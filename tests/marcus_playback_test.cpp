@@ -1150,7 +1150,10 @@ void CaptionStacking(const char *path, const char *resources, const char *conten
     const auto clean = captionPixels();
     const auto document = marcus_document(player);
     CHECK(marcus_caption_draft(player, list.get(), -1, &value, words));
-    int stopCount, scroll;
+    int stopCount = 7, scroll = 7;
+    CHECK(!marcus_caption_positions(nullptr, &stopCount, &scroll) && !stopCount && !scroll);
+    scroll = 7;
+    CHECK(!marcus_caption_positions(player, nullptr, &scroll) && !scroll);
     const auto stops = marcus_caption_positions(player, &stopCount, &scroll);
     CHECK(stops && stopCount > 1 && scroll == 0 && stops[0].offset == 0 && stops[0].x > value.x + 14);
     CHECK(stops[stopCount - 1].offset == static_cast<int>(std::strlen(words)));
@@ -1940,9 +1943,27 @@ void BundledFonts(const char *path, const char *resources, const char *content, 
     const auto originalZip = Bytes(zipPath.c_str());
     player = marcus_create();
     CHECK(player && marcus_open(player, path, resources, content));
+    const auto sampleWidth = [&] {
+        std::unique_ptr<MarcusCaptionList, decltype(&marcus_captions_destroy)> list(
+            marcus_captions(player), marcus_captions_destroy);
+        CHECK(list != nullptr);
+        const int fonts = marcus_caption_font_count(player, list.get());
+        for (int index = 0; index < fonts; ++index)
+            if (!std::strcmp(marcus_caption_font_name(list.get(), index), "Arial"))
+            {
+                MarcusImage sample;
+                CHECK(marcus_caption_font_sample(player, list.get(), index, &sample) && sample.rgba &&
+                      sample.width > 0 && sample.height > 0 && sample.pitch == sample.width * 4);
+                return sample.width;
+            }
+        return 0;
+    };
+    const int installedSampleWidth = sampleWidth();
     const auto installed = Image();
     const auto installedTime = MovieTime().duration_seconds;
     CHECK(marcus_open(player, zipPath.c_str(), resources, content));
+    if (installedSampleWidth)
+        CHECK(sampleWidth() > installedSampleWidth);
     const auto bundled = Image();
     CHECK(bundled != installed);
     const auto liveTime = MovieTime().duration_seconds;

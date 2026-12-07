@@ -12,7 +12,6 @@
 #include "mm/caption_runs.h"
 #include "mm/caption_scene.h"
 #include "caption_sample.h"
-#include "caption_catalog.h"
 #include "movie_fonts.h"
 #include "studio_caption_fonts.h"
 #include "mm/graphics_transition.h"
@@ -150,11 +149,6 @@ void MarcusPlayback::CheckPollDiagnostics(int status, int captionStatus, Error &
     if (status == MM_PREVIEW_PLAYBACK_MEMORY)
         throw std::bad_alloc();
 }
-int MarcusPlayback::CaptionAt(const MarcusCaptionList *list, int x, int y, const std::uint32_t *hiddenCaption) const
-{
-    return marcus_caption_catalog_hit(list, &impl->preview.PlaybackCaptions().presentation, x, y, hiddenCaption);
-}
-
 bool MarcusPlayback::CaptionDraft(MMPreviewOwnedCaption &data, Error &error)
 {
     const auto services = mm_caption_font_host_services(impl->captionFonts.get());
@@ -163,35 +157,9 @@ bool MarcusPlayback::CaptionDraft(MMPreviewOwnedCaption &data, Error &error)
     return Impl::CaptionStatus(status, error);
 }
 
-const MarcusCaptionStop *MarcusPlayback::CaptionPositions(int &count, int &scroll) const
-{
-    return mm_caption_scene_stops(&impl->preview.PlaybackCaptions(), &count, &scroll);
-}
-
-bool MarcusPlayback::CaptionCaret(int offset)
-{
-    return mm_caption_scene_caret(&impl->preview.PlaybackCaptions(), offset) != 0;
-}
-
 bool MarcusPlayback::CaptionFontSample(const char *family, MarcusImage &image)
 {
-    struct SampleHost
-    {
-        MMCaptionFontHost *fonts;
-        MMCaptionMaskOwner mask;
-    } host{impl->captionFonts.get(), {}};
-    const int status = marcus_caption_sample(&impl->captionSample, family, &host,
-        [](void *p, const MMCaptionStyle *style, const char *text, std::size_t length, MarcusCaptionSampleMask *out) -> int {
-            auto &host = *static_cast<SampleHost *>(p);
-            if (!mm_caption_font_host_sample(host.fonts, style, text, length, &host.mask))
-                return false;
-            const auto &raster = host.mask.raster;
-            *out = {raster.ink, host.mask.bytes, raster.geometry.width, raster.geometry.height, raster.geometry.pitch};
-            return true;
-        }, &image);
-    if (host.mask.release)
-        host.mask.release(host.mask.owner);
-    CheckCaptionFonts(host.fonts);
+    const int status = marcus_caption_sample_font(&impl->captionSample, impl->captionFonts.get(), family, &image);
     if (status == MM_CAPTION_RASTER_MEMORY)
         throw std::bad_alloc();
     return status == MM_CAPTION_RASTER_OK;

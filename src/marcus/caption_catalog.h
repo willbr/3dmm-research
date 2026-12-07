@@ -71,6 +71,20 @@ void marcus_caption_target_set(MarcusCaptionTarget *, const MarcusCaptionList *,
 const MMU32 *marcus_caption_target_resolve(const MarcusCaptionTarget *, unsigned long document, MMI32 selected,
                                          int *editing);
 
+struct MMCaptionScene;
+typedef struct MarcusCaptionQuery
+{
+    const struct MMCaptionScene *captions;
+    const struct MarcusSceneRows *scenes;
+    const MarcusCaptionTarget *target;
+    unsigned long document;
+    MMI32 selected;
+} MarcusCaptionQuery;
+
+int marcus_caption_query_hit(const MarcusCaptionQuery *, const MarcusCaptionList *, MMI32 x, MMI32 y);
+const char *marcus_caption_query_font(const MarcusCaptionQuery *, const MarcusCaptionList *, int index);
+const MarcusCaptionStop *marcus_caption_query_positions(const struct MMCaptionScene *, int *count, int *scroll);
+
 int marcus_caption_catalog_valid_edit(const MarcusCaptionList *, int index, const MarcusCaptionOptions *,
                                       const char *text, int allow_delete);
 
@@ -105,7 +119,6 @@ typedef struct MarcusCaptionSaveHost
 int marcus_caption_catalog_save(const MarcusCaptionList *, int index, const MarcusCaptionOptions *,
                                 const char *text, const MarcusCaptionSaveHost *, MMU32 *draft_scene, int *detail);
 
-struct MMCaptionScene;
 typedef struct MarcusCaptionLive
 {
     const MarcusSceneRows *scenes;

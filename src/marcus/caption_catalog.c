@@ -146,6 +146,33 @@ const char *marcus_caption_font_name(const MarcusCaptionList *list, int index)
     return list && index >= 0 && index < list->font_count ? list->font_names[index] : NULL;
 }
 
+int marcus_caption_query_hit(const MarcusCaptionQuery *view, const MarcusCaptionList *list, MMI32 x, MMI32 y)
+{
+    const MMU32 *hidden;
+    if (!marcus_caption_catalog_current(list, view->document, view->scenes, view->selected))
+        return -1;
+    hidden = marcus_caption_target_resolve(view->target, view->document, view->selected, NULL);
+    return marcus_caption_catalog_hit(list, &view->captions->presentation, x, y, hidden);
+}
+
+const char *marcus_caption_query_font(const MarcusCaptionQuery *view, const MarcusCaptionList *list, int index)
+{
+    if (!marcus_caption_catalog_current(list, view->document, view->scenes, view->selected))
+        return NULL;
+    return marcus_caption_font_name(list, index);
+}
+
+const MarcusCaptionStop *marcus_caption_query_positions(const MMCaptionScene *captions, int *count, int *scroll)
+{
+    if (captions && count && scroll)
+        return mm_caption_scene_stops(captions, count, scroll);
+    if (count)
+        *count = 0;
+    if (scroll)
+        *scroll = 0;
+    return NULL;
+}
+
 int marcus_caption_catalog_valid_edit(const MarcusCaptionList *list, int index, const MarcusCaptionOptions *options,
                                       const char *text, int allow_delete)
 {

@@ -2861,6 +2861,12 @@ session operations. Master mute stays in the C SDL audio host, and the C89
 audio controller reads one locked mixer snapshot to publish the public
 voice and frame counters.
 
+The C89 live caption queries reject stale scene and document references and
+honour the editing target during hit testing. The caption scene supplies the
+caret positions and scroll offset. The C89 font sample renderer borrows the
+active font host, releases its temporary glyph mask, and retains the RGBA
+sample for the next UI draw.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the

@@ -1796,6 +1796,12 @@ MarcusCaptionLive CaptionLiveView(MarcusPlayer &movie)
             movie.edits->captions.get(), &movie.sourceIds};
 }
 
+MarcusCaptionQuery CaptionQueryView(const MarcusPlayer &movie)
+{
+    return {&movie.preview.NativeSession().captions, &movie.sceneInfo, &movie.captionTarget,
+            movie.document, movie.Selected()};
+}
+
 struct CaptionEditHost
 {
     SceneArchiveEditHost edit;
@@ -2900,14 +2906,11 @@ extern "C"
         });
         return result.release();
     }
-    static bool CurrentCaptions(const MarcusPlayer *player, const MarcusCaptionList *list)
-    {
-        return player && marcus_caption_catalog_current(list, player->document, &player->sceneInfo, player->Selected());
-    }
     int marcus_caption_font_count(MarcusPlayer *player, MarcusCaptionList *list)
     {
         if (!Guard(player, [&](MM::Error &) {
-            if (!CurrentCaptions(player, list)) return false;
+            if (!marcus_caption_catalog_current(list, player->document, &player->sceneInfo, player->Selected()))
+                return false;
             MarcusReadCaptionFonts(*list, player->timingInput ? player->timingInput->fonts.get() : nullptr);
             return true;
         })) return 0;
@@ -2918,17 +2921,16 @@ extern "C"
         if (!image) return 0;
         *image = {};
         return Guard(player, [&](MM::Error &) {
-            const auto *name = marcus_caption_font_name(list, index);
-            if (!CurrentCaptions(player, list) || !name)
-                return false;
-            return player->playback.CaptionFontSample(name, *image);
+            const auto view = CaptionQueryView(*player);
+            const auto *name = marcus_caption_query_font(&view, list, index);
+            return name && player->playback.CaptionFontSample(name, *image);
         });
     }
     void marcus_caption_preview(MarcusPlayer *player, const MarcusCaptionList *list, int index)
     {
         if (!player) return;
         const auto live = CaptionLiveView(*player);
-        marcus_caption_live_select(&live, &player->preview.PlaybackCaptions(), list, index);
+        marcus_caption_live_select(&live, &player->preview.NativeSession().captions, list, index);
     }
     int marcus_caption_draft(MarcusPlayer *player, const MarcusCaptionList *list, int index,
                              const MarcusCaptionOptions *options, const char *text)
@@ -2942,20 +2944,17 @@ extern "C"
     }
     const MarcusCaptionStop *marcus_caption_positions(const MarcusPlayer *player, int *count, int *scroll)
     {
-        *count = *scroll = 0;
-        if (!player)
-            return nullptr;
-        return player->playback.CaptionPositions(*count, *scroll);
+        return marcus_caption_query_positions(player ? &player->preview.NativeSession().captions : nullptr, count, scroll);
     }
     int marcus_caption_caret(MarcusPlayer *player, int offset)
     {
-        return player && player->playback.CaptionCaret(offset);
+        return player && mm_caption_scene_caret(&player->preview.NativeSession().captions, offset);
     }
     int marcus_caption_at(const MarcusPlayer *player, const MarcusCaptionList *list, int x, int y)
     {
-        if (!CurrentCaptions(player, list)) return -1;
-        const auto *hide = marcus_caption_target_resolve(&player->captionTarget, player->document, player->Selected(), nullptr);
-        return player->playback.CaptionAt(list, x, y, hide);
+        if (!player) return -1;
+        const auto view = CaptionQueryView(*player);
+        return marcus_caption_query_hit(&view, list, x, y);
     }
     int marcus_edit_caption(MarcusPlayer *player, const MarcusCaptionList *list, int index,
                             const MarcusCaptionOptions *options, const char *text)

@@ -27,6 +27,8 @@ typedef int MarcusCaptionSampleRead(void *, const MMCaptionStyle *, const char *
  * the call. Success lends RGBA pixels until the next successful sample or
  * clear. Failure preserves the sample and output view. */
 int marcus_caption_sample(MarcusCaptionSample *, const char *family, void *, MarcusCaptionSampleRead *, MarcusImage *);
+struct MMCaptionFontHost;
+int marcus_caption_sample_font(MarcusCaptionSample *, struct MMCaptionFontHost *, const char *family, MarcusImage *);
 void marcus_caption_sample_clear(MarcusCaptionSample *);
 
 #ifdef __cplusplus

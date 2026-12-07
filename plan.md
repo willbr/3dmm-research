@@ -3957,8 +3957,12 @@ Marcus now stops transport and requests audio restoration in C89. The
 audio controller publishes native mixer counters, and the C SDL output
 applies master mute. The editor uses the C Preview session operations for
 ordinary stop, seek, and scene selection.
-Next, move live caption queries and font samples from the Marcus playback
-adapter into C89.
+Marcus now resolves live caption hits, caret positions, and font samples
+through C89. Hit testing checks the current scene and document revision and
+honours the caption hidden during editing. The font sample reader acquires
+and releases the FreeType mask around RGBA generation.
+Next, move Marcus's live caption draft layout and frame compositing calls
+into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

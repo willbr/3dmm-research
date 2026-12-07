@@ -36653,3 +36653,27 @@ relaunched. All 22 saved native movies and the UTF-8 preview archive were
 byte-identical. Three Marcus VMM exports matched after mapping generated
 names and chunk numbers. SDL's V3dmm workflow passed all nine checks and
 reproduced six VMM bundles byte for byte.
+
+## C89 Marcus live caption queries and font samples (7 December 2026)
+
+The 57-line headless probe reproduced hit order for overlapping captions,
+UTF-8 draft caret positions and scroll, and sample dimensions and pixel
+checksums for installed and bundled Arial. It also checked rejection of
+stale caption lists after opening another movie. The playback test covers
+hit testing with an edited caption hidden and verifies that the wider
+bundled font increases sample width. Caret-position queries without both
+output pointers return no positions and clear any supplied counter.
+
+Suite `20261207T133226Z-23f7dd4b` completed all 48 runs. The eight Marcus
+playback traces matched the previous build's authored frame sequence and
+changes in wait, scrolling, and transition state. All 251 Marcus seek
+canvases and 144 retail comparison verdicts matched the preceding suite.
+Both ports retained their existing mixed PCM differences from retail on the
+edited sound fixture.
+
+All 56 selected checks passed. The caption catalogue and sample renderer
+compiled in strict C89 for Windows x86, Windows x64 and Linux x64. Marcus
+rebuilt and relaunched. All 22 saved native movies and the UTF-8 preview
+archive were byte-identical. Three Marcus VMM exports matched after mapping
+generated names and chunk numbers. SDL's V3dmm workflow passed all nine checks
+and reproduced six VMM bundles byte for byte.
