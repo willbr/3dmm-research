@@ -2923,6 +2923,12 @@ a file lease. C opens and saves the template before returning the path and
 lease. The controller then applies material or preview font data before
 publishing the edit or handing the file to the preview worker.
 
+Preview text material and font operations resolve their resources from the
+retained C89 session. The shared native filename resolver also supplies
+paths for actor track and sound drafts and the filename leaf for imported
+sound titles. Preview publishes material and font errors through its
+native adapter.
+
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads
 and transient previews use the effective archive and retain its formatting.

@@ -3,8 +3,10 @@
 #include "body_renderer.h"
 #include "preview_actor_renderer.h"
 #include "mm/chunk_copy.h"
+#include "mm/movie_sound_archive.h"
 #include "mm/preview_actor.h"
 #include "mm/preview_session.h"
+#include "mm/string_wire.h"
 #include "mm/text_resource.h"
 
 #define FONT_TYPE 0x54444620UL
@@ -33,13 +35,16 @@ static int save_track_archive(void *p)
     return mm_private_archive_save(draft->archive, draft->creator);
 }
 
-int mm_preview_store_actor_tracks(const MMNativePathChar *path, const MMPrivateArchiveProfile *profile, MMU32 creator,
+int mm_preview_store_actor_tracks(const char *path, const MMPrivateArchiveProfile *profile, MMU32 creator,
                                   const MMActorTrack *track, int with_route)
 {
     ActorDraft draft = {NULL, NULL, 0, NULL};
     MMActorTrackArchive archive = {NULL, create_track_archive, save_track_archive};
+    MMNativePathChar native_path[MM_STRING_MAX + 1];
     int ok;
-    draft.path = path;
+    if (!mm_native_archive_filename(path, native_path, NULL))
+        return 0;
+    draft.path = native_path;
     draft.profile = profile;
     draft.creator = creator;
     archive.context = &draft;
@@ -48,14 +53,17 @@ int mm_preview_store_actor_tracks(const MMNativePathChar *path, const MMPrivateA
     return ok;
 }
 
-int mm_preview_store_actor_sound_draft(const MMNativePathChar *path, const MMPrivateArchiveProfile *profile,
+int mm_preview_store_actor_sound_draft(const char *path, const MMPrivateArchiveProfile *profile,
     MMU32 creator, MMPreviewSession *session, MMU32 scene, const struct MMMovieSoundArchiveEdit *edit,
     const MMMovieTimingCue *cue, size_t occurrence, MMPreviewActorSoundDraft *out)
 {
     ActorDraft draft;
     MMActorTrackArchive archive = {NULL, create_track_archive, save_track_archive};
+    MMNativePathChar native_path[MM_STRING_MAX + 1];
     int status;
-    draft.path = path;
+    if (!mm_native_archive_filename(path, native_path, NULL))
+        return MM_SOUND_ARCHIVE_WRITE_TRACK;
+    draft.path = native_path;
     draft.profile = profile;
     draft.creator = creator;
     draft.archive = NULL;
@@ -70,26 +78,16 @@ static int text_template(MMTemplateOwner *tmpl)
     return tmpl && (mm_template_owner_state(tmpl)->flags & MM_TEMPLATE_TEXT);
 }
 
-static MMResourceCache *resolve(const MMPreviewDraftServices *services, MMI32 sid, MMU32 type, MMU32 number)
-{
-    MMTag tag;
-    tag.sid = sid;
-    tag.type = type;
-    tag.number = number;
-    tag.cache = NULL;
-    return services->resolve(services->context, &tag);
-}
-
-static MMMaterialOwner *text_material(const MMPreviewLive *live, const MMPreviewMaterialSource *source,
-                                      const MMPreviewDraftServices *services)
+static MMMaterialOwner *text_material(MMPreviewSession *session, const MMPreviewMaterialSource *source)
 {
     const MMPreviewActor *actor;
-    const MMBRenderPreviewActorResources *resources = services->actor_resources;
+    const MMPreviewLive *live = &session->live;
+    const MMBRenderPreviewActorResources *resources = mm_brender_preview_file_resources();
     MMMaterialOwner *material;
     int custom;
     if (source->preset)
     {
-        MMResourceCache *cache = resolve(services, source->source, MM_MATERIAL_CHUNK, source->number);
+        MMResourceCache *cache = mm_preview_session_resolve_cache(session, source->source, MM_MATERIAL_CHUNK, source->number);
         return cache ? mm_resource_cache_fetch_owned_chunk(cache, MM_MATERIAL_CHUNK, source->number,
                                                            resources->read_material, mm_material_owner_services()) : NULL;
     }
@@ -105,10 +103,10 @@ static MMMaterialOwner *text_material(const MMPreviewLive *live, const MMPreview
     return material;
 }
 
-int mm_preview_read_text_material(const MMPreviewLive *live, const MMPreviewMaterialSource *source,
-                                  MMMaterialAppearance *appearance, const MMPreviewDraftServices *services)
+int mm_preview_read_text_material(MMPreviewSession *session, const MMPreviewMaterialSource *source,
+                                  MMMaterialAppearance *appearance)
 {
-    MMMaterialOwner *material = text_material(live, source, services);
+    MMMaterialOwner *material = text_material(session, source);
     if (!material)
         return MM_PREVIEW_DRAFT_MATERIAL_READ;
     mm_material_owner_read_view(material, appearance);
@@ -116,28 +114,27 @@ int mm_preview_read_text_material(const MMPreviewLive *live, const MMPreviewMate
     return MM_PREVIEW_DRAFT_OK;
 }
 
-int mm_preview_store_text_material(const MMPreviewLive *live, const MMPreviewMaterialSource *source,
-                                   const MMMaterialAppearance *appearance, const MMPreviewDraftServices *services)
+int mm_preview_store_text_material(const MMPreviewTextDraft *draft, const MMPreviewMaterialSource *source,
+                                   const MMMaterialAppearance *appearance)
 {
-    MMMaterialOwner *material = text_material(live, source, services);
-    const MMNativePathChar *path;
+    MMMaterialOwner *material = text_material(draft->session, source);
+    MMNativePathChar path[MM_STRING_MAX + 1];
     MMPrivateArchive *archive;
     int status;
     if (!material)
         return MM_PREVIEW_DRAFT_MATERIAL_FETCH;
-    path = services->path(services->context);
-    if (!path)
+    if (!mm_native_archive_filename(draft->path, path, NULL))
         status = MM_PREVIEW_DRAFT_MATERIAL_PATH;
     else
     {
-        archive = mm_native_private_archive_open(path, MM_PRIVATE_ARCHIVE_EDIT, services->profile);
+        archive = mm_native_private_archive_open(path, MM_PRIVATE_ARCHIVE_EDIT, draft->profile);
         status = MM_PREVIEW_DRAFT_MATERIAL_WRITE;
         if (archive)
         {
             MMArchiveWriter writer = mm_private_archive_writer(archive);
             MMU32 chunk = 0;
             if (mm_material_owner_write_view(material, &writer, MM_MATERIAL_CHUNK, &chunk, appearance) && chunk == 0)
-                status = mm_private_archive_save(archive, services->creator) ? MM_PREVIEW_DRAFT_OK :
+                status = mm_private_archive_save(archive, draft->creator) ? MM_PREVIEW_DRAFT_OK :
                     MM_PREVIEW_DRAFT_MATERIAL_SAVE;
             mm_private_archive_close(archive);
         }
@@ -146,23 +143,23 @@ int mm_preview_store_text_material(const MMPreviewLive *live, const MMPreviewMat
     return status;
 }
 
-int mm_preview_bind_text_font(MMI32 source, MMU32 font, const MMPreviewDraftServices *services)
+int mm_preview_bind_text_font(const MMPreviewTextDraft *draft, MMI32 source, MMU32 font)
 {
-    MMResourceCache *cache = resolve(services, source, FONT_TYPE, font);
-    const MMNativePathChar *path;
+    MMResourceCache *cache = mm_preview_session_resolve_cache(draft->session, source, FONT_TYPE, font);
+    MMNativePathChar path[MM_STRING_MAX + 1];
     MMPrivateArchive *archive;
     MMResourceChunkCopy binding;
     MMChunkEndpoint chunks;
     int status;
-    if (!cache || !(path = services->path(services->context)))
+    if (!cache || !mm_native_archive_filename(draft->path, path, NULL))
         return MM_PREVIEW_DRAFT_FONT_SOURCE;
-    archive = mm_native_private_archive_open(path, MM_PRIVATE_ARCHIVE_EDIT, services->profile);
+    archive = mm_native_private_archive_open(path, MM_PRIVATE_ARCHIVE_EDIT, draft->profile);
     if (!archive)
         return MM_PREVIEW_DRAFT_FONT_WRITE;
     chunks = mm_resource_cache_copy_source(cache, &binding);
     status = mm_private_archive_bind_font(archive, &chunks, 0, font);
     if (status == MM_CHUNK_OK)
-        status = mm_private_archive_save(archive, services->creator) ? MM_PREVIEW_DRAFT_OK :
+        status = mm_private_archive_save(archive, draft->creator) ? MM_PREVIEW_DRAFT_OK :
             MM_PREVIEW_DRAFT_FONT_SAVE;
     else
         status = status == MM_CHUNK_NOT_FOUND ? MM_PREVIEW_DRAFT_FONT_MISSING : MM_PREVIEW_DRAFT_FONT_WRITE;
@@ -170,21 +167,20 @@ int mm_preview_bind_text_font(MMI32 source, MMU32 font, const MMPreviewDraftServ
     return status;
 }
 
-int mm_preview_store_text_preview(const MMPreviewLive *live, const MMPreviewMaterialSource *source,
-                                  const MMMaterialAppearance *appearance, MMI32 font_source, MMU32 font,
-                                  const MMPreviewDraftServices *services)
+int mm_preview_store_text_preview(const MMPreviewTextDraft *draft, const MMPreviewMaterialSource *source,
+                                  const MMMaterialAppearance *appearance, MMI32 font_source, MMU32 font)
 {
     MMMaterialAppearance current;
     int status;
     if (!appearance)
     {
-        status = mm_preview_read_text_material(live, source, &current, services);
+        status = mm_preview_read_text_material(draft->session, source, &current);
         if (status != MM_PREVIEW_DRAFT_OK)
             return status;
         appearance = &current;
     }
     if (!mm_material_appearance_valid(appearance))
         return MM_PREVIEW_DRAFT_MATERIAL_INVALID;
-    status = mm_preview_store_text_material(live, source, appearance, services);
-    return status == MM_PREVIEW_DRAFT_OK ? mm_preview_bind_text_font(font_source, font, services) : status;
+    status = mm_preview_store_text_material(draft, source, appearance);
+    return status == MM_PREVIEW_DRAFT_OK ? mm_preview_bind_text_font(draft, font_source, font) : status;
 }

@@ -9,7 +9,8 @@
 #include "mm/preview_session.h"
 #include "mm/preview_live.h"
 #include "preview_actor_renderer.h"
-#include "preview_draft_host.h"
+#include "preview_draft.h"
+#include "private_archive_host.h"
 #undef size
 ASSERTNAME
 using namespace ActorEvent;
@@ -179,14 +180,8 @@ struct PreviewActorView::DraftHost : PreviewActorView::Host
         s.playback = &playback;
         s.write = [](void *p, const MMActorTrack *track, int withRoute) -> int {
             auto &h = *static_cast<DraftHost *>(p);
-            return h.Guard([&] {
-                String nativePath;
-                if (!PreviewDraftPath(h.path, nativePath))
-                    return false;
-                const auto profile = KauaiPrivateArchiveProfile();
-                return mm_preview_store_actor_tracks(reinterpret_cast<const MMNativePathChar *>(nativePath.Psz()),
-                                                     &profile, kctgSoc, track, withRoute || h.keepRoute) != 0;
-            });
+            const auto profile = KauaiPrivateArchiveProfile();
+            return mm_preview_store_actor_tracks(h.path.c_str(), &profile, kctgSoc, track, withRoute || h.keepRoute);
         };
         if (readSound)
             s.sound_graph = [](void *p, const MMTag *tag, MMMovieSessionGraph *out) -> int {

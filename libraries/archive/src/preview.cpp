@@ -35,7 +35,8 @@
 #include "mm/chunk_copy.h"
 #include "mm/string_value.h"
 #include "preview_actor.h"
-#include "preview_draft_host.h"
+#include "preview_draft.h"
+#include "private_archive_host.h"
 #include "mm/movie_scene_journal.h"
 #include "preview_presentation.h"
 #include "preview_audio_output.h"
@@ -88,7 +89,6 @@ struct Preview::Impl
 {
     struct RenderHost;
     struct IsolatedActorHost;
-    struct TextDraftHost;
     struct LiveHost;
     struct AdmissionHost;
     struct SessionHost;
@@ -374,12 +374,9 @@ int Preview::WriteReframedActor(std::uint32_t object, const MMSceneReframeTransf
 int Preview::WriteActorSoundDraft(std::uint32_t scene, const MMMovieSoundArchiveEdit &edit, const MMMovieTimingCue &cue,
                                   std::size_t occurrence, const std::string &path, MMPreviewActorSoundDraft &out)
 {
-    String nativePath;
-    if (!PreviewDraftPath(path, nativePath))
-        return MM_SOUND_ARCHIVE_WRITE_TRACK;
     const auto profile = KauaiPrivateArchiveProfile();
-    return mm_preview_store_actor_sound_draft(reinterpret_cast<const MMNativePathChar *>(nativePath.Psz()),
-                                               &profile, kctgSoc, &_impl->session, scene, &edit, &cue, occurrence, &out);
+    return mm_preview_store_actor_sound_draft(path.c_str(), &profile, kctgSoc, &_impl->session, scene, &edit, &cue,
+                                               occurrence, &out);
 }
 bool Preview::WriteObjectCostumes(int object, const std::vector<PreviewCostume> &values, const std::string &path,
                                  Error &error, bool withRoute)
@@ -483,57 +480,26 @@ bool Preview::SetObjectTextTemplate(int object, std::int32_t source, std::uint32
         Fail(error, ErrorCode::decode_failed, "Cannot change this 3D text template.");
 }
 
-struct Preview::Impl::TextDraftHost
+static bool TextDraftResult(int status, Error &error)
 {
-    Impl &owner;
-    const std::string *path;
-    String nativePath;
-    const MMPrivateArchiveProfile profile = KauaiPrivateArchiveProfile();
-    std::exception_ptr exception;
-
-    explicit TextDraftHost(Impl &owner, const std::string *path = nullptr) : owner(owner), path(path) {}
-
-    MMPreviewDraftServices Services()
+    switch (status)
     {
-        return {this, &profile, kctgSoc,
-            [](void *p) -> const MMNativePathChar * {
-                auto &host = *static_cast<TextDraftHost *>(p);
-                try
-                {
-                    if (host.path && PreviewDraftPath(*host.path, host.nativePath))
-                        return reinterpret_cast<const MMNativePathChar *>(host.nativePath.Psz());
-                }
-                catch (...) { host.exception = std::current_exception(); }
-                return nullptr;
-            },
-            [](void *p, const MMTag *tag) -> MMResourceCache * {
-                auto &host = *static_cast<TextDraftHost *>(p);
-                return mm_preview_session_resolve_cache(&host.owner.session, tag->sid, tag->type, tag->number);
-            }, &owner.ActorResources()};
+    case MM_PREVIEW_DRAFT_OK: return true;
+    case MM_PREVIEW_DRAFT_MATERIAL_READ: return Fail(error, ErrorCode::decode_failed, "Cannot read the text material.");
+    case MM_PREVIEW_DRAFT_MATERIAL_INVALID: return Fail(error, ErrorCode::invalid_argument, "Material lighting or texture placement is out of range.");
+    case MM_PREVIEW_DRAFT_MATERIAL_FETCH: return Fail(error, ErrorCode::decode_failed, "Cannot copy the text material.");
+    case MM_PREVIEW_DRAFT_MATERIAL_PATH: return Fail(error, ErrorCode::invalid_argument, "Invalid text material path.");
+    case MM_PREVIEW_DRAFT_MATERIAL_WRITE: return Fail(error, ErrorCode::decode_failed, "Cannot write the text material.");
+    case MM_PREVIEW_DRAFT_MATERIAL_SAVE: return Fail(error, ErrorCode::decode_failed, "Cannot save the text material.");
+    case MM_PREVIEW_DRAFT_FONT_SOURCE: return Fail(error, ErrorCode::decode_failed, "Cannot copy the preview font.");
+    case MM_PREVIEW_DRAFT_FONT_MISSING:
+        Bug("chunk not found");
+        return Fail(error, ErrorCode::decode_failed, "Cannot prepare the preview font.");
+    case MM_PREVIEW_DRAFT_FONT_WRITE: return Fail(error, ErrorCode::decode_failed, "Cannot prepare the preview font.");
+    case MM_PREVIEW_DRAFT_FONT_SAVE: return Fail(error, ErrorCode::decode_failed, "Cannot link the preview font.");
+    default: return false;
     }
-
-    bool Result(int status, Error &error) const
-    {
-        if (exception) std::rethrow_exception(exception);
-        switch (status)
-        {
-        case MM_PREVIEW_DRAFT_OK: return true;
-        case MM_PREVIEW_DRAFT_MATERIAL_READ: return Fail(error, ErrorCode::decode_failed, "Cannot read the text material.");
-        case MM_PREVIEW_DRAFT_MATERIAL_INVALID: return Fail(error, ErrorCode::invalid_argument, "Material lighting or texture placement is out of range.");
-        case MM_PREVIEW_DRAFT_MATERIAL_FETCH: return Fail(error, ErrorCode::decode_failed, "Cannot copy the text material.");
-        case MM_PREVIEW_DRAFT_MATERIAL_PATH: return Fail(error, ErrorCode::invalid_argument, "Invalid text material path.");
-        case MM_PREVIEW_DRAFT_MATERIAL_WRITE: return Fail(error, ErrorCode::decode_failed, "Cannot write the text material.");
-        case MM_PREVIEW_DRAFT_MATERIAL_SAVE: return Fail(error, ErrorCode::decode_failed, "Cannot save the text material.");
-        case MM_PREVIEW_DRAFT_FONT_SOURCE: return Fail(error, ErrorCode::decode_failed, "Cannot copy the preview font.");
-        case MM_PREVIEW_DRAFT_FONT_MISSING:
-            Bug("chunk not found");
-            return Fail(error, ErrorCode::decode_failed, "Cannot prepare the preview font.");
-        case MM_PREVIEW_DRAFT_FONT_WRITE: return Fail(error, ErrorCode::decode_failed, "Cannot prepare the preview font.");
-        case MM_PREVIEW_DRAFT_FONT_SAVE: return Fail(error, ErrorCode::decode_failed, "Cannot link the preview font.");
-        default: return false;
-        }
-    }
-};
+}
 
 static MMMaterialAppearance NativeTextAppearance(const PreviewTextMaterial &value)
 {
@@ -563,10 +529,8 @@ bool Preview::ReadTextAppearance(int object, bool preset, std::int32_t source, s
                                  MMMaterialAppearance &out, Error &error)
 {
     error = {};
-    Impl::TextDraftHost host(*_impl);
-    const auto services = host.Services();
     const MMPreviewMaterialSource selection{object, source, number, preset};
-    return host.Result(mm_preview_read_text_material(&_impl->live, &selection, &out, &services), error);
+    return TextDraftResult(mm_preview_read_text_material(&_impl->session, &selection, &out), error);
 }
 bool Preview::WriteTextMaterial(int object, bool preset, std::int32_t source, std::uint32_t number,
     const PreviewTextMaterial &value, const std::string &path, Error &error)
@@ -577,10 +541,10 @@ bool Preview::WriteTextAppearance(int object, bool preset, std::int32_t source, 
     const MMMaterialAppearance &appearance, const std::string &path, Error &error)
 {
     error = {};
-    Impl::TextDraftHost host(*_impl, &path);
-    const auto services = host.Services();
+    const auto profile = KauaiPrivateArchiveProfile();
+    const MMPreviewTextDraft draft{&_impl->session, path.c_str(), &profile, kctgSoc};
     const MMPreviewMaterialSource selection{object, source, number, preset};
-    return host.Result(mm_preview_store_text_material(&_impl->live, &selection, &appearance, &services), error);
+    return TextDraftResult(mm_preview_store_text_material(&draft, &selection, &appearance), error);
 }
 bool Preview::SetObjectTextMaterial(int object, std::int32_t source, std::uint32_t number, Error &error)
 {
@@ -589,9 +553,9 @@ bool Preview::SetObjectTextMaterial(int object, std::int32_t source, std::uint32
 }
 bool Preview::PrepareTextPreview(const std::string &path, std::int32_t fontSource, std::uint32_t font, Error &error)
 {
-    Impl::TextDraftHost host(*_impl, &path);
-    const auto services = host.Services();
-    return host.Result(mm_preview_bind_text_font(fontSource, font, &services), error);
+    const auto profile = KauaiPrivateArchiveProfile();
+    const MMPreviewTextDraft draft{&_impl->session, path.c_str(), &profile, kctgSoc};
+    return TextDraftResult(mm_preview_bind_text_font(&draft, fontSource, font), error);
 }
 
 bool Preview::WriteTextPreview(int object, bool preset, std::int32_t source, std::uint32_t number,
@@ -610,11 +574,10 @@ bool Preview::WriteTextPreviewAppearance(int object, bool preset, std::int32_t s
                                         std::int32_t fontSource, std::uint32_t font, Error &error)
 {
     error = {};
-    Impl::TextDraftHost host(*_impl, &path);
-    const auto services = host.Services();
+    const auto profile = KauaiPrivateArchiveProfile();
+    const MMPreviewTextDraft draft{&_impl->session, path.c_str(), &profile, kctgSoc};
     const MMPreviewMaterialSource selection{object, source, number, preset && appearance};
-    return host.Result(mm_preview_store_text_preview(&_impl->live, &selection, appearance,
-                                                     fontSource, font, &services), error);
+    return TextDraftResult(mm_preview_store_text_preview(&draft, &selection, appearance, fontSource, font), error);
 }
 
 bool Preview::UseTextPreviewMaterial(Error &error)

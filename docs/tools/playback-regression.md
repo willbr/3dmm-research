@@ -36873,3 +36873,25 @@ The format checks reproduced 22 native movies and the UTF-8 preview archive
 byte for byte. Three Marcus VMM exports matched after mapping generated
 names and chunk numbers. SDL's V3dmm workflow passed all nine checks and
 reproduced six VMM bundles byte for byte.
+
+## C89 Preview draft paths and text resource binding (7 December 2026)
+
+A before-and-after probe selected a retail material preset, wrote it and
+embedded a retail font through a relative path. The resulting archives and
+480×360 RGBA renders were byte-identical. Both builds reported the same
+errors for an empty path and a missing draft file. The imported sound probe
+also matched its WAV and MIDI titles, audition diagnostics and native save,
+including the accented filename.
+
+Suite `20261207T155344Z-aeb2a3e8` completed all 48 runs. All eight Marcus
+playback traces matched the preceding authored frame and presentation state
+sequences. All 251 Marcus seek canvases and 144 retail comparison verdicts
+matched. Both ports retained their existing mixed PCM differences from
+retail on the edited sound fixture.
+
+All 56 selected checks passed. The affected C sources compiled in strict
+C89 for Windows x86, Windows x64, Windows x64 with wide native paths, and
+Linux x64. Marcus rebuilt and relaunched. The format checks reproduced
+22 native movies and the UTF-8 preview archive byte for byte. Three Marcus
+VMM exports matched after mapping generated names and chunk numbers. SDL's
+V3dmm workflow passed all nine checks and reproduced six VMM bundles.

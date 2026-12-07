@@ -1,7 +1,9 @@
 #include "mm/native_archive_file.h"
 #include "mm/chunk_copy.h"
+#include "mm/filename_path.h"
 #include "mm/native_runtime.h"
 #include "mm/native_text.h"
+#include "mm/string_ops.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -11,6 +13,60 @@ struct MMNativeArchiveFile
     MMNativeMutex *mutex;
     size_t references;
 };
+
+static MMI32 archive_full_path(void *context, const void *input, void *output, MMI32 capacity)
+{
+    (void)context;
+    return (MMI32)mm_native_full_path(input, output, (size_t)capacity, NULL);
+}
+
+static int archive_path_separator(void *context, unsigned character)
+{
+    (void)context;
+    return mm_native_is_separator((MMNativePathChar)character);
+}
+
+static unsigned archive_native_separator(void *context)
+{
+    (void)context;
+    return (unsigned)mm_native_separator();
+}
+
+static unsigned archive_upper_byte(void *context, unsigned character)
+{
+    char byte = (char)character;
+    (void)context;
+    mm_native_text_case_mapped(&byte, 1, 1);
+    return (unsigned char)byte;
+}
+
+int mm_native_archive_filename(const char *path, MMNativePathChar *full, const MMStringValue *leaf)
+{
+    MMNativePathChar input_data[MM_STRING_MAX + 2], full_data[MM_STRING_MAX + 2];
+    MMStringValue input = {0};
+    MMFilenameState state = {0};
+    MMFilenameValue filename = {0};
+    MMFilenamePathHost host = {0};
+
+    if (!path)
+        return 0;
+    input.buffer = input_data;
+    filename.state = &state;
+    filename.path.buffer = full_data;
+    input.unit = filename.path.unit = sizeof(MMNativePathChar);
+    host.full_path = archive_full_path;
+    host.separator = archive_native_separator;
+    host.value.separator = archive_path_separator;
+    host.value.upper = archive_upper_byte;
+    mm_string_from_ansi(&input, mm_native_text_host(), path, strlen(path));
+    if (!mm_filename_build(&filename, &host, &input, MM_FILENAME_NIL))
+        return 0;
+    if (full)
+        memcpy(full, full_data + 1, ((size_t)mm_string_value_count(&filename.path) + 1) * sizeof(*full));
+    if (leaf)
+        mm_filename_get_leaf(&filename, &host.value, leaf);
+    return 1;
+}
 
 int mm_native_archive_legacy_path(const char *path, size_t length, int ansi, const MMTextHost *text, char *out)
 {

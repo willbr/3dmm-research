@@ -21,6 +21,11 @@ enum
  * require an exact code-page round trip. Other paths retain their input bytes.
  * Output storage has room for MM_STRING_MAX + 1 bytes. */
 int mm_native_archive_legacy_path(const char *, size_t, int ansi, const MMTextHost *, char *);
+struct MMStringValue;
+/* Resolve a legacy byte filename with the native counted filename rules.
+ * Either output may be omitted. The full path has room for MM_STRING_MAX + 1
+ * native units. The leaf uses a counted string of the same native unit. */
+int mm_native_archive_filename(const char *, MMNativePathChar *full, const struct MMStringValue *leaf);
 
 /* Open with one owned reference. Streams borrow that reference, while blocks
  * retain their own. Access to the shared native file position is serialized. */

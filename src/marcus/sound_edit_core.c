@@ -2,16 +2,13 @@
 #include "archive_file.h"
 #include "sound_catalog.h"
 #include "mm/chunk_loading.h"
-#include "mm/filename_path.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_sound.h"
 #include "mm/movie_source_ids.h"
 #include "mm/native_files.h"
-#include "mm/native_text.h"
 #include "mm/preview_scene_sound.h"
 #include "mm/preview_session.h"
 #include "mm/sound_resource.h"
-#include "mm/string_ops.h"
 #include "sdl_wave.h"
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -312,32 +309,6 @@ static int read_audio(void *context, MMU32 offset, void *bytes, size_t count)
     return SDL_SeekIO(input, offset, SDL_IO_SEEK_SET) == offset && SDL_ReadIO(input, bytes, count) == count;
 }
 
-static MMI32 full_sound_path(void *context, const void *input, void *output, MMI32 capacity)
-{
-    (void)context;
-    return (MMI32)mm_native_full_path(input, output, (size_t)capacity, NULL);
-}
-
-static int sound_path_separator(void *context, unsigned character)
-{
-    (void)context;
-    return mm_native_is_separator((MMNativePathChar)character);
-}
-
-static unsigned native_sound_separator(void *context)
-{
-    (void)context;
-    return (unsigned)mm_native_separator();
-}
-
-static unsigned upper_sound_path(void *context, unsigned character)
-{
-    char byte = (char)character;
-    (void)context;
-    mm_native_text_case_mapped(&byte, 1, 1);
-    return (unsigned char)byte;
-}
-
 #ifdef _WIN32
 static int check_sound_units(void *context, const unsigned short *units, size_t count)
 {
@@ -350,32 +321,18 @@ static int check_sound_units(void *context, const unsigned short *units, size_t 
 
 static int sound_title(const char *path, const MMPrivateArchiveProfile *profile, unsigned char *wire, MMChunkNameValue *title)
 {
-    MMNativePathChar input_data[MM_STRING_MAX + 2], full_data[MM_STRING_MAX + 2], leaf_data[MM_STRING_MAX + 2];
-    MMStringValue input = {0}, leaf = {0};
-    MMFilenameState state = {0};
-    MMFilenameValue filename = {0};
-    MMFilenamePathHost host = {0};
-    const size_t length = strlen(path);
+    MMNativePathChar leaf_data[MM_STRING_MAX + 2];
+    MMStringValue leaf = {0};
 
 #ifdef _WIN32
-    if (!mm_text_decode_utf8(path, length, NULL, check_sound_units))
+    if (!mm_text_decode_utf8(path, strlen(path), NULL, check_sound_units))
         return 0;
 #endif
-    input.buffer = input_data;
     leaf.buffer = leaf_data;
-    filename.state = &state;
-    filename.path.buffer = full_data;
-    input.unit = leaf.unit = filename.path.unit = sizeof(MMNativePathChar);
-    host.full_path = full_sound_path;
-    host.separator = native_sound_separator;
-    host.value.separator = sound_path_separator;
-    host.value.upper = upper_sound_path;
+    leaf.unit = sizeof(MMNativePathChar);
     /* Retain the legacy ANSI interpretation used by native sound chunk names. */
-    mm_string_from_ansi(&input, mm_native_text_host(), path, length);
-    if (!mm_filename_build(&filename, &host, &input, MM_FILENAME_NIL))
-        return 0;
-    mm_filename_get_leaf(&filename, &host.value, &leaf);
-    return mm_chunk_name_encode(&leaf, profile->encoding, wire, MM_CHUNK_NAME_WIRE_BYTES, title);
+    return mm_native_archive_filename(path, NULL, &leaf) &&
+           mm_chunk_name_encode(&leaf, profile->encoding, wire, MM_CHUNK_NAME_WIRE_BYTES, title);
 }
 
 static int sound_path_is_midi(const char *path)

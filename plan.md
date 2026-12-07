@@ -3999,8 +3999,13 @@ Insertion, replacement and preview now use one C89 writer to create and
 save their staged 3D text templates. C validates insertion names and shapes
 and selects the material before the draft is published. The native adapter
 supplies temporary file leases and Preview diagnostics.
-Next, move the Preview text draft path and resource binding into C89 for
-material and font writes.
+Preview now resolves text material and font resources directly from its
+C89 session. Draft writes use the shared native filename resolver for
+text, actor tracks and actor sound. Imported sound titles use the same
+resolver for their filename leaf. The Preview adapter reports status
+through the native error type.
+Next, apply text template and material edits during Preview actor replay
+through the retained C actor and session.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
