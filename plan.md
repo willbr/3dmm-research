@@ -3892,8 +3892,11 @@ Marcus now validates live 3D text replacements in C89, resolves the font
 and material, and stages the replacement in the text journal before the
 live snapshot transaction publishes the edit. Wording and shape changes
 can retain the current embedded font and pending material.
-Next, move preparation of isolated 3D text previews into C89, including
-the selected font and the current or requested material.
+Marcus now prepares isolated 3D text previews in C89. It validates the
+wording and shape, binds the selected font, and uses the current appearance
+or the requested material before the worker receives the private template.
+Next, move the 3D text settings and material preset reads into C89,
+including the public UTF-8 and appearance records.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

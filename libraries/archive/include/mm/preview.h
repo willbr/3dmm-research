@@ -424,6 +424,9 @@ class Preview
     bool WriteTextPreview(int object, bool preset, std::int32_t source, std::uint32_t number,
                           const PreviewTextMaterial *, const std::string &path,
                           std::int32_t fontSource, std::uint32_t font, Error &);
+    bool WriteTextPreviewAppearance(int object, bool preset, std::int32_t source, std::uint32_t number,
+                                    const MMMaterialAppearance *, const std::string &path,
+                                    std::int32_t fontSource, std::uint32_t font, Error &);
     bool UseTextPreviewMaterial(Error &);
     // Current posed bounds in actor-local axes, transformed with the actor.
     // An off-stage actor succeeds with invalid bounds.

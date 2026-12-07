@@ -598,14 +598,22 @@ bool Preview::WriteTextPreview(int object, bool preset, std::int32_t source, std
                               const PreviewTextMaterial *value, const std::string &path,
                               std::int32_t fontSource, std::uint32_t font, Error &error)
 {
-    error = {};
-    Impl::TextDraftHost host(*_impl, &path);
-    const auto services = host.Services();
-    const MMPreviewMaterialSource selection{object, source, number, preset && value};
     MMMaterialAppearance appearance;
     if (value)
         appearance = NativeTextAppearance(*value);
-    return host.Result(mm_preview_store_text_preview(&_impl->live, &selection, value ? &appearance : nullptr,
+    return WriteTextPreviewAppearance(object, preset, source, number, value ? &appearance : nullptr,
+                                      path, fontSource, font, error);
+}
+
+bool Preview::WriteTextPreviewAppearance(int object, bool preset, std::int32_t source, std::uint32_t number,
+                                        const MMMaterialAppearance *appearance, const std::string &path,
+                                        std::int32_t fontSource, std::uint32_t font, Error &error)
+{
+    error = {};
+    Impl::TextDraftHost host(*_impl, &path);
+    const auto services = host.Services();
+    const MMPreviewMaterialSource selection{object, source, number, preset && appearance};
+    return host.Result(mm_preview_store_text_preview(&_impl->live, &selection, appearance,
                                                      fontSource, font, &services), error);
 }
 

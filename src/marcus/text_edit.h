@@ -49,6 +49,18 @@ void marcus_text_material_values(const MarcusTextMaterial *, MMMaterialAppearanc
 int marcus_replace_live_text(const MarcusTextEdit *, int object, const MarcusText *,
                              const MarcusTextEditHost *, int *name_status);
 
+typedef struct MarcusTextPreviewHost
+{
+    void *context;
+    int (*mount_retail)(void *);
+    int (*create)(void *, const MMTextAuthorName *, const MMTextDescriptor *);
+    int (*finish)(void *, int object, const MMTag *font, const MMMaterialAppearance *, const MMTag *preset);
+} MarcusTextPreviewHost;
+
+/* Complete the isolated template before the caller leases it to the worker. */
+int marcus_prepare_text_preview(int object, const MarcusText *, const MMI32 *retail_source,
+                                const MarcusTextPreviewHost *, int *name_status);
+
 #ifdef __cplusplus
 }
 #endif

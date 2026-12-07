@@ -419,6 +419,11 @@ int main(int argc, char **argv)
         // Exercise the C worker boundary without creating a dialog or UI context.
         auto textPreview = std::unique_ptr<MarcusTextPreview, decltype(&text_preview_destroy)>(
             text_preview_create(), text_preview_destroy);
+        auto unterminated = settings;
+        std::memset(unterminated.text, 'A', sizeof(unterminated.text));
+        require(textPreview && !text_preview_start(textPreview.get(), player.get(), editIndex, &unterminated, argv[1],
+            20, -10, 1) && text_preview_error(textPreview.get())[0] && marcus_document(player.get()) == previewDocument,
+            "Reject an unterminated preview name without changing the movie");
         require(textPreview && text_preview_start(textPreview.get(), player.get(), editIndex, &settings, argv[1],
             -90, 20, 2), "Start a cancellable C text preview");
         text_preview_stop(textPreview.get());
@@ -716,6 +721,7 @@ int main(int argc, char **argv)
         require(marcus_open(player.get(), materialPath.c_str(), argv[1], argv[2]) && marcus_seek(player.get(), 2) &&
             marcus_object(player.get(), editIndex, &original) && std::strcmp(original.name, "Edited") == 0 &&
             marcus_text(player.get(), editIndex, &settings), "Find the patterned text and retail font for an embedded fixture");
+        const auto retailFontNumber = settings.font;
         const auto embeddedDir = std::filesystem::u8path(argv[3]).parent_path() / "embedded-font";
         std::filesystem::create_directories(embeddedDir);
         const auto embedded = embeddedDir / "original.3mm";
@@ -749,6 +755,23 @@ int main(int argc, char **argv)
             marcus_text(player.get(), editIndex, &readAppearance) && std::strcmp(readAppearance.text, localWording.text) == 0 &&
             readAppearance.font_source == 0 && readAppearance.font == settings.font && appearanceMatches(readAppearance.appearance),
             "Reopen edited text with the embedded font and patterned material");
+
+        const auto embeddedPreviewDocument = marcus_document(player.get());
+        auto localSample = readAppearance;
+        localSample.appearance = {};
+        auto retailSample = localSample;
+        retailSample.font_source = -1;
+        retailSample.font = retailFontNumber;
+        const auto retailDraft = MarcusPrepareTextPreview(player.get(), editIndex, retailSample);
+        require(bool(retailDraft), "Prepare the equivalent retail-font preview with the same material");
+        const auto retailImage = RunPreviewWorker(retailDraft->path.u8string(), argv[1], [] { return false; },
+            "20 -10 1", false, {}, false, false, true);
+        require(retailImage.error.empty() && !retailImage.rgba.empty() &&
+            text_preview_start(textPreview.get(), player.get(), editIndex, &localSample, argv[1], 20, -10, 1) &&
+            waitPreview() == 1 && previewImage.width == retailImage.width && previewImage.height == retailImage.height &&
+            std::memcmp(previewImage.rgba, retailImage.rgba.data(), retailImage.rgba.size()) == 0 &&
+            marcus_document(player.get()) == embeddedPreviewDocument,
+            "An isolated embedded-font preview matches its retail font and retains the live material");
         std::puts("Actor and 3D text insertion, native action and path authoring, save/reopen and undo passed.");
         return 0;
     }

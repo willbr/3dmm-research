@@ -36272,3 +36272,26 @@ All 30 C89 checks and 21 other tests passed. The modified controllers
 compiled under strict C89 for Windows x86, Windows x64, and Linux x64.
 Marcus was rebuilt and relaunched. SDL's V3dmm compatibility workflow
 passed nine checks and reproduced six VMM outputs byte for byte.
+
+## C89 Marcus isolated 3D text preview preparation (7 December 2026)
+
+The headless worker fixture rejected an unterminated preview name. It
+verified that a local embedded font produced the same preview pixels as
+its retail counterpart while inheriting the live actor's patterned
+material. The preceding and current preview workers also produced identical
+RGBA frames for three views of the same draft, including 480 × 360 and
+960 × 720 output. The UTF-8-named preview archive and all 18 native movie
+files matched the preceding build byte for byte. Three storyboard bundles
+matched after mapping generated package names and chunk numbers.
+
+Suite `20261207T112011Z-0390d16e` completed 30 runs for the retained movies
+and the text replacement using a retail font. All 183 Marcus seek canvases
+and 78 prior retail comparison verdicts matched their baselines. Both
+ports matched retail's authored frame sequence and expected silence on the
+text replacement. The two-pixel seek difference persisted, and continuous
+image alignment remained inconclusive.
+
+All 30 C89 checks and 21 other tests passed. The controller compiled under
+strict C89 for Windows x86, Windows x64, and Linux x64. Marcus was rebuilt
+and relaunched. SDL's V3dmm compatibility workflow passed nine checks and
+reproduced six VMM outputs byte for byte.
