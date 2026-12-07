@@ -132,6 +132,51 @@ static bool TestClipboardMaterialization()
     return true;
 }
 
+static bool TestClipboardImportIntoDocument()
+{
+    const auto release = [](TextDocumentBase *text) { text->Release(); };
+    std::vector<achar> imported(1100, 'x');
+    imported.front() = 'I';
+    imported[50] = kchReturn;
+    const long count = static_cast<long>(imported.size());
+    const long bytes = count * sizeof(achar);
+    for (bool rich : {false, true})
+    {
+        const std::unique_ptr<TextDocumentBase, decltype(release)> text(
+            rich ? static_cast<PTextDocumentBase>(RichTextDocument::PtxrdNew()) : PlainTextDocument::PtxpdNew(nullptr),
+            release);
+        if (!text)
+            return false;
+        achar seed = 'o';
+        text->SetCundbMax(5);
+        if (!text->FReplaceRgch(&seed, 1, 0, 0))
+            return false;
+        const long previousUndo = text->CundbUndo();
+        PDocumentBase destination = text.get();
+        bool deferred = false;
+        achar original[2];
+        if (!vpappb->FImportClip(kclfmText, imported.data(), bytes, &destination, &deferred) || !deferred ||
+            destination != text.get() || text->CpMac() != 2)
+            return false;
+        text->FetchRgch(0, 2, original);
+        if (original[0] != seed || original[1] != kchReturn)
+            return false;
+        if (!vpappb->FImportClip(kclfmText, imported.data(), bytes, &destination) || destination != text.get() ||
+            text->CpMac() != count + 1 || text->CundbUndo() != previousUndo)
+            return false;
+        text->BumpCombineUndo();
+        achar suffix = '!';
+        if (rich && (!text->FReplaceRgch(&suffix, 1, count, 0) || text->CundbUndo() != previousUndo + 1 ||
+                     !text->FUndo() || text->CpMac() != count + 1))
+            return false;
+        std::vector<achar> actual(count + 1);
+        text->FetchRgch(0, count + 1, actual.data());
+        if (!std::equal(imported.begin(), imported.end(), actual.begin()) || actual.back() != kchReturn)
+            return false;
+    }
+    return true;
+}
+
 static bool TestTextCopy()
 {
     LiveTextTrace t("MM_TEXT_COPY_SNAPSHOT");
@@ -179,7 +224,7 @@ static bool TestTextCopy()
     golden = t.bytes == 36132 && t.hash == 0x9100DDD3U;
 #endif
 #endif
-    return t.Finish("Text copy", false) && golden && TestClipboardMaterialization();
+    return t.Finish("Text copy", false) && golden && TestClipboardMaterialization() && TestClipboardImportIntoDocument();
 }
 #pragma pop_macro("size")
 #endif

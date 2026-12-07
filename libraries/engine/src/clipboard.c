@@ -388,7 +388,8 @@ int mm_clipboard_end_export(MMClipboard *clip, const MMClipboardServices *s)
 int mm_clipboard_import_text(MMI32 format, void *data, MMI32 bytes, const MMClipboardTextImport *s)
 {
     void *document;
-    int result;
+    MMI32 count, characters;
+    int kind, result;
 
     if (format != s->format)
         return 0;
@@ -397,9 +398,9 @@ int mm_clipboard_import_text(MMI32 format, void *data, MMI32 bytes, const MMClip
     if (bytes < 0 || (s->unit != 1 && s->unit != 2))
         return 0;
     document = s->get(s->context);
-    result = document ? s->is_text(s->context, document) : 0;
-    TRY(result);
-    if (!result)
+    kind = document ? s->classify(s->context, document) : MM_CLIPBOARD_TEXT_UNSUPPORTED;
+    TRY(kind);
+    if (kind == MM_CLIPBOARD_TEXT_UNSUPPORTED)
     {
         if (document)
         {
@@ -407,11 +408,12 @@ int mm_clipboard_import_text(MMI32 format, void *data, MMI32 bytes, const MMClip
             s->publish(s->context, 0);
         }
         document = 0;
-        result = s->create(s->context, &document);
+        result = s->create_payload(s->context, &document);
         TRY(result);
         s->publish(s->context, document);
         if (!result)
             return 0;
+        kind = MM_CLIPBOARD_TEXT_PAYLOAD;
     }
     if (s->delay)
     {
@@ -419,7 +421,16 @@ int mm_clipboard_import_text(MMI32 format, void *data, MMI32 bytes, const MMClip
         if (bytes > 1024)
             return 1;
     }
-    TRY(s->replace(s->context, document, data, bytes / (MMI32)s->unit));
+    count = bytes / (MMI32)s->unit;
+    if (kind == MM_CLIPBOARD_TEXT_PAYLOAD)
+        TRY(s->store_payload(s->context, document, data, count));
+    else
+    {
+        TRY(s->suspend_undo(s->context, document));
+        TRY(s->characters(s->context, document, &characters));
+        TRY(s->replace_document(s->context, document, data, 0, count, characters - 1));
+        TRY(s->resume_undo(s->context, document));
+    }
     return 1;
 }
 

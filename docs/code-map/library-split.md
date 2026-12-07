@@ -4263,6 +4263,10 @@ copy with empty property tables, including after deferred Windows imports.
 The host converts system text to native units using its existing encoding
 and line-ending rules. Export reads the stored units directly. The
 selection, caret and undo boundaries use the standard paste path.
+When the clipboard import target is an existing text document, `clipboard.c`
+suspends undo, queries the native length, and replaces the text before the
+terminal return. It resumes undo after an ordinary success or failure. The
+host supplies the virtual document edit and undo effects.
 `TextClipboard` supplies the document handle and native constructor and
 edit callbacks. The C89 payload chooses the supported formats, handles
 availability probes without construction, and releases a staged document

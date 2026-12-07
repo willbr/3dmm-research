@@ -35853,3 +35853,28 @@ x64 and Linux x64. Portable save/load passed, and Classic passed on retry
 after a template construction failure. Marcus rebuilt, relaunched, and
 passed playback. V3dmm passed nine checks and reproduced six VMM files byte
 for byte.
+
+## C89 clipboard import into an existing document (7 December 2026)
+
+The C fixture checks that deferred import leaves the document untouched and
+that replacement uses the length after suspending undo. It covers an empty
+document, ordinary replacement failure followed by undo resumption, and the
+completed effects retained when a native replacement throws. The native
+save/load fixture imports into existing plain and rich documents, checks
+the terminal return and undo counts, and undoes a subsequent rich-text edit.
+
+SDL reproduced the inline clipboard history and all four saved movies byte
+for byte. Classic opened and reused its clipboard MDI window. Suite
+`20261207T083504Z-7487aca6` reused six retail runs and reproduced all 24 SDL
+and 24 Marcus seek canvases from the preceding suite. Both hosts matched
+frame sequences and expected silence. The retail comparison statuses were
+the same. Five or six SDL timestamps per movie exceeded 25 ms. Marcus
+timing and sound requests and both hosts' continuous image alignment
+remained inconclusive.
+
+All 28 C89 gates, 23 focused portable checks, and 18 focused Classic checks
+passed. The changed C code and fixture compiled strictly for Windows x86
+and x64 and Linux x64. Portable save/load passed, and Classic passed on the
+third run after two template construction failures. Marcus rebuilt,
+relaunched, and passed playback. V3dmm passed nine checks and reproduced all
+six VMM files byte for byte.

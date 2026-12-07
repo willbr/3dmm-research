@@ -3834,8 +3834,11 @@ a staged document if text insertion, rich restore, or dirty marking fails.
 C89 now sequences Show Clipboard's late import, existing-window activation,
 and editable-document opening. It adopts the new document only after its
 window opens and releases the temporary reference on each outcome.
-Next, move replacement of an existing text document during clipboard import
-into C89, including the undo suspension around the replacement.
+C89 now directs clipboard imports to an owned payload or an existing text
+document. In-place replacement suspends undo, preserves the document's
+terminal return, and resumes undo after a normal replacement result.
+Next, move SDL clipboard conversion between UTF-8 and native text into C89,
+including paragraph normalization and export truncation at the first zero.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -94,6 +94,8 @@ int mm_clipboard_end_export(MMClipboard *, const MMClipboardServices *);
 size_t mm_clipboard_text_bytes(const void *, size_t bytes, unsigned unit);
 size_t mm_clipboard_normalize_paragraphs(unsigned short *, size_t units);
 
+enum { MM_CLIPBOARD_TEXT_UNSUPPORTED, MM_CLIPBOARD_TEXT_PAYLOAD, MM_CLIPBOARD_TEXT_DOCUMENT };
+
 typedef struct MMClipboardTextImport
 {
     void *context;
@@ -102,10 +104,14 @@ typedef struct MMClipboardTextImport
     void *(*get)(void *);
     void (*publish)(void *, void *document);
     void (*delay)(void *, int deferred);
-    int (*is_text)(void *, void *document);
+    int (*classify)(void *, void *document);
     int (*release)(void *, void *document);
-    int (*create)(void *, void **owned);
-    int (*replace)(void *, void *document, void *data, MMI32 count);
+    int (*create_payload)(void *, void **owned);
+    int (*store_payload)(void *, void *document, void *data, MMI32 count);
+    int (*suspend_undo)(void *, void *document);
+    int (*characters)(void *, void *document, MMI32 *count);
+    int (*replace_document)(void *, void *document, void *data, MMI32 at, MMI32 inserted, MMI32 deleted);
+    int (*resume_undo)(void *, void *document);
 } MMClipboardTextImport;
 
 struct MMPieceTable;
@@ -120,11 +126,14 @@ typedef struct MMClipboardTextExport
     int (*end)(void *);
 } MMClipboardTextExport;
 
-/* Import passes a count of one- or two-byte native text units to replace.
+/* Import passes a count of one- or two-byte native text units to the destination.
  * A null get callback probes support. Publish transfers the created
  * document to the caller's slot. A delay callback allows inputs larger
- * than 1024 bytes to defer replacement. Ordinary replacement failure still
- * reports supported. Export counts include the terminal character. Export
+ * than 1024 bytes to defer replacement. Classify returns a destination kind
+ * or a negative error. Characters supplies the full count and returns 1 or
+ * a negative error. Live document replacement runs with undo suspended and
+ * keeps the existing terminal return. Ordinary replacement failure still
+ * resumes undo and reports supported. Export counts include the terminal character. Export
  * closes a started session even when there is no buffer. It reads the current piece table after buffer
  * allocation and keeps its unreadable-byte behavior. Negative callbacks return
  * the native exception immediately with the effects already completed. */

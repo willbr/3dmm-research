@@ -298,8 +298,8 @@ typedef struct TextTransfer
     const void *expected_released;
     char events[40], fail;
     unsigned steps;
-    int failure, deferred, foreign;
-    MMI32 inserted, requested;
+    int failure, deferred, kind, suspension;
+    MMI32 inserted, requested, characters;
     MMPieceTable source, alternate, *published;
     int switch_source, file_refs;
     unsigned char buffer[2052];
@@ -334,12 +334,12 @@ static void text_delay(void *p, int deferred)
     ((TextTransfer *)p)->deferred = deferred;
 }
 
-static int text_is_text(void *p, void *document)
+static int text_classify(void *p, void *document)
 {
     TextTransfer *t = p;
     CHECK(document == t->slot);
     text_event(p, 'i');
-    return !t->foreign;
+    return t->kind;
 }
 
 static int text_release(void *p, void *document)
@@ -357,17 +357,53 @@ static int text_create(void *p, void **document)
     if (status > 0)
     {
         *document = &t->slot;
-        t->foreign = 0;
+        t->kind = MM_CLIPBOARD_TEXT_PAYLOAD;
     }
     return status;
 }
 
-static int text_replace(void *p, void *document, void *data, MMI32 inserted)
+static int text_store(void *p, void *document, void *data, MMI32 inserted)
 {
     TextTransfer *t = p;
-    CHECK(t->slot == document && data == t->input);
+    CHECK(t->kind == MM_CLIPBOARD_TEXT_PAYLOAD && t->slot == document && data == t->input);
     t->inserted = inserted;
     return text_event(p, 'w');
+}
+
+static int text_suspend(void *p, void *document)
+{
+    TextTransfer *t = p;
+    int result = text_event(p, 's');
+    CHECK(document == t->slot && t->kind == MM_CLIPBOARD_TEXT_DOCUMENT && t->suspension == 2);
+    if (result > 0)
+        ++t->suspension;
+    return result;
+}
+
+static int text_characters(void *p, void *document, MMI32 *count)
+{
+    TextTransfer *t = p;
+    CHECK(document == t->slot && t->suspension == 3);
+    *count = t->characters;
+    return text_event(p, 'n');
+}
+
+static int text_replace_document(void *p, void *document, void *data, MMI32 at, MMI32 inserted, MMI32 deleted)
+{
+    TextTransfer *t = p;
+    CHECK(document == t->slot && t->suspension == 3 && data == t->input && at == 0 && deleted == t->characters - 1);
+    t->inserted = inserted;
+    return text_event(p, 'r');
+}
+
+static int text_resume(void *p, void *document)
+{
+    TextTransfer *t = p;
+    int result = text_event(p, 'u');
+    CHECK(document == t->slot && t->suspension == 3);
+    if (result > 0)
+        --t->suspension;
+    return result;
 }
 
 static int export_begin(void *p)
@@ -439,10 +475,14 @@ static void text_documents(void)
     import.get = text_get;
     import.publish = text_publish;
     import.delay = text_delay;
-    import.is_text = text_is_text;
+    import.classify = text_classify;
     import.release = text_release;
-    import.create = text_create;
-    import.replace = text_replace;
+    import.create_payload = text_create;
+    import.store_payload = text_store;
+    import.suspend_undo = text_suspend;
+    import.characters = text_characters;
+    import.replace_document = text_replace_document;
+    import.resume_undo = text_resume;
     CHECK(!mm_clipboard_import_text(FOREIGN_FORMAT, input, 8, &import) && !t.steps);
     CHECK(mm_clipboard_import_text(WIDE_FORMAT, NULL, 0, &import) == 1 && !t.steps);
     CHECK(mm_clipboard_import_text(WIDE_FORMAT, input, 1026, &import) == 1);
@@ -457,13 +497,37 @@ static void text_documents(void)
     CHECK(mm_clipboard_import_text(WIDE_FORMAT, input, 1025, &import) == -2);
     CHECK(!strcmp(t.events, "giw") && t.inserted == 512);
     t.steps = 0;
-    t.foreign = 1;
+    t.kind = MM_CLIPBOARD_TEXT_UNSUPPORTED;
     t.slot = input;
     t.expected_released = input;
     t.fail = 'c';
     t.failure = 0;
     CHECK(!mm_clipboard_import_text(WIDE_FORMAT, input, 4, &import));
     CHECK(!strcmp(t.events, "gil0c0") && !t.slot);
+
+    t.steps = 0;
+    t.slot = input;
+    t.kind = MM_CLIPBOARD_TEXT_DOCUMENT;
+    t.characters = 12;
+    t.suspension = 2;
+    import.delay = text_delay;
+    CHECK(mm_clipboard_import_text(WIDE_FORMAT, input, 1026, &import) == 1);
+    CHECK(!strcmp(t.events, "gid") && t.deferred && t.suspension == 2 && t.slot == input);
+    t.steps = 0;
+    t.fail = 'r';
+    CHECK(mm_clipboard_import_text(WIDE_FORMAT, input, 1024, &import) == 1);
+    CHECK(!strcmp(t.events, "gidsnru") && !t.deferred && t.suspension == 2 && t.inserted == 512);
+    import.delay = NULL;
+    t.steps = 0;
+    t.characters = 1;
+    t.fail = 0;
+    CHECK(mm_clipboard_import_text(WIDE_FORMAT, input, 1, &import) == 1);
+    CHECK(!strcmp(t.events, "gisnru") && t.suspension == 2 && !t.inserted);
+    t.steps = 0;
+    t.fail = 'r';
+    t.failure = -2;
+    CHECK(mm_clipboard_import_text(WIDE_FORMAT, input, 4, &import) == -2);
+    CHECK(!strcmp(t.events, "gisnr") && t.suspension == 3 && t.slot == input);
 
     memset(&t, 0, sizeof(t));
     files.context = &t;
