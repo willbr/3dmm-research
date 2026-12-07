@@ -39,7 +39,6 @@ class MarcusPlayback
     int PollMovie(int playing, int loop, double elapsed, int click,
                   const MMPreviewPlaybackHost &, MMPolledMovieResult *, MM::Error &);
     MMPolledMovie &Cursor();
-    bool Transitioning() const;
     // Elapsed presentation time within this frame, or a negative incoming
     // transition remainder. User click-wait time is excluded.
     double FrameSeconds() const;

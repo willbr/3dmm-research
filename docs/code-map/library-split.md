@@ -2455,8 +2455,11 @@ face scans, pivot-plane repair, and texture views and UV transforms. Source
 geometry and textures stay borrowed. `preview_frame.c` binds picking to the
 same frame services as rendering. The C controller checks the host's renderer
 diagnostics after the scene scan, before publishing the result. The C++ Preview
-entry point translates results for the public API. Marcus passes the C projection
-to picking and uses it again for caption occlusion.
+entry point translates results for the public API. The Marcus C89 controller
+checks document, scene, and frame identity before asking Preview for a hit.
+During transitions it suppresses movie-view picks. It reuses the hit projection
+and scene camera for caption compositing, and inserts the hit depth in the
+work-view canvas. Caption coverage at the selection point clears the hit.
 
 The headless Scene Preview fixture records per-build original/converted hit,
 distance and error traces across authored/output, orbit, free, axis and

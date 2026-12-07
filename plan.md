@@ -3859,8 +3859,12 @@ C89 now chooses the Marcus frame raster path, resolves the caption editor
 target, sequences compositing and supersample reduction, and publishes the
 finished movie or work-view frame. The host supplies the GPU, x86 worker,
 and font adapters.
-Next, move Marcus picking into C89, including frame identity checks, the
-transition guard, and caption occlusion.
+C89 now checks the picked image against the current Marcus document, scene,
+and frame. During a transition the movie view reports a miss and the work
+view can still pick. The caption compositor uses the actor hit depth to
+decide whether text occludes it.
+Next, move Marcus movie, orbit, and fly view preparation into C89 and share
+how the orbit and fly views restore the matched camera lens.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

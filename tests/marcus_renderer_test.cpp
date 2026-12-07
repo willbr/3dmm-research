@@ -5,6 +5,7 @@
 #include "render_plan.h"
 #include "settings.h"
 #include "mm/preview.h"
+#include "mm/preview_session.h"
 #include "zb_capture.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -24,9 +25,68 @@
         }                                                                                                              \
     } while (0)
 
+static int CheckFramePicking()
+{
+    MM::Error error;
+    MMPreviewSession session{};
+    session.playback.selected = 2;
+    MarcusImage image{};
+    image.scene = 2;
+    image.frame = 9;
+    image.document = 11;
+    image.width = image.height = 64;
+    image.projection.valid = 1;
+    image.projection.orthographic = 1;
+    image.projection.ortho_height = 20;
+    image.scene_camera.transform[9] = 17;
+    struct Probe
+    {
+        int geometry = 0, captions = 0;
+        unsigned char alpha = 0;
+        bool valid = true;
+    } probe;
+    const MarcusFramePickHost host{&probe,
+        [](void *context, const MMPreviewProjection *projection, int authored, MMU32 width, MMU32 height,
+           int x, int y, int *object, float *distance) {
+            auto &p = *static_cast<Probe *>(context);
+            ++p.geometry;
+            p.valid &= !authored && width == 64 && height == 64 && x == 2 && y == 3 && projection->valid &&
+                       projection->orthographic && projection->ortho_height == 20;
+            *object = 7;
+            *distance = 12;
+            return 1;
+        },
+        [](void *context, int authored, MMPreviewImage *canvas, const MMU32 *hidden, int editing) {
+            auto &p = *static_cast<Probe *>(context);
+            ++p.captions;
+            const auto hit = 3 * canvas->width + 2;
+            p.valid &= !authored && !hidden && !editing && canvas->scene_camera.transform[9] == 17 &&
+                       canvas->depth && canvas->depth[hit] == 12 && canvas->rgba[hit * 4 + 3] == 0;
+            canvas->rgba[hit * 4 + 3] = p.alpha;
+            return 1;
+        }};
+    int object = 5;
+    CHECK(marcus_pick_frame(&session, 8, 11, &image, 2, 3, &object, &host) == MARCUS_PICK_STALE && object == -1);
+    CHECK(marcus_pick_frame(&session, 9, 12, &image, 2, 3, &object, &host) == MARCUS_PICK_STALE && object == -1);
+    image.scene = 1;
+    CHECK(marcus_pick_frame(&session, 9, 11, &image, 2, 3, &object, &host) == MARCUS_PICK_STALE && object == -1);
+    image.scene = 2;
+    session.playback.presentation.clock.transition = 1;
+    image.authored_camera = 1;
+    CHECK(marcus_pick_frame(&session, 9, 11, &image, 2, 3, &object, &host) == MARCUS_PICK_OK && object == -1);
+    CHECK(!probe.geometry && !probe.captions);
+    image.authored_camera = 0;
+    CHECK(marcus_pick_frame(&session, 9, 11, &image, 2, 3, &object, &host) == MARCUS_PICK_OK && object == 7);
+    probe.alpha = 128;
+    CHECK(marcus_pick_frame(&session, 9, 11, &image, 2, 3, &object, &host) == MARCUS_PICK_OK && object == -1);
+    CHECK(probe.geometry == 2 && probe.captions == 2 && probe.valid);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     MM::Error error;
+    if (CheckFramePicking()) return 1;
     // Pure settings/API checks also run on machines with no GPU.
     CHECK(marcus_renderer_from_id("brender") == MARCUS_RENDERER_BRENDER);
     CHECK(marcus_renderer_from_id("brender-compute") == MARCUS_RENDERER_BRENDER_COMPUTE);

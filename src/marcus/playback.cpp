@@ -201,10 +201,6 @@ MMPolledMovie &MarcusPlayback::Cursor()
 {
     return impl->preview.PlaybackState().cursor;
 }
-bool MarcusPlayback::Transitioning() const
-{
-    return impl->preview.PlaybackState().clock.transition != 0;
-}
 double MarcusPlayback::FrameSeconds() const
 {
     return mm_polled_playback_frame_seconds(&impl->preview.PlaybackState().clock);

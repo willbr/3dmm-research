@@ -41,13 +41,15 @@ typedef struct MarcusFrameRender
     unsigned long document;
 } MarcusFrameRender;
 
+typedef int (*MarcusFrameCaptions)(void *, int authored, struct MMPreviewImage *, const MMU32 *hidden, int editing);
+
 typedef struct MarcusFrameRenderHost
 {
     void *context;
     int (*configure)(void *);
     int (*raster)(void *, const struct MMPreviewView *, int palette, struct MMPreviewOwnedFrame *);
     int (*worker)(void *, const struct MMPreviewView *, struct MMPreviewOwnedFrame *);
-    int (*captions)(void *, int authored, struct MMPreviewImage *, const MMU32 *hidden, int editing);
+    MarcusFrameCaptions captions;
 } MarcusFrameRenderHost;
 
 enum
@@ -56,11 +58,27 @@ enum
     MARCUS_FRAME_SIZE = -1, MARCUS_FRAME_REDUCTION = -2, MARCUS_FRAME_MEMORY = -3
 };
 
-/* Host callbacks report failure without throwing. The public image borrows
+/* Host callbacks return 1 on success, 0 on failure, or -1 for a captured
+ * exception. The public image borrows
  * the owned frame's pixels and is filled after rendering succeeds. */
 int marcus_render_frame(const MarcusFrameRender *, const struct MMPreviewView *, MarcusImage *,
                         const MarcusFrameRenderHost *);
 MarcusProjection marcus_render_projection(const struct MMPreviewProjection *);
+
+typedef struct MarcusFramePickHost
+{
+    void *context;
+    int (*geometry)(void *, const struct MMPreviewProjection *, int authored, MMU32 width, MMU32 height,
+                    int x, int y, int *object, float *distance);
+    MarcusFrameCaptions captions;
+} MarcusFramePickHost;
+
+enum { MARCUS_PICK_FAILED, MARCUS_PICK_OK, MARCUS_PICK_STALE = -1, MARCUS_PICK_MEMORY = -2 };
+
+/* A successful miss has object -1. Geometry runs only for the current
+ * document, scene, and frame, and must report out-of-image points as misses. */
+int marcus_pick_frame(const struct MMPreviewSession *, MMI32 frame, unsigned long document, const MarcusImage *,
+                      int x, int y, int *object, const MarcusFramePickHost *);
 
 #ifdef __cplusplus
 }

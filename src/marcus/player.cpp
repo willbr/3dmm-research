@@ -785,20 +785,6 @@ MarcusProjection CopyProjection(const MMPreviewProjection &source)
 {
     return marcus_render_projection(&source);
 }
-MMPreviewProjection ReadProjection(const MarcusProjection &source)
-{
-    MMPreviewProjection result = {};
-    result.valid = source.valid != 0;
-    result.orthographic = source.orthographic != 0;
-    std::memcpy(result.transform, source.transform, sizeof(result.transform));
-    result.vertical_fov = source.vertical_fov;
-    result.aspect = source.aspect;
-    result.near_clip = source.near_clip;
-    result.far_clip = source.far_clip;
-    result.display_depth = source.display_depth;
-    result.ortho_height = source.ortho_height;
-    return result;
-}
 std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlayer &, bool geometryOnly);
 
 bool RenderWorker(MarcusPlayer &player, const MMPreviewView &view, MMPreviewOwnedFrame &frame, MM::Error &error)
@@ -836,7 +822,7 @@ bool RenderWorker(MarcusPlayer &player, const MMPreviewView &view, MMPreviewOwne
     return true;
 }
 
-struct FrameRenderHost
+struct FrameHost
 {
     MarcusPlayer &player;
     MM::Error &error;
@@ -845,37 +831,39 @@ struct FrameRenderHost
 
     template <class Effect> static int Run(void *context, Effect effect)
     {
-        auto &host = *static_cast<FrameRenderHost *>(context);
+        auto &host = *static_cast<FrameHost *>(context);
         try { return effect(host); }
-        catch (...) { host.failure = std::current_exception(); return 0; }
+        catch (...) { host.failure = std::current_exception(); return -1; }
+    }
+    static int Captions(void *p, int authored, MMPreviewImage *frame, const MMU32 *hidden, int editing)
+    {
+        return Run(p, [&](auto &h) {
+            return h.player.playback.Composite(authored != 0, *frame, h.error, hidden, editing != 0);
+        });
     }
 };
 
 bool Render(MarcusPlayer *player, const MMPreviewView &view, MarcusImage *image, MM::Error &error)
 {
-    FrameRenderHost host{*player, error, player->rasterizers[player->renderer].get(), {}};
+    FrameHost host{*player, error, player->rasterizers[player->renderer].get(), {}};
     const MarcusFrameRender render{&player->preview.NativeSession(), &player->frame, &player->renderOptions,
         &player->captionTarget, player->renderer, &player->preview.Info().currentFrame, player->document};
     const MarcusFrameRenderHost services{&host,
         [](void *p) {
-            return FrameRenderHost::Run(p, [](auto &h) {
+            return FrameHost::Run(p, [](auto &h) {
                 if (h.rasterizer) MarcusConfigureGPURenderer(h.rasterizer, h.player.renderOptions);
                 return 1;
             });
         },
         [](void *p, const MMPreviewView *view, int palette, MMPreviewOwnedFrame *frame) {
-            return FrameRenderHost::Run(p, [&](auto &h) {
+            return FrameHost::Run(p, [&](auto &h) {
                 return h.player.preview.RenderFrame(*view, *frame, h.error, palette != 0, h.rasterizer);
             });
         },
         [](void *p, const MMPreviewView *view, MMPreviewOwnedFrame *frame) {
-            return FrameRenderHost::Run(p, [&](auto &h) { return RenderWorker(h.player, *view, *frame, h.error); });
+            return FrameHost::Run(p, [&](auto &h) { return RenderWorker(h.player, *view, *frame, h.error); });
         },
-        [](void *p, int authored, MMPreviewImage *frame, const MMU32 *hidden, int editing) {
-            return FrameRenderHost::Run(p, [&](auto &h) {
-                return h.player.playback.Composite(authored != 0, *frame, h.error, hidden, editing != 0);
-            });
-        }};
+        FrameHost::Captions};
     const int result = marcus_render_frame(&render, &view, image, &services);
     if (host.failure) std::rethrow_exception(host.failure);
     if (result == MARCUS_FRAME_MEMORY) throw std::bad_alloc();
@@ -3430,46 +3418,29 @@ extern "C"
     }
     int marcus_pick(MarcusPlayer *player, const MarcusImage *image, int x, int y, int *object_index)
     {
-        if (object_index)
+        if (!player && object_index)
             *object_index = -1;
         return Guard(player, [&](MM::Error &error) {
-            if (!image || !object_index || player->Selected() < 0 || image->scene != player->Selected() ||
-                image->frame != player->preview.Info().currentFrame || image->document != player->document)
+            FrameHost host{*player, error, nullptr, {}};
+            const MarcusFramePickHost services{&host,
+                [](void *p, const MMPreviewProjection *projection, int authored, MMU32 width, MMU32 height,
+                   int x, int y, int *object, float *distance) {
+                    return FrameHost::Run(p, [&](auto &h) {
+                        return h.player.preview.PickFrame(*projection, authored != 0, width, height, x, y, *object,
+                                                          *distance, h.error, true);
+                    });
+                },
+                FrameHost::Captions};
+            const int result = marcus_pick_frame(&player->preview.NativeSession(), player->preview.Info().currentFrame,
+                                                 player->document, image, x, y, object_index, &services);
+            if (host.failure) std::rethrow_exception(host.failure);
+            if (result == MARCUS_PICK_MEMORY) throw std::bad_alloc();
+            if (result == MARCUS_PICK_STALE)
             {
                 error.code = MM::ErrorCode::invalid_argument;
                 error.message = "Pick requires an image of the current scene and frame.";
-                return false;
             }
-            // A dissolve can show two scenes. Avoid selecting incoming actors
-            // through the outgoing image; the independent work view still picks.
-            if (image->authored_camera && player->playback.Transitioning())
-                return true;
-            float distance;
-            const auto projection = ReadProjection(image->projection);
-            if (!player->preview.PickFrame(projection, image->authored_camera != 0, image->width, image->height, x, y,
-                                           *object_index, distance, error, true))
-                return false;
-            if (*object_index < 0)
-                return true;
-            // Composite only captions over a transparent canvas, with this hit
-            // as its depth sample. Opaque lettering must block selection too.
-            MarcusPreviewFrame canvas;
-            if (!mm_preview_owned_frame_allocate(&canvas, image->width, image->height, !image->authored_camera))
-                throw std::bad_alloc();
-            auto &captions = canvas.image;
-            captions.projection = projection;
-            captions.scene_camera = ReadProjection(image->scene_camera);
-            const auto pixel = std::size_t(y) * image->width + x;
-            if (captions.depth)
-                captions.depth[pixel] = distance;
-            if (!player->playback.Composite(image->authored_camera != 0, captions, error))
-            {
-                *object_index = -1;
-                return false;
-            }
-            if (captions.rgba[pixel * 4 + 3])
-                *object_index = -1;
-            return true;
+            return result == MARCUS_PICK_OK;
         });
     }
     int marcus_render_fly(MarcusPlayer *player, int width, int height, const MarcusCamera *camera, MarcusImage *image)

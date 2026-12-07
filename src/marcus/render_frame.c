@@ -55,13 +55,13 @@ int marcus_render_frame(const MarcusFrameRender *render, const MMPreviewView *in
         view.roll = 0;
         view.vertical_fov = 45;
     }
-    if (!host->configure(host->context) || !image || playback->selected < 0)
+    if (host->configure(host->context) <= 0 || !image || playback->selected < 0)
         return MARCUS_FRAME_FAILED;
-    if (!(plan.use_worker ? host->worker(host->context, &view, frame)
-                         : host->raster(host->context, &view, plan.palette, frame)))
+    if ((plan.use_worker ? host->worker(host->context, &view, frame)
+                         : host->raster(host->context, &view, plan.palette, frame)) <= 0)
         return MARCUS_FRAME_FAILED;
     hidden = marcus_caption_target_resolve(render->caption, render->document, playback->selected, &editing);
-    if (!host->captions(host->context, plan.movie, rendered, hidden, editing))
+    if (host->captions(host->context, plan.movie, rendered, hidden, editing) <= 0)
         return MARCUS_FRAME_FAILED;
     if (plan.scale > 1 && !mm_preview_owned_frame_reduce(frame, plan.width, plan.height, plan.scale))
         return MARCUS_FRAME_REDUCTION;
@@ -88,4 +88,60 @@ int marcus_render_frame(const MarcusFrameRender *render, const MMPreviewView *in
     if (plan.grid && rendered->depth)
         camera_blend_ground_grid(image, rendered->rgba, rendered->depth);
     return MARCUS_FRAME_OK;
+}
+
+static MMPreviewProjection pick_projection(const MarcusProjection *source)
+{
+    MMPreviewProjection result = {0};
+    result.valid = source->valid != 0;
+    result.orthographic = source->orthographic != 0;
+    memcpy(result.transform, source->transform, sizeof(result.transform));
+    result.vertical_fov = source->vertical_fov;
+    result.aspect = source->aspect;
+    result.near_clip = source->near_clip;
+    result.far_clip = source->far_clip;
+    result.display_depth = source->display_depth;
+    result.ortho_height = source->ortho_height;
+    return result;
+}
+
+int marcus_pick_frame(const MMPreviewSession *session, MMI32 frame, unsigned long document, const MarcusImage *image,
+                      int x, int y, int *object, const MarcusFramePickHost *host)
+{
+    const MMPreviewSessionPlayback *playback = &session->playback;
+    MMPreviewOwnedFrame canvas = {0};
+    MMPreviewImage *captions = &canvas.image;
+    MMPreviewProjection projection;
+    float distance;
+    size_t pixel;
+    int authored, result;
+
+    if (object)
+        *object = -1;
+    if (!image || !object || playback->selected < 0 || image->scene != playback->selected ||
+        image->frame != frame || image->document != document)
+        return MARCUS_PICK_STALE;
+    authored = image->authored_camera != 0;
+    /* A transition can show the outgoing scene while the work view is live. */
+    if (authored && playback->presentation.clock.transition)
+        return MARCUS_PICK_OK;
+    projection = pick_projection(&image->projection);
+    if (host->geometry(host->context, &projection, authored, image->width, image->height, x, y, object, &distance) <= 0)
+        return MARCUS_PICK_FAILED;
+    if (*object < 0)
+        return MARCUS_PICK_OK;
+
+    /* Paint only captions over the hit. Any nonzero alpha blocks selection. */
+    if (!mm_preview_owned_frame_allocate(&canvas, image->width, image->height, !authored))
+        return MARCUS_PICK_MEMORY;
+    captions->projection = projection;
+    captions->scene_camera = pick_projection(&image->scene_camera);
+    pixel = (size_t)y * image->width + x;
+    if (captions->depth)
+        captions->depth[pixel] = distance;
+    result = host->captions(host->context, authored, captions, NULL, 0);
+    if (!result || (result > 0 && captions->rgba[pixel * 4 + 3]))
+        *object = -1;
+    mm_preview_owned_frame_clear(&canvas);
+    return result > 0 ? MARCUS_PICK_OK : MARCUS_PICK_FAILED;
 }

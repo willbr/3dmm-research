@@ -36078,3 +36078,25 @@ All 30 C89 checks and six headless checks passed, including Vulkan raster
 parity and Marcus playback. Strict C89 compilation passed for Windows x86,
 Windows x64, and Linux x64. Marcus was rebuilt and relaunched. The V3dmm
 workflow passed nine checks and reproduced six VMM files byte for byte.
+
+## C89 Marcus object picking (7 December 2026)
+
+The headless controller fixture verifies that stale document, scene, and frame
+identities stop before geometry. During a transition it checks that the movie
+view reports a miss and the work view still picks. It verifies the geometry
+hit depth and scene camera passed to the caption compositor, and that a
+partially covered caption pixel clears the object hit. The public C API test
+passed for authored and fly cameras, cross-renderer object identity, stale
+images, and preservation of the rendered pixels and frame cursor.
+
+Suite `20261207T095125Z-e1bcb04c` reused 12 retail and SDL captures across the
+features, dissolve, and scrolling-text movies. All 180 Marcus seek canvases
+matched the preceding build. Marcus matched retail's frame sequences and
+expected silence. All 54 comparison verdicts stayed the same, including the
+existing differences and inconclusive results.
+
+All 30 C89 checks and seven headless tests passed. The frame source compiled
+under strict C89 for Windows x86, Windows x64, and Linux x64. Marcus was rebuilt
+and relaunched. The features renderer check passed. All four renderers
+reproduced the 12 retained captures byte for byte. V3dmm passed nine checks
+and reproduced six VMM files byte for byte.
