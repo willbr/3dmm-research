@@ -36533,3 +36533,27 @@ All 22 saved native movies and the UTF-8 preview archive were byte-identical.
 Three Marcus VMM exports matched after mapping generated names and chunk
 numbers. SDL's V3dmm workflow passed all nine checks and reproduced six VMM
 bundles byte for byte.
+
+## C89 Marcus playback polling and transport state (7 December 2026)
+
+The headless transport probe reproduced all 22 scripted updates byte for
+byte before and after migration. It recorded the playhead, transport fields,
+movie time, and wave and MIDI voice counts during click waits, pause and
+resume, caption scrolling, a dissolve, movie end, and scene looping. The
+playback test checks that negative, infinite, and NaN elapsed time clear
+the transport state and preserve the playhead. A missing output record is
+also rejected.
+
+Suite `20261207T125500Z-8f51ee94` completed all 48 runs. The eight Marcus
+playback traces matched the previous build's authored frame sequence and
+changes in wait, scrolling, and transition state. All 251 Marcus seek
+canvases and 144 retail comparison verdicts matched the preceding suite.
+Both ports retained their existing mixed PCM differences from retail on the
+edited sound fixture.
+
+All 56 selected checks passed. The transport controller compiled in strict
+C89 for Windows x86, Windows x64 and Linux x64. Marcus rebuilt and relaunched.
+All 22 saved native movies and the UTF-8 preview archive were byte-identical.
+Three Marcus VMM exports matched after mapping generated names and chunk
+numbers. SDL's V3dmm workflow passed all nine checks and reproduced six VMM
+bundles byte for byte.

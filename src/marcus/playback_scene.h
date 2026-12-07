@@ -14,11 +14,16 @@ extern "C" {
 
 int marcus_playback_scene_timing_range(const MarcusScene *, MMMovieTimingRange *);
 
-typedef struct MarcusPlaybackTimeView
+typedef struct MarcusPlaybackSceneView
 {
     struct MMPreviewSession *session;
     const struct MMMovieSceneOrder *order;
     const struct MMMovieRangeJournal *ranges;
+} MarcusPlaybackSceneView;
+
+typedef struct MarcusPlaybackTimeView
+{
+    MarcusPlaybackSceneView scene;
     size_t displayed_scenes;
     const MMI32 *displayed_frame;
 } MarcusPlaybackTimeView;
@@ -54,6 +59,23 @@ void marcus_playback_apply_rate(struct MMPreviewSession *, const MarcusPlaybackR
 /* The new rate takes effect before refreshing the selected sound sheet. */
 int marcus_playback_set_rate(struct MMPreviewSession *, MarcusSoundSheet *, MarcusPlaybackRate *current,
                              MarcusPlaybackRate requested, const MarcusPlaybackRateHost *);
+
+typedef struct MarcusPlaybackPollHost
+{
+    void *context;
+    int (*seek_frame)(void *, MMI32 frame);
+    int (*select_scene)(void *, MMI32 scene, unsigned flags);
+    int (*cancel_previews)(void *);
+    MarcusExtendSoundSchedule *extend;
+    void (*suspend_audio)(void *);
+    int (*check_diagnostics)(void *, int poll_status, int caption_status);
+    const MMCaptionFonts *fonts;
+    MMU32 (*ticks)(void);
+} MarcusPlaybackPollHost;
+
+/* Return the shared playback status and publish transport state on success. */
+int marcus_playback_poll(const MarcusPlaybackSceneView *, int playing, int loop, double elapsed, int click,
+                         const MarcusPlaybackPollHost *, MarcusPlaybackState *);
 
 #ifdef __cplusplus
 }

@@ -722,27 +722,35 @@ struct SoundSheetHost
     std::string title;
     std::exception_ptr failure;
 
+    template <class Effect> static int Run(void *p, Effect effect)
+    {
+        auto &host = *static_cast<SoundSheetHost *>(p);
+        try { return effect(host); }
+        catch (...) { host.failure = std::current_exception(); return 0; }
+    }
+
     MarcusSoundScheduleRead View(const MMMovieRangeJournal &ranges, MMMovieSoundSchedule *staged) const
     {
         return {&movie.preview.NativeSession(), movie.SceneOrder(), &ranges, staged};
     }
 
+    MarcusPlaybackSceneView SceneView() const
+    {
+        return {&movie.preview.NativeSession(), movie.SceneOrder(), movie.frameRanges.get()};
+    }
+
     MarcusPlaybackTimeView TimeView() const
     {
-        return {&movie.preview.NativeSession(), movie.SceneOrder(), movie.frameRanges.get(), movie.sceneInfo.size(),
-                &movie.preview.Info().currentFrame};
+        return {SceneView(), movie.sceneInfo.size(), &movie.preview.Info().currentFrame};
     }
 
     static int Extend(void *p, MMMovieSoundSchedule *staged, const MMMovieSceneOrder *order,
                       const MMMovieRangeJournal *ranges, size_t count)
     {
-        auto &h = *static_cast<SoundSheetHost *>(p);
-        try
-        {
+        return Run(p, [&](auto &h) {
             const auto fonts = h.movie.timingInput ? h.movie.timingInput->fonts.get() : nullptr;
             return MarcusPlayback::ExtendTiming(staged, h.movie.preview, *order, *ranges, count, fonts, h.error);
-        }
-        catch (...) { h.failure = std::current_exception(); return 0; }
+        });
     }
 
     MarcusSoundSheetNames Names()
@@ -771,12 +779,6 @@ struct SoundSheetHost
         return status == MARCUS_SOUND_SHEET_OK;
     }
 };
-bool ReadSoundTimeline(MarcusPlayer *player, int index, MM::Error &error)
-{
-    SoundSheetHost host{*player, error, {}, {}};
-    const auto read = host.View(*player->frameRanges, nullptr);
-    return host.Result(marcus_sound_schedule_prepare(&read, index, SoundSheetHost::Extend, &host));
-}
 bool ReadSoundSheet(MarcusPlayer *player, int index, const MMMovieRangeJournal &ranges,
                     MMMovieSoundSchedule *staged, SoundSheet &sheet, MM::Error &error, bool deferNewScene = true)
 {
@@ -796,10 +798,8 @@ MarcusPlaybackRateHost PlaybackRateServices(SoundSheetHost &host)
 {
     return {&host,
         [](void *p) { static_cast<SoundSheetHost *>(p)->movie.ResetTimingJob(); },
-        [](void *p, MMI32 scene) -> int {
-            auto &h = *static_cast<SoundSheetHost *>(p);
-            try { return ReadSoundSheet(&h.movie, scene, h.error); }
-            catch (...) { h.failure = std::current_exception(); return 0; }
+        [](void *p, MMI32 scene) {
+            return SoundSheetHost::Run(p, [=](auto &h) { return ReadSoundSheet(&h.movie, scene, h.error); });
         }};
 }
 
@@ -1188,53 +1188,34 @@ struct SceneCursorHost
     }
 };
 
-struct MoviePollHost
+MarcusPlaybackPollHost PlaybackPollServices(SoundSheetHost &host)
 {
-    MarcusPlayer &movie;
-    MM::Error &error;
-    std::exception_ptr failure;
-
-    template <class F> static int Run(void *context, F apply)
-    {
-        auto &host = *static_cast<MoviePollHost *>(context);
-        try { return apply(host); }
-        catch (...) { host.failure = std::current_exception(); return 0; }
-    }
-
-    MMPreviewPlaybackHost Services()
-    {
-        MMPreviewPlaybackHost services{};
-        services.context = this;
-        services.order = movie.SceneOrder();
-        services.seek_frame = [](void *p, MMI32 frame) {
-            return Run(p, [&](auto &host) {
-                if (!host.movie.preview.SetFrame(frame, host.error))
+    return {&host,
+        [](void *p, MMI32 frame) {
+            return SoundSheetHost::Run(p, [=](auto &h) {
+                if (!h.movie.preview.SetFrame(frame, h.error))
                     return false;
-                host.movie.objects.Capture(host.movie.preview);
+                h.movie.objects.Capture(h.movie.preview);
                 return true;
             });
-        };
-        services.select_scene = [](void *p, MMI32 index, MMU32, int continuing) -> int {
-            const bool selected = Run(p, [&](auto &host) {
-                const unsigned flags = MM_MOVIE_SCENE_KEEP_FRAMING | (continuing ? MM_MOVIE_SCENE_KEEP_AUDIO : 0);
-                return SceneCursorHost{host.movie, host.error, {}, true}.Select(index, flags);
-            }) != 0;
-            return selected ? MM_PREVIEW_ADMIT_OK : MM_PREVIEW_ADMIT_EXTERNAL;
-        };
-        services.cancel_previews = [](void *p) {
-            return Run(p, [](auto &host) { return CancelPropPreviews(&host.movie, host.error); });
-        };
-        services.prepare_audio = [](void *p, MMI32 scene) {
-            return Run(p, [&](auto &host) {
-                if (!ReadSoundTimeline(&host.movie, scene, host.error))
-                    return false;
-                host.movie.playback.SuspendAudio();
+        },
+        [](void *p, MMI32 scene, unsigned flags) {
+            return SoundSheetHost::Run(p, [=](auto &h) {
+                return SceneCursorHost{h.movie, h.error, {}, true}.Select(scene, flags);
+            });
+        },
+        [](void *p) {
+            return SoundSheetHost::Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); });
+        },
+        SoundSheetHost::Extend,
+        [](void *p) { static_cast<SoundSheetHost *>(p)->movie.playback.SuspendAudio(); },
+        [](void *p, int status, int captionStatus) {
+            return SoundSheetHost::Run(p, [=](auto &h) {
+                h.movie.playback.CheckPollDiagnostics(status, captionStatus, h.error);
                 return true;
             });
-        };
-        return services;
-    }
-};
+        }, nullptr, nullptr};
+}
 
 int SelectScene(MarcusPlayer *player, int index, bool preserveFraming, bool preserveAudio = false)
 {
@@ -3723,25 +3704,18 @@ extern "C"
     int marcus_update(MarcusPlayer *player, int playing, int loop, double elapsed, int click,
                       MarcusPlaybackState *state)
     {
-        const int success = Guard(player, [&](MM::Error &error) {
-            MoviePollHost host{*player, error, {}};
-            const auto services = host.Services();
-            MMPolledMovieResult result;
-            const int status = player->playback.PollMovie(playing, loop, elapsed, click, services,
-                                                           state ? &result : nullptr, error);
+        if (!player)
+            return marcus_playback_poll(nullptr, playing, loop, elapsed, click, nullptr, state) == 1;
+        return Guard(player, [&](MM::Error &error) {
+            SoundSheetHost host{*player, error, {}, {}};
+            const int status = player->playback.PollMovie(host.SceneView(), playing, loop, elapsed, click,
+                                                           PlaybackPollServices(host), state);
             if (host.failure)
                 std::rethrow_exception(host.failure);
             if (status == MM_POLLED_MOVIE_INVALID)
                 error.message = "Playback requires a loaded movie and a finite, nonnegative elapsed time.";
-            if (status != 1)
-                return false;
-            *state = {result.playing, result.changed, result.scene_changed, result.wait, result.scrolling,
-                      result.transition};
-            return true;
+            return status == 1;
         });
-        if (!success && state)
-            *state = {};
-        return success;
     }
     void marcus_reset_framing(MarcusPlayer *player)
     {

@@ -4,9 +4,9 @@
 #include "player.h"
 #include <memory>
 struct MarcusBundledFonts;
+struct MarcusPlaybackPollHost;
+struct MarcusPlaybackSceneView;
 struct MMPolledMovie;
-struct MMPreviewPlaybackHost;
-struct MMPolledMovieResult;
 struct MMMovieSoundSchedule;
 struct MMPreviewOwnedCaption;
 struct MMPreviewImage;
@@ -36,8 +36,9 @@ class MarcusPlayback
     void TrackMix(bool actorSound, long actor, long style, int &muted, int &solo, int &audible) const;
     void ResetMix();
     bool MixActive() const;
-    int PollMovie(int playing, int loop, double elapsed, int click,
-                  const MMPreviewPlaybackHost &, MMPolledMovieResult *, MM::Error &);
+    int PollMovie(const MarcusPlaybackSceneView &, int playing, int loop, double elapsed, int click,
+                  MarcusPlaybackPollHost, MarcusPlaybackState *);
+    void CheckPollDiagnostics(int status, int captionStatus, MM::Error &);
     MMPolledMovie &Cursor();
     // Elapsed presentation time within this frame, or a negative incoming
     // transition remainder. User click-wait time is excluded.

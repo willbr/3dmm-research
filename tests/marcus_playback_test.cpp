@@ -2366,7 +2366,16 @@ int main(int argc, char **argv)
     CHECK(Info().scene == 4 && Info().frame == 4);
     CHECK(marcus_audio_stats(player, &afterSeek) && afterSeek.wave_sounds == beforeSeek.wave_sounds &&
           afterSeek.midi_sounds == beforeSeek.midi_sounds);
-    CHECK(!marcus_update(player, 1, 0, -1, 0, nullptr));
+    CHECK(!marcus_update(player, 1, 0, 0, 0, nullptr));
+    for (double elapsed : {-1.0, std::numeric_limits<double>::infinity(),
+                           std::numeric_limits<double>::quiet_NaN()})
+    {
+        MarcusPlaybackState rejected{1, 1, 1, 1, 1, 1};
+        CHECK(!marcus_update(player, 1, 0, elapsed, 0, &rejected));
+        CHECK(!rejected.playing && !rejected.changed && !rejected.scene_changed &&
+              !rejected.wait && !rejected.scrolling && !rejected.transition);
+    }
+    CHECK(Info().scene == 4 && Info().frame == 4);
     CHECK(marcus_add_scene(player, 11, argv[2], argv[3]) && Info().scene_count == 6);
     MarcusMovieTime extended;
     CHECK(marcus_movie_time_async(player, &extended) == 1 && extended.duration_seconds > movieSeconds);

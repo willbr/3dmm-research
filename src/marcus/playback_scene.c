@@ -1,4 +1,6 @@
 #include "playback_scene.h"
+#include "mm/movie_scene.h"
+#include "mm/preview_frame.h"
 #include "mm/preview_session.h"
 #include <float.h>
 #include <limits.h>
@@ -17,22 +19,23 @@ int marcus_playback_scene_timing_range(const MarcusScene *scene, MMMovieTimingRa
     return 1;
 }
 
-static int prepare_schedule(const MarcusPlaybackTimeView *view, int scene, const MarcusPlaybackTimeHost *host)
+static int prepare_schedule(const MarcusPlaybackSceneView *view, MMI32 scene, MarcusExtendSoundSchedule *extend,
+                            void *context)
 {
     MarcusSoundScheduleRead read;
     read.session = view->session;
     read.order = view->order;
     read.ranges = view->ranges;
     read.staged = NULL;
-    return marcus_sound_schedule_prepare(&read, scene, host->extend, host->context);
+    return marcus_sound_schedule_prepare(&read, scene, extend, context);
 }
 
 static int prepare_movie(const MarcusPlaybackTimeView *view, const MarcusPlaybackTimeHost *host)
 {
-    const MMI32 selected = view->session->playback.selected;
+    const MMI32 selected = view->scene.session->playback.selected;
     if (selected < 0 || (size_t)selected >= view->displayed_scenes || view->displayed_scenes > INT_MAX)
         return 0;
-    return prepare_schedule(view, (int)view->displayed_scenes - 1, host);
+    return prepare_schedule(&view->scene, (int)view->displayed_scenes - 1, host->extend, host->context);
 }
 
 int marcus_playback_movie_time(const MarcusPlaybackTimeView *view, MarcusMovieTime *time, const MarcusPlaybackTimeHost *host)
@@ -44,8 +47,8 @@ int marcus_playback_movie_time(const MarcusPlaybackTimeView *view, MarcusMovieTi
     *time = empty;
     if (!view || !prepare_movie(view, host))
         return 0;
-    playback = &view->session->playback;
-    mm_movie_sound_schedule_movie_time(mm_preview_session_seek_schedule(view->session), (size_t)playback->selected,
+    playback = &view->scene.session->playback;
+    mm_movie_sound_schedule_movie_time(mm_preview_session_seek_schedule(view->scene.session), (size_t)playback->selected,
         *view->displayed_frame, mm_polled_playback_frame_seconds(&playback->presentation.clock),
         playback->presentation.cursor.finished, &time->duration_seconds, &time->position_seconds);
     return 1;
@@ -58,10 +61,10 @@ int marcus_playback_scene_time(const MarcusPlaybackTimeView *view, int scene, Ma
     if (!time)
         return 0;
     *time = empty;
-    if (!view || view->session->playback.selected < 0 || scene < 0 || (size_t)scene >= view->displayed_scenes ||
-        !prepare_schedule(view, scene, host))
+    if (!view || view->scene.session->playback.selected < 0 || scene < 0 || (size_t)scene >= view->displayed_scenes ||
+        !prepare_schedule(&view->scene, scene, host->extend, host->context))
         return 0;
-    mm_movie_sound_schedule_scene_time(mm_preview_session_seek_schedule(view->session), (size_t)scene,
+    mm_movie_sound_schedule_scene_time(mm_preview_session_seek_schedule(view->scene.session), (size_t)scene,
                                        &time->start_seconds, &time->end_seconds);
     return 1;
 }
@@ -71,13 +74,13 @@ int marcus_playback_seek_time(const MarcusPlaybackTimeView *view, double seconds
     MMMovieSoundPosition position;
     MMI32 scene;
     if (!view || !(seconds >= -DBL_MAX && seconds <= DBL_MAX) || !prepare_movie(view, host) ||
-        !mm_movie_sound_schedule_locate(mm_preview_session_seek_schedule(view->session), seconds, &position))
+        !mm_movie_sound_schedule_locate(mm_preview_session_seek_schedule(view->scene.session), seconds, &position))
         return 0;
     scene = (MMI32)position.scene;
-    if ((scene != view->session->playback.selected && !host->select(host->context, scene)) ||
+    if ((scene != view->scene.session->playback.selected && !host->select(host->context, scene)) ||
         !host->seek(host->context, position.frame))
         return MARCUS_PLAYBACK_TIME_SEEK_FAILED;
-    view->session->playback.presentation.cursor.finished = position.finished;
+    view->scene.session->playback.presentation.cursor.finished = position.finished;
     return 1;
 }
 
@@ -104,4 +107,82 @@ int marcus_playback_set_rate(MMPreviewSession *session, MarcusSoundSheet *sheet,
     else if (!host->refresh_sheet(host->context, selected))
         return MARCUS_PLAYBACK_RATE_FAILED;
     return MARCUS_PLAYBACK_RATE_OK;
+}
+
+typedef struct MarcusPlaybackPoll
+{
+    const MarcusPlaybackSceneView *view;
+    const MarcusPlaybackPollHost *host;
+} MarcusPlaybackPoll;
+
+static int poll_seek_frame(void *context, MMI32 frame)
+{
+    const MarcusPlaybackPollHost *host = ((const MarcusPlaybackPoll *)context)->host;
+    return host->seek_frame(host->context, frame);
+}
+
+static int poll_select_scene(void *context, MMI32 scene, MMU32 chunk, int continuing)
+{
+    const MarcusPlaybackPollHost *host = ((const MarcusPlaybackPoll *)context)->host;
+    const unsigned flags = MM_MOVIE_SCENE_KEEP_FRAMING | (continuing ? MM_MOVIE_SCENE_KEEP_AUDIO : 0);
+    (void)chunk;
+    return host->select_scene(host->context, scene, flags) ? MM_PREVIEW_ADMIT_OK : MM_PREVIEW_ADMIT_EXTERNAL;
+}
+
+static int poll_cancel_previews(void *context)
+{
+    const MarcusPlaybackPollHost *host = ((const MarcusPlaybackPoll *)context)->host;
+    return host->cancel_previews(host->context);
+}
+
+static int poll_prepare_audio(void *context, MMI32 scene)
+{
+    const MarcusPlaybackPoll *poll = context;
+    const MarcusPlaybackPollHost *host = poll->host;
+    if (!prepare_schedule(poll->view, scene, host->extend, host->context))
+        return 0;
+    host->suspend_audio(host->context);
+    return 1;
+}
+
+int marcus_playback_poll(const MarcusPlaybackSceneView *view, int playing, int loop, double elapsed, int click,
+                         const MarcusPlaybackPollHost *host, MarcusPlaybackState *state)
+{
+    const MarcusPlaybackState empty = {0};
+    MarcusPlaybackPoll poll;
+    MMPreviewPlaybackHost services = {0};
+    MMPolledMovieResult result;
+    int caption_status = 0;
+    int status;
+    if (state)
+        *state = empty;
+    if (!view)
+        return MM_POLLED_MOVIE_INVALID;
+
+    poll.view = view;
+    poll.host = host;
+    services.context = &poll;
+    services.seek_frame = poll_seek_frame;
+    services.select_scene = poll_select_scene;
+    services.palette = mm_preview_frame_movie_palette(view->session);
+    services.order = view->order;
+    services.fonts = host->fonts;
+    services.cancel_previews = poll_cancel_previews;
+    services.prepare_audio = poll_prepare_audio;
+    services.caption_layout_status = &caption_status;
+    services.ticks = host->ticks;
+    status = mm_preview_session_playback_update(view->session, playing, loop, elapsed, click, &services,
+                                               state ? &result : NULL);
+    if (!host->check_diagnostics(host->context, status, caption_status))
+        return 0;
+    if (status == 1)
+    {
+        state->playing = result.playing;
+        state->changed = result.changed;
+        state->scene_changed = result.scene_changed;
+        state->wait = result.wait;
+        state->scrolling = result.scrolling;
+        state->transition = result.transition;
+    }
+    return status;
 }

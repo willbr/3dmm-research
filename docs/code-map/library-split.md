@@ -2829,6 +2829,13 @@ refreshes the selected sound sheet or clears it when no scene is selected.
 It also applies stored preferences during preview open. The native adapter
 provides timing worker cancellation and sound sheet names and archive access.
 
+The C89 transport controller passes the committed scene order and palette to
+the shared Preview poll. It chooses the framing and audio flags for scene
+changes, extends timing before asking the audio device to suspend for voice
+restoration, and publishes transport state after diagnostics. The native
+adapter supplies frame and scene publication, caption fonts, audio, and the
+SDL clock.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the

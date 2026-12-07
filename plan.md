@@ -3937,8 +3937,12 @@ settings retire background timing and update the live clock and seek schedule
 before refreshing the selected sound sheet. Reapplying the same settings
 preserves the pending frame time. New and reopened previews use the saved
 settings.
-Next, move Marcus playback polling and publication of transport state into
-C89 using the shared Preview playback driver and native audio and font services.
+Marcus now polls the shared Preview playback driver and publishes transport
+state in C89. The controller selects the scene with the appropriate framing
+and audio flags, prepares the sound schedule before suspending audio for
+voice restoration, and publishes the state only after host diagnostics.
+Next, share the timing analysis setup between Marcus's live schedule extension
+and its isolated timing worker in C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

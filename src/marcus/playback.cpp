@@ -1,4 +1,5 @@
 #include "playback.h"
+#include "playback_scene.h"
 #include "sdl_movie_audio.h"
 #include "sdl_wave.h"
 #include "mm/playback.h"
@@ -205,23 +206,22 @@ void MarcusPlayback::InvalidateMovieFrame()
 {
     mm_graphics_movie_frames_invalidate(&impl->preview.PlaybackState().frames);
 }
-int MarcusPlayback::PollMovie(int playing, int loop, double elapsed, int click,
-                              const MMPreviewPlaybackHost &editor, MMPolledMovieResult *result, Error &error)
+int MarcusPlayback::PollMovie(const MarcusPlaybackSceneView &view, int playing, int loop, double elapsed, int click,
+                              MarcusPlaybackPollHost services, MarcusPlaybackState *state)
 {
-    int captionStatus = 0;
     const auto fonts = mm_caption_font_host_services(impl->captionFonts.get());
-    auto services = editor;
     services.fonts = &fonts;
-    services.caption_layout_status = &captionStatus;
     services.ticks = []() -> MMU32 { return static_cast<MMU32>(SDL_GetTicks()); };
-    const int status = impl->preview.PollPlayback(playing, loop, elapsed, click, services, result);
+    return marcus_playback_poll(&view, playing, loop, elapsed, click, &services, state);
+}
+void MarcusPlayback::CheckPollDiagnostics(int status, int captionStatus, Error &error)
+{
     impl->AudioStatus(error);
     CheckCaptionFonts(impl->captionFonts.get());
     if (captionStatus)
         Impl::CaptionStatus(captionStatus, error);
     if (status == MM_PREVIEW_PLAYBACK_MEMORY)
         throw std::bad_alloc();
-    return status;
 }
 int MarcusPlayback::CaptionAt(const MarcusCaptionList *list, int x, int y, const std::uint32_t *hiddenCaption) const
 {
