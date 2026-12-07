@@ -191,8 +191,10 @@ void Fixtures(const fs::path &root)
         if (index == 2)
         {
             Put(file, 'GOKD', 20, {1});
+            Put(file, 'GOKD', 20 + 0xd6d8, {3});
             Put(file, kctgBkth, 0x10000, {2});
             Check(file->FAdoptChild(kctgBkth, 0x10000, 'GOKD', 20, 0));
+            Check(file->FAdoptChild(kctgBkth, 0x10000, 'GOKD', 20 + 0xd6d8, 1));
         }
         if (index == 3)
         {
@@ -202,15 +204,31 @@ void Fixtures(const fs::path &root)
                                0x1ebc1u, 0x1ebc8u, 0x1ebc9u, 0x1ebcfu})
                 Put(file, kctgMtth, i, {1});
             Put(file, kctgMtth, 0x1eba1, {1});
+            Put(file, kctgMtth, 0x1eba2, {1});
             Put(file, 'GOKD', 50, {2});
             Check(file->FAdoptChild(kctgMtth, 0x1eba1, 'GOKD', 50, 0));
+            Check(file->FAdoptChild(kctgMtth, 0x1eba2, 'GOKD', 50, 0));
             Check(file->FAdoptChild(kctgMtth, 0x1e99c, 'GOKD', 50, 0)); // Shared child survives removal.
+            Put(file, 'KEEP', 2, {1});
+            Put(file, 'KEEP', 3, {1});
+            Check(file->FAdoptChild(kctgMtth, 0x1e99c, 'KEEP', 2, 1));
+            Check(file->FAdoptChild('KEEP', 2, 'KEEP', 3, 0));
         }
         if (index == 4 || index == 9)
         {
             Bytes bytes(20);
             Word(bytes, 0, 0x03030001);
             Put(file, kctgMtrl, 0x1e99c, bytes);
+            Put(file, kctgMtrl, 0x1e9a4, bytes);
+            if (index == 9)
+            {
+                Put(file, 'CMTL', 0x421b4, {1});
+                Put(file, kctgMtrl, 0x22221, bytes);
+                Put(file, 'TMAP', 0x222d2, Texture());
+                Put(file, 'TMAP', 0x222e3, Texture());
+                Label(file, 'TMAP', 0x222e3, "Retain name");
+                Check(file->FAdoptChild(kctgMtrl, 0x22221, 'TMAP', 0x222e3, 3, false));
+            }
         }
         if (index == 5)
             Put(file, kctgPrth, 0x11010, {1});
@@ -228,12 +246,21 @@ void Fixtures(const fs::path &root)
     std::string error;
     Check(MM::ConvertNickExpansion((root / "disc").string(), (root / "base.chk").string(),
                                         (root / "baseline").string(), stats, error));
-    Check(stats.archives == 10 && stats.images == 9);
+    Check(stats.archives == 10 && stats.images == 11);
     auto name = Name(root / "baseline/NICKMTRL.3TH");
     auto file = ChunkyFile::PcflOpen(&name, fcflNil);
-    Check(file && !file->FFind(kctgMtth, 0x1e99c) && file->FFind('GOKD', 0x1eba1) && !file->FFind('GOKD', 50));
+    Check(file && !file->FFind(kctgMtth, 0x1e99c) && file->FFind('GOKD', 0x1eba2) && !file->FFind('GOKD', 50));
+    Check(!file->FFind('KEEP', 2) && !file->FFind('KEEP', 3));
     ChildChunkIdentification child;
-    Check(file->FGetKid(kctgMtth, 0x1eba1, 0, &child) && child.cki.cno == 0x1eba1);
+    Check(file->FGetKid(kctgMtth, 0x1eba1, 0, &child) && child.cki.cno == 0x1eba2);
+    Check(file->FGetKid(kctgMtth, 0x1eba2, 0, &child) && child.cki.cno == 0x1eba2);
+    ReleasePpo(&file);
+    auto backgroundName = Name(root / "baseline/NICKBKGDS.3TH");
+    file = ChunkyFile::PcflOpen(&backgroundName, fcflNil);
+    Check(file && !file->FFind('GOKD', 20));
+    Check(file->FGetKid(kctgBkth, 0x10000, 0, &child) && child.cki.cno == 20 + 0xd6d8);
+    Check(file->FGetKid(kctgBkth, 0x10000, 1, &child) && child.cki.cno == 20 + 2 * 0xd6d8);
+    Check(Read(file, 'GOKD', 20 + 0xd6d8) == Bytes{1} && Read(file, 'GOKD', 20 + 2 * 0xd6d8) == Bytes{3});
     ReleasePpo(&file);
     auto materialName = Name(root / "baseline/NICKMTRLS.3CN");
     file = ChunkyFile::PcflOpen(&materialName, fcflNil);
@@ -243,9 +270,18 @@ void Fixtures(const fs::path &root)
     auto texture = Read(file, 'TMAP', 0x100);
     Check(texture[20] == 0 && texture[28] == 0x99); // Transparency and row padding.
     ReleasePpo(&file);
+    auto templatesName = Name(root / "baseline/NICKTMPLS.3CN");
+    file = ChunkyFile::PcflOpen(&templatesName, fcflNil);
+    String label;
+    Check(file && file->FGetName('CMTL', 0x421b4, &label) && !std::strcmp(label.Psz(), "White"));
+    Check(file->FGetName('TMAP', 0x222d2, &label) && !std::strcmp(label.Psz(), "2"));
+    Check(file->FGetName('TMAP', 0x222e3, &label) && !std::strcmp(label.Psz(), "Retain name"));
+    Check(file->FGetKid(kctgMtrl, 0x22221, 0, &child) && child.chid == 3 && child.cki.cno == 0x222d2);
+    material = Read(file, kctgMtrl, 0x1e9a4);
+    Check(material[14] == 31 && material[15] == 7);
+    ReleasePpo(&file);
     auto soundName = Name(root / "baseline/NICKSOUND.3TH");
     file = ChunkyFile::PcflOpen(&soundName, fcflNil);
-    String label;
     Check(file && file->FGetName(kctgSvth, 1, &label) && !std::strcmp(label.Psz(), "a'b"));
     ReleasePpo(&file);
     // A local reference with independently edited synthetic images. No game art.
@@ -277,6 +313,18 @@ void Fixtures(const fs::path &root)
     Check(comparison.otherDifferences == 0 && comparison.imageDifferences == 0);
     Check(!MM::ConvertNickExpansion((root / "disc").string(), (root / "base.chk").string(),
                                          (root / "baseline").string(), stats, error));
+    const auto collisionDisc = root / "collision-disc";
+    fs::copy(root / "disc", collisionDisc, fs::copy_options::recursive);
+    auto collisionName = Name(collisionDisc / "MTRL.NTH");
+    file = ChunkyFile::PcflOpen(&collisionName, fcflWriteEnable);
+    Check(file != nullptr);
+    Put(file, 'GOKD', 0x1eba2, {4});
+    Check(file->FSave(kctgSoc));
+    ReleasePpo(&file);
+    fs::create_directory(root / "collision");
+    Check(!MM::ConvertNickExpansion(collisionDisc.string(), (root / "base.chk").string(),
+                                    (root / "collision").string(), stats, error));
+    Check(error == "Browser renumbering collision");
 }
 int main(int argc, char **argv)
 {

@@ -2,7 +2,6 @@
 #include "mm/nick_expansion.h"
 #include "nick_images.h"
 #include "nick_metadata.h"
-#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -14,7 +13,6 @@
 #include <stdexcept>
 #include <vector>
 #include "mm/archive_reader.h"
-#include "mm/material_resource.h"
 #include "mm/native_archive_file.h"
 
 namespace MM
@@ -25,8 +23,7 @@ namespace fs = std::filesystem;
 using Byte = unsigned char;
 using Bytes = std::vector<Byte>;
 using Key = std::pair<MMU32, MMU32>;
-constexpr MMU32 colorTable = 'GLCR', materialThumbnail = 'MTTH', propThumbnail = 'PRTH';
-constexpr MMU32 customMaterial = 'CMTL', studioCreator = 'SOC ';
+constexpr MMU32 colorTable = 'GLCR', studioCreator = 'SOC ';
 bool ImageType(MMU32 type)
 {
     return type == 'TMAP' || type == 'MBMP' || type == colorTable;
@@ -43,12 +40,20 @@ using File = std::unique_ptr<MMPrivateArchive, decltype(&mm_private_archive_clos
 struct Names
 {
     const char *disc, *expansion;
+    MMNickArchiveRole role = MM_NICK_UNCHANGED;
 };
-constexpr Names files[] = {{"ACTOR.NTH", "NICKACTOR.3TH"}, {"BKGDS.3CN", "NICKBKGDS.3CN"},
-                           {"BKGDS.NTH", "NICKBKGDS.3TH"}, {"MTRL.NTH", "NICKMTRL.3TH"},
-                           {"MTRLS.3CN", "NICKMTRLS.3CN"}, {"PROP.NTH", "NICKPROP.3TH"},
-                           {"SNDS.3CN", "NICKSNDS.3CN"},   {"SOUND.NTH", "NICKSOUND.3TH"},
-                           {"TDFS.3CN", "NICKTDFS.3CN"},   {"TMPLS.3CN", "NICKTMPLS.3CN"}};
+constexpr Names files[] = {
+    {"ACTOR.NTH", "NICKACTOR.3TH"},
+    {"BKGDS.3CN", "NICKBKGDS.3CN", MM_NICK_BACKGROUND_CONTENT},
+    {"BKGDS.NTH", "NICKBKGDS.3TH", MM_NICK_BACKGROUND_BROWSER},
+    {"MTRL.NTH", "NICKMTRL.3TH", MM_NICK_MATERIAL_BROWSER},
+    {"MTRLS.3CN", "NICKMTRLS.3CN", MM_NICK_MATERIAL_CONTENT},
+    {"PROP.NTH", "NICKPROP.3TH", MM_NICK_PROP_BROWSER},
+    {"SNDS.3CN", "NICKSNDS.3CN"},
+    {"SOUND.NTH", "NICKSOUND.3TH", MM_NICK_SOUND_BROWSER},
+    {"TDFS.3CN", "NICKTDFS.3CN"},
+    {"TMPLS.3CN", "NICKTMPLS.3CN", MM_NICK_TEMPLATE_CONTENT},
+};
 [[noreturn]] void Fail(const std::string &message)
 {
     throw std::runtime_error(message);
@@ -86,7 +91,30 @@ File OpenArchive(const fs::path &path, int mode, const MMPrivateArchiveProfile &
     return File(mm_native_private_archive_open(value.c_str(), mode, &profile), mm_private_archive_close);
 #endif
 }
-Chunks Read(const fs::path &path)
+void ApplyBrowserPlan(const MMChunkAccess &access, MMNickArchiveRole role, Chunks &chunks)
+{
+    std::vector<MMNickBrowserRow> rows(access.count);
+    if (const auto *error = mm_nick_browser_plan(&access, role, rows.data()))
+        Fail(error);
+    Chunks rewritten;
+    for (auto &entry : chunks)
+    {
+        const auto [type, number] = entry.first;
+        MMU32 index;
+        if (mm_chunk_find(&access, type, number, &index) != MM_CHUNK_OK)
+            Fail("Cannot read browser entry");
+        const auto &row = rows[index];
+        if (row.removed)
+            continue;
+        for (auto &link : entry.second.children)
+            if (mm_chunk_find(&access, link.type, link.number, &index) == MM_CHUNK_OK)
+                link.number = rows[index].number;
+        if (!rewritten.emplace(Key{type, row.number}, std::move(entry.second)).second)
+            Fail("Browser renumbering collision");
+    }
+    chunks.swap(rewritten);
+}
+Chunks Read(const fs::path &path, MMNickArchiveRole role = MM_NICK_UNCHANGED)
 {
     const auto profile = ArchiveProfile();
     const auto file = OpenArchive(path, MM_PRIVATE_ARCHIVE_READ, profile);
@@ -129,6 +157,19 @@ Chunks Read(const fs::path &path)
         }
         chunks.emplace(Key{entry.type, entry.number}, std::move(chunk));
     }
+    if (mm_nick_has_browser_plan(role))
+        ApplyBrowserPlan(access, role, chunks);
+    else if (role != MM_NICK_UNCHANGED)
+        for (auto &entry : chunks)
+        {
+            auto &chunk = entry.second;
+            MMNickChunkMetadata metadata = {chunk.data.data(), chunk.data.size(), chunk.name.data(), chunk.name.size(),
+                                            chunk.children.data(), chunk.children.size(), nullptr, {}};
+            if (const auto *error = mm_nick_rewrite_metadata(role, entry.first.first, entry.first.second, &metadata))
+                Fail(error);
+            if (metadata.replacement_name)
+                chunk.name.assign(metadata.replacement_name);
+        }
     return chunks;
 }
 void Write(const fs::path &path, const Chunks &chunks)
@@ -196,119 +237,6 @@ MMNickPalette BasePalette(const fs::path &path)
     CheckImage(mm_nick_base_palette(bytes.data(), bytes.size(), &palette));
     return palette;
 }
-void RemoveTree(Chunks &chunks, Key key)
-{
-    auto found = chunks.find(key);
-    if (found == chunks.end())
-        Fail("Expected browser entry is missing");
-    auto children = found->second.children;
-    chunks.erase(found);
-    for (const auto &child : children)
-    {
-        Key target{child.type, child.number};
-        bool shared = false;
-        for (const auto &entry : chunks)
-            for (const auto &link : entry.second.children)
-                shared |= Key{link.type, link.number} == target;
-        if (!shared)
-            RemoveTree(chunks, target);
-    }
-}
-void Renumber(Chunks &chunks, const std::map<Key, Key> &mapping)
-{
-    Chunks output;
-    for (auto &entry : chunks)
-    {
-        auto key = entry.first;
-        auto found = mapping.find(key);
-        if (found != mapping.end())
-            key = found->second;
-        for (auto &child : entry.second.children)
-        {
-            found = mapping.find({child.type, child.number});
-            if (found != mapping.end())
-            {
-                child.type = found->second.first;
-                child.number = found->second.second;
-            }
-        }
-        if (!output.emplace(key, std::move(entry.second)).second)
-            Fail("Browser renumbering collision");
-    }
-    chunks.swap(output);
-}
-void Metadata(Chunks &chunks, const std::string &role)
-{
-    if (role == "MTRL.NTH")
-    {
-        for (MMU32 i = 0x1e99c; i <= 0x1e9a8; ++i)
-            RemoveTree(chunks, {materialThumbnail, i});
-        for (MMU32 i : {0x1eba0u, 0x1eba3u, 0x1eba4u, 0x1eba8u, 0x1ebacu, 0x1ebb0u, 0x1ebb1u, 0x1ebbcu, 0x1ebbeu,
-                              0x1ebc1u, 0x1ebc8u, 0x1ebc9u, 0x1ebcfu})
-            RemoveTree(chunks, {materialThumbnail, i});
-        std::map<Key, Key> moves;
-        for (const auto &entry : chunks)
-            if (entry.first.first == materialThumbnail)
-                for (const auto &child : entry.second.children)
-                    if (child.type == 'GOKD')
-                        moves[{child.type, child.number}] = {'GOKD', entry.first.second};
-        Renumber(chunks, moves);
-    }
-    if (role == "PROP.NTH")
-        RemoveTree(chunks, {propThumbnail, 0x11010});
-    if (role == "BKGDS.NTH")
-    {
-        std::map<Key, Key> moves;
-        for (const auto &entry : chunks)
-            if (entry.first.first == 'GOKD')
-                moves[entry.first] = {'GOKD', entry.first.second + 0xd6d8};
-        Renumber(chunks, moves);
-    }
-    constexpr Byte materialBases[] = {87, 23, 15, 127, 111, 143, 95, 79, 71, 39, 87, 79, 103};
-    constexpr Byte costumeBases[] = {87, 23, 15, 127, 111, 143, 95, 79, 31, 39, 63, 79, 103};
-    constexpr const char *materialNames[] = {"Orange",     "Grey",   "Black",  "Green", "Dark Yellow",
-                                             "Teal",       "Purple", "Maroon", "Blue",  "Light Blue",
-                                             "Bright Red", "Pink",   "Yellow"};
-    constexpr const char *costumeNames[] = {"Orange",     "White", "Grey/Black",  "Green", "Aqua", "Purple",
-                                            "Violet Red", "Blue",  "Bright Aqua", "Red",   "Pink", "Green Yellow"};
-    for (auto &entry : chunks)
-    {
-        const auto key = entry.first;
-        auto &chunk = entry.second;
-        if (role == "SOUND.NTH")
-            std::replace(chunk.name.begin(), chunk.name.end(), char(0x92), '\'');
-        if ((role == "MTRLS.3CN" || role == "TMPLS.3CN") && key.first == MM_MATERIAL_CHUNK && key.second >= 0x1e99c &&
-            key.second <= 0x1e9a8)
-        {
-            CheckImage(mm_nick_windows_header(chunk.data.data(), chunk.data.size()));
-            if (chunk.data.size() != 20)
-                Fail("Invalid solid material header");
-            const auto i = key.second - 0x1e99c;
-            chunk.data[14] = role == "MTRLS.3CN" ? materialBases[i] : costumeBases[i];
-            chunk.data[15] = 7;
-            if (role == "MTRLS.3CN")
-                chunk.name = materialNames[i];
-        }
-        if (role == "TMPLS.3CN" && key.first == customMaterial)
-        {
-            if (key.second == 0x11024)
-                chunk.name = "Yellow";
-            else if (key.second >= 0x421b2 && key.second <= 0x421c8 && !(key.second % 2))
-                chunk.name = costumeNames[(key.second - 0x421b2) / 2];
-        }
-        if (role == "TMPLS.3CN" && key == Key{MM_MATERIAL_CHUNK, 0x22221})
-            for (auto &child : chunk.children)
-                if (child.type == 'TMAP' && child.number == 0x222e3)
-                    child.number = 0x222d2;
-        if (role == "TMPLS.3CN" && key.first == 'TMAP' && chunk.name.empty())
-            for (const auto &labels : Internal::nickTextureLabels)
-                if (key.second >= labels.first && key.second <= labels.last)
-                {
-                    chunk.name = std::to_string(labels.label + key.second - labels.first);
-                    break;
-                }
-    }
-}
 } // namespace
 
 bool ConvertNickExpansion(const std::string &source, const std::string &baseResources, const std::string &output,
@@ -329,10 +257,8 @@ bool ConvertNickExpansion(const std::string &source, const std::string &baseReso
                 Fail(std::string("Missing disc file: ") + names.disc);
         for (const auto &names : files)
         {
-            auto chunks = Read(fs::path(source) / names.disc);
-            const std::string role = names.disc;
-            const bool background = role.compare(0, 5, "BKGDS") == 0;
-            Metadata(chunks, role);
+            auto chunks = Read(fs::path(source) / names.disc, names.role);
+            const bool background = names.role == MM_NICK_BACKGROUND_CONTENT || names.role == MM_NICK_BACKGROUND_BROWSER;
             for (auto &entry : chunks)
             {
                 const auto type = entry.first.first;

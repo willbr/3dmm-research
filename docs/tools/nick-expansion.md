@@ -100,6 +100,11 @@ rules. Texture conversion remaps logical pixels. Masked-bitmap conversion
 remaps literal runs and constant fills, preserving scene colours in background
 masks. Background palette updates preserve entry flags.
 
+C89 applies the solid material, costume, texture-label and sound-label rules.
+The browser conversion uses the shared native chunk index and graph walker to
+retain shared children. It resolves every changed child link against the
+original keys, so an object's new number can match another object's old one.
+
 The historical image conversion is not fully known. Some source textures are
 byte-identical but have different reference results; some reference textures
 also change dimensions/header fields. Nearest-colour conversion alone is not

@@ -4132,8 +4132,12 @@ Nickelodeon palette decoding, colour selection, and texture and masked bitmap
 conversion now use C89 in the expansion library. The converter and Studio's
 pack staging share the image rules, including fixed material colours,
 background scene colours, texture padding, and constant-fill masks.
-Next, move the Nickelodeon solid material and browser metadata rewrites onto
-the native C archive services.
+Nickelodeon solid material, label, and template-link rewrites now use C89.
+Browser pruning and object renumbering plan against the shared native chunk
+index and graph walker. The plan keeps shared descendants and prepares all
+key and link changes against the original archive identities before writing.
+Next, drive Nickelodeon reconstruction directly through the C archive reader
+and writer and retire the decoded C++ chunk map from the conversion path.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
