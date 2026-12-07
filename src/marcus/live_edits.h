@@ -145,12 +145,6 @@ struct MarcusEditedSceneArchives : MMMovieSceneArchiveJournal
     }
     MarcusEditedSceneArchives &operator=(const MarcusEditedSceneArchives &) = delete;
     ~MarcusEditedSceneArchives() { mm_movie_scene_archive_journal_dispose(this); }
-    void Set(MMMovieSceneArchiveEdit edit, const std::shared_ptr<MarcusMovieFile> &file)
-    {
-        const auto lease = MarcusEditFile::Hold(file);
-        edit.file = lease.get();
-        if (!mm_movie_scene_archive_journal_set(this, &edit)) throw std::bad_alloc();
-    }
 };
 struct MarcusStoryboards : MarcusBoardStore
 {

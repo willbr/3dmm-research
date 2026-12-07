@@ -232,11 +232,6 @@ int MarcusPlayback::CaptionAt(const MarcusCaptionList *list, int x, int y, const
     return marcus_caption_catalog_hit(list, &impl->preview.PlaybackCaptions().presentation, x, y, hiddenCaption);
 }
 
-void MarcusPlayback::ClearCaptionDraft()
-{
-    mm_caption_scene_clear_draft(&impl->preview.PlaybackCaptions());
-}
-
 bool MarcusPlayback::CaptionDraft(MMPreviewOwnedCaption &data, Error &error)
 {
     const auto services = mm_caption_font_host_services(impl->captionFonts.get());

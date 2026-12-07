@@ -36345,3 +36345,29 @@ movies and the UTF-8-named preview archive matched the preceding build
 byte for byte. Three Marcus storyboard bundles matched after mapping
 generated package names and chunk numbers. SDL's V3dmm workflow passed all
 nine checks and reproduced six VMM bundles byte for byte.
+
+## C89 Marcus 2D text draft and edit sequencing (7 December 2026)
+
+The headless editor preserved the displayed draft after an invalid request
+and rejected a stale caption list. It kept the document identity and undo
+history when an unchanged caption was applied after reopen. The playback
+fixture also checked UTF-8 wording, draft and committed pixels, undo,
+removal, and a native save with a revised caption and scrolling credits.
+Caption and scene sound edits now share the C89 archive journal publication
+and playback refresh.
+
+Suite `20261207T114936Z-e3484175` completed all 42 runs. It matched 245
+retained Marcus seek canvases and 108 prior retail comparison verdicts.
+Retail reopened the saved caption movie with one text box in each scene.
+SDL Studio reported the revised wording and five credit lines, and both
+ports matched retail's authored frame sequence in seek and playback. The
+saved fixture differed from retail in seek pixels and mixed PCM in both
+ports. Continuous pixel alignment and Marcus playback timing were inconclusive.
+
+The four playback fixtures, including the saved live caption movie, matched
+the preceding build byte for byte. The other 18 native movies and the UTF-8
+preview archive were also byte-identical. Three Marcus VMM exports matched
+after mapping generated package names and chunk numbers. SDL's V3dmm
+workflow passed all nine checks and reproduced six VMM bundles byte for
+byte. All 52 selected tests passed. Both controllers compiled in strict C89
+for Windows x86, Windows x64 and Linux x64. Marcus was rebuilt and relaunched.

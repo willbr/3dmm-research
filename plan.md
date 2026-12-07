@@ -3903,8 +3903,12 @@ Marcus now chooses retail backgrounds and stages appended scenes in the
 effective movie order in C89. Storyboard creation and replacement use the
 same scene edit controller, which stages the generated background and
 camera cut before the shared snapshot transaction publishes the edit.
-Next, move Marcus 2D text draft and edit sequencing into C89, including
-the active scene check and publication of the caption journal.
+Marcus now checks the active scene and selects, prepares, and retires 2D
+text drafts in C89. Caption commits stage a private scene archive and
+publish through the same C89 journal transaction as scene sound edits.
+Unchanged captions leave the document and undo history intact.
+Next, move the remaining Marcus sound edit sequencing into C89, including
+the choice of actor track or scene archive and publication of the draft.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

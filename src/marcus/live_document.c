@@ -184,6 +184,18 @@ int marcus_scene_apply_board(const MarcusSceneEditRequest *request, const Marcus
     return host->publish(host->context, selected, frame, 1, 1) ? MARCUS_SCENE_EDIT_OK : MARCUS_SCENE_EDIT_FAILED;
 }
 
+int marcus_publish_scene_archive(const MMMovieSceneArchiveEdit *edit, const MarcusSceneArchiveHost *host)
+{
+    MMMovieSceneArchiveJournal *draft = host->begin(host->context);
+    if (!draft)
+        return MARCUS_SCENE_EDIT_FAILED;
+    if (!mm_movie_scene_archive_journal_set(draft, edit))
+        return MARCUS_SCENE_EDIT_MEMORY;
+    if (!host->publish(host->context) || !host->refresh_playback(host->context))
+        return MARCUS_SCENE_EDIT_FAILED;
+    return MARCUS_SCENE_EDIT_OK;
+}
+
 int marcus_scene_rows_rebuild(MarcusSceneRows *rows, const MarcusSceneRows *base,
                               const MMMovieSceneOrder *original, const MMMovieSceneOrder *edited,
                               const MMMovieRangeJournal *ranges)

@@ -79,6 +79,18 @@ int marcus_scene_apply_board(const MarcusSceneEditRequest *, const MarcusBoardWi
                               unsigned long camera, const char *resources, const char *content,
                               const MarcusSceneEditHost *);
 
+typedef struct MarcusSceneArchiveHost
+{
+    void *context;
+    MMMovieSceneArchiveJournal *(*begin)(void *);
+    int (*publish)(void *);
+    int (*refresh_playback)(void *);
+} MarcusSceneArchiveHost;
+
+/* The host retains the file and staged journal until the synchronous
+ * snapshot transaction succeeds or the draft is discarded. */
+int marcus_publish_scene_archive(const MMMovieSceneArchiveEdit *, const MarcusSceneArchiveHost *);
+
 /* Publish the document order with archive labels and current range overrides.
  * The destination and base must be distinct owners. */
 int marcus_scene_rows_rebuild(MarcusSceneRows *destination, const MarcusSceneRows *base,

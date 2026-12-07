@@ -2,6 +2,7 @@
 #define MARCUS_CAPTION_CATALOG_H
 
 #include "player.h"
+#include "live_document.h"
 #include "mm/caption_edit.h"
 
 #ifdef __cplusplus
@@ -103,6 +104,42 @@ typedef struct MarcusCaptionSaveHost
  * The host owns the draft file and publishes it only after this returns OK. */
 int marcus_caption_catalog_save(const MarcusCaptionList *, int index, const MarcusCaptionOptions *,
                                 const char *text, const MarcusCaptionSaveHost *, MMU32 *draft_scene, int *detail);
+
+struct MMCaptionScene;
+typedef struct MarcusCaptionLive
+{
+    const MarcusSceneRows *scenes;
+    unsigned long document;
+    MMI32 selected, retail_source;
+    MarcusCaptionTarget *target;
+    const MMMovieSceneArchiveJournal *archives;
+    struct MMMovieSourceIds *sources;
+} MarcusCaptionLive;
+
+typedef struct MarcusCaptionLiveHost
+{
+    void *context;
+    int (*cancel_previews)(void *);
+    int (*prepare_draft)(void *, const MMMovieSceneArchiveEdit *, const MarcusCaptionList *, int index,
+                         const MarcusCaptionOptions *, const char *text, struct MMPreviewOwnedCaption *);
+    int (*install_draft)(void *, struct MMPreviewOwnedCaption *);
+    /* A successful write can leave the file null for an unchanged caption. */
+    int (*write)(void *, const MMMovieSceneArchiveEdit *, const MarcusCaptionList *, int index,
+                 const MarcusCaptionOptions *, const char *text, MMU32 *chunk, void **file);
+    MarcusSceneArchiveHost archive;
+} MarcusCaptionLiveHost;
+
+enum
+{
+    MARCUS_CAPTION_LIVE_FAILED, MARCUS_CAPTION_LIVE_OK, MARCUS_CAPTION_LIVE_TARGET,
+    MARCUS_CAPTION_LIVE_STALE, MARCUS_CAPTION_LIVE_SOURCE, MARCUS_CAPTION_LIVE_MEMORY
+};
+
+void marcus_caption_live_select(const MarcusCaptionLive *, struct MMCaptionScene *, const MarcusCaptionList *, int index);
+int marcus_caption_live_draft(const MarcusCaptionLive *, const MarcusCaptionList *, int index,
+                              const MarcusCaptionOptions *, const char *text, const MarcusCaptionLiveHost *);
+int marcus_caption_live_edit(const MarcusCaptionLive *, const MarcusCaptionList *, int index,
+                             const MarcusCaptionOptions *, const char *text, const MarcusCaptionLiveHost *);
 
 struct MMFileFontHost;
 struct MMFontSources;

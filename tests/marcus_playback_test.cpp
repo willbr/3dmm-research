@@ -1019,11 +1019,13 @@ void CaptionStacking(const char *path, const char *resources, const char *conten
     CHECK(scroll > 0 && marcus_caption_caret(player, -1));
     const auto draft = captionPixels();
     CHECK(draft != clean && marcus_document(player) == document);
+    CHECK(!marcus_caption_draft(player, list.get(), -1, &value, nullptr) && captionPixels() == draft);
     marcus_caption_preview(player, nullptr, -1);
     CHECK(captionPixels() == clean);
     CHECK(marcus_edit_caption(player, list.get(), -1, &value, words));
     CHECK(captionPixels() == draft);
     CHECK(!marcus_edit_caption(player, list.get(), -1, &value, words)); // Snapshot of prior document.
+    CHECK(!marcus_caption_draft(player, list.get(), -1, &value, words) && captionPixels() == draft);
     list = readCaptions();
     CHECK(marcus_caption_count(list.get()) == 4);
     MarcusCaptionOptions observed;
@@ -1071,6 +1073,9 @@ void CaptionStacking(const char *path, const char *resources, const char *conten
     savedWords = marcus_caption(list.get(), 3, &observed);
     CHECK(savedWords && !std::strcmp(savedWords, edited) && observed.x == 285 && observed.scrolling &&
           observed.bold && observed.italic);
+    const auto reopenedDocument = marcus_document(player);
+    CHECK(!marcus_can_undo(player) && marcus_edit_caption(player, list.get(), 3, &observed, savedWords) &&
+          marcus_document(player) == reopenedDocument && !marcus_can_undo(player));
     CHECK(marcus_edit_caption(player, list.get(), 3, nullptr, nullptr));
     CHECK(marcus_caption_count(readCaptions().get()) == 3);
     CHECK(marcus_undo(player) && marcus_caption_count(readCaptions().get()) == 4);

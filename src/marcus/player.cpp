@@ -1626,14 +1626,8 @@ static bool CheckCostumeCatalogue(int result, MM::Error &error)
     return result >= 0;
 }
 
-bool CommitPresentationEdit(MarcusPlayer &movie, const MMMovieSceneArchiveEdit &draft,
-                            const std::shared_ptr<MarcusMovieFile> &file, bool caption, MM::Error &error)
+bool PublishPresentationEdit(MarcusPlayer &movie, std::shared_ptr<const MarcusLiveEdits> edits, MM::Error &error)
 {
-    auto edits = std::make_shared<MarcusLiveEdits>(*movie.edits);
-    auto &journal = caption ? edits->captions : edits->sounds;
-    auto updated = std::make_shared<MarcusEditedSceneArchives>(*journal);
-    updated->Set(draft, file);
-    journal = std::move(updated);
     EditHistory history(movie);
     auto replacement = history.before;
     replacement.edits = std::move(edits);
@@ -1644,10 +1638,53 @@ bool CommitPresentationEdit(MarcusPlayer &movie, const MMMovieSceneArchiveEdit &
                                                        MarcusPlayer::UndoHistory::Release, &services);
     if (host.failure)
         std::rethrow_exception(host.failure);
-    if (installed)
-        movie.playback.Seek();
     return installed != 0;
 }
+
+struct SceneArchiveEditHost
+{
+    MarcusPlayer &movie;
+    MM::Error &error;
+    bool caption;
+    std::shared_ptr<MarcusLiveEdits> edits;
+    std::exception_ptr failure;
+
+    template <class Effect> static auto Run(void *p, Effect effect)
+    {
+        auto &h = *static_cast<SceneArchiveEditHost *>(p);
+        try { return effect(h); }
+        catch (...) { h.failure = std::current_exception(); return decltype(effect(h)){}; }
+    }
+
+    MarcusSceneArchiveHost Services()
+    {
+        return {this,
+            [](void *p) {
+                return Run(p, [](auto &h) -> MMMovieSceneArchiveJournal * {
+                    h.edits = std::make_shared<MarcusLiveEdits>(*h.movie.edits);
+                    auto &journal = h.caption ? h.edits->captions : h.edits->sounds;
+                    auto draft = std::make_shared<MarcusEditedSceneArchives>(*journal);
+                    auto *result = draft.get();
+                    journal = std::move(draft);
+                    return result;
+                });
+            },
+            [](void *p) {
+                return Run(p, [](auto &h) -> int {
+                    return PublishPresentationEdit(h.movie, std::move(h.edits), h.error);
+                });
+            },
+            [](void *p) {
+                return Run(p, [](auto &h) { h.movie.playback.Seek(); return 1; });
+            }};
+    }
+
+    void Check() const
+    {
+        if (failure)
+            std::rethrow_exception(failure);
+    }
+};
 
 std::filesystem::path StoredScenePath(const MarcusPlayer &player, MMU32 scene)
 {
@@ -1658,6 +1695,66 @@ std::filesystem::path CaptionPath(const MarcusPlayer &player, MMU32 scene, const
 {
     return draft ? MarcusEditFile::File(draft->file)->path : StoredScenePath(player, scene);
 }
+
+MarcusCaptionLive CaptionLiveView(MarcusPlayer &movie)
+{
+    return {&movie.sceneInfo, movie.document, movie.Selected(), movie.retail_source, &movie.captionTarget,
+            movie.edits->captions.get(), &movie.sourceIds};
+}
+
+struct CaptionEditHost
+{
+    SceneArchiveEditHost edit;
+    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> file{nullptr, MarcusEditFile::Release};
+
+    CaptionEditHost(MarcusPlayer &movie, MM::Error &error) : edit{movie, error, true, {}, {}} {}
+
+    template <class Effect> static int Run(void *p, Effect effect)
+    {
+        auto &h = *static_cast<CaptionEditHost *>(p);
+        try { return effect(h); }
+        catch (...) { h.edit.failure = std::current_exception(); return 0; }
+    }
+
+    MarcusCaptionLiveHost Services()
+    {
+        return {this,
+            [](void *p) { return Run(p, [](auto &h) { return CancelPropPreviews(&h.edit.movie, h.edit.error); }); },
+            [](void *p, const MMMovieSceneArchiveEdit *prior, const MarcusCaptionList *list, int index,
+               const MarcusCaptionOptions *options, const char *text, MMPreviewOwnedCaption *draft) {
+                return Run(p, [&](auto &h) {
+                    MarcusDraftCaption(CaptionPath(h.edit.movie, list->scene, prior), *list, index, *options, text, *draft);
+                    return true;
+                });
+            },
+            [](void *p, MMPreviewOwnedCaption *draft) {
+                return Run(p, [&](auto &h) { return h.edit.movie.playback.CaptionDraft(*draft, h.edit.error); });
+            },
+            [](void *p, const MMMovieSceneArchiveEdit *prior, const MarcusCaptionList *list, int index,
+               const MarcusCaptionOptions *options, const char *text, MMU32 *chunk, void **file) {
+                return Run(p, [&](auto &h) {
+                    const auto path = prior ? std::filesystem::path{} : StoredScenePath(h.edit.movie, list->scene);
+                    h.file = MarcusEditFile::Hold(MarcusWriteCaption(path, prior, *chunk, *list, index, options, text));
+                    *file = h.file.get();
+                    return true;
+                });
+            }, edit.Services()};
+    }
+
+    bool Result(int status) const
+    {
+        edit.Check();
+        switch (status)
+        {
+        case MARCUS_CAPTION_LIVE_OK: return true;
+        case MARCUS_CAPTION_LIVE_TARGET: edit.error.message = "Choose a valid 2D text box."; break;
+        case MARCUS_CAPTION_LIVE_STALE: edit.error.message = "Reopen the 2D text editor for the current scene."; break;
+        case MARCUS_CAPTION_LIVE_SOURCE: edit.error.message = "No caption source IDs are available."; break;
+        case MARCUS_CAPTION_LIVE_MEMORY: throw std::bad_alloc();
+        }
+        return false;
+    }
+};
 
 std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlayer &player, bool geometryOnly)
 {
@@ -1849,7 +1946,15 @@ bool SoundChange(MarcusPlayer *player, int index, const char *path, const Marcus
     const auto library = asset ? (std::filesystem::u8path(player->timingContent) / "snds.3cn").u8string() : std::string{};
     auto file = MarcusEditSceneSound(base.empty() ? nullptr : base.c_str(), prior, draft, plan, path,
                                     asset ? library.c_str() : nullptr, asset ? asset->chunk : 0);
-    return CommitPresentationEdit(*player, draft, file, false, error);
+    const auto lease = MarcusEditFile::Hold(file);
+    draft.file = lease.get();
+    SceneArchiveEditHost host{*player, error, false, {}, {}};
+    const auto services = host.Services();
+    const int published = marcus_publish_scene_archive(&draft, &services);
+    host.Check();
+    if (published == MARCUS_SCENE_EDIT_MEMORY)
+        throw std::bad_alloc();
+    return published == MARCUS_SCENE_EDIT_OK;
 }
 } // namespace
 
@@ -2702,29 +2807,17 @@ extern "C"
     void marcus_caption_preview(MarcusPlayer *player, const MarcusCaptionList *list, int index)
     {
         if (!player) return;
-        player->playback.ClearCaptionDraft();
-        marcus_caption_target_set(&player->captionTarget, list, index, player->document, &player->sceneInfo,
-                                  player->Selected(), 0);
+        const auto live = CaptionLiveView(*player);
+        marcus_caption_live_select(&live, &player->preview.PlaybackCaptions(), list, index);
     }
     int marcus_caption_draft(MarcusPlayer *player, const MarcusCaptionList *list, int index,
                              const MarcusCaptionOptions *options, const char *text)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (!CurrentCaptions(player, list) || !marcus_caption_catalog_valid_edit(list, index, options, text, 0))
-            {
-                error.message = "Choose a valid 2D text box.";
-                return false;
-            }
-            const auto prior = mm_movie_scene_archive_journal_find(player->edits->captions.get(), list->scene);
-            MMPreviewOwnedCaption draft{};
-            const std::unique_ptr<MMPreviewOwnedCaption, decltype(&mm_preview_owned_caption_dispose)>
-                owner(&draft, mm_preview_owned_caption_dispose);
-            MarcusDraftCaption(CaptionPath(*player, list->scene, prior), *list, index, *options, text, draft);
-            if (!player->playback.CaptionDraft(draft, error))
-                return false;
-            marcus_caption_target_set(&player->captionTarget, list, index, player->document, &player->sceneInfo,
-                                      player->Selected(), 1);
-            return true;
+            CaptionEditHost host(*player, error);
+            const auto live = CaptionLiveView(*player);
+            const auto services = host.Services();
+            return host.Result(marcus_caption_live_draft(&live, list, index, options, text, &services));
         });
     }
     const MarcusCaptionStop *marcus_caption_positions(const MarcusPlayer *player, int *count, int *scroll)
@@ -2748,20 +2841,10 @@ extern "C"
                             const MarcusCaptionOptions *options, const char *text)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (!CurrentCaptions(player, list))
-            { error.message = "Reopen the 2D text editor for the current scene."; return false; }
-            if (!marcus_caption_catalog_valid_edit(list, index, options, text, 1))
-            { error.message = "Choose a valid 2D text box."; return false; }
-            if (!CancelPropPreviews(player, error)) return false;
-            const auto prior = mm_movie_scene_archive_journal_find(player->edits->captions.get(), list->scene);
-            MMMovieSceneArchiveEdit draft{};
-            draft.scene = list->scene;
-            const auto file = MarcusWriteCaption(prior ? std::filesystem::path{} : StoredScenePath(*player, list->scene),
-                                                 prior, draft.chunk, *list, index, options, text);
-            if (!file) return true;
-            if (!mm_movie_source_ids_take(&player->sourceIds, player->retail_source, &draft.source))
-            { error.message = "No caption source IDs are available."; return false; }
-            return CommitPresentationEdit(*player, draft, file, true, error);
+            CaptionEditHost host(*player, error);
+            const auto live = CaptionLiveView(*player);
+            const auto services = host.Services();
+            return host.Result(marcus_caption_live_edit(&live, list, index, options, text, &services));
         });
     }
     int marcus_costume_count(MarcusPlayer *player, int object)

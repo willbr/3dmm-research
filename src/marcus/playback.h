@@ -47,7 +47,6 @@ class MarcusPlayback
                    const std::uint32_t *hiddenCaption = nullptr, bool editDraft = false);
     int CaptionAt(const MarcusCaptionList *, int x, int y, const std::uint32_t *hiddenCaption) const;
     bool CaptionDraft(MMPreviewOwnedCaption &, MM::Error &);
-    void ClearCaptionDraft();
     const MarcusCaptionStop *CaptionPositions(int &count, int &scroll) const;
     bool CaptionCaret(int offset);
     bool CaptionFontSample(const char *family, MarcusImage &image);

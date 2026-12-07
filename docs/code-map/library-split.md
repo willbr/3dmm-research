@@ -2798,6 +2798,11 @@ edits to the stored group.
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads
 and transient previews use the effective archive and retain its formatting.
+The C89 editor checks the document and active scene before preparing a
+draft or applying an edit. It replaces the preview target after the new
+draft is ready and leaves the existing draft available when validation
+fails. The caption and sound archive transaction stages one journal entry,
+publishes the snapshot, and refreshes playback after publication succeeds.
 The live session prepares owned caption rows and their stack before publishing
 them at the current frame, and the timing helper measures the same credits
 without selecting a rendered scene. Materializing a native save copies the
