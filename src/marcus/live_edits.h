@@ -63,12 +63,6 @@ struct MarcusEditedScenes : MMMovieSceneDefinitions
     }
     const MMPreviewLiveScene *begin() const { return mm_movie_scene_definitions_data(this); }
     const MMPreviewLiveScene *end() const { return count ? begin() + count : begin(); }
-    void Append(const MMMovieSceneOrder &base, const MMPreviewLiveScene &scene)
-    {
-        const int result = marcus_scene_order_append(&order, this, &base, &scene);
-        if (result < 0) throw std::bad_alloc();
-        if (!result) throw std::runtime_error("Cannot add the scene to the movie order.");
-    }
 };
 struct MarcusEditedRanges : MMMovieRangeJournal
 {

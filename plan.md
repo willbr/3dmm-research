@@ -3899,8 +3899,12 @@ Marcus now builds the public 3D text settings and material preset records
 in C89. It preserves complete UTF-8 characters, reports the native font
 identity or the retail sentinel, and copies the material values and texture
 transform. Live replacement uses the same read services.
-Next, move Marcus scene creation and scene order edit sequencing into C89,
-including background selection and publication of the scene journal.
+Marcus now chooses retail backgrounds and stages appended scenes in the
+effective movie order in C89. Storyboard creation and replacement use the
+same scene edit controller, which stages the generated background and
+camera cut before the shared snapshot transaction publishes the edit.
+Next, move Marcus 2D text draft and edit sequencing into C89, including
+the active scene check and publication of the caption journal.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

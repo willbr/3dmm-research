@@ -36317,3 +36317,31 @@ workflow passed all nine checks and reproduced six VMM bundles byte for
 byte. All 30 strict C89 checks and 21 other tests passed. The text controller
 also compiled in strict C89 for Windows x86, Windows x64, and Linux x64.
 Marcus was rebuilt and relaunched.
+
+## C89 Marcus scene creation and storyboard edit sequencing (7 December 2026)
+
+The scene creation probe rejected an invalid retail background without an
+undo entry. It appended a black-background scene to the retained features
+movie, extended it to two frames, and saved the movie. Two undo steps
+restored the original scene count, selection and playhead. Reopening the
+saved movie preserved the appended scene's chunk and two-frame range.
+The appended movie was byte-identical to the output of the preceding scene
+authoring implementation.
+
+Suite `20261207T113835Z-2913df0d` completed all 36 runs. Retail, SDL Studio,
+and Marcus recorded the same 62 authored frame positions in seek and
+playback. The appended scene's two seek images matched retail in both
+ports. The earlier scenes still yielded seek pixel differences. SDL Studio
+playback timing differed from retail for the movie, and Marcus timing and
+continuous image alignment remained inconclusive. All 183 retained Marcus
+seek canvases and all 90 prior retail comparison verdicts matched the
+preceding suite.
+
+The headless Marcus tests covered retail and storyboard scene creation,
+replacement, undo and native or VMM reopen. All 51 selected checks
+passed. The controller compiled in strict C89 for Windows x86, Windows
+x64, and Linux x64. Marcus was rebuilt and relaunched. Eighteen native
+movies and the UTF-8-named preview archive matched the preceding build
+byte for byte. Three Marcus storyboard bundles matched after mapping
+generated package names and chunk numbers. SDL's V3dmm workflow passed all
+nine checks and reproduced six VMM bundles byte for byte.

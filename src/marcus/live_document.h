@@ -2,6 +2,7 @@
 #define MARCUS_LIVE_DOCUMENT_H
 
 #include "actor_names.h"
+#include "asset_catalog.h"
 #include "player.h"
 #include "storyboard_store.h"
 
@@ -29,6 +30,55 @@ int marcus_scene_rows_saved_thumbnail(const MarcusSceneRows *, const MarcusScene
 /* Start the document order from the archive on the first insertion. */
 int marcus_scene_order_append(MMMovieSceneOrder *, MMMovieSceneDefinitions *, const MMMovieSceneOrder *base,
                                const MMPreviewLiveScene *);
+
+struct MMMovieSourceIds;
+
+typedef struct MarcusSceneEditRequest
+{
+    const MarcusScene *scenes;
+    size_t count;
+    MMI32 selected, first_frame, frame;
+    const MMMovieSceneOrder *original;
+    const MarcusAssetCatalog *backgrounds;
+    const MarcusBoardStore *storyboards;
+    MMArchiveMovieIds *ids;
+    struct MMMovieSourceIds *sources;
+    const MMI32 *retail_source;
+} MarcusSceneEditRequest;
+
+typedef struct MarcusSceneEditDraft
+{
+    MMMovieSceneOrder *order;
+    MMMovieSceneDefinitions *definitions;
+    MarcusBoardStore *storyboards;
+    MMMovieCameraJournal *cameras;
+} MarcusSceneEditDraft;
+
+typedef struct MarcusSceneEditHost
+{
+    void *context;
+    MarcusAssetCatalogLoad *load_catalogue;
+    int (*prepare)(void *, const char *resources, const char *content, int retail);
+    int (*generate_board)(void *, const MarcusBoardWire *, MMU32 *background, void **file);
+    int (*begin)(void *, int storyboard, MarcusSceneEditDraft *);
+    int (*publish)(void *, MMI32 selected, MMI32 frame, int keep_framing, int seek_frame);
+} MarcusSceneEditHost;
+
+enum
+{
+    MARCUS_SCENE_EDIT_FAILED, MARCUS_SCENE_EDIT_OK, MARCUS_SCENE_EDIT_BACKGROUND,
+    MARCUS_SCENE_EDIT_BOARD, MARCUS_SCENE_EDIT_ID, MARCUS_SCENE_EDIT_SOURCE,
+    MARCUS_SCENE_EDIT_ORDER, MARCUS_SCENE_EDIT_MEMORY
+};
+
+/* The host owns unpublished drafts and the generated file lease throughout
+ * the synchronous call. Only a successful publish installs the scene edit. */
+int marcus_scene_add_background(const MarcusSceneEditRequest *, unsigned long background,
+                                 const char *resources, const char *content, const MarcusSceneEditHost *);
+int marcus_scene_apply_board(const MarcusSceneEditRequest *, const MarcusBoardWire *, int new_scene,
+                              unsigned long camera, const char *resources, const char *content,
+                              const MarcusSceneEditHost *);
+
 /* Publish the document order with archive labels and current range overrides.
  * The destination and base must be distinct owners. */
 int marcus_scene_rows_rebuild(MarcusSceneRows *destination, const MarcusSceneRows *base,

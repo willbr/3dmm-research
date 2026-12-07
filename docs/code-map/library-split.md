@@ -2721,6 +2721,14 @@ public settings record, maps the retail font to its public sentinel, and
 publishes material fields and texture coordinates. Preset reads mount the
 retail source and also publish the selected chunk identity.
 
+Marcus scene creation resolves the retail background and stages the scene
+definition and order in C89. Storyboard edits also stage the generated
+background archive, board data, and camera cut. The controller chooses the
+opening scene and frame for an append or uses the current playhead for a
+replacement. The shared snapshot transaction loads the scene before
+publishing the edit and its undo entry. The host opens the content and
+holds the private archive and journal leases through the call.
+
 The C89 actor clipboard controller takes the selected scene, frame and live
 edit journals for Copy. The writer reads the actor from the base archive, a
 pending template insertion, or a mounted paste draft. It combines the actor

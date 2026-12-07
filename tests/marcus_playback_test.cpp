@@ -250,7 +250,8 @@ void WorkerRequestModes()
     CHECK(timing.order == &base);
 
     auto edited = std::make_shared<MarcusEditedScenes>();
-    edited->Append(base, {9, 12, 42});
+    const MMPreviewLiveScene added{9, 12, 42};
+    CHECK(marcus_scene_order_append(&edited->order, edited.get(), &base, &added) == 1);
     edits.scenes = edited;
     const MMMovieSceneRange range{9, 2, 6};
     CHECK(mm_movie_range_journal_set(&ranges, &range));

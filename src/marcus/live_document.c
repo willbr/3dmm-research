@@ -1,4 +1,5 @@
 #include "live_document.h"
+#include "mm/movie_source_ids.h"
 #include "mm/scene_edit.h"
 #include <stdio.h>
 #include <string.h>
@@ -81,6 +82,106 @@ int marcus_scene_order_append(MMMovieSceneOrder *order, MMMovieSceneDefinitions 
 done:
     mm_movie_scene_order_dispose(&initial);
     return result;
+}
+
+static int append_edit(const MarcusSceneEditRequest *request, const MarcusSceneEditDraft *draft,
+                       const MMPreviewLiveScene *definition)
+{
+    const int result = marcus_scene_order_append(draft->order, draft->definitions, request->original, definition);
+    if (result < 0)
+        return MARCUS_SCENE_EDIT_MEMORY;
+    return result ? MARCUS_SCENE_EDIT_OK : MARCUS_SCENE_EDIT_ORDER;
+}
+
+int marcus_scene_add_background(const MarcusSceneEditRequest *request, unsigned long background,
+                                 const char *resources, const char *content, const MarcusSceneEditHost *host)
+{
+    const MarcusProp *preset;
+    MMPreviewLiveScene definition;
+    MarcusSceneEditDraft draft;
+    int status;
+
+    if (!resources || !content)
+        return MARCUS_SCENE_EDIT_FAILED;
+    status = marcus_asset_catalog_resolve(request->backgrounds, content, MARCUS_ASSET_BACKGROUND, background,
+                                          host->context, host->load_catalogue, &preset);
+    if (status < 0)
+        return MARCUS_SCENE_EDIT_FAILED;
+    if (!status)
+        return MARCUS_SCENE_EDIT_BACKGROUND;
+    definition.background = (MMU32)preset->chunk;
+    if (!host->prepare(host->context, resources, content, 1))
+        return MARCUS_SCENE_EDIT_FAILED;
+    if (!mm_archive_movie_ids_peek_scene(request->ids, &definition.number))
+        return MARCUS_SCENE_EDIT_ID;
+    if (!host->begin(host->context, 0, &draft))
+        return MARCUS_SCENE_EDIT_FAILED;
+    mm_archive_movie_ids_note_scene(request->ids, definition.number);
+    definition.source = *request->retail_source;
+    status = append_edit(request, &draft, &definition);
+    if (status != MARCUS_SCENE_EDIT_OK)
+        return status;
+    return host->publish(host->context, (MMI32)request->count, 1, 0, 0)
+        ? MARCUS_SCENE_EDIT_OK : MARCUS_SCENE_EDIT_FAILED;
+}
+
+int marcus_scene_apply_board(const MarcusSceneEditRequest *request, const MarcusBoardWire *wire, int new_scene,
+                              unsigned long camera, const char *resources, const char *content,
+                              const MarcusSceneEditHost *host)
+{
+    MMPreviewLiveScene definition;
+    MMMovieCameraEdit cut;
+    MarcusSceneEditDraft draft;
+    void *file;
+    MMI32 selected, frame, first;
+    int status;
+
+    if (!resources || !content || !wire || !marcus_board_wire_size(wire) || camera >= (unsigned)wire->values.angle_count)
+        return MARCUS_SCENE_EDIT_BOARD;
+    if (new_scene)
+    {
+        if (!mm_archive_movie_ids_peek_scene(request->ids, &definition.number))
+            return MARCUS_SCENE_EDIT_ID;
+        selected = (MMI32)request->count;
+        frame = first = 1;
+    }
+    else
+    {
+        selected = request->selected;
+        if (selected < 0 || (size_t)selected >= request->count)
+            return MARCUS_SCENE_EDIT_BOARD;
+        definition.number = (MMU32)request->scenes[selected].chunk;
+        if (!marcus_board_store_find(request->storyboards, definition.number))
+            return MARCUS_SCENE_EDIT_BOARD;
+        frame = request->frame;
+        first = request->first_frame;
+    }
+    if (!host->prepare(host->context, resources, content, 0))
+        return MARCUS_SCENE_EDIT_FAILED;
+    if (!mm_movie_source_ids_take(request->sources, *request->retail_source, &definition.source))
+        return MARCUS_SCENE_EDIT_SOURCE;
+    if (!host->generate_board(host->context, wire, &definition.background, &file))
+        return MARCUS_SCENE_EDIT_FAILED;
+    if (new_scene)
+        mm_archive_movie_ids_note_scene(request->ids, definition.number);
+    if (!host->begin(host->context, 1, &draft))
+        return MARCUS_SCENE_EDIT_FAILED;
+    if (!marcus_board_store_set(draft.storyboards, definition.number, definition.source, definition.background, file, wire))
+        return MARCUS_SCENE_EDIT_MEMORY;
+    if (new_scene)
+    {
+        status = append_edit(request, &draft, &definition);
+        if (status != MARCUS_SCENE_EDIT_OK)
+            return status;
+    }
+    else
+        mm_movie_scene_definitions_retarget(draft.definitions, &definition);
+    cut.scene = definition.number;
+    cut.frame = mm_scene_camera_key(first, frame);
+    cut.camera = (MMU32)camera;
+    if (!mm_movie_camera_journal_set(draft.cameras, &cut))
+        return MARCUS_SCENE_EDIT_MEMORY;
+    return host->publish(host->context, selected, frame, 1, 1) ? MARCUS_SCENE_EDIT_OK : MARCUS_SCENE_EDIT_FAILED;
 }
 
 int marcus_scene_rows_rebuild(MarcusSceneRows *rows, const MarcusSceneRows *base,

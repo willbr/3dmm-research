@@ -60,6 +60,8 @@
 #include <stdexcept>
 #include <cmath>
 
+static bool LoadEditCatalogue(MarcusPlayer &, MM::Error &, const char *directory, MarcusAssetKind);
+
 namespace
 {
 const std::uint32_t sceneType = 0x5343454e;
@@ -1693,6 +1695,100 @@ bool ApplySceneEdit(MarcusPlayer &movie, std::shared_ptr<const MarcusLiveEdits> 
         std::rethrow_exception(host.failure);
     return applied != 0;
 }
+
+struct SceneEditHost
+{
+    MarcusPlayer &movie;
+    MM::Error &error;
+    std::shared_ptr<MarcusLiveEdits> edits;
+    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> file{nullptr, MarcusEditFile::Release};
+    std::exception_ptr failure;
+
+    SceneEditHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
+
+    template <class Effect> static int Run(void *p, Effect effect)
+    {
+        auto &h = *static_cast<SceneEditHost *>(p);
+        try { return effect(h); }
+        catch (...) { h.failure = std::current_exception(); return 0; }
+    }
+
+    MarcusSceneEditRequest Request() const
+    {
+        const auto &info = movie.preview.Info();
+        return {movie.sceneInfo.Data(), movie.sceneInfo.size(), movie.Selected(), info.firstFrame, info.currentFrame,
+                &movie.baseSceneOrder, &movie.assets[MARCUS_ASSET_BACKGROUND], movie.edits->storyboards.get(),
+                &movie.edit_ids, &movie.sourceIds, &movie.retail_source};
+    }
+
+    MarcusSceneEditHost Services()
+    {
+        return {this,
+            [](void *p, const char *directory, MarcusAssetKind kind) {
+                return Run(p, [&](auto &h) { return LoadEditCatalogue(h.movie, h.error, directory, kind); });
+            },
+            [](void *p, const char *resources, const char *content, int retail) {
+                return Run(p, [&](auto &h) {
+                    if (!h.movie.resources_ready)
+                    {
+                        h.movie.timingResources = resources;
+                        h.movie.timingContent = content;
+                    }
+                    return retail ? EnsureRetailContent(h.movie, h.error) : EnsureResources(h.movie, h.error);
+                });
+            },
+            [](void *p, const MarcusBoardWire *wire, MMU32 *background, void **file) {
+                return Run(p, [&](auto &h) {
+                    const auto archive = MarcusBoardContent(*wire, h.movie.timingResources, h.movie.timingContent);
+                    h.file = MarcusEditFile::Hold(archive.file);
+                    *background = archive.background;
+                    *file = h.file.get();
+                    return true;
+                });
+            },
+            [](void *p, int storyboard, MarcusSceneEditDraft *draft) {
+                return Run(p, [&](auto &h) {
+                    h.edits = std::make_shared<MarcusLiveEdits>(*h.movie.edits);
+                    auto scenes = std::make_shared<MarcusLiveEdits::Scenes>(*h.edits->scenes);
+                    *draft = {&scenes->order, scenes.get(), nullptr, nullptr};
+                    h.edits->scenes = std::move(scenes);
+                    if (storyboard)
+                    {
+                        auto boards = std::make_shared<MarcusStoryboards>(*h.edits->storyboards);
+                        auto cameras = std::make_shared<MarcusLiveEdits::Cameras>(*h.edits->cameras);
+                        draft->storyboards = boards.get();
+                        draft->cameras = cameras.get();
+                        h.edits->storyboards = std::move(boards);
+                        h.edits->cameras = std::move(cameras);
+                    }
+                    return true;
+                });
+            },
+            [](void *p, MMI32 scene, MMI32 frame, int keepFraming, int seekFrame) {
+                return Run(p, [&](auto &h) {
+                    return ApplySceneEdit(h.movie, std::move(h.edits), scene, frame, keepFraming != 0, seekFrame != 0, h.error);
+                });
+            }};
+    }
+
+    bool Result(int status) const
+    {
+        if (failure)
+            std::rethrow_exception(failure);
+        switch (status)
+        {
+        case MARCUS_SCENE_EDIT_OK: return true;
+        case MARCUS_SCENE_EDIT_BACKGROUND: error.message = "The selected background is unavailable."; break;
+        case MARCUS_SCENE_EDIT_BOARD: error.message = "Select a storyboard scene and valid camera settings."; break;
+        case MARCUS_SCENE_EDIT_ID: error.message = "No scene IDs are available."; break;
+        case MARCUS_SCENE_EDIT_SOURCE: error.message = "No background source IDs are available."; break;
+        case MARCUS_SCENE_EDIT_ORDER: error.message = "Cannot add the scene to the movie order."; break;
+        case MARCUS_SCENE_EDIT_MEMORY: throw std::bad_alloc();
+        }
+        return false;
+    }
+};
+
 bool SoundAssetCue(MarcusPlayer *player, int index, MMPreviewCue &cue, MM::Error &error)
 {
     MarcusLoadSoundCatalog(player->soundAssets, player->timingContent.c_str());
@@ -1781,39 +1877,10 @@ bool MarcusApplyStoryboardView(MarcusPlayer *player, const MarcusBoardWire &wire
     unsigned long camera, const char *resources, const char *content)
 {
     return Guard(player, [&](MM::Error &error) {
-        if (!resources || !content || !marcus_board_wire_size(&wire) || camera >= static_cast<unsigned>(wire.values.angle_count) ||
-            (!newScene && !marcus_is_storyboard(player)))
-        { error.message = "Select a storyboard scene and valid camera settings."; return false; }
-        MMU32 scene;
-        if (newScene && !mm_archive_movie_ids_peek_scene(&player->edit_ids, &scene))
-        { error.message = "No scene IDs are available."; return false; }
-        if (!player->resources_ready) { player->timingResources = resources; player->timingContent = content; }
-        if (!EnsureResources(*player, error)) return false;
-        MMI32 source;
-        if (!mm_movie_source_ids_take(&player->sourceIds, player->retail_source, &source))
-        { error.message = "No background source IDs are available."; return false; }
-        const auto resource = MarcusBoardContent(wire, player->timingResources, player->timingContent);
-        if (newScene)
-            mm_archive_movie_ids_note_scene(&player->edit_ids, scene);
-        else
-            scene = player->sceneInfo.Number(player->Selected());
-        const auto selected = newScene ? static_cast<int>(player->sceneInfo.size()) : player->Selected();
-        const auto frame = newScene ? 1 : player->preview.Info().currentFrame;
-        auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
-        auto boards = std::make_shared<MarcusStoryboards>(*edits->storyboards);
-        boards->Set(scene, source, resource, wire);
-        edits->storyboards = boards;
-        auto scenes = std::make_shared<MarcusLiveEdits::Scenes>(*edits->scenes);
-        const MMPreviewLiveScene definition{scene, resource.background, source};
-        if (newScene) scenes->Append(player->baseSceneOrder, definition);
-        else mm_movie_scene_definitions_retarget(scenes.get(), &definition);
-        edits->scenes = scenes;
-        auto cameras = std::make_shared<MarcusLiveEdits::Cameras>(*edits->cameras);
-        const auto first = newScene ? 1 : player->preview.Info().firstFrame;
-        cameras->Set({scene, mm_scene_camera_key(first, static_cast<MMI32>(frame)),
-                      static_cast<MMU32>(camera)});
-        edits->cameras = cameras;
-        return ApplySceneEdit(*player, std::move(edits), selected, static_cast<MMI32>(frame), true, true, error);
+        SceneEditHost host(*player, error);
+        const auto request = host.Request();
+        const auto services = host.Services();
+        return host.Result(marcus_scene_apply_board(&request, &wire, newScene, camera, resources, content, &services));
     });
 }
 namespace
@@ -3030,24 +3097,10 @@ extern "C"
     int marcus_add_scene(MarcusPlayer *player, unsigned long background, const char *resources, const char *directory)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (!resources || !directory) return false;
-            const auto &backgrounds = player->assets[MARCUS_ASSET_BACKGROUND];
-            if (!marcus_asset_catalog_matches(&backgrounds, directory) &&
-                marcus_background_count(player, directory) < 0) { error.message = player->error; return false; }
-            if (!marcus_asset_catalog_find(&backgrounds, background))
-            { error.message = "The selected background is unavailable."; return false; }
-            if (!player->resources_ready) { player->timingResources = resources; player->timingContent = directory; }
-            if (!EnsureRetailContent(*player, error)) return false;
-            MMU32 scene;
-            if (!mm_archive_movie_ids_peek_scene(&player->edit_ids, &scene))
-            { error.message = "No scene IDs are available."; return false; }
-            auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
-            auto scenes = std::make_shared<MarcusLiveEdits::Scenes>(*edits->scenes);
-            mm_archive_movie_ids_note_scene(&player->edit_ids, scene);
-            scenes->Append(player->baseSceneOrder, {scene, static_cast<MMU32>(background), player->retail_source});
-            edits->scenes = scenes;
-            return ApplySceneEdit(*player, std::move(edits), static_cast<MMI32>(player->sceneInfo.size()), 1, false, false,
-                                  error);
+            SceneEditHost host(*player, error);
+            const auto request = host.Request();
+            const auto services = host.Services();
+            return host.Result(marcus_scene_add_background(&request, background, resources, directory, &services));
         });
     }
     int marcus_open_input(MarcusPlayer *player, MarcusMovieInput *input, int index, const char *resources,
