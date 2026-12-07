@@ -26,26 +26,9 @@ RTCLASS(TextGraphicsObject)
  * Constructor for text gobs.
  *
  ****************************************************/
-TextGraphicsObject::TextGraphicsObject(GraphicsObjectBlock *pgcb) : GraphicsObject(pgcb)
-{
-    _acrFore = kacrBlack;
-    _acrBack = kacrClear;
-    _tav = tavTop;
-    _tah = tahCenter;
-    _onn = vapp.OnnDefVariable();
-    _dypFont = vapp.DypTextDef();
-}
-
-/****************************************************
- *
- * Constructor for text gobs.
- *
- ****************************************************/
-TextGraphicsObject::TextGraphicsObject(long hid) : GraphicsObject(hid)
-{
-    _acrFore = kacrBlack;
-    _acrBack = kacrClear;
-}
+TextGraphicsObject::TextGraphicsObject(GraphicsObjectBlock *pgcb)
+    : GraphicsObject(pgcb), _onn(onnNil), _dypFont(0), _tah(tahCenter), _tav(tavTop),
+      _acrFore(kacrBlack), _acrBack(kacrClear) {}
 
 namespace
 {
@@ -119,6 +102,70 @@ void TextGraphicsObject::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     host.Rethrow();
 }
 
+struct TextGraphicsObject::CreateHost : DocumentStorageHost
+{
+    PGraphicsObject parent = nullptr;
+    PTextGraphicsObject control = nullptr;
+    const MMStudioTextControlCreateServices services{this, Effect};
+
+    CreateHost() : DocumentStorageHost(nullptr) {}
+
+    static int Effect(void *context, MMStudioTextControlCreateEffect effect, MMStudioTextControlCreateRequest *request)
+    {
+        auto &host = *static_cast<CreateHost *>(context);
+        const auto pending = host.exception;
+        const int status = host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_TEXT_CONTROL_FIND_PARENT:
+                host.parent = vapp.Pkwa()->PgobFromHid(request->parent);
+                return host.parent != nullptr;
+            case MM_STUDIO_TEXT_CONTROL_ASSIGN_ID:
+                request->control = GraphicsObject::HidUnique();
+                break;
+            case MM_STUDIO_TEXT_CONTROL_ALLOCATE:
+            {
+                const auto &a = request->absolute;
+                const auto &r = request->relative;
+                RC absolute(a.left, a.top, a.right, a.bottom), relative(r.left, r.top, r.right, r.bottom);
+                GraphicsObjectBlock block;
+                block.Set(request->control, host.parent, fgobNil, kginDefault, &absolute, &relative);
+                host.control = NewObj TextGraphicsObject(&block);
+                return host.control != nullptr;
+            }
+            case MM_STUDIO_TEXT_CONTROL_DEFAULT_FONT:
+                request->font = vapp.OnnDefVariable();
+                request->font_size = vapp.DypTextDef();
+                break;
+            case MM_STUDIO_TEXT_CONTROL_NAMED_FONT:
+            {
+                const auto studio = static_cast<PStudio>(vapp.Pkwa()->PgobFromCls(kclsStudio));
+                String name;
+                if (!studio || !studio->FGetStnMisc(request->font_resource, &name))
+                    return 0;
+                long index;
+                vapp.FGetOnn(&name, &index);
+                request->font = index;
+                break;
+            }
+            case MM_STUDIO_TEXT_CONTROL_APPLY_STYLE:
+                host.control->_onn = request->font;
+                host.control->_dypFont = request->font_size;
+                host.control->_tah = request->horizontal;
+                host.control->_tav = request->vertical;
+                break;
+            case MM_STUDIO_TEXT_CONTROL_DISCARD:
+                ReleasePpo(&host.control);
+                break;
+            }
+            return 1;
+        });
+        if (pending)
+            host.exception = pending;
+        return status;
+    }
+};
+
 /****************************************************
  *
  * Create Tgob's for any of the text based browsers
@@ -132,46 +179,13 @@ void TextGraphicsObject::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
  ****************************************************/
 PTextGraphicsObject TextGraphicsObject::PtgobCreate(long kidFrm, long idsFont, long tav, long hid)
 {
-    RC rcRel;
-    RC rcAbs;
-    PGraphicsObject pgob;
-    String stn;
-    GraphicsObjectBlock gcb;
-    long onn;
-    PTextGraphicsObject ptgob;
-
-    rcRel.xpLeft = rcRel.ypTop = krelZero;
-    rcRel.xpRight = rcRel.ypBottom = krelOne;
-    rcAbs.Set(0, 0, 0, 0);
-
-    pgob = ((Application *)vpappb)->Pkwa()->PgobFromHid(kidFrm);
-
-    if (pgob == pvNil)
-        return pvNil;
-
-    if (hidNil == hid)
-        hid = GraphicsObject::HidUnique();
-    gcb.Set(hid, pgob, fgobNil, kginDefault, &rcAbs, &rcRel);
-
-    if (pvNil == (ptgob = NewObj TextGraphicsObject(&gcb)))
-        return pvNil;
-
-    if (idsFont != idsNil)
-    {
-        PStudio pstdio;
-
-        pstdio = (PStudio)vapp.Pkwa()->PgobFromCls(kclsStudio);
-        Assert(pstdio != pvNil, "Creating a TextGraphicsObject with no Studio present");
-        pstdio->GetStnMisc(idsFont, &stn);
-        vapp.FGetOnn(&stn, &onn); //  Ignore failure
-        if (onn != onnNil)
-            ptgob->SetFont(onn);
-    }
-    else
-        Assert(ptgob->_onn == vapp.OnnDefVariable(), "Someone else set the _onn?");
-
-    ptgob->_tav = tav;
-    return ptgob;
+    static_assert(hidNil == MM_STUDIO_TEXT_AUTO_CONTROL_ID && idsNil == MM_STUDIO_TEXT_NO_FONT_RESOURCE &&
+                      onnNil == MM_STUDIO_TEXT_NO_FONT,
+                  "Studio label IDs");
+    CreateHost host;
+    const int status = mm_studio_text_control_create(kidFrm, hid, idsFont, tav, &host.services);
+    host.Rethrow();
+    return status > 0 ? host.control : nullptr;
 }
 
 /******************************************************************************

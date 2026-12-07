@@ -35549,3 +35549,31 @@ compiled strictly on Windows x86 and x64 and Linux x64. All thirty-one
 portable and fifteen Classic checks passed. Marcus rebuilt, relaunched,
 and passed playback. V3dmm passed nine checks and reproduced six VMM
 files byte for byte.
+
+## C89 Studio text control construction and fonts (7 December 2026)
+
+The engine fixture covers parent lookup, explicit and generated control
+IDs, default and named fonts, and cleanup after partial construction.
+It verifies exact face lookup, use of a mapped font when the name is
+unavailable, and the first missing-font notice.
+
+SDL and Classic each matched nine title, Listener, and speech browser
+captures from the pre-change builds. Both also matched twelve scrollbar
+states, including the counters that use the default font. Both title
+saves reproduced their earlier bytes.
+
+In suite `20261207T022651Z-e9907db3`, SDL and Marcus matched all eight
+title-movie and eighteen speech-movie seek canvases against retail, as
+well as both authored playback sequences. The title movie was silent.
+SDL matched the speech request, and both ports reproduced the shorter
+speech tail observed in earlier captures. Six title-movie and fifteen
+speech-movie SDL timestamps exceeded the 25 ms tolerance. Marcus timing
+and sound-request observation and both ports' continuous image alignment
+remained inconclusive.
+
+The full `engine-c89-syntax` gate passed, and the changed C89 files
+compiled strictly on Windows x86 and x64 and Linux x64. Thirty-six
+portable checks and fifteen Classic checks passed, with Classic save/load
+passing on an isolated retry. Marcus rebuilt, relaunched, and passed
+playback. V3dmm passed nine checks and reproduced six VMM files byte for
+byte.

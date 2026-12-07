@@ -1561,10 +1561,16 @@ void Studio::StopUISound(void)
 /***************************************************************************
     Read a Misc Studio stn
 ***************************************************************************/
-void Studio::GetStnMisc(long ids, PString pstn)
+bool Studio::FGetStnMisc(long ids, PString pstn)
 {
     AssertBaseThis(0);
-    AssertDo(_pgstMisc->FFindExtra(&ids, pstn), "Invalid studio.cht or ids");
+    LegacyLong key = ids;
+    return _pgstMisc && _pgstMisc->FFindExtra(&key, pstn);
+}
+
+void Studio::GetStnMisc(long ids, PString pstn)
+{
+    AssertDo(FGetStnMisc(ids, pstn), "Invalid studio.cht or ids");
 }
 
 /******************************************************************************
@@ -1652,8 +1658,7 @@ struct Studio::TitleHost : DocumentStorageHost
                 return studio._ptgobTitle != nullptr;
             case MM_STUDIO_TITLE_READ_SIZE:
             {
-                LegacyLong key = idsMovieNameDypFont;
-                if (!studio._pgstMisc || !studio._pgstMisc->FFindExtra(&key, &host.sizeText))
+                if (!studio.FGetStnMisc(idsMovieNameDypFont, &host.sizeText))
                     return 0;
                 request->size_string = {host.sizeText.Pst(), sizeof(achar), nullptr, nullptr};
                 break;

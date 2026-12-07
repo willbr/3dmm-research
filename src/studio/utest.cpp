@@ -52,6 +52,7 @@
 #include "studio.h"
 #include <exception>
 #include "document_storage_host.h"
+#include "mm/studio_text_control.h"
 #include "mm/graphics_transition.h"
 #include "mm/studio_navigation.h"
 #ifdef KAUAI_SDL3
@@ -3321,17 +3322,46 @@ bool Application::FGetOnn(PString pstn, long *ponn)
 {
     AssertBaseThis(0);
 
-    if (!vntl.FGetOnn(pstn, ponn))
+    struct FontHost : DocumentStorageHost
     {
-        if (!_fFontError)
+        Application &app;
+        PString name;
+        const MMStudioTextFontServices services{this, Effect};
+
+        FontHost(Application &app, PString name) : DocumentStorageHost(nullptr), app(app), name(name) {}
+
+        static int Effect(void *context, MMStudioTextFontEffect effect, MMI32 *font)
         {
-            PushErc(ercSocNoDefaultFont);
-            _fFontError = fTrue;
+            auto &host = *static_cast<FontHost *>(context);
+            return host.Guard([&]() -> int {
+                switch (effect)
+                {
+                case MM_STUDIO_TEXT_FONT_FIND:
+                {
+                    long index;
+                    if (!vntl.FGetOnn(host.name, &index))
+                        return 0;
+                    *font = index;
+                    break;
+                }
+                case MM_STUDIO_TEXT_FONT_REPORT_MISSING:
+                    PushErc(ercSocNoDefaultFont);
+                    host.app._fFontError = fTrue;
+                    break;
+                case MM_STUDIO_TEXT_FONT_MAP:
+                    *font = vntl.OnnMapStn(host.name);
+                    break;
+                }
+                return 1;
+            });
         }
-        *ponn = vntl.OnnMapStn(pstn);
-        return fFalse;
-    }
-    return fTrue;
+    } host(*this, pstn);
+
+    MMI32 font;
+    const int status = mm_studio_text_resolve_font(!_fFontError, &font, &host.services);
+    host.Rethrow();
+    *ponn = font;
+    return status > 0;
 }
 
 /***************************************************************************

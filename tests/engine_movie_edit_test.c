@@ -8,6 +8,7 @@
 #include "mm/document_views.h"
 #include "mm/frame_sound.h"
 #include "mm/graphics_damage.h"
+#include "mm/graphics_tree.h"
 #include "mm/graphics_transition.h"
 #include "mm/movie_sound.h"
 #include "mm/pixel_raster.h"
@@ -4224,6 +4225,133 @@ static int studio_text_control_layout(void)
     return 0;
 }
 
+typedef struct StudioTextCreateProbe
+{
+    MMStudioTextControlCreateRequest allocated, styled;
+    int results[MM_STUDIO_TEXT_CONTROL_DISCARD + 1];
+    MMI32 named_font;
+    char order[12];
+    unsigned count;
+} StudioTextCreateProbe;
+
+static int studio_text_create_effect(void *context, MMStudioTextControlCreateEffect effect,
+                                     MMStudioTextControlCreateRequest *request)
+{
+    StudioTextCreateProbe *probe = context;
+    probe->order[probe->count++] = "piadnsx"[effect];
+    probe->order[probe->count] = '\0';
+    switch (effect)
+    {
+    case MM_STUDIO_TEXT_CONTROL_ASSIGN_ID: request->control = 93; break;
+    case MM_STUDIO_TEXT_CONTROL_ALLOCATE: probe->allocated = *request; break;
+    case MM_STUDIO_TEXT_CONTROL_DEFAULT_FONT: request->font = 14; request->font_size = 11; break;
+    case MM_STUDIO_TEXT_CONTROL_NAMED_FONT: request->font = probe->named_font; break;
+    case MM_STUDIO_TEXT_CONTROL_APPLY_STYLE: probe->styled = *request; break;
+    default: break;
+    }
+    return probe->results[effect];
+}
+
+static int studio_text_control_creation(void)
+{
+    StudioTextCreateProbe probe = {0};
+    MMStudioTextControlCreateServices services = {NULL, studio_text_create_effect};
+    const MMPixelRect *bounds = &probe.allocated.relative;
+    unsigned i;
+    services.context = &probe;
+    for (i = 0; i < sizeof(probe.results) / sizeof(probe.results[0]); ++i)
+        probe.results[i] = 1;
+
+    CHECK(mm_studio_text_control_create(62, MM_STUDIO_TEXT_AUTO_CONTROL_ID, MM_STUDIO_TEXT_NO_FONT_RESOURCE,
+                                       MM_FONT_ALIGN_TOP, &services) == 1);
+    CHECK(!strcmp(probe.order, "piads") && probe.allocated.parent == 62 && probe.allocated.control == 93);
+    CHECK(bounds->left == 0 && bounds->top == 0 && bounds->right == MM_GRAPHICS_RELATIVE_ONE &&
+          bounds->bottom == MM_GRAPHICS_RELATIVE_ONE);
+    bounds = &probe.allocated.absolute;
+    CHECK(!bounds->left && !bounds->top && !bounds->right && !bounds->bottom);
+    CHECK(probe.styled.font == 14 && probe.styled.font_size == 11 &&
+          probe.styled.horizontal == MM_FONT_ALIGN_CENTER && probe.styled.vertical == MM_FONT_ALIGN_TOP);
+
+    probe.count = 0;
+    probe.named_font = 7;
+    CHECK(mm_studio_text_control_create(62, 19, 2, MM_FONT_ALIGN_MIDDLE, &services) == 1);
+    CHECK(!strcmp(probe.order, "padns") && probe.allocated.control == 19 && probe.styled.font_resource == 2);
+    CHECK(probe.styled.font == 7 && probe.styled.font_size == 11 && probe.styled.vertical == MM_FONT_ALIGN_MIDDLE);
+
+    probe.count = 0;
+    probe.named_font = MM_STUDIO_TEXT_NO_FONT;
+    CHECK(mm_studio_text_control_create(62, 19, 2, MM_FONT_ALIGN_MIDDLE, &services) == 1);
+    CHECK(!strcmp(probe.order, "padns") && probe.styled.font == 14);
+    probe.count = 0;
+    probe.results[MM_STUDIO_TEXT_CONTROL_NAMED_FONT] = 0;
+    CHECK(mm_studio_text_control_create(62, 19, 2, MM_FONT_ALIGN_MIDDLE, &services) == 1);
+    CHECK(!strcmp(probe.order, "padns") && probe.styled.font == 14);
+
+    probe.count = 0;
+    probe.results[MM_STUDIO_TEXT_CONTROL_NAMED_FONT] = -2;
+    probe.results[MM_STUDIO_TEXT_CONTROL_DISCARD] = -1;
+    CHECK(mm_studio_text_control_create(62, 19, 2, MM_FONT_ALIGN_MIDDLE, &services) == -2);
+    CHECK(!strcmp(probe.order, "padnx"));
+    probe.count = 0;
+    probe.results[MM_STUDIO_TEXT_CONTROL_DEFAULT_FONT] = 0;
+    CHECK(mm_studio_text_control_create(62, 19, 2, MM_FONT_ALIGN_MIDDLE, &services) == -1);
+    CHECK(!strcmp(probe.order, "padx"));
+    probe.count = 0;
+    probe.results[MM_STUDIO_TEXT_CONTROL_ALLOCATE] = 0;
+    CHECK(mm_studio_text_control_create(62, 19, 2, MM_FONT_ALIGN_MIDDLE, &services) == 0);
+    CHECK(!strcmp(probe.order, "pa"));
+    probe.count = 0;
+    probe.results[MM_STUDIO_TEXT_CONTROL_FIND_PARENT] = 0;
+    CHECK(mm_studio_text_control_create(62, MM_STUDIO_TEXT_AUTO_CONTROL_ID, 2, MM_FONT_ALIGN_MIDDLE, &services) == 0);
+    CHECK(!strcmp(probe.order, "p"));
+    return 0;
+}
+
+typedef struct StudioTextFontProbe
+{
+    int find, report, map;
+    char order[5];
+    unsigned count;
+} StudioTextFontProbe;
+
+static int studio_text_font_effect(void *context, MMStudioTextFontEffect effect, MMI32 *font)
+{
+    StudioTextFontProbe *probe = context;
+    probe->order[probe->count++] = "frm"[effect];
+    probe->order[probe->count] = '\0';
+    if (effect == MM_STUDIO_TEXT_FONT_FIND)
+    {
+        if (probe->find > 0)
+            *font = 7;
+        return probe->find;
+    }
+    if (effect == MM_STUDIO_TEXT_FONT_REPORT_MISSING)
+        return probe->report;
+    if (probe->map > 0)
+        *font = 42;
+    return probe->map;
+}
+
+static int studio_text_font_resolution(void)
+{
+    StudioTextFontProbe probe = {0};
+    MMStudioTextFontServices services = {NULL, studio_text_font_effect};
+    MMI32 font;
+    services.context = &probe;
+    probe.find = probe.report = probe.map = 1;
+    CHECK(mm_studio_text_resolve_font(1, &font, &services) == 1 && font == 7 && !strcmp(probe.order, "f"));
+    probe.count = probe.find = 0;
+    CHECK(mm_studio_text_resolve_font(1, &font, &services) == 0 && font == 42 && !strcmp(probe.order, "frm"));
+    probe.count = 0;
+    CHECK(mm_studio_text_resolve_font(0, &font, &services) == 0 && font == 42 && !strcmp(probe.order, "fm"));
+    probe.count = probe.map = 0;
+    CHECK(mm_studio_text_resolve_font(0, &font, &services) == 0 && font == MM_STUDIO_TEXT_NO_FONT);
+    probe.count = 0;
+    probe.report = -1;
+    CHECK(mm_studio_text_resolve_font(1, &font, &services) == -1 && !strcmp(probe.order, "fr"));
+    return 0;
+}
+
 static int studio_movie_startup(void)
 {
     StudioStartupProbe probe;
@@ -8071,6 +8199,7 @@ int main(void)
         studio_theater() || studio_navigation() || studio_shutdown() || studio_place_lifecycle() ||
         studio_movie_replacement() ||
         studio_movie_startup() || studio_title_display() || studio_text_control_layout() ||
+        studio_text_control_creation() || studio_text_font_resolution() ||
         studio_browser_thumbnail_discovery() ||
         studio_browser_thumbnail_order() ||
         studio_camera_and_action_choices() || studio_action_preview() ||

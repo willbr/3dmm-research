@@ -27,6 +27,8 @@ class TextGraphicsObject : public TextGraphicsObject_PAR
     ASSERT
     MARKMEM
 
+    struct CreateHost;
+
   protected:
     long _onn;
     long _dypFont;
@@ -35,17 +37,12 @@ class TextGraphicsObject : public TextGraphicsObject_PAR
     long _tav;
     AbstractColor _acrFore;
     AbstractColor _acrBack;
+    TextGraphicsObject(PGraphicsObjectBlock pgcb);
     ~TextGraphicsObject(void)
     {
     }
 
   public:
-    //
-    // Create and destroy functions
-    //
-    TextGraphicsObject(PGraphicsObjectBlock pgcb);
-    TextGraphicsObject(long hid);
-
     void SetFont(long onn)
     {
         AssertThis(0);

@@ -158,14 +158,8 @@ struct StudioScrollbars::SetupHost : DocumentStorageHost
             case MM_STUDIO_SCROLL_NEW_LABEL:
             {
                 static const long parents[] = {kidFrameText, kidSceneText, kidFps};
-                const auto parent = vapp.Pkwa()->PgobFromHid(parents[label]);
-                if (!parent)
-                    return 0;
-                RC absolute(0, 0, 0, 0), relative(0, 0, krelOne, krelOne);
-                GraphicsObjectBlock block;
-                block.Set(GraphicsObject::HidUnique(), parent, fgobNil, kginDefault, &absolute, &relative);
                 auto &object = host.scrollbars->_labels[label];
-                object = NewObj TextGraphicsObject(&block);
+                object = TextGraphicsObject::PtgobCreate(parents[label], idsNil);
                 return object != nullptr;
             }
             case MM_STUDIO_SCROLL_DROP_LABEL:

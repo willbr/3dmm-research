@@ -3801,8 +3801,12 @@ control. A missing or malformed size keeps the default font size.
 C89 now lays out Studio's shared text controls, keeping the configured
 alignment for labels that fit and shortening wider labels on a scratch
 copy. The shortened text keeps the original vertical anchor.
-Next, move Studio's shared text control construction and font selection
-into C89.
+C89 now constructs Studio's shared text controls, including scrollbar
+labels, and chooses their default or named font. A missing name resource
+keeps the default, and an unavailable face follows the platform mapping
+after the first missing-font notice.
+Next, move Studio's text browser row creation and layout, including
+override control IDs, into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

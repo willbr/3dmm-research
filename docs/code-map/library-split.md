@@ -6614,6 +6614,12 @@ scrollbar counters, browsers, and easels. It measures a scratch copy of
 the counted label, uses the configured alignment when the full label
 fits, and tries progressively shorter prefixes when it needs to append
 dots. Studio supplies font metrics and paints the selected label.
+The same controller attaches labels to their parents and selects their
+alignment and font. It preserves explicit control IDs and asks the host
+for an ID when the caller leaves it unspecified. Studio performs the
+font lookup and platform mapping, and C89 orders them and requests one
+notice for the first missing face. Scrollbar labels use this factory
+with the default font.
 
 `studio_easel.c` orders construction, graphics initialization, and the
 visibility notification for all Studio easels. It tracks which modal

@@ -188,6 +188,7 @@ class Studio : public Studio_PAR
     static void ResumeActionButton(void);
 
     // Misc Studio strings
+    bool FGetStnMisc(long ids, PString pstn);
     void GetStnMisc(long ids, PString pstn);
 
     //
