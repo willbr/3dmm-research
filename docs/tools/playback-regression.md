@@ -37726,3 +37726,31 @@ images per host, eight Marcus frame and presentation sequences, and
 144 retail verdicts. Both audible Marcus PCM captures matched after edge
 silence was trimmed. The suite retained 45 different and 40 inconclusive
 component comparisons.
+
+## C89 Nickelodeon indexed image conversion (7 December 2026)
+
+The expansion converter and Studio pack staging use the C89 palette, texture,
+and masked-bitmap rules. The reconstruction fixture checks equal-distance colour
+selection, preservation of background palette flags and scene colours,
+constant-fill masks with negative rectangle coordinates, and malformed texture
+and bitmap records.
+
+The x64 and x86 converters matched all ten archives from the previous
+converter byte for byte before and after applying the historical image fixups.
+The intermediate archive comparison covered 1,002 textures and bitmaps and
+13 palettes. The Windows wide-path converter matched the ten final archives.
+Studio's retail ISO staging independently matched all 11,082 decoded chunks,
+and its expansion management workflow passed all six checks. All six VMM
+exports reproduced their scene ranges and first-frame images.
+
+All ten selected x64 runtime tests, all 31 x64 C89 syntax checks, the x86
+native archive test, and the x86 image syntax check passed. The new C source
+also compiled in strict C89 mode for Windows x86, Windows x64, and Linux x64.
+Marcus rebuilt and relaunched.
+
+Suite `20261207T222342Z-e22edeb3` completed all 48 runs. Compared with
+`20261207T221028Z-5c003055`, both rebuilt hosts reproduced all 251 seek
+images per host, eight Marcus frame and presentation sequences, and 144
+retail verdicts. Both audible Marcus PCM captures matched after trimming
+edge silence. The suite retained 45 different and 40 inconclusive component
+comparisons.

@@ -1,8 +1,8 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/nick_expansion.h"
+#include "nick_images.h"
 #include "nick_metadata.h"
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -180,112 +180,21 @@ void Write(const fs::path &path, const Chunks &chunks)
     if (!mm_private_archive_save(file.get(), studioCreator))
         Fail("Cannot save output archive");
 }
-std::uint16_t U16(const Bytes &bytes, std::size_t offset)
+void CheckImage(MMNickImageResult result)
 {
-    if (offset + 2 > bytes.size())
-        Fail("Truncated chunk header");
-    return bytes[offset] | (std::uint16_t(bytes[offset + 1]) << 8);
+    if (const auto *message = mm_nick_image_error(result))
+        Fail(message);
 }
-std::uint32_t U32(const Bytes &bytes, std::size_t offset)
-{
-    return U16(bytes, offset) | (std::uint32_t(U16(bytes, offset + 2)) << 16);
-}
-void WindowsHeader(const Bytes &bytes)
-{
-    if (U16(bytes, 0) != 1 || U16(bytes, 2) != 0x0303)
-        Fail("Unsupported chunk byte order or platform");
-}
-using Palette = std::array<std::array<Byte, 3>, 256>;
-using Mapping = std::array<Byte, 256>;
-Palette BasePalette(const fs::path &path)
+MMNickPalette BasePalette(const fs::path &path)
 {
     auto resources = Read(path);
     auto found = resources.find({colorTable, 0});
     if (found == resources.end())
         Fail("Missing base palette");
     const auto &bytes = found->second.data;
-    WindowsHeader(bytes);
-    if (bytes.size() != 1036 || U32(bytes, 4) != 4 || U32(bytes, 8) != 256)
-        Fail("Invalid base palette");
-    Palette palette{};
-    for (std::size_t i = 0; i < 256; ++i)
-        std::copy_n(bytes.begin() + 12 + 4 * i, 3, palette[i].begin());
+    MMNickPalette palette;
+    CheckImage(mm_nick_base_palette(bytes.data(), bytes.size(), &palette));
     return palette;
-}
-Mapping MapColours(const Palette &source, const Palette &target)
-{
-    Mapping mapping{};
-    for (unsigned i = 1; i < 256; ++i)
-    {
-        unsigned minimum = ~0u;
-        // 10..155 are 3DMM's fixed material colours. Higher entries are
-        // scene-specific; system colours and index-zero transparency are excluded.
-        for (unsigned j = 10; j < 156; ++j)
-        {
-            unsigned distance = 0;
-            for (unsigned c = 0; c < 3; ++c)
-            {
-                int delta = int(source[i][c]) - int(target[j][c]);
-                distance += unsigned(delta * delta);
-            }
-            if (distance < minimum)
-            {
-                minimum = distance;
-                mapping[i] = Byte(j);
-            }
-        }
-    }
-    return mapping;
-}
-void Texture(Bytes &bytes, const Mapping &mapping)
-{
-    WindowsHeader(bytes);
-    const auto stride = U16(bytes, 4), width = U16(bytes, 12), height = U16(bytes, 14);
-    if (bytes.size() < 20 || bytes[6] != 3 || !width || !height || stride < width ||
-        bytes.size() != 20 + std::size_t(stride) * height)
-        Fail("Invalid indexed texture");
-    for (unsigned y = 0; y < height; ++y)
-        for (unsigned x = 0; x < width; ++x)
-        {
-            auto &pixel = bytes[20 + y * stride + x];
-            pixel = mapping[pixel];
-        }
-}
-void Bitmap(Bytes &bytes, const Mapping &mapping)
-{
-    WindowsHeader(bytes);
-    if (bytes.size() < 28 || U32(bytes, 24) != bytes.size() || bytes[4] > 1)
-        Fail("Invalid masked bitmap header");
-    auto left = std::int32_t(U32(bytes, 8)), top = std::int32_t(U32(bytes, 12));
-    auto right = std::int32_t(U32(bytes, 16)), bottom = std::int32_t(U32(bytes, 20));
-    const auto width = std::int64_t(right) - left, height = std::int64_t(bottom) - top;
-    if (width < 0 || height < 0 || width > 32767 || height > 32767 || 28 + 2 * height > bytes.size())
-        Fail("Invalid masked bitmap bounds");
-    if (bytes[4])
-        bytes[5] = mapping[bytes[5]];
-    std::size_t cursor = 28 + 2 * std::size_t(height);
-    for (std::size_t row = 0; row < std::size_t(height); ++row)
-    {
-        const auto rowEnd = cursor + U16(bytes, 28 + 2 * row);
-        if (rowEnd > bytes.size())
-            Fail("Masked bitmap row extends beyond its chunk");
-        std::size_t x = 0;
-        while (cursor < rowEnd)
-        {
-            if (rowEnd - cursor < 2)
-                Fail("Truncated masked bitmap run");
-            x += bytes[cursor++];
-            const unsigned count = bytes[cursor++];
-            x += count;
-            if (x > std::size_t(width) || (!bytes[4] && count > rowEnd - cursor))
-                Fail("Invalid masked bitmap run");
-            if (!bytes[4])
-                for (unsigned pixel = 0; pixel < count; ++pixel, ++cursor)
-                    bytes[cursor] = mapping[bytes[cursor]];
-        }
-    }
-    if (cursor != bytes.size())
-        Fail("Trailing masked bitmap data");
 }
 void RemoveTree(Chunks &chunks, Key key)
 {
@@ -371,7 +280,7 @@ void Metadata(Chunks &chunks, const std::string &role)
         if ((role == "MTRLS.3CN" || role == "TMPLS.3CN") && key.first == MM_MATERIAL_CHUNK && key.second >= 0x1e99c &&
             key.second <= 0x1e9a8)
         {
-            WindowsHeader(chunk.data);
+            CheckImage(mm_nick_windows_header(chunk.data.data(), chunk.data.size()));
             if (chunk.data.size() != 20)
                 Fail("Invalid solid material header");
             const auto i = key.second - 0x1e99c;
@@ -413,49 +322,34 @@ bool ConvertNickExpansion(const std::string &source, const std::string &baseReso
             Fail("Conversion output must be an existing empty directory");
         const auto sourcePalette = BasePalette(fs::path(source) / "NICK3D.CHK");
         const auto targetPalette = BasePalette(baseResources);
-        auto editorPalette = targetPalette;
-        // Pencil's working palette differed from the game's palette in three
-        // fixed slots. Derive the values from disc colours instead of embedding
-        // either palette. This reproduces the historical thumbnail lookup.
-        editorPalette[11][2] += 1;
-        editorPalette[12] = sourcePalette[12];
-        editorPalette[21][2] -= 1;
-        const auto mapping = MapColours(sourcePalette, editorPalette);
+        MMNickImageMaps maps;
+        mm_nick_image_maps(&sourcePalette, &targetPalette, &maps);
         for (const auto &names : files)
             if (!fs::is_regular_file(fs::path(source) / names.disc))
                 Fail(std::string("Missing disc file: ") + names.disc);
         for (const auto &names : files)
         {
             auto chunks = Read(fs::path(source) / names.disc);
-            Metadata(chunks, names.disc);
+            const std::string role = names.disc;
+            const bool background = role.compare(0, 5, "BKGDS") == 0;
+            Metadata(chunks, role);
             for (auto &entry : chunks)
             {
                 const auto type = entry.first.first;
+                auto &bytes = entry.second.data;
                 if (type == 'TMAP')
                 {
-                    Texture(entry.second.data, mapping);
+                    CheckImage(mm_nick_texture(bytes.data(), bytes.size(), &maps));
                     ++stats.images;
                 }
                 else if (type == 'MBMP')
                 {
-                    auto imageMapping = mapping;
-                    // Scene colours (156..245) belong to the background itself.
-                    if (std::string(names.disc).compare(0, 5, "BKGDS") == 0)
-                        for (unsigned i = 156; i < 246; ++i)
-                            imageMapping[i] = Byte(i);
-                    Bitmap(entry.second.data, imageMapping);
+                    CheckImage(mm_nick_bitmap(bytes.data(), bytes.size(), &maps, background));
                     ++stats.images;
                 }
                 else if (type == colorTable)
                 {
-                    auto &bytes = entry.second.data;
-                    WindowsHeader(bytes);
-                    if (bytes.size() != 956 || U32(bytes, 4) != 4 || U32(bytes, 8) != 236)
-                        Fail("Unsupported background palette");
-                    // Original backgrounds reserve 10..155 for materials and
-                    // retain their own colours in 156..245, including flags.
-                    for (unsigned i = 10; i < 156; ++i)
-                        std::copy(targetPalette[i].begin(), targetPalette[i].end(), bytes.begin() + 12 + 4 * (i - 10));
+                    CheckImage(mm_nick_background_palette(bytes.data(), bytes.size(), &targetPalette));
                     ++stats.palettes;
                 }
             }

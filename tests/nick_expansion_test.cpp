@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/nick_expansion.h"
+#include "nick_images.h"
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -80,6 +81,66 @@ Bytes Bitmap()
     bytes[34] = bytes[38] = 12;
     bytes[35] = bytes[39] = 31;
     return bytes;
+}
+void ImageRules()
+{
+    auto bytes = Palette();
+    MMNickPalette source, target;
+    Check(mm_nick_base_palette(bytes.data(), bytes.size(), &source) == MM_NICK_IMAGE_OK);
+    target = source;
+    std::memcpy(target.rgb[31], target.rgb[30], 3);
+    MMNickImageMaps maps;
+    mm_nick_image_maps(&source, &target, &maps);
+    Check(maps.material[0] == 0 && maps.material[30] == 30);
+    Check(maps.material[156] == 155 && maps.background[156] == 156 && maps.background[245] == 245 &&
+          maps.background[246] == 155);
+
+    bytes.assign(956, 0xa5);
+    Word(bytes, 0, 0x03030001);
+    Word(bytes, 4, 4);
+    Word(bytes, 8, 236);
+    auto expected = bytes;
+    for (unsigned i = 10; i < 156; ++i)
+        std::memcpy(expected.data() + 12 + 4 * (i - 10), target.rgb[i], 3);
+    Check(mm_nick_background_palette(bytes.data(), bytes.size(), &target) == MM_NICK_IMAGE_OK && bytes == expected);
+    Check(mm_nick_background_palette(bytes.data(), bytes.size() - 1, &target) == MM_NICK_IMAGE_BACKGROUND_PALETTE);
+
+    bytes = Texture();
+    Check(mm_nick_texture(bytes.data(), 15, &maps) == MM_NICK_IMAGE_TRUNCATED);
+    Check(mm_nick_texture(bytes.data(), 19, &maps) == MM_NICK_IMAGE_TEXTURE);
+    Check(mm_nick_texture(bytes.data(), bytes.size() - 1, &maps) == MM_NICK_IMAGE_TEXTURE);
+
+    Bytes constant(32);
+    Word(constant, 0, 0x03030001);
+    constant[4] = 1;
+    constant[5] = 156;
+    Word(constant, 8, 0xfffffffe); // Left -2, right 2.
+    Word(constant, 12, 0xffffffff); // Top -1, bottom 0.
+    Word(constant, 16, 2);
+    Word(constant, 24, 32);
+    Word(constant, 28, 2, 2);
+    constant[30] = 1;
+    constant[31] = 2;
+    bytes = constant;
+    Check(mm_nick_bitmap(bytes.data(), bytes.size(), &maps, 1) == MM_NICK_IMAGE_OK && bytes == constant);
+    expected = constant;
+    expected[5] = 155;
+    Check(mm_nick_bitmap(bytes.data(), bytes.size(), &maps, 0) == MM_NICK_IMAGE_OK && bytes == expected);
+
+    bytes = constant;
+    Word(bytes, 8, 0x80000000);
+    Word(bytes, 16, 0x7fffffff);
+    Check(mm_nick_bitmap(bytes.data(), bytes.size(), &maps, 0) == MM_NICK_IMAGE_BITMAP_BOUNDS);
+    bytes = constant;
+    Word(bytes, 28, 3, 2);
+    Check(mm_nick_bitmap(bytes.data(), bytes.size(), &maps, 0) == MM_NICK_IMAGE_BITMAP_ROW);
+    Word(bytes, 28, 1, 2);
+    Check(mm_nick_bitmap(bytes.data(), bytes.size(), &maps, 0) == MM_NICK_IMAGE_BITMAP_TRUNCATED_RUN);
+    Word(bytes, 28, 0, 2);
+    Check(mm_nick_bitmap(bytes.data(), bytes.size(), &maps, 0) == MM_NICK_IMAGE_BITMAP_TRAILING);
+    bytes = constant;
+    bytes[4] = 0;
+    Check(mm_nick_bitmap(bytes.data(), bytes.size(), &maps, 0) == MM_NICK_IMAGE_BITMAP_RUN);
 }
 void Put(PChunkyFile file, ChunkTagOrType type, unsigned number, Bytes bytes)
 {
@@ -226,6 +287,7 @@ int main(int argc, char **argv)
         root /= "run-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     fs::create_directories(root);
     Check(fs::is_empty(root));
+    ImageRules();
     Fixtures(root);
     return 0;
 }

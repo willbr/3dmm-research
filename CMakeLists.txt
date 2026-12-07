@@ -537,14 +537,23 @@ target_sources(inspect-chunks PRIVATE "${PROJECT_SOURCE_DIR}/src/tools/inspect_c
 target_include_directories(inspect-chunks PRIVATE "${PROJECT_SOURCE_DIR}/inc")
 target_link_libraries(inspect-chunks PRIVATE kauai-core)
 
-add_library(mm-expansion STATIC EXCLUDE_FROM_ALL libraries/expansion/src/nick_expansion.cpp)
+add_library(mm-expansion STATIC EXCLUDE_FROM_ALL libraries/expansion/src/nick_expansion.cpp
+  libraries/expansion/src/nick_images.c)
 target_include_directories(mm-expansion PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
 target_compile_definitions(mm-expansion PRIVATE $<$<CONFIG:Debug>:DEBUG>)
 target_link_libraries(mm-expansion PRIVATE mm-native-archive-file)
 target_compile_features(mm-expansion PUBLIC cxx_std_17)
+set_target_properties(mm-expansion PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+if(BUILD_TESTING AND ENGINE_C89_COMPILER)
+  add_test(NAME nick-images-c89-syntax
+    COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
+      -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
+      -fsyntax-only "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_images.c")
+endif()
 add_executable(nick-expansion EXCLUDE_FROM_ALL src/tools/nick_expansion.cpp)
 target_link_libraries(nick-expansion PRIVATE mm-expansion)
 add_executable(nick-expansion-test EXCLUDE_FROM_ALL tests/nick_expansion_test.cpp)
+target_include_directories(nick-expansion-test PRIVATE "${PROJECT_SOURCE_DIR}/libraries/expansion/src")
 target_link_libraries(nick-expansion-test PRIVATE mm-expansion engine-core)
 
 include(PackDependencies)

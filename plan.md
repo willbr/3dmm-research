@@ -4128,8 +4128,12 @@ codec for canonical narrow labels. Studio and Marcus share this archive
 code, including the Mac and Windows Unicode markers. The standalone
 converter and the Marcus app, preview helper, playback tools, and x86
 worker link independently of Kauai core and its legacy assertion adapter.
-Next, move Nickelodeon’s fixed-format palette, texture, and masked bitmap
-conversion into the native C content library.
+Nickelodeon palette decoding, colour selection, and texture and masked bitmap
+conversion now use C89 in the expansion library. The converter and Studio's
+pack staging share the image rules, including fixed material colours,
+background scene colours, texture padding, and constant-fill masks.
+Next, move the Nickelodeon solid material and browser metadata rewrites onto
+the native C archive services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

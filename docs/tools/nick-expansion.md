@@ -95,6 +95,11 @@ pack. `reconstruction.json` records provenance and output archive hashes.
   padding. The historical editor palette's three special slots are derived from
   disc colours rather than stored as a replacement palette.
 
+The command-line converter and Studio pack staging use the same C89 image
+rules. Texture conversion remaps logical pixels. Masked-bitmap conversion
+remaps literal runs and constant fills, preserving scene colours in background
+masks. Background palette updates preserve entry flags.
+
 The historical image conversion is not fully known. Some source textures are
 byte-identical but have different reference results; some reference textures
 also change dimensions/header fields. Nearest-colour conversion alone is not
