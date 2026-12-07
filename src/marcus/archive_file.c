@@ -8,6 +8,7 @@
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_sound_archive.h"
 #include "mm/movie_title.h"
+#include "mm/native_files.h"
 #include "mm/native_movie_publish.h"
 #include "mm/scene_data.h"
 #include "mm/string_ops.h"
@@ -37,6 +38,23 @@ int marcus_archive_input_open_profile(MMNativeArchiveInput *input, const char *p
 {
     const MMArchiveReaderOptions options = archive_options(profile);
     return mm_native_archive_input_open_utf8(input, path, profile->expanded, MM_CHUNK_NAME_WIRE_BYTES, &options);
+}
+
+char *marcus_archive_child_path(const char *directory, const char *leaf)
+{
+    const size_t length = strlen(directory);
+    char separator[2] = {0};
+    char *path;
+    int join = length && !mm_native_is_separator((MMNativePathChar)directory[length - 1]);
+#ifdef _WIN32
+    /* A bare drive refers to that drive's current directory. */
+    if (length == 2 && directory[1] == ':' &&
+        ((directory[0] >= 'A' && directory[0] <= 'Z') || (directory[0] >= 'a' && directory[0] <= 'z')))
+        join = 0;
+#endif
+    if (join)
+        separator[0] = (char)mm_native_separator();
+    return SDL_asprintf(&path, "%s%s%s", directory, separator, leaf) >= 0 ? path : NULL;
 }
 
 typedef struct ArchiveName

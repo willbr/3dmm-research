@@ -36830,3 +36830,24 @@ strict C89 for Windows x86, Windows x64 and Linux x64. Marcus rebuilt and
 relaunched. The format checks reproduced 22 native movies and the UTF-8
 preview archive byte for byte. Three Marcus VMM exports matched after
 mapping generated names and chunk numbers.
+
+## C89 Marcus retail asset catalogue loading (7 December 2026)
+
+Before-and-after catalogue checksums matched for 21 props, 45 actors,
+12 backgrounds, five 3D fonts and 48 materials, including names and order.
+A missing archive reported the same error and preserved the existing rows.
+A fresh player loaded its catalogues on demand while adding a scene, prop,
+actor and 3D text object. The native insertion and costume tests also passed.
+
+Suite `20261207T151720Z-72fdfba9` completed all 48 runs. All eight Marcus
+playback traces matched the preceding authored frame and presentation state
+sequences. All 251 Marcus seek canvases and 144 retail comparison verdicts
+matched. Both ports retained their existing mixed PCM differences from
+retail on the edited sound fixture.
+
+All 56 selected checks passed. The affected C sources compiled in strict
+C89 for Windows x86, Windows x64 and Linux x64. Marcus rebuilt and
+relaunched. The format checks reproduced 22 native movies and the UTF-8
+preview archive byte for byte. Three Marcus VMM exports matched after
+mapping generated names and chunk numbers. SDL's V3dmm workflow passed
+all nine checks and reproduced six VMM bundles byte for byte.

@@ -3991,8 +3991,12 @@ C89. It owns the cache key and publishes the resolved path with the rows.
 Listing, audition and waveform inspection use the same loader, and scene
 edits embed sounds from the library that supplied the selected rows. The
 remaining sound edit C++ adapter has been removed.
-Next, move the prop, actor, background and font catalogue path construction
-and loading into C89.
+The prop, actor, background, 3D font and material catalogues now resolve
+and open their retail archives in C89. Insertion and 3D text edits load
+the catalogue on demand through the same reader. The native adapter
+translates the returned archive diagnostics.
+Next, move 3D text template staging and archive writes into C89 for
+insertion, replacement and preview.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

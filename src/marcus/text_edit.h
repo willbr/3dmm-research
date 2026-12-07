@@ -30,7 +30,7 @@ typedef struct MarcusTextEdit
     const struct MMMovieTextJournal *texts;
     struct MMMovieSourceIds *sources;
     const MMI32 *retail_source;
-    const MarcusAssetCatalog *fonts;
+    MarcusAssetCatalog *fonts;
     const char *content;
 } MarcusTextEdit;
 
@@ -38,7 +38,7 @@ typedef struct MarcusTextEditHost
 {
     void *context;
     MarcusTextReadHost read;
-    MarcusAssetCatalogLoad *load_catalogue;
+    MarcusAssetCatalogAccess *catalogue;
     int (*cancel_previews)(void *);
     int (*write)(void *, int object, const MMTextAuthorName *, const MMTextDescriptor *,
                  const MMMaterialAppearance *, const MMTag *preset, void **file);

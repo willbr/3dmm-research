@@ -64,7 +64,7 @@
 #include <stdexcept>
 #include <cmath>
 
-static bool LoadEditCatalogue(MarcusPlayer &, MM::Error &, const char *directory, MarcusAssetKind);
+static bool CheckAssetCatalogue(int status, MM::Error &);
 
 namespace
 {
@@ -1888,6 +1888,7 @@ struct SceneEditHost
     std::shared_ptr<MarcusLiveEdits> edits;
     std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> file{nullptr, MarcusEditFile::Release};
     std::exception_ptr failure;
+    MarcusAssetCatalogAccess catalogue{MarcusArchiveProfile(), MM_ARCHIVE_READ_OK};
 
     SceneEditHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
 
@@ -1908,10 +1909,7 @@ struct SceneEditHost
 
     MarcusSceneEditHost Services()
     {
-        return {this,
-            [](void *p, const char *directory, MarcusAssetKind kind) {
-                return Run(p, [&](auto &h) { return LoadEditCatalogue(h.movie, h.error, directory, kind); });
-            },
+        return {this, &catalogue,
             [](void *p, const char *resources, const char *content, int retail) {
                 return Run(p, [&](auto &h) {
                     if (!h.movie.resources_ready)
@@ -1960,6 +1958,8 @@ struct SceneEditHost
     {
         if (failure)
             std::rethrow_exception(failure);
+        if (!CheckAssetCatalogue(catalogue.status, error))
+            return false;
         switch (status)
         {
         case MARCUS_SCENE_EDIT_OK: return true;
@@ -2406,30 +2406,29 @@ struct ActorPasteHost
     }
 };
 
+static bool CheckAssetCatalogue(int status, MM::Error &error)
+{
+    switch (status)
+    {
+    case MM_ARCHIVE_READ_OK: return true;
+    case MM_ARCHIVE_MEMORY: error.message = "Insufficient memory to read the asset catalog."; break;
+    case MM_ARCHIVE_MISSING_PAYLOAD: error.message = "Cannot read this chunk."; break;
+    case MM_ARCHIVE_BAD_PACKED_HEADER: error.message = "Invalid compressed payload header."; break;
+    case MM_ARCHIVE_PACKED_LIMIT: error.message = "Packed payload exceeds this session's decode budget."; break;
+    case MM_ARCHIVE_DECODE_FAILED: error.message = "Cannot decode this payload."; break;
+    default: error.message = "Cannot open this file as a chunky archive."; break;
+    }
+    return false;
+}
+
 static int ReadCatalogue(MarcusPlayer *player, const char *directory, MarcusAssetKind kind)
 {
     const bool ok = Guard(player, [&](MM::Error &error) {
         if (!directory) return false;
-        switch (MarcusLoadAssetCatalog(player->assets[kind], kind, directory))
-        {
-        case MM_ARCHIVE_READ_OK: return true;
-        case MM_ARCHIVE_MEMORY: error.message = "Insufficient memory to read the asset catalog."; break;
-        case MM_ARCHIVE_MISSING_PAYLOAD: error.message = "Cannot read this chunk."; break;
-        case MM_ARCHIVE_BAD_PACKED_HEADER: error.message = "Invalid compressed payload header."; break;
-        case MM_ARCHIVE_PACKED_LIMIT: error.message = "Packed payload exceeds this session's decode budget."; break;
-        case MM_ARCHIVE_DECODE_FAILED: error.message = "Cannot decode this payload."; break;
-        default: error.message = "Cannot open this file as a chunky archive."; break;
-        }
-        return false;
+        const auto profile = MarcusArchiveProfile();
+        return CheckAssetCatalogue(marcus_asset_catalog_load(&player->assets[kind], kind, directory, &profile), error);
     });
     return ok ? player->assets[kind].count : -1;
-}
-static bool LoadEditCatalogue(MarcusPlayer &movie, MM::Error &error, const char *directory, MarcusAssetKind kind)
-{
-    if (ReadCatalogue(&movie, directory, kind) >= 0)
-        return true;
-    error.message = movie.error;
-    return false;
 }
 template <typename Row> int CatalogueRow(const MarcusPlayer *player, MarcusAssetKind kind, int index, Row *out)
 {
@@ -2448,13 +2447,9 @@ static MarcusActorInsertRequest ActorInsertRequest(MarcusPlayer &movie)
             movie.assets, movie.timingContent.c_str()};
 }
 
-static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host)
+static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host, MarcusAssetCatalogAccess &catalogue)
 {
-    return {host.Services(),
-        [](void *p, const char *content, MarcusAssetKind kind) {
-            auto &h = *static_cast<ActorMembershipHost *>(p);
-            return h.Run([&] { return LoadEditCatalogue(h.movie, h.error, content, kind); });
-        },
+    return {host.Services(), &catalogue,
         [](void *p, float point[3]) {
             auto &h = *static_cast<ActorMembershipHost *>(p);
             return h.Run([&] { return h.movie.preview.NextPlacementPoint(point); });
@@ -2520,13 +2515,11 @@ struct TextEditHost : TextReadHost
     using TextReadHost::TextReadHost;
     std::shared_ptr<MarcusLiveEdits> edits;
     std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
+    MarcusAssetCatalogAccess catalogue{MarcusArchiveProfile(), MM_ARCHIVE_READ_OK};
 
     MarcusTextEditHost Services()
     {
-        return {this, ReadServices(),
-            [](void *p, const char *content, MarcusAssetKind kind) {
-                return Run<TextEditHost>(p, [&](auto &h) { return LoadEditCatalogue(h.movie, h.error, content, kind); });
-            },
+        return {this, ReadServices(), &catalogue,
             [](void *p) { return Run<TextEditHost>(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); }); },
             [](void *p, int object, const MMTextAuthorName *name, const MMTextDescriptor *text,
                const MMMaterialAppearance *appearance, const MMTag *preset, void **lease) {
@@ -2586,10 +2579,11 @@ static int InsertTemplate(MarcusPlayer *player, unsigned long chunk, bool actor)
     const bool ok = Guard(player, [&](MM::Error &error) {
         ActorMembershipHost host(*player, error);
         const auto request = ActorInsertRequest(*player);
-        const auto services = ActorInsertServices(host);
+        MarcusAssetCatalogAccess catalogue{MarcusArchiveProfile(), MM_ARCHIVE_READ_OK};
+        const auto services = ActorInsertServices(host, catalogue);
         const int status = marcus_actor_insert_template(&request, chunk, actor, &result, &services);
         host.Check();
-        return CheckActorInsert(status, false, error);
+        return CheckAssetCatalogue(catalogue.status, error) && CheckActorInsert(status, false, error);
     });
     return ok ? result : -1;
 }
@@ -3077,10 +3071,11 @@ extern "C"
         const bool ok = Guard(player, [&](MM::Error &error) {
             ActorMembershipHost host(*player, error);
             const auto request = ActorInsertRequest(*player);
-            const auto services = ActorInsertServices(host);
+            MarcusAssetCatalogAccess catalogue{MarcusArchiveProfile(), MM_ARCHIVE_READ_OK};
+            const auto services = ActorInsertServices(host, catalogue);
             const int status = marcus_actor_insert_text(&request, options, &result, &services);
             host.Check();
-            return CheckActorInsert(status, true, error);
+            return CheckAssetCatalogue(catalogue.status, error) && CheckActorInsert(status, true, error);
         });
         return ok ? result : -1;
     }
@@ -3104,7 +3099,7 @@ extern "C"
             int nameStatus = MM_TEXT_NAME_OK;
             const int status = marcus_replace_live_text(&request, index, text, &services, &nameStatus);
             host.Check();
-            return CheckTextEdit(status, nameStatus, error);
+            return CheckAssetCatalogue(host.catalogue.status, error) && CheckTextEdit(status, nameStatus, error);
         });
     }
     unsigned long marcus_document(const MarcusPlayer *player) { return player ? player->document : 0; }

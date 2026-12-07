@@ -23,6 +23,8 @@ int marcus_archive_stage_working_file(int kind, const char *stamp, int copy_sour
 struct MMTextHost;
 /* Start with a zeroed input. Failure preserves the current input. */
 int marcus_archive_input_open_profile(MMNativeArchiveInput *, const char *path, const MMPrivateArchiveProfile *);
+/* Join a directory and a fixed archive leaf. Release the path with SDL_free. */
+char *marcus_archive_child_path(const char *directory, const char *leaf);
 MMChunkTitleIO marcus_archive_title_codec(const MMPrivateArchiveProfile *);
 /* Read a counted archive name into a bounded UTF-8 buffer. Return the bytes
  * written. Sound assets retain their historical byte truncation. */

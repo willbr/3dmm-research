@@ -3,6 +3,7 @@
 #include "mm/background_resource.h"
 #include "mm/font_resource.h"
 #include "mm/material_resource.h"
+#include "mm/native_text.h"
 #include "mm/template_create.h"
 #include <SDL3/SDL.h>
 #include <limits.h>
@@ -21,11 +22,6 @@ static const AssetKind kinds[MARCUS_ASSET_KIND_COUNT] = {
     {"mtrls.3cn", "Material", MM_MATERIAL_CHUNK},
     {"bkgds.3cn", "Background", MM_BACKGROUND}
 };
-
-const char *marcus_asset_catalog_file(MarcusAssetKind kind)
-{
-    return kinds[kind].file;
-}
 
 static int compare_assets(const void *left, const void *right)
 {
@@ -97,15 +93,23 @@ static int read_assets(MarcusAssetCatalog *catalog, MarcusAssetKind kind, MMArch
     return MM_ARCHIVE_READ_OK;
 }
 
-int marcus_asset_catalog_load(MarcusAssetCatalog *catalog, MarcusAssetKind kind, const char *directory, const char *path,
-                              const MMPrivateArchiveProfile *profile, const MMTextHost *text)
+int marcus_asset_catalog_load(MarcusAssetCatalog *catalog, MarcusAssetKind kind, const char *directory,
+                              const MMPrivateArchiveProfile *profile)
 {
     MarcusAssetCatalog next = {0};
     MMNativeArchiveInput input = {0};
-    int status = marcus_archive_input_open_profile(&input, path, profile);
+    char *path;
+    int status;
+    if (!directory || (unsigned)kind >= MARCUS_ASSET_KIND_COUNT)
+        return MM_ARCHIVE_PATH_ARGUMENT;
+    path = marcus_archive_child_path(directory, kinds[kind].file);
+    if (!path)
+        return MM_ARCHIVE_MEMORY;
+    status = marcus_archive_input_open_profile(&input, path, profile);
+    SDL_free(path);
     if (status != MM_ARCHIVE_READ_OK)
         return status;
-    status = read_assets(&next, kind, input.reader, profile, text);
+    status = read_assets(&next, kind, input.reader, profile, mm_native_text_host());
     mm_native_archive_input_close(&input);
     if (status == MM_ARCHIVE_READ_OK && !(next.directory = SDL_strdup(directory)))
         status = MM_ARCHIVE_MEMORY;
@@ -126,17 +130,12 @@ void marcus_asset_catalog_clear(MarcusAssetCatalog *catalog)
     memset(catalog, 0, sizeof(*catalog));
 }
 
-int marcus_asset_catalog_matches(const MarcusAssetCatalog *catalog, const char *directory)
-{
-    return catalog->count && strcmp(catalog->directory, directory) == 0;
-}
-
 const MarcusProp *marcus_asset_catalog_row(const MarcusAssetCatalog *catalog, int index)
 {
     return index >= 0 && index < catalog->count ? catalog->rows + index : NULL;
 }
 
-const MarcusProp *marcus_asset_catalog_find(const MarcusAssetCatalog *catalog, unsigned long chunk)
+static const MarcusProp *find_asset(const MarcusAssetCatalog *catalog, unsigned long chunk)
 {
     int i;
     for (i = 0; i < catalog->count; ++i)
@@ -145,12 +144,15 @@ const MarcusProp *marcus_asset_catalog_find(const MarcusAssetCatalog *catalog, u
     return NULL;
 }
 
-int marcus_asset_catalog_resolve(const MarcusAssetCatalog *catalog, const char *directory, MarcusAssetKind kind,
-                                 unsigned long chunk, void *context, MarcusAssetCatalogLoad *load,
-                                 const MarcusProp **asset)
+int marcus_asset_catalog_resolve(MarcusAssetCatalog *catalog, const char *directory, MarcusAssetKind kind,
+                                 unsigned long chunk, MarcusAssetCatalogAccess *access, const MarcusProp **asset)
 {
-    if (!marcus_asset_catalog_matches(catalog, directory) && load(context, directory, kind) <= 0)
+    access->status = MM_ARCHIVE_READ_OK;
+    *asset = NULL;
+    if (!directory || !catalog->count || strcmp(catalog->directory, directory))
+        access->status = marcus_asset_catalog_load(catalog, kind, directory, &access->profile);
+    if (access->status != MM_ARCHIVE_READ_OK)
         return -1;
-    *asset = marcus_asset_catalog_find(catalog, chunk);
+    *asset = find_asset(catalog, chunk);
     return *asset != NULL;
 }

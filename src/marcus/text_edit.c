@@ -124,7 +124,7 @@ static int resolve_font(const MarcusTextEdit *request, const MarcusText *options
     if (host->read.mount_retail(host->read.context) <= 0)
         return MARCUS_TEXT_EDIT_FAILED;
     status = marcus_asset_catalog_resolve(request->fonts, request->content, MARCUS_ASSET_FONT, options->font,
-                                          host->context, host->load_catalogue, &preset);
+                                          host->catalogue, &preset);
     if (status < 0)
         return MARCUS_TEXT_EDIT_FAILED;
     return status ? MARCUS_TEXT_EDIT_OK : MARCUS_TEXT_EDIT_FONT;

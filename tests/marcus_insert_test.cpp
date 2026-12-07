@@ -35,6 +35,7 @@ static bool CheckInsertionRollback()
     } probe;
     if (!mm_movie_membership_journal_init(&probe.members, nullptr, nullptr))
         return false;
+    MarcusAssetCatalogAccess catalogue{};
     const MarcusActorInsertHost host{
         {&probe, [](void *) { return 1; },
          [](void *p, int, MarcusActorEditDraft *draft) {
@@ -52,7 +53,7 @@ static bool CheckInsertionRollback()
                     member->actor.actor_id == 19 && member->actor.first == 4 && member->actor.last == 6 &&
                     member->actor.point[0] == 8.f ? 1 : 0;
          }},
-        [](void *, const char *, MarcusAssetKind) { return 0; },
+        &catalogue,
         [](void *p, float point[3]) {
             auto &probe = *static_cast<Probe *>(p);
             point[0] = probe.point + static_cast<float>(probe.cursor++);

@@ -78,7 +78,7 @@ static int find_asset(const MarcusActorInsertRequest *req, MarcusAssetKind kind,
                       const MarcusActorInsertHost *host, const MarcusProp **asset)
 {
     const int status = marcus_asset_catalog_resolve(&req->catalogues[kind], req->content, kind, chunk,
-                                                     host->edit.context, host->load_catalogue, asset);
+                                                     host->catalogue, asset);
     if (status < 0)
         return MARCUS_ACTOR_INSERT_FAILED;
     return status ? MARCUS_ACTOR_INSERT_OK : MARCUS_ACTOR_INSERT_ASSET;

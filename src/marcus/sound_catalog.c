@@ -1,6 +1,5 @@
 #include "sound_catalog.h"
 #include "archive_file.h"
-#include "mm/native_files.h"
 #include "mm/native_text.h"
 #include "mm/sound_resource.h"
 #include <SDL3/SDL.h>
@@ -74,23 +73,6 @@ const MarcusSoundAsset *marcus_sound_catalog_asset(const MarcusSoundCatalog *cat
     return index >= 0 && index < catalog->count ? catalog->rows + index : NULL;
 }
 
-static char *library_path(const char *directory)
-{
-    const size_t length = strlen(directory);
-    char separator[2] = {0};
-    char *path;
-    int join = length && !mm_native_is_separator((MMNativePathChar)directory[length - 1]);
-#ifdef _WIN32
-    /* A bare drive refers to that drive's current directory. */
-    if (length == 2 && directory[1] == ':' &&
-        ((directory[0] >= 'A' && directory[0] <= 'Z') || (directory[0] >= 'a' && directory[0] <= 'z')))
-        join = 0;
-#endif
-    if (join)
-        separator[0] = (char)mm_native_separator();
-    return SDL_asprintf(&path, "%s%ssnds.3cn", directory, separator) >= 0 ? path : NULL;
-}
-
 int marcus_sound_catalog_load(MarcusSoundCatalog *catalog, const char *directory, const MMPrivateArchiveProfile *profile)
 {
     MarcusSoundCatalog next = {0};
@@ -101,7 +83,7 @@ int marcus_sound_catalog_load(MarcusSoundCatalog *catalog, const char *directory
         return MARCUS_SOUND_CATALOG_OPEN;
     if (catalog->count && strcmp(catalog->directory, directory) == 0)
         return MARCUS_SOUND_CATALOG_OK;
-    next.library = library_path(directory);
+    next.library = marcus_archive_child_path(directory, "snds.3cn");
     if (!next.library)
         return MARCUS_SOUND_CATALOG_MEMORY;
     status = marcus_archive_input_open_profile(&archive, next.library, profile);

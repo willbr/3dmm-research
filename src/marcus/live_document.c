@@ -138,7 +138,7 @@ int marcus_scene_add_background(const MarcusSceneEditRequest *request, unsigned 
     if (!resources || !content)
         return MARCUS_SCENE_EDIT_FAILED;
     status = marcus_asset_catalog_resolve(request->backgrounds, content, MARCUS_ASSET_BACKGROUND, background,
-                                          host->context, host->load_catalogue, &preset);
+                                          host->catalogue, &preset);
     if (status < 0)
         return MARCUS_SCENE_EDIT_FAILED;
     if (!status)

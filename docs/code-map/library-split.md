@@ -2911,6 +2911,12 @@ directory and publishes its UTF-8 path with the decoded rows. Listing,
 waveform inspection and audition can load the catalogue directly. Scene
 edits reuse its path to embed selected sounds.
 
+The prop, actor, background, 3D font and material catalogues use the same
+C89 archive path builder as the sound catalogue. Explicit listing reads
+the requested archive again. Scene insertion, actor insertion and 3D text
+edits reuse a populated catalogue for the same content directory or load
+it when needed. The native adapter translates the archive read result.
+
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads
 and transient previews use the effective archive and retain its formatting.

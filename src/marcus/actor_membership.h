@@ -47,14 +47,14 @@ typedef struct MarcusActorInsertRequest
     struct MMArchiveMovieIds *ids;
     struct MMMovieSourceIds *sources;
     const MMI32 *retail_source;
-    const MarcusAssetCatalog *catalogues;
+    MarcusAssetCatalog *catalogues;
     const char *content;
 } MarcusActorInsertRequest;
 
 typedef struct MarcusActorInsertHost
 {
     MarcusActorEditHost edit;
-    int (*load_catalogue)(void *, const char *content, MarcusAssetKind);
+    MarcusAssetCatalogAccess *catalogue;
     int (*next_point)(void *, float point[3]);
     void (*reuse_point)(void *);
     int (*write_text)(void *, const char *, MMU32 font, MMI32 retail, MMI32 shape,

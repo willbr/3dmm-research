@@ -39,7 +39,7 @@ typedef struct MarcusSceneEditRequest
     size_t count;
     MMI32 selected, first_frame, frame;
     const MMMovieSceneOrder *original;
-    const MarcusAssetCatalog *backgrounds;
+    MarcusAssetCatalog *backgrounds;
     const MarcusBoardStore *storyboards;
     MMArchiveMovieIds *ids;
     struct MMMovieSourceIds *sources;
@@ -57,7 +57,7 @@ typedef struct MarcusSceneEditDraft
 typedef struct MarcusSceneEditHost
 {
     void *context;
-    MarcusAssetCatalogLoad *load_catalogue;
+    MarcusAssetCatalogAccess *catalogue;
     int (*prepare)(void *, const char *resources, const char *content, int retail);
     int (*generate_board)(void *, const MarcusBoardWire *, MMU32 *background, void **file);
     int (*begin)(void *, int storyboard, MarcusSceneEditDraft *);
