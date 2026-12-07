@@ -822,8 +822,12 @@ int main(int argc, char **argv)
         flight.x += 2; flight.y += 1; flight.yaw += 13; flight.pitch += 7;
         check(marcus_render_fly(player.get(), 544, 306, &flight, &work), "Render Fly before copying to the fixed camera");
         auto invalidWork = work;
-        invalidWork.projection.transform[9] += 100000.0f;
         const auto beforeCopy = marcus_document(player.get());
+        invalidWork.projection.orthographic = 1;
+        check(!marcus_copy_to_camera(player.get(), &invalidWork) && marcus_document(player.get()) == beforeCopy,
+              "Reject an orthographic work view without changing the document");
+        invalidWork = work;
+        invalidWork.projection.transform[9] += 100000.0f;
         check(!marcus_copy_to_camera(player.get(), &invalidWork) && marcus_document(player.get()) == beforeCopy &&
               marcus_object_bounds(player.get(), 0, &after) && std::equal(after.corners, after.corners + 24, before[0].corners),
             "Reject an out-of-range camera transform without changing the scene");

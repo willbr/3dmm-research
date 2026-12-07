@@ -36121,3 +36121,24 @@ player API, storyboard, and playback fixtures. The camera source compiled
 under strict C89 for Windows x86, Windows x64, and Linux x64. Marcus was
 rebuilt and relaunched. V3dmm passed nine checks and reproduced six VMM
 files byte for byte.
+
+## C89 Marcus Copy to Camera edit sequence (7 December 2026)
+
+The storyboard fixture passed with the x86 assembly worker. It checked
+rejection of orthographic, stale, and out-of-range work views, preservation
+of the authored camera and actor identities, earlier frames and later
+entrances, and one undo per scene edit. The fixture saved and reopened
+the reframed scene. Its native movie matched the preceding build's 2,690
+bytes exactly.
+
+Suite `20261207T101015Z-7433f49b` opened the saved movie in retail, Studio
+SDL, and Marcus. Both hosts matched retail's seek pixels, frame sequences,
+and expected silence. SDL playback timing differed from retail. Marcus
+timing and sound requests and both hosts' continuous image alignment were
+inconclusive. On the three retained movies, all 180 Marcus seek canvases
+and all 54 retail comparison verdicts matched the preceding build.
+
+All 30 C89 checks and eight headless tests passed. The controller compiled
+under strict C89 for Windows x86, Windows x64, and Linux x64. Marcus was
+rebuilt and relaunched. V3dmm passed nine checks and reproduced six VMM
+outputs byte for byte.

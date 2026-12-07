@@ -2725,12 +2725,14 @@ of view. Orbit rendering, panning, and fly rendering apply that lens with the
 same near clip. The movie view keeps the authored camera. Restoring the
 edited base preserves the lens, and resetting framing clears the match.
 
-Marcus Copy to Camera uses the C89 reframe transform on the selected scene's
-live routes and events. The transform keeps earlier frames and reframes future
-entrances. It bakes pending size and rotation into the new event tracks and
-retains independent translation. Preview evaluates all replacement actors
-before exchanging them together. The journal keeps actor identity and provides
-one undo record for the whole scene.
+Marcus Copy to Camera validates the perspective work view against the current
+document, scene, and frame. The C89 controller applies the reframe transform
+to the selected scene's live routes and events. The transform keeps earlier
+frames and reframes future entrances. The controller stages each written
+track and clears the shape baked into it while retaining independent
+translation in the pose journal. Preview evaluates the replacements before
+exchanging them together. The journal keeps actor identity and provides one
+undo record for the whole scene. Playback resets after the edit commits.
 
 Marcus edits and removes actor sound cues in the C89 actor track journal.
 The schedule keeps the authored row for each cue, including those carried

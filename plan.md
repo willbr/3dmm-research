@@ -3867,8 +3867,12 @@ Marcus now prepares its movie, orbit, and fly camera views in C89. Orbit
 rendering, panning, and fly rendering use the same matched lens. Restoring
 the edited base keeps the lens. Opening a new movie or resetting framing
 clears the match.
-Next, move Marcus Copy to Camera's remaining edit sequence into C89, from
-validating the current view through staging and publishing actor tracks.
+Marcus Copy to Camera now validates the current perspective work view,
+computes the transform, and stages the actor track and pose journals in C89.
+The controller publishes the staged edit with one undo entry and rearms
+playback after the commit. The host supplies private archive writes.
+Next, move Marcus's live actor clipboard copy and paste sequence into C89,
+including source assignment and publication of the pasted actor.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

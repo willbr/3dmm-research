@@ -26,6 +26,7 @@
 #include "playback_scene.h"
 #include "render_plan.h"
 #include "view_camera.h"
+#include "camera_reframe.h"
 #include "gpu_renderer.h"
 #include "preview_frame_owner.h"
 #include "asm_renderer.h"
@@ -1471,6 +1472,59 @@ bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, 
     return applied != 0;
 }
 
+struct CameraReframeHost
+{
+    MarcusPlayer &movie;
+    MM::Error &error;
+    std::shared_ptr<MarcusLiveEdits> edits;
+    std::shared_ptr<MarcusEditedTracks> tracks;
+    std::shared_ptr<MarcusEditedPoses> poses;
+    std::exception_ptr failure;
+
+    template <class Effect> static int Run(void *p, Effect effect)
+    {
+        auto &host = *static_cast<CameraReframeHost *>(p);
+        try { return effect(host); }
+        catch (...) { host.failure = std::current_exception(); return -1; }
+    }
+
+    MarcusReframeHost Services()
+    {
+        return {this,
+            [](void *p, MMU32 index, MarcusProjection *camera) {
+                return marcus_camera_projection(&static_cast<CameraReframeHost *>(p)->movie, index, camera);
+            },
+            [](void *p) {
+                return Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); });
+            },
+            [](void *p, MarcusReframeDraft *draft) {
+                return Run(p, [&](auto &h) {
+                    h.edits = std::make_shared<MarcusLiveEdits>(*h.movie.edits);
+                    h.tracks = std::make_shared<MarcusEditedTracks>(*h.edits->tracks);
+                    h.poses = std::make_shared<MarcusEditedPoses>(*h.movie.poses);
+                    *draft = {h.tracks.get(), h.poses.get()};
+                    return 1;
+                });
+            },
+            [](void *p, MMU32 index, const MMSceneReframeTransform *transform, void **lease) {
+                return Run(p, [&](auto &h) {
+                    const auto file = MarcusCreateEventFile();
+                    const int status = h.movie.preview.WriteReframedActor(index, *transform, file->path.u8string());
+                    if (status == MM_SCENE_REFRAME_OK)
+                        *lease = MarcusEditFile::Hold(file).release();
+                    return status;
+                });
+            },
+            [](void *p, MMU32 scene) {
+                return Run(p, [&](auto &h) {
+                    h.edits->tracks = h.tracks;
+                    return CommitActorEdits(h.movie, {0, MarcusPlayer::ActorEdit::SceneTracks},
+                                            std::move(h.edits), h.error, nullptr, std::move(h.poses));
+                });
+            }};
+    }
+};
+
 bool StageActorTrack(MarcusPlayer &movie, MarcusEditedTracks &tracks, MMU32 scene, MMU32 number,
                      const std::shared_ptr<MarcusMovieFile> &file, bool withRoute, MMI32 last, MM::Error &error)
 {
@@ -2205,45 +2259,24 @@ extern "C"
     {
         return Guard(player, [&](MM::Error &error) {
             const auto &info = player->preview.Info();
-            const auto count = player->preview.SceneActorCount();
-            if (player->Selected() < 0 || !count)
-            { error.message = "This scene has no objects to transform."; return false; }
-            if (!work || work->scene != player->Selected() || work->frame != info.currentFrame ||
-                work->document != player->document || work->authored_camera || !work->projection.valid || work->projection.orthographic)
-            { error.message = "Use the current perspective work view."; return false; }
-            MarcusProjection camera;
-            if (!marcus_camera_projection(player, info.currentCamera, &camera) || !camera.valid || camera.orthographic)
-            { error.message = "This scene does not have a perspective movie camera."; return false; }
-            if (!CancelPropPreviews(player, error)) return false;
-            const MMSceneReframeCamera workCamera{work->projection.transform, work->projection.vertical_fov,
-                                                  work->projection.aspect};
-            const MMSceneReframeCamera fixedCamera{camera.transform, camera.vertical_fov, camera.aspect};
-            MMSceneReframeTransform transform;
-            MarcusCheckReframe(mm_scene_reframe_transform(&workCamera, &fixedCamera, &transform));
-            const auto scene = player->sceneInfo.Number(player->Selected());
-            auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
-            auto tracks = std::make_shared<MarcusEditedTracks>(*edits->tracks);
-            auto poses = std::make_shared<MarcusEditedPoses>(*player->poses);
-            for (MMU32 i = 0; i < count; ++i)
+            const MarcusReframeRequest request{&player->preview.NativeSession(), &player->sourceIds,
+                player->sceneInfo.Data(), player->sceneInfo.size(), player->document,
+                info.currentFrame, player->retail_source, info.currentCamera};
+            CameraReframeHost host{*player, error, {}, {}, {}, {}};
+            const auto services = host.Services();
+            const int status = marcus_reframe_scene(&request, work, &services);
+            if (host.failure)
+                std::rethrow_exception(host.failure);
+            if (status >= 0)
             {
-                MMPreviewActorInfo actor{};
-                if (!player->preview.ReadObjectState(static_cast<int>(i), actor))
-                    MarcusCheckReframe(MM_SCENE_REFRAME_ACTOR);
-                if (!actor.has_lifetime)
-                    continue;
-                const auto file = MarcusCreateEventFile();
-                MarcusCheckReframe(player->preview.WriteReframedActor(i, transform, file->path.u8string()));
-                if (!StageActorTrack(*player, *tracks, scene, actor.number, file, true, actor.last, error))
-                    return false;
-                if (!mm_movie_pose_journal_clear_shape(poses.get(), scene, actor.number))
-                    throw std::bad_alloc();
+                MarcusCheckReframe(status);
+                return true;
             }
-            edits->tracks = tracks;
-            if (!CommitActorEdits(*player, {0, MarcusPlayer::ActorEdit::SceneTracks}, std::move(edits), error,
-                                  nullptr, std::move(poses)))
-                return false;
-            player->playback.Seek();
-            return true;
+            if (status == MARCUS_REFRAME_MEMORY) throw std::bad_alloc();
+            if (status == MARCUS_REFRAME_VIEW) error.message = "Use the current perspective work view.";
+            if (status == MARCUS_REFRAME_CAMERA) error.message = "This scene does not have a perspective movie camera.";
+            if (status == MARCUS_REFRAME_SOURCE) error.message = "No actor track source IDs are available.";
+            return false;
         });
     }
     MarcusCaptionList *marcus_captions(MarcusPlayer *player)
