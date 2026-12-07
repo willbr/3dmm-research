@@ -287,8 +287,7 @@ struct MarcusPlayer : MarcusMovieState
     } undo;
     ActorNames names, baseNames;
     char error[1024] = {};
-    MMI32 &Selected() { return preview.PlaybackScene(); }
-    MMI32 Selected() const { return preview.PlaybackScene(); }
+    MMI32 Selected() const { return preview.NativeSession().playback.selected; }
     const MMPreviewLiveStatus &FrameStatus() const { return *mm_preview_frame_asset_status(&preview.NativeSession()); }
     MarcusCaptionTarget captionTarget{};
     std::shared_ptr<MarcusMovieFile> timingInput;
@@ -691,7 +690,6 @@ struct SoundSheetHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
-    std::string title;
     std::exception_ptr failure;
 
     template <class Effect> static int Run(void *p, Effect effect)
@@ -729,23 +727,6 @@ struct SoundSheetHost
         });
     }
 
-    MarcusSoundSheetNames Names()
-    {
-        return {this,
-            [](void *p, MMI32 actor) -> const char * {
-                return marcus_actor_names_get(&static_cast<SoundSheetHost *>(p)->movie.names, actor, nullptr);
-            },
-            [](void *p, const MMPreviewCue *cue, const char **out) -> int {
-                auto &h = *static_cast<SoundSheetHost *>(p);
-                try
-                {
-                    *out = h.movie.preview.SoundCueName(*cue, h.title) ? h.title.c_str() : nullptr;
-                    return 1;
-                }
-                catch (...) { h.failure = std::current_exception(); return 0; }
-            }};
-    }
-
     bool Result(int status) const
     {
         if (failure)
@@ -758,12 +739,11 @@ struct SoundSheetHost
 bool ReadSoundSheet(MarcusPlayer *player, int index, const MMMovieRangeJournal &ranges,
                     MMMovieSoundSchedule *staged, SoundSheet &sheet, MM::Error &error, bool deferNewScene = true)
 {
-    SoundSheetHost host{*player, error, {}, {}};
+    SoundSheetHost host{*player, error, {}};
     const auto &edits = *player->edits;
     const MarcusSoundSheetRead read{host.View(ranges, staged), player->baseSceneInfo.size(), edits.sounds.get(),
-        edits.captions.get(), edits.tracks.get(), edits.members.get(), deferNewScene};
-    const auto names = host.Names();
-    return host.Result(marcus_sound_sheet_prepare(&sheet, &read, index, SoundSheetHost::Extend, &names));
+        edits.captions.get(), edits.tracks.get(), edits.members.get(), deferNewScene, &player->names};
+    return host.Result(marcus_sound_sheet_prepare(&sheet, &read, index, SoundSheetHost::Extend, &host));
 }
 bool ReadSoundSheet(MarcusPlayer *player, int index, MM::Error &error, bool deferNewScene)
 {
@@ -1046,7 +1026,8 @@ struct RangeEditHost
 
     MMMovieRangeServices Services()
     {
-        return {this, &movie.Selected(), &movie.preview.NativeSession().playback.presentation.cursor,
+        auto &playback = movie.preview.NativeSession().playback;
+        return {this, &playback.selected, &playback.presentation.cursor,
             [](void *p, MMMovieRangeEdit *out) {
                 const auto &status = static_cast<RangeEditHost *>(p)->movie.FrameStatus();
                 *out = {status.first, status.last, status.frame};
@@ -1147,7 +1128,8 @@ struct SceneCursorHost
 
     MMMovieSceneCursorServices Services()
     {
-        return {this, &movie.Selected(), &movie.preview.NativeSession().playback.presentation.cursor, Effect};
+        auto &playback = movie.preview.NativeSession().playback;
+        return {this, &playback.selected, &playback.presentation.cursor, Effect};
     }
 
     bool Select(MMI32 scene, unsigned flags)
@@ -1424,7 +1406,7 @@ struct SnapshotHost
                 break;
             case MM_MOVIE_SNAPSHOT_ABANDON:
             case MM_MOVIE_SNAPSHOT_CLEAR_SCENE:
-                movie.Selected() = -1;
+                movie.preview.NativeSession().playback.selected = -1;
                 movie.playback.InvalidateMovieFrame();
                 movie.objects.clear();
                 movie.soundSheet.Clear();
@@ -3255,7 +3237,7 @@ extern "C"
         if (!player)
             return marcus_playback_movie_time(nullptr, time, nullptr);
         return Guard(player, [&](MM::Error &error) {
-            SoundSheetHost host{*player, error, {}, {}};
+            SoundSheetHost host{*player, error, {}};
             const auto view = host.TimeView();
             const auto services = PlaybackTimeServices(host);
             return host.Result(marcus_playback_movie_time(&view, time, &services));
@@ -3266,7 +3248,7 @@ extern "C"
         if (!player)
             return marcus_playback_scene_time(nullptr, index, time, nullptr);
         return Guard(player, [&](MM::Error &error) {
-            SoundSheetHost host{*player, error, {}, {}};
+            SoundSheetHost host{*player, error, {}};
             const auto view = host.TimeView();
             const auto services = PlaybackTimeServices(host);
             return host.Result(marcus_playback_scene_time(&view, index, time, &services));
@@ -3275,7 +3257,7 @@ extern "C"
     int marcus_seek_time(MarcusPlayer *player, double seconds)
     {
         return Guard(player, [&](MM::Error &error) {
-            SoundSheetHost host{*player, error, {}, {}};
+            SoundSheetHost host{*player, error, {}};
             const auto view = host.TimeView();
             const auto services = PlaybackTimeServices(host);
             const int status = marcus_playback_seek_time(&view, seconds, &services);
@@ -3530,7 +3512,7 @@ extern "C"
     int marcus_set_playback_rate(MarcusPlayer *player, int rate, int modifier)
     {
         return Guard(player, [&](MM::Error &error) {
-            SoundSheetHost host{*player, error, {}, {}};
+            SoundSheetHost host{*player, error, {}};
             const auto services = PlaybackRateServices(host);
             const int status = marcus_playback_set_rate(&player->preview.NativeSession(), &player->soundSheet,
                                                        &player->rateSettings, {rate, modifier}, &services);
@@ -3547,7 +3529,7 @@ extern "C"
         if (!player)
             return marcus_playback_poll(nullptr, playing, loop, elapsed, click, nullptr, state) == 1;
         return Guard(player, [&](MM::Error &error) {
-            SoundSheetHost host{*player, error, {}, {}};
+            SoundSheetHost host{*player, error, {}};
             const int status = player->playback.PollMovie(host.SceneView(), playing, loop, elapsed, click,
                                                            PlaybackPollServices(host), state);
             if (host.failure)

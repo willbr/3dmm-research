@@ -34,6 +34,7 @@ int marcus_sound_sheet_build(MarcusSoundSheet *, const MMMovieSoundSchedule *, s
                              const MarcusSoundSheetNames *);
 
 struct MMPreviewSession;
+struct MarcusActorNames;
 struct MMMovieSceneOrder;
 struct MMMovieRangeJournal;
 struct MMMovieSceneArchiveJournal;
@@ -41,7 +42,7 @@ struct MMMovieActorTrackJournal;
 struct MMMovieActorMembershipJournal;
 typedef struct MarcusSoundScheduleRead
 {
-    const struct MMPreviewSession *session;
+    struct MMPreviewSession *session;
     const struct MMMovieSceneOrder *order;
     const struct MMMovieRangeJournal *ranges;
     MMMovieSoundSchedule *staged;
@@ -59,12 +60,13 @@ typedef struct MarcusSoundSheetRead
     const struct MMMovieActorTrackJournal *tracks;
     const struct MMMovieActorMembershipJournal *members;
     int defer_new_scene;
+    const struct MarcusActorNames *actors;
 } MarcusSoundSheetRead;
 
 /* Clear the previous selection's labels. An empty new scene may defer until
  * the base schedule is ready. Extend may install a new live schedule. */
 int marcus_sound_sheet_prepare(MarcusSoundSheet *, const MarcusSoundSheetRead *, int scene,
-                               MarcusExtendSoundSchedule *, const MarcusSoundSheetNames *);
+                               MarcusExtendSoundSchedule *, void *context);
 
 void marcus_sound_sheet_clear(MarcusSoundSheet *);
 const MMMovieSoundSheetCue *marcus_sound_sheet_cue(const MarcusSoundSheet *, int index);

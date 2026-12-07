@@ -37443,3 +37443,38 @@ byte for byte. The six changed C sources passed strict C89 on x86
 Windows, x64 Windows with narrow and wide paths, and x64 Linux.
 The SDL V3dmm workflow passed nine checks and reproduced six VMM bundles
 byte for byte. Marcus rebuilt and relaunched.
+
+## C89 Marcus cue titles and scene selection (7 December 2026)
+
+Both builds displayed the same sound title bytes before and after reopening
+an edited movie, including a mixed-case WAV filename with multiple dots,
+an accented filename, and a mixed-case MIDI suffix. Original and embedded
+sound lookup, edits to cues carried across a cut, and undo passed the
+headless sound edit checks. The nine native movies matched byte for byte.
+Three storyboard VMM exports matched after aligning generated package names
+and chunk IDs.
+
+Focused suites `20261207T201552Z-5b97e5cb` and
+`20261207T201646Z-74add799` reproduced all four Marcus seek images, both
+playback frame and presentation sequences, and all 18 retail verdicts.
+Retail matched both seek and playback frame sequences. One seek image in
+the carried-cue movie differed from retail in both builds. The retail
+mixed PCM comparison differed for both movies. Marcus repeated captures
+`20261207T201837Z-b66bf4b5` and `20261207T201854Z-0a95d7e1` found exact
+PCM matches between the builds for both movies after trimming edge
+silence, alongside PCM variations between runs of each build.
+
+Suite `20261207T201658Z-82c99b6f` completed all 48 runs with fresh Marcus
+and SDL Studio captures and 16 retained retail captures. Compared with
+`20261207T200337Z-b1063ce0`, all 251 seek images per host, all eight SDL
+Studio and Marcus playback frame sequences, the Marcus presentation
+sequences, and all 144 retail verdicts matched. Both audible Marcus PCM
+results matched after trimming edge silence. The suite retained 45 different
+and 40 inconclusive component comparisons.
+
+All 62 selected x64 checks and all 30 C89 syntax checks passed. The two
+changed C sources also passed strict C89 for Windows x86, Windows x64
+with narrow and wide paths, and Linux x64. The rebuilt x86 C
+frame check reproduced 19 native movies byte for byte. The rebuilt SDL
+Studio passed nine V3dmm workflow checks and reproduced six VMM files
+byte for byte. Marcus rebuilt and relaunched.

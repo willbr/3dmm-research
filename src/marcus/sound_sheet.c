@@ -1,5 +1,8 @@
 #include "sound_sheet.h"
+#include "actor_names.h"
 #include "mm/movie_scene_journal.h"
+#include "mm/movie_title.h"
+#include "mm/native_text.h"
 #include "mm/preview_scene_sound.h"
 #include "mm/preview_session.h"
 #include "sdl_movie_audio.h"
@@ -152,17 +155,57 @@ static int timing_overrides(const MarcusSoundSheetRead *read)
     return 0;
 }
 
-int marcus_sound_sheet_prepare(MarcusSoundSheet *sheet, const MarcusSoundSheetRead *read, int scene,
-                               MarcusExtendSoundSchedule *extend, const MarcusSoundSheetNames *names)
+typedef struct LiveSheetNames
 {
+    MMPreviewSession *session;
+    const MarcusActorNames *actors;
+    MMMovieTitle title;
+    char utf8[MM_STRING_UTF8_MAX + 1];
+} LiveSheetNames;
+
+static const char *live_actor_name(void *context, MMI32 actor)
+{
+    const LiveSheetNames *names = context;
+    return names->actors ? marcus_actor_names_get(names->actors, actor, NULL) : NULL;
+}
+
+static int live_sound_name(void *context, const MMPreviewCue *cue, const char **out)
+{
+    LiveSheetNames *names = context;
+    const void *text;
+    size_t bytes;
+    *out = NULL;
+    if (!mm_preview_session_sound_title(names->session, cue, &names->title))
+        return 1;
+    text = mm_movie_title_text(&names->title);
+    /* The narrow preview codec has already supplied the display bytes. */
+    if (names->title.unit == 1)
+        *out = text;
+    else if (mm_string_text_utf8(mm_native_text_host(), text, names->title.count, names->title.unit,
+                                 names->utf8, sizeof(names->utf8) - 1, &bytes) > 0)
+    {
+        names->utf8[bytes] = 0;
+        *out = names->utf8;
+    }
+    return 1;
+}
+
+int marcus_sound_sheet_prepare(MarcusSoundSheet *sheet, const MarcusSoundSheetRead *read, int scene,
+                               MarcusExtendSoundSchedule *extend, void *context)
+{
+    LiveSheetNames live;
+    MarcusSoundSheetNames names = {NULL, live_actor_name, live_sound_name};
     marcus_sound_sheet_clear(sheet);
     /* Defer carried sounds for an empty new scene until the base analysis finishes. */
     if (read->defer_new_scene && (size_t)scene >= read->base_scene_count && !timing_overrides(read) &&
         mm_movie_sound_schedule_size(schedule_view(&read->schedule)) < read->base_scene_count)
         return MARCUS_SOUND_SHEET_OK;
-    if (marcus_sound_schedule_prepare(&read->schedule, scene, extend, names->context) <= 0)
+    if (marcus_sound_schedule_prepare(&read->schedule, scene, extend, context) <= 0)
         return MARCUS_SOUND_SHEET_FAILED;
-    return marcus_sound_sheet_build(sheet, schedule_view(&read->schedule), (size_t)scene, names);
+    live.session = read->schedule.session;
+    live.actors = read->actors;
+    names.context = &live;
+    return marcus_sound_sheet_build(sheet, schedule_view(&read->schedule), (size_t)scene, &names);
 }
 
 const MMMovieSoundSheetCue *marcus_sound_sheet_cue(const MarcusSoundSheet *sheet, int index)

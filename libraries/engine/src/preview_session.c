@@ -2,6 +2,7 @@
 #include "mm/actor_persistence.h"
 #include "mm/background_preview.h"
 #include "mm/movie_sound_archive.h"
+#include "mm/movie_title.h"
 #include "mm/indexed_display.h"
 #include "mm/native_archive_file.h"
 #include "mm/native_text.h"
@@ -2000,16 +2001,30 @@ int mm_preview_session_playback_update(MMPreviewSession *p, int playing, int loo
     return update.memory ? MM_PREVIEW_PLAYBACK_MEMORY : status;
 }
 
-int mm_preview_session_sound_name(MMPreviewSession *p, const MMPreviewCue *cue, const struct MMStringValue *out)
+static const MMResourceCache *sound_title_cache(MMPreviewSession *p, const MMPreviewCue *cue, MMU32 *number)
 {
-    MMU32 number = cue->number;
-    const MMResourceCache *cache = mm_preview_session_resolve_cache(p, cue->source, MM_SOUND_TYPE, number);
+    const MMResourceCache *cache = mm_preview_session_resolve_cache(p, cue->source, MM_SOUND_TYPE, cue->number);
+    *number = cue->number;
     if (cache && !cue->source)
     {
         const MMU32 scene = cue->scene_type ? cue->scene_number : p->live.status.asset_number;
         const MMChunkAccess chunks = mm_resource_cache_chunks(cache);
-        mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene, cue->child, MM_SOUND_TYPE, &number);
+        mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene, cue->child, MM_SOUND_TYPE, number);
     }
+    return cache;
+}
+
+int mm_preview_session_sound_title(MMPreviewSession *p, const MMPreviewCue *cue, MMMovieTitle *out)
+{
+    MMU32 number;
+    const MMResourceCache *cache = sound_title_cache(p, cue, &number);
+    return mm_resource_cache_read_title(cache, MM_SOUND_TYPE, number, out);
+}
+
+int mm_preview_session_sound_name(MMPreviewSession *p, const MMPreviewCue *cue, const struct MMStringValue *out)
+{
+    MMU32 number;
+    const MMResourceCache *cache = sound_title_cache(p, cue, &number);
     return mm_resource_cache_name_value(cache, MM_SOUND_TYPE, number, out);
 }
 

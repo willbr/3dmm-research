@@ -366,8 +366,11 @@ extern "C"
      * publication, -1 for allocation failure, or -2 for a provider failure. */
     int mm_preview_session_sound_timing(MMPreviewSession *, const MMPreviewCue *, void *measure_context,
                                         MMPreviewWaveMeasure *, MMMovieAudioTiming *);
-    /* Read a counted MSND name through the selected cache's native codec.
-     * A local scene child overrides the cue number. Missing names clear out. */
+    struct MMMovieTitle;
+    /* Read a counted MSND title through the selected cache's native codec.
+     * A local scene child overrides the cue number. Missing titles clear out. */
+    int mm_preview_session_sound_title(MMPreviewSession *, const MMPreviewCue *, struct MMMovieTitle *out);
+    /* Copy the title to a native counted string with matching character units. */
     int mm_preview_session_sound_name(MMPreviewSession *, const MMPreviewCue *, const struct MMStringValue *out);
     /* A null tag selects the current root asset. A supplied tag resolves an
      * embedded or mounted background by its exact source and chunk key. */

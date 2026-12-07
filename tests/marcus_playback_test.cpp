@@ -646,7 +646,6 @@ void SoundSheetPreparation()
         size_t requested = 0;
         int calls = 0;
     } probe{staged.get()};
-    const MarcusSoundSheetNames names{&probe, nullptr, nullptr};
     const auto extend = [](void *context, MMMovieSoundSchedule *schedule, const MMMovieSceneOrder *,
                            const MMMovieRangeJournal *, size_t count) {
         auto &probe = *static_cast<Probe *>(context);
@@ -663,16 +662,16 @@ void SoundSheetPreparation()
         return 1;
     };
     const MarcusSoundSheetRead read{{&unopened.NativeSession(), &order, nullptr, staged.get()}, 2,
-        &sounds, &captions, &tracks, &members, 1};
+        &sounds, &captions, &tracks, &members, 1, nullptr};
     MarcusSoundSheet sheet{};
     MMMovieActorMembership actor{};
     actor.membership = MM_ACTOR_MEMBERSHIP_ADDED;
     actor.kind = MM_MOVIE_ACTOR_SOURCE;
     CHECK(mm_movie_membership_journal_set(&members, &actor));
-    CHECK(marcus_sound_sheet_prepare(&sheet, &read, 2, extend, &names) == MARCUS_SOUND_SHEET_OK && !probe.calls);
+    CHECK(marcus_sound_sheet_prepare(&sheet, &read, 2, extend, &probe) == MARCUS_SOUND_SHEET_OK && !probe.calls);
     actor.kind = MM_MOVIE_ACTOR_PASTED;
     CHECK(mm_movie_membership_journal_set(&members, &actor));
-    CHECK(marcus_sound_sheet_prepare(&sheet, &read, 2, extend, &names) == MARCUS_SOUND_SHEET_OK);
+    CHECK(marcus_sound_sheet_prepare(&sheet, &read, 2, extend, &probe) == MARCUS_SOUND_SHEET_OK);
     CHECK(probe.calls == 1 && probe.requested == 3 && mm_movie_sound_schedule_size(staged.get()) == 3);
     CHECK(marcus_sound_schedule_prepare(&read.schedule, 2, extend, &probe) && probe.calls == 1);
     CHECK(!marcus_sound_schedule_prepare(&read.schedule, 3, extend, &probe) && probe.calls == 1);

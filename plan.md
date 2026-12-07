@@ -4087,8 +4087,12 @@ through the C frame binding. The host supplies the private archive lease.
 C retains a prior costume route and applies the animation range rules
 before publishing a track. Camera reframe reads the native fixed camera
 and stages all the actor tracks and poses before the single commit.
-Next, read live sound cue names and the selected scene directly from the
-C session.
+Marcus reads the selected scene and live sound cue titles directly from the
+C session. Carried cues resolve local sound links in the originating scene.
+The C sound sheet uses the live actor names and preserves the archive's
+display bytes for named sounds.
+Next, route Marcus resource-only opens and content mounts directly through
+the C session while retaining the host's archive and file leases.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

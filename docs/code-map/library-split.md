@@ -2817,7 +2817,9 @@ The C89 sound sheet controller checks the scene slot and extends either the
 live schedule or a staged schedule only when it lacks the requested scene.
 It defers a new scene while base timing is pending, unless sound, caption,
 actor track, pasted actor, or membership edits require the sheet immediately.
-The host supplies timing analysis and resource names for the C89 sheet rows.
+The host supplies timing analysis. C reads actor labels from the live names
+table and sound titles from the native Preview session. Scene selection and
+range transactions use that session's selected scene and playback cursor.
 
 The C89 timing result controller polls the worker, reframes its native
 schedule against the live scene order, and admits only a longer valid
@@ -2839,7 +2841,7 @@ The C89 playback rate controller validates and stores both preferences. It
 retires a timing job before changing the shared seek schedule and clock, then
 refreshes the selected sound sheet or clears it when no scene is selected.
 It also applies stored preferences during preview open. The native adapter
-provides timing worker cancellation and sound sheet names and archive access.
+provides timing worker cancellation and archive access.
 
 The C89 transport controller passes the committed scene order and palette to
 the shared Preview poll. It chooses the framing and audio flags for scene
@@ -3508,8 +3510,10 @@ for frame-to-time mapping, including authored holds.
 Clip-relative waveform reads and library previews use the same native cue
 and C89 cache. The C89 binding applies loop behavior, sizes library preview
 columns to the measured clip, and projects measured media into timing cues.
-Marcus sound sheet naming and audition keep the native cue through the
-archive adapter. The shared C89 resume dispatcher submits each cue with its
+Marcus sound sheet naming and audition use the native cue in the C session.
+The title reader resolves an embedded sound through its originating scene's
+child link and reads display text through the selected archive codec.
+The shared C89 resume dispatcher submits each cue with its
 origin scene, queue flag and 48 kHz offset. Both Marcus and SDL Preview use
 their usual frame-audio callback for resume submissions.
 The C89 schedule builder now collects temporary caption and sound rows for
