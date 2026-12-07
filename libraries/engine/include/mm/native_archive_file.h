@@ -128,6 +128,12 @@ MMResourceCache *mm_native_archive_input_cache(const MMNativeArchiveInput *, MMI
 /* Select the native code page and the legacy name writer for the wire encoding.
  * The caller supplies its archive dialect and diagnostic mode. */
 MMPrivateArchiveProfile mm_native_archive_profile(int encoding, int swapped_unicode, int expanded, int trash_unused);
+/* Historical Mac and Windows profiles, including the opposite-endian
+ * Unicode marker. Portable hosts use the Windows profile. */
+MMPrivateArchiveProfile mm_native_archive_platform_profile(int mac, int wide, int expanded, int trash_unused);
+/* Build a wire-title decoder that borrows the profile. For reading chunk
+ * names through an archive reader or directly from counted wire bytes. */
+MMChunkTitleIO mm_native_archive_title_codec(const MMPrivateArchiveProfile *);
 /* Open a read-only, editable or fresh private archive using the same file provider. */
 MMPrivateArchive *mm_native_private_archive_open(const MMNativePathChar *, int mode,
                                                  const MMPrivateArchiveProfile *);

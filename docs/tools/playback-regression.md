@@ -37696,3 +37696,33 @@ runtime checks, and all 30 C89 syntax checks passed. The C callback probe
 passed with debug assertions enabled and disabled. The new C sources
 passed strict C89 on Windows x86, Windows x64, and Linux x64. Marcus
 rebuilt and relaunched.
+
+## C89 Nickelodeon archive profiles and names (7 December 2026)
+
+Nickelodeon reconstruction and Marcus share the C archive profile and title
+codec. Reconstruction retains the canonical narrow name bytes, including
+the original sound-label normalization. The native codec fixture checks
+the Mac and Windows profile markers, high-bit ANSI bytes, opposite-endian
+Unicode input, and clearing a malformed title.
+
+The x64 and x86 converters reconstructed all ten archives byte for byte
+against the previous converter, using the two retail ISOs and the existing
+image fixups. Studio's real ISO staging test independently matched all
+11,082 decoded chunks, including names, links, flags, and image payloads.
+All six VMM exports reproduced their scene ranges and first-frame images.
+The standalone converter, Marcus app, preview and playback helpers, and x86
+ASM worker link independently of Kauai core and its legacy assertion
+library.
+
+The Windows wide-path adapter reproduced the same ten archives. SDL Studio
+passed the six expansion management workflow checks with the rebuilt pack.
+All ten selected x64 checks, the x86 native archive check, and all 30 C89
+syntax checks passed. The shared archive source passed strict C89 on
+Windows x86, Windows x64, and Linux x64. Marcus rebuilt and relaunched.
+
+Suite `20261207T221028Z-5c003055` completed all 48 runs. Against
+`20261207T215725Z-2764f6f3`, both rebuilt hosts reproduced all 251 seek
+images per host, eight Marcus frame and presentation sequences, and
+144 retail verdicts. Both audible Marcus PCM captures matched after edge
+silence was trimmed. The suite retained 45 different and 40 inconclusive
+component comparisons.

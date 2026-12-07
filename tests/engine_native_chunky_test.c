@@ -629,6 +629,9 @@ static int check_archive_profiles(void)
 {
     static const int encodings[] = {MM_TEXT_MAC, MM_TEXT_WINDOWS, MM_TEXT_UTF16_BE, MM_TEXT_UTF16_LE};
     static const unsigned char utf16[] = {'A', 0, 0, 0, 'Z', 0};
+    static const unsigned char ansi_title[] = {3, 3, 3, 'A', 0x92, 'Z', 0};
+    static const unsigned char utf16_title[] = {4, 4, 0, 2, 0, 'A', 0, 'z', 0, 0};
+    const unsigned short order = 1;
     unsigned char wire[24];
     unsigned short converted[3];
     size_t i;
@@ -637,16 +640,15 @@ static int check_archive_profiles(void)
     {
         const int encoding = encodings[i];
         const unsigned unit = i < 2 ? 1 : 2;
-        const MMPrivateArchiveProfile profile = mm_native_archive_profile(encoding, MM_TEXT_UTF16_BE, 1, 1);
-        MMChunkTitleIO codec = {0};
+        const int mac = i % 2 == 0;
+        const MMPrivateArchiveProfile profile = mm_native_archive_platform_profile(mac, unit == 2, 1, 1);
+        const MMChunkTitleIO codec = mm_native_archive_title_codec(&profile);
         MMMovieTitle title;
-        codec.encoding = profile.encoding;
-        codec.swapped_unicode_encoding = profile.swapped_unicode_encoding;
         written = 99;
         size = 2 + 4 * unit;
         memset(wire, 0xa5, sizeof(wire));
         if (profile.encoding != encoding || profile.unit != unit || !profile.expanded || !profile.trash_unused ||
-            codec.swapped_unicode_encoding != MM_TEXT_UTF16_BE ||
+            codec.swapped_unicode_encoding != (mac ? MM_TEXT_UTF16_LE : MM_TEXT_UTF16_BE) ||
             profile.legacy_name(NULL, "Az", wire, size - 1, &written) || written != 99 || wire[0] != 0xa5 ||
             !profile.legacy_name(NULL, "Az", wire, size, &written) || written != size ||
             !mm_movie_title_init(&title, unit) || !mm_movie_title_read_wire(&title, wire, written, &codec) ||
@@ -656,6 +658,18 @@ static int check_archive_profiles(void)
             return 0;
         if (unit == 1 ? memcmp(converted, "A\0Z", 3) : converted[0] != 'A' || converted[1] || converted[2] != 'Z')
             return 0;
+        if (encoding == MM_TEXT_WINDOWS)
+        {
+            if (!mm_movie_title_read_wire(&title, ansi_title, sizeof(ansi_title), &codec) ||
+                title.count != 3 || memcmp(mm_movie_title_text(&title), ansi_title + 3, 3))
+                return 0;
+            if (*(const unsigned char *)&order &&
+                (!mm_movie_title_read_wire(&title, utf16_title, sizeof(utf16_title), &codec) ||
+                 title.count != 2 || memcmp(mm_movie_title_text(&title), "Az", 2)))
+                return 0;
+            if (mm_movie_title_read_wire(&title, ansi_title, sizeof(ansi_title) - 1, &codec) || title.count)
+                return 0;
+        }
     }
     return 1;
 }

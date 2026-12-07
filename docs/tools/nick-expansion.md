@@ -24,9 +24,10 @@ Python 3.9+ with its standard library and the C++ `nick-expansion` tool are used
 cmake --build build/studio-portable-x64 --target nick-expansion
 ```
 
-The tool links `mm-expansion`, the native C89 archive provider, and the Kauai
-legacy text adapter. Windows builds need the usual MSVC developer environment.
-The tool accepts native narrow paths up to 255 bytes.
+The tool links `mm-expansion` and the native C89 archive provider for reading
+and writing archive names. The canonical pack state uses narrow label bytes.
+Windows builds need the usual MSVC developer environment. The tool accepts
+native narrow paths up to 255 bytes.
 
 ## Generate the local image fixups once
 

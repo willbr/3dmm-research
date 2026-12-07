@@ -487,6 +487,13 @@ free-space policy to movie opening, draft archives, storyboard exports, and
 clipboard operations. The C++ file adapter lends a UTF-8 path and retains the
 archive lease.
 
+Nickelodeon reconstruction, Kauai's archive adapter, and Marcus use the
+same C platform profile to select the archive character unit and Unicode
+byte order. Nickelodeon and Marcus decode names through the C title codec.
+Nickelodeon retains the narrow label bytes in the canonical pack state,
+including the sound-label apostrophe rule. The converter and Marcus
+runtime link independently of Kauai core and its assertion adapter.
+
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded
 zeros, and keep the valid output prefix on malformed input. C++ sinks append

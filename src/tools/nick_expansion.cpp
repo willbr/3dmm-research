@@ -2,18 +2,6 @@
 #include "mm/nick_expansion.h"
 #include <cstdio>
 #include <cstring>
-#include "kauai_core.h"
-#undef size
-ASSERTNAME
-void WarnProc(schar *file, LegacyLong line, schar *message)
-{
-    std::fprintf(stderr, "%s:%d %s\n", file, int(line), message);
-}
-bool FAssertProc(schar *file, LegacyLong line, schar *message, void *, LegacyLong)
-{
-    WarnProc(file, line, message);
-    return false;
-}
 int main(int argc, char **argv)
 {
     std::string error;

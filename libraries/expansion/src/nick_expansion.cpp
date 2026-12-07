@@ -3,7 +3,7 @@
 #include "nick_metadata.h"
 #include <algorithm>
 #include <array>
-#include <cstring>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -13,19 +13,17 @@
 #include <sstream>
 #include <stdexcept>
 #include <vector>
-#include "private_archive_host.h"
 #include "mm/archive_reader.h"
 #include "mm/material_resource.h"
 #include "mm/native_archive_file.h"
-#include "mm/string_wire.h"
-#undef size
 
 namespace MM
 {
 namespace
 {
 namespace fs = std::filesystem;
-using Bytes = std::vector<byte>;
+using Byte = unsigned char;
+using Bytes = std::vector<Byte>;
 using Key = std::pair<MMU32, MMU32>;
 constexpr MMU32 colorTable = 'GLCR', materialThumbnail = 'MTTH', propThumbnail = 'PRTH';
 constexpr MMU32 customMaterial = 'CMTL', studioCreator = 'SOC ';
@@ -55,17 +53,43 @@ constexpr Names files[] = {{"ACTOR.NTH", "NICKACTOR.3TH"}, {"BKGDS.3CN", "NICKBK
 {
     throw std::runtime_error(message);
 }
-File OpenArchive(const fs::path &path, int mode)
+MMPrivateArchiveProfile ArchiveProfile()
 {
-    const auto value = fs::absolute(path).string();
+#ifdef MAC
+    constexpr int mac = 1;
+#else
+    constexpr int mac = 0;
+#endif
+#ifdef CHUNK_BIG_INDEX
+    constexpr int expanded = 1;
+#else
+    constexpr int expanded = 0;
+#endif
+#ifdef DEBUG
+    constexpr int trashUnused = 1;
+#else
+    constexpr int trashUnused = 0;
+#endif
+    // Reconstruction's canonical labels are narrow, including on wide-path builds.
+    return mm_native_archive_platform_profile(mac, 0, expanded, trashUnused);
+}
+File OpenArchive(const fs::path &path, int mode, const MMPrivateArchiveProfile &profile)
+{
+    const auto absolute = fs::absolute(path);
+    const auto value = absolute.string();
     if (value.size() > MM_STRING_MAX)
         Fail("Archive path exceeds the core's 255-byte limit");
-    const auto profile = KauaiPrivateArchiveProfile();
+#ifdef UNICODE
+    return File(mm_native_private_archive_open_utf8(absolute.u8string().c_str(), mode, &profile),
+                mm_private_archive_close);
+#else
     return File(mm_native_private_archive_open(value.c_str(), mode, &profile), mm_private_archive_close);
+#endif
 }
 Chunks Read(const fs::path &path)
 {
-    const auto file = OpenArchive(path, MM_PRIVATE_ARCHIVE_READ);
+    const auto profile = ArchiveProfile();
+    const auto file = OpenArchive(path, MM_PRIVATE_ARCHIVE_READ, profile);
     if (!file)
         Fail("Cannot read chunky archive: " + path.string());
     const auto owner = mm_private_archive_reader(file.get());
@@ -76,6 +100,7 @@ Chunks Read(const fs::path &path)
         Fail("Cannot read chunky archive index: " + path.string());
     const std::unique_ptr<MMArchiveReader, decltype(&mm_archive_reader_close)> reader(opened, mm_archive_reader_close);
     const auto access = mm_archive_reader_access(reader.get());
+    const auto titles = mm_native_archive_title_codec(&profile);
     Chunks chunks;
     for (MMU32 i = 0; i < access.count; ++i)
     {
@@ -89,13 +114,10 @@ Chunks Read(const fs::path &path)
         chunk.data.resize(payload.length);
         if (payload.length && !mm_read_exact(&payload, 0, chunk.data.data(), payload.length))
             Fail("Cannot read chunk payload: " + path.string());
-        String label;
-        mm_archive_reader_name(reader.get(), i, [](void *out, const MMReadStream *name) -> int {
-            unsigned char wire[kcbMaxDataStn];
-            return name->length <= sizeof(wire) && mm_read_exact(name, 0, wire, name->length) &&
-                   static_cast<PString>(out)->FSetData(wire, name->length);
-        }, &label);
-        chunk.name.assign(label.Psz(), label.Cch());
+        MMMovieTitle label;
+        mm_movie_title_init(&label, profile.unit);
+        if (mm_archive_reader_title(reader.get(), i, &label, &titles))
+            chunk.name.assign(static_cast<const char *>(mm_movie_title_text(&label)), label.count);
         chunk.loner = (entry.flags & MM_CHUNK_LONER) != 0;
         chunk.forest = (entry.flags & MM_CHUNK_FOREST) != 0;
         for (MMU32 childIndex = 0; childIndex < entry.child_count; ++childIndex)
@@ -113,7 +135,8 @@ void Write(const fs::path &path, const Chunks &chunks)
 {
     if (fs::exists(path))
         Fail("Output already exists: " + path.string());
-    const auto file = OpenArchive(path, MM_PRIVATE_ARCHIVE_CREATE);
+    const auto profile = ArchiveProfile();
+    const auto file = OpenArchive(path, MM_PRIVATE_ARCHIVE_CREATE, profile);
     if (!file)
         Fail("Cannot create output archive: " + path.string());
     const auto writer = mm_private_archive_writer(file.get());
@@ -128,9 +151,9 @@ void Write(const fs::path &path, const Chunks &chunks)
         if (mm_chunk_put_payload(&writer, key.first, key.second, chunk.data.size(), write,
                                  const_cast<Bytes *>(&chunk.data)) != MM_CHUNK_OK)
             Fail("Cannot write output chunk");
-        unsigned char wire[kcbMaxDataStn];
+        unsigned char wire[MM_CHUNK_NAME_WIRE_BYTES];
         MMU32 count = 0;
-        if (!chunk.name.empty() && !KauaiEncodeLegacyChunkName(nullptr, chunk.name.c_str(), wire, sizeof(wire), &count))
+        if (!chunk.name.empty() && !profile.legacy_name(nullptr, chunk.name.c_str(), wire, sizeof(wire), &count))
             Fail("Cannot encode output chunk name");
         const MMChunkNameValue name = {wire, count, static_cast<MMU32>(chunk.name.size())};
         if (mm_chunk_name_set_key(&writer.edit, &writer.names, key.first, key.second, &name) != MM_CHUNK_OK)
@@ -172,8 +195,8 @@ void WindowsHeader(const Bytes &bytes)
     if (U16(bytes, 0) != 1 || U16(bytes, 2) != 0x0303)
         Fail("Unsupported chunk byte order or platform");
 }
-using Palette = std::array<std::array<byte, 3>, 256>;
-using Mapping = std::array<byte, 256>;
+using Palette = std::array<std::array<Byte, 3>, 256>;
+using Mapping = std::array<Byte, 256>;
 Palette BasePalette(const fs::path &path)
 {
     auto resources = Read(path);
@@ -208,7 +231,7 @@ Mapping MapColours(const Palette &source, const Palette &target)
             if (distance < minimum)
             {
                 minimum = distance;
-                mapping[i] = byte(j);
+                mapping[i] = Byte(j);
             }
         }
     }
@@ -332,8 +355,8 @@ void Metadata(Chunks &chunks, const std::string &role)
                 moves[entry.first] = {'GOKD', entry.first.second + 0xd6d8};
         Renumber(chunks, moves);
     }
-    constexpr byte materialBases[] = {87, 23, 15, 127, 111, 143, 95, 79, 71, 39, 87, 79, 103};
-    constexpr byte costumeBases[] = {87, 23, 15, 127, 111, 143, 95, 79, 31, 39, 63, 79, 103};
+    constexpr Byte materialBases[] = {87, 23, 15, 127, 111, 143, 95, 79, 71, 39, 87, 79, 103};
+    constexpr Byte costumeBases[] = {87, 23, 15, 127, 111, 143, 95, 79, 31, 39, 63, 79, 103};
     constexpr const char *materialNames[] = {"Orange",     "Grey",   "Black",  "Green", "Dark Yellow",
                                              "Teal",       "Purple", "Maroon", "Blue",  "Light Blue",
                                              "Bright Red", "Pink",   "Yellow"};
@@ -419,7 +442,7 @@ bool ConvertNickExpansion(const std::string &source, const std::string &baseReso
                     // Scene colours (156..245) belong to the background itself.
                     if (std::string(names.disc).compare(0, 5, "BKGDS") == 0)
                         for (unsigned i = 156; i < 246; ++i)
-                            imageMapping[i] = byte(i);
+                            imageMapping[i] = Byte(i);
                     Bitmap(entry.second.data, imageMapping);
                     ++stats.images;
                 }

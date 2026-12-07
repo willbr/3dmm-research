@@ -4123,8 +4123,13 @@ first assertion and numeric error stack for each thread, with automatic
 platform cleanup. Studio uses the same actor fault messages with its
 existing debugger and error stack. The legacy Kauai assertion symbol
 forwards to the C provider in hosts that still link Kauai.
-Next, move Nickelodeon reconstruction archive names and profiles onto
-native C services and remove its dependency on the Kauai archive adapter.
+Nickelodeon reconstruction uses the shared C archive profile and title
+codec for canonical narrow labels. Studio and Marcus share this archive
+code, including the Mac and Windows Unicode markers. The standalone
+converter and the Marcus app, preview helper, playback tools, and x86
+worker link independently of Kauai core and its legacy assertion adapter.
+Next, move Nickelodeon’s fixed-format palette, texture, and masked bitmap
+conversion into the native C content library.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

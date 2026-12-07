@@ -674,6 +674,31 @@ MMPrivateArchiveProfile mm_native_archive_profile(int encoding, int swapped_unic
     return profile;
 }
 
+MMPrivateArchiveProfile mm_native_archive_platform_profile(int mac, int wide, int expanded, int trash_unused)
+{
+    const int encoding = mac ? (wide ? MM_TEXT_UTF16_BE : MM_TEXT_MAC) :
+                               (wide ? MM_TEXT_UTF16_LE : MM_TEXT_WINDOWS);
+    return mm_native_archive_profile(encoding, mac ? MM_TEXT_UTF16_LE : MM_TEXT_UTF16_BE, expanded, trash_unused);
+}
+
+static MMI32 convert_archive_title(void *context, const void *input, MMU32 bytes, int encoding,
+                                  void *output, MMU32 capacity)
+{
+    const MMPrivateArchiveProfile *profile = context;
+    return (MMI32)profile->convert(NULL, input, bytes, encoding, output, capacity);
+}
+
+MMChunkTitleIO mm_native_archive_title_codec(const MMPrivateArchiveProfile *profile)
+{
+    MMChunkTitleIO codec = {0};
+    codec.context = (void *)profile;
+    codec.encoding = profile->encoding;
+    codec.swapped_unicode_encoding = profile->swapped_unicode_encoding;
+    if (profile->convert)
+        codec.convert = convert_archive_title;
+    return codec;
+}
+
 static MMPrivateArchive *open_private(const void *path, int utf8, int mode, const MMPrivateArchiveProfile *profile)
 {
     MMNativeArchiveFile *file;

@@ -29,7 +29,7 @@ target_compile_features(marcus-player PRIVATE cxx_std_17)
 set_target_properties(marcus-player PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(marcus-player PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(marcus-player PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${PROJECT_SOURCE_DIR}/bren/inc")
-target_link_libraries(marcus-player PRIVATE mm-preview-diagnostics mm-legacy-diagnostics mm-brender-resources studio-pack-store studio-settings-reader SDL3::SDL3-static
+target_link_libraries(marcus-player PRIVATE mm-preview-diagnostics mm-brender-resources studio-pack-store studio-settings-reader SDL3::SDL3-static
   mm-native-archive-file mm-native-movie-publish mm-native-input mm-sdl-movie-audio kauai-sdl-wave kauai-sdl-output kauai-sdl-recording kauai-midi-synth kauai-font-host Threads::Threads)
 target_link_libraries(marcus-player PUBLIC MM::PreviewFrame mm-engine-c89 mm-movie-content mm-v3dmm)
 target_compile_definitions(marcus-player PRIVATE MARCUS_MIDI_BANK="${KAUAI_MIDI_BANK_FILE}" $<$<CONFIG:Debug>:DEBUG>)
@@ -50,7 +50,7 @@ endforeach()
 add_executable(marcus-preview preview_helper.cpp asset_preview.c browser_preview.cpp browser_poster.c timing_snapshot.c)
 target_compile_features(marcus-preview PRIVATE cxx_std_17)
 set_target_properties(marcus-preview PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-target_link_libraries(marcus-preview PRIVATE marcus-player kauai-core kauai-sdl-wave SDL3::SDL3-static)
+target_link_libraries(marcus-preview PRIVATE marcus-player kauai-sdl-wave SDL3::SDL3-static)
 kauai_copy_midi_assets(marcus-preview)
 
 # Use the same indexed bitmaps as the original Studio resource scripts.

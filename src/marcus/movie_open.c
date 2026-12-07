@@ -290,7 +290,7 @@ static const char *read_directory(MarcusMovieOpen *movie, MMArchiveReader *reade
     MMArchiveMovieOpenSink sink = callbacks;
     MMArchiveDirectoryError detail;
     MMArchiveMovieIds authored_ids;
-    const MMChunkTitleIO titles = marcus_archive_title_codec(profile);
+    const MMChunkTitleIO titles = mm_native_archive_title_codec(profile);
     MarcusSceneRows *scenes = staged->base_scenes;
     MMArchiveNameProfile display;
     MarcusSceneRows prepared;

@@ -41,7 +41,6 @@ typedef struct MarcusEventFiles
  * Publish both only after the native template is saved. */
 int marcus_archive_stage_text(const MarcusEventFiles *, const struct MMTextAuthorName *,
                                const struct MMTextDescriptor *, const char **path, void **lease);
-MMChunkTitleIO marcus_archive_title_codec(const MMPrivateArchiveProfile *);
 /* Read a counted archive name into a bounded UTF-8 buffer. Return the bytes
  * written. Sound assets retain their historical byte truncation. */
 size_t marcus_archive_name_utf8(MMArchiveReader *, MMU32 position, const MMPrivateArchiveProfile *,

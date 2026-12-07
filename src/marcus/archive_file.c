@@ -18,19 +18,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int archive_encoding(int wide)
-{
-#ifdef MAC
-    return wide ? MM_TEXT_UTF16_BE : MM_TEXT_MAC;
-#else
-    /* Portable hosts use the Windows text markers for working archives. */
-    return wide ? MM_TEXT_UTF16_LE : MM_TEXT_WINDOWS;
-#endif
-}
-
 MMPrivateArchiveProfile marcus_archive_profile(void)
 {
-    const int swapped_unicode = archive_encoding(1) == MM_TEXT_UTF16_LE ? MM_TEXT_UTF16_BE : MM_TEXT_UTF16_LE;
+#ifdef MAC
+    const int mac = 1;
+#else
+    const int mac = 0;
+#endif
 #ifdef UNICODE
     const int wide = 1;
 #else
@@ -46,7 +40,7 @@ MMPrivateArchiveProfile marcus_archive_profile(void)
 #else
     const int trash_unused = 0;
 #endif
-    return mm_native_archive_profile(archive_encoding(wide), swapped_unicode, expanded, trash_unused);
+    return mm_native_archive_platform_profile(mac, wide, expanded, trash_unused);
 }
 
 int marcus_archive_stage_working_file(int kind, const char *stamp, int copy_source, const MarcusWorkingFiles *files)
@@ -121,22 +115,6 @@ typedef struct ArchiveName
     int whole_characters;
 } ArchiveName;
 
-static MMI32 translate_archive_name(void *p, const void *input, MMU32 bytes, int encoding, void *output, MMU32 capacity)
-{
-    const MMPrivateArchiveProfile *profile = p;
-    return (MMI32)profile->convert(NULL, input, bytes, encoding, output, capacity);
-}
-
-MMChunkTitleIO marcus_archive_title_codec(const MMPrivateArchiveProfile *profile)
-{
-    MMChunkTitleIO codec = {0};
-    codec.context = (void *)profile;
-    codec.encoding = profile->encoding;
-    codec.swapped_unicode_encoding = profile->swapped_unicode_encoding;
-    codec.convert = translate_archive_name;
-    return codec;
-}
-
 static int write_archive_name(void *p, const char *bytes, size_t count)
 {
     ArchiveName *name = p;
@@ -165,7 +143,7 @@ size_t marcus_archive_name_utf8(MMArchiveReader *reader, MMU32 position, const M
 {
     ArchiveName name;
     MMMovieTitle title;
-    const MMChunkTitleIO codec = marcus_archive_title_codec(profile);
+    const MMChunkTitleIO codec = mm_native_archive_title_codec(profile);
     if (!capacity)
         return 0;
     name.text = text;

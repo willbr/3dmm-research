@@ -10,6 +10,6 @@ inline MMPrivateArchiveProfile KauaiPrivateArchiveProfile()
 #else
     constexpr int expanded = 0;
 #endif
-    return mm_native_archive_profile(koskCur, MacWin(koskUniWin, koskUniMac), expanded, DebugShip(1, 0));
+    return mm_native_archive_platform_profile(MacWin(1, 0), sizeof(achar) == 2, expanded, DebugShip(1, 0));
 }
 #endif
