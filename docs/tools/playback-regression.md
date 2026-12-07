@@ -35299,3 +35299,32 @@ Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
 Twenty-four portable checks and fourteen Classic checks passed. Marcus
 rebuilt, relaunched, and passed playback. V3dmm passed nine checks and
 reproduced six VMM files from the preceding checkpoint byte for byte.
+
+## C89 Studio sound recording easel (7 December 2026)
+
+The C89 fixture exercises record and preview transitions, meter updates
+across clock wraparound, device failures, and temporary WAVE cleanup.
+Accept with an empty name keeps the take available for a retry. The
+fixture checks that an accepted take retains its speech or effect style.
+
+SDL reproduced all three pre-change recorder smoke captures. A separate
+run supplied synthetic audio through SDL's disk driver, filled all
+110,250 capture frames, observed the meter advance and recording stop,
+and previewed the take. The saved movie contained the new scene speech,
+reopened successfully, and matched the pre-change save byte for byte.
+
+SDL and Marcus matched all 18 retail seek canvases and the playback frame
+sequence in suite `20261207T004017Z-d4076fe3`. SDL matched the retail
+speech request. Both ports produced audible output with fewer audible
+samples than retail. Sixteen SDL timestamps exceeded 25 ms. The
+pre-change SDL run `20261207T004120Z-b89ca843` reproduced the same seek
+canvases, sound request, timing difference count, and substantially shorter
+audible output. Marcus sound-request observation and timing remained
+inconclusive.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Twenty-six portable checks and fourteen Classic checks passed. Portable
+`movie-save-load` passed on an isolated retry after the intermittent
+template construction failure. Marcus rebuilt, relaunched, and passed
+playback. V3dmm passed nine checks and reproduced six VMM files byte for
+byte.

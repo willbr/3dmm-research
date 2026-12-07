@@ -3766,8 +3766,10 @@ releasing the movie.
 C89 now selects Studio Listener rows, falls back to motion-matched actor
 sounds, and owns preview requests and draft sound-level edits. Accept
 passes all volume changes and removals to the shared movie edit batch.
-Next, move the Studio recording easel's record, preview, and meter commands
-into C89.
+C89 now runs Studio's sound recording and preview controls, advances the
+duration meter, and imports the named take into the movie. It closes the
+WAVE reader and removes the temporary file after an import attempt.
+Next, move the 3D text easel's preview controls and Accept sequence into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

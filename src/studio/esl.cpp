@@ -23,11 +23,7 @@
 #include "movie_sound.h"
 ASSERTNAME
 
-const long kcchMaxTdt = 50;                     // max length of a spletter
-const long kdtsMaxRecord = 10 * kdtsSecond;     // max time to record a sound
-const long kdtimMeterUpdate = kdtimSecond / 10; // interval to update meter
-const long kcsampSec = 11025;                   // sampling rate for recorder easel
-long csampSec;                                  // sampling rate for recorder easel
+const long kcchMaxTdt = 50; // max length of a spletter
 
 RTCLASS(Easel)
 RTCLASS(EaselText)
@@ -1298,9 +1294,140 @@ PEaselRecord EaselRecord::PeslrNew(PResourceCache prca, PMovie pmvie, bool fSpee
     return peslr;
 }
 
-/***************************************************************************
-    Set up this easel
-***************************************************************************/
+struct EaselRecord::RecorderHost : DocumentStorageHost
+{
+    EaselRecord &easel;
+    const MMStudioRecorderServices services = {this, Open, Device, Time, Effect};
+
+    explicit RecorderHost(EaselRecord &easel) : DocumentStorageHost(nullptr), easel(easel) {}
+
+    static int Open(void *context, MMI32 rate, MMI32 channels, MMI32 bytesPerSample, MMU32 duration)
+    {
+        auto &host = *static_cast<RecorderHost *>(context);
+        return host.Guard([&] {
+            host.easel._psrec = SoundRecorder::PsrecNew(rate, channels, bytesPerSample, duration);
+            return int(host.easel._psrec != nullptr);
+        });
+    }
+
+    static int Device(void *context, MMStudioRecorderDevice command)
+    {
+        auto &host = *static_cast<RecorderHost *>(context);
+        return host.Guard([&] {
+            auto recorder = host.easel._psrec;
+            switch (command)
+            {
+            case MM_STUDIO_RECORDER_START: return int(recorder->FStart());
+            case MM_STUDIO_RECORDER_STOP: return int(recorder->FStop());
+            case MM_STUDIO_RECORDER_PLAY: return int(recorder->FPlay());
+            case MM_STUDIO_RECORDER_RECORDING: return int(recorder->FRecording());
+            case MM_STUDIO_RECORDER_PLAYING: return int(recorder->FPlaying());
+            case MM_STUDIO_RECORDER_HAVE_SOUND: return int(recorder->FHaveSound());
+            }
+            return 0;
+        });
+    }
+
+    static int Time(void *, MMU32 *milliseconds)
+    {
+        *milliseconds = TsCurrent();
+        return 1;
+    }
+
+    static int Effect(void *context, MMStudioRecorderEffect effect, MMI32 value)
+    {
+        auto &host = *static_cast<RecorderHost *>(context);
+        return host.Guard([&] {
+            auto &easel = host.easel;
+            switch (effect)
+            {
+            case MM_STUDIO_RECORDER_START_CLOCK: easel._clok.Start(0); break;
+            case MM_STUDIO_RECORDER_ALARM: return int(easel._clok.FSetAlarm(value, &easel));
+            case MM_STUDIO_RECORDER_METER:
+            {
+                const auto gob = vpapp->Pkwa()->PgobFromHid(kidRecordSoundLength);
+                if (gob)
+                    vpcex->EnqueueCid(cidRecordSetLength, gob, 0, value, 0, 0, 0);
+                else if (easel._recorder.recording)
+                {
+                    Bug("where's the sound length gok?");
+                }
+                break;
+            }
+            case MM_STUDIO_RECORDER_RECORD_BUTTON:
+                SetGokState(kidRecordRecord, value ? kstSelected : kstDefault);
+                break;
+            case MM_STUDIO_RECORDER_PLAY_BUTTON: SetGokState(kidRecordPlay, kstDefault); break;
+            case MM_STUDIO_RECORDER_BUSY: PushErc(ercSndamWaveDeviceBusy); break;
+            case MM_STUDIO_RECORDER_MISSING_NAME: PushErc(ercSocNoSoundName); break;
+            }
+            return 1;
+        });
+    }
+};
+
+struct EaselRecord::RecordingFileHost
+{
+    RecorderHost &host;
+    Filename temporary;
+    String name;
+    PFileObject file = nullptr;
+    const MMStudioRecordingFileServices services = {this, Effect};
+
+    explicit RecordingFileHost(RecorderHost &host) : host(host) {}
+
+    static int Effect(void *context, MMStudioRecordingFileEffect effect, MMI32 style, MMU32 *chunk)
+    {
+        auto &output = *static_cast<RecordingFileHost *>(context);
+        auto &host = output.host;
+        const auto firstException = host.exception;
+        const int status = host.Guard([&] { return output.Run(effect, style, chunk); });
+        if (firstException)
+            host.exception = firstException;
+        return status;
+    }
+
+    int Run(MMStudioRecordingFileEffect effect, MMI32 style, MMU32 *chunk)
+    {
+        auto &easel = host.easel;
+        switch (effect)
+        {
+        case MM_STUDIO_RECORDING_READ_NAME:
+            easel._pedsl->GetStn(&name);
+            return name.Cch() > 0;
+        case MM_STUDIO_RECORDING_TEMP_PATH: return temporary.FGetTemp();
+        case MM_STUDIO_RECORDING_WRITE_WAVE: return easel._psrec->FSave(&temporary);
+        case MM_STUDIO_RECORDING_OPEN_WAVE:
+            file = FileObject::PfilOpen(&temporary, ffilNil);
+            return file != nullptr;
+        case MM_STUDIO_RECORDING_IMPORT_WAVE:
+        {
+            ChunkNumber cno;
+            if (!easel._pmvie->FCopySndFileToMvie(file, style, &cno, &name))
+                return 0;
+            *chunk = cno;
+            return 1;
+        }
+        case MM_STUDIO_RECORDING_SELECT_SOUND:
+        {
+            const long kid = style == MM_SOUND_STYLE_SPEECH ? kidSpeechGlass : kidFXGlass;
+            vpcex->EnqueueCid(cidBrowserSelectThum, vpappb->PcmhFromHid(kid), pvNil, *chunk, ksidUseCrf, 1, 1);
+            return 1;
+        }
+        case MM_STUDIO_RECORDING_CLOSE_WAVE:
+            ReleasePpo(&file);
+            return 1;
+        case MM_STUDIO_RECORDING_DELETE_WAVE:
+            if (temporary.TExists() == tYes && !temporary.FDelete())
+            {
+                Warn("Couldn't delete temp sound file");
+            }
+            return 1;
+        }
+        return 0;
+    }
+};
+
 bool EaselRecord::_FInit(PResourceCache prca, long kidEasel, PMovie pmvie, bool fSpeech, PString pstnNew)
 {
     AssertBaseThis(0);
@@ -1310,289 +1437,79 @@ bool EaselRecord::_FInit(PResourceCache prca, long kidEasel, PMovie pmvie, bool 
 
     GraphicsObjectBlock gcb;
     EditParameter edpar;
-
     _pmvie = pmvie;
-    _fSpeech = fSpeech;
 
     if (!EaselRecord_PAR::_FInit(prca, kidEasel))
         return fFalse;
-
     if (!FBuildGcb(&gcb, kidRecordSoundName, CommandHandler::HidUnique()))
         return fFalse;
     edpar.Set(gcb._hid, gcb._pgob, gcb._grfgob, gcb._gin, &gcb._rcAbs, &gcb._rcRel, vpappb->OnnDefVariable(), 0,
               vpappb->DypTextDef(), tahLeft, tavCenter);
     _pedsl = EditControlSingleLine::PedslNew(&edpar);
-    if (pvNil == _pedsl)
+    if (!_pedsl)
         return fFalse;
     _pedsl->SetStn(pstnNew, fFalse);
-    _pedsl->SetSel(0, _pedsl->IchMac(), fFalse); // select all of the text
+    _pedsl->SetSel(0, _pedsl->IchMac(), fFalse);
     _pedsl->Activate(fTrue);
     _pedsl->SetCursCno(prca, kcrsIBeam);
 
-    // added loop around psrecNew to drop sample rate until it worked
-    // to work around Win95 SB16 bug. (Tom Laird-McConnell)
-    csampSec = kcsampSec;
-    do
-    {
-        _psrec = SoundRecorder::PsrecNew(csampSec, 1, 1, kdtsMaxRecord);
-
-        // if we failed, then the pointer is nil
-        if (pvNil == _psrec)
-        {
-            // then downgrade the samples per second to next level
-            csampSec >>= 1;
-        }
-        // until it succeeds, or the sample rate drops below 11025.
-    } while ((pvNil == _psrec) && (csampSec >= 11025));
-
-    // if we still failed
-    if (pvNil == _psrec)
-    {
-        PushErc(ercSndamWaveDeviceBusy);
-        return fFalse;
-    }
-
-    _clok.Start(0);
-
-    // Set sound meter to 0
-    PKidspaceGraphicObject pgok = (PKidspaceGraphicObject)vpapp->Pkwa()->PgobFromHid(kidRecordSoundLength);
-    if (pvNil != pgok)
-        vpcex->EnqueueCid(cidRecordSetLength, pgok, 0, 0, 0, 0, 0);
-    return fTrue;
+    RecorderHost host(*this);
+    const int status = mm_studio_recorder_init(&_recorder, fSpeech, &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 
-/***************************************************************************
-    Clean up and delete this easel
-***************************************************************************/
 EaselRecord::~EaselRecord(void)
 {
     AssertBaseThis(0);
-
     ReleasePpo(&_psrec);
 }
 
-/***************************************************************************
-    Update the meter that shows how long we've been recording.
-***************************************************************************/
-void EaselRecord::_UpdateMeter(void)
-{
-    AssertThis(0);
-
-    PKidspaceGraphicObject pgok;
-    long dtsRec;
-    long percentDone; // no good hungarian for a percent
-
-    if (_fRecording)
-    {
-        dtsRec = TsCurrent() - _tsStartRec;
-
-        percentDone = LwMulDiv(dtsRec, 100, kdtsMaxRecord);
-        percentDone = LwBound(percentDone, 0, 100);
-
-        pgok = (PKidspaceGraphicObject)vpapp->Pkwa()->PgobFromHid(kidRecordSoundLength);
-        if (pvNil != pgok)
-            vpcex->EnqueueCid(cidRecordSetLength, pgok, 0, percentDone, 0, 0, 0);
-        else
-            Bug("where's the sound length gok?");
-    }
-}
-
-/***************************************************************************
-    Start or stop recording
-***************************************************************************/
 bool EaselRecord::FCmdRecord(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    if (!_fRecording)
-    {
-        if (_psrec->FStart())
-        {
-            _tsStartRec = TsCurrent();
-            _fRecording = fTrue;
-            if (!_clok.FSetAlarm(0, this))
-                return fFalse;
-        }
-        else
-        {
-            SetGokState(kidRecordRecord, kstDefault); // pop out rec button
-            _fRecording = fFalse;
-            _UpdateMeter();
-            PushErc(ercSndamWaveDeviceBusy);
-            return fFalse;
-        }
-    }
-    else
-    {
-        if (_psrec->FStop())
-        {
-            SetGokState(kidRecordRecord, kstDefault); // pop out rec button
-            _fRecording = fFalse;
-            _UpdateMeter();
-        }
-    }
-
-    return fTrue;
+    RecorderHost host(*this);
+    const int status = mm_studio_recorder_record(&_recorder, &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 
-/***************************************************************************
-    Time to update the meter that shows how long we've been recording.
-***************************************************************************/
 bool EaselRecord::FCmdUpdateMeter(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    bool fRecordingOld = _fRecording;
-    bool fPlayingOld = _fPlaying;
-
-    _UpdateMeter();
-    _fRecording = _psrec->FRecording();
-    _fPlaying = _psrec->FPlaying();
-    if (fRecordingOld && !_fRecording)
-    {
-        SetGokState(kidRecordRecord, kstDefault); // pop out rec button
-        _UpdateMeter();
-    }
-    if (fPlayingOld && !_fPlaying)
-        SetGokState(kidRecordPlay, kstDefault); // pop out play button
-    if (_fRecording || _fPlaying)
-        _clok.FSetAlarm(kdtimMeterUpdate, this);
-
-    return fTrue;
+    RecorderHost host(*this);
+    const int status = mm_studio_recorder_alarm(&_recorder, &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 
-/***************************************************************************
-    Play the sound that was recorded
-***************************************************************************/
 bool EaselRecord::FCmdPlay(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    if (_fRecording)
-    {
-        // try to stop recording
-        if (_psrec->FStop())
-        {
-            SetGokState(kidRecordRecord, kstDefault); // pop out rec button
-            _fRecording = fFalse;
-            _UpdateMeter();
-        }
-        else
-        {
-            // We can't stop the recording, so set the record btn to its
-            // selected state. (Script had popped the record btn out as
-            // soon as the play button was selected).
-
-            SetGokState(kidRecordRecord, kstSelected); // pop in rec button
-        }
-    }
-
-    if (!_fRecording && _psrec->FHaveSound())
-    {
-        if (!_fPlaying)
-        {
-            if (_psrec->FPlay())
-            {
-                _fPlaying = fTrue;
-                if (!_clok.FSetAlarm(0, this))
-                    return fFalse;
-            }
-        }
-        else
-        {
-            if (_psrec->FStop())
-            {
-                _fPlaying = fFalse;
-                SetGokState(kidRecordPlay, kstDefault); // pop out play button
-            }
-        }
-    }
-    else
-    {
-        SetGokState(kidRecordPlay, kstDefault); // pop out play button
-    }
-
-    return fTrue;
+    RecorderHost host(*this);
+    const int status = mm_studio_recorder_preview(&_recorder, &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 
-/***************************************************************************
-    Save the new sound
-***************************************************************************/
 bool EaselRecord::_FAcceptChanges(bool *pfDismissEasel)
 {
     AssertThis(0);
     AssertVarMem(pfDismissEasel);
 
-    Filename fni;
-    String stn;
-    PFileObject pfil = pvNil;
-    ChunkNumber cno;
-    long sty = _fSpeech ? stySpeech : stySfx;
-    long kid = _fSpeech ? kidSpeechGlass : kidFXGlass;
-
-    if (_psrec->FRecording())
-    {
-        if (_psrec->FStop())
-        {
-            SetGokState(kidRecordRecord, kstDefault); // pop out rec button
-            _fRecording = fFalse;
-            _UpdateMeter();
-        }
-    }
-
-    if (_psrec->FPlaying())
-    {
-        if (_psrec->FStop())
-        {
-            _fPlaying = fFalse;
-            SetGokState(kidRecordPlay, kstDefault); // pop out play button
-        }
-    }
-
-    if (!_psrec->FHaveSound())
-        return fTrue; // user didn't record anything, so don't do anything
-
-    _pedsl->GetStn(&stn);
-
-    // If the user did not specify a name for the recorded sound, then
-    // display an error and keep the recording easel displayed.
-
-    if (stn.Cch() == 0)
-    {
-        PushErc(ercSocNoSoundName);
-
-        *pfDismissEasel = fFalse;
-        return fTrue;
-    }
-
-    if (!fni.FGetTemp())
-        return fFalse;
-
-    if (!_psrec->FSave(&fni))
-        return fFalse;
-
-    pfil = FileObject::PfilOpen(&fni, ffilNil);
-    if (pvNil == pfil)
-        goto LFail;
-
-    if (!_pmvie->FCopySndFileToMvie(pfil, sty, &cno, &stn))
-        goto LFail;
-
-    // Select the item, extend lists and hilite it
-    vpcex->EnqueueCid(cidBrowserSelectThum, vpappb->PcmhFromHid(kid), pvNil, cno, ksidUseCrf, 1, 1);
-
-    ReleasePpo(&pfil);
-    if (!fni.FDelete())
-        Warn("Couldn't delete temp sound file");
-    return fTrue;
-LFail:
-    ReleasePpo(&pfil);
-    if (!fni.FDelete())
-        Warn("Couldn't delete temp sound file");
-    return fFalse;
+    RecorderHost host(*this);
+    RecordingFileHost file(host);
+    int dismiss = *pfDismissEasel;
+    const int status = mm_studio_recorder_accept(&_recorder, &dismiss, &host.services, &file.services);
+    host.Rethrow();
+    *pfDismissEasel = dismiss != 0;
+    return status > 0;
 }
 
 #ifdef DEBUG
@@ -1601,7 +1518,7 @@ LFail:
 ***************************************************************************/
 void EaselRecord::AssertValid(LegacyUlong grf)
 {
-    EaselListen_PAR::AssertValid(fobjAllocated);
+    EaselRecord_PAR::AssertValid(fobjAllocated);
     AssertPo(_psrec, 0);
 }
 
@@ -1611,7 +1528,7 @@ void EaselRecord::AssertValid(LegacyUlong grf)
 void EaselRecord::MarkMem(void)
 {
     AssertThis(0);
-    EaselListen_PAR::MarkMem();
+    EaselRecord_PAR::MarkMem();
     MarkMemObj(_psrec);
 }
 #endif // DEBUG

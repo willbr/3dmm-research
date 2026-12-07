@@ -6603,6 +6603,13 @@ restarts preview with the authored cue order, and batches edits on Accept.
 Studio supplies native tag queries, labels and controls, and the shared
 movie sound output and edit services.
 
+`studio_recorder.c` owns the recording and preview state, the meter
+alarms, and the decision to import a take. Accept stops the active
+device, keeps the take available if its name is empty, and selects a
+successful import in the speech or effects browser. C89 sequences the
+temporary WAVE write, import, and cleanup. Studio binds the native
+clock, edit control, sound recorder, and file services.
+
 `browser_thumbnail.c` also owns the shared thumbnail row and its lookup
 and ordering rules. Camera entries sort by thumbnail slot across sources
 and return the content child ID when applied. Chunk browsers sort within

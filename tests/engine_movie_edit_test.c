@@ -18,6 +18,7 @@
 #include "mm/studio_listener.h"
 #include "mm/studio_movie_load.h"
 #include "mm/studio_navigation.h"
+#include "mm/studio_recorder.h"
 #include "mm/studio_splot.h"
 #include "mm/studio_theater.h"
 #include "mm/template_create.h"
@@ -6921,6 +6922,189 @@ static int studio_listener(void)
     return 0;
 }
 
+typedef struct RecorderProbe
+{
+    char log[32], fail;
+    size_t length;
+    int failure, recording, playing, have_sound, named;
+    MMU32 now, duration, selected_chunk;
+    MMI32 rate, channels, sample_bytes, meter, interval, record_button, style;
+} RecorderProbe;
+
+static int recorder_event(RecorderProbe *probe, char action)
+{
+    if (probe->length + 1 == sizeof(probe->log))
+        return -2;
+    probe->log[probe->length++] = action;
+    probe->log[probe->length] = '\0';
+    return probe->fail == action ? probe->failure : 1;
+}
+
+static void recorder_clear_log(RecorderProbe *probe)
+{
+    probe->length = 0;
+    probe->log[0] = '\0';
+    probe->fail = '\0';
+}
+
+static int recorder_open(void *context, MMI32 rate, MMI32 channels, MMI32 sample_bytes, MMU32 duration)
+{
+    RecorderProbe *probe = context;
+    probe->rate = rate;
+    probe->channels = channels;
+    probe->sample_bytes = sample_bytes;
+    probe->duration = duration;
+    return recorder_event(probe, 'O');
+}
+
+static int recorder_device(void *context, MMStudioRecorderDevice action)
+{
+    RecorderProbe *probe = context;
+    int status = recorder_event(probe, "stpryh"[action]);
+    if (status <= 0)
+        return status;
+    switch (action)
+    {
+    case MM_STUDIO_RECORDER_RECORDING: return probe->recording;
+    case MM_STUDIO_RECORDER_PLAYING: return probe->playing;
+    case MM_STUDIO_RECORDER_HAVE_SOUND: return probe->have_sound;
+    default: return 1;
+    }
+}
+
+static int recorder_time(void *context, MMU32 *now)
+{
+    RecorderProbe *probe = context;
+    *now = probe->now;
+    return recorder_event(probe, 'T');
+}
+
+static int recorder_ui(void *context, MMStudioRecorderEffect effect, MMI32 value)
+{
+    RecorderProbe *probe = context;
+    switch (effect)
+    {
+    case MM_STUDIO_RECORDER_ALARM: probe->interval = value; break;
+    case MM_STUDIO_RECORDER_METER: probe->meter = value; break;
+    case MM_STUDIO_RECORDER_RECORD_BUTTON: probe->record_button = value; break;
+    default: break;
+    }
+    return recorder_event(probe, "CAMRPBN"[effect]);
+}
+
+static int recorder_file(void *context, MMStudioRecordingFileEffect effect, MMI32 style, MMU32 *chunk)
+{
+    RecorderProbe *probe = context;
+    int status = recorder_event(probe, "nfwoibcd"[effect]);
+    if (status <= 0)
+        return status;
+    switch (effect)
+    {
+    case MM_STUDIO_RECORDING_READ_NAME: return probe->named;
+    case MM_STUDIO_RECORDING_IMPORT_WAVE: *chunk = 91; break;
+    case MM_STUDIO_RECORDING_SELECT_SOUND:
+        probe->selected_chunk = *chunk;
+        probe->style = style;
+        break;
+    default: break;
+    }
+    return 1;
+}
+
+static int studio_recorder(void)
+{
+    MMStudioRecorder recorder = {0};
+    RecorderProbe probe = {0};
+    MMStudioRecorderServices sound = {NULL, recorder_open, recorder_device, recorder_time, recorder_ui};
+    MMStudioRecordingFileServices output = {NULL, recorder_file};
+    int dismiss;
+    sound.context = output.context = &probe;
+
+    probe.fail = 'O';
+    CHECK(mm_studio_recorder_init(&recorder, 1, &sound) == 0 && !strcmp(probe.log, "OB"));
+    recorder_clear_log(&probe);
+    CHECK(mm_studio_recorder_init(&recorder, 1, &sound) == 1 && !strcmp(probe.log, "OCM"));
+    CHECK(probe.rate == 11025 && probe.channels == 1 && probe.sample_bytes == 1);
+    CHECK(probe.duration == 10000 && probe.meter == 0 && recorder.style == MM_SOUND_STYLE_SPEECH);
+
+    recorder_clear_log(&probe);
+    probe.fail = 's';
+    CHECK(mm_studio_recorder_record(&recorder, &sound) == 0 && !strcmp(probe.log, "sRB"));
+    CHECK(!recorder.recording && probe.record_button == 0);
+    recorder_clear_log(&probe);
+    probe.now = 0xffffffffUL - 499;
+    CHECK(mm_studio_recorder_record(&recorder, &sound) == 1 && !strcmp(probe.log, "sTA"));
+    CHECK(recorder.recording && probe.interval == 0);
+
+    recorder_clear_log(&probe);
+    probe.recording = 1;
+    probe.now = 500;
+    CHECK(mm_studio_recorder_alarm(&recorder, &sound) == 1 && !strcmp(probe.log, "TMryA"));
+    CHECK(probe.meter == 10 && probe.interval == MM_CLOCK_TICKS_PER_SECOND / 10);
+    recorder_clear_log(&probe);
+    probe.now = 10000;
+    probe.recording = 0;
+    CHECK(mm_studio_recorder_alarm(&recorder, &sound) == 1 && !strcmp(probe.log, "TMryR"));
+    CHECK(!recorder.recording && probe.meter == 99 && !probe.record_button);
+
+    recorder_clear_log(&probe);
+    CHECK(mm_studio_recorder_preview(&recorder, &sound) == 1 && !strcmp(probe.log, "hP"));
+    recorder_clear_log(&probe);
+    CHECK(mm_studio_recorder_record(&recorder, &sound) == 1);
+    recorder_clear_log(&probe);
+    probe.fail = 't';
+    CHECK(mm_studio_recorder_preview(&recorder, &sound) == 1 && !strcmp(probe.log, "tRP"));
+    CHECK(recorder.recording && probe.record_button == 1 && !recorder.playing);
+    recorder_clear_log(&probe);
+    probe.have_sound = 1;
+    CHECK(mm_studio_recorder_preview(&recorder, &sound) == 1 && !strcmp(probe.log, "tRhpA"));
+    CHECK(!recorder.recording && !probe.record_button && recorder.playing && probe.interval == 0);
+    recorder_clear_log(&probe);
+    CHECK(mm_studio_recorder_alarm(&recorder, &sound) == 1 && !strcmp(probe.log, "ryP") && !recorder.playing);
+    recorder_clear_log(&probe);
+    CHECK(mm_studio_recorder_preview(&recorder, &sound) == 1 && recorder.playing);
+    recorder_clear_log(&probe);
+    CHECK(mm_studio_recorder_preview(&recorder, &sound) == 1 && !strcmp(probe.log, "htP") && !recorder.playing);
+
+    recorder_clear_log(&probe);
+    probe.have_sound = 0;
+    dismiss = 1;
+    CHECK(mm_studio_recorder_accept(&recorder, &dismiss, &sound, &output) == 1);
+    CHECK(dismiss && !strcmp(probe.log, "ryh"));
+    recorder_clear_log(&probe);
+    probe.recording = probe.playing = probe.have_sound = 1;
+    CHECK(mm_studio_recorder_accept(&recorder, &dismiss, &sound, &output) == 1);
+    CHECK(!dismiss && !strcmp(probe.log, "rtRytPhnN"));
+
+    recorder_clear_log(&probe);
+    probe.named = 1;
+    probe.recording = probe.playing = 0;
+    dismiss = 1;
+    CHECK(mm_studio_recorder_accept(&recorder, &dismiss, &sound, &output) == 1);
+    CHECK(dismiss && !strcmp(probe.log, "ryhnfwoibcd"));
+    CHECK(probe.selected_chunk == 91 && probe.style == MM_SOUND_STYLE_SPEECH);
+
+    recorder_clear_log(&probe);
+    probe.fail = 'w';
+    CHECK(mm_studio_recorder_accept(&recorder, &dismiss, &sound, &output) == 0);
+    CHECK(dismiss && !strcmp(probe.log, "ryhnfwd"));
+    recorder_clear_log(&probe);
+    probe.fail = 'o';
+    CHECK(mm_studio_recorder_accept(&recorder, &dismiss, &sound, &output) == 0);
+    CHECK(dismiss && !strcmp(probe.log, "ryhnfwod"));
+    recorder_clear_log(&probe);
+    probe.fail = 'i';
+    probe.failure = -2;
+    CHECK(mm_studio_recorder_accept(&recorder, &dismiss, &sound, &output) == -2);
+    CHECK(dismiss && !strcmp(probe.log, "ryhnfwoicd"));
+
+    recorder_clear_log(&probe);
+    CHECK(mm_studio_recorder_init(&recorder, 0, &sound) == 1);
+    CHECK(mm_studio_recorder_accept(&recorder, &dismiss, &sound, &output) == 1);
+    CHECK(probe.style == MM_SOUND_STYLE_EFFECT);
+    return 0;
+}
+
 int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
@@ -6940,7 +7124,7 @@ int main(void)
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||
-        costume_batch() || studio_listener() || listener_actor_edits() || actor_drag() ||
+        costume_batch() || studio_listener() || studio_recorder() || listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())
         return 1;
     puts("Movie actor/scene edits, placement, sound defaults, clipboard and undo control passed");

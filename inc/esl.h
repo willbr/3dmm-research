@@ -23,6 +23,7 @@
 #define Easel_H
 
 #include "mm/studio_listener.h"
+#include "mm/studio_recorder.h"
 
 // Function to build a GraphicsObjectBlock to construct a child under a parent
 bool FBuildGcb(PGraphicsObjectBlock pgcb, long kidParent, long kidChild);
@@ -219,14 +220,13 @@ class EaselRecord : public EaselRecord_PAR
     CMD_MAP_DEC(EaselRecord)
 
   protected:
-    PMovie _pmvie;      // The movie to insert sound into
-    bool _fSpeech;     // Recording Speech or SFX?
-    PEditControlSingleLine _pedsl;      // Single-line edit control for sound name
-    PSoundRecorder _psrec;      // Sound recording object
-    Clock _clok;        // Clock to limit sound length
-    bool _fRecording;  // Are we recording right now?
-    bool _fPlaying;    // Are we playing back the recording?
-    ulong _tsStartRec; // Time at which we started recording
+    PMovie _pmvie = nullptr;
+    PEditControlSingleLine _pedsl = nullptr;
+    PSoundRecorder _psrec = nullptr;
+    Clock _clok;
+    MMStudioRecorder _recorder{};
+    struct RecorderHost;
+    struct RecordingFileHost;
 
   protected:
     EaselRecord(PGraphicsObjectBlock pgcb) : Easel(pgcb), _clok(HidUnique())
@@ -234,7 +234,6 @@ class EaselRecord : public EaselRecord_PAR
     }
     bool _FInit(PResourceCache prca, long kidEasel, PMovie pmvie, bool fSpeech, PString pstnNew);
     virtual bool _FAcceptChanges(bool *pfDismissEasel);
-    void _UpdateMeter(void);
 
   public:
     static PEaselRecord PeslrNew(PResourceCache prca, PMovie pmvie, bool fSpeech, PString pstnNew);
