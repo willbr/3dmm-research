@@ -4263,10 +4263,13 @@ copy with empty property tables, including after deferred Windows imports.
 `clipboard.c` converts SDL's UTF-8 to native text with normalized paragraph
 breaks. It borrows the platform code page for narrow text. It converts native
 export text back to UTF-8 and stops at the first decoded zero. `sdl_clipboard.c`
-reads, publishes, and frees SDL text. Ownership changes on successful writes
-and on SDL notifications. The SDL window host translates the event and
-exposes text through its existing string API. The selection, caret and undo
-boundaries use the standard paste path.
+reads, publishes, and frees SDL text. It checks ownership before import,
+decodes directly from SDL's UTF-8 buffer, and frees the buffer after decoding.
+Export publishes directly from the UTF-8 encoder's buffer and frees it after
+SDL returns. Ownership changes on successful writes and on SDL notifications.
+The Studio document adapter borrows the decoded bytes for the import
+transaction and supplies the native code-page services. The selection, caret
+and undo boundaries use the standard paste path.
 The C89 clipboard controller owns the pending export handle and writable
 buffer. It releases SDL storage after publication. On Windows it unlocks
 before publication and releases the handle if Windows declines it. A failed

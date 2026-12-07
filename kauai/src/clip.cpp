@@ -13,7 +13,6 @@
 #ifdef KAUAI_SDL3
 #include "sdl_host.h"
 #include "mm/native_text.h"
-#include <memory>
 #endif
 #include "frame.h"
 ASSERTNAME
@@ -34,7 +33,10 @@ struct ClipboardObject::Host : ClipboardViewHost
     ClipboardObject *clip;
     PDocumentBase *output = nullptr;
 #ifdef KAUAI_SDL3
-    std::unique_ptr<void, decltype(&mm_clipboard_text_free)> text{nullptr, mm_clipboard_text_free};
+    MMClipboardTextBuffer text{};
+    Host(const Host &) = delete;
+    Host &operator=(const Host &) = delete;
+    ~Host() { mm_clipboard_text_free(text.data); }
 #endif
 
     explicit Host(ClipboardObject *clip) : clip(clip) {}
@@ -66,45 +68,6 @@ struct ClipboardObject::Host : ClipboardViewHost
         s.call = Call;
         return s;
     }
-
-#ifdef KAUAI_SDL3
-    bool ReadText(MMClipboardRequest *q)
-    {
-        if (KauaiSDL::Main().OwnsClipboard())
-            return false;
-        try
-        {
-            std::string utf8;
-            MMClipboardTextBuffer decoded{};
-            if (!KauaiSDL::Main().GetClipboardText(utf8) ||
-                !mm_clipboard_decode_utf8(mm_native_text_host(), utf8.data(), (utf8.size)(), sizeof(achar), &decoded))
-                return false;
-            text.reset(decoded.data);
-            q->buffer = text.get();
-            q->bytes = decoded.bytes;
-            return true;
-        }
-        catch (const std::bad_alloc &)
-        {
-            return false;
-        }
-    }
-
-    static bool PublishText(const MMClipboardRequest &request)
-    {
-        try
-        {
-            const std::unique_ptr<char, decltype(&mm_clipboard_text_free)> utf8(
-                mm_clipboard_encode_utf8(mm_native_text_host(), request.buffer, request.bytes, sizeof(achar)),
-                mm_clipboard_text_free);
-            return utf8 && KauaiSDL::Main().SetClipboardText(utf8.get());
-        }
-        catch (const std::bad_alloc &)
-        {
-            return false;
-        }
-    }
-#endif
 
     static int Call(void *context, MMClipboardOperation operation, MMClipboardRequest *q)
     {
@@ -150,7 +113,12 @@ struct ClipboardObject::Host : ClipboardViewHost
             }
 
 #if defined(KAUAI_SDL3)
-            case MM_CLIPBOARD_READ_TEXT: return host.ReadText(q);
+            case MM_CLIPBOARD_READ_TEXT:
+                if (!KauaiSDL::Main().ReadExternalClipboardText(mm_native_text_host(), sizeof(achar), host.text))
+                    return 0;
+                q->buffer = host.text.data;
+                q->bytes = host.text.bytes;
+                break;
             case MM_CLIPBOARD_OPEN_WRITE: break;
             case MM_CLIPBOARD_ALLOCATE_EXPORT:
             {
@@ -165,7 +133,8 @@ struct ClipboardObject::Host : ClipboardViewHost
                 q->bytes = CbOfHq(static_cast<HQ>(q->handle));
                 break;
             case MM_CLIPBOARD_UNLOCK_DATA: UnlockHq(static_cast<HQ>(q->handle)); break;
-            case MM_CLIPBOARD_PUBLISH_EXPORT: return PublishText(*q);
+            case MM_CLIPBOARD_PUBLISH_EXPORT:
+                return KauaiSDL::Main().PublishClipboardText(mm_native_text_host(), q->buffer, q->bytes, sizeof(achar));
             case MM_CLIPBOARD_FREE_EXPORT:
             {
                 auto handle = static_cast<HQ>(q->handle);

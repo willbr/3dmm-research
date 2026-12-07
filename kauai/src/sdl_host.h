@@ -8,6 +8,9 @@
 #include "damage_map.h"
 #include "color.h"
 
+struct MMClipboardTextBuffer;
+struct MMTextHost;
+
 namespace KauaiSDL
 {
 std::uint64_t SystemMemoryBytes();
@@ -166,6 +169,8 @@ class Host
     bool GetClipboardText(std::string &utf8) const;
     bool SetClipboardText(const std::string &utf8);
     bool OwnsClipboard() const;
+    bool ReadExternalClipboardText(const MMTextHost *textHost, unsigned unit, MMClipboardTextBuffer &text) const;
+    bool PublishClipboardText(const MMTextHost *textHost, const void *text, std::size_t bytes, unsigned unit);
     // IDs are owned by this host and remain invalid after Close/restart.
     // Borrowed MSB-first planes use (background AND andBits) XOR xorBits.
     // Custom cursors are composited during presentation, preserving inversion

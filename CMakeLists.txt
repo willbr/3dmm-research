@@ -123,7 +123,7 @@ if(STUDIO_SDL3 OR BUILD_SDL_HOST)
   add_library(kauai-sdl-host STATIC kauai/src/sdl_host.cpp kauai/src/sdl_clipboard.c kauai/src/sdl_surface.cpp)
   set_target_properties(kauai-sdl-host PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
   target_include_directories(kauai-sdl-host PUBLIC "${PROJECT_SOURCE_DIR}/kauai/src")
-  target_link_libraries(kauai-sdl-host PUBLIC kauai-damage PRIVATE SDL3::SDL3-static)
+  target_link_libraries(kauai-sdl-host PUBLIC kauai-damage PRIVATE mm-engine-c89 SDL3::SDL3-static)
   add_executable(sdl-host-test EXCLUDE_FROM_ALL tests/sdl_host_test.cpp)
   target_link_libraries(sdl-host-test PRIVATE kauai-sdl-host SDL3::SDL3-static)
   add_executable(sdl-surface-test EXCLUDE_FROM_ALL tests/sdl_surface_test.cpp)
@@ -1321,6 +1321,7 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
   if(TARGET kauai-sdl-host)
     add_test(NAME kauai-sdl-clipboard-c89-syntax
       COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
+        -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
         -isystem "${PROJECT_SOURCE_DIR}/vendor/SDL3/include" -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/sdl_clipboard.c")
   endif()
   if(TARGET kauai-sdl-recording)

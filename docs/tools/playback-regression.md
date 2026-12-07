@@ -35999,3 +35999,27 @@ template construction failure. The SDL clipboard adapter compiled under
 strict C89 for Windows x86, Windows x64, and Linux x64. Marcus rebuilt,
 relaunched, and passed playback. V3dmm passed nine checks and reproduced six
 VMM files byte for byte.
+
+## C89 Studio SDL clipboard import and publication (7 December 2026)
+
+Studio decodes the borrowed SDL UTF-8 bytes and releases the SDL allocation
+from C89. The same adapter publishes the encoded buffer and frees it after
+SDL returns. The clipboard fixture verified preservation of the owned rich
+document, rejection of malformed UTF-8 without replacing the current
+document, normalized external text, and publication through the first zero
+unit. The fixture passed in both SDL window configurations, including SDL
+linked to the native Win32 window backend.
+
+Live SDL Studio reproduced the clipboard history and four cut and copy movie
+files byte for byte. Suite `20261207T092108Z-17bfc003` reused six retail
+captures and reproduced all 48 SDL and Marcus seek canvases from the prior
+checkpoint. Both players matched frame sequences and expected silence, with
+the same retail comparison verdicts. Five or six SDL timestamps per movie
+exceeded 25 ms. Marcus timing and sound requests and both players' continuous
+image alignment remained inconclusive.
+
+All 30 C89 checks, 24 focused portable checks, the portable save/load test,
+and 19 Classic checks passed. The adapter compiled under strict C89 for
+Windows x86, Windows x64, and Linux x64. Marcus rebuilt, relaunched, and
+passed playback. V3dmm passed nine checks and reproduced six VMM files byte
+for byte.

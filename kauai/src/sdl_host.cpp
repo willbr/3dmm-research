@@ -1207,6 +1207,14 @@ bool Host::OwnsClipboard() const
 {
     return impl->clipboard.owned != 0;
 }
+bool Host::ReadExternalClipboardText(const MMTextHost *textHost, unsigned unit, MMClipboardTextBuffer &text) const
+{
+    return mm_sdl_clipboard_read_external(&impl->clipboard, impl->window != nullptr, textHost, unit, &text) != 0;
+}
+bool Host::PublishClipboardText(const MMTextHost *textHost, const void *text, std::size_t bytes, unsigned unit)
+{
+    return mm_sdl_clipboard_publish_native(&impl->clipboard, impl->window != nullptr, textHost, text, bytes, unit) != 0;
+}
 std::uint64_t Host::CreateCursor(const std::uint8_t *andBits, const std::uint8_t *xorBits, int width, int height,
                                  int pitch, int hotX, int hotY)
 {

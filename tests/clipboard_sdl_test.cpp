@@ -486,6 +486,7 @@ int main()
     CHECK(imported->FImported() && imported->FRichPaste() && !imported->Snapshot().properties);
     ReleasePpo(&same);
     CHECK(Contents("Caf\xE9\rsecond\rthird\r"));
+    CHECK(External("\xff") && Contents("Caf\xE9\rsecond\rthird\r"));
     CHECK(External(std::string(1400, 'x')) && Contents(std::string(1400, 'x') + '\r'));
     CHECK(External("") && !vpclip->FGetFormat(kclsTextDocumentBase));
 
