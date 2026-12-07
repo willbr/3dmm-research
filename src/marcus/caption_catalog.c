@@ -5,7 +5,9 @@
 #include "mm/file_font_host.h"
 #include "mm/movie_source_ids.h"
 #include "mm/native_archive_file.h"
+#include "mm/preview_frame.h"
 #include "mm/preview_media.h"
+#include "mm/preview_session.h"
 #include "mm/scene_data.h"
 #include <limits.h>
 #include <stdlib.h>
@@ -460,7 +462,7 @@ static int editor_text(const MMRichTextState *body, const MMRichTextArchive *arc
 
 static int editor_format(MarcusCaptionOptions *out, const MMTextBoxState *box, const MMRichTextState *body,
                          const MarcusCaptionList *list, const MMTextHost *encoding, int native_system,
-                         const void *p, MarcusCaptionColour *colour, int *detail)
+                         const MMPreviewSession *session, int *detail)
 {
     MMCaptionEditOptions fields;
     unsigned short units[MM_STRING_MAX];
@@ -480,7 +482,7 @@ static int editor_format(MarcusCaptionOptions *out, const MMTextBoxState *box, c
     out->scrolling = fields.scrolling;
     out->font_size = body->defaults.height;
     out->transparent = body->defaults.background == CLEAR;
-    out->paper = out->transparent ? 0 : colour(p, body->defaults.background) & 0xffffffUL;
+    out->paper = out->transparent ? 0 : mm_preview_frame_presentation_colour(session, body->defaults.background) & 0xffffffUL;
     length = mm_text_utf16(encoding, mm_movie_title_text(&body->font), body->font.count * body->font.unit,
                            native_system, units, sizeof(units) / sizeof(*units));
     if (body->font.count && !length)
@@ -506,7 +508,7 @@ static int editor_format(MarcusCaptionOptions *out, const MMTextBoxState *box, c
             out->italic = (property[1] & 2) != 0;
             break;
         case MM_CAPTION_FOREGROUND:
-            out->ink = colour(p, RGB + property[1]) & 0xffffffUL;
+            out->ink = mm_preview_frame_presentation_colour(session, RGB + property[1]) & 0xffffffUL;
             break;
         case MM_CAPTION_ALIGNMENT:
             out->alignment = property[1] >> 24;
@@ -516,8 +518,8 @@ static int editor_format(MarcusCaptionOptions *out, const MMTextBoxState *box, c
     return MARCUS_CAPTION_CATALOG_OK;
 }
 
-int marcus_caption_catalog_load(MarcusCaptionList *list, MMPrivateArchive *file, MMU32 archive_scene, const MMTextHost *encoding,
-                                int native_system, const void *p, MarcusCaptionColour *colour, int *detail)
+static int load_catalog(MarcusCaptionList *list, MMPrivateArchive *file, MMU32 archive_scene, const MMTextHost *encoding,
+                        int native_system, const MMPreviewSession *session, int *detail)
 {
     MMMovieArchiveEditor editor = mm_private_archive_editor(file);
     MMRichTextArchive archive = mm_private_archive_rich_text(file, &editor);
@@ -546,7 +548,7 @@ int marcus_caption_catalog_load(MarcusCaptionList *list, MMPrivateArchive *file,
         {
             status = editor_text(&body, &archive, encoding, &rows[i].text, detail);
             if (status == MARCUS_CAPTION_CATALOG_OK)
-                status = editor_format(&rows[i].options, &box, &body, list, encoding, native_system, p, colour, detail);
+                status = editor_format(&rows[i].options, &box, &body, list, encoding, native_system, session, detail);
         }
         mm_rich_text_archive_dispose(&body, &archive);
     }
@@ -560,6 +562,59 @@ int marcus_caption_catalog_load(MarcusCaptionList *list, MMPrivateArchive *file,
     clear_rows(list->entries, list->count);
     list->entries = rows;
     list->count = (int)count;
+    return status;
+}
+
+static int load_live_catalog(MarcusCaptionList *list, const MMMovieSceneDefinitions *added,
+                             const MMMovieSceneArchiveJournal *archives, const MMPreviewSession *session,
+                             const MarcusCaptionReadHost *host, int *detail)
+{
+    const MMMovieSceneArchiveEdit *draft = mm_movie_scene_archive_journal_find(archives, list->scene);
+    const char *path;
+    MMPrivateArchive *file;
+    int status;
+    if (!draft && mm_movie_scene_definitions_find(added, list->scene))
+        return MARCUS_CAPTION_CATALOG_OK;
+    path = host->path(host->context, draft ? draft->file : NULL);
+    if (!path)
+        return MARCUS_CAPTION_CATALOG_OPEN;
+    if (!*path)
+        return MARCUS_CAPTION_CATALOG_OK;
+    file = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, host->profile);
+    if (!file)
+        return MARCUS_CAPTION_CATALOG_OPEN;
+    status = load_catalog(list, file, draft ? draft->chunk : list->scene, host->encoding, host->profile->encoding,
+                          session, detail);
+    mm_private_archive_close(file);
+    return status;
+}
+
+int marcus_caption_live_catalog(const MarcusCaptionLive *live, const MMMovieSceneDefinitions *added,
+                                const MMPreviewSession *session, const MarcusCaptionReadHost *host,
+                                MarcusCaptionList **out, int *detail)
+{
+    const MarcusScene *rows = (const MarcusScene *)live->scenes->storage.buffers[0].data;
+    const MMPreviewLiveStatus *frame = &session->live.status;
+    MarcusCaptionList *list;
+    int status;
+
+    *out = NULL;
+    *detail = 0;
+    if (live->selected < 0 || (size_t)live->selected >= live->scenes->count)
+        return MARCUS_CAPTION_CATALOG_NO_SCENE;
+    if (frame->last >= frame->first && (MMU32)frame->last - (MMU32)frame->first >= (MMU32)INT_MAX)
+        return MARCUS_CAPTION_CATALOG_RANGE;
+    if (!host->cancel_previews(host->context))
+        return MARCUS_CAPTION_CATALOG_CANCELLED;
+    list = marcus_caption_catalog_create(live->document, (MMU32)rows[live->selected].chunk,
+                                         frame->first, frame->last, frame->frame);
+    if (!list)
+        return MARCUS_CAPTION_CATALOG_MEMORY;
+    status = load_live_catalog(list, added, live->archives, session, host, detail);
+    if (status == MARCUS_CAPTION_CATALOG_OK)
+        *out = list;
+    else
+        marcus_captions_destroy(list);
     return status;
 }
 

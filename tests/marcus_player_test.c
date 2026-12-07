@@ -8,6 +8,7 @@
 #include "mm/caption_faces.h"
 #include "mm/caption_scene.h"
 #include "mm/file_font_host.h"
+#include "mm/preview_session.h"
 #include "caption_catalog.h"
 #include "playback_scene.h"
 #include "mm/scene_events.h"
@@ -809,6 +810,41 @@ static struct MMPrivateArchive *caption_unavailable_copy(void *p)
     return NULL;
 }
 
+static int cancel_caption_list(void *context)
+{
+    int *calls = context;
+    ++*calls;
+    return 0;
+}
+
+static int check_caption_list_admission(MarcusPlayer *player)
+{
+    MarcusSceneRows scenes = {0};
+    MarcusCaptionLive live = {0};
+    MMPreviewSession session = {0};
+    MarcusCaptionList *list = NULL;
+    int calls = 0, detail;
+    MarcusCaptionReadHost host = {0};
+
+    host.context = &calls;
+    host.cancel_previews = cancel_caption_list;
+    live.scenes = &scenes;
+    CHECK(marcus_caption_live_catalog(&live, NULL, &session, &host, &list, &detail) ==
+          MARCUS_CAPTION_CATALOG_NO_SCENE && !list && !calls);
+    scenes.count = 1;
+    session.live.status.first = -1;
+    session.live.status.last = INT_MAX - 1;
+    CHECK(marcus_caption_live_catalog(&live, NULL, &session, &host, &list, &detail) ==
+          MARCUS_CAPTION_CATALOG_RANGE && !list && !calls);
+    --session.live.status.last;
+    CHECK(marcus_caption_live_catalog(&live, NULL, &session, &host, &list, &detail) ==
+          MARCUS_CAPTION_CATALOG_CANCELLED && !list && calls == 1);
+    return 1;
+failed:
+    marcus_captions_destroy(list);
+    return 0;
+}
+
 static int check_caption_catalog(MarcusPlayer *player)
 {
     static MMFontSource installed_rows[] = {
@@ -1044,6 +1080,7 @@ int main(int argc, char **argv)
     CHECK(check_caption_faces(player));
     CHECK(check_caption_scene(player));
     CHECK(check_caption_paint(player));
+    CHECK(check_caption_list_admission(player));
     CHECK(check_caption_catalog(player));
     CHECK(check_caption_target(player));
     CHECK(check_playback_scene(player));

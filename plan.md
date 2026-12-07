@@ -3969,8 +3969,12 @@ The C89 playback service owner binds the SDL audio device and clock and
 manages the active caption font host and its sample buffer. Preview preserves
 the audio binding when it opens a replacement session. Service teardown
 detaches the binding from the current session before releasing the SDL mixer.
-Next, move the live caption catalogue's scene and range checks and its
-authored or draft archive selection into C89.
+The live caption catalogue validates the scene selection and frame range in
+C89. It opens the mounted caption archive or the authored archive and reads
+the rows against the live Preview palette. A newly added scene uses editor
+defaults until it has a caption archive.
+Next, share that archive selection with caption draft preparation and saves
+to remove the duplicate rules from the Marcus native adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

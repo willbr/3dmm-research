@@ -3,11 +3,11 @@
 #include "movie_input.h"
 #include "caption_catalog.h"
 
-namespace MM { class Preview; }
 struct MMPreviewOwnedCaption;
 
 void MarcusReadCaptionFonts(MarcusCaptionList &, const MarcusBundledFonts *bundled);
-void MarcusReadCaptions(const std::filesystem::path &path, MMU32 archiveScene, const MM::Preview &preview, MarcusCaptionList &list);
+MarcusCaptionList *MarcusReadLiveCaptions(const MarcusCaptionLive &, const MMMovieSceneDefinitions &,
+    const MMPreviewSession &, const std::filesystem::path *authored, const std::function<bool()> &cancel);
 void MarcusDraftCaption(const std::filesystem::path &path, const MarcusCaptionList &list, int index,
                         const MarcusCaptionOptions &options, const char *text, MMPreviewOwnedCaption &);
 struct MMMovieSceneArchiveEdit;

@@ -36722,3 +36722,25 @@ All 22 saved native movies and the UTF-8 preview archive were byte-identical.
 Three Marcus VMM exports matched after mapping generated names and chunk
 numbers. SDL's V3dmm workflow passed all nine checks and reproduced six VMM
 bundles byte for byte.
+
+## C89 Marcus live caption catalogue (7 December 2026)
+
+A headless before-and-after probe reproduced the empty-player diagnostic and
+the text, palette colours, dimensions and relative frame defaults read from
+authored captions and a mounted edit. Undo restored the authored rows. A
+newly added scene started empty and then exposed its own mounted edit. The
+C API test exercises the editor's frame limit and verifies that selection
+and range failures occur before any cancellation or archive read.
+
+Suite `20261207T141234Z-69dc2437` completed all 48 runs. All eight Marcus
+playback traces matched the previous authored frame and presentation state
+sequences. All 251 Marcus seek canvases and 144 retail comparison verdicts
+matched the preceding suite. Both ports retained their existing mixed PCM
+differences from retail on the edited sound fixture.
+
+All 56 selected checks passed after correcting a C89 test initializer. The
+catalogue compiled in strict C89 for Windows x86, Windows x64 and Linux x64.
+Marcus rebuilt and relaunched. All 22 saved native movies and the UTF-8
+preview archive were byte-identical. Three Marcus VMM exports matched after
+mapping generated names and chunk numbers. SDL's V3dmm workflow passed all
+nine checks and reproduced six VMM bundles byte for byte.

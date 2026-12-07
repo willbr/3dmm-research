@@ -55,7 +55,6 @@
 #include <cstring>
 #include <cstdio>
 #include <fstream>
-#include <limits>
 #include <optional>
 #include <map>
 #include <cctype>
@@ -2881,24 +2880,13 @@ extern "C"
     }
     MarcusCaptionList *marcus_captions(MarcusPlayer *player)
     {
-        std::unique_ptr<MarcusCaptionList, decltype(&marcus_captions_destroy)> result(nullptr, marcus_captions_destroy);
+        MarcusCaptionList *result = nullptr;
         Guard(player, [&](MM::Error &error) {
-            if (player->Selected() < 0 || std::size_t(player->Selected()) >= player->sceneInfo.size())
-            { error.message = "Open a scene before editing 2D text."; return false; }
-            const auto &info = player->preview.Info();
-            if (std::int64_t(info.lastFrame) - info.firstFrame >= std::numeric_limits<int>::max())
-            { error.message = "The scene has too many frames for the 2D text editor."; return false; }
-            if (!CancelPropPreviews(player, error)) return false;
-            decltype(result) list(marcus_caption_catalog_create(player->document,
-                player->sceneInfo.Number(player->Selected()), info.firstFrame, info.lastFrame, info.currentFrame),
-                marcus_captions_destroy);
-            if (!list) throw std::bad_alloc();
-            const auto draft = mm_movie_scene_archive_journal_find(player->edits->captions.get(), list->scene);
-            MarcusReadCaptions(CaptionPath(*player, list->scene, draft), draft ? draft->chunk : list->scene, player->preview, *list);
-            result = std::move(list);
-            return true;
+            result = MarcusReadLiveCaptions(CaptionLiveView(*player), *player->edits->scenes, player->preview.NativeSession(),
+                player->content ? &player->content->movie : nullptr, [&] { return CancelPropPreviews(player, error); });
+            return result != nullptr;
         });
-        return result.release();
+        return result;
     }
     int marcus_caption_font_count(MarcusPlayer *player, MarcusCaptionList *list)
     {

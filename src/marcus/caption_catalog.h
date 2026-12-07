@@ -33,17 +33,12 @@ enum
     MARCUS_CAPTION_CATALOG_EDIT, MARCUS_CAPTION_CATALOG_MEMORY, MARCUS_CAPTION_CATALOG_UTF8,
     MARCUS_CAPTION_CATALOG_TEXT_LIMIT, MARCUS_CAPTION_CATALOG_FONT_LIMIT,
     MARCUS_CAPTION_CATALOG_INPUT, MARCUS_CAPTION_CATALOG_NO_CHANGE, MARCUS_CAPTION_CATALOG_OPEN,
-    MARCUS_CAPTION_CATALOG_SAVE
+    MARCUS_CAPTION_CATALOG_SAVE, MARCUS_CAPTION_CATALOG_NO_SCENE, MARCUS_CAPTION_CATALOG_RANGE,
+    MARCUS_CAPTION_CATALOG_CANCELLED
 };
 
 MarcusCaptionList *marcus_caption_catalog_create(unsigned long document, MMU32 scene, MMI32 first, MMI32 last,
                                                  MMI32 current);
-typedef MMU32 MarcusCaptionColour(const void *, MMU32);
-/* Publish all editor rows together. The palette provider may borrow the
- * current scene for the synchronous load. Failure retains the existing list. */
-int marcus_caption_catalog_load(MarcusCaptionList *, struct MMPrivateArchive *, MMU32 archive_scene,
-                                const MMTextHost *, int native_system,
-                                const void *, MarcusCaptionColour *, int *detail);
 const MarcusCaptionEntry *marcus_caption_catalog_entry(const MarcusCaptionList *, int index);
 
 struct MarcusSceneRows;
@@ -128,6 +123,24 @@ typedef struct MarcusCaptionLive
     const MMMovieSceneArchiveJournal *archives;
     struct MMMovieSourceIds *sources;
 } MarcusCaptionLive;
+
+struct MMPreviewSession;
+typedef struct MarcusCaptionReadHost
+{
+    void *context;
+    int (*cancel_previews)(void *);
+    /* A null draft requests the authored movie. The path is borrowed for the
+     * call. An empty path has no stored captions. Null reports a failure. */
+    const char *(*path)(void *, const void *draft);
+    const struct MMPrivateArchiveProfile *profile;
+    const MMTextHost *encoding;
+} MarcusCaptionReadHost;
+
+/* Publish an owned list from the selected scene's current archive. A newly
+ * added scene has only defaults until its first edit. Failure leaves out null. */
+int marcus_caption_live_catalog(const MarcusCaptionLive *, const MMMovieSceneDefinitions *,
+                                const struct MMPreviewSession *, const MarcusCaptionReadHost *,
+                                MarcusCaptionList **out, int *detail);
 
 struct MMCaptionFontHost;
 typedef struct MarcusCaptionLiveHost

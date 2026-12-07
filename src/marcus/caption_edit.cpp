@@ -2,7 +2,6 @@
 #include "scene_edit.h"
 #include "archive_file.h"
 #include "live_edits.h"
-#include "mm/preview.h"
 #include "platform_text.h"
 #include "private_archive_host.h"
 #include "movie_fonts.h"
@@ -20,13 +19,6 @@ void Require(bool ok, const char *message)
 {
     if (!ok) throw std::runtime_error(message);
 }
-MarcusArchive Open(const std::filesystem::path &path, int mode)
-{
-    auto file = MarcusOpenArchive(path, mode);
-    Require(bool(file), "Cannot open the movie's 2D text.");
-    return file;
-}
-
 }
 
 void MarcusCheckTextArchive(int status)
@@ -92,21 +84,48 @@ void MarcusReadCaptionFonts(MarcusCaptionList &list, const MarcusBundledFonts *b
         throw std::bad_alloc();
 }
 
-void MarcusReadCaptions(const std::filesystem::path &path, MMU32 archiveScene, const MM::Preview &preview, MarcusCaptionList &list)
+MarcusCaptionList *MarcusReadLiveCaptions(const MarcusCaptionLive &live, const MMMovieSceneDefinitions &added,
+    const MMPreviewSession &session, const std::filesystem::path *authored, const std::function<bool()> &cancel)
 {
-    if (path.empty()) return;
-    auto file = Open(path, MM_PRIVATE_ARCHIVE_READ);
-    int detail;
-    const int status = marcus_caption_catalog_load(&list, file.get(), archiveScene, KauaiText::Services(), koskCur, &preview,
-        [](const void *p, MMU32 colour) -> MMU32 {
-            return static_cast<const MM::Preview *>(p)->PresentationColour(colour);
+    struct Read
+    {
+        const std::filesystem::path *authored;
+        const std::function<bool()> &cancel;
+        std::string path;
+        std::exception_ptr failure;
+    } read{authored, cancel, {}, {}};
+    const auto profile = KauaiPrivateArchiveProfile();
+    const MarcusCaptionReadHost host{&read,
+        [](void *p) -> int {
+            auto &read = *static_cast<Read *>(p);
+            try { return read.cancel(); }
+            catch (...) { read.failure = std::current_exception(); return 0; }
         },
-        &detail);
+        [](void *p, const void *draft) -> const char * {
+            auto &read = *static_cast<Read *>(p);
+            try
+            {
+                const auto *path = draft ? &MarcusEditFile::File(draft)->path : read.authored;
+                if (path)
+                    read.path = path->u8string();
+                return read.path.c_str();
+            }
+            catch (...) { read.failure = std::current_exception(); return nullptr; }
+        }, &profile, KauaiText::Services()};
+    MarcusCaptionList *list;
+    int detail;
+    const int status = marcus_caption_live_catalog(&live, &added, &session, &host, &list, &detail);
+    if (read.failure)
+        std::rethrow_exception(read.failure);
     switch (status)
     {
-    case MARCUS_CAPTION_CATALOG_OK: return;
-    case MARCUS_CAPTION_CATALOG_ARCHIVE: MarcusCheckTextArchive(detail); return;
-    case MARCUS_CAPTION_CATALOG_EDIT: CheckCaptionEdit(detail); return;
+    case MARCUS_CAPTION_CATALOG_OK: return list;
+    case MARCUS_CAPTION_CATALOG_CANCELLED: return nullptr;
+    case MARCUS_CAPTION_CATALOG_ARCHIVE: MarcusCheckTextArchive(detail); return nullptr;
+    case MARCUS_CAPTION_CATALOG_EDIT: CheckCaptionEdit(detail); return nullptr;
+    case MARCUS_CAPTION_CATALOG_NO_SCENE: throw std::runtime_error("Open a scene before editing 2D text.");
+    case MARCUS_CAPTION_CATALOG_RANGE: throw std::runtime_error("The scene has too many frames for the 2D text editor.");
+    case MARCUS_CAPTION_CATALOG_OPEN: throw std::runtime_error("Cannot open the movie's 2D text.");
     case MARCUS_CAPTION_CATALOG_MEMORY: throw std::bad_alloc();
     case MARCUS_CAPTION_CATALOG_UTF8: throw std::runtime_error("Cannot encode the 2D text as UTF-8.");
     case MARCUS_CAPTION_CATALOG_TEXT_LIMIT: throw std::runtime_error("This 2D text cannot fit in the editor.");

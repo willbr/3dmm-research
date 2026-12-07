@@ -2880,6 +2880,13 @@ mixer. It clears cached caption rasters when the active font catalogue changes.
 The native bridge retains the borrowed font catalogue through replacement
 and teardown.
 
+The C89 live caption catalogue checks the selected scene and its native frame
+range before cancelling temporary prop previews. It reads the currently
+mounted caption archive first and otherwise reads the authored scene. A new
+scene without an edit needs no archive open. The catalogue resolves indexed
+colours through the live Preview palette and publishes the owned list after
+the read succeeds. The native bridge supplies UTF-8 paths and reports errors.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the
