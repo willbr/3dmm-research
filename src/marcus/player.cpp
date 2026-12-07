@@ -683,6 +683,19 @@ bool CheckWaveform(int status, MM::Error &error)
 {
     if (status > 0)
         return true;
+    if (status == MARCUS_WAVEFORM_CLIP_REQUEST)
+    {
+        error.code = MM::ErrorCode::invalid_argument;
+        error.message = "Waveforms require a sound cue, output columns and a finite clip-relative range.";
+        return false;
+    }
+    if (status == MARCUS_WAVEFORM_FRAME_REQUEST)
+    {
+        error.message = "Timeline waveforms require a sound cue, output columns and a finite frame range.";
+        return false;
+    }
+    if (status == MARCUS_WAVEFORM_SHEET_FAILURE)
+        return false;
     if (status == MARCUS_WAVEFORM_OUT_OF_RANGE)
     {
         error.code = MM::ErrorCode::invalid_argument;
@@ -774,6 +787,25 @@ bool ReadSoundSheet(MarcusPlayer *player, int index, MM::Error &error, bool defe
 {
     return ReadSoundSheet(player, index, *player->frameRanges, nullptr, player->soundSheet, error, deferNewScene);
 }
+MarcusWaveformLive WaveformView(MarcusPlayer &movie)
+{
+    return {&movie.waveforms, &movie.preview.NativeSession(), &movie.soundSheet, movie.Selected()};
+}
+
+struct WaveformSheetHost
+{
+    MarcusPlayer &movie;
+    MM::Error &error;
+    std::exception_ptr failure;
+
+    static int Refresh(void *p, int scene)
+    {
+        auto &host = *static_cast<WaveformSheetHost *>(p);
+        try { return ReadSoundSheet(&host.movie, scene, host.error); }
+        catch (...) { host.failure = std::current_exception(); return 0; }
+    }
+};
+
 MarcusProjection CopyProjection(const MM::PreviewProjection &source)
 {
     MarcusProjection result = {};
@@ -3507,41 +3539,22 @@ extern "C"
                               MarcusWaveformColumn *columns, MarcusWaveformInfo *info)
     {
         return Guard(player, [&](MM::Error &error) {
-            const auto row = player->soundSheet.Cue(index);
-            if (player->Selected() < 0 || !row ||
-                !columns || !info || count < 1 || count > 4096 || !std::isfinite(first) || first < 0 ||
-                !std::isfinite(step) || step <= 0)
-            {
-                error.code = MM::ErrorCode::invalid_argument;
-                error.message = "Waveforms require a sound cue, output columns and a finite clip-relative range.";
-                return false;
-            }
-            const auto cue = mm_preview_timing_native_cue(&row->source);
-            return CheckWaveform(marcus_waveform_read_clip(&player->waveforms, &player->preview.NativeSession(),
-                                                          &cue, first, step, count, columns, info), error);
+            const auto live = WaveformView(*player);
+            const MarcusWaveformRequest request{index, first, step, count, columns, info};
+            return CheckWaveform(marcus_waveform_query_clip(&live, &request), error);
         });
     }
     int marcus_sound_waveform_frames(MarcusPlayer *player, int index, double first, double step, int count,
                                      MarcusWaveformColumn *columns, MarcusWaveformInfo *info)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (player->Selected() < 0 || !columns || !info || count < 1 || count > 4096 || !std::isfinite(first) ||
-                !std::isfinite(step) || step <= 0)
-            {
-                error.message = "Timeline waveforms require a sound cue, output columns and a finite frame range.";
-                return false;
-            }
-            if (mm_movie_sound_schedule_size(player->preview.SeekSchedule()) <= static_cast<std::size_t>(player->Selected()) &&
-                !ReadSoundSheet(player, player->Selected(), error))
-                return false;
-            if (!player->soundSheet.Cue(index))
-            {
-                error.message = "Timeline waveforms require a sound cue, output columns and a finite frame range.";
-                return false;
-            }
-            return CheckWaveform(marcus_waveform_read_schedule(&player->waveforms, &player->preview.NativeSession(),
-                                                              player->Selected(), index, first, step, count, columns,
-                                                              info), error);
+            const auto live = WaveformView(*player);
+            const MarcusWaveformRequest request{index, first, step, count, columns, info};
+            WaveformSheetHost host{*player, error, {}};
+            const int status = marcus_waveform_query_frames(&live, &request, WaveformSheetHost::Refresh, &host);
+            if (host.failure)
+                std::rethrow_exception(host.failure);
+            return CheckWaveform(status, error);
         });
     }
     int marcus_object(MarcusPlayer *player, int index, MarcusObject *object)

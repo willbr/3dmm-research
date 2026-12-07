@@ -3915,8 +3915,13 @@ Marcus now prepares audition cues in C89 for timeline rows, retail sounds,
 and files. It validates volume, resolves the retail source after mounting,
 and gives a prepared file an unused source ID before handing the cue to
 playback. Retail waveform previews share the catalogue cue reader.
-Next, move Marcus clip and timeline waveform request validation and
-schedule preparation into C89.
+Marcus now validates clip and timeline waveform requests in C89. The
+controller refreshes the sound sheet when the schedule has not reached the
+selected scene and resolves the carried cue through its authored scene.
+Timeline requests accept negative authored frames and report the same clip
+identity, duration, and peaks.
+Next, move Marcus's sound sheet preparation into C89, including when to
+extend the schedule and when to defer an empty new scene.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -10,6 +10,7 @@
 #include <vector>
 #include "player.h"
 #include "waveform_core.h"
+#include "sound_sheet.h"
 #include "sound_timeline.h"
 #include "playback.h"
 #include "storyboard.h"
@@ -607,6 +608,19 @@ void WaveformPeaks()
         for (const auto &column : columns)
             CHECK(column.minimum == 0 && column.maximum == 0);
     }
+    const MarcusSoundSheet sheet{};
+    const MarcusWaveformLive live{&cache, &unopened.NativeSession(), &sheet, 2};
+    MarcusWaveformRequest request{0, -10, 0, 6, columns, &info};
+    int refreshed = -1;
+    const auto refresh = [](void *context, int scene) {
+        *static_cast<int *>(context) = scene;
+        return 0;
+    };
+    CHECK(marcus_waveform_query_frames(&live, &request, refresh, &refreshed) == MARCUS_WAVEFORM_FRAME_REQUEST);
+    CHECK(refreshed == -1);
+    request.step = .06;
+    CHECK(marcus_waveform_query_frames(&live, &request, refresh, &refreshed) == MARCUS_WAVEFORM_SHEET_FAILURE);
+    CHECK(refreshed == 2 && info.kind == MARCUS_WAVEFORM_UNAVAILABLE && columns[0].maximum == 0);
 }
 std::vector<byte> Bytes(const char *path)
 {
@@ -1434,7 +1448,15 @@ void CarryIntegration(const char *path, const char *resources, const char *conte
     CHECK(marcus_sound_waveform_frames(player, 0, -6.75, .5, 4, columns, &wave));
     CHECK(columns[0].minimum < -.2f && columns[0].maximum > .2f);
     CHECK(columns[1].minimum == 0 && columns[1].maximum == 0);
+    const auto previousWave = wave;
+    const auto previousPeak = columns[0];
     CHECK(!marcus_sound_waveform_frames(player, 0, -10, 0, 4, columns, &wave));
+    CHECK(!marcus_sound_waveform_frames(player, 0, -std::numeric_limits<double>::infinity(), .06, 4, columns, &wave));
+    CHECK(!marcus_sound_waveform_frames(player, 0, -10, std::numeric_limits<double>::quiet_NaN(), 4, columns, &wave));
+    CHECK(!marcus_sound_waveform_frames(player, 1, -10, .06, 4, columns, &wave));
+    CHECK(wave.kind == previousWave.kind && wave.resolved_chunk == previousWave.resolved_chunk &&
+          wave.seconds == previousWave.seconds && columns[0].minimum == previousPeak.minimum &&
+          columns[0].maximum == previousPeak.maximum);
     CHECK(marcus_select_scene(player, 3) && marcus_info(player, &info) && info.sound_count == 0);
     CHECK(marcus_select_scene(player, 1) && marcus_info(player, &info) && info.sound_count == 2);
     // Both cues use the same stored ID and child slot, but resolve in different scenes.

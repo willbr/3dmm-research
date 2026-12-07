@@ -36420,3 +36420,29 @@ All 22 native movie outputs and the UTF-8 preview archive matched the previous
 build byte for byte. Three Marcus VMM exports matched after mapping generated
 package names and chunk numbers. SDL's V3dmm workflow passed all nine checks
 and reproduced six VMM bundles byte for byte.
+
+## C89 Marcus clip and timeline waveform requests (7 December 2026)
+
+The headless checks rejected out-of-range rows, nonfinite values and a zero
+step while keeping the previous waveform result. A valid request for a
+scene missing from the schedule called the sheet refresh. A failed refresh
+left the output buffers intact. Timeline requests still accept negative
+authored frames.
+
+A probe against the carried-sound fixture compared five rendered waveform
+results with the previous build. All five matched byte for byte, including
+the minimum and maximum peaks, clip duration and resolved resource identity.
+The two cues that reuse the same stored sound ID still resolved in their
+origin scenes. Waveform queries preserved the playhead and stayed silent.
+
+Suite `20261207T121436Z-078919f4` completed all 48 runs. All 251 Marcus seek
+canvases and 144 retail comparison verdicts matched the preceding build.
+The ports retained the previous mixed PCM differences on the edited sound
+fixture.
+
+All 56 selected checks passed, including the standalone C89 waveform test.
+The waveform sources compiled in strict C89 for Windows x86, Windows x64
+and Linux x64. Marcus rebuilt and relaunched. All 22 native movie outputs
+and the UTF-8 preview archive were byte-identical. Three Marcus VMM exports
+matched after mapping generated names and chunk numbers. SDL's V3dmm workflow
+passed all nine checks and reproduced six VMM bundles byte for byte.

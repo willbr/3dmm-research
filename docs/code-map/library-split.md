@@ -2798,6 +2798,12 @@ allocator for the file. The host holds the file through mounting, and the
 mounted source retains it for playback. Retail waveform reads use the same
 catalogue cue as auditioning.
 
+The C89 waveform request checks finite offsets, positive steps, and output
+buffers. Timeline requests may start at negative authored frames. They
+refresh an incomplete schedule before resolving a sound sheet row and use
+the cue's originating scene together with the displayed scene's clock.
+Rejected requests preserve the caller's result buffers.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the

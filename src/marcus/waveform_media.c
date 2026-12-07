@@ -1,7 +1,9 @@
 #include "waveform_core.h"
+#include "sound_sheet.h"
 #include "mm/preview_session.h"
 #include "sdl_wave.h"
 #include <SDL3/SDL_stdinc.h>
+#include <math.h>
 
 typedef struct WaveformAudio
 {
@@ -143,4 +145,38 @@ int marcus_waveform_read_schedule(MarcusWaveformCacheState *cache, MMPreviewSess
                                       waveform_time, &clock);
     }
     return status;
+}
+
+static int valid_request(const MarcusWaveformLive *live, const MarcusWaveformRequest *request)
+{
+    return live->scene >= 0 && request->columns && request->info && request->count >= 1 && request->count <= 4096;
+}
+
+int marcus_waveform_query_clip(const MarcusWaveformLive *live, const MarcusWaveformRequest *request)
+{
+    const MMMovieSoundSheetCue *row = marcus_sound_sheet_cue(live->sheet, request->row);
+    MMPreviewCue cue;
+
+    if (!row || !valid_request(live, request) || !marcus_waveform_valid_window(request->first, request->step))
+        return MARCUS_WAVEFORM_CLIP_REQUEST;
+    cue = mm_preview_timing_native_cue(&row->source);
+    return marcus_waveform_read_clip(live->cache, live->session, &cue, request->first, request->step,
+                                     request->count, request->columns, request->info);
+}
+
+int marcus_waveform_query_frames(const MarcusWaveformLive *live, const MarcusWaveformRequest *request,
+                                 MarcusWaveformRefresh *refresh, void *context)
+{
+    const MMMovieSoundSchedule *schedule;
+
+    /* Timeline frame numbers may be negative. Clip offsets may not. */
+    if (!valid_request(live, request) || !marcus_waveform_valid_window(fabs(request->first), request->step))
+        return MARCUS_WAVEFORM_FRAME_REQUEST;
+    schedule = mm_preview_session_seek_schedule(live->session);
+    if (mm_movie_sound_schedule_size(schedule) <= (size_t)live->scene && !refresh(context, live->scene))
+        return MARCUS_WAVEFORM_SHEET_FAILURE;
+    if (!marcus_sound_sheet_cue(live->sheet, request->row))
+        return MARCUS_WAVEFORM_FRAME_REQUEST;
+    return marcus_waveform_read_schedule(live->cache, live->session, (size_t)live->scene, (size_t)request->row,
+                                         request->first, request->step, request->count, request->columns, request->info);
 }

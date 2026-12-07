@@ -93,7 +93,7 @@ static void range(const MarcusWaveform *wave, double start, double end, MarcusWa
     }
 }
 
-static int valid_window(double first, double step)
+int marcus_waveform_valid_window(double first, double step)
 {
     return first >= 0 && first <= DBL_MAX && step > 0 && step <= DBL_MAX;
 }
@@ -133,7 +133,7 @@ void marcus_waveform_read(const MarcusWaveform *wave, double first, double step,
     int i;
     silence(columns, count);
     duration = marcus_waveform_seconds(wave);
-    if (!duration || !valid_window(first, step))
+    if (!duration || !marcus_waveform_valid_window(first, step))
         return;
     for (i = 0; i < count; ++i)
     {
@@ -160,7 +160,7 @@ void marcus_waveform_read_timeline(const MarcusWaveform *wave, double start, dou
         finish = time_at(context, first + (i + 1) * step);
         if (!(finish < end))
             finish = end;
-        if (entry >= start && entry < end && finish > entry && valid_window(entry - start, finish - entry))
+        if (entry >= start && entry < end && finish > entry && marcus_waveform_valid_window(entry - start, finish - entry))
             column_at(wave, duration, entry - start, finish - entry, repeat, &columns[i]);
     }
 }
