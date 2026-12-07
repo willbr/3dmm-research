@@ -113,6 +113,7 @@ class EaselText : public EaselText_PAR
     PShuffler _psflTdf;
     PBrowserContentList _pbclTdf;
     PShuffler _psflTdts;
+    struct TextHost;
 
   protected:
     EaselText(PGraphicsObjectBlock pgcb) : Easel(pgcb)
@@ -129,9 +130,7 @@ class EaselText : public EaselText_PAR
     bool FCmdRotate(PCommand pcmd);
     bool FCmdTransmogrify(PCommand pcmd);
     bool FCmdStartPopup(PCommand pcmd);
-    bool FCmdSetFont(PCommand pcmd);
-    bool FCmdSetShape(PCommand pcmd);
-    bool FCmdSetColor(PCommand pcmd);
+    bool FCmdSetStyle(PCommand pcmd);
 
     bool FTextChanged(PString pstn);
 };

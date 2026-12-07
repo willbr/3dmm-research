@@ -6610,6 +6610,14 @@ successful import in the speech or effects browser. C89 sequences the
 temporary WAVE write, import, and cleanup. Studio binds the native
 clock, edit control, sound recorder, and file services.
 
+`studio_text_easel.c` chooses the font, shape, and material popups and
+sequences their preview changes. It consumes the shape, font, and material
+draws in the original order. Accept compares the counted name, shape,
+and font to choose between a costume-only edit and text replacement. New
+text applies its preview costume before entering actor placement. Studio
+supplies popup controls, catalog reads, the preview entity, and the
+existing movie and actor edit services.
+
 `browser_thumbnail.c` also owns the shared thumbnail row and its lookup
 and ordering rules. Camera entries sort by thumbnail slot across sources
 and return the content child ID when applied. Chunk browsers sort within

@@ -194,9 +194,9 @@ ON_CID_GEN(cidEaselTransmogrify, &EaselText::FCmdTransmogrify, pvNil)
 ON_CID_GEN(cidEaselFont, &EaselText::FCmdStartPopup, pvNil)
 ON_CID_GEN(cidEaselShape, &EaselText::FCmdStartPopup, pvNil)
 ON_CID_GEN(cidEaselTexture, &EaselText::FCmdStartPopup, pvNil)
-ON_CID_GEN(cidEaselSetFont, &EaselText::FCmdSetFont, pvNil)
-ON_CID_GEN(cidEaselSetShape, &EaselText::FCmdSetShape, pvNil)
-ON_CID_GEN(cidEaselSetColor, &EaselText::FCmdSetColor, pvNil)
+ON_CID_GEN(cidEaselSetFont, &EaselText::FCmdSetStyle, pvNil)
+ON_CID_GEN(cidEaselSetShape, &EaselText::FCmdSetStyle, pvNil)
+ON_CID_GEN(cidEaselSetColor, &EaselText::FCmdSetStyle, pvNil)
 END_CMD_MAP_NIL()
 
 /***************************************************************************
@@ -351,207 +351,6 @@ bool EaselText::FCmdRotate(PCommand pcmd)
     return fTrue;
 }
 
-/***************************************************************************
-    Handle a transmogrify command (pick a random shape, font, and material)
-***************************************************************************/
-bool EaselText::FCmdTransmogrify(PCommand pcmd)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-
-    LegacyLong tdts;
-    ChunkIdentification cki;
-    long ithd;
-    ThumbnailDescriptor thd{};
-    TAG tagTdf;
-    TAG tagMtrl;
-
-    vpappb->BeginLongOp();
-
-    // Pick a random shape
-    tdts = _psflTdts->LwNext(tdtsLim);
-
-    // Pick a random font
-    if (pvNil == _pbclTdf)
-    {
-        cki.ctg = kctgTfth;
-        cki.cno = cnoNil;
-        _pbclTdf = BrowserContentList::PbclNew(pvNil, &cki, ctgNil, pvNil, fTrue);
-    }
-    if (_pbclTdf != pvNil && _pbclTdf->IthdMac() != 0)
-    {
-        ithd = _psflTdf->LwNext(_pbclTdf->IthdMac());
-        _pbclTdf->GetThd(ithd, &thd);
-        TagFromCore(&tagTdf, thd.tag);
-        if (vptagm->FCacheTagToHD(&tagTdf))
-        {
-            // Failure here is harmless
-            _pape->FChangeTdt(pvNil, tdts, &tagTdf);
-        }
-    }
-
-    // Pick a random material
-    if (pvNil == _pbclMtrl)
-    {
-        cki.ctg = kctgMtth;
-        cki.cno = cnoNil;
-        _pbclMtrl = BrowserContentList::PbclNew(pvNil, &cki, ctgNil, pvNil, fTrue);
-    }
-    if (_pbclMtrl != pvNil && _pbclMtrl->IthdMac() != 0)
-    {
-        ithd = _psflMtrl->LwNext(_pbclMtrl->IthdMac());
-        _pbclMtrl->GetThd(ithd, &thd);
-        TagFromCore(&tagMtrl, thd.tag);
-        if (vptagm->FCacheTagToHD(&tagMtrl))
-        {
-            // Failure here is harmless
-            _pape->FSetTdtMtrl(&tagMtrl);
-        }
-    }
-
-    vpappb->EndLongOp();
-
-    return fTrue;
-}
-
-/***************************************************************************
-    Start a popup
-***************************************************************************/
-bool EaselText::FCmdStartPopup(PCommand pcmd)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-
-    ChunkIdentification ckiGPar;
-    long kid;
-    long ithumSelect = ivNil;
-    long sidSelect = vpapp->SidProduct();
-    long cidSelect;
-    TAG tagTdf;
-    LegacyLong tdts;
-    ChunkNumber cnoSelect;
-
-    ckiGPar.cno = cnoNil;
-
-    switch (pcmd->cid)
-    {
-    case cidEaselFont:
-        ckiGPar.ctg = kctgTfth;
-        kid = kidSpltsFont;
-        _pape->GetTdtInfo(pvNil, pvNil, &tagTdf);
-        ithumSelect = tagTdf.cno;
-        sidSelect = tagTdf.sid;
-        cidSelect = cidEaselSetFont;
-        break;
-
-    case cidEaselShape:
-        ckiGPar.ctg = kctgTsth;
-        kid = kidSpltsShape;
-        _pape->GetTdtInfo(pvNil, &tdts, pvNil);
-        ithumSelect = tdts;
-        cidSelect = cidEaselSetShape;
-        break;
-
-    case cidEaselTexture:
-        ckiGPar.ctg = kctgMtth;
-        if (_pape->FGetTdtMtrlCno(&cnoSelect))
-            ithumSelect = cnoSelect;
-        else
-            ithumSelect = ivNil;
-        kid = kidSpltsColor;
-        cidSelect = cidEaselSetColor;
-        break;
-
-    default:
-        Bug("Invalid cid for EaselText::FCmdStartPopup");
-        break;
-    }
-
-    MenuPopup::PmpNew(kidSpltBackground, kid, _prca, pcmd, kbwsCnoRoot, ithumSelect, sidSelect, ckiGPar, ctgNil, this,
-               cidSelect, fTrue);
-
-    return fTrue;
-}
-
-/***************************************************************************
-    Handle a command to change the font
-***************************************************************************/
-bool EaselText::FCmdSetFont(PCommand pcmd)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-
-    TAG tagTdfOld;
-    TAG tagTdfNew;
-
-    tagTdfNew.sid = pcmd->rglw[1];
-    tagTdfNew.cache = pvNil;
-    tagTdfNew.ctg = kctgTdf;
-    tagTdfNew.cno = pcmd->rglw[0];
-
-    _pape->GetTdtInfo(pvNil, pvNil, &tagTdfOld);
-    if (fcmpEq == vptagm->FcmpCompareTags(&tagTdfOld, &tagTdfNew))
-        return fTrue; // nothing to do
-
-    // If FChangeTdt fails, someone will report the error
-    if (vptagm->FCacheTagToHD(&tagTdfNew))
-        _pape->FChangeTdt(pvNil, tdtsNil, &tagTdfNew);
-
-    return fTrue;
-}
-
-/***************************************************************************
-    Handle a command to change the shape
-***************************************************************************/
-bool EaselText::FCmdSetShape(PCommand pcmd)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-
-    LegacyLong tdtsOld;
-    LegacyLong tdtsNew = pcmd->rglw[0];
-
-    _pape->GetTdtInfo(pvNil, &tdtsOld, pvNil);
-    // If FChangeTdt fails, someone will report the error
-    if (tdtsOld != tdtsNew)
-        _pape->FChangeTdt(pvNil, tdtsNew, pvNil);
-
-    return fTrue;
-}
-
-/***************************************************************************
-    Handle a command to change the color
-***************************************************************************/
-bool EaselText::FCmdSetColor(PCommand pcmd)
-{
-    AssertThis(0);
-    AssertVarMem(pcmd);
-
-    TAG tagTdfNew;
-
-    tagTdfNew.sid = pcmd->rglw[1];
-    tagTdfNew.cache = pvNil;
-    tagTdfNew.ctg = kctgMtrl;
-    tagTdfNew.cno = pcmd->rglw[0];
-
-    // If FSetTdtMtrl fails, someone will report the error
-    if (vptagm->FCacheTagToHD(&tagTdfNew))
-        _pape->FSetTdtMtrl(&tagTdfNew);
-
-    return fTrue;
-}
-
-/***************************************************************************
-    Update the ActorPreviewEntity when the text of the SpletterNameEditor changed
-***************************************************************************/
-bool EaselText::FTextChanged(PString pstnNew)
-{
-    AssertBaseThis(0); // we may still be setting up the EaselText
-    AssertPo(pstnNew, 0);
-
-    return _pape->FChangeTdt(pstnNew, tdtsNil, pvNil);
-}
-
 static MMActorCostumeBatch PreviewCostumes(ActorPreviewEntity *preview)
 {
     return {preview, MMI32(preview->Cbset()), [](void *p, MMI32 set, MMActorCostumeChange *change) -> int {
@@ -565,93 +364,281 @@ static MMActorCostumeBatch PreviewCostumes(ActorPreviewEntity *preview)
     }};
 }
 
-/***************************************************************************
-    Make the changes to pactr
-***************************************************************************/
+namespace
+{
+struct StudioTextPicker
+{
+    long open, apply, control;
+};
+
+constexpr StudioTextPicker textPickers[] = {
+    {cidEaselFont, cidEaselSetFont, kidSpltsFont},
+    {cidEaselShape, cidEaselSetShape, kidSpltsShape},
+    {cidEaselTexture, cidEaselSetColor, kidSpltsColor},
+};
+
+MMStudioTextChoice TextChoice(long command)
+{
+    for (unsigned slot = 0; slot < sizeof(textPickers) / sizeof(textPickers[0]); ++slot)
+        if (textPickers[slot].open == command || textPickers[slot].apply == command)
+            return static_cast<MMStudioTextChoice>(slot);
+    Bug("Invalid 3D text choice");
+    return MM_STUDIO_TEXT_PICK_NO_CHOICE;
+}
+} // namespace
+
+struct EaselText::TextHost : DocumentStorageHost
+{
+    EaselText &easel;
+    PCommand command;
+    const MMStudioTextPreviewServices preview = {
+        this, &TagManager::CoreServices(), Read, MaterialNumber, Popup, Cache, Change, Material,
+        Busy, Catalog, Draw, Asset};
+    const MMStudioTextEditServices edit = {this, &TagManager::CoreServices(), Edit};
+
+    explicit TextHost(EaselText &easel, PCommand command = nullptr)
+        : DocumentStorageHost(nullptr), easel(easel), command(command) {}
+
+    static int Read(void *context, MMStudioTextStyle *output)
+    {
+        auto &host = *static_cast<TextHost *>(context);
+        return host.Guard([&] { *output = host.easel._pape->TextStyle(); return 1; });
+    }
+
+    static int MaterialNumber(void *context, MMU32 *number)
+    {
+        auto &host = *static_cast<TextHost *>(context);
+        return host.Guard([&] {
+            ChunkNumber material;
+            if (!host.easel._pape->FGetTdtMtrlCno(&material))
+                return 0;
+            *number = material;
+            return 1;
+        });
+    }
+
+    static int Popup(void *context, MMStudioTextChoice choice, MMU32 thumbnailType, MMI32 source, MMI32 selection)
+    {
+        auto &host = *static_cast<TextHost *>(context);
+        return host.Guard([&] {
+            const auto &picker = textPickers[choice];
+            const ChunkIdentification catalog{thumbnailType, cnoNil};
+            MenuPopup::PmpNew(kidSpltBackground, picker.control, host.easel._prca, host.command, kbwsCnoRoot,
+                              selection, source, catalog, ctgNil, &host.easel, picker.apply, fTrue);
+            return 1;
+        });
+    }
+
+    static int Cache(void *context, const MMTag *asset)
+    {
+        return static_cast<TextHost *>(context)->Guard([&] {
+            TAG tag;
+            TagFromCore(&tag, *asset);
+            return int(vptagm->FCacheTagToHD(&tag));
+        });
+    }
+
+    static int Change(void *context, const MMStringValue *text, MMI32 shape, const MMTag *font)
+    {
+        auto &host = *static_cast<TextHost *>(context);
+        return host.Guard([&] {
+            String name;
+            TAG tag;
+            if (text)
+                name.SetSt(static_cast<PPascalString>(text->buffer));
+            if (font)
+                TagFromCore(&tag, *font);
+            return int(host.easel._pape->FChangeTdt(text ? &name : nullptr, shape, font ? &tag : nullptr));
+        });
+    }
+
+    static int Material(void *context, const MMTag *asset)
+    {
+        auto &host = *static_cast<TextHost *>(context);
+        return host.Guard([&] {
+            TAG tag;
+            TagFromCore(&tag, *asset);
+            return int(host.easel._pape->FSetTdtMtrl(&tag));
+        });
+    }
+
+    static int Busy(void *context, int busy)
+    {
+        auto &host = *static_cast<TextHost *>(context);
+        const auto firstException = host.exception;
+        const int status = host.Guard([&] {
+            if (busy)
+                vpappb->BeginLongOp();
+            else
+                vpappb->EndLongOp();
+            return 1;
+        });
+        if (firstException)
+            host.exception = firstException;
+        return status;
+    }
+
+    static int Catalog(void *context, MMStudioTextChoice choice, MMU32 thumbnailType, MMI32 *count)
+    {
+        auto &host = *static_cast<TextHost *>(context);
+        return host.Guard([&] {
+            auto &catalog = choice == MM_STUDIO_TEXT_PICK_FONT ? host.easel._pbclTdf : host.easel._pbclMtrl;
+            if (!catalog)
+            {
+                ChunkIdentification cki{thumbnailType, cnoNil};
+                catalog = BrowserContentList::PbclNew(pvNil, &cki, ctgNil, pvNil, fTrue);
+            }
+            *count = catalog ? catalog->IthdMac() : 0;
+            return 1;
+        });
+    }
+
+    static int Draw(void *context, MMStudioTextChoice choice, MMI32 count, MMI32 *index)
+    {
+        auto &host = *static_cast<TextHost *>(context);
+        return host.Guard([&] {
+            const auto &easel = host.easel;
+            PShuffler decks[] = {easel._psflTdf, easel._psflTdts, easel._psflMtrl};
+            *index = decks[choice]->LwNext(count);
+            return 1;
+        });
+    }
+
+    static int Asset(void *context, MMStudioTextChoice choice, MMI32 index, MMTag *tag)
+    {
+        auto &host = *static_cast<TextHost *>(context);
+        return host.Guard([&] {
+            const auto &easel = host.easel;
+            ThumbnailDescriptor thumbnail{};
+            (choice == MM_STUDIO_TEXT_PICK_FONT ? easel._pbclTdf : easel._pbclMtrl)->GetThd(index, &thumbnail);
+            *tag = thumbnail.tag;
+            return 1;
+        });
+    }
+
+    static int Edit(void *context, MMStudioTextEditEffect effect, MMStudioTextEditRequest *request)
+    {
+        auto &host = *static_cast<TextHost *>(context);
+        return host.Guard([&] { return host.Apply(effect, *request); });
+    }
+
+    int Apply(MMStudioTextEditEffect effect, MMStudioTextEditRequest &request)
+    {
+        auto actor = static_cast<PActor>(request.actor);
+        switch (effect)
+        {
+        case MM_STUDIO_TEXT_READ_ACTOR:
+        {
+            const auto text = actor->Ptmpl();
+            const auto descriptor = mm_template_owner_descriptor(text);
+            request.original = {mm_template_owner_name(text), descriptor->font, descriptor->shape};
+            return 1;
+        }
+        case MM_STUDIO_TEXT_READ_PREVIEW:
+            request.draft = easel._pape->TextStyle();
+            return 1;
+        case MM_STUDIO_TEXT_INSERT:
+        case MM_STUDIO_TEXT_REPLACE:
+        {
+            String name;
+            TAG font;
+            name.SetSt(static_cast<PPascalString>(request.draft.name.buffer));
+            TagFromCore(&font, request.draft.font);
+            if (effect == MM_STUDIO_TEXT_REPLACE)
+            {
+                const auto costumes = PreviewCostumes(easel._pape);
+                return easel._pmvie->FChangeActrTdt(actor, &name, request.draft.shape, &font, &costumes);
+            }
+            if (!easel._pmvie->FInsTdt(&name, request.draft.shape, &font))
+                return 0;
+            request.actor = easel._pactr = easel._pmvie->Pscen()->PactrSelected();
+            return request.actor != nullptr;
+        }
+        case MM_STUDIO_TEXT_COUNT_COSTUMES:
+            request.costumes = easel._pape->Cbset();
+            return 1;
+        case MM_STUDIO_TEXT_SET_COSTUME:
+        {
+            tribool material;
+            long costume;
+            TAG tag;
+            const auto set = request.body_set;
+            if (!easel._pape->FGetMaterial(set, &material, &costume, &tag))
+                return 1;
+            return actor->FSetCostumeCore(set, &tag, costume, (tribool)!material);
+        }
+        case MM_STUDIO_TEXT_PLACE:
+            easel._pmvie->PmvuCur()->StartPlaceActor();
+            return 1;
+        case MM_STUDIO_TEXT_COSTUMES_ONLY:
+            return actor->FSetCostumes(PreviewCostumes(easel._pape), nullptr, nullptr);
+        case MM_STUDIO_TEXT_CLOSING:
+            vpcex->EnqueueCid(cidEaselClosing, pvNil, pvNil, request.accepted);
+            return 1;
+        case MM_STUDIO_TEXT_SELECT:
+        {
+            const auto scene = easel._pmvie->Pscen();
+            if (scene->PactrFromArid(actor->Arid()) == actor)
+                scene->SelectActr(actor);
+            return 1;
+        }
+        case MM_STUDIO_TEXT_EDIT_ERROR:
+            PushErc(actor ? ercSoc3DWordChange : ercSoc3DWordCreate);
+            return 1;
+        }
+        return 0;
+    }
+};
+
+bool EaselText::FCmdTransmogrify(PCommand pcmd)
+{
+    AssertThis(0);
+    AssertVarMem(pcmd);
+    TextHost host(*this);
+    mm_studio_text_shuffle(&host.preview);
+    host.Rethrow();
+    return fTrue;
+}
+
+bool EaselText::FCmdStartPopup(PCommand pcmd)
+{
+    AssertThis(0);
+    AssertVarMem(pcmd);
+    TextHost host(*this, pcmd);
+    mm_studio_text_popup(TextChoice(pcmd->cid), vpapp->SidProduct(), &host.preview);
+    host.Rethrow();
+    return fTrue;
+}
+
+bool EaselText::FCmdSetStyle(PCommand pcmd)
+{
+    AssertThis(0);
+    AssertVarMem(pcmd);
+    TextHost host(*this);
+    mm_studio_text_choose(TextChoice(pcmd->cid), static_cast<MMU32>(pcmd->rglw[0]), pcmd->rglw[1], &host.preview);
+    host.Rethrow();
+    return fTrue;
+}
+
+bool EaselText::FTextChanged(PString pstnNew)
+{
+    AssertBaseThis(0);
+    AssertPo(pstnNew, 0);
+    TextHost host(*this);
+    const MMStringValue name = {pstnNew->Pst(), sizeof(achar)};
+    const int status = mm_studio_text_rename(&name, &host.preview);
+    host.Rethrow();
+    return status > 0;
+}
+
 bool EaselText::_FAcceptChanges(bool *pfDismissEasel)
 {
     AssertThis(0);
     AssertVarMem(pfDismissEasel);
-
-    long ich;
-    bool fNonSpaceFound = fFalse;
-    PThreeDText ptdtOld;
-    String stnOld;
-    LegacyLong tdtsOld;
-    TAG tagTdfOld;
-    String stnNew;
-    LegacyLong tdtsNew;
-    TAG tagTdfNew;
-    long cbset;
-    long ibset;
-    tribool fMtrl;
-    long cmid;
-    TAG tagMtrl;
-
-    if (pvNil == _pactr) // new ThreeDText
-    {
-        _pape->GetTdtInfo(&stnNew, &tdtsNew, &tagTdfNew);
-        for (ich = 0; ich < stnNew.Cch(); ich++)
-        {
-            if (stnNew.Psz()[ich] != ChLit(' '))
-            {
-                fNonSpaceFound = fTrue;
-                break;
-            }
-        }
-        if (!fNonSpaceFound)
-        {
-            // user deleted all text, so treat like a cancel
-            vpcex->EnqueueCid(cidEaselClosing, pvNil, pvNil, fFalse);
-            return fTrue;
-        }
-        if (!_pmvie->FInsTdt(&stnNew, tdtsNew, &tagTdfNew))
-            goto LFail;
-        _pactr = _pmvie->Pscen()->PactrSelected();
-
-        cbset = _pape->Cbset();
-        // Now apply costume changes
-        for (ibset = 0; ibset < cbset; ibset++)
-        {
-            if (_pape->FGetMaterial(ibset, &fMtrl, &cmid, &tagMtrl))
-            {
-                if (!_pactr->FSetCostumeCore(ibset, &tagMtrl, cmid, (tribool)!fMtrl))
-                    goto LFail;
-            }
-        }
-        _pmvie->PmvuCur()->StartPlaceActor();
-    }
-    else
-    {
-        ptdtOld = (PThreeDText)_pactr->Ptmpl();
-
-        stnOld.SetSt(static_cast<PPascalString>(mm_template_owner_name(ptdtOld).buffer));
-        const auto descriptor = mm_template_owner_descriptor(ptdtOld);
-        tdtsOld = descriptor->shape;
-        TagFromCore(&tagTdfOld, descriptor->font);
-        _pape->GetTdtInfo(&stnNew, &tdtsNew, &tagTdfNew);
-        if (stnOld.FEqual(&stnNew) && tdtsOld == tdtsNew && fcmpEq == TagManager::FcmpCompareTags(&tagTdfOld, &tagTdfNew))
-        {
-            if (!_pactr->FSetCostumes(PreviewCostumes(_pape), nullptr, nullptr))
-                goto LFail;
-        }
-        else
-        {
-            const auto costumes = PreviewCostumes(_pape);
-            if (!_pmvie->FChangeActrTdt(_pactr, &stnNew, tdtsNew, &tagTdfNew, &costumes))
-                goto LFail;
-        }
-    }
-    vpcex->EnqueueCid(cidEaselClosing, pvNil, pvNil, fTrue);
-    if (_pmvie->Pscen()->PactrFromArid(_pactr->Arid()) == _pactr)
-        _pmvie->Pscen()->SelectActr(_pactr);
-    return fTrue;
-LFail:
-    if (_pactr != pvNil)
-        PushErc(ercSoc3DWordChange);
-    else
-        PushErc(ercSoc3DWordCreate);
-    return fFalse;
+    TextHost host(*this);
+    const int status = mm_studio_text_accept(_pactr, &host.edit);
+    host.Rethrow();
+    return status > 0;
 }
 
 #ifdef DEBUG

@@ -20,6 +20,7 @@
 #include "mm/studio_navigation.h"
 #include "mm/studio_recorder.h"
 #include "mm/studio_splot.h"
+#include "mm/studio_text_easel.h"
 #include "mm/studio_theater.h"
 #include "mm/template_create.h"
 #include "mm/text_resource.h"
@@ -7105,6 +7106,200 @@ static int studio_recorder(void)
     return 0;
 }
 
+typedef struct TextEaselProbe
+{
+    char log[40], fail;
+    size_t length;
+    MMStudioTextStyle original, draft;
+    MMTag tag;
+    MMU32 thumbnail;
+    MMI32 selection, source, shape;
+    int accepted, changed_actor, failure;
+} TextEaselProbe;
+
+static int text_easel_event(TextEaselProbe *probe, char event)
+{
+    if (probe->length + 1 == sizeof(probe->log))
+        return -2;
+    probe->log[probe->length++] = event;
+    probe->log[probe->length] = '\0';
+    return event == probe->fail ? probe->failure : 1;
+}
+
+static void text_easel_clear(TextEaselProbe *probe)
+{
+    probe->length = 0;
+    probe->log[0] = '\0';
+    probe->fail = '\0';
+}
+
+static int text_easel_read(void *context, MMStudioTextStyle *style)
+{
+    TextEaselProbe *probe = context;
+    *style = probe->draft;
+    return text_easel_event(probe, 'r');
+}
+
+static int text_easel_material_number(void *context, MMU32 *number)
+{
+    *number = 86;
+    return text_easel_event(context, 'u');
+}
+
+static int text_easel_popup(void *context, MMStudioTextChoice choice, MMU32 thumbnail, MMI32 source, MMI32 selection)
+{
+    TextEaselProbe *probe = context;
+    probe->thumbnail = thumbnail;
+    probe->source = source;
+    probe->selection = selection;
+    return text_easel_event(probe, "012"[choice]);
+}
+
+static int text_easel_cache(void *context, const MMTag *tag)
+{
+    TextEaselProbe *probe = context;
+    probe->tag = *tag;
+    return text_easel_event(probe, tag->type == 0x54444620UL ? 'f' : 'm');
+}
+
+static int text_easel_change(void *context, const MMStringValue *name, MMI32 shape, const MMTag *font)
+{
+    TextEaselProbe *probe = context;
+    probe->shape = shape;
+    if (font)
+        probe->tag = *font;
+    return text_easel_event(probe, name ? 'n' : 'c');
+}
+
+static int text_easel_material(void *context, const MMTag *tag)
+{
+    TextEaselProbe *probe = context;
+    probe->tag = *tag;
+    return text_easel_event(probe, 's');
+}
+
+static int text_easel_busy(void *context, int busy)
+{
+    return text_easel_event(context, busy ? '+' : '-');
+}
+
+static int text_easel_catalog(void *context, MMStudioTextChoice choice, MMU32 thumbnail, MMI32 *count)
+{
+    TextEaselProbe *probe = context;
+    probe->thumbnail = thumbnail;
+    *count = 3;
+    return text_easel_event(probe, "FSX"[choice]);
+}
+
+static int text_easel_draw(void *context, MMStudioTextChoice choice, MMI32 count, MMI32 *index)
+{
+    *index = count - 1;
+    return text_easel_event(context, "abc"[choice]);
+}
+
+static int text_easel_asset(void *context, MMStudioTextChoice choice, MMI32 index, MMTag *tag)
+{
+    tag->sid = 2;
+    tag->cache = NULL;
+    tag->type = choice == MM_STUDIO_TEXT_PICK_FONT ? 0x54444620UL : 0x4d54524cUL;
+    tag->number = 200 + index;
+    return text_easel_event(context, "xyz"[choice]);
+}
+
+static int text_easel_edit(void *context, MMStudioTextEditEffect effect, MMStudioTextEditRequest *request)
+{
+    TextEaselProbe *probe = context;
+    int status = text_easel_event(probe, "ABCDEFGHIJK"[effect]);
+    if (status <= 0)
+        return status;
+    switch (effect)
+    {
+    case MM_STUDIO_TEXT_READ_ACTOR: request->original = probe->original; break;
+    case MM_STUDIO_TEXT_READ_PREVIEW: request->draft = probe->draft; break;
+    case MM_STUDIO_TEXT_INSERT: request->actor = probe; break;
+    case MM_STUDIO_TEXT_COUNT_COSTUMES: request->costumes = 2; break;
+    case MM_STUDIO_TEXT_CLOSING: probe->accepted = request->accepted; break;
+    case MM_STUDIO_TEXT_EDIT_ERROR: probe->changed_actor = request->actor != NULL; break;
+    default: break;
+    }
+    return status;
+}
+
+static int studio_text_easel(void)
+{
+    unsigned char text[257] = {2, '3', 'D'};
+    unsigned short wide[257] = {2, ' ', ' '};
+    TextEaselProbe probe = {0};
+    MMStudioTextPreviewServices preview = {
+        NULL, NULL, text_easel_read, text_easel_material_number, text_easel_popup,
+        text_easel_cache, text_easel_change, text_easel_material, text_easel_busy,
+        text_easel_catalog, text_easel_draw, text_easel_asset};
+    MMStudioTextEditServices edit = {NULL, NULL, text_easel_edit};
+    preview.context = edit.context = &probe;
+    preview.tags = edit.tags = mm_tag_local_cache_services();
+    probe.draft.name.unit = 1;
+    probe.draft.name.buffer = text;
+    probe.draft.shape = 4;
+    probe.draft.font.sid = 3;
+    probe.draft.font.type = 0x54444620UL;
+    probe.draft.font.number = 76;
+    probe.original = probe.draft;
+
+    CHECK(mm_studio_text_popup(MM_STUDIO_TEXT_PICK_FONT, 2, &preview) == 1 && !strcmp(probe.log, "r0"));
+    CHECK(probe.thumbnail == 0x54465448UL && probe.source == 3 && probe.selection == 76);
+    text_easel_clear(&probe);
+    CHECK(mm_studio_text_popup(MM_STUDIO_TEXT_PICK_SHAPE, 2, &preview) == 1 && !strcmp(probe.log, "r1"));
+    CHECK(probe.thumbnail == 0x54535448UL && probe.source == 2 && probe.selection == 4);
+    text_easel_clear(&probe);
+    probe.fail = 'u';
+    CHECK(mm_studio_text_popup(MM_STUDIO_TEXT_PICK_MATERIAL, 2, &preview) == 1 && !strcmp(probe.log, "u2"));
+    CHECK(probe.thumbnail == 0x4d545448UL && probe.source == 2 && probe.selection == -1);
+
+    text_easel_clear(&probe);
+    CHECK(mm_studio_text_choose(MM_STUDIO_TEXT_PICK_FONT, 76, 3, &preview) == 1 && !strcmp(probe.log, "r"));
+    text_easel_clear(&probe);
+    CHECK(mm_studio_text_choose(MM_STUDIO_TEXT_PICK_FONT, 76, 2, &preview) == 1 && !strcmp(probe.log, "rfc"));
+    CHECK(probe.tag.sid == 2 && probe.shape == -1);
+    text_easel_clear(&probe);
+    CHECK(mm_studio_text_choose(MM_STUDIO_TEXT_PICK_SHAPE, 4, 2, &preview) == 1 && !strcmp(probe.log, "r"));
+    text_easel_clear(&probe);
+    CHECK(mm_studio_text_choose(MM_STUDIO_TEXT_PICK_SHAPE, 5, 2, &preview) == 1 && !strcmp(probe.log, "rc"));
+    CHECK(probe.shape == 5);
+    text_easel_clear(&probe);
+    CHECK(mm_studio_text_rename(&probe.draft.name, &preview) == 1 && !strcmp(probe.log, "n") && probe.shape == -1);
+
+    text_easel_clear(&probe);
+    CHECK(mm_studio_text_shuffle(&preview) == 1 && !strcmp(probe.log, "+bFaxfcXczms-"));
+    CHECK(probe.shape == 9 && probe.tag.number == 202);
+    text_easel_clear(&probe);
+    probe.fail = 'f';
+    CHECK(mm_studio_text_shuffle(&preview) == 1 && !strcmp(probe.log, "+bFaxfXczms-"));
+    text_easel_clear(&probe);
+    probe.fail = 'f';
+    probe.failure = -2;
+    CHECK(mm_studio_text_shuffle(&preview) == -2 && !strcmp(probe.log, "+bFaxf-"));
+
+    text_easel_clear(&probe);
+    CHECK(mm_studio_text_accept(NULL, &edit) == 1 && !strcmp(probe.log, "BCDEEFIJ") && probe.accepted);
+    text_easel_clear(&probe);
+    probe.fail = 'E';
+    probe.failure = 0;
+    CHECK(mm_studio_text_accept(NULL, &edit) == 0 && !strcmp(probe.log, "BCDEK") && probe.changed_actor);
+    text_easel_clear(&probe);
+    CHECK(mm_studio_text_accept(&probe, &edit) == 1 && !strcmp(probe.log, "ABGIJ") && probe.accepted);
+    text_easel_clear(&probe);
+    ++probe.draft.font.sid;
+    CHECK(mm_studio_text_accept(&probe, &edit) == 1 && !strcmp(probe.log, "ABHIJ") && probe.accepted);
+    text_easel_clear(&probe);
+    probe.draft.name.buffer = wide;
+    probe.draft.name.unit = 2;
+    CHECK(mm_studio_text_accept(NULL, &edit) == 1 && !strcmp(probe.log, "BI") && !probe.accepted);
+    text_easel_clear(&probe);
+    wide[2] = 0x100;
+    CHECK(mm_studio_text_accept(NULL, &edit) == 1 && !strcmp(probe.log, "BCDEEFIJ") && probe.accepted);
+    return 0;
+}
+
 int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
@@ -7124,7 +7319,7 @@ int main(void)
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||
-        costume_batch() || studio_listener() || studio_recorder() || listener_actor_edits() || actor_drag() ||
+        costume_batch() || studio_listener() || studio_recorder() || studio_text_easel() || listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())
         return 1;
     puts("Movie actor/scene edits, placement, sound defaults, clipboard and undo control passed");

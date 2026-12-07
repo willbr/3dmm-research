@@ -35328,3 +35328,28 @@ Twenty-six portable checks and fourteen Classic checks passed. Portable
 template construction failure. Marcus rebuilt, relaunched, and passed
 playback. V3dmm passed nine checks and reproduced six VMM files byte for
 byte.
+
+## C89 Studio 3D text easel (7 December 2026)
+
+The C89 fixture checks popup selection, shuffle order, busy cursor
+cleanup, blank creation, and the costume-only and text replacement
+paths, including blank detection on two-byte counted names.
+
+Live SDL discarded a blank creation and a shuffled preview, then
+created text with a chosen font, shape, and material. It exercised a
+material-only edit and a text and shape replacement, including undo,
+redo, and reopening. All seven sampled views and the saved movie
+matched the pre-change build byte for byte. Classic matched all four
+sampled views through creation, styling, rotation, and placement.
+
+In suite `20261207T005407Z-22f923c8`, SDL and Marcus matched all eight
+retail seek canvases and the authored playback frame sequence. All
+captures were silent. Six SDL frame timestamps exceeded the 25 ms
+tolerance in both the current capture and the pre-change SDL capture
+`20261207T005457Z-3fd8f610`. Marcus sound-request observation and marker
+timing and both ports' continuous image alignment remained inconclusive.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Twenty-seven portable checks and fourteen Classic checks passed. Marcus
+rebuilt, relaunched, and passed playback. V3dmm passed nine checks and
+reproduced six VMM files byte for byte.

@@ -14,6 +14,8 @@
 #ifndef APE_H
 #define APE_H
 
+#include "mm/studio_text_easel.h"
+
 // ActorPreviewEntity tool types
 enum
 {
@@ -102,7 +104,7 @@ class ActorPreviewEntity : public ActorPreviewEntity_PAR
     bool FSetTdtMtrl(PTAG ptagMtrl);
     bool FGetTdtMtrlCno(ChunkNumber *pcno);
 
-    void GetTdtInfo(PString pstn, LegacyLong *ptdts, PTAG ptagTdf);
+    MMStudioTextStyle TextStyle();
     long Anid(void)
     {
         return _anid;

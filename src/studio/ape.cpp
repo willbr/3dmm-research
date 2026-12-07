@@ -681,21 +681,12 @@ bool ActorPreviewEntity::FGetTdtMtrlCno(ChunkNumber *pcno)
 /***************************************************************************
     Return info about the ThreeDText
 ***************************************************************************/
-void ActorPreviewEntity::GetTdtInfo(PString pstn, LegacyLong *ptdts, PTAG ptagTdf)
+MMStudioTextStyle ActorPreviewEntity::TextStyle()
 {
     AssertThis(0);
-    Assert(mm_template_owner_has_flag(_ptmpl, MM_TEMPLATE_TEXT), "GetTdtInfo is only for ThreeDTexts");
-    AssertNilOrVarMem(pstn);
-    AssertNilOrVarMem(ptdts);
-    AssertNilOrVarMem(ptagTdf);
-
+    Assert(mm_template_owner_has_flag(_ptmpl, MM_TEMPLATE_TEXT), "TextStyle is only for ThreeDTexts");
     const auto descriptor = mm_template_owner_descriptor(_ptmpl);
-    if (pstn)
-        pstn->SetSt(static_cast<PPascalString>(mm_template_owner_name(_ptmpl).buffer));
-    if (ptdts)
-        *ptdts = descriptor->shape;
-    if (ptagTdf)
-        TagFromCore(ptagTdf, descriptor->font);
+    return {mm_template_owner_name(_ptmpl), descriptor->font, descriptor->shape};
 }
 
 /***************************************************************************

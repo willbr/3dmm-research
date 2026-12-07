@@ -3769,7 +3769,11 @@ passes all volume changes and removals to the shared movie edit batch.
 C89 now runs Studio's sound recording and preview controls, advances the
 duration meter, and imports the named take into the movie. It closes the
 WAVE reader and removes the temporary file after an import attempt.
-Next, move the 3D text easel's preview controls and Accept sequence into C89.
+C89 now selects 3D text preview styles, sequences random style choices,
+and decides how Accept applies the draft to the movie. A blank new draft
+cancels, material-only edits use the costume batch, and text changes use
+the shared movie text edit path.
+Next, move the actor costume easel and shared preview rotation into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
