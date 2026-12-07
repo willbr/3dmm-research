@@ -36700,3 +36700,25 @@ relaunched. All 22 saved native movies and the UTF-8 preview archive were
 byte-identical. Three Marcus VMM exports matched after mapping generated
 names and chunk numbers. SDL's V3dmm workflow passed all nine checks and
 reproduced six VMM bundles byte for byte.
+
+## C89 Marcus playback service ownership (7 December 2026)
+
+A headless before-and-after probe opened a native movie and a ZIP with a
+bundled font, then reopened the native movie after rejecting a missing path.
+The installed and bundled Arial samples matched in dimensions and pixel
+checksums. MIDI entered once per successful open, and the counter started
+fresh when a second player was created. The playback test checks that
+reopening the native movie restores its original font sample width.
+
+Suite `20261207T135610Z-449913da` completed all 48 runs. All eight Marcus
+playback traces matched their previous authored frame and presentation state
+sequences. All 251 Marcus seek canvases and 144 retail comparison verdicts
+matched the preceding suite. Both ports retained their existing mixed PCM
+differences from retail on the edited sound fixture.
+
+All 56 selected checks passed. The service owner compiled in strict C89 for
+Windows x86, Windows x64 and Linux x64. Marcus rebuilt and relaunched.
+All 22 saved native movies and the UTF-8 preview archive were byte-identical.
+Three Marcus VMM exports matched after mapping generated names and chunk
+numbers. SDL's V3dmm workflow passed all nine checks and reproduced six VMM
+bundles byte for byte.

@@ -5,7 +5,7 @@ foreach(directory IN LISTS SDL_INCLUDES CIMGUI_INCLUDES)
   list(APPEND includes -isystem "${directory}")
 endforeach()
 execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
-  -DIMGUI_ENABLE_FREETYPE -DIMGUI_ENABLE_STB_TRUETYPE
+  -DIMGUI_ENABLE_FREETYPE -DIMGUI_ENABLE_STB_TRUETYPE "-DMARCUS_MIDI_BANK=\"unused.sf2\""
   -Werror=declaration-after-statement -Wall -Wextra -fsyntax-only ${includes}
   "-I${SOURCE}/libraries/engine/include" "-I${SOURCE}/libraries/v3dmm/include" "-I${SOURCE}/bren/inc"
   "-I${SOURCE}/libraries/archive/include"
@@ -73,6 +73,7 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/src/marcus/sound_catalog.c"
   "${SOURCE}/src/marcus/playback_audio.c"
   "${SOURCE}/src/marcus/playback_scene.c"
+  "${SOURCE}/src/marcus/playback_services.c"
   "${SOURCE}/src/marcus/caption_sample.c"
   "${SOURCE}/src/marcus/caption_catalog.c"
   "${SOURCE}/src/marcus/caption_playback.c"

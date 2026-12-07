@@ -3965,8 +3965,12 @@ Marcus now installs live caption drafts and composites captions through the
 C89 playback controller. Frame rendering, camera thumbnails, and caption
 coverage in object picking use the same compositor and font host. The
 native bridge translates playback diagnostics to the public error type.
-Next, move playback service setup and teardown into C89, including the SDL
-clock and audio binding and the active caption font host.
+The C89 playback service owner binds the SDL audio device and clock and
+manages the active caption font host and its sample buffer. Preview preserves
+the audio binding when it opens a replacement session. Service teardown
+detaches the binding from the current session before releasing the SDL mixer.
+Next, move the live caption catalogue's scene and range checks and its
+authored or draft archive selection into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

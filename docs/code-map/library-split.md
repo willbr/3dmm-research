@@ -2871,7 +2871,14 @@ The C89 caption playback controller installs owned drafts and composites
 captions using the active font services. Rendering composites before image
 reduction and transition presentation. Camera thumbnails use the same
 compositor, and picking uses its alpha coverage to reject an occluded object.
-The native bridge supplies the font host and reports the returned diagnostics.
+The native bridge reports the returned diagnostics.
+
+The C89 playback service owner provides the SDL clock, SDL movie audio and
+caption font host. Preview carries the audio binding into a replacement
+session. The owner detaches it from the current session before closing the
+mixer. It clears cached caption rasters when the active font catalogue changes.
+The native bridge retains the borrowed font catalogue through replacement
+and teardown.
 
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native

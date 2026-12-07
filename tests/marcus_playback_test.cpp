@@ -2000,6 +2000,7 @@ void BundledFonts(const char *path, const char *resources, const char *content, 
     CHECK(std::vector<byte>(native.rgba, native.rgba + native.pitch * native.height) == expected);
     marcus_frame_previews_destroy(previews);
     CHECK(marcus_open(player, path, resources, content) && Image() == installed);
+    CHECK(sampleWidth() == installedSampleWidth);
     CHECK(std::abs(MovieTime().duration_seconds - installedTime) < 1e-6); // No font scope leaks into the next movie.
     marcus_destroy(player); player = nullptr;
     CHECK(Bytes(zipPath.c_str()) == originalZip);
