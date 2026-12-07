@@ -35607,3 +35607,35 @@ checks and fifteen Classic checks passed, with Classic save/load passing
 on an isolated retry after a template construction failure. Marcus
 rebuilt, relaunched, and passed playback. V3dmm passed nine checks and
 reproduced six VMM files byte for byte.
+
+## C89 Studio graphical thumbnails and Roll Call rows (7 December 2026)
+
+The engine fixture checks translated and centered graphic bounds,
+including odd size differences, project override IDs, and the order of
+layout and rollover updates. It covers an actor row with no references,
+a prop label in UTF-16, a failed graphic, and a failed text control that
+still publishes its rollover label.
+
+SDL matched twenty-nine gallery and Roll Call regions from the pre-change
+build. Classic matched the same regions and three rollover tooltips for
+Alexander, Second Orbit, and Airplane. The checks cover paging, scrolling,
+and a prop roster that mixes a graphic, 3D text, and empty slots. The SDL
+actor and prop placement workflow also matched the pre-change canvases,
+actor state, and saved movie bytes across two scenes and after reopening.
+
+In suite `20261207T030506Z-1bb53cc0`, SDL and Marcus matched all eight
+3D text seek canvases and differed from retail by one pixel in each of
+the two cast canvases. Both matched the authored playback sequences and
+the expected silence. SDL matched the cast movie's frame timing. Six
+3D text timestamps exceeded the 25 ms tolerance. Marcus timing and
+sound-request observation and both ports' continuous image alignment
+remained inconclusive. Pre-change SDL suite `20261207T030649Z-abb0549d`
+produced the same ten seek canvases as both rebuilt ports and the same
+SDL timing results.
+
+The full `engine-c89-syntax` gate passed. The changed C files compiled
+under strict C89 on Windows x86 and x64 and Linux x64. Thirty-six portable
+checks and fifteen Classic checks passed, with both save/load tests
+passing on isolated retries after template construction failures. Marcus
+rebuilt, relaunched, and passed playback. V3dmm passed nine checks and
+reproduced six VMM files byte for byte.

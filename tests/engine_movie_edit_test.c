@@ -10,6 +10,7 @@
 #include "mm/graphics_damage.h"
 #include "mm/graphics_tree.h"
 #include "mm/graphics_transition.h"
+#include "mm/movie_rollcall.h"
 #include "mm/movie_sound.h"
 #include "mm/pixel_raster.h"
 #include "mm/scene_selection.h"
@@ -3206,6 +3207,136 @@ static int studio_browser_text_rows(void)
     page.override_index = MM_STUDIO_BROWSER_NONE;
     id = 70;
     CHECK(!mm_studio_browser_frame_override(&page, -1, &id) && id == 70);
+    return 0;
+}
+
+typedef struct BrowserGraphicProbe
+{
+    char trace[8];
+    int length, centered, generated, vertical, cleared;
+    int create_status, text_status, help_status;
+    long id, help_slot;
+    MMU32 number;
+    unsigned short label[8];
+    MMI32 count;
+    MMPixelRect placed;
+} BrowserGraphicProbe;
+
+static void browser_graphic_event(BrowserGraphicProbe *probe, char event)
+{
+    probe->trace[probe->length++] = event;
+    probe->trace[probe->length] = 0;
+}
+
+static int browser_graphic_create(void *context, MMU32 number, const long *id, MMPixelRect *rect, MMPixelRect *parent)
+{
+    BrowserGraphicProbe *probe = context;
+    MMPixelRect graphic = {4, 6, 25, 27}, frame = {0, 0, 26, 14};
+    browser_graphic_event(probe, 'G');
+    probe->number = number;
+    probe->generated = !id;
+    probe->id = id ? *id : 0;
+    probe->centered = parent != NULL;
+    *rect = graphic;
+    if (parent)
+        *parent = frame;
+    return probe->create_status;
+}
+
+static int browser_graphic_position(void *context, const MMPixelRect *rect)
+{
+    BrowserGraphicProbe *probe = context;
+    browser_graphic_event(probe, 'P');
+    probe->placed = *rect;
+    return 1;
+}
+
+static int browser_rollcall_text(void *context, const long *id, int vertical, const MMStringValue *name)
+{
+    BrowserGraphicProbe *probe = context;
+    browser_graphic_event(probe, 'T');
+    probe->generated = !id;
+    probe->id = id ? *id : 0;
+    probe->vertical = vertical;
+    if (name->unit != 2 || mm_string_value_count(name) != 2 ||
+        ((const unsigned short *)name->buffer)[2] != 0x03a9)
+        return -1;
+    return probe->text_status;
+}
+
+static int browser_rollcall_help(void *context, long slot, const MMStringValue *name)
+{
+    BrowserGraphicProbe *probe = context;
+    browser_graphic_event(probe, 'H');
+    probe->help_slot = slot;
+    probe->cleared = !name;
+    if (name)
+    {
+        probe->count = mm_string_value_count(name);
+        if (name->unit != 2 || probe->count > 8)
+            return -1;
+        memcpy(probe->label, (const unsigned short *)name->buffer + 1, probe->count * sizeof(unsigned short));
+    }
+    return probe->help_status;
+}
+
+static int studio_browser_graphic_rows(void)
+{
+    const unsigned short actor_name[] = {'A'}, prop_name[] = {'P'}, text_name[] = {'T', 0x03a9};
+    BrowserGraphicProbe probe = {0};
+    MMStudioBrowserGraphicServices graphic = {NULL, browser_graphic_create, browser_graphic_position};
+    MMStudioBrowserRollCallServices rollcall = {NULL, NULL, 50, 60, browser_rollcall_text, browser_rollcall_help};
+    MMStudioBrowserState page = {0};
+    MMRollCallTable table;
+    MMRollCallActor row = {0};
+
+    graphic.context = rollcall.context = &probe;
+    rollcall.graphic = &graphic;
+    probe.create_status = probe.help_status = 1;
+    page.first = 4;
+    page.visible = 2;
+    page.override_index = MM_STUDIO_BROWSER_NONE;
+    CHECK(mm_studio_browser_draw_graphic(&page, 33, -3, 4, 0, &graphic) == 1);
+    CHECK(!strcmp(probe.trace, "GP") && probe.generated && !probe.centered && probe.number == 33);
+    CHECK(probe.placed.left == 1 && probe.placed.top == 10 && probe.placed.right == 22 && probe.placed.bottom == 31);
+
+    CHECK(mm_rollcall_table_init(&table, sizeof(row), 2, MM_TEXT_UTF16_LE, 0, NULL) == MM_STORAGE_OK);
+    row.data.actor_id = 1;
+    row.data.template_number = 75;
+    CHECK(mm_rollcall_table_add(&table, actor_name, 1, &row));
+    row.data.actor_id = 2;
+    row.data.browser_flags = MM_MOVIE_PROP;
+    row.data.reference_count = 1;
+    row.data.template_number = 76;
+    CHECK(mm_rollcall_table_add(&table, prop_name, 1, &row));
+    row.data.actor_id = 3;
+    row.data.browser_flags = MM_MOVIE_PROP | MM_MOVIE_TEXT;
+    CHECK(mm_rollcall_table_add(&table, text_name, 2, &row));
+
+    page.override_index = 6;
+    page.override_control = -1;
+    probe.length = 0;
+    CHECK(mm_studio_browser_draw_rollcall(&page, &table, 1, 0, -3, 4, &rollcall) == 1);
+    CHECK(!strcmp(probe.trace, "GPH") && !probe.generated && probe.id == -1 && probe.centered && probe.number == 76);
+    CHECK(probe.placed.left == 3 && probe.placed.top == 7 && probe.placed.right == 26 && probe.placed.bottom == 26);
+    CHECK(probe.help_slot == 62 && probe.count == 1 && probe.label[0] == 'P');
+
+    probe.length = 0;
+    CHECK(mm_studio_browser_draw_rollcall(&page, &table, 1, 1, -3, 4, &rollcall) == 1);
+    CHECK(!strcmp(probe.trace, "TH") && !probe.generated && probe.id == -1 && probe.vertical == MM_FONT_ALIGN_MIDDLE);
+    CHECK(probe.help_slot == 62 && probe.count == 2 && probe.label[0] == 'T' && probe.label[1] == 0x03a9);
+
+    probe.length = 0;
+    probe.create_status = 0;
+    CHECK(mm_studio_browser_draw_rollcall(&page, &table, 1, 0, -3, 4, &rollcall) == 0 && !strcmp(probe.trace, "G"));
+    probe.length = 0;
+    probe.text_status = -2;
+    CHECK(mm_studio_browser_draw_rollcall(&page, &table, 1, 1, -3, 4, &rollcall) == -2 && !strcmp(probe.trace, "T"));
+    probe.length = 0;
+    CHECK(mm_studio_browser_draw_rollcall(&page, &table, 0, 0, -3, 4, &rollcall) == 0 && probe.length == 0);
+    CHECK(mm_studio_browser_clear_rollcall_help(3, 0, &rollcall) == 1 && !strcmp(probe.trace, "H"));
+    CHECK(probe.cleared && probe.help_slot == 53);
+    CHECK(mm_rollcall_table_dispose(&table) == MM_STORAGE_OK);
     return 0;
 }
 
@@ -8263,7 +8394,7 @@ int main(void)
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
-        studio_browser_navigation() || studio_browser_text_rows() || studio_browser_lifecycle() ||
+        studio_browser_navigation() || studio_browser_text_rows() || studio_browser_graphic_rows() || studio_browser_lifecycle() ||
         studio_browser_launch() || studio_splot() ||
         studio_theater() || studio_navigation() || studio_shutdown() || studio_place_lifecycle() ||
         studio_movie_replacement() ||

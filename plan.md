@@ -3808,9 +3808,12 @@ after the first missing-font notice.
 C89 now creates Studio's text browser rows for every frame, including
 initially empty slots. It computes the row insets, keeps labels aligned
 left and top, and selects the configured ID for a project override.
-Next, move the thumbnail placement for graphical lists and the Roll Call
-into C89, including the Roll Call's choice of graphic or text and its
+C89 now positions graphical thumbnails and centers the Roll Call's stock
+graphics within their frames. It resolves the Roll Call entries, creates
+centered labels for 3D text, and publishes or clears actor and prop
 rollover labels.
+Next, move text and named browser row content lookup and updates into C89,
+including label indices and the font menu's row presentation.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

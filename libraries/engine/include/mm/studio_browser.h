@@ -2,6 +2,8 @@
 #define MM_ENGINE_STUDIO_BROWSER_H
 #include "browser_thumbnail.h"
 #include "pixel_raster.h"
+#include "rollcall_storage.h"
+#include "string_value.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -87,6 +89,32 @@ typedef struct MMStudioBrowserTextRowServices
  * A failed row stops creation. The host's browser tree owns attached rows. */
 int mm_studio_browser_create_text_rows(const MMStudioBrowserState *, long first_parent, MMI32 inset_x, MMI32 inset_y,
                                       const MMStudioBrowserTextRowServices *);
+
+typedef struct MMStudioBrowserGraphicServices
+{
+    void *context;
+    /* A null control requests a generated ID. Centering also reads parent bounds. */
+    int (*create)(void *, MMU32 number, const long *control, MMPixelRect *absolute, MMPixelRect *parent);
+    int (*position)(void *, const MMPixelRect *absolute);
+} MMStudioBrowserGraphicServices;
+
+int mm_studio_browser_draw_graphic(const MMStudioBrowserState *, MMU32 number, MMI32 offset_x, MMI32 offset_y,
+                                  int center, const MMStudioBrowserGraphicServices *);
+
+typedef struct MMStudioBrowserRollCallServices
+{
+    void *context;
+    const MMStudioBrowserGraphicServices *graphic;
+    long actor_help, prop_help;
+    int (*text)(void *, const long *control, int vertical, const MMStringValue *name);
+    int (*help)(void *, long slot, const MMStringValue *name);
+} MMStudioBrowserRollCallServices;
+
+/* A missing text control still publishes its rollover label. Clearing a
+ * hidden row sends a null name. Callback text is valid for the call. */
+int mm_studio_browser_draw_rollcall(const MMStudioBrowserState *, const MMRollCallTable *, int props, MMI32 thumbnail,
+                                    MMI32 inset_x, MMI32 inset_y, const MMStudioBrowserRollCallServices *);
+int mm_studio_browser_clear_rollcall_help(long frame, int props, const MMStudioBrowserRollCallServices *);
 
 /* Initialization measures the populated browser, updates arrows and then
  * resolves the display page, including a project thumbnail override. */

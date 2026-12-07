@@ -13,7 +13,7 @@ static int reserve(void *context, MMStringTable *view, MMU32 first, MMU32 second
     view->entry_capacity = t->storage.buffers[1].capacity;
     return result == MM_STORAGE_OK;
 }
-static MMStringTable view(MMRollCallTable *t)
+static MMStringTable view(const MMRollCallTable *t)
 {
     MMStringTable v;
     memset(&v, 0, sizeof(v));
@@ -27,6 +27,11 @@ static MMStringTable view(MMRollCallTable *t)
     v.string_capacity = t->storage.buffers[0].capacity;
     v.entry_capacity = t->storage.buffers[1].capacity;
     v.trash_unused = t->trash_unused;
+    return v;
+}
+static MMStringTable editable_view(MMRollCallTable *t)
+{
+    MMStringTable v = view(t);
     v.context = t;
     v.reserve = reserve;
     return v;
@@ -59,7 +64,7 @@ int mm_rollcall_table_dispose(MMRollCallTable *t)
         t->count = t->bytes = 0;
     return result;
 }
-int mm_rollcall_table_name(MMRollCallTable *t, MMU32 i, const void **text, MMU32 *count)
+int mm_rollcall_table_name(const MMRollCallTable *t, MMU32 i, const void **text, MMU32 *count)
 {
     MMStringTable v = view(t);
     return mm_strings_get(&v, i, text, count);
@@ -82,14 +87,14 @@ int mm_rollcall_table_set_extra(MMRollCallTable *t, MMU32 i, const void *extra)
 }
 int mm_rollcall_table_add(MMRollCallTable *t, const void *text, MMU32 count, const void *extra)
 {
-    MMStringTable v = view(t);
+    MMStringTable v = editable_view(t);
     int ok = mm_strings_add(&v, text, count, extra, NULL);
     apply(t, &v);
     return ok;
 }
 int mm_rollcall_table_rename(MMRollCallTable *t, MMU32 i, const void *text, MMU32 count)
 {
-    MMStringTable v = view(t);
+    MMStringTable v = editable_view(t);
     int ok = mm_strings_put(&v, i, text, count);
     apply(t, &v);
     return ok;
@@ -131,7 +136,7 @@ int mm_rollcall_table_read(MMRollCallTable *t, const MMReadStream *stream, MMStr
     t->stride = h.width;
     t->count = h.count;
     t->bytes = h.bytes;
-    v = view(t);
+    v = editable_view(t);
     if ((h.big_endian != 0) != (*(const unsigned char *)&one == 0))
         mm_strings_swap_offsets(&v);
     ok = h.system == t->encoding || mm_strings_translate(&v, h.system, t->encoding, convert, context);

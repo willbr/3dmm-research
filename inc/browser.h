@@ -144,7 +144,6 @@ class BrowserDisplay : public BrowserDisplay_PAR
         return FPure(ithum == _page.override_index);
     }
     PGraphicsObject _PgobFromIfrm(long ifrm);
-    long _KidThumFromIfrm(long ifrm);
     void _InitStateVars(PCommand pcmd, PStudio pstdio, bool fWrapScroll, long cthumScroll);
     void _InitFromData(PCommand pcmd, long ithumSelect, long ithumDisplay);
     virtual bool _FSaveStock(long, bool) { return fFalse; }

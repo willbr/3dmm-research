@@ -433,18 +433,6 @@ bool BrowserDisplay::FDraw(void)
 
 /****************************************************
  *
- * Find a unique hid for the current frame
- *
- ****************************************************/
-long BrowserDisplay::_KidThumFromIfrm(long ifrm)
-{
-    AssertBaseThis(0);
-    long kidThum;
-    return mm_studio_browser_frame_override(&_page, ifrm, &kidThum) ? kidThum : GraphicsObject::HidUnique();
-}
-
-/****************************************************
- *
  * Compute the pgob of the parent for frame ifrm
  *
  ****************************************************/
@@ -968,30 +956,69 @@ long BrowserList::_IthumFromThum(long thumSelect, long sidSelect)
  * Advance the gob (thumbnail) index
  *
  ****************************************************/
+namespace {
+
+struct BrowserGraphicHost : DocumentStorageHost
+{
+    PGraphicsObject parent, child = nullptr;
+    PChunkyResourceManager resources;
+    PStudio studio;
+    RC relative;
+    const MMStudioBrowserGraphicServices graphic{this, Create, Position};
+
+    BrowserGraphicHost(PGraphicsObject parent, PChunkyResourceManager resources, PStudio studio = nullptr)
+        : DocumentStorageHost(nullptr), parent(parent), resources(resources), studio(studio) {}
+
+    static LegacyLong Control(const long *id)
+    {
+        return id ? static_cast<LegacyLong>(*id) : GraphicsObject::HidUnique();
+    }
+
+    static int Create(void *context, MMU32 number, const long *id, MMPixelRect *absolute, MMPixelRect *parentBounds)
+    {
+        auto &host = *static_cast<BrowserGraphicHost *>(context);
+        return host.Guard([&]() -> int {
+            ChunkNumber graphic = host.studio ? host.studio->CnoGokdFromCnoTmpl(number) : number;
+            host.child = vapp.Pkwa()->PgokNew(host.parent, Control(id), graphic, host.resources);
+            if (!host.child)
+                return 0;
+            RC rect;
+            host.child->GetPos(&rect, &host.relative);
+            *absolute = {rect.xpLeft, rect.ypTop, rect.xpRight, rect.ypBottom};
+            if (parentBounds)
+            {
+                host.parent->GetPos(&rect, nullptr);
+                *parentBounds = {rect.xpLeft, rect.ypTop, rect.xpRight, rect.ypBottom};
+            }
+            return 1;
+        });
+    }
+
+    static int Position(void *context, const MMPixelRect *rect)
+    {
+        auto &host = *static_cast<BrowserGraphicHost *>(context);
+        return host.Guard([&] {
+            RC absolute(rect->left, rect->top, rect->right, rect->bottom);
+            host.child->SetPos(&absolute, &host.relative);
+            return 1;
+        });
+    }
+};
+
+} // namespace
+
 bool BrowserList::_FSetThumFrame(long ithd, PGraphicsObject pgobPar)
 {
     AssertThis(0);
     AssertPo(pgobPar, 0);
 
     ThumbnailDescriptor thd{};
-    PKidspaceGraphicObject pgok;
-    RC rcAbs;
-    RC rcRel;
-    long kidThum;
-
-    // Associate the gob with the current frame
     _pglthd->Get(ithd, &thd);
-
-    kidThum = _KidThumFromIfrm(_page.visible);
-    pgok = vapp.Pkwa()->PgokNew(pgobPar, kidThum, thd.graphic, _pcrm);
-    if (pvNil == pgok)
-        return fFalse;
-
-    ((PGraphicsObject)pgok)->GetPos(&rcAbs, &rcRel);
-    rcAbs.Offset(_dxpFrmOffset, _dypFrmOffset);
-    ((PGraphicsObject)pgok)->SetPos(&rcAbs, &rcRel);
-
-    return fTrue;
+    BrowserGraphicHost host(pgobPar, _pcrm);
+    const int status = mm_studio_browser_draw_graphic(&_page, thd.graphic, _dxpFrmOffset, _dypFrmOffset, 0,
+                                                     &host.graphic);
+    host.Rethrow();
+    return status > 0;
 }
 
 /****************************************************
@@ -2393,73 +2420,57 @@ long BrowserRollCall::_IthumFromArid(long aridSelect)
  * Advance the gob (thumbnail) index
  *
  ****************************************************/
+namespace {
+
+struct RollCallRowHost : BrowserGraphicHost
+{
+    long font;
+    const MMStudioBrowserRollCallServices rollcall{this, &graphic, kstidActor, kstidProp, Text, Help};
+
+    RollCallRowHost(PGraphicsObject parent, PChunkyResourceManager resources, PStudio studio, long font)
+        : BrowserGraphicHost(parent, resources, studio), font(font) {}
+
+    static int Text(void *context, const long *id, int vertical, const MMStringValue *name)
+    {
+        auto &host = *static_cast<RollCallRowHost *>(context);
+        return host.Guard([&]() -> int {
+            const auto control = TextGraphicsObject::PtgobCreate(host.parent->Hid(), host.font, vertical, Control(id));
+            if (!control)
+                return 0;
+            String text;
+            text.SetSt(static_cast<achar *>(name->buffer));
+            control->SetText(&text);
+            return 1;
+        });
+    }
+
+    static int Help(void *context, long slot, const MMStringValue *name)
+    {
+        auto &host = *static_cast<RollCallRowHost *>(context);
+        return host.Guard([&] {
+            String text;
+            if (name)
+                text.SetSt(static_cast<achar *>(name->buffer));
+            else
+                text.SetNil();
+            return vapp.Pkwa()->Pstrg()->FPut(slot, &text);
+        });
+    }
+};
+
+} // namespace
+
 bool BrowserRollCall::_FSetThumFrame(long ithum, PGraphicsObject pgobPar)
 {
     AssertThis(0);
     AssertIn(ithum, 0, _pstdio->Pmvie()->CmactrMac());
     AssertPo(pgobPar, 0);
 
-    RC rcAbsPar;
-    RC rcAbs;
-    RC rcRel;
-    String stnLabel;
-    long stid;
-    long cactRef;
-    long arid;
-    long iarid;
-    TAG tag;
-    String stn;
-    long dxp;
-    long dyp;
-
-    // Associate the gob with the current frame
-    iarid = mm_movie_rollcall_browser_row(_pstdio->Pmvie()->ActorRollCall(), _ctg == kctgPrth, ithum, nullptr);
-    if (!_pstdio->Pmvie()->FGetArid(iarid, &arid, &stn, &cactRef, &tag))
-        return fFalse;
-
-    _pstdio->Pmvie()->FGetName(arid, &stnLabel);
-
-    if (!_pstdio->Pmvie()->FIsIaridTdt(iarid))
-    {
-        PKidspaceGraphicObject pgok;
-        ChunkNumber cno = _pstdio->CnoGokdFromCnoTmpl(tag.cno);
-        long kidThum = _KidThumFromIfrm(_page.visible);
-        pgok = vapp.Pkwa()->PgokNew(pgobPar, kidThum, cno, _pcrm);
-        if (pvNil == pgok)
-            return fFalse;
-
-        // Note: The graphic is not the correct size
-        ((PGraphicsObject)pgok)->GetPos(&rcAbs, &rcRel);
-        pgobPar->GetPos(&rcAbsPar, pvNil);
-        dxp = (rcAbs.Dxp() - rcAbsPar.Dxp()) / 2;
-        dyp = (rcAbs.Dyp() - rcAbsPar.Dyp()) / 2;
-        rcAbs.xpLeft += (_dxpFrmOffset - dxp);
-        rcAbs.ypTop += (_dypFrmOffset - dyp);
-        rcAbs.xpRight += (dxp - _dxpFrmOffset);
-        rcAbs.ypBottom += (dyp - _dypFrmOffset);
-        ((PGraphicsObject)pgok)->SetPos(&rcAbs, &rcRel);
-    }
-    else
-    {
-        PTextGraphicsObject ptgob;
-        String stn = stnLabel;
-        long cch = stn.Cch();
-        long hidThum;
-
-        // Display the text as the thumbnail
-        hidThum = _KidThumFromIfrm(_page.visible);
-        ptgob = TextGraphicsObject::PtgobCreate(_kidFrmFirst + _page.visible, _idsFont, tavCenter, hidThum);
-
-        if (pvNil != ptgob)
-        {
-            ptgob->SetText(&stn);
-        }
-    }
-
-    // Put the name in the global string registry for rollover help
-    stid = (_ctg == kctgPrth) ? kstidProp : kstidActor;
-    stid += _page.visible;
-    return vapp.Pkwa()->Pstrg()->FPut(stid, &stnLabel);
+    RollCallRowHost host(pgobPar, _pcrm, _pstdio, _idsFont);
+    const int status = mm_studio_browser_draw_rollcall(&_page, _pstdio->Pmvie()->ActorRollCall(), _ctg == kctgPrth,
+                                                       ithum, _dxpFrmOffset, _dypFrmOffset, &host.rollcall);
+    host.Rethrow();
+    return status > 0;
 }
 
 /****************************************************
@@ -2472,11 +2483,10 @@ bool BrowserRollCall::_FClearHelp(long ifrm)
     AssertThis(0);
     AssertIn(ifrm, 0, _page.capacity);
 
-    String stn;
-    stn.SetNil();
-    long stid = (_ctg == kctgPrth) ? kstidProp : kstidActor;
-    stid += ifrm;
-    return vapp.Pkwa()->Pstrg()->FPut(stid, &stn);
+    RollCallRowHost host(nullptr, nullptr, nullptr, 0);
+    const int status = mm_studio_browser_clear_rollcall_help(ifrm, _ctg == kctgPrth, &host.rollcall);
+    host.Rethrow();
+    return status > 0;
 }
 
 /****************************************************

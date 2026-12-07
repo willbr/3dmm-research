@@ -40,12 +40,12 @@ extern "C"
      * change_tag is a shallow replacement: its caller arranges tag ownership.
      * Removal closes before erasing and notifies only when the count reaches zero. */
     MMTag mm_movie_rollcall_tag(const MMRollCallActor *);
-    MMI32 mm_movie_rollcall_find(MMRollCallTable *, MMI32 id, MMRollCallActor *);
-    int mm_movie_rollcall_get(MMRollCallTable *, MMI32 index, MMI32 *id, const void **name,
+    MMI32 mm_movie_rollcall_find(const MMRollCallTable *, MMI32 id, MMRollCallActor *);
+    int mm_movie_rollcall_get(const MMRollCallTable *, MMI32 index, MMI32 *id, const void **name,
                              MMU32 *count, MMI32 *refs, MMTag *tag);
-    int mm_movie_rollcall_name(MMRollCallTable *, MMI32 id, const void **name, MMU32 *count);
+    int mm_movie_rollcall_name(const MMRollCallTable *, MMI32 id, const void **name, MMU32 *count);
     int mm_movie_rollcall_rename(MMI32 id, const void *name, MMU32 count, const MMMovieRollCallServices *);
-    int mm_movie_rollcall_has(MMRollCallTable *, MMI32 index, MMU32 flag);
+    int mm_movie_rollcall_has(const MMRollCallTable *, MMI32 index, MMU32 flag);
     /* Browser ordinals count only live references of the requested kind.
      * The reverse lookup preserves the row's ordinal even when it has no
      * references. A failed forward lookup leaves the optional ID unchanged. */

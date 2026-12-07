@@ -6547,6 +6547,12 @@ absolute frame insets and full-parent relative bounds, and stops if a
 label fails to attach. Studio creates the native text control and owns it
 through the browser's graphics tree.
 
+`studio_browser.c` positions stock thumbnail graphics and applies the
+Roll Call's frame-size adjustment. It reads the existing roll call to
+choose a graphic or centered text, then writes the name to the actor or
+prop rollover slot. Hidden rows clear their slots. Studio maps template
+numbers to native graphics and binds the graphics and string registry.
+
 `studio_browser.c` selects each launch route and its thumbnail root, key, and
 starting selection. Background and camera browsers read the loaded background
 number and the scene event's source. Action starts at the selected actor's

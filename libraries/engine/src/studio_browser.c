@@ -1,7 +1,9 @@
 #include "mm/studio_browser.h"
 #include "mm/graphics_tree.h"
+#include "mm/movie_rollcall.h"
 #include "mm/sound_resource.h"
 #include "mm/studio_text_control.h"
+#include "mm/string_wire.h"
 #include "mm/wide.h"
 #include <limits.h>
 
@@ -115,6 +117,81 @@ int mm_studio_browser_create_text_rows(const MMStudioBrowserState *browser, long
             return status;
     }
     return 1;
+}
+
+int mm_studio_browser_draw_graphic(const MMStudioBrowserState *browser, MMU32 number, MMI32 offset_x, MMI32 offset_y,
+                                  int center, const MMStudioBrowserGraphicServices *s)
+{
+    MMPixelRect rect, parent;
+    long control;
+    const long *id = mm_studio_browser_frame_override(browser, browser->visible, &control) ? &control : NULL;
+    int status = s->create(s->context, number, id, &rect, center ? &parent : NULL);
+    MMU32 x = (MMU32)offset_x, y = (MMU32)offset_y;
+    if (status <= 0)
+        return status;
+    if (center)
+    {
+        MMI32 dx = 0, dy = 0;
+        MMU32 widths = (MMU32)rect.right - (MMU32)rect.left - (MMU32)parent.right + (MMU32)parent.left;
+        MMU32 heights = (MMU32)rect.bottom - (MMU32)rect.top - (MMU32)parent.bottom + (MMU32)parent.top;
+        mm_word_divide(mm_signed_word(widths), 2, 0, &dx);
+        mm_word_divide(mm_signed_word(heights), 2, 0, &dy);
+        x -= (MMU32)dx;
+        y -= (MMU32)dy;
+    }
+    rect.left = mm_signed_word((MMU32)rect.left + x);
+    rect.top = mm_signed_word((MMU32)rect.top + y);
+    rect.right = mm_signed_word((MMU32)rect.right + (center ? 0U - x : x));
+    rect.bottom = mm_signed_word((MMU32)rect.bottom + (center ? 0U - y : y));
+    return s->position(s->context, &rect);
+}
+
+static long rollcall_help_slot(long frame, int props, const MMStudioBrowserRollCallServices *s)
+{
+    return mm_signed_word((MMU32)(props ? s->prop_help : s->actor_help) + (MMU32)frame);
+}
+
+int mm_studio_browser_draw_rollcall(const MMStudioBrowserState *browser, const MMRollCallTable *table, int props,
+                                    MMI32 thumbnail, MMI32 inset_x, MMI32 inset_y,
+                                    const MMStudioBrowserRollCallServices *s)
+{
+    unsigned short storage[MM_STRING_MAX + 2];
+    MMStringValue name = {0};
+    const void *text;
+    MMU32 count;
+    MMI32 actor, refs;
+    MMTag tag;
+    long control;
+    int status;
+    MMI32 row = mm_movie_rollcall_browser_row(table, props, thumbnail, NULL);
+
+    if (!mm_movie_rollcall_get(table, row, &actor, &text, &count, &refs, &tag))
+        return 0;
+    name.buffer = storage;
+    name.unit = table->unit;
+    if (mm_movie_rollcall_name(table, actor, &text, &count))
+        mm_string_value_set(&name, text, (MMI32)count);
+    else
+        mm_string_value_clear(&name);
+    if (mm_movie_rollcall_has(table, row, MM_MOVIE_TEXT))
+    {
+        const long *id = mm_studio_browser_frame_override(browser, browser->visible, &control) ? &control : NULL;
+        status = s->text(s->context, id, MM_FONT_ALIGN_MIDDLE, &name);
+        if (status < 0)
+            return status;
+    }
+    else
+    {
+        status = mm_studio_browser_draw_graphic(browser, tag.number, inset_x, inset_y, 1, s->graphic);
+        if (status <= 0)
+            return status;
+    }
+    return s->help(s->context, rollcall_help_slot(browser->visible, props, s), &name);
+}
+
+int mm_studio_browser_clear_rollcall_help(long frame, int props, const MMStudioBrowserRollCallServices *s)
+{
+    return s->help(s->context, rollcall_help_slot(frame, props, s), NULL);
 }
 
 #define BROWSER_CALL(operation) s->effect(s->context, MM_STUDIO_BROWSER_##operation, &request)

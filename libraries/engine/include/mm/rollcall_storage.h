@@ -25,7 +25,7 @@ extern "C"
     int mm_rollcall_table_init(MMRollCallTable *, MMU32 extra, unsigned unit, int encoding, int trash,
                                      const MMStorageAllocator *);
     int mm_rollcall_table_dispose(MMRollCallTable *);
-    int mm_rollcall_table_name(MMRollCallTable *, MMU32, const void **, MMU32 *);
+    int mm_rollcall_table_name(const MMRollCallTable *, MMU32, const void **, MMU32 *);
     int mm_rollcall_table_extra(const MMRollCallTable *, MMU32, void *);
     int mm_rollcall_table_set_extra(MMRollCallTable *, MMU32, const void *);
     int mm_rollcall_table_add(MMRollCallTable *, const void *, MMU32 characters, const void *extra);

@@ -18,7 +18,7 @@ static void set_tag(MMRollCallActor *row, const MMTag *tag)
     row->data.template_type = tag->type;
     row->data.template_number = tag->number;
 }
-MMI32 mm_movie_rollcall_find(MMRollCallTable *table, MMI32 id, MMRollCallActor *row)
+MMI32 mm_movie_rollcall_find(const MMRollCallTable *table, MMI32 id, MMRollCallActor *row)
 {
     MMU32 i;
     if (!table)
@@ -30,7 +30,7 @@ MMI32 mm_movie_rollcall_find(MMRollCallTable *table, MMI32 id, MMRollCallActor *
     }
     return -1;
 }
-int mm_movie_rollcall_get(MMRollCallTable *table, MMI32 index, MMI32 *id, const void **name,
+int mm_movie_rollcall_get(const MMRollCallTable *table, MMI32 index, MMI32 *id, const void **name,
                          MMU32 *count, MMI32 *refs, MMTag *tag)
 {
     MMRollCallActor row;
@@ -43,7 +43,7 @@ int mm_movie_rollcall_get(MMRollCallTable *table, MMI32 index, MMI32 *id, const 
         *tag = mm_movie_rollcall_tag(&row);
     return 1;
 }
-int mm_movie_rollcall_name(MMRollCallTable *table, MMI32 id, const void **name, MMU32 *count)
+int mm_movie_rollcall_name(const MMRollCallTable *table, MMI32 id, const void **name, MMU32 *count)
 {
     MMRollCallActor row;
     MMI32 index = mm_movie_rollcall_find(table, id, &row);
@@ -59,7 +59,7 @@ int mm_movie_rollcall_rename(MMI32 id, const void *name, MMU32 count, const MMMo
     s->changed(s->context);
     return 1;
 }
-int mm_movie_rollcall_has(MMRollCallTable *table, MMI32 index, MMU32 flag)
+int mm_movie_rollcall_has(const MMRollCallTable *table, MMI32 index, MMU32 flag)
 {
     MMRollCallActor row;
     return table && index >= 0 && mm_rollcall_table_extra(table, (MMU32)index, &row) &&
