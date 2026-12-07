@@ -33,6 +33,7 @@
 #include "actor_stage_owner_fixture.h"
 #include "chunk_seed_fixture.h"
 #include "movie_scene_session_fixture.h"
+#include <limits.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -3138,6 +3139,73 @@ static int studio_browser_navigation(void)
     probe.length = 0;
     CHECK(mm_studio_browser_draw(&state, 0, &services) == 1 && !strcmp(probe.trace, "L"));
     CHECK(!state.visible && probe.label.page == 1 && probe.label.pages == 1);
+    return 0;
+}
+
+typedef struct BrowserTextRowsProbe
+{
+    MMStudioBrowserTextRow rows[3];
+    int count, stop_at, stop_status;
+} BrowserTextRowsProbe;
+
+static int record_browser_text_row(void *context, const MMStudioBrowserTextRow *row)
+{
+    BrowserTextRowsProbe *probe = context;
+    if (probe->count >= 3)
+        return -1;
+    probe->rows[probe->count++] = *row;
+    return probe->count == probe->stop_at ? probe->stop_status : 1;
+}
+
+static int studio_browser_text_rows(void)
+{
+    MMStudioBrowserState page = {0};
+    BrowserTextRowsProbe probe = {0};
+    MMStudioBrowserTextRowServices services = {NULL, record_browser_text_row};
+    const MMStudioBrowserTextRow *row;
+    long id;
+    int i;
+
+    services.context = &probe;
+    page.first = 5;
+    page.capacity = 3;
+    page.visible = 1;
+    page.override_index = 6;
+    page.override_control = 90;
+    CHECK(mm_studio_browser_create_text_rows(&page, 300, 6, -4, &services) == 1);
+    CHECK(probe.count == 3);
+    for (i = 0; i < probe.count; ++i)
+    {
+        row = &probe.rows[i];
+        CHECK(row->parent == 300 + i && row->control == (i == 1 ? 90 : MM_STUDIO_TEXT_AUTO_CONTROL_ID));
+        CHECK(row->horizontal == MM_FONT_ALIGN_LEFT && row->vertical == MM_FONT_ALIGN_TOP);
+        CHECK(row->absolute.left == 6 && row->absolute.top == -4);
+        CHECK(row->absolute.right == -6 && row->absolute.bottom == 4);
+        CHECK(row->relative.left == 0 && row->relative.top == 0);
+        CHECK(row->relative.right == MM_GRAPHICS_RELATIVE_ONE && row->relative.bottom == MM_GRAPHICS_RELATIVE_ONE);
+    }
+
+    probe.count = 0;
+    probe.stop_at = 2;
+    CHECK(mm_studio_browser_create_text_rows(&page, 300, 0, 0, &services) == 0 && probe.count == 2);
+    probe.count = 0;
+    probe.stop_status = -2;
+    CHECK(mm_studio_browser_create_text_rows(&page, 300, 0, 0, &services) == -2 && probe.count == 2);
+    probe.count = 0;
+    CHECK(mm_studio_browser_create_text_rows(&page, LONG_MAX, 0, 0, &services) == 0 && probe.count == 0);
+    page.capacity = 0;
+    CHECK(mm_studio_browser_create_text_rows(&page, LONG_MAX, 0, 0, &services) == 1 && probe.count == 0);
+
+    page.first = LONG_MAX;
+    page.override_index = LONG_MAX;
+    page.override_control = MM_STUDIO_BROWSER_NONE;
+    id = 70;
+    CHECK(!mm_studio_browser_frame_override(&page, 1, &id) && id == 70);
+    CHECK(mm_studio_browser_frame_override(&page, 0, &id) && id == MM_STUDIO_BROWSER_NONE);
+    page.first = 0;
+    page.override_index = MM_STUDIO_BROWSER_NONE;
+    id = 70;
+    CHECK(!mm_studio_browser_frame_override(&page, -1, &id) && id == 70);
     return 0;
 }
 
@@ -8195,7 +8263,8 @@ int main(void)
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
-        studio_browser_navigation() || studio_browser_lifecycle() || studio_browser_launch() || studio_splot() ||
+        studio_browser_navigation() || studio_browser_text_rows() || studio_browser_lifecycle() ||
+        studio_browser_launch() || studio_splot() ||
         studio_theater() || studio_navigation() || studio_shutdown() || studio_place_lifecycle() ||
         studio_movie_replacement() ||
         studio_movie_startup() || studio_title_display() || studio_text_control_layout() ||

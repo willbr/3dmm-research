@@ -440,13 +440,7 @@ long BrowserDisplay::_KidThumFromIfrm(long ifrm)
 {
     AssertBaseThis(0);
     long kidThum;
-
-    if (_page.first + ifrm == _page.override_index)
-        kidThum = _page.override_control;
-    else
-        kidThum = GraphicsObject::HidUnique();
-
-    return kidThum;
+    return mm_studio_browser_frame_override(&_page, ifrm, &kidThum) ? kidThum : GraphicsObject::HidUnique();
 }
 
 /****************************************************
@@ -583,30 +577,34 @@ bool BrowserDisplay::FCreateAllTgob(void)
 {
     AssertThis(0);
 
-    long ifrm;
-    long hid;
-    PTextGraphicsObject ptgob;
-    RC rcAbs;
-    RC rcRel;
-
-    for (ifrm = 0; ifrm < _page.capacity; ifrm++)
+    struct TextRowsHost : DocumentStorageHost
     {
-        if (_page.first + ifrm == _page.override_index)
-            hid = _page.override_control;
-        else
-            hid = hidNil;
+        long font;
+        const MMStudioBrowserTextRowServices services{this, Create};
 
-        ptgob = TextGraphicsObject::PtgobCreate(_kidFrmFirst + ifrm, _idsFont, tavTop, hid);
-        if (pvNil == ptgob)
-            return fFalse;
-        ptgob->SetAlign(tahLeft);
+        explicit TextRowsHost(long font) : DocumentStorageHost(nullptr), font(font) {}
 
-        ptgob->GetPos(&rcAbs, &rcRel);
-        rcAbs.Inset(_dxpFrmOffset, _dypFrmOffset);
-        ptgob->SetPos(&rcAbs, &rcRel);
-    }
+        static int Create(void *context, const MMStudioBrowserTextRow *row)
+        {
+            auto &host = *static_cast<TextRowsHost *>(context);
+            return host.Guard([&]() -> int {
+                const auto text = TextGraphicsObject::PtgobCreate(row->parent, host.font, row->vertical, row->control);
+                if (!text)
+                    return 0;
+                const auto &a = row->absolute;
+                const auto &r = row->relative;
+                RC absolute(a.left, a.top, a.right, a.bottom), relative(r.left, r.top, r.right, r.bottom);
+                text->SetAlign(row->horizontal);
+                text->SetPos(&absolute, &relative);
+                return 1;
+            });
+        }
+    } host(_idsFont);
 
-    return fTrue;
+    const int status = mm_studio_browser_create_text_rows(&_page, _kidFrmFirst, _dxpFrmOffset, _dypFrmOffset,
+                                                          &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 
 /****************************************************

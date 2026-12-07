@@ -1,6 +1,9 @@
 #include "mm/studio_browser.h"
+#include "mm/graphics_tree.h"
 #include "mm/sound_resource.h"
+#include "mm/studio_text_control.h"
 #include "mm/wide.h"
+#include <limits.h>
 
 static long page_boundary(long index, long step)
 {
@@ -72,6 +75,46 @@ void mm_studio_browser_reveal_selection(MMStudioBrowserState *browser, long sele
     if (selection >= 0 && (!browser->keep_visible_selection || selection < browser->first ||
                            selection - browser->first >= browser->capacity))
         browser->first = selection;
+}
+
+int mm_studio_browser_frame_override(const MMStudioBrowserState *browser, long frame, long *control)
+{
+    if (browser->first < 0 || browser->override_index < browser->first ||
+        frame != browser->override_index - browser->first)
+        return 0;
+    *control = browser->override_control;
+    return 1;
+}
+
+int mm_studio_browser_create_text_rows(const MMStudioBrowserState *browser, long first_parent,
+                                      MMI32 inset_x, MMI32 inset_y, const MMStudioBrowserTextRowServices *s)
+{
+    MMStudioBrowserTextRow row = {0};
+    long frame;
+    int status;
+
+    if (browser->capacity <= 0)
+        return 1;
+    if (first_parent > LONG_MAX - (browser->capacity - 1))
+        return 0;
+
+    row.absolute.left = inset_x;
+    row.absolute.top = inset_y;
+    row.absolute.right = mm_signed_word(0U - (MMU32)inset_x);
+    row.absolute.bottom = mm_signed_word(0U - (MMU32)inset_y);
+    row.relative.right = row.relative.bottom = MM_GRAPHICS_RELATIVE_ONE;
+    row.horizontal = MM_FONT_ALIGN_LEFT;
+    row.vertical = MM_FONT_ALIGN_TOP;
+    for (frame = 0; frame < browser->capacity; ++frame)
+    {
+        row.parent = first_parent + frame;
+        row.control = MM_STUDIO_TEXT_AUTO_CONTROL_ID;
+        mm_studio_browser_frame_override(browser, frame, &row.control);
+        status = s->create(s->context, &row);
+        if (status <= 0)
+            return status;
+    }
+    return 1;
 }
 
 #define BROWSER_CALL(operation) s->effect(s->context, MM_STUDIO_BROWSER_##operation, &request)

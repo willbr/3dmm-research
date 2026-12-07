@@ -6541,6 +6541,12 @@ rows and labels. The C89 command path orders cast visibility, selection
 application, the busy cursor, audio shutdown, and browser release. Studio
 supplies native collection references, properties, and graphics operations.
 
+`studio_browser.c` also selects the frame that receives a project override
+control ID. It requests a label for every text browser slot, sets the
+absolute frame insets and full-parent relative bounds, and stops if a
+label fails to attach. Studio creates the native text control and owns it
+through the browser's graphics tree.
+
 `studio_browser.c` selects each launch route and its thumbnail root, key, and
 starting selection. Background and camera browsers read the loaded background
 number and the scene event's source. Action starts at the selected actor's

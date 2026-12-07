@@ -3805,8 +3805,12 @@ C89 now constructs Studio's shared text controls, including scrollbar
 labels, and chooses their default or named font. A missing name resource
 keeps the default, and an unavailable face follows the platform mapping
 after the first missing-font notice.
-Next, move Studio's text browser row creation and layout, including
-override control IDs, into C89.
+C89 now creates Studio's text browser rows for every frame, including
+initially empty slots. It computes the row insets, keeps labels aligned
+left and top, and selects the configured ID for a project override.
+Next, move the thumbnail placement for graphical lists and the Roll Call
+into C89, including the Roll Call's choice of graphic or text and its
+rollover labels.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

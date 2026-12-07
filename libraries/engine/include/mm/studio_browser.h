@@ -1,6 +1,7 @@
 #ifndef MM_ENGINE_STUDIO_BROWSER_H
 #define MM_ENGINE_STUDIO_BROWSER_H
 #include "browser_thumbnail.h"
+#include "pixel_raster.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -65,6 +66,27 @@ int mm_studio_browser_draw(MMStudioBrowserState *, long count, const MMStudioBro
 int mm_studio_browser_select_frame(MMStudioBrowserState *, long frame, const MMStudioBrowserServices *);
 int mm_studio_browser_select_thumbnail(MMStudioBrowserState *, long thumbnail, long source, int highlight, int refresh,
                                        const MMStudioBrowserServices *);
+
+/* Only a frame displaying the override item writes the requested ID. */
+int mm_studio_browser_frame_override(const MMStudioBrowserState *, long frame, long *control);
+
+typedef struct MMStudioBrowserTextRow
+{
+    long parent, control;
+    int horizontal, vertical;
+    MMPixelRect absolute, relative;
+} MMStudioBrowserTextRow;
+
+typedef struct MMStudioBrowserTextRowServices
+{
+    void *context;
+    int (*create)(void *, const MMStudioBrowserTextRow *);
+} MMStudioBrowserTextRowServices;
+
+/* Attach a label to every frame, including slots that start out empty.
+ * A failed row stops creation. The host's browser tree owns attached rows. */
+int mm_studio_browser_create_text_rows(const MMStudioBrowserState *, long first_parent, MMI32 inset_x, MMI32 inset_y,
+                                      const MMStudioBrowserTextRowServices *);
 
 /* Initialization measures the populated browser, updates arrows and then
  * resolves the display page, including a project thumbnail override. */

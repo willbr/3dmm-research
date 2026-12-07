@@ -35577,3 +35577,33 @@ portable checks and fifteen Classic checks passed, with Classic save/load
 passing on an isolated retry. Marcus rebuilt, relaunched, and passed
 playback. V3dmm passed nine checks and reproduced six VMM files byte for
 byte.
+
+## C89 Studio text browser rows (7 December 2026)
+
+The engine fixture covers label creation in initially empty slots,
+left and top alignment, signed insets, project override IDs, and stopping
+on a failed row. It also checks that frame and parent calculations avoid
+signed overflow.
+
+SDL and Classic each matched twenty-one regions from the pre-change
+build, including the speech rows and the Effects page counter and labels
+while paging forward, paging back, and selecting a sound. Both title
+saves reproduced their pre-change bytes. SDL also matched the bounds and
+pixels of three Action rows and passed the preview cycle, manual step,
+cancel, and reopen checks. Project override IDs were verified in the
+engine fixture.
+
+In suite `20261207T023550Z-450be172`, SDL and Marcus matched retail's
+eight title and eighteen speech seek canvases and both authored playback
+sequences. The title movie was silent. SDL matched the retail speech
+request. Both ports again played a shorter speech tail than retail. Six
+title and fifteen speech SDL timestamps exceeded the 25 ms tolerance.
+Marcus timing and sound-request observation and both ports' continuous
+image alignment remained inconclusive.
+
+The full `engine-c89-syntax` gate passed. The changed C files compiled
+under strict C89 on Windows x86 and x64 and Linux x64. Thirty-six portable
+checks and fifteen Classic checks passed, with Classic save/load passing
+on an isolated retry after a template construction failure. Marcus
+rebuilt, relaunched, and passed playback. V3dmm passed nine checks and
+reproduced six VMM files byte for byte.
