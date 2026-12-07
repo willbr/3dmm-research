@@ -596,21 +596,6 @@ bool UpdateSeekSchedule(MarcusPlayer &player)
 
 bool ReadSoundSheet(MarcusPlayer *, int index, MM::Error &, bool deferNewScene = true);
 
-bool HasPastedActors(const MarcusLiveEdits &edits)
-{
-    for (const auto &member : *edits.members)
-        if (member.kind == MM_MOVIE_ACTOR_PASTED && member.membership == MM_ACTOR_MEMBERSHIP_ADDED)
-            return true;
-    return false;
-}
-
-bool HasTimingOverrides(const MarcusPlayer &player)
-{
-    const auto &edits = *player.edits;
-    return edits.sounds->count || edits.captions->count || edits.tracks->count ||
-           edits.members->count != edits.members->additions || HasPastedActors(edits);
-}
-
 bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
 {
     const auto &edits = *player.edits;
@@ -729,59 +714,71 @@ MarcusPlayer::AnimationCache *Animation(MarcusPlayer *player, int object, MM::Er
     }
     return &found->second;
 }
-bool ReadSoundTimeline(MarcusPlayer *player, int index, const MMMovieRangeJournal &ranges,
-                       MMMovieSoundSchedule *staged, MM::Error &error)
+struct SoundSheetHost
 {
-    const auto &order = *player->SceneOrder();
-    if (index < 0 || static_cast<std::size_t>(index) >= order.count)
-        return false;
-    const auto count = static_cast<std::size_t>(index) + 1;
-    if (mm_movie_sound_schedule_size(staged ? staged : player->preview.SeekSchedule()) >= count)
-        return true;
-    return MarcusPlayback::ExtendTiming(staged, player->preview, order, ranges, count,
-                                        player->timingInput ? player->timingInput->fonts.get() : nullptr, error);
-}
+    MarcusPlayer &movie;
+    MM::Error &error;
+    std::string title;
+    std::exception_ptr failure;
+
+    MarcusSoundScheduleRead View(const MMMovieRangeJournal &ranges, MMMovieSoundSchedule *staged) const
+    {
+        return {&movie.preview.NativeSession(), movie.SceneOrder(), &ranges, staged};
+    }
+
+    static int Extend(void *p, MMMovieSoundSchedule *staged, const MMMovieSceneOrder *order,
+                      const MMMovieRangeJournal *ranges, size_t count)
+    {
+        auto &h = *static_cast<SoundSheetHost *>(p);
+        try
+        {
+            const auto fonts = h.movie.timingInput ? h.movie.timingInput->fonts.get() : nullptr;
+            return MarcusPlayback::ExtendTiming(staged, h.movie.preview, *order, *ranges, count, fonts, h.error);
+        }
+        catch (...) { h.failure = std::current_exception(); return 0; }
+    }
+
+    MarcusSoundSheetNames Names()
+    {
+        return {this,
+            [](void *p, MMI32 actor) -> const char * {
+                return marcus_actor_names_get(&static_cast<SoundSheetHost *>(p)->movie.names, actor, nullptr);
+            },
+            [](void *p, const MMPreviewCue *cue, const char **out) -> int {
+                auto &h = *static_cast<SoundSheetHost *>(p);
+                try
+                {
+                    *out = h.movie.preview.SoundCueName(*cue, h.title) ? h.title.c_str() : nullptr;
+                    return 1;
+                }
+                catch (...) { h.failure = std::current_exception(); return 0; }
+            }};
+    }
+
+    bool Result(int status) const
+    {
+        if (failure)
+            std::rethrow_exception(failure);
+        if (status == MARCUS_SOUND_SHEET_MEMORY)
+            throw std::bad_alloc();
+        return status == MARCUS_SOUND_SHEET_OK;
+    }
+};
 bool ReadSoundTimeline(MarcusPlayer *player, int index, MM::Error &error)
 {
-    return ReadSoundTimeline(player, index, *player->frameRanges, nullptr, error);
+    SoundSheetHost host{*player, error, {}, {}};
+    const auto read = host.View(*player->frameRanges, nullptr);
+    return host.Result(marcus_sound_schedule_prepare(&read, index, SoundSheetHost::Extend, &host));
 }
 bool ReadSoundSheet(MarcusPlayer *player, int index, const MMMovieRangeJournal &ranges,
                     MMMovieSoundSchedule *staged, SoundSheet &sheet, MM::Error &error, bool deferNewScene = true)
 {
-    sheet.Clear();
-    // A new empty scene has no authored cues. Let the pending base analysis
-    // finish before deriving any sounds carried from earlier scenes.
-    if (deferNewScene && static_cast<std::size_t>(index) >= player->baseSceneInfo.size() &&
-        !HasTimingOverrides(*player) &&
-        mm_movie_sound_schedule_size(staged ? staged : player->preview.SeekSchedule()) < player->baseSceneInfo.size())
-        return true;
-    if (!ReadSoundTimeline(player, index, ranges, staged, error))
-        return false;
-    struct Context
-    {
-        MarcusPlayer &movie;
-        std::string title;
-        std::exception_ptr failure;
-    } context{*player, {}, {}};
-    const MarcusSoundSheetNames names{&context,
-        [](void *p, MMI32 actor) -> const char * {
-            const auto &names = static_cast<Context *>(p)->movie.names;
-            return marcus_actor_names_get(&names, actor, nullptr);
-        },
-        [](void *p, const MMPreviewCue *cue, const char **out) -> int {
-            auto &h = *static_cast<Context *>(p);
-            try
-            {
-                *out = h.movie.preview.SoundCueName(*cue, h.title) ? h.title.c_str() : nullptr;
-                return 1;
-            }
-            catch (...) { h.failure = std::current_exception(); return 0; }
-        }};
-    const auto *schedule = staged ? staged : player->preview.SeekSchedule();
-    const int status = marcus_sound_sheet_build(&sheet, schedule, index, &names);
-    if (context.failure) std::rethrow_exception(context.failure);
-    if (status == MARCUS_SOUND_SHEET_MEMORY) throw std::bad_alloc();
-    return status == MARCUS_SOUND_SHEET_OK;
+    SoundSheetHost host{*player, error, {}, {}};
+    const auto &edits = *player->edits;
+    const MarcusSoundSheetRead read{host.View(ranges, staged), player->baseSceneInfo.size(), edits.sounds.get(),
+        edits.captions.get(), edits.tracks.get(), edits.members.get(), deferNewScene};
+    const auto names = host.Names();
+    return host.Result(marcus_sound_sheet_prepare(&sheet, &read, index, SoundSheetHost::Extend, &names));
 }
 bool ReadSoundSheet(MarcusPlayer *player, int index, MM::Error &error, bool deferNewScene)
 {

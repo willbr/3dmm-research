@@ -3920,8 +3920,12 @@ controller refreshes the sound sheet when the schedule has not reached the
 selected scene and resolves the carried cue through its authored scene.
 Timeline requests accept negative authored frames and report the same clip
 identity, duration, and peaks.
-Next, move Marcus's sound sheet preparation into C89, including when to
-extend the schedule and when to defer an empty new scene.
+Marcus now prepares the sound sheet and extends its schedule through the
+requested scene in C89. The controller reuses staged and live schedules,
+and defers an empty new scene while base timing is pending unless an edit
+can affect the sheet.
+Next, move Marcus background timing result admission and publication into
+C89, including reframing a completed result against the live scene order.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -2804,6 +2804,12 @@ refresh an incomplete schedule before resolving a sound sheet row and use
 the cue's originating scene together with the displayed scene's clock.
 Rejected requests preserve the caller's result buffers.
 
+The C89 sound sheet controller checks the scene slot and extends either the
+live schedule or a staged schedule only when it lacks the requested scene.
+It defers a new scene while base timing is pending, unless sound, caption,
+actor track, pasted actor, or membership edits require the sheet immediately.
+The host supplies timing analysis and resource names for the C89 sheet rows.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the

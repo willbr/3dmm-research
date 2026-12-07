@@ -1,5 +1,7 @@
 #include "sound_sheet.h"
+#include "mm/movie_scene_journal.h"
 #include "mm/preview_scene_sound.h"
+#include "mm/preview_session.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -116,6 +118,50 @@ int marcus_sound_sheet_build(MarcusSoundSheet *out, const MMMovieSoundSchedule *
     marcus_sound_sheet_clear(out);
     *out = next;
     return MARCUS_SOUND_SHEET_OK;
+}
+
+static const MMMovieSoundSchedule *schedule_view(const MarcusSoundScheduleRead *read)
+{
+    return read->staged ? read->staged : mm_preview_session_seek_schedule(read->session);
+}
+
+int marcus_sound_schedule_prepare(const MarcusSoundScheduleRead *read, int scene,
+                                   MarcusExtendSoundSchedule *extend, void *context)
+{
+    size_t count;
+    if (scene < 0 || (size_t)scene >= read->order->count)
+        return 0;
+    count = (size_t)scene + 1;
+    if (mm_movie_sound_schedule_size(schedule_view(read)) >= count)
+        return 1;
+    return extend(context, read->staged, read->order, read->ranges, count) > 0;
+}
+
+static int timing_overrides(const MarcusSoundSheetRead *read)
+{
+    const MMMovieActorMembership *members;
+    MMU32 i;
+    if (read->sounds->count || read->captions->count || read->tracks->count ||
+        read->members->count != read->members->additions)
+        return 1;
+    members = mm_movie_membership_journal_data(read->members);
+    for (i = 0; i < read->members->count; ++i)
+        if (members[i].kind == MM_MOVIE_ACTOR_PASTED && members[i].membership == MM_ACTOR_MEMBERSHIP_ADDED)
+            return 1;
+    return 0;
+}
+
+int marcus_sound_sheet_prepare(MarcusSoundSheet *sheet, const MarcusSoundSheetRead *read, int scene,
+                               MarcusExtendSoundSchedule *extend, const MarcusSoundSheetNames *names)
+{
+    marcus_sound_sheet_clear(sheet);
+    /* Defer carried sounds for an empty new scene until the base analysis finishes. */
+    if (read->defer_new_scene && (size_t)scene >= read->base_scene_count && !timing_overrides(read) &&
+        mm_movie_sound_schedule_size(schedule_view(&read->schedule)) < read->base_scene_count)
+        return MARCUS_SOUND_SHEET_OK;
+    if (marcus_sound_schedule_prepare(&read->schedule, scene, extend, names->context) <= 0)
+        return MARCUS_SOUND_SHEET_FAILED;
+    return marcus_sound_sheet_build(sheet, schedule_view(&read->schedule), (size_t)scene, names);
 }
 
 const MMMovieSoundSheetCue *marcus_sound_sheet_cue(const MarcusSoundSheet *sheet, int index)

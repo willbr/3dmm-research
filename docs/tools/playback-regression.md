@@ -36446,3 +36446,25 @@ and Linux x64. Marcus rebuilt and relaunched. All 22 native movie outputs
 and the UTF-8 preview archive were byte-identical. Three Marcus VMM exports
 matched after mapping generated names and chunk numbers. SDL's V3dmm workflow
 passed all nine checks and reproduced six VMM bundles byte for byte.
+
+## C89 Marcus sound sheet preparation (7 December 2026)
+
+The headless schedule fixture deferred a new scene with an ordinary actor
+addition while base timing was pending. Replacing the test entry with a
+pasted actor forced analysis through the selected scene. The test supplied a
+staged schedule and verified reuse after it covered the requested scene.
+An out-of-range scene was rejected before analysis.
+
+Suite `20261207T122236Z-3e4cbb2d` completed all 48 runs. All 251 Marcus seek
+canvases and 144 retail comparison verdicts matched the preceding suite.
+The ports retained their previous mixed PCM differences from retail on the
+edited sound fixture.
+
+The carried-sound probe reproduced five clip and timeline waveform results
+byte for byte, including their native resource identities. All 56 selected
+checks passed. The sound sheet compiled in strict C89 for Windows x86,
+Windows x64 and Linux x64. Marcus rebuilt and relaunched. The 22 native
+movie outputs and UTF-8 preview archive were byte-identical. Three Marcus
+VMM exports matched after mapping generated names and chunk numbers. SDL's
+V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
+for byte.

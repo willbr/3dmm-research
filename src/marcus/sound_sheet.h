@@ -32,6 +32,40 @@ enum { MARCUS_SOUND_SHEET_FAILED, MARCUS_SOUND_SHEET_OK, MARCUS_SOUND_SHEET_MEMO
  * not reenter or unwind through this operation. */
 int marcus_sound_sheet_build(MarcusSoundSheet *, const MMMovieSoundSchedule *, size_t scene,
                              const MarcusSoundSheetNames *);
+
+struct MMPreviewSession;
+struct MMMovieSceneOrder;
+struct MMMovieRangeJournal;
+struct MMMovieSceneArchiveJournal;
+struct MMMovieActorTrackJournal;
+struct MMMovieActorMembershipJournal;
+typedef struct MarcusSoundScheduleRead
+{
+    const struct MMPreviewSession *session;
+    const struct MMMovieSceneOrder *order;
+    const struct MMMovieRangeJournal *ranges;
+    MMMovieSoundSchedule *staged;
+} MarcusSoundScheduleRead;
+
+typedef int MarcusExtendSoundSchedule(void *, MMMovieSoundSchedule *, const struct MMMovieSceneOrder *,
+                                      const struct MMMovieRangeJournal *, size_t scene_count);
+int marcus_sound_schedule_prepare(const MarcusSoundScheduleRead *, int scene, MarcusExtendSoundSchedule *, void *);
+
+typedef struct MarcusSoundSheetRead
+{
+    MarcusSoundScheduleRead schedule;
+    size_t base_scene_count;
+    const struct MMMovieSceneArchiveJournal *sounds, *captions;
+    const struct MMMovieActorTrackJournal *tracks;
+    const struct MMMovieActorMembershipJournal *members;
+    int defer_new_scene;
+} MarcusSoundSheetRead;
+
+/* Clear the previous selection's labels. An empty new scene may defer until
+ * the base schedule is ready. Extend may install a new live schedule. */
+int marcus_sound_sheet_prepare(MarcusSoundSheet *, const MarcusSoundSheetRead *, int scene,
+                               MarcusExtendSoundSchedule *, const MarcusSoundSheetNames *);
+
 void marcus_sound_sheet_clear(MarcusSoundSheet *);
 const MMMovieSoundSheetCue *marcus_sound_sheet_cue(const MarcusSoundSheet *, int index);
 int marcus_sound_sheet_sound(const MarcusSoundSheet *, int index, MarcusSound *);
