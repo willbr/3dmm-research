@@ -36023,3 +36023,26 @@ and 19 Classic checks passed. The adapter compiled under strict C89 for
 Windows x86, Windows x64, and Linux x64. Marcus rebuilt, relaunched, and
 passed playback. V3dmm passed nine checks and reproduced six VMM files byte
 for byte.
+
+## C89 SDL dialog clipboard notifications (7 December 2026)
+
+The dialog fixture injected clipboard updates marked both external and owned.
+It observed an empty clipboard event queue while the dialog stayed open and
+one external update after the dialog closed. A dialog without a clipboard
+change produced no update. The fixture passed in portable Studio, with the
+native Win32 window backend, and in the standalone SDL dialog build with the
+SDL window host disabled.
+
+Live SDL Studio reproduced the clipboard history and four cut and copy movie
+files byte for byte. Suite `20261207T092650Z-89516df4` reused six retail
+captures and reproduced the prior checkpoint's 48 SDL and Marcus seek
+canvases. The retail comparison verdicts were identical. Frame sequences and
+expected silence matched. Six SDL timestamps per movie exceeded 25 ms.
+Marcus timing and sound requests and both players' continuous image alignment
+remained inconclusive.
+
+All 30 C89 checks, 28 focused portable checks, and five Classic checks passed.
+The portable save/load test passed after two intermittent template
+construction failures. Strict C89 compilation passed for Windows x86, Windows
+x64, and Linux x64. Marcus rebuilt, relaunched, and passed playback. V3dmm
+passed nine checks and reproduced six VMM files byte for byte.

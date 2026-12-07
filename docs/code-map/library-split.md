@@ -4267,6 +4267,8 @@ reads, publishes, and frees SDL text. It checks ownership before import,
 decodes directly from SDL's UTF-8 buffer, and frees the buffer after decoding.
 Export publishes directly from the UTF-8 encoder's buffer and frees it after
 SDL returns. Ownership changes on successful writes and on SDL notifications.
+SDL dialogs use the same adapter to coalesce clipboard events and replay one
+external update after restoring the parent window and ImGui context.
 The Studio document adapter borrows the decoded bytes for the import
 transaction and supplies the native code-page services. The selection, caret
 and undo boundaries use the standard paste path.

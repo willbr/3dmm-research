@@ -1,6 +1,8 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "sdl_dialog.h"
 #include <SDL3/SDL.h>
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL_main.h>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -51,12 +53,21 @@ struct Test
         test.generation = state.generation;
         switch (test.stage)
         {
-        case 0:
+        case 0: {
             test.failed |= !test.Send(DialogActionKind::screenshot, 0, test.screenshot);
             test.failed |= !test.Send(DialogActionKind::click, 10);
+            SDL_Event change{};
+            change.type = SDL_EVENT_CLIPBOARD_UPDATE;
+            for (bool owner : {false, true})
+            {
+                change.clipboard.owner = owner;
+                test.failed |= !SDL_PushEvent(&change);
+            }
             ++test.stage;
             break;
+        }
         case 1:
+            test.failed |= SDL_HasEvent(SDL_EVENT_CLIPBOARD_UPDATE);
             if (s.values[s.Item(10)].number != 1)
                 break;
             test.failed |= !test.Send(DialogActionKind::click, 21);
@@ -169,6 +180,9 @@ int main(int argc, char **argv)
 {
     if (argc != 2)
         return 2;
+    SDL_SetMainReady();
+    if (!SDL_InitSubSystem(SDL_INIT_EVENTS))
+        return 1;
     Resource resource;
     resource.bounds = {0, 0, 220, 180};
     resource.title = u"Original dialog controls";
@@ -203,6 +217,13 @@ int main(int argc, char **argv)
         session.values[session.Item(31)].text != "Read only" || CurrentDialog().active ||
         QueueDialogAction(test.generation, {DialogActionKind::enter, 0, {}}))
         return 1;
+    SDL_Event changes[2];
+    if (SDL_PeepEvents(changes, 2, SDL_GETEVENT, SDL_EVENT_CLIPBOARD_UPDATE, SDL_EVENT_CLIPBOARD_UPDATE) != 1 ||
+        changes[0].clipboard.owner)
+    {
+        std::fputs("The dialog did not replay one external clipboard update on close.\n", stderr);
+        return 1;
+    }
     std::ifstream image(argv[1], std::ios::binary);
     char signature[2];
     image.read(signature, 2);
@@ -224,6 +245,11 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "Oversized dialog scrolling failed (wheel %d, click %d).\n", scroll.sent, scroll.clicked);
         return 1;
     }
+    if (SDL_HasEvent(SDL_EVENT_CLIPBOARD_UPDATE))
+    {
+        std::fputs("A dialog without clipboard changes replayed a clipboard update.\n", stderr);
+        return 1;
+    }
     for (unsigned control : {1u, 3u, 2u})
     {
         Session assertion;
@@ -237,6 +263,7 @@ int main(int argc, char **argv)
             assertion.AssertionAnswer() != expected || CurrentDialog().active)
             return 1;
     }
+    SDL_QuitSubSystem(SDL_INIT_EVENTS);
     std::puts(
         "SDL dialogs: actual SDL pointer/text/key input, checkbox/radio/edit values, disabled/read-only "
         "controls, callback veto, idle ticks, cancel, screenshot, oversized scrolling and session cleanup passed.");

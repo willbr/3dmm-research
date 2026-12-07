@@ -1,5 +1,6 @@
 #include "sdl_clipboard.h"
 #include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_events.h>
 #include <string.h>
 
 char *mm_sdl_clipboard_get_text(int window_available)
@@ -59,4 +60,22 @@ int mm_sdl_clipboard_publish_native(MMSdlClipboard *clipboard, int window_availa
     published = publish(clipboard, utf8);
     mm_clipboard_text_free(utf8);
     return published;
+}
+
+void mm_sdl_clipboard_defer_event(int *changed, const SDL_Event *event)
+{
+    if (event->type == SDL_EVENT_CLIPBOARD_UPDATE)
+        *changed = 1;
+}
+
+void mm_sdl_clipboard_replay(int *changed)
+{
+    SDL_Event event = {0};
+    if (!*changed)
+        return;
+    *changed = 0;
+    /* ImGui's plain-text clipboard is external to Kauai's rich data. */
+    event.type = SDL_EVENT_CLIPBOARD_UPDATE;
+    event.clipboard.owner = 0;
+    SDL_PushEvent(&event);
 }

@@ -3853,7 +3853,10 @@ tracks ownership across successful publication and SDL update events.
 Studio now imports directly from SDL's UTF-8 buffer and publishes the C89
 encoder's buffer directly to SDL. Owned clipboard text keeps Studio's current
 rich document, and malformed UTF-8 leaves the current document intact.
-Next, move SDL modal clipboard notification deferral and replay into C89.
+C89 now coalesces clipboard changes consumed by Studio's SDL dialog and
+replays one external clipboard notification as the dialog closes.
+Next, move the remaining Marcus frame render sequence into C89, including
+caption compositing, supersample reduction, and publication of the result.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

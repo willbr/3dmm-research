@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "sdl_dialog.h"
+#include "sdl_clipboard.h"
 #include "sdl_modal_internal.h"
 #include "font_host.h"
 #include <SDL3/SDL.h>
@@ -74,7 +75,8 @@ struct Window
     ImGuiContext *previous = ImGui::GetCurrentContext(), *imgui = nullptr;
     SDL_Cursor *cursor = SDL_GetCursor();
     bool cursorVisible = SDL_CursorVisible(), initialized = false, platform = false, drawing = false, modal = false;
-    bool clipboardChanged = false, quitRequested = false;
+    int clipboardChanged = 0;
+    bool quitRequested = false;
     bool embedded = false, ownsRenderer = true, textInputWasActive = false;
     bool mouseWasCaptured = false, textAreaKnown = false;
     SDL_Rect textArea{};
@@ -129,14 +131,7 @@ struct Window
             io.ClearInputMouse();
             io.AddFocusEvent(parent && (SDL_GetWindowFlags(parent) & SDL_WINDOW_INPUT_FOCUS));
         }
-        if (clipboardChanged)
-        {
-            // ImGui's plain-text clipboard is external to Kauai's rich data.
-            SDL_Event changed{};
-            changed.type = SDL_EVENT_CLIPBOARD_UPDATE;
-            changed.clipboard.owner = false;
-            SDL_PushEvent(&changed);
-        }
+        mm_sdl_clipboard_replay(&clipboardChanged);
         if (quitRequested)
         {
             SDL_Event quit{};
@@ -806,8 +801,7 @@ bool RunModal(KauaiDialogs::Session &session, std::uint32_t parentID, void (*idl
                 }
                 if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == id)
                     session.Cancel();
-                if (event.type == SDL_EVENT_CLIPBOARD_UPDATE)
-                    scope.clipboardChanged = true;
+                mm_sdl_clipboard_defer_event(&scope.clipboardChanged, &event);
                 ImGui_ImplSDL3_ProcessEvent(&event);
             }
             if (session.closed)
