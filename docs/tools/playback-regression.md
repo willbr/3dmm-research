@@ -36396,3 +36396,27 @@ The 22 retained native movies and the UTF-8 preview archive matched byte for
 byte. Three Marcus VMM exports matched after mapping generated package names
 and chunk numbers. SDL's V3dmm workflow passed all nine checks and reproduced
 six VMM bundles byte for byte.
+
+## C89 Marcus sound audition requests (7 December 2026)
+
+The headless sound test auditioned file, timeline and retail library cues.
+It verified collision avoidance for a movie with the first generated source
+ID already declared. Invalid volume and file style requests left the active
+preview and document intact. Manual stop, natural completion and movie
+playback cleared the preview as before.
+
+A direct C89 probe checked volume boundaries, reading the retail identity
+after mounting, skipping an occupied source ID, and stopping before playback
+when mounting failed or the source ID space was exhausted.
+
+Suite `20261207T120523Z-e177c48f` completed all 48 runs. The 251 Marcus seek
+canvases and all 144 retail comparison verdicts matched the preceding
+suite. The edited sound fixture retained its mixed PCM differences from
+retail in both ports.
+
+All 55 selected tests passed. The sound controller compiled in strict C89
+for Windows x86, Windows x64, and Linux x64. Marcus rebuilt and relaunched.
+All 22 native movie outputs and the UTF-8 preview archive matched the previous
+build byte for byte. Three Marcus VMM exports matched after mapping generated
+package names and chunk numbers. SDL's V3dmm workflow passed all nine checks
+and reproduced six VMM bundles byte for byte.

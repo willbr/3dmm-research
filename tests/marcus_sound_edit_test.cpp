@@ -141,6 +141,10 @@ int main(int argc, char **argv)
             const auto revision = marcus_document(p.get());
             check(!marcus_sound_preview_playing(p.get()) && marcus_audition_sound_file(p.get(), previewPath.c_str(), MARCUS_SOUND_EFFECT, 65536) &&
                 marcus_sound_preview_playing(p.get()), "Preview state follows playback start");
+            check(!marcus_audition_sound_file(p.get(), previewPath.c_str(), MARCUS_SOUND_EFFECT, 65537) &&
+                  !marcus_audition_sound_file(p.get(), previewPath.c_str(), MARCUS_SOUND_MUSIC, 65536) &&
+                  marcus_sound_preview_playing(p.get()) && marcus_document(p.get()) == revision,
+                  "Invalid preview requests leave the active audition and document intact");
             marcus_stop_sound_preview(p.get());
             check(!marcus_sound_preview_playing(p.get()), "Preview state follows manual stop");
             check(marcus_audition_sound_file(p.get(), previewPath.c_str(), MARCUS_SOUND_EFFECT, 65536), "Restart preview");

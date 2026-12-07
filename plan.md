@@ -3911,8 +3911,12 @@ Marcus now routes sound additions, edits, and removals through C89. It
 resolves the cue's authored scene and actor binding, stages the actor
 track or scene archive, and refreshes playback after the edit publishes.
 Unchanged settings leave the undo history intact.
-Next, move Marcus sound audition request preparation and temporary preview
-source sequencing into C89 for timeline cues, retail sounds, and files.
+Marcus now prepares audition cues in C89 for timeline rows, retail sounds,
+and files. It validates volume, resolves the retail source after mounting,
+and gives a prepared file an unused source ID before handing the cue to
+playback. Retail waveform previews share the catalogue cue reader.
+Next, move Marcus clip and timeline waveform request validation and
+schedule preparation into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

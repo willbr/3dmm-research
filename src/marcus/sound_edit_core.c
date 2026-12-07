@@ -1,8 +1,10 @@
 #include "sound_edit_core.h"
 #include "archive_file.h"
+#include "sound_catalog.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_sound.h"
 #include "mm/movie_source_ids.h"
+#include "mm/preview_scene_sound.h"
 #include "mm/preview_session.h"
 #include "mm/sound_resource.h"
 #include "mm/wave_import.h"
@@ -191,6 +193,82 @@ int marcus_apply_sound_edit(const MarcusSoundEditLive *live, const MarcusSoundCh
     if (status == MARCUS_SOUND_EDIT_APPLIED && added_row)
         *added_row = marcus_sound_sheet_last(live->sheet, options->frame, options->style);
     return status;
+}
+
+static int preview_volume_valid(long volume)
+{
+    return volume >= 0 && volume <= 65536;
+}
+
+static MMPreviewCue preview_cue(MMI32 source, MMU32 number, int style, long volume)
+{
+    MMPreviewCue cue = {0};
+    cue.source = source;
+    cue.type = MM_SOUND_TYPE;
+    cue.number = number;
+    cue.style = style;
+    cue.volume = (MMI32)volume;
+    cue.motion_cel = -1;
+    return cue;
+}
+
+int marcus_sound_asset_cue(const MarcusSoundCatalog *catalog, int index, long volume, const MMI32 *retail_source,
+                           MMPreviewCue *cue, const MarcusSoundPreviewHost *host)
+{
+    const MarcusSoundAsset *asset;
+    MMU32 number;
+    int style;
+
+    if (!preview_volume_valid(volume) || !host->load_catalogue(host->context))
+        return MARCUS_SOUND_PREVIEW_FAILED;
+    asset = marcus_sound_catalog_asset(catalog, index);
+    if (!asset)
+        return MARCUS_SOUND_PREVIEW_ASSET;
+    number = (MMU32)asset->chunk;
+    style = asset->style;
+    if (!host->mount_retail(host->context))
+        return MARCUS_SOUND_PREVIEW_FAILED;
+    *cue = preview_cue(*retail_source, number, style, volume);
+    return MARCUS_SOUND_PREVIEW_OK;
+}
+
+int marcus_sound_preview_asset(const MarcusSoundCatalog *catalog, int index, long volume, const MMI32 *retail_source,
+                                const MarcusSoundPreviewHost *host)
+{
+    MMPreviewCue cue;
+    const int status = marcus_sound_asset_cue(catalog, index, volume, retail_source, &cue, host);
+    if (status != MARCUS_SOUND_PREVIEW_OK)
+        return status;
+    return host->play(host->context, &cue) ? MARCUS_SOUND_PREVIEW_OK : MARCUS_SOUND_PREVIEW_FAILED;
+}
+
+int marcus_sound_preview_row(const MarcusSoundSheet *sheet, int index, long volume, const MarcusSoundPreviewHost *host)
+{
+    const MMMovieSoundSheetCue *row = marcus_sound_sheet_cue(sheet, index);
+    MMPreviewCue cue;
+
+    if (!row || !preview_volume_valid(volume))
+        return MARCUS_SOUND_PREVIEW_FAILED;
+    cue = mm_preview_timing_native_cue(&row->source);
+    cue.volume = (MMI32)volume;
+    return host->play(host->context, &cue) ? MARCUS_SOUND_PREVIEW_OK : MARCUS_SOUND_PREVIEW_FAILED;
+}
+
+int marcus_sound_preview_file(const char *path, int style, long volume, MMMovieSourceIds *sources, MMI32 retail_source,
+                               const MarcusSoundPreviewHost *host)
+{
+    void *file;
+    MMI32 source;
+    MMPreviewCue cue;
+
+    if (!path || !preview_volume_valid(volume) || !host->prepare_file(host->context, path, style, &file))
+        return MARCUS_SOUND_PREVIEW_FAILED;
+    if (!mm_movie_source_ids_take(sources, retail_source, &source))
+        return MARCUS_SOUND_PREVIEW_SOURCE;
+    if (!host->mount_file(host->context, source, file))
+        return MARCUS_SOUND_PREVIEW_FAILED;
+    cue = preview_cue(source, 0, style, volume);
+    return host->play(host->context, &cue) ? MARCUS_SOUND_PREVIEW_OK : MARCUS_SOUND_PREVIEW_FAILED;
 }
 
 static int read_audio(void *context, MMU32 offset, void *bytes, size_t count)

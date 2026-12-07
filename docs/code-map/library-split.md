@@ -2791,6 +2791,13 @@ actor cues to the track journal, retaining their animation binding. Scene
 cues use the scene archive journal. The selected journal publishes one undo
 record, then C89 refreshes playback and finds the added cue in the sheet.
 
+The C89 audition controller builds a cue from the sound sheet or retail
+catalogue, or prepares and mounts a private sound archive for a file.
+It reads the retail identity after mounting and uses the movie's source ID
+allocator for the file. The host holds the file through mounting, and the
+mounted source retains it for playback. Retail waveform reads use the same
+catalogue cue as auditioning.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the

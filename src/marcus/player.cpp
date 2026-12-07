@@ -1886,22 +1886,59 @@ struct SceneEditHost
     }
 };
 
-bool SoundAssetCue(MarcusPlayer *player, int index, MMPreviewCue &cue, MM::Error &error)
+struct SoundPreviewHost
 {
-    MarcusLoadSoundCatalog(player->soundAssets, player->timingContent.c_str());
-    const auto asset = marcus_sound_catalog_asset(&player->soundAssets, index);
-    if (!asset)
-    { error.message = "Choose a built-in sound from the library."; return false; }
-    if (!EnsureRetailContent(*player, error)) return false;
-    cue = {};
-    cue.source = player->retail_source;
-    cue.type = MM_SOUND_TYPE;
-    cue.number = static_cast<MMU32>(asset->chunk);
-    cue.style = asset->style;
-    cue.volume = 0x10000;
-    cue.motion_cel = -1;
-    return true;
-}
+    MarcusPlayer &movie;
+    MM::Error &error;
+    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
+    std::exception_ptr failure;
+
+    SoundPreviewHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
+
+    template <class Effect> static int Run(void *p, Effect effect)
+    {
+        auto &host = *static_cast<SoundPreviewHost *>(p);
+        try { return effect(host); }
+        catch (...) { host.failure = std::current_exception(); return 0; }
+    }
+
+    MarcusSoundPreviewHost Services()
+    {
+        return {this,
+            [](void *p) {
+                return Run(p, [](auto &h) {
+                    MarcusLoadSoundCatalog(h.movie.soundAssets, h.movie.timingContent.c_str());
+                    return true;
+                });
+            },
+            [](void *p) { return Run(p, [](auto &h) { return EnsureRetailContent(h.movie, h.error); }); },
+            [](void *p, const char *path, int style, void **file) {
+                return Run(p, [&](auto &h) {
+                    h.lease = MarcusEditFile::Hold(MarcusPrepareSound(path, style));
+                    *file = h.lease.get();
+                    return true;
+                });
+            },
+            [](void *p, MMI32 source, void *file) {
+                return Run(p, [&](auto &h) { return MountGeneratedSource(h.movie, source, file, h.error); });
+            },
+            [](void *p, const MMPreviewCue *cue) {
+                return Run(p, [&](auto &h) { return h.movie.playback.Audition(*cue, h.error); });
+            }};
+    }
+
+    bool Result(int status) const
+    {
+        if (failure)
+            std::rethrow_exception(failure);
+        if (status == MARCUS_SOUND_PREVIEW_ASSET)
+            error.message = "Choose a built-in sound from the library.";
+        if (status == MARCUS_SOUND_PREVIEW_SOURCE)
+            error.message = "No sound source IDs are available.";
+        return status == MARCUS_SOUND_PREVIEW_OK;
+    }
+};
+
 bool SoundChange(MarcusPlayer &player, const MarcusSoundChange &change, MM::Error &error, int *added = nullptr)
 {
     ActorTrackHost track(player, error);
@@ -3423,17 +3460,22 @@ extern "C"
     int marcus_audition_sound_asset(MarcusPlayer *player, int index, long volume)
     {
         return Guard(player, [&](MM::Error &error) {
-            MMPreviewCue cue;
-            if (volume < 0 || volume > 65536 || !SoundAssetCue(player, index, cue, error)) return false;
-            cue.volume = static_cast<MMI32>(volume);
-            return player->playback.Audition(cue, error);
+            SoundPreviewHost host(*player, error);
+            const auto services = host.Services();
+            return host.Result(marcus_sound_preview_asset(&player->soundAssets, index, volume, &player->retail_source,
+                                                          &services));
         });
     }
     int marcus_sound_asset_waveform(MarcusPlayer *player, int index, int count, MarcusWaveformColumn *columns, MarcusWaveformInfo *info)
     {
         return Guard(player, [&](MM::Error &error) {
             MMPreviewCue cue;
-            if (!columns || !info || count < 1 || count > 4096 || !SoundAssetCue(player, index, cue, error)) return false;
+            if (!columns || !info || count < 1 || count > 4096) return false;
+            SoundPreviewHost host(*player, error);
+            const auto services = host.Services();
+            if (!host.Result(marcus_sound_asset_cue(&player->soundAssets, index, 65536, &player->retail_source,
+                                                    &cue, &services)))
+                return false;
             return CheckWaveform(marcus_waveform_read_asset(&player->waveforms, &player->preview.NativeSession(),
                                                            &cue, count, columns, info), error);
         });
@@ -3445,30 +3487,18 @@ extern "C"
     int marcus_audition_sound(MarcusPlayer *player, int index, long volume)
     {
         return Guard(player, [&](MM::Error &error) {
-            const auto row = player->soundSheet.Cue(index);
-            if (!row || volume < 0 || volume > 65536) return false;
-            auto cue = mm_preview_timing_native_cue(&row->source);
-            cue.volume = static_cast<MMI32>(volume);
-            return player->playback.Audition(cue, error);
+            SoundPreviewHost host(*player, error);
+            const auto services = host.Services();
+            return host.Result(marcus_sound_preview_row(&player->soundSheet, index, volume, &services));
         });
     }
     int marcus_audition_sound_file(MarcusPlayer *player, const char *path, int style, long volume)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (!path || volume < 0 || volume > 65536) return false;
-            auto file = MarcusPrepareSound(path, style);
-            MMI32 source;
-            if (!mm_movie_source_ids_take(&player->sourceIds, player->retail_source, &source))
-            { error.message = "No sound source IDs are available."; return false; }
-            const auto lease = MarcusEditFile::Hold(file);
-            if (!MountGeneratedSource(*player, source, lease.get(), error)) return false;
-            MMPreviewCue cue{};
-            cue.source = source;
-            cue.type = MM_SOUND_TYPE;
-            cue.volume = static_cast<MMI32>(volume);
-            cue.style = style;
-            cue.motion_cel = -1;
-            return player->playback.Audition(cue, error);
+            SoundPreviewHost host(*player, error);
+            const auto services = host.Services();
+            return host.Result(marcus_sound_preview_file(path, style, volume, &player->sourceIds, player->retail_source,
+                                                        &services));
         });
     }
     void marcus_stop_sound_preview(MarcusPlayer *player) { if (player) player->playback.Stop(); }

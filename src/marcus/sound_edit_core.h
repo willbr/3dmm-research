@@ -65,6 +65,33 @@ typedef struct MarcusSoundEditHost
 int marcus_apply_sound_edit(const MarcusSoundEditLive *, const MarcusSoundChange *, const MarcusSoundEditHost *,
                             int *added_row, const char **message);
 
+struct MarcusSoundCatalog;
+typedef struct MarcusSoundPreviewHost
+{
+    void *context;
+    int (*load_catalogue)(void *);
+    int (*mount_retail)(void *);
+    int (*prepare_file)(void *, const char *path, int style, void **file);
+    int (*mount_file)(void *, MMI32 source, void *file);
+    int (*play)(void *, const struct MMPreviewCue *);
+} MarcusSoundPreviewHost;
+
+enum
+{
+    MARCUS_SOUND_PREVIEW_FAILED, MARCUS_SOUND_PREVIEW_OK,
+    MARCUS_SOUND_PREVIEW_ASSET, MARCUS_SOUND_PREVIEW_SOURCE
+};
+
+/* Read the retail source ID after mounting. The host owns the prepared
+ * file through the call and the mounted source retains it for playback. */
+int marcus_sound_asset_cue(const struct MarcusSoundCatalog *, int index, long volume, const MMI32 *retail_source,
+                           struct MMPreviewCue *, const MarcusSoundPreviewHost *);
+int marcus_sound_preview_asset(const struct MarcusSoundCatalog *, int index, long volume, const MMI32 *retail_source,
+                                const MarcusSoundPreviewHost *);
+int marcus_sound_preview_row(const MarcusSoundSheet *, int index, long volume, const MarcusSoundPreviewHost *);
+int marcus_sound_preview_file(const char *path, int style, long volume, struct MMMovieSourceIds *, MMI32 retail_source,
+                               const MarcusSoundPreviewHost *);
+
 typedef struct MarcusSoundImport
 {
     const char *path, *extension;
