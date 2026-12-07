@@ -1,6 +1,21 @@
 #include "actor_track_edit.h"
+#include "archive_file.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_source_ids.h"
+#include "mm/preview_frame.h"
+
+int marcus_stage_actor_track(const MarcusEventFiles *files, MMPreviewTrackDraftArchive *archive, void **file)
+{
+    void *staged = NULL;
+    const char *path = files->stage(files->context, &staged);
+    if (!path || !staged)
+        return 0;
+    archive->path = path;
+    archive->profile = files->profile;
+    archive->creator = 0x534f4320UL;
+    *file = staged;
+    return 1;
+}
 
 int marcus_publish_actor_track(MMMovieSourceIds *sources, MMI32 retail, MMMovieActorTrackEdit *track,
                               const MMMovieSceneRange *range, const MarcusActorTrackHost *host)

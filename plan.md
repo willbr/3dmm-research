@@ -4082,8 +4082,13 @@ The C sound editor now matches actor cues against the session's seek
 schedule and writes the native track draft with the shared preview archive
 API. Timing output checks the published scene count and writes the schedule
 through the same C path for the live player and snapshot worker.
-Next, write Marcus animation, costume, and camera-reframe drafts directly
-through the C frame binding.
+Marcus writes animation, costume, and camera-reframe drafts directly
+through the C frame binding. The host supplies the private archive lease.
+C retains a prior costume route and applies the animation range rules
+before publishing a track. Camera reframe reads the native fixed camera
+and stages all the actor tracks and poses before the single commit.
+Next, read live sound cue names and the selected scene directly from the
+C session.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

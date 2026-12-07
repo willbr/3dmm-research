@@ -1,6 +1,8 @@
 #include "camera_reframe.h"
+#include "actor_track_edit.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_source_ids.h"
+#include "mm/preview_frame.h"
 #include "mm/preview_objects.h"
 #include "mm/preview_session.h"
 #include "mm/scene_reframe.h"
@@ -11,27 +13,27 @@ static int stage_actor(const MarcusReframeRequest *request, MMU32 scene, MMU32 i
 {
     MMPreviewActorInfo actor;
     MMMovieActorTrackEdit edit = {0};
+    MMPreviewTrackDraftArchive archive;
     int status;
 
     if (!mm_preview_object_at(&request->session->live, (MMI32)index, &actor))
         return MM_SCENE_REFRAME_ACTOR;
     if (!actor.has_lifetime)
         return MM_SCENE_REFRAME_OK;
-    status = host->write_actor(host->context, index, transform, &edit.file);
+    if (!marcus_stage_actor_track(host->files, &archive, &edit.file))
+        return MARCUS_REFRAME_FAILED;
+    status = mm_preview_frame_write_reframed_actor(request->session, index, transform, &archive,
+                                                   host->diagnostics->timeline);
     if (status != MM_SCENE_REFRAME_OK)
         return status < 0 ? MARCUS_REFRAME_FAILED : status;
     if (!mm_movie_source_ids_take(request->sources, request->retail_source, &edit.source))
-    {
-        draft->tracks->files->release(edit.file);
         return MARCUS_REFRAME_SOURCE;
-    }
     edit.scene = scene;
     edit.actor = actor.number;
     edit.with_route = 1;
     edit.last = actor.last;
-    status = mm_movie_track_journal_set(draft->tracks, &edit);
-    draft->tracks->files->release(edit.file);
-    if (!status || !mm_movie_pose_journal_clear_shape(draft->poses, scene, actor.number))
+    if (!mm_movie_track_journal_set(draft->tracks, &edit) ||
+        !mm_movie_pose_journal_clear_shape(draft->poses, scene, actor.number))
         return MARCUS_REFRAME_MEMORY;
     return MM_SCENE_REFRAME_OK;
 }
@@ -41,7 +43,7 @@ int marcus_reframe_scene(const MarcusReframeRequest *request, const MarcusImage 
     MMPreviewSession *session = request->session;
     const MMI32 selected = session->playback.selected;
     const MMU32 count = session->live.original_actors;
-    MarcusProjection camera;
+    MMPreviewProjection camera;
     MMSceneReframeCamera work_camera, fixed_camera;
     MMSceneReframeTransform transform;
     MarcusReframeDraft draft;
@@ -54,7 +56,9 @@ int marcus_reframe_scene(const MarcusReframeRequest *request, const MarcusImage 
     if (!work || work->scene != selected || work->frame != request->frame || work->document != request->document ||
         work->authored_camera || !work->projection.valid || work->projection.orthographic)
         return MARCUS_REFRAME_VIEW;
-    if (host->camera(host->context, request->camera, &camera) <= 0 || !camera.valid || camera.orthographic)
+    host->diagnostics->begin(NULL);
+    if (mm_preview_frame_camera_projection(session, request->camera, &camera) != MM_PREVIEW_CAMERA_OK ||
+        !camera.valid || camera.orthographic)
         return MARCUS_REFRAME_CAMERA;
     if (host->cancel_previews(host->context) <= 0)
         return MARCUS_REFRAME_FAILED;

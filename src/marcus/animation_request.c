@@ -1,18 +1,20 @@
 #include "animation_request.h"
 #include "mm/actor_archive.h"
 #include "mm/movie_scene_journal.h"
+#include "mm/preview_frame.h"
 #include "mm/preview_objects.h"
 #include "mm/preview_session.h"
 
 typedef char MarcusAnimationPathLimit[(int)MARCUS_PATH_MAX_POINTS == (int)MM_ACTOR_ANIMATION_MAX_POINTS ? 1 : -1];
 
 int marcus_apply_animation_edit(const MarcusAnimationEdit *request, int object, const MMActorAnimation *edit,
-                                const MarcusAnimationEditHost *host)
+                                const MarcusActorTrackHost *host, int *write_status)
 {
     const MMPreviewActorInfo *actor;
     MMMovieActorTrackEdit track = {0};
     MMMovieSceneRange range;
     MMActorAnimationRange written;
+    MMPreviewTrackDraftArchive archive;
     MMI32 previous_actor_last;
     int status;
 
@@ -26,9 +28,12 @@ int marcus_apply_animation_edit(const MarcusAnimationEdit *request, int object, 
         return MARCUS_ANIMATION_SELECTION;
     track.actor = actor->number;
     previous_actor_last = actor->last;
-    if (host->track.cancel_previews(host->track.context) <= 0 ||
-        host->write(host->track.context, object, edit, &track.file, &written) <= 0)
+    if (host->cancel_previews(host->context) <= 0 || !marcus_stage_actor_track(host->files, &archive, &track.file))
         return MARCUS_TRACK_FAILED;
+    *write_status = mm_preview_frame_write_actor_animation(request->session, (MMU32)object, edit, &archive,
+                                                           &written, host->diagnostic);
+    if (*write_status <= 0)
+        return MARCUS_TRACK_WRITE;
 
     track.with_route = 1;
     track.last = written.actor_last;
@@ -37,7 +42,7 @@ int marcus_apply_animation_edit(const MarcusAnimationEdit *request, int object, 
     range.last = mm_actor_archive_animation_last(request->scene.last, previous_actor_last,
                                                  written.actor_last, written.edited_last);
     status = marcus_publish_actor_track(request->sources, request->retail_source, &track,
-                                        range.last == request->scene.last ? NULL : &range, &host->track);
+                                        range.last == request->scene.last ? NULL : &range, host);
     if (status == MARCUS_TRACK_OK)
         mm_preview_session_seek_playback(request->session);
     return status;

@@ -13,7 +13,7 @@ struct MMArchiveMovieIds;
 struct MMMovieSourceIds;
 struct MMMovieActorMembershipJournal;
 struct MMMovieTextJournal;
-struct MarcusTextTemplateFiles;
+struct MarcusEventFiles;
 struct MMPreviewSession;
 
 typedef struct MarcusActorEditScene
@@ -60,7 +60,7 @@ typedef struct MarcusActorInsertHost
     MarcusAssetCatalogAccess *catalogue;
     int (*next_point)(void *, float point[3]);
     void (*reuse_point)(void *);
-    const struct MarcusTextTemplateFiles *text_files;
+    const struct MarcusEventFiles *text_files;
 } MarcusActorInsertHost;
 
 enum

@@ -23,7 +23,7 @@ static MMPreviewMaterialSource text_source(int object, const MMTag *preset)
     return source;
 }
 
-static MMPreviewTextDraft text_draft(struct MMPreviewSession *session, const MarcusTextTemplateFiles *files, const char *path)
+static MMPreviewTextDraft text_draft(struct MMPreviewSession *session, const MarcusEventFiles *files, const char *path)
 {
     MMPreviewTextDraft draft;
     draft.session = session;
@@ -33,7 +33,7 @@ static MMPreviewTextDraft text_draft(struct MMPreviewSession *session, const Mar
     return draft;
 }
 
-int marcus_store_text_material(struct MMPreviewSession *session, const MarcusTextTemplateFiles *files, const char *path,
+int marcus_store_text_material(struct MMPreviewSession *session, const MarcusEventFiles *files, const char *path,
                                 int object, const MMMaterialAppearance *appearance, const MMTag *preset)
 {
     const MMPreviewTextDraft draft = text_draft(session, files, path);
@@ -257,7 +257,7 @@ int marcus_replace_live_text(const MarcusTextEdit *request, int object, const Ma
 
 int marcus_prepare_text_preview(struct MMPreviewSession *session, int object, const MarcusText *options,
                                 const MMI32 *retail_source, const MarcusTextMount *mount,
-                                const MarcusTextTemplateFiles *files, MarcusTextStatus *detail)
+                                const MarcusEventFiles *files, MarcusTextStatus *detail)
 {
     MMTextAuthorName name;
     MMTextDescriptor descriptor = {0};

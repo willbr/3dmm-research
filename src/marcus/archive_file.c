@@ -58,7 +58,7 @@ char *marcus_archive_child_path(const char *directory, const char *leaf)
     return SDL_asprintf(&path, "%s%s%s", directory, separator, leaf) >= 0 ? path : NULL;
 }
 
-int marcus_archive_stage_text(const MarcusTextTemplateFiles *files, const MMTextAuthorName *name,
+int marcus_archive_stage_text(const MarcusEventFiles *files, const MMTextAuthorName *name,
                                const MMTextDescriptor *text, const char **path, void **lease)
 {
     void *staged = NULL;

@@ -24,16 +24,10 @@ typedef struct MarcusAnimationEdit
     MMI32 retail_source;
 } MarcusAnimationEdit;
 
-typedef struct MarcusAnimationEditHost
-{
-    MarcusActorTrackHost track;
-    int (*write)(void *, int object, const MMActorAnimation *, void **file, MMActorAnimationRange *);
-} MarcusAnimationEditHost;
-
 enum { MARCUS_ANIMATION_SELECTION = -1 };
 
 int marcus_apply_animation_edit(const MarcusAnimationEdit *, int object, const MMActorAnimation *,
-                                const MarcusAnimationEditHost *);
+                                const MarcusActorTrackHost *, int *write_status);
 
 #ifdef __cplusplus
 }

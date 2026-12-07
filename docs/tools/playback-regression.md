@@ -37412,3 +37412,34 @@ files byte for byte. All three changed C sources passed strict C89 on x86
 Windows, x64 Windows with narrow and wide paths, and x64 Linux. The SDL
 V3dmm workflow passed nine checks and reproduced six VMM bundles byte for
 byte. Marcus rebuilt and relaunched.
+
+## C89 Marcus animation, costume and camera-reframe drafts (7 December 2026)
+
+The headless insertion, costume and storyboard fixtures passed in both
+builds. They exercised route and frame edits, costumes on an actor and
+prop, and a three-actor camera reframe with a later entrance, pending
+placement, and a single undo. All 15 native movies and the private preview
+archive matched byte for byte. Two VMM exports also matched byte for byte.
+Three storyboard VMM outputs received independent package names and
+reproduced all seven sampled seek images after reopening.
+
+Focused suites `20261207T200126Z-2b08af0b` and
+`20261207T200408Z-4f00c5dc` confirmed that both builds produced the same
+175 Marcus seek images. Retail matched all 175 frame positions and all
+13 costume and camera-reframe images. The animation movie retained 201
+differing pixels across 161 of its 162 images.
+
+Suite `20261207T200337Z-b1063ce0` completed 48 runs with 16 fresh Marcus
+captures and 32 reused retail and SDL Studio captures. All 251 seek images
+per host, the eight Marcus playback frame and presentation sequences, and
+all 144 retail verdicts matched suite `20261207T195944Z-79539db5` and the
+preceding build. The two audible PCM captures matched after trimming
+leading and trailing silence. The suite retained 45 different and 40
+inconclusive component comparisons.
+
+All 62 selected x64 checks passed, including Vulkan parity and the rebuilt
+x86 ASM worker. The standalone x86 C frame check reproduced 19 movies
+byte for byte. The six changed C sources passed strict C89 on x86
+Windows, x64 Windows with narrow and wide paths, and x64 Linux.
+The SDL V3dmm workflow passed nine checks and reproduced six VMM bundles
+byte for byte. Marcus rebuilt and relaunched.

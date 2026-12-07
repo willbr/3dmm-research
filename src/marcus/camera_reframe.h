@@ -13,7 +13,8 @@ struct MMPreviewSession;
 struct MMMovieSourceIds;
 struct MMMovieActorTrackJournal;
 struct MMMoviePoseJournal;
-struct MMSceneReframeTransform;
+struct MarcusEventFiles;
+struct MMPreviewFrameActorDiagnostics;
 
 typedef struct MarcusReframeRequest
 {
@@ -35,15 +36,13 @@ typedef struct MarcusReframeDraft
 typedef struct MarcusReframeHost
 {
     void *context;
-    int (*camera)(void *, MMU32, MarcusProjection *);
     int (*cancel_previews)(void *);
     /* The host owns the private journals until commit or return. */
     int (*begin)(void *, MarcusReframeDraft *);
-    /* Returns an MM_SCENE_REFRAME status, or a negative host failure.
-     * Success transfers one file lease using the draft journal's services. */
-    int (*write_actor)(void *, MMU32 index, const struct MMSceneReframeTransform *, void **file);
     /* Installs the staged tracks and poses as one edit in the current session. */
     int (*commit)(void *, MMU32 scene);
+    const struct MarcusEventFiles *files;
+    const struct MMPreviewFrameActorDiagnostics *diagnostics;
 } MarcusReframeHost;
 
 enum

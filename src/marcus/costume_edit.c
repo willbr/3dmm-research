@@ -69,12 +69,12 @@ int marcus_costume_choice_view(const MarcusCostume *entries, int count, MMPrevie
 }
 
 int marcus_apply_costume_edit(const MarcusCostumeEdit *request, int object, const MarcusCostume *entries, int count,
-                              const MarcusCostumeEditHost *host)
+                              const MarcusActorTrackHost *host, int *write_status)
 {
     MMPreviewCostumeChoice choices[MARCUS_COSTUME_MAX_CHOICES], changes[MARCUS_COSTUME_MAX_CHOICES];
     MMPreviewCostumeEdits input, edit;
     MMMovieActorTrackEdit track = {0};
-    void *context = host->track.context;
+    MMPreviewTrackDraftArchive archive;
     const MMMovieActorTrackEdit *prior;
     const MMPreviewActorInfo *actor;
     size_t i;
@@ -101,11 +101,15 @@ int marcus_apply_costume_edit(const MarcusCostumeEdit *request, int object, cons
     if (!edit.count)
         return MARCUS_TRACK_OK;
 
-    if (host->track.cancel_previews(context) <= 0)
+    if (host->cancel_previews(host->context) <= 0)
         return MARCUS_TRACK_FAILED;
     prior = mm_movie_track_journal_find(request->tracks, track.scene, track.actor);
     track.with_route = prior && prior->with_route;
-    if (host->write(context, object, &edit, track.with_route, &track.file) <= 0)
+    if (!marcus_stage_actor_track(host->files, &archive, &track.file))
         return MARCUS_TRACK_FAILED;
-    return marcus_publish_actor_track(request->sources, request->retail_source, &track, NULL, &host->track);
+    *write_status = mm_preview_frame_write_actor_costumes(request->session, (MMU32)object, &edit, &archive,
+                                                          track.with_route, host->diagnostic);
+    if (*write_status <= 0)
+        return MARCUS_TRACK_WRITE;
+    return marcus_publish_actor_track(request->sources, request->retail_source, &track, NULL, host);
 }

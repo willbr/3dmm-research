@@ -2752,16 +2752,17 @@ pasted actors.
 
 Marcus reads costume rows through the shared C89 Preview catalogue. Its
 isolated renderer borrows the typed choices. The C89 edit checks one
-available costume per body part and discards choices already applied. It
-retains the prior route when writing and staging a private track draft,
-then publishes the changes in one undo transaction.
+available costume per body part and discards choices already applied. The
+C frame writer retains the prior route in the private track draft. The
+controller publishes the changes in one undo transaction.
 
 Marcus action, cel, and path edits validate the selected actor in C89. The
 controller retains the native route, events, and actor lifetime, then uses
 the shared animation range rule to extend the scene when needed. C89
-stages the track and range together before the live snapshot transaction
-evaluates the edit and publishes one undo record. Playback resets after
-publication. Costume and actor sound edits also use C89 track publication.
+writes the track through the frame binding and stages it with the range.
+The live snapshot transaction evaluates the edit and publishes one undo
+record. Playback resets after publication. Costume and actor sound edits
+also use C89 track publication.
 The timing helper reads the events and effective range. Save and clipboard
 copy include the actor's pending pose and text appearance. Undo restores
 the previous track and range.
@@ -2773,13 +2774,15 @@ same near clip. The movie view keeps the authored camera. Restoring the
 edited base preserves the lens, and resetting framing clears the match.
 
 Marcus Copy to Camera validates the perspective work view against the current
-document, scene, and frame. The C89 controller applies the reframe transform
-to the selected scene's live routes and events. The transform keeps earlier
-frames and reframes future entrances. The controller stages each written
-track and clears the shape baked into it while retaining independent
-translation in the pose journal. Preview evaluates the replacements before
-exchanging them together. The journal keeps actor identity and provides one
-undo record for the whole scene. Playback resets after the edit commits.
+document, scene, and frame. The C89 controller reads the native fixed
+camera and applies the reframe transform to the selected scene's live
+routes and events. The transform keeps earlier frames and reframes future
+entrances. The frame binding writes each track to a leased private
+archive. The controller stages those tracks and clears the shape baked into
+them while retaining independent translation. Preview evaluates the
+replacements before exchanging them together. The journal keeps actor
+identity and provides one undo record for the whole scene. Playback resets
+after the edit commits.
 
 Marcus edits and removes actor sound cues in the C89 actor track journal.
 The schedule keeps the authored row for each cue, including those carried

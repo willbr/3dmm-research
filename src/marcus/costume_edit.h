@@ -16,18 +16,12 @@ struct MMPreviewSession;
 typedef struct MarcusCostumeEdit
 {
     MarcusActorEditScene scene;
-    const struct MMPreviewSession *session;
+    struct MMPreviewSession *session;
     const struct MMPreviewObjectRows *objects;
     const struct MMMovieActorTrackJournal *tracks;
     struct MMMovieSourceIds *sources;
     MMI32 retail_source;
 } MarcusCostumeEdit;
-
-typedef struct MarcusCostumeEditHost
-{
-    MarcusActorTrackHost track;
-    int (*write)(void *, int object, const MMPreviewCostumeEdits *, int with_route, void **file);
-} MarcusCostumeEditHost;
 
 enum
 {
@@ -41,7 +35,7 @@ int marcus_costume_choice_view(const MarcusCostume *, int count, MMPreviewCostum
 /* Callbacks are synchronous and may report failure without publishing a draft.
  * The host retains the working file and journal until the operation returns. */
 int marcus_apply_costume_edit(const MarcusCostumeEdit *, int object, const MarcusCostume *, int count,
-                              const MarcusCostumeEditHost *);
+                              const MarcusActorTrackHost *, int *write_status);
 
 #ifdef __cplusplus
 }

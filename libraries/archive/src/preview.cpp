@@ -424,13 +424,18 @@ bool Preview::WriteObjectAnimationRequest(int object, const MMActorAnimation &ed
     MMActorAnimationRange range;
     const int result = object < 0 ? 0 : mm_preview_frame_write_actor_animation(&_impl->session, object, &edit, &archive,
                                                                                &range, EngineActorTimeline::Diagnostic);
-    if (result == -1)
-        throw std::bad_alloc();
-    if (result <= 0)
-        return Fail(error, ErrorCode::decode_failed, "Cannot apply the animation edit. Check the action and path bounds.");
+    if (!CheckActorAnimationDraft(result, error))
+        return false;
     lastActorFrame = range.actor_last;
     lastEditedFrame = range.edited_last;
     return true;
+}
+bool Preview::CheckActorAnimationDraft(int status, Error &error)
+{
+    if (status == -1)
+        throw std::bad_alloc();
+    return status > 0 ||
+        Fail(error, ErrorCode::decode_failed, "Cannot apply the animation edit. Check the action and path bounds.");
 }
 std::uint32_t Preview::SceneActorCount() const
 {
@@ -471,9 +476,13 @@ bool Preview::WriteObjectCostumeEdits(int object, const MMPreviewCostumeEdits &e
     const MMPreviewTrackDraftArchive archive{path.c_str(), &profile, kctgSoc};
     const int result = object < 0 ? 0 : mm_preview_frame_write_actor_costumes(&_impl->session, object, &edits, &archive,
                                                                               withRoute, EngineActorTimeline::Diagnostic);
-    if (result == -1)
+    return CheckActorCostumeDraft(result, error);
+}
+bool Preview::CheckActorCostumeDraft(int status, Error &error)
+{
+    if (status == -1)
         throw std::bad_alloc();
-    return result > 0 ||
+    return status > 0 ||
         Fail(error, ErrorCode::decode_failed, "Cannot write this costume change.");
 }
 bool Preview::SetObjectEventTrack(int object, std::int32_t source, Error &error)

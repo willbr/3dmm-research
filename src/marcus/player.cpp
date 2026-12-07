@@ -1543,6 +1543,40 @@ bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, 
     return applied != 0;
 }
 
+struct EventFileStage
+{
+    MMPrivateArchiveProfile profile = MarcusArchiveProfile();
+    std::shared_ptr<MarcusMovieFile> file;
+    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
+    std::string path;
+    std::exception_ptr failure;
+
+    MarcusEventFiles Services()
+    {
+        return {this, &profile, [](void *p, void **lease) -> const char * {
+            auto &stage = *static_cast<EventFileStage *>(p);
+            try
+            {
+                stage.file = MarcusCreateEventFile();
+                stage.path = stage.file->path.u8string();
+                if (lease)
+                {
+                    stage.lease = MarcusEditFile::Hold(stage.file);
+                    *lease = stage.lease.get();
+                }
+                return stage.path.c_str();
+            }
+            catch (...) { stage.failure = std::current_exception(); return nullptr; }
+        }};
+    }
+
+    void Check() const
+    {
+        if (failure)
+            std::rethrow_exception(failure);
+    }
+};
+
 struct CameraReframeHost
 {
     MarcusPlayer &movie;
@@ -1559,12 +1593,9 @@ struct CameraReframeHost
         catch (...) { host.failure = std::current_exception(); return -1; }
     }
 
-    MarcusReframeHost Services()
+    MarcusReframeHost Services(const MarcusEventFiles &files)
     {
         return {this,
-            [](void *p, MMU32 index, MarcusProjection *camera) {
-                return marcus_camera_projection(&static_cast<CameraReframeHost *>(p)->movie, index, camera);
-            },
             [](void *p) {
                 return Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); });
             },
@@ -1577,22 +1608,14 @@ struct CameraReframeHost
                     return 1;
                 });
             },
-            [](void *p, MMU32 index, const MMSceneReframeTransform *transform, void **lease) {
-                return Run(p, [&](auto &h) {
-                    const auto file = MarcusCreateEventFile();
-                    const int status = h.movie.preview.WriteReframedActor(index, *transform, file->path.u8string());
-                    if (status == MM_SCENE_REFRAME_OK)
-                        *lease = MarcusEditFile::Hold(file).release();
-                    return status;
-                });
-            },
-            [](void *p, MMU32 scene) {
+            [](void *p, MMU32) {
                 return Run(p, [&](auto &h) {
                     h.edits->tracks = h.tracks;
                     return CommitActorEdits(h.movie, {0, MarcusPlayer::ActorEdit::SceneTracks},
                                              std::move(h.edits), h.error, {}, std::move(h.poses));
                 });
-            }};
+            },
+            &files, &MM::Preview::ActorDiagnostics()};
     }
 };
 
@@ -1602,7 +1625,6 @@ struct ActorTrackHost
     MM::Error &error;
     std::shared_ptr<MarcusLiveEdits> edits;
     std::shared_ptr<MarcusEditedRanges> ranges;
-    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
     std::exception_ptr failure;
 
     ActorTrackHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
@@ -1614,22 +1636,7 @@ struct ActorTrackHost
         catch (...) { h.failure = std::current_exception(); return 0; }
     }
 
-    void *Hold(const std::shared_ptr<MarcusMovieFile> &file)
-    {
-        lease = MarcusEditFile::Hold(file);
-        return lease.get();
-    }
-
-    template <class Writer> bool Write(void **file, Writer writer)
-    {
-        const auto draft = MarcusCreateEventFile();
-        if (!writer(draft->path.u8string()))
-            return false;
-        *file = Hold(draft);
-        return true;
-    }
-
-    MarcusActorTrackHost Services()
+    MarcusActorTrackHost Services(const MarcusEventFiles *files = nullptr)
     {
         return {this,
             [](void *p) { return Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); }); },
@@ -1649,7 +1656,8 @@ struct ActorTrackHost
                     return CommitActorEdits(h.movie, {actor, MarcusPlayer::ActorEdit::Appearance, scene},
                                             std::move(h.edits), h.error, std::move(h.ranges));
                 });
-            }};
+            },
+            files, MM::Preview::ActorDiagnostics().timeline};
     }
 
     bool Check(int status)
@@ -1663,32 +1671,6 @@ struct ActorTrackHost
         return status == MARCUS_TRACK_OK;
     }
 };
-
-static MarcusCostumeEditHost CostumeEditServices(ActorTrackHost &host)
-{
-    return {host.Services(), [](void *p, int object, const MMPreviewCostumeEdits *edits, int withRoute, void **file) {
-        return ActorTrackHost::Run(p, [&](auto &h) {
-            return h.Write(file, [&](const std::string &path) {
-                return h.movie.preview.WriteObjectCostumeEdits(object, *edits, path, h.error, withRoute != 0);
-            });
-        });
-    }};
-}
-
-static MarcusAnimationEditHost AnimationEditServices(ActorTrackHost &host)
-{
-    return {host.Services(), [](void *p, int object, const MMActorAnimation *edit, void **file, MMActorAnimationRange *range) {
-        return ActorTrackHost::Run(p, [&](auto &h) {
-            return h.Write(file, [&](const std::string &path) {
-                int lastActorFrame, lastEditedFrame;
-                if (!h.movie.preview.WriteObjectAnimationRequest(object, *edit, path, lastActorFrame, lastEditedFrame, h.error))
-                    return false;
-                *range = {lastActorFrame, lastEditedFrame};
-                return true;
-            });
-        });
-    }};
-}
 
 static bool CheckCostumeCatalogue(int result, MM::Error &error)
 {
@@ -2154,40 +2136,6 @@ static bool CheckTextEdit(int status, int nameStatus, MM::Error &error)
     return false;
 }
 
-struct TextTemplateStage
-{
-    MMPrivateArchiveProfile profile = MarcusArchiveProfile();
-    std::shared_ptr<MarcusMovieFile> file;
-    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
-    std::string path;
-    std::exception_ptr failure;
-
-    MarcusTextTemplateFiles Services()
-    {
-        return {this, &profile, [](void *p, void **lease) -> const char * {
-            auto &stage = *static_cast<TextTemplateStage *>(p);
-            try
-            {
-                stage.file = MarcusCreateEventFile();
-                stage.path = stage.file->path.u8string();
-                if (lease)
-                {
-                    stage.lease = MarcusEditFile::Hold(stage.file);
-                    *lease = stage.lease.get();
-                }
-                return stage.path.c_str();
-            }
-            catch (...) { stage.failure = std::current_exception(); return nullptr; }
-        }};
-    }
-
-    void Check() const
-    {
-        if (failure)
-            std::rethrow_exception(failure);
-    }
-};
-
 struct TextMountHost
 {
     MarcusPlayer &movie;
@@ -2222,7 +2170,7 @@ std::shared_ptr<MarcusMovieFile> MarcusPrepareTextPreview(MarcusPlayer *player, 
     std::shared_ptr<MarcusMovieFile> result;
     Guard(player, [&](MM::Error &error) {
         TextMountHost host(*player, error);
-        TextTemplateStage stage;
+        EventFileStage stage;
         const auto files = stage.Services();
         const auto mount = host.Mount();
         MarcusTextStatus detail;
@@ -2424,7 +2372,7 @@ static MarcusActorInsertRequest ActorInsertRequest(MarcusPlayer &movie)
 }
 
 static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host, MarcusAssetCatalogAccess &catalogue,
-                                                const MarcusTextTemplateFiles *files = nullptr)
+                                                const MarcusEventFiles *files = nullptr)
 {
     return {host.Services(), &catalogue,
         [](void *p, float point[3]) {
@@ -2442,10 +2390,10 @@ struct TextEditHost : TextMountHost
 {
     using TextMountHost::TextMountHost;
     std::shared_ptr<MarcusLiveEdits> edits;
-    TextTemplateStage stage;
+    EventFileStage stage;
     MarcusAssetCatalogAccess catalogue{MarcusArchiveProfile(), MM_ARCHIVE_READ_OK};
 
-    MarcusTextEditHost Services(const MarcusTextTemplateFiles &files)
+    MarcusTextEditHost Services(const MarcusEventFiles &files)
     {
         return {this, Mount(), &catalogue,
             [](void *p) { return Run<TextEditHost>(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); }); },
@@ -2779,8 +2727,11 @@ extern "C"
                 player->sceneInfo.Data(), player->sceneInfo.size(), player->document,
                 frame.frame, player->retail_source, frame.current_camera};
             CameraReframeHost host{*player, error, {}, {}, {}, {}};
-            const auto services = host.Services();
+            EventFileStage stage;
+            const auto files = stage.Services();
+            const auto services = host.Services(files);
             const int status = marcus_reframe_scene(&request, work, &services);
+            stage.Check();
             if (host.failure)
                 std::rethrow_exception(host.failure);
             if (status >= 0)
@@ -2915,10 +2866,15 @@ extern "C"
             const MarcusCostumeEdit request{ActorEditScene(*player), &player->preview.NativeSession(),
                 &player->objects, player->edits->tracks.get(), &player->sourceIds, player->retail_source};
             ActorTrackHost host(*player, error);
-            const auto services = CostumeEditServices(host);
-            const int status = marcus_apply_costume_edit(&request, object, choices, count, &services);
+            EventFileStage stage;
+            const auto files = stage.Services();
+            const auto services = host.Services(&files);
+            int writeStatus;
+            const int status = marcus_apply_costume_edit(&request, object, choices, count, &services, &writeStatus);
+            stage.Check();
             switch (status)
             {
+            case MARCUS_TRACK_WRITE: return MM::Preview::CheckActorCostumeDraft(writeStatus, error);
             case MARCUS_COSTUME_SELECTION: error.message = "Select a visible actor or prop."; break;
             case MARCUS_COSTUME_CATALOGUE: error.message = "Select an actor or prop with costumes."; break;
             case MARCUS_COSTUME_CHOICE: error.message = "Choose one available costume per body part."; break;
@@ -2973,8 +2929,14 @@ extern "C"
             const MarcusAnimationEdit request{ActorEditScene(*player), &player->preview.NativeSession(),
                                                &player->objects, &player->sourceIds, player->retail_source};
             ActorTrackHost host(*player, error);
-            const auto services = AnimationEditServices(host);
-            const int status = marcus_apply_animation_edit(&request, object, edit, &services);
+            EventFileStage stage;
+            const auto files = stage.Services();
+            const auto services = host.Services(&files);
+            int writeStatus;
+            const int status = marcus_apply_animation_edit(&request, object, edit, &services, &writeStatus);
+            stage.Check();
+            if (status == MARCUS_TRACK_WRITE)
+                return MM::Preview::CheckActorAnimationDraft(writeStatus, error);
             if (status == MARCUS_ANIMATION_SELECTION)
                 error.message = "Select an on-stage object.";
             return host.Check(status);
@@ -2988,7 +2950,7 @@ extern "C"
             ActorMembershipHost host(*player, error);
             const auto request = ActorInsertRequest(*player);
             MarcusAssetCatalogAccess catalogue{MarcusArchiveProfile(), MM_ARCHIVE_READ_OK};
-            TextTemplateStage stage;
+            EventFileStage stage;
             const auto files = stage.Services();
             const auto services = ActorInsertServices(host, catalogue, &files);
             int nameStatus = MM_TEXT_NAME_OK, draftStatus;

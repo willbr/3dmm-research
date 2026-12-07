@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-struct MarcusTextTemplateFiles;
+struct MarcusEventFiles;
 struct MMMovieTextDescription;
 struct MMPreviewSession;
 struct MMPreviewObjectRows;
@@ -48,7 +48,7 @@ typedef struct MarcusTextEditHost
     MarcusTextMount mount;
     MarcusAssetCatalogAccess *catalogue;
     int (*cancel_previews)(void *);
-    const struct MarcusTextTemplateFiles *files;
+    const struct MarcusEventFiles *files;
     struct MMMovieTextJournal *(*begin)(void *);
     int (*publish)(void *, MMU32 actor);
 } MarcusTextEditHost;
@@ -63,7 +63,7 @@ enum
 
 const MMMaterialAppearance *marcus_text_request_appearance(const MarcusTextMaterial *, MMI32 retail,
                                                             MMMaterialAppearance *, MMTag *preset);
-int marcus_store_text_material(struct MMPreviewSession *, const struct MarcusTextTemplateFiles *, const char *path,
+int marcus_store_text_material(struct MMPreviewSession *, const struct MarcusEventFiles *, const char *path,
                                 int object, const MMMaterialAppearance *, const MMTag *preset);
 /* Synchronous effects borrow the edit. The host owns the private archive
  * lease and journal until publication. */
@@ -72,7 +72,7 @@ int marcus_replace_live_text(const MarcusTextEdit *, int object, const MarcusTex
 
 /* Complete the isolated template before the caller leases it to the worker. */
 int marcus_prepare_text_preview(struct MMPreviewSession *, int object, const MarcusText *, const MMI32 *retail_source,
-                                const MarcusTextMount *, const struct MarcusTextTemplateFiles *, MarcusTextStatus *);
+                                const MarcusTextMount *, const struct MarcusEventFiles *, MarcusTextStatus *);
 
 #ifdef __cplusplus
 }
