@@ -35408,3 +35408,32 @@ Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
 Thirty portable checks and fourteen Classic checks passed. Marcus rebuilt,
 relaunched, and passed playback. V3dmm passed nine checks and reproduced
 six VMM files byte for byte.
+
+## C89 shared Studio easel lifecycle (7 December 2026)
+
+The engine fixture covers failure at each opening step, restoration of
+modal controls after partial setup, Accept that keeps the draft open,
+Accept that closes, and Cancel. SDL displayed the missing-name prompt
+for a recorded take, kept the recorder open, and saved the same take
+after it was given a name. The saved and reopened 18-frame movie matched
+the earlier save byte for byte.
+
+SDL matched eight costume views and seven 3D text views and reproduced
+the 3D text save. Classic matched eight costume views and four 3D text
+views. SDL also exercised Listener audition for a scene with no selected
+actor and after crossing a silent actor.
+
+In suite `20261207T013305Z-b0a4080d`, SDL and Marcus matched all 18 retail
+seek canvases and the authored playback frame sequence. SDL matched the
+retail speech request. Both ports reproduced their previous audible
+sample counts, which remain shorter than retail's. Thirteen SDL frame
+timestamps exceeded the 25 ms tolerance in this run. Marcus marker
+timing and sound-request observation and both ports' continuous image
+alignment remained inconclusive.
+
+The changed C89 files compiled strictly on Windows x86 and x64 and Linux
+x64. Thirty portable checks and fourteen Classic checks passed, with
+Classic save/load passing on an isolated retry after the intermittent
+template construction failure. Marcus rebuilt, relaunched, and passed
+playback. V3dmm passed nine checks and reproduced six VMM files byte for
+byte.

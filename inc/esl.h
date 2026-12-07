@@ -22,6 +22,7 @@
 #ifndef Easel_H
 #define Easel_H
 
+#include "mm/studio_easel.h"
 #include "mm/studio_listener.h"
 #include "mm/studio_recorder.h"
 
@@ -44,11 +45,16 @@ class Easel : public Easel_PAR
     MARKMEM
     CMD_MAP_DEC(Easel)
 
+    MMStudioEaselActivation _activation{};
+    struct Host;
+
   protected:
     Easel(PGraphicsObjectBlock pgcb) : KidspaceGraphicObject(pgcb)
     {
     }
     bool _FInit(PResourceCache prca, long kidEasel);
+    template <class T, class Allocate, class Initialize>
+    static T *_Open(long kidParent, long kidEasel, Allocate allocate, Initialize initialize);
     virtual bool _FAcceptChanges(bool *pfDismissEasel)
     {
         return fTrue;

@@ -16,6 +16,7 @@
 #include "mm/source.h"
 #include "mm/studio_browser.h"
 #include "mm/studio_actor_easel.h"
+#include "mm/studio_easel.h"
 #include "mm/studio_listener.h"
 #include "mm/studio_movie_load.h"
 #include "mm/studio_navigation.h"
@@ -7504,6 +7505,89 @@ static int preview_scene_pose(void *context, MMI32 action, MMI32 cel)
     return preview_scene_step(probe, 'p');
 }
 
+typedef struct StudioEaselProbe
+{
+    MMStudioEaselServices services;
+    MMStudioEaselActivation activation;
+    int result[MM_STUDIO_EASEL_RELEASE + 1];
+    char order[24];
+    unsigned int count;
+} StudioEaselProbe;
+
+static int studio_easel_effect(void *context, MMStudioEaselEffect effect)
+{
+    StudioEaselProbe *probe = context;
+    const char labels[] = "paiVbsdfemkr";
+    int status = probe->result[effect];
+    probe->order[probe->count++] = labels[effect];
+    probe->order[probe->count] = '\0';
+    if (effect == MM_STUDIO_EASEL_INITIALIZE && status > 0)
+        return mm_studio_easel_initialize(&probe->activation, &probe->services);
+    if (effect == MM_STUDIO_EASEL_RELEASE)
+    {
+        int disposed = mm_studio_easel_dispose(&probe->activation, &probe->services);
+        return status <= 0 ? status : disposed;
+    }
+    return status;
+}
+
+static int studio_easel_lifecycle(void)
+{
+    static const struct Failure
+    {
+        MMStudioEaselEffect effect;
+        int result;
+        const char *order;
+    } failures[] = {
+        {MM_STUDIO_EASEL_PREPARE_GRAPHICS, 0, "p"},
+        {MM_STUDIO_EASEL_ALLOCATE, 0, "pa"},
+        {MM_STUDIO_EASEL_INITIALIZE, -1, "pair"},
+        {MM_STUDIO_EASEL_BIND_GRAPHICS, 0, "paibr"},
+        {MM_STUDIO_EASEL_ENTER_INITIAL_STATE, 0, "paibsr"},
+        {MM_STUDIO_EASEL_DISABLE_ACCELERATORS, 0, "paibsdr"},
+        {MM_STUDIO_EASEL_PAUSE_ACTION, -2, "paibsdfrem"},
+        {MM_STUDIO_EASEL_VISIBLE, -1, "paibsdfVrem"}
+    };
+    StudioEaselProbe probe = {0};
+    unsigned int i, j;
+
+    probe.services.context = &probe;
+    probe.services.effect = studio_easel_effect;
+    for (i = 0; i < sizeof(probe.result) / sizeof(probe.result[0]); ++i)
+        probe.result[i] = 1;
+    CHECK(mm_studio_easel_open(&probe.services) == 1 && !strcmp(probe.order, "paibsdfV"));
+    probe.count = 0;
+    probe.result[MM_STUDIO_EASEL_ACCEPT] = 0;
+    CHECK(mm_studio_easel_dismiss(1, &probe.services) == 1 && !strcmp(probe.order, "k"));
+    CHECK(probe.activation.accelerators_disabled && probe.activation.action_paused);
+    probe.count = 0;
+    probe.result[MM_STUDIO_EASEL_ACCEPT] = -2;
+    CHECK(mm_studio_easel_dismiss(1, &probe.services) == -2 && !strcmp(probe.order, "k"));
+    probe.count = 0;
+    CHECK(mm_studio_easel_dismiss(0, &probe.services) == 1 && !strcmp(probe.order, "rem"));
+    probe.count = 0;
+    CHECK(mm_studio_easel_dispose(&probe.activation, &probe.services) == 1 && probe.count == 0);
+
+    probe.result[MM_STUDIO_EASEL_ACCEPT] = 1;
+    CHECK(mm_studio_easel_open(&probe.services) == 1);
+    probe.count = 0;
+    probe.result[MM_STUDIO_EASEL_ENABLE_ACCELERATORS] = -2;
+    CHECK(mm_studio_easel_dismiss(1, &probe.services) == -2 && !strcmp(probe.order, "krem"));
+    CHECK(!probe.activation.accelerators_disabled && !probe.activation.action_paused);
+
+    for (i = 0; i < sizeof(failures) / sizeof(failures[0]); ++i)
+    {
+        for (j = 0; j < sizeof(probe.result) / sizeof(probe.result[0]); ++j)
+            probe.result[j] = 1;
+        probe.count = 0;
+        probe.result[failures[i].effect] = failures[i].result;
+        CHECK(mm_studio_easel_open(&probe.services) == failures[i].result);
+        CHECK(!strcmp(probe.order, failures[i].order));
+        CHECK(!probe.activation.accelerators_disabled && !probe.activation.action_paused);
+    }
+    return 0;
+}
+
 static int studio_actor_preview_scene(void)
 {
     MMStudioActorPreview preview = {0};
@@ -7608,7 +7692,7 @@ int main(void)
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||
         costume_batch() || studio_listener() || studio_recorder() || studio_text_easel() || studio_actor_easel() ||
-        studio_actor_preview_scene() || studio_actor_preview_camera() ||
+        studio_easel_lifecycle() || studio_actor_preview_scene() || studio_actor_preview_camera() ||
         listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())
         return 1;

@@ -79,6 +79,98 @@ ON_CID_GEN(cidEaselOk, &Easel::FCmdDismiss, pvNil)
 ON_CID_GEN(cidEaselCancel, &Easel::FCmdDismiss, pvNil)
 END_CMD_MAP_NIL()
 
+template <class T, class Allocate, class Initialize>
+T *Easel::_Open(long kidParent, long kidEasel, Allocate allocate, Initialize initialize)
+{
+    struct OpenHost
+    {
+        long parent, child;
+        Allocate allocate;
+        Initialize initialize;
+        GraphicsObjectBlock block;
+        T *easel = nullptr;
+        DocumentStorageHost guard{nullptr};
+
+        static int Effect(void *context, MMStudioEaselEffect effect)
+        {
+            auto &host = *static_cast<OpenHost *>(context);
+            return host.guard.Guard([&]() -> int {
+                switch (effect)
+                {
+                case MM_STUDIO_EASEL_PREPARE_GRAPHICS:
+                    return FBuildGcb(&host.block, host.parent, host.child);
+                case MM_STUDIO_EASEL_ALLOCATE:
+                    host.easel = host.allocate(&host.block);
+                    return host.easel != nullptr;
+                case MM_STUDIO_EASEL_INITIALIZE:
+                    return host.initialize(host.easel);
+                case MM_STUDIO_EASEL_VISIBLE:
+                    AssertPo(host.easel, 0);
+                    vpcex->EnqueueCid(cidEaselVisible);
+                    return 1;
+                case MM_STUDIO_EASEL_RELEASE:
+                    ReleasePpo(&host.easel);
+                    return 1;
+                default:
+                    return 0;
+                }
+            });
+        }
+    };
+    OpenHost host{kidParent, kidEasel, allocate, initialize, {}};
+    const MMStudioEaselServices services{&host, OpenHost::Effect};
+    const int status = mm_studio_easel_open(&services);
+    host.guard.Rethrow();
+    return status > 0 ? host.easel : nullptr;
+}
+
+struct Easel::Host : DocumentStorageHost
+{
+    Easel &easel;
+    PResourceCache cache;
+    long child;
+    const MMStudioEaselServices services{this, Effect};
+
+    explicit Host(Easel &easel, PResourceCache cache = nullptr, long child = 0)
+        : DocumentStorageHost(nullptr), easel(easel), cache(cache), child(child) {}
+
+    static int Effect(void *context, MMStudioEaselEffect effect)
+    {
+        auto &host = *static_cast<Host *>(context);
+        return host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_EASEL_BIND_GRAPHICS:
+                return host.easel.Easel_PAR::_FInit(vpapp->Pkwa(), host.child, host.cache);
+            case MM_STUDIO_EASEL_ENTER_INITIAL_STATE:
+                return host.easel._FEnterState(ksnoInit);
+            case MM_STUDIO_EASEL_DISABLE_ACCELERATORS:
+                vpapp->DisableAccel();
+                return 1;
+            case MM_STUDIO_EASEL_PAUSE_ACTION:
+                Studio::PauseActionButton();
+                return 1;
+            case MM_STUDIO_EASEL_ENABLE_ACCELERATORS:
+                vpapp->EnableAccel();
+                return 1;
+            case MM_STUDIO_EASEL_RESUME_ACTION:
+                Studio::ResumeActionButton();
+                return 1;
+            case MM_STUDIO_EASEL_ACCEPT: {
+                bool dismiss = fTrue;
+                host.easel._FAcceptChanges(&dismiss);
+                return dismiss;
+            }
+            case MM_STUDIO_EASEL_RELEASE:
+                host.easel.Release();
+                return 1;
+            default:
+                return 0;
+            }
+        });
+    }
+};
+
 /***************************************************************************
     Create a new easel
 ***************************************************************************/
@@ -86,22 +178,9 @@ PEasel Easel::PeslNew(PResourceCache prca, long kidParent, long kidEasel)
 {
     AssertPo(prca, 0);
 
-    GraphicsObjectBlock gcb;
-    PEasel pesl;
-
-    if (!FBuildGcb(&gcb, kidParent, kidEasel))
-        return pvNil;
-    pesl = NewObj Easel(&gcb);
-    if (pvNil == pesl)
-        return pvNil;
-    if (!pesl->_FInit(prca, kidEasel))
-    {
-        ReleasePpo(&pesl);
-        return pvNil;
-    }
-    AssertPo(pesl, 0);
-    vpcex->EnqueueCid(cidEaselVisible);
-    return pesl;
+    return _Open<Easel>(kidParent, kidEasel,
+                        [](PGraphicsObjectBlock block) { return NewObj Easel(block); },
+                        [&](PEasel easel) { return easel->_FInit(prca, kidEasel); });
 }
 
 /***************************************************************************
@@ -112,16 +191,10 @@ bool Easel::_FInit(PResourceCache prca, long kidEasel)
     AssertBaseThis(0);
     AssertPo(prca, 0);
 
-    if (!Easel_PAR::_FInit(vpapp->Pkwa(), kidEasel, prca))
-        return fFalse;
-    if (!_FEnterState(ksnoInit))
-        return fFalse;
-
-    vpapp->DisableAccel();
-
-    Studio::PauseActionButton();
-
-    return fTrue;
+    Host host(*this, prca, kidEasel);
+    const int status = mm_studio_easel_initialize(&_activation, &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 
 /***************************************************************************
@@ -131,8 +204,9 @@ Easel::~Easel(void)
 {
     AssertBaseThis(0);
 
-    vpapp->EnableAccel();
-    Studio::ResumeActionButton();
+    Host host(*this);
+    mm_studio_easel_dispose(&_activation, &host.services);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -143,22 +217,10 @@ bool Easel::FCmdDismiss(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    if (pcmd->cid == cidEaselOk)
-    {
-        bool fDismissEasel = fTrue;
-
-        // Could return fTrue here if _FAcceptChanges fails to abort
-        // dismissal of easel, but instead we release anyway to be
-        // consistent with browsers.
-        _FAcceptChanges(&fDismissEasel);
-
-        // If we did not accept the changes, (but nothing failed),
-        // then we will not dismiss the easel.
-        if (!fDismissEasel)
-            return fTrue;
-    }
-    Release(); // destroys entire gob tree
-    return fTrue;
+    Host host(*this);
+    const int status = mm_studio_easel_dismiss(pcmd->cid == cidEaselOk, &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 
 #ifdef DEBUG
@@ -213,24 +275,11 @@ PEaselText EaselText::PesltNew(PResourceCache prca, PMovie pmvie, PActor pactr, 
         AssertIn(tdtsNew, 0, tdtsLim);
     AssertNilOrVarMem(ptagTdfNew);
 
-    PEaselText peslt;
-    GraphicsObjectBlock gcb;
-
-    if (!FBuildGcb(&gcb, kidBackground, kidSpltGlass))
-        return pvNil;
-
-    peslt = NewObj EaselText(&gcb);
-    if (pvNil == peslt)
-        return pvNil;
-    if (!peslt->_FInit(prca, kidSpltGlass, pmvie, pactr, pstnNew, tdtsNew, ptagTdfNew))
-    {
-        ReleasePpo(&peslt);
-        return pvNil;
-    }
-    AssertPo(peslt, 0);
-    vpcex->EnqueueCid(cidEaselVisible);
-
-    return peslt;
+    return _Open<EaselText>(kidBackground, kidSpltGlass,
+                            [](PGraphicsObjectBlock block) { return NewObj EaselText(block); },
+                            [&](PEaselText easel) {
+                                return easel->_FInit(prca, kidSpltGlass, pmvie, pactr, pstnNew, tdtsNew, ptagTdfNew);
+                            });
 }
 
 /***************************************************************************
@@ -803,24 +852,9 @@ PEaselActor EaselActor::PeslaNew(PResourceCache prca, PMovie pmvie, PActor pactr
     AssertPo(pmvie, 0);
     AssertPo(pactr, 0);
 
-    PEaselActor pesla;
-    GraphicsObjectBlock gcb;
-
-    if (!FBuildGcb(&gcb, kidBackground, kidCostGlass))
-        return pvNil;
-
-    pesla = NewObj EaselActor(&gcb);
-    if (pvNil == pesla)
-        return pvNil;
-    if (!pesla->_FInit(prca, kidCostGlass, pmvie, pactr))
-    {
-        ReleasePpo(&pesla);
-        return pvNil;
-    }
-    AssertPo(pesla, 0);
-    vpcex->EnqueueCid(cidEaselVisible);
-
-    return pesla;
+    return _Open<EaselActor>(kidBackground, kidCostGlass,
+                             [](PGraphicsObjectBlock block) { return NewObj EaselActor(block); },
+                             [&](PEaselActor easel) { return easel->_FInit(prca, kidCostGlass, pmvie, pactr); });
 }
 
 struct EaselActor::ActorEaselHost : DocumentStorageHost
@@ -1007,30 +1041,10 @@ PEaselListen EaselListen::PesllNew(PResourceCache prca, PMovie pmvie, PActor pac
     AssertPo(pmvie, 0);
     AssertNilOrPo(pactr, 0);
 
-    PEaselListen pesll;
-    GraphicsObjectBlock gcb;
-    long kidGlass;
-
-    if (pvNil == pactr)
-        kidGlass = kidListenGlassBkgd;
-    else
-        kidGlass = kidListenGlassActor;
-
-    if (!FBuildGcb(&gcb, kidBackground, kidGlass))
-        return pvNil;
-
-    pesll = NewObj EaselListen(&gcb);
-    if (pvNil == pesll)
-        return pvNil;
-    if (!pesll->_FInit(prca, kidGlass, pmvie, pactr))
-    {
-        ReleasePpo(&pesll);
-        return pvNil;
-    }
-    AssertPo(pesll, 0);
-    vpcex->EnqueueCid(cidEaselVisible);
-
-    return pesll;
+    const long kidGlass = pactr ? kidListenGlassActor : kidListenGlassBkgd;
+    return _Open<EaselListen>(kidBackground, kidGlass,
+                              [](PGraphicsObjectBlock block) { return NewObj EaselListen(block); },
+                              [&](PEaselListen easel) { return easel->_FInit(prca, kidGlass, pmvie, pactr); });
 }
 
 namespace
@@ -1265,24 +1279,9 @@ PEaselRecord EaselRecord::PeslrNew(PResourceCache prca, PMovie pmvie, bool fSpee
     AssertPo(pmvie, 0);
     AssertPo(pstnNew, 0);
 
-    PEaselRecord peslr;
-    GraphicsObjectBlock gcb;
-
-    if (!FBuildGcb(&gcb, kidBackground, kidRecordGlass))
-        return pvNil;
-
-    peslr = NewObj EaselRecord(&gcb);
-    if (pvNil == peslr)
-        return pvNil;
-    if (!peslr->_FInit(prca, kidRecordGlass, pmvie, fSpeech, pstnNew))
-    {
-        ReleasePpo(&peslr);
-        return pvNil;
-    }
-    AssertPo(peslr, 0);
-    vpcex->EnqueueCid(cidEaselVisible);
-
-    return peslr;
+    return _Open<EaselRecord>(kidBackground, kidRecordGlass,
+                              [](PGraphicsObjectBlock block) { return NewObj EaselRecord(block); },
+                              [&](PEaselRecord easel) { return easel->_FInit(prca, kidRecordGlass, pmvie, fSpeech, pstnNew); });
 }
 
 struct EaselRecord::RecorderHost : DocumentStorageHost

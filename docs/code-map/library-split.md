@@ -6596,6 +6596,13 @@ Permissive startup retries ordinary load failures with a blank movie. The
 host binds the resource reads and script runtime and releases staged
 references on every completed startup attempt.
 
+`studio_easel.c` orders construction, graphics initialization, and the
+visibility notification for all Studio easels. It tracks which modal
+controls to restore after a partial setup and uses the draft's dismissal
+decision on Accept. Cancel releases the easel immediately. Studio binds
+the graphics tree, accelerator state, action button script, and each
+easel's draft handler.
+
 `studio_listener.c` owns the Listener's sound rows, draft volumes, and
 retained tag lists. A valid sound at the frame takes precedence over an
 actor's motion-matched sound. C89 chooses the row's name and icon, stops and

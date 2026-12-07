@@ -3780,7 +3780,11 @@ costume changes together.
 C89 now owns shared actor preview setup and teardown, fixed-point camera
 framing, and cel timing. Action previews keep polling during manual
 stepping and resume cycling when a new action is selected.
-Next, move the common Studio easel setup and dismissal sequence into C89.
+C89 now owns common Studio easel construction, modal setup, and
+dismissal. A failed setup releases the easel and restores the controls
+it changed. Accept can keep the draft open, and Cancel releases it.
+Next, move Studio's easel launch commands and default 3D text font selection
+into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
