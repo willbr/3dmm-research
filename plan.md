@@ -4101,8 +4101,12 @@ bindings directly. The app, helpers and x86 worker link independently of the
 C++ Preview facade and the legacy BRender wrapper library. Live timing writes
 its C schedule through a host stream callback. Native saves use the shared
 movie creator and background identifiers.
-Next, isolate archive identity formatting and diagnostic hooks from the
-remaining C++ Archive dependency in Marcus.
+C89 formats FourCC labels and numbered chunk identities for both the Archive
+API and Preview diagnostics. The host callbacks have a separate library.
+The Marcus app, helpers, and x86 worker now link independently of the C++
+Archive reader.
+Next, move Marcus's working archive and caption profiles onto the native
+archive services and retire the unused legacy String adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

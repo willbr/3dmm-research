@@ -6,6 +6,7 @@
 #include "colour_picker.h"
 #include "asm_renderer.h"
 #include "preview_frame_owner.h"
+#include "mm/archive.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>

@@ -38,6 +38,9 @@ int main(int argc, char **argv)
     const auto open = [stream](Archive &input, const std::string &path, Error &error) {
         return stream ? input.OpenForInspection(path, error) : input.Open(path, error);
     };
+    Check(TypeLabel(0x207e7f1fu) == " ~..");
+    Check(Identity({0x5343454eu, 0x0000babfu}) == "SCEN / 0000babf");
+    Check(Identity({0x00427f80u, 0xffffffffu}) == ".B.. / ffffffff");
     Check(!open(archive, "", error) && error.code == ErrorCode::invalid_path && !error.hasChunk);
     Check(!archive.ReadPayload(0, 0, 16, payload, error) && error.code == ErrorCode::invalid_argument);
     Check(payload.bytes.empty());

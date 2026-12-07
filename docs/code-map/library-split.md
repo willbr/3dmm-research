@@ -2434,6 +2434,11 @@ background and frame entry points.
 `MM::PreviewHost` translates C status and assertion diagnostics and adapts
 optional C++ rasterizers. Marcus links that target and `MM::PreviewFrame`
 directly. The Archive Preview facade delegates to the same host services.
+The C chunk metadata formatter supplies the four-byte type label and full
+chunk identity to both the Archive API and Preview diagnostics. A separate
+host library owns the legacy assertion hooks and their thread-local state.
+Marcus uses the shared ID and error records and links independently of
+the C++ Archive reader.
 Marcus's ordinary frame, camera thumbnails and x86 worker use C-owned RGBA,
 depth and optional index planes. Caption composition and movie transitions use
 those planes in place. Supersampling reduces the frame in place and drops the

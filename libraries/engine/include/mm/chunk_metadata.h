@@ -10,6 +10,12 @@
 extern "C"
 {
 #endif
+    enum { MM_CHUNK_TYPE_LABEL_CAPACITY = 5, MM_CHUNK_IDENTITY_CAPACITY = 16 };
+    /* Write a terminated ASCII label. Nonprinting FourCC bytes become dots.
+     * An identity appends the unsigned chunk number as eight lowercase hex digits. */
+    void mm_chunk_type_label(MMU32 type, char text[MM_CHUNK_TYPE_LABEL_CAPACITY]);
+    void mm_chunk_identity(MMU32 type, MMU32 number, char text[MM_CHUNK_IDENTITY_CAPACITY]);
+
     typedef struct MMChunkRuntimeEntry
     {
         MMU32 type, number;

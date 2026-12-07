@@ -29,9 +29,9 @@ target_compile_features(marcus-player PRIVATE cxx_std_17)
 set_target_properties(marcus-player PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(marcus-player PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(marcus-player PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${PROJECT_SOURCE_DIR}/bren/inc")
-target_link_libraries(marcus-player PRIVATE MM::PreviewFrame MM::PreviewHost mm-brender-resources studio-pack-store studio-settings SDL3::SDL3-static
+target_link_libraries(marcus-player PRIVATE MM::PreviewHost mm-brender-resources studio-pack-store studio-settings SDL3::SDL3-static
   mm-native-archive-file mm-native-movie-publish mm-native-input mm-sdl-movie-audio kauai-sdl-wave kauai-sdl-output kauai-sdl-recording kauai-midi-synth kauai-font-host Threads::Threads)
-target_link_libraries(marcus-player PUBLIC MM::Archive mm-engine-c89 mm-movie-content mm-v3dmm)
+target_link_libraries(marcus-player PUBLIC MM::PreviewFrame mm-engine-c89 mm-movie-content mm-v3dmm)
 target_compile_definitions(marcus-player PRIVATE MARCUS_MIDI_BANK="${KAUAI_MIDI_BANK_FILE}")
 
 # Explicitly built, headless playback diagnostic; no UI input simulation.
@@ -50,7 +50,7 @@ endforeach()
 add_executable(marcus-preview preview_helper.cpp asset_preview.c browser_preview.cpp browser_poster.c timing_snapshot.c)
 target_compile_features(marcus-preview PRIVATE cxx_std_17)
 set_target_properties(marcus-preview PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-target_link_libraries(marcus-preview PRIVATE marcus-player MM::Archive MM::PreviewFrame kauai-core kauai-sdl-wave SDL3::SDL3-static)
+target_link_libraries(marcus-preview PRIVATE marcus-player kauai-core kauai-sdl-wave SDL3::SDL3-static)
 kauai_copy_midi_assets(marcus-preview)
 
 # Use the same indexed bitmaps as the original Studio resource scripts.
@@ -71,7 +71,7 @@ target_compile_features(marcus PRIVATE cxx_std_17)
 target_include_directories(marcus PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 set_target_properties(marcus PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_compile_definitions(marcus PRIVATE MARCUS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-target_link_libraries(marcus PRIVATE marcus-player cimgui-sdl3 imguizmo SDL3::SDL3-static mm-engine-c89 MM::Archive mm-v3dmm Threads::Threads)
+target_link_libraries(marcus PRIVATE marcus-player cimgui-sdl3 imguizmo SDL3::SDL3-static mm-engine-c89 mm-v3dmm Threads::Threads)
 target_link_libraries(marcus PRIVATE studio-iso-cache studio-pack-store miniz)
 kauai_copy_midi_assets(marcus)
 add_custom_command(TARGET marcus POST_BUILD
@@ -223,7 +223,7 @@ if(BUILD_TESTING)
   kauai_copy_midi_assets(marcus-insert-test)
   add_executable(marcus-storyboard-test EXCLUDE_FROM_ALL ../../tests/marcus_storyboard_test.cpp)
   target_compile_features(marcus-storyboard-test PRIVATE cxx_std_17)
-  target_link_libraries(marcus-storyboard-test PRIVATE marcus-player SDL3::SDL3-static)
+  target_link_libraries(marcus-storyboard-test PRIVATE marcus-player MM::Archive SDL3::SDL3-static)
   add_dependencies(marcus-storyboard-test marcus-preview)
   kauai_copy_midi_assets(marcus-storyboard-test)
   target_compile_features(marcus-shape-test PRIVATE cxx_std_17)

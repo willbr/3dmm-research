@@ -1,6 +1,6 @@
 #ifndef MM_PREVIEW_RASTERIZER_H
 #define MM_PREVIEW_RASTERIZER_H
-#include "archive.h"
+#include "archive_types.h"
 struct BrRasterTriangle;
 namespace MM
 {

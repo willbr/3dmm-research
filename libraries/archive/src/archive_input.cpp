@@ -1,6 +1,5 @@
 #include "archive_input.h"
 #include "diagnostics.h"
-#include <cstdio>
 #include <exception>
 #include <stdexcept>
 #include <utility>
@@ -160,21 +159,4 @@ std::string ArchiveTextUtf8(const void *value, std::size_t unitsCount)
 }
 
 } // namespace Internal
-
-std::string TypeLabel(std::uint32_t type)
-{
-    std::string result;
-    for (int shift = 24; shift >= 0; shift -= 8)
-    {
-        const auto ch = (type >> shift) & 255;
-        result += ch >= 32 && ch < 127 ? static_cast<char>(ch) : '.';
-    }
-    return result;
-}
-std::string Identity(const Id &id)
-{
-    char buffer[64];
-    std::snprintf(buffer, sizeof(buffer), "%s / %08x", TypeLabel(id.type).c_str(), static_cast<unsigned>(id.number));
-    return buffer;
-}
 } // namespace MM

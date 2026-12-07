@@ -1,6 +1,7 @@
 #include "mm/preview_diagnostics.h"
 #include "diagnostics.h"
 #include "mm/actor_animation.h"
+#include "mm/chunk_metadata.h"
 #include "mm/preview_admission.h"
 #include "mm/preview_draft.h"
 #include "mm/preview_frame.h"
@@ -39,12 +40,19 @@ namespace
 {
 using Internal::PreviewFailure;
 
+std::string ChunkIdentity(MMU32 type, MMU32 number)
+{
+    char label[MM_CHUNK_IDENTITY_CAPACITY];
+    mm_chunk_identity(type, number, label);
+    return label;
+}
+
 std::string MissingFrameResource(const MMPreviewSession &session, const char *fallback)
 {
     if (!session.has_missing_resource)
         return fallback;
     const auto &tag = session.missing_resource;
-    return "Missing source " + std::to_string(tag.sid) + ": " + Identity({tag.type, tag.number}) +
+    return "Missing source " + std::to_string(tag.sid) + ": " + ChunkIdentity(tag.type, tag.number) +
            ". Add the content archive for this source.";
 }
 
@@ -487,7 +495,8 @@ bool ReportSoundCueFailure(const MMPreviewSession &session, int status, Id sound
         return PreviewFailure(error, ErrorCode::invalid_argument, "Select a scene before reading its sounds.");
     if (status == MM_PREVIEW_SOUND_MISSING)
         return PreviewFailure(error, ErrorCode::decode_failed, MissingFrameResource(session, "").c_str());
-    return PreviewFailure(error, ErrorCode::decode_failed, ("Cannot decode sound " + Identity(sound) + ".").c_str());
+    return PreviewFailure(error, ErrorCode::decode_failed,
+                          ("Cannot decode sound " + ChunkIdentity(sound.type, sound.number) + ".").c_str());
 }
 
 int CheckAnimationRows(int status, Error &error)

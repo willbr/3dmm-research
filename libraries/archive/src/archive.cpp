@@ -6,6 +6,7 @@
 #include <exception>
 #include "kauai_core.h"
 #include "mm/actor_data.h"
+#include "mm/chunk_metadata.h"
 #include "mm/movie_data.h"
 #include "mm/native_text.h"
 #include "mm/scene_data.h"
@@ -66,6 +67,18 @@ const std::vector<Chunk> &Archive::Chunks() const
 const std::string &Archive::Path() const
 {
     return _impl->input.Path();
+}
+std::string TypeLabel(std::uint32_t type)
+{
+    char text[MM_CHUNK_TYPE_LABEL_CAPACITY];
+    mm_chunk_type_label(type, text);
+    return text;
+}
+std::string Identity(const Id &id)
+{
+    char text[MM_CHUNK_IDENTITY_CAPACITY];
+    mm_chunk_identity(id.type, id.number, text);
+    return text;
 }
 std::string TypeDisplayName(std::uint32_t type)
 {

@@ -23,6 +23,11 @@ diagnostics and rasterizer callbacks through `<mm/preview_diagnostics.h>`
 and `<mm/preview_raster_host.h>`. Marcus and the Preview facade share those
 bindings.
 
+`<mm/archive_types.h>` supplies the shared C++ ID and error records. The
+Archive API and Preview diagnostics both use the C chunk metadata formatter
+for FourCC labels and numbered identities. The host libraries share the
+legacy assertion callbacks through `mm-legacy-diagnostics`.
+
 ```cmake
 target_link_libraries(my-tool PRIVATE MM::Archive)
 ```

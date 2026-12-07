@@ -1,7 +1,7 @@
 #ifndef MARCUS_ASM_RENDERER_H
 #define MARCUS_ASM_RENDERER_H
 #include "asm_protocol.h"
-#include "mm/archive.h"
+#include "mm/archive_types.h"
 #include <memory>
 #include <string>
 struct MarcusPlayer;

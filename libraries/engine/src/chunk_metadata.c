@@ -3,6 +3,29 @@
 #include "mm/chunk_metadata.h"
 #include "mm/string_wire.h"
 #include <string.h>
+
+void mm_chunk_type_label(MMU32 type, char text[MM_CHUNK_TYPE_LABEL_CAPACITY])
+{
+    unsigned i;
+    for (i = 0; i < 4; ++i)
+    {
+        const unsigned byte = (type >> (24 - 8 * i)) & 255;
+        text[i] = (byte >= 32 && byte < 127) ? (char)byte : '.';
+    }
+    text[MM_CHUNK_TYPE_LABEL_CAPACITY - 1] = 0;
+}
+
+void mm_chunk_identity(MMU32 type, MMU32 number, char text[MM_CHUNK_IDENTITY_CAPACITY])
+{
+    static const char hex[] = "0123456789abcdef";
+    unsigned i;
+    mm_chunk_type_label(type, text);
+    memcpy(text + 4, " / ", 3);
+    for (i = 0; i < 8; ++i)
+        text[7 + i] = hex[(number >> (28 - 4 * i)) & 15];
+    text[MM_CHUNK_IDENTITY_CAPACITY - 1] = 0;
+}
+
 static MMArray runtime_view(MMChunkRuntime *runtime)
 {
     MMArray view;

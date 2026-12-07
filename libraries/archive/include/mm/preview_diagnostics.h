@@ -1,7 +1,7 @@
 #ifndef MM_PREVIEW_DIAGNOSTICS_H
 #define MM_PREVIEW_DIAGNOSTICS_H
 
-#include "mm/archive.h"
+#include "mm/archive_types.h"
 
 struct MMChunkEntry;
 struct MMPreviewAdmission;

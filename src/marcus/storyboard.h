@@ -5,7 +5,7 @@
 #ifdef __cplusplus
 #include "movie_input.h"
 #include "storyboard_store.h"
-#include "mm/archive.h"
+#include "mm/archive_types.h"
 #include "mm/v3dmm.h"
 #include <array>
 

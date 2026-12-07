@@ -1,6 +1,6 @@
 #ifndef MARCUS_PLAYBACK_H
 #define MARCUS_PLAYBACK_H
-#include "mm/archive.h"
+#include "mm/archive_types.h"
 #include "player.h"
 #include <memory>
 struct MarcusBundledFonts;
