@@ -18,16 +18,6 @@ enum
     MARCUS_SOUND_EDIT_APPLIED, MARCUS_SOUND_EDIT_MEMORY
 };
 
-typedef struct MarcusSoundEditPlan
-{
-    MMU32 scene;
-    MMMovieSoundArchiveCue cue;
-    MMMovieSoundArchiveEdit values; /* Pointers are bound by the writer. */
-    MMMovieTimingCue selected_actor_sound;
-    size_t occurrence;
-    int existing;
-} MarcusSoundEditPlan;
-
 typedef struct MarcusSoundEditLive
 {
     const MarcusScene *scenes;
@@ -36,6 +26,7 @@ typedef struct MarcusSoundEditLive
     const MarcusSoundSheet *sheet;
     const MMMovieSoundSchedule *schedule;
     const MMMovieSceneArchiveJournal *archives;
+    const MMMovieSceneDefinitions *added;
     struct MMMovieSourceIds *sources;
     MMI32 retail_source;
 } MarcusSoundEditLive;
@@ -49,13 +40,19 @@ typedef struct MarcusSoundChange
 } MarcusSoundChange;
 
 struct MMPreviewActorSoundDraft;
+typedef struct MarcusSceneSoundFiles
+{
+    MarcusSceneArchiveFiles archive;
+    const char *(*library_path)(void *);
+    const char *(*import_audio)(void *, MMPrivateArchive *, const char *path, int style, MMU32 *sound);
+} MarcusSceneSoundFiles;
+
 typedef struct MarcusSoundEditHost
 {
     void *context;
     int (*write_actor)(void *, MMU32 scene, const MMMovieSoundArchiveEdit *, const MMMovieTimingCue *,
                        size_t occurrence, struct MMPreviewActorSoundDraft *, void **file);
-    int (*write_scene)(void *, const MarcusSoundEditPlan *, const MMMovieSceneArchiveEdit *prior,
-                       MMMovieSceneArchiveEdit *, const char *path, const MarcusSoundAsset *);
+    MarcusSceneSoundFiles scene_files;
     MarcusActorTrackHost track;
     MarcusSceneArchiveHost archive;
 } MarcusSoundEditHost;
@@ -99,11 +96,8 @@ typedef struct MarcusSoundImport
     MMSoundWaveImport wave;
 } MarcusSoundImport;
 
-/* The caller owns the candidate and discards it on failure. NULL means success. */
-struct MMMovieSceneArchiveEdit;
-const char *marcus_scene_sound_draft_write(const char *candidate, const char *base, const MMPrivateArchiveProfile *,
-    const struct MMMovieSceneArchiveEdit *prior, struct MMMovieSceneArchiveEdit *draft, const MarcusSoundEditPlan *,
-    const MarcusSoundImport *, const char *library, MMU32 library_chunk);
+/* A null result means success. */
+const char *marcus_sound_import(MMPrivateArchive *, const MarcusSoundImport *, int style, MMU32 *sound);
 const char *marcus_sound_edit_error(int status);
 const char *marcus_sound_preview_write(const char *candidate, const MMPrivateArchiveProfile *,
                                        const MarcusSoundImport *, int style);

@@ -149,6 +149,7 @@ MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *, M
 #include <memory>
 using MarcusArchive = std::unique_ptr<MMPrivateArchive, decltype(&mm_private_archive_close)>;
 MarcusArchive MarcusOpenArchive(const std::filesystem::path &, int mode);
+MMPrivateArchiveProfile MarcusArchiveProfile();
 class String;
 MMChunkNameValue MarcusArchiveName(String &, void *wire);
 #endif

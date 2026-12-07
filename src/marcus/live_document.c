@@ -1,8 +1,42 @@
 #include "live_document.h"
 #include "mm/movie_source_ids.h"
+#include "mm/native_archive_file.h"
 #include "mm/scene_edit.h"
 #include <stdio.h>
 #include <string.h>
+
+MarcusSceneArchiveSource marcus_scene_archive_source(const MMMovieSceneArchiveJournal *journal,
+    const MMMovieSceneDefinitions *added, MMU32 scene)
+{
+    MarcusSceneArchiveSource source;
+    source.mounted = mm_movie_scene_archive_journal_find(journal, scene);
+    source.authored = !source.mounted && !mm_movie_scene_definitions_find(added, scene);
+    return source;
+}
+
+const char *marcus_scene_archive_path(const MarcusSceneArchiveSource *source, const MarcusSceneArchiveFiles *files)
+{
+    if (source->mounted)
+        return files->path(files->context, source->mounted->file);
+    return source->authored ? files->path(files->context, NULL) : "";
+}
+
+MMPrivateArchive *marcus_scene_archive_stage(const MarcusSceneArchiveSource *source, const MarcusSceneArchiveFiles *files,
+    void **candidate)
+{
+    void *staged = NULL;
+    const char *path;
+    MMPrivateArchive *archive;
+
+    path = files->stage(files->context, source->mounted ? source->mounted->file : NULL, &staged);
+    if (!path || !staged)
+        return NULL;
+    archive = mm_native_private_archive_open_utf8(path,
+        source->mounted ? MM_PRIVATE_ARCHIVE_EDIT : MM_PRIVATE_ARCHIVE_CREATE, files->profile);
+    if (archive)
+        *candidate = staged;
+    return archive;
+}
 
 int marcus_scene_rows_init(MarcusSceneRows *rows, const MMStorageAllocator *allocator)
 {

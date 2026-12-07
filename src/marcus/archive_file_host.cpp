@@ -4,6 +4,11 @@
 #include "platform_text.h"
 #include "private_archive_host.h"
 
+MMPrivateArchiveProfile MarcusArchiveProfile()
+{
+    return KauaiPrivateArchiveProfile();
+}
+
 MarcusArchive MarcusOpenArchive(const std::filesystem::path &path, int mode)
 {
     const auto profile = KauaiPrivateArchiveProfile();

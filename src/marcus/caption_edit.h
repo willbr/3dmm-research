@@ -5,7 +5,7 @@
 struct MarcusBundledFonts;
 
 void MarcusReadCaptionFonts(MarcusCaptionList &, const MarcusBundledFonts *bundled);
-void MarcusConfigureCaptionArchive(MarcusCaptionArchiveHost &, MMPrivateArchiveProfile &);
+void MarcusConfigureCaptionArchive(MarcusCaptionArchiveHost &);
 bool MarcusCheckCaptionCatalog(int status, int detail);
 void MarcusCheckTextArchive(int status);
 #endif

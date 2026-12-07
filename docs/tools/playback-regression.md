@@ -36766,3 +36766,24 @@ All 22 saved native movies in the format checks and the UTF-8 preview
 archive were byte-identical. Three Marcus VMM exports matched after mapping
 generated names and chunk numbers. SDL's V3dmm workflow passed all nine
 checks and reproduced six VMM bundles byte for byte.
+
+## C89 Marcus scene sound archive selection (7 December 2026)
+
+The sound test exercised authored and mounted scene edits, cues carried
+across a scene cut, built-in and imported sounds, failed import recovery,
+undo, save and reopen. All seven native movies from that test matched the
+previous build byte for byte. The caption probe reproduced the catalogue,
+draft render checksums and saved movie with the shared archive opener.
+
+Suite `20261207T143902Z-c7015a36` completed all 48 runs. All eight Marcus
+playback traces matched the preceding authored frame and presentation state
+sequences. All 251 Marcus seek canvases and 144 retail comparison verdicts
+matched. Both ports retained their existing mixed PCM differences from
+retail on the edited sound fixture.
+
+All 56 selected checks passed. The shared archive, sound edit and caption
+sources compiled in strict C89 for Windows x86, Windows x64 and Linux x64.
+Marcus rebuilt and relaunched. The format checks reproduced all 22 native
+movies and the UTF-8 preview archive byte for byte. Three Marcus VMM
+exports matched after mapping generated names and chunk numbers. SDL's
+V3dmm workflow passed all nine checks and reproduced six VMM bundles.

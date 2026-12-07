@@ -3977,9 +3977,13 @@ The catalogue, draft preview, and caption save now share one C89 archive
 selection. C opens the saved movie, mounted edit, or staged working file as
 appropriate, and keeps the working-file result private until the edit saves.
 The host supplies UTF-8 paths, leases and native diagnostics.
-Next, use C89 to select and open the corresponding archives for scene sound
-edits. The Marcus sound adapter still decides whether to start from the
-authored scene or copy a mounted edit.
+Scene sound edits now share the C89 scene archive selector and working-file
+open with captions. C reads the authored frame group or updates a copy of
+the mounted edits and publishes the new archive after saving it. The host
+still supplies working-file leases, the built-in sound library path, and
+native filename conversion for imported audio.
+Next, move imported audio filename and native title preparation into C89
+for both scene edits and sound-file audition.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

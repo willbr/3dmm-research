@@ -1,6 +1,5 @@
 #include "caption_edit.h"
 #include "platform_text.h"
-#include "private_archive_host.h"
 #include "movie_fonts.h"
 #include "studio_caption_fonts.h"
 #include <new>
@@ -80,10 +79,8 @@ void MarcusReadCaptionFonts(MarcusCaptionList &list, const MarcusBundledFonts *b
         throw std::bad_alloc();
 }
 
-void MarcusConfigureCaptionArchive(MarcusCaptionArchiveHost &host, MMPrivateArchiveProfile &profile)
+void MarcusConfigureCaptionArchive(MarcusCaptionArchiveHost &host)
 {
-    profile = KauaiPrivateArchiveProfile();
-    host.profile = &profile;
     host.encoding = KauaiText::Services();
     host.bad_string = [](void *) { PushErc(ercStnRead); Warn("bad String data"); };
     host.creator = kctgSoc;

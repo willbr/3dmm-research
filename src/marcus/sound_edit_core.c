@@ -10,6 +10,16 @@
 #include "mm/wave_import.h"
 #include <SDL3/SDL.h>
 
+typedef struct MarcusSoundEditPlan
+{
+    MMU32 scene;
+    MMMovieSoundArchiveCue cue;
+    MMMovieSoundArchiveEdit values; /* Pointers are bound by the writer. */
+    MMMovieTimingCue selected_actor_sound;
+    size_t occurrence;
+    int existing;
+} MarcusSoundEditPlan;
+
 static int same_actor_cue(const MMMovieTimingCue *left, const MMMovieTimingCue *right)
 {
     return left->flags == right->flags && left->actor == right->actor && left->frame == right->frame &&
@@ -136,11 +146,14 @@ static int apply_actor_sound(const MarcusSoundEditLive *live, const MarcusSoundE
     return MARCUS_SOUND_EDIT_APPLIED;
 }
 
+static const char *write_scene_sound(const MarcusSceneArchiveSource *, const MarcusSceneSoundFiles *,
+    MMMovieSceneArchiveEdit *, const MarcusSoundEditPlan *, const MarcusSoundChange *);
+
 static int apply_scene_sound(const MarcusSoundEditLive *live, const MarcusSoundChange *change,
                              const MarcusSoundEditPlan *plan, const MarcusSoundEditHost *host, const char **message)
 {
     MMMovieSceneArchiveEdit edit = {0};
-    const MMMovieSceneArchiveEdit *prior;
+    MarcusSceneArchiveSource source;
     int status;
 
     edit.scene = plan->scene;
@@ -149,8 +162,9 @@ static int apply_scene_sound(const MarcusSoundEditLive *live, const MarcusSoundC
         *message = "No scene sound source IDs are available.";
         return MARCUS_SOUND_EDIT_FAILED;
     }
-    prior = mm_movie_scene_archive_journal_find(live->archives, edit.scene);
-    if (!host->write_scene(host->context, plan, prior, &edit, change->path, change->asset))
+    source = marcus_scene_archive_source(live->archives, live->added, edit.scene);
+    *message = write_scene_sound(&source, &host->scene_files, &edit, plan, change);
+    if (*message)
         return MARCUS_SOUND_EDIT_FAILED;
     status = marcus_publish_scene_archive(&edit, &host->archive);
     if (status == MARCUS_SCENE_EDIT_MEMORY)
@@ -277,7 +291,7 @@ static int read_audio(void *context, MMU32 offset, void *bytes, size_t count)
     return SDL_SeekIO(input, offset, SDL_IO_SEEK_SET) == offset && SDL_ReadIO(input, bytes, count) == count;
 }
 
-static const char *import_audio(MMPrivateArchive *file, const MarcusSoundImport *audio, int style, MMU32 *sound)
+const char *marcus_sound_import(MMPrivateArchive *file, const MarcusSoundImport *audio, int style, MMU32 *sound)
 {
     SDL_IOStream *input = SDL_IOFromFile(audio->path, "rb");
     const char *error = NULL;
@@ -338,44 +352,50 @@ const char *marcus_sound_edit_error(int status)
     return messages[status];
 }
 
-const char *marcus_scene_sound_draft_write(const char *candidate, const char *base_path, const MMPrivateArchiveProfile *profile,
-    const MMMovieSceneArchiveEdit *prior, MMMovieSceneArchiveEdit *draft, const MarcusSoundEditPlan *plan,
-    const MarcusSoundImport *audio, const char *library_path, MMU32 library_chunk)
+static const char *write_scene_sound(const MarcusSceneArchiveSource *source, const MarcusSceneSoundFiles *host,
+    MMMovieSceneArchiveEdit *draft, const MarcusSoundEditPlan *plan, const MarcusSoundChange *change)
 {
-    MMPrivateArchive *file = mm_native_private_archive_open_utf8(candidate,
-        prior ? MM_PRIVATE_ARCHIVE_EDIT : MM_PRIVATE_ARCHIVE_CREATE, profile);
+    const MarcusSceneArchiveFiles *files = &host->archive;
+    const MMMovieSceneArchiveEdit *prior = source->mounted;
+    void *candidate = NULL;
+    MMPrivateArchive *file = marcus_scene_archive_stage(source, files, &candidate);
     MMPrivateArchive *base = NULL;
     const char *error = NULL;
     MMU32 added = 0;
     if (!file)
         return "Cannot open the scene sound draft.";
-    if (base_path)
+    if (!prior)
     {
-        base = mm_native_private_archive_open_utf8(base_path, MM_PRIVATE_ARCHIVE_READ, profile);
-        if (!base)
+        const char *path = marcus_scene_archive_path(source, files);
+        if (path && *path)
+            base = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, files->profile);
+        if (!path || (*path && !base))
             error = "Cannot open the authored scene for editing.";
     }
-    if (!error && library_path)
+    if (!error && change->asset)
     {
-        MMPrivateArchive *library = mm_native_private_archive_open_utf8(library_path, MM_PRIVATE_ARCHIVE_READ, profile);
-        if (!library || !mm_private_archive_copy(library, file, MM_SOUND_TYPE, library_chunk, 0, &added))
+        const char *path = host->library_path(files->context);
+        MMPrivateArchive *library = path ? mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, files->profile) : NULL;
+        if (!library || !mm_private_archive_copy(library, file, MM_SOUND_TYPE, change->asset->chunk, 0, &added))
             error = "Cannot copy the selected built-in sound.";
         mm_private_archive_close(library);
     }
-    else if (!error && audio)
-        error = import_audio(file, audio, plan->values.style, &added);
+    else if (!error && change->path)
+        error = host->import_audio(files->context, file, change->path, plan->values.style, &added);
     if (!error)
     {
         MMMovieSoundArchiveEdit edit = plan->values;
         const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
         const MMMovieArchiveEditor saved = base ? mm_private_archive_editor(base) : editor;
         edit.cue = plan->existing ? &plan->cue : NULL;
-        edit.added = audio || library_path ? &added : NULL;
+        edit.added = change->path || change->asset ? &added : NULL;
         error = marcus_sound_edit_error(mm_scene_sound_draft_write(&editor, base ? &saved : NULL, plan->scene,
             prior ? &prior->chunk : NULL, prior ? prior->source : 0, draft->source, &edit, &draft->chunk));
     }
     if (!error && !mm_private_archive_save(file, MM_SOUND_CREATOR))
         error = "Cannot save sound edits.";
+    if (!error)
+        draft->file = candidate;
     mm_private_archive_close(file);
     mm_private_archive_close(base);
     return error;
@@ -389,7 +409,7 @@ const char *marcus_sound_preview_write(const char *candidate, const MMPrivateArc
     MMU32 sound = 0;
     if (!file)
         return "Cannot prepare this audio file.";
-    error = import_audio(file, audio, style, &sound);
+    error = marcus_sound_import(file, audio, style, &sound);
     if (!error && (sound != 0 || !mm_private_archive_save(file, MM_SOUND_CREATOR)))
         error = "Cannot prepare this audio file.";
     mm_private_archive_close(file);

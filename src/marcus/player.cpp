@@ -1738,12 +1738,44 @@ struct SceneArchiveEditHost
     bool caption;
     std::shared_ptr<MarcusLiveEdits> edits;
     std::exception_ptr failure;
+    MMPrivateArchiveProfile profile{};
+    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> file{nullptr, MarcusEditFile::Release};
+    std::string sourcePath, stagedPath;
+
+    SceneArchiveEditHost(MarcusPlayer &owner, MM::Error &diagnostic, bool captions)
+        : movie(owner), error(diagnostic), caption(captions) {}
 
     template <class Effect> static auto Run(void *p, Effect effect)
     {
         auto &h = *static_cast<SceneArchiveEditHost *>(p);
         try { return effect(h); }
         catch (...) { h.failure = std::current_exception(); return decltype(effect(h)){}; }
+    }
+
+    MarcusSceneArchiveFiles Files()
+    {
+        profile = MarcusArchiveProfile();
+        return {this,
+            [](void *p, const void *source) {
+                return Run(p, [&](auto &h) {
+                    if (source)
+                        h.sourcePath = MarcusEditFile::File(source)->path.u8string();
+                    else if (h.movie.content)
+                        h.sourcePath = h.movie.content->movie.u8string();
+                    else
+                        h.sourcePath.clear();
+                    return h.sourcePath.c_str();
+                });
+            },
+            [](void *p, const void *copy, void **file) {
+                return Run(p, [&](auto &h) {
+                    const auto staged = copy ? MarcusCopyMovie(MarcusEditFile::File(copy)->path, nullptr) : MarcusCreateEventFile();
+                    h.stagedPath = staged->path.u8string();
+                    h.file = MarcusEditFile::Hold(staged);
+                    *file = h.file.get();
+                    return h.stagedPath.c_str();
+                });
+            }, &profile};
     }
 
     MarcusSceneArchiveHost Services()
@@ -1776,11 +1808,6 @@ struct SceneArchiveEditHost
     }
 };
 
-std::filesystem::path StoredScenePath(const MarcusPlayer &player, MMU32 scene)
-{
-    return mm_movie_scene_definitions_find(player.edits->scenes.get(), scene) ? std::filesystem::path{} : player.content->movie;
-}
-
 MarcusCaptionLive CaptionLiveView(MarcusPlayer &movie)
 {
     return {&movie.sceneInfo, movie.document, movie.Selected(), movie.retail_source, &movie.captionTarget,
@@ -1796,52 +1823,16 @@ MarcusCaptionQuery CaptionQueryView(const MarcusPlayer &movie)
 struct CaptionEditHost
 {
     SceneArchiveEditHost edit;
-    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> file{nullptr, MarcusEditFile::Release};
-    MMPrivateArchiveProfile profile;
-    std::string sourcePath, stagedPath;
-
-    CaptionEditHost(MarcusPlayer &movie, MM::Error &error) : edit{movie, error, true, {}, {}} {}
-
-    template <class Effect> static int Run(void *p, Effect effect)
-    {
-        auto &h = *static_cast<CaptionEditHost *>(p);
-        try { return effect(h); }
-        catch (...) { h.edit.failure = std::current_exception(); return 0; }
-    }
+    CaptionEditHost(MarcusPlayer &movie, MM::Error &error) : edit(movie, error, true) {}
 
     MarcusCaptionLiveHost Services()
     {
-        MarcusCaptionArchiveHost files{};
-        files.context = this;
-        files.path = [](void *p, const void *source) -> const char * {
-            auto &h = *static_cast<CaptionEditHost *>(p);
-            try
-            {
-                if (source)
-                    h.sourcePath = MarcusEditFile::File(source)->path.u8string();
-                else if (h.edit.movie.content)
-                    h.sourcePath = h.edit.movie.content->movie.u8string();
-                else
-                    h.sourcePath.clear();
-                return h.sourcePath.c_str();
-            }
-            catch (...) { h.edit.failure = std::current_exception(); return nullptr; }
-        };
-        files.stage = [](void *p, const void *copy, void **file) -> const char * {
-            auto &h = *static_cast<CaptionEditHost *>(p);
-            try
-            {
-                const auto staged = copy ? MarcusCopyMovie(MarcusEditFile::File(copy)->path, nullptr) : MarcusCreateEventFile();
-                h.stagedPath = staged->path.u8string();
-                h.file = MarcusEditFile::Hold(staged);
-                *file = h.file.get();
-                return h.stagedPath.c_str();
-            }
-            catch (...) { h.edit.failure = std::current_exception(); return nullptr; }
-        };
-        MarcusConfigureCaptionArchive(files, profile);
-        return {this,
-            [](void *p) { return Run(p, [](auto &h) { return CancelPropPreviews(&h.edit.movie, h.edit.error); }); },
+        MarcusCaptionArchiveHost files{edit.Files()};
+        MarcusConfigureCaptionArchive(files);
+        return {&edit,
+            [](void *p) -> int {
+                return SceneArchiveEditHost::Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); });
+            },
             files, edit.Services(), &edit.movie.preview.NativeSession().captions, edit.movie.playback.CaptionFonts()};
     }
 
@@ -2038,9 +2029,25 @@ struct SoundPreviewHost
 bool SoundChange(MarcusPlayer &player, const MarcusSoundChange &change, MM::Error &error, int *added = nullptr)
 {
     ActorTrackHost track(player, error);
-    SceneArchiveEditHost archive{player, error, false, {}, {}};
+    SceneArchiveEditHost archive(player, error, false);
     const MarcusSoundEditLive live{player.sceneInfo.Data(), player.sceneInfo.size(), player.Selected(),
-        &player.soundSheet, player.preview.SeekSchedule(), player.edits->sounds.get(), &player.sourceIds, player.retail_source};
+        &player.soundSheet, player.preview.SeekSchedule(), player.edits->sounds.get(), player.edits->scenes.get(),
+        &player.sourceIds, player.retail_source};
+    const MarcusSceneSoundFiles files{archive.Files(),
+        [](void *p) {
+            return SceneArchiveEditHost::Run(p, [](auto &h) {
+                h.sourcePath = (std::filesystem::u8path(h.movie.timingContent) / "snds.3cn").u8string();
+                return h.sourcePath.c_str();
+            });
+        },
+        [](void *p, MMPrivateArchive *file, const char *path, int style, MMU32 *sound) -> const char * {
+            try { return MarcusImportSceneSound(file, path, style, sound); }
+            catch (...)
+            {
+                static_cast<SceneArchiveEditHost *>(p)->failure = std::current_exception();
+                return "Cannot import the sound.";
+            }
+        }};
     const MarcusSoundEditHost host{&track,
         [](void *p, MMU32 scene, const MMMovieSoundArchiveEdit *edit, const MMMovieTimingCue *cue, size_t occurrence,
            MMPreviewActorSoundDraft *draft, void **file) {
@@ -2056,17 +2063,7 @@ bool SoundChange(MarcusPlayer &player, const MarcusSoundChange &change, MM::Erro
                 });
             });
         },
-        [](void *p, const MarcusSoundEditPlan *plan, const MMMovieSceneArchiveEdit *prior,
-           MMMovieSceneArchiveEdit *draft, const char *path, const MarcusSoundAsset *asset) {
-            return ActorTrackHost::Run(p, [&](auto &h) {
-                const auto base = prior ? std::string{} : StoredScenePath(h.movie, plan->scene).u8string();
-                const auto library = asset ? (std::filesystem::u8path(h.movie.timingContent) / "snds.3cn").u8string() : std::string{};
-                const auto file = MarcusEditSceneSound(base.empty() ? nullptr : base.c_str(), prior, *draft, *plan, path,
-                                                       asset ? library.c_str() : nullptr, asset ? asset->chunk : 0);
-                draft->file = h.Hold(file);
-                return true;
-            });
-        }, track.Services(), archive.Services()};
+        files, track.Services(), archive.Services()};
     const char *message;
     const int status = marcus_apply_sound_edit(&live, &change, &host, added, &message);
     if (track.failure)

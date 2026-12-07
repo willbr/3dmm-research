@@ -2891,10 +2891,11 @@ scene, or start a fresh scene. It opens the staged candidate and returns the
 file and scene only after saving. The native bridge supplies UTF-8 paths,
 working file leases and diagnostics.
 
-Marcus scene sound editing uses a mounted C89 frame group draft keyed by
-scene identity. It retains the original frame events and shares the native
-sound packet editor with archive editing. Imported clips are owned by the
-draft, while existing sound references keep their source and child IDs. The
+Marcus scene sound editing uses the same C89 archive selection and
+working-file open as the caption editor. A mounted frame group draft is
+keyed by scene identity. It retains the original frame events and shares
+the native sound packet editor with archive editing. The draft owns imported
+clips, and existing sound references keep their source and child IDs. The
 live Preview session refreshes active cues and invalidates the seek schedule
 when drafts change. The timing helper reads those drafts for stored and
 unsaved scenes. On save, the writer embeds referenced imports, remaps their

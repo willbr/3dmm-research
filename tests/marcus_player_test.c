@@ -872,7 +872,7 @@ static int check_caption_catalog(MarcusPlayer *player)
     MarcusCaptionList active = {0};
     MarcusCaptionEntry entry = {0};
     MarcusCaptionArchiveHost host = {0};
-    MarcusCaptionSource source = {0};
+    MarcusSceneArchiveSource source = {0};
     MMMovieSceneArchiveEdit mounted = {0};
     CaptionStageProbe stage = {0};
     MMU32 draft = 77;
@@ -900,8 +900,8 @@ static int check_caption_catalog(MarcusPlayer *player)
     entry.text = text;
     active.entries = &entry;
     active.count = 1;
-    host.context = &stage;
-    host.stage = caption_unavailable_copy;
+    host.archive.context = &stage;
+    host.archive.stage = caption_unavailable_copy;
     CHECK(marcus_caption_catalog_save(&active, 0, &defaults, text, &source, &host, &draft, &draft_file, &detail) ==
           MARCUS_CAPTION_CATALOG_NO_CHANGE);
     CHECK(marcus_caption_catalog_save(&active, -1, &defaults, "", &source, &host, &draft, &draft_file, &detail) ==

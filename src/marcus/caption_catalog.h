@@ -84,23 +84,9 @@ const MarcusCaptionStop *marcus_caption_query_positions(const struct MMCaptionSc
 int marcus_caption_catalog_valid_edit(const MarcusCaptionList *, int index, const MarcusCaptionOptions *,
                                       const char *text, int allow_delete);
 
-struct MMPrivateArchiveProfile;
-typedef struct MarcusCaptionSource
-{
-    const MMMovieSceneArchiveEdit *mounted;
-    int authored;
-} MarcusCaptionSource;
-
 typedef struct MarcusCaptionArchiveHost
 {
-    void *context;
-    /* A null file requests the authored movie. Empty means no stored
-     * captions and null reports a failure. */
-    const char *(*path)(void *, const void *file);
-    /* Stage a copy of the supplied file or a fresh file if copy is null.
-     * The host retains the candidate. Both paths are borrowed for the call. */
-    const char *(*stage)(void *, const void *copy, void **file);
-    const struct MMPrivateArchiveProfile *profile;
+    MarcusSceneArchiveFiles archive;
     const MMTextHost *encoding;
     void (*bad_string)(void *);
     MMU32 creator;
@@ -109,7 +95,7 @@ typedef struct MarcusCaptionArchiveHost
 /* Validate the edit, then update a private scene containing only captions.
  * Publish the staged file and scene only after the archive has been saved. */
 int marcus_caption_catalog_save(const MarcusCaptionList *, int index, const MarcusCaptionOptions *,
-                                const char *text, const MarcusCaptionSource *, const MarcusCaptionArchiveHost *,
+                                const char *text, const MarcusSceneArchiveSource *, const MarcusCaptionArchiveHost *,
                                 MMU32 *draft_scene, void **draft_file, int *detail);
 
 typedef struct MarcusCaptionLive
