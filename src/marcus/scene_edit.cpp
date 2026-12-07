@@ -1,4 +1,5 @@
 #include "scene_edit.h"
+#include "object_clipboard.h"
 #include "caption_edit.h"
 #include "sound_edit_core.h"
 #include <algorithm>
@@ -198,7 +199,7 @@ std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::filesystem::path &pa
     const std::shared_ptr<MarcusMovieFile> &source)
 { return WorkingCopy(path, source); }
 
-static void CheckClipboard(const MarcusClipboardError &error)
+void MarcusCheckClipboard(const MarcusClipboardError &error)
 {
     static_assert(knfrmInvalid == 2147483647, "actor invalid frame");
 
@@ -228,15 +229,11 @@ static void CheckClipboard(const MarcusClipboardError &error)
     CheckActorRegistration(error.registration);
 }
 
-void MarcusPreparePastedObject(const MarcusMovieFile &draft, const MarcusObjectClipboard &clipboard,
-    MMMovieActorMembership &member, MMI32 frame, MMI32 retailSource, void *context, MMMovieArchiveAssignSource *assign)
+void MarcusPasteArchiveServices(MarcusActorPasteArchive &archive)
 {
-    const auto profile = KauaiPrivateArchiveProfile();
-    const auto track = clipboard.file->path.u8string(), path = draft.path.u8string();
-    MarcusClipboardError error;
-    if (!marcus_archive_prepare_paste(clipboard.track.get(), track.c_str(), path.c_str(), &member, frame,
-                                      retailSource, context, assign, &profile, KauaiText::Services(), kctgSoc, &error))
-        CheckClipboard(error);
+    archive.profile = KauaiPrivateArchiveProfile();
+    archive.text = KauaiText::Services();
+    archive.creator = kctgSoc;
 }
 
 void MarcusCheckReframe(int status)
@@ -306,7 +303,7 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActor
     host.Check();
     if (!result->track)
     {
-        CheckClipboard(error.transfer);
+        MarcusCheckClipboard(error.transfer);
         if (error.insertion == MM_MOVIE_ACTORS_NAME)
             CheckTextName(error.status);
         if (error.insertion == MM_MOVIE_ACTORS_INSERT)
@@ -358,7 +355,7 @@ void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesys
     case MARCUS_MATERIALIZE_TEXT_NAME: CheckTextName(edit.status); break;
     case MARCUS_MATERIALIZE_INSERT: CheckActorAuthor(edit.status, edit.detail); break;
     case MARCUS_MATERIALIZE_REMOVE: throw std::runtime_error("Cannot remove an actor from the movie working copy.");
-    case MARCUS_MATERIALIZE_PASTE: CheckClipboard(edit.paste); break;
+    case MARCUS_MATERIALIZE_PASTE: MarcusCheckClipboard(edit.paste); break;
     case MARCUS_MATERIALIZE_MEMORY: throw std::bad_alloc();
     case MARCUS_MATERIALIZE_ACTOR:
         CheckAppearanceEdit(edit.actor);

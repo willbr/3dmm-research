@@ -3871,8 +3871,12 @@ Marcus Copy to Camera now validates the current perspective work view,
 computes the transform, and stages the actor track and pose journals in C89.
 The controller publishes the staged edit with one undo entry and rearms
 playback after the commit. The host supplies private archive writes.
-Next, move Marcus's live actor clipboard copy and paste sequence into C89,
-including source assignment and publication of the pasted actor.
+Marcus now selects the source actor and live copy journals in C89. Paste
+chooses the destination actor identity, reserves source IDs, rebinds copied
+content, and stages the pasted actor in the membership journal. The live
+scene publishes the edit with one undo entry before advancing actor IDs.
+Next, move Marcus's sourced actor and prop insertion sequence into C89,
+including placement point validation and restoration on failure.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

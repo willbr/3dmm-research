@@ -27,6 +27,7 @@
 #include "render_plan.h"
 #include "view_camera.h"
 #include "camera_reframe.h"
+#include "object_clipboard.h"
 #include "gpu_renderer.h"
 #include "preview_frame_owner.h"
 #include "asm_renderer.h"
@@ -1893,6 +1894,103 @@ static bool CommitActorMembership(MarcusPlayer *player, const MMPreviewLiveProp 
     return true;
 }
 
+static MarcusClipboardScene ClipboardScene(const MarcusPlayer &movie)
+{
+    const auto &frame = movie.preview.Info();
+    return {movie.sceneInfo.Data(), movie.sceneInfo.size(), movie.Selected(),
+            frame.currentFrame, frame.firstFrame, frame.lastFrame};
+}
+
+struct ActorCopyHost
+{
+    MarcusPlayer &movie;
+    std::unique_ptr<MarcusObjectClipboard> copy;
+    std::exception_ptr failure;
+
+    MarcusActorCopyHost Services()
+    {
+        return {this,
+            [](void *p, int index, MarcusObject *object) {
+                return marcus_object(&static_cast<ActorCopyHost *>(p)->movie, index, object);
+            },
+            [](void *p, const MarcusArchiveActorCopy *source) -> int {
+                auto &host = *static_cast<ActorCopyHost *>(p);
+                try
+                {
+                    const auto movie = host.movie.content->movie.u8string();
+                    const auto templates = (std::filesystem::u8path(host.movie.timingContent) / "tmpls.3cn").u8string();
+                    auto request = *source;
+                    request.movie = movie.c_str();
+                    request.templates = templates.c_str();
+                    host.copy = MarcusCopyObject(request);
+                    return bool(host.copy);
+                }
+                catch (...) { host.failure = std::current_exception(); return 0; }
+            }};
+    }
+};
+
+struct ActorPasteHost
+{
+    MarcusPlayer &movie;
+    MM::Error &error;
+    const MarcusObjectClipboard *clipboard;
+    std::shared_ptr<MarcusMovieFile> file;
+    std::string trackPath, candidatePath;
+    std::shared_ptr<MarcusLiveEdits> edits;
+    std::shared_ptr<MarcusEditedActors> members;
+    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
+    std::exception_ptr failure;
+
+    ActorPasteHost(MarcusPlayer &movie, MM::Error &error, const MarcusObjectClipboard *clipboard)
+        : movie(movie), error(error), clipboard(clipboard) {}
+
+    template <class Effect> static int Run(void *p, Effect effect)
+    {
+        auto &host = *static_cast<ActorPasteHost *>(p);
+        try { return effect(host); }
+        catch (...) { host.failure = std::current_exception(); return 0; }
+    }
+
+    MarcusActorPasteHost Services()
+    {
+        return {this,
+            [](void *p) {
+                return Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); });
+            },
+            [](void *p) {
+                return Run(p, [](auto &h) { return EnsureRetailContent(h.movie, h.error); });
+            },
+            [](void *p, MarcusActorPasteArchive *archive) {
+                return Run(p, [&](auto &h) {
+                    h.file = MarcusCreateEventFile();
+                    h.trackPath = h.clipboard->file->path.u8string();
+                    h.candidatePath = h.file->path.u8string();
+                    archive->track = h.trackPath.c_str();
+                    archive->candidate = h.candidatePath.c_str();
+                    archive->generated = &h.file->actorSources;
+                    MarcusPasteArchiveServices(*archive);
+                    return 1;
+                });
+            },
+            [](void *p, MarcusActorPasteDraft *draft) {
+                return Run(p, [&](auto &h) {
+                    h.edits = std::make_shared<MarcusLiveEdits>(*h.movie.edits);
+                    h.members = std::make_shared<MarcusEditedActors>(*h.edits->members);
+                    h.lease = MarcusEditFile::Hold(h.file);
+                    *draft = {h.members.get(), h.lease.get()};
+                    return 1;
+                });
+            },
+            [](void *p, const MMPreviewLiveProp *actor, int *object) {
+                return Run(p, [&](auto &h) {
+                    h.edits->members = h.members;
+                    return CommitActorMembership(&h.movie, *actor, std::move(h.edits), *object, h.error);
+                });
+            }};
+    }
+};
+
 static bool InsertObject(MarcusPlayer *player, MMPreviewLiveProp definition, const char *name, int &result,
                          MM::Error &error, const std::shared_ptr<MarcusMovieFile> &file = {},
                          const MMTextAuthorName *styledText = nullptr)
@@ -2193,18 +2291,18 @@ extern "C"
     {
         std::unique_ptr<MarcusObjectClipboard> copy;
         Guard(player, [&](MM::Error &error) {
-            MarcusObject selected;
-            if (player->Selected() < 0 || !marcus_object(player, object, &selected))
-            { error.message = "Select an object to copy."; return false; }
-            const auto movie = player->content->movie.u8string();
-            const auto templates = (std::filesystem::u8path(player->timingContent) / "tmpls.3cn").u8string();
-            const auto &frame = player->preview.Info();
+            ActorCopyHost host{*player, {}, {}};
             const auto &edits = *player->edits;
-            const MarcusArchiveActorCopy source{movie.c_str(), templates.c_str(), &selected,
-                player->sceneInfo.Number(player->Selected()), frame.currentFrame, frame.firstFrame, frame.lastFrame,
+            const MarcusActorCopyRequest request{ClipboardScene(*player),
                 edits.members.get(), player->poses.get(), edits.texts.get(), edits.tracks.get()};
-            copy = MarcusCopyObject(source);
-            return bool(copy);
+            const auto services = host.Services();
+            const int status = marcus_actor_clipboard_copy(&request, object, &services);
+            if (host.failure)
+                std::rethrow_exception(host.failure);
+            if (status == MARCUS_ACTOR_CLIPBOARD_SELECTION)
+                error.message = "Select an object to copy.";
+            copy = std::move(host.copy);
+            return status == MARCUS_ACTOR_CLIPBOARD_OK;
         });
         return copy.release();
     }
@@ -2213,45 +2311,27 @@ extern "C"
     {
         int object = -1;
         Guard(player, [&](MM::Error &error) {
-            if (!clipboard || player->Selected() < 0)
-            { error.message = "Copy an object and open a destination scene first."; return false; }
-            MMMovieActorMembership member{};
-            if (!mm_archive_movie_ids_peek_actor(&player->edit_ids, &member.actor.number, &member.actor.actor_id))
-            { error.message = "No object IDs are available."; return false; }
-            if (!CancelPropPreviews(player, error) || !EnsureRetailContent(*player, error)) return false;
-            member.actor.scene = player->sceneInfo.Number(player->Selected());
-            if (!mm_movie_source_ids_take(&player->sourceIds, player->retail_source, &member.actor.source))
-            { error.message = "No pasted actor source IDs are available."; return false; }
-            const auto file = MarcusCreateEventFile();
-            struct Sources
+            const MarcusActorPasteRequest request{ClipboardScene(*player), &player->edit_ids,
+                                                   &player->sourceIds, &player->retail_source};
+            ActorPasteHost host{*player, error, clipboard};
+            const auto services = host.Services();
+            MarcusClipboardError archiveError{};
+            const int status = marcus_actor_clipboard_paste(&request, clipboard ? clipboard->track.get() : nullptr,
+                                                            &object, &services, &archiveError);
+            if (host.failure)
+                std::rethrow_exception(host.failure);
+            switch (status)
             {
-                MarcusPlayer &player;
-                MarcusMovieFile &file;
-                bool allocationFailure = false;
-                static int Assign(void *context, const char *name, MMI32 *id)
-                {
-                    auto &s = *static_cast<Sources *>(context);
-                    const int result = mm_movie_generated_source_assign(&s.file.actorSources, &s.player.sourceIds,
-                                                                        s.player.retail_source, name, id);
-                    s.allocationFailure = result < 0;
-                    return result > 0;
-                }
-            } sources{*player, *file};
-            try
-            {
-                MarcusPreparePastedObject(*file, *clipboard, member, player->preview.Info().currentFrame,
-                                          player->retail_source, &sources, Sources::Assign);
+            case MARCUS_ACTOR_CLIPBOARD_OK: return true;
+            case MARCUS_ACTOR_CLIPBOARD_DESTINATION:
+                error.message = "Copy an object and open a destination scene first.";
+                break;
+            case MARCUS_ACTOR_CLIPBOARD_IDS: error.message = "No object IDs are available."; break;
+            case MARCUS_ACTOR_CLIPBOARD_SOURCES: error.message = "No pasted actor source IDs are available."; break;
+            case MARCUS_ACTOR_CLIPBOARD_MEMORY: throw std::bad_alloc();
+            case MARCUS_ACTOR_CLIPBOARD_ARCHIVE: MarcusCheckClipboard(archiveError); break;
             }
-            catch (...)
-            {
-                if (sources.allocationFailure) throw std::bad_alloc();
-                throw;
-            }
-            auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
-            auto members = std::make_shared<MarcusLiveEdits::Actors>(*edits->members);
-            members->AppendPaste(member, file);
-            edits->members = members;
-            return CommitActorMembership(player, member.actor, std::move(edits), object, error);
+            return false;
         });
         return object;
     }

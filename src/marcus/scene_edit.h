@@ -10,9 +10,10 @@ struct MarcusObjectClipboard
     std::unique_ptr<MarcusArchiveClipboard, decltype(&marcus_archive_clipboard_destroy)>
         track{nullptr, marcus_archive_clipboard_destroy};
 };
+struct MarcusActorPasteArchive;
 std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActorCopy &);
-void MarcusPreparePastedObject(const MarcusMovieFile &, const MarcusObjectClipboard &,
-    MMMovieActorMembership &, MMI32 frame, MMI32 retailSource, void *, MMMovieArchiveAssignSource *);
+void MarcusPasteArchiveServices(MarcusActorPasteArchive &);
+void MarcusCheckClipboard(const MarcusClipboardError &);
 void MarcusCheckReframe(int status);
 MMTextAuthorName MarcusPrepareTextName(const char *utf8);
 std::shared_ptr<MarcusMovieFile> MarcusCreateEventFile();

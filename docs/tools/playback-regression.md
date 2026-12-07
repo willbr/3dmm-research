@@ -36142,3 +36142,30 @@ All 30 C89 checks and eight headless tests passed. The controller compiled
 under strict C89 for Windows x86, Windows x64, and Linux x64. Marcus was
 rebuilt and relaunched. V3dmm passed nine checks and reproduced six VMM
 outputs byte for byte.
+
+## C89 Marcus actor clipboard (7 December 2026)
+
+The insertion, costume, and sound fixtures passed with the x86 assembly
+worker available. They checked invalid selection and missing clipboard,
+repeated paste with distinct actor IDs, undo, embedded 3D text appearance,
+edited routes and costumes, and ordinary and motion sound cues through live
+editing and save/reopen. All 16 native movie outputs matched the preceding
+build byte for byte. Three storyboard VMM outputs matched in their inner
+movies, package contents, and links after mapping each generated package name
+and background chunk number to its counterpart.
+
+Suite `20261207T102336Z-63a097ba` completed 30 runs across retail, Studio SDL,
+and Marcus. The saved pasted 3D text matched retail's seek image. On the
+saved route and action edit, both hosts produced identical seek images to
+each other, differing from retail by 201 pixels across 161 of 162 frames.
+Both hosts matched the authored frame sequences and expected silence of
+both saves. SDL playback timing differed on the route edit. Marcus timing
+and sound-request comparisons and both hosts' continuous pixel alignment
+were inconclusive. On the three retained movies, all 180 Marcus seek
+canvases and 54 retail comparison verdicts matched the preceding build.
+
+All 30 C89 checks and 11 headless tests passed. The clipboard controller
+compiled under strict C89 for Windows x86, Windows x64, and Linux x64. Marcus
+was rebuilt and relaunched. SDL's V3dmm compatibility workflow passed nine
+checks and reproduced six VMM outputs byte for byte. The original V3dmm
+distribution was unavailable locally.

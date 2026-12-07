@@ -2697,19 +2697,22 @@ in the live scene before the C snapshot transaction publishes the edit and
 its undo record. Save Copy uses the same native membership writer as Preview
 Save As to embed the template and write the actor, scene start and roll call.
 
-Clipboard paste uses the same membership transaction with a mounted actor
-archive. The C89 transfer rebases the copied route and events to the playhead
-and retains local templates, fonts, materials and sounds. The shared BRender
-actor loader and background timing reader resolve resources from the draft.
-When materializing a movie, the native writer remaps the actor's references
-into the destination archive and registers its roll-call entry. The ASM
-worker renders materialized scenes that contain pasted actors.
+The C89 actor clipboard controller takes the selected scene, frame and live
+edit journals for Copy. The writer reads the actor from the base archive, a
+pending template insertion, or a mounted paste draft. It combines the actor
+with pending events, text, materials, and placement in a private one-actor
+archive. Copy leaves the live scene and undo history untouched.
 
-The clipboard writer reads the selected actor from the base archive, a pending
-template insertion, or a mounted paste draft. It uses the C89 transfer and
-authoring writers to combine the actor with its pending events, text,
-materials, and placement in a private one-actor archive. Copy leaves the live
-scene and undo history untouched.
+For Paste, C89 validates the destination, chooses an actor chunk number and
+ID, and assigns source IDs for the draft and referenced content. The native
+transfer rebases the route and events to the playhead and retains templates,
+fonts, materials and sounds. C89 stages the new membership row with a lease
+on the draft and calls the live snapshot transaction to evaluate and publish
+the edit with one undo record. Actor IDs advance after the transaction
+succeeds. The shared BRender actor loader and timing
+reader resolve resources from the draft. When saving, the writer remaps
+references into the destination archive and registers the roll-call entry.
+The ASM worker renders materialized scenes that contain pasted actors.
 
 Marcus action, cel, and path edits use the same mounted track journal as
 costume edits. A full track draft contains a native route, events, and the
