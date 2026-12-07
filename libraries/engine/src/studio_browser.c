@@ -172,6 +172,73 @@ int mm_studio_browser_clear_label(const MMStudioBrowserLabelServices *s)
     return s->set_text(s->context, NULL);
 }
 
+MMStudioBrowserPopupKind mm_studio_browser_popup_kind(MMU32 root)
+{
+    return root == MM_STUDIO_BROWSER_STYLE_ROOT ? MM_STUDIO_BROWSER_POPUP_STYLE : MM_STUDIO_BROWSER_POPUP_THUMBNAILS;
+}
+
+int mm_studio_browser_resize_popup(long count, long capacity, int anchor_bottom, MMStudioBrowserPopupKind kind,
+                                   const MMStudioBrowserPopupServices *s)
+{
+    MMPixelRect row, absolute;
+    MMU32 height;
+    int status;
+
+    if (count > capacity)
+        return 1;
+    status = s->measure(s->context, kind == MM_STUDIO_BROWSER_POPUP_FONT, &row, &absolute);
+    if (status <= 0)
+        return status;
+    height = (MMU32)count * ((MMU32)row.bottom - (MMU32)row.top) + (MMU32)row.top * 2U;
+    if (anchor_bottom)
+        absolute.top = mm_signed_word((MMU32)absolute.bottom - height);
+    else
+        absolute.bottom = mm_signed_word((MMU32)absolute.top + height);
+    return s->position(s->context, &absolute);
+}
+
+long mm_studio_browser_find_popup(MMStudioBrowserPopupKind kind, const MMArray *rows, MMBrowserThumbnailKey key,
+                                  MMI32 value, MMI32 source, int *warn)
+{
+    long index;
+    *warn = 0;
+    if (kind == MM_STUDIO_BROWSER_POPUP_STYLE)
+        return mm_browser_thumbnail_find_style(rows, (MMU32)value);
+    index = mm_browser_thumbnail_find(rows, key, value, source);
+    *warn = index == MM_STUDIO_BROWSER_NONE && value != MM_STUDIO_BROWSER_NONE;
+    return index;
+}
+
+int mm_studio_browser_popup_payload(MMStudioBrowserPopupKind kind, const MMArray *rows, const MMStringTable *labels,
+                                    long index, long source, MMStudioBrowserPopupPayload *payload)
+{
+    switch (kind)
+    {
+    case MM_STUDIO_BROWSER_POPUP_THUMBNAILS:
+        payload->first = mm_signed_word((MMU32)index);
+        payload->second = mm_signed_word((MMU32)source);
+        return 1;
+    case MM_STUDIO_BROWSER_POPUP_STYLE:
+    {
+        const MMBrowserThumbnailRow *row;
+        if (!rows || index < 0 || (unsigned long)index >= rows->count || rows->width != sizeof(*row))
+            return 0;
+        row = mm_array_at(rows, (MMU32)index);
+        if (!row)
+            return 0;
+        payload->first = mm_signed_word(row->tag.type);
+        payload->second = mm_signed_word(row->tag.number);
+        return 1;
+    }
+    case MM_STUDIO_BROWSER_POPUP_FONT:
+        if (!mm_studio_browser_label_font(labels, index, &payload->first))
+            return 0;
+        payload->second = 0;
+        return 1;
+    }
+    return 0;
+}
+
 int mm_studio_browser_draw_graphic(const MMStudioBrowserState *browser, MMU32 number, MMI32 offset_x, MMI32 offset_y,
                                   int center, const MMStudioBrowserGraphicServices *s)
 {

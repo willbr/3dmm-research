@@ -12,6 +12,9 @@
 
 ***************************************************************************/
 #include "studio.h"
+#include <exception>
+#include "document_storage_host.h"
+#include "mm/wide.h"
 ASSERTNAME
 
 RTCLASS(MenuPopup)
@@ -20,6 +23,65 @@ RTCLASS(MenuPopupFont)
 BEGIN_CMD_MAP(MenuPopup, BrowserDisplay)
 ON_CID_GEN(cidSelIdle, &MenuPopup::FCmdSelIdle, pvNil)
 END_CMD_MAP_NIL()
+
+namespace {
+
+static_assert(MM_STUDIO_BROWSER_STYLE_ROOT == kctgTyth, "Studio text style thumbnail type");
+
+struct PopupLayoutHost : DocumentStorageHost
+{
+    PGraphicsObject popup;
+    long firstFrame;
+    RC relative;
+    const MMStudioBrowserPopupServices services{this, Measure, Position};
+
+    PopupLayoutHost(PGraphicsObject popup, long firstFrame)
+        : DocumentStorageHost(nullptr), popup(popup), firstFrame(firstFrame) {}
+
+    static int Measure(void *context, int useFrameParent, MMPixelRect *row, MMPixelRect *absolute)
+    {
+        auto &host = *static_cast<PopupLayoutHost *>(context);
+        return host.Guard([&]() -> int {
+            auto frame = vapp.Pkwa()->PgobFromHid(host.firstFrame);
+            AssertPo(frame, 0);
+            if (!frame)
+                return 0;
+            if (useFrameParent)
+            {
+                frame = frame->PgobPar();
+                AssertPo(frame, 0);
+                if (!frame)
+                    return 0;
+            }
+            RC bounds;
+            frame->GetRc(&bounds, cooParent);
+            *row = {bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
+            host.popup->GetPos(&bounds, &host.relative);
+            *absolute = {bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
+            return 1;
+        });
+    }
+
+    static int Position(void *context, const MMPixelRect *rect)
+    {
+        auto &host = *static_cast<PopupLayoutHost *>(context);
+        return host.Guard([&] {
+            RC absolute(rect->left, rect->top, rect->right, rect->bottom);
+            host.popup->SetPos(&absolute, &host.relative);
+            return 1;
+        });
+    }
+};
+
+void ResizePopup(PGraphicsObject popup, long firstFrame, long count, long capacity, bool anchorBottom,
+                 MMStudioBrowserPopupKind kind)
+{
+    PopupLayoutHost host(popup, firstFrame);
+    mm_studio_browser_resize_popup(count, capacity, anchorBottom, kind, &host.services);
+    host.Rethrow();
+}
+
+} // namespace
 
 /***************************************************************************
     Create a new popup menu
@@ -34,8 +96,6 @@ PMenuPopup MenuPopup::PmpNew(long kidParent, long kidMenu, PResourceCache prca, 
     PMenuPopup pmp;
     GraphicsObjectBlock gcb;
     PStudio pstdio;
-    long cthum;
-    long cfrm;
 
     pstdio = vpapp->Pstdio();
     if (pvNil == pstdio)
@@ -71,32 +131,8 @@ PMenuPopup MenuPopup::PmpNew(long kidParent, long kidMenu, PResourceCache prca, 
     pmp->_cid = cid;
     pmp->_pcmh = pcmh;
 
-    // Need to adjust the size if cthum <= cfrm
-    // New height should be dypTop + cthum * dypFrm + dypTop
-    cthum = pmp->_Cthum();
-    cfrm = pmp->_page.capacity;
-
-    if (cthum <= cfrm)
-    {
-        PGraphicsObject pgob;
-        long dypFrm;
-        long dypTop;
-        RC rc;
-        RC rcAbs;
-        RC rcRel;
-
-        pgob = vpapp->Pkwa()->PgobFromHid(pmp->_kidFrmFirst);
-        AssertPo(pgob, 0);
-        pgob->GetRc(&rc, cooParent);
-        dypFrm = rc.Dyp();
-        dypTop = rc.ypTop;
-        pmp->GetPos(&rcAbs, &rcRel);
-        if (fMoveTop)
-            rcAbs.ypTop = rcAbs.ypBottom - (dypTop + LwMul(cthum, dypFrm) + dypTop);
-        else
-            rcAbs.ypBottom = rcAbs.ypTop + (dypTop + LwMul(cthum, dypFrm) + dypTop);
-        pmp->SetPos(&rcAbs, &rcRel);
-    }
+    ResizePopup(pmp, pmp->_kidFrmFirst, pmp->_Cthum(), pmp->_page.capacity, fMoveTop,
+                mm_studio_browser_popup_kind(pmp->_ckiRoot.ctg));
     AssertPo(pmp, 0);
     return pmp;
 LFail:
@@ -111,15 +147,13 @@ void MenuPopup::_ApplySelection(long ithumSelect, long sid)
 {
     AssertThis(0);
 
-    if (_ckiRoot.ctg == kctgTyth)
-    {
-        ThumbnailDescriptor thd{};
-
-        _pglthd->Get(ithumSelect, &thd);
-        vpcex->EnqueueCid(_cid, _pcmh, pvNil, thd.tag.type, thd.tag.number);
-        return;
-    }
-    vpcex->EnqueueCid(_cid, _pcmh, pvNil, ithumSelect, sid);
+    const auto rows = _pglthd->CoreRows();
+    MMStudioBrowserPopupPayload payload;
+    const bool found = mm_studio_browser_popup_payload(mm_studio_browser_popup_kind(_ckiRoot.ctg), &rows, nullptr,
+                                                       ithumSelect, sid, &payload);
+    Assert(found, "Missing popup selection payload");
+    if (found)
+        vpcex->EnqueueCid(_cid, _pcmh, pvNil, payload.first, payload.second);
 }
 
 /******************************************************************************
@@ -140,12 +174,13 @@ void MenuPopup::_ApplySelection(long ithumSelect, long sid)
 long MenuPopup::_IthumFromThum(long thumSelect, long sidSelect)
 {
     AssertBaseThis(0);
-    if (_ckiRoot.ctg == kctgTyth)
-    {
-        const auto rows = _pglthd->CoreRows();
-        return mm_browser_thumbnail_find_style(&rows, static_cast<MMU32>(thumSelect));
-    }
-    return MenuPopup_PAR::_IthumFromThum(thumSelect, sidSelect);
+    const auto rows = _pglthd->CoreRows();
+    int warn;
+    const long index = mm_studio_browser_find_popup(mm_studio_browser_popup_kind(_ckiRoot.ctg), &rows, _bws,
+                                                    mm_signed_word(static_cast<MMU32>(thumSelect)), sidSelect, &warn);
+    if (warn)
+        Warn("Selection not available");
+    return index;
 }
 
 /***************************************************************************
@@ -246,7 +281,8 @@ PMenuPopupFont MenuPopupFont::PmpfntNew(PResourceCache prca, long kidParent, lon
 
     if (!pmpfnt->FDraw())
         goto LFail;
-    pmpfnt->_AdjustRc(pmpfnt->_Cthum(), pmpfnt->_page.capacity);
+    ResizePopup(pmpfnt, pmpfnt->_kidFrmFirst, pmpfnt->_Cthum(), pmpfnt->_page.capacity, false,
+                MM_STUDIO_BROWSER_POPUP_FONT);
 
     AssertPo(pmpfnt, 0);
     return pmpfnt;
@@ -264,42 +300,12 @@ void MenuPopupFont::_ApplySelection(long ithumSelect, long sid)
     AssertThis(0);
 
     const auto labels = _pgst->CoreStrings();
-    MMI32 font;
-    const bool found = mm_studio_browser_label_font(&labels, ithumSelect, &font);
+    MMStudioBrowserPopupPayload payload;
+    const bool found = mm_studio_browser_popup_payload(MM_STUDIO_BROWSER_POPUP_FONT, nullptr, &labels,
+                                                       ithumSelect, sid, &payload);
     Assert(found, "Missing font for the selected row");
     if (found)
-        vpcex->EnqueueCid(cidTextSetFont, _pstdio, pvNil, font);
-}
-
-/***************************************************************************
-    Hide the scroll arrows if necessary
-***************************************************************************/
-void MenuPopupFont::_AdjustRc(long cthum, long cfrm)
-{
-    PGraphicsObject pgob;
-    long dypFrm;
-    long dypTop;
-    RC rc;
-    RC rcAbs;
-    RC rcRel;
-
-    /* Still need to adjust if cthum == cfrm to hide scroll arrows */
-    if (cthum > cfrm)
-        return;
-
-    /* For the font popup, the GOBs that are interesting for adjusting the
-        entire browser are actually the parents of the thumbnail frames */
-    pgob = vapp.Pkwa()->PgobFromHid(_kidFrmFirst);
-    AssertPo(pgob, 0);
-    pgob = pgob->PgobPar();
-    AssertPo(pgob, 0);
-    pgob->GetRc(&rc, cooParent);
-    dypFrm = rc.Dyp();
-    dypTop = rc.ypTop;
-
-    GetPos(&rcAbs, &rcRel);
-    rcAbs.ypBottom = rcAbs.ypTop + (dypTop + LwMul(cthum, dypFrm) + dypTop);
-    SetPos(&rcAbs, &rcRel);
+        vpcex->EnqueueCid(cidTextSetFont, _pstdio, pvNil, payload.first, payload.second);
 }
 
 /***************************************************************************

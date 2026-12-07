@@ -110,6 +110,36 @@ int mm_studio_browser_draw_label(const MMStringTable *, const MMArray *thumbnail
 int mm_studio_browser_clear_label(const MMStudioBrowserLabelServices *);
 int mm_studio_browser_label_font(const MMStringTable *, long index, MMI32 *font);
 
+enum { MM_STUDIO_BROWSER_STYLE_ROOT = 0x54595448UL }; /* TYTH */
+
+typedef enum MMStudioBrowserPopupKind
+{
+    MM_STUDIO_BROWSER_POPUP_THUMBNAILS, MM_STUDIO_BROWSER_POPUP_STYLE, MM_STUDIO_BROWSER_POPUP_FONT
+} MMStudioBrowserPopupKind;
+
+typedef struct MMStudioBrowserPopupServices
+{
+    void *context;
+    int (*measure)(void *, int use_frame_parent, MMPixelRect *row, MMPixelRect *absolute);
+    int (*position)(void *, const MMPixelRect *absolute);
+} MMStudioBrowserPopupServices;
+
+typedef struct MMStudioBrowserPopupPayload
+{
+    MMI32 first, second;
+} MMStudioBrowserPopupPayload;
+
+MMStudioBrowserPopupKind mm_studio_browser_popup_kind(MMU32 root);
+/* Scrolling popups keep their bounds. Font rows measure the frame parent. */
+int mm_studio_browser_resize_popup(long count, long capacity, int anchor_bottom, MMStudioBrowserPopupKind,
+                                   const MMStudioBrowserPopupServices *);
+/* Style matches keep the last row whose mask and value match. Missing
+ * thumbnail selections request the native warning when a value was supplied. */
+long mm_studio_browser_find_popup(MMStudioBrowserPopupKind, const MMArray *, MMBrowserThumbnailKey,
+                                  MMI32 value, MMI32 source, int *warn);
+int mm_studio_browser_popup_payload(MMStudioBrowserPopupKind, const MMArray *, const MMStringTable *,
+                                    long index, long source, MMStudioBrowserPopupPayload *);
+
 typedef struct MMStudioBrowserGraphicServices
 {
     void *context;

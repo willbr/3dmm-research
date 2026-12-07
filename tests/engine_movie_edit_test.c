@@ -3315,6 +3315,103 @@ static int studio_browser_labels(void)
     return 0;
 }
 
+typedef struct BrowserPopupProbe
+{
+    MMPixelRect position;
+    int measured, positioned, use_parent, measure_status;
+} BrowserPopupProbe;
+
+static int browser_popup_measure(void *context, int use_parent, MMPixelRect *row, MMPixelRect *bounds)
+{
+    BrowserPopupProbe *probe = context;
+    MMPixelRect frame = {3, 4, 67, 18}, parent = {5, 7, 73, 23}, popup = {10, 20, 110, 90};
+    ++probe->measured;
+    probe->use_parent = use_parent;
+    *row = use_parent ? parent : frame;
+    *bounds = popup;
+    return probe->measure_status;
+}
+
+static int browser_popup_position(void *context, const MMPixelRect *bounds)
+{
+    BrowserPopupProbe *probe = context;
+    ++probe->positioned;
+    probe->position = *bounds;
+    return 1;
+}
+
+static int studio_browser_popups(void)
+{
+    BrowserPopupProbe probe = {0};
+    MMStudioBrowserPopupServices services = {NULL, browser_popup_measure, browser_popup_position};
+    MMStudioBrowserPopupPayload payload = {17, 29};
+    MMBrowserThumbnailRow entries[] = {
+        {{1, NULL, 3, 1}, 0, 7, 0},
+        {{2, NULL, 0x80000001UL, 0x80000001UL}, 0, 8, 0},
+        {{2, NULL, 0x80000001UL, 0}, 0, 9, 0}
+    };
+    MMCollectionStorage storage = {0};
+    MMArray rows = {NULL, sizeof(entries[0]), 3, -1, 0, 0};
+    unsigned char text[8], offsets[8];
+    MMStringTable labels = {0};
+    MMI32 font = 37;
+    MMStudioBrowserPopupKind standard, style;
+    int warn;
+
+    services.context = &probe;
+    probe.measure_status = 1;
+    standard = mm_studio_browser_popup_kind(0x545a5448UL);
+    style = mm_studio_browser_popup_kind(MM_STUDIO_BROWSER_STYLE_ROOT);
+    CHECK(standard == MM_STUDIO_BROWSER_POPUP_THUMBNAILS && style == MM_STUDIO_BROWSER_POPUP_STYLE);
+    CHECK(mm_studio_browser_resize_popup(4, 3, 0, MM_STUDIO_BROWSER_POPUP_FONT, &services) == 1);
+    CHECK(!probe.measured && !probe.positioned);
+    CHECK(mm_studio_browser_resize_popup(3, 3, 0, style, &services) == 1);
+    CHECK(probe.measured == 1 && probe.positioned == 1 && !probe.use_parent);
+    CHECK(probe.position.left == 10 && probe.position.top == 20 && probe.position.right == 110 &&
+          probe.position.bottom == 70);
+    CHECK(mm_studio_browser_resize_popup(3, 5, 1, standard, &services) == 1);
+    CHECK(probe.position.top == 40 && probe.position.bottom == 90);
+    CHECK(mm_studio_browser_resize_popup(2, 5, 0, MM_STUDIO_BROWSER_POPUP_FONT, &services) == 1);
+    CHECK(probe.use_parent && probe.position.top == 20 && probe.position.bottom == 66);
+    CHECK(mm_studio_browser_resize_popup(0, 5, 0, standard, &services) == 1);
+    CHECK(probe.position.top == 20 && probe.position.bottom == 28);
+    probe.measure_status = -2;
+    CHECK(mm_studio_browser_resize_popup(2, 5, 1, standard, &services) == -2);
+    CHECK(probe.measured == 5 && probe.positioned == 4);
+
+    rows.storage = &storage;
+    storage.buffers[0].data = (unsigned char *)entries;
+    storage.buffers[0].capacity = sizeof(entries);
+    CHECK(mm_studio_browser_find_popup(style, &rows, MM_BROWSER_THUMBNAIL_BY_INDEX,
+                                      mm_signed_word(0x80000001UL), 0, &warn) == 1 && !warn);
+    CHECK(mm_studio_browser_find_popup(style, &rows, MM_BROWSER_THUMBNAIL_BY_INDEX,
+                                      mm_signed_word(0x80000002UL), 0, &warn) == MM_STUDIO_BROWSER_NONE && !warn);
+    CHECK(mm_studio_browser_find_popup(standard, &rows, MM_BROWSER_THUMBNAIL_BY_INDEX, 2, 0, &warn) == 2 && !warn);
+    CHECK(mm_studio_browser_find_popup(standard, &rows, MM_BROWSER_THUMBNAIL_BY_CHUNK, 1, 1, &warn) == 0 && !warn);
+    CHECK(mm_studio_browser_find_popup(standard, &rows, MM_BROWSER_THUMBNAIL_BY_CHUNK,
+                                      1, 2, &warn) == MM_STUDIO_BROWSER_NONE && warn);
+    CHECK(mm_studio_browser_find_popup(standard, &rows, MM_BROWSER_THUMBNAIL_BY_CHUNK,
+                                      MM_STUDIO_BROWSER_NONE, 2, &warn) == MM_STUDIO_BROWSER_NONE && !warn);
+    CHECK(!mm_studio_browser_popup_payload(style, &rows, NULL, 3, 0, &payload));
+    CHECK(payload.first == 17 && payload.second == 29);
+    CHECK(mm_studio_browser_popup_payload(style, &rows, NULL, 1, 7, &payload));
+    CHECK((MMU32)payload.first == 0x80000001UL && (MMU32)payload.second == 0x80000001UL);
+    CHECK(mm_studio_browser_popup_payload(standard, &rows, NULL, 1, 7, &payload));
+    CHECK(payload.first == 1 && payload.second == 7);
+
+    labels.strings = text;
+    labels.string_capacity = sizeof(text);
+    labels.entries = offsets;
+    labels.entry_capacity = sizeof(offsets);
+    labels.unit_bytes = 1;
+    labels.stride = 8;
+    labels.free_count = -1;
+    CHECK(mm_strings_add(&labels, "Face", 4, &font, NULL));
+    CHECK(mm_studio_browser_popup_payload(MM_STUDIO_BROWSER_POPUP_FONT, NULL, &labels, 0, 7, &payload));
+    CHECK(payload.first == font && payload.second == 0);
+    return 0;
+}
+
 typedef struct BrowserGraphicProbe
 {
     char trace[8];
@@ -8499,7 +8596,8 @@ int main(void)
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
-        studio_browser_navigation() || studio_browser_text_rows() || studio_browser_labels() || studio_browser_graphic_rows() ||
+        studio_browser_navigation() || studio_browser_text_rows() || studio_browser_labels() || studio_browser_popups() ||
+        studio_browser_graphic_rows() ||
         studio_browser_lifecycle() ||
         studio_browser_launch() || studio_splot() ||
         studio_theater() || studio_navigation() || studio_shutdown() || studio_place_lifecycle() ||

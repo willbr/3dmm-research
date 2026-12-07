@@ -3815,8 +3815,11 @@ rollover labels.
 C89 now reads and clears Studio browser labels, follows named thumbnail
 label indices, and applies the font menu's face and alignment after
 setting the label text. Font selection reads the same catalog entry.
-Next, move popup sizing and selection payloads into C89, preserving
-top and bottom anchoring and the text style menu's mask and value.
+C89 now sizes Studio popups around the original top or bottom anchor
+and builds the selection payloads. The text style picker uses the
+catalog's mask and value, and the font picker uses the catalog's font.
+Next, move the shared popup construction and cleanup sequence into C89,
+including command-filter registration, the first draw, and failure release.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -63,8 +63,6 @@ class MenuPopupFont : public MenuPopupFont_PAR
     CMD_MAP_DEC(MenuPopupFont)
 
   protected:
-    void _AdjustRc(long cthum, long cfrm);
-
     virtual void _ApplySelection(long ithumSelect, long sid);
     MenuPopupFont(PGraphicsObjectBlock pgcb) : MenuPopupFont_PAR(pgcb, MM_STUDIO_BROWSER_LABEL_FONT)
     {

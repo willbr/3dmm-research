@@ -35672,3 +35672,32 @@ string-table and counted-string checks in both builds. Portable save/load
 passed on an isolated retry after a template construction failure.
 Marcus rebuilt, relaunched, and passed playback. V3dmm passed nine
 checks and reproduced six VMM files byte for byte.
+
+## C89 Studio popup sizing and selections (7 December 2026)
+
+The engine fixture checks both anchors, exact capacity and empty menus,
+and the font menu's parent-frame measurement. Scrolling menus skip
+the resize. The fixture also covers style mask matching, preserving
+the command's two argument words, font lookup, and a failed measurement.
+
+SDL and Classic each matched 48 popup bounds and image regions.
+The short caption Style menu kept its top edge and the three 3D Text
+easel menus kept their bottom edge. The caption and 3D Text authoring
+workflows reproduced their earlier saves byte for byte. One full-canvas
+caption capture differed by 28 pixels immediately below the Style popup
+on its first run. That image and the other caption observations matched
+the pre-change build on rerun.
+
+In suite `20261207T033814Z-85d04520`, SDL and Marcus matched all four
+caption and eight 3D text seek canvases against retail and their prior
+port captures. Both matched the authored playback sequences and expected
+silence. Two caption and six 3D text SDL timestamps exceeded 25 ms.
+Marcus timing and sound-request observation and both ports' continuous
+image alignment remained inconclusive.
+
+The full `engine-c89-syntax` gate passed, and the changed C files
+compiled strictly on Windows x86 and x64 and Linux x64. Thirty-eight
+portable checks and seventeen Classic checks passed, with Classic
+save/load passing on an isolated retry after a template construction
+failure. Marcus rebuilt, relaunched, and passed playback. V3dmm passed
+nine checks and reproduced six VMM files byte for byte.

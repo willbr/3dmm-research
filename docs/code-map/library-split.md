@@ -6559,6 +6559,12 @@ update path, with each catalog entry's font, left alignment, and
 vertical centering. The font command uses the same catalog lookup.
 Studio supplies the native text control and enqueues the font command.
 
+`studio_browser.c` sizes short popups from the first row and its
+margins, preserving the caller's anchor. The font menu measures the
+frame's parent. C89 also resolves the text style mask and prepares the
+thumbnail, style, and font command arguments. Studio supplies bounds,
+applies the resize, and posts the command.
+
 `studio_browser.c` selects each launch route and its thumbnail root, key, and
 starting selection. Background and camera browsers read the loaded background
 number and the scene event's source. Action starts at the selected actor's
