@@ -92,6 +92,18 @@ int mm_string_value_equal(const MMStringValue *s, const void *source, MMI32 coun
 {
     return count == length(s) && (count == 0 || !memcmp(at(s, 1), source, (size_t)count * s->unit));
 }
+int mm_string_value_equal_values(const MMStringValue *a, const MMStringValue *b)
+{
+    return a->unit == b->unit && mm_string_value_equal(a, at(b, 1), length(b));
+}
+int mm_string_value_has_non_space(const MMStringValue *s)
+{
+    MMI32 index, count = length(s);
+    for (index = 1; index <= count; ++index)
+        if (get_unit(s->buffer, s->unit, index) != ' ')
+            return 1;
+    return 0;
+}
 int mm_string_value_number(const MMStringValue *s, MMI32 base, MMI32 *output)
 {
     MMI32 position = 1, digit;

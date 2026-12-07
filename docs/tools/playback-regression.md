@@ -35353,3 +35353,31 @@ Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
 Twenty-seven portable checks and fourteen Classic checks passed. Marcus
 rebuilt, relaunched, and passed playback. V3dmm passed nine checks and
 reproduced six VMM files byte for byte.
+
+## C89 Studio actor costume easel (7 December 2026)
+
+The C89 fixture covers setup failure, unchanged and blank names, costume
+cycling, single and multiple accessory targets, and the return from a
+custom view. The preview records preserve the host's fill values for
+unused fields in serialized costume events.
+
+SDL and Classic reproduced all eight sampled costume views, including
+the full rotation cycle, an accessory change, and cancellation. SDL
+preserved later cues and grouped costume and name edits into one undo
+step. The two costume saves, the 3D text save, and the Action browser
+workflow save each matched their pre-change output byte for byte.
+
+In suite `20261207T011147Z-dd7e37d2`, both ports matched the nine authored
+retail frames and reproduced all nine seek canvases from the previous
+costume fixture capture. Both still differed from retail by three seek
+pixels across two frames. All captures were silent, and seven SDL frame
+timestamps exceeded 25 ms, as in the prior capture. Marcus marker timing
+and request observation and both ports' continuous image alignment
+remained inconclusive.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Thirty portable checks and fourteen Classic checks passed. Classic
+save/load passed on an isolated retry after the intermittent template
+construction failure. Marcus rebuilt, relaunched, and passed playback.
+The standalone counted-string check passed at both character widths.
+V3dmm passed nine checks and reproduced six VMM files byte for byte.

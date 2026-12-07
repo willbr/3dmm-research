@@ -3773,7 +3773,12 @@ C89 now selects 3D text preview styles, sequences random style choices,
 and decides how Accept applies the draft to the movie. A blank new draft
 cancels, material-only edits use the costume batch, and text changes use
 the shared movie text edit path.
-Next, move the actor costume easel and shared preview rotation into C89.
+C89 now owns the actor costume easel's setup order, rename decision,
+preview costume and accessory changes, and shared rotation cycle. The
+shared actor edit transaction still commits the accepted name and
+costume changes together.
+Next, move shared actor preview setup, camera framing, and cel timing
+into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

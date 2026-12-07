@@ -351,19 +351,6 @@ bool EaselText::FCmdRotate(PCommand pcmd)
     return fTrue;
 }
 
-static MMActorCostumeBatch PreviewCostumes(ActorPreviewEntity *preview)
-{
-    return {preview, MMI32(preview->Cbset()), [](void *p, MMI32 set, MMActorCostumeChange *change) -> int {
-        tribool material;
-        long costume;
-        TAG tag;
-        if (!static_cast<ActorPreviewEntity *>(p)->FGetMaterial(set, &material, &costume, &tag))
-            return 0;
-        *change = {TagToCore(tag), set, MMI32(costume), !material};
-        return 1;
-    }};
-}
-
 namespace
 {
 struct StudioTextPicker
@@ -546,7 +533,7 @@ struct EaselText::TextHost : DocumentStorageHost
             TagFromCore(&font, request.draft.font);
             if (effect == MM_STUDIO_TEXT_REPLACE)
             {
-                const auto costumes = PreviewCostumes(easel._pape);
+                const auto costumes = easel._pape->Costumes();
                 return easel._pmvie->FChangeActrTdt(actor, &name, request.draft.shape, &font, &costumes);
             }
             if (!easel._pmvie->FInsTdt(&name, request.draft.shape, &font))
@@ -555,23 +542,23 @@ struct EaselText::TextHost : DocumentStorageHost
             return request.actor != nullptr;
         }
         case MM_STUDIO_TEXT_COUNT_COSTUMES:
-            request.costumes = easel._pape->Cbset();
+            request.costumes = easel._pape->Costumes().count;
             return 1;
         case MM_STUDIO_TEXT_SET_COSTUME:
         {
-            tribool material;
-            long costume;
-            TAG tag;
-            const auto set = request.body_set;
-            if (!easel._pape->FGetMaterial(set, &material, &costume, &tag))
+            const auto costumes = easel._pape->Costumes();
+            MMActorCostumeChange change;
+            if (!costumes.read(costumes.context, request.body_set, &change))
                 return 1;
-            return actor->FSetCostumeCore(set, &tag, costume, (tribool)!material);
+            TAG tag;
+            TagFromCore(&tag, change.tag);
+            return actor->FSetCostumeCore(change.body_set, &tag, change.costume, (tribool)change.custom);
         }
         case MM_STUDIO_TEXT_PLACE:
             easel._pmvie->PmvuCur()->StartPlaceActor();
             return 1;
         case MM_STUDIO_TEXT_COSTUMES_ONLY:
-            return actor->FSetCostumes(PreviewCostumes(easel._pape), nullptr, nullptr);
+            return actor->FSetCostumes(easel._pape->Costumes(), nullptr, nullptr);
         case MM_STUDIO_TEXT_CLOSING:
             vpcex->EnqueueCid(cidEaselClosing, pvNil, pvNil, request.accepted);
             return 1;
@@ -836,9 +823,62 @@ PEaselActor EaselActor::PeslaNew(PResourceCache prca, PMovie pmvie, PActor pactr
     return pesla;
 }
 
-/***************************************************************************
-    Set up this easel
-***************************************************************************/
+struct EaselActor::ActorEaselHost : DocumentStorageHost
+{
+    EaselActor &easel;
+    PResourceCache cache;
+    ScopedBodyCostume costume;
+
+    ActorEaselHost(EaselActor &easel, PResourceCache cache)
+        : DocumentStorageHost(nullptr), easel(easel), cache(cache) {}
+
+    static int Effect(void *context, MMStudioActorEaselInitEffect effect)
+    {
+        auto &host = *static_cast<ActorEaselHost *>(context);
+        return host.Guard([&] { return host.Apply(effect); });
+    }
+
+    int Apply(MMStudioActorEaselInitEffect effect)
+    {
+        const auto actor = easel._pactr;
+        switch (effect)
+        {
+        case MM_STUDIO_ACTOR_EASEL_CAPTURE:
+            return costume.FGet(actor->Pbody());
+        case MM_STUDIO_ACTOR_EASEL_PREVIEW:
+        {
+            GraphicsObjectBlock block;
+            if (!FBuildGcb(&block, kidCostPreviewFrame, CommandHandler::HidUnique()))
+                return 0;
+            easel._pape = ActorPreviewEntity::PapeNew(&block, actor->Ptmpl(), &costume, actor->AnidCur(), fFalse, cache);
+            return easel._pape != nullptr;
+        }
+        case MM_STUDIO_ACTOR_EASEL_COSTUME_TOOL:
+            easel._pape->SetTool(MM_STUDIO_PREVIEW_COSTUME);
+            return 1;
+        case MM_STUDIO_ACTOR_EASEL_NAME:
+        {
+            GraphicsObjectBlock block;
+            if (!FBuildGcb(&block, kidCostEditBox, CommandHandler::HidUnique()))
+                return 0;
+            EditParameter params(block._hid, block._pgob, block._grfgob, block._gin, &block._rcAbs, &block._rcRel,
+                                 vpappb->OnnDefVariable(), 0, vpappb->DypTextDef(), tahLeft, tavCenter);
+            String name;
+            actor->GetName(&name);
+            easel._pedsl = EditControlSingleLine::PedslNew(&params);
+            if (!easel._pedsl)
+                return 0;
+            easel._pedsl->SetStn(&name);
+            easel._pedsl->SetSel(0, easel._pedsl->IchMac());
+            easel._pedsl->Activate(fTrue);
+            easel._pedsl->SetCursCno(cache, kcrsIBeam);
+            return 1;
+        }
+        }
+        return 0;
+    }
+};
+
 bool EaselActor::_FInit(PResourceCache prca, long kidEasel, PMovie pmvie, PActor pactr)
 {
     AssertBaseThis(0);
@@ -846,38 +886,13 @@ bool EaselActor::_FInit(PResourceCache prca, long kidEasel, PMovie pmvie, PActor
     AssertPo(pmvie, 0);
     AssertPo(pactr, 0);
 
-    GraphicsObjectBlock gcb;
-    ScopedBodyCostume cost;
-    String stn;
-    EditParameter edpar;
-
     if (!EaselActor_PAR::_FInit(prca, kidEasel))
         return fFalse;
-    if (!cost.FGet(pactr->Pbody()))
-        return fFalse;
-    if (!FBuildGcb(&gcb, kidCostPreviewFrame, CommandHandler::HidUnique()))
-        return fFalse;
-    _pape = ActorPreviewEntity::PapeNew(&gcb, pactr->Ptmpl(), &cost, pactr->AnidCur(), fFalse, prca);
-    if (pvNil == _pape)
-        return fFalse;
-    _pape->SetToolIncCmtl();
-
-    if (!FBuildGcb(&gcb, kidCostEditBox, CommandHandler::HidUnique()))
-        return fFalse;
-    edpar.Set(gcb._hid, gcb._pgob, gcb._grfgob, gcb._gin, &gcb._rcAbs, &gcb._rcRel, vpappb->OnnDefVariable(), 0,
-              vpappb->DypTextDef(), tahLeft, tavCenter);
-    _pmvie = pmvie;
     _pactr = pactr;
-    _pactr->GetName(&stn);
-    _pedsl = EditControlSingleLine::PedslNew(&edpar);
-    if (pvNil == _pedsl)
-        return fFalse;
-    _pedsl->SetStn(&stn);
-    _pedsl->SetSel(0, _pedsl->IchMac()); // select all of the text
-    _pedsl->Activate(fTrue);
-    _pedsl->SetCursCno(prca, kcrsIBeam);
-
-    return fTrue;
+    ActorEaselHost host(*this, prca);
+    const int status = mm_studio_actor_easel_prepare(&host, ActorEaselHost::Effect);
+    host.Rethrow();
+    return status > 0;
 }
 
 /***************************************************************************
@@ -914,11 +929,11 @@ bool EaselActor::FCmdTool(PCommand pcmd)
     switch (pcmd->cid)
     {
     case cidEaselAccessories:
-        _pape->SetToolIncAccessory();
+        _pape->SetTool(MM_STUDIO_PREVIEW_ACCESSORY);
         break;
 
     case cidEaselCostumes:
-        _pape->SetToolIncCmtl();
+        _pape->SetTool(MM_STUDIO_PREVIEW_COSTUME);
         break;
 
     default:
@@ -941,19 +956,9 @@ bool EaselActor::_FAcceptChanges(bool *pfDismissEasel)
     String stnNew;
     _pactr->GetName(&stnOld);
     _pedsl->GetStn(&stnNew);
-    String *name = nullptr;
-    if (!stnOld.FEqual(&stnNew))
-    {
-        for (long ich = 0; ich < stnNew.Cch(); ich++)
-        {
-            if (stnNew.Psz()[ich] != ChLit(' '))
-            {
-                name = &stnNew;
-                break;
-            }
-        }
-    }
-    return _pactr->FSetCostumes(PreviewCostumes(_pape), &stnOld, name);
+    const MMStringValue before = {stnOld.Pst(), sizeof(achar)}, after = {stnNew.Pst(), sizeof(achar)};
+    return _pactr->FSetCostumes(_pape->Costumes(), &stnOld,
+                               mm_studio_actor_easel_has_rename(&before, &after) ? &stnNew : nullptr);
 }
 
 #ifdef DEBUG
@@ -963,7 +968,6 @@ bool EaselActor::_FAcceptChanges(bool *pfDismissEasel)
 void EaselActor::AssertValid(LegacyUlong grf)
 {
     EaselActor_PAR::AssertValid(fobjAllocated);
-    AssertPo(_pmvie, 0);
     AssertPo(_pactr, 0);
     AssertPo(_pape, 0);
     AssertPo(_pedsl, 0);

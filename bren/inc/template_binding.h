@@ -13,6 +13,7 @@ extern "C" {
 
 struct MMBRenderBody;
 struct MMActorEffectRenderer;
+struct MMBodyRuntimeServices;
 
 typedef struct MMBRenderTextBinding
 {
@@ -58,6 +59,9 @@ int mm_brender_template_default_costume(MMTemplateOwner *, struct MMBodyOwner *)
 MMMaterialOwner *mm_brender_template_costume(MMTemplateOwner *, MMI32 id);
 void mm_brender_template_rest(MMTemplateOwner *, unsigned short *x, unsigned short *y, unsigned short *z);
 void mm_brender_template_rest_pose(MMTemplateOwner *, struct MMBodyOwner *);
+/* Locate at the origin in rest orientation followed by the selected X/Y/Z rotations. */
+void mm_brender_template_preview_pose(MMTemplateOwner *, struct MMBodyOwner *, unsigned axes,
+                                    const unsigned short angles[3], const struct MMBodyRuntimeServices *);
 int mm_brender_template_action_name(MMTemplateOwner *, MMI32 action, const MMStringValue *);
 int mm_brender_template_distance(MMTemplateOwner *, MMI32 action, MMI32 cel, MMI32 *distance);
 /* Opaque scalar outputs use the C engine's four-byte fixed-point layout. */

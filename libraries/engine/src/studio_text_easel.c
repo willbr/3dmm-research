@@ -108,28 +108,10 @@ int mm_studio_text_shuffle(const MMStudioTextPreviewServices *s)
     return status < 0 ? status : cleanup;
 }
 
-static unsigned name_unit(const MMStringValue *name, unsigned index)
-{
-    if (name->unit == 1)
-        return ((const unsigned char *)name->buffer)[index];
-    return ((const unsigned short *)name->buffer)[index];
-}
-
-static int blank_name(const MMStringValue *name)
-{
-    unsigned index, length = name_unit(name, 0);
-    for (index = 1; index <= length; ++index)
-        if (name_unit(name, index) != ' ')
-            return 0;
-    return 1;
-}
-
 static int same_style(const MMStudioTextEditRequest *request, const MMTagServices *tags)
 {
     const MMStudioTextStyle *a = &request->original, *b = &request->draft;
-    return a->shape == b->shape && a->name.unit == b->name.unit &&
-           mm_string_value_equal(&a->name, (const unsigned char *)b->name.buffer + b->name.unit,
-                                 (MMI32)name_unit(&b->name, 0)) &&
+    return a->shape == b->shape && mm_string_value_equal_values(&a->name, &b->name) &&
            mm_tag_compare(&a->font, &b->font, tags) == 0;
 }
 
@@ -162,7 +144,7 @@ int mm_studio_text_accept(void *actor, const MMStudioTextEditServices *s)
         status = EDIT(READ_PREVIEW);
     if (status > 0)
     {
-        if (!actor && blank_name(&request->draft.name))
+        if (!actor && !mm_string_value_has_non_space(&request->draft.name))
             return EDIT(CLOSING);
         if (actor)
             status = same_style(request, s->tags) ? EDIT(COSTUMES_ONLY) : EDIT(REPLACE);

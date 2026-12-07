@@ -149,10 +149,10 @@ class EaselActor : public EaselActor_PAR
     CMD_MAP_DEC(EaselActor)
 
   protected:
-    PMovie _pmvie; // Movie that this actor is in
-    PActor _pactr; // The actor that is being edited
-    PActorPreviewEntity _pape;   // Actor Preview Entity
-    PEditControlSingleLine _pedsl; // Single-line edit control (for actor's name)
+    PActor _pactr = nullptr;
+    PActorPreviewEntity _pape = nullptr;
+    PEditControlSingleLine _pedsl = nullptr;
+    struct ActorEaselHost;
 
   protected:
     EaselActor(PGraphicsObjectBlock pgcb) : Easel(pgcb)

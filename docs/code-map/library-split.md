@@ -6618,6 +6618,14 @@ text applies its preview costume before entering actor placement. Studio
 supplies popup controls, catalog reads, the preview entity, and the
 existing movie and actor edit services.
 
+`studio_actor_easel.c` sequences costume easel setup and checks whether
+the name field changes the actor's name. It owns the preview's draft
+costume changes, chooses the brush cursor and accessory target, and
+returns the changed body sets to the shared actor edit transaction. The
+same state sequences the five preview angles and the return from a
+custom view. Studio supplies hit testing, native edit controls, and
+BRender effects.
+
 `browser_thumbnail.c` also owns the shared thumbnail row and its lookup
 and ordering rules. Camera entries sort by thumbnail slot across sources
 and return the content child ID when applied. Chunk browsers sort within

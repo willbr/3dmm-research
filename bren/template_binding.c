@@ -26,6 +26,25 @@ void mm_brender_template_rest_pose(MMTemplateOwner *owner, MMBodyOwner *body)
     mm_body_locate(body, &pose, &renderer->text->body()->edit.runtime);
 }
 
+void mm_brender_template_preview_pose(MMTemplateOwner *owner, MMBodyOwner *body, unsigned axes,
+                                    const unsigned short angles[3], const MMBodyRuntimeServices *runtime)
+{
+    unsigned short x, y, z;
+    br_matrix34 matrix;
+    mm_brender_template_rest(owner, &x, &y, &z);
+    BrMatrix34Identity(&matrix);
+    BrMatrix34PostRotateX(&matrix, x);
+    BrMatrix34PostRotateY(&matrix, y);
+    BrMatrix34PostRotateZ(&matrix, z);
+    if (axes & 1)
+        BrMatrix34PostRotateX(&matrix, angles[0]);
+    if (axes & 2)
+        BrMatrix34PostRotateY(&matrix, angles[1]);
+    if (axes & 4)
+        BrMatrix34PostRotateZ(&matrix, angles[2]);
+    mm_brender_body_locate(body, 0, 0, 0, &matrix, runtime);
+}
+
 static MMTemplateState *state(void *context, void *object)
 {
     (void)context;

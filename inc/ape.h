@@ -15,32 +15,7 @@
 #define APE_H
 
 #include "mm/studio_text_easel.h"
-
-// ActorPreviewEntity tool types
-enum
-{
-    aptNil = 0,
-    aptIncCmtl,      // Increment CustomMaterial_CMTL
-    aptIncAccessory, // Increment Accessory
-    aptGms,          // Material (Material_MTRL or CustomMaterial_CMTL)
-    aptLim
-};
-
-// Generic material spec
-struct GeneralMaterialSpec
-{
-    bool fValid; // if fFalse, ignore this GeneralMaterialSpec
-    bool fMtrl;  // if fMtrl is fTrue, tagMtrl is valid.  Else cmid is valid
-    long cmid;
-    TAG tagMtrl;
-};
-
-// Actor preview entity tool
-struct ActorPreviewEntityTool
-{
-    long apt;
-    GeneralMaterialSpec gms;
-};
+#include "mm/studio_actor_easel.h"
 
 /****************************************
     Actor preview entity class
@@ -59,37 +34,29 @@ class ActorPreviewEntity : public ActorPreviewEntity_PAR
     PWorld _pbwld;       // BRender world to draw actor in
     PTemplate _ptmpl;       // Template (or ThreeDText) of the actor being previewed
     PBody _pbody;       // Body of the actor being previewed
-    ActorPreviewEntityTool _apet;         // Currently selected tool
-    PDynamicArray _pglgms;        // What materials are attached to what body part sets
+    MMStudioActorPreview _preview{};
+    struct PreviewHost;
     long _celn;         // Current cel of action
     Clock _clok;         // To time cel cycling
     BLIT _blit;         // BRender light data
     BACT _bact;         // BRender light actor
     long _anid;         // Current action ID
-    long _iview;        // Current camera view
     bool _fCycleCels;   // If cycling cels
     PResourceCache _prca;         // resource source (for cursors)
-    long _ibsetOnlyAcc; // ibset of accessory, if only one (else ivNil)
 
   protected:
-    ActorPreviewEntity(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb), _clok(CommandHandler::HidUnique())
-    {
-    }
+    ActorPreviewEntity(PGraphicsObjectBlock pgcb);
     bool _FInit(PTemplate ptmpl, PBodyCostume pcost, long anid, bool fCycleCels, PResourceCache prca);
-    void _InitView(void);
+    void _SetView(MMStudioPreviewView, const unsigned short *angles = nullptr);
     void _SetScale(void);
     void _UpdateView(void);
-    bool _FApplyGms(GeneralMaterialSpec *pgms, long ibset);
-    bool _FIncCmtl(GeneralMaterialSpec *pgms, long ibset, bool fNextAccessory);
+    MMI32 _HitSet(long x, long y);
 
   public:
     static PActorPreviewEntity PapeNew(PGraphicsObjectBlock pgcb, PTemplate ptmpl, PBodyCostume pcost, long anid, bool fCycleCels, PResourceCache prca = pvNil);
     ~ActorPreviewEntity();
 
-    void SetToolMtrl(PTAG ptagMtrl);
-    void SetToolCmtl(long cmid);
-    void SetToolIncCmtl(void);
-    void SetToolIncAccessory(void);
+    void SetTool(MMStudioPreviewTool tool) { _preview.tool = tool; }
 
     bool FSetAction(long anid);
     bool FCmdNextCel(PCommand pcmd);
@@ -119,13 +86,7 @@ class ActorPreviewEntity : public ActorPreviewEntity_PAR
         return _fCycleCels;
     }
     bool FDisplayCel(long celn);
-    long Cbset(void)
-    {
-        return mm_body_owner_state(_pbody)->shape.set_count;
-    }
-
-    // Returns fTrue if a material was applied to this ibset
-    bool FGetMaterial(long ibset, tribool *pfMtrl, long *pcmid, TAG *ptagMtrl);
+    MMActorCostumeBatch Costumes() { return mm_studio_actor_preview_costumes(&_preview); }
 };
 
 #endif APE_H

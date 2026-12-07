@@ -15,6 +15,7 @@
 #include "mm/sound_resource.h"
 #include "mm/source.h"
 #include "mm/studio_browser.h"
+#include "mm/studio_actor_easel.h"
 #include "mm/studio_listener.h"
 #include "mm/studio_movie_load.h"
 #include "mm/studio_navigation.h"
@@ -7300,6 +7301,156 @@ static int studio_text_easel(void)
     return 0;
 }
 
+typedef struct ActorEaselProbe
+{
+    char order[40];
+    size_t length;
+    int refused, accessories, lookup, mapped, costumes, cycle_result;
+    int scales, redraws, known, accessory;
+    MMI32 clicked, before, next;
+} ActorEaselProbe;
+
+static int actor_easel_effect(void *context, MMStudioActorEaselInitEffect effect)
+{
+    ActorEaselProbe *probe = context;
+    probe->order[probe->length++] = "CPIN"[effect];
+    return effect != probe->refused;
+}
+
+static int actor_easel_is_accessory(void *context, MMI32 set)
+{
+    ActorEaselProbe *probe = context;
+    return (probe->accessories & (1 << set)) != 0;
+}
+
+static int actor_easel_accessory(void *context, MMI32 target, MMI32 *mapped)
+{
+    ActorEaselProbe *probe = context;
+    ++probe->lookup;
+    if (target != 0)
+        return 0;
+    *mapped = probe->mapped;
+    return 1;
+}
+
+static int actor_easel_costume_count(void *context, MMI32 set)
+{
+    ActorEaselProbe *probe = context;
+    probe->clicked = set;
+    return probe->costumes;
+}
+
+static int actor_easel_cycle(void *context, MMI32 set, int known, MMI32 before, int accessory, MMI32 *after)
+{
+    ActorEaselProbe *probe = context;
+    probe->clicked = set;
+    probe->known = known;
+    probe->before = before;
+    probe->accessory = accessory;
+    *after = probe->next;
+    return probe->cycle_result;
+}
+
+static int actor_easel_scale(void *context)
+{
+    ActorEaselProbe *probe = context;
+    ++probe->scales;
+    return 1;
+}
+
+static int actor_easel_redraw(void *context)
+{
+    ActorEaselProbe *probe = context;
+    ++probe->redraws;
+    return 1;
+}
+
+static int studio_actor_easel(void)
+{
+    static const unsigned short expected[5][3] = {
+        {0, 0x3ffc, 0}, {0, 0x7ff8, 0}, {0, 0xbff4, 0}, {0x3ffc, 0, 0}, {0, 0, 0}};
+    static const unsigned masks[5] = {2, 2, 2, 1, 0};
+    unsigned char name[257] = {2, 'Z', 'o'}, draft[257] = {2, ' ', ' '};
+    unsigned short custom[3] = {16, 0xeaab, 128}, angles[3];
+    MMTag material = {2, NULL, 0x4d54524c, 94};
+    MMTag unused = {-1, NULL, 7, 8};
+    MMStringValue original = {NULL, 1, NULL, NULL}, changed = {NULL, 1, NULL, NULL};
+    MMStudioActorPreview preview = {0};
+    MMActorCostumeChange change;
+    MMActorCostumeBatch batch;
+    ActorEaselProbe probe = {0};
+    MMStudioActorPreviewServices services = {
+        NULL, actor_easel_is_accessory, actor_easel_accessory, actor_easel_costume_count,
+        actor_easel_cycle, actor_easel_scale, actor_easel_redraw};
+    int index;
+
+    probe.refused = MM_STUDIO_ACTOR_EASEL_PREVIEW;
+    CHECK(!mm_studio_actor_easel_prepare(&probe, actor_easel_effect) && !strcmp(probe.order, "CP"));
+    memset(&probe, 0, sizeof(probe));
+    probe.refused = -1;
+    CHECK(mm_studio_actor_easel_prepare(&probe, actor_easel_effect) && !strcmp(probe.order, "CPIN"));
+    original.buffer = name;
+    changed.buffer = draft;
+    CHECK(!mm_studio_actor_easel_has_rename(&original, &changed));
+    draft[1] = 'Z';
+    draft[2] = 'o';
+    CHECK(!mm_studio_actor_easel_has_rename(&original, &changed));
+    draft[2] = 'e';
+    CHECK(mm_studio_actor_easel_has_rename(&original, &changed));
+
+    services.context = &probe;
+    probe.accessories = 1 << 2;
+    probe.costumes = 2;
+    probe.cycle_result = 1;
+    probe.next = 78;
+    CHECK(mm_studio_actor_preview_init(&preview, NULL, &unused, -23));
+    CHECK(mm_studio_actor_preview_prepare(&preview, 4, &services) == 1 && preview.single_accessory == 2);
+    batch = mm_studio_actor_preview_costumes(&preview);
+    CHECK(batch.count == 4 && !batch.read(batch.context, 1, &change));
+    CHECK(mm_studio_actor_preview_click(&preview, -1, &services) == 1 && !probe.redraws);
+    preview.tool = MM_STUDIO_PREVIEW_COSTUME;
+    CHECK(mm_studio_actor_preview_cursor(&preview, 1, &services) == MM_STUDIO_PREVIEW_CURSOR_COSTUME);
+    CHECK(mm_studio_actor_preview_click(&preview, 1, &services) == 1 && probe.redraws == 1);
+    CHECK(!probe.known && !probe.accessory && probe.clicked == 1 && !probe.scales);
+    CHECK(batch.read(batch.context, 1, &change) && change.body_set == 1 && change.costume == 78 && change.custom);
+    CHECK(change.tag.sid == -1 && change.tag.type == 7 && change.tag.number == 8);
+    CHECK(!batch.read(batch.context, 2, &change));
+
+    probe.cycle_result = 0;
+    CHECK(mm_studio_actor_preview_click(&preview, 1, &services) == 1 && probe.redraws == 2);
+    CHECK(probe.known && probe.before == 78 && batch.read(batch.context, 1, &change) && change.costume == 78);
+    mm_studio_actor_preview_material(&preview, 1, &material);
+    CHECK(batch.read(batch.context, 1, &change) && !change.custom && change.tag.number == 94 && change.costume == -23);
+    CHECK(mm_studio_actor_preview_click(&preview, 1, &services) == 1 && !probe.known);
+
+    preview.tool = MM_STUDIO_PREVIEW_ACCESSORY;
+    CHECK(mm_studio_actor_preview_cursor(&preview, 0, &services) == MM_STUDIO_PREVIEW_CURSOR_HAND && !probe.lookup);
+    CHECK(mm_studio_actor_preview_click(&preview, 0, &services) == 1 && probe.clicked == 2 && probe.scales == 1);
+    CHECK(!batch.read(batch.context, 2, &change) && probe.redraws == 4);
+    probe.accessories = (1 << 1) | (1 << 2);
+    CHECK(mm_studio_actor_preview_prepare(&preview, 4, &services) == 1 && preview.single_accessory == -1);
+    CHECK(!batch.read(batch.context, 1, &change));
+    CHECK(mm_studio_actor_preview_cursor(&preview, 3, &services) == MM_STUDIO_PREVIEW_CURSOR_DEFAULT);
+    CHECK(mm_studio_actor_preview_click(&preview, 3, &services) == 1 && probe.lookup == 2 && probe.scales == 1);
+    probe.mapped = 1;
+    probe.cycle_result = 1;
+    CHECK(mm_studio_actor_preview_click(&preview, 0, &services) == 1 && probe.clicked == 1 && probe.accessory);
+    CHECK(batch.read(batch.context, 1, &change) && change.costume == 78 && probe.scales == 2);
+
+    CHECK(!mm_studio_actor_preview_view(&preview, MM_STUDIO_PREVIEW_VIEW_DEFAULT, NULL, angles));
+    for (index = 0; index < 5; ++index)
+    {
+        CHECK(mm_studio_actor_preview_view(&preview, MM_STUDIO_PREVIEW_VIEW_NEXT, NULL, angles) == masks[index]);
+        CHECK(!memcmp(angles, expected[index], sizeof(angles)));
+    }
+    CHECK(mm_studio_actor_preview_view(&preview, MM_STUDIO_PREVIEW_VIEW_CUSTOM, custom, angles) == 7);
+    CHECK(!memcmp(angles, custom, sizeof(angles)) && preview.viewpoint == -1);
+    CHECK(!mm_studio_actor_preview_view(&preview, MM_STUDIO_PREVIEW_VIEW_NEXT, NULL, angles) && !preview.viewpoint);
+    mm_studio_actor_preview_dispose(&preview);
+    CHECK(!preview.count && !preview.costumes.buffers[0].data);
+    return 0;
+}
+
 int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
@@ -7319,7 +7470,8 @@ int main(void)
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||
-        costume_batch() || studio_listener() || studio_recorder() || studio_text_easel() || listener_actor_edits() || actor_drag() ||
+        costume_batch() || studio_listener() || studio_recorder() || studio_text_easel() || studio_actor_easel() ||
+        listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())
         return 1;
     puts("Movie actor/scene edits, placement, sound defaults, clipboard and undo control passed");

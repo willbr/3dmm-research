@@ -31,6 +31,9 @@ int mm_string_value_append(const MMStringValue *, const void *characters, MMI32 
  * Append/insert publish a truncated result and return zero on overflow. */
 int mm_string_value_insert(const MMStringValue *, MMI32 position, const void *characters, MMI32 count);
 int mm_string_value_equal(const MMStringValue *, const void *characters, MMI32 count);
+int mm_string_value_equal_values(const MMStringValue *, const MMStringValue *);
+/* Treat only the literal space as blank, as in Studio's name controls. */
+int mm_string_value_has_non_space(const MMStringValue *);
 /* Base 0 accepts spaces/repeated signs and detects octal/hex. Explicit bases
  * 2..35 accept no leading signs. A digit equal to the radix is accepted; arithmetic
  * wraps at 32 bits. Failure leaves output untouched (native debug trash is a host

@@ -22,6 +22,8 @@
 
 ***************************************************************************/
 #include "studio.h"
+#include <exception>
+#include "document_storage_host.h"
 
 ASSERTNAME
 
@@ -35,9 +37,71 @@ BEGIN_CMD_MAP(ActorPreviewEntity, GraphicsObject)
 ON_CID_GEN(cidAlarm, &ActorPreviewEntity::FCmdNextCel, pvNil)
 END_CMD_MAP_NIL()
 
+struct ActorPreviewEntity::PreviewHost : DocumentStorageHost
+{
+    ActorPreviewEntity &preview;
+    const MMStudioActorPreviewServices services = {
+        this, IsAccessory, AccessorySet, CostumeCount, Cycle, Scale, Redraw};
+
+    explicit PreviewHost(ActorPreviewEntity &preview) : DocumentStorageHost(nullptr), preview(preview) {}
+
+    static int IsAccessory(void *context, MMI32 set)
+    {
+        auto &host = *static_cast<PreviewHost *>(context);
+        return host.Guard([&] { return mm_brender_template_is_accessory(host.preview._ptmpl, set); });
+    }
+
+    static int AccessorySet(void *context, MMI32 from, MMI32 *set)
+    {
+        auto &host = *static_cast<PreviewHost *>(context);
+        return host.Guard([&] { return mm_brender_template_accessory_set(host.preview._ptmpl, from, set); });
+    }
+
+    static int CostumeCount(void *context, MMI32 set)
+    {
+        auto &host = *static_cast<PreviewHost *>(context);
+        return host.Guard([&] { return mm_brender_template_costume_count(host.preview._ptmpl, set); });
+    }
+
+    static int Cycle(void *context, MMI32 set, int known, MMI32 before, int accessory, MMI32 *after)
+    {
+        auto &host = *static_cast<PreviewHost *>(context);
+        return host.Guard([&] {
+            const auto &preview = host.preview;
+            return mm_brender_template_cycle_costume(preview._ptmpl, preview._pbody, set, known, before, accessory,
+                                                      after);
+        });
+    }
+
+    static int Scale(void *context)
+    {
+        auto &host = *static_cast<PreviewHost *>(context);
+        return host.Guard([&] { host.preview._SetScale(); return 1; });
+    }
+
+    static int Redraw(void *context)
+    {
+        auto &host = *static_cast<PreviewHost *>(context);
+        return host.Guard([&] { host.preview._UpdateView(); return 1; });
+    }
+};
+
 /***************************************************************************
     Create a new ActorPreviewEntity
 ***************************************************************************/
+ActorPreviewEntity::ActorPreviewEntity(PGraphicsObjectBlock pgcb)
+    : GraphicsObject(pgcb), _clok(CommandHandler::HidUnique())
+{
+    TAG unusedTag{};
+    LegacyLong unusedCostume = 0;
+    TrashVar(&unusedTag);
+    TrashVar(&unusedCostume);
+    const auto tag = TagToCore(unusedTag);
+    const auto allocator = Group::CollectionAllocator();
+    AssertDo(mm_studio_actor_preview_init(&_preview, &allocator, &tag, unusedCostume),
+             "invalid preview costume storage");
+}
+
 PActorPreviewEntity ActorPreviewEntity::PapeNew(PGraphicsObjectBlock pgcb, PTemplate ptmpl, PBodyCostume pcost, long anid, bool fCycleCels, PResourceCache prca)
 {
     AssertVarMem(pgcb);
@@ -65,10 +129,7 @@ bool ActorPreviewEntity::_FInit(PTemplate ptmpl, PBodyCostume pcost, long anid, 
     AssertBaseThis(0);
     Assert(ptmpl, "missing template");
 
-    long cbset;
-    LegacyLong ibset;
     RC rc;
-    GeneralMaterialSpec gms;
 
     _fCycleCels = fCycleCels;
     _prca = prca;
@@ -79,37 +140,16 @@ bool ActorPreviewEntity::_FInit(PTemplate ptmpl, PBodyCostume pcost, long anid, 
         return fFalse;
     if (pvNil != pcost)
         pcost->Set(_pbody);
-    cbset = mm_body_owner_state(_pbody)->shape.set_count;
-
-    // If there is exactly one accessory body part set, set _ibsetOnlyAcc
-    // to that ibset.  Else set it to ivNil.
-    _ibsetOnlyAcc = ivNil;
-    for (ibset = 0; ibset < cbset; ibset++)
     {
-        if (mm_brender_template_is_accessory(_ptmpl, ibset))
-        {
-            if (ivNil == _ibsetOnlyAcc)
-            {
-                // First one found.  Remember it and keep looking
-                _ibsetOnlyAcc = ibset;
-            }
-            else
-            {
-                // Found a second accessory ibset.  Forget it.
-                _ibsetOnlyAcc = ivNil;
-                break;
-            }
-        }
+        PreviewHost host(*this);
+        DocumentStorageHost storage(&_preview.costumes);
+        const auto count = mm_body_owner_state(_pbody)->shape.set_count;
+        const int status = mm_studio_actor_preview_prepare(&_preview, count, &host.services);
+        host.Rethrow();
+        storage.Rethrow();
+        if (status <= 0)
+            return fFalse;
     }
-
-    _pglgms = DynamicArray::PglNew(size(GeneralMaterialSpec), cbset);
-    if (pvNil == _pglgms)
-        return fFalse;
-    AssertDo(_pglgms->FSetIvMac(cbset), "PglNew should have ensured space");
-    TrashVar(&gms);
-    gms.fValid = fFalse;
-    for (ibset = 0; ibset < cbset; ibset++)
-        _pglgms->Put(ibset, &gms);
 
     GetRc(&rc, cooLocal);
     _pbwld = World::PbwldNew(rc.Dxp(), rc.Dyp());
@@ -131,7 +171,7 @@ bool ActorPreviewEntity::_FInit(PTemplate ptmpl, PBodyCostume pcost, long anid, 
     _pbwld->BindBody(_pbody);
     mm_body_show(_pbody, &mm_kauai_body_renderer()->edit.runtime);
 
-    _InitView();
+    _SetView(MM_STUDIO_PREVIEW_VIEW_DEFAULT);
     if (!FSetAction(anid))
         return fFalse;
     if (fCycleCels)
@@ -162,60 +202,9 @@ ActorPreviewEntity::~ActorPreviewEntity()
     mm_template_owner_release(_ptmpl);
     mm_body_owner_release(_pbody);
     ReleasePpo(&_pbwld);
-    ReleasePpo(&_pglgms);
-}
-
-/***************************************************************************
-    Load the brush with ptagMtrl (for a stock material)
-***************************************************************************/
-void ActorPreviewEntity::SetToolMtrl(PTAG ptagMtrl)
-{
-    AssertThis(0);
-    AssertVarMem(ptagMtrl);
-
-    _apet.apt = aptGms;
-    _apet.gms.fValid = fTrue;
-    _apet.gms.fMtrl = fTrue;
-    _apet.gms.tagMtrl = *ptagMtrl;
-    TrashVar(&_apet.gms.cmid);
-}
-
-/***************************************************************************
-    Load the brush with cmid (for a custom material)
-***************************************************************************/
-void ActorPreviewEntity::SetToolCmtl(long cmid)
-{
-    AssertThis(0);
-
-    _apet.apt = aptGms;
-    _apet.gms.fValid = fTrue;
-    _apet.gms.fMtrl = fFalse;
-    _apet.gms.cmid = cmid;
-    TrashVar(&_apet.gms.tagMtrl);
-}
-
-/***************************************************************************
-    Load the brush with the aptIncCmtl tool
-***************************************************************************/
-void ActorPreviewEntity::SetToolIncCmtl(void)
-{
-    AssertThis(0);
-
-    _apet.apt = aptIncCmtl;
-    TrashVar(&_apet.gms);
-    _apet.gms.fValid = fFalse;
-}
-
-/***************************************************************************
-    Load the brush with the aptIncAccessory tool
-***************************************************************************/
-void ActorPreviewEntity::SetToolIncAccessory(void)
-{
-    AssertThis(0);
-
-    _apet.apt = aptIncAccessory;
-    TrashVar(&_apet.gms);
-    _apet.gms.fValid = fFalse;
+    DocumentStorageHost storage(&_preview.costumes);
+    mm_studio_actor_preview_dispose(&_preview);
+    storage.Rethrow();
 }
 
 /***************************************************************************
@@ -277,90 +266,26 @@ void ActorPreviewEntity::SetCycleCels(bool fOn)
     _fCycleCels = fOn;
 }
 
-/***************************************************************************
-    Go to the default view
-***************************************************************************/
-void ActorPreviewEntity::_InitView(void)
+void ActorPreviewEntity::_SetView(MMStudioPreviewView view, const unsigned short *custom)
 {
-    AssertThis(0);
-
-    BMAT34 bmat34;
-    BRA xa, ya, za;
-
-    _iview = 0;
-    mm_brender_template_rest(_ptmpl, &xa, &ya, &za);
-    BrMatrix34Identity(&bmat34);
-    BrMatrix34PostRotateX(&bmat34, xa);
-    BrMatrix34PostRotateY(&bmat34, ya);
-    BrMatrix34PostRotateZ(&bmat34, za);
-    mm_brender_body_locate(_pbody, rZero, rZero, rZero, &bmat34, &mm_kauai_body_renderer()->edit.runtime);
+    unsigned short angles[3];
+    const unsigned axes = mm_studio_actor_preview_view(&_preview, view, custom, angles);
+    mm_brender_template_preview_pose(_ptmpl, _pbody, axes, angles, &mm_kauai_body_renderer()->edit.runtime);
     _SetScale();
     _UpdateView();
 }
 
-/***************************************************************************
-    Set a custom view
-***************************************************************************/
 void ActorPreviewEntity::SetCustomView(BRA xa, BRA ya, BRA za)
 {
     AssertThis(0);
-
-    BMAT34 bmat34;
-    BRA xaTmpl, yaTmpl, zaTmpl;
-
-    _iview = -1;
-    mm_brender_template_rest(_ptmpl, &xaTmpl, &yaTmpl, &zaTmpl);
-    BrMatrix34Identity(&bmat34);
-    BrMatrix34PostRotateX(&bmat34, xaTmpl);
-    BrMatrix34PostRotateY(&bmat34, yaTmpl);
-    BrMatrix34PostRotateZ(&bmat34, zaTmpl);
-    BrMatrix34PostRotateX(&bmat34, xa);
-    BrMatrix34PostRotateY(&bmat34, ya);
-    BrMatrix34PostRotateZ(&bmat34, za);
-    mm_brender_body_locate(_pbody, rZero, rZero, rZero, &bmat34, &mm_kauai_body_renderer()->edit.runtime);
-    _SetScale();
-    _UpdateView();
+    const unsigned short angles[3] = {xa, ya, za};
+    _SetView(MM_STUDIO_PREVIEW_VIEW_CUSTOM, angles);
 }
 
-/***************************************************************************
-    Rotate the Body to see a different view
-***************************************************************************/
 void ActorPreviewEntity::ChangeView(void)
 {
     AssertThis(0);
-
-    BMAT34 bmat34;
-    BRA xa, ya, za;
-
-    _iview = (_iview + 1) % 5;
-    mm_brender_template_rest(_ptmpl, &xa, &ya, &za);
-    BrMatrix34Identity(&bmat34);
-    BrMatrix34PostRotateX(&bmat34, xa);
-    BrMatrix34PostRotateY(&bmat34, ya);
-    BrMatrix34PostRotateZ(&bmat34, za);
-
-    switch (_iview)
-    {
-    case 0:
-        _InitView();
-        return;
-    case 1:
-        BrMatrix34PostRotateY(&bmat34, BR_ANGLE_DEG(90.0));
-        break;
-    case 2:
-        BrMatrix34PostRotateY(&bmat34, BR_ANGLE_DEG(180.0));
-        break;
-    case 3:
-        BrMatrix34PostRotateY(&bmat34, BR_ANGLE_DEG(270.0));
-        break;
-    case 4:
-        BrMatrix34PostRotateX(&bmat34, BR_ANGLE_DEG(90.0));
-        break;
-    }
-
-    mm_brender_body_locate(_pbody, rZero, rZero, rZero, &bmat34, &mm_kauai_body_renderer()->edit.runtime);
-    _SetScale();
-    _UpdateView();
+    _SetView(MM_STUDIO_PREVIEW_VIEW_NEXT);
 }
 
 /***************************************************************************
@@ -454,156 +379,46 @@ void ActorPreviewEntity::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     _pbwld->Draw(pgnv, prcClip, 0, 0);
 }
 
-/***************************************************************************
-    Set the cursor appropriately
-***************************************************************************/
+MMI32 ActorPreviewEntity::_HitSet(long x, long y)
+{
+    PBACT hit;
+    if (!_pbwld->FClickedActor(x, y, &hit))
+        return -1;
+    MMI32 set;
+    const auto body = mm_body_from_actor(hit, &set, &mm_kauai_body_renderer()->geometry);
+    Assert(body == _pbody, "what Body is this?");
+    return body == _pbody ? set : -1;
+}
+
 bool ActorPreviewEntity::FCmdMouseMove(PCMD_MOUSE pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
-
-    PBACT pbact;
-    PBody pbody;
-    MMI32 ibset;
-    LegacyLong ibsetAcc;
-
-    if (pvNil != _prca)
+    if (_prca)
     {
         SetCursCno(_prca, kcrsDefault);
-        if (_pbwld->FClickedActor(pcmd->xp, pcmd->yp, &pbact))
-        {
-            pbody = static_cast<PBody>(mm_body_from_actor(pbact, &ibset, &mm_kauai_body_renderer()->geometry));
-            Assert(pbody == _pbody, "what Body is this?");
-            if (_apet.apt == aptIncCmtl)
-            {
-                if (mm_brender_template_costume_count(_ptmpl, ibset) > 1)
-                    SetCursCno(_prca, kcrsCostume);
-            }
-            else if (_apet.apt == aptIncAccessory)
-            {
-                // Change cursor if there's only one accessory
-                // body part set or if cursor is on either an accessory
-                // body part set or the parent of one.
-                if (_ibsetOnlyAcc != ivNil || mm_brender_template_accessory_set(_ptmpl, ibset, &ibsetAcc))
-                {
-                    SetCursCno(_prca, kcrsHand);
-                }
-            }
-        }
+        PreviewHost host(*this);
+        const int cursor = mm_studio_actor_preview_cursor(&_preview, _HitSet(pcmd->xp, pcmd->yp), &host.services);
+        host.Rethrow();
+        if (cursor == MM_STUDIO_PREVIEW_CURSOR_COSTUME)
+            SetCursCno(_prca, kcrsCostume);
+        else if (cursor == MM_STUDIO_PREVIEW_CURSOR_HAND)
+            SetCursCno(_prca, kcrsHand);
     }
     return ActorPreviewEntity_PAR::FCmdMouseMove(pcmd);
 }
 
-/***************************************************************************
-    Handle mouse-down.  Do the right thing depending on the current tool.
-***************************************************************************/
 bool ActorPreviewEntity::FCmdTrackMouse(PCMD_MOUSE pcmd)
 {
     AssertThis(0);
-
-    PBACT pbact;
-    PBody pbody;
-    MMI32 ibset;
-    LegacyLong ibsetAcc;
-    GeneralMaterialSpec gms;
-
     if (pcmd->cid != cidMouseDown)
     {
         Bug("Should only get a mousedown here!");
         return fTrue;
     }
-    if (!_pbwld->FClickedActor(pcmd->xp, pcmd->yp, &pbact))
-        return fTrue;
-    pbody = static_cast<PBody>(mm_body_from_actor(pbact, &ibset, &mm_kauai_body_renderer()->geometry));
-    Assert(pbody == _pbody, "what Body is this?");
-
-    switch (_apet.apt)
-    {
-    case aptNil:
-        break;
-
-    case aptGms:
-        gms = _apet.gms;
-        Assert(gms.fValid, 0);
-        if (_FApplyGms(&gms, ibset))
-            _pglgms->Put(ibset, &gms);
-        break;
-
-    case aptIncCmtl:
-        _pglgms->Get(ibset, &gms);
-        if (_FIncCmtl(&gms, ibset, fFalse))
-            _pglgms->Put(ibset, &gms);
-        break;
-
-    case aptIncAccessory:
-        if ((ibsetAcc = _ibsetOnlyAcc) != ivNil || mm_brender_template_accessory_set(_ptmpl, ibset, &ibsetAcc))
-        {
-            _pglgms->Get(ibsetAcc, &gms);
-            if (_FIncCmtl(&gms, ibsetAcc, fTrue))
-                _pglgms->Put(ibsetAcc, &gms);
-            _SetScale();
-        }
-        break;
-
-    default:
-        BugVar("weird tool", &_apet.apt);
-        break;
-    }
-
-    _UpdateView();
-    return fTrue;
-}
-
-/***************************************************************************
-    Apply a GeneralMaterialSpec to ibset
-***************************************************************************/
-bool ActorPreviewEntity::_FApplyGms(GeneralMaterialSpec *pgms, long ibset)
-{
-    AssertThis(0);
-    AssertVarMem(pgms);
-    Assert(pgms->fValid, "bad gms");
-    AssertIn(ibset, 0, mm_body_owner_state(_pbody)->shape.set_count);
-
-    PMaterial_MTRL pmtrl;
-    PCustomMaterial_CMTL pcmtl;
-
-    if (pgms->fMtrl)
-    {
-        pmtrl = static_cast<PMaterial_MTRL>(vptagm->FetchResource(&pgms->tagMtrl, mm_brender_material_read, mm_material_owner_services()));
-        if (pvNil == pmtrl)
-            return fFalse;
-        mm_body_set_generic(_pbody, ibset, pmtrl, &mm_kauai_body_renderer()->edit.runtime);
-        mm_material_owner_release(pmtrl);
-    }
-    else // cmtl
-    {
-        pcmtl = mm_brender_template_costume(_ptmpl, pgms->cmid);
-        if (pvNil == pcmtl)
-            return fFalse;
-        mm_body_set_custom(_pbody, pcmtl, &mm_kauai_body_renderer()->edit.runtime);
-        mm_material_owner_release(pcmtl);
-    }
-    return fTrue;
-}
-
-/***************************************************************************
-    Fill in pgms with the next CustomMaterial_CMTL available for ibset and applies it
-    to _pbody.
-***************************************************************************/
-bool ActorPreviewEntity::_FIncCmtl(GeneralMaterialSpec *pgms, long ibset, bool fNextAccessory)
-{
-    AssertThis(0);
-    AssertVarMem(pgms);
-    AssertIn(ibset, 0, mm_body_owner_state(_pbody)->shape.set_count);
-
-    MMI32 selected;
-    const bool known = pgms->fValid && !pgms->fMtrl;
-    if (!mm_brender_template_cycle_costume(_ptmpl, _pbody, ibset, known, known ? pgms->cmid : 0,
-                                          fNextAccessory, &selected))
-        return fFalse;
-    pgms->cmid = selected;
-    pgms->fMtrl = fFalse;
-    pgms->fValid = fTrue;
+    PreviewHost host(*this);
+    mm_studio_actor_preview_click(&_preview, _HitSet(pcmd->xp, pcmd->yp), &host.services);
+    host.Rethrow();
     return fTrue;
 }
 
@@ -639,7 +454,6 @@ bool ActorPreviewEntity::FSetTdtMtrl(PTAG ptagMtrl)
     AssertVarMem(ptagMtrl);
 
     PMaterial_MTRL pmtrl;
-    GeneralMaterialSpec gms;
 
     pmtrl = static_cast<PMaterial_MTRL>(vptagm->FetchResource(ptagMtrl, mm_brender_material_read, mm_material_owner_services()));
     if (pvNil == pmtrl)
@@ -647,11 +461,8 @@ bool ActorPreviewEntity::FSetTdtMtrl(PTAG ptagMtrl)
     mm_body_set_generic(_pbody, 0, pmtrl, &mm_kauai_body_renderer()->edit.runtime);
     mm_material_owner_release(pmtrl);
 
-    gms.fValid = fTrue;
-    gms.fMtrl = fTrue;
-    TrashVar(&gms.cmid);
-    gms.tagMtrl = *ptagMtrl;
-    _pglgms->Put(0, &gms);
+    const auto tag = TagToCore(*ptagMtrl);
+    mm_studio_actor_preview_material(&_preview, 0, &tag);
 
     _UpdateView();
     return fTrue;
@@ -689,31 +500,6 @@ MMStudioTextStyle ActorPreviewEntity::TextStyle()
     return {mm_template_owner_name(_ptmpl), descriptor->font, descriptor->shape};
 }
 
-/***************************************************************************
-    Fills in pfMtrl, pcmid, and ptagMtrl with the material that was
-    attached to ibset, if any.  If nothing was done to ibset, returns
-    fFalse.
-***************************************************************************/
-bool ActorPreviewEntity::FGetMaterial(long ibset, tribool *pfMtrl, long *pcmid, TAG *ptagMtrl)
-{
-    AssertThis(0);
-    AssertIn(ibset, 0, mm_body_owner_state(_pbody)->shape.set_count);
-    AssertVarMem(pfMtrl);
-    AssertVarMem(pcmid);
-    AssertVarMem(ptagMtrl);
-
-    GeneralMaterialSpec gms;
-
-    _pglgms->Get(ibset, &gms);
-    if (!gms.fValid)
-        return fFalse; // nothing new for this ibset
-    *pfMtrl = (tribool)gms.fMtrl;
-    *pcmid = gms.cmid;
-    *ptagMtrl = gms.tagMtrl;
-
-    return fTrue;
-}
-
 #ifdef DEBUG
 /***************************************************************************
     Assert the validity of the ActorPreviewEntity.
@@ -724,8 +510,7 @@ void ActorPreviewEntity::AssertValid(LegacyUlong grf)
     AssertPo(_pbwld, 0);
     mm_kauai_template_validate(_ptmpl);
     mm_kauai_body_validate(_pbody, 0);
-    AssertPo(_pglgms, 0);
-    Assert(_pglgms->IvMac() == mm_body_owner_state(_pbody)->shape.set_count, "_pglgms wrong size");
+    Assert(_preview.count == mm_body_owner_state(_pbody)->shape.set_count, "preview costume count");
     AssertNilOrPo(_prca, 0);
 }
 
@@ -739,7 +524,7 @@ void ActorPreviewEntity::MarkMem(void)
     MarkMemObj(_pbwld);
     mm_kauai_template_mark(_ptmpl);
     mm_kauai_body_mark(_pbody);
-    MarkMemObj(_pglgms);
+    MarkPv(_preview.costumes.buffers[0].data);
     MarkMemObj(_prca);
 }
 #endif // DEBUG
