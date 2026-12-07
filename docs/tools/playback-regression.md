@@ -35466,3 +35466,32 @@ and fifteen Classic checks passed, including Classic save/load on an
 isolated retry after the intermittent template-construction failure.
 Marcus rebuilt, relaunched, and passed playback. V3dmm passed nine checks
 and reproduced six VMM files byte for byte.
+
+## C89 Studio scrollbar setup and geometry (7 December 2026)
+
+The C89 fixture covers label attachment and rollback, missing controls,
+tracks shorter than their thumbs, and sound marker changes. It also
+checks the optional FPS sampler through a full history window, playback
+restart, and wraparound of the millisecond clock. The Studio scrollbar
+binding compiled with `SHOW_FPS` enabled.
+
+SDL and Classic each reproduced twelve sampled scrollbar states from the
+pre-change builds. The samples include both labels, thumb positions,
+track pixels, and the preview shown before releasing a drag. The sixteen
+SDL scrollbar editing stages and the saved movie also matched the
+previous output byte for byte.
+
+In suite `20261207T015734Z-2a0fe644`, SDL and Marcus matched all fourteen
+retail seek canvases and the authored playback frame sequence. Mixed
+audio was silent. Twelve SDL timestamps exceeded the 25 ms tolerance.
+The pre-change SDL run `20261207T015918Z-60e7ec54` reproduced all fourteen
+seek images and had eleven timestamps outside tolerance. Marcus marker
+timing and sound-request observation and both ports' continuous image
+alignment remained inconclusive.
+
+The full `engine-c89-syntax` gate passed. The changed C89 files compiled
+strictly on Windows x86 and x64 and Linux x64. Thirty-one portable checks
+and fifteen Classic checks passed, with save/load passing on isolated
+retries after intermittent template and action test failures. Marcus
+rebuilt, relaunched, and passed playback. V3dmm passed nine checks and
+reproduced six VMM files byte for byte.

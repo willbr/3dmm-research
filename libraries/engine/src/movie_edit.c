@@ -6,6 +6,7 @@
 #include "mm/actor_undo.h"
 #include "mm/background_camera.h"
 #include "mm/background_resource.h"
+#include "mm/clock.h"
 #include "mm/document_views.h"
 #include "mm/graphics_damage.h"
 #include "mm/graphics_transition.h"
@@ -1193,6 +1194,21 @@ static MMI32 studio_scroll_thumb(MMI32 first, MMI32 last, MMI32 current, MMI32 t
     return (MMI32)mm_pixel_muldiv((MMU32)current - (MMU32)first, (MMU32)travel, (MMU32)last - (MMU32)first);
 }
 
+static int studio_scroll_travel(MMStudioScrollRequest *request, const MMStudioScrollServices *s)
+{
+    MMI32 thumb;
+    int status = s->effect(s->context, MM_STUDIO_SCROLL_READ_THUMB_WIDTH, request);
+    if (status <= 0)
+    {
+        request->value = 0;
+        return status;
+    }
+    thumb = request->value;
+    status = s->effect(s->context, MM_STUDIO_SCROLL_READ_TRACK_WIDTH, request);
+    request->value = status > 0 && thumb >= 0 && request->value > thumb ? request->value - thumb : 0;
+    return status;
+}
+
 #define STUDIO_SCROLL_CALL(operation) s->effect(s->context, MM_STUDIO_SCROLL_##operation, &request)
 #define STUDIO_SCROLL_TRY(operation) do { status = STUDIO_SCROLL_CALL(operation); if (status < 0) return status; } while (0)
 
@@ -1237,7 +1253,11 @@ int mm_studio_scroll_refresh(const MMStudioScrollState *state, const MMStudioScr
         {
             request.value = 0;
             if (request.last > request.first)
-                STUDIO_SCROLL_TRY(READ_TRAVEL);
+            {
+                status = studio_scroll_travel(&request, s);
+                if (status < 0)
+                    return status;
+            }
             request.value = studio_scroll_thumb(request.first, request.last, request.current, request.value);
             STUDIO_SCROLL_TRY(MOVE_THUMB);
         }
@@ -1294,7 +1314,9 @@ int mm_studio_scroll_command(long command, long operation, MMI32 argument, int r
     case MM_STUDIO_SCROLL_FIRST: dest = request.last < request.first ? request.last : request.first; break;
     case MM_STUDIO_SCROLL_THUMB:
     case MM_STUDIO_SCROLL_TRACK:
-        STUDIO_SCROLL_TRY(READ_TRAVEL);
+        status = studio_scroll_travel(&request, s);
+        if (status < 0)
+            return status;
         dest = studio_scroll_track(request.first, request.last, argument, request.value);
         preview = !release;
         break;
@@ -1347,8 +1369,75 @@ int mm_studio_scroll_command(long command, long operation, MMI32 argument, int r
     return STUDIO_SCROLL_CALL(UPDATE);
 }
 
+int mm_studio_scroll_sound_marker(int sound, const MMStudioScrollServices *s)
+{
+    MMStudioScrollRequest request = {0};
+    MMI32 desired = sound ? MM_STUDIO_SCROLL_SOUND_CUE : MM_STUDIO_SCROLL_SOUND_QUIET;
+    int status = STUDIO_SCROLL_CALL(READ_SOUND_MARKER);
+    if (status <= 0 || request.value == desired)
+        return status;
+    request.value = desired;
+    return STUDIO_SCROLL_CALL(WRITE_SOUND_MARKER);
+}
+
 #undef STUDIO_SCROLL_TRY
 #undef STUDIO_SCROLL_CALL
+
+int mm_studio_scroll_setup(int show_fps, const MMStudioScrollSetupServices *s)
+{
+    int label, dropped, status;
+    int count = show_fps ? MM_STUDIO_SCROLL_LABEL_COUNT : MM_STUDIO_SCROLL_LABEL_FPS;
+    status = s->effect(s->context, MM_STUDIO_SCROLL_NEW_CONTROLS, MM_STUDIO_SCROLL_LABEL_COUNT);
+    if (status <= 0)
+        return status;
+    for (label = 0; label < count; ++label)
+    {
+        status = s->effect(s->context, MM_STUDIO_SCROLL_NEW_LABEL, (MMStudioScrollLabel)label);
+        if (status <= 0)
+            break;
+    }
+    if (status > 0)
+        return status;
+    while (label > 0)
+    {
+        --label;
+        dropped = s->effect(s->context, MM_STUDIO_SCROLL_DROP_LABEL, (MMStudioScrollLabel)label);
+        if (status == 0 && dropped < 0)
+            status = dropped;
+    }
+    dropped = s->effect(s->context, MM_STUDIO_SCROLL_DROP_CONTROLS, MM_STUDIO_SCROLL_LABEL_COUNT);
+    return status == 0 && dropped < 0 ? dropped : status;
+}
+
+int mm_studio_scroll_sample_fps(MMStudioScrollFps *history, MMU32 now, MMU32 start, MMI32 frames,
+                                MMI32 *whole, MMI32 *hundredths)
+{
+    MMStudioScrollFpsSample *sample = &history->samples[history->next];
+    MMU32 ticks = now - sample->time;
+    MMI32 previous = sample->frames;
+    float rate;
+
+    if (frames < 0)
+        return 0;
+    if (history->count < MM_STUDIO_SCROLL_FPS_SAMPLES || ticks > now - start || previous > frames)
+    {
+        ticks = now - start;
+        previous = 0;
+    }
+    if (history->count < MM_STUDIO_SCROLL_FPS_SAMPLES)
+        ++history->count;
+    sample->time = now;
+    sample->frames = frames;
+    history->next = (history->next + 1) % MM_STUDIO_SCROLL_FPS_SAMPLES;
+    if (!ticks)
+        return 0;
+    rate = (float)(((double)frames - previous) * MM_CLOCK_MILLISECONDS_PER_SECOND) / (float)ticks;
+    if (rate >= 2147483648.0)
+        return 0;
+    *whole = (MMI32)rate;
+    *hundredths = (MMI32)((rate - (float)*whole) * 100);
+    return 1;
+}
 
 #undef ONLY_TRY
 #undef ONLY_CALL

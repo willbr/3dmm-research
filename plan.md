@@ -3791,8 +3791,11 @@ catalog font for a new 3D text draft. The launch releases the catalog
 before caching the font and clears the busy cursor after a failed lookup.
 A queued actor easel command with no selection is handled without opening
 an easel.
-Next, move Studio scrollbar construction and the remaining label and
-track setup into C89.
+C89 now constructs Studio scrollbars, attaches the frame and scene
+labels, and releases partially built controls on failure. It computes
+thumb travel, updates the frame sound marker, and samples the optional
+FPS counter.
+Next, move Studio movie title display construction and updates into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

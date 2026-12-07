@@ -30,6 +30,7 @@ struct StudioScrollbars::ScrollHost : DocumentStorageHost
 {
     StudioScrollbars &scrollbars;
     PScene frameScene = nullptr;
+    PKidspaceGraphicObject soundThumb = nullptr;
     const MMStudioScrollServices services{this, Call};
 
     explicit ScrollHost(StudioScrollbars &scrollbars) : DocumentStorageHost(nullptr), scrollbars(scrollbars) {}
@@ -64,10 +65,20 @@ struct StudioScrollbars::ScrollHost : DocumentStorageHost
                 break;
             case MM_STUDIO_SCROLL_HAS_TRACK:
                 return vapp.Pkwa()->PgobFromHid(request->scene ? kidSceneScrollbar : kidFrameScrollbar) != nullptr;
-            case MM_STUDIO_SCROLL_READ_TRAVEL:
-                request->value = request->scene ? scrollbars._CxScrollbar(kidSceneScrollbar, kidSceneThumb) :
-                                                  scrollbars._CxScrollbar(kidFrameScrollbar, kidFrameThumb);
+            case MM_STUDIO_SCROLL_READ_THUMB_WIDTH:
+            case MM_STUDIO_SCROLL_READ_TRACK_WIDTH:
+            {
+                const long kid = effect == MM_STUDIO_SCROLL_READ_THUMB_WIDTH
+                                     ? (request->scene ? kidSceneThumb : kidFrameThumb)
+                                     : (request->scene ? kidSceneScrollbar : kidFrameScrollbar);
+                const auto object = vapp.Pkwa()->PgobFromHid(kid);
+                if (!object)
+                    return 0;
+                RC bounds;
+                object->GetRc(&bounds, cooLocal);
+                request->value = bounds.Dxp();
                 break;
+            }
             case MM_STUDIO_SCROLL_MOVE_THUMB:
             {
                 auto thumb = (PKidspaceGraphicObject)vapp.Pkwa()->PgobFromHid(request->scene ? kidSceneThumb : kidFrameThumb);
@@ -84,7 +95,8 @@ struct StudioScrollbars::ScrollHost : DocumentStorageHost
             {
                 String number;
                 number.FFormatSz(PszLit("%4d"), static_cast<LegacyLong>(request->value));
-                (request->scene ? scrollbars._ptgobScene : scrollbars._ptgobFrame)->SetText(&number);
+                const auto label = request->scene ? MM_STUDIO_SCROLL_LABEL_SCENE : MM_STUDIO_SCROLL_LABEL_FRAME;
+                scrollbars._labels[label]->SetText(&number);
                 break;
             }
             case MM_STUDIO_SCROLL_PLAY_TOOL_SOUND: movie->Pmcc()->PlayUISound(request->value); break;
@@ -98,9 +110,76 @@ struct StudioScrollbars::ScrollHost : DocumentStorageHost
                     mm_frame_sound_queue_clear(movie->SoundQueue());
                 break;
             case MM_STUDIO_SCROLL_UPDATE: scrollbars.Update(); break;
+            case MM_STUDIO_SCROLL_READ_SOUND_MARKER:
+            {
+                const auto thumb = vapp.Pkwa()->PgobFromHid(kidFrameThumb);
+                if (!thumb || !thumb->FIs(kclsKidspaceGraphicObject))
+                {
+                    Bug("Missing or invalid thumb GraphicsObject");
+                    return 0;
+                }
+                host.soundThumb = static_cast<PKidspaceGraphicObject>(thumb);
+                const auto state = host.soundThumb->Sno();
+                if (state == kst1)
+                    request->value = MM_STUDIO_SCROLL_SOUND_QUIET;
+                else if (state == kst2)
+                    request->value = MM_STUDIO_SCROLL_SOUND_CUE;
+                else
+                    request->value = MM_STUDIO_SCROLL_SOUND_UNSET;
+                break;
+            }
+            case MM_STUDIO_SCROLL_WRITE_SOUND_MARKER:
+                host.soundThumb->FChangeState(request->value == MM_STUDIO_SCROLL_SOUND_CUE ? kst2 : kst1);
+                break;
             }
             return 1;
         });
+    }
+};
+
+struct StudioScrollbars::SetupHost : DocumentStorageHost
+{
+    PMovie movie;
+    PStudioScrollbars scrollbars = nullptr;
+    const MMStudioScrollSetupServices services{this, Effect};
+
+    explicit SetupHost(PMovie movie) : DocumentStorageHost(nullptr), movie(movie) {}
+
+    static int Effect(void *context, MMStudioScrollSetupEffect effect, MMStudioScrollLabel label)
+    {
+        auto &host = *static_cast<SetupHost *>(context);
+        const auto pending = host.exception;
+        const int result = host.Guard([&]() -> int {
+            switch (effect)
+            {
+            case MM_STUDIO_SCROLL_NEW_CONTROLS:
+                host.scrollbars = NewObj StudioScrollbars(host.movie);
+                return host.scrollbars != nullptr;
+            case MM_STUDIO_SCROLL_NEW_LABEL:
+            {
+                static const long parents[] = {kidFrameText, kidSceneText, kidFps};
+                const auto parent = vapp.Pkwa()->PgobFromHid(parents[label]);
+                if (!parent)
+                    return 0;
+                RC absolute(0, 0, 0, 0), relative(0, 0, krelOne, krelOne);
+                GraphicsObjectBlock block;
+                block.Set(GraphicsObject::HidUnique(), parent, fgobNil, kginDefault, &absolute, &relative);
+                auto &object = host.scrollbars->_labels[label];
+                object = NewObj TextGraphicsObject(&block);
+                return object != nullptr;
+            }
+            case MM_STUDIO_SCROLL_DROP_LABEL:
+                ReleasePpo(&host.scrollbars->_labels[label]);
+                break;
+            case MM_STUDIO_SCROLL_DROP_CONTROLS:
+                ReleasePpo(&host.scrollbars);
+                break;
+            }
+            return 1;
+        });
+        if (pending)
+            host.exception = pending;
+        return result;
     }
 };
 
@@ -110,15 +189,7 @@ struct StudioScrollbars::ScrollHost : DocumentStorageHost
  *	PsscbNew() for public construction.
  *
 \*****************************************************************************/
-StudioScrollbars::StudioScrollbars(PMovie pmvie)
-{
-    _pmvie = pmvie;
-#ifdef SHOW_FPS
-    _itsNext = 1;
-    for (long its = 0; its < kctsFps; its++)
-        _rgfdsc[its].ts = 0;
-#endif // SHOW_FPS
-}
+StudioScrollbars::StudioScrollbars(PMovie pmvie) : _pmvie(pmvie) {}
 
 /*****************************************************************************\
  *
@@ -135,97 +206,16 @@ PStudioScrollbars StudioScrollbars::PsscbNew(PMovie pmvie)
 {
     AssertNilOrPo(pmvie, 0);
 
-    PStudioScrollbars psscb;
-    PGraphicsObject pgob;
-    String stn;
-    GraphicsObjectBlock gcb;
-    RC rcRel, rcAbs;
-    long hid;
-
-    //
-    // Create the view
-    //
-    if (pvNil == (psscb = NewObj StudioScrollbars(pmvie)))
-        return pvNil;
-
-    rcRel.xpLeft = rcRel.ypTop = 0;
-    rcRel.xpRight = rcRel.ypBottom = krelOne;
-
-    rcAbs.Set(0, 0, 0, 0);
-
-    pgob = ((Application *)vpappb)->Pkwa()->PgobFromHid(kidFrameText);
-
-    if (pgob == pvNil)
-    {
-        ReleasePpo(&psscb);
-        return (pvNil);
-    }
-
-    hid = GraphicsObject::HidUnique();
-    gcb.Set(hid, pgob, fgobNil, kginDefault, &rcAbs, &rcRel);
-
-    if (pvNil == (psscb->_ptgobFrame = NewObj TextGraphicsObject(&gcb)))
-    {
-        ReleasePpo(&psscb);
-        return (pvNil);
-    }
-
-    pgob = ((Application *)vpappb)->Pkwa()->PgobFromHid(kidSceneText);
-
-    if (pgob == pvNil)
-    {
-        ReleasePpo(&psscb);
-        return (pvNil);
-    }
-
-    hid = GraphicsObject::HidUnique();
-    gcb.Set(hid, pgob, fgobNil, kginDefault, &rcAbs, &rcRel);
-
-    if (pvNil == (psscb->_ptgobScene = NewObj TextGraphicsObject(&gcb)))
-    {
-        ReleasePpo(&psscb);
-        return (pvNil);
-    }
-
+    SetupHost host(pmvie);
 #ifdef SHOW_FPS
-    pgob = ((Application *)vpappb)->Pkwa()->PgobFromHid(kidFps);
-
-    if (pgob == pvNil)
-    {
-        ReleasePpo(&psscb);
-        return (pvNil);
-    }
-
-    hid = GraphicsObject::HidUnique();
-    gcb.Set(hid, pgob, fgobNil, kginDefault, &rcAbs, &rcRel);
-
-    if (pvNil == (psscb->_ptgobFps = NewObj TextGraphicsObject(&gcb)))
-    {
-        ReleasePpo(&psscb);
-        return (pvNil);
-    }
-#endif // SHOW_FPS
-
-    AssertPo(psscb, 0);
-    return psscb;
-}
-
-/****************************************************
- *
- * Destructor for studio scroll bars.
- *
- ****************************************************/
-StudioScrollbars::~StudioScrollbars(void)
-{
-    AssertBaseThis(0);
-
-    // Don't need to Release these tgobs, since they get destroyed with
-    // the gob tree.
-    _ptgobFrame = pvNil;
-    _ptgobScene = pvNil;
-#ifdef SHOW_FPS
-    _ptgobFps = pvNil;
-#endif // SHOW_FPS
+    constexpr bool showFps = true;
+#else
+    constexpr bool showFps = false;
+#endif
+    const auto status = mm_studio_scroll_setup(showFps, &host.services);
+    host.Rethrow();
+    AssertNilOrPo(host.scrollbars, 0);
+    return status > 0 ? host.scrollbars : nullptr;
 }
 
 /*****************************************************************************\
@@ -270,47 +260,6 @@ bool StudioScrollbars::FCmdScroll(PCommand pcmd)
 
 /*****************************************************************************\
  *
- *	_CxScrollbar
- *		Calculates the slidable length of a scrollbar based on a non-zero
- *		width thumb tab which has its position associated with its leftmost
- *		pixel.
- *
- *	Parameters:
- *		kidScrollbar	- id for the scrollbar gob
- *		kidThumb		- id for the thumb tab gob
- *
- *	Returns:
- *		Length of the slidable region of the scrollbar
- *
-\*****************************************************************************/
-long StudioScrollbars::_CxScrollbar(long kidScrollbar, long kidThumb)
-{
-    AssertThis(0);
-
-    long cxThumb, cxScrollbar;
-    PGraphicsObject pgob;
-    RC rc;
-
-    // rightmost pos we can slide the thumb tab is the pos where it has
-    // its right edge at the max pos of the scrollbar, or in other words, it
-    // is its own width away from the max pos of the scrollbar
-
-    // calculate the thumb tab width
-    if (pvNil == (pgob = ((Application *)vpappb)->Pkwa()->PgobFromHid(kidThumb)))
-        return 0;
-    pgob->GetRc(&rc, cooLocal);
-    cxThumb = rc.xpRight - rc.xpLeft + 1;
-    // calculate the scrollbar width
-    if (pvNil == (pgob = ((Application *)vpappb)->Pkwa()->PgobFromHid(kidScrollbar)))
-        return 0;
-    pgob->GetRc(&rc, cooLocal);
-    cxScrollbar = rc.xpRight - rc.xpLeft + 1 - cxThumb;
-
-    return cxScrollbar;
-}
-
-/*****************************************************************************\
- *
  *	Update
  *		Update the studio scrollbars.
  *
@@ -326,46 +275,21 @@ void StudioScrollbars::Update(void)
     AssertThis(0);
 
     ScrollHost host(*this);
-    int refreshed = mm_studio_scroll_refresh(&_scrollState, &host.services);
+    const int refreshed = mm_studio_scroll_refresh(&_scrollState, &host.services);
     host.Rethrow();
+#ifdef SHOW_FPS
     if (refreshed <= 0)
         return;
-
-#ifdef SHOW_FPS
+    MMI32 whole, hundredths;
+    if (mm_studio_scroll_sample_fps(&_fps, TsCurrent(), _pmvie->TsStart(), _pmvie->Cnfrm(), &whole, &hundredths))
     {
-        String stn;
-        long cfrmTail, cfrmCur;
-        ulong tsTail, tsCur;
-        float fps;
-
-        /* Get current info */
-        tsCur = TsCurrent();
-        cfrmCur = _pmvie->Cnfrm();
-
-        /* Get least recent frame registered */
-        tsTail = _rgfdsc[_itsNext].ts;
-        cfrmTail = _rgfdsc[_itsNext].cfrm;
-
-        /* Register current frame */
-        _rgfdsc[_itsNext].ts = tsCur;
-        _rgfdsc[_itsNext++].cfrm = cfrmCur;
-
-        if (tsTail < _pmvie->TsStart())
-        {
-            tsTail = _pmvie->TsStart();
-            cfrmTail = 0;
-        }
-
-        Assert(_itsNext <= kctsFps, "Bogus fps next state");
-        if (_itsNext == kctsFps)
-            _itsNext = 0;
-
-        fps = ((float)((cfrmCur - cfrmTail) * kdtsSecond)) / ((float)(tsCur - tsTail));
-
-        stn.FFormatSz(PszLit("%2d.%02d fps"), static_cast<LegacyLong>(fps), static_cast<LegacyLong>((fps - (int)fps) * 100));
-        _ptgobFps->SetText(&stn);
+        String label;
+        label.FFormatSz(PszLit("%2d.%02d fps"), static_cast<LegacyLong>(whole), static_cast<LegacyLong>(hundredths));
+        _labels[MM_STUDIO_SCROLL_LABEL_FPS]->SetText(&label);
     }
-#endif // SHOW_FPS
+#else
+    (void)refreshed;
+#endif
 }
 
 /*****************************************************************************\
@@ -416,16 +340,9 @@ void StudioScrollbars::EndNoAutoadjust(void)
 
 void StudioScrollbars::SetSndFrame(bool fSoundInFrame)
 {
-    long snoNew = fSoundInFrame ? kst2 : kst1;
-    PKidspaceGraphicObject pgokThumb = (PKidspaceGraphicObject)vapp.Pkwa()->PgobFromHid(kidFrameThumb);
-
-    if (pgokThumb != pvNil && pgokThumb->FIs(kclsKidspaceGraphicObject))
-    {
-        if (pgokThumb->Sno() != snoNew)
-            pgokThumb->FChangeState(snoNew);
-    }
-    else
-        Bug("Missing or invalid thumb GraphicsObject");
+    ScrollHost host(*this);
+    mm_studio_scroll_sound_marker(fSoundInFrame, &host.services);
+    host.Rethrow();
 }
 
 #ifdef DEBUG

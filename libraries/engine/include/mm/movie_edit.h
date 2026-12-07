@@ -484,11 +484,16 @@ extern "C"
     typedef enum MMStudioScrollEffect
     {
         MM_STUDIO_SCROLL_FLUSH_FRAME, MM_STUDIO_SCROLL_READ_RANGE,
-        MM_STUDIO_SCROLL_READ_TRAVEL, MM_STUDIO_SCROLL_IS_PLAYING, MM_STUDIO_SCROLL_SHOW_COUNTER,
+        MM_STUDIO_SCROLL_READ_THUMB_WIDTH, MM_STUDIO_SCROLL_IS_PLAYING, MM_STUDIO_SCROLL_SHOW_COUNTER,
         MM_STUDIO_SCROLL_PLAY_TOOL_SOUND, MM_STUDIO_SCROLL_SEEK, MM_STUDIO_SCROLL_SOUNDS_ENABLED,
         MM_STUDIO_SCROLL_DRAIN_SOUNDS, MM_STUDIO_SCROLL_UPDATE,
-        MM_STUDIO_SCROLL_HAS_TRACK, MM_STUDIO_SCROLL_MOVE_THUMB
+        MM_STUDIO_SCROLL_HAS_TRACK, MM_STUDIO_SCROLL_MOVE_THUMB, MM_STUDIO_SCROLL_READ_TRACK_WIDTH,
+        MM_STUDIO_SCROLL_READ_SOUND_MARKER, MM_STUDIO_SCROLL_WRITE_SOUND_MARKER
     } MMStudioScrollEffect;
+    enum
+    {
+        MM_STUDIO_SCROLL_SOUND_UNSET = -1, MM_STUDIO_SCROLL_SOUND_QUIET, MM_STUDIO_SCROLL_SOUND_CUE
+    };
     typedef struct MMStudioScrollRequest
     {
         int scene;
@@ -515,6 +520,44 @@ extern "C"
     /* Publish frame and scene thumbs before their counters. A missing track
      * suppresses its thumb only. Returns 0 if no active frame scene exists. */
     int mm_studio_scroll_refresh(const MMStudioScrollState *, const MMStudioScrollServices *);
+    /* READ_SOUND_MARKER returns 0 for a missing control. The current or
+     * requested marker is carried in value. */
+    int mm_studio_scroll_sound_marker(int sound, const MMStudioScrollServices *);
+
+    typedef enum MMStudioScrollLabel
+    {
+        MM_STUDIO_SCROLL_LABEL_FRAME, MM_STUDIO_SCROLL_LABEL_SCENE, MM_STUDIO_SCROLL_LABEL_FPS,
+        MM_STUDIO_SCROLL_LABEL_COUNT
+    } MMStudioScrollLabel;
+    typedef enum MMStudioScrollSetupEffect
+    {
+        MM_STUDIO_SCROLL_NEW_CONTROLS, MM_STUDIO_SCROLL_NEW_LABEL,
+        MM_STUDIO_SCROLL_DROP_LABEL, MM_STUDIO_SCROLL_DROP_CONTROLS
+    } MMStudioScrollSetupEffect;
+    typedef struct MMStudioScrollSetupServices
+    {
+        void *context;
+        int (*effect)(void *, MMStudioScrollSetupEffect, MMStudioScrollLabel);
+    } MMStudioScrollSetupServices;
+    /* A failed setup drops the attached prefix of labels in reverse order.
+     * After setup succeeds, the host's graphics tree owns the labels. */
+    int mm_studio_scroll_setup(int show_fps, const MMStudioScrollSetupServices *);
+
+    enum { MM_STUDIO_SCROLL_FPS_SAMPLES = 20 };
+    typedef struct MMStudioScrollFpsSample
+    {
+        MMU32 time;
+        MMI32 frames;
+    } MMStudioScrollFpsSample;
+    typedef struct MMStudioScrollFps
+    {
+        MMStudioScrollFpsSample samples[MM_STUDIO_SCROLL_FPS_SAMPLES];
+        unsigned next, count;
+    } MMStudioScrollFps;
+    /* Use a zero-initialized history. Returns 0 if no rate can be measured,
+     * leaving both output fields untouched. Timestamps wrap at 32 bits. */
+    int mm_studio_scroll_sample_fps(MMStudioScrollFps *, MMU32 now, MMU32 start, MMI32 frames,
+                                    MMI32 *whole, MMI32 *hundredths);
 
     typedef struct MMStudioPresentation
     {

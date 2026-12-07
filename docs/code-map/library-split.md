@@ -6464,6 +6464,13 @@ suspend changes to the frame counter's origin while the thumb continues
 to follow the live range. The host moves the native thumbs and formats
 the counter text.
 
+C89 also sequences scrollbar allocation and label attachment. A failed
+setup releases the labels it attached before releasing the control.
+The shared controller computes travel from the track and thumb widths,
+sets the frame sound marker when the cue state changes, and samples the
+optional FPS counter. Studio binds native graphics, reads the clock, and
+formats the FPS text.
+
 `movie_edit.c` also owns the Studio movement commands. It sets the XY or
 XZ basis on the active movie view and sets respect-ground on the first
 view. Compose, placement, action, recording, and text mode retain their

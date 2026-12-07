@@ -21,8 +21,6 @@
 //	The studio scrollbar class.
 //
 
-const long kctsFps = 20;
-
 #define StudioScrollbars_PAR BASE
 typedef class StudioScrollbars *PStudioScrollbars;
 #define kclsStudioScrollbars 'SSCB'
@@ -35,27 +33,14 @@ class StudioScrollbars : public StudioScrollbars_PAR
   private:
     MMStudioScrollState _scrollState{};
     struct ScrollHost;
+    struct SetupHost;
 
-    //
-    //	Private methods
-    //
-    long _CxScrollbar(long kidScrollbar, long kidThumb);
+    // Once setup succeeds, the graphics tree owns these labels.
+    PTextGraphicsObject _labels[MM_STUDIO_SCROLL_LABEL_COUNT]{};
 
   protected:
-    PTextGraphicsObject _ptgobFrame;
-    PTextGraphicsObject _ptgobScene;
-
 #ifdef SHOW_FPS
-    // Frame descriptor
-    struct FrameDescriptor
-    {
-        ulong ts;
-        long cfrm;
-    };
-
-    PTextGraphicsObject _ptgobFps;
-    FrameDescriptor _rgfdsc[kctsFps];
-    long _itsNext;
+    MMStudioScrollFps _fps{};
 #endif // SHOW_FPS
 
     PMovie _pmvie;
@@ -66,7 +51,7 @@ class StudioScrollbars : public StudioScrollbars_PAR
     //	Constructors and destructors
     //
     static PStudioScrollbars PsscbNew(PMovie pmvie);
-    ~StudioScrollbars(void);
+    ~StudioScrollbars(void) = default;
 
     //
     //	Notification
