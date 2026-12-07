@@ -36511,3 +36511,25 @@ All 22 saved native movies and the UTF-8 preview archive were byte-identical.
 Three Marcus VMM exports matched after mapping generated names and chunk
 numbers. SDL's V3dmm workflow passed all nine checks and reproduced six VMM
 bundles byte for byte.
+
+## C89 Marcus playback rate and compatibility settings (7 December 2026)
+
+The headless probe produced identical current frames, durations, positions and
+chapter bounds before and after migration for all 15 rate and modifier
+combinations. It also checked rate selection before opening a movie, the
+effect of invalid and repeated settings, rate persistence across a reopen,
+and unchanged wave and MIDI counters. The playback test reapplies settings
+during an incomplete frame interval and verifies that playback still advances
+on schedule. It also exercises the isolated timing worker with both settings.
+
+Suite `20261207T124715Z-085d4eb2` completed all 48 runs. All 251 Marcus seek
+canvases and 144 retail comparison verdicts matched the preceding suite with
+the corpus's normal playback settings. Both ports retained their existing
+mixed PCM differences from retail on the edited sound fixture.
+
+All 56 selected checks passed. The rate controller compiled in strict C89
+for Windows x86, Windows x64 and Linux x64. Marcus rebuilt and relaunched.
+All 22 saved native movies and the UTF-8 preview archive were byte-identical.
+Three Marcus VMM exports matched after mapping generated names and chunk
+numbers. SDL's V3dmm workflow passed all nine checks and reproduced six VMM
+bundles byte for byte.

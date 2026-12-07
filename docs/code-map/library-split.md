@@ -2823,6 +2823,12 @@ scene only when needed, and sets the finished flag after the silent seek
 succeeds. The native host extends timing and supplies the scene and frame
 operations that preserve inspection framing.
 
+The C89 playback rate controller validates and stores both preferences. It
+retires a timing job before changing the shared seek schedule and clock, then
+refreshes the selected sound sheet or clears it when no scene is selected.
+It also applies stored preferences during preview open. The native adapter
+provides timing worker cancellation and sound sheet names and archive access.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the

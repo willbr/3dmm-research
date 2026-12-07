@@ -1697,6 +1697,7 @@ void PlaybackRates(const char *path, const char *resources, const char *content)
                 Tick(10000, false);
                 Tick(10000); // Resume discards elapsed time spent paused.
                 CHECK(Info().frame == 3);
+                CHECK(marcus_set_playback_rate(player, rate, modifier)); // Keep the pending time on a no-op.
                 Tick(interval / 2 + 1);
             }
             CHECK(Info().frame == 4);

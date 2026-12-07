@@ -234,7 +234,7 @@ struct MarcusPlayer : MarcusMovieState
         WaveformCache() : MarcusWaveformCacheState{} {}
         ~WaveformCache() { marcus_waveform_cache_clear(this); }
     } waveforms;
-    int playbackRate = 0, playbackModifier = 0;
+    MarcusPlaybackRate rateSettings{};
     bool preserveEditFraming = false;
     std::shared_ptr<const MarcusEditedPoses> poses = std::make_shared<MarcusEditedPoses>();
     using FrameRanges = MarcusEditedRanges;
@@ -453,7 +453,7 @@ struct MovieContentHost
             auto lease = std::make_shared<MarcusMovieFile>(std::filesystem::path{});
             auto content = std::make_shared<MarcusContent>(lease, movie.timingContent);
             if (!movie.preview.OpenEmpty(movie.timingResources, h.error)) return false;
-            movie.preview.SetSeekScheduleRate(mm_playback_fps(movie.playbackRate, movie.playbackModifier));
+            marcus_playback_apply_rate(&movie.preview.NativeSession(), &movie.rateSettings);
             movie.content = std::move(content);
             return true;
         });
@@ -792,6 +792,17 @@ bool ReadSoundSheet(MarcusPlayer *player, int index, MM::Error &error, bool defe
     return ReadSoundSheet(player, index, *player->frameRanges, nullptr, player->soundSheet, error, deferNewScene);
 }
 
+MarcusPlaybackRateHost PlaybackRateServices(SoundSheetHost &host)
+{
+    return {&host,
+        [](void *p) { static_cast<SoundSheetHost *>(p)->movie.ResetTimingJob(); },
+        [](void *p, MMI32 scene) -> int {
+            auto &h = *static_cast<SoundSheetHost *>(p);
+            try { return ReadSoundSheet(&h.movie, scene, h.error); }
+            catch (...) { h.failure = std::current_exception(); return 0; }
+        }};
+}
+
 struct TimingResultHost
 {
     MarcusPlayer &movie;
@@ -812,7 +823,7 @@ struct TimingResultHost
                 return Run(p, [](auto &movie) {
                     movie.timingJob = std::make_unique<MarcusTimingJob>(movie.timingInput, movie.content,
                         movie.timingResources, movie.preview, movie.sourceIds, movie.baseSceneOrder, movie.edits,
-                        movie.frameRanges, movie.playbackRate, movie.playbackModifier);
+                        movie.frameRanges, movie.rateSettings.rate, movie.rateSettings.modifier);
                     return MARCUS_TIMING_RESULT_READY;
                 }) > 0;
             },
@@ -1323,7 +1334,7 @@ struct MovieOpening
 
     bool Admit(MM::Error &error)
     {
-        staged.preview.SetSeekScheduleRate(mm_playback_fps(live.playbackRate, live.playbackModifier));
+        marcus_playback_apply_rate(&staged.preview.NativeSession(), &live.rateSettings);
         LiveDocumentHost host{staged, error, {}};
         const MarcusMovieAdmission services{&host,
             [](void *p, const MarcusMovieSource *source) {
@@ -3698,24 +3709,15 @@ extern "C"
     int marcus_set_playback_rate(MarcusPlayer *player, int rate, int modifier)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (rate < 0 || rate > 4 || modifier < 0 || modifier > 2)
-            {
+            SoundSheetHost host{*player, error, {}, {}};
+            const auto services = PlaybackRateServices(host);
+            const int status = marcus_playback_set_rate(&player->preview.NativeSession(), &player->soundSheet,
+                                                       &player->rateSettings, {rate, modifier}, &services);
+            if (host.failure)
+                std::rethrow_exception(host.failure);
+            if (status == MARCUS_PLAYBACK_RATE_INVALID)
                 error.message = "Invalid playback frame rate or compatibility modifier.";
-                return false;
-            }
-            if (player->playbackRate == rate && player->playbackModifier == modifier)
-                return true;
-            player->ResetTimingJob();
-            player->playbackRate = rate;
-            player->playbackModifier = modifier;
-            const double fps = mm_playback_fps(rate, modifier);
-            player->preview.SetSeekScheduleRate(fps);
-            if (player->Selected() < 0)
-            {
-                player->soundSheet.Clear();
-                return true;
-            }
-            return ReadSoundSheet(player, player->Selected(), error);
+            return status == MARCUS_PLAYBACK_RATE_OK;
         });
     }
     int marcus_update(MarcusPlayer *player, int playing, int loop, double elapsed, int click,

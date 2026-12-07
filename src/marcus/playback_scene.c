@@ -80,3 +80,28 @@ int marcus_playback_seek_time(const MarcusPlaybackTimeView *view, double seconds
     view->session->playback.presentation.cursor.finished = position.finished;
     return 1;
 }
+
+void marcus_playback_apply_rate(MMPreviewSession *session, const MarcusPlaybackRate *settings)
+{
+    mm_preview_session_seek_schedule_rate(session, mm_playback_fps(settings->rate, settings->modifier));
+}
+
+int marcus_playback_set_rate(MMPreviewSession *session, MarcusSoundSheet *sheet, MarcusPlaybackRate *current,
+                             MarcusPlaybackRate requested, const MarcusPlaybackRateHost *host)
+{
+    MMI32 selected;
+    if (requested.rate < 0 || requested.rate > 4 || requested.modifier < 0 || requested.modifier > 2)
+        return MARCUS_PLAYBACK_RATE_INVALID;
+    if (requested.rate == current->rate && requested.modifier == current->modifier)
+        return MARCUS_PLAYBACK_RATE_OK;
+
+    host->reset_timing(host->context);
+    *current = requested;
+    marcus_playback_apply_rate(session, current);
+    selected = session->playback.selected;
+    if (selected < 0)
+        marcus_sound_sheet_clear(sheet);
+    else if (!host->refresh_sheet(host->context, selected))
+        return MARCUS_PLAYBACK_RATE_FAILED;
+    return MARCUS_PLAYBACK_RATE_OK;
+}

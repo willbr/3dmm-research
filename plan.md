@@ -3932,8 +3932,13 @@ Marcus now answers movie duration, position and scene chapter queries in
 C89. Time-based seeks extend the live schedule, select the target scene and
 seek silently to its authored frame. The controller updates the finished
 flag after a successful seek.
-Next, move Marcus playback rate and compatibility modifier changes into
-C89, including timing worker invalidation and sound sheet refresh.
+Marcus now changes playback rate and compatibility settings in C89. Changed
+settings retire background timing and update the live clock and seek schedule
+before refreshing the selected sound sheet. Reapplying the same settings
+preserves the pending frame time. New and reopened previews use the saved
+settings.
+Next, move Marcus playback polling and publication of transport state into
+C89 using the shared Preview playback driver and native audio and font services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -36,6 +36,25 @@ int marcus_playback_movie_time(const MarcusPlaybackTimeView *, MarcusMovieTime *
 int marcus_playback_scene_time(const MarcusPlaybackTimeView *, int scene, MarcusSceneTime *, const MarcusPlaybackTimeHost *);
 int marcus_playback_seek_time(const MarcusPlaybackTimeView *, double seconds, const MarcusPlaybackTimeHost *);
 
+typedef struct MarcusPlaybackRate
+{
+    int rate, modifier;
+} MarcusPlaybackRate;
+
+typedef struct MarcusPlaybackRateHost
+{
+    void *context;
+    void (*reset_timing)(void *);
+    int (*refresh_sheet)(void *, MMI32 scene);
+} MarcusPlaybackRateHost;
+
+enum { MARCUS_PLAYBACK_RATE_INVALID = -1, MARCUS_PLAYBACK_RATE_FAILED, MARCUS_PLAYBACK_RATE_OK };
+/* Apply saved settings when opening a preview session. */
+void marcus_playback_apply_rate(struct MMPreviewSession *, const MarcusPlaybackRate *);
+/* The new rate takes effect before refreshing the selected sound sheet. */
+int marcus_playback_set_rate(struct MMPreviewSession *, MarcusSoundSheet *, MarcusPlaybackRate *current,
+                             MarcusPlaybackRate requested, const MarcusPlaybackRateHost *);
+
 #ifdef __cplusplus
 }
 #endif
