@@ -27,6 +27,7 @@
 #include "render_plan.h"
 #include "view_camera.h"
 #include "camera_reframe.h"
+#include "actor_membership.h"
 #include "object_clipboard.h"
 #include "gpu_renderer.h"
 #include "preview_frame_owner.h"
@@ -1872,8 +1873,8 @@ std::shared_ptr<MarcusMovieFile> MarcusPrepareTextPreview(MarcusPlayer *player, 
     });
     return result;
 }
-static bool CommitActorMembership(MarcusPlayer *player, const MMPreviewLiveProp &actor,
-                                  std::shared_ptr<const MarcusLiveEdits> edits, int &result, MM::Error &error)
+static bool PublishActorMembership(MarcusPlayer *player, const MMPreviewLiveProp &actor,
+                                   std::shared_ptr<const MarcusLiveEdits> edits, int &result, MM::Error &error)
 {
     EditHistory history(*player);
     history.record->actorEdit = MarcusPlayer::ActorEdit{actor.number, MarcusPlayer::ActorEdit::Membership};
@@ -1888,18 +1889,73 @@ static bool CommitActorMembership(MarcusPlayer *player, const MMPreviewLiveProp 
         std::rethrow_exception(host.failure);
     if (!applied)
         return false;
-    mm_archive_movie_ids_note_actor(&player->edit_ids, actor.number, actor.actor_id);
     player->animations.clear();
     result = host.matchedObject;
     return true;
 }
 
-static MarcusClipboardScene ClipboardScene(const MarcusPlayer &movie)
+static MarcusActorEditScene ActorEditScene(const MarcusPlayer &movie)
 {
     const auto &frame = movie.preview.Info();
     return {movie.sceneInfo.Data(), movie.sceneInfo.size(), movie.Selected(),
             frame.currentFrame, frame.firstFrame, frame.lastFrame};
 }
+
+struct ActorMembershipHost
+{
+    MarcusPlayer &movie;
+    MM::Error &error;
+    std::shared_ptr<MarcusMovieFile> file;
+    std::shared_ptr<MarcusLiveEdits> edits;
+    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
+    std::exception_ptr failure;
+
+    ActorMembershipHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
+
+    template <class Effect> int Run(Effect effect)
+    {
+        try { return effect(); }
+        catch (...) { failure = std::current_exception(); return 0; }
+    }
+
+    MarcusActorEditHost Services()
+    {
+        return {this,
+            [](void *p) {
+                auto &h = *static_cast<ActorMembershipHost *>(p);
+                return h.Run([&] { return EnsureRetailContent(h.movie, h.error); });
+            },
+            [](void *p, int withText, MarcusActorEditDraft *draft) {
+                auto &h = *static_cast<ActorMembershipHost *>(p);
+                return h.Run([&] {
+                    h.edits = std::make_shared<MarcusLiveEdits>(*h.movie.edits);
+                    auto members = std::make_shared<MarcusEditedActors>(*h.edits->members);
+                    h.lease = MarcusEditFile::Hold(h.file);
+                    *draft = {members.get(), nullptr, h.lease.get()};
+                    h.edits->members = std::move(members);
+                    if (withText)
+                    {
+                        auto texts = std::make_shared<MarcusEditedTexts>(*h.edits->texts);
+                        draft->texts = texts.get();
+                        h.edits->texts = std::move(texts);
+                    }
+                    return 1;
+                });
+            },
+            [](void *p, const MMPreviewLiveProp *actor, int *object) {
+                auto &h = *static_cast<ActorMembershipHost *>(p);
+                return h.Run([&] {
+                    return PublishActorMembership(&h.movie, *actor, std::move(h.edits), *object, h.error);
+                });
+            }};
+    }
+
+    void Check() const
+    {
+        if (failure)
+            std::rethrow_exception(failure);
+    }
+};
 
 struct ActorCopyHost
 {
@@ -1932,101 +1988,36 @@ struct ActorCopyHost
 
 struct ActorPasteHost
 {
-    MarcusPlayer &movie;
-    MM::Error &error;
+    ActorMembershipHost edit;
     const MarcusObjectClipboard *clipboard;
-    std::shared_ptr<MarcusMovieFile> file;
     std::string trackPath, candidatePath;
-    std::shared_ptr<MarcusLiveEdits> edits;
-    std::shared_ptr<MarcusEditedActors> members;
-    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
-    std::exception_ptr failure;
 
     ActorPasteHost(MarcusPlayer &movie, MM::Error &error, const MarcusObjectClipboard *clipboard)
-        : movie(movie), error(error), clipboard(clipboard) {}
-
-    template <class Effect> static int Run(void *p, Effect effect)
-    {
-        auto &host = *static_cast<ActorPasteHost *>(p);
-        try { return effect(host); }
-        catch (...) { host.failure = std::current_exception(); return 0; }
-    }
+        : edit(movie, error), clipboard(clipboard) {}
 
     MarcusActorPasteHost Services()
     {
-        return {this,
+        return {edit.Services(), this,
             [](void *p) {
-                return Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); });
-            },
-            [](void *p) {
-                return Run(p, [](auto &h) { return EnsureRetailContent(h.movie, h.error); });
+                auto &h = static_cast<ActorPasteHost *>(p)->edit;
+                return h.Run([&] { return CancelPropPreviews(&h.movie, h.error); });
             },
             [](void *p, MarcusActorPasteArchive *archive) {
-                return Run(p, [&](auto &h) {
-                    h.file = MarcusCreateEventFile();
+                auto &h = *static_cast<ActorPasteHost *>(p);
+                return h.edit.Run([&] {
+                    h.edit.file = MarcusCreateEventFile();
                     h.trackPath = h.clipboard->file->path.u8string();
-                    h.candidatePath = h.file->path.u8string();
+                    h.candidatePath = h.edit.file->path.u8string();
                     archive->track = h.trackPath.c_str();
                     archive->candidate = h.candidatePath.c_str();
-                    archive->generated = &h.file->actorSources;
+                    archive->generated = &h.edit.file->actorSources;
                     MarcusPasteArchiveServices(*archive);
                     return 1;
-                });
-            },
-            [](void *p, MarcusActorPasteDraft *draft) {
-                return Run(p, [&](auto &h) {
-                    h.edits = std::make_shared<MarcusLiveEdits>(*h.movie.edits);
-                    h.members = std::make_shared<MarcusEditedActors>(*h.edits->members);
-                    h.lease = MarcusEditFile::Hold(h.file);
-                    *draft = {h.members.get(), h.lease.get()};
-                    return 1;
-                });
-            },
-            [](void *p, const MMPreviewLiveProp *actor, int *object) {
-                return Run(p, [&](auto &h) {
-                    h.edits->members = h.members;
-                    return CommitActorMembership(&h.movie, *actor, std::move(h.edits), *object, h.error);
                 });
             }};
     }
 };
 
-static bool InsertObject(MarcusPlayer *player, MMPreviewLiveProp definition, const char *name, int &result,
-                         MM::Error &error, const std::shared_ptr<MarcusMovieFile> &file = {},
-                         const MMTextAuthorName *styledText = nullptr)
-{
-    if (player->Selected() < 0) { error.message = "Create or open a scene before inserting an object."; return false; }
-    if (!EnsureRetailContent(*player, error)) return false;
-    if (!mm_archive_movie_ids_peek_actor(&player->edit_ids, &definition.number, &definition.actor_id))
-    { error.message = "No object IDs are available."; return false; }
-    if (!player->preview.NextPlacementPoint(definition.point)) { error.message = "This scene has no background placement point."; return false; }
-    struct PlacementGuard
-    {
-        MM::Preview &preview;
-        bool committed = false;
-        ~PlacementGuard() { if (!committed) preview.ReusePlacementPoint(); }
-    } placement{player->preview};
-    if (!mm_movie_prop_placement_valid(definition.point))
-    { error.message = "The placement point is out of range."; return false; }
-    definition.scene = player->sceneInfo.Number(player->Selected());
-    definition.first = player->preview.Info().currentFrame;
-    definition.last = player->preview.Info().lastFrame;
-    auto edits = std::make_shared<MarcusLiveEdits>(*player->edits);
-    auto members = std::make_shared<MarcusLiveEdits::Actors>(*edits->members);
-    members->Append(definition, name, file); edits->members = members;
-    if (styledText)
-    {
-        auto texts = std::make_shared<MarcusLiveEdits::Texts>(*edits->texts);
-        const MMMovieActorTextEdit initial{definition.scene, definition.number, definition.source, nullptr,
-                                           *styledText, 1, 1};
-        texts->Set(initial, file);
-        edits->texts = texts;
-    }
-    if (!CommitActorMembership(player, definition, std::move(edits), result, error))
-        return false;
-    placement.committed = true;
-    return true;
-}
 static int ReadCatalogue(MarcusPlayer *player, const char *directory, MarcusAssetKind kind)
 {
     const bool ok = Guard(player, [&](MM::Error &error) {
@@ -2055,22 +2046,72 @@ template <typename Row> int CatalogueRow(const MarcusPlayer *player, MarcusAsset
     out->chunk = row->chunk;
     return 1;
 }
+
+static MarcusActorInsertRequest ActorInsertRequest(MarcusPlayer &movie)
+{
+    return {ActorEditScene(movie), &movie.edit_ids, &movie.sourceIds, &movie.retail_source,
+            movie.assets, movie.timingContent.c_str()};
+}
+
+static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host)
+{
+    return {host.Services(),
+        [](void *p, const char *content, MarcusAssetKind kind) {
+            auto &h = *static_cast<ActorMembershipHost *>(p);
+            return h.Run([&] {
+                if (ReadCatalogue(&h.movie, content, kind) >= 0)
+                    return true;
+                h.error.message = h.movie.error;
+                return false;
+            });
+        },
+        [](void *p, float point[3]) {
+            auto &h = *static_cast<ActorMembershipHost *>(p);
+            return h.Run([&] { return h.movie.preview.NextPlacementPoint(point); });
+        },
+        [](void *p) { static_cast<ActorMembershipHost *>(p)->movie.preview.ReusePlacementPoint(); },
+        [](void *p, const char *text, MMU32 font, MMI32 retail, MMI32 shape,
+           const MarcusTextMaterial *material, MMTextAuthorName *name) {
+            auto &h = *static_cast<ActorMembershipHost *>(p);
+            return h.Run([&] {
+                *name = MarcusPrepareTextName(text);
+                h.file = MarcusCreateTextTemplate(*name, font, retail, shape);
+                return !material || WriteMaterial(&h.movie, -1, *material, *h.file, h.error);
+            });
+        }};
+}
+
+static bool CheckActorInsert(int status, bool text, MM::Error &error)
+{
+    switch (status)
+    {
+    case MARCUS_ACTOR_INSERT_OK: return true;
+    case MARCUS_ACTOR_INSERT_SCENE:
+        error.message = text ? "Create or open a scene before adding 3D text."
+                             : "Create or open a scene before inserting an object.";
+        break;
+    case MARCUS_ACTOR_INSERT_ASSET:
+        error.message = text ? "The selected 3D font is unavailable." : "The selected object is unavailable.";
+        break;
+    case MARCUS_ACTOR_INSERT_IDS: error.message = "No object IDs are available."; break;
+    case MARCUS_ACTOR_INSERT_SOURCE: error.message = "No text source IDs are available."; break;
+    case MARCUS_ACTOR_INSERT_NO_POINT: error.message = "This scene has no background placement point."; break;
+    case MARCUS_ACTOR_INSERT_POINT_RANGE: error.message = "The placement point is out of range."; break;
+    case MARCUS_ACTOR_INSERT_MEMORY: throw std::bad_alloc();
+    }
+    return false;
+}
+
 static int InsertTemplate(MarcusPlayer *player, unsigned long chunk, bool actor)
 {
     int result = -1;
     const bool ok = Guard(player, [&](MM::Error &error) {
-        const auto kind = actor ? MARCUS_ASSET_ACTOR : MARCUS_ASSET_PROP;
-        const auto &entries = player->assets[kind];
-        const auto directory = player->timingContent.c_str();
-        if (!marcus_asset_catalog_matches(&entries, directory) && ReadCatalogue(player, directory, kind) < 0)
-        { error.message = player->error; return false; }
-        const auto found = marcus_asset_catalog_find(&entries, chunk);
-        if (!found) { error.message = "The selected object is unavailable."; return false; }
-        static_assert(sizeof(found->name) <= MM_MOVIE_ACTOR_NAME_BYTES, "catalogue name must fit the insert journal");
-        MMPreviewLiveProp definition{};
-        definition.source = player->retail_source;
-        definition.template_number = static_cast<MMU32>(chunk);
-        return InsertObject(player, definition, found->name, result, error);
+        ActorMembershipHost host(*player, error);
+        const auto request = ActorInsertRequest(*player);
+        const auto services = ActorInsertServices(host);
+        const int status = marcus_actor_insert_template(&request, chunk, actor, &result, &services);
+        host.Check();
+        return CheckActorInsert(status, false, error);
     });
     return ok ? result : -1;
 }
@@ -2293,7 +2334,7 @@ extern "C"
         Guard(player, [&](MM::Error &error) {
             ActorCopyHost host{*player, {}, {}};
             const auto &edits = *player->edits;
-            const MarcusActorCopyRequest request{ClipboardScene(*player),
+            const MarcusActorCopyRequest request{ActorEditScene(*player),
                 edits.members.get(), player->poses.get(), edits.texts.get(), edits.tracks.get()};
             const auto services = host.Services();
             const int status = marcus_actor_clipboard_copy(&request, object, &services);
@@ -2311,15 +2352,14 @@ extern "C"
     {
         int object = -1;
         Guard(player, [&](MM::Error &error) {
-            const MarcusActorPasteRequest request{ClipboardScene(*player), &player->edit_ids,
+            const MarcusActorPasteRequest request{ActorEditScene(*player), &player->edit_ids,
                                                    &player->sourceIds, &player->retail_source};
             ActorPasteHost host{*player, error, clipboard};
             const auto services = host.Services();
             MarcusClipboardError archiveError{};
             const int status = marcus_actor_clipboard_paste(&request, clipboard ? clipboard->track.get() : nullptr,
                                                             &object, &services, &archiveError);
-            if (host.failure)
-                std::rethrow_exception(host.failure);
+            host.edit.Check();
             switch (status)
             {
             case MARCUS_ACTOR_CLIPBOARD_OK: return true;
@@ -2612,36 +2652,17 @@ extern "C"
             return true;
         });
     }
-    int marcus_add_text(MarcusPlayer *player, const char *text, unsigned long font, int shape)
-    {
-        if (!text || std::strlen(text) >= sizeof(MarcusText::text)) return -1;
-        MarcusText options = {}; Copy(options.text, text); options.font = font; options.font_source = -1; options.shape = shape;
-        return marcus_add_text_options(player, &options);
-    }
     int marcus_add_text_options(MarcusPlayer *player, const MarcusText *options)
     {
         if (!options || !std::memchr(options->text, 0, sizeof(options->text))) return -1;
-        const auto text = options->text; const auto font = options->font; const auto shape = options->shape;
         int result = -1;
         const bool ok = Guard(player, [&](MM::Error &error) {
-            if (player->Selected() < 0) { error.message = "Create or open a scene before adding 3D text."; return false; }
-            if (!EnsureRetailContent(*player, error)) return false;
-            const auto &fonts = player->assets[MARCUS_ASSET_FONT];
-            const auto directory = player->timingContent.c_str();
-            if (!marcus_asset_catalog_matches(&fonts, directory) &&
-                ReadCatalogue(player, directory, MARCUS_ASSET_FONT) < 0) { error.message = player->error; return false; }
-            if (!marcus_asset_catalog_find(&fonts, font))
-            { error.message = "The selected 3D font is unavailable."; return false; }
-            MMPreviewLiveProp definition{};
-            if (!mm_movie_source_ids_take(&player->sourceIds, player->retail_source, &definition.source))
-            { error.message = "No text source IDs are available."; return false; }
-            static_assert(MM_TEXT_NAME_UTF8_BYTES <= MM_MOVIE_ACTOR_NAME_BYTES,
-                          "validated text must fit the insert journal");
-            const auto name = MarcusPrepareTextName(text);
-            const auto file = MarcusCreateTextTemplate(name, static_cast<MMU32>(font), player->retail_source, shape);
-            const bool styled = options->appearance.enabled != 0;
-            if (styled && !WriteMaterial(player, -1, options->appearance, *file, error)) return false;
-            return InsertObject(player, definition, name.utf8, result, error, file, styled ? &name : nullptr);
+            ActorMembershipHost host(*player, error);
+            const auto request = ActorInsertRequest(*player);
+            const auto services = ActorInsertServices(host);
+            const int status = marcus_actor_insert_text(&request, options, &result, &services);
+            host.Check();
+            return CheckActorInsert(status, true, error);
         });
         return ok ? result : -1;
     }

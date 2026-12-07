@@ -36169,3 +36169,29 @@ compiled under strict C89 for Windows x86, Windows x64, and Linux x64. Marcus
 was rebuilt and relaunched. SDL's V3dmm compatibility workflow passed nine
 checks and reproduced six VMM outputs byte for byte. The original V3dmm
 distribution was unavailable locally.
+
+## C89 Marcus actor, prop, and 3D text insertion (7 December 2026)
+
+The insertion fixture forced an out-of-range placement point and then a
+failed publication. Both failures restored the cursor and left the actor
+identity and result untouched. A successful retry used the same point and
+actor identity and advanced each cursor once. The native insertion, costume,
+and sound fixtures also passed with the x86 worker available. All 16 native
+movie outputs matched the preceding build byte for byte. Three storyboard
+bundles matched in their inner movies, package contents, and links after
+mapping the generated package names and background chunk numbers.
+
+Suite `20261207T103707Z-58989614` completed 30 runs. Both ports matched
+retail's ten seek frames for the saved actor and prop. They produced
+identical seek images to each other for the saved actor and 3D text, with
+two changed pixels across two frames compared with retail. Both ports
+matched the authored frame sequences and expected silence. Studio SDL
+playback timing differed on the actor and prop save. Marcus timing and
+sound-request comparisons and both ports' continuous pixel alignment were
+inconclusive. All 180 Marcus seek canvases and 54 retail verdicts on the
+three retained movies matched the preceding build.
+
+All 30 C89 checks and 14 headless tests passed. The actor membership and
+clipboard controllers compiled under strict C89 for Windows x86, Windows x64,
+and Linux x64. Marcus was rebuilt and relaunched. SDL's V3dmm compatibility
+workflow passed nine checks and reproduced six VMM outputs byte for byte.

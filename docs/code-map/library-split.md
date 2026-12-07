@@ -2689,13 +2689,16 @@ pose edits. Removal unlinks the actor and removes its scene-start event. The
 roll-call writer preserves shared actors and drops the row after the last
 scene reference.
 
-Marcus records actor, prop and generated 3D text insertion in the same C89
-membership journal. A source draft names a retail template or retains an
-owned generated template archive. The journal supplies the live renderer
-and ASM worker with pending actor definitions. Insertion verifies the actor
-in the live scene before the C snapshot transaction publishes the edit and
-its undo record. Save Copy uses the same native membership writer as Preview
-Save As to embed the template and write the actor, scene start and roll call.
+Marcus's C89 insertion controller resolves the catalogued actor, prop, or
+font, takes a placement point from the active camera, and checks its range.
+It stages membership and any initial text appearance in private journals.
+A source draft names a retail template or retains an owned generated
+template archive. The live scene verifies the new actor before the snapshot
+transaction publishes the journals and undo record. C89 restores the
+placement point when staging or publication fails. The journals supply the
+live renderer and ASM worker with pending definitions. Save Copy shares
+the native membership writer with Preview Save As to embed the template
+and write the actor, scene start, and roll call.
 
 The C89 actor clipboard controller takes the selected scene, frame and live
 edit journals for Copy. The writer reads the actor from the base archive, a
@@ -2708,11 +2711,12 @@ ID, and assigns source IDs for the draft and referenced content. The native
 transfer rebases the route and events to the playhead and retains templates,
 fonts, materials and sounds. C89 stages the new membership row with a lease
 on the draft and calls the live snapshot transaction to evaluate and publish
-the edit with one undo record. Actor IDs advance after the transaction
-succeeds. The shared BRender actor loader and timing
-reader resolve resources from the draft. When saving, the writer remaps
-references into the destination archive and registers the roll-call entry.
-The ASM worker renders materialized scenes that contain pasted actors.
+the edit with one undo record. Insert and Paste share C89 publication and
+advance actor IDs after the transaction succeeds. The shared BRender actor
+loader and timing reader resolve resources from the draft. When saving, the
+writer remaps references into the destination archive and registers the
+roll-call entry. The ASM worker renders materialized scenes that contain
+pasted actors.
 
 Marcus action, cel, and path edits use the same mounted track journal as
 costume edits. A full track draft contains a native route, events, and the

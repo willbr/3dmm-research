@@ -1,28 +1,18 @@
 #ifndef MARCUS_OBJECT_CLIPBOARD_H
 #define MARCUS_OBJECT_CLIPBOARD_H
 
+#include "actor_membership.h"
 #include "archive_file.h"
-#include "player.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-struct MMArchiveMovieIds;
-struct MMMovieSourceIds;
 struct MMMovieGeneratedSources;
-struct MMPreviewLiveProp;
-
-typedef struct MarcusClipboardScene
-{
-    const MarcusScene *rows;
-    size_t count;
-    MMI32 selected, frame, first, last;
-} MarcusClipboardScene;
 
 typedef struct MarcusActorCopyRequest
 {
-    MarcusClipboardScene scene;
+    MarcusActorEditScene scene;
     const struct MMMovieActorMembershipJournal *members;
     const struct MMMoviePoseJournal *poses;
     const struct MMMovieTextJournal *texts;
@@ -38,8 +28,8 @@ typedef struct MarcusActorCopyHost
 
 typedef struct MarcusActorPasteRequest
 {
-    MarcusClipboardScene scene;
-    const struct MMArchiveMovieIds *ids;
+    MarcusActorEditScene scene;
+    struct MMArchiveMovieIds *ids;
     struct MMMovieSourceIds *sources;
     /* Preparing the destination can mount retail and change its source ID. */
     const MMI32 *retail_source;
@@ -54,20 +44,12 @@ typedef struct MarcusActorPasteArchive
     MMU32 creator;
 } MarcusActorPasteArchive;
 
-typedef struct MarcusActorPasteDraft
-{
-    struct MMMovieActorMembershipJournal *members;
-    void *lease;
-} MarcusActorPasteDraft;
-
 typedef struct MarcusActorPasteHost
 {
+    MarcusActorEditHost edit;
     void *context;
     int (*cancel_previews)(void *);
-    int (*mount_retail)(void *);
     int (*archive)(void *, MarcusActorPasteArchive *);
-    int (*begin)(void *, MarcusActorPasteDraft *);
-    int (*commit)(void *, const struct MMPreviewLiveProp *, int *object);
 } MarcusActorPasteHost;
 
 enum

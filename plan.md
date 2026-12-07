@@ -3875,8 +3875,13 @@ Marcus now selects the source actor and live copy journals in C89. Paste
 chooses the destination actor identity, reserves source IDs, rebinds copied
 content, and stages the pasted actor in the membership journal. The live
 scene publishes the edit with one undo entry before advancing actor IDs.
-Next, move Marcus's sourced actor and prop insertion sequence into C89,
-including placement point validation and restoration on failure.
+Marcus now selects catalogued actors, props, and 3D fonts in C89. The
+insertion controller validates the placement point and stages membership
+and optional text appearance together. A failed insertion restores the
+placement cursor. Insert and Paste share the C89 publication path that
+advances the actor identity after the live edit succeeds.
+Next, move Marcus's costume selection and application sequence into C89,
+including validation by body part and retention of pending routes.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -126,12 +126,6 @@ struct MarcusEditedActors : MMMovieActorMembershipJournal
     ~MarcusEditedActors() { mm_movie_membership_journal_dispose(this); }
     const MMMovieActorMembership *begin() const { return mm_movie_membership_journal_data(this); }
     const MMMovieActorMembership *end() const { return count ? begin() + count : begin(); }
-    void Append(const MMPreviewLiveProp &definition, const char *name,
-                const std::shared_ptr<MarcusMovieFile> &file = {})
-    {
-        const auto lease = MarcusEditFile::Hold(file);
-        if (!mm_movie_membership_journal_add_source(this, &definition, name, lease.get())) throw std::bad_alloc();
-    }
 };
 struct MarcusEditedPoses : MMMoviePoseJournal
 {

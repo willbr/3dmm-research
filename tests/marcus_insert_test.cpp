@@ -1,5 +1,8 @@
 // Headless insertion/native round-trip checks; no application window or UI input.
 #include "player.h"
+#include "actor_membership.h"
+#include "mm/archive_reader.h"
+#include "mm/movie_scene_journal.h"
 #include "storyboard.h"
 #include "preview_process.h"
 #include "preview_worker.h"
@@ -17,6 +20,65 @@
 #include <string>
 #include <vector>
 
+static bool CheckInsertionRollback()
+{
+    struct Probe
+    {
+        MMMovieActorMembershipJournal members{};
+        int cursor = 0, published = 0;
+        float point = 32701.f;
+        bool accept = false;
+        ~Probe() { mm_movie_membership_journal_dispose(&members); }
+    } probe;
+    if (!mm_movie_membership_journal_init(&probe.members, nullptr, nullptr))
+        return false;
+    const MarcusActorInsertHost host{
+        {&probe, [](void *) { return 1; },
+         [](void *p, int, MarcusActorEditDraft *draft) {
+             auto &probe = *static_cast<Probe *>(p);
+             mm_movie_membership_journal_dispose(&probe.members);
+             *draft = {&probe.members, nullptr, nullptr};
+             return mm_movie_membership_journal_init(&probe.members, nullptr, nullptr);
+         },
+         [](void *p, const MMPreviewLiveProp *actor, int *object) {
+             auto &probe = *static_cast<Probe *>(p);
+             const auto member = mm_movie_membership_journal_find(&probe.members, actor->scene, actor->number);
+             ++probe.published;
+             *object = 3;
+             return probe.accept && member && member->actor.scene == 9 && member->actor.number == 11 &&
+                    member->actor.actor_id == 19 && member->actor.first == 4 && member->actor.last == 6 &&
+                    member->actor.point[0] == 8.f ? 1 : 0;
+         }},
+        [](void *, const char *, MarcusAssetKind) { return 0; },
+        [](void *p, float point[3]) {
+            auto &probe = *static_cast<Probe *>(p);
+            point[0] = probe.point + static_cast<float>(probe.cursor++);
+            point[1] = point[2] = 0.f;
+            return 1;
+        },
+        [](void *p) { --static_cast<Probe *>(p)->cursor; }, nullptr};
+    char content[] = "fixture";
+    MarcusProp asset{"Prop", 32};
+    MarcusAssetCatalog catalogues[MARCUS_ASSET_KIND_COUNT]{};
+    catalogues[MARCUS_ASSET_PROP] = {&asset, content, 1};
+    MarcusScene scene{};
+    scene.chunk = 9;
+    MMArchiveMovieIds ids{0, 11, 19, 0, 0};
+    const MMI32 retail = 2;
+    const MarcusActorInsertRequest request{{&scene, 1, 0, 4, 2, 6}, &ids, nullptr, &retail, catalogues, content};
+    int object = -1;
+    if (marcus_actor_insert_template(&request, asset.chunk, 0, &object, &host) != MARCUS_ACTOR_INSERT_POINT_RANGE ||
+        probe.cursor != 0 || probe.published != 0 || object != -1)
+        return false;
+    probe.point = 8.f;
+    if (marcus_actor_insert_template(&request, asset.chunk, 0, &object, &host) != MARCUS_ACTOR_INSERT_FAILED ||
+        probe.cursor != 0 || probe.published != 1 || object != -1 || ids.next_actor_chunk != 11 || ids.next_actor_id != 19)
+        return false;
+    probe.accept = true;
+    return marcus_actor_insert_template(&request, asset.chunk, 0, &object, &host) == MARCUS_ACTOR_INSERT_OK &&
+        probe.cursor == 1 && probe.published == 2 && object == 3 && ids.next_actor_chunk == 12 && ids.next_actor_id == 20;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 4) return 2;
@@ -26,6 +88,7 @@ int main(int argc, char **argv)
     };
     try
     {
+        require(CheckInsertionRollback(), "Retry after placement or publication failure with the same point and actor IDs");
         require(marcus_add_scene(player.get(), 11, argv[1], argv[2]), "Create black scene");
         MarcusInfo before = {}, after = {};
         require(marcus_info(player.get(), &before), "Read empty scene");
