@@ -3982,8 +3982,12 @@ open with captions. C reads the authored frame group or updates a copy of
 the mounted edits and publishes the new archive after saving it. The host
 still supplies working-file leases, the built-in sound library path, and
 native filename conversion for imported audio.
-Next, move imported audio filename and native title preparation into C89
-for both scene edits and sound-file audition.
+Scene imports and sound-file audition now share C89 filename, native title
+and extension handling. The filename code uses the native path service and
+preserves the legacy counted title. C also prepares the temporary audition
+archive before mounting it for playback.
+Next, move the remaining built-in sound library loading into C89 and retire
+the Marcus sound edit C++ adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

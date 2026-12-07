@@ -36787,3 +36787,24 @@ Marcus rebuilt and relaunched. The format checks reproduced all 22 native
 movies and the UTF-8 preview archive byte for byte. Three Marcus VMM
 exports matched after mapping generated names and chunk numbers. SDL's
 V3dmm workflow passed all nine checks and reproduced six VMM bundles.
+
+## C89 Marcus imported audio titles and audition preparation (7 December 2026)
+
+A headless before-and-after probe auditioned and imported WAV and MIDI files
+with mixed-case extensions, multiple dots and an accented filename. The
+authored titles and reopened titles matched, and the saved movie was
+byte-identical. The builds reported the same errors for a missing file and
+an incompatible sound style. Audition preserved the document revision.
+
+Suite `20261207T145204Z-64426237` completed all 48 runs. All eight Marcus
+playback traces matched the preceding authored frame and presentation state
+sequences. All 251 Marcus seek canvases and 144 retail comparison verdicts
+matched. Both ports retained their existing mixed PCM differences from
+retail on the edited sound fixture.
+
+All 56 selected checks passed. The importer compiled in strict C89 for
+Windows x86, Windows x64, Windows x64 with wide native paths, and Linux x64.
+Marcus rebuilt and relaunched. The format checks reproduced all 22 native
+movies and the UTF-8 preview archive byte for byte. Three Marcus VMM
+exports matched after mapping generated names and chunk numbers. SDL's
+V3dmm workflow passed all nine checks and reproduced six VMM bundles.

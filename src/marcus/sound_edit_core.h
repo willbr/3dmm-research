@@ -44,7 +44,6 @@ typedef struct MarcusSceneSoundFiles
 {
     MarcusSceneArchiveFiles archive;
     const char *(*library_path)(void *);
-    const char *(*import_audio)(void *, MMPrivateArchive *, const char *path, int style, MMU32 *sound);
 } MarcusSceneSoundFiles;
 
 typedef struct MarcusSoundEditHost
@@ -68,7 +67,8 @@ typedef struct MarcusSoundPreviewHost
     void *context;
     int (*load_catalogue)(void *);
     int (*mount_retail)(void *);
-    int (*prepare_file)(void *, const char *path, int style, void **file);
+    const char *(*stage_file)(void *, void **file);
+    const MMPrivateArchiveProfile *profile;
     int (*mount_file)(void *, MMI32 source, void *file);
     int (*play)(void *, const struct MMPreviewCue *);
 } MarcusSoundPreviewHost;
@@ -87,20 +87,9 @@ int marcus_sound_preview_asset(const struct MarcusSoundCatalog *, int index, lon
                                 const MarcusSoundPreviewHost *);
 int marcus_sound_preview_row(const MarcusSoundSheet *, int index, long volume, const MarcusSoundPreviewHost *);
 int marcus_sound_preview_file(const char *path, int style, long volume, struct MMMovieSourceIds *, MMI32 retail_source,
-                               const MarcusSoundPreviewHost *);
+                               const MarcusSoundPreviewHost *, const char **message);
 
-typedef struct MarcusSoundImport
-{
-    const char *path, *extension;
-    MMChunkNameValue title;
-    MMSoundWaveImport wave;
-} MarcusSoundImport;
-
-/* A null result means success. */
-const char *marcus_sound_import(MMPrivateArchive *, const MarcusSoundImport *, int style, MMU32 *sound);
 const char *marcus_sound_edit_error(int status);
-const char *marcus_sound_preview_write(const char *candidate, const MMPrivateArchiveProfile *,
-                                       const MarcusSoundImport *, int style);
 
 #ifdef __cplusplus
 }

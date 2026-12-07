@@ -1979,38 +1979,43 @@ struct SoundPreviewHost
     MM::Error &error;
     std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
     std::exception_ptr failure;
+    MMPrivateArchiveProfile profile = MarcusArchiveProfile();
+    std::string candidatePath;
 
     SoundPreviewHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
 
-    template <class Effect> static int Run(void *p, Effect effect)
+    template <class Effect> static auto Run(void *p, Effect effect)
     {
         auto &host = *static_cast<SoundPreviewHost *>(p);
         try { return effect(host); }
-        catch (...) { host.failure = std::current_exception(); return 0; }
+        catch (...) { host.failure = std::current_exception(); return decltype(effect(host)){}; }
     }
 
     MarcusSoundPreviewHost Services()
     {
         return {this,
             [](void *p) {
-                return Run(p, [](auto &h) {
+                return Run(p, [](auto &h) -> int {
                     MarcusLoadSoundCatalog(h.movie.soundAssets, h.movie.timingContent.c_str());
                     return true;
                 });
             },
-            [](void *p) { return Run(p, [](auto &h) { return EnsureRetailContent(h.movie, h.error); }); },
-            [](void *p, const char *path, int style, void **file) {
+            [](void *p) { return Run(p, [](auto &h) -> int { return EnsureRetailContent(h.movie, h.error); }); },
+            [](void *p, void **file) {
                 return Run(p, [&](auto &h) {
-                    h.lease = MarcusEditFile::Hold(MarcusPrepareSound(path, style));
+                    const auto candidate = MarcusCreateEventFile();
+                    h.candidatePath = candidate->path.u8string();
+                    h.lease = MarcusEditFile::Hold(candidate);
                     *file = h.lease.get();
-                    return true;
+                    return h.candidatePath.c_str();
                 });
             },
+            &profile,
             [](void *p, MMI32 source, void *file) {
-                return Run(p, [&](auto &h) { return MountGeneratedSource(h.movie, source, file, h.error); });
+                return Run(p, [&](auto &h) -> int { return MountGeneratedSource(h.movie, source, file, h.error); });
             },
             [](void *p, const MMPreviewCue *cue) {
-                return Run(p, [&](auto &h) { return h.movie.playback.Audition(*cue, h.error); });
+                return Run(p, [&](auto &h) -> int { return h.movie.playback.Audition(*cue, h.error); });
             }};
     }
 
@@ -2039,14 +2044,6 @@ bool SoundChange(MarcusPlayer &player, const MarcusSoundChange &change, MM::Erro
                 h.sourcePath = (std::filesystem::u8path(h.movie.timingContent) / "snds.3cn").u8string();
                 return h.sourcePath.c_str();
             });
-        },
-        [](void *p, MMPrivateArchive *file, const char *path, int style, MMU32 *sound) -> const char * {
-            try { return MarcusImportSceneSound(file, path, style, sound); }
-            catch (...)
-            {
-                static_cast<SceneArchiveEditHost *>(p)->failure = std::current_exception();
-                return "Cannot import the sound.";
-            }
         }};
     const MarcusSoundEditHost host{&track,
         [](void *p, MMU32 scene, const MMMovieSoundArchiveEdit *edit, const MMMovieTimingCue *cue, size_t occurrence,
@@ -3532,8 +3529,12 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             SoundPreviewHost host(*player, error);
             const auto services = host.Services();
-            return host.Result(marcus_sound_preview_file(path, style, volume, &player->sourceIds, player->retail_source,
-                                                        &services));
+            const char *message;
+            const int status = marcus_sound_preview_file(path, style, volume, &player->sourceIds, player->retail_source,
+                                                        &services, &message);
+            if (message)
+                error.message = message;
+            return host.Result(status);
         });
     }
     void marcus_stop_sound_preview(MarcusPlayer *player)

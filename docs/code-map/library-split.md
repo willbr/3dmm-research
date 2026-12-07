@@ -2902,6 +2902,11 @@ unsaved scenes. On save, the writer embeds referenced imports, remaps their
 tags to the destination scene and movie bank, then applies range and camera
 edits to the stored group.
 
+Scene sound import and file audition share the C89 filename and native
+title preparation. The importer uses the native filename rules for the
+stored title and the original path's extension for MIDI classification.
+Audition opens and saves its temporary archive in C before mounting it.
+
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads
 and transient previews use the effective archive and retain its formatting.
