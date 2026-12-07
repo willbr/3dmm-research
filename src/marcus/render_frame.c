@@ -45,8 +45,20 @@ static MMPreviewFrameHost deferred_frame_host(const MMPreviewFrameActorDiagnosti
     return host;
 }
 
+int marcus_render_local_frame(MMPreviewSession *session, const MMPreviewView *input, MMPreviewOwnedFrame *frame,
+                              int indices, const MMPreviewFrameHost *raster)
+{
+    MMPreviewView view = *input;
+    MMPreviewFrameHost host = {0};
+    if (raster)
+        host = *raster;
+    host.defer_presentation = 1;
+    view.rasterizer = host.raster_begin != NULL;
+    return mm_preview_frame_render_owned(session, &view, frame, indices, &host);
+}
+
 int marcus_render_frame(const MarcusFrameRender *render, const MMPreviewView *input, MarcusImage *image,
-                        const MarcusFrameRenderHost *host, int *caption_status)
+                        const MarcusFrameRenderHost *host, MarcusFrameRenderStatus *status)
 {
     MMPreviewSessionPlayback *playback = &render->session->playback;
     MMPreviewOwnedFrame *frame = render->frame;
@@ -57,7 +69,8 @@ int marcus_render_frame(const MarcusFrameRender *render, const MMPreviewView *in
     const MMU32 *hidden;
     int editing;
 
-    *caption_status = 0;
+    status->render = MM_PREVIEW_OK;
+    status->caption = 0;
     request.width = view.width;
     request.height = view.height;
     request.renderer = render->renderer;
@@ -83,13 +96,21 @@ int marcus_render_frame(const MarcusFrameRender *render, const MMPreviewView *in
     }
     if (host->configure(host->context) <= 0 || !image || playback->selected < 0)
         return MARCUS_FRAME_FAILED;
-    if ((plan.use_worker ? host->worker(host->context, &view, frame)
-                         : host->raster(host->context, &view, plan.palette, frame)) <= 0)
-        return MARCUS_FRAME_FAILED;
+    if (plan.use_worker)
+    {
+        if (host->worker(host->context, &view, frame) <= 0)
+            return MARCUS_FRAME_FAILED;
+    }
+    else
+    {
+        status->render = marcus_render_local_frame(render->session, &view, frame, plan.palette, host->raster);
+        if (status->render != MM_PREVIEW_OK)
+            return MARCUS_FRAME_FAILED;
+    }
     hidden = marcus_caption_target_resolve(render->caption, render->document, playback->selected, &editing);
-    *caption_status = marcus_caption_paint_frame(render->session, rendered, plan.movie, hidden, editing,
+    status->caption = marcus_caption_paint_frame(render->session, rendered, plan.movie, hidden, editing,
                                                host->caption_fonts);
-    if (*caption_status)
+    if (status->caption)
         return MARCUS_FRAME_FAILED;
     if (plan.scale > 1 && !mm_preview_owned_frame_reduce(frame, plan.width, plan.height, plan.scale))
         return MARCUS_FRAME_REDUCTION;

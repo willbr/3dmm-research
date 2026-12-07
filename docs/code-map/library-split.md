@@ -3032,6 +3032,13 @@ and publishes the position row from the live actor. The editor supplies
 the writable pose journal and its undo record. The ASM renderer collects
 worker placements from those rows and the live shapes.
 
+Marcus's render sequence calls the C owned-frame library to draw the live
+scene and local snapshots. C selects the raster callbacks and indexed output,
+then defers presentation so live captions, reduction and transitions use
+the rendered frame in order. The C++ raster adapter binds device callbacks
+and legacy diagnostics. The ASM worker renders through the same C frame
+library and returns its image to the live render sequence.
+
 The C frame library builds immutable animation timeline snapshots with
 formatted markers and half-open action spans. The rows retain their labels
 after the Preview session closes. Marcus caches each scene object's result

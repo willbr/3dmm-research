@@ -28,6 +28,7 @@ struct MarcusCaptionTarget;
 struct MMCaptionFontHost;
 struct MMPreviewImage;
 struct MMPreviewFrameActorDiagnostics;
+struct MMPreviewFrameHost;
 struct MMPreviewOwnedFrame;
 struct MMPreviewProjection;
 struct MMPreviewSession;
@@ -47,10 +48,15 @@ typedef struct MarcusFrameRenderHost
 {
     void *context;
     int (*configure)(void *);
-    int (*raster)(void *, const struct MMPreviewView *, int palette, struct MMPreviewOwnedFrame *);
     int (*worker)(void *, const struct MMPreviewView *, struct MMPreviewOwnedFrame *);
+    const struct MMPreviewFrameHost *raster;
     struct MMCaptionFontHost *caption_fonts;
 } MarcusFrameRenderHost;
+
+typedef struct MarcusFrameRenderStatus
+{
+    int render, caption;
+} MarcusFrameRenderStatus;
 
 enum
 {
@@ -58,11 +64,15 @@ enum
     MARCUS_FRAME_SIZE = -1, MARCUS_FRAME_REDUCTION = -2, MARCUS_FRAME_MEMORY = -3
 };
 
-/* Host callbacks return 1 on success, 0 on failure, or -1 for a captured
- * exception. The public image borrows
+/* The host configures the device and can render through the ASM worker.
+ * Local rendering borrows the raster callbacks. The public image borrows
  * the owned frame's pixels and is filled after rendering succeeds. */
 int marcus_render_frame(const MarcusFrameRender *, const struct MMPreviewView *, MarcusImage *,
-                        const MarcusFrameRenderHost *, int *caption_status);
+                        const MarcusFrameRenderHost *, MarcusFrameRenderStatus *);
+/* Render scene geometry into the owned frame with presentation deferred.
+ * A raster host without raster callbacks selects software rendering. */
+int marcus_render_local_frame(struct MMPreviewSession *, const struct MMPreviewView *, struct MMPreviewOwnedFrame *,
+                              int indices, const struct MMPreviewFrameHost *);
 MarcusProjection marcus_render_projection(const struct MMPreviewProjection *);
 int marcus_render_object_bounds(const struct MMPreviewSession *, int object, MarcusBounds *);
 

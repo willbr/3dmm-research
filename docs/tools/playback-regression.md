@@ -37318,3 +37318,32 @@ The new placement source compiled as strict C89 on x86 Windows, x64 Windows
 with narrow and wide paths, and x64 Linux. The SDL V3dmm workflow passed
 all nine checks and produced six byte-identical VMM bundles. Marcus rebuilt
 and relaunched.
+
+## C89 Marcus live and snapshot frame dispatch (7 December 2026)
+
+The features and saved placement movies each supplied four authored frames
+across two scenes. Each frame was captured with BRender CPU C, the x86 ASM
+worker, Vulkan compute and Vulkan graphics. All 32 images and their capture
+responses matched the pre-conversion Marcus executable.
+
+The storyboard integration passed in both builds with the x86 worker.
+Seven native publication outputs matched byte for byte. Three VMM exports
+had different generated storyboard package names. Reopening the two sets
+of exports in Marcus produced identical images at all seven sampled scene
+endpoints.
+
+Suite `20261207T192522Z-e1656154` completed all 48 runs, with 16 fresh
+Marcus runs and 32 reused retail and SDL Studio runs. All 251 seek images
+per host, the eight Marcus playback frame and presentation sequences, and
+all 144 retail comparison verdicts matched the previous build. The two
+audible PCM captures matched after trimming leading and trailing silence.
+The suite retained 45 different and 40 inconclusive comparisons.
+
+All 62 selected x64 checks passed, including Vulkan raster parity and
+integration with the rebuilt x86 ASM worker. The renderer probe also passed
+with the features movie, exercising authored, work and fly cameras, GPU
+supersampling and the output-size limit. The standalone x86 C frame
+check reproduced 19 movie files byte for byte. The render source compiled
+as strict C89 on x86 Windows, x64 Windows with narrow and wide paths, and
+x64 Linux. The SDL V3dmm workflow passed all nine checks and reproduced six
+VMM bundles byte for byte. Marcus rebuilt and relaunched.

@@ -4070,8 +4070,12 @@ frame session. C applies position and shape previews, commits and restores,
 publishes the changed object rows, and invalidates the dependent caches
 after actor replay. The editor stages the pose journal and undo record.
 The ASM renderer collects placement changes from the same object rows.
-Next, route live and snapshot frame rendering directly through the C frame
-library, with the alternate rasterizer supplied through renderer callbacks.
+Marcus renders live and local snapshot frames directly through the C frame
+library. C selects the software renderer, alternate rasterizer or ASM worker
+and owns deferred presentation, caption paint and the output image. The
+host supplies raster callbacks and translates diagnostics.
+Next, move Marcus's live 3D text appearance reads and draft writes onto the
+C frame and archive bindings.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

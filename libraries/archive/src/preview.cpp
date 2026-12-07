@@ -1,6 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/preview.h"
-#include "mm/preview_rasterizer.h"
+#include "mm/preview_raster_host.h"
 #include "archive_input.h"
 #include "scene_renderer.h"
 #include "model_renderer.h"
@@ -1683,20 +1683,14 @@ bool Preview::CheckRenderResult(int result, bool background, Error &error)
 }
 bool Preview::RenderFrame(const MMPreviewView &view, MMPreviewOwnedFrame &frame, Error &error,
                           bool includeIndices, PreviewRasterizer *rasterizer)
-try
 {
-    Impl::RenderHost host = {rasterizer, &error};
-    const auto callbacks = host.Host();
+    PreviewRasterHost host{rasterizer, &error, {}};
+    auto callbacks = host.Services();
+    callbacks.defer_presentation = 1;
     auto native = view;
     native.rasterizer = rasterizer != nullptr;
     const int result = mm_preview_frame_render_owned(&_impl->session, &native, &frame, includeIndices, &callbacks);
-    if (host.exception)
-        std::rethrow_exception(host.exception);
-    return CheckRenderResult(result, _impl->live.assets.background != nullptr, error);
-}
-catch (const std::bad_alloc &)
-{
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for the preview image.");
+    return host.CheckResult(result, _impl->live.assets.background != nullptr);
 }
 
 bool Preview::Impl::ImageRender::Finish(int result, bool background)

@@ -19,6 +19,7 @@
 #include "mm/preview_timeline.h"
 #include "mm/preview_objects.h"
 #include "mm/preview_pick.h"
+#include "mm/preview_raster_host.h"
 #include "mm/text_resource.h"
 #include "mm/vmm_dependencies.h"
 #include "content.h"
@@ -904,6 +905,8 @@ struct FrameHost
 bool Render(MarcusPlayer *player, const MMPreviewView &view, MarcusImage *image, MM::Error &error)
 {
     FrameHost host{*player, error, player->rasterizers[player->renderer].get(), {}};
+    MM::PreviewRasterHost raster{host.rasterizer, &error, {}};
+    const auto rasterServices = raster.Services();
     const MarcusFrameRender render{&player->preview.NativeSession(), &player->frame, &player->renderOptions,
         &player->captionTarget, player->renderer, player->document};
     const MarcusFrameRenderHost services{&host,
@@ -913,19 +916,17 @@ bool Render(MarcusPlayer *player, const MMPreviewView &view, MarcusImage *image,
                 return 1;
             });
         },
-        [](void *p, const MMPreviewView *view, int palette, MMPreviewOwnedFrame *frame) {
-            return FrameHost::Run(p, [&](auto &h) {
-                return h.player.preview.RenderFrame(*view, *frame, h.error, palette != 0, h.rasterizer);
-            });
-        },
         [](void *p, const MMPreviewView *view, MMPreviewOwnedFrame *frame) {
             return FrameHost::Run(p, [&](auto &h) { return RenderWorker(h.player, *view, *frame, h.error); });
         },
+        &rasterServices,
         player->playback.CaptionFonts()};
-    int captionStatus;
-    const int result = marcus_render_frame(&render, &view, image, &services, &captionStatus);
+    MarcusFrameRenderStatus status;
+    const int result = marcus_render_frame(&render, &view, image, &services, &status);
     if (host.failure) std::rethrow_exception(host.failure);
-    if (captionStatus) return MarcusPlayback::CheckCaptions(captionStatus, error);
+    if (!raster.CheckResult(status.render, render.session->live.assets.background != nullptr))
+        return false;
+    if (status.caption) return MarcusPlayback::CheckCaptions(status.caption, error);
     if (result == MARCUS_FRAME_MEMORY) throw std::bad_alloc();
     if (result == MARCUS_FRAME_SIZE)
         error.message = "Supersampling exceeds the 4096-pixel render limit. Choose a smaller resolution or turn AA off.";
@@ -2136,7 +2137,13 @@ bool MarcusGetStoryboardPalette(MarcusPlayer *player, MarcusBoardPalette &palett
 bool MarcusRenderLocalWorld(MarcusPlayer *player, const MMPreviewView &view,
                             MMPreviewOwnedFrame &frame, MM::Error &error)
 {
-    return player && player->preview.RenderFrame(view, frame, error);
+    if (!player)
+        return false;
+    auto &session = player->preview.NativeSession();
+    MM::PreviewRasterHost raster{nullptr, &error, {}};
+    const auto services = raster.Services();
+    const int result = marcus_render_local_frame(&session, &view, &frame, 0, &services);
+    return raster.CheckResult(result, session.live.assets.background != nullptr);
 }
 static bool CheckTextEdit(int status, int nameStatus, MM::Error &error)
 {

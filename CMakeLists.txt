@@ -1482,7 +1482,7 @@ target_include_directories(mm-preview-frame PUBLIC "${PROJECT_SOURCE_DIR}/librar
 target_link_libraries(mm-preview-frame PUBLIC mm-engine-c89 PRIVATE mm-movie-content mm-native-archive-file mm-brender-resources BRender::Libraries)
 add_library(mm-preview STATIC EXCLUDE_FROM_ALL
   libraries/archive/src/preview.cpp libraries/archive/src/preview_archive.cpp
-  libraries/archive/src/preview_presentation.cpp)
+  libraries/archive/src/preview_presentation.cpp libraries/archive/src/preview_raster_host.cpp)
 add_library(MM::Preview ALIAS mm-preview)
 set_target_properties(mm-preview PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-preview PRIVATE "${PROJECT_SOURCE_DIR}/inc" "${PROJECT_SOURCE_DIR}/src/engine")
