@@ -3880,8 +3880,12 @@ insertion controller validates the placement point and stages membership
 and optional text appearance together. A failed insertion restores the
 placement cursor. Insert and Paste share the C89 publication path that
 advances the actor identity after the live edit succeeds.
-Next, move Marcus's costume selection and application sequence into C89,
-including validation by body part and retention of pending routes.
+Marcus now reads costume rows through the shared C89 Preview catalogue and
+passes typed choices to the isolated preview. Applying costumes validates
+one available choice per body part, skips unchanged choices, and stages a
+new track with any pending route before publishing one undo record.
+Next, move Marcus's live animation and path edit sequence into C89,
+including scene range extension and playback reset.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

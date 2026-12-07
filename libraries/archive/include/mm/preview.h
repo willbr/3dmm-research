@@ -44,6 +44,7 @@ struct MMSceneReframeTransform;
 struct MMMovieSoundArchiveEdit;
 struct MMMovieTimingCue;
 struct MMPreviewActorSoundDraft;
+struct MMPreviewCostumeEdits;
 
 namespace MM
 {
@@ -397,8 +398,12 @@ class Preview
     // Write a private costume draft, carrying forward a separately authored route when requested.
     bool WriteObjectCostumes(int object, const std::vector<PreviewCostume> &, const std::string &path, Error &,
                              bool withRoute = false);
+    bool WriteObjectCostumeEdits(int object, const MMPreviewCostumeEdits &, const std::string &path, Error &,
+                                bool withRoute);
     bool SetObjectEventTrack(int object, std::int32_t source, Error &);
     bool RenderObjectCostumes(int object, const std::vector<PreviewCostume> &, const PreviewView &, PreviewImage &, Error &, int bodySet = -1);
+    bool RenderObjectCostumeEdits(int object, const MMPreviewCostumeEdits &, const PreviewView &,
+                                 PreviewImage &, Error &, int bodySet);
     // An empty clipBounds is filled with the action's framing for reuse on later cels.
     bool RenderObjectAction(int object, int action, int cel, const PreviewView &, PreviewImage &, Error &,
                             PreviewBounds *clipBounds = nullptr);

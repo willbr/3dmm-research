@@ -103,6 +103,11 @@ int mm_preview_frame_edit_actor_animation(struct MMPreviewSession *, MMU32 index
 int mm_preview_frame_set_actor_action(struct MMPreviewSession *, MMU32 index, MMI32 action, MMI32 cel, int freeze);
 /* Read the actor's available body-set choices and their selection at the current frame. */
 int mm_preview_frame_actor_costumes(const struct MMPreviewSession *, MMU32 index, void *, MMPreviewCostumeVisit *);
+/* Check one available choice per part and return only changed choices. The
+ * output array must have room for count entries. */
+int mm_preview_frame_prepare_actor_costumes(const struct MMPreviewSession *, MMU32 index,
+                                           const MMPreviewCostumeChoice *, size_t count,
+                                           MMPreviewCostumeChoice *, size_t *changed);
 /* Commit the requested clothing and accessories as one history entry. */
 int mm_preview_frame_edit_actor_costumes(struct MMPreviewSession *, MMU32 index,
                                         const MMPreviewCostumeChoice *, size_t count);

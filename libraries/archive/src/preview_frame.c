@@ -529,20 +529,34 @@ int mm_preview_frame_set_actor_action(MMPreviewSession *session, MMU32 index, MM
     return mm_preview_frame_edit_actor_animation(session, index, &request);
 }
 
+static const MMPreviewActor *file_costume_actor(const MMPreviewSession *session, MMU32 index)
+{
+    const MMPreviewLive *live = &session->live;
+    return live->actor_view == mm_preview_frame_file_actor_view
+        ? mm_preview_live_actor_view(live, index) : NULL;
+}
+
 int mm_preview_frame_actor_costumes(const MMPreviewSession *session, MMU32 index, void *context,
                                     MMPreviewCostumeVisit *visit)
 {
-    const MMPreviewLive *live = &session->live;
-    if (live->actor_view == mm_preview_frame_file_actor_view)
-    {
-        const MMPreviewActor *actor = mm_preview_live_actor_view(live, index);
-        if (actor)
-        {
-            const MMPreviewCostumeCatalog catalog = mm_brender_preview_actor_costumes(mm_brender_preview_file_resources());
-            return mm_preview_actor_costumes(actor, &catalog, context, visit);
-        }
-    }
-    return 0;
+    const MMPreviewActor *actor = file_costume_actor(session, index);
+    MMPreviewCostumeCatalog catalog;
+    if (!actor)
+        return 0;
+    catalog = mm_brender_preview_actor_costumes(mm_brender_preview_file_resources());
+    return mm_preview_actor_costumes(actor, &catalog, context, visit);
+}
+
+int mm_preview_frame_prepare_actor_costumes(const MMPreviewSession *session, MMU32 index,
+                                           const MMPreviewCostumeChoice *choices, size_t count,
+                                           MMPreviewCostumeChoice *changes, size_t *changed)
+{
+    const MMPreviewActor *actor = file_costume_actor(session, index);
+    MMPreviewCostumeCatalog catalog;
+    if (!actor || !changed || (count && (!choices || !changes)))
+        return 0;
+    catalog = mm_brender_preview_actor_costumes(mm_brender_preview_file_resources());
+    return mm_preview_actor_prepare_costumes(actor, &catalog, choices, count, changes, changed);
 }
 
 static void read_costume_choice(const void *choices, size_t i, MMPreviewCostumeChoice *out)

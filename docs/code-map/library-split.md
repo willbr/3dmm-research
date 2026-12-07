@@ -2718,13 +2718,19 @@ writer remaps references into the destination archive and registers the
 roll-call entry. The ASM worker renders materialized scenes that contain
 pasted actors.
 
-Marcus action, cel, and path edits use the same mounted track journal as
-costume edits. A full track draft contains a native route, events, and the
-actor's last frame. The shared C89 actor loader evaluates the draft at the
-playhead before publishing it with any scene extension. Later costume edits
-carry that route forward. The timing helper reads the events and effective
-scene range. Save and clipboard copy write the draft with the actor's pending
-pose and text appearance, and undo restores the previous track and range.
+Marcus reads costume rows through the shared C89 Preview catalogue. Its
+isolated renderer borrows the typed choices. The C89 edit checks one
+available costume per body part and discards choices already applied. It
+retains the prior route when writing and staging a private track draft,
+then publishes the changes in one undo transaction.
+
+Marcus action, cel, path, and costume edits use the same mounted track
+journal. A full track draft contains a native route, events, and the actor's
+last frame. The shared C89 actor loader evaluates the draft at the playhead
+before publishing it with any scene extension. The timing helper reads the
+events and effective scene range. Save and clipboard copy write the draft
+with the actor's pending pose and text appearance, and undo restores the
+previous track and range.
 
 Marcus's C89 view builder supplies movie, orbit, and fly camera settings to
 the shared renderer. Matching an authored camera records its roll and field

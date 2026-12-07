@@ -63,7 +63,7 @@ bool PreviewActorView::SetTextTemplate(std::int32_t source, std::uint32_t number
     return host.Result(mm_preview_actor_replace_template(&core, source, number, &services));
 }
 
-static MMPreviewCostumeEdits CostumeEdits(const std::vector<PreviewCostume> &values)
+MMPreviewCostumeEdits CostumeEdits(const std::vector<PreviewCostume> &values)
 {
     return {&values, values.size(), [](const void *context, std::size_t i, MMPreviewCostumeChoice *out) {
         const auto &value = (*static_cast<const std::vector<PreviewCostume> *>(context))[i];
@@ -131,13 +131,12 @@ int PreviewActorView::RenderAction(LegacyLong action, LegacyLong cel, float *cli
     return mm_preview_actor_action_render(&core, action, cel, ActionCelCount(action), clip, clipValid,
                                           &services, &view);
 }
-int PreviewActorView::RenderCostumes(const std::vector<PreviewCostume> &values, MMI32 set,
+int PreviewActorView::RenderCostumes(const MMPreviewCostumeEdits &edits, MMI32 set,
                                  const MMPreviewIsolatedView &view)
 {
     Host host = {this};
     const auto services = host.Services();
     const auto catalog = mm_brender_preview_actor_costumes(binding.resources);
-    const auto edits = CostumeEdits(values);
     return mm_preview_actor_costume_render(&core, set, &edits, &catalog, &services, &view);
 }
 struct PreviewActorView::DraftHost : PreviewActorView::Host
@@ -199,14 +198,13 @@ struct PreviewActorView::DraftHost : PreviewActorView::Host
     }
 };
 
-bool PreviewActorView::WriteCostumes(const std::vector<PreviewCostume> &values, const std::string &path, bool withRoute)
+bool PreviewActorView::WriteCostumes(const MMPreviewCostumeEdits &edits, const std::string &path, bool withRoute)
 {
     DraftHost host(this, path);
     host.keepRoute = withRoute;
     const auto playback = host.Services();
     const auto services = host.EditServices(playback);
     const auto catalog = mm_brender_preview_actor_costumes(binding.resources);
-    const auto edits = CostumeEdits(values);
     return host.Result(mm_preview_actor_write_costumes(&core, &edits, &catalog, &services));
 }
 

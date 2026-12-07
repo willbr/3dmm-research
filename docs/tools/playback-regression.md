@@ -36195,3 +36195,29 @@ All 30 C89 checks and 14 headless tests passed. The actor membership and
 clipboard controllers compiled under strict C89 for Windows x86, Windows x64,
 and Linux x64. Marcus was rebuilt and relaunched. SDL's V3dmm compatibility
 workflow passed nine checks and reproduced six VMM outputs byte for byte.
+
+## C89 Marcus costume selection and editing (7 December 2026)
+
+The costume fixture verified unchanged choices, unavailable choices, and two
+available choices for the same body part. The last case left the live pixels
+and document revision unchanged. It also checked isolated previews, combined
+clothing and accessory events, frame boundaries, undo, and actor and prop
+costumes through save and reopen. The sound fixture checked that costume
+edits retained a pending route and the actor's ordinary and motion cues.
+All 16 native saves were byte-identical to the preceding build. The three
+storyboard bundles matched after mapping generated package names and chunk
+numbers.
+
+Suite `20261207T104757Z-633cbe38` completed 30 runs. On the costume save with
+actor sounds, both ports matched retail's five seek frames and authored
+frame sequence. SDL reproduced both sound requests. Mixed audio differed
+from retail in both ports, and SDL playback timing differed. Marcus's
+timing and sound-request verdicts and both ports' continuous image
+alignment were inconclusive. All 190 Marcus seek canvases and 72 retail
+verdicts on the four retained movies matched the preceding build.
+
+All 30 C89 checks and 15 other tests passed, including the shared Preview
+fixtures. The Marcus controller and shared Preview frame module compiled
+under strict C89 for Windows x86, Windows x64, and Linux x64. Marcus was
+rebuilt and relaunched. SDL's V3dmm workflow passed nine checks and
+reproduced six VMM outputs byte for byte.

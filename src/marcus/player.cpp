@@ -29,6 +29,7 @@
 #include "camera_reframe.h"
 #include "actor_membership.h"
 #include "object_clipboard.h"
+#include "costume_edit.h"
 #include "gpu_renderer.h"
 #include "preview_frame_owner.h"
 #include "asm_renderer.h"
@@ -52,7 +53,6 @@
 #include <limits>
 #include <optional>
 #include <map>
-#include <set>
 #include <cctype>
 #include <tuple>
 #include <exception>
@@ -1548,6 +1548,65 @@ bool CommitActorTrack(MarcusPlayer &movie, MMU32 scene, MMU32 number, const std:
     return CommitActorEdits(movie, {number, MarcusPlayer::ActorEdit::Appearance, scene}, std::move(edits), error, range);
 }
 
+struct CostumeTrackHost
+{
+    MarcusPlayer &movie;
+    MM::Error &error;
+    std::shared_ptr<MarcusLiveEdits> edits;
+    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
+    std::exception_ptr failure;
+
+    CostumeTrackHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
+
+    template <class Effect> static int Run(void *p, Effect effect)
+    {
+        auto &h = *static_cast<CostumeTrackHost *>(p);
+        try { return effect(h); }
+        catch (...) { h.failure = std::current_exception(); return 0; }
+    }
+
+    MarcusCostumeEditHost Services()
+    {
+        return {this,
+            [](void *p) { return Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); }); },
+            [](void *p, int object, const MMPreviewCostumeEdits *edits, int withRoute, void **lease) {
+                return Run(p, [&](auto &h) {
+                    const auto file = MarcusCreateEventFile();
+                    if (!h.movie.preview.WriteObjectCostumeEdits(object, *edits, file->path.u8string(),
+                                                                h.error, withRoute != 0))
+                        return false;
+                    h.lease = MarcusEditFile::Hold(file);
+                    *lease = h.lease.get();
+                    return true;
+                });
+            },
+            [](void *p) -> MMMovieActorTrackJournal * {
+                MMMovieActorTrackJournal *draft = nullptr;
+                Run(p, [&](auto &h) {
+                    h.edits = std::make_shared<MarcusLiveEdits>(*h.movie.edits);
+                    auto tracks = std::make_shared<MarcusEditedTracks>(*h.edits->tracks);
+                    draft = tracks.get();
+                    h.edits->tracks = std::move(tracks);
+                    return true;
+                });
+                return draft;
+            },
+            [](void *p, MMU32 scene, MMU32 actor) {
+                return Run(p, [&](auto &h) {
+                    return CommitActorEdits(h.movie, {actor, MarcusPlayer::ActorEdit::Appearance, scene},
+                                            std::move(h.edits), h.error);
+                });
+            }};
+    }
+};
+
+static bool CheckCostumeCatalogue(int result, MM::Error &error)
+{
+    if (result == MARCUS_COSTUME_CATALOGUE)
+        error.message = "Select an actor or prop with costumes.";
+    return result >= 0;
+}
+
 bool CommitPresentationEdit(MarcusPlayer &movie, const MMMovieSceneArchiveEdit &draft,
                             const std::shared_ptr<MarcusMovieFile> &file, bool caption, MM::Error &error)
 {
@@ -2512,19 +2571,16 @@ extern "C"
     int marcus_costume_count(MarcusPlayer *player, int object)
     {
         int count = -1;
-        Guard(player, [&](MM::Error &error) {
-            std::vector<MM::PreviewCostume> values;
-            if (!player->preview.ObjectCostumes(object, values, error)) return false;
-            count = int(values.size()); return true;
-        });
-        return count;
+        return Guard(player, [&](MM::Error &error) {
+            count = marcus_costume_catalogue(&player->preview.NativeSession(), object, -1, nullptr);
+            return CheckCostumeCatalogue(count, error);
+        }) ? count : -1;
     }
     int marcus_costume(MarcusPlayer *player, int object, int index, MarcusCostume *costume)
     {
         return Guard(player, [&](MM::Error &error) {
-            std::vector<MM::PreviewCostume> values;
-            if (!costume || !player->preview.ObjectCostumes(object, values, error) || index < 0 || std::size_t(index) >= values.size()) return false;
-            const auto &c = values[index]; *costume = {c.bodySet, c.costume, c.selected, c.accessory}; return true;
+            return costume && CheckCostumeCatalogue(
+                marcus_costume_catalogue(&player->preview.NativeSession(), object, index, costume), error);
         });
     }
     static int CostumePreview(MarcusPlayer *player, int object, int bodySet, const MarcusCostume *choices, int count,
@@ -2533,12 +2589,14 @@ extern "C"
         if (!image) return 0;
         *image = {};
         return Guard(player, [&](MM::Error &error) {
-            if (count < 0 || count > 512 || (count && !choices) || width < 64 || height < 64 || width > 1024 || height > 1024) return false;
-            std::vector<MM::PreviewCostume> values;
-            for (int i = 0; i < count; ++i) values.push_back({choices[i].body_set, choices[i].costume});
+            MMPreviewCostumeEdits edits{};
+            if (!marcus_costume_choice_view(choices, count, &edits) || width < 64 || height < 64 ||
+                width > 1024 || height > 1024)
+                return false;
             MM::PreviewView view;
             view.width = width; view.height = height; view.yaw = yaw; view.pitch = pitch; view.zoom = zoom;
-            if (!player->preview.RenderObjectCostumes(object, values, view, player->costumeImage, error, bodySet)) return false;
+            if (!player->preview.RenderObjectCostumeEdits(object, edits, view, player->costumeImage, error, bodySet))
+                return false;
             image->width = int(player->costumeImage.width); image->height = int(player->costumeImage.height);
             image->pitch = image->width * 4; image->rgba = player->costumeImage.rgba.data();
             image->projection = CopyProjection(player->costumeImage.projection);
@@ -2556,31 +2614,23 @@ extern "C"
     int marcus_set_costumes(MarcusPlayer *player, int object, const MarcusCostume *choices, int count)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (count < 0 || count > 512 || (count && !choices) || player->Selected() < 0) return false;
-            MarcusObject selected;
-            if (!marcus_object(player, object, &selected) || selected.text || !selected.visible)
-            { error.message = "Select a visible actor or prop."; return false; }
-            std::vector<MM::PreviewCostume> available, changes;
-            if (!player->preview.ObjectCostumes(object, available, error)) return false;
-            std::set<int> sets;
-            for (int i = 0; i < count; ++i)
+            const MarcusCostumeEdit request{ActorEditScene(*player), &player->preview.NativeSession(),
+                &player->objects, player->edits->tracks.get(), &player->sourceIds, player->retail_source};
+            CostumeTrackHost host(*player, error);
+            const auto services = host.Services();
+            const int status = marcus_apply_costume_edit(&request, object, choices, count, &services);
+            if (host.failure)
+                std::rethrow_exception(host.failure);
+            switch (status)
             {
-                const auto &c = choices[i];
-                const auto found = std::find_if(available.begin(), available.end(), [&](const auto &v) { return v.bodySet == c.body_set && v.costume == c.costume; });
-                if (found == available.end() || !sets.insert(c.body_set).second)
-                { error.message = "Choose one available costume per body part."; return false; }
-                if (!found->selected) changes.push_back(*found);
+            case MARCUS_COSTUME_OK: return true;
+            case MARCUS_COSTUME_SELECTION: error.message = "Select a visible actor or prop."; break;
+            case MARCUS_COSTUME_CATALOGUE: error.message = "Select an actor or prop with costumes."; break;
+            case MARCUS_COSTUME_CHOICE: error.message = "Choose one available costume per body part."; break;
+            case MARCUS_COSTUME_SOURCE: error.message = "No actor track source IDs are available."; break;
+            case MARCUS_COSTUME_MEMORY: throw std::bad_alloc();
             }
-            if (changes.empty()) return true;
-            if (!CancelPropPreviews(player, error)) return false;
-            const auto actor = static_cast<MMU32>(selected.chunk);
-            const auto scene = player->sceneInfo.Number(player->Selected());
-            const auto prior = mm_movie_track_journal_find(player->edits->tracks.get(), scene, actor);
-            const bool withRoute = prior && prior->with_route;
-            auto file = MarcusCreateEventFile();
-            if (!player->preview.WriteObjectCostumes(object, changes, file->path.u8string(), error, withRoute))
-                return false;
-            return CommitActorTrack(*player, scene, actor, file, withRoute, static_cast<MMI32>(selected.last_frame), error);
+            return false;
         });
     }
     int marcus_object_action_count(MarcusPlayer *player, int object)

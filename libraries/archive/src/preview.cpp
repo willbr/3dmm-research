@@ -384,9 +384,14 @@ int Preview::WriteActorSoundDraft(std::uint32_t scene, const MMMovieSoundArchive
 bool Preview::WriteObjectCostumes(int object, const std::vector<PreviewCostume> &values, const std::string &path,
                                  Error &error, bool withRoute)
 {
+    return WriteObjectCostumeEdits(object, Internal::CostumeEdits(values), path, error, withRoute);
+}
+bool Preview::WriteObjectCostumeEdits(int object, const MMPreviewCostumeEdits &edits, const std::string &path,
+                                     Error &error, bool withRoute)
+{
     error = {};
     return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() &&
-            _impl->actors[object].WriteCostumes(values, path, withRoute)) ||
+            _impl->actors[object].WriteCostumes(edits, path, withRoute)) ||
         Fail(error, ErrorCode::decode_failed, "Cannot write this costume change.");
 }
 bool Preview::SetObjectEventTrack(int object, std::int32_t source, Error &error)
@@ -425,11 +430,16 @@ struct Preview::Impl::IsolatedActorHost
 bool Preview::RenderObjectCostumes(int object, const std::vector<PreviewCostume> &values,
     const PreviewView &view, PreviewImage &image, Error &error, int bodySet)
 {
+    return RenderObjectCostumeEdits(object, Internal::CostumeEdits(values), view, image, error, bodySet);
+}
+bool Preview::RenderObjectCostumeEdits(int object, const MMPreviewCostumeEdits &edits,
+    const PreviewView &view, PreviewImage &image, Error &error, int bodySet)
+{
     error = {}; image = {};
     if (!_impl->live.status.ready || object < 0 || std::size_t(object) >= _impl->actors.size() || !_impl->actors[object].Visible())
         return Fail(error, ErrorCode::invalid_argument, "Select a visible actor or prop.");
     Impl::IsolatedActorHost host = {*this, object, view, image, error};
-    const auto result = _impl->actors[object].RenderCostumes(values, bodySet, host.Services());
+    const auto result = _impl->actors[object].RenderCostumes(edits, bodySet, host.Services());
     if (host.failure)
         std::rethrow_exception(host.failure);
     if (result == MM_PREVIEW_COSTUME_PREPARE)

@@ -95,6 +95,14 @@ int main(int argc, char **argv)
         { alternative = c; found = true; break; }
         require(found && pixels(object, nullptr) == originalPixels && marcus_document(player.get()) == document,
             "Variant preview is visible and leaves the live movie unchanged");
+        const auto selectedPart = std::find_if(current.begin(), current.end(), [&](const auto &c) {
+            return c.body_set == alternative.body_set;
+        });
+        require(selectedPart != current.end(), "Find the current costume for the alternative's body part");
+        const MarcusCostume samePart[] = {alternative, *selectedPart};
+        require(!marcus_set_costumes(player.get(), object, samePart, 2) &&
+            marcus_document(player.get()) == document && pixels(object, nullptr) == originalPixels,
+            "Reject two available choices for one body part without applying the first");
         std::map<int, MarcusProjection> focusCameras;
         int focusedImages = 0;
         for (const auto &c : values)
