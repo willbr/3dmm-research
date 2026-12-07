@@ -1109,7 +1109,7 @@ install(FILES docs/licenses/ellipse-Apache-2.0.txt docs/licenses/ellipse-NOTICE.
 # --- kauai (gui umbrella): everything else, transitively re-exports core ---
 add_library(kauai)
 target_link_libraries(kauai PRIVATE kauai-font-host)
-if(STUDIO_NATIVE_WINDOWS AND NOT STUDIO_SDL3)
+if(STUDIO_NATIVE_WINDOWS)
   target_link_libraries(kauai PRIVATE mm-native-clipboard)
 endif()
 if(KAUAI_FREETYPE)

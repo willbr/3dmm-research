@@ -17,6 +17,21 @@ enum
  * operations in MMClipboardServices. Document operations stay with the caller. */
 int mm_native_clipboard_call(void *window, MMClipboardOperation, MMClipboardRequest *);
 
+typedef struct MMNativeClipboardViewer
+{
+    void *next;
+} MMNativeClipboardViewer;
+
+/* Registration and removal take the application's HWND. A null window on
+ * disconnect only clears the stored successor. The draw handler forwards
+ * synchronously, then reads the live application window and reports whether
+ * the caller should invalidate its clipboard document. */
+void mm_native_clipboard_viewer_register(MMNativeClipboardViewer *, void *window);
+void mm_native_clipboard_viewer_disconnect(MMNativeClipboardViewer *, void *window);
+void mm_native_clipboard_viewer_chain(MMNativeClipboardViewer *, size_t removed, ptrdiff_t replacement);
+int mm_native_clipboard_viewer_draw(const MMNativeClipboardViewer *, size_t, ptrdiff_t,
+                                   void *(*app_window)(void));
+
 #ifdef __cplusplus
 }
 #endif

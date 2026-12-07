@@ -1,6 +1,8 @@
 #include "mm/clipboard.h"
 #ifdef _WIN32
 #include "mm/native_clipboard.h"
+#define NOMINMAX
+#include <windows.h>
 #endif
 #include "mm/piece_table.h"
 #include <stdio.h>
@@ -713,6 +715,72 @@ static void utf8_clipboard(void)
 }
 
 #ifdef _WIN32
+static struct
+{
+    HWND application;
+    UINT message;
+    WPARAM word;
+    LPARAM value;
+    int delivered, clear_application;
+} viewer_probe;
+
+static LRESULT CALLBACK viewer_probe_proc(HWND window, UINT message, WPARAM word, LPARAM value)
+{
+    if (message == WM_DRAWCLIPBOARD || message == WM_CHANGECBCHAIN)
+    {
+        viewer_probe.message = message;
+        viewer_probe.word = word;
+        viewer_probe.value = value;
+        ++viewer_probe.delivered;
+        if (viewer_probe.clear_application)
+            viewer_probe.application = NULL;
+        return 0;
+    }
+    return DefWindowProcA(window, message, word, value);
+}
+
+static void *viewer_probe_window(void)
+{
+    return viewer_probe.application;
+}
+
+static void native_viewer_messages(void)
+{
+    MMNativeClipboardViewer viewer = {0};
+    WNDCLASSA window_class = {0};
+    HWND application, receiver;
+    window_class.lpfnWndProc = viewer_probe_proc;
+    window_class.hInstance = GetModuleHandleA(NULL);
+    window_class.lpszClassName = "MMClipboardViewerFixture";
+    CHECK(RegisterClassA(&window_class));
+    application = CreateWindowExA(0, window_class.lpszClassName, "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL,
+                                  window_class.hInstance, NULL);
+    receiver = CreateWindowExA(0, window_class.lpszClassName, "", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL,
+                               window_class.hInstance, NULL);
+    CHECK(application && receiver);
+    viewer_probe.application = application;
+    viewer.next = receiver;
+
+    mm_native_clipboard_viewer_chain(&viewer, (size_t)application, 0);
+    CHECK(viewer_probe.delivered == 1 && viewer_probe.message == WM_CHANGECBCHAIN);
+    CHECK(viewer_probe.word == (WPARAM)application && viewer_probe.value == 0 && viewer.next == receiver);
+    mm_native_clipboard_viewer_chain(&viewer, (size_t)receiver, (ptrdiff_t)application);
+    CHECK(viewer_probe.delivered == 1 && viewer.next == application);
+
+    CHECK(mm_native_clipboard_viewer_draw(&viewer, (size_t)-1, -27, viewer_probe_window));
+    CHECK(viewer_probe.delivered == 2 && viewer_probe.message == WM_DRAWCLIPBOARD);
+    CHECK(viewer_probe.word == (WPARAM)-1 && viewer_probe.value == -27);
+    viewer_probe.clear_application = 1;
+    CHECK(!mm_native_clipboard_viewer_draw(&viewer, 0, 0, viewer_probe_window));
+    CHECK(viewer_probe.delivered == 3 && !viewer_probe.application);
+
+    mm_native_clipboard_viewer_disconnect(&viewer, NULL);
+    CHECK(!viewer.next);
+    CHECK(!mm_native_clipboard_viewer_draw(&viewer, 0, 0, viewer_probe_window) && viewer_probe.delivered == 3);
+    CHECK(DestroyWindow(receiver) && DestroyWindow(application));
+    CHECK(UnregisterClassA(window_class.lpszClassName, window_class.hInstance));
+}
+
 static void native_export_handles(void)
 {
     MMClipboardRequest request = {0};
@@ -755,6 +823,7 @@ int main(void)
     failed_exports();
 #ifdef _WIN32
     native_export_handles();
+    native_viewer_messages();
 #endif
     text_documents();
     puts("Clipboard ownership, import, export and text policy passed");

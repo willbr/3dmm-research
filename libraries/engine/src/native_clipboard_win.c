@@ -5,6 +5,8 @@
 
 typedef char MMClipboardByteFormat[(MM_NATIVE_CLIPBOARD_BYTE_FORMAT == CF_TEXT) ? 1 : -1];
 typedef char MMClipboardWideFormat[(MM_NATIVE_CLIPBOARD_WIDE_FORMAT == CF_UNICODETEXT) ? 1 : -1];
+typedef char MMClipboardMessageWord[(sizeof(WPARAM) == sizeof(size_t)) ? 1 : -1];
+typedef char MMClipboardMessageLong[(sizeof(LPARAM) == sizeof(ptrdiff_t)) ? 1 : -1];
 
 int mm_native_clipboard_call(void *window, MMClipboardOperation operation, MMClipboardRequest *request)
 {
@@ -46,4 +48,34 @@ int mm_native_clipboard_call(void *window, MMClipboardOperation operation, MMCli
     default:
         return MM_NATIVE_CLIPBOARD_UNHANDLED;
     }
+}
+
+void mm_native_clipboard_viewer_register(MMNativeClipboardViewer *viewer, void *window)
+{
+    viewer->next = SetClipboardViewer((HWND)window);
+}
+
+void mm_native_clipboard_viewer_disconnect(MMNativeClipboardViewer *viewer, void *window)
+{
+    if (window)
+        ChangeClipboardChain((HWND)window, (HWND)viewer->next);
+    viewer->next = NULL;
+}
+
+void mm_native_clipboard_viewer_chain(MMNativeClipboardViewer *viewer, size_t removed, ptrdiff_t replacement)
+{
+    if ((HWND)removed == (HWND)viewer->next)
+        viewer->next = (HWND)replacement;
+    else if (viewer->next)
+        SendMessage((HWND)viewer->next, WM_CHANGECBCHAIN, (WPARAM)removed, (LPARAM)replacement);
+}
+
+int mm_native_clipboard_viewer_draw(const MMNativeClipboardViewer *viewer, size_t word, ptrdiff_t value,
+                                   void *(*app_window)(void))
+{
+    HWND window;
+    if (viewer->next)
+        SendMessage((HWND)viewer->next, WM_DRAWCLIPBOARD, (WPARAM)word, (LPARAM)value);
+    window = (HWND)app_window();
+    return window && GetClipboardOwner() != window;
 }

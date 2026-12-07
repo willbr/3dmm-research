@@ -3845,8 +3845,10 @@ publication, and releases untransferred buffers when an export fails.
 The Classic Studio clipboard uses the C89 Win32 transport adapter for
 sessions, format enumeration, handles, and publication. The application
 supplies its window and document operations.
-Next, move Win32 clipboard viewer registration, chain forwarding, and
-external-change detection into the same C89 adapter.
+The same C89 adapter now manages the Win32 clipboard viewer chain. It
+forwards change notifications before checking the live application window
+and deciding whether to invalidate the cached clipboard document.
+Next, move SDL clipboard SDK access and ownership tracking into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

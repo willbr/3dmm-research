@@ -4271,6 +4271,9 @@ document export discards its pending buffer and closes the session.
 Classic Studio uses `native_clipboard_win.c` for clipboard sessions, format
 enumeration, and native handle operations. Its document adapter supplies the
 window handle and implements document callbacks.
+The native C adapter also registers and removes the Win32 clipboard viewer
+and maintains its successor. It forwards draw notifications before reading
+the live application window and checking for external clipboard ownership.
 When the clipboard import target is an existing text document, `clipboard.c`
 suspends undo, queries the native length, and replaces the text before the
 terminal return. It resumes undo after an ordinary success or failure. The

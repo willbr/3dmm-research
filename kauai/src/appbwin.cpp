@@ -390,16 +390,12 @@ void ApplicationBase::FlushUserEvents(ulong grfevt)
 ***************************************************************************/
 void ApplicationBase::_ShutDownViewer(void)
 {
+    auto window = vwig.hwndApp;
 #ifdef KAUAI_SDL3
-    if (KauaiSDL::Main().IsWindow(vwig.hwndApp))
-    {
-        vwig.hwndNextViewer = hNil;
-        return;
-    }
+    if (KauaiSDL::Main().IsWindow(window))
+        window = hNil;
 #endif
-    if (vwig.hwndApp != hNil)
-        ChangeClipboardChain(vwig.hwndApp, vwig.hwndNextViewer);
-    vwig.hwndNextViewer = hNil;
+    mm_native_clipboard_viewer_disconnect(&vwig.clipboardViewer, window);
 }
 
 /***************************************************************************
@@ -449,21 +445,16 @@ bool ApplicationBase::_FFrameWndProc(HWND hwnd, uint wm, WPARAM wParam, LPARAM l
 
     case WM_CREATE:
         Assert(vwig.hwndApp == hNil, 0);
-        vwig.hwndNextViewer = SetClipboardViewer(hwnd);
+        mm_native_clipboard_viewer_register(&vwig.clipboardViewer, hwnd);
         vwig.hwndApp = hwnd;
         return fTrue;
 
     case WM_CHANGECBCHAIN:
-        if ((HWND)wParam == vwig.hwndNextViewer)
-            vwig.hwndNextViewer = (HWND)lw;
-        else if (hNil != vwig.hwndNextViewer)
-            SendMessage(vwig.hwndNextViewer, wm, wParam, lw);
+        mm_native_clipboard_viewer_chain(&vwig.clipboardViewer, wParam, lw);
         return fTrue;
 
     case WM_DRAWCLIPBOARD:
-        if (hNil != vwig.hwndNextViewer)
-            SendMessage(vwig.hwndNextViewer, wm, wParam, lw);
-        if (vwig.hwndApp != hNil && GetClipboardOwner() != vwig.hwndApp)
+        if (mm_native_clipboard_viewer_draw(&vwig.clipboardViewer, wParam, lw, []() -> void * { return vwig.hwndApp; }))
             vpclip->Import();
         return fTrue;
 

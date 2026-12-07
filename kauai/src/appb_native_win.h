@@ -4,6 +4,7 @@
 // Windows runtime/bootstrap state. Opt in through frame.h in GUI/backend
 // implementations; the public application interface must not include this.
 #include "win_headers.h"
+#include "mm/native_clipboard.h"
 struct WindowsAppGlobals
 {
     HINSTANCE hinst;
@@ -13,7 +14,7 @@ struct WindowsAppGlobals
     HDC hdcApp;
     HWND hwndClient;
     HACCEL haccel;
-    HWND hwndNextViewer;
+    MMNativeClipboardViewer clipboardViewer;
     long lwThreadMain;
 };
 extern WindowsAppGlobals vwig;

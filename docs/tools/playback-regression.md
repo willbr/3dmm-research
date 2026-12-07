@@ -35949,3 +35949,29 @@ and both native save/load tests passed. The Win32 adapter compiled strictly
 in ANSI and Unicode builds for Windows x86 and x64. Marcus rebuilt,
 relaunched, and passed playback. V3dmm passed nine checks and reproduced six
 VMM files byte for byte.
+
+## C89 Win32 clipboard viewer chain (7 December 2026)
+
+The native fixture checks successor replacement and forwards both Windows
+clipboard messages to test windows with their original parameters. It also
+clears the application window during forwarding to verify that the C89
+adapter checks the live window before asking the application to import.
+Both Classic Studio builds registered ahead of a test viewer, forwarded
+synthetic `WM_DRAWCLIPBOARD` and `WM_CHANGECBCHAIN` messages intact, and
+restored that viewer on normal exit. The rebuilt Classic Studio also opened
+and reused its native Clipboard window.
+
+SDL reproduced the clipboard history and all four saved movies byte for
+byte. Suite `20261207T090431Z-b401035e` reused six retail runs and reproduced
+all 24 SDL and 24 Marcus seek canvases from the preceding suite. Both hosts
+matched frame sequences and expected silence. Retail comparison statuses
+were the same. Five or six SDL timestamps per movie exceeded 25 ms. Marcus
+timing and sound requests and both hosts' continuous image alignment
+remained inconclusive.
+
+All 29 C89 gates, 23 focused portable checks, 18 focused Classic checks,
+and both native save/load tests passed. The Win32 adapter and fixture
+compiled strictly in ANSI and Unicode builds for Windows x86 and x64. The
+SDL clipboard test also passed with the native Win32 window backend linked.
+Marcus rebuilt, relaunched, and passed playback. V3dmm passed nine checks
+and reproduced six VMM files byte for byte.
