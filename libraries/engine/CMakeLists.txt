@@ -20,7 +20,7 @@ add_library(mm-movie-content STATIC src/movie_content_resolver.c src/movie_porta
                                     src/movie_actor_edit.c src/movie_scene_order.c)
 target_link_libraries(mm-movie-content PUBLIC mm-engine-c89 mm-vfs)
 set_target_properties(mm-movie-content PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-target_sources(mm-engine-c89 PRIVATE src/settings.c src/settings_paths.c)
+target_sources(mm-engine-c89 PRIVATE src/settings.c src/settings_paths.c src/settings_ini.c)
 target_sources(mm-engine-c89 PRIVATE src/runtime_math.c)
 target_sources(mm-engine-c89 PRIVATE src/host_text.c)
 target_sources(mm-engine-c89 PRIVATE src/random.c)
@@ -1349,6 +1349,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_session_costume.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime_math.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_runtime_math_test.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/settings.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/settings_paths.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/settings_ini.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_settings_test.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/playback.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/vmm_wire.c" "${engine_vmm_wire_test_source}"

@@ -37599,3 +37599,39 @@ All 65 selected x64 checks and 30 C89 syntax checks passed. The changed C
 sources also passed strict C89 for Windows x86, Windows x64 with narrow and
 wide paths, and Linux x64, including a build with the Mac archive markers.
 Marcus rebuilt and relaunched.
+
+## C89 Studio and Marcus expansion preferences (7 December 2026)
+
+SDL Studio's editable INI and Marcus's read-only settings snapshot use the
+same C89 parser, typed string reader, and settings path. Studio keeps the
+writer lock and imports registry values at first use. Marcus reads the open
+file through the native positional input service and shares neither the
+lock nor the import. Its app, preview helper, and x86 worker link the C
+reader independently of the editable C++ Studio settings library.
+
+The INI and content tests cover BOM and CRLF handling, case-folded keys,
+escaped and empty strings, duplicate keys, malformed UTF-8, absent files,
+non-regular files, and missing or invalid type metadata. A Marcus loose
+content fixture honors disabled expansions and rejects a malformed INI.
+The same fixture loads its disc expansion with the malformed INI present
+and leaves the settings bytes untouched.
+
+Suite `20261207T212839Z-277dfc77` completed 48 runs with SDL Studio and
+Marcus rebuilt and the retail captures reused. Against
+`20261207T211236Z-6ba36b88`, all 251 seek images per host and all eight
+Marcus frame and presentation sequences matched. The two audible Marcus
+PCM captures matched after trimming edge silence, and all 144 retail
+comparison verdicts matched. The suite retained 45 different and 40
+inconclusive component comparisons.
+
+After removing the unused C++ snapshot API and normalizing test-directory
+separators, suite `20261207T213518Z-f56910ef` repeated all 24 seek runs.
+All 251 seek images per host and all 48 retail seek verdicts matched.
+Studio passed all six expansion workflow checks and all nine V3dmm
+workflow checks. The six VMM exports matched the preceding workflow
+byte for byte.
+
+Seven selected x64 runtime checks, both x86 settings and content checks,
+and all 30 C89 syntax checks passed. The changed C sources also passed
+strict C89 on Windows x86, Windows x64 with both path widths and a release
+profile, and Linux x64. Marcus rebuilt and relaunched.

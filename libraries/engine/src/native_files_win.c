@@ -98,42 +98,48 @@ void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
     return mm_native_file_open_utf8_result(path, o, NULL);
 }
 
-static int open_input(MMNativeInput *input, const char *path, int nofollow)
+static MMNativeInputStatus open_input(MMNativeInput *input, const char *path, int nofollow)
 {
     WCHAR *wide = wide_path(path, NULL);
     HANDLE file;
     LARGE_INTEGER length;
     BY_HANDLE_FILE_INFORMATION info;
     DWORD flags = FILE_FLAG_OVERLAPPED;
-    DWORD previous;
+    DWORD previous, error;
     BOOL changed;
     if (!wide)
-        return 0;
+        return MM_NATIVE_INPUT_ERROR;
     if (nofollow)
         flags |= FILE_FLAG_OPEN_REPARSE_POINT;
     changed = SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX,
                                  &previous);
     file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                        NULL, OPEN_EXISTING, flags, NULL);
+    error = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
     if (changed)
         SetThreadErrorMode(previous, NULL);
     free(wide);
     if (file == INVALID_HANDLE_VALUE)
-        return 0;
+        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND || error == ERROR_DIRECTORY
+            ? MM_NATIVE_INPUT_MISSING : MM_NATIVE_INPUT_ERROR;
     if (GetFileType(file) != FILE_TYPE_DISK || !GetFileSizeEx(file, &length) || length.HighPart < 0 ||
         (nofollow && (!GetFileInformationByHandle(file, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))))
     {
         CloseHandle(file);
-        return 0;
+        return MM_NATIVE_INPUT_ERROR;
     }
     input->file = file;
     input->length.low = length.LowPart;
     input->length.high = length.HighPart;
-    return 1;
+    return MM_NATIVE_INPUT_FOUND;
 }
 
-int mm_native_input_open(MMNativeInput *input, const char *path) { return open_input(input, path, 0); }
-int mm_native_input_open_nofollow(MMNativeInput *input, const char *path) { return open_input(input, path, 1); }
+MMNativeInputStatus mm_native_input_open_status(MMNativeInput *input, const char *path)
+{ return open_input(input, path, 0); }
+int mm_native_input_open(MMNativeInput *input, const char *path)
+{ return mm_native_input_open_status(input, path) == MM_NATIVE_INPUT_FOUND; }
+int mm_native_input_open_nofollow(MMNativeInput *input, const char *path)
+{ return open_input(input, path, 1) == MM_NATIVE_INPUT_FOUND; }
 
 int mm_native_input_read_block(void *file, MMWide position, void *bytes, MMU32 count)
 {

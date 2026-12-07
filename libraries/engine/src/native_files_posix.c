@@ -159,7 +159,7 @@ void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
     return mm_native_file_open_utf8_result(path, o, NULL);
 }
 
-static int open_input(MMNativeInput *input, const char *path, int nofollow)
+static MMNativeInputStatus open_input(MMNativeInput *input, const char *path, int nofollow)
 {
     struct stat status;
     int fd, flags = O_RDONLY | O_NONBLOCK | (nofollow ? O_NOFOLLOW : 0);
@@ -167,23 +167,27 @@ static int open_input(MMNativeInput *input, const char *path, int nofollow)
     flags |= O_CLOEXEC;
 #endif
     if (!path || !*path)
-        return 0;
+        return MM_NATIVE_INPUT_ERROR;
     do { fd = open(path, flags); } while (fd < 0 && errno == EINTR);
     if (fd < 0)
-        return 0;
+        return errno == ENOENT || errno == ENOTDIR ? MM_NATIVE_INPUT_MISSING : MM_NATIVE_INPUT_ERROR;
     if (fstat(fd, &status) || !S_ISREG(status.st_mode) || status.st_size < 0)
     {
         close(fd);
-        return 0;
+        return MM_NATIVE_INPUT_ERROR;
     }
     input->file = file_handle(fd);
     input->length.low = (MMU32)status.st_size;
     input->length.high = (MMI32)((status.st_size >> 16) >> 16);
-    return 1;
+    return MM_NATIVE_INPUT_FOUND;
 }
 
-int mm_native_input_open(MMNativeInput *input, const char *path) { return open_input(input, path, 0); }
-int mm_native_input_open_nofollow(MMNativeInput *input, const char *path) { return open_input(input, path, 1); }
+MMNativeInputStatus mm_native_input_open_status(MMNativeInput *input, const char *path)
+{ return open_input(input, path, 0); }
+int mm_native_input_open(MMNativeInput *input, const char *path)
+{ return mm_native_input_open_status(input, path) == MM_NATIVE_INPUT_FOUND; }
+int mm_native_input_open_nofollow(MMNativeInput *input, const char *path)
+{ return open_input(input, path, 1) == MM_NATIVE_INPUT_FOUND; }
 
 int mm_native_input_read_block(void *file, MMWide position, void *bytes, MMU32 count)
 {

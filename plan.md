@@ -4109,8 +4109,12 @@ Marcus selects its working archive profile in C89 for open, edit, save,
 and clipboard operations. Caption drafts, font discovery, and browser
 poster names use the native text provider. The legacy String adapter for
 working archives has been retired.
-Next, route Studio and Marcus expansion preference lookup through a shared
-C89 settings reader.
+Studio and Marcus share the C89 settings path, INI validation, and typed
+string lookup for expansion preferences. Studio's editable backend supplies
+locking, registry import, and writes. Marcus reads an independent file
+snapshot and no longer links the editable C++ settings backend.
+Next, isolate the native rasterizer and diagnostics from the C++ Preview
+host library used by Marcus.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

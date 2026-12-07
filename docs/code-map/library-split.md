@@ -9809,8 +9809,17 @@ temporary-number/mutex state; two-word arithmetic preserves 64-bit numbering
 without C99 integer types. `settings_store_bridge.cpp` translates existing
 `settings_store.h` callers and contains callback exceptions until C cleanup has
 finished. C-only consumers use `mm-native-settings` and caller-owned policy
-records; Windows enumeration borrows buffers through a callback. Studio selects
-the matching backend. The INI frontend and default native bindings remain adapters.
+records. Windows enumeration borrows buffers through a callback. Studio selects
+the matching backend.
+
+SDL Studio and Marcus use the same C89 INI reader for expansion preferences.
+It validates the full document, indexes case-insensitive section and key names,
+and decodes typed strings. The SDL host shares settings-path resolution.
+Marcus reads the bounded file snapshot through the native positional input
+service, which distinguishes missing files from read errors. It links the C
+reader independently of the editable Studio settings library. Studio still
+uses its locking, legacy import, and atomic save adapter on the write path.
+
 Native tests use an isolated disposable registry key; Linux runs real filesystem
 tests including failed writes and concurrent defaults. The shared policy
 and POSIX implementation cross-compile for macOS, whose runtime remains

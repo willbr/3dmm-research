@@ -2,7 +2,7 @@
 #include "movie_input.h"
 #include "studio_packs.h"
 #include "studio_vxp_store.h"
-#include "studio_settings.h"
+#include "studio_settings_reader.h"
 #include <SDL3/SDL.h>
 #include <miniz.h>
 #include <chrono>
@@ -116,7 +116,7 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
     }
     Check(!fs::exists(work) && Read(movie) == before);
 }
-void StockMounts(const fs::path &root)
+void StockMounts(const fs::path &root, const fs::path &privateSettings)
 {
     const auto &nick = StudioPacks::Definitions()[0];
     const auto disc = root / "disc";
@@ -137,18 +137,52 @@ void StockMounts(const fs::path &root)
         MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
         Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, "stock.3cn"), shortName / "stock.3cn"));
     }
+    const std::string malformed = "[User]\nExpansionPacks=\"{}\"\n";
+    if (!privateSettings.empty())
+    {
+        fs::create_directories(privateSettings.parent_path());
+        const std::string disabled =
+            "[User]\nExpansionPacks=\"{\\\"nickelodeon\\\":{\\\"enabled\\\":false,"
+            "\\\"remove\\\":false,\\\"source\\\":3,\\\"generation\\\":\\\"\\\"}}\"\n"
+            "[user.types]\nExpansionPacks=string\n";
+        Write(privateSettings, disabled);
+        {
+            MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
+            Check(!content.files.Mounted(nick.sourceFolder));
+        }
+        Check(Read(privateSettings) == disabled);
+        Write(privateSettings, malformed);
+        bool rejected = false;
+        try { MarcusContent content((root / "movie.3mm").u8string(), base.u8string()); }
+        catch (const std::exception &error)
+        { rejected = std::string(error.what()) == "Cannot read Studio's expansion preferences"; }
+        Check(rejected && Read(privateSettings) == malformed);
+    }
     Write(base / ".marcus-media", "");
     {
         MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
         Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, "stock.3cn"), sibling / "stock.3cn"));
     }
+    if (!privateSettings.empty())
+    {
+        Check(Read(privateSettings) == malformed);
+        Check(!fs::exists(privateSettings.string() + ".lock"));
+        Check(fs::remove(privateSettings));
+        Check(fs::remove(privateSettings.parent_path()));
+    }
 }
 void Tests(const fs::path &root)
 {
-    Environment("KAUAI_TEST_SETTINGS_RUN", "c89-" + std::to_string(SDL_GetPerformanceCounter()));
-    const auto settings = fs::u8path(StudioSettings::IniPath());
+    const auto run = "c89-" + std::to_string(SDL_GetPerformanceCounter());
+    Environment("KAUAI_TEST_SETTINGS_RUN", run);
+    const auto settings = fs::u8path(studio_settings_ini_path());
     const bool settingsExisted = fs::exists(settings);
     const auto settingsBefore = Read(settings);
+    fs::path privateSettings;
+#if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
+    Check(!settingsExisted && settings.parent_path().filename() == run);
+    privateSettings = settings;
+#endif
     Write(root / "movie.3mm", "CHN2fixture");
     Fixture(root / "first.3cn", 1);
     Fixture(root / "second.3cn", 2);
@@ -158,7 +192,7 @@ void Tests(const fs::path &root)
     const auto firstBytes = Read(first.file), secondBytes = Read(second.file);
     V::WriteBundle(V::WholeFile(root / "movie.3mm"), {{"Stage", first}, {"sTaGe", second}}, root / "movie.vmm");
     Environment("THREEDMM_PACK_DIR", (root / "packs").u8string());
-    StockMounts(root);
+    StockMounts(root, privateSettings);
     {
         MarcusContent content((root / "movie.3mm").u8string(), {});
         content.PrepareSource("N3DMM EXPANSION/N3DMMExp");

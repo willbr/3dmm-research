@@ -1,7 +1,7 @@
 #include "content.h"
 #include "movie_input.h"
 #include "studio_packs.h"
-#include "studio_settings.h"
+#include "studio_settings_reader.h"
 #include "studio_vmm_content.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/stock_content.h"
@@ -131,14 +131,25 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
     const auto base = baseDirectory.empty() ? fs::path{} : fs::absolute(fs::u8path(baseDirectory));
     const bool media = !base.empty() && fs::is_regular_file(base / ".marcus-media");
     files.MountRetail(base, MM_STOCK_RETAIL_DIRECT);
-    auto settings = fs::u8path(StudioSettings::IniPath());
+    auto settings = fs::u8path(studio_settings_ini_path());
     const auto overridePath = std::getenv("THREEDMM_PACK_DIR");
     impl->root = overridePath && *overridePath ? fs::u8path(overridePath) : settings.parent_path() / "content/packs";
     if (!impl->root.is_absolute())
         throw std::runtime_error("THREEDMM_PACK_DIR must be absolute");
     std::string preferenceText;
-    if (!media && StudioSettings::ReadString("User", "ExpansionPacks", preferenceText) == KauaiSettings::ReadResult::Error)
-        throw std::runtime_error("Cannot read Studio's expansion preferences");
+    if (!media)
+    {
+        char *text;
+        std::size_t length;
+        const auto result = studio_settings_read_string("User", "ExpansionPacks", &text, &length);
+        if (result == MM_INI_ERROR)
+            throw std::runtime_error("Cannot read Studio's expansion preferences");
+        if (result == MM_INI_FOUND)
+        {
+            const std::unique_ptr<char, decltype(&std::free)> owned(text, std::free);
+            preferenceText.assign(owned.get(), length);
+        }
+    }
     const auto preferences = StudioPacks::Parse(preferenceText);
     StudioPacks::Store libraries(impl->root);
     const auto parent = base.parent_path();

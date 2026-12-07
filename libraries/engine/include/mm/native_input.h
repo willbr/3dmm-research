@@ -20,10 +20,19 @@ typedef struct MMNativeInputRange
     MMWide offset, length;
 } MMNativeInputRange;
 
+typedef enum MMNativeInputStatus
+{
+    MM_NATIVE_INPUT_FOUND,
+    MM_NATIVE_INPUT_MISSING,
+    MM_NATIVE_INPUT_ERROR
+} MMNativeInputStatus;
+
 /* Open a regular file by UTF-8 path and measure the open handle. The input
  * must be empty before opening. Failure leaves it untouched. The handle
  * remains bound to this file if its name changes. Close it after all reads. */
 int mm_native_input_open(MMNativeInput *, const char *path);
+/* Distinguish an absent file from other failures without a separate stat. */
+MMNativeInputStatus mm_native_input_open_status(MMNativeInput *, const char *path);
 /* As above, but reject a link at the leaf when opening an enumerated file. */
 int mm_native_input_open_nofollow(MMNativeInput *, const char *path);
 void mm_native_input_close(MMNativeInput *);

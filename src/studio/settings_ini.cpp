@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_settings.h"
+#include "studio_settings_reader.h"
 #include "platform_files.h"
 #include "platform_text.h"
 #include "text_utf8.h"
@@ -12,9 +13,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <map>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -58,64 +59,32 @@ std::string Text(const NameChar *value)
 struct Document
 {
     std::vector<std::string> lines;
-    bool Parse(const std::string &input)
+    std::string indexedText;
+    std::unique_ptr<MMIniDocument, decltype(&mm_ini_destroy)> index{nullptr, mm_ini_destroy};
+    bool Parse(const char *input, std::size_t bytes)
     {
-        std::map<std::string, bool> keys;
-        std::string section;
-        for (std::size_t start = 0; start < input.size();)
-        {
-            const auto end = input.find('\n', start);
-            auto line = input.substr(start, end == std::string::npos ? end : end - start);
-            if (!line.empty() && line.back() == '\r')
-                line.pop_back();
-            if (lines.empty() && line.compare(0, 3, "\xef\xbb\xbf") == 0)
-                line.erase(0, 3);
-            if (line.find('\0') != std::string::npos)
-                return false;
-            lines.push_back(line);
-            line = Trim(line);
-            if (!line.empty() && line[0] != ';' && line[0] != '#')
-            {
-                if (line.front() == '[' && line.back() == ']')
-                    section = Lower(Trim(line.substr(1, line.size() - 2)));
-                else
-                {
-                    const auto equals = line.find('=');
-                    if (section.empty() || equals == std::string::npos || Trim(line.substr(0, equals)).empty() ||
-                        !keys.emplace(section + '\n' + Lower(Trim(line.substr(0, equals))), true).second)
-                        return false;
-                }
-            }
-            if (end == std::string::npos)
-                break;
-            start = end + 1;
-        }
+        indexedText.assign(input, bytes);
+        index.reset(mm_ini_parse(indexedText.data(), indexedText.size()));
+        if (!index)
+            return false;
+        std::size_t position = 0;
+        MMIniText line;
+        while (mm_ini_next_line(indexedText.data(), indexedText.size(), &position, &line))
+            lines.emplace_back(line.data, line.length);
         return true;
     }
-    bool Get(const std::string &section, const std::string &key, std::string &value) const
+    const MMIniDocument *Index()
     {
-        std::string current;
-        for (auto line : lines)
+        if (!index)
         {
-            line = Trim(line);
-            if (line.empty() || line[0] == ';' || line[0] == '#')
-                continue;
-            if (line.front() == '[' && line.back() == ']')
-                current = Lower(Trim(line.substr(1, line.size() - 2)));
-            else if (current == Lower(section))
-            {
-                const auto equals = line.find('=');
-                if (Lower(Trim(line.substr(0, equals))) == Lower(key))
-                {
-                    value = Trim(line.substr(equals + 1));
-                    return true;
-                }
-            }
+            indexedText = Output();
+            index.reset(mm_ini_parse(indexedText.data(), indexedText.size()));
         }
-        return false;
+        return index.get();
     }
     void Set(const std::string &section, const std::string &key, const std::string &value)
     {
+        index.reset();
         std::string current;
         std::size_t insert = lines.size();
         bool found = false;
@@ -143,11 +112,16 @@ struct Document
         }
         lines.insert(lines.begin() + insert, key + '=' + value);
     }
-    bool Save() const
+    std::string Output() const
     {
         std::string output;
         for (const auto &line : lines)
             output += line + '\n';
+        return output;
+    }
+    bool Save() const
+    {
+        const auto output = Output();
         const auto temporary = StudioSettings::IniPath() + ".tmp";
         return SDL_SaveFile(temporary.c_str(), output.data(), output.size()) &&
                SDL_RenamePath(temporary.c_str(), StudioSettings::IniPath().c_str());
@@ -275,7 +249,7 @@ Handle Open(const NameChar *key, bool machine, bool *created)
                 return nullptr;
             std::size_t bytes = 0;
             std::unique_ptr<void, decltype(&SDL_free)> data(SDL_LoadFile(path.c_str(), &bytes), SDL_free);
-            if (!data || !store->document.Parse(std::string(static_cast<const char *>(data.get()), bytes)))
+            if (!data || !store->document.Parse(static_cast<const char *>(data.get()), bytes))
                 return nullptr;
         }
         return store.release();
@@ -289,13 +263,18 @@ ReadResult Read(Handle handle, const NameChar *name, void *data, std::uint32_t *
 {
     try
     {
-        const auto &store = *static_cast<Store *>(handle);
-        std::string value, encoding;
-        const auto key = Text(name);
-        if (!store.document.Get(store.section, key, value))
-            return ReadResult::Missing;
-        if (!store.document.Get(store.section + ".Types", key, encoding))
+        auto &store = *static_cast<Store *>(handle);
+        const auto *index = store.document.Index();
+        if (!index)
             return ReadResult::Error;
+        MMIniText encoded, storedType;
+        const auto key = Text(name);
+        const auto found = mm_ini_get_typed(index, store.section.c_str(), key.c_str(), &encoded, &storedType);
+        if (found == MM_INI_MISSING)
+            return ReadResult::Missing;
+        if (found != MM_INI_FOUND)
+            return ReadResult::Error;
+        const std::string_view value(encoded.data, encoded.length), encoding(storedType.data, storedType.length);
         std::vector<unsigned char> payload;
         if (encoding == "number" || encoding == "byte" || encoding == "int")
         {
@@ -324,32 +303,17 @@ ReadResult Read(Handle handle, const NameChar *name, void *data, std::uint32_t *
         }
         else if (encoding == "string")
         {
-            if (value.size() < 2 || value.front() != '"' || value.back() != '"')
+            char *decoded;
+            std::size_t length;
+            if (!mm_ini_decode_string(encoded, &decoded, &length))
                 return ReadResult::Error;
-            std::string text;
-            for (std::size_t i = 1; i + 1 < value.size(); ++i)
-            {
-                char ch = value[i];
-                if (ch == '\\')
-                {
-                    if (++i + 1 >= value.size())
-                        return ReadResult::Error;
-                    ch = value[i];
-                    if (ch == 'n')
-                        ch = '\n';
-                    else if (ch == 'r')
-                        ch = '\r';
-                    else if (ch != '\\' && ch != '"')
-                        return ReadResult::Error;
-                }
-                else if (ch == '"')
-                    return ReadResult::Error;
-                text += ch;
-            }
+            const std::unique_ptr<char, decltype(&std::free)> text(decoded, std::free);
+#if defined(UNICODE) || defined(_WIN32)
             std::vector<std::uint16_t> units;
-            if (!KauaiText::DecodeUtf8(text, units))
+            if (!KauaiText::DecodeUtf8(std::string(text.get(), length), units))
                 return ReadResult::Error;
             units.push_back(0);
+#endif
 #ifdef UNICODE
             payload.resize(units.size() * 2);
             std::memcpy(payload.data(), units.data(), payload.size());
@@ -361,8 +325,7 @@ ReadResult Read(Handle handle, const NameChar *name, void *data, std::uint32_t *
                                              reinterpret_cast<char *>(payload.data()), count))
                 return ReadResult::Error;
 #else
-            payload.assign(text.begin(), text.end());
-            payload.push_back(0);
+            payload.assign(text.get(), text.get() + length + 1);
 #endif
             *type = Type::String;
         }
@@ -403,64 +366,8 @@ const KauaiSettings::Backend &StudioSettings::IniBackend()
     static const KauaiSettings::Backend backend{Open, Read, Write, Close};
     return backend;
 }
-KauaiSettings::ReadResult StudioSettings::ReadString(const std::string &section, const std::string &key,
-                                                     std::string &value)
-{
-    value.clear();
-    try
-    {
-        auto path = fs::u8path(IniPath());
-        if (path.empty() || !fs::exists(path))
-            return ReadResult::Missing;
-        if (!fs::is_regular_file(path) || fs::file_size(path) > 16 * 1024 * 1024)
-            return ReadResult::Error;
-        std::size_t size = 0;
-        std::unique_ptr<char, decltype(&SDL_free)> bytes(static_cast<char *>(SDL_LoadFile(IniPath().c_str(), &size)),
-                                                         SDL_free);
-        Store snapshot;
-        if (!bytes || !snapshot.document.Parse(std::string(bytes.get(), size)))
-            return ReadResult::Error;
-        snapshot.section = section;
-        std::basic_string<NameChar> nativeKey(key.begin(), key.end());
-        std::uint32_t length = 0;
-        Type type;
-        auto result = Read(&snapshot, nativeKey.c_str(), nullptr, &length, &type);
-        if (result != ReadResult::Found)
-            return result;
-        if (type != Type::String || !length || length % sizeof(NameChar))
-            return ReadResult::Error;
-        std::vector<NameChar> text(length / sizeof(NameChar));
-        result = Read(&snapshot, nativeKey.c_str(), text.data(), &length, &type);
-        if (result == ReadResult::Found)
-            value = Text(text.data());
-        return result;
-    }
-    catch (...)
-    {
-        return ReadResult::Error;
-    }
-}
 const std::string &StudioSettings::IniPath()
 {
-    static const std::string path = []() -> std::string {
-        try
-        {
-#if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
-            if (const auto run = std::getenv("KAUAI_TEST_SETTINGS_RUN"))
-            {
-                const std::string id(run);
-                if (id.empty() || id.size() > 64 || id.find_first_not_of("0123456789abcdef-") != std::string::npos)
-                    return {};
-                return (fs::temp_directory_path() / "3dmmforever-settings" / id / "settings.ini").u8string();
-            }
-#endif
-            std::unique_ptr<char, decltype(&SDL_free)> directory(SDL_GetPrefPath("3DMMForever", "Studio"), SDL_free);
-            return directory ? std::string(directory.get()) + "settings.ini" : std::string();
-        }
-        catch (...)
-        {
-            return {};
-        }
-    }();
+    static const std::string path = studio_settings_ini_path();
     return path;
 }
