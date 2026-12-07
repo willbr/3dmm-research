@@ -93,17 +93,14 @@ MarcusTimingJob::MarcusTimingJob(std::shared_ptr<const MarcusMovieFile> movie, s
 
 MarcusTimingJob::~MarcusTimingJob() = default;
 
-bool MarcusTimingJob::Take(std::unique_ptr<MarcusSoundTimeline> &timeline, std::string &error)
+bool MarcusTimingJob::Take(MMMovieSoundSchedule *&result, std::string &error)
 {
     MMMovieSoundSchedule *schedule;
     const char *failure;
     if (!marcus_timing_worker_take(impl->worker.get(), &schedule, &failure))
         return false;
-    MarcusSoundTimeline::Schedule owner(schedule, mm_movie_sound_schedule_destroy);
-    if (owner)
-        timeline.reset(new MarcusSoundTimeline(std::move(owner)));
-    else
-        timeline.reset();
+    std::unique_ptr<MMMovieSoundSchedule, decltype(&mm_movie_sound_schedule_destroy)>
+        initial(schedule, mm_movie_sound_schedule_destroy);
     error = failure ? failure : "";
     if (impl->stageFailure)
     {
@@ -111,5 +108,6 @@ bool MarcusTimingJob::Take(std::unique_ptr<MarcusSoundTimeline> &timeline, std::
         catch (const std::exception &exception) { error = exception.what(); }
         catch (...) { }
     }
+    result = initial.release();
     return true;
 }

@@ -15,6 +15,7 @@
 #include "playback.h"
 #include "storyboard.h"
 #include "timing_job.h"
+#include "timing_result.h"
 #include "live_edits.h"
 #include "movie_open.h"
 #include "preview_mounts.h"
@@ -468,12 +469,14 @@ void BackgroundTiming()
 }
 std::string TimingFailure(MarcusTimingJob &job)
 {
-    std::unique_ptr<MarcusSoundTimeline> result;
+    MMMovieSoundSchedule *result = nullptr;
     std::string error;
     const auto deadline = SDL_GetTicks() + 15000;
     bool done = false;
     while (!(done = job.Take(result, error)) && SDL_GetTicks() < deadline)
         SDL_Delay(5);
+    const std::unique_ptr<MMMovieSoundSchedule, decltype(&mm_movie_sound_schedule_destroy)>
+        owner(result, mm_movie_sound_schedule_destroy);
     CHECK(done && !result && !error.empty());
     return error;
 }
@@ -514,16 +517,87 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
                         std::make_shared<MarcusLiveEdits>(), ranges, 0, 0);
     mm_movie_scene_order_dispose(&order);
     ranges.reset();
-    std::unique_ptr<MarcusSoundTimeline> result;
+    MMMovieSoundSchedule *result = nullptr;
     std::string error;
     const auto deadline = SDL_GetTicks() + 15000;
     bool done = false;
     while (!(done = job.Take(result, error)) && SDL_GetTicks() < deadline)
         SDL_Delay(5);
+    const std::unique_ptr<MMMovieSoundSchedule, decltype(&mm_movie_sound_schedule_destroy)>
+        owner(result, mm_movie_sound_schedule_destroy);
     MMMovieTimingRange published;
-    CHECK(done && result && result->Size() == static_cast<std::size_t>(info.scene_count) &&
-          mm_movie_sound_schedule_range(result->NativeSchedule(), 0, &published));
+    CHECK(done && result && mm_movie_sound_schedule_size(result) == static_cast<std::size_t>(info.scene_count) &&
+          mm_movie_sound_schedule_range(result, 0, &published));
     CHECK(published.chunk == edit.scene && published.first == edit.first && published.last == edit.last);
+}
+
+void TimingResultAdmission()
+{
+    MM::Preview preview;
+    MMMovieSceneOrder order{};
+    const std::unique_ptr<MMMovieSceneOrder, decltype(&mm_movie_scene_order_dispose)>
+        orderOwner(&order, mm_movie_scene_order_dispose);
+    const MMMovieSceneSlot first{{7, 1, 3, 0}, 0}, second{{8, 1, 3, 0}, 1};
+    CHECK(mm_movie_scene_order_init(&order, nullptr) && mm_movie_scene_order_append(&order, &first) &&
+          mm_movie_scene_order_append(&order, &second));
+    MarcusEditedRanges ranges;
+    const MMMovieSceneRange extended{7, 1, 5};
+    CHECK(mm_movie_range_journal_set(&ranges, &extended));
+    const auto schedule = [](MMU32 following) {
+        auto *result = mm_movie_sound_schedule_create(1.0 / 6);
+        MMMovieTimingScene scene{{7, 1, 3}, 0, 0, 0, 0, nullptr, nullptr, nullptr};
+        CHECK(result && mm_movie_sound_schedule_append(result, &scene));
+        if (following)
+        {
+            scene.range.chunk = following;
+            CHECK(mm_movie_sound_schedule_append(result, &scene));
+        }
+        return result;
+    };
+    struct Probe
+    {
+        MMMovieSoundSchedule *candidate = nullptr;
+        int status = MARCUS_TIMING_RESULT_PENDING;
+        int starts = 0, takes = 0, closed = 0, sheetScene = -1;
+    } probe;
+    const MarcusTimingResultHost host{&probe,
+        [](void *p) { ++static_cast<Probe *>(p)->starts; return 1; },
+        [](void *p, MMMovieSoundSchedule **result) {
+            auto &probe = *static_cast<Probe *>(p);
+            ++probe.takes;
+            if (probe.status == MARCUS_TIMING_RESULT_READY)
+            {
+                *result = probe.candidate;
+                probe.candidate = nullptr;
+            }
+            return probe.status;
+        },
+        [](void *p) { ++static_cast<Probe *>(p)->closed; },
+        [](void *p, MMI32 scene) { static_cast<Probe *>(p)->sheetScene = scene; return 1; },
+        [](void *, MarcusMovieTime *time) { time->duration_seconds = 2; return 1; }};
+    auto &session = preview.NativeSession();
+    auto *published = schedule(0);
+    mm_preview_session_install_seek_schedule(&session, published);
+    int failed = 0;
+    MarcusTimingLive live{&session, &order, &ranges, 2, 1, 0, &failed};
+    MarcusMovieTime time{};
+    CHECK(marcus_timing_result_poll(&live, &time, &host) == MARCUS_TIMING_RESULT_PENDING && probe.starts == 1);
+    live.running = 1;
+    CHECK(marcus_timing_result_poll(&live, &time, &host) == MARCUS_TIMING_RESULT_PENDING && !probe.closed);
+    probe.candidate = schedule(999);
+    probe.status = MARCUS_TIMING_RESULT_READY;
+    CHECK(marcus_timing_result_poll(&live, &time, &host) == MARCUS_TIMING_RESULT_PENDING);
+    CHECK(probe.closed == 1 && probe.sheetScene == -1 && mm_preview_session_seek_schedule(&session) == published);
+    probe.status = MARCUS_TIMING_RESULT_FAILED;
+    CHECK(marcus_timing_result_poll(&live, &time, &host) == MARCUS_TIMING_RESULT_FAILED && failed && probe.closed == 2);
+    CHECK(marcus_timing_result_poll(&live, &time, &host) == MARCUS_TIMING_RESULT_FAILED && probe.takes == 3);
+    failed = 0;
+    probe.candidate = schedule(8);
+    probe.status = MARCUS_TIMING_RESULT_READY;
+    CHECK(marcus_timing_result_poll(&live, &time, &host) == MARCUS_TIMING_RESULT_READY);
+    MMMovieTimingRange range;
+    CHECK(mm_movie_sound_schedule_range(mm_preview_session_seek_schedule(&session), 0, &range) && range.last == 5);
+    CHECK(probe.closed == 3 && probe.sheetScene == 1 && time.duration_seconds == 2);
 }
 void RetailScrollSteps()
 {
@@ -1925,6 +1999,7 @@ int main(int argc, char **argv)
     MoviePublicationPolicy();
     PreviewMountSnapshot(argv[2], argv[3]);
     WorkerRequestModes();
+    TimingResultAdmission();
     SoundSheetPreparation();
     WaveformPeaks();
     FailedTiming();

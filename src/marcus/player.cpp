@@ -37,6 +37,7 @@
 #include "waveform_core.h"
 #include "sound_timeline.h"
 #include "timing_job.h"
+#include "timing_result.h"
 #include "frame_previews.h"
 #include "scene_render_snapshot.h"
 #include "scene_edit.h"
@@ -271,7 +272,7 @@ struct MarcusPlayer : MarcusMovieState
     MarcusCaptionTarget captionTarget{};
     std::shared_ptr<MarcusMovieFile> timingInput;
     std::string timingResources, timingContent;
-    bool timingFailed = false;
+    int timingFailed = 0;
     MarcusBoardPalette paintPalette = {};
     MarcusBoardInks paintInks = {};
     MarcusBoardPaintColours paintTargets;
@@ -281,7 +282,7 @@ struct MarcusPlayer : MarcusMovieState
     void ResetTimingJob()
     {
         timingJob.reset();
-        timingFailed = false;
+        timingFailed = 0;
     }
 };
 namespace
@@ -784,6 +785,58 @@ bool ReadSoundSheet(MarcusPlayer *player, int index, MM::Error &error, bool defe
 {
     return ReadSoundSheet(player, index, *player->frameRanges, nullptr, player->soundSheet, error, deferNewScene);
 }
+
+struct TimingResultHost
+{
+    MarcusPlayer &movie;
+
+    template <class Effect> static int Run(void *p, Effect effect)
+    {
+        auto &movie = static_cast<TimingResultHost *>(p)->movie;
+        try { return effect(movie); }
+        catch (const std::exception &error) { Copy(movie.error, error.what()); }
+        catch (...) { Copy(movie.error, "Cannot read movie timing."); }
+        return MARCUS_TIMING_RESULT_FAILED;
+    }
+
+    MarcusTimingResultHost Services()
+    {
+        return {this,
+            [](void *p) -> int {
+                return Run(p, [](auto &movie) {
+                    movie.timingJob = std::make_unique<MarcusTimingJob>(movie.timingInput, movie.content,
+                        movie.timingResources, movie.preview, movie.sourceIds, movie.baseSceneOrder, movie.edits,
+                        movie.frameRanges, movie.playbackRate, movie.playbackModifier);
+                    return MARCUS_TIMING_RESULT_READY;
+                }) > 0;
+            },
+            [](void *p, MMMovieSoundSchedule **schedule) {
+                return Run(p, [&](auto &movie) {
+                    std::string failure;
+                    if (!movie.timingJob->Take(*schedule, failure))
+                        return MARCUS_TIMING_RESULT_PENDING;
+                    if (*schedule)
+                        return MARCUS_TIMING_RESULT_READY;
+                    Copy(movie.error, failure.empty() ? "Invalid movie timing output." : failure.c_str());
+                    return MARCUS_TIMING_RESULT_FAILED;
+                });
+            },
+            [](void *p) { static_cast<TimingResultHost *>(p)->movie.timingJob.reset(); },
+            [](void *p, MMI32 scene) -> int {
+                return Run(p, [&](auto &movie) {
+                    MM::Error error;
+                    if (ReadSoundSheet(&movie, scene, error))
+                        return MARCUS_TIMING_RESULT_READY;
+                    Copy(movie.error, error.message);
+                    return MARCUS_TIMING_RESULT_FAILED;
+                }) > 0;
+            },
+            [](void *p, MarcusMovieTime *time) -> int {
+                return Run(p, [&](auto &movie) { return marcus_movie_time(&movie, time); }) > 0;
+            }};
+    }
+};
+
 MarcusWaveformLive WaveformView(MarcusPlayer &movie)
 {
     return {&movie.waveforms, &movie.preview.NativeSession(), &movie.soundSheet, movie.Selected()};
@@ -3324,52 +3377,18 @@ extern "C"
     }
     int marcus_movie_time_async(MarcusPlayer *player, MarcusMovieTime *time)
     {
-        if (time)
-            *time = {};
-        if (!player || !time || player->Selected() < 0)
-            return -1;
-        try
-        {
-            if (mm_movie_sound_schedule_size(player->preview.SeekSchedule()) == player->sceneInfo.size())
-                return marcus_movie_time(player, time) ? 1 : -1;
-            if (player->timingFailed)
-                return -1;
-            if (!player->timingJob)
-            {
-                player->timingJob = std::make_unique<MarcusTimingJob>(player->timingInput, player->content,
-                    player->timingResources, player->preview, player->sourceIds, player->baseSceneOrder, player->edits,
-                    player->frameRanges, player->playbackRate, player->playbackModifier);
-                return 0;
-            }
-            std::unique_ptr<MarcusSoundTimeline> timeline;
-            std::string failure;
-            if (!player->timingJob->Take(timeline, failure))
-                return 0;
-            player->timingJob.reset();
-            if (!timeline)
-            {
-                player->timingFailed = true;
-                Copy(player->error, failure.empty() ? "Invalid movie timing output." : failure);
-                return -1;
-            }
-            if (!timeline->Reframe(*player->SceneOrder(), *player->frameRanges))
-                throw std::runtime_error("Invalid live frame ranges.");
-            if (timeline->Size() > mm_movie_sound_schedule_size(player->preview.SeekSchedule()))
-                player->preview.InstallSeekSchedule(timeline->Release());
-            if (mm_movie_sound_schedule_size(player->preview.SeekSchedule()) < player->SceneOrder()->count)
-                return 0;
-            MM::Error error;
-            if (!ReadSoundSheet(player, player->Selected(), error))
-                throw std::runtime_error(error.message);
-            return marcus_movie_time(player, time) ? 1 : -1;
-        }
-        catch (const std::exception &error)
-        {
-            player->timingJob.reset();
-            player->timingFailed = true;
-            Copy(player->error, error.what());
-            return -1;
-        }
+        if (!player)
+            return marcus_timing_result_poll(nullptr, time, nullptr);
+        TimingResultHost host{*player};
+        const auto services = host.Services();
+        const MarcusTimingLive live{&player->preview.NativeSession(), player->SceneOrder(), player->frameRanges.get(),
+            player->sceneInfo.size(), player->Selected(), player->timingJob != nullptr, &player->timingFailed};
+        const int status = marcus_timing_result_poll(&live, time, &services);
+        if (status == MARCUS_TIMING_RESULT_MEMORY)
+            Copy(player->error, std::bad_alloc().what());
+        if (status == MARCUS_TIMING_RESULT_RANGES)
+            Copy(player->error, "Invalid live frame ranges.");
+        return status < 0 ? -1 : status;
     }
     int marcus_movie_time(MarcusPlayer *player, MarcusMovieTime *time)
     {

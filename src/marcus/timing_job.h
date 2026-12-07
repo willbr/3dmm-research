@@ -1,13 +1,14 @@
 #ifndef MARCUS_TIMING_JOB_H
 #define MARCUS_TIMING_JOB_H
 #include "movie_input.h"
-#include "sound_timeline.h"
+#include "mm/movie_sound_schedule.h"
 #include <iosfwd>
 
 class MarcusContent;
 struct MarcusLiveEdits;
 struct MarcusEditedRanges;
 struct MMMovieSourceIds;
+struct MMMovieSceneOrder;
 namespace MM { class Preview; }
 
 // Process management and host-only timing import run on this thread. All engine
@@ -22,8 +23,8 @@ class MarcusTimingJob
                     const MM::Preview &, const MMMovieSourceIds &, const MMMovieSceneOrder &,
                     std::shared_ptr<const MarcusLiveEdits>, std::shared_ptr<const MarcusEditedRanges>, int rate, int modifier);
     ~MarcusTimingJob();
-    // Called once on the owner thread after completion. Failure is terminal.
-    bool Take(std::unique_ptr<MarcusSoundTimeline> &timeline, std::string &error);
+    // Completion transfers the native schedule. Failure is terminal.
+    bool Take(MMMovieSoundSchedule *&schedule, std::string &error);
 };
 bool MarcusWriteTiming(MarcusPlayer *player, std::ostream &output);
 #endif

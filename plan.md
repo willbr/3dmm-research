@@ -3924,8 +3924,12 @@ Marcus now prepares the sound sheet and extends its schedule through the
 requested scene in C89. The controller reuses staged and live schedules,
 and defers an empty new scene while base timing is pending unless an edit
 can affect the sheet.
-Next, move Marcus background timing result admission and publication into
-C89, including reframing a completed result against the live scene order.
+Marcus now accepts background timing results in C89. It checks the
+completed schedule against the live scene order and frame ranges, keeps
+only its valid prefix, and installs it when it covers more scenes than the
+live schedule. A completed schedule refreshes the selected sound sheet.
+Next, move Marcus movie and scene timing queries and time-based seek
+sequencing into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

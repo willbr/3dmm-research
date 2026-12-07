@@ -2810,6 +2810,12 @@ It defers a new scene while base timing is pending, unless sound, caption,
 actor track, pasted actor, or membership edits require the sheet immediately.
 The host supplies timing analysis and resource names for the C89 sheet rows.
 
+The C89 timing result controller polls the worker, reframes its native
+schedule against the live scene order, and admits only a longer valid
+prefix. It refreshes the selected sound sheet when the schedule is complete.
+The host keeps the worker and file leases alive until completion and
+reports diagnostics. A terminal failure prevents restart until a reset.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the

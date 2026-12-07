@@ -116,15 +116,6 @@ bool MarcusSoundTimeline::Reframe(const MarcusScene *ranges, std::size_t availab
     return true;
 }
 
-bool MarcusSoundTimeline::Reframe(const MMMovieSceneOrder &order, const MMMovieRangeJournal &ranges)
-{
-    auto *staged = schedule.release();
-    const int status = mm_preview_sound_schedule_update(&staged, &order, &ranges);
-    schedule.reset(staged);
-    if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
-    return status == MM_SOUND_REFRAME_OK;
-}
-
 std::optional<MarcusSoundTimeline> MarcusSoundTimeline::Reframed(const MarcusScene *ranges, std::size_t available) const
 {
     MMMovieSoundSchedule *result = nullptr;

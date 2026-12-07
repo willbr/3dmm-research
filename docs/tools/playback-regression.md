@@ -36468,3 +36468,25 @@ movie outputs and UTF-8 preview archive were byte-identical. Three Marcus
 VMM exports matched after mapping generated names and chunk numbers. SDL's
 V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
 for byte.
+
+## C89 Marcus background timing result publication (7 December 2026)
+
+The headless admission fixture left a pending worker open, discarded a stale
+result whose valid prefix was no longer than the live schedule, and kept a
+terminal failure latched until reset. A longer result used the live frame
+range before it refreshed the selected sound sheet. The real worker tests
+verified failure reporting, captured range lifetime, and preservation of
+the selected scene, playhead and audio counters during background timing.
+
+Suite `20261207T123111Z-cd67caa3` completed all 48 runs. All 251 Marcus seek
+canvases and 144 retail comparison verdicts matched the preceding suite.
+The existing mixed PCM differences from retail remained in both ports on
+the edited sound fixture.
+
+All 56 selected checks passed. The timing result controller compiled in
+strict C89 for Windows x86, Windows x64 and Linux x64. Marcus rebuilt and
+relaunched. Five carried-sound waveform results, 22 native movies and the
+UTF-8 preview archive matched the previous build byte for byte. Three Marcus
+VMM exports matched after mapping generated names and chunk numbers. SDL's
+V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
+for byte.
