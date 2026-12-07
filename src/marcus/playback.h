@@ -1,6 +1,6 @@
 #ifndef MARCUS_PLAYBACK_H
 #define MARCUS_PLAYBACK_H
-#include "mm/preview.h"
+#include "mm/archive.h"
 #include "player.h"
 #include <memory>
 struct MarcusBundledFonts;
@@ -8,15 +8,17 @@ struct MarcusPlaybackPollHost;
 struct MarcusPlaybackSceneView;
 struct MarcusPlaybackServices;
 struct MMCaptionFontHost;
+struct MMPreviewCue;
+struct MMPreviewSession;
 struct MMSdlMovieAudio;
 class MarcusPlayback
 {
-    MM::Preview &preview;
+    MMPreviewSession *&session;
     std::shared_ptr<MarcusBundledFonts> fonts;
     MarcusPlaybackServices *services;
 
   public:
-    explicit MarcusPlayback(MM::Preview &);
+    explicit MarcusPlayback(MMPreviewSession *&);
     ~MarcusPlayback();
     MarcusPlayback(const MarcusPlayback &) = delete;
     MarcusPlayback &operator=(const MarcusPlayback &) = delete;

@@ -30,9 +30,7 @@ struct Preview::Impl::SessionHost
     bool Result(int result, bool content = false)
     {
         if (result == MM_PREVIEW_SESSION_MEMORY)
-            return Fail(*error, ErrorCode::out_of_memory,
-                        content ? "Insufficient memory to load content archive."
-                                : "Insufficient memory to open preview resources.");
+            return Preview::CheckSessionResult(result, nullptr, *error, content);
         if (exception)
             std::rethrow_exception(exception);
         return result == MM_PREVIEW_SESSION_OK;
@@ -40,51 +38,7 @@ struct Preview::Impl::SessionHost
     int Report(int result, const MMChunkEntry *failed)
     {
         return Guard([&] {
-            switch (result)
-            {
-            case MM_PREVIEW_SESSION_TRANSFER:
-                Fail(*error, ErrorCode::invalid_argument, "Open the movie archive before transferring it to preview.");
-                break;
-            case MM_PREVIEW_SESSION_PALETTE_MISSING:
-                Fail(*error, ErrorCode::unsupported_format,
-                     "Resources must contain the GLCR/0 palette from 3dmovie.chk.");
-                break;
-            case MM_PREVIEW_SESSION_PALETTE:
-                Fail(*error, ErrorCode::unsupported_format,
-                     "Resources require a 256-colour GLCR/0 palette and TMAP/0 shade table.");
-                break;
-            case MM_PREVIEW_SESSION_RUNTIME:
-                Fail(*error, ErrorCode::invalid_argument, "Another preview owns the BRender runtime. Close it first.");
-                break;
-            case MM_PREVIEW_SESSION_CACHE:
-                Fail(*error, ErrorCode::decode_failed, "Cannot initialize the asset resource reader.");
-                break;
-            case MM_PREVIEW_SESSION_SHADE:
-                Fail(*error, ErrorCode::decode_failed, "Cannot load the resource shade table.");
-                break;
-            case MM_PREVIEW_SESSION_CONTENT_ARGUMENT:
-                Fail(*error, ErrorCode::invalid_argument,
-                     "Open preview resources and specify a positive content source ID.");
-                break;
-            case MM_PREVIEW_SESSION_CONTENT_CACHE:
-                Fail(*error, ErrorCode::decode_failed, "Cannot initialize the content resource reader.");
-                break;
-            case MM_PREVIEW_SESSION_BUDGET_HEADER:
-                Fail(*error, ErrorCode::decode_failed, "Invalid compressed preview dependency.");
-                break;
-            case MM_PREVIEW_SESSION_BUDGET_LIMIT:
-                error->hasChunk = true;
-                error->chunk = {failed->type, failed->number};
-                Fail(*error, ErrorCode::resource_limit,
-                     "Preview archives are limited to 64 MiB per chunk and 512 MiB of decoded dependencies.");
-                break;
-            case MM_PREVIEW_SESSION_ARCHIVE_PATH:
-                Fail(*error, ErrorCode::invalid_path, "Enter a file path.");
-                break;
-            case MM_PREVIEW_SESSION_ARCHIVE_OPEN:
-                Fail(*error, ErrorCode::open_failed, "Cannot open this file as a chunky archive.");
-                break;
-            }
+            Preview::CheckSessionResult(result, failed, *error);
             return 1;
         });
     }
@@ -154,8 +108,59 @@ struct Preview::Impl::SessionHost
         return s;
     }
 };
-std::string Preview::Impl::MissingResource(const char *fallback) const
+bool Preview::CheckSessionResult(int result, const MMChunkEntry *failed, Error &error, bool content)
 {
-    return MissingFrameResource(session, fallback);
+    switch (result)
+    {
+    case MM_PREVIEW_SESSION_OK:
+        return true;
+    case MM_PREVIEW_SESSION_MEMORY:
+        return Fail(error, ErrorCode::out_of_memory,
+                    content ? "Insufficient memory to load content archive."
+                            : "Insufficient memory to open preview resources.");
+    case MM_PREVIEW_SESSION_TRANSFER:
+        Fail(error, ErrorCode::invalid_argument, "Open the movie archive before transferring it to preview.");
+        break;
+    case MM_PREVIEW_SESSION_PALETTE_MISSING:
+        Fail(error, ErrorCode::unsupported_format,
+             "Resources must contain the GLCR/0 palette from 3dmovie.chk.");
+        break;
+    case MM_PREVIEW_SESSION_PALETTE:
+        Fail(error, ErrorCode::unsupported_format,
+             "Resources require a 256-colour GLCR/0 palette and TMAP/0 shade table.");
+        break;
+    case MM_PREVIEW_SESSION_RUNTIME:
+        Fail(error, ErrorCode::invalid_argument, "Another preview owns the BRender runtime. Close it first.");
+        break;
+    case MM_PREVIEW_SESSION_CACHE:
+        Fail(error, ErrorCode::decode_failed, "Cannot initialize the asset resource reader.");
+        break;
+    case MM_PREVIEW_SESSION_SHADE:
+        Fail(error, ErrorCode::decode_failed, "Cannot load the resource shade table.");
+        break;
+    case MM_PREVIEW_SESSION_CONTENT_ARGUMENT:
+        Fail(error, ErrorCode::invalid_argument,
+             "Open preview resources and specify a positive content source ID.");
+        break;
+    case MM_PREVIEW_SESSION_CONTENT_CACHE:
+        Fail(error, ErrorCode::decode_failed, "Cannot initialize the content resource reader.");
+        break;
+    case MM_PREVIEW_SESSION_BUDGET_HEADER:
+        Fail(error, ErrorCode::decode_failed, "Invalid compressed preview dependency.");
+        break;
+    case MM_PREVIEW_SESSION_BUDGET_LIMIT:
+        error.hasChunk = true;
+        error.chunk = {failed->type, failed->number};
+        Fail(error, ErrorCode::resource_limit,
+             "Preview archives are limited to 64 MiB per chunk and 512 MiB of decoded dependencies.");
+        break;
+    case MM_PREVIEW_SESSION_ARCHIVE_PATH:
+        Fail(error, ErrorCode::invalid_path, "Enter a file path.");
+        break;
+    case MM_PREVIEW_SESSION_ARCHIVE_OPEN:
+        Fail(error, ErrorCode::open_failed, "Cannot open this file as a chunky archive.");
+        break;
+    }
+    return false;
 }
 #endif

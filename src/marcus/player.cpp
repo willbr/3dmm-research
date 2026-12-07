@@ -22,6 +22,7 @@
 #include "mm/preview_pick.h"
 #include "mm/preview_raster_host.h"
 #include "mm/text_resource.h"
+#include "mm/text.h"
 #include "mm/vmm_dependencies.h"
 #include "content.h"
 #include "movie_input.h"
@@ -190,7 +191,14 @@ struct MarcusPlayer : MarcusMovieState
         asmEdits.reset();
         asmRanges.reset();
     }
-    MM::Preview preview{true};
+    struct SessionOwner
+    {
+        MMPreviewSession *value = mm_preview_session_create();
+        SessionOwner() { if (!value) throw std::bad_alloc(); }
+        ~SessionOwner() { mm_preview_frame_file_close(value); }
+        SessionOwner(const SessionOwner &) = delete;
+        SessionOwner &operator=(const SessionOwner &) = delete;
+    } session;
     // Keep devices alive when movie and work cameras use different backends.
     std::unique_ptr<MM::PreviewRasterizer> rasterizers[MARCUS_RENDERER_COUNT];
     int renderer = MARCUS_RENDERER_BRENDER;
@@ -201,7 +209,7 @@ struct MarcusPlayer : MarcusMovieState
     MarcusPreviewFrame storyboardFrame;
     MarcusPreviewFrame actorPreview;
     MarcusActionPreviewClip actionPreviewClip{};
-    MarcusPlayback playback{preview};
+    MarcusPlayback playback{session.value};
     MarcusSceneOrder baseSceneOrder;
     MarcusScenes sceneInfo, baseSceneInfo;
     struct AssetCatalog : MarcusAssetCatalog
@@ -287,8 +295,10 @@ struct MarcusPlayer : MarcusMovieState
     } undo;
     ActorNames names, baseNames;
     char error[1024] = {};
-    MMI32 Selected() const { return preview.NativeSession().playback.selected; }
-    const MMPreviewLiveStatus &FrameStatus() const { return *mm_preview_frame_asset_status(&preview.NativeSession()); }
+    MMPreviewSession &Session() { return *session.value; }
+    const MMPreviewSession &Session() const { return *session.value; }
+    MMI32 Selected() const { return Session().playback.selected; }
+    const MMPreviewLiveStatus &FrameStatus() const { return *mm_preview_frame_asset_status(&Session()); }
     MarcusCaptionTarget captionTarget{};
     std::shared_ptr<MarcusMovieFile> timingInput;
     std::string timingResources, timingContent;
@@ -327,7 +337,7 @@ struct EditHistory
 MarcusActorPlacement ActorPlacement(MarcusPlayer &movie)
 {
     const auto scene = movie.Selected() < 0 ? 0 : movie.sceneInfo.Number(movie.Selected());
-    return {&movie.preview.NativeSession(), &movie.objects, &movie.placementDrafts, &MM::Preview::ActorDiagnostics(), scene};
+    return {&movie.Session(), &movie.objects, &movie.placementDrafts, &MM::Preview::ActorDiagnostics(), scene};
 }
 
 bool CheckPlacement(const MarcusActorPlacementResult &result, MM::Error &error)
@@ -397,6 +407,59 @@ void UpdateSceneRanges(MarcusPlayer &player)
                                   player.frameRanges.get()))
         throw std::bad_alloc();
 }
+struct MovieOpening;
+
+struct MovieSessionHost
+{
+    MM::Error &error;
+    MovieOpening *opening = nullptr;
+    std::exception_ptr failure;
+    bool preparationThrew = false;
+
+    template<class Effect> int Run(Effect effect) noexcept
+    {
+        try { return effect(); }
+        catch (const std::bad_alloc &) { failure = std::current_exception(); return -1; }
+        catch (...) { failure = std::current_exception(); return -2; }
+    }
+
+    static int Prepare(void *, MMArchiveReader *);
+    static int Admit(void *, MMPreviewSession *);
+
+    MMPreviewSessionServices Services()
+    {
+        MMPreviewSessionServices services{};
+        mm_preview_frame_session_services(&services);
+        const auto &diagnostics = MM::Preview::ActorDiagnostics();
+        services.context = this;
+        services.archives.encoding = MM_TEXT_WINDOWS;
+        services.begin = [](void *p) {
+            static_cast<MovieSessionHost *>(p)->error = {};
+            MM::Preview::ActorDiagnostics().begin(nullptr);
+        };
+        services.healthy = diagnostics.healthy;
+        services.report = [](void *p, int status, const MMChunkEntry *failed) {
+            auto &host = *static_cast<MovieSessionHost *>(p);
+            return host.Run([&] { MM::Preview::CheckSessionResult(status, failed, host.error); return 1; });
+        };
+        if (opening)
+        {
+            services.prepare_archive = Prepare;
+            services.admit = Admit;
+        }
+        return services;
+    }
+
+    bool Result(int status, bool content = false)
+    {
+        if (preparationThrew || (failure && status != MM_PREVIEW_SESSION_MEMORY))
+            std::rethrow_exception(failure);
+        if (status == MM_PREVIEW_SESSION_MEMORY)
+            return MM::Preview::CheckSessionResult(status, nullptr, error, content);
+        return status == MM_PREVIEW_SESSION_OK;
+    }
+};
+
 struct MovieContentHost
 {
     MarcusPlayer &movie;
@@ -415,17 +478,26 @@ struct MovieContentHost
             auto &movie = h.movie;
             auto lease = std::make_shared<MarcusMovieFile>(std::filesystem::path{});
             auto content = std::make_shared<MarcusContent>(lease, movie.timingContent);
-            if (!movie.preview.OpenEmpty(movie.timingResources, h.error)) return false;
-            marcus_playback_apply_rate(&movie.preview.NativeSession(), &movie.rateSettings);
+            MovieSessionHost host{h.error};
+            const auto services = host.Services();
+            const auto &resources = movie.timingResources;
+            const int status = mm_preview_session_open(&movie.session.value, nullptr, resources.data(),
+                                                       resources.size(), 0, 0, &services);
+            if (!host.Result(status)) return false;
+            marcus_playback_apply_rate(&movie.Session(), &movie.rateSettings);
             movie.content = std::move(content);
             return true;
         });
     }
-    bool MountPath(MMI32 source, const std::string &path, int *added)
+    bool MountPath(MMI32 source, const char *path, int *added)
     {
-        bool mounted;
-        if (!movie.preview.AddContent(source, path, error, &mounted)) return false;
-        *added = mounted;
+        MovieSessionHost host{error};
+        const auto services = host.Services();
+        auto &session = movie.Session();
+        const auto before = session.mount_count;
+        const int status = mm_preview_session_add(&session, source, path, std::strlen(path), &services);
+        if (!host.Result(status, true)) return false;
+        *added = before != session.mount_count;
         return true;
     }
     static int Mount(void *p, MMI32 source, const char *path, int *added)
@@ -475,7 +547,7 @@ bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, void *lease, MM::Error
         MarcusEditFile::Services()->retain,
         [](void *p, MMI32 source, const void *file, int *added) {
             return MovieContentHost::Run(p, [&](auto &h) {
-                return h.MountPath(source, MarcusEditFile::File(file)->path.u8string(), added);
+                return h.MountPath(source, MarcusEditFile::File(file)->path.u8string().c_str(), added);
             });
         },
         [](void *p, const char *name, const MMVfs **vfs) {
@@ -522,7 +594,7 @@ struct LiveDocumentHost
             [](void *p, const MarcusLiveDocument *document) {
                 return Run(p, [&](auto &h) {
                     auto &movie = h.movie;
-                    auto &session = movie.preview.NativeSession();
+                    auto &session = movie.Session();
                     const auto journal = SceneJournal(movie);
                     h.error = {};
                     marcus_live_document_install_preview(&session, document, &journal, &movie.orbit_object,
@@ -544,7 +616,7 @@ struct LiveDocumentHost
 };
 bool UpdateSeekSchedule(MarcusPlayer &player)
 {
-    const int status = mm_preview_session_update_seek_schedule(&player.preview.NativeSession(), player.SceneOrder(),
+    const int status = mm_preview_session_update_seek_schedule(&player.Session(), player.SceneOrder(),
                                                                player.frameRanges.get());
     if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
     return status == MM_SOUND_REFRAME_OK;
@@ -560,7 +632,7 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
         edits.sounds.get(), edits.captions.get()};
     LiveDocumentHost host{player, error, {}};
     const auto services = host.Services();
-    auto &session = player.preview.NativeSession();
+    auto &session = player.Session();
     const auto cached = mm_movie_sound_schedule_size(mm_preview_session_seek_schedule(&session));
     if (!host.Result(marcus_live_document_apply(&input, &services, &session.live,
                                                &player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder,
@@ -580,7 +652,7 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
 bool ApplyCameras(MarcusPlayer &player, int index, const MarcusLiveEdits::Cameras &cameras, MM::Error &error)
 {
     error = {};
-    auto &session = player.preview.NativeSession();
+    auto &session = player.Session();
     const auto view = mm_movie_camera_journal_preview(&cameras, player.sceneInfo.Number(index));
     MM::Preview::ActorDiagnostics().begin(nullptr);
     const int status = mm_preview_frame_apply_camera_edits(&session, &view);
@@ -622,7 +694,7 @@ bool ApplyActorEdit(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, MM
 }
 bool MarcusWriteTiming(MarcusPlayer *player, std::ostream &output)
 {
-    return player && MarcusSoundTimeline::Write(output, player->preview.NativeSession(), player->sceneInfo.size());
+    return player && MarcusSoundTimeline::Write(output, player->Session(), player->sceneInfo.size());
 }
 namespace
 {
@@ -664,12 +736,12 @@ const MMPreviewFrameTimeline *Animation(MarcusPlayer *player, int object, MM::Er
         return nullptr;
     const MMPreviewFrameTimeline *timeline = nullptr;
     const char *message = nullptr;
-    const int result = marcus_animation_cache_get(&player->animations, object, &player->preview,
+    const int result = marcus_animation_cache_get(&player->animations, object, &player->Session(),
         [](void *context, int object, MMPreviewFrameTimeline **out, MarcusAnimationError *failure) {
             try
             {
                 MM::Error error;
-                const int status = static_cast<MM::Preview *>(context)->ReadAnimationRows(object, *out, error);
+                const int status = MM::Preview::ReadAnimationRows(*static_cast<MMPreviewSession *>(context), object, *out, error);
                 Copy(failure->message, error.message);
                 return status;
             }
@@ -701,12 +773,12 @@ struct SoundSheetHost
 
     MarcusSoundScheduleRead View(const MMMovieRangeJournal &ranges, MMMovieSoundSchedule *staged) const
     {
-        return {&movie.preview.NativeSession(), movie.SceneOrder(), &ranges, staged};
+        return {&movie.Session(), movie.SceneOrder(), &ranges, staged};
     }
 
     MarcusPlaybackSceneView SceneView() const
     {
-        return {&movie.preview.NativeSession(), movie.SceneOrder(), movie.frameRanges.get()};
+        return {&movie.Session(), movie.SceneOrder(), movie.frameRanges.get()};
     }
 
     MarcusPlaybackTimeView TimeView() const
@@ -721,7 +793,7 @@ struct SoundSheetHost
             const auto fonts = h.movie.timingInput ? h.movie.timingInput->fonts.get() : nullptr;
             const MarcusTimingAnalysis analysis{order, ranges, nullptr, fonts};
             int layoutStatus;
-            const int status = marcus_timing_analyze(&h.movie.preview.NativeSession(), staged, count, &analysis,
+            const int status = marcus_timing_analyze(&h.movie.Session(), staged, count, &analysis,
                                                      &layoutStatus);
             return MarcusPlayback::CheckTiming(status, layoutStatus, h.error);
         });
@@ -778,7 +850,7 @@ struct TimingResultHost
             [](void *p) -> int {
                 return Run(p, [](auto &movie) {
                     movie.timingJob = std::make_unique<MarcusTimingJob>(movie.timingInput, movie.content,
-                        movie.timingResources, movie.preview, movie.sourceIds, movie.baseSceneOrder, movie.edits,
+                        movie.timingResources, movie.Session(), movie.sourceIds, movie.baseSceneOrder, movie.edits,
                         movie.frameRanges, movie.rateSettings.rate, movie.rateSettings.modifier);
                     return MARCUS_TIMING_RESULT_READY;
                 }) > 0;
@@ -812,7 +884,7 @@ struct TimingResultHost
 
 MarcusWaveformLive WaveformView(MarcusPlayer &movie)
 {
-    return {&movie.waveforms, &movie.preview.NativeSession(), &movie.soundSheet, movie.Selected()};
+    return {&movie.waveforms, &movie.Session(), &movie.soundSheet, movie.Selected()};
 }
 
 struct WaveformSheetHost
@@ -834,7 +906,7 @@ std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlay
 bool RenderWorker(MarcusPlayer &player, const MMPreviewView &view, MMPreviewOwnedFrame &frame, MM::Error &error)
 {
     auto &batch = player.workerPlacements;
-    const auto status = mm_movie_worker_placements_collect(&batch, &player.objects, &player.preview.NativeSession().live,
+    const auto status = mm_movie_worker_placements_collect(&batch, &player.objects, &player.Session().live,
         &player.placementDrafts, player.poses.get(), player.sceneInfo.Number(player.Selected()));
     if (status == MM_MOVIE_PLACEMENT_MEMORY) throw std::bad_alloc();
     if (status != MM_MOVIE_PLACEMENT_OK)
@@ -886,7 +958,7 @@ bool Render(MarcusPlayer *player, const MMPreviewView &view, MarcusImage *image,
     FrameHost host{*player, error, player->rasterizers[player->renderer].get(), {}};
     MM::PreviewRasterHost raster{host.rasterizer, &error, {}};
     const auto rasterServices = raster.Services();
-    const MarcusFrameRender render{&player->preview.NativeSession(), &player->frame, &player->renderOptions,
+    const MarcusFrameRender render{&player->Session(), &player->frame, &player->renderOptions,
         &player->captionTarget, player->renderer, player->document};
     const MarcusFrameRenderHost services{&host,
         [](void *p) {
@@ -978,7 +1050,7 @@ struct RangeEditHost
         scenes[movie.Selected()].first_frame = edit.first;
         scenes[movie.Selected()].last_frame = edit.last;
         MMMovieSoundSchedule *staged;
-        const int status = mm_preview_session_stage_seek_schedule(&movie.preview.NativeSession(), movie.SceneOrder(),
+        const int status = mm_preview_session_stage_seek_schedule(&movie.Session(), movie.SceneOrder(),
                                                                   ranges.get(), &staged);
         if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
         if (status != MM_SOUND_REFRAME_OK) return false;
@@ -992,7 +1064,7 @@ struct RangeEditHost
         auto &movie = h.movie;
         MM::Error ignored;
         auto &error = restoring ? ignored : h.error;
-        auto &session = movie.preview.NativeSession();
+        auto &session = movie.Session();
         try
         {
             switch (effect)
@@ -1011,7 +1083,7 @@ struct RangeEditHost
                 movie.soundSheet.Clear();
                 movie.playback.InvalidateMovieFrame();
                 mm_preview_frame_clear_asset(&session, 0);
-                mm_preview_session_stop_playback(&movie.preview.NativeSession());
+                mm_preview_session_stop_playback(&movie.Session());
                 break;
             }
             return 1;
@@ -1026,7 +1098,7 @@ struct RangeEditHost
 
     MMMovieRangeServices Services()
     {
-        auto &playback = movie.preview.NativeSession().playback;
+        auto &playback = movie.Session().playback;
         return {this, &playback.selected, &playback.presentation.cursor,
             [](void *p, MMMovieRangeEdit *out) {
                 const auto &status = static_cast<RangeEditHost *>(p)->movie.FrameStatus();
@@ -1038,7 +1110,7 @@ struct RangeEditHost
                 auto &movie = h.movie;
                 movie.frameRanges = std::move(h.ranges);
                 movie.sceneInfo.swap(h.scenes);
-                mm_preview_session_install_seek_schedule(&movie.preview.NativeSession(), h.timeline.release());
+                mm_preview_session_install_seek_schedule(&movie.Session(), h.timeline.release());
                 movie.soundSheet = std::move(h.sheet);
                 movie.objects.swap(h.objects);
                 movie.animations.clear();
@@ -1057,7 +1129,7 @@ struct SceneCursorHost
 
     bool Load(MMI32 index, int keepFraming)
     {
-        auto &session = movie.preview.NativeSession();
+        auto &session = movie.Session();
         const auto journal = SceneJournal(movie);
         const MarcusLiveSceneSelection request{&session, &journal, movie.edits->storyboards.get(), &movie.names,
             &MM::Preview::PresentationDiagnostics()};
@@ -1096,29 +1168,29 @@ struct SceneCursorHost
                 movie.soundSheet.Clear();
                 break;
             case MM_MOVIE_SCENE_STOP_PLAYBACK:
-                mm_preview_session_stop_playback(&movie.preview.NativeSession());
+                mm_preview_session_stop_playback(&movie.Session());
                 break;
             case MM_MOVIE_SCENE_LOAD:
                 return host.Load(request->scene, request->keep_framing);
             case MM_MOVIE_SCENE_SET_FRAME:
-                return EvaluateFrame(movie.preview.NativeSession(), request->frame, host.error);
+                return EvaluateFrame(movie.Session(), request->frame, host.error);
             case MM_MOVIE_SCENE_RESET_FRAMING:
                 movie.inspection_lens.matched = 0;
                 movie.asmResetOrbit = true;
                 break;
             case MM_MOVIE_SCENE_SET_PLAYBACK:
                 if (!host.polling)
-                    mm_preview_session_select_playback_view(&movie.preview.NativeSession(), request->keep_audio != 0);
+                    mm_preview_session_select_playback_view(&movie.Session(), request->keep_audio != 0);
                 break;
             case MM_MOVIE_SCENE_SYNC_OBJECTS:
-                movie.objects.Capture(movie.preview.NativeSession());
+                movie.objects.Capture(movie.Session());
                 break;
             case MM_MOVIE_SCENE_READ_SOUNDS:
                 return ReadSoundSheet(&movie, request->scene, host.error);
             case MM_MOVIE_SCENE_CANCEL_PREVIEWS:
                 return CancelPropPreviews(&movie, host.error);
             case MM_MOVIE_SCENE_SEEK_PLAYBACK:
-                mm_preview_session_seek_playback(&movie.preview.NativeSession());
+                mm_preview_session_seek_playback(&movie.Session());
                 break;
             }
             return 1;
@@ -1128,7 +1200,7 @@ struct SceneCursorHost
 
     MMMovieSceneCursorServices Services()
     {
-        auto &playback = movie.preview.NativeSession().playback;
+        auto &playback = movie.Session().playback;
         return {this, &playback.selected, &playback.presentation.cursor, Effect};
     }
 
@@ -1158,7 +1230,7 @@ MarcusPlaybackPollHost PlaybackPollServices(SoundSheetHost &host)
         [](void *p, int evaluation, int objects) {
             return SoundSheetHost::Run(p, [=](auto &h) {
                 h.error = {};
-                if (!MM::Preview::CheckFrameEvaluation(h.movie.preview.NativeSession(), evaluation, h.error))
+                if (!MM::Preview::CheckFrameEvaluation(h.movie.Session(), evaluation, h.error))
                     return false;
                 MarcusObjects::CheckCapture(objects);
                 return true;
@@ -1280,7 +1352,7 @@ struct MovieOpening
 
     bool Admit(MM::Error &error)
     {
-        marcus_playback_apply_rate(&staged.preview.NativeSession(), &live.rateSettings);
+        marcus_playback_apply_rate(&staged.Session(), &live.rateSettings);
         LiveDocumentHost host{staged, error, {}};
         const MarcusMovieAdmission services{&host,
             [](void *p, const MarcusMovieSource *source) {
@@ -1340,11 +1412,30 @@ struct MovieOpening
                 movie.playback.SetFonts(movie.timingInput ? movie.timingInput->fonts : nullptr);
             },
             [](void *p) noexcept { marcus_reset_sound_mix(&static_cast<MovieOpening *>(p)->live); },
-            &live.preview.NativeSession(), &live.waveforms, &live.placementDrafts, &live.frame, &live.cameraThumbnail,
+            &live.Session(), &live.waveforms, &live.placementDrafts, &live.frame, &live.cameraThumbnail,
             &live.sceneThumbnail, &live.storyboardFrame, &live.actorPreview, &live.undo.stack, MarcusPlayer::UndoHistory::Release};
         marcus_movie_open_publish(mode, &current, &replacement, &host);
     }
 };
+
+int MovieSessionHost::Prepare(void *p, MMArchiveReader *reader)
+{
+    auto &host = *static_cast<MovieSessionHost *>(p);
+    const int status = host.Run([&] { return host.opening->Read(reader, host.error); });
+    host.preparationThrew = status < 0;
+    return status;
+}
+
+int MovieSessionHost::Admit(void *p, MMPreviewSession *candidate)
+{
+    auto &host = *static_cast<MovieSessionHost *>(p);
+    auto &slot = host.opening->staged.session.value;
+    // The C transaction owns the candidate. Lend it to the staged host for admission.
+    std::swap(slot, candidate);
+    const int status = host.Run([&] { return host.opening->Admit(host.error); });
+    std::swap(slot, candidate);
+    return status;
+}
 
 bool OpenMovieSession(MarcusPlayer &player, std::shared_ptr<MarcusMovieFile> file, const char *resources,
                       const char *directory, MarcusMovieOpenMode mode, MM::Error &error)
@@ -1353,12 +1444,11 @@ bool OpenMovieSession(MarcusPlayer &player, std::shared_ptr<MarcusMovieFile> fil
     auto &staged = opening.staged;
     const auto path = (staged.content ? staged.content->movie :
         staged.timingInput ? staged.timingInput->path : std::filesystem::path{}).u8string();
-    if (!player.preview.OpenStaged(path, staged.timingResources, error, staged.preserveEditFraming,
-        &opening, [](void *p, MMArchiveReader *reader, MM::Error &error) {
-            return static_cast<MovieOpening *>(p)->Read(reader, error);
-        }, staged.preview, [](void *p, MM::Error &error) {
-            return static_cast<MovieOpening *>(p)->Admit(error);
-        }))
+    MovieSessionHost host{error, &opening};
+    const auto services = host.Services();
+    const int status = mm_preview_session_open_file(&player.session.value, path.empty() ? nullptr : path.data(),
+        path.size(), staged.timingResources.data(), staged.timingResources.size(), staged.preserveEditFraming, &services);
+    if (!host.Result(status))
         return false;
     opening.Publish();
     return true;
@@ -1406,12 +1496,12 @@ struct SnapshotHost
                 break;
             case MM_MOVIE_SNAPSHOT_ABANDON:
             case MM_MOVIE_SNAPSHOT_CLEAR_SCENE:
-                movie.preview.NativeSession().playback.selected = -1;
+                movie.Session().playback.selected = -1;
                 movie.playback.InvalidateMovieFrame();
                 movie.objects.clear();
                 movie.soundSheet.Clear();
-                mm_preview_frame_clear_asset(&movie.preview.NativeSession(), 0);
-                mm_preview_session_stop_playback(&movie.preview.NativeSession());
+                mm_preview_frame_clear_asset(&movie.Session(), 0);
+                mm_preview_session_stop_playback(&movie.Session());
                 break;
             case MM_MOVIE_SNAPSHOT_SELECT:
             case MM_MOVIE_SNAPSHOT_SELECT_RESET_FRAMING:
@@ -1427,7 +1517,7 @@ struct SnapshotHost
                     return snapshot->actorEdit->kind == MarcusPlayer::ActorEdit::Membership ||
                            ApplyActorEdit(movie, *snapshot->actorEdit, error);
                 const auto &range = movie.sceneInfo[snapshot->scene];
-                return ApplySceneRange(movie.preview.NativeSession(), range.first_frame, range.last_frame, error) &&
+                return ApplySceneRange(movie.Session(), range.first_frame, range.last_frame, error) &&
                        ApplyCameras(movie, snapshot->scene, error);
             }
             case MM_MOVIE_SNAPSHOT_SOUNDS: return ReadSoundSheet(&movie, snapshot->scene, error);
@@ -1445,7 +1535,7 @@ struct SnapshotHost
                 if (h.outputObject)
                 {
                     if (h.liveInsertion)
-                        movie.objects.Capture(movie.preview.NativeSession());
+                        movie.objects.Capture(movie.Session());
                     h.matchedObject = mm_preview_object_rows_find(&movie.objects, h.actor, h.liveInsertion);
                     if (h.matchedObject < 0)
                     {
@@ -1742,7 +1832,7 @@ struct SceneArchiveEditHost
                 });
             },
             [](void *p) {
-                return Run(p, [](auto &h) { mm_preview_session_seek_playback(&h.movie.preview.NativeSession()); return 1; });
+                return Run(p, [](auto &h) { mm_preview_session_seek_playback(&h.movie.Session()); return 1; });
             }};
     }
 
@@ -1761,7 +1851,7 @@ MarcusCaptionLive CaptionLiveView(MarcusPlayer &movie)
 
 MarcusCaptionQuery CaptionQueryView(const MarcusPlayer &movie)
 {
-    return {&movie.preview.NativeSession().captions, &movie.sceneInfo, &movie.captionTarget,
+    return {&movie.Session().captions, &movie.sceneInfo, &movie.captionTarget,
             movie.document, movie.Selected()};
 }
 
@@ -1778,7 +1868,7 @@ struct CaptionEditHost
             [](void *p) -> int {
                 return SceneArchiveEditHost::Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); });
             },
-            files, edit.Services(), &edit.movie.preview.NativeSession().captions, edit.movie.playback.CaptionFonts()};
+            files, edit.Services(), &edit.movie.Session().captions, edit.movie.playback.CaptionFonts()};
     }
 
     bool Result(int status, int detail) const
@@ -1794,7 +1884,7 @@ std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlay
     snapshot->content = player.content;
     snapshot->movie = player.timingInput;
     snapshot->base = player.timingInput ? player.content->movie.u8string() : std::string{};
-    snapshot->mounts.Capture(player.preview, player.sourceIds);
+    snapshot->mounts.Capture(player.Session(), player.sourceIds);
     snapshot->request = MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW);
     const auto scene = player.edits->WorkerScene(player.baseSceneOrder, player.frameRanges.get(), player.poses.get());
     if (!marcus_preview_scene_request_write(snapshot->request->path.u8string().c_str(), &scene,
@@ -1990,7 +2080,7 @@ bool SoundChange(MarcusPlayer &player, const MarcusSoundChange &change, MM::Erro
     ActorTrackHost track(player, error);
     SceneArchiveEditHost archive(player, error, false);
     const MarcusSoundEditLive live{player.sceneInfo.Data(), player.sceneInfo.size(), player.Selected(),
-        &player.soundSheet, &player.preview.NativeSession(), player.edits->sounds.get(), player.edits->scenes.get(),
+        &player.soundSheet, &player.Session(), player.edits->sounds.get(), player.edits->scenes.get(),
         &player.sourceIds, player.retail_source};
     const MarcusSceneSoundFiles files{archive.Files(), player.soundAssets.library};
     const MarcusSoundEditHost host{files, track.Services(), archive.Services()};
@@ -2057,7 +2147,7 @@ bool MarcusRenderStoryboardView(MarcusPlayer *player, const MarcusBoardWire &boa
     const float **depth, const MarcusBoardPose *inspection)
 {
     return Guard(player, [&](MM::Error &error) {
-        const MarcusStoryboardPreview request{&player->preview.NativeSession(), &player->storyboardFrame,
+        const MarcusStoryboardPreview request{&player->Session(), &player->storyboardFrame,
             &player->boardPaint, &MM::Preview::ActorDiagnostics()};
         int status;
         if (!marcus_render_storyboard(&request, &board, camera, inspection, &image, &status))
@@ -2072,7 +2162,7 @@ bool MarcusRenderStoryboardView(MarcusPlayer *player, const MarcusBoardWire &boa
 bool MarcusGetStoryboardColours(MarcusPlayer *player, MarcusBoardPaintColours &colours)
 {
     const auto board = MarcusGetStoryboardView(player);
-    if (!board || !marcus_board_preview_paint(&player->preview.NativeSession(), &board->values, &player->boardPaint))
+    if (!board || !marcus_board_preview_paint(&player->Session(), &board->values, &player->boardPaint))
         return false;
     colours.resize(player->boardPaint.count);
     for (unsigned i = 0; i < colours.size(); ++i) colours[i] = player->boardPaint.inks[i].rgb;
@@ -2080,14 +2170,14 @@ bool MarcusGetStoryboardColours(MarcusPlayer *player, MarcusBoardPaintColours &c
 }
 bool MarcusGetStoryboardPalette(MarcusPlayer *player, MarcusBoardPalette &palette)
 {
-    return player && marcus_board_preview_palette(&player->preview.NativeSession(), palette.data());
+    return player && marcus_board_preview_palette(&player->Session(), palette.data());
 }
 bool MarcusRenderLocalWorld(MarcusPlayer *player, const MMPreviewView &view,
                             MMPreviewOwnedFrame &frame, MM::Error &error)
 {
     if (!player)
         return false;
-    auto &session = player->preview.NativeSession();
+    auto &session = player->Session();
     MM::PreviewRasterHost raster{nullptr, &error, {}};
     const auto services = raster.Services();
     const int result = marcus_render_local_frame(&session, &view, &frame, 0, &services);
@@ -2156,7 +2246,7 @@ std::shared_ptr<MarcusMovieFile> MarcusPrepareTextPreview(MarcusPlayer *player, 
         const auto files = stage.Services();
         const auto mount = host.Mount();
         MarcusTextStatus detail;
-        const int status = marcus_prepare_text_preview(&player->preview.NativeSession(), object, &text,
+        const int status = marcus_prepare_text_preview(&player->Session(), object, &text,
                                                         &player->retail_source, &mount, &files, &detail);
         stage.Check();
         host.Check();
@@ -2349,7 +2439,7 @@ template <typename Row> int CatalogueRow(const MarcusPlayer *player, MarcusAsset
 
 static MarcusActorInsertRequest ActorInsertRequest(MarcusPlayer &movie)
 {
-    return {ActorEditScene(movie), &movie.edit_ids, &movie.sourceIds, &movie.preview.NativeSession(),
+    return {ActorEditScene(movie), &movie.edit_ids, &movie.sourceIds, &movie.Session(),
             &movie.retail_source, movie.assets, movie.timingContent.c_str()};
 }
 
@@ -2359,11 +2449,11 @@ static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host, Marc
     return {host.Services(), &catalogue,
         [](void *p, float point[3]) {
             auto &h = *static_cast<ActorMembershipHost *>(p);
-            return mm_preview_frame_next_placement(&h.movie.preview.NativeSession(), point);
+            return mm_preview_frame_next_placement(&h.movie.Session(), point);
         },
         [](void *p) {
             auto &h = *static_cast<ActorMembershipHost *>(p);
-            mm_preview_frame_reuse_placement(&h.movie.preview.NativeSession());
+            mm_preview_frame_reuse_placement(&h.movie.Session());
         },
         files};
 }
@@ -2631,7 +2721,7 @@ extern "C"
             TextMountHost host(*player, error);
             const auto mount = host.Mount();
             MarcusTextStatus detail;
-            const int ok = marcus_read_text_preset(&player->preview.NativeSession(), chunk, &player->retail_source,
+            const int ok = marcus_read_text_preset(&player->Session(), chunk, &player->retail_source,
                                                    material, &mount, &detail);
             host.Check();
             return CheckTextDetails(detail, error) && ok != 0;
@@ -2705,7 +2795,7 @@ extern "C"
     {
         return Guard(player, [&](MM::Error &error) {
             const auto &frame = player->FrameStatus();
-            const MarcusReframeRequest request{&player->preview.NativeSession(), &player->sourceIds,
+            const MarcusReframeRequest request{&player->Session(), &player->sourceIds,
                 player->sceneInfo.Data(), player->sceneInfo.size(), player->document,
                 frame.frame, player->retail_source, frame.current_camera};
             CameraReframeHost host{*player, error, {}, {}, {}, {}};
@@ -2736,7 +2826,7 @@ extern "C"
             const auto live = CaptionLiveView(*player);
             const auto services = host.Services();
             int detail;
-            const int status = marcus_caption_live_catalog(&live, &player->preview.NativeSession(), &services, &result, &detail);
+            const int status = marcus_caption_live_catalog(&live, &player->Session(), &services, &result, &detail);
             return host.Result(status, detail);
         });
         return result;
@@ -2765,7 +2855,7 @@ extern "C"
     {
         if (!player) return;
         const auto live = CaptionLiveView(*player);
-        marcus_caption_live_select(&live, &player->preview.NativeSession().captions, list, index);
+        marcus_caption_live_select(&live, &player->Session().captions, list, index);
     }
     int marcus_caption_draft(MarcusPlayer *player, const MarcusCaptionList *list, int index,
                              const MarcusCaptionOptions *options, const char *text)
@@ -2782,11 +2872,11 @@ extern "C"
     }
     const MarcusCaptionStop *marcus_caption_positions(const MarcusPlayer *player, int *count, int *scroll)
     {
-        return marcus_caption_query_positions(player ? &player->preview.NativeSession().captions : nullptr, count, scroll);
+        return marcus_caption_query_positions(player ? &player->Session().captions : nullptr, count, scroll);
     }
     int marcus_caption_caret(MarcusPlayer *player, int offset)
     {
-        return player && mm_caption_scene_caret(&player->preview.NativeSession().captions, offset);
+        return player && mm_caption_scene_caret(&player->Session().captions, offset);
     }
     int marcus_caption_at(const MarcusPlayer *player, const MarcusCaptionList *list, int x, int y)
     {
@@ -2810,7 +2900,7 @@ extern "C"
     {
         int count = -1;
         return Guard(player, [&](MM::Error &error) {
-            count = marcus_costume_catalogue(&player->preview.NativeSession(), object, -1, nullptr);
+            count = marcus_costume_catalogue(&player->Session(), object, -1, nullptr);
             return CheckCostumeCatalogue(count, error);
         }) ? count : -1;
     }
@@ -2818,7 +2908,7 @@ extern "C"
     {
         return Guard(player, [&](MM::Error &error) {
             return costume && CheckCostumeCatalogue(
-                marcus_costume_catalogue(&player->preview.NativeSession(), object, index, costume), error);
+                marcus_costume_catalogue(&player->Session(), object, index, costume), error);
         });
     }
     static int CostumePreview(MarcusPlayer *player, int object, int bodySet, const MarcusCostume *choices, int count,
@@ -2827,7 +2917,7 @@ extern "C"
         if (!image) return 0;
         *image = {};
         return Guard(player, [&](MM::Error &error) {
-            const MarcusActorPreview request{&player->preview.NativeSession(), &player->actorPreview,
+            const MarcusActorPreview request{&player->Session(), &player->actorPreview,
                 &MM::Preview::ActorDiagnostics(), player->document, object, width, height, yaw, pitch, zoom};
             MarcusActorPreviewStatus status;
             if (marcus_render_costume_preview(&request, bodySet, choices, count, image, &status)) return true;
@@ -2845,7 +2935,7 @@ extern "C"
     int marcus_set_costumes(MarcusPlayer *player, int object, const MarcusCostume *choices, int count)
     {
         return Guard(player, [&](MM::Error &error) {
-            const MarcusCostumeEdit request{ActorEditScene(*player), &player->preview.NativeSession(),
+            const MarcusCostumeEdit request{ActorEditScene(*player), &player->Session(),
                 &player->objects, player->edits->tracks.get(), &player->sourceIds, player->retail_source};
             ActorTrackHost host(*player, error);
             EventFileStage stage;
@@ -2868,7 +2958,7 @@ extern "C"
     {
         int count = 0;
         return Guard(player, [&](MM::Error &error) {
-            count = marcus_action_catalog_load(&player->objectActions, &player->preview.NativeSession(), object,
+            count = marcus_action_catalog_load(&player->objectActions, &player->Session(), object,
                                                 MarcusArchiveProfile().unit);
             switch (count)
             {
@@ -2895,7 +2985,7 @@ extern "C"
         if (!image) return 0;
         *image = {};
         return Guard(player, [&](MM::Error &error) {
-            const MarcusActorPreview request{&player->preview.NativeSession(), &player->actorPreview,
+            const MarcusActorPreview request{&player->Session(), &player->actorPreview,
                 &MM::Preview::ActorDiagnostics(), player->document, object, width, height, yaw, pitch, zoom};
             MarcusActorPreviewStatus status;
             if (marcus_render_action_preview(&request, action, cel, clip ? &player->actionPreviewClip : nullptr,
@@ -2908,7 +2998,7 @@ extern "C"
     int marcus_edit_animation(MarcusPlayer *player, int object, const MMActorAnimation *edit)
     {
         return Guard(player, [&](MM::Error &error) {
-            const MarcusAnimationEdit request{ActorEditScene(*player), &player->preview.NativeSession(),
+            const MarcusAnimationEdit request{ActorEditScene(*player), &player->Session(),
                                                &player->objects, &player->sourceIds, player->retail_source};
             ActorTrackHost host(*player, error);
             EventFileStage stage;
@@ -2950,7 +3040,7 @@ extern "C"
     {
         return Guard(player, [&](MM::Error &error) {
             MarcusTextStatus detail;
-            const int ok = marcus_read_live_text(&player->preview.NativeSession(), object, player->retail_source,
+            const int ok = marcus_read_live_text(&player->Session(), object, player->retail_source,
                                                  text, &detail);
             return CheckTextDetails(detail, error) && ok != 0;
         });
@@ -2959,7 +3049,7 @@ extern "C"
     {
         return Guard(player, [&](MM::Error &error) {
             const MarcusTextEdit request{ActorEditScene(*player), &player->objects, player->edits->texts.get(),
-                &player->preview.NativeSession(), &player->sourceIds, &player->retail_source,
+                &player->Session(), &player->sourceIds, &player->retail_source,
                 &player->assets[MARCUS_ASSET_FONT], player->timingContent.c_str()};
             TextEditHost host(*player, error);
             const auto files = host.stage.Services();
@@ -2977,7 +3067,7 @@ extern "C"
     {
         return Guard(player, [&](MM::Error &error) {
             return shape && MM::Preview::CheckActorShapeRead(
-                marcus_actor_shape_read(&player->preview.NativeSession(), object, shape, left, right,
+                marcus_actor_shape_read(&player->Session(), object, shape, left, right,
                                         &MM::Preview::ActorDiagnostics()), error);
         });
     }
@@ -3114,7 +3204,7 @@ extern "C"
             if (!projection || player->Selected() < 0) return false;
             MM::Preview::ActorDiagnostics().begin(nullptr);
             MMPreviewProjection native;
-            const int result = mm_preview_frame_camera_projection(&player->preview.NativeSession(), camera, &native);
+            const int result = mm_preview_frame_camera_projection(&player->Session(), camera, &native);
             if (!MM::Preview::CheckCameraProjection(result, error)) return false;
             *projection = marcus_render_projection(&native);
             return true;
@@ -3124,7 +3214,7 @@ extern "C"
     {
         if (image) *image = {};
         return Guard(player, [&](MM::Error &error) {
-            const MarcusCameraThumbnail request{&player->preview.NativeSession(), &player->cameraThumbnail,
+            const MarcusCameraThumbnail request{&player->Session(), &player->cameraThumbnail,
                 player->playback.CaptionFonts(), &MM::Preview::ActorDiagnostics()};
             MarcusCameraThumbnailStatus status;
             if (marcus_render_camera_thumbnail(&request, camera, image, &status)) return true;
@@ -3199,7 +3289,7 @@ extern "C"
                     player->edits->cameras.get()))
                 return true;
             const auto scene = player->sceneInfo.Id(index);
-            const int status = marcus_render_scene_thumbnail(&player->preview.NativeSession(), scene.type, scene.number,
+            const int status = marcus_render_scene_thumbnail(&player->Session(), scene.type, scene.number,
                 &player->sceneThumbnail, image, [] { MM::Preview::ActorDiagnostics().begin(nullptr); });
             return MM::Preview::CheckSceneThumbnailResult(status, error);
         });
@@ -3214,7 +3304,7 @@ extern "C"
     }
     int marcus_info(const MarcusPlayer *player, MarcusInfo *info)
     {
-        return player && marcus_movie_read_info(&player->preview.NativeSession(), &player->sceneInfo,
+        return player && marcus_movie_read_info(&player->Session(), &player->sceneInfo,
                                                  &player->objects, &player->soundSheet, info);
     }
     int marcus_movie_time_async(MarcusPlayer *player, MarcusMovieTime *time)
@@ -3223,7 +3313,7 @@ extern "C"
             return marcus_timing_result_poll(nullptr, time, nullptr);
         TimingResultHost host{*player};
         const auto services = host.Services();
-        const MarcusTimingLive live{&player->preview.NativeSession(), player->SceneOrder(), player->frameRanges.get(),
+        const MarcusTimingLive live{&player->Session(), player->SceneOrder(), player->frameRanges.get(),
             player->sceneInfo.size(), player->Selected(), player->timingJob != nullptr, &player->timingFailed};
         const int status = marcus_timing_result_poll(&live, time, &services);
         if (status == MARCUS_TIMING_RESULT_MEMORY)
@@ -3354,7 +3444,7 @@ extern "C"
             if (!host.Result(marcus_sound_asset_cue(&player->soundAssets, index, 65536, &player->retail_source,
                                                     &cue, &services)))
                 return false;
-            return CheckWaveform(marcus_waveform_read_asset(&player->waveforms, &player->preview.NativeSession(),
+            return CheckWaveform(marcus_waveform_read_asset(&player->waveforms, &player->Session(),
                                                            &cue, count, columns, info), error);
         });
     }
@@ -3386,7 +3476,7 @@ extern "C"
     void marcus_stop_sound_preview(MarcusPlayer *player)
     {
         if (player)
-            mm_preview_session_stop_playback(&player->preview.NativeSession());
+            mm_preview_session_stop_playback(&player->Session());
     }
     int marcus_sound_preview_playing(const MarcusPlayer *player)
     {
@@ -3480,7 +3570,7 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             if (!bounds)
                 return false;
-            if (marcus_render_object_bounds(&player->preview.NativeSession(), index, bounds))
+            if (marcus_render_object_bounds(&player->Session(), index, bounds))
                 return true;
             error.code = MM::ErrorCode::invalid_argument;
             error.message = "Select a scene object before reading its bounds.";
@@ -3496,7 +3586,7 @@ extern "C"
     void marcus_stop(MarcusPlayer *player)
     {
         if (player)
-            marcus_playback_stop(&player->preview.NativeSession());
+            marcus_playback_stop(&player->Session());
     }
     int marcus_audio_stats(MarcusPlayer *player, MarcusAudioStats *stats)
     {
@@ -3514,7 +3604,7 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             SoundSheetHost host{*player, error, {}};
             const auto services = PlaybackRateServices(host);
-            const int status = marcus_playback_set_rate(&player->preview.NativeSession(), &player->soundSheet,
+            const int status = marcus_playback_set_rate(&player->Session(), &player->soundSheet,
                                                        &player->rateSettings, {rate, modifier}, &services);
             if (host.failure)
                 std::rethrow_exception(host.failure);
@@ -3543,14 +3633,14 @@ extern "C"
     {
         if (player)
         {
-            marcus_view_reset(&player->preview.NativeSession(), &player->inspection_lens);
+            marcus_view_reset(&player->Session(), &player->inspection_lens);
             player->asmResetOrbit = true;
         }
     }
     int marcus_set_orbit_target(MarcusPlayer *player, int object)
     {
         return Guard(player, [&](MM::Error &error) {
-            const int result = marcus_view_set_orbit_target(&player->preview.NativeSession(), &player->inspection_lens,
+            const int result = marcus_view_set_orbit_target(&player->Session(), &player->inspection_lens,
                                                             player->objects.size(), object, &player->orbit_object);
             if (result < 0)
             {
@@ -3565,7 +3655,7 @@ extern "C"
     int marcus_match_camera(MarcusPlayer *player, int width, int height, MarcusCamera *camera)
     {
         return Guard(player, [&](MM::Error &error) {
-            const int status = marcus_view_match_camera(&player->preview.NativeSession(), width, height,
+            const int status = marcus_view_match_camera(&player->Session(), width, height,
                                                         &player->inspection_lens, camera);
             if (status == MARCUS_MATCH_UNAVAILABLE)
             {
@@ -3579,7 +3669,7 @@ extern "C"
     {
         return Guard(player, [&](MM::Error &error) {
             const MarcusOrbitView orbit{player->frame.image.width, player->frame.image.height, yaw, pitch, zoom};
-            const int status = marcus_view_pan_orbit(&player->preview.NativeSession(), &orbit,
+            const int status = marcus_view_pan_orbit(&player->Session(), &orbit,
                 player->renderOptions.orthographic, &player->inspection_lens, right, up);
             if (status != MM_PREVIEW_CAMERA_OK)
             {
@@ -3609,7 +3699,7 @@ extern "C"
         if (!player && object_index)
             *object_index = -1;
         return Guard(player, [&](MM::Error &error) {
-            auto &session = player->preview.NativeSession();
+            auto &session = player->Session();
             MarcusFramePickGeometry geometry{&session, &MM::Preview::ActorDiagnostics()};
             const MarcusFramePickHost services{&geometry, marcus_frame_pick_geometry, player->playback.CaptionFonts()};
             MarcusFramePickStatus status;

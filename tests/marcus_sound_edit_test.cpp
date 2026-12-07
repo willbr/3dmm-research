@@ -3,6 +3,7 @@
 #include "playback.h"
 #include "storyboard.h"
 #include "sound_recording.h"
+#include "mm/preview.h"
 #include "mm/preview_scene_sound.h"
 #include "mm/sound_resource.h"
 #include <SDL3/SDL.h>
@@ -26,7 +27,8 @@ void Require(bool ok, const char *message, MarcusPlayer *p = nullptr)
 void AuditionDiagnostics()
 {
     MM::Preview preview;
-    MarcusPlayback playback(preview);
+    auto session = &preview.NativeSession();
+    MarcusPlayback playback(session);
     MMPreviewCue cue{};
     cue.type = MM_SOUND_TYPE;
     cue.volume = 65536;

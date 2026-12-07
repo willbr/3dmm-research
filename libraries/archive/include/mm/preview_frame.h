@@ -34,7 +34,7 @@ struct MMCaptionFonts;
 struct MMTag;
 struct MMPreviewPlaybackAudio;
 
-/* Supply BRender startup, shutdown, shade loading and actor disposal.
+/* Supply BRender startup, shutdown, shade loading, actor binding and disposal.
  * A zeroed archive provider uses stored UTF-8 files and native C caches. */
 void mm_preview_frame_session_services(struct MMPreviewSessionServices *);
 /* Own a fresh Preview session backed by UTF-8 files. An empty movie path

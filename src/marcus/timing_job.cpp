@@ -22,14 +22,14 @@ struct MarcusTimingJob::Impl
     std::unique_ptr<MarcusTimingWorker, decltype(&marcus_timing_worker_close)> worker{nullptr, marcus_timing_worker_close};
 
     Impl(std::shared_ptr<const MarcusMovieFile> file, std::shared_ptr<const MarcusContent> content, std::string resources,
-         const MM::Preview &preview, const MMMovieSourceIds &ids, const MMMovieSceneOrder &baseOrder,
+         const MMPreviewSession &session, const MMMovieSourceIds &ids, const MMMovieSceneOrder &baseOrder,
          std::shared_ptr<const MarcusLiveEdits> edits, std::shared_ptr<const MarcusEditedRanges> ranges,
          int rate, int modifier)
         : movie(std::move(file)), content(std::move(content)), edits(std::move(edits)), ranges(std::move(ranges)),
           resources(std::move(resources)), input(movie ? this->content->movie.u8string() : std::string{}),
           fonts(movie ? movie->fontDirectory.u8string() : std::string{})
     {
-        mounts.Capture(preview, ids);
+        mounts.Capture(session, ids);
         const auto scene = this->edits->WorkerScene(baseOrder, this->ranges.get());
         const MarcusTimingInput job{input.c_str(), this->resources.c_str(), fonts.c_str(), rate, modifier};
         const MarcusTimingFiles files{this, Reserve, Discard};
@@ -83,10 +83,10 @@ struct MarcusTimingJob::Impl
 };
 
 MarcusTimingJob::MarcusTimingJob(std::shared_ptr<const MarcusMovieFile> movie, std::shared_ptr<const MarcusContent> content,
-                                 std::string resources, const MM::Preview &preview, const MMMovieSourceIds &ids,
+                                 std::string resources, const MMPreviewSession &session, const MMMovieSourceIds &ids,
                                  const MMMovieSceneOrder &baseOrder, std::shared_ptr<const MarcusLiveEdits> edits,
                                  std::shared_ptr<const MarcusEditedRanges> ranges, int rate, int modifier)
-    : impl(std::make_unique<Impl>(std::move(movie), std::move(content), std::move(resources), preview, ids, baseOrder,
+    : impl(std::make_unique<Impl>(std::move(movie), std::move(content), std::move(resources), session, ids, baseOrder,
                                   std::move(edits), std::move(ranges), rate, modifier))
 {
 }

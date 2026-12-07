@@ -30,7 +30,6 @@ void marcus_preview_mounts_dispose(MarcusPreviewMountSnapshot *);
 #ifdef __cplusplus
 }
 #include "live_edits.h"
-#include "mm/preview.h"
 
 class MarcusPreviewMounts
 {
@@ -42,10 +41,10 @@ class MarcusPreviewMounts
     MarcusPreviewMounts &operator=(const MarcusPreviewMounts &) = delete;
     ~MarcusPreviewMounts() { marcus_preview_mounts_dispose(&snapshot); }
 
-    void Capture(const MM::Preview &preview, const MMMovieSourceIds &ids)
+    void Capture(const MMPreviewSession &session, const MMMovieSourceIds &ids)
     {
         using FileLease = std::shared_ptr<MarcusMovieFile>;
-        if (!marcus_preview_mounts_capture(&snapshot, &preview.NativeSession(), &ids,
+        if (!marcus_preview_mounts_capture(&snapshot, &session, &ids,
             [](const void *file) noexcept -> void * { return new (std::nothrow) FileLease(MarcusEditFile::File(file)); },
             [](void *lease) noexcept { delete static_cast<FileLease *>(lease); }))
             throw std::bad_alloc();

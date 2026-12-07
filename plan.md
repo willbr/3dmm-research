@@ -4091,8 +4091,13 @@ Marcus reads the selected scene and live sound cue titles directly from the
 C session. Carried cues resolve local sound links in the originating scene.
 The C sound sheet uses the live actor names and preserves the archive's
 display bytes for named sounds.
-Next, route Marcus resource-only opens and content mounts directly through
-the C session while retaining the host's archive and file leases.
+Marcus now owns its Preview session directly through the C frame library.
+Resource-only opens, content mounts, movie replacement, reload, and base
+restore use the C session's transactions. The staged document borrows the
+candidate during admission. The host retains archive leases for timing and
+rendering snapshots.
+Next, separate the diagnostics and rasterizer bindings Marcus uses from
+the C++ Preview facade so the player can link without that facade.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

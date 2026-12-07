@@ -9,7 +9,7 @@ struct MarcusLiveEdits;
 struct MarcusEditedRanges;
 struct MMMovieSourceIds;
 struct MMMovieSceneOrder;
-namespace MM { class Preview; }
+struct MMPreviewSession;
 
 // Process management and host-only timing import run on this thread. All engine
 // work belongs to the isolated helper, never a second in-process Preview.
@@ -20,7 +20,7 @@ class MarcusTimingJob
 
   public:
     MarcusTimingJob(std::shared_ptr<const MarcusMovieFile>, std::shared_ptr<const MarcusContent>, std::string resources,
-                    const MM::Preview &, const MMMovieSourceIds &, const MMMovieSceneOrder &,
+                    const MMPreviewSession &, const MMMovieSourceIds &, const MMMovieSceneOrder &,
                     std::shared_ptr<const MarcusLiveEdits>, std::shared_ptr<const MarcusEditedRanges>, int rate, int modifier);
     ~MarcusTimingJob();
     // Completion transfers the native schedule. Failure is terminal.

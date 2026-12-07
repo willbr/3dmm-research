@@ -37478,3 +37478,31 @@ with narrow and wide paths, and Linux x64. The rebuilt x86 C
 frame check reproduced 19 native movies byte for byte. The rebuilt SDL
 Studio passed nine V3dmm workflow checks and reproduced six VMM files
 byte for byte. Marcus rebuilt and relaunched.
+
+## C89 Marcus session ownership and movie opening (7 December 2026)
+
+The direct C session passed missing-resource, retry, and renderer ownership
+checks. A failed reload preserved the selected scene, frame, document revision,
+and undo history. An ordinary reload, undo, and opening a movie through a
+UTF-8 path succeeded. Closing the first player let a second player acquire
+the renderer and open its resources.
+
+The insertion, sound editing, and storyboard fixtures reproduced all 22
+native movies byte for byte. Six VMM exports with generated package names
+reopened with the same scene ranges and first-frame pixels at all ten scene
+positions. The three sound VMM exports also matched after aligning generated
+package names and chunk IDs.
+
+Suite `20261207T202946Z-cd3b529e` completed 48 runs, with 16 fresh Marcus
+captures and 32 retained retail and SDL Studio captures. It reproduced all
+251 seek images per host, eight Marcus frame and presentation sequences,
+both audible Marcus PCM captures after trimming edge silence, and all 144
+retail verdicts from `20261207T201658Z-82c99b6f`. The suite retained 45
+different and 40 inconclusive component comparisons.
+
+All 62 selected x64 checks and 30 C89 syntax checks passed. The C frame
+binding also passed strict C89 for Windows x86, Windows x64 with narrow
+and wide paths, and Linux x64. The rebuilt x86 worker and standalone frame
+check passed, reproducing 19 native movies byte for byte. SDL Studio's V3dmm
+workflow passed nine checks and reproduced six VMM files byte for byte.
+Marcus rebuilt and relaunched.

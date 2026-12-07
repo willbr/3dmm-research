@@ -215,7 +215,7 @@ void PreviewMountSnapshot(const char *resources, const char *contentDirectory)
     CHECK(mm_movie_source_ids_add(&sources, 42, editFile.get()) == MM_MOVIE_SOURCE_ID_ADDED);
     editFile.release();
     auto snapshot = std::make_unique<MarcusPreviewMounts>();
-    snapshot->Capture(preview, sources);
+    snapshot->Capture(preview.NativeSession(), sources);
     CHECK(preview.OpenEmpty(resources, error) && !preview.NativeSession().mount_count);
     mm_movie_source_ids_clear(&sources, MarcusEditFile::Services()->release);
     const std::weak_ptr<MarcusMovieFile> lifetime = file;
@@ -488,7 +488,7 @@ void FailedTiming()
     MMMovieSceneOrder order;
     const MMMovieSceneSlot scene{{0, 1, 1, 0}, 0};
     CHECK(mm_movie_scene_order_init(&order, nullptr) && mm_movie_scene_order_append(&order, &scene));
-    MarcusTimingJob job({}, {}, "missing-timing-resources.chk", preview, sources, order,
+    MarcusTimingJob job({}, {}, "missing-timing-resources.chk", preview.NativeSession(), sources, order,
                         std::make_shared<MarcusLiveEdits>(), std::make_shared<MarcusEditedRanges>(), 0, 0);
     mm_movie_scene_order_dispose(&order);
     TimingFailure(job);
@@ -514,7 +514,7 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     auto ranges = std::make_shared<MarcusEditedRanges>();
     const MMMovieSceneRange edit{scene.number, scene.first_frame, scene.last_frame + 1};
     CHECK(mm_movie_range_journal_set(ranges.get(), &edit));
-    MarcusTimingJob job(input, std::make_shared<MarcusContent>(input, content), resources, preview, sources, order,
+    MarcusTimingJob job(input, std::make_shared<MarcusContent>(input, content), resources, preview.NativeSession(), sources, order,
                         std::make_shared<MarcusLiveEdits>(), ranges, 0, 0);
     mm_movie_scene_order_dispose(&order);
     ranges.reset();

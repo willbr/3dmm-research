@@ -37,6 +37,15 @@
  * per-open service context used to stage them. */
 static char preview_runtime_owner;
 
+static void file_actor_rendering(MMPreviewLive *live);
+
+static int prepare_candidate(void *context, MMPreviewSession *session)
+{
+    (void)context;
+    file_actor_rendering(&session->live);
+    return 1;
+}
+
 static int runtime_begin(void *context)
 {
     (void)context;
@@ -51,6 +60,7 @@ static void runtime_end(void *context)
 
 void mm_preview_frame_session_services(MMPreviewSessionServices *services)
 {
+    services->prepare_candidate = prepare_candidate;
     services->runtime_begin = runtime_begin;
     services->shade_stage = mm_brender_preview_shade_stage;
     services->shade_finish = mm_brender_preview_shade_finish;

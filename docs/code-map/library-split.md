@@ -2426,9 +2426,12 @@ scratch storage, stages light overrides and manages the optional triangle sink.
 `MM::PreviewFrame` links through the C BRender geometry and archive libraries.
 It also supplies background selection and starts and stops the BRender runtime
 for the session host. A cache-enabled UTF-8 opener mounts stored archives in a
-C session. Preview and the standalone C consumer use the same background and
-frame entry points.
-The C++ facade supplies diagnostics and rasterizer callbacks. Marcus's ordinary
+C session. Marcus owns that session directly for resource-only opens, content
+mounts, movie replacement, reload, and base restore. It lends the C candidate
+to the staged document during admission and retains the host file leases for
+worker snapshots. Archive Preview and the standalone C consumer use the same
+background and frame entry points.
+Marcus reuses the facade's diagnostics and rasterizer callbacks. Its ordinary
 frame, camera thumbnails and x86 worker use the frame binding's C-owned RGBA,
 depth and optional index planes. Caption composition and movie transitions use
 those planes in place. Supersampling reduces the frame in place and drops the

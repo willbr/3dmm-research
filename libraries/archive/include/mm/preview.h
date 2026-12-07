@@ -35,6 +35,7 @@ struct MMPreviewSession;
 struct MMPreviewSessionPresentationHost;
 struct MMPreviewAdmission;
 struct MMPreviewFrameActorDiagnostics;
+struct MMChunkEntry;
 struct MMPreviewFrameTimeline;
 struct MMMovieSceneOrder;
 struct MMMovieRangeJournal;
@@ -333,6 +334,7 @@ class Preview
     bool PickFrame(const MMPreviewProjection &, bool authored, std::uint32_t width, std::uint32_t height,
                    int x, int y, int &object, float &distance, Error &, bool outputResolution);
     static const MMPreviewFrameActorDiagnostics &ActorDiagnostics();
+    static bool CheckSessionResult(int status, const MMChunkEntry *failed, Error &, bool content = false);
     static bool CheckActorMove(int result, bool absolute, Error &);
     static bool CheckActorShapeRead(int result, Error &);
     static bool CheckActorShapeEdit(int result, Error &);
@@ -468,6 +470,7 @@ class Preview
     // Evaluate a private track copy; leaves live frame, pose and sounds unchanged.
     bool ReadAnimationTimeline(int object, PreviewAnimationTimeline &timeline, Error &error);
     int ReadAnimationRows(int object, MMPreviewFrameTimeline *&timeline, Error &error);
+    static int ReadAnimationRows(MMPreviewSession &, int object, MMPreviewFrameTimeline *&timeline, Error &);
     bool ReadPresentation(PreviewPresentation &presentation, Error &error);
     bool ReadPresentation(Id scene, PreviewPresentation &presentation, Error &error);
     bool ReadPresentation(const PreviewPresentationOutput &output, Error &error);
@@ -523,6 +526,7 @@ class Preview
     bool ReadSoundCue(const MMPreviewCue &cue, PreviewAudio &audio, Error &error);
     // Pass a zeroed or previously used owner and dispose it after use.
     bool ReportSoundCueFailure(int status, Id sound, Error &error) const;
+    static bool ReportSoundCueFailure(const MMPreviewSession &, int status, Id sound, Error &);
     // Resolve stored indexed caption colours against the active movie palette.
     std::uint32_t PresentationColour(std::uint32_t colour) const;
     bool CopyPresentationPalette(unsigned char bgrx[1024]) const;

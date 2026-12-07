@@ -210,7 +210,6 @@ struct Preview::Impl
             PublishInfo();
         return result;
     }
-    std::string MissingResource(const char *fallback = "") const;
     void ClearAsset(bool preserveFraming = false)
     {
         mm_preview_frame_clear_asset(&session, preserveFraming);
@@ -679,8 +678,12 @@ bool Preview::UseTextPreviewMaterial(Error &error)
 }
 int Preview::ReadAnimationRows(int object, MMPreviewFrameTimeline *&timeline, Error &error)
 {
+    return ReadAnimationRows(_impl->session, object, timeline, error);
+}
+int Preview::ReadAnimationRows(MMPreviewSession &session, int object, MMPreviewFrameTimeline *&timeline, Error &error)
+{
     error = {};
-    const int status = mm_preview_frame_timeline_read(&_impl->session, object, sizeof(achar), &timeline,
+    const int status = mm_preview_frame_timeline_read(&session, object, sizeof(achar), &timeline,
                                                        EngineActorTimeline::Diagnostic);
     if (status == MM_PREVIEW_FRAME_TIMELINE_NO_OBJECT)
         Fail(error, ErrorCode::invalid_argument, "Select a scene object before reading animation events.");
@@ -1244,12 +1247,16 @@ bool Preview::ReadSoundCueCore(const MMPreviewCue &cue, const MMPreviewAudioServ
 }
 bool Preview::ReportSoundCueFailure(int status, Id sound, Error &error) const
 {
+    return ReportSoundCueFailure(_impl->session, status, sound, error);
+}
+bool Preview::ReportSoundCueFailure(const MMPreviewSession &session, int status, Id sound, Error &error)
+{
     if (status == -1)
         return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to decode movie audio.");
     if (status == MM_PREVIEW_SOUND_NOT_READY)
         return Fail(error, ErrorCode::invalid_argument, "Select a scene before reading its sounds.");
     if (status == MM_PREVIEW_SOUND_MISSING)
-        return Fail(error, ErrorCode::decode_failed, _impl->MissingResource().c_str());
+        return Fail(error, ErrorCode::decode_failed, MissingFrameResource(session, "").c_str());
     return Fail(error, ErrorCode::decode_failed, ("Cannot decode sound " + Identity(sound) + ".").c_str());
 }
 bool Preview::Open(const std::string &archivePath, const std::string &resourcesPath, Error &error)
