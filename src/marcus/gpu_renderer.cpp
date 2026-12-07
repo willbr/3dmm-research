@@ -1,4 +1,5 @@
 #include "gpu_renderer.h"
+#include "mm/preview_diagnostics.h"
 #include "zb_capture.h"
 #include "gpu_shaders.h"
 #include "legacy_scan.h"
@@ -93,7 +94,7 @@ class Renderer final : public MM::PreviewRasterizer
     using MapKey = std::tuple<const unsigned char *, int, int, int>;
     std::map<MapKey, Uint32> maps;
     MarcusRenderOptions options = {};
-    MM::PreviewProjection projection;
+    MMPreviewProjection projection{};
     Uint32 palette[256] = {};
     bool opaqueBackground = false;
     std::vector<unsigned char> rgba;
@@ -149,13 +150,27 @@ class Renderer final : public MM::PreviewRasterizer
 
   public:
     void Configure(const MarcusRenderOptions &value) { options = value; }
-    void Frame(const MM::PreviewProjection &value, const unsigned char *colours, bool opaque) override
+    void NativeFrame(const MMPreviewProjection &value, const unsigned char *colours, bool opaque)
     {
         projection = value;
         opaqueBackground = opaque;
         for (unsigned i = 0; i < 256; ++i)
             palette[i] = Uint32(colours[i*4]) | (Uint32(colours[i*4+1]) << 8) |
                          (Uint32(colours[i*4+2]) << 16) | 0xff000000u;
+    }
+    void Frame(const MM::PreviewProjection &value, const unsigned char *colours, bool opaque) override
+    {
+        MMPreviewProjection native{};
+        native.valid = value.valid;
+        native.orthographic = value.orthographic;
+        std::memcpy(native.transform, value.transform, sizeof(native.transform));
+        native.vertical_fov = value.verticalFov;
+        native.aspect = value.aspect;
+        native.near_clip = value.nearClip;
+        native.far_clip = value.farClip;
+        native.display_depth = value.displayDepth;
+        native.ortho_height = value.orthoHeight;
+        NativeFrame(native, colours, opaque);
     }
     const unsigned char *RGBA() const override { return rgba.empty() ? nullptr : rgba.data(); }
     explicit Renderer(bool value) : compute(value)
@@ -404,10 +419,10 @@ class Renderer final : public MM::PreviewRasterizer
         SDL_EndGPUCopyPass(copy);
         Parameters parameters{width, height, (width + 15) / 16, 0,
             Uint32(options.display_mode), Uint32(options.wire_overlay), Uint32(options.texture_filter), paletteOffset,
-            projection.nearClip, projection.farClip,
-            std::tan(projection.verticalFov * .00872664626f) * projection.aspect,
-            std::tan(projection.verticalFov * .00872664626f),
-            Uint32(projection.orthographic), Uint32(opaqueBackground), projection.orthoHeight,
+            projection.near_clip, projection.far_clip,
+            std::tan(projection.vertical_fov * .00872664626f) * projection.aspect,
+            std::tan(projection.vertical_fov * .00872664626f),
+            Uint32(projection.orthographic), Uint32(opaqueBackground), projection.ortho_height,
             float(1 << options.antialias) * .7f};
         SDL_GPUBuffer *storage[] = {triangleBuffer, texelBuffer, thirdBuffer};
         if (compute)
@@ -539,4 +554,69 @@ std::unique_ptr<MM::PreviewRasterizer> MarcusCreateGPURenderer(bool compute, MM:
 void MarcusConfigureGPURenderer(MM::PreviewRasterizer *renderer, const MarcusRenderOptions &options)
 {
     static_cast<Renderer *>(renderer)->Configure(options);
+}
+
+MMPreviewFrameHost MarcusRasterHost::Services()
+{
+    MMPreviewFrameHost services{};
+    services.context = this;
+    services.begin = [](void *context) {
+        static_cast<MarcusRasterHost *>(context)->error = {};
+        MM::PreviewDiagnostics::ActorDiagnostics().begin(nullptr);
+    };
+    services.healthy = [](void *context) -> int {
+        return !static_cast<MarcusRasterHost *>(context)->exception &&
+               MM::PreviewDiagnostics::ActorDiagnostics().healthy(nullptr);
+    };
+    if (renderer)
+    {
+        services.raster_begin = [](void *context, const MMPreviewProjection *projection,
+                                   const unsigned char *palette, int opaque, MMU32 width, MMU32 height) -> int {
+            auto &host = *static_cast<MarcusRasterHost *>(context);
+            try
+            {
+                static_cast<Renderer *>(host.renderer)->NativeFrame(*projection, palette, opaque != 0);
+                return host.renderer->Begin(width, height, host.error);
+            }
+            catch (...)
+            {
+                host.exception = std::current_exception();
+                return 0;
+            }
+        };
+        services.triangle = [](void *context, const BrRasterTriangle *triangle) {
+            auto &host = *static_cast<MarcusRasterHost *>(context);
+            if (!host.exception)
+                host.renderer->Triangle(*triangle);
+        };
+        services.raster_end = [](void *context, const MMPreviewBuffer *buffer) -> int {
+            auto &host = *static_cast<MarcusRasterHost *>(context);
+            try
+            {
+                return host.renderer->End(buffer->colour, buffer->colour_stride, buffer->depth,
+                                          buffer->depth_stride, host.error);
+            }
+            catch (...)
+            {
+                host.exception = std::current_exception();
+                return 0;
+            }
+        };
+        services.raster_rgba = [](void *context) -> const unsigned char * {
+            return static_cast<Renderer *>(static_cast<MarcusRasterHost *>(context)->renderer)->RGBA();
+        };
+    }
+    return services;
+}
+
+bool MarcusRasterHost::CheckResult(int status, bool background) const
+try
+{
+    if (exception)
+        std::rethrow_exception(exception);
+    return MM::PreviewDiagnostics::CheckRenderResult(status, background, error);
+}
+catch (const std::bad_alloc &)
+{
+    return MM::PreviewDiagnostics::CheckRenderResult(MM_PREVIEW_MEMORY, background, error);
 }

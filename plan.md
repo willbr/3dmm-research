@@ -4113,8 +4113,12 @@ Studio and Marcus share the C89 settings path, INI validation, and typed
 string lookup for expansion preferences. Studio's editable backend supplies
 locking, registry import, and writes. Marcus reads an independent file
 snapshot and no longer links the editable C++ settings backend.
-Next, isolate the native rasterizer and diagnostics from the C++ Preview
-host library used by Marcus.
+Marcus sends native frame projections directly to its GPU callbacks and
+links independently of the C++ Preview host. Preview status mapping and
+chunk diagnostics are shared C89. A host adapter publishes messages,
+exceptions and legacy assertions for existing C++ callers.
+Next, replace the legacy assertion and error-stack callbacks used by
+native Preview operations with a C diagnostics provider.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

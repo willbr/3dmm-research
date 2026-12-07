@@ -20,7 +20,6 @@
 #include "mm/preview_timeline.h"
 #include "mm/preview_objects.h"
 #include "mm/preview_pick.h"
-#include "mm/preview_raster_host.h"
 #include "mm/text_resource.h"
 #include "mm/text.h"
 #include "mm/vmm_dependencies.h"
@@ -974,7 +973,7 @@ struct FrameHost
 bool Render(MarcusPlayer *player, const MMPreviewView &view, MarcusImage *image, MM::Error &error)
 {
     FrameHost host{*player, error, player->rasterizers[player->renderer].get(), {}};
-    MM::PreviewRasterHost raster{host.rasterizer, &error, {}};
+    MarcusRasterHost raster{host.rasterizer, error, {}};
     const auto rasterServices = raster.Services();
     const MarcusFrameRender render{&player->Session(), &player->frame, &player->renderOptions,
         &player->captionTarget, player->renderer, player->document};
@@ -2196,7 +2195,7 @@ bool MarcusRenderLocalWorld(MarcusPlayer *player, const MMPreviewView &view,
     if (!player)
         return false;
     auto &session = player->Session();
-    MM::PreviewRasterHost raster{nullptr, &error, {}};
+    MarcusRasterHost raster{nullptr, error, {}};
     const auto services = raster.Services();
     const int result = marcus_render_local_frame(&session, &view, &frame, 0, &services);
     return raster.CheckResult(result, session.live.assets.background != nullptr);

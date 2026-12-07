@@ -1277,6 +1277,7 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
         "${PROJECT_SOURCE_DIR}/bren/background_renderer.c"
         "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_draft.c"
         "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_frame.c"
+        "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_issue.c"
         "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_timeline.c"
         "${PROJECT_SOURCE_DIR}/tests/preview_frame_c_test.c")
   add_test(NAME kauai-movie-sound-c89-syntax
@@ -1485,18 +1486,22 @@ target_compile_features(mm-archive PUBLIC cxx_std_14)
 target_include_directories(mm-archive PRIVATE "${PROJECT_SOURCE_DIR}/inc")
 target_link_libraries(mm-archive PRIVATE kauai-core mm-engine-c89 mm-native-archive-file mm-legacy-diagnostics)
 add_library(mm-preview-frame STATIC EXCLUDE_FROM_ALL
-  libraries/archive/src/preview_frame.c libraries/archive/src/preview_draft.c libraries/archive/src/preview_timeline.c)
+  libraries/archive/src/preview_frame.c libraries/archive/src/preview_draft.c
+  libraries/archive/src/preview_issue.c libraries/archive/src/preview_timeline.c)
 add_library(MM::PreviewFrame ALIAS mm-preview-frame)
 set_target_properties(mm-preview-frame PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-preview-frame PUBLIC "${PROJECT_SOURCE_DIR}/libraries/archive/include")
 target_link_libraries(mm-preview-frame PUBLIC mm-engine-c89 PRIVATE mm-movie-content mm-native-archive-file mm-brender-resources BRender::Libraries)
-add_library(mm-preview-host STATIC EXCLUDE_FROM_ALL
-  libraries/archive/src/preview_diagnostics.cpp libraries/archive/src/preview_raster_host.cpp)
+add_library(mm-preview-diagnostics STATIC EXCLUDE_FROM_ALL libraries/archive/src/preview_diagnostics.cpp)
+target_include_directories(mm-preview-diagnostics PRIVATE "${PROJECT_SOURCE_DIR}/inc" "${PROJECT_SOURCE_DIR}/src/engine")
+target_compile_features(mm-preview-diagnostics PRIVATE cxx_std_14)
+target_link_libraries(mm-preview-diagnostics PUBLIC MM::PreviewFrame PRIVATE kauai-core mm-legacy-diagnostics)
+add_library(mm-preview-host STATIC EXCLUDE_FROM_ALL libraries/archive/src/preview_raster_host.cpp)
 add_library(MM::PreviewHost ALIAS mm-preview-host)
 target_include_directories(mm-preview-host PUBLIC "${PROJECT_SOURCE_DIR}/libraries/archive/include"
   PRIVATE "${PROJECT_SOURCE_DIR}/inc" "${PROJECT_SOURCE_DIR}/src/engine")
 target_compile_features(mm-preview-host PUBLIC cxx_std_14)
-target_link_libraries(mm-preview-host PRIVATE mm-engine-c89 kauai-core mm-legacy-diagnostics)
+target_link_libraries(mm-preview-host PUBLIC mm-preview-diagnostics)
 add_library(mm-preview STATIC EXCLUDE_FROM_ALL
   libraries/archive/src/preview.cpp libraries/archive/src/preview_archive.cpp
   libraries/archive/src/preview_presentation.cpp)

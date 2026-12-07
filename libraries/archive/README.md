@@ -17,11 +17,11 @@ The separate `MM::Preview` target provides headless asset rendering through
 `<mm/preview.h>`. Linking the archive API alone does not initialize or link
 the preview adapter into a consumer.
 
-Hosts that own a C session link `MM::PreviewFrame` and include
-`<mm/preview_frame.h>`. The optional `MM::PreviewHost` target supplies C++
-diagnostics and rasterizer callbacks through `<mm/preview_diagnostics.h>`
-and `<mm/preview_raster_host.h>`. Marcus and the Preview facade share those
-bindings.
+Hosts that own a C session link `MM::PreviewFrame` for rendering and status
+diagnostics through `<mm/preview_frame.h>` and `<mm/preview_issue.h>`. The
+diagnostics adapter translates those outcomes for existing C++ callers.
+Marcus supplies GPU callbacks directly to the C frame API. The C++ Preview
+facade uses `MM::PreviewHost` to adapt its public rasterizer interface.
 
 `<mm/archive_types.h>` supplies the shared C++ ID and error records. The
 Archive API and Preview diagnostics both use the C chunk metadata formatter

@@ -7,6 +7,7 @@
 #include "mm/model_resource.h"
 #include "mm/preview_actor.h"
 #include "mm/preview_frame.h"
+#include "mm/preview_issue.h"
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
 #include "mm/scene_data.h"
@@ -46,6 +47,40 @@ static int report(void *context, int code, const MMChunkEntry *entry)
     (void)entry;
     fprintf(stderr, "Preview session error %d\n", code);
     return 1;
+}
+
+static int issue_results(void)
+{
+    MMPreviewSession session = {0};
+    MMPreviewIssue issue = {0};
+    MMChunkEntry entry = {0};
+    int result = 0;
+
+    session.has_missing_resource = 1;
+    session.missing_resource.sid = -5;
+    session.missing_resource.type = MM_TMPL;
+    session.missing_resource.number = 17;
+    CHECK(!mm_preview_issue_actor_membership_result(&session, 0, &issue));
+    CHECK(issue.code == MM_PREVIEW_ISSUE_DECODE_FAILED &&
+          !strcmp(issue.message, "Missing source -5: TMPL / 00000011. Add the content archive for this source."));
+
+    memset(&issue, 0, sizeof(issue));
+    issue.existing_error = 1;
+    CHECK(!mm_preview_issue_camera_edit_result(&session, MM_PREVIEW_LIVE_CAMERA, &issue));
+    CHECK(!issue.clear_error && issue.code == MM_PREVIEW_ISSUE_NONE && !issue.message);
+    session.live.status.ready = 1;
+    CHECK(!mm_preview_issue_frame_evaluation(&session, MM_PREVIEW_LIVE_MEMORY, &issue));
+    CHECK(!session.live.status.ready && issue.code == MM_PREVIEW_ISSUE_OUT_OF_MEMORY);
+
+    memset(&issue, 0, sizeof(issue));
+    entry.type = MM_TMPL;
+    entry.number = 17;
+    CHECK(!mm_preview_issue_session_result(MM_PREVIEW_SESSION_BUDGET_LIMIT, &entry, 0, &issue));
+    CHECK(issue.code == MM_PREVIEW_ISSUE_RESOURCE_LIMIT && issue.has_chunk &&
+          issue.type == entry.type && issue.number == entry.number);
+    result = 1;
+done:
+    return result;
 }
 
 static int prepare_movie(PreviewHost *host, const char *path)
@@ -2465,6 +2500,7 @@ int main(int argc, char **argv)
 
     if (argc < 6 || argc > 23 || argc == 16 || argc == 18)
         return 2;
+    CHECK(issue_results());
     CHECK(counted_archive_path(argv[5]));
     CHECK(owned_file_session(argv[5], argv[1], argv[2], argv[3]));
     CHECK(owned_file_asset(argv[3], argv[1]));

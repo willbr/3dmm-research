@@ -37635,3 +37635,33 @@ Seven selected x64 runtime checks, both x86 settings and content checks,
 and all 30 C89 syntax checks passed. The changed C sources also passed
 strict C89 on Windows x86, Windows x64 with both path widths and a release
 profile, and Linux x64. Marcus rebuilt and relaunched.
+
+## C89 Preview diagnostics and Marcus rasterizer binding (7 December 2026)
+
+The C Preview frame library now maps session, edit, playback, and render
+statuses to diagnostic results. C++ callers publish these through a shared
+host adapter. The C fixture checks signed missing-source labels, retention
+of an earlier camera error, frame invalidation on allocation failure, and
+chunk identity on an archive budget failure. A differential probe across
+all 25 status functions reproduced 42,240 outcomes, including exception
+categories, error text, chunk identity, and the frame readiness flag.
+
+Marcus passes native projections directly to its GPU callbacks. Link
+queries confirmed that the x64 app and helpers, and the x86 helpers and
+ASM worker, use the C frame library and diagnostics adapter independently
+of the legacy C++ rasterizer host. The renderer integration checks
+exercised both compute and graphics. Before-and-after captures of 18 scene
+positions matched byte for byte in software, compute, SDL GPU, and ASM,
+for 72 identical images. Both capture builds used the same rebuilt x86
+worker for the ASM comparison. Six saved VMM projects reproduced their
+scene ranges and first-frame images.
+
+Suite `20261207T214419Z-17de0685` completed all 48 runs. Compared with
+`20261207T212839Z-277dfc77`, all 251 seek images per host, eight Marcus
+frame and presentation sequences, and 144 retail verdicts matched. Both
+audible Marcus PCM captures matched after trimming edge silence. The suite
+retained 45 different and 40 inconclusive component comparisons.
+
+All 26 selected runtime checks and 30 C89 syntax checks passed. The new
+C diagnostic source passed strict C89 on Windows x86, Windows x64,
+and Linux x64. Marcus rebuilt and relaunched.

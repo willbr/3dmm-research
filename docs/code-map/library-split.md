@@ -2994,6 +2994,15 @@ It binds the actor renderer, builds or reuses the action clip bounds,
 and restores the live body after rendering. The C++ adapter lends the
 pixel buffers and optional rasterizer and publishes the resulting image.
 
+`mm/preview_issue.h` maps native session, edit, playback, and render
+statuses to diagnostic codes, messages, and chunk identities. The C++
+diagnostics adapter publishes these results through the existing error,
+exception, and assertion interfaces. Marcus supplies its GPU callbacks
+directly to the C frame library and passes the native camera projection
+through to the device. The legacy Preview rasterizer interface uses its
+own C++ adapter. Marcus's runtime links only the native frame library
+and diagnostics adapter from this part of Preview.
+
 The C frame library applies relative actor movements, authored-origin
 offsets and shape edits. It reads live shapes and actor track poses through
 the same renderer binding. Marcus and the ASM worker apply offsets and
