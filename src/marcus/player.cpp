@@ -727,6 +727,12 @@ struct SoundSheetHost
         return {&movie.preview.NativeSession(), movie.SceneOrder(), &ranges, staged};
     }
 
+    MarcusPlaybackTimeView TimeView() const
+    {
+        return {&movie.preview.NativeSession(), movie.SceneOrder(), movie.frameRanges.get(), movie.sceneInfo.size(),
+                &movie.preview.Info().currentFrame};
+    }
+
     static int Extend(void *p, MMMovieSoundSchedule *staged, const MMMovieSceneOrder *order,
                       const MMMovieRangeJournal *ranges, size_t count)
     {
@@ -1228,6 +1234,14 @@ int SelectScene(MarcusPlayer *player, int index, bool preserveFraming, bool pres
         return SceneCursorHost{*player, error, {}}.Select(index, flags);
     });
 }
+
+MarcusPlaybackTimeHost PlaybackTimeServices(SoundSheetHost &host)
+{
+    return {&host, SoundSheetHost::Extend,
+        [](void *p, MMI32 scene) { return SelectScene(&static_cast<SoundSheetHost *>(p)->movie, scene, true); },
+        [](void *p, MMI32 frame) { return marcus_seek(&static_cast<SoundSheetHost *>(p)->movie, frame); }};
+}
+
 struct MovieOpening
 {
     MarcusPlayer &live;
@@ -3392,47 +3406,36 @@ extern "C"
     }
     int marcus_movie_time(MarcusPlayer *player, MarcusMovieTime *time)
     {
-        if (time)
-            *time = {};
+        if (!player)
+            return marcus_playback_movie_time(nullptr, time, nullptr);
         return Guard(player, [&](MM::Error &error) {
-            if (!time || player->Selected() < 0 ||
-                !ReadSoundTimeline(player, static_cast<int>(player->sceneInfo.size()) - 1, error))
-                return false;
-            mm_movie_sound_schedule_movie_time(player->preview.SeekSchedule(), player->Selected(),
-                player->preview.Info().currentFrame, player->playback.FrameSeconds(), player->playback.Cursor().finished,
-                &time->duration_seconds, &time->position_seconds);
-            return true;
+            SoundSheetHost host{*player, error, {}, {}};
+            const auto view = host.TimeView();
+            const auto services = PlaybackTimeServices(host);
+            return host.Result(marcus_playback_movie_time(&view, time, &services));
         });
     }
     int marcus_scene_time(MarcusPlayer *player, int index, MarcusSceneTime *time)
     {
-        if (time)
-            *time = {};
+        if (!player)
+            return marcus_playback_scene_time(nullptr, index, time, nullptr);
         return Guard(player, [&](MM::Error &error) {
-            if (!time || player->Selected() < 0 || index < 0 ||
-                static_cast<std::size_t>(index) >= player->sceneInfo.size() || !ReadSoundTimeline(player, index, error))
-                return false;
-            mm_movie_sound_schedule_scene_time(player->preview.SeekSchedule(), index, &time->start_seconds, &time->end_seconds);
-            return true;
+            SoundSheetHost host{*player, error, {}, {}};
+            const auto view = host.TimeView();
+            const auto services = PlaybackTimeServices(host);
+            return host.Result(marcus_playback_scene_time(&view, index, time, &services));
         });
     }
     int marcus_seek_time(MarcusPlayer *player, double seconds)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (player->Selected() < 0 || !std::isfinite(seconds) ||
-                !ReadSoundTimeline(player, static_cast<int>(player->sceneInfo.size()) - 1, error))
-                return false;
-            MMMovieSoundPosition position;
-            if (!mm_movie_sound_schedule_locate(player->preview.SeekSchedule(), seconds, &position))
-                return false;
-            const auto index = static_cast<int>(position.scene);
-            if ((index != player->Selected() && !SelectScene(player, index, true)) || !marcus_seek(player, position.frame))
-            {
+            SoundSheetHost host{*player, error, {}, {}};
+            const auto view = host.TimeView();
+            const auto services = PlaybackTimeServices(host);
+            const int status = marcus_playback_seek_time(&view, seconds, &services);
+            if (status == MARCUS_PLAYBACK_TIME_SEEK_FAILED)
                 error.message = player->error;
-                return false;
-            }
-            player->playback.Cursor().finished = position.finished;
-            return true;
+            return host.Result(status);
         });
     }
     int marcus_sound_track(const MarcusPlayer *player, int index, MarcusSoundTrack *track)

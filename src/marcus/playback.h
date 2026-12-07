@@ -41,7 +41,6 @@ class MarcusPlayback
     MMPolledMovie &Cursor();
     // Elapsed presentation time within this frame, or a negative incoming
     // transition remainder. User click-wait time is excluded.
-    double FrameSeconds() const;
     void InvalidateMovieFrame();
     bool Composite(bool authored, MMPreviewImage &image, MM::Error &error,
                    const std::uint32_t *hiddenCaption = nullptr, bool editDraft = false);

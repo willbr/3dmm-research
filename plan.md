@@ -3928,8 +3928,12 @@ Marcus now accepts background timing results in C89. It checks the
 completed schedule against the live scene order and frame ranges, keeps
 only its valid prefix, and installs it when it covers more scenes than the
 live schedule. A completed schedule refreshes the selected sound sheet.
-Next, move Marcus movie and scene timing queries and time-based seek
-sequencing into C89.
+Marcus now answers movie duration, position and scene chapter queries in
+C89. Time-based seeks extend the live schedule, select the target scene and
+seek silently to its authored frame. The controller updates the finished
+flag after a successful seek.
+Next, move Marcus playback rate and compatibility modifier changes into
+C89, including timing worker invalidation and sound sheet refresh.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

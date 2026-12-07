@@ -201,10 +201,6 @@ MMPolledMovie &MarcusPlayback::Cursor()
 {
     return impl->preview.PlaybackState().cursor;
 }
-double MarcusPlayback::FrameSeconds() const
-{
-    return mm_polled_playback_frame_seconds(&impl->preview.PlaybackState().clock);
-}
 void MarcusPlayback::InvalidateMovieFrame()
 {
     mm_graphics_movie_frames_invalidate(&impl->preview.PlaybackState().frames);

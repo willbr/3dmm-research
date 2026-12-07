@@ -36490,3 +36490,24 @@ UTF-8 preview archive matched the previous build byte for byte. Three Marcus
 VMM exports matched after mapping generated names and chunk numbers. SDL's
 V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
 for byte.
+
+## C89 Marcus movie time queries and time-based seeks (7 December 2026)
+
+The headless timing probe reproduced five chapter ranges and 18 seeks byte
+for byte across the before and after builds. It covered all five scenes,
+positions during holds, extreme finite times, and a rate change. It verified
+that seeking to the end reports the full duration as the current position and
+that the wave and MIDI counters do not increase. The playback test also
+checks cleared outputs for unavailable movies and out-of-range chapters.
+
+Suite `20261207T124136Z-5aa72b5b` completed all 48 runs. All 251 Marcus seek
+canvases and 144 retail comparison verdicts matched the preceding suite.
+Both ports retained their existing mixed PCM differences from retail on the
+edited sound fixture.
+
+All 56 selected checks passed. The timing controller compiled in strict C89
+for Windows x86, Windows x64 and Linux x64. Marcus rebuilt and relaunched.
+All 22 saved native movies and the UTF-8 preview archive were byte-identical.
+Three Marcus VMM exports matched after mapping generated names and chunk
+numbers. SDL's V3dmm workflow passed all nine checks and reproduced six VMM
+bundles byte for byte.

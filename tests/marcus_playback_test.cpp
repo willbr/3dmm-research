@@ -2329,8 +2329,15 @@ int main(int argc, char **argv)
     // transitions and held frames without starting any audio voices.
     MarcusAudioStats beforeSeek, afterSeek;
     CHECK(marcus_audio_stats(player, &beforeSeek));
-    MarcusSceneTime chapter;
-    CHECK(!marcus_scene_time(player, -1, &chapter) && !marcus_scene_time(player, 5, &chapter));
+    MarcusMovieTime missingMovie{12, 7};
+    CHECK(!marcus_movie_time(nullptr, &missingMovie) && missingMovie.duration_seconds == 0 &&
+          missingMovie.position_seconds == 0);
+    MarcusSceneTime chapter{12, 7};
+    CHECK(!marcus_scene_time(nullptr, 0, &chapter) && chapter.start_seconds == 0 && chapter.end_seconds == 0);
+    chapter = {12, 7};
+    CHECK(!marcus_scene_time(player, -1, &chapter) && chapter.start_seconds == 0 && chapter.end_seconds == 0);
+    chapter = {12, 7};
+    CHECK(!marcus_scene_time(player, 5, &chapter) && chapter.start_seconds == 0 && chapter.end_seconds == 0);
     CHECK(!marcus_scene_time(player, 0, nullptr));
     double previousEnd = 0;
     for (int scene = 0; scene < 5; ++scene)

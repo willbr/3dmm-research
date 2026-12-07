@@ -2816,6 +2816,13 @@ prefix. It refreshes the selected sound sheet when the schedule is complete.
 The host keeps the worker and file leases alive until completion and
 reports diagnostics. A terminal failure prevents restart until a reset.
 
+The C89 movie time controller extends the live schedule through the requested
+chapter and reads the current position from the displayed frame and playback
+clock. It resolves time-based seeks through the same schedule, selects a new
+scene only when needed, and sets the finished flag after the silent seek
+succeeds. The native host extends timing and supplies the scene and frame
+operations that preserve inspection framing.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the
