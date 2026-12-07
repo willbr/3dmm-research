@@ -37255,3 +37255,35 @@ test passed as well. The changed C sources compiled in strict C89 for
 Windows x86, Windows x64 with narrow and wide native paths, and Linux
 x64. Marcus rebuilt and relaunched. The SDL V3dmm workflow passed all
 nine checks and reproduced six VMM bundles byte for byte.
+
+## C89 live scene admission and definition installation (7 December 2026)
+
+The Marcus trace matched authored scene switches, new scene and prop
+insertion, undo and reload. An unavailable retail background reported the
+same source and chunk, and the previous movie remained usable after the
+failed open. The C frame test checked the missing background diagnostic
+and rejection before admission for a scene outside the selected order.
+
+Suite `20261207T185617Z-0a295acc` completed all 48 runs, with 16 fresh Marcus
+captures and 32 reused retail and Studio captures. All 251 seek images per
+host, eight Marcus frame and presentation sequences, and all 144 retail
+verdicts matched the preceding build. There were 45 different and 40
+inconclusive component comparisons in both builds.
+
+Both players reopened the scene order and actor membership edits in
+`20261207T185825Z-d8de7a4a`. The scene order movie matched all 35 retail seek
+canvases. The membership movie matched the 60 retail frame positions and
+differed by 20 pixels across ten images. The retained Marcus frame sequence
+reference executable reproduced all 95 Marcus canvases in
+`20261207T190047Z-8f28a464`, including those pixel differences.
+
+All 62 selected x64 checks passed, including Vulkan raster parity and
+integration with the rebuilt x86 ASM worker. The standalone x86 frame check
+also passed. Both changed C sources compiled in strict C89 for Windows x86,
+Windows x64 with narrow and wide native paths, and Linux x64. Marcus
+rebuilt and relaunched.
+
+All 19 standalone x86 movie files and 23 native Marcus outputs matched
+prior builds byte for byte. Three Marcus VMM exports matched after mapping
+generated names and chunk numbers. The SDL V3dmm workflow passed all nine
+checks and reproduced six VMM bundles byte for byte.

@@ -3017,6 +3017,13 @@ camera key, and the C session applies camera journals and invalidates the
 affected presentation. The compatibility facade translates the same
 frame and camera diagnostics for C++ callers.
 
+Live scene admission in Marcus uses the C document order and its optional
+storyboard background. The frame session supplies the mounted actor
+tracks for admission, and C publishes edited text actor names after the
+scene loads. Definition changes install membership, sound and caption
+edits in order after mounting their sources. The C++ host translates
+the typed results for the editor and its recovery path.
+
 The C frame library builds immutable animation timeline snapshots with
 formatted markers and half-open action spans. The rows retain their labels
 after the Preview session closes. Marcus caches each scene object's result

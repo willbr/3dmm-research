@@ -50,6 +50,7 @@ void mm_preview_frame_file_close(struct MMPreviewSession *);
  * optionally reports diagnostics. */
 int mm_preview_frame_select_asset(struct MMPreviewSession *, MMU32 type, MMU32 number, int preserve_framing,
                                   MMPreviewAdmission *diagnostic);
+void mm_preview_frame_clear_asset(struct MMPreviewSession *, int preserve_framing);
 /* Borrow the live frame and asset metadata until the session is replaced. */
 const struct MMPreviewLiveStatus *mm_preview_frame_asset_status(const struct MMPreviewSession *);
 /* Pose the selected template using its admitted action/cel table. Returns MM_PREVIEW_ADMIT. */
@@ -73,6 +74,11 @@ int mm_preview_frame_select_scene(struct MMPreviewSession *, MMU32 number, int p
 int mm_preview_frame_admit_scene(struct MMPreviewSession *, MMU32 number, int preserve_framing,
                                  const struct MMMovieSceneJournal *, const struct MMTag *background_override,
                                  const struct MMPreviewSessionPresentationHost *, MMPreviewAdmission *diagnostic);
+/* Admit an edited document scene using the mounted actor tracks retained
+ * by the session. Diagnostics are initialized even if admission cannot start. */
+int mm_preview_frame_admit_document_scene(struct MMPreviewSession *, MMU32 number, int preserve_framing,
+                                          const struct MMMovieSceneJournal *, const struct MMTag *background_override,
+                                          const struct MMPreviewSessionPresentationHost *, MMPreviewAdmission *diagnostic);
 /* Share the binding and actor loader with callers that replace individual
  * actors in an admitted scene. The caller takes ownership of the output. */
 const MMPreviewActor *mm_preview_frame_file_actor_view(const void *);

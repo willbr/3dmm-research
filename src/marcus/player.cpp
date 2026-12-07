@@ -555,9 +555,7 @@ struct LiveDocumentHost
     MarcusPlayer &movie;
     MM::Error &error;
     std::exception_ptr failure;
-    bool actorTimingChanged = false;
-    bool soundTimingChanged = false;
-    bool captionTimingChanged = false;
+    MarcusLiveDocumentInstallStatus installed{};
 
     template <class Effect> static int Run(void *p, Effect effect)
     {
@@ -573,13 +571,17 @@ struct LiveDocumentHost
             [](void *p, MMI32 source, void *file) {
                 return Run(p, [&](auto &h) { return MountGeneratedSource(h.movie, source, file, h.error); });
             },
-            [](void *p) {
-                return Run(p, [](auto &h) {
+            [](void *p, const MarcusLiveDocument *document) {
+                return Run(p, [&](auto &h) {
                     auto &movie = h.movie;
-                    return movie.preview.ApplyMovieActorMembership(SceneJournal(movie), *movie.edits->tracks,
-                               movie.orbit_object, h.actorTimingChanged, h.error) &&
-                           movie.preview.SetSceneSoundEdits(*movie.edits->sounds, h.soundTimingChanged, h.error) &&
-                           movie.preview.SetSceneCaptionEdits(*movie.edits->captions, h.captionTimingChanged, h.error);
+                    auto &session = movie.preview.NativeSession();
+                    const auto journal = SceneJournal(movie);
+                    h.error = {};
+                    marcus_live_document_install_preview(&session, document, &journal, &movie.orbit_object,
+                                                         &MM::Preview::ActorDiagnostics(), &h.installed);
+                    return MM::Preview::CheckActorMembershipResult(session, h.installed.actors, h.error) &&
+                           MM::Preview::CheckSceneSoundEdit(h.installed.sounds, h.error) &&
+                           MM::Preview::CheckSceneCaptionEdit(h.installed.captions, h.error);
                 });
             }};
     }
@@ -594,7 +596,8 @@ struct LiveDocumentHost
 };
 bool UpdateSeekSchedule(MarcusPlayer &player)
 {
-    const int status = player.preview.UpdateSeekSchedule(*player.SceneOrder(), *player.frameRanges);
+    const int status = mm_preview_session_update_seek_schedule(&player.preview.NativeSession(), player.SceneOrder(),
+                                                               player.frameRanges.get());
     if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
     return status == MM_SOUND_REFRAME_OK;
 }
@@ -609,18 +612,20 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
         edits.sounds.get(), edits.captions.get()};
     LiveDocumentHost host{player, error, {}};
     const auto services = host.Services();
-    const auto cached = mm_movie_sound_schedule_size(player.preview.SeekSchedule());
-    if (!host.Result(marcus_live_document_apply(&input, &services, &player.preview.NativeSession().live,
+    auto &session = player.preview.NativeSession();
+    const auto cached = mm_movie_sound_schedule_size(mm_preview_session_seek_schedule(&session));
+    if (!host.Result(marcus_live_document_apply(&input, &services, &session.live,
                                                &player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder,
                                                &player.names, &player.baseNames)) ||
         !UpdateSeekSchedule(player))
         return false;
-    if (host.actorTimingChanged || host.soundTimingChanged || host.captionTimingChanged)
+    const bool presentationChanged = host.installed.sounds == 2 || host.installed.captions == 2;
+    if (host.installed.actors == 2 || presentationChanged)
         player.ResetTimingJob();
     const auto selected = static_cast<std::size_t>(player.Selected());
-    if ((host.soundTimingChanged || host.captionTimingChanged || selected < cached) && selected < player.sceneInfo.size() &&
+    if ((presentationChanged || selected < cached) && selected < player.sceneInfo.size() &&
         player.FrameStatus().asset_number == player.sceneInfo.Number(selected) &&
-        mm_movie_sound_schedule_size(player.preview.SeekSchedule()) <= selected)
+        mm_movie_sound_schedule_size(mm_preview_session_seek_schedule(&session)) <= selected)
         return ReadSoundSheet(&player, player.Selected(), error, false);
     return true;
 }
@@ -1079,7 +1084,7 @@ struct RangeEditHost
                 movie.animations.clear();
                 movie.soundSheet.Clear();
                 movie.playback.InvalidateMovieFrame();
-                movie.preview.ClearScene();
+                mm_preview_frame_clear_asset(&session, 0);
                 mm_preview_session_stop_playback(&movie.preview.NativeSession());
                 break;
             }
@@ -1123,6 +1128,31 @@ struct SceneCursorHost
     std::exception_ptr failure;
     bool polling = false;
 
+    bool Load(MMI32 index, int keepFraming)
+    {
+        auto &session = movie.preview.NativeSession();
+        const auto journal = SceneJournal(movie);
+        const MarcusLiveSceneSelection request{&session, &journal, movie.edits->storyboards.get(), &movie.names,
+            &MM::Preview::PresentationDiagnostics()};
+        MMPreviewAdmission diagnostic;
+        int names;
+        error = {};
+        const int status = marcus_live_document_select_scene(&request, index, keepFraming, &diagnostic, &names);
+        try
+        {
+            if (!MM::Preview::CheckAssetAdmission(session, diagnostic, status, error))
+                return false;
+        }
+        catch (const std::bad_alloc &)
+        {
+            mm_preview_frame_clear_asset(&session, 0);
+            return MM::Preview::CheckAssetAdmission(session, diagnostic, MM_PREVIEW_ADMIT_MEMORY, error);
+        }
+        if (names == MARCUS_LIVE_DOCUMENT_MEMORY)
+            throw std::bad_alloc();
+        return names == MARCUS_LIVE_DOCUMENT_OK;
+    }
+
     static int Effect(void *context, MMMovieSceneCursorEffect effect, MMMovieSceneCursorRequest *request)
     {
         auto &host = *static_cast<SceneCursorHost *>(context);
@@ -1142,23 +1172,7 @@ struct SceneCursorHost
                 mm_preview_session_stop_playback(&movie.preview.NativeSession());
                 break;
             case MM_MOVIE_SCENE_LOAD:
-            {
-                // Borrow the committed editor inputs for synchronous admission.
-                const auto journal = SceneJournal(movie);
-                const auto &scene = mm_movie_scene_order_data(&journal.order)[request->scene].scene;
-                const auto board = marcus_board_store_find(movie.edits->storyboards.get(), scene.number);
-                MMTag background{};
-                if (board)
-                    background = {board->source, nullptr, MM_BACKGROUND, board->background};
-                if (!movie.preview.SelectMovieScene(scene.number, journal, background.type ? &background : nullptr,
-                                                    host.error, request->keep_framing != 0))
-                    return 0;
-                const auto status = marcus_live_document_text_names(&movie.preview.NativeSession().live,
-                                                                   &journal.texts, &movie.names);
-                if (status == MARCUS_LIVE_DOCUMENT_MEMORY)
-                    throw std::bad_alloc();
-                return status == MARCUS_LIVE_DOCUMENT_OK;
-            }
+                return host.Load(request->scene, request->keep_framing);
             case MM_MOVIE_SCENE_SET_FRAME:
                 return EvaluateFrame(movie.preview.NativeSession(), request->frame, host.error);
             case MM_MOVIE_SCENE_RESET_FRAMING:
@@ -1468,7 +1482,7 @@ struct SnapshotHost
                 movie.playback.InvalidateMovieFrame();
                 movie.objects.clear();
                 movie.soundSheet.Clear();
-                movie.preview.ClearScene();
+                mm_preview_frame_clear_asset(&movie.preview.NativeSession(), 0);
                 mm_preview_session_stop_playback(&movie.preview.NativeSession());
                 break;
             case MM_MOVIE_SNAPSHOT_SELECT:

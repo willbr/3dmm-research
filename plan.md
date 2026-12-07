@@ -4061,8 +4061,12 @@ scene-range changes. C playback evaluates each frame and publishes the
 object rows. Range extension stages the opening camera and sound schedule
 before publishing the edited scene, with recovery through the same frame
 binding.
-Next, bind live scene admission and definition changes in Marcus directly
-to the C frame session.
+The C frame session now admits Marcus's live scenes with its mounted
+actor tracks and the selected storyboard background. C publishes edited
+text actor names and installs the membership, sound and caption changes
+in order. Scene selection and edit recovery use the same session state.
+Next, route actor replay, transform reads and placement publication
+directly through the C frame and object rows.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

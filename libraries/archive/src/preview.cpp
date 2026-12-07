@@ -156,7 +156,6 @@ struct Preview::Impl
 {
     struct RenderHost;
     struct ImageRender;
-    struct AdmissionHost;
     struct SessionHost;
     PreviewInfo info;
     std::unique_ptr<MMPreviewSession, decltype(&mm_preview_frame_file_close)> owner;
@@ -214,9 +213,7 @@ struct Preview::Impl
     std::string MissingResource(const char *fallback = "") const;
     void ClearAsset(bool preserveFraming = false)
     {
-        MMPreviewLiveServices services = {};
-        services.actor_release = mm_brender_preview_actor_release;
-        mm_preview_session_clear(&session, preserveFraming, &services);
+        mm_preview_frame_clear_asset(&session, preserveFraming);
         info = {};
     }
 };
@@ -897,6 +894,7 @@ bool Preview::PickFrame(const MMPreviewProjection &projection, bool authoredCame
 }
 
 const MMPreviewFrameActorDiagnostics &Preview::ActorDiagnostics() { return actorDiagnostics; }
+const MMPreviewSessionPresentationHost &Preview::PresentationDiagnostics() { return Internal::SessionPresentationHost(); }
 
 bool Preview::CheckPickResult(int result, Error &error)
 try
@@ -1058,6 +1056,10 @@ bool Preview::SetSceneSoundEdits(const MMMovieSceneArchiveJournal &sounds, bool 
 {
     const int status = mm_preview_session_scene_sounds(&_impl->session, &sounds);
     changed = status == 2;
+    return CheckSceneSoundEdit(status, error);
+}
+bool Preview::CheckSceneSoundEdit(int status, Error &error)
+{
     if (status < 0)
         throw std::bad_alloc();
     return status > 0 || Fail(error, ErrorCode::decode_failed, "Cannot read the edited scene sound events.");
@@ -1067,6 +1069,10 @@ bool Preview::SetSceneCaptionEdits(const MMMovieSceneArchiveJournal &captions, b
 {
     const int status = mm_preview_session_scene_captions(&_impl->session, &captions);
     changed = status == 2;
+    return CheckSceneCaptionEdit(status, error);
+}
+bool Preview::CheckSceneCaptionEdit(int status, Error &error)
+{
     if (status < 0)
         throw std::bad_alloc();
     return status > 0 || Fail(error, ErrorCode::decode_failed, "Cannot read the edited scene captions.");
@@ -1342,7 +1348,6 @@ bool Preview::Select(Id asset, Error &error, bool preserveFraming)
 try
 {
     error = {};
-    Impl::AdmissionHost host = {_impl.get(), &error};
     Internal::ClearDiagnostic();
     _impl->info = {};
     MMPreviewAdmission diagnostic{};
@@ -1353,10 +1358,9 @@ try
     const MMArchiveNameProfile names{&titles, mm_native_text_host(), sizeof(achar), 0};
     ActionListOutput actions{_impl->info.actions, {}};
     actions.Check(mm_preview_frame_asset_actions(&_impl->session, &names, &actions, ActionListOutput::Visit));
-    host.ReadAssetDiagnostics(result);
     if (result == MM_PREVIEW_ADMIT_EXTERNAL && diagnostic.seek_status == MM_PREVIEW_LIVE_OK)
         return Fail(error, ErrorCode::decode_failed, "Cannot create the selected object and its pose dependencies.");
-    return host.Result(diagnostic, result);
+    return CheckAssetAdmission(_impl->session, diagnostic, result, error);
 }
 catch (const std::bad_alloc &)
 {
@@ -1368,18 +1372,12 @@ bool Preview::SelectMovieScene(std::uint32_t scene, const MMMovieSceneJournal &j
 try
 {
     error = {};
-    Internal::ClearDiagnostic();
     _impl->info = {};
-    Impl::AdmissionHost resultHost{_impl.get(), &error};
-    auto diagnostic = resultHost.State({MM_SCENE_CHUNK, scene});
-    auto selection = journal;
-    // The session already decoded the mounted actor events for seek timing.
-    selection.actor_tracks = _impl->session.scene_edits.journal.actor_tracks;
-    const int result = mm_preview_frame_admit_scene(&_impl->session, scene, preserveFraming, &selection,
-                                                    backgroundOverride, &Internal::SessionPresentationHost(), &diagnostic);
+    MMPreviewAdmission diagnostic{};
+    const int result = mm_preview_frame_admit_document_scene(&_impl->session, scene, preserveFraming, &journal,
+                                                              backgroundOverride, &PresentationDiagnostics(), &diagnostic);
     _impl->PublishInfo(true);
-    resultHost.ReadAssetDiagnostics(result);
-    return resultHost.Result(diagnostic, result);
+    return CheckAssetAdmission(_impl->session, diagnostic, result, error);
 }
 catch (const std::bad_alloc &)
 {
@@ -1420,23 +1418,27 @@ bool Preview::ApplyMovieActorMembership(const MMMovieSceneJournal &journal, cons
     MMI32 updated = target;
     const int status = mm_preview_frame_apply_actor_membership(&_impl->session, &journal, &tracks, &updated,
                                                               &actorDiagnostics);
-    if (status == -1)
-        throw std::bad_alloc();
-    if (status <= 0)
-        return Fail(error, ErrorCode::decode_failed, _impl->MissingResource("Cannot load the scene's actors.").c_str());
+    if (!CheckActorMembershipResult(_impl->session, status, error))
+        return false;
     target = updated;
     timingChanged = status == 2;
     _impl->PublishInfo(true);
     return true;
 }
+bool Preview::CheckActorMembershipResult(const MMPreviewSession &session, int status, Error &error)
+{
+    if (status == -1)
+        throw std::bad_alloc();
+    return status > 0 || Fail(error, ErrorCode::decode_failed, MissingFrameResource(session, "Cannot load the scene's actors.").c_str());
+}
 bool Preview::SetPose(std::uint32_t action, std::uint32_t cel, Error &error)
 {
     error = {};
     Internal::ClearDiagnostic();
-    Impl::AdmissionHost host = {_impl.get(), &error};
+    MMPreviewAdmission diagnostic{};
     const int result = mm_preview_frame_pose_asset(&_impl->session, action, cel);
     _impl->PublishInfo(true);
-    return host.Result(host.State(_impl->Asset()), result);
+    return CheckAssetAdmission(_impl->session, diagnostic, result, error);
 }
 bool Preview::SetDefinitions(const std::vector<PreviewSceneDefinition> &scenes,
                              const std::vector<PreviewPropDefinition> &props, Error &error)

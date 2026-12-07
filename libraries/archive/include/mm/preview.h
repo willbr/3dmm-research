@@ -32,6 +32,8 @@ struct MMPolledFrameWait;
 struct MMAudioCounter;
 struct MMMovieSoundSchedule;
 struct MMPreviewSession;
+struct MMPreviewSessionPresentationHost;
+struct MMPreviewAdmission;
 struct MMPreviewFrameActorDiagnostics;
 struct MMPreviewFrameTimeline;
 struct MMMovieSceneOrder;
@@ -331,6 +333,11 @@ class Preview
     bool PickFrame(const MMPreviewProjection &, bool authored, std::uint32_t width, std::uint32_t height,
                    int x, int y, int &object, float &distance, Error &, bool outputResolution);
     static const MMPreviewFrameActorDiagnostics &ActorDiagnostics();
+    static const MMPreviewSessionPresentationHost &PresentationDiagnostics();
+    static bool CheckAssetAdmission(const MMPreviewSession &, const MMPreviewAdmission &, int status, Error &);
+    static bool CheckActorMembershipResult(const MMPreviewSession &, int status, Error &);
+    static bool CheckSceneSoundEdit(int status, Error &);
+    static bool CheckSceneCaptionEdit(int status, Error &);
     static bool CheckPickResult(int status, Error &);
     static bool CheckCameraSelection(int status, Error &);
     static bool CheckCameraProjection(int status, Error &);

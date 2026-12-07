@@ -233,6 +233,7 @@ static int whole_scene(MMPreviewSession *session, const MMMovieSessionScene *sce
 {
     const MMTag override = {14001, NULL, MM_BACKGROUND, 0};
     const MMMovieSceneJournal *journal = &session->scene_edits.journal;
+    MMMovieSceneJournal ordered;
     MMPreviewAdmission diagnostic = {0};
     MMPreviewOwnedFrame frame = {0};
     MMPreviewView view = {0};
@@ -245,12 +246,18 @@ static int whole_scene(MMPreviewSession *session, const MMMovieSessionScene *sce
     MMU32 texture;
     int result = 0;
 
-    CHECK(mm_preview_frame_admit_scene(session, scenes[0].number, 0, journal, &override, NULL, &diagnostic) ==
+    CHECK(mm_preview_frame_admit_document_scene(session, scenes[0].number, 0, journal, &override, NULL, &diagnostic) ==
           MM_PREVIEW_ADMIT_BACKGROUND);
     CHECK(!status->ready && diagnostic.type == MM_SCENE_CHUNK && diagnostic.number == scenes[0].number);
     CHECK(session->has_missing_resource && session->missing_resource.sid == override.sid &&
           session->missing_resource.type == override.type && session->missing_resource.number == override.number);
     CHECK(mm_preview_frame_select_scene(session, scenes[0].number, 0) == MM_PREVIEW_ADMIT_OK);
+    ordered = *journal;
+    ordered.order = *mm_preview_session_playback_order(session);
+    ordered.order.ready = 1;
+    CHECK(mm_preview_frame_admit_document_scene(session, (MMU32)-1, 0, &ordered, NULL, NULL, &diagnostic) ==
+          MM_PREVIEW_ADMIT_SCENE_HEADER);
+    CHECK(diagnostic.number == (MMU32)-1 && diagnostic.type == MM_SCENE_CHUNK && !diagnostic.mark_chunk);
     CHECK(status->ready && status->scene && status->timeline && status->background && status->reported_actors == 4);
     CHECK(status->asset_number == scenes[0].number && status->current_camera == 0 && status->camera_count > 1);
     CHECK(status->first == scenes[0].first_frame && status->last == scenes[0].last_frame && status->frame == 1);

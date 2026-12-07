@@ -481,11 +481,16 @@ static int apply_file_scene(MMPreviewSession *session, MMU32 scene, const MMMovi
         mm_preview_session_apply_scene_edits(session, scene, journal, 0, &services);
 }
 
-static void clear_file_asset(void *context, int preserve)
+void mm_preview_frame_clear_asset(MMPreviewSession *session, int preserve)
 {
     MMPreviewLiveServices services = {0};
     services.actor_release = mm_brender_preview_actor_release;
-    mm_preview_session_clear(context, preserve, &services);
+    mm_preview_session_clear(session, preserve, &services);
+}
+
+static void clear_file_asset(void *context, int preserve)
+{
+    mm_preview_frame_clear_asset(context, preserve);
 }
 
 typedef struct FileSceneActors
@@ -1387,6 +1392,25 @@ int mm_preview_frame_admit_scene(MMPreviewSession *session, MMU32 scene, int pre
 {
     return admit_file_scene_asset(session, MM_SCENE_CHUNK, scene, preserve, journal, background_override,
                                   presentation, diagnostic);
+}
+
+int mm_preview_frame_admit_document_scene(MMPreviewSession *session, MMU32 scene, int preserve,
+                                          const MMMovieSceneJournal *journal, const MMTag *background_override,
+                                          const MMPreviewSessionPresentationHost *presentation, MMPreviewAdmission *diagnostic)
+{
+    MMMovieSceneJournal selection = *journal;
+    selection.actor_tracks = session->scene_edits.journal.actor_tracks;
+    if (diagnostic)
+    {
+        memset(diagnostic, 0, sizeof(*diagnostic));
+        diagnostic->live = &session->live;
+        diagnostic->type = MM_SCENE_CHUNK;
+        diagnostic->number = scene;
+        diagnostic->cache = session->cache != NULL;
+    }
+    if (presentation && presentation->begin)
+        presentation->begin();
+    return mm_preview_frame_admit_scene(session, scene, preserve, &selection, background_override, presentation, diagnostic);
 }
 
 int mm_preview_frame_select_scene(MMPreviewSession *session, MMU32 number, int preserve_framing)

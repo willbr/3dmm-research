@@ -111,8 +111,9 @@ static int live_mount(void *p, MMI32 source, void *file)
     return file && source >= 30 && source <= 33 && live_effect(p, (char)('0' + source - 30)) &&
            source != probe->reject_source;
 }
-static int live_install(void *p)
+static int live_install(void *p, const MarcusLiveDocument *document)
 {
+    (void)document;
     return live_effect(p, 'I');
 }
 static int name_is(const MarcusActorNames *names, MMI32 actor, const char *expected)

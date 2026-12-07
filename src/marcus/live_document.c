@@ -1,6 +1,9 @@
 #include "live_document.h"
+#include "mm/background_resource.h"
 #include "mm/movie_source_ids.h"
 #include "mm/native_archive_file.h"
+#include "mm/preview_frame.h"
+#include "mm/preview_session.h"
 #include "mm/scene_edit.h"
 #include <stdio.h>
 #include <string.h>
@@ -324,7 +327,7 @@ static int publish_text_actor_name(void *context, MMI32 actor, const char *name)
     return !replay->memory;
 }
 
-int marcus_live_document_text_names(const MMPreviewLive *live, const MMMovieTextJournal *texts, MarcusActorNames *names)
+static int publish_live_text_names(const MMPreviewLive *live, const MMMovieTextJournal *texts, MarcusActorNames *names)
 {
     MarcusTextNameReplay replay;
     int result;
@@ -336,6 +339,52 @@ int marcus_live_document_text_names(const MMPreviewLive *live, const MMMovieText
     return result == MM_MOVIE_REPLAY_OK ? MARCUS_LIVE_DOCUMENT_OK : MARCUS_LIVE_DOCUMENT_FAILED;
 }
 
+void marcus_live_document_install_preview(MMPreviewSession *session, const MarcusLiveDocument *doc,
+                                          const MMMovieSceneJournal *journal, int *selection,
+                                          const MMPreviewFrameActorDiagnostics *diagnostics,
+                                          MarcusLiveDocumentInstallStatus *status)
+{
+    MMI32 updated = *selection;
+    status->sounds = status->captions = 0;
+    status->actors = mm_preview_frame_apply_actor_membership(session, journal, doc->tracks, &updated, diagnostics);
+    if (status->actors <= 0)
+        return;
+    *selection = updated;
+    status->sounds = mm_preview_session_scene_sounds(session, doc->sounds);
+    if (status->sounds > 0)
+        status->captions = mm_preview_session_scene_captions(session, doc->captions);
+}
+
+int marcus_live_document_select_scene(const MarcusLiveSceneSelection *selection, MMI32 index, int keep_framing,
+                                       MMPreviewAdmission *diagnostic, int *name_status)
+{
+    const MMMovieSceneJournal *journal = selection->journal;
+    const MarcusStoredBoard *board;
+    MMTag background = {0};
+    MMU32 scene;
+    int status;
+    *name_status = MARCUS_LIVE_DOCUMENT_FAILED;
+    if (index < 0 || (MMU32)index >= journal->order.count)
+    {
+        if (diagnostic)
+            memset(diagnostic, 0, sizeof(*diagnostic));
+        return MM_PREVIEW_ADMIT_SCENE_HEADER;
+    }
+    scene = mm_movie_scene_order_data(&journal->order)[index].scene.number;
+    board = marcus_board_store_find(selection->boards, scene);
+    if (board)
+    {
+        background.sid = board->source;
+        background.type = MM_BACKGROUND;
+        background.number = board->background;
+    }
+    status = mm_preview_frame_admit_document_scene(selection->session, scene, keep_framing, journal,
+                                                   board ? &background : NULL, selection->presentation, diagnostic);
+    if (status == MM_PREVIEW_ADMIT_OK)
+        *name_status = publish_live_text_names(&selection->session->live, &journal->texts, selection->names);
+    return status;
+}
+
 int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDocumentServices *s, const MMPreviewLive *live,
                                MarcusSceneRows *scenes, const MarcusSceneRows *base, const MMMovieSceneOrder *original,
                                MarcusActorNames *names, const MarcusActorNames *base_names)
@@ -345,7 +394,7 @@ int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDo
     MMU32 i;
     MarcusActorNames staged;
     int status = MARCUS_LIVE_DOCUMENT_MEMORY;
-    if (!mount_edit_sources(doc, s) || !s->install(s->context))
+    if (!mount_edit_sources(doc, s) || !s->install(s->context, doc))
         return MARCUS_LIVE_DOCUMENT_FAILED;
     if (!marcus_actor_names_init(&staged, &names->storage.allocator))
         return MARCUS_LIVE_DOCUMENT_MEMORY;
@@ -356,7 +405,7 @@ int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDo
             !marcus_actor_names_set(&staged, actors[i].actor.actor_id, actors[i].draft.source.name,
                                     strlen(actors[i].draft.source.name)))
             goto done;
-    status = marcus_live_document_text_names(live, doc->texts, &staged);
+    status = publish_live_text_names(live, doc->texts, &staged);
     if (status != MARCUS_LIVE_DOCUMENT_OK)
         goto done;
     if (!marcus_scene_rows_rebuild(scenes, base, original, doc->order, doc->ranges))
