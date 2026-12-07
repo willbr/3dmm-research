@@ -8,6 +8,7 @@
 #include "storyboard.h"
 #include "preview_process.h"
 #include "preview_worker.h"
+#include "text_edit.h"
 #include "text_preview.h"
 #include <SDL3/SDL.h>
 #include <cstdio>
@@ -81,6 +82,27 @@ static bool CheckInsertionRollback()
         probe.cursor == 1 && probe.published == 2 && object == 3 && ids.next_actor_chunk == 12 && ids.next_actor_id == 20;
 }
 
+static bool CheckTextReadBoundary()
+{
+    const std::string prefix(198, 'A');
+    std::string wording = prefix + "\xe2\x82\xac";
+    const MarcusTextReadHost host{
+        &wording,
+        [](void *context, int, MMMovieTextDescription *out) {
+            const auto &wording = *static_cast<const std::string *>(context);
+            *out = {wording.data(), wording.size(), 2, 1, 9};
+            return 1;
+        },
+        [](void *, int, const MMTag *, MMMaterialAppearance *out) { *out = {}; return 1; },
+        nullptr};
+    MarcusText result{};
+    if (!marcus_read_live_text(0, 2, &result, &host) || result.text != prefix || result.font_source != -1)
+        return false;
+    wording = prefix + "\xc3\xa9";
+    return marcus_read_live_text(0, 3, &result, &host) && result.text == wording &&
+        result.font == 9 && result.font_source == 2 && result.shape == 1;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 4) return 2;
@@ -91,6 +113,7 @@ int main(int argc, char **argv)
     try
     {
         require(CheckInsertionRollback(), "Retry after placement or publication failure with the same point and actor IDs");
+        require(CheckTextReadBoundary(), "Keep complete UTF-8 characters at the 200-byte text boundary");
         require(marcus_add_scene(player.get(), 11, argv[1], argv[2]), "Create black scene");
         MarcusInfo before = {}, after = {};
         require(marcus_info(player.get(), &before), "Read empty scene");
@@ -259,11 +282,16 @@ int main(int argc, char **argv)
         for (int i = 0; i < materialCount && (!hasPattern || !hasPlain); ++i)
         {
             MarcusProp entry = {}; MarcusTextMaterial material = {};
-            require(marcus_material(player.get(), i, &entry) && marcus_text_material_preset(player.get(), entry.chunk, &material), "Read native material preset");
+            require(marcus_material(player.get(), i, &entry) && marcus_text_material_preset(player.get(), entry.chunk, &material) &&
+                material.enabled && material.preset && material.source == -1 && material.chunk == entry.chunk,
+                "Read native material preset with its retail identity");
             if (material.textured) { pattern = material; hasPattern = true; }
             else { plain = material; hasPlain = true; }
         }
         require(hasPattern && hasPlain, "Native catalogue has solid colours and patterns");
+        auto missing = pattern;
+        require(!marcus_text_material_preset(player.get(), 0xffffffffUL, &missing) && missing.chunk == pattern.chunk,
+            "A missing preset leaves the previous material identity available");
         editIndex = -1;
         for (int i = 0; i < after.object_count; ++i)
         {

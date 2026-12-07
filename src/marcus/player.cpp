@@ -1890,13 +1890,6 @@ bool MarcusRenderLocalWorld(MarcusPlayer *player, const MMPreviewView &view,
 {
     return player && player->preview.RenderFrame(view, frame, error);
 }
-static MarcusTextMaterial PublicMaterial(const MM::PreviewTextMaterial &m)
-{
-    MarcusTextMaterial out = {};
-    out.enabled = 1; out.textured = m.textured; out.colour = m.colour; out.index_base = m.indexBase; out.index_range = m.indexRange;
-    out.ambient = m.ambient; out.diffuse = m.diffuse; out.specular = m.specular; out.shininess = m.shininess;
-    std::copy(m.mapping, m.mapping + 6, out.mapping); return out;
-}
 static bool WriteMaterial(MarcusPlayer *p, int object, const MarcusTextMaterial &m, const MarcusMovieFile &file, MM::Error &error)
 {
     MMMaterialAppearance value;
@@ -2186,29 +2179,33 @@ static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host)
         }};
 }
 
-struct TextEditHost
+struct TextReadHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
     MM::PreviewObjectText before;
-    std::shared_ptr<MarcusLiveEdits> edits;
-    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
     std::exception_ptr failure;
 
-    TextEditHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
+    TextReadHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
 
-    template <class Effect> static int Run(void *p, Effect effect)
+    template <class Host, class Effect> static int Run(void *p, Effect effect)
     {
-        auto &h = *static_cast<TextEditHost *>(p);
+        auto &h = *static_cast<Host *>(p);
         try { return effect(h); }
         catch (...) { h.failure = std::current_exception(); return 0; }
     }
 
-    MarcusTextEditHost Services()
+    void Check() const
+    {
+        if (failure)
+            std::rethrow_exception(failure);
+    }
+
+    MarcusTextReadHost ReadServices()
     {
         return {this,
             [](void *p, int object, MMMovieTextDescription *value) {
-                return Run(p, [&](auto &h) {
+                return Run<TextReadHost>(p, [&](auto &h) {
                     if (!h.movie.preview.ObjectText(object, h.before, h.error))
                         return false;
                     const auto &text = h.before;
@@ -2216,17 +2213,32 @@ struct TextEditHost
                     return true;
                 });
             },
-            [](void *p, int object, MMMaterialAppearance *value) {
-                return Run(p, [&](auto &h) { return h.movie.preview.ReadTextAppearance(object, false, 0, 0, *value, h.error); });
+            [](void *p, int object, const MMTag *preset, MMMaterialAppearance *value) {
+                return Run<TextReadHost>(p, [&](auto &h) {
+                    return h.movie.preview.ReadTextAppearance(object, preset != nullptr, preset ? preset->sid : 0,
+                        preset ? preset->number : 0, *value, h.error);
+                });
             },
-            [](void *p) { return Run(p, [](auto &h) { return EnsureRetailContent(h.movie, h.error); }); },
+            [](void *p) { return Run<TextReadHost>(p, [](auto &h) { return EnsureRetailContent(h.movie, h.error); }); }};
+    }
+};
+
+struct TextEditHost : TextReadHost
+{
+    using TextReadHost::TextReadHost;
+    std::shared_ptr<MarcusLiveEdits> edits;
+    std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
+
+    MarcusTextEditHost Services()
+    {
+        return {this, ReadServices(),
             [](void *p, const char *content, MarcusAssetKind kind) {
-                return Run(p, [&](auto &h) { return LoadEditCatalogue(h.movie, h.error, content, kind); });
+                return Run<TextEditHost>(p, [&](auto &h) { return LoadEditCatalogue(h.movie, h.error, content, kind); });
             },
-            [](void *p) { return Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); }); },
+            [](void *p) { return Run<TextEditHost>(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); }); },
             [](void *p, int object, const MMTextAuthorName *name, const MMTextDescriptor *text,
                const MMMaterialAppearance *appearance, const MMTag *preset, void **lease) {
-                return Run(p, [&](auto &h) {
+                return Run<TextEditHost>(p, [&](auto &h) {
                     const auto file = MarcusCreateTextTemplate(*name, text->font.number, text->font.sid, text->shape);
                     if (appearance && !h.movie.preview.WriteTextAppearance(object, preset != nullptr,
                         preset ? preset->sid : 0, preset ? preset->number : 0, *appearance, file->path.u8string(), h.error))
@@ -2238,7 +2250,7 @@ struct TextEditHost
             },
             [](void *p) -> MMMovieTextJournal * {
                 MMMovieTextJournal *draft = nullptr;
-                Run(p, [&](auto &h) {
+                Run<TextEditHost>(p, [&](auto &h) {
                     h.edits = std::make_shared<MarcusLiveEdits>(*h.movie.edits);
                     auto texts = std::make_shared<MarcusEditedTexts>(*h.edits->texts);
                     draft = texts.get();
@@ -2248,7 +2260,7 @@ struct TextEditHost
                 return draft;
             },
             [](void *p, MMU32 actor) {
-                return Run(p, [&](auto &h) {
+                return Run<TextEditHost>(p, [&](auto &h) {
                     return CommitActorEdits(h.movie, {actor, MarcusPlayer::ActorEdit::Appearance}, std::move(h.edits), h.error);
                 });
             }};
@@ -2480,9 +2492,11 @@ extern "C"
     int marcus_text_material_preset(MarcusPlayer *player, unsigned long chunk, MarcusTextMaterial *material)
     {
         return Guard(player, [&](MM::Error &error) {
-            MM::PreviewTextMaterial value;
-            if (!material || !EnsureRetailContent(*player, error) || !player->preview.TextMaterial(-1, true, player->retail_source, chunk, value, error)) return false;
-            *material = PublicMaterial(value); material->preset = 1; material->source = -1; material->chunk = chunk; return true;
+            TextReadHost host(*player, error);
+            const auto services = host.ReadServices();
+            const int ok = marcus_read_text_preset(chunk, &player->retail_source, material, &services);
+            host.Check();
+            return ok != 0;
         });
     }
     int marcus_prop_count(MarcusPlayer *player, const char *directory) { return ReadCatalogue(player, directory, MARCUS_ASSET_PROP); }
@@ -2813,14 +2827,11 @@ extern "C"
     int marcus_text(MarcusPlayer *player, int object, MarcusText *text)
     {
         return Guard(player, [&](MM::Error &error) {
-            MM::PreviewObjectText value;
-            if (!text || !player->preview.ObjectText(object, value, error)) return false;
-            *text = {}; Copy(text->text, value.text);
-            text->font = value.font; text->font_source = value.fontSource == player->retail_source ? -1 : value.fontSource;
-            text->shape = value.shape;
-            MM::PreviewTextMaterial material;
-            if (!player->preview.TextMaterial(object, false, 0, 0, material, error)) return false;
-            text->appearance = PublicMaterial(material); return true;
+            TextReadHost host(*player, error);
+            const auto services = host.ReadServices();
+            const int ok = marcus_read_live_text(object, player->retail_source, text, &services);
+            host.Check();
+            return ok != 0;
         });
     }
     int marcus_set_text(MarcusPlayer *player, int index, const MarcusText *text)
@@ -2832,8 +2843,7 @@ extern "C"
             const auto services = host.Services();
             int nameStatus = MM_TEXT_NAME_OK;
             const int status = marcus_replace_live_text(&request, index, text, &services, &nameStatus);
-            if (host.failure)
-                std::rethrow_exception(host.failure);
+            host.Check();
             return CheckTextEdit(status, nameStatus, error);
         });
     }

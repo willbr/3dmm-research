@@ -2715,6 +2715,12 @@ worker receives it. A disabled appearance inherits the current actor's
 material or the default material for a gallery sample. The native host
 manages the private file and lends its UTF-8 path to the worker lease.
 
+Marcus's C89 text reader shares the native description and appearance
+services with live replacement. It copies a complete UTF-8 prefix into the
+public settings record, maps the retail font to its public sentinel, and
+publishes material fields and texture coordinates. Preset reads mount the
+retail source and also publish the selected chunk identity.
+
 The C89 actor clipboard controller takes the selected scene, frame and live
 edit journals for Copy. The writer reads the actor from the base archive, a
 pending template insertion, or a mounted paste draft. It combines the actor

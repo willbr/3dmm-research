@@ -36295,3 +36295,25 @@ All 30 C89 checks and 21 other tests passed. The controller compiled under
 strict C89 for Windows x86, Windows x64, and Linux x64. Marcus was rebuilt
 and relaunched. SDL's V3dmm compatibility workflow passed nine checks and
 reproduced six VMM outputs byte for byte.
+
+## C89 Marcus 3D text settings and material preset reads (7 December 2026)
+
+The headless text reader kept a two-byte UTF-8 character at the 200-byte
+boundary and omitted a three-byte character that would cross it. The
+insertion fixture checked retail preset identities, rejection of a missing
+preset, embedded font identity, and material lighting and texture mapping
+after editing and reopening a movie.
+
+Suite `20261207T112951Z-ceebc0c7` completed 30 runs across SDL Studio,
+Marcus, and retail. It matched all 183 Marcus seek canvases and all 90
+retail comparison verdicts from `20261207T112011Z-0390d16e`. The two-pixel
+retail seek difference for the edited text and the inconclusive continuous
+image alignment were present in the preceding build.
+
+Eighteen native movies and the UTF-8-named preview archive matched the
+preceding build byte for byte. Three Marcus storyboard bundles matched
+after mapping generated package names and chunk numbers. SDL's V3dmm
+workflow passed all nine checks and reproduced six VMM bundles byte for
+byte. All 30 strict C89 checks and 21 other tests passed. The text controller
+also compiled in strict C89 for Windows x86, Windows x64, and Linux x64.
+Marcus was rebuilt and relaunched.

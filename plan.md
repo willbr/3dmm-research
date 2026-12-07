@@ -3895,8 +3895,12 @@ can retain the current embedded font and pending material.
 Marcus now prepares isolated 3D text previews in C89. It validates the
 wording and shape, binds the selected font, and uses the current appearance
 or the requested material before the worker receives the private template.
-Next, move the 3D text settings and material preset reads into C89,
-including the public UTF-8 and appearance records.
+Marcus now builds the public 3D text settings and material preset records
+in C89. It preserves complete UTF-8 characters, reports the native font
+identity or the retail sentinel, and copies the material values and texture
+transform. Live replacement uses the same read services.
+Next, move Marcus scene creation and scene order edit sequencing into C89,
+including background selection and publication of the scene journal.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

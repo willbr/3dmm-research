@@ -5,6 +5,67 @@
 #include "mm/preview_objects.h"
 #include <string.h>
 
+static void public_appearance(const MMMaterialAppearance *values, MarcusTextMaterial *material)
+{
+    const MarcusTextMaterial empty = {0};
+    *material = empty;
+    material->enabled = 1;
+    material->textured = values->textured != 0;
+    material->colour = values->colour;
+    material->index_base = values->index_base;
+    material->index_range = values->index_range;
+    material->ambient = values->ambient;
+    material->diffuse = values->diffuse;
+    material->specular = values->specular;
+    material->shininess = values->shininess;
+    memcpy(material->mapping, values->mapping, sizeof(material->mapping));
+}
+
+int marcus_read_live_text(int object, MMI32 retail_source, MarcusText *text, const MarcusTextReadHost *host)
+{
+    const MarcusText empty = {0};
+    MMMovieTextDescription value;
+    MMMaterialAppearance appearance;
+    size_t count;
+
+    if (!text || host->describe(host->context, object, &value) <= 0)
+        return 0;
+    *text = empty;
+    count = value.bytes < sizeof(text->text) ? value.bytes : sizeof(text->text) - 1;
+    /* Keep the longest complete UTF-8 prefix that fits the public record. */
+    while (count && count < value.bytes && ((unsigned char)value.utf8[count] & 0xc0) == 0x80)
+        --count;
+    memcpy(text->text, value.utf8, count);
+    text->text[count] = '\0';
+    text->font = value.font;
+    text->font_source = value.font_source == retail_source ? -1 : value.font_source;
+    text->shape = value.shape;
+    if (host->appearance(host->context, object, NULL, &appearance) <= 0)
+        return 0;
+    public_appearance(&appearance, &text->appearance);
+    return 1;
+}
+
+int marcus_read_text_preset(unsigned long chunk, const MMI32 *retail_source, MarcusTextMaterial *material,
+                            const MarcusTextReadHost *host)
+{
+    MMMaterialAppearance appearance;
+    MMTag preset = {0};
+
+    if (!material || host->mount_retail(host->context) <= 0)
+        return 0;
+    preset.type = MM_MATERIAL_CHUNK;
+    preset.sid = *retail_source;
+    preset.number = (MMU32)chunk;
+    if (host->appearance(host->context, -1, &preset, &appearance) <= 0)
+        return 0;
+    public_appearance(&appearance, material);
+    material->preset = 1;
+    material->source = -1;
+    material->chunk = chunk;
+    return 1;
+}
+
 void marcus_text_material_values(const MarcusTextMaterial *material, MMMaterialAppearance *values)
 {
     values->colour = (MMU32)material->colour;
@@ -60,7 +121,7 @@ static int resolve_font(const MarcusTextEdit *request, const MarcusText *options
         return MARCUS_TEXT_EDIT_FONT_SOURCE;
     if (status == MM_MOVIE_TEXT_KEEP_FONT)
         return MARCUS_TEXT_EDIT_OK;
-    if (host->mount_retail(host->context) <= 0)
+    if (host->read.mount_retail(host->read.context) <= 0)
         return MARCUS_TEXT_EDIT_FAILED;
     status = marcus_asset_catalog_resolve(request->fonts, request->content, MARCUS_ASSET_FONT, options->font,
                                           host->context, host->load_catalogue, &preset);
@@ -86,7 +147,7 @@ int marcus_replace_live_text(const MarcusTextEdit *request, int object, const Ma
         (MMU32)object >= request->objects->count || !marcus_actor_edit_scene(&request->scene, &edit.scene))
         return MARCUS_TEXT_EDIT_FAILED;
     edit.actor = mm_preview_object_rows_data(request->objects)[object].number;
-    if (host->read_text(host->context, object, &before) <= 0)
+    if (host->read.describe(host->read.context, object, &before) <= 0)
         return MARCUS_TEXT_EDIT_FAILED;
     *name_status = mm_text_author_prepare_name(options->text, &edit.name);
     if (*name_status != MM_TEXT_NAME_OK)
@@ -103,7 +164,7 @@ int marcus_replace_live_text(const MarcusTextEdit *request, int object, const Ma
     appearance = requested_appearance(&options->appearance, *request->retail_source, &requested, &preset);
     if (appearance && !mm_material_appearance_valid(appearance))
         return MARCUS_TEXT_EDIT_MATERIAL;
-    if (host->read_appearance(host->context, object, &current) <= 0)
+    if (host->read.appearance(host->read.context, object, NULL, &current) <= 0)
         return MARCUS_TEXT_EDIT_FAILED;
     previous = mm_movie_text_journal_find(request->texts, edit.scene, edit.actor);
     flags = mm_movie_text_change(&before, &after, &current, appearance, preset.type != 0, previous);

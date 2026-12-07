@@ -11,6 +11,18 @@ extern "C" {
 struct MMMovieTextDescription;
 struct MMPreviewObjectRows;
 
+typedef struct MarcusTextReadHost
+{
+    void *context;
+    int (*describe)(void *, int object, struct MMMovieTextDescription *);
+    int (*appearance)(void *, int object, const MMTag *preset, MMMaterialAppearance *);
+    int (*mount_retail)(void *);
+} MarcusTextReadHost;
+
+int marcus_read_live_text(int object, MMI32 retail_source, MarcusText *, const MarcusTextReadHost *);
+int marcus_read_text_preset(unsigned long chunk, const MMI32 *retail_source, MarcusTextMaterial *,
+                            const MarcusTextReadHost *);
+
 typedef struct MarcusTextEdit
 {
     MarcusActorEditScene scene;
@@ -25,9 +37,7 @@ typedef struct MarcusTextEdit
 typedef struct MarcusTextEditHost
 {
     void *context;
-    int (*read_text)(void *, int object, struct MMMovieTextDescription *);
-    int (*read_appearance)(void *, int object, MMMaterialAppearance *);
-    int (*mount_retail)(void *);
+    MarcusTextReadHost read;
     MarcusAssetCatalogLoad *load_catalogue;
     int (*cancel_previews)(void *);
     int (*write)(void *, int object, const MMTextAuthorName *, const MMTextDescriptor *,
