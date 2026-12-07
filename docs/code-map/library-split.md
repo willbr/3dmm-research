@@ -2719,6 +2719,12 @@ carry that route forward. The timing helper reads the events and effective
 scene range. Save and clipboard copy write the draft with the actor's pending
 pose and text appearance, and undo restores the previous track and range.
 
+Marcus's C89 view builder supplies movie, orbit, and fly camera settings to
+the shared renderer. Matching an authored camera records its roll and field
+of view. Orbit rendering, panning, and fly rendering apply that lens with the
+same near clip. The movie view keeps the authored camera. Restoring the
+edited base preserves the lens, and resetting framing clears the match.
+
 Marcus Copy to Camera uses the C89 reframe transform on the selected scene's
 live routes and events. The transform keeps earlier frames and reframes future
 entrances. It bakes pending size and rotation into the new event tracks and

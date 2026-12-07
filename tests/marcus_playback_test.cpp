@@ -357,7 +357,7 @@ void MoviePublicationPolicy()
         Document live(4), staged(7);
         live.state.document = 10;
         live.state.modified = 1;
-        live.state.inspection_matched = 1;
+        live.state.inspection_lens = {1, 12, 60};
         live.state.orbit_object = 3;
         staged.state.resources_ready = staged.state.retail_prepared = 1;
         staged.state.retail_source = 7;
@@ -425,7 +425,9 @@ void MoviePublicationPolicy()
         CHECK(live.state.document == 11 && live.state.resources_ready && live.state.retail_prepared &&
               live.state.retail_source == 7 && live.state.modified == (mode != MARCUS_OPEN_MOVIE));
         CHECK(live.state.orbit_object == (mode == MARCUS_RESTORE_BASE ? 3 : -1) &&
-              live.state.inspection_matched == (mode == MARCUS_RESTORE_BASE));
+              live.state.inspection_lens.matched == (mode == MARCUS_RESTORE_BASE));
+        if (mode == MARCUS_RESTORE_BASE)
+            CHECK(live.state.inspection_lens.roll == 12 && live.state.inspection_lens.vertical_fov == 60);
         CHECK(undo.count == (mode == MARCUS_OPEN_MOVIE ? 0U : 1U));
         CHECK(preview->playback.selected == 2 && !presentation.cursor.finished && presentation.cursor.restore_audio &&
               !presentation.frames.capacity && presentation.frames.presented_scene == -1);

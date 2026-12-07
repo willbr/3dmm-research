@@ -3,6 +3,7 @@
 
 #include "archive_file.h"
 #include "live_document.h"
+#include "view_camera.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/movie_source_ids.h"
 
@@ -53,7 +54,8 @@ typedef struct MarcusMovieState
     MMArchiveMovieIds edit_ids;
     MMI32 retail_source;
     int resources_ready, retail_prepared;
-    int modified, inspection_matched, orbit_object;
+    int modified, orbit_object;
+    MarcusInspectionLens inspection_lens;
     unsigned long document;
 } MarcusMovieState;
 

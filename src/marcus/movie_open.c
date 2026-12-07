@@ -104,7 +104,7 @@ void marcus_movie_open_publish(MarcusMovieOpenMode mode, const MarcusMovieDocume
     if (!keep_framing(mode))
     {
         host->reset_mix(host->context);
-        live->state->inspection_matched = 0;
+        live->state->inspection_lens.matched = 0;
         live->state->orbit_object = -1;
     }
     if (mode == MARCUS_OPEN_MOVIE)

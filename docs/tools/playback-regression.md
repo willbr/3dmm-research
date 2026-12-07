@@ -36100,3 +36100,24 @@ under strict C89 for Windows x86, Windows x64, and Linux x64. Marcus was rebuilt
 and relaunched. The features renderer check passed. All four renderers
 reproduced the 12 retained captures byte for byte. V3dmm passed nine checks
 and reproduced six VMM files byte for byte.
+
+## C89 Marcus movie, orbit, and fly camera setup (7 December 2026)
+
+The headless C API probe matched 30 rendered frames and their camera records
+byte for byte across the features, dissolve, and scrolling-text movies. It
+exercised authored and orbit views, matching the authored lens, perspective
+and orthographic panning, fly view, and framing reset. The probe also checked
+that an invalid match preserves the caller's camera and that fly accepts the
+camera stored in its own output image. The movie publication fixture now
+checks that restoring the edited base retains roll and field of view.
+
+Suite `20261207T100016Z-bf544773` reused 12 retail and SDL captures. All 180
+Marcus seek canvases matched the preceding build and the 54 retail comparison
+verdicts stayed the same. Marcus matched retail's frame sequences and
+expected silence across the three movies.
+
+All 30 C89 checks and eight headless tests passed, including the public
+player API, storyboard, and playback fixtures. The camera source compiled
+under strict C89 for Windows x86, Windows x64, and Linux x64. Marcus was
+rebuilt and relaunched. V3dmm passed nine checks and reproduced six VMM
+files byte for byte.

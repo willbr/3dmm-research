@@ -13,6 +13,7 @@
 #include "mm/scene_reframe.h"
 #include "mm/sound_resource.h"
 #include "mm/playback.h"
+#include "mm/preview_camera.h"
 #include "mm/preview_render.h"
 #include "mm/preview_session.h"
 #include "mm/preview_objects.h"
@@ -24,6 +25,7 @@
 #include "playback.h"
 #include "playback_scene.h"
 #include "render_plan.h"
+#include "view_camera.h"
 #include "gpu_renderer.h"
 #include "preview_frame_owner.h"
 #include "asm_renderer.h"
@@ -256,7 +258,6 @@ struct MarcusPlayer : MarcusMovieState
         static void Release(void *record) { delete static_cast<UndoState *>(record); }
         ~UndoHistory() { mm_movie_snapshot_clear(&stack, Release); }
     } undo;
-    float inspectionRoll = 0, inspectionFov = 45;
     ActorNames names, baseNames;
     char error[1024] = {};
     MMI32 &Selected() { return preview.PlaybackScene(); }
@@ -1034,7 +1035,7 @@ struct SceneCursorHost
             case MM_MOVIE_SCENE_SET_FRAME:
                 return movie.preview.SetFrame(request->frame, host.error);
             case MM_MOVIE_SCENE_RESET_FRAMING:
-                movie.inspection_matched = false;
+                movie.inspection_lens.matched = 0;
                 movie.asmResetOrbit = true;
                 break;
             case MM_MOVIE_SCENE_SET_PLAYBACK:
@@ -3332,8 +3333,7 @@ extern "C"
     {
         if (player)
         {
-            player->preview.ResetOrbitFraming();
-            player->inspection_matched = false;
+            marcus_view_reset(&player->preview.NativeSession(), &player->inspection_lens);
             player->asmResetOrbit = true;
         }
     }
@@ -3356,36 +3356,29 @@ extern "C"
     int marcus_match_camera(MarcusPlayer *player, int width, int height, MarcusCamera *camera)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (!camera || width < 64 || height < 64 || width > MM::PreviewMaxDimension ||
-                height > MM::PreviewMaxDimension)
-                return false;
-            MM::PreviewCamera matched;
-            if (!player->preview.MatchSceneCamera(float(width) / height, matched, error))
-                return false;
-            *camera = {matched.x, matched.y, matched.z, matched.yaw, matched.pitch, matched.moveSpeed};
-            player->inspectionRoll = matched.roll;
-            player->inspectionFov = matched.verticalFov;
-            player->inspection_matched = true;
-            return true;
+            const int status = marcus_view_match_camera(&player->preview.NativeSession(), width, height,
+                                                        &player->inspection_lens, camera);
+            if (status == MARCUS_MATCH_UNAVAILABLE)
+            {
+                error.code = MM::ErrorCode::invalid_argument;
+                error.message = "Select a scene before matching its camera.";
+            }
+            return status == MARCUS_MATCH_OK;
         });
     }
     int marcus_pan_orbit(MarcusPlayer *player, float right, float up, float yaw, float pitch, float zoom)
     {
         return Guard(player, [&](MM::Error &error) {
-            MM::PreviewView view;
-            view.width = player->frame.image.width;
-            view.height = player->frame.image.height;
-            view.yaw = yaw;
-            view.pitch = pitch;
-            view.zoom = zoom;
-            view.orthographic = player->renderOptions.orthographic != 0;
-            if (player->inspection_matched)
+            const MarcusOrbitView orbit{player->frame.image.width, player->frame.image.height, yaw, pitch, zoom};
+            const int status = marcus_view_pan_orbit(&player->preview.NativeSession(), &orbit,
+                player->renderOptions.orthographic, &player->inspection_lens, right, up);
+            if (status != MM_PREVIEW_CAMERA_OK)
             {
-                view.roll = player->inspectionRoll;
-                view.verticalFov = player->inspectionFov;
-                view.nearClip = .1f;
+                error.code = MM::ErrorCode::invalid_argument;
+                error.message = status == MM_PREVIEW_CAMERA_PAN_RANGE ? "Orbit pan exceeds the camera range."
+                    : "Render an orbit view with valid camera values before panning.";
             }
-            return player->preview.PanOrbit(view, right, up, error);
+            return status == MM_PREVIEW_CAMERA_OK;
         });
     }
     int marcus_render(MarcusPlayer *player, int width, int height, int authored, float yaw, float pitch, float zoom,
@@ -3396,23 +3389,9 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             if (!image || player->Selected() < 0)
                 return false;
-            MMPreviewView view = {};
-            view.width = width;
-            view.height = height;
-            view.authored = authored != 0;
-            view.frame_camera = !view.authored;
-            view.stable_orbit = !view.authored;
-            view.object = player->orbit_object;
-            view.yaw = yaw;
-            view.pitch = pitch;
-            view.zoom = zoom;
-            view.vertical_fov = 45;
-            if (!view.authored && player->inspection_matched)
-            {
-                view.roll = player->inspectionRoll;
-                view.vertical_fov = player->inspectionFov;
-                view.near_clip = .1f;
-            }
+            const MarcusOrbitView orbit{static_cast<MMU32>(width), static_cast<MMU32>(height), yaw, pitch, zoom};
+            MMPreviewView view;
+            marcus_view_movie_or_orbit(&view, &orbit, authored, player->orbit_object, &player->inspection_lens);
             return Render(player, view, image, error);
         });
     }
@@ -3452,26 +3431,8 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             if (!camera)
                 return false;
-            MMPreviewView view = {};
-            view.width = width;
-            view.height = height;
-            view.free_camera = true;
-            view.frame_camera = true;
-            view.stable_orbit = true;
-            view.object = -1;
-            view.zoom = 1;
-            view.vertical_fov = 45;
-            view.position[0] = pose.x;
-            view.position[1] = pose.y;
-            view.position[2] = pose.z;
-            view.yaw = pose.yaw;
-            view.pitch = pose.pitch;
-            if (player->inspection_matched)
-            {
-                view.roll = player->inspectionRoll;
-                view.vertical_fov = player->inspectionFov;
-                view.near_clip = .1f;
-            }
+            MMPreviewView view;
+            marcus_view_fly(&view, width, height, &pose, &player->inspection_lens);
             return Render(player, view, image, error);
         });
     }
