@@ -128,4 +128,29 @@ struct Preview::Impl::RenderHost
     }
 };
 
+struct Preview::Impl::ImageRender
+{
+    RenderHost host;
+    MMPreviewView view;
+    MMPreviewFrameHost callbacks;
+    MMPreviewFrameOutput output;
+    MMPreviewFrameOptions options;
+    MMPreviewImage rendered = {};
+
+    ImageRender(const PreviewView &request, PreviewImage &image, Error &error)
+        : host{request.rasterizer, &error, &image}, view(CoreView(request)), callbacks(host.Host()),
+          output(host.Output(callbacks, request.includePaletteIndices)),
+          options{request.onlyObject, request.orbitBounds ? request.orbitBounds->corners : nullptr,
+                  request.orbitBounds && request.orbitBounds->valid, -1, nullptr, 0, host.image.contentRect, nullptr}
+    {
+    }
+
+    MMPreviewIsolatedFrame Isolated()
+    {
+        return {&view, &options, &rendered, &output, MM_PREVIEW_OK};
+    }
+
+    bool Finish(int status, bool background);
+};
+
 #endif

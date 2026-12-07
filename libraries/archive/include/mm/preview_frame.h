@@ -282,6 +282,28 @@ typedef struct MMPreviewFrameOptions
  * Depth, projection and any requested index plane describe the incoming scene. */
 int mm_preview_frame_render(struct MMPreviewSession *, const MMPreviewView *, const MMPreviewFrameOptions *,
                             MMPreviewImage *, const MMPreviewFrameOutput *);
+
+typedef struct MMPreviewIsolatedFrame
+{
+    const MMPreviewView *view;
+    const MMPreviewFrameOptions *options;
+    MMPreviewImage *image;
+    const MMPreviewFrameOutput *output;
+    int render_status;
+} MMPreviewIsolatedFrame;
+enum { MM_PREVIEW_ISOLATED_NO_ACTOR = -1 };
+/* Frame an on-stage actor with the requested action cel or costume.
+ * Temporarily apply the pose and restore it before returning. The frame
+ * borrows its inputs and sets render_status to MM_PREVIEW_OK when no frame
+ * was rendered. Return MM_PREVIEW_ACTION or MM_PREVIEW_COSTUME, or
+ * MM_PREVIEW_ISOLATED_NO_ACTOR. An optional clip requires clip_valid. */
+int mm_preview_frame_render_actor_action(struct MMPreviewSession *, MMI32 object, MMI32 action, MMI32 cel,
+                                         float clip[24], int *clip_valid, MMPreviewIsolatedFrame *,
+                                         void (*diagnostic)(void *, int issue));
+int mm_preview_frame_render_actor_costumes(struct MMPreviewSession *, MMI32 object, MMI32 set,
+                                           const MMPreviewCostumeEdits *, MMPreviewIsolatedFrame *,
+                                           void (*diagnostic)(void *, int issue));
+
 void mm_preview_owned_frame_clear(MMPreviewOwnedFrame *);
 /* On allocation failure the current frame remains available. */
 int mm_preview_owned_frame_allocate(MMPreviewOwnedFrame *, MMU32 width, MMU32 height, int depth);

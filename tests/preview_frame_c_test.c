@@ -1581,6 +1581,32 @@ static int same_sound_trace(const PlaybackSound *left, const PlaybackSound *righ
     return 1;
 }
 
+static int rejected_isolated_action(MMPreviewSession *session, const MMPreviewActor *actor)
+{
+    const void *body = actor->body;
+    const MMI32 action = actor->state.action;
+    const MMI32 cel = actor->state.cel;
+    const MMI32 frame_number = session->live.publication.frame;
+    MMPreviewView view = {0};
+    MMPreviewFrameOptions options = {0};
+    MMPreviewImage image = {0};
+    MMPreviewFrameOutput output = {0};
+    MMPreviewIsolatedFrame frame = {0};
+    float clip[24];
+    int clip_valid = 0;
+    int result;
+    view.rasterizer = 1;
+    options.only_object = -1;
+    frame.view = &view;
+    frame.options = &options;
+    frame.image = &image;
+    frame.output = &output;
+    result = mm_preview_frame_render_actor_action(session, 0, action, cel, clip, &clip_valid, &frame, NULL);
+    return result == MM_PREVIEW_ACTION_FAILED && frame.render_status == MM_PREVIEW_INVALID && clip_valid &&
+           actor->body == body && actor->state.action == action && actor->state.cel == cel &&
+           session->live.publication.frame == frame_number;
+}
+
 static int route_edit_roundtrip(PreviewHost *host, const char *source, const char *output,
                                 const char *const *resources)
 {
@@ -1607,6 +1633,7 @@ static int route_edit_roundtrip(PreviewHost *host, const char *source, const cha
     CHECK(original_points > 0 && mm_actor_path_get(actor->route, (MMU32)(original_points - 1), &terminal));
     CHECK(mm_preview_frame_seek(session, 4) == MM_PREVIEW_LIVE_OK);
     mm_preview_actor_info(actor, &original);
+    CHECK(rejected_isolated_action(session, actor));
     CHECK(!mm_preview_frame_edit_actor_animation(session, 0, NULL));
     edit.points = &outside;
     CHECK(!mm_preview_frame_edit_actor_animation(session, 0, &edit) && !mm_preview_frame_scene_history(session, 0));

@@ -37008,3 +37008,24 @@ and Linux x64. Marcus rebuilt and relaunched. All 23 native movie and archive
 outputs matched byte for byte. Three Marcus VMM exports matched after
 mapping generated names and chunk numbers. SDL's V3dmm workflow passed all
 nine checks and reproduced six VMM bundles byte for byte.
+
+## C89 Preview isolated actor rendering (7 December 2026)
+
+The 295,790-byte isolated actor trace and the scene trace matched the previous
+build byte for byte. The isolated trace includes action cel pixels, cached
+clip bounds, costume variants, body-set crops and invalid costume diagnostics.
+The C frame test also rejected a render without the required rasterizer and
+verified that the calculated clip remained available and the actor's live
+body, pose and current frame were preserved.
+
+Suite `20261207T165335Z-d4d3e516` completed all 48 runs. All 251 Marcus seek
+canvases, eight Marcus frame and presentation sequences, and 144 retail
+comparison verdicts matched the previous build. The suite retained 45
+different and 40 inconclusive component comparisons.
+
+All 60 selected checks passed. The C frame source compiled in strict C89 for
+Windows x86, Windows x64 with narrow and wide native paths, and Linux x64.
+Marcus rebuilt and relaunched. All 23 native movie and archive outputs
+matched byte for byte. Three Marcus VMM exports matched after mapping
+generated names and chunk numbers. SDL's V3dmm workflow passed all nine
+checks and reproduced six VMM bundles byte for byte.

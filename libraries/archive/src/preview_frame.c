@@ -645,7 +645,7 @@ static int animation_sound_graph(void *context, const MMTag *tag, MMMovieSession
     return mm_preview_session_resolve_graph(draft->session, tag->sid, tag->type, tag->number, graph);
 }
 
-static MMPreviewActor *draft_actor(const MMPreviewSession *session, MMU32 index)
+static MMPreviewActor *file_live_actor(const MMPreviewSession *session, MMU32 index)
 {
     const MMPreviewLive *live = &session->live;
     return live->status.ready && live->actor_view == mm_preview_frame_file_actor_view ?
@@ -709,7 +709,7 @@ int mm_preview_frame_write_actor_animation(MMPreviewSession *session, MMU32 inde
                                            void (*diagnostic)(void *, int))
 {
     FileActorDraft draft = {0};
-    MMPreviewActor *actor = draft_actor(session, index);
+    MMPreviewActor *actor = file_live_actor(session, index);
     if (!actor || !request || !archive || !range)
         return 0;
     draft.archive = archive;
@@ -722,7 +722,7 @@ int mm_preview_frame_write_actor_costumes(MMPreviewSession *session, MMU32 index
                                           void (*diagnostic)(void *, int))
 {
     FileActorDraft draft = {0};
-    MMPreviewActor *actor = draft_actor(session, index);
+    MMPreviewActor *actor = file_live_actor(session, index);
     MMPreviewCostumeCatalog catalog;
     if (!actor || !edits || !archive)
         return 0;
@@ -738,7 +738,7 @@ int mm_preview_frame_write_reframed_actor(MMPreviewSession *session, MMU32 index
 {
     const MMPreviewLive *live = &session->live;
     FileActorDraft draft = {0};
-    MMPreviewActor *actor = draft_actor(session, index);
+    MMPreviewActor *actor = file_live_actor(session, index);
     if (!actor || !live->status.scene || index >= live->original_actors || !change)
         return MM_SCENE_REFRAME_ACTOR;
     if (!archive)
@@ -1759,6 +1759,75 @@ int mm_preview_frame_render(MMPreviewSession *session, const MMPreviewView *view
     if (!output->indices)
         free(frame.index_plane);
     return result;
+}
+
+typedef struct FileIsolatedActor
+{
+    MMPreviewSession *session;
+    MMI32 object;
+    MMPreviewIsolatedFrame *frame;
+    MMBRenderPreviewActor binding;
+    MMPreviewActorServices services;
+    MMPreviewIsolatedView view;
+} FileIsolatedActor;
+
+static int render_isolated_actor(void *context, const float corners[24], int crop)
+{
+    const FileIsolatedActor *actor = context;
+    MMPreviewIsolatedFrame *frame = actor->frame;
+    MMPreviewFrameOptions options = *frame->options;
+    options.isolated_object = actor->object;
+    options.isolated_bounds = corners;
+    options.crop = crop;
+    frame->render_status = mm_preview_frame_render(actor->session, frame->view, &options, frame->image, frame->output);
+    return frame->render_status == MM_PREVIEW_OK;
+}
+
+static MMPreviewActor *bind_isolated_actor(FileIsolatedActor *render, MMPreviewSession *session, MMI32 object,
+                                           MMPreviewIsolatedFrame *frame, void (*diagnostic)(void *, int))
+{
+    MMPreviewActor *actor = object < 0 ? NULL : file_live_actor(session, (MMU32)object);
+    frame->render_status = MM_PREVIEW_OK;
+    if (!actor || !actor->state.onStage)
+        return NULL;
+    render->session = session;
+    render->object = object;
+    render->frame = frame;
+    render->binding = file_actor_binding(session, NULL);
+    render->binding.diagnostic = diagnostic;
+    render->binding.actor = actor;
+    mm_brender_preview_actor_services(&render->binding, &render->services);
+    render->view.context = render;
+    render->view.geometry = &render->binding.resources->body->geometry;
+    render->view.model_bounds = mm_brender_body_model_bounds;
+    render->view.render = render_isolated_actor;
+    return actor;
+}
+
+int mm_preview_frame_render_actor_action(MMPreviewSession *session, MMI32 object, MMI32 action, MMI32 cel,
+                                         float clip[24], int *clip_valid, MMPreviewIsolatedFrame *frame,
+                                         void (*diagnostic)(void *, int))
+{
+    FileIsolatedActor render;
+    MMPreviewActor *actor = bind_isolated_actor(&render, session, object, frame, diagnostic);
+    MMI32 count;
+    if (!actor)
+        return MM_PREVIEW_ISOLATED_NO_ACTOR;
+    count = mm_preview_actor_action_cels(actor, action, render.binding.resources->renderer.cel_count);
+    return mm_preview_actor_action_render(actor, action, cel, count, clip, clip_valid, &render.services, &render.view);
+}
+
+int mm_preview_frame_render_actor_costumes(MMPreviewSession *session, MMI32 object, MMI32 set,
+                                           const MMPreviewCostumeEdits *edits, MMPreviewIsolatedFrame *frame,
+                                           void (*diagnostic)(void *, int))
+{
+    FileIsolatedActor render;
+    MMPreviewActor *actor = bind_isolated_actor(&render, session, object, frame, diagnostic);
+    MMPreviewCostumeCatalog catalog;
+    if (!actor)
+        return MM_PREVIEW_ISOLATED_NO_ACTOR;
+    catalog = mm_brender_preview_actor_costumes(render.binding.resources);
+    return mm_preview_actor_costume_render(actor, set, edits, &catalog, &render.services, &render.view);
 }
 
 void mm_preview_owned_frame_clear(MMPreviewOwnedFrame *frame)

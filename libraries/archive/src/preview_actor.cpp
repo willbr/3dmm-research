@@ -117,22 +117,6 @@ LegacyLong PreviewActorView::ActionCelCount(LegacyLong action) const
 {
     return mm_preview_actor_action_cels(&core, action, binding.resources->renderer.cel_count);
 }
-int PreviewActorView::RenderAction(LegacyLong action, LegacyLong cel, float *clip, int *clipValid,
-                               const MMPreviewIsolatedView &view)
-{
-    Host host = {this};
-    const auto services = host.Services();
-    return mm_preview_actor_action_render(&core, action, cel, ActionCelCount(action), clip, clipValid,
-                                          &services, &view);
-}
-int PreviewActorView::RenderCostumes(const MMPreviewCostumeEdits &edits, MMI32 set,
-                                 const MMPreviewIsolatedView &view)
-{
-    Host host = {this};
-    const auto services = host.Services();
-    const auto catalog = mm_brender_preview_actor_costumes(binding.resources);
-    return mm_preview_actor_costume_render(&core, set, &edits, &catalog, &services, &view);
-}
 bool PreviewActorView::SetEventTrack(std::int32_t source)
 {
     Host host = {this};

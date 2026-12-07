@@ -35,15 +35,9 @@ class PreviewActorView
     bool Costumes(std::vector<PreviewCostume> &) const;
     bool Actions(std::vector<PreviewAction> &) const;
     LegacyLong ActionCelCount(LegacyLong action) const;
-    int RenderAction(LegacyLong action, LegacyLong cel, float *clip, int *clipValid, const MMPreviewIsolatedView &);
-    int RenderCostumes(const MMPreviewCostumeEdits &, MMI32 set, const MMPreviewIsolatedView &);
     bool SetEventTrack(std::int32_t source);
     bool SetTextMaterial(std::int32_t source, std::uint32_t number);
     bool SetTextTemplate(std::int32_t source, std::uint32_t number);
-    bool Visible() const
-    {
-        return core.state.onStage != 0;
-    }
 };
 } // namespace Internal
 } // namespace MM

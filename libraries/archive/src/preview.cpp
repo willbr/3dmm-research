@@ -90,7 +90,7 @@ MMPreviewView CoreView(const PreviewView &view)
 struct Preview::Impl
 {
     struct RenderHost;
-    struct IsolatedActorHost;
+    struct ImageRender;
     struct AdmissionHost;
     struct SessionHost;
     PreviewInfo info;
@@ -435,33 +435,6 @@ bool Preview::SetObjectEventTrack(int object, std::int32_t source, Error &error)
     return (_impl->live.status.ready && object >= 0 && std::size_t(object) < _impl->actors.size() && _impl->actors[object].SetEventTrack(source)) ||
         Fail(error, ErrorCode::decode_failed, "Cannot apply this costume change.");
 }
-struct Preview::Impl::IsolatedActorHost
-{
-    Preview &preview;
-    int object;
-    const PreviewView &view;
-    PreviewImage &image;
-    Error &error;
-    std::exception_ptr failure;
-
-    MMPreviewIsolatedView Services()
-    {
-        return {this, &preview._impl->ActorResources().body->geometry, mm_brender_body_model_bounds,
-            [](void *p, const float *corners, int crop) -> int {
-                auto &host = *static_cast<IsolatedActorHost *>(p);
-                try
-                {
-                    return host.preview.RenderView(host.view, host.image, host.error, host.object, corners, crop != 0);
-                }
-                catch (...)
-                {
-                    host.failure = std::current_exception();
-                    return 0;
-                }
-            }};
-    }
-};
-
 bool Preview::RenderObjectCostumes(int object, const std::vector<PreviewCostume> &values,
     const PreviewView &view, PreviewImage &image, Error &error, int bodySet)
 {
@@ -471,35 +444,38 @@ bool Preview::RenderObjectCostumeEdits(int object, const MMPreviewCostumeEdits &
     const PreviewView &view, PreviewImage &image, Error &error, int bodySet)
 {
     error = {}; image = {};
-    if (!_impl->live.status.ready || object < 0 || std::size_t(object) >= _impl->actors.size() || !_impl->actors[object].Visible())
+    Impl::ImageRender render(view, image, error);
+    auto frame = render.Isolated();
+    const int result = mm_preview_frame_render_actor_costumes(&_impl->session, object, bodySet, &edits, &frame,
+                                                              EngineActorTimeline::Diagnostic);
+    if (result == MM_PREVIEW_ISOLATED_NO_ACTOR)
         return Fail(error, ErrorCode::invalid_argument, "Select a visible actor or prop.");
-    Impl::IsolatedActorHost host = {*this, object, view, image, error};
-    const auto result = _impl->actors[object].RenderCostumes(edits, bodySet, host.Services());
-    if (host.failure)
-        std::rethrow_exception(host.failure);
+    if (result == MM_PREVIEW_COSTUME_OK || frame.render_status != MM_PREVIEW_OK || render.host.exception)
+        return render.Finish(frame.render_status, _impl->live.assets.background != nullptr);
     if (result == MM_PREVIEW_COSTUME_PREPARE)
         return Fail(error, ErrorCode::decode_failed, "Cannot prepare costume preview.");
     if (result == MM_PREVIEW_COSTUME_APPLY)
         return Fail(error, ErrorCode::decode_failed, "Cannot preview this costume.");
     if (result == MM_PREVIEW_COSTUME_NO_SET)
         return Fail(error, ErrorCode::invalid_argument, "This object has no such costume body part.");
-    return result == MM_PREVIEW_COSTUME_OK;
+    return false;
 }
 bool Preview::RenderObjectAction(int object, int action, int cel, const PreviewView &view,
                                  PreviewImage &image, Error &error, PreviewBounds *clipBounds)
 {
     image = {}; error = {};
-    if (!_impl->live.status.ready || object < 0 || std::size_t(object) >= _impl->actors.size() ||
-        !_impl->actors[object].Visible())
-        return Fail(error, ErrorCode::invalid_argument, "Select an on-stage object.");
-    Impl::IsolatedActorHost host = {*this, object, view, image, error};
+    Impl::ImageRender render(view, image, error);
+    auto frame = render.Isolated();
     int clipValid = clipBounds && clipBounds->valid;
-    const int result = _impl->actors[object].RenderAction(action, cel, clipBounds ? clipBounds->corners : nullptr,
-                                                          &clipValid, host.Services());
+    const int result = mm_preview_frame_render_actor_action(&_impl->session, object, action, cel,
+                                                            clipBounds ? clipBounds->corners : nullptr, &clipValid,
+                                                            &frame, EngineActorTimeline::Diagnostic);
+    if (result == MM_PREVIEW_ISOLATED_NO_ACTOR)
+        return Fail(error, ErrorCode::invalid_argument, "Select an on-stage object.");
     if (clipBounds)
         clipBounds->valid = clipValid != 0;
-    if (host.failure)
-        std::rethrow_exception(host.failure);
+    if (result == MM_PREVIEW_ACTION_OK || frame.render_status != MM_PREVIEW_OK || render.host.exception)
+        return render.Finish(frame.render_status, _impl->live.assets.background != nullptr);
     if (result == MM_PREVIEW_ACTION_RANGE)
         return Fail(error, ErrorCode::invalid_argument, "Choose an available action and cel.");
     if (result == MM_PREVIEW_ACTION_MEMORY)
@@ -508,7 +484,7 @@ bool Preview::RenderObjectAction(int object, int action, int cel, const PreviewV
         return Fail(error, ErrorCode::decode_failed, "Cannot display this action cel.");
     if (result == MM_PREVIEW_ACTION_FRAME)
         return Fail(error, ErrorCode::decode_failed, "Cannot frame this action preview.");
-    return result == MM_PREVIEW_ACTION_OK;
+    return false;
 }
 bool Preview::SetObjectTextTemplate(int object, std::int32_t source, std::uint32_t number, Error &error)
 {
@@ -1431,7 +1407,7 @@ bool Preview::RenderWithLightValues(const PreviewView &view, const MMPreviewLigh
                                     PreviewImage &image, Error &error)
 {
     const LightInput input = {values, count};
-    return RenderView(view, image, error, -1, nullptr, false, &input);
+    return RenderView(view, image, error, &input);
 }
 bool Preview::SetCameraEdits(const std::vector<PreviewCameraEdit> &edits, Error &error)
 {
@@ -1534,7 +1510,7 @@ catch (const std::bad_alloc &)
 }
 bool Preview::Render(const PreviewView &view, PreviewImage &image, Error &error)
 {
-    return RenderView(view, image, error, -1, nullptr, false);
+    return RenderView(view, image, error);
 }
 
 namespace
@@ -1602,27 +1578,12 @@ catch (const std::bad_alloc &)
     return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for the preview image.");
 }
 
-bool Preview::RenderView(const PreviewView &view, PreviewImage &image, Error &error, int object,
-                         const float bounds[24], bool crop, const LightInput *lights)
+bool Preview::Impl::ImageRender::Finish(int result, bool background)
 try
 {
-    Impl::RenderHost host = {view.rasterizer, &error, &image};
-    const auto callbacks = host.Host();
-    const auto output = host.Output(callbacks, view.includePaletteIndices);
-    const auto native = CoreView(view);
-    MMPreviewFrameLights rig = {};
-    if (lights)
-        rig = {lights->values, lights->count};
-    const MMPreviewFrameOptions options = {
-        view.onlyObject, view.orbitBounds ? view.orbitBounds->corners : nullptr,
-        view.orbitBounds && view.orbitBounds->valid, object, bounds, crop, host.image.contentRect,
-        lights ? &rig : nullptr
-    };
-    MMPreviewImage rendered = {};
-    const int result = mm_preview_frame_render(&_impl->session, &native, &options, &rendered, &output);
     if (host.exception)
         std::rethrow_exception(host.exception);
-    if (!RenderResult(result, _impl->live.assets.background != nullptr, error))
+    if (!RenderResult(result, background, *host.error))
         return false;
     auto &out = host.image;
     out.width = rendered.width;
@@ -1638,11 +1599,25 @@ try
     out.camera.verticalFov = rendered.vertical_fov;
     out.projection = Impl::RenderHost::Projection(rendered.projection);
     out.sceneCamera = Impl::RenderHost::Projection(rendered.scene_camera);
-    image = std::move(out);
+    *host.destination = std::move(out);
     return true;
 }
 catch (const std::bad_alloc &)
 {
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for the preview image.");
+    return Fail(*host.error, ErrorCode::out_of_memory, "Insufficient memory for the preview image.");
+}
+
+bool Preview::RenderView(const PreviewView &view, PreviewImage &image, Error &error, const LightInput *lights)
+{
+    Impl::ImageRender render(view, image, error);
+    MMPreviewFrameLights rig = {};
+    if (lights)
+    {
+        rig = {lights->values, lights->count};
+        render.options.lights = &rig;
+    }
+    const int result = mm_preview_frame_render(&_impl->session, &render.view, &render.options, &render.rendered,
+                                               &render.output);
+    return render.Finish(result, _impl->live.assets.background != nullptr);
 }
 } // namespace MM

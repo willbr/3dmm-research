@@ -4024,8 +4024,10 @@ host formats action names and publishes the typed markers and spans. The C
 frame binding now also stages animation, costume and camera-reframe tracks
 through one native archive writer. It returns the animation range after a
 successful save. Marcus supplies the temporary file lease and publishes the
-staged edit. Next, move isolated actor action and costume renders onto the
-C frame binding.
+staged edit. Isolated action and costume previews now use the C frame
+binding to pose, frame and render the actor, then restore the live body.
+The host supplies image buffers and translates renderer errors. Next,
+use the C frame binding for live actor translation, offsets and shape edits.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -2959,6 +2959,11 @@ the route when the edit requires it, and publish an animation range after
 the archive saves. The C++ adapter supplies the file profile and translates
 status. Marcus owns the file lease and edit history.
 
+The C frame library also performs isolated action and costume renders.
+It binds the actor renderer, builds or reuses the action clip bounds,
+and restores the live body after rendering. The C++ adapter lends the
+pixel buffers and optional rasterizer and publishes the resulting image.
+
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads
 and transient previews use the effective archive and retain its formatting.
