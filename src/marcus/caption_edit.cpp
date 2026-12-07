@@ -1,14 +1,6 @@
 #include "caption_edit.h"
-#include "platform_text.h"
-#include "movie_fonts.h"
-#include "studio_caption_fonts.h"
 #include <new>
 #include <stdexcept>
-#include "mm/movie_data.h"
-#include "mm/preview_diagnostics.h"
-#include "mm/preview_session.h"
-#include "kauai_core.h"
-#undef size
 
 namespace
 {
@@ -72,20 +64,6 @@ void CheckCaptionEdit(int status)
     Require(status == MM_CAPTION_EDIT_OK, messages[status]);
 }
 
-}
-
-void MarcusReadCaptionFonts(MarcusCaptionList &list, const MarcusBundledFonts *bundled)
-{
-    if (!marcus_caption_catalog_fonts(&list, mm_studio_file_font_host(), marcus_bundled_fonts_sources(bundled),
-                                      KauaiText::Services(), sizeof(achar)))
-        throw std::bad_alloc();
-}
-
-void MarcusConfigureCaptionArchive(MarcusCaptionArchiveHost &host)
-{
-    host.encoding = KauaiText::Services();
-    host.bad_string = MM::PreviewDiagnostics::PresentationDiagnostics().bad_string;
-    host.creator = MM_MOVIE_CREATOR;
 }
 
 bool MarcusCheckCaptionCatalog(int status, int detail)

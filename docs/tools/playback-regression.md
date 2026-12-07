@@ -37565,3 +37565,37 @@ passed strict C89 for Windows x86, Windows x64 with narrow and wide paths,
 and Linux x64. The x86 frame check reproduced 19 native movies byte for
 byte. SDL Studio passed all nine V3dmm workflow checks and reproduced six
 VMM files byte for byte. Marcus rebuilt and relaunched.
+
+## C89 Marcus working archive and caption profiles (7 December 2026)
+
+The final C profile matched the previous Windows debug profile, including the
+opposite-endian UTF-16 marker, compact index, and debug free-space policy.
+The headless player test checks the alternate marker. The working archive
+adapter links to the native profile and UTF-8 file services.
+
+The caption probe reproduced all 101 installed font names in order, the ANSI
+and Unicode draft results, undo, and formatted reopen. Both saved caption
+movies matched byte for byte. Focused suites `20261207T210616Z-f87e774d` and
+`20261207T211003Z-f48c9c41` reproduced both Marcus seek images and all six
+retail verdicts. Retail matched both frame positions and the ANSI caption
+image. The Unicode caption retained its previous pixel difference from retail.
+
+The insertion, sound editing, and storyboard fixtures reproduced 22 more
+native movie outputs byte for byte. Six VMM exports reopened with the same
+scene ranges and first-frame images at all ten sampled scene positions. The
+x86 frame check reproduced 19 movies byte for byte. SDL Studio passed all
+nine V3dmm workflow checks and reproduced six VMM files byte for byte.
+Four browser preview packets also matched byte for byte.
+
+Suite `20261207T211236Z-6ba36b88` completed all 48 runs after retrying a
+capture interrupted by a results database lock. The retained observations
+from `20261207T205321Z-4cda7183` matched all 251 seek images per host, all
+eight Marcus frame and presentation sequences, and all 144 retail verdicts.
+Both audible Marcus PCM captures matched the earlier native-profile run
+`20261207T210508Z-0e3f278a` after trimming edge silence. The suite retained
+45 different and 40 inconclusive component comparisons.
+
+All 65 selected x64 checks and 30 C89 syntax checks passed. The changed C
+sources also passed strict C89 for Windows x86, Windows x64 with narrow and
+wide paths, and Linux x64, including a build with the Mac archive markers.
+Marcus rebuilt and relaunched.

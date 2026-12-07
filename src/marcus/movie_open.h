@@ -122,13 +122,12 @@ void marcus_movie_open_publish(MarcusMovieOpenMode, const MarcusMovieDocumentVie
 int marcus_movie_open_begin(MarcusMovieOpenMode, const MMArchiveMovieIds *live_ids, MMI32 live_source_cursor,
                             const MarcusMovieDocumentView *staged, void *context, void (*retain_journals)(void *));
 
-/* Read the directory and resolve content in staging. Open and restore
- * regenerate boards from editable planes and attach them only after the
+/* Read the directory and resolve content in staging with the native profile.
+ * Open and restore regenerate boards from editable planes and attach them only after the
  * full scan succeeds. Callbacks borrow their arguments for the call.
  * Return NULL on success or a diagnostic; discard staging on failure. */
 const char *marcus_movie_open_prepare(MarcusMovieOpen *, MMArchiveReader *, MarcusMovieOpenMode,
-                                     const MarcusMovieDocumentView *, const MarcusMoviePreparation *,
-                                     const MMPrivateArchiveProfile *, const struct MMTextHost *);
+                                     const MarcusMovieDocumentView *, const MarcusMoviePreparation *);
 
 /* Install required mounts on a private preview. Reload uses the live scene
  * selection; open and restore select the first scene if there is a movie.
@@ -141,7 +140,5 @@ void marcus_movie_open_dispose(MarcusMovieOpen *);
 
 #ifdef __cplusplus
 }
-const char *MarcusPrepareMovieOpen(MarcusMovieOpen &, MMArchiveReader *, MarcusMovieOpenMode,
-                                   const MarcusMovieDocumentView &, const MarcusMoviePreparation &);
 #endif
 #endif

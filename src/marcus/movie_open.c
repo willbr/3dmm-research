@@ -1,4 +1,5 @@
 #include "movie_open.h"
+#include "archive_file.h"
 #include "sound_sheet.h"
 #include "storyboard_store.h"
 #include "waveform_core.h"
@@ -6,6 +7,7 @@
 #include "mm/content_vfs.h"
 #include "mm/movie_scene.h"
 #include "mm/movie_undo.h"
+#include "mm/native_text.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_objects.h"
 #include "mm/preview_session.h"
@@ -351,10 +353,10 @@ static int rebuild_board(void *context, MMU32 scene, const MarcusBoardWire *boar
 }
 
 const char *marcus_movie_open_prepare(MarcusMovieOpen *movie, MMArchiveReader *reader, MarcusMovieOpenMode mode,
-                                     const MarcusMovieDocumentView *staged, const MarcusMoviePreparation *host,
-                                     const MMPrivateArchiveProfile *profile, const struct MMTextHost *text)
+                                     const MarcusMovieDocumentView *staged, const MarcusMoviePreparation *host)
 {
-    const char *problem = read_directory(movie, reader, staged, profile, text);
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
+    const char *problem = read_directory(movie, reader, staged, &profile, mm_native_text_host());
     const MarcusMovieSource *sources;
     BoardPreparation boards;
     MMU32 i;

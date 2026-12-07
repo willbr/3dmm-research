@@ -4105,8 +4105,12 @@ C89 formats FourCC labels and numbered chunk identities for both the Archive
 API and Preview diagnostics. The host callbacks have a separate library.
 The Marcus app, helpers, and x86 worker now link independently of the C++
 Archive reader.
-Next, move Marcus's working archive and caption profiles onto the native
-archive services and retire the unused legacy String adapter.
+Marcus selects its working archive profile in C89 for open, edit, save,
+and clipboard operations. Caption drafts, font discovery, and browser
+poster names use the native text provider. The legacy String adapter for
+working archives has been retired.
+Next, route Studio and Marcus expansion preference lookup through a shared
+C89 settings reader.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -8,14 +8,12 @@
 #include <stdexcept>
 #include "mm/movie_data.h"
 #include "archive_file.h"
-#include "private_archive_host.h"
-#include "platform_text.h"
 #include "mm/actor_archive.h"
+#include "mm/native_text.h"
 #include "mm/scene_data.h"
 #include "mm/text.h"
 #include "mm/text_resource.h"
 #include "mm/scene_reframe.h"
-#undef size
 
 namespace
 {
@@ -209,13 +207,6 @@ void MarcusCheckClipboard(const MarcusClipboardError &error)
     CheckActorRegistration(error.registration);
 }
 
-void MarcusPasteArchiveServices(MarcusActorPasteArchive &archive)
-{
-    archive.profile = KauaiPrivateArchiveProfile();
-    archive.text = KauaiText::Services();
-    archive.creator = MM_MOVIE_CREATOR;
-}
-
 void MarcusCheckReframe(int status)
 {
     static const char *const messages[] = {
@@ -261,7 +252,7 @@ struct ArchiveDraftHost
                 static_cast<ArchiveDraftHost *>(p)->failure = std::current_exception();
                 return nullptr;
             }
-        }, KauaiText::Services()};
+        }, mm_native_text_host()};
     }
     void Check() const
     {
@@ -274,7 +265,7 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActor
 {
     auto result = std::make_unique<MarcusObjectClipboard>();
     result->file = MarcusCreateEventFile();
-    const auto profile = KauaiPrivateArchiveProfile();
+    const auto profile = marcus_archive_profile();
     const auto track = result->file->path.u8string();
     ArchiveDraftHost host;
     const auto drafts = host.Services();
@@ -300,7 +291,7 @@ void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesys
     const MarcusLiveEdits &edits, const std::filesystem::path &templates,
     const std::function<void(const std::filesystem::path &, const std::filesystem::path &)> &bundle)
 {
-    const auto profile = KauaiPrivateArchiveProfile();
+    const auto profile = marcus_archive_profile();
     const auto sourcePath = source.u8string(), destinationPath = destination.u8string();
     const auto templatePath = edits.members->additions ? templates.u8string() : std::string{};
     const MarcusArchiveMovieEdits pending{edits.scenes.get(), &edits.scenes->order, edits.storyboards.get(), &ranges, edits.members.get(),

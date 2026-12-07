@@ -1,10 +1,15 @@
 #include "caption_catalog.h"
+#include "archive_file.h"
 #include "caption_playback.h"
+#include "movie_fonts.h"
+#include "studio_caption_fonts.h"
 #include "mm/caption_render.h"
 #include "mm/caption_scene.h"
 #include "mm/file_font_host.h"
+#include "mm/movie_data.h"
 #include "mm/movie_source_ids.h"
 #include "mm/native_archive_file.h"
+#include "mm/native_text.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_media.h"
 #include "mm/preview_session.h"
@@ -197,10 +202,21 @@ static int prepare_caption_draft(const MarcusCaptionList *, int index, const Mar
                                  const MarcusSceneArchiveSource *, const MarcusCaptionArchiveHost *, MMPreviewOwnedCaption *,
                                  int *detail);
 
+static MarcusCaptionArchiveHost caption_archive_host(const MarcusCaptionLiveHost *live)
+{
+    MarcusCaptionArchiveHost host;
+    host.archive = live->files;
+    host.encoding = mm_native_text_host();
+    host.bad_string = live->bad_string;
+    host.creator = MM_MOVIE_CREATOR;
+    return host;
+}
+
 int marcus_caption_live_draft(const MarcusCaptionLive *live, const MarcusCaptionList *list, int index,
                               const MarcusCaptionOptions *options, const char *text, const MarcusCaptionLiveHost *host,
                               int *layout_status, int *detail)
 {
+    MarcusCaptionArchiveHost archive;
     MMPreviewOwnedCaption draft = {0};
     MarcusSceneArchiveSource source;
     int status;
@@ -210,8 +226,9 @@ int marcus_caption_live_draft(const MarcusCaptionLive *live, const MarcusCaption
     if (!marcus_caption_catalog_current(list, live->document, live->scenes, live->selected) ||
         !marcus_caption_catalog_valid_edit(list, index, options, text, 0))
         return MARCUS_CAPTION_CATALOG_INPUT;
+    archive = caption_archive_host(host);
     source = marcus_scene_archive_source(live->archives, live->added, list->scene);
-    status = prepare_caption_draft(list, index, options, text, &source, &host->files, &draft, detail);
+    status = prepare_caption_draft(list, index, options, text, &source, &archive, &draft, detail);
     if (status == MARCUS_CAPTION_CATALOG_OK)
         *layout_status = marcus_caption_install_draft(host->draft_scene, &draft, host->fonts);
     mm_preview_owned_caption_dispose(&draft);
@@ -227,6 +244,7 @@ int marcus_caption_live_edit(const MarcusCaptionLive *live, const MarcusCaptionL
                              const MarcusCaptionOptions *options, const char *text, const MarcusCaptionLiveHost *host,
                              int *detail)
 {
+    MarcusCaptionArchiveHost archive;
     MMMovieSceneArchiveEdit edit = {0};
     MarcusSceneArchiveSource source;
     int status;
@@ -238,9 +256,10 @@ int marcus_caption_live_edit(const MarcusCaptionLive *live, const MarcusCaptionL
         return MARCUS_CAPTION_CATALOG_INPUT;
     if (!host->cancel_previews(host->context))
         return MARCUS_CAPTION_CATALOG_CANCELLED;
+    archive = caption_archive_host(host);
     edit.scene = list->scene;
     source = marcus_scene_archive_source(live->archives, live->added, edit.scene);
-    status = marcus_caption_catalog_save(list, index, options, text, &source, &host->files,
+    status = marcus_caption_catalog_save(list, index, options, text, &source, &archive,
                                         &edit.chunk, &edit.file, detail);
     if (status != MARCUS_CAPTION_CATALOG_OK)
         return status;
@@ -606,6 +625,7 @@ int marcus_caption_live_catalog(const MarcusCaptionLive *live, const MMPreviewSe
                                 const MarcusCaptionLiveHost *host,
                                 MarcusCaptionList **out, int *detail)
 {
+    MarcusCaptionArchiveHost archive;
     const MarcusScene *rows = (const MarcusScene *)live->scenes->storage.buffers[0].data;
     const MMPreviewLiveStatus *frame = &session->live.status;
     MarcusCaptionList *list;
@@ -624,8 +644,9 @@ int marcus_caption_live_catalog(const MarcusCaptionLive *live, const MMPreviewSe
                                          frame->first, frame->last, frame->frame);
     if (!list)
         return MARCUS_CAPTION_CATALOG_MEMORY;
+    archive = caption_archive_host(host);
     source = marcus_scene_archive_source(live->archives, live->added, list->scene);
-    status = load_live_catalog(list, &source, session, &host->files, detail);
+    status = load_live_catalog(list, &source, session, &archive, detail);
     if (status == MARCUS_CAPTION_CATALOG_OK)
         *out = list;
     else
@@ -697,6 +718,13 @@ static int collect_bundled_font(void *context, size_t index)
     const FontCandidates *fonts = context;
     const MMFontSourceInfo *info = &fonts->bundled->faces[index].info;
     return collect_font(context, info->face.family, info->face.family_length, info->fixed_pitch);
+}
+
+int marcus_caption_catalog_native_fonts(MarcusCaptionList *list, const MarcusBundledFonts *bundled)
+{
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
+    return marcus_caption_catalog_fonts(list, mm_studio_file_font_host(), marcus_bundled_fonts_sources(bundled),
+                                        mm_native_text_host(), profile.unit);
 }
 
 int marcus_caption_catalog_fonts(MarcusCaptionList *list, const MMFileFontHost *installed, const MMFontSources *bundled,

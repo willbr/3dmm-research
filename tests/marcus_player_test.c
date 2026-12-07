@@ -1,4 +1,5 @@
 #include "player.h"
+#include "archive_file.h"
 #include "caption_sample.h"
 #include "camera_guide.h"
 #include "live_document.h"
@@ -12,6 +13,7 @@
 #include "caption_catalog.h"
 #include "playback_scene.h"
 #include "mm/scene_events.h"
+#include "mm/text.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1117,6 +1119,14 @@ int main(int argc, char **argv)
     CHECK(check_caption_faces(player));
     CHECK(check_caption_scene(player));
     CHECK(check_caption_paint(player));
+    {
+        const MMPrivateArchiveProfile profile = marcus_archive_profile();
+#ifdef MAC
+        CHECK(profile.swapped_unicode_encoding == MM_TEXT_UTF16_LE);
+#else
+        CHECK(profile.swapped_unicode_encoding == MM_TEXT_UTF16_BE);
+#endif
+    }
     CHECK(check_caption_list_admission(player));
     CHECK(check_caption_catalog(player));
     CHECK(check_caption_target(player));

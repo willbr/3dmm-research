@@ -18,6 +18,37 @@
 #include <stdlib.h>
 #include <string.h>
 
+static int archive_encoding(int wide)
+{
+#ifdef MAC
+    return wide ? MM_TEXT_UTF16_BE : MM_TEXT_MAC;
+#else
+    /* Portable hosts use the Windows text markers for working archives. */
+    return wide ? MM_TEXT_UTF16_LE : MM_TEXT_WINDOWS;
+#endif
+}
+
+MMPrivateArchiveProfile marcus_archive_profile(void)
+{
+    const int swapped_unicode = archive_encoding(1) == MM_TEXT_UTF16_LE ? MM_TEXT_UTF16_BE : MM_TEXT_UTF16_LE;
+#ifdef UNICODE
+    const int wide = 1;
+#else
+    const int wide = 0;
+#endif
+#ifdef CHUNK_BIG_INDEX
+    const int expanded = 1;
+#else
+    const int expanded = 0;
+#endif
+#ifdef DEBUG
+    const int trash_unused = 1;
+#else
+    const int trash_unused = 0;
+#endif
+    return mm_native_archive_profile(archive_encoding(wide), swapped_unicode, expanded, trash_unused);
+}
+
 int marcus_archive_stage_working_file(int kind, const char *stamp, int copy_source, const MarcusWorkingFiles *files)
 {
     return marcus_stage_reserve(kind, stamp, NULL, files->reserve, files->context) &&

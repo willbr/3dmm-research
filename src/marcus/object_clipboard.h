@@ -39,9 +39,6 @@ typedef struct MarcusActorPasteArchive
 {
     const char *track, *candidate;
     struct MMMovieGeneratedSources *generated;
-    MMPrivateArchiveProfile profile;
-    const struct MMTextHost *text;
-    MMU32 creator;
 } MarcusActorPasteArchive;
 
 typedef struct MarcusActorPasteHost

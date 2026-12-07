@@ -21,6 +21,7 @@ typedef struct MarcusWorkingFiles
 int marcus_archive_stage_working_file(int kind, const char *stamp, int copy_source, const MarcusWorkingFiles *);
 
 struct MMTextHost;
+MMPrivateArchiveProfile marcus_archive_profile(void);
 /* Start with a zeroed input. Failure preserves the current input. */
 int marcus_archive_input_open_profile(MMNativeArchiveInput *, const char *path, const MMPrivateArchiveProfile *);
 /* Join a directory and a fixed archive leaf. Release the path with SDL_free. */
@@ -166,8 +167,5 @@ MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *, M
 #include <memory>
 using MarcusArchive = std::unique_ptr<MMPrivateArchive, decltype(&mm_private_archive_close)>;
 MarcusArchive MarcusOpenArchive(const std::filesystem::path &, int mode);
-MMPrivateArchiveProfile MarcusArchiveProfile();
-class String;
-MMChunkNameValue MarcusArchiveName(String &, void *wire);
 #endif
 #endif

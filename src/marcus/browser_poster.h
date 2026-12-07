@@ -1,7 +1,7 @@
 #ifndef MARCUS_BROWSER_POSTER_H
 #define MARCUS_BROWSER_POSTER_H
 
-#include "mm/text.h"
+#include "mm/types.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,7 +16,7 @@ typedef struct MarcusBrowserPoster
 /* Reads the first movie's stored metadata and poster through independent
  * read-only streams. The optional image is written through the supplied
  * allocator, which owns width * height * 4 bytes on success. */
-void marcus_browser_poster(const char *movie, const char *resources, const MMTextHost *,
+void marcus_browser_poster(const char *movie, const char *resources,
                           MarcusBrowserPoster *, void *image_context,
                           unsigned char *(*image)(void *, MMU32 width, MMU32 height));
 

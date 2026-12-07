@@ -1,31 +1,8 @@
 #include "archive_file.h"
-#include "movie_open.h"
-#include "platform_text.h"
-#include "private_archive_host.h"
-
-MMPrivateArchiveProfile MarcusArchiveProfile()
-{
-    return KauaiPrivateArchiveProfile();
-}
 
 MarcusArchive MarcusOpenArchive(const std::filesystem::path &path, int mode)
 {
-    const auto profile = KauaiPrivateArchiveProfile();
+    const auto profile = marcus_archive_profile();
     return MarcusArchive(mm_native_private_archive_open_utf8(path.u8string().c_str(), mode, &profile),
                          mm_private_archive_close);
-}
-
-const char *MarcusPrepareMovieOpen(MarcusMovieOpen &movie, MMArchiveReader *reader, MarcusMovieOpenMode mode,
-                                   const MarcusMovieDocumentView &staged, const MarcusMoviePreparation &host)
-{
-    const auto profile = KauaiPrivateArchiveProfile();
-    return marcus_movie_open_prepare(&movie, reader, mode, &staged, &host, &profile, KauaiText::Services());
-}
-
-MMChunkNameValue MarcusArchiveName(String &name, void *wire)
-{
-    const auto count = name.Cch();
-    if (count)
-        name.GetData(wire);
-    return {wire, count ? static_cast<MMU32>(name.CbData()) : 0U, static_cast<MMU32>(count)};
 }

@@ -1361,7 +1361,8 @@ struct MovieOpening
                     h.movie.edits = std::move(edits);
                 });
             }};
-        const auto problem = MarcusPrepareMovieOpen(metadata, reader, mode, DocumentView(staged), services);
+        const auto document = DocumentView(staged);
+        const auto problem = marcus_movie_open_prepare(&metadata, reader, mode, &document, &services);
         if (host.failure)
             std::rethrow_exception(host.failure);
         if (problem) { error.message = problem; return false; }
@@ -1635,7 +1636,7 @@ bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, 
 
 struct EventFileStage
 {
-    MMPrivateArchiveProfile profile = MarcusArchiveProfile();
+    MMPrivateArchiveProfile profile = marcus_archive_profile();
     std::shared_ptr<MarcusMovieFile> file;
     std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
     std::string path;
@@ -1807,7 +1808,7 @@ struct SceneArchiveEditHost
 
     MarcusSceneArchiveFiles Files()
     {
-        profile = MarcusArchiveProfile();
+        profile = marcus_archive_profile();
         return {this,
             [](void *p, const void *source) {
                 return Run(p, [&](auto &h) {
@@ -1880,13 +1881,12 @@ struct CaptionEditHost
 
     MarcusCaptionLiveHost Services()
     {
-        MarcusCaptionArchiveHost files{edit.Files()};
-        MarcusConfigureCaptionArchive(files);
         return {&edit,
             [](void *p) -> int {
                 return SceneArchiveEditHost::Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); });
             },
-            files, edit.Services(), &edit.movie.Session().captions, edit.movie.playback.CaptionFonts()};
+            edit.Files(), MM::PreviewDiagnostics::PresentationDiagnostics().bad_string,
+            edit.Services(), &edit.movie.Session().captions, edit.movie.playback.CaptionFonts()};
     }
 
     bool Result(int status, int detail) const
@@ -1940,7 +1940,7 @@ struct SceneEditHost
     std::shared_ptr<MarcusLiveEdits> edits;
     std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> file{nullptr, MarcusEditFile::Release};
     std::exception_ptr failure;
-    MarcusAssetCatalogAccess catalogue{MarcusArchiveProfile(), MM_ARCHIVE_READ_OK};
+    MarcusAssetCatalogAccess catalogue{marcus_archive_profile(), MM_ARCHIVE_READ_OK};
 
     SceneEditHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
 
@@ -2042,7 +2042,7 @@ struct SoundPreviewHost
     MM::Error &error;
     std::unique_ptr<MarcusEditFile, decltype(&MarcusEditFile::Release)> lease{nullptr, MarcusEditFile::Release};
     std::exception_ptr failure;
-    MMPrivateArchiveProfile profile = MarcusArchiveProfile();
+    MMPrivateArchiveProfile profile = marcus_archive_profile();
     std::string candidatePath;
 
     SoundPreviewHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
@@ -2413,7 +2413,6 @@ struct ActorPasteHost
                     archive->track = h.trackPath.c_str();
                     archive->candidate = h.candidatePath.c_str();
                     archive->generated = &h.edit.file->actorSources;
-                    MarcusPasteArchiveServices(*archive);
                     return 1;
                 });
             }};
@@ -2439,7 +2438,7 @@ static int ReadCatalogue(MarcusPlayer *player, const char *directory, MarcusAsse
 {
     const bool ok = Guard(player, [&](MM::Error &error) {
         if (!directory) return false;
-        const auto profile = MarcusArchiveProfile();
+        const auto profile = marcus_archive_profile();
         return CheckAssetCatalogue(marcus_asset_catalog_load(&player->assets[kind], kind, directory, &profile), error);
     });
     return ok ? player->assets[kind].count : -1;
@@ -2481,7 +2480,7 @@ struct TextEditHost : TextMountHost
     using TextMountHost::TextMountHost;
     std::shared_ptr<MarcusLiveEdits> edits;
     EventFileStage stage;
-    MarcusAssetCatalogAccess catalogue{MarcusArchiveProfile(), MM_ARCHIVE_READ_OK};
+    MarcusAssetCatalogAccess catalogue{marcus_archive_profile(), MM_ARCHIVE_READ_OK};
 
     MarcusTextEditHost Services(const MarcusEventFiles &files)
     {
@@ -2537,7 +2536,7 @@ static int InsertTemplate(MarcusPlayer *player, unsigned long chunk, bool actor)
     const bool ok = Guard(player, [&](MM::Error &error) {
         ActorMembershipHost host(*player, error);
         const auto request = ActorInsertRequest(*player);
-        MarcusAssetCatalogAccess catalogue{MarcusArchiveProfile(), MM_ARCHIVE_READ_OK};
+        MarcusAssetCatalogAccess catalogue{marcus_archive_profile(), MM_ARCHIVE_READ_OK};
         const auto services = ActorInsertServices(host, catalogue);
         const int status = marcus_actor_insert_template(&request, chunk, actor, &result, &services);
         host.Check();
@@ -2854,7 +2853,9 @@ extern "C"
         if (!Guard(player, [&](MM::Error &) {
             if (!marcus_caption_catalog_current(list, player->document, &player->sceneInfo, player->Selected()))
                 return false;
-            MarcusReadCaptionFonts(*list, player->timingInput ? player->timingInput->fonts.get() : nullptr);
+            const auto fonts = player->timingInput ? player->timingInput->fonts.get() : nullptr;
+            if (!marcus_caption_catalog_native_fonts(list, fonts))
+                throw std::bad_alloc();
             return true;
         })) return 0;
         return list->font_count;
@@ -2977,7 +2978,7 @@ extern "C"
         int count = 0;
         return Guard(player, [&](MM::Error &error) {
             count = marcus_action_catalog_load(&player->objectActions, &player->Session(), object,
-                                                MarcusArchiveProfile().unit);
+                                                marcus_archive_profile().unit);
             switch (count)
             {
             case MARCUS_ACTION_CATALOG_SELECTION:
@@ -3039,7 +3040,7 @@ extern "C"
         const bool ok = Guard(player, [&](MM::Error &error) {
             ActorMembershipHost host(*player, error);
             const auto request = ActorInsertRequest(*player);
-            MarcusAssetCatalogAccess catalogue{MarcusArchiveProfile(), MM_ARCHIVE_READ_OK};
+            MarcusAssetCatalogAccess catalogue{marcus_archive_profile(), MM_ARCHIVE_READ_OK};
             EventFileStage stage;
             const auto files = stage.Services();
             const auto services = ActorInsertServices(host, catalogue, &files);
@@ -3419,7 +3420,7 @@ extern "C"
     int marcus_sound_asset_count(MarcusPlayer *player)
     {
         return Guard(player, [&](MM::Error &error) {
-            const auto profile = MarcusArchiveProfile();
+            const auto profile = marcus_archive_profile();
             return CheckSoundCatalogue(marcus_sound_catalog_load(&player->soundAssets, player->timingContent.c_str(), &profile),
                                        error);
         }) ? player->soundAssets.count : -1;
@@ -3434,7 +3435,7 @@ extern "C"
     {
         int result = -1;
         Guard(player, [&](MM::Error &error) {
-            const auto profile = MarcusArchiveProfile();
+            const auto profile = marcus_archive_profile();
             if (!CheckSoundCatalogue(marcus_sound_catalog_load(&player->soundAssets, player->timingContent.c_str(), &profile),
                                      error))
                 return false;

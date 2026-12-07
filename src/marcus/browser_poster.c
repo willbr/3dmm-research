@@ -1,6 +1,7 @@
 #include "browser_poster.h"
 #include "archive_file.h"
 #include "mm/movie_title.h"
+#include "mm/native_text.h"
 #include "mm/scene_thumbnail.h"
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -105,7 +106,7 @@ static int find_thumbnail(const MMChunkAccess *chunks, const MMChunkEntry *scene
     return found;
 }
 
-void marcus_browser_poster(const char *movie, const char *resources, const MMTextHost *text,
+void marcus_browser_poster(const char *movie, const char *resources,
                           MarcusBrowserPoster *poster, void *image_context,
                           unsigned char *(*image)(void *, MMU32, MMU32))
 {
@@ -133,7 +134,7 @@ void marcus_browser_poster(const char *movie, const char *resources, const MMTex
     chunks = mm_archive_reader_access(document.reader);
     if (mm_chunk_type_at(&chunks, MM_MOVIE_CHUNK, 0, &root, &position) == MM_CHUNK_OK)
     {
-        title.text = text;
+        title.text = mm_native_text_host();
         title.out = poster->title;
         title.remaining = sizeof(poster->title);
         if (mm_archive_reader_name(document.reader, position, read_title, &title) != MM_MOVIE_OK)

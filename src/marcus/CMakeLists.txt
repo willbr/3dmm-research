@@ -32,7 +32,7 @@ target_include_directories(marcus-player PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "
 target_link_libraries(marcus-player PRIVATE MM::PreviewHost mm-brender-resources studio-pack-store studio-settings SDL3::SDL3-static
   mm-native-archive-file mm-native-movie-publish mm-native-input mm-sdl-movie-audio kauai-sdl-wave kauai-sdl-output kauai-sdl-recording kauai-midi-synth kauai-font-host Threads::Threads)
 target_link_libraries(marcus-player PUBLIC MM::PreviewFrame mm-engine-c89 mm-movie-content mm-v3dmm)
-target_compile_definitions(marcus-player PRIVATE MARCUS_MIDI_BANK="${KAUAI_MIDI_BANK_FILE}")
+target_compile_definitions(marcus-player PRIVATE MARCUS_MIDI_BANK="${KAUAI_MIDI_BANK_FILE}" $<$<CONFIG:Debug>:DEBUG>)
 
 # Explicitly built, headless playback diagnostic; no UI input simulation.
 add_executable(marcus-playback EXCLUDE_FROM_ALL ../../tools/marcus_playback.c)

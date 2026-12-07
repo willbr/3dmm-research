@@ -1,8 +1,10 @@
 #include "object_clipboard.h"
 #include "mm/archive_reader.h"
 #include "mm/movie_content_resolver.h"
+#include "mm/movie_data.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_source_ids.h"
+#include "mm/native_text.h"
 
 int marcus_actor_clipboard_copy(const MarcusActorCopyRequest *request, int object, const MarcusActorCopyHost *host)
 {
@@ -43,6 +45,7 @@ int marcus_actor_clipboard_paste(const MarcusActorPasteRequest *request, const M
                                 int *object, const MarcusActorPasteHost *host, MarcusClipboardError *error)
 {
     const MarcusActorEditScene *scene = &request->scene;
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
     MMMovieActorMembership member = {0};
     MarcusActorPasteArchive archive;
     MarcusActorEditDraft draft;
@@ -64,8 +67,8 @@ int marcus_actor_clipboard_paste(const MarcusActorPasteRequest *request, const M
     sources.ids = request->sources;
     sources.allocation_failure = 0;
     if (!marcus_archive_prepare_paste(clipboard, archive.track, archive.candidate, &member, scene->frame,
-                                      sources.retail, &sources, assign_source, &archive.profile, archive.text,
-                                      archive.creator, error))
+                                      sources.retail, &sources, assign_source, &profile, mm_native_text_host(),
+                                      MM_MOVIE_CREATOR, error))
         return sources.allocation_failure ? MARCUS_ACTOR_CLIPBOARD_MEMORY : MARCUS_ACTOR_CLIPBOARD_ARCHIVE;
     if (host->edit.begin(host->edit.context, 0, &draft) <= 0)
         return MARCUS_ACTOR_CLIPBOARD_FAILED;

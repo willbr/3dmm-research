@@ -481,6 +481,12 @@ walks and width-changing reconstruction are C89 and use the same conversion
 service as ordinary String readers. Internal length-first/signed-character
 sorting and user locale comparison remain distinct host comparison callbacks.
 
+Marcus selects its working archive profile in C89. The profile supplies the
+native character unit, opposite-endian UTF-16 marker, index layout, and debug
+free-space policy to movie opening, draft archives, storyboard exports, and
+clipboard operations. The C++ file adapter lends a UTF-8 path and retains the
+archive lease.
+
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded
 zeros, and keep the valid output prefix on malformed input. C++ sinks append
@@ -3650,6 +3656,9 @@ face with its collection index and requested options.
 C89. It keeps the installed System alias and bundled bitmap families,
 validates each family against the caption format, and publishes the sorted
 list with bundled spelling winning an ASCII case-insensitive tie.
+The live caption controller chooses the native text provider and working
+archive creator. It uses the archive profile's character unit for family
+names. The host supplies the file lease and diagnostic callback.
 `font_files.c` walks the host's installed-font search roots through the
 native directory service. It filters extensions, skips child links, and
 visits each directory's files in native lexical order before descending

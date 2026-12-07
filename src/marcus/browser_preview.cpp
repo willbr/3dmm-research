@@ -1,13 +1,12 @@
 #include "browser_preview.h"
 #include "browser_poster.h"
-#include "platform_text.h"
 #include <new>
 
 BrowserPreview ReadBrowserPreview(const std::string &movie, const std::string &resources)
 {
     BrowserPreview result;
     MarcusBrowserPoster poster;
-    marcus_browser_poster(movie.c_str(), resources.c_str(), KauaiText::Services(), &poster, &result,
+    marcus_browser_poster(movie.c_str(), resources.c_str(), &poster, &result,
         [](void *context, MMU32 width, MMU32 height) -> unsigned char * {
             auto &preview = *static_cast<BrowserPreview *>(context);
             try

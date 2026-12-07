@@ -115,7 +115,8 @@ typedef struct MarcusCaptionLiveHost
 {
     void *context;
     int (*cancel_previews)(void *);
-    MarcusCaptionArchiveHost files;
+    MarcusSceneArchiveFiles files;
+    void (*bad_string)(void *);
     MarcusSceneArchiveHost archive;
     struct MMCaptionScene *draft_scene;
     struct MMCaptionFontHost *fonts;
@@ -134,6 +135,8 @@ int marcus_caption_live_edit(const MarcusCaptionLive *, const MarcusCaptionList 
 
 struct MMFileFontHost;
 struct MMFontSources;
+struct MarcusBundledFonts;
+int marcus_caption_catalog_native_fonts(MarcusCaptionList *, const struct MarcusBundledFonts *);
 /* Borrow both catalogues during the load. Bundled spelling wins for valid
  * ASCII case-insensitive duplicates. Publish only a complete list. */
 int marcus_caption_catalog_fonts(MarcusCaptionList *, const struct MMFileFontHost *, const struct MMFontSources *,

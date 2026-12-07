@@ -10,9 +10,7 @@ struct MarcusObjectClipboard
     std::unique_ptr<MarcusArchiveClipboard, decltype(&marcus_archive_clipboard_destroy)>
         track{nullptr, marcus_archive_clipboard_destroy};
 };
-struct MarcusActorPasteArchive;
 std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActorCopy &);
-void MarcusPasteArchiveServices(MarcusActorPasteArchive &);
 void MarcusCheckClipboard(const MarcusClipboardError &);
 void MarcusCheckReframe(int status);
 void MarcusCheckTextName(int status);
