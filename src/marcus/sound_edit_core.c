@@ -6,6 +6,7 @@
 #include "mm/movie_sound.h"
 #include "mm/movie_source_ids.h"
 #include "mm/native_files.h"
+#include "mm/preview_draft.h"
 #include "mm/preview_scene_sound.h"
 #include "mm/preview_session.h"
 #include "mm/sound_resource.h"
@@ -93,7 +94,8 @@ static int plan_sound_edit(const MarcusSoundEditLive *live, const MarcusSoundCha
             options->style == cue->style && options->loop == ((cue->flags & MM_TIMING_LOOP) != 0) &&
             (!plan.cue.actor_sound || options->queue == plan.cue.queue))
             return MARCUS_SOUND_EDIT_UNCHANGED;
-        if (plan.cue.actor_sound && !select_actor_cue(live->schedule, entry, &plan))
+        if (plan.cue.actor_sound &&
+            !select_actor_cue(mm_preview_session_seek_schedule(live->session), entry, &plan))
         {
             *message = "Cannot find the selected actor sound in the current movie timing.";
             return MARCUS_SOUND_EDIT_FAILED;
@@ -126,14 +128,21 @@ static int plan_sound_edit(const MarcusSoundEditLive *live, const MarcusSoundCha
 static int apply_actor_sound(const MarcusSoundEditLive *live, const MarcusSoundEditPlan *plan,
                              const MarcusSoundEditHost *host, const char **message)
 {
+    const MarcusSceneArchiveFiles *files = &host->scene_files.archive;
     MMMovieSoundArchiveEdit edit = plan->values;
     MMPreviewActorSoundDraft draft;
     MMMovieActorTrackEdit track = {0};
+    const char *path;
     int status;
 
     edit.cue = &plan->cue;
-    if (!host->write_actor(host->context, plan->scene, &edit, &plan->selected_actor_sound, plan->occurrence,
-                           &draft, &track.file))
+    path = files->stage(files->context, NULL, &track.file);
+    if (!path || !track.file)
+        return MARCUS_SOUND_EDIT_FAILED;
+    status = mm_preview_store_actor_sound_draft(path, files->profile, 0x534f4320UL, live->session, plan->scene,
+                                                &edit, &plan->selected_actor_sound, plan->occurrence, &draft);
+    *message = marcus_sound_edit_error(status);
+    if (*message)
         return MARCUS_SOUND_EDIT_FAILED;
     track.scene = plan->scene;
     track.actor = draft.actor;

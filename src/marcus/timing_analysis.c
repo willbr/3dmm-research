@@ -36,3 +36,11 @@ int marcus_timing_analyze(MMPreviewSession *session, MMMovieSoundSchedule *sched
     mm_caption_font_host_destroy(provider);
     return status;
 }
+
+int marcus_timing_write_live(const MMPreviewSession *session, size_t scenes, void *context,
+                             int (*write)(void *, const void *, size_t))
+{
+    const MMMovieSoundSchedule *schedule = mm_preview_session_seek_schedule(session);
+    return schedule && mm_movie_sound_schedule_size(schedule) == scenes &&
+           mm_movie_sound_schedule_write_snapshot(schedule, context, write);
+}

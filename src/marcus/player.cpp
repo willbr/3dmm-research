@@ -623,9 +623,7 @@ bool ApplyActorEdit(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, MM
 }
 bool MarcusWriteTiming(MarcusPlayer *player, std::ostream &output)
 {
-    const auto *schedule = player ? player->preview.SeekSchedule() : nullptr;
-    return schedule && mm_movie_sound_schedule_size(schedule) == player->sceneInfo.size() &&
-           MarcusSoundTimeline::Write(output, schedule);
+    return player && MarcusSoundTimeline::Write(output, player->preview.NativeSession(), player->sceneInfo.size());
 }
 namespace
 {
@@ -2028,25 +2026,10 @@ bool SoundChange(MarcusPlayer &player, const MarcusSoundChange &change, MM::Erro
     ActorTrackHost track(player, error);
     SceneArchiveEditHost archive(player, error, false);
     const MarcusSoundEditLive live{player.sceneInfo.Data(), player.sceneInfo.size(), player.Selected(),
-        &player.soundSheet, player.preview.SeekSchedule(), player.edits->sounds.get(), player.edits->scenes.get(),
+        &player.soundSheet, &player.preview.NativeSession(), player.edits->sounds.get(), player.edits->scenes.get(),
         &player.sourceIds, player.retail_source};
     const MarcusSceneSoundFiles files{archive.Files(), player.soundAssets.library};
-    const MarcusSoundEditHost host{&track,
-        [](void *p, MMU32 scene, const MMMovieSoundArchiveEdit *edit, const MMMovieTimingCue *cue, size_t occurrence,
-           MMPreviewActorSoundDraft *draft, void **file) {
-            return ActorTrackHost::Run(p, [&](auto &h) {
-                return h.Write(file, [&](const std::string &path) {
-                    const auto result = h.movie.preview.WriteActorSoundDraft(scene, *edit, *cue, occurrence, path, *draft);
-                    if (const auto failure = marcus_sound_edit_error(result))
-                    {
-                        h.error.message = failure;
-                        return false;
-                    }
-                    return true;
-                });
-            });
-        },
-        files, track.Services(), archive.Services()};
+    const MarcusSoundEditHost host{files, track.Services(), archive.Services()};
     const char *message;
     const int status = marcus_apply_sound_edit(&live, &change, &host, added, &message);
     if (track.failure)

@@ -1,5 +1,6 @@
 #include "sound_timeline.h"
 #include "playback_scene.h"
+#include "timing_analysis.h"
 #include <exception>
 #include <istream>
 #include <new>
@@ -38,6 +39,25 @@ bool CollectedTiming(int status, const std::exception_ptr &failure)
     return status == MM_SOUND_COLLECT_OK;
 }
 
+struct TimingSnapshotOutput
+{
+    std::ostream &output;
+    std::exception_ptr failure;
+
+    static int Write(void *p, const void *bytes, std::size_t size)
+    {
+        auto &stream = *static_cast<TimingSnapshotOutput *>(p);
+        try { return bool(stream.output.write(static_cast<const char *>(bytes), size)); }
+        catch (...) { stream.failure = std::current_exception(); return 0; }
+    }
+
+    bool Result(int written) const
+    {
+        if (failure) std::rethrow_exception(failure);
+        return written != 0;
+    }
+};
+
 } // namespace
 
 bool MarcusSoundTimeline::Write(std::ostream &out) const
@@ -47,19 +67,14 @@ bool MarcusSoundTimeline::Write(std::ostream &out) const
 
 bool MarcusSoundTimeline::Write(std::ostream &out, const MMMovieSoundSchedule *schedule)
 {
-    struct Context
-    {
-        std::ostream &output;
-        std::exception_ptr failure;
-    } context{out, {}};
-    const int written = mm_movie_sound_schedule_write_snapshot(schedule, &context,
-        [](void *p, const void *bytes, std::size_t size) -> int {
-            auto &ctx = *static_cast<Context *>(p);
-            try { return bool(ctx.output.write(static_cast<const char *>(bytes), size)); }
-            catch (...) { ctx.failure = std::current_exception(); return false; }
-        });
-    if (context.failure) std::rethrow_exception(context.failure);
-    return written != 0;
+    TimingSnapshotOutput stream{out, {}};
+    return stream.Result(mm_movie_sound_schedule_write_snapshot(schedule, &stream, TimingSnapshotOutput::Write));
+}
+
+bool MarcusSoundTimeline::Write(std::ostream &out, const MMPreviewSession &session, std::size_t scenes)
+{
+    TimingSnapshotOutput stream{out, {}};
+    return stream.Result(marcus_timing_write_live(&session, scenes, &stream, TimingSnapshotOutput::Write));
 }
 
 bool MarcusSoundTimeline::Read(std::istream &in, const std::vector<MarcusScene> &expected)

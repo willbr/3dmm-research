@@ -28,7 +28,7 @@ static int write_snapshot_bytes(void *context, const void *data, size_t bytes)
     return 1;
 }
 
-static int write_schedule(const char *path, const MMMovieSoundSchedule *schedule)
+static int write_schedule(const char *path, const MMPreviewSession *session, size_t scenes)
 {
     TimingOutput output;
     int written;
@@ -36,7 +36,7 @@ static int write_schedule(const char *path, const MMMovieSoundSchedule *schedule
     if (!output.file)
         return 0;
     output.remaining = MARCUS_TIMING_SNAPSHOT_LIMIT;
-    written = mm_movie_sound_schedule_write_snapshot(schedule, &output, write_snapshot_bytes);
+    written = marcus_timing_write_live(session, scenes, &output, write_snapshot_bytes);
     return SDL_CloseIO(output.file) && written;
 }
 
@@ -82,7 +82,7 @@ int marcus_timing_snapshot_write(const char *movie, const char *resources, const
     analysis.added = &snapshot.added;
     analysis.fonts = catalog;
     if (marcus_timing_analyze(session, NULL, snapshot.order.count, &analysis, NULL) == MM_SOUND_COLLECT_OK)
-        written = write_schedule(output, mm_preview_session_seek_schedule(session));
+        written = write_schedule(output, session, snapshot.order.count);
 done:
     marcus_bundled_fonts_close(catalog);
     marcus_timing_request_dispose(&snapshot);

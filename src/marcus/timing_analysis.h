@@ -28,6 +28,10 @@ typedef struct MarcusTimingAnalysis
 int marcus_timing_analyze(struct MMPreviewSession *, struct MMMovieSoundSchedule *, size_t scene_count,
                           const MarcusTimingAnalysis *, int *layout_status);
 
+/* Serialize the published seek schedule for a complete scene directory. */
+int marcus_timing_write_live(const struct MMPreviewSession *, size_t scenes, void *,
+                             int (*write)(void *, const void *, size_t));
+
 #ifdef __cplusplus
 }
 #endif

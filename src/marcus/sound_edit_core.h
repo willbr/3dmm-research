@@ -18,13 +18,15 @@ enum
     MARCUS_SOUND_EDIT_APPLIED, MARCUS_SOUND_EDIT_MEMORY
 };
 
+struct MMPreviewSession;
+
 typedef struct MarcusSoundEditLive
 {
     const MarcusScene *scenes;
     size_t count;
     int selected;
     const MarcusSoundSheet *sheet;
-    const MMMovieSoundSchedule *schedule;
+    struct MMPreviewSession *session;
     const MMMovieSceneArchiveJournal *archives;
     const MMMovieSceneDefinitions *added;
     struct MMMovieSourceIds *sources;
@@ -39,7 +41,6 @@ typedef struct MarcusSoundChange
     int row, remove;
 } MarcusSoundChange;
 
-struct MMPreviewActorSoundDraft;
 typedef struct MarcusSceneSoundFiles
 {
     MarcusSceneArchiveFiles archive;
@@ -48,9 +49,6 @@ typedef struct MarcusSceneSoundFiles
 
 typedef struct MarcusSoundEditHost
 {
-    void *context;
-    int (*write_actor)(void *, MMU32 scene, const MMMovieSoundArchiveEdit *, const MMMovieTimingCue *,
-                       size_t occurrence, struct MMPreviewActorSoundDraft *, void **file);
     MarcusSceneSoundFiles scene_files;
     MarcusActorTrackHost track;
     MarcusSceneArchiveHost archive;

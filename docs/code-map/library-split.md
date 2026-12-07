@@ -2783,10 +2783,13 @@ undo record for the whole scene. Playback resets after the edit commits.
 
 Marcus edits and removes actor sound cues in the C89 actor track journal.
 The schedule keeps the authored row for each cue, including those carried
-across a cut. The edit resolves that row in the originating scene's effective
-actor events. Identical cues retain event order, and edits preserve the
-remaining animation bindings and any pending route. Timing, save, clipboard
-copy, and undo use the resulting draft.
+across a cut. C reads that row directly from the native seek schedule and
+resolves it in the originating scene's effective actor events. Identical
+cues retain event order, and edits preserve the remaining animation
+bindings and any pending route. The C archive binding writes the track
+draft. The host supplies its file lease and publishes the journal through
+the live edit transaction. Timing, save, clipboard copy, and undo use the
+resulting draft.
 
 Marcus sound editing uses one C89 controller for imports, changes and
 removals. It resolves a carried cue back to its authored scene and directs
@@ -2818,6 +2821,9 @@ schedule against the live scene order, and admits only a longer valid
 prefix. It refreshes the selected sound sheet when the schedule is complete.
 The host keeps the worker and file leases alive until completion and
 reports diagnostics. A terminal failure prevents restart until a reset.
+The timing writer checks the published seek schedule against the scene
+directory and serializes it through the same C function for live output
+and the snapshot worker.
 
 The C89 movie time controller extends the live schedule through the requested
 chapter and reads the current position from the displayed frame and playback

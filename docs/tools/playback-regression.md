@@ -37379,3 +37379,36 @@ movie files byte for byte. The four changed C sources passed strict C89
 on x86 Windows, x64 Windows with narrow and wide paths, and x64 Linux.
 The SDL V3dmm workflow passed nine checks and reproduced six VMM bundles
 byte for byte. Marcus rebuilt and relaunched.
+
+## C89 Marcus actor sound drafts and seek schedule output (7 December 2026)
+
+The sound edit probe changed the volume of a scene cue and an ordinary
+actor cue, checked the untouched motion-bound cue, undid both edits, and
+reopened the native save. The saved movie matched both the pre-conversion
+output and the retained retail comparison input with SHA-256
+`571172a7ebb138248126fdc0561e52f3bd5ffaadb86cfa772f5f60c7f2089ba1`.
+The headless sound fixture passed in both builds, including carried cues,
+pasted actor sounds, track edits and the background timing worker. Nine
+native movies and two fixture WAVE files were byte-identical. Three Marcus
+VMM exports matched after mapping generated storyboard package names
+and chunk numbers.
+
+Six timing snapshots matched byte for byte. The live timing helper wrote
+each at two playback settings for an actor-sound movie, a carried-cue
+scene edit, and a native scene sound movie.
+
+Suite `20261207T194932Z-8790c718` completed 48 runs, with 16 fresh Marcus
+captures and 32 reused retail and SDL Studio captures. All 251 seek images
+per host, eight Marcus playback frame and presentation sequences, and all
+144 retail verdicts reproduced the preceding build. The two audible Marcus
+PCM captures matched after trimming leading and trailing silence. The
+edited actor and scene sound movie matched the retail frame sequence in
+seek and playback. Its four differing seek pixels and mixed PCM difference
+against retail were already present.
+
+All 62 selected x64 checks passed, including Vulkan parity and the rebuilt
+x86 ASM worker. The standalone x86 C frame check reproduced 19 movie
+files byte for byte. All three changed C sources passed strict C89 on x86
+Windows, x64 Windows with narrow and wide paths, and x64 Linux. The SDL
+V3dmm workflow passed nine checks and reproduced six VMM bundles byte for
+byte. Marcus rebuilt and relaunched.

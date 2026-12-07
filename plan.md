@@ -4078,8 +4078,12 @@ Marcus reads 3D text names, font keys and material appearance directly
 from the C frame session. The C archive binding writes materials for
 insertions and replacements and binds the font in isolated previews.
 The host supplies content mounting, file leases and edit publication.
-Next, bind actor sound draft writes and seek-sound schedule reads to the
-C session and archive APIs.
+The C sound editor now matches actor cues against the session's seek
+schedule and writes the native track draft with the shared preview archive
+API. Timing output checks the published scene count and writes the schedule
+through the same C path for the live player and snapshot worker.
+Next, write Marcus animation, costume, and camera-reframe drafts directly
+through the C frame binding.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
