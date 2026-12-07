@@ -30,6 +30,18 @@ void marcus_view_reset(MMPreviewSession *session, MarcusInspectionLens *lens)
     lens->matched = 0;
 }
 
+int marcus_view_set_orbit_target(MMPreviewSession *session, MarcusInspectionLens *lens, size_t object_count,
+                                 int target, int *current)
+{
+    if (target < -1 || (target >= 0 && (size_t)target >= object_count))
+        return -1;
+    if (target == *current)
+        return 0;
+    *current = target;
+    marcus_view_reset(session, lens);
+    return 1;
+}
+
 static void prepare_view(MMPreviewView *view, MMU32 width, MMU32 height)
 {
     memset(view, 0, sizeof(*view));

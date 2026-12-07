@@ -358,6 +358,16 @@ int mm_preview_frame_present_movie(struct MMPreviewSession *, MMPreviewImage *, 
  * NULL fonts use the session's binding. Returns a caption layout status. */
 int mm_preview_frame_paint_captions(struct MMPreviewSession *, MMPreviewImage *, int authored,
                                     const MMU32 *hidden, int edit_draft, const struct MMCaptionFonts *);
+typedef struct MMPreviewFrameBounds
+{
+    int valid;
+    float corners[24];
+    MMU32 colour;
+} MMPreviewFrameBounds;
+/* Read evaluated bounds and the normal selection colour in the active
+ * palette. Off-stage objects return 1 with an empty box; a missing object
+ * returns 0. The query does not change the frame or orbit. */
+int mm_preview_frame_actor_bounds(const struct MMPreviewSession *, MMI32 object, MMPreviewFrameBounds *);
 int mm_preview_frame_pick(const struct MMPreviewSession *, const MMPreviewProjection *, int authored,
                           int output_resolution, MMU32 width, MMU32 height, MMI32 x, MMI32 y, MMI32 *object,
                           float *distance, void *context, int (*healthy)(void *));

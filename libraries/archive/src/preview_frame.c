@@ -3,6 +3,7 @@
 #include "body_renderer.h"
 #include "brender.h"
 #include "mm/actor_archive.h"
+#include "mm/actor_create.h"
 #include "mm/background_preview.h"
 #include "mm/graphics_transition.h"
 #include "mm/material_resource.h"
@@ -2073,6 +2074,21 @@ int mm_preview_frame_render_owned(MMPreviewSession *session, const MMPreviewView
     else
         mm_preview_owned_frame_clear(frame);
     return status;
+}
+
+int mm_preview_frame_actor_bounds(const MMPreviewSession *session, MMI32 object, MMPreviewFrameBounds *bounds)
+{
+    const MMPreviewActor *actor = ready_actor_view(session, object);
+    if (!bounds)
+        return 0;
+    memset(bounds, 0, sizeof(*bounds));
+    if (!actor)
+        return 0;
+    bounds->valid = mm_preview_actor_bounds(actor, bounds->corners,
+        &mm_brender_preview_file_resources()->body->geometry, scalar_float);
+    if (bounds->valid)
+        bounds->colour = mm_pixel_rgb(presentation_palette(session) + MM_ACTOR_HIGHLIGHT_NORMAL * 4);
+    return 1;
 }
 
 int mm_preview_frame_pick(const MMPreviewSession *session, const MMPreviewProjection *projection, int authored,

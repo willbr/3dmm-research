@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <cstring>
 #include <exception>
-#include <limits>
 #include <stdexcept>
 #include <utility>
 #include "soc_core.h"
@@ -50,6 +49,11 @@ namespace MM
 {
 namespace
 {
+const MMPreviewFrameActorDiagnostics actorDiagnostics{
+    [](void *) { Internal::ClearDiagnostic(); },
+    [](void *) -> int { return !Internal::AssertionFailed(); },
+    EngineActorTimeline::Diagnostic};
+
 bool Fail(Error &error, ErrorCode code, const char *message)
 {
     error.code = code;
@@ -141,11 +145,6 @@ struct Preview::Impl
         row.name = name.empty() ? "Action " + std::to_string(action) : std::to_string(action) + ": " + name;
         row.celCount = entry.cels;
         info.actions.push_back(std::move(row));
-    }
-    const unsigned char *Palette() const
-    {
-        const auto *background = live.assets.background;
-        return background ? mm_background_preview_palette(background) : session.palette;
     }
     int SetSceneBackground(const MMTag *tag, bool replace)
     {
@@ -840,14 +839,12 @@ bool Preview::ObjectBounds(int object, PreviewBounds &bounds, Error &error)
 {
     bounds = {};
     error = {};
-    if (!_impl->live.status.ready || object < 0 || static_cast<MMU32>(object) >= _impl->live.actors.count)
+    MMPreviewFrameBounds native;
+    if (!mm_preview_frame_actor_bounds(&_impl->session, object, &native))
         return Fail(error, ErrorCode::invalid_argument, "Select a scene object before reading its bounds.");
-    const auto actor = mm_preview_live_actor_view(&_impl->live, object);
-    bounds.valid = mm_preview_actor_bounds(actor, bounds.corners, &mm_brender_preview_file_resources()->body->geometry,
-                                           [](MMI32 x) { return BrScalarToFloat(x); }) != 0;
-    if (bounds.valid)
-        // Palette entry 108 is kiclrNormalHilite in the original actor UI.
-        bounds.colour = mm_pixel_rgb(_impl->Palette() + 108 * 4);
+    bounds.valid = native.valid != 0;
+    std::memcpy(bounds.corners, native.corners, sizeof(bounds.corners));
+    bounds.colour = native.colour;
     return true;
 }
 bool Preview::Pick(const PreviewProjection &projection, bool authoredCamera, std::uint32_t width, std::uint32_t height,
@@ -867,19 +864,25 @@ bool Preview::Pick(const PreviewProjection &projection, bool authoredCamera, std
 bool Preview::PickFrame(const MMPreviewProjection &projection, bool authoredCamera,
                         std::uint32_t width, std::uint32_t height, int x, int y, int &object,
                         float &distance, Error &error, bool renderAtOutputResolution)
-try
 {
-    error = {};
-    object = -1;
-    distance = std::numeric_limits<float>::infinity();
-    Internal::ClearDiagnostic();
+    actorDiagnostics.begin(nullptr);
     MMI32 selected;
     const int result = mm_preview_frame_pick(&_impl->session, &projection, authoredCamera, renderAtOutputResolution,
                                              width, height, x, y, &selected, &distance, nullptr,
-                                             [](void *) -> int { return !Internal::AssertionFailed(); });
+                                             actorDiagnostics.healthy);
+    object = selected;
+    return CheckPickResult(result, error);
+}
+
+const MMPreviewFrameActorDiagnostics &Preview::ActorDiagnostics() { return actorDiagnostics; }
+
+bool Preview::CheckPickResult(int result, Error &error)
+try
+{
+    error = {};
     switch (result)
     {
-    case MM_PREVIEW_PICK_OK: object = selected; break;
+    case MM_PREVIEW_PICK_OK: return true;
     case MM_PREVIEW_PICK_INVALID:
         return Fail(error, ErrorCode::invalid_argument, "Pick requires a rendered scene projection.");
     case MM_PREVIEW_PICK_RANGE:
@@ -896,7 +899,6 @@ try
         return Fail(error, ErrorCode::decode_failed, "The renderer rejected scene picking.");
     default: return Fail(error, ErrorCode::out_of_memory, "Cannot allocate scene picking.");
     }
-    return true;
 }
 catch (const std::bad_alloc &)
 {
@@ -1361,11 +1363,6 @@ catch (const std::bad_alloc &)
 
 namespace
 {
-const MMPreviewFrameActorDiagnostics actorDiagnostics{
-    [](void *) { Internal::ClearDiagnostic(); },
-    [](void *) -> int { return !Internal::AssertionFailed(); },
-    EngineActorTimeline::Diagnostic};
-
 bool CameraSelectionResult(int status, Error &error)
 {
     if (status == MM_PREVIEW_CAMERA_INVALID)

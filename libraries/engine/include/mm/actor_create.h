@@ -6,6 +6,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+enum { MM_ACTOR_HIGHLIGHT_NORMAL = 108, MM_ACTOR_HIGHLIGHT_FROZEN = 43 };
 enum MMActorCreateDiagnostic
 {
     MM_CREATE_WRONG_SCENE,

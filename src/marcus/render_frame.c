@@ -3,6 +3,7 @@
 #include "caption_catalog.h"
 #include "caption_playback.h"
 #include "mm/preview_frame.h"
+#include "mm/preview_pick.h"
 #include "mm/preview_session.h"
 #include <string.h>
 
@@ -94,6 +95,28 @@ int marcus_render_frame(const MarcusFrameRender *render, const MMPreviewView *in
     return MARCUS_FRAME_OK;
 }
 
+int marcus_render_object_bounds(const MMPreviewSession *session, int object, MarcusBounds *bounds)
+{
+    MMPreviewFrameBounds native;
+    if (!bounds || !mm_preview_frame_actor_bounds(session, object, &native))
+        return 0;
+    bounds->valid = native.valid;
+    memcpy(bounds->corners, native.corners, sizeof(bounds->corners));
+    bounds->colour = native.colour;
+    return 1;
+}
+
+int marcus_frame_pick_geometry(void *context, const MMPreviewProjection *projection, int authored,
+                               MMU32 width, MMU32 height, int x, int y, MMI32 *object, float *distance)
+{
+    const MarcusFramePickGeometry *geometry = context;
+    const MMPreviewFrameActorDiagnostics *diagnostics = geometry->diagnostics;
+    if (diagnostics && diagnostics->begin)
+        diagnostics->begin(NULL);
+    return mm_preview_frame_pick(geometry->session, projection, authored, 1, width, height, x, y,
+                                 object, distance, NULL, diagnostics ? diagnostics->healthy : NULL);
+}
+
 static MMPreviewProjection pick_projection(const MarcusProjection *source)
 {
     MMPreviewProjection result = {0};
@@ -110,17 +133,19 @@ static MMPreviewProjection pick_projection(const MarcusProjection *source)
 }
 
 int marcus_pick_frame(MMPreviewSession *session, MMI32 frame, unsigned long document, const MarcusImage *image,
-                      int x, int y, int *object, const MarcusFramePickHost *host, int *caption_status)
+                      int x, int y, int *object, const MarcusFramePickHost *host, MarcusFramePickStatus *status)
 {
     const MMPreviewSessionPlayback *playback = &session->playback;
     MMPreviewOwnedFrame canvas = {0};
     MMPreviewImage *captions = &canvas.image;
     MMPreviewProjection projection;
+    MMI32 selected;
     float distance;
     size_t pixel;
     int authored;
 
-    *caption_status = 0;
+    status->geometry = MM_PREVIEW_PICK_OK;
+    status->caption = 0;
     if (object)
         *object = -1;
     if (!image || !object || playback->selected < 0 || image->scene != playback->selected ||
@@ -131,10 +156,13 @@ int marcus_pick_frame(MMPreviewSession *session, MMI32 frame, unsigned long docu
     if (authored && playback->presentation.clock.transition)
         return MARCUS_PICK_OK;
     projection = pick_projection(&image->projection);
-    if (host->geometry(host->context, &projection, authored, image->width, image->height, x, y, object, &distance) <= 0)
+    status->geometry = host->geometry(host->context, &projection, authored, image->width, image->height, x, y,
+                                      &selected, &distance);
+    if (status->geometry != MM_PREVIEW_PICK_OK)
         return MARCUS_PICK_FAILED;
-    if (*object < 0)
+    if (selected < 0)
         return MARCUS_PICK_OK;
+    *object = selected;
 
     /* Paint only captions over the hit. Any nonzero alpha blocks selection. */
     if (!mm_preview_owned_frame_allocate(&canvas, image->width, image->height, !authored))
@@ -144,9 +172,9 @@ int marcus_pick_frame(MMPreviewSession *session, MMI32 frame, unsigned long docu
     pixel = (size_t)y * image->width + x;
     if (captions->depth)
         captions->depth[pixel] = distance;
-    *caption_status = marcus_caption_paint_frame(session, captions, authored, NULL, 0, host->caption_fonts);
-    if (*caption_status != MM_CAPTION_RUNS_MEMORY && (*caption_status || captions->rgba[pixel * 4 + 3]))
+    status->caption = marcus_caption_paint_frame(session, captions, authored, NULL, 0, host->caption_fonts);
+    if (status->caption != MM_CAPTION_RUNS_MEMORY && (status->caption || captions->rgba[pixel * 4 + 3]))
         *object = -1;
     mm_preview_owned_frame_clear(&canvas);
-    return *caption_status ? MARCUS_PICK_FAILED : MARCUS_PICK_OK;
+    return status->caption ? MARCUS_PICK_FAILED : MARCUS_PICK_OK;
 }

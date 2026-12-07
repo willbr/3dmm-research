@@ -37100,3 +37100,29 @@ All 23 native movie and archive outputs matched byte for byte. Three Marcus
 VMM exports matched after mapping generated names and chunk numbers. SDL's
 V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
 for byte.
+
+## C89 Preview actor bounds and frame picking (7 December 2026)
+
+The actor transform, camera, pick and scene admission traces matched the
+previous build byte for byte. The Marcus C API trace reproduced 32 hits,
+the actor bounds and selection colours, and the same misses and diagnostics
+for outside points, stale images and invalid projections. A standalone C
+caller also checked an off-stage actor, missing indices, and the retail
+selection colour resolved through the active palette.
+
+Suite `20261207T174424Z-7b2e5ca4` completed all 48 runs with fresh Studio and
+Marcus captures. All 251 seek images per host, eight Marcus frame and
+presentation sequences, and 144 retail comparison verdicts matched the
+previous build. The suite retained 45 different and 40 inconclusive
+component comparisons.
+
+All 63 selected checks passed, including Studio save/reopen, the x64 Marcus
+integration with its rebuilt x86 ASM worker, and Vulkan raster parity with
+the native SDL video driver. The changed C files compiled in strict C89
+for Windows x86, Windows x64 with narrow and wide native paths, and Linux
+x64. Studio and Marcus rebuilt, and Marcus relaunched.
+
+All 23 native movie and archive outputs matched byte for byte. Three Marcus
+VMM exports matched after mapping generated names and chunk numbers. SDL's
+V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
+for byte.

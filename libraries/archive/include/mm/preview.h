@@ -32,6 +32,7 @@ struct MMPolledFrameWait;
 struct MMAudioCounter;
 struct MMMovieSoundSchedule;
 struct MMPreviewSession;
+struct MMPreviewFrameActorDiagnostics;
 struct MMPreviewFrameTimeline;
 struct MMMovieSceneOrder;
 struct MMMovieRangeJournal;
@@ -329,6 +330,8 @@ class Preview
                      PreviewRasterizer * = nullptr);
     bool PickFrame(const MMPreviewProjection &, bool authored, std::uint32_t width, std::uint32_t height,
                    int x, int y, int &object, float &distance, Error &, bool outputResolution);
+    static const MMPreviewFrameActorDiagnostics &ActorDiagnostics();
+    static bool CheckPickResult(int status, Error &);
     // resourcesPath supplies TMAP/0 shading and GLCR/0 palette from 3dmovie.chk.
     // Failed Open retains the previous session.
     bool Open(const std::string &archivePath, const std::string &resourcesPath, Error &error);

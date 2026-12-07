@@ -3,6 +3,7 @@
 
 #include "player.h"
 #include "mm/types.h"
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,6 +29,10 @@ enum { MARCUS_MATCH_UNAVAILABLE, MARCUS_MATCH_OK, MARCUS_MATCH_INVALID = -1 };
 /* A failed match leaves the inspection lens and destination camera untouched. */
 int marcus_view_match_camera(struct MMPreviewSession *, int width, int height, MarcusInspectionLens *, MarcusCamera *);
 void marcus_view_reset(struct MMPreviewSession *, MarcusInspectionLens *);
+/* Return -1 for an invalid object, 0 for the current target, and 1 after
+ * changing the target and resetting the inspection camera. */
+int marcus_view_set_orbit_target(struct MMPreviewSession *, MarcusInspectionLens *, size_t object_count,
+                                 int target, int *current);
 void marcus_view_movie_or_orbit(struct MMPreviewView *, const MarcusOrbitView *, int authored, int object,
                                const MarcusInspectionLens *);
 void marcus_view_fly(struct MMPreviewView *, MMU32 width, MMU32 height, const MarcusCamera *,

@@ -96,8 +96,8 @@ enum
 //
 // Default hilite colors
 //
-#define kiclrNormalHilite 108
-#define kiclrTimeFreezeHilite 43
+#define kiclrNormalHilite MM_ACTOR_HIGHLIGHT_NORMAL
+#define kiclrTimeFreezeHilite MM_ACTOR_HIGHLIGHT_FROZEN
 
 /***********************************************
    Actor Class

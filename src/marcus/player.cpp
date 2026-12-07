@@ -17,6 +17,7 @@
 #include "mm/preview_session.h"
 #include "mm/preview_timeline.h"
 #include "mm/preview_objects.h"
+#include "mm/preview_pick.h"
 #include "mm/text_resource.h"
 #include "mm/vmm_dependencies.h"
 #include "content.h"
@@ -3690,13 +3691,11 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             if (!bounds)
                 return false;
-            MM::PreviewBounds source;
-            if (!player->preview.ObjectBounds(index, source, error))
-                return false;
-            bounds->valid = source.valid;
-            std::memcpy(bounds->corners, source.corners, sizeof(bounds->corners));
-            bounds->colour = source.colour;
-            return true;
+            if (marcus_render_object_bounds(&player->preview.NativeSession(), index, bounds))
+                return true;
+            error.code = MM::ErrorCode::invalid_argument;
+            error.message = "Select a scene object before reading its bounds.";
+            return false;
         });
     }
     int marcus_seek(MarcusPlayer *player, long frame)
@@ -3762,16 +3761,15 @@ extern "C"
     int marcus_set_orbit_target(MarcusPlayer *player, int object)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (object < -1 || (object >= 0 && static_cast<std::size_t>(object) >= player->objects.size()))
+            const int result = marcus_view_set_orbit_target(&player->preview.NativeSession(), &player->inspection_lens,
+                                                            player->objects.size(), object, &player->orbit_object);
+            if (result < 0)
             {
                 error.message = "Select a scene object before orbiting the selection.";
                 return false;
             }
-            if (player->orbit_object != object)
-            {
-                player->orbit_object = object;
-                marcus_reset_framing(player);
-            }
+            if (result > 0)
+                player->asmResetOrbit = true;
             return true;
         });
     }
@@ -3822,21 +3820,14 @@ extern "C"
         if (!player && object_index)
             *object_index = -1;
         return Guard(player, [&](MM::Error &error) {
-            FrameHost host{*player, error, nullptr, {}};
-            const MarcusFramePickHost services{&host,
-                [](void *p, const MMPreviewProjection *projection, int authored, MMU32 width, MMU32 height,
-                   int x, int y, int *object, float *distance) {
-                    return FrameHost::Run(p, [&](auto &h) {
-                        return h.player.preview.PickFrame(*projection, authored != 0, width, height, x, y, *object,
-                                                          *distance, h.error, true);
-                    });
-                },
-                player->playback.CaptionFonts()};
-            int captionStatus;
-            const int result = marcus_pick_frame(&player->preview.NativeSession(), player->preview.Info().currentFrame,
-                                                 player->document, image, x, y, object_index, &services, &captionStatus);
-            if (host.failure) std::rethrow_exception(host.failure);
-            if (captionStatus) return MarcusPlayback::CheckCaptions(captionStatus, error);
+            auto &session = player->preview.NativeSession();
+            MarcusFramePickGeometry geometry{&session, &MM::Preview::ActorDiagnostics()};
+            const MarcusFramePickHost services{&geometry, marcus_frame_pick_geometry, player->playback.CaptionFonts()};
+            MarcusFramePickStatus status;
+            const int result = marcus_pick_frame(&session, player->preview.Info().currentFrame,
+                                                 player->document, image, x, y, object_index, &services, &status);
+            if (status.geometry != MM_PREVIEW_PICK_OK) return MM::Preview::CheckPickResult(status.geometry, error);
+            if (status.caption) return MarcusPlayback::CheckCaptions(status.caption, error);
             if (result == MARCUS_PICK_MEMORY) throw std::bad_alloc();
             if (result == MARCUS_PICK_STALE)
             {

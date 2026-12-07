@@ -2970,6 +2970,12 @@ the same renderer binding. Marcus and the ASM worker apply offsets and
 shapes through the same operations, including restoration when applying
 an individual placement fails.
 
+Preview and Marcus obtain actor bounds and the RGB selection colour from the
+C frame binding. It shares the normal highlight palette index with Studio
+and reads the current background or common palette. Marcus's C view and pick
+controllers handle orbit-target changes and route valid frame picks directly
+to C geometry before testing caption coverage.
+
 The C frame library reads live action names and cel counts in template order.
 Timeline markers and spans use the same UTF-8 names and numbered fallback.
 Marcus retains the action rows in a C89 catalogue for indexed reads. Live

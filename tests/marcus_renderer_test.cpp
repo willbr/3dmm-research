@@ -5,6 +5,7 @@
 #include "render_plan.h"
 #include "settings.h"
 #include "mm/preview.h"
+#include "mm/preview_pick.h"
 #include "mm/preview_session.h"
 #include "zb_capture.h"
 #include <SDL3/SDL.h>
@@ -46,21 +47,22 @@ static int CheckFramePicking()
     } probe;
     const MarcusFramePickHost host{&probe,
         [](void *context, const MMPreviewProjection *projection, int authored, MMU32 width, MMU32 height,
-           int x, int y, int *object, float *distance) {
+           int x, int y, MMI32 *object, float *distance) {
             auto &p = *static_cast<Probe *>(context);
             ++p.geometry;
             p.valid &= (authored != 0) == p.authored && width == 64 && height == 64 && x == 2 && y == 20 && projection->valid &&
                        projection->orthographic && projection->ortho_height == 20;
             *object = 7;
             *distance = 12;
-            return 1;
+            return int(MM_PREVIEW_PICK_OK);
         }, nullptr};
-    int object = 5, captionStatus;
+    int object = 5;
+    MarcusFramePickStatus status;
     const auto pick = [&](MMI32 frame, unsigned long document) {
-        return marcus_pick_frame(&session, frame, document, &image, 2, 20, &object, &host, &captionStatus);
+        return marcus_pick_frame(&session, frame, document, &image, 2, 20, &object, &host, &status);
     };
-    CHECK(pick(8, 11) == MARCUS_PICK_STALE && object == -1 && !captionStatus);
-    CHECK(pick(9, 12) == MARCUS_PICK_STALE && object == -1 && !captionStatus);
+    CHECK(pick(8, 11) == MARCUS_PICK_STALE && object == -1 && !status.caption);
+    CHECK(pick(9, 12) == MARCUS_PICK_STALE && object == -1 && !status.caption);
     image.scene = 1;
     CHECK(pick(9, 11) == MARCUS_PICK_STALE && object == -1);
     image.scene = 2;
@@ -90,7 +92,7 @@ static int CheckFramePicking()
     session.captions.rows[0].runs.ready = 1;
     const int occluded = pick(9, 11);
     mm_caption_scene_dispose(&session.captions);
-    CHECK(occluded == MARCUS_PICK_OK && object == -1 && !captionStatus);
+    CHECK(occluded == MARCUS_PICK_OK && object == -1 && !status.caption);
     CHECK(probe.geometry == 2 && probe.valid);
     return 0;
 }

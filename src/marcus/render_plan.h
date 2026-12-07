@@ -26,6 +26,7 @@ int marcus_render_plan(const MarcusRenderRequest *, const MarcusRenderOptions *,
 struct MarcusCaptionTarget;
 struct MMCaptionFontHost;
 struct MMPreviewImage;
+struct MMPreviewFrameActorDiagnostics;
 struct MMPreviewOwnedFrame;
 struct MMPreviewProjection;
 struct MMPreviewSession;
@@ -63,21 +64,36 @@ enum
 int marcus_render_frame(const MarcusFrameRender *, const struct MMPreviewView *, MarcusImage *,
                         const MarcusFrameRenderHost *, int *caption_status);
 MarcusProjection marcus_render_projection(const struct MMPreviewProjection *);
+int marcus_render_object_bounds(const struct MMPreviewSession *, int object, MarcusBounds *);
+
+typedef struct MarcusFramePickGeometry
+{
+    const struct MMPreviewSession *session;
+    const struct MMPreviewFrameActorDiagnostics *diagnostics;
+} MarcusFramePickGeometry;
+
+int marcus_frame_pick_geometry(void *, const struct MMPreviewProjection *, int authored, MMU32 width, MMU32 height,
+                                int x, int y, MMI32 *object, float *distance);
 
 typedef struct MarcusFramePickHost
 {
     void *context;
     int (*geometry)(void *, const struct MMPreviewProjection *, int authored, MMU32 width, MMU32 height,
-                    int x, int y, int *object, float *distance);
+                    int x, int y, MMI32 *object, float *distance);
     struct MMCaptionFontHost *caption_fonts;
 } MarcusFramePickHost;
 
 enum { MARCUS_PICK_FAILED, MARCUS_PICK_OK, MARCUS_PICK_STALE = -1, MARCUS_PICK_MEMORY = -2 };
+typedef struct MarcusFramePickStatus
+{
+    int geometry, caption;
+} MarcusFramePickStatus;
 
 /* A successful miss has object -1. Geometry runs only for the current
- * document, scene, and frame, and must report out-of-image points as misses. */
+ * document, scene, and frame, returns an MM_PREVIEW_PICK status and reports
+ * out-of-image points as misses. */
 int marcus_pick_frame(struct MMPreviewSession *, MMI32 frame, unsigned long document, const MarcusImage *,
-                      int x, int y, int *object, const MarcusFramePickHost *, int *caption_status);
+                      int x, int y, int *object, const MarcusFramePickHost *, MarcusFramePickStatus *);
 
 #ifdef __cplusplus
 }
