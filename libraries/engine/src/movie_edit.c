@@ -266,7 +266,7 @@ MMStudioWindowAction mm_studio_window_shortcut(const MMMovieOnlyPresentation *st
 
 int mm_studio_play_command(long *saved_tooltip_delay, const MMStudioPlaybackServices *s)
 {
-    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_ACTION_BROWSER, NULL, 0};
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_ACTION_BROWSER, NULL, 0, NULL, NULL, 0};
     int status = STUDIO_PLAY_CALL(HAS_MOVIE);
     if (status <= 0)
         return status;
@@ -310,7 +310,7 @@ int mm_studio_play_command(long *saved_tooltip_delay, const MMStudioPlaybackServ
 
 int mm_studio_play_stopped(long saved_tooltip_delay, const MMStudioPlaybackServices *s)
 {
-    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_PLAY, NULL, MM_STUDIO_CONTROL_DEFAULT};
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_PLAY, NULL, MM_STUDIO_CONTROL_DEFAULT, NULL, NULL, 0};
     int status;
     if (s->supports_movie_only)
         STUDIO_PLAY_TRY(END_MOVIE_ONLY);
@@ -350,7 +350,7 @@ int mm_studio_pause_command(long command, const MMStudioPlaybackServices *s)
 
 int mm_studio_pause_indicator(int reason, const MMStudioPlaybackServices *s)
 {
-    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOUND_PAUSE, NULL, 0};
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOUND_PAUSE, NULL, 0, NULL, NULL, 0};
     int status, sound = reason == MM_PLAYBACK_WAIT_SOUND;
     STUDIO_PLAY_TRY(FIND_CONTROL);
     request.value = sound ? MM_STUDIO_CONTROL_OPEN : MM_STUDIO_CONTROL_CLOSED;
@@ -370,7 +370,7 @@ int mm_studio_pause_indicator(int reason, const MMStudioPlaybackServices *s)
 
 int mm_studio_recording_indicator(int recording, const MMStudioPlaybackServices *s)
 {
-    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_PLAY, NULL, MM_STUDIO_CONTROL_DEFAULT};
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_PLAY, NULL, MM_STUDIO_CONTROL_DEFAULT, NULL, NULL, 0};
     int status;
     STUDIO_PLAY_TRY(FIND_CONTROL);
     if (!request.control)
@@ -385,7 +385,7 @@ int mm_studio_recording_indicator(int recording, const MMStudioPlaybackServices 
 
 int mm_studio_actor_timing_begin(int *active, const MMStudioPlaybackServices *s)
 {
-    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOONER, NULL, MM_STUDIO_CONTROL_OPEN};
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOONER, NULL, MM_STUDIO_CONTROL_OPEN, NULL, NULL, 0};
     int status;
     STUDIO_PLAY_TRY(FIND_CONTROL);
     if (!request.control)
@@ -411,7 +411,7 @@ int mm_studio_actor_timing_begin(int *active, const MMStudioPlaybackServices *s)
 
 int mm_studio_actor_timing_end(int *active, const MMStudioPlaybackServices *s)
 {
-    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOONER, NULL, 1};
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOONER, NULL, 1, NULL, NULL, 0};
     int status;
     if (!*active)
         return 0;
@@ -432,7 +432,7 @@ int mm_studio_actor_timing_end(int *active, const MMStudioPlaybackServices *s)
 
 int mm_studio_actor_timing_step(MMI32 frames, const MMStudioPlaybackServices *s)
 {
-    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOONER, NULL, 0};
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SOONER, NULL, 0, NULL, NULL, 0};
     int status;
     request.value = frames;
     STUDIO_PLAY_TRY(STEP_ACTOR_TIME);
@@ -523,7 +523,8 @@ static int studio_tool_button(MMStudioPlaybackControl role, long value, int only
 int mm_studio_tool_changed(long tool, const MMStudioPlaybackServices *s)
 {
     MMStudioPlaybackControl cover;
-    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SETTINGS_BACKGROUND, NULL, MM_STUDIO_TOOL_SCRIPT_RESET};
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_SETTINGS_BACKGROUND, NULL, MM_STUDIO_TOOL_SCRIPT_RESET,
+                                       NULL, NULL, 0};
     int status;
     cover = tool == MM_MOVIE_TOOL_TEXT_MOVE ? MM_STUDIO_CONTROL_TEXTS_COVER :
             tool == MM_MOVIE_TOOL_DEFAULT ? MM_STUDIO_CONTROL_SETTINGS_COVER : MM_STUDIO_CONTROL_ACTORS_COVER;
@@ -562,7 +563,7 @@ int mm_studio_refresh_tool_states(const MMStudioPlaybackServices *s)
         {MM_STUDIO_CONTROL_SCROLLBARS_COVER, MM_STUDIO_CONTROL_OPEN},
         {MM_STUDIO_CONTROL_UNDOS_COVER, MM_STUDIO_CONTROL_OPEN}
     };
-    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_BACKGROUND, NULL, 0};
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_BACKGROUND, NULL, 0, NULL, NULL, 0};
     size_t i;
     int status;
     STUDIO_PLAY_TRY(FIND_CONTROL);
@@ -590,7 +591,7 @@ int mm_studio_refresh_tool_states(const MMStudioPlaybackServices *s)
 
 int mm_studio_enable_content_tools(int text, const MMStudioPlaybackServices *s)
 {
-    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_BACKGROUND, NULL, 0};
+    MMStudioPlaybackRequest request = {MM_STUDIO_CONTROL_BACKGROUND, NULL, 0, NULL, NULL, 0};
     int status;
     STUDIO_PLAY_TRY(FIND_CONTROL);
     request.value = text ? MM_STUDIO_TOOL_SCRIPT_ENABLE_TEXT : MM_STUDIO_TOOL_SCRIPT_ENABLE_ACTOR;

@@ -3783,6 +3783,9 @@ stepping and resume cycling when a new action is selected.
 C89 now owns common Studio easel construction, modal setup, and
 dismissal. A failed setup releases the easel and restores the controls
 it changed. Accept can keep the draft open, and Cancel releases it.
+The full `engine-c89-syntax` gate passes again. The scene-event fixture
+checks that a timed pause updates the playback state after notification,
+and that suppression leaves the prior wait intact.
 Next, move Studio's easel launch commands and default 3D text font selection
 into C89.
 

@@ -1,3 +1,4 @@
+#include "mm/playback.h"
 #include "mm/scene_runtime.h"
 #include "mm/scene_sound.h"
 #include "scene_member_fixture.h"
@@ -25,7 +26,6 @@ enum
     BIND,
     SEEK,
     PAUSE_TYPE,
-    PAUSE,
     DIAG,
     RELEASE,
     PICK,
@@ -51,6 +51,7 @@ typedef struct Fixture
     MMSceneOwner owner;
     SceneMemberMemory members;
     MMSceneEventServices s;
+    MMPlaybackState playback;
     MMSceneTrack *frames, *starts;
     MMBackgroundOwner *background;
     MMBackgroundOwnerHost background_host;
@@ -58,7 +59,7 @@ typedef struct Fixture
     Object objects[4];
     Payload packet;
     int ops[128], used, issues[5], live, dup_fail, fetch_fail, camera_fail;
-    int seek_fail, transition, camera, releases, sounds, duplicate_volume, mutate_delay;
+    int seek_fail, transition, camera, releases, sounds, duplicate_volume;
     void *clicked;
     int hit_part, orphan_count;
 } Fixture;
@@ -172,15 +173,8 @@ static void pause_type(void *p, int reason)
 {
     Fixture *f = (Fixture *)p;
     CHECK(reason == f->packet.pause[0]);
+    CHECK(f->playback.wait == MM_PLAYBACK_WAIT_CLICK && f->playback.pauseTicks == 7);
     log_op(f, PAUSE_TYPE);
-    if (f->mutate_delay)
-        f->packet.pause[1] = 42;
-}
-static void pause_movie(void *p, int reason, MMI32 delay)
-{
-    Fixture *f = (Fixture *)p;
-    CHECK(reason == f->packet.pause[0] && delay == f->packet.pause[1]);
-    log_op(f, PAUSE);
 }
 static void diagnostic(void *p, int issue)
 {
@@ -201,6 +195,7 @@ static void init(Fixture *f)
     int i;
     MMSceneEventServices *s;
     memset(f, 0, sizeof(*f));
+    mm_playback_state_init(&f->playback);
     f->background_allocator.context = f;
     f->background_allocator.resize = resize_background;
     f->background_allocator.release = release;
@@ -233,7 +228,7 @@ static void init(Fixture *f)
     s->bind_actor = bind;
     s->seek = seek;
     s->pause_type = pause_type;
-    s->pause = pause_movie;
+    s->playback = &f->playback;
     s->diagnostic = diagnostic;
 }
 static int dispatch(Fixture *f, int kind, unsigned mask)
@@ -360,17 +355,18 @@ static void objects(void)
 static void pauses_and_cameras(void)
 {
     Fixture f;
-    static const int suppressed[] = {PAUSE_TYPE}, paused[] = {PAUSE_TYPE, PAUSE};
+    static const int pause_notice[] = {PAUSE_TYPE};
     static const int absent[] = {DIAG}, changed[] = {CAMERA};
     init(&f);
-    f.packet.pause[0] = 3;
+    f.packet.pause[0] = MM_PLAYBACK_WAIT_TIME;
     f.packet.pause[1] = (-2147483647 - 1);
-    f.mutate_delay = 1;
-    CHECK(dispatch(&f, MM_SCENE_PAUSE, 2));
-    expect(&f, suppressed, 1);
+    mm_playback_set_wait(&f.playback, MM_PLAYBACK_WAIT_CLICK, 7);
+    CHECK(dispatch(&f, MM_SCENE_PAUSE, MM_SCENE_EFFECT_PAUSES));
+    expect(&f, pause_notice, 1);
+    CHECK(f.playback.wait == MM_PLAYBACK_WAIT_CLICK && f.playback.pauseTicks == 7);
     CHECK(dispatch(&f, MM_SCENE_PAUSE, 0));
-    expect(&f, paused, 2);
-    CHECK(f.packet.pause[1] == 42);
+    expect(&f, pause_notice, 1);
+    CHECK(f.playback.wait == MM_PLAYBACK_WAIT_TIME && f.playback.pauseTicks == f.packet.pause[1]);
     CHECK(dispatch(&f, MM_SCENE_CHANGE_CAMERA, 64));
     expect(&f, absent, 1);
     CHECK(f.issues[MM_SCENE_EVENT_NO_BACKGROUND] == 1);
