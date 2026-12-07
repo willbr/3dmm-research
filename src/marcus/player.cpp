@@ -45,6 +45,7 @@
 #include "scene_edit.h"
 #include "sound_edit.h"
 #include "caption_edit.h"
+#include "caption_playback.h"
 #include "live_document.h"
 #include "live_edits.h"
 #include "animation_request.h"
@@ -947,12 +948,6 @@ struct FrameHost
         try { return effect(host); }
         catch (...) { host.failure = std::current_exception(); return -1; }
     }
-    static int Captions(void *p, int authored, MMPreviewImage *frame, const MMU32 *hidden, int editing)
-    {
-        return Run(p, [&](auto &h) {
-            return h.player.playback.Composite(authored != 0, *frame, h.error, hidden, editing != 0);
-        });
-    }
 };
 
 bool Render(MarcusPlayer *player, const MMPreviewView &view, MarcusImage *image, MM::Error &error)
@@ -975,9 +970,11 @@ bool Render(MarcusPlayer *player, const MMPreviewView &view, MarcusImage *image,
         [](void *p, const MMPreviewView *view, MMPreviewOwnedFrame *frame) {
             return FrameHost::Run(p, [&](auto &h) { return RenderWorker(h.player, *view, *frame, h.error); });
         },
-        FrameHost::Captions};
-    const int result = marcus_render_frame(&render, &view, image, &services);
+        player->playback.CaptionFonts()};
+    int captionStatus;
+    const int result = marcus_render_frame(&render, &view, image, &services, &captionStatus);
     if (host.failure) std::rethrow_exception(host.failure);
+    if (captionStatus) return MarcusPlayback::CheckCaptions(captionStatus, error);
     if (result == MARCUS_FRAME_MEMORY) throw std::bad_alloc();
     if (result == MARCUS_FRAME_SIZE)
         error.message = "Supersampling exceeds the 4096-pixel render limit. Choose a smaller resolution or turn AA off.";
@@ -1827,9 +1824,6 @@ struct CaptionEditHost
                     return true;
                 });
             },
-            [](void *p, MMPreviewOwnedCaption *draft) {
-                return Run(p, [&](auto &h) { return h.edit.movie.playback.CaptionDraft(*draft, h.edit.error); });
-            },
             [](void *p, const MMMovieSceneArchiveEdit *prior, const MarcusCaptionList *list, int index,
                const MarcusCaptionOptions *options, const char *text, MMU32 *chunk, void **file) {
                 return Run(p, [&](auto &h) {
@@ -1838,7 +1832,7 @@ struct CaptionEditHost
                     *file = h.file.get();
                     return true;
                 });
-            }, edit.Services()};
+            }, edit.Services(), &edit.movie.preview.NativeSession().captions, edit.movie.playback.CaptionFonts()};
     }
 
     bool Result(int status) const
@@ -2939,7 +2933,10 @@ extern "C"
             CaptionEditHost host(*player, error);
             const auto live = CaptionLiveView(*player);
             const auto services = host.Services();
-            return host.Result(marcus_caption_live_draft(&live, list, index, options, text, &services));
+            int layoutStatus;
+            const int result = marcus_caption_live_draft(&live, list, index, options, text, &services, &layoutStatus);
+            if (layoutStatus) return MarcusPlayback::CheckCaptions(layoutStatus, error);
+            return host.Result(result);
         });
     }
     const MarcusCaptionStop *marcus_caption_positions(const MarcusPlayer *player, int *count, int *scroll)
@@ -3276,8 +3273,10 @@ extern "C"
             view.output_resolution = true;
             view.object = -1;
             auto &thumbnail = player->cameraThumbnail;
-            if (!player->preview.RenderFrame(view, thumbnail, error) ||
-                !player->playback.Composite(true, thumbnail.image, error)) return false;
+            if (!player->preview.RenderFrame(view, thumbnail, error)) return false;
+            const int captionStatus = marcus_caption_paint_frame(&player->preview.NativeSession(), &thumbnail.image, 1,
+                                                               nullptr, 0, player->playback.CaptionFonts());
+            if (captionStatus) return MarcusPlayback::CheckCaptions(captionStatus, error);
             image->width = thumbnail.image.width;
             image->height = thumbnail.image.height;
             image->pitch = image->width * 4;
@@ -3798,10 +3797,12 @@ extern "C"
                                                           *distance, h.error, true);
                     });
                 },
-                FrameHost::Captions};
+                player->playback.CaptionFonts()};
+            int captionStatus;
             const int result = marcus_pick_frame(&player->preview.NativeSession(), player->preview.Info().currentFrame,
-                                                 player->document, image, x, y, object_index, &services);
+                                                 player->document, image, x, y, object_index, &services, &captionStatus);
             if (host.failure) std::rethrow_exception(host.failure);
+            if (captionStatus) return MarcusPlayback::CheckCaptions(captionStatus, error);
             if (result == MARCUS_PICK_MEMORY) throw std::bad_alloc();
             if (result == MARCUS_PICK_STALE)
             {

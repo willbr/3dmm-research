@@ -38,11 +38,10 @@ static int CheckFramePicking()
     image.projection.valid = 1;
     image.projection.orthographic = 1;
     image.projection.ortho_height = 20;
-    image.scene_camera.transform[9] = 17;
     struct Probe
     {
-        int geometry = 0, captions = 0;
-        unsigned char alpha = 0;
+        int geometry = 0;
+        bool authored = false;
         bool valid = true;
     } probe;
     const MarcusFramePickHost host{&probe,
@@ -50,36 +49,49 @@ static int CheckFramePicking()
            int x, int y, int *object, float *distance) {
             auto &p = *static_cast<Probe *>(context);
             ++p.geometry;
-            p.valid &= !authored && width == 64 && height == 64 && x == 2 && y == 3 && projection->valid &&
+            p.valid &= (authored != 0) == p.authored && width == 64 && height == 64 && x == 2 && y == 20 && projection->valid &&
                        projection->orthographic && projection->ortho_height == 20;
             *object = 7;
             *distance = 12;
             return 1;
-        },
-        [](void *context, int authored, MMPreviewImage *canvas, const MMU32 *hidden, int editing) {
-            auto &p = *static_cast<Probe *>(context);
-            ++p.captions;
-            const auto hit = 3 * canvas->width + 2;
-            p.valid &= !authored && !hidden && !editing && canvas->scene_camera.transform[9] == 17 &&
-                       canvas->depth && canvas->depth[hit] == 12 && canvas->rgba[hit * 4 + 3] == 0;
-            canvas->rgba[hit * 4 + 3] = p.alpha;
-            return 1;
-        }};
-    int object = 5;
-    CHECK(marcus_pick_frame(&session, 8, 11, &image, 2, 3, &object, &host) == MARCUS_PICK_STALE && object == -1);
-    CHECK(marcus_pick_frame(&session, 9, 12, &image, 2, 3, &object, &host) == MARCUS_PICK_STALE && object == -1);
+        }, nullptr};
+    int object = 5, captionStatus;
+    const auto pick = [&](MMI32 frame, unsigned long document) {
+        return marcus_pick_frame(&session, frame, document, &image, 2, 20, &object, &host, &captionStatus);
+    };
+    CHECK(pick(8, 11) == MARCUS_PICK_STALE && object == -1 && !captionStatus);
+    CHECK(pick(9, 12) == MARCUS_PICK_STALE && object == -1 && !captionStatus);
     image.scene = 1;
-    CHECK(marcus_pick_frame(&session, 9, 11, &image, 2, 3, &object, &host) == MARCUS_PICK_STALE && object == -1);
+    CHECK(pick(9, 11) == MARCUS_PICK_STALE && object == -1);
     image.scene = 2;
     session.playback.presentation.clock.transition = 1;
     image.authored_camera = 1;
-    CHECK(marcus_pick_frame(&session, 9, 11, &image, 2, 3, &object, &host) == MARCUS_PICK_OK && object == -1);
-    CHECK(!probe.geometry && !probe.captions);
+    CHECK(pick(9, 11) == MARCUS_PICK_OK && object == -1);
+    CHECK(!probe.geometry);
     image.authored_camera = 0;
-    CHECK(marcus_pick_frame(&session, 9, 11, &image, 2, 3, &object, &host) == MARCUS_PICK_OK && object == 7);
-    probe.alpha = 128;
-    CHECK(marcus_pick_frame(&session, 9, 11, &image, 2, 3, &object, &host) == MARCUS_PICK_OK && object == -1);
-    CHECK(probe.geometry == 2 && probe.captions == 2 && probe.valid);
+    CHECK(pick(9, 11) == MARCUS_PICK_OK && object == 7);
+
+    // A laid-out, empty caption with opaque paper blocks an authored pick.
+    image.authored_camera = 1;
+    probe.authored = true;
+    session.playback.presentation.clock.transition = 0;
+    session.live.status.frame = image.frame;
+    MMCaptionSource caption{};
+    caption.layout.box = {0, 0, 120, 160};
+    caption.first = 1;
+    caption.end = 20;
+    caption.background = 0x01ff0000U;
+    CHECK(mm_caption_scene_init(&session.captions));
+    CHECK(!mm_caption_scene_load(&session.captions, 1, &caption,
+        [](const void *context, size_t, MMCaptionSource *out) {
+            *out = *static_cast<const MMCaptionSource *>(context);
+            return 1;
+        }));
+    session.captions.rows[0].runs.ready = 1;
+    const int occluded = pick(9, 11);
+    mm_caption_scene_dispose(&session.captions);
+    CHECK(occluded == MARCUS_PICK_OK && object == -1 && !captionStatus);
+    CHECK(probe.geometry == 2 && probe.valid);
     return 0;
 }
 

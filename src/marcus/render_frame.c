@@ -1,6 +1,7 @@
 #include "render_plan.h"
 #include "camera_guide.h"
 #include "caption_catalog.h"
+#include "caption_playback.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_session.h"
 #include <string.h>
@@ -21,7 +22,7 @@ MarcusProjection marcus_render_projection(const MMPreviewProjection *source)
 }
 
 int marcus_render_frame(const MarcusFrameRender *render, const MMPreviewView *input, MarcusImage *image,
-                        const MarcusFrameRenderHost *host)
+                        const MarcusFrameRenderHost *host, int *caption_status)
 {
     MMPreviewSessionPlayback *playback = &render->session->playback;
     MMPreviewOwnedFrame *frame = render->frame;
@@ -32,6 +33,7 @@ int marcus_render_frame(const MarcusFrameRender *render, const MMPreviewView *in
     const MMU32 *hidden;
     int editing;
 
+    *caption_status = 0;
     request.width = view.width;
     request.height = view.height;
     request.renderer = render->renderer;
@@ -61,7 +63,9 @@ int marcus_render_frame(const MarcusFrameRender *render, const MMPreviewView *in
                          : host->raster(host->context, &view, plan.palette, frame)) <= 0)
         return MARCUS_FRAME_FAILED;
     hidden = marcus_caption_target_resolve(render->caption, render->document, playback->selected, &editing);
-    if (host->captions(host->context, plan.movie, rendered, hidden, editing) <= 0)
+    *caption_status = marcus_caption_paint_frame(render->session, rendered, plan.movie, hidden, editing,
+                                               host->caption_fonts);
+    if (*caption_status)
         return MARCUS_FRAME_FAILED;
     if (plan.scale > 1 && !mm_preview_owned_frame_reduce(frame, plan.width, plan.height, plan.scale))
         return MARCUS_FRAME_REDUCTION;
@@ -105,8 +109,8 @@ static MMPreviewProjection pick_projection(const MarcusProjection *source)
     return result;
 }
 
-int marcus_pick_frame(const MMPreviewSession *session, MMI32 frame, unsigned long document, const MarcusImage *image,
-                      int x, int y, int *object, const MarcusFramePickHost *host)
+int marcus_pick_frame(MMPreviewSession *session, MMI32 frame, unsigned long document, const MarcusImage *image,
+                      int x, int y, int *object, const MarcusFramePickHost *host, int *caption_status)
 {
     const MMPreviewSessionPlayback *playback = &session->playback;
     MMPreviewOwnedFrame canvas = {0};
@@ -114,8 +118,9 @@ int marcus_pick_frame(const MMPreviewSession *session, MMI32 frame, unsigned lon
     MMPreviewProjection projection;
     float distance;
     size_t pixel;
-    int authored, result;
+    int authored;
 
+    *caption_status = 0;
     if (object)
         *object = -1;
     if (!image || !object || playback->selected < 0 || image->scene != playback->selected ||
@@ -139,9 +144,9 @@ int marcus_pick_frame(const MMPreviewSession *session, MMI32 frame, unsigned lon
     pixel = (size_t)y * image->width + x;
     if (captions->depth)
         captions->depth[pixel] = distance;
-    result = host->captions(host->context, authored, captions, NULL, 0);
-    if (!result || (result > 0 && captions->rgba[pixel * 4 + 3]))
+    *caption_status = marcus_caption_paint_frame(session, captions, authored, NULL, 0, host->caption_fonts);
+    if (*caption_status != MM_CAPTION_RUNS_MEMORY && (*caption_status || captions->rgba[pixel * 4 + 3]))
         *object = -1;
     mm_preview_owned_frame_clear(&canvas);
-    return result > 0 ? MARCUS_PICK_OK : MARCUS_PICK_FAILED;
+    return *caption_status ? MARCUS_PICK_FAILED : MARCUS_PICK_OK;
 }

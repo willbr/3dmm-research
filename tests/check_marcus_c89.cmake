@@ -75,6 +75,7 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/src/marcus/playback_scene.c"
   "${SOURCE}/src/marcus/caption_sample.c"
   "${SOURCE}/src/marcus/caption_catalog.c"
+  "${SOURCE}/src/marcus/caption_playback.c"
   "${SOURCE}/src/marcus/ribbon.c"
   "${SOURCE}/src/marcus/camera_guide.c"
   "${SOURCE}/src/marcus/camera_controls.c"

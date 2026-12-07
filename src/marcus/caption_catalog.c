@@ -1,4 +1,5 @@
 #include "caption_catalog.h"
+#include "caption_playback.h"
 #include "mm/caption_render.h"
 #include "mm/caption_scene.h"
 #include "mm/file_font_host.h"
@@ -191,20 +192,23 @@ void marcus_caption_live_select(const MarcusCaptionLive *live, MMCaptionScene *c
 }
 
 int marcus_caption_live_draft(const MarcusCaptionLive *live, const MarcusCaptionList *list, int index,
-                              const MarcusCaptionOptions *options, const char *text, const MarcusCaptionLiveHost *host)
+                              const MarcusCaptionOptions *options, const char *text, const MarcusCaptionLiveHost *host,
+                              int *layout_status)
 {
     MMPreviewOwnedCaption draft = {0};
     const MMMovieSceneArchiveEdit *prior;
-    int installed;
+    int prepared;
 
+    *layout_status = 0;
     if (!marcus_caption_catalog_current(list, live->document, live->scenes, live->selected) ||
         !marcus_caption_catalog_valid_edit(list, index, options, text, 0))
         return MARCUS_CAPTION_LIVE_TARGET;
     prior = mm_movie_scene_archive_journal_find(live->archives, list->scene);
-    installed = host->prepare_draft(host->context, prior, list, index, options, text, &draft) &&
-                host->install_draft(host->context, &draft);
+    prepared = host->prepare_draft(host->context, prior, list, index, options, text, &draft);
+    if (prepared)
+        *layout_status = marcus_caption_install_draft(host->draft_scene, &draft, host->fonts);
     mm_preview_owned_caption_dispose(&draft);
-    if (!installed)
+    if (!prepared || *layout_status)
         return MARCUS_CAPTION_LIVE_FAILED;
     marcus_caption_target_set(live->target, list, index, live->document, live->scenes, live->selected, 1);
     return MARCUS_CAPTION_LIVE_OK;

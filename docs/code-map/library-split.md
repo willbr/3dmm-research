@@ -2867,6 +2867,12 @@ caret positions and scroll offset. The C89 font sample renderer borrows the
 active font host, releases its temporary glyph mask, and retains the RGBA
 sample for the next UI draw.
 
+The C89 caption playback controller installs owned drafts and composites
+captions using the active font services. Rendering composites before image
+reduction and transition presentation. Camera thumbnails use the same
+compositor, and picking uses its alpha coverage to reject an occluded object.
+The native bridge supplies the font host and reports the returned diagnostics.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the

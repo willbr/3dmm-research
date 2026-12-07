@@ -6,9 +6,8 @@
 struct MarcusBundledFonts;
 struct MarcusPlaybackPollHost;
 struct MarcusPlaybackSceneView;
+struct MMCaptionFontHost;
 struct MMSdlMovieAudio;
-struct MMPreviewOwnedCaption;
-struct MMPreviewImage;
 class MarcusPlayback
 {
     struct Impl;
@@ -19,7 +18,9 @@ class MarcusPlayback
     ~MarcusPlayback();
     bool Audition(const MMPreviewCue &, MM::Error &);
     static bool CheckTiming(int status, int layoutStatus, MM::Error &);
+    static bool CheckCaptions(int status, MM::Error &);
     void SetFonts(std::shared_ptr<MarcusBundledFonts> fonts);
+    MMCaptionFontHost *CaptionFonts() const noexcept;
     MMSdlMovieAudio *AudioOutput() const noexcept;
     int PollMovie(const MarcusPlaybackSceneView &, int playing, int loop, double elapsed, int click,
                   MarcusPlaybackPollHost, MarcusPlaybackState *);
@@ -27,9 +28,6 @@ class MarcusPlayback
     // Elapsed presentation time within this frame, or a negative incoming
     // transition remainder. User click-wait time is excluded.
     void InvalidateMovieFrame();
-    bool Composite(bool authored, MMPreviewImage &image, MM::Error &error,
-                   const std::uint32_t *hiddenCaption = nullptr, bool editDraft = false);
-    bool CaptionDraft(MMPreviewOwnedCaption &, MM::Error &);
     bool CaptionFontSample(const char *family, MarcusImage &image);
 };
 #endif

@@ -129,17 +129,19 @@ typedef struct MarcusCaptionLive
     struct MMMovieSourceIds *sources;
 } MarcusCaptionLive;
 
+struct MMCaptionFontHost;
 typedef struct MarcusCaptionLiveHost
 {
     void *context;
     int (*cancel_previews)(void *);
     int (*prepare_draft)(void *, const MMMovieSceneArchiveEdit *, const MarcusCaptionList *, int index,
                          const MarcusCaptionOptions *, const char *text, struct MMPreviewOwnedCaption *);
-    int (*install_draft)(void *, struct MMPreviewOwnedCaption *);
     /* A successful write can leave the file null for an unchanged caption. */
     int (*write)(void *, const MMMovieSceneArchiveEdit *, const MarcusCaptionList *, int index,
                  const MarcusCaptionOptions *, const char *text, MMU32 *chunk, void **file);
     MarcusSceneArchiveHost archive;
+    struct MMCaptionScene *draft_scene;
+    struct MMCaptionFontHost *fonts;
 } MarcusCaptionLiveHost;
 
 enum
@@ -150,7 +152,7 @@ enum
 
 void marcus_caption_live_select(const MarcusCaptionLive *, struct MMCaptionScene *, const MarcusCaptionList *, int index);
 int marcus_caption_live_draft(const MarcusCaptionLive *, const MarcusCaptionList *, int index,
-                              const MarcusCaptionOptions *, const char *text, const MarcusCaptionLiveHost *);
+                              const MarcusCaptionOptions *, const char *text, const MarcusCaptionLiveHost *, int *layout_status);
 int marcus_caption_live_edit(const MarcusCaptionLive *, const MarcusCaptionList *, int index,
                              const MarcusCaptionOptions *, const char *text, const MarcusCaptionLiveHost *);
 

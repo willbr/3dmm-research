@@ -1,6 +1,7 @@
 #include "playback.h"
 #include "playback_audio.h"
 #include "playback_scene.h"
+#include "caption_playback.h"
 #include "mm/playback.h"
 #include "mm/frame_sound.h"
 #include "mm/caption_layout.h"
@@ -36,6 +37,8 @@ static_assert(static_cast<int>(MARCUS_TRANSITION_CUT) == MM_GRAPHICS_MOVIE_CUT &
               static_cast<int>(MARCUS_TRANSITION_FADE_WHITE) == MM_GRAPHICS_MOVIE_FADE_WHITE &&
               static_cast<int>(MARCUS_TRANSITION_DISSOLVE) == MM_GRAPHICS_MOVIE_DISSOLVE &&
               static_cast<int>(MARCUS_TRANSITION_BLACK) == MM_GRAPHICS_MOVIE_BLACK, "Authored movie transition values");
+static_assert(PreviewCaptionWidth == MM_CAPTION_WIDTH && PreviewCaptionHeight == MM_CAPTION_HEIGHT,
+              "Caption workspace dimensions must agree.");
 void CheckCaptionFonts(const MMCaptionFontHost *host)
 {
     if (mm_caption_font_host_memory_failed(host))
@@ -72,24 +75,6 @@ struct MarcusPlayback::Impl
         marcus_caption_sample_clear(&captionSample);
         preview.BindPlaybackAudio(nullptr);
     }
-    static bool CaptionStatus(int status, Error &error)
-    {
-        switch (status)
-        {
-        case 0: return true;
-        case MM_CAPTION_RUNS_MEMORY: throw std::bad_alloc();
-        case MM_CAPTION_RUNS_BOUNDS: return Fail(error, "Caption bounds or text exceed the playback layout limits.");
-        case MM_CAPTION_RUNS_FONT: return Fail(error, "Cannot open a movie caption font.");
-        case MM_CAPTION_RUNS_MEASURE: return Fail(error, "Cannot measure a movie caption run.");
-        case MM_CAPTION_RUNS_RASTER: return Fail(error, "Cannot rasterize a movie caption run.");
-        case MM_CAPTION_RUNS_CARET: return Fail(error, "Cannot measure a movie caption caret.");
-        case MM_CAPTION_RUNS_BUDGET: return Fail(error, "Movie caption runs exceed the 128 MiB scene budget.");
-        case MM_CAPTION_SCENE_RASTER_METRICS: return Fail(error, "Cannot render a high-resolution caption glyph.");
-        case MM_CAPTION_SCENE_RASTER_SOURCE: return Fail(error, "Cannot render a high-resolution caption run.");
-        case MM_CAPTION_LAYOUT_STALLED: return Fail(error, "Caption layout did not advance.");
-        default: return false;
-        }
-    }
 };
 MarcusPlayback::MarcusPlayback(Preview &preview) : impl(new Impl(preview))
 {
@@ -106,9 +91,25 @@ void MarcusPlayback::SetFonts(std::shared_ptr<MarcusBundledFonts> fonts)
     mm_caption_font_host_catalog(impl->captionFonts.get(), marcus_bundled_fonts_sources(fonts.get()));
     impl->fonts = std::move(fonts);
 }
+MMCaptionFontHost *MarcusPlayback::CaptionFonts() const noexcept
+{
+    return impl->captionFonts.get();
+}
+
+bool MarcusPlayback::CheckCaptions(int status, Error &error)
+{
+    if (!status)
+        return true;
+    if (status == MM_CAPTION_RUNS_MEMORY)
+        throw std::bad_alloc();
+    if (const auto *message = marcus_caption_playback_error(status))
+        return Fail(error, message);
+    return false;
+}
+
 bool MarcusPlayback::CheckTiming(int status, int layoutStatus, Error &error)
 {
-    if (layoutStatus) return Impl::CaptionStatus(layoutStatus, error);
+    if (layoutStatus) return CheckCaptions(layoutStatus, error);
     if (status == MM_SOUND_COLLECT_MEMORY) throw std::bad_alloc();
     if (status == MM_SOUND_COLLECT_SOURCE) throw std::out_of_range("Movie sound cue is outside the native range.");
     return status == MM_SOUND_COLLECT_OK || Fail(error, "Cannot read scene timing.");
@@ -145,33 +146,14 @@ void MarcusPlayback::CheckPollDiagnostics(int status, int captionStatus, Error &
     impl->ReportAudioError(failure, error);
     CheckCaptionFonts(impl->captionFonts.get());
     if (captionStatus)
-        Impl::CaptionStatus(captionStatus, error);
+        CheckCaptions(captionStatus, error);
     if (status == MM_PREVIEW_PLAYBACK_MEMORY)
         throw std::bad_alloc();
 }
-bool MarcusPlayback::CaptionDraft(MMPreviewOwnedCaption &data, Error &error)
-{
-    const auto services = mm_caption_font_host_services(impl->captionFonts.get());
-    const int status = mm_caption_scene_draft_owned(&impl->preview.PlaybackCaptions(), &data, &services);
-    CheckCaptionFonts(impl->captionFonts.get());
-    return Impl::CaptionStatus(status, error);
-}
-
 bool MarcusPlayback::CaptionFontSample(const char *family, MarcusImage &image)
 {
     const int status = marcus_caption_sample_font(&impl->captionSample, impl->captionFonts.get(), family, &image);
     if (status == MM_CAPTION_RASTER_MEMORY)
         throw std::bad_alloc();
     return status == MM_CAPTION_RASTER_OK;
-}
-
-bool MarcusPlayback::Composite(bool authored, MMPreviewImage &image,
-                               MM::Error &error, const std::uint32_t *hiddenCaption, bool editDraft)
-{
-    static_assert(PreviewCaptionWidth == MM_CAPTION_WIDTH && PreviewCaptionHeight == MM_CAPTION_HEIGHT,
-                  "Caption workspace dimensions must agree.");
-    const auto fonts = mm_caption_font_host_services(impl->captionFonts.get());
-    const int status = impl->preview.PaintCaptions(image, authored, hiddenCaption, editDraft, fonts);
-    CheckCaptionFonts(impl->captionFonts.get());
-    return Impl::CaptionStatus(status, error);
 }

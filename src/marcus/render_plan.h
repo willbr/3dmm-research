@@ -24,6 +24,7 @@ int marcus_render_options_supported(int renderer, const MarcusRenderOptions *);
 int marcus_render_plan(const MarcusRenderRequest *, const MarcusRenderOptions *, MarcusRenderPlan *);
 
 struct MarcusCaptionTarget;
+struct MMCaptionFontHost;
 struct MMPreviewImage;
 struct MMPreviewOwnedFrame;
 struct MMPreviewProjection;
@@ -41,15 +42,13 @@ typedef struct MarcusFrameRender
     unsigned long document;
 } MarcusFrameRender;
 
-typedef int (*MarcusFrameCaptions)(void *, int authored, struct MMPreviewImage *, const MMU32 *hidden, int editing);
-
 typedef struct MarcusFrameRenderHost
 {
     void *context;
     int (*configure)(void *);
     int (*raster)(void *, const struct MMPreviewView *, int palette, struct MMPreviewOwnedFrame *);
     int (*worker)(void *, const struct MMPreviewView *, struct MMPreviewOwnedFrame *);
-    MarcusFrameCaptions captions;
+    struct MMCaptionFontHost *caption_fonts;
 } MarcusFrameRenderHost;
 
 enum
@@ -62,7 +61,7 @@ enum
  * exception. The public image borrows
  * the owned frame's pixels and is filled after rendering succeeds. */
 int marcus_render_frame(const MarcusFrameRender *, const struct MMPreviewView *, MarcusImage *,
-                        const MarcusFrameRenderHost *);
+                        const MarcusFrameRenderHost *, int *caption_status);
 MarcusProjection marcus_render_projection(const struct MMPreviewProjection *);
 
 typedef struct MarcusFramePickHost
@@ -70,15 +69,15 @@ typedef struct MarcusFramePickHost
     void *context;
     int (*geometry)(void *, const struct MMPreviewProjection *, int authored, MMU32 width, MMU32 height,
                     int x, int y, int *object, float *distance);
-    MarcusFrameCaptions captions;
+    struct MMCaptionFontHost *caption_fonts;
 } MarcusFramePickHost;
 
 enum { MARCUS_PICK_FAILED, MARCUS_PICK_OK, MARCUS_PICK_STALE = -1, MARCUS_PICK_MEMORY = -2 };
 
 /* A successful miss has object -1. Geometry runs only for the current
  * document, scene, and frame, and must report out-of-image points as misses. */
-int marcus_pick_frame(const struct MMPreviewSession *, MMI32 frame, unsigned long document, const MarcusImage *,
-                      int x, int y, int *object, const MarcusFramePickHost *);
+int marcus_pick_frame(struct MMPreviewSession *, MMI32 frame, unsigned long document, const MarcusImage *,
+                      int x, int y, int *object, const MarcusFramePickHost *, int *caption_status);
 
 #ifdef __cplusplus
 }

@@ -3961,8 +3961,12 @@ Marcus now resolves live caption hits, caret positions, and font samples
 through C89. Hit testing checks the current scene and document revision and
 honours the caption hidden during editing. The font sample reader acquires
 and releases the FreeType mask around RGBA generation.
-Next, move Marcus's live caption draft layout and frame compositing calls
-into C89.
+Marcus now installs live caption drafts and composites captions through the
+C89 playback controller. Frame rendering, camera thumbnails, and caption
+coverage in object picking use the same compositor and font host. The
+native bridge translates playback diagnostics to the public error type.
+Next, move playback service setup and teardown into C89, including the SDL
+clock and audio binding and the active caption font host.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
