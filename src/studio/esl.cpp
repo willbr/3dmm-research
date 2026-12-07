@@ -18,6 +18,9 @@
 
 ***************************************************************************/
 #include "studio.h"
+#include <exception>
+#include "document_storage_host.h"
+#include "movie_sound.h"
 ASSERTNAME
 
 const long kcchMaxTdt = 50;                     // max length of a spletter
@@ -31,7 +34,6 @@ RTCLASS(EaselText)
 RTCLASS(EaselActor)
 RTCLASS(SpletterNameEditor)
 RTCLASS(EaselListen)
-RTCLASS(ListenerSound)
 RTCLASS(EaselRecord)
 
 /***************************************************************************
@@ -1044,9 +1046,137 @@ PEaselListen EaselListen::PesllNew(PResourceCache prca, PMovie pmvie, PActor pac
     return pesll;
 }
 
-/***************************************************************************
-    Set up this easel
-***************************************************************************/
+namespace
+{
+struct ListenerControls
+{
+    long volume, icon, name;
+};
+
+constexpr ListenerControls listenerControls[MM_STUDIO_LISTENER_SLOTS] = {
+    {kidListenVolSpeech, kidListenSpeechIcon, kidListenEditBoxSpeech},
+    {kidListenVolFX, kidListenFXIcon, kidListenEditBoxFX},
+    {kidListenVolSpeechMM, kidListenSpeechMMIcon, kidListenEditBoxSpeechMM},
+    {kidListenVolFXMM, kidListenFXMMIcon, kidListenEditBoxFXMM},
+    {kidListenVolMidi, kidListenMidiIcon, kidListenEditBoxMidi}
+};
+
+MMI32 ListenerSlotForControl(long kid, long ListenerControls::*control)
+{
+    for (MMI32 slot = 0; slot < MM_STUDIO_LISTENER_SLOTS; ++slot)
+        if (listenerControls[slot].*control == kid)
+            return slot;
+    return MM_STUDIO_LISTENER_SLOTS;
+}
+} // namespace
+
+struct EaselListen::ListenerHost : DocumentStorageHost
+{
+    EaselListen &easel;
+    const MMStudioListenerServices services = {
+        this, Query, ReleaseTags, Fetch, SetName, ShowControls, Stop, Play, Apply};
+
+    explicit ListenerHost(EaselListen &easel) : DocumentStorageHost(nullptr), easel(easel) {}
+
+    static int Query(void *context, MMI32 style, int motionMatch, MMStudioListenerRow *row)
+    {
+        auto &host = *static_cast<ListenerHost *>(context);
+        PDynamicArray list = nullptr;
+        long volume = 0;
+        bool loop = false;
+        const int status = host.Guard([&] {
+            auto &easel = host.easel;
+            const bool ok = easel._pactr ? easel._pactr->FQuerySnd(style, motionMatch != 0, &list, &volume, &loop)
+                                       : easel._pscen->FQuerySnd(style, &list, &volume, &loop);
+            if (ok && list)
+                row->count = static_cast<MMU32>(list->IvMac());
+            return int(ok);
+        });
+        row->tags = list;
+        row->initial_volume = volume;
+        row->loop = loop;
+        return status;
+    }
+
+    static int ReleaseTags(void *context, void *tags)
+    {
+        auto &host = *static_cast<ListenerHost *>(context);
+        const auto firstException = host.exception;
+        const int status = host.Guard([&] {
+            static_cast<PDynamicArray>(tags)->Release();
+            return 1;
+        });
+        if (firstException)
+            host.exception = firstException;
+        return status;
+    }
+
+    static int Fetch(void *context, void *tags, MMU32 index, MMSoundOwner **sound)
+    {
+        return static_cast<ListenerHost *>(context)->Guard([&] {
+            TAG tag;
+            static_cast<PDynamicArray>(tags)->Get(index, &tag);
+            *sound = EngineSound::Fetch(&tag);
+            return int(*sound != nullptr);
+        });
+    }
+
+    static int SetName(void *context, MMStudioListenerSlot slot, MMSoundOwner *sound)
+    {
+        return static_cast<ListenerHost *>(context)->Guard([&] {
+            const auto text = TextGraphicsObject::PtgobCreate(listenerControls[slot].name, idsListenFont, tavCenter);
+            if (!text)
+            {
+                Warn("missing edit box");
+                return 0;
+            }
+            String name;
+            EngineSound::GetName(sound, &name);
+            text->SetText(&name);
+            return 1;
+        });
+    }
+
+    static int ShowControls(void *context, MMStudioListenerSlot slot, MMI32 volume, MMStudioListenerIcon icon)
+    {
+        return static_cast<ListenerHost *>(context)->Guard([&] {
+            constexpr long states[] = {kstListenSounder, kstListenLooper, kstListenSounderChain, kstListenMatcher};
+            const auto &controls = listenerControls[slot];
+            const auto kwa = vpapp->Pkwa();
+            vpcex->EnqueueCid(cidListenVolSet, kwa->PgobFromHid(controls.volume), pvNil, volume);
+            const auto gob = kwa->PgobFromHid(controls.icon);
+            if (gob && gob->FIs(kclsKidspaceGraphicObject))
+                static_cast<PKidspaceGraphicObject>(gob)->FChangeState(states[icon]);
+            return 1;
+        });
+    }
+
+    static int Stop(void *context)
+    {
+        return static_cast<ListenerHost *>(context)->Guard([] {
+            StopAllMovieSounds();
+            return 1;
+        });
+    }
+
+    static int Play(void *context, const MMFrameSoundRequest *request)
+    {
+        return static_cast<ListenerHost *>(context)->Guard([&] {
+            mm_kauai_movie_sound_play(vpsndm, request);
+            return 1;
+        });
+    }
+
+    static int Apply(void *context, const MMSoundLevelEdit *edits, MMU32 count)
+    {
+        auto &host = *static_cast<ListenerHost *>(context);
+        return host.Guard([&] {
+            auto &easel = host.easel;
+            return int(easel._pmvie->FApplyListenerEdits(easel._pscen, easel._pactr, edits, count));
+        });
+    }
+};
+
 bool EaselListen::_FInit(PResourceCache prca, long kidEasel, PMovie pmvie, PActor pactr)
 {
     AssertBaseThis(0);
@@ -1054,213 +1184,48 @@ bool EaselListen::_FInit(PResourceCache prca, long kidEasel, PMovie pmvie, PActo
     AssertPo(pmvie, 0);
     AssertNilOrPo(pactr, 0);
 
-    PDynamicArray pgltag;
-    long vlm;
-    bool fLoop;
-
     if (!EaselListen_PAR::_FInit(prca, kidEasel))
         return fFalse;
     _pmvie = pmvie;
     _pscen = pmvie->Pscen();
     _pactr = pactr;
 
-    if (pvNil == pactr)
-    {
-        // Scene sounds
-
-        // Speech
-        if (!_pscen->FQuerySnd(stySpeech, &pgltag, &vlm, &fLoop))
-            return fFalse;
-        if (!_lsndSpeech.FInit(stySpeech, kidListenVolSpeech, kidListenSpeechIcon, kidListenEditBoxSpeech, &pgltag, vlm,
-                               fLoop, 0, fFalse))
-        {
-            return fFalse;
-        }
-
-        // SFX
-        if (!_pscen->FQuerySnd(stySfx, &pgltag, &vlm, &fLoop))
-            return fFalse;
-        if (!_lsndSfx.FInit(stySfx, kidListenVolFX, kidListenFXIcon, kidListenEditBoxFX, &pgltag, vlm, fLoop, 0,
-                            fFalse))
-        {
-            return fFalse;
-        }
-
-        // Midi
-        if (!_pscen->FQuerySnd(styMidi, &pgltag, &vlm, &fLoop))
-            return fFalse;
-        if (!_lsndMidi.FInit(styMidi, kidListenVolMidi, kidListenMidiIcon, kidListenEditBoxMidi, &pgltag, vlm, fLoop, 0,
-                             fFalse))
-        {
-            return fFalse;
-        }
-    }
-    else
-    {
-        // Actor sounds
-
-        // Speech
-        if (!_pactr->FQuerySnd(stySpeech, fFalse, &pgltag, &vlm, &fLoop))
-            return fFalse;
-        if (!_lsndSpeech.FInit(stySpeech, kidListenVolSpeech, kidListenSpeechIcon, kidListenEditBoxSpeech, &pgltag, vlm,
-                               fLoop, _pactr->Arid(), fFalse))
-        {
-            return fFalse;
-        }
-
-        // SFX
-        if (!_pactr->FQuerySnd(stySfx, fFalse, &pgltag, &vlm, &fLoop))
-            return fFalse;
-        if (!_lsndSfx.FInit(stySfx, kidListenVolFX, kidListenFXIcon, kidListenEditBoxFX, &pgltag, vlm, fLoop,
-                            _pactr->Arid(), fFalse))
-        {
-            return fFalse;
-        }
-
-        // Motion-match speech
-        // If no non-motion match speech sounds take precedence, display
-        // motion match speech sounds
-        if (!_lsndSpeech.FValidSnd())
-        {
-            if (!_pactr->FQuerySnd(stySpeech, fTrue, &pgltag, &vlm, &fLoop))
-                return fFalse;
-            if (!_lsndSpeechMM.FInit(stySpeech, kidListenVolSpeechMM, kidListenSpeechMMIcon, kidListenEditBoxSpeechMM,
-                                     &pgltag, vlm, fLoop, _pactr->Arid(), fTrue))
-            {
-                return fFalse;
-            }
-        }
-
-        // Motion-match SFX
-        // If no non-motion match sound effects sounds take precedence, display
-        // motion match sound effects sounds
-        if (!_lsndSfx.FValidSnd())
-        {
-            if (!_pactr->FQuerySnd(stySfx, fTrue, &pgltag, &vlm, &fLoop))
-                return fFalse;
-            if (!_lsndSfxMM.FInit(stySfx, kidListenVolFXMM, kidListenFXMMIcon, kidListenEditBoxFXMM, &pgltag, vlm,
-                                  fLoop, _pactr->Arid(), fTrue))
-            {
-                return fFalse;
-            }
-        }
-    }
-    return fTrue;
+    ListenerHost host(*this);
+    const int status = mm_studio_listener_init(&_listener, pactr != nullptr, pactr ? pactr->Arid() : 0, &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 
-/***************************************************************************
-    Are there valid sounds in this Lsnd?
-***************************************************************************/
-bool ListenerSound::FValidSnd(void)
-{
-    AssertThis(0);
-    PMovieSoundMSND pmsnd;
-    long itag;
-    TAG tag;
-
-    if (pvNil == _pgltag)
-        return fFalse;
-
-    for (itag = 0; itag < _pgltag->IvMac(); itag++)
-    {
-        _pgltag->Get(itag, &tag);
-        pmsnd = EngineSound::Fetch(&tag);
-        if (pvNil == pmsnd)
-            continue;
-        if (!EngineSound::Valid(pmsnd))
-        {
-            mm_sound_owner_release(pmsnd);
-            continue;
-        }
-        mm_sound_owner_release(pmsnd);
-        return fTrue;
-    }
-    return fFalse;
-}
-
-/***************************************************************************
-    Clean up and delete this easel
-***************************************************************************/
 EaselListen::~EaselListen(void)
 {
     AssertBaseThis(0);
+    ListenerHost host(*this);
+    mm_studio_listener_dispose(&_listener, &host.services);
+    host.Rethrow();
 }
 
-/***************************************************************************
-    Handle a Listener volume change command
-***************************************************************************/
 bool EaselListen::FCmdVlm(PCommand pcmd)
 {
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    long kid = pcmd->rglw[0];
-    long vlm = pcmd->rglw[1];
-
-    switch (kid)
-    {
-    case kidListenVolSpeech:
-        _lsndSpeech.SetVlmNew(vlm);
-        break;
-    case kidListenVolFX:
-        _lsndSfx.SetVlmNew(vlm);
-        break;
-    case kidListenVolSpeechMM:
-        _lsndSpeechMM.SetVlmNew(vlm);
-        break;
-    case kidListenVolFXMM:
-        _lsndSfxMM.SetVlmNew(vlm);
-        break;
-    case kidListenVolMidi:
-        _lsndMidi.SetVlmNew(vlm);
-        break;
-    default:
+    const auto slot = ListenerSlotForControl(pcmd->rglw[0], &ListenerControls::volume);
+    if (!mm_studio_listener_volume(&_listener, slot, pcmd->rglw[1]))
         Bug("Invalid kid");
-        break;
-    }
-
     return fTrue;
 }
 
-/***************************************************************************
-    Handle a Listener play command
-***************************************************************************/
 bool EaselListen::FCmdPlay(PCommand pcmd)
 {
     AssertVarMem(pcmd);
     AssertNilOrPo(_pactr, 0);
 
-    long kid = pcmd->rglw[0];
-    bool fPlay = FPure(pcmd->rglw[1]);
-
-    if (!fPlay)
-    {
-        StopAllMovieSounds();
-        return fTrue;
-    }
-
-    // Actor Sounds
-    switch (kid)
-    {
-    case kidListenEditBoxSpeech:
-        _lsndSpeech.Play();
-        break;
-    case kidListenEditBoxFX:
-        _lsndSfx.Play();
-        break;
-    case kidListenEditBoxSpeechMM:
-        _lsndSpeechMM.Play();
-        break;
-    case kidListenEditBoxFXMM:
-        _lsndSfxMM.Play();
-        break;
-    case kidListenEditBoxMidi:
-        _lsndMidi.Play();
-        break;
-    default:
+    const auto slot = ListenerSlotForControl(pcmd->rglw[0], &ListenerControls::name);
+    ListenerHost host(*this);
+    const int status = mm_studio_listener_preview(&_listener, slot, FPure(pcmd->rglw[1]), &host.services);
+    host.Rethrow();
+    if (!status)
         Bug("Invalid Vlm type");
-        break;
-    }
     return fTrue;
 }
 
@@ -1269,204 +1234,26 @@ bool EaselListen::_FAcceptChanges(bool *pfDismissEasel)
     AssertThis(0);
     AssertVarMem(pfDismissEasel);
 
-    PListenerSound rows[] = {&_lsndSpeech, &_lsndSfx, &_lsndSpeechMM, &_lsndSfxMM, &_lsndMidi};
-    MMSoundLevelEdit changes[sizeof(rows) / sizeof(rows[0])];
-    MMU32 count = 0;
-    for (auto row : rows)
-        if (row->FReadEdit(&changes[count]))
-            ++count;
-    return _pmvie->FApplyListenerEdits(_pscen, _pactr, changes, count);
+    ListenerHost host(*this);
+    const int status = mm_studio_listener_accept(&_listener, &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 
 #ifdef DEBUG
-/***************************************************************************
-    Assert the validity of the EaselListen.
-***************************************************************************/
 void EaselListen::AssertValid(LegacyUlong grf)
 {
     EaselListen_PAR::AssertValid(fobjAllocated);
+    for (const auto &row : _listener.rows)
+        AssertNilOrPo(static_cast<PDynamicArray>(row.tags), 0);
 }
 
-/***************************************************************************
-    Mark memory used by the EaselListen
-***************************************************************************/
 void EaselListen::MarkMem(void)
 {
     AssertThis(0);
     EaselListen_PAR::MarkMem();
-    MarkMemObj(&_lsndSpeech);
-    MarkMemObj(&_lsndSfx);
-    MarkMemObj(&_lsndSpeechMM);
-    MarkMemObj(&_lsndSfxMM);
-    MarkMemObj(&_lsndMidi);
-}
-#endif // DEBUG
-
-//
-//
-//  ListenerSound (Listener Sound) stuff begins here
-//
-//
-
-/***************************************************************************
-    Initialize a ListenerSound.  Note that the ListenerSound takes over the reference to
-    *ppgltag.
-***************************************************************************/
-bool ListenerSound::FInit(long sty, long kidVol, long kidIcon, long kidEditBox, PDynamicArray *ppgltag, long vlm, bool fLoop, long objID,
-                 bool fMatcher)
-{
-    AssertBaseThis(0);
-    AssertIn(sty, 0, styLim);
-    AssertNilOrPo(*ppgltag, 0);
-
-    long st;
-    PKidspaceGraphicObject pgok;
-    PTextGraphicsObject ptgob;
-    PMovieSoundMSND pmsnd;
-    long itag;
-    TAG tag;
-
-    _sty = sty;
-    _kidVol = kidVol;
-    _kidIcon = kidIcon;
-    _kidEditBox = kidEditBox;
-    _pgltag = *ppgltag;
-    *ppgltag = pvNil;
-    _vlm = vlm;
-    _vlmNew = vlm;
-    _fLoop = fLoop;
-    _objID = objID;
-    _fMatcher = fMatcher;
-
-    if (pvNil == _pgltag || 0 == _pgltag->IvMac())
-        return fTrue;
-
-    // Set button state based on the tool
-    if (_pgltag == pvNil || _pgltag->IvMac() == 0)
-        st = kstListenDisabled;
-    else if (_fMatcher)
-        st = kstListenMatcher;
-    else if (_pgltag->IvMac() > 1)
-        st = kstListenSounderChain;
-    else if (_fLoop)
-        st = kstListenLooper;
-    else
-        st = kstListenSounder;
-
-    // Create the TextGraphicsObject to display the sound name
-    // Search until a valid (not deleted) msnd is found
-    for (itag = 0; itag < _pgltag->IvMac(); itag++)
-    {
-        _pgltag->Get(itag, &tag);
-        pmsnd = EngineSound::Fetch(&tag);
-        if (pvNil == pmsnd)
-            return fFalse;
-        if (!EngineSound::Valid(pmsnd))
-        {
-            mm_sound_owner_release(pmsnd);
-            continue;
-        }
-        ptgob = TextGraphicsObject::PtgobCreate(kidEditBox, idsListenFont, tavCenter);
-        if (pvNil == ptgob)
-        {
-            Warn("missing edit box");
-            mm_sound_owner_release(pmsnd);
-            return fFalse;
-        }
-        String name;
-        EngineSound::GetName(pmsnd, &name);
-        ptgob->SetText(&name);
-        mm_sound_owner_release(pmsnd);
-        goto LFound;
-    }
-    // No valid msnd -> no UI change required
-    return fTrue;
-
-LFound:
-    // Update the slider volume
-    vpcex->EnqueueCid(cidListenVolSet, vpapp->Pkwa()->PgobFromHid(kidVol), pvNil, _vlm);
-
-    pgok = (PKidspaceGraphicObject)vpapp->Pkwa()->PgobFromHid(kidIcon);
-    if ((pgok != pvNil) && pgok->FIs(kclsKidspaceGraphicObject))
-        pgok->FChangeState(st);
-
-    return fTrue;
-}
-
-/***************************************************************************
-    Play the ListenerSound's sound
-***************************************************************************/
-void ListenerSound::Play(void)
-{
-    AssertThis(0);
-
-    long itag;
-    TAG tag;
-    PMovieSoundMSND pmsnd;
-
-    if (pvNil == _pgltag || _pgltag->IvMac() == 0)
-        return; // nothing to play
-    if (_vlmNew < 0)
-        return; // don't play nuked sounds
-
-    // Stop sounds that are already playing.  This handles, among other
-    // things, a problem that would otherwise occur when changing the
-    // volume of a MIDI sound.  Normally, MovieSoundMSND doesn't restart a MIDI
-    // sound that's currently playing, but we want to force it to
-    // restart here.
-    StopAllMovieSounds();
-
-    for (itag = 0; itag < _pgltag->IvMac(); itag++)
-    {
-        _pgltag->Get(itag, &tag);
-        // Verify sound before including in the event list
-        pmsnd = EngineSound::Fetch(&tag);
-        if (pvNil == pmsnd)
-            continue; // ignore failure
-        Assert(EngineSound::Style(pmsnd) == _sty, 0);
-        EngineSound::Play(pmsnd, _objID, _fLoop, (itag > 0), _vlmNew, 1, fTrue);
-        mm_sound_owner_release(pmsnd);
-    }
-}
-
-bool ListenerSound::FReadEdit(MMSoundLevelEdit *edit)
-{
-    AssertThis(0);
-    AssertVarMem(edit);
-
-    if (!_pgltag || !_pgltag->IvMac() || _vlm == _vlmNew)
-        return false;
-    *edit = {MMI32(_sty), MMI32(_vlmNew), _fMatcher, _vlmNew < 0};
-    return true;
-}
-
-/***************************************************************************
-    Destroy a ListenerSound
-***************************************************************************/
-ListenerSound::~ListenerSound(void)
-{
-    AssertBaseThis(0);
-    ReleasePpo(&_pgltag);
-}
-
-#ifdef DEBUG
-/***************************************************************************
-    Assert the validity of the ListenerSound.
-***************************************************************************/
-void ListenerSound::AssertValid(LegacyUlong grf)
-{
-    ListenerSound_PAR::AssertValid(0);
-    AssertNilOrPo(_pgltag, 0);
-}
-
-/***************************************************************************
-    Mark memory used by the ListenerSound
-***************************************************************************/
-void ListenerSound::MarkMem(void)
-{
-    AssertThis(0);
-    ListenerSound_PAR::MarkMem();
-    MarkMemObj(_pgltag);
+    for (const auto &row : _listener.rows)
+        MarkMemObj(static_cast<PDynamicArray>(row.tags));
 }
 #endif // DEBUG
 

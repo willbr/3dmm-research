@@ -15,6 +15,7 @@
 #include "mm/sound_resource.h"
 #include "mm/source.h"
 #include "mm/studio_browser.h"
+#include "mm/studio_listener.h"
 #include "mm/studio_movie_load.h"
 #include "mm/studio_navigation.h"
 #include "mm/studio_splot.h"
@@ -6725,6 +6726,201 @@ static int view_undo_commands(void)
     return 0;
 }
 
+typedef struct ListenerTestRow
+{
+    MMSoundOwner *sounds[3];
+    MMU32 count;
+    int volume, loop, queries, releases;
+    MMSoundOwner *named;
+    MMStudioListenerIcon icon;
+    int shown_volume;
+} ListenerTestRow;
+
+typedef struct ListenerProbe
+{
+    ListenerTestRow rows[MM_STUDIO_LISTENER_SLOTS];
+    MMFrameSoundRequest played[3];
+    MMSoundLevelEdit edits[MM_STUDIO_LISTENER_SLOTS];
+    MMU32 plays, edit_count;
+    int stops, applies;
+} ListenerProbe;
+
+static int listener_query(void *context, MMI32 style, int motion, MMStudioListenerRow *row)
+{
+    ListenerProbe *probe = context;
+    ListenerTestRow *source;
+    int slot;
+    switch (style)
+    {
+    case MM_SOUND_STYLE_SPEECH: slot = motion ? MM_STUDIO_LISTENER_MOTION_SPEECH : MM_STUDIO_LISTENER_SPEECH; break;
+    case MM_SOUND_STYLE_EFFECT: slot = motion ? MM_STUDIO_LISTENER_MOTION_EFFECT : MM_STUDIO_LISTENER_EFFECT; break;
+    case MM_SOUND_STYLE_MUSIC: slot = MM_STUDIO_LISTENER_MUSIC; break;
+    default: return -2;
+    }
+    source = &probe->rows[slot];
+    ++source->queries;
+    row->tags = source;
+    row->count = source->count;
+    row->initial_volume = source->volume;
+    row->loop = source->loop;
+    return 1;
+}
+
+static int listener_release_tags(void *context, void *tags)
+{
+    ListenerTestRow *source = tags;
+    (void)context;
+    ++source->releases;
+    return 1;
+}
+
+static int listener_fetch(void *context, void *tags, MMU32 index, MMSoundOwner **sound)
+{
+    const ListenerTestRow *source = tags;
+    (void)context;
+    *sound = source->sounds[index];
+    if (!*sound)
+        return 0;
+    mm_sound_owner_retain(*sound);
+    return 1;
+}
+
+static int listener_set_name(void *context, MMStudioListenerSlot slot, MMSoundOwner *sound)
+{
+    ListenerProbe *probe = context;
+    probe->rows[slot].named = sound;
+    return 1;
+}
+
+static int listener_show_controls(void *context, MMStudioListenerSlot slot, MMI32 volume, MMStudioListenerIcon icon)
+{
+    ListenerProbe *probe = context;
+    probe->rows[slot].icon = icon;
+    probe->rows[slot].shown_volume = volume;
+    return 1;
+}
+
+static int listener_stop(void *context)
+{
+    ListenerProbe *probe = context;
+    ++probe->stops;
+    probe->plays = 0;
+    return 1;
+}
+
+static int listener_play(void *context, const MMFrameSoundRequest *request)
+{
+    ListenerProbe *probe = context;
+    probe->played[probe->plays++] = *request;
+    return 1;
+}
+
+static int listener_apply(void *context, const MMSoundLevelEdit *edits, MMU32 count)
+{
+    ListenerProbe *probe = context;
+    ++probe->applies;
+    probe->edit_count = count;
+    memcpy(probe->edits, edits, count * sizeof(*edits));
+    return 1;
+}
+
+static int studio_listener(void)
+{
+    MMSoundResourceHost sounds = {0};
+    MMSoundOwner *speech, *effect, *music, *deleted;
+    MMStudioListener listener = {0};
+    ListenerProbe probe = {0};
+    ListenerTestRow *spoken = &probe.rows[MM_STUDIO_LISTENER_SPEECH];
+    ListenerTestRow *ordinary_effect = &probe.rows[MM_STUDIO_LISTENER_EFFECT];
+    ListenerTestRow *matched_speech = &probe.rows[MM_STUDIO_LISTENER_MOTION_SPEECH];
+    ListenerTestRow *matched_effect = &probe.rows[MM_STUDIO_LISTENER_MOTION_EFFECT];
+    ListenerTestRow *midi = &probe.rows[MM_STUDIO_LISTENER_MUSIC];
+    const MMFrameSoundRequest *request = &probe.played[0];
+    MMStudioListenerServices services = {NULL, listener_query, listener_release_tags, listener_fetch, listener_set_name,
+                                         listener_show_controls, listener_stop, listener_play, listener_apply};
+
+    sounds.name_unit = 1;
+    speech = mm_sound_owner_create(&sounds);
+    effect = mm_sound_owner_create(&sounds);
+    music = mm_sound_owner_create(&sounds);
+    deleted = mm_sound_owner_create(&sounds);
+    CHECK(speech && effect && music && deleted);
+    mm_sound_owner_state(speech)->resource.style = MM_SOUND_STYLE_SPEECH;
+    mm_sound_owner_state(effect)->resource.style = MM_SOUND_STYLE_EFFECT;
+    mm_sound_owner_state(music)->resource.style = MM_SOUND_STYLE_MUSIC;
+    mm_sound_owner_state(deleted)->invalid = 1;
+    services.context = &probe;
+    spoken->sounds[0] = deleted;
+    spoken->sounds[1] = speech;
+    spoken->sounds[2] = speech;
+    spoken->count = 3;
+    spoken->volume = 80;
+    spoken->loop = 1;
+    ordinary_effect->sounds[0] = deleted;
+    ordinary_effect->count = 1;
+    matched_speech->sounds[0] = speech;
+    matched_speech->count = 1;
+    matched_effect->sounds[0] = effect;
+    matched_effect->count = 1;
+    matched_effect->volume = 120;
+
+    CHECK(mm_studio_listener_init(&listener, 1, 42, &services) == 1);
+    CHECK(spoken->queries == 1 && ordinary_effect->queries == 1 && matched_effect->queries == 1);
+    CHECK(!matched_speech->queries && !midi->queries);
+    CHECK(spoken->named == speech && spoken->shown_volume == 80 && spoken->icon == MM_STUDIO_LISTENER_CHAIN);
+    CHECK(!ordinary_effect->named && matched_effect->named == effect && matched_effect->shown_volume == 120);
+    CHECK(matched_effect->icon == MM_STUDIO_LISTENER_MATCH);
+    CHECK(mm_studio_listener_accept(&listener, &services) == 1 && probe.applies == 1 && !probe.edit_count);
+
+    CHECK(mm_studio_listener_volume(&listener, MM_STUDIO_LISTENER_SPEECH, 25));
+    /* A later missing cue is skipped during preview. The leading tombstone still counts as a cue. */
+    spoken->sounds[2] = NULL;
+    CHECK(mm_studio_listener_preview(&listener, MM_STUDIO_LISTENER_SPEECH, 1, &services) == 1);
+    CHECK(probe.stops == 1 && probe.plays == 1 && request->sound == speech);
+    CHECK(request->object == 42 && request->actor && request->loop && request->queued);
+    CHECK(request->volume == 25 && request->style == MM_SOUND_STYLE_SPEECH && request->priority == 1);
+    CHECK(request->offset == 0 && mm_sound_owner_references(speech) == 1);
+
+    CHECK(mm_studio_listener_volume(&listener, MM_STUDIO_LISTENER_MOTION_EFFECT, -1));
+    CHECK(mm_studio_listener_preview(&listener, MM_STUDIO_LISTENER_MOTION_EFFECT, 1, &services) == 1);
+    CHECK(probe.stops == 1 && probe.plays == 1);
+    CHECK(mm_studio_listener_preview(&listener, -1, 0, &services) == 1 && probe.stops == 2 && !probe.plays);
+    CHECK(!mm_studio_listener_volume(&listener, -1, 0));
+    CHECK(mm_studio_listener_accept(&listener, &services) == 1 && probe.applies == 2 && probe.edit_count == 2);
+    CHECK(probe.edits[0].style == MM_SOUND_STYLE_SPEECH && probe.edits[0].volume == 25);
+    CHECK(!probe.edits[0].motion_match && !probe.edits[0].remove);
+    CHECK(probe.edits[1].style == MM_SOUND_STYLE_EFFECT && probe.edits[1].motion_match && probe.edits[1].remove);
+    CHECK(mm_studio_listener_dispose(&listener, &services) == 1);
+    CHECK(spoken->releases == 1 && ordinary_effect->releases == 1 && matched_effect->releases == 1);
+
+    memset(&probe, 0, sizeof(probe));
+    spoken->sounds[0] = speech;
+    spoken->count = 1;
+    midi->sounds[0] = music;
+    midi->count = 1;
+    midi->loop = 1;
+    midi->volume = 140;
+    CHECK(mm_studio_listener_init(&listener, 0, 42, &services) == 1);
+    CHECK(spoken->icon == MM_STUDIO_LISTENER_SINGLE && midi->icon == MM_STUDIO_LISTENER_LOOP);
+    CHECK(!matched_speech->queries && !matched_effect->queries && midi->named == music);
+    CHECK(mm_studio_listener_preview(&listener, MM_STUDIO_LISTENER_MUSIC, 1, &services) == 1);
+    CHECK(probe.stops == 1 && probe.plays == 1 && request->sound == music && request->object == 0);
+    CHECK(request->actor && request->loop && !request->queued && request->volume == 140);
+    CHECK(mm_studio_listener_dispose(&listener, &services) == 1);
+
+    midi->sounds[0] = NULL;
+    CHECK(mm_studio_listener_init(&listener, 0, 0, &services) == 0);
+    CHECK(spoken->releases == 2 && ordinary_effect->releases == 2 && midi->releases == 2);
+    CHECK(mm_studio_listener_dispose(&listener, &services) == 1 && midi->releases == 2);
+    CHECK(mm_sound_owner_references(deleted) == 1 && mm_sound_owner_references(music) == 1);
+
+    mm_sound_owner_release(deleted);
+    mm_sound_owner_release(music);
+    mm_sound_owner_release(effect);
+    mm_sound_owner_release(speech);
+    return 0;
+}
+
 int main(void)
 {
     if (view_lifecycle() || view_tool_tag() || view_drawing() || view_frame_cache() || movie_only_presentation() ||
@@ -6744,7 +6940,7 @@ int main(void)
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||
-        costume_batch() || listener_actor_edits() || actor_drag() ||
+        costume_batch() || studio_listener() || listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())
         return 1;
     puts("Movie actor/scene edits, placement, sound defaults, clipboard and undo control passed");

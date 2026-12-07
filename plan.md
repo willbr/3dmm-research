@@ -3763,7 +3763,11 @@ C89 now separates Studio's save query from shutdown. A failed Building
 start keeps the current movie view and restores the saved room properties.
 Successful shutdown detaches the scrollbar and closes the views before
 releasing the movie.
-Next, move the Studio Listener easel's sound selection and preview controls into C89.
+C89 now selects Studio Listener rows, falls back to motion-matched actor
+sounds, and owns preview requests and draft sound-level edits. Accept
+passes all volume changes and removals to the shared movie edit batch.
+Next, move the Studio recording easel's record, preview, and meter commands
+into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

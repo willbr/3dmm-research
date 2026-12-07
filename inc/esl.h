@@ -22,6 +22,8 @@
 #ifndef Easel_H
 #define Easel_H
 
+#include "mm/studio_listener.h"
+
 // Function to build a GraphicsObjectBlock to construct a child under a parent
 bool FBuildGcb(PGraphicsObjectBlock pgcb, long kidParent, long kidChild);
 
@@ -168,49 +170,6 @@ class EaselActor : public EaselActor_PAR
 };
 
 /****************************************
-    Listener sound class
-****************************************/
-typedef class ListenerSound *PListenerSound;
-struct MMSoundLevelEdit;
-#define ListenerSound_PAR BASE
-#define kclsListenerSound 'LSND'
-class ListenerSound : public ListenerSound_PAR
-{
-    RTCLASS_DEC
-    ASSERT
-    MARKMEM
-
-  protected:
-    PDynamicArray _pgltag;      // PDynamicArray in case of chained sounds
-    long _vlm;        // Initial volume
-    long _vlmNew;     // User can redefine with slider
-    bool _fLoop;      // Looping sound
-    long _objID;      // Owner's object ID
-    long _sty;        // Sound type
-    long _kidVol;     // Kid of volume slider
-    long _kidIcon;    // Kid of sound-type icon
-    long _kidEditBox; // Kid of sound-name box
-    bool _fMatcher;   // Whether this is a motion-matched sound
-
-  public:
-    ListenerSound(void)
-    {
-        _pgltag = pvNil;
-    }
-    ~ListenerSound(void);
-
-    bool FInit(long sty, long kidVol, long kidIcon, long kidEditBox, PDynamicArray *ppgltag, long vlm, bool fLoop, long objID,
-               bool fMatcher);
-    bool FValidSnd(void);
-    void SetVlmNew(long vlmNew)
-    {
-        _vlmNew = vlmNew;
-    }
-    void Play(void);
-    bool FReadEdit(MMSoundLevelEdit *edit);
-};
-
-/****************************************
     The listener easel class
 ****************************************/
 typedef class EaselListen *PEaselListen;
@@ -224,14 +183,11 @@ class EaselListen : public EaselListen_PAR
     CMD_MAP_DEC(EaselListen)
 
   protected:
-    PMovie _pmvie; // Movie that these sounds are in
-    PScene _pscen; // Scene that these sounds are in
-    PActor _pactr; // Actor that sounds are attached to (or pvNil)
-    ListenerSound _lsndSpeech;
-    ListenerSound _lsndSfx;
-    ListenerSound _lsndMidi;
-    ListenerSound _lsndSpeechMM;
-    ListenerSound _lsndSfxMM;
+    PMovie _pmvie = nullptr;
+    PScene _pscen = nullptr;
+    PActor _pactr = nullptr;
+    MMStudioListener _listener{};
+    struct ListenerHost;
 
   protected:
     EaselListen(PGraphicsObjectBlock pgcb) : Easel(pgcb)

@@ -6596,6 +6596,13 @@ Permissive startup retries ordinary load failures with a blank movie. The
 host binds the resource reads and script runtime and releases staged
 references on every completed startup attempt.
 
+`studio_listener.c` owns the Listener's sound rows, draft volumes, and
+retained tag lists. A valid sound at the frame takes precedence over an
+actor's motion-matched sound. C89 chooses the row's name and icon, stops and
+restarts preview with the authored cue order, and batches edits on Accept.
+Studio supplies native tag queries, labels and controls, and the shared
+movie sound output and edit services.
+
 `browser_thumbnail.c` also owns the shared thumbnail row and its lookup
 and ordering rules. Camera entries sort by thumbnail slot across sources
 and return the content child ID when applied. Chunk browsers sort within

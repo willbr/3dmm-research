@@ -35275,3 +35275,27 @@ six VMM files from the previous checkpoint byte for byte.
 Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
 Twenty-four portable checks and fourteen Classic checks passed, including
 save/load in both builds. Marcus rebuilt, relaunched, and passed playback.
+
+## C89 Studio Listener easel (7 December 2026)
+
+The C89 fixture covers actor sound precedence, the motion-match fallback,
+MIDI, preview queue position after a deleted cue, and batched volume and
+removal edits. Failed initialization releases the acquired tag lists.
+Live SDL previewed motion-matched and queued actor effects and scene
+speech. A pending removal suppressed preview. The accepted edits saved
+and reopened, and the movie matched the pre-change save byte for byte.
+Classic reproduced all four sampled panes, including the actor chain
+before and after removal.
+
+In suite `20261207T002644Z-31cf37e8`, SDL and Marcus reproduced all
+nine seek canvases from the preceding Listener capture. Both matched the
+retail frame sequence, and SDL matched both retail sound requests. The
+three-pixel difference across two retail seek canvases persisted, along
+with mixed PCM differences and seven SDL frame timestamps beyond 25 ms.
+Marcus request observation and frame timing, and both ports' continuous
+image alignment, remained inconclusive.
+
+Strict C89 compilation passed on Windows x86 and x64 and Linux x64.
+Twenty-four portable checks and fourteen Classic checks passed. Marcus
+rebuilt, relaunched, and passed playback. V3dmm passed nine checks and
+reproduced six VMM files from the preceding checkpoint byte for byte.
