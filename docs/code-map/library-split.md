@@ -2836,6 +2836,13 @@ restoration, and publishes transport state after diagnostics. The native
 adapter supplies frame and scene publication, caption fonts, audio, and the
 SDL clock.
 
+The live schedule and timing snapshot worker share a C89 analysis function.
+It opens an independent caption font provider over the movie's bundled fonts
+and installed fallbacks, supplies the shared wave duration reader, and extends
+the native schedule with authored ranges and scene definitions. The worker
+owns its reopened font catalogue and serializes the result. The live adapter
+reports the C analysis status through the player's diagnostics.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the

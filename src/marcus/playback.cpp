@@ -1,7 +1,6 @@
 #include "playback.h"
 #include "playback_scene.h"
 #include "sdl_movie_audio.h"
-#include "sdl_wave.h"
 #include "mm/playback.h"
 #include "mm/frame_sound.h"
 #include "mm/caption_layout.h"
@@ -38,16 +37,6 @@ static_assert(static_cast<int>(MARCUS_TRANSITION_CUT) == MM_GRAPHICS_MOVIE_CUT &
               static_cast<int>(MARCUS_TRANSITION_FADE_WHITE) == MM_GRAPHICS_MOVIE_FADE_WHITE &&
               static_cast<int>(MARCUS_TRANSITION_DISSOLVE) == MM_GRAPHICS_MOVIE_DISSOLVE &&
               static_cast<int>(MARCUS_TRANSITION_BLACK) == MM_GRAPHICS_MOVIE_BLACK, "Authored movie transition values");
-auto OpenTimingFonts(const MarcusBundledFonts *catalog)
-{
-    std::unique_ptr<MMCaptionFontHost, decltype(&mm_caption_font_host_destroy)> fonts{
-        mm_studio_caption_font_host_create(), mm_caption_font_host_destroy};
-    if (!fonts)
-        throw std::bad_alloc();
-    mm_caption_font_host_catalog(fonts.get(), marcus_bundled_fonts_sources(catalog));
-    return fonts;
-}
-
 void CheckCaptionFonts(const MMCaptionFontHost *host)
 {
     if (mm_caption_font_host_memory_failed(host))
@@ -126,18 +115,8 @@ void MarcusPlayback::SetFonts(std::shared_ptr<MarcusBundledFonts> fonts)
     mm_caption_font_host_catalog(impl->captionFonts.get(), marcus_bundled_fonts_sources(fonts.get()));
     impl->fonts = std::move(fonts);
 }
-bool MarcusPlayback::ExtendTiming(MMMovieSoundSchedule *staged, Preview &preview, const MMMovieSceneOrder &order,
-                                  const MMMovieRangeJournal &ranges, std::size_t count,
-                                  const MarcusBundledFonts *fonts, Error &error, const MMMovieSceneDefinitions *added)
+bool MarcusPlayback::CheckTiming(int status, int layoutStatus, Error &error)
 {
-    const auto timingFonts = OpenTimingFonts(fonts);
-    const auto captionServices = mm_caption_font_host_services(timingFonts.get());
-    auto &session = preview.NativeSession();
-    const MMPreviewSeekAnalysis input{&order, &ranges, &captionServices, session.playback.audio.context,
-                                      mm_sdl_wave_measure, added};
-    int layoutStatus;
-    const int status = mm_preview_session_extend_seek_schedule(&session, staged, count, &input, &layoutStatus);
-    CheckCaptionFonts(timingFonts.get());
     if (layoutStatus) return Impl::CaptionStatus(layoutStatus, error);
     if (status == MM_SOUND_COLLECT_MEMORY) throw std::bad_alloc();
     if (status == MM_SOUND_COLLECT_SOURCE) throw std::out_of_range("Movie sound cue is outside the native range.");

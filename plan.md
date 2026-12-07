@@ -3941,8 +3941,11 @@ Marcus now polls the shared Preview playback driver and publishes transport
 state in C89. The controller selects the scene with the appropriate framing
 and audio flags, prepares the sound schedule before suspending audio for
 voice restoration, and publishes the state only after host diagnostics.
-Next, share the timing analysis setup between Marcus's live schedule extension
-and its isolated timing worker in C89.
+Marcus now prepares timing analysis in C89 for both live schedule extension
+and the isolated worker. Both paths use the same caption font provider and
+wave duration service. The worker loads its bundled font catalogue from the
+leased files, and the live path reuses the movie's mounted catalogue.
+Next, move sound-layer mute and solo validation and mixer updates into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -12,8 +12,8 @@
 #include "waveform_core.h"
 #include "sound_sheet.h"
 #include "sound_timeline.h"
-#include "playback.h"
 #include "storyboard.h"
+#include "timing_analysis.h"
 #include "timing_job.h"
 #include "timing_result.h"
 #include "live_edits.h"
@@ -1500,7 +1500,9 @@ double FixtureScrollSeconds(const char *path, const char *resources, unsigned ch
     CHECK(mm_movie_scene_order_at(order, &ranges, 0, &scene));
     CHECK(preview.Select({kctgScen, scene.number}, error));
     CHECK(preview.CopyPresentationPalette(palette));
-    CHECK(MarcusPlayback::ExtendTiming(nullptr, preview, *order, ranges, 1, nullptr, error));
+    const MarcusTimingAnalysis analysis{order, &ranges, nullptr, nullptr};
+    int layoutStatus;
+    CHECK(marcus_timing_analyze(&session, nullptr, 1, &analysis, &layoutStatus) == MM_SOUND_COLLECT_OK && !layoutStatus);
     MMMovieTimingScene timing;
     mm_movie_sound_schedule_source(preview.SeekSchedule(), 0, &timing);
     for (std::size_t row = 0; row < timing.scroll_count; ++row)
@@ -1941,9 +1943,22 @@ void BundledFonts(const char *path, const char *resources, const char *content, 
     CHECK(marcus_open(player, zipPath.c_str(), resources, content));
     const auto bundled = Image();
     CHECK(bundled != installed);
+    const auto liveTime = MovieTime().duration_seconds;
+    std::vector<MarcusSceneTime> liveChapters(Info().scene_count);
+    for (int scene = 0; scene < static_cast<int>(liveChapters.size()); ++scene)
+        CHECK(marcus_scene_time(player, scene, &liveChapters[scene]));
+    CHECK(marcus_open(player, zipPath.c_str(), resources, content));
     BackgroundTiming();
     const auto bundledTime = MovieTime().duration_seconds;
     CHECK(bundledTime > installedTime); // Background helper uses the wider ZIP font too.
+    CHECK(bundledTime == liveTime);
+    for (int scene = 0; scene < static_cast<int>(liveChapters.size()); ++scene)
+    {
+        MarcusSceneTime chapter;
+        CHECK(marcus_scene_time(player, scene, &chapter));
+        CHECK(chapter.start_seconds == liveChapters[scene].start_seconds &&
+              chapter.end_seconds == liveChapters[scene].end_seconds);
+    }
     MarcusImage native;
     CHECK(marcus_render(player, 160, 120, 1, 0, 0, 1, &native));
     const std::vector<byte> expected(native.rgba, native.rgba + native.pitch * native.height);

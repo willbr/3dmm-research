@@ -7,10 +7,8 @@ struct MarcusBundledFonts;
 struct MarcusPlaybackPollHost;
 struct MarcusPlaybackSceneView;
 struct MMPolledMovie;
-struct MMMovieSoundSchedule;
 struct MMPreviewOwnedCaption;
 struct MMPreviewImage;
-struct MMMovieSceneDefinitions;
 class MarcusPlayback
 {
     struct Impl;
@@ -24,10 +22,7 @@ class MarcusPlayback
     void Stop();
     bool Audition(const MMPreviewCue &, MM::Error &);
     bool Auditioning() const;
-    static bool ExtendTiming(MMMovieSoundSchedule *staged, MM::Preview &, const MMMovieSceneOrder &,
-                             const MMMovieRangeJournal &, std::size_t count,
-                             const MarcusBundledFonts *, MM::Error &,
-                             const MMMovieSceneDefinitions *added = nullptr);
+    static bool CheckTiming(int status, int layoutStatus, MM::Error &);
     void SetFonts(std::shared_ptr<MarcusBundledFonts> fonts);
     void SuspendAudio();
     void Statistics(MarcusAudioStats &stats);

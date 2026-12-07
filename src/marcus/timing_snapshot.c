@@ -1,9 +1,10 @@
 #include "timing_snapshot.h"
+#include "timing_analysis.h"
 #include "timing_request.h"
 #include "movie_fonts.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_session.h"
-#include "sdl_wave.h"
+#include "playback_scene.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 
@@ -54,13 +55,13 @@ int marcus_timing_snapshot_write(const char *movie, const char *resources, const
 {
     MarcusTimingSceneSnapshot snapshot = {0};
     const MMMovieRangeJournal ranges = {0};
-    MMPreviewSeekAnalysis analysis = {0};
-    MMCaptionFonts caption_services;
+    MarcusTimingAnalysis analysis;
     MMPreviewSession *session = NULL;
-    MarcusMovieFonts *font_owner = NULL;
-    int rate_index, modifier_index, written = 0;
+    MarcusBundledFonts *catalog = NULL;
+    MarcusPlaybackRate settings;
+    int written = 0;
 
-    if (!read_preference(rate, 4, &rate_index) || !read_preference(modifier, 2, &modifier_index) ||
+    if (!read_preference(rate, 4, &settings.rate) || !read_preference(modifier, 2, &settings.modifier) ||
         mm_preview_frame_file_open(movie, resources, &session) != MM_PREVIEW_SESSION_OK)
         return 0;
     if (!marcus_timing_request_read(request, &snapshot, session, mount_source) ||
@@ -68,20 +69,22 @@ int marcus_timing_snapshot_write(const char *movie, const char *resources, const
         mm_preview_session_scene_sounds(session, &snapshot.sounds) <= 0 ||
         mm_preview_session_scene_captions(session, &snapshot.captions) <= 0)
         goto done;
-    font_owner = marcus_movie_fonts_open(fonts, &caption_services);
-    if (!font_owner)
-        goto done;
+    if (fonts && *fonts)
+    {
+        catalog = marcus_bundled_fonts_open(fonts, NULL);
+        if (!catalog)
+            goto done;
+    }
 
-    mm_preview_session_seek_schedule_rate(session, mm_playback_fps(rate_index, modifier_index));
+    marcus_playback_apply_rate(session, &settings);
     analysis.order = &snapshot.order;
     analysis.ranges = &ranges;
-    analysis.fonts = &caption_services;
-    analysis.measure_wave = mm_sdl_wave_measure;
     analysis.added = &snapshot.added;
-    if (mm_preview_session_extend_seek_schedule(session, NULL, snapshot.order.count, &analysis, NULL) == MM_SOUND_COLLECT_OK)
+    analysis.fonts = catalog;
+    if (marcus_timing_analyze(session, NULL, snapshot.order.count, &analysis, NULL) == MM_SOUND_COLLECT_OK)
         written = write_schedule(output, mm_preview_session_seek_schedule(session));
 done:
-    marcus_movie_fonts_close(font_owner);
+    marcus_bundled_fonts_close(catalog);
     marcus_timing_request_dispose(&snapshot);
     mm_preview_frame_file_close(session);
     return written;

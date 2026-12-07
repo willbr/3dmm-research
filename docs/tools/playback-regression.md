@@ -36557,3 +36557,27 @@ All 22 saved native movies and the UTF-8 preview archive were byte-identical.
 Three Marcus VMM exports matched after mapping generated names and chunk
 numbers. SDL's V3dmm workflow passed all nine checks and reproduced six VMM
 bundles byte for byte.
+
+## C89 Marcus live and background timing analysis (7 December 2026)
+
+The live and isolated timing probes matched before and after migration for
+all five chapters of a native movie and its bundled-font ZIP. They reproduced
+the same movie duration, chapter bounds, and seek positions at three playback
+settings without starting audio. The isolated helper also wrote byte-identical
+schedule snapshots with installed and bundled fonts at all three settings.
+The bundled-font playback test independently compares the live and worker
+chapter bounds and verifies that the wider font increases scrolling time.
+
+Suite `20261207T130229Z-6e42c48b` completed all 48 runs. The eight Marcus
+playback traces matched the previous build's authored frame sequence and
+changes in wait, scrolling, and transition state. All 251 Marcus seek
+canvases and 144 retail comparison verdicts matched the preceding suite.
+Both ports retained their existing mixed PCM differences from retail on the
+edited sound fixture.
+
+All 56 selected checks passed. The analysis and snapshot sources compiled
+in strict C89 for Windows x86, Windows x64 and Linux x64. Marcus rebuilt and
+relaunched. All 22 saved native movies and the UTF-8 preview archive were
+byte-identical. Three Marcus VMM exports matched after mapping generated
+names and chunk numbers. SDL's V3dmm workflow passed all nine checks and
+reproduced six VMM bundles byte for byte.

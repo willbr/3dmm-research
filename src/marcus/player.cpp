@@ -40,6 +40,7 @@
 #include "timing_result.h"
 #include "frame_previews.h"
 #include "scene_render_snapshot.h"
+#include "timing_analysis.h"
 #include "scene_edit.h"
 #include "sound_edit.h"
 #include "caption_edit.h"
@@ -749,7 +750,11 @@ struct SoundSheetHost
     {
         return Run(p, [&](auto &h) {
             const auto fonts = h.movie.timingInput ? h.movie.timingInput->fonts.get() : nullptr;
-            return MarcusPlayback::ExtendTiming(staged, h.movie.preview, *order, *ranges, count, fonts, h.error);
+            const MarcusTimingAnalysis analysis{order, ranges, nullptr, fonts};
+            int layoutStatus;
+            const int status = marcus_timing_analyze(&h.movie.preview.NativeSession(), staged, count, &analysis,
+                                                     &layoutStatus);
+            return MarcusPlayback::CheckTiming(status, layoutStatus, h.error);
         });
     }
 
