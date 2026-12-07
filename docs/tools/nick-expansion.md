@@ -110,6 +110,10 @@ creating its output. The writer uses sorted chunk keys, adopts links, and
 then restores the stored flags. A failed conversion leaves cleanup of any
 earlier output archives to the caller.
 
+The same C code identifies and applies decoded image fixups, exports archive
+images, and emits the `NICKSTATE1` stream used to verify metadata and non-image
+payloads. Archive comparison reads the native indexes in key order.
+
 The historical image conversion is not fully known. Some source textures are
 byte-identical but have different reference results; some reference textures
 also change dimensions/header fields. Nearest-colour conversion alone is not

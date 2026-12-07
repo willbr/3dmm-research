@@ -4140,9 +4140,12 @@ Nickelodeon reconstruction now drives the native archive reader and writer in
 C89. C owns disc archive order, validation, colour conversion, sorted output,
 link adoption, flags, and conversion counts. The converter and Studio pack
 staging call the same C path through filesystem adapters.
-Next, move residual image replacement and canonical non-image export onto the
-native reader and writer so pack staging can retire its remaining C++ archive
-map.
+Nickelodeon image export, residual application, canonical non-image export, and
+archive comparison use the same C89 archive reader and writer. The C++ chunk
+map is retired. Studio and the command-line tool supply filesystem callbacks
+for paths, image files, and the canonical output stream.
+Next, move Studio's scene child serialization onto shared C89 bindings,
+starting with the actor and text-box write callbacks in scene saves.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

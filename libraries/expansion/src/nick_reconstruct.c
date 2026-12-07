@@ -4,14 +4,23 @@
 #include "mm/archive_reader.h"
 #include "mm/movie_data.h"
 #include "mm/native_archive_file.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define PALETTE 0x474c4352UL /* GLCR */
 #define TEXTURE 0x544d4150UL /* TMAP */
 #define MASKED_BITMAP 0x4d424d50UL /* MBMP */
+#define MM_NICK_MAX_PAYLOAD (128UL * 1024 * 1024)
 
-const MMNickArchiveNames mm_nick_archives[MM_NICK_ARCHIVE_COUNT] = {
+typedef struct NickArchiveNames
+{
+    const char *disc, *expansion;
+    MMNickArchiveRole role;
+} NickArchiveNames;
+
+enum { MM_NICK_ARCHIVE_COUNT = 10 };
+static const NickArchiveNames mm_nick_archives[MM_NICK_ARCHIVE_COUNT] = {
     {"ACTOR.NTH", "NICKACTOR.3TH", MM_NICK_UNCHANGED},
     {"BKGDS.3CN", "NICKBKGDS.3CN", MM_NICK_BACKGROUND_CONTENT},
     {"BKGDS.NTH", "NICKBKGDS.3TH", MM_NICK_BACKGROUND_BROWSER},
@@ -80,6 +89,7 @@ static int read_archive(NickArchive *archive, const MMNickReconstructionHost *ho
     MMChunkEntry entry;
     MMChunkChild child;
     MMReadStream payload;
+    memset(archive, 0, sizeof(*archive));
     archive->file = host->open(host->context, path, name, profile);
     if (!archive->file)
         return fail(error, "Cannot read chunky archive: ", path, name);
@@ -128,7 +138,6 @@ static int read_palette(const MMNickReconstructionHost *host, const MMPrivateArc
     const char *message;
     MMU32 position;
     int ok;
-    memset(&archive, 0, sizeof(archive));
     ok = read_archive(&archive, host, profile, path, name, error);
     if (ok)
     {
@@ -241,6 +250,13 @@ static int write_payload(void *context, const MMStorageWriter *writer)
     return !writer->length || writer->write_at(writer->context, 0, chunk->bytes, chunk->length);
 }
 
+static void read_title(const NickArchive *archive, const NickChunk *chunk, const MMChunkTitleIO *codec,
+                       unsigned unit, MMMovieTitle *label)
+{
+    mm_movie_title_init(label, unit);
+    mm_archive_reader_title(archive->reader, chunk->position, label, codec);
+}
+
 static const char *write_archive(NickArchive *archive, MMPrivateArchive *file, const MMPrivateArchiveProfile *profile,
                                  MMNickArchiveRole role)
 {
@@ -257,8 +273,7 @@ static const char *write_archive(NickArchive *archive, MMPrivateArchive *file, c
         MMChunkNameValue value;
         if (mm_chunk_put_payload(&writer, chunk->type, chunk->number, chunk->length, write_payload, chunk) != MM_CHUNK_OK)
             return "Cannot write output chunk";
-        mm_movie_title_init(&label, profile->unit);
-        mm_archive_reader_title(archive->reader, chunk->position, &label, &titles);
+        read_title(archive, chunk, &titles, profile->unit, &label);
         name = mm_nick_rewrite_name(role, chunk->type, chunk->number, (char *)label.text, label.count, numeric_name);
         value.wire = wire;
         value.bytes = 0;
@@ -300,32 +315,35 @@ static const char *write_archive(NickArchive *archive, MMPrivateArchive *file, c
     return NULL;
 }
 
+static int save_output(NickArchive *archive, const MMNickReconstructionHost *host, const MMPrivateArchiveProfile *profile,
+                       const NickArchiveNames *names, MMNickArchiveRole role, MMNickReconstructionError *error)
+{
+    MMPrivateArchive *output = host->open(host->context, MM_NICK_OUTPUT_PATH, names->expansion, profile);
+    const char *message;
+    if (!output)
+        return fail(error, "Cannot create output archive: ", MM_NICK_OUTPUT_PATH, names->expansion);
+    message = write_archive(archive, output, profile, role);
+    mm_private_archive_close(output);
+    return message ? describe_error(error, message) : 1;
+}
+
 static int convert_archive(const MMNickReconstructionHost *host, const MMPrivateArchiveProfile *profile,
-                           const MMNickArchiveNames *names, const MMNickPalette *palette, const MMNickImageMaps *maps,
+                           const NickArchiveNames *names, const MMNickPalette *palette, const MMNickImageMaps *maps,
                            MMNickReconstructionStats *stats, MMNickReconstructionError *error)
 {
     NickArchive archive;
-    MMPrivateArchive *output = NULL;
     const char *message;
     int ok;
-    memset(&archive, 0, sizeof(archive));
     ok = read_archive(&archive, host, profile, MM_NICK_DISC_PATH, names->disc, error);
     if (ok && (message = convert_chunks(&archive, names->role, palette, maps, stats)) != NULL)
         ok = describe_error(error, message);
     if (ok)
-    {
-        output = host->open(host->context, MM_NICK_OUTPUT_PATH, names->expansion, profile);
-        if (!output)
-            ok = fail(error, "Cannot create output archive: ", MM_NICK_OUTPUT_PATH, names->expansion);
-        else if ((message = write_archive(&archive, output, profile, names->role)) != NULL)
-            ok = describe_error(error, message);
-    }
+        ok = save_output(&archive, host, profile, names, names->role, error);
     if (ok)
     {
         stats->chunks += archive.count;
         ++stats->archives;
     }
-    mm_private_archive_close(output);
     close_archive(&archive);
     return ok;
 }
@@ -350,5 +368,263 @@ int mm_nick_reconstruct(const MMNickReconstructionHost *host, const MMPrivateArc
     for (i = 0; i < MM_NICK_ARCHIVE_COUNT; ++i)
         if (!convert_archive(host, profile, &mm_nick_archives[i], &target, &maps, stats, error))
             return 0;
+    return 1;
+}
+
+static int image_type(MMU32 type)
+{
+    return type == PALETTE || type == TEXTURE || type == MASKED_BITMAP;
+}
+
+/* One decimal archive digit, two eight-digit hex keys, separators and .bin. */
+enum { IMAGE_NAME_BYTES = 24 };
+
+static void image_name(char name[IMAGE_NAME_BYTES], unsigned archive, const NickChunk *chunk)
+{
+    sprintf(name, "%u-%08lx-%08lx.bin", archive, (unsigned long)chunk->type, (unsigned long)chunk->number);
+}
+
+static int read_pack_archive(NickArchive *archive, const MMNickReconstructionHost *host,
+                             const MMPrivateArchiveProfile *profile, unsigned index, MMNickReconstructionError *error)
+{
+    return read_archive(archive, host, profile, MM_NICK_PACK_PATH, mm_nick_archives[index].expansion, error);
+}
+
+static int export_images(const NickArchive *archive, unsigned index, MMNickWriteImage write, void *context,
+                         MMNickReconstructionError *error)
+{
+    MMU32 i;
+    char name[IMAGE_NAME_BYTES];
+    for (i = 0; i < archive->count; ++i)
+    {
+        const NickChunk *chunk = &archive->chunks[i];
+        if (!image_type(chunk->type))
+            continue;
+        image_name(name, index, chunk);
+        if (!write(context, name, chunk->bytes, chunk->length))
+            return describe_error(error, "Cannot export decoded image chunk");
+    }
+    return 1;
+}
+
+int mm_nick_export_images(const MMNickReconstructionHost *host, const MMPrivateArchiveProfile *profile,
+                          MMNickWriteImage write, void *context, MMNickReconstructionError *error)
+{
+    unsigned i;
+    memset(error, 0, sizeof(*error));
+    for (i = 0; i < MM_NICK_ARCHIVE_COUNT; ++i)
+    {
+        NickArchive archive;
+        int ok = read_pack_archive(&archive, host, profile, i, error) && export_images(&archive, i, write, context, error);
+        close_archive(&archive);
+        if (!ok)
+            return 0;
+    }
+    return 1;
+}
+
+static int replace_images(NickArchive *archive, unsigned index, const MMNickFixupHost *fixups,
+                          MMNickReconstructionError *error)
+{
+    MMU32 i, length;
+    char name[IMAGE_NAME_BYTES];
+    for (i = 0; i < archive->count; ++i)
+    {
+        NickChunk *chunk = &archive->chunks[i];
+        unsigned char *bytes = NULL;
+        unsigned char empty;
+        int found;
+        if (!image_type(chunk->type))
+            continue;
+        image_name(name, index, chunk);
+        found = fixups->size(fixups->context, name, &length);
+        if (!found)
+            continue;
+        if (found < 0)
+            return describe_error(error, "Cannot read image fixup");
+        if (length > MM_NICK_MAX_PAYLOAD)
+            return describe_error(error, "Image fixup is too large");
+        if (length)
+        {
+            bytes = (unsigned char *)malloc(length);
+            if (!bytes)
+                return describe_error(error, "Cannot allocate image fixup");
+        }
+        if (!fixups->read(fixups->context, name, bytes ? bytes : &empty, length))
+        {
+            free(bytes);
+            return describe_error(error, "Cannot read image fixup");
+        }
+        free(chunk->bytes);
+        chunk->bytes = bytes;
+        chunk->length = length;
+    }
+    return 1;
+}
+
+int mm_nick_replace_images(const MMNickReconstructionHost *host, const MMPrivateArchiveProfile *profile,
+                           const MMNickFixupHost *fixups, MMNickReconstructionError *error)
+{
+    unsigned i;
+    memset(error, 0, sizeof(*error));
+    if (profile->unit != 1 || !profile->legacy_name)
+        return describe_error(error, "Invalid expansion archive profile");
+    for (i = 0; i < MM_NICK_ARCHIVE_COUNT; ++i)
+    {
+        NickArchive archive;
+        int ok = read_pack_archive(&archive, host, profile, i, error) && replace_images(&archive, i, fixups, error) &&
+                 save_output(&archive, host, profile, &mm_nick_archives[i], MM_NICK_UNCHANGED, error);
+        close_archive(&archive);
+        if (!ok)
+            return 0;
+    }
+    if (fixups->has_pending(fixups->context))
+        return describe_error(error, "Fixup does not identify an existing image chunk");
+    return 1;
+}
+
+static int same_links(const NickArchive *a, const NickChunk *x, const NickArchive *b, const NickChunk *y)
+{
+    MMU32 i;
+    MMChunkChild left, right;
+    if (x->child_count != y->child_count)
+        return 0;
+    for (i = 0; i < x->child_count; ++i)
+        if (mm_chunk_child_at(&a->access, x->position, i, &left) != MM_CHUNK_OK ||
+            mm_chunk_child_at(&b->access, y->position, i, &right) != MM_CHUNK_OK ||
+            mm_chunk_child_compare(&left, &right) != 0)
+            return 0;
+    return 1;
+}
+
+static void compare_pack(const NickArchive *a, const NickArchive *b, const MMPrivateArchiveProfile *profile,
+                         const char *name, MMNickComparison *result)
+{
+    const MMU32 flags = MM_CHUNK_LONER | MM_CHUNK_FOREST;
+    const MMChunkTitleIO codec = mm_native_archive_title_codec(profile);
+    MMU32 i = 0, j = 0;
+    while (i < a->count || j < b->count)
+    {
+        const NickChunk *left = i < a->count ? &a->chunks[i] : NULL;
+        const NickChunk *right = j < b->count ? &b->chunks[j] : NULL;
+        int order = !left ? 1 : (!right ? -1 : compare_chunks(left, right));
+        int other = order != 0, image = 0;
+        const NickChunk *key = order <= 0 ? left : right;
+        if (!order)
+        {
+            MMMovieTitle left_title, right_title;
+            read_title(a, left, &codec, profile->unit, &left_title);
+            read_title(b, right, &codec, profile->unit, &right_title);
+            other = (left->flags & flags) != (right->flags & flags) || left_title.count != right_title.count ||
+                    memcmp(left_title.text, right_title.text, left_title.count) != 0 || !same_links(a, left, b, right);
+            if (left->length != right->length ||
+                (left->length && memcmp(left->bytes, right->bytes, left->length) != 0))
+            {
+                image = image_type(left->type);
+                other |= !image;
+            }
+        }
+        if ((other || image) && !result->first_archive)
+        {
+            result->first_archive = name;
+            result->first_type = key->type;
+            result->first_number = key->number;
+        }
+        result->other += other;
+        result->images += image;
+        ++result->chunks;
+        i += order <= 0;
+        j += order >= 0;
+    }
+}
+
+int mm_nick_compare(const MMNickReconstructionHost *host, const MMPrivateArchiveProfile *profile,
+                    MMNickComparison *result, MMNickReconstructionError *error)
+{
+    unsigned i;
+    memset(result, 0, sizeof(*result));
+    memset(error, 0, sizeof(*error));
+    if (profile->unit != 1)
+        return describe_error(error, "Invalid expansion archive profile");
+    for (i = 0; i < MM_NICK_ARCHIVE_COUNT; ++i)
+    {
+        NickArchive left, right;
+        const char *name = mm_nick_archives[i].expansion;
+        int ok = read_pack_archive(&left, host, profile, i, error);
+        if (ok)
+        {
+            ok = read_archive(&right, host, profile, MM_NICK_REFERENCE_PATH, name, error);
+            if (ok)
+                compare_pack(&left, &right, profile, name, result);
+            close_archive(&right);
+        }
+        close_archive(&left);
+        if (!ok)
+            return 0;
+        ++result->archives;
+    }
+    return 1;
+}
+
+static int write_word(MMNickWriteState write, void *context, MMU32 value)
+{
+    unsigned char bytes[4];
+    unsigned i;
+    for (i = 0; i < 4; ++i)
+        bytes[i] = (unsigned char)(value >> (8 * i));
+    return write(context, bytes, sizeof(bytes));
+}
+
+static int write_pack_state(const NickArchive *archive, const MMPrivateArchiveProfile *profile,
+                            MMNickWriteState write, void *context)
+{
+    const MMChunkTitleIO codec = mm_native_archive_title_codec(profile);
+    MMU32 i, j;
+    if (!write_word(write, context, archive->count))
+        return 0;
+    for (i = 0; i < archive->count; ++i)
+    {
+        const NickChunk *chunk = &archive->chunks[i];
+        MMMovieTitle label;
+        MMU32 flags = (chunk->flags & MM_CHUNK_LONER ? 1U : 0U) | (chunk->flags & MM_CHUNK_FOREST ? 2U : 0U);
+        MMU32 length = image_type(chunk->type) ? 0 : chunk->length;
+        read_title(archive, chunk, &codec, profile->unit, &label);
+        if (!write_word(write, context, chunk->type) || !write_word(write, context, chunk->number) ||
+            !write_word(write, context, flags) || !write_word(write, context, label.count) ||
+            (label.count && !write(context, label.text, label.count)) || !write_word(write, context, chunk->child_count))
+            return 0;
+        for (j = 0; j < chunk->child_count; ++j)
+        {
+            MMChunkChild child;
+            if (mm_chunk_child_at(&archive->access, chunk->position, j, &child) != MM_CHUNK_OK ||
+                !write_word(write, context, child.slot) || !write_word(write, context, child.type) ||
+                !write_word(write, context, child.number))
+                return 0;
+        }
+        if (!write_word(write, context, length) || (length && !write(context, chunk->bytes, length)))
+            return 0;
+    }
+    return 1;
+}
+
+int mm_nick_write_state(const MMNickReconstructionHost *host, const MMPrivateArchiveProfile *profile,
+                        MMNickWriteState write, void *context, MMNickReconstructionError *error)
+{
+    unsigned i;
+    memset(error, 0, sizeof(*error));
+    if (profile->unit != 1)
+        return describe_error(error, "Invalid expansion archive profile");
+    if (!write(context, "NICKSTATE1", 10))
+        return describe_error(error, "Cannot write canonical non-image state");
+    for (i = 0; i < MM_NICK_ARCHIVE_COUNT; ++i)
+    {
+        NickArchive archive;
+        int ok = read_pack_archive(&archive, host, profile, i, error);
+        if (ok && !write_pack_state(&archive, profile, write, context))
+            ok = describe_error(error, "Cannot write canonical non-image state");
+        close_archive(&archive);
+        if (!ok)
+            return 0;
+    }
     return 1;
 }

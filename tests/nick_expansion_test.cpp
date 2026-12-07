@@ -311,6 +311,16 @@ void Fixtures(const fs::path &root)
     Check(
         MM::CompareNickExpansion((root / "restored").string(), (root / "reference").string(), comparison, error));
     Check(comparison.otherDifferences == 0 && comparison.imageDifferences == 0);
+    auto extraKeys = Name(root / "restored/NICKACTOR.3TH");
+    file = ChunkyFile::PcflOpen(&extraKeys, fcflWriteEnable);
+    Check(file != nullptr);
+    Put(file, 'AAAA', 2, {1});
+    Put(file, 'ZZZZ', 3, {1});
+    Check(file->FSave(kctgSoc));
+    ReleasePpo(&file);
+    Check(MM::CompareNickExpansion((root / "reference").string(), (root / "restored").string(), comparison, error));
+    Check(comparison.otherDifferences == 2 && comparison.imageDifferences == 0 &&
+          comparison.firstDifference == "NICKACTOR.3TH:1094795585:2");
     Check(!MM::ConvertNickExpansion((root / "disc").string(), (root / "base.chk").string(),
                                          (root / "baseline").string(), stats, error));
     const auto collisionDisc = root / "collision-disc";

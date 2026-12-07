@@ -37812,3 +37812,32 @@ per host, eight Marcus frame and presentation sequences, and 144 retail
 verdicts. Both audible Marcus PCM captures matched after trimming edge
 silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 Nickelodeon fixups and archive verification (7 December 2026)
+
+The native C archive services now apply fixups, export decoded images and
+canonical non-image data, and compare archive keys and contents. The fixture
+exercises comparison when the reference and rebuilt archive have different
+keys, including the first-difference identity.
+
+The x64 and x86 converters matched all 1,015 exported images, the `NICKSTATE1`
+bytes, the comparison report, and the ten corrected archives against the
+preceding converter. Unmatched and oversized image fixups matched its error
+messages and output behavior. The Windows wide-path build produced the same
+ten corrected archives. All six VMM exports reproduced their scene ranges and
+first-frame images.
+
+A standalone C caller exported and reapplied all 1,015 images, reproduced the
+canonical bytes and final archive hashes, and compared 11,082 chunks with zero
+differences. Studio's ISO staging matched all 11,082 decoded chunks, and its six
+expansion management checks passed. All ten selected x64 runtime checks and
+31 C89 syntax checks passed, along with the x86 native archive and expansion
+syntax checks. The updated C source compiled in strict C89 mode on Windows x86,
+Windows x64, and Linux x64. Marcus rebuilt and relaunched.
+
+Suite `20261207T231936Z-72ca4d75` completed all 48 runs. Compared with
+`20261207T230726Z-da517373`, both rebuilt hosts reproduced all 251 seek images
+per host, eight Marcus frame and presentation sequences, and 144 retail
+verdicts. Both audible Marcus PCM captures matched after trimming edge
+silence. The suite retained 45 different and 40 inconclusive component
+comparisons.
