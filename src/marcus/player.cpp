@@ -43,7 +43,8 @@
 #include "scene_render_snapshot.h"
 #include "timing_analysis.h"
 #include "scene_edit.h"
-#include "sound_edit.h"
+#include "sound_catalog.h"
+#include "sound_edit_core.h"
 #include "caption_edit.h"
 #include "caption_playback.h"
 #include "live_document.h"
@@ -1973,6 +1974,16 @@ struct SceneEditHost
     }
 };
 
+bool CheckSoundCatalogue(int status, MM::Error &error)
+{
+    if (status == MARCUS_SOUND_CATALOG_MEMORY)
+        throw std::bad_alloc();
+    if (status == MARCUS_SOUND_CATALOG_OK)
+        return true;
+    error.message = "Cannot open the built-in sound library (snds.3cn). Check the content directory.";
+    return false;
+}
+
 struct SoundPreviewHost
 {
     MarcusPlayer &movie;
@@ -1994,12 +2005,7 @@ struct SoundPreviewHost
     MarcusSoundPreviewHost Services()
     {
         return {this,
-            [](void *p) {
-                return Run(p, [](auto &h) -> int {
-                    MarcusLoadSoundCatalog(h.movie.soundAssets, h.movie.timingContent.c_str());
-                    return true;
-                });
-            },
+            movie.timingContent.c_str(),
             [](void *p) { return Run(p, [](auto &h) -> int { return EnsureRetailContent(h.movie, h.error); }); },
             [](void *p, void **file) {
                 return Run(p, [&](auto &h) {
@@ -2023,6 +2029,10 @@ struct SoundPreviewHost
     {
         if (failure)
             std::rethrow_exception(failure);
+        if (status == MARCUS_SOUND_PREVIEW_CATALOG_MEMORY)
+            return CheckSoundCatalogue(MARCUS_SOUND_CATALOG_MEMORY, error);
+        if (status == MARCUS_SOUND_PREVIEW_CATALOG_OPEN)
+            return CheckSoundCatalogue(MARCUS_SOUND_CATALOG_OPEN, error);
         if (status == MARCUS_SOUND_PREVIEW_ASSET)
             error.message = "Choose a built-in sound from the library.";
         if (status == MARCUS_SOUND_PREVIEW_SOURCE)
@@ -2038,13 +2048,7 @@ bool SoundChange(MarcusPlayer &player, const MarcusSoundChange &change, MM::Erro
     const MarcusSoundEditLive live{player.sceneInfo.Data(), player.sceneInfo.size(), player.Selected(),
         &player.soundSheet, player.preview.SeekSchedule(), player.edits->sounds.get(), player.edits->scenes.get(),
         &player.sourceIds, player.retail_source};
-    const MarcusSceneSoundFiles files{archive.Files(),
-        [](void *p) {
-            return SceneArchiveEditHost::Run(p, [](auto &h) {
-                h.sourcePath = (std::filesystem::u8path(h.movie.timingContent) / "snds.3cn").u8string();
-                return h.sourcePath.c_str();
-            });
-        }};
+    const MarcusSceneSoundFiles files{archive.Files(), player.soundAssets.library};
     const MarcusSoundEditHost host{&track,
         [](void *p, MMU32 scene, const MMMovieSoundArchiveEdit *edit, const MMMovieTimingCue *cue, size_t occurrence,
            MMPreviewActorSoundDraft *draft, void **file) {
@@ -3468,9 +3472,10 @@ extern "C"
     }
     int marcus_sound_asset_count(MarcusPlayer *player)
     {
-        return Guard(player, [&](MM::Error &) {
-            MarcusLoadSoundCatalog(player->soundAssets, player->timingContent.c_str());
-            return true;
+        return Guard(player, [&](MM::Error &error) {
+            const auto profile = MarcusArchiveProfile();
+            return CheckSoundCatalogue(marcus_sound_catalog_load(&player->soundAssets, player->timingContent.c_str(), &profile),
+                                       error);
         }) ? player->soundAssets.count : -1;
     }
     int marcus_sound_asset(const MarcusPlayer *player, int index, MarcusSoundAsset *out)
@@ -3483,7 +3488,10 @@ extern "C"
     {
         int result = -1;
         Guard(player, [&](MM::Error &error) {
-            MarcusLoadSoundCatalog(player->soundAssets, player->timingContent.c_str());
+            const auto profile = MarcusArchiveProfile();
+            if (!CheckSoundCatalogue(marcus_sound_catalog_load(&player->soundAssets, player->timingContent.c_str(), &profile),
+                                     error))
+                return false;
             const auto asset = marcus_sound_catalog_asset(&player->soundAssets, index);
             return asset && SoundChange(*player, {options, nullptr, asset, -1, 0}, error, &result);
         });

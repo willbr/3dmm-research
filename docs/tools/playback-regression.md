@@ -36808,3 +36808,25 @@ Marcus rebuilt and relaunched. The format checks reproduced all 22 native
 movies and the UTF-8 preview archive byte for byte. Three Marcus VMM
 exports matched after mapping generated names and chunk numbers. SDL's
 V3dmm workflow passed all nine checks and reproduced six VMM bundles.
+
+## C89 Marcus built-in sound catalogue loading (7 December 2026)
+
+A headless probe matched the names, styles and order of all 711 retail
+sounds. It loaded a waveform on demand, auditioned the first sound and
+reopened a byte-identical movie containing that sound. The missing-library
+diagnostic matched. A C probe checked cache reuse, preservation after a
+failed reload, directory separator handling and cache teardown.
+
+Suite `20261207T150331Z-e276390f` completed all 48 runs. All eight Marcus
+playback traces matched the preceding authored frame and presentation state
+sequences. All 251 Marcus seek canvases and 144 retail comparison verdicts
+matched. Both ports retained their existing mixed PCM differences from
+retail on the edited sound fixture.
+
+All 56 selected checks passed after an isolated retry of the C Preview
+check. The SDL V3dmm workflow also passed on an isolated retry and reproduced
+all six bundles byte for byte. The catalogue and editor sources compiled in
+strict C89 for Windows x86, Windows x64 and Linux x64. Marcus rebuilt and
+relaunched. The format checks reproduced 22 native movies and the UTF-8
+preview archive byte for byte. Three Marcus VMM exports matched after
+mapping generated names and chunk numbers.

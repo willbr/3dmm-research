@@ -232,15 +232,19 @@ static MMPreviewCue preview_cue(MMI32 source, MMU32 number, int style, long volu
     return cue;
 }
 
-int marcus_sound_asset_cue(const MarcusSoundCatalog *catalog, int index, long volume, const MMI32 *retail_source,
+int marcus_sound_asset_cue(MarcusSoundCatalog *catalog, int index, long volume, const MMI32 *retail_source,
                            MMPreviewCue *cue, const MarcusSoundPreviewHost *host)
 {
     const MarcusSoundAsset *asset;
     MMU32 number;
     int style;
+    int status;
 
-    if (!preview_volume_valid(volume) || !host->load_catalogue(host->context))
+    if (!preview_volume_valid(volume))
         return MARCUS_SOUND_PREVIEW_FAILED;
+    status = marcus_sound_catalog_load(catalog, host->directory, host->profile);
+    if (status != MARCUS_SOUND_CATALOG_OK)
+        return status == MARCUS_SOUND_CATALOG_MEMORY ? MARCUS_SOUND_PREVIEW_CATALOG_MEMORY : MARCUS_SOUND_PREVIEW_CATALOG_OPEN;
     asset = marcus_sound_catalog_asset(catalog, index);
     if (!asset)
         return MARCUS_SOUND_PREVIEW_ASSET;
@@ -252,7 +256,7 @@ int marcus_sound_asset_cue(const MarcusSoundCatalog *catalog, int index, long vo
     return MARCUS_SOUND_PREVIEW_OK;
 }
 
-int marcus_sound_preview_asset(const MarcusSoundCatalog *catalog, int index, long volume, const MMI32 *retail_source,
+int marcus_sound_preview_asset(MarcusSoundCatalog *catalog, int index, long volume, const MMI32 *retail_source,
                                 const MarcusSoundPreviewHost *host)
 {
     MMPreviewCue cue;
@@ -479,7 +483,7 @@ static const char *write_scene_sound(const MarcusSceneArchiveSource *source, con
     }
     if (!error && change->asset)
     {
-        const char *path = host->library_path(files->context);
+        const char *path = host->library_path;
         MMPrivateArchive *library = path ? mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, files->profile) : NULL;
         if (!library || !mm_private_archive_copy(library, file, MM_SOUND_TYPE, change->asset->chunk, 0, &added))
             error = "Cannot copy the selected built-in sound.";

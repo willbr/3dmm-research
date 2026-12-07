@@ -3986,8 +3986,13 @@ Scene imports and sound-file audition now share C89 filename, native title
 and extension handling. The filename code uses the native path service and
 preserves the legacy counted title. C also prepares the temporary audition
 archive before mounting it for playback.
-Next, move the remaining built-in sound library loading into C89 and retire
-the Marcus sound edit C++ adapter.
+The built-in sound catalogue now resolves and opens the retail library in
+C89. It owns the cache key and publishes the resolved path with the rows.
+Listing, audition and waveform inspection use the same loader, and scene
+edits embed sounds from the library that supplied the selected rows. The
+remaining sound edit C++ adapter has been removed.
+Next, move the prop, actor, background and font catalogue path construction
+and loading into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -3,7 +3,6 @@
 
 #include "player.h"
 #include "mm/private_archive.h"
-#include "mm/text.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -12,19 +11,17 @@ extern "C" {
 typedef struct MarcusSoundCatalog
 {
     MarcusSoundAsset *rows;
-    char *directory;
+    char *directory, *library;
     int count;
 } MarcusSoundCatalog;
 
 void marcus_sound_catalog_clear(MarcusSoundCatalog *);
-int marcus_sound_catalog_matches(const MarcusSoundCatalog *, const char *directory);
 const MarcusSoundAsset *marcus_sound_catalog_asset(const MarcusSoundCatalog *, int index);
 
-/* Start with a zeroed catalog. Loading only publishes after the entire read
- * and sort succeed. An empty catalog is eligible for reload. */
+/* Start with a zeroed catalog. Reuse a populated catalog for the same
+ * directory. Publish the library path and rows together after a full read. */
 enum { MARCUS_SOUND_CATALOG_OK, MARCUS_SOUND_CATALOG_OPEN, MARCUS_SOUND_CATALOG_MEMORY };
-int marcus_sound_catalog_load(MarcusSoundCatalog *, const char *directory, const char *path,
-                              const MMPrivateArchiveProfile *, const MMTextHost *);
+int marcus_sound_catalog_load(MarcusSoundCatalog *, const char *directory, const MMPrivateArchiveProfile *);
 
 #ifdef __cplusplus
 }

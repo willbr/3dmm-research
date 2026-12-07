@@ -43,7 +43,7 @@ struct MMPreviewActorSoundDraft;
 typedef struct MarcusSceneSoundFiles
 {
     MarcusSceneArchiveFiles archive;
-    const char *(*library_path)(void *);
+    const char *library_path;
 } MarcusSceneSoundFiles;
 
 typedef struct MarcusSoundEditHost
@@ -65,7 +65,7 @@ struct MarcusSoundCatalog;
 typedef struct MarcusSoundPreviewHost
 {
     void *context;
-    int (*load_catalogue)(void *);
+    const char *directory;
     int (*mount_retail)(void *);
     const char *(*stage_file)(void *, void **file);
     const MMPrivateArchiveProfile *profile;
@@ -76,14 +76,15 @@ typedef struct MarcusSoundPreviewHost
 enum
 {
     MARCUS_SOUND_PREVIEW_FAILED, MARCUS_SOUND_PREVIEW_OK,
-    MARCUS_SOUND_PREVIEW_ASSET, MARCUS_SOUND_PREVIEW_SOURCE
+    MARCUS_SOUND_PREVIEW_ASSET, MARCUS_SOUND_PREVIEW_SOURCE,
+    MARCUS_SOUND_PREVIEW_CATALOG_OPEN, MARCUS_SOUND_PREVIEW_CATALOG_MEMORY
 };
 
 /* Read the retail source ID after mounting. The host owns the prepared
  * file through the call and the mounted source retains it for playback. */
-int marcus_sound_asset_cue(const struct MarcusSoundCatalog *, int index, long volume, const MMI32 *retail_source,
+int marcus_sound_asset_cue(struct MarcusSoundCatalog *, int index, long volume, const MMI32 *retail_source,
                            struct MMPreviewCue *, const MarcusSoundPreviewHost *);
-int marcus_sound_preview_asset(const struct MarcusSoundCatalog *, int index, long volume, const MMI32 *retail_source,
+int marcus_sound_preview_asset(struct MarcusSoundCatalog *, int index, long volume, const MMI32 *retail_source,
                                 const MarcusSoundPreviewHost *);
 int marcus_sound_preview_row(const MarcusSoundSheet *, int index, long volume, const MarcusSoundPreviewHost *);
 int marcus_sound_preview_file(const char *path, int style, long volume, struct MMMovieSourceIds *, MMI32 retail_source,

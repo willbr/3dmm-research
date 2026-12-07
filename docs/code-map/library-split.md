@@ -2906,6 +2906,10 @@ Scene sound import and file audition share the C89 filename and native
 title preparation. The importer uses the native filename rules for the
 stored title and the original path's extension for MIDI classification.
 Audition opens and saves its temporary archive in C before mounting it.
+The built-in sound catalogue resolves the library, caches it by content
+directory and publishes its UTF-8 path with the decoded rows. Listing,
+waveform inspection and audition can load the catalogue directly. Scene
+edits reuse its path to embed selected sounds.
 
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads

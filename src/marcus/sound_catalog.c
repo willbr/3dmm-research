@@ -1,5 +1,7 @@
 #include "sound_catalog.h"
 #include "archive_file.h"
+#include "mm/native_files.h"
+#include "mm/native_text.h"
 #include "mm/sound_resource.h"
 #include <SDL3/SDL.h>
 #include <limits.h>
@@ -63,14 +65,8 @@ void marcus_sound_catalog_clear(MarcusSoundCatalog *catalog)
 {
     SDL_free(catalog->rows);
     SDL_free(catalog->directory);
-    catalog->rows = NULL;
-    catalog->directory = NULL;
-    catalog->count = 0;
-}
-
-int marcus_sound_catalog_matches(const MarcusSoundCatalog *catalog, const char *directory)
-{
-    return catalog->count && strcmp(catalog->directory, directory) == 0;
+    SDL_free(catalog->library);
+    memset(catalog, 0, sizeof(*catalog));
 }
 
 const MarcusSoundAsset *marcus_sound_catalog_asset(const MarcusSoundCatalog *catalog, int index)
@@ -78,16 +74,43 @@ const MarcusSoundAsset *marcus_sound_catalog_asset(const MarcusSoundCatalog *cat
     return index >= 0 && index < catalog->count ? catalog->rows + index : NULL;
 }
 
-int marcus_sound_catalog_load(MarcusSoundCatalog *catalog, const char *directory, const char *path,
-                              const MMPrivateArchiveProfile *profile, const MMTextHost *text)
+static char *library_path(const char *directory)
+{
+    const size_t length = strlen(directory);
+    char separator[2] = {0};
+    char *path;
+    int join = length && !mm_native_is_separator((MMNativePathChar)directory[length - 1]);
+#ifdef _WIN32
+    /* A bare drive refers to that drive's current directory. */
+    if (length == 2 && directory[1] == ':' &&
+        ((directory[0] >= 'A' && directory[0] <= 'Z') || (directory[0] >= 'a' && directory[0] <= 'z')))
+        join = 0;
+#endif
+    if (join)
+        separator[0] = (char)mm_native_separator();
+    return SDL_asprintf(&path, "%s%ssnds.3cn", directory, separator) >= 0 ? path : NULL;
+}
+
+int marcus_sound_catalog_load(MarcusSoundCatalog *catalog, const char *directory, const MMPrivateArchiveProfile *profile)
 {
     MarcusSoundCatalog next = {0};
     MMNativeArchiveInput archive = {0};
     int status;
-    status = marcus_archive_input_open_profile(&archive, path, profile);
+
+    if (!directory)
+        return MARCUS_SOUND_CATALOG_OPEN;
+    if (catalog->count && strcmp(catalog->directory, directory) == 0)
+        return MARCUS_SOUND_CATALOG_OK;
+    next.library = library_path(directory);
+    if (!next.library)
+        return MARCUS_SOUND_CATALOG_MEMORY;
+    status = marcus_archive_input_open_profile(&archive, next.library, profile);
     if (status != MM_ARCHIVE_READ_OK)
+    {
+        marcus_sound_catalog_clear(&next);
         return status == MM_ARCHIVE_MEMORY ? MARCUS_SOUND_CATALOG_MEMORY : MARCUS_SOUND_CATALOG_OPEN;
-    status = read_assets(&next, archive.reader, profile, text);
+    }
+    status = read_assets(&next, archive.reader, profile, mm_native_text_host());
     mm_native_archive_input_close(&archive);
     if (status == MARCUS_SOUND_CATALOG_OK && !(next.directory = SDL_strdup(directory)))
         status = MARCUS_SOUND_CATALOG_MEMORY;
