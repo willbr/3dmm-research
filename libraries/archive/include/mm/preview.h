@@ -335,6 +335,7 @@ class Preview
     static bool CheckCameraSelection(int status, Error &);
     static bool CheckCameraProjection(int status, Error &);
     static bool CheckRenderResult(int status, bool background, Error &);
+    static bool CheckSceneThumbnailResult(int status, Error &);
     // resourcesPath supplies TMAP/0 shading and GLCR/0 palette from 3dmovie.chk.
     // Failed Open retains the previous session.
     bool Open(const std::string &archivePath, const std::string &resourcesPath, Error &error);

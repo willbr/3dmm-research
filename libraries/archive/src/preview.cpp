@@ -1272,7 +1272,16 @@ try
             result.height = height;
             return result.rgba.data();
         });
-    switch (result)
+    return CheckSceneThumbnailResult(result, error);
+}
+catch (const std::bad_alloc &)
+{
+    image = {};
+    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for the saved scene thumbnail.");
+}
+bool Preview::CheckSceneThumbnailResult(int status, Error &error)
+{
+    switch (status)
     {
     case MM_SCENE_THUMBNAIL_OK:
         return true;
@@ -1287,11 +1296,6 @@ try
     default:
         return Fail(error, ErrorCode::decode_failed, "Cannot decode the saved scene thumbnail.");
     }
-}
-catch (const std::bad_alloc &)
-{
-    image = {};
-    return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for the saved scene thumbnail.");
 }
 bool Preview::AddContent(std::int32_t sourceId, const std::string &path, Error &error, bool *added)
 try

@@ -1,6 +1,7 @@
 #ifndef MARCUS_RENDER_PLAN_H
 #define MARCUS_RENDER_PLAN_H
 #include "player.h"
+#include "storyboard_edit_data.h"
 #include "mm/collections.h"
 
 #ifdef __cplusplus
@@ -80,6 +81,30 @@ typedef struct MarcusCameraThumbnailStatus
 
 int marcus_render_camera_thumbnail(const MarcusCameraThumbnail *, unsigned long camera, MarcusImage *,
                                    MarcusCameraThumbnailStatus *);
+int marcus_render_scene_thumbnail(const struct MMPreviewSession *, MMU32 type, MMU32 number,
+                                  struct MMPreviewOwnedFrame *, MarcusImage *, void (*begin)(void));
+
+typedef struct MarcusBoardPaintCache
+{
+    unsigned palette[256], colours[MARCUS_BOARD_COLOUR_LIMIT];
+    MarcusBoardInk inks[MARCUS_BOARD_COLOUR_LIMIT];
+    int count;
+} MarcusBoardPaintCache;
+
+int marcus_board_preview_palette(const struct MMPreviewSession *, unsigned palette[256]);
+int marcus_board_preview_paint(const struct MMPreviewSession *, const MarcusBoardEditValues *, MarcusBoardPaintCache *);
+
+typedef struct MarcusStoryboardPreview
+{
+    struct MMPreviewSession *session;
+    struct MMPreviewOwnedFrame *frame;
+    MarcusBoardPaintCache *paint;
+    const struct MMPreviewFrameActorDiagnostics *diagnostics;
+} MarcusStoryboardPreview;
+
+/* On success image borrows RGBA from frame. Depth is in the same owned frame. */
+int marcus_render_storyboard(const MarcusStoryboardPreview *, const MarcusBoardWire *, unsigned long camera,
+                             const MarcusBoardPose *inspection, MarcusImage *, int *render_status);
 
 typedef struct MarcusFramePickGeometry
 {

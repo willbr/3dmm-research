@@ -124,10 +124,10 @@ float MarcusBoardGridFade::Opacity(double x, double y) const
 }
 
 std::vector<std::array<double, 4>> MarcusBoardVisibleGridLines(const MarcusBoardAngle &angle,
-    const std::vector<float> &depth, int width, int height)
+    const float *depth, size_t count, int width, int height)
 {
     const auto lines = MarcusBoardGridLines(angle);
-    if (width <= 0 || height <= 0 || depth.size() != size_t(width) * height) return lines;
+    if (!depth || width <= 0 || height <= 0 || count != size_t(width) * height) return lines;
     std::vector<std::array<double, 4>> visible;
     const auto projection = MarcusBoardProjection(angle);
     for (const auto &line : lines)

@@ -371,6 +371,12 @@ int mm_preview_owned_frame_reduce(MMPreviewOwnedFrame *, MMU32 width, MMU32 heig
 /* Replaces the current frame. On render failure the frame is empty. */
 int mm_preview_frame_render_owned(struct MMPreviewSession *, const MMPreviewView *, MMPreviewOwnedFrame *,
                                   int include_indices, const MMPreviewFrameHost *);
+int mm_preview_frame_render_owned_lights(struct MMPreviewSession *, const MMPreviewView *, MMPreviewOwnedFrame *,
+                                         const MMPreviewFrameLights *, const MMPreviewFrameHost *);
+/* Read a saved scene thumbnail as RGBA. Missing or virtual scenes can
+ * succeed with an empty frame. Returns an MM_SCENE_THUMBNAIL status. */
+int mm_preview_frame_scene_thumbnail(const struct MMPreviewSession *, MMU32 type, MMU32 number,
+                                     MMPreviewOwnedFrame *, void (*begin)(void));
 int mm_preview_frame_present_movie(struct MMPreviewSession *, MMPreviewImage *, const unsigned char *indices);
 /* Composite the active caption scene, including an optional editor draft.
  * NULL fonts use the session's binding. Returns a caption layout status. */

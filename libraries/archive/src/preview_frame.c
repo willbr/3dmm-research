@@ -2133,8 +2133,8 @@ static unsigned char *owned_indices(void *context, MMU32 width, MMU32 height)
     return frame->indices;
 }
 
-int mm_preview_frame_render_owned(MMPreviewSession *session, const MMPreviewView *view, MMPreviewOwnedFrame *frame,
-                                  int include_indices, const MMPreviewFrameHost *host)
+static int render_owned(MMPreviewSession *session, const MMPreviewView *view, MMPreviewOwnedFrame *frame,
+                        int include_indices, const MMPreviewFrameLights *lights, const MMPreviewFrameHost *host)
 {
     MMPreviewFrameOptions options = {0};
     MMPreviewFrameOutput output = {0};
@@ -2142,6 +2142,7 @@ int mm_preview_frame_render_owned(MMPreviewSession *session, const MMPreviewView
     int status;
     mm_preview_owned_frame_clear(frame);
     options.only_object = -1;
+    options.lights = lights;
     output.host = host;
     output.context = frame;
     output.pixels = owned_pixels;
@@ -2153,6 +2154,31 @@ int mm_preview_frame_render_owned(MMPreviewSession *session, const MMPreviewView
     else
         mm_preview_owned_frame_clear(frame);
     return status;
+}
+
+int mm_preview_frame_render_owned(MMPreviewSession *session, const MMPreviewView *view, MMPreviewOwnedFrame *frame,
+                                  int include_indices, const MMPreviewFrameHost *host)
+{
+    return render_owned(session, view, frame, include_indices, NULL, host);
+}
+
+int mm_preview_frame_render_owned_lights(MMPreviewSession *session, const MMPreviewView *view, MMPreviewOwnedFrame *frame,
+                                         const MMPreviewFrameLights *lights, const MMPreviewFrameHost *host)
+{
+    return render_owned(session, view, frame, 0, lights, host);
+}
+
+static unsigned char *thumbnail_pixels(void *context, MMU32 width, MMU32 height)
+{
+    MMPreviewOwnedFrame *frame = context;
+    return mm_preview_owned_frame_allocate(frame, width, height, 0) ? frame->image.rgba : NULL;
+}
+
+int mm_preview_frame_scene_thumbnail(const MMPreviewSession *session, MMU32 type, MMU32 number,
+                                     MMPreviewOwnedFrame *frame, void (*begin)(void))
+{
+    mm_preview_owned_frame_clear(frame);
+    return mm_preview_session_thumbnail(session, type, number, begin, frame, thumbnail_pixels);
 }
 
 int mm_preview_frame_actor_bounds(const MMPreviewSession *session, MMI32 object, MMPreviewFrameBounds *bounds)

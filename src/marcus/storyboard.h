@@ -80,8 +80,9 @@ bool MarcusGetStoryboard(MarcusPlayer *player, MarcusStoryboard &board);
 const MarcusBoardWire *MarcusGetStoryboardView(const MarcusPlayer *player);
 bool MarcusRenderStoryboard(MarcusPlayer *player, const MarcusStoryboard &board, unsigned long camera, MarcusImage &image,
     std::vector<float> *depth = nullptr, const MarcusBoardAngle *inspection = nullptr);
+// The image and optional depth borrow the player's storyboard frame.
 bool MarcusRenderStoryboardView(MarcusPlayer *player, const MarcusBoardWire &board, unsigned long camera, MarcusImage &image,
-    std::vector<float> *depth, const MarcusBoardPose *inspection);
+    const float **depth, const MarcusBoardPose *inspection);
 bool MarcusApplyStoryboard(MarcusPlayer *player, const MarcusStoryboard &board, bool newScene,
     unsigned long camera, const char *resources, const char *content);
 bool MarcusApplyStoryboardView(MarcusPlayer *player, const MarcusBoardWire &board, bool newScene,

@@ -67,7 +67,6 @@
 #include <tuple>
 #include <exception>
 #include <stdexcept>
-#include <cmath>
 
 static bool CheckAssetCatalogue(int status, MM::Error &);
 
@@ -192,7 +191,8 @@ struct MarcusPlayer : MarcusMovieState
     MarcusRenderOptions renderOptions = {};
     MarcusPreviewFrame frame;
     MarcusPreviewFrame cameraThumbnail;
-    MM::PreviewImage thumbnail;
+    MarcusPreviewFrame sceneThumbnail;
+    MarcusPreviewFrame storyboardFrame;
     MM::PreviewImage costumeImage;
     MM::PreviewBounds actionPreviewBounds;
     std::tuple<unsigned long, int, std::int32_t, int, int> actionPreviewKey{};
@@ -289,10 +289,7 @@ struct MarcusPlayer : MarcusMovieState
     std::shared_ptr<MarcusMovieFile> timingInput;
     std::string timingResources, timingContent;
     int timingFailed = 0;
-    MarcusBoardPalette paintPalette = {};
-    MarcusBoardInks paintInks = {};
-    MarcusBoardPaintColours paintTargets;
-    bool paintReady = false;
+    MarcusBoardPaintCache boardPaint{};
     // Cancel/join before releasing movie/content leases and the live preview.
     std::unique_ptr<MarcusTimingJob> timingJob;
     void ResetTimingJob()
@@ -1396,7 +1393,7 @@ struct MovieOpening
             },
             [](void *p) noexcept { marcus_reset_sound_mix(&static_cast<MovieOpening *>(p)->live); },
             &live.preview.NativeSession(), &live.waveforms, &live.placementDrafts, &live.frame, &live.cameraThumbnail,
-            &live.undo.stack, MarcusPlayer::UndoHistory::Release};
+            &live.sceneThumbnail, &live.storyboardFrame, &live.undo.stack, MarcusPlayer::UndoHistory::Release};
         marcus_movie_open_publish(mode, &current, &replacement, &host);
     }
 };
@@ -2125,74 +2122,50 @@ bool MarcusApplyStoryboardView(MarcusPlayer *player, const MarcusBoardWire &wire
         return host.Result(marcus_scene_apply_board(&request, &wire, newScene, camera, resources, content, &services));
     });
 }
-namespace
-{
-bool PrepareBoardPaint(MarcusPlayer *player, const unsigned *targets, size_t count)
-{
-    MarcusBoardPalette palette;
-    if (!MarcusGetStoryboardPalette(player, palette)) return false;
-    const bool reuse = player->paintReady && palette == player->paintPalette;
-    player->paintInks.resize(count);
-    for (size_t i = 0; i < count; ++i)
-        if (!reuse || i >= player->paintTargets.size() || targets[i] != player->paintTargets[i])
-            player->paintInks[i] = MarcusBoardMatchColour(palette, targets[i]);
-    player->paintPalette = palette; player->paintTargets.assign(targets, targets + count); player->paintReady = true;
-    return true;
-}
-}
 bool MarcusRenderStoryboard(MarcusPlayer *player, const MarcusStoryboard &board, unsigned long camera, MarcusImage &image,
     std::vector<float> *depth, const MarcusBoardAngle *inspection)
 {
     MarcusBoardWire wire{};
     if (!MarcusBoardView(board, wire)) return false;
     const auto pose = inspection ? MarcusBoardPoseOf(*inspection) : MarcusBoardPose{};
-    return MarcusRenderStoryboardView(player, wire, camera, image, depth, inspection ? &pose : nullptr);
+    const float *plane = nullptr;
+    if (!MarcusRenderStoryboardView(player, wire, camera, image, depth ? &plane : nullptr, inspection ? &pose : nullptr))
+        return false;
+    if (!depth) return true;
+    return Guard(player, [&](MM::Error &) {
+        if (plane) depth->assign(plane, plane + MARCUS_BOARD_PIXELS);
+        else depth->clear();
+        return true;
+    });
 }
 bool MarcusRenderStoryboardView(MarcusPlayer *player, const MarcusBoardWire &board, unsigned long camera, MarcusImage &image,
-    std::vector<float> *depth, const MarcusBoardPose *inspection)
+    const float **depth, const MarcusBoardPose *inspection)
 {
     return Guard(player, [&](MM::Error &error) {
-        const auto &values = board.values;
-        if (player->Selected() < 0 || !marcus_board_wire_size(&board) || camera >= static_cast<unsigned>(values.angle_count)) return false;
-        const auto &a = inspection ? *inspection : values.angles[camera];
-        if (!PrepareBoardPaint(player, values.colours, values.colour_count)) return false;
-        MM::PreviewView view;
-        view.width = MarcusBoardWidth; view.height = MarcusBoardHeight;
-        view.authoredCamera = false; view.freeCamera = true; view.includeDepth = true;
-        view.cameraX = a.camera.x; view.cameraY = a.camera.y; view.cameraZ = a.camera.z;
-        view.yaw = a.camera.yaw; view.pitch = a.camera.pitch; view.roll = a.roll; view.verticalFov = a.fov; view.nearClip = a.near_clip;
-        if (!player->preview.RenderWithLightValues(view, values.lights, values.light_count, player->thumbnail, error))
+        const MarcusStoryboardPreview request{&player->preview.NativeSession(), &player->storyboardFrame,
+            &player->boardPaint, &MM::Preview::ActorDiagnostics()};
+        int status;
+        if (!marcus_render_storyboard(&request, &board, camera, inspection, &image, &status))
+        {
+            MM::Preview::CheckRenderResult(status, player->FrameStatus().background, error);
             return false;
-        auto &rendered = player->thumbnail;
-        const auto pixels = board.pixels[camera];
-        for (size_t i = 0; i < MARCUS_BOARD_PIXELS; ++i)
-            if (rendered.depth.empty() || !std::isfinite(rendered.depth[i]) || rendered.depth[i] > a.far_clip)
-            {
-                const auto rgb = player->paintPalette[MarcusBoardPaintIndex(player->paintInks[pixels[i]], int(i % MarcusBoardWidth), int(i / MarcusBoardWidth))];
-                rendered.rgba[i * 4] = static_cast<unsigned char>(rgb >> 16);
-                rendered.rgba[i * 4 + 1] = static_cast<unsigned char>(rgb >> 8);
-                rendered.rgba[i * 4 + 2] = static_cast<unsigned char>(rgb); rendered.rgba[i * 4 + 3] = 255;
-            }
-        image = {}; image.width = rendered.width; image.height = rendered.height;
-        image.pitch = image.width * 4; image.rgba = rendered.rgba.data();
-        image.projection = CopyProjection(rendered.projection);
-        if (depth) *depth = rendered.depth;
+        }
+        if (depth) *depth = player->storyboardFrame.image.depth;
         return true;
     });
 }
 bool MarcusGetStoryboardColours(MarcusPlayer *player, MarcusBoardPaintColours &colours)
 {
     const auto board = MarcusGetStoryboardView(player);
-    if (!board || !PrepareBoardPaint(player, board->values.colours, board->values.colour_count)) return false;
-    colours.resize(board->values.colour_count);
-    for (unsigned i = 0; i < colours.size(); ++i) colours[i] = player->paintInks[i].rgb;
+    if (!board || !marcus_board_preview_paint(&player->preview.NativeSession(), &board->values, &player->boardPaint))
+        return false;
+    colours.resize(player->boardPaint.count);
+    for (unsigned i = 0; i < colours.size(); ++i) colours[i] = player->boardPaint.inks[i].rgb;
     return true;
 }
 bool MarcusGetStoryboardPalette(MarcusPlayer *player, MarcusBoardPalette &palette)
 {
-    if (!player || player->Selected() < 0) return false;
-    for (unsigned i = 0; i < palette.size(); ++i) palette[i] = player->preview.PresentationColour(0xfe000000 | i) & 0xffffff;
-    return true;
+    return player && marcus_board_preview_palette(&player->preview.NativeSession(), palette.data());
 }
 bool MarcusRenderLocalWorld(MarcusPlayer *player, const MMPreviewView &view,
                             MMPreviewOwnedFrame &frame, MM::Error &error)
@@ -3381,13 +3354,10 @@ extern "C"
                     player->poses.get(), player->edits->tracks.get(), player->edits->members.get(),
                     player->edits->cameras.get()))
                 return true;
-            if (!player->preview.ReadSceneThumbnail(player->sceneInfo.Id(index), player->thumbnail, error))
-                return false;
-            image->width = player->thumbnail.width;
-            image->height = player->thumbnail.height;
-            image->pitch = image->width * 4;
-            image->rgba = player->thumbnail.rgba.empty() ? nullptr : player->thumbnail.rgba.data();
-            return true;
+            const auto scene = player->sceneInfo.Id(index);
+            const int status = marcus_render_scene_thumbnail(&player->preview.NativeSession(), scene.type, scene.number,
+                &player->sceneThumbnail, image, [] { MM::Preview::ActorDiagnostics().begin(nullptr); });
+            return MM::Preview::CheckSceneThumbnailResult(status, error);
         });
     }
     int marcus_select_scene(MarcusPlayer *player, int index)

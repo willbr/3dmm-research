@@ -2997,6 +2997,13 @@ reselect the previous camera. They use the owned frame output with
 presentation deferred, so thumbnails leave the authored frame and its
 playback transition state available to the player.
 
+Saved scene thumbnails use the same archive reader and palette conversion
+with their own C-owned image buffer. Storyboard drafts use a separate
+owned frame for light overrides and camera inspection. C caches resolved
+inks from the active palette and composites the painted background using
+the frame depth and storyboard far clip. The editor borrows RGBA and depth
+from that frame, and movie publication clears both preview buffers.
+
 The C frame library builds immutable animation timeline snapshots with
 formatted markers and half-open action spans. The rows retain their labels
 after the Preview session closes. Marcus caches each scene object's result

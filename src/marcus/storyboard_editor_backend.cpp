@@ -11,7 +11,6 @@ struct MarcusBoardEditorBackend
     std::vector<unsigned char> fallback;
     MarcusBoardPaintColours paintColours = MarcusBoardColours;
     MarcusBoardPalette palette = {};
-    std::vector<float> depth;
     std::vector<std::array<double, 4>> gridLines;
     std::vector<SDL_Vertex> gridVertices;
     std::vector<int> gridIndices;
@@ -144,17 +143,18 @@ try
         return Error("Storyboard settings are out of range.");
     const auto view = AngleFor(inspection ? *inspection : values->angles[angle]);
     MarcusImage image = {};
-    if (MarcusRenderStoryboardView(player, wire, angle, image, &draft->depth, inspection))
+    const float *depth = nullptr;
+    if (MarcusRenderStoryboardView(player, wire, angle, image, &depth, inspection))
         *rgba = image.rgba;
     else
     {
-        draft->depth.clear();
         draft->fallback.resize(MARCUS_BOARD_PIXELS * 4);
         marcus_board_fallback_rgba(wire.pixels[angle], draft->paintColours.data(), draft->paintColours.size(),
                                    &wire.values, draft->fallback.data());
         *rgba = draft->fallback.data();
     }
-    draft->gridLines = MarcusBoardVisibleGridLines(view, draft->depth, MARCUS_BOARD_WIDTH, MARCUS_BOARD_HEIGHT);
+    draft->gridLines = MarcusBoardVisibleGridLines(view, depth, depth ? MARCUS_BOARD_PIXELS : 0,
+                                                   MARCUS_BOARD_WIDTH, MARCUS_BOARD_HEIGHT);
     return 1;
 }
 catch (const std::exception &e) { return Error(e.what()); }

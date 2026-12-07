@@ -87,7 +87,7 @@ typedef struct MarcusMoviePublication
     struct MMPreviewSession *preview;
     struct MarcusWaveformCacheState *waveforms;
     MMMoviePlacementDrafts *placements;
-    struct MMPreviewOwnedFrame *frame, *camera_thumbnail;
+    struct MMPreviewOwnedFrame *frame, *camera_thumbnail, *scene_thumbnail, *storyboard_frame;
     struct MMMovieSnapshotStack *undo;
     void (*release_undo)(void *);
 } MarcusMoviePublication;

@@ -379,15 +379,15 @@ void MoviePublicationPolicy()
         MMMoviePlacementDrafts placements{};
         CHECK(mm_movie_placement_init(&placements, nullptr));
         placements.count = 1;
-        MMPreviewOwnedFrame frame{}, camera{};
-        frame.image.width = camera.image.width = 128;
+        MMPreviewOwnedFrame frame{}, camera{}, thumbnail{}, board{};
+        frame.image.width = camera.image.width = thumbnail.image.width = board.image.width = 128;
         MMMovieSnapshotStack undo{};
         struct Calls
         {
             Document &live;
             Document &staged;
             MMMoviePlacementDrafts &placements;
-            MMPreviewOwnedFrame &frame, &camera;
+            MMPreviewOwnedFrame &frame, &camera, &thumbnail, &board;
             char order[8]{};
             unsigned count = 0;
 
@@ -396,7 +396,7 @@ void MoviePublicationPolicy()
                 CHECK(live.state.document == 10 && count < sizeof(order) - 1);
                 order[count++] = step;
             }
-        } calls{live, staged, placements, frame, camera};
+        } calls{live, staged, placements, frame, camera, thumbnail, board};
         mm_movie_snapshot_put(&undo, &calls, nullptr);
         preview->playback.audio.context = &calls;
         preview->playback.audio.stop = [](void *p) { static_cast<Calls *>(p)->Mark('P'); };
@@ -417,10 +417,11 @@ void MoviePublicationPolicy()
             [](void *p) {
                 auto &c = *static_cast<Calls *>(p);
                 CHECK(!c.placements.count && !c.frame.image.width && !c.camera.image.width);
+                CHECK(!c.thumbnail.image.width && !c.board.image.width);
                 c.Mark('F');
             },
             [](void *p) { static_cast<Calls *>(p)->Mark('M'); },
-            preview.get(), &waveforms, &placements, &frame, &camera, &undo,
+            preview.get(), &waveforms, &placements, &frame, &camera, &thumbnail, &board, &undo,
             [](void *p) { static_cast<Calls *>(p)->Mark('U'); }};
         marcus_movie_open_publish(mode, &current, &replacement, &host);
         CHECK(!std::strcmp(calls.order, mode == MARCUS_OPEN_MOVIE ? "WDAFPMU" :

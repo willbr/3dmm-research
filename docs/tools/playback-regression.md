@@ -37178,3 +37178,27 @@ Linux x64. Marcus rebuilt and relaunched.
 All 11 native actor, text and costume output files matched the previous
 build byte for byte. SDL's V3dmm workflow passed all nine checks and
 reproduced six VMM bundles byte for byte.
+
+## C89 owned scene thumbnails and storyboard previews (7 December 2026)
+
+The Marcus trace matched all 18 storyboard renders, including RGBA and
+depth hashes, camera projections, a moved inspection camera and changed
+paint targets. Saved thumbnail pixels, empty results and invalid-index
+diagnostics also matched. A lifetime probe read a saved thumbnail after
+rendering a storyboard, then read the storyboard RGBA and depth after a
+second thumbnail request. A C-only caller independently decoded the saved
+image, verified missing and invalid thumbnail results, and rendered a
+background with an explicit light override and an owned depth plane.
+
+Suite `20261207T182150Z-cb48bd5d` completed all 48 runs with 16 fresh Marcus
+captures and 32 reused retail and Studio captures. All 251 seek images per
+host, eight Marcus frame and presentation sequences, and 144 retail
+comparison verdicts matched the previous build. The suite retained 45
+different and 40 inconclusive component comparisons.
+
+All 62 selected checks passed, including storyboard light editing,
+save and reopen, Vulkan raster parity and the rebuilt x86 ASM worker.
+The changed C sources compiled in strict C89 for Windows x86, Windows x64
+with narrow and wide native paths, and Linux x64. Marcus rebuilt and
+relaunched. SDL's V3dmm workflow passed all nine checks and reproduced six
+VMM bundles byte for byte.

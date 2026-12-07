@@ -27,5 +27,10 @@ public:
 };
 // Split the live ground guide at occluders. Scene depths are camera-forward distances.
 std::vector<std::array<double, 4>> MarcusBoardVisibleGridLines(const MarcusBoardAngle &angle,
-    const std::vector<float> &depth, int width, int height);
+    const float *depth, size_t count, int width, int height);
+inline std::vector<std::array<double, 4>> MarcusBoardVisibleGridLines(const MarcusBoardAngle &angle,
+    const std::vector<float> &depth, int width, int height)
+{
+    return MarcusBoardVisibleGridLines(angle, depth.data(), depth.size(), width, height);
+}
 #endif

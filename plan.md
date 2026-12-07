@@ -4048,8 +4048,12 @@ The C frame binding now reads camera guides and advances or reuses the
 background placement point. Marcus also renders and paints thumbnail
 captions within a C temporary-camera transaction. It reselects the prior
 camera while retaining the placement cursor and authored frame.
-Next, give Marcus's saved scene thumbnails and storyboard light previews
-C-owned image buffers and read them through the native session.
+The native session now fills separate C-owned buffers for saved scene
+thumbnails and storyboard light previews. C matches storyboard inks and
+composites the painting over the depth-tested preview. The editor borrows
+the same depth plane to hide the grid behind scene geometry.
+Next, move Marcus's isolated actor action and costume preview images and
+their framing state to the owned C frame output.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

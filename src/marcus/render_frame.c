@@ -5,6 +5,8 @@
 #include "mm/preview_frame.h"
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
+#include "mm/scene_thumbnail.h"
+#include <float.h>
 #include <string.h>
 
 MarcusProjection marcus_render_projection(const MMPreviewProjection *source)
@@ -20,6 +22,26 @@ MarcusProjection marcus_render_projection(const MMPreviewProjection *source)
     result.orthographic = source->orthographic;
     result.ortho_height = source->ortho_height;
     return result;
+}
+
+static void publish_pixels(MarcusImage *image, const MMPreviewImage *frame)
+{
+    image->width = (int)frame->width;
+    image->height = (int)frame->height;
+    image->pitch = image->width * 4;
+    image->rgba = frame->rgba;
+}
+
+static MMPreviewFrameHost deferred_frame_host(const MMPreviewFrameActorDiagnostics *diagnostics)
+{
+    MMPreviewFrameHost host = {0};
+    if (diagnostics)
+    {
+        host.begin = diagnostics->begin;
+        host.healthy = diagnostics->healthy;
+    }
+    host.defer_presentation = 1;
+    return host;
 }
 
 int marcus_render_frame(const MarcusFrameRender *render, const MMPreviewView *input, MarcusImage *image,
@@ -73,10 +95,7 @@ int marcus_render_frame(const MarcusFrameRender *render, const MMPreviewView *in
     if (plan.movie && mm_preview_frame_present_movie(render->session, rendered, frame->indices) != MM_PREVIEW_OK)
         return MARCUS_FRAME_MEMORY;
 
-    image->width = (int)rendered->width;
-    image->height = (int)rendered->height;
-    image->pitch = image->width * 4;
-    image->rgba = rendered->rgba;
+    publish_pixels(image, rendered);
     memset(image->content_rect, 0, sizeof(image->content_rect));
     image->camera.x = rendered->position[0];
     image->camera.y = rendered->position[1];
@@ -116,14 +135,8 @@ static void paint_camera_thumbnail(void *context)
 {
     const CameraThumbnailPaint *paint = context;
     const MarcusCameraThumbnail *request = paint->thumbnail;
-    MMPreviewFrameHost host = {0};
+    const MMPreviewFrameHost host = deferred_frame_host(request->diagnostics);
     MMPreviewView view = {0};
-    if (request->diagnostics)
-    {
-        host.begin = request->diagnostics->begin;
-        host.healthy = request->diagnostics->healthy;
-    }
-    host.defer_presentation = 1;
     view.width = 160;
     view.height = 120;
     view.zoom = 1;
@@ -155,13 +168,108 @@ int marcus_render_camera_thumbnail(const MarcusCameraThumbnail *request, unsigne
     status->camera = mm_preview_frame_with_camera(session, (MMU32)camera, &paint, paint_camera_thumbnail);
     if (status->camera != MM_PREVIEW_CAMERA_OK || status->render != MM_PREVIEW_OK || status->caption)
         return 0;
-    image->width = (int)frame->width;
-    image->height = (int)frame->height;
-    image->pitch = image->width * 4;
-    image->rgba = frame->rgba;
+    publish_pixels(image, frame);
     image->scene_camera = marcus_render_projection(&frame->scene_camera);
     image->scene = session->playback.selected;
     image->frame = live->frame;
+    return 1;
+}
+
+int marcus_render_scene_thumbnail(const MMPreviewSession *session, MMU32 type, MMU32 number, MMPreviewOwnedFrame *frame,
+                                  MarcusImage *image, void (*begin)(void))
+{
+    const int status = mm_preview_frame_scene_thumbnail(session, type, number, frame, begin);
+    if (status == MM_SCENE_THUMBNAIL_OK)
+        publish_pixels(image, &frame->image);
+    return status;
+}
+
+int marcus_board_preview_palette(const MMPreviewSession *session, unsigned palette[256])
+{
+    unsigned colour;
+    if (session->playback.selected < 0)
+        return 0;
+    for (colour = 0; colour < 256; ++colour)
+        palette[colour] = mm_preview_frame_presentation_colour(session, 0xfe000000UL | colour) & 0xffffffUL;
+    return 1;
+}
+
+int marcus_board_preview_paint(const MMPreviewSession *session, const MarcusBoardEditValues *values,
+                              MarcusBoardPaintCache *paint)
+{
+    unsigned palette[256];
+    int i, reuse;
+    if (values->colour_count <= 0 || values->colour_count > MARCUS_BOARD_COLOUR_LIMIT ||
+        !marcus_board_preview_palette(session, palette))
+        return 0;
+    reuse = !memcmp(palette, paint->palette, sizeof(palette));
+    for (i = 0; i < values->colour_count; ++i)
+        if (!reuse || i >= paint->count || values->colours[i] != paint->colours[i])
+            paint->inks[i] = marcus_board_match_colour(palette, values->colours[i]);
+    memcpy(paint->palette, palette, sizeof(palette));
+    memcpy(paint->colours, values->colours, values->colour_count * sizeof(paint->colours[0]));
+    paint->count = values->colour_count;
+    return 1;
+}
+
+static void composite_board(const MarcusBoardPaintCache *paint, const unsigned char *pixels,
+                            float far_clip, MMPreviewImage *frame)
+{
+    unsigned char *rgba = frame->rgba;
+    int i;
+    for (i = 0; i < MARCUS_BOARD_PIXELS; ++i, rgba += 4)
+    {
+        const float depth = frame->depth ? frame->depth[i] : 0;
+        if (!frame->depth || !(depth >= -FLT_MAX && depth <= FLT_MAX) || depth > far_clip)
+        {
+            const unsigned index = marcus_board_paint_index(&paint->inks[pixels[i]],
+                                                          i % MARCUS_BOARD_WIDTH, i / MARCUS_BOARD_WIDTH);
+            const unsigned rgb = paint->palette[index];
+            rgba[0] = (unsigned char)(rgb >> 16);
+            rgba[1] = (unsigned char)(rgb >> 8);
+            rgba[2] = (unsigned char)rgb;
+            rgba[3] = 255;
+        }
+    }
+}
+
+int marcus_render_storyboard(const MarcusStoryboardPreview *request, const MarcusBoardWire *board, unsigned long camera,
+                             const MarcusBoardPose *inspection, MarcusImage *image, int *render_status)
+{
+    const MarcusBoardEditValues *values = &board->values;
+    const MarcusImage initial = {0};
+    const MarcusBoardPose *pose;
+    MMPreviewImage *frame = &request->frame->image;
+    const MMPreviewFrameHost host = deferred_frame_host(request->diagnostics);
+    MMPreviewFrameLights lights;
+    MMPreviewView view = {0};
+    *render_status = MM_PREVIEW_OK;
+    if (request->session->playback.selected < 0 || !marcus_board_wire_size(board) ||
+        camera >= (unsigned long)values->angle_count || !marcus_board_preview_paint(request->session, values, request->paint))
+        return 0;
+    pose = inspection ? inspection : &values->angles[camera];
+    lights.values = values->lights;
+    lights.count = (size_t)values->light_count;
+    view.width = MARCUS_BOARD_WIDTH;
+    view.height = MARCUS_BOARD_HEIGHT;
+    view.free_camera = view.depth = 1;
+    view.object = -1;
+    view.zoom = 1;
+    view.position[0] = pose->camera.x;
+    view.position[1] = pose->camera.y;
+    view.position[2] = pose->camera.z;
+    view.yaw = pose->camera.yaw;
+    view.pitch = pose->camera.pitch;
+    view.roll = pose->roll;
+    view.vertical_fov = pose->fov;
+    view.near_clip = pose->near_clip;
+    *render_status = mm_preview_frame_render_owned_lights(request->session, &view, request->frame, &lights, &host);
+    if (*render_status != MM_PREVIEW_OK)
+        return 0;
+    composite_board(request->paint, board->pixels[camera], pose->far_clip, frame);
+    *image = initial;
+    publish_pixels(image, frame);
+    image->projection = marcus_render_projection(&frame->projection);
     return 1;
 }
 
