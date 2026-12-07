@@ -120,7 +120,8 @@ endif()
 option(BUILD_SDL_HOST "Build the portable SDL window host independently of Studio" OFF)
 if(STUDIO_SDL3 OR BUILD_SDL_HOST)
   include(SDL3Dependency)
-  add_library(kauai-sdl-host STATIC kauai/src/sdl_host.cpp kauai/src/sdl_surface.cpp)
+  add_library(kauai-sdl-host STATIC kauai/src/sdl_host.cpp kauai/src/sdl_clipboard.c kauai/src/sdl_surface.cpp)
+  set_target_properties(kauai-sdl-host PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
   target_include_directories(kauai-sdl-host PUBLIC "${PROJECT_SOURCE_DIR}/kauai/src")
   target_link_libraries(kauai-sdl-host PUBLIC kauai-damage PRIVATE SDL3::SDL3-static)
   add_executable(sdl-host-test EXCLUDE_FROM_ALL tests/sdl_host_test.cpp)
@@ -1316,6 +1317,11 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
         -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/font_freetype_native.c"
           "${PROJECT_SOURCE_DIR}/kauai/src/font_freetype_run.c" "${PROJECT_SOURCE_DIR}/kauai/src/caption_font_host.c"
           "${PROJECT_SOURCE_DIR}/kauai/src/studio_file_fonts.c" ${mm_freetype_gdi_source})
+  endif()
+  if(TARGET kauai-sdl-host)
+    add_test(NAME kauai-sdl-clipboard-c89-syntax
+      COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
+        -isystem "${PROJECT_SOURCE_DIR}/vendor/SDL3/include" -fsyntax-only "${PROJECT_SOURCE_DIR}/kauai/src/sdl_clipboard.c")
   endif()
   if(TARGET kauai-sdl-recording)
     add_test(NAME kauai-sdl-recording-c89-syntax

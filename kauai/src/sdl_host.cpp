@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "sdl_host.h"
+#include "sdl_clipboard.h"
 #include "sdl_surface.h"
 #include <SDL3/SDL.h>
 #define SDL_MAIN_HANDLED
@@ -152,7 +153,8 @@ struct Host::Impl
     int width = 0, height = 0, pitch = 0;
     SDL_FRect source = {};
     float mouseX = 0, mouseY = 0;
-    bool mouseDown = false, initialized = false, clipboardOwned = false, focusSuspended = false;
+    bool mouseDown = false, initialized = false, focusSuspended = false;
+    MMSdlClipboard clipboard{};
     bool integerScaling = false;
     bool captureRequested = false, confinementRequested = false, pointerSuspended = false;
     bool captureApplied = false, focused = false;
@@ -909,9 +911,8 @@ bool Host::Poll(Event &event, int timeoutMs)
             impl->MouseInside(false);
             break;
         case SDL_EVENT_CLIPBOARD_UPDATE:
-            impl->clipboardOwned = next.clipboard.owner;
             event.kind = EventKind::clipboard;
-            event.active = next.clipboard.owner;
+            event.active = mm_sdl_clipboard_update(&impl->clipboard, next.clipboard.owner) != 0;
             break;
         case SDL_EVENT_QUIT:
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -1184,9 +1185,8 @@ bool Host::PushText(const std::string &utf8)
 bool Host::GetClipboardText(std::string &utf8) const
 {
     utf8.clear();
-    if (!impl->window)
-        return false;
-    std::unique_ptr<char, decltype(&SDL_free)> text(SDL_GetClipboardText(), SDL_free);
+    std::unique_ptr<char, decltype(&mm_sdl_clipboard_free_text)> text(
+        mm_sdl_clipboard_get_text(impl->window != nullptr), mm_sdl_clipboard_free_text);
     if (!text)
         return false;
     try
@@ -1201,14 +1201,11 @@ bool Host::GetClipboardText(std::string &utf8) const
 }
 bool Host::SetClipboardText(const std::string &utf8)
 {
-    if (!impl->window || utf8.find('\0') != std::string::npos || !SDL_SetClipboardText(utf8.c_str()))
-        return false;
-    impl->clipboardOwned = true;
-    return true;
+    return mm_sdl_clipboard_set_text(&impl->clipboard, impl->window != nullptr, utf8.c_str(), utf8.size()) != 0;
 }
 bool Host::OwnsClipboard() const
 {
-    return impl->clipboardOwned;
+    return impl->clipboard.owned != 0;
 }
 std::uint64_t Host::CreateCursor(const std::uint8_t *andBits, const std::uint8_t *xorBits, int width, int height,
                                  int pitch, int hotX, int hotY)

@@ -3848,7 +3848,10 @@ supplies its window and document operations.
 The same C89 adapter now manages the Win32 clipboard viewer chain. It
 forwards change notifications before checking the live application window
 and deciding whether to invalidate the cached clipboard document.
-Next, move SDL clipboard SDK access and ownership tracking into C89.
+The C89 SDL clipboard adapter now reads, writes, and releases SDL text and
+tracks ownership across successful publication and SDL update events.
+Next, move the Studio SDL clipboard import and publish sequence into C89 so
+the native text conversion can use the SDL buffers directly.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

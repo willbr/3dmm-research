@@ -35975,3 +35975,27 @@ compiled strictly in ANSI and Unicode builds for Windows x86 and x64. The
 SDL clipboard test also passed with the native Win32 window backend linked.
 Marcus rebuilt, relaunched, and passed playback. V3dmm passed nine checks
 and reproduced six VMM files byte for byte.
+
+## C89 SDL clipboard transport and ownership (7 December 2026)
+
+The SDL host fixture checks ownership after a successful write and an
+external update. A rejected write containing an embedded zero preserves
+the clipboard contents and external ownership. A successful empty write
+clears the contents and claims ownership. Closing the host resets ownership,
+and clipboard access fails until a window is available again. The Studio
+clipboard fixture also passed with the native Win32 window backend linked.
+
+Live SDL Studio runs reproduced the clipboard history and all four cut and
+copy movie files byte for byte. Suite `20261207T091400Z-69568309` reused six
+retail runs and reproduced the preceding suite's 24 SDL and 24 Marcus seek
+canvases. Both players matched frame sequences and expected silence. Retail
+comparison verdicts were identical. Five or six SDL timestamps per movie
+exceeded 25 ms. Marcus timing and sound requests and both players' continuous
+image alignment remained inconclusive.
+
+All 30 C89 gates, 24 focused portable checks, and 19 Classic checks passed.
+The portable movie save/load test passed on retry after an intermittent
+template construction failure. The SDL clipboard adapter compiled under
+strict C89 for Windows x86, Windows x64, and Linux x64. Marcus rebuilt,
+relaunched, and passed playback. V3dmm passed nine checks and reproduced six
+VMM files byte for byte.

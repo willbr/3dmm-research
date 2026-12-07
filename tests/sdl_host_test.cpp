@@ -217,9 +217,16 @@ int main(int argc, char **argv)
     if (!host.GetClipboardText(retrieved) || retrieved != clipboard ||
         !Next(host, KauaiSDL::EventKind::clipboard, event) || !event.active)
         return Fail(__LINE__, host);
-    if (host.SetClipboardText(std::string("a\0b", 3)) || !host.GetClipboardText(retrieved) || retrieved != clipboard)
+    SDL_Event externalClipboard{};
+    externalClipboard.type = SDL_EVENT_CLIPBOARD_UPDATE;
+    externalClipboard.clipboard.owner = false;
+    if (!SDL_PushEvent(&externalClipboard) || !Next(host, KauaiSDL::EventKind::clipboard, event) || event.active ||
+        host.OwnsClipboard())
         return Fail(__LINE__, host);
-    if (!host.SetClipboardText("") || !host.GetClipboardText(retrieved) || !retrieved.empty())
+    if (host.SetClipboardText(std::string("a\0b", 3)) || host.OwnsClipboard() ||
+        !host.GetClipboardText(retrieved) || retrieved != clipboard)
+        return Fail(__LINE__, host);
+    if (!host.SetClipboardText("") || !host.OwnsClipboard() || !host.GetClipboardText(retrieved) || !retrieved.empty())
         return Fail(__LINE__, host);
     const std::uint8_t andBits[] = {0x55, 77, 0xAA, 77}, xorBits[] = {0x33, 88, 0xCC, 88};
     const auto cursor = host.CreateCursor(andBits, xorBits, 8, 2, 2, 1, 1);
@@ -522,6 +529,9 @@ int main(int argc, char **argv)
     if (!host.PushText("close before polling"))
         return Fail(__LINE__, host);
     host.Close();
+    retrieved = clipboard;
+    if (host.SetClipboardText(clipboard) || host.GetClipboardText(retrieved) || !retrieved.empty() || host.OwnsClipboard())
+        return Fail(__LINE__, host);
     if (host.Active() || !host.Create("Restart", 64, 64, true))
         return Fail(__LINE__, host);
     if (!host.DamageBounds(damage) || damage.left || damage.top || damage.right != 64 || damage.bottom != 64)
