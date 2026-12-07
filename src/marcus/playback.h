@@ -10,7 +10,6 @@ struct MMPolledMovieResult;
 struct MMMovieSoundSchedule;
 struct MMPreviewOwnedCaption;
 struct MMPreviewImage;
-struct MMPreviewOwnedFrame;
 struct MMMovieSceneDefinitions;
 class MarcusPlayback
 {
@@ -41,11 +40,9 @@ class MarcusPlayback
                   const MMPreviewPlaybackHost &, MMPolledMovieResult *, MM::Error &);
     MMPolledMovie &Cursor();
     bool Transitioning() const;
-    bool PaletteAnimating() const;
     // Elapsed presentation time within this frame, or a negative incoming
     // transition remainder. User click-wait time is excluded.
     double FrameSeconds() const;
-    void PresentMovieFrame(MMPreviewOwnedFrame &);
     void InvalidateMovieFrame();
     bool Composite(bool authored, MMPreviewImage &image, MM::Error &error,
                    const std::uint32_t *hiddenCaption = nullptr, bool editDraft = false);

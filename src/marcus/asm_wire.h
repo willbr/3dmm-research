@@ -71,6 +71,9 @@ typedef struct MarcusASMWorkerServices
  * keep image data valid through the reply. Callbacks must not unwind through C. */
 int marcus_asm_worker_run(FILE *input, FILE *output, const MarcusASMWorkerServices *);
 
+struct MMPreviewView;
+void marcus_asm_read_view(const MarcusASMRequest *, struct MMPreviewView *);
+
 #ifdef __cplusplus
 }
 #endif

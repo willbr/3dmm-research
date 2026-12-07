@@ -36046,3 +36046,35 @@ The portable save/load test passed after two intermittent template
 construction failures. Strict C89 compilation passed for Windows x86, Windows
 x64, and Linux x64. Marcus rebuilt, relaunched, and passed playback. V3dmm
 passed nine checks and reproduced six VMM files byte for byte.
+
+## C89 Marcus frame render sequence (7 December 2026)
+
+The Marcus C89 frame controller selects the local rasterizer or x86 worker,
+then resolves the caption draft, composites, downsamples, and presents the
+authored frame through the shared session. It publishes the image and camera
+metadata before applying the work-view grid. The x86 request fixture uses
+the worker's C decoder for its wire round trip.
+
+All four renderers reproduced 12 captures from the features, scrolling-text,
+and dissolve movies byte for byte. The full renderer checks on the features
+movie passed for authored, work, and fly cameras, including GPU
+supersampling and the output size limit. The optional Stranger renderer
+probe rejected its fixed frame 10 in both the older and rebuilt fixture.
+The separate x86 integration test passed with the rebuilt worker, including
+scene switching, deterministic pixels, and CPU renderer restoration.
+
+Clipboard-caption playback suite `20261207T094111Z-99bb48b8` reused six retail
+and six SDL captures. All 24 new Marcus seek canvases matched the previous
+build. The retail comparison verdicts were identical.
+
+The wider suite compared `20261207T093759Z-f8295d01` and
+`20261207T094405Z-b66c4fef` using the same 20 retail and SDL captures.
+Marcus reproduced 300 seek canvases across five movies. All 90 retail
+comparison verdicts were identical. Marcus matched all frame sequences and
+expected silence. The sampled-audio case retained its PCM difference from
+retail.
+
+All 30 C89 checks and six headless checks passed, including Vulkan raster
+parity and Marcus playback. Strict C89 compilation passed for Windows x86,
+Windows x64, and Linux x64. Marcus was rebuilt and relaunched. The V3dmm
+workflow passed nine checks and reproduced six VMM files byte for byte.

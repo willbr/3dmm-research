@@ -2761,7 +2761,12 @@ The persistent x86 assembly renderer reads the same C89 scene snapshot when
 scene geometry changes. The worker keeps mounted archives and fits the
 camera against the admitted scene. Frame requests send absolute placements
 and shapes, including active drags, plus explicit orbit refits. The host
-composites captions and transitions from its own playback state.
+uses the same C89 frame controller as the local CPU and GPU paths. The
+controller resolves the caption edit target, composites captions, reduces
+supersamples, and presents authored transitions in the shared session.
+It then publishes the image metadata and adds the work-view ground grid when
+the render plan requests it. Native effects supply the rasterizer, worker
+process, and caption font services.
 
 Marcus Save Copy applies the scene journals directly to a native candidate
 beside the destination. C89 owns the adjacent staging directory, archive

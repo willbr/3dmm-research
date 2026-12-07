@@ -1,4 +1,5 @@
 #include "asm_wire.h"
+#include "mm/preview_render.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -7,6 +8,33 @@ typedef char RequestLayout[(sizeof(MarcusASMRequest) == 80 &&
 typedef char ReplyLayout[(sizeof(MarcusASMReply) == 216 && offsetof(MarcusASMReply, scene_camera) == 136 &&
                           offsetof(MarcusASMProjection, orthographic) == 72) ? 1 : -1];
 typedef char PlacementLayout[(sizeof(MMMovieActorPlacement) == 64) ? 1 : -1];
+
+void marcus_asm_read_view(const MarcusASMRequest *r, MMPreviewView *view)
+{
+    view->width = r->width;
+    view->height = r->height;
+    view->yaw = r->yaw;
+    view->pitch = r->pitch;
+    view->zoom = r->zoom;
+    view->roll = r->roll;
+    view->vertical_fov = r->fov;
+    view->near_clip = r->near_clip;
+    view->position[0] = r->x;
+    view->position[1] = r->y;
+    view->position[2] = r->z;
+    view->object = r->orbit_object;
+    view->display = r->display_mode;
+    view->axis = r->axis_view;
+    view->authored = (r->flags & MARCUS_ASM_AUTHORED) != 0;
+    view->output_resolution = (r->flags & MARCUS_ASM_OUTPUT_RESOLUTION) != 0;
+    view->free_camera = (r->flags & MARCUS_ASM_FREE_CAMERA) != 0;
+    view->frame_camera = (r->flags & MARCUS_ASM_FRAME_CAMERA) != 0;
+    view->stable_orbit = (r->flags & MARCUS_ASM_STABLE_ORBIT) != 0;
+    view->depth = (r->flags & MARCUS_ASM_DEPTH) != 0;
+    view->fit_depth = (r->flags & MARCUS_ASM_FIT_DEPTH) != 0;
+    view->orthographic = (r->flags & MARCUS_ASM_ORTHOGRAPHIC) != 0;
+    view->rasterizer = 0;
+}
 
 static int valid_request(const MarcusASMRequest *request)
 {

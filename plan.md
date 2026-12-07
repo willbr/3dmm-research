@@ -3855,8 +3855,12 @@ encoder's buffer directly to SDL. Owned clipboard text keeps Studio's current
 rich document, and malformed UTF-8 leaves the current document intact.
 C89 now coalesces clipboard changes consumed by Studio's SDL dialog and
 replays one external clipboard notification as the dialog closes.
-Next, move the remaining Marcus frame render sequence into C89, including
-caption compositing, supersample reduction, and publication of the result.
+C89 now chooses the Marcus frame raster path, resolves the caption editor
+target, sequences compositing and supersample reduction, and publishes the
+finished movie or work-view frame. The host supplies the GPU, x86 worker,
+and font adapters.
+Next, move Marcus picking into C89, including frame identity checks, the
+transition guard, and caption occlusion.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

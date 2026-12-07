@@ -205,18 +205,9 @@ bool MarcusPlayback::Transitioning() const
 {
     return impl->preview.PlaybackState().clock.transition != 0;
 }
-bool MarcusPlayback::PaletteAnimating() const
-{
-    return mm_graphics_movie_frames_has_palette(&impl->preview.PlaybackState().frames) != 0;
-}
 double MarcusPlayback::FrameSeconds() const
 {
     return mm_polled_playback_frame_seconds(&impl->preview.PlaybackState().clock);
-}
-void MarcusPlayback::PresentMovieFrame(MMPreviewOwnedFrame &frame)
-{
-    if (impl->preview.PresentPlaybackFrame(frame) != MM_PREVIEW_OK)
-        throw std::bad_alloc();
 }
 void MarcusPlayback::InvalidateMovieFrame()
 {

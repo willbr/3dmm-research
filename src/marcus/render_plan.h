@@ -23,6 +23,45 @@ int marcus_render_options_supported(int renderer, const MarcusRenderOptions *);
 /* Requires validated settings. A frame outside the render limit leaves the plan untouched. */
 int marcus_render_plan(const MarcusRenderRequest *, const MarcusRenderOptions *, MarcusRenderPlan *);
 
+struct MarcusCaptionTarget;
+struct MMPreviewImage;
+struct MMPreviewOwnedFrame;
+struct MMPreviewProjection;
+struct MMPreviewSession;
+struct MMPreviewView;
+
+typedef struct MarcusFrameRender
+{
+    struct MMPreviewSession *session;
+    struct MMPreviewOwnedFrame *frame;
+    const MarcusRenderOptions *options;
+    const struct MarcusCaptionTarget *caption;
+    int renderer;
+    const MMI32 *frame_number;
+    unsigned long document;
+} MarcusFrameRender;
+
+typedef struct MarcusFrameRenderHost
+{
+    void *context;
+    int (*configure)(void *);
+    int (*raster)(void *, const struct MMPreviewView *, int palette, struct MMPreviewOwnedFrame *);
+    int (*worker)(void *, const struct MMPreviewView *, struct MMPreviewOwnedFrame *);
+    int (*captions)(void *, int authored, struct MMPreviewImage *, const MMU32 *hidden, int editing);
+} MarcusFrameRenderHost;
+
+enum
+{
+    MARCUS_FRAME_FAILED, MARCUS_FRAME_OK,
+    MARCUS_FRAME_SIZE = -1, MARCUS_FRAME_REDUCTION = -2, MARCUS_FRAME_MEMORY = -3
+};
+
+/* Host callbacks report failure without throwing. The public image borrows
+ * the owned frame's pixels and is filled after rendering succeeds. */
+int marcus_render_frame(const MarcusFrameRender *, const struct MMPreviewView *, MarcusImage *,
+                        const MarcusFrameRenderHost *);
+MarcusProjection marcus_render_projection(const struct MMPreviewProjection *);
+
 #ifdef __cplusplus
 }
 #endif

@@ -33,7 +33,6 @@
 #include "frame_previews.h"
 #include "scene_render_snapshot.h"
 #include "scene_edit.h"
-#include "camera_guide.h"
 #include "sound_edit.h"
 #include "caption_edit.h"
 #include "live_document.h"
@@ -784,17 +783,7 @@ MarcusProjection CopyProjection(const MM::PreviewProjection &source)
 }
 MarcusProjection CopyProjection(const MMPreviewProjection &source)
 {
-    MarcusProjection result = {};
-    result.valid = source.valid;
-    std::memcpy(result.transform, source.transform, sizeof(result.transform));
-    result.vertical_fov = source.vertical_fov;
-    result.aspect = source.aspect;
-    result.near_clip = source.near_clip;
-    result.far_clip = source.far_clip;
-    result.display_depth = source.display_depth;
-    result.orthographic = source.orthographic;
-    result.ortho_height = source.ortho_height;
-    return result;
+    return marcus_render_projection(&source);
 }
 MMPreviewProjection ReadProjection(const MarcusProjection &source)
 {
@@ -812,90 +801,89 @@ MMPreviewProjection ReadProjection(const MarcusProjection &source)
 }
 std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlayer &, bool geometryOnly);
 
-bool Render(MarcusPlayer *player, MMPreviewView view, MarcusImage *image, MM::Error &error)
+bool RenderWorker(MarcusPlayer &player, const MMPreviewView &view, MMPreviewOwnedFrame &frame, MM::Error &error)
 {
-    view.output_resolution = true;
-    view.fit_depth = true;
-    const auto &settings = player->renderOptions;
-    const MarcusRenderRequest request{view.width, view.height, player->renderer, view.authored, view.free_camera,
-        player->playback.PaletteAnimating(), player->playback.Transitioning()};
-    MarcusRenderPlan plan;
-    if (!marcus_render_plan(&request, &settings, &plan))
+    auto &batch = player.workerPlacements;
+    const auto status = player.preview.CollectWorkerPlacements(batch, player.objects, player.placementDrafts,
+        *player.poses, player.sceneInfo.Number(player.Selected()));
+    if (status == MM_MOVIE_PLACEMENT_MEMORY) throw std::bad_alloc();
+    if (status != MM_MOVIE_PLACEMENT_OK)
     {
-        error.message = "Supersampling exceeds the 4096-pixel render limit. Choose a smaller resolution or turn AA off.";
+        error.message = "Select a scene object first.";
         return false;
     }
-    view.width = plan.width;
-    view.height = plan.height;
-    view.display = settings.display_mode;
-    view.orthographic = plan.orthographic;
-    view.axis = plan.axis;
-    if (view.axis) { view.roll = 0; view.vertical_fov = 45; }
-    auto *rasterizer = player->rasterizers[player->renderer].get();
-    if (rasterizer) MarcusConfigureGPURenderer(rasterizer, settings);
-    view.depth = plan.depth;
-    if (!image || player->Selected() < 0)
-        return false;
-    auto &frame = player->frame;
-    if (plan.use_worker)
+    const auto geometry = [](const MarcusLiveEdits &edits) {
+        return std::tie(edits.scenes, edits.members, edits.cameras, edits.tracks, edits.texts, edits.storyboards);
+    };
+    std::shared_ptr<const MarcusSceneRenderSnapshot> snapshot;
+    if (!player.asmRenderer || player.asmRanges != player.frameRanges ||
+        geometry(*player.asmEdits) != geometry(*player.edits))
+        snapshot = CaptureSceneSnapshot(player, true);
+    if (!player.asmRenderer)
+        player.asmRenderer = std::make_unique<MarcusASMRenderer>(*snapshot, player.timingResources);
+    if (!player.asmRenderer->Render(player.Selected(), player.preview.Info().currentFrame, view, frame, error,
+                                    mm_movie_worker_placements_data(&batch), batch.count, snapshot, player.asmResetOrbit))
     {
-        auto &batch = player->workerPlacements;
-        const auto status = player->preview.CollectWorkerPlacements(batch, player->objects, player->placementDrafts,
-            *player->poses, player->sceneInfo.Number(player->Selected()));
-        if (status == MM_MOVIE_PLACEMENT_MEMORY) throw std::bad_alloc();
-        if (status != MM_MOVIE_PLACEMENT_OK)
-        {
-            error.message = "Select a scene object first.";
-            return false;
-        }
-        const auto geometry = [](const MarcusLiveEdits &edits) {
-            return std::tie(edits.scenes, edits.members, edits.cameras, edits.tracks, edits.texts, edits.storyboards);
-        };
-        std::shared_ptr<const MarcusSceneRenderSnapshot> snapshot;
-        if (!player->asmRenderer || player->asmRanges != player->frameRanges ||
-            geometry(*player->asmEdits) != geometry(*player->edits))
-            snapshot = CaptureSceneSnapshot(*player, true);
-        if (!player->asmRenderer)
-            player->asmRenderer = std::make_unique<MarcusASMRenderer>(*snapshot, player->timingResources);
-        if (!player->asmRenderer->Render(player->Selected(), player->preview.Info().currentFrame, view, frame, error,
-                                         mm_movie_worker_placements_data(&batch), batch.count, snapshot, player->asmResetOrbit))
-        { player->ResetASMRenderer(); return false; }
-        player->asmResetOrbit = false;
-        if (snapshot)
-        {
-            player->asmEdits = player->edits;
-            player->asmRanges = player->frameRanges;
-        }
-    }
-    else if (!player->preview.RenderFrame(view, frame, error, plan.palette != 0, rasterizer)) return false;
-    auto &rendered = frame.image;
-    int editing;
-    const auto *hide = marcus_caption_target_resolve(&player->captionTarget, player->document, player->Selected(), &editing);
-    if (!player->playback.Composite(plan.movie, rendered, error, hide, editing != 0))
-        return false;
-    if (plan.scale > 1 && !mm_preview_owned_frame_reduce(&frame, plan.width, plan.height, plan.scale))
-    {
-        error.message = "Renderer returned an invalid supersampled frame.";
+        player.ResetASMRenderer();
         return false;
     }
-    if (plan.movie)
-        player->playback.PresentMovieFrame(frame);
-    image->width = static_cast<int>(rendered.width);
-    image->height = static_cast<int>(rendered.height);
-    image->pitch = image->width * 4;
-    image->rgba = rendered.rgba;
-    std::fill(image->content_rect, image->content_rect + 4, 0);
-    image->camera = {rendered.position[0], rendered.position[1], rendered.position[2], rendered.yaw, rendered.pitch,
-                     rendered.move_speed};
-    image->projection = CopyProjection(rendered.projection);
-    image->scene_camera = CopyProjection(rendered.scene_camera);
-    image->scene = player->Selected();
-    image->frame = player->preview.Info().currentFrame;
-    image->authored_camera = plan.movie;
-    image->document = player->document;
-    if (plan.grid && rendered.depth)
-        camera_blend_ground_grid(image, rendered.rgba, rendered.depth);
+    player.asmResetOrbit = false;
+    if (snapshot)
+    {
+        player.asmEdits = player.edits;
+        player.asmRanges = player.frameRanges;
+    }
     return true;
+}
+
+struct FrameRenderHost
+{
+    MarcusPlayer &player;
+    MM::Error &error;
+    MM::PreviewRasterizer *rasterizer;
+    std::exception_ptr failure;
+
+    template <class Effect> static int Run(void *context, Effect effect)
+    {
+        auto &host = *static_cast<FrameRenderHost *>(context);
+        try { return effect(host); }
+        catch (...) { host.failure = std::current_exception(); return 0; }
+    }
+};
+
+bool Render(MarcusPlayer *player, const MMPreviewView &view, MarcusImage *image, MM::Error &error)
+{
+    FrameRenderHost host{*player, error, player->rasterizers[player->renderer].get(), {}};
+    const MarcusFrameRender render{&player->preview.NativeSession(), &player->frame, &player->renderOptions,
+        &player->captionTarget, player->renderer, &player->preview.Info().currentFrame, player->document};
+    const MarcusFrameRenderHost services{&host,
+        [](void *p) {
+            return FrameRenderHost::Run(p, [](auto &h) {
+                if (h.rasterizer) MarcusConfigureGPURenderer(h.rasterizer, h.player.renderOptions);
+                return 1;
+            });
+        },
+        [](void *p, const MMPreviewView *view, int palette, MMPreviewOwnedFrame *frame) {
+            return FrameRenderHost::Run(p, [&](auto &h) {
+                return h.player.preview.RenderFrame(*view, *frame, h.error, palette != 0, h.rasterizer);
+            });
+        },
+        [](void *p, const MMPreviewView *view, MMPreviewOwnedFrame *frame) {
+            return FrameRenderHost::Run(p, [&](auto &h) { return RenderWorker(h.player, *view, *frame, h.error); });
+        },
+        [](void *p, int authored, MMPreviewImage *frame, const MMU32 *hidden, int editing) {
+            return FrameRenderHost::Run(p, [&](auto &h) {
+                return h.player.playback.Composite(authored != 0, *frame, h.error, hidden, editing != 0);
+            });
+        }};
+    const int result = marcus_render_frame(&render, &view, image, &services);
+    if (host.failure) std::rethrow_exception(host.failure);
+    if (result == MARCUS_FRAME_MEMORY) throw std::bad_alloc();
+    if (result == MARCUS_FRAME_SIZE)
+        error.message = "Supersampling exceeds the 4096-pixel render limit. Choose a smaller resolution or turn AA off.";
+    if (result == MARCUS_FRAME_REDUCTION)
+        error.message = "Renderer returned an invalid supersampled frame.";
+    return result == MARCUS_FRAME_OK;
 }
 template <typename F> int Guard(MarcusPlayer *player, F operation)
 {

@@ -65,32 +65,6 @@ static int placements(void *context, const MMMovieActorPlacement *rows, MMU32 co
     return 0;
 }
 
-static void read_view(const MarcusASMRequest *r, MMPreviewView *view)
-{
-    view->width = r->width;
-    view->height = r->height;
-    view->yaw = r->yaw;
-    view->pitch = r->pitch;
-    view->zoom = r->zoom;
-    view->roll = r->roll;
-    view->vertical_fov = r->fov;
-    view->near_clip = r->near_clip;
-    view->position[0] = r->x;
-    view->position[1] = r->y;
-    view->position[2] = r->z;
-    view->object = r->orbit_object;
-    view->display = r->display_mode;
-    view->axis = r->axis_view;
-    view->authored = (r->flags & MARCUS_ASM_AUTHORED) != 0;
-    view->output_resolution = (r->flags & MARCUS_ASM_OUTPUT_RESOLUTION) != 0;
-    view->free_camera = (r->flags & MARCUS_ASM_FREE_CAMERA) != 0;
-    view->frame_camera = (r->flags & MARCUS_ASM_FRAME_CAMERA) != 0;
-    view->stable_orbit = (r->flags & MARCUS_ASM_STABLE_ORBIT) != 0;
-    view->depth = (r->flags & MARCUS_ASM_DEPTH) != 0;
-    view->fit_depth = (r->flags & MARCUS_ASM_FIT_DEPTH) != 0;
-    view->orthographic = (r->flags & MARCUS_ASM_ORTHOGRAPHIC) != 0;
-}
-
 static void write_projection(MarcusASMProjection *out, const MMPreviewProjection *view)
 {
     out->valid = view->valid != 0;
@@ -112,7 +86,7 @@ static int render(void *context, const MarcusASMRequest *request, MarcusASMOutpu
     MMPreviewFrameHost renderer = {0};
     MMPreviewView view = {0};
     size_t pixels;
-    read_view(request, &view);
+    marcus_asm_read_view(request, &view);
     renderer.defer_presentation = 1;
     if (mm_preview_frame_render_owned(session, &view, &host->frame, 0, &renderer) != MM_PREVIEW_OK)
         return 0;

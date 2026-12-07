@@ -78,6 +78,7 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/tests/marcus_camera_controls_test.c"
   "${SOURCE}/tests/marcus_gizmo_anchor_test.c"
   "${SOURCE}/src/marcus/renderer_ids.c"
+  "${SOURCE}/src/marcus/render_frame.c"
   "${SOURCE}/tests/marcus_player_test.c" RESULT_VARIABLE result)
 if(NOT result EQUAL 0)
   message(FATAL_ERROR "Marcus frontend/C API sources failed C89 verification: ${result}")
