@@ -6,26 +6,16 @@ namespace EngineActorTimeline
 inline void Diagnostic(void *, int fault)
 {
     ASSERTNAME
-    switch (fault)
+    if (fault == MM_ACTOR_LIFETIME_INCOMPLETE)
     {
-    case MM_ACTOR_CORRUPT_ROUTE:
-        Bug("Corrupted event list");
-        break;
-    case MM_ACTOR_UNKNOWN_EVENT:
-        Assert(false, "Unknown event type");
-        break;
-    case MM_ACTOR_LIFETIME_LOGIC:
-        Assert(false, "Logic error");
-        break;
-    case MM_ACTOR_CORRUPT_ENTRANCE:
-        Assert(false, "Corrupt event list");
-        break;
-    case MM_ACTOR_LIFETIME_BAD_RANGE:
-        Assert(false, "fLifeDirty incorrect");
-        break;
-    case MM_ACTOR_LIFETIME_INCOMPLETE:
         PushErc(ercSocBadFrameSlider);
-        break;
+        return;
     }
+#ifdef DEBUG
+    if (const auto *message = mm_actor_timeline_assertion(fault))
+    {
+        Bug(message);
+    }
+#endif
 }
 } // namespace EngineActorTimeline

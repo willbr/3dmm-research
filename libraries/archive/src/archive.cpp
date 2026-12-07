@@ -1,7 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/archive.h"
 #include "archive_input.h"
-#include "diagnostics.h"
+#include "mm/native_diagnostics.h"
 #include <algorithm>
 #include <exception>
 #include "kauai_core.h"
@@ -295,7 +295,7 @@ bool Archive::OpenForPreview(const std::string &utf8Path, Error &error)
 bool Archive::OpenCore(const std::string &utf8Path, Error &error, OpenMode mode)
 {
     error = {};
-    Internal::ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     try
     {
         std::unique_ptr<Impl> opened(new Impl(_impl->options));
@@ -366,7 +366,7 @@ bool Archive::ReadPayload(std::size_t index, std::uint32_t offset, std::uint32_t
 {
     page = {};
     error = {};
-    Internal::ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     if (count > 1024 * 1024)
         return Fail(error, ErrorCode::invalid_argument, "Payload pages are limited to 1 MiB.");
     try
@@ -381,7 +381,7 @@ bool Archive::ReadPayload(std::size_t index, std::uint32_t offset, std::uint32_t
         result.bytes.resize(std::min(count, result.totalBytes - result.offset));
         if (!mm_read_exact(&stream, result.offset, result.bytes.data(), result.bytes.size()))
             return Fail(error, ErrorCode::io_error, "Cannot read payload bytes.", &id);
-        if (Internal::AssertionFailed())
+        if (mm_native_diagnostics_assertion())
             return Fail(error, ErrorCode::corrupt_archive, "The legacy reader rejected payload bytes.", &id);
         page = std::move(result);
         return true;
@@ -395,7 +395,7 @@ bool Archive::ReadRecord(std::size_t index, RecordHeader &record, Error &error)
 {
     record = {};
     error = {};
-    Internal::ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     try
     {
         MMArchiveRecord decoded;
@@ -405,7 +405,7 @@ bool Archive::ReadRecord(std::size_t index, RecordHeader &record, Error &error)
         if (!_impl->Check(status, index, error))
             return false;
         const auto &id = _impl->chunks[index].id;
-        if (Internal::AssertionFailed())
+        if (mm_native_diagnostics_assertion())
             return Fail(error, ErrorCode::corrupt_archive, "Invalid or unsupported record header.", &id);
         RecordHeader result;
         switch (decoded.kind)
@@ -520,7 +520,7 @@ bool Archive::ReadMovieOpenInfo(MovieOpenInfo &out, Error &error)
 bool Archive::ReadMovieMetadata(MovieDirectory &directory, MovieOpenInfo *open, Error &error)
 {
     error = {};
-    Internal::ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     if (!_impl->input.Reader())
         return Fail(error, ErrorCode::invalid_argument, "Open an archive before listing its movie scenes.");
     try
@@ -597,7 +597,7 @@ bool Archive::ReadStrings(std::size_t index, std::uint32_t first, std::uint32_t 
 {
     page = {};
     error = {};
-    Internal::ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     if (count > 128)
         return Fail(error, ErrorCode::invalid_argument, "String pages are limited to 128 entries.");
     if (index >= _impl->chunks.size())
@@ -626,7 +626,7 @@ bool Archive::ReadStrings(std::size_t index, std::uint32_t first, std::uint32_t 
             entry.extra.assign(row.extra, row.extra + range.extra_bytes);
             result.entries.push_back(std::move(entry));
         }
-        if (Internal::AssertionFailed())
+        if (mm_native_diagnostics_assertion())
             return Fail(error, ErrorCode::corrupt_archive, "Invalid General String Table entry.", &id);
         page = std::move(result);
         return true;

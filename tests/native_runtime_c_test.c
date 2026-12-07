@@ -2,8 +2,11 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "mm/native_runtime.h"
+#include "mm/native_diagnostics.h"
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
+#include <string.h>
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
@@ -68,6 +71,53 @@ static MMU32 reset(void)
 }
 static int reject(void *context, MMNativeTickSource source, MMU32 *value)
 { assert(context == &ticks && source == fake); *value = 123; return 77; }
+
+static void diagnostic_worker(void *context)
+{
+    MMI32 code;
+    (void)context;
+    assert(!mm_native_diagnostics_assertion() && !mm_native_diagnostics_pop(NULL));
+    mm_native_diagnostics_record_assertion("worker");
+    mm_native_diagnostics_push(2);
+    assert(!strcmp(mm_native_diagnostics_assertion(), "worker"));
+    assert(mm_native_diagnostics_pop(&code) && code == 2);
+}
+
+static void diagnostics(void)
+{
+    MMNativeThread *thread;
+    MMI32 code = 77;
+    char long_message[272];
+#ifdef _WIN32
+    SetLastError(ERROR_ACCESS_DENIED);
+#else
+    errno = EACCES;
+#endif
+    assert(!mm_native_diagnostics_assertion());
+    mm_native_diagnostics_record_assertion(NULL);
+    mm_native_diagnostics_record_assertion("second assertion");
+    assert(!strcmp(mm_native_diagnostics_assertion(), "Engine assertion"));
+#ifdef _WIN32
+    assert(GetLastError() == ERROR_ACCESS_DENIED);
+#else
+    assert(errno == EACCES);
+#endif
+    mm_native_diagnostics_push(1);
+    mm_native_diagnostics_push(1);
+    thread = mm_native_thread_start(diagnostic_worker, NULL, NULL);
+    assert(thread && !mm_native_thread_join(thread));
+    assert(!strcmp(mm_native_diagnostics_assertion(), "Engine assertion"));
+    mm_native_diagnostics_clear_assertion();
+    assert(!mm_native_diagnostics_assertion());
+    assert(mm_native_diagnostics_pop(&code) && code == 1);
+    assert(!mm_native_diagnostics_pop(&code) && code == 1);
+    memset(long_message, 'x', sizeof(long_message) - 1);
+    long_message[sizeof(long_message) - 1] = '\0';
+    mm_native_diagnostics_record_assertion(long_message);
+    assert(strlen(mm_native_diagnostics_assertion()) == 255);
+    mm_native_diagnostics_clear_assertion();
+}
+
 int main(void)
 {
     Shared s;
@@ -79,6 +129,7 @@ int main(void)
     MMU32 token, value, before, after;
     unsigned i, j, ready;
     int error, signaled;
+    diagnostics();
     s.runtime = mm_native_runtime_create(&error); assert(s.runtime && !error);
     s.mutex = mm_native_mutex_create(&error); assert(s.mutex && !error);
     s.event = mm_native_event_create(&error); assert(s.event && !error);

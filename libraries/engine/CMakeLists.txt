@@ -31,7 +31,7 @@ if(WIN32)
 else()
   set(native_runtime_source src/native_runtime_posix.c)
 endif()
-add_library(mm-native-runtime STATIC ${native_runtime_source})
+add_library(mm-native-runtime STATIC ${native_runtime_source} src/native_diagnostics.c)
 target_include_directories(mm-native-runtime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 set_target_properties(mm-native-runtime PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 target_link_libraries(mm-native-runtime PUBLIC mm-engine-c89)
@@ -1273,6 +1273,7 @@ if(ENGINE_C89_COMPILER)
   add_test(NAME engine-native-runtime-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
       "-I${CMAKE_CURRENT_SOURCE_DIR}/include" -fsyntax-only "${CMAKE_CURRENT_SOURCE_DIR}/${native_runtime_source}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/src/native_diagnostics.c"
       "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime_math.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_runtime_math_test.c"
       "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native_runtime_c_test.c")
   add_test(NAME engine-native-runtime-provider-c89-syntax

@@ -9,6 +9,7 @@
 #include "mm/graphics_transition.h"
 #include "mm/material_resource.h"
 #include "mm/native_text.h"
+#include "mm/preview_diagnostic_services.h"
 #include "mm/preview_draft.h"
 #include "mm/preview_media.h"
 #include "mm/preview_metadata.h"
@@ -68,8 +69,6 @@ void mm_preview_frame_session_services(MMPreviewSessionServices *services)
     services->runtime_end = runtime_end;
 }
 
-static void file_begin(void *context) { (void)context; }
-static int file_healthy(void *context) { (void)context; return 1; }
 static int file_report(void *context, int status, const MMChunkEntry *failed)
 {
     (void)context;
@@ -80,9 +79,10 @@ static int file_report(void *context, int status, const MMChunkEntry *failed)
 
 static void file_services(MMPreviewSessionServices *services)
 {
+    const MMPreviewFrameActorDiagnostics *diagnostics = mm_preview_actor_diagnostics();
     mm_preview_frame_session_services(services);
-    services->begin = file_begin;
-    services->healthy = file_healthy;
+    services->begin = diagnostics->begin;
+    services->healthy = diagnostics->healthy;
     services->report = file_report;
 }
 
@@ -309,7 +309,7 @@ static int seek_file_actor(MMPreviewSession *session, void *actor, MMI32 frame, 
 
 static int file_actor_seek(void *context, void *actor, MMI32 frame)
 {
-    return seek_file_actor(context, actor, frame, NULL);
+    return seek_file_actor(context, actor, frame, mm_preview_report_timeline);
 }
 
 int mm_preview_frame_open_scene_actor(MMPreviewSession *session, MMU32 scene, MMU32 number,
@@ -1410,7 +1410,7 @@ static int admit_file_scene_asset(MMPreviewSession *session, MMU32 type, MMU32 n
         replacement.number = background_override->number;
         actors.host.background_override = &replacement;
     }
-    actors.host.presentation = presentation;
+    actors.host.presentation = presentation ? presentation : mm_preview_presentation_diagnostics();
     actors.host.diagnostic = diagnostic;
     if (journal)
         return mm_preview_session_admit_scene(session, number, preserve, journal, &actors.host);

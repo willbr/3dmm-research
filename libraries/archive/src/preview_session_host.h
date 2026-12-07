@@ -70,9 +70,9 @@ struct Preview::Impl::SessionHost
         s.begin = [](void *v) {
             auto &h = *static_cast<SessionHost *>(v);
             *h.error = {};
-            Internal::ClearDiagnostic();
+            mm_native_diagnostics_clear_assertion();
         };
-        s.healthy = [](void *) -> int { return !Internal::AssertionFailed(); };
+        s.healthy = [](void *) -> int { return !mm_native_diagnostics_assertion(); };
         s.report = [](void *v, int r, const MMChunkEntry *failed) {
             return static_cast<SessionHost *>(v)->Report(r, failed);
         };

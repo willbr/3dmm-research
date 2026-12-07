@@ -3003,6 +3003,14 @@ through to the device. The legacy Preview rasterizer interface uses its
 own C++ adapter. Marcus's runtime links only the native frame library
 and diagnostics adapter from this part of Preview.
 
+Native Preview and Marcus use C actor and caption diagnostics callbacks.
+The native runtime stores the first assertion and a separate bounded
+error stack for the current thread. Windows uses fiber-local storage with
+a cleanup callback. POSIX uses a thread key with a destructor. Studio
+shares the C timeline fault text and delivers its diagnostics through the
+Studio error stack and debugger. The default Kauai symbol adapter can
+forward its assertions to the native provider when a host still needs it.
+
 The C frame library applies relative actor movements, authored-origin
 offsets and shape edits. It reads live shapes and actor track poses through
 the same renderer binding. Marcus and the ASM worker apply offsets and

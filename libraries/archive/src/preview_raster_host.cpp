@@ -2,7 +2,7 @@
 #include "mm/preview_diagnostics.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_rasterizer.h"
-#include "diagnostics.h"
+#include "mm/native_diagnostics.h"
 #include <algorithm>
 
 namespace MM
@@ -28,10 +28,10 @@ MMPreviewFrameHost PreviewRasterHost::Services()
     host.context = this;
     host.begin = [](void *v) {
         *static_cast<PreviewRasterHost *>(v)->error = {};
-        Internal::ClearDiagnostic();
+        mm_native_diagnostics_clear_assertion();
     };
     host.healthy = [](void *v) -> int {
-        return !Internal::AssertionFailed() && !static_cast<PreviewRasterHost *>(v)->exception;
+        return !mm_native_diagnostics_assertion() && !static_cast<PreviewRasterHost *>(v)->exception;
     };
     if (rasterizer)
     {

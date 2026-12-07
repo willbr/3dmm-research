@@ -6,10 +6,46 @@
 #define NOMINMAX
 #include "mm/native_runtime.h"
 #include "mm/runtime_math.h"
+#include "native_diagnostics_storage.h"
 #include <errno.h>
 #include <process.h>
 #include <stdlib.h>
 #include <windows.h>
+
+static INIT_ONCE diagnostics_once = INIT_ONCE_STATIC_INIT;
+static DWORD diagnostics_key = FLS_OUT_OF_INDEXES;
+
+static VOID CALLBACK destroy_diagnostics(PVOID storage) { free(storage); }
+
+static BOOL CALLBACK init_diagnostics(PINIT_ONCE once, PVOID parameter, PVOID *context)
+{
+    (void)once;
+    (void)parameter;
+    (void)context;
+    diagnostics_key = FlsAlloc(destroy_diagnostics);
+    return diagnostics_key != FLS_OUT_OF_INDEXES;
+}
+
+MMNativeDiagnosticStorage *mm_native_diagnostics_storage(void)
+{
+    const DWORD saved = GetLastError();
+    MMNativeDiagnosticStorage *storage = NULL;
+    if (InitOnceExecuteOnce(&diagnostics_once, init_diagnostics, NULL, NULL))
+    {
+        storage = FlsGetValue(diagnostics_key);
+        if (!storage)
+        {
+            storage = calloc(1, sizeof(*storage));
+            if (storage && !FlsSetValue(diagnostics_key, storage))
+            {
+                free(storage);
+                storage = NULL;
+            }
+        }
+    }
+    SetLastError(saved);
+    return storage;
+}
 
 struct MMNativeMutex { CRITICAL_SECTION lock; };
 struct MMNativeThread {

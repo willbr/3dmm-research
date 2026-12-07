@@ -17,6 +17,9 @@ extern "C"
         MM_ACTOR_LIFETIME_BAD_RANGE,
         MM_ACTOR_LIFETIME_INCOMPLETE
     };
+    /* Debug assertion text for a corrupt timeline. Incomplete lifetime is
+     * reported through the host's numeric error channel. */
+    const char *mm_actor_timeline_assertion(int fault);
     typedef int MMActorTemplateDistance(struct MMTemplateOwner *, MMI32 action, MMI32 cel, MMI32 *step);
     typedef struct MMActorTimelineServices
     {

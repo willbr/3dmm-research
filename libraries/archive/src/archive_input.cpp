@@ -1,5 +1,5 @@
 #include "archive_input.h"
-#include "diagnostics.h"
+#include "mm/native_diagnostics.h"
 #include <exception>
 #include <stdexcept>
 #include <utility>
@@ -47,7 +47,7 @@ try
         *selected = useLive;
     }
     if (!*selected)
-        ClearDiagnostic();
+        mm_native_diagnostics_clear_assertion();
     return MM_ARCHIVE_READ_OK;
 }
 catch (...)
@@ -95,7 +95,7 @@ bool ArchiveInput::OpenNative(const char *utf8Path, size_t pathBytes, Error &err
 try
 {
     error = {};
-    ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     const auto profile = KauaiPrivateArchiveProfile();
     const MMArchiveReaderOptions readerOptions = {
         options.maxDecodedBytes,
@@ -103,7 +103,7 @@ try
         profile.encoding,
         profile.convert,
         nullptr,
-        [](void *) -> int { return !AssertionFailed(); },
+        [](void *) -> int { return !mm_native_diagnostics_assertion(); },
         nullptr,
         profile.legacy_name,
     };

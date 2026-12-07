@@ -4,6 +4,18 @@
 #include "mm/actor_track.h"
 #include "mm/wide.h"
 #include <stddef.h>
+const char *mm_actor_timeline_assertion(int fault)
+{
+    switch (fault)
+    {
+    case MM_ACTOR_CORRUPT_ROUTE: return "Corrupted event list";
+    case MM_ACTOR_UNKNOWN_EVENT: return "Unknown event type";
+    case MM_ACTOR_LIFETIME_LOGIC: return "Logic error";
+    case MM_ACTOR_CORRUPT_ENTRANCE: return "Corrupt event list";
+    case MM_ACTOR_LIFETIME_BAD_RANGE: return "fLifeDirty incorrect";
+    default: return NULL;
+    }
+}
 static void put_track_event(void *events, MMI32 index, const MMActorEvent *event)
 {
     mm_actor_events_set_fixed((MMActorEventTable *)events, index, event);

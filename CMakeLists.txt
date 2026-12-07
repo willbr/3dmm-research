@@ -1275,6 +1275,7 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
         "${PROJECT_SOURCE_DIR}/bren/template_binding.c"
         "${PROJECT_SOURCE_DIR}/bren/texture_runtime.c"
         "${PROJECT_SOURCE_DIR}/bren/background_renderer.c"
+        "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_diagnostic_services.c"
         "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_draft.c"
         "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_frame.c"
         "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_issue.c"
@@ -1471,11 +1472,12 @@ target_link_libraries(studio-resources-test PRIVATE kauai-core)
 add_executable(kidspace-descriptor-test EXCLUDE_FROM_ALL tests/kidspace_descriptor_test.cpp)
 target_link_libraries(kidspace-descriptor-test PRIVATE kauai-core)
 
-# Default Kauai callbacks and their thread-local assertion state for native hosts.
+# Default Kauai callback symbols for hosts that still link its legacy code.
 add_library(mm-legacy-diagnostics STATIC EXCLUDE_FROM_ALL
-  libraries/archive/src/diagnostics.cpp libraries/archive/src/legacy_diagnostics.cpp)
+  libraries/archive/src/legacy_diagnostics.cpp)
 target_include_directories(mm-legacy-diagnostics PRIVATE "${PROJECT_SOURCE_DIR}/kauai/src")
 target_compile_features(mm-legacy-diagnostics PRIVATE cxx_std_14)
+target_link_libraries(mm-legacy-diagnostics PRIVATE mm-native-runtime)
 
 # Public archive boundary: legacy include paths/definitions stay private.
 add_library(mm-archive STATIC EXCLUDE_FROM_ALL
@@ -1484,18 +1486,18 @@ add_library(MM::Archive ALIAS mm-archive)
 target_include_directories(mm-archive PUBLIC "${PROJECT_SOURCE_DIR}/libraries/archive/include")
 target_compile_features(mm-archive PUBLIC cxx_std_14)
 target_include_directories(mm-archive PRIVATE "${PROJECT_SOURCE_DIR}/inc")
-target_link_libraries(mm-archive PRIVATE kauai-core mm-engine-c89 mm-native-archive-file mm-legacy-diagnostics)
+target_link_libraries(mm-archive PRIVATE kauai-core mm-engine-c89 mm-native-archive-file mm-native-runtime mm-legacy-diagnostics)
 add_library(mm-preview-frame STATIC EXCLUDE_FROM_ALL
-  libraries/archive/src/preview_frame.c libraries/archive/src/preview_draft.c
+  libraries/archive/src/preview_diagnostic_services.c libraries/archive/src/preview_frame.c libraries/archive/src/preview_draft.c
   libraries/archive/src/preview_issue.c libraries/archive/src/preview_timeline.c)
 add_library(MM::PreviewFrame ALIAS mm-preview-frame)
 set_target_properties(mm-preview-frame PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-preview-frame PUBLIC "${PROJECT_SOURCE_DIR}/libraries/archive/include")
-target_link_libraries(mm-preview-frame PUBLIC mm-engine-c89 PRIVATE mm-movie-content mm-native-archive-file mm-brender-resources BRender::Libraries)
+target_compile_definitions(mm-preview-frame PRIVATE $<$<CONFIG:Debug>:MM_PREVIEW_DIAGNOSTIC_ASSERTIONS>)
+target_link_libraries(mm-preview-frame PUBLIC mm-engine-c89 PRIVATE mm-movie-content mm-native-archive-file mm-native-runtime mm-brender-resources BRender::Libraries)
 add_library(mm-preview-diagnostics STATIC EXCLUDE_FROM_ALL libraries/archive/src/preview_diagnostics.cpp)
-target_include_directories(mm-preview-diagnostics PRIVATE "${PROJECT_SOURCE_DIR}/inc" "${PROJECT_SOURCE_DIR}/src/engine")
 target_compile_features(mm-preview-diagnostics PRIVATE cxx_std_14)
-target_link_libraries(mm-preview-diagnostics PUBLIC MM::PreviewFrame PRIVATE kauai-core mm-legacy-diagnostics)
+target_link_libraries(mm-preview-diagnostics PUBLIC MM::PreviewFrame PRIVATE mm-native-runtime)
 add_library(mm-preview-host STATIC EXCLUDE_FROM_ALL libraries/archive/src/preview_raster_host.cpp)
 add_library(MM::PreviewHost ALIAS mm-preview-host)
 target_include_directories(mm-preview-host PUBLIC "${PROJECT_SOURCE_DIR}/libraries/archive/include"
@@ -1514,6 +1516,7 @@ target_link_libraries(preview-api-test PRIVATE MM::Preview)
 add_executable(preview-frame-c-test EXCLUDE_FROM_ALL tests/preview_frame_c_test.c)
 set_target_properties(preview-frame-c-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 target_link_libraries(preview-frame-c-test PRIVATE MM::PreviewFrame mm-native-archive-file mm-brender-resources)
+target_compile_definitions(preview-frame-c-test PRIVATE $<$<CONFIG:Debug>:MM_PREVIEW_DIAGNOSTIC_ASSERTIONS>)
 if(TARGET mm-sdl-movie-audio)
   target_compile_definitions(preview-frame-c-test PRIVATE MM_PREVIEW_TEST_SDL_AUDIO
     MM_PREVIEW_TEST_MIDI_BANK="${KAUAI_MIDI_BANK_FILE}")

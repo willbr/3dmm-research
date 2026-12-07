@@ -25,8 +25,10 @@ facade uses `MM::PreviewHost` to adapt its public rasterizer interface.
 
 `<mm/archive_types.h>` supplies the shared C++ ID and error records. The
 Archive API and Preview diagnostics both use the C chunk metadata formatter
-for FourCC labels and numbered identities. The host libraries share the
-legacy assertion callbacks through `mm-legacy-diagnostics`.
+for FourCC labels and numbered identities. The default callbacks in
+`<mm/preview_diagnostic_services.h>` keep assertions and numeric errors in
+the native runtime's per-thread diagnostics. Hosts that link Kauai can use
+`mm-legacy-diagnostics` to forward its assertion symbol into that provider.
 
 ```cmake
 target_link_libraries(my-tool PRIVATE MM::Archive)

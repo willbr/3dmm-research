@@ -1,5 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/preview.h"
+#include "mm/native_diagnostics.h"
+#include "mm/preview_diagnostic_services.h"
 #include "mm/preview_diagnostics.h"
 #include "mm/preview_raster_host.h"
 #include "archive_input.h"
@@ -17,7 +19,6 @@
 #include <utility>
 #include "soc_core.h"
 #include "engine_movie_graph.h"
-#include "engine_actor_timeline.h"
 #include "mm/archive_reader.h"
 #include "mm/actor_animation.h"
 #include "mm/caption_render.h"
@@ -377,7 +378,7 @@ bool Preview::WriteObjectAnimationRequest(int object, const MMActorAnimation &ed
     const MMPreviewTrackDraftArchive archive{path.c_str(), &profile, kctgSoc};
     MMActorAnimationRange range;
     const int result = object < 0 ? 0 : mm_preview_frame_write_actor_animation(&_impl->session, object, &edit, &archive,
-                                                                               &range, EngineActorTimeline::Diagnostic);
+                                                                               &range, mm_preview_report_timeline);
     if (!CheckActorAnimationDraft(result, error))
         return false;
     lastActorFrame = range.actor_last;
@@ -393,7 +394,7 @@ int Preview::WriteReframedActor(std::uint32_t object, const MMSceneReframeTransf
     const auto profile = KauaiPrivateArchiveProfile();
     const MMPreviewTrackDraftArchive archive{path.c_str(), &profile, kctgSoc};
     return mm_preview_frame_write_reframed_actor(&_impl->session, object, &change, &archive,
-                                                 EngineActorTimeline::Diagnostic);
+                                                 mm_preview_report_timeline);
 }
 int Preview::WriteActorSoundDraft(std::uint32_t scene, const MMMovieSoundArchiveEdit &edit, const MMMovieTimingCue &cue,
                                   std::size_t occurrence, const std::string &path, MMPreviewActorSoundDraft &out)
@@ -422,13 +423,13 @@ bool Preview::WriteObjectCostumeEdits(int object, const MMPreviewCostumeEdits &e
     const auto profile = KauaiPrivateArchiveProfile();
     const MMPreviewTrackDraftArchive archive{path.c_str(), &profile, kctgSoc};
     const int result = object < 0 ? 0 : mm_preview_frame_write_actor_costumes(&_impl->session, object, &edits, &archive,
-                                                                              withRoute, EngineActorTimeline::Diagnostic);
+                                                                              withRoute, mm_preview_report_timeline);
     return CheckActorCostumeDraft(result, error);
 }
 bool Preview::SetObjectEventTrack(int object, std::int32_t source, Error &error)
 {
     error = {};
-    const int result = mm_preview_frame_actor_event_track(&_impl->session, object, source, EngineActorTimeline::Diagnostic);
+    const int result = mm_preview_frame_actor_event_track(&_impl->session, object, source, mm_preview_report_timeline);
     if (result == -1)
         throw std::bad_alloc();
     return result > 0 ||
@@ -446,7 +447,7 @@ bool Preview::RenderObjectCostumeEdits(int object, const MMPreviewCostumeEdits &
     Impl::ImageRender render(view, image, error);
     auto frame = render.Isolated();
     const int result = mm_preview_frame_render_actor_costumes(&_impl->session, object, bodySet, &edits, &frame,
-                                                              EngineActorTimeline::Diagnostic);
+                                                              mm_preview_report_timeline);
     if (result != MM_PREVIEW_ISOLATED_NO_ACTOR &&
         (result == MM_PREVIEW_COSTUME_OK || frame.render_status != MM_PREVIEW_OK || render.host.exception))
         return render.Finish(frame.render_status, _impl->live.assets.background != nullptr);
@@ -461,7 +462,7 @@ bool Preview::RenderObjectAction(int object, int action, int cel, const PreviewV
     int clipValid = clipBounds && clipBounds->valid;
     const int result = mm_preview_frame_render_actor_action(&_impl->session, object, action, cel,
                                                             clipBounds ? clipBounds->corners : nullptr, &clipValid,
-                                                            &frame, EngineActorTimeline::Diagnostic);
+                                                            &frame, mm_preview_report_timeline);
     if (clipBounds && result != MM_PREVIEW_ISOLATED_NO_ACTOR)
         clipBounds->valid = clipValid != 0;
     if (result != MM_PREVIEW_ISOLATED_NO_ACTOR &&
@@ -473,7 +474,7 @@ bool Preview::SetObjectTextTemplate(int object, std::int32_t source, std::uint32
 {
     error = {};
     const int result = mm_preview_frame_actor_text_template(&_impl->session, object, source, number,
-                                                             EngineActorTimeline::Diagnostic);
+                                                             mm_preview_report_timeline);
     if (result == -1)
         throw std::bad_alloc();
     return result > 0 ||
@@ -528,7 +529,7 @@ bool Preview::WriteTextAppearance(int object, bool preset, std::int32_t source, 
 bool Preview::SetObjectTextMaterial(int object, std::int32_t source, std::uint32_t number, Error &error)
 {
     const int result = mm_preview_frame_actor_text_material(&_impl->session, object, source, number,
-                                                             EngineActorTimeline::Diagnostic);
+                                                             mm_preview_report_timeline);
     if (result == -1)
         throw std::bad_alloc();
     return result > 0 ||
@@ -578,7 +579,7 @@ int Preview::ReadAnimationRows(MMPreviewSession &session, int object, MMPreviewF
 {
     error = {};
     const int status = mm_preview_frame_timeline_read(&session, object, sizeof(achar), &timeline,
-                                                       EngineActorTimeline::Diagnostic);
+                                                       mm_preview_report_timeline);
     return PreviewDiagnostics::CheckAnimationRows(status, error);
 }
 
@@ -647,7 +648,7 @@ bool Preview::ObjectTrackPose(int object, PreviewTrackPose &pose) const
     MMPreviewTrackPose native;
     static_assert(sizeof(native) == sizeof(pose), "Preview track pose layout");
     std::memcpy(&native, &pose, sizeof(native));
-    const int result = mm_preview_frame_actor_track_pose(&_impl->session, object, &native, EngineActorTimeline::Diagnostic);
+    const int result = mm_preview_frame_actor_track_pose(&_impl->session, object, &native, mm_preview_report_timeline);
     std::memcpy(&pose, &native, sizeof(pose));
     if (result == -1)
         throw std::bad_alloc();
@@ -1172,7 +1173,7 @@ bool Preview::ReadSoundCueCore(const MMPreviewCue &cue, const MMPreviewAudioServ
                                void (*publishSource)(void *, std::int32_t), Error &error)
 {
     error = {};
-    Internal::ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     MMU32 number = cue.number;
     const int result = mm_preview_session_sound(&_impl->session, &cue, &audio, publishSource, &number);
     return result > 0 || ReportSoundCueFailure(result, {cue.type, number}, error);
@@ -1245,7 +1246,7 @@ try
     image = {};
     error = {};
     const int result = mm_preview_session_thumbnail(&_impl->session, scene.type, scene.number,
-                                                     Internal::ClearDiagnostic, &image,
+                                                     mm_native_diagnostics_clear_assertion, &image,
         [](void *out, MMU32 width, MMU32 height) -> unsigned char * {
             auto &result = *static_cast<PreviewImage *>(out);
             try { result.rgba.resize(static_cast<std::size_t>(width) * height * 4); }
@@ -1288,7 +1289,7 @@ bool Preview::Select(Id asset, Error &error, bool preserveFraming)
 try
 {
     error = {};
-    Internal::ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     _impl->info = {};
     MMPreviewAdmission diagnostic{};
     const int result = mm_preview_frame_select_asset(&_impl->session, asset.type, asset.number, preserveFraming,
@@ -1351,7 +1352,7 @@ bool Preview::ApplyMovieActorMembership(const MMMovieSceneJournal &journal, cons
 bool Preview::SetPose(std::uint32_t action, std::uint32_t cel, Error &error)
 {
     error = {};
-    Internal::ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     MMPreviewAdmission diagnostic{};
     const int result = mm_preview_frame_pose_asset(&_impl->session, action, cel);
     _impl->PublishInfo(true);
@@ -1396,7 +1397,7 @@ bool Preview::SetLiveDefinitions(const MMPreviewLiveDefinitions &input, Error &e
 bool Preview::SetBackground(std::int32_t source, std::uint32_t background, Error &error)
 {
     error = {};
-    Internal::ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     const MMTag tag = {source, nullptr, kctgBkgd, background};
     const int result = _impl->SetSceneBackground(&tag, true);
     if (result == MM_PREVIEW_LIVE_MEMORY)
@@ -1439,7 +1440,7 @@ bool Preview::SetCameraEdits(const std::vector<PreviewCameraEdit> &edits, Error 
 bool Preview::SetLiveCameraEdits(const MMPreviewLiveCameraEdits &input, Error &error)
 {
     error = {};
-    Internal::ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     const int result = mm_preview_frame_apply_camera_edits(&_impl->session, &input);
     _impl->PublishInfo(true);
     return CheckCameraEditResult(_impl->session, result, error);
@@ -1454,7 +1455,7 @@ bool Preview::SetSceneRange(std::int32_t first, std::int32_t last, Error &error)
 bool Preview::SetFrame(std::int32_t frame, Error &error)
 {
     error = {};
-    Internal::ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     const int result = mm_preview_frame_evaluate(&_impl->session, frame);
     _impl->PublishInfo(true);
     return CheckFrameEvaluation(_impl->session, result, error);
@@ -1468,7 +1469,7 @@ try
 {
     projection = {};
     error = {};
-    Internal::ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     MMPreviewProjection native;
     const int result = mm_preview_frame_camera_projection(&_impl->session, camera, &native);
     projection = Impl::RenderHost::Projection(native);
@@ -1491,7 +1492,7 @@ bool Preview::SetCamera(std::uint32_t camera, Error &error, bool temporary)
 try
 {
     error = {};
-    Internal::ClearDiagnostic();
+    mm_native_diagnostics_clear_assertion();
     const int result = mm_preview_frame_select_camera(&_impl->session, camera, temporary);
     _impl->PublishInfo();
     return CheckCameraSelection(result, error);

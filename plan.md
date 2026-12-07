@@ -4117,8 +4117,14 @@ Marcus sends native frame projections directly to its GPU callbacks and
 links independently of the C++ Preview host. Preview status mapping and
 chunk diagnostics are shared C89. A host adapter publishes messages,
 exceptions and legacy assertions for existing C++ callers.
-Next, replace the legacy assertion and error-stack callbacks used by
-native Preview operations with a C diagnostics provider.
+Native Preview and Marcus use C callbacks for assertion capture, actor
+timeline faults, and caption read errors. The native runtime owns the
+first assertion and numeric error stack for each thread, with automatic
+platform cleanup. Studio uses the same actor fault messages with its
+existing debugger and error stack. The legacy Kauai assertion symbol
+forwards to the C provider in hosts that still link Kauai.
+Next, move Nickelodeon reconstruction archive names and profiles onto
+native C services and remove its dependency on the Kauai archive adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

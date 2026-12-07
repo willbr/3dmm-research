@@ -5,8 +5,10 @@
 #include "mm/body_create.h"
 #include "mm/material_resource.h"
 #include "mm/model_resource.h"
+#include "mm/native_diagnostics.h"
 #include "mm/preview_actor.h"
 #include "mm/preview_frame.h"
+#include "mm/preview_diagnostic_services.h"
 #include "mm/preview_issue.h"
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
@@ -54,6 +56,9 @@ static int issue_results(void)
     MMPreviewSession session = {0};
     MMPreviewIssue issue = {0};
     MMChunkEntry entry = {0};
+    const MMPreviewFrameActorDiagnostics *actor = mm_preview_actor_diagnostics();
+    const MMPreviewSessionPresentationHost *presentation = mm_preview_presentation_diagnostics();
+    MMI32 native_error;
     int result = 0;
 
     session.has_missing_resource = 1;
@@ -78,6 +83,24 @@ static int issue_results(void)
     CHECK(!mm_preview_issue_session_result(MM_PREVIEW_SESSION_BUDGET_LIMIT, &entry, 0, &issue));
     CHECK(issue.code == MM_PREVIEW_ISSUE_RESOURCE_LIMIT && issue.has_chunk &&
           issue.type == entry.type && issue.number == entry.number);
+
+    actor->begin(&session);
+    CHECK(actor->healthy(&session));
+    actor->timeline(&session, MM_ACTOR_UNKNOWN_EVENT);
+    mm_preview_report_missing_font();
+#ifdef MM_PREVIEW_DIAGNOSTIC_ASSERTIONS
+    CHECK(!actor->healthy(&session));
+    CHECK(!strcmp(mm_native_diagnostics_assertion(), "Unknown event type"));
+#else
+    CHECK(actor->healthy(&session));
+#endif
+    actor->timeline(&session, MM_ACTOR_LIFETIME_INCOMPLETE);
+    presentation->begin();
+    presentation->bad_string(&session);
+    CHECK(actor->healthy(&session));
+    CHECK(mm_native_diagnostics_pop(&native_error) && native_error == MM_PREVIEW_ERROR_STRING_READ);
+    CHECK(mm_native_diagnostics_pop(&native_error) && native_error == MM_PREVIEW_ERROR_ACTOR_LIFETIME);
+    CHECK(!mm_native_diagnostics_pop(&native_error));
     result = 1;
 done:
     return result;

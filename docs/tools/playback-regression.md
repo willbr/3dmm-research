@@ -37665,3 +37665,34 @@ retained 45 different and 40 inconclusive component comparisons.
 All 26 selected runtime checks and 30 C89 syntax checks passed. The new
 C diagnostic source passed strict C89 on Windows x86, Windows x64,
 and Linux x64. Marcus rebuilt and relaunched.
+
+## C89 native Preview assertion and error callbacks (7 December 2026)
+
+Preview and Marcus use C diagnostic callbacks for timeline faults, caption
+read errors, and the missing-font assertion. The native runtime retains the
+first assertion and a separate numeric error stack per thread. Studio uses
+the shared actor fault messages with its debugger and error stack. The
+legacy Kauai assertion symbol forwards into the native provider in hosts
+that still link it.
+
+The C-only runtime checks verify assertion truncation, first-assertion
+retention, duplicate error coalescing, native error preservation, and worker
+isolation. The C Preview fixture checks debug timeline faults and the order
+of numeric actor and caption errors. The diagnostic probe reproduced all
+42,240 prior results and linked the new Preview diagnostics with the C
+frame and native runtime libraries. The six VMM exports reproduced their
+scene ranges and first-frame images. SDL Studio passed the transform,
+rotation, keyframe, validation, and save/reopen authoring workflow.
+
+Suite `20261207T215725Z-2764f6f3` completed all 48 runs. Both rebuilt
+hosts reproduced the prior `20261207T214419Z-17de0685` results for all
+251 seek images per host, eight Marcus frame and presentation sequences,
+and 144 retail verdicts. Both audible Marcus PCM captures matched after
+trimming edge silence. The suite retained the same 45 different and
+40 inconclusive component comparisons.
+
+All 29 selected x64 runtime checks, the Inspector data check, both x86
+runtime checks, and all 30 C89 syntax checks passed. The C callback probe
+passed with debug assertions enabled and disabled. The new C sources
+passed strict C89 on Windows x86, Windows x64, and Linux x64. Marcus
+rebuilt and relaunched.

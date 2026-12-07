@@ -1,8 +1,7 @@
 #include <exception>
 #include <memory>
 #include <utility>
-#include "diagnostics.h"
-#include "mm/preview_diagnostics.h"
+#include "mm/preview_diagnostic_services.h"
 #include "preview_presentation.h"
 #include "preview_audio_output.h"
 #include "engine_movie_graph.h"
@@ -85,14 +84,14 @@ bool ReadSessionPresentation(const MMPreviewSession &session, Id scene, int mode
                              const MMPreviewOwnedPresentationOutput &out)
 {
     static_assert(witNil == 0 && witLim == 4, "Preview pause admission");
-    const int result = mm_preview_session_presentation(&session, scene.type, scene.number, mode, &PreviewDiagnostics::PresentationDiagnostics(), &out);
+    const int result = mm_preview_session_presentation(&session, scene.type, scene.number, mode, mm_preview_presentation_diagnostics(), &out);
     if (result == -1) throw std::bad_alloc();
     return result > 0;
 }
 
 int LoadSessionPlaybackPresentation(MMPreviewSession &session)
 {
-    return mm_preview_session_load_playback_presentation(&session, &PreviewDiagnostics::PresentationDiagnostics());
+    return mm_preview_session_load_playback_presentation(&session, mm_preview_presentation_diagnostics());
 }
 
 
@@ -139,7 +138,7 @@ bool ReadPresentation(const MMMovieSessionGraph &graph, ChunkNumber scene,
 {
     return ReadPublicPresentation(PresentationCollector(out), [&](const MMPreviewOwnedPresentationOutput &services) {
         MMPreviewCaptionText text{};
-        text.bad_string = BadCaptionString;
+        text.bad_string = mm_preview_report_bad_caption;
         const auto codec = mm_preview_stored_caption_codec(&text, mm_native_text_host());
         const int result = mm_preview_presentation_owned(&graph, scene, soundSheet, includeCaptions, &codec, nullptr, 0, &services);
         if (result == -1) throw std::bad_alloc();
@@ -168,7 +167,7 @@ bool ReadCaptionData(const MMTextBoxState &box, const MMRichTextState &text, con
     MMPreviewOwnedCaption caption{};
     const std::unique_ptr<MMPreviewOwnedCaption, decltype(&mm_preview_owned_caption_dispose)>
         owner(&caption, mm_preview_owned_caption_dispose);
-    codecText.bad_string = Internal::BadCaptionString;
+    codecText.bad_string = mm_preview_report_bad_caption;
     const auto codec = mm_preview_caption_text_codec(&codecText, sizeof(achar), koskCur,
                                                      MacWin(koskUniWin, koskUniMac), mm_native_text_host());
     const int result = mm_preview_caption_body_owned(&box, &text, &stream, encoding, &codec, &caption);

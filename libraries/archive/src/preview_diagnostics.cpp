@@ -1,15 +1,12 @@
 #include "mm/preview_diagnostics.h"
+#include "mm/native_diagnostics.h"
+#include "mm/preview_diagnostic_services.h"
 #include "mm/preview_issue.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_session.h"
 #include "diagnostics.h"
-#include "kauai_core.h"
-#include "socdef.h"
-#include "engine_actor_timeline.h"
 #include <new>
 #include <stdexcept>
-#undef size
-ASSERTNAME
 
 namespace MM
 {
@@ -17,27 +14,18 @@ bool Internal::PreviewFailure(Error &error, ErrorCode code, const char *message)
 {
     error.code = code;
     error.message = message;
-    if (code == ErrorCode::decode_failed && Internal::AssertionFailed())
-        error.message += std::string(" ") + Internal::DiagnosticMessage();
+    if (code == ErrorCode::decode_failed)
+    {
+        if (const auto *assertion = mm_native_diagnostics_assertion())
+            error.message += std::string(" ") + assertion;
+    }
     return false;
-}
-
-void Internal::BadCaptionString(void *)
-{
-    PushErc(ercStnRead);
-    Warn("bad String data");
 }
 
 namespace PreviewDiagnostics
 {
 namespace
 {
-const MMPreviewFrameActorDiagnostics actorDiagnostics{
-    [](void *) { Internal::ClearDiagnostic(); },
-    [](void *) -> int { return !Internal::AssertionFailed(); },
-    EngineActorTimeline::Diagnostic};
-const MMPreviewSessionPresentationHost presentationHost{Internal::ClearDiagnostic, Internal::BadCaptionString};
-
 ErrorCode ArchiveCode(MMPreviewIssueCode code)
 {
     switch (code)
@@ -70,7 +58,7 @@ int Diagnose(Error &error, Policy policy, Arguments... arguments)
     {
     case MM_PREVIEW_SIGNAL_MEMORY: throw std::bad_alloc();
     case MM_PREVIEW_SIGNAL_TEXT_ENCODING: throw std::range_error("Archive text cannot be decoded.");
-    case MM_PREVIEW_SIGNAL_MISSING_FONT: Bug("chunk not found"); break;
+    case MM_PREVIEW_SIGNAL_MISSING_FONT: mm_preview_report_missing_font(); break;
     default: break;
     }
     if (issue.code != MM_PREVIEW_ISSUE_NONE)
@@ -79,8 +67,8 @@ int Diagnose(Error &error, Policy policy, Arguments... arguments)
 }
 } // namespace
 
-const MMPreviewFrameActorDiagnostics &ActorDiagnostics() { return actorDiagnostics; }
-const MMPreviewSessionPresentationHost &PresentationDiagnostics() { return presentationHost; }
+const MMPreviewFrameActorDiagnostics &ActorDiagnostics() { return *mm_preview_actor_diagnostics(); }
+const MMPreviewSessionPresentationHost &PresentationDiagnostics() { return *mm_preview_presentation_diagnostics(); }
 
 bool CheckSessionResult(int result, const MMChunkEntry *failed, Error &error, bool content)
 {

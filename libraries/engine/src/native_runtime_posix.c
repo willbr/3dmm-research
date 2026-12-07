@@ -4,10 +4,41 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "mm/native_runtime.h"
+#include "native_diagnostics_storage.h"
 #include <errno.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <time.h>
+
+static pthread_once_t diagnostics_once = PTHREAD_ONCE_INIT;
+static pthread_key_t diagnostics_key;
+static int diagnostics_ready;
+
+static void init_diagnostics(void)
+{
+    diagnostics_ready = pthread_key_create(&diagnostics_key, free) == 0;
+}
+
+MMNativeDiagnosticStorage *mm_native_diagnostics_storage(void)
+{
+    const int saved = errno;
+    MMNativeDiagnosticStorage *storage = NULL;
+    if (pthread_once(&diagnostics_once, init_diagnostics) == 0 && diagnostics_ready)
+    {
+        storage = pthread_getspecific(diagnostics_key);
+        if (!storage)
+        {
+            storage = calloc(1, sizeof(*storage));
+            if (storage && pthread_setspecific(diagnostics_key, storage) != 0)
+            {
+                free(storage);
+                storage = NULL;
+            }
+        }
+    }
+    errno = saved;
+    return storage;
+}
 
 struct MMNativeMutex { pthread_mutex_t lock; };
 struct MMNativeThread {

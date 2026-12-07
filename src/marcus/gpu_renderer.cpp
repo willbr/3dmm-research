@@ -1,4 +1,5 @@
 #include "gpu_renderer.h"
+#include "mm/preview_diagnostic_services.h"
 #include "mm/preview_diagnostics.h"
 #include "zb_capture.h"
 #include "gpu_shaders.h"
@@ -562,11 +563,11 @@ MMPreviewFrameHost MarcusRasterHost::Services()
     services.context = this;
     services.begin = [](void *context) {
         static_cast<MarcusRasterHost *>(context)->error = {};
-        MM::PreviewDiagnostics::ActorDiagnostics().begin(nullptr);
+        mm_preview_actor_diagnostics()->begin(nullptr);
     };
     services.healthy = [](void *context) -> int {
         return !static_cast<MarcusRasterHost *>(context)->exception &&
-               MM::PreviewDiagnostics::ActorDiagnostics().healthy(nullptr);
+               mm_preview_actor_diagnostics()->healthy(nullptr);
     };
     if (renderer)
     {
