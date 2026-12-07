@@ -3210,6 +3210,111 @@ static int studio_browser_text_rows(void)
     return 0;
 }
 
+typedef struct BrowserLabelProbe
+{
+    unsigned short storage[MM_STRING_MAX + 2];
+    MMStringValue label;
+    char trace[4];
+    int length, text_status, font_status, horizontal, vertical;
+    MMI32 font;
+} BrowserLabelProbe;
+
+static int browser_label_text(void *context, const MMStringValue *label)
+{
+    BrowserLabelProbe *probe = context;
+    probe->trace[probe->length++] = label ? 'T' : 'C';
+    probe->trace[probe->length] = 0;
+    if (label)
+    {
+        probe->label.unit = label->unit;
+        mm_string_value_copy(&probe->label, label->buffer);
+    }
+    else
+        mm_string_value_clear(&probe->label);
+    return probe->text_status;
+}
+
+static int browser_label_font(void *context, MMI32 font, int horizontal, int vertical)
+{
+    BrowserLabelProbe *probe = context;
+    probe->trace[probe->length++] = 'F';
+    probe->trace[probe->length] = 0;
+    probe->font = font;
+    probe->horizontal = horizontal;
+    probe->vertical = vertical;
+    return probe->font_status;
+}
+
+static int studio_browser_labels(void)
+{
+    const char action[] = {'A', 0, 'B'}, sound[] = "Bells";
+    const unsigned short face[] = {'F', 0x00e9, 'l'};
+    unsigned char text[24], offsets[16];
+    MMStringTable labels = {0};
+    MMCollectionStorage storage = {0};
+    MMBrowserThumbnailRow row = {0};
+    MMArray thumbnails = {NULL, sizeof(row), 1, -1, 0, 0};
+    BrowserLabelProbe probe = {0};
+    MMStudioBrowserLabelServices services = {NULL, browser_label_text, browser_label_font};
+    MMI32 font = 37, selected = 99;
+
+    services.context = &probe;
+    probe.text_status = 1;
+    probe.font_status = 1;
+    probe.label.buffer = probe.storage;
+    thumbnails.storage = &storage;
+    storage.buffers[0].data = (unsigned char *)&row;
+    storage.buffers[0].capacity = sizeof(row);
+    row.label_index = 1;
+    labels.strings = text;
+    labels.string_capacity = sizeof(text);
+    labels.entries = offsets;
+    labels.entry_capacity = sizeof(offsets);
+    labels.unit_bytes = 1;
+    labels.stride = 4;
+    labels.free_count = -1;
+    CHECK(mm_strings_add(&labels, action, sizeof(action), NULL, NULL));
+    CHECK(mm_strings_add(&labels, sound, 5, NULL, NULL));
+    CHECK(mm_studio_browser_draw_label(&labels, NULL, 0, MM_STUDIO_BROWSER_LABEL_TEXT, &services) == 1);
+    CHECK(!strcmp(probe.trace, "T") && mm_string_value_equal(&probe.label, action, sizeof(action)));
+    probe.length = 0;
+    CHECK(mm_studio_browser_draw_label(&labels, &thumbnails, 0, MM_STUDIO_BROWSER_LABEL_NAMED, &services) == 1);
+    CHECK(!strcmp(probe.trace, "T") && mm_string_value_equal(&probe.label, sound, 5));
+    CHECK(mm_studio_browser_clear_label(&services) == 1 && !strcmp(probe.trace, "TC"));
+    CHECK(mm_string_value_count(&probe.label) == 0);
+
+    probe.length = 0;
+    probe.text_status = 0;
+    CHECK(mm_studio_browser_draw_label(&labels, &thumbnails, 0, MM_STUDIO_BROWSER_LABEL_NAMED, &services) == 1);
+    CHECK(mm_studio_browser_draw_label(&labels, NULL, 0, MM_STUDIO_BROWSER_LABEL_TEXT, &services) == 0);
+    CHECK(!strcmp(probe.trace, "TT"));
+    row.label_index = 7;
+    probe.length = 0;
+    CHECK(mm_studio_browser_draw_label(&labels, &thumbnails, 0, MM_STUDIO_BROWSER_LABEL_NAMED, &services) == 0);
+    CHECK(!mm_studio_browser_label_font(&labels, 0, &selected) && selected == 99 && probe.length == 0);
+
+    labels.count = labels.bytes = 0;
+    labels.unit_bytes = 2;
+    labels.stride = 8;
+    CHECK(mm_strings_add(&labels, face, 3, &font, NULL));
+    CHECK(mm_studio_browser_label_font(&labels, 0, &selected) && selected == font);
+    CHECK(!mm_studio_browser_label_font(&labels, 1, &selected) && selected == font);
+    probe.text_status = 1;
+    CHECK(mm_studio_browser_draw_label(&labels, NULL, 0, MM_STUDIO_BROWSER_LABEL_FONT, &services) == 1);
+    CHECK(!strcmp(probe.trace, "TF") && probe.label.unit == 2 && mm_string_value_equal(&probe.label, face, 3));
+    CHECK(probe.font == font && probe.horizontal == MM_FONT_ALIGN_LEFT && probe.vertical == MM_FONT_ALIGN_MIDDLE);
+    probe.length = 0;
+    probe.text_status = -2;
+    CHECK(mm_studio_browser_draw_label(&labels, NULL, 0, MM_STUDIO_BROWSER_LABEL_FONT, &services) == -2);
+    CHECK(!strcmp(probe.trace, "T"));
+    probe.length = 0;
+    probe.text_status = 1;
+    probe.font_status = -1;
+    CHECK(mm_studio_browser_draw_label(&labels, NULL, 0, MM_STUDIO_BROWSER_LABEL_FONT, &services) == -1);
+    CHECK(!strcmp(probe.trace, "TF"));
+    return 0;
+}
+
 typedef struct BrowserGraphicProbe
 {
     char trace[8];
@@ -8394,7 +8499,8 @@ int main(void)
         studio_window_shortcuts() || studio_playback_commands() || studio_recording_and_actor_timing() ||
         studio_tool_commands() || studio_scene_tool_notices() || studio_rollover_cursors() || studio_movement_commands() ||
         studio_actor_placement_controls() || studio_creation_commands() || studio_actor_browser_choices() ||
-        studio_browser_navigation() || studio_browser_text_rows() || studio_browser_graphic_rows() || studio_browser_lifecycle() ||
+        studio_browser_navigation() || studio_browser_text_rows() || studio_browser_labels() || studio_browser_graphic_rows() ||
+        studio_browser_lifecycle() ||
         studio_browser_launch() || studio_splot() ||
         studio_theater() || studio_navigation() || studio_shutdown() || studio_place_lifecycle() ||
         studio_movie_replacement() ||

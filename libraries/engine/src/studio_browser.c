@@ -119,6 +119,59 @@ int mm_studio_browser_create_text_rows(const MMStudioBrowserState *browser, long
     return 1;
 }
 
+int mm_studio_browser_label_font(const MMStringTable *labels, long index, MMI32 *font)
+{
+    return labels && index >= 0 && (unsigned long)index < labels->count &&
+           mm_strings_get_extra(labels, (MMU32)index, font, sizeof(*font));
+}
+
+int mm_studio_browser_draw_label(const MMStringTable *labels, const MMArray *thumbnails, long index,
+                                MMStudioBrowserLabelKind kind, const MMStudioBrowserLabelServices *s)
+{
+    unsigned short storage[MM_STRING_MAX + 2];
+    MMStringValue label = {0};
+    const void *text;
+    MMU32 count, label_index;
+    MMI32 font = 0;
+    int status;
+
+    if (index < 0 || !labels)
+        return 0;
+    if (kind == MM_STUDIO_BROWSER_LABEL_NAMED)
+    {
+        const MMBrowserThumbnailRow *row;
+        if (!thumbnails || (unsigned long)index >= thumbnails->count || thumbnails->width != sizeof(*row))
+            return 0;
+        row = mm_array_at(thumbnails, (MMU32)index);
+        if (!row)
+            return 0;
+        label_index = row->label_index;
+    }
+    else
+    {
+        if ((unsigned long)index >= labels->count)
+            return 0;
+        label_index = (MMU32)index;
+    }
+    if (!mm_strings_get(labels, label_index, &text, &count) ||
+        (kind == MM_STUDIO_BROWSER_LABEL_FONT && !mm_studio_browser_label_font(labels, index, &font)))
+        return 0;
+    label.buffer = storage;
+    label.unit = labels->unit_bytes;
+    mm_string_value_set(&label, text, (MMI32)count);
+    status = s->set_text(s->context, &label);
+    if (kind == MM_STUDIO_BROWSER_LABEL_NAMED && status == 0)
+        return 1;
+    if (status <= 0 || kind != MM_STUDIO_BROWSER_LABEL_FONT)
+        return status;
+    return s->set_font(s->context, font, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_MIDDLE);
+}
+
+int mm_studio_browser_clear_label(const MMStudioBrowserLabelServices *s)
+{
+    return s->set_text(s->context, NULL);
+}
+
 int mm_studio_browser_draw_graphic(const MMStudioBrowserState *browser, MMU32 number, MMI32 offset_x, MMI32 offset_y,
                                   int center, const MMStudioBrowserGraphicServices *s)
 {

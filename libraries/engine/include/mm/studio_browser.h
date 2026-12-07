@@ -90,6 +90,26 @@ typedef struct MMStudioBrowserTextRowServices
 int mm_studio_browser_create_text_rows(const MMStudioBrowserState *, long first_parent, MMI32 inset_x, MMI32 inset_y,
                                       const MMStudioBrowserTextRowServices *);
 
+typedef enum MMStudioBrowserLabelKind
+{
+    MM_STUDIO_BROWSER_LABEL_TEXT, MM_STUDIO_BROWSER_LABEL_NAMED, MM_STUDIO_BROWSER_LABEL_FONT
+} MMStudioBrowserLabelKind;
+
+typedef struct MMStudioBrowserLabelServices
+{
+    void *context;
+    /* Label text is borrowed for this call. A null label clears the control. */
+    int (*set_text)(void *, const MMStringValue *);
+    int (*set_font)(void *, MMI32 font, int horizontal, int vertical);
+} MMStudioBrowserLabelServices;
+
+/* Named rows resolve the thumbnail's label index. They still succeed when
+ * the control is unavailable. Font rows style the label after setting text. */
+int mm_studio_browser_draw_label(const MMStringTable *, const MMArray *thumbnails, long index,
+                                MMStudioBrowserLabelKind, const MMStudioBrowserLabelServices *);
+int mm_studio_browser_clear_label(const MMStudioBrowserLabelServices *);
+int mm_studio_browser_label_font(const MMStringTable *, long index, MMI32 *font);
+
 typedef struct MMStudioBrowserGraphicServices
 {
     void *context;

@@ -1360,9 +1360,56 @@ LFail:
     return fRet;
 }
 
+namespace {
+
+struct BrowserLabelHost : DocumentStorageHost
+{
+    PGraphicsObject child;
+    PTextGraphicsObject label = nullptr;
+    const MMStudioBrowserLabelServices services{this, Text, Font};
+
+    explicit BrowserLabelHost(PGraphicsObject child) : DocumentStorageHost(nullptr), child(child) {}
+
+    static int Text(void *context, const MMStringValue *name)
+    {
+        auto &host = *static_cast<BrowserLabelHost *>(context);
+        return host.Guard([&]() -> int {
+            if (!host.child)
+            {
+                Assert(!name, "No TextGraphicsObject for the text");
+                return 0;
+            }
+            const bool isLabel = host.child->FIs(kclsTextGraphicsObject);
+            Assert(isLabel, "GraphicsObject isn't a TextGraphicsObject");
+            if (!isLabel)
+                return 0;
+            host.label = static_cast<PTextGraphicsObject>(host.child);
+            String text;
+            if (name)
+                text.SetSt(static_cast<PPascalString>(name->buffer));
+            else
+                text.SetNil();
+            host.label->SetText(&text);
+            return 1;
+        });
+    }
+
+    static int Font(void *context, MMI32 font, int horizontal, int vertical)
+    {
+        auto &host = *static_cast<BrowserLabelHost *>(context);
+        return host.Guard([&] {
+            host.label->SetFont(font);
+            host.label->SetAlign(horizontal, vertical);
+            return 1;
+        });
+    }
+};
+
+} // namespace
+
 /****************************************************
  *
- * Removes the text from the unused tgob
+ * Clears a named label while keeping the control in its frame.
  *
  ****************************************************/
 void BrowserNamedList::_ReleaseThumFrame(long ifrm)
@@ -1370,17 +1417,9 @@ void BrowserNamedList::_ReleaseThumFrame(long ifrm)
     AssertThis(0);
     AssertIn(ifrm, 0, _page.capacity);
 
-    String stn;
-    PGraphicsObject pgob;
-
-    pgob = _PgobFromIfrm(ifrm);
-    if (pvNil != pgob)
-    {
-        stn.SetNil();
-        ((PTextGraphicsObject)pgob)->SetText(&stn);
-    }
-
-    // The BrowserNamedList class retains the tgob while the browser is up
+    BrowserLabelHost host(_PgobFromIfrm(ifrm));
+    mm_studio_browser_clear_label(&host.services);
+    host.Rethrow();
 }
 
 /****************************************************
@@ -1395,19 +1434,12 @@ bool BrowserNamedList::_FSetThumFrame(long ithd, PGraphicsObject pgobPar)
     AssertIn(ithd, 0, _pglthd->IvMac());
     AssertPo(pgobPar, 0);
 
-    PTextGraphicsObject ptgob;
-    String stnLabel;
-    ThumbnailDescriptor thd{};
-
-    _pglthd->Get(ithd, &thd);
-    _pgst->GetStn(thd.label_index, &stnLabel);
-    ptgob = (PTextGraphicsObject)(pgobPar->PgobFirstChild());
-
-    Assert(pvNil != ptgob, "No TextGraphicsObject for the text");
-    if (pvNil != ptgob)
-        ptgob->SetText(&stnLabel);
-
-    return fTrue;
+    const auto rows = _pglthd->CoreRows();
+    const auto labels = _pgst->CoreStrings();
+    BrowserLabelHost host(pgobPar->PgobFirstChild());
+    const int status = mm_studio_browser_draw_label(&labels, &rows, ithd, MM_STUDIO_BROWSER_LABEL_NAMED, &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 
 /****************************************************
@@ -1824,24 +1856,11 @@ bool BrowserText::_FSetThumFrame(long istn, PGraphicsObject pgobPar)
     AssertIn(istn, 0, _pgst->IvMac());
     AssertPo(pgobPar, 0);
 
-    PTextGraphicsObject ptgob;
-    String stnLabel;
-
-    _pgst->GetStn(istn, &stnLabel);
-    ptgob = (PTextGraphicsObject)(pgobPar->PgobFirstChild());
-
-    Assert(pvNil != ptgob, "No TextGraphicsObject for the text");
-    if (pvNil != ptgob)
-    {
-        Assert(ptgob->FIs(kclsTextGraphicsObject), "GraphicsObject isn't a TextGraphicsObject");
-        if (ptgob->FIs(kclsTextGraphicsObject))
-        {
-            ptgob->SetText(&stnLabel);
-            return fTrue;
-        }
-    }
-
-    return fFalse;
+    const auto labels = _pgst->CoreStrings();
+    BrowserLabelHost host(pgobPar->PgobFirstChild());
+    const int status = mm_studio_browser_draw_label(&labels, nullptr, istn, _labelKind, &host.services);
+    host.Rethrow();
+    return status > 0;
 }
 
 /****************************************************

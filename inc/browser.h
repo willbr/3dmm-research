@@ -397,6 +397,7 @@ class BrowserText : public BrowserText_PAR
   protected:
     PStringTable_GST _pgst;
     bool _fEnableAccel;
+    MMStudioBrowserLabelKind _labelKind;
 
     virtual long _Cthum(void)
     {
@@ -412,7 +413,8 @@ class BrowserText : public BrowserText_PAR
     //
     // Constructors and destructors
     //
-    BrowserText(PGraphicsObjectBlock pgcb) : BrowserText_PAR(pgcb)
+    BrowserText(PGraphicsObjectBlock pgcb, MMStudioBrowserLabelKind labelKind = MM_STUDIO_BROWSER_LABEL_TEXT)
+        : BrowserText_PAR(pgcb), _labelKind(labelKind)
     {
         _idsFont = idsNil;
     }

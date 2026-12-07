@@ -3812,8 +3812,11 @@ C89 now positions graphical thumbnails and centers the Roll Call's stock
 graphics within their frames. It resolves the Roll Call entries, creates
 centered labels for 3D text, and publishes or clears actor and prop
 rollover labels.
-Next, move text and named browser row content lookup and updates into C89,
-including label indices and the font menu's row presentation.
+C89 now reads and clears Studio browser labels, follows named thumbnail
+label indices, and applies the font menu's face and alignment after
+setting the label text. Font selection reads the same catalog entry.
+Next, move popup sizing and selection payloads into C89, preserving
+top and bottom anchoring and the text style menu's mask and value.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

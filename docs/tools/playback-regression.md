@@ -35639,3 +35639,36 @@ checks and fifteen Classic checks passed, with both save/load tests
 passing on isolated retries after template construction failures. Marcus
 rebuilt, relaunched, and passed playback. V3dmm passed nine checks and
 reproduced six VMM files byte for byte.
+
+## C89 Studio browser labels and font rows (7 December 2026)
+
+The engine fixture checks named thumbnail indirection, counted narrow
+and UTF-16 labels, clearing reused controls, and the distinct handling
+of missing controls in named and plain lists. It verifies that font
+rows set text before font and alignment, that the selection uses the
+same font lookup, and that callback failures propagate.
+
+SDL and Classic each matched sixteen font menu regions through
+scrolling, selection, and reopening, plus twenty-one title, Listener,
+speech, and Effects regions. SDL matched three Action rows and passed
+the preview and manual-step workflow. Caption formatting and reopening,
+WAVE and MIDI import, and copying an effect from a movie reproduced the
+pre-change observations and four saved movies byte for byte.
+
+In suite `20261207T031837Z-27a2c7bc`, SDL and Marcus matched all four
+caption and all four copied-effect seek canvases and both authored
+playback sequences against retail. The caption was silent. SDL matched
+the effect request, and both ports produced less audible effect output
+than retail. Two caption and one effect SDL timestamps exceeded the
+25 ms tolerance. Marcus timing and sound-request observation and both
+ports' continuous image alignment remained inconclusive. Pre-change SDL
+suite `20261207T032629Z-8f681bcc` matched all eight rebuilt seek canvases
+and reproduced the same timestamp counts and audible effect duration.
+
+The full `engine-c89-syntax` gate passed. The changed C files compiled
+under strict C89 on Windows x86 and x64 and Linux x64. Thirty-eight
+portable checks and seventeen Classic checks passed, including the
+string-table and counted-string checks in both builds. Portable save/load
+passed on an isolated retry after a template construction failure.
+Marcus rebuilt, relaunched, and passed playback. V3dmm passed nine
+checks and reproduced six VMM files byte for byte.

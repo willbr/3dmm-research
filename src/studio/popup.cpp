@@ -257,39 +257,18 @@ LFail:
 }
 
 /***************************************************************************
-    Set the font of the TextGraphicsObject to the font listed in the menu item
-***************************************************************************/
-bool MenuPopupFont::_FSetThumFrame(long istn, PGraphicsObject pgobPar)
-{
-    if (MenuPopupFont_PAR::_FSetThumFrame(istn, pgobPar))
-    {
-        PTextGraphicsObject ptgob = (PTextGraphicsObject)pgobPar->PgobFirstChild();
-        LegacyLong onn;
-
-        /* By the time we get this far, MenuPopupFont_PAR should have already checked
-            these */
-        Assert(ptgob != pvNil, "No TextGraphicsObject for the text");
-        Assert(ptgob->FIs(kclsTextGraphicsObject), "GraphicsObject isn't a TextGraphicsObject");
-
-        _pgst->GetExtra(istn, &onn);
-        ptgob->SetFont(onn);
-        ptgob->SetAlign(tahLeft, tavCenter);
-        return fTrue;
-    }
-    return fFalse;
-}
-
-/***************************************************************************
     Tell the studio that the font was selected
 ***************************************************************************/
 void MenuPopupFont::_ApplySelection(long ithumSelect, long sid)
 {
     AssertThis(0);
 
-    LegacyLong onn;
-
-    _pgst->GetExtra(ithumSelect, &onn);
-    vpcex->EnqueueCid(cidTextSetFont, _pstdio, pvNil, onn);
+    const auto labels = _pgst->CoreStrings();
+    MMI32 font;
+    const bool found = mm_studio_browser_label_font(&labels, ithumSelect, &font);
+    Assert(found, "Missing font for the selected row");
+    if (found)
+        vpcex->EnqueueCid(cidTextSetFont, _pstdio, pvNil, font);
 }
 
 /***************************************************************************

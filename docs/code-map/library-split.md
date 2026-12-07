@@ -6553,6 +6553,12 @@ choose a graphic or centered text, then writes the name to the actor or
 prop rollover slot. Hidden rows clear their slots. Studio maps template
 numbers to native graphics and binds the graphics and string registry.
 
+`studio_browser.c` reads the counted text for Action and named sound
+rows and clears reused named labels. The font popup uses the same row
+update path, with each catalog entry's font, left alignment, and
+vertical centering. The font command uses the same catalog lookup.
+Studio supplies the native text control and enqueues the font command.
+
 `studio_browser.c` selects each launch route and its thumbnail root, key, and
 starting selection. Background and camera browsers read the loaded background
 number and the scene event's source. Action starts at the selected actor's

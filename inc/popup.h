@@ -66,8 +66,7 @@ class MenuPopupFont : public MenuPopupFont_PAR
     void _AdjustRc(long cthum, long cfrm);
 
     virtual void _ApplySelection(long ithumSelect, long sid);
-    virtual bool _FSetThumFrame(long istn, PGraphicsObject pgobPar);
-    MenuPopupFont(PGraphicsObjectBlock pgcb) : MenuPopupFont_PAR(pgcb)
+    MenuPopupFont(PGraphicsObjectBlock pgcb) : MenuPopupFont_PAR(pgcb, MM_STUDIO_BROWSER_LABEL_FONT)
     {
     }
 

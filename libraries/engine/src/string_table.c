@@ -45,6 +45,15 @@ int mm_strings_get(const MMStringTable *t, MMU32 i, const void **text, MMU32 *co
     *count = n;
     return 1;
 }
+int mm_strings_get_extra(const MMStringTable *t, MMU32 i, void *extra, MMU32 bytes)
+{
+    const void *text;
+    MMU32 count;
+    if (!extra || !bytes || !mm_strings_get(t, i, &text, &count) || bytes != t->stride - 4)
+        return 0;
+    memcpy(extra, t->entries + (size_t)i * t->stride + 4, bytes);
+    return 1;
+}
 static int ensure(MMStringTable *t, MMU32 bytes, MMU32 count)
 {
     if (bytes >= LIMIT || count > (LIMIT - 1) / t->stride)

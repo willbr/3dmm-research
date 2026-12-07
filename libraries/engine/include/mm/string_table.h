@@ -28,6 +28,8 @@ extern "C"
     };
     typedef int (*MMStringCompare)(void *, const void *, MMU32, const void *, MMU32);
     int mm_strings_get(const MMStringTable *, MMU32, const void **, MMU32 *);
+    /* Copy the live entry's extra bytes when the output size matches. */
+    int mm_strings_get_extra(const MMStringTable *, MMU32, void *, MMU32 bytes);
     int mm_strings_insert(MMStringTable *, MMU32, const void *, MMU32, const void *);
     int mm_strings_add(MMStringTable *, const void *, MMU32, const void *, MMU32 *);
     int mm_strings_put(MMStringTable *, MMU32, const void *, MMU32);
