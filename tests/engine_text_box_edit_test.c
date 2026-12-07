@@ -1,5 +1,6 @@
 #include "text_box_edit_test_host.h"
 #include "mm/movie_archive_edit.h"
+#include "mm/text.h"
 #include "scene_member_fixture.h"
 
 enum { BOX_TEST_READ_HEADER = -2 };
@@ -207,6 +208,119 @@ static int clipboard_view(void)
     t.box_selected = t.can_paste_text = 1;
     CHECK(mm_text_box_clipboard_enable(MM_BOX_CLIP_PASTE_TOOL, &s) == MM_BOX_CLIP_ENABLED);
     CHECK(t.count == 3 && t.calls[2] == MM_BOX_CLIP_CAN_PASTE_TEXT);
+    return 0;
+}
+
+typedef struct RevisionTestHost
+{
+    BoxTestHost base;
+    MMMovieTitle source_font, restored_font;
+    MMI32 source_encoding, restored_encoding;
+} RevisionTestHost;
+
+static int revision_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditRequest *request)
+{
+    RevisionTestHost *host = context;
+    TestBox *box;
+    int result;
+    if (op != MM_BOX_GET_REVISION_METADATA && op != MM_BOX_SET_REVISION_METADATA &&
+        op != MM_BOX_CAPTURE_TEXT && op != MM_BOX_RESTORE_REVISION)
+        return box_call(&host->base, op, request);
+    result = box_step(&host->base, op);
+    if (result <= 0)
+        return result;
+    box = request->object;
+    switch (op)
+    {
+    case MM_BOX_GET_REVISION_METADATA:
+        request->value = box->width;
+        request->second = host->source_encoding;
+        request->word = host->source_font.count;
+        request->flags = host->source_font.unit;
+        request->font_name = mm_movie_title_text(&host->source_font);
+        return 1;
+    case MM_BOX_SET_REVISION_METADATA:
+        box->width = request->value;
+        host->restored_encoding = request->second;
+        return mm_movie_title_init(&host->restored_font, request->flags) &&
+               mm_movie_title_set(&host->restored_font, request->font_name, request->word);
+    case MM_BOX_CAPTURE_TEXT:
+        if (host->source_font.unit == 2)
+        {
+            const unsigned short label[] = {'A', 0x00e9};
+            return mm_text_copy_snapshot_set_text(request->captured, label, 2, 2);
+        }
+        return mm_text_copy_snapshot_set_text(request->captured, "A\xe9", 2, 1);
+    default:
+        box->count = request->stored->characters;
+        return 1;
+    }
+}
+
+static int revision_metadata(void)
+{
+    const unsigned char narrow[] = {'F', 0xe9, 'o'};
+    const unsigned short wide[] = {'F', 0x00e9, 'o'};
+    RevisionTestHost host;
+    MMTextBoxRevision revision = {0};
+    MMTextBoxEditServices services;
+    TestBox *source, *rebuilt;
+    const void *name;
+    void *output;
+    unsigned unit;
+
+    for (unit = 1; unit <= 2; ++unit)
+    {
+        services = box_setup(&host.base);
+        services.context = &host;
+        services.call = revision_call;
+        source = &host.base.objects[0];
+        source->width = 123;
+        source->state.story = 1;
+        host.source_encoding = unit == 1 ? MM_TEXT_MAC : MM_TEXT_UTF16_BE;
+        name = unit == 1 ? (const void *)narrow : (const void *)wide;
+        CHECK(mm_movie_title_init(&host.source_font, unit) && mm_movie_title_set(&host.source_font, name, 3));
+
+        host.base.failAt = 4;
+        revision.width = 99;
+        CHECK(mm_text_box_revision_capture(source, &revision, &services) == -73);
+        CHECK(revision.width == 99 && !revision.content.text.bytes.buffers[0].data);
+        CHECK(host.base.events[3].op == MM_BOX_GET_REVISION_METADATA);
+
+        host.base.calls = host.base.failAt = 0;
+        CHECK(mm_text_box_revision_capture(source, &revision, &services) == 1);
+        CHECK(revision.width == 123 && revision.font_system == host.source_encoding &&
+              revision.font_name.unit == unit && revision.font_name.count == 3);
+        CHECK(revision.first == 1 && revision.end == 10 && revision.content.bounds.right == 190 &&
+              revision.content.story && revision.content.font == 3 && revision.content.height == 19);
+        CHECK(revision.content.text.unit == unit && revision.content.text.characters == 3);
+        CHECK(mm_movie_title_set(&host.source_font, NULL, 0));
+        CHECK(!memcmp(mm_movie_title_text(&revision.font_name), name, 3 * unit));
+
+        host.base.calls = 0;
+        CHECK(mm_text_box_revision_rebuild(&revision, &output, &services) == 1 && output == &host.base.objects[1]);
+        rebuilt = output;
+        CHECK(rebuilt->width == 123 && rebuilt->count == 3 && !rebuilt->suspended &&
+              rebuilt->font == 3 && rebuilt->height == 19 && rebuilt->background == source->background);
+        CHECK(host.restored_encoding == host.source_encoding && host.restored_font.count == 3 &&
+              !memcmp(mm_movie_title_text(&host.restored_font), name, 3 * unit));
+        CHECK(host.base.events[2].op == MM_BOX_RESTORE_REVISION &&
+              host.base.events[3].op == MM_BOX_SET_REVISION_METADATA && host.base.events[4].op == MM_BOX_SET_DEFAULTS);
+
+        host.base.calls = 0;
+        host.base.falseOp = MM_BOX_SET_REVISION_METADATA;
+        CHECK(!mm_text_box_revision_rebuild(&revision, &output, &services) && !output && !rebuilt->refs);
+        CHECK(host.base.calls == 5 && host.base.events[4].op == MM_BOX_RELEASE);
+        mm_text_box_revision_dispose(&revision);
+
+        CHECK(mm_text_box_revision_capture(source, &revision, &services) == 1);
+        CHECK(revision.font_name.unit == unit && !revision.font_name.count);
+        revision.font_name.count = MM_STRING_MAX + 1;
+        host.base.calls = 0;
+        output = source;
+        CHECK(!mm_text_box_revision_rebuild(&revision, &output, &services) && !output && !host.base.calls);
+        mm_text_box_revision_dispose(&revision);
+    }
     return 0;
 }
 
@@ -501,6 +615,7 @@ int main(void)
     h.objects[3].clipboard.bounds.right = (-2147483647L - 1);
     CHECK(invoke(14, &h, &p) == 1 && h.objects[1].state.left == 177 && h.objects[1].state.right == 178);
     CHECK(!clipboard_view());
+    CHECK(!revision_metadata());
     CHECK(!tool_view());
     CHECK(!live_roster());
     puts("C89 text-box factories, transactions, property selection, clipboard commands and failures passed");

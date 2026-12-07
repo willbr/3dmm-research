@@ -3821,9 +3821,12 @@ catalog's mask and value, and the font picker uses the catalog's font.
 C89 now sequences popup construction, font catalog retention, priority
 registration, first draw, command binding, and layout. A failed step
 after allocation releases the popup and its native registrations.
-Next, move the remaining caption revision metadata capture from
-`TextBox` into the shared C89 edit and save path, including layout width
-and the default font's name and encoding.
+C89 now captures and reinstates caption revision layout width and the
+default font's name and encoding. An unsuccessful capture discards the
+partial snapshot, and the scene receives a rebuilt caption only after
+its metadata has been restored.
+Next, sequence detached rich-text snapshot restore and its layout cache
+reset in the shared C89 text layer.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

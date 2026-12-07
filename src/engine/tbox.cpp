@@ -1339,13 +1339,7 @@ bool TextBox::FCaptureRevision(MMTextBoxRevision *revision)
 {
     TextBoxEditHost host;
     const auto services = host.Services();
-    if (mm_text_box_revision_capture(this, revision, &services) <= 0)
-        return false;
-    revision->width = _dxpDef;
-    revision->font_system = _oskFont;
-    mm_movie_title_init(&revision->font_name, sizeof(achar));
-    mm_movie_title_set(&revision->font_name, _stnFontDef.Prgch(), _stnFontDef.Cch());
-    return true;
+    return mm_text_box_revision_capture(this, revision, &services) > 0;
 }
 
 PTBOX TextBox::PtboxFromRevision(const MMTextBoxRevision &revision)

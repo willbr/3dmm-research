@@ -35728,3 +35728,37 @@ portable checks and seventeen Classic checks passed, with Classic
 save/load passing on an isolated retry after a template construction
 failure. Marcus rebuilt, relaunched, and passed playback. V3dmm passed
 nine checks and reproduced six VMM files byte for byte.
+
+## C89 caption revision metadata (7 December 2026)
+
+The engine fixture verifies that a caption revision owns the copied
+font name in narrow or UTF-16 units, and keeps the original encoding and
+layout width. It checks empty names, oversized counts, cleanup after
+capture failure, and releasing a rebuilt caption if metadata cannot be
+restored.
+
+SDL cut, undid, redid, and reopened single and overlapping captions.
+The history and all four saves matched the pre-change build byte for
+byte. Classic matched ten captures and the restored save. The native
+scene-content test passed in both builds, and its 31,048-byte portable
+trace matched the retained pre-change trace.
+
+In suite `20261207T075513Z-2be497ba`, SDL and Marcus matched the authored
+frame sequences and expected silence for all three movies. All 24 seek
+canvases per host matched the earlier caption history captures. SDL
+matched retail on all eight single-caption canvases and differed by one
+pixel in seven frames of each overlap movie. Marcus reproduced its
+earlier retail differences in five canvases of the single-caption movie
+and seven of each overlap movie. Five SDL timestamps per movie exceeded
+25 ms. The immediate pre-change SDL run `20261207T075714Z-cce43016`
+produced the same seek images and timestamp counts. Marcus
+timing and sound requests and both ports' continuous image alignment
+remained inconclusive.
+
+All 28 C89 syntax and Marcus C89 checks passed. The changed C files
+compiled strictly on Windows x86 and x64 and Linux x64. Forty-one
+portable and twenty Classic checks passed, plus the native scene-content
+test in each build. Portable save/load passed on an isolated retry after
+a template construction failure. Marcus rebuilt, relaunched, and passed
+playback. V3dmm passed nine checks and reproduced six VMM files byte for
+byte.

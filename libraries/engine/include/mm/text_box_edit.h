@@ -48,7 +48,8 @@ typedef enum MMTextBoxEditOperation
     MM_BOX_SET_BOUNDS, MM_BOX_ADD, MM_BOX_SELECT, MM_BOX_ATTACH_MOUSE,
     MM_BOX_UNDO_SCENE, MM_BOX_UNDO_FRAME, MM_BOX_CURRENT_SCENE, MM_BOX_SWITCH_SCENE,
     MM_BOX_SEEK_SCENE, MM_BOX_STORY, MM_BOX_GET_BOUNDS, MM_BOX_POSITION_VIEW,
-    MM_BOX_GOTO, MM_BOX_FLUSH, MM_BOX_REPLAY_EDIT
+    MM_BOX_GOTO, MM_BOX_FLUSH, MM_BOX_REPLAY_EDIT,
+    MM_BOX_GET_REVISION_METADATA, MM_BOX_SET_REVISION_METADATA
 } MMTextBoxEditOperation;
 typedef struct MMTextBoxEditRequest
 {
@@ -60,7 +61,7 @@ typedef struct MMTextBoxEditRequest
     MMTextCharacter character, difference;
     MMTextCopySnapshot *captured;
     const MMTextCopySnapshot *stored;
-    const MMTextBoxRevision *revision;
+    const void *font_name;
 } MMTextBoxEditRequest;
 typedef struct MMTextBoxEditServices
 {
@@ -82,7 +83,10 @@ typedef struct MMTextBoxEditServices
      *   SET_BACKGROUND also receives flags; SET_WIDTH/UNDO_LIMIT use value;
      * - READ_TEXT receives the resolved rich-text chunk; NEW_COPY receives bounds;
      * - CAPTURE_TEXT fills captured from object; RESTORE_TEXT applies stored to object;
-     *   RESTORE_REVISION uses stored and revision to restore a detached document exactly;
+     *   RESTORE_REVISION uses stored to restore a detached document exactly;
+     *   GET/SET_REVISION_METADATA use value/second for width/encoding,
+     *   word/flags for font name length/unit width and font_name for its units;
+     *   the getter's borrowed name stays live until the next host call;
      * - SCENE_BOX receives index in value, text in other for document calls;
      *   VIEW/ACTIVE_VIEW return object; CHECK_TEXT_VIEW receives value=1 for
      *   a text-box view, 0 for a generic text view, then returns a boolean;
@@ -129,7 +133,8 @@ int mm_text_box_wrap_undo(void *record, const MMTextBoxEditServices *);
 int mm_text_box_clipboard_create(void *text, const MMTextBoxEditServices *);
 void mm_text_box_clipboard_dispose(MMTextBoxClipboard *);
 int mm_text_box_clipboard_paste(const MMTextBoxClipboard *, const MMTextBoxEditServices *);
-/* Rebuild returns a detached owner. Its scene supplies frame state on insertion. */
+/* Capture into an empty revision. Failure leaves it untouched. Rebuild returns
+ * a detached owner. Its scene supplies frame state on insertion. */
 int mm_text_box_revision_capture(void *text, MMTextBoxRevision *, const MMTextBoxEditServices *);
 int mm_text_box_revision_rebuild(const MMTextBoxRevision *, void **text, const MMTextBoxEditServices *);
 void mm_text_box_revision_dispose(MMTextBoxRevision *);

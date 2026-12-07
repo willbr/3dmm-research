@@ -346,10 +346,20 @@ static int restore_caption(void *text, const MMTextBoxClipboard *clipboard, cons
     int result;
     q.object = text; TRY(CALL(MM_BOX_SUSPEND_UNDO));
     q.stored = &clipboard->text;
-    q.revision = revision;
     result = CALL(revision ? MM_BOX_RESTORE_REVISION : MM_BOX_RESTORE_TEXT);
     if (result <= 0)
         return result;
+    if (revision)
+    {
+        q.value = revision->width;
+        q.second = revision->font_system;
+        q.word = revision->font_name.count;
+        q.flags = revision->font_name.unit;
+        q.font_name = mm_movie_title_text(&revision->font_name);
+        result = CALL(MM_BOX_SET_REVISION_METADATA);
+        if (result <= 0)
+            return result;
+    }
     q.value = clipboard->font; q.second = clipboard->height;
     TRY(CALL(MM_BOX_SET_DEFAULTS)); TRY(CALL(MM_BOX_RESUME_UNDO));
     q.word = clipboard->background; q.flags = 0;
@@ -401,10 +411,30 @@ done:
 
 int mm_text_box_revision_capture(void *text, MMTextBoxRevision *revision, const MMTextBoxEditServices *p)
 {
+    MMTextBoxRevision captured = {0};
+    MMTextBoxEditRequest q = {0};
     const MMTextBoxState *state = p->state(p->context, text);
-    revision->first = state->first;
-    revision->end = state->end;
-    return capture_caption(text, &revision->content, p);
+    int result;
+    captured.first = state->first;
+    captured.end = state->end;
+    result = capture_caption(text, &captured.content, p);
+    if (result > 0)
+    {
+        q.object = text;
+        result = CALL(MM_BOX_GET_REVISION_METADATA);
+        if (result > 0)
+        {
+            captured.width = q.value;
+            captured.font_system = q.second;
+            result = mm_movie_title_init(&captured.font_name, q.flags) &&
+                     mm_movie_title_set(&captured.font_name, q.font_name, q.word);
+        }
+    }
+    if (result > 0)
+        *revision = captured;
+    else
+        mm_text_box_revision_dispose(&captured);
+    return result;
 }
 
 int mm_text_box_revision_rebuild(const MMTextBoxRevision *revision, void **text, const MMTextBoxEditServices *p)
@@ -412,6 +442,9 @@ int mm_text_box_revision_rebuild(const MMTextBoxRevision *revision, void **text,
     MMTextBoxEditRequest q = {0};
     int result;
     *text = NULL;
+    if ((revision->font_name.unit != 1 && revision->font_name.unit != 2) ||
+        revision->font_name.count > MM_STRING_MAX)
+        return 0;
     q.bounds = revision->content.bounds;
     result = CALL(MM_BOX_NEW_COPY);
     if (result > 0 && q.object)
