@@ -32,7 +32,6 @@ public:
     MMArchiveReader *Reader() const { return input.reader; }
 };
 
-std::string ArchiveChunkName(MMArchiveReader *, MMU32 type, MMU32 number);
 bool ArchiveCatalogError(int status, const MMChunkEntry &, Error &);
 std::string ArchiveTextUtf8(const void *units, std::size_t count);
 bool ArchiveTextUtf8(const MMStringValue &, std::string &out);

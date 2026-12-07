@@ -4040,8 +4040,12 @@ scene and edit publication points. The C++ Preview API marshals rows from
 the same snapshots. Actor bounds and selection colours now read through
 the C frame binding, with the normal palette index shared with Studio.
 Marcus also calls the C frame picker for geometry and changes orbit targets
-through its C view controller. Next, move standalone asset metadata and
-action catalogue publication onto the C archive reader.
+through its C view controller. The C frame binding now supplies standalone
+asset metadata and action rows, and reads selected template names through
+the C archive reader. Marcus reads its frame and camera state directly
+from the native session for timing, rendering and movie information.
+Next, move the camera guide projection, placement point queries and
+thumbnail camera transaction onto the C frame binding.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

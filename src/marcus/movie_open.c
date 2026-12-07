@@ -30,6 +30,25 @@ void marcus_movie_state_init(MarcusMovieState *state)
     state->orbit_object = -1;
 }
 
+int marcus_movie_read_info(const MMPreviewSession *session, const MarcusSceneRows *scenes,
+                            const MMPreviewObjectRows *objects, const MarcusSoundSheet *sounds, MarcusInfo *info)
+{
+    const MMPreviewLiveStatus *status = mm_preview_frame_asset_status(session);
+    if (!info || session->playback.selected < 0)
+        return 0;
+    info->scene = session->playback.selected;
+    info->scene_count = (int)scenes->count;
+    info->object_count = (int)objects->count;
+    info->first_frame = status->first;
+    info->last_frame = status->last;
+    info->frame = status->frame;
+    info->camera = status->current_camera;
+    info->camera_count = status->camera_count;
+    info->sound_count = (int)sounds->model.cue_count;
+    info->sound_track_count = (int)sounds->model.track_count;
+    return 1;
+}
+
 int marcus_movie_ensure_resources(MarcusMovieState *state, int (*open_resources)(void *), void *context)
 {
     if (!state->resources_ready && !open_resources(context))

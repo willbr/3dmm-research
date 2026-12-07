@@ -93,6 +93,8 @@ typedef struct MarcusMoviePublication
 } MarcusMoviePublication;
 
 void marcus_movie_state_init(MarcusMovieState *);
+int marcus_movie_read_info(const struct MMPreviewSession *, const MarcusSceneRows *,
+                            const struct MMPreviewObjectRows *, const struct MarcusSoundSheet *, MarcusInfo *);
 
 typedef struct MarcusRetailServices
 {

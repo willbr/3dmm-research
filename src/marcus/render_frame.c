@@ -87,7 +87,7 @@ int marcus_render_frame(const MarcusFrameRender *render, const MMPreviewView *in
     image->projection = marcus_render_projection(&rendered->projection);
     image->scene_camera = marcus_render_projection(&rendered->scene_camera);
     image->scene = playback->selected;
-    image->frame = *render->frame_number;
+    image->frame = mm_preview_frame_asset_status(render->session)->frame;
     image->authored_camera = plan.movie;
     image->document = render->document;
     if (plan.grid && rendered->depth)

@@ -152,20 +152,6 @@ catch (const std::exception &)
     return Fail(error, ErrorCode::unsupported_format, "Archive text cannot be decoded.");
 }
 
-std::string ArchiveChunkName(MMArchiveReader *reader, MMU32 type, MMU32 number)
-{
-    const auto chunks = mm_archive_reader_access(reader);
-    MMU32 position;
-    if (mm_chunk_find(&chunks, type, number, &position) != MM_CHUNK_OK)
-        return {};
-    MMArchiveName name;
-    const auto titles = KauaiChunkTitleIO();
-    const MMArchiveNameProfile names = {&titles, mm_native_text_host(), sizeof(achar), 0};
-    if (!mm_archive_reader_display_name(reader, position, &names, &name))
-        throw std::range_error("Archive text cannot be decoded.");
-    return std::string(name.utf8, name.utf8_bytes);
-}
-
 std::string ArchiveTextUtf8(const void *value, std::size_t unitsCount)
 {
     std::string result;

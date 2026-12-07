@@ -42,14 +42,16 @@ int marcus_playback_movie_time(const MarcusPlaybackTimeView *view, MarcusMovieTi
 {
     const MarcusMovieTime empty = {0};
     const MMPreviewSessionPlayback *playback;
+    const MMPreviewLiveStatus *status;
     if (!time)
         return 0;
     *time = empty;
     if (!view || !prepare_movie(view, host))
         return 0;
     playback = &view->scene.session->playback;
+    status = mm_preview_frame_asset_status(view->scene.session);
     mm_movie_sound_schedule_movie_time(mm_preview_session_seek_schedule(view->scene.session), (size_t)playback->selected,
-        *view->displayed_frame, mm_polled_playback_frame_seconds(&playback->presentation.clock),
+        status->frame, mm_polled_playback_frame_seconds(&playback->presentation.clock),
         playback->presentation.cursor.finished, &time->duration_seconds, &time->position_seconds);
     return 1;
 }

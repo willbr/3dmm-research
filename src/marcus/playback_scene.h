@@ -25,7 +25,6 @@ typedef struct MarcusPlaybackTimeView
 {
     MarcusPlaybackSceneView scene;
     size_t displayed_scenes;
-    const MMI32 *displayed_frame;
 } MarcusPlaybackTimeView;
 
 typedef struct MarcusPlaybackTimeHost

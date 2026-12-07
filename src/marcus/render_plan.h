@@ -39,7 +39,6 @@ typedef struct MarcusFrameRender
     const MarcusRenderOptions *options;
     const struct MarcusCaptionTarget *caption;
     int renderer;
-    const MMI32 *frame_number;
     unsigned long document;
 } MarcusFrameRender;
 

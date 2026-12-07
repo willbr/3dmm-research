@@ -17,11 +17,13 @@ struct BrRasterTriangle;
 struct MMActorAnimation;
 struct MMActorAnimationRange;
 struct MMPrivateArchiveProfile;
+struct MMArchiveNameProfile;
 struct MMSceneReframeTransform;
 struct MMPreviewSession;
 struct MMPreviewSessionPresentationHost;
 struct MMPreviewSessionServices;
 struct MMPreviewLiveDefinitions;
+struct MMPreviewLiveStatus;
 struct MMMovieSceneJournal;
 struct MMMovieActorTrackJournal;
 struct MMMovieActorPlacement;
@@ -48,6 +50,8 @@ void mm_preview_frame_file_close(struct MMPreviewSession *);
  * optionally reports diagnostics. */
 int mm_preview_frame_select_asset(struct MMPreviewSession *, MMU32 type, MMU32 number, int preserve_framing,
                                   MMPreviewAdmission *diagnostic);
+/* Borrow the live frame and asset metadata until the session is replaced. */
+const struct MMPreviewLiveStatus *mm_preview_frame_asset_status(const struct MMPreviewSession *);
 /* Pose the selected template using its admitted action/cel table. Returns MM_PREVIEW_ADMIT. */
 int mm_preview_frame_pose_asset(struct MMPreviewSession *, MMU32 action, MMU32 cel);
 /* Apply MTRL 0 to a selected text template. Return 1 on success, 0 without
@@ -176,6 +180,12 @@ int mm_preview_frame_set_actor_action(struct MMPreviewSession *, MMU32 index, MM
  * native name width (1 or 2 bytes). Visiting returns 1 on success, 0 on
  * rejection or -1 for bad text. */
 typedef int MMPreviewFrameActionVisit(void *, const char *, size_t, MMI32 cels);
+/* Visit the selected template's action rows in authored order, including a
+ * loaded prefix after failed admission. NULL names uses the session cache's
+ * native codec. Labels include the action number. The visitor borrows UTF-8
+ * and returns 1 to continue. Return 1, 0 on rejection, or -1 for bad text. */
+int mm_preview_frame_asset_actions(const struct MMPreviewSession *, const struct MMArchiveNameProfile *names,
+                                   void *, MMPreviewFrameActionVisit *);
 MMI32 mm_preview_frame_actor_action_count(const struct MMPreviewSession *, MMI32 object);
 int mm_preview_frame_actor_actions(const struct MMPreviewSession *, MMI32 object, unsigned text_unit, void *,
                                    MMPreviewFrameActionVisit *);

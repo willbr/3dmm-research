@@ -37126,3 +37126,29 @@ All 23 native movie and archive outputs matched byte for byte. Three Marcus
 VMM exports matched after mapping generated names and chunk numbers. SDL's
 V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
 for byte.
+
+## C89 Preview asset metadata and action catalogue (7 December 2026)
+
+The default and stored Preview provider traces matched their previous
+action names, cel counts, geometry, renders and pose diagnostics byte for
+byte. A standalone C caller read Alexander's 33 actions from the selected
+asset, checked the first label and stopped enumeration early. It also
+posed the last cel and checked that a rejected asset cleared the catalogue
+and selection state. Marcus's movie info, seek diagnostics, timing and
+rendered image metadata trace matched byte for byte across two scenes.
+
+Suite `20261207T175817Z-108050b2` completed all 48 runs, with 16 fresh Marcus
+captures and 32 reused retail and Studio captures. All 251 seek images
+per host, eight Marcus frame and presentation sequences, and 144 retail
+comparison verdicts matched the previous build. The suite retained 45
+different and 40 inconclusive component comparisons.
+
+All 62 selected checks passed, including Vulkan raster parity and the x64
+Marcus integration with its rebuilt x86 ASM worker. The changed C sources
+compiled in strict C89 for Windows x86, Windows x64 with narrow and wide
+native paths, and Linux x64. Marcus rebuilt and relaunched.
+
+All 23 native movie and archive outputs matched byte for byte. Three Marcus
+VMM exports matched after mapping generated names and chunk numbers. SDL's
+V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
+for byte.

@@ -13,6 +13,7 @@
 #include "mm/sound_resource.h"
 #include "mm/playback.h"
 #include "mm/preview_camera.h"
+#include "mm/preview_frame.h"
 #include "mm/preview_render.h"
 #include "mm/preview_session.h"
 #include "mm/preview_timeline.h"
@@ -283,6 +284,7 @@ struct MarcusPlayer : MarcusMovieState
     char error[1024] = {};
     MMI32 &Selected() { return preview.PlaybackScene(); }
     MMI32 Selected() const { return preview.PlaybackScene(); }
+    const MMPreviewLiveStatus &FrameStatus() const { return *mm_preview_frame_asset_status(&preview.NativeSession()); }
     MarcusCaptionTarget captionTarget{};
     std::shared_ptr<MarcusMovieFile> timingInput;
     std::string timingResources, timingContent;
@@ -304,7 +306,7 @@ namespace
 MarcusPlayer::UndoState CurrentSnapshot(const MarcusPlayer &movie)
 {
     return {movie.edits, movie.poses, movie.frameRanges, movie.Selected(),
-            movie.Selected() < 0 ? 0 : movie.preview.Info().currentFrame, movie.modified != 0, movie.timingInput};
+            movie.Selected() < 0 ? 0 : movie.FrameStatus().frame, movie.modified != 0, movie.timingInput};
 }
 struct EditHistory
 {
@@ -618,7 +620,7 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
         player.ResetTimingJob();
     const auto selected = static_cast<std::size_t>(player.Selected());
     if ((host.soundTimingChanged || host.captionTimingChanged || selected < cached) && selected < player.sceneInfo.size() &&
-        player.preview.Info().asset.number == player.sceneInfo.Number(selected) &&
+        player.FrameStatus().asset_number == player.sceneInfo.Number(selected) &&
         mm_movie_sound_schedule_size(player.preview.SeekSchedule()) <= selected)
         return ReadSoundSheet(&player, player.Selected(), error, false);
     return true;
@@ -755,7 +757,7 @@ struct SoundSheetHost
 
     MarcusPlaybackTimeView TimeView() const
     {
-        return {SceneView(), movie.sceneInfo.size(), &movie.preview.Info().currentFrame};
+        return {SceneView(), movie.sceneInfo.size()};
     }
 
     static int Extend(void *p, MMMovieSoundSchedule *staged, const MMMovieSceneOrder *order,
@@ -931,7 +933,7 @@ bool RenderWorker(MarcusPlayer &player, const MMPreviewView &view, MMPreviewOwne
         snapshot = CaptureSceneSnapshot(player, true);
     if (!player.asmRenderer)
         player.asmRenderer = std::make_unique<MarcusASMRenderer>(*snapshot, player.timingResources);
-    if (!player.asmRenderer->Render(player.Selected(), player.preview.Info().currentFrame, view, frame, error,
+    if (!player.asmRenderer->Render(player.Selected(), player.FrameStatus().frame, view, frame, error,
                                     mm_movie_worker_placements_data(&batch), batch.count, snapshot, player.asmResetOrbit))
     {
         player.ResetASMRenderer();
@@ -965,7 +967,7 @@ bool Render(MarcusPlayer *player, const MMPreviewView &view, MarcusImage *image,
 {
     FrameHost host{*player, error, player->rasterizers[player->renderer].get(), {}};
     const MarcusFrameRender render{&player->preview.NativeSession(), &player->frame, &player->renderOptions,
-        &player->captionTarget, player->renderer, &player->preview.Info().currentFrame, player->document};
+        &player->captionTarget, player->renderer, player->document};
     const MarcusFrameRenderHost services{&host,
         [](void *p) {
             return FrameHost::Run(p, [](auto &h) {
@@ -1093,8 +1095,8 @@ struct RangeEditHost
     {
         return {this, &movie.Selected(), &movie.preview.NativeSession().playback.presentation.cursor,
             [](void *p, MMMovieRangeEdit *out) {
-                const auto &info = static_cast<RangeEditHost *>(p)->movie.preview.Info();
-                *out = {info.firstFrame, info.lastFrame, info.currentFrame};
+                const auto &status = static_cast<RangeEditHost *>(p)->movie.FrameStatus();
+                *out = {status.first, status.last, status.frame};
             },
             Effect,
             [](void *p) {
@@ -1539,7 +1541,7 @@ struct SnapshotHost
             [](void *p, MMI32 scene) {
                 const auto &movie = static_cast<SnapshotHost *>(p)->movie;
                 return int(movie.Selected() == scene && static_cast<std::size_t>(scene) < movie.sceneInfo.size() &&
-                           movie.preview.Info().scene && movie.preview.Info().asset.number == movie.sceneInfo.Number(scene));
+                           movie.FrameStatus().scene && movie.FrameStatus().asset_number == movie.sceneInfo.Number(scene));
             },
             Apply,
             [](void *p, const void *record) {
@@ -1916,8 +1918,8 @@ struct SceneEditHost
 
     MarcusSceneEditRequest Request() const
     {
-        const auto &info = movie.preview.Info();
-        return {movie.sceneInfo.Data(), movie.sceneInfo.size(), movie.Selected(), info.firstFrame, info.currentFrame,
+        const auto &status = movie.FrameStatus();
+        return {movie.sceneInfo.Data(), movie.sceneInfo.size(), movie.Selected(), status.first, status.frame,
                 &movie.baseSceneOrder, &movie.assets[MARCUS_ASSET_BACKGROUND], movie.edits->storyboards.get(),
                 &movie.edit_ids, &movie.sourceIds, &movie.retail_source};
     }
@@ -2321,9 +2323,9 @@ static bool PublishActorMembership(MarcusPlayer *player, const MMPreviewLiveProp
 
 static MarcusActorEditScene ActorEditScene(const MarcusPlayer &movie)
 {
-    const auto &frame = movie.preview.Info();
+    const auto &frame = movie.FrameStatus();
     return {movie.sceneInfo.Data(), movie.sceneInfo.size(), movie.Selected(),
-            frame.currentFrame, frame.firstFrame, frame.lastFrame};
+            frame.frame, frame.first, frame.last};
 }
 
 struct ActorMembershipHost
@@ -2648,15 +2650,15 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             if (!marcus_is_storyboard(player))
             { error.message = "Copy to camera requires a storyboard scene."; return false; }
-            const auto &info = player->preview.Info();
+            const auto &status = player->FrameStatus();
             MarcusBoardPose pose;
-            if (!work || work->scene != player->Selected() || work->frame != info.currentFrame ||
+            if (!work || work->scene != player->Selected() || work->frame != status.frame ||
                 work->document != player->document || !marcus_board_pose_from_view(work, &pose))
             { error.message = "Use a current perspective work view."; return false; }
             const auto board = MarcusGetStoryboardView(player);
-            if (!board || info.currentCamera >= static_cast<unsigned>(board->values.angle_count))
+            if (!board || status.current_camera >= static_cast<unsigned>(board->values.angle_count))
             { error.message = "The active storyboard angle is unavailable."; return false; }
-            const auto camera = info.currentCamera;
+            const auto camera = status.current_camera;
             auto changed = *board;
             pose.camera.move_speed = changed.values.angles[camera].camera.move_speed;
             changed.values.angles[camera] = pose;
@@ -2887,10 +2889,10 @@ extern "C"
     int marcus_copy_to_camera(MarcusPlayer *player, const MarcusImage *work)
     {
         return Guard(player, [&](MM::Error &error) {
-            const auto &info = player->preview.Info();
+            const auto &frame = player->FrameStatus();
             const MarcusReframeRequest request{&player->preview.NativeSession(), &player->sourceIds,
                 player->sceneInfo.Data(), player->sceneInfo.size(), player->document,
-                info.currentFrame, player->retail_source, info.currentCamera};
+                frame.frame, player->retail_source, frame.current_camera};
             CameraReframeHost host{*player, error, {}, {}, {}, {}};
             const auto services = host.Services();
             const int status = marcus_reframe_scene(&request, work, &services);
@@ -3019,7 +3021,7 @@ extern "C"
             image->pitch = image->width * 4; image->rgba = player->costumeImage.rgba.data();
             image->projection = CopyProjection(player->costumeImage.projection);
             std::copy(player->costumeImage.contentRect, player->costumeImage.contentRect + 4, image->content_rect);
-            image->scene = player->Selected(); image->frame = player->preview.Info().currentFrame; image->document = player->document;
+            image->scene = player->Selected(); image->frame = player->FrameStatus().frame; image->document = player->document;
             return true;
         });
     }
@@ -3078,7 +3080,7 @@ extern "C"
         *image = {};
         return Guard(player, [&](MM::Error &error) {
             if (width < 64 || height < 64 || width > 1024 || height > 1024) return false;
-            const auto frame = player->preview.Info().currentFrame;
+            const auto frame = player->FrameStatus().frame;
             if (clip)
             {
                 const auto key = std::make_tuple(player->document, player->Selected(), frame, object, action);
@@ -3230,10 +3232,10 @@ extern "C"
             const MMSceneCameraJournalServices services{
                 &host,
                 [](void *p, MMI32 *first, MMI32 *frame, MMU32 *count) {
-                    const auto &info = static_cast<Host *>(p)->movie.preview.Info();
-                    *first = info.firstFrame;
-                    *frame = info.currentFrame;
-                    *count = info.cameraCount;
+                    const auto &status = static_cast<Host *>(p)->movie.FrameStatus();
+                    *first = status.first;
+                    *frame = status.frame;
+                    *count = status.camera_count;
                 },
                 [](void *p, MMI32 key, MMU32 camera) -> int {
                     auto &h = *static_cast<Host *>(p);
@@ -3300,8 +3302,8 @@ extern "C"
     {
         if (image) *image = {};
         return Guard(player, [&](MM::Error &error) {
-            if (!image || player->Selected() < 0 || camera >= player->preview.Info().cameraCount) return false;
-            const auto previous = player->preview.Info().currentCamera;
+            if (!image || player->Selected() < 0 || camera >= player->FrameStatus().camera_count) return false;
+            const auto previous = player->FrameStatus().current_camera;
             struct Restore
             {
                 MM::Preview &preview;
@@ -3326,7 +3328,7 @@ extern "C"
             image->rgba = thumbnail.image.rgba;
             image->scene_camera = CopyProjection(thumbnail.image.scene_camera);
             image->scene = player->Selected();
-            image->frame = player->preview.Info().currentFrame;
+            image->frame = player->FrameStatus().frame;
             return true;
         });
     }
@@ -3413,20 +3415,8 @@ extern "C"
     }
     int marcus_info(const MarcusPlayer *player, MarcusInfo *info)
     {
-        if (!player || !info || player->Selected() < 0)
-            return 0;
-        const auto &source = player->preview.Info();
-        info->scene = player->Selected();
-        info->scene_count = static_cast<int>(player->sceneInfo.size());
-        info->object_count = static_cast<int>(player->objects.size());
-        info->first_frame = source.firstFrame;
-        info->last_frame = source.lastFrame;
-        info->frame = source.currentFrame;
-        info->camera = source.currentCamera;
-        info->camera_count = source.cameraCount;
-        info->sound_count = static_cast<int>(player->soundSheet.model.cue_count);
-        info->sound_track_count = static_cast<int>(player->soundSheet.model.track_count);
-        return 1;
+        return player && marcus_movie_read_info(&player->preview.NativeSession(), &player->sceneInfo,
+                                                 &player->objects, &player->soundSheet, info);
     }
     int marcus_movie_time_async(MarcusPlayer *player, MarcusMovieTime *time)
     {
@@ -3824,7 +3814,7 @@ extern "C"
             MarcusFramePickGeometry geometry{&session, &MM::Preview::ActorDiagnostics()};
             const MarcusFramePickHost services{&geometry, marcus_frame_pick_geometry, player->playback.CaptionFonts()};
             MarcusFramePickStatus status;
-            const int result = marcus_pick_frame(&session, player->preview.Info().currentFrame,
+            const int result = marcus_pick_frame(&session, player->FrameStatus().frame,
                                                  player->document, image, x, y, object_index, &services, &status);
             if (status.geometry != MM_PREVIEW_PICK_OK) return MM::Preview::CheckPickResult(status.geometry, error);
             if (status.caption) return MarcusPlayback::CheckCaptions(status.caption, error);

@@ -20,6 +20,7 @@
 #include "mm/archive_reader.h"
 #include "mm/actor_animation.h"
 #include "mm/movie_sound_archive.h"
+#include "mm/native_text.h"
 #include "mm/scene_reframe.h"
 #include "mm/background_preview.h"
 #include "mm/movie_placement_batch.h"
@@ -62,6 +63,36 @@ bool Fail(Error &error, ErrorCode code, const char *message)
         error.message += std::string(" ") + Internal::DiagnosticMessage();
     return false;
 }
+
+struct ActionListOutput
+{
+    std::vector<PreviewAction> &rows;
+    std::exception_ptr exception;
+
+    static int Visit(void *p, const char *name, std::size_t bytes, MMI32 cels)
+    {
+        auto &out = *static_cast<ActionListOutput *>(p);
+        try
+        {
+            out.rows.push_back({std::string(name, bytes), static_cast<std::uint32_t>(cels)});
+            return 1;
+        }
+        catch (...)
+        {
+            out.exception = std::current_exception();
+            return 0;
+        }
+    }
+
+    void Check(int result) const
+    {
+        if (exception)
+            std::rethrow_exception(exception);
+        if (result < 0)
+            throw std::range_error("Archive text cannot be decoded.");
+    }
+};
+
 MMPreviewView CoreView(const PreviewView &view)
 {
     MMPreviewView v = {};
@@ -121,12 +152,13 @@ struct Preview::Impl
     template <class Output> bool ReadSceneTiming(Id, const Output &, Error &);
     Id Asset() const
     {
-        return {live.status.asset_type, live.status.asset_number};
+        const auto &status = *mm_preview_frame_asset_status(&session);
+        return {status.asset_type, status.asset_number};
     }
-    void PublishInfo()
+    void PublishInfo(bool geometry = false)
     {
-        const auto &s = live.status;
-        info.asset = Asset();
+        const auto &s = *mm_preview_frame_asset_status(&session);
+        info.asset = {s.asset_type, s.asset_number};
         info.prop = s.prop != 0;
         info.scene = s.scene != 0;
         info.timeline = s.timeline != 0;
@@ -136,15 +168,11 @@ struct Preview::Impl
         info.actors = s.reported_actors;
         info.cameraCount = s.camera_count;
         info.currentCamera = s.current_camera;
-    }
-    void PublishAction(MMU32 action, const MMPreviewLiveAction &entry)
-    {
-        const auto name = entry.has_chunk ? Internal::ArchiveChunkName(session.assets.reader, kctgActn, entry.chunk_number)
-                                          : std::string();
-        PreviewAction row;
-        row.name = name.empty() ? "Action " + std::to_string(action) : std::to_string(action) + ": " + name;
-        row.celCount = entry.cels;
-        info.actions.push_back(std::move(row));
+        if (geometry)
+        {
+            info.parts = s.parts;
+            info.triangles = s.triangles;
+        }
     }
     int SetSceneBackground(const MMTag *tag, bool replace)
     {
@@ -155,11 +183,6 @@ struct Preview::Impl
     }
     std::string MissingResource(const char *fallback = "") const;
     bool FrameResult(int result, Error &error);
-    void PublishGeometry()
-    {
-        info.parts = live.status.parts;
-        info.triangles = live.status.triangles;
-    }
     void ClearAsset(bool preserveFraming = false)
     {
         MMPreviewLiveServices services = {};
@@ -359,29 +382,10 @@ bool Preview::ObjectCostumes(int object, std::vector<PreviewCostume> &out, Error
 bool Preview::ObjectActions(int object, std::vector<PreviewAction> &out, Error &error) const
 {
     error = {}; out.clear();
-    struct Output
-    {
-        std::vector<PreviewAction> &rows;
-        std::exception_ptr exception;
-    } output{out, {}};
+    ActionListOutput output{out, {}};
     const int result = mm_preview_frame_actor_actions(&_impl->session, object, sizeof(achar), &output,
-        [](void *p, const char *name, size_t bytes, MMI32 cels) -> int {
-            auto &out = *static_cast<Output *>(p);
-            try
-            {
-                out.rows.push_back({std::string(name, bytes), static_cast<std::uint32_t>(cels)});
-                return 1;
-            }
-            catch (...)
-            {
-                out.exception = std::current_exception();
-                return 0;
-            }
-        });
-    if (output.exception)
-        std::rethrow_exception(output.exception);
-    if (result < 0)
-        throw std::range_error("Archive text cannot be decoded.");
+                                                       ActionListOutput::Visit);
+    output.Check(result);
     return result > 0 || Fail(error, ErrorCode::invalid_argument, "Select an actor, prop or 3D text object with actions.");
 }
 bool Preview::WriteObjectAnimation(int object, const PreviewAnimationEdit &edit, const std::string &path,
@@ -1322,10 +1326,11 @@ try
     MMPreviewAdmission diagnostic{};
     const int result = mm_preview_frame_select_asset(&_impl->session, asset.type, asset.number, preserveFraming,
                                                      &diagnostic);
-    _impl->PublishInfo();
-    _impl->PublishGeometry();
-    for (MMU32 i = 0; i < _impl->live.actions.count; ++i)
-        _impl->PublishAction(i, *mm_preview_live_action(&_impl->live, i));
+    _impl->PublishInfo(true);
+    const auto titles = KauaiChunkTitleIO();
+    const MMArchiveNameProfile names{&titles, mm_native_text_host(), sizeof(achar), 0};
+    ActionListOutput actions{_impl->info.actions, {}};
+    actions.Check(mm_preview_frame_asset_actions(&_impl->session, &names, &actions, ActionListOutput::Visit));
     host.ReadAssetDiagnostics(result);
     if (result == MM_PREVIEW_ADMIT_EXTERNAL && diagnostic.seek_status == MM_PREVIEW_LIVE_OK)
         return Fail(error, ErrorCode::decode_failed, "Cannot create the selected object and its pose dependencies.");
@@ -1350,8 +1355,7 @@ try
     selection.actor_tracks = _impl->session.scene_edits.journal.actor_tracks;
     const int result = mm_preview_frame_admit_scene(&_impl->session, scene, preserveFraming, &selection,
                                                     backgroundOverride, &Internal::SessionPresentationHost(), &diagnostic);
-    _impl->PublishInfo();
-    _impl->PublishGeometry();
+    _impl->PublishInfo(true);
     resultHost.ReadAssetDiagnostics(result);
     return resultHost.Result(diagnostic, result);
 }
@@ -1381,8 +1385,7 @@ bool Preview::EditMovieActors(std::uint32_t scene, const std::uint32_t *actor, c
     int camera;
     const int status = mm_preview_frame_edit_movie_actors(&_impl->session, scene, actor, &journal, replace,
                                                         &actorDiagnostics, &camera);
-    _impl->PublishInfo();
-    _impl->PublishGeometry();
+    _impl->PublishInfo(true);
     if (status > 0)
         return true;
     if (camera != MM_PREVIEW_CAMERA_OK)
@@ -1404,8 +1407,7 @@ bool Preview::ApplyMovieActorMembership(const MMMovieSceneJournal &journal, cons
         return Fail(error, ErrorCode::decode_failed, _impl->MissingResource("Cannot load the scene's actors.").c_str());
     target = updated;
     timingChanged = status == 2;
-    _impl->PublishInfo();
-    _impl->PublishGeometry();
+    _impl->PublishInfo(true);
     return true;
 }
 bool Preview::SetPose(std::uint32_t action, std::uint32_t cel, Error &error)
@@ -1414,8 +1416,7 @@ bool Preview::SetPose(std::uint32_t action, std::uint32_t cel, Error &error)
     Internal::ClearDiagnostic();
     Impl::AdmissionHost host = {_impl.get(), &error};
     const int result = mm_preview_frame_pose_asset(&_impl->session, action, cel);
-    _impl->PublishInfo();
-    _impl->PublishGeometry();
+    _impl->PublishInfo(true);
     return host.Result(host.State(_impl->Asset()), result);
 }
 bool Preview::SetDefinitions(const std::vector<PreviewSceneDefinition> &scenes,
@@ -1502,8 +1503,7 @@ bool Preview::SetLiveCameraEdits(const MMPreviewLiveCameraEdits &input, Error &e
     error = {};
     Internal::ClearDiagnostic();
     const int result = mm_preview_frame_apply_camera_edits(&_impl->session, &input);
-    _impl->PublishInfo();
-    _impl->PublishGeometry();
+    _impl->PublishInfo(true);
     if (result == MM_PREVIEW_LIVE_SCENE)
         return Fail(error, ErrorCode::invalid_argument, "Select a scene before editing its cameras.");
     if (result == MM_PREVIEW_LIVE_CAMERA_INDEX)
@@ -1526,8 +1526,7 @@ try
     error = {};
     Internal::ClearDiagnostic();
     const int result = mm_preview_frame_evaluate(&_impl->session, frame);
-    _impl->PublishInfo();
-    _impl->PublishGeometry();
+    _impl->PublishInfo(true);
     return _impl->FrameResult(result, error);
 }
 catch (const std::bad_alloc &)

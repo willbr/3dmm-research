@@ -5,6 +5,7 @@
 #include "mm/actor_archive.h"
 #include "mm/actor_create.h"
 #include "mm/background_preview.h"
+#include "mm/chunk_copy.h"
 #include "mm/graphics_transition.h"
 #include "mm/material_resource.h"
 #include "mm/native_text.h"
@@ -1253,6 +1254,59 @@ int mm_preview_frame_pose_asset(MMPreviewSession *session, MMU32 action, MMU32 c
     services.context = session;
     services.pose = pose_file_template;
     return mm_preview_admission_pose(&asset, action, cel, &services);
+}
+
+const MMPreviewLiveStatus *mm_preview_frame_asset_status(const MMPreviewSession *session)
+{
+    return &session->live.status;
+}
+
+int mm_preview_frame_asset_actions(const MMPreviewSession *session, const MMArchiveNameProfile *names,
+                                   void *context, MMPreviewFrameActionVisit *visit)
+{
+    const MMResourceCopyServices *codec = session->cache ? session->cache->services.copy : NULL;
+    MMArchiveReader *reader = session->assets.reader;
+    MMArchiveNameProfile native = {0};
+    MMChunkAccess chunks = {0};
+    MMArchiveName name;
+    MMU32 index, position;
+    size_t bytes;
+    char label[MM_STRING_UTF8_MAX + 16];
+    if (!visit)
+        return 0;
+    if (!session->live.actions.count)
+        return 1;
+    if (!names && codec)
+    {
+        native.titles = &codec->titles;
+        native.text = mm_native_text_host();
+        native.unit = codec->text_unit;
+        names = &native;
+    }
+    if (reader)
+        chunks = mm_archive_reader_access(reader);
+    for (index = 0; index < session->live.actions.count; ++index)
+    {
+        const MMPreviewLiveAction *entry = mm_preview_live_action(&session->live, index);
+        name.utf8_bytes = 0;
+        if (entry->has_chunk && reader && names &&
+            mm_chunk_find(&chunks, MM_ACTN, entry->chunk_number, &position) == MM_CHUNK_OK)
+        {
+            if (!mm_archive_reader_display_name(reader, position, names, &name))
+                return -1;
+        }
+        if (name.utf8_bytes)
+        {
+            bytes = (size_t)sprintf(label, "%lu: ", (unsigned long)index);
+            memcpy(label + bytes, name.utf8, name.utf8_bytes);
+            bytes += name.utf8_bytes;
+        }
+        else
+            bytes = (size_t)sprintf(label, "Action %lu", (unsigned long)index);
+        if (!visit(context, label, bytes, (MMI32)entry->cels))
+            return 0;
+    }
+    return 1;
 }
 
 int mm_preview_frame_text_preview_material(MMPreviewSession *session)

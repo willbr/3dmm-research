@@ -2982,6 +2982,13 @@ Marcus retains the action rows in a C89 catalogue for indexed reads. Live
 text descriptors, costume choices and direct mounted track and text changes
 also go through the C frame binding.
 
+Standalone asset action rows use the admitted template's C action table
+and the C archive reader's UTF-8 display names. The binding formats the
+numbered labels and the fallback for unnamed actions. Marcus also uses the
+native frame and camera state for movie info, timing and rendered image
+metadata. The public C++ Preview API publishes its compatibility snapshot
+from the same state.
+
 The C frame library builds immutable animation timeline snapshots with
 formatted markers and half-open action spans. The rows retain their labels
 after the Preview session closes. Marcus caches each scene object's result
