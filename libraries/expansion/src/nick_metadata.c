@@ -8,7 +8,7 @@
 /* Historical numeric labels for existing texture IDs. */
 typedef struct NickTextureLabels
 {
-    unsigned first, last, label;
+    MMU32 first, last, label;
 } NickTextureLabels;
 static const NickTextureLabels texture_labels[] = {
     {0x2c, 0x55, 1},        {0x56, 0x57, 42},       {0x58, 0x80, 1},        {0x96, 0x99, 1},
@@ -186,10 +186,33 @@ const char *mm_nick_browser_plan(const MMChunkAccess *access, MMNickArchiveRole 
     return NULL;
 }
 
-const char *mm_nick_rewrite_metadata(MMNickArchiveRole role, MMU32 type, MMU32 id, MMNickChunkMetadata *chunk)
+static int solid_material(MMU32 type, MMU32 id)
+{
+    return type == MM_MATERIAL_CHUNK && id >= 0x1e99c && id <= 0x1e9a8;
+}
+
+const char *mm_nick_rewrite_material(MMNickArchiveRole role, MMU32 type, MMU32 id, unsigned char *bytes, size_t size)
 {
     static const unsigned char material_bases[] = {87, 23, 15, 127, 111, 143, 95, 79, 71, 39, 87, 79, 103};
     static const unsigned char costume_bases[] = {87, 23, 15, 127, 111, 143, 95, 79, 31, 39, 63, 79, 103};
+    const unsigned char *bases;
+    const char *error;
+    if (!solid_material(type, id) || (role != MM_NICK_MATERIAL_CONTENT && role != MM_NICK_TEMPLATE_CONTENT))
+        return NULL;
+    error = mm_nick_image_error(mm_nick_windows_header(bytes, size));
+    if (error)
+        return error;
+    if (size != 20)
+        return "Invalid solid material header";
+    bases = role == MM_NICK_MATERIAL_CONTENT ? material_bases : costume_bases;
+    bytes[14] = bases[id - 0x1e99c];
+    bytes[15] = 7;
+    return NULL;
+}
+
+const char *mm_nick_rewrite_name(MMNickArchiveRole role, MMU32 type, MMU32 id, char *name, size_t length,
+                                 char numeric_name[16])
+{
     static const char *const material_names[] = {
         "Orange", "Grey", "Black", "Green", "Dark Yellow", "Teal", "Purple", "Maroon", "Blue",
         "Light Blue", "Bright Red", "Pink", "Yellow"
@@ -198,48 +221,35 @@ const char *mm_nick_rewrite_metadata(MMNickArchiveRole role, MMU32 type, MMU32 i
         "Orange", "White", "Grey/Black", "Green", "Aqua", "Purple", "Violet Red", "Blue", "Bright Aqua", "Red",
         "Pink", "Green Yellow"
     };
-    const char *error;
     size_t i;
-    chunk->replacement_name = NULL;
     if (role == MM_NICK_SOUND_BROWSER)
-        for (i = 0; i < chunk->name_length; ++i)
-            if ((unsigned char)chunk->name[i] == 0x92)
-                chunk->name[i] = '\'';
-    if ((role == MM_NICK_MATERIAL_CONTENT || role == MM_NICK_TEMPLATE_CONTENT) && type == MM_MATERIAL_CHUNK &&
-        id >= 0x1e99c && id <= 0x1e9a8)
-    {
-        error = mm_nick_image_error(mm_nick_windows_header(chunk->payload, chunk->size));
-        if (error)
-            return error;
-        if (chunk->size != 20)
-            return "Invalid solid material header";
-        i = (size_t)(id - 0x1e99c);
-        chunk->payload[14] = role == MM_NICK_MATERIAL_CONTENT ? material_bases[i] : costume_bases[i];
-        chunk->payload[15] = 7;
-        if (role == MM_NICK_MATERIAL_CONTENT)
-            chunk->replacement_name = material_names[i];
-    }
+        for (i = 0; i < length; ++i)
+            if ((unsigned char)name[i] == 0x92)
+                name[i] = '\'';
+    if (role == MM_NICK_MATERIAL_CONTENT && solid_material(type, id))
+        return material_names[id - 0x1e99c];
     if (role != MM_NICK_TEMPLATE_CONTENT)
-        return NULL;
-
+        return name;
     if (type == CUSTOM_MATERIAL)
     {
         if (id == 0x11024)
-            chunk->replacement_name = "Yellow";
-        else if (id >= 0x421b2 && id <= 0x421c8 && !(id % 2))
-            chunk->replacement_name = costume_names[(id - 0x421b2) / 2];
+            return "Yellow";
+        if (id >= 0x421b2 && id <= 0x421c8 && !(id % 2))
+            return costume_names[(id - 0x421b2) / 2];
     }
-    if (type == MM_MATERIAL_CHUNK && id == 0x22221)
-        for (i = 0; i < chunk->child_count; ++i)
-            if (chunk->children[i].type == TEXTURE && chunk->children[i].number == 0x222e3)
-                chunk->children[i].number = 0x222d2;
-    if (type == TEXTURE && !chunk->name_length)
+    if (type == TEXTURE && !length)
         for (i = 0; i < sizeof(texture_labels) / sizeof(texture_labels[0]); ++i)
             if (id >= texture_labels[i].first && id <= texture_labels[i].last)
             {
-                sprintf(chunk->numeric_name, "%lu", (unsigned long)(texture_labels[i].label + id - texture_labels[i].first));
-                chunk->replacement_name = chunk->numeric_name;
-                break;
+                sprintf(numeric_name, "%lu", (unsigned long)(texture_labels[i].label + id - texture_labels[i].first));
+                return numeric_name;
             }
-    return NULL;
+    return name;
+}
+
+void mm_nick_rewrite_link(MMNickArchiveRole role, MMU32 type, MMU32 id, MMChunkChild *link)
+{
+    if (role == MM_NICK_TEMPLATE_CONTENT && type == MM_MATERIAL_CHUNK && id == 0x22221 &&
+        link->type == TEXTURE && link->number == 0x222e3)
+        link->number = 0x222d2;
 }

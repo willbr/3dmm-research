@@ -325,6 +325,23 @@ void Fixtures(const fs::path &root)
     Check(!MM::ConvertNickExpansion(collisionDisc.string(), (root / "base.chk").string(),
                                     (root / "collision").string(), stats, error));
     Check(error == "Browser renumbering collision");
+    Check(stats.archives == 3 && !fs::exists(root / "collision/NICKMTRL.3TH"));
+
+    const auto invalidDisc = root / "invalid-disc";
+    fs::copy(root / "disc", invalidDisc, fs::copy_options::recursive);
+    auto invalidName = Name(invalidDisc / "TMPLS.3CN");
+    file = ChunkyFile::PcflOpen(&invalidName, fcflWriteEnable);
+    Check(file != nullptr);
+    Bytes invalidTexture(19);
+    Word(invalidTexture, 0, 0x03030001);
+    Put(file, 'TMAP', 0x222e3, invalidTexture);
+    Check(file->FSave(kctgSoc));
+    ReleasePpo(&file);
+    fs::create_directory(root / "invalid-output");
+    Check(!MM::ConvertNickExpansion(invalidDisc.string(), (root / "base.chk").string(),
+                                    (root / "invalid-output").string(), stats, error));
+    Check(error == "Invalid indexed texture" && stats.archives == 9);
+    Check(fs::exists(root / "invalid-output/NICKTDFS.3CN") && !fs::exists(root / "invalid-output/NICKTMPLS.3CN"));
 }
 int main(int argc, char **argv)
 {

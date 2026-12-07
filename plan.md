@@ -4136,8 +4136,13 @@ Nickelodeon solid material, label, and template-link rewrites now use C89.
 Browser pruning and object renumbering plan against the shared native chunk
 index and graph walker. The plan keeps shared descendants and prepares all
 key and link changes against the original archive identities before writing.
-Next, drive Nickelodeon reconstruction directly through the C archive reader
-and writer and retire the decoded C++ chunk map from the conversion path.
+Nickelodeon reconstruction now drives the native archive reader and writer in
+C89. C owns disc archive order, validation, colour conversion, sorted output,
+link adoption, flags, and conversion counts. The converter and Studio pack
+staging call the same C path through filesystem adapters.
+Next, move residual image replacement and canonical non-image export onto the
+native reader and writer so pack staging can retire its remaining C++ archive
+map.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

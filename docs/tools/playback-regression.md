@@ -37783,3 +37783,32 @@ per host, eight Marcus frame and presentation sequences, and 144 retail
 verdicts. Both audible Marcus PCM captures matched after trimming edge
 silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 Nickelodeon archive reconstruction (7 December 2026)
+
+The converter and Studio pack staging use the native C archive reader and
+writer for reconstruction. C owns archive order, validated chunk payloads,
+renumbering, image and metadata edits, output flags, and statistics. The
+synthetic fixture verifies that a renumbering collision or a late malformed
+image leaves previous archives available and stops before writing the affected
+archive. Synthetic output bytes and diagnostics matched the preceding converter.
+
+The x86 and x64 converters matched all ten retail-disc archives byte for byte
+before and after historical image fixups. The Windows wide-path build matched
+the final archives. A standalone C caller linked the reconstruction objects
+and reproduced all ten intermediate archive hashes. Studio's ISO staging
+matched all 11,082 decoded chunks, and its expansion management workflow
+passed all six checks. All six VMM exports reproduced their scene ranges and
+first-frame images.
+
+All ten selected x64 runtime checks and 31 C89 syntax checks passed, as did the
+x86 native archive and expansion syntax checks. The changed C sources also
+compiled in strict C89 mode on Windows x86, Windows x64, and Linux x64. Marcus
+rebuilt and relaunched.
+
+Suite `20261207T230726Z-da517373` completed all 48 runs. Compared with
+`20261207T225455Z-1533056b`, both rebuilt hosts reproduced all 251 seek images
+per host, eight Marcus frame and presentation sequences, and 144 retail
+verdicts. Both audible Marcus PCM captures matched after trimming edge
+silence. The suite retained 45 different and 40 inconclusive component
+comparisons.

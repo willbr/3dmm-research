@@ -1,8 +1,8 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/nick_expansion.h"
-#include "nick_images.h"
-#include "nick_metadata.h"
+#include "nick_reconstruct.h"
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -37,23 +37,6 @@ struct Chunk
 };
 using Chunks = std::map<Key, Chunk>;
 using File = std::unique_ptr<MMPrivateArchive, decltype(&mm_private_archive_close)>;
-struct Names
-{
-    const char *disc, *expansion;
-    MMNickArchiveRole role = MM_NICK_UNCHANGED;
-};
-constexpr Names files[] = {
-    {"ACTOR.NTH", "NICKACTOR.3TH"},
-    {"BKGDS.3CN", "NICKBKGDS.3CN", MM_NICK_BACKGROUND_CONTENT},
-    {"BKGDS.NTH", "NICKBKGDS.3TH", MM_NICK_BACKGROUND_BROWSER},
-    {"MTRL.NTH", "NICKMTRL.3TH", MM_NICK_MATERIAL_BROWSER},
-    {"MTRLS.3CN", "NICKMTRLS.3CN", MM_NICK_MATERIAL_CONTENT},
-    {"PROP.NTH", "NICKPROP.3TH", MM_NICK_PROP_BROWSER},
-    {"SNDS.3CN", "NICKSNDS.3CN"},
-    {"SOUND.NTH", "NICKSOUND.3TH", MM_NICK_SOUND_BROWSER},
-    {"TDFS.3CN", "NICKTDFS.3CN"},
-    {"TMPLS.3CN", "NICKTMPLS.3CN", MM_NICK_TEMPLATE_CONTENT},
-};
 [[noreturn]] void Fail(const std::string &message)
 {
     throw std::runtime_error(message);
@@ -91,30 +74,7 @@ File OpenArchive(const fs::path &path, int mode, const MMPrivateArchiveProfile &
     return File(mm_native_private_archive_open(value.c_str(), mode, &profile), mm_private_archive_close);
 #endif
 }
-void ApplyBrowserPlan(const MMChunkAccess &access, MMNickArchiveRole role, Chunks &chunks)
-{
-    std::vector<MMNickBrowserRow> rows(access.count);
-    if (const auto *error = mm_nick_browser_plan(&access, role, rows.data()))
-        Fail(error);
-    Chunks rewritten;
-    for (auto &entry : chunks)
-    {
-        const auto [type, number] = entry.first;
-        MMU32 index;
-        if (mm_chunk_find(&access, type, number, &index) != MM_CHUNK_OK)
-            Fail("Cannot read browser entry");
-        const auto &row = rows[index];
-        if (row.removed)
-            continue;
-        for (auto &link : entry.second.children)
-            if (mm_chunk_find(&access, link.type, link.number, &index) == MM_CHUNK_OK)
-                link.number = rows[index].number;
-        if (!rewritten.emplace(Key{type, row.number}, std::move(entry.second)).second)
-            Fail("Browser renumbering collision");
-    }
-    chunks.swap(rewritten);
-}
-Chunks Read(const fs::path &path, MMNickArchiveRole role = MM_NICK_UNCHANGED)
+Chunks Read(const fs::path &path)
 {
     const auto profile = ArchiveProfile();
     const auto file = OpenArchive(path, MM_PRIVATE_ARCHIVE_READ, profile);
@@ -122,7 +82,7 @@ Chunks Read(const fs::path &path, MMNickArchiveRole role = MM_NICK_UNCHANGED)
         Fail("Cannot read chunky archive: " + path.string());
     const auto owner = mm_private_archive_reader(file.get());
     MMArchiveReaderOptions options = {};
-    options.max_packed_bytes = 128U * 1024 * 1024;
+    options.max_packed_bytes = MM_NICK_MAX_PAYLOAD;
     MMArchiveReader *opened;
     if (mm_archive_reader_open_owner(owner, &options, &opened) != MM_ARCHIVE_READ_OK)
         Fail("Cannot read chunky archive index: " + path.string());
@@ -157,19 +117,6 @@ Chunks Read(const fs::path &path, MMNickArchiveRole role = MM_NICK_UNCHANGED)
         }
         chunks.emplace(Key{entry.type, entry.number}, std::move(chunk));
     }
-    if (mm_nick_has_browser_plan(role))
-        ApplyBrowserPlan(access, role, chunks);
-    else if (role != MM_NICK_UNCHANGED)
-        for (auto &entry : chunks)
-        {
-            auto &chunk = entry.second;
-            MMNickChunkMetadata metadata = {chunk.data.data(), chunk.data.size(), chunk.name.data(), chunk.name.size(),
-                                            chunk.children.data(), chunk.children.size(), nullptr, {}};
-            if (const auto *error = mm_nick_rewrite_metadata(role, entry.first.first, entry.first.second, &metadata))
-                Fail(error);
-            if (metadata.replacement_name)
-                chunk.name.assign(metadata.replacement_name);
-        }
     return chunks;
 }
 void Write(const fs::path &path, const Chunks &chunks)
@@ -221,22 +168,55 @@ void Write(const fs::path &path, const Chunks &chunks)
     if (!mm_private_archive_save(file.get(), studioCreator))
         Fail("Cannot save output archive");
 }
-void CheckImage(MMNickImageResult result)
+struct ReconstructionPaths
 {
-    if (const auto *message = mm_nick_image_error(result))
-        Fail(message);
-}
-MMNickPalette BasePalette(const fs::path &path)
-{
-    auto resources = Read(path);
-    auto found = resources.find({colorTable, 0});
-    if (found == resources.end())
-        Fail("Missing base palette");
-    const auto &bytes = found->second.data;
-    MMNickPalette palette;
-    CheckImage(mm_nick_base_palette(bytes.data(), bytes.size(), &palette));
-    return palette;
-}
+    fs::path disc, base, output;
+    std::exception_ptr failure;
+
+    fs::path Path(MMNickPathKind kind, const char *name) const
+    {
+        if (kind == MM_NICK_DISC_PATH)
+            return disc / name;
+        if (kind == MM_NICK_BASE_PATH)
+            return base;
+        if (kind == MM_NICK_OUTPUT_PATH)
+            return output / name;
+        return name;
+    }
+
+    static int HasDiscFile(void *context, const char *name) noexcept
+    {
+        auto &paths = *static_cast<ReconstructionPaths *>(context);
+        try
+        {
+            return fs::is_regular_file(paths.disc / name);
+        }
+        catch (...)
+        {
+            paths.failure = std::current_exception();
+            return 0;
+        }
+    }
+
+    static MMPrivateArchive *Open(void *context, MMNickPathKind kind, const char *name,
+                                  const MMPrivateArchiveProfile *profile) noexcept
+    {
+        auto &paths = *static_cast<ReconstructionPaths *>(context);
+        try
+        {
+            const auto path = paths.Path(kind, name);
+            const bool writing = kind == MM_NICK_OUTPUT_PATH;
+            if (writing && fs::exists(path))
+                Fail("Output already exists: " + path.string());
+            return OpenArchive(path, writing ? MM_PRIVATE_ARCHIVE_CREATE : MM_PRIVATE_ARCHIVE_READ, *profile).release();
+        }
+        catch (...)
+        {
+            paths.failure = std::current_exception();
+            return nullptr;
+        }
+    }
+};
 } // namespace
 
 bool ConvertNickExpansion(const std::string &source, const std::string &baseResources, const std::string &output,
@@ -248,40 +228,21 @@ bool ConvertNickExpansion(const std::string &source, const std::string &baseReso
     {
         if (!fs::is_directory(output) || !fs::is_empty(output))
             Fail("Conversion output must be an existing empty directory");
-        const auto sourcePalette = BasePalette(fs::path(source) / "NICK3D.CHK");
-        const auto targetPalette = BasePalette(baseResources);
-        MMNickImageMaps maps;
-        mm_nick_image_maps(&sourcePalette, &targetPalette, &maps);
-        for (const auto &names : files)
-            if (!fs::is_regular_file(fs::path(source) / names.disc))
-                Fail(std::string("Missing disc file: ") + names.disc);
-        for (const auto &names : files)
+        ReconstructionPaths paths{source, baseResources, output, {}};
+        const MMNickReconstructionHost host{&paths, ReconstructionPaths::HasDiscFile, ReconstructionPaths::Open};
+        const auto profile = ArchiveProfile();
+        MMNickReconstructionStats converted;
+        MMNickReconstructionError issue;
+        const bool ok = mm_nick_reconstruct(&host, &profile, &converted, &issue);
+        stats = {converted.archives, converted.chunks, converted.images, converted.palettes};
+        if (paths.failure)
+            std::rethrow_exception(paths.failure);
+        if (!ok)
         {
-            auto chunks = Read(fs::path(source) / names.disc, names.role);
-            const bool background = names.role == MM_NICK_BACKGROUND_CONTENT || names.role == MM_NICK_BACKGROUND_BROWSER;
-            for (auto &entry : chunks)
-            {
-                const auto type = entry.first.first;
-                auto &bytes = entry.second.data;
-                if (type == 'TMAP')
-                {
-                    CheckImage(mm_nick_texture(bytes.data(), bytes.size(), &maps));
-                    ++stats.images;
-                }
-                else if (type == 'MBMP')
-                {
-                    CheckImage(mm_nick_bitmap(bytes.data(), bytes.size(), &maps, background));
-                    ++stats.images;
-                }
-                else if (type == colorTable)
-                {
-                    CheckImage(mm_nick_background_palette(bytes.data(), bytes.size(), &targetPalette));
-                    ++stats.palettes;
-                }
-            }
-            Write(fs::path(output) / names.expansion, chunks);
-            stats.chunks += chunks.size();
-            ++stats.archives;
+            std::string message = issue.message;
+            if (issue.path != MM_NICK_NO_PATH)
+                message += paths.Path(issue.path, issue.name).string();
+            Fail(message);
         }
         return true;
     }
@@ -299,7 +260,7 @@ bool CompareNickExpansion(const std::string &actual, const std::string &referenc
     error.clear();
     try
     {
-        for (const auto &names : files)
+        for (const auto &names : mm_nick_archives)
         {
             auto a = Read(fs::path(actual) / names.expansion), b = Read(fs::path(reference) / names.expansion);
             std::set<Key> keys;
@@ -367,7 +328,7 @@ bool ExportNickImages(const std::string &source, const std::string &output, std:
     {
         EmptyDirectory(output);
         unsigned index = 0;
-        for (const auto &names : files)
+        for (const auto &names : mm_nick_archives)
         {
             auto chunks = Read(fs::path(source) / names.expansion);
             for (const auto &entry : chunks)
@@ -403,7 +364,7 @@ bool ReplaceNickImages(const std::string &source, const std::string &images, con
             pending.insert(entry.path().filename().string());
         }
         unsigned index = 0;
-        for (const auto &names : files)
+        for (const auto &names : mm_nick_archives)
         {
             auto chunks = Read(fs::path(source) / names.expansion);
             for (auto &entry : chunks)
@@ -414,7 +375,7 @@ bool ReplaceNickImages(const std::string &source, const std::string &images, con
                         continue;
                     const auto path = fs::path(images) / name;
                     const auto bytes = fs::file_size(path);
-                    if (bytes > 128 * 1024 * 1024)
+                    if (bytes > MM_NICK_MAX_PAYLOAD)
                         Fail("Image fixup is too large");
                     entry.second.data.resize(std::size_t(bytes));
                     std::ifstream stream(path, std::ios::binary);
@@ -447,7 +408,7 @@ bool WriteNickNonImageState(const std::string &source, const std::string &output
             stream.write(bytes, sizeof(bytes));
         };
         stream.write("NICKSTATE1", 10);
-        for (const auto &names : files)
+        for (const auto &names : mm_nick_archives)
         {
             auto chunks = Read(fs::path(source) / names.expansion);
             word(std::uint32_t(chunks.size()));
