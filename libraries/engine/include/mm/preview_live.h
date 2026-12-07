@@ -188,6 +188,12 @@ extern "C"
     int mm_preview_live_scene_edits(MMPreviewLive *, MMI32 first, MMI32 last, MMI32 frame,
                                     const MMPreviewLiveCameraEdits *, const MMPreviewLiveServices *,
                                     const MMPreviewLiveServices *recovery);
+    /* If evaluation fails, roll back the actor owners before seeking the
+     * previous frame. Preparation failures leave recovery to the caller. */
+    int mm_preview_live_scene_edits_with_rollback(MMPreviewLive *, MMI32 first, MMI32 last, MMI32 frame,
+                                                  const MMPreviewLiveCameraEdits *, const MMPreviewLiveServices *,
+                                                  const MMPreviewLiveServices *recovery, void *context,
+                                                  void (*rollback)(void *));
     /* Seek retains completed actor prefixes after failure. Actor read/allocation
      * failure clears ready; camera errors preserve the camera service's ready state.
      * Frame publication and stats occur only after all effects succeed. */

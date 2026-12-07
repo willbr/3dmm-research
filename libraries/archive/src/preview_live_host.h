@@ -3,40 +3,17 @@
 // Typed actor/resource and status marshaling for the C live session. Included in MM.
 struct Preview::Impl::LiveHost
 {
-    Preview *preview;
     Impl *impl;
     Error *error;
-    std::exception_ptr exception;
-    int Exception()
-    {
-        exception = std::current_exception();
-        try
-        {
-            std::rethrow_exception(exception);
-        }
-        catch (const std::bad_alloc &)
-        {
-            return -1;
-        }
-        catch (...)
-        {
-            return -2;
-        }
-    }
     void Rethrow(int result)
     {
-        if (exception)
-            std::rethrow_exception(exception);
         if (result == MM_PREVIEW_LIVE_MEMORY)
             throw std::bad_alloc();
     }
     bool FrameResult(int result)
     {
         if (result == MM_PREVIEW_LIVE_SEEK_MEMORY)
-        {
-            exception = {};
             return Fail(*error, ErrorCode::out_of_memory, "Insufficient memory to evaluate scene frame.");
-        }
         Rethrow(result);
         switch (result)
         {
@@ -53,26 +30,10 @@ struct Preview::Impl::LiveHost
                         impl->MissingResource("Cannot evaluate this scene frame.").c_str());
         }
     }
-    static int LoadSceneActor(void *p, MMU32 scene, MMU32 number, const MMMovieSceneJournal *edits, void **out)
-    {
-        auto &impl = *static_cast<LiveHost *>(p)->impl;
-        MMPreviewActor *actor = nullptr;
-        const int status = mm_preview_frame_open_scene_actor(&impl.session, scene, number, edits, &actor);
-        *out = actor;
-        return status;
-    }
-    static int PoseSceneActor(void *p, void *actor, const MMMovieActorPoseEdit *pose, MMPreviewOrbit *orbit, MMI32 object)
-    {
-        auto &impl = *static_cast<LiveHost *>(p)->impl;
-        const auto binding = impl.ActorBinding();
-        return mm_brender_preview_actor_pose_edit(static_cast<MMPreviewActor *>(actor), pose, orbit, object,
-                                                 &binding);
-    }
     MMPreviewLiveServices Services()
     {
         MMPreviewLiveServices s = {};
         s.context = this;
-        s.movie = mm_archive_reader_movie(impl->session.assets.reader);
         s.actor_new = [](void *) -> void * { return mm_brender_preview_actor_new(); };
         s.actor_create = [](void *v, void *a, const MMPreviewLiveProp *p) -> int {
             auto *impl = static_cast<LiveHost *>(v)->impl;
@@ -87,21 +48,7 @@ struct Preview::Impl::LiveHost
         };
         s.actor_number = [](void *, void *a) -> MMU32 { return static_cast<MMPreviewActor *>(a)->number; };
         s.actor_release = mm_brender_preview_actor_release;
-        s.camera = [](void *v, MMU32 camera) -> int {
-            auto &h = *static_cast<LiveHost *>(v);
-            try
-            {
-                return h.preview->SetCamera(camera, *h.error);
-            }
-            catch (...)
-            {
-                return h.Exception();
-            }
-        };
-        s.begin_seek = [](void *) { Internal::ClearDiagnostic(); };
-        s.healthy = [](void *) -> int { return !Internal::AssertionFailed(); };
         s.publish = [](void *v, const MMPreviewLive *) { static_cast<LiveHost *>(v)->impl->PublishInfo(); };
-        s.stats = [](void *v) { static_cast<LiveHost *>(v)->impl->PublishGeometry(); };
         s.clear_asset = [](void *v) { static_cast<LiveHost *>(v)->impl->ClearAsset(); };
         return s;
     }

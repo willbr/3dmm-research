@@ -736,9 +736,10 @@ static int insert_camera(void *v, MMI32 index, MMI32 frame, MMU32 camera)
     a->count = list.count;
     return status == MM_STORAGE_OK;
 }
-int mm_preview_live_scene_edits(MMPreviewLive *p, MMI32 first, MMI32 last, MMI32 frame,
-                               const MMPreviewLiveCameraEdits *edits, const MMPreviewLiveServices *s,
-                               const MMPreviewLiveServices *recovery)
+int mm_preview_live_scene_edits_with_rollback(MMPreviewLive *p, MMI32 first, MMI32 last, MMI32 frame,
+                                              const MMPreviewLiveCameraEdits *edits, const MMPreviewLiveServices *s,
+                                              const MMPreviewLiveServices *recovery, void *context,
+                                              void (*rollback)(void *))
 {
     const MMI32 old_first = p->status.first, old_last = p->status.last, old_frame = p->status.frame;
     const MMU32 old_camera = p->status.current_camera;
@@ -782,6 +783,8 @@ int mm_preview_live_scene_edits(MMPreviewLive *p, MMI32 first, MMI32 last, MMI32
         swap(&candidate, &p->cameras);
         p->status.first = old_first;
         p->status.last = old_last;
+        if (rollback)
+            rollback(context);
         if (p->status.ready || result == MM_PREVIEW_LIVE_CAMERA || (first != old_first || last != old_last))
         {
             p->status.ready = 1;
@@ -799,6 +802,13 @@ int mm_preview_live_scene_edits(MMPreviewLive *p, MMI32 first, MMI32 last, MMI32
 done:
     mm_storage_dispose(&candidate.storage);
     return result;
+}
+
+int mm_preview_live_scene_edits(MMPreviewLive *p, MMI32 first, MMI32 last, MMI32 frame,
+                                const MMPreviewLiveCameraEdits *edits, const MMPreviewLiveServices *s,
+                                const MMPreviewLiveServices *recovery)
+{
+    return mm_preview_live_scene_edits_with_rollback(p, first, last, frame, edits, s, recovery, NULL, NULL);
 }
 
 int mm_preview_live_cameras(MMPreviewLive *p, const MMPreviewLiveCameraEdits *edits,

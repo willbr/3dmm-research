@@ -233,13 +233,6 @@ static int file_actor_seek(void *context, void *actor, MMI32 frame)
     return seek_file_actor(context, actor, frame, NULL);
 }
 
-static int file_actor_pose(void *context, void *actor, const MMMovieActorPoseEdit *pose,
-                           MMPreviewOrbit *orbit, MMI32 object)
-{
-    const MMBRenderPreviewActor binding = file_actor_binding(context, NULL);
-    return mm_brender_preview_actor_pose_edit(actor, pose, orbit, object, &binding);
-}
-
 int mm_preview_frame_open_scene_actor(MMPreviewSession *session, MMU32 scene, MMU32 number,
                                        const MMMovieSceneJournal *journal, MMPreviewActor **out)
 {
@@ -304,12 +297,16 @@ int mm_preview_frame_select_camera(MMPreviewSession *session, MMU32 camera, int 
     return mm_preview_live_select_camera(&session->live, camera, temporary, NULL, NULL);
 }
 
-static int file_scene_camera(void *context, MMU32 camera)
+static int camera_effect(int result)
 {
-    const int result = mm_preview_frame_select_camera(context, camera, 0);
     if (result == MM_PREVIEW_CAMERA_INVALID)
         return MM_PREVIEW_CAMERA_EFFECT_INVALID;
     return result == MM_PREVIEW_CAMERA_MEMORY ? -1 : result == MM_PREVIEW_CAMERA_OK;
+}
+
+static int file_scene_camera(void *context, MMU32 camera)
+{
+    return camera_effect(mm_preview_frame_select_camera(context, camera, 0));
 }
 
 static MMPreviewLiveServices file_seek_services(MMPreviewSession *session)
@@ -388,6 +385,108 @@ static int apply_file_scene(MMPreviewSession *session, MMU32 scene, const MMMovi
 static int load_file_scene_actor(void *context, MMU32 scene, MMU32 number, const MMMovieSceneJournal *journal,
                                  void **out);
 
+typedef struct FileSceneActors
+{
+    MMPreviewSession *session;
+    const MMPreviewFrameActorDiagnostics *diagnostics;
+    MMPreviewLiveServices live;
+    MMPreviewSceneHost host;
+    int camera;
+} FileSceneActors;
+
+static int load_edit_actor(void *context, MMU32 scene, MMU32 number, const MMMovieSceneJournal *journal, void **out)
+{
+    const FileSceneActors *edit = context;
+    return load_file_scene_actor(edit->session, scene, number, journal, out);
+}
+
+static int seek_edit_actor(void *context, void *actor, MMI32 frame)
+{
+    const FileSceneActors *edit = context;
+    return seek_file_actor(edit->session, actor, frame, edit->diagnostics ? edit->diagnostics->timeline : NULL);
+}
+
+static int pose_edit_actor(void *context, void *actor, const MMMovieActorPoseEdit *pose,
+                           MMPreviewOrbit *orbit, MMI32 object)
+{
+    const FileSceneActors *edit = context;
+    MMBRenderPreviewActor binding = file_actor_binding(edit->session, NULL);
+    if (edit->diagnostics)
+        binding.diagnostic = edit->diagnostics->timeline;
+    return mm_brender_preview_actor_pose_edit(actor, pose, orbit, object, &binding);
+}
+
+static void begin_edit_seek(void *context)
+{
+    const FileSceneActors *edit = context;
+    if (edit->diagnostics && edit->diagnostics->begin)
+        edit->diagnostics->begin(edit->session);
+}
+
+static int edit_seek_healthy(void *context)
+{
+    const FileSceneActors *edit = context;
+    return !edit->diagnostics->healthy || edit->diagnostics->healthy(edit->session);
+}
+
+static int seek_edit_camera(void *context, MMU32 camera)
+{
+    FileSceneActors *edit = context;
+    begin_edit_seek(context);
+    edit->camera = mm_preview_frame_select_camera(edit->session, camera, 0);
+    return camera_effect(edit->camera);
+}
+
+static void bind_file_scene_actors(FileSceneActors *edit, MMPreviewSession *session,
+                                   const MMPreviewFrameActorDiagnostics *diagnostics)
+{
+    memset(edit, 0, sizeof(*edit));
+    edit->session = session;
+    edit->diagnostics = diagnostics;
+    edit->camera = MM_PREVIEW_CAMERA_OK;
+    edit->live.context = edit;
+    edit->live.movie = mm_archive_reader_movie(session->assets.reader);
+    edit->live.actor_seek = seek_edit_actor;
+    edit->live.actor_release = mm_brender_preview_actor_release;
+    edit->live.camera = seek_edit_camera;
+    if (diagnostics)
+    {
+        edit->live.begin_seek = begin_edit_seek;
+        edit->live.healthy = edit_seek_healthy;
+    }
+    edit->host.live = &edit->live;
+    edit->host.actor_view = mm_preview_frame_file_actor_view;
+    edit->host.load_actor = load_edit_actor;
+    edit->host.pose_actor = pose_edit_actor;
+}
+
+int mm_preview_frame_apply_actor_membership(MMPreviewSession *session, const MMMovieSceneJournal *journal,
+                                            const MMMovieActorTrackJournal *tracks, MMI32 *selection,
+                                            const MMPreviewFrameActorDiagnostics *diagnostics)
+{
+    FileSceneActors edit;
+    bind_file_scene_actors(&edit, session, diagnostics);
+    session->has_missing_resource = 0;
+    return mm_preview_session_apply_actor_membership(session, journal, tracks, selection, &edit.host);
+}
+
+int mm_preview_frame_edit_movie_actors(MMPreviewSession *session, MMU32 scene, const MMU32 *actor,
+                                       const MMMovieSceneJournal *journal, int replace,
+                                       const MMPreviewFrameActorDiagnostics *diagnostics, int *camera)
+{
+    MMMovieSceneJournal selection = *journal;
+    FileSceneActors edit;
+    int result;
+    bind_file_scene_actors(&edit, session, diagnostics);
+    session->has_missing_resource = 0;
+    selection.actor_tracks = session->scene_edits.journal.actor_tracks;
+    result = actor ? mm_preview_session_edit_actor(session, scene, *actor, &selection, replace, &edit.host) :
+                     mm_preview_session_replace_scene_actors(session, scene, &selection, &edit.host);
+    if (camera)
+        *camera = edit.camera;
+    return result;
+}
+
 static int apply_file_actor_edit(MMPreviewSession *session, MMU32 scene, MMU32 number,
                                  const MMMovieSceneJournal *journal)
 {
@@ -405,19 +504,14 @@ static int apply_file_actor_edit(MMPreviewSession *session, MMU32 scene, MMU32 n
     if (live->status.ready && live->status.scene && live->actor_view == mm_preview_frame_file_actor_view &&
         live->status.asset_number == scene)
     {
-        MMPreviewLiveServices services = file_seek_services(session);
-        MMPreviewSceneHost host = {0};
-        services.actor_release = mm_brender_preview_actor_release;
-        host.live = &services;
-        host.actor_view = mm_preview_frame_file_actor_view;
-        host.load_actor = load_file_scene_actor;
-        host.pose_actor = file_actor_pose;
+        FileSceneActors edit;
+        bind_file_scene_actors(&edit, session, NULL);
         if (membership != MM_ACTOR_MEMBERSHIP_KEEP)
         {
-            const int result = mm_preview_session_sync_actor_membership(session, journal, NULL, &host);
+            const int result = mm_preview_session_sync_actor_membership(session, journal, NULL, &edit.host);
             return result > 0 ? 1 : result;
         }
-        return mm_preview_session_edit_actor(session, scene, number, journal, track_changed || text_changed, &host);
+        return mm_preview_session_edit_actor(session, scene, number, journal, track_changed || text_changed, &edit.host);
     }
     return 1;
 }
@@ -869,61 +963,6 @@ static int load_file_scene_actor(void *context, MMU32 scene, MMU32 number, const
                                  file_actor_open(context, number, &actor);
     *out = actor;
     return status;
-}
-
-typedef struct FileActorMembership
-{
-    MMPreviewSession *session;
-    const MMPreviewFrameActorDiagnostics *diagnostics;
-} FileActorMembership;
-
-static int load_membership_actor(void *context, MMU32 scene, MMU32 number, const MMMovieSceneJournal *journal, void **out)
-{
-    const FileActorMembership *edit = context;
-    return load_file_scene_actor(edit->session, scene, number, journal, out);
-}
-
-static int seek_membership_actor(void *context, void *actor, MMI32 frame)
-{
-    const FileActorMembership *edit = context;
-    return seek_file_actor(edit->session, actor, frame, edit->diagnostics ? edit->diagnostics->timeline : NULL);
-}
-
-static void begin_membership_seek(void *context)
-{
-    const FileActorMembership *edit = context;
-    if (edit->diagnostics->begin)
-        edit->diagnostics->begin(edit->session);
-}
-
-static int membership_healthy(void *context)
-{
-    const FileActorMembership *edit = context;
-    return !edit->diagnostics->healthy || edit->diagnostics->healthy(edit->session);
-}
-
-int mm_preview_frame_apply_actor_membership(MMPreviewSession *session, const MMMovieSceneJournal *journal,
-                                            const MMMovieActorTrackJournal *tracks, MMI32 *selection,
-                                            const MMPreviewFrameActorDiagnostics *diagnostics)
-{
-    FileActorMembership edit;
-    MMPreviewLiveServices live = {0};
-    MMPreviewSceneHost host = {0};
-    edit.session = session;
-    edit.diagnostics = diagnostics;
-    live.context = &edit;
-    live.actor_seek = seek_membership_actor;
-    live.actor_release = mm_brender_preview_actor_release;
-    if (diagnostics)
-    {
-        live.begin_seek = begin_membership_seek;
-        live.healthy = membership_healthy;
-    }
-    host.live = &live;
-    host.actor_view = mm_preview_frame_file_actor_view;
-    host.load_actor = load_membership_actor;
-    session->has_missing_resource = 0;
-    return mm_preview_session_apply_actor_membership(session, journal, tracks, selection, &host);
 }
 
 static void *new_file_scene_prop(void *context)

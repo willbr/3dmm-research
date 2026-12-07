@@ -36931,3 +36931,23 @@ relaunched. All 23 native movie and archive outputs matched byte for byte.
 Three Marcus VMM exports matched after mapping generated names and chunk
 numbers. SDL's V3dmm workflow passed all nine checks and reproduced six
 VMM bundles byte for byte.
+
+## C89 Preview live actor replacement and pose edits (7 December 2026)
+
+The session test injected a camera read failure after an actor replacement
+was staged with an expanded scene range. The replacement could not seek
+the recovery frame. The session put the original actor back first, then
+restored the old frame, camera, bounds and draw clock. Retrying the edit
+with a working camera installed the replacement and the new range.
+
+Suite `20261207T162159Z-50957050` completed all 48 runs. All 251 Marcus seek
+canvases, eight Marcus frame and presentation sequences, and 144 retail
+comparison verdicts matched the previous build. The suite retained 45
+different and 40 inconclusive component comparisons.
+
+All 58 selected checks passed. The affected C sources compiled in strict
+C89 for Windows x86, Windows x64 with narrow and wide native paths, and
+Linux x64. Marcus rebuilt and relaunched. All 23 native movie and archive
+outputs matched byte for byte. Three Marcus VMM exports matched after
+mapping generated names and chunk numbers. SDL's V3dmm workflow passed all
+nine checks and reproduced six VMM bundles byte for byte.

@@ -32,7 +32,7 @@ struct Preview::Impl::AdmissionHost
             error->chunk = {p.type, p.number};
         }
         if (p.seek_status != MM_PREVIEW_LIVE_OK)
-            return LiveHost{nullptr, impl, error}.FrameResult(p.seek_status);
+            return LiveHost{impl, error}.FrameResult(p.seek_status);
         switch (r)
         {
         case MM_PREVIEW_ADMIT_OK:

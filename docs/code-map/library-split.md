@@ -2941,6 +2941,12 @@ loader and seeks each actor to the current frame. The session retains the
 previous actors, selection and track journal if staging fails. The C++
 adapter refreshes public Preview info and supplies legacy diagnostics.
 
+The same C frame binding handles live actor replacement and pose edits.
+Replacement stages actors with the retained mounted tracks. If a range
+change fails during evaluation, the session restores the previous actor
+owners before seeking the old frame and selecting its camera. Preview
+translates the native edit and camera results into its public errors.
+
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads
 and transient previews use the effective archive and retain its formatting.

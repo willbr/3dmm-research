@@ -665,9 +665,10 @@ int mm_preview_session_seek_frame(MMPreviewSession *p, MMI32 frame, const MMPrev
 
 static int apply_scene_view(MMPreviewSession *p, MMI32 first, MMI32 last, MMI32 frame,
                             const MMPreviewLiveCameraEdits *edits, const MMPreviewLiveServices *services,
-                            const MMPreviewLiveServices *recovery)
+                            const MMPreviewLiveServices *recovery, void *context, void (*rollback)(void *))
 {
-    const int status = mm_preview_live_scene_edits(&p->live, first, last, frame, edits, services, recovery);
+    const int status = mm_preview_live_scene_edits_with_rollback(&p->live, first, last, frame, edits, services,
+                                                                 recovery, context, rollback);
     if (status == MM_PREVIEW_LIVE_OK)
     {
         mm_caption_presentation_observe(&p->captions.presentation, p->live.publication.frame);
@@ -680,11 +681,11 @@ int mm_preview_session_apply_camera_edits(MMPreviewSession *p, const MMPreviewLi
                                           const MMPreviewLiveServices *services, const MMPreviewLiveServices *recovery)
 {
     const MMPreviewLiveStatus *view = &p->live.status;
-    return apply_scene_view(p, view->first, view->last, view->frame, edits, services, recovery);
+    return apply_scene_view(p, view->first, view->last, view->frame, edits, services, recovery, NULL, NULL);
 }
 
-int mm_preview_session_apply_scene_edits(MMPreviewSession *p, MMU32 scene, const MMMovieSceneJournal *journal,
-                                         int opening, const MMPreviewLiveServices *services)
+static int apply_scene_edits(MMPreviewSession *p, MMU32 scene, const MMMovieSceneJournal *journal,
+                             int opening, const MMPreviewLiveServices *services, void *context, void (*rollback)(void *))
 {
     MMPreviewLive *live = &p->live;
     const MMMovieSceneRange *range = mm_movie_range_journal_find(&journal->ranges, scene);
@@ -696,12 +697,19 @@ int mm_preview_session_apply_scene_edits(MMPreviewSession *p, MMU32 scene, const
     if (!live->status.ready || !live->status.scene || live->status.asset_number != scene)
         return 1;
     cameras = mm_movie_camera_journal_preview(&journal->cameras, scene);
-    status = apply_scene_view(p, first, last, opening ? first : live->status.frame, &cameras, services, services);
+    status = apply_scene_view(p, first, last, opening ? first : live->status.frame, &cameras, services, services,
+                              context, rollback);
     if (status != MM_PREVIEW_LIVE_OK)
         return status == MM_PREVIEW_LIVE_MEMORY || status == MM_PREVIEW_LIVE_SEEK_MEMORY ? -1 : 0;
     if (moved_bounds && !opening)
         mm_preview_session_reset_playback(p);
     return 1;
+}
+
+int mm_preview_session_apply_scene_edits(MMPreviewSession *p, MMU32 scene, const MMMovieSceneJournal *journal,
+                                         int opening, const MMPreviewLiveServices *services)
+{
+    return apply_scene_edits(p, scene, journal, opening, services, NULL, NULL);
 }
 
 static int stage_scene_actor(const MMPreviewSceneHost *host, MMU32 scene, MMU32 number,
@@ -719,6 +727,31 @@ static int stage_scene_actor(const MMPreviewSceneHost *host, MMU32 scene, MMU32 
     return result;
 }
 
+typedef struct SceneActorReplacement
+{
+    MMPreviewLive *live;
+    const MMU32 *indices;
+    MMU32 count;
+    void **actors;
+    MMWide clock;
+    int swapped;
+} SceneActorReplacement;
+
+static void swap_scene_actors(SceneActorReplacement *edit)
+{
+    MMU32 i;
+    for (i = 0; i < edit->count; ++i)
+        edit->actors[i] = mm_preview_live_exchange_actor(edit->live, edit->indices ? edit->indices[i] : i, edit->actors[i]);
+    edit->swapped = !edit->swapped;
+}
+
+static void rollback_scene_actors(void *context)
+{
+    SceneActorReplacement *edit = context;
+    swap_scene_actors(edit);
+    edit->live->draw_clock = edit->clock;
+}
+
 static int replace_scene_actors(MMPreviewSession *p, const MMU32 *indices, MMU32 count, void **staged,
                                 const MMMovieSceneJournal *journal, const MMPreviewSceneHost *host)
 {
@@ -729,11 +762,16 @@ static int replace_scene_actors(MMPreviewSession *p, const MMU32 *indices, MMU32
     const MMI32 first = range ? range->first : live->original_first;
     const MMI32 last = range ? range->last : live->original_last;
     const int bounds_changed = first != live->status.first || last != live->status.last;
-    const MMWide old_clock = live->draw_clock;
+    SceneActorReplacement edit = {0};
     MMI32 frame = live->status.frame;
     MMU32 i, prepared = 0;
     int result = 1;
 
+    edit.live = live;
+    edit.indices = indices;
+    edit.count = count;
+    edit.actors = staged;
+    edit.clock = live->draw_clock;
     if (frame < first)
         frame = first;
     if (frame > last)
@@ -761,19 +799,17 @@ static int replace_scene_actors(MMPreviewSession *p, const MMU32 *indices, MMU32
             live->draw_clock = clock;
         }
     }
-    for (i = 0; i < count; ++i)
-        staged[i] = mm_preview_live_exchange_actor(live, indices ? indices[i] : i, staged[i]);
+    swap_scene_actors(&edit);
     if (bounds_changed)
-        result = mm_preview_session_apply_scene_edits(p, scene, journal, 0, services);
+        result = apply_scene_edits(p, scene, journal, 0, services, &edit, rollback_scene_actors);
     else
         mm_preview_session_reset_playback(p);
-    if (result <= 0)
-        for (i = 0; i < count; ++i)
-            staged[i] = mm_preview_live_exchange_actor(live, indices ? indices[i] : i, staged[i]);
+    if (result <= 0 && edit.swapped)
+        rollback_scene_actors(&edit);
     mm_preview_live_refresh_geometry(live);
 done:
     if (result <= 0)
-        live->draw_clock = old_clock;
+        live->draw_clock = edit.clock;
     for (i = 0; i < prepared; ++i)
         if (staged[i])
             services->actor_release(services->context, staged[i]);

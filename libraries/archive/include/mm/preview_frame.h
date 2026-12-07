@@ -80,6 +80,14 @@ typedef struct MMPreviewFrameActorDiagnostics
 int mm_preview_frame_apply_actor_membership(struct MMPreviewSession *, const struct MMMovieSceneJournal *,
                                             const struct MMMovieActorTrackJournal *, MMI32 *selection,
                                             const MMPreviewFrameActorDiagnostics *);
+/* Apply the journal pose to one actor or replace it from the journal and the
+ * retained mounted tracks. With no actor, replace the scene's document actors.
+ * The result is 1 on success, 0 on decode failure, or -1 on allocation failure.
+ * If supplied, camera receives the last MM_PREVIEW_CAMERA result, including
+ * any recovery seek, or MM_PREVIEW_CAMERA_OK if no selection was needed. */
+int mm_preview_frame_edit_movie_actors(struct MMPreviewSession *, MMU32 scene, const MMU32 *actor,
+                                       const struct MMMovieSceneJournal *, int replace,
+                                       const MMPreviewFrameActorDiagnostics *, int *camera);
 /* Evaluate live actors and the authored camera while preserving the host's
  * playback state. Seek also resets the standalone playback clock and audio.
  * Both return an MM_PREVIEW_LIVE status. */

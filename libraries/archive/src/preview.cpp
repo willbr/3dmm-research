@@ -1259,41 +1259,49 @@ catch (const std::bad_alloc &)
     _impl->ClearAsset();
     return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to load preview asset.");
 }
+
+namespace
+{
+const MMPreviewFrameActorDiagnostics actorDiagnostics{
+    [](void *) { Internal::ClearDiagnostic(); },
+    [](void *) -> int { return !Internal::AssertionFailed(); },
+    EngineActorTimeline::Diagnostic};
+
+bool CameraSelectionResult(int status, Error &error)
+{
+    if (status == MM_PREVIEW_CAMERA_INVALID)
+        return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");
+    if (status == MM_PREVIEW_CAMERA_MEMORY)
+        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to load the background camera.");
+    return status == MM_PREVIEW_CAMERA_OK ||
+           Fail(error, ErrorCode::decode_failed, "Cannot load the background camera and depth image.");
+}
+}
+
 bool Preview::EditMovieActors(std::uint32_t scene, const std::uint32_t *actor, const MMMovieSceneJournal &journal,
                               bool replace, Error &error)
 {
     error = {};
-    _impl->session.has_missing_resource = 0;
-    Impl::LiveHost liveHost{this, _impl.get(), &error};
-    const auto live = liveHost.Services();
-    MMPreviewSceneHost host{};
-    host.live = &live;
-    host.actor_view = _impl->live.actor_view;
-    host.load_actor = Impl::LiveHost::LoadSceneActor;
-    host.pose_actor = Impl::LiveHost::PoseSceneActor;
-    auto selection = journal;
-    selection.actor_tracks = _impl->session.scene_edits.journal.actor_tracks;
-    const int status = actor ? mm_preview_session_edit_actor(&_impl->session, scene, *actor, &selection, replace, &host) :
-                               mm_preview_session_replace_scene_actors(&_impl->session, scene, &selection, &host);
+    int camera;
+    const int status = mm_preview_frame_edit_movie_actors(&_impl->session, scene, actor, &journal, replace,
+                                                        &actorDiagnostics, &camera);
     _impl->PublishInfo();
     _impl->PublishGeometry();
-    if (liveHost.exception)
-        std::rethrow_exception(liveHost.exception);
+    if (status > 0)
+        return true;
+    if (camera != MM_PREVIEW_CAMERA_OK)
+        return CameraSelectionResult(camera, error);
     if (status == -1)
         return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to edit the actor.");
-    return status > 0 || (!error &&
-        Fail(error, ErrorCode::decode_failed, _impl->MissingResource("Cannot apply the actor edit.").c_str()));
+    return Fail(error, ErrorCode::decode_failed, _impl->MissingResource("Cannot apply the actor edit.").c_str());
 }
 bool Preview::ApplyMovieActorMembership(const MMMovieSceneJournal &journal, const MMMovieActorTrackJournal &tracks,
                                         int &target, bool &timingChanged, Error &error)
 {
-    const MMPreviewFrameActorDiagnostics diagnostics{
-        [](void *) { Internal::ClearDiagnostic(); },
-        [](void *) -> int { return !Internal::AssertionFailed(); },
-        EngineActorTimeline::Diagnostic};
     error = {};
     MMI32 updated = target;
-    const int status = mm_preview_frame_apply_actor_membership(&_impl->session, &journal, &tracks, &updated, &diagnostics);
+    const int status = mm_preview_frame_apply_actor_membership(&_impl->session, &journal, &tracks, &updated,
+                                                              &actorDiagnostics);
     if (status == -1)
         throw std::bad_alloc();
     if (status <= 0)
@@ -1340,7 +1348,7 @@ bool Preview::SetDefinitions(const std::vector<PreviewSceneDefinition> &scenes,
 bool Preview::SetLiveDefinitions(const MMPreviewLiveDefinitions &input, Error &error)
 {
     error = {};
-    Impl::LiveHost host = {this, _impl.get(), &error};
+    Impl::LiveHost host = {_impl.get(), &error};
     auto services = host.Services();
     const auto result = mm_preview_live_definitions(&_impl->live, &input, &services);
     _impl->PublishInfo();
@@ -1395,7 +1403,7 @@ bool Preview::SetLiveCameraEdits(const MMPreviewLiveCameraEdits &input, Error &e
 {
     error = {};
     Internal::ClearDiagnostic();
-    Impl::LiveHost host = {this, _impl.get(), &error};
+    Impl::LiveHost host = {_impl.get(), &error};
     const int result = mm_preview_frame_apply_camera_edits(&_impl->session, &input);
     _impl->PublishInfo();
     _impl->PublishGeometry();
@@ -1421,7 +1429,7 @@ try
 {
     error = {};
     Internal::ClearDiagnostic();
-    Impl::LiveHost host = {this, _impl.get(), &error};
+    Impl::LiveHost host = {_impl.get(), &error};
     const int result = mm_preview_frame_evaluate(&_impl->session, frame);
     _impl->PublishInfo();
     _impl->PublishGeometry();
@@ -1476,13 +1484,7 @@ try
     Internal::ClearDiagnostic();
     const int result = mm_preview_frame_select_camera(&_impl->session, camera, temporary);
     _impl->PublishInfo();
-    if (result == MM_PREVIEW_CAMERA_INVALID)
-        return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");
-    if (result == MM_PREVIEW_CAMERA_MEMORY)
-        throw std::bad_alloc();
-    if (result != MM_PREVIEW_CAMERA_OK)
-        return Fail(error, ErrorCode::decode_failed, "Cannot load the background camera and depth image.");
-    return true;
+    return CameraSelectionResult(result, error);
 }
 catch (const std::bad_alloc &)
 {

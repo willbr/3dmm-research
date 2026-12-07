@@ -4012,9 +4012,11 @@ roll call uses the live actor ID. Marcus now installs actor membership and
 mounted tracks through the C frame loader used for scene admission. C
 stages the new actors, remaps the live selection and publishes the track
 journal only after the scene accepts the membership. The native adapter
-translates status and reports timeline diagnostics. Next, use the same C
-frame loader for live actor replacement and pose edits, including the
-frame and camera recovery when an edit changes the scene range.
+translates status and reports timeline diagnostics. Live actor replacement
+and pose edits now use that frame loader. When an edit changes the scene
+range and evaluation fails, C restores the original actors before seeking
+the previous frame and camera. Next, use the C renderer binding for live
+Preview scene and prop definitions and retire the C++ actor service table.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

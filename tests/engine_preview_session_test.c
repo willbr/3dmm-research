@@ -861,10 +861,12 @@ static void playback_directory_tests(const char *content, const char *movie)
 typedef struct ActorEditFixture
 {
     MMPreviewLive *live;
+    const MMPreviewActor *original;
     MMPreviewActor replacement[2];
     void *released[4];
-    unsigned release_count;
+    unsigned release_count, camera_calls;
     MMU32 failed;
+    int reject_camera;
 } ActorEditFixture;
 
 static const MMPreviewActor *edit_actor_view(const void *actor) { return actor; }
@@ -882,9 +884,24 @@ static int seek_edit_actor(void *context, void *actor, MMI32 frame)
 {
     ActorEditFixture *fixture = context;
     const MMPreviewActor *candidate = actor;
-    assert((candidate == fixture->replacement || candidate == fixture->replacement + 1) && frame == 6);
+    assert(frame == 6);
+    assert(candidate == fixture->replacement || candidate == fixture->replacement + 1 || candidate == fixture->original + 1);
     fixture->live->draw_clock = mm_wide_i32(8);
+    if (fixture->reject_camera && fixture->camera_calls && candidate == fixture->replacement + 1)
+        return 0;
     return candidate->number == fixture->failed ? -1 : 1;
+}
+
+static int select_edit_camera(void *context, MMU32 camera)
+{
+    ActorEditFixture *fixture = context;
+    ++fixture->camera_calls;
+    if (fixture->reject_camera && camera == 1)
+    {
+        fixture->live->status.ready = 0;
+        return 0;
+    }
+    return 1;
 }
 
 static void release_edit_actor(void *context, void *actor)
@@ -896,6 +913,8 @@ static void release_edit_actor(void *context, void *actor)
 
 static void staged_actor_edit_test(void)
 {
+    const MMMovieSceneRange range = {10, 0, 10};
+    const MMMovieCameraEdit camera = {10, 6, 1};
     MMPreviewSession session;
     MMPreviewSessionServices dispose = {0};
     MMPreviewLiveServices live = {0};
@@ -904,12 +923,14 @@ static void staged_actor_edit_test(void)
     ActorEditFixture fixture = {0};
     assert(mm_preview_session_init(&session, NULL));
     fixture.live = &session.live;
+    fixture.original = original;
     host.live = &live;
     host.actor_view = session.live.actor_view = edit_actor_view;
     host.load_actor = load_edit_actor;
     live.context = dispose.context = &fixture;
     live.actor_release = dispose.actor_release = release_edit_actor;
     live.actor_seek = seek_edit_actor;
+    live.camera = select_edit_camera;
     original[0].number = fixture.replacement[0].number = 4;
     original[1].number = fixture.replacement[1].number = 5;
     original[0].state.onStage = fixture.replacement[0].state.onStage = 1;
@@ -945,6 +966,27 @@ static void staged_actor_edit_test(void)
            fixture.released[1] == original);
     assert(!mm_wide_compare(fixture.replacement[0].draw_order, original[0].draw_order) && session.live.status.frame == 6 &&
            session.playback.selected == 2 && session.orbit.object == 0);
+
+    session.live.status.timeline = session.live.status.background = 1;
+    session.live.status.camera_count = 2;
+    session.live.publication.frame = 6;
+    assert(mm_preview_live_camera_add(&session.live, 1, 0) == MM_PREVIEW_LIVE_OK &&
+           mm_preview_live_seal(&session.live) == MM_PREVIEW_LIVE_OK);
+    assert(mm_movie_range_journal_set(&session.scene_edits.journal.ranges, &range) &&
+           mm_movie_camera_journal_set(&session.scene_edits.journal.cameras, &camera));
+    fixture.release_count = 0;
+    fixture.reject_camera = 1;
+    assert(mm_preview_session_edit_actor(&session, 10, 5, &session.scene_edits.journal, 1, &host) == 0);
+    assert(mm_preview_live_actor(&session.live, 1) == original + 1 && fixture.release_count == 1 &&
+           fixture.released[0] == fixture.replacement + 1 && fixture.camera_calls == 2);
+    assert(session.live.status.ready && session.live.status.first == 1 && session.live.status.frame == 6 &&
+           session.live.publication.frame == 6 && session.live.status.current_camera == 0 &&
+           !mm_wide_compare(session.live.draw_clock, original[1].draw_order));
+
+    fixture.reject_camera = 0;
+    assert(mm_preview_session_edit_actor(&session, 10, 5, &session.scene_edits.journal, 1, &host) == 1);
+    assert(mm_preview_live_actor(&session.live, 1) == fixture.replacement + 1 && fixture.release_count == 2 &&
+           fixture.released[1] == original + 1 && session.live.status.first == 0 && session.live.status.current_camera == 1);
     mm_preview_session_dispose(&session, &dispose);
 }
 
