@@ -25,12 +25,6 @@ class PreviewActorView
     {
         binding.actor = &actor;
     }
-    PBody Pbody() const { return static_cast<PBody>(core.body); }
-    bool Translate(const float delta[3], MMPreviewOrbit &, MMI32 object);
-    bool SetOffset(const float offset[3], MMPreviewOrbit &, MMI32 object);
-    int SetShape(const PreviewObjectShape &, MMPreviewOrbit &, MMI32 object);
-    void Shape(PreviewObjectShape &, float left[9], float right[9]) const;
-    bool TrackPose(PreviewTrackPose &) const;
     bool Text(PreviewObjectText &) const;
     bool Costumes(std::vector<PreviewCostume> &) const;
     bool Actions(std::vector<PreviewAction> &) const;

@@ -174,28 +174,91 @@ static MMFontOwner *file_actor_font(void *context, const MMTag *tag)
 
 const MMPreviewActor *mm_preview_frame_file_actor_view(const void *actor) { return actor; }
 
+static const MMPreviewActor *file_actor_view(const MMPreviewSession *session, MMU32 index)
+{
+    const MMPreviewLive *live = &session->live;
+    return live->actor_view == mm_preview_frame_file_actor_view ? mm_preview_live_actor_view(live, index) : NULL;
+}
+
+static MMPreviewActor *file_live_actor(const MMPreviewSession *session, MMU32 index)
+{
+    const MMPreviewLive *live = &session->live;
+    return live->status.ready && live->actor_view == mm_preview_frame_file_actor_view ?
+        mm_preview_live_actor(live, index) : NULL;
+}
+
+static void bind_actor_services(MMPreviewSession *session, const MMPreviewActor *actor,
+                                void (*diagnostic)(void *, int), MMBRenderPreviewActor *binding,
+                                MMPreviewActorServices *services)
+{
+    *binding = file_actor_binding(session, NULL);
+    binding->actor = actor;
+    binding->diagnostic = diagnostic;
+    mm_brender_preview_actor_services(binding, services);
+}
+
+int mm_preview_frame_move_actor(MMPreviewSession *session, MMI32 object, const float value[3], int absolute,
+                                void (*diagnostic)(void *, int))
+{
+    MMPreviewActor *actor = object < 0 ? NULL : file_live_actor(session, (MMU32)object);
+    MMBRenderPreviewActor binding;
+    MMPreviewActorServices services;
+    if (!actor || !session->live.status.scene || !value)
+        return 0;
+    bind_actor_services(session, actor, diagnostic, &binding, &services);
+    if (absolute)
+        return mm_preview_actor_apply_pose(actor, value, NULL, &session->orbit, object, NULL, &services);
+    return mm_preview_actor_translate(actor, value, &session->orbit, object, &services);
+}
+
+int mm_preview_frame_set_actor_shape(MMPreviewSession *session, MMI32 object, const MMPreviewActorShape *shape,
+                                     void (*diagnostic)(void *, int))
+{
+    MMPreviewActor *actor = object < 0 ? NULL : file_live_actor(session, (MMU32)object);
+    MMBRenderPreviewActor binding;
+    MMPreviewActorServices services;
+    if (!actor || !actor->body)
+        return MM_PREVIEW_FRAME_SHAPE_NO_OBJECT;
+    if (!shape)
+        return MM_PREVIEW_SHAPE_FAILED;
+    bind_actor_services(session, actor, diagnostic, &binding, &services);
+    return mm_preview_actor_apply_pose(actor, NULL, shape, &session->orbit, object,
+                                       &binding.resources->body->geometry, &services);
+}
+
+int mm_preview_frame_actor_shape(MMPreviewSession *session, MMI32 object, MMPreviewActorShape *shape, float left[9],
+                                 float right[9], void (*diagnostic)(void *, int))
+{
+    const MMPreviewActor *actor = object < 0 ? NULL : file_live_actor(session, (MMU32)object);
+    MMBRenderPreviewActor binding;
+    MMPreviewActorServices services;
+    if (!actor || !actor->body || !shape)
+        return 0;
+    bind_actor_services(session, actor, diagnostic, &binding, &services);
+    mm_preview_actor_shape(actor, shape, left, right, &services);
+    return 1;
+}
+
+int mm_preview_frame_actor_track_pose(MMPreviewSession *session, MMI32 object, MMPreviewTrackPose *pose,
+                                      void (*diagnostic)(void *, int))
+{
+    const MMPreviewActor *actor = object < 0 ? NULL : file_actor_view(session, (MMU32)object);
+    MMBRenderPreviewActor binding;
+    MMPreviewActorServices services;
+    if (!actor || !pose)
+        return 0;
+    bind_actor_services(session, actor, diagnostic, &binding, &services);
+    return mm_preview_actor_track_pose(actor, pose, &services);
+}
+
 static int file_placement_offset(void *context, MMI32 index, const float value[3])
 {
-    MMPreviewSession *session = context;
-    MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
-    MMPreviewActorServices services;
-    MMPreviewActor *actor = mm_preview_live_actor(&session->live, (MMU32)index);
-    binding.actor = actor;
-    mm_brender_preview_actor_services(&binding, &services);
-    return mm_preview_actor_offset(actor, value, &session->orbit, index, &services) > 0;
+    return mm_preview_frame_move_actor(context, index, value, 1, NULL) > 0;
 }
 
 static int file_placement_shape(void *context, MMI32 index, const MMPreviewActorShape *shape)
 {
-    MMPreviewSession *session = context;
-    MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
-    MMPreviewActorServices services;
-    MMBodyGeometryServices geometry;
-    MMPreviewActor *actor = mm_preview_live_actor(&session->live, (MMU32)index);
-    binding.actor = actor;
-    mm_brender_preview_actor_services(&binding, &services);
-    mm_brender_body_geometry_services(&geometry);
-    return mm_preview_actor_set_shape(actor, shape, &session->orbit, index, &geometry, &services) == MM_PREVIEW_SHAPE_OK;
+    return mm_preview_frame_set_actor_shape(context, index, shape, NULL) == MM_PREVIEW_SHAPE_OK;
 }
 
 int mm_preview_frame_replay_placements(MMPreviewSession *session, const MMMovieActorPlacement *placements, size_t count)
@@ -645,20 +708,10 @@ static int animation_sound_graph(void *context, const MMTag *tag, MMMovieSession
     return mm_preview_session_resolve_graph(draft->session, tag->sid, tag->type, tag->number, graph);
 }
 
-static MMPreviewActor *file_live_actor(const MMPreviewSession *session, MMU32 index)
-{
-    const MMPreviewLive *live = &session->live;
-    return live->status.ready && live->actor_view == mm_preview_frame_file_actor_view ?
-        mm_preview_live_actor(live, index) : NULL;
-}
-
 static void bind_actor_draft(MMPreviewSession *session, MMPreviewActor *actor, FileActorDraft *draft,
                              void (*diagnostic)(void *, int))
 {
-    draft->binding = file_actor_binding(session, NULL);
-    draft->binding.actor = actor;
-    draft->binding.diagnostic = diagnostic;
-    mm_brender_preview_actor_services(&draft->binding, &draft->playback);
+    bind_actor_services(session, actor, diagnostic, &draft->binding, &draft->playback);
     draft->session = session;
     draft->edit.context = draft;
     draft->edit.playback = &draft->playback;
@@ -757,13 +810,6 @@ int mm_preview_frame_set_actor_action(MMPreviewSession *session, MMU32 index, MM
     request.action = action;
     request.cel = cel;
     return mm_preview_frame_edit_actor_animation(session, index, &request);
-}
-
-static const MMPreviewActor *file_actor_view(const MMPreviewSession *session, MMU32 index)
-{
-    const MMPreviewLive *live = &session->live;
-    return live->actor_view == mm_preview_frame_file_actor_view
-        ? mm_preview_live_actor_view(live, index) : NULL;
 }
 
 int mm_preview_frame_actor_timeline(MMPreviewSession *session, MMI32 object, const MMPreviewFrameTimelineOutput *out,
@@ -1793,10 +1839,7 @@ static MMPreviewActor *bind_isolated_actor(FileIsolatedActor *render, MMPreviewS
     render->session = session;
     render->object = object;
     render->frame = frame;
-    render->binding = file_actor_binding(session, NULL);
-    render->binding.diagnostic = diagnostic;
-    render->binding.actor = actor;
-    mm_brender_preview_actor_services(&render->binding, &render->services);
+    bind_actor_services(session, actor, diagnostic, &render->binding, &render->services);
     render->view.context = render;
     render->view.geometry = &render->binding.resources->body->geometry;
     render->view.model_bounds = mm_brender_body_model_bounds;

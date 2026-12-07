@@ -123,47 +123,5 @@ bool PreviewActorView::SetEventTrack(std::int32_t source)
     const auto services = host.Services();
     return host.Result(mm_brender_preview_actor_replace_events(&core, source, nullptr, &services));
 }
-bool PreviewActorView::Translate(const float delta[3], MMPreviewOrbit &orbit, MMI32 object)
-{
-    Host host = {this};
-    auto services = host.Services();
-    return host.Result(mm_preview_actor_translate(&core, delta, &orbit, object, &services));
-}
-bool PreviewActorView::SetOffset(const float offset[3], MMPreviewOrbit &orbit, MMI32 object)
-{
-    Host host = {this};
-    auto services = host.Services();
-    return host.Result(mm_preview_actor_apply_pose(&core, offset, nullptr, &orbit, object, nullptr, &services));
-}
-int PreviewActorView::SetShape(const PreviewObjectShape &value, MMPreviewOrbit &orbit, MMI32 object)
-{
-    MMPreviewActorShape shape;
-    static_assert(sizeof(shape) == sizeof(value), "Preview shape layout");
-    std::memcpy(&shape, &value, sizeof(shape));
-    Host host = {this};
-    auto services = host.Services();
-    const auto result = mm_preview_actor_apply_pose(&core, nullptr, &shape, &orbit, object,
-                                                    &binding.resources->body->geometry, &services);
-    return host.Result(result) ? result : MM_PREVIEW_SHAPE_FAILED;
-}
-void PreviewActorView::Shape(PreviewObjectShape &value, float left[9], float right[9]) const
-{
-    MMPreviewActorShape shape;
-    Host host = {this};
-    auto services = host.Services();
-    mm_preview_actor_shape(&core, &shape, left, right, &services);
-    std::memcpy(&value, &shape, sizeof(shape));
-}
-bool PreviewActorView::TrackPose(PreviewTrackPose &pose) const
-{
-    MMPreviewTrackPose nativePose;
-    static_assert(sizeof(nativePose) == sizeof(pose), "Preview track pose layout");
-    std::memcpy(&nativePose, &pose, sizeof(nativePose));
-    Host host = {this};
-    const auto services = host.Services();
-    const auto result = mm_preview_actor_track_pose(&core, &nativePose, &services);
-    std::memcpy(&pose, &nativePose, sizeof(pose));
-    return host.Result(result);
-}
 } // namespace Internal
 } // namespace MM

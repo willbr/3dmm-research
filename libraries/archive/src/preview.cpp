@@ -629,44 +629,54 @@ catch (const std::bad_alloc &)
 bool Preview::TranslateObject(int object, const float delta[3], Error &error)
 {
     error = {};
-    if (!_impl->live.status.ready || !_impl->live.status.scene || object < 0 || static_cast<std::size_t>(object) >= _impl->actors.size() ||
-        !delta)
-        return Fail(error, ErrorCode::invalid_argument, "Select a visible object and a position within +/-32700 world units.");
-    if (!_impl->actors[object].Translate(delta, _impl->orbit, object))
-        return Fail(error, ErrorCode::invalid_argument, "Select a visible object and a position within +/-32700 world units.");
-    return true;
+    const int result = mm_preview_frame_move_actor(&_impl->session, object, delta, 0, EngineActorTimeline::Diagnostic);
+    if (result == -1)
+        throw std::bad_alloc();
+    return result > 0 ||
+        Fail(error, ErrorCode::invalid_argument, "Select a visible object and a position within +/-32700 world units.");
 }
 bool Preview::SetObjectOffset(int object, const float offset[3], Error &error)
 {
     error = {};
-    if (!_impl->live.status.ready || !_impl->live.status.scene || object < 0 || static_cast<std::size_t>(object) >= _impl->actors.size() ||
-        !offset)
-        return Fail(error, ErrorCode::invalid_argument, "The object placement is out of range.");
-    if (!_impl->actors[object].SetOffset(offset, _impl->orbit, object))
-        return Fail(error, ErrorCode::invalid_argument, "The object placement is out of range.");
-    return true;
+    const int result = mm_preview_frame_move_actor(&_impl->session, object, offset, 1, EngineActorTimeline::Diagnostic);
+    if (result == -1)
+        throw std::bad_alloc();
+    return result > 0 || Fail(error, ErrorCode::invalid_argument, "The object placement is out of range.");
 }
 bool Preview::ObjectShape(int object, PreviewObjectShape &shape, float left[9], float right[9], Error &error) const
 {
     error = {};
-    if (!_impl->live.status.ready || object < 0 || static_cast<std::size_t>(object) >= _impl->actors.size() ||
-        !_impl->actors[object].Pbody()) return Fail(error, ErrorCode::invalid_argument, "Select a scene object first.");
-    _impl->actors[object].Shape(shape, left, right);
+    MMPreviewActorShape native;
+    static_assert(sizeof(native) == sizeof(shape), "Preview shape layout");
+    if (!mm_preview_frame_actor_shape(&_impl->session, object, &native, left, right, EngineActorTimeline::Diagnostic))
+        return Fail(error, ErrorCode::invalid_argument, "Select a scene object first.");
+    std::memcpy(&shape, &native, sizeof(shape));
     return true;
 }
 bool Preview::ObjectTrackPose(int object, PreviewTrackPose &pose) const
 {
-    return object >= 0 && static_cast<std::size_t>(object) < _impl->actors.size() &&
-        _impl->actors[object].TrackPose(pose);
+    MMPreviewTrackPose native;
+    static_assert(sizeof(native) == sizeof(pose), "Preview track pose layout");
+    std::memcpy(&native, &pose, sizeof(native));
+    const int result = mm_preview_frame_actor_track_pose(&_impl->session, object, &native, EngineActorTimeline::Diagnostic);
+    std::memcpy(&pose, &native, sizeof(pose));
+    if (result == -1)
+        throw std::bad_alloc();
+    return result > 0;
 }
 bool Preview::SetObjectShape(int object, const PreviewObjectShape &shape, Error &error)
 {
     error = {};
-    if (!_impl->live.status.ready || object < 0 || static_cast<std::size_t>(object) >= _impl->actors.size() ||
-        !_impl->actors[object].Pbody()) return Fail(error, ErrorCode::invalid_argument, "Select a scene object first.");
-    switch (_impl->actors[object].SetShape(shape, _impl->orbit, object))
+    MMPreviewActorShape native;
+    static_assert(sizeof(native) == sizeof(shape), "Preview shape layout");
+    std::memcpy(&native, &shape, sizeof(native));
+    switch (mm_preview_frame_set_actor_shape(&_impl->session, object, &native, EngineActorTimeline::Diagnostic))
     {
     case MM_PREVIEW_SHAPE_OK: return true;
+    case -1:
+        throw std::bad_alloc();
+    case MM_PREVIEW_FRAME_SHAPE_NO_OBJECT:
+        return Fail(error, ErrorCode::invalid_argument, "Select a scene object first.");
     case MM_PREVIEW_SHAPE_SCALE:
         return Fail(error, ErrorCode::invalid_argument, "Size must be between 1% and 1000%.");
     case MM_PREVIEW_SHAPE_ROTATION:

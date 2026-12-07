@@ -126,6 +126,23 @@ int mm_preview_frame_move_scene(struct MMPreviewSession *, MMU32 from, MMU32 bef
  * rotation and scale overlay. Both changes form one scene history entry. */
 int mm_preview_frame_place_actor(struct MMPreviewSession *, MMU32 index, const float delta[3],
                                  const MMPreviewActorShape *);
+/* Apply a live placement for preview. Move relative to the current position,
+ * or apply an absolute offset from the authored origin, and update the orbit
+ * anchor. Return 1 on success, 0 on rejection or a negative renderer status. */
+int mm_preview_frame_move_actor(struct MMPreviewSession *, MMI32 object, const float value[3], int absolute,
+                                void (*diagnostic)(void *, int issue));
+enum { MM_PREVIEW_FRAME_SHAPE_NO_OBJECT = -3 };
+/* Apply a live shape and update orbit framing. Return an MMPreviewShapeResult,
+ * MM_PREVIEW_FRAME_SHAPE_NO_OBJECT, or a negative renderer status. */
+int mm_preview_frame_set_actor_shape(struct MMPreviewSession *, MMI32 object, const MMPreviewActorShape *,
+                                     void (*diagnostic)(void *, int issue));
+/* Read the live shape and optional rotation matrices, or read the posed
+ * track cursor. Both return 1 on success and 0 when the state is unavailable.
+ * Track pose retains the evaluated prefix if scale recovery fails. */
+int mm_preview_frame_actor_shape(struct MMPreviewSession *, MMI32 object, MMPreviewActorShape *, float left[9],
+                                 float right[9], void (*diagnostic)(void *, int issue));
+int mm_preview_frame_actor_track_pose(struct MMPreviewSession *, MMI32 object, MMPreviewTrackPose *,
+                                      void (*diagnostic)(void *, int issue));
 /* Replay absolute positions and shapes for a worker frame. The batch is
  * validated before applying any live actor effects. Returns MM_MOVIE_REPLAY. */
 int mm_preview_frame_replay_placements(struct MMPreviewSession *, const struct MMMovieActorPlacement *, size_t count);

@@ -37029,3 +37029,26 @@ Marcus rebuilt and relaunched. All 23 native movie and archive outputs
 matched byte for byte. Three Marcus VMM exports matched after mapping
 generated names and chunk numbers. SDL's V3dmm workflow passed all nine
 checks and reproduced six VMM bundles byte for byte.
+
+## C89 live Preview actor transforms (7 December 2026)
+
+The 114,463-byte actor transform trace and the 3,457,307-byte scene trace
+matched the previous build byte for byte. The transform trace covers
+relative moves, authored offsets, rotation and scaling, rejected values,
+orbit framing, track poses and rendered pixels.
+
+Suite `20261207T170303Z-82c27c65` completed all 48 runs. All 251 Marcus seek
+canvases, eight Marcus frame and presentation sequences, and 144 retail
+comparison verdicts matched the previous build. The suite retained 45
+different and 40 inconclusive component comparisons.
+
+All 61 selected checks passed, including the x64 Marcus test with the rebuilt
+x86 ASM worker. The worker check covers scene switching, drag previews, undo,
+camera placement, CPU restoration and reload. The C frame source compiled
+in strict C89 for Windows x86, Windows x64 with narrow and wide native paths,
+and Linux x64. Marcus rebuilt and relaunched.
+
+All 23 native movie and archive outputs matched byte for byte. Three Marcus
+VMM exports matched after mapping generated names and chunk numbers. SDL's
+V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
+for byte.

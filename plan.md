@@ -4026,8 +4026,11 @@ through one native archive writer. It returns the animation range after a
 successful save. Marcus supplies the temporary file lease and publishes the
 staged edit. Isolated action and costume previews now use the C frame
 binding to pose, frame and render the actor, then restore the live body.
-The host supplies image buffers and translates renderer errors. Next,
-use the C frame binding for live actor translation, offsets and shape edits.
+The host supplies image buffers and translates renderer errors. Live actor
+translation, offsets, shape edits and track pose queries also use the C
+frame binding. The editor and the ASM worker replay offsets and shapes
+through the same actor operations. Next, move live action catalogue reads
+onto the C frame binding.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
