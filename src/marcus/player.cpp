@@ -15,6 +15,7 @@
 #include "mm/preview_camera.h"
 #include "mm/preview_render.h"
 #include "mm/preview_session.h"
+#include "mm/preview_timeline.h"
 #include "mm/preview_objects.h"
 #include "mm/text_resource.h"
 #include "mm/vmm_dependencies.h"
@@ -50,6 +51,7 @@
 #include "live_document.h"
 #include "live_edits.h"
 #include "animation_request.h"
+#include "animation_timeline.h"
 #include "action_catalog.h"
 #include "asset_catalog.h"
 #include "mm/preview.h"
@@ -58,7 +60,7 @@
 #include <cstdio>
 #include <fstream>
 #include <optional>
-#include <map>
+#include <stdexcept>
 #include <cctype>
 #include <tuple>
 #include <exception>
@@ -231,13 +233,14 @@ struct MarcusPlayer : MarcusMovieState
         PlacementDrafts(const PlacementDrafts &) = delete;
         PlacementDrafts &operator=(const PlacementDrafts &) = delete;
     } placementDrafts;
-    struct AnimationCache
+    struct AnimationCache : MarcusAnimationCache
     {
-        MM::PreviewAnimationTimeline timeline;
-        MM::Error error;
-        bool available = false;
-    };
-    std::map<int, AnimationCache> animations;
+        AnimationCache() { marcus_animation_cache_init(this); }
+        ~AnimationCache() { marcus_animation_cache_dispose(this); }
+        AnimationCache(const AnimationCache &) = delete;
+        AnimationCache &operator=(const AnimationCache &) = delete;
+        void clear() { marcus_animation_cache_clear(this); }
+    } animations;
     SoundSheet soundSheet;
     struct WaveformCache : MarcusWaveformCacheState
     {
@@ -697,23 +700,33 @@ bool CheckWaveform(int status, MM::Error &error)
     throw std::bad_alloc();
 }
 
-MarcusPlayer::AnimationCache *Animation(MarcusPlayer *player, int object, MM::Error &error)
+const MMPreviewFrameTimeline *Animation(MarcusPlayer *player, int object, MM::Error &error)
 {
     if (object < 0 || static_cast<std::size_t>(object) >= player->objects.size())
         return nullptr;
-    auto found = player->animations.find(object);
-    if (found == player->animations.end())
-    {
-        MarcusPlayer::AnimationCache cache;
-        cache.available = player->preview.ReadAnimationTimeline(object, cache.timeline, cache.error);
-        found = player->animations.emplace(object, std::move(cache)).first;
-    }
-    if (!found->second.available)
-    {
-        error = found->second.error;
-        return nullptr;
-    }
-    return &found->second;
+    const MMPreviewFrameTimeline *timeline = nullptr;
+    const char *message = nullptr;
+    const int result = marcus_animation_cache_get(&player->animations, object, &player->preview,
+        [](void *context, int object, MMPreviewFrameTimeline **out, MarcusAnimationError *failure) {
+            try
+            {
+                MM::Error error;
+                const int status = static_cast<MM::Preview *>(context)->ReadAnimationRows(object, *out, error);
+                Copy(failure->message, error.message);
+                return status;
+            }
+            catch (const std::bad_alloc &)
+            {
+                return int(MARCUS_ANIMATION_CACHE_MEMORY);
+            }
+        }, &timeline, &message);
+    if (result == MARCUS_ANIMATION_CACHE_MEMORY)
+        throw std::bad_alloc();
+    if (result == MM_PREVIEW_FRAME_TIMELINE_TEXT)
+        throw std::range_error("Archive text cannot be decoded.");
+    if (message)
+        error.message = message;
+    return timeline;
 }
 struct SoundSheetHost
 {
@@ -3645,11 +3658,10 @@ extern "C"
         if (info)
             *info = {};
         return Guard(player, [&](MM::Error &error) {
-            const auto cache = info ? Animation(player, object, error) : nullptr;
-            if (!cache)
+            const auto timeline = info ? Animation(player, object, error) : nullptr;
+            if (!timeline)
                 return false;
-            info->span_count = static_cast<int>(cache->timeline.spans.size());
-            info->event_count = static_cast<int>(cache->timeline.events.size());
+            marcus_animation_rows_info(timeline, info);
             return true;
         });
     }
@@ -3658,16 +3670,8 @@ extern "C"
         if (span)
             *span = {};
         return Guard(player, [&](MM::Error &error) {
-            const auto cache = span ? Animation(player, object, error) : nullptr;
-            if (!cache || index < 0 || static_cast<std::size_t>(index) >= cache->timeline.spans.size())
-                return false;
-            const auto &source = cache->timeline.spans[index];
-            span->first_frame = static_cast<double>(source.firstFrame);
-            span->end_frame = static_cast<double>(source.endFrame);
-            span->action = source.action;
-            span->frozen = source.frozen;
-            Copy(span->name, source.name);
-            return true;
+            const auto timeline = span ? Animation(player, object, error) : nullptr;
+            return timeline && marcus_animation_rows_span(timeline, index, span);
         });
     }
     int marcus_animation_event(MarcusPlayer *player, int object, int index, MarcusAnimationEvent *event)
@@ -3675,15 +3679,8 @@ extern "C"
         if (event)
             *event = {};
         return Guard(player, [&](MM::Error &error) {
-            const auto cache = event ? Animation(player, object, error) : nullptr;
-            if (!cache || index < 0 || static_cast<std::size_t>(index) >= cache->timeline.events.size())
-                return false;
-            const auto &source = cache->timeline.events[index];
-            event->frame = source.frame;
-            event->kind = static_cast<int>(source.kind);
-            Copy(event->name, source.name);
-            Copy(event->detail, source.detail);
-            return true;
+            const auto timeline = event ? Animation(player, object, error) : nullptr;
+            return timeline && marcus_animation_rows_event(timeline, index, event);
         });
     }
     int marcus_object_bounds(MarcusPlayer *player, int index, MarcusBounds *bounds)

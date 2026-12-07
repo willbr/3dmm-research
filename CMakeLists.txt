@@ -1272,6 +1272,7 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
         "${PROJECT_SOURCE_DIR}/bren/background_renderer.c"
         "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_draft.c"
         "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_frame.c"
+        "${PROJECT_SOURCE_DIR}/libraries/archive/src/preview_timeline.c"
         "${PROJECT_SOURCE_DIR}/tests/preview_frame_c_test.c")
   add_test(NAME kauai-movie-sound-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
@@ -1474,7 +1475,7 @@ target_compile_features(mm-archive PUBLIC cxx_std_14)
 target_include_directories(mm-archive PRIVATE "${PROJECT_SOURCE_DIR}/inc")
 target_link_libraries(mm-archive PRIVATE kauai-core mm-native-archive-file)
 add_library(mm-preview-frame STATIC EXCLUDE_FROM_ALL
-  libraries/archive/src/preview_frame.c libraries/archive/src/preview_draft.c)
+  libraries/archive/src/preview_frame.c libraries/archive/src/preview_draft.c libraries/archive/src/preview_timeline.c)
 add_library(MM::PreviewFrame ALIAS mm-preview-frame)
 set_target_properties(mm-preview-frame PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-preview-frame PUBLIC "${PROJECT_SOURCE_DIR}/libraries/archive/include")

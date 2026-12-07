@@ -6,14 +6,13 @@
 #include "model_renderer.h"
 #include "preview_depth_range.h"
 #include "mm/preview_frame.h"
+#include "mm/preview_timeline.h"
 #include "diagnostics.h"
 #include "resource_archive_host.h"
 #include <algorithm>
 #include <cstring>
 #include <exception>
 #include <limits>
-#include <map>
-#include <sstream>
 #include <stdexcept>
 #include <utility>
 #include "soc_core.h"
@@ -179,7 +178,6 @@ struct Preview::OpenStage
 #include "preview_render_host.h"
 #include "preview_admission_host.h"
 #include "preview_session_host.h"
-#include "preview_timeline_host.h"
 
 bool Preview::Impl::FrameResult(int result, Error &error)
 {
@@ -644,24 +642,53 @@ bool Preview::UseTextPreviewMaterial(Error &error)
         return Fail(error, ErrorCode::decode_failed, "Cannot load the preview material.");
     return status > 0;
 }
+int Preview::ReadAnimationRows(int object, MMPreviewFrameTimeline *&timeline, Error &error)
+{
+    error = {};
+    const int status = mm_preview_frame_timeline_read(&_impl->session, object, sizeof(achar), &timeline,
+                                                       EngineActorTimeline::Diagnostic);
+    if (status == MM_PREVIEW_FRAME_TIMELINE_NO_OBJECT)
+        Fail(error, ErrorCode::invalid_argument, "Select a scene object before reading animation events.");
+    else if (status == MM_PREVIEW_FRAME_TIMELINE_MEMORY)
+        Fail(error, ErrorCode::out_of_memory, "Cannot allocate animation events.");
+    else if (status < 1 && status != MM_PREVIEW_FRAME_TIMELINE_TEXT)
+        Fail(error, ErrorCode::decode_failed, "Cannot evaluate this actor's animation events within the preview budget.");
+    return status;
+}
+
 bool Preview::ReadAnimationTimeline(int object, PreviewAnimationTimeline &timeline, Error &error)
 try
 {
     timeline = {};
-    error = {};
-    TimelineOutput output{_impl->session, object, timeline, {}};
-    const auto services = output.Services();
-    const int result = mm_preview_frame_actor_timeline(&_impl->session, object, &services, EngineActorTimeline::Diagnostic);
-    if (output.exception)
-        std::rethrow_exception(output.exception);
-    if (result == MM_PREVIEW_FRAME_TIMELINE_NO_OBJECT)
-        return Fail(error, ErrorCode::invalid_argument, "Select a scene object before reading animation events.");
-    if (result <= 0)
+    MMPreviewFrameTimeline *data = nullptr;
+    const int result = ReadAnimationRows(object, data, error);
+    const std::unique_ptr<MMPreviewFrameTimeline, decltype(&mm_preview_frame_timeline_dispose)>
+        rows(data, mm_preview_frame_timeline_dispose);
+    if (result <= 0 && result != MM_PREVIEW_FRAME_TIMELINE_TEXT)
+        return false;
+    static_assert(int(PreviewAnimationKind::Entrance) == MM_PREVIEW_MARK_ENTRANCE &&
+                  int(PreviewAnimationKind::Freeze) == MM_PREVIEW_MARK_FREEZE, "Preview marker kinds");
+    auto frame = [](MMWide value) { return std::int64_t(value.high) * 4294967296LL + value.low; };
+    const auto spans = mm_preview_frame_timeline_spans(rows.get());
+    const auto markers = mm_preview_frame_timeline_markers(rows.get());
+    timeline.spans.reserve(spans);
+    timeline.events.reserve(markers);
+    for (MMU32 index = 0; index < spans; ++index)
     {
-        timeline = {};
-        return Fail(error, ErrorCode::decode_failed,
-                    "Cannot evaluate this actor's animation events within the preview budget.");
+        MMPreviewFrameSpanRow row{};
+        mm_preview_frame_timeline_span(rows.get(), index, &row);
+        timeline.spans.push_back({frame(row.span.first), frame(row.span.end), row.span.action,
+                                  row.span.frozen != 0, std::string(row.name, row.name_bytes)});
     }
+    for (MMU32 index = 0; index < markers; ++index)
+    {
+        MMPreviewFrameMarkerRow row{};
+        mm_preview_frame_timeline_marker(rows.get(), index, &row);
+        timeline.events.push_back({row.frame, static_cast<PreviewAnimationKind>(row.kind),
+                                   std::string(row.name, row.name_bytes), row.detail});
+    }
+    if (result == MM_PREVIEW_FRAME_TIMELINE_TEXT)
+        throw std::range_error("Archive text cannot be decoded.");
     return true;
 }
 catch (const std::bad_alloc &)

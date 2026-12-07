@@ -32,6 +32,7 @@ struct MMPolledFrameWait;
 struct MMAudioCounter;
 struct MMMovieSoundSchedule;
 struct MMPreviewSession;
+struct MMPreviewFrameTimeline;
 struct MMMovieSceneOrder;
 struct MMMovieRangeJournal;
 struct MMMovieActorMembershipJournal;
@@ -439,6 +440,7 @@ class Preview
     bool ObjectBounds(int object, PreviewBounds &bounds, Error &error);
     // Evaluate a private track copy; leaves live frame, pose and sounds unchanged.
     bool ReadAnimationTimeline(int object, PreviewAnimationTimeline &timeline, Error &error);
+    int ReadAnimationRows(int object, MMPreviewFrameTimeline *&timeline, Error &error);
     bool ReadPresentation(PreviewPresentation &presentation, Error &error);
     bool ReadPresentation(Id scene, PreviewPresentation &presentation, Error &error);
     bool ReadPresentation(const PreviewPresentationOutput &output, Error &error);

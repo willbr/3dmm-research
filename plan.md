@@ -4033,8 +4033,12 @@ through the same actor operations. The C frame binding also reads action
 names and cel counts, supplies the same names to timeline markers and spans,
 and reads live costume and text descriptors. Marcus owns the indexed action
 catalogue in C89. The remaining direct mounted track and text edits use the
-same C renderer binding, and the C++ actor view has been retired. Next, move
-Marcus's animation timeline rows and cache onto the C interface.
+same C renderer binding, and the C++ actor view has been retired. The C
+frame library now owns the formatted animation markers and half-open action
+spans. Marcus caches those snapshots in C89 and clears them at the existing
+scene and edit publication points. The C++ Preview API marshals rows from
+the same snapshots. Next, move the actor bounds and selection-colour query
+onto the C frame binding.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

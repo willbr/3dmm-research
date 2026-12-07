@@ -37076,3 +37076,27 @@ All 23 native movie and archive outputs matched byte for byte. Three Marcus
 VMM exports matched after mapping generated names and chunk numbers. SDL's
 V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
 for byte.
+
+## C89 Preview animation timeline snapshots (7 December 2026)
+
+The five-movie metadata trace matched its 1,045,462-byte baseline, including
+labels, marker details, half-open spans, and frame pixels before and after
+the reads. Marcus's direct timeline trace matched through seeks, action
+editing, undo, and scene switching. It also covers an inactive actor, freeze
+boundaries, a visibility gap, and out-of-range row reads. A standalone C
+caller linked the snapshot API and read its labels after closing the session.
+
+Suite `20261207T173457Z-b50594c0` completed all 48 runs. All 251 seek images
+per host, eight Marcus frame and presentation sequences, and 144 retail
+comparison verdicts matched the previous build. The suite retained 45
+different and 40 inconclusive component comparisons.
+
+All 62 selected checks passed, including the x64 Marcus app's integration
+with the rebuilt x86 ASM worker. The new sources compiled in strict C89
+for Windows x86, Windows x64 with narrow and wide native paths, and Linux x64.
+Marcus rebuilt and relaunched.
+
+All 23 native movie and archive outputs matched byte for byte. Three Marcus
+VMM exports matched after mapping generated names and chunk numbers. SDL's
+V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
+for byte.

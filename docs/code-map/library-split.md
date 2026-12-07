@@ -2976,6 +2976,12 @@ Marcus retains the action rows in a C89 catalogue for indexed reads. Live
 text descriptors, costume choices and direct mounted track and text changes
 also go through the C frame binding.
 
+The C frame library builds immutable animation timeline snapshots with
+formatted markers and half-open action spans. The rows retain their labels
+after the Preview session closes. Marcus caches each scene object's result
+in C89 and invalidates the cache when it publishes document, scene or track
+changes. The public C++ API publishes its vectors from the same rows.
+
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads
 and transient previews use the effective archive and retain its formatting.
@@ -3159,7 +3165,7 @@ The C-only actor fixture covers construction/load failure prefixes, resource rel
 order, corrupt routes, old lifetimes and resolver exceptions, replay/backup/hide,
 provider failures, orientation resets and placement/shape behavior. The shared
 C frame binding borrows the live record for actor queries and mounted edits.
-The C++ API adapter marshals public query results and timeline marker details.
+The C++ API adapter marshals public query results and the C timeline rows.
 Source and session control is covered below.
 Evidence and platform limits are in `docs/tools/playback-regression.md`.
 
