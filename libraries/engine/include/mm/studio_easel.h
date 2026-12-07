@@ -1,6 +1,9 @@
 #ifndef MM_ENGINE_STUDIO_EASEL_H
 #define MM_ENGINE_STUDIO_EASEL_H
 
+#include "collections.h"
+#include "tag.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -39,6 +42,52 @@ int mm_studio_easel_open(const MMStudioEaselServices *services);
 int mm_studio_easel_initialize(MMStudioEaselActivation *activation, const MMStudioEaselServices *services);
 int mm_studio_easel_dispose(MMStudioEaselActivation *activation, const MMStudioEaselServices *services);
 int mm_studio_easel_dismiss(int accept, const MMStudioEaselServices *services);
+
+typedef enum MMStudioEaselLaunch
+{
+    MM_STUDIO_EASEL_LAUNCH_NEW_TEXT,
+    MM_STUDIO_EASEL_LAUNCH_ACTOR,
+    MM_STUDIO_EASEL_LAUNCH_RECORDER,
+    MM_STUDIO_EASEL_LAUNCH_LISTENER
+} MMStudioEaselLaunch;
+
+typedef enum MMStudioEaselLaunchEffect
+{
+    MM_STUDIO_EASEL_READ_SELECTION,
+    MM_STUDIO_EASEL_BEGIN_BUSY,
+    MM_STUDIO_EASEL_END_BUSY,
+    MM_STUDIO_EASEL_OPEN_FONTS,
+    MM_STUDIO_EASEL_CLOSE_FONTS,
+    MM_STUDIO_EASEL_CACHE_FONT,
+    MM_STUDIO_EASEL_OPEN_NEW_TEXT,
+    MM_STUDIO_EASEL_OPEN_TEXT_ACTOR,
+    MM_STUDIO_EASEL_OPEN_COSTUME,
+    MM_STUDIO_EASEL_OPEN_RECORDER,
+    MM_STUDIO_EASEL_OPEN_LISTENER
+} MMStudioEaselLaunchEffect;
+
+struct MMTemplateOwner;
+typedef struct MMStudioEaselLaunchRequest
+{
+    void *actor;
+    const struct MMTemplateOwner *actor_template;
+    MMArray fonts;
+    MMTag font;
+    MMU32 font_thumbnail_type;
+    MMI32 shape;
+    int speech;
+} MMStudioEaselLaunchRequest;
+
+typedef struct MMStudioEaselLaunchServices
+{
+    void *context;
+    /* OPEN_FONTS borrows MMBrowserThumbnailRow entries until CLOSE_FONTS.
+     * CLOSE_FONTS also handles an empty or partially opened catalog. */
+    int (*effect)(void *, MMStudioEaselLaunchEffect, MMStudioEaselLaunchRequest *);
+} MMStudioEaselLaunchServices;
+
+/* The argument selects speech (nonzero) or effects recording (zero). */
+int mm_studio_easel_launch(MMStudioEaselLaunch, long argument, const MMStudioEaselLaunchServices *);
 
 #ifdef __cplusplus
 }

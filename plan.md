@@ -3786,8 +3786,13 @@ it changed. Accept can keep the draft open, and Cancel releases it.
 The full `engine-c89-syntax` gate passes again. The scene-event fixture
 checks that a timed pause updates the playback state after notification,
 and that suppression leaves the prior wait intact.
-Next, move Studio's easel launch commands and default 3D text font selection
-into C89.
+C89 now routes Studio's easel launch commands and selects the first
+catalog font for a new 3D text draft. The launch releases the catalog
+before caching the font and clears the busy cursor after a failed lookup.
+A queued actor easel command with no selection is handled without opening
+an easel.
+Next, move Studio scrollbar construction and the remaining label and
+track setup into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

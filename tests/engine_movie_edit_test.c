@@ -25,6 +25,7 @@
 #include "mm/studio_text_easel.h"
 #include "mm/studio_theater.h"
 #include "mm/template_create.h"
+#include "mm/text_generation.h"
 #include "mm/text_resource.h"
 #include "mm/wide.h"
 #include "actor_stage_owner_fixture.h"
@@ -7588,6 +7589,128 @@ static int studio_easel_lifecycle(void)
     return 0;
 }
 
+typedef struct StudioEaselLaunchProbe
+{
+    MMArray fonts;
+    MMTag font;
+    MMTemplateOwner *actor_template;
+    void *actor, *opened_actor;
+    MMU32 font_thumbnail_type;
+    MMI32 shape;
+    int speech, result[MM_STUDIO_EASEL_OPEN_LISTENER + 1];
+    char order[16];
+    unsigned count;
+} StudioEaselLaunchProbe;
+
+static int studio_easel_launch_effect(void *context, MMStudioEaselLaunchEffect effect, MMStudioEaselLaunchRequest *request)
+{
+    StudioEaselLaunchProbe *probe = context;
+    const char labels[] = "sbefcFntril";
+    probe->order[probe->count++] = labels[effect];
+    probe->order[probe->count] = '\0';
+    switch (effect)
+    {
+    case MM_STUDIO_EASEL_READ_SELECTION:
+        request->actor = probe->actor;
+        request->actor_template = probe->actor_template;
+        break;
+    case MM_STUDIO_EASEL_OPEN_FONTS:
+        probe->font_thumbnail_type = request->font_thumbnail_type;
+        request->fonts = probe->fonts;
+        break;
+    case MM_STUDIO_EASEL_CLOSE_FONTS:
+        request->fonts.storage = NULL;
+        break;
+    case MM_STUDIO_EASEL_CACHE_FONT:
+        probe->font = request->font;
+        break;
+    case MM_STUDIO_EASEL_OPEN_NEW_TEXT:
+        probe->shape = request->shape;
+        break;
+    case MM_STUDIO_EASEL_OPEN_TEXT_ACTOR:
+    case MM_STUDIO_EASEL_OPEN_COSTUME:
+    case MM_STUDIO_EASEL_OPEN_LISTENER:
+        probe->opened_actor = request->actor;
+        break;
+    case MM_STUDIO_EASEL_OPEN_RECORDER:
+        probe->speech = request->speech;
+        break;
+    default:
+        break;
+    }
+    return probe->result[effect];
+}
+
+static int studio_easel_launch(void)
+{
+    MMBrowserThumbnailRow fonts[] = {
+        {{8, NULL, 0x54444620UL, 73}, 10, 0, 0},
+        {{6, NULL, 0x54444620UL, 12}, 11, 1, 0}
+    };
+    MMTemplateOwnerHost template_host = {0};
+    MMCollectionStorage storage = {0};
+    MMArray rows = {NULL, sizeof(fonts[0]), 2, -1, 0, 0};
+    StudioEaselLaunchProbe probe = {0};
+    MMStudioEaselLaunchServices services = {NULL, studio_easel_launch_effect};
+    unsigned i;
+
+    storage.buffers[0].data = (unsigned char *)fonts;
+    storage.buffers[0].capacity = sizeof(fonts);
+    rows.storage = &storage;
+    probe.fonts = rows;
+    services.context = &probe;
+    for (i = 0; i < sizeof(probe.result) / sizeof(probe.result[0]); ++i)
+        probe.result[i] = 1;
+
+    probe.shape = -1;
+    CHECK(mm_studio_easel_launch(MM_STUDIO_EASEL_LAUNCH_NEW_TEXT, 0, &services) == 1);
+    CHECK(!strcmp(probe.order, "bfcFne") && probe.font_thumbnail_type == MM_STUDIO_TEXT_FONT_THUMBNAIL);
+    CHECK(probe.font.sid == 8 && probe.font.type == fonts[0].tag.type && probe.font.number == 73);
+    CHECK(probe.shape == MM_TEXT_NORMAL);
+
+    probe.count = probe.fonts.count = 0;
+    CHECK(mm_studio_easel_launch(MM_STUDIO_EASEL_LAUNCH_NEW_TEXT, 0, &services) == 0 && !strcmp(probe.order, "bfce"));
+    probe.count = 0;
+    probe.fonts.count = rows.count;
+    probe.result[MM_STUDIO_EASEL_OPEN_FONTS] = -2;
+    probe.result[MM_STUDIO_EASEL_CLOSE_FONTS] = -1;
+    CHECK(mm_studio_easel_launch(MM_STUDIO_EASEL_LAUNCH_NEW_TEXT, 0, &services) == -2 && !strcmp(probe.order, "bfce"));
+    probe.count = 0;
+    probe.result[MM_STUDIO_EASEL_OPEN_FONTS] = probe.result[MM_STUDIO_EASEL_CLOSE_FONTS] = 1;
+    probe.result[MM_STUDIO_EASEL_CACHE_FONT] = 0;
+    CHECK(mm_studio_easel_launch(MM_STUDIO_EASEL_LAUNCH_NEW_TEXT, 0, &services) == 0 && !strcmp(probe.order, "bfcFe"));
+
+    probe.count = 0;
+    CHECK(mm_studio_easel_launch(MM_STUDIO_EASEL_LAUNCH_ACTOR, 0, &services) == 0 && !strcmp(probe.order, "s"));
+    probe.count = 0;
+    CHECK(mm_studio_easel_launch(MM_STUDIO_EASEL_LAUNCH_LISTENER, 0, &services) == 1 && !strcmp(probe.order, "sl"));
+    CHECK(!probe.opened_actor);
+    probe.count = 0;
+    probe.actor = fonts;
+    CHECK(mm_studio_easel_launch(MM_STUDIO_EASEL_LAUNCH_LISTENER, 0, &services) == 1 && !strcmp(probe.order, "sl"));
+    CHECK(probe.opened_actor == fonts);
+
+    template_host.name_unit = 1;
+    probe.actor_template = mm_template_owner_create(&template_host, 0);
+    CHECK(probe.actor_template);
+    probe.count = 0;
+    CHECK(mm_studio_easel_launch(MM_STUDIO_EASEL_LAUNCH_ACTOR, 0, &services) == 1 && !strcmp(probe.order, "sbre"));
+    CHECK(probe.opened_actor == fonts);
+    probe.count = 0;
+    mm_template_owner_state(probe.actor_template)->flags = MM_TEMPLATE_TEXT;
+    CHECK(mm_studio_easel_launch(MM_STUDIO_EASEL_LAUNCH_ACTOR, 0, &services) == 1 && !strcmp(probe.order, "sbte"));
+    mm_template_owner_release(probe.actor_template);
+
+    probe.count = 0;
+    CHECK(mm_studio_easel_launch(MM_STUDIO_EASEL_LAUNCH_RECORDER, 0, &services) == 1 && !strcmp(probe.order, "bie"));
+    CHECK(!probe.speech);
+    probe.count = 0;
+    probe.result[MM_STUDIO_EASEL_OPEN_RECORDER] = -2;
+    CHECK(mm_studio_easel_launch(MM_STUDIO_EASEL_LAUNCH_RECORDER, -1, &services) == -2 && !strcmp(probe.order, "bie"));
+    CHECK(probe.speech == 1);
+    return 0;
+}
+
 static int studio_actor_preview_scene(void)
 {
     MMStudioActorPreview preview = {0};
@@ -7692,7 +7815,7 @@ int main(void)
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||
         costume_batch() || studio_listener() || studio_recorder() || studio_text_easel() || studio_actor_easel() ||
-        studio_easel_lifecycle() || studio_actor_preview_scene() || studio_actor_preview_camera() ||
+        studio_easel_lifecycle() || studio_easel_launch() || studio_actor_preview_scene() || studio_actor_preview_camera() ||
         listener_actor_edits() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())
         return 1;

@@ -5,7 +5,7 @@
 #include "mm/material_resource.h"
 #include "mm/text_generation.h"
 
-static const MMU32 thumbnail_types[] = {0x54465448UL, 0x54535448UL, 0x4d545448UL};
+static const MMU32 thumbnail_types[] = {MM_STUDIO_TEXT_FONT_THUMBNAIL, 0x54535448UL, 0x4d545448UL};
 
 enum { NO_SELECTION = -1, KEEP_SHAPE = -1 };
 

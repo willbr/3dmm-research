@@ -6603,6 +6603,13 @@ decision on Accept. Cancel releases the easel immediately. Studio binds
 the graphics tree, accelerator state, action button script, and each
 easel's draft handler.
 
+The same C89 module routes Studio's easel launch commands. It chooses
+the costume or 3D text editor from the selected actor's template, passes
+the optional actor to the Listener, and selects speech or effects
+recording. New 3D text takes the first row of the existing font catalog
+and releases the catalog before caching the font. The host supplies the
+product name, the catalog view, and the native easel factories.
+
 `studio_listener.c` owns the Listener's sound rows, draft volumes, and
 retained tag lists. A valid sound at the frame takes precedence over an
 actor's motion-matched sound. C89 chooses the row's name and icon, stops and

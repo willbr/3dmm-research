@@ -35437,3 +35437,32 @@ Classic save/load passing on an isolated retry after the intermittent
 template construction failure. Marcus rebuilt, relaunched, and passed
 playback. V3dmm passed nine checks and reproduced six VMM files byte for
 byte.
+
+## C89 Studio easel launch commands (7 December 2026)
+
+The C89 fixture checks costume and 3D text routing, Listener with and
+without an actor, both recorder modes, and a queued actor command with no
+selection. It verifies that new 3D text uses the first catalog font and
+that an empty catalog, failed font cache, or launch error clears the busy
+cursor. SDL exercised both Listener panes and launched both recorders
+from their sound browsers. An actor command with no selection left the
+Studio controls available.
+
+SDL matched the seven 3D text and eight costume captures from the previous
+build. Classic matched four 3D text and eight costume captures. The
+authored 3D text and recorded speech movies matched their earlier saves
+byte for byte.
+
+In suite `20261207T014555Z-229697d9`, both ports matched all eight retail
+seek canvases and the authored playback frame sequence. All captures were
+silent. Five SDL frame timestamps exceeded the 25 ms tolerance, compared
+with six in the earlier capture of the same movie. Marcus marker timing
+and sound-request observation and both ports' continuous image alignment
+remained inconclusive.
+
+The full `engine-c89-syntax` gate passed, and the changed files compiled
+strictly on Windows x86 and x64 and Linux x64. Thirty-one portable checks
+and fifteen Classic checks passed, including Classic save/load on an
+isolated retry after the intermittent template-construction failure.
+Marcus rebuilt, relaunched, and passed playback. V3dmm passed nine checks
+and reproduced six VMM files byte for byte.

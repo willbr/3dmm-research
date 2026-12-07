@@ -78,6 +78,7 @@ class Studio : public Studio_PAR
     struct ShutdownHost;
     struct TextFormatHost;
     struct BrowserLaunchHost;
+    struct EaselLaunchHost;
     Studio(PGraphicsObjectBlock pgcb) : GraphicsObject(pgcb){};
     void _SetToolStates(void);
     bool _FBuildMenuCidCtg(long cid, ChunkTagOrType ctg, PDynamicArray pgl, ulong grfHotKey, ulong grfNum, bool fNew);

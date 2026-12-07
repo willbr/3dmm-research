@@ -1020,6 +1020,86 @@ bool Studio::FCmdLater(PCommand pcmd)
     return fTrue;
 }
 
+struct Studio::EaselLaunchHost : DocumentStorageHost
+{
+    Studio &studio;
+    PBrowserContentList fonts = nullptr;
+    const MMStudioEaselLaunchServices services{this, Effect};
+
+    explicit EaselLaunchHost(Studio &studio) : DocumentStorageHost(nullptr), studio(studio) {}
+
+    bool Launch(MMStudioEaselLaunch command, long argument = 0)
+    {
+        mm_studio_easel_launch(command, argument, &services);
+        Rethrow();
+        return fTrue;
+    }
+
+    static int Effect(void *context, MMStudioEaselLaunchEffect effect, MMStudioEaselLaunchRequest *request)
+    {
+        auto &host = *static_cast<EaselLaunchHost *>(context);
+        const auto pending = host.exception;
+        const int status = host.Guard([&] { return host.Apply(effect, *request); });
+        if (pending)
+            host.exception = pending;
+        return status;
+    }
+
+    int Apply(MMStudioEaselLaunchEffect effect, MMStudioEaselLaunchRequest &request)
+    {
+        auto actor = static_cast<PActor>(request.actor);
+        switch (effect)
+        {
+        case MM_STUDIO_EASEL_READ_SELECTION: {
+            const auto scene = studio._pmvie ? studio._pmvie->Pscen() : nullptr;
+            if (!scene)
+                return 0;
+            actor = scene->PactrSelected();
+            request.actor = actor;
+            request.actor_template = actor ? actor->Ptmpl() : nullptr;
+            return 1;
+        }
+        case MM_STUDIO_EASEL_BEGIN_BUSY: vapp.BeginLongOp(); return 1;
+        case MM_STUDIO_EASEL_END_BUSY: vapp.EndLongOp(); return 1;
+        case MM_STUDIO_EASEL_OPEN_FONTS: {
+            ChunkIdentification root{request.font_thumbnail_type, cnoNil};
+            fonts = BrowserContentList::PbclNew(nullptr, &root, ctgNil, nullptr, fTrue);
+            if (!fonts)
+                return 0;
+            request.fonts = fonts->Pglthd()->CoreRows();
+            return 1;
+        }
+        case MM_STUDIO_EASEL_CLOSE_FONTS:
+            ReleasePpo(&fonts);
+            request.fonts = {};
+            return 1;
+        case MM_STUDIO_EASEL_CACHE_FONT: {
+            TAG font;
+            TagFromCore(&font, request.font);
+            return vptagm->FCacheTagToHD(&font);
+        }
+        case MM_STUDIO_EASEL_OPEN_NEW_TEXT: {
+            String name;
+            TAG font;
+            vapp.GetStnProduct(&name);
+            TagFromCore(&font, request.font);
+            return EaselText::PesltNew(studio._pcrm, studio._pmvie, nullptr, &name, request.shape, &font) != nullptr;
+        }
+        case MM_STUDIO_EASEL_OPEN_TEXT_ACTOR:
+            return EaselText::PesltNew(studio._pcrm, studio._pmvie, actor) != nullptr;
+        case MM_STUDIO_EASEL_OPEN_COSTUME:
+            return EaselActor::PeslaNew(studio._pcrm, studio._pmvie, actor) != nullptr;
+        case MM_STUDIO_EASEL_OPEN_RECORDER: {
+            String name;
+            return EaselRecord::PeslrNew(studio._pcrm, studio._pmvie, request.speech != 0, &name) != nullptr;
+        }
+        case MM_STUDIO_EASEL_OPEN_LISTENER:
+            return EaselListen::PesllNew(studio._pcrm, studio._pmvie, actor) != nullptr;
+        }
+        return 0;
+    }
+};
+
 /******************************************************************************
     FCmdNewSpletter
         Handles creating new spletters.
@@ -1032,39 +1112,7 @@ bool Studio::FCmdNewSpletter(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    String stn;
-    TAG tagTdf;
-    ChunkIdentification cki;
-    PBrowserContentList pbcl;
-    ThumbnailDescriptor thd{};
-
-    vapp.BeginLongOp();
-    vapp.GetStnProduct(&stn); // Default string for ThreeDText easel is product name
-
-    // Find the first font available for this source, cache it, and use it
-    // as the default font for the ThreeDText easel.
-    cki.ctg = kctgTfth;
-    cki.cno = cnoNil;
-    pbcl = BrowserContentList::PbclNew(pvNil, &cki, ctgNil, pvNil, fTrue);
-    if (pvNil == pbcl)
-        return fTrue;
-    if (pbcl->IthdMac() == 0)
-    {
-        ReleasePpo(&pbcl);
-        return fTrue;
-    }
-    pbcl->GetThd(0, &thd);
-    TagFromCore(&tagTdf, thd.tag);
-    ReleasePpo(&pbcl);
-    if (!vptagm->FCacheTagToHD(&tagTdf))
-        return fTrue;
-
-    // Note: easels are self-managing, so we don't need to keep the PEaselText
-    EaselText::PesltNew(_pcrm, _pmvie, pvNil, &stn, tdtsNormal, &tagTdf);
-
-    vapp.EndLongOp();
-
-    return fTrue;
+    return EaselLaunchHost(*this).Launch(MM_STUDIO_EASEL_LAUNCH_NEW_TEXT);
 }
 
 /******************************************************************************
@@ -1075,20 +1123,7 @@ bool Studio::FCmdOpenSoundRecord(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    bool fSpeech = FPure(pcmd->rglw[0]); // Speech or SFX browser?
-
-    // If default sound name is required then set it in stn here.
-    // Currently no default sound name required, so initialize it empty.
-    String stn;
-
-    vapp.BeginLongOp();
-
-    // Note: easels are self-managing, so we don't need to keep the PEaselRecord
-    EaselRecord::PeslrNew(_pcrm, _pmvie, fSpeech, &stn);
-
-    vapp.EndLongOp();
-
-    return fTrue;
+    return EaselLaunchHost(*this).Launch(MM_STUDIO_EASEL_LAUNCH_RECORDER, pcmd->rglw[0]);
 }
 
 /******************************************************************************
@@ -1257,8 +1292,7 @@ void Studio::SetUndo(long undo)
 }
 
 /***************************************************************************
-    Put up the costume changer / 3-D Text easel.  Returns fTrue if user
-    made changes, else fFalse.
+    Put up the costume changer or 3D text easel for the selected actor.
 ***************************************************************************/
 void Studio::ActorEasel(bool *pfActrChanged)
 {
@@ -1278,26 +1312,7 @@ bool Studio::FCmdActorEaselOpen(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    PActor pactr = _pmvie->Pscen()->PactrSelected();
-    AssertPo(pactr, 0);
-
-    vapp.BeginLongOp();
-
-    //
-    // Start the easel.
-    // Note: easels are self-managing, so we don't need to keep the PEasel
-    //
-    if (mm_template_owner_has_flag(pactr->Ptmpl(), MM_TEMPLATE_TEXT))
-    {
-        EaselText::PesltNew(_pcrm, _pmvie, pactr);
-    }
-    else
-    {
-        EaselActor::PeslaNew(_pcrm, _pmvie, pactr);
-    }
-
-    vapp.EndLongOp();
-    return fTrue;
+    return EaselLaunchHost(*this).Launch(MM_STUDIO_EASEL_LAUNCH_ACTOR);
 }
 
 /***************************************************************************
@@ -1444,9 +1459,7 @@ bool Studio::FCmdListenerEaselOpen(PCommand pcmd)
     AssertThis(0);
     AssertVarMem(pcmd);
 
-    // Note: easels are self-managing, so we don't need to keep the PEaselListen
-    EaselListen::PesllNew(_pcrm, _pmvie, _pmvie->Pscen()->PactrSelected());
-    return fTrue;
+    return EaselLaunchHost(*this).Launch(MM_STUDIO_EASEL_LAUNCH_LISTENER);
 }
 
 bool Studio::FPrepareShutdown()
