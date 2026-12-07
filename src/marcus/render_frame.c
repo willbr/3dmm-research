@@ -106,6 +106,65 @@ int marcus_render_object_bounds(const MMPreviewSession *session, int object, Mar
     return 1;
 }
 
+typedef struct CameraThumbnailPaint
+{
+    const MarcusCameraThumbnail *thumbnail;
+    MarcusCameraThumbnailStatus *status;
+} CameraThumbnailPaint;
+
+static void paint_camera_thumbnail(void *context)
+{
+    const CameraThumbnailPaint *paint = context;
+    const MarcusCameraThumbnail *request = paint->thumbnail;
+    MMPreviewFrameHost host = {0};
+    MMPreviewView view = {0};
+    if (request->diagnostics)
+    {
+        host.begin = request->diagnostics->begin;
+        host.healthy = request->diagnostics->healthy;
+    }
+    host.defer_presentation = 1;
+    view.width = 160;
+    view.height = 120;
+    view.zoom = 1;
+    view.vertical_fov = 45;
+    view.authored = 1;
+    view.output_resolution = 1;
+    view.object = -1;
+    paint->status->render = mm_preview_frame_render_owned(request->session, &view, request->frame, 0, &host);
+    if (paint->status->render == MM_PREVIEW_OK)
+        paint->status->caption = marcus_caption_paint_frame(request->session, &request->frame->image, 1,
+                                                           NULL, 0, request->fonts);
+}
+
+int marcus_render_camera_thumbnail(const MarcusCameraThumbnail *request, unsigned long camera, MarcusImage *image,
+                                   MarcusCameraThumbnailStatus *status)
+{
+    const MarcusCameraThumbnailStatus initial = {0};
+    MMPreviewSession *session = request->session;
+    const MMPreviewLiveStatus *live = mm_preview_frame_asset_status(session);
+    const MMPreviewImage *frame = &request->frame->image;
+    CameraThumbnailPaint paint;
+    *status = initial;
+    if (!image || session->playback.selected < 0 || camera >= live->camera_count)
+        return 0;
+    if (request->diagnostics && request->diagnostics->begin)
+        request->diagnostics->begin(NULL);
+    paint.thumbnail = request;
+    paint.status = status;
+    status->camera = mm_preview_frame_with_camera(session, (MMU32)camera, &paint, paint_camera_thumbnail);
+    if (status->camera != MM_PREVIEW_CAMERA_OK || status->render != MM_PREVIEW_OK || status->caption)
+        return 0;
+    image->width = (int)frame->width;
+    image->height = (int)frame->height;
+    image->pitch = image->width * 4;
+    image->rgba = frame->rgba;
+    image->scene_camera = marcus_render_projection(&frame->scene_camera);
+    image->scene = session->playback.selected;
+    image->frame = live->frame;
+    return 1;
+}
+
 int marcus_frame_pick_geometry(void *context, const MMPreviewProjection *projection, int authored,
                                MMU32 width, MMU32 height, int x, int y, MMI32 *object, float *distance)
 {

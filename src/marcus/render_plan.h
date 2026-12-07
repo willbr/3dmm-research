@@ -65,6 +65,22 @@ int marcus_render_frame(const MarcusFrameRender *, const struct MMPreviewView *,
 MarcusProjection marcus_render_projection(const struct MMPreviewProjection *);
 int marcus_render_object_bounds(const struct MMPreviewSession *, int object, MarcusBounds *);
 
+typedef struct MarcusCameraThumbnail
+{
+    struct MMPreviewSession *session;
+    struct MMPreviewOwnedFrame *frame;
+    struct MMCaptionFontHost *fonts;
+    const struct MMPreviewFrameActorDiagnostics *diagnostics;
+} MarcusCameraThumbnail;
+
+typedef struct MarcusCameraThumbnailStatus
+{
+    int camera, render, caption;
+} MarcusCameraThumbnailStatus;
+
+int marcus_render_camera_thumbnail(const MarcusCameraThumbnail *, unsigned long camera, MarcusImage *,
+                                   MarcusCameraThumbnailStatus *);
+
 typedef struct MarcusFramePickGeometry
 {
     const struct MMPreviewSession *session;

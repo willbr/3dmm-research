@@ -1103,6 +1103,24 @@ static void staged_camera_at(void *context, MMU32 index, MMPreviewLiveCamera *ou
     *out = ((const MMPreviewLiveCamera *)context)[index];
 }
 
+typedef struct CameraRenderProbe
+{
+    MMPreviewSession *session;
+    MMU32 camera;
+    int called, render;
+} CameraRenderProbe;
+
+static void render_invalid_camera_frame(void *context)
+{
+    CameraRenderProbe *probe = context;
+    MMPreviewOwnedFrame frame = {0};
+    MMPreviewView invalid = {0};
+    ++probe->called;
+    probe->camera = probe->session->live.status.current_camera;
+    probe->render = mm_preview_frame_render_owned(probe->session, &invalid, &frame, 0, NULL);
+    mm_preview_owned_frame_clear(&frame);
+}
+
 static int camera_edit_roundtrip(PreviewHost *host, const char *source, const char *output,
                                  const char *const *resources)
 {
@@ -1113,6 +1131,8 @@ static int camera_edit_roundtrip(PreviewHost *host, const char *source, const ch
     MMChunkAccess chunks;
     MMPreviewLiveCamera staged = {6, 1};
     MMPreviewLiveCameraEdits staged_edits = {NULL, 1, staged_camera_at};
+    MMPreviewProjection guide;
+    CameraRenderProbe probe = {0};
     const MMBackgroundCameraState *placement;
     MMI32 next_point;
     MMU32 scene, thumbnail, camera_count;
@@ -1142,12 +1162,21 @@ static int camera_edit_roundtrip(PreviewHost *host, const char *source, const ch
     CHECK(mm_preview_frame_select_camera(session, 1, 1) == MM_PREVIEW_CAMERA_OK && placement->current == 0 &&
           placement->next_point == next_point && session->live.status.current_camera == 1);
     CHECK(mm_preview_frame_select_camera(session, 0, 1) == MM_PREVIEW_CAMERA_OK && placement->next_point == next_point);
+    CHECK(mm_preview_frame_camera_projection(session, 1, &guide) == MM_PREVIEW_CAMERA_OK && guide.valid);
+    probe.session = session;
+    CHECK(mm_preview_frame_with_camera(session, 1, &probe, render_invalid_camera_frame) == MM_PREVIEW_CAMERA_OK);
+    CHECK(probe.called == 1 && probe.camera == 1 && probe.render == MM_PREVIEW_INVALID &&
+          session->live.status.current_camera == 0 && session->live.status.frame == 6 &&
+          placement->current == 0 && placement->next_point == next_point);
+    camera_count = session->live.status.camera_count;
+    CHECK(mm_preview_frame_camera_projection(session, camera_count, &guide) == MM_PREVIEW_CAMERA_INVALID && !guide.valid);
+    CHECK(mm_preview_frame_with_camera(session, camera_count, &probe, render_invalid_camera_frame) == MM_PREVIEW_CAMERA_INVALID &&
+          probe.called == 1 && session->live.status.current_camera == 0 && placement->next_point == next_point);
 
     session->playback.presentation.cursor.finished = 1;
     session->playback.presentation.frames.presented_scene = 0;
     CHECK(mm_preview_frame_evaluate(session, 6) == MM_PREVIEW_LIVE_OK && session->playback.presentation.cursor.finished &&
           session->playback.presentation.frames.presented_scene == 0);
-    camera_count = session->live.status.camera_count;
     staged.camera = camera_count;
     CHECK(mm_preview_frame_apply_camera_edits(session, &staged_edits) == MM_PREVIEW_LIVE_CAMERA_INDEX);
     CHECK(mm_preview_live_camera_add(&session->live, 7, camera_count) == MM_PREVIEW_LIVE_OK);

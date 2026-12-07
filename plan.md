@@ -4044,8 +4044,12 @@ through its C view controller. The C frame binding now supplies standalone
 asset metadata and action rows, and reads selected template names through
 the C archive reader. Marcus reads its frame and camera state directly
 from the native session for timing, rendering and movie information.
-Next, move the camera guide projection, placement point queries and
-thumbnail camera transaction onto the C frame binding.
+The C frame binding now reads camera guides and advances or reuses the
+background placement point. Marcus also renders and paints thumbnail
+captions within a C temporary-camera transaction. It reselects the prior
+camera while retaining the placement cursor and authored frame.
+Next, give Marcus's saved scene thumbnails and storyboard light previews
+C-owned image buffers and read them through the native session.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

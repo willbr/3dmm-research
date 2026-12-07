@@ -332,6 +332,9 @@ class Preview
                    int x, int y, int &object, float &distance, Error &, bool outputResolution);
     static const MMPreviewFrameActorDiagnostics &ActorDiagnostics();
     static bool CheckPickResult(int status, Error &);
+    static bool CheckCameraSelection(int status, Error &);
+    static bool CheckCameraProjection(int status, Error &);
+    static bool CheckRenderResult(int status, bool background, Error &);
     // resourcesPath supplies TMAP/0 shading and GLCR/0 palette from 3dmovie.chk.
     // Failed Open retains the previous session.
     bool Open(const std::string &archivePath, const std::string &resourcesPath, Error &error);

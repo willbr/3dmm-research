@@ -112,6 +112,14 @@ int mm_preview_frame_seek(struct MMPreviewSession *, MMI32 frame);
 /* Change the displayed camera. A temporary selection retains placement state.
  * Returns an MM_PREVIEW_CAMERA status. */
 int mm_preview_frame_select_camera(struct MMPreviewSession *, MMU32 camera, int temporary);
+/* Run a synchronous visitor with a temporary camera and then reselect the
+ * previous camera. The visitor runs only after a successful selection,
+ * may read or render the frame, and must not replace the scene or unwind.
+ * Returns the initial MM_PREVIEW_CAMERA status. */
+int mm_preview_frame_with_camera(struct MMPreviewSession *, MMU32 camera, void *, void (*visit)(void *));
+/* Read the guide without switching the displayed camera or placement.
+ * Returns an MM_PREVIEW_CAMERA status and clears out on invalid selection. */
+int mm_preview_frame_camera_projection(const struct MMPreviewSession *, MMU32 camera, MMPreviewProjection *out);
 /* Apply a staged camera track, recovering the previous view on failure.
  * Returns an MM_PREVIEW_LIVE status. */
 int mm_preview_frame_apply_camera_edits(struct MMPreviewSession *, const MMPreviewLiveCameraEdits *);
@@ -384,6 +392,8 @@ int mm_preview_frame_pick(const struct MMPreviewSession *, const MMPreviewProjec
 int mm_preview_frame_match_camera(struct MMPreviewSession *, float aspect, MMPreviewCameraPose *);
 int mm_preview_frame_pan(struct MMPreviewSession *, const MMPreviewView *, float right, float up);
 int mm_preview_frame_placement(const struct MMPreviewSession *, float point[3]);
+int mm_preview_frame_next_placement(struct MMPreviewSession *, float point[3]);
+void mm_preview_frame_reuse_placement(struct MMPreviewSession *);
 
 #ifdef __cplusplus
 }

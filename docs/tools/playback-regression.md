@@ -37152,3 +37152,29 @@ All 23 native movie and archive outputs matched byte for byte. Three Marcus
 VMM exports matched after mapping generated names and chunk numbers. SDL's
 V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
 for byte.
+
+## C89 Preview camera guides, placement and thumbnails (7 December 2026)
+
+The Preview camera trace matched its 5,728,850-byte baseline. The Marcus
+C API trace matched all 192 guide and thumbnail reads covering 32 angles,
+two scenes and repeated requests. After each thumbnail the authored frame
+rendered the same pixels. The trace also matched the image metadata and the
+out-of-range diagnostics. The standalone C test rejected an invalid slot
+before visiting it and verified that a failed render restored the camera
+while retaining the frame number and placement cursor.
+
+Suite `20261207T180944Z-318cb891` completed all 48 runs with 16 fresh Marcus
+captures and 32 reused retail and Studio captures. All 251 seek images per
+host, eight Marcus frame and presentation sequences, and 144 retail
+comparison verdicts matched the previous build. The suite retained 45
+different and 40 inconclusive component comparisons.
+
+All 62 selected x64 checks passed, including Vulkan raster parity and
+integration with the rebuilt x86 ASM worker. The standalone frame test
+also passed in an x86 build. The two changed C sources compiled in strict
+C89 for Windows x86, Windows x64 with narrow and wide native paths, and
+Linux x64. Marcus rebuilt and relaunched.
+
+All 11 native actor, text and costume output files matched the previous
+build byte for byte. SDL's V3dmm workflow passed all nine checks and
+reproduced six VMM bundles byte for byte.

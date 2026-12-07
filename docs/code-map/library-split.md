@@ -2989,6 +2989,14 @@ native frame and camera state for movie info, timing and rendered image
 metadata. The public C++ Preview API publishes its compatibility snapshot
 from the same state.
 
+The frame binding reads a camera guide from the background's projection
+cache without selecting it. It also exposes the next placement point and
+the reuse operation for the background's authored cursor. Marcus thumbnails
+render and composite captions in C within a temporary camera visit, then
+reselect the previous camera. They use the owned frame output with
+presentation deferred, so thumbnails leave the authored frame and its
+playback transition state available to the player.
+
 The C frame library builds immutable animation timeline snapshots with
 formatted markers and half-open action spans. The rows retain their labels
 after the Preview session closes. Marcus caches each scene object's result

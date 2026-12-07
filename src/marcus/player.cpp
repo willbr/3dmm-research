@@ -401,7 +401,7 @@ struct PlacementHost
                 h.movie.poses = std::move(h.poses);
                 ++h.movie.document;
                 h.history->Commit();
-                if (moved) h.movie.preview.ReusePlacementPoint();
+                if (moved) mm_preview_frame_reuse_placement(&h.movie.preview.NativeSession());
             }};
     }
     bool Result(int status)
@@ -2492,9 +2492,12 @@ static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host, Marc
     return {host.Services(), &catalogue,
         [](void *p, float point[3]) {
             auto &h = *static_cast<ActorMembershipHost *>(p);
-            return h.Run([&] { return h.movie.preview.NextPlacementPoint(point); });
+            return mm_preview_frame_next_placement(&h.movie.preview.NativeSession(), point);
         },
-        [](void *p) { static_cast<ActorMembershipHost *>(p)->movie.preview.ReusePlacementPoint(); },
+        [](void *p) {
+            auto &h = *static_cast<ActorMembershipHost *>(p);
+            mm_preview_frame_reuse_placement(&h.movie.preview.NativeSession());
+        },
         files,
         [](void *p, const char *path, const MMMaterialAppearance *appearance, const MMTag *preset) {
             auto &h = *static_cast<ActorMembershipHost *>(p);
@@ -3292,9 +3295,11 @@ extern "C"
         if (projection) *projection = {};
         return Guard(player, [&](MM::Error &error) {
             if (!projection || player->Selected() < 0) return false;
-            MM::PreviewProjection value;
-            if (!player->preview.CameraProjection(camera, value, error)) return false;
-            *projection = CopyProjection(value);
+            MM::Preview::ActorDiagnostics().begin(nullptr);
+            MMPreviewProjection native;
+            const int result = mm_preview_frame_camera_projection(&player->preview.NativeSession(), camera, &native);
+            if (!MM::Preview::CheckCameraProjection(result, error)) return false;
+            *projection = marcus_render_projection(&native);
             return true;
         });
     }
@@ -3302,34 +3307,14 @@ extern "C"
     {
         if (image) *image = {};
         return Guard(player, [&](MM::Error &error) {
-            if (!image || player->Selected() < 0 || camera >= player->FrameStatus().camera_count) return false;
-            const auto previous = player->FrameStatus().current_camera;
-            struct Restore
-            {
-                MM::Preview &preview;
-                std::uint32_t camera;
-                ~Restore() { MM::Error ignored; preview.SetCamera(camera, ignored, true); }
-            } restore{player->preview, previous};
-            if (!player->preview.SetCamera(camera, error, true)) return false;
-            MMPreviewView view = {};
-            view.width = 160; view.height = 120;
-            view.zoom = 1; view.vertical_fov = 45;
-            view.authored = true;
-            view.output_resolution = true;
-            view.object = -1;
-            auto &thumbnail = player->cameraThumbnail;
-            if (!player->preview.RenderFrame(view, thumbnail, error)) return false;
-            const int captionStatus = marcus_caption_paint_frame(&player->preview.NativeSession(), &thumbnail.image, 1,
-                                                               nullptr, 0, player->playback.CaptionFonts());
-            if (captionStatus) return MarcusPlayback::CheckCaptions(captionStatus, error);
-            image->width = thumbnail.image.width;
-            image->height = thumbnail.image.height;
-            image->pitch = image->width * 4;
-            image->rgba = thumbnail.image.rgba;
-            image->scene_camera = CopyProjection(thumbnail.image.scene_camera);
-            image->scene = player->Selected();
-            image->frame = player->FrameStatus().frame;
-            return true;
+            const MarcusCameraThumbnail request{&player->preview.NativeSession(), &player->cameraThumbnail,
+                player->playback.CaptionFonts(), &MM::Preview::ActorDiagnostics()};
+            MarcusCameraThumbnailStatus status;
+            if (marcus_render_camera_thumbnail(&request, camera, image, &status)) return true;
+            if (MM::Preview::CheckCameraSelection(status.camera, error) &&
+                MM::Preview::CheckRenderResult(status.render, true, error))
+                MarcusPlayback::CheckCaptions(status.caption, error);
+            return false;
         });
     }
     int marcus_background_count(MarcusPlayer *player, const char *directory)

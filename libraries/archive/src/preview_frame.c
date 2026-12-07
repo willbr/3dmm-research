@@ -366,6 +366,31 @@ int mm_preview_frame_select_camera(MMPreviewSession *session, MMU32 camera, int 
     return mm_preview_live_select_camera(&session->live, camera, temporary, NULL, NULL);
 }
 
+int mm_preview_frame_with_camera(MMPreviewSession *session, MMU32 camera, void *context, void (*visit)(void *))
+{
+    const MMU32 previous = session->live.status.current_camera;
+    const int result = mm_preview_frame_select_camera(session, camera, 1);
+    if (result == MM_PREVIEW_CAMERA_OK)
+    {
+        visit(context);
+        mm_preview_frame_select_camera(session, previous, 1);
+    }
+    return result;
+}
+
+int mm_preview_frame_camera_projection(const MMPreviewSession *session, MMU32 camera, MMPreviewProjection *out)
+{
+    const MMPreviewLiveStatus *status = &session->live.status;
+    if (!out)
+        return MM_PREVIEW_CAMERA_INVALID;
+    if (!mm_preview_camera_admit(status->ready, status->background, status->camera_count, camera))
+    {
+        memset(out, 0, sizeof(*out));
+        return MM_PREVIEW_CAMERA_INVALID;
+    }
+    return mm_background_preview_projection(session->live.assets.background, camera, out);
+}
+
 static int camera_effect(int result)
 {
     if (result == MM_PREVIEW_CAMERA_INVALID)
@@ -2189,4 +2214,17 @@ int mm_preview_frame_placement(const MMPreviewSession *session, float point[3])
     place[1] = placement->dyr;
     place[2] = placement->dzr;
     return mm_preview_camera_placement(session->live.status.ready, place, point, &preview_math);
+}
+
+int mm_preview_frame_next_placement(MMPreviewSession *session, float point[3])
+{
+    MMBackgroundPreviewOwner *background = session->live.assets.background;
+    return session->live.status.ready && background && mm_background_preview_next_place(background, point);
+}
+
+void mm_preview_frame_reuse_placement(MMPreviewSession *session)
+{
+    MMBackgroundPreviewOwner *background = session->live.assets.background;
+    if (background)
+        mm_background_preview_reuse_placement(background);
 }

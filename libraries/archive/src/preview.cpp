@@ -1365,9 +1365,7 @@ catch (const std::bad_alloc &)
     return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to load preview asset.");
 }
 
-namespace
-{
-bool CameraSelectionResult(int status, Error &error)
+bool Preview::CheckCameraSelection(int status, Error &error)
 {
     if (status == MM_PREVIEW_CAMERA_INVALID)
         return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");
@@ -1375,7 +1373,6 @@ bool CameraSelectionResult(int status, Error &error)
         return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to load the background camera.");
     return status == MM_PREVIEW_CAMERA_OK ||
            Fail(error, ErrorCode::decode_failed, "Cannot load the background camera and depth image.");
-}
 }
 
 bool Preview::EditMovieActors(std::uint32_t scene, const std::uint32_t *actor, const MMMovieSceneJournal &journal,
@@ -1389,7 +1386,7 @@ bool Preview::EditMovieActors(std::uint32_t scene, const std::uint32_t *actor, c
     if (status > 0)
         return true;
     if (camera != MM_PREVIEW_CAMERA_OK)
-        return CameraSelectionResult(camera, error);
+        return CheckCameraSelection(camera, error);
     if (status == -1)
         return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to edit the actor.");
     return Fail(error, ErrorCode::decode_failed, _impl->MissingResource("Cannot apply the actor edit.").c_str());
@@ -1544,32 +1541,32 @@ try
     projection = {};
     error = {};
     Internal::ClearDiagnostic();
-    const auto &status = _impl->live.status;
-    if (!mm_preview_camera_admit(status.ready, status.background, status.camera_count, camera))
-        return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");
     MMPreviewProjection native;
-    const int result = mm_background_preview_projection(_impl->live.assets.background, camera, &native);
-    if (result == MM_PREVIEW_CAMERA_MEMORY)
-        throw std::bad_alloc();
+    const int result = mm_preview_frame_camera_projection(&_impl->session, camera, &native);
     projection = Impl::RenderHost::Projection(native);
-    if (result != MM_PREVIEW_CAMERA_OK)
-        return Fail(error, ErrorCode::decode_failed, "Cannot read the background camera projection.");
-    return true;
+    return CheckCameraProjection(result, error);
 }
 catch (const std::bad_alloc &)
 {
     projection = {};
     return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to read camera guides.");
 }
+bool Preview::CheckCameraProjection(int status, Error &error)
+{
+    if (status == MM_PREVIEW_CAMERA_INVALID)
+        return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");
+    if (status == MM_PREVIEW_CAMERA_MEMORY)
+        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to read camera guides.");
+    return status == MM_PREVIEW_CAMERA_OK ||
+           Fail(error, ErrorCode::decode_failed, "Cannot read the background camera projection.");
+}
 bool Preview::NextPlacementPoint(float point[3])
 {
-    auto *background = _impl->live.assets.background;
-    return _impl->live.status.ready && background && mm_background_preview_next_place(background, point);
+    return mm_preview_frame_next_placement(&_impl->session, point) != 0;
 }
 void Preview::ReusePlacementPoint()
 {
-    if (_impl->live.assets.background)
-        mm_background_preview_reuse_placement(_impl->live.assets.background);
+    mm_preview_frame_reuse_placement(&_impl->session);
 }
 bool Preview::SetCamera(std::uint32_t camera, Error &error, bool temporary)
 try
@@ -1578,7 +1575,7 @@ try
     Internal::ClearDiagnostic();
     const int result = mm_preview_frame_select_camera(&_impl->session, camera, temporary);
     _impl->PublishInfo();
-    return CameraSelectionResult(result, error);
+    return CheckCameraSelection(result, error);
 }
 catch (const std::bad_alloc &)
 {
@@ -1589,9 +1586,7 @@ bool Preview::Render(const PreviewView &view, PreviewImage &image, Error &error)
     return RenderView(view, image, error);
 }
 
-namespace
-{
-bool RenderResult(int result, bool background, Error &error)
+bool Preview::CheckRenderResult(int result, bool background, Error &error)
 {
     switch (result)
     {
@@ -1634,8 +1629,6 @@ bool RenderResult(int result, bool background, Error &error)
         return Fail(error, ErrorCode::out_of_memory, "Insufficient memory for the preview image.");
     }
 }
-} // namespace
-
 bool Preview::RenderFrame(const MMPreviewView &view, MMPreviewOwnedFrame &frame, Error &error,
                           bool includeIndices, PreviewRasterizer *rasterizer)
 try
@@ -1647,7 +1640,7 @@ try
     const int result = mm_preview_frame_render_owned(&_impl->session, &native, &frame, includeIndices, &callbacks);
     if (host.exception)
         std::rethrow_exception(host.exception);
-    return RenderResult(result, _impl->live.assets.background != nullptr, error);
+    return CheckRenderResult(result, _impl->live.assets.background != nullptr, error);
 }
 catch (const std::bad_alloc &)
 {
@@ -1659,7 +1652,7 @@ try
 {
     if (host.exception)
         std::rethrow_exception(host.exception);
-    if (!RenderResult(result, background, *host.error))
+    if (!CheckRenderResult(result, background, *host.error))
         return false;
     auto &out = host.image;
     out.width = rendered.width;
