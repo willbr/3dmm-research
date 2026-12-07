@@ -188,7 +188,7 @@ struct FormatProbe : PropertyProbe
         FetchChp(0, &p, &a, &b);
         if (!Character(t, p))
             return false;
-        _cpMinChp = _cpLimChp = 0;
+        _formatRanges.character_first = _formatRanges.character_end = 0;
         FetchChp(0, &p, &a, &b);
         return Character(t, p);
     }

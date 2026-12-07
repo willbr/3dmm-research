@@ -4,6 +4,12 @@
 #include "mm/wide.h"
 #include <string.h>
 
+void mm_text_format_clear_ranges(MMTextFormatRanges *ranges)
+{
+    ranges->character_first = ranges->character_end = 0;
+    ranges->paragraph_first = ranges->paragraph_end = 0;
+}
+
 static void merge_typing(MMTextCharacter *typing, const MMTextCharacter *value, const MMTextCharacter *difference)
 {
     MMU32 mask = value->style ^ difference->style;

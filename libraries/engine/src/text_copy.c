@@ -377,9 +377,11 @@ int mm_text_copy_snapshot_replace(const MMTextCopySnapshot *snapshot, MMI32 at, 
 
 int mm_text_copy_snapshot_restore(const MMTextCopySnapshot *snapshot, MMPieceTable *target,
                                   MMTextCollection **properties, MMTextCollection **arguments,
-                                  const MMTextCollectionConfig *config)
+                                  const MMTextCollectionConfig *config, const MMTextCopyRestoreServices *services)
 {
     MMTextCollection *new_properties = NULL, *new_arguments = NULL;
+    MMI32 previous = services->characters(services->context);
+    int result;
     if (!snapshot->characters)
         return 0;
     if (snapshot->properties && !(new_properties = mm_text_collection_clone(snapshot->properties, config)))
@@ -393,6 +395,10 @@ int mm_text_copy_snapshot_restore(const MMTextCopySnapshot *snapshot, MMPieceTab
     mm_text_collection_dispose(*properties);
     *arguments = new_arguments;
     *properties = new_properties;
+    result = services->invalidate(services->context, 0, services->characters(services->context), previous);
+    if (result < 0)
+        return result;
+    mm_text_format_clear_ranges(services->format);
     return 1;
 failed:
     mm_text_collection_dispose(new_arguments);

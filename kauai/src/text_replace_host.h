@@ -6,6 +6,18 @@ struct TextDocumentBase::ReplaceHost : DocumentHost
     explicit ReplaceHost(TextDocumentBase *p) : DocumentHost(p)
     {
     }
+    static int Invalidate(void *v, MMI32 at, MMI32 ins, MMI32 del)
+    {
+        auto &h = *static_cast<ReplaceHost *>(v);
+        return h.Guard([&] {
+            h.doc->_InvalCache(at, ins, del);
+            return 1;
+        });
+    }
+    static MMI32 Characters(void *v)
+    {
+        return static_cast<ReplaceHost *>(v)->doc->CpMac();
+    }
     MMTextReplaceBaseServices Services()
     {
         MMTextReplaceBaseServices s = {};
@@ -17,13 +29,7 @@ struct TextDocumentBase::ReplaceHost : DocumentHost
             return base.translate(base.context, p, system);
         };
         s.pieces = Pieces;
-        s.invalidate = [](void *v, MMI32 at, MMI32 ins, MMI32 del) -> int {
-            auto &h = *static_cast<ReplaceHost *>(v);
-            return h.Guard([&] {
-                h.doc->_InvalCache(at, ins, del);
-                return 1;
-            });
-        };
+        s.invalidate = Invalidate;
         s.validate = [](void *v) { AssertPo(static_cast<ReplaceHost *>(v)->doc, fobjAssertFull); };
         s.notify = [](void *v, MMI32 at, MMI32 ins, MMI32 del, MMU32 flags) -> int {
             auto &h = *static_cast<ReplaceHost *>(v);

@@ -3825,8 +3825,11 @@ C89 now captures and reinstates caption revision layout width and the
 default font's name and encoding. An unsuccessful capture discards the
 partial snapshot, and the scene receives a rebuilt caption only after
 its metadata has been restored.
-Next, sequence detached rich-text snapshot restore and its layout cache
-reset in the shared C89 text layer.
+C89 now restores detached rich text for caption history and clipboard
+documents. It publishes the exact text and style maps before invalidating
+the text stream cache and clearing the character and paragraph format ranges.
+Next, move clipboard document construction and format dispatch into the
+shared C89 text layer, including the rich and plain materialization paths.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

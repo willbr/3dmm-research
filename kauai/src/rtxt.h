@@ -18,6 +18,7 @@
 #include "rich_text_data.h"
 #include "mm/rich_text_cache.h"
 #include "mm/text_access.h"
+#include "mm/text_format.h"
 #include "mm/text_selection.h"
 #include "mm/text_store.h"
 #include "mm/text_undo.h"
@@ -293,9 +294,8 @@ class RichTextDocument : public RichTextDocument_PAR
 
     // cached CHP and PAP (from FetchChp and FetchPap)
     CHP _chp;
-    long _cpMinChp, _cpLimChp;
     PAP _pap;
-    long _cpMinPap, _cpLimPap;
+    MMTextFormatRanges _formatRanges{};
 
     struct UndoHost;
 

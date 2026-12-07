@@ -1,6 +1,7 @@
 #include "mm/text_copy.h"
 #include "mm/byte_text.h"
 #include "mm/text.h"
+#include "mm/text_access.h"
 #include "text_argument_view_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -1058,6 +1059,110 @@ static void memory_piece_reference(void *context, void *file)
     CHECK(!file);
 }
 
+typedef struct DetachedRestore
+{
+    MMPieceTable pieces;
+    MMTextCollection *properties, *arguments;
+    MMTextCache cache;
+    MMTextFormatRanges format;
+    int invalidations, result;
+    MMI32 previous;
+} DetachedRestore;
+
+static MMI32 detached_characters(void *context)
+{
+    DetachedRestore *doc = (DetachedRestore *)context;
+    return (MMI32)(doc->pieces.length / doc->cache.unit);
+}
+
+static int detached_invalidate(void *context, MMI32 at, MMI32 inserted, MMI32 deleted)
+{
+    DetachedRestore *doc = (DetachedRestore *)context;
+    MMU32 property[2];
+    MMI32 bytes;
+    const void *name;
+    CHECK(at == 0 && inserted == 4 && deleted == doc->previous);
+    CHECK(detached_characters(doc) == inserted);
+    CHECK(doc->format.character_first == 1 && doc->format.character_end == 2);
+    CHECK(doc->format.paragraph_first == 0 && doc->format.paragraph_end == 3);
+    CHECK(mm_text_collection_property(doc->properties, 1, property) && property[0] == 0x02000000UL && property[1] == 2);
+    name = mm_text_collection_argument(doc->arguments, 1, &bytes);
+    CHECK(name && bytes == 13 && !memcmp(name, "Caption font", 13));
+    ++doc->invalidations;
+    if (doc->result > 0)
+        mm_text_cache_invalidate(&doc->cache, at, inserted, deleted);
+    return doc->result;
+}
+
+static void *reject_restore_allocation(void *context, void *data, MMU32 old_bytes, MMU32 new_bytes, int priority)
+{
+    (void)context;
+    (void)data;
+    (void)old_bytes;
+    (void)new_bytes;
+    (void)priority;
+    return NULL;
+}
+
+static void release_restore_allocation(void *context, void *data, MMU32 bytes)
+{
+    (void)context;
+    (void)bytes;
+    free(data);
+}
+
+static void detached_snapshot(const MMTextCopySnapshot *snapshot)
+{
+    const MMPieceFiles files = {NULL, memory_piece_reference, memory_piece_reference, NULL, NULL, NULL, NULL};
+    const MMTextCollectionConfig fail = {{NULL, reject_restore_allocation, release_restore_allocation}, 0, 0};
+    const unsigned char old_text[] = {'x', 'y', '\r'};
+    const unsigned short old_wide[] = {'x', 'y', '\r'};
+    unsigned char buffer[8], fetched[8];
+    const unsigned unit = snapshot->unit;
+    const void *old = unit == 1 ? (const void *)old_text : (const void *)old_wide;
+    DetachedRestore doc = {0};
+    MMTextCopyRestoreServices services = {0};
+    MMTextCollection *properties = mm_text_collection_new(MM_TEXT_PROPERTIES, NULL);
+    MMTextCollection *arguments = mm_text_collection_new(MM_TEXT_ARGUMENTS, NULL);
+    CHECK(properties && arguments);
+    services.context = &doc;
+    services.characters = detached_characters;
+    services.invalidate = detached_invalidate;
+    services.format = &doc.format;
+    doc.properties = properties;
+    doc.arguments = arguments;
+    doc.cache.data = buffer;
+    doc.cache.unit = unit;
+    doc.cache.first = 1;
+    doc.cache.end = 3;
+    doc.format.character_first = 1;
+    doc.format.character_end = 2;
+    doc.format.paragraph_end = 3;
+    doc.previous = 3;
+    CHECK(mm_piece_table_init(&doc.pieces, NULL, &files, 0) == MM_DATA_OK);
+    CHECK(mm_piece_table_replace(&doc.pieces, 0, 0, old, 3 * unit) == MM_DATA_OK);
+    CHECK(mm_text_copy_snapshot_restore(snapshot, &doc.pieces, &doc.properties, &doc.arguments, &fail, &services) == 0);
+    CHECK(!doc.invalidations && doc.cache.first == 1 && doc.format.paragraph_end == 3);
+    CHECK(doc.properties == properties && doc.arguments == arguments && detached_characters(&doc) == 3);
+    CHECK(mm_piece_table_read(&doc.pieces, 0, fetched, 3 * unit) == MM_DATA_OK && !memcmp(fetched, old, 3 * unit));
+
+    doc.result = -1;
+    CHECK(mm_text_copy_snapshot_restore(snapshot, &doc.pieces, &doc.properties, &doc.arguments, NULL, &services) == -1);
+    CHECK(doc.invalidations == 1 && doc.cache.first == 1 && doc.format.paragraph_end == 3);
+    CHECK(mm_piece_table_read(&doc.pieces, 0, fetched, 4 * unit) == MM_DATA_OK);
+    CHECK(!memcmp(fetched, snapshot->bytes.buffers[0].data, 4 * unit));
+
+    doc.previous = 4;
+    doc.result = 1;
+    CHECK(mm_text_copy_snapshot_restore(snapshot, &doc.pieces, &doc.properties, &doc.arguments, NULL, &services) == 1);
+    CHECK(doc.invalidations == 2 && doc.cache.first == 0 && doc.cache.end == 0);
+    CHECK(!doc.format.character_first && !doc.format.character_end && !doc.format.paragraph_first &&
+          !doc.format.paragraph_end);
+    CHECK(mm_piece_table_dispose(&doc.pieces) == MM_DATA_OK);
+    mm_text_collection_dispose(doc.properties);
+    mm_text_collection_dispose(doc.arguments);
+}
+
 static void styled_snapshot(unsigned unit)
 {
     const unsigned char narrow[] = {'A', 0, 0xe9, '\r'};
@@ -1096,6 +1201,7 @@ static void styled_snapshot(unsigned unit)
         ref = value(&p.target, 2, 0);
         CHECK(ref == 1 && !strcmp((const char *)p.target.arguments[ref - 1].bytes, "Caption font"));
     }
+    detached_snapshot(&snapshot);
     mm_text_copy_snapshot_dispose(&snapshot);
     CHECK(!snapshot.characters && !snapshot.properties && !snapshot.arguments);
 }

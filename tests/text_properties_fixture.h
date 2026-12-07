@@ -11,10 +11,7 @@ struct PropertyProbe : RichTextDocument
     }
     void Cache()
     {
-        _cpMinChp = 1;
-        _cpLimChp = 2;
-        _cpMinPap = 3;
-        _cpLimPap = 4;
+        _formatRanges = {1, 2, 3, 4};
     }
     bool Apply(long cp, long span, byte kind, LegacyLong value, LegacyLong mask = -1)
     {
@@ -40,7 +37,8 @@ struct PropertyProbe : RichTextDocument
     }
     bool State(LiveTextTrace &t)
     {
-        if (!t.Word(_cpMinChp) || !t.Word(_cpLimChp) || !t.Word(_cpMinPap) || !t.Word(_cpLimPap) ||
+        if (!t.Word(_formatRanges.character_first) || !t.Word(_formatRanges.character_end) ||
+            !t.Word(_formatRanges.paragraph_first) || !t.Word(_formatRanges.paragraph_end) ||
             !DocumentStream(t, this) || !t.Word(mm_text_collection_count(_properties)))
             return false;
         for (LegacyLong i = 0; i < mm_text_collection_count(_properties); ++i)

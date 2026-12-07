@@ -97,6 +97,41 @@ struct CopyProbe : FormatProbe
         return true;
     }
 };
+
+static bool TestClipboardMaterialization()
+{
+    const auto release = [](DocumentBase *document) { document->Release(); };
+    const std::unique_ptr<CopyProbe, decltype(release)> source(NewObj CopyProbe, release);
+    if (!source || !source->SeedCopy(true))
+        return false;
+    achar expected[4], actual[4];
+    source->FetchRgch(0, 3, expected);
+    expected[3] = kchReturn;
+    CHP sourceProperties;
+    source->FetchChp(0, &sourceProperties);
+    for (auto kind : {TextClipboard::Kind::Rich, TextClipboard::Kind::Imported})
+    {
+        const std::unique_ptr<TextClipboard, decltype(release)> clipboard(NewObj TextClipboard(kind), release);
+        if (!clipboard || !(clipboard->FImported() ? clipboard->FImport(expected, 3)
+                                                   : clipboard->FCapture(source.get(), 0, 3)))
+            return false;
+        const std::unique_ptr<DocumentBase, decltype(release)> document(clipboard->PdocbCopy(), release);
+        if (!document || !document->FIs(kclsRichTextDocument) || !document->FDirty())
+            return false;
+        const auto copy = static_cast<PRichTextDocument>(document.get());
+        if (copy->CpMac() != 4)
+            return false;
+        copy->FetchRgch(0, 4, actual);
+        if (std::memcmp(expected, actual, sizeof(expected)) != 0)
+            return false;
+        CHP properties;
+        copy->FetchChp(0, &properties);
+        if (properties.grfont != (clipboard->FImported() ? 0 : sourceProperties.grfont))
+            return false;
+    }
+    return true;
+}
+
 static bool TestTextCopy()
 {
     LiveTextTrace t("MM_TEXT_COPY_SNAPSHOT");
@@ -144,7 +179,7 @@ static bool TestTextCopy()
     golden = t.bytes == 36132 && t.hash == 0x9100DDD3U;
 #endif
 #endif
-    return t.Finish("Text copy", false) && golden;
+    return t.Finish("Text copy", false) && golden && TestClipboardMaterialization();
 }
 #pragma pop_macro("size")
 #endif

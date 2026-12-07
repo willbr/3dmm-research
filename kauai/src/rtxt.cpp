@@ -1290,9 +1290,9 @@ void RichTextDocument::FetchChp(long cp, PCHP pchp, long *pcpMin, long *pcpLim)
     host.Rethrow();
     *pchp = _chp;
     if (pcpMin)
-        *pcpMin = _cpMinChp;
+        *pcpMin = _formatRanges.character_first;
     if (pcpLim)
-        *pcpLim = _cpLimChp;
+        *pcpLim = _formatRanges.character_end;
 }
 
 /***************************************************************************
@@ -1387,9 +1387,9 @@ void RichTextDocument::FetchPap(long cp, PPAP ppap, long *pcpMin, long *pcpLim)
     host.Rethrow();
     *ppap = _pap;
     if (pcpMin)
-        *pcpMin = _cpMinPap;
+        *pcpMin = _formatRanges.paragraph_first;
     if (pcpLim)
-        *pcpLim = _cpLimPap;
+        *pcpLim = _formatRanges.paragraph_end;
 }
 
 /***************************************************************************
@@ -1706,13 +1706,13 @@ bool RichTextDocument::FReplaceSpan(const MMTextCopySnapshot &snapshot, long at,
 bool RichTextDocument::_FRestoreCopySnapshot(const MMTextCopySnapshot &snapshot)
 {
     Assert(PddgGet(0) == nullptr, "Snapshot restore requires a detached document");
-    const long previous = CpMac();
+    TextDocumentBase::ReplaceHost host(this);
+    const MMTextCopyRestoreServices services{&host, host.Characters, host.Invalidate, &_formatRanges};
     const auto config = RichTextStoreHost::LiveCollectionConfig();
-    if (!mm_text_copy_snapshot_restore(&snapshot, _pbsf->CorePieces(), &_properties, &_arguments, &config))
-        return false;
-    _InvalCache(0, CpMac(), previous);
-    _cpMinChp = _cpLimChp = _cpMinPap = _cpLimPap = 0;
-    return true;
+    const int result = mm_text_copy_snapshot_restore(&snapshot, _pbsf->CorePieces(), &_properties, &_arguments,
+                                                     &config, &services);
+    host.Rethrow();
+    return result > 0;
 }
 
 TextClipboard::~TextClipboard()

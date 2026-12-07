@@ -66,8 +66,7 @@ struct RichTextDocument::PropertyHost : DocumentHost
         s.diagnostic = Diagnostic;
         mm_text_collection_property_rows(&s.rows, &properties);
         s.clear_cache = [](void *v) {
-            auto doc = static_cast<PropertyHost *>(v)->rich;
-            doc->_cpMinChp = doc->_cpLimChp = doc->_cpMinPap = doc->_cpLimPap = 0;
+            mm_text_format_clear_ranges(&static_cast<PropertyHost *>(v)->rich->_formatRanges);
         };
         s.change = [](void *v, MMI32 i, MMTextPropertyChange *out) {
             auto &p = static_cast<PropertyHost *>(v)->changes[i];

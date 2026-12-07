@@ -24,6 +24,13 @@ extern "C"
         MMI32 characters;
         unsigned unit;
     } MMTextCopySnapshot;
+    typedef struct MMTextCopyRestoreServices
+    {
+        void *context;
+        MMI32 (*characters)(void *);
+        int (*invalidate)(void *, MMI32 at, MMI32 inserted, MMI32 deleted);
+        MMTextFormatRanges *format;
+    } MMTextCopyRestoreServices;
     typedef struct MMTextCopyServices
     {
         void *context;
@@ -79,9 +86,13 @@ extern "C"
     /* Replace a live span with the saved text, excluding the snapshot's own return. */
     int mm_text_copy_snapshot_replace(const MMTextCopySnapshot *, MMI32 at, MMI32 deleted, MMU32 flags,
                                        const MMTextCopyServices *);
-    /* Restore a detached document, including the original property and argument indexes. */
+    /* Restore a detached document with the original property and argument indexes.
+     * After publication, invalidate the text cache and then clear the format ranges.
+     * Synchronous cache services do not throw. A negative invalidation result
+     * leaves the restored content published and the format ranges untouched. */
     int mm_text_copy_snapshot_restore(const MMTextCopySnapshot *, MMPieceTable *, MMTextCollection **properties,
-                                      MMTextCollection **arguments, const MMTextCollectionConfig *);
+                                      MMTextCollection **arguments, const MMTextCollectionConfig *,
+                                      const MMTextCopyRestoreServices *);
     /* Object queries concern built-in kind 192. Miss publishes the next/end position
      * but leaves size/data outputs alone. Allocation failure still reports found;
      * the allocation service publishes its output (normally null) directly to the

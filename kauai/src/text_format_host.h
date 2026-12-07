@@ -25,8 +25,8 @@ struct RichTextDocument::FormatHost : PropertyHost
     MMTextCharacterCache CharacterCache()
     {
         MMTextCharacterCache c = {};
-        c.first = rich->_cpMinChp;
-        c.end = rich->_cpLimChp;
+        c.first = rich->_formatRanges.character_first;
+        c.end = rich->_formatRanges.character_end;
         if (c.first < c.end)
             c.value = KauaiTextFormat::PackCharacter(rich->_chp);
         return c;
@@ -34,8 +34,8 @@ struct RichTextDocument::FormatHost : PropertyHost
     MMTextParagraphCache ParagraphCache()
     {
         MMTextParagraphCache c = {};
-        c.first = rich->_cpMinPap;
-        c.end = rich->_cpLimPap;
+        c.first = rich->_formatRanges.paragraph_first;
+        c.end = rich->_formatRanges.paragraph_end;
         if (c.first < c.end)
             c.value = KauaiTextFormat::PackParagraph(rich->_pap);
         return c;
@@ -43,14 +43,14 @@ struct RichTextDocument::FormatHost : PropertyHost
     void Publish(const MMTextCharacterCache &c)
     {
         rich->_chp = KauaiTextFormat::UnpackCharacter(c.value);
-        rich->_cpMinChp = c.first;
-        rich->_cpLimChp = c.end;
+        rich->_formatRanges.character_first = c.first;
+        rich->_formatRanges.character_end = c.end;
     }
     void Publish(const MMTextParagraphCache &c)
     {
         rich->_pap = KauaiTextFormat::UnpackParagraph(c.value);
-        rich->_cpMinPap = c.first;
-        rich->_cpLimPap = c.end;
+        rich->_formatRanges.paragraph_first = c.first;
+        rich->_formatRanges.paragraph_end = c.end;
     }
     MMTextFormatServices Values()
     {

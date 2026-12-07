@@ -40,6 +40,12 @@ extern "C"
         MMTextParagraph value;
         MMI32 first, end;
     } MMTextParagraphCache;
+    typedef struct MMTextFormatRanges
+    {
+        MMI32 character_first, character_end;
+        MMI32 paragraph_first, paragraph_end;
+    } MMTextFormatRanges;
+    void mm_text_format_clear_ranges(MMTextFormatRanges *);
     typedef struct MMTextFormatConfig
     {
         MMTextDocumentConfig text;

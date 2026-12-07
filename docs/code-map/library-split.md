@@ -4648,11 +4648,15 @@ and height, background and caption type. Its `MMTextCopySnapshot` owns the text
 bytes and rich property and argument tables. `text_copy.c` restores that data
 through the same rich-text copy rules as inline copy, including preservation of
 the trailing paragraph mark. Caption membership history uses the same snapshot
-with an exact restore of the property and argument tables. The C89 revision
-transaction owns the copied default font name, encoding, document width and
-frame lifetime. It publishes a revision after capture succeeds and restores
-its layout metadata before returning the detached caption. The native host
-supplies the rich-text fields.
+with an exact restore of the property and argument tables. In detached restore,
+`text_copy.c` publishes the text and tables before invalidating the text stream
+cache and clearing the character and paragraph format ranges. Clipboard document
+materialization uses that same detached path for internal rich text and imported
+text. The native host supplies the text length and virtual cache invalidation call.
+The C89 revision transaction owns the copied default font name, encoding,
+document width and frame lifetime. It publishes a revision after capture
+succeeds and restores its layout metadata before returning the detached
+caption. The native host supplies the rich-text fields.
 `text_box_undo.c` owns replay and wrapped-record
 disposal. The five native undo classes store their saved type, rectangle,
 lifetime, background or wrapped document record in `MMTextBoxUndo`.

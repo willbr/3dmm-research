@@ -35762,3 +35762,38 @@ test in each build. Portable save/load passed on an isolated retry after
 a template construction failure. Marcus rebuilt, relaunched, and passed
 playback. V3dmm passed nine checks and reproduced six VMM files byte for
 byte.
+
+## C89 detached rich-text restore (7 December 2026)
+
+The C fixture restores narrow and wide snapshots with their exact property
+and argument indexes. It checks that allocation failure preserves the live
+text, tables, and caches. On success it observes the restored content during
+text-cache invalidation and verifies that the format ranges are cleared
+afterward. A negative invalidation result preserves the restored content and
+the previous format ranges.
+
+SDL reproduced the cut, undo, redo, and reopen history and all four saves
+byte for byte. Classic reproduced ten captures and its saved movie. Both
+native scene-content tests reproduced their 31,048-byte traces.
+
+Suite `20261207T080824Z-18e6cd64` reused the six retail runs and reproduced
+all 24 SDL and 24 Marcus seek canvases from the preceding suite. Both hosts
+matched the authored frame sequences and expected silence. SDL matched
+retail on all eight single-caption seek canvases and differed by one pixel
+in seven frames of each overlap movie. Marcus reproduced its retail seek
+differences in five single-caption frames and seven frames of each overlap
+movie. Five SDL timestamps per movie exceeded 25 ms. Marcus timing and
+sound requests and both hosts' continuous image alignment remained
+inconclusive.
+
+The headless SDL Show Clipboard capture exited with `ercGfxCantDraw` on
+both builds. The native save/load fixture checks rich clipboard document
+construction directly for formatted selections and imported text.
+
+All 28 C89 syntax and Marcus C89 checks passed. The changed C files and
+copy fixture compiled strictly for Windows x86 and x64 and Linux x64.
+The 45 portable and 25 Classic checks passed across the initial runs and
+isolated reruns. Both save/load tests initially hit the intermittent
+template construction failure and passed on isolated reruns.
+Marcus rebuilt, relaunched, and passed playback. V3dmm passed nine checks
+and reproduced six VMM files byte for byte.
