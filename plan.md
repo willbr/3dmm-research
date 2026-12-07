@@ -4065,8 +4065,13 @@ The C frame session now admits Marcus's live scenes with its mounted
 actor tracks and the selected storyboard background. C publishes edited
 text actor names and installs the membership, sound and caption changes
 in order. Scene selection and edit recovery use the same session state.
-Next, route actor replay, transform reads and placement publication
-directly through the C frame and object rows.
+Marcus now replays actor edits and reads transforms directly through the C
+frame session. C applies position and shape previews, commits and restores,
+publishes the changed object rows, and invalidates the dependent caches
+after actor replay. The editor stages the pose journal and undo record.
+The ASM renderer collects placement changes from the same object rows.
+Next, route live and snapshot frame rendering directly through the C frame
+library, with the alternate rasterizer supplied through renderer callbacks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

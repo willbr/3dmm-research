@@ -716,30 +716,37 @@ catch (const std::bad_alloc &)
 }
 bool Preview::TranslateObject(int object, const float delta[3], Error &error)
 {
-    error = {};
-    const int result = mm_preview_frame_move_actor(&_impl->session, object, delta, 0, EngineActorTimeline::Diagnostic);
-    if (result == -1)
-        throw std::bad_alloc();
-    return result > 0 ||
-        Fail(error, ErrorCode::invalid_argument, "Select a visible object and a position within +/-32700 world units.");
+    return CheckActorMove(mm_preview_frame_move_actor(&_impl->session, object, delta, 0, actorDiagnostics.timeline),
+                          false, error);
 }
 bool Preview::SetObjectOffset(int object, const float offset[3], Error &error)
 {
+    return CheckActorMove(mm_preview_frame_move_actor(&_impl->session, object, offset, 1, actorDiagnostics.timeline),
+                          true, error);
+}
+bool Preview::CheckActorMove(int result, bool absolute, Error &error)
+{
     error = {};
-    const int result = mm_preview_frame_move_actor(&_impl->session, object, offset, 1, EngineActorTimeline::Diagnostic);
     if (result == -1)
         throw std::bad_alloc();
-    return result > 0 || Fail(error, ErrorCode::invalid_argument, "The object placement is out of range.");
+    return result > 0 || Fail(error, ErrorCode::invalid_argument,
+                             absolute ? "The object placement is out of range." :
+                                        "Select a visible object and a position within +/-32700 world units.");
 }
 bool Preview::ObjectShape(int object, PreviewObjectShape &shape, float left[9], float right[9], Error &error) const
 {
-    error = {};
     MMPreviewActorShape native;
     static_assert(sizeof(native) == sizeof(shape), "Preview shape layout");
-    if (!mm_preview_frame_actor_shape(&_impl->session, object, &native, left, right, EngineActorTimeline::Diagnostic))
-        return Fail(error, ErrorCode::invalid_argument, "Select a scene object first.");
+    if (!CheckActorShapeRead(mm_preview_frame_actor_shape(&_impl->session, object, &native, left, right,
+                                                         actorDiagnostics.timeline), error))
+        return false;
     std::memcpy(&shape, &native, sizeof(shape));
     return true;
+}
+bool Preview::CheckActorShapeRead(int result, Error &error)
+{
+    error = {};
+    return result || Fail(error, ErrorCode::invalid_argument, "Select a scene object first.");
 }
 bool Preview::ObjectTrackPose(int object, PreviewTrackPose &pose) const
 {
@@ -754,11 +761,16 @@ bool Preview::ObjectTrackPose(int object, PreviewTrackPose &pose) const
 }
 bool Preview::SetObjectShape(int object, const PreviewObjectShape &shape, Error &error)
 {
-    error = {};
     MMPreviewActorShape native;
     static_assert(sizeof(native) == sizeof(shape), "Preview shape layout");
     std::memcpy(&native, &shape, sizeof(native));
-    switch (mm_preview_frame_set_actor_shape(&_impl->session, object, &native, EngineActorTimeline::Diagnostic))
+    return CheckActorShapeEdit(mm_preview_frame_set_actor_shape(&_impl->session, object, &native,
+                                                              actorDiagnostics.timeline), error);
+}
+bool Preview::CheckActorShapeEdit(int result, Error &error)
+{
+    error = {};
+    switch (result)
     {
     case MM_PREVIEW_SHAPE_OK: return true;
     case -1:
@@ -1398,18 +1410,22 @@ bool Preview::CheckCameraSelection(int status, Error &error)
 bool Preview::EditMovieActors(std::uint32_t scene, const std::uint32_t *actor, const MMMovieSceneJournal &journal,
                               bool replace, Error &error)
 {
-    error = {};
     int camera;
     const int status = mm_preview_frame_edit_movie_actors(&_impl->session, scene, actor, &journal, replace,
                                                         &actorDiagnostics, &camera);
     _impl->PublishInfo(true);
+    return CheckActorReplay(_impl->session, status, camera, error);
+}
+bool Preview::CheckActorReplay(const MMPreviewSession &session, int status, int camera, Error &error)
+{
+    error = {};
     if (status > 0)
         return true;
     if (camera != MM_PREVIEW_CAMERA_OK)
         return CheckCameraSelection(camera, error);
     if (status == -1)
         return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to edit the actor.");
-    return Fail(error, ErrorCode::decode_failed, _impl->MissingResource("Cannot apply the actor edit.").c_str());
+    return Fail(error, ErrorCode::decode_failed, MissingFrameResource(session, "Cannot apply the actor edit.").c_str());
 }
 bool Preview::ApplyMovieActorMembership(const MMMovieSceneJournal &journal, const MMMovieActorTrackJournal &tracks,
                                         int &target, bool &timingChanged, Error &error)

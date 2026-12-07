@@ -31,6 +31,7 @@
 #include "view_camera.h"
 #include "camera_reframe.h"
 #include "actor_membership.h"
+#include "actor_placement.h"
 #include "actor_track_edit.h"
 #include "object_clipboard.h"
 #include "costume_edit.h"
@@ -322,125 +323,71 @@ struct EditHistory
         player.modified = true;
     }
 };
-MM::PreviewObjectShape NativePlacementShape(const MMPreviewActorShape &shape)
+MarcusActorPlacement ActorPlacement(MarcusPlayer &movie)
 {
-    MM::PreviewObjectShape result;
-    std::copy_n(shape.rotation, 9, result.rotation);
-    std::copy_n(shape.scale, 3, result.scale);
-    return result;
+    const auto scene = movie.Selected() < 0 ? 0 : movie.sceneInfo.Number(movie.Selected());
+    return {&movie.preview.NativeSession(), &movie.objects, &movie.placementDrafts, &MM::Preview::ActorDiagnostics(), scene};
 }
-template <typename Shape> MMPreviewActorShape CorePlacementShape(const Shape &shape)
+
+bool CheckPlacement(const MarcusActorPlacementResult &result, MM::Error &error)
 {
-    MMPreviewActorShape result;
-    std::copy_n(shape.rotation, 9, result.rotation);
-    std::copy_n(shape.scale, 3, result.scale);
-    return result;
+    if (result.status == MM_MOVIE_PLACEMENT_MEMORY)
+        throw std::bad_alloc();
+    bool applied = true;
+    switch (result.effect)
+    {
+    case MARCUS_PLACEMENT_MOVE:
+    case MARCUS_PLACEMENT_OFFSET:
+        applied = MM::Preview::CheckActorMove(result.detail, result.effect == MARCUS_PLACEMENT_OFFSET, error);
+        break;
+    case MARCUS_PLACEMENT_READ_SHAPE:
+        applied = MM::Preview::CheckActorShapeRead(result.detail, error);
+        break;
+    case MARCUS_PLACEMENT_WRITE_SHAPE:
+        applied = MM::Preview::CheckActorShapeEdit(result.detail, error);
+        break;
+    case MARCUS_PLACEMENT_NONE:
+        break;
+    }
+    return applied && result.status == MM_MOVIE_PLACEMENT_OK;
 }
-const MMPreviewActorInfo *VisiblePlacementObject(const MarcusPlayer &player, int object)
-{
-    if (object < 0 || static_cast<std::size_t>(object) >= player.objects.size() || !player.objects[object].visible)
-        return nullptr;
-    return &player.objects[object];
-}
-struct PlacementHost
+
+struct PlacementHistory
 {
     MarcusPlayer &movie;
-    MM::Error &error;
     std::shared_ptr<MarcusEditedPoses> poses;
     std::optional<EditHistory> history;
     std::exception_ptr failure;
-    MMU32 actor = 0;
 
-    MMMoviePlacementServices Services()
+    explicit PlacementHistory(MarcusPlayer &movie) : movie(movie) {}
+
+    MarcusActorPlacementHost Services()
     {
         return {this,
-            [](void *p, MMI32 object, float position[3]) -> int {
-                const auto &movie = static_cast<PlacementHost *>(p)->movie;
-                if (object < 0 || static_cast<std::size_t>(object) >= movie.objects.size())
-                    return 0;
-                mm_preview_object_position(&movie.objects[object], position);
-                return 1;
-            },
-            [](void *p, MMI32 object, const float value[3], int absolute, float position[3]) -> int {
-                auto &h = *static_cast<PlacementHost *>(p);
-                auto &preview = h.movie.preview;
+            [](void *p, MMU32 actor) -> MMMoviePoseJournal * {
+                auto &host = *static_cast<PlacementHistory *>(p);
                 try
                 {
-                    if (absolute ? !preview.SetObjectOffset(object, value, h.error)
-                                 : !preview.TranslateObject(object, value, h.error))
-                        return 0;
-                    MMPreviewActorInfo published;
-                    if (!preview.ReadObjectState(object, published) ||
-                        !mm_preview_object_rows_replace(&h.movie.objects, object, &published))
-                        return 0;
-                    if (position) mm_preview_object_position(&published, position);
-                    return 1;
+                    host.poses = std::make_shared<MarcusEditedPoses>(*host.movie.poses);
+                    host.history.emplace(host.movie);
+                    host.history->record->actorEdit = MarcusPlayer::ActorEdit{actor, MarcusPlayer::ActorEdit::Pose};
+                    return host.poses.get();
                 }
-                catch (...) { h.failure = std::current_exception(); return 0; }
+                catch (...) { host.failure = std::current_exception(); return nullptr; }
             },
-            [](void *p, MMI32 object, const MMPreviewActorShape *shape) -> int {
-                auto &h = *static_cast<PlacementHost *>(p);
-                try { return h.movie.preview.SetObjectShape(object, NativePlacementShape(*shape), h.error); }
-                catch (...) { h.failure = std::current_exception(); return 0; }
-            },
-            [](void *p) { static_cast<PlacementHost *>(p)->movie.playback.InvalidateMovieFrame(); },
-            [](void *p) -> MMMoviePoseJournal * {
-                auto &h = *static_cast<PlacementHost *>(p);
-                try
-                {
-                    h.poses = std::make_shared<MarcusEditedPoses>(*h.movie.poses);
-                    h.history.emplace(h.movie);
-                    h.history->record->actorEdit = MarcusPlayer::ActorEdit{h.actor, MarcusPlayer::ActorEdit::Pose};
-                    return h.poses.get();
-                }
-                catch (...) { h.failure = std::current_exception(); return nullptr; }
-            },
-            [](void *p, int moved) {
-                auto &h = *static_cast<PlacementHost *>(p);
-                h.movie.poses = std::move(h.poses);
-                ++h.movie.document;
-                h.history->Commit();
-                if (moved) mm_preview_frame_reuse_placement(&h.movie.preview.NativeSession());
+            [](void *p) {
+                auto &host = *static_cast<PlacementHistory *>(p);
+                host.movie.poses = std::move(host.poses);
+                ++host.movie.document;
+                host.history->Commit();
             }};
     }
-    bool Result(int status)
+
+    bool Result(const MarcusActorPlacementResult &result, MM::Error &error)
     {
         if (failure)
             std::rethrow_exception(failure);
-        if (status == MM_MOVIE_PLACEMENT_MEMORY)
-            throw std::bad_alloc();
-        return status == MM_MOVIE_PLACEMENT_OK;
-    }
-    bool Position(int object, const float requested[3], bool commit)
-    {
-        const auto entry = VisiblePlacementObject(movie, object);
-        if (!entry || !mm_movie_placement_valid_position(requested))
-        {
-            error.message = "Select a visible object and a position within +/-32700 world units.";
-            return false;
-        }
-        float current[3];
-        mm_preview_object_position(entry, current);
-        actor = entry->number;
-        const auto services = Services();
-        return Result(commit ? mm_movie_placement_commit_position(&movie.placementDrafts, object,
-                                    movie.sceneInfo.Number(movie.Selected()), entry->number, current, requested, &services)
-                             : mm_movie_placement_preview_position(&movie.placementDrafts, object,
-                                    current, requested, &services));
-    }
-    bool Shape(int object, const MarcusObjectShape *requested, bool commit)
-    {
-        const auto entry = VisiblePlacementObject(movie, object);
-        MM::PreviewObjectShape evaluated;
-        if (!requested || !entry || !movie.preview.ObjectShape(object, evaluated, nullptr, nullptr, error))
-            return false;
-        const auto current = CorePlacementShape(evaluated), desired = CorePlacementShape(*requested);
-        actor = entry->number;
-        const auto services = Services();
-        return Result(commit ? mm_movie_placement_commit_shape(&movie.placementDrafts, object,
-                                    movie.sceneInfo.Number(movie.Selected()), entry->number, &current, &desired, &services)
-                             : mm_movie_placement_preview_shape(&movie.placementDrafts, object,
-                                    &current, &desired, &services));
+        return CheckPlacement(result, error);
     }
 };
 void UpdateSceneRanges(MarcusPlayer &player)
@@ -658,16 +605,16 @@ MMMovieSceneJournal SceneJournal(const MarcusPlayer &movie)
 
 bool ApplyActorEdit(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, MM::Error &error)
 {
-    const auto scene = movie.sceneInfo.Number(movie.Selected());
-    if (edit.scene && *edit.scene != scene)
+    const auto live = ActorPlacement(movie);
+    if (edit.scene && *edit.scene != live.scene)
         return true;
     const auto actor = edit.kind == MarcusPlayer::ActorEdit::SceneTracks ? nullptr : &edit.number;
-    if (!movie.preview.EditMovieActors(scene, actor, SceneJournal(movie), edit.kind == MarcusPlayer::ActorEdit::Appearance,
-                                       error))
+    const auto journal = SceneJournal(movie);
+    const auto result = marcus_actor_replay(&live, actor, &journal, edit.kind == MarcusPlayer::ActorEdit::Appearance,
+                                           &movie.animations);
+    if (!MM::Preview::CheckActorReplay(*live.session, result.frame, result.camera, error))
         return false;
-    movie.objects.Capture(movie.preview.NativeSession());
-    movie.animations.clear();
-    movie.playback.InvalidateMovieFrame();
+    MarcusObjects::CheckCapture(result.objects);
     return true;
 }
 
@@ -907,8 +854,8 @@ std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlay
 bool RenderWorker(MarcusPlayer &player, const MMPreviewView &view, MMPreviewOwnedFrame &frame, MM::Error &error)
 {
     auto &batch = player.workerPlacements;
-    const auto status = player.preview.CollectWorkerPlacements(batch, player.objects, player.placementDrafts,
-        *player.poses, player.sceneInfo.Number(player.Selected()));
+    const auto status = mm_movie_worker_placements_collect(&batch, &player.objects, &player.preview.NativeSession().live,
+        &player.placementDrafts, player.poses.get(), player.sceneInfo.Number(player.Selected()));
     if (status == MM_MOVIE_PLACEMENT_MEMORY) throw std::bad_alloc();
     if (status != MM_MOVIE_PLACEMENT_OK)
     {
@@ -1010,9 +957,8 @@ template <typename F> int Guard(MarcusPlayer *player, F operation)
 }
 bool CancelPropPreviews(MarcusPlayer *player, MM::Error &error)
 {
-    PlacementHost host{*player, error, {}, {}, {}};
-    const auto services = host.Services();
-    return host.Result(mm_movie_placement_cancel(&player->placementDrafts, &services));
+    const auto live = ActorPlacement(*player);
+    return CheckPlacement(marcus_actor_placement_cancel(&live), error);
 }
 
 bool EvaluateFrame(MMPreviewSession &session, MMI32 frame, MM::Error &error)
@@ -3141,37 +3087,43 @@ extern "C"
     int marcus_object_shape(MarcusPlayer *player, int object, MarcusObjectShape *shape, float left[9], float right[9])
     {
         return Guard(player, [&](MM::Error &error) {
-            MM::PreviewObjectShape value;
-            if (!shape || !player->preview.ObjectShape(object, value, left, right, error)) return false;
-            std::copy(value.rotation, value.rotation+9, shape->rotation);
-            std::copy(value.scale, value.scale+3, shape->scale);
-            return true;
+            return shape && MM::Preview::CheckActorShapeRead(
+                marcus_actor_shape_read(&player->preview.NativeSession(), object, shape, left, right,
+                                        &MM::Preview::ActorDiagnostics()), error);
         });
     }
     int marcus_preview_object_shape(MarcusPlayer *player, int object, const MarcusObjectShape *shape)
     {
         return Guard(player, [&](MM::Error &error) {
-            return PlacementHost{*player, error, {}, {}, {}}.Shape(object, shape, false);
+            const auto live = ActorPlacement(*player);
+            return CheckPlacement(marcus_actor_shape_edit(&live, object, shape, nullptr), error);
         });
     }
     int marcus_set_object_shape(MarcusPlayer *player, int object, const MarcusObjectShape *shape)
     {
         return Guard(player, [&](MM::Error &error) {
-            return PlacementHost{*player, error, {}, {}, {}}.Shape(object, shape, true);
+            const auto live = ActorPlacement(*player);
+            PlacementHistory history(*player);
+            const auto services = history.Services();
+            return history.Result(marcus_actor_shape_edit(&live, object, shape, &services), error);
         });
     }
     int marcus_preview_object_position(MarcusPlayer *player, int object, float x, float y, float z)
     {
         return Guard(player, [&](MM::Error &error) {
             const float requested[3] = {x, y, z};
-            return PlacementHost{*player, error, {}, {}, {}}.Position(object, requested, false);
+            const auto live = ActorPlacement(*player);
+            return CheckPlacement(marcus_actor_position(&live, object, requested, nullptr), error);
         });
     }
     int marcus_move_object(MarcusPlayer *player, int object, float x, float y, float z)
     {
         return Guard(player, [&](MM::Error &error) {
             const float requested[3] = {x, y, z};
-            return PlacementHost{*player, error, {}, {}, {}}.Position(object, requested, true);
+            const auto live = ActorPlacement(*player);
+            PlacementHistory history(*player);
+            const auto services = history.Services();
+            return history.Result(marcus_actor_position(&live, object, requested, &services), error);
         });
     }
     // Retain the narrower prop-only C API for existing callers.

@@ -88,6 +88,7 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/src/marcus/camera_reframe.c"
   "${SOURCE}/src/marcus/object_clipboard.c"
   "${SOURCE}/src/marcus/actor_membership.c"
+  "${SOURCE}/src/marcus/actor_placement.c"
   "${SOURCE}/src/marcus/actor_track_edit.c"
   "${SOURCE}/src/marcus/costume_edit.c"
   "${SOURCE}/src/marcus/text_edit.c"

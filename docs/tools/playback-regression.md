@@ -37287,3 +37287,34 @@ All 19 standalone x86 movie files and 23 native Marcus outputs matched
 prior builds byte for byte. Three Marcus VMM exports matched after mapping
 generated names and chunk numbers. The SDL V3dmm workflow passed all nine
 checks and reproduced six VMM bundles byte for byte.
+
+## C89 live actor placement and replay (7 December 2026)
+
+A focused Marcus trace exercised an animated actor, a prop and 3D text.
+The 36 recorded rows matched before and after the conversion, including
+positions, shape and gizmo matrices, render hashes, rejected inputs,
+preview cancellation on seek, undo, reapplying edits and reopening the
+saved movie. Both builds wrote the same placement movie with SHA-256
+`f8bea2a70d3096f1fca289b0f3617869f6feabaa06de30110ec14db037077abb`.
+
+Retail and Marcus reopened that movie in suite
+`20261207T191640Z-4cb0c7ad`. All 60 frame positions matched. Two pixels
+differed across two frames. The retained pre-conversion Marcus executable
+reproduced all 60 Marcus canvases and the same retail differences in
+`20261207T191658Z-3e932495`.
+
+Suite `20261207T191321Z-91086b1c` completed all 48 runs, with 16 fresh
+Marcus runs and 32 reused retail and SDL Studio runs. All 251 seek canvases
+per host, eight Marcus playback frame and presentation sequences, and all
+144 retail comparison verdicts matched the preceding build. Both audible
+Marcus captures matched sample for sample after trimming leading and
+trailing silence. The other six captures were silent. The suite retained 45
+different and 40 inconclusive component comparisons.
+
+All 62 selected x64 checks passed, including shape and movement integration
+in `marcus-player`, strict C89, Vulkan parity and the rebuilt x86 ASM worker.
+The standalone x86 C frame check passed and wrote 19 byte-identical movies.
+The new placement source compiled as strict C89 on x86 Windows, x64 Windows
+with narrow and wide paths, and x64 Linux. The SDL V3dmm workflow passed
+all nine checks and produced six byte-identical VMM bundles. Marcus rebuilt
+and relaunched.

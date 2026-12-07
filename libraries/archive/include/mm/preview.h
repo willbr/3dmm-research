@@ -333,6 +333,10 @@ class Preview
     bool PickFrame(const MMPreviewProjection &, bool authored, std::uint32_t width, std::uint32_t height,
                    int x, int y, int &object, float &distance, Error &, bool outputResolution);
     static const MMPreviewFrameActorDiagnostics &ActorDiagnostics();
+    static bool CheckActorMove(int result, bool absolute, Error &);
+    static bool CheckActorShapeRead(int result, Error &);
+    static bool CheckActorShapeEdit(int result, Error &);
+    static bool CheckActorReplay(const MMPreviewSession &, int result, int camera, Error &);
     static const MMPreviewSessionPresentationHost &PresentationDiagnostics();
     static bool CheckAssetAdmission(const MMPreviewSession &, const MMPreviewAdmission &, int status, Error &);
     static bool CheckActorMembershipResult(const MMPreviewSession &, int status, Error &);

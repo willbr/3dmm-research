@@ -3024,6 +3024,14 @@ scene loads. Definition changes install membership, sound and caption
 edits in order after mounting their sources. The C++ host translates
 the typed results for the editor and its recovery path.
 
+Marcus uses the C frame binding for actor pose replay, actor replacement
+and live transform reads. After replay, C captures the new object rows and
+invalidates animation and presentation caches. The position and shape
+transaction reads the object rows, applies previews, commits and restores,
+and publishes the position row from the live actor. The editor supplies
+the writable pose journal and its undo record. The ASM renderer collects
+worker placements from those rows and the live shapes.
+
 The C frame library builds immutable animation timeline snapshots with
 formatted markers and half-open action spans. The rows retain their labels
 after the Preview session closes. Marcus caches each scene object's result
