@@ -4269,8 +4269,11 @@ availability probes without construction, and releases a staged document
 if construction fails. A plain document insertion uses the selected text
 with its constructor's terminal return. A rich document restores the
 snapshot including its terminal return and marks the document dirty.
-On hosts with native MDI, Show Clipboard opens an editable document and
-makes it the clipboard owner after the window opens.
+The Show Clipboard transaction in `clipboard.c` completes deferred imports
+before it activates an existing window or opens a view. For a text payload,
+it opens an editable copy and adopts that document only after the window
+opens. It releases the temporary reference after adoption or window failure.
+The host supplies native window creation and activation.
 
 Entries retain insertion order and duplicates without gaining/releasing references.
 An empty prepared list keeps its storage. Removal/promotion use the first match;

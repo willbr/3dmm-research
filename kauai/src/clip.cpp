@@ -18,7 +18,6 @@
 #include "frame.h"
 ASSERTNAME
 #include "clipboard_view_host.h"
-#include <memory>
 #ifdef WIN
 static_assert(kclfmUniText == CF_UNICODETEXT && kclfmSbText == CF_TEXT, "clipboard format ABI changed");
 #endif
@@ -59,6 +58,7 @@ struct ClipboardObject::Host : ClipboardViewHost
         s.wide_format = kclfmUniText;
 #endif
         s.text_format = kclfmText;
+        s.payload_format = kclsTextClipboard;
         s.text_unit = sizeof(achar);
         s.max_bytes = kcbMax;
         s.call = Call;
@@ -149,18 +149,10 @@ struct ClipboardObject::Host : ClipboardViewHost
             case MM_CLIPBOARD_RETAIN: document->AddRef(); break;
             case MM_CLIPBOARD_RELEASE: document->Release(); break;
             case MM_CLIPBOARD_ACTIVATE: document->ActivateDmd(); break;
-            case MM_CLIPBOARD_SHOW:
-                if (document->FIs(kclsTextClipboard))
-                {
-                    const auto release = [](PDocumentBase p) { p->Release(); };
-                    auto span = static_cast<TextClipboard *>(document);
-                    std::unique_ptr<DocumentBase, decltype(release)> editable(span->PdocbCopy(), release);
-                    if (editable && editable->PdmdNew())
-                        clip->Set(editable.get(), fFalse);
-                }
-                else
-                    document->PdmdNew();
-                break;
+            case MM_CLIPBOARD_OPEN_VIEW: return document->PdmdNew() != nullptr;
+            case MM_CLIPBOARD_COPY_FOR_VIEW:
+                q->editable = static_cast<TextClipboard *>(document)->PdocbCopy();
+                return q->editable != nullptr;
             case MM_CLIPBOARD_EXPORT_DOCUMENT: document->ExportFormats(clip); break;
             case MM_CLIPBOARD_IS_FORMAT: return document->FIs(q->format);
             case MM_CLIPBOARD_DOCUMENT_FORMAT: return document->FGetFormat(q->format, host.output);

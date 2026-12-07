@@ -261,7 +261,29 @@ int mm_clipboard_show(MMClipboard *clip, const MMClipboardServices *s)
     result = has_views(&q, s);
     TRY(result);
     q.document = clip->document;
-    return result ? CALL(MM_CLIPBOARD_ACTIVATE) : CALL(MM_CLIPBOARD_SHOW);
+    if (result)
+        return CALL(MM_CLIPBOARD_ACTIVATE);
+
+    q.format = s->payload_format;
+    result = CALL(MM_CLIPBOARD_IS_FORMAT);
+    TRY(result);
+    if (!result)
+    {
+        TRY(CALL(MM_CLIPBOARD_OPEN_VIEW));
+        return 1;
+    }
+
+    result = CALL(MM_CLIPBOARD_COPY_FOR_VIEW);
+    q.document = q.editable;
+    if (result > 0 && q.document)
+    {
+        result = CALL(MM_CLIPBOARD_OPEN_VIEW);
+        if (result > 0)
+            result = mm_clipboard_set(clip, q.document, 0, s);
+    }
+    TRY(release_document(&q, s));
+    TRY(result);
+    return 1;
 }
 
 int mm_clipboard_get(MMClipboard *clip, MMI32 format, int output, const MMClipboardServices *s)

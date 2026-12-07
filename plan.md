@@ -3831,8 +3831,11 @@ the text stream cache and clearing the character and paragraph format ranges.
 C89 now owns clipboard payload capture and import policy, supported format
 queries, and construction of detached plain or rich documents. It releases
 a staged document if text insertion, rich restore, or dirty marking fails.
-Next, move Show Clipboard's editable-document opening and adoption sequence
-into the shared C89 clipboard controller.
+C89 now sequences Show Clipboard's late import, existing-window activation,
+and editable-document opening. It adopts the new document only after its
+window opens and releases the temporary reference on each outcome.
+Next, move replacement of an existing text document during clipboard import
+into C89, including the undo suspension around the replacement.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

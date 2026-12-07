@@ -6,7 +6,7 @@
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "clipboard check failed at %d\n", __LINE__); exit(1); } } while (0)
 
-enum { BYTE_FORMAT = 1, WIDE_FORMAT = 13, FOREIGN_FORMAT = 51, DOCUMENT_CLASS = 97 };
+enum { BYTE_FORMAT = 1, WIDE_FORMAT = 13, FOREIGN_FORMAT = 51, DOCUMENT_CLASS = 97, PAYLOAD_CLASS = 98 };
 
 typedef struct Document
 {
@@ -17,12 +17,13 @@ typedef struct Test
 {
     MMClipboard state;
     MMClipboardServices services;
-    Document local, second, imported;
-    Document *rename_owner;
+    Document local, second, imported, editable;
+    Document *rename_owner, *payload;
     void *published;
     unsigned char data[16], export_buffer[16];
     MMI32 data_bytes, imported_bytes, allocated_bytes, flushed_format;
     int open, data_available, text_available, delay, import_error;
+    int copy_result, copy_on_error, open_view;
     int reads, imports, probes, closes, locks, unlocks, allocations, flushes, diagnostic;
     char events[32];
     size_t events_used;
@@ -49,9 +50,31 @@ static int callback(void *context, MMClipboardOperation op, MMClipboardRequest *
     case MM_CLIPBOARD_RETAIN: event(t, '+'); ++document->refs; break;
     case MM_CLIPBOARD_RELEASE: event(t, '-'); --document->refs; break;
     case MM_CLIPBOARD_ACTIVATE: event(t, 'a'); break;
-    case MM_CLIPBOARD_SHOW: event(t, 's'); break;
+    case MM_CLIPBOARD_OPEN_VIEW:
+        event(t, 's');
+        if (t->open_view > 0 && document == &t->editable)
+        {
+            ++document->views;
+            ++document->refs;
+        }
+        return t->open_view;
+    case MM_CLIPBOARD_COPY_FOR_VIEW:
+        CHECK(document == t->payload);
+        event(t, 'c');
+        if (t->copy_result > 0 || t->copy_on_error)
+        {
+            q->editable = &t->editable;
+            ++t->editable.refs;
+        }
+        return t->copy_result;
     case MM_CLIPBOARD_EXPORT_DOCUMENT: event(t, 'e'); break;
-    case MM_CLIPBOARD_IS_FORMAT: return q->format == DOCUMENT_CLASS;
+    case MM_CLIPBOARD_IS_FORMAT:
+        if (q->format == PAYLOAD_CLASS)
+        {
+            event(t, 't');
+            return document == t->payload;
+        }
+        return q->format == DOCUMENT_CLASS;
     case MM_CLIPBOARD_DOCUMENT_FORMAT: event(t, 'd'); return 0;
     case MM_CLIPBOARD_PUBLISH_DOCUMENT: event(t, 'p'); t->published = document; break;
     case MM_CLIPBOARD_DIAGNOSTIC: t->diagnostic = q->diagnostic; break;
@@ -121,7 +144,9 @@ static void initialize(Test *t, int transport)
     t->services.text_format = t->services.wide_format = WIDE_FORMAT;
     t->services.byte_format = BYTE_FORMAT;
     t->services.max_bytes = 16;
+    t->services.payload_format = PAYLOAD_CLASS;
     t->open = t->data_available = t->text_available = 1;
+    t->copy_result = t->open_view = 1;
     t->local.refs = t->second.refs = 1;
     t->diagnostic = -1;
     memcpy(t->data, data, sizeof(data));
@@ -150,11 +175,55 @@ static void documents(void)
     CHECK(mm_clipboard_get(&t.state, FOREIGN_FORMAT, 1, &t.services) == 0 && strcmp(t.events, "p+d") == 0);
     CHECK(mm_clipboard_show(&t.state, &t.services) == 1 && strcmp(t.events, "p+dva") == 0);
     t.second.views = 0;
-    CHECK(mm_clipboard_show(&t.state, &t.services) == 1 && strcmp(t.events, "p+dvavs") == 0);
+    CHECK(mm_clipboard_show(&t.state, &t.services) == 1 && strcmp(t.events, "p+dvavts") == 0);
     CHECK(mm_clipboard_invalidate(&t.state, &t.services) == 1 && !t.state.current && t.second.refs == 2);
     t.second.views = 1;
     t.rename_owner = NULL;
     CHECK(mm_clipboard_invalidate(&t.state, &t.services) == 1 && !t.state.document && t.second.refs == 1);
+}
+
+static void show_payload(void)
+{
+    static const int copy_results[] = {0, -1, 1, 1, 1};
+    static const int window_results[] = {1, 1, 0, -2, 1};
+    static const int results[] = {1, -1, 1, -2, 1};
+    static const char *const events[] = {"vtc", "vtc-", "vtcs-", "vtcs-", "vtcsv-+vn-"};
+    Test t;
+    unsigned i;
+    initialize(&t, MM_CLIPBOARD_UNAVAILABLE);
+    CHECK(mm_clipboard_show(&t.state, &t.services) == 1 && !t.events_used);
+
+    for (i = 0; i < sizeof(copy_results) / sizeof(copy_results[0]); ++i)
+    {
+        int adopted = i == 4;
+        initialize(&t, MM_CLIPBOARD_UNAVAILABLE);
+        t.payload = &t.local;
+        t.rename_owner = &t.editable;
+        CHECK(mm_clipboard_set(&t.state, &t.local, 0, &t.services) == 1 && t.local.refs == 2);
+        t.events_used = 0;
+        t.copy_result = copy_results[i];
+        t.copy_on_error = i == 1;
+        t.open_view = window_results[i];
+        CHECK(mm_clipboard_show(&t.state, &t.services) == results[i]);
+        CHECK(!strcmp(t.events, events[i]));
+        CHECK(t.state.document == (adopted ? &t.editable : &t.local));
+        CHECK(t.local.refs == (adopted ? 1 : 2) && t.editable.refs == (adopted ? 2 : 0));
+        CHECK(t.editable.views == adopted && !t.flushes);
+    }
+    t.events_used = 0;
+    CHECK(mm_clipboard_show(&t.state, &t.services) == 1 && !strcmp(t.events, "va"));
+    CHECK(t.state.document == &t.editable && t.editable.refs == 2 && t.editable.views == 1);
+
+    initialize(&t, MM_CLIPBOARD_FORMATS);
+    t.delay = 1;
+    t.payload = &t.imported;
+    t.rename_owner = &t.editable;
+    CHECK(mm_clipboard_get(&t.state, DOCUMENT_CLASS, 0, &t.services) == 1);
+    CHECK(t.state.delayed && t.state.document == &t.imported && t.imported.refs == 1);
+    t.events_used = 0;
+    CHECK(mm_clipboard_show(&t.state, &t.services) == 1 && !strcmp(t.events, "+-vtcsv-+vn-"));
+    CHECK(!t.state.delayed && !t.state.import_format && t.imports == 2 && t.closes == 2);
+    CHECK(t.state.document == &t.editable && t.editable.refs == 2 && !t.imported.refs);
 }
 
 static void imports(void)
@@ -458,6 +527,7 @@ int main(void)
     CHECK(mm_clipboard_text_bytes(wide + 1, 6, 1) == 2);
     CHECK(mm_clipboard_text_bytes(wide, 3, 2) == 2);
     documents();
+    show_payload();
     imports();
     exports();
     text_documents();

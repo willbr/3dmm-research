@@ -35826,3 +35826,30 @@ All 28 C89 gates, 21 focused portable checks, and 17 focused Classic checks
 passed. The native save/load tests passed. Portable passed on the third run
 after two template construction failures. Marcus rebuilt and relaunched.
 V3dmm passed nine checks and reproduced six VMM files byte for byte.
+
+## C89 Show Clipboard (7 December 2026)
+
+The C fixture covers deferred import, activation of an existing view, and
+editable copies. It checks that allocation or window-opening failure leaves
+the original payload on the clipboard and releases any staged copy. The
+Windows MDI fixture opens plain and rich text payloads, verifies the editable
+text, and confirms that a second Show Clipboard call reuses the window.
+
+Both Classic Studio builds opened an active native MDI window titled
+Clipboard and reused that window on a second command. Both headless SDL
+Studio builds reported `ercGfxCantDraw` when asked to open their clipboard
+window.
+
+Suite `20261207T082802Z-a355ba7b` reused the six retail runs and reproduced
+all 24 SDL and 24 Marcus seek canvases from the preceding suite. Both hosts
+matched frame sequences and expected silence. Retail comparison statuses
+were the same as in the preceding suite. Six SDL timestamps per movie
+exceeded 25 ms. Marcus timing and sound requests and both hosts' continuous
+image alignment remained inconclusive.
+
+All 28 C89 gates, 22 focused portable checks, and 17 focused Classic checks
+passed. The changed C code and fixture compiled strictly for Windows x86 and
+x64 and Linux x64. Portable save/load passed, and Classic passed on retry
+after a template construction failure. Marcus rebuilt, relaunched, and
+passed playback. V3dmm passed nine checks and reproduced six VMM files byte
+for byte.

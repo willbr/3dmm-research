@@ -161,6 +161,45 @@ static LRESULT CALLBACK MdiFixtureProc(HWND window, UINT message, WPARAM word, L
     return DefMDIChildProc(window, message, word, data);
 }
 
+static int CheckClipboardMdi()
+{
+    auto source = RichTextDocument::PtxrdNew();
+    achar text[] = {'c', 'l', 'i', 'p'};
+    CHECK(source && source->FReplaceRgch(text, 4, 0, 0));
+    for (auto kind : {TextClipboard::Kind::Plain, TextClipboard::Kind::Rich})
+    {
+        auto payload = NewObj TextClipboard(kind);
+        CHECK(payload && payload->FCapture(source, 0, 4));
+        vpclip->Set(payload, fFalse);
+        vpclip->Show();
+
+        PDocumentBase document = nullptr;
+        const auto format = kind == TextClipboard::Kind::Rich ? kclsRichTextDocument : kclsPlainTextDocument;
+        CHECK(!vpclip->FDocIsClip(payload) && vpclip->FGetFormat(format, &document) && vpclip->FDocIsClip(document));
+        auto display = document->PddgActive();
+        CHECK(display && display->Pdmd() == DocumentMDIWindow::PdmdTop());
+        auto view = display->Pdmd();
+        CHECK(view && IsWindow(view->Hwnd()) && document->Cddg() == 1);
+        auto editable = static_cast<PTextDocumentBase>(document);
+        achar restored[5];
+        CHECK(editable->CpMac() == 5);
+        editable->FetchRgch(0, 5, restored);
+        for (int i = 0; i < 4; ++i)
+            CHECK(restored[i] == text[i]);
+        CHECK(restored[4] == kchReturn);
+
+        vpclip->Show();
+        CHECK(DocumentMDIWindow::PdmdTop() == view && document->Cddg() == 1 && vpclip->FDocIsClip(document));
+        view->Release();
+        CHECK(document->Cddg() == 0);
+        vpclip->Set(nullptr, fFalse);
+        ReleasePpo(&document);
+        ReleasePpo(&payload);
+    }
+    ReleasePpo(&source);
+    return 0;
+}
+
 static int CheckMdiFactory(PGraphicsObject root)
 {
     WNDCLASS nativeClass{};
@@ -206,6 +245,7 @@ static int CheckMdiFactory(PGraphicsObject root)
     CHECK(!document->PddgGet(0) && document->CactRef() == references && !DocumentMDIWindow::PdmdTop());
     CHECK(!root->PgobChildFromCls(kclsDocumentMDIWindow));
 
+    CHECK(CheckClipboardMdi() == 0);
     CHECK(vwig.hwndClient && DestroyWindow(vwig.hwndClient));
     vwig.hwndClient = nullptr;
     CHECK(UnregisterClass(nativeClass.lpszClassName, nativeClass.hInstance));

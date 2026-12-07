@@ -23,7 +23,7 @@ typedef enum MMClipboardOperation
     MM_CLIPBOARD_RETAIN,
     MM_CLIPBOARD_RELEASE,
     MM_CLIPBOARD_ACTIVATE,
-    MM_CLIPBOARD_SHOW,
+    MM_CLIPBOARD_OPEN_VIEW,
     MM_CLIPBOARD_EXPORT_DOCUMENT,
     MM_CLIPBOARD_IS_FORMAT,
     MM_CLIPBOARD_DOCUMENT_FORMAT,
@@ -39,12 +39,13 @@ typedef enum MMClipboardOperation
     MM_CLIPBOARD_IMPORT_DOCUMENT,
     MM_CLIPBOARD_OPEN_WRITE,
     MM_CLIPBOARD_ALLOCATE_EXPORT,
-    MM_CLIPBOARD_FLUSH_EXPORT
+    MM_CLIPBOARD_FLUSH_EXPORT,
+    MM_CLIPBOARD_COPY_FOR_VIEW
 } MMClipboardOperation;
 
 typedef struct MMClipboardRequest
 {
-    void *document, *buffer, *handle;
+    void *document, *buffer, *handle, *editable;
     MMI32 format, bytes;
     int output, allow_delay, delay, diagnostic;
 } MMClipboardRequest;
@@ -53,7 +54,7 @@ typedef struct MMClipboardServices
 {
     void *context;
     int transport;
-    MMI32 text_format, byte_format, wide_format, max_bytes;
+    MMI32 text_format, byte_format, wide_format, max_bytes, payload_format;
     unsigned text_unit;
     int (*call)(void *, MMClipboardOperation, MMClipboardRequest *);
 } MMClipboardServices;
@@ -66,6 +67,10 @@ typedef struct MMClipboardServices
  * in/out reference. On an acquiring format match,
  * PUBLISH_DOCUMENT writes the output before RETAIN. DOCUMENT_FORMAT delegates
  * to the document and may write the same caller output directly.
+ * For Show Clipboard, IS_FORMAT checks payload_format. COPY_FOR_VIEW returns
+ * an owned editable document in editable, or null if construction fails.
+ * OPEN_VIEW reports whether a window opened. The controller adopts a copy
+ * only after a successful open and always releases the temporary reference.
  *
  * READ_TEXT returns borrowed native text and its byte count until the next
  * call to READ_TEXT. NEXT_FORMAT starts with format 0 and updates it. GET_DATA
