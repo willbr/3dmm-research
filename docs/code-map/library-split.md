@@ -2843,6 +2843,12 @@ the native schedule with authored ranges and scene definitions. The worker
 owns its reopened font catalogue and serializes the result. The live adapter
 reports the C analysis status through the player's diagnostics.
 
+The C89 sound sheet now maps layer rows to the shared audio mixer keys for
+both reads and mute and solo changes. A row uses its scene or actor scope and
+sound style, including when a cue carries into another scene. The SDL audio host
+applies the changes under the existing mixer lock. Rebuilding the sheet and
+updating the playback rate leave that mix in the audio owner.
+
 Marcus scene sound editing uses a mounted C89 frame group draft keyed by
 scene identity. It retains the original frame events and shares the native
 sound packet editor with archive editing. Imported clips are owned by the

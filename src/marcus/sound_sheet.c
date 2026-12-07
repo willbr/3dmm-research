@@ -2,6 +2,7 @@
 #include "mm/movie_scene_journal.h"
 #include "mm/preview_scene_sound.h"
 #include "mm/preview_session.h"
+#include "sdl_movie_audio.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -201,12 +202,18 @@ int marcus_sound_sheet_sound(const MarcusSoundSheet *sheet, int index, MarcusSou
     return 1;
 }
 
+static const MMMovieSoundTrack *sheet_track_at(const MarcusSoundSheet *sheet, int index)
+{
+    if (!sheet || index < 0 || (size_t)index >= sheet->model.track_count)
+        return NULL;
+    return sheet->model.tracks + index;
+}
+
 int marcus_sound_sheet_track(const MarcusSoundSheet *sheet, int index, MarcusSoundTrack *out)
 {
-    const MMMovieSoundTrack *track;
-    if (!out || index < 0 || (size_t)index >= sheet->model.track_count)
+    const MMMovieSoundTrack *track = sheet_track_at(sheet, index);
+    if (!out || !track)
         return 0;
-    track = sheet->model.tracks + index;
     memset(out, 0, sizeof(*out));
     memcpy(out->name, sheet->tracks[index].name, sizeof(out->name));
     out->actor_sound = track->actor_sound;
@@ -214,6 +221,28 @@ int marcus_sound_sheet_track(const MarcusSoundSheet *sheet, int index, MarcusSou
     out->style = track->style;
     out->cue_count = (int)track->cue_count;
     return 1;
+}
+
+static MMAudioCounter mix_lane(const MMMovieSoundTrack *track)
+{
+    return mm_movie_audio_lane(track->actor_sound, track->actor, track->style);
+}
+
+int marcus_sound_mix_track(const MarcusSoundSheet *sheet, MMI32 scene, int index,
+                           MMSdlMovieAudio *audio, MarcusSoundTrack *out)
+{
+    if (scene < 0 || !marcus_sound_sheet_track(sheet, index, out))
+        return 0;
+    mm_sdl_movie_audio_track_mix(audio, mix_lane(sheet->model.tracks + index), &out->muted, &out->solo, &out->audible);
+    return 1;
+}
+
+int marcus_sound_mix_set(const MarcusSoundSheet *sheet, MMI32 scene, int index, MMSdlMovieAudio *audio, int muted, int solo)
+{
+    const MMMovieSoundTrack *track = sheet_track_at(sheet, index);
+    if (scene < 0 || !track || (muted != 0 && muted != 1) || (solo != 0 && solo != 1))
+        return MARCUS_SOUND_MIX_INVALID;
+    return mm_sdl_movie_audio_set_mix(audio, mix_lane(track), muted, solo) ? MARCUS_SOUND_MIX_OK : MARCUS_SOUND_MIX_MEMORY;
 }
 
 int marcus_sound_sheet_last(const MarcusSoundSheet *sheet, long frame, int style)

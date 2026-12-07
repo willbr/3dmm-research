@@ -3945,7 +3945,12 @@ Marcus now prepares timing analysis in C89 for both live schedule extension
 and the isolated worker. Both paths use the same caption font provider and
 wave duration service. The worker loads its bundled font catalogue from the
 leased files, and the live path reuses the movie's mounted catalogue.
-Next, move sound-layer mute and solo validation and mixer updates into C89.
+Marcus now validates sound-sheet layer requests and applies mute and solo
+changes in C89. The layer identity uses the scene or actor scope and sound
+style, so the mix follows a cue across scenes and survives a timing refresh.
+A new movie still resets the layer mix.
+Next, move Marcus's audition completion and playback audio error handling
+into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

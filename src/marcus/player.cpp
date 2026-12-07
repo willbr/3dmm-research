@@ -36,6 +36,7 @@
 #include "asm_renderer.h"
 #include "waveform_core.h"
 #include "sound_timeline.h"
+#include "sdl_movie_audio.h"
 #include "timing_job.h"
 #include "timing_result.h"
 #include "frame_previews.h"
@@ -1379,7 +1380,7 @@ struct MovieOpening
                 auto &movie = static_cast<MovieOpening *>(p)->live;
                 movie.playback.SetFonts(movie.timingInput ? movie.timingInput->fonts : nullptr);
             },
-            [](void *p) noexcept { static_cast<MovieOpening *>(p)->live.playback.ResetMix(); },
+            [](void *p) noexcept { marcus_reset_sound_mix(&static_cast<MovieOpening *>(p)->live); },
             &live.preview.NativeSession(), &live.waveforms, &live.placementDrafts, &live.frame, &live.cameraThumbnail,
             &live.undo.stack, MarcusPlayer::UndoHistory::Release};
         marcus_movie_open_publish(mode, &current, &replacement, &host);
@@ -3437,34 +3438,29 @@ extern "C"
     }
     int marcus_sound_track(const MarcusPlayer *player, int index, MarcusSoundTrack *track)
     {
-        if (!player || player->Selected() < 0 || !marcus_sound_sheet_track(&player->soundSheet, index, track))
-            return 0;
-        player->playback.TrackMix(track->actor_sound != 0, track->actor_id, track->style,
-                                  track->muted, track->solo, track->audible);
-        return 1;
+        return player && marcus_sound_mix_track(&player->soundSheet, player->Selected(), index,
+                                               player->playback.AudioOutput(), track);
     }
     int marcus_set_sound_track_mix(MarcusPlayer *player, int index, int muted, int solo)
     {
         return Guard(player, [&](MM::Error &error) {
-            MarcusSoundTrack track;
-            if ((muted != 0 && muted != 1) || (solo != 0 && solo != 1) ||
-                !marcus_sound_track(player, index, &track))
-            {
+            const int status = marcus_sound_mix_set(&player->soundSheet, player->Selected(), index,
+                                                    player->playback.AudioOutput(), muted, solo);
+            if (status == MARCUS_SOUND_MIX_MEMORY)
+                throw std::bad_alloc();
+            if (status == MARCUS_SOUND_MIX_INVALID)
                 error.message = "Choose a valid sound layer and mute/solo state.";
-                return false;
-            }
-            player->playback.SetTrackMix(track.actor_sound != 0, track.actor_id, track.style, muted != 0, solo != 0);
-            return true;
+            return status == MARCUS_SOUND_MIX_OK;
         });
     }
     void marcus_reset_sound_mix(MarcusPlayer *player)
     {
         if (player)
-            player->playback.ResetMix();
+            mm_sdl_movie_audio_reset_mix(player->playback.AudioOutput());
     }
     int marcus_sound_mix_active(const MarcusPlayer *player)
     {
-        return player && player->playback.MixActive();
+        return player && mm_sdl_movie_audio_mix_active(player->playback.AudioOutput());
     }
     int marcus_sound(const MarcusPlayer *player, int index, MarcusSound *sound)
     {

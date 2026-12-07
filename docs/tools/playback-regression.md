@@ -36581,3 +36581,27 @@ relaunched. All 22 saved native movies and the UTF-8 preview archive were
 byte-identical. Three Marcus VMM exports matched after mapping generated
 names and chunk numbers. SDL's V3dmm workflow passed all nine checks and
 reproduced six VMM bundles byte for byte.
+
+## C89 Marcus sound-layer mix controls (7 December 2026)
+
+The headless mix probe reproduced all 36 lines of layer metadata, mix state,
+and diagnostics before and after migration. It covered scene and actor layers,
+global mute, scene and rate changes, invalid requests, and reset and reopen.
+The playback test checks that a rejected update leaves the active mix intact
+and that rejected reads leave the supplied track record alone. It also checks
+that muting and soloing retain active MIDI voices and let sampled queues
+finish their authored sound wait.
+
+Suite `20261207T130933Z-e4baae28` completed all 48 runs. The eight Marcus
+playback traces matched the previous build's authored frame sequence and
+changes in wait, scrolling, and transition state. All 251 Marcus seek
+canvases and 144 retail comparison verdicts matched the preceding suite.
+Both ports retained their existing mixed PCM differences from retail on the
+edited sound fixture.
+
+All 56 selected checks passed. The sound sheet compiled in strict C89 for
+Windows x86, Windows x64 and Linux x64. Marcus rebuilt and relaunched. All
+22 saved native movies and the UTF-8 preview archive were byte-identical.
+Three Marcus VMM exports matched after mapping generated names and chunk
+numbers. SDL's V3dmm workflow passed all nine checks and reproduced six VMM
+bundles byte for byte.

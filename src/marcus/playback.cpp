@@ -154,24 +154,9 @@ void MarcusPlayback::Mute(bool muted)
 {
     mm_sdl_movie_audio_mute(impl->audio.get(), muted);
 }
-void MarcusPlayback::SetTrackMix(bool actorSound, long actor, long style, bool muted, bool solo)
+MMSdlMovieAudio *MarcusPlayback::AudioOutput() const noexcept
 {
-    const auto lane = mm_movie_audio_lane(actorSound, static_cast<MMI32>(actor), static_cast<MMI32>(style));
-    if (!mm_sdl_movie_audio_set_mix(impl->audio.get(), lane, muted, solo))
-        throw std::bad_alloc();
-}
-void MarcusPlayback::TrackMix(bool actorSound, long actor, long style, int &muted, int &solo, int &audible) const
-{
-    const auto lane = mm_movie_audio_lane(actorSound, static_cast<MMI32>(actor), static_cast<MMI32>(style));
-    mm_sdl_movie_audio_track_mix(impl->audio.get(), lane, &muted, &solo, &audible);
-}
-void MarcusPlayback::ResetMix()
-{
-    mm_sdl_movie_audio_reset_mix(impl->audio.get());
-}
-bool MarcusPlayback::MixActive() const
-{
-    return mm_sdl_movie_audio_mix_active(impl->audio.get()) != 0;
+    return impl->audio.get();
 }
 void MarcusPlayback::Seek()
 {

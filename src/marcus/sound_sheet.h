@@ -70,6 +70,13 @@ void marcus_sound_sheet_clear(MarcusSoundSheet *);
 const MMMovieSoundSheetCue *marcus_sound_sheet_cue(const MarcusSoundSheet *, int index);
 int marcus_sound_sheet_sound(const MarcusSoundSheet *, int index, MarcusSound *);
 int marcus_sound_sheet_track(const MarcusSoundSheet *, int index, MarcusSoundTrack *);
+
+struct MMSdlMovieAudio;
+enum { MARCUS_SOUND_MIX_INVALID, MARCUS_SOUND_MIX_OK, MARCUS_SOUND_MIX_MEMORY };
+/* A layer keeps its mixer identity when its row changes or leaves the sheet. */
+int marcus_sound_mix_track(const MarcusSoundSheet *, MMI32 scene, int index, struct MMSdlMovieAudio *, MarcusSoundTrack *);
+int marcus_sound_mix_set(const MarcusSoundSheet *, MMI32 scene, int index, struct MMSdlMovieAudio *, int muted, int solo);
+
 /* Last scene-level cue at the given sheet frame and style, or -1. */
 int marcus_sound_sheet_last(const MarcusSoundSheet *, long frame, int style);
 

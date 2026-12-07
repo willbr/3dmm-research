@@ -7,6 +7,7 @@ struct MarcusBundledFonts;
 struct MarcusPlaybackPollHost;
 struct MarcusPlaybackSceneView;
 struct MMPolledMovie;
+struct MMSdlMovieAudio;
 struct MMPreviewOwnedCaption;
 struct MMPreviewImage;
 class MarcusPlayback
@@ -27,10 +28,7 @@ class MarcusPlayback
     void SuspendAudio();
     void Statistics(MarcusAudioStats &stats);
     void Mute(bool muted);
-    void SetTrackMix(bool actorSound, long actor, long style, bool muted, bool solo);
-    void TrackMix(bool actorSound, long actor, long style, int &muted, int &solo, int &audible) const;
-    void ResetMix();
-    bool MixActive() const;
+    MMSdlMovieAudio *AudioOutput() const noexcept;
     int PollMovie(const MarcusPlaybackSceneView &, int playing, int loop, double elapsed, int click,
                   MarcusPlaybackPollHost, MarcusPlaybackState *);
     void CheckPollDiagnostics(int status, int captionStatus, MM::Error &);

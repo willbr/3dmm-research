@@ -1846,6 +1846,8 @@ void SoundMixControls(const char *path, const char *resources, const char *conte
     CHECK(!marcus_set_sound_track_mix(player, music, 0, -1));
     CHECK(!marcus_sound_mix_active(player));
     CHECK(marcus_set_sound_track_mix(player, music, 1, 0));
+    CHECK(!marcus_set_sound_track_mix(player, music, 0, 2));
+    CHECK(SoundTrack(music).muted && !SoundTrack(music).solo);
     BackgroundTiming(); // Rebuilding the sound sheet must preserve controls.
     CHECK(SoundTrack(music).muted && !SoundTrack(music).audible);
     CHECK(marcus_seek(player, 0));
@@ -2054,11 +2056,13 @@ int main(int argc, char **argv)
     // audio. Queued entries retain their shared authored start frame.
     CHECK(Info().sound_count == 3 && Info().sound_track_count == 2);
     MarcusSound cue, queued;
-    MarcusSoundTrack soundTrack;
+    MarcusSoundTrack soundTrack{};
+    soundTrack.cue_count = 7;
     CHECK(!marcus_sound(nullptr, 0, &cue) && !marcus_sound(player, -1, &cue));
     CHECK(!marcus_sound(player, 3, &cue) && !marcus_sound(player, 0, nullptr));
     CHECK(!marcus_sound_track(player, -1, &soundTrack) && !marcus_sound_track(player, 2, &soundTrack));
     CHECK(!marcus_sound_track(nullptr, 0, &soundTrack) && !marcus_sound_track(player, 0, nullptr));
+    CHECK(soundTrack.cue_count == 7);
     CHECK(marcus_sound(player, 0, &cue));
     CHECK(cue.frame == 0 && cue.style == MARCUS_SOUND_MUSIC && cue.loop && !cue.actor_sound);
     CHECK(cue.source_id == 0 && cue.child == 8 && cue.volume == 0x10000);
