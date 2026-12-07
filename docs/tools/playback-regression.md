@@ -36951,3 +36951,22 @@ Linux x64. Marcus rebuilt and relaunched. All 23 native movie and archive
 outputs matched byte for byte. Three Marcus VMM exports matched after
 mapping generated names and chunk numbers. SDL's V3dmm workflow passed all
 nine checks and reproduced six VMM bundles byte for byte.
+
+## C89 Preview live scene and prop definitions (7 December 2026)
+
+The default, live and stored Preview scene traces each matched the preceding
+build byte for byte. The trace exercises retaining a prop by actor number,
+rejecting a staged prop with a missing template, selecting a virtual scene,
+and clearing that scene when its definition is removed.
+
+Suite `20261207T162850Z-8941c79f` completed all 48 runs. All 251 Marcus seek
+canvases, eight Marcus frame and presentation sequences, and 144 retail
+comparison verdicts matched the previous build. The suite retained 45
+different and 40 inconclusive component comparisons.
+
+All 58 selected checks passed. The frame loader compiled in strict C89 for
+Windows x86, Windows x64 with narrow and wide native paths, and Linux x64.
+Marcus rebuilt and relaunched. All 23 native movie and archive outputs
+matched byte for byte. Three Marcus VMM exports matched after mapping
+generated names and chunk numbers. SDL's V3dmm workflow passed all nine
+checks and reproduced six VMM bundles byte for byte.

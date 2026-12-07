@@ -89,7 +89,6 @@ struct Preview::Impl
 {
     struct RenderHost;
     struct IsolatedActorHost;
-    struct LiveHost;
     struct AdmissionHost;
     struct SessionHost;
     PreviewInfo info;
@@ -179,6 +178,7 @@ struct Preview::Impl
         return result;
     }
     std::string MissingResource(const char *fallback = "") const;
+    bool FrameResult(int result, Error &error);
     void PublishGeometry()
     {
         info.parts = live.status.parts;
@@ -199,9 +199,30 @@ struct Preview::OpenStage
     bool (*admit)(void *, Error &);
 };
 #include "preview_render_host.h"
-#include "preview_live_host.h"
 #include "preview_admission_host.h"
 #include "preview_session_host.h"
+
+bool Preview::Impl::FrameResult(int result, Error &error)
+{
+    switch (result)
+    {
+    case MM_PREVIEW_LIVE_OK:
+        return true;
+    case MM_PREVIEW_LIVE_MEMORY:
+        throw std::bad_alloc();
+    case MM_PREVIEW_LIVE_SEEK_MEMORY:
+        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to evaluate scene frame.");
+    case MM_PREVIEW_LIVE_FRAME:
+        return Fail(error, ErrorCode::invalid_argument, "Scene frame is out of range.");
+    case MM_PREVIEW_LIVE_CAMERA_INDEX:
+        return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");
+    case MM_PREVIEW_LIVE_CAMERA:
+        return !error && Fail(error, ErrorCode::decode_failed, "Cannot load the background camera and depth image.");
+    default:
+        return Fail(error, ErrorCode::decode_failed, MissingResource("Cannot evaluate this scene frame.").c_str());
+    }
+}
+
 Preview::Preview(bool storedArchives) : _impl(new Impl(storedArchives))
 {
 }
@@ -1348,11 +1369,13 @@ bool Preview::SetDefinitions(const std::vector<PreviewSceneDefinition> &scenes,
 bool Preview::SetLiveDefinitions(const MMPreviewLiveDefinitions &input, Error &error)
 {
     error = {};
-    Impl::LiveHost host = {_impl.get(), &error};
-    auto services = host.Services();
-    const auto result = mm_preview_live_definitions(&_impl->live, &input, &services);
+    int cleared;
+    const int result = mm_preview_frame_set_definitions(&_impl->session, &input, &actorDiagnostics, &cleared);
+    if (cleared)
+        _impl->info = {};
     _impl->PublishInfo();
-    host.Rethrow(result);
+    if (result == MM_PREVIEW_LIVE_MEMORY)
+        throw std::bad_alloc();
     return result == MM_PREVIEW_LIVE_OK ||
         Fail(error, ErrorCode::decode_failed, "Cannot create the selected object and its pose dependencies.");
 }
@@ -1403,18 +1426,16 @@ bool Preview::SetLiveCameraEdits(const MMPreviewLiveCameraEdits &input, Error &e
 {
     error = {};
     Internal::ClearDiagnostic();
-    Impl::LiveHost host = {_impl.get(), &error};
     const int result = mm_preview_frame_apply_camera_edits(&_impl->session, &input);
     _impl->PublishInfo();
     _impl->PublishGeometry();
-    if (result != MM_PREVIEW_LIVE_SEEK_MEMORY) host.Rethrow(result);
     if (result == MM_PREVIEW_LIVE_SCENE)
         return Fail(error, ErrorCode::invalid_argument, "Select a scene before editing its cameras.");
     if (result == MM_PREVIEW_LIVE_CAMERA_INDEX)
         return Fail(error, ErrorCode::invalid_argument, "The camera index is out of range.");
     if (result == MM_PREVIEW_LIVE_RANGE)
         return Fail(error, ErrorCode::invalid_argument, "The scene range must retain the original frames.");
-    return host.FrameResult(result);
+    return _impl->FrameResult(result, error);
 }
 bool Preview::SetSceneRange(std::int32_t first, std::int32_t last, Error &error)
 {
@@ -1429,11 +1450,10 @@ try
 {
     error = {};
     Internal::ClearDiagnostic();
-    Impl::LiveHost host = {_impl.get(), &error};
     const int result = mm_preview_frame_evaluate(&_impl->session, frame);
     _impl->PublishInfo();
     _impl->PublishGeometry();
-    return host.FrameResult(result);
+    return _impl->FrameResult(result, error);
 }
 catch (const std::bad_alloc &)
 {

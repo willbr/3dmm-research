@@ -382,8 +382,12 @@ static int apply_file_scene(MMPreviewSession *session, MMU32 scene, const MMMovi
         mm_preview_session_apply_scene_edits(session, scene, journal, 0, &services);
 }
 
-static int load_file_scene_actor(void *context, MMU32 scene, MMU32 number, const MMMovieSceneJournal *journal,
-                                 void **out);
+static void clear_file_asset(void *context, int preserve)
+{
+    MMPreviewLiveServices services = {0};
+    services.actor_release = mm_brender_preview_actor_release;
+    mm_preview_session_clear(context, preserve, &services);
+}
 
 typedef struct FileSceneActors
 {
@@ -391,13 +395,50 @@ typedef struct FileSceneActors
     const MMPreviewFrameActorDiagnostics *diagnostics;
     MMPreviewLiveServices live;
     MMPreviewSceneHost host;
-    int camera;
+    int camera, cleared;
 } FileSceneActors;
 
-static int load_edit_actor(void *context, MMU32 scene, MMU32 number, const MMMovieSceneJournal *journal, void **out)
+static int load_scene_actor(void *context, MMU32 scene, MMU32 number, const MMMovieSceneJournal *journal, void **out)
 {
     const FileSceneActors *edit = context;
-    return load_file_scene_actor(edit->session, scene, number, journal, out);
+    MMPreviewActor *actor = NULL;
+    const int status = journal ? mm_preview_frame_open_scene_actor(edit->session, scene, number, journal, &actor) :
+                                 file_actor_open(edit->session, number, &actor);
+    *out = actor;
+    return status;
+}
+
+static void *new_file_scene_prop(void *context)
+{
+    (void)context;
+    return mm_brender_preview_actor_new();
+}
+
+static int create_file_scene_prop(void *context, void *actor, const MMPreviewLiveProp *prop)
+{
+    const FileSceneActors *edit = context;
+    MMPreviewSession *session = edit->session;
+    MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
+    MMTemplateFontProvider fonts;
+    fonts.context = session;
+    fonts.fetch = file_actor_font;
+    binding.fonts = &fonts;
+    if (edit->diagnostics)
+        binding.diagnostic = edit->diagnostics->timeline;
+    return mm_brender_preview_prop_create(actor, prop, 1, MM_TEXT_WINDOWS, &session->live.draw_clock, &binding);
+}
+
+static MMU32 file_scene_actor_number(void *context, void *actor)
+{
+    (void)context;
+    return ((const MMPreviewActor *)actor)->number;
+}
+
+static void clear_removed_scene(void *context)
+{
+    FileSceneActors *edit = context;
+    clear_file_asset(edit->session, 0);
+    edit->cleared = 1;
 }
 
 static int seek_edit_actor(void *context, void *actor, MMI32 frame)
@@ -446,9 +487,13 @@ static void bind_file_scene_actors(FileSceneActors *edit, MMPreviewSession *sess
     edit->camera = MM_PREVIEW_CAMERA_OK;
     edit->live.context = edit;
     edit->live.movie = mm_archive_reader_movie(session->assets.reader);
+    edit->live.actor_new = new_file_scene_prop;
+    edit->live.actor_create = create_file_scene_prop;
     edit->live.actor_seek = seek_edit_actor;
+    edit->live.actor_number = file_scene_actor_number;
     edit->live.actor_release = mm_brender_preview_actor_release;
     edit->live.camera = seek_edit_camera;
+    edit->live.clear_asset = clear_removed_scene;
     if (diagnostics)
     {
         edit->live.begin_seek = begin_edit_seek;
@@ -456,8 +501,21 @@ static void bind_file_scene_actors(FileSceneActors *edit, MMPreviewSession *sess
     }
     edit->host.live = &edit->live;
     edit->host.actor_view = mm_preview_frame_file_actor_view;
-    edit->host.load_actor = load_edit_actor;
+    edit->host.model_faces = mm_brender_model_faces;
+    edit->host.load_actor = load_scene_actor;
     edit->host.pose_actor = pose_edit_actor;
+}
+
+int mm_preview_frame_set_definitions(MMPreviewSession *session, const MMPreviewLiveDefinitions *definitions,
+                                     const MMPreviewFrameActorDiagnostics *diagnostics, int *cleared)
+{
+    FileSceneActors edit;
+    int result;
+    bind_file_scene_actors(&edit, session, diagnostics);
+    result = mm_preview_live_definitions(&session->live, definitions, &edit.live);
+    if (cleared)
+        *cleared = edit.cleared;
+    return result;
 }
 
 int mm_preview_frame_apply_actor_membership(MMPreviewSession *session, const MMMovieSceneJournal *journal,
@@ -824,13 +882,6 @@ static void file_scene_clear(MMPreviewSession *session, int preserve)
     mm_preview_session_clear_scene(session, preserve, &services);
 }
 
-static void clear_file_asset(void *context, int preserve)
-{
-    MMPreviewLiveServices services = {0};
-    services.actor_release = mm_brender_preview_actor_release;
-    mm_preview_session_clear(context, preserve, &services);
-}
-
 static int fetch_file_template(void *context, MMU32 type, MMU32 number, MMTemplateOwner **out)
 {
     MMPreviewSession *session = context;
@@ -955,71 +1006,30 @@ int mm_preview_frame_text_preview_material(MMPreviewSession *session)
     return 1;
 }
 
-static int load_file_scene_actor(void *context, MMU32 scene, MMU32 number, const MMMovieSceneJournal *journal,
-                                 void **out)
-{
-    MMPreviewActor *actor = NULL;
-    const int status = journal ? mm_preview_frame_open_scene_actor(context, scene, number, journal, &actor) :
-                                 file_actor_open(context, number, &actor);
-    *out = actor;
-    return status;
-}
-
-static void *new_file_scene_prop(void *context)
-{
-    (void)context;
-    return mm_brender_preview_actor_new();
-}
-
-static int create_file_scene_prop(void *context, void *actor, const MMPreviewLiveProp *prop)
-{
-    MMPreviewSession *session = context;
-    MMBRenderPreviewActor binding = file_actor_binding(session, NULL);
-    MMTemplateFontProvider fonts;
-    fonts.context = session;
-    fonts.fetch = file_actor_font;
-    binding.fonts = &fonts;
-    return mm_brender_preview_prop_create(actor, prop, 1, MM_TEXT_WINDOWS, &session->live.draw_clock, &binding);
-}
-
-static MMU32 file_scene_actor_number(void *context, void *actor)
-{
-    (void)context;
-    return ((const MMPreviewActor *)actor)->number;
-}
-
 static int admit_file_scene_asset(MMPreviewSession *session, MMU32 type, MMU32 number, int preserve,
                                   const MMMovieSceneJournal *journal, const MMTag *background_override,
                                   const MMPreviewSessionPresentationHost *presentation, MMPreviewAdmission *diagnostic)
 {
-    MMPreviewLiveServices live = file_seek_services(session);
+    FileSceneActors actors;
     MMBackgroundPreviewServices background = {0};
-    MMPreviewSceneHost host = {0};
     MMPreviewAdmissionTag replacement;
     if (journal && !mm_brender_material_shade()->texture)
         return MM_PREVIEW_ADMIT_CACHE;
-    live.actor_release = mm_brender_preview_actor_release;
-    live.actor_new = new_file_scene_prop;
-    live.actor_create = create_file_scene_prop;
-    live.actor_number = file_scene_actor_number;
+    bind_file_scene_actors(&actors, session, NULL);
     mm_brender_preview_background_services(&background);
-    host.live = &live;
-    host.background = &background;
-    host.actor_view = mm_preview_frame_file_actor_view;
-    host.model_faces = mm_brender_model_faces;
-    host.load_actor = load_file_scene_actor;
+    actors.host.background = &background;
     if (background_override)
     {
         replacement.source = background_override->sid;
         replacement.type = background_override->type;
         replacement.number = background_override->number;
-        host.background_override = &replacement;
+        actors.host.background_override = &replacement;
     }
-    host.presentation = presentation;
-    host.diagnostic = diagnostic;
+    actors.host.presentation = presentation;
+    actors.host.diagnostic = diagnostic;
     if (journal)
-        return mm_preview_session_admit_scene(session, number, preserve, journal, &host);
-    return mm_preview_session_inspect_asset(session, type, number, preserve, &host);
+        return mm_preview_session_admit_scene(session, number, preserve, journal, &actors.host);
+    return mm_preview_session_inspect_asset(session, type, number, preserve, &actors.host);
 }
 
 int mm_preview_frame_admit_scene(MMPreviewSession *session, MMU32 scene, int preserve,

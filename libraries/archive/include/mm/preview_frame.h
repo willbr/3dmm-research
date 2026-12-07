@@ -17,6 +17,7 @@ struct MMActorAnimation;
 struct MMPreviewSession;
 struct MMPreviewSessionPresentationHost;
 struct MMPreviewSessionServices;
+struct MMPreviewLiveDefinitions;
 struct MMMovieSceneJournal;
 struct MMMovieActorTrackJournal;
 struct MMMovieActorPlacement;
@@ -73,6 +74,11 @@ typedef struct MMPreviewFrameActorDiagnostics
     int (*healthy)(void *);
     void (*timeline)(void *, int issue);
 } MMPreviewFrameActorDiagnostics;
+/* Replace live scene and prop definitions using the scene renderer's actor
+ * services. Return MM_PREVIEW_LIVE and report when a deleted virtual scene
+ * cleared session state, if cleared is supplied. */
+int mm_preview_frame_set_definitions(struct MMPreviewSession *, const struct MMPreviewLiveDefinitions *,
+                                     const MMPreviewFrameActorDiagnostics *, int *cleared);
 /* Install scene definitions, membership and mounted tracks. Reconcile the live
  * actors at the current frame and remap the optional selection. Diagnostics
  * are optional and receive the session as context. Return 2 when actor timing

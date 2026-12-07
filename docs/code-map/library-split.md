@@ -2947,6 +2947,11 @@ change fails during evaluation, the session restores the previous actor
 owners before seeking the old frame and selecting its camera. Preview
 translates the native edit and camera results into its public errors.
 
+Scene admission and live definition updates use the same C renderer binding
+to create, seek and release props. The C session clears the view when its
+active virtual scene is removed. Preview publishes the resulting info and
+translates the C status into its public error.
+
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads
 and transient previews use the effective archive and retain its formatting.

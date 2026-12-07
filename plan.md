@@ -4015,8 +4015,11 @@ journal only after the scene accepts the membership. The native adapter
 translates status and reports timeline diagnostics. Live actor replacement
 and pose edits now use that frame loader. When an edit changes the scene
 range and evaluation fails, C restores the original actors before seeking
-the previous frame and camera. Next, use the C renderer binding for live
-Preview scene and prop definitions and retire the C++ actor service table.
+the previous frame and camera. Live Preview scene and prop definitions now
+use the same C renderer binding as scene admission, including virtual scene
+removal. The C++ actor service table for these operations has been retired.
+Next, route Marcus's live animation timeline query through the C frame
+binding and keep its diagnostic and metadata publication at the host boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
