@@ -22,6 +22,7 @@ typedef struct MMStringValue {
     void (*check_copy)(void *context, const void *source, void *destination, size_t bytes);
 } MMStringValue;
 void mm_string_value_clear(const MMStringValue *);
+MMI32 mm_string_value_count(const MMStringValue *);
 void mm_string_value_copy(const MMStringValue *, const void *counted_source);
 void mm_string_value_set(const MMStringValue *, const void *characters, MMI32 count);
 void mm_string_value_delete(const MMStringValue *, MMI32 position, MMI32 count);

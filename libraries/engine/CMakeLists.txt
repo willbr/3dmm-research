@@ -338,6 +338,7 @@ target_sources(mm-engine-c89 PRIVATE src/scene_chop.c)
 target_sources(mm-engine-c89 PRIVATE src/scene_control.c)
 target_sources(mm-engine-c89 PRIVATE src/scene_thumbnail.c src/browser_thumbnail.c src/studio_browser.c src/studio_sound_browser.c src/portfolio.c)
 target_sources(mm-engine-c89 PRIVATE src/studio_easel.c src/studio_listener.c src/studio_recorder.c src/studio_text_easel.c src/studio_actor_easel.c)
+target_sources(mm-engine-c89 PRIVATE src/studio_text_control.c)
 target_sources(mm-engine-c89 PRIVATE src/background_camera.c)
 target_sources(mm-engine-c89 PRIVATE src/background_resource.c)
 target_sources(mm-engine-c89 PRIVATE src/background_image.c src/background_mesh.c)
@@ -1427,6 +1428,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/studio_listener.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/studio_recorder.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/studio_text_easel.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/studio_text_control.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/studio_actor_easel.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_content.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_compose.c"

@@ -35519,3 +35519,33 @@ strictly on Windows x86 and x64 and Linux x64. Thirty-one portable checks
 and fifteen Classic checks passed, with Classic save/load passing on an
 isolated retry. Marcus rebuilt, relaunched, and passed playback. V3dmm
 passed nine checks and reproduced six VMM files byte for byte.
+
+## C89 Studio text control layout (7 December 2026)
+
+The engine fixture covers both counted-string widths, centered and
+edge-aligned labels, the strict width boundary, a control too narrow to
+show dots, and a label at the 255-unit limit. It checks that the source
+survives shortening and that a failed measurement stops the draw.
+
+SDL and Classic matched the pre-change title pixels through opening a
+long title, repainting it, Save As, and reopening the shorter title.
+SDL also matched the shortened Listener label for a long recorded speech
+name. The two title saves and the recorded speech movie matched their
+pre-change output byte for byte.
+
+In suite `20261207T021644Z-a077d8f9`, SDL and Marcus matched all eight
+title-movie and eighteen speech-movie retail seek canvases and both
+authored playback sequences. The title movie was silent. SDL matched
+the retail speech request, and both ports played a shorter speech tail
+than retail. In the pre-change SDL run `20261207T021818Z-89bdfe63`, the
+seek canvases matched and the speech tail was also shorter than retail.
+Five title-movie timestamps and fifteen speech-movie timestamps exceeded
+the 25 ms tolerance in both SDL runs. Marcus timing and sound-request
+observation and both ports' continuous image alignment remained
+inconclusive.
+
+The full `engine-c89-syntax` gate passed, and the changed C89 files
+compiled strictly on Windows x86 and x64 and Linux x64. All thirty-one
+portable and fifteen Classic checks passed. Marcus rebuilt, relaunched,
+and passed playback. V3dmm passed nine checks and reproduced six VMM
+files byte for byte.

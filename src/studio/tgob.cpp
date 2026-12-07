@@ -14,6 +14,9 @@
 ***************************************************************************/
 
 #include "studio.h"
+#include <exception>
+#include "document_storage_host.h"
+#include "mm/studio_text_control.h"
 
 ASSERTNAME
 RTCLASS(TextGraphicsObject)
@@ -44,6 +47,43 @@ TextGraphicsObject::TextGraphicsObject(long hid) : GraphicsObject(hid)
     _acrBack = kacrClear;
 }
 
+namespace
+{
+struct TextControlDrawHost : DocumentStorageHost
+{
+    PGraphicsEnvironment graphics;
+    AbstractColor foreground, background;
+    const MMStudioTextControlServices services{this, Measure, Draw};
+
+    TextControlDrawHost(PGraphicsEnvironment graphics, AbstractColor foreground, AbstractColor background)
+        : DocumentStorageHost(nullptr), graphics(graphics), foreground(foreground), background(background) {}
+
+    static int Measure(void *context, const MMStringValue *text, MMI32 *width)
+    {
+        auto &host = *static_cast<TextControlDrawHost *>(context);
+        return host.Guard([&] {
+            auto counted = static_cast<PPascalString>(text->buffer);
+            RC bounds;
+            host.graphics->GetRcFromRgch(&bounds, PrgchSt(counted), CchSt(counted), 0, 0);
+            *width = bounds.Dxp();
+            return 1;
+        });
+    }
+
+    static int Draw(void *context, const MMStringValue *text, const MMStudioTextControlPlacement *placement)
+    {
+        auto &host = *static_cast<TextControlDrawHost *>(context);
+        return host.Guard([&] {
+            auto counted = static_cast<PPascalString>(text->buffer);
+            host.graphics->SetFontAlign(placement->horizontal, placement->vertical);
+            host.graphics->DrawRgch(PrgchSt(counted), CchSt(counted), placement->x, placement->y,
+                                    host.foreground, host.background);
+            return 1;
+        });
+    }
+};
+} // namespace
+
 /***************************************************************************
  *
  * Draw this text.
@@ -62,64 +102,21 @@ void TextGraphicsObject::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     AssertPo(pgnv, 0);
     AssertVarMem(prcClip);
 
-    RC rc, rcText;
-    long xp, yp;
-    String stnDraw(_stn);
-
-    // Use a temporary stn here for the displayed text. For example, the tgob
-    // text may be 'hello', but the dispayed text may be 'hel..'. This means
-    // any dots will be added to the displayed string if required every time
-    // we pass through here. If we don't do this then the following would
-    // happen. On the first pass through here can find that we need to add
-    // the dots and left justify the text, (Eg 'hello' becomes 'hel..'). On
-    // the next pass however, we would find that 'hel..' does indeed fit in the
-    // tgob ok and we would centre justify it. The user would see the text shift.
-
-    GetRc(&rc, cooLocal);
-
-    /* REVIEW peted: what happens for right-justify?  Why do we have to do
-        this at all?  Why doesn't Kauai just take an RC, and then left-, right-,
-        or center-align as appropriate, depending on the "SetFontAlign"
-        setting? */
-    xp = (_tah != tahCenter) ? 0 : rc.Dxp() / 2;
-    yp = (_tav != tavCenter) ? 0 : rc.Dyp() / 2;
-
+    static_assert(int(tahLeft) == int(MM_FONT_ALIGN_LEFT) && int(tahCenter) == int(MM_FONT_ALIGN_CENTER) &&
+                      int(tahRight) == int(MM_FONT_ALIGN_RIGHT) && int(tavTop) == int(MM_FONT_ALIGN_TOP) &&
+                      int(tavCenter) == int(MM_FONT_ALIGN_MIDDLE) && int(tavBaseline) == int(MM_FONT_ALIGN_BASELINE) &&
+                      int(tavBottom) == int(MM_FONT_ALIGN_BOTTOM),
+                  "Studio label alignment");
+    RC bounds;
+    GetRc(&bounds, cooLocal);
     pgnv->SetOnn(_onn);
     pgnv->SetFontSize(_dypFont);
-
-    // Center justify the text if it fits in the gob. Otherwise left justify it.
-    pgnv->GetRcFromStn(&rcText, &stnDraw, 0, 0);
-
-    if (rcText.Dxp() < rc.Dxp())
-    {
-        pgnv->SetFontAlign(_tah, _tav);
-        pgnv->DrawStn(&stnDraw, xp, yp, _acrFore, _acrBack);
-    }
-    else
-    {
-        String stnDots;
-        RC rcDots;
-        int iCh;
-
-        stnDots.SetSz(PszLit(".."));
-        pgnv->GetRcFromStn(&rcDots, &stnDots, 0, 0);
-
-        for (iCh = stnDraw.Cch() - 1; iCh >= 0; --iCh)
-        {
-            stnDraw.Delete(iCh);
-            stnDraw.FAppendStn(&stnDots);
-
-            pgnv->GetRcFromStn(&rcText, &stnDraw, 0, 0);
-
-            if (rcText.Dxp() < rc.Dxp())
-            {
-                pgnv->SetFontAlign(tahLeft, _tav);
-                pgnv->DrawStn(&stnDraw, 0, yp, _acrFore, _acrBack);
-
-                break;
-            }
-        }
-    }
+    String scratch;
+    const MMStringValue text{_stn.Pst(), sizeof(achar), nullptr, nullptr};
+    const MMStringValue display{scratch.Pst(), sizeof(achar), nullptr, nullptr};
+    TextControlDrawHost host(pgnv, _acrFore, _acrBack);
+    mm_studio_text_control_draw(&text, &display, bounds.Dxp(), bounds.Dyp(), _tah, _tav, &host.services);
+    host.Rethrow();
 }
 
 /****************************************************

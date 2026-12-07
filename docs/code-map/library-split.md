@@ -6609,6 +6609,12 @@ string parser, and publishes title changes after a successful creation.
 A missing or malformed size keeps the default. Studio looks up the size
 resource and applies the title and font size to the native graphic.
 
+`studio_text_control.c` lays out Studio's shared labels for titles,
+scrollbar counters, browsers, and easels. It measures a scratch copy of
+the counted label, uses the configured alignment when the full label
+fits, and tries progressively shorter prefixes when it needs to append
+dots. Studio supplies font metrics and paints the selected label.
+
 `studio_easel.c` orders construction, graphics initialization, and the
 visibility notification for all Studio easels. It tracks which modal
 controls to restore after a partial setup and uses the draft's dismissal

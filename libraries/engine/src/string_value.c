@@ -13,7 +13,7 @@ static void put_unit(void *buffer, unsigned unit, MMI32 position, unsigned value
     if (unit == 1) ((unsigned char *)buffer)[position] = (unsigned char)value;
     else ((unsigned short *)buffer)[position] = (unsigned short)value;
 }
-static MMI32 length(const MMStringValue *s)
+MMI32 mm_string_value_count(const MMStringValue *s)
 {
     return (MMI32)get_unit(s->buffer, s->unit, 0);
 }
@@ -48,7 +48,7 @@ void mm_string_value_set(const MMStringValue *s, const void *source, MMI32 count
 }
 void mm_string_value_delete(const MMStringValue *s, MMI32 position, MMI32 count)
 {
-    MMI32 current = length(s);
+    MMI32 current = mm_string_value_count(s);
     if (position < 0 || position >= current) return;
     if (count >= current - position) finish(s, position);
     else {
@@ -59,7 +59,7 @@ void mm_string_value_delete(const MMStringValue *s, MMI32 position, MMI32 count)
 }
 int mm_string_value_append(const MMStringValue *s, const void *source, MMI32 count)
 {
-    MMI32 current = length(s);
+    MMI32 current = mm_string_value_count(s);
     int result = 1;
     if (count > 255 - current) { count = 255 - current; result = 0; }
     if (count > 0) {
@@ -70,7 +70,7 @@ int mm_string_value_append(const MMStringValue *s, const void *source, MMI32 cou
 }
 int mm_string_value_insert(const MMStringValue *s, MMI32 position, const void *source, MMI32 count)
 {
-    MMI32 current = length(s);
+    MMI32 current = mm_string_value_count(s);
     int result = 1;
     if (position < 0) position = 0;
     if (position > current) position = current;
@@ -90,15 +90,15 @@ int mm_string_value_insert(const MMStringValue *s, MMI32 position, const void *s
 }
 int mm_string_value_equal(const MMStringValue *s, const void *source, MMI32 count)
 {
-    return count == length(s) && (count == 0 || !memcmp(at(s, 1), source, (size_t)count * s->unit));
+    return count == mm_string_value_count(s) && (count == 0 || !memcmp(at(s, 1), source, (size_t)count * s->unit));
 }
 int mm_string_value_equal_values(const MMStringValue *a, const MMStringValue *b)
 {
-    return a->unit == b->unit && mm_string_value_equal(a, at(b, 1), length(b));
+    return a->unit == b->unit && mm_string_value_equal(a, at(b, 1), mm_string_value_count(b));
 }
 int mm_string_value_has_non_space(const MMStringValue *s)
 {
-    MMI32 index, count = length(s);
+    MMI32 index, count = mm_string_value_count(s);
     for (index = 1; index <= count; ++index)
         if (get_unit(s->buffer, s->unit, index) != ' ')
             return 1;
@@ -149,7 +149,7 @@ int mm_string_value_expand(const MMStringValue *s)
     unsigned short wide[255];
     unsigned char narrow[255];
     void *buffer = s->unit == 1 ? (void *)narrow : (void *)wide;
-    MMI32 i, count = length(s), out = 0;
+    MMI32 i, count = mm_string_value_count(s), out = 0;
     unsigned ch;
     int any = 0, result = 0;
     for (i = 0; i < count; ++i) {

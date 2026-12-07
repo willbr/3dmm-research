@@ -22,6 +22,7 @@
 #include "mm/studio_navigation.h"
 #include "mm/studio_recorder.h"
 #include "mm/studio_splot.h"
+#include "mm/studio_text_control.h"
 #include "mm/studio_text_easel.h"
 #include "mm/studio_theater.h"
 #include "mm/template_create.h"
@@ -4132,6 +4133,97 @@ static int studio_title_display(void)
     return 0;
 }
 
+typedef struct StudioTextControlProbe
+{
+    MMStringValue rendered;
+    MMStudioTextControlPlacement placement;
+    int measured, drawn, fail_measure, draw_result;
+} StudioTextControlProbe;
+
+static int studio_text_control_measure(void *context, const MMStringValue *text, MMI32 *width)
+{
+    StudioTextControlProbe *probe = context;
+    MMI32 index, count = mm_string_value_count(text);
+    ++probe->measured;
+    if (probe->measured == probe->fail_measure)
+        return -2;
+    *width = 0;
+    for (index = 1; index <= count; ++index)
+    {
+        unsigned ch = text->unit == 1 ? ((const unsigned char *)text->buffer)[index] :
+                                       ((const unsigned short *)text->buffer)[index];
+        *width += ch == '.' ? 2 : 5;
+    }
+    return 1;
+}
+
+static int studio_text_control_render(void *context, const MMStringValue *text,
+                                      const MMStudioTextControlPlacement *placement)
+{
+    StudioTextControlProbe *probe = context;
+    probe->placement = *placement;
+    mm_string_value_copy(&probe->rendered, text->buffer);
+    ++probe->drawn;
+    return probe->draw_result;
+}
+
+static int studio_text_control_layout(void)
+{
+    unsigned char narrow[257], narrow_scratch[257], narrow_result[257], max_text[255];
+    unsigned short wide[257], wide_scratch[257], wide_result[257];
+    static const unsigned short wide_label[] = {0x00e9, 'T', 'B'};
+    static const unsigned short wide_shortened[] = {0x00e9, 'T', '.', '.'};
+    MMStringValue text = {NULL, 1, NULL, NULL}, scratch = {NULL, 1, NULL, NULL};
+    StudioTextControlProbe probe = {0};
+    MMStudioTextControlServices services = {NULL, studio_text_control_measure, studio_text_control_render};
+    services.context = &probe;
+    probe.rendered.buffer = narrow_result;
+    probe.rendered.unit = 1;
+    probe.draw_result = 1;
+    text.buffer = narrow;
+    scratch.buffer = narrow_scratch;
+
+    mm_string_value_set(&text, "ABCDE", 5);
+    CHECK(mm_studio_text_control_draw(&text, &scratch, 31, 19, MM_FONT_ALIGN_CENTER, MM_FONT_ALIGN_MIDDLE, &services) == 1);
+    CHECK(probe.measured == 1 && probe.drawn == 1 && mm_string_value_equal_values(&text, &probe.rendered));
+    CHECK(probe.placement.x == 15 && probe.placement.y == 9);
+    CHECK(probe.placement.horizontal == MM_FONT_ALIGN_CENTER && probe.placement.vertical == MM_FONT_ALIGN_MIDDLE);
+
+    CHECK(mm_studio_text_control_draw(&text, &scratch, 25, 19, MM_FONT_ALIGN_CENTER, MM_FONT_ALIGN_MIDDLE, &services) == 1);
+    CHECK(probe.measured == 3 && probe.drawn == 2 && mm_string_value_equal(&probe.rendered, "ABCD..", 6));
+    CHECK(probe.placement.x == 0 && probe.placement.y == 9);
+    CHECK(probe.placement.horizontal == MM_FONT_ALIGN_LEFT && probe.placement.vertical == MM_FONT_ALIGN_MIDDLE);
+    CHECK(mm_studio_text_control_draw(&text, &scratch, 4, 10, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_TOP, &services) == 0);
+    CHECK(probe.measured == 9 && probe.drawn == 2 && mm_string_value_equal(&text, "ABCDE", 5));
+
+    probe.fail_measure = 11;
+    CHECK(mm_studio_text_control_draw(&text, &scratch, 25, 10, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_TOP, &services) == -2);
+    CHECK(probe.drawn == 2 && mm_string_value_equal(&text, "ABCDE", 5));
+    probe.draw_result = -1;
+    CHECK(mm_studio_text_control_draw(&text, &scratch, 30, 11, MM_FONT_ALIGN_RIGHT, MM_FONT_ALIGN_BOTTOM, &services) == -1);
+    CHECK(probe.placement.x == 0 && probe.placement.y == 0 && probe.placement.horizontal == MM_FONT_ALIGN_RIGHT);
+    probe.draw_result = 1;
+
+    memset(max_text, 'A', sizeof(max_text));
+    mm_string_value_set(&text, max_text, sizeof(max_text));
+    CHECK(mm_studio_text_control_draw(&text, &scratch, 1273, 10, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_TOP, &services) == 1);
+    CHECK(mm_string_value_count(&probe.rendered) == 255 && narrow_result[254] == 'A' && narrow_result[255] == '.');
+    CHECK(mm_string_value_equal(&text, max_text, sizeof(max_text)));
+
+    text.buffer = wide;
+    scratch.buffer = wide_scratch;
+    probe.rendered.buffer = wide_result;
+    text.unit = scratch.unit = probe.rendered.unit = 2;
+    mm_string_value_set(&text, wide_label, 3);
+    CHECK(mm_studio_text_control_draw(&text, &scratch, 15, 10, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_BASELINE, &services) == 1);
+    CHECK(probe.placement.vertical == MM_FONT_ALIGN_BASELINE && mm_string_value_equal(&probe.rendered, wide_shortened, 4));
+    CHECK(mm_string_value_equal(&text, wide_label, 3));
+    mm_string_value_clear(&text);
+    CHECK(mm_studio_text_control_draw(&text, &scratch, 1, 10, MM_FONT_ALIGN_LEFT, MM_FONT_ALIGN_TOP, &services) == 1);
+    CHECK(mm_string_value_count(&probe.rendered) == 0);
+    return 0;
+}
+
 static int studio_movie_startup(void)
 {
     StudioStartupProbe probe;
@@ -7978,7 +8070,7 @@ int main(void)
         studio_browser_navigation() || studio_browser_lifecycle() || studio_browser_launch() || studio_splot() ||
         studio_theater() || studio_navigation() || studio_shutdown() || studio_place_lifecycle() ||
         studio_movie_replacement() ||
-        studio_movie_startup() || studio_title_display() ||
+        studio_movie_startup() || studio_title_display() || studio_text_control_layout() ||
         studio_browser_thumbnail_discovery() ||
         studio_browser_thumbnail_order() ||
         studio_camera_and_action_choices() || studio_action_preview() ||
