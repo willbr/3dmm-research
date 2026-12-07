@@ -1,15 +1,15 @@
 #ifndef MM_PREVIEW_TIMELINE_HOST_H
 #define MM_PREVIEW_TIMELINE_HOST_H
-// Typed clone, metadata query and display formatting for C timeline traversal.
-struct PreviewActorView::TimelineHost
+namespace
 {
-    const PreviewActorView *actor;
-    PreviewAnimationTimeline *output;
+struct TimelineOutput
+{
+    const MMPreviewLive &live;
+    MMI32 object;
+    PreviewAnimationTimeline &output;
     std::exception_ptr exception;
     int failure = 0;
     std::map<LegacyLong, std::string> names;
-    MMActorEffectRenderer renderer;
-    MMBRenderPreviewActor binding = {};
     template <class F> int Guard(F f)
     {
         try
@@ -32,7 +32,8 @@ struct PreviewActorView::TimelineHost
         auto found = names.find(action);
         if (found != names.end())
             return found->second;
-        auto result = actor->ActionName(action);
+        const auto actor = mm_preview_live_actor_view(&live, static_cast<MMU32>(object));
+        auto result = Internal::PreviewActionName(*actor, action);
         names.emplace(action, result);
         return result;
     }
@@ -97,40 +98,37 @@ struct PreviewActorView::TimelineHost
             break;
         }
         marker.detail = detail.str();
-        output->events.push_back(std::move(marker));
+        output.events.push_back(std::move(marker));
     }
-    MMPreviewTimelineServices Services()
+    MMPreviewFrameTimelineOutput Services()
     {
         static_assert(int(PreviewAnimationKind::Entrance) == MM_PREVIEW_MARK_ENTRANCE &&
                           int(PreviewAnimationKind::Freeze) == MM_PREVIEW_MARK_FREEZE,
                       "Preview marker kinds");
-        MMPreviewTimelineServices s = {};
+        MMPreviewFrameTimelineOutput s = {};
         s.context = this;
-        binding.actor = &actor->core;
-        binding.resources = actor->binding.resources;
-        binding.diagnostic = EngineActorTimeline::Diagnostic;
-        mm_brender_preview_timeline_services(&binding, &renderer, &s);
-        s.reset = [](void *v) { *static_cast<TimelineHost *>(v)->output = {}; };
-        s.fault = [](void *v) { return static_cast<TimelineHost *>(v)->failure; };
+        s.reset = [](void *v) { static_cast<TimelineOutput *>(v)->output = {}; };
+        s.fault = [](void *v) { return static_cast<TimelineOutput *>(v)->failure; };
         s.marker = [](void *v, const MMPreviewMarker *e) -> int {
-            auto &h = *static_cast<TimelineHost *>(v);
+            auto &h = *static_cast<TimelineOutput *>(v);
             return h.Guard([&] {
                 h.Marker(*e);
                 return 1;
             });
         };
         s.span = [](void *v, const MMPreviewSpan *p) -> int {
-            auto &h = *static_cast<TimelineHost *>(v);
+            auto &h = *static_cast<TimelineOutput *>(v);
             return h.Guard([&] {
-                h.output->spans.push_back(
+                h.output.spans.push_back(
                     {Frame(p->first), Frame(p->end), p->action, p->frozen != 0, h.Name(p->action)});
                 return 1;
             });
         };
         s.extend = [](void *v, MMWide end) {
-            static_cast<TimelineHost *>(v)->output->spans.back().endFrame = Frame(end);
+            static_cast<TimelineOutput *>(v)->output.spans.back().endFrame = Frame(end);
         };
         return s;
     }
 };
+}
 #endif

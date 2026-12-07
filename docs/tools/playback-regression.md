@@ -36970,3 +36970,21 @@ Marcus rebuilt and relaunched. All 23 native movie and archive outputs
 matched byte for byte. Three Marcus VMM exports matched after mapping
 generated names and chunk numbers. SDL's V3dmm workflow passed all nine
 checks and reproduced six VMM bundles byte for byte.
+
+## C89 Preview live animation timeline binding (7 December 2026)
+
+The 1,045,462-byte metadata trace matched byte for byte across five movie
+fixtures. It records animation markers and labels, action spans, seeks,
+and the live pose, sound cues and pixels before and after timeline reads.
+
+Suite `20261207T163648Z-27c999ad` completed all 48 runs. All 251 Marcus seek
+canvases, eight Marcus frame and presentation sequences, and 144 retail
+comparison verdicts matched the previous build. The suite retained 45
+different and 40 inconclusive component comparisons.
+
+All 59 selected checks passed. The native movie and archive checks
+reproduced all 23 outputs byte for byte. Three Marcus VMM exports matched
+after mapping generated names and chunk numbers. SDL's V3dmm workflow
+passed all nine checks and reproduced six VMM bundles byte for byte.
+The C frame source compiled in strict C89 for Windows x86, Windows x64 with
+narrow and wide native paths, and Linux x64. Marcus rebuilt and relaunched.

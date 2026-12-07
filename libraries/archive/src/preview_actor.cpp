@@ -2,10 +2,7 @@
 #include "archive_input.h"
 #include <algorithm>
 #include <cmath>
-#include <map>
-#include <sstream>
 #include "preview_actor.h"
-#include "engine_actor_timeline.h"
 #include "mm/preview_session.h"
 #include "mm/preview_live.h"
 #include "preview_actor_renderer.h"
@@ -38,8 +35,6 @@ struct PreviewActorView::Host
         return services;
     }
 };
-
-#include "preview_timeline_host.h"
 
 bool PreviewActorView::Text(PreviewObjectText &out) const
 {
@@ -99,15 +94,16 @@ bool PreviewActorView::Costumes(std::vector<PreviewCostume> &out) const
         std::rethrow_exception(host.exception);
     return result != 0;
 }
-std::string PreviewActorView::ActionName(LegacyLong action) const
+std::string PreviewActionName(const MMPreviewActor &actor, LegacyLong action)
 {
-    if (action < 0 || action >= mm_preview_actor_action_count(&core))
+    if (action < 0 || action >= mm_preview_actor_action_count(&actor))
         return "Action " + std::to_string(action);
     STZ name;
     const MMStringValue counted = {name, sizeof(achar)};
     std::string text;
-    const bool named = mm_template_owner_is_text(Ptmpl()) ? mm_brender_text_action_name(action, &counted) :
-        mm_brender_template_action_name(Ptmpl(), action, &counted);
+    const auto tmpl = static_cast<PTemplate>(actor.tmpl);
+    const bool named = mm_template_owner_is_text(tmpl) ? mm_brender_text_action_name(action, &counted) :
+        mm_brender_template_action_name(tmpl, action, &counted);
     if (named && ArchiveTextUtf8(counted, text) && !text.empty())
         return text;
     return "Action " + std::to_string(action);
@@ -115,9 +111,9 @@ std::string PreviewActorView::ActionName(LegacyLong action) const
 bool PreviewActorView::Actions(std::vector<PreviewAction> &out) const
 {
     out.clear();
-    if (!Ptmpl()) return false;
+    if (!core.tmpl) return false;
     for (LegacyLong i = 0; i < mm_preview_actor_action_count(&core); ++i)
-        out.push_back({ActionName(i), static_cast<std::uint32_t>(ActionCelCount(i))});
+        out.push_back({PreviewActionName(core, i), static_cast<std::uint32_t>(ActionCelCount(i))});
     return true;
 }
 LegacyLong PreviewActorView::ActionCelCount(LegacyLong action) const
@@ -231,15 +227,6 @@ bool PreviewActorView::SetEventTrack(std::int32_t source)
     Host host = {this};
     const auto services = host.Services();
     return host.Result(mm_brender_preview_actor_replace_events(&core, source, nullptr, &services));
-}
-bool PreviewActorView::ReadTimeline(LegacyLong first, LegacyLong last, PreviewAnimationTimeline &timeline) const
-{
-    TimelineHost host = {this, &timeline};
-    auto services = host.Services();
-    const auto track = Track();
-    const int result = mm_preview_actor_timeline(&core, &track, first, last, &services);
-    if (host.exception) std::rethrow_exception(host.exception);
-    return result > 0;
 }
 bool PreviewActorView::Translate(const float delta[3], MMPreviewOrbit &orbit, MMI32 object)
 {

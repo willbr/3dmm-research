@@ -12,19 +12,16 @@ namespace MM
 namespace Internal
 {
 MMPreviewCostumeEdits CostumeEdits(const std::vector<PreviewCostume> &);
+std::string PreviewActionName(const MMPreviewActor &, LegacyLong action);
 
 // Borrow a C actor while marshaling preview queries and edit commands.
 class PreviewActorView
 {
     struct Host;
-    struct TimelineHost;
     struct DraftHost;
     MMPreviewActor &core;
     MMBRenderPreviewActor binding;
     MMPreviewSession &session;
-    MMActorTrack Track() const { return mm_preview_actor_track(&core); }
-    PTemplate Ptmpl() const { return static_cast<PTemplate>(core.tmpl); }
-    std::string ActionName(LegacyLong action) const;
 
   public:
     PreviewActorView(MMPreviewActor &actor, const MMBRenderPreviewActor &renderer, MMPreviewSession &owner)
@@ -51,7 +48,6 @@ class PreviewActorView
     bool SetEventTrack(std::int32_t source);
     bool SetTextMaterial(std::int32_t source, std::uint32_t number);
     bool SetTextTemplate(std::int32_t source, std::uint32_t number);
-    bool ReadTimeline(LegacyLong first, LegacyLong last, PreviewAnimationTimeline &timeline) const;
     bool Visible() const
     {
         return core.state.onStage != 0;

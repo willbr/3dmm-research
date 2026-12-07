@@ -4018,8 +4018,10 @@ range and evaluation fails, C restores the original actors before seeking
 the previous frame and camera. Live Preview scene and prop definitions now
 use the same C renderer binding as scene admission, including virtual scene
 removal. The C++ actor service table for these operations has been retired.
-Next, route Marcus's live animation timeline query through the C frame
-binding and keep its diagnostic and metadata publication at the host boundary.
+Marcus's live animation timeline query now uses the C frame binding to
+select the actor, clone its track and replay the current scene range. The
+host formats action names and publishes the typed markers and spans. Next,
+use the C frame binding to stage Marcus's animation track drafts for editing.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

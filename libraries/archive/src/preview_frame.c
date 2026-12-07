@@ -8,6 +8,7 @@
 #include "mm/material_resource.h"
 #include "mm/native_text.h"
 #include "mm/preview_media.h"
+#include "mm/preview_metadata.h"
 #include "mm/preview_pick.h"
 #include "mm/preview_session.h"
 #include "mm/private_archive_cache.h"
@@ -687,17 +688,47 @@ int mm_preview_frame_set_actor_action(MMPreviewSession *session, MMU32 index, MM
     return mm_preview_frame_edit_actor_animation(session, index, &request);
 }
 
-static const MMPreviewActor *file_costume_actor(const MMPreviewSession *session, MMU32 index)
+static const MMPreviewActor *file_actor_view(const MMPreviewSession *session, MMU32 index)
 {
     const MMPreviewLive *live = &session->live;
     return live->actor_view == mm_preview_frame_file_actor_view
         ? mm_preview_live_actor_view(live, index) : NULL;
 }
 
+int mm_preview_frame_actor_timeline(MMPreviewSession *session, MMI32 object, const MMPreviewFrameTimelineOutput *out,
+                                    void (*diagnostic)(void *, int))
+{
+    const MMPreviewLiveStatus *view = &session->live.status;
+    const MMPreviewActor *actor;
+    MMPreviewTimelineServices services = {0};
+    MMActorEffectRenderer renderer;
+    MMBRenderPreviewActor binding;
+    MMActorTrack track;
+    if (!view->ready || !view->scene || object < 0)
+        return MM_PREVIEW_FRAME_TIMELINE_NO_OBJECT;
+    actor = file_actor_view(session, (MMU32)object);
+    if (!actor)
+        return MM_PREVIEW_FRAME_TIMELINE_NO_OBJECT;
+    if (!out || !out->reset || !out->marker || !out->span || !out->extend || !out->fault)
+        return 0;
+    binding = file_actor_binding(session, NULL);
+    binding.actor = actor;
+    binding.diagnostic = diagnostic;
+    services.context = out->context;
+    services.reset = out->reset;
+    services.marker = out->marker;
+    services.span = out->span;
+    services.extend = out->extend;
+    services.fault = out->fault;
+    mm_brender_preview_timeline_services(&binding, &renderer, &services);
+    track = mm_preview_actor_track(actor);
+    return mm_preview_actor_timeline(actor, &track, view->first, view->last, &services);
+}
+
 int mm_preview_frame_actor_costumes(const MMPreviewSession *session, MMU32 index, void *context,
                                     MMPreviewCostumeVisit *visit)
 {
-    const MMPreviewActor *actor = file_costume_actor(session, index);
+    const MMPreviewActor *actor = file_actor_view(session, index);
     MMPreviewCostumeCatalog catalog;
     if (!actor)
         return 0;
@@ -709,7 +740,7 @@ int mm_preview_frame_prepare_actor_costumes(const MMPreviewSession *session, MMU
                                            const MMPreviewCostumeChoice *choices, size_t count,
                                            MMPreviewCostumeChoice *changes, size_t *changed)
 {
-    const MMPreviewActor *actor = file_costume_actor(session, index);
+    const MMPreviewActor *actor = file_actor_view(session, index);
     MMPreviewCostumeCatalog catalog;
     if (!actor || !changed || (count && (!choices || !changes)))
         return 0;

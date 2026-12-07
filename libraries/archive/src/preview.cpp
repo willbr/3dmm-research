@@ -13,6 +13,7 @@
 #include <exception>
 #include <limits>
 #include <map>
+#include <sstream>
 #include <utility>
 #include "soc_core.h"
 #include "engine_movie_graph.h"
@@ -31,6 +32,7 @@
 #include "mm/preview_admission.h"
 #include "mm/preview_session.h"
 #include "mm/preview_media.h"
+#include "mm/preview_metadata.h"
 #include "mm/scene_data.h"
 #include "mm/chunk_copy.h"
 #include "mm/string_value.h"
@@ -201,6 +203,7 @@ struct Preview::OpenStage
 #include "preview_render_host.h"
 #include "preview_admission_host.h"
 #include "preview_session_host.h"
+#include "preview_timeline_host.h"
 
 bool Preview::Impl::FrameResult(int result, Error &error)
 {
@@ -613,9 +616,14 @@ try
 {
     timeline = {};
     error = {};
-    if (!_impl->live.status.ready || !_impl->live.status.scene || object < 0 || static_cast<std::size_t>(object) >= _impl->actors.size())
+    TimelineOutput output{_impl->live, object, timeline, {}};
+    const auto services = output.Services();
+    const int result = mm_preview_frame_actor_timeline(&_impl->session, object, &services, EngineActorTimeline::Diagnostic);
+    if (output.exception)
+        std::rethrow_exception(output.exception);
+    if (result == MM_PREVIEW_FRAME_TIMELINE_NO_OBJECT)
         return Fail(error, ErrorCode::invalid_argument, "Select a scene object before reading animation events.");
-    if (!_impl->actors[object].ReadTimeline(_impl->live.status.first, _impl->live.status.last, timeline))
+    if (result <= 0)
     {
         timeline = {};
         return Fail(error, ErrorCode::decode_failed,

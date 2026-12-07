@@ -3323,6 +3323,10 @@ services supply validated group/header reads, cloned track storage, shared actor
 effects, caption storage, display labels/font names/numeric formatting and public
 output containers. Native code no longer has a second timeline or scene-cue evaluator.
 
+The C Preview frame library validates the live timeline request and binds the
+actor's renderer and track. It publishes typed markers and spans to the
+caller. The C++ adapter formats display labels and translates diagnostics.
+
 Timeline extraction uses the same C frame/step/effect evaluators as live playback,
 with a private cloned track, metadata-only effects and suppressed sound output.
 Frame caches mutate only that clone; live actor/cue/render state remains unchanged.
