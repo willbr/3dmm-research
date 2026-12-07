@@ -64,6 +64,36 @@ bool Fail(Error &error, ErrorCode code, const char *message)
     return false;
 }
 
+std::string MissingFrameResource(const MMPreviewSession &session, const char *fallback)
+{
+    if (!session.has_missing_resource)
+        return fallback;
+    const auto &tag = session.missing_resource;
+    return "Missing source " + std::to_string(tag.sid) + ": " + Identity({tag.type, tag.number}) +
+           ". Add the content archive for this source.";
+}
+
+bool FrameResult(const MMPreviewSession &session, int result, Error &error)
+{
+    switch (result)
+    {
+    case MM_PREVIEW_LIVE_OK:
+        return true;
+    case MM_PREVIEW_LIVE_MEMORY:
+        throw std::bad_alloc();
+    case MM_PREVIEW_LIVE_SEEK_MEMORY:
+        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to evaluate scene frame.");
+    case MM_PREVIEW_LIVE_FRAME:
+        return Fail(error, ErrorCode::invalid_argument, "Scene frame is out of range.");
+    case MM_PREVIEW_LIVE_CAMERA_INDEX:
+        return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");
+    case MM_PREVIEW_LIVE_CAMERA:
+        return !error && Fail(error, ErrorCode::decode_failed, "Cannot load the background camera and depth image.");
+    default:
+        return Fail(error, ErrorCode::decode_failed, MissingFrameResource(session, "Cannot evaluate this scene frame.").c_str());
+    }
+}
+
 struct ActionListOutput
 {
     std::vector<PreviewAction> &rows;
@@ -182,7 +212,6 @@ struct Preview::Impl
         return result;
     }
     std::string MissingResource(const char *fallback = "") const;
-    bool FrameResult(int result, Error &error);
     void ClearAsset(bool preserveFraming = false)
     {
         MMPreviewLiveServices services = {};
@@ -200,27 +229,6 @@ struct Preview::OpenStage
 #include "preview_render_host.h"
 #include "preview_admission_host.h"
 #include "preview_session_host.h"
-
-bool Preview::Impl::FrameResult(int result, Error &error)
-{
-    switch (result)
-    {
-    case MM_PREVIEW_LIVE_OK:
-        return true;
-    case MM_PREVIEW_LIVE_MEMORY:
-        throw std::bad_alloc();
-    case MM_PREVIEW_LIVE_SEEK_MEMORY:
-        return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to evaluate scene frame.");
-    case MM_PREVIEW_LIVE_FRAME:
-        return Fail(error, ErrorCode::invalid_argument, "Scene frame is out of range.");
-    case MM_PREVIEW_LIVE_CAMERA_INDEX:
-        return Fail(error, ErrorCode::invalid_argument, "Background camera is out of range.");
-    case MM_PREVIEW_LIVE_CAMERA:
-        return !error && Fail(error, ErrorCode::decode_failed, "Cannot load the background camera and depth image.");
-    default:
-        return Fail(error, ErrorCode::decode_failed, MissingResource("Cannot evaluate this scene frame.").c_str());
-    }
-}
 
 Preview::Preview(bool storedArchives) : _impl(new Impl(storedArchives))
 {
@@ -1515,34 +1523,46 @@ bool Preview::SetLiveCameraEdits(const MMPreviewLiveCameraEdits &input, Error &e
     Internal::ClearDiagnostic();
     const int result = mm_preview_frame_apply_camera_edits(&_impl->session, &input);
     _impl->PublishInfo(true);
+    return CheckCameraEditResult(_impl->session, result, error);
+}
+bool Preview::CheckCameraEditResult(const MMPreviewSession &session, int result, Error &error)
+{
     if (result == MM_PREVIEW_LIVE_SCENE)
         return Fail(error, ErrorCode::invalid_argument, "Select a scene before editing its cameras.");
     if (result == MM_PREVIEW_LIVE_CAMERA_INDEX)
         return Fail(error, ErrorCode::invalid_argument, "The camera index is out of range.");
     if (result == MM_PREVIEW_LIVE_RANGE)
         return Fail(error, ErrorCode::invalid_argument, "The scene range must retain the original frames.");
-    return _impl->FrameResult(result, error);
+    return FrameResult(session, result, error);
 }
 bool Preview::SetSceneRange(std::int32_t first, std::int32_t last, Error &error)
 {
     error = {};
-    const auto result = mm_preview_live_range(&_impl->live, first, last);
+    const auto result = mm_preview_frame_stage_range(&_impl->session, first, last);
     _impl->PublishInfo();
+    return CheckSceneRange(result, error);
+}
+bool Preview::CheckSceneRange(int result, Error &error)
+{
     return result == MM_PREVIEW_LIVE_OK ||
         Fail(error, ErrorCode::invalid_argument, "The scene range must retain the original frames.");
 }
 bool Preview::SetFrame(std::int32_t frame, Error &error)
-try
 {
     error = {};
     Internal::ClearDiagnostic();
     const int result = mm_preview_frame_evaluate(&_impl->session, frame);
     _impl->PublishInfo(true);
-    return _impl->FrameResult(result, error);
+    return CheckFrameEvaluation(_impl->session, result, error);
+}
+bool Preview::CheckFrameEvaluation(MMPreviewSession &session, int result, Error &error)
+try
+{
+    return FrameResult(session, result, error);
 }
 catch (const std::bad_alloc &)
 {
-    _impl->live.status.ready = false;
+    session.live.status.ready = false;
     return Fail(error, ErrorCode::out_of_memory, "Insufficient memory to evaluate scene frame.");
 }
 bool Preview::PlacementPoint(float point[3]) const

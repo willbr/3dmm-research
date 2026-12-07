@@ -422,6 +422,11 @@ int mm_preview_frame_evaluate(MMPreviewSession *session, MMI32 frame)
     return mm_preview_session_seek_frame(session, frame, &services);
 }
 
+int mm_preview_frame_stage_range(MMPreviewSession *session, MMI32 first, MMI32 last)
+{
+    return mm_preview_live_range(&session->live, first, last);
+}
+
 static void file_scene_clear(MMPreviewSession *session, int preserve);
 
 static int apply_file_order(MMPreviewSession *session, const MMMovieSceneJournal *journal)

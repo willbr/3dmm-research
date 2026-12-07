@@ -156,10 +156,6 @@ struct Preview::Impl::SessionHost
 };
 std::string Preview::Impl::MissingResource(const char *fallback) const
 {
-    if (!session.has_missing_resource)
-        return fallback;
-    const auto &tag = session.missing_resource;
-    return "Missing source " + std::to_string(tag.sid) + ": " + Identity({tag.type, tag.number}) +
-           ". Add the content archive for this source.";
+    return MissingFrameResource(session, fallback);
 }
 #endif

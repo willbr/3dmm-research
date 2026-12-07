@@ -338,6 +338,9 @@ class Preview
     static bool CheckSceneThumbnailResult(int status, Error &);
     static bool CheckActionPreviewResult(int status, Error &);
     static bool CheckCostumePreviewResult(int status, Error &);
+    static bool CheckFrameEvaluation(MMPreviewSession &, int status, Error &);
+    static bool CheckCameraEditResult(const MMPreviewSession &, int status, Error &);
+    static bool CheckSceneRange(int status, Error &);
     // resourcesPath supplies TMAP/0 shading and GLCR/0 palette from 3dmovie.chk.
     // Failed Open retains the previous session.
     bool Open(const std::string &archivePath, const std::string &resourcesPath, Error &error);

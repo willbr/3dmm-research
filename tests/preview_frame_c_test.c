@@ -1325,6 +1325,12 @@ static int range_edit_roundtrip(PreviewHost *host, const char *source, const cha
     session = host->session;
     CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
     CHECK(mm_preview_frame_set_camera(session, 2) == 1);
+    CHECK(mm_preview_frame_stage_range(session, 2, 33) == MM_PREVIEW_LIVE_RANGE && session->live.status.first == 1);
+    CHECK(mm_preview_frame_stage_range(session, -2, 33) == MM_PREVIEW_LIVE_OK);
+    CHECK(session->live.status.first == -2 && session->live.status.last == 33 && session->live.publication.frame == 1);
+    CHECK(mm_preview_frame_evaluate(session, -2) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == 2);
+    CHECK(mm_preview_frame_stage_range(session, 1, 30) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_frame_evaluate(session, 1) == MM_PREVIEW_LIVE_OK && session->live.status.current_camera == 2);
     CHECK(!mm_preview_frame_set_scene_range(session, 2, 33));
     CHECK(!mm_preview_frame_set_scene_range(session, -2, 29));
     CHECK(mm_preview_frame_set_scene_range(session, -2, 33) == 1);

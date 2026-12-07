@@ -3010,6 +3010,13 @@ scene, frame, object and action. The same frame binding reports the
 body-part crop for focused costumes and releases the isolated output if
 rendering fails. Movie publication releases the preview frame.
 
+Marcus evaluates manual seeks, range edits and playback ticks against the
+native session. Playback refreshes the object rows from the evaluated
+frame in C. The frame binding stages range changes and moves the opening
+camera key, and the C session applies camera journals and invalidates the
+affected presentation. The compatibility facade translates the same
+frame and camera diagnostics for C++ callers.
+
 The C frame library builds immutable animation timeline snapshots with
 formatted markers and half-open action spans. The rows retain their labels
 after the Preview session closes. Marcus caches each scene object's result

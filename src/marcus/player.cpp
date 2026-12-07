@@ -161,11 +161,14 @@ struct MarcusObjects : MMPreviewObjectRows
         std::swap(static_cast<MMPreviewObjectRows &>(*this), static_cast<MMPreviewObjectRows &>(other));
     }
     const MMPreviewActorInfo &operator[](std::size_t index) const { return mm_preview_object_rows_data(this)[index]; }
-    void Capture(const MM::Preview &preview)
+    static void CheckCapture(int status)
     {
-        const auto status = preview.CaptureObjectStates(*this);
         if (status == MM_STORAGE_MEMORY) throw std::bad_alloc();
         if (status != MM_STORAGE_OK) throw std::runtime_error("Cannot read the current scene's objects.");
+    }
+    void Capture(const MMPreviewSession &session)
+    {
+        CheckCapture(mm_preview_object_rows_capture(this, &session.live));
     }
 };
 struct MarcusPlayer : MarcusMovieState
@@ -623,7 +626,12 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
 }
 bool ApplyCameras(MarcusPlayer &player, int index, const MarcusLiveEdits::Cameras &cameras, MM::Error &error)
 {
-    return player.preview.SetLiveCameraEdits(mm_movie_camera_journal_preview(&cameras, player.sceneInfo.Number(index)), error);
+    error = {};
+    auto &session = player.preview.NativeSession();
+    const auto view = mm_movie_camera_journal_preview(&cameras, player.sceneInfo.Number(index));
+    MM::Preview::ActorDiagnostics().begin(nullptr);
+    const int status = mm_preview_frame_apply_camera_edits(&session, &view);
+    return MM::Preview::CheckCameraEditResult(session, status, error);
 }
 bool ApplyCameras(MarcusPlayer &player, int index, MM::Error &error)
 {
@@ -652,7 +660,7 @@ bool ApplyActorEdit(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, MM
     if (!movie.preview.EditMovieActors(scene, actor, SceneJournal(movie), edit.kind == MarcusPlayer::ActorEdit::Appearance,
                                        error))
         return false;
-    movie.objects.Capture(movie.preview);
+    movie.objects.Capture(movie.preview.NativeSession());
     movie.animations.clear();
     movie.playback.InvalidateMovieFrame();
     return true;
@@ -1001,6 +1009,20 @@ bool CancelPropPreviews(MarcusPlayer *player, MM::Error &error)
     const auto services = host.Services();
     return host.Result(mm_movie_placement_cancel(&player->placementDrafts, &services));
 }
+
+bool EvaluateFrame(MMPreviewSession &session, MMI32 frame, MM::Error &error)
+{
+    error = {};
+    const int status = marcus_playback_evaluate_frame(&session, frame, &MM::Preview::ActorDiagnostics());
+    return MM::Preview::CheckFrameEvaluation(session, status, error);
+}
+
+bool ApplySceneRange(MMPreviewSession &session, MMI32 first, MMI32 last, MM::Error &error)
+{
+    error = {};
+    return MM::Preview::CheckSceneRange(mm_preview_frame_stage_range(&session, first, last), error);
+}
+
 struct RangeEditHost
 {
     MarcusPlayer &movie;
@@ -1025,7 +1047,8 @@ struct RangeEditHost
         scenes[movie.Selected()].first_frame = edit.first;
         scenes[movie.Selected()].last_frame = edit.last;
         MMMovieSoundSchedule *staged;
-        const int status = movie.preview.StageSeekSchedule(*movie.SceneOrder(), *ranges, &staged);
+        const int status = mm_preview_session_stage_seek_schedule(&movie.preview.NativeSession(), movie.SceneOrder(),
+                                                                  ranges.get(), &staged);
         if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
         if (status != MM_SOUND_REFRAME_OK) return false;
         timeline.reset(staged);
@@ -1038,17 +1061,18 @@ struct RangeEditHost
         auto &movie = h.movie;
         MM::Error ignored;
         auto &error = restoring ? ignored : h.error;
+        auto &session = movie.preview.NativeSession();
         try
         {
             switch (effect)
             {
             case MM_MOVIE_RANGE_CANCEL_PREVIEWS: return CancelPropPreviews(&movie, error);
             case MM_MOVIE_RANGE_PREPARE: return h.Prepare(*edit);
-            case MM_MOVIE_RANGE_SET_BOUNDS: return movie.preview.SetSceneRange(edit->first, edit->last, error);
-            case MM_MOVIE_RANGE_SET_FRAME: return movie.preview.SetFrame(edit->frame, error);
+            case MM_MOVIE_RANGE_SET_BOUNDS: return ApplySceneRange(session, edit->first, edit->last, error);
+            case MM_MOVIE_RANGE_SET_FRAME: return EvaluateFrame(session, edit->frame, error);
             case MM_MOVIE_RANGE_PREPARE_FRAME:
-                h.objects.Capture(movie.preview);
-                mm_preview_session_seek_playback(&movie.preview.NativeSession());
+                h.objects.Capture(session);
+                mm_preview_session_seek_playback(&session);
                 break;
             case MM_MOVIE_RANGE_ABANDON:
                 movie.objects.clear();
@@ -1082,7 +1106,7 @@ struct RangeEditHost
                 auto &movie = h.movie;
                 movie.frameRanges = std::move(h.ranges);
                 movie.sceneInfo.swap(h.scenes);
-                movie.preview.InstallSeekSchedule(h.timeline.release());
+                mm_preview_session_install_seek_schedule(&movie.preview.NativeSession(), h.timeline.release());
                 movie.soundSheet = std::move(h.sheet);
                 movie.objects.swap(h.objects);
                 movie.animations.clear();
@@ -1136,7 +1160,7 @@ struct SceneCursorHost
                 return status == MARCUS_LIVE_DOCUMENT_OK;
             }
             case MM_MOVIE_SCENE_SET_FRAME:
-                return movie.preview.SetFrame(request->frame, host.error);
+                return EvaluateFrame(movie.preview.NativeSession(), request->frame, host.error);
             case MM_MOVIE_SCENE_RESET_FRAMING:
                 movie.inspection_lens.matched = 0;
                 movie.asmResetOrbit = true;
@@ -1146,7 +1170,7 @@ struct SceneCursorHost
                     mm_preview_session_select_playback_view(&movie.preview.NativeSession(), request->keep_audio != 0);
                 break;
             case MM_MOVIE_SCENE_SYNC_OBJECTS:
-                movie.objects.Capture(movie.preview);
+                movie.objects.Capture(movie.preview.NativeSession());
                 break;
             case MM_MOVIE_SCENE_READ_SOUNDS:
                 return ReadSoundSheet(&movie, request->scene, host.error);
@@ -1188,12 +1212,13 @@ struct SceneCursorHost
 
 MarcusPlaybackPollHost PlaybackPollServices(SoundSheetHost &host)
 {
-    return {&host,
-        [](void *p, MMI32 frame) {
+    return {&host, &host.movie.objects, &MM::Preview::ActorDiagnostics(),
+        [](void *p, int evaluation, int objects) {
             return SoundSheetHost::Run(p, [=](auto &h) {
-                if (!h.movie.preview.SetFrame(frame, h.error))
+                h.error = {};
+                if (!MM::Preview::CheckFrameEvaluation(h.movie.preview.NativeSession(), evaluation, h.error))
                     return false;
-                h.movie.objects.Capture(h.movie.preview);
+                MarcusObjects::CheckCapture(objects);
                 return true;
             });
         },
@@ -1460,7 +1485,7 @@ struct SnapshotHost
                     return snapshot->actorEdit->kind == MarcusPlayer::ActorEdit::Membership ||
                            ApplyActorEdit(movie, *snapshot->actorEdit, error);
                 const auto &range = movie.sceneInfo[snapshot->scene];
-                return movie.preview.SetSceneRange(range.first_frame, range.last_frame, error) &&
+                return ApplySceneRange(movie.preview.NativeSession(), range.first_frame, range.last_frame, error) &&
                        ApplyCameras(movie, snapshot->scene, error);
             }
             case MM_MOVIE_SNAPSHOT_SOUNDS: return ReadSoundSheet(&movie, snapshot->scene, error);
@@ -1478,7 +1503,7 @@ struct SnapshotHost
                 if (h.outputObject)
                 {
                     if (h.liveInsertion)
-                        movie.objects.Capture(movie.preview);
+                        movie.objects.Capture(movie.preview.NativeSession());
                     h.matchedObject = mm_preview_object_rows_find(&movie.objects, h.actor, h.liveInsertion);
                     if (h.matchedObject < 0)
                     {

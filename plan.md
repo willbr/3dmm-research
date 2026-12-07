@@ -4056,8 +4056,13 @@ The C frame output now owns Marcus's isolated actor action and costume
 images. C retains the action framing bounds across cels and refreshes
 them when the document, scene, frame, object or action changes. Focused
 costume previews publish their crop from the same C render.
-Next, have Marcus's live seeks, camera edits and scene range operations call
-the C session directly and publish the resulting frame state from C.
+Marcus now calls the C session directly for live seeks, camera edits and
+scene-range changes. C playback evaluates each frame and publishes the
+object rows. Range extension stages the opening camera and sound schedule
+before publishing the edited scene, with recovery through the same frame
+binding.
+Next, bind live scene admission and definition changes in Marcus directly
+to the C frame session.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

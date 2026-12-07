@@ -37228,3 +37228,30 @@ Windows x64 with narrow and wide native paths, and Linux x64.
 All 11 native actor, costume and text outputs matched byte for byte.
 SDL's V3dmm workflow passed all nine checks and reproduced six VMM bundles
 byte for byte.
+
+## C89 live seeks, camera edits and scene ranges (7 December 2026)
+
+The Marcus trace matched byte for byte across manual and timed seeks,
+scene switches, camera cuts, undo, both range boundaries and rejected
+requests. The trace covered render pixels, timing, camera indices and
+published document state. The standalone frame test staged and restored
+a range while checking the opening camera. All 19 native movie files
+produced by the x86 validation matched the previous build byte for byte.
+
+The focused retail suite `20261207T184554Z-fcc1fa32` reopened the saved
+camera and range edits in both players. All four seek runs completed.
+Both movies matched retail's captured frame sequence, seek pixels and
+seek fidelity across all six component verdicts.
+
+Suite `20261207T184442Z-019c1568` completed all 48 runs with 16 fresh Marcus
+captures and 32 reused retail and Studio captures. All 251 seek images per
+host, eight Marcus frame and presentation sequences, and 144 retail
+comparison verdicts matched the previous build. The suite retained 45
+different and 40 inconclusive component comparisons.
+
+All 62 selected x64 checks passed, including Vulkan raster parity and
+integration with the rebuilt x86 ASM worker. The standalone x86 frame
+test passed as well. The changed C sources compiled in strict C89 for
+Windows x86, Windows x64 with narrow and wide native paths, and Linux
+x64. Marcus rebuilt and relaunched. The SDL V3dmm workflow passed all
+nine checks and reproduced six VMM bundles byte for byte.

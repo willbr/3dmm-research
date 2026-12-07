@@ -1,6 +1,7 @@
 #include "playback_scene.h"
 #include "mm/movie_scene.h"
 #include "mm/preview_frame.h"
+#include "mm/preview_objects.h"
 #include "mm/preview_session.h"
 #include <float.h>
 #include <limits.h>
@@ -17,6 +18,14 @@ int marcus_playback_scene_timing_range(const MarcusScene *scene, MMMovieTimingRa
     range->first = (MMI32)scene->first_frame;
     range->last = (MMI32)scene->last_frame;
     return 1;
+}
+
+int marcus_playback_evaluate_frame(MMPreviewSession *session, MMI32 frame,
+                                    const MMPreviewFrameActorDiagnostics *diagnostics)
+{
+    if (diagnostics && diagnostics->begin)
+        diagnostics->begin(NULL);
+    return mm_preview_frame_evaluate(session, frame);
 }
 
 static int prepare_schedule(const MarcusPlaybackSceneView *view, MMI32 scene, MarcusExtendSoundSchedule *extend,
@@ -119,8 +128,13 @@ typedef struct MarcusPlaybackPoll
 
 static int poll_seek_frame(void *context, MMI32 frame)
 {
-    const MarcusPlaybackPollHost *host = ((const MarcusPlaybackPoll *)context)->host;
-    return host->seek_frame(host->context, frame);
+    const MarcusPlaybackPoll *poll = context;
+    MMPreviewSession *session = poll->view->session;
+    const MarcusPlaybackPollHost *host = poll->host;
+    const int status = marcus_playback_evaluate_frame(session, frame, host->diagnostics);
+    const int objects = status == MM_PREVIEW_LIVE_OK ? mm_preview_object_rows_capture(host->objects, &session->live)
+                                                     : MM_STORAGE_OK;
+    return host->frame_result(host->context, status, objects);
 }
 
 static int poll_select_scene(void *context, MMI32 scene, MMU32 chunk, int continuing)
