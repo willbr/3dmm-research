@@ -2970,6 +2970,12 @@ the same renderer binding. Marcus and the ASM worker apply offsets and
 shapes through the same operations, including restoration when applying
 an individual placement fails.
 
+The C frame library reads live action names and cel counts in template order.
+Timeline markers and spans use the same UTF-8 names and numbered fallback.
+Marcus retains the action rows in a C89 catalogue for indexed reads. Live
+text descriptors, costume choices and direct mounted track and text changes
+also go through the C frame binding.
+
 Marcus 2D text uses the same C89 archive journal. The private scene contains
 the native text box subtrees and their ordered startup events. Catalog reads
 and transient previews use the effective archive and retain its formatting.
@@ -3151,10 +3157,10 @@ matrix arithmetic and retains SDK operation order.
 
 The C-only actor fixture covers construction/load failure prefixes, resource release
 order, corrupt routes, old lifetimes and resolver exceptions, replay/backup/hide,
-provider failures, orientation resets and placement/shape behavior. Existing
-headless and Marcus integration fixtures retain their original outputs. The
-C++ actor view borrows the live record while marshaling timeline labels, edit
-requests and public query results. Source and session control is covered below.
+provider failures, orientation resets and placement/shape behavior. The shared
+C frame binding borrows the live record for actor queries and mounted edits.
+The C++ API adapter marshals public query results and timeline marker details.
+Source and session control is covered below.
 Evidence and platform limits are in `docs/tools/playback-regression.md`.
 
 ### Preview sessions, runtime lease and content registry

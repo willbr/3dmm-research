@@ -37052,3 +37052,27 @@ All 23 native movie and archive outputs matched byte for byte. Three Marcus
 VMM exports matched after mapping generated names and chunk numbers. SDL's
 V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
 for byte.
+
+## C89 live Preview actor catalogues (7 December 2026)
+
+The actor catalogue, scene, isolated render and draft traces matched the
+previous build byte for byte. The Marcus action API also returned the same
+33 retail actor actions, 16 procedural text actions, cel counts, current
+action and cel, and rejected-selection result. The four animation, costume
+and path draft archives matched byte for byte.
+
+Suite `20261207T171503Z-8beba6a0` completed all 48 runs with fresh Studio and
+Marcus captures. All 251 seek images per host and eight Marcus frame and
+presentation sequences matched the previous build. All 144 retail comparison
+verdicts were retained, including 45 different and 40 inconclusive comparisons.
+
+All 62 selected checks passed, including the standalone C Preview frame test
+and the rebuilt x86 ASM worker. Studio's movie save/load test also passed,
+including its localized text action names fixture. The changed C sources
+compiled in strict C89 for Windows x86, Windows x64 with narrow and wide
+native paths, and Linux x64. Studio and Marcus rebuilt, and Marcus relaunched.
+
+All 23 native movie and archive outputs matched byte for byte. Three Marcus
+VMM exports matched after mapping generated names and chunk numbers. SDL's
+V3dmm workflow passed all nine checks and reproduced six VMM bundles byte
+for byte.

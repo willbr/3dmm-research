@@ -5,7 +5,7 @@ include(FreeTypeDependency)
 include(EmbedMarcusShaders)
 
 add_library(marcus-player STATIC player.cpp storyboard.cpp storyboard_edit_data.c storyboard_draft.c storyboard_resource.c storyboard_tools.cpp storyboard_export.cpp colour_picker.cpp camera_guide.c camera_controls.c content.cpp playback.cpp movie_input.cpp movie_zip.c scene_edit.cpp caption_edit.cpp sound_recording.cpp gpu_renderer.cpp asm_renderer.cpp renderer_ids.c waveform_core.c sound_timeline.cpp timing_job.cpp frame_preview_host.cpp preview_protocol.cpp preview_worker.cpp preview_cache.cpp text_preview_host.cpp)
-target_sources(marcus-player PRIVATE archive_file.c archive_file_host.cpp storyboard_store.c live_document.c animation_request.c
+target_sources(marcus-player PRIVATE archive_file.c archive_file_host.cpp storyboard_store.c live_document.c animation_request.c action_catalog.c
   actor_names.c asset_catalog.c movie_open.c sound_sheet.c sound_edit_core.c sound_catalog.c playback_audio.c playback_scene.c
   playback_services.c
   render_frame.c view_camera.c camera_reframe.c object_clipboard.c actor_membership.c actor_track_edit.c costume_edit.c text_edit.c

@@ -63,6 +63,10 @@ void mm_brender_template_rest_pose(MMTemplateOwner *, struct MMBodyOwner *);
 void mm_brender_template_preview_pose(MMTemplateOwner *, struct MMBodyOwner *, unsigned axes,
                                     const unsigned short angles[3], const struct MMBodyRuntimeServices *);
 int mm_brender_template_action_name(MMTemplateOwner *, MMI32 action, const MMStringValue *);
+int mm_brender_text_action_names_read(const MMReadStream *, int encoding, MMStringConvert, void *context);
+int mm_brender_text_action_names_load(MMResourceCache *, MMU32 number, int encoding, MMStringConvert, void *context);
+void mm_brender_text_action_names_clear(void);
+int mm_brender_text_action_lookup(MMI32 action, const MMStringValue *, void (*missing)(void *));
 int mm_brender_template_distance(MMTemplateOwner *, MMI32 action, MMI32 cel, MMI32 *distance);
 /* Opaque scalar outputs use the C engine's four-byte fixed-point layout. */
 int mm_brender_template_set_cel(MMTemplateOwner *, struct MMBodyOwner *, MMI32 action, MMI32 cel, void *distance);

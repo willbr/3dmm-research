@@ -50,6 +50,7 @@
 #include "live_document.h"
 #include "live_edits.h"
 #include "animation_request.h"
+#include "action_catalog.h"
 #include "asset_catalog.h"
 #include "mm/preview.h"
 #include <algorithm>
@@ -216,7 +217,13 @@ struct MarcusPlayer : MarcusMovieState
         WorkerPlacements(const WorkerPlacements &) = delete;
         WorkerPlacements &operator=(const WorkerPlacements &) = delete;
     } workerPlacements;
-    std::vector<MM::PreviewAction> objectActions;
+    struct ActionCatalog : MarcusActionCatalog
+    {
+        ActionCatalog() : MarcusActionCatalog{} {}
+        ~ActionCatalog() { marcus_action_catalog_clear(this); }
+        ActionCatalog(const ActionCatalog &) = delete;
+        ActionCatalog &operator=(const ActionCatalog &) = delete;
+    } objectActions;
     struct PlacementDrafts : MMMoviePlacementDrafts
     {
         PlacementDrafts() { mm_movie_placement_init(this, nullptr); }
@@ -3027,17 +3034,28 @@ extern "C"
     }
     int marcus_object_action_count(MarcusPlayer *player, int object)
     {
+        int count = 0;
         return Guard(player, [&](MM::Error &error) {
-            return player->preview.ObjectActions(object, player->objectActions, error);
-        }) ? static_cast<int>(player->objectActions.size()) : 0;
+            count = marcus_action_catalog_load(&player->objectActions, &player->preview.NativeSession(), object,
+                                                MarcusArchiveProfile().unit);
+            switch (count)
+            {
+            case MARCUS_ACTION_CATALOG_SELECTION:
+                error.message = "Select an actor, prop or 3D text object with actions.";
+                break;
+            case MARCUS_ACTION_CATALOG_TEXT:
+                error.message = "Archive text cannot be decoded.";
+                break;
+            case MARCUS_ACTION_CATALOG_MEMORY:
+                error.message = "Insufficient memory for actor actions.";
+                break;
+            }
+            return count >= 0;
+        }) ? count : 0;
     }
     int marcus_object_action(const MarcusPlayer *player, int index, MarcusObjectAction *action)
     {
-        if (!player || !action || index < 0 || std::size_t(index) >= player->objectActions.size()) return 0;
-        const auto &entry = player->objectActions[index];
-        Copy(action->name, entry.name);
-        action->cels = static_cast<int>(entry.celCount);
-        return 1;
+        return player && marcus_action_catalog_get(&player->objectActions, index, action);
     }
     int marcus_action_preview(MarcusPlayer *player, int object, int action, int cel, int clip,
         float yaw, float pitch, float zoom, int width, int height, MarcusImage *image)

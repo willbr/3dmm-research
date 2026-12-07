@@ -4020,7 +4020,7 @@ use the same C renderer binding as scene admission, including virtual scene
 removal. The C++ actor service table for these operations has been retired.
 Marcus's live animation timeline query now uses the C frame binding to
 select the actor, clone its track and replay the current scene range. The
-host formats action names and publishes the typed markers and spans. The C
+host formats marker details and publishes the typed markers and spans. The C
 frame binding now also stages animation, costume and camera-reframe tracks
 through one native archive writer. It returns the animation range after a
 successful save. Marcus supplies the temporary file lease and publishes the
@@ -4029,8 +4029,12 @@ binding to pose, frame and render the actor, then restore the live body.
 The host supplies image buffers and translates renderer errors. Live actor
 translation, offsets, shape edits and track pose queries also use the C
 frame binding. The editor and the ASM worker replay offsets and shapes
-through the same actor operations. Next, move live action catalogue reads
-onto the C frame binding.
+through the same actor operations. The C frame binding also reads action
+names and cel counts, supplies the same names to timeline markers and spans,
+and reads live costume and text descriptors. Marcus owns the indexed action
+catalogue in C89. The remaining direct mounted track and text edits use the
+same C renderer binding, and the C++ actor view has been retired. Next, move
+Marcus's animation timeline rows and cache onto the C interface.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

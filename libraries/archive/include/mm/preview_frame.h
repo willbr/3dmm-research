@@ -7,6 +7,7 @@
 #include "mm/preview_admission.h"
 #include "mm/preview_camera.h"
 #include "mm/preview_render.h"
+#include "mm/string_wire.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -169,6 +170,29 @@ int mm_preview_frame_write_reframed_actor(struct MMPreviewSession *, MMU32 index
                                           const MMPreviewTrackDraftArchive *, void (*diagnostic)(void *, int issue));
 /* Author an action at the committed frame, optionally freezing the selected cel. */
 int mm_preview_frame_set_actor_action(struct MMPreviewSession *, MMU32 index, MMI32 action, MMI32 cel, int freeze);
+/* The live action catalogue uses authored order. A missing actor or template
+ * returns -1 from the count query. The visitor borrows counted UTF-8 for the
+ * duration of each call and must preserve the session. Pass the archive's
+ * native name width (1 or 2 bytes). Visiting returns 1 on success, 0 on
+ * rejection or -1 for bad text. */
+typedef int MMPreviewFrameActionVisit(void *, const char *, size_t, MMI32 cels);
+MMI32 mm_preview_frame_actor_action_count(const struct MMPreviewSession *, MMI32 object);
+int mm_preview_frame_actor_actions(const struct MMPreviewSession *, MMI32 object, unsigned text_unit, void *,
+                                   MMPreviewFrameActionVisit *);
+/* A valid actor gets a numbered label when the action has no available name,
+ * including an action ID outside the catalogue. Returns the same status as
+ * the catalogue visitor and supplies counted UTF-8 on success. */
+int mm_preview_frame_actor_action_name(const struct MMPreviewSession *, MMI32 object, MMI32 action,
+                                        unsigned text_unit, char name[MM_STRING_UTF8_MAX], size_t *bytes);
+/* Read a borrowed native 3D-text descriptor or apply a mounted edit directly
+ * to this actor. Mounted edits return 1, 0 on rejection or a renderer error. */
+int mm_preview_frame_actor_text(const struct MMPreviewSession *, MMI32 object, MMPreviewActorText *);
+int mm_preview_frame_actor_event_track(struct MMPreviewSession *, MMI32 object, MMI32 source,
+                                       void (*diagnostic)(void *, int issue));
+int mm_preview_frame_actor_text_template(struct MMPreviewSession *, MMI32 object, MMI32 source, MMU32 number,
+                                         void (*diagnostic)(void *, int issue));
+int mm_preview_frame_actor_text_material(struct MMPreviewSession *, MMI32 object, MMI32 source, MMU32 number,
+                                         void (*diagnostic)(void *, int issue));
 typedef struct MMPreviewFrameTimelineOutput
 {
     void *context;
@@ -180,8 +204,8 @@ typedef struct MMPreviewFrameTimelineOutput
 } MMPreviewFrameTimelineOutput;
 enum { MM_PREVIEW_FRAME_TIMELINE_NO_OBJECT = -3 };
 /* Replay the actor's cloned track over the live scene range. The required
- * output functions are synchronous and must preserve the session without
- * reentering it or throwing. Return 1 on success, 0 on evaluation failure,
+ * output functions are synchronous and may read the session. They must
+ * preserve it and must not throw. Return 1 on success, 0 on evaluation failure,
  * -1/-2 on output errors, or MM_PREVIEW_FRAME_TIMELINE_NO_OBJECT for a missing actor. */
 int mm_preview_frame_actor_timeline(struct MMPreviewSession *, MMI32 object, const MMPreviewFrameTimelineOutput *,
                                     void (*diagnostic)(void *, int issue));

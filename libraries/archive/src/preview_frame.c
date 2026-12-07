@@ -27,6 +27,7 @@
 #include "template_binding.h"
 #include "zb_capture.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -810,6 +811,121 @@ int mm_preview_frame_set_actor_action(MMPreviewSession *session, MMU32 index, MM
     request.action = action;
     request.cel = cel;
     return mm_preview_frame_edit_actor_animation(session, index, &request);
+}
+
+static int file_actor_action_name(const MMPreviewActor *actor, MMI32 action, unsigned unit,
+                                  char name[MM_STRING_UTF8_MAX], size_t *bytes)
+{
+    unsigned short buffer[MM_STRING_MAX + 2];
+    MMStringValue value = {NULL, 0, NULL, NULL};
+    MMTemplateOwner *tmpl = actor->tmpl;
+    int named, status;
+    if (action >= 0 && action < mm_preview_actor_action_count(actor))
+    {
+        value.buffer = buffer;
+        value.unit = unit;
+        named = mm_template_owner_is_text(tmpl) ? mm_brender_text_action_lookup(action, &value, NULL) :
+                mm_brender_template_action_name(tmpl, action, &value);
+        if (named)
+        {
+            status = mm_string_text_utf8(mm_native_text_host(), (const unsigned char *)buffer + unit,
+                                         (size_t)mm_string_value_count(&value), unit, name, MM_STRING_UTF8_MAX, bytes);
+            if (status < 0 || (status > 0 && *bytes))
+                return status;
+        }
+    }
+    *bytes = (size_t)sprintf(name, "Action %ld", (long)action);
+    return 1;
+}
+
+static const MMPreviewActor *ready_actor_view(const MMPreviewSession *session, MMI32 object)
+{
+    return object >= 0 && session->live.status.ready ? file_actor_view(session, (MMU32)object) : NULL;
+}
+
+MMI32 mm_preview_frame_actor_action_count(const MMPreviewSession *session, MMI32 object)
+{
+    const MMPreviewActor *actor = ready_actor_view(session, object);
+    return actor && actor->tmpl ? mm_preview_actor_action_count(actor) : -1;
+}
+
+int mm_preview_frame_actor_actions(const MMPreviewSession *session, MMI32 object, unsigned unit, void *context,
+                                   MMPreviewFrameActionVisit *visit)
+{
+    const MMPreviewActor *actor = ready_actor_view(session, object);
+    MMI32 action, count, cels;
+    char name[MM_STRING_UTF8_MAX];
+    size_t bytes;
+    int result;
+    if (!actor || !actor->tmpl || !visit || (unit != 1 && unit != 2))
+        return 0;
+    count = mm_preview_actor_action_count(actor);
+    for (action = 0; action < count; ++action)
+    {
+        result = file_actor_action_name(actor, action, unit, name, &bytes);
+        if (result < 0)
+            return result;
+        cels = mm_preview_actor_action_cels(actor, action, mm_brender_preview_file_resources()->renderer.cel_count);
+        if (!visit(context, name, bytes, cels))
+            return 0;
+    }
+    return 1;
+}
+
+int mm_preview_frame_actor_action_name(const MMPreviewSession *session, MMI32 object, MMI32 action,
+                                        unsigned unit, char name[MM_STRING_UTF8_MAX], size_t *bytes)
+{
+    const MMPreviewActor *actor = ready_actor_view(session, object);
+    if (!actor || !name || !bytes || (unit != 1 && unit != 2))
+        return 0;
+    return file_actor_action_name(actor, action, unit, name, bytes);
+}
+
+int mm_preview_frame_actor_text(const MMPreviewSession *session, MMI32 object, MMPreviewActorText *text)
+{
+    const MMPreviewActor *actor = ready_actor_view(session, object);
+    return actor && text && mm_preview_actor_text(actor, text);
+}
+
+int mm_preview_frame_actor_event_track(MMPreviewSession *session, MMI32 object, MMI32 source,
+                                       void (*diagnostic)(void *, int))
+{
+    MMPreviewActor *actor = object < 0 ? NULL : file_live_actor(session, (MMU32)object);
+    MMBRenderPreviewActor binding;
+    MMPreviewActorServices services;
+    if (!actor)
+        return 0;
+    bind_actor_services(session, actor, diagnostic, &binding, &services);
+    return mm_brender_preview_actor_replace_events(actor, source, NULL, &services);
+}
+
+int mm_preview_frame_actor_text_template(MMPreviewSession *session, MMI32 object, MMI32 source, MMU32 number,
+                                         void (*diagnostic)(void *, int))
+{
+    MMPreviewActor *actor = object < 0 ? NULL : file_live_actor(session, (MMU32)object);
+    MMTemplateFontProvider fonts = {NULL, file_actor_font};
+    MMBRenderPreviewActor binding;
+    MMPreviewActorServices services;
+    if (!actor)
+        return 0;
+    bind_actor_services(session, actor, diagnostic, &binding, &services);
+    fonts.context = session;
+    binding.fonts = &fonts;
+    return mm_preview_actor_replace_template(actor, source, number, &services);
+}
+
+int mm_preview_frame_actor_text_material(MMPreviewSession *session, MMI32 object, MMI32 source, MMU32 number,
+                                         void (*diagnostic)(void *, int))
+{
+    const MMPreviewLive *live = &session->live;
+    MMPreviewActor *actor = object >= 0 && live->actor_view == mm_preview_frame_file_actor_view ?
+                           mm_preview_live_actor(live, (MMU32)object) : NULL;
+    MMBRenderPreviewActor binding;
+    MMPreviewActorServices services;
+    if (!actor)
+        return 0;
+    bind_actor_services(session, actor, diagnostic, &binding, &services);
+    return mm_preview_actor_set_material(actor, source, number, &services);
 }
 
 int mm_preview_frame_actor_timeline(MMPreviewSession *session, MMI32 object, const MMPreviewFrameTimelineOutput *out,

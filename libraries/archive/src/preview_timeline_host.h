@@ -4,7 +4,7 @@ namespace
 {
 struct TimelineOutput
 {
-    const MMPreviewLive &live;
+    const MMPreviewSession &session;
     MMI32 object;
     PreviewAnimationTimeline &output;
     std::exception_ptr exception;
@@ -32,8 +32,12 @@ struct TimelineOutput
         auto found = names.find(action);
         if (found != names.end())
             return found->second;
-        const auto actor = mm_preview_live_actor_view(&live, static_cast<MMU32>(object));
-        auto result = Internal::PreviewActionName(*actor, action);
+        char buffer[MM_STRING_UTF8_MAX];
+        std::size_t bytes = 0;
+        const int status = mm_preview_frame_actor_action_name(&session, object, action, sizeof(achar), buffer, &bytes);
+        if (status < 0)
+            throw std::range_error("Archive text cannot be decoded.");
+        std::string result(buffer, bytes);
         names.emplace(action, result);
         return result;
     }

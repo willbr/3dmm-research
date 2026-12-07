@@ -5,6 +5,49 @@
 #include "mm/movie_session.h"
 #include <string.h>
 
+static MMTextNames *text_action_names;
+
+typedef struct MMTextNamesRead
+{
+    int encoding;
+    MMStringConvert convert;
+    void *context;
+} MMTextNamesRead;
+
+int mm_brender_text_action_names_read(const MMReadStream *stream, int encoding, MMStringConvert convert,
+                                     void *context)
+{
+    return mm_text_names_read(&text_action_names, stream, encoding, convert, context);
+}
+
+static int read_action_names(void *context, const MMReadStream *stream)
+{
+    MMTextNamesRead *request = context;
+    return mm_brender_text_action_names_read(stream, request->encoding, request->convert, request->context);
+}
+
+int mm_brender_text_action_names_load(MMResourceCache *cache, MMU32 number, int encoding, MMStringConvert convert,
+                                     void *context)
+{
+    MMTextNamesRead request;
+    int read;
+    request.encoding = encoding;
+    request.convert = convert;
+    request.context = context;
+    return mm_resource_cache_visit_payload(cache, 0x47535420UL, number, NULL, NULL, read_action_names, &request,
+                                           &read) == MM_CHUNK_OK && read;
+}
+
+void mm_brender_text_action_names_clear(void)
+{
+    mm_text_names_clear(&text_action_names);
+}
+
+int mm_brender_text_action_lookup(MMI32 action, const MMStringValue *name, void (*missing)(void *))
+{
+    return mm_text_action_name(text_action_names, action, name, missing, NULL);
+}
+
 static const MMBRenderTemplateBinding *validate_renderer(MMTemplateOwner *owner)
 {
     const MMBRenderTemplateBinding *renderer = mm_template_owner_renderer(owner);

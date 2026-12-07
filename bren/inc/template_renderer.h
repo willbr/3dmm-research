@@ -26,9 +26,6 @@ int mm_brender_text_initialize(MMTemplateOwner *, MMResourceCache *, MMU32 type,
 void mm_brender_text_generation_services(MMTextGenerationServices *);
 MMTemplateOwner *mm_brender_text_create(const MMStringValue *, MMI32 shape, const MMTag *,
                                         const MMTemplateFontProvider *);
-int mm_brender_text_action_names_read(const MMReadStream *, int encoding, MMStringConvert, void *context);
-int mm_brender_text_action_names_load(MMResourceCache *, MMU32 number, int encoding, MMStringConvert, void *context);
-void mm_brender_text_action_names_clear(void);
 int mm_brender_text_action_name(MMI32 action, const MMStringValue *);
 
 struct MMBodyOwner;
