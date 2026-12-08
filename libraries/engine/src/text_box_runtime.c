@@ -132,6 +132,12 @@ int mm_text_box_goto(MMTextBoxState *s, MMI32 frame, const MMTextBoxRuntimeServi
     }
     return 1;
 }
+int mm_text_box_apply_goto(void *context, MMTextBoxState *state, MMTextBoxRuntime *runtime,
+                           const MMTextBoxRuntimeServices *services)
+{
+    (void)runtime;
+    return mm_text_box_goto(state, *(const MMI32 *)context, services);
+}
 int mm_text_box_show(MMTextBoxState *s, const MMTextBoxRuntimeServices *p)
 {
     MMTextBoxRequest q;

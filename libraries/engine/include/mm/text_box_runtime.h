@@ -60,6 +60,8 @@ int mm_text_box_set_bounds(MMTextBoxState *, MMTextBoxRuntime *, const MMTextBox
 int mm_text_box_lifetime(const MMTextBoxState *, MMTextBoxLifetime *, const MMTextBoxRuntimeServices *);
 int mm_text_box_select(MMTextBoxRuntime *, int selected, const MMTextBoxRuntimeServices *);
 int mm_text_box_goto(MMTextBoxState *, MMI32 frame, const MMTextBoxRuntimeServices *);
+/* MMTextBoxRuntimeApply adapter with a borrowed MMI32 frame. */
+int mm_text_box_apply_goto(void *, MMTextBoxState *, MMTextBoxRuntime *, const MMTextBoxRuntimeServices *);
 int mm_text_box_show(MMTextBoxState *, const MMTextBoxRuntimeServices *);
 int mm_text_box_hide(MMTextBoxState *, const MMTextBoxRuntimeServices *);
 int mm_text_box_attach_mouse(const MMTextBoxRuntimeServices *);

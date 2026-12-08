@@ -38375,3 +38375,41 @@ Retail opened all three saved caption movies and sought to their 36
 authored frames. Both SDL Studio builds and the rebuilt Marcus matched
 every retail image. The focused suites were `20261208T023743Z-56d9ef81`
 and `20261208T023824Z-3682d3d7`.
+
+## C89 caption undo view restoration (8 December 2026)
+
+Caption undo calls the live C89 caption runtime for seeks and show, then
+uses the active scene's C89 selection services. Clipboard paste uses the
+same selection binding. The standalone undo fixture verifies state and
+reselection order, an ordinary view creation failure during the initial
+seek, the ignored ordinary failure during the final seek, and the completed
+prefix at every negative status.
+
+SDL Studio reproduced the edit frame, caption lifetime, visibility, and
+selection when undoing and redoing a cut from another frame or another
+scene. These movies and the first-frame cut and paste workflow movies
+were byte-identical to their pre-change versions. The five native scene
+traces matched byte for byte. All six VMM samples reproduced their scene
+ranges and first-frame images. The Studio authoring, rig, and movie-only
+workflows also reproduced byte-identical movies.
+
+The 21 focused x64 checks, two sets of 11 x86 checks, and 30 C89 syntax
+checks passed. The changed C sources and fixture compiled in strict C89
+mode for Windows x86, Windows x64, and Linux x64. Marcus rebuilt and
+relaunched. Local evidence is in `tmp/c89-caption-undo`.
+
+The isolated x64 movie save/load check passed. Its movie-content,
+text-box-edit, and text-box-runtime traces matched the previous build
+byte for byte.
+
+Suite `20261208T024231Z-3fe5f3d6` completed all 48 runs. Compared with
+`20261208T023129Z-c095d3f1`, SDL Studio and Marcus each reproduced all
+251 seek images. Marcus reproduced eight frame and presentation sequences
+and both audible PCM captures after trimming edge silence. All 144 retail
+verdicts matched, retaining 45 different and 40 inconclusive component
+comparisons.
+
+Retail opened the cross-scene undo and paste movies and sought to all 25
+authored frames. Both SDL Studio builds and the rebuilt Marcus matched
+every retail image in suites `20261208T024845Z-af39ba9d` and
+`20261208T024918Z-e6f21a19`.

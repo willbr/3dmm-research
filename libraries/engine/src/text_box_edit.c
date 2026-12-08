@@ -2,6 +2,7 @@
 #include "mm/text_box_edit.h"
 #include "mm/movie_archive_edit.h"
 #include "mm/scene_owner.h"
+#include "mm/scene_selection.h"
 #include "mm/wide.h"
 #include <string.h>
 #define TRY(e) do { int status_ = (e); if (status_ < 0) return status_; } while (0)
@@ -193,13 +194,28 @@ int mm_text_box_change(void *text, int kind, MMU32 value, const MMTextBoxEditSer
     if (kind == MM_BOX_UNDO_TYPE) { q.value = value != 0; return CALL(MM_BOX_SET_TYPE); }
     q.word = value; q.flags = p->update; return CALL(MM_BOX_SET_BACKGROUND);
 }
+static int apply_show(void *context, MMTextBoxState *state, MMTextBoxRuntime *runtime,
+                      const MMTextBoxRuntimeServices *p)
+{
+    (void)context;
+    (void)runtime;
+    return mm_text_box_show(state, p);
+}
+int mm_text_box_show_for_edit(void *text, const MMTextBoxEditServices *p)
+{
+    MMTextBoxEditRequest q;
+    if (p->with_runtime)
+        return p->with_runtime(p->context, text, apply_show, NULL);
+    q.object = text;
+    return CALL(MM_BOX_SHOW);
+}
 int mm_text_box_show_edit(void *text, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
     void *undo;
     int result = record(text, MM_BOX_UNDO_HIDE, 0, &undo, p); TRY(result);
     if (!result) return 0;
-    q.object = text; result = CALL(MM_BOX_SHOW); TRY(result);
+    result = mm_text_box_show_for_edit(text, p); TRY(result);
     if (result) { q.object = text; TRY(CALL(MM_BOX_CLEAR_UNDO)); return 1; }
     return 0;
 }
@@ -229,6 +245,14 @@ int mm_text_box_hide_edit(void *text, const MMTextBoxEditServices *p)
     if (!result) return 0;
     TRY(mm_text_box_hide_for_edit(text, p));
     return 1;
+}
+int mm_text_box_select_for_edit(void *text, const MMTextBoxEditServices *p)
+{
+    MMTextBoxEditRequest q;
+    if (p->with_selection)
+        return p->with_selection(p->context, text, mm_scene_select_text);
+    q.object = text;
+    return CALL(MM_BOX_SELECT);
 }
 int mm_text_box_wrap_undo(void *edit, const MMTextBoxEditServices *p)
 {
@@ -438,7 +462,7 @@ int mm_text_box_clipboard_paste(const MMTextBoxClipboard *clipboard, const MMTex
     q.object = text; q.bounds = bounds;
     result = CALL(MM_BOX_SET_BOUNDS);
     if (result > 0) result = CALL(MM_BOX_ADD);
-    if (result > 0) result = CALL(MM_BOX_SELECT);
+    if (result > 0) result = mm_text_box_select_for_edit(text, p);
     if (result > 0)
         result = p->with_runtime ? p->with_runtime(p->context, text, mm_text_box_apply_attach_mouse, NULL)
                                  : CALL(MM_BOX_ATTACH_MOUSE);

@@ -62,6 +62,8 @@ typedef struct MMTextBoxEditRequest
     const MMTextCopySnapshot *stored;
     const void *font_name;
 } MMTextBoxEditRequest;
+struct MMSceneSelectionServices;
+typedef void (*MMTextBoxSelectionApply)(void *caption, const struct MMSceneSelectionServices *);
 typedef struct MMTextBoxEditServices
 {
     void *context;
@@ -104,8 +106,10 @@ typedef struct MMTextBoxEditServices
     MMU32 black, clear, update;
     /* Borrow the scene of a caption, or the current scene for undo when text is null. */
     const struct MMSceneOwner *(*scene_owner)(void *, void *text);
-    /* Guarded runtime scope supersedes the hide and attach-mouse edit operations. */
+    /* Guarded runtime scope supersedes show, hide, goto and attach-mouse operations. */
     int (*with_runtime)(void *, void *text, MMTextBoxRuntimeApply, void *);
+    /* Borrow the current scene's selection services for a synchronous operation. */
+    int (*with_selection)(void *, void *text, MMTextBoxSelectionApply);
 } MMTextBoxEditServices;
 typedef int (*MMTextBoxEditApply)(void *caption, const MMTextBoxEditServices *);
 typedef int (*MMTextBoxEditScope)(void *caption, MMTextBoxEditApply);
@@ -148,8 +152,10 @@ int mm_text_box_index(void *text, MMI32 *index, const MMTextBoxEditServices *);
 int mm_text_box_change(void *text, int kind, MMU32 value, const MMTextBoxEditServices *);
 int mm_text_box_show_edit(void *text, const MMTextBoxEditServices *);
 int mm_text_box_hide_edit(void *text, const MMTextBoxEditServices *);
-/* Apply the lifetime change without registering a second undo record. */
+/* Apply lifetime and selection changes without registering a second undo record. */
+int mm_text_box_show_for_edit(void *text, const MMTextBoxEditServices *);
 int mm_text_box_hide_for_edit(void *text, const MMTextBoxEditServices *);
+int mm_text_box_select_for_edit(void *text, const MMTextBoxEditServices *);
 int mm_text_box_add_edit_undo(void *text, void *record, const MMTextBoxEditServices *);
 int mm_text_box_clear_edit_undo(void *text, const MMTextBoxEditServices *);
 int mm_text_box_apply_selection(void *text, int kind, MMU32 value, const MMTextBoxEditServices *);

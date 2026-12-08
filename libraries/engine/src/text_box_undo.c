@@ -24,6 +24,15 @@ static int find_caption(MMI32 index, void **text, const MMTextBoxEditServices *p
     *text = q.object;
     return 1;
 }
+static int seek_caption(void *text, MMI32 frame, const MMTextBoxEditServices *p)
+{
+    MMTextBoxEditRequest q;
+    if (p->with_runtime)
+        return p->with_runtime(p->context, text, mm_text_box_apply_goto, &frame);
+    q.object = text;
+    q.value = frame;
+    return CALL(MM_BOX_GOTO);
+}
 int mm_text_box_undo_replay(MMTextBoxUndo *u, int undo, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
@@ -50,22 +59,23 @@ int mm_text_box_undo_replay(MMTextBoxUndo *u, int undo, const MMTextBoxEditServi
         TRY(CALL(MM_BOX_GET_BOUNDS)); oldBounds = q.bounds;
         q.bounds = u->bounds; TRY(CALL(MM_BOX_SET_BOUNDS));
         q.bounds = u->bounds; TRY(CALL(MM_BOX_POSITION_VIEW));
-        TRY(CALL(MM_BOX_SELECT)); u->bounds = oldBounds;
+        TRY(mm_text_box_select_for_edit(text, p)); u->bounds = oldBounds;
         TRY(CALL(MM_BOX_FLUSH)); return 1;
     case MM_BOX_UNDO_HIDE:
         state = p->state(p->context, text); first = state->first; end = state->end;
-        q.value = u->first; result = CALL(MM_BOX_GOTO); TRY(result);
+        result = seek_caption(text, u->first, p); TRY(result);
         if (!result) return failed(p);
-        result = CALL(MM_BOX_SHOW); TRY(result);
+        result = mm_text_box_show_for_edit(text, p); TRY(result);
         if (!result) return failed(p);
-        q.value = u->end; result = CALL(MM_BOX_GOTO); TRY(result);
+        result = seek_caption(text, u->end, p); TRY(result);
         if (!result) return failed(p);
         TRY(mm_text_box_hide_for_edit(text, p));
-        TRY(CALL(MM_BOX_UNDO_FRAME)); TRY(CALL(MM_BOX_GOTO)); /* ordinary false is ignored */
-        TRY(CALL(MM_BOX_SELECT)); u->first = first; u->end = end;
+        TRY(CALL(MM_BOX_UNDO_FRAME));
+        TRY(seek_caption(text, q.value, p)); /* ordinary false is ignored */
+        TRY(mm_text_box_select_for_edit(text, p)); u->first = first; u->end = end;
         TRY(CALL(MM_BOX_FLUSH)); return 1;
     case MM_BOX_UNDO_EDIT:
-        TRY(CALL(MM_BOX_SELECT)); TRY(CALL(MM_BOX_FLUSH));
+        TRY(mm_text_box_select_for_edit(text, p)); TRY(CALL(MM_BOX_FLUSH));
         q.object = u->edit; q.other = text; q.value = undo != 0;
         return CALL(MM_BOX_REPLAY_EDIT);
     default:
@@ -73,7 +83,7 @@ int mm_text_box_undo_replay(MMTextBoxUndo *u, int undo, const MMTextBoxEditServi
         q.word = u->color; q.flags = p->update; TRY(CALL(MM_BOX_SET_BACKGROUND)); u->color = color;
         break;
     }
-    TRY(CALL(MM_BOX_SELECT)); TRY(CALL(MM_BOX_FLUSH)); return 1;
+    TRY(mm_text_box_select_for_edit(text, p)); TRY(CALL(MM_BOX_FLUSH)); return 1;
 }
 int mm_text_box_undo_dispose(MMTextBoxUndo *u, const MMTextBoxEditServices *p)
 {

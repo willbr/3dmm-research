@@ -50,15 +50,10 @@ static void require_background(const MMSceneEventServices *s)
     if (!s->owner->background)
         s->diagnostic(s->context, MM_SCENE_EVENT_NO_BACKGROUND);
 }
-static int seek_caption(void *p, MMTextBoxState *state, MMTextBoxRuntime *box, const MMTextBoxRuntimeServices *runtime)
-{
-    (void)box;
-    return mm_text_box_goto(state, *(const MMI32 *)p, runtime);
-}
 int mm_scene_caption_seek(void *caption, MMI32 frame, const MMSceneEventServices *s)
 {
     if (s->with_caption)
-        return s->with_caption(caption, seek_caption, &frame) > 0;
+        return s->with_caption(caption, mm_text_box_apply_goto, &frame) > 0;
     return s->seek(s->context, 1, caption, frame);
 }
 static int caption_lifetime(void *p, MMTextBoxState *state, MMTextBoxRuntime *box,
