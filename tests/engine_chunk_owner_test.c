@@ -431,7 +431,7 @@ static MMChunkOwnerFileIO storage_io(StorageHost *host)
 {
     MMChunkOwnerFileIO io = {NULL, create_extra, file_stream, file_size, resize_file, copy_extent, write_file,
                              release_storage_file, file_is_temp, file_set_temp, storage_trace, storage_issue,
-                             file_is_writable, NULL};
+                             file_is_writable, NULL, NULL};
     io.context = host;
     return io;
 }

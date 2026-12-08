@@ -275,7 +275,7 @@ const MMBlockFileServices *mm_native_archive_file_blocks(void)
 }
 
 static const MMChunkOwnerFileIO private_files = {NULL, create_temporary, read_stream, size, resize, copy_extent,
-                                                 write_at, release, NULL, NULL, NULL, NULL, NULL, NULL};
+                                                 write_at, release, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
 
 static MMNativeArchiveFile *open_file(const void *path, int utf8, int mode, int *result)
 {

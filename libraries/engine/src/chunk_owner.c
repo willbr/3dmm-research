@@ -1,6 +1,6 @@
 /* Container ownership converted from Kauai chunk.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
-#include "mm/chunk_owner.h"
+#include "chunk_owner_file.h"
 #include "mm/file_ops.h"
 #include <stdlib.h>
 #include <string.h>
@@ -69,14 +69,58 @@ static void read_option_free_map(void *context)
     mm_chunk_owner_read_free_map(((ChunkFileOptions *)context)->storage);
 }
 
-static MMRegisteredFile *registered_file(const MMChunkOwnerStorage *storage, void *file)
+static MMRegisteredFile *registered_file(const MMChunkOwnerFileIO *io, void *file)
 {
-    return file && storage->io.registration ? storage->io.registration(file) : NULL;
+    return file && io->registration ? io->registration(file) : NULL;
+}
+
+MMReadStream mm_chunk_owner_file_stream(const MMChunkOwnerFileIO *io, void *file)
+{
+    if (io->read_stream)
+        return io->read_stream(file);
+    return mm_registered_file_stream(registered_file(io, file));
+}
+
+MMStorageWriter mm_chunk_owner_file_writer(const MMChunkOwnerFileIO *io, void *file)
+{
+    MMStorageWriter writer = {NULL, 0x7fffffffUL, NULL};
+    if (!io->write_at)
+        return mm_registered_file_writer(registered_file(io, file));
+    writer.context = file;
+    writer.write_at = io->write_at;
+    return writer;
+}
+
+static MMU32 archive_file_size(const MMChunkOwnerFileIO *io, void *file)
+{
+    const MMRegisteredFile *registered;
+    if (io->size)
+        return io->size(file);
+    registered = registered_file(io, file);
+    return registered ? mm_registered_file_size(registered) : 0xffffffffUL;
+}
+
+int mm_chunk_owner_file_resize(const MMChunkOwnerFileIO *io, void *file, MMU32 bytes)
+{
+    const MMRegisteredFile *registered;
+    if (io->resize)
+        return io->resize(file, bytes);
+    registered = registered_file(io, file);
+    return registered && mm_registered_file_resize(registered, bytes);
+}
+
+int mm_chunk_owner_file_copy(const MMChunkOwnerFileIO *io, void *source, MMU32 source_offset,
+                             void *destination, MMU32 destination_offset, MMU32 bytes)
+{
+    if (io->copy)
+        return io->copy(io->context, source, source_offset, destination, destination_offset, bytes);
+    return mm_registered_file_copy(registered_file(io, source), source_offset, registered_file(io, destination),
+                                   destination_offset, bytes, io->copy_allocator);
 }
 
 MMRegisteredFile *mm_chunk_owner_main_registration(const MMChunkOwnerStorage *storage)
 {
-    return registered_file(storage, storage->owner->files.main_file);
+    return registered_file(&storage->io, storage->owner->files.main_file);
 }
 
 int mm_chunk_owner_registered_options(MMChunkOwnerStorage *storage, const MMRegisteredFile *file,
@@ -150,7 +194,7 @@ int mm_chunk_owner_read_index(MMChunkOwnerStorage *storage, const MMStorageAlloc
     if (!files->main_file || files->invalid_main || files->index || files->main_map ||
         files->extra_file || files->extra_map)
         return MM_CHUNK_BAD_FILE;
-    stream = storage->io.read_stream(files->main_file);
+    stream = mm_chunk_owner_file_stream(&storage->io, files->main_file);
     policy.expanded_runtime = owner->expanded_runtime;
     policy.native_big_endian = *(const unsigned char *)&order == 0;
     policy.max_name_bytes = max_name_bytes;
@@ -188,7 +232,7 @@ int mm_chunk_owner_read_free_map(MMChunkOwnerStorage *storage)
     if (!files->free_map_unread)
         return MM_CHUNK_OK;
     existed = files->main_map != NULL;
-    stream = storage->io.read_stream(files->main_file);
+    stream = mm_chunk_owner_file_stream(&storage->io, files->main_file);
     status = mm_free_map_load(&files->main_map, &files->free_map_unread, &stream,
                               owner->map_offset, owner->map_bytes, storage->allocator);
     if (existed)
@@ -243,13 +287,13 @@ static int heap_ensure(void *context)
 static MMU32 heap_end(void *context)
 {
     const OwnerHeap *heap = context;
-    return heap->storage->io.size(heap->file);
+    return archive_file_size(&heap->storage->io, heap->file);
 }
 
 static int heap_resize(void *context, MMU32 bytes)
 {
     const OwnerHeap *heap = context;
-    return heap->storage->io.resize(heap->file, bytes);
+    return mm_chunk_owner_file_resize(&heap->storage->io, heap->file, bytes);
 }
 
 static MMChunkHeap owner_heap(OwnerHeap *heap, MMChunkOwnerStorage *storage, int extra)
@@ -330,8 +374,8 @@ static void owner_cache_place(void *context, MMU32 position, MMU32 offset)
 static int owner_copy(void *context, const MMChunkLocation *source, const MMChunkLocation *destination)
 {
     const MMChunkOwnerStorage *storage = context;
-    return storage->io.copy(storage->io.context, source->file, source->offset, destination->file,
-                            destination->offset, source->bytes);
+    return mm_chunk_owner_file_copy(&storage->io, source->file, source->offset, destination->file,
+                                    destination->offset, source->bytes);
 }
 
 static void owner_trace(void *context, int kind, const MMChunkEntry *entry)
@@ -626,7 +670,11 @@ static int archive_writable(void *context, void *file)
 {
     const MMChunkOwnerRead *reader = context;
     const MMChunkOwnerFileIO *io = &reader->storage->io;
-    return io->is_writable && io->is_writable(file);
+    const MMRegisteredFile *registered;
+    if (io->is_writable)
+        return io->is_writable(file);
+    registered = registered_file(io, file);
+    return registered && (registered->owner->flags & MM_FILE_WRITE) != 0;
 }
 
 static void retain_archive_file(void *context, void *file)
@@ -655,8 +703,8 @@ int mm_chunk_reader_reopen(MMChunkOwnerRead *reader)
     MMChunkOwner *owner;
     MMU32 map_offset, map_bytes;
     int status;
-    if (!reader || !reader->storage || !reader->storage->owner || !reader->storage->io.read_stream ||
-        !reader->storage->io.release ||
+    if (!reader || !reader->storage || !reader->storage->owner ||
+        (!reader->storage->io.read_stream && !reader->storage->io.registration) || !reader->storage->io.release ||
         !reader->payloads.files || !reader->payloads.files->retain)
         return MM_CHUNK_BAD_FILE;
     services.context = reader;
@@ -728,13 +776,13 @@ static void *save_temp(void *p)
 
 static int save_resize(void *p, void *file, MMU32 bytes)
 {
-    return ((const OwnerSave *)p)->storage->io.resize(file, bytes);
+    return mm_chunk_owner_file_resize(&((const OwnerSave *)p)->storage->io, file, bytes);
 }
 
 static int save_copy(void *p, void *source, MMU32 from, void *destination, MMU32 to, MMU32 bytes)
 {
     const MMChunkOwnerFileIO *io = &((const OwnerSave *)p)->storage->io;
-    return io->copy(io->context, source, from, destination, to, bytes);
+    return mm_chunk_owner_file_copy(io, source, from, destination, to, bytes);
 }
 
 static void save_release(void *p, void *file)
@@ -750,20 +798,32 @@ static void save_release_map(void *p, void *map)
 
 static int save_is_temp(void *p, void *file)
 {
-    return ((const OwnerSave *)p)->storage->io.is_temp(file);
+    const MMChunkOwnerFileIO *io = &((const OwnerSave *)p)->storage->io;
+    const MMRegisteredFile *registered;
+    if (io->is_temp)
+        return io->is_temp(file);
+    registered = registered_file(io, file);
+    return registered && (registered->owner->flags & MM_FILE_TEMP) != 0;
 }
 
 static void save_set_temp(void *p, void *file, int temporary)
 {
-    ((const OwnerSave *)p)->storage->io.set_temp(file, temporary);
+    const MMChunkOwnerFileIO *io = &((const OwnerSave *)p)->storage->io;
+    const MMRegisteredFile *registered;
+    if (io->set_temp)
+        io->set_temp(file, temporary);
+    else
+    {
+        registered = registered_file(io, file);
+        if (registered)
+            mm_registered_file_set_flags(registered, temporary ? MM_FILE_TEMP : 0, MM_FILE_TEMP);
+    }
 }
 
 static int write_directory(MMChunkOwnerStorage *storage, void *file, MMChunkFreeMap *map,
                            MMU32 end, MMU32 creator, int system)
 {
-    MMStorageWriter writer = {NULL, 0x7fffffffUL, NULL};
-    writer.context = file;
-    writer.write_at = storage->io.write_at;
+    const MMStorageWriter writer = mm_chunk_owner_file_writer(&storage->io, file);
     return mm_chunk_directory_write(owner_table(storage), map, end, creator, system, &writer, NULL);
 }
 
@@ -803,7 +863,7 @@ int mm_chunk_owner_save(MMChunkOwnerStorage *storage, const MMChunkOwnerSavePath
                                     save_release_map, save_is_temp, save_set_temp, save_directory,
                                     save_rename, save_swap, save_publish};
     int status;
-    if (!table || !io->write_at || (state.invalid_main ? !path : !state.main_file))
+    if (!table || (!io->write_at && !io->registration) || (state.invalid_main ? !path : !state.main_file))
         return MM_CHUNK_BAD_FILE;
     if (path && !state.invalid_main)
     {
@@ -813,8 +873,8 @@ int mm_chunk_owner_save(MMChunkOwnerStorage *storage, const MMChunkOwnerSavePath
             path = NULL;
     }
     if ((path || state.add_to_extra || state.extra_file) &&
-        (!paths || !paths->create_temp || (path ? !paths->rename : !paths->swap_names) ||
-         !io->resize || !io->copy || !io->release || !io->is_temp || !io->set_temp))
+        (!paths || !paths->create_temp || (path ? !paths->rename : !paths->swap_names) || !io->release ||
+         (!io->registration && (!io->resize || !io->copy || !io->is_temp || !io->set_temp))))
         return MM_CHUNK_BAD_FILE;
     save.storage = storage;
     save.paths = paths;
@@ -893,7 +953,7 @@ static void copy_unpin(void *p)
 static int copy_payload(void *p, void *source, MMU32 from, void *destination, MMU32 to, MMU32 bytes)
 {
     const MMChunkOwnerFileIO *io = &((const OwnerCopy *)p)->source->io;
-    return io->copy(io->context, source, from, destination, to, bytes);
+    return mm_chunk_owner_file_copy(io, source, from, destination, to, bytes);
 }
 
 static int copy_row(void *p, MMU32 position, const MMChunkEntry *entry)
@@ -936,7 +996,8 @@ int mm_chunk_owner_save_copy(MMChunkOwnerStorage *source, MMChunkOwnerStorage *d
     if (!table || !target || table == target || target->count || table->fixed_bytes != target->fixed_bytes ||
         !to->main_file || to->main_file == from->main_file || to->main_file == from->extra_file ||
         to->main_end != MM_CHUNK_PREFIX_BYTES || to->invalid_main || to->extra_file || to->main_map ||
-        to->free_map_unread || destination->owner->add_to_extra || !source->io.copy || !destination->io.write_at)
+        to->free_map_unread || destination->owner->add_to_extra ||
+        (!source->io.copy && !source->io.registration) || (!destination->io.write_at && !destination->io.registration))
         return MM_CHUNK_BAD_FILE;
     copy.source = source;
     copy.destination = destination;
@@ -956,14 +1017,14 @@ int mm_chunk_owner_save_copy(MMChunkOwnerStorage *source, MMChunkOwnerStorage *d
 MMI32 mm_chunk_owner_error(const MMChunkOwnerStorage *storage)
 {
     const MMRegisteredFile *main = mm_chunk_owner_main_registration(storage);
-    const MMRegisteredFile *extra = registered_file(storage, storage->owner->files.extra_file);
+    const MMRegisteredFile *extra = registered_file(&storage->io, storage->owner->files.extra_file);
     const MMI32 level = main ? main->owner->error : MM_FILE_ERROR_NONE;
     return extra && extra->owner->error > level ? extra->owner->error : level;
 }
 void mm_chunk_owner_reset_error(const MMChunkOwnerStorage *storage, MMI32 level)
 {
     const MMRegisteredFile *main = mm_chunk_owner_main_registration(storage);
-    const MMRegisteredFile *extra = registered_file(storage, storage->owner->files.extra_file);
+    const MMRegisteredFile *extra = registered_file(&storage->io, storage->owner->files.extra_file);
     if (main && main->owner->error > level)
         main->owner->error = level;
     if (extra && extra->owner->error > level)

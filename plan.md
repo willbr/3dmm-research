@@ -4552,10 +4552,15 @@ open existing working movies. The source loader uses the same working
 cache configuration when it selects a live archive. Multiple cache
 references share the live archive while retaining their own budgets.
 
-Next, bind the working archive's streams, resize, and payload copying
-directly to the C89 registered file owner. Reuse the registered file
-operations with native file open, allocation and diagnostics supplied
-by the host.
+Studio's working archives and ChunkyFile now use the C89 registered
+file owner for streams, physical length, resize, directory writes and
+stored payload copies. Reopen and save use the same registration for
+write permissions and temporary flags. Copies use the shared block
+transfer with the host's existing scratch allocator.
+
+Next, bind live payload blocks to the registered file owner for
+positional reads, writes, and retained file references. Reuse those
+services for resource caches and archive payloads.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -62,7 +62,10 @@ extern "C"
         void (*trace)(void *, int kind, const MMChunkEntry *); /* Optional. */
         void (*issue)(void *, int kind); /* Optional storage or edit diagnostic. */
         int (*is_writable)(void *file); /* Optional physical write state for reload. */
-        struct MMRegisteredFile *(*registration)(void *file); /* For registered saves and file state. */
+        /* Supplies physical operations and flags when their callbacks are
+         * absent. The same mapping accepts both files in a copy. */
+        struct MMRegisteredFile *(*registration)(void *file);
+        const MMStorageAllocator *copy_allocator; /* Scratch for registered copies. */
     } MMChunkOwnerFileIO;
     typedef struct MMChunkOwnerStorage
     {
@@ -79,8 +82,8 @@ extern "C"
                                           MMU32 flags, MMU32 mask);
     /* Bind once at a stable address to an initialized owner. Editing and
      * payload lookup require a live table.
-     * write_at is required for saves. Relocating saves also require release and
-     * both temporary flag operations. trace and issue are optional. Other
+     * Saves require a writer. Relocating saves also require release and
+     * access to temporary flags. trace and issue are optional. Other
      * services are required for storage operations. No callback may re-enter
      * or modify the owner. The binding follows file and table replacements. */
     void mm_chunk_owner_bind_storage(MMChunkOwnerStorage *, MMChunkOwner *,

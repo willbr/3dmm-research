@@ -1,4 +1,5 @@
 #include "mm/private_archive_cache.h"
+#include "chunk_owner_file.h"
 #include "mm/chunk_table.h"
 #include "mm/chunk_copy.h"
 #include "mm/chunk_forest.h"
@@ -137,7 +138,8 @@ static MMPrivateArchive *allocate_archive(void *file, const MMChunkOwnerFileIO *
     MMChunkPayloadServices payloads = {0};
     if (!file || !io || !io->release)
         return NULL;
-    if (!profile || (profile->unit != 1 && profile->unit != 2) || !profile->convert || !io->read_stream || !blocks)
+    if (!profile || (profile->unit != 1 && profile->unit != 2) || !profile->convert ||
+        (!io->read_stream && !io->registration) || !blocks)
     {
         io->release(file);
         return NULL;
@@ -197,13 +199,15 @@ MMPrivateArchive *mm_private_archive_open(void *file, int mode, const MMChunkOwn
     if (!archive)
         return NULL;
     if ((mode < MM_PRIVATE_ARCHIVE_READ || mode > MM_PRIVATE_ARCHIVE_WORKING) ||
-        (mode != MM_PRIVATE_ARCHIVE_READ && (!io->resize || !io->write_at || !io->size || !io->create_extra)))
+        (mode != MM_PRIVATE_ARCHIVE_READ &&
+         ((!io->registration && (!io->resize || !io->write_at || !io->size)) || !io->create_extra)))
         goto fail;
     reader = mm_private_archive_reader(archive);
     archive->writable = mode != MM_PRIVATE_ARCHIVE_READ;
     if (mode == MM_PRIVATE_ARCHIVE_CREATE)
     {
-        if (mm_chunk_reader_create_index(reader) != MM_CHUNK_OK || !io->resize(file, MM_CHUNK_PREFIX_BYTES))
+        if (mm_chunk_reader_create_index(reader) != MM_CHUNK_OK ||
+            !mm_chunk_owner_file_resize(io, file, MM_CHUNK_PREFIX_BYTES))
             goto fail;
         reader->storage->owner->files.main_end = MM_CHUNK_PREFIX_BYTES;
     }
@@ -237,7 +241,7 @@ MMPrivateArchive *mm_private_archive_open_forest(const MMBlockFile *extent, cons
         return NULL;
     reader = mm_private_archive_reader(archive);
     storage = reader->storage;
-    stream = io->read_stream(extent->file);
+    stream = mm_chunk_owner_file_stream(io, extent->file);
     if (mm_chunk_reader_create_index(reader) == MM_CHUNK_OK)
     {
         storage->owner->files.invalid_main = 1;

@@ -1,4 +1,5 @@
 #include "kauai_core.h"
+#include "handle_services.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -67,6 +68,34 @@ static void Name(PFileObject file, unsigned id)
 {
     Filename name; file->GetFni(&name); Check(NameId(&name) == id); Word(id);
 }
+
+static void RegisteredFileIO()
+{
+    auto *source = FileObject::PfilCreateTemp();
+    auto *destination = FileObject::PfilCreateTemp();
+    Check(source && destination);
+    auto *sourceRecord = FileObject::CoreFileRegistration(source);
+    auto *destinationRecord = FileObject::CoreFileRegistration(destination);
+    const auto output = mm_registered_file_writer(sourceRecord);
+    char bytes[4];
+    Check(output.write_at(output.context, 1, "ABCDEF", 6));
+    const auto input = mm_registered_file_stream(sourceRecord);
+    Check(input.length == 7 && mm_registered_file_resize(destinationRecord, 10));
+    Check(mm_registered_file_copy(sourceRecord, 2, destinationRecord, 4, sizeof(bytes), KauaiCopyAllocator()));
+    const auto copied = mm_registered_file_stream(destinationRecord);
+    Check(copied.length == 10 && mm_read_exact(&copied, 4, bytes, sizeof(bytes)) && !std::memcmp(bytes, "BCDE", 4));
+    Check(!mm_registered_file_copy(sourceRecord, 2, destinationRecord, 0x7ffffffeUL, 2, KauaiCopyAllocator()));
+    Check(!output.write_at(output.context, 0x7fffffffUL, bytes, sizeof(bytes)));
+    Check(!mm_registered_file_resize(destinationRecord, 0x80000000UL));
+    Check(mm_registered_file_size(destinationRecord) == 10 && destination->ElError() == 0);
+    Check(mm_registered_file_resize(sourceRecord, 5) && input.length == 7);
+    Check(mm_registered_file_copy(sourceRecord, 1, sourceRecord, 0, sizeof(bytes), KauaiCopyAllocator()));
+    Check(mm_registered_file_size(sourceRecord) == 5 &&
+          mm_read_exact(&input, 0, bytes, sizeof(bytes)) && !std::memcmp(bytes, "ABCD", 4));
+    destination->Release();
+    source->Release();
+}
+
 int main()
 {
     const auto snapshot = std::getenv("MM_FILE_OPS_SNAPSHOT");
@@ -116,6 +145,7 @@ int main()
         Check(!vdmglob.dmaglBase.cactFail); Registry();
     }
 #endif
+    RegisteredFileIO();
     observe = false; Word(errors.Cerc()); for (LegacyLong i = 0; i < errors.Cerc(); ++i) Word(errors.ErcGet(i));
     vpers = previous; if (trace) Check(!std::fclose(trace));
     std::printf("File operations runtime fingerprint: %08X\n", hash);

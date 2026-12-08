@@ -175,15 +175,6 @@ void ChunkReadFixed(PChunkTable table, LegacyLong i, void *out)
 { std::memcpy(out, ChunkFixed(table, i), table->fixed_bytes); }
 }
 
-namespace
-{
-int CopyFileExtent(void *, void *source, MMU32 sourceOffset, void *destination, MMU32 offset, MMU32 bytes)
-{
-    FileLocation from = {static_cast<PFileObject>(source), static_cast<FilePosition>(sourceOffset), static_cast<LegacyLong>(bytes)};
-    FileLocation to = {static_cast<PFileObject>(destination), static_cast<FilePosition>(offset), static_cast<LegacyLong>(bytes)};
-    return from.FCopy(&to);
-}
-}
 MMChunkAccess ChunkyFile::_ChunkAccess()
 {
     return mm_chunk_table_access(_Index());
@@ -237,42 +228,32 @@ MMChunkContext workingArchives;
 
 MMChunkOwnerFileIO ChunkOwnerFileIO()
 {
-    return {
-        nullptr,
-        [](void *) -> void * { return FileObject::PfilCreateTemp(); },
-        [](void *file) { return static_cast<PFileObject>(file)->ReadStream(); },
-        [](void *file) -> MMU32 { return static_cast<PFileObject>(file)->FpMac(); },
-        [](void *file, MMU32 bytes) -> int { return static_cast<PFileObject>(file)->FSetFpMac(bytes); },
-        CopyFileExtent,
-        [](void *file, MMU32 offset, const void *bytes, size_t count) -> int {
-            return static_cast<PFileObject>(file)->FWriteRgb(const_cast<void *>(bytes), count, offset);
-        },
-        [](void *file) { static_cast<PFileObject>(file)->Release(); },
-        [](void *file) -> int { return static_cast<PFileObject>(file)->FTemp(); },
-        [](void *file, int temporary) { static_cast<PFileObject>(file)->SetTemp(temporary != 0); },
-        nullptr,
-        [](void *, int kind) {
-            if (kind == MM_EDIT_LOW_MEMORY)
-                Warn("memory failure in ChunkyFile::Delete - adjusting ref counts");
-            else if (kind == MM_EDIT_CYCLE_RISK)
-                Warn("Performing this adoption may cause a cycle");
-            else if (kind == MM_EDIT_INDEX_OPERATION)
-                Bug("invalid chunk table mutation");
-            else if (kind == MM_CHUNK_OWNER_FREE_RANGE)
-                Bug("bad free range");
-            else if (kind == MM_CHUNK_OWNER_MAP_PRESENT)
-                Bug("free map already exists");
-            else if (kind == MM_CHUNK_OWNER_EXTENT_LIMIT)
-                Bug("Requested FileLocation too big");
-            else if (kind == MM_CHUNK_OWNER_MAP_UNREAD)
-                Assert(false, "free map not read yet");
-            else if (kind == MM_CHUNK_OWNER_TABLE_DISPOSAL)
-                Bug("invalid chunk table disposal");
-            else
-                Bug("invalid chunk deletion reference");
-        },
-        [](void *file) -> int { return (static_cast<PFileObject>(file)->GrffilCur() & ffilWriteEnable) != 0; },
-        FileObject::CoreFileRegistration};
+    MMChunkOwnerFileIO io = {};
+    io.create_extra = [](void *) -> void * { return FileObject::PfilCreateTemp(); };
+    io.release = [](void *file) { static_cast<PFileObject>(file)->Release(); };
+    io.issue = [](void *, int kind) {
+        if (kind == MM_EDIT_LOW_MEMORY)
+            Warn("memory failure in ChunkyFile::Delete - adjusting ref counts");
+        else if (kind == MM_EDIT_CYCLE_RISK)
+            Warn("Performing this adoption may cause a cycle");
+        else if (kind == MM_EDIT_INDEX_OPERATION)
+            Bug("invalid chunk table mutation");
+        else if (kind == MM_CHUNK_OWNER_FREE_RANGE)
+            Bug("bad free range");
+        else if (kind == MM_CHUNK_OWNER_MAP_PRESENT)
+            Bug("free map already exists");
+        else if (kind == MM_CHUNK_OWNER_EXTENT_LIMIT)
+            Bug("Requested FileLocation too big");
+        else if (kind == MM_CHUNK_OWNER_MAP_UNREAD)
+            Assert(false, "free map not read yet");
+        else if (kind == MM_CHUNK_OWNER_TABLE_DISPOSAL)
+            Bug("invalid chunk table disposal");
+        else
+            Bug("invalid chunk deletion reference");
+    };
+    io.registration = FileObject::CoreFileRegistration;
+    io.copy_allocator = KauaiCopyAllocator();
+    return io;
 }
 }
 

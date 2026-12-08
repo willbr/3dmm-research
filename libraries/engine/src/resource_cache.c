@@ -646,7 +646,8 @@ void mm_resource_cache_reopen(MMResourceCache *cache)
         return;
     if (cache->reader)
     {
-        if (cache->reader->storage->io.is_writable && mm_chunk_reader_reopen(cache->reader) == MM_CHUNK_OK &&
+        const MMChunkOwnerFileIO *io = &cache->reader->storage->io;
+        if ((io->is_writable || io->registration) && mm_chunk_reader_reopen(cache->reader) == MM_CHUNK_OK &&
             cache->services.live_reloaded)
             cache->services.live_reloaded(cache->file);
     }

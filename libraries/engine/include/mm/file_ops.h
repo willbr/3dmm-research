@@ -4,6 +4,7 @@
 #ifndef MM_ENGINE_FILE_OPS_H
 #define MM_ENGINE_FILE_OPS_H
 #include "file_owner.h"
+#include "collection_storage.h"
 #include "linked_list.h"
 #include "reference.h"
 #ifdef __cplusplus
@@ -104,6 +105,15 @@ MMRegisteredFile *mm_file_ops_acquire(const MMFileOpsHost *, void *name);
 void mm_file_ops_release(const MMFileOpsHost *, MMRegisteredFile *);
 void mm_file_ops_copy_name(const MMFileOpsHost *, const MMRegisteredFile *, void *output);
 void mm_registered_file_flush(const MMRegisteredFile *);
+MMU32 mm_registered_file_size(const MMRegisteredFile *);
+int mm_registered_file_resize(const MMRegisteredFile *, MMU32 bytes);
+/* Streams borrow the registration. The reader captures its physical length;
+ * the writer can extend the file within the signed file offset range. */
+MMReadStream mm_registered_file_stream(MMRegisteredFile *);
+MMStorageWriter mm_registered_file_writer(MMRegisteredFile *);
+int mm_registered_file_copy(MMRegisteredFile *source, MMU32 source_offset,
+                            MMRegisteredFile *destination, MMU32 destination_offset, MMU32 bytes,
+                            const MMStorageAllocator *);
 MMRegisteredFile *mm_file_ops_open(const MMFileOpsHost *, void *name, MMU32 flags);
 MMRegisteredFile *mm_file_ops_create(const MMFileOpsHost *, void *name, MMU32 flags);
 /* Choose an unused name in the basis directory or the default temp directory. */

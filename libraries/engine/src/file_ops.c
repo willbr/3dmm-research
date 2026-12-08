@@ -2,6 +2,7 @@
  * file.cpp/file_native.cpp. Copyright (c) Microsoft Corporation.
  * Licensed under the MIT License. */
 #include "mm/file_ops.h"
+#include "mm/block_io.h"
 #include <stddef.h>
 
 static void enter_registry(const MMFileRegistry *registry)
@@ -154,6 +155,71 @@ void mm_registered_file_flush(const MMRegisteredFile *file)
 {
     const MMFileOwnerHost host = file_host(file);
     mm_file_owner_flush(file->owner, &host);
+}
+MMU32 mm_registered_file_size(const MMRegisteredFile *file)
+{
+    const MMFileOwnerHost host = file_host(file);
+    return mm_file_owner_size(file->owner, &host);
+}
+int mm_registered_file_resize(const MMRegisteredFile *file, MMU32 bytes)
+{
+    const MMFileOwnerHost host = file_host(file);
+    return bytes <= 0x7fffffffUL && mm_file_owner_resize(file->owner, &host, (MMI32)bytes);
+}
+static int registered_read_at(void *context, MMU32 offset, void *bytes, size_t count)
+{
+    const MMRegisteredFile *file = context;
+    const MMFileOwnerHost host = file_host(file);
+    return count <= 0x7fffffffUL && mm_range_contains(0x7fffffffUL, offset, (MMU32)count) &&
+           mm_file_owner_read(file->owner, &host, bytes, (MMI32)count, (MMI32)offset);
+}
+static int registered_write_at(void *context, MMU32 offset, const void *bytes, size_t count)
+{
+    const MMRegisteredFile *file = context;
+    const MMFileOwnerHost host = file_host(file);
+    return count <= 0x7fffffffUL && mm_range_contains(0x7fffffffUL, offset, (MMU32)count) &&
+           mm_file_owner_write(file->owner, &host, bytes, (MMI32)count, (MMI32)offset);
+}
+MMReadStream mm_registered_file_stream(MMRegisteredFile *file)
+{
+    MMReadStream stream = {NULL, 0, NULL};
+    if (file)
+    {
+        stream.context = file;
+        stream.length = mm_registered_file_size(file);
+        stream.read_at = registered_read_at;
+    }
+    return stream;
+}
+MMStorageWriter mm_registered_file_writer(MMRegisteredFile *file)
+{
+    MMStorageWriter writer = {NULL, 0x7fffffffUL, NULL};
+    if (file)
+    {
+        writer.context = file;
+        writer.write_at = registered_write_at;
+    }
+    return writer;
+}
+int mm_registered_file_copy(MMRegisteredFile *source, MMU32 source_offset,
+                            MMRegisteredFile *destination, MMU32 destination_offset, MMU32 bytes,
+                            const MMStorageAllocator *allocator)
+{
+    MMBlockIO input = {0}, output = {0};
+    if (!source || !destination || !mm_range_contains(0x7fffffffUL, source_offset, bytes) ||
+        !mm_range_contains(0x7fffffffUL, destination_offset, bytes))
+        return 0;
+    input.view.kind = MM_BLOCK_FILE;
+    input.view.start = source_offset;
+    input.view.length = bytes;
+    input.context = source;
+    input.read_file = registered_read_at;
+    output.view.kind = MM_BLOCK_FILE;
+    output.view.start = destination_offset;
+    output.view.length = bytes;
+    output.context = destination;
+    output.write_file = registered_write_at;
+    return mm_block_copy(&input, &output, 1, allocator) == MM_DATA_OK;
 }
 MMRegisteredFile *mm_file_ops_open(const MMFileOpsHost *h, void *name, MMU32 flags)
 {

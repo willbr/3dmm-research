@@ -1,7 +1,7 @@
 /* Embedded forests converted from Kauai chunk.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/chunk_forest.h"
-#include "mm/chunk_owner.h"
+#include "chunk_owner_file.h"
 #include <string.h>
 #define FOREST_LIMIT 0x7fffffffUL
 static MMU32 get_word(const unsigned char *p, unsigned width, int big)
@@ -241,6 +241,7 @@ typedef struct ForestArchiveExport
 {
     MMChunkOwnerStorage *storage;
     void *destination;
+    MMStorageWriter writer;
 } ForestArchiveExport;
 
 static int export_chunk(void *context, MMU32 type, MMU32 number, MMChunkEntry *entry)
@@ -255,7 +256,7 @@ static int export_chunk(void *context, MMU32 type, MMU32 number, MMChunkEntry *e
 static int export_descriptor(void *context, MMU32 offset, const void *bytes, size_t count)
 {
     const ForestArchiveExport *archive = context;
-    return archive->storage->io.write_at(archive->destination, offset, bytes, count);
+    return archive->writer.write_at(archive->writer.context, offset, bytes, count);
 }
 
 static int export_payload(void *context, MMU32 type, MMU32 number, MMU32 offset, MMU32 bytes)
@@ -265,7 +266,7 @@ static int export_payload(void *context, MMU32 type, MMU32 number, MMU32 offset,
     MMBlockFile extent;
     int packed;
     return mm_chunk_owner_locate(archive->storage, type, number, &extent, &packed) && extent.length == bytes &&
-           io->copy(io->context, extent.file, extent.offset, archive->destination, offset, bytes);
+           mm_chunk_owner_file_copy(io, extent.file, extent.offset, archive->destination, offset, bytes);
 }
 
 int mm_chunk_reader_export_forest(const MMChunkOwnerRead *reader, void *destination, MMU32 type,
@@ -285,7 +286,9 @@ int mm_chunk_reader_export_forest(const MMChunkOwnerRead *reader, void *destinat
     output.system = reader->write.system;
     if (destination)
     {
-        if (!archive.storage->io.write_at || !archive.storage->io.copy)
+        const MMChunkOwnerFileIO *io = &archive.storage->io;
+        archive.writer = mm_chunk_owner_file_writer(io, destination);
+        if (!archive.writer.write_at || (!io->copy && !io->registration))
             return MM_CHUNK_BAD_FILE;
         output.write = export_descriptor;
         output.copy = export_payload;

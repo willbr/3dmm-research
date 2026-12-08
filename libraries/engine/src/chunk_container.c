@@ -3,7 +3,7 @@
 #include "mm/chunk_container.h"
 #include "mm/chunk_context.h"
 #include "mm/chunk_forest.h"
-#include "mm/chunk_owner.h"
+#include "chunk_owner_file.h"
 #include "mm/file_ops.h"
 #include <string.h>
 void *mm_chunk_construct_forest(const MMForestConstruction *s, void *source, MMU32 offset,
@@ -28,7 +28,8 @@ void *mm_chunk_construct_forest(const MMForestConstruction *s, void *source, MMU
     if (copy)
     {
         owner->files.main_file = storage->io.create_extra(storage->io.context);
-        if (!owner->files.main_file || !storage->io.resize(owner->files.main_file, MM_CHUNK_PREFIX_BYTES))
+        if (!owner->files.main_file ||
+            !mm_chunk_owner_file_resize(&storage->io, owner->files.main_file, MM_CHUNK_PREFIX_BYTES))
             goto fail;
         owner->files.main_end = MM_CHUNK_PREFIX_BYTES;
     }
@@ -41,7 +42,7 @@ void *mm_chunk_construct_forest(const MMForestConstruction *s, void *source, MMU
         owner->files.invalid_main = 1;
         owner->add_to_extra = 1;
     }
-    stream = storage->io.read_stream(source);
+    stream = mm_chunk_owner_file_stream(&storage->io, source);
     if (mm_chunk_reader_import_forest(reader, &stream, source, offset, bytes, copy) != MM_CHUNK_OK)
         goto fail;
     if (s->finish)
@@ -122,7 +123,7 @@ void *mm_chunk_construct(const MMChunkConstruction *services, void *name, MMU32 
     storage->owner->files.main_file = file->object;
     if (create)
     {
-        if (!storage->io.resize(file->object, MM_CHUNK_PREFIX_BYTES))
+        if (!mm_chunk_owner_file_resize(&storage->io, file->object, MM_CHUNK_PREFIX_BYTES))
             goto fail;
         storage->owner->files.main_end = MM_CHUNK_PREFIX_BYTES;
     }
