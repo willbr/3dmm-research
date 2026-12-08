@@ -41,7 +41,7 @@ typedef struct MMResourceCopyServices
     MMChunkTitleIO titles;
     MMChunkLegacyName legacy_name;
     unsigned text_unit;
-    int (*stored_writable)(void *backing); /* Optional current write state. */
+    int require_stored_read_only; /* The backing provider must confirm read-only access. */
 } MMResourceCopyServices;
 
 /* Scratch for a cache whose backing may be live or immutable. */

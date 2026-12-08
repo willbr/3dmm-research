@@ -130,18 +130,16 @@ void BaseCacheableObject::MarkMem(void)
 #endif
 namespace
 {
-const MMResourceCopyServices *ResourceCopyProfile(bool kauaiBacking)
+const MMResourceCopyServices *ResourceCopyProfile(bool requireReadOnly)
 {
     static const MMResourceCopyServices ordinary = {
-        KauaiCopyAllocator(), KauaiChunkOwnerTitleIO(), KauaiEncodeLegacyChunkName, sizeof(achar), nullptr};
-    static const auto kauai = [] {
+        KauaiCopyAllocator(), KauaiChunkOwnerTitleIO(), KauaiEncodeLegacyChunkName, sizeof(achar), 0};
+    static const auto readOnly = [] {
         auto profile = ordinary;
-        profile.stored_writable = [](void *file) -> int {
-            return (static_cast<PFileObject>(file)->GrffilCur() & ffilWriteEnable) != 0;
-        };
+        profile.require_stored_read_only = 1;
         return profile;
     }();
-    return kauaiBacking ? &kauai : &ordinary;
+    return requireReadOnly ? &readOnly : &ordinary;
 }
 
 const MMResourceTypedHost *TypedCacheHost()
@@ -153,10 +151,7 @@ const MMResourceTypedHost *TypedCacheHost()
             MarkPv(cache->owner);
             MarkPv(cache->storage.buffers[0].data);
             if (cache->wire_index)
-            {
-                if (cache->services.block_files == KauaiBlockFileServices())
-                    MarkMemObj(static_cast<PFileObject>(cache->wire_file));
-            }
+                KauaiMarkBlockFile(cache->services.block_files, cache->wire_file);
             else if (cache->services.mark_source)
                 cache->services.mark_source(cache);
             for (MMU32 i = cache->count; i-- > 0;)
@@ -320,10 +315,16 @@ MMResourceServices ChunkyResourceFile::_Services()
                 String path;
                 char name[kcchMaxStz];
                 auto cache = static_cast<PChunkyResourceFile>(c);
-                if (cache->_legacyWireFile)
-                    cache->_legacyWireFile->GetStnPath(&path);
-                else if (cache->_cache.wire_index)
-                    path = cache->_wirePath;
+                if (cache->_cache.wire_index)
+                {
+                    if (cache->_wirePathProvided)
+                        path = cache->_wirePath;
+                    else
+                    {
+                        KauaiCopyBlockFilename(cache->_cache.services.block_files, cache->_cache.wire_file, file);
+                        file.GetStnPath(&path);
+                    }
+                }
                 else if (cache->_privateArchive)
                 {
                     const auto reader = cache->ReadOwner();
@@ -393,7 +394,8 @@ PChunkyResourceFile ChunkyResourceFile::PcrfOpenWorking(PFilename name, bool cre
 PChunkyResourceFile ChunkyResourceFile::PcrfNewIndex(const MMChunkIndex *index, PFileObject backing, LegacyLong budget)
 {
     AssertPo(backing, 0);
-    return _PcrfNew({nullptr, index, backing, nullptr}, budget);
+    return _PcrfNew({nullptr, index, FileObject::CoreFileRegistration(backing), nullptr}, budget,
+                    KauaiWorkingFileServices());
 }
 PChunkyResourceFile ChunkyResourceFile::PcrfNewIndex(const MMChunkIndex *index, void *backing,
                                                     const MMBlockFileServices &files, String &path, LegacyLong budget)
@@ -415,17 +417,14 @@ PChunkyResourceFile ChunkyResourceFile::_PcrfNew(const MMResourceSource &source,
     cache->_privateArchive = archive;
     auto services = cache->_Services();
     if (files)
-    {
         services.block_files = files;
-        cache->_wirePath = *path;
-    }
-    else if (source.index)
+    if (path)
     {
-        services.block_files = KauaiBlockFileServices();
-        cache->_legacyWireFile = static_cast<PFileObject>(source.backing);
+        cache->_wirePath = *path;
+        cache->_wirePathProvided = true;
     }
     if (source.index)
-        services.copy = ResourceCopyProfile(services.block_files == KauaiBlockFileServices());
+        services.copy = ResourceCopyProfile(!path || files == KauaiBlockFileServices());
     int diagnostic = 0;
     Debug(diagnostic = 1;)
     if (mm_resource_cache_init(&cache->_cache, cache, &cache->_references, &source, budget, &services,
@@ -520,8 +519,9 @@ PChunkyResourceFile ChunkyResourceFile::PcrfNewSibling(LegacyLong budget)
     AssertThis(0);
     if (_privateArchive)
         return PcrfNewPrivate(_privateArchive, budget);
-    if (_cache.wire_index && !_legacyWireFile)
-        return PcrfNewIndex(_cache.wire_index, _cache.wire_file, *_cache.services.block_files, _wirePath, budget);
+    if (_cache.wire_index)
+        return _PcrfNew(mm_resource_cache_source(&_cache), budget, _cache.services.block_files,
+                        _wirePathProvided ? &_wirePath : nullptr);
     return _PcrfNew(mm_resource_cache_source(&_cache), budget);
 }
 #ifdef DEBUG
@@ -532,7 +532,6 @@ void ChunkyResourceFile::AssertValid(LegacyUlong flags)
     {
         Assert(!Pcfl(), "wire cache with a live graph");
         Assert(_cache.wire_file, "missing wire cache backing");
-        AssertNilOrPo(_legacyWireFile, 0);
     }
     else if (_privateArchive)
         Assert(_cache.file == _privateArchive, "private cache backing differs");
@@ -556,8 +555,8 @@ void ChunkyResourceFile::MarkMem(void)
         KauaiMarkBlockFile(reader->payloads.files, files.main_file);
         KauaiMarkBlockFile(reader->payloads.files, files.extra_file);
     }
-    if (_legacyWireFile)
-        MarkMemObj(_legacyWireFile);
+    if (_cache.wire_index)
+        KauaiMarkBlockFile(_cache.services.block_files, _cache.wire_file);
     MMResourceEntry row;
     for (MMU32 i = _cache.count; i-- > 0;)
     {

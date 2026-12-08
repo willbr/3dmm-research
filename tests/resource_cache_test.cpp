@@ -371,12 +371,16 @@ static int WireSourceCase(bool native)
         MMChunkIndex *index;
         CHECK(mm_chunk_index_open(&stream, &policy, &index) == MM_CHUNK_OK);
         cache = ChunkyResourceFile::PcrfNewIndex(index, backing, 1024);
+        CHECK(cache && cache->CoreCache()->wire_file == FileObject::CoreFileRegistration(backing) &&
+              cache->CoreCache()->services.block_files == KauaiWorkingFileServices());
         mm_chunk_index_close(index);
         ReleasePpo(&backing);
     }
     CHECK(cache && !cache->Pcfl() && !ChunkyFile::PcflFromFni(&path));
     auto sibling = cache->PcrfNewSibling(1024);
-    CHECK(sibling && !sibling->Pcfl());
+    CHECK(sibling && !sibling->Pcfl() && sibling->CoreCache()->wire_index == cache->CoreCache()->wire_index &&
+          sibling->CoreCache()->wire_file == cache->CoreCache()->wire_file &&
+          sibling->CoreCache()->services.block_files == cache->CoreCache()->services.block_files);
     ReleasePpo(&cache);
     cache = sibling;
     CHECK(cache->FGetName(type, root, &name) && name.FEqual(&authored));
@@ -456,9 +460,14 @@ static int WireSourceCase(bool native)
 
     if (!native)
     {
-        auto backing = static_cast<PFileObject>(core->wire_file);
-        CHECK(backing->FSetGrffil(ffilWriteEnable, ffilWriteEnable));
-        CHECK(!mm_resource_cache_copy_source(cache->CoreCache(), &sourceBinding).identity);
+        auto backing = FileObject::ExistingAdapter(static_cast<MMRegisteredFile *>(core->wire_file));
+        CHECK(backing && backing->FSetGrffil(ffilWriteEnable, ffilWriteEnable));
+        CHECK(!mm_resource_cache_copy_source(core, &sourceBinding).identity);
+        Filename renamed, current;
+        CHECK(renamed.FGetTemp() && KauaiSetBlockFilename(core->services.block_files, core->wire_file, renamed));
+        KauaiCopyBlockFilename(core->services.block_files, core->wire_file, current);
+        CHECK(current.FEqual(&renamed));
+        path = renamed;
     }
     ReleasePpo(&cache);
     CHECK(mm_block_read(&originalIO, 0, decoded.data(), packedBytes, 1) == MM_DATA_OK &&

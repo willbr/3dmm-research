@@ -756,6 +756,8 @@ static void wire_index_lifetime(void)
     Object *object;
     MMResourceCache *sibling;
     MMOwnedBlock block;
+    MMResourceCopyServices copy = {0};
+    MMResourceChunkCopy binding;
     MMChunkAccess graph;
     MMU32 position;
     int error = 1;
@@ -769,6 +771,11 @@ static void wire_index_lifetime(void)
     source.backing = &backing;
     init_source(&h, 100, &source);
     CHECK(!h.cache.file);
+    copy.text_unit = 1;
+    h.cache.services.copy = &copy;
+    CHECK(mm_resource_cache_copy_source(&h.cache, &binding).identity == &h.cache);
+    copy.require_stored_read_only = 1;
+    CHECK(!mm_resource_cache_copy_source(&h.cache, &binding).identity);
     mm_chunk_index_close(index);
     graph = mm_resource_cache_chunks(&h.cache);
     CHECK(graph.count == 2 && mm_chunk_find(&graph, 1, 7, &position) == MM_CHUNK_OK);
@@ -787,6 +794,7 @@ static void wire_index_lifetime(void)
     detach(object);
     sibling = mm_resource_cache_typed_sibling(&h.cache, 50);
     CHECK(sibling && backing.active_blocks == 2);
+    CHECK(!mm_resource_cache_copy_source(sibling, &binding).identity);
     mm_resource_cache_release(&h.cache);
     CHECK(backing.active_blocks == 2 && object->state.cache == &h.cache);
     release(object);

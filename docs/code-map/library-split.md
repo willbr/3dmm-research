@@ -9077,6 +9077,13 @@ policy handles zero-reference retention, explicit detach, toss priority and
 objects outliving their cache. Cache disposal clears surviving objects' owner
 pointers before releasing the file. Signed-16-bit priority storage is preserved.
 
+A native wire-index cache takes a file registration from its FileObject
+argument and retains it through the registered block-file provider. Sibling
+caches retain the same index and file token. Chunk copy checks the provider's
+current write flags for these sources, and load diagnostics read its current
+filename. An explicit caller-supplied provider and diagnostic path are carried
+through sibling creation.
+
 `resource_manager.c` owns the cache list and reverse disposal. Searches retain
 forward precedence: preload stops on YES or MAYBE, fetch stops on an object or
 error, and cached find checks only the first containing file, omitting scope on

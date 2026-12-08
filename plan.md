@@ -4728,8 +4728,16 @@ releases it through its original provider after a successful change. Legacy
 file-location results attach a FileObject adapter when requested. AudioMan
 backing files and standalone texture output also use registrations.
 
-Next, move the legacy wire-index resource cache backing file to a registration
-and use the file provider for naming, writability and retained copies.
+Wire-index resource caches opened from a legacy FileObject now retain a C file
+registration. Resource reads and sibling caches use the same index and file
+provider. Load diagnostics read the current registered name. The shared chunk
+copier checks current write permission through that provider before copying
+from a registered index. Sources supplied with their own provider and
+diagnostic path retain those bindings when a sibling is created.
+
+Next, carry registered file extents through Studio's text replacement policy.
+Convert legacy FileLocation inputs at the virtual document boundary and keep
+the existing ownership rules for translated and copied text.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

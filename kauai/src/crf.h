@@ -136,8 +136,8 @@ class ChunkyResourceFile : public ChunkyResourceFile_PAR
     friend class ChunkyResourceManager;
     MMResourceCache _cache = {};
     MMPrivateArchive *_privateArchive = nullptr; // The live cache owns this reference.
-    PFileObject _legacyWireFile = nullptr; // Borrowed from _cache when using Kauai file services.
     String _wirePath;
+    bool _wirePathProvided = false;
     MMResourceServices _Services();
     static void _Destroy(void *);
     ChunkyResourceFile() { _access.cache = &_cache; }

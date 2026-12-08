@@ -41873,3 +41873,39 @@ matched, including 45 differences and 40 inconclusive comparisons. After
 verification against their ISO manifests, 288 identical product files in
 six older retail test packages share disk storage. Evidence is in
 `tmp/c89-data-block-registrations`.
+
+## C89 registered files for wire-index resource caches (8 December 2026)
+
+Wire-index caches retain the file registration and use its provider to bind
+payload extents and read the current filename. Siblings share the index and
+registration with their own budgets. The C chunk copier reads the current
+write flags when the source requires a read-only file. An independently
+supplied provider and diagnostic path continue to travel with their index.
+
+The native fixture drops its original FileObject reference and cache before
+reading from the sibling. It checks packed payloads and names, enables write
+access through the compatibility adapter, and verifies that the sibling
+refuses the copy. It also renames the file and reads a retained block after the
+sibling closes. The C fixture checks that a source requiring read-only
+access refuses a provider with unavailable write flags.
+
+Studio and Marcus rebuilt and Marcus was relaunched. The 71 focused x64
+tests, 65 focused SDL x86 tests, 31 standalone x86 tests, two classic x86
+cache tests and six extra x64 scene, archive and resource tests passed. The
+changed C sources and fixture compiled in strict C89 mode on Windows x86
+and x64 and Linux x64. The native x64 round trip matched the previous movie
+bytes and all 18 fingerprints.
+
+The ordinary and read-only saves, recovered locked save, six VMM outputs and
+nine Studio workflow images matched the previous build. Studio rejected a
+malformed VMM and restored the previous mounts, actor state and viewport.
+Retail reopened all three Studio saves with matching actor state in suite
+`20261208T231733Z-6cae8f38`.
+
+Suite `20261208T231804Z-dbc42949` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. It matched suite
+`20261208T230220Z-370381de` on all 251 seek images per player. All eight
+Marcus frame and presentation sequences, two audible PCM captures, and
+eight SDL frame, presentation and sound-event sequences matched. All 144
+retail verdicts matched, including 45 differences and 40 inconclusive
+comparisons. Evidence is in `tmp/c89-resource-file-registrations`.

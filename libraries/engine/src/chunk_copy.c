@@ -1,4 +1,5 @@
 #include "mm/chunk_copy.h"
+#include "mm/file_owner.h"
 
 static int bind_file_payload(void *p, MMU32 position, const MMChunkEntry *entry, MMOwnedBlock *block)
 {
@@ -130,13 +131,16 @@ MMChunkEndpoint mm_resource_cache_copy_source(MMResourceCache *cache, MMResource
 {
     const MMChunkEndpoint denied = {0};
     const MMResourceCopyServices *services;
+    MMU32 flags;
     if (!cache || !binding)
         return denied;
     if (!cache->wire_index)
         return mm_resource_cache_live_copy_source(cache, &binding->live);
     services = cache->services.copy;
-    if (!services || !cache->wire_file ||
-        (services->stored_writable && services->stored_writable(cache->wire_file)))
+    if (!services || !cache->wire_file)
+        return denied;
+    if (services->require_stored_read_only &&
+        (!mm_block_file_get_flags(cache->services.block_files, cache->wire_file, &flags) || (flags & MM_FILE_WRITE)))
         return denied;
     return stored_copy_endpoint(&binding->stored, cache, services);
 }

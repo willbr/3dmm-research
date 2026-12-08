@@ -610,7 +610,7 @@ static MMI32 convert_preview_name(void *context, const void *input, MMU32 bytes,
 static const MMResourceCopyServices *preview_name_codec(void)
 {
     static const MMResourceCopyServices codec = {
-        NULL, {NULL, MM_TEXT_WINDOWS, 0, convert_preview_name, NULL, NULL, NULL}, name_windows, 1, NULL
+        NULL, {NULL, MM_TEXT_WINDOWS, 0, convert_preview_name, NULL, NULL, NULL}, name_windows, 1, 0
     };
     return &codec;
 }
