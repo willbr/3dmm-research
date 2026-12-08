@@ -124,6 +124,9 @@ extern "C"
     /* Preserve packed state; try NORMAL memory below 8 MiB, then an empty temp file.
      * Failures leave the prior owner intact. Files are not extended by selection. */
     int mm_owned_block_set_temp(MMOwnedBlock *, MMU32 bytes, int force_file);
+    /* Use the supplied file provider for new storage and later materialization.
+     * Release any prior file through its provider only after selection succeeds. */
+    int mm_owned_block_set_temp_with_files(MMOwnedBlock *, const MMBlockFileServices *, MMU32 bytes, int force_file);
     int mm_owned_block_io(MMOwnedBlock *, MMBlockIO *);
     /* Publish one owned file reference on success. Memory materialization does not
      * redirect/consume its block. Empty/zero-memory blocks return a NULL file;

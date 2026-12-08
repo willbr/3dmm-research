@@ -7,7 +7,6 @@
 #include "texture_renderer.h"
 #include "text_box_archive_fixture.h"
 #include "scene_archive_fixture.h"
-#include "handle_services.h"
 #include "actor_track_fixture.h"
 #include "movie_archive_fixture.h"
 #include "movie_state_fixture.h"
@@ -27,6 +26,7 @@
 #include "cmd.h"
 #include "clok.h"
 #include "cmd_hooks.h"
+#include "handle_services.h"
 #include "platform_files.h"
 #include "stream.h"
 #include "codec.h"
@@ -1333,6 +1333,10 @@ static void TestBlockMaterialization()
                 Check(block.FSetTemp(size, force != 0) && block.Cb(true) == size && block.FPacked() == !!packed);
                 const bool fileExpected = force || size >= threshold;
                 Check(block.CbMem() == (fileExpected ? 0 : size));
+                const auto owned = block.CoreBlock();
+                Check(owned->files == KauaiWorkingFileServices());
+                const auto registration = static_cast<MMRegisteredFile *>(owned->file);
+                Check(fileExpected ? registration && !FileObject::ExistingAdapter(registration) : !registration);
                 FileLocation materialized = {};
                 if (size <= 4096)
                 {
@@ -1346,6 +1350,10 @@ static void TestBlockMaterialization()
                     Check(!!materialized.pfil == (fileExpected || size != 0));
                     if (materialized.pfil)
                     {
+                        if (fileExpected)
+                            Check(FileObject::CoreFileRegistration(materialized.pfil) == registration);
+                        else
+                            Check(owned->view.kind == MM_BLOCK_MEMORY && !owned->file);
                         physical = materialized.pfil->FpMac();
                         Check(materialized.cb == block.Cb(true));
                         if (size <= 4096) Check(materialized.FRead(actual) && !std::memcmp(actual, bytes + (size == 4096), materialized.cb));
@@ -1375,6 +1383,8 @@ static void TestBlockMaterialization()
     const bool consumed = vdmglob.dmaglHq.cactFail == 0;
     vdmglob.dmaglHq.cactFail = vdmglob.dmaglHq.cactDo = 0;
     Check(created && consumed && fallback.Cb() == 17 && fallback.CbMem() == 0);
+    Check(fallback.CoreBlock()->files == KauaiWorkingFileServices() &&
+          !FileObject::ExistingAdapter(static_cast<MMRegisteredFile *>(fallback.CoreBlock()->file)));
     FileLocation region;
     Check(fallback.FGetFlo(&region) && region.pfil->FpMac() == 0); // Temp selection does not extend the file.
     ReleasePpo(&region.pfil);

@@ -221,18 +221,14 @@ bool FileByteStream::FWriteRgb(PFileLocation location, LegacyLong offset)
 {
     AssertThis(0);
     AssertPo(location, 0);
-    DataBlock block;
-    const MMBlockFile file = {FileObject::CoreFileRegistration(location->pfil), static_cast<MMU32>(location->fp),
-                              static_cast<MMU32>(location->cb)};
-    AssertDo(mm_owned_block_bind_file(&block._state, KauaiWorkingFileServices(), &file, 0) == MM_DATA_OK,
-             "invalid stream write location");
+    DataBlock block(location);
     return FWriteRgb(&block, offset);
 }
 bool FileByteStream::FWriteRgb(PDataBlock block, LegacyLong offset)
 {
     AssertThis(fobjAssertFull);
     AssertPo(block, 0);
-    const int result = mm_piece_table_write(&_pieces, offset, &block->_state, KauaiCopyAllocator());
+    const int result = mm_piece_table_write(&_pieces, offset, block->CoreBlock(), KauaiCopyAllocator());
     if (result == MM_DATA_ARGUMENT || result == MM_DATA_PACKED) Bug("invalid stream write window");
     return result == MM_DATA_OK;
 }

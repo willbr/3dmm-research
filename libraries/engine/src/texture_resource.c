@@ -358,7 +358,7 @@ done:
     {
         if (!ok)
             s->make_temporary(s->context, file);
-        s->release_aux(s->context, file);
+        files->release(files->context, file);
     }
     return ok;
 }

@@ -80,6 +80,12 @@ static void release(void *p, void *v)
         --t->files;
 }
 
+static void release_palette(void *p, void *v)
+{
+    assert(((Ref *)v)->kind == 2);
+    release(p, v);
+}
+
 static void publish(void *p, MMTextureOwner *owner, const MMTextureResource *m)
 {
     assert(&owner->texture == m && owner->references.count == 1);
@@ -287,7 +293,7 @@ static void setup(Test *t)
     t->objects_allocator.context = t;
     t->objects_allocator.resize = allocate_owner;
     t->objects_allocator.release = free_owner;
-    t->s.release_aux = release;
+    t->s.release_aux = release_palette;
     t->s.publish = publish;
     t->s.describe_import = describe_import;
     t->s.free_import = free_import;

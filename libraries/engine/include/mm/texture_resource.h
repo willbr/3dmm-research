@@ -47,7 +47,7 @@ extern "C"
         int host_big_endian;
         MMU32 system, packed_signature, unpacked_signature;
         unsigned indexed_type, linear_flag;
-        void (*release_aux)(void *, void *); /* File and palette references. */
+        void (*release_aux)(void *, void *); /* Palette references. */
         void (*publish)(void *, MMTextureOwner *, const MMTextureResource *);
         void (*sync)(void *, MMTextureOwner *, MMTextureResource *);
         void (*describe_import)(void *, void *owner, MMTextureDescription *, void **pixels);
@@ -62,7 +62,7 @@ extern "C"
         int (*read_bitmap)(void *, void *filename, MMTextureBitmap *);
         MMI32 (*palette_count)(void *, void *palette);
         void (*palette_colour)(void *, void *palette, MMI32 index, MMTextureColour *);
-        void *(*create_file)(void *, void *filename);
+        void *(*create_file)(void *, void *filename); /* Owned token from payloads->files. */
         void (*make_temporary)(void *, void *file);
         void (*report)(void *, void *sink, int error);
     } MMTextureServices;

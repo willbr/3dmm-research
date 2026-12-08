@@ -280,8 +280,11 @@ MMTextureServices TextureEffects()
         static_cast<PDynamicArray>(p)->Get(i, &c);
         *out = {c.bRed, c.bGreen, c.bBlue};
     };
-    s.create_file = [](void *, void *p) -> void * { return FileObject::PfilCreate(static_cast<PFilename>(p)); };
-    s.make_temporary = [](void *, void *p) { static_cast<PFileObject>(p)->SetTemp(); };
+    s.create_file = [](void *, void *p) -> void * {
+        auto path = static_cast<PFilename>(p)->CoreValue();
+        return mm_block_file_open(KauaiWorkingFileServices(), &path, MM_FILE_WRITE | MM_FILE_DENY_WRITE, 1);
+    };
+    s.make_temporary = [](void *, void *p) { mm_block_file_set_temp(KauaiWorkingFileServices(), p, 1); };
     s.report = [](void *, void *p, int error) {
         PZString message = error == MM_TEXTURE_FILE_CREATE   ? PszLit("Couldn't create destination file\n")
                            : error == MM_TEXTURE_FILE_MEMORY ? PszLit("allocation failure\n")

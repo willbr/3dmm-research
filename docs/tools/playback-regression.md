@@ -41828,3 +41828,48 @@ matched, along with all 144 retail verdicts, including 45 differences
 and 40 inconclusive comparisons. After checks against the ISO manifests,
 288 identical product files in six older retail test packages share disk
 storage. Evidence is in `tmp/c89-document-registrations`.
+
+## C89 registered files for data blocks (8 December 2026)
+
+DataBlock uses registrations for newly bound file extents, temporary spills
+and files materialized from memory. C selects replacement storage and releases
+the previous payload through its original provider on success. A legacy
+file-location request attaches an adapter to the returned registration on
+demand. AudioMan streams use registered temporary files as well.
+
+The standalone texture exporter uses the same registered provider to create,
+write and release its file. The classic texture fixture caught a release
+through the palette callback during the conversion. The C fixture now checks
+the separate file and palette release callbacks. The classic x86 texture
+fixture passed with fingerprint `C5DC711A`, and the classic x86 native round
+trip exercised the AudioMan cache and wrote the same movie bytes as x64.
+
+The native materialization, block-copy and file-policy snapshots matched the
+previous build byte for byte on SDL x64, SDL x86 and classic x86. The snapshot
+processes needed isolated working directories to avoid sharing a generated
+source archive. The native x64 movie round trip matched the previous movie
+bytes and all 18 fingerprints and released its private workspaces.
+
+Studio and Marcus rebuilt, and Marcus was relaunched. The 71 focused x64
+tests, 65 focused x86 tests, 31 standalone x86 tests, 31 C89 syntax checks,
+and five additional Archive API and resource tests passed. The changed C
+sources and their fixtures passed strict C89 compilation on Windows x86
+and x64 and Linux x64.
+
+Ordinary and read-only Studio saves, the recovered locked save, and six VMM
+outputs matched the previous build byte for byte. Eight full-window images
+matched on the first run. One read-only capture differed outside the movie
+viewport and matched on a rerun. Studio rejected a malformed VMM and
+restored the previous mounts, actor state and viewport. Retail reopened
+all three Studio saves with matching actor state in suite
+`20261208T230042Z-169d0918`.
+
+Suite `20261208T230220Z-370381de` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. It matched suite
+`20261208T224442Z-0bc5bd72` on all 251 seek images per player, eight Marcus
+frame and presentation sequences, two audible PCM captures, and eight SDL
+frame, presentation and sound-event sequences. All 144 retail verdicts
+matched, including 45 differences and 40 inconclusive comparisons. After
+verification against their ISO manifests, 288 identical product files in
+six older retail test packages share disk storage. Evidence is in
+`tmp/c89-data-block-registrations`.

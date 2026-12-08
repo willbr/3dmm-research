@@ -310,6 +310,34 @@ static void failures(void)
     release_file(&h, file.file);
     CHECK(!h.files && !h.handles && !h.locks);
 }
+static void replace_temp_provider(void)
+{
+    Host original = {0}, replacement = {0};
+    MMHandleServices handles, unused;
+    MMBlockFileServices before, after;
+    MMOwnedBlock owner;
+    MMBlockFile extent;
+    void *file;
+    services(&original, &handles, &before);
+    services(&replacement, &unused, &after);
+    CHECK(mm_owned_block_init(&owner, &handles, &before) == MM_DATA_OK);
+    CHECK(mm_owned_block_set_temp(&owner, 17, 1) == MM_DATA_OK && original.files == 1);
+    file = owner.file;
+    owner.view.packed = 1;
+    replacement.temp_fail = 1;
+    CHECK(mm_owned_block_set_temp_with_files(&owner, &after, 23, 1) == MM_DATA_MEMORY);
+    CHECK(owner.files == &before && owner.file == file && owner.view.length == 17 && owner.view.packed);
+    CHECK(original.files == 1 && replacement.temps == 1 && !replacement.files);
+    replacement.temp_fail = 0;
+    CHECK(mm_owned_block_set_temp_with_files(&owner, &after, 23, 1) == MM_DATA_OK);
+    CHECK(owner.files == &after && owner.view.length == 23 && owner.view.packed && replacement.files == 1);
+    CHECK(!original.files && mm_owned_block_set_temp_with_files(&owner, &before, 5, 0) == MM_DATA_OK);
+    CHECK(owner.files == &before && owner.view.kind == MM_BLOCK_MEMORY && owner.view.packed && !replacement.files);
+    CHECK(mm_owned_block_materialize(&owner, 1, &extent) == MM_DATA_OK && original.files == 1);
+    CHECK(mm_owned_block_clear(&owner) == MM_DATA_OK && !original.handles);
+    before.release(before.context, extent.file);
+    CHECK(!original.files);
+}
 static int transform(void *context, void **handle)
 {
     Host *h = (Host *)context;
@@ -1085,6 +1113,7 @@ int main(void)
 {
     golden();
     failures();
+    replace_temp_provider();
     coding();
     builtin_decoding();
     payloads();

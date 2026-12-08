@@ -1444,15 +1444,18 @@ fallback, sliced/failed packing and both codecs through HQ and file blocks.
 The C record owns one file reference or opaque handle; it is initialized once
 and cannot be copied/moved. File/handle services and their contexts are borrowed
 for its lifetime. I/O descriptors borrow that record and expire on mutation.
-The native DataBlock is a facade over this state, rather than a separate set of
-C++ file/HQ/range/packed fields.
+The native DataBlock exposes this state and uses the registered file provider
+by default. Legacy file-location results attach a FileObject adapter on
+demand.
 
 C owns clear, borrowed-file retention, independent-handle adoption, state
 replacement, temporary selection and file materialization. Temporary selection
 retains the strict below-8-MiB memory attempt, then file fallback; failure keeps
 the old state intact and success preserves its packed flag. Temporary file
-selection does not extend the file before writing. Materializing a memory
-slice creates a file with just its logical bytes and leaves the block unchanged.
+selection does not extend the file before writing. The replacement can choose
+a new provider. On success the old file is released through its own services.
+Materializing a memory slice creates a file with just its logical bytes and
+leaves the block unchanged.
 Materializing a file retains its existing file/range. Empty and zero-memory
 blocks return no file, while zero-length file blocks retain their file.
 Failure releases any new temporary file and leaves the caller's output intact.

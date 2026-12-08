@@ -236,24 +236,36 @@ int mm_owned_block_set_handle(MMOwnedBlock *b, void **handle, int packed)
     *handle = NULL;
     return OK;
 }
-int mm_owned_block_set_temp(MMOwnedBlock *b, MMU32 bytes, int force_file)
+int mm_owned_block_set_temp_with_files(MMOwnedBlock *b, const MMBlockFileServices *files, MMU32 bytes, int force_file)
 {
     void *handle = NULL, *file;
-    int packed;
-    if (mm_owned_block_check(b) != OK || bytes >= MM_STORAGE_LIMIT)
+    int packed, result;
+    if (mm_owned_block_check(b) != OK || !services_valid(b->handles, files) || bytes >= MM_STORAGE_LIMIT)
         return BAD;
     packed = b->view.packed;
     if (!force_file && bytes < 0x00800000UL && b->handles->allocate(b->handles->context, bytes, &handle))
-        return mm_owned_block_set_handle(b, &handle, packed);
-    file = b->files->create_temp(b->files->context);
+    {
+        result = mm_owned_block_set_handle(b, &handle, packed);
+        if (result == OK)
+            b->files = files;
+        else
+            b->handles->release(b->handles->context, handle);
+        return result;
+    }
+    file = files->create_temp(files->context);
     if (!file)
         return MM_DATA_MEMORY;
     mm_owned_block_clear(b);
+    b->files = files;
     b->view.kind = MM_BLOCK_FILE;
     b->view.packed = packed;
     b->view.length = bytes;
     b->file = file;
     return OK;
+}
+int mm_owned_block_set_temp(MMOwnedBlock *b, MMU32 bytes, int force_file)
+{
+    return b ? mm_owned_block_set_temp_with_files(b, b->files, bytes, force_file) : BAD;
 }
 static int read_file(void *context, MMU32 offset, void *output, size_t n)
 {

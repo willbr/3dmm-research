@@ -4721,9 +4721,15 @@ status after a save. Plain-text encoding conversion and piece-table redirection
 use that same provider. Virtual file-location replacement calls convert their
 legacy input at the piece-table boundary.
 
-Next, make the registered provider the default for DataBlock ownership and
-temporary-file spills. Legacy file-location APIs can request an adapter at
-the boundary where they return a FileObject.
+DataBlock uses the registered provider for file ownership and for temporary
+storage, including memory blocks that later materialize a file. The C owner
+keeps the previous payload through allocation or file-creation failure and
+releases it through its original provider after a successful change. Legacy
+file-location results attach a FileObject adapter when requested. AudioMan
+backing files and standalone texture output also use registrations.
+
+Next, move the legacy wire-index resource cache backing file to a registration
+and use the file provider for naming, writability and retained copies.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

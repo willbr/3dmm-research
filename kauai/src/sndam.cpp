@@ -89,7 +89,7 @@ DataBlockStream::DataBlockStream(void)
     // WARNING: this is not allocated using our NewObj because DataBlockStream is not
     // based on BASE. So fields are not automatically initialized to 0.
     mm_reference_init(&_references);
-    AssertDo(mm_audioman_stream_init(&_stream, KauaiHandleServices(), KauaiBlockFileServices()) == MM_DATA_OK,
+    AssertDo(mm_audioman_stream_init(&_stream, KauaiHandleServices(), KauaiWorkingFileServices()) == MM_DATA_OK,
              "invalid AudioMan stream services");
 }
 

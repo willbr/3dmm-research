@@ -71,13 +71,8 @@ bool EngineTexture::WriteStandalone(PTextureMap texture, PFilename filename, boo
 #endif
     AssertPo(filename, ffniFile);
     AssertNilOrPo(sink, 0);
-    auto services = *mm_kauai_texture_host()->services;
-    auto payloads = *services.payloads;
-    // The standalone factory returns a FileObject token.
-    payloads.files = KauaiBlockFileServices();
-    services.payloads = &payloads;
     return mm_texture_standalone(mm_texture_owner_resource(texture), filename, compress, sink,
-                                 &services) != 0;
+                                 mm_kauai_texture_host()->services) != 0;
 }
 
 #ifdef DEBUG

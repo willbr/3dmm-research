@@ -559,20 +559,16 @@ MMBlockIO DataBlock::_IOView()
     AssertDo(mm_owned_block_io(&_state, &io) == MM_DATA_OK, "invalid block state");
     return io;
 }
-DataBlock::DataBlock(PFileLocation pflo, bool fPacked)
+DataBlock::DataBlock(PFileLocation pflo, bool fPacked) : DataBlock()
 {
-    AssertBaseThis(0);
-    AssertDo(mm_owned_block_init(&_state, KauaiHandleServices(), KauaiBlockFileServices()) == MM_DATA_OK, "invalid block services");
     Set(pflo, fPacked);
 }
 
 /***************************************************************************
     Constructor for a data block.
 ***************************************************************************/
-DataBlock::DataBlock(PFileObject pfil, FilePosition fp, LegacyLong cb, bool fPacked)
+DataBlock::DataBlock(PFileObject pfil, FilePosition fp, LegacyLong cb, bool fPacked) : DataBlock()
 {
-    AssertBaseThis(0);
-    AssertDo(mm_owned_block_init(&_state, KauaiHandleServices(), KauaiBlockFileServices()) == MM_DATA_OK, "invalid block services");
     Set(pfil, fp, cb, fPacked);
 }
 
@@ -580,10 +576,8 @@ DataBlock::DataBlock(PFileObject pfil, FilePosition fp, LegacyLong cb, bool fPac
     Another constructor for a data block.  Assumes ownership of the hq
     (and sets *phq to hqNil).
 ***************************************************************************/
-DataBlock::DataBlock(HQ *phq, bool fPacked)
+DataBlock::DataBlock(HQ *phq, bool fPacked) : DataBlock()
 {
-    AssertBaseThis(0);
-    AssertDo(mm_owned_block_init(&_state, KauaiHandleServices(), KauaiBlockFileServices()) == MM_DATA_OK, "invalid block services");
     SetHq(phq, fPacked);
 }
 
@@ -593,7 +587,7 @@ DataBlock::DataBlock(HQ *phq, bool fPacked)
 DataBlock::DataBlock(void)
 {
     AssertBaseThis(0);
-    AssertDo(mm_owned_block_init(&_state, KauaiHandleServices(), KauaiBlockFileServices()) == MM_DATA_OK, "invalid block services");
+    AssertDo(mm_owned_block_init(&_state, KauaiHandleServices(), KauaiWorkingFileServices()) == MM_DATA_OK, "invalid block services");
     AssertThis(0);
 }
 
@@ -623,10 +617,9 @@ void DataBlock::Set(PFileObject pfil, FilePosition fp, LegacyLong cb, bool fPack
 {
     AssertThis(0);
     AssertPo(pfil, 0);
-    void *token = _state.files == KauaiWorkingFileServices() ? static_cast<void *>(FileObject::CoreFileRegistration(pfil))
-                                                           : pfil;
-    const MMBlockFile file = {token, static_cast<MMU32>(fp), static_cast<MMU32>(cb)};
-    AssertDo(mm_owned_block_set_file(&_state, &file, fPacked) == MM_DATA_OK, "invalid file block");
+    const MMBlockFile file = {FileObject::CoreFileRegistration(pfil), static_cast<MMU32>(fp), static_cast<MMU32>(cb)};
+    AssertDo(mm_owned_block_bind_file(&_state, KauaiWorkingFileServices(), &file, fPacked) == MM_DATA_OK,
+             "invalid file block");
     AssertThis(0);
 }
 
@@ -639,7 +632,10 @@ void DataBlock::SetHq(HQ *phq, bool fPacked)
     AssertThis(0);
     AssertVarMem(phq);
     AssertHq(*phq);
-    AssertDo(mm_owned_block_set_handle(&_state, phq, fPacked) == MM_DATA_OK, "invalid memory block");
+    const int result = mm_owned_block_set_handle(&_state, phq, fPacked);
+    Assert(result == MM_DATA_OK, "invalid memory block");
+    if (result == MM_DATA_OK)
+        _state.files = KauaiWorkingFileServices();
     AssertThis(0);
 }
 
@@ -686,7 +682,7 @@ LegacyLong DataBlock::Cb(bool fPackedOk)
 bool DataBlock::FSetTemp(LegacyLong cb, bool fForceFile)
 {
     AssertThis(0);
-    const bool ok = mm_owned_block_set_temp(&_state, cb, fForceFile) == MM_DATA_OK;
+    const bool ok = mm_owned_block_set_temp_with_files(&_state, KauaiWorkingFileServices(), cb, fForceFile) == MM_DATA_OK;
     AssertThis(0);
     return ok;
 }
@@ -877,7 +873,7 @@ void DataBlock::AssertValid(LegacyUlong grfblck)
     Assert(mm_owned_block_check(&_state) == MM_DATA_OK, "invalid owning block");
     if (_state.view.kind == MM_BLOCK_FILE)
     {
-        if (_state.files == KauaiWorkingFileServices())
+        if (_state.files != KauaiBlockFileServices())
         {
             MMU32 size;
             if (mm_block_file_size(_state.files, _state.file, &size))
