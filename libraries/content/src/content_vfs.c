@@ -6,10 +6,14 @@ typedef struct Entry
 {
     char *source, *name, *location;
 } Entry;
-struct MMVfs
+struct MMVfsPortableMounts
 {
     Entry *entries;
     size_t count;
+};
+struct MMVfs
+{
+    MMVfsPortableMounts other, portable;
     MMVfsProvider provider;
 };
 struct MMVfsFile
@@ -191,7 +195,8 @@ void mm_vfs_destroy(MMVfs *vfs)
 {
     if (vfs)
     {
-        release(vfs->entries, vfs->count);
+        release(vfs->other.entries, vfs->other.count);
+        release(vfs->portable.entries, vfs->portable.count);
         free(vfs);
     }
 }
@@ -238,26 +243,40 @@ static int check_portable(const Entry *entries, size_t count, const char *key, c
     return MM_VFS_OK;
 }
 static int mount(MMVfs *vfs, const char *source, const MMVfsMount *files, size_t count, int replace,
-                 const MMVfsPortableCheck *check)
+                 const MMVfsPortableCheck *check, MMVfsPortableMounts **previous)
 {
-    Entry *next;
+    MMVfsPortableMounts *table, *saved = NULL;
+    Entry *next = NULL;
     char *key = NULL;
     size_t capacity, used, i, j;
     int error;
     if (!vfs || !source || !source[0] || (count && !files))
         return MM_VFS_NAME;
-    if (count > (size_t)-1 / sizeof(Entry) - vfs->count)
+    error = source_key(source, &key);
+    if (error != MM_VFS_OK)
+        return error;
+    table = !strcmp(key, "v3dmm") ? &vfs->portable : &vfs->other;
+    if (count > (size_t)-1 / sizeof(Entry) - table->count)
+    {
+        free(key);
         return MM_VFS_MEMORY;
-    capacity = vfs->count + count;
-    next = (Entry *)calloc(capacity ? capacity : 1, sizeof(*next));
+    }
+    capacity = table->count + count;
     error = MM_VFS_MEMORY;
     used = 0;
-    if (!next || source_key(source, &key) != MM_VFS_OK)
+    if (previous)
+    {
+        saved = malloc(sizeof(*saved));
+        if (!saved)
+            goto fail;
+    }
+    next = (Entry *)calloc(capacity ? capacity : 1, sizeof(*next));
+    if (!next)
         goto fail;
-    for (i = 0; i < vfs->count; ++i)
-        if (!replace || strcmp(vfs->entries[i].source, key))
+    for (i = 0; i < table->count; ++i)
+        if (!replace || strcmp(table->entries[i].source, key))
         {
-            if (!append(&next[used], vfs->entries[i].source, vfs->entries[i].name, vfs->entries[i].location))
+            if (!append(&next[used], table->entries[i].source, table->entries[i].name, table->entries[i].location))
                 goto fail;
             ++used;
         }
@@ -294,34 +313,61 @@ static int mount(MMVfs *vfs, const char *source, const MMVfsMount *files, size_t
         if (error != MM_VFS_OK)
             goto fail;
     }
-    release(vfs->entries, vfs->count);
-    vfs->entries = next;
-    vfs->count = used;
+    if (saved)
+    {
+        *saved = *table;
+        *previous = saved;
+    }
+    else
+        release(table->entries, table->count);
+    table->entries = next;
+    table->count = used;
     free(key);
     return MM_VFS_OK;
 fail:
     if (next)
         release(next, capacity);
+    free(saved);
     free(key);
     return error;
 }
 int mm_vfs_mount(MMVfs *vfs, const char *source, const MMVfsMount *files, size_t count, int replace)
 {
-    return mount(vfs, source, files, count, replace, NULL);
+    return mount(vfs, source, files, count, replace, NULL, NULL);
 }
 int mm_vfs_replace_portable(MMVfs *vfs, const MMVfsMount *files, size_t count, const MMVfsPortableCheck *check)
 {
+    return mm_vfs_stage_portable(vfs, files, count, check, NULL);
+}
+int mm_vfs_stage_portable(MMVfs *vfs, const MMVfsMount *files, size_t count, const MMVfsPortableCheck *check,
+                          MMVfsPortableMounts **previous)
+{
     if (!check || !check->file_size || !position_valid(check->budget))
         return MM_VFS_NAME;
-    return mount(vfs, "v3dmm", files, count, 1, check);
+    return mount(vfs, "v3dmm", files, count, 1, check, previous);
+}
+void mm_vfs_restore_portable(MMVfs *vfs, MMVfsPortableMounts *previous)
+{
+    release(vfs->portable.entries, vfs->portable.count);
+    vfs->portable = *previous;
+    free(previous);
+}
+void mm_vfs_discard_portable(MMVfsPortableMounts *previous)
+{
+    if (previous)
+    {
+        release(previous->entries, previous->count);
+        free(previous);
+    }
 }
 static int next_by_key(const MMVfs *vfs, const char *key, const char *extension, size_t *cursor, MMVfsMount *file)
 {
+    const MMVfsPortableMounts *table = !strcmp(key, "v3dmm") ? &vfs->portable : &vfs->other;
     const Entry *entry;
     const char *suffix;
-    while (*cursor < vfs->count)
+    while (*cursor < table->count)
     {
-        entry = &vfs->entries[(*cursor)++];
+        entry = &table->entries[(*cursor)++];
         if (strcmp(key, entry->source))
             continue;
         if (extension)

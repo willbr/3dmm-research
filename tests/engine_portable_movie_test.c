@@ -3,6 +3,7 @@
 #include "mm/collections.h"
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_content_resolver.h"
+#include "mm/movie_package.h"
 #include "mm/movie_portable.h"
 #include "mm/movie_session.h"
 #include "mm/scene_data.h"
@@ -561,6 +562,114 @@ static void generated_sources(void)
     mm_vfs_destroy(vfs);
 }
 
+typedef struct PackageChoice
+{
+    const char *path;
+    int released;
+} PackageChoice;
+
+typedef struct PackageDocument
+{
+    int released, saved, allow_save;
+} PackageDocument;
+
+static unsigned package_invalidations;
+
+static int package_same(const void *left, const void *right)
+{
+    const char *a = ((const PackageChoice *)left)->path;
+    const char *b = ((const PackageChoice *)right)->path;
+    return a && b ? !strcmp(a, b) : a == b;
+}
+
+static int package_size(void *context, const char *path, MMVfsPosition *size)
+{
+    (void)context;
+    size->low = 1;
+    size->high = 0;
+    return strcmp(path, "missing");
+}
+
+static int package_mount(void *context, const void *selection, MMVfsPortableMounts **previous)
+{
+    const PackageChoice *choice = selection;
+    MMVfsPortableCheck check = {NULL, package_size, {0, 1}, 1};
+    MMVfsMount file = {"prop.3cn", NULL};
+    file.location = choice->path;
+    return mm_vfs_stage_portable(context, &file, choice->path ? 1 : 0, &check, previous) == MM_VFS_OK;
+}
+
+static void package_release_choice(void *selection) { ++((PackageChoice *)selection)->released; }
+static void package_release_document(void *document) { ++((PackageDocument *)document)->released; }
+static void package_invalidate(void) { ++package_invalidations; }
+
+static int package_save(void *native, const void *selection, void *working, void *destination)
+{
+    PackageDocument *document = native;
+    assert(!((const PackageChoice *)selection)->path && working && destination);
+    ++document->saved;
+    return document->allow_save;
+}
+
+static void package_activation(void)
+{
+    static const MMMoviePackageHost host = {
+        package_same, package_mount, package_release_choice, package_release_document, package_save, package_invalidate};
+    MMVfs *vfs = mm_vfs_create(NULL);
+    MMMoviePackageState *state = mm_movie_package_state_create(vfs, &host);
+    MMMovieContainer candidate = {0}, current = {0}, stale = {0}, newer = {0};
+    PackageChoice defaults = {"default", 0}, first = {"first", 0}, missing = {"missing", 0};
+    PackageChoice same = {"default", 0}, selected = {"first", 0}, empty = {NULL, 0};
+    PackageChoice obsolete = {"obsolete", 0}, last = {"last", 0};
+    PackageDocument failed = {0}, rejected = {0}, edited = {0}, old = {0}, latest = {0};
+    MMVfsMount other = {"stock.3cn", "stock"};
+    assert(vfs && state);
+    package_invalidations = 0;
+    assert(mm_movie_package_defaults(state, &defaults, 1, vfs) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(mm_movie_package_open(state, &failed, 1, &missing, 1, vfs, &candidate) == MM_MOVIE_PACKAGE_MOUNT_FAILED);
+    assert(!candidate.document && !candidate.services && !missing.released && !failed.released);
+    assert(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "prop.3cn"), "default") && package_invalidations == 1);
+
+    assert(mm_movie_package_open(state, &rejected, 1, &first, 1, vfs, &candidate) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(candidate.services->bundled(candidate.document) &&
+           !strcmp(mm_vfs_resolve(vfs, "Virtual3DMM", "prop.3cn"), "first"));
+    assert(mm_vfs_mount(vfs, "retail", &other, 1, 1) == MM_VFS_OK);
+    candidate.services->release(candidate.document);
+    assert(rejected.released == 1 && first.released == 1 && package_invalidations == 3);
+    assert(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "prop.3cn"), "default"));
+    assert(!strcmp(mm_vfs_resolve(vfs, "retail", "stock.3cn"), "stock"));
+
+    assert(mm_movie_package_open(state, &edited, 0, &same, 1, vfs, &current) == MM_MOVIE_PACKAGE_UNCHANGED);
+    assert(!current.services->bundled(current.document) && !current.services->commit(current.document));
+    assert(mm_movie_package_apply(current.document, &defaults, 1, vfs) == MM_MOVIE_PACKAGE_UNCHANGED);
+    assert(!defaults.released && mm_movie_package_selection(current.document) == &same);
+    assert(mm_movie_package_apply(current.document, &missing, 1, vfs) == MM_MOVIE_PACKAGE_MOUNT_FAILED);
+    assert(!missing.released && mm_movie_package_selection(current.document) == &same);
+    assert(mm_movie_package_apply(current.document, &selected, 1, vfs) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(current.services->bundled(current.document) && mm_movie_package_selection(current.document) == &selected);
+    assert(defaults.released == 1 && same.released == 1 && mm_movie_package_active_count(state) == 1);
+    assert(mm_movie_package_apply(current.document, &empty, 0, vfs) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(!current.services->bundled(current.document) && !mm_movie_package_active_count(state) && selected.released == 1);
+    assert(!current.services->package(current.document, &edited, &current));
+    assert(!current.services->bundled(current.document));
+    edited.allow_save = 1;
+    assert(current.services->package(current.document, &edited, &current));
+    assert(current.services->bundled(current.document) && edited.saved == 2);
+    current.services->release(current.document);
+    assert(edited.released == 1 && !empty.released && !mm_vfs_mounted(vfs, "v3dmm"));
+
+    assert(mm_movie_package_open(state, &old, 1, &obsolete, 1, vfs, &stale) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(mm_movie_package_open(state, &latest, 1, &last, 1, vfs, &newer) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(newer.services->commit(newer.document));
+    newer.services->release(newer.document);
+    stale.services->release(stale.document);
+    assert(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "prop.3cn"), "last") && package_invalidations == 7);
+    assert(old.released == 1 && latest.released == 1 && obsolete.released == 1 && empty.released == 1 && !last.released);
+    mm_movie_package_state_close(state);
+    assert(last.released == 1);
+    mm_vfs_destroy(vfs);
+}
+
 int main(void)
 {
     start_events(0);
@@ -572,6 +681,7 @@ int main(void)
     map_sources();
     publish_portable_source();
     generated_sources();
+    package_activation();
     puts("Portable movie source and background wire edits and link replacement passed.");
     return 0;
 }

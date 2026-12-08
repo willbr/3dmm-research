@@ -208,7 +208,8 @@ std::vector<Installation> DefaultMoviePackages(Store &catalog)
 }
 
 void MountMoviePackages(MM::Content::Vfs &filesystem, const std::vector<Installation> &selection,
-                        const std::function<void(const std::filesystem::path &)> &validatePath)
+                        const std::function<void(const std::filesystem::path &)> &validatePath,
+                        MMVfsPortableMounts **previous)
 {
     std::vector<MM::Content::File> files;
     for (const auto &package : selection)
@@ -219,7 +220,7 @@ void MountMoviePackages(MM::Content::Vfs &filesystem, const std::vector<Installa
     const MMVfsPortableCheck check = {&inspection, PortableInspection::Size,
         {static_cast<unsigned long>(limit >> 32), static_cast<unsigned long>(limit & 0xffffffffU)},
         validatePath ? 1 : 0};
-    const int status = filesystem.ReplacePortable(files, check);
+    const int status = filesystem.ReplacePortable(files, check, previous);
     if (inspection.error) std::rethrow_exception(inspection.error);
     if (status == MM_VFS_BUDGET)
         throw std::runtime_error(validatePath ? "Active VXP content exceeds its disk budget"

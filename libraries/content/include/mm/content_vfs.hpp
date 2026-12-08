@@ -37,7 +37,7 @@ class Vfs
     void Mount(const std::string &source, const std::vector<File> &files);
     void Replace(const std::string &source, const std::vector<File> &files);
     // Normalize the physical paths and run the C89 portable mount transaction.
-    int ReplacePortable(const std::vector<File> &, const MMVfsPortableCheck &);
+    int ReplacePortable(const std::vector<File> &, const MMVfsPortableCheck &, MMVfsPortableMounts **previous = nullptr);
     void MountDirectory(const std::string &source, const std::filesystem::path &directory);
     void MountRetail(const std::filesystem::path &directory, MMStockRetailLayout);
     bool Mounted(const std::string &source) const;

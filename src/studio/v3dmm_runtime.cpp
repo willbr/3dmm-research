@@ -1,5 +1,6 @@
 // Licensed under the MIT License.
 #include "studio_vmm_content.h"
+#include "mm/movie_package.h"
 #include "mm/vmm_dependencies.h"
 #include "studio_pack_runtime.h"
 #include "studio_settings.h"
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <memory>
 #include <random>
 #include <set>
@@ -26,8 +28,9 @@ namespace
 namespace fs = std::filesystem;
 namespace V = MM::V3dmm;
 std::unique_ptr<Store> store;
-std::vector<Installation> active;
-std::uint64_t revision = 0;
+using Selection = std::vector<Installation>;
+std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> packageState{
+    nullptr, mm_movie_package_state_close};
 fs::path Path(PFilename filename)
 {
     String text;
@@ -51,21 +54,37 @@ void Report(const std::exception &error)
     }
     PushErc(ercSocBadFile);
 }
-void Activate(const std::vector<Installation> &selection)
+int MountSelection(void *context, const void *selection, MMVfsPortableMounts **previous) noexcept
 {
-    auto next = selection;
-    MountMoviePackages(StudioPacks::Filesystem(), next, [](const fs::path &path) {
-        Filename name;
-        if (!FilenameOf(path, &name))
-            throw std::runtime_error("VXP content path cannot be represented by the movie engine");
-    });
-    active.swap(next);
-    ++revision;
-    if (vptagm)
-        vptagm->InvalidateSource(6);
+    try
+    {
+        MountMoviePackages(StudioPacks::Filesystem(), *static_cast<const Selection *>(selection),
+            [](const fs::path &path) {
+                Filename name;
+                if (!FilenameOf(path, &name))
+                    throw std::runtime_error("VXP content path cannot be represented by the movie engine");
+            }, previous);
+        return 1;
+    }
+    catch (...)
+    {
+        *static_cast<std::exception_ptr *>(context) = std::current_exception();
+        return 0;
+    }
 }
-bool SameSelection(const std::vector<Installation> &left, const std::vector<Installation> &right)
+void CheckActivation(MMMoviePackageResult status, const std::exception_ptr &error)
 {
+    if (error)
+        std::rethrow_exception(error);
+    if (status == MM_MOVIE_PACKAGE_MEMORY)
+        throw std::bad_alloc();
+    if (status == MM_MOVIE_PACKAGE_MOUNT_FAILED)
+        throw std::runtime_error("Cannot activate the movie's portable packages");
+}
+int SameSelection(const void *a, const void *b)
+{
+    const auto &left = *static_cast<const Selection *>(a);
+    const auto &right = *static_cast<const Selection *>(b);
     return left.size() == right.size() &&
            std::equal(left.begin(), left.end(), right.begin(),
                       [](const Installation &a, const Installation &b) { return a.hash == b.hash; });
@@ -84,40 +103,19 @@ bool LibraryAvailable(const char *name)
         return std::string(product.sourceId.begin(), product.sourceId.end()) == source;
     });
 }
-struct Document
+struct NativeDocument
 {
-    bool bundled = false, committed = false, changed = false, explicitSelection = false;
-    std::uint64_t activatedRevision = 0;
-    std::vector<Installation> previous, selection;
-    std::vector<MM::Content::File> previousMounts;
     std::vector<std::string> libraries;
     fs::path working;
-    ~Document()
+    ~NativeDocument()
     {
-        if (changed && !committed && revision == activatedRevision)
-        {
-            active = previous;
-            StudioPacks::Filesystem().Replace("v3dmm", previousMounts);
-            ++revision;
-            if (vptagm)
-                vptagm->InvalidateSource(6);
-        }
         if (!working.empty())
         {
             std::error_code ignored;
             fs::remove(working, ignored); // The engine may still own it; never force deletion.
         }
     }
-    bool Bundled() const
-    {
-        return bundled || (explicitSelection && !selection.empty());
-    }
-    bool Commit()
-    {
-        committed = true;
-        return changed;
-    }
-    bool Save(PFilename movie, PFilename destination)
+    bool Save(const Selection &selection, PFilename movie, PFilename destination) const
     {
         try
         {
@@ -127,7 +125,6 @@ struct Document
                 const auto dependencies = ActiveMovieDependencies(libraries, selection);
                 V::WriteBundle(V::WholeFile(Path(movie)), *dependencies, candidate);
             });
-            bundled = true;
             return true;
         }
         catch (const std::exception &error)
@@ -138,13 +135,24 @@ struct Document
     }
 };
 
-const MMMovieContainerServices containerServices = {
-    [](void *document) { delete static_cast<Document *>(document); },
-    [](void *document) -> int { return static_cast<Document *>(document)->Bundled(); },
-    [](void *document, void *working, void *destination) -> int {
-        return static_cast<Document *>(document)->Save(static_cast<PFilename>(working), static_cast<PFilename>(destination));
+const MMMoviePackageHost packageHost = {
+    SameSelection, MountSelection,
+    [](void *selection) { delete static_cast<Selection *>(selection); },
+    [](void *document) { delete static_cast<NativeDocument *>(document); },
+    [](void *document, const void *selection, void *working, void *destination) -> int {
+        return static_cast<NativeDocument *>(document)->Save(*static_cast<const Selection *>(selection),
+            static_cast<PFilename>(working), static_cast<PFilename>(destination));
     },
-    [](void *document) -> int { return static_cast<Document *>(document)->Commit(); }};
+    [] {
+        if (vptagm)
+            vptagm->InvalidateSource(6);
+    }};
+
+MMMoviePackageDocument *PackageDocument(PMovie movie)
+{
+    return movie ? static_cast<MMMoviePackageDocument *>(movie->ContainerDocument(mm_movie_package_container_services()))
+                 : nullptr;
+}
 
 int Prepare(void *, void *original, void *working, int *bundled, MMMovieContainer *result)
 {
@@ -156,11 +164,10 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
             const auto path = Path(static_cast<PFilename>(original));
             bundle = *bundled ? std::optional<V::Bundle>(V::ReadBundle(path)) : V::ProbeBundle(path);
         }
-        auto document = std::make_unique<Document>();
-        document->previous = active;
-        document->previousMounts = StudioPacks::Filesystem().Entries("v3dmm");
+        auto document = std::make_unique<NativeDocument>();
+        auto selection = std::make_unique<Selection>();
         if (!bundle)
-            document->selection = DefaultMoviePackages(*store);
+            *selection = DefaultMoviePackages(*store);
         // Preserve legacy library dependencies, even when a movie does not use
         // every enabled pack. Portable exports must never embed these packs.
         for (int id = MM_VMM_NICKELODEON; id < MM_VMM_LIBRARY_COUNT; ++id)
@@ -173,29 +180,27 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
         {
             if (!working)
                 throw std::runtime_error("VMM working path is unavailable");
-            document->bundled = true;
             // A VMM records its own applied set. Installed/default packages
             // from another movie must not silently reappear in this document.
             auto resolved = ResolveMoviePackages(*bundle->dependencies, LibraryAvailable, [] { return store.get(); });
-            document->selection = std::move(resolved.portable);
+            *selection = std::move(resolved.portable);
             document->libraries.insert(document->libraries.end(), resolved.libraries.begin(), resolved.libraries.end());
             auto work = store->Root() / "work";
             fs::create_directories(work);
-            document->working = work / ("movie-" + std::to_string(std::random_device{}()) + ".3mm");
-            if (fs::exists(document->working))
+            auto candidate = work / ("movie-" + std::to_string(std::random_device{}()) + ".3mm");
+            if (fs::exists(candidate))
                 throw std::runtime_error("VMM working path already exists");
-            V::Copy(bundle->movie, document->working);
+            V::Copy(bundle->movie, candidate);
+            document->working = std::move(candidate);
             if (!FilenameOf(document->working, static_cast<PFilename>(working)))
                 throw std::runtime_error("VMM working path cannot be represented by the movie engine");
         }
-        if (!SameSelection(document->selection, active))
-        {
-            Activate(document->selection);
-            document->activatedRevision = revision;
-            document->changed = true;
-        }
-        result->services = &containerServices;
-        result->document = document.release();
+        std::exception_ptr error;
+        const auto status = mm_movie_package_open(packageState.get(), document.get(), bundle.has_value(),
+                                                  selection.get(), selection->size(), &error, result);
+        CheckActivation(status, error);
+        document.release();
+        selection.release();
         *bundled = bundle.has_value();
         return true;
     }
@@ -212,7 +217,14 @@ void Initialize()
     auto root = overridePath && *overridePath ? fs::u8path(overridePath)
                                               : fs::u8path(StudioSettings::IniPath()).parent_path() / "content/packs";
     store.reset(new Store(root / "v3dmm"));
-    Activate(DefaultMoviePackages(*store));
+    packageState.reset(mm_movie_package_state_create(StudioPacks::Filesystem().Handle(), &packageHost));
+    if (!packageState)
+        throw std::bad_alloc();
+    auto selection = std::make_unique<Selection>(DefaultMoviePackages(*store));
+    std::exception_ptr error;
+    const auto status = mm_movie_package_defaults(packageState.get(), selection.get(), selection->size(), &error);
+    CheckActivation(status, error);
+    selection.release();
     Movie::SetContainerPrepare(Prepare);
 }
 Store &Packages()
@@ -221,21 +233,21 @@ Store &Packages()
 }
 std::vector<std::string> AppliedPackages(PMovie movie)
 {
-    auto document = movie ? static_cast<Document *>(movie->ContainerDocument(&containerServices)) : nullptr;
+    auto document = PackageDocument(movie);
     std::vector<std::string> result;
     if (document)
-        for (const auto &entry : document->selection)
+        for (const auto &entry : *static_cast<const Selection *>(mm_movie_package_selection(document)))
             result.push_back(entry.hash);
     return result;
 }
 void SetAppliedPackages(PMovie movie, const std::vector<std::string> &hashes)
 {
-    auto document = movie ? static_cast<Document *>(movie->ContainerDocument(&containerServices)) : nullptr;
+    auto document = PackageDocument(movie);
     if (!document)
         throw std::runtime_error("Open a movie before applying packages.");
     if (movie->FPlaying())
         throw std::runtime_error("Stop playback before changing the movie's packages.");
-    std::vector<Installation> selection;
+    auto selection = std::make_unique<Selection>();
     std::set<std::string> seen;
     for (const auto &hash : hashes)
     {
@@ -244,15 +256,14 @@ void SetAppliedPackages(PMovie movie, const std::vector<std::string> &hashes)
             std::find_if(entries.begin(), entries.end(), [&](const Installation &entry) { return entry.hash == hash; });
         if (installed == entries.end() || !seen.insert(hash).second)
             throw std::runtime_error("An applied package is missing or selected more than once.");
-        selection.push_back(store->Resolve(installed->hash));
+        selection->push_back(store->Resolve(installed->hash));
     }
-    if (SameSelection(selection, document->selection))
+    std::exception_ptr error;
+    const auto status = mm_movie_package_apply(document, selection.get(), selection->size(), &error);
+    CheckActivation(status, error);
+    if (status == MM_MOVIE_PACKAGE_UNCHANGED)
         return;
-    Activate(selection); // Validate the complete new source list before changing the document.
-    document->selection = std::move(selection);
-    document->explicitSelection = true;
-    document->changed = document->committed = true;
-    document->activatedRevision = revision;
+    selection.release();
     movie->SetDirty();
     if (auto studio = vpapp->Pstdio())
         studio->ReleaseBrcn();
@@ -272,7 +283,7 @@ bool Resolve(PString longName, PString shortName, PFilename path)
     auto folder = V::Fold(StudioPacks::UTF8(shortName));
     if (title != "virtual3dmm" && folder != "v3dmm")
         return false;
-    if (active.empty())
+    if (!mm_movie_package_active_count(packageState.get()))
         return false;
     return FilenameOf(store->Root(), path, kftgDir);
 }

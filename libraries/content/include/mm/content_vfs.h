@@ -7,6 +7,7 @@ extern "C"
 #endif
     typedef struct MMVfs MMVfs;
     typedef struct MMVfsFile MMVfsFile;
+    typedef struct MMVfsPortableMounts MMVfsPortableMounts;
     typedef struct MMVfsPosition
     {
         unsigned long high, low; /* Each carries 32 significant bits, without C99 types. */
@@ -59,6 +60,13 @@ extern "C"
      * The total uses both 32-bit words. No mount changes on inspection failure
      * or excess size. The callback must not mutate the VFS. */
     int mm_vfs_replace_portable(MMVfs *, const MMVfsMount *, size_t count, const MMVfsPortableCheck *);
+    /* If previous is supplied, give it the previous portable mounts on
+     * success. Restore consumes the snapshot without allocating or touching
+     * other sources. Discard consumes it without changing the VFS. */
+    int mm_vfs_stage_portable(MMVfs *, const MMVfsMount *, size_t count, const MMVfsPortableCheck *,
+                              MMVfsPortableMounts **previous);
+    void mm_vfs_restore_portable(MMVfs *, MMVfsPortableMounts *);
+    void mm_vfs_discard_portable(MMVfsPortableMounts *);
     int mm_vfs_is_portable_member(const char *name);
     int mm_vfs_mounted(const MMVfs *vfs, const char *source);
     /* Results are borrowed until mutation/destruction. Start cursor at zero.

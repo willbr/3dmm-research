@@ -127,10 +127,10 @@ void Vfs::Replace(const std::string &source, const std::vector<File> &files)
 {
     Content::Mount(vfs, source, files, true);
 }
-int Vfs::ReplacePortable(const std::vector<File> &files, const MMVfsPortableCheck &check)
+int Vfs::ReplacePortable(const std::vector<File> &files, const MMVfsPortableCheck &check, MMVfsPortableMounts **previous)
 {
     return WithMounts(files, true, [&](const MMVfsMount *mounts, std::size_t count) {
-        return mm_vfs_replace_portable(vfs, mounts, count, &check);
+        return mm_vfs_stage_portable(vfs, mounts, count, &check, previous);
     });
 }
 void Vfs::MountDirectory(const std::string &source, const std::filesystem::path &directory)

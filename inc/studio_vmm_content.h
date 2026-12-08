@@ -30,6 +30,7 @@ std::vector<Installation> DefaultMoviePackages(Store &);
 
 // Studio supplies its native filename check. Marcus uses filesystem paths.
 void MountMoviePackages(MM::Content::Vfs &, const std::vector<Installation> &,
-                        const std::function<void(const std::filesystem::path &)> &validatePath = {});
+                        const std::function<void(const std::filesystem::path &)> &validatePath = {},
+                        MMVfsPortableMounts **previous = nullptr);
 } // namespace StudioV3dmm
 #endif

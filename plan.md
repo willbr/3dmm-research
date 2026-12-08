@@ -4515,9 +4515,15 @@ dependency list on open. Package resolution uses those records in both
 hosts. Marcus keeps the opened list for Save Copy, and Studio borrows it
 while resolving the movie's packages.
 
-Next, move Studio's VMM document activation and rollback state into
-the C89 movie container. Keep catalog and filesystem operations behind
-the native host while C89 owns the staged selection and mount lifetime.
+Studio's C89 movie container now owns the active package selection,
+tentative activation and commit state. The VFS retains the previous
+portable mounts until commit and restores them without allocating if
+the current activation fails. The native host supplies catalog entries,
+working files and resource cache notifications.
+
+Next, give Studio's package selection a C89 identity and order. Use
+those records for apply, package comparison and VMM publication while
+the native catalog supplies resolved installations.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

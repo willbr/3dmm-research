@@ -178,6 +178,12 @@ publication. A casing conflict, unreadable file or excess size leaves the active
 source intact. Both hosts supply filesystem size checks. Studio also validates
 its native filename representation and retains archive-first inspection.
 
+Studio's C89 movie container owns tentative package activation and retains
+the previous portable mounts until commit. If the current candidate is
+discarded, C89 restores that source without allocating. Other content
+sources keep their current mounts. An older candidate cannot restore over
+a newer activation.
+
 The C89 dependency planner also supplies the external library names and
 selects declarations for save. Studio emits the base library first, followed
 by the first occurrence of each external library and active package name in
