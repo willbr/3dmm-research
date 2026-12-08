@@ -332,9 +332,8 @@ class TextBoxClipboard : public TextBoxClipboard_PAR
     //
     // Constructors and destructors
     //
-    static PTextBoxClipboard PtclpNew(PTBOX ptbox);
+    static int WithCreate(PTBOX source, MMTextBoxCreateClipboardApply apply, void **document);
     ~TextBoxClipboard(void);
-
 };
 
 #endif

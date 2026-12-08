@@ -1077,7 +1077,7 @@ struct TextBoxGobject::ClipboardHost
     {
     }
 
-    MMTextBoxClipboardServices Services() { return {this, Call, WithMovie, WithPaste}; }
+    MMTextBoxClipboardServices Services() { return {this, Call, WithMovie, WithCreate, WithPaste}; }
 
     int Check(int result)
     {
@@ -1086,33 +1086,40 @@ struct TextBoxGobject::ClipboardHost
         return result;
     }
 
-    static int WithMovie(void *context, MMMovieContentApply apply)
+    template <typename Operation> int Guard(Operation operation)
     {
-        auto &host = *static_cast<ClipboardHost *>(context);
         try
         {
-            return host.movie->_WithCaptionContent(apply);
+            return operation();
         }
         catch (...)
         {
-            host.exception = std::current_exception();
+            if (!exception)
+                exception = std::current_exception();
             return -1;
         }
     }
+
+    static int WithMovie(void *context, MMMovieContentApply apply)
+    {
+        auto &host = *static_cast<ClipboardHost *>(context);
+        return host.Guard([&] { return host.movie->_WithCaptionContent(apply); });
+    }
+
+    static int WithCreate(void *context, MMTextBoxCreateClipboardApply apply, void **document)
+    {
+        auto &host = *static_cast<ClipboardHost *>(context);
+        return host.Guard([&] { return TextBoxClipboard::WithCreate(host.box, apply, document); });
+    }
+
     static int WithPaste(void *context, void *document, MMTextBoxPasteApply apply)
     {
         auto &host = *static_cast<ClipboardHost *>(context);
-        try
-        {
+        return host.Guard([&] {
             auto scene = host.box->Pscen();
             auto caption = static_cast<PTextBoxClipboard>(static_cast<PDocumentBase>(document));
             return scene ? caption->_WithPaste(scene, apply) : 0;
-        }
-        catch (...)
-        {
-            host.exception = std::current_exception();
-            return -1;
-        }
+        });
     }
 
     static long CommandId(int action)
@@ -1139,8 +1146,7 @@ struct TextBoxGobject::ClipboardHost
     {
         auto &host = *static_cast<ClipboardHost *>(context);
         auto &q = *request;
-        try
-        {
+        return host.Guard([&]() -> int {
             switch (operation)
             {
             case MM_BOX_CLIP_BOX_SELECTED: return host.box->FSelected();
@@ -1162,9 +1168,6 @@ struct TextBoxGobject::ClipboardHost
             case MM_BOX_CLIP_ROUTE_ONLY:
                 return static_cast<PActorClipboard>(static_cast<PDocumentBase>(q.object))->FRouteOnly();
             case MM_BOX_CLIP_RELEASE: static_cast<PDocumentBase>(q.object)->Release(); break;
-            case MM_BOX_CLIP_CREATE:
-                q.object = static_cast<PDocumentBase>(TextBoxClipboard::PtclpNew(host.box));
-                return q.object != nullptr;
             case MM_BOX_CLIP_PUBLISH: vpclip->Set(static_cast<PDocumentBase>(q.object)); break;
             case MM_BOX_CLIP_EDIT_TEXT:
             {
@@ -1196,12 +1199,7 @@ struct TextBoxGobject::ClipboardHost
                 break;
             }
             return 1;
-        }
-        catch (...)
-        {
-            host.exception = std::current_exception();
-            return -1;
-        }
+        });
     }
 };
 
@@ -2562,25 +2560,12 @@ TextBoxClipboard::~TextBoxClipboard(void)
     mm_text_box_clipboard_dispose(&_clipboard);
 }
 
-/***************************************************************************
- *
- * Destructor for text box clipboard documents
- *
- * Parameters:
- *	ptbox - The tbox to associate with the clipboard.
- *
- * Returns:
- *  Pointer to a clipboard document, or pvNil if failure.
- *
- **************************************************************************/
-PTextBoxClipboard TextBoxClipboard::PtclpNew(PTBOX ptbox)
+int TextBoxClipboard::WithCreate(PTBOX source, MMTextBoxCreateClipboardApply apply, void **document)
 {
-    AssertPo(ptbox, 0);
-    PTextBoxClipboard result = nullptr;
-    TextBoxEditHost host; host.clipboardOutput = &result;
-    auto services = host.Services();
-    host.Check(mm_text_box_clipboard_create(ptbox, &services));
-    return result;
+    AssertPo(source, 0);
+    TextBoxEditHost host;
+    const auto services = host.Services();
+    return host.Check(apply(source, &services, document));
 }
 
 int TextBoxClipboard::_WithPaste(PScene scene, MMTextBoxPasteApply apply)

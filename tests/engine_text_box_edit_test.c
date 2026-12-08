@@ -123,15 +123,16 @@ static int invoke(int kind, BoxTestHost *h, const MMTextBoxEditServices *p)
     case 9: return mm_text_box_clear_edit_undo(text, p);
     case 10: return mm_text_box_apply_selection(text, MM_BOX_TEXT_HEIGHT, 23, p);
     case 11: return mm_text_box_fetch_selection(text, p);
-    case 12: return mm_text_box_clipboard_create(text, p);
+    case 12: return mm_text_box_clipboard_create(text, p, &h->published);
     case 13: mm_text_box_clipboard_dispose(&h->objects[3].clipboard); return 1;
     default: return mm_text_box_clipboard_paste(&h->objects[3].clipboard, p);
     }
 }
 
+enum { CLIP_TEST_CREATE = -5 };
 typedef struct ViewClipboardTest
 {
-    MMTextBoxClipboardOperation calls[12];
+    int calls[12];
     int count, fail, exception;
     int actor_refs, document_refs;
     int actor, route, text_selected, box_selected, can_paste_text, error;
@@ -148,17 +149,9 @@ static int clipboard_call(void *context, MMTextBoxClipboardOperation operation, 
     if ((int)operation == t->exception)
         return -73;
     if ((int)operation == t->fail)
-    {
-        if (operation == MM_BOX_CLIP_CREATE)
-            q->object = NULL;
         return 0;
-    }
     switch (operation)
     {
-    case MM_BOX_CLIP_CREATE:
-        q->object = &t->document_refs;
-        ++t->document_refs;
-        break;
     case MM_BOX_CLIP_PUBLISH:
         ++t->document_refs;
         break;
@@ -191,6 +184,21 @@ static int clipboard_call(void *context, MMTextBoxClipboardOperation operation, 
     default:
         break;
     }
+    return 1;
+}
+
+static int with_view_create(void *context, MMTextBoxCreateClipboardApply apply, void **document)
+{
+    ViewClipboardTest *test = context;
+    test->calls[test->count++] = CLIP_TEST_CREATE;
+    if (apply != mm_text_box_clipboard_create)
+        return -74;
+    if (test->exception == CLIP_TEST_CREATE)
+        return -73;
+    if (test->fail == CLIP_TEST_CREATE)
+        return 0;
+    *document = &test->document_refs;
+    ++test->document_refs;
     return 1;
 }
 
@@ -261,20 +269,25 @@ static void clipboard_init(ViewClipboardTest *t)
 
 static int clipboard_view(void)
 {
-    static const MMTextBoxClipboardOperation cut[] = {
-        MM_BOX_CLIP_CREATE, MM_BOX_CLIP_PUBLISH, MM_BOX_CLIP_RELEASE, MM_BOX_CLIP_CUE
+    static const int cut[] = {
+        CLIP_TEST_CREATE, MM_BOX_CLIP_PUBLISH, MM_BOX_CLIP_RELEASE, MM_BOX_CLIP_CUE
     };
     ViewClipboardTest t;
     MMTextBoxClipboardServices s;
     s.context = &t;
     s.call = clipboard_call;
     s.with_movie = with_clipboard_movie;
+    s.with_create = with_view_create;
     s.with_paste = with_view_paste;
 
     clipboard_init(&t);
-    t.fail = MM_BOX_CLIP_CREATE;
+    t.fail = CLIP_TEST_CREATE;
     CHECK(!mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 0, &s));
-    CHECK(t.count == 1 && t.calls[0] == MM_BOX_CLIP_CREATE && !t.document_refs && !t.hide_at);
+    CHECK(t.count == 1 && t.calls[0] == CLIP_TEST_CREATE && !t.document_refs && !t.hide_at);
+    clipboard_init(&t);
+    t.exception = CLIP_TEST_CREATE;
+    CHECK(mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 0, &s) == -73);
+    CHECK(t.count == 1 && t.calls[0] == CLIP_TEST_CREATE && !t.document_refs && !t.hide_at);
     clipboard_init(&t);
     t.hide_status = 0;
     CHECK(!mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 0, &s));
@@ -551,6 +564,7 @@ static int with_tool_clipboard(void *context, MMTextBoxClipboardDispatch dispatc
     services.context = &test->clipboard;
     services.call = clipboard_call;
     services.with_movie = with_clipboard_movie;
+    services.with_create = with_view_create;
     services.with_paste = with_view_paste;
     return dispatch(action, inline_text, &services);
 }
@@ -806,6 +820,19 @@ int main(void)
     CHECK(invoke(11, &h, &p) == 1 && !h.mask);
     p = box_setup(&h); h.hasView = 0;
     CHECK(!invoke(10, &h, &p) && h.calls == 1);
+    p = box_setup(&h);
+    h.objects[0].state.story = 1;
+    CHECK(invoke(12, &h, &p) == 1 && h.published == &h.objects[3]);
+    CHECK(h.events[0].op == BOX_TEST_ALLOCATE_CLIPBOARD && h.calls == 4);
+    CHECK(h.objects[3].clipboard.text.characters == 9 && h.objects[3].clipboard.story == 1);
+    CHECK(h.objects[3].clipboard.font == 3 && h.objects[3].clipboard.height == 19 &&
+          h.objects[3].clipboard.background == 0x112233);
+    CHECK(h.objects[3].clipboard.bounds.left == 10 && h.objects[3].clipboard.bounds.bottom == 100);
+    p = box_setup(&h); h.falseOp = BOX_TEST_ALLOCATE_CLIPBOARD; h.published = &h.objects[7];
+    CHECK(!invoke(12, &h, &p) && h.calls == 1 && !h.published);
+    p = box_setup(&h); h.falseOp = MM_BOX_CAPTURE_TEXT; h.published = &h.objects[7];
+    CHECK(!invoke(12, &h, &p) && h.events[h.calls - 1].op == MM_BOX_RELEASE && !h.published);
+    CHECK(!h.objects[3].refs);
     /* Every callback error leaves precisely the successful observable prefix. */
     for (kind = 0; kind < 15; ++kind)
     {
@@ -819,6 +846,8 @@ int main(void)
                 CHECK((kind == 1 || kind >= 12) && h.calls == failure + 1 && h.events[failure].op == MM_BOX_RELEASE);
             if (kind == 1 && h.events[failure - 1].op == BOX_TEST_MATERIALIZE)
                 CHECK(!h.objects[1].refs && !h.published);
+            if (kind == 12)
+                CHECK(!h.published && h.objects[3].refs == (failure == 1));
             CHECK(!memcmp(h.events, reference.events, failure * sizeof(BoxTestEvent)));
         }
     }

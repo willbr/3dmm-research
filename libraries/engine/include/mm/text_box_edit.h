@@ -43,7 +43,7 @@ typedef enum MMTextBoxEditOperation
     MM_BOX_CLEAR_UNDO, MM_BOX_PARENT_CLEAR_UNDO, MM_BOX_SHOW, MM_BOX_HIDE, MM_BOX_REMOVE,
     MM_BOX_SCENE_BOX, MM_BOX_VIEW, MM_BOX_CHECK_TEXT_VIEW, MM_BOX_APPLY_CHARACTER,
     MM_BOX_ACTIVE_VIEW, MM_BOX_SELECTION, MM_BOX_FETCH_CHARACTER, MM_BOX_PUBLISH_CHARACTER,
-    MM_BOX_PUBLISH_MASK, MM_BOX_ALLOCATE_CLIPBOARD, MM_BOX_WORKSPACE,
+    MM_BOX_PUBLISH_MASK, MM_BOX_WORKSPACE,
     MM_BOX_CAPTURE_TEXT, MM_BOX_RESTORE_TEXT, MM_BOX_RESTORE_REVISION,
     MM_BOX_SET_BOUNDS, MM_BOX_ADD, MM_BOX_SELECT, MM_BOX_ATTACH_MOUSE,
     MM_BOX_UNDO_SCENE, MM_BOX_UNDO_FRAME, MM_BOX_CURRENT_SCENE, MM_BOX_SWITCH_SCENE,
@@ -106,7 +106,8 @@ typedef struct MMTextBoxEditServices
     MMTextBoxState *(*state)(void *, void *);
     MMTextBoxRuntime *(*runtime)(void *, void *);
     MMTextBoxUndo *(*undo)(void *, void *);
-    MMTextBoxClipboard *(*clipboard)(void *, void *);
+    /* On success, return an owned document and its borrowed, empty payload. */
+    int (*allocate_clipboard)(void *, void **document, MMTextBoxClipboard **payload);
     MMU32 black, clear, update;
     /* Borrow the scene of a caption, or the current scene for undo when text is null. */
     const struct MMSceneOwner *(*scene_owner)(void *, void *text);
@@ -169,9 +170,11 @@ int mm_text_box_clear_edit_undo(void *text, const MMTextBoxEditServices *);
 int mm_text_box_apply_selection(void *text, int kind, MMU32 value, const MMTextBoxEditServices *);
 int mm_text_box_fetch_selection(void *text, const MMTextBoxEditServices *);
 int mm_text_box_wrap_undo(void *record, const MMTextBoxEditServices *);
-/* The source caption is borrowed. The clipboard owns text and style data.
+/* The source caption is borrowed. On success, output owns a clipboard document
+ * containing its text and style data. On failure, output is null.
  * Paste creates a caption at the destination frame through the normal add/undo path. */
-int mm_text_box_clipboard_create(void *text, const MMTextBoxEditServices *);
+int mm_text_box_clipboard_create(void *text, const MMTextBoxEditServices *, void **output);
+typedef int (*MMTextBoxCreateClipboardApply)(void *text, const MMTextBoxEditServices *, void **output);
 void mm_text_box_clipboard_dispose(MMTextBoxClipboard *);
 int mm_text_box_clipboard_paste(const MMTextBoxClipboard *, const MMTextBoxEditServices *);
 typedef int (*MMTextBoxPasteApply)(const MMTextBoxClipboard *, const MMTextBoxEditServices *);
@@ -205,7 +208,6 @@ typedef enum MMTextBoxClipboardOperation
     MM_BOX_CLIP_GET_BOX,
     MM_BOX_CLIP_ROUTE_ONLY,
     MM_BOX_CLIP_RELEASE,
-    MM_BOX_CLIP_CREATE,
     MM_BOX_CLIP_PUBLISH,
     MM_BOX_CLIP_EDIT_TEXT,
     MM_BOX_CLIP_COLLAPSE,
@@ -226,6 +228,8 @@ typedef struct MMTextBoxClipboardServices
     int (*call)(void *, MMTextBoxClipboardOperation, MMTextBoxClipboardRequest *);
     /* Borrow the current movie and scene after capturing a whole-caption cut. */
     int (*with_movie)(void *, MMMovieContentApply);
+    /* Lend the source caption and its edit services to produce an owned document. */
+    int (*with_create)(void *, MMTextBoxCreateClipboardApply, void **document);
     /* Lend the clipboard document and destination edit services synchronously. */
     int (*with_paste)(void *, void *document, MMTextBoxPasteApply);
 } MMTextBoxClipboardServices;
@@ -234,9 +238,8 @@ typedef int (*MMTextBoxClipboardDispatch)(int action, int inline_text, const MMT
 /* Lend the active view's clipboard services for one synchronous dispatch. */
 typedef int (*MMTextBoxClipboardScope)(void *, MMTextBoxClipboardDispatch, int action, int inline_text);
 
-/* Synchronous callbacks return 1/0 or a negative error. Successful GET and
- * CREATE return an owned clipboard document. CREATE copies the selected
- * caption. PUBLISH retains its document. EDIT_TEXT
+/* Synchronous callbacks return 1/0 or a negative error. Successful GET returns
+ * an owned clipboard document. PUBLISH retains its document. EDIT_TEXT
  * and CUE receive the logical action; DIAGNOSTIC receives its code in action.
  * Negative results preserve the completed native prefix. */
 int mm_text_box_clipboard_command(int command, const MMTextBoxClipboardServices *);

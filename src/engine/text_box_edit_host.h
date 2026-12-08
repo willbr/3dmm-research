@@ -10,7 +10,6 @@ struct TextBoxEditHost
     const RC *bounds = nullptr;
     PTBOX *boxOutput = nullptr;
     PTextBoxUndoEdit *undoOutput = nullptr;
-    PTextBoxClipboard *clipboardOutput = nullptr;
     PCHP characterOutput = nullptr;
     ulong *maskOutput = nullptr;
     std::exception_ptr exception;
@@ -82,7 +81,20 @@ struct TextBoxEditHost
             return WithScene(static_cast<PTBOX>(caption), apply, data, host.exception, host.scene);
         };
         s.undo = Undo;
-        s.clipboard = [](void *, void *p) { return &static_cast<PTextBoxClipboard>(p)->_clipboard; };
+        s.allocate_clipboard = [](void *context, void **document, MMTextBoxClipboard **payload) -> int {
+            auto &host = *static_cast<TextBoxEditHost *>(context);
+            try
+            {
+                auto clipboard = NewObj TextBoxClipboard;
+                if (!clipboard)
+                    return 0;
+                *document = static_cast<PDocumentBase>(clipboard);
+                *payload = &clipboard->_clipboard;
+                return 1;
+            }
+            catch (const std::bad_alloc &) { host.exception = std::current_exception(); return -1; }
+            catch (...) { host.exception = std::current_exception(); return -2; }
+        };
         s.black = static_cast<MMU32>(kacrBlack.LwGet()); s.clear = static_cast<MMU32>(kacrClear.LwGet());
         s.update = fdocUpdate;
         return s;
@@ -122,7 +134,6 @@ struct TextBoxEditHost
             case MM_BOX_PUBLISH:
                 if (h.boxOutput) *h.boxOutput = static_cast<PTBOX>(q->object);
                 if (h.undoOutput) *h.undoOutput = static_cast<PTextBoxUndoEdit>(q->object);
-                if (h.clipboardOutput) *h.clipboardOutput = static_cast<PTextBoxClipboard>(q->object);
                 break;
             case MM_BOX_DIAGNOSTIC:
                 switch (q->value)
@@ -188,7 +199,6 @@ struct TextBoxEditHost
             }
             case MM_BOX_PUBLISH_CHARACTER: *h.characterOutput = KauaiTextFormat::UnpackCharacter(q->character); break;
             case MM_BOX_PUBLISH_MASK: *h.maskOutput = q->word; break;
-            case MM_BOX_ALLOCATE_CLIPBOARD: q->object = NewObj TextBoxClipboard; break;
             case MM_BOX_CAPTURE_TEXT:
             {
                 auto box = static_cast<PTBOX>(q->object);

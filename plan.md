@@ -4257,7 +4257,13 @@ and destination scene. C89 adds the restored caption with scene membership
 undo, then selects it and starts placement. Both callers release the
 clipboard document when the edit returns an error.
 
-Next, bind caption clipboard creation to the shared C89 caption edit services.
+Whole-caption Cut and Copy now invoke the C89 clipboard capture with the
+source caption's edit services. The native allocator returns a document
+and its empty payload. C89 fills the payload before returning the document
+to the clipboard command and releases it if capture fails.
+
+Next, bind caption snapshot capture directly to the shared C89 rich-text
+storage services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

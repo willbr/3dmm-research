@@ -92,13 +92,14 @@ static int invoke(int kind, Host *h, const MMTextBoxRuntimeServices *p)
     default: return mm_text_box_text_selected(h->live, p);
     }
 }
+enum { BORDER_TEST_CLIP_CREATE = -5 };
 typedef struct BorderFixture
 {
     MMTextBoxBounds parent, stored_undo;
     MMTextBoxState caption;
     MMTextBoxRuntime runtime;
     MMTextBoxBorderOperation calls[20];
-    MMTextBoxClipboardOperation clipboard_calls[5];
+    int clipboard_calls[5];
     MMI32 index, clicked_index, undo_index, warp_x, warp_y;
     int count, tool, selected, clicked, minimized, allocated, accepted, fail_at;
     int dirtied, fail_dirty;
@@ -148,10 +149,18 @@ static int border_clipboard_call(void *context, MMTextBoxClipboardOperation op, 
         test->clipboard_count == 5)
         return -58;
     test->clipboard_calls[test->clipboard_count++] = op;
-    if (op == MM_BOX_CLIP_CREATE)
-        q->object = test;
-    else if (q->object != test)
+    if (q->object != test)
         return -58;
+    return 1;
+}
+
+static int with_border_create(void *context, MMTextBoxCreateClipboardApply apply, void **document)
+{
+    BorderFixture *test = context;
+    if (apply != mm_text_box_clipboard_create || test->clipboard_count == 5)
+        return -58;
+    test->clipboard_calls[test->clipboard_count++] = BORDER_TEST_CLIP_CREATE;
+    *document = test;
     return 1;
 }
 
@@ -184,6 +193,7 @@ static int with_border_clipboard(void *context, MMTextBoxClipboardDispatch dispa
     services.context = test;
     services.call = border_clipboard_call;
     services.with_movie = with_border_movie;
+    services.with_create = with_border_create;
     services.with_paste = NULL;
     return dispatch(action, inline_text, &services);
 }
@@ -363,7 +373,7 @@ static int border_view(void)
             int cut = i == MM_BOX_TOOL_CUT_OBJECT;
             CHECK(test.calls[2] == MM_BOX_BORDER_END_CAPTURE && test.calls[3] == MM_BOX_BORDER_CLICK);
             CHECK(test.clipboard_at == 2 && test.clipboard_count == 4 && test.hide_at == cut);
-            CHECK(test.clipboard_calls[0] == MM_BOX_CLIP_CREATE && test.clipboard_calls[1] == MM_BOX_CLIP_PUBLISH);
+            CHECK(test.clipboard_calls[0] == BORDER_TEST_CLIP_CREATE && test.clipboard_calls[1] == MM_BOX_CLIP_PUBLISH);
             CHECK(test.clipboard_calls[2] == MM_BOX_CLIP_RELEASE && test.clipboard_calls[3] == MM_BOX_CLIP_CUE);
             CHECK(!cut || test.index == -1);
         }

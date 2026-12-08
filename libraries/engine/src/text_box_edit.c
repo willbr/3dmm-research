@@ -417,25 +417,25 @@ static int capture_caption(void *text, MMTextBoxClipboard *clipboard, const MMTe
     q.captured = &clipboard->text;
     return CALL(MM_BOX_CAPTURE_TEXT);
 }
-int mm_text_box_clipboard_create(void *text, const MMTextBoxEditServices *p)
+int mm_text_box_clipboard_create(void *text, const MMTextBoxEditServices *p, void **output)
 {
-    MMTextBoxEditRequest q;
-    int result;
-    result = publish(NULL, p);
-    if (result <= 0) return result;
-    q.object = NULL;
-    result = CALL(MM_BOX_ALLOCATE_CLIPBOARD);
-    if (result <= 0) return result;
-    if (!q.object) return 0;
-    result = capture_caption(text, p->clipboard(p->context, q.object), p);
+    void *document;
+    MMTextBoxClipboard *payload;
+    int result, released;
+    *output = NULL;
+    result = p->allocate_clipboard(p->context, &document, &payload);
+    if (result <= 0)
+        return result;
+    result = capture_caption(text, payload, p);
     if (result > 0)
     {
-        result = publish(q.object, p);
-        if (result > 0)
-            return result;
+        *output = document;
+        return result;
     }
-    TRY(release(q.object, p));
-    return result;
+    released = release(document, p);
+    if (result < 0)
+        return result;
+    return released < 0 ? released : 0;
 }
 void mm_text_box_clipboard_dispose(MMTextBoxClipboard *clipboard)
 {
@@ -599,7 +599,7 @@ static int edit_clipboard(int action, int inline_text, const MMTextBoxClipboardS
             TRY(CLIP(MM_BOX_CLIP_CUE));
             return CLIP(MM_BOX_CLIP_EDIT_TEXT);
         }
-        result = CLIP(MM_BOX_CLIP_CREATE);
+        result = s->with_create(s->context, mm_text_box_clipboard_create, &q.object);
         if (result <= 0)
             return result;
         if (action == MM_BOX_CLIP_CUT)

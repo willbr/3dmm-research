@@ -65,8 +65,10 @@ static bool TestTextBoxEdit(PScene scene, PChunkyFile file)
             ok = ok && trace.Word(flags) && trace.Word(copy->FSetAcrText(kacrRed)) &&
                 trace.Word(copy->FSetDypFontText(20)) && trace.Word(copy->FSetStyleText(fontBold)) &&
                 trace.Word(copy->FSetOnnText(0));
-            auto clipboard = TextBoxClipboard::PtclpNew(copy);
-            ok = ok && clipboard && trace.Word(clipboard && clipboard->FIs(kclsTextBoxClipboard));
+            void *document = nullptr;
+            auto created = TextBoxClipboard::WithCreate(copy, mm_text_box_clipboard_create, &document);
+            auto clipboard = static_cast<PDocumentBase>(document);
+            ok = ok && created > 0 && clipboard && trace.Word(clipboard->FIs(kclsTextBoxClipboard));
             ReleasePpo(&clipboard);
         }
         ReleasePpo(&copy); ReleasePpo(&source);

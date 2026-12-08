@@ -39,7 +39,7 @@ typedef struct BoxTestHost
 static MMTextBoxState *box_state(void *v, void *p) { (void)v; return &((TestBox *)p)->state; }
 static MMTextBoxRuntime *box_runtime(void *v, void *p) { (void)v; return &((TestBox *)p)->runtime; }
 static MMTextBoxUndo *box_undo(void *v, void *p) { (void)v; return &((TestBox *)p)->undo; }
-static MMTextBoxClipboard *box_clipboard(void *v, void *p) { (void)v; return &((TestBox *)p)->clipboard; }
+enum { BOX_TEST_ALLOCATE_CLIPBOARD = -8 };
 static int box_step(BoxTestHost *h, int op)
 {
     BoxTestEvent *e = &h->events[h->calls++];
@@ -53,6 +53,17 @@ static int box_step(BoxTestHost *h, int op)
     }
     if (h->calls == h->failAt) return h->error;
     if (op == h->falseOp && ++h->falseCount == h->falseAt) return 0;
+    return 1;
+}
+static int box_allocate_clipboard(void *context, void **document, MMTextBoxClipboard **payload)
+{
+    BoxTestHost *h = context;
+    int status = box_step(h, BOX_TEST_ALLOCATE_CLIPBOARD);
+    if (status <= 0)
+        return status;
+    *document = &h->objects[3];
+    *payload = &h->objects[3].clipboard;
+    memset(*payload, 0, sizeof(**payload));
     return 1;
 }
 static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditRequest *q)
@@ -69,8 +80,6 @@ static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditReque
     case MM_BOX_ALLOCATE_UNDO:
         h->objects[2].undo.kind = q->value;
         q->object = h->nullOp == (int)op ? NULL : &h->objects[2]; break;
-    case MM_BOX_ALLOCATE_CLIPBOARD:
-        q->object = h->nullOp == (int)op ? NULL : &h->objects[3]; break;
     case MM_BOX_INITIALIZE: if (h->mutate) h->input.left = -17; break;
     case MM_BOX_INPUT_BOUNDS: q->value = h->hasBounds; q->bounds = h->input; break;
     case MM_BOX_RELEASE:
@@ -157,7 +166,8 @@ static MMTextBoxEditServices box_setup(BoxTestHost *h)
     h->objects[3].clipboard.background = h->objects[0].background;
     h->objects[3].clipboard.bounds = h->input;
     p.context = h; p.call = box_call; p.state = box_state; p.runtime = box_runtime;
-    p.undo = box_undo; p.clipboard = box_clipboard; p.black = 0x01000000; p.clear = 0xffffffffU; p.update = 8;
+    p.undo = box_undo; p.allocate_clipboard = box_allocate_clipboard;
+    p.black = 0x01000000; p.clear = 0xffffffffU; p.update = 8;
     return p;
 }
 #endif
