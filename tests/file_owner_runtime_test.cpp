@@ -29,10 +29,10 @@ public:
     bool Open(bool create, LegacyUlong flags) { return _FOpen(create, flags); }
     void Close() { _Close(); }
     void State() {
-        const auto &state = _file.state;
+        const auto &state = *_registration->owner;
         Word(state.flags); Word(state.error); Word(state.open); Word(state.ever_open); Word(state.wrote); Word(state.handle != nullptr);
     }
-    void Unmark() { _file.state.flags &= ~ffilMark; }
+    void Unmark() { _registration->owner->flags &= ~ffilMark; }
 };
 static Probe *observed;
 class Errors : public ErrorStack

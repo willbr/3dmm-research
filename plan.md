@@ -4617,9 +4617,16 @@ Save stages now use the file provider that opens the working archive.
 The provider tries cleanup on release and retries after registered files
 close. Native stages without a provider can still close directly.
 
-Next, move named working-file allocation into the C89 native file
-services. Live archive aliases must continue to resolve to the same
-registered file during the Studio cutover.
+The C89 native file services now allocate and release the registered
+file, its handle state and its lock. Studio's working archives and
+legacy `FileObject` callers still share the same file registration.
+`FileObject` supplies the filename, diagnostics and reference count
+for its legacy callers. C-only callers can use the registration as
+their file token with a C-owned reference count.
+
+Next, pass registration tokens directly through Studio's working-file
+provider. Remove its need for a `FileObject` wrapper while preserving
+the identity shared with legacy callers.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

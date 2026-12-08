@@ -68,8 +68,7 @@ class FileObject : public FileObject_PAR
 
   protected:
     Filename _fni;
-    MMNativeNamedFile _file;
-    MMRegisteredFile _registration;
+    MMRegisteredFile *_registration;
 
     // private methods
     FileObject(Filename *pfni, LegacyUlong grffil);
@@ -77,7 +76,6 @@ class FileObject : public FileObject_PAR
 
     bool _FOpen(bool fCreate, LegacyUlong grffil);
     void _Close(bool fFinal = fFalse);
-    void _SetFpPos(FilePosition fp);
     MMFileOwnerHost _OwnerHost();
     static const MMNativeNamedFileDiagnostics *_FileDiagnostics();
     static MMFileRegistry *_Registry();
@@ -105,26 +103,26 @@ class FileObject : public FileObject_PAR
     virtual void Release(void);
     void Mark(void)
     {
-        _file.state.flags |= ffilMark;
+        _registration->owner->flags |= ffilMark;
     }
 
     LegacyLong ElError(void)
     {
-        return _file.state.error;
+        return _registration->owner->error;
     }
     void SetEl(LegacyLong el = elNil)
     {
-        _file.state.error = el;
+        _registration->owner->error = el;
     }
     bool FSetGrffil(LegacyUlong grffil, LegacyUlong grffilMask = ~0);
     LegacyUlong GrffilCur(void)
     {
-        return _file.state.flags;
+        return _registration->owner->flags;
     }
     void SetTemp(bool fTemp = fTrue);
     bool FTemp(void)
     {
-        return FPure(_file.state.flags & ffilTemp);
+        return FPure(GrffilCur() & ffilTemp);
     }
     void GetFni(Filename *pfni)
     {

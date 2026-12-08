@@ -41275,3 +41275,36 @@ presentation sequences, two audible PCM captures, and eight SDL
 frame, presentation and sound event sequences matched the preceding
 build. All 144 retail verdicts matched, including 45 differences and
 40 inconclusive comparisons. Evidence is in `tmp/c89-save-stage-cleanup`.
+
+## C89 registered file allocation (8 December 2026)
+
+The native file services now allocate the registration, handle state,
+and lock. Final release closes the owner, detaches it from the registry,
+and frees the storage. Studio's live archive aliases still share one
+registration. The `FileObject` adapter supplies the filename,
+diagnostics, and legacy reference count. The standalone C fixture
+uses the registration as the file token and exercises its C-owned
+reference count with a second acquisition and final release.
+
+All 51 focused x64 checks, 45 x86 checks, 31 C89 syntax checks and
+22 standalone x86 tests passed. The native source passed strict C89
+compilation for Windows x86 and x64 in both path profiles and Linux
+x64. The file owner runtime fingerprint remained `CEE01DFA` on both
+Windows builds. Studio and Marcus rebuilt, and Marcus was relaunched.
+
+The native round trip reproduced the movie bytes and all 18 runtime
+fingerprints and released its private workspaces. Studio's ordinary
+and read-only saves and six VMMs matched the preceding build byte for
+byte. Six sampled VMM frames matched. The locked save retried the
+remembered filename and reopened with both authored props. Rejecting
+a malformed VMM restored the previous mounts, actor state and viewport.
+Retail reopened Save As, Save, and the recovered output with matching
+actor state in suite `20261208T183621Z-8299b8c6`.
+
+Suite `20261208T183355Z-952e6a5f` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per
+player, eight Marcus frame and presentation sequences, two audible
+PCM captures, and eight SDL frame, presentation and sound event
+sequences matched the preceding build. All 144 retail verdicts
+matched, including 45 differences and 40 inconclusive comparisons.
+Evidence is in `tmp/c89-native-file-ownership`.

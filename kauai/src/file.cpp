@@ -10,6 +10,7 @@
     Shared (platform independent) file APIs.
 
 ***************************************************************************/
+#include <new>
 #include <system_error>
 #include "util.h"
 #include "handle_services.h"
@@ -99,7 +100,7 @@ PFileObject FileObject::PfilFirst(void)
 
 PFileObject FileObject::PfilNext(void)
 {
-    return FileFromRegistration(mm_file_registry_next(&_registration));
+    return FileFromRegistration(mm_file_registry_next(_registration));
 }
 
 MMFileOpsHost FileObject::CoreFileOps()
@@ -116,8 +117,16 @@ MMFileOpsHost FileObject::CoreFileOps()
     host.name_status = [](void *, void *p) -> int { return static_cast<Filename *>(p)->TExists(); };
     host.delete_name = [](void *, void *p) -> int { return static_cast<Filename *>(p)->FDelete(); };
     host.construct = [](void *, void *p, MMU32 flags) -> MMRegisteredFile * {
-        auto *file = NewObj FileObject(static_cast<Filename *>(p), flags);
-        return file ? &file->_registration : nullptr;
+        try
+        {
+            auto *file = NewObj FileObject(static_cast<Filename *>(p), flags);
+            return file ? file->_registration : nullptr;
+        }
+        catch (const std::bad_alloc &)
+        {
+            PushErc(ercOomNew);
+            return nullptr;
+        }
     };
     host.destroy = [](void *, void *p) { delete static_cast<PFileObject>(p); };
     host.invalid_release = [](void *, void *) { Bug("calling Release without an AddRef"); };
@@ -149,7 +158,7 @@ MMFileOpsHost FileObject::CoreFileOps()
 
 MMRegisteredFile *FileObject::CoreFileRegistration(void *file)
 {
-    return file ? &static_cast<PFileObject>(file)->_registration : nullptr;
+    return file ? static_cast<PFileObject>(file)->_registration : nullptr;
 }
 
 /***************************************************************************
@@ -158,14 +167,11 @@ MMRegisteredFile *FileObject::CoreFileRegistration(void *file)
 FileObject::FileObject(Filename *pfni, LegacyUlong grffil)
 {
     AssertPo(pfni, ffniFile);
-    auto *registry = _Registry();
     _fni = *pfni;
-    int error = 0;
-    if (!mm_native_named_file_init(&_file, reinterpret_cast<const MMNativePathChar *>(_fni._Path()),
-                                   grffil, _FileDiagnostics(), this, &error))
-        throw std::system_error(error, std::system_category());
-
-    mm_native_named_file_register(&_file, registry, &_registration, this, &_fni, &_references);
+    if (!mm_native_named_file_new(&_registration, _Registry(), &_fni,
+                                  reinterpret_cast<const MMNativePathChar *>(_fni._Path()), grffil,
+                                  this, &_references, _FileDiagnostics()))
+        throw std::bad_alloc();
 }
 
 /***************************************************************************
@@ -173,11 +179,7 @@ FileObject::FileObject(Filename *pfni, LegacyUlong grffil)
 ***************************************************************************/
 FileObject::~FileObject(void)
 {
-    _Close(fTrue);
-
-    mm_file_registry_detach(_Registry(), &_registration);
-
-    mm_native_named_file_dispose(&_file);
+    mm_native_named_file_delete(_registration);
 }
 
 /***************************************************************************
@@ -191,7 +193,7 @@ PFileObject FileObject::PfilOpen(Filename *pfni, LegacyUlong grffil)
 
 MMReadStream FileObject::ReadStream()
 {
-    return mm_native_named_file_stream(&_file);
+    return mm_native_named_file_stream(_registration);
 }
 
 /***************************************************************************
@@ -231,7 +233,7 @@ PFileObject FileObject::PfilFromFni(Filename *pfni)
 ***************************************************************************/
 bool FileObject::FSetGrffil(LegacyUlong grffil, LegacyUlong grffilMask)
 {
-    return mm_registered_file_set_flags(&_registration, grffil, grffilMask) != 0;
+    return mm_registered_file_set_flags(_registration, grffil, grffilMask) != 0;
 }
 
 /***************************************************************************
@@ -241,7 +243,7 @@ bool FileObject::FSetGrffil(LegacyUlong grffil, LegacyUlong grffilMask)
 void FileObject::Release(void)
 {
     const auto host = CoreFileOps();
-    mm_file_ops_release(&host, &_registration);
+    mm_file_ops_release(&host, _registration);
 }
 
 /***************************************************************************
@@ -251,9 +253,10 @@ void FileObject::GetStnPath(PString pstn)
 {
     AssertThis(0);
 
-    mm_native_named_file_enter(&_file);
+    const auto host = _OwnerHost();
+    host.enter(host.context);
     _fni.GetStnPath(pstn);
-    mm_native_named_file_leave(&_file);
+    host.leave(host.context);
 }
 
 /***************************************************************************
@@ -262,7 +265,7 @@ void FileObject::GetStnPath(PString pstn)
 void FileObject::SetTemp(bool fTemp)
 {
     const auto host = _OwnerHost();
-    mm_file_owner_set_temp(&_file.state, &host, fTemp);
+    mm_file_owner_set_temp(_registration->owner, &host, fTemp);
 }
 
 /***************************************************************************
@@ -276,7 +279,7 @@ bool FileObject::FSetFni(Filename *pfni)
     AssertPo(pfni, ffniFile);
     Filename scratch;
     const auto host = CoreFileOps();
-    return mm_file_ops_set_name(&host, &_registration, pfni, &scratch) != 0;
+    return mm_file_ops_set_name(&host, _registration, pfni, &scratch) != 0;
 }
 
 /***************************************************************************
@@ -313,10 +316,11 @@ void FileObject::ShutDown(void)
 void FileObject::AssertValid(LegacyUlong grf)
 {
     FileObject_PAR::AssertValid(fobjAllocated);
-    mm_native_named_file_enter(&_file);
+    const auto host = _OwnerHost();
+    host.enter(host.context);
     AssertPo(&_fni, ffniFile);
-    mm_native_named_file_leave(&_file);
-    const bool found = mm_file_registry_contains(_Registry(), &_registration) != 0;
+    host.leave(host.context);
+    const bool found = mm_file_registry_contains(_Registry(), _registration) != 0;
     Assert(found, "not in file list");
 }
 #endif // DEBUG

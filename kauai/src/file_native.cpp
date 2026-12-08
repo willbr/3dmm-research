@@ -56,47 +56,42 @@ const MMNativeNamedFileDiagnostics *FileObject::_FileDiagnostics()
 
 MMFileOwnerHost FileObject::_OwnerHost()
 {
-    return mm_native_named_file_host(&_file);
+    return _registration->file_host(_registration->file_context);
 }
 
 bool FileObject::_FOpen(bool create, LegacyUlong flags)
 {
     const auto host = _OwnerHost();
-    return mm_file_owner_open(&_file.state, &host, create, flags) != 0;
+    return mm_file_owner_open(_registration->owner, &host, create, flags) != 0;
 }
 void FileObject::_Close(bool final)
 {
     const auto host = _OwnerHost();
-    mm_file_owner_close(&_file.state, &host, final);
+    mm_file_owner_close(_registration->owner, &host, final);
 }
 void FileObject::Flush()
 {
-    mm_registered_file_flush(&_registration);
-}
-void FileObject::_SetFpPos(FilePosition position)
-{
-    const auto host = _OwnerHost();
-    mm_file_owner_seek(&_file.state, &host, position);
+    mm_registered_file_flush(_registration);
 }
 bool FileObject::FSetFpMac(FilePosition bytes)
 {
     const auto host = _OwnerHost();
-    return mm_file_owner_resize(&_file.state, &host, bytes) != 0;
+    return mm_file_owner_resize(_registration->owner, &host, bytes) != 0;
 }
 FilePosition FileObject::FpMac()
 {
     const auto host = _OwnerHost();
-    return static_cast<FilePosition>(mm_file_owner_size(&_file.state, &host));
+    return static_cast<FilePosition>(mm_file_owner_size(_registration->owner, &host));
 }
 bool FileObject::FReadRgb(void *data, LegacyLong bytes, FilePosition position)
 {
     const auto host = _OwnerHost();
-    return mm_file_owner_read(&_file.state, &host, data, bytes, position) != 0;
+    return mm_file_owner_read(_registration->owner, &host, data, bytes, position) != 0;
 }
 bool FileObject::FWriteRgb(void *data, LegacyLong bytes, FilePosition position)
 {
     const auto host = _OwnerHost();
-    return mm_file_owner_write(&_file.state, &host, data, bytes, position) != 0;
+    return mm_file_owner_write(_registration->owner, &host, data, bytes, position) != 0;
 }
 
 /***************************************************************************
@@ -106,7 +101,7 @@ bool FileObject::FSwapNames(PFileObject pfil)
 {
     Filename scratch;
     const auto host = CoreFileOps();
-    return mm_file_ops_swap(&host, &_registration, &pfil->_registration, &scratch) != 0;
+    return mm_file_ops_swap(&host, _registration, pfil->_registration, &scratch) != 0;
 }
 
 /***************************************************************************
@@ -116,5 +111,5 @@ bool FileObject::FSwapNames(PFileObject pfil)
 bool FileObject::FRename(Filename *pfni)
 {
     const auto host = CoreFileOps();
-    return mm_file_ops_rename(&host, &_registration, pfni) != 0;
+    return mm_file_ops_rename(&host, _registration, pfni) != 0;
 }

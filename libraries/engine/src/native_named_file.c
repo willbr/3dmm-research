@@ -1,40 +1,30 @@
 #include "mm/native_named_file.h"
 #include <stdlib.h>
 
-int mm_native_named_file_init(MMNativeNamedFile *file, const MMNativePathChar *path, MMU32 flags,
-                              const MMNativeNamedFileDiagnostics *diagnostics, void *context, int *error)
+typedef struct MMNativeNamedFile
 {
-    MMNativeMutex *mutex = mm_native_mutex_create(error);
-    if (!mutex)
-        return 0;
-    mm_file_owner_init(&file->state, flags);
-    file->mutex = mutex;
-    file->path = path;
-    file->diagnostics = diagnostics;
-    file->diagnostic_context = context;
-    return 1;
-}
+    MMRegisteredFile registration;
+    MMReference references;
+    MMFileOwner state;
+    MMFileRegistry *registry;
+    MMNativeMutex *mutex;
+    const MMNativePathChar *path;
+    const MMNativeNamedFileDiagnostics *diagnostics;
+} MMNativeNamedFile;
 
-void mm_native_named_file_dispose(MMNativeNamedFile *file)
+static void enter(void *p)
 {
-    mm_native_mutex_destroy(file->mutex);
-    file->mutex = NULL;
-}
-
-void mm_native_named_file_enter(MMNativeNamedFile *file)
-{
+    const MMNativeNamedFile *file = p;
     if (mm_native_mutex_enter(file->mutex))
         abort();
 }
 
-void mm_native_named_file_leave(MMNativeNamedFile *file)
+static void leave(void *p)
 {
+    const MMNativeNamedFile *file = p;
     if (mm_native_mutex_leave(file->mutex))
         abort();
 }
-
-static void enter(void *p) { mm_native_named_file_enter(p); }
-static void leave(void *p) { mm_native_named_file_leave(p); }
 
 static void *open_file(void *p, int create, MMU32 flags)
 {
@@ -69,34 +59,35 @@ static int write(void *p, void *handle, const void *bytes, MMU32 count)
 static void issue(void *p, int code)
 {
     const MMNativeNamedFile *file = p;
-    file->diagnostics->issue(file->diagnostic_context, code);
+    file->diagnostics->issue(file->registration.object, code);
 }
 
 static void validate(void *p, int base)
 {
     const MMNativeNamedFile *file = p;
-    file->diagnostics->validate(file->diagnostic_context, base);
+    file->diagnostics->validate(file->registration.object, base);
 }
 
 static void arguments(void *p, int operation, const void *data, MMI32 bytes, MMI32 position)
 {
     const MMNativeNamedFile *file = p;
-    file->diagnostics->arguments(file->diagnostic_context, operation, data, bytes, position);
+    file->diagnostics->arguments(file->registration.object, operation, data, bytes, position);
 }
 
 static void assertion(void *p, int code)
 {
     const MMNativeNamedFile *file = p;
-    file->diagnostics->assertion(file->diagnostic_context, code);
+    file->diagnostics->assertion(file->registration.object, code);
 }
 
-MMFileOwnerHost mm_native_named_file_host(MMNativeNamedFile *file)
+static MMFileOwnerHost named_file_host(void *p)
 {
+    const MMNativeNamedFile *file = p;
     static const MMFileOwnerHost native = {
         NULL, enter, leave, open_file, close_file, flush, remove_file, seek, resize, size, read, write,
         NULL, NULL, NULL, NULL, 0};
     MMFileOwnerHost host = native;
-    host.context = file;
+    host.context = p;
     if (file->diagnostics)
     {
         host.issue = file->diagnostics->issue ? issue : NULL;
@@ -111,29 +102,54 @@ MMFileOwnerHost mm_native_named_file_host(MMNativeNamedFile *file)
 static int read_at(void *p, MMU32 offset, void *bytes, size_t count)
 {
     MMNativeNamedFile *file = p;
-    const MMFileOwnerHost host = mm_native_named_file_host(file);
+    const MMFileOwnerHost host = named_file_host(file);
     return offset <= 0x7fffffffUL && count <= 0x7fffffffUL &&
            mm_file_owner_read(&file->state, &host, bytes, (MMI32)count, (MMI32)offset);
 }
 
-MMReadStream mm_native_named_file_stream(MMNativeNamedFile *file)
+MMReadStream mm_native_named_file_stream(const MMRegisteredFile *record)
 {
     MMReadStream stream;
-    const MMFileOwnerHost host = mm_native_named_file_host(file);
-    stream.context = file;
-    stream.length = mm_file_owner_size(&file->state, &host);
+    const MMFileOwnerHost host = named_file_host(record->file_context);
+    stream.context = record->file_context;
+    stream.length = mm_file_owner_size(record->owner, &host);
     stream.read_at = read_at;
     return stream;
 }
 
-static MMFileOwnerHost registered_host(void *file)
-{ return mm_native_named_file_host(file); }
-
-void mm_native_named_file_register(MMNativeNamedFile *file, MMFileRegistry *registry, MMRegisteredFile *record,
-                                    void *object, void *name, MMReference *references)
+int mm_native_named_file_new(MMRegisteredFile **out, MMFileRegistry *registry, void *name, const MMNativePathChar *path,
+                             MMU32 flags, void *object, MMReference *references,
+                             const MMNativeNamedFileDiagnostics *diagnostics)
 {
-    mm_registered_file_init(record, object, name, &file->state, references, file, registered_host);
-    mm_file_registry_attach(registry, record);
+    MMNativeNamedFile *file = malloc(sizeof(*file));
+    if (!file)
+        return 0;
+    file->mutex = mm_native_mutex_create(NULL);
+    if (!file->mutex)
+    {
+        free(file);
+        return 0;
+    }
+    file->registry = registry;
+    file->path = path;
+    file->diagnostics = diagnostics;
+    mm_file_owner_init(&file->state, flags);
+    mm_reference_init(&file->references);
+    mm_registered_file_init(&file->registration, object ? object : &file->registration, name, &file->state,
+                            references ? references : &file->references, file, named_file_host);
+    *out = &file->registration;
+    mm_file_registry_attach(registry, &file->registration);
+    return 1;
+}
+
+void mm_native_named_file_delete(MMRegisteredFile *record)
+{
+    MMNativeNamedFile *file = record->file_context;
+    const MMFileOwnerHost host = named_file_host(file);
+    mm_file_owner_close(&file->state, &host, 1);
+    mm_file_registry_detach(file->registry, record);
+    mm_native_mutex_destroy(file->mutex);
+    free(file);
 }
 
 static void enter_registry(void *lock)

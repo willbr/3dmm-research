@@ -723,40 +723,43 @@ static int equal_native_paths(void *context, void *a, void *b)
     return mm_native_paths_equal(a, b);
 }
 
+static void delete_named_file(void *context, void *file)
+{
+    (void)context;
+    mm_native_named_file_delete(file);
+}
+
 static int check_named_stream(const MMNativePathChar *path, void *reference)
 {
-    MMNativeNamedFile file;
     MMFileRegistry registry;
-    MMRegisteredFile record;
-    MMReference references;
+    MMRegisteredFile *record, *alias;
     MMFileOpsHost ops = {0};
-    MMFileOwnerHost host;
     MMReadStream expected, stream;
     char header[MM_CHUNK_PREFIX_BYTES], copy[MM_CHUNK_PREFIX_BYTES];
     int ok;
     if (!mm_native_file_registry_init(&registry, NULL))
         return 0;
-    if (!mm_native_named_file_init(&file, path, MM_FILE_DENY_WRITE, NULL, NULL, NULL))
+    if (!mm_native_named_file_new(&record, &registry, (void *)path, path, MM_FILE_DENY_WRITE, NULL, NULL, NULL))
     {
         mm_native_file_registry_dispose(&registry);
         return 0;
     }
-    mm_reference_init(&references);
-    mm_native_named_file_register(&file, &registry, &record, &file, (void *)path, &references);
     ops.registry = &registry;
     ops.equal_names = equal_native_paths;
-    host = mm_native_named_file_host(&file);
-    stream = mm_native_named_file_stream(&file);
-    ok = mm_file_ops_find(&ops, (void *)path) == &record &&
+    ops.destroy = delete_named_file;
+    stream = mm_native_named_file_stream(record);
+    alias = mm_file_ops_acquire(&ops, (void *)path);
+    ok = record->object == record && mm_file_ops_find(&ops, (void *)path) == record &&
+         alias == record && record->references->count == 2 &&
          mm_native_file_read_stream(reference, &expected) && stream.length == expected.length &&
          mm_read_exact(&expected, 0, header, sizeof(header));
     mm_file_ops_shutdown(&ops);
-    ok = ok && !file.state.open && mm_read_exact(&stream, 0, copy, sizeof(copy)) &&
-         file.state.open && !memcmp(header, copy, sizeof(copy));
-    mm_file_owner_close(&file.state, &host, 1);
-    mm_file_registry_detach(&registry, &record);
+    ok = ok && !record->owner->open && mm_read_exact(&stream, 0, copy, sizeof(copy)) &&
+         record->owner->open && !memcmp(header, copy, sizeof(copy));
+    if (alias)
+        mm_file_ops_release(&ops, alias);
+    mm_file_ops_release(&ops, record);
     ok = ok && !mm_file_ops_find(&ops, (void *)path);
-    mm_native_named_file_dispose(&file);
     mm_native_file_registry_dispose(&registry);
     return ok;
 }

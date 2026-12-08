@@ -18,28 +18,16 @@ typedef struct MMNativeNamedFileDiagnostics
     int debug_read;
 } MMNativeNamedFileDiagnostics;
 
-typedef struct MMNativeNamedFile
-{
-    MMFileOwner state;
-    MMNativeMutex *mutex;
-    const MMNativePathChar *path;
-    const MMNativeNamedFileDiagnostics *diagnostics;
-    void *diagnostic_context;
-} MMNativeNamedFile;
-
-/* The owner keeps its handle and recursive lock. The path is a borrowed
- * terminated buffer at a stable address. Name transactions can update its
- * contents with the lock held. Diagnostic services are optional and borrowed.
- * Close with mm_file_owner_close before disposing the lock. */
-int mm_native_named_file_init(MMNativeNamedFile *, const MMNativePathChar *, MMU32 flags,
-                              const MMNativeNamedFileDiagnostics *, void *diagnostic_context, int *error);
-void mm_native_named_file_dispose(MMNativeNamedFile *);
-void mm_native_named_file_enter(MMNativeNamedFile *);
-void mm_native_named_file_leave(MMNativeNamedFile *);
-MMFileOwnerHost mm_native_named_file_host(MMNativeNamedFile *);
-MMReadStream mm_native_named_file_stream(MMNativeNamedFile *);
-void mm_native_named_file_register(MMNativeNamedFile *, MMFileRegistry *, MMRegisteredFile *,
-                                    void *object, void *name, MMReference *);
+/* Allocate and register an unopened file. The registry, name, terminated
+ * path and optional diagnostics are borrowed until deletion. The path stays
+ * at a stable address while name transactions update its contents. If no
+ * object or reference state is supplied, use the registration as the object
+ * and initialize one owned reference. Diagnostics receive the object token. */
+int mm_native_named_file_new(MMRegisteredFile **out, MMFileRegistry *, void *name, const MMNativePathChar *,
+                             MMU32 flags, void *object, MMReference *, const MMNativeNamedFileDiagnostics *);
+/* Close the file, detach it from its registry and free its storage. */
+void mm_native_named_file_delete(MMRegisteredFile *);
+MMReadStream mm_native_named_file_stream(const MMRegisteredFile *);
 int mm_native_file_registry_init(MMFileRegistry *, int *error);
 /* Detach all files and stop registry callers before disposal. */
 void mm_native_file_registry_dispose(MMFileRegistry *);
