@@ -33,7 +33,7 @@ extern "C"
                     MMU32 bytes);
         void (*release_file)(void *, void *file);
         void (*release_map)(void *, void *map);
-        int (*is_temp)(void *, void *file);
+        int (*is_temp)(void *, void *file, int *temporary); /* Returns whether the flag could be read. */
         void (*set_temp)(void *, void *file, int temporary);
         int (*write_index)(void *, const MMChunkSaveState *, MMU32 creator);
         int (*rename)(void *, void *file); /* Existing target removal is host policy. */

@@ -150,7 +150,7 @@ static void model_block(MMOwnedBlock *block, Fixture *f, int packed)
         NULL, handle_allocate, handle_release, handle_size, handle_lock, handle_unlock, handle_resize, NULL
     };
     static const MMBlockFileServices files = {NULL, retain_file, release_file, temp_file, read_bytes, write_bytes,
-                                              NULL, NULL};
+                                              NULL, NULL, NULL, NULL};
     MMBlockFile file;
     file.file = f;
     file.offset = 3;

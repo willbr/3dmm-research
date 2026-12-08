@@ -4586,8 +4586,14 @@ and resize files during creation, growth and save staging. A failed
 length lookup leaves the output untouched and prevents allocation
 from trying to grow the file.
 
-Next, move temporary-file flags and write-state queries onto the
-provider so archives can drop their separate flag callbacks.
+The payload provider now supplies archive write-state and temporary-file
+flags. Reload requires a confirmed read-only backing file. Relocating
+saves check the previous file's temporary flag before allocating a
+replacement, while direct saves continue to write the directory in place.
+
+Next, move archive error queries and reset onto the file provider and
+replace registration lookup in the archive's named save and rename path
+with a typed file binding.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

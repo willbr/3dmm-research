@@ -18,6 +18,20 @@ int mm_block_file_resize(const MMBlockFileServices *files, void *file, MMU32 byt
     return files && files->resize && file && bytes <= 0x7fffffffUL && files->resize(files->context, file, bytes);
 }
 
+int mm_block_file_get_flags(const MMBlockFileServices *files, void *file, MMU32 *flags)
+{
+    MMU32 value;
+    if (!files || !files->get_flags || !file || !flags || !files->get_flags(files->context, file, &value))
+        return 0;
+    *flags = value;
+    return 1;
+}
+
+int mm_block_file_set_flags(const MMBlockFileServices *files, void *file, MMU32 flags, MMU32 mask)
+{
+    return files && files->set_flags && file && files->set_flags(files->context, file, flags, mask);
+}
+
 static int file_view_valid(const MMBlockFileView *view)
 {
     return view && view->files && view->extent.file &&

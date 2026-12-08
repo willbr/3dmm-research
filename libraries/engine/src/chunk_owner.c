@@ -49,19 +49,20 @@ int mm_chunk_owner_options(MMChunkOwner *o, const MMChunkOptionServices *s, MMU3
 typedef struct ChunkFileOptions
 {
     MMChunkOwnerStorage *storage;
-    const MMRegisteredFile *registered;
+    void *file;
+    MMU32 flags;
 } ChunkFileOptions;
 
 static MMU32 option_file_flags(void *context)
 {
     const ChunkFileOptions *options = context;
-    return options->registered->owner->flags;
+    return options->flags;
 }
 
 static int set_option_file_flags(void *context, MMU32 flags, MMU32 mask)
 {
     const ChunkFileOptions *options = context;
-    return mm_registered_file_set_flags(options->registered, flags, mask);
+    return mm_block_file_set_flags(options->storage->block_files, options->file, flags, mask);
 }
 
 static void read_option_free_map(void *context)
@@ -111,15 +112,14 @@ MMRegisteredFile *mm_chunk_owner_main_registration(const MMChunkOwnerStorage *st
     return registered_file(&storage->io, storage->owner->files.main_file);
 }
 
-int mm_chunk_owner_registered_options(MMChunkOwnerStorage *storage, const MMRegisteredFile *file,
-                                      MMU32 flags, MMU32 mask)
+int mm_chunk_owner_set_options(MMChunkOwnerStorage *storage, MMU32 flags, MMU32 mask)
 {
     ChunkFileOptions options;
     MMChunkOptionServices services = {NULL, option_file_flags, set_option_file_flags, read_option_free_map};
-    if (!file || file->object != storage->owner->files.main_file)
-        return MM_CHUNK_BAD_FILE;
     options.storage = storage;
-    options.registered = file;
+    options.file = storage->owner->files.main_file;
+    if (!mm_block_file_get_flags(storage->block_files, options.file, &options.flags))
+        return MM_CHUNK_BAD_FILE;
     services.context = &options;
     return mm_chunk_owner_options(storage->owner, &services, flags, mask);
 }
@@ -664,12 +664,8 @@ static void release_archive_table(void *context, void *table)
 static int archive_writable(void *context, void *file)
 {
     const MMChunkOwnerRead *reader = context;
-    const MMChunkOwnerFileIO *io = &reader->storage->io;
-    const MMRegisteredFile *registered;
-    if (io->is_writable)
-        return io->is_writable(file);
-    registered = registered_file(io, file);
-    return registered && (registered->owner->flags & MM_FILE_WRITE) != 0;
+    MMU32 flags;
+    return !mm_block_file_get_flags(reader->storage->block_files, file, &flags) || (flags & MM_FILE_WRITE) != 0;
 }
 
 static void retain_archive_file(void *context, void *file)
@@ -794,28 +790,20 @@ static void save_release_map(void *p, void *map)
     mm_free_map_close(map);
 }
 
-static int save_is_temp(void *p, void *file)
+static int save_is_temp(void *p, void *file, int *temporary)
 {
-    const MMChunkOwnerFileIO *io = &((const OwnerSave *)p)->storage->io;
-    const MMRegisteredFile *registered;
-    if (io->is_temp)
-        return io->is_temp(file);
-    registered = registered_file(io, file);
-    return registered && (registered->owner->flags & MM_FILE_TEMP) != 0;
+    const MMBlockFileServices *blocks = ((const OwnerSave *)p)->storage->block_files;
+    MMU32 flags;
+    if (!mm_block_file_get_flags(blocks, file, &flags))
+        return 0;
+    *temporary = (flags & MM_FILE_TEMP) != 0;
+    return 1;
 }
 
 static void save_set_temp(void *p, void *file, int temporary)
 {
-    const MMChunkOwnerFileIO *io = &((const OwnerSave *)p)->storage->io;
-    const MMRegisteredFile *registered;
-    if (io->set_temp)
-        io->set_temp(file, temporary);
-    else
-    {
-        registered = registered_file(io, file);
-        if (registered)
-            mm_registered_file_set_flags(registered, temporary ? MM_FILE_TEMP : 0, MM_FILE_TEMP);
-    }
+    const MMBlockFileServices *blocks = ((const OwnerSave *)p)->storage->block_files;
+    mm_block_file_set_flags(blocks, file, temporary ? MM_FILE_TEMP : 0, MM_FILE_TEMP);
 }
 
 static int write_directory(MMChunkOwnerStorage *storage, void *file, MMChunkFreeMap *map,
@@ -859,7 +847,6 @@ int mm_chunk_owner_save(MMChunkOwnerStorage *storage, const MMChunkOwnerSavePath
 {
     MMChunkSaveState state = mm_chunk_owner_save_state(storage->owner);
     MMChunkTable *table = owner_table(storage);
-    const MMChunkOwnerFileIO *io = &storage->io;
     const MMBlockFileServices *blocks = storage->block_files;
     OwnerSave save;
     MMChunkSaveIndex index;
@@ -878,7 +865,7 @@ int mm_chunk_owner_save(MMChunkOwnerStorage *storage, const MMChunkOwnerSavePath
     }
     if ((path || state.add_to_extra || state.extra_file) &&
         (!paths || !paths->create_temp || (path ? !paths->rename : !paths->swap_names) || !blocks->release ||
-         !blocks->read || !blocks->resize || (!io->registration && (!io->is_temp || !io->set_temp))))
+         !blocks->read || !blocks->resize || !blocks->set_flags))
         return MM_CHUNK_BAD_FILE;
     save.storage = storage;
     save.paths = paths;

@@ -78,11 +78,17 @@ static void RegisteredFileIO()
     MMBlockFileView sourceWrite = {files, {source, 1, 6}};
     MMStorageWriter output;
     MMU32 length;
+    MMU32 flags;
     char bytes[4];
     Check(mm_block_file_writer(&sourceWrite, &output) == MM_DATA_OK);
     Check(output.length == 6 && output.write_at(output.context, 0, "ABCDEF", 6));
     const auto input = source->ReadStream();
     Check(mm_block_file_size(files, destination, &length) && length == 0);
+    Check(mm_block_file_get_flags(files, destination, &flags) &&
+          (flags & (MM_FILE_WRITE | MM_FILE_TEMP)) == (MM_FILE_WRITE | MM_FILE_TEMP));
+    Check(mm_block_file_set_flags(files, destination, 0, MM_FILE_TEMP));
+    Check(mm_block_file_get_flags(files, destination, &flags) && (flags & MM_FILE_WRITE) && !(flags & MM_FILE_TEMP));
+    Check(mm_block_file_set_flags(files, destination, MM_FILE_TEMP, MM_FILE_TEMP));
     Check(input.length == 7 && mm_block_file_resize(files, destination, 10));
     MMBlockFileView slice = {files, {source, 1, sizeof(bytes)}};
     MMReadStream sliceReader;
@@ -106,8 +112,13 @@ static void RegisteredFileIO()
     auto fixed = *files;
     fixed.size = nullptr;
     fixed.resize = nullptr;
+    fixed.get_flags = nullptr;
+    fixed.set_flags = nullptr;
     Check(!mm_block_file_size(&fixed, destination, &length) && length == 10);
     Check(!mm_block_file_resize(&fixed, destination, 5));
+    const auto before = flags;
+    Check(!mm_block_file_get_flags(&fixed, destination, &flags) && flags == before);
+    Check(!mm_block_file_set_flags(&fixed, destination, 0, MM_FILE_TEMP));
     Check(mm_block_file_resize(files, source, 5) && input.length == 7);
     from.extent.offset = 1;
     to.extent = {source, 0, sizeof(bytes)};

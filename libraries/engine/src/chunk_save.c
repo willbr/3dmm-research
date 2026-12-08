@@ -8,7 +8,7 @@ int mm_chunk_save(MMChunkSaveState *state, const MMChunkSaveIndex *index,
     MMChunkEntry entry;
     MMU32 i, end, offset;
     void *temporary, *old, *source, *old_map, *extra, *extra_map;
-    int result;
+    int result, temporary_main = 1;
     if (!state || !index || !index->entry || !index->place || !io || !io->write_index ||
         (state->invalid_main && !named) || (!state->invalid_main && !state->main_file))
         return MM_CHUNK_BAD_FILE;
@@ -33,6 +33,8 @@ int mm_chunk_save(MMChunkSaveState *state, const MMChunkSaveIndex *index,
             return MM_CHUNK_BAD_FILE;
         end += entry.bytes;
     }
+    if (!state->invalid_main && !io->is_temp(io->context, state->main_file, &temporary_main))
+        return MM_CHUNK_IO;
     temporary = io->create_temp(io->context);
     if (!temporary)
         return MM_CHUNK_MEMORY;
@@ -72,7 +74,7 @@ int mm_chunk_save(MMChunkSaveState *state, const MMChunkSaveIndex *index,
         io->publish(io->context, state);
     if (old_map)
         io->release_map(io->context, old_map);
-    io->set_temp(io->context, temporary, state->invalid_main || io->is_temp(io->context, old));
+    io->set_temp(io->context, temporary, temporary_main);
     if (extra)
         io->release_file(io->context, extra);
     if (extra_map)

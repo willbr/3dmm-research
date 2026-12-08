@@ -106,7 +106,7 @@ void *mm_chunk_construct(const MMChunkConstruction *services, void *name, MMU32 
             issue(services, error);
             return NULL;
         }
-        if (mm_chunk_owner_registered_options(link->reader->storage, file, flags, 0xffffffffUL) != MM_CHUNK_OK)
+        if (mm_chunk_owner_set_options(link->reader->storage, flags, 0xffffffffUL) != MM_CHUNK_OK)
             return NULL;
         services->retain(services->context, link->owner);
         return link->owner;
@@ -131,7 +131,7 @@ void *mm_chunk_construct(const MMChunkConstruction *services, void *name, MMU32 
     }
     else if (mm_chunk_reader_read_index(reader) != MM_CHUNK_OK || mm_chunk_reader_validate_index(reader) != MM_CHUNK_OK)
         goto fail;
-    if (mm_chunk_owner_registered_options(storage, file, flags, 0xffffffffUL) != MM_CHUNK_OK)
+    if (mm_chunk_owner_set_options(storage, flags, 0xffffffffUL) != MM_CHUNK_OK)
         issue(services, MM_CONTAINER_INITIAL_OPTIONS);
     if (services->finish)
         services->finish(services->context, link->owner, create != 0);

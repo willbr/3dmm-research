@@ -179,22 +179,21 @@ static MMArchiveWriter movie_writer(void *resources, const MMMovieSaveServices *
 
 static int is_temporary(void *resources, const MMMovieSaveServices *s)
 {
-    const MMRegisteredFile *main = mm_chunk_owner_main_registration(archive_storage(resources, s));
-    return main && (main->owner->flags & MM_FILE_TEMP) != 0;
+    const MMChunkOwnerStorage *storage = archive_storage(resources, s);
+    MMU32 flags;
+    return mm_block_file_get_flags(storage->block_files, storage->owner->files.main_file, &flags) &&
+           (flags & MM_FILE_TEMP) != 0;
 }
 
 static void set_temporary(void *resources, const MMMovieSaveServices *s)
 {
-    const MMRegisteredFile *main = mm_chunk_owner_main_registration(archive_storage(resources, s));
-    if (main)
-        mm_registered_file_set_flags(main, MM_FILE_TEMP, MM_FILE_TEMP);
+    const MMChunkOwnerStorage *storage = archive_storage(resources, s);
+    mm_block_file_set_flags(storage->block_files, storage->owner->files.main_file, MM_FILE_TEMP, MM_FILE_TEMP);
 }
 
 static void archive_options(void *resources, const MMMovieSaveServices *s, MMU32 flags, MMU32 mask)
 {
-    MMChunkOwnerStorage *storage = archive_storage(resources, s);
-    if (mm_chunk_owner_registered_options(storage, mm_chunk_owner_main_registration(storage), flags, mask) != MM_CHUNK_OK &&
-        s->archive_options_issue)
+    if (mm_chunk_owner_set_options(archive_storage(resources, s), flags, mask) != MM_CHUNK_OK && s->archive_options_issue)
         s->archive_options_issue(s->context);
 }
 

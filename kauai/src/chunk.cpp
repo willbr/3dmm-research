@@ -551,7 +551,7 @@ bool KauaiSetChunkOwnerOptions(MMChunkOwnerStorage *storage, LegacyUlong flags, 
     static_assert(fcflWriteEnable == MM_CHUNK_WRITE && fcflTemp == MM_CHUNK_TEMP &&
         fcflMark == MM_CHUNK_MARK && fcflAddToExtra == MM_CHUNK_ADD_EXTRA &&
         fcflReadFromExtra == MM_CHUNK_READ_EXTRA, "container flag encoding");
-    return mm_chunk_owner_registered_options(storage, mm_chunk_owner_main_registration(storage), flags, mask) == MM_CHUNK_OK;
+    return mm_chunk_owner_set_options(storage, flags, mask) == MM_CHUNK_OK;
 }
 /***************************************************************************
     Return the level of error that we've encountered for this chunky file.

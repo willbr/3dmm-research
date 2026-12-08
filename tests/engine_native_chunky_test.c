@@ -1,5 +1,6 @@
 #include "mm/archive_reader.h"
 #include "mm/chunky_file.h"
+#include "mm/file_owner.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/native_archive_file.h"
 #include "mm/native_files.h"
@@ -686,7 +687,7 @@ static int check_temporary_archive(void)
     MMChunkLocation cached;
     MMOwnedBlock block;
     MMBlockIO io;
-    MMU32 number, position;
+    MMU32 number, position, flags;
     char copy[sizeof(payload)];
     int ok;
     if (!archive)
@@ -698,8 +699,11 @@ static int check_temporary_archive(void)
         mm_private_archive_close(archive);
         return 0;
     }
-    ok = mm_chunk_add_bytes(&writer.edit, writer.payloads->files, type, payload, sizeof(payload), &number) ==
-         MM_CHUNK_OK;
+    ok = mm_block_file_get_flags(reader->payloads.files, reader->storage->owner->files.main_file, &flags) &&
+         (flags & (MM_FILE_WRITE | MM_FILE_TEMP)) == (MM_FILE_WRITE | MM_FILE_TEMP) &&
+         mm_private_archive_reopen(archive) == MM_CHUNK_BAD_FILE &&
+         mm_chunk_add_bytes(&writer.edit, writer.payloads->files, type, payload, sizeof(payload), &number) ==
+             MM_CHUNK_OK;
     chunks = mm_chunk_owner_access(reader->storage);
     ok = ok && mm_chunk_find(&chunks, type, number, &position) == MM_CHUNK_OK &&
          mm_chunk_owner_cache(reader->storage, position, &cached) == MM_CHUNK_OK &&

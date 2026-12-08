@@ -56,10 +56,9 @@ MMPrivateArchive *mm_private_archive_open_named(const MMNamedArchiveServices *, 
 /* Archive references and borrowed views are confined to the owning thread. */
 void mm_private_archive_retain(MMPrivateArchive *);
 void mm_private_archive_close(MMPrivateArchive *);
-/* Reload the index of a read-only backing file and discard its staged data on
- * success. Failed reloads leave the existing graph intact. A caller that knows
- * the backing file is writable can veto reload through backing_writable. */
-int mm_private_archive_reopen(MMPrivateArchive *, int backing_writable);
+/* Reload the index when the provider confirms a read-only backing file.
+ * A successful reload discards staged data. A failed reload retains it. */
+int mm_private_archive_reopen(MMPrivateArchive *);
 MMChunkOwnerRead *mm_private_archive_reader(MMPrivateArchive *);
 MMArchiveWriter mm_private_archive_writer(MMPrivateArchive *);
 MMMovieArchiveEditor mm_private_archive_editor(MMPrivateArchive *);

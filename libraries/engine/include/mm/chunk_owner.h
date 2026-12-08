@@ -49,12 +49,9 @@ extern "C"
     typedef struct MMChunkOwnerFileIO
     {
         void *context;
-        int (*is_temp)(void *file);
-        void (*set_temp)(void *file, int temporary);
         void (*trace)(void *, int kind, const MMChunkEntry *); /* Optional. */
         void (*issue)(void *, int kind); /* Optional storage or edit diagnostic. */
-        int (*is_writable)(void *file); /* Optional physical write state for reload. */
-        /* Provides file identity for named saves and registered flags. */
+        /* Provides named file identity and legacy diagnostics. */
         struct MMRegisteredFile *(*registration)(void *file);
         const MMStorageAllocator *copy_allocator; /* Optional transfer scratch. */
     } MMChunkOwnerFileIO;
@@ -69,9 +66,8 @@ extern "C"
     } MMChunkOwnerStorage;
     struct MMRegisteredFile *mm_chunk_owner_main_registration(const MMChunkOwnerStorage *);
     /* Apply archive options to the current main file and load a pending free map
-     * if the options enable writes. The supplied file must be the current main. */
-    int mm_chunk_owner_registered_options(MMChunkOwnerStorage *, const struct MMRegisteredFile *,
-                                          MMU32 flags, MMU32 mask);
+     * if the options enable writes. */
+    int mm_chunk_owner_set_options(MMChunkOwnerStorage *, MMU32 flags, MMU32 mask);
     /* Bind once at a stable address to an initialized owner. Editing and
      * payload lookup require a live table.
      * Borrow the payload provider for scratch files and all backing file

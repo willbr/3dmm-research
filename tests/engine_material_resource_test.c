@@ -148,7 +148,8 @@ static int read_block(void *p, void *file, MMU32 offset, void *out, size_t count
     memcpy(out, offset == 64 ? t->custom_header : offset == 32 ? t->transform_header : t->header, count);
     return 1;
 }
-static const MMBlockFileServices files = {NULL, retain_block, release_block, no_temp, read_block, no_write, NULL, NULL};
+static const MMBlockFileServices files = {NULL, retain_block, release_block, no_temp, read_block, no_write,
+                                          NULL, NULL, NULL, NULL};
 
 static int locate(void *file, MMU32 type, MMU32 number, MMBlockFile *out, int *packed)
 {
@@ -375,7 +376,7 @@ static int write_chunk(void *p, void *file, MMU32 offset, const void *data, size
         memcpy(t->written, data, 20);
     return 1;
 }
-static const MMBlockFileServices author_files = {NULL, NULL, NULL, NULL, NULL, write_chunk, NULL, NULL};
+static const MMBlockFileServices author_files = {NULL, NULL, NULL, NULL, NULL, write_chunk, NULL, NULL, NULL, NULL};
 static int write_texture(void *p, void *o, const MMChunkEdit *edit, const MMBlockFileServices *files,
                          MMU32 type, MMU32 *number)
 {

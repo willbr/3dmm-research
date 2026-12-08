@@ -88,11 +88,12 @@ static void release_map(void *context, void *map)
     CHECK(*(int *)map == 1);
     --*(int *)map;
 }
-static int is_temp(void *context, void *file)
+static int is_temp(void *context, void *file, int *temporary)
 {
-    (void)context;
+    const Fixture *f = context;
     CHECK(file && ((File *)file)->refs == 1);
-    return ((File *)file)->temporary;
+    *temporary = ((File *)file)->temporary;
+    return f->fail != 9;
 }
 static void set_temp(void *context, void *file, int temporary)
 {
@@ -284,6 +285,11 @@ static void validation(void)
         CHECK(mm_chunk_save(&f.state, &f.index, &f.io, 0x53415645UL, test != 5) == MM_CHUNK_BAD_FILE);
         CHECK(!f.created && !f.places && !memcmp(&before, &f.state, sizeof(before)));
     }
+    init(&f, 0, 0);
+    before = f.state;
+    f.fail = 9;
+    CHECK(mm_chunk_save(&f.state, &f.index, &f.io, 0x53415645UL, 1) == MM_CHUNK_IO);
+    CHECK(!f.created && !f.places && !f.published && !memcmp(&before, &f.state, sizeof(before)));
     init(&f, 0, 0);
     f.state.extra_file = NULL;
     f.state.add_to_extra = 0;

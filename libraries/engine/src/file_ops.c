@@ -241,10 +241,30 @@ static int resize_block_file(void *context, void *file, MMU32 bytes)
     host = file_host(registered);
     return mm_file_owner_resize(registered->owner, &host, (MMI32)bytes);
 }
+static int get_block_file_flags(void *context, void *file, MMU32 *flags)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    const MMRegisteredFile *registered = binding->registration(file);
+    MMFileOwnerHost host;
+    if (!registered)
+        return 0;
+    host = file_host(registered);
+    enter_file(&host);
+    *flags = registered->owner->flags;
+    leave_file(&host);
+    return 1;
+}
+static int set_block_file_flags(void *context, void *file, MMU32 flags, MMU32 mask)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    const MMRegisteredFile *registered = binding->registration(file);
+    return registered && mm_registered_file_set_flags(registered, flags, mask);
+}
 MMBlockFileServices mm_registered_block_files(MMRegisteredBlockFiles *binding)
 {
     MMBlockFileServices services = {NULL, retain_block_file, release_block_file, create_block_file,
-                                    read_block_file, write_block_file, size_block_file, resize_block_file};
+                                    read_block_file, write_block_file, size_block_file, resize_block_file,
+                                    get_block_file_flags, set_block_file_flags};
     services.context = binding;
     return services;
 }

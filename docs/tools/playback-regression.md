@@ -41085,3 +41085,40 @@ and eight SDL frame, presentation and sound event sequences matched the
 preceding build. All 144 retail verdicts matched, including 45
 differences and 40 inconclusive comparisons. Evidence is in
 `tmp/c89-archive-file-size`.
+
+## C89 archive file flags (8 December 2026)
+
+Studio's archive options, movie saves and archive reloads now query the
+same C89 file provider for write access and temporary-file ownership.
+The writable and unavailable-state cases leave a live graph and its
+staged payloads intact. A failed temporary-flag query stops a relocating
+save before it creates a file or updates the index. The save recovery
+test checks the flags of both the recovered staging file and the
+replacement after a successful retry.
+
+Studio reproduced its Save, Save As and read-only save outputs. The
+locked target retained its bytes, and retry saved both edits. Retail
+reopened all three outputs in suite `20261208T172749Z-f5a2b96c` with
+the expected props and the same actor state as the preceding build.
+Six Studio VMMs and three sound-browser movies matched byte for byte.
+Six sampled VMM frames and nine sound-browser viewport captures matched.
+Studio restored the previous mounts, actor state and viewport after
+rejecting a malformed VMM.
+
+The native movie round trip released its private workspaces and matched
+the saved movie bytes and all 18 runtime fingerprints. Marcus reproduced
+the x64 and x86 caption saves, the clipboard save and eight sound-edit
+movies, including the dummy recording. Sampled storyboard and sound-edit
+VMM frames matched, and both ordinary VMM saves matched byte for byte.
+All 53 focused x64 checks, 41 x86 checks, 31 C89 syntax checks and 21
+standalone x86 tests passed. The changed C sources passed strict
+compilation for Windows x86, Windows x64 and Linux x64. Studio and
+Marcus rebuilt, and Marcus was relaunched.
+
+Suite `20261208T172428Z-f05eff74` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per
+player, eight Marcus frame and presentation sequences, two audible PCM
+captures, and eight SDL frame, presentation and sound event sequences
+matched the preceding build. All 144 retail verdicts matched, including
+45 differences and 40 inconclusive comparisons. Evidence is in
+`tmp/c89-archive-file-flags`.

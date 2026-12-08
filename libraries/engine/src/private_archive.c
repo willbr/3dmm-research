@@ -396,10 +396,10 @@ MMResourceCache *mm_shared_archive_cache_open(const MMSharedArchiveCacheServices
     return cache;
 }
 
-int mm_private_archive_reopen(MMPrivateArchive *archive, int backing_writable)
+int mm_private_archive_reopen(MMPrivateArchive *archive)
 {
     int result;
-    if (!archive || backing_writable)
+    if (!archive)
         return MM_CHUNK_BAD_FILE;
     result = mm_chunk_reader_reopen(mm_private_archive_reader(archive));
     if (result == MM_CHUNK_OK)

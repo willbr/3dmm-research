@@ -1,5 +1,6 @@
 #include "mm/native_archive_file.h"
 #include "mm/chunk_copy.h"
+#include "mm/file_owner.h"
 #include "mm/filename_path.h"
 #include "mm/native_runtime.h"
 #include "mm/native_text.h"
@@ -12,6 +13,7 @@ struct MMNativeArchiveFile
     void *handle;
     MMNativeMutex *mutex;
     size_t references;
+    MMU32 flags;
 };
 
 static MMI32 archive_full_path(void *context, const void *input, void *output, MMI32 capacity)
@@ -206,7 +208,7 @@ static void release_block(void *context, void *p)
     mm_native_archive_file_release(p);
 }
 
-static MMNativeArchiveFile *allocate_file(void)
+static MMNativeArchiveFile *allocate_file(MMU32 flags)
 {
     MMNativeArchiveFile *file = malloc(sizeof(*file));
     if (!file)
@@ -219,12 +221,13 @@ static MMNativeArchiveFile *allocate_file(void)
     }
     file->handle = NULL;
     file->references = 1;
+    file->flags = flags;
     return file;
 }
 
 static void *create_temporary(void *context)
 {
-    MMNativeArchiveFile *file = allocate_file();
+    MMNativeArchiveFile *file = allocate_file(MM_FILE_PERMISSIONS | MM_FILE_TEMP);
     (void)context;
     if (!file)
         return NULL;
@@ -235,10 +238,18 @@ static void *create_temporary(void *context)
     return NULL;
 }
 
+static int get_file_flags(void *context, void *p, MMU32 *flags)
+{
+    const MMNativeArchiveFile *file = p;
+    (void)context;
+    *flags = file->flags;
+    return 1;
+}
+
 const MMBlockFileServices *mm_native_archive_file_blocks(void)
 {
     static const MMBlockFileServices blocks = {NULL, retain, release_block, create_temporary, read_block, write_block,
-                                               size_block, resize_block};
+                                               size_block, resize_block, get_file_flags, NULL};
     return &blocks;
 }
 
@@ -252,16 +263,17 @@ static MMNativeArchiveFile *open_file(const void *path, int utf8, int mode, int 
         *result = MM_NATIVE_FILE_OPEN_INVALID_PATH;
     if (!path)
         return NULL;
-    file = allocate_file();
+    mm_native_open_options_init(&options);
+    options.write = mode != MM_PRIVATE_ARCHIVE_READ;
+    options.deny_read = utf8 && options.write;
+    file = allocate_file(MM_FILE_DENY_WRITE | (options.write ? MM_FILE_WRITE : 0) |
+                         (options.deny_read ? MM_FILE_DENY_READ : 0));
     if (!file)
     {
         if (result)
             *result = MM_NATIVE_FILE_OPEN_MEMORY;
         return NULL;
     }
-    mm_native_open_options_init(&options);
-    options.write = mode != MM_PRIVATE_ARCHIVE_READ;
-    options.deny_read = utf8 && options.write;
     if (mode == MM_PRIVATE_ARCHIVE_CREATE)
         options.creation = MM_NATIVE_CREATE_ALWAYS;
     file->handle = utf8 ? mm_native_file_open_utf8_result(path, &options, result) : mm_native_file_open(path, &options);
@@ -756,7 +768,7 @@ int mm_native_archive_write_copy_utf8(const char *source, const char *candidate,
             return MM_NATIVE_ARCHIVE_SAVE_COPY;
         }
     }
-    output = allocate_file();
+    output = allocate_file(MM_FILE_PERMISSIONS);
     result = MM_NATIVE_ARCHIVE_SAVE_MEMORY;
     if (output)
     {
@@ -796,7 +808,7 @@ int mm_native_archive_save_copy_utf8(const MMNativeArchiveInput *input, const ch
     if (length > (size_t)-1 - sizeof(suffix))
         return MM_NATIVE_ARCHIVE_SAVE_ARGUMENT;
     stage = malloc(length + sizeof(suffix));
-    file = allocate_file();
+    file = allocate_file(MM_FILE_PERMISSIONS);
     if (!stage || !file)
     {
         result = MM_NATIVE_ARCHIVE_SAVE_MEMORY;
