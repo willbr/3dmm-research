@@ -40413,3 +40413,34 @@ per player, eight Marcus frame and presentation sequences and two PCM
 captures. All 144 retail verdicts matched the preceding suite, including
 45 differences and 40 inconclusive comparisons. Local evidence is in
 `tmp/c89-marcus-storyboard-owner`.
+
+## C89 Marcus base movie leases for undo and reopen (8 December 2026)
+
+Marcus now retains the base movie through a C89 lease. An undo record
+and its recovery checkpoint retain the same lease as the live movie.
+Reopen and reload pass that lease to the native file host. The undo
+transaction keeps the existing path comparison for equivalent files.
+
+The headless fixture rejected an edit and then failed undo after it
+opened a different base. The recovery checkpoint retained the displaced
+file across the attempted restore. A later successful undo released it,
+and the restored file survived until its last owner released it.
+The fixture also checked that equivalent paths avoid a reopen and that
+undo eviction still releases its file at the correct publication step.
+All 12 focused x64 checks and six x86 checks passed, including ZIP preview
+leases, reload and storyboard reopen. The changed C sources compiled
+under strict C89 for Windows x86, Windows x64 and Linux x64. Marcus
+was rebuilt and relaunched.
+
+The clipboard, caption draft and eight sound-edit saves matched the
+preceding build byte for byte. Two ordinary VMM copies also matched.
+Three storyboard VMMs from each architecture reproduced four scene
+ranges, seven authored images and the associated camera slots.
+The three sound-edit VMMs and six existing VMMs reproduced their
+sampled playback.
+
+The 48-run suite (`20261208T124303Z-49a081e5`) reproduced 251 seek
+images per player, eight Marcus frame and presentation sequences and
+two PCM captures. All 144 retail verdicts matched the preceding suite,
+including 45 differences and 40 inconclusive comparisons. Local
+evidence is in `tmp/c89-marcus-base-lease`.

@@ -378,7 +378,7 @@ static void install_range_probe(void *p)
     probe->current = probe->replacement;
 }
 
-static void release_range_probe(const void *p)
+static void release_range_probe(void *p)
 {
     RangePublicationProbe *probe = (RangePublicationProbe *)p;
     if (probe->movie)
@@ -619,7 +619,7 @@ static int check_text_snapshot_lease(MarcusPlayer *player)
     previous = NULL;
     source.texts = live;
     session.playback.selected = -1;
-    snapshot = marcus_snapshot_capture(&movie, &session, NULL, &source, NULL);
+    snapshot = marcus_snapshot_capture(&movie, &session, NULL, &source);
     CHECK(snapshot && !marcus_text_owner_draft(live));
     copy = marcus_text_owner_create(marcus_text_owner_read(live));
     CHECK(copy);
@@ -687,7 +687,7 @@ static int check_scene_archive_snapshot_leases(MarcusPlayer *player)
     source.sounds = sounds;
     source.captions = captions;
     session.playback.selected = -1;
-    snapshot = marcus_snapshot_capture(&movie, &session, NULL, &source, NULL);
+    snapshot = marcus_snapshot_capture(&movie, &session, NULL, &source);
     CHECK(snapshot && !marcus_scene_archive_owner_draft(sounds) && !marcus_scene_archive_owner_draft(captions));
     copy = marcus_scene_archive_owner_create(marcus_scene_archive_owner_read(sounds));
     CHECK(copy);
@@ -757,7 +757,7 @@ static int check_storyboard_snapshot_lease(MarcusPlayer *player)
 
     source.boards = live;
     session.playback.selected = -1;
-    snapshot = marcus_snapshot_capture(&movie, &session, NULL, &source, NULL);
+    snapshot = marcus_snapshot_capture(&movie, &session, NULL, &source);
     CHECK(snapshot && !marcus_storyboard_owner_draft(live));
     copy = marcus_storyboard_owner_create(marcus_storyboard_owner_read(live));
     CHECK(copy);
@@ -883,10 +883,14 @@ static int check_scene_range_draft(MarcusPlayer *player)
     publication_probe.session = &session;
     publication_probe.current = &ranges;
     publication_probe.replacement = &staged_ranges;
-    source.owners = &publication_probe;
     for (i = 0; i < MM_MOVIE_SNAPSHOT_LIMIT; ++i)
     {
-        MarcusSnapshotRecord *record = marcus_snapshot_capture(&movie, &session, NULL, &source, release_range_probe);
+        MarcusSnapshotRecord *record;
+        source.file = marcus_file_lease_create(&publication_probe, release_range_probe);
+        CHECK(source.file);
+        record = marcus_snapshot_capture(&movie, &session, NULL, &source);
+        marcus_file_lease_release(source.file);
+        source.file = NULL;
         CHECK(record);
         marcus_snapshot_commit(&undo, &movie, record);
     }
@@ -903,8 +907,11 @@ static int check_scene_range_draft(MarcusPlayer *player)
     publication.session = &session;
     publication.animations = &animations;
     publication.undo = &undo;
-    source.owners = &next_record;
-    next_snapshot = marcus_snapshot_capture(&movie, &session, NULL, &source, release_range_probe);
+    source.file = marcus_file_lease_create(&next_record, release_range_probe);
+    CHECK(source.file);
+    next_snapshot = marcus_snapshot_capture(&movie, &session, NULL, &source);
+    marcus_file_lease_release(source.file);
+    source.file = NULL;
     CHECK(next_snapshot);
     publication.undo_record = next_snapshot;
     marcus_scene_range_publish(&live, &replacement, draft.schedule, &publication);
@@ -1241,25 +1248,20 @@ typedef struct SnapshotLifetimeProbe
     unsigned effects[MM_MOVIE_SNAPSHOT_SELECT_RESET_FRAMING + 1];
 } SnapshotLifetimeProbe;
 
-static void release_snapshot_owner(const void *owner)
-{
-    int *released = (int *)owner;
-    ++*released;
-}
-
 static void read_snapshot_lifetime(void *p, MarcusSnapshotLive *out)
 {
     const SnapshotLifetimeProbe *probe = p;
     *out = probe->live;
 }
 
-static void release_snapshot_journals(const MarcusSnapshotSource *source)
+static void release_snapshot_inputs(const MarcusSnapshotSource *source)
 {
     marcus_range_owner_release(source->ranges);
     marcus_pose_owner_release(source->poses);
     marcus_camera_owner_release(source->cameras);
     marcus_scene_owner_release(source->scenes);
     marcus_track_owner_release(source->tracks);
+    marcus_file_lease_release(source->file);
 }
 
 static int apply_snapshot_lifetime(void *context, MMMovieSnapshotEffect effect, const MarcusSnapshotRecord *snapshot,
@@ -1274,18 +1276,25 @@ static int apply_snapshot_lifetime(void *context, MMMovieSnapshotEffect effect, 
     }
     if (effect == MM_MOVIE_SNAPSHOT_INSTALL)
     {
-        if (recovering && snapshot->source.owners)
-            probe->recovered += snapshot->source.owners == probe->expected_recovery && !*(const int *)snapshot->source.owners;
+        const void *file = marcus_file_lease_payload(snapshot->source.file);
+        if (recovering && file && file == probe->expected_recovery)
+            probe->recovered += !*(const int *)file;
         marcus_range_owner_retain(snapshot->source.ranges);
         marcus_pose_owner_retain(snapshot->source.poses);
         marcus_camera_owner_retain(snapshot->source.cameras);
         marcus_scene_owner_retain(snapshot->source.scenes);
-        release_snapshot_journals(&probe->live.source);
+        marcus_file_lease_pin(snapshot->source.file);
+        release_snapshot_inputs(&probe->live.source);
         probe->live.source = snapshot->source;
     }
     if (effect == MM_MOVIE_SNAPSHOT_TIMING && !recovering)
         return !probe->reject_timing;
     return 1;
+}
+
+static int same_snapshot_payload(const void *left, const void *right)
+{
+    return left == right;
 }
 
 static int check_snapshot_lifetime(MarcusPlayer *player)
@@ -1294,7 +1303,7 @@ static int check_snapshot_lifetime(MarcusPlayer *player)
     MMPreviewSession session = {0};
     MMMovieSnapshotStack history = {0};
     SnapshotLifetimeProbe probe = {0};
-    MarcusSnapshotServices services = {NULL, read_snapshot_lifetime, NULL, apply_snapshot_lifetime};
+    MarcusSnapshotServices services = {NULL, read_snapshot_lifetime, same_snapshot_payload, apply_snapshot_lifetime};
     MarcusSnapshotSource source = {0}, staged = {0};
     const MarcusSnapshotActorEdit edit = {73, MARCUS_SNAPSHOT_ACTOR_APPEARANCE, 0, 0};
     const MMMovieSceneRange first = {40, 1, 5}, extended = {40, 1, 8};
@@ -1305,7 +1314,7 @@ static int check_snapshot_lifetime(MarcusPlayer *player)
     const MMMovieCameraEdit *camera;
     MMU32 cameras;
     float offset[3];
-    int rejected = 0, saved = 0, replacement = 0;
+    int saved = 0, replacement = 0;
     MarcusSnapshotRecord *record;
     int ok = 0;
 
@@ -1314,43 +1323,39 @@ static int check_snapshot_lifetime(MarcusPlayer *player)
     probe.live.session = &session;
     session.playback.selected = -1;
     probe.reject_verify = 1;
-    probe.expected_recovery = &rejected;
-    source.owners = &rejected;
-    staged.owners = &replacement;
+    probe.expected_recovery = &saved;
+    source.file = marcus_file_lease_create(&saved, count_edit_file_release);
+    staged.file = marcus_file_lease_create(&replacement, count_edit_file_release);
     source.ranges = marcus_range_owner_create(NULL);
     source.poses = marcus_pose_owner_create(NULL);
     staged.ranges = marcus_range_owner_create(NULL);
     staged.poses = marcus_pose_owner_create(NULL);
     source.cameras = marcus_camera_owner_stage(NULL, &first_camera);
     staged.cameras = marcus_camera_owner_stage(marcus_camera_owner_read(source.cameras), &moved_camera);
-    CHECK(source.ranges && source.poses && staged.ranges && staged.poses && source.cameras && staged.cameras);
+    CHECK(source.file && staged.file && source.ranges && source.poses && staged.ranges && staged.poses &&
+          source.cameras && staged.cameras);
     CHECK(mm_movie_range_journal_set(marcus_range_owner_draft(source.ranges), &first) &&
           mm_movie_range_journal_set(marcus_range_owner_draft(staged.ranges), &extended) &&
           mm_movie_pose_journal_move(marcus_pose_owner_draft(source.poses), 40, 73, first_pose, offset) &&
           mm_movie_pose_journal_move(marcus_pose_owner_draft(staged.poses), 40, 73, moved_pose, offset));
-    record = marcus_snapshot_capture(&movie, &session, &edit, &source, release_snapshot_owner);
+    record = marcus_snapshot_capture(&movie, &session, &edit, &source);
     CHECK(record && !marcus_range_owner_draft(source.ranges) && !marcus_pose_owner_draft(source.poses) &&
           !marcus_camera_owner_draft(source.cameras));
     CHECK(record && !marcus_snapshot_edit(&history, record, &staged, NULL, &services));
-    CHECK(!history.count && rejected == 1 && probe.recovered == 1 && probe.verified == 1 && !movie.document);
+    CHECK(!history.count && !saved && !replacement && probe.recovered == 1 && probe.verified == 1 && !movie.document);
 
     probe.reject_verify = 0;
-    source.owners = &saved;
-    record = marcus_snapshot_capture(&movie, &session, &edit, &source, release_snapshot_owner);
+    record = marcus_snapshot_capture(&movie, &session, &edit, &source);
     CHECK(record && marcus_snapshot_edit(&history, record, &staged, NULL, &services));
     CHECK(history.count == 1 && !saved && probe.verified == 2 && movie.document == 1 && movie.modified);
-    release_snapshot_journals(&source);
-    source.ranges = NULL;
-    source.poses = NULL;
-    source.cameras = NULL;
-    release_snapshot_journals(&staged);
-    staged.ranges = NULL;
-    staged.poses = NULL;
-    staged.cameras = NULL;
+    release_snapshot_inputs(&source);
+    memset(&source, 0, sizeof(source));
+    release_snapshot_inputs(&staged);
+    memset(&staged, 0, sizeof(staged));
 
     probe.reject_timing = 1;
     probe.expected_recovery = &replacement;
-    CHECK(!marcus_snapshot_undo(&history, &replacement, &services));
+    CHECK(!marcus_snapshot_undo(&history, &services));
     CHECK(history.count == 1 && !saved && !replacement && probe.recovered == 2 && movie.document == 2 && movie.modified);
     range = mm_movie_range_journal_find(marcus_range_owner_read(probe.live.source.ranges), 40);
     pose = mm_movie_pose_journal_find(marcus_pose_owner_read(probe.live.source.poses), 40, 73);
@@ -1361,8 +1366,9 @@ static int check_snapshot_lifetime(MarcusPlayer *player)
           marcus_camera_owner_draft(probe.live.source.cameras));
 
     probe.reject_timing = 0;
-    CHECK(marcus_snapshot_undo(&history, &replacement, &services));
-    CHECK(!history.count && saved == 1 && !replacement && movie.document == 3 && !movie.modified);
+    CHECK(marcus_snapshot_undo(&history, &services));
+    CHECK(!history.count && !saved && replacement == 1 && movie.document == 3 && !movie.modified);
+    CHECK(marcus_file_lease_payload(probe.live.source.file) == &saved);
     range = mm_movie_range_journal_find(marcus_range_owner_read(probe.live.source.ranges), 40);
     pose = mm_movie_pose_journal_find(marcus_pose_owner_read(probe.live.source.poses), 40, 73);
     CHECK(range && range->last == 5 && pose && pose->offset[0] == 1);
@@ -1370,18 +1376,26 @@ static int check_snapshot_lifetime(MarcusPlayer *player)
     CHECK(cameras == 1 && camera->frame == 3 && camera->camera == 1);
     CHECK(marcus_range_owner_draft(probe.live.source.ranges) && marcus_pose_owner_draft(probe.live.source.poses) &&
           marcus_camera_owner_draft(probe.live.source.cameras));
+    release_snapshot_inputs(&probe.live.source);
+    memset(&probe.live.source, 0, sizeof(probe.live.source));
+    CHECK(saved == 1);
     ok = 1;
 failed:
     marcus_snapshot_clear(&history);
-    release_snapshot_journals(&probe.live.source);
-    release_snapshot_journals(&staged);
-    release_snapshot_journals(&source);
+    release_snapshot_inputs(&probe.live.source);
+    release_snapshot_inputs(&staged);
+    release_snapshot_inputs(&source);
     return ok;
 }
 
 static int same_snapshot_file(const void *left, const void *right)
 {
     return !strcmp(left, right);
+}
+
+static void keep_snapshot_file(void *file)
+{
+    (void)file;
 }
 
 static int check_snapshot_identity(MarcusPlayer *player)
@@ -1408,41 +1422,45 @@ static int check_snapshot_identity(MarcusPlayer *player)
     session.live.status.scene = 1;
     session.live.status.asset_number = 17;
 
-    saved.file = first_file;
-    record = marcus_snapshot_capture(&movie, &session, NULL, &saved, NULL);
+    saved.file = marcus_file_lease_create(first_file, keep_snapshot_file);
+    CHECK(saved.file);
+    record = marcus_snapshot_capture(&movie, &session, NULL, &saved);
     CHECK(record);
     marcus_snapshot_commit(&history, &movie, record);
-    probe.live.source.file = same_file;
+    probe.live.source.file = marcus_file_lease_create(same_file, keep_snapshot_file);
     probe.live.source.ranges = marcus_range_owner_create(NULL);
-    CHECK(probe.live.source.ranges);
-    CHECK(marcus_snapshot_undo(&history, NULL, &services));
+    CHECK(probe.live.source.file && probe.live.source.ranges);
+    CHECK(marcus_snapshot_undo(&history, &services));
     CHECK(!probe.effects[MM_MOVIE_SNAPSHOT_OPEN] && !probe.effects[MM_MOVIE_SNAPSHOT_SELECT] &&
           !probe.effects[MM_MOVIE_SNAPSHOT_DEFINITIONS] && probe.effects[MM_MOVIE_SNAPSHOT_RANGES] == 1 &&
           probe.effects[MM_MOVIE_SNAPSHOT_TIMING] == 1 && probe.effects[MM_MOVIE_SNAPSHOT_APPLY_VIEW] == 1);
 
     memset(probe.effects, 0, sizeof(probe.effects));
-    record = marcus_snapshot_capture(&movie, &session, &edit, &saved, NULL);
+    record = marcus_snapshot_capture(&movie, &session, &edit, &saved);
     CHECK(record);
     marcus_snapshot_commit(&history, &movie, record);
     probe.live.source.tracks = marcus_track_owner_create(NULL);
     CHECK(probe.live.source.tracks);
-    CHECK(marcus_snapshot_undo(&history, NULL, &services));
+    CHECK(marcus_snapshot_undo(&history, &services));
     CHECK(!probe.effects[MM_MOVIE_SNAPSHOT_OPEN] && !probe.effects[MM_MOVIE_SNAPSHOT_SELECT] &&
           probe.effects[MM_MOVIE_SNAPSHOT_DEFINITIONS] == 1 && probe.effects[MM_MOVIE_SNAPSHOT_TIMING] == 1 &&
           probe.effects[MM_MOVIE_SNAPSHOT_APPLY_VIEW] == 1);
 
     memset(probe.effects, 0, sizeof(probe.effects));
-    record = marcus_snapshot_capture(&movie, &session, NULL, &saved, NULL);
+    record = marcus_snapshot_capture(&movie, &session, NULL, &saved);
     CHECK(record);
     marcus_snapshot_commit(&history, &movie, record);
-    probe.live.source.file = other_file;
-    CHECK(marcus_snapshot_undo(&history, NULL, &services));
+    marcus_file_lease_release(probe.live.source.file);
+    probe.live.source.file = marcus_file_lease_create(other_file, keep_snapshot_file);
+    CHECK(probe.live.source.file);
+    CHECK(marcus_snapshot_undo(&history, &services));
     CHECK(probe.effects[MM_MOVIE_SNAPSHOT_OPEN] == 1 && probe.effects[MM_MOVIE_SNAPSHOT_SELECT] == 1 &&
           probe.effects[MM_MOVIE_SNAPSHOT_DEFINITIONS] == 1 && !probe.effects[MM_MOVIE_SNAPSHOT_APPLY_VIEW]);
     ok = 1;
 failed:
     marcus_snapshot_clear(&history);
-    release_snapshot_journals(&probe.live.source);
+    release_snapshot_inputs(&probe.live.source);
+    release_snapshot_inputs(&saved);
     marcus_scene_rows_dispose(&scenes);
     return ok;
 }

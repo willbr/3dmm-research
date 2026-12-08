@@ -4485,9 +4485,14 @@ paint and background leases, and undo retains the captured journal
 directly. VMM open stages regenerated backgrounds before publishing the
 journal. Isolated previews pin the mounted files they render.
 
-Next, move the edit-base movie file retained by undo and its recovery
-checkpoint into a C89 lease. Keep the native open callback responsible
-for opening and mounting the file.
+The live movie, undo records and recovery checkpoints now retain the
+base movie through the same C89 file lease. Snapshots own their lease
+and journals directly. Reopen and reload reuse the retained file, and
+the native host still opens it and mounts its resources.
+
+Next, move base-file retention for asynchronous timing and isolated
+render requests into C89, so those requests hold the same lease across
+reload, cancellation and movie replacement.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

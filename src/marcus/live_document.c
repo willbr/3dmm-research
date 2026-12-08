@@ -369,14 +369,9 @@ void marcus_snapshot_publish(MarcusMovieState *movie, MMPreviewSession *session,
     movie->modified = !position || position->modified;
 }
 
-typedef struct MarcusOwnedSnapshot
+static void snapshot_retain_inputs(const MarcusSnapshotSource *source)
 {
-    MarcusSnapshotRecord record;
-    void (*release_owners)(const void *);
-} MarcusOwnedSnapshot;
-
-static void snapshot_retain_journals(const MarcusSnapshotSource *source)
-{
+    marcus_file_lease_pin(source->file);
     marcus_storyboard_owner_retain(source->boards);
     marcus_range_owner_retain(source->ranges);
     marcus_pose_owner_retain(source->poses);
@@ -389,7 +384,7 @@ static void snapshot_retain_journals(const MarcusSnapshotSource *source)
     marcus_scene_archive_owner_retain(source->captions);
 }
 
-static void snapshot_release_journals(const MarcusSnapshotSource *source)
+static void snapshot_release_inputs(const MarcusSnapshotSource *source)
 {
     marcus_storyboard_owner_release(source->boards);
     marcus_range_owner_release(source->ranges);
@@ -401,6 +396,7 @@ static void snapshot_release_journals(const MarcusSnapshotSource *source)
     marcus_text_owner_release(source->texts);
     marcus_scene_archive_owner_release(source->sounds);
     marcus_scene_archive_owner_release(source->captions);
+    marcus_file_lease_release(source->file);
 }
 
 static MarcusSnapshotRecord current_snapshot(const MarcusMovieState *movie, const MMPreviewSession *session,
@@ -416,30 +412,23 @@ static MarcusSnapshotRecord current_snapshot(const MarcusMovieState *movie, cons
 }
 
 MarcusSnapshotRecord *marcus_snapshot_capture(const MarcusMovieState *movie, const MMPreviewSession *session,
-    const MarcusSnapshotActorEdit *edit, const MarcusSnapshotSource *source, void (*release_owners)(const void *))
+    const MarcusSnapshotActorEdit *edit, const MarcusSnapshotSource *source)
 {
-    MarcusOwnedSnapshot *owned = malloc(sizeof(*owned));
-    if (!owned)
-    {
-        if (release_owners)
-            release_owners(source->owners);
+    MarcusSnapshotRecord *record = malloc(sizeof(*record));
+    if (!record)
         return NULL;
-    }
-    owned->record = current_snapshot(movie, session, edit, source);
-    owned->release_owners = release_owners;
-    snapshot_retain_journals(&owned->record.source);
-    return &owned->record;
+    *record = current_snapshot(movie, session, edit, source);
+    snapshot_retain_inputs(&record->source);
+    return record;
 }
 
-void marcus_snapshot_release(void *record)
+void marcus_snapshot_release(void *value)
 {
-    MarcusOwnedSnapshot *owned = record;
-    if (!owned)
+    MarcusSnapshotRecord *record = value;
+    if (!record)
         return;
-    if (owned->release_owners)
-        owned->release_owners(owned->record.source.owners);
-    snapshot_release_journals(&owned->record.source);
-    free(owned);
+    snapshot_release_inputs(&record->source);
+    free(record);
 }
 
 void marcus_snapshot_clear(MMMovieSnapshotStack *history)
@@ -480,7 +469,7 @@ static void snapshot_describe(void *p, const void *record, MMMovieSnapshotView *
         out->scene = live.session->playback.selected;
         out->actor_edit = 0;
     }
-    out->file = source->file;
+    out->file = marcus_file_lease_payload(source->file);
     out->scenes = source->scenes ? &marcus_scene_owner_read(source->scenes)->definitions : NULL;
     out->members = marcus_membership_owner_read(source->members);
     out->boards = marcus_storyboard_owner_read(source->boards);
@@ -535,7 +524,7 @@ int marcus_snapshot_edit(MMMovieSnapshotStack *history, MarcusSnapshotRecord *pr
     int result;
     replacement.source = *source;
     replacement.position.modified = 1;
-    snapshot_retain_journals(&replacement.source);
+    snapshot_retain_inputs(&replacement.source);
     if (scene)
     {
         replacement.position.scene = scene->scene;
@@ -545,22 +534,21 @@ int marcus_snapshot_edit(MMMovieSnapshotStack *history, MarcusSnapshotRecord *pr
     }
     else
         result = mm_movie_snapshot_edit_live(history, prior, &replacement, marcus_snapshot_release, &shared);
-    snapshot_release_journals(&replacement.source);
+    snapshot_release_inputs(&replacement.source);
     return result;
 }
 
-int marcus_snapshot_undo(MMMovieSnapshotStack *history, const void *owners, const MarcusSnapshotServices *services)
+int marcus_snapshot_undo(MMMovieSnapshotStack *history, const MarcusSnapshotServices *services)
 {
     const MMMovieSnapshotServices shared = snapshot_services(services);
     MarcusSnapshotLive live;
     MarcusSnapshotRecord prior;
     int result;
     services->read_live(services->context, &live);
-    live.source.owners = owners;
     prior = current_snapshot(live.movie, live.session, NULL, &live.source);
-    snapshot_retain_journals(&prior.source);
+    snapshot_retain_inputs(&prior.source);
     result = mm_movie_snapshot_undo(history, &prior, marcus_snapshot_release, &shared);
-    snapshot_release_journals(&prior.source);
+    snapshot_release_inputs(&prior.source);
     return result;
 }
 
@@ -618,7 +606,7 @@ MarcusSnapshotEffectResult marcus_snapshot_effect(MMMovieSnapshotEffect effect, 
     case MM_MOVIE_SNAPSHOT_CANCEL:
         return services->cancel(context) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
     case MM_MOVIE_SNAPSHOT_OPEN:
-        return services->open(context, record->source.owners) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
+        return services->open(context, record->source.file) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
     case MM_MOVIE_SNAPSHOT_INSTALL:
         services->install(context, &record->source);
         return MARCUS_SNAPSHOT_EFFECT_OK;

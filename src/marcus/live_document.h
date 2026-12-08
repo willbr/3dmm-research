@@ -233,7 +233,7 @@ typedef struct MarcusSnapshotActorEdit
 
 typedef struct MarcusSnapshotSource
 {
-    const void *owners, *file;
+    MarcusFileLease *file;
     MarcusStoryboardOwner *boards;
     MarcusRangeJournalOwner *ranges;
     MarcusPoseJournalOwner *poses;
@@ -271,15 +271,14 @@ typedef struct MarcusSnapshotServices
 {
     void *context;
     void (*read_live)(void *, MarcusSnapshotLive *);
-    int (*same_file)(const void *, const void *);
+    int (*same_file)(const void *left_payload, const void *right_payload);
     int (*effect)(void *, MMMovieSnapshotEffect, const MarcusSnapshotRecord *, int recovering);
 } MarcusSnapshotServices;
 
-/* Capture takes the native owners even on allocation failure. On success
- * it also retains the supplied journal handles. The release
- * callback must not unwind. A null record is safe to release. */
+/* Capture retains the supplied file lease and journal handles on success.
+ * A null record is safe to release. */
 MarcusSnapshotRecord *marcus_snapshot_capture(const struct MarcusMovieState *, const struct MMPreviewSession *,
-    const MarcusSnapshotActorEdit *, const MarcusSnapshotSource *, void (*release_owners)(const void *));
+    const MarcusSnapshotActorEdit *, const MarcusSnapshotSource *);
 void marcus_snapshot_release(void *);
 void marcus_snapshot_clear(MMMovieSnapshotStack *);
 /* Takes the prepared record. The caller has already published the edit. */
@@ -287,14 +286,13 @@ void marcus_snapshot_commit(MMMovieSnapshotStack *, struct MarcusMovieState *, M
 /* Publish a camera edit after the host has installed its staged journal. */
 void marcus_camera_edit_publish(MMMovieSnapshotStack *, struct MarcusMovieState *, struct MMPreviewSession *,
                                 MarcusSnapshotRecord *);
-/* Takes the prior record. During the transaction it borrows the replacement
- * native owners and retains the replacement journal handles. Scene
- * edits supply an admission request. Other edits verify the live view. */
+/* Takes the prior record and retains the replacement inputs during the
+ * transaction. Scene edits supply an admission request. Other edits verify
+ * the live view. */
 int marcus_snapshot_edit(MMMovieSnapshotStack *, MarcusSnapshotRecord *, const MarcusSnapshotSource *replacement,
                          const MarcusSnapshotSceneEdit *, const MarcusSnapshotServices *);
-/* Borrow the current native owners and retain the current journal handles
- * until undo and any recovery finish. */
-int marcus_snapshot_undo(MMMovieSnapshotStack *, const void *owners, const MarcusSnapshotServices *);
+/* Retain the current inputs until undo and any recovery finish. */
+int marcus_snapshot_undo(MMMovieSnapshotStack *, const MarcusSnapshotServices *);
 
 typedef struct MarcusSnapshotViewServices
 {
@@ -351,7 +349,7 @@ typedef struct MarcusSnapshotEffectServices
     void *context;
     MarcusSnapshotViewServices view;
     int (*cancel)(void *);
-    int (*open)(void *, const void *owner);
+    int (*open)(void *, const MarcusFileLease *);
     void (*install)(void *, const MarcusSnapshotSource *);
     int (*definitions)(void *);
     int (*select)(void *, MMI32 scene, int keep_framing);

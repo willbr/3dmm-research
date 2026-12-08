@@ -31,7 +31,13 @@ struct MarcusEditFile
     }
     static const Payload &File(const void *p)
     {
-        return *static_cast<const Payload *>(marcus_file_lease_payload(p));
+        static const Payload empty;
+        const auto *payload = static_cast<const Payload *>(marcus_file_lease_payload(p));
+        return payload ? *payload : empty;
+    }
+    static Lease Retain(const MarcusFileLease *lease)
+    {
+        return {static_cast<MarcusFileLease *>(marcus_file_lease_pin(lease)), marcus_file_lease_release};
     }
 };
 #endif

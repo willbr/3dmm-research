@@ -425,11 +425,14 @@ void MoviePublicationPolicy()
                 order[count++] = step;
             }
         } calls{live, staged, placements, frame, camera, thumbnail, board, actor};
-        const MarcusSnapshotSource source{&calls};
-        auto *record = marcus_snapshot_capture(&live.state, preview.get(), nullptr, &source, [](const void *p) {
-            auto &owner = *const_cast<Calls *>(static_cast<const Calls *>(p));
+        MarcusSnapshotSource source{};
+        source.file = marcus_file_lease_create(&calls, [](void *p) {
+            auto &owner = *static_cast<Calls *>(p);
             if (owner.mark_release) owner.Mark('U');
         });
+        CHECK(source.file);
+        auto *record = marcus_snapshot_capture(&live.state, preview.get(), nullptr, &source);
+        marcus_file_lease_release(source.file);
         CHECK(record);
         marcus_snapshot_commit(&undo, &live.state, record);
         preview->playback.audio.context = &calls;
