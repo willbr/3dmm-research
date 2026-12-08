@@ -2,7 +2,6 @@
  * file.cpp/file_native.cpp. Copyright (c) Microsoft Corporation.
  * Licensed under the MIT License. */
 #include "mm/file_ops.h"
-#include "mm/block_io.h"
 #include <stddef.h>
 
 static void enter_registry(const MMFileRegistry *registry)
@@ -131,13 +130,24 @@ static MMRegisteredFile *find_file(const MMFileOpsHost *h, void *name, int retai
         validate(h, p);
         if (mm_file_ops_matches(h, p, name)) break;
     }
-    if (p && retain) h->retain(h->context, p->object);
+    if (p && retain) mm_file_ops_retain(h, p);
     leave_registry(h->registry); return p;
 }
 MMRegisteredFile *mm_file_ops_find(const MMFileOpsHost *h, void *name)
 { return find_file(h, name, 0); }
 MMRegisteredFile *mm_file_ops_acquire(const MMFileOpsHost *h, void *name)
 { return find_file(h, name, 1); }
+void mm_file_ops_retain(const MMFileOpsHost *h, MMRegisteredFile *file)
+{
+    if (h->retain)
+    {
+        h->retain(h->context, file->object);
+        return;
+    }
+    validate(h, file);
+    if (mm_reference_add(file->references) <= 0)
+        assertion(h, MM_FILE_OP_RETAIN_NONPOSITIVE);
+}
 void mm_file_ops_release(const MMFileOpsHost *h, MMRegisteredFile *file)
 {
     validate(h, file);
@@ -169,16 +179,20 @@ int mm_registered_file_resize(const MMRegisteredFile *file, MMU32 bytes)
 static int registered_read_at(void *context, MMU32 offset, void *bytes, size_t count)
 {
     const MMRegisteredFile *file = context;
-    const MMFileOwnerHost host = file_host(file);
-    return count <= 0x7fffffffUL && mm_range_contains(0x7fffffffUL, offset, (MMU32)count) &&
-           mm_file_owner_read(file->owner, &host, bytes, (MMI32)count, (MMI32)offset);
+    MMFileOwnerHost host;
+    if (!file || count > 0x7fffffffUL || !mm_range_contains(0x7fffffffUL, offset, (MMU32)count))
+        return 0;
+    host = file_host(file);
+    return mm_file_owner_read(file->owner, &host, bytes, (MMI32)count, (MMI32)offset);
 }
 static int registered_write_at(void *context, MMU32 offset, const void *bytes, size_t count)
 {
     const MMRegisteredFile *file = context;
-    const MMFileOwnerHost host = file_host(file);
-    return count <= 0x7fffffffUL && mm_range_contains(0x7fffffffUL, offset, (MMU32)count) &&
-           mm_file_owner_write(file->owner, &host, bytes, (MMI32)count, (MMI32)offset);
+    MMFileOwnerHost host;
+    if (!file || count > 0x7fffffffUL || !mm_range_contains(0x7fffffffUL, offset, (MMU32)count))
+        return 0;
+    host = file_host(file);
+    return mm_file_owner_write(file->owner, &host, bytes, (MMI32)count, (MMI32)offset);
 }
 MMReadStream mm_registered_file_stream(MMRegisteredFile *file)
 {
@@ -201,26 +215,64 @@ MMStorageWriter mm_registered_file_writer(MMRegisteredFile *file)
     }
     return writer;
 }
+MMBlockIO mm_registered_file_block(MMRegisteredFile *file, MMU32 offset, MMU32 bytes)
+{
+    MMBlockIO block = {0};
+    block.view.kind = MM_BLOCK_FILE;
+    block.view.start = offset;
+    block.view.length = bytes;
+    block.context = file;
+    block.read_file = registered_read_at;
+    block.write_file = registered_write_at;
+    return block;
+}
 int mm_registered_file_copy(MMRegisteredFile *source, MMU32 source_offset,
                             MMRegisteredFile *destination, MMU32 destination_offset, MMU32 bytes,
                             const MMStorageAllocator *allocator)
 {
-    MMBlockIO input = {0}, output = {0};
+    MMBlockIO input, output;
     if (!source || !destination || !mm_range_contains(0x7fffffffUL, source_offset, bytes) ||
         !mm_range_contains(0x7fffffffUL, destination_offset, bytes))
         return 0;
-    input.view.kind = MM_BLOCK_FILE;
-    input.view.start = source_offset;
-    input.view.length = bytes;
-    input.context = source;
-    input.read_file = registered_read_at;
-    output.view.kind = MM_BLOCK_FILE;
-    output.view.start = destination_offset;
-    output.view.length = bytes;
-    output.context = destination;
-    output.write_file = registered_write_at;
+    input = mm_registered_file_block(source, source_offset, bytes);
+    output = mm_registered_file_block(destination, destination_offset, bytes);
     return mm_block_copy(&input, &output, 1, allocator) == MM_DATA_OK;
 }
+
+static void retain_block_file(void *context, void *file)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    mm_file_ops_retain(binding->ops, binding->registration(file));
+}
+static void release_block_file(void *context, void *file)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    mm_file_ops_release(binding->ops, binding->registration(file));
+}
+static void *create_block_file(void *context)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    const MMRegisteredFile *file = binding->create_temp(binding->ops);
+    return file ? file->object : NULL;
+}
+static int read_block_file(void *context, void *file, MMU32 offset, void *bytes, size_t count)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    return !count || registered_read_at(binding->registration(file), offset, bytes, count);
+}
+static int write_block_file(void *context, void *file, MMU32 offset, const void *bytes, size_t count)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    return !count || registered_write_at(binding->registration(file), offset, bytes, count);
+}
+MMBlockFileServices mm_registered_block_files(MMRegisteredBlockFiles *binding)
+{
+    MMBlockFileServices services = {NULL, retain_block_file, release_block_file, create_block_file,
+                                    read_block_file, write_block_file};
+    services.context = binding;
+    return services;
+}
+
 MMRegisteredFile *mm_file_ops_open(const MMFileOpsHost *h, void *name, MMU32 flags)
 {
     MMRegisteredFile *p;
@@ -229,7 +281,7 @@ MMRegisteredFile *mm_file_ops_open(const MMFileOpsHost *h, void *name, MMU32 fla
     p = mm_file_ops_find(h, name);
     if (p) {
         if (!mm_registered_file_set_flags(p, flags, 0xffffffffUL)) return NULL;
-        h->retain(h->context, p->object); return p;
+        mm_file_ops_retain(h, p); return p;
     }
     p = h->construct(h->context, name, flags);
     if (!p) goto fail;

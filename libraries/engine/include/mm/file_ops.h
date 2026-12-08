@@ -4,7 +4,7 @@
 #ifndef MM_ENGINE_FILE_OPS_H
 #define MM_ENGINE_FILE_OPS_H
 #include "file_owner.h"
-#include "collection_storage.h"
+#include "block_owner.h"
 #include "linked_list.h"
 #include "reference.h"
 #ifdef __cplusplus
@@ -13,7 +13,8 @@ extern "C" {
 #define MM_FILE_NAME_MISSING 0
 enum { MM_FILE_OP_OPEN = 1, MM_FILE_OP_CREATE, MM_FILE_OP_SWAP, MM_FILE_OP_RENAME };
 enum { MM_FILE_OP_TEMP_OPEN = 1, MM_FILE_OP_CREATE_OPEN, MM_FILE_OP_SWAP_SELF,
-       MM_FILE_OP_SWAP_DIRECTORY, MM_FILE_OP_RENAME_DIRECTORY, MM_FILE_OP_RECOVERY };
+       MM_FILE_OP_SWAP_DIRECTORY, MM_FILE_OP_RENAME_DIRECTORY, MM_FILE_OP_RECOVERY,
+       MM_FILE_OP_RETAIN_NONPOSITIVE };
 
 typedef struct MMRegisteredFile {
     MMLinkedListNode link;
@@ -70,7 +71,7 @@ typedef struct MMFileOpsHost {
     int (*name_status)(void *, void *name);
     int (*delete_name)(void *, void *name);
     MMRegisteredFile *(*construct)(void *, void *name, MMU32 flags);
-    void (*retain)(void *, void *object);
+    void (*retain)(void *, void *object); /* Optional host override. */
     void (*destroy)(void *, void *object);
     void (*invalid_release)(void *, void *object);
     void (*validate_name)(void *, void *name);
@@ -102,6 +103,7 @@ MMRegisteredFile *mm_file_ops_find(const MMFileOpsHost *, void *name);
 /* Acquire an existing registration by name without opening the file or
  * changing its permissions. Release the reference with mm_file_ops_release. */
 MMRegisteredFile *mm_file_ops_acquire(const MMFileOpsHost *, void *name);
+void mm_file_ops_retain(const MMFileOpsHost *, MMRegisteredFile *);
 void mm_file_ops_release(const MMFileOpsHost *, MMRegisteredFile *);
 void mm_file_ops_copy_name(const MMFileOpsHost *, const MMRegisteredFile *, void *output);
 void mm_registered_file_flush(const MMRegisteredFile *);
@@ -111,6 +113,9 @@ int mm_registered_file_resize(const MMRegisteredFile *, MMU32 bytes);
  * the writer can extend the file within the signed file offset range. */
 MMReadStream mm_registered_file_stream(MMRegisteredFile *);
 MMStorageWriter mm_registered_file_writer(MMRegisteredFile *);
+/* Borrow a registered file extent. The caller supplies handle services when
+ * using the view to transfer handles. */
+MMBlockIO mm_registered_file_block(MMRegisteredFile *, MMU32 offset, MMU32 bytes);
 int mm_registered_file_copy(MMRegisteredFile *source, MMU32 source_offset,
                             MMRegisteredFile *destination, MMU32 destination_offset, MMU32 bytes,
                             const MMStorageAllocator *);
@@ -130,6 +135,16 @@ int mm_file_ops_set_name(const MMFileOpsHost *, MMRegisteredFile *, void *name, 
 void mm_file_ops_clear_marks(const MMFileOpsHost *);
 void mm_file_ops_close_unmarked(const MMFileOpsHost *);
 void mm_file_ops_shutdown(const MMFileOpsHost *);
+
+typedef struct MMRegisteredBlockFiles {
+    const MMFileOpsHost *ops;
+    MMRegisteredFile *(*registration)(void *file);
+    MMRegisteredFile *(*create_temp)(const MMFileOpsHost *);
+} MMRegisteredBlockFiles;
+/* The binding and operations must outlive the returned services. Temporary
+ * creation transfers a reference. Read, write and reference callbacks take
+ * the same object tokens as the registration mapper. */
+MMBlockFileServices mm_registered_block_files(MMRegisteredBlockFiles *);
 #ifdef __cplusplus
 }
 #endif

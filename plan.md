@@ -4558,9 +4558,17 @@ stored payload copies. Reopen and save use the same registration for
 write permissions and temporary flags. Copies use the shared block
 transfer with the host's existing scratch allocator.
 
-Next, bind live payload blocks to the registered file owner for
-positional reads, writes, and retained file references. Reuse those
-services for resource caches and archive payloads.
+Live archive payloads, resource caches and Kauai data blocks now use
+one C89 registered file binding for positional reads, writes, and
+references. C89 retains a replacement file before dropping the old
+block, including when both refer to the same temporary file. The
+native host supplies filename scratch storage for creating temporary
+files and destroys the native object after its final release.
+
+Next, use the payload provider to create archive scratch files and
+release the main and extra files. Remove the duplicate lifecycle
+callbacks so both the registered and standalone archives use one set
+of file ownership operations.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

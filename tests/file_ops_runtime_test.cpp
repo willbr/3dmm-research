@@ -96,6 +96,38 @@ static void RegisteredFileIO()
     source->Release();
 }
 
+static void RegisteredBlockIO()
+{
+    const auto *files = KauaiBlockFileServices();
+    MMOwnedBlock block;
+    MMBlockIO io;
+    char bytes[4];
+    Check(mm_owned_block_init(&block, KauaiHandleServices(), files) == MM_DATA_OK);
+    Check(mm_owned_block_set_temp(&block, 6, 1) == MM_DATA_OK);
+    auto *file = static_cast<PFileObject>(block.file);
+    Filename name;
+    file->GetFni(&name);
+    Check(file->CactRef() == 1 && file->FTemp() && name.TExists() == tYes);
+    Check(mm_owned_block_io(&block, &io) == MM_DATA_OK);
+    Check(mm_block_write(&io, 0, "ABCDEF", 6, 0) == MM_DATA_OK);
+
+    const MMBlockFile slice = {file, 1, sizeof(bytes)};
+    Check(mm_owned_block_set_file(&block, &slice, 0) == MM_DATA_OK);
+    Check(file->CactRef() == 1 && FileObject::PfilFromFni(&name) == file);
+    Check(mm_owned_block_io(&block, &io) == MM_DATA_OK);
+    Check(mm_block_read(&io, 0, bytes, sizeof(bytes), 0) == MM_DATA_OK && !std::memcmp(bytes, "BCDE", 4));
+    Check(mm_block_write(&io, 1, "xy", 2, 0) == MM_DATA_OK);
+
+    MMBlockFile lease;
+    Check(mm_owned_block_materialize(&block, 0, &lease) == MM_DATA_OK);
+    Check(lease.file == file && lease.offset == 1 && lease.length == sizeof(bytes) && file->CactRef() == 2);
+    Check(mm_owned_block_clear(&block) == MM_DATA_OK && file->CactRef() == 1);
+    Check(files->read(files->context, lease.file, lease.offset, bytes, sizeof(bytes)) &&
+          !std::memcmp(bytes, "BxyE", 4));
+    files->release(files->context, lease.file);
+    Check(name.TExists() == tNo && !FileObject::PfilFromFni(&name));
+}
+
 int main()
 {
     const auto snapshot = std::getenv("MM_FILE_OPS_SNAPSHOT");
@@ -146,6 +178,7 @@ int main()
     }
 #endif
     RegisteredFileIO();
+    RegisteredBlockIO();
     observe = false; Word(errors.Cerc()); for (LegacyLong i = 0; i < errors.Cerc(); ++i) Word(errors.ErcGet(i));
     vpers = previous; if (trace) Check(!std::fclose(trace));
     std::printf("File operations runtime fingerprint: %08X\n", hash);

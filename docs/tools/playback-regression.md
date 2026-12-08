@@ -40911,3 +40911,40 @@ and eight SDL frame, presentation and sound event sequences matched the
 preceding build. All 144 retail verdicts matched, including 45
 differences and 40 inconclusive comparisons. Evidence is in
 `tmp/c89-registered-archive-io`.
+
+## C89 registered payload blocks (8 December 2026)
+
+Live archive payloads, resource caches and Kauai data blocks use the
+registered file owner for positional reads, writes and references. The
+native tests rebound a block that held the sole reference to its temp
+file, wrote through the new slice and read it through a retained extent
+after clearing the block. The file was removed on final release. The
+file operations test also acquired a marked zero-reference file through
+the C89 retain path.
+
+Studio Save and Save As reproduced their previous bytes, including the
+read-only source workflow. The locked save preserved the old file and
+accepted the next Save at the same path. Retail reopened the ordinary
+saves and rendered the expected one, two and two props respectively.
+The native round trip reproduced its saved movie and all 18 runtime
+fingerprints, and released its private workspaces.
+
+Studio reproduced six VMM saves, its WAV and MIDI imports and sound copy.
+Nine sound browser captures matched. A malformed VMM left the prior
+mounts and saved movie usable, with matching actor state and pixels.
+Marcus reproduced its clipboard, caption, ordinary VMM and sound-edit
+saves. The storyboard and sound-edit VMMs matched the sampled frames.
+
+All 43 focused x64 checks, 30 x86 checks and 31 C89 syntax checks passed.
+Nine focused checks passed in the standalone x86 C engine. The registered
+file and block sources and their archive callers also passed strict C89
+compilation for Windows x86, Windows x64 and Linux x64. Studio and
+Marcus rebuilt, and Marcus was relaunched.
+
+Suite `20261208T161520Z-aae6d4e6` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound event sequences matched the
+preceding build. All 144 retail verdicts matched, including 45
+differences and 40 inconclusive comparisons. Evidence is in
+`tmp/c89-registered-block-files`.

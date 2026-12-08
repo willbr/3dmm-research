@@ -17,20 +17,10 @@
 ASSERTNAME
 
 namespace {
-int ReadBlockFile(void *file, MMU32 offset, void *bytes, size_t count)
-{
-    return !count || static_cast<PFileObject>(file)->FReadRgb(bytes, count, offset);
-}
-int WriteBlockFile(void *file, MMU32 offset, const void *bytes, size_t count)
-{
-    return !count || static_cast<PFileObject>(file)->FWriteRgb(const_cast<void *>(bytes), count, offset);
-}
 MMBlockIO FileBlock(PFileLocation location)
 {
-    MMBlockIO io = {};
-    io.view.kind = MM_BLOCK_FILE; io.view.start = location->fp; io.view.length = location->cb;
-    io.handles = KauaiHandleServices(); io.context = location->pfil;
-    io.read_file = ReadBlockFile; io.write_file = WriteBlockFile;
+    auto io = mm_registered_file_block(FileObject::CoreFileRegistration(location->pfil), location->fp, location->cb);
+    io.handles = KauaiHandleServices();
     return io;
 }
 void *AllocateCopyBuffer(void *, void *old, MMU32 oldBytes, MMU32 bytes, int priority)
@@ -52,12 +42,6 @@ void *AllocateResourceObject(void *, void *, MMU32, MMU32 bytes, int)
 }
 void ReleaseResourceObject(void *, void *memory, MMU32) { FreePpvDebug(&memory, &vdmglob.dmaglBase); }
 const MMStorageAllocator resourceObjects = {nullptr, AllocateResourceObject, ReleaseResourceObject};
-void RetainBlockFile(void *, void *file) { static_cast<PFileObject>(file)->AddRef(); }
-void ReleaseBlockFile(void *, void *file) { static_cast<PFileObject>(file)->Release(); }
-void *CreateBlockTemp(void *) { return FileObject::PfilCreateTemp(); }
-int ReadOwnedFile(void *, void *file, MMU32 offset, void *bytes, size_t count) { return ReadBlockFile(file, offset, bytes, count); }
-int WriteOwnedFile(void *, void *file, MMU32 offset, const void *bytes, size_t count) { return WriteBlockFile(file, offset, bytes, count); }
-const MMBlockFileServices blockFiles = {nullptr, RetainBlockFile, ReleaseBlockFile, CreateBlockTemp, ReadOwnedFile, WriteOwnedFile};
 int PackHandle(void *context, void **handle) { return vpcodmUtil->FCompressPhq(handle, *static_cast<LegacyLong *>(context)); }
 MMI32 ConvertFileText(void *, const void *input, MMU32 bytes, int source, void *output, MMU32 capacity)
 {
@@ -66,7 +50,19 @@ MMI32 ConvertFileText(void *, const void *input, MMU32 bytes, int source, void *
 }
 const MMStorageAllocator *KauaiCopyAllocator() { return &copyAllocator; }
 const MMStorageAllocator *KauaiResourceObjectAllocator() { return &resourceObjects; }
-const MMBlockFileServices *KauaiBlockFileServices() { return &blockFiles; }
+const MMBlockFileServices *KauaiBlockFileServices()
+{
+    static const auto ops = FileObject::CoreFileOps();
+    static MMRegisteredBlockFiles binding = {
+        &ops,
+        FileObject::CoreFileRegistration,
+        [](const MMFileOpsHost *files) {
+            Filename scratch;
+            return mm_file_ops_temp(files, nullptr, &scratch);
+        }};
+    static const auto services = mm_registered_block_files(&binding);
+    return &services;
+}
 int KauaiDecodeBlockHandle(void *, void **handle) { return vpcodmUtil->FDecompressPhq(handle); }
 
 FileType FileObject::vftgCreator = '____';
@@ -123,7 +119,6 @@ MMFileOpsHost FileObject::CoreFileOps()
         auto *file = NewObj FileObject(static_cast<Filename *>(p), flags);
         return file ? &file->_registration : nullptr;
     };
-    host.retain = [](void *, void *p) { static_cast<PFileObject>(p)->AddRef(); };
     host.destroy = [](void *, void *p) { delete static_cast<PFileObject>(p); };
     host.invalid_release = [](void *, void *) { Bug("calling Release without an AddRef"); };
     host.issue = [](void *, int code) {
@@ -145,6 +140,7 @@ MMFileOpsHost FileObject::CoreFileOps()
         case MM_FILE_OP_SWAP_DIRECTORY: Assert(fFalse, "trying to change directories with FSwapNames"); break;
         case MM_FILE_OP_RENAME_DIRECTORY: Assert(fFalse, "trying to change directories with FRename"); break;
         case MM_FILE_OP_RECOVERY: Bug("rename failure"); break;
+        case MM_FILE_OP_RETAIN_NONPOSITIVE: Assert(fFalse, "reference count not positive"); break;
         }
     };
 #endif
@@ -153,7 +149,7 @@ MMFileOpsHost FileObject::CoreFileOps()
 
 MMRegisteredFile *FileObject::CoreFileRegistration(void *file)
 {
-    return &static_cast<PFileObject>(file)->_registration;
+    return file ? &static_cast<PFileObject>(file)->_registration : nullptr;
 }
 
 /***************************************************************************
@@ -418,7 +414,7 @@ bool FileLocation::FTranslate(short osk)
     const MMFileTextConverter converter = {nullptr, koskCur, MacWin(koskSbMac, koskSbWin),
         MacWin(koskUniMac, koskUniWin), reinterpret_cast<const byte *>(&one)[0] == 0, sizeof(achar), ConvertFileText};
     MMBlockFile region = {pfil, static_cast<MMU32>(fp), static_cast<MMU32>(cb)};
-    const int result = mm_file_text_translate(&region, &blockFiles, &converter, KauaiCopyAllocator(), osk);
+    const int result = mm_file_text_translate(&region, KauaiBlockFileServices(), &converter, KauaiCopyAllocator(), osk);
     // BOM stripping remains visible even if a later allocation or I/O fails.
     pfil = static_cast<PFileObject>(region.file); fp = region.offset; cb = region.length;
     if (result == MM_DATA_WRONG_SIZE) Bug("why did CchTranslateRgb fail?");
@@ -457,7 +453,7 @@ MMBlockIO DataBlock::_IOView()
 DataBlock::DataBlock(PFileLocation pflo, bool fPacked)
 {
     AssertBaseThis(0);
-    AssertDo(mm_owned_block_init(&_state, KauaiHandleServices(), &blockFiles) == MM_DATA_OK, "invalid block services");
+    AssertDo(mm_owned_block_init(&_state, KauaiHandleServices(), KauaiBlockFileServices()) == MM_DATA_OK, "invalid block services");
     Set(pflo, fPacked);
 }
 
@@ -467,7 +463,7 @@ DataBlock::DataBlock(PFileLocation pflo, bool fPacked)
 DataBlock::DataBlock(PFileObject pfil, FilePosition fp, LegacyLong cb, bool fPacked)
 {
     AssertBaseThis(0);
-    AssertDo(mm_owned_block_init(&_state, KauaiHandleServices(), &blockFiles) == MM_DATA_OK, "invalid block services");
+    AssertDo(mm_owned_block_init(&_state, KauaiHandleServices(), KauaiBlockFileServices()) == MM_DATA_OK, "invalid block services");
     Set(pfil, fp, cb, fPacked);
 }
 
@@ -478,7 +474,7 @@ DataBlock::DataBlock(PFileObject pfil, FilePosition fp, LegacyLong cb, bool fPac
 DataBlock::DataBlock(HQ *phq, bool fPacked)
 {
     AssertBaseThis(0);
-    AssertDo(mm_owned_block_init(&_state, KauaiHandleServices(), &blockFiles) == MM_DATA_OK, "invalid block services");
+    AssertDo(mm_owned_block_init(&_state, KauaiHandleServices(), KauaiBlockFileServices()) == MM_DATA_OK, "invalid block services");
     SetHq(phq, fPacked);
 }
 
@@ -488,7 +484,7 @@ DataBlock::DataBlock(HQ *phq, bool fPacked)
 DataBlock::DataBlock(void)
 {
     AssertBaseThis(0);
-    AssertDo(mm_owned_block_init(&_state, KauaiHandleServices(), &blockFiles) == MM_DATA_OK, "invalid block services");
+    AssertDo(mm_owned_block_init(&_state, KauaiHandleServices(), KauaiBlockFileServices()) == MM_DATA_OK, "invalid block services");
     AssertThis(0);
 }
 

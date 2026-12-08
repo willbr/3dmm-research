@@ -172,12 +172,14 @@ static Event *last(Fixture *f, int kind)
 static void unlocked(Fixture *f)
 { int i; CHECK(!f->list_depth); for (i = 0; i < 8; ++i) CHECK(!f->objects[i].depth); }
 
-static void registered_reference_checks(void)
+static void registered_reference_checks(int use_override)
 {
     Fixture f;
     Object *marked, *ordinary;
     Name name, copied;
     init(&f);
+    if (!use_override)
+        f.host.retain = NULL;
     marked = existing(&f, 1, 101);
     ordinary = existing(&f, 2, 102);
     marked->file.flags |= MM_FILE_MARK;
@@ -359,7 +361,8 @@ int main(void)
     f.host.assertion = NULL; f.host.validate_name = NULL; f.host.validate_object = NULL; f.host.issue = NULL;
     CHECK(mm_file_ops_swap(&f.host, &a->registered, &b->registered, &scratch) && f.same_dirs == 0);
     unlocked(&f);
-    registered_reference_checks();
+    registered_reference_checks(0);
+    registered_reference_checks(1);
     cleanup_checks();
     puts("C89 file operations: factories, registries, all swap recovery legs, rename/reopen and publication passed");
     return 0;

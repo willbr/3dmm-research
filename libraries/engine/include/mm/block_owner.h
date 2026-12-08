@@ -37,7 +37,7 @@ extern "C"
     int mm_owned_block_init(MMOwnedBlock *, const MMHandleServices *, const MMBlockFileServices *);
     int mm_owned_block_check(const MMOwnedBlock *);
     int mm_owned_block_clear(MMOwnedBlock *);
-    /* File input is borrowed and retained; it must survive release of prior state.
+    /* Retain the borrowed file before releasing the prior state.
      * Handle input is independently owned, adopted and set to NULL on success. */
     int mm_owned_block_set_file(MMOwnedBlock *, const MMBlockFile *, int packed);
     int mm_owned_block_set_handle(MMOwnedBlock *, void **handle, int packed);

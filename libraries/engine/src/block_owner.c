@@ -52,8 +52,8 @@ int mm_owned_block_set_file(MMOwnedBlock *b, const MMBlockFile *file, int packed
     view.packed = packed != 0;
     if (mm_block_check(&view, 0, view.length, 1, NULL) != OK)
         return BAD;
-    mm_owned_block_clear(b);
     b->files->retain(b->files->context, file->file);
+    mm_owned_block_clear(b);
     b->file = file->file;
     b->view = view;
     return OK;
