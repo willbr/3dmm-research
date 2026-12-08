@@ -430,6 +430,30 @@ void mm_byte_text_edit_redraw(const MMByteTextRowChanges *change, const MMPixelR
     redraw->invalidate = dirty;
 }
 
+int mm_byte_text_view_after_edit(MMByteTextView *view, MMPieceTable *pieces, MMI32 visible, MMI32 first,
+                                  MMI32 inserted, MMI32 deleted, MMTextSelection *selection, MMTextCaretColumn *column,
+                                  const MMByteTextViewEditServices *services, void *context)
+{
+    MMByteTextRowChanges changes;
+    MMByteTextEditLayout layout;
+    MMTextRedraw redraw;
+    int status = mm_byte_text_refresh_edit(view, pieces, visible, first, inserted, deleted, selection,
+                                           services->selection, context, &changes);
+    if (status < 0)
+        return status;
+    if (status == 0)
+    {
+        status = services->warn_reformat(context);
+        if (status <= 0)
+            return status;
+    }
+    status = services->layout(context, &layout);
+    if (status <= 0)
+        return status;
+    mm_byte_text_edit_redraw(&changes, &layout.bounds, layout.visible, layout.line_height, layout.active, &redraw);
+    return mm_text_redraw_apply(&redraw, column, services->redraw, context);
+}
+
 MMI32 mm_byte_text_scroll_max(MMByteTextView *v, MMPieceTable *pieces, MMI32 visible)
 {
     MMI32 first = 0;

@@ -143,22 +143,30 @@ struct TextSelectionGraphicsHost : DocumentStorageHost
         Rethrow();
     }
 
-    static void ApplyRedraw(PGraphicsObject view, const MMTextRedraw &redraw, MMTextCaretColumn &column)
+    static int ScrollRedraw(void *context, const MMPixelRect *area, MMI32 delta, int mode)
     {
-        if (redraw.scroll_mode != MM_GRAPHICS_DAMAGE_NONE)
-        {
-            const auto &area = redraw.scroll;
-            RC scroll(area.left, area.top, area.right, area.bottom);
-            view->Scroll(&scroll, 0, redraw.scroll_y, redraw.scroll_mode);
-        }
-        if (redraw.invalidate_needed)
-        {
-            const auto &area = redraw.invalidate;
-            RC dirty(area.left, area.top, area.right, area.bottom);
-            view->InvalRc(&dirty, redraw.invalidate_mode);
-        }
-        if (redraw.reset_column)
-            column.valid = 0;
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            RC scroll(area->left, area->top, area->right, area->bottom);
+            host.view->Scroll(&scroll, 0, delta, mode);
+            return 1;
+        });
+    }
+
+    static int InvalidateRedraw(void *context, const MMPixelRect *area, int mode)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            RC dirty(area->left, area->top, area->right, area->bottom);
+            host.view->InvalRc(&dirty, mode);
+            return 1;
+        });
+    }
+
+    static const MMTextRedrawServices &RedrawServices()
+    {
+        static const MMTextRedrawServices services{ScrollRedraw, InvalidateRedraw};
+        return services;
     }
 
     void Paint(const MMTextSelectionRects &selection, long caret_mode, long range_mode) const

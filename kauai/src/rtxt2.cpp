@@ -700,7 +700,9 @@ void TextDocumentGraphicsObject::_ReformatAndDraw(long cp, long ccpIns, long ccp
     const MMPixelRect view{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
     MMRichTextRedraw redraw;
     mm_rich_text_reflow_redraw(&damage, &view, _fActive, _fClear, _fMark, &redraw);
-    TextSelectionGraphicsHost::ApplyRedraw(this, redraw, _caretColumn);
+    TextSelectionGraphicsHost host(this);
+    mm_text_redraw_apply(&redraw, &_caretColumn, &TextSelectionGraphicsHost::RedrawServices(), &host);
+    host.Rethrow();
 }
 struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
 {

@@ -119,6 +119,16 @@ typedef struct MMTextRedraw
     int scroll_mode, invalidate_mode, invalidate_needed, reset_column;
 } MMTextRedraw;
 
+typedef struct MMTextRedrawServices
+{
+    int (*scroll)(void *, const MMPixelRect *, MMI32 delta, int mode);
+    int (*invalidate)(void *, const MMPixelRect *, int mode);
+} MMTextRedrawServices;
+
+/* Apply scroll before invalidation and clear the cached caret column last.
+ * A failed callback stops subsequent effects and leaves the cache intact. */
+int mm_text_redraw_apply(const MMTextRedraw *, MMTextCaretColumn *, const MMTextRedrawServices *, void *);
+
 typedef int (*MMTextSelectionBounds)(void *, MMPixelRect *);
 
 typedef struct MMTextPointerEvent

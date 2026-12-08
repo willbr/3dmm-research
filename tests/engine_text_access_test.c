@@ -1392,13 +1392,66 @@ static int refuse_selection_update(void *context)
     return -2;
 }
 
+typedef struct ByteRefreshProbe
+{
+    MMByteTextView *view;
+    MMTextCaretColumn *column;
+    MMPixelRect dirty;
+    MMI32 warned_rows;
+    int invalidate_mode;
+    unsigned calls;
+    char stop, trace[5];
+} ByteRefreshProbe;
+
+static int byte_refresh_record(ByteRefreshProbe *probe, char effect)
+{
+    CHECK(probe->calls + 1 < sizeof(probe->trace));
+    CHECK(probe->column->valid);
+    probe->trace[probe->calls++] = effect;
+    probe->trace[probe->calls] = 0;
+    return probe->stop == effect ? -2 : 1;
+}
+
+static int byte_refresh_warn(void *context)
+{
+    ByteRefreshProbe *probe = context;
+    probe->warned_rows = probe->view->lines.count;
+    return byte_refresh_record(probe, 'w');
+}
+
+static int byte_refresh_layout(void *context, MMByteTextEditLayout *layout)
+{
+    static const MMByteTextEditLayout active = {{0, 0, 80, 710}, 100, 7, 1};
+    *layout = active;
+    return byte_refresh_record(context, 'l');
+}
+
+static int byte_refresh_scroll(void *context, const MMPixelRect *rect, MMI32 delta, int mode)
+{
+    CHECK(rect->top == 14 && delta == -7 && mode == MM_GRAPHICS_DAMAGE_DRAW);
+    return byte_refresh_record(context, 's');
+}
+
+static int byte_refresh_invalidate(void *context, const MMPixelRect *rect, int mode)
+{
+    ByteRefreshProbe *probe = context;
+    probe->dirty = *rect;
+    probe->invalidate_mode = mode;
+    return byte_refresh_record(probe, 'i');
+}
+
 static void byte_refresh_failure(void)
 {
-    static const MMTextSelectionServices services = {refuse_selection_update, NULL, NULL, NULL, NULL};
+    static const MMTextSelectionServices selection_services = {refuse_selection_update, NULL, NULL, NULL, NULL};
+    static const MMTextRedrawServices redraw_services = {byte_refresh_scroll, byte_refresh_invalidate};
+    static const MMByteTextViewEditServices services = {
+        &selection_services, byte_refresh_warn, byte_refresh_layout, &redraw_services};
     Host h = {0};
     MMByteTextView view;
-    MMByteTextRowChanges change = {90, 91, 92};
     MMTextSelection selection = {4, 8, 15, 1};
+    MMTextCaretColumn column = {17, 1};
+    ByteRefreshProbe probe = {0};
+    MMTextRedraw redraw = {0};
     int fail = 0;
     MMStorageAllocator allocator;
     MMI32 cache_first, cache_end, partial;
@@ -1409,28 +1462,59 @@ static void byte_refresh_failure(void)
     allocator.context = &fail;
     allocator.resize = resize_lines;
     allocator.release = free_lines;
+    probe.view = &view;
+    probe.column = &column;
     CHECK(mm_byte_text_init(&view, &allocator, 1));
     CHECK(mm_byte_text_reformat(&view, &h.pieces, 0, 3));
     cache_first = view.cache_first;
     cache_end = view.cache_end;
     CHECK(mm_piece_table_replace(&h.pieces, 1, 0, "x", 1) == MM_DATA_OK);
-    CHECK(mm_byte_text_refresh_edit(&view, &h.pieces, 100, 1, 1, 0, &selection, &services, NULL, &change) == -2);
+    CHECK(mm_byte_text_view_after_edit(&view, &h.pieces, 100, 1, 1, 0, &selection, &column, &services, &probe) == -2);
     CHECK(selection.anchor == 4 && selection.focus == 8 && selection.timestamp == 15);
-    CHECK(change.first == 90 && change.inserted == 91 && change.deleted == 92 && view.lines.count == 4);
+    CHECK(!probe.calls && column.valid && view.lines.count == 4);
     CHECK(view.cache_first == cache_first && view.cache_end == cache_end);
 
     selection.visible = 0;
     fail = 1;
-    CHECK(mm_byte_text_refresh_edit(&view, &h.pieces, 100, 1, 1, 0, &selection, NULL, NULL, &change) == 0);
+    CHECK(mm_byte_text_view_after_edit(&view, &h.pieces, 100, 1, 1, 0, &selection, &column, &services, &probe) == 1);
     CHECK(selection.anchor == 5 && selection.focus == 9 && selection.timestamp == 0);
-    CHECK(change.first == 2 && !change.inserted && !change.deleted);
+    CHECK(!strcmp(probe.trace, "wli") && !column.valid && column.x == 17);
+    CHECK(probe.invalidate_mode == MM_GRAPHICS_DAMAGE_DRAW && probe.dirty.top == 7 && probe.dirty.bottom == 14);
     partial = view.lines.count;
+    CHECK(probe.warned_rows == partial);
     CHECK(partial > 4 && partial < 101 && mm_byte_text_line_at(&view, partial - 1, -1) == partial);
+
+    CHECK(mm_piece_table_replace(&h.pieces, 1, 1, "y", 1) == MM_DATA_OK);
+    column.valid = 1;
+    probe.calls = 0;
+    probe.stop = 'w';
+    CHECK(mm_byte_text_view_after_edit(&view, &h.pieces, 100, 1, 1, 1, &selection, &column, &services, &probe) == -2);
+    CHECK(!strcmp(probe.trace, "w") && column.valid && probe.warned_rows == (MMI32)view.lines.count);
+    CHECK((MMI32)view.lines.count == partial && mm_byte_text_line_at(&view, partial - 1, -1) == partial);
+
     fail = 0;
     CHECK(mm_byte_text_reformat(&view, &h.pieces, partial - 1, 100) && view.lines.count == 101);
     CHECK(mm_byte_text_line_at(&view, 100, -1) == 101);
     CHECK(mm_byte_text_dispose(&view));
     dispose(&h);
+
+    redraw.scroll.top = 14;
+    redraw.scroll_y = -7;
+    redraw.scroll_mode = MM_GRAPHICS_DAMAGE_DRAW;
+    redraw.invalidate_needed = redraw.reset_column = 1;
+    redraw.invalidate_mode = MM_GRAPHICS_DAMAGE_DEFAULT;
+    probe.calls = 0;
+    probe.stop = 's';
+    CHECK(mm_text_redraw_apply(&redraw, &column, &redraw_services, &probe) == -2);
+    CHECK(!strcmp(probe.trace, "s") && column.valid);
+    probe.calls = 0;
+    probe.stop = 'i';
+    CHECK(mm_text_redraw_apply(&redraw, &column, &redraw_services, &probe) == -2);
+    CHECK(!strcmp(probe.trace, "si") && column.valid);
+    probe.calls = 0;
+    probe.stop = 0;
+    CHECK(mm_text_redraw_apply(&redraw, &column, &redraw_services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "si") && !column.valid && probe.invalidate_mode == MM_GRAPHICS_DAMAGE_DEFAULT);
 }
 int main(void)
 {

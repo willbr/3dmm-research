@@ -92,6 +92,28 @@ extern "C"
     /* Include the preceding row because the edit can change its line ending. */
     void mm_byte_text_edit_redraw(const MMByteTextRowChanges *, const MMPixelRect *view, MMI32 visible,
                                   MMI32 line_height, int active, MMTextRedraw *);
+
+    typedef struct MMByteTextEditLayout
+    {
+        MMPixelRect bounds;
+        MMI32 visible, line_height;
+        int active;
+    } MMByteTextEditLayout;
+    typedef struct MMByteTextViewEditServices
+    {
+        const MMTextSelectionServices *selection;
+        int (*warn_reformat)(void *);
+        int (*layout)(void *, MMByteTextEditLayout *);
+        const MMTextRedrawServices *redraw;
+    } MMByteTextViewEditServices;
+    /* After the piece table has changed, rebase the selection and refresh
+     * the line index. Report partial formatting before querying the live
+     * layout and applying redraw. Return 1 after the requested effects or
+     * propagate a failed callback, retaining the completed edits. */
+    int mm_byte_text_view_after_edit(MMByteTextView *, MMPieceTable *, MMI32 visible, MMI32 first, MMI32 inserted,
+                                     MMI32 deleted, MMTextSelection *, MMTextCaretColumn *,
+                                     const MMByteTextViewEditServices *, void *);
+
     MMI32 mm_byte_text_scroll_max(MMByteTextView *, MMPieceTable *, MMI32 visible);
     /* Apply an MMDocumentScrollAction to the live line index. Viewport line
      * counts can be zero before layout. Line height is positive. The index,

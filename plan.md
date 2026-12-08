@@ -4337,9 +4337,14 @@ in C89. It uses the byte-text tab rules for both endpoints, bounds reads
 to the character buffer, and skips measurement outside the visible rows.
 Studio supplies native font measurements, the clip, and paint effects.
 
-Next, move the byte-text edit invalidation sequence into C89. Keep the
-completed rows available after partial formatting and report the warning
-before applying redraw effects.
+Byte-text edit invalidation now rebases the selection, refreshes the line
+index, and applies redraw through C89. A partial reformat keeps its usable
+rows and reports the warning before reading the live viewport. Both text
+views share the C89 order for scrolling, invalidating, and clearing the
+cached caret column after successful redraw effects.
+
+Next, move the rich-text reformat-to-redraw sequence into C89, including
+the viewport read that follows reflow.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

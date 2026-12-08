@@ -17,6 +17,27 @@ static MMI32 selection_mode(MMI32 mode, int defer_draw)
     return defer_draw && mode == MM_GRAPHICS_DAMAGE_DRAW ? MM_GRAPHICS_DAMAGE_MARK : mode;
 }
 
+int mm_text_redraw_apply(const MMTextRedraw *redraw, MMTextCaretColumn *column, const MMTextRedrawServices *services,
+                         void *context)
+{
+    int status;
+    if (redraw->scroll_mode != MM_GRAPHICS_DAMAGE_NONE)
+    {
+        status = services->scroll(context, &redraw->scroll, redraw->scroll_y, redraw->scroll_mode);
+        if (status <= 0)
+            return status;
+    }
+    if (redraw->invalidate_needed)
+    {
+        status = services->invalidate(context, &redraw->invalidate, redraw->invalidate_mode);
+        if (status <= 0)
+            return status;
+    }
+    if (redraw->reset_column)
+        column->valid = 0;
+    return 1;
+}
+
 int mm_text_selection_will_change(const MMTextSelection *selection, MMI32 anchor, MMI32 focus, MMI32 last)
 {
     return selection->anchor != selection_position(anchor, last) || selection->focus != selection_position(focus, last);

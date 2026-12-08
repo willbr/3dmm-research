@@ -509,6 +509,25 @@ struct TextDocumentByteStreamDisplay::SelectionHost
         });
     }
 
+    static int WarnReformat(void *context)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] { Warn("Reformatting failed"); return 1; });
+    }
+
+    static int EditLayout(void *context, MMByteTextEditLayout *layout)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            auto &view = *static_cast<TextDocumentByteStreamDisplay *>(host.view);
+            RC bounds;
+            view.GetRc(&bounds, cooLocal);
+            *layout = {{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom},
+                       view._viewport.visible, view._font.line_height, view._fActive};
+            return 1;
+        });
+    }
+
     static const MMTextSelectionServices services;
 };
 
@@ -780,22 +799,12 @@ void TextDocumentByteStreamDisplay::_InvalIch(long ich, long cchIns, long cchDel
 {
     AssertThis(0);
     Assert(!_selection.visible, "why is the sel on during an invalidation?");
-    MMByteTextRowChanges change;
+    static const MMByteTextViewEditServices services{&SelectionHost::services, SelectionHost::WarnReformat,
+                                                     SelectionHost::EditLayout, &TextSelectionGraphicsHost::RedrawServices()};
     TextSelectionGraphicsHost host(this);
-    const auto status = mm_byte_text_refresh_edit(&_byteText, _pbsf->CorePieces(), _viewport.visible, ich, cchIns, cchDel,
-                                                  &_selection, &SelectionHost::services, &host, &change);
+    mm_byte_text_view_after_edit(&_byteText, _pbsf->CorePieces(), _viewport.visible, ich, cchIns, cchDel,
+                                 &_selection, &_caretColumn, &services, &host);
     host.Rethrow();
-    if (status < 0)
-        return;
-    if (status == 0)
-        Warn("Reformatting failed");
-
-    RC bounds;
-    GetRc(&bounds, cooLocal);
-    const MMPixelRect view{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
-    MMTextRedraw redraw;
-    mm_byte_text_edit_redraw(&change, &view, _viewport.visible, _font.line_height, _fActive, &redraw);
-    TextSelectionGraphicsHost::ApplyRedraw(this, redraw, _caretColumn);
 }
 
 struct TextDocumentByteStreamDisplay::EditHost : ClipboardViewHost
