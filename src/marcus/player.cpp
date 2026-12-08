@@ -2575,9 +2575,7 @@ extern "C"
         if (!player) return 0;
         if (player->boards.get()->count) return 1;
         if (!player->content) return 0;
-        if (player->content->bundled) return 1;
-        const auto dependencies = player->content->Dependencies();
-        return std::any_of(dependencies.begin(), dependencies.end(), [](const auto &d) { return d.archive.length != 0; });
+        return player->content->bundled || player->content->HasEmbeddedDependencies();
     }
     int marcus_save_copy(MarcusPlayer *player, const char *path)
     {

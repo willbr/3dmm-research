@@ -791,6 +791,16 @@ int main(int argc, char **argv)
         check(ordinary.Open(extracted.u8string(), readError), "Copied VMM contains a native movie rather than another VMM");
         ordinary.Close();
 
+        const auto repeatedBundle = saveDirectory / "repeated-dependencies.vmm";
+        const auto repeatedCopy = saveDirectory / "repeated-dependencies-copy.vmm";
+        MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(ordinaryPath),
+            {bundle.dependencies[0], bundle.dependencies[1], bundle.dependencies[1]}, repeatedBundle);
+        check(marcus_open(player.get(), repeatedBundle.u8string().c_str(), argv[1], argv[2]) &&
+              !marcus_is_storyboard(player.get()) && marcus_requires_vmm(player.get()) &&
+              marcus_save_copy(player.get(), repeatedCopy.u8string().c_str()) &&
+              readMovie(repeatedCopy) == readMovie(repeatedBundle),
+              "Save Copy retains repeated embedded packages byte for byte in authored order");
+
         player.reset(); player.reset(marcus_create());
         check(marcus_add_scene(player.get(), 11, argv[1], argv[2]), "Open the retail black background");
         check(marcus_add_prop(player.get(), prop.chunk) == 0 && marcus_add_prop(player.get(), prop.chunk) == 1,

@@ -75,6 +75,29 @@ typedef enum MMVmmLibrary
 const char *mm_vmm_library_name(MMVmmLibrary);
 MMVmmLibrary mm_vmm_library_id(const char *);
 
+typedef struct MMVmmDependencyList MMVmmDependencyList;
+typedef struct MMVmmRetainedDependency
+{
+    const char *name;
+    size_t name_length;
+    MMWide archive_offset, archive_length;
+    void *archive;
+} MMVmmRetainedDependency;
+
+/* Keep authored order and repetitions. Append copies the counted name and
+ * takes the archive handle on success. Embedded ranges require a handle.
+ * Truncate and close release handles
+ * through the supplied callback. */
+MMVmmDependencyList *mm_vmm_dependency_list_create(void (*release_archive)(void *));
+void mm_vmm_dependency_list_close(MMVmmDependencyList *);
+int mm_vmm_dependency_list_append(MMVmmDependencyList *, const MMVmmRetainedDependency *);
+int mm_vmm_dependency_list_add_library(MMVmmDependencyList *, const char *name);
+void mm_vmm_dependency_list_truncate(MMVmmDependencyList *, size_t count);
+size_t mm_vmm_dependency_list_count(const MMVmmDependencyList *);
+/* The view is borrowed until the next mutation. NULL ends enumeration. */
+const MMVmmRetainedDependency *mm_vmm_dependency_list_at(const MMVmmDependencyList *, size_t index);
+int mm_vmm_dependency_list_has_embedded(const MMVmmDependencyList *);
+
 #define MM_VMM_SAVE_BASE ((size_t)-1)
 #define MM_VMM_SAVE_STORYBOARD ((size_t)-2)
 

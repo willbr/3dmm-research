@@ -19,6 +19,7 @@ class MarcusContent
     MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::string &baseDirectory);
     ~MarcusContent();
     void PrepareSource(std::string_view name);
+    bool HasEmbeddedDependencies() const;
     std::vector<MM::V3dmm::Dependency> Dependencies() const;
 };
 #endif

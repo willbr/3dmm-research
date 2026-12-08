@@ -131,6 +131,48 @@ static void test_save(void)
     assert(f.inspected == 2 && selected == 5);
 }
 
+static void release_range(void *archive)
+{
+    ++*(int *)archive;
+}
+
+static void test_retained(void)
+{
+    MMVmmDependencyList *list = mm_vmm_dependency_list_create(release_range);
+    char name[] = "MixedCase";
+    int first_released = 0, second_released = 0;
+    MMVmmRetainedDependency row = {0};
+    const MMVmmRetainedDependency *saved;
+    assert(list && mm_vmm_dependency_list_add_library(list, "3dmm"));
+    row.name = name;
+    row.name_length = strlen(name);
+    row.archive_offset.low = 31;
+    row.archive_offset.high = 1;
+    row.archive_length.low = 77;
+    row.archive = &first_released;
+    assert(mm_vmm_dependency_list_append(list, &row));
+    name[0] = 'm';
+    row.archive_offset.low = 108;
+    row.archive = &second_released;
+    assert(mm_vmm_dependency_list_append(list, &row));
+    memset(name, 0, sizeof(name));
+    assert(mm_vmm_dependency_list_count(list) == 3 && mm_vmm_dependency_list_has_embedded(list));
+    saved = mm_vmm_dependency_list_at(list, 1);
+    assert(saved && !strcmp(saved->name, "MixedCase") && saved->name_length == 9 &&
+           saved->archive_offset.low == 31 && saved->archive_offset.high == 1 &&
+           saved->archive_length.low == 77 && saved->archive == &first_released);
+    saved = mm_vmm_dependency_list_at(list, 2);
+    assert(saved && !strcmp(saved->name, "mixedCase") && saved->archive_offset.low == 108 &&
+           saved->archive == &second_released);
+    mm_vmm_dependency_list_truncate(list, 2);
+    assert(!first_released && second_released == 1 && !mm_vmm_dependency_list_at(list, 2));
+    mm_vmm_dependency_list_truncate(list, 1);
+    assert(first_released == 1 && !mm_vmm_dependency_list_has_embedded(list));
+    assert(!strcmp(mm_vmm_dependency_list_at(list, 0)->name, "3dmm"));
+    mm_vmm_dependency_list_close(list);
+    assert(first_released == 1 && second_released == 1);
+}
+
 int main(void)
 {
     Fixture f;
@@ -164,6 +206,7 @@ int main(void)
     assert(mm_vmm_resolve_dependencies(dependencies, 4, MM_VMM_PRIVATE_CONTENT, &io, &failed) == MM_VMM_PACKAGE_NAME_MISMATCH);
     assert(failed == 2 && f.selected == 1 && f.inspected == 2);
     test_save();
-    puts("VMM dependency resolution, save order and generated storyboard replacement passed.");
+    test_retained();
+    puts("VMM dependency resolution, retained ranges, save order and generated storyboard replacement passed.");
     return 0;
 }

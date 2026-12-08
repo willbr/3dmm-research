@@ -40503,3 +40503,35 @@ and two PCM captures. All eight SDL frame, presentation and sound event
 sequences matched. All 144 retail verdicts matched the preceding suite,
 including 45 differences and 40 inconclusive comparisons. Local evidence
 is in `tmp/c89-marcus-vmm-work`.
+
+## C89 retained VMM dependencies (8 December 2026)
+
+The C89 engine owns the dependency names, order and embedded archive
+ranges used by Marcus. Native archive handles stay retained until the
+list releases them. Deferred source preparation appends canonical stock
+names and rolls back staged default packages when mounting fails.
+
+The C fixture preserved counted names, repeated declarations and wide
+range offsets after the input records changed, and verified archive
+release on truncation. The content fixture failed a deferred mount
+after staging an archive, checked rollback and retried successfully.
+Marcus Save Copy reproduced a VMM with two repeated embedded packages
+byte for byte on x86 and x64.
+
+All 19 focused x64 checks and 11 x86 checks passed. Changed C files
+compiled under strict C89 for Windows x86, Windows x64 and Linux x64.
+SDL Studio and Marcus rebuilt, and Marcus was relaunched. The
+clipboard, caption draft and eight sound-edit saves matched the
+previous build byte for byte. Two ordinary VMMs also matched.
+Three storyboard VMMs from each architecture reproduced four scene
+ranges, seven authored images and their camera slots. Three sound-edit
+VMMs and six existing VMMs reproduced their sampled playback.
+
+The 48-run suite (`20261208T131334Z-4c65f65e`) refreshed all 32
+SDL Studio and Marcus captures and reused 16 retail captures. It
+reproduced 251 seek images per player, eight Marcus frame and
+presentation sequences and two PCM captures. All eight SDL frame,
+presentation and sound event sequences matched. All 144 retail
+verdicts matched the preceding suite, including 45 differences and
+40 inconclusive comparisons. Evidence is in
+`tmp/c89-marcus-vmm-dependencies`.

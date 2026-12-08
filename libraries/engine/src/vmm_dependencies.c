@@ -1,7 +1,109 @@
 /* Licensed under the MIT License. */
 #include "mm/vmm_dependencies.h"
+#include "mm/collections.h"
 #include "mm/vxp_package.h"
 #include <stdlib.h>
+#include <string.h>
+
+struct MMVmmDependencyList
+{
+    MMCollectionStorage storage;
+    MMU32 count;
+    void (*release_archive)(void *);
+};
+
+MMVmmDependencyList *mm_vmm_dependency_list_create(void (*release_archive)(void *))
+{
+    MMVmmDependencyList *list = calloc(1, sizeof(*list));
+    if (!list)
+        return NULL;
+    if (mm_storage_init(&list->storage, NULL) != MM_STORAGE_OK)
+    {
+        free(list);
+        return NULL;
+    }
+    list->release_archive = release_archive;
+    return list;
+}
+
+void mm_vmm_dependency_list_truncate(MMVmmDependencyList *list, size_t count)
+{
+    MMVmmRetainedDependency *rows = (MMVmmRetainedDependency *)list->storage.buffers[0].data;
+    while (list->count > count)
+    {
+        MMVmmRetainedDependency *row = rows + --list->count;
+        if (row->archive)
+            list->release_archive(row->archive);
+        free((void *)row->name);
+    }
+}
+
+void mm_vmm_dependency_list_close(MMVmmDependencyList *list)
+{
+    if (list)
+    {
+        mm_vmm_dependency_list_truncate(list, 0);
+        mm_storage_dispose(&list->storage);
+        free(list);
+    }
+}
+
+int mm_vmm_dependency_list_append(MMVmmDependencyList *list, const MMVmmRetainedDependency *source)
+{
+    MMVmmRetainedDependency row = *source;
+    MMArray records = {0};
+    char *name;
+    if (!row.name || row.name_length == (size_t)-1 || (row.archive && !list->release_archive))
+        return 0;
+    if (!row.archive && (row.archive_length.low || row.archive_length.high))
+        return 0;
+    name = malloc(row.name_length + 1);
+    if (!name)
+        return 0;
+    memcpy(name, row.name, row.name_length);
+    name[row.name_length] = 0;
+    row.name = name;
+    records.storage = &list->storage;
+    records.width = sizeof(row);
+    records.count = list->count;
+    records.free_count = -1;
+    if (mm_array_add(&records, &row, NULL) != MM_STORAGE_OK)
+    {
+        free(name);
+        return 0;
+    }
+    list->count = records.count;
+    return 1;
+}
+
+int mm_vmm_dependency_list_add_library(MMVmmDependencyList *list, const char *name)
+{
+    MMVmmRetainedDependency row = {0};
+    row.name = name;
+    row.name_length = strlen(name);
+    return mm_vmm_dependency_list_append(list, &row);
+}
+
+size_t mm_vmm_dependency_list_count(const MMVmmDependencyList *list)
+{
+    return list->count;
+}
+
+const MMVmmRetainedDependency *mm_vmm_dependency_list_at(const MMVmmDependencyList *list, size_t index)
+{
+    const MMVmmRetainedDependency *rows = (const MMVmmRetainedDependency *)list->storage.buffers[0].data;
+    return index < list->count ? rows + index : NULL;
+}
+
+int mm_vmm_dependency_list_has_embedded(const MMVmmDependencyList *list)
+{
+    const MMVmmRetainedDependency *rows = (const MMVmmRetainedDependency *)list->storage.buffers[0].data;
+    MMU32 i;
+    for (i = 0; i < list->count; ++i)
+        if (rows[i].archive_length.low || rows[i].archive_length.high)
+            return 1;
+    return 0;
+}
 
 typedef struct NamedSlot
 {

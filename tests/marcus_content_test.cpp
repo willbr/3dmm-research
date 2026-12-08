@@ -3,6 +3,8 @@
 #include "studio_packs.h"
 #include "studio_vxp_store.h"
 #include "studio_settings_reader.h"
+#include "mm/movie_content_resolver.h"
+#include "mm/vmm_dependencies.h"
 #include <SDL3/SDL.h>
 #include <miniz.h>
 #include <algorithm>
@@ -91,6 +93,7 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
         content.PrepareSource("N3DMM Expansion");
         content.PrepareSource("Virtual3DMM");
         const auto dependencies = content.Dependencies();
+        Check(content.HasEmbeddedDependencies());
         const auto originalDependencies = V::ReadBundle(movie).dependencies;
         Check(dependencies.size() == originalDependencies.size());
         for (std::size_t i = 0; i < dependencies.size(); ++i)
@@ -98,6 +101,9 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
                 dependencies[i].archive.offset == originalDependencies[i].archive.offset &&
                 dependencies[i].archive.length == originalDependencies[i].archive.length);
         work = content.movie.parent_path();
+        const auto copied = work / "comparison.vmm";
+        V::WriteBundle(V::WholeFile(content.movie), dependencies, copied);
+        Check(Read(copied) == before && fs::remove(copied));
         Check(Read(content.movie) == "CHN2fixture");
         Check(content.files.Files("v3dmm", ".3cn").size() == 3);
         Check(Read(content.files.Resolve("v3dmm", "pkabj_stage.3cn")) == Read(first));
@@ -116,6 +122,34 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
         Check(Read(working.files.Resolve("v3dmm", "Stage.3cn")) == Read(second));
     }
     Check(!fs::exists(work) && Read(movie) == before);
+}
+
+void DeferredDependencies()
+{
+    struct Defaults
+    {
+        int released = 0;
+        bool mount = false;
+    } defaults;
+    int loaded = 0;
+    std::unique_ptr<MMVmmDependencyList, decltype(&mm_vmm_dependency_list_close)> list(
+        mm_vmm_dependency_list_create([](void *archive) { ++*static_cast<int *>(archive); }),
+        mm_vmm_dependency_list_close);
+    Check(list && mm_vmm_dependency_list_add_library(list.get(), "3dmm"));
+    const auto load = [](void *context, MMVmmDependencyList *rows) -> int {
+        auto &defaults = *static_cast<Defaults *>(context);
+        const MMVmmRetainedDependency archive{"Default", 7, {0, 0}, {42, 0}, &defaults.released};
+        return mm_vmm_dependency_list_append(rows, &archive) && defaults.mount;
+    };
+    Check(!mm_movie_content_prepare_source("Virtual3DMM", 11, 0, &loaded, list.get(), load, &defaults));
+    Check(!loaded && defaults.released == 1 && mm_vmm_dependency_list_count(list.get()) == 1 &&
+          !mm_vmm_dependency_list_has_embedded(list.get()));
+    defaults.mount = true;
+    Check(mm_movie_content_prepare_source("Virtual3DMM", 11, 0, &loaded, list.get(), load, &defaults));
+    Check(loaded && defaults.released == 1 && mm_vmm_dependency_list_count(list.get()) == 2 &&
+          mm_vmm_dependency_list_has_embedded(list.get()));
+    list.reset();
+    Check(defaults.released == 2);
 }
 void StockMounts(const fs::path &root, const fs::path &privateSettings)
 {
@@ -174,6 +208,7 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
 }
 void Tests(const fs::path &root)
 {
+    DeferredDependencies();
     const auto temporary = root / "temporary";
     fs::create_directory(temporary);
 #ifdef _WIN32

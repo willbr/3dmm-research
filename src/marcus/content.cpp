@@ -16,6 +16,25 @@ namespace V = MM::V3dmm;
 namespace C = MM::Content;
 namespace
 {
+MMWide Wide(std::uint64_t value)
+{
+    return {static_cast<MMU32>(value), mm_signed_word(static_cast<MMU32>(value >> 32))};
+}
+
+std::uint64_t Position(MMWide value)
+{
+    return (std::uint64_t(value.high) << 32) | value.low;
+}
+
+void AppendDependency(MMVmmDependencyList *list, const std::string &name, const V::Range &range)
+{
+    auto input = range.file.empty() ? nullptr : std::make_unique<V::Range>(range);
+    const MMVmmRetainedDependency row{name.data(), name.size(), Wide(range.offset), Wide(range.length), input.get()};
+    if (!mm_vmm_dependency_list_append(list, &row))
+        throw std::bad_alloc();
+    input.release();
+}
+
 struct StockMountHost
 {
     C::Vfs &files;
@@ -64,9 +83,16 @@ struct MarcusContent::Impl
     fs::path root;
     std::unique_ptr<MarcusVmmWork, decltype(&marcus_vmm_work_close)> work{nullptr, marcus_vmm_work_close};
     std::unique_ptr<StudioV3dmm::Store> packages;
-    std::vector<V::Dependency> dependencies{{mm_vmm_library_name(MM_VMM_BASE_LIBRARY), {}}};
+    std::unique_ptr<MMVmmDependencyList, decltype(&mm_vmm_dependency_list_close)> dependencies{
+        mm_vmm_dependency_list_create([](void *archive) noexcept { delete static_cast<V::Range *>(archive); }),
+        mm_vmm_dependency_list_close};
     bool catalogRead = false;
     int defaultsLoaded = 0;
+    Impl()
+    {
+        if (!dependencies)
+            throw std::bad_alloc();
+    }
     MarcusVmmWork *Working()
     {
         if (!work)
@@ -154,10 +180,13 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
     bundled = bundle.has_value();
     if (!bundled)
     {
+        if (!mm_vmm_dependency_list_add_library(impl->dependencies.get(), mm_vmm_library_name(MM_VMM_BASE_LIBRARY)))
+            throw std::bad_alloc();
         movie = impl->input->path;
         return;
     }
-    impl->dependencies = bundle->dependencies;
+    for (const auto &dependency : bundle->dependencies)
+        AppendDependency(impl->dependencies.get(), dependency.name, dependency.archive);
     const auto resolved = StudioV3dmm::ResolveMoviePackages(*bundle,
         [&](const std::string &name) { return files.Mounted(C::SourceKey(name)); },
         [&] { impl->Catalog(); return impl->packages.get(); },
@@ -181,37 +210,48 @@ void MarcusContent::PrepareSource(std::string_view name)
         C::Vfs &files;
         std::exception_ptr error;
     } preparation{*impl, files, {}};
-    const MMMovieSourceDependencies services{&preparation,
-        [](void *p, std::size_t slot, std::size_t *bytes) -> const char * {
-            const auto &dependencies = static_cast<SourcePreparation *>(p)->impl.dependencies;
-            if (slot >= dependencies.size()) return nullptr;
-            const auto &name = dependencies[slot].name;
-            *bytes = name.size();
-            return name.data();
-        },
-        [](void *p, const char *library) -> int {
-            auto &state = *static_cast<SourcePreparation *>(p);
-            try { state.impl.dependencies.push_back({library, {}}); return 1; }
-            catch (...) { state.error = std::current_exception(); return 0; }
-        },
-        [](void *p) -> int {
-            auto &state = *static_cast<SourcePreparation *>(p);
-            try
-            {
-                auto &impl = state.impl;
-                impl.Catalog();
-                const auto selection = impl.packages ? StudioV3dmm::DefaultMoviePackages(*impl.packages)
-                                                    : std::vector<StudioV3dmm::Installation>{};
-                auto dependencies = impl.dependencies;
-                for (const auto &package : selection)
-                    dependencies.push_back({package.name, V::WholeFile(package.archive)});
-                StudioV3dmm::MountMoviePackages(state.files, selection);
-                impl.dependencies.swap(dependencies);
-                return 1;
-            }
-            catch (...) { state.error = std::current_exception(); return 0; }
-        }};
-    if (!mm_movie_content_prepare_source(name.data(), name.size(), bundled, &impl->defaultsLoaded, &services))
-        std::rethrow_exception(preparation.error);
+    const auto loadDefaults = [](void *p, MMVmmDependencyList *dependencies) -> int {
+        auto &state = *static_cast<SourcePreparation *>(p);
+        try
+        {
+            auto &impl = state.impl;
+            impl.Catalog();
+            const auto selection = impl.packages ? StudioV3dmm::DefaultMoviePackages(*impl.packages)
+                                                : std::vector<StudioV3dmm::Installation>{};
+            for (const auto &package : selection)
+                AppendDependency(dependencies, package.name, V::WholeFile(package.archive));
+            StudioV3dmm::MountMoviePackages(state.files, selection);
+            return 1;
+        }
+        catch (...) { state.error = std::current_exception(); return 0; }
+    };
+    if (!mm_movie_content_prepare_source(name.data(), name.size(), bundled, &impl->defaultsLoaded,
+                                         impl->dependencies.get(), loadDefaults, &preparation))
+    {
+        if (preparation.error)
+            std::rethrow_exception(preparation.error);
+        throw std::bad_alloc();
+    }
 }
-std::vector<V::Dependency> MarcusContent::Dependencies() const { return impl->dependencies; }
+
+bool MarcusContent::HasEmbeddedDependencies() const
+{
+    return mm_vmm_dependency_list_has_embedded(impl->dependencies.get()) != 0;
+}
+
+std::vector<V::Dependency> MarcusContent::Dependencies() const
+{
+    const auto *list = impl->dependencies.get();
+    const auto count = mm_vmm_dependency_list_count(list);
+    std::vector<V::Dependency> result;
+    result.reserve(count);
+    for (std::size_t slot = 0; slot < count; ++slot)
+    {
+        const auto &row = *mm_vmm_dependency_list_at(list, slot);
+        auto archive = row.archive ? *static_cast<const V::Range *>(row.archive) : V::Range{};
+        archive.offset = Position(row.archive_offset);
+        archive.length = Position(row.archive_length);
+        result.push_back({std::string(row.name, row.name_length), std::move(archive)});
+    }
+    return result;
+}

@@ -4500,9 +4500,14 @@ materialized movie and member paths. The extractor reports closed
 outputs by their generated filenames, and teardown removes only owned
 paths. Directory creation and removal use the native file services.
 
-Next, move Marcus's retained VMM dependency list into C89. Preserve
-authored order, embedded ranges and deferred source additions through
-Save Copy.
+The C89 engine owns Marcus's retained VMM dependency list. It keeps
+counted names, repeated entries and embedded ranges in authored order.
+Deferred defaults roll back their additions if mounting fails. Save
+Copy borrows those records when it constructs the native writers.
+
+Next, pass retained C89 dependency rows directly to VMM publication
+and use that path for both Marcus and Studio. Keep archive stream I/O
+behind the native adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

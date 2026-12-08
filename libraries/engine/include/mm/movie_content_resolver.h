@@ -73,21 +73,17 @@ typedef struct MMMovieGeneratedMount
 MMMovieMountResult mm_movie_content_mount_generated(MMMovieSourceIds *, MMI32 source, void *file,
                                                      const MMMovieGeneratedSources *, const MMMovieGeneratedMount *);
 
-typedef struct MMMovieSourceDependencies
-{
-    void *context;
-    /* Borrow each kept name until the next mutation. NULL ends enumeration. */
-    const char *(*dependency_name)(void *, size_t slot, size_t *bytes);
-    int (*add_library)(void *, const char *name);
-    int (*load_defaults)(void *);
-} MMMovieSourceDependencies;
+struct MMVmmDependencyList;
+/* Append default dependencies and publish their mounts on success. The
+ * caller rolls back appended dependencies on failure. */
+typedef int MMMovieLoadDefaults(void *, struct MMVmmDependencyList *);
 
 /* A bundled movie keeps its own declarations and package selection.
  * For a plain movie, record canonical stock names once in encounter order
  * and load the catalogue's defaults on the first portable source. Commit
  * defaults_loaded only after the host publishes the mounts and declarations. */
 int mm_movie_content_prepare_source(const char *name, size_t bytes, int bundled, int *defaults_loaded,
-                                    const MMMovieSourceDependencies *);
+                                    struct MMVmmDependencyList *, MMMovieLoadDefaults *, void *context);
 
 #ifdef __cplusplus
 }
