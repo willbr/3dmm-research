@@ -3,6 +3,7 @@
 
 #include "actor_names.h"
 #include "asset_catalog.h"
+#include "mm/movie_undo.h"
 #include "player.h"
 #include "storyboard_store.h"
 
@@ -161,7 +162,6 @@ struct MarcusSoundSheet;
 struct MMPreviewObjectRows;
 struct MarcusAnimationCache;
 struct MarcusMovieState;
-struct MMMovieSnapshotStack;
 
 typedef struct MarcusSceneRangeView
 {
@@ -266,6 +266,54 @@ enum
  * actor identity. A failed replay or capture leaves the matched row intact. */
 int marcus_snapshot_verify(const struct MMPreviewSession *, const MarcusSceneRows *, const MarcusSnapshotActorEdit *,
                             const MarcusSnapshotViewServices *, struct MMPreviewObjectRows *, MarcusSnapshotObjectMatch *);
+
+typedef struct MarcusSnapshotEffectState
+{
+    struct MMPreviewSession *session;
+    MarcusSceneRows *scenes;
+    const MarcusSceneRows *base_scenes;
+    const MMMovieSceneOrder *base_order, *edited_order;
+    const MMMovieRangeJournal *ranges;
+    struct MMPreviewObjectRows *objects;
+    struct MarcusSoundSheet *sound_sheet;
+    struct MarcusAnimationCache *animations;
+    MarcusSnapshotObjectMatch *match;
+} MarcusSnapshotEffectState;
+
+typedef struct MarcusSnapshotEffectRecord
+{
+    const void *owner;
+    const MarcusSnapshotPosition *position;
+    const MarcusSnapshotActorEdit *actor_edit;
+} MarcusSnapshotEffectRecord;
+
+typedef struct MarcusSnapshotEffectServices
+{
+    void *context;
+    MarcusSnapshotViewServices view;
+    int (*cancel)(void *);
+    int (*open)(void *, const void *owner);
+    void (*install)(void *, const void *owner);
+    int (*definitions)(void *);
+    int (*select)(void *, MMI32 scene, int keep_framing);
+    int (*sounds)(void *, MMI32 scene);
+    int (*seek)(void *, MMI32 frame);
+} MarcusSnapshotEffectServices;
+
+typedef enum MarcusSnapshotEffectResult
+{
+    MARCUS_SNAPSHOT_EFFECT_FAILED,
+    MARCUS_SNAPSHOT_EFFECT_OK,
+    MARCUS_SNAPSHOT_EFFECT_MEMORY,
+    MARCUS_SNAPSHOT_EFFECT_CAPTURE_FAILED,
+    MARCUS_SNAPSHOT_EFFECT_MISSING_OBJECT
+} MarcusSnapshotEffectResult;
+
+/* Dispatch one shared undo effect against the current live state. Recall with
+ * fresh borrowed state after an open or install. Callbacks are synchronous and
+ * do not unwind. The record is required only for effects consuming its fields. */
+MarcusSnapshotEffectResult marcus_snapshot_effect(MMMovieSnapshotEffect, const MarcusSnapshotEffectState *,
+    const MarcusSnapshotEffectRecord *, const MarcusSnapshotEffectServices *);
 
 typedef struct MarcusLiveDocumentInstallStatus
 {

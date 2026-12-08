@@ -393,12 +393,6 @@ struct PlacementHistory
         return CheckPlacement(result, error);
     }
 };
-void UpdateSceneRanges(MarcusPlayer &player)
-{
-    if (!marcus_scene_rows_rebuild(&player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder, &player.edits->scenes->order,
-                                  player.frameRanges.get()))
-        throw std::bad_alloc();
-}
 struct MovieOpening;
 
 struct MovieSessionHost
@@ -1427,16 +1421,16 @@ bool OpenEditedBase(MarcusPlayer *player, const std::shared_ptr<MarcusMovieFile>
                             MARCUS_RESTORE_BASE, error);
 }
 
-struct SnapshotViewHost
+struct SnapshotEffectHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
     std::exception_ptr *failure;
 
-    template <class Effect> static int Run(void *p, Effect effect)
+    template <class Operation> static int Run(void *p, Operation operation) noexcept
     {
-        auto &host = *static_cast<SnapshotViewHost *>(p);
-        try { return effect(host); }
+        auto &host = *static_cast<SnapshotEffectHost *>(p);
+        try { return operation(host); }
         catch (...)
         {
             if (host.failure)
@@ -1445,7 +1439,7 @@ struct SnapshotViewHost
         }
     }
 
-    MarcusSnapshotViewServices Services()
+    MarcusSnapshotViewServices ViewServices()
     {
         return {this,
             [](void *p, MMI32 first, MMI32 last) {
@@ -1468,6 +1462,48 @@ struct SnapshotViewHost
                 });
             }};
     }
+
+    MarcusSnapshotEffectServices Services()
+    {
+        return {this, ViewServices(),
+            [](void *p) {
+                return Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); });
+            },
+            [](void *p, const void *record) {
+                return Run(p, [=](auto &h) {
+                    return OpenEditedBase(&h.movie, static_cast<const MarcusPlayer::UndoState *>(record)->file, h.error);
+                });
+            },
+            [](void *p, const void *record) noexcept {
+                auto &movie = static_cast<SnapshotEffectHost *>(p)->movie;
+                const auto &snapshot = *static_cast<const MarcusPlayer::UndoState *>(record);
+                movie.edits = snapshot.edits;
+                movie.poses = snapshot.poses;
+                movie.frameRanges = snapshot.frameRanges;
+            },
+            [](void *p) {
+                return Run(p, [](auto &h) { return ApplyDefinitions(h.movie, h.error); });
+            },
+            [](void *p, MMI32 scene, int keepFraming) {
+                return Run(p, [=](auto &h) {
+                    if (SelectScene(&h.movie, scene, keepFraming))
+                        return true;
+                    h.error.message = h.movie.error;
+                    return false;
+                });
+            },
+            [](void *p, MMI32 scene) {
+                return Run(p, [=](auto &h) { return ReadSoundSheet(&h.movie, scene, h.error); });
+            },
+            [](void *p, MMI32 frame) {
+                return Run(p, [=](auto &h) {
+                    if (marcus_seek(&h.movie, frame))
+                        return true;
+                    h.error.message = h.movie.error;
+                    return false;
+                });
+            }};
+    }
 };
 
 struct SnapshotHost
@@ -1484,64 +1520,22 @@ struct SnapshotHost
         const auto *snapshot = static_cast<const MarcusPlayer::UndoState *>(record);
         MM::Error ignored;
         auto &error = recovering ? ignored : h.error;
-        const auto *actorEdit = snapshot && snapshot->actorEdit ? &*snapshot->actorEdit : nullptr;
-        SnapshotViewHost view{movie, error, recovering ? nullptr : &h.failure};
-        const auto viewServices = view.Services();
+        SnapshotEffectHost host{movie, error, recovering ? nullptr : &h.failure};
+        const auto services = host.Services();
+        const MarcusSnapshotEffectState live{&movie.Session(), &movie.sceneInfo, &movie.baseSceneInfo, &movie.baseSceneOrder,
+            &movie.edits->scenes->order, movie.frameRanges.get(), &movie.objects, &movie.soundSheet, &movie.animations, h.match};
+        const MarcusSnapshotEffectRecord target{record, snapshot ? &snapshot->position : nullptr,
+            snapshot && snapshot->actorEdit ? &*snapshot->actorEdit : nullptr};
         try
         {
-            switch (effect)
-            {
-            case MM_MOVIE_SNAPSHOT_CANCEL: return CancelPropPreviews(&movie, error);
-            case MM_MOVIE_SNAPSHOT_OPEN: return OpenEditedBase(&movie, snapshot->file, error);
-            case MM_MOVIE_SNAPSHOT_INSTALL:
-                movie.edits = snapshot->edits;
-                movie.poses = snapshot->poses;
-                movie.frameRanges = snapshot->frameRanges;
-                break;
-            case MM_MOVIE_SNAPSHOT_DEFINITIONS: return ApplyDefinitions(movie, error);
-            case MM_MOVIE_SNAPSHOT_RANGES: UpdateSceneRanges(movie); break;
-            case MM_MOVIE_SNAPSHOT_TIMING:
-            {
-                const int status = marcus_snapshot_restore_timing(&movie.Session(), movie.SceneOrder(),
-                                                                   movie.frameRanges.get(), &movie.animations);
-                if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
-                return status == MM_SOUND_REFRAME_OK;
-            }
-            case MM_MOVIE_SNAPSHOT_ABANDON:
-            case MM_MOVIE_SNAPSHOT_CLEAR_SCENE:
-                marcus_live_document_dismiss_scene(&movie.Session(), &movie.objects, &movie.soundSheet, nullptr);
-                break;
-            case MM_MOVIE_SNAPSHOT_SELECT:
-            case MM_MOVIE_SNAPSHOT_SELECT_RESET_FRAMING:
-                if (!SelectScene(&movie, snapshot->position.scene, effect == MM_MOVIE_SNAPSHOT_SELECT))
-                {
-                    error.message = movie.error;
-                    return 0;
-                }
-                break;
-            case MM_MOVIE_SNAPSHOT_APPLY_VIEW:
-                return marcus_snapshot_apply_view(&movie.sceneInfo, movie.Selected(), snapshot->position.scene, actorEdit,
-                                                   &viewServices);
-            case MM_MOVIE_SNAPSHOT_SOUNDS: return ReadSoundSheet(&movie, snapshot->position.scene, error);
-            case MM_MOVIE_SNAPSHOT_SEEK:
-                if (!marcus_seek(&movie, snapshot->position.frame))
-                {
-                    error.message = movie.error;
-                    return 0;
-                }
-                break;
-            case MM_MOVIE_SNAPSHOT_VERIFY:
-            {
-                const int status = marcus_snapshot_verify(&movie.Session(), &movie.sceneInfo, actorEdit, &viewServices,
-                                                          &movie.objects, h.match);
-                if (status == MARCUS_SNAPSHOT_VERIFY_CAPTURE_FAILED)
-                    MarcusObjects::CheckCapture(h.match->capture_status);
-                else if (status == MARCUS_SNAPSHOT_VERIFY_MISSING_OBJECT)
-                    error.message = "The new object could not be selected.";
-                return status == MARCUS_SNAPSHOT_VERIFY_OK;
-            }
-            }
-            return 1;
+            const auto result = marcus_snapshot_effect(effect, &live, &target, &services);
+            if (result == MARCUS_SNAPSHOT_EFFECT_MEMORY)
+                throw std::bad_alloc();
+            if (result == MARCUS_SNAPSHOT_EFFECT_CAPTURE_FAILED)
+                MarcusObjects::CheckCapture(h.match->capture_status);
+            else if (result == MARCUS_SNAPSHOT_EFFECT_MISSING_OBJECT)
+                error.message = "The new object could not be selected.";
+            return result == MARCUS_SNAPSHOT_EFFECT_OK;
         }
         catch (...)
         {

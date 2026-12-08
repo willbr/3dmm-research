@@ -4417,8 +4417,14 @@ its installed scene chunk to agree. Publication advances the document
 revision, invalidates the cached frame and restores the saved modified flag.
 Abandoned recovery publishes a modified document.
 
-Next, move the remaining snapshot effect dispatch into C89. Keep archive
-leases, native operations and error reporting at the host boundary.
+Marcus now dispatches the shared undo effects in C89. This includes the
+choice of scene admission framing, range rebuilding, timing, sound
+refresh, frame seeking, actor verification and clearing an abandoned view.
+The host supplies primitive operations, retains archive and journal
+owners and reports native errors.
+
+Next, move snapshot transaction entry and record lifetime into C89.
+Preserve file and journal ownership through recovery and history eviction.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

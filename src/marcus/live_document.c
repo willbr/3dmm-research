@@ -413,6 +413,60 @@ int marcus_snapshot_verify(const MMPreviewSession *session, const MarcusSceneRow
     return match->row >= 0 ? MARCUS_SNAPSHOT_VERIFY_OK : MARCUS_SNAPSHOT_VERIFY_MISSING_OBJECT;
 }
 
+MarcusSnapshotEffectResult marcus_snapshot_effect(MMMovieSnapshotEffect effect, const MarcusSnapshotEffectState *live,
+    const MarcusSnapshotEffectRecord *record, const MarcusSnapshotEffectServices *services)
+{
+    void *context = services->context;
+    int status;
+    switch (effect)
+    {
+    case MM_MOVIE_SNAPSHOT_CANCEL:
+        return services->cancel(context) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
+    case MM_MOVIE_SNAPSHOT_OPEN:
+        return services->open(context, record->owner) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
+    case MM_MOVIE_SNAPSHOT_INSTALL:
+        services->install(context, record->owner);
+        return MARCUS_SNAPSHOT_EFFECT_OK;
+    case MM_MOVIE_SNAPSHOT_DEFINITIONS:
+        return services->definitions(context) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
+    case MM_MOVIE_SNAPSHOT_RANGES:
+        return marcus_scene_rows_rebuild(live->scenes, live->base_scenes, live->base_order, live->edited_order, live->ranges) ?
+            MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_MEMORY;
+    case MM_MOVIE_SNAPSHOT_TIMING:
+        status = marcus_snapshot_restore_timing(live->session, mm_movie_scene_order_view(live->edited_order, live->base_order),
+                                                live->ranges, live->animations);
+        if (status == MM_SOUND_REFRAME_MEMORY)
+            return MARCUS_SNAPSHOT_EFFECT_MEMORY;
+        return status == MM_SOUND_REFRAME_OK ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
+    case MM_MOVIE_SNAPSHOT_ABANDON:
+    case MM_MOVIE_SNAPSHOT_CLEAR_SCENE:
+        marcus_live_document_dismiss_scene(live->session, live->objects, live->sound_sheet, NULL);
+        return MARCUS_SNAPSHOT_EFFECT_OK;
+    case MM_MOVIE_SNAPSHOT_SELECT:
+    case MM_MOVIE_SNAPSHOT_SELECT_RESET_FRAMING:
+        return services->select(context, record->position->scene, effect == MM_MOVIE_SNAPSHOT_SELECT) ?
+            MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
+    case MM_MOVIE_SNAPSHOT_APPLY_VIEW:
+        return marcus_snapshot_apply_view(live->scenes, live->session->playback.selected, record->position->scene,
+                                          record->actor_edit, &services->view) ?
+            MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
+    case MM_MOVIE_SNAPSHOT_SOUNDS:
+        return services->sounds(context, record->position->scene) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
+    case MM_MOVIE_SNAPSHOT_SEEK:
+        return services->seek(context, record->position->frame) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
+    case MM_MOVIE_SNAPSHOT_VERIFY:
+        status = marcus_snapshot_verify(live->session, live->scenes, record->actor_edit, &services->view, live->objects, live->match);
+        switch (status)
+        {
+        case MARCUS_SNAPSHOT_VERIFY_OK: return MARCUS_SNAPSHOT_EFFECT_OK;
+        case MARCUS_SNAPSHOT_VERIFY_CAPTURE_FAILED: return MARCUS_SNAPSHOT_EFFECT_CAPTURE_FAILED;
+        case MARCUS_SNAPSHOT_VERIFY_MISSING_OBJECT: return MARCUS_SNAPSHOT_EFFECT_MISSING_OBJECT;
+        }
+        break;
+    }
+    return MARCUS_SNAPSHOT_EFFECT_FAILED;
+}
+
 int marcus_live_document_mount_boards(const MarcusBoardStore *store, const MarcusLiveDocumentServices *s)
 {
     const MarcusStoredBoard *boards = marcus_board_store_data(store);
