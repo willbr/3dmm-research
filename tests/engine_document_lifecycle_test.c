@@ -1,6 +1,7 @@
 #include "mm/document_lifecycle.h"
 #include "mm/document_panes.h"
 #include "mm/document_scroll.h"
+#include "mm/rich_text_view.h"
 #include "mm/byte_text.h"
 #include "mm/text_selection.h"
 #include "mm/graphics_coordinates.h"
@@ -2140,6 +2141,9 @@ static const MMRichTextScrollLine rich_scroll_lines[] = {
 typedef struct RichScrollProbe
 {
     MMI32 height, key;
+    MMRichTextViewport viewport;
+    MMDocumentScroll scroll, scrollbar_values;
+    MMI32 ruler_x, dx, dy;
     unsigned count, fail_at;
     char trace[16];
 } RichScrollProbe;
@@ -2175,6 +2179,96 @@ static int rich_scroll_lookup(void *context, int lookup, MMI32 key, MMRichTextSc
     }
     *line = rich_scroll_lines[index - 1];
     return rich_scroll_trace(probe, "icy"[lookup]);
+}
+
+static int rich_view_scroll_bounds(void *context, MMPixelRect *bounds)
+{
+    bounds->left = 4;
+    bounds->top = 0;
+    bounds->right = 68;
+    bounds->bottom = 40;
+    return rich_scroll_trace(context, 'b');
+}
+
+static int rich_view_scroll_maximum(void *context, int axis, MMI32 *maximum)
+{
+    CHECK(axis == MM_DOC_SCROLL_HORIZONTAL);
+    *maximum = 100;
+    return rich_scroll_trace(context, 'm');
+}
+
+static int rich_view_scroll_ruler(void *context, MMI32 x)
+{
+    RichScrollProbe *probe = context;
+    CHECK(x == 12 - probe->scroll.horizontal);
+    probe->ruler_x = x;
+    return rich_scroll_trace(probe, 'r');
+}
+
+static int rich_view_scroll_length(void *context, MMI32 *length)
+{
+    *length = 40;
+    return rich_scroll_trace(context, 'l');
+}
+
+static int rich_view_scroll_bars(void *context)
+{
+    RichScrollProbe *probe = context;
+    probe->scrollbar_values = probe->scroll;
+    return rich_scroll_trace(probe, 's');
+}
+
+static int rich_view_scroll_redraw(void *context, MMI32 dx, MMI32 dy)
+{
+    RichScrollProbe *probe = context;
+    probe->dx = dx;
+    probe->dy = dy;
+    return rich_scroll_trace(probe, 'd');
+}
+
+static void rich_text_view_scroll(void)
+{
+    static const MMRichTextViewScrollServices host = {
+        rich_view_scroll_bounds, rich_view_scroll_maximum, rich_view_scroll_ruler, rich_view_scroll_length,
+        {rich_scroll_view_height, rich_scroll_lookup}, rich_view_scroll_bars, rich_view_scroll_redraw
+    };
+    RichScrollProbe probe;
+    unsigned failure;
+    for (failure = 0; failure <= 7; ++failure)
+    {
+        memset(&probe, 0, sizeof(probe));
+        probe.viewport.index = 1;
+        probe.viewport.character = 5;
+        probe.viewport.top = 9;
+        probe.scroll.horizontal = 10;
+        probe.scroll.vertical = 5;
+        probe.fail_at = failure;
+        CHECK(mm_rich_text_view_scroll(&probe.viewport, &probe.scroll, MM_DOC_SCROLL_TO_VALUE,
+                                        MM_DOC_SCROLL_TO_VALUE, 28, 18, 12, &host, &probe) == (failure ? -2 : 1));
+        CHECK(probe.count == (failure ? failure : 7) && !strncmp(probe.trace, "bmrlcsd", probe.count));
+        CHECK(probe.scroll.horizontal == (failure && failure <= 2 ? 10 : 28));
+        if (!failure || failure > 5)
+            CHECK(probe.viewport.index == 3 && probe.viewport.character == 15 && probe.viewport.top == 45 &&
+                  probe.scroll.vertical == 15 && probe.scrollbar_values.horizontal == 28 &&
+                  probe.scrollbar_values.vertical == 15);
+        else
+            CHECK(probe.viewport.index == 1 && probe.viewport.character == 5 && probe.viewport.top == 9 &&
+                  probe.scroll.vertical == 5);
+        if (!failure || failure == 7)
+            CHECK(probe.dx == 18 && probe.dy == 36);
+    }
+
+    memset(&probe, 0, sizeof(probe));
+    probe.scroll.horizontal = 100;
+    probe.scroll.vertical = 5;
+    CHECK(mm_rich_text_view_scroll(&probe.viewport, &probe.scroll, MM_DOC_SCROLL_TO_VALUE, MM_DOC_SCROLL_NONE,
+                                    120, 0, 12, &host, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "bmrs") && probe.ruler_x == -88 && probe.scrollbar_values.vertical == 5);
+
+    probe.count = 0;
+    CHECK(mm_rich_text_view_scroll(&probe.viewport, &probe.scroll, MM_DOC_SCROLL_NONE, MM_DOC_SCROLL_LINE_UP,
+                                    0, 0, 12, &host, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "bls") && probe.viewport.index == 0 && probe.scrollbar_values.vertical == 0);
 }
 
 static void rich_text_vertical_scroll(void)
@@ -3499,6 +3593,7 @@ int main(void)
     document_split_drag();
     document_scroll_commands();
     rich_text_vertical_scroll();
+    rich_text_view_scroll();
     rich_text_keyboard_navigation();
     rich_text_show_selection();
     text_selection_paint();

@@ -150,13 +150,16 @@ class RecordingRuler : public TextRuler
 
     void SetDxpTab(long width) override { _tab = width; _refreshes += 't'; }
     void SetDxpDoc(long width) override { _width = width; _refreshes += 'w'; }
-    void SetXpLeft(long) override {}
+    void SetXpLeft(long x) override { _left = x; ++_origins; }
     long Tab() const { return _tab; }
     long Width() const { return _width; }
+    long Left() const { return _left; }
+    int Origins() const { return _origins; }
     const std::string &Refreshes() const { return _refreshes; }
 
   private:
-    long _tab = 0, _width = 0;
+    long _tab = 0, _width = 0, _left = 0;
+    int _origins = 0;
     std::string _refreshes;
 };
 
@@ -174,6 +177,7 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     long Top() const { return _viewport.top; }
     const MMTextSelection &Selection() const { return _selection; }
     int Reformats() const { return _reformats; }
+    int PixelScrolls() const { return _pixelScrolls; }
     void AttachRuler(PTextRuler ruler) { _ptrul = ruler; }
     bool TypingStyleMatches(const CHP &style) const
     {
@@ -184,6 +188,11 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     {
         ++_reformats;
         RichTextDocumentGraphicsObject::InvalCp(at, inserted, deleted);
+    }
+    void _ScrollDxpDyp(long dx, long dy) override
+    {
+        ++_pixelScrolls;
+        RichTextDocumentGraphicsObject::_ScrollDxpDyp(dx, dy);
     }
     PT PointerAt(long character)
     {
@@ -278,7 +287,7 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     }
 
   private:
-    int _reformats = 0;
+    int _reformats = 0, _pixelScrolls = 0;
     long _promptSize = 0;
 };
 
@@ -560,8 +569,15 @@ int main()
     CHECK(target->DxpDef() == 200 && richView->Reformats() == widthReformats + 1);
     richView->SetDxpDoc(200);
     CHECK(richView->Reformats() == widthReformats + 1);
+    GraphicsObjectBlock rulerBlock(12350, root, fgobNil, ginNil, &bounds);
+    auto ruler = NewObj RecordingRuler(&rulerBlock);
+    CHECK(ruler);
+    richView->AttachRuler(ruler);
+    const auto firstPixelScroll = richView->PixelScrolls();
     Command scroll{richView, cidDoScroll, nullptr, {khidHScroll, scaPageDown, 0, 0}};
     CHECK(richView->FCmdScroll(&scroll) && richView->Horizontal() == 57);
+    CHECK(ruler->Origins() == 1 && ruler->Left() == kdxpIndentTxtg - 57);
+    CHECK(richView->PixelScrolls() == firstPixelScroll + 1);
     scroll.rglw[1] = scaLineUp;
     CHECK(richView->FCmdScroll(&scroll) && richView->Horizontal() == 51);
     scroll.rglw[1] = scaToVal;
@@ -569,9 +585,15 @@ int main()
     scroll.cid = cidEndScroll;
     scroll.rglw[1] = 12;
     CHECK(richView->FCmdScroll(&scroll) && richView->Horizontal() == 12);
+    CHECK(ruler->Origins() == 3 && ruler->Left() == kdxpIndentTxtg - 12);
+    const auto afterHorizontalScroll = richView->PixelScrolls();
+    CHECK(richView->FCmdScroll(&scroll) && ruler->Origins() == 4);
+    CHECK(richView->PixelScrolls() == afterHorizontalScroll);
     scroll.rglw[0] = khidVScroll;
     scroll.rglw[1] = 0;
     CHECK(richView->FCmdScroll(&scroll) && richView->Horizontal() == 12);
+    CHECK(ruler->Origins() == 4 && richView->PixelScrolls() == afterHorizontalScroll);
+    richView->AttachRuler(nullptr);
 
     achar verticalText[] = {'a', '\r', 'b', '\r', 'c', '\r', 'd', '\r', 'e', '\r', 'f', '\r',
                             'g', '\r', 'h', '\r', 'i', '\r', 'j', '\r', 'k', '\r', 'l'};
@@ -810,9 +832,6 @@ int main()
     CHECK(target->PddgActive() == richView && !richSibling->FActive() && !richSibling->Selection().visible);
     richSibling->Activate(false);
     richSibling->SetSel(2, 3, kginMark);
-    GraphicsObjectBlock rulerBlock(12350, root, fgobNil, ginNil, &bounds);
-    auto ruler = NewObj RecordingRuler(&rulerBlock);
-    CHECK(ruler);
     richSibling->AttachRuler(ruler);
     richView->HideSel();
     const auto firstReformats = richView->Reformats();

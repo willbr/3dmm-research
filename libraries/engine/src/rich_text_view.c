@@ -61,3 +61,50 @@ int mm_rich_text_view_activate(int active, const MMRichTextViewServices *service
     }
     return 1;
 }
+
+int mm_rich_text_view_scroll(MMRichTextViewport *viewport, MMDocumentScroll *scroll, MMI32 horizontal,
+                             MMI32 vertical, MMI32 x, MMI32 y, MMI32 ruler_indent,
+                             const MMRichTextViewScrollServices *host, void *context)
+{
+    MMPixelRect bounds;
+    MMRichTextScrollLine first = {0};
+    MMI32 dx = 0, dy = 0, length;
+    int status = host->bounds(context, &bounds);
+    if (status <= 0)
+        return status;
+    status = mm_document_scroll_horizontal(scroll, horizontal, bounds.right - bounds.left, x, context,
+                                           host->maximum, &dx);
+    if (status < 0)
+        return status;
+    if (status > 0)
+    {
+        status = host->ruler_origin(context, ruler_indent - scroll->horizontal);
+        if (status <= 0)
+            return status;
+    }
+
+    if (vertical != MM_DOC_SCROLL_NONE)
+    {
+        first.index = viewport->index;
+        first.character = viewport->character;
+        first.top = viewport->top;
+        status = host->length(context, &length);
+        if (status <= 0)
+            return status;
+        status = mm_document_scroll_rich_text(&first, vertical, y, length, &host->vertical, context, &dy);
+        if (status < 0)
+            return status;
+        if (status > 0)
+        {
+            viewport->index = first.index;
+            viewport->character = first.character;
+            viewport->top = first.top;
+        }
+        scroll->vertical = viewport->character;
+    }
+
+    status = host->scrollbars(context);
+    if (status > 0 && (dx != 0 || dy != 0))
+        status = host->redraw(context, dx, dy);
+    return status;
+}

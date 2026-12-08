@@ -755,6 +755,37 @@ struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
         return host.Guard([&] { *length = host.view->_ptxtb->CpMac(); return 1; });
     }
 
+    static int Maximum(void *context, int axis, MMI32 *maximum)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            *maximum = host.view->_ScvMax(axis == MM_DOC_SCROLL_VERTICAL);
+            return 1;
+        });
+    }
+
+    static int RulerOrigin(void *context, MMI32 x)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            if (host.view->_ptrul)
+                host.view->_ptrul->SetXpLeft(x);
+            return 1;
+        });
+    }
+
+    static int UpdateScrollbars(void *context)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] { host.view->_SetScrollValues(); return 1; });
+    }
+
+    static int Redraw(void *context, MMI32 dx, MMI32 dy)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] { host.view->_ScrollDxpDyp(dx, dy); return 1; });
+    }
+
     static int Step(void *context, MMI32 character, int forward, int word, MMI32 *next)
     {
         auto &host = *static_cast<ScrollHost *>(context);
@@ -818,36 +849,13 @@ struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
 ***************************************************************************/
 void TextDocumentGraphicsObject::_Scroll(long scaHorz, long scaVert, long scvHorz, long scvVert)
 {
-    RC rc;
-    long dxp, dyp;
-
-    GetRc(&rc, cooLocal);
-    if (_FScrollHorizontal(scaHorz, rc.Dxp(), scvHorz, &dxp) && _ptrul)
-        _ptrul->SetXpLeft(kdxpIndentTxtg - _scrollPosition.horizontal);
-
-    dyp = 0;
-    if (scaVert != scaNil)
-    {
-        static const MMRichTextScrollServices services{ScrollHost::Height, ScrollHost::Find};
-        ScrollHost host(this);
-        auto first = host.First();
-        MMI32 moved = 0;
-        const auto result = mm_document_scroll_rich_text(&first, scaVert, scvVert, _ptxtb->CpMac(),
-                                                        &services, &host, &moved);
-        host.Rethrow();
-        if (result > 0)
-        {
-            _viewport = {first.index, first.character, first.top};
-            dyp = moved;
-        }
-
-        AssertIn(_viewport.character, 0, _ptxtb->CpMac());
-        _scrollPosition.vertical = _viewport.character;
-    }
-
-    _SetScrollValues();
-    if (dxp != 0 || dyp != 0)
-        _ScrollDxpDyp(dxp, dyp);
+    static const MMRichTextViewScrollServices services{
+        ScrollHost::Bounds, ScrollHost::Maximum, ScrollHost::RulerOrigin, ScrollHost::Length,
+        {ScrollHost::Height, ScrollHost::Find}, ScrollHost::UpdateScrollbars, ScrollHost::Redraw};
+    ScrollHost host(this);
+    mm_rich_text_view_scroll(&_viewport, &_scrollPosition, scaHorz, scaVert, scvHorz, scvVert, kdxpIndentTxtg,
+                             &services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************

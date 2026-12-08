@@ -4302,8 +4302,12 @@ typing-style cache, apply the selection, and refresh the ruler tab from
 the live range. Requests that clamp to the current range skip those
 effects.
 
-Next, move rich-text scrolling into a C89 operation that sequences both
-axes, updates the ruler and scrollbars, and requests the native redraw.
+Rich-text scrolling now uses one C89 view operation. It applies the
+horizontal position and ruler origin, resolves the vertical viewport,
+then refreshes the scrollbars before requesting a redraw for moved pixels.
+
+Next, move the raw byte-text view's scroll sequence to C89, including
+the partial results from a failed reformat.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

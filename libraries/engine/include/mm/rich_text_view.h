@@ -41,6 +41,24 @@ int mm_rich_text_view_init(MMRichTextLineCache *, const MMStorageAllocator *, in
 int mm_rich_text_view_dispose(MMRichTextLineCache *, const MMRichTextViewServices *);
 int mm_rich_text_view_activate(int active, const MMRichTextViewServices *);
 
+typedef struct MMRichTextViewScrollServices
+{
+    int (*bounds)(void *, MMPixelRect *);
+    MMDocumentScrollMaximum maximum;
+    int (*ruler_origin)(void *, MMI32 x);
+    int (*length)(void *, MMI32 *);
+    MMRichTextScrollServices vertical;
+    int (*scrollbars)(void *);
+    int (*redraw)(void *, MMI32 dx, MMI32 dy);
+} MMRichTextViewScrollServices;
+
+/* Apply horizontal movement and its ruler origin first. A vertical request
+ * reads the current viewport and publishes the first visible character to
+ * the scroll state even at a stop. Refresh both scrollbars before redrawing
+ * moved pixels. Failures preserve the completed prefix. */
+int mm_rich_text_view_scroll(MMRichTextViewport *, MMDocumentScroll *, MMI32 horizontal, MMI32 vertical,
+                             MMI32 x, MMI32 y, MMI32 ruler_indent, const MMRichTextViewScrollServices *, void *);
+
 #ifdef __cplusplus
 }
 #endif
