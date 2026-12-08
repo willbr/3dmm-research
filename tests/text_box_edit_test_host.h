@@ -12,7 +12,7 @@ typedef struct TestBox
     MMTextBoxUndo undo;
     MMTextBoxClipboard clipboard;
     int refs, suspended;
-    MMI32 count, font, height, width;
+    MMI32 count, font, height, width, undoLimit;
     MMU32 background;
 } TestBox;
 typedef struct BoxTestEvent
@@ -108,7 +108,8 @@ static int box_with_snapshot_copy(void *context, void *text, const MMTextCopySna
     int result = box_step(h, BOX_TEST_SNAPSHOT_COPY);
     if (result <= 0)
         return result;
-    if (apply != mm_text_copy_snapshot_apply || !box->suspended || snapshot != &h->objects[3].clipboard.text)
+    if (apply != mm_text_copy_snapshot_apply || !box->suspended || snapshot != &h->objects[3].clipboard.text ||
+        box->runtime.scene || !box->state.story || box->undoLimit != 1)
         return -74;
     h->snapshotFlags = flags;
     box->count = snapshot->characters;
@@ -123,7 +124,7 @@ static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditReque
         return status;
     switch (op)
     {
-    case MM_BOX_ALLOCATE: case MM_BOX_NEW_COPY:
+    case MM_BOX_ALLOCATE:
         q->object = h->nullOp == (int)op ? NULL : &h->objects[1]; break;
     case MM_BOX_ALLOCATE_UNDO:
         h->objects[2].undo.kind = q->value;
@@ -142,7 +143,7 @@ static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditReque
     case MM_BOX_BACKGROUND: q->word = ((TestBox *)q->object)->background; break;
     case MM_BOX_SET_BACKGROUND: ((TestBox *)q->object)->background = q->word; h->flags = q->flags; break;
     case MM_BOX_UNDO_MAXIMUM: q->value = 1; break;
-    case MM_BOX_SET_UNDO_LIMIT: break;
+    case MM_BOX_SET_UNDO_LIMIT: ((TestBox *)q->object)->undoLimit = q->value; break;
     case MM_BOX_PUBLISH: h->published = q->object; break;
     case MM_BOX_SUSPEND_UNDO: ++((TestBox *)q->object)->suspended; break;
     case MM_BOX_RESUME_UNDO: --((TestBox *)q->object)->suspended; break;

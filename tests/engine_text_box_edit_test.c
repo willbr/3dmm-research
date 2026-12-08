@@ -415,7 +415,8 @@ static int with_revision_restore(void *context, void *text, const MMTextCopySnap
     int result = box_step(&host->base, BOX_TEST_SNAPSHOT_RESTORE);
     if (result <= 0)
         return result;
-    if (restore != mm_text_copy_snapshot_restore || !box->suspended)
+    if (restore != mm_text_copy_snapshot_restore || !box->suspended || box->runtime.scene ||
+        !box->state.story || box->undoLimit != 1 || box->width != 170)
         return -74;
     target.unit = snapshot->unit;
     target.invalidations = 0;
@@ -550,21 +551,22 @@ static int revision_metadata(void)
               rebuilt->font == 3 && rebuilt->height == 19 && rebuilt->background == source->background);
         CHECK(host.restored_encoding == host.source_encoding && host.restored_font.count == 3 &&
               !memcmp(mm_movie_title_text(&host.restored_font), name, 3 * unit));
-        CHECK(host.base.events[2].op == BOX_TEST_SNAPSHOT_RESTORE &&
-              host.base.events[3].op == BOX_TEST_APPLY_REVISION && host.base.events[4].op == MM_BOX_SET_DEFAULTS);
+        CHECK(host.base.events[0].op == MM_BOX_ALLOCATE && host.base.events[4].op == MM_BOX_SET_UNDO_LIMIT);
+        CHECK(host.base.events[6].op == BOX_TEST_SNAPSHOT_RESTORE &&
+              host.base.events[7].op == BOX_TEST_APPLY_REVISION && host.base.events[8].op == MM_BOX_SET_DEFAULTS);
 
         host.base.calls = 0;
-        host.base.failAt = 3;
+        host.base.failAt = 7;
         output = rebuilt;
         CHECK(mm_text_box_revision_rebuild(&revision, &output, &services) == -73 && !output && !rebuilt->refs);
-        CHECK(host.base.calls == 4 && host.base.events[3].op == MM_BOX_RELEASE);
+        CHECK(host.base.calls == 8 && host.base.events[7].op == MM_BOX_RELEASE);
 
         host.base.calls = host.base.failAt = 0;
         rebuilt->refs = 1;
         rebuilt->suspended = 0;
         host.base.falseOp = BOX_TEST_APPLY_REVISION;
         CHECK(!mm_text_box_revision_rebuild(&revision, &output, &services) && !output && !rebuilt->refs);
-        CHECK(host.base.calls == 5 && host.base.events[4].op == MM_BOX_RELEASE);
+        CHECK(host.base.calls == 9 && host.base.events[8].op == MM_BOX_RELEASE);
         mm_text_box_revision_dispose(&revision);
 
         CHECK(mm_text_box_revision_capture(source, &revision, &services) == 1);
@@ -884,8 +886,18 @@ int main(void)
     p = box_setup(&h); h.falseOp = BOX_TEST_MATERIALIZE;
     CHECK(!invoke(1, &h, &p) && !h.objects[1].refs && !h.published);
     p = box_setup(&h);
+    h.mutate = 1;
+    h.objects[0].state.left = -13;
+    h.objects[0].runtime.scene = &h.objects[6];
     CHECK(invoke(2, &h, &p) == 1 && h.published == &h.objects[1]);
     CHECK(h.objects[1].font == 3 && h.objects[1].height == 19 && h.objects[1].count == 9 && !h.objects[1].suspended);
+    CHECK(h.objects[1].state.left == -13 && h.objects[1].width == 193 && h.objects[1].undoLimit == 1);
+    CHECK(!h.objects[1].runtime.scene && !h.objects[1].state.story);
+    CHECK(h.events[0].op == MM_BOX_ALLOCATE && h.events[1].op == MM_BOX_INITIALIZE &&
+          h.events[5].op == MM_BOX_PUBLISH && h.events[6].op == MM_BOX_SUSPEND_UNDO);
+    p = box_setup(&h); h.falseOp = MM_BOX_INITIALIZE; h.published = &h.objects[7];
+    CHECK(!invoke(2, &h, &p) && !h.published && !h.objects[1].refs);
+    CHECK(h.calls == 4 && h.events[2].op == MM_BOX_RELEASE && h.events[3].op == MM_BOX_PUBLISH);
     p = box_setup(&h); h.falseOp = MM_BOX_REPLACE;
     CHECK(!invoke(2, &h, &p) && !h.published && !h.objects[1].refs && h.objects[1].suspended == 1);
     p = box_setup(&h); h.falseOp = MM_BOX_ADD_UNDO;
@@ -972,6 +984,9 @@ int main(void)
         CHECK(h.events[h.calls - 2].op == MM_BOX_CLEAR_UNDO);
         CHECK(!h.objects[1].refs);
     }
+    p = box_setup(&h); h.falseOp = MM_BOX_INITIALIZE;
+    CHECK(!invoke(14, &h, &p) && !h.objects[1].refs);
+    CHECK(h.calls == 5 && h.events[3].op == MM_BOX_RELEASE && h.events[4].op == MM_BOX_CLEAR_UNDO);
     p = box_setup(&h);
     p.with_scene = with_refusing_paste_scene;
     CHECK(!invoke(14, &h, &p));

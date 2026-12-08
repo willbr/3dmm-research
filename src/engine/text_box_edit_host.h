@@ -179,11 +179,6 @@ struct TextBoxEditHost
                 case MM_BOX_BAD_TEXT_VIEW: Bug("DocumentDisplayGraphicsObject isn't a text view"); break;
                 }
                 break;
-            case MM_BOX_NEW_COPY:
-            {
-                RC bounds = Bounds(q->bounds);
-                q->object = TextBox::PtboxNew(nullptr, &bounds); break;
-            }
             case MM_BOX_SUSPEND_UNDO: static_cast<PTBOX>(q->object)->SuspendUndo(); break;
             case MM_BOX_RESUME_UNDO: static_cast<PTBOX>(q->object)->ResumeUndo(); break;
             case MM_BOX_CHARACTERS: q->value = static_cast<PTBOX>(q->object)->CpMac(); break;

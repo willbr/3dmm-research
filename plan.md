@@ -4277,8 +4277,13 @@ encoding through typed metadata services. The C89 revision owns the counted
 name. Scene membership undo calls the shared capture and rebuild through
 the caption edit binding and keeps failed revisions out of the scene.
 
-Next, route detached caption allocation for duplication, Paste, and
-revision rebuild through the shared C89 document factory.
+New captions, duplication, Paste, and revision rebuild now use one C89
+document factory. New captions read their live bounds after initialization.
+Detached copies supply their saved bounds and are initialized before the
+caller publishes, restores, or attaches them.
+
+Next, bind caption default font, size, and background to the shared C89
+rich-text document services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

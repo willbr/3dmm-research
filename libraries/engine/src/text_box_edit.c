@@ -18,23 +18,31 @@ static int release(void *object, const MMTextBoxEditServices *p)
     MMTextBoxEditRequest q; q.object = object;
     return object ? CALL(MM_BOX_RELEASE) : 1;
 }
-int mm_text_box_create(void *scene, int story, const MMTextBoxEditServices *p)
+static int create_caption(void *scene, int story, const MMTextBoxBounds *bounds, void **output,
+                          const MMTextBoxEditServices *p)
 {
-    MMTextBoxEditRequest q;
+    MMTextBoxEditRequest q = {0};
     MMTextBoxState *state;
     void *box;
     int result;
-    TRY(publish(NULL, p));
-    TRY(CALL(MM_BOX_ALLOCATE)); box = q.object;
+    *output = NULL;
+    result = CALL(MM_BOX_ALLOCATE);
+    if (result <= 0) return result;
+    box = q.object;
     if (!box) return 0;
     result = CALL(MM_BOX_INITIALIZE); TRY(result);
     if (!result) { TRY(release(box, p)); return 0; }
-    TRY(CALL(MM_BOX_INPUT_BOUNDS));
-    if (q.value)
+    if (!bounds)
+    {
+        TRY(CALL(MM_BOX_INPUT_BOUNDS));
+        if (q.value)
+            bounds = &q.bounds;
+    }
+    if (bounds)
     {
         state = p->state(p->context, box);
-        state->left = q.bounds.left; state->top = q.bounds.top;
-        state->right = q.bounds.right; state->bottom = q.bounds.bottom;
+        state->left = bounds->left; state->top = bounds->top;
+        state->right = bounds->right; state->bottom = bounds->bottom;
         q.value = mm_signed_word((MMU32)state->right - (MMU32)state->left - 10U);
         q.object = box; TRY(CALL(MM_BOX_SET_WIDTH));
     }
@@ -48,7 +56,16 @@ int mm_text_box_create(void *scene, int story, const MMTextBoxEditServices *p)
         if (q.value != 1) { q.value = MM_BOX_UNDO_LIMIT; TRY(CALL(MM_BOX_DIAGNOSTIC)); }
     }
     q.object = box; q.value = 1; TRY(CALL(MM_BOX_SET_UNDO_LIMIT));
-    return publish(box, p);
+    *output = box;
+    return 1;
+}
+int mm_text_box_create(void *scene, int story, const MMTextBoxEditServices *p)
+{
+    void *box;
+    int result;
+    TRY(publish(NULL, p));
+    result = create_caption(scene, story, NULL, &box, p);
+    return result > 0 ? publish(box, p) : result;
 }
 int mm_text_box_read_document(void *scene, MMU32 number, const MMMovieArchiveEditor *archive,
                               struct MMChunkOwnerRead *reader, const MMTextBoxLoadServices *services, void **output)
@@ -94,14 +111,7 @@ int mm_text_box_read_cache(void *scene, MMU32 number, MMResourceCache *cache, co
     mm_movie_archive_file_clear(&file);
     return result;
 }
-static int publish_copy(void **output, void *copy, const MMTextBoxEditServices *p)
-{
-    if (!output)
-        return publish(copy, p);
-    *output = copy;
-    return 1;
-}
-static int duplicate(void *source, void **output, const MMTextBoxEditServices *p)
+int mm_text_box_duplicate(void *source, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
     MMTextBoxState *state = p->state(p->context, source);
@@ -110,15 +120,15 @@ static int duplicate(void *source, void **output, const MMTextBoxEditServices *p
     int result;
     q.bounds.left = state->left; q.bounds.top = state->top;
     q.bounds.right = state->right; q.bounds.bottom = state->bottom;
-    TRY(CALL(MM_BOX_NEW_COPY)); copy = q.object;
-    TRY(publish_copy(output, copy, p));
+    TRY(create_caption(NULL, 1, &q.bounds, &copy, p));
+    TRY(publish(copy, p));
     if (!copy) return 0;
     q.object = copy; TRY(CALL(MM_BOX_SUSPEND_UNDO));
     q.object = source; TRY(CALL(MM_BOX_CHARACTERS)); characters = q.value;
     q.object = copy; TRY(CALL(MM_BOX_CHARACTERS));
     q.second = q.value; q.value = characters; q.other = source;
     result = CALL(MM_BOX_REPLACE); TRY(result);
-    if (!result) { TRY(release(copy, p)); TRY(publish_copy(output, NULL, p)); return 0; }
+    if (!result) { TRY(release(copy, p)); TRY(publish(NULL, p)); return 0; }
     q.object = source; TRY(CALL(MM_BOX_DEFAULTS));
     q.object = copy; TRY(CALL(MM_BOX_SET_DEFAULTS));
     TRY(CALL(MM_BOX_RESUME_UNDO));
@@ -126,10 +136,6 @@ static int duplicate(void *source, void **output, const MMTextBoxEditServices *p
     q.object = copy; q.flags = 0; TRY(CALL(MM_BOX_SET_BACKGROUND));
     TRY(mm_text_box_set_type_for_edit(copy, p->state(p->context, source)->story != 0, p));
     return 1;
-}
-int mm_text_box_duplicate(void *source, const MMTextBoxEditServices *p)
-{
-    return duplicate(source, NULL, p);
 }
 int mm_text_box_index(void *text, MMI32 *out, const MMTextBoxEditServices *p)
 {
@@ -486,11 +492,9 @@ int mm_text_box_clipboard_paste(const MMTextBoxClipboard *clipboard, const MMTex
     result = CALL(MM_BOX_WORKSPACE);
     if (result <= 0) return result;
     right = q.value; bottom = q.second;
-    q.bounds = clipboard->bounds;
-    q.object = NULL;
-    result = CALL(MM_BOX_NEW_COPY);
+    result = create_caption(NULL, 1, &clipboard->bounds, &text, p);
     if (result < 0) return result;
-    text = q.object;
+    q.object = text;
     result = text ? restore_caption(text, clipboard, NULL, p) : 0;
     if (result <= 0)
         goto done;
@@ -551,26 +555,22 @@ int mm_text_box_revision_capture(void *text, MMTextBoxRevision *revision, const 
 
 int mm_text_box_revision_rebuild(const MMTextBoxRevision *revision, void **text, const MMTextBoxEditServices *p)
 {
-    MMTextBoxEditRequest q = {0};
+    void *box;
     int result;
     *text = NULL;
     if ((revision->font_name.unit != 1 && revision->font_name.unit != 2) ||
         revision->font_name.count > MM_STRING_MAX)
         return 0;
-    q.bounds = revision->content.bounds;
-    result = CALL(MM_BOX_NEW_COPY);
-    if (result > 0 && q.object)
+    result = create_caption(NULL, 1, &revision->content.bounds, &box, p);
+    if (result <= 0)
+        return result;
+    result = restore_caption(box, &revision->content, revision, p);
+    if (result > 0)
     {
-        result = restore_caption(q.object, &revision->content, revision, p);
-        if (result > 0)
-        {
-            *text = q.object;
-            return 1;
-        }
+        *text = box;
+        return 1;
     }
-    else if (result > 0)
-        result = 0;
-    TRY(release(q.object, p));
+    TRY(release(box, p));
     return result;
 }
 
