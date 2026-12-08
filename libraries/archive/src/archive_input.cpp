@@ -5,6 +5,7 @@
 #include <utility>
 #include "kauai_core.h"
 #include "mm/native_text.h"
+#include "mm/private_archive_cache.h"
 #include "private_archive_host.h"
 #include "resource_archive_host.h"
 #undef size
@@ -42,9 +43,8 @@ try
     pathString.SetSzs(const_cast<char *>(path));
     if (filename.FBuildFromPath(&pathString))
     {
-        bool useLive;
-        *cache = OpenSharedTypedCache(&filename, false, useLive, reader);
-        *selected = useLive;
+        auto name = filename.CoreValue();
+        *cache = mm_shared_archive_cache_open(KauaiSourceArchiveCacheProfile()->live, &name, 0, 0, selected, reader);
     }
     if (!*selected)
         mm_native_diagnostics_clear_assertion();

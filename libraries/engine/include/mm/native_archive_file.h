@@ -66,22 +66,25 @@ typedef struct MMNativeArchiveInput
     int mode;
 } MMNativeArchiveInput;
 
-typedef struct MMNativeArchiveInputHost
-{
-    void *context;
-    /* Return an owned cache and its borrowed reader, or select the stored file.
-     * Setting selected without returning a cache reports a live-open failure. */
-    MMResourceCache *(*open_live)(void *, int prefer_working, int *selected, struct MMChunkOwnerRead **);
-    /* Stored source callback for mm_native_archive_open_cache. */
-    int (*open_stored)(void *, MMNativeArchiveSource *);
-} MMNativeArchiveInputHost;
+struct MMSharedArchiveCacheServices;
+struct MMFilenameValue;
 
-/* Open the cache used for source tags. Once selected, a live archive's
- * result is authoritative, including an open failure. Media sources and
- * removable paths prefer the working archive. */
-MMResourceCache *mm_native_archive_open_cache(const MMNativeArchiveInputHost *, int media, int removable,
-                                              MMI32 budget, const MMResourceServices *,
-                                              const MMStorageAllocator *owner, const MMStorageAllocator *storage);
+typedef struct MMNativeArchiveCacheProfile
+{
+    const struct MMSharedArchiveCacheServices *live;
+    const MMResourceServices *stored;
+    int expanded;
+    MMU32 max_name_bytes;
+} MMNativeArchiveCacheProfile;
+
+/* Open the cache used for source tags from a borrowed native filename.
+ * Once selected, a live archive's result is authoritative, including an
+ * open failure. Media sources and removable paths prefer working archives.
+ * The immutable cache uses the stored profile and its typed allocators.
+ * Either profile may be omitted. Any services retained by a cache must
+ * outlive it. */
+MMResourceCache *mm_native_archive_open_cache(const MMNativeArchiveCacheProfile *, struct MMFilenameValue *,
+                                              int media, MMI32 budget);
 
 typedef struct MMNativeArchivePathHost
 {

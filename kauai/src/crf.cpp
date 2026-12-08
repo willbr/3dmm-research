@@ -202,19 +202,6 @@ MMResourceServices NativeSourceCacheServices()
     return services;
 }
 
-int OpenNativeArchiveSource(Filename *filename, MMNativeArchiveSource *out)
-{
-    String path;
-    filename->GetStnPath(&path);
-#ifdef CHUNK_BIG_INDEX
-    const int expanded = 1;
-#else
-    const int expanded = 0;
-#endif
-    return mm_native_archive_source_open(out, reinterpret_cast<const MMNativePathChar *>(path.Psz()), expanded,
-                                          kcbMaxDataStn);
-}
-
 bool ReadResourceName(const MMResourceCache *cache, ChunkTagOrType type, ChunkNumber number, PString name)
 {
     const MMStringValue out = {name->Pst(), sizeof(achar)};
@@ -291,48 +278,24 @@ MMResourceCache *OpenForestResourceCache(MMResourceCache *source, MMU32 type, MM
     return mm_working_archive_forest_cache(working, source, type, number, 0);
 }
 
-MMResourceCache *OpenSharedTypedCache(Filename *name, bool preferWorking, bool &selected, MMChunkOwnerRead **reader,
-                                      MMI32 budget)
+const MMNativeArchiveCacheProfile *KauaiSourceArchiveCacheProfile()
 {
-    const auto legacy = TypedCacheServices(LegacyCacheServices());
-    const MMSharedArchiveCacheServices services = {
-        KauaiWorkingResourceServices(), &legacy,
+    static const auto working = KauaiWorkingResourceServices();
+    static const auto legacy = TypedCacheServices(LegacyCacheServices());
+    static const MMSharedArchiveCacheServices live = {
+        working, &legacy,
         ChunkyFile::CoreRegistry(), ChunkyFile::DiagnoseExtraFile,
         [](void *archive) -> int { return static_cast<PChunkyFile>(archive)->FSetGrfcfl(fcflNil); },
         [](void *file) -> void * { return FileObject::ExistingAdapter(static_cast<MMRegisteredFile *>(file)); }};
-    int live;
-    auto value = name->CoreValue();
-    const auto cache = mm_shared_archive_cache_open(&services, &value, preferWorking, budget, &live, reader);
-    selected = live != 0;
-    return cache;
-}
-
-MMResourceCache *OpenSourceResourceCache(Filename *name, MMI32 budget, bool media)
-{
-    struct SourcePath
-    {
-        Filename *filename;
-        MMI32 budget;
-    } source = {name, budget};
-    const MMNativeArchiveInputHost host = {
-        &source,
-        [](void *p, int preferWorking, int *selected, MMChunkOwnerRead **) {
-            const auto &path = *static_cast<SourcePath *>(p);
-            bool shared;
-            auto cache = OpenSharedTypedCache(path.filename, preferWorking != 0, shared, nullptr, path.budget);
-            *selected = shared;
-            return cache;
-        },
-        [](void *p, MMNativeArchiveSource *out) {
-            return OpenNativeArchiveSource(static_cast<SourcePath *>(p)->filename, out);
-        }
-    };
-    auto services = NativeSourceCacheServices();
-    // Studio source tags can serve legacy readers and registered codecs.
-    services.handles = KauaiHandleServices();
-    const bool removable = !media && (name->Grfvk() & (fvkCD | fvkFloppy | fvkRemovable));
-    return mm_native_archive_open_cache(&host, media, removable, budget, &services,
-                                        KauaiResourceObjectAllocator(), KauaiCopyAllocator());
+    static const auto stored = [] {
+        auto services = NativeSourceCacheServices();
+        // Studio source tags can serve legacy readers and registered codecs.
+        services.handles = KauaiHandleServices();
+        return services;
+    }();
+    static const MMNativeArchiveCacheProfile profile = {&live, &stored, working->archives->profile->expanded,
+                                                         kcbMaxDataStn};
+    return &profile;
 }
 
 MMResourceServices ChunkyResourceFile::_Services()

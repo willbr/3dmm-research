@@ -3,9 +3,8 @@
 
 #include "mm/types.h"
 
-struct MMChunkOwnerRead;
 struct MMNamedArchiveCacheServices;
-struct MMNativeArchiveSource;
+struct MMNativeArchiveCacheProfile;
 struct MMResourceCache;
 struct MMResourceServices;
 class Filename;
@@ -18,15 +17,8 @@ MMResourceCache *OpenWorkingResourceCache(Filename *, bool create, int budget = 
 MMResourceCache *OpenForestResourceCache(MMResourceCache *, MMU32 type, MMU32 number);
 const MMNamedArchiveCacheServices *KauaiWorkingResourceServices();
 
-// A successful cache owns the source of the borrowed reader. When selected
-// is false, the caller can open a separate immutable stream instead.
-MMResourceCache *OpenSharedTypedCache(Filename *, bool preferWorking, bool &selected, MMChunkOwnerRead **reader,
-                                      int budget = 0);
-
-// Supply the host path and chunk dialect for a C-owned immutable source.
-int OpenNativeArchiveSource(Filename *, MMNativeArchiveSource *);
+const MMNativeArchiveCacheProfile *KauaiSourceArchiveCacheProfile();
 MMResourceServices NativeSourceCacheServices();
-MMResourceCache *OpenSourceResourceCache(Filename *, MMI32 budget, bool media);
 }
 
 #endif

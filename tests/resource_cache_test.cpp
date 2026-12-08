@@ -309,13 +309,19 @@ static int WireSourceCase(bool native)
     if (native)
     {
         MMNativeArchiveSource source = {};
-        CHECK(OpenNativeArchiveSource(&path, &source) == MM_ARCHIVE_READ_OK);
+        const auto profile = KauaiSourceArchiveCacheProfile();
+        auto pathName = path.CoreValue();
+        CHECK(mm_native_archive_source_open(&source, mm_native_filename_path(&pathName), profile->expanded,
+                                            profile->max_name_bytes) == MM_ARCHIVE_READ_OK);
         Filename invalid;
         CHECK(invalid.FGetTemp());
         auto empty = FileObject::PfilCreate(&invalid);
         CHECK(empty);
         ReleasePpo(&empty);
-        CHECK(OpenNativeArchiveSource(&invalid, &source) == MM_ARCHIVE_INVALID_PAYLOAD && invalid.FDelete());
+        auto invalidName = invalid.CoreValue();
+        CHECK(mm_native_archive_source_open(&source, mm_native_filename_path(&invalidName), profile->expanded,
+                                            profile->max_name_bytes) == MM_ARCHIVE_INVALID_PAYLOAD &&
+              invalid.FDelete());
 
         MMArchiveReaderOptions options = {};
         options.max_packed_bytes = stored.size();
@@ -560,27 +566,29 @@ static int SharedArchiveSourceCase()
     CHECK(legacy && legacy->FPutPv(nullptr, 0, type, number));
     CHECK(legacy->FSetName(type, number, &saved) && legacy->FSave(type));
 
-    bool selected = false;
-    MMChunkOwnerRead *reader = nullptr;
-    auto cache = OpenSharedTypedCache(&path, false, selected, &reader);
-    CHECK(selected && cache && reader == legacy->ReadOwner());
+    auto pathName = path.CoreValue();
+    const auto sources = KauaiSourceArchiveCacheProfile();
+    auto cache = mm_native_archive_open_cache(sources, &pathName, 0, 0);
+    CHECK(cache && mm_resource_cache_reader(cache) == legacy->ReadOwner());
     CHECK(legacy->FSetName(type, number, &pending));
     ReleasePpo(&legacy);
     CHECK(ReadResourceName(cache, type, number, &name) && name.FEqual(&pending));
     mm_resource_cache_release(cache);
 
-    reader = nullptr;
-    CHECK(!OpenSharedTypedCache(&path, false, selected, &reader) && !selected && !reader);
+    int selected;
+    MMChunkOwnerRead *reader = nullptr;
+    CHECK(!mm_shared_archive_cache_open(sources->live, &pathName, 0, 0, &selected, &reader) && !selected && !reader);
 
-    cache = OpenSourceResourceCache(&path, 4096, false);
+    cache = mm_native_archive_open_cache(sources, &pathName, 0, 4096);
     CHECK(cache && cache->wire_index && !mm_resource_cache_reader(cache) && cache->budget == 4096);
     CHECK(ReadResourceName(cache, type, number, &name) && name.FEqual(&saved));
     mm_resource_cache_release(cache);
 
     auto working = OpenWorkingResourceCache(&path, false, 128);
     CHECK(working && working->budget == 128);
-    cache = OpenSharedTypedCache(&path, false, selected, &reader);
-    CHECK(selected && cache && cache != working && reader == mm_resource_cache_reader(working));
+    cache = mm_native_archive_open_cache(sources, &pathName, 0, 0);
+    CHECK(cache && cache != working && mm_resource_cache_reader(cache) == mm_resource_cache_reader(working));
+    reader = mm_resource_cache_reader(cache);
     CHECK(ReadResourceName(cache, type, number, &name) && name.FEqual(&saved));
     byte wire[kcbMaxDataStn];
     const auto encoded = ChunkyFile::EncodeName(&pending, wire);
@@ -590,13 +598,13 @@ static int SharedArchiveSourceCase()
     CHECK(ReadResourceName(cache, type, number, &name) && name.FEqual(&pending));
     mm_resource_cache_release(cache);
 
-    cache = OpenSourceResourceCache(&path, 0, true);
+    cache = mm_native_archive_open_cache(sources, &pathName, 1, 0);
     CHECK(cache && mm_resource_cache_reader(cache) && !cache->wire_index);
     CHECK(ReadResourceName(cache, type, number, &name) && name.FEqual(&saved));
     mm_resource_cache_release(cache);
 
     reader = nullptr;
-    cache = OpenSharedTypedCache(&path, true, selected, &reader);
+    cache = mm_shared_archive_cache_open(sources->live, &pathName, 1, 0, &selected, &reader);
     CHECK(selected && cache && reader);
     CHECK(ReadResourceName(cache, type, number, &name) && name.FEqual(&saved));
     mm_resource_cache_release(cache);

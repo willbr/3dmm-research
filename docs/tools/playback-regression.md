@@ -41491,3 +41491,38 @@ suite `20261208T195846Z-3d9811d6`. All 144 retail verdicts matched,
 including 45 differences and 40 inconclusive comparisons.
 Byte-identical generated capture and test resource files share disk
 storage. Evidence is in `tmp/c89-working-archive-provider`.
+
+## C89 source archive binding (8 December 2026)
+
+Studio source tags now pass their counted native filename directly to
+the C source opener. C selects a working or legacy live graph, classifies
+media and removable paths, and opens an immutable stream when no live
+archive is selected. Archive and Preview use the same live configuration.
+The standalone C fixture exercises an attached working graph, a stored
+open and a media-forced working open. It rejects the working allocation
+on a valid stored file to verify that the selected failure is reported.
+The resource-cache fixture also checks that source open sees unsaved edits
+on the attached legacy graph.
+
+Studio and Marcus rebuilt, and Marcus was relaunched. All 54 focused x64
+tests, 48 focused x86 tests, 23 standalone x86 tests and 31 strict C89
+syntax checks passed, along with the separate Archive API suite.
+The C archive source compiled in both Windows path profiles on x86 and
+x64 and on Linux x64. Studio's save, close and reopen round trip matched
+the prior movie bytes and all 18 fingerprints, and released its private
+workspaces.
+
+The ordinary and read-only Studio saves, recovered locked-file save, six
+VMM outputs and five portable workflow images matched the preceding build
+byte for byte. Rejecting a malformed VMM restored the previous mounts,
+actor state and viewport. Retail reopened Save As, Save and the recovered
+output with matching actor state in suite `20261208T202747Z-ff6a8000`.
+
+Suite `20261208T202828Z-a715bb57` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound-event sequences matched
+suite `20261208T201242Z-1340b4b8`. All 144 retail verdicts matched,
+including 45 differences and 40 inconclusive comparisons.
+Byte-identical generated capture and test resource files share disk
+storage. Evidence is in `tmp/c89-source-archive-binding`.

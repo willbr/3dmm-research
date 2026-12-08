@@ -103,6 +103,13 @@ size_t mm_native_executable_path(MMNativePathChar *, size_t);
 size_t mm_native_lookup_leaf(const MMNativePathChar *, MMNativePathChar *, size_t);
 MMU32 mm_native_root_mask(void);
 int mm_native_root_path(unsigned, MMNativePathChar *, size_t);
+enum
+{
+    MM_NATIVE_VOLUME_FLOPPY = 1,
+    MM_NATIVE_VOLUME_NETWORK = 2,
+    MM_NATIVE_VOLUME_CD = 4,
+    MM_NATIVE_VOLUME_REMOVABLE = 8
+};
 MMU32 mm_native_volume_kinds(const MMNativePathChar *);
 MMU32 mm_native_suppress_media_errors(void);
 void mm_native_restore_media_errors(MMU32);

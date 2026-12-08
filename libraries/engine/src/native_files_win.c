@@ -407,13 +407,15 @@ int mm_native_root_path(unsigned index, MMNativePathChar *output, size_t capacit
 MMU32 mm_native_volume_kinds(const MMNativePathChar *path)
 {
     TCHAR root[4];
-    if (!path[0] || !path[1] || path[1] != ':' || !mm_native_is_separator(path[2])) return 2;
+    if (!path[0] || !path[1] || path[1] != ':' || !mm_native_is_separator(path[2])) return MM_NATIVE_VOLUME_NETWORK;
     root[0] = native(path)[0]; root[1] = ':'; root[2] = '\\'; root[3] = 0;
     switch (GetDriveType(root)) {
     case DRIVE_FIXED: case DRIVE_RAMDISK: return 0;
-    case DRIVE_REMOVABLE: return 8 | ((root[0] == 'A' || root[0] == 'a' || root[0] == 'B' || root[0] == 'b') ? 1 : 0);
-    case DRIVE_CDROM: return 8 | 4;
-    default: return 2;
+    case DRIVE_REMOVABLE:
+        return MM_NATIVE_VOLUME_REMOVABLE |
+               ((root[0] == 'A' || root[0] == 'a' || root[0] == 'B' || root[0] == 'b') ? MM_NATIVE_VOLUME_FLOPPY : 0);
+    case DRIVE_CDROM: return MM_NATIVE_VOLUME_REMOVABLE | MM_NATIVE_VOLUME_CD;
+    default: return MM_NATIVE_VOLUME_NETWORK;
     }
 }
 int mm_native_directory_first(const MMNativePathChar *pattern, void **handle, MMNativePathChar *name, MMNativePathInfo *info)

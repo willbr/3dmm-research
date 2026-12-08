@@ -19,6 +19,7 @@
 #include "mm/filename_owned.h"
 #include "mm/filename_enum.h"
 #include "mm/filename_frame.h"
+#include "mm/native_files.h"
 
 using Group::PDynamicArray;
 
@@ -44,10 +45,10 @@ enum
 enum
 {
     fvkNil = 0x0000,
-    fvkFloppy = 0x0001,
-    fvkNetwork = 0x0002,
-    fvkCD = 0x0004,
-    fvkRemovable = 0x0008,
+    fvkFloppy = MM_NATIVE_VOLUME_FLOPPY,
+    fvkNetwork = MM_NATIVE_VOLUME_NETWORK,
+    fvkCD = MM_NATIVE_VOLUME_CD,
+    fvkRemovable = MM_NATIVE_VOLUME_REMOVABLE,
 };
 
 typedef LegacyLong FileType; // file type

@@ -414,25 +414,8 @@ typedef struct NativeArchiveTest
 {
     const char *path;
     MMPrivateArchive *archive;
-    int live_calls, stored_calls, select_live, prefer_working;
+    int live_calls, select_live;
 } NativeArchiveTest;
-
-static MMResourceCache *test_live_source(void *p, int working, int *selected, MMChunkOwnerRead **reader)
-{
-    NativeArchiveTest *test = p;
-    ++test->live_calls;
-    test->prefer_working = working;
-    *selected = test->select_live;
-    *reader = NULL;
-    return NULL;
-}
-
-static int test_stored_source(void *p, MMNativeArchiveSource *source)
-{
-    NativeArchiveTest *test = p;
-    ++test->stored_calls;
-    return mm_native_archive_source_open(source, test->path, 0, MM_CHUNK_NAME_WIRE_BYTES);
-}
 
 static int test_live_path(void *p, const char *path, int *selected, MMResourceCache **cache, MMChunkOwnerRead **reader)
 {
@@ -552,8 +535,6 @@ static int check_index(void *file, const char *path, MMU32 type, int movie, Seek
     const MMArchiveReaderOptions options = {0x7fffffffUL, 0x7fffffffUL, 0x0303, NULL, NULL, NULL, NULL, NULL};
     MMReadStream stream;
     MMNativeArchiveInput input = {0};
-    NativeArchiveTest source = {0};
-    MMNativeArchiveInputHost host = {NULL, test_live_source, test_stored_source};
     MMArchiveReader *reader;
     MMChunkAccess access;
     MMChunkEntry entry;
@@ -573,8 +554,6 @@ static int check_index(void *file, const char *path, MMU32 type, int movie, Seek
         return check_movie(&stream, &policy);
     if (seek)
         return check_seek(&stream, &policy, seek, actors, auto_content, bodies);
-    source.path = path;
-    host.context = &source;
     if (!check_counted_live(path) ||
         mm_native_archive_input_open_utf8(&input, path, 0, MM_CHUNK_NAME_WIRE_BYTES, &options) != MM_ARCHIVE_READ_OK)
     {
@@ -582,17 +561,9 @@ static int check_index(void *file, const char *path, MMU32 type, int movie, Seek
         return 0;
     }
     reader = input.reader;
-    source.select_live = 1;
-    ok = !mm_native_archive_open_cache(&host, 0, 1, 0, NULL, NULL, NULL) &&
-         source.live_calls == 1 && source.prefer_working && !source.stored_calls;
-    source.select_live = 0;
-    source.path = "";
-    ok = ok && !mm_native_archive_open_cache(&host, 0, 0, 0, NULL, NULL, NULL) &&
-         source.live_calls == 2 && !source.prefer_working && source.stored_calls == 1;
-
     access = mm_archive_reader_access(reader);
     count = access.count;
-    ok = ok && mm_archive_reader_catalog(reader, NULL, NULL, NULL, NULL) == MM_ARCHIVE_CATALOG_OK &&
+    ok = mm_archive_reader_catalog(reader, NULL, NULL, NULL, NULL) == MM_ARCHIVE_CATALOG_OK &&
          mm_chunk_type_at(&access, type, 0, &entry, &position) == MM_CHUNK_OK &&
          mm_archive_reader_read_stored(reader, &entry, prefix, sizeof(prefix)) &&
          mm_archive_reader_payload(reader, position, &payload) == MM_ARCHIVE_READ_OK &&
@@ -720,6 +691,23 @@ static int check_temporary_archive(void)
 static MMU32 named_file_tick(void *context) { (void)context; return 42; }
 static MMI32 named_file_temporary_type(void *context) { (void)context; return 0x00544d50L; }
 
+static void *reject_source_cache(void *context, void *old, MMU32 old_bytes, MMU32 bytes, int priority)
+{
+    (void)old;
+    (void)old_bytes;
+    (void)bytes;
+    (void)priority;
+    ++*(int *)context;
+    return NULL;
+}
+
+static void release_source_cache(void *context, void *memory, MMU32 bytes)
+{
+    (void)context;
+    (void)memory;
+    (void)bytes;
+}
+
 static int check_working_archive(const MMBlockFileServices *blocks)
 {
     static const MMU32 type = 0x54455354UL;
@@ -729,6 +717,11 @@ static int check_working_archive(const MMBlockFileServices *blocks)
     MMNativeFilename path;
     MMFilenameValue name = mm_native_filename_view(&path);
     const MMNamedArchiveCacheServices *services = mm_working_archive_init(&provider, blocks, &format, NULL, NULL, NULL);
+    MMNamedArchiveCacheServices rejecting = *services;
+    static const MMResourceServices stored = {0};
+    MMSharedArchiveCacheServices live = {0};
+    MMNativeArchiveCacheProfile sources = {0};
+    MMStorageAllocator reject = {NULL, reject_source_cache, release_source_cache};
     MMResourceCache *cache, *alias;
     MMPrivateArchive *archive;
     MMChunkOwnerRead *reader;
@@ -737,7 +730,12 @@ static int check_working_archive(const MMBlockFileServices *blocks)
     MMBlockIO io;
     MMU32 number;
     char copy[sizeof(payload)];
-    int ok, saved;
+    int ok, saved, rejected = 0;
+    live.working = services;
+    sources.live = &live;
+    sources.stored = &stored;
+    sources.expanded = format.expanded;
+    sources.max_name_bytes = MM_CHUNK_NAME_WIRE_BYTES;
     mm_filename_owned_init(&name, NULL);
     if (!mm_block_file_temp_name(blocks, NULL, &name))
         return 0;
@@ -749,7 +747,7 @@ static int check_working_archive(const MMBlockFileServices *blocks)
     writer = mm_private_archive_writer(archive);
     ok = reader->payloads.files == blocks &&
          mm_chunk_add_bytes(&writer.edit, writer.payloads->files, type, payload, sizeof(payload), &number) == MM_CHUNK_OK;
-    alias = mm_private_archive_open_named_cache(services, &name, 0, 256);
+    alias = mm_native_archive_open_cache(&sources, &name, 0, 256);
     ok = ok && alias && alias != cache && cache->budget == 128 && alias->budget == 256 &&
          mm_resource_cache_reader(alias) == reader && mm_resource_cache_contains(alias, type, number, 0);
     saved = ok && mm_private_archive_save(archive, type) &&
@@ -761,10 +759,10 @@ static int check_working_archive(const MMBlockFileServices *blocks)
         return 0;
 
     ok = !mm_chunk_context_first(services->archives->registry) && !mm_block_file_find(blocks, &name);
-    cache = mm_private_archive_open_named_cache(services, &name, 0, 128);
-    if (cache && mm_owned_block_init(&block, cache->services.handles, blocks) == MM_DATA_OK)
+    cache = mm_native_archive_open_cache(&sources, &name, 0, 128);
+    if (cache && mm_owned_block_init(&block, cache->services.handles, cache->services.block_files) == MM_DATA_OK)
     {
-        ok = ok && mm_resource_cache_reader(cache)->storage->owner->add_to_extra &&
+        ok = ok && cache->wire_index && !mm_resource_cache_reader(cache) &&
              mm_resource_cache_read_block(cache, type, number, &block) == MM_CHUNK_OK &&
              mm_owned_block_io(&block, &io) == MM_DATA_OK &&
              mm_block_read(&io, 0, copy, sizeof(copy), 0) == MM_DATA_OK && !memcmp(payload, copy, sizeof(copy));
@@ -772,6 +770,21 @@ static int check_working_archive(const MMBlockFileServices *blocks)
     }
     else
         ok = 0;
+    if (cache)
+        mm_resource_cache_release(cache);
+
+    cache = mm_native_archive_open_cache(&sources, &name, 1, 128);
+    reader = cache ? mm_resource_cache_reader(cache) : NULL;
+    ok = ok && reader && reader->storage->owner->add_to_extra &&
+         mm_resource_cache_contains(cache, type, number, 0);
+    if (cache)
+        mm_resource_cache_release(cache);
+
+    reject.context = &rejected;
+    rejecting.owner_allocator = &reject;
+    live.working = &rejecting;
+    cache = mm_native_archive_open_cache(&sources, &name, 1, 128);
+    ok = ok && !cache && rejected == 1 && !mm_block_file_find(blocks, &name);
     if (cache)
         mm_resource_cache_release(cache);
     return mm_native_path_delete(mm_native_filename_path(&name)) && ok;

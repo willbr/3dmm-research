@@ -4658,9 +4658,16 @@ Studio supplies host allocators, handles and diagnostics. The standalone
 C probe creates a named archive on the registered file provider, shares
 its live graph between two caches and reopens the saved data from disk.
 
-Next, move the source-open service binding into C and pass C filename
-values through it. Preserve the precedence of attached working and legacy
-graphs and the fallback to an immutable archive stream.
+Studio's source tags now pass a counted native filename to the C source
+opener. C classifies media and removable paths, resolves attached working
+and legacy graphs, and opens the immutable stream when no live archive is
+selected. Archive and Preview use the same live-graph binding. The
+standalone probe checks the stored and working paths on one registered
+archive and confirms that a selected live-open failure is authoritative.
+
+Next, move the counted UTF-8 archive input's native-name conversion and
+live lookup into C. Preserve the immutable UTF-8 path fallback and
+Archive's reader diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

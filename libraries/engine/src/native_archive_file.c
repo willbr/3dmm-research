@@ -2,8 +2,10 @@
 #include "mm/chunk_copy.h"
 #include "mm/file_owner.h"
 #include "mm/filename_path.h"
+#include "mm/native_named_file.h"
 #include "mm/native_runtime.h"
 #include "mm/native_text.h"
+#include "mm/private_archive_cache.h"
 #include "mm/string_ops.h"
 #include <stdlib.h>
 #include <string.h>
@@ -376,32 +378,30 @@ MMResourceCache *mm_native_archive_source_cache(const MMNativeArchiveSource *sou
     return cache;
 }
 
-static MMResourceCache *open_live_cache(const MMNativeArchiveInputHost *host, int prefer_working,
-                                        int *selected, struct MMChunkOwnerRead **reader)
-{
-    MMResourceCache *cache = NULL;
-    if (host && host->open_live)
-        cache = host->open_live(host->context, prefer_working, selected, reader);
-    if (*selected)
-        return cache;
-    if (cache)
-        mm_resource_cache_release(cache);
-    *reader = NULL;
-    return NULL;
-}
-
-MMResourceCache *mm_native_archive_open_cache(const MMNativeArchiveInputHost *host, int media, int removable,
-                                              MMI32 budget, const MMResourceServices *profile,
-                                              const MMStorageAllocator *owner, const MMStorageAllocator *storage)
+MMResourceCache *mm_native_archive_open_cache(const MMNativeArchiveCacheProfile *profile, MMFilenameValue *name,
+                                              int media, MMI32 budget)
 {
     MMNativeArchiveSource source = {0};
-    struct MMChunkOwnerRead *reader = NULL;
-    int selected = 0;
-    MMResourceCache *cache = open_live_cache(host, media || removable, &selected, &reader);
-    if (selected)
-        return cache;
-    if (host->open_stored(host->context, &source) == MM_ARCHIVE_READ_OK)
-        cache = mm_native_archive_source_cache(&source, budget, profile, owner, storage);
+    const MMNativePathChar *path = mm_native_filename_path(name);
+    MMResourceCache *cache = NULL;
+    if (!profile || !path)
+        return NULL;
+    if (profile->live)
+    {
+        const int prefer_working = media ||
+            (mm_native_volume_kinds(path) & (MM_NATIVE_VOLUME_FLOPPY | MM_NATIVE_VOLUME_CD | MM_NATIVE_VOLUME_REMOVABLE));
+        int selected;
+        cache = mm_shared_archive_cache_open(profile->live, name, prefer_working, budget, &selected, NULL);
+        if (selected)
+            return cache;
+    }
+    if (profile->stored &&
+        mm_native_archive_source_open(&source, path, profile->expanded, profile->max_name_bytes) == MM_ARCHIVE_READ_OK)
+    {
+        const MMResourceTypedHost *typed = profile->stored->typed;
+        cache = mm_native_archive_source_cache(&source, budget, profile->stored, typed ? typed->owner : NULL,
+                                               typed ? typed->storage : NULL);
+    }
     mm_native_archive_source_clear(&source);
     return cache;
 }

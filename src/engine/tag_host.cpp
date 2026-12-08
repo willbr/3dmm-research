@@ -31,6 +31,7 @@
 #include "engine_movie_source.h"
 #include "mm/movie_session.h"
 #include "resource_archive_host.h"
+#include "mm/native_archive_file.h"
 #include "handle_services.h"
 #include "background_renderer.h"
 #include <functional>
@@ -534,7 +535,8 @@ MMResourceManager *TagManager::_GetSourceManager(LegacyLong sid, bool localOnly,
         },
         [](void *c, MMI32 budget, int media) {
             auto a = static_cast<NativeSourceHost *>(c)->archives;
-            return OpenSourceResourceCache(&a->current, budget, media != 0);
+            auto name = a->current.CoreValue();
+            return mm_native_archive_open_cache(KauaiSourceArchiveCacheProfile(), &name, media, budget);
         }};
     return mm_source_manager(&_sources, sid, localOnly, &paths, &services, &build);
 }
