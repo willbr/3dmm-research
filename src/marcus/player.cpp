@@ -304,16 +304,14 @@ MarcusLiveDocument LiveDocument(MMI32 retailSource, const MarcusLiveEdits &edits
 struct SnapshotOwners
 {
     std::shared_ptr<const MarcusLiveEdits> edits;
-    MarcusPoseJournalRef poses;
-    MarcusRangeJournalRef frameRanges;
     std::shared_ptr<MarcusMovieFile> file;
 
     explicit SnapshotOwners(const MarcusPlayer &movie)
-        : edits(movie.edits), poses(movie.poses), frameRanges(movie.frameRanges), file(movie.timingInput) {}
+        : edits(movie.edits), file(movie.timingInput) {}
 
-    MarcusSnapshotSource Source(MMI32 retailSource) const
+    MarcusSnapshotSource Source(MMI32 retailSource, MarcusRangeJournalOwner *ranges, MarcusPoseJournalOwner *poses) const
     {
-        return {this, file.get(), LiveDocument(retailSource, *edits, frameRanges.get())};
+        return {this, file.get(), LiveDocument(retailSource, *edits, nullptr), ranges, poses};
     }
 };
 
@@ -331,7 +329,7 @@ struct EditHistory
     static MarcusSnapshotRecord *Capture(MarcusPlayer &movie, const MarcusSnapshotActorEdit *actor)
     {
         const auto *owners = new SnapshotOwners(movie);
-        const auto source = owners->Source(movie.retail_source);
+        const auto source = owners->Source(movie.retail_source, movie.frameRanges.OwnerHandle(), movie.poses.OwnerHandle());
         return marcus_snapshot_capture(&movie, &movie.Session(), actor, &source,
             [](const void *p) noexcept { delete static_cast<const SnapshotOwners *>(p); });
     }
@@ -1486,12 +1484,12 @@ struct SnapshotEffectHost
                     return OpenEditedBase(&h.movie, static_cast<const SnapshotOwners *>(record)->file, h.error);
                 });
             },
-            [](void *p, const void *record) noexcept {
+            [](void *p, const MarcusSnapshotSource *source) noexcept {
                 auto &movie = static_cast<SnapshotEffectHost *>(p)->movie;
-                const auto &snapshot = *static_cast<const SnapshotOwners *>(record);
+                const auto &snapshot = *static_cast<const SnapshotOwners *>(source->owners);
                 movie.edits = snapshot.edits;
-                movie.poses = snapshot.poses;
-                movie.frameRanges = snapshot.frameRanges;
+                movie.poses = MarcusPoseJournalRef::FromBorrowed(source->poses);
+                movie.frameRanges = MarcusRangeJournalRef::FromBorrowed(source->ranges);
             },
             [](void *p) {
                 return Run(p, [](auto &h) { return ApplyDefinitions(h.movie, h.error); });
@@ -1559,7 +1557,8 @@ struct SnapshotHost
         return {this,
             [](void *p, MarcusSnapshotLive *out) {
                 auto &movie = static_cast<SnapshotHost *>(p)->movie;
-                *out = {{nullptr, movie.timingInput.get(), LiveDocument(movie.retail_source, *movie.edits, movie.frameRanges.get())},
+                *out = {{nullptr, movie.timingInput.get(), LiveDocument(movie.retail_source, *movie.edits, nullptr),
+                         movie.frameRanges.OwnerHandle(), movie.poses.OwnerHandle()},
                         &movie, &movie.Session(), &movie.sceneInfo};
             },
             [](const void *left, const void *right) {
@@ -1569,10 +1568,12 @@ struct SnapshotHost
             Apply};
     }
 
-    bool Edit(EditHistory &history, const SnapshotOwners &replacement, const MarcusSnapshotSceneEdit *scene = nullptr)
+    bool Edit(EditHistory &history, const SnapshotOwners &replacement, const MarcusSnapshotSceneEdit *scene = nullptr,
+              MarcusRangeJournalOwner *ranges = nullptr, MarcusPoseJournalOwner *poses = nullptr)
     {
         const auto services = Services();
-        const auto source = replacement.Source(movie.retail_source);
+        const auto &prior = history.record->source;
+        const auto source = replacement.Source(movie.retail_source, ranges ? ranges : prior.ranges, poses ? poses : prior.poses);
         const int applied = marcus_snapshot_edit(&movie.undo.stack, history.record.release(), &source, scene, &services);
         if (failure)
             std::rethrow_exception(failure);
@@ -1595,11 +1596,7 @@ bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, 
     EditHistory history(movie, &edit);
     SnapshotOwners replacement(movie);
     replacement.edits = std::move(edits);
-    if (poses)
-        replacement.poses = std::move(poses);
-    if (ranges)
-        replacement.frameRanges = std::move(ranges);
-    return SnapshotHost{movie, error, {}}.Edit(history, replacement);
+    return SnapshotHost{movie, error, {}}.Edit(history, replacement, nullptr, ranges.OwnerHandle(), poses.OwnerHandle());
 }
 
 struct EventFileStage

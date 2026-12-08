@@ -4441,8 +4441,13 @@ single owner. The live player, undo records and ASM renderer retain their
 journal versions through C89, and the timing worker owns its range
 reference until it joins.
 
-Next, have the C89 snapshot record retain the range and pose handles
-directly, alongside its archive and journal identity view.
+C89 undo records now retain range and pose handles directly. Temporary
+edit and undo records also retain the journals they need across install,
+verification and recovery. The live player takes its own references when
+it installs a record.
+
+Next, move camera journal ownership into C89, including edit staging and
+the versions retained by undo and isolated preview requests.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

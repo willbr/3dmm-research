@@ -32,6 +32,12 @@ class MarcusJournalRef
         return MarcusJournalRef(owner);
     }
 
+    static MarcusJournalRef FromBorrowed(Owner *owner) noexcept
+    {
+        Retain(owner);
+        return MarcusJournalRef(owner);
+    }
+
     void swap(MarcusJournalRef &other) noexcept { std::swap(owner, other.owner); }
     void reset() noexcept { *this = {}; }
     explicit operator bool() const noexcept { return owner != nullptr; }
