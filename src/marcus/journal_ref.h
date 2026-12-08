@@ -1,0 +1,52 @@
+#ifndef MARCUS_JOURNAL_REF_H
+#define MARCUS_JOURNAL_REF_H
+
+#include "journal_owner.h"
+#include <new>
+#include <utility>
+
+template <class Owner, class Journal, auto Create, auto Retain, auto Release, auto Read, auto Draft>
+class MarcusJournalRef
+{
+    Owner *owner = nullptr;
+
+    explicit MarcusJournalRef(Owner *owner) : owner(owner) {}
+
+  public:
+    MarcusJournalRef() = default;
+    MarcusJournalRef(const MarcusJournalRef &other) noexcept : owner(other.owner) { Retain(owner); }
+    MarcusJournalRef(MarcusJournalRef &&other) noexcept : owner(std::exchange(other.owner, nullptr)) {}
+    ~MarcusJournalRef() { Release(owner); }
+
+    MarcusJournalRef &operator=(MarcusJournalRef other) noexcept
+    {
+        swap(other);
+        return *this;
+    }
+
+    static MarcusJournalRef Copy(const Journal *source = nullptr)
+    {
+        auto *owner = Create(source);
+        if (!owner)
+            throw std::bad_alloc();
+        return MarcusJournalRef(owner);
+    }
+
+    void swap(MarcusJournalRef &other) noexcept { std::swap(owner, other.owner); }
+    void reset() noexcept { *this = {}; }
+    explicit operator bool() const noexcept { return owner != nullptr; }
+    bool operator!=(const MarcusJournalRef &other) const noexcept { return owner != other.owner; }
+    Owner *OwnerHandle() const noexcept { return owner; }
+    const Journal *get() const noexcept { return Read(owner); }
+    const Journal &operator*() const noexcept { return *get(); }
+    Journal *Edit() noexcept { return Draft(owner); }
+};
+
+using MarcusRangeJournalRef = MarcusJournalRef<MarcusRangeJournalOwner, MMMovieRangeJournal,
+    marcus_range_owner_create, marcus_range_owner_retain, marcus_range_owner_release,
+    marcus_range_owner_read, marcus_range_owner_draft>;
+using MarcusPoseJournalRef = MarcusJournalRef<MarcusPoseJournalOwner, MMMoviePoseJournal,
+    marcus_pose_owner_create, marcus_pose_owner_retain, marcus_pose_owner_release,
+    marcus_pose_owner_read, marcus_pose_owner_draft>;
+
+#endif

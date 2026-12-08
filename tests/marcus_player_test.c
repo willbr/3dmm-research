@@ -3,6 +3,7 @@
 #include "archive_file.h"
 #include "caption_sample.h"
 #include "camera_guide.h"
+#include "journal_owner.h"
 #include "live_document.h"
 #include "movie_open.h"
 #include "sound_sheet.h"
@@ -391,6 +392,54 @@ static int range_cached_animation(void *p, int object, struct MMPreviewFrameTime
     (void)timeline;
     (void)error;
     return 0;
+}
+
+static int check_journal_owners(MarcusPlayer *player)
+{
+    MarcusRangeJournalOwner *range = NULL, *range_draft = NULL, *saved_range = NULL;
+    MarcusPoseJournalOwner *pose = NULL, *pose_draft = NULL, *saved_pose = NULL;
+    const MMMovieSceneRange original = {40, 1, 7}, changed = {40, -2, 9};
+    const float original_offset[3] = {1, 2, 3}, delta[3] = {2, 0, 0};
+    const MMMovieSceneRange *range_row;
+    const MMMovieActorPoseEdit *pose_row;
+    float offset[3];
+    int ok = 0;
+
+    range = marcus_range_owner_create(NULL);
+    pose = marcus_pose_owner_create(NULL);
+    CHECK(range && pose && mm_movie_range_journal_set(marcus_range_owner_draft(range), &original) &&
+          mm_movie_pose_journal_move(marcus_pose_owner_draft(pose), 40, 73, original_offset, offset));
+    marcus_range_owner_retain(range);
+    marcus_pose_owner_retain(pose);
+    saved_range = range;
+    saved_pose = pose;
+    CHECK(!marcus_range_owner_draft(range) && !marcus_pose_owner_draft(pose));
+
+    range_draft = marcus_range_owner_create(marcus_range_owner_read(range));
+    pose_draft = marcus_pose_owner_create(marcus_pose_owner_read(pose));
+    CHECK(range_draft && pose_draft && marcus_range_owner_read(range_draft) != marcus_range_owner_read(saved_range) &&
+          marcus_pose_owner_read(pose_draft) != marcus_pose_owner_read(saved_pose));
+    CHECK(mm_movie_range_journal_set(marcus_range_owner_draft(range_draft), &changed) &&
+          mm_movie_pose_journal_move(marcus_pose_owner_draft(pose_draft), 40, 73, delta, offset));
+    marcus_range_owner_release(range);
+    marcus_pose_owner_release(pose);
+    range = NULL;
+    pose = NULL;
+    range_row = mm_movie_range_journal_find(marcus_range_owner_read(saved_range), 40);
+    pose_row = mm_movie_pose_journal_find(marcus_pose_owner_read(saved_pose), 40, 73);
+    CHECK(range_row && range_row->first == 1 && range_row->last == 7 && pose_row && pose_row->offset[0] == 1);
+    range_row = mm_movie_range_journal_find(marcus_range_owner_read(range_draft), 40);
+    pose_row = mm_movie_pose_journal_find(marcus_pose_owner_read(pose_draft), 40, 73);
+    CHECK(range_row && range_row->first == -2 && range_row->last == 9 && pose_row && pose_row->offset[0] == 3);
+    ok = 1;
+failed:
+    marcus_range_owner_release(range);
+    marcus_range_owner_release(range_draft);
+    marcus_range_owner_release(saved_range);
+    marcus_pose_owner_release(pose);
+    marcus_pose_owner_release(pose_draft);
+    marcus_pose_owner_release(saved_pose);
+    return ok;
 }
 
 static int check_scene_range_draft(MarcusPlayer *player)
@@ -1864,6 +1913,7 @@ int main(int argc, char **argv)
     pixels = NULL;
     CHECK(player);
     CHECK(check_live_document(player));
+    CHECK(check_journal_owners(player));
     CHECK(check_scene_range_draft(player));
     CHECK(check_scene_range_playback(player));
     CHECK(check_snapshot_view(player));

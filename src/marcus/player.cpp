@@ -182,7 +182,7 @@ struct MarcusPlayer : MarcusMovieState
     std::shared_ptr<MarcusContent> content;
     MarcusSourceRegistry sourceIds;
     std::shared_ptr<const MarcusLiveEdits> asmEdits;
-    std::shared_ptr<const MarcusEditedRanges> asmRanges;
+    MarcusRangeJournalRef asmRanges;
     std::unique_ptr<MarcusASMRenderer> asmRenderer;
     bool asmResetOrbit = false;
     void ResetASMRenderer()
@@ -264,9 +264,8 @@ struct MarcusPlayer : MarcusMovieState
     } waveforms;
     MarcusPlaybackRate rateSettings{};
     bool preserveEditFraming = false;
-    std::shared_ptr<const MarcusEditedPoses> poses = std::make_shared<MarcusEditedPoses>();
-    using FrameRanges = MarcusEditedRanges;
-    std::shared_ptr<const FrameRanges> frameRanges = std::make_shared<FrameRanges>();
+    MarcusPoseJournalRef poses = MarcusPoseJournalRef::Copy();
+    MarcusRangeJournalRef frameRanges = MarcusRangeJournalRef::Copy();
     std::shared_ptr<const MarcusLiveEdits> edits = std::make_shared<MarcusLiveEdits>();
     const MMMovieSceneOrder *SceneOrder() const { return mm_movie_scene_order_view(&edits->scenes->order, &baseSceneOrder); }
     using ActorEdit = MarcusSnapshotActorEdit;
@@ -305,8 +304,8 @@ MarcusLiveDocument LiveDocument(MMI32 retailSource, const MarcusLiveEdits &edits
 struct SnapshotOwners
 {
     std::shared_ptr<const MarcusLiveEdits> edits;
-    std::shared_ptr<const MarcusEditedPoses> poses;
-    std::shared_ptr<const MarcusEditedRanges> frameRanges;
+    MarcusPoseJournalRef poses;
+    MarcusRangeJournalRef frameRanges;
     std::shared_ptr<MarcusMovieFile> file;
 
     explicit SnapshotOwners(const MarcusPlayer &movie)
@@ -374,7 +373,7 @@ bool CheckPlacement(const MarcusActorPlacementResult &result, MM::Error &error)
 struct PlacementHistory
 {
     MarcusPlayer &movie;
-    std::shared_ptr<MarcusEditedPoses> poses;
+    MarcusPoseJournalRef poses;
     std::optional<EditHistory> history;
     std::exception_ptr failure;
 
@@ -387,10 +386,10 @@ struct PlacementHistory
                 auto &host = *static_cast<PlacementHistory *>(p);
                 try
                 {
-                    host.poses = std::make_shared<MarcusEditedPoses>(*host.movie.poses);
+                    host.poses = MarcusPoseJournalRef::Copy(host.movie.poses.get());
                     const MarcusPlayer::ActorEdit edit{actor, MARCUS_SNAPSHOT_ACTOR_POSE, 0, 0};
                     host.history.emplace(host.movie, &edit);
-                    return host.poses.get();
+                    return host.poses.Edit();
                 }
                 catch (...) { host.failure = std::current_exception(); return nullptr; }
             },
@@ -834,7 +833,7 @@ struct TimingResultHost
                 return Run(p, [](auto &movie) {
                     movie.timingJob = std::make_unique<MarcusTimingJob>(movie.timingInput, movie.content,
                         movie.timingResources, movie.Session(), movie.sourceIds, movie.baseSceneOrder, movie.edits,
-                        movie.frameRanges, movie.rateSettings.rate, movie.rateSettings.modifier);
+                        movie.frameRanges.OwnerHandle(), movie.rateSettings.rate, movie.rateSettings.modifier);
                     return MARCUS_TIMING_RESULT_READY;
                 }) > 0;
             },
@@ -1014,7 +1013,7 @@ struct RangeEditHost
     MarcusPlayer &movie;
     MM::Error &error;
     std::optional<EditHistory> history;
-    std::shared_ptr<const MarcusPlayer::FrameRanges> ranges;
+    MarcusRangeJournalRef ranges;
     MarcusScenes scenes;
     std::unique_ptr<MMMovieSoundSchedule, decltype(&mm_movie_sound_schedule_destroy)> timeline{
         nullptr, mm_movie_sound_schedule_destroy};
@@ -1024,9 +1023,9 @@ struct RangeEditHost
 
     bool Prepare(const MMMovieRangeEdit &edit)
     {
-        auto next = std::make_shared<MarcusPlayer::FrameRanges>();
+        auto next = MarcusRangeJournalRef::Copy();
         history.emplace(movie);
-        MarcusSceneRangeDraft draft{next.get(), &scenes, nullptr};
+        MarcusSceneRangeDraft draft{next.Edit(), &scenes, nullptr};
         const int status = marcus_scene_range_stage(&movie.Session(), movie.SceneOrder(), movie.frameRanges.get(),
                                                      &movie.sceneInfo, &edit, &draft);
         if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
@@ -1591,8 +1590,7 @@ struct SnapshotHost
     }
 };
 bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, std::shared_ptr<const MarcusLiveEdits> edits,
-                      MM::Error &error, std::shared_ptr<const MarcusEditedRanges> ranges = {},
-                      std::shared_ptr<const MarcusEditedPoses> poses = {})
+                      MM::Error &error, MarcusRangeJournalRef ranges = {}, MarcusPoseJournalRef poses = {})
 {
     EditHistory history(movie, &edit);
     SnapshotOwners replacement(movie);
@@ -1644,7 +1642,7 @@ struct CameraReframeHost
     MM::Error &error;
     std::shared_ptr<MarcusLiveEdits> edits;
     std::shared_ptr<MarcusEditedTracks> tracks;
-    std::shared_ptr<MarcusEditedPoses> poses;
+    MarcusPoseJournalRef poses;
     std::exception_ptr failure;
 
     template <class Effect> static int Run(void *p, Effect effect)
@@ -1664,8 +1662,8 @@ struct CameraReframeHost
                 return Run(p, [&](auto &h) {
                     h.edits = std::make_shared<MarcusLiveEdits>(*h.movie.edits);
                     h.tracks = std::make_shared<MarcusEditedTracks>(*h.edits->tracks);
-                    h.poses = std::make_shared<MarcusEditedPoses>(*h.movie.poses);
-                    *draft = {h.tracks.get(), h.poses.get()};
+                    h.poses = MarcusPoseJournalRef::Copy(h.movie.poses.get());
+                    *draft = {h.tracks.get(), h.poses.Edit()};
                     return 1;
                 });
             },
@@ -1685,7 +1683,7 @@ struct ActorTrackHost
     MarcusPlayer &movie;
     MM::Error &error;
     std::shared_ptr<MarcusLiveEdits> edits;
-    std::shared_ptr<MarcusEditedRanges> ranges;
+    MarcusRangeJournalRef ranges;
     std::exception_ptr failure;
 
     ActorTrackHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
@@ -1706,8 +1704,8 @@ struct ActorTrackHost
                     h.edits = std::make_shared<MarcusLiveEdits>(*h.movie.edits);
                     auto tracks = std::make_shared<MarcusEditedTracks>(*h.edits->tracks);
                     if (withRange)
-                        h.ranges = std::make_shared<MarcusEditedRanges>(*h.movie.frameRanges);
-                    *draft = {tracks.get(), h.ranges.get()};
+                        h.ranges = MarcusRangeJournalRef::Copy(h.movie.frameRanges.get());
+                    *draft = {tracks.get(), h.ranges.Edit()};
                     h.edits->tracks = std::move(tracks);
                     return true;
                 });

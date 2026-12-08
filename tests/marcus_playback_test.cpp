@@ -239,15 +239,15 @@ void WorkerRequestModes()
     const MMMovieSceneSlot original{{3, 1, 8, 2}, 4};
     CHECK(mm_movie_scene_order_append(&base, &original));
 
-    MarcusEditedRanges ranges;
-    MarcusEditedPoses poses;
+    auto ranges = MarcusRangeJournalRef::Copy();
+    auto poses = MarcusPoseJournalRef::Copy();
     MarcusLiveEdits edits;
     MarcusTimingMount mounts[]{{2, "retail.3cn"}, {42, u8"mounted-\u6f22.3cn"}};
     MarcusPreviewMountSnapshot mountSnapshot{};
     mountSnapshot.mounts = mounts;
     mountSnapshot.count = 2;
     MarcusTimingRequest timing{};
-    auto scene = edits.WorkerScene(base, &ranges, &poses);
+    auto scene = edits.WorkerScene(base, ranges.get(), poses.get());
     marcus_timing_request_init(&timing, &scene, &mountSnapshot);
     CHECK(timing.order == &base);
 
@@ -256,10 +256,10 @@ void WorkerRequestModes()
     CHECK(marcus_scene_order_append(&edited->order, edited.get(), &base, &added) == 1);
     edits.scenes = edited;
     const MMMovieSceneRange range{9, 2, 6};
-    CHECK(mm_movie_range_journal_set(&ranges, &range));
+    CHECK(mm_movie_range_journal_set(ranges.Edit(), &range));
     const float delta[3]{1, 2, 3};
     float offset[3];
-    CHECK(mm_movie_pose_journal_move(&poses, 9, 1, delta, offset));
+    CHECK(mm_movie_pose_journal_move(poses.Edit(), 9, 1, delta, offset));
     auto cameras = std::make_shared<MarcusEditedCameras>();
     cameras->Set({9, 3, 2});
     edits.cameras = cameras;
@@ -268,7 +268,7 @@ void WorkerRequestModes()
     CHECK(mm_movie_scene_archive_journal_set(presentation.get(), &archive));
     edits.sounds = presentation;
     edits.captions = presentation;
-    scene = edits.WorkerScene(base, &ranges, &poses);
+    scene = edits.WorkerScene(base, ranges.get(), poses.get());
     marcus_timing_request_init(&timing, &scene, &mountSnapshot);
     CHECK(timing.order == &edited->order);
 
@@ -495,8 +495,9 @@ void FailedTiming()
     MMMovieSceneOrder order;
     const MMMovieSceneSlot scene{{0, 1, 1, 0}, 0};
     CHECK(mm_movie_scene_order_init(&order, nullptr) && mm_movie_scene_order_append(&order, &scene));
+    auto ranges = MarcusRangeJournalRef::Copy();
     MarcusTimingJob job({}, {}, "missing-timing-resources.chk", preview.NativeSession(), sources, order,
-                        std::make_shared<MarcusLiveEdits>(), std::make_shared<MarcusEditedRanges>(), 0, 0);
+                        std::make_shared<MarcusLiveEdits>(), ranges.OwnerHandle(), 0, 0);
     mm_movie_scene_order_dispose(&order);
     TimingFailure(job);
 }
@@ -518,11 +519,12 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     }
     const auto scene = mm_movie_scene_order_data(&order)[0].scene;
     auto input = std::make_shared<MarcusMovieFile>(path);
-    auto ranges = std::make_shared<MarcusEditedRanges>();
+    auto ranges = MarcusRangeJournalRef::Copy();
     const MMMovieSceneRange edit{scene.number, scene.first_frame, scene.last_frame + 1};
-    CHECK(mm_movie_range_journal_set(ranges.get(), &edit));
+    CHECK(mm_movie_range_journal_set(ranges.Edit(), &edit));
     MarcusTimingJob job(input, std::make_shared<MarcusContent>(input, content), resources, preview.NativeSession(), sources, order,
-                        std::make_shared<MarcusLiveEdits>(), ranges, 0, 0);
+                        std::make_shared<MarcusLiveEdits>(), ranges.OwnerHandle(), 0, 0);
+    CHECK(!ranges.Edit());
     mm_movie_scene_order_dispose(&order);
     ranges.reset();
     MMMovieSoundSchedule *result = nullptr;
@@ -548,9 +550,9 @@ void TimingResultAdmission()
     const MMMovieSceneSlot first{{7, 1, 3, 0}, 0}, second{{8, 1, 3, 0}, 1};
     CHECK(mm_movie_scene_order_init(&order, nullptr) && mm_movie_scene_order_append(&order, &first) &&
           mm_movie_scene_order_append(&order, &second));
-    MarcusEditedRanges ranges;
+    auto ranges = MarcusRangeJournalRef::Copy();
     const MMMovieSceneRange extended{7, 1, 5};
-    CHECK(mm_movie_range_journal_set(&ranges, &extended));
+    CHECK(mm_movie_range_journal_set(ranges.Edit(), &extended));
     const auto schedule = [](MMU32 following) {
         auto *result = mm_movie_sound_schedule_create(1.0 / 6);
         MMMovieTimingScene scene{{7, 1, 3}, 0, 0, 0, 0, nullptr, nullptr, nullptr};
@@ -587,7 +589,7 @@ void TimingResultAdmission()
     auto *published = schedule(0);
     mm_preview_session_install_seek_schedule(&session, published);
     int failed = 0;
-    MarcusTimingLive live{&session, &order, &ranges, 2, 1, 0, &failed};
+    MarcusTimingLive live{&session, &order, ranges.get(), 2, 1, 0, &failed};
     MarcusMovieTime time{};
     CHECK(marcus_timing_result_poll(&live, &time, &host) == MARCUS_TIMING_RESULT_PENDING && probe.starts == 1);
     live.running = 1;

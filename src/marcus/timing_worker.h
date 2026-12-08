@@ -1,6 +1,7 @@
 #ifndef MARCUS_TIMING_WORKER_H
 #define MARCUS_TIMING_WORKER_H
 
+#include "journal_owner.h"
 #include "timing_request.h"
 #include "mm/movie_publish.h"
 #include "mm/movie_sound_schedule.h"
@@ -28,10 +29,12 @@ typedef struct MarcusTimingFiles
 } MarcusTimingFiles;
 
 /* Prepare the request and copy the effective scene order and expected
- * ranges. Borrow the journals, mount rows, paths and file services until
- * close. An allocation failure leaves *failure null. */
+ * ranges. Retain the range owner and borrow the other journals, mount
+ * rows, paths and file services until close. Allocation failure leaves
+ * *failure null. */
 MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *, const MarcusWorkerScene *,
-                                               const struct MarcusPreviewMountSnapshot *, const MarcusTimingFiles *,
+                                               MarcusRangeJournalOwner *, const struct MarcusPreviewMountSnapshot *,
+                                               const MarcusTimingFiles *,
                                                const char **failure);
 /* The owner calls take once after completion. Success transfers the validated
  * schedule or reports a terminal diagnostic. Pending leaves both outputs alone. */

@@ -1,12 +1,12 @@
 #ifndef MARCUS_TIMING_JOB_H
 #define MARCUS_TIMING_JOB_H
 #include "movie_input.h"
+#include "journal_owner.h"
 #include "mm/movie_sound_schedule.h"
 #include <iosfwd>
 
 class MarcusContent;
 struct MarcusLiveEdits;
-struct MarcusEditedRanges;
 struct MMMovieSourceIds;
 struct MMMovieSceneOrder;
 struct MMPreviewSession;
@@ -21,7 +21,7 @@ class MarcusTimingJob
   public:
     MarcusTimingJob(std::shared_ptr<const MarcusMovieFile>, std::shared_ptr<const MarcusContent>, std::string resources,
                     const MMPreviewSession &, const MMMovieSourceIds &, const MMMovieSceneOrder &,
-                    std::shared_ptr<const MarcusLiveEdits>, std::shared_ptr<const MarcusEditedRanges>, int rate, int modifier);
+                    std::shared_ptr<const MarcusLiveEdits>, MarcusRangeJournalOwner *, int rate, int modifier);
     ~MarcusTimingJob();
     // Completion transfers the native schedule. Failure is terminal.
     bool Take(MMMovieSoundSchedule *&schedule, std::string &error);

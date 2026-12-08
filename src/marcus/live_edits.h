@@ -1,5 +1,6 @@
 #ifndef MARCUS_LIVE_EDITS_H
 #define MARCUS_LIVE_EDITS_H
+#include "journal_ref.h"
 #include "live_document.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/reference.h"
@@ -63,16 +64,6 @@ struct MarcusEditedScenes : MMMovieSceneDefinitions
     const MMPreviewLiveScene *begin() const { return mm_movie_scene_definitions_data(this); }
     const MMPreviewLiveScene *end() const { return count ? begin() + count : begin(); }
 };
-struct MarcusEditedRanges : MMMovieRangeJournal
-{
-    MarcusEditedRanges() { mm_movie_range_journal_init(this, nullptr); }
-    MarcusEditedRanges(const MarcusEditedRanges &other) : MarcusEditedRanges()
-    {
-        if (!mm_movie_range_journal_copy(this, &other)) throw std::bad_alloc();
-    }
-    MarcusEditedRanges &operator=(const MarcusEditedRanges &) = delete;
-    ~MarcusEditedRanges() { mm_movie_range_journal_dispose(this); }
-};
 struct MarcusEditedCameras : MMMovieCameraJournal
 {
     MarcusEditedCameras() { mm_movie_camera_journal_init(this, nullptr); }
@@ -112,16 +103,6 @@ struct MarcusEditedActors : MMMovieActorMembershipJournal
     ~MarcusEditedActors() { mm_movie_membership_journal_dispose(this); }
     const MMMovieActorMembership *begin() const { return mm_movie_membership_journal_data(this); }
     const MMMovieActorMembership *end() const { return count ? begin() + count : begin(); }
-};
-struct MarcusEditedPoses : MMMoviePoseJournal
-{
-    MarcusEditedPoses() { mm_movie_pose_journal_init(this, nullptr); }
-    MarcusEditedPoses(const MarcusEditedPoses &other) : MarcusEditedPoses()
-    {
-        if (!mm_movie_pose_journal_copy(this, &other)) throw std::bad_alloc();
-    }
-    MarcusEditedPoses &operator=(const MarcusEditedPoses &) = delete;
-    ~MarcusEditedPoses() { mm_movie_pose_journal_dispose(this); }
 };
 struct MarcusEditedTexts : MMMovieTextJournal
 {

@@ -4435,8 +4435,14 @@ the current live document. C89 publishes the restored state and verifies
 the current scene. The host supplies native path equality and live
 references for these operations.
 
-Next, move retained range and pose journal ownership into C89. Preserve
-copy-on-write staging and the journals retained by undo and preview jobs.
+Marcus's range and pose journal owners now allocate, clone, retain and
+dispose their journals in C89. Edit drafts are writable while held by a
+single owner. The live player, undo records and ASM renderer retain their
+journal versions through C89, and the timing worker owns its range
+reference until it joins.
+
+Next, have the C89 snapshot record retain the range and pose handles
+directly, alongside its archive and journal identity view.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

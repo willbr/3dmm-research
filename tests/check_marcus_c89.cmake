@@ -50,6 +50,7 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/src/marcus/storyboard_resource.c"
   "${SOURCE}/src/marcus/storyboard_store.c"
   "${SOURCE}/src/marcus/live_document.c"
+  "${SOURCE}/src/marcus/journal_owner.c"
   "${SOURCE}/src/marcus/animation_request.c"
   "${SOURCE}/src/marcus/asset_catalog.c"
   "${SOURCE}/src/marcus/actor_names.c"
