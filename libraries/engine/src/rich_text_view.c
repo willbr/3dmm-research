@@ -1,4 +1,5 @@
 #include "mm/rich_text_view.h"
+#include "mm/wide.h"
 
 #define CALL(op) services->call(services->context, op, &request)
 #define TRY(op) do { int status_ = CALL(op); if (status_ < 0) return status_; } while (0)
@@ -72,6 +73,51 @@ int mm_rich_text_view_reflow_and_redraw(MMI32 at, MMI32 inserted, MMI32 deleted,
         return status;
     mm_rich_text_reflow_redraw(&damage, &layout.bounds, layout.active, layout.clear, layout.mark, &redraw);
     return mm_text_redraw_apply(&redraw, column, services->redraw, context);
+}
+
+MMI32 mm_rich_text_view_natural_width(MMI32 document_width, MMI32 inset)
+{
+    return mm_signed_word((MMU32)document_width + 2 * (MMU32)inset);
+}
+
+int mm_rich_text_view_natural_height(MMRichTextLineCache *cache, const MMRichTextCacheServices *services,
+                                     MMI32 *height)
+{
+    MMRichTextLine last;
+    int status = mm_rich_text_cache_lookup(cache, MM_RICH_CACHE_BY_INDEX, MM_STORAGE_LIMIT - 1, 1,
+                                           services, &last, NULL);
+    if (status < 0)
+        return status;
+    *height = mm_signed_word((MMU32)last.dypTot + (MMU32)last.dyp);
+    return 0;
+}
+
+int mm_rich_text_view_scroll_limit(int axis, MMI32 inset, const MMRichTextViewLimitServices *services,
+                                   void *context, MMI32 *limit)
+{
+    MMPixelRect bounds;
+    MMI32 amount;
+    int status;
+    if (axis == MM_DOC_SCROLL_VERTICAL)
+    {
+        status = services->length(context, &amount);
+        if (status <= 0)
+            return status;
+        *limit = mm_signed_word((MMU32)amount - 1);
+        return 1;
+    }
+    if (axis != MM_DOC_SCROLL_HORIZONTAL)
+        return 0;
+    status = services->document_width(context, &amount);
+    if (status <= 0)
+        return status;
+    amount = mm_rich_text_view_natural_width(amount, inset);
+    status = services->bounds(context, &bounds);
+    if (status <= 0)
+        return status;
+    amount = mm_signed_word((MMU32)amount - ((MMU32)bounds.right - (MMU32)bounds.left));
+    *limit = amount > 0 ? amount : 0;
+    return 1;
 }
 
 int mm_rich_text_view_scroll(MMRichTextViewport *viewport, MMDocumentScroll *scroll, MMI32 horizontal,

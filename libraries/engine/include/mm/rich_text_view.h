@@ -64,6 +64,24 @@ typedef struct MMRichTextEditDamageServices
 int mm_rich_text_view_reflow_and_redraw(MMI32 at, MMI32 inserted, MMI32 deleted, MMTextCaretColumn *,
                                         const MMRichTextEditDamageServices *, void *);
 
+/* Natural width includes both insets. Natural height formats through the
+ * final line, even when the cache can only retain a prefix. An error leaves
+ * the height out parameter intact. */
+MMI32 mm_rich_text_view_natural_width(MMI32 document_width, MMI32 inset);
+int mm_rich_text_view_natural_height(MMRichTextLineCache *, const MMRichTextCacheServices *, MMI32 *height);
+
+typedef struct MMRichTextViewLimitServices
+{
+    int (*document_width)(void *, MMI32 *);
+    int (*bounds)(void *, MMPixelRect *);
+    int (*length)(void *, MMI32 *);
+} MMRichTextViewLimitServices;
+
+/* A horizontal limit reads the document width before the viewport bounds.
+ * The vertical limit is the last character position, including the final
+ * paragraph terminator. Return 1, or leave the output intact on failure. */
+int mm_rich_text_view_scroll_limit(int axis, MMI32 inset, const MMRichTextViewLimitServices *, void *, MMI32 *limit);
+
 typedef struct MMRichTextViewScrollServices
 {
     int (*bounds)(void *, MMPixelRect *);

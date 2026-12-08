@@ -784,6 +784,12 @@ struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
         return host.Guard([&] { *length = host.view->_ptxtb->CpMac(); return 1; });
     }
 
+    static int DocumentWidth(void *context, MMI32 *width)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] { *width = host.view->_DxpDoc(); return 1; });
+    }
+
     static int Maximum(void *context, int axis, MMI32 *maximum)
     {
         auto &host = *static_cast<ScrollHost *>(context);
@@ -1247,15 +1253,13 @@ bool TextDocumentGraphicsObject::FCmdKey(PCMD_KEY pcmd)
 ***************************************************************************/
 long TextDocumentGraphicsObject::_ScvMax(bool fVert)
 {
-    RC rc;
-    long dxp;
-
-    if (fVert)
-        return _ptxtb->CpMac() - 1;
-
-    dxp = _DxpDoc() + 2 * kdxpIndentTxtg;
-    GetRc(&rc, cooLocal);
-    return LwMax(0, dxp - rc.Dxp());
+    static const MMRichTextViewLimitServices services{ScrollHost::DocumentWidth, ScrollHost::Bounds, ScrollHost::Length};
+    ScrollHost host(this);
+    MMI32 maximum = 0;
+    const int axis = fVert ? MM_DOC_SCROLL_VERTICAL : MM_DOC_SCROLL_HORIZONTAL;
+    mm_rich_text_view_scroll_limit(axis, kdxpIndentTxtg, &services, &host, &maximum);
+    host.Rethrow();
+    return maximum;
 }
 
 /***************************************************************************
@@ -1354,15 +1358,18 @@ void TextDocumentGraphicsObject::GetNaturalSize(long *pdxp, long *pdyp)
     AssertThis(0);
     AssertNilOrVarMem(pdxp);
     AssertNilOrVarMem(pdyp);
-    LIN lin;
 
     if (pvNil != pdxp)
-        *pdxp = _DxpDoc() + 2 * kdxpIndentTxtg;
+        *pdxp = mm_rich_text_view_natural_width(_DxpDoc(), kdxpIndentTxtg);
     if (pvNil == pdyp)
         return;
 
-    _FetchLin(kcbMax - 1, &lin);
-    *pdyp = lin.dypTot + lin.dyp;
+    static_assert(kcbMax == MM_STORAGE_LIMIT, "natural height must use the legacy text bound");
+    CacheHost host(this);
+    const auto services = host.Services();
+    MMI32 height;
+    host.Check(mm_rich_text_view_natural_height(&_lineCache, &services, &height));
+    *pdyp = height;
 }
 
 /***************************************************************************

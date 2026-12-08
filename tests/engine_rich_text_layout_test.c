@@ -546,11 +546,12 @@ static int test_rich_text_cache_failures(void)
     MMRichTextCacheServices host = {NULL, cache_length, cache_format, cache_invalid};
     MMRichTextLineCache cache = {0};
     MMRichTextLine line;
-    MMI32 index;
+    MMI32 index, height = -8;
     unsigned resizes;
     allocator.context = host.context = &probe;
-    probe.length = 11;
     CHECK(mm_rich_text_cache_init(&cache, &allocator, 0) == MM_STORAGE_OK);
+    CHECK(!mm_rich_text_view_natural_height(&cache, &host, &height) && height == 0);
+    probe.length = 11;
     CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_INDEX, 0, 1, &host, &line, &index));
     CHECK(mm_storage_resize_exact(&cache.storage, 0, cache.rows.width, MM_STORAGE_NORMAL) == MM_STORAGE_OK);
     resizes = probe.resizes;
@@ -558,12 +559,14 @@ static int test_rich_text_cache_failures(void)
     CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_INDEX, 3, 1, &host, &line, &index));
     CHECK(index == 3 && line.cpMin == 9 && line.dypTot == 33 && line.ccp == 2 && probe.formats == 4);
     CHECK(cache.rows.count == 1 && cache.valid == 1 && probe.resizes - resizes == 2);
+    CHECK(!mm_rich_text_view_natural_height(&cache, &host, &height) && height == 46);
+    CHECK(cache.rows.count == 1 && cache.valid == 1);
 
     probe.fail_resize = 0;
     probe.fail_format = probe.formats + 2;
-    line.cpMin = index = -8;
-    CHECK(mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_HEIGHT, 80, 1, &host, &line, &index) == -81);
-    CHECK(line.cpMin == -8 && index == -8 && cache.rows.count == 2 && cache.valid == 2);
+    height = -8;
+    CHECK(mm_rich_text_view_natural_height(&cache, &host, &height) == -81);
+    CHECK(height == -8 && cache.rows.count == 2 && cache.valid == 2);
     probe.fail_format = 0;
     CHECK(!mm_rich_text_cache_lookup(&cache, MM_RICH_CACHE_BY_HEIGHT, 80, 1, &host, &line, &index));
     CHECK(index == 3 && line.cpMin == 9 && line.dypTot == 33 && cache.valid == 4);
@@ -837,6 +840,80 @@ static int test_rich_view_edit_damage(void)
     return 0;
 }
 
+typedef struct ViewLimitProbe
+{
+    MMI32 width, length;
+    int calls;
+    char failure, trace[3];
+} ViewLimitProbe;
+
+static int view_limit_record(ViewLimitProbe *probe, char effect)
+{
+    if (probe->calls >= 2)
+        return -90;
+    probe->trace[probe->calls++] = effect;
+    probe->trace[probe->calls] = 0;
+    return probe->failure == effect ? -89 : 1;
+}
+
+static int view_limit_width(void *context, MMI32 *width)
+{
+    ViewLimitProbe *probe = context;
+    *width = probe->width;
+    return view_limit_record(probe, 'w');
+}
+
+static int view_limit_bounds(void *context, MMPixelRect *bounds)
+{
+    static const MMPixelRect rect = {11, 5, 75, 80};
+    *bounds = rect;
+    return view_limit_record(context, 'b');
+}
+
+static int view_limit_length(void *context, MMI32 *length)
+{
+    ViewLimitProbe *probe = context;
+    *length = probe->length;
+    return view_limit_record(probe, 'l');
+}
+
+static int test_rich_view_scroll_limits(void)
+{
+    static const MMRichTextViewLimitServices services = {view_limit_width, view_limit_bounds, view_limit_length};
+    ViewLimitProbe probe = {200, 9, 0, 0, {0}};
+    MMI32 limit = -5;
+    CHECK(mm_rich_text_view_natural_width(200, 9) == 218);
+    CHECK(mm_rich_text_view_scroll_limit(MM_DOC_SCROLL_HORIZONTAL, 9, &services, &probe, &limit) == 1);
+    CHECK(!strcmp(probe.trace, "wb") && limit == 154);
+
+    probe.width = 40;
+    probe.calls = 0;
+    CHECK(mm_rich_text_view_scroll_limit(MM_DOC_SCROLL_HORIZONTAL, 9, &services, &probe, &limit) == 1);
+    CHECK(!strcmp(probe.trace, "wb") && !limit);
+    probe.calls = 0;
+    CHECK(mm_rich_text_view_scroll_limit(MM_DOC_SCROLL_VERTICAL, 9, &services, &probe, &limit) == 1);
+    CHECK(!strcmp(probe.trace, "l") && limit == 8);
+    probe.length = 1;
+    probe.calls = 0;
+    CHECK(mm_rich_text_view_scroll_limit(MM_DOC_SCROLL_VERTICAL, 9, &services, &probe, &limit) == 1);
+    CHECK(!strcmp(probe.trace, "l") && !limit);
+
+    limit = -5;
+    probe.calls = 0;
+    probe.failure = 'w';
+    CHECK(mm_rich_text_view_scroll_limit(MM_DOC_SCROLL_HORIZONTAL, 9, &services, &probe, &limit) == -89);
+    CHECK(!strcmp(probe.trace, "w") && limit == -5);
+    probe.calls = 0;
+    probe.failure = 'b';
+    CHECK(mm_rich_text_view_scroll_limit(MM_DOC_SCROLL_HORIZONTAL, 9, &services, &probe, &limit) == -89);
+    CHECK(!strcmp(probe.trace, "wb") && limit == -5);
+    probe.calls = 0;
+    probe.failure = 'l';
+    CHECK(mm_rich_text_view_scroll_limit(MM_DOC_SCROLL_VERTICAL, 9, &services, &probe, &limit) == -89);
+    CHECK(!strcmp(probe.trace, "l") && limit == -5);
+    return 0;
+}
+
 typedef struct ViewLifecycle
 {
     MMRichTextLineCache cache;
@@ -982,6 +1059,7 @@ int main(void)
     CHECK(!test_rich_text_reflow());
     CHECK(!test_rich_text_reflow_redraw());
     CHECK(!test_rich_view_edit_damage());
+    CHECK(!test_rich_view_scroll_limits());
     CHECK(!test_rich_view_lifecycle());
     for (ch = 0; ch < 65536U; ++ch)
     {

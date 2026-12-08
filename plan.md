@@ -4348,8 +4348,13 @@ mode and clear the cached caret column in C89 before reflow. For an edit,
 C89 reads the live viewport and draw modes after reflow, plans the damage,
 and applies it before refreshing the ruler.
 
-Next, move rich-text natural dimensions and scroll limits into C89 so
-caption sizing and the text viewport share the content-width calculation.
+Rich-text natural dimensions and scroll limits now use C89. The
+horizontal limit uses the same padded width as natural sizing and clamps
+to zero for a wide viewport. Natural height measures through the final
+formatted row, even when the line cache can retain only a prefix.
+
+Next, move plain line-text font and tab initialization into C89, including
+the width-to-tab-count conversion used by its ruler.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -215,14 +215,19 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     bool LastLineMatches(long expected, long lastCharacter)
     {
         LIN indexed, byHeight, byCharacter;
-        long index, heightIndex, characterIndex;
+        long width, height, index, heightIndex, characterIndex;
+        RC bounds;
+        GetNaturalSize(&width, &height);
+        GetRc(&bounds, cooLocal);
         _FetchLin(expected + 50, &indexed, &index);
         _FindDyp(indexed.dypTot + indexed.dyp + 100, &byHeight, &heightIndex);
         _FindCp(lastCharacter, &byCharacter, &characterIndex);
         return index == expected && heightIndex == expected && characterIndex == expected &&
                indexed.cpMin == lastCharacter - 1 && indexed.cpMin == byHeight.cpMin &&
                indexed.cpMin == byCharacter.cpMin && indexed.dypTot == byHeight.dypTot &&
-               indexed.dypTot == byCharacter.dypTot;
+               indexed.dypTot == byCharacter.dypTot && width == _DxpDoc() + 2 * kdxpIndentTxtg &&
+               height == indexed.dypTot + indexed.dyp && _ScvMax(false) == LwMax(0, width - bounds.Dxp()) &&
+               _ScvMax(true) == lastCharacter;
     }
     bool CaretIsVisible(long character)
     {
