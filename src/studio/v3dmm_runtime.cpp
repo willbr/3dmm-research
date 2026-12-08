@@ -14,7 +14,6 @@
 #include <exception>
 #include <memory>
 #include <random>
-#include <set>
 #include <stdexcept>
 #include "studio.h"
 #include "studio_pack_options.h"
@@ -28,7 +27,6 @@ namespace
 namespace fs = std::filesystem;
 namespace V = MM::V3dmm;
 std::unique_ptr<Store> store;
-using Selection = std::vector<Installation>;
 std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> packageState{
     nullptr, mm_movie_package_state_close};
 fs::path Path(PFilename filename)
@@ -54,11 +52,11 @@ void Report(const std::exception &error)
     }
     PushErc(ercSocBadFile);
 }
-int MountSelection(void *context, const void *selection, MMVfsPortableMounts **previous) noexcept
+int MountSelection(void *context, const MMMoviePackageSelection *selection, MMVfsPortableMounts **previous) noexcept
 {
     try
     {
-        MountMoviePackages(StudioPacks::Filesystem(), *static_cast<const Selection *>(selection),
+        MountMoviePackages(StudioPacks::Filesystem(), *selection,
             [](const fs::path &path) {
                 Filename name;
                 if (!FilenameOf(path, &name))
@@ -72,22 +70,38 @@ int MountSelection(void *context, const void *selection, MMVfsPortableMounts **p
         return 0;
     }
 }
+int ResolvePackageId(void *context, const char *id, MMMoviePackageEntry *result) noexcept
+{
+    try
+    {
+        const auto &entries = store->Entries();
+        const auto installed = std::find_if(entries.begin(), entries.end(),
+            [&](const Installation &entry) { return entry.hash == id; });
+        if (installed == entries.end())
+            return 0;
+        auto package = std::make_unique<Installation>(store->Resolve(installed->hash));
+        *result = {package->hash.c_str(), package->name.c_str(), package.get()};
+        package.release();
+        return 1;
+    }
+    catch (...)
+    {
+        *static_cast<std::exception_ptr *>(context) = std::current_exception();
+        return -1;
+    }
+}
 void CheckActivation(MMMoviePackageResult status, const std::exception_ptr &error)
 {
     if (error)
         std::rethrow_exception(error);
     if (status == MM_MOVIE_PACKAGE_MEMORY)
         throw std::bad_alloc();
+    if (status == MM_MOVIE_PACKAGE_INVALID_ID)
+        throw std::runtime_error("An applied package is missing or selected more than once.");
+    if (status == MM_MOVIE_PACKAGE_RESOLVE_FAILED)
+        throw std::runtime_error("Cannot resolve an applied VXP package.");
     if (status == MM_MOVIE_PACKAGE_MOUNT_FAILED)
         throw std::runtime_error("Cannot activate the movie's portable packages");
-}
-int SameSelection(const void *a, const void *b)
-{
-    const auto &left = *static_cast<const Selection *>(a);
-    const auto &right = *static_cast<const Selection *>(b);
-    return left.size() == right.size() &&
-           std::equal(left.begin(), left.end(), right.begin(),
-                      [](const Installation &a, const Installation &b) { return a.hash == b.hash; });
 }
 bool LibraryAvailable(const char *name)
 {
@@ -115,7 +129,7 @@ struct NativeDocument
             fs::remove(working, ignored); // The engine may still own it; never force deletion.
         }
     }
-    bool Save(const Selection &selection, PFilename movie, PFilename destination) const
+    bool Save(const MMMoviePackageSelection &selection, PFilename movie, PFilename destination) const
     {
         try
         {
@@ -136,11 +150,10 @@ struct NativeDocument
 };
 
 const MMMoviePackageHost packageHost = {
-    SameSelection, MountSelection,
-    [](void *selection) { delete static_cast<Selection *>(selection); },
+    MountSelection, ResolvePackageId, ReleaseMovieInstallation,
     [](void *document) { delete static_cast<NativeDocument *>(document); },
-    [](void *document, const void *selection, void *working, void *destination) -> int {
-        return static_cast<NativeDocument *>(document)->Save(*static_cast<const Selection *>(selection),
+    [](void *document, const MMMoviePackageSelection *selection, void *working, void *destination) -> int {
+        return static_cast<NativeDocument *>(document)->Save(*selection,
             static_cast<PFilename>(working), static_cast<PFilename>(destination));
     },
     [] {
@@ -165,9 +178,9 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
             bundle = *bundled ? std::optional<V::Bundle>(V::ReadBundle(path)) : V::ProbeBundle(path);
         }
         auto document = std::make_unique<NativeDocument>();
-        auto selection = std::make_unique<Selection>();
+        std::vector<Installation> portable;
         if (!bundle)
-            *selection = DefaultMoviePackages(*store);
+            portable = DefaultMoviePackages(*store);
         // Preserve legacy library dependencies, even when a movie does not use
         // every enabled pack. Portable exports must never embed these packs.
         for (int id = MM_VMM_NICKELODEON; id < MM_VMM_LIBRARY_COUNT; ++id)
@@ -183,7 +196,7 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
             // A VMM records its own applied set. Installed/default packages
             // from another movie must not silently reappear in this document.
             auto resolved = ResolveMoviePackages(*bundle->dependencies, LibraryAvailable, [] { return store.get(); });
-            *selection = std::move(resolved.portable);
+            portable = std::move(resolved.portable);
             document->libraries.insert(document->libraries.end(), resolved.libraries.begin(), resolved.libraries.end());
             auto work = store->Root() / "work";
             fs::create_directories(work);
@@ -195,9 +208,10 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
             if (!FilenameOf(document->working, static_cast<PFilename>(working)))
                 throw std::runtime_error("VMM working path cannot be represented by the movie engine");
         }
+        auto selection = RetainMoviePackages(std::move(portable));
         std::exception_ptr error;
         const auto status = mm_movie_package_open(packageState.get(), document.get(), bundle.has_value(),
-                                                  selection.get(), selection->size(), &error, result);
+                                                  selection.get(), &error, result);
         CheckActivation(status, error);
         document.release();
         selection.release();
@@ -220,9 +234,9 @@ void Initialize()
     packageState.reset(mm_movie_package_state_create(StudioPacks::Filesystem().Handle(), &packageHost));
     if (!packageState)
         throw std::bad_alloc();
-    auto selection = std::make_unique<Selection>(DefaultMoviePackages(*store));
+    auto selection = RetainMoviePackages(DefaultMoviePackages(*store));
     std::exception_ptr error;
-    const auto status = mm_movie_package_defaults(packageState.get(), selection.get(), selection->size(), &error);
+    const auto status = mm_movie_package_defaults(packageState.get(), selection.get(), &error);
     CheckActivation(status, error);
     selection.release();
     Movie::SetContainerPrepare(Prepare);
@@ -236,8 +250,13 @@ std::vector<std::string> AppliedPackages(PMovie movie)
     auto document = PackageDocument(movie);
     std::vector<std::string> result;
     if (document)
-        for (const auto &entry : *static_cast<const Selection *>(mm_movie_package_selection(document)))
-            result.push_back(entry.hash);
+    {
+        const auto *selection = mm_movie_package_selection(document);
+        const auto count = mm_movie_package_selection_count(selection);
+        result.reserve(count);
+        for (std::size_t i = 0; i < count; ++i)
+            result.emplace_back(mm_movie_package_selection_at(selection, i)->id);
+    }
     return result;
 }
 void SetAppliedPackages(PMovie movie, const std::vector<std::string> &hashes)
@@ -247,23 +266,19 @@ void SetAppliedPackages(PMovie movie, const std::vector<std::string> &hashes)
         throw std::runtime_error("Open a movie before applying packages.");
     if (movie->FPlaying())
         throw std::runtime_error("Stop playback before changing the movie's packages.");
-    auto selection = std::make_unique<Selection>();
-    std::set<std::string> seen;
+    std::vector<const char *> ids;
+    ids.reserve(hashes.size());
     for (const auto &hash : hashes)
     {
-        const auto &entries = store->Entries();
-        const auto installed =
-            std::find_if(entries.begin(), entries.end(), [&](const Installation &entry) { return entry.hash == hash; });
-        if (installed == entries.end() || !seen.insert(hash).second)
-            throw std::runtime_error("An applied package is missing or selected more than once.");
-        selection->push_back(store->Resolve(installed->hash));
+        if (hash.find('\0') != std::string::npos)
+            CheckActivation(MM_MOVIE_PACKAGE_INVALID_ID, {});
+        ids.push_back(hash.c_str());
     }
     std::exception_ptr error;
-    const auto status = mm_movie_package_apply(document, selection.get(), selection->size(), &error);
+    const auto status = mm_movie_package_apply(document, ids.data(), ids.size(), &error);
     CheckActivation(status, error);
     if (status == MM_MOVIE_PACKAGE_UNCHANGED)
         return;
-    selection.release();
     movie->SetDirty();
     if (auto studio = vpapp->Pstdio())
         studio->ReleaseBrcn();

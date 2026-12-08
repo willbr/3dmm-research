@@ -126,33 +126,78 @@ struct PortableInspection
         }
     }
 };
+void AppendPackageMounts(std::vector<MM::Content::File> &files, const Installation &package)
+{
+    for (const auto &member : package.members)
+        files.push_back({member.first, member.second});
+}
+
+void MountPackageFiles(MM::Content::Vfs &filesystem, const std::vector<MM::Content::File> &files,
+                       const std::function<void(const std::filesystem::path &)> &validatePath,
+                       MMVfsPortableMounts **previous)
+{
+    PortableInspection inspection{validatePath, {}};
+    const auto limit = V::Limits{}.expandedBytes;
+    const MMVfsPortableCheck check = {&inspection, PortableInspection::Size,
+        {static_cast<unsigned long>(limit >> 32), static_cast<unsigned long>(limit & 0xffffffffU)},
+        validatePath ? 1 : 0};
+    const int status = filesystem.ReplacePortable(files, check, previous);
+    if (inspection.error) std::rethrow_exception(inspection.error);
+    if (status == MM_VFS_BUDGET)
+        throw std::runtime_error(validatePath ? "Active VXP content exceeds its disk budget"
+                                             : "Applied portable content exceeds its disk budget");
+    if (status != MM_VFS_OK)
+        throw std::runtime_error(std::string(mm_vfs_error(status)) + " in v3dmm");
+}
 } // namespace
 
-V::DependencyList ActiveMovieDependencies(const std::vector<std::string> &libraries,
-                                           const std::vector<Installation> &portable)
+void ReleaseMovieInstallation(void *installation)
 {
-    std::vector<MMVmmEntry> entries;
-    entries.reserve(libraries.size() + portable.size());
-    for (const auto &name : libraries) entries.push_back({name.c_str(), name.size(), 0, {}});
-    for (const auto &package : portable) entries.push_back({package.name.c_str(), package.name.size(), 1, {}});
-    std::vector<std::size_t> slots(entries.size() + 1);
-    std::size_t selected;
-    if (mm_vmm_save_active_dependencies(entries.data(), entries.size(), slots.data(), &selected) != MM_VMM_DEPENDENCIES_OK)
-        throw std::runtime_error("Cannot plan active VMM dependencies");
-    auto output = V::CreateDependencies();
-    for (std::size_t i = 0; i < selected; ++i)
+    delete static_cast<Installation *>(installation);
+}
+
+MovieSelection RetainMoviePackages(std::vector<Installation> portable)
+{
+    MovieSelection selection(mm_movie_package_selection_create(ReleaseMovieInstallation),
+                             mm_movie_package_selection_close);
+    if (!selection)
+        throw std::bad_alloc();
+    for (auto &package : portable)
     {
-        const auto slot = slots[i];
-        if (slot == MM_VMM_SAVE_BASE)
-            V::AppendDependency(*output, mm_vmm_library_name(MM_VMM_BASE_LIBRARY), {});
-        else if (entries[slot].archive_length)
-        {
-            const auto &package = portable[slot - libraries.size()];
-            V::AppendDependency(*output, package.name, V::WholeFile(package.archive));
-        }
-        else
-            V::AppendDependency(*output, libraries[slot], {});
+        auto native = std::make_unique<Installation>(std::move(package));
+        const MMMoviePackageEntry row{native->hash.c_str(), native->name.c_str(), native.get()};
+        if (!mm_movie_package_selection_append(selection.get(), &row))
+            throw std::bad_alloc();
+        native.release();
     }
+    return selection;
+}
+
+V::DependencyList ActiveMovieDependencies(const std::vector<std::string> &libraries,
+                                           const MMMoviePackageSelection &portable)
+{
+    std::vector<const char *> names;
+    names.reserve(libraries.size());
+    for (const auto &name : libraries) names.push_back(name.c_str());
+    auto output = V::CreateDependencies();
+    std::exception_ptr error;
+    const auto retain = [](void *context, const MMMoviePackageEntry *entry, MMVmmDependencyList *dependencies) noexcept -> int {
+        try
+        {
+            const auto &package = *static_cast<const Installation *>(entry->installation);
+            V::AppendDependency(*dependencies, entry->name, V::WholeFile(package.archive));
+            return 1;
+        }
+        catch (...)
+        {
+            *static_cast<std::exception_ptr *>(context) = std::current_exception();
+            return 0;
+        }
+    };
+    const auto status = mm_movie_package_save_dependencies(&portable, names.data(), names.size(), retain, &error, output.get());
+    if (error) std::rethrow_exception(error);
+    if (status != MM_VMM_DEPENDENCIES_OK)
+        throw std::runtime_error("Cannot plan active VMM dependencies");
     return output;
 }
 
@@ -208,24 +253,22 @@ std::vector<Installation> DefaultMoviePackages(Store &catalog)
 }
 
 void MountMoviePackages(MM::Content::Vfs &filesystem, const std::vector<Installation> &selection,
+                        const std::function<void(const std::filesystem::path &)> &validatePath)
+{
+    std::vector<MM::Content::File> files;
+    for (const auto &package : selection)
+        AppendPackageMounts(files, package);
+    MountPackageFiles(filesystem, files, validatePath, nullptr);
+}
+
+void MountMoviePackages(MM::Content::Vfs &filesystem, const MMMoviePackageSelection &selection,
                         const std::function<void(const std::filesystem::path &)> &validatePath,
                         MMVfsPortableMounts **previous)
 {
     std::vector<MM::Content::File> files;
-    for (const auto &package : selection)
-        for (const auto &member : package.members)
-            files.push_back({member.first, member.second});
-    PortableInspection inspection{validatePath, {}};
-    const auto limit = V::Limits{}.expandedBytes;
-    const MMVfsPortableCheck check = {&inspection, PortableInspection::Size,
-        {static_cast<unsigned long>(limit >> 32), static_cast<unsigned long>(limit & 0xffffffffU)},
-        validatePath ? 1 : 0};
-    const int status = filesystem.ReplacePortable(files, check, previous);
-    if (inspection.error) std::rethrow_exception(inspection.error);
-    if (status == MM_VFS_BUDGET)
-        throw std::runtime_error(validatePath ? "Active VXP content exceeds its disk budget"
-                                               : "Applied portable content exceeds its disk budget");
-    if (status != MM_VFS_OK)
-        throw std::runtime_error(std::string(mm_vfs_error(status)) + " in v3dmm");
+    const auto count = mm_movie_package_selection_count(&selection);
+    for (std::size_t i = 0; i < count; ++i)
+        AppendPackageMounts(files, *static_cast<const Installation *>(mm_movie_package_selection_at(&selection, i)->installation));
+    MountPackageFiles(filesystem, files, validatePath, previous);
 }
 } // namespace StudioV3dmm

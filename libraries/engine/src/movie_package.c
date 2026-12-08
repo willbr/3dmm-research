@@ -1,18 +1,21 @@
 /* Licensed under the MIT License. */
 #include "mm/movie_package.h"
 #include <stdlib.h>
+#include <string.h>
 
-typedef struct PackageSelection
+struct MMMoviePackageSelection
 {
-    void *native;
-    size_t count, references;
-} PackageSelection;
+    MMCollectionStorage storage;
+    MMU32 count;
+    size_t references;
+    void (*release_installation)(void *);
+};
 
 struct MMMoviePackageState
 {
     MMVfs *vfs;
     MMMoviePackageHost host;
-    PackageSelection *active;
+    MMMoviePackageSelection *active;
     MMWide revision;
     size_t references;
 };
@@ -21,37 +24,101 @@ struct MMMoviePackageDocument
 {
     MMMoviePackageState *state;
     void *native;
-    PackageSelection *selection, *previous;
+    MMMoviePackageSelection *selection, *previous;
     MMVfsPortableMounts *previous_mounts;
     MMWide activated;
     int bundled, changed, explicit_selection;
 };
 
-static PackageSelection *selection_create(void *native, size_t count)
+MMMoviePackageSelection *mm_movie_package_selection_create(void (*release_installation)(void *))
 {
-    PackageSelection *selection = malloc(sizeof(*selection));
-    if (selection)
+    MMMoviePackageSelection *selection = calloc(1, sizeof(*selection));
+    if (!selection)
+        return NULL;
+    if (mm_storage_init(&selection->storage, NULL) != MM_STORAGE_OK)
     {
-        selection->native = native;
-        selection->count = count;
-        selection->references = 1;
+        free(selection);
+        return NULL;
     }
+    selection->references = 1;
+    selection->release_installation = release_installation;
     return selection;
 }
 
-static void selection_release(MMMoviePackageState *state, PackageSelection *selection)
+size_t mm_movie_package_selection_count(const MMMoviePackageSelection *selection)
+{
+    return selection ? selection->count : 0;
+}
+
+const MMMoviePackageEntry *mm_movie_package_selection_at(const MMMoviePackageSelection *selection, size_t slot)
+{
+    const MMMoviePackageEntry *rows = (const MMMoviePackageEntry *)selection->storage.buffers[0].data;
+    return slot < selection->count ? rows + slot : NULL;
+}
+
+int mm_movie_package_selection_append(MMMoviePackageSelection *selection, const MMMoviePackageEntry *entry)
+{
+    MMMoviePackageEntry row = *entry;
+    MMArray records = {0};
+    size_t id_length, name_length;
+    char *strings;
+    if (!row.id || !row.name || !row.installation || !selection->release_installation)
+        return 0;
+    id_length = strlen(row.id) + 1;
+    name_length = strlen(row.name) + 1;
+    if (name_length > (size_t)-1 - id_length)
+        return 0;
+    strings = malloc(id_length + name_length);
+    if (!strings)
+        return 0;
+    memcpy(strings, row.id, id_length);
+    memcpy(strings + id_length, row.name, name_length);
+    row.id = strings;
+    row.name = strings + id_length;
+    records.storage = &selection->storage;
+    records.width = sizeof(row);
+    records.count = selection->count;
+    records.free_count = -1;
+    if (mm_array_add(&records, &row, NULL) != MM_STORAGE_OK)
+    {
+        free(strings);
+        return 0;
+    }
+    selection->count = records.count;
+    return 1;
+}
+
+void mm_movie_package_selection_close(MMMoviePackageSelection *selection)
 {
     if (selection && !--selection->references)
     {
-        state->host.release_selection(selection->native);
+        while (selection->count)
+        {
+            const MMMoviePackageEntry *entry = mm_movie_package_selection_at(selection, selection->count - 1);
+            --selection->count;
+            selection->release_installation(entry->installation);
+            free((void *)entry->id);
+        }
+        mm_storage_dispose(&selection->storage);
         free(selection);
     }
 }
 
-static PackageSelection *publish(MMMoviePackageState *state, PackageSelection *selection)
+static int same_selection(const MMMoviePackageSelection *a, const MMMoviePackageSelection *b)
+{
+    size_t i;
+    if (!a || a->count != b->count)
+        return 0;
+    for (i = 0; i < a->count; ++i)
+        if (strcmp(mm_movie_package_selection_at(a, i)->id, mm_movie_package_selection_at(b, i)->id))
+            return 0;
+    return 1;
+}
+
+static MMMoviePackageSelection *publish(MMMoviePackageState *state, MMMoviePackageSelection *selection)
 {
     const MMWide one = {1, 0};
-    PackageSelection *previous = state->active;
+    MMMoviePackageSelection *previous = state->active;
     state->active = selection;
     state->revision = mm_wide_add(state->revision, one);
     return previous;
@@ -61,7 +128,7 @@ static void discard_previous(MMMoviePackageDocument *document)
 {
     mm_vfs_discard_portable(document->previous_mounts);
     document->previous_mounts = NULL;
-    selection_release(document->state, document->previous);
+    mm_movie_package_selection_close(document->previous);
     document->previous = NULL;
 }
 
@@ -73,12 +140,12 @@ static void release_document(void *opaque)
     {
         mm_vfs_restore_portable(state->vfs, document->previous_mounts);
         document->previous_mounts = NULL;
-        selection_release(state, publish(state, document->previous));
+        mm_movie_package_selection_close(publish(state, document->previous));
         document->previous = NULL;
         state->host.invalidate();
     }
     discard_previous(document);
-    selection_release(state, document->selection);
+    mm_movie_package_selection_close(document->selection);
     state->host.release_document(document->native);
     free(document);
     mm_movie_package_state_close(state);
@@ -93,7 +160,7 @@ static int bundled(void *opaque)
 static int package(void *opaque, void *working, void *destination)
 {
     MMMoviePackageDocument *document = opaque;
-    if (!document->state->host.save(document->native, document->selection->native, working, destination))
+    if (!document->state->host.save(document->native, document->selection, working, destination))
         return 0;
     document->bundled = 1;
     return 1;
@@ -129,51 +196,39 @@ void mm_movie_package_state_close(MMMoviePackageState *state)
 {
     if (state && !--state->references)
     {
-        selection_release(state, state->active);
+        mm_movie_package_selection_close(state->active);
         free(state);
     }
 }
 
-MMMoviePackageResult mm_movie_package_defaults(MMMoviePackageState *state, void *selection, size_t count, void *context)
+MMMoviePackageResult mm_movie_package_defaults(MMMoviePackageState *state, MMMoviePackageSelection *selection, void *context)
 {
-    PackageSelection *next = selection_create(selection, count);
-    if (!next)
-        return MM_MOVIE_PACKAGE_MEMORY;
     if (!state->host.mount(context, selection, NULL))
-    {
-        free(next);
         return MM_MOVIE_PACKAGE_MOUNT_FAILED;
-    }
-    selection_release(state, publish(state, next));
+    mm_movie_package_selection_close(publish(state, selection));
     state->host.invalidate();
     return MM_MOVIE_PACKAGE_CHANGED;
 }
 
 size_t mm_movie_package_active_count(const MMMoviePackageState *state)
 {
-    return state && state->active ? state->active->count : 0;
+    return state ? mm_movie_package_selection_count(state->active) : 0;
 }
 
 MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *state, void *native, int is_bundled,
-                                           void *selection, size_t count, void *context, MMMovieContainer *out)
+                                           MMMoviePackageSelection *selection, void *context, MMMovieContainer *out)
 {
     MMMoviePackageDocument *document = calloc(1, sizeof(*document));
     if (!document)
         return MM_MOVIE_PACKAGE_MEMORY;
-    document->selection = selection_create(selection, count);
-    if (!document->selection)
-    {
-        free(document);
-        return MM_MOVIE_PACKAGE_MEMORY;
-    }
+    document->selection = selection;
     document->state = state;
     document->native = native;
     document->bundled = is_bundled;
-    if (!state->active || !state->host.same_selection(state->active->native, selection))
+    if (!same_selection(state->active, selection))
     {
         if (!state->host.mount(context, selection, &document->previous_mounts))
         {
-            free(document->selection);
             free(document);
             return MM_MOVIE_PACKAGE_MOUNT_FAILED;
         }
@@ -189,31 +244,110 @@ MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *state, void *nat
     return document->changed ? MM_MOVIE_PACKAGE_CHANGED : MM_MOVIE_PACKAGE_UNCHANGED;
 }
 
-MMMoviePackageResult mm_movie_package_apply(MMMoviePackageDocument *document, void *selection, size_t count, void *context)
+static MMMoviePackageResult resolve_selection(const MMMoviePackageHost *host, MMMoviePackageSelection *selection,
+                                             const char *const *ids, size_t count, void *context)
+{
+    size_t i, j;
+    for (i = 0; i < count; ++i)
+    {
+        MMMoviePackageEntry row = {0};
+        int found;
+        for (j = 0; j < i; ++j)
+            if (!strcmp(ids[j], ids[i]))
+                return MM_MOVIE_PACKAGE_INVALID_ID;
+        found = host->resolve(context, ids[i], &row);
+        if (found <= 0)
+            return found ? MM_MOVIE_PACKAGE_RESOLVE_FAILED : MM_MOVIE_PACKAGE_INVALID_ID;
+        if (!mm_movie_package_selection_append(selection, &row))
+        {
+            host->release_installation(row.installation);
+            return MM_MOVIE_PACKAGE_MEMORY;
+        }
+    }
+    return MM_MOVIE_PACKAGE_CHANGED;
+}
+
+static MMMoviePackageResult apply_selection(MMMoviePackageDocument *document, MMMoviePackageSelection *selection,
+                                           void *context)
 {
     MMMoviePackageState *state = document->state;
-    PackageSelection *next;
-    if (state->host.same_selection(document->selection->native, selection))
+    if (same_selection(document->selection, selection))
         return MM_MOVIE_PACKAGE_UNCHANGED;
-    next = selection_create(selection, count);
-    if (!next)
-        return MM_MOVIE_PACKAGE_MEMORY;
     if (!state->host.mount(context, selection, NULL))
-    {
-        free(next);
         return MM_MOVIE_PACKAGE_MOUNT_FAILED;
-    }
-    ++next->references;
-    selection_release(state, publish(state, next));
+    ++selection->references;
+    mm_movie_package_selection_close(publish(state, selection));
     discard_previous(document);
-    selection_release(state, document->selection);
-    document->selection = next;
+    mm_movie_package_selection_close(document->selection);
+    document->selection = selection;
     document->changed = document->explicit_selection = 1;
     state->host.invalidate();
     return MM_MOVIE_PACKAGE_CHANGED;
 }
 
-const void *mm_movie_package_selection(const MMMoviePackageDocument *document)
+MMMoviePackageResult mm_movie_package_apply(MMMoviePackageDocument *document, const char *const *ids, size_t count,
+                                           void *context)
 {
-    return document->selection->native;
+    const MMMoviePackageHost *host = &document->state->host;
+    MMMoviePackageSelection *selection = mm_movie_package_selection_create(host->release_installation);
+    MMMoviePackageResult result;
+    if (!selection)
+        return MM_MOVIE_PACKAGE_MEMORY;
+    result = resolve_selection(host, selection, ids, count, context);
+    if (result == MM_MOVIE_PACKAGE_CHANGED)
+        result = apply_selection(document, selection, context);
+    if (result != MM_MOVIE_PACKAGE_CHANGED)
+        mm_movie_package_selection_close(selection);
+    return result;
+}
+
+const MMMoviePackageSelection *mm_movie_package_selection(const MMMoviePackageDocument *document)
+{
+    return document->selection;
+}
+
+MMVmmDependencyResult mm_movie_package_save_dependencies(const MMMoviePackageSelection *selection,
+    const char *const *libraries, size_t library_count, MMMoviePackageRetainArchive *retain, void *context,
+    MMVmmDependencyList *dependencies)
+{
+    MMVmmEntry *entries;
+    size_t *slots, count, i, selected;
+    const size_t before = mm_vmm_dependency_list_count(dependencies);
+    MMVmmDependencyResult result;
+    if (library_count > (size_t)-1 - selection->count)
+        return MM_VMM_DEPENDENCIES_MEMORY;
+    count = library_count + selection->count;
+    if (count > (size_t)-1 / sizeof(*entries) || count >= (size_t)-1 / sizeof(*slots))
+        return MM_VMM_DEPENDENCIES_MEMORY;
+    entries = calloc(count ? count : 1, sizeof(*entries));
+    slots = malloc((count + 1) * sizeof(*slots));
+    if (!entries || !slots)
+    {
+        result = MM_VMM_DEPENDENCIES_MEMORY;
+        goto done;
+    }
+    for (i = 0; i < count; ++i)
+    {
+        entries[i].name = i < library_count ? libraries[i] : mm_movie_package_selection_at(selection, i - library_count)->name;
+        entries[i].name_length = strlen(entries[i].name);
+    }
+    result = mm_vmm_save_active_dependencies(entries, count, slots, &selected);
+    for (i = 0; result == MM_VMM_DEPENDENCIES_OK && i < selected; ++i)
+    {
+        const size_t slot = slots[i];
+        if (slot == MM_VMM_SAVE_BASE || slot < library_count)
+        {
+            const char *name = slot == MM_VMM_SAVE_BASE ? mm_vmm_library_name(MM_VMM_BASE_LIBRARY) : libraries[slot];
+            if (!mm_vmm_dependency_list_add_library(dependencies, name))
+                result = MM_VMM_DEPENDENCIES_MEMORY;
+        }
+        else if (!retain(context, mm_movie_package_selection_at(selection, slot - library_count), dependencies))
+            result = MM_VMM_DEPENDENCY_IO;
+    }
+    if (result != MM_VMM_DEPENDENCIES_OK)
+        mm_vmm_dependency_list_truncate(dependencies, before);
+done:
+    free(slots);
+    free(entries);
+    return result;
 }

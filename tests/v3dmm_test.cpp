@@ -108,11 +108,14 @@ void FailedBundleOutputTests(const fs::path &root)
 void StudioBundleTest(const fs::path &root, const std::string &name, const V::Range &archive)
 {
     StudioV3dmm::Installation installed, duplicate;
+    installed.hash = "fixture-package";
     installed.name = name;
     installed.archive = archive.file;
     duplicate.name = V::Fold(name);
+    duplicate.hash = "duplicate-package";
     duplicate.archive = root / "missing.vxp";
-    auto dependencies = StudioV3dmm::ActiveMovieDependencies({"Doraemon", "doraemon", "3DMM"}, {installed, duplicate});
+    const auto selection = StudioV3dmm::RetainMoviePackages({installed, duplicate});
+    auto dependencies = StudioV3dmm::ActiveMovieDependencies({"Doraemon", "doraemon", "3DMM"}, *selection);
     const auto movie = V::WholeFile(root / "fixture.3mm");
     const auto output = root / "studio-publication.vmm";
     V::WriteBundle(movie, *dependencies, output);

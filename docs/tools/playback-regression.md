@@ -40642,3 +40642,38 @@ sequences, and two audible PCM captures. All eight SDL frame,
 presentation and sound event sequences matched. All 144 retail verdicts
 matched the preceding suite, including 45 differences and 40
 inconclusive comparisons. Evidence is in `tmp/c89-studio-vmm-activation`.
+
+## C89 Studio package identity and order (8 December 2026)
+
+C89 owns Studio's ordered package IDs and display names. Apply, mounting
+and VMM publication use those records. The native catalog resolves
+installations, and the native save adapter opens the selected archives.
+
+The C fixtures checked exact ID matching, missing and duplicate ID
+rollback, and first-file precedence after reversing package order. The
+save planner kept the first display name and skipped shadowed archives.
+If archive retention failed, it released the staged handle and restored
+the original dependency list before retry. Both fixtures passed under
+AddressSanitizer on Windows x86 and x64.
+
+Studio passed all nine VMM authoring and reopen checks and reproduced
+all six VMM outputs byte for byte. The rejected-inner-movie probe
+restored the source-6 mounts and reopened the prior VMM with matching
+actor state and viewport pixels. Marcus Save Copy reproduced a VMM
+with repeated embedded dependencies on x86 and x64. Three storyboard
+exports matched four scene ranges, seven authored images and their
+camera slots. Two ordinary VMMs, clipboard and caption saves, and
+eight sound-edit saves matched the preceding bytes. Three sound-edit
+VMMs and six other VMMs matched their sampled playback.
+
+All 22 focused x64 checks, 13 x86 checks and 31 C89 syntax checks passed.
+The changed C files compiled under strict C89 for Windows x86, Windows
+x64 and Linux x64. Studio and Marcus rebuilt, and Marcus was relaunched.
+
+Suite `20261208T140912Z-96b312ba` completed 48 runs, with 32 fresh SDL
+Studio and Marcus captures and 16 retained retail captures. It matched
+251 seek images per player, eight Marcus frame and presentation
+sequences, and two audible PCM captures. All eight SDL frame,
+presentation and sound event sequences matched. All 144 retail verdicts
+matched the preceding suite, including 45 differences and 40
+inconclusive comparisons. Evidence is in `tmp/c89-studio-package-order`.

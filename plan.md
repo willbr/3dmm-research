@@ -4521,9 +4521,14 @@ portable mounts until commit and restores them without allocating if
 the current activation fails. The native host supplies catalog entries,
 working files and resource cache notifications.
 
-Next, give Studio's package selection a C89 identity and order. Use
-those records for apply, package comparison and VMM publication while
-the native catalog supplies resolved installations.
+Studio's active package rows now retain their IDs and display names in
+C89. The same ordered rows drive package comparison, mount precedence
+and VMM publication. C89 resolves apply requests in order and unwinds
+staged installations or dependencies when an operation fails.
+
+Next, move Studio's materialized VMM working movie into a C89 file
+lease. Share the ownership and cleanup policy with Marcus while keeping
+the host adapters for native paths and movie archives.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

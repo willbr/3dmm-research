@@ -184,6 +184,11 @@ discarded, C89 restores that source without allocating. Other content
 sources keep their current mounts. An older candidate cannot restore over
 a newer activation.
 
+For an explicit apply, C89 resolves exact package IDs in selection order
+and retains the IDs, display names and resolved installation handles.
+That order controls mount precedence and VMM publication. The C89 save
+planner opens only the archives selected for the output.
+
 The C89 dependency planner also supplies the external library names and
 selects declarations for save. Studio emits the base library first, followed
 by the first occurrence of each external library and active package name in
