@@ -185,20 +185,30 @@ struct TextSelectionGraphicsHost : DocumentStorageHost
         return services;
     }
 
-    void Paint(const MMTextSelectionRects &selection, long caret_mode, long range_mode) const
+    static int InvertCaret(void *context, const MMPixelRect *area)
     {
-        const auto mode = selection.caret ? caret_mode : range_mode;
-        for (unsigned i = 0; i < selection.count; ++i)
-        {
-            const auto &bounds = selection.rect[i];
-            RC rect(bounds.left, bounds.top, bounds.right, bounds.bottom);
-            if (mode != kginDraw)
-                view->InvalRc(&rect, mode);
-            else if (selection.caret)
-                graphics->FillRc(&rect, kacrInvert);
-            else
-                graphics->HiliteRc(&rect, kacrWhite);
-        }
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            RC rect(area->left, area->top, area->right, area->bottom);
+            host.graphics->FillRc(&rect, kacrInvert);
+            return 1;
+        });
+    }
+
+    static int HighlightRange(void *context, const MMPixelRect *area)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            RC rect(area->left, area->top, area->right, area->bottom);
+            host.graphics->HiliteRc(&rect, kacrWhite);
+            return 1;
+        });
+    }
+
+    static const MMTextSelectionPaintServices &PaintServices()
+    {
+        static const MMTextSelectionPaintServices services{InvertCaret, HighlightRange, InvalidateRedraw};
+        return services;
     }
 };
 

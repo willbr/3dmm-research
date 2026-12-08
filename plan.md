@@ -4369,9 +4369,14 @@ C89. View coordinates use the live scroll position after the line lookup.
 Vertical-only requests skip horizontal measurement. When measurement
 fails, the caller still receives the line's vertical bounds.
 
-Next, move selection painting and damage dispatch for rich-text and
-byte-stream views into C89. Keep the graphics environment's fill,
-highlight and invalidation operations in the native adapter.
+Selection painting and damage dispatch for rich-text and byte-stream views
+now use C89. It applies the clipped rectangles in layout order, inverts a
+caret or highlights a range on immediate draws, and preserves the byte
+view's distinct deferred damage modes. Kauai supplies the graphics calls.
+
+Next, move the timing invalidation and sound schedule refresh after a
+Marcus live-document edit into the C89 controller. Use the selected scene
+and cached schedule before and after the edit to decide which effects run.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

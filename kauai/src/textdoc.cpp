@@ -588,11 +588,8 @@ void TextDocumentByteStreamDisplay::_PaintSelection(PGraphicsEnvironment pgnv, l
     achar text[kcchMaxLine];
     const MMByteTextSelectionLayout layout{_pbsf->CorePieces(), text, &metrics, TextSelectionGraphicsHost::Bounds,
                                             _viewport.visible, _font.line_height};
-    MMTextSelectionRects rects;
-    const auto result = mm_text_selection_byte_rects(&_byteText, ich1, ich2, drawCaret, &layout, &host, &rects);
+    mm_text_selection_byte_paint(&_byteText, ich1, ich2, drawCaret, fDraw, &layout, &host.PaintServices(), &host);
     host.Rethrow();
-    if (result > 0)
-        host.Paint(rects, fDraw ? kginDraw : kginMark, fDraw ? kginDraw : kginDefault);
 }
 
 /***************************************************************************

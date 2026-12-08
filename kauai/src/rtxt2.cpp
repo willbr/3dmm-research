@@ -1246,12 +1246,9 @@ void TextDocumentGraphicsObject::_PaintSelection(PGraphicsEnvironment pgnv, long
             });
         }};
     TextSelectionGraphicsHost host(this, pgnv);
-    MMTextSelectionRects rects;
-    const auto result = mm_text_selection_rich_rects(cp1, cp2, drawCaret, kdxpIndentTxtg - _scrollPosition.horizontal,
-                                                     &services, &host, &rects);
+    mm_text_selection_rich_paint(cp1, cp2, drawCaret, kdxpIndentTxtg - _scrollPosition.horizontal, gin,
+                                 &services, &host.PaintServices(), &host);
     host.Rethrow();
-    if (result > 0)
-        host.Paint(rects, gin, gin);
 }
 
 /***************************************************************************

@@ -3072,9 +3072,11 @@ typedef struct SelectionLayoutProbe
 {
     MMPixelRect clip;
     MMTextSelectionEdge edges[6];
+    MMPixelRect painted[3];
     MMI32 measured[2], run_lengths[2];
-    unsigned count, measurements, fail_at;
-    char trace[6];
+    int paint_modes[3];
+    unsigned count, measurements, paints, fail_at;
+    char trace[9];
 } SelectionLayoutProbe;
 
 static int layout_trace(SelectionLayoutProbe *probe, char event)
@@ -3122,6 +3124,32 @@ static int layout_byte_measure(void *context, void *text, MMI32 count, MMI32 *wi
     *width = 7 * count;
     return layout_trace(probe, 'm');
 }
+
+static int selection_paint(SelectionLayoutProbe *probe, const MMPixelRect *rect, int mode, char action)
+{
+    CHECK(probe->paints < 3);
+    probe->paint_modes[probe->paints] = mode;
+    probe->painted[probe->paints++] = *rect;
+    return layout_trace(probe, action);
+}
+
+static int selection_invert_caret(void *context, const MMPixelRect *rect)
+{
+    return selection_paint(context, rect, MM_GRAPHICS_DAMAGE_DRAW, 'c');
+}
+
+static int selection_highlight_range(void *context, const MMPixelRect *rect)
+{
+    return selection_paint(context, rect, MM_GRAPHICS_DAMAGE_DRAW, 'h');
+}
+
+static int selection_invalidate(void *context, const MMPixelRect *rect, int mode)
+{
+    return selection_paint(context, rect, mode, 'i');
+}
+
+static const MMTextSelectionPaintServices selection_paint_services = {
+    selection_invert_caret, selection_highlight_range, selection_invalidate};
 
 static void selection_piece_reference(void *context, void *file)
 {
@@ -3180,6 +3208,26 @@ static void rich_selection_rects(void)
     CHECK(mm_text_selection_rich_rects(0, 3, 0, -4, &host, &probe, &result) == -2);
     CHECK(result.count == 99 && !strcmp(probe.trace, "mmbw"));
 
+    probe.count = probe.measurements = 0;
+    CHECK(mm_text_selection_rich_paint(0, 3, 0, -4, MM_GRAPHICS_DAMAGE_DRAW,
+                                      &host, &selection_paint_services, &probe) == -2);
+    CHECK(!probe.paints && !strcmp(probe.trace, "mmbw"));
+    probe.count = probe.measurements = probe.fail_at = 0;
+    CHECK(mm_text_selection_rich_paint(3, 0, 1, -4, MM_GRAPHICS_DAMAGE_DRAW,
+                                      &host, &selection_paint_services, &probe) == 1);
+    CHECK(probe.paints == 3 && !strcmp(probe.trace, "mmbwhhh") && !memcmp(probe.painted, expected, sizeof(expected)));
+    probe.count = probe.measurements = probe.paints = 0;
+    probe.fail_at = 6;
+    CHECK(mm_text_selection_rich_paint(3, 0, 1, -4, MM_GRAPHICS_DAMAGE_MARK,
+                                      &host, &selection_paint_services, &probe) == -2);
+    CHECK(probe.paints == 2 && !strcmp(probe.trace, "mmbwii"));
+    CHECK(probe.paint_modes[0] == MM_GRAPHICS_DAMAGE_MARK && probe.paint_modes[1] == MM_GRAPHICS_DAMAGE_MARK);
+    CHECK(!memcmp(probe.painted, expected, 2 * sizeof(*expected)));
+    probe.count = probe.measurements = probe.paints = probe.fail_at = 0;
+    CHECK(mm_text_selection_rich_paint(2, 2, 1, -4, MM_GRAPHICS_DAMAGE_DRAW,
+                                      &host, &selection_paint_services, &probe) == 1);
+    CHECK(probe.paints == 1 && !strcmp(probe.trace, "bmc") && !memcmp(probe.painted, &caret, sizeof(caret)));
+
     probe.count = probe.measurements = probe.fail_at = 0;
     probe.clip.right = probe.edges[2].x = 0x7fffffffL;
     CHECK(mm_text_selection_rich_rects(2, 2, 1, -4, &host, &probe, &result) == 1);
@@ -3224,6 +3272,22 @@ static void byte_selection_rects(void)
     CHECK(mm_text_selection_byte_rects(&text, 1, 1, 1, &layout, &probe, &result) == 1);
     CHECK(result.count == 1 && result.caret && !memcmp(result.rect, &caret, sizeof(caret)));
     CHECK(!strcmp(probe.trace, "fmb"));
+
+    probe.count = probe.measurements = 0;
+    CHECK(mm_text_selection_byte_paint(&text, 10, 1, 0, 0, &layout, &selection_paint_services, &probe) == 1);
+    CHECK(probe.paints == 3 && !strcmp(probe.trace, "bfmfmiii") && !memcmp(probe.painted, expected, sizeof(expected)));
+    CHECK(probe.paint_modes[0] == MM_GRAPHICS_DAMAGE_DEFAULT && probe.paint_modes[1] == MM_GRAPHICS_DAMAGE_DEFAULT &&
+          probe.paint_modes[2] == MM_GRAPHICS_DAMAGE_DEFAULT);
+    probe.count = probe.measurements = probe.paints = 0;
+    CHECK(mm_text_selection_byte_paint(&text, 1, 1, 1, 0, &layout, &selection_paint_services, &probe) == 1);
+    CHECK(probe.paints == 1 && !strcmp(probe.trace, "fmbi") && !memcmp(probe.painted, &caret, sizeof(caret)));
+    CHECK(probe.paint_modes[0] == MM_GRAPHICS_DAMAGE_MARK);
+    probe.count = probe.measurements = probe.paints = 0;
+    CHECK(mm_text_selection_byte_paint(&text, 1, 1, 1, 1, &layout, &selection_paint_services, &probe) == 1);
+    CHECK(probe.paints == 1 && !strcmp(probe.trace, "fmbc") && !memcmp(probe.painted, &caret, sizeof(caret)));
+    probe.count = probe.measurements = probe.paints = 0;
+    CHECK(mm_text_selection_byte_paint(&text, 12, 12, 1, 1, &layout, &selection_paint_services, &probe) == 1);
+    CHECK(!probe.paints && !probe.count);
 
     probe.count = probe.measurements = 0;
     CHECK(mm_text_selection_byte_rects(&text, 2, 2, 1, &layout, &probe, &result) == 1);

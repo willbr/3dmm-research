@@ -225,6 +225,22 @@ int mm_text_selection_rich_rects(MMI32 first, MMI32 last, int draw_caret, MMI32 
 int mm_text_selection_byte_rects(const struct MMByteTextView *, MMI32 first, MMI32 last, int draw_caret,
                                  const MMByteTextSelectionLayout *, void *, MMTextSelectionRects *);
 
+typedef struct MMTextSelectionPaintServices
+{
+    int (*invert_caret)(void *, const MMPixelRect *);
+    int (*highlight_range)(void *, const MMPixelRect *);
+    int (*invalidate)(void *, const MMPixelRect *, int mode);
+} MMTextSelectionPaintServices;
+
+/* Compute the visible selection before applying any rectangles in layout order.
+ * On failure return the first non-positive callback result and keep any
+ * rectangles already applied. An empty selection succeeds without painting. */
+int mm_text_selection_rich_paint(MMI32 first, MMI32 last, int draw_caret, MMI32 left, int mode,
+                                 const MMRichTextSelectionLayout *, const MMTextSelectionPaintServices *, void *);
+/* Byte views use mark damage for a deferred caret and default damage for a range. */
+int mm_text_selection_byte_paint(const struct MMByteTextView *, MMI32 first, MMI32 last, int draw_caret, int draw,
+                                 const MMByteTextSelectionLayout *, const MMTextSelectionPaintServices *, void *);
+
 #ifdef __cplusplus
 }
 #endif

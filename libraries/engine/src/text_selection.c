@@ -609,3 +609,43 @@ int mm_text_selection_byte_rects(const MMByteTextView *text, MMI32 first, MMI32 
     *out = result;
     return 1;
 }
+
+static int paint_rects(const MMTextSelectionRects *rects, int mode,
+                       const MMTextSelectionPaintServices *paint, void *context)
+{
+    unsigned i;
+    int status;
+    int (*draw)(void *, const MMPixelRect *) = rects->caret ? paint->invert_caret : paint->highlight_range;
+    for (i = 0; i < rects->count; ++i)
+    {
+        const MMPixelRect *rect = &rects->rect[i];
+        status = mode == MM_GRAPHICS_DAMAGE_DRAW ? draw(context, rect) : paint->invalidate(context, rect, mode);
+        if (status <= 0)
+            return status;
+    }
+    return 1;
+}
+
+int mm_text_selection_rich_paint(MMI32 first, MMI32 last, int draw_caret, MMI32 left, int mode,
+                                 const MMRichTextSelectionLayout *layout, const MMTextSelectionPaintServices *paint,
+                                 void *context)
+{
+    MMTextSelectionRects rects;
+    int status = mm_text_selection_rich_rects(first, last, draw_caret, left, layout, context, &rects);
+    if (status <= 0)
+        return status;
+    return paint_rects(&rects, mode, paint, context);
+}
+
+int mm_text_selection_byte_paint(const MMByteTextView *text, MMI32 first, MMI32 last, int draw_caret, int draw,
+                                 const MMByteTextSelectionLayout *layout, const MMTextSelectionPaintServices *paint,
+                                 void *context)
+{
+    MMTextSelectionRects rects;
+    int mode;
+    int status = mm_text_selection_byte_rects(text, first, last, draw_caret, layout, context, &rects);
+    if (status <= 0)
+        return status;
+    mode = rects.caret ? MM_GRAPHICS_DAMAGE_MARK : MM_GRAPHICS_DAMAGE_DEFAULT;
+    return paint_rects(&rects, draw ? MM_GRAPHICS_DAMAGE_DRAW : mode, paint, context);
+}
