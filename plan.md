@@ -4282,8 +4282,14 @@ document factory. New captions read their live bounds after initialization.
 Detached copies supply their saved bounds and are initialized before the
 caller publishes, restores, or attaches them.
 
-Next, bind caption default font, size, and background to the shared C89
-rich-text document services.
+Caption creation, duplication, clipboard, formatting, and undo now bind
+default font, size, initial width, and background through typed document
+services. One C89 background operation handles unchanged colors, stores
+the new color before dirtying, and requests full view invalidation for the
+update and invalidate flags.
+
+Next, move live rich-text width changes and their layout invalidation to
+the shared C89 document services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

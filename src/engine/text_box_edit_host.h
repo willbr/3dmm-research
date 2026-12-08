@@ -121,6 +121,34 @@ struct TextBoxEditHost
                 return 1;
             });
         };
+        s.read_font_defaults = [](void *, void *text, MMTextFontDefaults *defaults) {
+            auto box = static_cast<PTBOX>(text);
+            defaults->font = box->_onnDef;
+            defaults->height = box->_dypFontDef;
+            return 1;
+        };
+        s.write_font_defaults = [](void *, void *text, const MMTextFontDefaults *defaults) {
+            auto box = static_cast<PTBOX>(text);
+            box->_onnDef = defaults->font;
+            box->_dypFontDef = defaults->height;
+            return 1;
+        };
+        s.set_initial_width = [](void *, void *text, MMI32 width) {
+            static_cast<PTBOX>(text)->_dxpDef = width;
+            return 1;
+        };
+        s.read_background = [](void *, void *text, MMU32 *color) {
+            *color = static_cast<MMU32>(static_cast<PTBOX>(text)->AcrBack().LwGet());
+            return 1;
+        };
+        s.with_background = [](void *context, void *text, MMU32 color, MMU32 flags, MMTextDocumentBackgroundApply apply) {
+            auto &host = *static_cast<TextBoxEditHost *>(context);
+            return host.Guard([&] {
+                AbstractColor value;
+                value.SetFromLw(static_cast<long>(color));
+                return static_cast<PTBOX>(text)->_WithBackground(value, flags, apply);
+            });
+        };
         s.undo = Undo;
         s.allocate_clipboard = [](void *context, void **document, MMTextBoxClipboard **payload) -> int {
             auto &host = *static_cast<TextBoxEditHost *>(context);
@@ -151,21 +179,6 @@ struct TextBoxEditHost
                 q->value = h.bounds != nullptr;
                 if (h.bounds) q->bounds = Bounds(*h.bounds);
                 break;
-            case MM_BOX_DEFAULTS:
-                q->value = static_cast<PTBOX>(q->object)->_onnDef;
-                q->second = static_cast<PTBOX>(q->object)->_dypFontDef;
-                break;
-            case MM_BOX_SET_DEFAULTS:
-                static_cast<PTBOX>(q->object)->_onnDef = q->value;
-                static_cast<PTBOX>(q->object)->_dypFontDef = q->second;
-                break;
-            case MM_BOX_SET_WIDTH: static_cast<PTBOX>(q->object)->_dxpDef = q->value; break;
-            case MM_BOX_BACKGROUND: q->word = static_cast<MMU32>(static_cast<PTBOX>(q->object)->AcrBack().LwGet()); break;
-            case MM_BOX_SET_BACKGROUND:
-            {
-                AbstractColor color; color.SetFromLw(q->word);
-                static_cast<PTBOX>(q->object)->SetAcrBack(color, q->flags); break;
-            }
             case MM_BOX_UNDO_MAXIMUM: q->value = static_cast<PScene>(q->other)->Pmvie()->CundbMax(); break;
             case MM_BOX_SET_UNDO_LIMIT: static_cast<PTBOX>(q->object)->SetCundbMax(q->value); break;
             case MM_BOX_PUBLISH:

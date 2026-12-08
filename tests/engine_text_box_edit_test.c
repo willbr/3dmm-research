@@ -553,7 +553,7 @@ static int revision_metadata(void)
               !memcmp(mm_movie_title_text(&host.restored_font), name, 3 * unit));
         CHECK(host.base.events[0].op == MM_BOX_ALLOCATE && host.base.events[4].op == MM_BOX_SET_UNDO_LIMIT);
         CHECK(host.base.events[6].op == BOX_TEST_SNAPSHOT_RESTORE &&
-              host.base.events[7].op == BOX_TEST_APPLY_REVISION && host.base.events[8].op == MM_BOX_SET_DEFAULTS);
+              host.base.events[7].op == BOX_TEST_APPLY_REVISION && host.base.events[8].op == BOX_TEST_WRITE_FONT_DEFAULTS);
 
         host.base.calls = 0;
         host.base.failAt = 7;
@@ -816,7 +816,7 @@ static int tool_view(void)
             CHECK(test.edit_at == 4 && test.events[3].op == MM_BOX_TOOL_READ_FORMAT);
             CHECK(test.edit.objects[0].background == test.format_word && test.edit.flags == 8);
             CHECK(test.edit.activeUndo->kind == MM_BOX_UNDO_COLOR && test.edit.activeUndo->color == 0x112233);
-            CHECK(test.edit.events[test.edit.calls - 1].op == MM_BOX_SET_BACKGROUND);
+            CHECK(test.edit.events[test.edit.calls - 1].op == BOX_TEST_APPLY_BACKGROUND);
         }
         else
         {

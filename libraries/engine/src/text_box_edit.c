@@ -43,13 +43,12 @@ static int create_caption(void *scene, int story, const MMTextBoxBounds *bounds,
         state = p->state(p->context, box);
         state->left = bounds->left; state->top = bounds->top;
         state->right = bounds->right; state->bottom = bounds->bottom;
-        q.value = mm_signed_word((MMU32)state->right - (MMU32)state->left - 10U);
-        q.object = box; TRY(CALL(MM_BOX_SET_WIDTH));
+        TRY(p->set_initial_width(p->context, box,
+                                 mm_signed_word((MMU32)state->right - (MMU32)state->left - 10U)));
     }
     p->runtime(p->context, box)->scene = scene;
     p->state(p->context, box)->story = story != 0;
-    q.object = box; q.word = p->clear; q.flags = 0;
-    TRY(CALL(MM_BOX_SET_BACKGROUND));
+    TRY(mm_text_box_set_background_for_edit(box, p->clear, 0, p));
     if (scene)
     {
         q.object = box; q.other = scene; TRY(CALL(MM_BOX_UNDO_MAXIMUM));
@@ -114,9 +113,11 @@ int mm_text_box_read_cache(void *scene, MMU32 number, MMResourceCache *cache, co
 int mm_text_box_duplicate(void *source, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
+    MMTextFontDefaults defaults;
     MMTextBoxState *state = p->state(p->context, source);
     void *copy;
     MMI32 characters;
+    MMU32 background;
     int result;
     q.bounds.left = state->left; q.bounds.top = state->top;
     q.bounds.right = state->right; q.bounds.bottom = state->bottom;
@@ -129,11 +130,11 @@ int mm_text_box_duplicate(void *source, const MMTextBoxEditServices *p)
     q.second = q.value; q.value = characters; q.other = source;
     result = CALL(MM_BOX_REPLACE); TRY(result);
     if (!result) { TRY(release(copy, p)); TRY(publish(NULL, p)); return 0; }
-    q.object = source; TRY(CALL(MM_BOX_DEFAULTS));
-    q.object = copy; TRY(CALL(MM_BOX_SET_DEFAULTS));
-    TRY(CALL(MM_BOX_RESUME_UNDO));
-    q.object = source; TRY(CALL(MM_BOX_BACKGROUND));
-    q.object = copy; q.flags = 0; TRY(CALL(MM_BOX_SET_BACKGROUND));
+    TRY(p->read_font_defaults(p->context, source, &defaults));
+    TRY(p->write_font_defaults(p->context, copy, &defaults));
+    q.object = copy; TRY(CALL(MM_BOX_RESUME_UNDO));
+    TRY(p->read_background(p->context, source, &background));
+    TRY(mm_text_box_set_background_for_edit(copy, background, 0, p));
     TRY(mm_text_box_set_type_for_edit(copy, p->state(p->context, source)->story != 0, p));
     return 1;
 }
@@ -176,9 +177,7 @@ static int record(void *text, int kind, MMU32 value, void **out, const MMTextBox
     }
     undo->index = index;
     if (kind == MM_BOX_UNDO_COLOR)
-    {
-        q.object = text; TRY(CALL(MM_BOX_BACKGROUND)); undo->color = q.word;
-    }
+        TRY(p->read_background(p->context, text, &undo->color));
     q.object = *out; q.other = text;
     { int result = CALL(MM_BOX_ADD_UNDO); TRY(result);
       if (!result) { TRY(release(*out, p)); return 0; } }
@@ -200,6 +199,10 @@ int mm_text_box_set_type_for_edit(void *text, int story, const MMTextBoxEditServ
     q.value = story;
     return CALL(MM_BOX_SET_TYPE);
 }
+int mm_text_box_set_background_for_edit(void *text, MMU32 color, MMU32 flags, const MMTextBoxEditServices *p)
+{
+    return p->with_background(p->context, text, color, flags, mm_text_document_set_background);
+}
 int mm_text_box_set_bounds_for_edit(void *text, const MMTextBoxBounds *bounds, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
@@ -212,15 +215,13 @@ int mm_text_box_set_bounds_for_edit(void *text, const MMTextBoxBounds *bounds, c
 }
 int mm_text_box_change(void *text, int kind, MMU32 value, const MMTextBoxEditServices *p)
 {
-    MMTextBoxEditRequest q;
     void *undo;
     int result;
     if (kind == MM_BOX_UNDO_TYPE && (p->state(p->context, text)->story != 0) == (value != 0)) return 1;
     result = record(text, kind, value, &undo, p); TRY(result);
     if (!result) return 0;
-    q.object = text;
     if (kind == MM_BOX_UNDO_TYPE) return mm_text_box_set_type_for_edit(text, value != 0, p);
-    q.word = value; q.flags = p->update; return CALL(MM_BOX_SET_BACKGROUND);
+    return mm_text_box_set_background_for_edit(text, value, p->update, p);
 }
 static int apply_show(void *context, MMTextBoxState *state, MMTextBoxRuntime *runtime,
                       const MMTextBoxRuntimeServices *p)
@@ -404,7 +405,7 @@ int mm_text_box_fetch_selection(void *text, const MMTextBoxEditServices *p)
 }
 static int capture_caption(void *text, MMTextBoxClipboard *clipboard, const MMTextBoxEditServices *p)
 {
-    MMTextBoxEditRequest q;
+    MMTextFontDefaults defaults;
     int result;
     const MMTextBoxState *state = p->state(p->context, text);
     clipboard->bounds.left = state->left;
@@ -412,14 +413,12 @@ static int capture_caption(void *text, MMTextBoxClipboard *clipboard, const MMTe
     clipboard->bounds.right = state->right;
     clipboard->bounds.bottom = state->bottom;
     clipboard->story = state->story;
-    q.object = text;
-    result = CALL(MM_BOX_DEFAULTS);
+    result = p->read_font_defaults(p->context, text, &defaults);
     if (result <= 0) return result;
-    clipboard->font = q.value;
-    clipboard->height = q.second;
-    result = CALL(MM_BOX_BACKGROUND);
+    clipboard->font = defaults.font;
+    clipboard->height = defaults.height;
+    result = p->read_background(p->context, text, &clipboard->background);
     if (result <= 0) return result;
-    clipboard->background = q.word;
     return p->with_snapshot_source(p->context, text, mm_text_copy_snapshot_capture, &clipboard->text);
 }
 int mm_text_box_clipboard_create(void *text, const MMTextBoxEditServices *p, void **output)
@@ -450,6 +449,7 @@ static int restore_caption(void *text, const MMTextBoxClipboard *clipboard, cons
                            const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
+    MMTextFontDefaults defaults;
     int result;
     q.object = text; TRY(CALL(MM_BOX_SUSPEND_UNDO));
     if (revision)
@@ -470,10 +470,11 @@ static int restore_caption(void *text, const MMTextBoxClipboard *clipboard, cons
         if (result <= 0)
             return result;
     }
-    q.value = clipboard->font; q.second = clipboard->height;
-    TRY(CALL(MM_BOX_SET_DEFAULTS)); TRY(CALL(MM_BOX_RESUME_UNDO));
-    q.word = clipboard->background; q.flags = 0;
-    TRY(CALL(MM_BOX_SET_BACKGROUND));
+    defaults.font = clipboard->font;
+    defaults.height = clipboard->height;
+    TRY(p->write_font_defaults(p->context, text, &defaults));
+    TRY(CALL(MM_BOX_RESUME_UNDO));
+    TRY(mm_text_box_set_background_for_edit(text, clipboard->background, 0, p));
     return mm_text_box_set_type_for_edit(text, clipboard->story, p);
 }
 static int add_pasted_caption(void *caption, const MMSceneContentServices *scene, void *context)

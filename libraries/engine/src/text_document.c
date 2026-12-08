@@ -1,6 +1,19 @@
 #include "mm/text_document.h"
 #include "mm/document_lifecycle.h"
 
+int mm_text_document_set_background(MMU32 previous, MMU32 color, MMU32 flags,
+                                    const MMTextDocumentBackgroundServices *s)
+{
+    int status;
+    if (previous == color)
+        return 1;
+    s->store(s->context, color);
+    status = s->mark_dirty(s->context);
+    if (status > 0 && (flags & (MM_DOC_UPDATE_VIEWS | MM_DOC_INVALIDATE_VIEWS)))
+        status = s->invalidate_all(s->context);
+    return status;
+}
+
 int mm_text_document_notify_edit(int raw, MMI32 at, MMI32 inserted, MMI32 deleted, MMU32 flags,
                                  const MMTextDocumentViewServices *s)
 {

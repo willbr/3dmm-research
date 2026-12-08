@@ -440,17 +440,34 @@ void TextDocumentBase::InvalAllDdg(long cp, long ccpIns, long ccpDel, ulong grfd
 ***************************************************************************/
 void TextDocumentBase::SetAcrBack(AbstractColor acr, ulong grfdoc)
 {
+    _WithBackground(acr, grfdoc, mm_text_document_set_background);
+}
+
+int TextDocumentBase::_WithBackground(AbstractColor acr, ulong flags, MMTextDocumentBackgroundApply apply)
+{
     AssertThis(0);
     AssertPo(&acr, 0);
     Assert(acr != kacrInvert, "can't use invert as a background color");
 
-    if (_acrBack != acr)
-    {
-        _acrBack = acr;
-        SetDirty();
-        if (grfdoc & (fdocUpdate | fdocInval))
-            InvalAllDdg(0, 0, 0, fdocInval);
-    }
+    TextViewEditHost host(this, kclsTextDocumentGraphicsObject);
+    const MMTextDocumentBackgroundServices services{
+        &host,
+        [](void *context, MMU32 color) {
+            auto document = static_cast<PTextDocumentBase>(static_cast<TextViewEditHost *>(context)->document);
+            document->_acrBack.SetFromLw(static_cast<long>(color));
+        },
+        TextViewEditHost::MarkDirty,
+        [](void *context) {
+            auto &host = *static_cast<TextViewEditHost *>(context);
+            return host.Guard([&] {
+                static_cast<PTextDocumentBase>(host.document)->InvalAllDdg(0, 0, 0, fdocInval);
+                return 1;
+            });
+        }};
+    const int status = apply(static_cast<MMU32>(_acrBack.LwGet()), static_cast<MMU32>(acr.LwGet()),
+                             static_cast<MMU32>(flags), &services);
+    host.Rethrow();
+    return status;
 }
 
 /***************************************************************************

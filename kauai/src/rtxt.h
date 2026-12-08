@@ -19,6 +19,7 @@
 #include "mm/rich_text_cache.h"
 #include "mm/text_access.h"
 #include "mm/text_copy.h"
+#include "mm/text_document.h"
 #include "mm/text_format.h"
 #include "mm/text_selection.h"
 #include "mm/text_store.h"
@@ -124,6 +125,7 @@ class TextDocumentBase : public TextDocumentBase_PAR
     virtual achar _ChFetch(long cp);
     virtual void _CacheRange(long cpMin, long cpLim);
     virtual void _InvalCache(long cp, long ccpIns, long ccpDel);
+    int _WithBackground(AbstractColor, ulong flags, MMTextDocumentBackgroundApply);
 
   public:
     virtual void InvalAllDdg(long cp, long ccpIns, long ccpDel, ulong grfdoc = fdocUpdate);

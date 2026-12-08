@@ -37,6 +37,23 @@ extern "C"
         unsigned unit;
         int system, big;
     } MMTextDocumentConfig;
+    typedef struct MMTextFontDefaults
+    {
+        MMI32 font, height;
+    } MMTextFontDefaults;
+    typedef struct MMTextDocumentBackgroundServices
+    {
+        void *context;
+        void (*store)(void *, MMU32 color);
+        int (*mark_dirty)(void *);
+        int (*invalidate_all)(void *);
+    } MMTextDocumentBackgroundServices;
+    typedef int (*MMTextDocumentBackgroundApply)(MMU32 previous, MMU32 color, MMU32 flags,
+                                                 const MMTextDocumentBackgroundServices *);
+    /* An unchanged color has no effects. Publish a changed color before
+     * marking dirty and requesting full invalidation for update/invalidate. */
+    int mm_text_document_set_background(MMU32 previous, MMU32 color, MMU32 flags,
+                                         const MMTextDocumentBackgroundServices *);
     typedef struct MMTextDocumentObjects
     {
         void *context;

@@ -44,6 +44,14 @@ static MMTextBoxState *box_state(void *v, void *p) { (void)v; return &((TestBox 
 static MMTextBoxRuntime *box_runtime(void *v, void *p) { (void)v; return &((TestBox *)p)->runtime; }
 static MMTextBoxUndo *box_undo(void *v, void *p) { (void)v; return &((TestBox *)p)->undo; }
 enum { BOX_TEST_ALLOCATE_CLIPBOARD = -8, BOX_TEST_SNAPSHOT_SOURCE = -9, BOX_TEST_SNAPSHOT_COPY = -10 };
+enum
+{
+    BOX_TEST_READ_FONT_DEFAULTS = -14,
+    BOX_TEST_WRITE_FONT_DEFAULTS = -15,
+    BOX_TEST_INITIAL_WIDTH = -16,
+    BOX_TEST_READ_BACKGROUND = -17,
+    BOX_TEST_APPLY_BACKGROUND = -18
+};
 static int box_step(BoxTestHost *h, int op)
 {
     BoxTestEvent *e = &h->events[h->calls++];
@@ -115,6 +123,66 @@ static int box_with_snapshot_copy(void *context, void *text, const MMTextCopySna
     box->count = snapshot->characters;
     return 1;
 }
+static int box_read_font_defaults(void *context, void *text, MMTextFontDefaults *defaults)
+{
+    TestBox *box = text;
+    int status = box_step(context, BOX_TEST_READ_FONT_DEFAULTS);
+    if (status <= 0)
+        return status;
+    defaults->font = box->font;
+    defaults->height = box->height;
+    return 1;
+}
+static int box_write_font_defaults(void *context, void *text, const MMTextFontDefaults *defaults)
+{
+    TestBox *box = text;
+    int status = box_step(context, BOX_TEST_WRITE_FONT_DEFAULTS);
+    if (status <= 0)
+        return status;
+    box->font = defaults->font;
+    box->height = defaults->height;
+    return 1;
+}
+static int box_initial_width(void *context, void *text, MMI32 width)
+{
+    int status = box_step(context, BOX_TEST_INITIAL_WIDTH);
+    if (status > 0)
+        ((TestBox *)text)->width = width;
+    return status;
+}
+static int box_read_background(void *context, void *text, MMU32 *color)
+{
+    int status = box_step(context, BOX_TEST_READ_BACKGROUND);
+    if (status > 0)
+        *color = ((TestBox *)text)->background;
+    return status;
+}
+static void box_store_background(void *text, MMU32 color)
+{
+    ((TestBox *)text)->background = color;
+}
+static int box_background_effect(void *context)
+{
+    (void)context;
+    return 1;
+}
+static int box_with_background(void *context, void *text, MMU32 color, MMU32 flags,
+                               MMTextDocumentBackgroundApply apply)
+{
+    BoxTestHost *h = context;
+    MMTextDocumentBackgroundServices services;
+    int status = box_step(h, BOX_TEST_APPLY_BACKGROUND);
+    if (status <= 0)
+        return status;
+    if (apply != mm_text_document_set_background)
+        return -74;
+    h->flags = flags;
+    services.context = text;
+    services.store = box_store_background;
+    services.mark_dirty = box_background_effect;
+    services.invalidate_all = box_background_effect;
+    return apply(((TestBox *)text)->background, color, flags, &services);
+}
 static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditRequest *q)
 {
     BoxTestHost *h = context;
@@ -137,11 +205,6 @@ static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditReque
             mm_text_box_clipboard_dispose(&b->clipboard);
         break;
     case MM_BOX_RETAIN: ++((TestBox *)q->object)->refs; break;
-    case MM_BOX_DEFAULTS: b = (TestBox *)q->object; q->value = b->font; q->second = b->height; break;
-    case MM_BOX_SET_DEFAULTS: b = (TestBox *)q->object; b->font = q->value; b->height = q->second; break;
-    case MM_BOX_SET_WIDTH: ((TestBox *)q->object)->width = q->value; break;
-    case MM_BOX_BACKGROUND: q->word = ((TestBox *)q->object)->background; break;
-    case MM_BOX_SET_BACKGROUND: ((TestBox *)q->object)->background = q->word; h->flags = q->flags; break;
     case MM_BOX_UNDO_MAXIMUM: q->value = 1; break;
     case MM_BOX_SET_UNDO_LIMIT: ((TestBox *)q->object)->undoLimit = q->value; break;
     case MM_BOX_PUBLISH: h->published = q->object; break;
@@ -217,6 +280,11 @@ static MMTextBoxEditServices box_setup(BoxTestHost *h)
     p.undo = box_undo; p.allocate_clipboard = box_allocate_clipboard;
     p.with_snapshot_source = box_with_snapshot_source;
     p.with_snapshot_copy = box_with_snapshot_copy;
+    p.read_font_defaults = box_read_font_defaults;
+    p.write_font_defaults = box_write_font_defaults;
+    p.set_initial_width = box_initial_width;
+    p.read_background = box_read_background;
+    p.with_background = box_with_background;
     p.black = 0x01000000; p.clear = 0xffffffffU; p.update = 8;
     return p;
 }

@@ -819,6 +819,7 @@ typedef struct EditNotice
 {
     EditView views[4], *list[4];
     MMI32 count;
+    MMU32 background;
     int dirty, used, fail_at, fail_status, change_list;
     char trace[20];
 } EditNotice;
@@ -944,6 +945,61 @@ static void edit_notifications(void)
     CHECK(mm_text_document_notify_edit(1, 12, 3, 8, 0, &services) == 1);
     CHECK(probe.dirty && !strcmp(probe.trace, "dg"));
 }
+
+static void notice_background(void *context, MMU32 color)
+{
+    EditNotice *probe = context;
+    notice_step(probe, 's');
+    probe->background = color;
+}
+
+static int notice_background_invalidate(void *context)
+{
+    EditNotice *probe = context;
+    CHECK(probe->dirty);
+    return notice_step(probe, 'i');
+}
+
+static void background_edits(void)
+{
+    static const struct
+    {
+        MMU32 flags;
+        const char *trace;
+    } cases[] = {
+        {0, "sd"},
+        {MM_DOC_FORCE, "sd"},
+        {MM_DOC_UPDATE_VIEWS, "sdi"},
+        {MM_DOC_INVALIDATE_VIEWS, "sdi"},
+        {MM_DOC_UPDATE_VIEWS | MM_DOC_INVALIDATE_VIEWS, "sdi"}
+    };
+    EditNotice probe;
+    MMTextDocumentBackgroundServices services;
+    unsigned i;
+    int step;
+    services.context = &probe;
+    services.store = notice_background;
+    services.mark_dirty = notice_dirty;
+    services.invalidate_all = notice_background_invalidate;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        setup_notice(&probe);
+        probe.background = 0x01000000UL;
+        CHECK(mm_text_document_set_background(probe.background, probe.background, cases[i].flags, &services) == 1);
+        CHECK(!probe.used && !probe.dirty);
+        CHECK(mm_text_document_set_background(probe.background, 0xffffffffUL, cases[i].flags, &services) == 1);
+        CHECK(probe.background == 0xffffffffUL && probe.dirty && !strcmp(probe.trace, cases[i].trace));
+    }
+    for (step = 2; step <= 3; ++step)
+    {
+        setup_notice(&probe);
+        probe.fail_at = step;
+        probe.fail_status = -2;
+        CHECK(mm_text_document_set_background(0, 0x01000000UL, MM_DOC_UPDATE_VIEWS, &services) == -2);
+        CHECK(probe.background == 0x01000000UL && probe.used == step && !strncmp(probe.trace, "sdi", step));
+        CHECK(probe.dirty == (step > 2));
+    }
+}
 int main(void)
 {
     saves();
@@ -953,6 +1009,7 @@ int main(void)
     rich_init();
     factories();
     edit_notifications();
+    background_edits();
     puts("Text documents: file transactions, BOM/sentinel rules, partial owners, translated views, factories and "
          "exhaustive failures passed.");
     return 0;

@@ -3,6 +3,7 @@
 #define MM_ENGINE_TEXT_BOX_EDIT_H
 #include "text_box_runtime.h"
 #include "text_copy.h"
+#include "text_document.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -42,8 +43,7 @@ typedef struct MMTextBoxRevisionMetadata
 typedef enum MMTextBoxEditOperation
 {
     MM_BOX_ALLOCATE, MM_BOX_INITIALIZE, MM_BOX_RELEASE, MM_BOX_RETAIN,
-    MM_BOX_INPUT_BOUNDS, MM_BOX_DEFAULTS, MM_BOX_SET_DEFAULTS, MM_BOX_SET_WIDTH,
-    MM_BOX_BACKGROUND, MM_BOX_SET_BACKGROUND, MM_BOX_UNDO_MAXIMUM, MM_BOX_SET_UNDO_LIMIT,
+    MM_BOX_INPUT_BOUNDS, MM_BOX_UNDO_MAXIMUM, MM_BOX_SET_UNDO_LIMIT,
     MM_BOX_PUBLISH, MM_BOX_DIAGNOSTIC,
     MM_BOX_SUSPEND_UNDO, MM_BOX_RESUME_UNDO, MM_BOX_CHARACTERS, MM_BOX_REPLACE,
     MM_BOX_SET_TYPE, MM_BOX_ALLOCATE_UNDO, MM_BOX_ADD_UNDO, MM_BOX_PARENT_ADD_UNDO,
@@ -60,7 +60,7 @@ typedef struct MMTextBoxEditRequest
 {
     void *object, *other;
     MMI32 value, second;
-    MMU32 word, flags;
+    MMU32 word;
     MMTextBoxBounds bounds;
     MMTextCharacter character, difference;
 } MMTextBoxEditRequest;
@@ -87,9 +87,7 @@ typedef struct MMTextBoxEditServices
      * - document/view/undo operations receive object; ADD_UNDO receives the
      *   record in object and text in other; REPLACE receives destination/source
      *   in object/other and source/destination counts in value/second;
-     * - INPUT_BOUNDS returns presence in value and bounds; DEFAULTS and
-     *   SET_DEFAULTS use value/second for font/height; BACKGROUND uses word;
-     *   SET_BACKGROUND also receives flags; SET_WIDTH/UNDO_LIMIT use value;
+     * - INPUT_BOUNDS returns presence in value and bounds; UNDO_LIMIT uses value;
      * - SCENE_BOX receives index in value, text in other for document calls;
      *   VIEW/ACTIVE_VIEW return object; CHECK_TEXT_VIEW receives value=1 for
      *   a text-box view, 0 for a generic text view, then returns a boolean;
@@ -115,6 +113,11 @@ typedef struct MMTextBoxEditServices
      * copies the name and layout into the detached document synchronously. */
     int (*read_revision_metadata)(void *, void *text, MMTextBoxRevisionMetadata *);
     int (*apply_revision_metadata)(void *, void *text, const MMTextBoxRevisionMetadata *);
+    int (*read_font_defaults)(void *, void *text, MMTextFontDefaults *);
+    int (*write_font_defaults)(void *, void *text, const MMTextFontDefaults *);
+    int (*set_initial_width)(void *, void *text, MMI32 width);
+    int (*read_background)(void *, void *text, MMU32 *);
+    int (*with_background)(void *, void *text, MMU32 color, MMU32 flags, MMTextDocumentBackgroundApply);
     MMU32 black, clear, update;
     /* Borrow the scene of a caption, or the current scene for undo when text is null. */
     const struct MMSceneOwner *(*scene_owner)(void *, void *text);
@@ -169,6 +172,7 @@ int mm_text_box_show_edit(void *text, const MMTextBoxEditServices *);
 int mm_text_box_hide_edit(void *text, const MMTextBoxEditServices *);
 /* Apply changes without registering a second undo record. */
 int mm_text_box_set_type_for_edit(void *text, int story, const MMTextBoxEditServices *);
+int mm_text_box_set_background_for_edit(void *text, MMU32 color, MMU32 flags, const MMTextBoxEditServices *);
 int mm_text_box_set_bounds_for_edit(void *text, const MMTextBoxBounds *, const MMTextBoxEditServices *);
 int mm_text_box_show_for_edit(void *text, const MMTextBoxEditServices *);
 int mm_text_box_hide_for_edit(void *text, const MMTextBoxEditServices *);

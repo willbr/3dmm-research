@@ -111,8 +111,9 @@ int mm_text_box_undo_replay(MMTextBoxUndo *u, int undo, const MMTextBoxEditServi
         q.object = u->edit; q.other = text; q.value = undo != 0;
         return CALL(MM_BOX_REPLAY_EDIT);
     default:
-        TRY(CALL(MM_BOX_BACKGROUND)); color = q.word;
-        q.word = u->color; q.flags = p->update; TRY(CALL(MM_BOX_SET_BACKGROUND)); u->color = color;
+        TRY(p->read_background(p->context, text, &color));
+        TRY(mm_text_box_set_background_for_edit(text, u->color, p->update, p));
+        u->color = color;
         break;
     }
     TRY(mm_text_box_select_for_edit(text, p)); TRY(CALL(MM_BOX_FLUSH)); return 1;
