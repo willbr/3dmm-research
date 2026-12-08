@@ -84,7 +84,7 @@ static MMPrivateArchive *snapshot_file_open(SnapshotFile *file)
 {
     static const MMBlockFileServices blocks = {NULL, snapshot_block_retain, snapshot_block_release,
                                                snapshot_extra, snapshot_block_read, snapshot_block_write,
-                                               snapshot_size, snapshot_resize, NULL, NULL, NULL, NULL, NULL, NULL};
+                                               snapshot_size, snapshot_resize, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
     const MMChunkOwnerFileIO io = {0};
     const MMPrivateArchiveProfile profile = {1, 0, 0, 0, 0, NULL, snapshot_convert};
     assert(!file->refs);

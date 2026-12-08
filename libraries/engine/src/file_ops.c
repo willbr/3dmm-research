@@ -373,6 +373,12 @@ static void flush_block_file(void *context, void *file)
         mm_registered_file_flush(registered);
 }
 
+static void defer_block_file_cleanup(void *context, MMFileCleanup *cleanup)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    mm_file_registry_defer_cleanup(binding->ops->registry, cleanup);
+}
+
 MMBlockFileServices mm_registered_block_files(MMRegisteredBlockFiles *binding)
 {
     static const MMBlockFileNames names = {block_file_matches, create_block_file_near,
@@ -382,7 +388,8 @@ MMBlockFileServices mm_registered_block_files(MMRegisteredBlockFiles *binding)
     MMBlockFileServices services = {NULL, retain_block_file, release_block_file, create_block_file,
                                     read_block_file, write_block_file, size_block_file, resize_block_file,
                                     get_block_file_flags, set_block_file_flags,
-                                    block_file_error, lower_block_file_error, &names, flush_block_file};
+                                    block_file_error, lower_block_file_error, &names, flush_block_file,
+                                    defer_block_file_cleanup};
     services.context = binding;
     if (!binding->create_temp)
         services.create_temp = NULL;

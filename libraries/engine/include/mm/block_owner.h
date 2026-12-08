@@ -28,6 +28,12 @@ extern "C"
         void *(*acquire)(void *, void *path);
         void (*copy_name)(void *, void *file, void *output);
     } MMBlockFileNames;
+    typedef struct MMFileCleanup
+    {
+        struct MMFileCleanup *next;
+        void *context;
+        int (*finish)(void *, int final);
+    } MMFileCleanup;
     /* create_temp returns one owned reference to an empty file. File callbacks are
      * positional; writing can extend the file. Service/context lifetimes are borrowed.
      * Physical size, resize and file flags are optional for fixed extents.
@@ -50,6 +56,7 @@ extern "C"
         void (*lower_error)(void *, void *file, MMI32 level);
         const MMBlockFileNames *names;
         void (*flush)(void *, void *file);
+        void (*defer_cleanup)(void *, MMFileCleanup *);
     } MMBlockFileServices;
     /* File lengths must fit the signed 32-bit offset range. Size preserves
      * the caller's output on failure. */
@@ -71,6 +78,11 @@ extern "C"
     int mm_block_file_temp_name(const MMBlockFileServices *, void *basis, void *scratch);
     void mm_block_file_copy_name(const MMBlockFileServices *, void *file, void *output);
     void mm_block_file_flush(const MMBlockFileServices *, void *file);
+    /* Transfer the cleanup record. The provider may try immediately and retry
+     * after files close. A successful finish consumes the record. A final call
+     * always consumes it, even if cleanup fails. Without deferral, finish is
+     * called once with final set. Finish may run with the registry locked. */
+    void mm_block_file_defer_cleanup(const MMBlockFileServices *, MMFileCleanup *);
     /* Borrow the provider and extent for synchronous byte I/O. Keep the view
      * unchanged while using a bound stream. Offsets are relative to the
      * extent. A writer may extend the underlying file. */

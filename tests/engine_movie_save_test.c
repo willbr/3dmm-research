@@ -216,8 +216,9 @@ static void *unique(void *p, void *path)
     (void)path;
     return succeeds(t, UNIQUE) ? &t->unique : 0;
 }
-static int stage_path(void *p, void *destination, MMMovieSavePath *out)
+static int stage_path(void *p, const MMBlockFileServices *files, void *destination, MMMovieSavePath *out)
 {
+    assert(files == &((Test *)p)->archive_files);
     out->name = destination ? unique(p, destination) : temporary(p);
     return out->name != NULL;
 }
@@ -225,9 +226,9 @@ static void release_stage(void *p)
 {
     ++((Test *)p)->stageReleases;
 }
-static int owned_stage_path(void *p, void *destination, MMMovieSavePath *out)
+static int owned_stage_path(void *p, const MMBlockFileServices *files, void *destination, MMMovieSavePath *out)
 {
-    if (!stage_path(p, destination, out))
+    if (!stage_path(p, files, destination, out))
         return 0;
     out->owner = p;
     out->release = release_stage;
@@ -1350,11 +1351,11 @@ static int autosaving(void)
     CHECK(!mm_movie_autosave(0, 0, &t.s) && !t.begins);
     return 0;
 }
-static int stage_after_publication(void *p, void *destination, MMMovieSavePath *out)
+static int stage_after_publication(void *p, const MMBlockFileServices *files, void *destination, MMMovieSavePath *out)
 {
     Test *t = p;
     assert(t->published == t->data.resources);
-    return stage_path(p, destination, out);
+    return stage_path(p, files, destination, out);
 }
 static int ownership(void)
 {
@@ -1399,6 +1400,7 @@ static int ownership(void)
     set_temp(t.archiveOwner.files.main_file, 0);
     t.changeSavedRoot = 1;
     t.savedRootNumber = 99;
+    t.s.files = NULL; /* The working archive supplies the stage's provider. */
     CHECK(mm_movie_save_temporary(&t.s) && is_temp(t.archiveOwner.files.main_file) && t.data.movieNumber == 99);
     init(&t);
     set_temp(t.archiveOwner.files.main_file, 0);

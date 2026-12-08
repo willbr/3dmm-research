@@ -26,12 +26,6 @@ typedef struct MMRegisteredFile {
     MMFileOwnerHost (*file_host)(void *);
 } MMRegisteredFile;
 
-typedef struct MMFileCleanup {
-    struct MMFileCleanup *next;
-    void *context;
-    int (*finish)(void *, int final);
-} MMFileCleanup;
-
 typedef struct MMFileRegistry {
     MMLinkedListNode *head;
     MMFileCleanup *cleanup;

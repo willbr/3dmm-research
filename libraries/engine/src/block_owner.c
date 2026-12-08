@@ -79,6 +79,14 @@ void mm_block_file_flush(const MMBlockFileServices *files, void *file)
         files->flush(files->context, file);
 }
 
+void mm_block_file_defer_cleanup(const MMBlockFileServices *files, MMFileCleanup *cleanup)
+{
+    if (files && files->defer_cleanup)
+        files->defer_cleanup(files->context, cleanup);
+    else
+        cleanup->finish(cleanup->context, 1);
+}
+
 static int file_view_valid(const MMBlockFileView *view)
 {
     return view && view->files && view->extent.file &&

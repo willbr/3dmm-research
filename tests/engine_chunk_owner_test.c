@@ -469,7 +469,7 @@ static int file_set_flags(void *context, void *file, MMU32 flags, MMU32 mask)
 static MMBlockFileServices storage_blocks(StorageHost *host)
 {
     MMBlockFileServices blocks = {NULL, retain_block, release_block, create_extra, read_block, write_block,
-                                  file_size, resize_file, file_get_flags, file_set_flags, NULL, NULL, NULL, NULL};
+                                  file_size, resize_file, file_get_flags, file_set_flags, NULL, NULL, NULL, NULL, NULL};
     blocks.context = host;
     return blocks;
 }

@@ -1,5 +1,6 @@
 #include "kauai_core.h"
 #include "handle_services.h"
+#include "mm/native_stage.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -187,6 +188,40 @@ static void RegisteredBlockIO()
     Check(name.TExists() == tNo && !FileObject::PfilFromFni(&name));
 }
 
+static void StageCleanup()
+{
+    const auto *files = KauaiBlockFileServices();
+    MMNativePathChar path[kcchMaxStn + 1];
+    int status;
+    auto *stage = mm_native_stage_open_movie(files, nullptr, path, kcchMaxStn + 1, &status);
+    Check(stage && status == MM_NATIVE_STAGE_OK);
+    String text;
+    text.SetSz(path);
+    Filename first, second;
+    Check(first.FBuildFromPath(&text, vftgTemp));
+    auto *opened = mm_block_file_open(files, &first, MM_FILE_DENY_WRITE | MM_FILE_TEMP, 1);
+    Check(opened);
+    second = first;
+    Check(second.FGetUnique(vftgTemp));
+    auto *other = mm_block_file_open(files, &second, MM_FILE_DENY_WRITE | MM_FILE_TEMP, 1);
+    auto *held = mm_block_file_acquire(files, &second);
+    Check(other && other == held);
+
+    const auto length = CchSz(path);
+    Check(length > 2 && path[length - 1] == 'm' && mm_native_is_separator(path[length - 2]));
+    path[length - 2] = 0;
+    MMNativePathInfo info;
+    mm_native_stage_release(stage);
+    Check(mm_native_path_info(path, &info) == MM_NATIVE_FOUND && info.directory);
+    files->release(files->context, opened);
+    Check(first.TExists() == tNo && second.TExists() == tYes);
+    Check(mm_native_path_info(path, &info) == MM_NATIVE_FOUND && info.directory);
+    files->release(files->context, other);
+    Check(mm_native_path_info(path, &info) == MM_NATIVE_FOUND && info.directory);
+    files->release(files->context, held);
+    Check(mm_native_path_info(path, &info) == MM_NATIVE_MISSING && !FileObject::PfilFirst());
+}
+
 int main()
 {
     const auto snapshot = std::getenv("MM_FILE_OPS_SNAPSHOT");
@@ -238,6 +273,7 @@ int main()
 #endif
     RegisteredFileIO();
     RegisteredBlockIO();
+    StageCleanup();
     observe = false; Word(errors.Cerc()); for (LegacyLong i = 0; i < errors.Cerc(); ++i) Word(errors.ErcGet(i));
     vpers = previous; if (trace) Check(!std::fclose(trace));
     std::printf("File operations runtime fingerprint: %08X\n", hash);

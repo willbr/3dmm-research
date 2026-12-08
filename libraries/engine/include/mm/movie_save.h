@@ -79,8 +79,9 @@ extern "C"
         int retry_enabled;
         /* A null destination uses the temporary volume. A retry stages
          * beside the destination. The name is borrowed during the call's
-         * save transaction and an optional owner is transferred to C89. */
-        int (*stage_path)(void *, void *destination, MMMovieSavePath *);
+         * save transaction and an optional owner is transferred to C89.
+         * The file provider is the one used to open the staged archive. */
+        int (*stage_path)(void *, const MMBlockFileServices *, void *destination, MMMovieSavePath *);
         /* When present, create through the named cache instead of create_resources. */
         const struct MMNamedArchiveCacheServices *working_cache;
         void *(*create_resources)(void *, void *path);

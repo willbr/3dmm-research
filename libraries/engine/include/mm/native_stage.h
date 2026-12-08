@@ -8,7 +8,7 @@ extern "C" {
 #endif
 
 typedef struct MMNativeStage MMNativeStage;
-struct MMFileRegistry;
+struct MMBlockFileServices;
 enum { MM_NATIVE_STAGE_OK, MM_NATIVE_STAGE_MEMORY, MM_NATIVE_STAGE_FAILED };
 
 /* Reserve a private directory under the UTF-8 parent. An optional flat
@@ -22,14 +22,16 @@ size_t mm_native_stage_parent_bytes(const char *destination);
  * native temporary directory when destination is null. The input and candidate
  * use legacy filename lengths. On success output receives the terminated
  * candidate in native path units. Failure leaves output unchanged and
- * releases any reservation made before the candidate could be returned. */
-MMNativeStage *mm_native_stage_open_movie(const MMNativePathChar *destination, MMNativePathChar *output,
-                                         size_t capacity, int *status);
+ * releases any reservation made before the candidate could be returned.
+ * A supplied file provider must outlive the stage. On close it can defer
+ * directory cleanup until its registered files close. */
+MMNativeStage *mm_native_stage_open_movie(const struct MMBlockFileServices *, const MMNativePathChar *destination,
+                                         MMNativePathChar *output, size_t capacity, int *status);
 const char *mm_native_stage_directory(const MMNativeStage *);
 const char *mm_native_stage_path(const MMNativeStage *);
 void mm_native_stage_close(MMNativeStage *);
-/* Release through the registry if registered files keep the directory busy. */
-void mm_native_stage_close_registered(MMNativeStage *, struct MMFileRegistry *);
+/* Owner callback for APIs that carry an opaque stage. */
+void mm_native_stage_release(void *);
 
 #ifdef __cplusplus
 }

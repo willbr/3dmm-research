@@ -41238,3 +41238,40 @@ captures, and eight SDL frame, presentation and sound event sequences
 matched the preceding build. All 144 retail verdicts matched, including
 45 differences and 40 inconclusive comparisons. Evidence is in
 `tmp/c89-native-save-stage`.
+
+## C89 save stage cleanup (8 December 2026)
+
+Studio now binds each save stage to the file provider that owns its
+working archive. The registered provider attempts cleanup at release
+and retries when files close. The runtime test holds two registered
+files with two references to one of them and checks that the stage
+disappears after the last reference. Native stages without a provider
+still clean up directly.
+
+All 53 focused x64 checks, 41 x86 checks, 31 C89 syntax checks and 21
+standalone x86 tests passed. The five changed C sources passed strict
+C89 compilation for Windows x86 and x64 in both path profiles and for
+Linux x64. Studio and Marcus rebuilt, and Marcus was relaunched.
+
+Studio reproduced ordinary and read-only saves, the recovered locked
+save and six VMMs byte for byte. The malformed VMM test restored the
+previous mounts, actor state and viewport. Retail reopened Save As,
+Save and the recovered output with matching actor state in suite
+`20261208T182212Z-4adbd196`.
+
+The native round trip matched the movie bytes and all 18 runtime
+fingerprints and released its private workspaces. Marcus reproduced
+the caption, clipboard, ordinary VMM and eight sound-edit saves.
+The x86 and x64 dummy recordings matched the reference with 939 silent
+PCM samples each. Sampled storyboard and sound-edit VMM frames
+matched. Three Studio sound-browser saves, nine viewport captures and
+six sampled Studio VMM frames matched.
+
+Suite `20261208T182433Z-a9a8dd1d` completed 48 runs. It reused 16
+retail captures and 21 host captures from the first attempt, then
+captured the remaining 11 host runs after lowering the free-space
+threshold. All 251 seek images per player, eight Marcus frame and
+presentation sequences, two audible PCM captures, and eight SDL
+frame, presentation and sound event sequences matched the preceding
+build. All 144 retail verdicts matched, including 45 differences and
+40 inconclusive comparisons. Evidence is in `tmp/c89-save-stage-cleanup`.

@@ -250,7 +250,7 @@ const MMBlockFileServices *mm_native_archive_file_blocks(void)
 {
     static const MMBlockFileServices blocks = {NULL, retain, release_block, create_temporary, read_block, write_block,
                                                size_block, resize_block, get_file_flags, NULL,
-                                               NULL, NULL, NULL, NULL};
+                                               NULL, NULL, NULL, NULL, NULL};
     return &blocks;
 }
 

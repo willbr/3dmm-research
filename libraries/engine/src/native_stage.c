@@ -1,6 +1,6 @@
 /* Licensed under the MIT License. */
 #include "mm/native_stage.h"
-#include "mm/file_ops.h"
+#include "mm/block_owner.h"
 #include "mm/native_text.h"
 #include "mm/string_wire.h"
 #include <stdio.h>
@@ -11,6 +11,7 @@
 struct MMNativeStage
 {
     char *directory, *path;
+    const MMBlockFileServices *files;
     MMFileCleanup cleanup;
 };
 
@@ -51,6 +52,7 @@ static MMNativeStage *open_stage(const char *parent, size_t parent_bytes, int ad
         return NULL;
     stage->directory = (char *)(stage + 1);
     stage->path = leaf ? stage->directory + capacity : NULL;
+    stage->files = NULL;
     memcpy(stage->directory, parent, parent_bytes);
     base = parent_bytes;
     if (add_separator)
@@ -159,8 +161,8 @@ static int stage_path_to_native(const char *path, MMNativePathChar *output, size
     return 1;
 }
 
-MMNativeStage *mm_native_stage_open_movie(const MMNativePathChar *destination, MMNativePathChar *output,
-                                         size_t capacity, int *status)
+MMNativeStage *mm_native_stage_open_movie(const MMBlockFileServices *files, const MMNativePathChar *destination,
+                                         MMNativePathChar *output, size_t capacity, int *status)
 {
     MMNativePathChar temporary[MM_STRING_MAX + 1];
     char path[3 * MM_STRING_MAX + 1];
@@ -177,6 +179,8 @@ MMNativeStage *mm_native_stage_open_movie(const MMNativePathChar *destination, M
         *status = MM_NATIVE_STAGE_FAILED;
         return NULL;
     }
+    if (stage)
+        stage->files = files;
     return stage;
 }
 
@@ -194,13 +198,14 @@ static int remove_stage(void *context, int final)
 
 void mm_native_stage_close(MMNativeStage *stage)
 {
-    if (stage)
-        remove_stage(stage, 1);
-}
-
-void mm_native_stage_close_registered(MMNativeStage *stage, MMFileRegistry *registry)
-{
+    if (!stage)
+        return;
     stage->cleanup.context = stage;
     stage->cleanup.finish = remove_stage;
-    mm_file_registry_defer_cleanup(registry, &stage->cleanup);
+    mm_block_file_defer_cleanup(stage->files, &stage->cleanup);
+}
+
+void mm_native_stage_release(void *stage)
+{
+    mm_native_stage_close(stage);
 }

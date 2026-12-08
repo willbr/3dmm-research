@@ -24,6 +24,11 @@ typedef struct MMMovieSaveStage
     MMMovieSavePath path;
 } MMMovieSaveStage;
 
+static MMChunkOwnerStorage *archive_storage(void *resources, const MMMovieSaveServices *s)
+{
+    return s->archive_storage ? s->archive_storage(resources) : mm_resource_cache_reader(resources)->storage;
+}
+
 static void discard_stage(MMMovieSaveStage *stage)
 {
     if (stage->path.release)
@@ -34,9 +39,14 @@ static void discard_stage(MMMovieSaveStage *stage)
 static MMMovieSaveStage *reserve_stage(const MMMovieSaveServices *s, void *destination)
 {
     MMMovieSaveStage *stage = calloc(1, sizeof(*stage));
+    const MMBlockFileServices *files = s->files;
     if (!stage)
         return NULL;
-    if (!s->stage_path(s->context, destination, &stage->path))
+    if (s->data->resources)
+        files = archive_storage(s->data->resources, s)->block_files;
+    else if (s->working_cache && s->working_cache->archives)
+        files = s->working_cache->archives->blocks;
+    if (!s->stage_path(s->context, files, destination, &stage->path))
     {
         discard_stage(stage);
         return NULL;
@@ -176,11 +186,6 @@ finish:
 }
 
 #undef VIEW_SAVE
-
-static MMChunkOwnerStorage *archive_storage(void *resources, const MMMovieSaveServices *s)
-{
-    return s->archive_storage ? s->archive_storage(resources) : mm_resource_cache_reader(resources)->storage;
-}
 
 static MMArchiveWriter movie_writer(void *resources, const MMMovieSaveServices *s)
 {

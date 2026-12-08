@@ -146,7 +146,7 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
 #ifdef BUG1848
     s.retry_enabled = 1;
 #endif
-    s.stage_path = [](void *p, void *path, MMMovieSavePath *out) -> int {
+    s.stage_path = [](void *p, const MMBlockFileServices *files, void *path, MMMovieSavePath *out) -> int {
         auto &host = *static_cast<SaveHost *>(p);
         const auto destination = static_cast<PFilename>(path);
         auto &name = destination ? host.unique : host.temporary;
@@ -158,7 +158,7 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
             MMNativePathChar native[kcchMaxStn + 1];
             int status;
             std::unique_ptr<MMNativeStage, decltype(&mm_native_stage_close)> stage(
-                mm_native_stage_open_movie(destination ? text.Psz() : nullptr, native, kcchMaxStn + 1, &status),
+                mm_native_stage_open_movie(files, destination ? text.Psz() : nullptr, native, kcchMaxStn + 1, &status),
                 mm_native_stage_close);
             if (!stage)
             {
@@ -168,10 +168,7 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
             text.SetSz(native);
             if (!name.FBuildFromPath(&text, destination ? destination->Ftg() : vftgTemp))
                 return 0;
-            *out = {&name, stage.release(), [](void *owner) {
-                        mm_native_stage_close_registered(static_cast<MMNativeStage *>(owner),
-                                                         FileObject::CoreFileOps().registry);
-                    }};
+            *out = {&name, stage.release(), mm_native_stage_release};
             return 1;
         }
         catch (...)

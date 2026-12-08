@@ -4613,9 +4613,13 @@ destination's parent for recovery. Studio supplies and consumes native
 paths at the Filename boundary. Marcus publication uses the same
 destination parent rules.
 
-Next, bind save-stage cleanup to the registered file provider so the
-Studio callback no longer has to supply a Kauai registry to the stage
-destructor.
+Save stages now use the file provider that opens the working archive.
+The provider tries cleanup on release and retries after registered files
+close. Native stages without a provider can still close directly.
+
+Next, move named working-file allocation into the C89 native file
+services. Live archive aliases must continue to resolve to the same
+registered file during the Studio cutover.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

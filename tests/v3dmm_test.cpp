@@ -105,9 +105,9 @@ void NativeMovieStageTests(const fs::path &root)
 #endif
     int status;
     MMNativePathChar output[256] = {'X', 0};
-    Check(!mm_native_stage_open_movie(input.c_str(), output, 2, &status) && status == MM_NATIVE_STAGE_FAILED &&
+    Check(!mm_native_stage_open_movie(nullptr, input.c_str(), output, 2, &status) && status == MM_NATIVE_STAGE_FAILED &&
           output[0] == 'X' && output[1] == 0 && fs::is_empty(parent));
-    auto stage = mm_native_stage_open_movie(input.c_str(), output, 256, &status);
+    auto stage = mm_native_stage_open_movie(nullptr, input.c_str(), output, 256, &status);
     Check(stage && status == MM_NATIVE_STAGE_OK);
     const auto candidate = fs::u8path(mm_native_stage_path(stage));
     Check(candidate == nativePath(output) && candidate.filename() == "m" && !fs::exists(candidate));
@@ -117,7 +117,7 @@ void NativeMovieStageTests(const fs::path &root)
 
     MMNativePathChar temporary[256];
     Check(mm_native_temp_path(temporary, 256) != 0);
-    stage = mm_native_stage_open_movie(nullptr, output, 256, &status);
+    stage = mm_native_stage_open_movie(nullptr, nullptr, output, 256, &status);
     Check(stage && status == MM_NATIVE_STAGE_OK);
     const auto workspace = nativePath(output).parent_path();
     Check(fs::equivalent(workspace.parent_path(), nativePath(temporary)));
