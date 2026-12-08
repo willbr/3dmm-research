@@ -27,6 +27,40 @@ static int trim_actor(void *actor, int back, const MMSceneChopServices *s)
     return alive;
 }
 
+typedef struct CaptionChop
+{
+    const MMSceneState *scene;
+    int back;
+} CaptionChop;
+
+static int chop_caption(void *context, MMTextBoxState *caption, const MMTextBoxRuntimeServices *runtime)
+{
+    const CaptionChop *chop = (const CaptionChop *)context;
+    int result;
+    if (chop->back)
+    {
+        if (!mm_text_box_visible(caption))
+        {
+            MMTextBoxRequest request = {NULL, MM_TBOX_CHOP_INVISIBLE};
+            result = runtime->call(runtime->context, MM_TBOX_DIAGNOSTIC, &request);
+            if (result < 0)
+                return result;
+        }
+        caption->first = chop->scene->currentFrame;
+        return 1;
+    }
+
+    /* Seeking to the last representable visible frame lets Show extend a
+     * finite caption to the end of the chopped scene. */
+    result = mm_text_box_goto(caption, 2147483646L, runtime);
+    if (result <= 0)
+        return result;
+    result = mm_text_box_show(caption, runtime);
+    if (result < 0)
+        return result;
+    return mm_text_box_goto(caption, chop->scene->currentFrame, runtime);
+}
+
 int mm_scene_chop(int back, const MMSceneChopServices *s)
 {
     MMSceneOwner *owner = s->events.owner;
@@ -78,15 +112,23 @@ int mm_scene_chop(int back, const MMSceneChopServices *s)
         }
         else
         {
-            if (back)
+            if (back ? first < d->currentFrame : last >= d->currentFrame)
             {
-                if (first < d->currentFrame)
+                if (s->with_caption)
+                {
+                    CaptionChop chop;
+                    chop.scene = d;
+                    chop.back = back;
+                    if (s->with_caption(p, chop_caption, &chop) < 0)
+                        return 0;
+                }
+                else if (back)
                     s->start_text(s->context, p, d->currentFrame);
-            }
-            else if (last >= d->currentFrame && s->events.seek(s->events.context, 1, p, 2147483646L))
-            {
-                s->show_text(s->context, p);
-                s->events.seek(s->events.context, 1, p, d->currentFrame);
+                else if (s->events.seek(s->events.context, 1, p, 2147483646L))
+                {
+                    s->show_text(s->context, p);
+                    s->events.seek(s->events.context, 1, p, d->currentFrame);
+                }
             }
             ++i;
         }

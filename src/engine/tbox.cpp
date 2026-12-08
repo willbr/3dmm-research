@@ -1639,6 +1639,15 @@ bool TextBox::FGotoFrame(long nfrm)
     return host.Check(mm_text_box_goto(&_data, nfrm, &services)) > 0;
 }
 
+int TextBox::_WithRuntime(void *object, MMTextBoxRuntimeApply operation, void *context)
+{
+    auto caption = static_cast<PTBOX>(object);
+    AssertPo(caption, 0);
+    TextBoxRuntimeHost host = {caption};
+    const auto runtime = host.Services();
+    return host.Check(operation(context, &caption->_data, &runtime));
+}
+
 /****************************************************
  *
  * Makes a text box visible at a certain frame.

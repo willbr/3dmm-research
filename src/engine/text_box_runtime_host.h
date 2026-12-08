@@ -80,6 +80,7 @@ struct TextBoxRuntimeHost
                 case MM_TBOX_MULTIPLE_VIEWS: Assert(false, "Multiple views on text boxes not allowed"); break;
                 case MM_TBOX_FRAME_OVERFLOW: Assert(false, "Current frame too big"); break;
                 case MM_TBOX_GOTO_FAILED: Assert(false, "Could not goto frame"); break;
+                case MM_TBOX_CHOP_INVISIBLE: Assert(false, "Bad tbox"); break;
                 }
                 break;
             }

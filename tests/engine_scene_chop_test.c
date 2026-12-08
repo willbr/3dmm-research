@@ -127,6 +127,60 @@ static void start_text(void *p, void *o, MMI32 frame)
     ((Obj *)o)->first = frame;
     event((Host *)p, 133);
 }
+typedef struct CaptionFixture
+{
+    Obj object;
+    MMTextBoxState state;
+    int view, seeks, creates, dirty, diagnostics, fail_create, fail_seek;
+} CaptionFixture;
+
+static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *request)
+{
+    CaptionFixture *caption = (CaptionFixture *)p;
+    switch (op)
+    {
+    case MM_TBOX_VIEW_COUNT:
+        if (++caption->seeks == caption->fail_seek)
+            return -2;
+        request->value = caption->view;
+        break;
+    case MM_TBOX_VIEW:
+        CHECK(caption->view);
+        request->object = caption;
+        break;
+    case MM_TBOX_RELEASE_VIEW:
+        CHECK(request->object == caption);
+        caption->view = 0;
+        break;
+    case MM_TBOX_CREATE_VIEW:
+        caption->view = ++caption->creates != caption->fail_create;
+        request->object = caption->view ? caption : NULL;
+        break;
+    case MM_TBOX_PLAYING:
+        request->value = 0;
+        break;
+    case MM_TBOX_DIRTY:
+        CHECK(request->value == 1);
+        ++caption->dirty;
+        break;
+    case MM_TBOX_DIAGNOSTIC:
+        CHECK(request->value == MM_TBOX_CHOP_INVISIBLE);
+        ++caption->diagnostics;
+        break;
+    default:
+        CHECK(0);
+    }
+    return 1;
+}
+
+static int with_caption(void *p, MMTextBoxRuntimeApply operation, void *context)
+{
+    CaptionFixture *caption = (CaptionFixture *)p;
+    MMTextBoxRuntimeServices runtime;
+    runtime.context = caption;
+    runtime.call = caption_call;
+    return operation(context, &caption->state, &runtime);
+}
 static void dirty(void *p)
 {
     event((Host *)p, 142);
@@ -242,6 +296,62 @@ static void append_frame(Host *h, MMI32 frame, int kind, MMI32 count)
     }
     CHECK(mm_scene_track_insert(h->frames, h->frames->rows.count, bytes, data, &row));
 }
+static void test_caption_runtime(void)
+{
+    enum { SHOW_CAPTION, FAIL_VIEW_CREATION, FAIL_SHOW_SEEK, TRIM_CAPTION, TRIM_INVISIBLE_CAPTION };
+    Host h;
+    MMSceneChopServices s;
+    CaptionFixture caption;
+    int scenario;
+
+    for (scenario = SHOW_CAPTION; scenario <= TRIM_INVISIBLE_CAPTION; ++scenario)
+    {
+        s = init(&h);
+        s.with_caption = with_caption;
+        s.show_text = NULL;
+        s.start_text = NULL;
+        s.events.seek = NULL;
+        memset(&caption, 0, sizeof(caption));
+        caption.object.lifetime = 1;
+        caption.object.first = caption.state.first = 2;
+        caption.object.last = 8;
+        caption.state.end = 9;
+        caption.state.current = 5;
+        caption.view = 1;
+        CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, &caption));
+
+        if (scenario == FAIL_VIEW_CREATION)
+            caption.fail_create = 1;
+        else if (scenario == FAIL_SHOW_SEEK)
+            caption.fail_seek = 2;
+        else if (scenario == TRIM_INVISIBLE_CAPTION)
+        {
+            caption.state.current = 1;
+            caption.view = 0;
+        }
+
+        CHECK(mm_scene_chop(scenario >= TRIM_CAPTION, &s) == (scenario != FAIL_SHOW_SEEK));
+        if (scenario < FAIL_SHOW_SEEK)
+        {
+            CHECK(h.owner.data.lastFrame == 5 && caption.state.current == 5);
+            CHECK(caption.state.end == 2147483647L && caption.view && caption.seeks == 3);
+            CHECK(caption.dirty == 1 && caption.creates == (scenario == SHOW_CAPTION ? 1 : 2));
+        }
+        else if (scenario == FAIL_SHOW_SEEK)
+        {
+            CHECK(h.owner.data.lastFrame == 10 && caption.state.current == 2147483646L);
+            CHECK(caption.state.end == 2147483647L && !caption.view && caption.seeks == 2);
+        }
+        else
+        {
+            CHECK(h.owner.data.firstFrame == 5 && caption.state.first == 5 && caption.state.end == 9);
+            CHECK(caption.state.current == (scenario == TRIM_CAPTION ? 5 : 1) && !caption.seeks && !caption.creates);
+            CHECK(caption.diagnostics == (scenario == TRIM_INVISIBLE_CAPTION));
+        }
+        mm_scene_track_dispose(h.frames);
+    }
+}
+
 static void test_core(void)
 {
     Host h;
@@ -833,6 +943,7 @@ static void test_snapshot_copy(void)
 int main(void)
 {
     test_core();
+    test_caption_runtime();
     test_transaction();
     test_snapshot();
     test_scoped_snapshot();

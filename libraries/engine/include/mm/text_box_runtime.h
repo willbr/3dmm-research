@@ -28,7 +28,7 @@ typedef enum MMTextBoxOperation
     MM_TBOX_ACTIVATE, MM_TBOX_ATTACH_MOUSE, MM_TBOX_NEEDS_SCROLL, MM_TBOX_SCROLL,
     MM_TBOX_TEXT_SELECTED, MM_TBOX_DIAGNOSTIC
 } MMTextBoxOperation;
-enum { MM_TBOX_MULTIPLE_VIEWS, MM_TBOX_FRAME_OVERFLOW, MM_TBOX_GOTO_FAILED };
+enum { MM_TBOX_MULTIPLE_VIEWS, MM_TBOX_FRAME_OVERFLOW, MM_TBOX_GOTO_FAILED, MM_TBOX_CHOP_INVISIBLE };
 typedef struct MMTextBoxRequest { void *object; MMI32 value; } MMTextBoxRequest;
 typedef struct MMTextBoxRuntimeServices
 {
@@ -44,6 +44,7 @@ typedef struct MMTextBoxRuntimeServices
      * Callbacks may mutate state; policy reads live values at the native stages. */
     int (*call)(void *, MMTextBoxOperation, MMTextBoxRequest *);
 } MMTextBoxRuntimeServices;
+typedef int (*MMTextBoxRuntimeApply)(void *, MMTextBoxState *, const MMTextBoxRuntimeServices *);
 int mm_text_box_visible_range(MMI32 first, MMI32 end, MMI32 frame);
 int mm_text_box_visible(const MMTextBoxState *);
 int mm_text_box_scroll_frame(int story, MMI32 first, MMI32 frame);

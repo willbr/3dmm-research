@@ -4180,8 +4180,13 @@ The C89 scene-chop controller now trims forward and backward actor routes
 through the native actor owner and removes actors and captions through the
 shared scene membership operations. Studio supplies actor edit services and
 the live scene objects.
-Next, bind the surviving captions' start-frame and visibility updates to the
-C89 text-box runtime during scene chop.
+Scene chop now uses a scoped C89 text-box runtime binding for surviving
+captions. Backward chop advances their first visible frame. Forward chop
+uses the shared seek and show operations to keep captions visible through
+the cut, then restores their playhead. Studio supplies document and view
+services.
+Next, use the same C89 runtime for caption attachment and removal seeks in
+scene membership edits and undo.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

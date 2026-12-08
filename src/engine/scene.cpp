@@ -2371,12 +2371,7 @@ MMSceneChopServices Scene::_ChopServices()
         AssertPo(actor, 0);
         return actor->_SubrouteEditServices();
     };
-    s.show_text = [](void *, void *object) { return int(static_cast<PTBOX>(object)->FShowCore()); };
-    s.start_text = [](void *, void *object, MMI32 frame) {
-        auto text = static_cast<PTBOX>(object);
-        Assert(text->FIsVisible(), "Bad tbox");
-        text->SetStartFrame(frame);
-    };
+    s.with_caption = TextBox::_WithRuntime;
     s.dirty = [](void *p) { static_cast<Scene *>(p)->Pmvie()->SetDirty(); };
     s.discard_background_frame = [](void *p) { TrashVar(&static_cast<Scene *>(p)->_owner.runtime.background_frame); };
     s.bad_lifetime = [](void *) { Bug("Bad caption lifetime while chopping Scene"); };

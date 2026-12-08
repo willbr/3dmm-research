@@ -5,6 +5,7 @@
 #include "movie_scene.h"
 #include "scene_content.h"
 #include "scene_runtime.h"
+#include "text_box_runtime.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -27,6 +28,10 @@ extern "C"
          * A subroute binder also enables native trimming through content.actors. */
         MMSceneContentServices content;
         MMActorSubrouteEditServices (*subroute)(void *actor);
+        /* Run synchronously with a borrowed caption and its runtime services.
+         * Negative host failures abort chop. Ordinary view failures preserve
+         * the legacy seek and show ordering. */
+        int (*with_caption)(void *caption, MMTextBoxRuntimeApply, void *);
     } MMSceneChopServices;
     /* Valid initialized Scene/cursor and non-reentrant typed callbacks required.
      * Object lists borrow references. Removal may shrink the list. Forward removes
