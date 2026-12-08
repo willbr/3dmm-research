@@ -390,21 +390,6 @@ void TextDocumentByteStreamDisplay::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
 }
 
 /***************************************************************************
-    Fetch the characters for the given line.
-***************************************************************************/
-void TextDocumentByteStreamDisplay::_FetchLineLn(long ln, achar *prgch, long cchMax, long *pcch, long *pichMin)
-{
-    AssertThis(0);
-    MMI32 first = 0, count = 0;
-    const int result = mm_byte_text_read_line(&_byteText, _pbsf->CorePieces(), ln, prgch, cchMax, sizeof(achar),
-                                              &first, &count);
-    Assert(result == MM_DATA_OK || result == MM_DATA_IO, "invalid line fetch");
-    *pcch = count;
-    if (pvNil != pichMin)
-        *pichMin = first;
-}
-
-/***************************************************************************
     Return the maximum scroll value for this view of the doc.
 ***************************************************************************/
 long TextDocumentByteStreamDisplay::_ScvMax(bool fVert)
@@ -592,62 +577,16 @@ void TextDocumentByteStreamDisplay::_PaintSelection(PGraphicsEnvironment pgnv, l
     AssertIn(ich1, 0, _pbsf->IbMac() + 1);
     AssertIn(ich2, 0, _pbsf->IbMac() + 1);
 
-    static const MMByteTextSelectionLayout services{
-        TextSelectionGraphicsHost::Bounds,
-        [](void *context, MMI32 line, MMI32 byte, MMI32 *x) {
-            auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
-            return host.Guard([&] {
-                *x = static_cast<TextDocumentByteStreamDisplay *>(host.view)->_XpFromLnIch(host.graphics, line, byte);
-                return 1;
-            });
-        }};
     TextSelectionGraphicsHost host(this, pgnv);
+    const auto metrics = TextMetrics::Services(host);
+    achar text[kcchMaxLine];
+    const MMByteTextSelectionLayout layout{_pbsf->CorePieces(), text, &metrics, TextSelectionGraphicsHost::Bounds,
+                                            _viewport.visible, _font.line_height};
     MMTextSelectionRects rects;
-    const auto result = mm_text_selection_byte_rects(&_byteText, ich1, ich2, drawCaret,
-                                                     kdxpIndentTxdd - _scrollPosition.horizontal, _viewport.visible,
-                                                     _font.line_height,
-                                                     &services, &host, &rects);
+    const auto result = mm_text_selection_byte_rects(&_byteText, ich1, ich2, drawCaret, &layout, &host, &rects);
     host.Rethrow();
     if (result > 0)
         host.Paint(rects, fDraw ? kginDraw : kginMark, fDraw ? kginDraw : kginDefault);
-}
-
-/***************************************************************************
-    Find the row displaying a byte offset. Return -1 before the first
-    displayed byte and the number of visible rows after the last one.
-***************************************************************************/
-long TextDocumentByteStreamDisplay::_LnFromIch(long ich)
-{
-    AssertThis(0);
-    return mm_byte_text_line_index(&_byteText, ich, _viewport.visible);
-}
-
-/***************************************************************************
-    Return the first byte of the given row. Negative rows return zero.
-***************************************************************************/
-long TextDocumentByteStreamDisplay::_IchMinLn(long ln)
-{
-    AssertThis(0);
-    return mm_byte_text_line_at(&_byteText, ln, _pbsf->CorePieces()->length);
-}
-
-/***************************************************************************
-    Return the xp location of the given ich on the given line.
-***************************************************************************/
-long TextDocumentByteStreamDisplay::_XpFromLnIch(PGraphicsEnvironment pgnv, long ln, long ich)
-{
-    AssertThis(0);
-    AssertPo(pgnv, 0);
-    RC rc;
-    long cch, ichT;
-    achar rgch[kcchMaxLine];
-
-    if (!FIn(ln, 0, LwMin(_viewport.visible, _byteText.lines.count)))
-        return 0;
-
-    ichT = _IchMinLn(ln);
-    _FetchLineLn(ln, rgch, LwMin(ich - ichT, kcchMaxLine), &cch);
-    return _XpFromRgch(pgnv, rgch, cch);
 }
 
 /***************************************************************************
@@ -661,22 +600,6 @@ long TextDocumentByteStreamDisplay::_XpFromIch(long ich)
     achar text[kcchMaxLine];
     MMI32 x = 0;
     mm_byte_text_measure_caret(&_byteText, _pbsf->CorePieces(), _viewport.visible, ich, text, &metrics, &x);
-    host.Rethrow();
-    return x;
-}
-
-/***************************************************************************
-    Return the xp location of the end of the given (rgch, cch), assuming
-    it starts at the beginning of a line.
-***************************************************************************/
-long TextDocumentByteStreamDisplay::_XpFromRgch(PGraphicsEnvironment pgnv, achar *prgch, long cch)
-{
-    AssertThis(0);
-    AssertPo(pgnv, 0);
-    TextSelectionGraphicsHost host(this, pgnv);
-    const auto metrics = TextMetrics::Services(host);
-    MMI32 x = metrics.origin;
-    mm_byte_text_measure(&metrics, prgch, cch, &x);
     host.Rethrow();
     return x;
 }

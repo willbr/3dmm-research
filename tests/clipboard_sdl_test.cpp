@@ -322,24 +322,25 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
     PT PointerAt(long byte)
     {
         return {static_cast<LegacyLong>(_XpFromIch(byte)),
-                static_cast<LegacyLong>(_LnFromIch(byte) * LineHeight() + LineHeight() / 2)};
+                static_cast<LegacyLong>(RowForByte(byte) * LineHeight() + LineHeight() / 2)};
     }
     bool CaretIsVisible(long byte)
     {
         RC bounds;
         GetRc(&bounds, cooLocal);
         const auto x = _XpFromIch(byte);
-        return FIn(_LnFromIch(byte), 0, _viewport.whole) && x >= bounds.xpLeft && x <= bounds.xpRight;
+        return FIn(RowForByte(byte), 0, _viewport.whole) && x >= bounds.xpLeft && x <= bounds.xpRight;
     }
-    bool ClippedRangePixelsMatch(long first, long last)
+    bool ClippedRangePixelsMatch(long first, long last, achar firstCharacter)
     {
         RC bounds;
         GetRc(&bounds, cooLocal);
-        if (_LnFromIch(first) != 0 || _LnFromIch(last) < _viewport.visible || bounds.Dyp() <= LineHeight())
+        if (first != FirstByte() + 1 || RowForByte(last) < _viewport.visible || bounds.Dyp() <= LineHeight())
             return false;
         GraphicsEnvironment graphics(this);
-        RC leading(_XpFromLnIch(&graphics, 0, first), bounds.ypTop, bounds.xpRight, LineHeight());
-        RC body(kdxpIndentTxdd - _scrollPosition.horizontal, LineHeight(), bounds.xpRight, bounds.ypBottom);
+        const auto origin = kdxpIndentTxdd - _scrollPosition.horizontal;
+        RC leading(origin + GlyphWidth(&graphics, firstCharacter), bounds.ypTop, bounds.xpRight, LineHeight());
+        RC body(origin, LineHeight(), bounds.xpRight, bounds.ypBottom);
         if (!leading.FIntersect(&bounds) || !body.FIntersect(&bounds))
             return false;
         return PaintPixels(Pgpt(), [&] { _InvertIchRange(&graphics, last, first, true); }, [&] {
@@ -347,17 +348,17 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
             graphics.HiliteRc(&body, kacrWhite);
         });
     }
-    bool ByteHitsMatch(long first)
+    bool ByteHitsMatch(long first, achar firstCharacter)
     {
         GraphicsEnvironment graphics(this);
-        const auto left = _XpFromLnIch(&graphics, 0, first);
-        const auto right = _XpFromLnIch(&graphics, 0, first + 1);
+        const auto left = kdxpIndentTxdd - _scrollPosition.horizontal;
+        const auto right = left + GlyphWidth(&graphics, firstCharacter);
         const auto y = LineHeight() / 2;
         return right - left >= 3 && _IchFromPoint(left, y) == first &&
                _IchFromPoint(right - 1, y) == first + 1 && _IchFromPoint(right + 100, y) == first + 1 &&
                _IchFromPoint(left, y + LineHeight()) == first + 3;
     }
-    bool TabDrawingPixelsMatch()
+    bool TabPixelsMatch()
     {
         RC view;
         GetRc(&view, cooLocal);
@@ -382,7 +383,7 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
         if (_byteText.lines.count != 2 || _selection.visible || FirstByte() != 0 || origin <= 0 ||
             afterB >= clip.xpRight || lineHeight * 2 >= clip.ypBottom)
             return false;
-        return PaintPixels(Pgpt(), [&] { Draw(&actual, &clip); }, [&] {
+        const auto drawingMatches = PaintPixels(Pgpt(), [&] { Draw(&actual, &clip); }, [&] {
             const auto fill = [&](long left, long top, long right, long bottom) {
                 RC rect(left, top, right, bottom);
                 expected.FillRc(&rect, kacrWhite);
@@ -397,6 +398,13 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
             fill(afterC, lineHeight, clip.xpRight, lineHeight * 2);
             fill(0, lineHeight * 2, clip.xpRight, clip.ypBottom);
         }, 0xff804000U);
+        RC selection(afterA, 0, tab, lineHeight);
+        RC caret(tab - 1, 0, tab + 1, lineHeight);
+        return drawingMatches &&
+               PaintPixels(Pgpt(), [&] { _InvertIchRange(&actual, 2, 1, true); },
+                           [&] { expected.HiliteRc(&selection, kacrWhite); }) &&
+               PaintPixels(Pgpt(), [&] { _PaintSelection(&actual, 2, 2, true, true); },
+                           [&] { expected.FillRc(&caret, kacrInvert); });
     }
 
   protected:
@@ -414,6 +422,16 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
     }
 
   private:
+    long RowForByte(long byte) const { return mm_byte_text_line_index(&_byteText, byte, _viewport.visible); }
+
+    static long GlyphWidth(PGraphicsEnvironment graphics, achar character)
+    {
+        RC bounds;
+        graphics->SetFont(vpappb->OnnDefFixed(), fontNil, vpappb->DypTextDef());
+        graphics->GetRcFromRgch(&bounds, &character, 1);
+        return bounds.Dxp();
+    }
+
     long _delta = 0;
     int _pixelScrolls = 0, _scrollRequests = 0;
 };
@@ -721,7 +739,7 @@ int main()
     RC byteBounds(0, 0, 64, 60);
     byteView->SetPos(&byteBounds);
     byteView->Activate(true);
-    CHECK(byteView->ByteHitsMatch(0));
+    CHECK(byteView->ByteHitsMatch(0, 'a'));
     Command byteScroll{byteView, cidDoScroll, nullptr, {khidVScroll, scaLineDown, 0, 0}};
     CHECK(byteView->FCmdScroll(&byteScroll) && byteView->Vertical() == 3 && byteView->FirstByte() == 3);
     CHECK(byteView->Delta() == byteView->LineHeight());
@@ -736,14 +754,14 @@ int main()
     byteScroll.rglw[1] = 8;
     CHECK(byteView->FCmdScroll(&byteScroll) && byteView->FirstByte() == 6 && byteView->Vertical() == 6);
     CHECK(byteView->Delta() == byteView->LineHeight());
-    CHECK(byteView->ByteHitsMatch(6));
+    CHECK(byteView->ByteHitsMatch(6, 'c'));
     Command byteHorizontalScroll{byteView, cidEndScroll, nullptr, {khidHScroll, 12, 0, 0}};
     const auto bytePixelScrolls = byteView->PixelScrolls();
     CHECK(byteView->FCmdScroll(&byteHorizontalScroll) && byteView->Horizontal() == 12 && byteView->Vertical() == 6);
     CHECK(byteView->Delta() == 0 && byteView->PixelScrolls() == bytePixelScrolls + 1);
     CHECK(byteView->FCmdScroll(&byteHorizontalScroll) && byteView->PixelScrolls() == bytePixelScrolls + 1);
     byteHorizontalScroll.rglw[1] = 0;
-    CHECK(byteView->FCmdScroll(&byteHorizontalScroll) && byteView->Horizontal() == 0 && byteView->ByteHitsMatch(6));
+    CHECK(byteView->FCmdScroll(&byteHorizontalScroll) && byteView->Horizontal() == 0 && byteView->ByteHitsMatch(6, 'c'));
 
     const auto byteEnd = byteDocument->Pbsf()->IbMac();
     const auto lastLine = byteEnd - 24;
@@ -770,7 +788,7 @@ int main()
     const auto byteHomeScrolls = byteView->ScrollRequests();
     CHECK(byteView->FCmdKey(&byteCursor) && byteView->ScrollRequests() == byteHomeScrolls);
     byteScroll.rglw[1] = 0;
-    CHECK(byteView->FCmdScroll(&byteScroll) && byteView->ClippedRangePixelsMatch(1, byteEnd));
+    CHECK(byteView->FCmdScroll(&byteScroll) && byteView->ClippedRangePixelsMatch(1, byteEnd, 'a'));
     byteView->SetSel(byteEnd, 0, false);
     byteView->ShowSel(false);
     CHECK(byteView->Vertical() == 0 && byteView->CaretIsVisible(0) && !byteView->CaretIsVisible(byteEnd));
@@ -797,7 +815,7 @@ int main()
     Command resetByteScroll{byteView, cidEndScroll, nullptr, {khidVScroll, 0, 0, 0}};
     CHECK(byteView->FCmdScroll(&resetByteScroll));
     resetByteScroll.rglw[0] = khidHScroll;
-    CHECK(byteView->FCmdScroll(&resetByteScroll) && byteView->TabDrawingPixelsMatch());
+    CHECK(byteView->FCmdScroll(&resetByteScroll) && byteView->TabPixelsMatch());
 
     achar keyText[] = {'A', '\r', '\n', 'B'};
     CHECK(richView->FReplace(keyText, 4, 0, target->CpMac() - 1));

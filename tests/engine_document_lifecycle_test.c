@@ -3072,7 +3072,7 @@ typedef struct SelectionLayoutProbe
 {
     MMPixelRect clip;
     MMTextSelectionEdge edges[6];
-    MMI32 measured[2], rows[2];
+    MMI32 measured[2], run_lengths[2];
     unsigned count, measurements, fail_at;
     char trace[6];
 } SelectionLayoutProbe;
@@ -3107,13 +3107,26 @@ static int layout_width(void *context, MMI32 *width)
     return layout_trace(context, 'w');
 }
 
-static int layout_byte_measure(void *context, MMI32 line, MMI32 at, MMI32 *x)
+static int layout_byte_font(void *context)
+{
+    return layout_trace(context, 'f');
+}
+
+static int layout_byte_measure(void *context, void *text, MMI32 count, MMI32 *width)
 {
     SelectionLayoutProbe *probe = context;
-    CHECK(probe->measurements < 2);
-    probe->rows[probe->measurements++] = line;
-    *x = line < 0 ? 0 : 3 + (at % 4) * 7;
+    const unsigned short *units = text;
+    CHECK(probe->measurements < 2 && count > 0);
+    probe->measured[probe->measurements] = units[0];
+    probe->run_lengths[probe->measurements++] = count;
+    *width = 7 * count;
     return layout_trace(probe, 'm');
+}
+
+static void selection_piece_reference(void *context, void *file)
+{
+    (void)context;
+    (void)file;
 }
 
 static void rich_selection_rects(void)
@@ -3175,40 +3188,89 @@ static void rich_selection_rects(void)
 
 static void byte_selection_rects(void)
 {
-    static const MMByteTextSelectionLayout host = {layout_bounds, layout_byte_measure};
+    static const MMPieceFiles files = {NULL, selection_piece_reference, selection_piece_reference, NULL, NULL, NULL, NULL};
+    static const char contents[] = "a\tb\rcde\rfgh\rijk";
     static const MMPixelRect expected[] = {{10, 2, 35, 10}, {3, 10, 35, 20}, {3, 20, 17, 26}};
     static const MMPixelRect above[] = {{3, 2, 35, 10}, {3, 10, 10, 20}};
     static const MMPixelRect caret = {9, 2, 11, 10};
+    static const MMPixelRect tab_caret = {26, 2, 28, 10};
+    static const MMPixelRect missing_tab_caret = {2, 2, 4, 10};
+    unsigned short characters[MM_BYTE_TEXT_CACHE_BYTES];
+    char long_row[MM_BYTE_TEXT_CACHE_BYTES + 13];
     MMByteTextView text;
+    MMPieceTable pieces;
+    MMFilePiece unreadable = {NULL, 0, 2048};
     SelectionLayoutProbe probe = {0};
+    MMByteTextMetrics metrics = {NULL, 3, 24, 2, layout_byte_font, layout_byte_measure};
+    MMByteTextSelectionLayout layout = {NULL, NULL, NULL, layout_bounds, 3, 10};
     MMTextSelectionRects result;
-    MMI32 offset;
+    metrics.context = &probe;
+    layout.pieces = &pieces;
+    layout.characters = characters;
+    layout.metrics = &metrics;
     probe.clip.top = 2;
     probe.clip.right = 35;
     probe.clip.bottom = 26;
+    CHECK(mm_piece_table_init(&pieces, NULL, &files, 1) == MM_DATA_OK);
+    CHECK(mm_piece_table_replace(&pieces, 0, 0, contents, sizeof(contents) - 1) == MM_DATA_OK);
     CHECK(mm_byte_text_init(&text, NULL, 1));
-    for (offset = 4; offset <= 12; offset += 4)
-        CHECK(mm_array_add(&text.lines, &offset, NULL) == MM_STORAGE_OK);
+    CHECK(mm_byte_text_reformat(&text, &pieces, 0, 3) && text.lines.count == 4);
 
-    CHECK(mm_text_selection_byte_rects(&text, 10, 1, 0, 3, 3, 10, &host, &probe, &result) == 1);
+    CHECK(mm_text_selection_byte_rects(&text, 10, 1, 0, &layout, &probe, &result) == 1);
     CHECK(result.count == 3 && !result.caret && !memcmp(result.rect, expected, sizeof(expected)));
-    CHECK(probe.rows[0] == 0 && probe.rows[1] == 2 && !strcmp(probe.trace, "bmm"));
+    CHECK(probe.measured[0] == 'a' && probe.measured[1] == 'f' && !strcmp(probe.trace, "bfmfm"));
+    CHECK(probe.run_lengths[0] == 1 && probe.run_lengths[1] == 2);
     probe.count = probe.measurements = 0;
-    CHECK(mm_text_selection_byte_rects(&text, 1, 1, 1, 3, 3, 10, &host, &probe, &result) == 1);
+    CHECK(mm_text_selection_byte_rects(&text, 1, 1, 1, &layout, &probe, &result) == 1);
     CHECK(result.count == 1 && result.caret && !memcmp(result.rect, &caret, sizeof(caret)));
-    CHECK(!strcmp(probe.trace, "mb"));
+    CHECK(!strcmp(probe.trace, "fmb"));
 
     probe.count = probe.measurements = 0;
-    CHECK(mm_text_selection_byte_rects(&text, 12, 15, 1, 3, 3, 10, &host, &probe, &result) == 1);
+    CHECK(mm_text_selection_byte_rects(&text, 2, 2, 1, &layout, &probe, &result) == 1);
+    CHECK(result.count == 1 && result.caret && !memcmp(result.rect, &tab_caret, sizeof(tab_caret)));
+    metrics.tab_width = 0;
+    probe.count = probe.measurements = 0;
+    CHECK(mm_text_selection_byte_rects(&text, 2, 2, 1, &layout, &probe, &result) == 1);
+    CHECK(result.count == 1 && result.caret && !memcmp(result.rect, &missing_tab_caret, sizeof(missing_tab_caret)));
+    metrics.tab_width = 24;
+
+    probe.count = probe.measurements = 0;
+    probe.fail_at = 3;
+    result.count = 99;
+    CHECK(mm_text_selection_byte_rects(&text, 10, 1, 0, &layout, &probe, &result) == -2);
+    CHECK(result.count == 99 && !strcmp(probe.trace, "bfm"));
+    probe.fail_at = 0;
+
+    probe.count = probe.measurements = 0;
+    CHECK(mm_text_selection_byte_rects(&text, 12, 15, 1, &layout, &probe, &result) == 1);
     CHECK(result.count == 0 && !probe.count);
-    CHECK(mm_text_selection_byte_rects(&text, 12, 12, 1, 3, 3, 10, &host, &probe, &result) == 1);
+    CHECK(mm_text_selection_byte_rects(&text, 12, 12, 1, &layout, &probe, &result) == 1);
     CHECK(result.count == 0 && !probe.count);
 
     CHECK(mm_array_delete(&text.lines, 0, 1) == MM_STORAGE_OK);
-    CHECK(mm_text_selection_byte_rects(&text, 0, 9, 0, 3, 3, 10, &host, &probe, &result) == 1);
+    CHECK(mm_text_selection_byte_rects(&text, 0, 9, 0, &layout, &probe, &result) == 1);
     CHECK(result.count == 2 && !memcmp(result.rect, above, sizeof(above)));
-    CHECK(probe.rows[0] == -1 && probe.rows[1] == 1 && !strcmp(probe.trace, "bmm"));
+    CHECK(probe.measurements == 1 && probe.measured[0] == 'f' && !strcmp(probe.trace, "bfm"));
+
+    memset(long_row, 'z', sizeof(long_row));
+    CHECK(mm_piece_table_replace(&pieces, 0, pieces.length, long_row, sizeof(long_row)) == MM_DATA_OK);
+    mm_byte_text_set_first_line(&text, 0);
+    mm_byte_text_invalidate(&text, 0, sizeof(long_row), sizeof(contents) - 1);
+    CHECK(mm_byte_text_reformat(&text, &pieces, 0, 3) && text.lines.count == 1);
+    probe.count = probe.measurements = 0;
+    probe.clip.right = 4000;
+    CHECK(mm_text_selection_byte_rects(&text, sizeof(long_row), sizeof(long_row), 1, &layout, &probe, &result) == 1);
+    CHECK(result.count == 1 && result.rect[0].left == 2 + 7 * MM_BYTE_TEXT_CACHE_BYTES);
+    CHECK(probe.measurements == 1 && probe.run_lengths[0] == MM_BYTE_TEXT_CACHE_BYTES);
+
+    unreadable.file = &pieces;
+    CHECK(mm_piece_table_replace_file(&pieces, 0, pieces.length, &unreadable, 0) == MM_DATA_OK);
+    probe.count = probe.measurements = 0;
+    CHECK(mm_text_selection_byte_rects(&text, 1, 1, 1, &layout, &probe, &result) == 1);
+    CHECK(result.count == 1 && result.caret && !memcmp(result.rect, &caret, sizeof(caret)));
+    CHECK(probe.measurements == 1 && probe.measured[0] == 0xa3);
     CHECK(mm_byte_text_dispose(&text));
+    CHECK(mm_piece_table_dispose(&pieces) == MM_DATA_OK);
 }
 
 static void scrollbar_geometry(void)

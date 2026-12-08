@@ -89,16 +89,11 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     virtual void _NewRc(void);
     virtual void _Activate(bool fActive);
 
-    void _FetchLineLn(long ln, achar *prgch, long cchMax, long *pcch, long *pichMin = pvNil);
     void _SwitchSel(bool fOn, bool fDraw);
     void _InvertSel(PGraphicsEnvironment pgnv, bool fDraw);
     void _InvertIchRange(PGraphicsEnvironment pgnv, long ich1, long ich2, bool fDraw);
     void _PaintSelection(PGraphicsEnvironment pgnv, long ich1, long ich2, bool drawCaret, bool fDraw);
-    long _LnFromIch(long ich);
-    long _IchMinLn(long ln);
-    long _XpFromLnIch(PGraphicsEnvironment pgnv, long ln, long ich);
     long _XpFromIch(long ich);
-    long _XpFromRgch(PGraphicsEnvironment pgnv, achar *prgch, long cch);
     long _IchFromPoint(long xp, long yp);
 
     void _InvalAllTxdd(long ich, long cchIns, long cchDel);

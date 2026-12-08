@@ -4332,8 +4332,14 @@ space height for rows and four space widths for a tab. The horizontal
 scroll range remains 100 tabs. Native graphics still measures the space
 and draws the text.
 
-Next, move indexed byte-text prefix measurement for selection painting
-into C89 and remove the native row-reading wrappers.
+Byte-text selection painting now reads and measures indexed row prefixes
+in C89. It uses the byte-text tab rules for both endpoints, bounds reads
+to the character buffer, and skips measurement outside the visible rows.
+Studio supplies native font measurements, the clip, and paint effects.
+
+Next, move the byte-text edit invalidation sequence into C89. Keep the
+completed rows available after partial formatting and report the warning
+before applying redraw effects.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

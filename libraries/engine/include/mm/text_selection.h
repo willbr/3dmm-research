@@ -194,10 +194,15 @@ typedef struct MMRichTextSelectionLayout
 } MMRichTextSelectionLayout;
 
 struct MMByteTextView;
+struct MMByteTextMetrics;
+struct MMPieceTable;
 typedef struct MMByteTextSelectionLayout
 {
+    struct MMPieceTable *pieces;
+    void *characters;
+    const struct MMByteTextMetrics *metrics;
     MMTextSelectionBounds bounds;
-    int (*measure)(void *, MMI32 line, MMI32 byte, MMI32 *x);
+    MMI32 visible, line_height;
 } MMByteTextSelectionLayout;
 
 /* Produce clipped rectangles in paint order. A collapsed range yields a
@@ -205,8 +210,9 @@ typedef struct MMByteTextSelectionLayout
  * Empty results succeed. A failed layout callback leaves output intact. */
 int mm_text_selection_rich_rects(MMI32 first, MMI32 last, int draw_caret, MMI32 left,
                                  const MMRichTextSelectionLayout *, void *, MMTextSelectionRects *);
+/* Byte endpoints use at most MM_BYTE_TEXT_CACHE_BYTES native character units
+ * in the supplied buffer. Endpoints outside the visible index use x = 0. */
 int mm_text_selection_byte_rects(const struct MMByteTextView *, MMI32 first, MMI32 last, int draw_caret,
-                                 MMI32 left, MMI32 visible, MMI32 line_height,
                                  const MMByteTextSelectionLayout *, void *, MMTextSelectionRects *);
 
 #ifdef __cplusplus

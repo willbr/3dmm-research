@@ -512,13 +512,39 @@ static void byte_line_edges(MMI32 line, MMI32 height, MMTextSelectionEdge *edge)
     edge->bottom = layout_sum(edge->top, height);
 }
 
+static int byte_selection_x(const MMByteTextView *text, const MMByteTextSelectionLayout *layout,
+                             MMI32 line, MMI32 byte, MMI32 *x)
+{
+    const MMByteTextMetrics *metrics = layout->metrics;
+    MMI32 first, count;
+    int status;
+    if (line < 0 || line >= layout->visible || (MMU32)line >= text->lines.count)
+    {
+        *x = 0;
+        return 1;
+    }
+
+    first = mm_byte_text_line_at(text, line, layout->pieces->length);
+    count = byte > first ? byte - first : 0;
+    if (count > MM_BYTE_TEXT_CACHE_BYTES)
+        count = MM_BYTE_TEXT_CACHE_BYTES;
+    status = mm_byte_text_read_line(text, layout->pieces, line, layout->characters, count, metrics->unit, &first, &count);
+    if (status != MM_DATA_OK && status != MM_DATA_IO)
+        return 0;
+
+    /* Keep the origin when a missing tab width prevents measurement. */
+    *x = metrics->origin;
+    status = mm_byte_text_measure(metrics, layout->characters, count, x);
+    return status < 0 ? status : 1;
+}
+
 int mm_text_selection_byte_rects(const MMByteTextView *text, MMI32 first, MMI32 last, int draw_caret,
-                                 MMI32 left, MMI32 visible, MMI32 line_height,
-                                 const MMByteTextSelectionLayout *host, void *context, MMTextSelectionRects *out)
+                                 const MMByteTextSelectionLayout *layout, void *context, MMTextSelectionRects *out)
 {
     MMTextSelectionRects result = {0};
     MMTextSelectionEdge start, end;
     MMPixelRect clip;
+    MMI32 visible = layout->visible, line_height = layout->line_height;
     MMI32 start_line, end_line;
     int status;
     if (line_height <= 0 || visible < 0)
@@ -528,11 +554,11 @@ int mm_text_selection_byte_rects(const MMByteTextView *text, MMI32 first, MMI32 
         start_line = draw_caret ? mm_byte_text_line_index(text, first, visible) : -1;
         if (start_line >= 0 && start_line < visible)
         {
-            status = host->measure(context, start_line, first, &start.x);
+            status = byte_selection_x(text, layout, start_line, first, &start.x);
             if (status <= 0)
                 return status;
             byte_line_edges(start_line, line_height, &start);
-            status = host->bounds(context, &clip);
+            status = layout->bounds(context, &clip);
             if (status <= 0)
                 return status;
             caret_rect(&result, &clip, &start);
@@ -545,18 +571,18 @@ int mm_text_selection_byte_rects(const MMByteTextView *text, MMI32 first, MMI32 
         end_line = mm_byte_text_line_index(text, last, visible);
         if (start_line < visible && end_line >= 0)
         {
-            status = host->bounds(context, &clip);
+            status = layout->bounds(context, &clip);
             if (status <= 0)
                 return status;
-            status = host->measure(context, start_line, first, &start.x);
+            status = byte_selection_x(text, layout, start_line, first, &start.x);
             if (status <= 0)
                 return status;
             byte_line_edges(start_line, line_height, &start);
-            status = host->measure(context, end_line, last, &end.x);
+            status = byte_selection_x(text, layout, end_line, last, &end.x);
             if (status <= 0)
                 return status;
             byte_line_edges(end_line, line_height, &end);
-            range_rects(&result, &clip, &start, &end, start_line == end_line, left, clip.right);
+            range_rects(&result, &clip, &start, &end, start_line == end_line, layout->metrics->origin, clip.right);
         }
     }
     *out = result;
