@@ -27,6 +27,31 @@ MMI32 mm_line_text_tab_width(const MMLineTextFormat *format)
     return width < 0x8000U ? (MMI32)width : (MMI32)width - 0x10000L;
 }
 
+void mm_line_text_fetch_character(const MMLineTextFormat *format, MMI32 length, MMTextCharacterCache *result)
+{
+    result->value.style = format->style;
+    result->value.font = format->font_id;
+    result->value.height = format->font_size;
+    result->value.offset = 0;
+    result->value.foreground = 0x01000000UL;
+    result->value.background = 0x01ffffffUL;
+    result->first = 0;
+    result->end = length;
+}
+
+void mm_line_text_fetch_paragraph(const MMLineTextFormat *format, MMI32 length, MMTextParagraphCache *result)
+{
+    result->value.justification = 0;
+    result->value.indent = 0;
+    result->value.tab = mm_line_text_tab_width(format);
+    result->value.line = 256;
+    result->value.extra_line = 0;
+    result->value.after = 256;
+    result->value.extra_after = 0;
+    result->first = 0;
+    result->end = length;
+}
+
 int mm_line_text_set_tab_width(MMLineTextFormat *format, MMI32 width, const MMLineTextTabServices *services,
                                void *context)
 {

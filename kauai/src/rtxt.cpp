@@ -769,7 +769,7 @@ PDocumentDisplayGraphicsObject PlainTextDocument::PddgNew(PGraphicsObjectBlock p
     long onn = vpappb->OnnDefFixed();
     long dypFont = vpappb->DypTextDef();
 
-    return LineTextGraphicsDocument::PtxlgNew(this, pgcb, onn, fontNil, dypFont, 4);
+    return LineTextGraphicsDocument::PtxlgNew(this, pgcb, onn, fontNil, dypFont, MM_LINE_TEXT_DEFAULT_TABS);
 }
 
 /***************************************************************************

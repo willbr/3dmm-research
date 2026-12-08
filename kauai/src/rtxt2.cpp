@@ -1436,20 +1436,17 @@ void LineTextGraphicsDocument::_FetchChp(long cp, PCHP pchp, long *pcpMin, long 
     AssertNilOrVarMem(pcpMin);
     AssertNilOrVarMem(pcpLim);
 
-    pchp->Clear();
-    pchp->grfont = _format.style;
-    pchp->onn = _format.font_id;
-    pchp->dypFont = _format.font_size;
-    pchp->acrFore = kacrBlack;
-    pchp->acrBack = kacrWhite;
+    MMTextCharacterCache character;
+    mm_line_text_fetch_character(&_format, pcpLim ? _ptxtb->CpMac() : 0, &character);
+    *pchp = KauaiTextFormat::UnpackCharacter(character.value);
     if (pvNil != pcpMin)
-        *pcpMin = 0;
+        *pcpMin = character.first;
     if (pvNil != pcpLim)
-        *pcpLim = _ptxtb->CpMac();
+        *pcpLim = character.end;
 }
 
 /***************************************************************************
-    Get the paragraph properties for disply.  These are constant for all
+    Get the paragraph properties for display.  These are constant for all
     characters in the LineTextGraphicsDocument.
 ***************************************************************************/
 void LineTextGraphicsDocument::_FetchPap(long cp, PPAP ppap, long *pcpMin, long *pcpLim)
@@ -1459,14 +1456,13 @@ void LineTextGraphicsDocument::_FetchPap(long cp, PPAP ppap, long *pcpMin, long 
     AssertNilOrVarMem(pcpMin);
     AssertNilOrVarMem(pcpLim);
 
-    ClearPb(ppap, size(PAP));
-    ppap->dxpTab = static_cast<short>(mm_line_text_tab_width(&_format));
-    ppap->numLine = kdenLine;
-    ppap->numAfter = kdenAfter;
+    MMTextParagraphCache paragraph;
+    mm_line_text_fetch_paragraph(&_format, pcpLim ? _ptxtb->CpMac() : 0, &paragraph);
+    *ppap = KauaiTextFormat::UnpackParagraph(paragraph.value);
     if (pvNil != pcpMin)
-        *pcpMin = 0;
+        *pcpMin = paragraph.first;
     if (pvNil != pcpLim)
-        *pcpLim = _ptxtb->CpMac();
+        *pcpLim = paragraph.end;
 }
 
 struct TextDocumentGraphicsObject::ClipboardHost : ClipboardViewHost

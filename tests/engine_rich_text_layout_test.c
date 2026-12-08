@@ -955,14 +955,27 @@ static int test_line_text_format(void)
 {
     static const MMLineTextTabServices services = {line_text_length, line_text_reflow};
     MMLineTextFormat format = {0};
+    MMTextCharacterCache character;
+    MMTextParagraphCache paragraph;
     LineTextFormatProbe probe = {NULL, 8, 0, -73, 1, 1, 0, 0, 0};
     probe.format = &format;
-    CHECK(mm_line_text_format_init(&format, 7, 0x80000001UL, 13, 4, line_text_measure, &probe) == -73);
+    CHECK(mm_line_text_format_init(&format, 7, 0x80000001UL, 13, MM_LINE_TEXT_DEFAULT_TABS,
+                                   line_text_measure, &probe) == -73);
     CHECK(probe.measures == 1 && !format.font_id && !format.tab_count);
     probe.measure_status = 1;
-    CHECK(mm_line_text_format_init(&format, 7, 0x80000001UL, 13, 4, line_text_measure, &probe) == 1);
+    CHECK(mm_line_text_format_init(&format, 7, 0x80000001UL, 13, MM_LINE_TEXT_DEFAULT_TABS,
+                                   line_text_measure, &probe) == 1);
     CHECK(probe.measures == 2 && format.font_id == 7 && format.font_size == 13 && format.style == 0x80000001UL);
     CHECK(format.space_width == 8 && format.tab_count == 4 && mm_line_text_tab_width(&format) == 32);
+    mm_line_text_fetch_character(&format, 7, &character);
+    mm_line_text_fetch_paragraph(&format, 7, &paragraph);
+    CHECK(!character.first && character.end == 7 && !paragraph.first && paragraph.end == 7);
+    CHECK(character.value.style == 0x80000001UL && character.value.font == 7 && character.value.height == 13);
+    CHECK(!character.value.offset && character.value.foreground == 0x01000000UL &&
+          character.value.background == 0x01ffffffUL);
+    CHECK(!paragraph.value.justification && !paragraph.value.indent && paragraph.value.tab == 32);
+    CHECK(paragraph.value.line == 256 && paragraph.value.after == 256 &&
+          !paragraph.value.extra_line && !paragraph.value.extra_after);
 
     CHECK(mm_line_text_set_tab_width(&format, 39, &services, &probe) == 0);
     CHECK(!probe.lengths && !probe.reflows);
@@ -987,6 +1000,8 @@ static int test_line_text_format(void)
 
     CHECK(mm_line_text_format_init(&format, 7, 0, 13, MM_STORAGE_LIMIT, line_text_measure, &probe) == 1);
     CHECK(format.tab_count == MM_STORAGE_LIMIT - 1 && mm_line_text_tab_width(&format) == -8);
+    mm_line_text_fetch_paragraph(&format, 1, &paragraph);
+    CHECK(!paragraph.first && paragraph.end == 1 && paragraph.value.tab == -8);
     probe.space_width = 0;
     CHECK(mm_line_text_format_init(&format, 7, 0, 13, 4, line_text_measure, &probe) == 1);
     CHECK(mm_line_text_set_tab_width(&format, 12, &services, &probe) == 0);

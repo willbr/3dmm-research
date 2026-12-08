@@ -315,9 +315,17 @@ class RecordingLineTextView : public LineTextGraphicsDocument
     {
         CHP character;
         PAP paragraph;
-        _FetchChp(0, &character);
-        _FetchPap(0, &paragraph);
-        return character.grfont == fontBold && paragraph.dxpTab == width;
+        long charFirst, charLimit, paraFirst, paraLimit;
+        const auto length = _ptxtb->CpMac();
+        _FetchChp(length - 1, &character, &charFirst, &charLimit);
+        _FetchPap(length - 1, &paragraph, &paraFirst, &paraLimit);
+        return !charFirst && charLimit == length && !paraFirst && paraLimit == length &&
+               character.grfont == fontBold && character.onn == vpappb->OnnDefFixed() &&
+               character.dypFont == vpappb->DypTextDef() && !character.dypOffset &&
+               character.acrFore == kacrBlack && character.acrBack == kacrWhite &&
+               paragraph.jc == jcLeft && paragraph.nd == ndNone && paragraph.dxpTab == width &&
+               paragraph.numLine == kdenLine && !paragraph.dypExtraLine &&
+               paragraph.numAfter == kdenAfter && !paragraph.dypExtraAfter;
     }
 
     void InvalCp(long at, long inserted, long deleted) override

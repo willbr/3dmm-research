@@ -4359,8 +4359,14 @@ unstyled space even when the requested display font has styling. Ruler
 widths use whole characters and the legacy exclusive upper bound. A
 changed count is published before the whole document reflows.
 
-Next, move the plain line-text character and paragraph defaults into C89,
-including their full-document property ranges.
+Plain line-text character and paragraph properties now come from C89.
+Both property ranges cover the document through its terminal character.
+The shared records supply the display font, black-on-white colors, left
+alignment, single spacing, and the current tab width.
+
+Next, move rich-text caret and baseline coordinate mapping into C89.
+Keep the formatter lookup and skip horizontal measurement for requests
+that only need vertical bounds.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

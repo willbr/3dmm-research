@@ -3,12 +3,13 @@
 
 #include "font_metrics.h"
 #include "rich_text_cache.h"
+#include "text_format.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-enum { MM_LINE_TEXT_PAGE_WIDTH = 0x7fff };
+enum { MM_LINE_TEXT_PAGE_WIDTH = 0x7fff, MM_LINE_TEXT_DEFAULT_TABS = 4 };
 
 typedef struct MMLineTextFormat
 {
@@ -23,6 +24,11 @@ int mm_line_text_format_init(MMLineTextFormat *, MMI32 id, MMU32 style, MMI32 si
 
 /* Return the tab in the legacy signed 16-bit paragraph representation. */
 MMI32 mm_line_text_tab_width(const MMLineTextFormat *);
+
+/* Plain text uses one set of character and paragraph properties through
+ * the terminal character. Length includes that character. */
+void mm_line_text_fetch_character(const MMLineTextFormat *, MMI32 length, MMTextCharacterCache *);
+void mm_line_text_fetch_paragraph(const MMLineTextFormat *, MMI32 length, MMTextParagraphCache *);
 
 typedef struct MMLineTextTabServices
 {
