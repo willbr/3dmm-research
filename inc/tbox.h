@@ -114,6 +114,8 @@ class TextBoxGobject : public TextBoxGobject_PAR
     struct ToolHost;
     struct ViewportHost;
     friend struct TextBoxViewLifecycleHost;
+    friend struct TextBoxRuntimeHost;
+    void _RestoreAuthoringBounds();
 
     TextBoxGobject(PRichTextDocument ptxrd, PGraphicsObjectBlock pgcb) : RichTextDocumentGraphicsObject(ptxrd, pgcb)
     {
@@ -289,7 +291,6 @@ class TextBox : public TextBox_PAR
         prc->Set(_data.left, _data.top, _data.right, _data.bottom);
     }
     void SetRc(RC *prc);
-    void CleanDdg(void);
     long Itbox(void);
 
     //

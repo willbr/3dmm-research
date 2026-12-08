@@ -183,11 +183,12 @@ int mm_text_box_text_selected(const MMTextBoxState *s, const MMTextBoxRuntimeSer
     return q.value != 0;
 }
 
+static const MMPixelRect text_view_inset = {
+    MM_BOX_BORDER_WIDTH, MM_BOX_BORDER_WIDTH, -MM_BOX_BORDER_WIDTH, -MM_BOX_BORDER_WIDTH
+};
+
 int mm_text_box_view_create_border(void **out, const MMTextBoxViewLifecycleServices *p)
 {
-    static const MMPixelRect absolute = {
-        MM_BOX_BORDER_WIDTH, MM_BOX_BORDER_WIDTH, -MM_BOX_BORDER_WIDTH, -MM_BOX_BORDER_WIDTH
-    };
     static const MMPixelRect relative = {0, 0, MM_GRAPHICS_RELATIVE_ONE, MM_GRAPHICS_RELATIVE_ONE};
     MMTextBoxViewLifecycleRequest q = {0};
     void *border;
@@ -196,7 +197,7 @@ int mm_text_box_view_create_border(void **out, const MMTextBoxViewLifecycleServi
     border = q.object;
     if (!border)
         return 0;
-    q.absolute = absolute;
+    q.absolute = text_view_inset;
     q.relative = relative;
     TRY(p->call(p->context, MM_BOX_VIEW_NEW_CHILD, &q));
     q.object = border;
@@ -319,5 +320,13 @@ int mm_text_box_view_scroll(MMI32 action, const MMTextBoxViewServices *p)
         return p->call(p->context, MM_BOX_VIEW_RESET_SCROLL, &q);
     TRY(p->call(p->context, MM_BOX_VIEW_GET_POSITION, &q));
     q.absolute.top = difference(q.absolute.top, MM_BOX_SCROLL_PIXELS);
+    return p->call(p->context, MM_BOX_VIEW_SET_POSITION, &q);
+}
+
+int mm_text_box_view_restore_bounds(const MMTextBoxViewServices *p)
+{
+    MMTextBoxViewRequest q = {0};
+    TRY(p->call(p->context, MM_BOX_VIEW_GET_POSITION, &q));
+    q.absolute = text_view_inset;
     return p->call(p->context, MM_BOX_VIEW_SET_POSITION, &q);
 }

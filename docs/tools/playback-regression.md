@@ -38210,3 +38210,50 @@ images per host, eight Marcus frame and presentation sequences, and all 144
 retail verdicts. Both audible Marcus PCM captures matched after trimming
 edge silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 caption playback startup and view restoration (8 December 2026)
+
+Studio's scene playback controller uses the C89 caption runtime to reset
+visible story captions and credits that start at the current frame.
+It diagnoses missing startup views and keeps the actor lifetime checks
+ahead of the caption work. Playback stop ends prerendering before the C89
+view runtime restores the editor's caption inset. The relative position
+survives that reset. The native fixtures cover startup and stop order,
+missing views, and failures in lifetime queries and geometry operations.
+
+The Studio movie-only workflow passed Shift+Play, caption pause and resume,
+natural completion, Escape, and editor restoration. Before and after,
+the scrolling caption's paused and restored states and the completed
+animation's frame, window, and presentation state matched. Both playback
+fixture movies were byte-identical.
+
+The scrolling-credit replay comparison reproduced all 60 authored frames
+on both the first pass and replay in retail and SDL Studio. Both scenes
+held their credits for approximately 11.3 seconds on each pass. All six
+comparison verdicts matched the preceding build, including the existing
+timing differences and inconclusive continuous image comparison
+(suites `20261208T015625Z-3be251e9` and `20261208T015928Z-493bdd1d`).
+
+The saved caption-switch movie and its viewport hashes matched the
+preceding build. The scene-owner, scene-runtime, scene-events, scene-content,
+scene-edit, actor route, and actor subroute traces matched byte for byte.
+Both Studio authoring workflows passed and their three movies remained
+byte-identical. All six VMM fixtures reproduced their scene ranges and
+first-frame images.
+
+All 20 focused x64 runtime checks, eight x86 runtime checks, eight standalone
+x86 engine checks, and 31 C89 syntax checks passed. Both changed C sources
+and test fixtures compiled in strict C89 mode for Windows x86, Windows
+x64, and Linux x64. Marcus rebuilt and relaunched. Local evidence is in
+`tmp/c89-caption-playback`.
+
+`movie-save-load` hit the previously observed template-construction count
+failure during concurrent captures. The test passed when rerun on its own
+after capture completion.
+
+Suite `20261208T015702Z-608c2d86` completed all 48 runs. Compared with
+`20261208T014547Z-41018da2`, both rebuilt hosts reproduced all 251 seek
+images per host, eight Marcus frame and presentation sequences, and all 144
+retail verdicts. Both audible Marcus PCM captures matched after trimming
+edge silence. The suite retained 45 different and 40 inconclusive component
+comparisons.

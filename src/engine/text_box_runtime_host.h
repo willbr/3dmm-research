@@ -71,6 +71,12 @@ struct TextBoxRuntimeHost
             case MM_TBOX_SCROLL:
                 AssertPo(static_cast<PTextBoxGobject>(q->object), 0);
                 static_cast<PTextBoxGobject>(q->object)->Scroll(scaLineDown); break;
+            case MM_TBOX_RESET_SCROLL:
+                AssertPo(static_cast<PTextBoxGobject>(q->object), 0);
+                static_cast<PTextBoxGobject>(q->object)->Scroll(scaNil); break;
+            case MM_TBOX_RESTORE_VIEW_BOUNDS:
+                AssertPo(static_cast<PTextBoxGobject>(q->object), 0);
+                static_cast<PTextBoxGobject>(q->object)->_RestoreAuthoringBounds(); break;
             case MM_TBOX_TEXT_SELECTED:
                 AssertPo(static_cast<PTextBoxGobject>(q->object), 0);
                 q->value = static_cast<PTextBoxGobject>(q->object)->FTextSelected(); break;
@@ -81,6 +87,7 @@ struct TextBoxRuntimeHost
                 case MM_TBOX_FRAME_OVERFLOW: Assert(false, "Current frame too big"); break;
                 case MM_TBOX_GOTO_FAILED: Assert(false, "Could not goto frame"); break;
                 case MM_TBOX_CHOP_INVISIBLE: Assert(false, "Bad tbox"); break;
+                case MM_TBOX_MISSING_PLAYBACK_VIEW: Bug("Missing caption view at Scene playback startup"); break;
                 }
                 break;
             }

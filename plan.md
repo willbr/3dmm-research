@@ -4193,8 +4193,12 @@ Studio.
 Scene closure now uses the same scoped C89 caption runtime as frame seeks.
 It releases caption views by seeking before their first visible frame while
 preserving the authored lifetime and scene release order.
-Next, bind playback startup scroll resets and playback stop view cleanup
-to the C89 caption runtime.
+Playback startup now uses the scoped C89 caption runtime to reset visible
+story captions and credits that start at the current frame. Playback stop
+restores the editor's caption inset through the C89 view runtime while
+preserving the relative position.
+Next, bind the movie clock's caption scroll queries and steps directly to
+the C89 caption runtime.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

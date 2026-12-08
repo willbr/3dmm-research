@@ -26,9 +26,13 @@ typedef enum MMTextBoxOperation
     MM_TBOX_DEACTIVATE, MM_TBOX_RELEASE_VIEW, MM_TBOX_DIRTY, MM_TBOX_SCENE_FRAME,
     MM_TBOX_SCENE_LAST, MM_TBOX_IS_SELECTED, MM_TBOX_DESELECT, MM_TBOX_INVALIDATE,
     MM_TBOX_ACTIVATE, MM_TBOX_ATTACH_MOUSE, MM_TBOX_NEEDS_SCROLL, MM_TBOX_SCROLL,
-    MM_TBOX_TEXT_SELECTED, MM_TBOX_DIAGNOSTIC
+    MM_TBOX_TEXT_SELECTED, MM_TBOX_DIAGNOSTIC, MM_TBOX_RESET_SCROLL, MM_TBOX_RESTORE_VIEW_BOUNDS
 } MMTextBoxOperation;
-enum { MM_TBOX_MULTIPLE_VIEWS, MM_TBOX_FRAME_OVERFLOW, MM_TBOX_GOTO_FAILED, MM_TBOX_CHOP_INVISIBLE };
+enum
+{
+    MM_TBOX_MULTIPLE_VIEWS, MM_TBOX_FRAME_OVERFLOW, MM_TBOX_GOTO_FAILED, MM_TBOX_CHOP_INVISIBLE,
+    MM_TBOX_MISSING_PLAYBACK_VIEW
+};
 typedef struct MMTextBoxRequest { void *object; MMI32 value; } MMTextBoxRequest;
 typedef struct MMTextBoxRuntimeServices
 {
@@ -119,6 +123,8 @@ MMU32 mm_text_box_view_foreground(MMU32 colour);
 int mm_text_box_view_resize(MMI32 *previous_width, MMI32 width, const MMTextBoxViewServices *);
 int mm_text_box_view_needs_scroll(const MMTextBoxViewServices *);
 int mm_text_box_view_scroll(MMI32 action, const MMTextBoxViewServices *);
+/* Restore the editor's absolute border inset and retain the relative position. */
+int mm_text_box_view_restore_bounds(const MMTextBoxViewServices *);
 #ifdef __cplusplus
 }
 #endif

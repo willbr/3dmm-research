@@ -2442,21 +2442,15 @@ MMScenePlaybackServices Scene::_PlaybackServices()
     MMScenePlaybackServices s = {};
     s.context = this;
     s.owner = &_owner;
-    s.lifetime = [](void *, int text, void *object, MMI32 *first, MMI32 *last) {
+    s.lifetime = [](void *, int, void *object, MMI32 *first, MMI32 *last) {
         long a, b;
-        bool ok =
-            text ? static_cast<PTBOX>(object)->FGetLifetime(&a, &b) : static_cast<PActor>(object)->FGetLifetime(&a, &b);
-        if (!ok)
+        if (!static_cast<PActor>(object)->FGetLifetime(&a, &b))
             return 0;
         *first = a;
         *last = b;
         return 1;
     };
-    s.story = [](void *, void *object) { return int(static_cast<PTBOX>(object)->FStory()); };
-    s.visible = [](void *, void *object) { return int(static_cast<PTBOX>(object)->FIsVisible()); };
-    s.view = [](void *, void *object) -> void * { return static_cast<PTBOX>(object)->PddgGet(0); };
-    s.scroll = [](void *, void *view) { static_cast<PTextBoxGobject>(view)->Scroll(scaNil); };
-    s.missing_view = [](void *) { Bug("Missing caption view at Scene playback startup"); };
+    s.with_caption = TextBox::_WithRuntime;
     s.prerender = [](void *p, int start) {
         auto scene = static_cast<Scene *>(p);
         if (start)
@@ -2464,7 +2458,6 @@ MMScenePlaybackServices Scene::_PlaybackServices()
         else
             scene->_EndPrerendering();
     };
-    s.clean_text = [](void *, void *object) { static_cast<PTBOX>(object)->CleanDdg(); };
     return s;
 }
 

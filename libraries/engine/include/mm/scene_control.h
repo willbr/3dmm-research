@@ -57,6 +57,7 @@ extern "C"
         void *(*view)(void *, void *);
         void (*scroll)(void *, void *view), (*missing_view)(void *);
         void (*prerender)(void *, int start), (*clean_text)(void *, void *);
+        MMTextBoxRuntimeScope with_caption;
     } MMScenePlaybackServices;
     struct MMFrameSoundQueue;
     struct MMSceneSelectionServices;
@@ -68,8 +69,10 @@ extern "C"
     /* Refresh all actor lifetimes first, stopping at the first failure. Captions
      * scroll if visible story text or nonstory text starting at the current frame;
      * missing views diagnose/skip. Then force prerender startup. Stop ends prerender
-     * before cleaning caption views. Lists are borrowed, dynamically counted each
-     * iteration and cannot be reentered/mutated by callbacks. */
+     * before cleaning caption views. When supplied, the caption runtime scope
+     * provides these effects and a negative result stops the current operation.
+     * Lists are borrowed, dynamically counted each iteration and cannot be
+     * reentered/mutated by callbacks. */
     int mm_scene_start_playing(const MMScenePlaybackServices *);
     void mm_scene_stop_playing(const MMScenePlaybackServices *);
 #ifdef __cplusplus

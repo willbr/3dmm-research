@@ -1225,6 +1225,14 @@ void TextBoxGobject::Scroll(long scaVert)
     host.Check(mm_text_box_view_scroll(scaVert, &services));
 }
 
+void TextBoxGobject::_RestoreAuthoringBounds()
+{
+    AssertThis(0);
+    ViewportHost host(this);
+    const auto services = host.Services();
+    host.Check(mm_text_box_view_restore_bounds(&services));
+}
+
 /****************************************************
  *
  * Tells if any text is selected or not.
@@ -1965,38 +1973,6 @@ void TextBox::ClearUndo()
     TextBoxEditHost host; host.box = this;
     auto services = host.Services();
     host.Check(mm_text_box_clear_edit_undo(this, &services));
-}
-
-/****************************************************
- *
- * Ensure that the DocumentDisplayGraphicsObject for this tbox is the proper size,
- * used for cleaning after a playback.
- *
- * Parameters:
- * 	None.
- *
- * Returns:
- *  None.
- *
- ****************************************************/
-void TextBox::CleanDdg(void)
-{
-    AssertThis(0);
-
-    PDocumentDisplayGraphicsObject pddg;
-    RC rcAbs, rcRel;
-
-    pddg = PddgGet(0);
-    if (pddg == pvNil)
-    {
-        return;
-    }
-
-    AssertPo(pddg, 0);
-
-    pddg->GetPos(&rcAbs, &rcRel);
-    rcAbs.Set(kdzpBorderTbox, kdzpBorderTbox, -kdzpBorderTbox, -kdzpBorderTbox);
-    pddg->SetPos(&rcAbs, &rcRel);
 }
 
 /****************************************************

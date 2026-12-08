@@ -20,6 +20,9 @@ typedef struct Object
 {
     int id, story, visible, valid, view;
     MMI32 first, last;
+    struct Host *host;
+    MMTextBoxState caption;
+    MMTextBoxRuntime box;
 } Object;
 typedef struct Undo
 {
@@ -72,6 +75,7 @@ static void init(Host *h, unsigned unit)
     for (i = 0; i < 8; ++i)
     {
         h->objects[i].id = i;
+        h->objects[i].host = h;
         h->objects[i].valid = 1;
         h->objects[i].view = 1;
         h->objects[i].first = 1;
@@ -341,7 +345,7 @@ static void clean(void *p, void *o)
 }
 static MMScenePlaybackServices playback(Host *h)
 {
-    MMScenePlaybackServices s;
+    MMScenePlaybackServices s = {0};
     s.context = h;
     s.owner = &h->owner;
     s.lifetime = lifetime;
@@ -353,6 +357,93 @@ static MMScenePlaybackServices playback(Host *h)
     s.prerender = prerender;
     s.clean_text = clean;
     return s;
+}
+static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *q)
+{
+    Object *o = p;
+    Host *h = o->host;
+    switch (op)
+    {
+    case MM_TBOX_SCENE_LAST:
+        event(h, 40 + o->id);
+        if (h->fail == 1)
+            return -2;
+        q->value = h->owner.data.lastFrame;
+        break;
+    case MM_TBOX_VIEW:
+        event(h, 70 + o->id);
+        q->object = o->view ? o : NULL;
+        break;
+    case MM_TBOX_RESET_SCROLL:
+        CHECK(q->object == o);
+        event(h, 80 + o->id);
+        break;
+    case MM_TBOX_DIAGNOSTIC:
+        CHECK(q->value == MM_TBOX_MISSING_PLAYBACK_VIEW);
+        event(h, 90);
+        break;
+    case MM_TBOX_RESTORE_VIEW_BOUNDS:
+        CHECK(q->object == o);
+        event(h, 100 + o->id);
+        if (h->fail == 2 && o->id == 2)
+            return -2;
+        break;
+    default:
+        CHECK(0);
+    }
+    return 1;
+}
+
+static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
+{
+    Object *o = p;
+    MMTextBoxRuntimeServices runtime;
+    runtime.context = o;
+    runtime.call = caption_call;
+    return apply(context, &o->caption, &o->box, &runtime);
+}
+
+static void test_playback_caption_runtime(void)
+{
+    static const int startup[] = {36, 70, 80, 42, 72, 82, 75, 90, 91};
+    static const int stopped[] = {92, 70, 100, 71, 101, 72, 102, 73, 103, 74, 104, 75};
+    Host h;
+    MMScenePlaybackServices s;
+    int i;
+    init(&h, 1);
+    init_scene_members(&h.owner, &h.members);
+    s = playback(&h);
+    s.with_caption = with_caption;
+    s.story = s.visible = NULL;
+    s.view = NULL;
+    s.scroll = s.clean_text = NULL;
+    s.missing_view = NULL;
+    CHECK(mm_scene_member_append(&h.owner, MM_SCENE_ACTORS, &h.objects[6]));
+    for (i = 0; i < 6; ++i)
+    {
+        h.objects[i].caption.first = h.owner.data.currentFrame;
+        h.objects[i].caption.current = h.owner.data.currentFrame;
+        h.objects[i].caption.end = 21;
+        CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, &h.objects[i]));
+    }
+    h.objects[0].caption.story = h.objects[1].caption.story = 1;
+    h.objects[1].caption.current = 0;
+    h.objects[2].caption.end = 2147483647L;
+    h.objects[3].caption.first = 0;
+    h.objects[4].caption.end = 0;
+    h.objects[5].view = 0;
+
+    CHECK(mm_scene_start_playing(&s));
+    expect(&h, startup, sizeof(startup) / sizeof(*startup));
+    mm_scene_stop_playing(&s);
+    expect(&h, stopped, sizeof(stopped) / sizeof(*stopped));
+
+    h.fail = 1;
+    CHECK(!mm_scene_start_playing(&s));
+    expect(&h, startup, 4);
+    h.fail = 2;
+    mm_scene_stop_playing(&s);
+    expect(&h, stopped, 7);
 }
 static void test_playback(void)
 {
@@ -627,6 +718,7 @@ int main(void)
     test_properties();
     test_swaps();
     test_playback();
+    test_playback_caption_runtime();
     test_prepare_playback();
     test_files();
     puts("Scene control policy passed");

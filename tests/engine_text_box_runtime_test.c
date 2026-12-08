@@ -413,6 +413,16 @@ static int viewport(void)
     test.count = 0;
     CHECK(mm_text_box_view_scroll(MM_DOC_SCROLL_NONE, &services) == 1 && test.count == 1);
     CHECK(test.calls[0] == MM_BOX_VIEW_RESET_SCROLL && test.scroll_top == 0 && test.absolute.top == -16);
+    test.count = 0;
+    test.fail_at = 1;
+    CHECK(mm_text_box_view_restore_bounds(&services) == -65 && test.count == 1 && test.absolute.top == -16);
+    test.count = test.fail_at = 0;
+    test.relative.left = 256;
+    CHECK(mm_text_box_view_restore_bounds(&services) == 1 && test.count == 2);
+    CHECK(test.calls[0] == MM_BOX_VIEW_GET_POSITION && test.calls[1] == MM_BOX_VIEW_SET_POSITION);
+    CHECK(test.absolute.left == 5 && test.absolute.top == 5 && test.absolute.right == -5 && test.absolute.bottom == -5);
+    CHECK(test.relative.left == 256 && test.relative.top == 0 && test.relative.right == 65536 &&
+          test.relative.bottom == 65536);
     return 0;
 }
 

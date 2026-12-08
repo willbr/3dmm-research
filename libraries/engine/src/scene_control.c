@@ -77,6 +77,50 @@ int mm_scene_prepare_playback(MMFrameSoundQueue *sounds, const MMSceneSelectionS
            mm_scene_start_playing(playback);
 }
 
+static int reset_caption_scroll(void *context, MMTextBoxState *state, MMTextBoxRuntime *box,
+                                const MMTextBoxRuntimeServices *runtime)
+{
+    const MMI32 *frame = context;
+    MMTextBoxLifetime lifetime;
+    MMTextBoxRequest view;
+    int status;
+    (void)box;
+    if (state->story)
+    {
+        if (!mm_text_box_visible(state))
+            return 1;
+    }
+    else
+    {
+        status = mm_text_box_lifetime(state, &lifetime, runtime);
+        if (status < 0)
+            return status;
+        if (!status || lifetime.first != *frame)
+            return 1;
+    }
+    status = runtime->call(runtime->context, MM_TBOX_VIEW, &view);
+    if (status < 0)
+        return status;
+    if (view.object)
+        return runtime->call(runtime->context, MM_TBOX_RESET_SCROLL, &view);
+    view.value = MM_TBOX_MISSING_PLAYBACK_VIEW;
+    return runtime->call(runtime->context, MM_TBOX_DIAGNOSTIC, &view);
+}
+
+static int restore_caption_view(void *context, MMTextBoxState *state, MMTextBoxRuntime *box,
+                                const MMTextBoxRuntimeServices *runtime)
+{
+    MMTextBoxRequest view;
+    int status;
+    (void)context;
+    (void)state;
+    (void)box;
+    status = runtime->call(runtime->context, MM_TBOX_VIEW, &view);
+    if (status < 0)
+        return status;
+    return view.object ? runtime->call(runtime->context, MM_TBOX_RESTORE_VIEW_BOUNDS, &view) : 1;
+}
+
 int mm_scene_start_playing(const MMScenePlaybackServices *s)
 {
     const MMSceneOwner *owner = s->owner;
@@ -88,9 +132,14 @@ int mm_scene_start_playing(const MMScenePlaybackServices *s)
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_TEXTS); ++i)
     {
         object = mm_scene_member_at(owner, MM_SCENE_TEXTS, i);
-        if ((s->story(s->context, object) && s->visible(s->context, object)) ||
-            (!s->story(s->context, object) && s->lifetime(s->context, 1, object, &first, &last) &&
-             first == owner->data.currentFrame))
+        if (s->with_caption)
+        {
+            if (s->with_caption(object, reset_caption_scroll, &s->owner->data.currentFrame) < 0)
+                return 0;
+        }
+        else if ((s->story(s->context, object) && s->visible(s->context, object)) ||
+                 (!s->story(s->context, object) && s->lifetime(s->context, 1, object, &first, &last) &&
+                  first == owner->data.currentFrame))
         {
             view = s->view(s->context, object);
             if (view)
@@ -108,5 +157,14 @@ void mm_scene_stop_playing(const MMScenePlaybackServices *s)
     MMI32 i;
     s->prerender(s->context, 0);
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_TEXTS); ++i)
-        s->clean_text(s->context, mm_scene_member_at(owner, MM_SCENE_TEXTS, i));
+    {
+        void *object = mm_scene_member_at(owner, MM_SCENE_TEXTS, i);
+        if (s->with_caption)
+        {
+            if (s->with_caption(object, restore_caption_view, NULL) < 0)
+                return;
+        }
+        else
+            s->clean_text(s->context, object);
+    }
 }
