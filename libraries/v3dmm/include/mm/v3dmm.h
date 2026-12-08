@@ -2,6 +2,7 @@
 #ifndef MM_V3DMM_H
 #define MM_V3DMM_H
 #include "mm/vmm_dependencies.h"
+#include "mm/vmm_work.h"
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -73,6 +74,9 @@ Bundle ReadBundle(const std::filesystem::path &path, const Limits &limits = {});
 std::optional<Bundle> ProbeBundle(const std::filesystem::path &path, const Limits &limits = {});
 Package ReadPackage(const Range &archive, const Limits &limits = {});
 void Copy(const Range &range, const std::filesystem::path &output);
+using WorkingFiles = std::unique_ptr<MMVmmWork, decltype(&mm_vmm_work_close)>;
+WorkingFiles CreateWorkingFiles(const std::filesystem::path &parent, const char *prefix);
+std::filesystem::path StageWorkingMovie(MMVmmWork &, const Range &movie);
 // Extract only recognized chunky content members to caller-owned staging.
 // Returns original ZIP member names mapped to materialized paths.
 std::map<std::string, std::filesystem::path> Materialize(const Range &archive, const std::filesystem::path &directory,

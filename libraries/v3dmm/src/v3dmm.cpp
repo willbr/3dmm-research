@@ -335,6 +335,29 @@ void Copy(const Range &range, const std::filesystem::path &output)
         Require(status == MM_VMM_OK, mm_vmm_error(status));
     });
 }
+
+WorkingFiles CreateWorkingFiles(const std::filesystem::path &parent, const char *prefix)
+{
+    MMVmmResult status;
+    WorkingFiles work(mm_vmm_work_create(parent.u8string().c_str(), prefix, &status), mm_vmm_work_close);
+    if (status == MM_VMM_NO_MEMORY)
+        throw std::bad_alloc();
+    Require(bool(work), "Cannot create a private movie content directory");
+    return work;
+}
+
+std::filesystem::path StageWorkingMovie(MMVmmWork &work, const Range &movie)
+{
+    RangeInput input(movie);
+    const auto reader = input.VmmReader();
+    const char *path = nullptr;
+    const auto status = mm_vmm_work_stage_movie(&work, &reader, &path);
+    if (status == MM_VMM_NO_MEMORY)
+        throw std::bad_alloc();
+    Require(status == MM_VMM_OK, mm_vmm_error(status));
+    return std::filesystem::u8path(path);
+}
+
 std::map<std::string, std::filesystem::path> Materialize(const Range &archive, const std::filesystem::path &directory,
                                                          const Limits &limits)
 {

@@ -1,9 +1,12 @@
-#include "vmm_work.h"
-#include "movie_stage.h"
+/* Licensed under the MIT License. */
+#include "mm/vmm_work.h"
+#include "mm/vmm_file.h"
+#include "mm/movie_publish.h"
 #include "mm/native_files.h"
-#include <SDL3/SDL_stdinc.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 typedef struct WorkPath
 {
@@ -11,7 +14,7 @@ typedef struct WorkPath
     int directory;
 } WorkPath;
 
-struct MarcusVmmWork
+struct MMVmmWork
 {
     WorkPath *last;
     const char *root, *package, *movie;
@@ -38,67 +41,67 @@ static WorkPath *new_path(const char *parent, const char *leaf, int directory)
     return entry;
 }
 
-static const char *remember(MarcusVmmWork *work, WorkPath *entry)
+static const char *remember(MMVmmWork *work, WorkPath *entry)
 {
     entry->previous = work->last;
     work->last = entry;
     return (const char *)(entry + 1);
 }
 
-static MMMovieStageResult reserve_directory(MarcusVmmWork *work, const char *parent, const char *leaf,
-                                            const char **path, int *status)
+static MMMovieStageResult reserve_directory(MMVmmWork *work, const char *parent, const char *leaf,
+                                            const char **path, MMVmmResult *status)
 {
     WorkPath *entry = new_path(parent, leaf, 1);
     int result;
     if (!entry)
     {
-        *status = MARCUS_VMM_WORK_MEMORY;
+        *status = MM_VMM_NO_MEMORY;
         return MM_MOVIE_STAGE_ERROR;
     }
     result = mm_native_directory_create_exclusive_utf8((const char *)(entry + 1));
     if (result != MM_NATIVE_DIRECTORY_CREATED)
     {
         free(entry);
-        *status = MARCUS_VMM_WORK_DIRECTORY;
+        *status = MM_VMM_CREATE_FAILED;
         return result == MM_NATIVE_DIRECTORY_EXISTS ? MM_MOVIE_STAGE_COLLISION : MM_MOVIE_STAGE_ERROR;
     }
     *path = remember(work, entry);
-    *status = MARCUS_VMM_WORK_OK;
+    *status = MM_VMM_OK;
     return MM_MOVIE_STAGE_OK;
 }
 
-typedef struct RootReservation
+MMVmmWork *mm_vmm_work_create(const char *parent, const char *prefix, MMVmmResult *status)
 {
-    MarcusVmmWork *work;
-    const char *temporary;
-    int *status;
-} RootReservation;
-
-static MMMovieStageResult reserve_root(void *context, const char *directory, const char *leaf)
-{
-    RootReservation *root = context;
-    (void)leaf;
-    return reserve_directory(root->work, root->temporary, directory, &root->work->root, root->status);
-}
-
-MarcusVmmWork *marcus_vmm_work_create(const char *temporary, int *status)
-{
-    MarcusVmmWork *work = calloc(1, sizeof(*work));
-    RootReservation root;
-    *status = MARCUS_VMM_WORK_MEMORY;
+    char leaf[64];
+    size_t prefix_bytes;
+    unsigned attempt;
+    MMU32 stamp = (MMU32)time(NULL) ^ (MMU32)clock();
+    MMVmmWork *work;
+    *status = MM_VMM_CREATE_FAILED;
+    if (!parent || !*parent || !prefix || strpbrk(prefix, "/\\:"))
+        return NULL;
+    prefix_bytes = strlen(prefix);
+    if (prefix_bytes > sizeof(leaf) - sizeof("00000000"))
+        return NULL;
+    *status = MM_VMM_NO_MEMORY;
+    work = calloc(1, sizeof(*work));
     if (!work)
         return NULL;
-    root.work = work;
-    root.temporary = temporary;
-    root.status = status;
-    *status = MARCUS_VMM_WORK_DIRECTORY;
-    if (marcus_stage_reserve(MARCUS_WORKING_CONTENT, NULL, NULL, reserve_root, &root))
+    memcpy(leaf, prefix, prefix_bytes);
+    for (attempt = 0; attempt < 100; ++attempt)
+    {
+        /* Each root name has a fixed width to fit legacy filename buffers. */
+        sprintf(leaf + prefix_bytes, "%08lx", (unsigned long)stamp++);
+        if (reserve_directory(work, parent, leaf, &work->root, status) != MM_MOVIE_STAGE_COLLISION)
+            break;
+    }
+    if (work->root)
         return work;
     free(work);
     return NULL;
 }
 
-void marcus_vmm_work_close(MarcusVmmWork *work)
+void mm_vmm_work_close(MMVmmWork *work)
 {
     if (work)
     {
@@ -118,34 +121,39 @@ void marcus_vmm_work_close(MarcusVmmWork *work)
     }
 }
 
-const char *marcus_vmm_work_movie(MarcusVmmWork *work)
+MMVmmResult mm_vmm_work_stage_movie(MMVmmWork *work, const MMVmmReader *input, const char **path)
 {
     WorkPath *entry;
+    MMVmmResult status;
     if (work->movie)
-        return work->movie;
+        return MM_VMM_CREATE_FAILED;
     entry = new_path(work->root, "movie.3mm", 0);
     if (!entry)
-        return NULL;
+        return MM_VMM_NO_MEMORY;
+    status = mm_vmm_copy_file((const char *)(entry + 1), input);
+    if (status != MM_VMM_OK)
+    {
+        free(entry);
+        return status;
+    }
     work->movie = remember(work, entry);
-    return work->movie;
+    *path = work->movie;
+    return MM_VMM_OK;
 }
 
-const char *marcus_vmm_work_package(MarcusVmmWork *work, MMU32 index, int *status)
+const char *mm_vmm_work_package(MMVmmWork *work, MMU32 index, MMVmmResult *status)
 {
     char leaf[32];
-    int size = SDL_snprintf(leaf, sizeof(leaf), "package-%lu", (unsigned long)index);
+    sprintf(leaf, "package-%lu", (unsigned long)index);
     work->package = NULL;
-    *status = MARCUS_VMM_WORK_DIRECTORY;
-    if (size < 0 || (size_t)size >= sizeof(leaf))
-        return NULL;
     reserve_directory(work, work->root, leaf, &work->package, status);
     return work->package;
 }
 
-int marcus_vmm_work_record_member(MarcusVmmWork *work, const char *leaf)
+int mm_vmm_work_record_member(MMVmmWork *work, const char *leaf)
 {
     WorkPath *entry;
-    if (!work->package || !*leaf || strpbrk(leaf, "/\\:") || !strcmp(leaf, ".") || !strcmp(leaf, ".."))
+    if (!work->package || !leaf || !*leaf || strpbrk(leaf, "/\\:") || !strcmp(leaf, ".") || !strcmp(leaf, ".."))
         return 0;
     entry = new_path(work->package, leaf, 0);
     if (!entry)

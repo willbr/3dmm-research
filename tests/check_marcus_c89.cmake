@@ -35,7 +35,6 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/src/marcus/movie_zip.c"
   "${SOURCE}/src/marcus/movie_zip_file.c"
   "${SOURCE}/src/marcus/movie_stage.c"
-  "${SOURCE}/src/marcus/vmm_work.c"
   "${SOURCE}/src/marcus/movie_font_files.c"
   "${SOURCE}/src/marcus/scene_organiser.c"
   "${SOURCE}/src/marcus/camera_picker.c"

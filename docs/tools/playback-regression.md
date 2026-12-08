@@ -40677,3 +40677,39 @@ sequences, and two audible PCM captures. All eight SDL frame,
 presentation and sound event sequences matched. All 144 retail verdicts
 matched the preceding suite, including 45 differences and 40
 inconclusive comparisons. Evidence is in `tmp/c89-studio-package-order`.
+
+## Shared C89 VMM working files (8 December 2026)
+
+Studio and Marcus use the same C89 owner for VMM working directories
+and materialized movies. The owner copies the retained input range to
+an exclusive output, tracks the file after a successful copy and
+cleans up its owned paths in reverse order.
+
+The VMM fixture checked partial-copy cleanup, an occupied working
+path, independent working directories, private package member cleanup
+and a working movie whose offset exceeds 4 GiB. A native C copy and
+cleanup fixture passed under AddressSanitizer on Windows x86 and x64.
+The live Studio probe rejected an unreadable inner movie, restored
+source-6 mounts, reopened the preceding VMM with matching pixels and
+actor state, and released its working directories on close.
+
+Studio passed all nine VMM authoring and reopen checks and reproduced
+six VMM outputs byte for byte. Marcus Save Copy reproduced a repeated
+dependency bundle on x86 and x64. Three storyboard exports preserved
+four scene ranges, seven authored images and their camera slots.
+Two ordinary VMMs, clipboard and caption saves, and eight sound-edit
+saves matched the previous bytes. Three sound-edit VMMs and six other
+VMMs matched their sampled playback.
+
+All 22 focused x64 checks, 13 x86 checks and 31 C89 syntax checks passed.
+The relocated working-file source compiled under strict C89 for Windows
+x86, Windows x64 and Linux x64. Studio and Marcus rebuilt, and Marcus
+was relaunched.
+
+Suite `20261208T142110Z-588e29e2` completed 48 runs, with 32 fresh SDL
+Studio and Marcus captures and 16 retained retail captures. It matched
+251 seek images per player, eight Marcus frame and presentation
+sequences, and two audible PCM captures. All eight SDL frame,
+presentation and sound event sequences matched. All 144 retail verdicts
+matched the preceding suite, including 45 differences and 40
+inconclusive comparisons. Evidence is in `tmp/c89-shared-vmm-work`.

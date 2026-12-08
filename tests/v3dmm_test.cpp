@@ -103,6 +103,34 @@ void FailedBundleOutputTests(const fs::path &root)
     Write(output, "existing candidate");
     Check(mm_vmm_write_file(output.u8string().c_str(), &reader, &library, nullptr, 1) == MM_VMM_CREATE_FAILED &&
           calls == 0 && Read(output) == "existing candidate");
+
+    const auto parent = root / fs::u8path(u8"working-\u03a9");
+    fs::create_directory(parent);
+    auto first = V::CreateWorkingFiles(parent, "");
+    const auto firstRoot = fs::directory_iterator(parent)->path();
+    const char *staged = nullptr;
+    Check(mm_vmm_work_stage_movie(first.get(), &reader, &staged) == MM_VMM_READ_FAILED &&
+          calls == 2 && !staged && fs::is_empty(firstRoot));
+    const auto occupied = firstRoot / "movie.3mm";
+    Write(occupied, "unowned movie");
+    calls = 0;
+    Check(mm_vmm_work_stage_movie(first.get(), &reader, &staged) == MM_VMM_CREATE_FAILED &&
+          calls == 0 && !staged && Read(occupied) == "unowned movie");
+
+    auto second = V::CreateWorkingFiles(parent, "");
+    const auto movie = V::StageWorkingMovie(*second, V::WholeFile(output));
+    Check(movie.parent_path() != firstRoot && Read(movie) == "existing candidate");
+    first.reset();
+    Check(Read(occupied) == "unowned movie" && Read(movie) == "existing candidate");
+    Check(mm_vmm_work_stage_movie(second.get(), &reader, &staged) == MM_VMM_CREATE_FAILED && !staged && calls == 0);
+    MMVmmResult status;
+    const auto *packagePath = mm_vmm_work_package(second.get(), 29, &status);
+    Check(packagePath && status == MM_VMM_OK && !mm_vmm_work_record_member(second.get(), "../neighbor.3cn"));
+    const auto member = fs::u8path(packagePath) / "owned.3cn";
+    Write(member, "member");
+    Check(mm_vmm_work_record_member(second.get(), "owned.3cn"));
+    second.reset();
+    Check(!fs::exists(movie.parent_path()) && Read(occupied) == "unowned movie");
 }
 
 void StudioBundleTest(const fs::path &root, const std::string &name, const V::Range &archive)
@@ -162,8 +190,8 @@ void WideBundleTest(const fs::path &root, const std::string &vxp, const std::str
     const auto package = bundle.DependencyAt(1);
     Check(package.archive.offset > UINT32_MAX && bundle.movie.offset > UINT32_MAX);
     Check(V::ReadPackage(package.archive).name == name);
-    V::Copy(bundle.movie, root / "wide-inner.3mm");
-    Check(Read(root / "wide-inner.3mm") == movie);
+    auto workspace = V::CreateWorkingFiles(root, "");
+    Check(Read(V::StageWorkingMovie(*workspace, bundle.movie)) == movie);
 }
 void Fixture(const fs::path &path, bool empty = false, bool packed = false)
 {

@@ -14,7 +14,7 @@ target_sources(marcus-player PRIVATE archive_file.c archive_file_host.cpp storyb
   preview_process.c preview_mounts.c scene_render_snapshot.c frame_preview_worker.c text_preview.c background_preview.c background_preview_host.cpp
   scene_preview.c timing_worker.c timing_request.c timing_result.c timing_analysis.c waveform_media.c movie_font_files.c
   movie_browser_worker.c movie_browser_listing.c movie_browser_media.c movie_browser_bundle.c movie_browser_host.cpp
-  movie_zip_file.c movie_stage.c vmm_work.c)
+  movie_zip_file.c movie_stage.c)
 if(WIN32)
   target_compile_definitions(marcus-player PRIVATE MARCUS_ASM_WORKER_PATH="${PROJECT_SOURCE_DIR}/build/marcus-x86/src/marcus/marcus-asm-worker.exe")
   if(CMAKE_SIZEOF_VOID_P EQUAL 4)

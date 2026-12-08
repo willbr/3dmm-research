@@ -27,8 +27,6 @@ int marcus_stage_reserve(int kind, const char *stamp, const char *leaf_override,
     }
     else if (kind == MARCUS_WORKING_POSTER)
         prefix = "marcus-movie-";
-    else if (kind == MARCUS_WORKING_CONTENT)
-        prefix = "marcus-content-";
 
     if (!stamp)
     {

@@ -150,6 +150,12 @@ after its original path is renamed or replaced.
 After validation, C89 moves the counted names into the retained list
 and pins the embedded ranges. Studio and Marcus resolve packages from
 that list, and Marcus carries it forward to Save Copy.
+
+Both hosts stage the inner movie under an exclusively reserved directory
+owned by C89. The same owner records Marcus's privately extracted package
+files and removes its own files in reverse order after a failed open
+or document close. A failed copy leaves the working path unpublished.
+
 `mm/vxp_package.h` supplies their shared C89 VXP member validation, budgets,
 PhysicsFS duplicate selection and Portable CFG parsing. Both metadata reads and
 extraction use the selected central-directory indices. Miniz supplies ZIP

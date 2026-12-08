@@ -1,0 +1,29 @@
+/* Licensed under the MIT License. */
+#ifndef MM_VMM_WORK_H
+#define MM_VMM_WORK_H
+#include "mm/vmm_wire.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct MMVmmWork MMVmmWork;
+
+/* Reserve an exclusive working directory inside the supplied UTF-8
+ * parent. Paths returned by this owner last until close. */
+MMVmmWork *mm_vmm_work_create(const char *parent, const char *prefix, MMVmmResult *);
+void mm_vmm_work_close(MMVmmWork *);
+/* Create one working movie from an exact retained range. On failure
+ * the result path is untouched and a partially copied file is removed.
+ * Close removes the successfully staged movie. */
+MMVmmResult mm_vmm_work_stage_movie(MMVmmWork *, const MMVmmReader *, const char **path);
+/* Reserve the directory for one synchronous package extraction. Record each
+ * closed output before starting the next package. An extractor must remove
+ * the outputs it has created if recording fails. */
+const char *mm_vmm_work_package(MMVmmWork *, MMU32 index, MMVmmResult *);
+int mm_vmm_work_record_member(MMVmmWork *, const char *leaf);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

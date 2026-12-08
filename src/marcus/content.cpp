@@ -3,7 +3,6 @@
 #include "studio_packs.h"
 #include "studio_settings_reader.h"
 #include "studio_vmm_content.h"
-#include "vmm_work.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/stock_content.h"
 #include "mm/vmm_dependencies.h"
@@ -62,24 +61,16 @@ struct MarcusContent::Impl
 {
     std::shared_ptr<MarcusMovieFile> input;
     fs::path root;
-    std::unique_ptr<MarcusVmmWork, decltype(&marcus_vmm_work_close)> work{nullptr, marcus_vmm_work_close};
+    V::WorkingFiles work{nullptr, mm_vmm_work_close};
     std::unique_ptr<StudioV3dmm::Store> packages;
     V::DependencyList dependencies{nullptr, mm_vmm_dependency_list_close};
     bool catalogRead = false;
     int defaultsLoaded = 0;
-    MarcusVmmWork *Working()
+    MMVmmWork &Working()
     {
         if (!work)
-        {
-            const auto temporary = fs::temp_directory_path().u8string();
-            int status;
-            work.reset(marcus_vmm_work_create(temporary.c_str(), &status));
-            if (status == MARCUS_VMM_WORK_MEMORY)
-                throw std::bad_alloc();
-            if (!work)
-                throw std::runtime_error("Cannot create a private movie content directory");
-        }
-        return work.get();
+            work = V::CreateWorkingFiles(fs::temp_directory_path(), "marcus-content-");
+        return *work;
     }
     void Catalog()
     {
@@ -92,15 +83,15 @@ struct MarcusContent::Impl
     StudioV3dmm::Installation Materialize(const V::Range &archive, std::size_t index,
                                           const V::Package &metadata)
     {
-        auto *stage = Working();
-        int status;
-        const char *directory = marcus_vmm_work_package(stage, static_cast<MMU32>(index), &status);
-        if (status == MARCUS_VMM_WORK_MEMORY)
+        auto *stage = &Working();
+        MMVmmResult status;
+        const char *directory = mm_vmm_work_package(stage, static_cast<MMU32>(index), &status);
+        if (status == MM_VMM_NO_MEMORY)
             throw std::bad_alloc();
         if (!directory)
             throw std::runtime_error("Portable package staging path already exists");
         auto members = V::Materialize(archive, fs::u8path(directory), {}, [stage](const char *filename) {
-            if (!marcus_vmm_work_record_member(stage, filename))
+            if (!mm_vmm_work_record_member(stage, filename))
                 throw std::bad_alloc();
         });
         return {metadata.name, metadata.author,         {},
@@ -168,11 +159,7 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
             return impl->Materialize(archive, index, metadata);
         });
     StudioV3dmm::MountMoviePackages(files, resolved.portable);
-    const char *workingMovie = marcus_vmm_work_movie(impl->Working());
-    if (!workingMovie)
-        throw std::bad_alloc();
-    movie = fs::u8path(workingMovie);
-    V::Copy(bundle->movie, movie);
+    movie = V::StageWorkingMovie(impl->Working(), bundle->movie);
     if (!impl->input->contentOrigin.empty()) movie = impl->input->path;
 }
 MarcusContent::~MarcusContent() = default;

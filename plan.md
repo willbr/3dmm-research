@@ -4526,9 +4526,15 @@ C89. The same ordered rows drive package comparison, mount precedence
 and VMM publication. C89 resolves apply requests in order and unwinds
 staged installations or dependencies when an operation fails.
 
-Next, move Studio's materialized VMM working movie into a C89 file
-lease. Share the ownership and cleanup policy with Marcus while keeping
-the host adapters for native paths and movie archives.
+Studio and Marcus now share the C89 owner for materialized VMM working
+files. It reserves each working directory, writes the inner movie
+from the retained input range and removes its owned files when the
+movie closes or open fails. Marcus registers its private extracted
+members with the same owner.
+
+Next, move Studio's temporary save paths and autosave file ownership
+into the shared C89 movie save transaction. Keep native archive binding
+in the host and verify Save, Save As and retry against retail files.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -13,7 +13,6 @@
 #include <cstdlib>
 #include <exception>
 #include <memory>
-#include <random>
 #include <stdexcept>
 #include "studio.h"
 #include "studio_pack_options.h"
@@ -120,15 +119,7 @@ bool LibraryAvailable(const char *name)
 struct NativeDocument
 {
     std::vector<std::string> libraries;
-    fs::path working;
-    ~NativeDocument()
-    {
-        if (!working.empty())
-        {
-            std::error_code ignored;
-            fs::remove(working, ignored); // The engine may still own it; never force deletion.
-        }
-    }
+    V::WorkingFiles workingFiles{nullptr, mm_vmm_work_close};
     bool Save(const MMMoviePackageSelection &selection, PFilename movie, PFilename destination) const
     {
         try
@@ -198,14 +189,11 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
             auto resolved = ResolveMoviePackages(*bundle->dependencies, LibraryAvailable, [] { return store.get(); });
             portable = std::move(resolved.portable);
             document->libraries.insert(document->libraries.end(), resolved.libraries.begin(), resolved.libraries.end());
-            auto work = store->Root() / "work";
+            const auto work = store->Root() / "work";
             fs::create_directories(work);
-            auto candidate = work / ("movie-" + std::to_string(std::random_device{}()) + ".3mm");
-            if (fs::exists(candidate))
-                throw std::runtime_error("VMM working path already exists");
-            V::Copy(bundle->movie, candidate);
-            document->working = std::move(candidate);
-            if (!FilenameOf(document->working, static_cast<PFilename>(working)))
+            document->workingFiles = V::CreateWorkingFiles(work, "");
+            const auto staged = V::StageWorkingMovie(*document->workingFiles, bundle->movie);
+            if (!FilenameOf(staged, static_cast<PFilename>(working)))
                 throw std::runtime_error("VMM working path cannot be represented by the movie engine");
         }
         auto selection = RetainMoviePackages(std::move(portable));
