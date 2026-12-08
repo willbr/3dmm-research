@@ -454,12 +454,13 @@ static int restore_caption(void *text, const MMTextBoxClipboard *clipboard, cons
         return result;
     if (revision)
     {
-        q.value = revision->width;
-        q.second = revision->font_system;
-        q.word = revision->font_name.count;
-        q.flags = revision->font_name.unit;
-        q.font_name = mm_movie_title_text(&revision->font_name);
-        result = CALL(MM_BOX_SET_REVISION_METADATA);
+        MMTextBoxRevisionMetadata metadata;
+        metadata.width = revision->width;
+        metadata.font_system = revision->font_system;
+        metadata.font_count = revision->font_name.count;
+        metadata.font_unit = revision->font_name.unit;
+        metadata.font_name = mm_movie_title_text(&revision->font_name);
+        result = p->apply_revision_metadata(p->context, text, &metadata);
         if (result <= 0)
             return result;
     }
@@ -524,7 +525,7 @@ done:
 int mm_text_box_revision_capture(void *text, MMTextBoxRevision *revision, const MMTextBoxEditServices *p)
 {
     MMTextBoxRevision captured = {0};
-    MMTextBoxEditRequest q = {0};
+    MMTextBoxRevisionMetadata metadata;
     const MMTextBoxState *state = p->state(p->context, text);
     int result;
     captured.first = state->first;
@@ -532,14 +533,13 @@ int mm_text_box_revision_capture(void *text, MMTextBoxRevision *revision, const 
     result = capture_caption(text, &captured.content, p);
     if (result > 0)
     {
-        q.object = text;
-        result = CALL(MM_BOX_GET_REVISION_METADATA);
+        result = p->read_revision_metadata(p->context, text, &metadata);
         if (result > 0)
         {
-            captured.width = q.value;
-            captured.font_system = q.second;
-            result = mm_movie_title_init(&captured.font_name, q.flags) &&
-                     mm_movie_title_set(&captured.font_name, q.font_name, q.word);
+            captured.width = metadata.width;
+            captured.font_system = metadata.font_system;
+            result = mm_movie_title_init(&captured.font_name, metadata.font_unit) &&
+                     mm_movie_title_set(&captured.font_name, metadata.font_name, metadata.font_count);
         }
     }
     if (result > 0)

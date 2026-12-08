@@ -378,7 +378,7 @@ typedef struct RevisionTestHost
     MMI32 source_encoding, restored_encoding;
 } RevisionTestHost;
 
-enum { BOX_TEST_SNAPSHOT_RESTORE = -11 };
+enum { BOX_TEST_SNAPSHOT_RESTORE = -11, BOX_TEST_READ_REVISION = -12, BOX_TEST_APPLY_REVISION = -13 };
 typedef struct RevisionRestoreTarget
 {
     MMPieceTable pieces;
@@ -446,33 +446,32 @@ static int with_revision_restore(void *context, void *text, const MMTextCopySnap
     return result;
 }
 
-static int revision_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditRequest *request)
+static int read_revision_metadata(void *context, void *text, MMTextBoxRevisionMetadata *metadata)
 {
     RevisionTestHost *host = context;
-    TestBox *box;
-    int result;
-    if (op != MM_BOX_GET_REVISION_METADATA && op != MM_BOX_SET_REVISION_METADATA)
-        return box_call(&host->base, op, request);
-    result = box_step(&host->base, op);
+    TestBox *box = text;
+    int result = box_step(&host->base, BOX_TEST_READ_REVISION);
     if (result <= 0)
         return result;
-    box = request->object;
-    switch (op)
-    {
-    case MM_BOX_GET_REVISION_METADATA:
-        request->value = box->width;
-        request->second = host->source_encoding;
-        request->word = host->source_font.count;
-        request->flags = host->source_font.unit;
-        request->font_name = mm_movie_title_text(&host->source_font);
-        return 1;
-    case MM_BOX_SET_REVISION_METADATA:
-        box->width = request->value;
-        host->restored_encoding = request->second;
-        return mm_movie_title_init(&host->restored_font, request->flags) &&
-               mm_movie_title_set(&host->restored_font, request->font_name, request->word);
-    default: return -74;
-    }
+    metadata->width = box->width;
+    metadata->font_system = host->source_encoding;
+    metadata->font_count = host->source_font.count;
+    metadata->font_unit = host->source_font.unit;
+    metadata->font_name = mm_movie_title_text(&host->source_font);
+    return 1;
+}
+
+static int apply_revision_metadata(void *context, void *text, const MMTextBoxRevisionMetadata *metadata)
+{
+    RevisionTestHost *host = context;
+    TestBox *box = text;
+    int result = box_step(&host->base, BOX_TEST_APPLY_REVISION);
+    if (result <= 0)
+        return result;
+    box->width = metadata->width;
+    host->restored_encoding = metadata->font_system;
+    return mm_movie_title_init(&host->restored_font, metadata->font_unit) &&
+           mm_movie_title_set(&host->restored_font, metadata->font_name, metadata->font_count);
 }
 
 static int revision_metadata(void)
@@ -497,7 +496,8 @@ static int revision_metadata(void)
     {
         services = box_setup(&host.base);
         services.context = &host;
-        services.call = revision_call;
+        services.read_revision_metadata = read_revision_metadata;
+        services.apply_revision_metadata = apply_revision_metadata;
         services.with_snapshot_restore = with_revision_restore;
         source = &host.base.objects[0];
         source->width = 123;
@@ -520,9 +520,14 @@ static int revision_metadata(void)
         revision.width = 99;
         CHECK(mm_text_box_revision_capture(source, &revision, &services) == -73);
         CHECK(revision.width == 99 && !revision.content.text.bytes.buffers[0].data);
-        CHECK(host.base.events[3].op == MM_BOX_GET_REVISION_METADATA);
+        CHECK(host.base.events[3].op == BOX_TEST_READ_REVISION);
 
         host.base.calls = host.base.failAt = 0;
+        host.source_font.unit = 3;
+        CHECK(!mm_text_box_revision_capture(source, &revision, &services));
+        CHECK(revision.width == 99 && !revision.content.text.bytes.buffers[0].data);
+        host.source_font.unit = unit;
+        host.base.calls = 0;
         CHECK(mm_text_box_revision_capture(source, &revision, &services) == 1);
         CHECK(revision.width == 123 && revision.font_system == host.source_encoding &&
               revision.font_name.unit == unit && revision.font_name.count == 3);
@@ -546,7 +551,7 @@ static int revision_metadata(void)
         CHECK(host.restored_encoding == host.source_encoding && host.restored_font.count == 3 &&
               !memcmp(mm_movie_title_text(&host.restored_font), name, 3 * unit));
         CHECK(host.base.events[2].op == BOX_TEST_SNAPSHOT_RESTORE &&
-              host.base.events[3].op == MM_BOX_SET_REVISION_METADATA && host.base.events[4].op == MM_BOX_SET_DEFAULTS);
+              host.base.events[3].op == BOX_TEST_APPLY_REVISION && host.base.events[4].op == MM_BOX_SET_DEFAULTS);
 
         host.base.calls = 0;
         host.base.failAt = 3;
@@ -557,7 +562,7 @@ static int revision_metadata(void)
         host.base.calls = host.base.failAt = 0;
         rebuilt->refs = 1;
         rebuilt->suspended = 0;
-        host.base.falseOp = MM_BOX_SET_REVISION_METADATA;
+        host.base.falseOp = BOX_TEST_APPLY_REVISION;
         CHECK(!mm_text_box_revision_rebuild(&revision, &output, &services) && !output && !rebuilt->refs);
         CHECK(host.base.calls == 5 && host.base.events[4].op == MM_BOX_RELEASE);
         mm_text_box_revision_dispose(&revision);

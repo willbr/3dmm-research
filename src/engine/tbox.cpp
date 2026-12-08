@@ -1400,19 +1400,18 @@ PTBOX TextBox::PtboxNew(PScene pscen, RC *prcRel, bool fStory)
     return result;
 }
 
-bool TextBox::FCaptureRevision(MMTextBoxRevision *revision)
+int TextBox::_WithRevisionCapture(void *, void *object, MMTextBoxRevision *revision, MMTextBoxRevisionCapture capture)
 {
     TextBoxEditHost host;
     const auto services = host.Services();
-    return mm_text_box_revision_capture(this, revision, &services) > 0;
+    return capture(object, revision, &services);
 }
 
-PTBOX TextBox::PtboxFromRevision(const MMTextBoxRevision &revision)
+int TextBox::_WithRevisionRebuild(void *, const MMTextBoxRevision *revision, void **object, MMTextBoxRevisionRebuild rebuild)
 {
     TextBoxEditHost host;
     const auto services = host.Services();
-    void *result;
-    return mm_text_box_revision_rebuild(&revision, &result, &services) > 0 ? static_cast<PTBOX>(result) : nullptr;
+    return rebuild(revision, object, &services);
 }
 
 /****************************************************

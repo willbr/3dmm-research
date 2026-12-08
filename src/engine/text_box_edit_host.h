@@ -96,6 +96,31 @@ struct TextBoxEditHost
             auto &host = *static_cast<TextBoxEditHost *>(context);
             return host.Guard([&] { return static_cast<PTBOX>(text)->_WithSnapshotRestore(*snapshot, restore); });
         };
+        s.read_revision_metadata = [](void *context, void *text, MMTextBoxRevisionMetadata *metadata) {
+            auto &host = *static_cast<TextBoxEditHost *>(context);
+            auto box = static_cast<PTBOX>(text);
+            return host.Guard([&] {
+                metadata->width = box->_dxpDef;
+                metadata->font_system = box->_oskFont;
+                metadata->font_name = box->_stnFontDef.Prgch();
+                metadata->font_count = box->_stnFontDef.Cch();
+                metadata->font_unit = sizeof(achar);
+                return 1;
+            });
+        };
+        s.apply_revision_metadata = [](void *context, void *text, const MMTextBoxRevisionMetadata *metadata) {
+            auto &host = *static_cast<TextBoxEditHost *>(context);
+            auto box = static_cast<PTBOX>(text);
+            return host.Guard([&] {
+                if (metadata->font_unit != sizeof(achar))
+                    return 0;
+                box->_dxpDef = metadata->width;
+                box->_oskFont = static_cast<short>(metadata->font_system);
+                box->_stnFontDef.SetRgch(const_cast<achar *>(static_cast<const achar *>(metadata->font_name)),
+                                        metadata->font_count);
+                return 1;
+            });
+        };
         s.undo = Undo;
         s.allocate_clipboard = [](void *context, void **document, MMTextBoxClipboard **payload) -> int {
             auto &host = *static_cast<TextBoxEditHost *>(context);
@@ -211,26 +236,6 @@ struct TextBoxEditHost
             }
             case MM_BOX_PUBLISH_CHARACTER: *h.characterOutput = KauaiTextFormat::UnpackCharacter(q->character); break;
             case MM_BOX_PUBLISH_MASK: *h.maskOutput = q->word; break;
-            case MM_BOX_GET_REVISION_METADATA:
-            {
-                auto box = static_cast<PTBOX>(q->object);
-                q->value = box->_dxpDef;
-                q->second = box->_oskFont;
-                q->font_name = box->_stnFontDef.Prgch();
-                q->word = box->_stnFontDef.Cch();
-                q->flags = sizeof(achar);
-                break;
-            }
-            case MM_BOX_SET_REVISION_METADATA:
-            {
-                auto box = static_cast<PTBOX>(q->object);
-                if (q->flags != sizeof(achar))
-                    return 0;
-                box->_dxpDef = q->value;
-                box->_oskFont = static_cast<short>(q->second);
-                box->_stnFontDef.SetRgch(const_cast<achar *>(static_cast<const achar *>(q->font_name)), q->word);
-                break;
-            }
             case MM_BOX_WORKSPACE:
                 q->value = h.scene->Pmvie()->Pmcc()->Dxp(); q->second = h.scene->Pmvie()->Pmcc()->Dyp(); break;
             default: return -2;

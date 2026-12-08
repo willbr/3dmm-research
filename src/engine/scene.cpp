@@ -1436,12 +1436,8 @@ MMSceneContentServices Scene::_ContentServices()
     s.update_roll = [](void *p) { static_cast<PScene>(p)->Pmvie()->Pmcc()->UpdateRollCall(); };
     s.caption_scene = this;
     s.caption_data = [](void *, void *text) { return &static_cast<PTBOX>(text)->_data; };
-    s.capture_caption = [](void *, void *text, MMTextBoxRevision *revision) -> int {
-        return static_cast<PTBOX>(text)->FCaptureRevision(revision);
-    };
-    s.rebuild_caption = [](void *, const MMTextBoxRevision *revision) -> void * {
-        return TextBox::PtboxFromRevision(*revision);
-    };
+    s.with_caption_capture = TextBox::_WithRevisionCapture;
+    s.with_caption_rebuild = TextBox::_WithRevisionRebuild;
     s.new_undo = [](void *, int text) -> void * {
         return text ? static_cast<void *>(SceneUndoText::PsunxNew()) : static_cast<void *>(SceneActorUndo::PsunaNew());
     };

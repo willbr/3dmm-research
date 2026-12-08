@@ -32,6 +32,13 @@ typedef struct MMTextBoxRevision
     MMI32 width, font_system;
     MMI32 first, end;
 } MMTextBoxRevision;
+typedef struct MMTextBoxRevisionMetadata
+{
+    MMI32 width, font_system;
+    const void *font_name;
+    MMU32 font_count;
+    unsigned font_unit;
+} MMTextBoxRevisionMetadata;
 typedef enum MMTextBoxEditOperation
 {
     MM_BOX_ALLOCATE, MM_BOX_INITIALIZE, MM_BOX_RELEASE, MM_BOX_RETAIN,
@@ -47,8 +54,7 @@ typedef enum MMTextBoxEditOperation
     MM_BOX_SET_BOUNDS, MM_BOX_ADD, MM_BOX_SELECT, MM_BOX_ATTACH_MOUSE,
     MM_BOX_UNDO_SCENE, MM_BOX_UNDO_FRAME, MM_BOX_CURRENT_SCENE, MM_BOX_SWITCH_SCENE,
     MM_BOX_SEEK_SCENE, MM_BOX_STORY, MM_BOX_GET_BOUNDS, MM_BOX_POSITION_VIEW,
-    MM_BOX_GOTO, MM_BOX_FLUSH, MM_BOX_REPLAY_EDIT,
-    MM_BOX_GET_REVISION_METADATA, MM_BOX_SET_REVISION_METADATA
+    MM_BOX_GOTO, MM_BOX_FLUSH, MM_BOX_REPLAY_EDIT
 } MMTextBoxEditOperation;
 typedef struct MMTextBoxEditRequest
 {
@@ -57,7 +63,6 @@ typedef struct MMTextBoxEditRequest
     MMU32 word, flags;
     MMTextBoxBounds bounds;
     MMTextCharacter character, difference;
-    const void *font_name;
 } MMTextBoxEditRequest;
 struct MMSceneSelectionServices;
 typedef void (*MMTextBoxSelectionApply)(void *caption, const struct MMSceneSelectionServices *);
@@ -86,9 +91,6 @@ typedef struct MMTextBoxEditServices
      *   SET_DEFAULTS use value/second for font/height; BACKGROUND uses word;
      *   SET_BACKGROUND also receives flags; SET_WIDTH/UNDO_LIMIT use value;
      * - READ_TEXT receives the resolved rich-text chunk; NEW_COPY receives bounds;
-     * - GET/SET_REVISION_METADATA use value/second for width/encoding,
-     *   word/flags for font name length/unit width and font_name for its units;
-     *   the getter's borrowed name stays live until the next host call;
      * - SCENE_BOX receives index in value, text in other for document calls;
      *   VIEW/ACTIVE_VIEW return object; CHECK_TEXT_VIEW receives value=1 for
      *   a text-box view, 0 for a generic text view, then returns a boolean;
@@ -110,6 +112,10 @@ typedef struct MMTextBoxEditServices
     /* Lend the live rich-copy services or the detached document's exact storage. */
     int (*with_snapshot_copy)(void *, void *text, const MMTextCopySnapshot *, MMU32 flags, MMTextCopySnapshotApply);
     int (*with_snapshot_restore)(void *, void *text, const MMTextCopySnapshot *, MMTextCopySnapshotRestore);
+    /* The read borrows counted font units until the next host call. The apply
+     * copies the name and layout into the detached document synchronously. */
+    int (*read_revision_metadata)(void *, void *text, MMTextBoxRevisionMetadata *);
+    int (*apply_revision_metadata)(void *, void *text, const MMTextBoxRevisionMetadata *);
     MMU32 black, clear, update;
     /* Borrow the scene of a caption, or the current scene for undo when text is null. */
     const struct MMSceneOwner *(*scene_owner)(void *, void *text);
@@ -184,6 +190,8 @@ typedef int (*MMTextBoxPasteApply)(const MMTextBoxClipboard *, const MMTextBoxEd
  * a detached owner. Its scene supplies frame state on insertion. */
 int mm_text_box_revision_capture(void *text, MMTextBoxRevision *, const MMTextBoxEditServices *);
 int mm_text_box_revision_rebuild(const MMTextBoxRevision *, void **text, const MMTextBoxEditServices *);
+typedef int (*MMTextBoxRevisionCapture)(void *text, MMTextBoxRevision *, const MMTextBoxEditServices *);
+typedef int (*MMTextBoxRevisionRebuild)(const MMTextBoxRevision *, void **text, const MMTextBoxEditServices *);
 void mm_text_box_revision_dispose(MMTextBoxRevision *);
 
 enum

@@ -362,25 +362,31 @@ static int with_caption(void *p, MMTextBoxRuntimeApply operation, void *context)
     runtime.call = caption_call;
     return operation(context, &o->caption, &o->caption_runtime, &runtime);
 }
-static int capture_caption(void *p, void *o, MMTextBoxRevision *revision)
+static int with_caption_capture(void *p, void *o, MMTextBoxRevision *revision, MMTextBoxRevisionCapture capture)
 {
     const Obj *caption = o;
-    if (((Test *)p)->capture_fail)
-        return 0;
+    Test *t = p;
+    CHECK(capture == mm_text_box_revision_capture);
+    if (t->capture_fail)
+        return t->capture_fail < 0 ? t->capture_fail : 0;
     revision->content.text.characters = 1;
     revision->content.font = caption->id;
     revision->first = caption->caption.first;
     revision->end = caption->caption.end;
     return 1;
 }
-static void *rebuild_caption(void *p, const MMTextBoxRevision *revision)
+static int with_caption_rebuild(void *p, const MMTextBoxRevision *revision, void **out, MMTextBoxRevisionRebuild rebuild)
 {
+    Test *t = p;
     Obj *caption;
-    if (((Test *)p)->rebuild_fail)
-        return NULL;
+    CHECK(rebuild == mm_text_box_revision_rebuild);
+    *out = NULL;
+    if (t->rebuild_fail)
+        return t->rebuild_fail < 0 ? t->rebuild_fail : 0;
     caption = new_obj(p, 1);
     caption->id = revision->content.font;
-    return caption;
+    *out = caption;
+    return 1;
 }
 static void issue(void *p, int n)
 {
@@ -542,8 +548,8 @@ static void init(Test *t)
     s->bind_text = bind_text;
     s->text_lifetime = lifetime;
     s->caption_data = caption_data;
-    s->capture_caption = capture_caption;
-    s->rebuild_caption = rebuild_caption;
+    s->with_caption_capture = with_caption_capture;
+    s->with_caption_rebuild = with_caption_rebuild;
     s->new_undo = new_undo;
     s->actor_state = actor_state;
     s->text_state = text_state;
@@ -895,6 +901,9 @@ static void test_text(void)
     CHECK(mm_scene_text_add_undo(a, &t.s) && t.active->text.caption.end == 2147483647L &&
           t.active->text.index == 0 && a->refs == 2);
     clear(&t);
+    t.capture_fail = -47;
+    CHECK(!mm_scene_text_remove_undo(a, &t.s) && a->refs == 2 && mm_scene_text_at(0, &t.s) == a && !t.undo_live);
+    t.capture_fail = 0;
     t.commit_fail = 1;
     CHECK(!mm_scene_text_remove_undo(a, &t.s) && a->refs == 2 && mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) == 1 &&
           !t.undo_live);
@@ -917,7 +926,7 @@ static void test_text(void)
     clean(&t);
     init(&t);
     a = new_obj(&t, 1);
-    t.capture_fail = 1;
+    t.capture_fail = -47;
     CHECK(!mm_scene_text_add_undo(a, &t.s) && a->refs == 1 && !mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) &&
           !t.undo_live && !t.starts->rows.count);
     release(&t, a);
@@ -1103,20 +1112,20 @@ static void test_text_undo(void)
     CHECK(((Obj *)mm_scene_text_at(0, &t.s))->caption.end == 2147483647L);
     clean(&t);
 
-    for (fail = 0; fail <= 6; ++fail)
+    for (fail = 0; fail <= 7; ++fail)
     {
         init(&t);
         a = new_obj(&t, 1);
         u = (Undo *)new_undo(&t, 1);
         a->caption.first = 3;
         a->caption.end = 8;
-        CHECK(capture_caption(&t, a, &u->text.caption));
+        CHECK(with_caption_capture(&t, a, &u->text.caption, mm_text_box_revision_capture) == 1);
         release(&t, a);
         u->text.add = 1;
         t.active = u;
         t.switch_fail = fail == 0;
         t.seek_fail = fail == 1 ? 1 : fail == 6 ? 2 : 0;
-        t.rebuild_fail = fail == 2;
+        t.rebuild_fail = fail == 2 ? -47 : fail == 7;
         t.insert_fail = fail == 3;
         t.members.fail_at = fail == 4;
         t.seek_text_fail = fail == 5;

@@ -205,12 +205,12 @@ class TextBox : public TextBox_PAR
     TextBox(void) : RichTextDocument()
     {
     }
-    bool FCaptureRevision(MMTextBoxRevision *revision);
+    static int _WithRevisionCapture(void *, void *object, MMTextBoxRevision *, MMTextBoxRevisionCapture);
+    static int _WithRevisionRebuild(void *, const MMTextBoxRevision *, void **object, MMTextBoxRevisionRebuild);
     static int _WithRuntime(void *object, MMTextBoxRuntimeApply, void *context);
     static int _WithEdit(void *object, MMTextBoxEditApply, void *context);
     void _BindSceneStore(struct MMTextBoxLiveStore *);
     static struct MMTextBoxLoadServices _SceneLoadServices(void *exception);
-    static PTBOX PtboxFromRevision(const MMTextBoxRevision &revision);
 
   public:
     //

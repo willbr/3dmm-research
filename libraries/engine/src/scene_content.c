@@ -405,7 +405,7 @@ static int capture_membership(void *text, MMTextBoxRevision *caption, const MMSc
 {
     const MMTextBoxState *data = s->caption_data(s->context, text);
     if (data->end >= data->first)
-        return s->capture_caption(s->context, text, caption);
+        return s->with_caption_capture(s->context, text, caption, mm_text_box_revision_capture);
     s->diagnostic(s->context, MM_SCENE_CONTENT_LIFETIME);
     return 0;
 }
@@ -420,7 +420,8 @@ int mm_scene_text_add_undo(void *text, const MMSceneContentServices *s)
     p->add = 1;
     p->index = mm_scene_member_count(s->events.owner, MM_SCENE_TEXTS);
     p->event = s->events.owner->tracks[MM_SCENE_STARTS].rows.count;
-    if (!s->capture_caption(s->context, text, &p->caption) || !mm_scene_text_add(text, s))
+    if (s->with_caption_capture(s->context, text, &p->caption, mm_text_box_revision_capture) <= 0 ||
+        !mm_scene_text_add(text, s))
     {
         s->release_undo(s->context, u);
         return 0;
@@ -450,7 +451,7 @@ int mm_scene_text_remove_undo(void *text, const MMSceneContentServices *s)
     p = s->text_state(s->context, u);
     p->index = index;
     p->event = event;
-    if (!capture_membership(text, &p->caption, s) || !s->commit_undo(s->context, u))
+    if (capture_membership(text, &p->caption, s) <= 0 || !s->commit_undo(s->context, u))
     {
         s->release_undo(s->context, u);
         return 0;
@@ -560,8 +561,9 @@ int mm_scene_text_undo(MMSceneTextUndo *p, int redo, const MMSceneContentUndoSer
     {
         if (!u->seek(u->context, p->caption.first))
             return failed(u);
-        text = s.rebuild_caption(s.context, &p->caption);
-        inserted = text && insert_caption(text, p, &s);
+        text = NULL;
+        inserted = s.with_caption_rebuild(s.context, &p->caption, &text, mm_text_box_revision_rebuild) > 0 &&
+                   text && insert_caption(text, p, &s);
         if (text)
             release(text, &s);
         if (!inserted)
@@ -582,7 +584,7 @@ int mm_scene_text_undo(MMSceneTextUndo *p, int redo, const MMSceneContentUndoSer
         text = mm_scene_text_at(p->index, &s);
         if (!text || !caption_position(text, &index, &event, &s))
             return failed(u);
-        if (!capture_membership(text, &outgoing, &s) || !mm_scene_text_remove(text, &s))
+        if (capture_membership(text, &outgoing, &s) <= 0 || !mm_scene_text_remove(text, &s))
         {
             mm_text_box_revision_dispose(&outgoing);
             return failed(u);

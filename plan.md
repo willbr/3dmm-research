@@ -4272,8 +4272,13 @@ services with the document update flags. Scene undo restores the detached
 caption's piece table and exact style indices through the C89 storage
 restore, before applying its saved layout metadata and attaching it.
 
-Next, bind the caption revision's width, default font name, and encoding
-through typed metadata services.
+Caption revisions now read and apply width, default font name, and font
+encoding through typed metadata services. The C89 revision owns the counted
+name. Scene membership undo calls the shared capture and rebuild through
+the caption edit binding and keeps failed revisions out of the scene.
+
+Next, route detached caption allocation for duplication, Paste, and
+revision rebuild through the shared C89 document factory.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

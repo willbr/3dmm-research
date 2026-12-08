@@ -54,8 +54,8 @@ extern "C"
         void (*bind_text)(void *, void *text);
         int (*text_lifetime)(void *, void *text, MMI32 *first, MMI32 *last);
         MMTextBoxState *(*caption_data)(void *, void *text);
-        int (*capture_caption)(void *, void *text, MMTextBoxRevision *);
-        void *(*rebuild_caption)(void *, const MMTextBoxRevision *);
+        int (*with_caption_capture)(void *, void *text, MMTextBoxRevision *, MMTextBoxRevisionCapture);
+        int (*with_caption_rebuild)(void *, const MMTextBoxRevision *, void **text, MMTextBoxRevisionRebuild);
         void *(*new_undo)(void *, int text);
         MMSceneActorUndo *(*actor_state)(void *, void *undo);
         MMSceneTextUndo *(*text_state)(void *, void *undo);
