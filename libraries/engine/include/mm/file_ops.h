@@ -66,10 +66,10 @@ typedef struct MMFileOpsHost {
     int (*delete_name)(void *, void *name);
     MMRegisteredFile *(*construct)(void *, void *name, MMU32 flags);
     void (*retain)(void *, void *object); /* Optional host override. */
-    void (*destroy)(void *, void *object);
+    void (*destroy)(void *, MMRegisteredFile *);
     void (*invalid_release)(void *, void *object);
     void (*validate_name)(void *, void *name);
-    void (*validate_object)(void *, void *object);
+    void (*validate_file)(void *, const MMRegisteredFile *);
     void (*issue)(void *, int code);
     void (*assertion)(void *, int code);
 } MMFileOpsHost;
@@ -125,10 +125,13 @@ typedef struct MMRegisteredBlockFiles {
     const MMFileOpsHost *ops;
     MMRegisteredFile *(*registration)(void *file);
     MMRegisteredFile *(*create_temp)(const MMFileOpsHost *);
+    void *(*object)(MMRegisteredFile *);
 } MMRegisteredBlockFiles;
 /* The binding and operations must outlive the returned services. Temporary
- * creation transfers a reference. Read, write and reference callbacks take
- * the same object tokens as the registration mapper. */
+ * creation transfers a reference. Without a mapper the file token is its
+ * registration. With a mapper it is the registered object, or the token
+ * returned by the optional inverse mapper. A failed inverse mapping on an
+ * owning result drops the acquired reference. */
 MMBlockFileServices mm_registered_block_files(MMRegisteredBlockFiles *);
 #ifdef __cplusplus
 }

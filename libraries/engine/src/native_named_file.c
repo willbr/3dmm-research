@@ -142,6 +142,16 @@ int mm_native_named_file_new(MMRegisteredFile **out, MMFileRegistry *registry, v
     return 1;
 }
 
+void mm_native_named_file_bind_object(MMRegisteredFile *record, void *object, MMReference *references,
+                                     const MMNativeNamedFileDiagnostics *diagnostics)
+{
+    MMNativeNamedFile *file = record->file_context;
+    *references = *record->references;
+    record->references = references;
+    record->object = object;
+    file->diagnostics = diagnostics;
+}
+
 void mm_native_named_file_delete(MMRegisteredFile *record)
 {
     MMNativeNamedFile *file = record->file_context;

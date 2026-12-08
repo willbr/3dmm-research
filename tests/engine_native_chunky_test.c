@@ -723,7 +723,7 @@ static int equal_native_paths(void *context, void *a, void *b)
     return mm_native_paths_equal(a, b);
 }
 
-static void delete_named_file(void *context, void *file)
+static void delete_named_file(void *context, MMRegisteredFile *file)
 {
     (void)context;
     mm_native_named_file_delete(file);

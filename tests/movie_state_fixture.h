@@ -39,7 +39,7 @@ struct MovieStateFixture : MMMovieState
         };
         services.make_persistent = [](void *cache) {
             const auto reader = mm_resource_cache_reader(static_cast<MMResourceCache *>(cache));
-            static_cast<PFileObject>(reader->storage->owner->files.main_file)->SetTemp(fFalse);
+            mm_block_file_set_flags(reader->payloads.files, reader->storage->owner->files.main_file, 0, MM_FILE_TEMP);
         };
         return services;
     }

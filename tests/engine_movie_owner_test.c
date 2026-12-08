@@ -945,11 +945,11 @@ static void retain_saved(void *context, void *p)
     mm_reference_add(&t->file_refs);
     event(&t->archive, 'G');
 }
-static void destroy_saved(void *context, void *p)
+static void destroy_saved(void *context, MMRegisteredFile *file)
 {
-    RuntimeCase *t = p;
-    CHECK(context == p && !t->file_refs.count && !t->saved.file);
-    mm_file_registry_detach(&t->file_registry, &t->file);
+    RuntimeCase *t = context;
+    CHECK(file == &t->file && !t->file_refs.count && !t->saved.file);
+    mm_file_registry_detach(&t->file_registry, file);
     event(&t->archive, 'F');
 }
 static int is_bundle(void *p) { return p && *(int *)p == 1; }

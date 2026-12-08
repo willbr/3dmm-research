@@ -92,10 +92,16 @@ struct Host
                                              MacWin(koskUniWin, koskUniMac)))
     {
         archive.context = this;
+        archive.files = KauaiBlockFileServices();
         archive.collection_config = LiveCollectionConfig();
         archive.location = [](const MMRichTextArchive *source, MMU32 number, MMTextLocation *out) {
             auto &host = *static_cast<Host *>(source->context);
-            return host.Guard([&] { return mm_rich_text_file_location(source, number, out); });
+            return host.Guard([&] {
+                if (!mm_rich_text_file_location(source, number, out))
+                    return 0;
+                out->file = KauaiFileObjectForBlock(source->owner->payloads.files, out->file);
+                return out->file ? 1 : 0;
+            });
         };
         archive.read_at = [](const MMRichTextArchive *source, const MMTextLocation *text,
                              MMU32 offset, void *out, size_t bytes) {

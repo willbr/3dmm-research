@@ -12,6 +12,7 @@ extern "C"
         void *file;
         MMU32 offset, bytes, flags; /* Only mask 1 (on-extra) describes storage. */
     } MMChunkLocation;
+    struct MMBlockFileServices;
     enum
     {
         MM_EDIT_MISSING_NODE,
@@ -56,6 +57,7 @@ extern "C"
         MMI32 (*runtime)(void *, MMU32 type, MMU32 number);
         int (*set_runtime)(void *, MMU32 type, MMU32 number, MMI32 runtime);
         int scan_all_references; /* Also validate the stored count when moving a key. */
+        const struct MMBlockFileServices *output_files; /* Provider for returned file extents. */
     } MMChunkEdit;
     /* Borrows the index with its current row count. Refresh after any edit
      * that can add, remove, or reorder rows. */

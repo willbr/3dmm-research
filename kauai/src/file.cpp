@@ -43,6 +43,11 @@ void *AllocateResourceObject(void *, void *, MMU32, MMU32 bytes, int)
 }
 void ReleaseResourceObject(void *, void *memory, MMU32) { FreePpvDebug(&memory, &vdmglob.dmaglBase); }
 const MMStorageAllocator resourceObjects = {nullptr, AllocateResourceObject, ReleaseResourceObject};
+MMRegisteredFile *CreateTemporaryFile(const MMFileOpsHost *files)
+{
+    Filename scratch;
+    return mm_file_ops_temp(files, nullptr, &scratch);
+}
 int PackHandle(void *context, void **handle) { return vpcodmUtil->FCompressPhq(handle, *static_cast<LegacyLong *>(context)); }
 MMI32 ConvertFileText(void *, const void *input, MMU32 bytes, int source, void *output, MMU32 capacity)
 {
@@ -57,12 +62,23 @@ const MMBlockFileServices *KauaiBlockFileServices()
     static MMRegisteredBlockFiles binding = {
         &ops,
         FileObject::CoreFileRegistration,
-        [](const MMFileOpsHost *files) {
-            Filename scratch;
-            return mm_file_ops_temp(files, nullptr, &scratch);
-        }};
+        CreateTemporaryFile,
+        [](MMRegisteredFile *file) -> void * { return FileObject::FromRegistration(file); }};
     static const auto services = mm_registered_block_files(&binding);
     return &services;
+}
+const MMBlockFileServices *KauaiWorkingFileServices()
+{
+    static const auto ops = FileObject::CoreWorkingFileOps();
+    static MMRegisteredBlockFiles binding = {&ops, nullptr, CreateTemporaryFile, nullptr};
+    static const auto services = mm_registered_block_files(&binding);
+    return &services;
+}
+PFileObject KauaiFileObjectForBlock(const MMBlockFileServices *files, void *token)
+{
+    if (files == KauaiWorkingFileServices())
+        return FileObject::FromRegistration(static_cast<MMRegisteredFile *>(token));
+    return files == KauaiBlockFileServices() ? static_cast<PFileObject>(token) : nullptr;
 }
 int KauaiDecodeBlockHandle(void *, void **handle) { return vpcodmUtil->FDecompressPhq(handle); }
 
@@ -86,21 +102,77 @@ MMFileRegistry *FileObject::_Registry()
     return &registry;
 }
 
-namespace {
-PFileObject FileFromRegistration(MMRegisteredFile *record)
+PFileObject FileObject::ExistingAdapter(const MMRegisteredFile *record)
 {
-    return record ? static_cast<PFileObject>(record->object) : nullptr;
+    return record && record->object != record ? static_cast<PFileObject>(record->object) : nullptr;
 }
+
+PFileObject FileObject::FromRegistration(MMRegisteredFile *record)
+{
+    auto *file = ExistingAdapter(record);
+    if (!record || file)
+        return file;
+
+    auto *adapter = NewObj FileObject;
+    if (!adapter)
+        return nullptr;
+    const auto host = record->file_host(record->file_context);
+    host.enter(host.context);
+    file = ExistingAdapter(record);
+    if (!file)
+    {
+        adapter->_registration = record;
+        mm_native_named_file_bind_object(record, adapter, &adapter->_references, _FileDiagnostics());
+        file = adapter;
+        adapter = nullptr;
+    }
+    host.leave(host.context);
+    delete adapter;
+    return file;
 }
+
+#ifdef DEBUG
+void FileObject::MarkRegistration(const MMRegisteredFile *record)
+{
+    if (record)
+    {
+        auto *file = ExistingAdapter(record);
+        MarkMemObj(file);
+        if (!file || record->name != &file->_fni)
+            MarkMemObj(static_cast<PFilename>(record->name));
+    }
+}
+void FileObject::MarkRegistry()
+{
+    for (auto *record = mm_file_registry_first(_Registry()); record; record = mm_file_registry_next(record))
+        MarkRegistration(record);
+}
+
+void KauaiMarkBlockFile(const MMBlockFileServices *files, void *token)
+{
+    if (!token)
+        return;
+    if (files == KauaiWorkingFileServices())
+        FileObject::MarkRegistration(static_cast<MMRegisteredFile *>(token));
+    else if (files == KauaiBlockFileServices())
+        MarkMemObj(static_cast<PFileObject>(token));
+}
+#endif
 
 PFileObject FileObject::PfilFirst(void)
 {
-    return FileFromRegistration(mm_file_registry_first(_Registry()));
+    return FromRegistration(mm_file_registry_first(_Registry()));
 }
 
 PFileObject FileObject::PfilNext(void)
 {
-    return FileFromRegistration(mm_file_registry_next(_registration));
+    return FromRegistration(mm_file_registry_next(_registration));
+}
+
+void FileObject::_CopyName(Filename *destination, Filename *source)
+{
+    const auto output = destination->_StorageView(), input = source->_StorageView();
+    mm_filename_owned_copy(&output, &input, 1, nullptr);
 }
 
 MMFileOpsHost FileObject::CoreFileOps()
@@ -109,7 +181,9 @@ MMFileOpsHost FileObject::CoreFileOps()
     MMFileOpsHost host{};
     host.registry = _Registry();
     host.equal_names = [](void *, void *a, void *b) -> int { return static_cast<Filename *>(a)->FEqual(static_cast<Filename *>(b)); };
-    host.copy_name = [](void *, void *dst, const void *src) { *static_cast<Filename *>(dst) = *static_cast<Filename *>(const_cast<void *>(src)); };
+    host.copy_name = [](void *, void *dst, const void *src) {
+        _CopyName(static_cast<PFilename>(dst), static_cast<PFilename>(const_cast<void *>(src)));
+    };
     host.unique_name = [](void *, void *p) -> int { auto *name = static_cast<Filename *>(p); return name->FGetUnique(name->Ftg()); };
     host.temp_name = [](void *, void *p) -> int { return static_cast<Filename *>(p)->FGetTemp(); };
     host.same_directory = [](void *, void *a, void *b) -> int { return static_cast<Filename *>(a)->FSameDir(static_cast<Filename *>(b)); };
@@ -128,7 +202,16 @@ MMFileOpsHost FileObject::CoreFileOps()
             return nullptr;
         }
     };
-    host.destroy = [](void *, void *p) { delete static_cast<PFileObject>(p); };
+    host.destroy = [](void *, MMRegisteredFile *record) {
+        if (auto *file = ExistingAdapter(record))
+            delete file;
+        else
+        {
+            auto *name = static_cast<PFilename>(record->name);
+            mm_native_named_file_delete(record);
+            delete name;
+        }
+    };
     host.invalid_release = [](void *, void *) { Bug("calling Release without an AddRef"); };
     host.issue = [](void *, int code) {
         switch (code) {
@@ -140,7 +223,9 @@ MMFileOpsHost FileObject::CoreFileOps()
     };
 #ifdef DEBUG
     host.validate_name = [](void *, void *p) { AssertPo(static_cast<Filename *>(p), ffniFile); };
-    host.validate_object = [](void *, void *p) { AssertPo(static_cast<PFileObject>(p), 0); };
+    host.validate_file = [](void *, const MMRegisteredFile *record) {
+        AssertNilOrPo(ExistingAdapter(record), 0);
+    };
     host.assertion = [](void *, int code) {
         switch (code) {
         case MM_FILE_OP_TEMP_OPEN: Assert(fFalse, "can't open a file as temp"); break;
@@ -156,6 +241,26 @@ MMFileOpsHost FileObject::CoreFileOps()
     return host;
 }
 
+MMFileOpsHost FileObject::CoreWorkingFileOps()
+{
+    auto host = CoreFileOps();
+    host.construct = [](void *, void *p, MMU32 flags) -> MMRegisteredFile * {
+        auto *name = NewObj Filename;
+        if (!name)
+            return nullptr;
+        _CopyName(name, static_cast<PFilename>(p));
+        MMRegisteredFile *record;
+        if (mm_native_named_file_new(&record, _Registry(), name,
+                                     reinterpret_cast<const MMNativePathChar *>(name->_Path()), flags,
+                                     nullptr, nullptr, _FileDiagnostics(false)))
+            return record;
+        delete name;
+        PushErc(ercOomNew);
+        return nullptr;
+    };
+    return host;
+}
+
 MMRegisteredFile *FileObject::CoreFileRegistration(void *file)
 {
     return file ? static_cast<PFileObject>(file)->_registration : nullptr;
@@ -167,7 +272,7 @@ MMRegisteredFile *FileObject::CoreFileRegistration(void *file)
 FileObject::FileObject(Filename *pfni, LegacyUlong grffil)
 {
     AssertPo(pfni, ffniFile);
-    _fni = *pfni;
+    _CopyName(&_fni, pfni);
     if (!mm_native_named_file_new(&_registration, _Registry(), &_fni,
                                   reinterpret_cast<const MMNativePathChar *>(_fni._Path()), grffil,
                                   this, &_references, _FileDiagnostics()))
@@ -179,7 +284,13 @@ FileObject::FileObject(Filename *pfni, LegacyUlong grffil)
 ***************************************************************************/
 FileObject::~FileObject(void)
 {
-    mm_native_named_file_delete(_registration);
+    if (_registration)
+    {
+        auto *name = _Name();
+        mm_native_named_file_delete(_registration);
+        if (name != &_fni)
+            delete name;
+    }
 }
 
 /***************************************************************************
@@ -188,7 +299,11 @@ FileObject::~FileObject(void)
 PFileObject FileObject::PfilOpen(Filename *pfni, LegacyUlong grffil)
 {
     const auto host = CoreFileOps();
-    return FileFromRegistration(mm_file_ops_open(&host, pfni, grffil));
+    auto *record = mm_file_ops_open(&host, pfni, grffil);
+    auto *file = FromRegistration(record);
+    if (record && !file)
+        mm_file_ops_release(&host, record);
+    return file;
 }
 
 MMReadStream FileObject::ReadStream()
@@ -202,7 +317,7 @@ MMReadStream FileObject::ReadStream()
 PFileObject FileObject::PfilCreate(Filename *pfni, LegacyUlong grffil)
 {
     const auto host = CoreFileOps();
-    return FileFromRegistration(mm_file_ops_create(&host, pfni, grffil));
+    return ExistingAdapter(mm_file_ops_create(&host, pfni, grffil));
 }
 
 /***************************************************************************
@@ -214,7 +329,7 @@ PFileObject FileObject::PfilCreateTemp(Filename *pfni)
 {
     Filename scratch;
     const auto host = CoreFileOps();
-    return FileFromRegistration(mm_file_ops_temp(&host, pfni, &scratch));
+    return ExistingAdapter(mm_file_ops_temp(&host, pfni, &scratch));
 }
 
 /***************************************************************************
@@ -224,7 +339,7 @@ PFileObject FileObject::PfilCreateTemp(Filename *pfni)
 PFileObject FileObject::PfilFromFni(Filename *pfni)
 {
     const auto host = CoreFileOps();
-    return FileFromRegistration(mm_file_ops_find(&host, pfni));
+    return FromRegistration(mm_file_ops_find(&host, pfni));
 }
 
 /***************************************************************************
@@ -255,7 +370,7 @@ void FileObject::GetStnPath(PString pstn)
 
     const auto host = _OwnerHost();
     host.enter(host.context);
-    _fni.GetStnPath(pstn);
+    _Name()->GetStnPath(pstn);
     host.leave(host.context);
 }
 
@@ -318,7 +433,7 @@ void FileObject::AssertValid(LegacyUlong grf)
     FileObject_PAR::AssertValid(fobjAllocated);
     const auto host = _OwnerHost();
     host.enter(host.context);
-    AssertPo(&_fni, ffniFile);
+    AssertPo(_Name(), ffniFile);
     host.leave(host.context);
     const bool found = mm_file_registry_contains(_Registry(), _registration) != 0;
     Assert(found, "not in file list");
@@ -518,7 +633,9 @@ void DataBlock::Set(PFileObject pfil, FilePosition fp, LegacyLong cb, bool fPack
 {
     AssertThis(0);
     AssertPo(pfil, 0);
-    const MMBlockFile file = {pfil, static_cast<MMU32>(fp), static_cast<MMU32>(cb)};
+    void *token = _state.files == KauaiWorkingFileServices() ? static_cast<void *>(FileObject::CoreFileRegistration(pfil))
+                                                           : pfil;
+    const MMBlockFile file = {token, static_cast<MMU32>(fp), static_cast<MMU32>(cb)};
     AssertDo(mm_owned_block_set_file(&_state, &file, fPacked) == MM_DATA_OK, "invalid file block");
     AssertThis(0);
 }
@@ -701,7 +818,9 @@ bool DataBlock::FGetFlo(PFileLocation pflo, bool fPackedOk)
     const int result = mm_owned_block_materialize(&_state, fPackedOk, &file);
     if (result == MM_DATA_PACKED) { Bug("accessing packed data"); return false; }
     if (result != MM_DATA_OK) { TrashVar(pflo); return false; }
-    pflo->pfil = static_cast<PFileObject>(file.file); pflo->fp = file.offset; pflo->cb = file.length;
+    auto *adapter = KauaiFileObjectForBlock(_state.files, file.file);
+    if (file.file && !adapter) { TrashVar(pflo); return false; }
+    *pflo = {adapter, static_cast<FilePosition>(file.offset), static_cast<LegacyLong>(file.length)};
     return true;
 }
 
@@ -763,8 +882,22 @@ void DataBlock::AssertValid(LegacyUlong grfblck)
     Assert(mm_owned_block_check(&_state) == MM_DATA_OK, "invalid owning block");
     if (_state.view.kind == MM_BLOCK_FILE)
     {
-        FileLocation file = {static_cast<PFileObject>(_state.file), static_cast<LegacyLong>(_state.view.start), static_cast<LegacyLong>(_state.view.length)};
-        AssertPo(&file, (grfblck & fblckReadable) ? ffloReadable : 0);
+        if (_state.files == KauaiWorkingFileServices())
+        {
+            MMU32 size;
+            if (mm_block_file_size(_state.files, _state.file, &size))
+            {
+                Assert(_state.view.start <= size, "file block starts past EOF");
+                if (grfblck & fblckReadable)
+                    Assert(mm_range_contains(size, _state.view.start, _state.view.length), "file block extends past EOF");
+            }
+        }
+        else
+        {
+            FileLocation file = {static_cast<PFileObject>(_state.file), static_cast<LegacyLong>(_state.view.start),
+                                 static_cast<LegacyLong>(_state.view.length)};
+            AssertPo(&file, (grfblck & fblckReadable) ? ffloReadable : 0);
+        }
         Assert(!(grfblck & fblckMemory) || (grfblck & fblckFile), "block should be memory based");
     }
     else if (_state.view.kind == MM_BLOCK_MEMORY)

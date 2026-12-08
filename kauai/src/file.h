@@ -68,16 +68,19 @@ class FileObject : public FileObject_PAR
 
   protected:
     Filename _fni;
-    MMRegisteredFile *_registration;
+    MMRegisteredFile *_registration = nullptr;
 
     // private methods
     FileObject(Filename *pfni, LegacyUlong grffil);
+    FileObject() = default;
     ~FileObject(void);
 
     bool _FOpen(bool fCreate, LegacyUlong grffil);
     void _Close(bool fFinal = fFalse);
     MMFileOwnerHost _OwnerHost();
-    static const MMNativeNamedFileDiagnostics *_FileDiagnostics();
+    Filename *_Name() { return static_cast<Filename *>(_registration->name); }
+    static void _CopyName(Filename *destination, Filename *source);
+    static const MMNativeNamedFileDiagnostics *_FileDiagnostics(bool adapter = true);
     static MMFileRegistry *_Registry();
 
   public:
@@ -98,7 +101,14 @@ class FileObject : public FileObject_PAR
     static PFileObject PfilCreateTemp(Filename *pfni = pvNil);
     static PFileObject PfilFromFni(Filename *pfni);
     static MMFileOpsHost CoreFileOps();
+    static MMFileOpsHost CoreWorkingFileOps();
     static MMRegisteredFile *CoreFileRegistration(void *file);
+    static PFileObject FromRegistration(MMRegisteredFile *);
+    static PFileObject ExistingAdapter(const MMRegisteredFile *);
+#ifdef DEBUG
+    static void MarkRegistration(const MMRegisteredFile *);
+    static void MarkRegistry();
+#endif
 
     virtual void Release(void);
     void Mark(void)
@@ -126,7 +136,7 @@ class FileObject : public FileObject_PAR
     }
     void GetFni(Filename *pfni)
     {
-        *pfni = _fni;
+        _CopyName(pfni, _Name());
     }
     void GetStnPath(PString pstn);
 

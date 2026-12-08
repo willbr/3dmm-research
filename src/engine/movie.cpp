@@ -433,7 +433,7 @@ void Movie::MarkMem(void)
 
     mm_resource_cache_mark(static_cast<MMResourceCache *>(_data.resources));
 
-    MarkMemObj(static_cast<PFileObject>(_save.file));
+    KauaiMarkBlockFile(_save.file_provider, _save.file);
 
     MarkPv(_data.actors.storage.buffers[0].data);
     MarkPv(_data.actors.storage.buffers[1].data);

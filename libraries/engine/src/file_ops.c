@@ -90,7 +90,7 @@ int mm_file_registry_contains(const MMFileRegistry *registry, const MMRegistered
 static void validate_name(const MMFileOpsHost *h, void *name)
 { if (h->validate_name) h->validate_name(h->context, name); }
 static void validate(const MMFileOpsHost *h, const MMRegisteredFile *file)
-{ if (h->validate_object) h->validate_object(h->context, file->object); }
+{ if (h->validate_file) h->validate_file(h->context, file); }
 static void issue(const MMFileOpsHost *h, int code)
 { if (h->issue) h->issue(h->context, code); }
 static void assertion(const MMFileOpsHost *h, int code)
@@ -148,11 +148,23 @@ void mm_file_ops_retain(const MMFileOpsHost *h, MMRegisteredFile *file)
     if (mm_reference_add(file->references) <= 0)
         assertion(h, MM_FILE_OP_RETAIN_NONPOSITIVE);
 }
+static void report_invalid_release(void *context, void *file)
+{
+    const MMFileOpsHost *h = context;
+    const MMRegisteredFile *record = file;
+    if (h->invalid_release)
+        h->invalid_release(h->context, record->object);
+}
+static void destroy_retired_file(void *context, void *file)
+{
+    const MMFileOpsHost *h = context;
+    h->destroy(h->context, file);
+}
 void mm_file_ops_release(const MMFileOpsHost *h, MMRegisteredFile *file)
 {
     validate(h, file);
     mm_reference_release_marked(file->references, (file->owner->flags & MM_FILE_MARK) != 0,
-                                file->object, h->context, h->invalid_release, h->destroy);
+                                file, (void *)h, report_invalid_release, destroy_retired_file);
 }
 void mm_file_ops_copy_name(const MMFileOpsHost *h, const MMRegisteredFile *file, void *output)
 {
@@ -195,36 +207,52 @@ MMBlockIO mm_registered_file_block(MMRegisteredFile *file, MMU32 offset, MMU32 b
     block.write_file = registered_write_at;
     return block;
 }
+static MMRegisteredFile *block_registration(const MMRegisteredBlockFiles *binding, void *file)
+{
+    return binding->registration ? binding->registration(file) : file;
+}
+static void *block_token(const MMRegisteredBlockFiles *binding, MMRegisteredFile *file)
+{
+    if (!file || !binding->registration)
+        return file;
+    return binding->object ? binding->object(file) : file->object;
+}
+static void *owned_block_token(const MMRegisteredBlockFiles *binding, MMRegisteredFile *file)
+{
+    void *token = block_token(binding, file);
+    if (file && !token)
+        mm_file_ops_release(binding->ops, file);
+    return token;
+}
 static void retain_block_file(void *context, void *file)
 {
     const MMRegisteredBlockFiles *binding = context;
-    mm_file_ops_retain(binding->ops, binding->registration(file));
+    mm_file_ops_retain(binding->ops, block_registration(binding, file));
 }
 static void release_block_file(void *context, void *file)
 {
     const MMRegisteredBlockFiles *binding = context;
-    mm_file_ops_release(binding->ops, binding->registration(file));
+    mm_file_ops_release(binding->ops, block_registration(binding, file));
 }
 static void *create_block_file(void *context)
 {
     const MMRegisteredBlockFiles *binding = context;
-    const MMRegisteredFile *file = binding->create_temp(binding->ops);
-    return file ? file->object : NULL;
+    return owned_block_token(binding, binding->create_temp(binding->ops));
 }
 static int read_block_file(void *context, void *file, MMU32 offset, void *bytes, size_t count)
 {
     const MMRegisteredBlockFiles *binding = context;
-    return !count || registered_read_at(binding->registration(file), offset, bytes, count);
+    return !count || registered_read_at(block_registration(binding, file), offset, bytes, count);
 }
 static int write_block_file(void *context, void *file, MMU32 offset, const void *bytes, size_t count)
 {
     const MMRegisteredBlockFiles *binding = context;
-    return !count || registered_write_at(binding->registration(file), offset, bytes, count);
+    return !count || registered_write_at(block_registration(binding, file), offset, bytes, count);
 }
 static int size_block_file(void *context, void *file, MMU32 *bytes)
 {
     const MMRegisteredBlockFiles *binding = context;
-    const MMRegisteredFile *registered = binding->registration(file);
+    const MMRegisteredFile *registered = block_registration(binding, file);
     MMFileOwnerHost host;
     if (!registered)
         return 0;
@@ -234,7 +262,7 @@ static int size_block_file(void *context, void *file, MMU32 *bytes)
 static int resize_block_file(void *context, void *file, MMU32 bytes)
 {
     const MMRegisteredBlockFiles *binding = context;
-    const MMRegisteredFile *registered = binding->registration(file);
+    const MMRegisteredFile *registered = block_registration(binding, file);
     MMFileOwnerHost host;
     if (!registered || bytes > 0x7fffffffUL)
         return 0;
@@ -244,7 +272,7 @@ static int resize_block_file(void *context, void *file, MMU32 bytes)
 static int get_block_file_flags(void *context, void *file, MMU32 *flags)
 {
     const MMRegisteredBlockFiles *binding = context;
-    const MMRegisteredFile *registered = binding->registration(file);
+    const MMRegisteredFile *registered = block_registration(binding, file);
     MMFileOwnerHost host;
     if (!registered)
         return 0;
@@ -257,13 +285,13 @@ static int get_block_file_flags(void *context, void *file, MMU32 *flags)
 static int set_block_file_flags(void *context, void *file, MMU32 flags, MMU32 mask)
 {
     const MMRegisteredBlockFiles *binding = context;
-    const MMRegisteredFile *registered = binding->registration(file);
+    const MMRegisteredFile *registered = block_registration(binding, file);
     return registered && mm_registered_file_set_flags(registered, flags, mask);
 }
 static MMI32 block_file_error(void *context, void *file)
 {
     const MMRegisteredBlockFiles *binding = context;
-    const MMRegisteredFile *registered = binding->registration(file);
+    const MMRegisteredFile *registered = block_registration(binding, file);
     MMFileOwnerHost host;
     MMI32 level;
     if (!registered)
@@ -278,7 +306,7 @@ static MMI32 block_file_error(void *context, void *file)
 static void lower_block_file_error(void *context, void *file, MMI32 level)
 {
     const MMRegisteredBlockFiles *binding = context;
-    const MMRegisteredFile *registered = binding->registration(file);
+    const MMRegisteredFile *registered = block_registration(binding, file);
     MMFileOwnerHost host;
     if (!registered)
         return;
@@ -292,7 +320,7 @@ static void lower_block_file_error(void *context, void *file, MMI32 level)
 static int block_file_matches(void *context, void *file, void *path, int *matches)
 {
     const MMRegisteredBlockFiles *binding = context;
-    const MMRegisteredFile *registered = binding->registration(file);
+    const MMRegisteredFile *registered = block_registration(binding, file);
     if (!registered)
         return 0;
     *matches = mm_file_ops_matches(binding->ops, registered, path);
@@ -305,43 +333,42 @@ static void *create_block_file_near(void *context, void *current, void *path, vo
     MMRegisteredFile *file;
     if (!path)
     {
-        const MMRegisteredFile *registered = binding->registration(current);
+        const MMRegisteredFile *registered = block_registration(binding, current);
         if (!registered)
             return NULL;
         path = registered->name;
     }
     file = mm_file_ops_temp(binding->ops, path, scratch);
-    return file ? file->object : NULL;
+    return owned_block_token(binding, file);
 }
 
 static int replace_block_file(void *context, void *file, void *path)
 {
     const MMRegisteredBlockFiles *binding = context;
-    MMRegisteredFile *registered = binding->registration(file);
+    MMRegisteredFile *registered = block_registration(binding, file);
     return registered && mm_file_ops_rename_replacing(binding->ops, registered, path);
 }
 
 static int swap_block_files(void *context, void *fresh, void *old, void *scratch)
 {
     const MMRegisteredBlockFiles *binding = context;
-    MMRegisteredFile *a = binding->registration(fresh);
-    MMRegisteredFile *b = binding->registration(old);
+    MMRegisteredFile *a = block_registration(binding, fresh);
+    MMRegisteredFile *b = block_registration(binding, old);
     return a && b && mm_file_ops_swap(binding->ops, a, b, scratch);
 }
 
 static void *find_block_file(void *context, void *path)
 {
     const MMRegisteredBlockFiles *binding = context;
-    const MMRegisteredFile *file = mm_file_ops_find(binding->ops, path);
-    return file ? file->object : NULL;
+    return block_token(binding, mm_file_ops_find(binding->ops, path));
 }
 
 static void *open_block_file(void *context, void *path, MMU32 flags, int create)
 {
     const MMRegisteredBlockFiles *binding = context;
-    const MMRegisteredFile *file = create ? mm_file_ops_create(binding->ops, path, flags) :
-                                           mm_file_ops_open(binding->ops, path, flags);
-    return file ? file->object : NULL;
+    MMRegisteredFile *file = create ? mm_file_ops_create(binding->ops, path, flags) :
+                                     mm_file_ops_open(binding->ops, path, flags);
+    return owned_block_token(binding, file);
 }
 
 static int temp_block_file_name(void *context, void *basis, void *scratch)
@@ -353,14 +380,13 @@ static int temp_block_file_name(void *context, void *basis, void *scratch)
 static void *acquire_block_file(void *context, void *path)
 {
     const MMRegisteredBlockFiles *binding = context;
-    const MMRegisteredFile *file = mm_file_ops_acquire(binding->ops, path);
-    return file ? file->object : NULL;
+    return owned_block_token(binding, mm_file_ops_acquire(binding->ops, path));
 }
 
 static void copy_block_file_name(void *context, void *file, void *output)
 {
     const MMRegisteredBlockFiles *binding = context;
-    const MMRegisteredFile *registered = binding->registration(file);
+    const MMRegisteredFile *registered = block_registration(binding, file);
     if (registered)
         mm_file_ops_copy_name(binding->ops, registered, output);
 }
@@ -368,7 +394,7 @@ static void copy_block_file_name(void *context, void *file, void *output)
 static void flush_block_file(void *context, void *file)
 {
     const MMRegisteredBlockFiles *binding = context;
-    const MMRegisteredFile *registered = binding->registration(file);
+    const MMRegisteredFile *registered = block_registration(binding, file);
     if (registered)
         mm_registered_file_flush(registered);
 }
@@ -408,7 +434,7 @@ MMRegisteredFile *mm_file_ops_open(const MMFileOpsHost *h, void *name, MMU32 fla
     }
     p = h->construct(h->context, name, flags);
     if (!p) goto fail;
-    if (!open_owner(p, 0, flags)) { h->destroy(h->context, p->object); goto fail; }
+    if (!open_owner(p, 0, flags)) { h->destroy(h->context, p); goto fail; }
     validate(h, p); return p;
 fail:
     issue(h, MM_FILE_OP_OPEN); return NULL;
@@ -421,7 +447,7 @@ MMRegisteredFile *mm_file_ops_create(const MMFileOpsHost *h, void *name, MMU32 f
     flags |= MM_FILE_WRITE;
     p = h->construct(h->context, name, flags);
     if (!p) goto fail;
-    if (!open_owner(p, 1, flags)) { h->destroy(h->context, p->object); goto fail; }
+    if (!open_owner(p, 1, flags)) { h->destroy(h->context, p); goto fail; }
     validate(h, p); return p;
 fail:
     issue(h, MM_FILE_OP_CREATE); return NULL;
@@ -528,7 +554,7 @@ void mm_file_ops_close_unmarked(const MMFileOpsHost *h)
     for (p = mm_file_registry_first(h->registry); p; p = next) {
         validate(h, p); next = mm_file_registry_next(p);
         if (!(p->owner->flags & MM_FILE_MARK) && p->references->count == 0)
-            h->destroy(h->context, p->object);
+            h->destroy(h->context, p);
     }
     leave_registry(h->registry);
 }

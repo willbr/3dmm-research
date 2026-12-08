@@ -143,7 +143,8 @@ MMFilenamePathHost FilenamePathHost()
     };
 #ifdef DEBUG
     host.is_open = [](void *, const MMFilenameValue *value) -> int {
-        return FileObject::PfilFromFni(static_cast<Filename *>(value->owner)) != nullptr;
+        const auto files = FileObject::CoreFileOps();
+        return mm_file_ops_find(&files, value->owner) != nullptr;
     };
     host.assertion = [](void *, int code) {
         if (code == MM_FILENAME_PATH_OPEN) { Assert(fFalse, "file is open"); }

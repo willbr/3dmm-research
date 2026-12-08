@@ -186,10 +186,11 @@ PDataBlockStream DataBlockStream::PstblNew(MMOwnedBlock *source)
         return pvNil;
 
     bool removable = false;
-    if (!source->view.packed && source->files == KauaiBlockFileServices())
+    if (!source->view.packed && source->view.kind == MM_BLOCK_FILE &&
+        (source->files == KauaiBlockFileServices() || source->files == KauaiWorkingFileServices()))
     {
         Filename filename;
-        static_cast<PFileObject>(source->file)->GetFni(&filename);
+        mm_block_file_copy_name(source->files, source->file, &filename);
         removable = (filename.Grfvk() & (fvkFloppy | fvkCD | fvkRemovable)) != 0;
     }
     if (!mm_wave_stream_prepare(source, &stream->_stream.block, removable, kcbCacheCharge,

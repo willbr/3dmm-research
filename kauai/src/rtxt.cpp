@@ -1045,6 +1045,9 @@ void RichTextDocument::_BindLiveSave(MMRichTextLiveSource *source)
     source->swapped_unicode_encoding = MacWin(koskUniWin, koskUniMac);
     source->context = nullptr;
     source->error = [](void *) { PushErc(ercRtxdSaveFailed); };
+    source->piece_file = [](const MMBlockFileServices *files, void *file) -> void * {
+        return KauaiFileObjectForBlock(files, file);
+    };
     auto &state = source->state;
     mm_rich_text_init(&state, sizeof(achar), koskCur);
     state.defaults = {kboCur, _oskFont, static_cast<MMI32>(_dxpDef), static_cast<MMI32>(_dypFontDef),

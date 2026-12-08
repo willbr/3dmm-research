@@ -4956,7 +4956,7 @@ static void TestEngineServices()
         Check(liveResource && !liveResource->CoreCache()->services.objects.state);
         const auto cache = liveResource->CoreCache();
         const auto reader = mm_resource_cache_reader(cache);
-        Check(reader && reader->storage->owner->files.main_file == backing);
+        Check(reader && reader->storage->owner->files.main_file == FileObject::CoreFileRegistration(backing));
         Check(!alias || alias->ReadOwner() == reader);
         MMU32 position;
         const auto graph = mm_resource_cache_chunks(cache);

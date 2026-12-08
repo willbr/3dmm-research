@@ -245,8 +245,8 @@ MMResourceServices PrivateCacheProfile()
     s.mark_source = [](MMResourceCache *cache) {
         const auto reader = mm_private_archive_reader(static_cast<MMPrivateArchive *>(cache->file));
         const auto &files = reader->storage->owner->files;
-        MarkMemObj(static_cast<PFileObject>(files.main_file));
-        MarkMemObj(static_cast<PFileObject>(files.extra_file));
+        KauaiMarkBlockFile(reader->payloads.files, files.main_file);
+        KauaiMarkBlockFile(reader->payloads.files, files.extra_file);
     };
 #endif
     return s;
@@ -288,8 +288,11 @@ MMResourceCache *OpenWorkingResourceCache(Filename *name, bool create, MMI32 bud
 MMResourceCache *OpenForestResourceCache(MMResourceCache *source, MMU32 type, MMU32 number)
 {
     const auto files = KauaiNamedArchiveServices();
+    const auto blocks = source ? source->services.block_files : nullptr;
+    if (blocks != files->blocks && blocks != KauaiBlockFileServices())
+        return nullptr;
     const auto archive = mm_private_archive_open_resource_forest(source, type, number, nullptr, nullptr,
-                                                                 files->io, files->blocks, files->profile);
+                                                                 files->io, blocks, files->profile);
     const auto cache = NewTypedPrivateCache(archive, 0);
     mm_private_archive_close(archive);
     return cache;
@@ -302,7 +305,8 @@ MMResourceCache *OpenSharedTypedCache(Filename *name, bool preferWorking, bool &
     const MMSharedArchiveCacheServices services = {
         KauaiWorkingResourceServices(), &legacy,
         ChunkyFile::CoreRegistry(), ChunkyFile::DiagnoseExtraFile,
-        [](void *archive) -> int { return static_cast<PChunkyFile>(archive)->FSetGrfcfl(fcflNil); }};
+        [](void *archive) -> int { return static_cast<PChunkyFile>(archive)->FSetGrfcfl(fcflNil); },
+        [](void *file) -> void * { return FileObject::ExistingAdapter(static_cast<MMRegisteredFile *>(file)); }};
     int live;
     const auto cache = mm_shared_archive_cache_open(&services, name, preferWorking, budget, &live, reader);
     selected = live != 0;
@@ -368,7 +372,11 @@ MMResourceServices ChunkyResourceFile::_Services()
                 else if (cache->_cache.wire_index)
                     path = cache->_wirePath;
                 else if (cache->_privateArchive)
-                    static_cast<PFileObject>(cache->ReadOwner()->storage->owner->files.main_file)->GetStnPath(&path);
+                {
+                    const auto reader = cache->ReadOwner();
+                    mm_block_file_copy_name(reader->payloads.files, reader->storage->owner->files.main_file, &file);
+                    file.GetStnPath(&path);
+                }
                 else
                 {
                     cache->Pcfl()->GetFni(&file);
@@ -415,9 +423,12 @@ PChunkyResourceFile ChunkyResourceFile::PcrfNew(PChunkyFile file, LegacyLong bud
 }
 PChunkyResourceFile ChunkyResourceFile::PcrfNewPrivate(MMPrivateArchive *archive, LegacyLong budget)
 {
-    if (!archive || mm_private_archive_reader(archive)->payloads.files != KauaiBlockFileServices())
+    if (!archive)
         return nullptr;
-    return _PcrfNew({archive, nullptr, nullptr, mm_private_archive_reader(archive)}, budget, nullptr, nullptr, archive);
+    const auto reader = mm_private_archive_reader(archive);
+    if (reader->payloads.files != KauaiWorkingFileServices() && reader->payloads.files != KauaiBlockFileServices())
+        return nullptr;
+    return _PcrfNew({archive, nullptr, nullptr, reader}, budget, nullptr, nullptr, archive);
 }
 PChunkyResourceFile ChunkyResourceFile::PcrfOpenWorking(PFilename name, bool create, LegacyLong budget)
 {
@@ -584,9 +595,10 @@ void ChunkyResourceFile::MarkMem(void)
     MarkMemObj(Pcfl());
     if (_privateArchive)
     {
-        const auto &files = ReadOwner()->storage->owner->files;
-        MarkMemObj(static_cast<PFileObject>(files.main_file));
-        MarkMemObj(static_cast<PFileObject>(files.extra_file));
+        const auto reader = ReadOwner();
+        const auto &files = reader->storage->owner->files;
+        KauaiMarkBlockFile(reader->payloads.files, files.main_file);
+        KauaiMarkBlockFile(reader->payloads.files, files.extra_file);
     }
     if (_legacyWireFile)
         MarkMemObj(_legacyWireFile);

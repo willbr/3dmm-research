@@ -27,7 +27,11 @@ class MovieSaveProbe
         bool named = movie->FGetFni(&path);
         auto data = Data(movie);
         const auto resources = static_cast<MMResourceCache *>(data->resources);
-        const auto backing = resources ? mm_resource_cache_reader(resources)->storage->owner->files.main_file : nullptr;
+        const auto storage = resources ? mm_resource_cache_reader(resources)->storage : nullptr;
+        MMU32 flags;
+        const auto temp = storage && mm_block_file_get_flags(storage->block_files, storage->owner->files.main_file, &flags)
+                              ? LegacyLong((flags & MM_FILE_TEMP) != 0)
+                              : -1;
         LegacyLong row[] = {operation,
                             result,
                             movie->_save.autosaveDirty,
@@ -42,7 +46,7 @@ class MovieSaveProbe
                             LegacyLong(movie->Iscen()),
                             LegacyLong(movie->Cscen()),
                             LegacyLong(data->movieNumber),
-                            backing ? static_cast<PFileObject>(backing)->FTemp() : -1};
+                            temp};
         trace.insert(trace.end(), row, row + sizeof(row) / sizeof(row[0]));
         if (!resources)
             return;

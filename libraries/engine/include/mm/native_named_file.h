@@ -25,6 +25,10 @@ typedef struct MMNativeNamedFileDiagnostics
  * and initialize one owned reference. Diagnostics receive the object token. */
 int mm_native_named_file_new(MMRegisteredFile **out, MMFileRegistry *, void *name, const MMNativePathChar *,
                              MMU32 flags, void *object, MMReference *, const MMNativeNamedFileDiagnostics *);
+/* Bind an adapter to a native registration while holding its file lock.
+ * The adapter supplies reference storage and inherits the current count. */
+void mm_native_named_file_bind_object(MMRegisteredFile *, void *object, MMReference *,
+                                     const MMNativeNamedFileDiagnostics *);
 /* Close the file, detach it from its registry and free its storage. */
 void mm_native_named_file_delete(MMRegisteredFile *);
 MMReadStream mm_native_named_file_stream(const MMRegisteredFile *);

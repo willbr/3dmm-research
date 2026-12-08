@@ -1050,10 +1050,10 @@ static MMRegisteredFile *construction_new_file(void *p, void *name, MMU32 flags)
     return &h->file;
 }
 
-static void construction_drop_file(void *p, void *file)
+static void construction_drop_file(void *p, MMRegisteredFile *file)
 {
     ConstructionHost *h = p;
-    CHECK(file == h->file.object && mm_reference_drop(&h->file_refs) == 0);
+    CHECK(file == &h->file && mm_reference_drop(&h->file_refs) == 0);
     mm_file_registry_detach(&h->files, &h->file);
 }
 
@@ -1330,7 +1330,7 @@ static void private_archive_cases(void)
     MMFileOpsHost file_ops = {0};
     MMNamedArchiveServices files = {0};
     MMNamedArchiveCacheServices working = {0};
-    MMSharedArchiveCacheServices shared = {NULL, NULL, NULL, NULL, refuse_legacy_archive};
+    MMSharedArchiveCacheServices shared = {NULL, NULL, NULL, NULL, refuse_legacy_archive, NULL};
     NamedFiles name = {0};
     MMPrivateArchive *archive, *alias;
     MMResourceCache *shared_cache, *cache, *sibling;

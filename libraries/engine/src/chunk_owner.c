@@ -456,7 +456,9 @@ int mm_chunk_owner_fetch(MMChunkOwnerStorage *storage, MMU32 position, MMChunkLo
 
 MMChunkEdit mm_chunk_owner_editor(MMChunkOwnerStorage *storage, MMU32 max_references, int scan_all_references)
 {
-    return mm_chunk_table_editor(&storage->edit, storage->allocator, max_references, scan_all_references);
+    MMChunkEdit edit = mm_chunk_table_editor(&storage->edit, storage->allocator, max_references, scan_all_references);
+    edit.output_files = storage->block_files;
+    return edit;
 }
 
 MMChunkAccess mm_chunk_owner_access(MMChunkOwnerStorage *storage)

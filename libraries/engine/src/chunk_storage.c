@@ -153,6 +153,16 @@ int mm_chunk_add_block_copy(const MMChunkEdit *edit, const MMBlockFileServices *
     return status;
 }
 
+static int bind_empty_file(MMOwnedBlock *block, const MMBlockFileServices *files, const MMBlockFile *extent, int packed)
+{
+    MMOwnedBlock output;
+    if (mm_owned_block_init(&output, block->handles, files ? files : block->files) != MM_DATA_OK ||
+        mm_owned_block_set_file(&output, extent, packed) != MM_DATA_OK)
+        return 0;
+    *block = output;
+    return 1;
+}
+
 static int add_block(const MMChunkEdit *edit, MMU32 type, MMU32 bytes, MMU32 *number, MMOwnedBlock *block)
 {
     MMChunkLocation location;
@@ -168,7 +178,7 @@ static int add_block(const MMChunkEdit *edit, MMU32 type, MMU32 bytes, MMU32 *nu
         extent.file = location.file;
         extent.offset = location.offset;
         extent.length = location.bytes;
-        if (extent.length != bytes || mm_owned_block_set_file(block, &extent, 0) != MM_DATA_OK)
+        if (extent.length != bytes || !bind_empty_file(block, edit->output_files, &extent, 0))
         {
             mm_chunk_delete(edit, type, *number);
             return MM_CHUNK_IO;
@@ -201,6 +211,7 @@ int mm_chunk_add_child_block(const MMChunkEdit *edit, MMU32 parent_type, MMU32 p
                               MMChunkChild *child, MMU32 bytes, MMOwnedBlock *block)
 {
     MMChunkChild added;
+    const MMBlockFileServices *files = block ? block->files : NULL;
     int status;
     if (!child)
         return MM_CHUNK_BAD_FILE;
@@ -212,7 +223,11 @@ int mm_chunk_add_child_block(const MMChunkEdit *edit, MMU32 parent_type, MMU32 p
     if (status != MM_CHUNK_OK)
     {
         mm_chunk_delete(edit, added.type, added.number);
-        mm_owned_block_clear(block);
+        if (block)
+        {
+            mm_owned_block_clear(block);
+            block->files = files;
+        }
         return status;
     }
     child->number = added.number;
@@ -279,8 +294,7 @@ int mm_chunk_payload_bind_block(const MMChunkPayloadServices *s, void *archive, 
         return MM_CHUNK_PAYLOAD_INVALID;
     if (!s->locate(archive, type, number, &file, &packed))
         return MM_CHUNK_PAYLOAD_MISSING;
-    if ((file.file || file.offset || file.length) &&
-        mm_owned_block_set_file(block, &file, packed) != MM_DATA_OK)
+    if ((file.file || file.offset || file.length) && !bind_empty_file(block, s->files, &file, packed))
         return MM_CHUNK_PAYLOAD_INVALID;
     return MM_CHUNK_PAYLOAD_OK;
 }

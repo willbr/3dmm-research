@@ -20,7 +20,6 @@ ASSERTNAME
 void MarkUtilMem(void)
 {
     PChunkyFile pcfl;
-    PFileObject pfil;
 
     MarkMemObj(&vsflUtil);
     MarkMemObj(&vrndUtil);
@@ -30,7 +29,6 @@ void MarkUtilMem(void)
     for (pcfl = ChunkyFile::PcflFirst(); pcfl != pvNil; pcfl = pcfl->PcflNext())
         MarkMemObj(pcfl);
 
-    for (pfil = FileObject::PfilFirst(); pfil != pvNil; pfil = pfil->PfilNext())
-        MarkMemObj(pfil);
+    FileObject::MarkRegistry();
 }
 #endif // DEBUG

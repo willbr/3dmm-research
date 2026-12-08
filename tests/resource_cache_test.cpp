@@ -477,7 +477,7 @@ static int NamedWorkingCacheCase()
         [](void *p, void *, MMU32, MMU32, int) -> void * {
             auto &probe = *static_cast<AllocationProbe *>(p);
             ++probe.attempts;
-            probe.sawFile = FileObject::PfilFromFni(probe.name) != nullptr;
+            probe.sawFile = mm_block_file_find(KauaiWorkingFileServices(), probe.name) != nullptr;
             return nullptr;
         },
         [](void *, void *, MMU32) {}};
@@ -491,12 +491,19 @@ static int NamedWorkingCacheCase()
     const auto reader = mm_resource_cache_reader(created);
     const auto *blocks = reader->storage->block_files;
     auto *file = reader->storage->owner->files.main_file;
+    auto *record = static_cast<MMRegisteredFile *>(file);
+    CHECK(blocks == KauaiWorkingFileServices() && record->object == record);
     MMU32 flags;
     CHECK(mm_block_file_get_flags(blocks, file, &flags) && (flags & MM_FILE_TEMP));
     CHECK(!mm_private_archive_open_named_cache(&failed, &path, false, 256));
     CHECK(probe.attempts == 2 && probe.sawFile && mm_resource_cache_reader(created) == reader);
     auto alias = mm_private_archive_open_named_cache(services, &path, false, 256);
     CHECK(alias && alias != created && alias->budget == 256 && mm_resource_cache_reader(alias) == reader);
+    CHECK(mm_block_file_find(blocks, &path) == record && record->object == record);
+    auto *legacy = FileObject::PfilOpen(&path);
+    CHECK(legacy && FileObject::CoreFileRegistration(legacy) == record && record->object == legacy);
+    CHECK(mm_block_file_find(blocks, &path) == record && legacy->CactRef() == 2);
+    legacy->Release();
 
     const auto archive = static_cast<MMPrivateArchive *>(created->file);
     const auto editor = mm_private_archive_editor(archive);

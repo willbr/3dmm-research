@@ -41308,3 +41308,41 @@ PCM captures, and eight SDL frame, presentation and sound event
 sequences matched the preceding build. All 144 retail verdicts
 matched, including 45 differences and 40 inconclusive comparisons.
 Evidence is in `tmp/c89-native-file-ownership`.
+
+## C89 registrations for Studio working files (8 December 2026)
+
+Studio's working archives, temporary payload files and remembered saves
+now use registrations directly. The provider opens them without a
+`FileObject`. Legacy callers attach a wrapper on demand and inherit the
+current reference count on the same registration. The cache test checks
+that two working aliases share the native registration before the
+legacy open and keep sharing it afterward. Shared cache lookup still
+finds the matching legacy graph when one is open.
+
+Chunk blocks now retain the provider that supplies their file extents.
+The legacy rich-text piece table uses the same file through its wrapper
+when opening or redirecting saved help text. Copying a registered
+filename preserves the destination's diagnostic metadata.
+
+All 52 focused x64 checks, 46 x86 checks, 31 C89 syntax checks and
+23 standalone x86 tests passed. The six changed C sources passed
+strict C89 compilation for Windows x86 and x64 in both path profiles
+and Linux x64. The native save round trip reproduced the movie bytes
+and all 18 runtime fingerprints and released its private workspaces.
+Studio and Marcus rebuilt, and Marcus was relaunched.
+
+Studio's ordinary and read-only saves, locked-file recovery and six
+saved VMMs matched the previous build byte for byte. Six sampled VMM
+frames matched. Rejecting a malformed VMM restored the previous
+mounts, actor state and viewport. Retail reopened Save As, Save and
+the recovered output with matching actor state in suite
+`20261208T190720Z-18ba3075`.
+
+Suite `20261208T190547Z-09a3776d` completed 48 runs with 28 fresh host
+captures, four retained Marcus captures from the same binary, and 16
+retained retail captures. All 251 seek images per player, eight Marcus
+frame and presentation sequences, two audible PCM captures, and eight
+SDL frame, presentation and sound event sequences matched the preceding
+build. All 144 retail verdicts matched, including 45 differences and
+40 inconclusive comparisons. The run used a 512 MiB free-space threshold
+and kept its raw captures. Evidence is in `tmp/c89-working-registrations`.

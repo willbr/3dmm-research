@@ -366,7 +366,8 @@ MMResourceCache *mm_shared_archive_cache_open(const MMSharedArchiveCacheServices
         mm_private_archive_retain(archive);
     else
     {
-        const MMChunkLink *link = mm_chunk_context_find(s->legacy_registry, backing, s->extra_collision);
+        void *legacy_file = backing && s->legacy_file ? s->legacy_file(backing) : backing;
+        const MMChunkLink *link = mm_chunk_context_find(s->legacy_registry, legacy_file, s->extra_collision);
         if (link)
         {
             if (s->prepare_legacy(link->owner))

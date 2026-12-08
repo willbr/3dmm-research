@@ -383,11 +383,10 @@ static MMRegisteredFile *construct_saved(void *p, void *name, MMU32 flags)
     mm_file_registry_attach(&t->file_registry, &saved->file);
     return &saved->file;
 }
-static void destroy_saved(void *p, void *file)
+static void destroy_saved(void *p, MMRegisteredFile *file)
 {
     Test *t = p;
-    Saved *saved = file;
-    mm_file_registry_detach(&t->file_registry, &saved->file);
+    mm_file_registry_detach(&t->file_registry, file);
 }
 static MMRegisteredFile *archive_registration(void *file)
 {

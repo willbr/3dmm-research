@@ -38,6 +38,7 @@ typedef struct MMSharedArchiveCacheServices
     const MMChunkContext *legacy_registry;
     void (*extra_collision)(void *owner);
     int (*prepare_legacy)(void *owner);
+    void *(*legacy_file)(void *working_file); /* Borrow the legacy token when the providers differ. */
 } MMSharedArchiveCacheServices;
 /* Registered working archives take precedence over legacy owners. An open
  * legacy owner or a constrained file selects the live path. A selected

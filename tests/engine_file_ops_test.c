@@ -128,15 +128,16 @@ static MMRegisteredFile *construct(void *c, void *p, MMU32 flags)
 }
 static void retain(void *c, void *p)
 { Object *o = object(p); record((Fixture *)c, RETAIN, o, o->refs.count, 0); mm_reference_add(&o->refs); }
-static void destroy(void *c, void *p)
+static void destroy(void *c, MMRegisteredFile *file)
 {
-    Fixture *f = (Fixture *)c; Object *o = object(p); MMFileOwnerHost host;
-    record(f, DESTROY, o, 0, 0); host = owner_host(p); mm_file_owner_close(&o->file, &host, 1);
+    Fixture *f = (Fixture *)c; Object *o = object(file->object); MMFileOwnerHost host;
+    record(f, DESTROY, o, 0, 0); host = owner_host(o); mm_file_owner_close(&o->file, &host, 1);
     mm_file_registry_detach(&f->registry, &o->registered);
     CHECK(!o->depth); o->used = 0; memset(&o->file, 0xdd, sizeof(o->file)); ++f->destroyed;
 }
 static void validate_name(void *c, void *p) { CHECK(p); record((Fixture *)c, VALIDATE_NAME, NULL, ((Name *)p)->id, 0); }
-static void validate_object(void *c, void *p) { record((Fixture *)c, VALIDATE_OBJECT, object(p), 0, 0); }
+static void validate_file(void *c, const MMRegisteredFile *file)
+{ record((Fixture *)c, VALIDATE_OBJECT, object(file->object), 0, 0); }
 static void issue(void *c, int code) { record((Fixture *)c, ISSUE, NULL, code, 0); }
 static void assertion(void *c, int code) { record((Fixture *)c, ASSERTION, NULL, code, 0); }
 static void init(Fixture *f)
@@ -148,7 +149,7 @@ static void init(Fixture *f)
     h->unique_name = unique; h->temp_name = temp; h->same_directory = same_directory;
     h->rename_name = rename_name; h->name_status = status; h->delete_name = delete_name;
     h->construct = construct; h->retain = retain; h->destroy = destroy;
-    h->validate_name = validate_name; h->validate_object = validate_object; h->issue = issue; h->assertion = assertion;
+    h->validate_name = validate_name; h->validate_file = validate_file; h->issue = issue; h->assertion = assertion;
 }
 static Object *existing(Fixture *f, int id, int content)
 {
@@ -245,7 +246,7 @@ static void cleanup_checks(void)
     mm_file_registry_defer_cleanup(&f.registry, &marked.cleanup);
     mm_file_registry_defer_cleanup(&f.registry, &foreign.cleanup);
     CHECK(closed.attempts == 1 && !closed.finished && marked.attempts == 1 && !marked.finished);
-    destroy(&f, a);
+    destroy(&f, &a->registered);
     CHECK(closed.attempts == 2 && closed.finished && marked.attempts == 2 && !marked.finished);
     mm_file_ops_shutdown(&f.host);
     CHECK(marked.finished && !f.physical[2] && foreign.finished && f.physical[3] == 103 && !f.registry.cleanup);
@@ -358,7 +359,7 @@ int main(void)
     mm_file_ops_shutdown(&f.host); CHECK(b->used && !b->file.open && f.physical[2] == 0);
     mm_file_ops_shutdown(&f.host); CHECK(count(&f, OWNER_ISSUE, MM_FILE_ISSUE_DELETE) == 1); unlocked(&f);
     init(&f); a = existing(&f, 1, 101); b = existing(&f, 2, 202);
-    f.host.assertion = NULL; f.host.validate_name = NULL; f.host.validate_object = NULL; f.host.issue = NULL;
+    f.host.assertion = NULL; f.host.validate_name = NULL; f.host.validate_file = NULL; f.host.issue = NULL;
     CHECK(mm_file_ops_swap(&f.host, &a->registered, &b->registered, &scratch) && f.same_dirs == 0);
     unlocked(&f);
     registered_reference_checks(0);

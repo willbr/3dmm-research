@@ -13,7 +13,7 @@
 #include "util.h"
 ASSERTNAME
 
-const MMNativeNamedFileDiagnostics *FileObject::_FileDiagnostics()
+const MMNativeNamedFileDiagnostics *FileObject::_FileDiagnostics(bool adapter)
 {
     static_assert(ffilWriteEnable == MM_FILE_WRITE && ffilDenyWrite == MM_FILE_DENY_WRITE &&
                   ffilDenyRead == MM_FILE_DENY_READ && kgrffilPerm == MM_FILE_PERMISSIONS &&
@@ -51,7 +51,12 @@ const MMNativeNamedFileDiagnostics *FileObject::_FileDiagnostics()
     nullptr, nullptr, nullptr, 0
 #endif
     };
-    return &diagnostics;
+    static const auto withoutObject = [] {
+        auto native = diagnostics;
+        native.validate = nullptr;
+        return native;
+    }();
+    return adapter ? &diagnostics : &withoutObject;
 }
 
 MMFileOwnerHost FileObject::_OwnerHost()

@@ -4624,9 +4624,16 @@ legacy `FileObject` callers still share the same file registration.
 for its legacy callers. C-only callers can use the registration as
 their file token with a C-owned reference count.
 
-Next, pass registration tokens directly through Studio's working-file
-provider. Remove its need for a `FileObject` wrapper while preserving
-the identity shared with legacy callers.
+Studio's working-file provider now passes registration tokens directly.
+Working archives, their staging files and remembered saves can stay in
+the C89 registry without a `FileObject`. If a legacy file caller needs
+a wrapper, it attaches one to the same registration and inherits the
+current reference count. Shared cache lookup still selects an already
+open legacy graph for the matching file.
+
+Next, move the working provider's stored filename and name operations
+into C89. Preserve name matching and rename behavior across native and
+legacy callers.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

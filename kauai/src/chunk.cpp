@@ -261,7 +261,7 @@ const MMNamedArchiveServices *KauaiNamedArchiveServices()
     static const MMNamedArchiveServices services = {
         &workingArchives,
         &io,
-        KauaiBlockFileServices(),
+        KauaiWorkingFileServices(),
         &profile,
         [](int create) { PushErc(create ? ercCflCreate : ercCflOpen); }};
     return &services;
