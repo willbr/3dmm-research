@@ -171,23 +171,11 @@ static int select_caption(void *caption, const MMSceneContentServices *scene, vo
     return 1;
 }
 
-static int caption_index(void *caption, const MMSceneContentServices *scene, void *context)
-{
-    *(MMI32 *)context = mm_scene_caption_index(scene->events.owner, caption);
-    return 1;
-}
-
 static int read_index(MMTextBoxBorderRequest *request, const MMTextBoxBorderServices *services)
 {
     if (services->with_scene)
-        return services->with_scene(services->context, caption_index, &request->index);
+        return services->with_scene(services->context, mm_text_box_apply_scene_index, &request->index);
     return services->call(services->context, MM_BOX_BORDER_INDEX, request);
-}
-
-static int remove_caption(void *caption, const MMSceneContentServices *scene, void *context)
-{
-    (void)context;
-    return mm_scene_text_remove_undo(caption, scene);
 }
 
 static int add_undo(const MMTextBoxBounds *original, const MMTextBoxBorderServices *services)
@@ -236,7 +224,7 @@ static int press(MMTextBoxBorder *border, MMI32 *pressed_index, const MMTextBoxB
     {
         TRY(CALL(MM_BOX_BORDER_DELETE_SOUND));
         if (services->with_scene)
-            TRY(services->with_scene(services->context, remove_caption, NULL));
+            TRY(services->with_scene(services->context, mm_text_box_apply_scene_removal, NULL));
         else
             TRY(CALL(MM_BOX_BORDER_REMOVE));
         return 1;

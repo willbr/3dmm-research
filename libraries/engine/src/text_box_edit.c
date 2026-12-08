@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/text_box_edit.h"
 #include "mm/movie_archive_edit.h"
+#include "mm/scene_content.h"
 #include "mm/scene_owner.h"
 #include "mm/scene_selection.h"
 #include "mm/wide.h"
@@ -787,6 +788,26 @@ int mm_text_box_tool_edit(int tool, MMI32 inserted, MMI32 deleted, const MMTextB
     return 1;
 }
 
+int mm_text_box_apply_scene_index(void *caption, const MMSceneContentServices *scene, void *index)
+{
+    *(MMI32 *)index = mm_scene_caption_index(scene->events.owner, caption);
+    return 1;
+}
+
+int mm_text_box_apply_scene_removal(void *caption, const MMSceneContentServices *scene, void *context)
+{
+    (void)context;
+    return mm_scene_text_remove_undo(caption, scene);
+}
+
+static int notify_box_click(MMTextBoxToolRequest *request, int pressed, const MMTextBoxToolServices *p)
+{
+    request->index = -1;
+    request->value = pressed;
+    TRY(p->with_scene(p->context, mm_text_box_apply_scene_index, &request->index));
+    return p->call(p->context, MM_BOX_TOOL_CLICKED, request);
+}
+
 static int track_box_press(int tool, const MMTextBoxToolServices *p)
 {
     MMTextBoxToolRequest q = {0};
@@ -848,19 +869,17 @@ int mm_text_box_tool_track(int tool, const MMTextBoxToolServices *p)
     {
         if (pressed)
         {
-            q.value = 1;
-            TRY(CALL(MM_BOX_TOOL_CLICKED));
+            TRY(notify_box_click(&q, 1, p));
             q.value = tool;
             q.word = 1;
             TRY(CALL(MM_BOX_TOOL_SOUND));
-            TRY(CALL(MM_BOX_TOOL_REMOVE));
+            TRY(p->with_scene(p->context, mm_text_box_apply_scene_removal, NULL));
         }
         return 1;
     }
     if (pressed != ((q.value & MM_BOX_POINTER_HELD) != 0))
         return 1;
-    q.value = pressed;
-    TRY(CALL(MM_BOX_TOOL_CLICKED));
+    TRY(notify_box_click(&q, pressed, p));
     TRY(CALL(MM_BOX_TOOL_READ_TOOL));
     return pressed ? track_box_press(q.value, p) : track_box_release(q.value, p);
 }

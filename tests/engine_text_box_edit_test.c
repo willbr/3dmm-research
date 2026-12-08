@@ -1,5 +1,6 @@
 #include "text_box_edit_test_host.h"
 #include "mm/movie_archive_edit.h"
+#include "mm/scene_content.h"
 #include "mm/text.h"
 #include "scene_member_fixture.h"
 
@@ -391,6 +392,7 @@ typedef struct ToolEvent
 {
     MMTextBoxToolOperation op;
     int value;
+    MMI32 index;
     MMU32 word;
 } ToolEvent;
 
@@ -401,6 +403,7 @@ typedef struct ToolTest
     ViewClipboardTest clipboard;
     int count, pointer, live_tool, tool_after_click, tool_after_change, selection, fail_at;
     int clipboard_at, clipboard_action;
+    int deletion_at;
 } ToolTest;
 
 static int tool_call(void *context, MMTextBoxToolOperation op, MMTextBoxToolRequest *q)
@@ -409,6 +412,7 @@ static int tool_call(void *context, MMTextBoxToolOperation op, MMTextBoxToolRequ
     ToolEvent *event = &test->events[test->count++];
     event->op = op;
     event->value = q->value;
+    event->index = q->index;
     event->word = q->word;
     if (test->count == test->fail_at)
         return -73;
@@ -430,7 +434,6 @@ static int tool_call(void *context, MMTextBoxToolOperation op, MMTextBoxToolRequ
         test->character = q->character;
         test->difference = q->difference;
         return 0;
-    case MM_BOX_TOOL_REMOVE:
     case MM_BOX_TOOL_TRACK_SELECTION: return 0;
     default: break;
     }
@@ -446,6 +449,27 @@ static int with_tool_clipboard(void *context, MMTextBoxClipboardDispatch dispatc
     services.context = &test->clipboard;
     services.call = clipboard_call;
     return dispatch(action, inline_text, &services);
+}
+
+static int with_tool_scene(void *context, MMTextBoxSceneApply apply, void *data)
+{
+    ToolTest *test = context;
+    MMSceneOwner owner;
+    MMSceneContentServices scene = {0};
+    SceneMemberMemory memory = {0};
+    int result;
+    if (apply == mm_text_box_apply_scene_removal)
+    {
+        test->deletion_at = test->count;
+        return 0;
+    }
+    init_scene_members(&owner, &memory);
+    CHECK(mm_scene_member_append(&owner, MM_SCENE_TEXTS, &test->clipboard));
+    CHECK(mm_scene_member_append(&owner, MM_SCENE_TEXTS, test));
+    scene.events.owner = &owner;
+    result = apply(test, &scene, data);
+    mm_scene_owner_dispose(&owner, NULL);
+    return result;
 }
 
 static void tool_init(ToolTest *test, int tool, int pointer)
@@ -478,6 +502,7 @@ static int tool_view(void)
     services.black = 0x4523;
     services.call = tool_call;
     services.with_clipboard = with_tool_clipboard;
+    services.with_scene = with_tool_scene;
 
     CHECK(!mm_text_box_tool_hits(MM_BOX_TOOL_MOVE, 0));
     CHECK(!mm_text_box_tool_hits(MM_BOX_TOOL_DELETE_SCENE, 1));
@@ -499,7 +524,7 @@ static int tool_view(void)
         CHECK(mm_text_box_tool_track(formatting[i], &services) == 1 && test.count == 9);
         for (j = 0; j < sizeof(release) / sizeof(release[0]); ++j)
             CHECK(test.events[j].op == release[j]);
-        CHECK(test.events[2].value == 0 && test.events[5].value == kinds[i]);
+        CHECK(test.events[2].index == 1 && test.events[2].value == 0 && test.events[5].value == kinds[i]);
         CHECK(test.events[7].value == formatting[i] && test.events[7].word == 0);
         CHECK(test.character.background == services.black && test.difference.background == services.black);
         switch (kinds[i])
@@ -532,9 +557,10 @@ static int tool_view(void)
         CHECK(test.events[0].op == MM_BOX_TOOL_POINTER);
         if (pointer & MM_BOX_POINTER_DOWN)
         {
-            CHECK(test.count == 4 && test.events[1].op == MM_BOX_TOOL_CLICKED && test.events[1].value == 1);
+            CHECK(test.count == 3 && test.events[1].op == MM_BOX_TOOL_CLICKED &&
+                  test.events[1].index == 1 && test.events[1].value == 1);
             CHECK(test.events[2].op == MM_BOX_TOOL_SOUND && test.events[2].value == MM_BOX_TOOL_DELETE && test.events[2].word == 1);
-            CHECK(test.events[3].op == MM_BOX_TOOL_REMOVE);
+            CHECK(test.deletion_at == 3);
         }
         else
             CHECK(test.count == 1);

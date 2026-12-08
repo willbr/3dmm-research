@@ -397,19 +397,10 @@ struct TextBoxBase::BorderHost
             return -1;
         }
     }
-    static int WithScene(void *context, MMTextBoxBorderSceneApply apply, void *data)
+    static int WithScene(void *context, MMTextBoxSceneApply apply, void *data)
     {
         auto &host = *static_cast<BorderHost *>(context);
-        try
-        {
-            const auto scene = host.box->Pscen()->_ContentServices();
-            return apply(host.box, &scene, data);
-        }
-        catch (...)
-        {
-            host.exception = std::current_exception();
-            return -1;
-        }
+        return TextBoxEditHost::WithScene(host.box, apply, data, host.exception);
     }
     static int WithClipboard(void *context, MMTextBoxClipboardDispatch dispatch, int action, int inlineText)
     {
@@ -876,7 +867,10 @@ struct TextBoxGobject::ToolHost
     }
 
     PMovie Movie() const { return box->Pscen()->Pmvie(); }
-    MMTextBoxToolServices Services() { return {this, static_cast<MMU32>(kacrBlack.LwGet()), Call, WithClipboard}; }
+    MMTextBoxToolServices Services()
+    {
+        return {this, static_cast<MMU32>(kacrBlack.LwGet()), Call, WithClipboard, WithScene};
+    }
 
     int Check(int status) const
     {
@@ -897,6 +891,11 @@ struct TextBoxGobject::ToolHost
             host.exception = std::current_exception();
             return -1;
         }
+    }
+    static int WithScene(void *context, MMTextBoxSceneApply apply, void *data)
+    {
+        auto &host = *static_cast<ToolHost *>(context);
+        return TextBoxEditHost::WithScene(host.box, apply, data, host.exception);
     }
 
     static int Call(void *context, MMTextBoxToolOperation operation, MMTextBoxToolRequest *request)
@@ -921,16 +920,13 @@ struct TextBoxGobject::ToolHost
                           (host.command->grfcust & fcustMouse ? MM_BOX_POINTER_HELD : 0);
                 break;
             case MM_BOX_TOOL_CLICKED:
-                vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, host.box->Itbox(), q.value != 0);
+                vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, q.index, q.value != 0);
                 break;
             case MM_BOX_TOOL_READ_TOOL:
                 q.value = host.movieView->Tool();
                 break;
             case MM_BOX_TOOL_SOUND:
                 host.Movie()->Pmcc()->PlayUISound(q.value, q.word ? fcustShift : 0);
-                break;
-            case MM_BOX_TOOL_REMOVE:
-                host.box->Pscen()->FRemTbox(host.box);
                 break;
             case MM_BOX_TOOL_READ_FORMAT:
                 switch (q.value)

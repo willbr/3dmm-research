@@ -1180,16 +1180,17 @@ static void test_caption_runtime(void)
     CHECK(mm_scene_text_undo(&t.active->text, 1, &t.us) && !mm_scene_text_at(0, &t.s));
     clean(&t);
 }
-typedef struct BorderSceneProbe
+typedef struct CaptionPointerProbe
 {
     Test *scene;
-    Obj *caption;
-    int scopes, fail_scope;
-} BorderSceneProbe;
+    Obj *caption, *expected_selection;
+    MMI32 clicked_index;
+    int scopes, fail_scope, pointer, clicked_pressed;
+} CaptionPointerProbe;
 
-static int with_border_scene(void *context, MMTextBoxBorderSceneApply apply, void *data)
+static int with_caption_scene(void *context, MMTextBoxSceneApply apply, void *data)
 {
-    BorderSceneProbe *probe = context;
+    CaptionPointerProbe *probe = context;
     if (++probe->scopes == probe->fail_scope)
         return -63;
     return apply(probe->caption, &probe->scene->s, data);
@@ -1197,7 +1198,7 @@ static int with_border_scene(void *context, MMTextBoxBorderSceneApply apply, voi
 
 static int border_effect(void *context, MMTextBoxBorderOperation op, MMTextBoxBorderRequest *request)
 {
-    BorderSceneProbe *probe = context;
+    CaptionPointerProbe *probe = context;
     Test *t = probe->scene;
     switch (op)
     {
@@ -1221,23 +1222,59 @@ static int border_effect(void *context, MMTextBoxBorderOperation op, MMTextBoxBo
     return 1;
 }
 
-static void test_caption_border_scene(void)
+static int inline_effect(void *context, MMTextBoxToolOperation op, MMTextBoxToolRequest *request)
 {
-    enum { REMOVE, REFUSE_UNDO, FAIL_DELETE, FAIL_SELECTION };
+    CaptionPointerProbe *probe = context;
+    Test *t = probe->scene;
+    switch (op)
+    {
+    case MM_BOX_TOOL_TRACK_SELECTION:
+        break;
+    case MM_BOX_TOOL_POINTER:
+        request->value = probe->pointer;
+        break;
+    case MM_BOX_TOOL_CLICKED:
+        CHECK(t->owner.selected_text == probe->expected_selection);
+        probe->clicked_index = request->index;
+        probe->clicked_pressed = request->value;
+        note(t, 90);
+        break;
+    case MM_BOX_TOOL_READ_TOOL:
+        request->value = MM_BOX_TOOL_MOVE;
+        break;
+    case MM_BOX_TOOL_SOUND:
+        CHECK(request->value == MM_BOX_TOOL_DELETE && request->word == 1);
+        CHECK(!t->active && t->starts->rows.count == 2);
+        note(t, 91);
+        break;
+    default:
+        return -62;
+    }
+    return 1;
+}
+
+static void test_caption_pointer_delete(int inline_tool)
+{
+    enum { REMOVE, REFUSE_UNDO, FAIL_DELETE, FAIL_SCENE };
     Test t;
     Obj *first, *second, *restored;
-    BorderSceneProbe probe;
+    CaptionPointerProbe probe = {0};
     MMTextBoxBorder border = {0};
     MMTextBoxBorderInput input = {0};
     MMTextBoxBorderServices services = {0};
+    MMTextBoxToolServices tool = {0};
     MMI32 pressed;
-    int mode, status;
+    int mode, status, remove_scope = inline_tool ? 2 : 3;
     probe.scene = &t;
     input.pointer = MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD;
+    probe.pointer = input.pointer;
     services.context = &probe;
     services.call = border_effect;
-    services.with_scene = with_border_scene;
-    for (mode = REMOVE; mode <= FAIL_SELECTION; ++mode)
+    services.with_scene = with_caption_scene;
+    tool.context = &probe;
+    tool.call = inline_effect;
+    tool.with_scene = with_caption_scene;
+    for (mode = REMOVE; mode <= FAIL_SCENE; ++mode)
     {
         init(&t);
         first = new_obj(&t, 1);
@@ -1250,18 +1287,27 @@ static void test_caption_border_scene(void)
         t.used = 0;
         pressed = -1;
         probe.caption = second;
+        probe.expected_selection = t.owner.selected_text;
+        probe.clicked_index = -1;
         probe.scopes = 0;
-        probe.fail_scope = mode == FAIL_SELECTION ? 1 : mode == FAIL_DELETE ? 3 : 0;
-        status = mm_text_box_border_track(&border, &pressed, &input, &services);
-        if (mode == FAIL_SELECTION)
+        probe.fail_scope = mode == FAIL_SCENE ? 1 : mode == FAIL_DELETE ? remove_scope : 0;
+        if (inline_tool)
+        {
+            status = mm_text_box_tool_track(MM_BOX_TOOL_DELETE, &tool);
+            pressed = probe.clicked_index;
+            CHECK(pressed == -1 || probe.clicked_pressed);
+        }
+        else
+            status = mm_text_box_border_track(&border, &pressed, &input, &services);
+        if (mode == FAIL_SCENE)
         {
             CHECK(status == -63 && probe.scopes == 1 && !t.used && pressed == -1);
             CHECK(t.owner.selected_text == first);
         }
         else
         {
-            int first_effect = mode == REFUSE_UNDO ? 0 : 1;
-            CHECK(probe.scopes == 3 && pressed == 1);
+            int first_effect = !inline_tool && mode != REFUSE_UNDO;
+            CHECK(probe.scopes == remove_scope && pressed == 1);
             CHECK(!first_effect || t.log[0] == 13);
             CHECK(t.log[first_effect] == 90 && t.log[first_effect + 1] == 91);
             CHECK(status == (mode == FAIL_DELETE ? -63 : 1));
@@ -1269,7 +1315,8 @@ static void test_caption_border_scene(void)
         if (mode == REMOVE)
         {
             CHECK(t.active && !t.active->text.add && t.active->text.index == 1 && t.active->text.event == 1);
-            CHECK(t.starts->rows.count == 1 && !t.owner.selected_text && mm_scene_caption_index(&t.owner, second) == -1);
+            CHECK(t.starts->rows.count == 1 && mm_scene_caption_index(&t.owner, second) == -1);
+            CHECK(t.owner.selected_text == (inline_tool ? first : NULL));
             CHECK(mm_scene_text_undo(&t.active->text, 0, &t.us));
             restored = mm_scene_text_at(1, &t.s);
             CHECK(restored && restored != second && restored->id == 44 && t.owner.selected_text == restored);
@@ -1277,12 +1324,41 @@ static void test_caption_border_scene(void)
         else
         {
             CHECK(!t.active && t.starts->rows.count == 2 && mm_scene_text_at(1, &t.s) == second);
-            CHECK(mode == FAIL_SELECTION || t.owner.selected_text == second);
+            CHECK(mode == FAIL_SCENE || t.owner.selected_text == (inline_tool ? probe.expected_selection : second));
         }
         release(&t, second);
         release(&t, first);
         clean(&t);
     }
+}
+
+static void test_inline_caption_click_roster(void)
+{
+    Test t;
+    Obj *first, *second;
+    CaptionPointerProbe probe = {0};
+    MMTextBoxToolServices tool = {0};
+    init(&t);
+    first = new_obj(&t, 1);
+    second = new_obj(&t, 1);
+    CHECK(mm_scene_text_add(first, &t.s) && mm_scene_text_add(second, &t.s));
+    probe.scene = &t;
+    probe.caption = second;
+    probe.expected_selection = t.owner.selected_text;
+    probe.pointer = MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD;
+    tool.context = &probe;
+    tool.call = inline_effect;
+    tool.with_scene = with_caption_scene;
+    CHECK(mm_text_box_tool_track(MM_BOX_TOOL_MOVE, &tool) == 1);
+    CHECK(probe.clicked_pressed && probe.clicked_index == 1 && probe.scopes == 1);
+    CHECK(mm_scene_text_remove(first, &t.s));
+    probe.expected_selection = t.owner.selected_text;
+    probe.pointer = 0;
+    CHECK(mm_text_box_tool_track(MM_BOX_TOOL_MOVE, &tool) == 1);
+    CHECK(!probe.clicked_pressed && probe.clicked_index == 0 && probe.scopes == 2);
+    release(&t, second);
+    release(&t, first);
+    clean(&t);
 }
 
 int main(void)
@@ -1296,7 +1372,9 @@ int main(void)
     test_actor_undo();
     test_text_undo();
     test_caption_runtime();
-    test_caption_border_scene();
+    test_caption_pointer_delete(0);
+    test_caption_pointer_delete(1);
+    test_inline_caption_click_roster();
     puts("C89 Scene actor/caption checks passed");
     return 0;
 }

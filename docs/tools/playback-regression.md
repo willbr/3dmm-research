@@ -38580,3 +38580,46 @@ SDL Studio and Marcus both matched retail on all 36 authored frames in
 the saved border Cut, border Copy, and inline tools movies. Each host
 also reproduced its previous build's frame images. The focused suites
 were `20261208T033948Z-ba55e811` and `20261208T034037Z-75d898c9`.
+
+## C89 inline caption click and deletion (8 December 2026)
+
+The inline caption controller now reads the scene roster in C89 before
+queuing each press and release. It shares the caption lookup and removal
+services with the border controller. Delete queues the click and plays the
+Shift cue before removing the caption with scene membership undo.
+
+The standalone scene fixture exercised both pointer paths, including undo
+refusal and failures while acquiring scene services. An inline release
+looked up the new roster slot after an earlier caption was removed between
+press and release. Inline removal preserved the other caption's selection
+during the synchronous scene update. Studio processes the queued click
+separately.
+
+In SDL Studio, the inline Delete tool removed an unselected middle caption.
+Undo restored it to the middle slot, redo removed it again, and the surviving
+right caption remained selectable after reopening. The border deletion and
+inline clipboard workflows reproduced their earlier results. All three saved
+movies and the captured states matched their pre-conversion runs byte for byte.
+
+The 22 focused x64 checks, both sets of 11 x86 checks, and 30 C89 syntax
+checks passed. The changed C sources and fixtures compiled in strict C89
+mode for Windows x86, Windows x64, and Linux x64. Marcus rebuilt and
+relaunched. Local evidence is in `tmp/c89-inline-scene`.
+
+The x64 save/load check passed. Its movie-content and caption traces,
+along with the five native scene traces, matched byte for byte. Six VMM
+samples reproduced their scene ranges and first-frame images.
+
+Suite `20261208T034655Z-c96a998a` completed all 48 runs. Compared with
+`20261208T033348Z-3ce757b6`, SDL Studio and Marcus reproduced all 251 seek
+images per host. Marcus reproduced eight frame and presentation sequences
+and both audible PCM captures after trimming edge silence. All 144 retail
+verdicts matched, retaining 45 different and 40 inconclusive component
+comparisons.
+
+Both hosts reproduced their previous build's seek images for all 21
+authored frames in the saved inline deletion and clipboard movies. Marcus
+matched retail on all 21 frames. SDL Studio matched all 12 clipboard
+frames and retained the existing pixel differences in the nine deletion
+frames. The focused suites were `20261208T035318Z-15881c8e` and
+`20261208T035353Z-20f5e417`.

@@ -4229,7 +4229,12 @@ the shared C89 clipboard services. Studio lends the live view and native
 clipboard services. The border retains the pressed caption slot through Cut
 and preserves the separate Paste notification order.
 
-Next, bind inline caption tool click and deletion to the C89 scene services.
+Inline caption tools now resolve the live roster slot for each press and
+release through the same C89 scene binding as the border. Delete queues the
+click and plays its cue before calling the shared removal with undo. Inline
+clicks preserve the existing selection sequence.
+
+Next, bind the caption type and background tools to the C89 edit services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

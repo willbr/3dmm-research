@@ -232,6 +232,13 @@ int mm_text_box_clipboard_command(int command, const MMTextBoxClipboardServices 
 int mm_text_box_clipboard_enable(int command, const MMTextBoxClipboardServices *);
 int mm_text_box_clipboard_click(int action, int inline_text, const MMTextBoxClipboardServices *);
 
+struct MMSceneContentServices;
+typedef int (*MMTextBoxSceneApply)(void *caption, const struct MMSceneContentServices *, void *);
+/* Lend the live caption and its current scene for one synchronous operation. */
+typedef int (*MMTextBoxSceneScope)(void *, MMTextBoxSceneApply, void *);
+int mm_text_box_apply_scene_index(void *caption, const struct MMSceneContentServices *, void *index);
+int mm_text_box_apply_scene_removal(void *caption, const struct MMSceneContentServices *, void *);
+
 /* Studio's movie tool numbers, also used for cursors and sound cues. */
 enum
 {
@@ -246,13 +253,14 @@ enum { MM_BOX_POINTER_DOWN = 1, MM_BOX_POINTER_HELD = 2 };
 typedef enum MMTextBoxToolOperation
 {
     MM_BOX_TOOL_SET_VIEW, MM_BOX_TOOL_SET_STUDIO, MM_BOX_TOOL_TRACK_SELECTION, MM_BOX_TOOL_POINTER,
-    MM_BOX_TOOL_CLICKED, MM_BOX_TOOL_READ_TOOL, MM_BOX_TOOL_SOUND, MM_BOX_TOOL_REMOVE,
+    MM_BOX_TOOL_CLICKED, MM_BOX_TOOL_READ_TOOL, MM_BOX_TOOL_SOUND,
     MM_BOX_TOOL_READ_FORMAT, MM_BOX_TOOL_BACKGROUND, MM_BOX_TOOL_TYPE,
     MM_BOX_TOOL_SELECTION, MM_BOX_TOOL_FORMAT
 } MMTextBoxToolOperation;
 typedef struct MMTextBoxToolRequest
 {
     int value;
+    MMI32 index;
     MMU32 word;
     MMTextCharacter character, difference;
 } MMTextBoxToolRequest;
@@ -261,14 +269,15 @@ typedef struct MMTextBoxToolServices
     void *context;
     MMU32 black;
     /* POINTER and READ_TOOL return live values in value. CLICKED receives
-     * the press/release flag, TYPE the story flag, and SOUND the tool and
-     * Shift flag in value/word.
+     * the scene index and the press/release flag. TYPE receives the story
+     * flag, and SOUND receives the tool and Shift flag in value/word.
      * READ_FORMAT receives a text property kind in value and returns its
      * word. SELECTION returns 1/0. FORMAT takes the character change pair.
      * Ordinary refusals still consume the pointer command. A negative result
      * stops dispatch at the current operation. */
     int (*call)(void *, MMTextBoxToolOperation, MMTextBoxToolRequest *);
     MMTextBoxClipboardScope with_clipboard;
+    MMTextBoxSceneScope with_scene;
 } MMTextBoxToolServices;
 
 int mm_text_box_tool_clipboard(int tool);

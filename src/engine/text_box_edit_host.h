@@ -29,6 +29,19 @@ struct TextBoxEditHost
     static RC Bounds(const MMTextBoxBounds &b) { return RC(b.left, b.top, b.right, b.bottom); }
     static MMTextBoxBounds Bounds(const RC &b) { return {b.xpLeft, b.ypTop, b.xpRight, b.ypBottom}; }
     static const MMSceneOwner *SceneOwner(PScene scene) { return scene ? &scene->_owner : nullptr; }
+    static int WithScene(PTBOX caption, MMTextBoxSceneApply apply, void *data, std::exception_ptr &error)
+    {
+        try
+        {
+            const auto scene = caption->Pscen()->_ContentServices();
+            return apply(caption, &scene, data);
+        }
+        catch (...)
+        {
+            error = std::current_exception();
+            return -1;
+        }
+    }
     int WithSelection(PScene scene, void *caption, MMTextBoxSelectionApply apply)
     {
         try
