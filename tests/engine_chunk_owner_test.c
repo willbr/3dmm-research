@@ -1280,7 +1280,7 @@ typedef struct NamedFiles
     MMFileOwner owner;
     MMReference references;
     MMRegisteredFile registration;
-    int opens, name_matches, legacy_prepares, fail_open;
+    int opens, name_matches, legacy_validations, fail_open;
 } NamedFiles;
 
 static int equal_named_files(void *context, void *a, void *b)
@@ -1305,17 +1305,16 @@ static MMFileOwnerHost named_file_host(void *context)
     return host;
 }
 
-static int refuse_legacy_archive(void *archive)
+static void validate_legacy_archive(void *archive)
 {
-    ++((NamedFiles *)archive)->legacy_prepares;
-    return 0;
+    ++((NamedFiles *)archive)->legacy_validations;
 }
 
 static void private_archive_cases(void)
 {
     const MMPrivateArchiveProfile profile = {1, MM_TEXT_WINDOWS, MM_TEXT_UTF16_LE, 0, 1, NULL, convert_text};
     StorageHost host = {0};
-    MMBlockFileServices blocks;
+    MMBlockFileServices blocks, registered_blocks;
     MMChunkContext registry = {0};
     MMChunkContext legacy_registry = {0};
     MMChunkLink legacy_link;
@@ -1328,9 +1327,10 @@ static void private_archive_cases(void)
     MMChunkOwnerFileIO io = storage_io(&host);
     MMFileRegistry file_registry;
     MMFileOpsHost file_ops = {0};
+    MMRegisteredBlockFiles registration_view = {0};
     MMNamedArchiveServices files = {0};
     MMNamedArchiveCacheServices working = {0};
-    MMSharedArchiveCacheServices shared = {NULL, NULL, NULL, NULL, refuse_legacy_archive, NULL};
+    MMSharedArchiveCacheServices shared = {0};
     NamedFiles name = {0};
     MMPrivateArchive *archive, *alias;
     MMResourceCache *shared_cache, *cache, *sibling;
@@ -1361,6 +1361,8 @@ static void private_archive_cases(void)
     working.archives = &files;
     shared.working = &working;
     shared.legacy_registry = &legacy_registry;
+    shared.legacy_files = &blocks;
+    shared.validate_legacy = validate_legacy_archive;
     name.file = &host.main;
     mm_file_registry_init(&file_registry, NULL, NULL, NULL);
     mm_registered_file_init(&name.registration, name.file, &name, &name.owner, &name.references, &name,
@@ -1372,7 +1374,15 @@ static void private_archive_cases(void)
     file_ops.equal_names = equal_named_files;
     file_ops.retain = retain_block;
     blocks = named_storage_blocks(&host, &file_ops);
+    registration_view.ops = &file_ops;
+    registered_blocks = mm_registered_block_files(&registration_view);
+    CHECK(mm_registered_block_file_peer(&registered_blocks, &host.registered, &name.registration) == name.file);
+    CHECK(mm_registered_block_file_peer(&host.registered, &registered_blocks, name.file) == &name.registration);
+    name.registration.object = &name.registration;
+    CHECK(!mm_registered_block_file_peer(&registered_blocks, &host.registered, &name.registration));
+    name.registration.object = name.file;
     legacy_storage.owner = &legacy_owner;
+    legacy_storage.block_files = &blocks;
     legacy_reader.storage = &legacy_storage;
     mm_chunk_link_init(&legacy_link, &name, &legacy_reader, &legacy_ref);
     legacy_owner.files.main_file = name.file;
@@ -1431,8 +1441,9 @@ static void private_archive_cases(void)
     CHECK(!mm_shared_archive_cache_open(&shared, &name, 0, 0, &live, &borrowed) && !live && !borrowed && !name.opens &&
           name.name_matches == 1);
     CHECK(mm_chunk_context_attach(&legacy_registry, &legacy_link) == MM_CHUNK_OK);
+    host.main.flags_fail = 1;
     CHECK(!mm_shared_archive_cache_open(&shared, &name, 1, 0, &live, &borrowed) && live && !borrowed && !name.opens &&
-          name.legacy_prepares == 1 && name.name_matches == 2);
+          name.legacy_validations == 1 && name.name_matches == 2 && !legacy_owner.add_to_extra);
     CHECK(mm_chunk_context_detach(&legacy_link) == MM_CHUNK_OK);
     name.fail_open = 1;
     host.main.flags_fail = 1;
@@ -1454,7 +1465,7 @@ static void private_archive_cases(void)
     CHECK(mm_chunk_context_attach(&legacy_registry, &legacy_link) == MM_CHUNK_OK);
     shared_cache = mm_shared_archive_cache_open(&shared, &name, 0, 0, &live, &borrowed);
     CHECK(shared_cache && live && borrowed == mm_private_archive_reader(archive) && name.opens == 3 &&
-          name.legacy_prepares == 1);
+          name.legacy_validations == 1);
     CHECK(mm_chunk_context_detach(&legacy_link) == MM_CHUNK_OK);
     CHECK(archive && mm_private_archive_reader(archive)->storage->owner->add_to_extra);
     cache = shared_cache;

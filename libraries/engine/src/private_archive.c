@@ -3,6 +3,7 @@
 #include "mm/chunk_table.h"
 #include "mm/chunk_copy.h"
 #include "mm/chunk_forest.h"
+#include "mm/file_ops.h"
 #include "mm/file_owner.h"
 #include "mm/reference.h"
 #include "mm/text_resource.h"
@@ -404,11 +405,13 @@ MMResourceCache *mm_shared_archive_cache_open(const MMSharedArchiveCacheServices
         mm_private_archive_retain(archive);
     else
     {
-        void *legacy_file = backing && s->legacy_file ? s->legacy_file(backing) : backing;
+        void *legacy_file = mm_registered_block_file_peer(files->blocks, s->legacy_files, backing);
         const MMChunkLink *link = mm_chunk_context_find(s->legacy_registry, legacy_file, s->extra_collision);
         if (link)
         {
-            if (s->prepare_legacy(link->owner))
+            if (s->validate_legacy)
+                s->validate_legacy(link->owner);
+            if (mm_chunk_owner_set_options(link->reader->storage, 0, 0xffffffffUL) == MM_CHUNK_OK)
             {
                 source.live = link->owner;
                 source.reader = link->reader;

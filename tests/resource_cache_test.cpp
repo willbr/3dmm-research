@@ -565,11 +565,18 @@ static int SharedArchiveSourceCase()
     auto legacy = ChunkyFile::PcflCreate(&path, fcflWriteEnable);
     CHECK(legacy && legacy->FPutPv(nullptr, 0, type, number));
     CHECK(legacy->FSetName(type, number, &saved) && legacy->FSave(type));
+    const auto storage = legacy->ReadOwner()->storage;
+    const auto file = storage->owner->files.main_file;
+    MMU32 flags;
+    CHECK(legacy->FSetGrfcfl(fcflTemp, fcflTemp));
+    CHECK(mm_block_file_get_flags(storage->block_files, file, &flags) && (flags & MM_FILE_TEMP));
 
     auto pathName = path.CoreValue();
     const auto sources = KauaiSourceArchiveCacheProfile();
     auto cache = mm_native_archive_open_cache(sources, &pathName, 0, 0);
     CHECK(cache && mm_resource_cache_reader(cache) == legacy->ReadOwner());
+    CHECK(mm_block_file_get_flags(storage->block_files, file, &flags) && !(flags & MM_FILE_TEMP));
+    CHECK(storage->owner->add_to_extra);
     CHECK(legacy->FSetName(type, number, &pending));
     ReleasePpo(&legacy);
     CHECK(ReadResourceName(cache, type, number, &name) && name.FEqual(&pending));

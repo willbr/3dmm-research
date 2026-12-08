@@ -491,17 +491,12 @@ PChunkyFile ChunkyFile::PcflReadForest(ChunkTagOrType ctg, ChunkNumber cno, bool
 /***************************************************************************
     Static method: clear the marks for chunky files.
 ***************************************************************************/
-namespace
-{
 #ifdef DEBUG
-void ValidateRegisteredContainer(void *owner) { AssertPo(static_cast<PChunkyFile>(owner), 0); }
-#else
-constexpr void (*ValidateRegisteredContainer)(void *) = nullptr;
+void ChunkyFile::ValidateRegisteredContainer(void *owner) { AssertPo(static_cast<PChunkyFile>(owner), 0); }
 #endif
-}
 void ChunkyFile::ClearMarks(void)
 {
-    mm_chunk_context_clear_marks(&_context, ValidateRegisteredContainer);
+    mm_chunk_context_clear_marks(&_context, DebugShip(ValidateRegisteredContainer, nullptr));
 }
 /***************************************************************************
     Static method: close any chunky files that are unmarked and have 0
@@ -509,7 +504,7 @@ void ChunkyFile::ClearMarks(void)
 ***************************************************************************/
 void ChunkyFile::CloseUnmarked(void)
 {
-    mm_chunk_context_close_unmarked(&_context, ValidateRegisteredContainer,
+    mm_chunk_context_close_unmarked(&_context, DebugShip(ValidateRegisteredContainer, nullptr),
                                     [](void *owner) { delete static_cast<PChunkyFile>(owner); });
 }
 

@@ -164,6 +164,9 @@ class ChunkyFile : public ChunkyFile_PAR
     static PChunkyFile PcflFromFni(Filename *pfni);
     static const MMChunkContext *CoreRegistry() { return &_context; }
     static void DiagnoseExtraFile(void *);
+#ifdef DEBUG
+    static void ValidateRegisteredContainer(void *);
+#endif
 
     static void ClearMarks(void);
     static void CloseUnmarked(void);

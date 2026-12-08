@@ -108,7 +108,7 @@ MMFileRegistry *FileObject::_Registry()
 
 PFileObject FileObject::ExistingAdapter(const MMRegisteredFile *record)
 {
-    return record && record->object != record ? static_cast<PFileObject>(record->object) : nullptr;
+    return static_cast<PFileObject>(mm_registered_file_existing_object(record));
 }
 
 PFileObject FileObject::FromRegistration(MMRegisteredFile *record)

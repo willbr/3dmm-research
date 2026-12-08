@@ -62,14 +62,15 @@ typedef struct MMSharedArchiveCacheServices
     const MMNamedArchiveCacheServices *working;
     const MMResourceServices *legacy;
     const MMChunkContext *legacy_registry;
+    const MMBlockFileServices *legacy_files;
     void (*extra_collision)(void *owner);
-    int (*prepare_legacy)(void *owner);
-    void *(*legacy_file)(void *working_file); /* Borrow the legacy token when the providers differ. */
+    void (*validate_legacy)(void *owner); /* Optional diagnostics before changing the open options. */
 } MMSharedArchiveCacheServices;
 /* Registered working archives take precedence over legacy owners. An open
- * legacy owner or a constrained file selects the live path. A selected
- * live path can fail independently of the availability of stored reads.
- * A successful result owns the archive backing the optional borrowed reader. */
+ * legacy owner or a constrained file selects the live path. A legacy graph
+ * uses legacy_files over the same registry as the working file provider.
+ * A selected live path can fail independently of the availability of stored
+ * reads. A successful result owns the archive backing the optional borrowed reader. */
 MMResourceCache *mm_shared_archive_cache_open(const MMSharedArchiveCacheServices *, void *name, int prefer_working,
                                               MMI32 budget, int *selected, MMChunkOwnerRead **reader);
 

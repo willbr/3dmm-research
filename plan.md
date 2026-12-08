@@ -4673,9 +4673,14 @@ live failure. Archive's host supplies services lazily inside its
 exception boundary. The standalone C probe exercises direct registered
 lookup, stored fallback and failure before publication.
 
-Next, move the attached legacy graph's file-token mapping and open
-preparation into C. Preserve the existing graph identity, cache ownership
-and legacy diagnostics.
+C now maps the working registration to the legacy file token through
+the two views of the shared registry. Lookup borrows an attached token
+without creating an adapter. The C owner applies read-only open options
+to the selected graph before the cache retains it. Legacy validation and
+extra-file diagnostics still run at the same points.
+
+Next, move the attached legacy graph's reference transitions into C
+and reserve host callbacks for validation and final object destruction.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

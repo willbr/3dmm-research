@@ -31,6 +31,11 @@ void mm_registered_file_init(MMRegisteredFile *file, void *object, void *name, M
     file->file_host = file_host;
 }
 
+void *mm_registered_file_existing_object(const MMRegisteredFile *file)
+{
+    return file && file->object != file ? file->object : NULL;
+}
+
 void mm_file_registry_attach(MMFileRegistry *registry, MMRegisteredFile *file)
 {
     enter_registry(registry);
@@ -441,6 +446,24 @@ MMBlockFileServices mm_registered_block_files(MMRegisteredBlockFiles *binding)
     if (!binding->create_temp)
         services.create_temp = NULL;
     return services;
+}
+
+void *mm_registered_block_file_peer(const MMBlockFileServices *source, const MMBlockFileServices *target, void *file)
+{
+    const MMRegisteredBlockFiles *from, *to;
+    MMRegisteredFile *registration;
+    if (!file || !source || !target)
+        return NULL;
+    if (source == target)
+        return file;
+    if (source->read != read_block_file || target->read != read_block_file)
+        return NULL;
+    from = source->context;
+    to = target->context;
+    if (from->ops->registry != to->ops->registry)
+        return NULL;
+    registration = block_registration(from, file);
+    return to->registration ? mm_registered_file_existing_object(registration) : registration;
 }
 
 MMRegisteredFile *mm_file_ops_open(const MMFileOpsHost *h, void *name, MMU32 flags)

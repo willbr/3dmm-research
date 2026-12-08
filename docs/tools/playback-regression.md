@@ -41564,3 +41564,43 @@ and eight SDL frame, presentation and sound-event sequences matched suite
 45 differences and 40 inconclusive comparisons. Byte-identical generated
 captures and test resources share disk storage. Evidence is in
 `tmp/c89-counted-archive-lookup`.
+
+## C89 attached archive open preparation (8 December 2026)
+
+C maps the registered file token to its attached legacy object for the
+shared archive lookup. The lookup borrows the token without constructing
+an adapter. When it finds a graph, C applies that owner's existing archive
+open options before the cache retains it. Native graph validation and
+extra-file collision diagnostics remain in place.
+
+The standalone fixture checks both registry views, an unattached record,
+working-graph precedence and failure in actual legacy option preparation.
+The native cache fixture checks that a successful legacy open clears the
+temporary flag, uses the original graph and sees unsaved names after the
+original caller releases the graph.
+
+Studio and Marcus rebuilt, and Marcus was relaunched. All 55 focused x64
+tests, 49 focused x86 tests, 24 standalone x86 tests and 31 strict C89
+syntax checks passed, along with Archive API. The x86 filename sequence
+check failed on the first run and passed in three isolated runs and on a
+full rerun with a fresh temporary directory. Both changed C sources also
+passed strict compilation on Windows x86 and x64 and Linux x64.
+
+Studio's save, close and reopen round trip matched the prior movie bytes
+and all 18 fingerprints and released its private workspaces.
+Ordinary and read-only saves, the recovered locked save, six VMM outputs
+and five portable workflow images matched the prior build byte for byte.
+Rejecting a malformed VMM restored the previous mounts, actor state and
+viewport. The initial retail reopen run stalled in startup because the test
+package lacked two empty user directories. After restoring the directories,
+retail reopened all three saves with matching actor state in suite
+`20261208T210307Z-0e2e3ae3`.
+
+Suite `20261208T210338Z-785e0230` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound-event sequences matched suite
+`20261208T204726Z-07b1bae4`. All 144 retail verdicts matched, including
+45 differences and 40 inconclusive comparisons. Byte-identical generated
+captures and test resources share disk storage. Evidence is in
+`tmp/c89-legacy-archive-open`.

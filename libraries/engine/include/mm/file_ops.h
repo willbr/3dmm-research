@@ -42,6 +42,8 @@ typedef struct MMFileRegistry {
 void mm_file_registry_init(MMFileRegistry *, void *lock, void (*enter)(void *), void (*leave)(void *));
 void mm_registered_file_init(MMRegisteredFile *, void *object, void *name, MMFileOwner *, MMReference *,
                              void *file_context, MMFileOwnerHost (*file_host)(void *));
+/* Borrow the attached object if this registration has one. */
+void *mm_registered_file_existing_object(const MMRegisteredFile *);
 void mm_file_registry_attach(MMFileRegistry *, MMRegisteredFile *);
 void mm_file_registry_detach(MMFileRegistry *, MMRegisteredFile *);
 MMRegisteredFile *mm_file_registry_first(const MMFileRegistry *);
@@ -137,6 +139,10 @@ typedef struct MMRegisteredBlockFiles {
  * borrows a view of an external input, output or scratch name. The registry
  * continues to use its own name tokens. */
 MMBlockFileServices mm_registered_block_files(MMRegisteredBlockFiles *);
+/* Borrow the same file's token for a second view of the registry. Identical
+ * providers use the original token. Distinct providers must be registered
+ * views of the same registry. An object view requires an attached object. */
+void *mm_registered_block_file_peer(const MMBlockFileServices *source, const MMBlockFileServices *target, void *file);
 #ifdef __cplusplus
 }
 #endif

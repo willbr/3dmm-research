@@ -283,10 +283,8 @@ const MMNativeArchiveCacheProfile *KauaiSourceArchiveCacheProfile()
     static const auto working = KauaiWorkingResourceServices();
     static const auto legacy = TypedCacheServices(LegacyCacheServices());
     static const MMSharedArchiveCacheServices live = {
-        working, &legacy,
-        ChunkyFile::CoreRegistry(), ChunkyFile::DiagnoseExtraFile,
-        [](void *archive) -> int { return static_cast<PChunkyFile>(archive)->FSetGrfcfl(fcflNil); },
-        [](void *file) -> void * { return FileObject::ExistingAdapter(static_cast<MMRegisteredFile *>(file)); }};
+        working, &legacy, ChunkyFile::CoreRegistry(), KauaiBlockFileServices(), ChunkyFile::DiagnoseExtraFile,
+        DebugShip(ChunkyFile::ValidateRegisteredContainer, nullptr)};
     static const auto stored = [] {
         auto services = NativeSourceCacheServices();
         // Studio source tags can serve legacy readers and registered codecs.
