@@ -851,7 +851,7 @@ void TextDocumentGraphicsObject::_Scroll(long scaHorz, long scaVert, long scvHor
 {
     static const MMRichTextViewScrollServices services{
         ScrollHost::Bounds, ScrollHost::Maximum, ScrollHost::RulerOrigin, ScrollHost::Length,
-        {ScrollHost::Height, ScrollHost::Find}, ScrollHost::UpdateScrollbars, ScrollHost::Redraw};
+        {ScrollHost::Height, ScrollHost::Find}, {ScrollHost::UpdateScrollbars, ScrollHost::Redraw}};
     ScrollHost host(this);
     mm_rich_text_view_scroll(&_viewport, &_scrollPosition, scaHorz, scaVert, scvHorz, scvVert, kdxpIndentTxtg,
                              &services, &host);

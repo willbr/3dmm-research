@@ -238,7 +238,6 @@ class DocumentDisplayGraphicsObject : public DocumentDisplayGraphicsObject_PAR
                                                            PrepareView prepare = nullptr, void *context = nullptr);
     // scrolling support
     struct ScrollHost;
-    bool _FScrollHorizontal(long action, long width, long value, long *delta);
     virtual long _ScvMax(bool fVert);
     virtual void _SetScrollValues(void);
     virtual void _Scroll(long scaHorz, long scaVert, long scvHorz = 0, long scvVert = 0);

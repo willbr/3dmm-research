@@ -424,6 +424,40 @@ int mm_byte_text_scroll(MMByteTextView *v, MMPieceTable *pieces, MMI32 action, M
     return ok ? 1 : -1;
 }
 
+int mm_byte_text_view_scroll(MMByteTextView *view, MMDocumentScroll *scroll, MMI32 width, MMI32 horizontal,
+                             MMI32 vertical, MMI32 x, MMI32 y, const MMByteTextScrollServices *host, void *context)
+{
+    MMByteTextScrollLayout layout;
+    MMI32 dx = 0, dy = 0, first;
+    int status = mm_document_scroll_horizontal(scroll, horizontal, width, x, context, host->maximum, &dx);
+    if (status < 0)
+        return status;
+    if (!status && horizontal != MM_DOC_SCROLL_NONE)
+    {
+        status = host->diagnostic(context, MM_BYTE_SCROLL_BAD_HORIZONTAL);
+        if (status < 0)
+            return status;
+    }
+
+    if (vertical != MM_DOC_SCROLL_NONE)
+    {
+        status = host->layout(context, &layout);
+        if (status <= 0)
+            return status;
+        status = mm_byte_text_scroll(view, layout.pieces, vertical, y, layout.visible, layout.whole,
+                                     layout.line_height, &first, &dy);
+        if (status != 0)
+            scroll->vertical = first;
+        if (status <= 0)
+        {
+            status = host->diagnostic(context, status < 0 ? MM_BYTE_SCROLL_PARTIAL_REFORMAT : MM_BYTE_SCROLL_BAD_VERTICAL);
+            if (status < 0)
+                return status;
+        }
+    }
+    return mm_document_scroll_finish(dx, dy, &host->effects, context);
+}
+
 static unsigned text_unit(const unsigned char *text, MMI32 index, unsigned unit)
 {
     unsigned short wide;

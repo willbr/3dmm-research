@@ -299,6 +299,7 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
                                         vpappb->DypTextDef()) {}
 
     bool Init() { return _FInit(); }
+    long Horizontal() const { return _scrollPosition.horizontal; }
     long Vertical() const { return _scrollPosition.vertical; }
     long FirstByte() const { return mm_byte_text_line_at(&_byteText, 0, -1); }
     long RowStart(long row) const { return mm_byte_text_line_at(&_byteText, row, -1); }
@@ -307,6 +308,7 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
     long PageLines() const { return LwMax(1, _clnDispWhole - 1); }
     long LineHeight() const { return _dypLine; }
     long Delta() const { return _delta; }
+    int PixelScrolls() const { return _pixelScrolls; }
     const MMTextSelection &Selection() const { return _selection; }
     PT PointerAt(long byte)
     {
@@ -386,12 +388,14 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
   protected:
     void _ScrollDxpDyp(long dxp, long dyp) override
     {
+        ++_pixelScrolls;
         _delta = dyp;
         TextDocumentByteStreamDisplay::_ScrollDxpDyp(dxp, dyp);
     }
 
   private:
     long _delta = 0;
+    int _pixelScrolls = 0;
 };
 
 template<class View, class Paint>
@@ -697,6 +701,13 @@ int main()
     CHECK(byteView->FCmdScroll(&byteScroll) && byteView->FirstByte() == 6 && byteView->Vertical() == 6);
     CHECK(byteView->Delta() == byteView->LineHeight());
     CHECK(byteView->ByteHitsMatch(6));
+    Command byteHorizontalScroll{byteView, cidEndScroll, nullptr, {khidHScroll, 12, 0, 0}};
+    const auto bytePixelScrolls = byteView->PixelScrolls();
+    CHECK(byteView->FCmdScroll(&byteHorizontalScroll) && byteView->Horizontal() == 12 && byteView->Vertical() == 6);
+    CHECK(byteView->Delta() == 0 && byteView->PixelScrolls() == bytePixelScrolls + 1);
+    CHECK(byteView->FCmdScroll(&byteHorizontalScroll) && byteView->PixelScrolls() == bytePixelScrolls + 1);
+    byteHorizontalScroll.rglw[1] = 0;
+    CHECK(byteView->FCmdScroll(&byteHorizontalScroll) && byteView->Horizontal() == 0 && byteView->ByteHitsMatch(6));
 
     const auto byteEnd = byteDocument->Pbsf()->IbMac();
     const auto lastLine = byteEnd - 24;

@@ -4306,8 +4306,12 @@ Rich-text scrolling now uses one C89 view operation. It applies the
 horizontal position and ruler origin, resolves the vertical viewport,
 then refreshes the scrollbars before requesting a redraw for moved pixels.
 
-Next, move the raw byte-text view's scroll sequence to C89, including
-the partial results from a failed reformat.
+Raw byte-text scrolling now publishes the first byte and pixel delta
+from a partial reformat before reporting the failure. Raw and rich-text
+views share the C89 scrollbar refresh and redraw sequence.
+
+Next, move the application of selection-reveal scroll targets to C89
+for both rich-text and raw byte-text views.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

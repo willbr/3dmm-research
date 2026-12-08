@@ -48,8 +48,7 @@ typedef struct MMRichTextViewScrollServices
     int (*ruler_origin)(void *, MMI32 x);
     int (*length)(void *, MMI32 *);
     MMRichTextScrollServices vertical;
-    int (*scrollbars)(void *);
-    int (*redraw)(void *, MMI32 dx, MMI32 dy);
+    MMDocumentScrollEffects effects;
 } MMRichTextViewScrollServices;
 
 /* Apply horizontal movement and its ruler origin first. A vertical request

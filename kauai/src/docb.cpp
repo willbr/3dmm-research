@@ -1089,16 +1089,6 @@ bool DocumentDisplayGraphicsObject::FCmdScroll(PCommand pcmd)
     return result > 0;
 }
 
-bool DocumentDisplayGraphicsObject::_FScrollHorizontal(long action, long width, long value, long *delta)
-{
-    ScrollHost host(this);
-    MMI32 moved = 0;
-    const auto result = mm_document_scroll_horizontal(&_scrollPosition, action, width, value, &host, ScrollHost::Maximum, &moved);
-    host.Rethrow();
-    *delta = moved;
-    return result > 0;
-}
-
 /***************************************************************************
     Scroll with the given scrolling actions.  Sets the scroll bar values
     accordingly.

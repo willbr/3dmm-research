@@ -2230,7 +2230,7 @@ static void rich_text_view_scroll(void)
 {
     static const MMRichTextViewScrollServices host = {
         rich_view_scroll_bounds, rich_view_scroll_maximum, rich_view_scroll_ruler, rich_view_scroll_length,
-        {rich_scroll_view_height, rich_scroll_lookup}, rich_view_scroll_bars, rich_view_scroll_redraw
+        {rich_scroll_view_height, rich_scroll_lookup}, {rich_view_scroll_bars, rich_view_scroll_redraw}
     };
     RichScrollProbe probe;
     unsigned failure;

@@ -103,8 +103,5 @@ int mm_rich_text_view_scroll(MMRichTextViewport *viewport, MMDocumentScroll *scr
         scroll->vertical = viewport->character;
     }
 
-    status = host->scrollbars(context);
-    if (status > 0 && (dx != 0 || dy != 0))
-        status = host->redraw(context, dx, dy);
-    return status;
+    return mm_document_scroll_finish(dx, dy, &host->effects, context);
 }

@@ -1065,13 +1065,71 @@ static void free_lines(void *v, void *p, MMU32 bytes)
     (void)bytes;
     free(p);
 }
+typedef struct ByteScrollProbe
+{
+    MMByteTextScrollLayout layout;
+    MMDocumentScroll current, warned, bars;
+    MMI32 dx, dy;
+    unsigned calls, fail_at;
+    char trace[8];
+} ByteScrollProbe;
+
+static int byte_scroll_trace(ByteScrollProbe *probe, char effect)
+{
+    CHECK(probe->calls < sizeof(probe->trace) - 1);
+    probe->trace[probe->calls++] = effect;
+    probe->trace[probe->calls] = 0;
+    return probe->calls == probe->fail_at ? -2 : 1;
+}
+
+static int byte_scroll_maximum(void *context, int axis, MMI32 *limit)
+{
+    CHECK(axis == MM_DOC_SCROLL_HORIZONTAL);
+    *limit = 100;
+    return byte_scroll_trace(context, 'm');
+}
+
+static int byte_scroll_layout(void *context, MMByteTextScrollLayout *layout)
+{
+    ByteScrollProbe *probe = context;
+    *layout = probe->layout;
+    return byte_scroll_trace(probe, 'l');
+}
+
+static int byte_scroll_diagnostic(void *context, MMByteTextScrollDiagnostic kind)
+{
+    ByteScrollProbe *probe = context;
+    if (kind == MM_BYTE_SCROLL_PARTIAL_REFORMAT)
+        probe->warned = probe->current;
+    return byte_scroll_trace(probe, "hvw"[kind]);
+}
+
+static int byte_scroll_bars(void *context)
+{
+    ByteScrollProbe *probe = context;
+    probe->bars = probe->current;
+    return byte_scroll_trace(probe, 's');
+}
+
+static int byte_scroll_redraw(void *context, MMI32 dx, MMI32 dy)
+{
+    ByteScrollProbe *probe = context;
+    probe->dx = dx;
+    probe->dy = dy;
+    return byte_scroll_trace(probe, 'd');
+}
+
 static void byte_index_failure(void)
 {
+    static const MMByteTextScrollServices services = {
+        byte_scroll_maximum, byte_scroll_layout, byte_scroll_diagnostic, {byte_scroll_bars, byte_scroll_redraw}
+    };
     Host h = {0};
+    ByteScrollProbe probe = {0};
     MMByteTextView view;
     MMStorageAllocator allocator;
     int fail = 0;
-    MMI32 i, partial, first, delta;
+    MMI32 i, partial;
     init(&h, 1);
     h.characters = 128;
     memset(h.text, 13, h.characters);
@@ -1081,17 +1139,41 @@ static void byte_index_failure(void)
     allocator.release = free_lines;
     CHECK(mm_byte_text_init(&view, &allocator, 1));
     CHECK(mm_byte_text_reformat(&view, &h.pieces, 0, 3));
+    probe.layout.pieces = &h.pieces;
+    probe.layout.visible = probe.layout.whole = 100;
+    probe.layout.line_height = 7;
+    probe.current.horizontal = 6;
     fail = 1;
-    CHECK(mm_byte_text_scroll(&view, &h.pieces, MM_DOC_SCROLL_LINE_DOWN, 0, 100, 100, 7, &first, &delta) == -1);
-    CHECK(first == 1 && delta == 7);
+    CHECK(mm_byte_text_view_scroll(&view, &probe.current, 64, MM_DOC_SCROLL_TO_VALUE, MM_DOC_SCROLL_LINE_DOWN,
+                                  20, 0, &services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "mlwsd") && probe.warned.horizontal == 20 && probe.warned.vertical == 1);
+    CHECK(probe.bars.horizontal == 20 && probe.bars.vertical == 1 && probe.dx == 14 && probe.dy == 7);
     partial = view.lines.count;
     CHECK(partial > 1 && partial < 100);
     for (i = 0; i < partial; ++i)
         CHECK(mm_byte_text_line_at(&view, i, -1) == i + 1);
     fail = 0;
-    CHECK(mm_byte_text_scroll(&view, &h.pieces, MM_DOC_SCROLL_LINE_DOWN, 0, 100, 100, 7, &first, &delta) == 1);
-    CHECK(first == 2 && delta == 7 && view.lines.count == 101);
+    probe.calls = 0;
+    CHECK(mm_byte_text_view_scroll(&view, &probe.current, 64, MM_DOC_SCROLL_NONE, MM_DOC_SCROLL_LINE_DOWN,
+                                  0, 0, &services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "lsd") && probe.bars.vertical == 2 && probe.dx == 0 && probe.dy == 7);
+    CHECK(view.lines.count == 101);
     CHECK(mm_byte_text_line_at(&view, 100, -1) == 102);
+
+    probe.calls = 0;
+    CHECK(mm_byte_text_view_scroll(&view, &probe.current, 64, 87, 88, 0, 0, &services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "hlvs") && probe.bars.horizontal == 20 && probe.bars.vertical == 2);
+
+    probe.calls = 0;
+    CHECK(mm_byte_text_view_scroll(&view, &probe.current, 64, MM_DOC_SCROLL_NONE, MM_DOC_SCROLL_NONE,
+                                  0, 0, &services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "s"));
+
+    probe.calls = 0;
+    probe.fail_at = 2;
+    CHECK(mm_byte_text_view_scroll(&view, &probe.current, 64, MM_DOC_SCROLL_TO_VALUE, MM_DOC_SCROLL_LINE_DOWN,
+                                  40, 0, &services, &probe) == -2);
+    CHECK(!strcmp(probe.trace, "ml") && probe.current.horizontal == 40 && probe.current.vertical == 2);
     CHECK(mm_byte_text_dispose(&view));
     dispose(&h);
 }

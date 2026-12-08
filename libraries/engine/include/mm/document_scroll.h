@@ -55,6 +55,16 @@ int mm_document_scroll_bars(const MMDocumentScroll *, void *, const MMDocumentSc
 int mm_document_scroll_horizontal(MMDocumentScroll *, MMI32 action, MMI32 width, MMI32 value,
                                   void *, MMDocumentScrollMaximum, MMI32 *delta);
 
+typedef struct MMDocumentScrollEffects
+{
+    int (*scrollbars)(void *);
+    int (*redraw)(void *, MMI32 dx, MMI32 dy);
+} MMDocumentScrollEffects;
+
+/* Refresh controls before moving pixels. Skip redraw for zero displacement
+ * or an unsuccessful scrollbar update. */
+int mm_document_scroll_finish(MMI32 dx, MMI32 dy, const MMDocumentScrollEffects *, void *context);
+
 typedef struct MMRichTextScrollLine
 {
     MMI32 index, character, top, height, left, characters;

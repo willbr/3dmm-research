@@ -381,39 +381,80 @@ long TextDocumentByteStreamDisplay::_ScvMax(bool fVert)
     return LwMul(_dxpTab, 100);
 }
 
+struct TextDocumentByteStreamDisplay::ScrollHost : DocumentStorageHost
+{
+    TextDocumentByteStreamDisplay *view;
+
+    explicit ScrollHost(TextDocumentByteStreamDisplay *view) : DocumentStorageHost(nullptr), view(view) {}
+
+    static int Maximum(void *context, int axis, MMI32 *maximum)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            *maximum = host.view->_ScvMax(axis == MM_DOC_SCROLL_VERTICAL);
+            return 1;
+        });
+    }
+
+    static int Layout(void *context, MMByteTextScrollLayout *layout)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            auto view = host.view;
+            *layout = {view->_pbsf->CorePieces(), static_cast<MMI32>(view->_clnDisp),
+                       static_cast<MMI32>(view->_clnDispWhole), static_cast<MMI32>(view->_dypLine)};
+            return 1;
+        });
+    }
+
+    static int Diagnostic(void *context, MMByteTextScrollDiagnostic kind)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            switch (kind)
+            {
+            case MM_BYTE_SCROLL_BAD_HORIZONTAL:
+                Assert(false, "bad scaHorz");
+                break;
+            case MM_BYTE_SCROLL_BAD_VERTICAL:
+                Bug("bad scaVert");
+                break;
+            case MM_BYTE_SCROLL_PARTIAL_REFORMAT:
+                Warn("Reformatting failed");
+                break;
+            }
+            return 1;
+        });
+    }
+
+    static int UpdateScrollbars(void *context)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] { host.view->_SetScrollValues(); return 1; });
+    }
+
+    static int Redraw(void *context, MMI32 dx, MMI32 dy)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] { host.view->_ScrollDxpDyp(dx, dy); return 1; });
+    }
+};
+
 /***************************************************************************
     Perform a scroll according to scaHorz and scaVert.
 ***************************************************************************/
 void TextDocumentByteStreamDisplay::_Scroll(long scaHorz, long scaVert, long scvHorz, long scvVert)
 {
     AssertThis(0);
+    static const MMByteTextScrollServices services{
+        ScrollHost::Maximum, ScrollHost::Layout, ScrollHost::Diagnostic,
+        {ScrollHost::UpdateScrollbars, ScrollHost::Redraw}};
     RC rc;
-    long dxp, dyp;
-
     GetRc(&rc, cooLocal);
-    if (!_FScrollHorizontal(scaHorz, rc.Dxp(), scvHorz, &dxp))
-        Assert(scaHorz == scaNil, "bad scaHorz");
-
-    dyp = 0;
-    if (scaVert != scaNil)
-    {
-        MMI32 first, delta;
-        const auto result = mm_byte_text_scroll(&_byteText, _pbsf->CorePieces(), scaVert, scvVert, _clnDisp,
-                                                _clnDispWhole, _dypLine, &first, &delta);
-        if (result)
-        {
-            _scrollPosition.vertical = first;
-            dyp = delta;
-            if (result < 0)
-                Warn("Reformatting failed");
-        }
-        else
-            Bug("bad scaVert");
-    }
-
-    _SetScrollValues();
-    if (dxp != 0 || dyp != 0)
-        _ScrollDxpDyp(dxp, dyp);
+    ScrollHost host(this);
+    mm_byte_text_view_scroll(&_byteText, &_scrollPosition, rc.Dxp(), scaHorz, scaVert, scvHorz, scvVert,
+                             &services, &host);
+    host.Rethrow();
 }
 
 struct TextDocumentByteStreamDisplay::SelectionHost

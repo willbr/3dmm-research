@@ -65,6 +65,30 @@ extern "C"
      * An unhandled action returns 0 and leaves the outputs intact. */
     int mm_byte_text_scroll(MMByteTextView *, MMPieceTable *, MMI32 action, MMI32 value, MMI32 visible,
                              MMI32 whole, MMI32 line_height, MMI32 *first, MMI32 *delta);
+
+    typedef struct MMByteTextScrollLayout
+    {
+        MMPieceTable *pieces;
+        MMI32 visible, whole, line_height;
+    } MMByteTextScrollLayout;
+    typedef enum MMByteTextScrollDiagnostic
+    {
+        MM_BYTE_SCROLL_BAD_HORIZONTAL, MM_BYTE_SCROLL_BAD_VERTICAL, MM_BYTE_SCROLL_PARTIAL_REFORMAT
+    } MMByteTextScrollDiagnostic;
+    typedef struct MMByteTextScrollServices
+    {
+        MMDocumentScrollMaximum maximum;
+        int (*layout)(void *, MMByteTextScrollLayout *);
+        int (*diagnostic)(void *, MMByteTextScrollDiagnostic);
+        MMDocumentScrollEffects effects;
+    } MMByteTextScrollServices;
+    /* Resolve horizontal movement before reading the live vertical layout.
+     * Publish a partial reformat's first byte and retain its pixel delta.
+     * Report the failure before updating scrollbars and redrawing. A native
+     * callback error stops subsequent effects. */
+    int mm_byte_text_view_scroll(MMByteTextView *, MMDocumentScroll *, MMI32 width, MMI32 horizontal, MMI32 vertical,
+                                 MMI32 x, MMI32 y, const MMByteTextScrollServices *, void *context);
+
     typedef struct MMByteTextMetrics
     {
         void *context;

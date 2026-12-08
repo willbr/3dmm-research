@@ -78,6 +78,14 @@ int mm_document_scroll_horizontal(MMDocumentScroll *scroll, MMI32 action, MMI32 
     return 1;
 }
 
+int mm_document_scroll_finish(MMI32 dx, MMI32 dy, const MMDocumentScrollEffects *host, void *context)
+{
+    int status = host->scrollbars(context);
+    if (status > 0 && (dx != 0 || dy != 0))
+        status = host->redraw(context, dx, dy);
+    return status;
+}
+
 static MMI32 rich_scroll_height(MMWide coordinate)
 {
     if (coordinate.high < 0)

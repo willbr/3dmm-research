@@ -111,6 +111,7 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     void _InvalIch(long ich, long cchIns, long cchDel);
 
     // scrolling support
+    struct ScrollHost;
     virtual long _ScvMax(bool fVert);
     virtual void _Scroll(long scaHorz, long scaVert, long scvHorz = 0, long scvVert = 0);
 
