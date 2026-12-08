@@ -34,18 +34,6 @@ struct MarcusEditFile
         return *static_cast<const Payload *>(marcus_file_lease_payload(p));
     }
 };
-struct MarcusEditedTracks : MMMovieActorTrackJournal
-{
-    MarcusEditedTracks() { mm_movie_track_journal_init(this, nullptr, MarcusEditFile::Services()); }
-    MarcusEditedTracks(const MarcusEditedTracks &other) : MarcusEditedTracks()
-    {
-        if (!mm_movie_track_journal_copy(this, &other)) throw std::bad_alloc();
-    }
-    MarcusEditedTracks &operator=(const MarcusEditedTracks &) = delete;
-    ~MarcusEditedTracks() { mm_movie_track_journal_dispose(this); }
-    const MMMovieActorTrackEdit *begin() const { return mm_movie_track_journal_data(this); }
-    const MMMovieActorTrackEdit *end() const { return count ? begin() + count : begin(); }
-};
 struct MarcusEditedTexts : MMMovieTextJournal
 {
     MarcusEditedTexts() { mm_movie_text_journal_init(this, nullptr, MarcusEditFile::Services()); }
@@ -90,18 +78,18 @@ struct MarcusLiveEdits
 {
     using Texts = MarcusEditedTexts;
     std::shared_ptr<const Texts> texts = std::make_shared<Texts>();
-    std::shared_ptr<const MarcusEditedTracks> tracks = std::make_shared<MarcusEditedTracks>();
     std::shared_ptr<const MarcusEditedSceneArchives> sounds = std::make_shared<MarcusEditedSceneArchives>();
     std::shared_ptr<const MarcusEditedSceneArchives> captions = std::make_shared<MarcusEditedSceneArchives>();
     std::shared_ptr<const MarcusStoryboards> storyboards = std::make_shared<MarcusStoryboards>();
 
     MarcusWorkerScene WorkerScene(const MMMovieSceneOrder &base, const MarcusSceneJournal &scenes,
                                   const MMMovieActorMembershipJournal *members,
+                                  const MMMovieActorTrackJournal *tracks,
                                   const MMMovieRangeJournal *ranges,
                                   const MMMoviePoseJournal *poses = nullptr,
                                   const MMMovieCameraJournal *cameras = nullptr) const
     {
-        return {&base, &scenes.order, ranges, &scenes.definitions, members, tracks.get(), sounds.get(), captions.get(),
+        return {&base, &scenes.order, ranges, &scenes.definitions, members, tracks, sounds.get(), captions.get(),
                 {cameras, poses, texts.get(), storyboards.get()}};
     }
 };

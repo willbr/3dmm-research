@@ -4463,8 +4463,13 @@ in C89. Insert and paste stage a journal copy that retains each actor's
 file. Undo and the timing worker retain their membership versions
 directly. Isolated preview mounts pin the C89 file leases.
 
-Next, move the actor track journal into C89 ownership. Keep staged
-animation, costume and audio track files alive through undo and previews.
+Marcus now owns the actor track journal in C89. Animation, costume, actor
+audio and camera-reframe edits stage private copies. Undo and the timing
+worker retain track versions directly. Save Copy and isolated previews
+read the current version, and preview mounts retain its source files.
+
+Next, move the 3D text actor journal and its staged template files into
+C89 ownership, including pasted text, appearance edits and preview requests.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -483,7 +483,7 @@ failed:
     return ok;
 }
 
-static void release_membership_file(void *payload)
+static void count_edit_file_release(void *payload)
 {
     int *released = payload;
     ++*released;
@@ -492,7 +492,7 @@ static void release_membership_file(void *payload)
 static int check_membership_owner(MarcusPlayer *player)
 {
     int released = 0, ok = 0;
-    MarcusFileLease *file = marcus_file_lease_create(&released, release_membership_file);
+    MarcusFileLease *file = marcus_file_lease_create(&released, count_edit_file_release);
     void *preview = NULL;
     MarcusMembershipJournalOwner *live = marcus_membership_owner_create(NULL), *copy = NULL;
     MMPreviewLiveProp actor = {0};
@@ -534,6 +534,62 @@ failed:
     marcus_membership_owner_release(copy);
     marcus_file_lease_release(preview);
     marcus_file_lease_release(file);
+    return ok;
+}
+
+static int check_track_owner(MarcusPlayer *player)
+{
+    int previous_released = 0, edited_released = 0, ok = 0;
+    MarcusFileLease *previous = marcus_file_lease_create(&previous_released, count_edit_file_release);
+    MarcusFileLease *edited = marcus_file_lease_create(&edited_released, count_edit_file_release);
+    MarcusTrackJournalOwner *live = marcus_track_owner_create(NULL), *copy = NULL, *undo = NULL;
+    MMMovieActorTrackEdit track = {40, 73, 41, NULL, 1, 9};
+    const MMMovieActorTrackEdit *saved;
+    void *preview = NULL;
+
+    CHECK(previous && edited && live);
+    track.file = previous;
+    CHECK(mm_movie_track_journal_set(marcus_track_owner_draft(live), &track));
+    marcus_file_lease_release(previous);
+    previous = NULL;
+    copy = marcus_track_owner_create(marcus_track_owner_read(live));
+    CHECK(copy);
+    marcus_track_owner_retain(live);
+    undo = live;
+    CHECK(!marcus_track_owner_draft(live));
+    marcus_track_owner_release(live);
+    live = NULL;
+
+    track.file = edited;
+    track.source = 42;
+    track.last = 11;
+    CHECK(mm_movie_track_journal_set(marcus_track_owner_draft(copy), &track));
+    marcus_file_lease_release(edited);
+    edited = NULL;
+    saved = mm_movie_track_journal_find(marcus_track_owner_read(undo), 40, 73);
+    CHECK(saved && saved->source == 41 && saved->last == 9 &&
+          marcus_file_lease_payload(saved->file) == &previous_released && !previous_released);
+    marcus_track_owner_release(undo);
+    undo = NULL;
+    CHECK(previous_released == 1 && !edited_released);
+
+    saved = mm_movie_track_journal_find(marcus_track_owner_read(copy), 40, 73);
+    CHECK(saved && saved->source == 42 && saved->last == 11);
+    preview = marcus_file_lease_pin(saved->file);
+    marcus_track_owner_release(copy);
+    copy = NULL;
+    CHECK(!edited_released && marcus_file_lease_payload(preview) == &edited_released);
+    marcus_file_lease_release(preview);
+    preview = NULL;
+    CHECK(edited_released == 1);
+    ok = 1;
+failed:
+    marcus_track_owner_release(live);
+    marcus_track_owner_release(copy);
+    marcus_track_owner_release(undo);
+    marcus_file_lease_release(previous);
+    marcus_file_lease_release(edited);
+    marcus_file_lease_release(preview);
     return ok;
 }
 
@@ -1007,6 +1063,7 @@ static void release_snapshot_journals(const MarcusSnapshotSource *source)
     marcus_pose_owner_release(source->poses);
     marcus_camera_owner_release(source->cameras);
     marcus_scene_owner_release(source->scenes);
+    marcus_track_owner_release(source->tracks);
 }
 
 static int apply_snapshot_lifetime(void *context, MMMovieSnapshotEffect effect, const MarcusSnapshotRecord *snapshot,
@@ -1138,7 +1195,6 @@ static int check_snapshot_identity(MarcusPlayer *player)
     MMPreviewSession session = {0};
     MarcusSceneRows scenes = {0};
     MMMovieSnapshotStack history = {0};
-    MMMovieActorTrackJournal changed_tracks = {0};
     SnapshotLifetimeProbe probe = {0};
     MarcusSnapshotServices services = {NULL, read_snapshot_lifetime, same_snapshot_file, apply_snapshot_lifetime};
     MarcusSnapshotSource saved = {0};
@@ -1172,7 +1228,8 @@ static int check_snapshot_identity(MarcusPlayer *player)
     record = marcus_snapshot_capture(&movie, &session, &edit, &saved, NULL);
     CHECK(record);
     marcus_snapshot_commit(&history, &movie, record);
-    probe.live.source.document.tracks = &changed_tracks;
+    probe.live.source.tracks = marcus_track_owner_create(NULL);
+    CHECK(probe.live.source.tracks);
     CHECK(marcus_snapshot_undo(&history, NULL, &services));
     CHECK(!probe.effects[MM_MOVIE_SNAPSHOT_OPEN] && !probe.effects[MM_MOVIE_SNAPSHOT_SELECT] &&
           probe.effects[MM_MOVIE_SNAPSHOT_DEFINITIONS] == 1 && probe.effects[MM_MOVIE_SNAPSHOT_TIMING] == 1 &&
@@ -2117,6 +2174,7 @@ int main(int argc, char **argv)
     CHECK(check_journal_owners(player));
     CHECK(check_scene_journal_owner(player));
     CHECK(check_membership_owner(player));
+    CHECK(check_track_owner(player));
     CHECK(check_scene_range_draft(player));
     CHECK(check_scene_range_playback(player));
     CHECK(check_snapshot_view(player));

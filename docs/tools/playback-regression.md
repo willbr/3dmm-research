@@ -40297,3 +40297,33 @@ focused saved-movie runs (`20261208T120549Z-38ea5349`) matched the
 previous scene ranges, camera slots and images. Both ports still differ
 from retail on frame 4 of the first scene in the scene-order export.
 Local evidence is in `tmp/c89-marcus-membership-owner`.
+
+## C89 Marcus actor track journal ownership (8 December 2026)
+
+Actor animation, costume, audio and camera-reframe edits now stage
+private C89 track journals. A copy retains each track file lease, and
+replacing a draft row leaves the previous version available through
+undo. Timing requests retain the track journal directly. Save Copy,
+clipboard copies and isolated preview requests read the live journal.
+
+The headless lifetime fixture replaced a track while undo retained the
+previous file. Clearing undo released that file once, and releasing a
+preview pin released the replacement after its journal went away. The
+timing fixture dropped its caller's track handle while the worker still
+held a reference. All 12 focused x64 checks and all five x86 checks
+passed. The changed C sources compiled under strict C89 for Windows
+x86, Windows x64 and Linux x64. Marcus was rebuilt and relaunched.
+
+The clipboard, camera-cut, scene-order and eight sound-edit `.3mm`
+saves matched the preceding output byte for byte. Generated VMMs
+carrying actor routes and sounds reproduced six scene ranges and 12
+authored images. Six existing VMMs reproduced their scene ranges and
+first-frame images.
+
+The 48-run playback suite (`20261208T121125Z-24fbfa30`) reproduced
+251 seek images per player, eight Marcus frame and presentation sequences,
+two Marcus PCM captures and all 144 previous retail verdicts. The nine
+saved-movie runs (`20261208T121421Z-821aa0d7`) reproduced the previous
+scene ranges, camera slots and images. Both ports continue to differ
+from retail on frame 4 of the first scene in the scene-order export.
+Local evidence is in `tmp/c89-marcus-track-owner`.

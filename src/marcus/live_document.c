@@ -382,6 +382,7 @@ static void snapshot_retain_journals(const MarcusSnapshotSource *source)
     marcus_camera_owner_retain(source->cameras);
     marcus_scene_owner_retain(source->scenes);
     marcus_membership_owner_retain(source->members);
+    marcus_track_owner_retain(source->tracks);
 }
 
 static void snapshot_release_journals(const MarcusSnapshotSource *source)
@@ -391,6 +392,7 @@ static void snapshot_release_journals(const MarcusSnapshotSource *source)
     marcus_camera_owner_release(source->cameras);
     marcus_scene_owner_release(source->scenes);
     marcus_membership_owner_release(source->members);
+    marcus_track_owner_release(source->tracks);
 }
 
 static MarcusSnapshotRecord current_snapshot(const MarcusMovieState *movie, const MMPreviewSession *session,
@@ -475,7 +477,7 @@ static void snapshot_describe(void *p, const void *record, MMMovieSnapshotView *
     out->members = marcus_membership_owner_read(source->members);
     out->boards = source->document.boards;
     out->texts = source->document.texts;
-    out->costumes = source->document.tracks;
+    out->costumes = marcus_track_owner_read(source->tracks);
     out->ranges = marcus_range_owner_read(source->ranges);
     out->sounds = source->document.sounds;
     out->captions = source->document.captions;

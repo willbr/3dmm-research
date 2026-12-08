@@ -39,6 +39,12 @@ struct MarcusMembershipJournalOwner
     MMMovieActorMembershipJournal journal;
 };
 
+struct MarcusTrackJournalOwner
+{
+    SDL_AtomicInt references;
+    MMMovieActorTrackJournal journal;
+};
+
 MarcusRangeJournalOwner *marcus_range_owner_create(const MMMovieRangeJournal *source)
 {
     MarcusRangeJournalOwner *owner = calloc(1, sizeof(*owner));
@@ -325,6 +331,51 @@ const MMMovieActorMembershipJournal *marcus_membership_owner_read(const MarcusMe
 }
 
 MMMovieActorMembershipJournal *marcus_membership_owner_draft(MarcusMembershipJournalOwner *owner)
+{
+    return owner && SDL_GetAtomicInt(&owner->references) == 1 ? &owner->journal : NULL;
+}
+
+MarcusTrackJournalOwner *marcus_track_owner_create(const MMMovieActorTrackJournal *source)
+{
+    const MMMovieEditFileServices *files = source ? source->files : marcus_file_lease_services();
+    MarcusTrackJournalOwner *owner = calloc(1, sizeof(*owner));
+    if (!owner)
+        return NULL;
+    SDL_SetAtomicInt(&owner->references, 1);
+    if (!mm_movie_track_journal_init(&owner->journal, NULL, files))
+    {
+        free(owner);
+        return NULL;
+    }
+    if (source && !mm_movie_track_journal_copy(&owner->journal, source))
+    {
+        marcus_track_owner_release(owner);
+        return NULL;
+    }
+    return owner;
+}
+
+void marcus_track_owner_retain(MarcusTrackJournalOwner *owner)
+{
+    if (owner)
+        SDL_AtomicIncRef(&owner->references);
+}
+
+void marcus_track_owner_release(MarcusTrackJournalOwner *owner)
+{
+    if (owner && SDL_AtomicDecRef(&owner->references))
+    {
+        mm_movie_track_journal_dispose(&owner->journal);
+        free(owner);
+    }
+}
+
+const MMMovieActorTrackJournal *marcus_track_owner_read(const MarcusTrackJournalOwner *owner)
+{
+    return owner ? &owner->journal : NULL;
+}
+
+MMMovieActorTrackJournal *marcus_track_owner_draft(MarcusTrackJournalOwner *owner)
 {
     return owner && SDL_GetAtomicInt(&owner->references) == 1 ? &owner->journal : NULL;
 }

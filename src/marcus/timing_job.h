@@ -22,7 +22,7 @@ class MarcusTimingJob
     MarcusTimingJob(std::shared_ptr<const MarcusMovieFile>, std::shared_ptr<const MarcusContent>, std::string resources,
                     const MMPreviewSession &, const MMMovieSourceIds &, const MMMovieSceneOrder &,
                     std::shared_ptr<const MarcusLiveEdits>, MarcusSceneJournalOwner *, MarcusMembershipJournalOwner *,
-                    MarcusRangeJournalOwner *,
+                    MarcusTrackJournalOwner *, MarcusRangeJournalOwner *,
                     int rate, int modifier);
     ~MarcusTimingJob();
     // Completion transfers the native schedule. Failure is terminal.

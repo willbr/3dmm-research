@@ -12,6 +12,7 @@ struct MarcusTimingWorker
     MarcusTimingRequest request;
     MarcusSceneJournalOwner *scene_owner;
     MarcusMembershipJournalOwner *membership_owner;
+    MarcusTrackJournalOwner *track_owner;
     MarcusRangeJournalOwner *range_owner;
     MMMovieTimingRange *ranges;
     size_t count;
@@ -156,7 +157,7 @@ static int SDLCALL timing_thread(void *p)
 
 MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, const MarcusWorkerScene *scene,
                                                MarcusSceneJournalOwner *scenes, MarcusMembershipJournalOwner *members,
-                                               MarcusRangeJournalOwner *ranges,
+                                               MarcusTrackJournalOwner *tracks, MarcusRangeJournalOwner *ranges,
                                                const struct MarcusPreviewMountSnapshot *mounts,
                                                const MarcusTimingFiles *files,
                                                const char **failure)
@@ -189,9 +190,12 @@ MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, c
     marcus_scene_owner_retain(scenes);
     job->membership_owner = members;
     marcus_membership_owner_retain(members);
+    job->track_owner = tracks;
+    marcus_track_owner_retain(tracks);
     job->request = request;
     job->request.order = &job->order;
     job->request.ranges = marcus_range_owner_read(ranges);
+    job->request.tracks = marcus_track_owner_read(tracks);
     job->input = *input;
     job->count = count;
     job->files = *files;
@@ -251,5 +255,6 @@ void marcus_timing_worker_close(MarcusTimingWorker *job)
     marcus_range_owner_release(job->range_owner);
     marcus_scene_owner_release(job->scene_owner);
     marcus_membership_owner_release(job->membership_owner);
+    marcus_track_owner_release(job->track_owner);
     free(job);
 }

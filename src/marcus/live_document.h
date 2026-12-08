@@ -234,13 +234,14 @@ typedef struct MarcusSnapshotActorEdit
 typedef struct MarcusSnapshotSource
 {
     const void *owners, *file;
-    /* The retained range and scene handles supply their journal identities. */
+    /* The retained handles supply their journal identities. */
     MarcusLiveDocument document;
     MarcusRangeJournalOwner *ranges;
     MarcusPoseJournalOwner *poses;
     MarcusCameraJournalOwner *cameras;
     MarcusSceneJournalOwner *scenes;
     MarcusMembershipJournalOwner *members;
+    MarcusTrackJournalOwner *tracks;
 } MarcusSnapshotSource;
 
 typedef struct MarcusSnapshotRecord

@@ -243,13 +243,14 @@ void WorkerRequestModes()
     auto poses = MarcusPoseJournalRef::Copy();
     auto scenes = MarcusSceneJournalRef::Copy();
     auto members = MarcusMembershipJournalRef::Copy();
+    auto tracks = MarcusTrackJournalRef::Copy();
     MarcusLiveEdits edits;
     MarcusTimingMount mounts[]{{2, "retail.3cn"}, {42, u8"mounted-\u6f22.3cn"}};
     MarcusPreviewMountSnapshot mountSnapshot{};
     mountSnapshot.mounts = mounts;
     mountSnapshot.count = 2;
     MarcusTimingRequest timing{};
-    auto scene = edits.WorkerScene(base, *scenes, members.get(), ranges.get(), poses.get());
+    auto scene = edits.WorkerScene(base, *scenes, members.get(), tracks.get(), ranges.get(), poses.get());
     marcus_timing_request_init(&timing, &scene, &mountSnapshot);
     CHECK(timing.order == &base);
 
@@ -268,7 +269,7 @@ void WorkerRequestModes()
     CHECK(mm_movie_scene_archive_journal_set(presentation.get(), &archive));
     edits.sounds = presentation;
     edits.captions = presentation;
-    scene = edits.WorkerScene(base, *scenes, members.get(), ranges.get(), poses.get(), cameras.get());
+    scene = edits.WorkerScene(base, *scenes, members.get(), tracks.get(), ranges.get(), poses.get(), cameras.get());
     marcus_timing_request_init(&timing, &scene, &mountSnapshot);
     CHECK(timing.order == &scenes.get()->order);
 
@@ -498,8 +499,10 @@ void FailedTiming()
     auto ranges = MarcusRangeJournalRef::Copy();
     auto scenes = MarcusSceneJournalRef::Copy();
     auto members = MarcusMembershipJournalRef::Copy();
+    auto tracks = MarcusTrackJournalRef::Copy();
     MarcusTimingJob job({}, {}, "missing-timing-resources.chk", preview.NativeSession(), sources, order,
-                        std::make_shared<MarcusLiveEdits>(), scenes.OwnerHandle(), members.OwnerHandle(), ranges.OwnerHandle(), 0, 0);
+                        std::make_shared<MarcusLiveEdits>(), scenes.OwnerHandle(), members.OwnerHandle(),
+                        tracks.OwnerHandle(), ranges.OwnerHandle(), 0, 0);
     mm_movie_scene_order_dispose(&order);
     TimingFailure(job);
 }
@@ -524,15 +527,18 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     auto ranges = MarcusRangeJournalRef::Copy();
     auto scenes = MarcusSceneJournalRef::Copy();
     auto members = MarcusMembershipJournalRef::Copy();
+    auto tracks = MarcusTrackJournalRef::Copy();
     const MMMovieSceneRange edit{scene.number, scene.first_frame, scene.last_frame + 1};
     CHECK(mm_movie_range_journal_set(ranges.Edit(), &edit));
     MarcusTimingJob job(input, std::make_shared<MarcusContent>(input, content), resources, preview.NativeSession(), sources, order,
-                        std::make_shared<MarcusLiveEdits>(), scenes.OwnerHandle(), members.OwnerHandle(), ranges.OwnerHandle(), 0, 0);
-    CHECK(!ranges.Edit() && !scenes.Edit() && !members.Edit());
+                        std::make_shared<MarcusLiveEdits>(), scenes.OwnerHandle(), members.OwnerHandle(),
+                        tracks.OwnerHandle(), ranges.OwnerHandle(), 0, 0);
+    CHECK(!ranges.Edit() && !scenes.Edit() && !members.Edit() && !tracks.Edit());
     mm_movie_scene_order_dispose(&order);
     ranges.reset();
     scenes.reset();
     members.reset();
+    tracks.reset();
     MMMovieSoundSchedule *result = nullptr;
     std::string error;
     const auto deadline = SDL_GetTicks() + 15000;

@@ -68,4 +68,8 @@ using MarcusMembershipJournalRef = MarcusJournalRef<MarcusMembershipJournalOwner
     marcus_membership_owner_create, marcus_membership_owner_retain, marcus_membership_owner_release,
     marcus_membership_owner_read, marcus_membership_owner_draft>;
 
+using MarcusTrackJournalRef = MarcusJournalRef<MarcusTrackJournalOwner, MMMovieActorTrackJournal,
+    marcus_track_owner_create, marcus_track_owner_retain, marcus_track_owner_release,
+    marcus_track_owner_read, marcus_track_owner_draft>;
+
 #endif
