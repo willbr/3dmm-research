@@ -4505,9 +4505,14 @@ counted names, repeated entries and embedded ranges in authored order.
 Deferred defaults roll back their additions if mounting fails. Save
 Copy borrows those records when it constructs the native writers.
 
-Next, pass retained C89 dependency rows directly to VMM publication
-and use that path for both Marcus and Studio. Keep archive stream I/O
-behind the native adapter.
+Marcus and Studio now pass retained C89 dependency rows directly to VMM
+publication. C89 prepares the selected ranges, filters old storyboard
+packages when replacing them, and closes the readers after writing or
+failure. The native adapter binds the exact archive streams.
+
+Next, retain the decoded dependency list during VMM open and pass it
+directly to the shared package resolver. Marcus should keep the same
+list for Save Copy and Studio should use it for package admission.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

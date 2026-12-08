@@ -125,7 +125,7 @@ struct Document
                 throw std::runtime_error("This movie uses V3DMM content. Save it with a .vmm filename.");
             V::SaveAtomically(Path(destination), [&](const fs::path &candidate) {
                 const auto dependencies = ActiveMovieDependencies(libraries, selection);
-                V::WriteBundle(V::WholeFile(Path(movie)), dependencies, candidate);
+                V::WriteBundle(V::WholeFile(Path(movie)), *dependencies, candidate);
             });
             bundled = true;
             return true;

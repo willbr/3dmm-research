@@ -40535,3 +40535,36 @@ presentation and sound event sequences matched. All 144 retail
 verdicts matched the preceding suite, including 45 differences and
 40 inconclusive comparisons. Evidence is in
 `tmp/c89-marcus-vmm-dependencies`.
+
+## C89 VMM publication from retained dependencies (8 December 2026)
+
+Studio and Marcus publish VMMs from the retained C89 dependency list.
+The native adapter opens the selected bounded archive streams. C89
+prepares their readers before opening the output, resolves storyboard
+replacement order, and releases the readers when the write finishes.
+
+Studio's VMM authoring and package workflow passed all nine checks,
+including fresh-process reopen and pixel comparison. All six VMMs
+matched the recorded workflow outputs byte for byte. The VMM format
+fixture also verified that Studio skips a duplicate package with a
+missing archive and that an invalid retained range leaves no output.
+
+Nineteen focused x64 checks, eleven x86 checks and the 31 C89 syntax
+checks passed. The native writer compiled under strict C89 for Windows
+x86, Windows x64 and Linux x64. Marcus and Studio rebuilt, and Marcus was
+relaunched. On both Windows architectures, Marcus Save Copy reproduced
+a VMM with repeated embedded dependencies byte for byte. The clipboard,
+caption draft, eight sound-edit saves and two ordinary VMMs matched the
+preceding build. The three storyboard outputs matched four scene
+ranges, seven authored images and their camera slots on each
+architecture. Three sound-edit VMMs and six existing VMMs reproduced
+their sampled playback.
+
+Suite `20261208T133042Z-f26949c8` completed 48 runs, refreshing 32 SDL
+Studio and Marcus captures and reusing 16 retail captures. It reproduced
+251 seek images per player, eight Marcus frame and presentation
+sequences, and two audible PCM captures. All eight SDL frame,
+presentation and sound event sequences matched. All 144 retail verdicts
+matched the preceding suite, including 45 differences and 40
+inconclusive comparisons. Evidence is in
+`tmp/c89-shared-vmm-publication`.

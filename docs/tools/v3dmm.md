@@ -183,6 +183,11 @@ export, replaces the VXP packages marked `MarcusStoryboard=1` with the newly
 generated package. The host adapters provide archive files and read CFG
 metadata through the shared VXP parser.
 
+Studio and Marcus publish from the retained C89 dependency list. The
+writer borrows the counted names and prepares readers for the selected
+embedded ranges before creating the candidate file. It releases those
+readers after writing or on failure.
+
 The C89 publisher runs the same save transaction for Studio VMM and Marcus
 Save Copy. It reserves a staging directory beside the destination and retries
 name collisions. The host writes a complete candidate before replacing the

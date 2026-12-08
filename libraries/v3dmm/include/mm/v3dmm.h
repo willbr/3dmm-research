@@ -1,6 +1,7 @@
 // Licensed under the MIT License.
 #ifndef MM_V3DMM_H
 #define MM_V3DMM_H
+#include "mm/vmm_dependencies.h"
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -30,6 +31,11 @@ struct Dependency
     std::string name; // Original legacy bytes, retained on save.
     Range archive;    // A zero length is an external library dependency.
 };
+using DependencyList = std::unique_ptr<MMVmmDependencyList, decltype(&mm_vmm_dependency_list_close)>;
+DependencyList CreateDependencies();
+void AppendDependency(MMVmmDependencyList &, const std::string &name, const Range &archive);
+Range DependencyArchive(const MMVmmRetainedDependency &);
+
 struct Bundle
 {
     std::vector<Dependency> dependencies;
@@ -74,8 +80,11 @@ std::map<std::string, std::filesystem::path> Materialize(const Range &archive, c
                                                          const std::function<void(const char *filename)> &record);
 // Writes a complete candidate at an unused path. Publication is the caller's job.
 void WriteBundle(const Range &movie, const std::vector<Dependency> &dependencies, const std::filesystem::path &output);
+void WriteBundle(const Range &movie, const MMVmmDependencyList &dependencies, const std::filesystem::path &output);
 // Preserve authored dependency order and replace generated storyboard packages.
 void WriteStoryboardBundle(const Range &movie, const std::vector<Dependency> &dependencies, const Dependency &replacement,
+                           const std::filesystem::path &output);
+void WriteStoryboardBundle(const Range &movie, const MMVmmDependencyList &dependencies, const Dependency &replacement,
                            const std::filesystem::path &output);
 // Atomically replace destination with a completed adjacent candidate.
 void Publish(const std::filesystem::path &candidate, const std::filesystem::path &destination);

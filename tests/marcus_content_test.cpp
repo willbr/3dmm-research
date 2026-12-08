@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include "soc_core.h"
 #undef size
@@ -33,6 +34,13 @@ void Check(bool value)
     if (!value)
         throw std::runtime_error("Marcus content test failed");
 }
+V::Dependency DependencyAt(const MMVmmDependencyList &dependencies, std::size_t slot)
+{
+    const auto *row = mm_vmm_dependency_list_at(&dependencies, slot);
+    Check(row != nullptr);
+    return {std::string(row->name, row->name_length), V::DependencyArchive(*row)};
+}
+
 std::string Read(const fs::path &path)
 {
     std::ifstream file(path, std::ios::binary);
@@ -92,14 +100,17 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
         Check(content.bundled);
         content.PrepareSource("N3DMM Expansion");
         content.PrepareSource("Virtual3DMM");
-        const auto dependencies = content.Dependencies();
+        const auto &dependencies = content.Dependencies();
         Check(content.HasEmbeddedDependencies());
         const auto originalDependencies = V::ReadBundle(movie).dependencies;
-        Check(dependencies.size() == originalDependencies.size());
-        for (std::size_t i = 0; i < dependencies.size(); ++i)
-            Check(dependencies[i].name == originalDependencies[i].name && dependencies[i].archive.file == movie &&
-                dependencies[i].archive.offset == originalDependencies[i].archive.offset &&
-                dependencies[i].archive.length == originalDependencies[i].archive.length);
+        Check(mm_vmm_dependency_list_count(&dependencies) == originalDependencies.size());
+        for (std::size_t i = 0; i < originalDependencies.size(); ++i)
+        {
+            const auto dependency = DependencyAt(dependencies, i);
+            Check(dependency.name == originalDependencies[i].name && dependency.archive.file == movie &&
+                dependency.archive.offset == originalDependencies[i].archive.offset &&
+                dependency.archive.length == originalDependencies[i].archive.length);
+        }
         work = content.movie.parent_path();
         const auto copied = work / "comparison.vmm";
         V::WriteBundle(V::WholeFile(content.movie), dependencies, copied);
@@ -244,11 +255,14 @@ void Tests(const fs::path &root)
         content.PrepareSource("Nickelodeon");
         content.PrepareSource("Doraemon Character Kit");
         content.PrepareSource("Expansions");
-        const auto dependencies = content.Dependencies();
-        Check(dependencies.size() == 4 && dependencies[0].name == "3dmm" &&
-            dependencies[1].name == "Nickelodeon" && dependencies[2].name == "Doraemon" &&
-            dependencies[3].name == "3DMM Expansion Pack");
-        for (const auto &dependency : dependencies) Check(dependency.archive.length == 0);
+        const auto &dependencies = content.Dependencies();
+        const char *expected[] = {"3dmm", "Nickelodeon", "Doraemon", "3DMM Expansion Pack"};
+        Check(mm_vmm_dependency_list_count(&dependencies) == std::size(expected));
+        for (std::size_t i = 0; i < std::size(expected); ++i)
+        {
+            const auto dependency = DependencyAt(dependencies, i);
+            Check(dependency.name == expected[i] && dependency.archive.length == 0);
+        }
     }
     Open(root / "movie.vmm", root / "first.3cn", root / "second.3cn", Read(root / "first.3cn"));
     Check(!fs::exists(root / "packs/v3dmm/catalog.json"));
@@ -288,17 +302,19 @@ void Tests(const fs::path &root)
     fs::remove(unused.archive); // An unrelated installed package must not block this VMM.
     {
         MarcusContent content((root / "movie.3mm").u8string(), {});
-        Check(!content.files.Mounted("v3dmm") && content.Dependencies().size() == 1);
+        Check(!content.files.Mounted("v3dmm") && mm_vmm_dependency_list_count(&content.Dependencies()) == 1);
         bool failed = false;
         try { content.PrepareSource("Portable content/Virtual3DMM"); }
         catch (const std::exception &) { failed = true; }
-        Check(failed && !content.files.Mounted("v3dmm") && content.Dependencies().size() == 1);
+        Check(failed && !content.files.Mounted("v3dmm") && mm_vmm_dependency_list_count(&content.Dependencies()) == 1);
         fs::copy_file(root / "unused.vxp", unused.archive);
         content.PrepareSource("Virtual3DMM");
         content.PrepareSource("Localized title/v3dmm");
-        const auto dependencies = content.Dependencies();
-        Check(dependencies.size() == 3 && dependencies[0].name == "3dmm" && dependencies[1].name == installed.name &&
-            dependencies[2].name == unused.name && dependencies[1].archive.length && dependencies[2].archive.length);
+        const auto &dependencies = content.Dependencies();
+        Check(mm_vmm_dependency_list_count(&dependencies) == 3 && DependencyAt(dependencies, 0).name == "3dmm");
+        const auto firstDependency = DependencyAt(dependencies, 1), secondDependency = DependencyAt(dependencies, 2);
+        Check(firstDependency.name == installed.name && secondDependency.name == unused.name &&
+            firstDependency.archive.length && secondDependency.archive.length);
         Check(Read(content.files.Resolve("v3dmm", "shared.3cn")) == Read(root / "first.3cn"));
         Check(Read(content.files.Resolve("v3dmm", "unused.3cn")) == Read(root / "second.3cn"));
     }
@@ -307,8 +323,8 @@ void Tests(const fs::path &root)
     {
         MarcusContent content((root / "movie.3mm").u8string(), {});
         content.PrepareSource("Virtual3DMM");
-        const auto dependencies = content.Dependencies();
-        Check(dependencies.size() == 2 && dependencies[1].name == installed.name);
+        const auto &dependencies = content.Dependencies();
+        Check(mm_vmm_dependency_list_count(&dependencies) == 2 && DependencyAt(dependencies, 1).name == installed.name);
         Check(content.files.Files("v3dmm", ".3cn").size() == 2);
     }
     store.SetEnabled(unused.hash, true);

@@ -67,7 +67,7 @@ bool MarcusGetStoryboardPalette(MarcusPlayer *player, MarcusBoardPalette &palett
 std::shared_ptr<MarcusMovieFile> MarcusPrepareTextPreview(MarcusPlayer *player, int object, const MarcusText &text);
 bool MarcusGetStoryboardColours(MarcusPlayer *player, MarcusBoardPaintColours &colours);
 void MarcusWriteStoryboardBundle(const std::filesystem::path &innerMovie, const MarcusBoardStore &boards,
-    const std::string &resources, const std::string &content, const std::vector<MM::V3dmm::Dependency> &dependencies,
+    const std::string &resources, const std::string &content, const MMVmmDependencyList &dependencies,
     const std::vector<std::filesystem::path> &portableContent, const std::filesystem::path &destination);
 // Drawing uses integer stamps and interpolation, with no smoothing or alpha blending.
 void MarcusBoardStroke(MarcusBoardAngle &angle, int x0, int y0, int x1, int y1, int size, unsigned char colour);

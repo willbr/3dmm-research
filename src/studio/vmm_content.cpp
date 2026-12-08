@@ -121,8 +121,8 @@ struct PortableInspection
 };
 } // namespace
 
-std::vector<V::Dependency> ActiveMovieDependencies(const std::vector<std::string> &libraries,
-                                                   const std::vector<Installation> &portable)
+V::DependencyList ActiveMovieDependencies(const std::vector<std::string> &libraries,
+                                           const std::vector<Installation> &portable)
 {
     std::vector<MMVmmEntry> entries;
     entries.reserve(libraries.size() + portable.size());
@@ -132,20 +132,19 @@ std::vector<V::Dependency> ActiveMovieDependencies(const std::vector<std::string
     std::size_t selected;
     if (mm_vmm_save_active_dependencies(entries.data(), entries.size(), slots.data(), &selected) != MM_VMM_DEPENDENCIES_OK)
         throw std::runtime_error("Cannot plan active VMM dependencies");
-    std::vector<V::Dependency> output;
-    output.reserve(selected);
+    auto output = V::CreateDependencies();
     for (std::size_t i = 0; i < selected; ++i)
     {
         const auto slot = slots[i];
         if (slot == MM_VMM_SAVE_BASE)
-            output.push_back({mm_vmm_library_name(MM_VMM_BASE_LIBRARY), {}});
+            V::AppendDependency(*output, mm_vmm_library_name(MM_VMM_BASE_LIBRARY), {});
         else if (entries[slot].archive_length)
         {
             const auto &package = portable[slot - libraries.size()];
-            output.push_back({package.name, V::WholeFile(package.archive)});
+            V::AppendDependency(*output, package.name, V::WholeFile(package.archive));
         }
         else
-            output.push_back({libraries[slot], {}});
+            V::AppendDependency(*output, libraries[slot], {});
     }
     return output;
 }

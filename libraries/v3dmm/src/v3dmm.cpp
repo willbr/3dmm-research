@@ -132,16 +132,36 @@ struct PackageContents
     PackageContents &operator=(const PackageContents &) = delete;
 };
 
-struct StoryboardInspection
+struct RetainedInputs
 {
-    const std::vector<Dependency> &dependencies;
+    const fs::path &destination;
     std::exception_ptr error;
-    static int Inspect(void *context, std::size_t slot, int *storyboard)
+
+    static MMVmmResult Open(void *context, const MMVmmRetainedDependency *row, void **handle, MMVmmReader *reader) noexcept
     {
-        auto &self = *static_cast<StoryboardInspection *>(context);
+        auto &self = *static_cast<RetainedInputs *>(context);
         try
         {
-            Zip zip(self.dependencies[slot].archive);
+            auto archive = DependencyArchive(*row);
+            Require(fs::weakly_canonical(archive.file) != self.destination, "Cannot overwrite an expansion archive");
+            auto source = std::make_unique<RangeInput>(std::move(archive));
+            *reader = source->VmmReader();
+            *handle = source.release();
+            return MM_VMM_OK;
+        }
+        catch (...)
+        {
+            self.error = std::current_exception();
+            return MM_VMM_READ_FAILED;
+        }
+    }
+
+    static int Inspect(void *context, const MMVmmRetainedDependency *row, int *storyboard) noexcept
+    {
+        auto &self = *static_cast<RetainedInputs *>(context);
+        try
+        {
+            Zip zip(DependencyArchive(*row));
             const PackageContents contents(zip, Limits{});
             *storyboard = mm_vxp_is_storyboard_package(&contents.value);
             return 1;
@@ -153,7 +173,63 @@ struct StoryboardInspection
         }
     }
 };
+
+MMVmmRetainedDependency RetainedRow(const std::string &name, const Range &range, void *archive)
+{
+    return {name.data(), name.size(), Wide(range.offset), Wide(range.length), archive};
+}
+
+DependencyList RetainDependencies(const std::vector<Dependency> &source)
+{
+    auto list = CreateDependencies();
+    for (const auto &row : source)
+        AppendDependency(*list, row.name, row.archive);
+    return list;
+}
+
+void WriteRetained(const Range &movie, const MMVmmDependencyList &dependencies, const MMVmmRetainedDependency *storyboard,
+                   const fs::path &output)
+{
+    const auto canonical = fs::weakly_canonical(output);
+    Require(fs::weakly_canonical(movie.file) != canonical, "Cannot overwrite working movie");
+    RetainedInputs host{canonical, {}};
+    const MMVmmRetainedInputs sources{&host, RetainedInputs::Open,
+        [](void *, void *handle) { delete static_cast<RangeInput *>(handle); }, RetainedInputs::Inspect};
+    RangeInput input(movie);
+    const auto reader = input.VmmReader();
+    const auto status = mm_vmm_write_retained_file(output.u8string().c_str(), &reader, &dependencies, storyboard, &sources);
+    if (host.error)
+        std::rethrow_exception(host.error);
+    Require(status == MM_VMM_OK, mm_vmm_error(status));
+}
 } // namespace
+
+DependencyList CreateDependencies()
+{
+    DependencyList list(mm_vmm_dependency_list_create([](void *archive) { delete static_cast<Range *>(archive); }),
+                        mm_vmm_dependency_list_close);
+    if (!list)
+        throw std::bad_alloc();
+    return list;
+}
+
+void AppendDependency(MMVmmDependencyList &list, const std::string &name, const Range &archive)
+{
+    auto source = archive.file.empty() && !archive.length ? nullptr : std::make_unique<Range>(archive);
+    const auto row = RetainedRow(name, archive, source.get());
+    if (!mm_vmm_dependency_list_append(&list, &row))
+        throw std::bad_alloc();
+    source.release();
+}
+
+Range DependencyArchive(const MMVmmRetainedDependency &row)
+{
+    auto archive = row.archive ? *static_cast<const Range *>(row.archive) : Range{};
+    archive.offset = Position(row.archive_offset);
+    archive.length = Position(row.archive_length);
+    return archive;
+}
+
 std::string Fold(std::string text)
 {
     mm_vxp_fold_ascii(text.data(), text.size());
@@ -284,47 +360,25 @@ void WriteBundle(const Range &movie, const std::vector<Dependency> &dependencies
 {
     Require(!dependencies.empty() && dependencies.size() <= MM_VMM_OUTPUT_ENTRY_LIMIT,
             mm_vmm_error(MM_VMM_OUTPUT_COUNT));
-    const auto canonical = fs::weakly_canonical(output);
-    Require(fs::weakly_canonical(movie.file) != canonical, "Cannot overwrite working movie");
-    std::vector<MMVmmEntry> entries;
-    entries.reserve(dependencies.size());
-    std::vector<std::optional<RangeInput>> sources(dependencies.size());
-    std::vector<MMVmmReader> archives(dependencies.size());
-    for (std::size_t i = 0; i < dependencies.size(); ++i)
-    {
-        const auto &dependency = dependencies[i];
-        Require(dependency.archive.length <= UINT32_MAX, mm_vmm_error(MM_VMM_OUTPUT_ENTRY));
-        if (dependency.archive.length)
-        {
-            Require(fs::weakly_canonical(dependency.archive.file) != canonical, "Cannot overwrite an expansion archive");
-            archives[i] = sources[i].emplace(dependency.archive).VmmReader();
-        }
-        entries.push_back({dependency.name.data(), dependency.name.size(), static_cast<MMU32>(dependency.archive.length), {}});
-    }
-    RangeInput input(movie);
-    const auto reader = input.VmmReader();
-    const auto status = mm_vmm_write_file(output.u8string().c_str(), &reader, entries.data(), archives.data(), entries.size());
-    Require(status == MM_VMM_OK, mm_vmm_error(status));
+    WriteBundle(movie, *RetainDependencies(dependencies), output);
+}
+
+void WriteBundle(const Range &movie, const MMVmmDependencyList &dependencies, const std::filesystem::path &output)
+{
+    WriteRetained(movie, dependencies, nullptr, output);
 }
 
 void WriteStoryboardBundle(const Range &movie, const std::vector<Dependency> &dependencies, const Dependency &replacement,
                            const std::filesystem::path &output)
 {
-    StoryboardInspection inspection{dependencies, {}};
-    std::vector<MMVmmEntry> entries;
-    entries.reserve(dependencies.size());
-    for (const auto &dependency : dependencies)
-        entries.push_back({dependency.name.c_str(), dependency.name.size(), dependency.archive.length ? 1U : 0U, {}});
-    std::vector<std::size_t> slots(entries.size() + 1);
-    std::size_t selected;
-    const auto status = mm_vmm_save_storyboard_dependencies(entries.data(), entries.size(), StoryboardInspection::Inspect,
-                                                            &inspection, slots.data(), &selected);
-    if (inspection.error) std::rethrow_exception(inspection.error);
-    Require(status == MM_VMM_DEPENDENCIES_OK, "Cannot plan storyboard dependencies");
-    std::vector<Dependency> outputEntries;
-    outputEntries.reserve(selected);
-    for (std::size_t i = 0; i < selected; ++i)
-        outputEntries.push_back(slots[i] == MM_VMM_SAVE_STORYBOARD ? replacement : dependencies[slots[i]]);
-    WriteBundle(movie, outputEntries, output);
+    WriteStoryboardBundle(movie, *RetainDependencies(dependencies), replacement, output);
+}
+
+void WriteStoryboardBundle(const Range &movie, const MMVmmDependencyList &dependencies, const Dependency &replacement,
+                           const std::filesystem::path &output)
+{
+    auto archive = replacement.archive;
+    const auto storyboard = RetainedRow(replacement.name, archive, &archive);
+    WriteRetained(movie, dependencies, &storyboard, output);
 }
 } // namespace MM::V3dmm

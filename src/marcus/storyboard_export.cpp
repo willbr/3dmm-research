@@ -101,7 +101,7 @@ void RekeyBackgrounds(const fs::path &contentPath, const std::vector<fs::path> &
 }
 
 void MarcusWriteStoryboardBundle(const fs::path &innerPath, const MarcusBoardStore &boards,
-    const std::string &resources, const std::string &content, const std::vector<V::Dependency> &dependencies,
+    const std::string &resources, const std::string &content, const MMVmmDependencyList &dependencies,
     const std::vector<fs::path> &portableContent, const fs::path &destination)
 {
     Staging work;

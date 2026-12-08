@@ -1,6 +1,7 @@
 /* Licensed under the MIT License. */
 #include "mm/vmm_file.h"
 #include "mm/native_files.h"
+#include <stdlib.h>
 
 static MMVmmResult transfer_file(const MMVmmReader *input, void *file)
 {
@@ -86,4 +87,106 @@ MMVmmResult mm_vmm_write_file(const char *path, const MMVmmReader *movie, const 
     writer.context = &output;
     result = mm_vmm_write(&writer, entries, count);
     return finish(path, output.file, output.result == MM_VMM_OK ? result : output.result);
+}
+
+typedef struct RetainedInspection
+{
+    const MMVmmDependencyList *dependencies;
+    const MMVmmRetainedInputs *inputs;
+} RetainedInspection;
+
+static int inspect_storyboard(void *context, size_t slot, int *storyboard)
+{
+    const RetainedInspection *inspection = context;
+    const MMVmmRetainedInputs *inputs = inspection->inputs;
+    return inputs->is_storyboard(inputs->context, mm_vmm_dependency_list_at(inspection->dependencies, slot), storyboard);
+}
+
+static MMVmmResult prepare_retained(const MMVmmDependencyList *dependencies, const MMVmmRetainedDependency *replacement,
+                                    const MMVmmRetainedInputs *inputs, const size_t *slots, size_t count,
+                                    MMVmmEntry *entries, MMVmmReader *readers, void **handles)
+{
+    size_t i;
+    for (i = 0; i < count; ++i)
+    {
+        const size_t slot = slots ? slots[i] : i;
+        const MMVmmRetainedDependency *row = slot == MM_VMM_SAVE_STORYBOARD ? replacement :
+            mm_vmm_dependency_list_at(dependencies, slot);
+        MMVmmResult result;
+        if (row->archive_length.high)
+            return MM_VMM_OUTPUT_ENTRY;
+        entries[i].name = row->name;
+        entries[i].name_length = row->name_length;
+        entries[i].archive_length = row->archive_length.low;
+        if (entries[i].archive_length)
+        {
+            result = inputs->open(inputs->context, row, handles + i, readers + i);
+            if (result != MM_VMM_OK)
+                return result;
+            if (!readers[i].read_at || readers[i].length.high || readers[i].length.low != entries[i].archive_length)
+                return MM_VMM_INVALID_RANGE;
+        }
+    }
+    return MM_VMM_OK;
+}
+
+MMVmmResult mm_vmm_write_retained_file(const char *path, const MMVmmReader *movie,
+                                      const MMVmmDependencyList *dependencies, const MMVmmRetainedDependency *replacement,
+                                      const MMVmmRetainedInputs *inputs)
+{
+    const size_t authored = mm_vmm_dependency_list_count(dependencies);
+    size_t count = authored, i;
+    size_t *slots = NULL;
+    MMVmmReader *readers = NULL;
+    void **handles = NULL;
+    MMVmmEntry *entries = NULL;
+    MMVmmResult result = MM_VMM_NO_MEMORY;
+
+    if (replacement)
+    {
+        RetainedInspection inspection;
+        if (authored >= (size_t)-1 / sizeof(*slots) || authored >= (size_t)-1 / sizeof(*entries))
+            return MM_VMM_NO_MEMORY;
+        slots = malloc((authored + 1) * sizeof(*slots));
+        entries = calloc(authored + 1, sizeof(*entries));
+        if (!slots || !entries)
+            goto done;
+        for (i = 0; i < authored; ++i)
+        {
+            const MMWide length = mm_vmm_dependency_list_at(dependencies, i)->archive_length;
+            entries[i].archive_length = length.low || length.high;
+        }
+        inspection.dependencies = dependencies;
+        inspection.inputs = inputs;
+        if (mm_vmm_save_storyboard_dependencies(entries, authored, inspect_storyboard, &inspection,
+                                                 slots, &count) != MM_VMM_DEPENDENCIES_OK)
+        {
+            result = MM_VMM_READ_FAILED;
+            goto done;
+        }
+    }
+    if (!count || count > MM_VMM_OUTPUT_ENTRY_LIMIT)
+    {
+        result = MM_VMM_OUTPUT_COUNT;
+        goto done;
+    }
+    if (!entries)
+        entries = calloc(count, sizeof(*entries));
+    readers = calloc(count, sizeof(*readers));
+    handles = calloc(count, sizeof(*handles));
+    if (!entries || !readers || !handles)
+        goto done;
+    result = prepare_retained(dependencies, replacement, inputs, slots, count, entries, readers, handles);
+    if (result == MM_VMM_OK)
+        result = mm_vmm_write_file(path, movie, entries, readers, count);
+done:
+    if (handles)
+        for (i = count; i > 0; --i)
+            if (handles[i - 1])
+                inputs->close(inputs->context, handles[i - 1]);
+    free(handles);
+    free(readers);
+    free(entries);
+    free(slots);
+    return result;
 }

@@ -2,6 +2,7 @@
 #include "mm/v3dmm.h"
 #include "mm/native_movie_publish.h"
 #include "mm/vmm_file.h"
+#include "studio_vmm_content.h"
 #include "studio_vxp_store.h"
 #include <miniz.h>
 #include <algorithm>
@@ -102,6 +103,28 @@ void FailedBundleOutputTests(const fs::path &root)
     Write(output, "existing candidate");
     Check(mm_vmm_write_file(output.u8string().c_str(), &reader, &library, nullptr, 1) == MM_VMM_CREATE_FAILED &&
           calls == 0 && Read(output) == "existing candidate");
+}
+
+void StudioBundleTest(const fs::path &root, const std::string &name, const V::Range &archive)
+{
+    StudioV3dmm::Installation installed, duplicate;
+    installed.name = name;
+    installed.archive = archive.file;
+    duplicate.name = V::Fold(name);
+    duplicate.archive = root / "missing.vxp";
+    auto dependencies = StudioV3dmm::ActiveMovieDependencies({"Doraemon", "doraemon", "3DMM"}, {installed, duplicate});
+    const auto movie = V::WholeFile(root / "fixture.3mm");
+    const auto output = root / "studio-publication.vmm";
+    V::WriteBundle(movie, *dependencies, output);
+    const auto written = V::ReadBundle(output);
+    Check(written.dependencies.size() == 3 && written.dependencies[0].name == "3dmm" &&
+          written.dependencies[1].name == "Doraemon" && written.dependencies[2].name == name &&
+          V::ReadPackage(written.dependencies[2].archive).name == name);
+
+    V::AppendDependency(*dependencies, "Bad range", {archive.file, archive.length, 1});
+    const auto rejected = root / "studio-bad-range.vmm";
+    Reject([&] { V::WriteBundle(movie, *dependencies, rejected); });
+    Check(!fs::exists(rejected));
 }
 
 void WideBundleTest(const fs::path &root, const std::string &vxp, const std::string &movie, const std::string &name)
@@ -347,6 +370,7 @@ void Tests(const fs::path &root)
     auto package = V::ReadPackage(V::WholeFile(root / "fixture.vxp"));
     Check(package.name == "Synthetic VXP" && package.metadata.at("unknown") == "retained");
     auto archive = V::WholeFile(root / "fixture.vxp");
+    StudioBundleTest(root, package.name, archive);
     V::WriteBundle(V::WholeFile(root / "fixture.3mm"), {{"3dmm", {}}, {package.name, archive}, {"Doraemon", {}}},
                    root / "fixture.vmm");
     auto bundle = V::ReadBundle(root / "fixture.vmm");

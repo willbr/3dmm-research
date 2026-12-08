@@ -20,6 +20,6 @@ class MarcusContent
     ~MarcusContent();
     void PrepareSource(std::string_view name);
     bool HasEmbeddedDependencies() const;
-    std::vector<MM::V3dmm::Dependency> Dependencies() const;
+    const MMVmmDependencyList &Dependencies() const;
 };
 #endif

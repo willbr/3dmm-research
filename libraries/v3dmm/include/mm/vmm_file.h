@@ -1,7 +1,7 @@
 /* Licensed under the MIT License. */
 #ifndef MM_V3DMM_VMM_FILE_H
 #define MM_V3DMM_VMM_FILE_H
-#include "mm/vmm_wire.h"
+#include "mm/vmm_dependencies.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -14,6 +14,23 @@ extern "C" {
 MMVmmResult mm_vmm_copy_file(const char *path, const MMVmmReader *input);
 MMVmmResult mm_vmm_write_file(const char *path, const MMVmmReader *movie, const MMVmmEntry *entries,
                               const MMVmmReader *archives, size_t count);
+
+typedef struct MMVmmRetainedInputs
+{
+    void *context;
+    /* On success return an exact reader for the retained range and its
+     * owned handle. On failure the callback cleans up any partial open. */
+    MMVmmResult (*open)(void *, const MMVmmRetainedDependency *, void **handle, MMVmmReader *);
+    void (*close)(void *, void *handle);
+    int (*is_storyboard)(void *, const MMVmmRetainedDependency *, int *);
+} MMVmmRetainedInputs;
+
+/* Borrow the list and prepare every selected reader before creating the
+ * output. A replacement, if supplied, filters old storyboard packages
+ * and appends the new one. Close readers on success or failure. */
+MMVmmResult mm_vmm_write_retained_file(const char *path, const MMVmmReader *movie,
+                                      const MMVmmDependencyList *, const MMVmmRetainedDependency *replacement,
+                                      const MMVmmRetainedInputs *);
 
 #ifdef __cplusplus
 }

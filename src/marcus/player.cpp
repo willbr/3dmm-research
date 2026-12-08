@@ -2610,8 +2610,13 @@ extern "C"
             MarcusSaveMovieCopy(source, destination, format, pending,
                 std::filesystem::u8path(player->timingContent) / "tmpls.3cn",
                 [&](const std::filesystem::path &movie, const std::filesystem::path &candidate) {
-                    const auto dependencies = player->content ? player->content->Dependencies()
-                        : std::vector<MM::V3dmm::Dependency>{{mm_vmm_library_name(MM_VMM_BASE_LIBRARY), {}}};
+                    MM::V3dmm::DependencyList fallback(nullptr, mm_vmm_dependency_list_close);
+                    if (!player->content)
+                    {
+                        fallback = MM::V3dmm::CreateDependencies();
+                        MM::V3dmm::AppendDependency(*fallback, mm_vmm_library_name(MM_VMM_BASE_LIBRARY), {});
+                    }
+                    const auto &dependencies = player->content ? player->content->Dependencies() : *fallback;
                     if (!player->boards.get()->count)
                         MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(movie), dependencies, candidate);
                     else
