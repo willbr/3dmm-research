@@ -4,6 +4,29 @@
 #include "mm/actor_motion.h"
 #include "mm/private_archive.h"
 #include <stddef.h>
+
+static int trim_actor(void *actor, int back, const MMSceneChopServices *s)
+{
+    const MMActorOwnerServices *actors = &s->content.actors;
+    MMActorOwner *owner;
+    int alive = 0;
+    if (!s->subroute)
+        return s->trim_actor(s->context, actor, back);
+    owner = actors->owner(actors->context, actor);
+    if (back)
+    {
+        const MMActorSubrouteEditServices edit = s->subroute(actor);
+        mm_actor_owner_delete_back(owner, &alive, &edit);
+    }
+    else
+    {
+        MMActorRouteEditServices edit;
+        actors->route_services(actors->context, actor, &edit);
+        mm_actor_owner_delete_forward(owner, 1, &alive, -1, &edit);
+    }
+    return alive;
+}
+
 int mm_scene_chop(int back, const MMSceneChopServices *s)
 {
     MMSceneOwner *owner = s->events.owner;
@@ -12,6 +35,9 @@ int mm_scene_chop(int back, const MMSceneChopServices *s)
     MMSceneTrackEvent event;
     MMSceneRuntime *r = &owner->runtime;
     const MMSceneOwnerServices *o = &s->events.owners;
+    const MMSceneContentServices *content = s->content.events.owner ? &s->content : NULL;
+    int (*lifetime)(void *, void *, MMI32 *, MMI32 *) = content ? content->text_lifetime : s->lifetime;
+    void *lifetime_context = content ? content->context : s->context;
     MMI32 i, first, last;
     void *p;
     int copy_camera = 1;
@@ -20,9 +46,12 @@ int mm_scene_chop(int back, const MMSceneChopServices *s)
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS);)
     {
         p = mm_scene_member_at(owner, MM_SCENE_ACTORS, i);
-        if (!s->trim_actor(s->context, p, back))
+        if (!trim_actor(p, back, s))
         {
-            s->remove_actor(s->context, p);
+            if (content)
+                mm_scene_actor_remove(content->actor_id(content->context, p), content);
+            else
+                s->remove_actor(s->context, p);
             if (i < mm_scene_member_count(owner, MM_SCENE_ACTORS) && mm_scene_member_at(owner, MM_SCENE_ACTORS, i) == p)
                 ++i;
         }
@@ -32,7 +61,7 @@ int mm_scene_chop(int back, const MMSceneChopServices *s)
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_TEXTS);)
     {
         p = mm_scene_member_at(owner, MM_SCENE_TEXTS, i);
-        if (!s->lifetime(s->context, p, &first, &last))
+        if (!lifetime(lifetime_context, p, &first, &last))
         {
             s->bad_lifetime(s->context);
             ++i;
@@ -40,7 +69,10 @@ int mm_scene_chop(int back, const MMSceneChopServices *s)
         }
         if ((back && last < d->currentFrame) || (!back && first > d->currentFrame))
         {
-            s->remove_text(s->context, p);
+            if (content)
+                mm_scene_text_remove(p, content);
+            else
+                s->remove_text(s->context, p);
             if (i < mm_scene_member_count(owner, MM_SCENE_TEXTS) && mm_scene_member_at(owner, MM_SCENE_TEXTS, i) == p)
                 ++i;
         }

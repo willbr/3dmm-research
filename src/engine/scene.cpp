@@ -2364,29 +2364,12 @@ MMSceneChopServices Scene::_ChopServices()
 {
     MMSceneChopServices s = {};
     s.context = this;
-    s.events = _EventServices();
-    s.trim_actor = [](void *, void *object, int back) {
-        bool alive;
+    s.content = _ContentServices();
+    s.events = s.content.events;
+    s.subroute = [](void *object) {
         auto actor = static_cast<PActor>(object);
-        if (back)
-            actor->DeleteBackCore(&alive);
-        else
-            actor->DeleteFwdCore(fTrue, &alive);
-        return int(alive);
-    };
-    s.remove_actor = [](void *p, void *object) {
-        static_cast<Scene *>(p)->RemActrCore(static_cast<PActor>(object)->Arid());
-    };
-    s.remove_text = [](void *p, void *object) {
-        return int(static_cast<Scene *>(p)->FRemTboxCore(static_cast<PTBOX>(object)));
-    };
-    s.lifetime = [](void *, void *object, MMI32 *first, MMI32 *last) {
-        long a, b;
-        if (!static_cast<PTBOX>(object)->FGetLifetime(&a, &b))
-            return 0;
-        *first = a;
-        *last = b;
-        return 1;
+        AssertPo(actor, 0);
+        return actor->_SubrouteEditServices();
     };
     s.show_text = [](void *, void *object) { return int(static_cast<PTBOX>(object)->FShowCore()); };
     s.start_text = [](void *, void *object, MMI32 frame) {

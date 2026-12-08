@@ -1443,13 +1443,9 @@ void Actor::DeleteBackCore(bool *pfAlive)
 #if !defined(BUG1870) || !defined(BUG1866)
 #error C89 backward deletion requires enabled retail BUG1870/BUG1866 policies
 #endif
-    auto state=_owner.runtime.state;
-    const auto tables=mm_actor_track_motion_services();
     const auto services=_SubrouteEditServices();
     int alive=0;
-    mm_actor_subroute_delete_back(&state,&_owner.sounds,_owner.track.route,_owner.track.events,_owner.runtime.actor,
-                                        pfAlive?&alive:nullptr,&tables,&services);
-    _owner.runtime.state = state;
+    mm_actor_owner_delete_back(&_owner, pfAlive ? &alive : nullptr, &services);
     if (pfAlive) *pfAlive=alive!=0;
 }
 

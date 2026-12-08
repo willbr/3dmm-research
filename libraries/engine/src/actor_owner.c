@@ -94,6 +94,15 @@ int mm_actor_owner_delete_forward(MMActorOwner *owner,int all,int *alive,MMI32 c
     return result;
 }
 
+void mm_actor_owner_delete_back(MMActorOwner *owner, int *alive, const MMActorSubrouteEditServices *services)
+{
+    MMActorState state = owner->runtime.state;
+    const MMActorMotionServices motion = mm_actor_track_motion_services();
+    mm_actor_subroute_delete_back(&state, &owner->sounds, owner->track.route, owner->track.events,
+                                  owner->runtime.actor, alive, &motion, services);
+    owner->runtime.state = state;
+}
+
 int mm_actor_replace_template(MMActorRuntime *r, MMActorEventTable *events, const MMTag *tag,
                               const MMActorTemplateServices *s, const MMActorEditServices *edits)
 {

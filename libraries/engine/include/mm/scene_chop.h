@@ -3,6 +3,7 @@
 #ifndef MM_ENGINE_SCENE_CHOP_H
 #define MM_ENGINE_SCENE_CHOP_H
 #include "movie_scene.h"
+#include "scene_content.h"
 #include "scene_runtime.h"
 #ifdef __cplusplus
 extern "C"
@@ -22,6 +23,10 @@ extern "C"
         void *(*new_undo)(void *);
         int (*save_undo)(void *, void *), (*commit_undo)(void *, void *);
         void (*release_undo)(void *, void *), (*clear_undo)(void *);
+        /* An initialized content binding supplies membership and caption lifetime.
+         * A subroute binder also enables native trimming through content.actors. */
+        MMSceneContentServices content;
+        MMActorSubrouteEditServices (*subroute)(void *actor);
     } MMSceneChopServices;
     /* Valid initialized Scene/cursor and non-reentrant typed callbacks required.
      * Object lists borrow references. Removal may shrink the list. Forward removes

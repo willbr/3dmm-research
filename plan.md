@@ -4176,8 +4176,12 @@ handling.
 Scene undo snapshots and scene-chop archive rewrites now share the scoped C89
 scene store. The native chop controller also sets the saved scene's cursor
 before rewriting and seeks the restored scene to the recorded frame.
-Next, bind actor route trimming and scene membership removal directly in the
-C89 scene-chop controller.
+The C89 scene-chop controller now trims forward and backward actor routes
+through the native actor owner and removes actors and captions through the
+shared scene membership operations. Studio supplies actor edit services and
+the live scene objects.
+Next, bind the surviving captions' start-frame and visibility updates to the
+C89 text-box runtime during scene chop.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

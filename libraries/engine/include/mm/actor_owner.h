@@ -87,6 +87,7 @@ int mm_actor_owner_set_action(MMActorOwner *, MMI32 action, MMI32 cel, int froze
                               const MMActorMotionServices *, const MMActorActionEditServices *);
 int mm_actor_owner_delete_forward(MMActorOwner *,int all,int *alive,MMI32 current,
                                   const MMActorRouteEditServices *);
+void mm_actor_owner_delete_back(MMActorOwner *, int *alive, const MMActorSubrouteEditServices *);
 int mm_actor_owner_duplicate(void *source,int reset,MMActorOwnerResult *,const MMActorOwnerServices *);
 /* Capture into an empty revision. A failed capture leaves it empty. Rebuild
  * returns an owned, unbound actor ready for scene insertion and evaluation. */

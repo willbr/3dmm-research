@@ -38057,3 +38057,37 @@ per host, eight Marcus frame and presentation sequences, and 144 retail
 verdicts. Both audible Marcus PCM captures matched after trimming edge
 silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 Studio scene chop content (8 December 2026)
+
+C89 now calls the actor owner to trim routes in both directions and the
+shared scene membership operations to remove actors and captions. Forward
+chop continues to use the actor's survival flag when deciding whether to
+remove it.
+
+The Studio authoring probe chopped both ways at frame 5, checked actor and
+caption rosters and frame bounds through undo and redo, then saved and
+reopened each result. The before and after probes recorded the same state
+and produced byte-identical saves. Suite `20261208T011518Z-2160765e` opened
+both chops in retail and SDL Studio. All five forward-chop seek images and
+all six backward-chop seek images matched retail, with the same frame
+sequences. The focused chop comparison used absolute seeks.
+
+The actor route, actor subroute, scene-content, and scene-edit traces
+matched byte for byte (158,436, 282,784, 31,048, and 9,900 bytes). Both
+Studio authoring workflows passed save and reopen. All three existing
+authoring saves and all six VMM scene ranges and first-frame images
+matched the previous build.
+
+All ten selected x64 runtime checks, five x86 runtime checks, five standalone
+x86 engine checks, and 31 C89 syntax checks passed. The two changed C
+sources compiled in strict C89 mode for Windows x86, Windows x64, and
+Linux x64. Marcus rebuilt and relaunched. Local evidence is in
+`tmp/c89-chop-content`.
+
+Suite `20261208T011156Z-f9ddbbed` completed all 48 runs. Compared with
+`20261208T005916Z-7c8755a0`, both rebuilt hosts reproduced all 251 seek images
+per host, eight Marcus frame and presentation sequences, and all 144 retail
+verdicts. Both audible Marcus PCM captures matched after trimming edge
+silence. The suite retained 45 different and 40 inconclusive component
+comparisons.
