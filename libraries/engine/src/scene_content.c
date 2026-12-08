@@ -351,7 +351,7 @@ int mm_scene_text_remove(void *text, const MMSceneContentServices *s)
     if (owner->selected_text == text)
     {
         owner->selected_text = NULL;
-        s->selection.select_text(s->selection.context, text, 0);
+        mm_scene_set_caption_selected(text, 0, &s->selection);
     }
     for (i = 0; (MMU32)i < track->rows.count; ++i)
     {

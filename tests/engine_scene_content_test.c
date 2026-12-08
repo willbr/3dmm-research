@@ -327,6 +327,13 @@ static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *q)
         CHECK(o->caption_view);
         q->object = o;
         break;
+    case MM_TBOX_ACTIVATE:
+        CHECK(q->object == o && !q->value && !t->owner.selected_text && !o->caption_runtime.selected);
+        note(t, 16);
+        break;
+    case MM_TBOX_INVALIDATE:
+        CHECK(q->object == o && o->caption_view);
+        break;
     case MM_TBOX_RELEASE_VIEW:
         CHECK(q->object == o);
         o->caption_view = 0;
@@ -1087,6 +1094,8 @@ static void test_caption_runtime(void)
     MMSceneRuntimeServices runtime = {0};
     init(&t);
     t.s.events.with_caption = with_caption;
+    t.s.selection.with_caption = with_caption;
+    t.s.selection.select_text = NULL;
     t.s.events.seek = NULL;
     t.s.bind_text = NULL;
     t.s.text_lifetime = NULL;
@@ -1116,8 +1125,11 @@ static void test_caption_runtime(void)
     mm_scene_extend_range(&runtime);
     CHECK(t.owner.data.firstFrame == 1 && t.owner.data.lastFrame == 7);
 
-    CHECK(mm_scene_text_remove_undo(caption, &t.s) && !mm_scene_text_at(0, &t.s));
-    CHECK(caption->caption.current == 3 && !caption->caption_view && caption->refs == 1);
+    t.owner.selected_text = caption;
+    caption->caption_runtime.selected = 1;
+    CHECK(mm_scene_text_remove_undo(caption, &t.s) && !mm_scene_text_at(0, &t.s) && !t.owner.selected_text);
+    CHECK(caption->caption.current == 3 && !caption->caption_view && !caption->caption_runtime.selected &&
+          caption->refs == 1);
     release(&t, caption);
     CHECK(mm_scene_text_undo(&t.active->text, 0, &t.us));
     restored = mm_scene_text_at(0, &t.s);

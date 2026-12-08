@@ -24,6 +24,8 @@ extern "C"
         void (*name)(void *, void *, MMMovieTitle *);
         /* False for missing body/offscreen actors; leaves output unspecified. */
         int (*visible_position)(void *, void *, MMActorPoint *);
+        /* The runtime scope supersedes the two caption selection callbacks. */
+        MMTextBoxRuntimeScope with_caption;
     } MMSceneSelectionServices;
     typedef struct MMSceneTagEditServices
     {
@@ -46,6 +48,8 @@ extern "C"
      * retain the native 63-unit truncation. Tag input is counted bytes or UTF-16. */
     void mm_scene_select_actor(void *, const MMSceneSelectionServices *);
     void mm_scene_select_text(void *, const MMSceneSelectionServices *);
+    /* Update the caption's selection state and view without changing the scene pointer. */
+    void mm_scene_set_caption_selected(void *, int selected, const MMSceneSelectionServices *);
     MMI32 mm_scene_selection_count(const MMSceneSelectionServices *);
     void *mm_scene_selection_at(MMI32, const MMSceneSelectionServices *);
     int mm_scene_selection_contains(void *, const MMSceneSelectionServices *);

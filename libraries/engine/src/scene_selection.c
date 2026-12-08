@@ -23,6 +23,32 @@ static void clear_extras(const MMSceneSelectionServices *s)
     }
     mm_scene_member_clear(s->owner, MM_SCENE_SELECTION);
 }
+static int read_caption_selection(void *context, MMTextBoxState *data, MMTextBoxRuntime *runtime,
+                                  const MMTextBoxRuntimeServices *services)
+{
+    (void)context;
+    (void)data;
+    (void)services;
+    return runtime->selected != 0;
+}
+static int apply_caption_selection(void *context, MMTextBoxState *data, MMTextBoxRuntime *runtime,
+                                   const MMTextBoxRuntimeServices *services)
+{
+    (void)data;
+    return mm_text_box_select(runtime, *(const int *)context, services);
+}
+static int caption_selected(void *caption, const MMSceneSelectionServices *s)
+{
+    return s->with_caption ? s->with_caption(caption, read_caption_selection, NULL) > 0
+                           : s->text_selected(s->context, caption);
+}
+void mm_scene_set_caption_selected(void *caption, int selected, const MMSceneSelectionServices *s)
+{
+    if (s->with_caption)
+        s->with_caption(caption, apply_caption_selection, &selected);
+    else
+        s->select_text(s->context, caption, selected);
+}
 void mm_scene_select_actor(void *actor, const MMSceneSelectionServices *s)
 {
     void *old;
@@ -36,7 +62,7 @@ void mm_scene_select_actor(void *actor, const MMSceneSelectionServices *s)
             s->hilite(s->context, actor, 1);
         old = s->owner->selected_text;
         if (old)
-            s->select_text(s->context, old, 0);
+            mm_scene_set_caption_selected(old, 0, s);
     }
     s->invalidate(s->context);
     s->owner->selected_actor = actor;
@@ -56,12 +82,12 @@ void mm_scene_select_text(void *text, const MMSceneSelectionServices *s)
         }
         clear_extras(s);
         old = s->owner->selected_text;
-        if (text == old && (!text || s->text_selected(s->context, text)))
+        if (text == old && (!text || caption_selected(text, s)))
             return;
         if (old)
-            s->select_text(s->context, old, 0);
+            mm_scene_set_caption_selected(old, 0, s);
         if (text)
-            s->select_text(s->context, text, 1);
+            mm_scene_set_caption_selected(text, 1, s);
     }
     s->owner->selected_text = text;
     s->text_notice(s->context);

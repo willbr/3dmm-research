@@ -1105,8 +1105,7 @@ MMSceneSelectionServices Scene::_SelectionServices()
         else
             static_cast<PActor>(object)->Unhilite();
     };
-    s.text_selected = [](void *, void *object) { return int(static_cast<PTBOX>(object)->FSelected()); };
-    s.select_text = [](void *, void *object, int selected) { static_cast<PTBOX>(object)->Select(selected != 0); };
+    s.with_caption = TextBox::_WithRuntime;
     s.invalidate = [](void *p) { static_cast<Scene *>(p)->Pmvie()->InvalViews(); };
     s.action_menu = [](void *p) { static_cast<Scene *>(p)->Pmvie()->BuildActionMenu(); };
     s.text_notice = [](void *p) { static_cast<Scene *>(p)->Pmvie()->Pmcc()->TboxSelected(); };

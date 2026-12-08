@@ -14,6 +14,7 @@
             exit(1);                                                                                                   \
         }                                                                                                              \
     } while (0)
+typedef struct Host Host;
 typedef struct Object
 {
     int id, selected, visible;
@@ -21,9 +22,11 @@ typedef struct Object
     MMI32 length;
     MMActorPoint position;
     MMActorOwner owner;
+    MMTextBoxRuntime caption;
+    Host *host;
     int refs;
 } Object;
-typedef struct Host
+struct Host
 {
     MMSceneOwner owner;
     SceneMemberMemory members;
@@ -33,7 +36,7 @@ typedef struct Host
     int trace[256], trace_count;
     Object *pick, *cover;
     int undo_releases, undo_creates, undo_clears, undo_errors;
-} Host;
+};
 static void event(Host *h, int code)
 {
     CHECK(h->trace_count < 256);
@@ -53,13 +56,37 @@ static void hilite(void *p, void *object, int value)
 static int text_selected(void *p, void *o)
 {
     (void)p;
-    return ((Object *)o)->selected;
+    return ((Object *)o)->caption.selected;
 }
 static void select_text(void *p, void *o, int value)
 {
     Object *object = (Object *)o;
-    object->selected = value;
+    object->caption.selected = value;
     event((Host *)p, (value ? 300 : 400) + object->id);
+}
+static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *request)
+{
+    Object *caption = p;
+    switch (op)
+    {
+    case MM_TBOX_VIEW_COUNT: request->value = 1; break;
+    case MM_TBOX_VIEW: request->object = caption; break;
+    case MM_TBOX_ACTIVATE:
+        CHECK(request->object == caption && request->value == caption->caption.selected);
+        event(caption->host, (request->value ? 300 : 400) + caption->id);
+        break;
+    case MM_TBOX_INVALIDATE: CHECK(request->object == caption); break;
+    default: CHECK(0);
+    }
+    return 1;
+}
+static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
+{
+    Object *caption = p;
+    MMTextBoxRuntimeServices services;
+    services.context = caption;
+    services.call = caption_call;
+    return apply(context, NULL, &caption->caption, &services);
 }
 static void invalidate(void *p)
 {
@@ -104,7 +131,10 @@ static MMSceneSelectionServices init(Host *h, int view)
     init_scene_members(&h->owner, &h->members);
     h->mode = view;
     for (i = 0; i < 5; ++i)
+    {
         h->objects[i].id = i + 1;
+        h->objects[i].host = h;
+    }
     s.context = h;
     s.owner = &h->owner;
     s.view_mode = mode;
@@ -379,7 +409,7 @@ static void test_view_key(void)
     probe.scene_status = -92;
     CHECK(mm_movie_view_key(&view, MM_MOVIE_KEY_ESCAPE, 0, &services) == -92 && probe.marks == 3);
 }
-static void test_views(void)
+static void test_views(MMTextBoxRuntimeScope with_runtime)
 {
     Host h;
     MMSceneSelectionServices s;
@@ -392,42 +422,44 @@ static void test_views(void)
     for (view = -1; view <= 1; ++view)
     {
         s = init(&h, view);
+        s.with_caption = with_runtime;
         h.owner.selected_actor = h.objects;
         h.owner.selected_text = h.objects + 3;
         CHECK(mm_scene_member_append(&h.owner, MM_SCENE_SELECTION, h.objects + 1));
         CHECK(mm_scene_member_append(&h.owner, MM_SCENE_SELECTION, NULL));
-        h.objects[0].selected = h.objects[1].selected = h.objects[3].selected = 1;
+        h.objects[0].selected = h.objects[1].selected = h.objects[3].caption.selected = 1;
         mm_scene_select_actor(h.objects + 2, &s);
         CHECK(h.owner.selected_actor == h.objects + 2 && h.owner.selected_text == h.objects + 3);
         CHECK(h.actor_at_invalidate == h.objects && h.actor_at_menu == h.objects + 2);
         if (view == 0)
         {
             trace(&h, actor_trace, 6);
-            CHECK(mm_scene_member_count(&h.owner, MM_SCENE_SELECTION) == 0 && !h.objects[3].selected);
+            CHECK(mm_scene_member_count(&h.owner, MM_SCENE_SELECTION) == 0 && !h.objects[3].caption.selected);
         }
         else
         {
             trace(&h, quiet_trace, 2);
-            CHECK(mm_scene_member_count(&h.owner, MM_SCENE_SELECTION) == 2 && h.objects[3].selected);
+            CHECK(mm_scene_member_count(&h.owner, MM_SCENE_SELECTION) == 2 && h.objects[3].caption.selected);
         }
         s = init(&h, view);
+        s.with_caption = with_runtime;
         h.owner.selected_actor = h.objects;
         h.owner.selected_text = h.objects + 3;
         CHECK(mm_scene_member_append(&h.owner, MM_SCENE_SELECTION, h.objects + 1));
-        h.objects[3].selected = 1;
+        h.objects[3].caption.selected = 1;
         mm_scene_select_text(h.objects + 4, &s);
         CHECK(h.owner.selected_text == h.objects + 4 && h.owner.selected_actor == h.objects);
         CHECK(h.text_at_invalidate == h.objects + 3 && h.text_at_notice == h.objects + 4);
         if (view == 1)
         {
             trace(&h, text_trace, 7);
-            CHECK(mm_scene_member_count(&h.owner, MM_SCENE_SELECTION) == 0 && !h.objects[3].selected &&
-                  h.objects[4].selected);
+            CHECK(mm_scene_member_count(&h.owner, MM_SCENE_SELECTION) == 0 && !h.objects[3].caption.selected &&
+                  h.objects[4].caption.selected);
             mm_scene_select_text(h.objects + 4, &s);
             trace(&h, early_trace, 3);
-            h.objects[4].selected = 0;
+            h.objects[4].caption.selected = 0;
             mm_scene_select_text(h.objects + 4, &s);
-            CHECK(h.objects[4].selected && h.trace[h.trace_count - 1] == 52);
+            CHECK(h.objects[4].caption.selected && h.trace[h.trace_count - 1] == 52);
             h.trace_count = 0;
             h.owner.selected_text = NULL;
             mm_scene_select_text(NULL, &s);
@@ -723,7 +755,8 @@ static void test_actor_pointer(void)
 
 int main(void)
 {
-    test_views();
+    test_views(NULL);
+    test_views(with_caption);
     test_toggle();
     test_bulk();
     test_centroid();

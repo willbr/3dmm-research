@@ -38299,3 +38299,41 @@ images per host, eight Marcus frame and presentation sequences, and all 144
 retail verdicts. Both audible Marcus PCM captures matched after trimming
 edge silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 scene caption selection (8 December 2026)
+
+Studio scene selection and caption removal use the scoped C89 caption
+runtime. Selecting another caption deactivates the old view before activating
+the new one. Reselecting the same active caption preserves the existing
+notification order. Removal clears the scene's selection before deactivating
+the caption view. The C fixtures cover actor and text modes, selection
+notifications, reactivation, and removal before view release.
+
+An SDL Studio authoring probe reproduced all seven captured states, including
+the border pixels for selecting, reselecting, clearing, removing, undoing,
+and reopening a caption. The saved two-caption movie was byte-identical.
+The Studio authoring, rig, and movie-only workflows also produced
+byte-identical movies. The movie-only workflow reproduced the paused caption
+state, natural completion, Escape, and the restored editor.
+The scene-owner, scene-runtime, scene-events, scene-content, and scene-edit
+traces matched byte for byte. The six VMM fixtures reproduced their scene
+ranges and first-frame images.
+
+The 20 focused x64 checks, both sets of 10 x86 checks, and 30 C89 syntax
+checks passed. Both changed C sources and test fixtures also compiled in
+strict C89 mode for Windows x86, Windows x64, and Linux x64. Marcus rebuilt
+and relaunched. The isolated x64 movie save/load check passed. Local evidence
+is in `tmp/c89-caption-selection`.
+
+Suite `20261208T022005Z-4c98e7ba` completed all 48 runs. Compared with
+`20261208T020836Z-df85f01a`, SDL Studio and Marcus each reproduced all
+251 seek images. The eight Marcus frame and presentation sequences and
+two audible PCM captures matched, with edge silence trimmed from the PCM.
+All 144 retail verdicts matched, retaining 45 different and 40
+inconclusive component comparisons.
+
+Retail opened the saved two-caption movie and sought to all nine authored
+frames. Marcus matched every retail image. SDL Studio reproduced all nine
+images from its pre-change executable, including the differences from
+retail in eight frames. The focused suites were
+`20261208T022624Z-2edec09d` and `20261208T022711Z-bb4663af`.

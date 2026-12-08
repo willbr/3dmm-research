@@ -4200,7 +4200,12 @@ preserving the relative position.
 The movie clock now uses the live C89 caption runtime for scroll queries
 and steps. Queries stop at the first eligible caption. Stepping visits all
 eligible captions in scene order and publishes each completed step.
-Next, bind scene caption selection and deselection to the same runtime.
+Scene caption selection, deselection on actor selection, and selected
+caption removal now use the same scoped C89 caption runtime. The scene
+keeps its selection and notification order, and the runtime activates and
+invalidates the live caption view when selection changes.
+Next, bind the movie's caption placement and hide commands directly to
+the C89 caption runtime and edit services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
