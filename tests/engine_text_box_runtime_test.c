@@ -184,6 +184,7 @@ static int with_border_clipboard(void *context, MMTextBoxClipboardDispatch dispa
     services.context = test;
     services.call = border_clipboard_call;
     services.with_movie = with_border_movie;
+    services.with_paste = NULL;
     return dispatch(action, inline_text, &services);
 }
 

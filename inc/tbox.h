@@ -316,6 +316,8 @@ typedef class TextBoxClipboard *PTextBoxClipboard;
 class TextBoxClipboard : public TextBoxClipboard_PAR
 {
     friend struct TextBoxEditHost;
+    friend class TextBoxGobject;
+    friend class MovieView;
     RTCLASS_DEC
     ASSERT
 
@@ -324,6 +326,7 @@ class TextBoxClipboard : public TextBoxClipboard_PAR
     TextBoxClipboard(void)
     {
     }
+    int _WithPaste(PScene scene, MMTextBoxPasteApply apply);
 
   public:
     //
@@ -332,10 +335,6 @@ class TextBoxClipboard : public TextBoxClipboard_PAR
     static PTextBoxClipboard PtclpNew(PTBOX ptbox);
     ~TextBoxClipboard(void);
 
-    //
-    // Pasting
-    //
-    bool FPaste(PScene pscen);
 };
 
 #endif

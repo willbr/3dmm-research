@@ -3406,11 +3406,11 @@ static void clipboard_paste(const MMMovieClipboardServices *s)
     if (s->format(s->context, MM_MOVIE_CLIP_TEXT_BOX, &document))
     {
         scene = s->scene(s->context);
-        pasted = scene && s->paste_text(scene, document);
+        pasted = scene ? s->with_text_paste(s->context, scene, document, mm_text_box_clipboard_paste) : 0;
         s->release(document);
-        if (!scene)
+        if (!scene || pasted < 0)
             return;
-        if (pasted)
+        if (pasted > 0)
             s->enable_text(s->context);
     }
     else if (s->format(s->context, MM_MOVIE_CLIP_ACTOR, &document))
@@ -3438,11 +3438,14 @@ static void clipboard_paste(const MMMovieClipboardServices *s)
     {
         /* A format request can import the document from the native clipboard. */
         scene = s->scene(s->context);
+        pasted = 0;
         if (scene)
-            s->paste_text(scene, document);
+            pasted = s->with_text_paste(s->context, scene, document, mm_text_box_clipboard_paste);
         else
             s->diagnostic(s->context, MM_MOVIE_CLIP_NO_SCENE);
         s->release(document);
+        if (pasted < 0)
+            return;
     }
     else
         s->diagnostic(s->context, MM_MOVIE_CLIP_UNSUPPORTED);

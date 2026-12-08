@@ -5,7 +5,7 @@
 #include "mm/text.h"
 #include "scene_member_fixture.h"
 
-enum { BOX_TEST_READ_HEADER = -2, BOX_TEST_MATERIALIZE = -3 };
+enum { BOX_TEST_READ_HEADER = -2, BOX_TEST_MATERIALIZE = -3, BOX_TEST_ADMIT_REFUSED = -4 };
 typedef struct BoxInput
 {
     BoxTestHost *host;
@@ -136,6 +136,8 @@ typedef struct ViewClipboardTest
     int actor_refs, document_refs;
     int actor, route, text_selected, box_selected, can_paste_text, error;
     int has_caption, hide_at, hide_status, missing_caption;
+    int has_box, paste_at, paste_error, paste_refused;
+    BoxTestHost paste;
 } ViewClipboardTest;
 
 static int clipboard_call(void *context, MMTextBoxClipboardOperation operation, MMTextBoxClipboardRequest *q)
@@ -160,6 +162,12 @@ static int clipboard_call(void *context, MMTextBoxClipboardOperation operation, 
     case MM_BOX_CLIP_PUBLISH:
         ++t->document_refs;
         break;
+    case MM_BOX_CLIP_GET_BOX:
+        if (!t->has_box)
+            return 0;
+        q->object = &t->document_refs;
+        ++t->document_refs;
+        break;
     case MM_BOX_CLIP_GET_ACTOR:
         if (!t->actor)
             return 0;
@@ -176,7 +184,7 @@ static int clipboard_call(void *context, MMTextBoxClipboardOperation operation, 
     case MM_BOX_CLIP_EMPTY: return !t->can_paste_text;
     case MM_BOX_CLIP_CAN_PASTE_TEXT: return t->can_paste_text;
     case MM_BOX_CLIP_HAS_ACTOR: return t->actor;
-    case MM_BOX_CLIP_HAS_BOX: return 0;
+    case MM_BOX_CLIP_HAS_BOX: return t->has_box;
     case MM_BOX_CLIP_DIAGNOSTIC:
         t->error = q->action;
         break;
@@ -213,6 +221,37 @@ static int with_clipboard_movie(void *context, MMMovieContentApply apply)
     return apply(&movie);
 }
 
+static int with_view_paste(void *context, void *document, MMTextBoxPasteApply apply)
+{
+    ViewClipboardTest *test = context;
+    MMTextBoxEditServices edit = box_setup(&test->paste);
+    if (document != &test->document_refs || test->document_refs != 1)
+        return -75;
+    test->paste_at = test->count;
+    test->paste.failAt = test->paste_error;
+    if (test->paste_refused)
+        test->paste.falseOp = MM_BOX_ADD;
+    return apply(&test->paste.objects[3].clipboard, &edit);
+}
+
+static void *refuse_paste_undo(void *context, int text)
+{
+    if (text)
+        box_step(context, BOX_TEST_ADMIT_REFUSED);
+    return NULL;
+}
+
+static int with_refusing_paste_scene(void *context, void *caption, MMTextBoxSceneApply apply, void *data)
+{
+    BoxTestHost *host = context;
+    MMSceneContentServices scene = {0};
+    if (caption != &host->objects[1] || host->objects[1].runtime.scene)
+        return -74;
+    scene.context = host;
+    scene.new_undo = refuse_paste_undo;
+    return apply(caption, &scene, data);
+}
+
 static void clipboard_init(ViewClipboardTest *t)
 {
     memset(t, 0, sizeof(*t));
@@ -230,6 +269,7 @@ static int clipboard_view(void)
     s.context = &t;
     s.call = clipboard_call;
     s.with_movie = with_clipboard_movie;
+    s.with_paste = with_view_paste;
 
     clipboard_init(&t);
     t.fail = MM_BOX_CLIP_CREATE;
@@ -264,6 +304,30 @@ static int clipboard_view(void)
     t.text_selected = 1;
     CHECK(mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 1, &s) == 1);
     CHECK(t.count == 3 && t.calls[1] == MM_BOX_CLIP_CUE && t.calls[2] == MM_BOX_CLIP_EDIT_TEXT && !t.hide_at);
+
+    clipboard_init(&t);
+    t.has_box = 1;
+    CHECK(mm_text_box_clipboard_click(MM_BOX_CLIP_PASTE, 0, &s) == 1);
+    CHECK(t.paste_at == 1 && t.count == 3 && t.calls[0] == MM_BOX_CLIP_GET_BOX);
+    CHECK(t.calls[1] == MM_BOX_CLIP_RELEASE && t.calls[2] == MM_BOX_CLIP_CUE && !t.document_refs);
+    CHECK(t.paste.objects[1].state.left == MM_BOX_DEFAULT_LEFT && !t.paste.objects[1].refs);
+
+    clipboard_init(&t);
+    t.has_box = t.paste_refused = 1;
+    CHECK(!mm_text_box_clipboard_click(MM_BOX_CLIP_PASTE, 0, &s));
+    CHECK(t.paste_at == 1 && t.count == 3 && t.calls[1] == MM_BOX_CLIP_RELEASE && t.calls[2] == MM_BOX_CLIP_CUE);
+    CHECK(!t.document_refs && !t.paste.objects[1].refs);
+
+    clipboard_init(&t);
+    t.has_box = t.paste_error = 1;
+    CHECK(mm_text_box_clipboard_click(MM_BOX_CLIP_PASTE, 0, &s) == -73);
+    CHECK(t.paste_at == 1 && t.count == 2 && t.calls[1] == MM_BOX_CLIP_RELEASE && !t.document_refs);
+
+    clipboard_init(&t);
+    t.has_box = 1;
+    CHECK(mm_text_box_clipboard_click(MM_BOX_CLIP_PASTE, 1, &s) == 1);
+    CHECK(t.count == 3 && t.calls[2] == MM_BOX_CLIP_DIAGNOSTIC && t.error == MM_BOX_CLIP_UNSUPPORTED);
+    CHECK(!t.paste_at && !t.document_refs);
 
     clipboard_init(&t);
     t.actor = t.route = 1;
@@ -487,6 +551,7 @@ static int with_tool_clipboard(void *context, MMTextBoxClipboardDispatch dispatc
     services.context = &test->clipboard;
     services.call = clipboard_call;
     services.with_movie = with_clipboard_movie;
+    services.with_paste = with_view_paste;
     return dispatch(action, inline_text, &services);
 }
 
@@ -779,6 +844,11 @@ int main(void)
         CHECK(h.events[h.calls - 2].op == MM_BOX_CLEAR_UNDO);
         CHECK(!h.objects[1].refs);
     }
+    p = box_setup(&h);
+    p.with_scene = with_refusing_paste_scene;
+    CHECK(!invoke(14, &h, &p));
+    CHECK(h.events[h.calls - 3].op == BOX_TEST_ADMIT_REFUSED);
+    CHECK(h.events[h.calls - 2].op == MM_BOX_CLEAR_UNDO && !h.objects[1].refs);
     p = box_setup(&h);
     h.objects[3].clipboard.bounds.left = (-2147483647L - 1);
     h.objects[3].clipboard.bounds.right = 2147483647L;

@@ -38741,3 +38741,44 @@ existing differences from retail in all 18 frames. Marcus retained
 four differences in the first-frame Cut movie and seven in the later
 Cut movie. The focused suites were `20261208T043359Z-7f79fe95` and
 `20261208T043426Z-7ddd0e39`.
+
+## C89 whole-caption clipboard Paste (8 December 2026)
+
+The movie view and caption view both pass whole-caption Paste to the
+shared C89 caption edit. The host lends the clipboard payload and the
+destination scene. C89 restores the formatted text and the caption's
+clamped bounds, adds it through the scene's membership undo, selects it,
+and starts placement. Both entry points release the clipboard document
+before returning an edit error.
+
+The C fixtures covered both movie-view format checks, caption-view
+dispatch, a scene refusing membership undo, and error cleanup. Four SDL
+Studio probes reproduced the previous state captures and `.3MM` files
+byte for byte. They covered a styled caption pasted into a second scene
+with another caption selected, oversized placement, Cut followed by
+Paste, and inline clipboard edits. The cross-scene probe also checked
+undo, redo, and reopen. Two repeats using keyboard Copy produced the same
+cross-scene movie and recorded state as the pointer Copy probe.
+
+The 22 focused x64 checks, both sets of 12 x86 checks, and 30 C89 syntax
+checks passed. The changed C sources and fixtures compiled in strict C89
+mode for Windows x86, Windows x64, and Linux x64. Marcus rebuilt and
+relaunched. Local evidence is in `tmp/c89-caption-paste`.
+
+The x64 movie save/load check passed. Its movie-content and caption traces
+and the five native scene traces matched the previous build byte for byte.
+Six VMM samples reproduced their authored scene ranges and first-frame
+images.
+
+Suite `20261208T044302Z-c6e46fda` completed all 48 runs. Compared with
+`20261208T042646Z-ab254b0e`, SDL Studio and Marcus reproduced all 251 seek
+images per host. Marcus reproduced eight frame and presentation sequences
+and both audible PCM captures after trimming edge silence. All 144 retail
+verdicts matched, retaining 45 different and 40 inconclusive component
+comparisons.
+
+Both hosts reproduced the previous build's seek images for all 30 authored
+frames in the two saved Paste movies. Both hosts matched the retail seek
+images on all 12 oversized-caption frames. Each retained 13 frame image
+differences from retail in the 18-frame cross-scene movie. The focused
+suites were `20261208T044924Z-2cf5e30c` and `20261208T044954Z-d84d5257`.

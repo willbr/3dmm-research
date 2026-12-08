@@ -1077,7 +1077,7 @@ struct TextBoxGobject::ClipboardHost
     {
     }
 
-    MMTextBoxClipboardServices Services() { return {this, Call, WithMovie}; }
+    MMTextBoxClipboardServices Services() { return {this, Call, WithMovie, WithPaste}; }
 
     int Check(int result)
     {
@@ -1092,6 +1092,21 @@ struct TextBoxGobject::ClipboardHost
         try
         {
             return host.movie->_WithCaptionContent(apply);
+        }
+        catch (...)
+        {
+            host.exception = std::current_exception();
+            return -1;
+        }
+    }
+    static int WithPaste(void *context, void *document, MMTextBoxPasteApply apply)
+    {
+        auto &host = *static_cast<ClipboardHost *>(context);
+        try
+        {
+            auto scene = host.box->Pscen();
+            auto caption = static_cast<PTextBoxClipboard>(static_cast<PDocumentBase>(document));
+            return scene ? caption->_WithPaste(scene, apply) : 0;
         }
         catch (...)
         {
@@ -1151,12 +1166,6 @@ struct TextBoxGobject::ClipboardHost
                 q.object = static_cast<PDocumentBase>(TextBoxClipboard::PtclpNew(host.box));
                 return q.object != nullptr;
             case MM_BOX_CLIP_PUBLISH: vpclip->Set(static_cast<PDocumentBase>(q.object)); break;
-            case MM_BOX_CLIP_PASTE_BOX:
-            {
-                auto scene = host.box->Pscen();
-                auto document = static_cast<PTextBoxClipboard>(static_cast<PDocumentBase>(q.object));
-                return scene && document->FPaste(scene);
-            }
             case MM_BOX_CLIP_EDIT_TEXT:
             {
                 Command cmd = {};
@@ -2574,24 +2583,12 @@ PTextBoxClipboard TextBoxClipboard::PtclpNew(PTBOX ptbox)
     return result;
 }
 
-/***************************************************************************
- *
- * Pastes the text box associated with this clipboard object to the
- * current frame.
- *
- * Parameters:
- *	pscen - The scene to paste into.
- *
- * Returns:
- *  fTrue if successful, else fFalse.
- *
- **************************************************************************/
-bool TextBoxClipboard::FPaste(PScene pscen)
+int TextBoxClipboard::_WithPaste(PScene scene, MMTextBoxPasteApply apply)
 {
-    AssertThis(0); AssertPo(pscen, 0);
-    TextBoxEditHost host; host.scene = pscen;
+    AssertThis(0); AssertPo(scene, 0);
+    TextBoxEditHost host; host.scene = scene;
     auto services = host.Services();
-    return host.Check(mm_text_box_clipboard_paste(&_clipboard, &services)) > 0;
+    return host.Check(apply(&_clipboard, &services));
 }
 
 #ifdef DEBUG

@@ -4251,7 +4251,13 @@ movie edit to hide the selected caption. The caption edit uses the C89
 scene's removal with undo at the first frame and records the lifetime edit
 at later frames. Cut publishes the clipboard only after the edit succeeds.
 
-Next, bind caption clipboard Paste to the shared C89 scene edit services.
+Whole-caption Paste now uses the same C89 transaction from the movie view
+and from a caption view. The native binding lends the clipboard payload
+and destination scene. C89 adds the restored caption with scene membership
+undo, then selects it and starts placement. Both callers release the
+clipboard document when the edit returns an error.
+
+Next, bind caption clipboard creation to the shared C89 caption edit services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

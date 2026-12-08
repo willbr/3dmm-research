@@ -174,11 +174,7 @@ class MovieView : public MovieView_PAR
     struct PressHost;
     struct DragHost;
     struct MouseUpHost;
-    struct ClipboardHost
-    {
-        MovieView *view;
-        PCommand command;
-    };
+    struct ClipboardHost;
     static MMMovieClipboardServices _ClipboardServices(ClipboardHost *host);
     void _ClipboardClick(int tool, bool hitActor);
 

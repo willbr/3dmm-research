@@ -114,6 +114,7 @@ typedef struct MMTextBoxEditServices
     int (*with_runtime)(void *, void *text, MMTextBoxRuntimeApply, void *);
     /* Borrow the current scene's selection services for a synchronous operation. */
     int (*with_selection)(void *, void *text, MMTextBoxSelectionApply);
+    /* Lend the caption's scene or its destination while the caption is detached. */
     int (*with_scene)(void *, void *text, MMTextBoxSceneApply, void *);
 } MMTextBoxEditServices;
 typedef int (*MMTextBoxEditApply)(void *caption, const MMTextBoxEditServices *, void *);
@@ -173,6 +174,7 @@ int mm_text_box_wrap_undo(void *record, const MMTextBoxEditServices *);
 int mm_text_box_clipboard_create(void *text, const MMTextBoxEditServices *);
 void mm_text_box_clipboard_dispose(MMTextBoxClipboard *);
 int mm_text_box_clipboard_paste(const MMTextBoxClipboard *, const MMTextBoxEditServices *);
+typedef int (*MMTextBoxPasteApply)(const MMTextBoxClipboard *, const MMTextBoxEditServices *);
 /* Capture into an empty revision. Failure leaves it untouched. Rebuild returns
  * a detached owner. Its scene supplies frame state on insertion. */
 int mm_text_box_revision_capture(void *text, MMTextBoxRevision *, const MMTextBoxEditServices *);
@@ -205,7 +207,6 @@ typedef enum MMTextBoxClipboardOperation
     MM_BOX_CLIP_RELEASE,
     MM_BOX_CLIP_CREATE,
     MM_BOX_CLIP_PUBLISH,
-    MM_BOX_CLIP_PASTE_BOX,
     MM_BOX_CLIP_EDIT_TEXT,
     MM_BOX_CLIP_COLLAPSE,
     MM_BOX_CLIP_CUE,
@@ -225,6 +226,8 @@ typedef struct MMTextBoxClipboardServices
     int (*call)(void *, MMTextBoxClipboardOperation, MMTextBoxClipboardRequest *);
     /* Borrow the current movie and scene after capturing a whole-caption cut. */
     int (*with_movie)(void *, MMMovieContentApply);
+    /* Lend the clipboard document and destination edit services synchronously. */
+    int (*with_paste)(void *, void *document, MMTextBoxPasteApply);
 } MMTextBoxClipboardServices;
 
 typedef int (*MMTextBoxClipboardDispatch)(int action, int inline_text, const MMTextBoxClipboardServices *);

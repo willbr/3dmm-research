@@ -468,6 +468,12 @@ static int restore_caption(void *text, const MMTextBoxClipboard *clipboard, cons
     TRY(CALL(MM_BOX_SET_BACKGROUND));
     return mm_text_box_set_type_for_edit(text, clipboard->story, p);
 }
+static int add_pasted_caption(void *caption, const MMSceneContentServices *scene, void *context)
+{
+    (void)context;
+    return mm_scene_text_add_undo(caption, scene);
+}
+
 int mm_text_box_clipboard_paste(const MMTextBoxClipboard *clipboard, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
@@ -497,7 +503,8 @@ int mm_text_box_clipboard_paste(const MMTextBoxClipboard *clipboard, const MMTex
     q.object = text;
     q.bounds = bounds;
     result = mm_text_box_set_bounds_for_edit(text, &bounds, p);
-    if (result > 0) result = CALL(MM_BOX_ADD);
+    if (result > 0)
+        result = p->with_scene ? p->with_scene(p->context, text, add_pasted_caption, NULL) : CALL(MM_BOX_ADD);
     if (result > 0) result = mm_text_box_select_for_edit(text, p);
     if (result > 0)
         result = p->with_runtime ? p->with_runtime(p->context, text, mm_text_box_apply_attach_mouse, NULL)
@@ -575,7 +582,7 @@ void mm_text_box_revision_dispose(MMTextBoxRevision *revision)
 static int edit_clipboard(int action, int inline_text, const MMTextBoxClipboardServices *s)
 {
     MMTextBoxClipboardRequest q;
-    int result;
+    int result, released;
 
     q.object = NULL;
     q.action = action;
@@ -635,9 +642,10 @@ static int edit_clipboard(int action, int inline_text, const MMTextBoxClipboardS
             q.action = MM_BOX_CLIP_NOTHING;
             return CLIP(MM_BOX_CLIP_DIAGNOSTIC);
         }
-        result = CLIP(MM_BOX_CLIP_PASTE_BOX);
+        result = s->with_paste(s->context, q.object, mm_text_box_clipboard_paste);
+        released = CLIP(MM_BOX_CLIP_RELEASE);
         TRY(result);
-        TRY(CLIP(MM_BOX_CLIP_RELEASE));
+        TRY(released);
         TRY(CLIP(MM_BOX_CLIP_CUE));
         return result;
 

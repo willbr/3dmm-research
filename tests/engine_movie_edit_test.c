@@ -1692,6 +1692,7 @@ typedef struct ClipboardTest
     MMMovieClipboardServices services;
     StageOwnerFixture stage;
     int has_scene, text_mode, route_only, formats, refs, paste_refs, text_success;
+    int late_text, text_reads;
     int pasted, enabled_text, tool, text_queued, generic, diagnosis, cues;
     int sounds, dirty, invalidated;
 } ClipboardTest;
@@ -1723,6 +1724,8 @@ static int clip_format(void *p, int kind, void **document)
         return 0;
     if (document)
     {
+        if (kind == MM_MOVIE_CLIP_TEXT_BOX && ++t->text_reads == 1 && t->late_text)
+            return 0;
         *document = p;
         ++t->refs;
     }
@@ -1742,11 +1745,13 @@ static void clip_paste_actor(void *p, void *document)
     t->paste_refs = t->refs;
     ((ClipboardTest *)p)->pasted = 1 << MM_MOVIE_CLIP_ACTOR;
 }
-static int clip_paste_text(void *p, void *document)
+static int clip_with_text_paste(void *context, void *scene, void *document, MMTextBoxPasteApply apply)
 {
-    ClipboardTest *t = document;
+    ClipboardTest *t = context;
+    if (scene != t || document != t || apply != mm_text_box_clipboard_paste)
+        return -82;
     t->paste_refs = t->refs;
-    ((ClipboardTest *)p)->pasted = 1 << MM_MOVIE_CLIP_TEXT_BOX;
+    t->pasted = 1 << MM_MOVIE_CLIP_TEXT_BOX;
     return t->text_success;
 }
 static void clip_enable_text(void *p)
@@ -1823,7 +1828,7 @@ static void clip_init(ClipboardTest *t)
     s->dirty = clip_dirty;
     s->invalidate = clip_invalidate;
     s->paste_actor = clip_paste_actor;
-    s->paste_text = clip_paste_text;
+    s->with_text_paste = clip_with_text_paste;
     s->enable_text = clip_enable_text;
     s->cue = clip_cue;
     s->set_tool = clip_set_tool;
@@ -1876,6 +1881,27 @@ static int clipboard(void)
     t.text_success = 1;
     mm_movie_clipboard_command(MM_MOVIE_CLIP_PASTE, &t.services);
     CHECK(t.enabled_text == 1 && t.cues == 4 && !t.refs);
+
+    clip_init(&t);
+    t.formats = text_box;
+    t.late_text = 1;
+    t.text_success = 1;
+    mm_movie_clipboard_command(MM_MOVIE_CLIP_PASTE, &t.services);
+    CHECK(t.text_reads == 2 && t.pasted == text_box && t.paste_refs == 1 && !t.refs);
+    CHECK(!t.enabled_text && t.cues == 1);
+
+    clip_init(&t);
+    t.formats = text_box;
+    t.text_success = -73;
+    mm_movie_clipboard_command(MM_MOVIE_CLIP_PASTE, &t.services);
+    CHECK(t.pasted == text_box && t.paste_refs == 1 && !t.refs && !t.enabled_text && !t.cues);
+
+    clip_init(&t);
+    t.formats = text_box;
+    t.late_text = 1;
+    t.text_success = -73;
+    mm_movie_clipboard_command(MM_MOVIE_CLIP_PASTE, &t.services);
+    CHECK(t.text_reads == 2 && t.pasted == text_box && t.paste_refs == 1 && !t.refs && !t.cues);
 
     clip_init(&t);
     CHECK(stage_fixture_init(&t.stage, 1));

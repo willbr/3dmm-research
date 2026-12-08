@@ -4348,6 +4348,13 @@ static int MovieClipboardCommand(long cid)
     }
 }
 
+struct MovieView::ClipboardHost : DocumentStorageHost
+{
+    PMovieView view;
+    PCommand command;
+    ClipboardHost(PMovieView view, PCommand command) : DocumentStorageHost(nullptr), view(view), command(command) {}
+};
+
 MMMovieClipboardServices MovieView::_ClipboardServices(ClipboardHost *host)
 {
     MMMovieClipboardServices s = {};
@@ -4385,9 +4392,11 @@ MMMovieClipboardServices MovieView::_ClipboardServices(ClipboardHost *host)
         auto actor = static_cast<PActorClipboard>(static_cast<PDocumentBase>(document));
         actor->FPaste(static_cast<ClipboardHost *>(p)->view->Pmvie());
     };
-    s.paste_text = [](void *scene, void *document) -> int {
-        auto text = static_cast<PTextBoxClipboard>(static_cast<PDocumentBase>(document));
-        return text->FPaste(static_cast<PScene>(scene));
+    s.with_text_paste = [](void *context, void *scene, void *document, MMTextBoxPasteApply apply) -> int {
+        return static_cast<ClipboardHost *>(context)->Guard([&] {
+            auto text = static_cast<PTextBoxClipboard>(static_cast<PDocumentBase>(document));
+            return text->_WithPaste(static_cast<PScene>(scene), apply);
+        });
     };
     s.enable_text = [](void *p) { static_cast<ClipboardHost *>(p)->view->Pmvie()->Pmcc()->EnableTboxTools(); };
     s.cue = [](void *p, int tool) {
@@ -4429,6 +4438,7 @@ bool MovieView::FCmdClip(PCommand pcmd)
     ClipboardHost host = {this, pcmd};
     auto services = _ClipboardServices(&host);
     mm_movie_clipboard_command(MovieClipboardCommand(pcmd->cid), &services);
+    host.Rethrow();
     return fTrue;
 }
 
@@ -4437,6 +4447,7 @@ void MovieView::_ClipboardClick(int tool, bool hitActor)
     ClipboardHost host = {this, pvNil};
     auto services = _ClipboardServices(&host);
     mm_movie_clipboard_click(tool, hitActor, &services);
+    host.Rethrow();
 }
 
 /***************************************************************************

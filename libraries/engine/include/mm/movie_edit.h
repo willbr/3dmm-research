@@ -14,6 +14,7 @@
 #include "scene_control.h"
 #include "scene_edit.h"
 #include "scene_selection.h"
+#include "text_box_edit.h"
 #include "text_box_runtime.h"
 #include "text_format.h"
 #ifdef __cplusplus
@@ -1057,7 +1058,7 @@ extern "C"
         int (*delete_actor)(void *actor, int through_scene_end);
         void (*dirty)(void *scene), (*invalidate)(void *);
         void (*paste_actor)(void *, void *document);
-        int (*paste_text)(void *scene, void *document);
+        int (*with_text_paste)(void *, void *scene, void *document, MMTextBoxPasteApply);
         void (*enable_text)(void *);
         void (*cue)(void *, int tool), (*set_tool)(void *, int tool);
         void (*queue_text)(void *, void *text), (*queue_generic)(void *, int command);
