@@ -80,10 +80,6 @@ static int keep(void *context)
     return 1;
 }
 
-static const MMVmmEntry dependencies[] = {
-    {"Stage", 5, 1, {0, 0}}, {"Stock", 5, 0, {0, 0}},
-    {"sTAGE", 5, 1, {0, 0}}, {"Other", 5, 1, {0, 0}}
-};
 static const Fixture initial = {
     {{"Stage", "First"}, {"Other", "Old"}},
     {{"stage", "FIRST"}, {NULL, NULL}, {"STAGE", "Second"}, {NULL, NULL}},
@@ -173,15 +169,84 @@ static void test_retained(void)
     assert(first_released == 1 && second_released == 1);
 }
 
+typedef struct BundleFixture
+{
+    size_t reads, retained, fail;
+    int released[3];
+} BundleFixture;
+
+static const unsigned char bundle_bytes[] =
+    "v3dmm\1\4\0\0\0"
+    "\1\0\0\0\5\0Stage"
+    "\0\0\0\0\5\0Stock"
+    "\1\0\0\0\5\0sTAGE"
+    "\1\0\0\0\5\0Other"
+    "\xf0\x0b" "1\xfe\xeb"
+    "\xf0\x0b" "2\xfe\xeb"
+    "\xf0\x0b" "3\xfe\xeb"
+    "CHN2";
+
+static int read_bundle(void *context, MMWide offset, void *bytes, size_t count)
+{
+    BundleFixture *f = context;
+    assert(!offset.high && offset.low <= sizeof(bundle_bytes) - 1 &&
+           count <= sizeof(bundle_bytes) - 1 - offset.low);
+    ++f->reads;
+    memcpy(bytes, bundle_bytes + offset.low, count);
+    return 1;
+}
+
+static MMVmmResult retain_bundle_range(void *context, MMWide offset, MMWide length, void **archive)
+{
+    BundleFixture *f = context;
+    const size_t slot = f->retained++;
+    assert(f->reads == 17 && slot < 3);
+    assert(!offset.high && offset.low == 56 + 5 * slot && !length.high && length.low == 1);
+    if (slot == f->fail)
+        return MM_VMM_READ_FAILED;
+    *archive = &f->released[slot];
+    return MM_VMM_OK;
+}
+
+static void test_bundle_open(const MMVmmReader *reader, const MMVmmInputArchives *archives)
+{
+    BundleFixture *f = archives->context;
+    MMVmmReader truncated = *reader;
+    MMVmmRetainedBundle result = {0};
+    truncated.length.low -= 1;
+    result.movie_length.low = 77;
+    assert(mm_vmm_read_dependencies(&truncated, 4, 1, archives, &result) == MM_VMM_SHORT_READ);
+    assert(!result.dependencies && result.movie_length.low == 77 && !f->retained);
+    f->reads = 0;
+    f->fail = 1;
+    assert(mm_vmm_read_dependencies(reader, 4, 1, archives, &result) == MM_VMM_READ_FAILED);
+    assert(!result.dependencies && result.movie_length.low == 77 && f->retained == 2 &&
+           f->released[0] == 1 && f->released[1] == 0 && f->released[2] == 0);
+}
+
 int main(void)
 {
     Fixture f;
+    BundleFixture input = {0};
+    MMVmmReader reader = {NULL, {sizeof(bundle_bytes) - 1, 0}, read_bundle};
+    MMVmmInputArchives archives = {NULL, retain_bundle_range, release_range};
+    MMVmmRetainedBundle bundle = {0};
     size_t failed;
     MMVmmDependencyServices io = {NULL, library_available, external, open_catalog, installed,
         embedded, select_package, kept_name, keep};
+    reader.context = archives.context = &input;
+    test_bundle_open(&reader, &archives);
+    memset(&input, 0, sizeof(input));
+    input.fail = 3;
+    assert(mm_vmm_read_dependencies(&reader, 4, 0, &archives, &bundle) == MM_VMM_OK);
+    assert(mm_vmm_dependency_list_count(bundle.dependencies) == 4 && input.retained == 3 &&
+           bundle.movie_offset.low == 69 && bundle.movie_length.low == 4 &&
+           !bundle.movie_offset.high && !bundle.movie_length.high);
+    assert(!strcmp(mm_vmm_dependency_list_at(bundle.dependencies, 2)->name, "sTAGE") &&
+           !mm_vmm_dependency_list_at(bundle.dependencies, 1)->archive);
     io.context = &f;
     f = initial;
-    assert(mm_vmm_resolve_dependencies(dependencies, 4, MM_VMM_PRIVATE_CONTENT, &io, &failed) == MM_VMM_DEPENDENCIES_OK);
+    assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_PRIVATE_CONTENT, &io, &failed) == MM_VMM_DEPENDENCIES_OK);
     assert(failed == 4 && f.checked == 1 && f.externals == 1 && f.inspected == 2);
     assert(f.kept_count == 3 && f.selections[0] == 0 && f.selections[1] == MM_VMM_NO_CATALOG_ENTRY && f.selections[2] == 1);
     assert(!strcmp(f.kept[0], "Stage") && !strcmp(f.kept[1], "STAGE") && !strcmp(f.kept[2], "Other"));
@@ -189,22 +254,24 @@ int main(void)
     f = initial;
     f.writable = 1;
     f.available = 0;
-    assert(mm_vmm_resolve_dependencies(dependencies, 4, MM_VMM_WRITABLE_CATALOG, &io, &failed) == MM_VMM_LIBRARY_MISSING);
+    assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_WRITABLE_CATALOG, &io, &failed) == MM_VMM_LIBRARY_MISSING);
     assert(failed == 1 && !f.opened && !f.selected && !f.inspected && !f.externals);
 
     f = initial;
     f.writable = 1;
     f.catalog[0] = f.catalog[1];
     f.catalog_count = 1;
-    assert(mm_vmm_resolve_dependencies(dependencies, 4, MM_VMM_WRITABLE_CATALOG, &io, &failed) == MM_VMM_DEPENDENCIES_OK);
+    assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_WRITABLE_CATALOG, &io, &failed) == MM_VMM_DEPENDENCIES_OK);
     assert(f.inspected == 1 && f.checked == 1 && f.externals == 1 && f.selected == 3);
     assert(f.kept_count == 2 && f.selections[0] == MM_VMM_NO_CATALOG_ENTRY && f.selections[1] == 1 && f.selections[2] == 0);
     assert(!strcmp(f.kept[0], "stage") && !strcmp(f.kept[1], "Other"));
 
     f = initial;
     f.embedded[2].name = "Wrong package";
-    assert(mm_vmm_resolve_dependencies(dependencies, 4, MM_VMM_PRIVATE_CONTENT, &io, &failed) == MM_VMM_PACKAGE_NAME_MISMATCH);
+    assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_PRIVATE_CONTENT, &io, &failed) == MM_VMM_PACKAGE_NAME_MISMATCH);
     assert(failed == 2 && f.selected == 1 && f.inspected == 2);
+    mm_vmm_dependency_list_close(bundle.dependencies);
+    assert(input.released[0] == 1 && input.released[1] == 1 && input.released[2] == 1);
     test_save();
     test_retained();
     puts("VMM dependency resolution, retained ranges, save order and generated storyboard replacement passed.");

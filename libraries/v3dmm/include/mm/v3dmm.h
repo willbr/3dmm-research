@@ -38,8 +38,11 @@ Range DependencyArchive(const MMVmmRetainedDependency &);
 
 struct Bundle
 {
-    std::vector<Dependency> dependencies;
+    DependencyList dependencies;
     Range movie;
+
+    std::size_t DependencyCount() const;
+    Dependency DependencyAt(std::size_t slot) const;
 };
 struct Member
 {

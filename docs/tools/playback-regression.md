@@ -40568,3 +40568,41 @@ presentation and sound event sequences matched. All 144 retail verdicts
 matched the preceding suite, including 45 differences and 40
 inconclusive comparisons. Evidence is in
 `tmp/c89-shared-vmm-publication`.
+
+## C89 VMM opening and package resolution (8 December 2026)
+
+C89 validates the complete directory, transfers its counted names into
+the retained dependency list, and pins the embedded ranges from the
+opened stream. Studio and Marcus resolve packages from the list.
+Marcus keeps the same list for Save Copy.
+
+The C fixture checked that a truncated bundle retains no archives, a
+failed retain releases previously acquired handles, and a valid bundle
+preserves authored names and order. It passed under AddressSanitizer on
+Windows x86 and x64. The VMM format test reopened a bundle after replacing
+its source path, round-tripped the retained input byte for byte, and
+exercised embedded offsets above 4 GiB.
+
+Studio passed all nine VMM authoring and reopen checks, with all six
+VMM outputs byte-identical to the previous run. Marcus reproduced a
+VMM with repeated embedded dependencies on both Windows architectures.
+The storyboard fixture now publishes its repeated-dependency input
+atomically so it passes on successive runs in the same directory.
+The three storyboard exports matched four scene ranges, seven authored
+images and their camera slots on both architectures. Two ordinary VMMs,
+the clipboard and caption drafts, and eight sound-edit saves matched
+the previous build byte for byte. Three sound-edit VMMs and six other
+VMMs also reproduced their sampled playback.
+
+All 19 focused x64 checks, 11 x86 checks and 31 C89 syntax checks passed.
+The changed C sources compiled under strict C89 for Windows x86,
+Windows x64 and Linux x64. Studio and Marcus rebuilt, and Marcus was
+relaunched.
+
+Suite `20261208T134207Z-d0895ed3` completed 48 runs, with 32 fresh SDL
+Studio and Marcus captures and 16 retained retail captures. It matched
+251 seek images per player, eight Marcus frame and presentation
+sequences, and two audible PCM captures. All eight SDL frame,
+presentation and sound event sequences matched. All 144 retail verdicts
+matched the preceding suite, including 45 differences and 40
+inconclusive comparisons. Evidence is in `tmp/c89-shared-vmm-open`.

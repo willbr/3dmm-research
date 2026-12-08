@@ -12,8 +12,8 @@ namespace V = MM::V3dmm;
 
 struct MoviePackageProvider
 {
-    const V::Bundle &bundle;
-    const std::function<bool(const std::string &)> &libraryAvailable;
+    const MMVmmDependencyList &dependencies;
+    const std::function<bool(const char *)> &libraryAvailable;
     const std::function<Store *()> &openCatalog;
     const PrivatePackage &materialize;
     Store *catalog = nullptr;
@@ -21,6 +21,11 @@ struct MoviePackageProvider
     Installation pending;
     MoviePackages result;
     std::exception_ptr error;
+
+    const MMVmmRetainedDependency &Row(std::size_t slot) const
+    {
+        return *mm_vmm_dependency_list_at(&dependencies, slot);
+    }
 
     template<class Action> int Call(Action action) noexcept
     {
@@ -31,13 +36,14 @@ struct MoviePackageProvider
     static int Library(void *context, std::size_t i)
     {
         auto &self = *static_cast<MoviePackageProvider *>(context);
-        return self.Call([&] { return self.libraryAvailable(self.bundle.dependencies[i].name); });
+        return self.Call([&] { return self.libraryAvailable(self.Row(i).name); });
     }
     static int External(void *context, std::size_t i)
     {
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
-            self.result.libraries.push_back(self.bundle.dependencies[i].name);
+            const auto &row = self.Row(i);
+            self.result.libraries.emplace_back(row.name, row.name_length);
             return 1;
         });
     }
@@ -62,7 +68,7 @@ struct MoviePackageProvider
     {
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
-            self.metadata = V::ReadPackage(self.bundle.dependencies[i].archive);
+            self.metadata = V::ReadPackage(V::DependencyArchive(self.Row(i)));
             *identity = {self.metadata.name.c_str(), self.metadata.shortName.c_str()};
             return 1;
         });
@@ -71,13 +77,14 @@ struct MoviePackageProvider
     {
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
-            const auto &dependency = self.bundle.dependencies[i];
             if (slot != MM_VMM_NO_CATALOG_ENTRY)
                 self.pending = self.catalog->Resolve(self.catalog->Entries()[slot].hash);
-            else if (self.materialize)
-                self.pending = self.materialize(dependency, i, self.metadata);
             else
-                self.pending = self.catalog->Install(dependency.archive);
+            {
+                const auto archive = V::DependencyArchive(self.Row(i));
+                self.pending = self.materialize ? self.materialize(archive, i, self.metadata)
+                                                : self.catalog->Install(archive);
+            }
             *name = self.pending.name.c_str();
             return 1;
         });
@@ -149,26 +156,22 @@ V::DependencyList ActiveMovieDependencies(const std::vector<std::string> &librar
     return output;
 }
 
-MoviePackages ResolveMoviePackages(const V::Bundle &bundle,
-                                  const std::function<bool(const std::string &)> &libraryAvailable,
+MoviePackages ResolveMoviePackages(const MMVmmDependencyList &dependencies,
+                                  const std::function<bool(const char *)> &libraryAvailable,
                                   const std::function<Store *()> &openCatalog, const PrivatePackage &materialize)
 {
-    MoviePackageProvider provider{bundle, libraryAvailable, openCatalog, materialize, nullptr, {}, {}, {}, {}};
+    MoviePackageProvider provider{dependencies, libraryAvailable, openCatalog, materialize, nullptr, {}, {}, {}, {}};
     const MMVmmDependencyServices services = {&provider, MoviePackageProvider::Library, MoviePackageProvider::External,
         MoviePackageProvider::Open, MoviePackageProvider::Installed, MoviePackageProvider::Embedded,
         MoviePackageProvider::Select, MoviePackageProvider::KeptName, MoviePackageProvider::Keep};
-    std::vector<MMVmmEntry> entries;
-    entries.reserve(bundle.dependencies.size());
-    for (const auto &dependency : bundle.dependencies)
-        entries.push_back({dependency.name.c_str(), dependency.name.size(),
-                           static_cast<MMU32>(dependency.archive.length), {}});
     const auto mode = materialize ? MM_VMM_PRIVATE_CONTENT : MM_VMM_WRITABLE_CATALOG;
     std::size_t failed;
-    const auto status = mm_vmm_resolve_dependencies(entries.data(), entries.size(), mode, &services, &failed);
+    const auto status = mm_vmm_resolve_dependencies(&dependencies, mode, &services, &failed);
     if (provider.error) std::rethrow_exception(provider.error);
     if (status == MM_VMM_LIBRARY_MISSING)
     {
-        const auto &name = bundle.dependencies[failed].name;
+        const auto &row = provider.Row(failed);
+        const std::string name(row.name, row.name_length);
         if (materialize) throw std::runtime_error("This VMM requires an unavailable or disabled library: " + name);
         throw std::runtime_error("This VMM needs an external expansion that is not installed or enabled: " +
                                  name + ". Use Options > Expansions.");

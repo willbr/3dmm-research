@@ -117,9 +117,9 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     const auto output = root / "studio-publication.vmm";
     V::WriteBundle(movie, *dependencies, output);
     const auto written = V::ReadBundle(output);
-    Check(written.dependencies.size() == 3 && written.dependencies[0].name == "3dmm" &&
-          written.dependencies[1].name == "Doraemon" && written.dependencies[2].name == name &&
-          V::ReadPackage(written.dependencies[2].archive).name == name);
+    Check(written.DependencyCount() == 3 && written.DependencyAt(0).name == "3dmm" &&
+          written.DependencyAt(1).name == "Doraemon" && written.DependencyAt(2).name == name &&
+          V::ReadPackage(written.DependencyAt(2).archive).name == name);
 
     V::AppendDependency(*dependencies, "Bad range", {archive.file, archive.length, 1});
     const auto rejected = root / "studio-bad-range.vmm";
@@ -155,9 +155,10 @@ void WideBundleTest(const fs::path &root, const std::string &vxp, const std::str
     Check(bool(stream));
 
     const auto bundle = V::ReadBundle(path);
-    Check(bundle.dependencies.size() == 2 && bundle.dependencies[0].archive.length == UINT32_MAX);
-    Check(bundle.dependencies[1].archive.offset > UINT32_MAX && bundle.movie.offset > UINT32_MAX);
-    Check(V::ReadPackage(bundle.dependencies[1].archive).name == name);
+    Check(bundle.DependencyCount() == 2 && bundle.DependencyAt(0).archive.length == UINT32_MAX);
+    const auto package = bundle.DependencyAt(1);
+    Check(package.archive.offset > UINT32_MAX && bundle.movie.offset > UINT32_MAX);
+    Check(V::ReadPackage(package.archive).name == name);
     V::Copy(bundle.movie, root / "wide-inner.3mm");
     Check(Read(root / "wide-inner.3mm") == movie);
 }
@@ -374,38 +375,39 @@ void Tests(const fs::path &root)
     V::WriteBundle(V::WholeFile(root / "fixture.3mm"), {{"3dmm", {}}, {package.name, archive}, {"Doraemon", {}}},
                    root / "fixture.vmm");
     auto bundle = V::ReadBundle(root / "fixture.vmm");
-    Check(bundle.dependencies.size() == 3 && bundle.dependencies[2].archive.length == 0);
-    Check(V::ReadPackage(bundle.dependencies[1].archive).name == package.name);
+    Check(bundle.DependencyCount() == 3 && bundle.DependencyAt(2).archive.length == 0);
+    const auto embedded = bundle.DependencyAt(1);
+    Check(V::ReadPackage(embedded.archive).name == package.name);
     V::Copy(bundle.movie, root / "inner.3mm");
     Check(Read(root / "inner.3mm") == Read(root / "fixture.3mm"));
     fs::create_directory(root / "extract");
-    auto files = V::Materialize(bundle.dependencies[1].archive, root / "extract");
+    auto files = V::Materialize(embedded.archive, root / "extract");
     Check(files.size() == 2 && Read(files.at("fixture.3cn")) == Read(root / "fixture.3mm"));
     const auto collision = root / fs::u8path(u8"extraction-\u03a9");
     fs::create_directory(collision);
     const auto occupied = collision / files.at("fixture.3th").filename();
     Write(occupied, "existing thumbnails");
-    Reject([&] { V::Materialize(bundle.dependencies[1].archive, collision); });
+    Reject([&] { V::Materialize(embedded.archive, collision); });
     Check(Read(occupied) == "existing thumbnails" && std::distance(fs::directory_iterator(collision), fs::directory_iterator()) == 1);
     auto original = Read(root / "fixture.vmm");
     Check(!V::ProbeBundle(root / "fixture.3mm"));
     Write(root / "bundled.3mm", original);
     auto detected = V::ProbeBundle(root / "bundled.3mm");
-    Check(detected && detected->dependencies.size() == bundle.dependencies.size() &&
-          detected->dependencies[1].name == bundle.dependencies[1].name &&
+    Check(detected && detected->DependencyCount() == bundle.DependencyCount() &&
+          detected->DependencyAt(1).name == embedded.name &&
           detected->movie.offset == bundle.movie.offset && detected->movie.length == bundle.movie.length);
     const auto renamed = root / "renamed-bundle";
     fs::rename(root / "bundled.3mm", renamed);
     Write(root / "bundled.3mm", std::string(original.size(), '\0'));
     Check(!V::ProbeBundle(root / "bundled.3mm"));
-    Check(V::ReadPackage(detected->dependencies[1].archive).name == package.name);
+    Check(V::ReadPackage(detected->DependencyAt(1).archive).name == package.name);
     V::Copy(detected->movie, root / "retained-inner.3mm");
     const auto movieBytes = Read(root / "fixture.3mm"), vxpBytes = Read(root / "fixture.vxp");
     Check(Read(root / "retained-inner.3mm") == movieBytes);
     fs::create_directory(root / "retained-extract");
-    const auto retainedFiles = V::Materialize(detected->dependencies[1].archive, root / "retained-extract");
+    const auto retainedFiles = V::Materialize(detected->DependencyAt(1).archive, root / "retained-extract");
     Check(Read(retainedFiles.at("fixture.3cn")) == movieBytes);
-    V::WriteBundle(detected->movie, detected->dependencies, root / "retained-roundtrip.vmm");
+    V::WriteBundle(detected->movie, *detected->dependencies, root / "retained-roundtrip.vmm");
     Check(Read(root / "retained-roundtrip.vmm") == original);
     Write(root / "original.vxp", vxpBytes);
     const auto retainedArchive = V::WholeFile(root / "original.vxp");
@@ -419,7 +421,7 @@ void Tests(const fs::path &root)
     Reject([&] { V::ReadBundle(root / "bad.vmm"); });
     Reject([&] { V::ProbeBundle(root / "bad.vmm"); });
     auto corrupt = original;
-    corrupt[std::size_t(bundle.dependencies[1].archive.offset) - 2] = 0;
+    corrupt[std::size_t(embedded.archive.offset) - 2] = 0;
     Write(root / "bad.vmm", corrupt);
     Reject([&] { V::ReadBundle(root / "bad.vmm"); });
     V::Limits small;
@@ -457,10 +459,10 @@ void Tests(const fs::path &root)
     for (const auto &file : fs::directory_iterator(root / "crc-store"))
         Check(file.is_regular_file() && file.path().filename().u8string().find("catalog.sqlite3") == 0);
     const auto roundtrip = root / fs::u8path(u8"roundtrip-\u03a9.vmm");
-    V::WriteBundle(bundle.movie, bundle.dependencies, roundtrip);
+    V::WriteBundle(bundle.movie, *bundle.dependencies, roundtrip);
     Check(Read(roundtrip) == original);
     StudioV3dmm::Store store(root / "store");
-    auto entry = store.Install(bundle.dependencies[1].archive);
+    auto entry = store.Install(embedded.archive);
     Check(entry.name == package.name && store.Entries().size() == 1);
     Check(Read(entry.archive) == Read(root / "fixture.vxp"));
     store.Install(archive);
@@ -518,7 +520,7 @@ void Tests(const fs::path &root)
     Check(!stage.empty() && !fs::exists(stage) && fs::is_directory(failed));
     V::SaveAtomically(destination, [&](const fs::path &candidate) {
         stage = candidate.parent_path();
-        V::WriteBundle(bundle.movie, bundle.dependencies, candidate);
+        V::WriteBundle(bundle.movie, *bundle.dependencies, candidate);
     });
     Check(!fs::exists(stage) && Read(destination) == original);
     Check(Read(root / "fixture.vmm") == original);
@@ -531,13 +533,17 @@ int main(int argc, char **argv)
         {
             auto bundle = V::ReadBundle(fs::u8path(argv[2]));
             unsigned embedded = 0;
-            for (const auto &dependency : bundle.dependencies)
+            const auto count = bundle.DependencyCount();
+            for (std::size_t slot = 0; slot < count; ++slot)
+            {
+                const auto dependency = bundle.DependencyAt(slot);
                 if (dependency.archive.length)
                 {
                     V::ReadPackage(dependency.archive);
                     ++embedded;
                 }
-            std::cout << "dependencies=" << bundle.dependencies.size() << " embedded=" << embedded
+            }
+            std::cout << "dependencies=" << count << " embedded=" << embedded
                       << " movie_offset=" << bundle.movie.offset << " movie_bytes=" << bundle.movie.length << '\n';
             return 0;
         }

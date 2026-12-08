@@ -102,14 +102,15 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
         content.PrepareSource("Virtual3DMM");
         const auto &dependencies = content.Dependencies();
         Check(content.HasEmbeddedDependencies());
-        const auto originalDependencies = V::ReadBundle(movie).dependencies;
-        Check(mm_vmm_dependency_list_count(&dependencies) == originalDependencies.size());
-        for (std::size_t i = 0; i < originalDependencies.size(); ++i)
+        const auto original = V::ReadBundle(movie);
+        Check(mm_vmm_dependency_list_count(&dependencies) == original.DependencyCount());
+        for (std::size_t i = 0; i < original.DependencyCount(); ++i)
         {
             const auto dependency = DependencyAt(dependencies, i);
-            Check(dependency.name == originalDependencies[i].name && dependency.archive.file == movie &&
-                dependency.archive.offset == originalDependencies[i].archive.offset &&
-                dependency.archive.length == originalDependencies[i].archive.length);
+            const auto expected = original.DependencyAt(i);
+            Check(dependency.name == expected.name && dependency.archive.file == movie &&
+                dependency.archive.offset == expected.archive.offset &&
+                dependency.archive.length == expected.archive.length);
         }
         work = content.movie.parent_path();
         const auto copied = work / "comparison.vmm";

@@ -610,13 +610,14 @@ int main(int argc, char **argv)
         check(marcus_save_copy(player.get(), path.u8string().c_str()), "Save native movie copy");
         check(marcus_save_copy(player.get(), path.u8string().c_str()), "Atomically replace saved copy");
         const auto bundle = MM::V3dmm::ReadBundle(path);
-        check(bundle.dependencies.size() == 2 && bundle.dependencies[0].name == "3dmm" && bundle.dependencies[1].archive.length > 0,
+        check(bundle.DependencyCount() == 2 && bundle.DependencyAt(0).name == "3dmm" && bundle.DependencyAt(1).archive.length > 0,
             "VMM carries the base dependency and a complete portable background package");
-        const auto package = MM::V3dmm::ReadPackage(bundle.dependencies[1].archive);
+        const auto portable = bundle.DependencyAt(1);
+        const auto package = MM::V3dmm::ReadPackage(portable.archive);
         check(package.metadata.at("marcusstoryboard") == "1", "Identify generated background-only packages for replacement");
         const auto packageDirectory = path.parent_path() / ("storyboard-package-check-" + package.shortName);
         std::filesystem::create_directories(packageDirectory);
-        const auto members = MM::V3dmm::Materialize(bundle.dependencies[1].archive, packageDirectory);
+        const auto members = MM::V3dmm::Materialize(portable.archive, packageDirectory);
         auto payload = [&](MM::Archive &archive, MM::Id id) {
             const auto &chunks = archive.Chunks();
             const auto at = std::find_if(chunks.begin(), chunks.end(), [&](const auto &c) { return c.id == id; });
@@ -673,7 +674,7 @@ int main(int argc, char **argv)
         auto resavedPath = path; resavedPath.replace_filename(path.stem().u8string() + "-resaved.vmm");
         auto resaveStem = resavedPath; resaveStem.replace_extension();
         check(marcus_save_copy(player.get(), resaveStem.u8string().c_str()) &&
-            MM::V3dmm::ReadBundle(resavedPath).dependencies.size() == 2, "Resaving infers VMM and replaces generated packages");
+            MM::V3dmm::ReadBundle(resavedPath).DependencyCount() == 2, "Resaving infers VMM and replaces generated packages");
         for (int renderer = 0; renderer < MARCUS_RENDERER_COUNT; ++renderer)
         {
             if (!marcus_set_renderer(player.get(), renderer)) { std::printf("Renderer %d unavailable: %s\n", renderer, marcus_error(player.get())); continue; }
@@ -711,7 +712,7 @@ int main(int argc, char **argv)
                 mm_private_archive_save(writable.get(), 0), "Corrupt the last storyboard payload");
             writable.reset();
             const auto badPath = inner->path.parent_path() / "bad-board.vmm";
-            MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(inner->path), saved.dependencies, badPath);
+            MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(inner->path), *saved.dependencies, badPath);
             const auto revision = marcus_document(player.get());
             const auto currentBoard = MarcusEncodeBoard(loaded);
             check(!marcus_open(player.get(), badPath.u8string().c_str(), argv[1], argv[2]) &&
@@ -793,8 +794,10 @@ int main(int argc, char **argv)
 
         const auto repeatedBundle = saveDirectory / "repeated-dependencies.vmm";
         const auto repeatedCopy = saveDirectory / "repeated-dependencies-copy.vmm";
-        MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(ordinaryPath),
-            {bundle.dependencies[0], bundle.dependencies[1], bundle.dependencies[1]}, repeatedBundle);
+        MM::V3dmm::SaveAtomically(repeatedBundle, [&](const auto &candidate) {
+            MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(ordinaryPath),
+                {bundle.DependencyAt(0), portable, portable}, candidate);
+        });
         check(marcus_open(player.get(), repeatedBundle.u8string().c_str(), argv[1], argv[2]) &&
               !marcus_is_storyboard(player.get()) && marcus_requires_vmm(player.get()) &&
               marcus_save_copy(player.get(), repeatedCopy.u8string().c_str()) &&

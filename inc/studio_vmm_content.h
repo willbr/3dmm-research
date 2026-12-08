@@ -19,10 +19,10 @@ MM::V3dmm::DependencyList ActiveMovieDependencies(const std::vector<std::string>
 
 // A private materializer leaves the installed catalog unchanged. The catalog
 // provider is called lazily when the movie has an embedded dependency.
-using PrivatePackage = std::function<Installation(const MM::V3dmm::Dependency &, std::size_t,
+using PrivatePackage = std::function<Installation(const MM::V3dmm::Range &, std::size_t,
                                                   const MM::V3dmm::Package &)>;
-MoviePackages ResolveMoviePackages(const MM::V3dmm::Bundle &,
-                                  const std::function<bool(const std::string &)> &libraryAvailable,
+MoviePackages ResolveMoviePackages(const MMVmmDependencyList &,
+                                  const std::function<bool(const char *)> &libraryAvailable,
                                   const std::function<Store *()> &openCatalog,
                                   const PrivatePackage &materialize = {});
 

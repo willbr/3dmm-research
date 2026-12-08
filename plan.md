@@ -4510,9 +4510,14 @@ publication. C89 prepares the selected ranges, filters old storyboard
 packages when replacing them, and closes the readers after writing or
 failure. The native adapter binds the exact archive streams.
 
-Next, retain the decoded dependency list during VMM open and pass it
-directly to the shared package resolver. Marcus should keep the same
-list for Save Copy and Studio should use it for package admission.
+C89 now transfers the validated VMM directory names into the retained
+dependency list on open. Package resolution uses those records in both
+hosts. Marcus keeps the opened list for Save Copy, and Studio borrows it
+while resolving the movie's packages.
+
+Next, move Studio's VMM document activation and rollback state into
+the C89 movie container. Keep catalog and filesystem operations behind
+the native host while C89 owns the staged selection and mount lifetime.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

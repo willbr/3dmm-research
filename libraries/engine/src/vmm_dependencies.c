@@ -48,10 +48,22 @@ void mm_vmm_dependency_list_close(MMVmmDependencyList *list)
     }
 }
 
+static int append_row(MMVmmDependencyList *list, const MMVmmRetainedDependency *row)
+{
+    MMArray records = {0};
+    records.storage = &list->storage;
+    records.width = sizeof(*row);
+    records.count = list->count;
+    records.free_count = -1;
+    if (mm_array_add(&records, row, NULL) != MM_STORAGE_OK)
+        return 0;
+    list->count = records.count;
+    return 1;
+}
+
 int mm_vmm_dependency_list_append(MMVmmDependencyList *list, const MMVmmRetainedDependency *source)
 {
     MMVmmRetainedDependency row = *source;
-    MMArray records = {0};
     char *name;
     if (!row.name || row.name_length == (size_t)-1 || (row.archive && !list->release_archive))
         return 0;
@@ -63,16 +75,11 @@ int mm_vmm_dependency_list_append(MMVmmDependencyList *list, const MMVmmRetained
     memcpy(name, row.name, row.name_length);
     name[row.name_length] = 0;
     row.name = name;
-    records.storage = &list->storage;
-    records.width = sizeof(row);
-    records.count = list->count;
-    records.free_count = -1;
-    if (mm_array_add(&records, &row, NULL) != MM_STORAGE_OK)
+    if (!append_row(list, &row))
     {
         free(name);
         return 0;
     }
-    list->count = records.count;
     return 1;
 }
 
@@ -95,39 +102,90 @@ const MMVmmRetainedDependency *mm_vmm_dependency_list_at(const MMVmmDependencyLi
     return index < list->count ? rows + index : NULL;
 }
 
+static int has_archive(const MMVmmRetainedDependency *row)
+{
+    return row->archive_length.low || row->archive_length.high;
+}
+
 int mm_vmm_dependency_list_has_embedded(const MMVmmDependencyList *list)
 {
     const MMVmmRetainedDependency *rows = (const MMVmmRetainedDependency *)list->storage.buffers[0].data;
     MMU32 i;
     for (i = 0; i < list->count; ++i)
-        if (rows[i].archive_length.low || rows[i].archive_length.high)
+        if (has_archive(rows + i))
             return 1;
     return 0;
 }
 
+MMVmmResult mm_vmm_read_dependencies(const MMVmmReader *reader, MMU32 max_entries, int required,
+                                    const MMVmmInputArchives *archives, MMVmmRetainedBundle *result)
+{
+    MMVmmDirectory directory = {0};
+    MMVmmDependencyList *list;
+    size_t i;
+    MMVmmResult status = required ? mm_vmm_read(reader, max_entries, &directory)
+                                  : mm_vmm_read_input(reader, max_entries, &directory);
+    if (status != MM_VMM_OK)
+        return status;
+    list = mm_vmm_dependency_list_create(archives->release);
+    if (!list)
+        status = MM_VMM_NO_MEMORY;
+    for (i = 0; status == MM_VMM_OK && i < directory.count; ++i)
+    {
+        MMVmmEntry *entry = directory.entries + i;
+        MMVmmRetainedDependency row = {0};
+        row.name = entry->name;
+        row.name_length = entry->name_length;
+        row.archive_offset = entry->archive_offset;
+        row.archive_length.low = entry->archive_length;
+        if (has_archive(&row))
+            status = archives->retain(archives->context, row.archive_offset, row.archive_length, &row.archive);
+        if (status != MM_VMM_OK)
+            break;
+        if (!append_row(list, &row))
+        {
+            if (row.archive)
+                archives->release(row.archive);
+            status = MM_VMM_NO_MEMORY;
+            break;
+        }
+        entry->name = NULL;
+    }
+    if (status == MM_VMM_OK)
+    {
+        result->dependencies = list;
+        result->movie_offset = directory.movie_offset;
+        result->movie_length = directory.movie_length;
+    }
+    else
+        mm_vmm_dependency_list_close(list);
+    mm_vmm_dispose(&directory);
+    return status;
+}
+
 typedef struct NamedSlot
 {
-    const MMVmmEntry *entry;
-    size_t index;
+    const char *name;
+    size_t length, index;
 } NamedSlot;
 
-static int compare_entries(const MMVmmEntry *a, const MMVmmEntry *b)
+static int compare_names(const NamedSlot *a, const NamedSlot *b)
 {
     int order = mm_vxp_compare_names(a->name, b->name);
     if (order) return order;
-    return (a->name_length > b->name_length) - (a->name_length < b->name_length);
+    return (a->length > b->length) - (a->length < b->length);
 }
 
 static int order_names(const void *a, const void *b)
 {
     const NamedSlot *left = (const NamedSlot *)a;
     const NamedSlot *right = (const NamedSlot *)b;
-    int order = compare_entries(left->entry, right->entry);
+    int order = compare_names(left, right);
     if (order) return order;
     return (left->index > right->index) - (left->index < right->index);
 }
 
-static unsigned char *repeated_names(const MMVmmEntry *entries, size_t count)
+static unsigned char *repeated_names(const MMVmmRetainedDependency *entries, size_t count)
 {
     unsigned char *repeated;
     NamedSlot *names;
@@ -137,14 +195,15 @@ static unsigned char *repeated_names(const MMVmmEntry *entries, size_t count)
     names = (NamedSlot *)malloc(count * sizeof(*names));
     if (!repeated || !names) { free(repeated); free(names); return NULL; }
     for (i = 0; i < count; ++i)
-        if (entries[i].archive_length)
+        if (has_archive(entries + i))
         {
-            names[next].entry = &entries[i];
+            names[next].name = entries[i].name;
+            names[next].length = entries[i].name_length;
             names[next++].index = i;
         }
     qsort(names, next, sizeof(*names), order_names);
     for (i = 1; i < next; ++i)
-        if (!compare_entries(names[i - 1].entry, names[i].entry))
+        if (!compare_names(names + i - 1, names + i))
             repeated[names[i - 1].index] = repeated[names[i].index] = 1;
     free(names);
     return repeated;
@@ -192,9 +251,11 @@ static int seen_name(const MMVmmDependencyServices *services, const char *name, 
     return 0;
 }
 
-MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmEntry *entries, size_t count, MMVmmCatalogMode mode,
+MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmDependencyList *list, MMVmmCatalogMode mode,
                                                    const MMVmmDependencyServices *services, size_t *failed)
 {
+    const MMVmmRetainedDependency *entries = (const MMVmmRetainedDependency *)list->storage.buffers[0].data;
+    const size_t count = list->count;
     void *context = services->context;
     unsigned char *repeated = NULL;
     size_t i, kept = 0;
@@ -205,7 +266,7 @@ MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmEntry *entries, siz
     if (writable)
     {
         for (i = 0; i < count; ++i)
-            if (!entries[i].archive_length && !services->library_available(context, i))
+            if (!has_archive(entries + i) && !services->library_available(context, i))
             {
                 *failed = i;
                 return MM_VMM_LIBRARY_MISSING;
@@ -219,7 +280,7 @@ MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmEntry *entries, siz
 
     for (i = 0; i < count; ++i)
     {
-        if (!entries[i].archive_length)
+        if (!has_archive(entries + i))
         {
             if (!writable && !services->library_available(context, i)) { status = MM_VMM_LIBRARY_MISSING; break; }
             if (!services->external(context, i)) { status = MM_VMM_DEPENDENCY_IO; break; }
@@ -286,12 +347,13 @@ MMVmmDependencyResult mm_vmm_save_active_dependencies(const MMVmmEntry *entries,
         {
             if (entries[i].name_length == 4 && !mm_vxp_compare_names(entries[i].name, library_names[MM_VMM_BASE_LIBRARY]))
                 continue;
-            rows[used].entry = &entries[i];
+            rows[used].name = entries[i].name;
+            rows[used].length = entries[i].name_length;
             rows[used++].index = i;
         }
         qsort(rows, used, sizeof(*rows), order_names);
         for (i = 0; i < used; ++i)
-            if (i == 0 || compare_entries(rows[i - 1].entry, rows[i].entry))
+            if (i == 0 || compare_names(rows + i - 1, rows + i))
                 slots[output++] = rows[i].index;
         free(rows);
         if (output > 2) qsort(slots + 1, output - 1, sizeof(*slots), order_slots);

@@ -147,6 +147,9 @@ marker. Two 32-bit words carry offsets across the 4 GiB boundary.
 The shared C89 file reader binds those ranges to the opened file. Package
 inspection, extraction and movie staging can continue from that file
 after its original path is renamed or replaced.
+After validation, C89 moves the counted names into the retained list
+and pins the embedded ranges. Studio and Marcus resolve packages from
+that list, and Marcus carries it forward to Save Copy.
 `mm/vxp_package.h` supplies their shared C89 VXP member validation, budgets,
 PhysicsFS duplicate selection and Portable CFG parsing. Both metadata reads and
 extraction use the selected central-directory indices. Miniz supplies ZIP

@@ -70,9 +70,9 @@ bool SameSelection(const std::vector<Installation> &left, const std::vector<Inst
            std::equal(left.begin(), left.end(), right.begin(),
                       [](const Installation &a, const Installation &b) { return a.hash == b.hash; });
 }
-bool LibraryAvailable(const std::string &name)
+bool LibraryAvailable(const char *name)
 {
-    const auto library = mm_vmm_library_id(name.c_str());
+    const auto library = mm_vmm_library_id(name);
     if (library == MM_VMM_BASE_LIBRARY)
         return true;
     if (library == MM_VMM_UNKNOWN_LIBRARY)
@@ -176,7 +176,7 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
             document->bundled = true;
             // A VMM records its own applied set. Installed/default packages
             // from another movie must not silently reappear in this document.
-            auto resolved = ResolveMoviePackages(*bundle, LibraryAvailable, [] { return store.get(); });
+            auto resolved = ResolveMoviePackages(*bundle->dependencies, LibraryAvailable, [] { return store.get(); });
             document->selection = std::move(resolved.portable);
             document->libraries.insert(document->libraries.end(), resolved.libraries.begin(), resolved.libraries.end());
             auto work = store->Root() / "work";

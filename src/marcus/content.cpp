@@ -64,7 +64,7 @@ struct MarcusContent::Impl
     fs::path root;
     std::unique_ptr<MarcusVmmWork, decltype(&marcus_vmm_work_close)> work{nullptr, marcus_vmm_work_close};
     std::unique_ptr<StudioV3dmm::Store> packages;
-    V::DependencyList dependencies = V::CreateDependencies();
+    V::DependencyList dependencies{nullptr, mm_vmm_dependency_list_close};
     bool catalogRead = false;
     int defaultsLoaded = 0;
     MarcusVmmWork *Working()
@@ -89,7 +89,7 @@ struct MarcusContent::Impl
             packages = std::make_unique<StudioV3dmm::Store>(root / "v3dmm");
         catalogRead = true;
     }
-    StudioV3dmm::Installation Materialize(const V::Dependency &dependency, std::size_t index,
+    StudioV3dmm::Installation Materialize(const V::Range &archive, std::size_t index,
                                           const V::Package &metadata)
     {
         auto *stage = Working();
@@ -99,12 +99,12 @@ struct MarcusContent::Impl
             throw std::bad_alloc();
         if (!directory)
             throw std::runtime_error("Portable package staging path already exists");
-        auto members = V::Materialize(dependency.archive, fs::u8path(directory), {}, [stage](const char *filename) {
+        auto members = V::Materialize(archive, fs::u8path(directory), {}, [stage](const char *filename) {
             if (!marcus_vmm_work_record_member(stage, filename))
                 throw std::bad_alloc();
         });
         return {metadata.name, metadata.author,         {},
-                true,          dependency.archive.file, std::move(members)};
+                true,          archive.file, std::move(members)};
     }
 };
 MarcusContent::MarcusContent(const std::string &input, const std::string &baseDirectory)
@@ -154,18 +154,18 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
     bundled = bundle.has_value();
     if (!bundled)
     {
+        impl->dependencies = V::CreateDependencies();
         if (!mm_vmm_dependency_list_add_library(impl->dependencies.get(), mm_vmm_library_name(MM_VMM_BASE_LIBRARY)))
             throw std::bad_alloc();
         movie = impl->input->path;
         return;
     }
-    for (const auto &dependency : bundle->dependencies)
-        V::AppendDependency(*impl->dependencies, dependency.name, dependency.archive);
-    const auto resolved = StudioV3dmm::ResolveMoviePackages(*bundle,
-        [&](const std::string &name) { return files.Mounted(C::SourceKey(name)); },
+    impl->dependencies = std::move(bundle->dependencies);
+    const auto resolved = StudioV3dmm::ResolveMoviePackages(*impl->dependencies,
+        [&](const char *name) { return files.Mounted(C::SourceKey(name)); },
         [&] { impl->Catalog(); return impl->packages.get(); },
-        [&](const V::Dependency &dependency, std::size_t index, const V::Package &metadata) {
-            return impl->Materialize(dependency, index, metadata);
+        [&](const V::Range &archive, std::size_t index, const V::Package &metadata) {
+            return impl->Materialize(archive, index, metadata);
         });
     StudioV3dmm::MountMoviePackages(files, resolved.portable);
     const char *workingMovie = marcus_vmm_work_movie(impl->Working());

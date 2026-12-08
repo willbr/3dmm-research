@@ -187,6 +187,11 @@ DependencyList RetainDependencies(const std::vector<Dependency> &source)
     return list;
 }
 
+void ReleaseArchive(void *archive)
+{
+    delete static_cast<Range *>(archive);
+}
+
 void WriteRetained(const Range &movie, const MMVmmDependencyList &dependencies, const MMVmmRetainedDependency *storyboard,
                    const fs::path &output)
 {
@@ -206,8 +211,7 @@ void WriteRetained(const Range &movie, const MMVmmDependencyList &dependencies, 
 
 DependencyList CreateDependencies()
 {
-    DependencyList list(mm_vmm_dependency_list_create([](void *archive) { delete static_cast<Range *>(archive); }),
-                        mm_vmm_dependency_list_close);
+    DependencyList list(mm_vmm_dependency_list_create(ReleaseArchive), mm_vmm_dependency_list_close);
     if (!list)
         throw std::bad_alloc();
     return list;
@@ -228,6 +232,22 @@ Range DependencyArchive(const MMVmmRetainedDependency &row)
     archive.offset = Position(row.archive_offset);
     archive.length = Position(row.archive_length);
     return archive;
+}
+
+std::size_t Bundle::DependencyCount() const
+{
+    return mm_vmm_dependency_list_count(dependencies.get());
+}
+
+Dependency Bundle::DependencyAt(std::size_t slot) const
+{
+    const auto *row = mm_vmm_dependency_list_at(dependencies.get(), slot);
+    if (!row)
+        throw std::out_of_range("VMM dependency slot");
+    auto archive = row->archive ? DependencyArchive(*row) : movie;
+    if (!row->archive)
+        archive.offset = archive.length = 0;
+    return {std::string(row->name, row->name_length), std::move(archive)};
 }
 
 std::string Fold(std::string text)
@@ -256,26 +276,23 @@ std::optional<Bundle> ReadBundleFile(const std::filesystem::path &path, const Li
     Require(!whole.file.empty(), "Cannot open VMM input");
     RangeInput input(std::move(whole));
     const auto reader = input.VmmReader();
-    struct Directory
-    {
-        MMVmmDirectory value{};
-        ~Directory() { mm_vmm_dispose(&value); }
-    } directory;
-    const auto status = required ? mm_vmm_read(&reader, limits.dependencies, &directory.value)
-                                 : mm_vmm_read_input(&reader, limits.dependencies, &directory.value);
+    const MMVmmInputArchives archives{&input,
+        [](void *context, MMWide offset, MMWide length, void **archive) noexcept -> MMVmmResult {
+            try
+            {
+                *archive = new Range(static_cast<RangeInput *>(context)->Slice(offset, length));
+                return MM_VMM_OK;
+            }
+            catch (...) { return MM_VMM_NO_MEMORY; }
+        }, ReleaseArchive};
+    MMVmmRetainedBundle bundle{};
+    const auto status = mm_vmm_read_dependencies(&reader, limits.dependencies, required, &archives, &bundle);
     if (status == MM_VMM_NOT_BUNDLE)
         return std::nullopt;
-    Require(status == MM_VMM_OK, mm_vmm_error(status));
-    Bundle bundle;
-    bundle.dependencies.reserve(directory.value.count);
-    for (std::size_t i = 0; i < directory.value.count; ++i)
-    {
-        const auto &entry = directory.value.entries[i];
-        auto archive = input.Slice(entry.archive_offset, Wide(entry.archive_length));
-        bundle.dependencies.push_back({std::string(entry.name, entry.name_length), std::move(archive)});
-    }
-    bundle.movie = input.Slice(directory.value.movie_offset, directory.value.movie_length);
-    return bundle;
+    if (status != MM_VMM_OK)
+        throw std::runtime_error(mm_vmm_error(status));
+    DependencyList dependencies(bundle.dependencies, mm_vmm_dependency_list_close);
+    return Bundle{std::move(dependencies), input.Slice(bundle.movie_offset, bundle.movie_length)};
 }
 } // namespace
 Bundle ReadBundle(const std::filesystem::path &path, const Limits &limits)

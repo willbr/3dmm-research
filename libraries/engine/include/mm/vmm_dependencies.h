@@ -7,6 +7,8 @@
 extern "C" {
 #endif
 
+typedef struct MMVmmDependencyList MMVmmDependencyList;
+
 typedef enum MMVmmCatalogMode
 {
     /* Verify external libraries before imports. Keep the first active display name. */
@@ -50,12 +52,12 @@ typedef struct MMVmmDependencyServices
     int (*keep)(void *);
 } MMVmmDependencyServices;
 
-/* Builds an ordered selection using host-owned catalog and staging services.
+/* Borrows the dependency list and builds an ordered selection using host-owned catalog and staging services.
  * Installed and embedded identities are borrowed until the next operation
  * that can change their respective providers. Keep the selection private
  * until success. Imports performed by a writable catalog remain installed.
  * On a row failure failed receives its original index, otherwise count. */
-MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmEntry *, size_t count, MMVmmCatalogMode,
+MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmDependencyList *, MMVmmCatalogMode,
                                                    const MMVmmDependencyServices *, size_t *failed);
 
 /* Resolve the catalogue's enabled packages in catalogue order. The host
@@ -75,7 +77,6 @@ typedef enum MMVmmLibrary
 const char *mm_vmm_library_name(MMVmmLibrary);
 MMVmmLibrary mm_vmm_library_id(const char *);
 
-typedef struct MMVmmDependencyList MMVmmDependencyList;
 typedef struct MMVmmRetainedDependency
 {
     const char *name;
@@ -97,6 +98,27 @@ size_t mm_vmm_dependency_list_count(const MMVmmDependencyList *);
 /* The view is borrowed until the next mutation. NULL ends enumeration. */
 const MMVmmRetainedDependency *mm_vmm_dependency_list_at(const MMVmmDependencyList *, size_t index);
 int mm_vmm_dependency_list_has_embedded(const MMVmmDependencyList *);
+
+typedef struct MMVmmRetainedBundle
+{
+    MMVmmDependencyList *dependencies;
+    MMWide movie_offset, movie_length;
+} MMVmmRetainedBundle;
+
+typedef struct MMVmmInputArchives
+{
+    void *context;
+    /* Pin each embedded range of the input after validating the entire directory.
+     * On success return a non-null handle. On failure dispose any partial handle. */
+    MMVmmResult (*retain)(void *, MMWide offset, MMWide length, void **archive);
+    void (*release)(void *archive);
+} MMVmmInputArchives;
+
+/* Read or probe the wire directory and transfer its names and ranges into
+ * an owned dependency list. The caller releases that list on success.
+ * On failure result is untouched and every acquired archive is released. */
+MMVmmResult mm_vmm_read_dependencies(const MMVmmReader *, MMU32 max_entries, int required,
+                                    const MMVmmInputArchives *, MMVmmRetainedBundle *result);
 
 #define MM_VMM_SAVE_BASE ((size_t)-1)
 #define MM_VMM_SAVE_STORYBOARD ((size_t)-2)
