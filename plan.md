@@ -4644,9 +4644,16 @@ paths have C-owned storage. Studio's portable package host converts to
 or from its filesystem paths at that boundary. Legacy callers still share
 registrations and working archive caches through their filename views.
 
-Next, move the working provider's configuration into a C entry point.
-Keep Studio's diagnostics and legacy object adapters at the boundary, and
-retain one registry and temporary naming sequence for both callers.
+Studio and the standalone C engine test now initialize registered
+working-file services through the same C entry point. C configures the
+file operations, constructs registrations and creates temporary files.
+Final release runs in C and calls the destructor of an attached adapter
+when present. Studio still supplies its diagnostics and shares a registry,
+temporary directory cache and naming sequence with legacy callers.
+
+Next, move Studio's named working archive and cache setup into C so a
+C-only consumer can construct the same writable archive on the registered
+provider. Preserve the shared archive identity and typed resource loading.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

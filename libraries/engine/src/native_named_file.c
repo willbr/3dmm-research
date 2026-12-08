@@ -12,6 +12,7 @@ typedef struct MMNativeNamedFile
     MMNativeFilename filename;
     MMFilenameValue name;
     const MMNativeNamedFileDiagnostics *diagnostics;
+    void (*dispose_adapter)(void *);
 } MMNativeNamedFile;
 
 MMFilenameValue mm_native_filename_view(MMNativeFilename *filename)
@@ -259,7 +260,7 @@ MMReadStream mm_native_named_file_stream(const MMRegisteredFile *record)
 }
 
 int mm_native_named_file_new(MMRegisteredFile **out, MMFileRegistry *registry, const MMFilenameValue *name,
-                             MMU32 flags, void *object, MMReference *references,
+                             MMU32 flags, const MMNativeNamedFileAdapter *adapter,
                              const MMNativeNamedFileDiagnostics *diagnostics)
 {
     MMNativeNamedFile *file;
@@ -278,23 +279,25 @@ int mm_native_named_file_new(MMRegisteredFile **out, MMFileRegistry *registry, c
     file->name = mm_native_filename_view(&file->filename);
     mm_filename_owned_copy(&file->name, name, 0, NULL);
     file->diagnostics = diagnostics;
+    file->dispose_adapter = adapter ? adapter->dispose : NULL;
     mm_file_owner_init(&file->state, flags);
     mm_reference_init(&file->references);
-    mm_registered_file_init(&file->registration, object ? object : &file->registration, &file->name, &file->state,
-                            references ? references : &file->references, file, named_file_host);
+    mm_registered_file_init(&file->registration, adapter ? adapter->object : &file->registration, &file->name,
+                            &file->state, adapter ? adapter->references : &file->references, file, named_file_host);
     *out = &file->registration;
     mm_file_registry_attach(registry, &file->registration);
     return 1;
 }
 
-void mm_native_named_file_bind_object(MMRegisteredFile *record, void *object, MMReference *references,
+void mm_native_named_file_bind_object(MMRegisteredFile *record, const MMNativeNamedFileAdapter *adapter,
                                      const MMNativeNamedFileDiagnostics *diagnostics)
 {
     MMNativeNamedFile *file = record->file_context;
-    *references = *record->references;
-    record->references = references;
-    record->object = object;
+    *adapter->references = *record->references;
+    record->references = adapter->references;
+    record->object = adapter->object;
     file->diagnostics = diagnostics;
+    file->dispose_adapter = adapter->dispose;
 }
 
 void mm_native_named_file_delete(MMRegisteredFile *record)
@@ -305,6 +308,54 @@ void mm_native_named_file_delete(MMRegisteredFile *record)
     mm_file_registry_detach(file->registry, record);
     mm_native_mutex_destroy(file->mutex);
     free(file);
+}
+
+void mm_native_named_file_retire(void *context, MMRegisteredFile *record)
+{
+    const MMNativeNamedFile *file = record->file_context;
+    (void)context;
+    if (file->dispose_adapter)
+        file->dispose_adapter(record->object);
+    else
+        mm_native_named_file_delete(record);
+}
+
+static MMRegisteredFile *construct_registered(void *context, void *name, MMU32 flags)
+{
+    MMNativeFileService *service = context;
+    MMRegisteredFile *record;
+    if (mm_native_named_file_new(&record, service->operations.registry, name, flags, NULL, service->diagnostics))
+        return record;
+    if (service->allocation_failed)
+        service->allocation_failed();
+    return NULL;
+}
+
+MMRegisteredFile *mm_native_file_create_temp(const MMFileOpsHost *operations)
+{
+    MMNativeFilename storage;
+    MMFilenameValue name = mm_native_filename_view(&storage);
+    mm_filename_owned_init(&name, NULL);
+    return mm_file_ops_temp(operations, NULL, &name);
+}
+
+const MMBlockFileServices *mm_native_file_service_init(MMNativeFileService *service, const MMFileOpsHost *operations,
+                                                      const MMNativeNamedFileDiagnostics *diagnostics,
+                                                      void (*allocation_failed)(void))
+{
+    static const MMRegisteredBlockFiles binding = {NULL, NULL, mm_native_file_create_temp, NULL, NULL};
+    service->names = *(const MMNativeFileNames *)operations->context;
+    service->operations = *operations;
+    service->diagnostics = diagnostics;
+    service->allocation_failed = allocation_failed;
+    mm_native_file_bind_names(&service->operations, &service->names);
+    service->operations.construct = construct_registered;
+    service->operations.destroy = mm_native_named_file_retire;
+    service->operations.retain = NULL;
+    service->binding = binding;
+    service->binding.ops = &service->operations;
+    service->blocks = mm_registered_block_files(&service->binding);
+    return &service->blocks;
 }
 
 static void enter_registry(void *lock)

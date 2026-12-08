@@ -78,8 +78,11 @@ class FileObject : public FileObject_PAR
     bool _FOpen(bool fCreate, LegacyUlong grffil);
     void _Close(bool fFinal = fFalse);
     MMFileOwnerHost _OwnerHost();
+    MMNativeNamedFileAdapter _Adapter();
     static const MMNativeNamedFileDiagnostics *_FileDiagnostics(bool adapter = true);
+    static MMFileOpsHost _FilePolicy();
     static MMFileRegistry *_Registry();
+    friend const MMBlockFileServices *KauaiWorkingFileServices();
 
   public:
     // public static members
@@ -99,7 +102,6 @@ class FileObject : public FileObject_PAR
     static PFileObject PfilCreateTemp(Filename *pfni = pvNil);
     static PFileObject PfilFromFni(Filename *pfni);
     static MMFileOpsHost CoreFileOps();
-    static MMFileOpsHost CoreWorkingFileOps();
     static MMRegisteredFile *CoreFileRegistration(void *file);
     static void CoreFilenameView(void *, MMFilenameValue *);
     static PFileObject FromRegistration(MMRegisteredFile *);

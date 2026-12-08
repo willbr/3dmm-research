@@ -717,20 +717,21 @@ static int check_temporary_archive(void)
     return ok;
 }
 
-static void delete_named_file(void *context, MMRegisteredFile *file)
-{
-    (void)context;
-    mm_native_named_file_delete(file);
-}
+static MMU32 named_file_tick(void *context) { (void)context; return 42; }
+static MMI32 named_file_temporary_type(void *context) { (void)context; return 0x00544d50L; }
 
 static int check_named_stream(const MMNativePathChar *path, void *reference)
 {
     MMFileRegistry registry;
-    MMRegisteredFile *record, *alias;
+    MMRegisteredFile *record, *alias, *temporary;
+    const MMBlockFileServices *blocks;
+    MMNativeFileService service;
     MMFileOpsHost ops = {0};
     MMNativeFileNames names = {0};
-    MMNativeFilename input, path_copy;
-    const MMFilenameValue name = mm_native_filename_view(&input), query = mm_native_filename_view(&path_copy);
+    MMFilenameNamingState sequence = {0};
+    MMNativeFilename input, path_copy, cached_directory;
+    MMFilenameValue name = mm_native_filename_view(&input), query = mm_native_filename_view(&path_copy);
+    const MMFilenameValue directory = mm_native_filename_view(&cached_directory);
     MMReadStream expected, stream;
     char header[MM_CHUNK_PREFIX_BYTES], copy[MM_CHUNK_PREFIX_BYTES];
     int ok, count = 0;
@@ -739,34 +740,51 @@ static int check_named_stream(const MMNativePathChar *path, void *reference)
     if (!count || count > MM_STRING_MAX)
         return 0;
     names.naming.path = mm_native_filename_path_host();
+    names.naming.clock = named_file_tick;
+    names.state = &sequence;
+    names.temp_directory = &directory;
+    names.temp_type = named_file_temporary_type;
+    mm_filename_owned_init(&directory, NULL);
     mm_filename_owned_init(&name, NULL);
     mm_filename_owned_set_path(&name, path, count, NULL);
     mm_filename_derive_type(&name, &names.naming.path.value);
     mm_filename_owned_copy(&query, &name, 0, NULL);
     if (!mm_native_file_registry_init(&registry, NULL))
         return 0;
-    if (!mm_native_named_file_new(&record, &registry, &name, MM_FILE_DENY_WRITE, NULL, NULL, NULL))
+    ops.registry = &registry;
+    mm_native_file_bind_names(&ops, &names);
+    blocks = mm_native_file_service_init(&service, &ops, NULL, NULL);
+    record = mm_block_file_open(blocks, &name, MM_FILE_DENY_WRITE, 0);
+    if (!record)
     {
         mm_native_file_registry_dispose(&registry);
         return 0;
     }
     mm_filename_owned_init(&name, NULL);
-    ops.registry = &registry;
-    ops.destroy = delete_named_file;
-    mm_native_file_bind_names(&ops, &names);
     stream = mm_native_named_file_stream(record);
-    alias = mm_file_ops_acquire(&ops, (void *)&query);
-    ok = record->object == record && mm_file_ops_find(&ops, (void *)&query) == record &&
+    alias = mm_block_file_acquire(blocks, &query);
+    ok = record->object == record && mm_block_file_find(blocks, &query) == record &&
          alias == record && record->references->count == 2 &&
          mm_native_file_read_stream(reference, &expected) && stream.length == expected.length &&
          mm_read_exact(&expected, 0, header, sizeof(header));
-    mm_file_ops_shutdown(&ops);
+    mm_file_ops_shutdown(&service.operations);
     ok = ok && !record->owner->open && mm_read_exact(&stream, 0, copy, sizeof(copy)) &&
          record->owner->open && !memcmp(header, copy, sizeof(copy));
     if (alias)
-        mm_file_ops_release(&ops, alias);
-    mm_file_ops_release(&ops, record);
-    ok = ok && !mm_file_ops_find(&ops, (void *)&query);
+        blocks->release(blocks->context, alias);
+    blocks->release(blocks->context, record);
+    temporary = blocks->create_temp(blocks->context);
+    ok = ok && temporary != NULL;
+    if (temporary)
+    {
+        MMNativePathInfo info;
+        mm_block_file_copy_name(blocks, temporary, &name);
+        ok = ok && sequence.sequence && mm_block_file_find(blocks, &name) == temporary &&
+             mm_native_path_info(mm_native_filename_path(&name), &info) == MM_NATIVE_FOUND;
+        blocks->release(blocks->context, temporary);
+        ok = ok && mm_native_path_info(mm_native_filename_path(&name), &info) == MM_NATIVE_MISSING;
+    }
+    ok = ok && !mm_block_file_find(blocks, &query);
     mm_native_file_registry_dispose(&registry);
     return ok;
 }

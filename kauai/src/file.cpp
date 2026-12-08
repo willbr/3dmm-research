@@ -43,13 +43,6 @@ void *AllocateResourceObject(void *, void *, MMU32, MMU32 bytes, int)
 }
 void ReleaseResourceObject(void *, void *memory, MMU32) { FreePpvDebug(&memory, &vdmglob.dmaglBase); }
 const MMStorageAllocator resourceObjects = {nullptr, AllocateResourceObject, ReleaseResourceObject};
-MMRegisteredFile *CreateTemporaryFile(const MMFileOpsHost *files)
-{
-    MMNativeFilename name;
-    auto scratch = mm_native_filename_view(&name);
-    mm_filename_owned_init(&scratch, nullptr);
-    return mm_file_ops_temp(files, nullptr, &scratch);
-}
 int PackHandle(void *context, void **handle) { return vpcodmUtil->FCompressPhq(handle, *static_cast<LegacyLong *>(context)); }
 MMI32 ConvertFileText(void *, const void *input, MMU32 bytes, int source, void *output, MMU32 capacity)
 {
@@ -64,7 +57,7 @@ const MMBlockFileServices *KauaiBlockFileServices()
     static MMRegisteredBlockFiles binding = {
         &ops,
         FileObject::CoreFileRegistration,
-        CreateTemporaryFile,
+        mm_native_file_create_temp,
         [](MMRegisteredFile *file) -> void * { return FileObject::FromRegistration(file); },
         FileObject::CoreFilenameView};
     static const auto services = mm_registered_block_files(&binding);
@@ -72,10 +65,13 @@ const MMBlockFileServices *KauaiBlockFileServices()
 }
 const MMBlockFileServices *KauaiWorkingFileServices()
 {
-    static const auto ops = FileObject::CoreWorkingFileOps();
-    static MMRegisteredBlockFiles binding = {&ops, nullptr, CreateTemporaryFile, nullptr, nullptr};
-    static const auto services = mm_registered_block_files(&binding);
-    return &services;
+    static MMNativeFileService provider;
+    static const auto *services = [] {
+        const auto ops = FileObject::_FilePolicy();
+        return mm_native_file_service_init(&provider, &ops, FileObject::_FileDiagnostics(false),
+                                           [] { PushErc(ercOomNew); });
+    }();
+    return services;
 }
 void KauaiCopyBlockFilename(const MMBlockFileServices *files, void *file, Filename &name)
 {
@@ -130,7 +126,8 @@ PFileObject FileObject::FromRegistration(MMRegisteredFile *record)
     if (!file)
     {
         adapter->_registration = record;
-        mm_native_named_file_bind_object(record, adapter, &adapter->_references, _FileDiagnostics());
+        const auto binding = adapter->_Adapter();
+        mm_native_named_file_bind_object(record, &binding, _FileDiagnostics());
         file = adapter;
         adapter = nullptr;
     }
@@ -177,30 +174,12 @@ void FileObject::CoreFilenameView(void *filename, MMFilenameValue *view)
     *view = static_cast<PFilename>(filename)->_ValueView();
 }
 
-MMFileOpsHost FileObject::CoreFileOps()
+MMFileOpsHost FileObject::_FilePolicy()
 {
     static_assert(tNo == MM_FILE_NAME_MISSING, "native file status contract");
     MMFileOpsHost host{};
     host.registry = _Registry();
     Filename::_BindFileNames(&host);
-    host.construct = [](void *, void *p, MMU32 flags) -> MMRegisteredFile * {
-        try
-        {
-            auto *file = NewObj FileObject(*static_cast<const MMFilenameValue *>(p), flags);
-            return file ? file->_registration : nullptr;
-        }
-        catch (const std::bad_alloc &)
-        {
-            PushErc(ercOomNew);
-            return nullptr;
-        }
-    };
-    host.destroy = [](void *, MMRegisteredFile *record) {
-        if (auto *file = ExistingAdapter(record))
-            delete file;
-        else
-            mm_native_named_file_delete(record);
-    };
     host.invalid_release = [](void *, void *) { Bug("calling Release without an AddRef"); };
     host.issue = [](void *, int code) {
         switch (code) {
@@ -229,18 +208,28 @@ MMFileOpsHost FileObject::CoreFileOps()
     return host;
 }
 
-MMFileOpsHost FileObject::CoreWorkingFileOps()
+MMFileOpsHost FileObject::CoreFileOps()
 {
-    auto host = CoreFileOps();
+    auto host = _FilePolicy();
     host.construct = [](void *, void *p, MMU32 flags) -> MMRegisteredFile * {
-        MMRegisteredFile *record;
-        if (mm_native_named_file_new(&record, _Registry(), static_cast<const MMFilenameValue *>(p), flags,
-                                     nullptr, nullptr, _FileDiagnostics(false)))
-            return record;
-        PushErc(ercOomNew);
-        return nullptr;
+        try
+        {
+            auto *file = NewObj FileObject(*static_cast<const MMFilenameValue *>(p), flags);
+            return file ? file->_registration : nullptr;
+        }
+        catch (const std::bad_alloc &)
+        {
+            PushErc(ercOomNew);
+            return nullptr;
+        }
     };
+    host.destroy = mm_native_named_file_retire;
     return host;
+}
+
+MMNativeNamedFileAdapter FileObject::_Adapter()
+{
+    return {this, &_references, [](void *object) { delete static_cast<PFileObject>(object); }};
 }
 
 MMRegisteredFile *FileObject::CoreFileRegistration(void *file)
@@ -257,8 +246,8 @@ FileObject::FileObject(Filename *pfni, LegacyUlong grffil) : FileObject(pfni->_V
 
 FileObject::FileObject(const MMFilenameValue &name, LegacyUlong grffil)
 {
-    if (!mm_native_named_file_new(&_registration, _Registry(), &name, grffil,
-                                  this, &_references, _FileDiagnostics()))
+    const auto adapter = _Adapter();
+    if (!mm_native_named_file_new(&_registration, _Registry(), &name, grffil, &adapter, _FileDiagnostics()))
         throw std::bad_alloc();
 }
 

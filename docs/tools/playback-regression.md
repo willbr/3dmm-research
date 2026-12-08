@@ -41420,3 +41420,40 @@ matched, including 45 differences and 40 inconclusive comparisons.
 The capture tool retained metadata for one superseded suite, and
 byte-identical generated capture files share disk storage. Evidence
 is in `tmp/c89-movie-filename-values`.
+
+## C89 registered working-file provider (8 December 2026)
+
+Studio and the standalone C probe now use the same C initializer for
+registered working-file services. C constructs and opens registrations,
+creates temporary files and dispatches their final release. An attached
+legacy adapter supplies its own destructor and shares the registration's
+reference count. The standalone probe opens and reopens an actual file,
+then creates and releases a temporary file through the provider.
+
+The filename fixture alternates between the legacy filename API, C
+working-file service and legacy file API under a fixed clock. It checks
+consecutive names, the shared cached directory with an unusable temporary
+directory environment, the current temporary file type and cleanup
+after the final release of a registration with an attached adapter.
+
+Studio and Marcus rebuilt, and Marcus was relaunched. All 54 focused x64
+tests, 48 focused x86 tests, 23 standalone x86 tests and 31 strict C89
+syntax checks passed. The changed C source also passed strict compilation
+on Windows x86 and x64 in both path profiles and on Linux x64. The native
+save round trip matched the movie bytes and all 18 fingerprints and
+released its private workspaces.
+
+Studio's ordinary and read-only saves, recovered locked-file save, six
+VMM outputs and five portable workflow images matched the preceding
+build byte for byte. Rejecting a malformed VMM restored the mounts,
+actor state and viewport. Retail reopened the Save As, Save and recovered
+outputs with matching actor state in suite `20261208T195811Z-830fd20b`.
+
+Suite `20261208T195846Z-3d9811d6` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound-event sequences matched
+suite `20261208T194522Z-8752bccd`. All 144 retail verdicts matched,
+including 45 differences and 40 inconclusive comparisons. Byte-identical
+generated capture files share disk storage. Evidence is in
+`tmp/c89-native-file-provider`.

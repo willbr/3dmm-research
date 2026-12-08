@@ -1,6 +1,7 @@
 #include <string>
 #include <initializer_list>
 #include "kauai_core.h"
+#include "handle_services.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -63,6 +64,16 @@ static void Unique(Filename &value, FileType type, unsigned ticks)
     tickValue = ticks; tickCalls = 0; observed = &value;
     Word(value.FGetUnique(type)); observed = nullptr; Word(tickCalls); State(value);
 }
+static unsigned TemporarySequence(Filename &name)
+{
+    String leaf;
+    char text[kcchMaxStz];
+    unsigned sequence;
+    name.GetLeaf(&leaf);
+    leaf.GetSzs(text);
+    Check(std::sscanf(text, "Temp%4x", &sequence) == 1);
+    return sequence;
+}
 int main()
 {
     const auto snapshot = std::getenv("MM_FILENAME_NAMING_SNAPSHOT");
@@ -98,6 +109,24 @@ int main()
     stage = "temp-type"; vftgTemp = 'aB'; tickValue = 0x80000000; tickCalls = 0; Check(value.FGetTemp()); Word(tickCalls); State(value);
     stage = "temp-cache"; Env("TMP", tooLong); Env("TEMP", tooLong); Env("TMPDIR", tooLong);
     vftgTemp = ftgNil; tickValue = 0xffffffff; tickCalls = 0; Check(value.FGetTemp()); Word(tickCalls); State(value);
+    stage = "shared-temp-cache";
+    vftgTemp = 'T89';
+    const auto files = KauaiWorkingFileServices();
+    auto *record = static_cast<MMRegisteredFile *>(files->create_temp(files->context));
+    auto *legacy = FileObject::PfilCreateTemp();
+    Check(record && record->object == record && legacy && tickCalls == 3);
+    Filename workingName, legacyName;
+    KauaiCopyBlockFilename(files, record, workingName);
+    legacy->GetFni(&legacyName);
+    Check(workingName.FSameDir(&value) && legacyName.FSameDir(&value));
+    Check(workingName.Ftg() == vftgTemp && legacyName.Ftg() == vftgTemp);
+    Check(TemporarySequence(workingName) == ((TemporarySequence(value) + 1) & 0xffff));
+    Check(TemporarySequence(legacyName) == ((TemporarySequence(value) + 2) & 0xffff));
+    auto *adapter = FileObject::PfilFromFni(&workingName);
+    Check(adapter && FileObject::CoreFileRegistration(adapter) == record && adapter->CactRef() == 1);
+    files->release(files->context, record);
+    legacy->Release();
+    Check(!FileObject::PfilFirst() && workingName.TExists() == tNo && legacyName.TExists() == tNo);
     Env("TMP", savedTmp); Env("TEMP", savedTemp); Env("TMPDIR", savedTmpDir);
     for (auto bits : candidates) {
         Filename collision = root; leaf.FFormatSz(PszLit("Temp%04x"), static_cast<LegacyLong>(bits));
