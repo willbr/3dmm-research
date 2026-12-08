@@ -39740,3 +39740,38 @@ reproduced all 48 authored seek images. They matched retail on the nine
 filled-caption and 12 oversized-caption frames and each retained 13 frame
 differences in the cross-scene Paste movie. In the first-frame Cut movie,
 SDL Studio retained nine differences and Marcus retained four.
+
+## C89 Marcus live document playback refresh (8 December 2026)
+
+After a live edit, the C89 controller rebuilds the seek schedule and
+decides whether to reset background timing analysis or reload the current
+sound sheet. The headless fixture covers actor-only edits, sound and caption
+changes, schedule truncation, a retained entry, an unmatched live asset and
+failure when reloading the sheet. The x64 fixture and nine other focused
+headless checks passed. The x86 player, sound edit, playback and C89 checks
+also passed.
+
+The changed C implementation and headless fixture compiled in strict C89
+mode for Windows x86, Windows x64 and Linux x64. All 30 syntax checks
+passed. Marcus rebuilt and relaunched. The local evidence is in
+`tmp/c89-live-document-playback`.
+
+The before-and-after sound-edit fixture used the same timing helper. All
+eight saved `.3MM` files matched byte for byte. The three `.vmm` exports
+contained different generated storyboard source names. Reopening them in
+Marcus reproduced all six scene ranges and 12 sampled images. Six existing
+VMM samples also reproduced their scene ranges and first-frame images.
+
+Suite `20261208T095309Z-77103328` completed all 48 runs with a 1 GiB
+free-space floor. It reused the retail and SDL Studio captures and ran
+all 16 Marcus captures with the rebuilt binary. Compared with
+`20261208T094515Z-52f5d91f`, each host reproduced 251 seek images. Marcus
+also reproduced eight frame and presentation sequences and both audible
+PCM captures after trimming edge silence. All 144 retail verdicts stayed
+the same, including 45 different and 40 inconclusive component comparisons.
+
+The focused seek suites `20261208T095611Z-10ceb4cd` and
+`20261208T095632Z-9659cc12` opened the saved carried actor and scene sound
+movies in retail, SDL Studio and Marcus. SDL Studio and Marcus reproduced
+all four authored seek images before and after. Each host differed from
+retail on one frame per movie. The focused suites also used a 1 GiB floor.

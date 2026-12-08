@@ -569,13 +569,13 @@ bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, void *lease, MM::Error
     return host.Check(result);
 }
 MMMovieSceneJournal SceneJournal(const MarcusPlayer &movie);
+bool ReadSoundSheet(MarcusPlayer *, int index, MM::Error &, bool deferNewScene = true);
 
 struct LiveDocumentHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
     std::exception_ptr failure;
-    MarcusLiveDocumentInstallStatus installed{};
 
     template <class Effect> static int Run(void *p, Effect effect)
     {
@@ -591,18 +591,22 @@ struct LiveDocumentHost
             [](void *p, MMI32 source, void *file) {
                 return Run(p, [&](auto &h) { return MountGeneratedSource(h.movie, source, file, h.error); });
             },
-            [](void *p, const MarcusLiveDocument *document) {
+            [](void *p, const MarcusLiveDocument *document, MarcusLiveDocumentInstallStatus *installed) {
                 return Run(p, [&](auto &h) {
                     auto &movie = h.movie;
                     auto &session = movie.Session();
                     const auto journal = SceneJournal(movie);
                     h.error = {};
                     marcus_live_document_install_preview(&session, document, &journal, &movie.orbit_object,
-                                                         mm_preview_actor_diagnostics(), &h.installed);
-                    return MM::PreviewDiagnostics::CheckActorMembershipResult(session, h.installed.actors, h.error) &&
-                           MM::PreviewDiagnostics::CheckSceneSoundEdit(h.installed.sounds, h.error) &&
-                           MM::PreviewDiagnostics::CheckSceneCaptionEdit(h.installed.captions, h.error);
+                                                         mm_preview_actor_diagnostics(), installed);
+                    return MM::PreviewDiagnostics::CheckActorMembershipResult(session, installed->actors, h.error) &&
+                           MM::PreviewDiagnostics::CheckSceneSoundEdit(installed->sounds, h.error) &&
+                           MM::PreviewDiagnostics::CheckSceneCaptionEdit(installed->captions, h.error);
                 });
+            },
+            [](void *p) { static_cast<LiveDocumentHost *>(p)->movie.ResetTimingJob(); },
+            [](void *p, MMI32 scene) {
+                return Run(p, [=](auto &h) { return ReadSoundSheet(&h.movie, scene, h.error, false); });
             }};
     }
     bool Result(int status)
@@ -622,8 +626,6 @@ bool UpdateSeekSchedule(MarcusPlayer &player)
     return status == MM_SOUND_REFRAME_OK;
 }
 
-bool ReadSoundSheet(MarcusPlayer *, int index, MM::Error &, bool deferNewScene = true);
-
 bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
 {
     const auto &edits = *player.edits;
@@ -632,22 +634,9 @@ bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
         edits.sounds.get(), edits.captions.get()};
     LiveDocumentHost host{player, error, {}};
     const auto services = host.Services();
-    auto &session = player.Session();
-    const auto cached = mm_movie_sound_schedule_size(mm_preview_session_seek_schedule(&session));
-    if (!host.Result(marcus_live_document_apply(&input, &services, &session.live,
-                                               &player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder,
-                                               &player.names, &player.baseNames)) ||
-        !UpdateSeekSchedule(player))
-        return false;
-    const bool presentationChanged = host.installed.sounds == 2 || host.installed.captions == 2;
-    if (host.installed.actors == 2 || presentationChanged)
-        player.ResetTimingJob();
-    const auto selected = static_cast<std::size_t>(player.Selected());
-    if ((presentationChanged || selected < cached) && selected < player.sceneInfo.size() &&
-        player.FrameStatus().asset_number == player.sceneInfo.Number(selected) &&
-        mm_movie_sound_schedule_size(mm_preview_session_seek_schedule(&session)) <= selected)
-        return ReadSoundSheet(&player, player.Selected(), error, false);
-    return true;
+    return host.Result(marcus_live_document_apply(&input, &services, &player.Session(),
+                                                  &player.sceneInfo, &player.baseSceneInfo, &player.baseSceneOrder,
+                                                  &player.names, &player.baseNames));
 }
 bool ApplyCameras(MarcusPlayer &player, int index, const MarcusLiveEdits::Cameras &cameras, MM::Error &error)
 {

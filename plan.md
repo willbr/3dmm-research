@@ -4374,9 +4374,15 @@ now use C89. It applies the clipped rectangles in layout order, inverts a
 caret or highlights a range on immediate draws, and preserves the byte
 view's distinct deferred damage modes. Kauai supplies the graphics calls.
 
-Next, move the timing invalidation and sound schedule refresh after a
-Marcus live-document edit into the C89 controller. Use the selected scene
-and cached schedule before and after the edit to decide which effects run.
+Marcus's C89 live-document controller now publishes the edited scene rows
+and actor names, then updates the seek schedule. Actor, sound or caption
+changes reset timing analysis. It reloads the selected scene's sound sheet
+when that scene still matches the live asset and a presentation edit or a
+truncated schedule has made its cached entry unavailable.
+
+Next, move Marcus's live frame-range edit preparation into C89. Stage the
+range journal row, corresponding public scene row and replacement seek
+schedule together before publishing the edit.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

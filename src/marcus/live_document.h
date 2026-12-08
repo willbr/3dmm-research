@@ -137,15 +137,6 @@ typedef struct MarcusLiveDocument
     const MMMovieSceneArchiveJournal *captions;
 } MarcusLiveDocument;
 
-typedef struct MarcusLiveDocumentServices
-{
-    void *context;
-    int (*resources)(void *);
-    int (*retail)(void *);
-    int (*mount)(void *, MMI32 source, void *file);
-    int (*install)(void *, const MarcusLiveDocument *);
-} MarcusLiveDocumentServices;
-
 struct MMPreviewSession;
 struct MMPreviewFrameActorDiagnostics;
 struct MMPreviewSessionPresentationHost;
@@ -155,6 +146,17 @@ typedef struct MarcusLiveDocumentInstallStatus
 {
     int actors, sounds, captions;
 } MarcusLiveDocumentInstallStatus;
+
+typedef struct MarcusLiveDocumentServices
+{
+    void *context;
+    int (*resources)(void *);
+    int (*retail)(void *);
+    int (*mount)(void *, MMI32 source, void *file);
+    int (*install)(void *, const MarcusLiveDocument *, MarcusLiveDocumentInstallStatus *);
+    void (*reset_timing)(void *);
+    int (*reload_sound_sheet)(void *, MMI32 scene);
+} MarcusLiveDocumentServices;
 
 /* Install mounted actors, sound and captions in document order. A failed
  * step leaves prior steps available for the enclosing edit's recovery. */
@@ -177,10 +179,10 @@ int marcus_live_document_select_scene(const MarcusLiveSceneSelection *, MMI32 in
                                        struct MMPreviewAdmission *, int *name_status);
 
 enum { MARCUS_LIVE_DOCUMENT_FAILED, MARCUS_LIVE_DOCUMENT_OK, MARCUS_LIVE_DOCUMENT_MEMORY };
-/* Effects run synchronously without reentry or exceptions. Failure stops the
- * sequence and keeps the previous scene rows and actor names. Source and Preview effects that
- * already ran are left for the caller's existing edit recovery. */
-int marcus_live_document_apply(const MarcusLiveDocument *, const MarcusLiveDocumentServices *, const MMPreviewLive *,
+/* Effects run synchronously without reentry or exceptions. Publish scene rows
+ * and actor names before updating the seek schedule. A later playback failure
+ * leaves the published state and prior effects for the caller's edit recovery. */
+int marcus_live_document_apply(const MarcusLiveDocument *, const MarcusLiveDocumentServices *, struct MMPreviewSession *,
                                MarcusSceneRows *scenes, const MarcusSceneRows *base, const MMMovieSceneOrder *original,
                                MarcusActorNames *names, const MarcusActorNames *base_names);
 /* The archive open path mounts regenerated boards before selecting the first

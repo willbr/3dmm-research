@@ -94,6 +94,9 @@ typedef struct LiveDocumentProbe
     size_t count;
     MMI32 reject_source;
     int reject_allocations;
+    MarcusLiveDocumentInstallStatus installed;
+    int reject_sound_sheet;
+    MMI32 reloaded_scene;
 } LiveDocumentProbe;
 
 static int live_effect(void *context, char effect)
@@ -113,10 +116,18 @@ static int live_mount(void *p, MMI32 source, void *file)
     return file && source >= 30 && source <= 33 && live_effect(p, (char)('0' + source - 30)) &&
            source != probe->reject_source;
 }
-static int live_install(void *p, const MarcusLiveDocument *document)
+static int live_install(void *p, const MarcusLiveDocument *document, MarcusLiveDocumentInstallStatus *installed)
 {
     (void)document;
+    *installed = ((LiveDocumentProbe *)p)->installed;
     return live_effect(p, 'I');
+}
+static void live_reset_timing(void *p) { live_effect(p, 'T'); }
+static int live_reload_sound_sheet(void *p, MMI32 scene)
+{
+    LiveDocumentProbe *probe = p;
+    probe->reloaded_scene = scene;
+    return live_effect(p, 'S') && !probe->reject_sound_sheet;
 }
 static int name_is(const MarcusActorNames *names, MMI32 actor, const char *expected)
 {
@@ -144,7 +155,7 @@ static void live_dispose(void *p, void *block, MMU32 count)
     free(block);
 }
 
-/* Scene metadata and archive order only, with no renderer or UI input. */
+/* Live metadata and playback effects without a renderer or UI input. */
 static int check_live_document(MarcusPlayer *player)
 {
     static const unsigned char paint[MARCUS_BOARD_PIXELS] = {0};
@@ -152,6 +163,7 @@ static int check_live_document(MarcusPlayer *player)
     const MarcusScene authored = {"Authored", 40, -4, 80, MARCUS_TRANSITION_DISSOLVE};
     const MMMovieSceneSlot archive_scene = {{40, -4, 80, MARCUS_TRANSITION_DISSOLVE}, 6};
     const MMMovieSceneRange range = {40, -6, 83}, inserted_range = {7, 1, 5};
+    const MMMovieTimingScene cached_first = {{40, -4, 80}}, cached_second = {{3, 1, 2}};
     MMPreviewLiveScene definition = {7, 1, 2};
     MMPreviewLiveProp prop = {7, 41, 42, 2, 9, 1, 5, {0, 0, 0}};
     MMMovieActorTextEdit text = {0};
@@ -167,26 +179,27 @@ static int check_live_document(MarcusPlayer *player)
     MarcusBoardWire board = {0};
     MarcusSceneRows base = {0}, current = {0};
     MarcusActorNames base_names = {0}, names = {0};
-    MMPreviewLive live = {0};
-    MMPreviewLiveServices live_services = {0};
+    MMPreviewSession session = {0};
+    MMPreviewSessionServices session_services = {0};
     MMPreviewActor actor = {0};
     MarcusScene *rows;
-    LiveDocumentProbe probe = {{0}, 0, 0, 0};
+    LiveDocumentProbe probe = {0};
     MMStorageAllocator allocator = {NULL, live_resize, live_dispose};
-    MarcusLiveDocumentServices s = {NULL, live_resources, live_retail, live_mount, live_install};
+    MarcusLiveDocumentServices s = {NULL, live_resources, live_retail, live_mount, live_install,
+                                    live_reset_timing, live_reload_sound_sheet};
     const char counted[] = {'A', 0, 'B', 0};
     const char *name;
     char label[16];
     size_t bytes;
     int file = 1, ok = 0;
     allocator.context = s.context = &probe;
-    live_services.actor_release = live_actor_release;
-    CHECK(mm_preview_live_init(&live, NULL));
-    live.status.ready = 1;
-    live.status.asset_number = 7;
+    session_services.actor_release = live_actor_release;
+    CHECK(mm_preview_session_init(&session, NULL));
+    session.live.status.ready = 1;
+    session.live.status.asset_number = 7;
     actor.number = 42;
     actor.header.actor_id = 10;
-    CHECK(mm_preview_live_adopt(&live, &actor) == MM_PREVIEW_LIVE_OK);
+    CHECK(mm_preview_live_adopt(&session.live, &actor) == MM_PREVIEW_LIVE_OK);
     CHECK(marcus_scene_rows_init(&base, NULL) && marcus_scene_rows_init(&current, &allocator));
     CHECK(marcus_actor_names_init(&base_names, NULL) && marcus_actor_names_init(&names, NULL));
     CHECK(marcus_actor_names_set(&base_names, 9, "Original", 8));
@@ -240,25 +253,25 @@ static int check_live_document(MarcusPlayer *player)
     CHECK(marcus_live_document_mount_boards(&boards, &s) && !strcmp(probe.effects, "0"));
     probe.count = 0;
     probe.reject_source = 33;
-    CHECK(marcus_live_document_apply(&doc, &s, &live, &current, &base, &original, &names, &base_names) ==
+    CHECK(marcus_live_document_apply(&doc, &s, &session, &current, &base, &original, &names, &base_names) ==
           MARCUS_LIVE_DOCUMENT_FAILED);
     CHECK(!strcmp(probe.effects, "RL0123") && current.count == 1 && name_is(&names, 50, "Previous"));
     probe.count = 0;
     probe.reject_source = 0;
-    CHECK(marcus_live_document_apply(&doc, &s, &live, &current, &base, &original, &names, &base_names) ==
+    CHECK(marcus_live_document_apply(&doc, &s, &session, &current, &base, &original, &names, &base_names) ==
           MARCUS_LIVE_DOCUMENT_FAILED);
     CHECK(!strcmp(probe.effects, "RL0123I") && current.count == 1 && name_is(&names, 50, "Previous"));
     probe.count = 0;
-    live.actor_view = live_actor_view;
+    session.live.actor_view = live_actor_view;
     probe.reject_allocations = 1;
-    CHECK(marcus_live_document_apply(&doc, &s, &live, &current, &base, &original, &names, &base_names) ==
+    CHECK(marcus_live_document_apply(&doc, &s, &session, &current, &base, &original, &names, &base_names) ==
           MARCUS_LIVE_DOCUMENT_MEMORY);
     rows = (MarcusScene *)current.storage.buffers[0].data;
     CHECK(current.count == 1 && rows[0].first_frame == -4 && !strcmp(rows[0].name, "Authored"));
     CHECK(name_is(&names, 50, "Previous") && !marcus_actor_names_get(&names, 10, NULL));
     probe.count = 0;
     probe.reject_allocations = 0;
-    CHECK(marcus_live_document_apply(&doc, &s, &live, &current, &base, &original, &names, &base_names) ==
+    CHECK(marcus_live_document_apply(&doc, &s, &session, &current, &base, &original, &names, &base_names) ==
           MARCUS_LIVE_DOCUMENT_OK);
     CHECK(!strcmp(probe.effects, "RL0123I") && current.count == 3);
     CHECK(name_is(&names, 9, "Retail") && name_is(&names, 10, "Edited") && name_is(&base_names, 9, "Original"));
@@ -275,9 +288,57 @@ static int check_live_document(MarcusPlayer *player)
     CHECK(rows[1].chunk == 7 && rows[1].last_frame == 5 && !strcmp(rows[1].name, "Scene 2"));
     CHECK(rows[2].chunk == 3 && rows[2].first_frame == 1 && rows[2].last_frame == 1 && !strcmp(rows[2].name, "Scene 3"));
     CHECK(mm_movie_scene_order_data(&order)[0].slot == 6);
+
+    probe.count = 0;
+    probe.installed.actors = 2;
+    session.playback.selected = 1;
+    CHECK(marcus_live_document_apply(&doc, &s, &session, &current, &base, &original, &names, &base_names) ==
+          MARCUS_LIVE_DOCUMENT_OK);
+    CHECK(!strcmp(probe.effects, "RL0123IT"));
+
+    probe.count = 0;
+    probe.installed.actors = 1;
+    probe.installed.sounds = 2;
+    CHECK(marcus_live_document_apply(&doc, &s, &session, &current, &base, &original, &names, &base_names) ==
+          MARCUS_LIVE_DOCUMENT_OK);
+    CHECK(!strcmp(probe.effects, "RL0123ITS") && probe.reloaded_scene == 1);
+
+    probe.count = 0;
+    probe.installed.sounds = 1;
+    probe.installed.captions = 2;
+    session.playback.selected = 2;
+    CHECK(marcus_live_document_apply(&doc, &s, &session, &current, &base, &original, &names, &base_names) ==
+          MARCUS_LIVE_DOCUMENT_OK);
+    CHECK(!strcmp(probe.effects, "RL0123IT"));
+
+    probe.count = 0;
+    session.playback.selected = 1;
+    probe.reject_sound_sheet = 1;
+    CHECK(marcus_live_document_apply(&doc, &s, &session, &current, &base, &original, &names, &base_names) ==
+          MARCUS_LIVE_DOCUMENT_FAILED);
+    CHECK(!strcmp(probe.effects, "RL0123ITS") && current.count == 3 && name_is(&names, 10, "Edited"));
+
+    probe.count = 0;
+    probe.installed.captions = 1;
+    probe.reject_sound_sheet = 0;
+    session.playback.schedule = mm_movie_sound_schedule_create(.125);
+    CHECK(session.playback.schedule && mm_movie_sound_schedule_append(session.playback.schedule, &cached_first) &&
+          mm_movie_sound_schedule_append(session.playback.schedule, &cached_second));
+    CHECK(marcus_live_document_apply(&doc, &s, &session, &current, &base, &original, &names, &base_names) ==
+          MARCUS_LIVE_DOCUMENT_OK);
+    CHECK(!strcmp(probe.effects, "RL0123IS") && probe.reloaded_scene == 1 &&
+          mm_movie_sound_schedule_size(mm_preview_session_seek_schedule(&session)) == 1);
+
+    probe.count = 0;
+    session.playback.selected = 0;
+    session.live.status.asset_number = 40;
+    probe.installed.captions = 2;
+    CHECK(marcus_live_document_apply(&doc, &s, &session, &current, &base, &original, &names, &base_names) ==
+          MARCUS_LIVE_DOCUMENT_OK);
+    CHECK(!strcmp(probe.effects, "RL0123IT"));
     ok = 1;
 failed:
-    mm_preview_live_dispose(&live, &live_services);
+    mm_preview_session_dispose(&session, &session_services);
     marcus_actor_names_dispose(&names);
     marcus_actor_names_dispose(&base_names);
     marcus_scene_rows_dispose(&current);

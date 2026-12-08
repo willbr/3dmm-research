@@ -385,16 +385,21 @@ int marcus_live_document_select_scene(const MarcusLiveSceneSelection *selection,
     return status;
 }
 
-int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDocumentServices *s, const MMPreviewLive *live,
+int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDocumentServices *s, MMPreviewSession *session,
                                MarcusSceneRows *scenes, const MarcusSceneRows *base, const MMMovieSceneOrder *original,
                                MarcusActorNames *names, const MarcusActorNames *base_names)
 {
     const MMMovieActorMembershipJournal *members = doc->definitions.members;
     const MMMovieActorMembership *actors = mm_movie_membership_journal_data(members);
+    const size_t cached = mm_movie_sound_schedule_size(mm_preview_session_seek_schedule(session));
+    MarcusLiveDocumentInstallStatus installed = {0};
     MMU32 i;
+    MMI32 selected;
     MarcusActorNames staged;
+    const MarcusScene *rows;
+    int presentation_changed;
     int status = MARCUS_LIVE_DOCUMENT_MEMORY;
-    if (!mount_edit_sources(doc, s) || !s->install(s->context, doc))
+    if (!mount_edit_sources(doc, s) || !s->install(s->context, doc, &installed))
         return MARCUS_LIVE_DOCUMENT_FAILED;
     if (!marcus_actor_names_init(&staged, &names->storage.allocator))
         return MARCUS_LIVE_DOCUMENT_MEMORY;
@@ -405,7 +410,7 @@ int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDo
             !marcus_actor_names_set(&staged, actors[i].actor.actor_id, actors[i].draft.source.name,
                                     strlen(actors[i].draft.source.name)))
             goto done;
-    status = publish_live_text_names(live, doc->texts, &staged);
+    status = publish_live_text_names(&session->live, doc->texts, &staged);
     if (status != MARCUS_LIVE_DOCUMENT_OK)
         goto done;
     if (!marcus_scene_rows_rebuild(scenes, base, original, doc->order, doc->ranges))
@@ -416,5 +421,26 @@ int marcus_live_document_apply(const MarcusLiveDocument *doc, const MarcusLiveDo
     marcus_actor_names_swap(names, &staged);
 done:
     marcus_actor_names_dispose(&staged);
-    return status;
+    if (status != MARCUS_LIVE_DOCUMENT_OK)
+        return status;
+
+    status = mm_preview_session_update_seek_schedule(session, mm_movie_scene_order_view(doc->order, original), doc->ranges);
+    if (status == MM_SOUND_REFRAME_MEMORY)
+        return MARCUS_LIVE_DOCUMENT_MEMORY;
+    if (status != MM_SOUND_REFRAME_OK)
+        return MARCUS_LIVE_DOCUMENT_FAILED;
+
+    presentation_changed = installed.sounds == 2 || installed.captions == 2;
+    if (installed.actors == 2 || presentation_changed)
+        s->reset_timing(s->context);
+
+    selected = session->playback.selected;
+    rows = (const MarcusScene *)scenes->storage.buffers[0].data;
+    if (selected >= 0 && (size_t)selected < scenes->count &&
+        (presentation_changed || (size_t)selected < cached) &&
+        session->live.status.asset_number == (MMU32)rows[selected].chunk &&
+        mm_movie_sound_schedule_size(mm_preview_session_seek_schedule(session)) <= (size_t)selected &&
+        !s->reload_sound_sheet(s->context, selected))
+        return MARCUS_LIVE_DOCUMENT_FAILED;
+    return MARCUS_LIVE_DOCUMENT_OK;
 }
