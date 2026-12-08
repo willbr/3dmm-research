@@ -40327,3 +40327,33 @@ saved-movie runs (`20261208T121421Z-821aa0d7`) reproduced the previous
 scene ranges, camera slots and images. Both ports continue to differ
 from retail on frame 4 of the first scene in the scene-order export.
 Local evidence is in `tmp/c89-marcus-track-owner`.
+
+## C89 Marcus 3D text journal ownership (8 December 2026)
+
+Pasting a 3D text actor stages C89 text and membership journals in the
+same transaction. Wording, font, shape and material changes stage a
+private copy of the text journal. Undo retains the previous version and
+its file leases. Save Copy and the renderer use the live journal.
+
+The headless fixture captured an undo snapshot, replaced the text's
+template and verified the old name and file were still available.
+The old file released when the snapshot did, and a preview pin retained
+the replacement after the draft was released. Render and assembly
+requests preserved the text actor's mounted source and material flag.
+All 12 focused x64 checks and all six x86 checks passed. Changed C
+sources compiled under strict C89 on Windows x86, Windows x64 and
+Linux x64. Marcus was rebuilt and relaunched.
+
+Six 3D text saves matched the preceding build byte for byte on x86 and
+x64. Eight x64 sound-edit saves also matched. The 3D text saves
+reproduced six scene ranges and 11 authored images on x64. The pasted-text
+and retail-font edit saves matched the inputs to the retail comparison.
+Three generated VMMs reproduced six scene ranges and 12 authored
+images. Six existing VMMs reproduced their scene ranges and first-frame
+images.
+
+The 48-run suite (`20261208T121959Z-ef3ab3ea`) reproduced 251 seek
+images per player, eight Marcus frame and presentation sequences and
+two Marcus PCM captures. All 144 retail verdicts matched the previous
+suite, including its 45 differences and 40 inconclusive comparisons.
+Local evidence is in `tmp/c89-marcus-text-owner`.

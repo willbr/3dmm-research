@@ -244,13 +244,14 @@ void WorkerRequestModes()
     auto scenes = MarcusSceneJournalRef::Copy();
     auto members = MarcusMembershipJournalRef::Copy();
     auto tracks = MarcusTrackJournalRef::Copy();
+    auto texts = MarcusTextJournalRef::Copy();
     MarcusLiveEdits edits;
     MarcusTimingMount mounts[]{{2, "retail.3cn"}, {42, u8"mounted-\u6f22.3cn"}};
     MarcusPreviewMountSnapshot mountSnapshot{};
     mountSnapshot.mounts = mounts;
     mountSnapshot.count = 2;
     MarcusTimingRequest timing{};
-    auto scene = edits.WorkerScene(base, *scenes, members.get(), tracks.get(), ranges.get(), poses.get());
+    auto scene = edits.WorkerScene(base, *scenes, members.get(), tracks.get(), texts.get(), ranges.get(), poses.get());
     marcus_timing_request_init(&timing, &scene, &mountSnapshot);
     CHECK(timing.order == &base);
 
@@ -269,7 +270,15 @@ void WorkerRequestModes()
     CHECK(mm_movie_scene_archive_journal_set(presentation.get(), &archive));
     edits.sounds = presentation;
     edits.captions = presentation;
-    scene = edits.WorkerScene(base, *scenes, members.get(), tracks.get(), ranges.get(), poses.get(), cameras.get());
+    const auto textFile = MarcusEditFile::Hold(MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW));
+    MMMovieActorTextEdit text{};
+    text.scene = 9;
+    text.actor = 1;
+    text.source = 42;
+    text.file = textFile.get();
+    text.custom_material = 1;
+    CHECK(mm_movie_text_journal_set(texts.Edit(), &text));
+    scene = edits.WorkerScene(base, *scenes, members.get(), tracks.get(), texts.get(), ranges.get(), poses.get(), cameras.get());
     marcus_timing_request_init(&timing, &scene, &mountSnapshot);
     CHECK(timing.order == &scenes.get()->order);
 
@@ -308,6 +317,12 @@ void WorkerRequestModes()
         CHECK(added && (mode == Timing || (added->background == 12 && added->source == 42)));
         CHECK(snapshot.sounds.count == (mode != Assembly) && snapshot.captions.count == (mode != Assembly));
         CHECK(snapshot.cameras.count == (mode != Timing) && snapshot.poses.count == (mode == Render));
+        CHECK(snapshot.texts.count == (mode != Timing));
+        if (mode != Timing)
+        {
+            const auto text = mm_movie_text_journal_find(&snapshot.texts, 9, 1);
+            CHECK(text && text->source == 42 && text->custom_material && !text->file);
+        }
         marcus_timing_request_dispose(&snapshot);
     }
 }

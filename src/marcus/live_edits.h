@@ -34,18 +34,6 @@ struct MarcusEditFile
         return *static_cast<const Payload *>(marcus_file_lease_payload(p));
     }
 };
-struct MarcusEditedTexts : MMMovieTextJournal
-{
-    MarcusEditedTexts() { mm_movie_text_journal_init(this, nullptr, MarcusEditFile::Services()); }
-    MarcusEditedTexts(const MarcusEditedTexts &other) : MarcusEditedTexts()
-    {
-        if (!mm_movie_text_journal_copy(this, &other)) throw std::bad_alloc();
-    }
-    MarcusEditedTexts &operator=(const MarcusEditedTexts &) = delete;
-    ~MarcusEditedTexts() { mm_movie_text_journal_dispose(this); }
-    const MMMovieActorTextEdit *begin() const { return mm_movie_text_journal_data(this); }
-    const MMMovieActorTextEdit *end() const { return count ? begin() + count : begin(); }
-};
 struct MarcusEditedSceneArchives : MMMovieSceneArchiveJournal
 {
     MarcusEditedSceneArchives() { mm_movie_scene_archive_journal_init(this, nullptr, MarcusEditFile::Services()); }
@@ -76,8 +64,6 @@ struct MarcusStoryboards : MarcusBoardStore
 };
 struct MarcusLiveEdits
 {
-    using Texts = MarcusEditedTexts;
-    std::shared_ptr<const Texts> texts = std::make_shared<Texts>();
     std::shared_ptr<const MarcusEditedSceneArchives> sounds = std::make_shared<MarcusEditedSceneArchives>();
     std::shared_ptr<const MarcusEditedSceneArchives> captions = std::make_shared<MarcusEditedSceneArchives>();
     std::shared_ptr<const MarcusStoryboards> storyboards = std::make_shared<MarcusStoryboards>();
@@ -85,12 +71,13 @@ struct MarcusLiveEdits
     MarcusWorkerScene WorkerScene(const MMMovieSceneOrder &base, const MarcusSceneJournal &scenes,
                                   const MMMovieActorMembershipJournal *members,
                                   const MMMovieActorTrackJournal *tracks,
+                                  const MMMovieTextJournal *texts,
                                   const MMMovieRangeJournal *ranges,
                                   const MMMoviePoseJournal *poses = nullptr,
                                   const MMMovieCameraJournal *cameras = nullptr) const
     {
         return {&base, &scenes.order, ranges, &scenes.definitions, members, tracks, sounds.get(), captions.get(),
-                {cameras, poses, texts.get(), storyboards.get()}};
+                {cameras, poses, texts, storyboards.get()}};
     }
 };
 #endif

@@ -20,7 +20,7 @@ std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::filesystem::path &pa
                                               const std::shared_ptr<MarcusMovieFile> &source);
 void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesystem::path &destination,
     MMMovieCopyFormat, const MMMoviePoseJournal &, const MMMovieRangeJournal &, const MMMovieCameraJournal &,
-    const MarcusSceneJournal &, const MMMovieActorMembershipJournal &, const MMMovieActorTrackJournal &,
+    const MarcusSceneJournal &, const MMMovieActorMembershipJournal &, const MMMovieActorTrackJournal &, const MMMovieTextJournal &,
     const MarcusLiveEdits &,
     const std::filesystem::path &templates,
     const std::function<void(const std::filesystem::path &movie, const std::filesystem::path &candidate)> &bundle);

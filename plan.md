@@ -4468,8 +4468,15 @@ audio and camera-reframe edits stage private copies. Undo and the timing
 worker retain track versions directly. Save Copy and isolated previews
 read the current version, and preview mounts retain its source files.
 
-Next, move the 3D text actor journal and its staged template files into
-C89 ownership, including pasted text, appearance edits and preview requests.
+Marcus now owns the 3D text actor journal and its staged template files
+in C89. Paste stages the text and actor membership together. Text edits
+stage a private copy of the journal, so undo holds the previous name,
+appearance and template. Save Copy and isolated previews read the live
+journal, and preview mounts retain each generated template file.
+
+Next, move the scene sound and caption archive journals into C89
+ownership. Retain mounted archives across undo, playback timing and
+isolated previews.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

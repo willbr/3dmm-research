@@ -593,6 +593,72 @@ failed:
     return ok;
 }
 
+static int check_text_snapshot_lease(MarcusPlayer *player)
+{
+    int previous_released = 0, edited_released = 0, ok = 0;
+    MarcusFileLease *previous = marcus_file_lease_create(&previous_released, count_edit_file_release);
+    MarcusFileLease *edited = marcus_file_lease_create(&edited_released, count_edit_file_release);
+    MarcusTextJournalOwner *live = marcus_text_owner_create(NULL), *copy = NULL;
+    MarcusMovieState movie = {0};
+    MMPreviewSession session = {0};
+    MarcusSnapshotSource source = {0};
+    MarcusSnapshotRecord *snapshot = NULL;
+    MMMovieActorTextEdit text = {0};
+    const MMMovieActorTextEdit *row;
+    void *preview = NULL;
+
+    CHECK(previous && edited && live);
+    text.scene = 40;
+    text.actor = 73;
+    text.source = 41;
+    text.file = previous;
+    CHECK(mm_text_author_prepare_name("Pasted", &text.name) == MM_TEXT_NAME_OK &&
+          mm_movie_text_journal_set(marcus_text_owner_draft(live), &text));
+    marcus_file_lease_release(previous);
+    previous = NULL;
+    source.texts = live;
+    session.playback.selected = -1;
+    snapshot = marcus_snapshot_capture(&movie, &session, NULL, &source, NULL);
+    CHECK(snapshot && !marcus_text_owner_draft(live));
+    copy = marcus_text_owner_create(marcus_text_owner_read(live));
+    CHECK(copy);
+    marcus_text_owner_release(live);
+    live = NULL;
+
+    text.source = 42;
+    text.file = edited;
+    text.custom_material = 1;
+    CHECK(mm_text_author_prepare_name("Restyled", &text.name) == MM_TEXT_NAME_OK &&
+          mm_movie_text_journal_set(marcus_text_owner_draft(copy), &text));
+    marcus_file_lease_release(edited);
+    edited = NULL;
+    row = mm_movie_text_journal_find(marcus_text_owner_read(snapshot->source.texts), 40, 73);
+    CHECK(row && row->source == 41 && !strcmp(row->name.utf8, "Pasted") &&
+          marcus_file_lease_payload(row->file) == &previous_released && !previous_released);
+    marcus_snapshot_release(snapshot);
+    snapshot = NULL;
+    CHECK(previous_released == 1 && !edited_released);
+
+    row = mm_movie_text_journal_find(marcus_text_owner_read(copy), 40, 73);
+    CHECK(row && row->source == 42 && row->custom_material && !strcmp(row->name.utf8, "Restyled"));
+    preview = marcus_file_lease_pin(row->file);
+    marcus_text_owner_release(copy);
+    copy = NULL;
+    CHECK(!edited_released && marcus_file_lease_payload(preview) == &edited_released);
+    marcus_file_lease_release(preview);
+    preview = NULL;
+    CHECK(edited_released == 1);
+    ok = 1;
+failed:
+    marcus_snapshot_release(snapshot);
+    marcus_text_owner_release(live);
+    marcus_text_owner_release(copy);
+    marcus_file_lease_release(previous);
+    marcus_file_lease_release(edited);
+    marcus_file_lease_release(preview);
+    return ok;
+}
+
 static int check_scene_range_draft(MarcusPlayer *player)
 {
     static const MarcusScene live_rows[] = {{"First", 7, 1, 3, 0}, {"Second", 40, 4, 10, 0}};
@@ -2175,6 +2241,7 @@ int main(int argc, char **argv)
     CHECK(check_scene_journal_owner(player));
     CHECK(check_membership_owner(player));
     CHECK(check_track_owner(player));
+    CHECK(check_text_snapshot_lease(player));
     CHECK(check_scene_range_draft(player));
     CHECK(check_scene_range_playback(player));
     CHECK(check_snapshot_view(player));

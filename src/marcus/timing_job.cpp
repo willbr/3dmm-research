@@ -32,7 +32,7 @@ struct MarcusTimingJob::Impl
         mounts.Capture(session, ids);
         const auto scene = this->edits->WorkerScene(baseOrder, *marcus_scene_owner_read(scenes),
                                                    marcus_membership_owner_read(members), marcus_track_owner_read(tracks),
-                                                   nullptr);
+                                                   nullptr, nullptr);
         const MarcusTimingInput job{input.c_str(), this->resources.c_str(), fonts.c_str(), rate, modifier};
         const MarcusTimingFiles files{this, Reserve, Discard};
         const char *failure;

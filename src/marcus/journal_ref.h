@@ -72,4 +72,8 @@ using MarcusTrackJournalRef = MarcusJournalRef<MarcusTrackJournalOwner, MMMovieA
     marcus_track_owner_create, marcus_track_owner_retain, marcus_track_owner_release,
     marcus_track_owner_read, marcus_track_owner_draft>;
 
+using MarcusTextJournalRef = MarcusJournalRef<MarcusTextJournalOwner, MMMovieTextJournal,
+    marcus_text_owner_create, marcus_text_owner_retain, marcus_text_owner_release,
+    marcus_text_owner_read, marcus_text_owner_draft>;
+
 #endif

@@ -383,6 +383,7 @@ static void snapshot_retain_journals(const MarcusSnapshotSource *source)
     marcus_scene_owner_retain(source->scenes);
     marcus_membership_owner_retain(source->members);
     marcus_track_owner_retain(source->tracks);
+    marcus_text_owner_retain(source->texts);
 }
 
 static void snapshot_release_journals(const MarcusSnapshotSource *source)
@@ -393,6 +394,7 @@ static void snapshot_release_journals(const MarcusSnapshotSource *source)
     marcus_scene_owner_release(source->scenes);
     marcus_membership_owner_release(source->members);
     marcus_track_owner_release(source->tracks);
+    marcus_text_owner_release(source->texts);
 }
 
 static MarcusSnapshotRecord current_snapshot(const MarcusMovieState *movie, const MMPreviewSession *session,
@@ -475,12 +477,12 @@ static void snapshot_describe(void *p, const void *record, MMMovieSnapshotView *
     out->file = source->file;
     out->scenes = source->scenes ? &marcus_scene_owner_read(source->scenes)->definitions : NULL;
     out->members = marcus_membership_owner_read(source->members);
-    out->boards = source->document.boards;
-    out->texts = source->document.texts;
+    out->boards = source->boards;
+    out->texts = marcus_text_owner_read(source->texts);
     out->costumes = marcus_track_owner_read(source->tracks);
     out->ranges = marcus_range_owner_read(source->ranges);
-    out->sounds = source->document.sounds;
-    out->captions = source->document.captions;
+    out->sounds = source->sounds;
+    out->captions = source->captions;
 }
 
 static int snapshot_matches_scene(void *p, MMI32 scene)
