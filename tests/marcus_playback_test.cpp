@@ -398,7 +398,8 @@ void MoviePublicationPolicy()
                 order[count++] = step;
             }
         } calls{live, staged, placements, frame, camera, thumbnail, board, actor};
-        auto *record = marcus_snapshot_capture(&live.state, preview.get(), nullptr, &calls, [](const void *p) {
+        const MarcusSnapshotSource source{&calls};
+        auto *record = marcus_snapshot_capture(&live.state, preview.get(), nullptr, &source, [](const void *p) {
             auto &owner = *const_cast<Calls *>(static_cast<const Calls *>(p));
             if (owner.mark_release) owner.Mark('U');
         });

@@ -4429,9 +4429,14 @@ replacement position and borrows its native file and journal references.
 Retained records keep their references through failed undo and recovery.
 The C89 history releases them after successful undo, eviction or clearing.
 
-Next, move the snapshot's archive and journal identity view into C89 so
-the shared undo transaction can describe the live and captured records
-directly.
+Marcus snapshots now carry an archive and journal view in C89. The shared
+undo transaction uses the same C89 description for retained records and
+the current live document. C89 publishes the restored state and verifies
+the current scene. The host supplies native path equality and live
+references for these operations.
+
+Next, move retained range and pose journal ownership into C89. Preserve
+copy-on-write staging and the journals retained by undo and preview jobs.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -230,9 +230,15 @@ typedef struct MarcusSnapshotActorEdit
     int scene_scoped;
 } MarcusSnapshotActorEdit;
 
+typedef struct MarcusSnapshotSource
+{
+    const void *owners, *file;
+    MarcusLiveDocument document;
+} MarcusSnapshotSource;
+
 typedef struct MarcusSnapshotRecord
 {
-    const void *owners;
+    MarcusSnapshotSource source;
     MarcusSnapshotPosition position;
     MarcusSnapshotActorEdit actor_edit;
     int has_actor_edit;
@@ -244,21 +250,37 @@ typedef struct MarcusSnapshotSceneEdit
     int keep_framing, seek_frame;
 } MarcusSnapshotSceneEdit;
 
+typedef struct MarcusSnapshotLive
+{
+    MarcusSnapshotSource source;
+    struct MarcusMovieState *movie;
+    struct MMPreviewSession *session;
+    const MarcusSceneRows *scenes;
+} MarcusSnapshotLive;
+
+typedef struct MarcusSnapshotServices
+{
+    void *context;
+    void (*read_live)(void *, MarcusSnapshotLive *);
+    int (*same_file)(const void *, const void *);
+    int (*effect)(void *, MMMovieSnapshotEffect, const MarcusSnapshotRecord *, int recovering);
+} MarcusSnapshotServices;
+
 /* Capture owns the native references, even on allocation failure. The
- * release callback must not unwind. A null record is safe to release. */
+ * source describes the retained file and journals. The release callback
+ * must not unwind. A null record is safe to release. */
 MarcusSnapshotRecord *marcus_snapshot_capture(const struct MarcusMovieState *, const struct MMPreviewSession *,
-    const MarcusSnapshotActorEdit *, const void *owners, void (*release_owners)(const void *));
+    const MarcusSnapshotActorEdit *, const MarcusSnapshotSource *, void (*release_owners)(const void *));
 void marcus_snapshot_release(void *);
 void marcus_snapshot_clear(MMMovieSnapshotStack *);
 /* Takes the prepared record. The caller has already published the edit. */
 void marcus_snapshot_commit(MMMovieSnapshotStack *, struct MarcusMovieState *, MarcusSnapshotRecord *);
 /* Takes the prior record and borrows the replacement owners for the transaction.
  * Scene edits supply an admission request. Other edits verify the live view. */
-int marcus_snapshot_edit(MMMovieSnapshotStack *, MarcusSnapshotRecord *, const void *replacement_owners,
-                         const MarcusSnapshotSceneEdit *, const MMMovieSnapshotServices *);
+int marcus_snapshot_edit(MMMovieSnapshotStack *, MarcusSnapshotRecord *, const MarcusSnapshotSource *replacement,
+                         const MarcusSnapshotSceneEdit *, const MarcusSnapshotServices *);
 /* Borrow the current owners until undo and any recovery finish. */
-int marcus_snapshot_undo(MMMovieSnapshotStack *, const struct MarcusMovieState *, const struct MMPreviewSession *,
-                         const void *owners, const MMMovieSnapshotServices *);
+int marcus_snapshot_undo(MMMovieSnapshotStack *, const void *owners, const MarcusSnapshotServices *);
 
 typedef struct MarcusSnapshotViewServices
 {
