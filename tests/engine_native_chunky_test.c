@@ -717,12 +717,6 @@ static int check_temporary_archive(void)
     return ok;
 }
 
-static int equal_native_paths(void *context, void *a, void *b)
-{
-    (void)context;
-    return mm_native_paths_equal(a, b);
-}
-
 static void delete_named_file(void *context, MMRegisteredFile *file)
 {
     (void)context;
@@ -734,22 +728,35 @@ static int check_named_stream(const MMNativePathChar *path, void *reference)
     MMFileRegistry registry;
     MMRegisteredFile *record, *alias;
     MMFileOpsHost ops = {0};
+    MMNativeFileNames names = {0};
+    MMNativeFilename input, path_copy;
+    const MMFilenameValue name = mm_native_filename_view(&input), query = mm_native_filename_view(&path_copy);
     MMReadStream expected, stream;
     char header[MM_CHUNK_PREFIX_BYTES], copy[MM_CHUNK_PREFIX_BYTES];
-    int ok;
+    int ok, count = 0;
+    while (count <= MM_STRING_MAX && path[count])
+        ++count;
+    if (!count || count > MM_STRING_MAX)
+        return 0;
+    names.naming.path = mm_native_filename_path_host();
+    mm_filename_owned_init(&name, NULL);
+    mm_filename_owned_set_path(&name, path, count, NULL);
+    mm_filename_derive_type(&name, &names.naming.path.value);
+    mm_filename_owned_copy(&query, &name, 0, NULL);
     if (!mm_native_file_registry_init(&registry, NULL))
         return 0;
-    if (!mm_native_named_file_new(&record, &registry, (void *)path, path, MM_FILE_DENY_WRITE, NULL, NULL, NULL))
+    if (!mm_native_named_file_new(&record, &registry, &name, MM_FILE_DENY_WRITE, NULL, NULL, NULL))
     {
         mm_native_file_registry_dispose(&registry);
         return 0;
     }
+    mm_filename_owned_init(&name, NULL);
     ops.registry = &registry;
-    ops.equal_names = equal_native_paths;
     ops.destroy = delete_named_file;
+    mm_native_file_bind_names(&ops, &names);
     stream = mm_native_named_file_stream(record);
-    alias = mm_file_ops_acquire(&ops, (void *)path);
-    ok = record->object == record && mm_file_ops_find(&ops, (void *)path) == record &&
+    alias = mm_file_ops_acquire(&ops, (void *)&query);
+    ok = record->object == record && mm_file_ops_find(&ops, (void *)&query) == record &&
          alias == record && record->references->count == 2 &&
          mm_native_file_read_stream(reference, &expected) && stream.length == expected.length &&
          mm_read_exact(&expected, 0, header, sizeof(header));
@@ -759,7 +766,7 @@ static int check_named_stream(const MMNativePathChar *path, void *reference)
     if (alias)
         mm_file_ops_release(&ops, alias);
     mm_file_ops_release(&ops, record);
-    ok = ok && !mm_file_ops_find(&ops, (void *)path);
+    ok = ok && !mm_file_ops_find(&ops, (void *)&query);
     mm_native_file_registry_dispose(&registry);
     return ok;
 }

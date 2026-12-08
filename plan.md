@@ -4631,9 +4631,15 @@ a wrapper, it attaches one to the same registration and inherits the
 current reference count. Shared cache lookup still selects an already
 open legacy graph for the matching file.
 
-Next, move the working provider's stored filename and name operations
-into C89. Preserve name matching and rename behavior across native and
-legacy callers.
+Registered files now own their counted path and file type in C89.
+The working and legacy providers share C89 name matching, rename,
+replacement and temporary name selection. They use the same naming
+sequence and cached temporary directory. Legacy `Filename` arguments
+are borrowed as C views and saved names are copied back at that boundary.
+
+Next, pass C filename values from Studio's movie open and save services
+to the registered provider. Keep filename conversion at the application
+boundary and preserve remembered targets and portable movie mounts.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

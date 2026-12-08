@@ -104,7 +104,9 @@ bool FileObject::FWriteRgb(void *data, LegacyLong bytes, FilePosition position)
 ***************************************************************************/
 bool FileObject::FSwapNames(PFileObject pfil)
 {
-    Filename scratch;
+    MMNativeFilename storage;
+    auto scratch = mm_native_filename_view(&storage);
+    mm_filename_owned_init(&scratch, nullptr);
     const auto host = CoreFileOps();
     return mm_file_ops_swap(&host, _registration, pfil->_registration, &scratch) != 0;
 }
@@ -116,5 +118,6 @@ bool FileObject::FSwapNames(PFileObject pfil)
 bool FileObject::FRename(Filename *pfni)
 {
     const auto host = CoreFileOps();
-    return mm_file_ops_rename(&host, _registration, pfni) != 0;
+    auto name = pfni->_ValueView();
+    return mm_file_ops_rename(&host, _registration, &name) != 0;
 }

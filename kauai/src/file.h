@@ -67,19 +67,17 @@ class FileObject : public FileObject_PAR
     ASSERT
 
   protected:
-    Filename _fni;
     MMRegisteredFile *_registration = nullptr;
 
     // private methods
     FileObject(Filename *pfni, LegacyUlong grffil);
+    FileObject(const MMFilenameValue &, LegacyUlong grffil);
     FileObject() = default;
     ~FileObject(void);
 
     bool _FOpen(bool fCreate, LegacyUlong grffil);
     void _Close(bool fFinal = fFalse);
     MMFileOwnerHost _OwnerHost();
-    Filename *_Name() { return static_cast<Filename *>(_registration->name); }
-    static void _CopyName(Filename *destination, Filename *source);
     static const MMNativeNamedFileDiagnostics *_FileDiagnostics(bool adapter = true);
     static MMFileRegistry *_Registry();
 
@@ -103,6 +101,7 @@ class FileObject : public FileObject_PAR
     static MMFileOpsHost CoreFileOps();
     static MMFileOpsHost CoreWorkingFileOps();
     static MMRegisteredFile *CoreFileRegistration(void *file);
+    static void CoreFilenameView(void *, MMFilenameValue *);
     static PFileObject FromRegistration(MMRegisteredFile *);
     static PFileObject ExistingAdapter(const MMRegisteredFile *);
 #ifdef DEBUG
@@ -134,10 +133,7 @@ class FileObject : public FileObject_PAR
     {
         return FPure(GrffilCur() & ffilTemp);
     }
-    void GetFni(Filename *pfni)
-    {
-        _CopyName(pfni, _Name());
-    }
+    void GetFni(Filename *pfni);
     void GetStnPath(PString pstn);
 
     bool FSetFpMac(FilePosition fp);

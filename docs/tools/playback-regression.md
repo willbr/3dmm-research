@@ -41346,3 +41346,41 @@ SDL frame, presentation and sound event sequences matched the preceding
 build. All 144 retail verdicts matched, including 45 differences and
 40 inconclusive comparisons. The run used a 512 MiB free-space threshold
 and kept its raw captures. Evidence is in `tmp/c89-working-registrations`.
+
+## C89 filenames for registered files (8 December 2026)
+
+Every registration now owns its counted filename and file type in C89.
+Working and legacy providers use the same native name matching,
+temporary naming, rename and replacement services. Both providers use
+the existing temporary sequence and directory cache. The standalone C
+fixture clears the input name after registration and checks that lookup
+and reopening still work. The working-cache fixture moves the archive
+through the legacy API and back through the working provider, checking
+the registration, file type and name in both directions.
+
+The native save round trip reproduced the movie bytes and all 18
+runtime fingerprints and released its private workspaces. The two
+changed C sources passed strict C89 compilation on Windows x86 and x64
+in both path profiles and on Linux x64. Studio and Marcus rebuilt, and
+Marcus was relaunched.
+
+All 52 focused x64 tests, 46 x86 tests, 23 standalone x86 tests, 13
+Windows filename and native file tests and 31 C89 syntax checks passed.
+The x64 rerun used a dedicated temporary directory after two tests
+reported file-operation failures in the parallel run.
+
+Studio's ordinary and read-only saves, locked-file recovery and six
+saved VMMs matched the previous build byte for byte. Six sampled VMM
+frames matched. Rejecting a malformed VMM restored the previous
+mounts, actor state and viewport. Retail reopened Save As, Save and
+the recovered output with matching actor state in suite
+`20261208T192305Z-a04c96cf`.
+
+Suite `20261208T192041Z-209f8efb` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per
+player, eight Marcus frame and presentation sequences, two audible
+PCM captures, and eight SDL frame, presentation and sound event
+sequences matched the preceding build. All 144 retail verdicts
+matched, including 45 differences and 40 inconclusive comparisons.
+Generated linker and symbol files were compressed to make space for
+the captures. Evidence is in `tmp/c89-native-filenames`.

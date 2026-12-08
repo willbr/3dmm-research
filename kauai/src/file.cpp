@@ -45,7 +45,9 @@ void ReleaseResourceObject(void *, void *memory, MMU32) { FreePpvDebug(&memory, 
 const MMStorageAllocator resourceObjects = {nullptr, AllocateResourceObject, ReleaseResourceObject};
 MMRegisteredFile *CreateTemporaryFile(const MMFileOpsHost *files)
 {
-    Filename scratch;
+    MMNativeFilename name;
+    auto scratch = mm_native_filename_view(&name);
+    mm_filename_owned_init(&scratch, nullptr);
     return mm_file_ops_temp(files, nullptr, &scratch);
 }
 int PackHandle(void *context, void **handle) { return vpcodmUtil->FCompressPhq(handle, *static_cast<LegacyLong *>(context)); }
@@ -63,14 +65,15 @@ const MMBlockFileServices *KauaiBlockFileServices()
         &ops,
         FileObject::CoreFileRegistration,
         CreateTemporaryFile,
-        [](MMRegisteredFile *file) -> void * { return FileObject::FromRegistration(file); }};
+        [](MMRegisteredFile *file) -> void * { return FileObject::FromRegistration(file); },
+        FileObject::CoreFilenameView};
     static const auto services = mm_registered_block_files(&binding);
     return &services;
 }
 const MMBlockFileServices *KauaiWorkingFileServices()
 {
     static const auto ops = FileObject::CoreWorkingFileOps();
-    static MMRegisteredBlockFiles binding = {&ops, nullptr, CreateTemporaryFile, nullptr};
+    static MMRegisteredBlockFiles binding = {&ops, nullptr, CreateTemporaryFile, nullptr, FileObject::CoreFilenameView};
     static const auto services = mm_registered_block_files(&binding);
     return &services;
 }
@@ -134,13 +137,8 @@ PFileObject FileObject::FromRegistration(MMRegisteredFile *record)
 #ifdef DEBUG
 void FileObject::MarkRegistration(const MMRegisteredFile *record)
 {
-    if (record)
-    {
-        auto *file = ExistingAdapter(record);
-        MarkMemObj(file);
-        if (!file || record->name != &file->_fni)
-            MarkMemObj(static_cast<PFilename>(record->name));
-    }
+    auto *file = ExistingAdapter(record);
+    MarkMemObj(file);
 }
 void FileObject::MarkRegistry()
 {
@@ -169,10 +167,9 @@ PFileObject FileObject::PfilNext(void)
     return FromRegistration(mm_file_registry_next(_registration));
 }
 
-void FileObject::_CopyName(Filename *destination, Filename *source)
+void FileObject::CoreFilenameView(void *filename, MMFilenameValue *view)
 {
-    const auto output = destination->_StorageView(), input = source->_StorageView();
-    mm_filename_owned_copy(&output, &input, 1, nullptr);
+    *view = static_cast<PFilename>(filename)->_ValueView();
 }
 
 MMFileOpsHost FileObject::CoreFileOps()
@@ -180,20 +177,11 @@ MMFileOpsHost FileObject::CoreFileOps()
     static_assert(tNo == MM_FILE_NAME_MISSING, "native file status contract");
     MMFileOpsHost host{};
     host.registry = _Registry();
-    host.equal_names = [](void *, void *a, void *b) -> int { return static_cast<Filename *>(a)->FEqual(static_cast<Filename *>(b)); };
-    host.copy_name = [](void *, void *dst, const void *src) {
-        _CopyName(static_cast<PFilename>(dst), static_cast<PFilename>(const_cast<void *>(src)));
-    };
-    host.unique_name = [](void *, void *p) -> int { auto *name = static_cast<Filename *>(p); return name->FGetUnique(name->Ftg()); };
-    host.temp_name = [](void *, void *p) -> int { return static_cast<Filename *>(p)->FGetTemp(); };
-    host.same_directory = [](void *, void *a, void *b) -> int { return static_cast<Filename *>(a)->FSameDir(static_cast<Filename *>(b)); };
-    host.rename_name = [](void *, void *a, void *b) -> int { return static_cast<Filename *>(a)->FRename(static_cast<Filename *>(b)); };
-    host.name_status = [](void *, void *p) -> int { return static_cast<Filename *>(p)->TExists(); };
-    host.delete_name = [](void *, void *p) -> int { return static_cast<Filename *>(p)->FDelete(); };
+    Filename::_BindFileNames(&host);
     host.construct = [](void *, void *p, MMU32 flags) -> MMRegisteredFile * {
         try
         {
-            auto *file = NewObj FileObject(static_cast<Filename *>(p), flags);
+            auto *file = NewObj FileObject(*static_cast<const MMFilenameValue *>(p), flags);
             return file ? file->_registration : nullptr;
         }
         catch (const std::bad_alloc &)
@@ -206,11 +194,7 @@ MMFileOpsHost FileObject::CoreFileOps()
         if (auto *file = ExistingAdapter(record))
             delete file;
         else
-        {
-            auto *name = static_cast<PFilename>(record->name);
             mm_native_named_file_delete(record);
-            delete name;
-        }
     };
     host.invalid_release = [](void *, void *) { Bug("calling Release without an AddRef"); };
     host.issue = [](void *, int code) {
@@ -222,7 +206,6 @@ MMFileOpsHost FileObject::CoreFileOps()
         }
     };
 #ifdef DEBUG
-    host.validate_name = [](void *, void *p) { AssertPo(static_cast<Filename *>(p), ffniFile); };
     host.validate_file = [](void *, const MMRegisteredFile *record) {
         AssertNilOrPo(ExistingAdapter(record), 0);
     };
@@ -245,16 +228,10 @@ MMFileOpsHost FileObject::CoreWorkingFileOps()
 {
     auto host = CoreFileOps();
     host.construct = [](void *, void *p, MMU32 flags) -> MMRegisteredFile * {
-        auto *name = NewObj Filename;
-        if (!name)
-            return nullptr;
-        _CopyName(name, static_cast<PFilename>(p));
         MMRegisteredFile *record;
-        if (mm_native_named_file_new(&record, _Registry(), name,
-                                     reinterpret_cast<const MMNativePathChar *>(name->_Path()), flags,
+        if (mm_native_named_file_new(&record, _Registry(), static_cast<const MMFilenameValue *>(p), flags,
                                      nullptr, nullptr, _FileDiagnostics(false)))
             return record;
-        delete name;
         PushErc(ercOomNew);
         return nullptr;
     };
@@ -269,12 +246,13 @@ MMRegisteredFile *FileObject::CoreFileRegistration(void *file)
 /***************************************************************************
     Constructor for a file.
 ***************************************************************************/
-FileObject::FileObject(Filename *pfni, LegacyUlong grffil)
+FileObject::FileObject(Filename *pfni, LegacyUlong grffil) : FileObject(pfni->_ValueView(), grffil)
 {
-    AssertPo(pfni, ffniFile);
-    _CopyName(&_fni, pfni);
-    if (!mm_native_named_file_new(&_registration, _Registry(), &_fni,
-                                  reinterpret_cast<const MMNativePathChar *>(_fni._Path()), grffil,
+}
+
+FileObject::FileObject(const MMFilenameValue &name, LegacyUlong grffil)
+{
+    if (!mm_native_named_file_new(&_registration, _Registry(), &name, grffil,
                                   this, &_references, _FileDiagnostics()))
         throw std::bad_alloc();
 }
@@ -285,12 +263,7 @@ FileObject::FileObject(Filename *pfni, LegacyUlong grffil)
 FileObject::~FileObject(void)
 {
     if (_registration)
-    {
-        auto *name = _Name();
         mm_native_named_file_delete(_registration);
-        if (name != &_fni)
-            delete name;
-    }
 }
 
 /***************************************************************************
@@ -299,7 +272,8 @@ FileObject::~FileObject(void)
 PFileObject FileObject::PfilOpen(Filename *pfni, LegacyUlong grffil)
 {
     const auto host = CoreFileOps();
-    auto *record = mm_file_ops_open(&host, pfni, grffil);
+    auto name = pfni->_ValueView();
+    auto *record = mm_file_ops_open(&host, &name, grffil);
     auto *file = FromRegistration(record);
     if (record && !file)
         mm_file_ops_release(&host, record);
@@ -317,7 +291,8 @@ MMReadStream FileObject::ReadStream()
 PFileObject FileObject::PfilCreate(Filename *pfni, LegacyUlong grffil)
 {
     const auto host = CoreFileOps();
-    return ExistingAdapter(mm_file_ops_create(&host, pfni, grffil));
+    auto name = pfni->_ValueView();
+    return ExistingAdapter(mm_file_ops_create(&host, &name, grffil));
 }
 
 /***************************************************************************
@@ -327,9 +302,12 @@ PFileObject FileObject::PfilCreate(Filename *pfni, LegacyUlong grffil)
 ***************************************************************************/
 PFileObject FileObject::PfilCreateTemp(Filename *pfni)
 {
-    Filename scratch;
     const auto host = CoreFileOps();
-    return ExistingAdapter(mm_file_ops_temp(&host, pfni, &scratch));
+    MMNativeFilename storage;
+    auto scratch = mm_native_filename_view(&storage);
+    mm_filename_owned_init(&scratch, nullptr);
+    auto name = pfni ? pfni->_ValueView() : MMFilenameValue{};
+    return ExistingAdapter(mm_file_ops_temp(&host, pfni ? &name : nullptr, &scratch));
 }
 
 /***************************************************************************
@@ -339,7 +317,8 @@ PFileObject FileObject::PfilCreateTemp(Filename *pfni)
 PFileObject FileObject::PfilFromFni(Filename *pfni)
 {
     const auto host = CoreFileOps();
-    return FromRegistration(mm_file_ops_find(&host, pfni));
+    auto name = pfni->_ValueView();
+    return FromRegistration(mm_file_ops_find(&host, &name));
 }
 
 /***************************************************************************
@@ -367,11 +346,16 @@ void FileObject::Release(void)
 void FileObject::GetStnPath(PString pstn)
 {
     AssertThis(0);
+    Filename name;
+    GetFni(&name);
+    name.GetStnPath(pstn);
+}
 
-    const auto host = _OwnerHost();
-    host.enter(host.context);
-    _Name()->GetStnPath(pstn);
-    host.leave(host.context);
+void FileObject::GetFni(Filename *pfni)
+{
+    const auto host = CoreFileOps();
+    auto name = pfni->_StorageView();
+    mm_file_ops_copy_name(&host, _registration, &name);
 }
 
 /***************************************************************************
@@ -392,9 +376,11 @@ void FileObject::SetTemp(bool fTemp)
 bool FileObject::FSetFni(Filename *pfni)
 {
     AssertPo(pfni, ffniFile);
-    Filename scratch;
     const auto host = CoreFileOps();
-    return mm_file_ops_set_name(&host, _registration, pfni, &scratch) != 0;
+    MMNativeFilename storage;
+    auto scratch = mm_native_filename_view(&storage), name = pfni->_ValueView();
+    mm_filename_owned_init(&scratch, nullptr);
+    return mm_file_ops_set_name(&host, _registration, &name, &scratch) != 0;
 }
 
 /***************************************************************************
@@ -432,8 +418,9 @@ void FileObject::AssertValid(LegacyUlong grf)
 {
     FileObject_PAR::AssertValid(fobjAllocated);
     const auto host = _OwnerHost();
+    const auto ops = CoreFileOps();
     host.enter(host.context);
-    AssertPo(_Name(), ffniFile);
+    ops.validate_name(ops.context, _registration->name);
     host.leave(host.context);
     const bool found = mm_file_registry_contains(_Registry(), _registration) != 0;
     Assert(found, "not in file list");

@@ -121,17 +121,21 @@ void mm_file_ops_clear_marks(const MMFileOpsHost *);
 void mm_file_ops_close_unmarked(const MMFileOpsHost *);
 void mm_file_ops_shutdown(const MMFileOpsHost *);
 
+struct MMFilenameValue;
 typedef struct MMRegisteredBlockFiles {
     const MMFileOpsHost *ops;
     MMRegisteredFile *(*registration)(void *file);
     MMRegisteredFile *(*create_temp)(const MMFileOpsHost *);
     void *(*object)(MMRegisteredFile *);
+    void (*filename)(void *external, struct MMFilenameValue *view);
 } MMRegisteredBlockFiles;
 /* The binding and operations must outlive the returned services. Temporary
  * creation transfers a reference. Without a mapper the file token is its
  * registration. With a mapper it is the registered object, or the token
  * returned by the optional inverse mapper. A failed inverse mapping on an
- * owning result drops the acquired reference. */
+ * owning result drops the acquired reference. The optional filename adapter
+ * borrows a view of an external input, output or scratch name. The registry
+ * continues to use its own name tokens. */
 MMBlockFileServices mm_registered_block_files(MMRegisteredBlockFiles *);
 #ifdef __cplusplus
 }

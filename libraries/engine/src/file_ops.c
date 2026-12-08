@@ -2,6 +2,7 @@
  * file.cpp/file_native.cpp. Copyright (c) Microsoft Corporation.
  * Licensed under the MIT License. */
 #include "mm/file_ops.h"
+#include "mm/filename_value.h"
 #include <stddef.h>
 
 static void enter_registry(const MMFileRegistry *registry)
@@ -317,28 +318,39 @@ static void lower_block_file_error(void *context, void *file, MMI32 level)
     leave_file(&host);
 }
 
+static void *block_filename(const MMRegisteredBlockFiles *binding, void *name, MMFilenameValue *view)
+{
+    if (!name || !binding->filename)
+        return name;
+    binding->filename(name, view);
+    return view;
+}
+
 static int block_file_matches(void *context, void *file, void *path, int *matches)
 {
     const MMRegisteredBlockFiles *binding = context;
     const MMRegisteredFile *registered = block_registration(binding, file);
+    MMFilenameValue view;
     if (!registered)
         return 0;
-    *matches = mm_file_ops_matches(binding->ops, registered, path);
+    *matches = mm_file_ops_matches(binding->ops, registered, block_filename(binding, path, &view));
     return 1;
 }
 
 static void *create_block_file_near(void *context, void *current, void *path, void *scratch)
 {
     const MMRegisteredBlockFiles *binding = context;
+    MMFilenameValue input, output;
+    void *basis = block_filename(binding, path, &input);
     MMRegisteredFile *file;
-    if (!path)
+    if (!basis)
     {
         const MMRegisteredFile *registered = block_registration(binding, current);
         if (!registered)
             return NULL;
-        path = registered->name;
+        basis = registered->name;
     }
-    file = mm_file_ops_temp(binding->ops, path, scratch);
+    file = mm_file_ops_temp(binding->ops, basis, block_filename(binding, scratch, &output));
     return owned_block_token(binding, file);
 }
 
@@ -346,7 +358,8 @@ static int replace_block_file(void *context, void *file, void *path)
 {
     const MMRegisteredBlockFiles *binding = context;
     MMRegisteredFile *registered = block_registration(binding, file);
-    return registered && mm_file_ops_rename_replacing(binding->ops, registered, path);
+    MMFilenameValue view;
+    return registered && mm_file_ops_rename_replacing(binding->ops, registered, block_filename(binding, path, &view));
 }
 
 static int swap_block_files(void *context, void *fresh, void *old, void *scratch)
@@ -354,41 +367,49 @@ static int swap_block_files(void *context, void *fresh, void *old, void *scratch
     const MMRegisteredBlockFiles *binding = context;
     MMRegisteredFile *a = block_registration(binding, fresh);
     MMRegisteredFile *b = block_registration(binding, old);
-    return a && b && mm_file_ops_swap(binding->ops, a, b, scratch);
+    MMFilenameValue view;
+    return a && b && mm_file_ops_swap(binding->ops, a, b, block_filename(binding, scratch, &view));
 }
 
 static void *find_block_file(void *context, void *path)
 {
     const MMRegisteredBlockFiles *binding = context;
-    return block_token(binding, mm_file_ops_find(binding->ops, path));
+    MMFilenameValue view;
+    return block_token(binding, mm_file_ops_find(binding->ops, block_filename(binding, path, &view)));
 }
 
 static void *open_block_file(void *context, void *path, MMU32 flags, int create)
 {
     const MMRegisteredBlockFiles *binding = context;
-    MMRegisteredFile *file = create ? mm_file_ops_create(binding->ops, path, flags) :
-                                     mm_file_ops_open(binding->ops, path, flags);
+    MMFilenameValue view;
+    void *name = block_filename(binding, path, &view);
+    MMRegisteredFile *file = create ? mm_file_ops_create(binding->ops, name, flags) :
+                                     mm_file_ops_open(binding->ops, name, flags);
     return owned_block_token(binding, file);
 }
 
 static int temp_block_file_name(void *context, void *basis, void *scratch)
 {
     const MMRegisteredBlockFiles *binding = context;
-    return mm_file_ops_temp_name(binding->ops, basis, scratch);
+    MMFilenameValue input, output;
+    return mm_file_ops_temp_name(binding->ops, block_filename(binding, basis, &input),
+                                 block_filename(binding, scratch, &output));
 }
 
 static void *acquire_block_file(void *context, void *path)
 {
     const MMRegisteredBlockFiles *binding = context;
-    return owned_block_token(binding, mm_file_ops_acquire(binding->ops, path));
+    MMFilenameValue view;
+    return owned_block_token(binding, mm_file_ops_acquire(binding->ops, block_filename(binding, path, &view)));
 }
 
 static void copy_block_file_name(void *context, void *file, void *output)
 {
     const MMRegisteredBlockFiles *binding = context;
     const MMRegisteredFile *registered = block_registration(binding, file);
+    MMFilenameValue view;
     if (registered)
-        mm_file_ops_copy_name(binding->ops, registered, output);
+        mm_file_ops_copy_name(binding->ops, registered, block_filename(binding, output, &view));
 }
 
 static void flush_block_file(void *context, void *file)

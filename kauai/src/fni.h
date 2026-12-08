@@ -85,6 +85,7 @@ class Filename : public Filename_PAR
     bool _FChangeLeaf(PString pstn);
     MMFilenameValue _ValueView();
     MMFilenameValue _StorageView();
+    static void _BindFileNames(struct MMFileOpsHost *);
     achar *_Path();
     void _SetRawPath(achar *);
 

@@ -14,6 +14,7 @@
 #include "mm/filename_path.h"
 #include "mm/filename_naming.h"
 #include "mm/filename_case.h"
+#include "mm/native_named_file.h"
 ASSERTNAME
 namespace Group { MMStorageAllocator CollectionAllocator(); }
 
@@ -72,17 +73,23 @@ MMStringValue FilenameStringValue(PString string)
 }
 MMFilenameValueHost FilenameValueHost()
 {
-    MMFilenameValueHost host{};
-    host.upper = [](void *, unsigned ch) -> unsigned { return static_cast<byte>(ChsUpper(static_cast<schar>(ch))); };
-    host.separator = [](void *, unsigned ch) -> int { return KauaiFiles::IsSeparator(static_cast<achar>(ch)); };
+    auto host = mm_native_filename_path_host().value;
     host.failed = [](void *) { PushErc(ercFniGeneral); };
 #ifdef DEBUG
     static_assert(ffniFile == (MM_FILENAME_FILE << 16) && ffniDir == (MM_FILENAME_DIR << 16) &&
                   ffniEmpty == (MM_FILENAME_EMPTY << 16), "native filename validation flags");
     host.validate = [](void *, const MMFilenameValue *value, int flags) {
         auto *owner = static_cast<Filename *>(value->owner);
-        if (flags == MM_FILENAME_BASE) { AssertBasePo(owner, 0); }
-        else { AssertPo(owner, static_cast<LegacyUlong>(flags) << 16); }
+        if (owner)
+        {
+            if (flags == MM_FILENAME_BASE) { AssertBasePo(owner, 0); }
+            else { AssertPo(owner, static_cast<LegacyUlong>(flags) << 16); }
+        }
+        else if (flags != MM_FILENAME_BASE)
+        {
+            const auto host = FilenameOwnedHost();
+            mm_filename_owned_validate(value, flags, &host);
+        }
     };
     host.assertion = [](void *, int code) {
         switch (code) {
@@ -101,33 +108,8 @@ MMFilenamePathHost FilenamePathHost()
                   "native filename navigation flags");
     static_assert(tNo == MM_FILENAME_NO && tYes == MM_FILENAME_YES && tMaybe == MM_FILENAME_MAYBE,
                   "native filename status contract");
-    static_assert(static_cast<int>(KauaiFiles::Status::Found) == MM_FILENAME_FOUND &&
-                  static_cast<int>(KauaiFiles::Status::Missing) == MM_FILENAME_MISSING &&
-                  static_cast<int>(KauaiFiles::Status::Error) == MM_FILENAME_INFO_ERROR, "native filename info contract");
-    MMFilenamePathHost host{}; host.value = FilenameValueHost();
-    host.full_path = [](void *, const void *input, void *output, MMI32 capacity) -> MMI32 {
-        return static_cast<MMI32>(KauaiFiles::FullPath(static_cast<const achar *>(input), static_cast<achar *>(output), capacity));
-    };
-    host.find_path = [](void *, const void *input, const void *search, void *output, MMI32 capacity) -> MMI32 {
-        return static_cast<MMI32>(KauaiFiles::FindInPath(static_cast<const achar *>(input), static_cast<const achar *>(search),
-                                                      static_cast<achar *>(output), capacity));
-    };
-    host.separator = [](void *) -> unsigned { return KauaiFiles::Separator(); };
-    host.info = [](void *, const void *path, MMFilenameInfo *out) -> int {
-        KauaiFiles::PathInfo info;
-        const auto status = KauaiFiles::Info(static_cast<const achar *>(path), &info);
-        out->directory = info.directory; out->hidden = info.hidden; out->system = info.system;
-        return static_cast<int>(status);
-    };
-    host.remove = [](void *, const void *path) -> int { return KauaiFiles::Delete(static_cast<const achar *>(path)); };
-    host.rename = [](void *, const void *a, const void *b) -> int {
-        return KauaiFiles::Rename(static_cast<const achar *>(a), static_cast<const achar *>(b));
-    };
-    host.make_directory = [](void *, const void *path) -> int { return KauaiFiles::MakeDirectory(static_cast<const achar *>(path)); };
-    host.equal = [](void *, const void *a, const void *b) -> int {
-        return KauaiFiles::EqualPaths(static_cast<const achar *>(a), static_cast<const achar *>(b));
-    };
-    host.volume_kinds = [](void *, const void *path) -> MMU32 { return KauaiFiles::VolumeKinds(static_cast<const achar *>(path)); };
+    auto host = mm_native_filename_path_host();
+    host.value = FilenameValueHost();
     host.copy_name = [](void *, const MMFilenameValue *destination, const MMFilenameValue *source) {
         *static_cast<Filename *>(destination->owner) = *static_cast<Filename *>(source->owner);
     };
@@ -144,7 +126,7 @@ MMFilenamePathHost FilenamePathHost()
 #ifdef DEBUG
     host.is_open = [](void *, const MMFilenameValue *value) -> int {
         const auto files = FileObject::CoreFileOps();
-        return mm_file_ops_find(&files, value->owner) != nullptr;
+        return mm_file_ops_find(&files, const_cast<MMFilenameValue *>(value)) != nullptr;
     };
     host.assertion = [](void *, int code) {
         if (code == MM_FILENAME_PATH_OPEN) { Assert(fFalse, "file is open"); }
@@ -226,6 +208,24 @@ bool Filename::FResolveCase(void)
 }
 
 Filename _fniTemp;
+
+void Filename::_BindFileNames(MMFileOpsHost *host)
+{
+    static const auto cached = _fniTemp._StorageView();
+    static auto names = [] {
+        auto naming = FilenameNamingHost();
+        naming.path.copy_name = nullptr;
+        naming.temp_path = nullptr;
+        return MMNativeFileNames{naming, &filenameNaming, &cached, [](void *) -> MMI32 { return vftgTemp; }};
+    }();
+    mm_native_file_bind_names(host, &names);
+#ifdef DEBUG
+    host->validate_name = [](void *, void *name) {
+        const auto value = FilenameValueHost();
+        value.validate(value.context, static_cast<MMFilenameValue *>(name), MM_FILENAME_FILE);
+    };
+#endif
+}
 
 RTCLASS(Filename)
 RTCLASS(FileNameEnumerator)

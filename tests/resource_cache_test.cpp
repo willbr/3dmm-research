@@ -493,6 +493,8 @@ static int NamedWorkingCacheCase()
     auto *file = reader->storage->owner->files.main_file;
     auto *record = static_cast<MMRegisteredFile *>(file);
     CHECK(blocks == KauaiWorkingFileServices() && record->object == record);
+    const auto *stored = static_cast<const MMFilenameValue *>(record->name);
+    CHECK(!stored->owner && stored->state->type == path.Ftg());
     MMU32 flags;
     CHECK(mm_block_file_get_flags(blocks, file, &flags) && (flags & MM_FILE_TEMP));
     CHECK(!mm_private_archive_open_named_cache(&failed, &path, false, 256));
@@ -503,6 +505,14 @@ static int NamedWorkingCacheCase()
     auto *legacy = FileObject::PfilOpen(&path);
     CHECK(legacy && FileObject::CoreFileRegistration(legacy) == record && record->object == legacy);
     CHECK(mm_block_file_find(blocks, &path) == record && legacy->CactRef() == 2);
+    Filename moved(path), name;
+    CHECK(moved.FGetUnique(path.Ftg()) && legacy->FRename(&moved));
+    CHECK(!mm_block_file_find(blocks, &path) && mm_block_file_find(blocks, &moved) == record);
+    mm_block_file_copy_name(blocks, file, &name);
+    CHECK(name.FEqual(&moved) && name.Ftg() == moved.Ftg());
+    CHECK(blocks->names->replace(blocks->context, file, &path) && mm_block_file_find(blocks, &path) == record);
+    legacy->GetFni(&name);
+    CHECK(name.FEqual(&path) && name.Ftg() == path.Ftg());
     legacy->Release();
 
     const auto archive = static_cast<MMPrivateArchive *>(created->file);

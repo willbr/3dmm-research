@@ -1,4 +1,5 @@
 #include "mm/native_named_file.h"
+#include "mm/native_text.h"
 #include <stdlib.h>
 
 typedef struct MMNativeNamedFile
@@ -8,9 +9,127 @@ typedef struct MMNativeNamedFile
     MMFileOwner state;
     MMFileRegistry *registry;
     MMNativeMutex *mutex;
-    const MMNativePathChar *path;
+    MMNativeFilename filename;
+    MMFilenameValue name;
     const MMNativeNamedFileDiagnostics *diagnostics;
 } MMNativeNamedFile;
+
+MMFilenameValue mm_native_filename_view(MMNativeFilename *filename)
+{
+#if defined(_WIN32) && defined(UNICODE)
+    return mm_filename_owned16_view(filename, NULL);
+#else
+    return mm_filename_owned8_view(filename, NULL);
+#endif
+}
+
+static unsigned upper_byte(void *p, unsigned ch)
+{
+    char byte = (char)ch;
+    (void)p;
+    mm_native_text_case_mapped(&byte, 1, 1);
+    return (unsigned char)byte;
+}
+
+static int is_separator(void *p, unsigned ch) { (void)p; return mm_native_is_separator((MMNativePathChar)ch); }
+static unsigned separator(void *p) { (void)p; return (unsigned)mm_native_separator(); }
+static MMI32 full_path(void *p, const void *path, void *out, MMI32 capacity)
+{ (void)p; return (MMI32)mm_native_full_path(path, out, (size_t)capacity, NULL); }
+static MMI32 find_path(void *p, const void *path, const void *search, void *out, MMI32 capacity)
+{ (void)p; return (MMI32)mm_native_find_path(path, search, out, (size_t)capacity); }
+static MMI32 temp_path(void *p, void *out, MMI32 capacity)
+{ (void)p; return (MMI32)mm_native_temp_path(out, (size_t)capacity); }
+static int path_info(void *p, const void *path, MMFilenameInfo *out)
+{
+    MMNativePathInfo info;
+    int status;
+    (void)p;
+    status = mm_native_path_info(path, &info);
+    if (status == MM_NATIVE_FOUND)
+    {
+        out->directory = info.directory;
+        out->hidden = info.hidden;
+        out->system = info.system;
+        return MM_FILENAME_FOUND;
+    }
+    return status == MM_NATIVE_MISSING ? MM_FILENAME_MISSING : MM_FILENAME_INFO_ERROR;
+}
+static int delete_path(void *p, const void *path) { (void)p; return mm_native_path_delete(path); }
+static int rename_path(void *p, const void *a, const void *b) { (void)p; return mm_native_path_rename(a, b); }
+static int make_directory(void *p, const void *path) { (void)p; return mm_native_make_directory(path); }
+static int equal_paths(void *p, const void *a, const void *b) { (void)p; return mm_native_paths_equal(a, b); }
+static MMU32 volume_kinds(void *p, const void *path) { (void)p; return mm_native_volume_kinds(path); }
+
+MMFilenamePathHost mm_native_filename_path_host(void)
+{
+    MMFilenamePathHost host = {{NULL, upper_byte, is_separator, NULL, NULL, NULL}, NULL, full_path, find_path,
+                               separator, path_info, delete_path, rename_path, make_directory, equal_paths,
+                               volume_kinds, NULL, NULL, NULL, NULL};
+    return host;
+}
+
+static int equal_names(void *p, void *a, void *b)
+{
+    const MMNativeFileNames *names = p;
+    return mm_filename_equal(a, &names->naming.path, b);
+}
+static void copy_name(void *p, void *destination, const void *source)
+{ (void)p; mm_filename_owned_copy(destination, source, 1, NULL); }
+static int unique_name(void *p, void *name)
+{
+    MMNativeFileNames *names = p;
+    const MMFilenameValue *value = name;
+    return mm_filename_unique(value, &names->naming, names->state, value->state->type);
+}
+static int temporary_name(void *p, void *name)
+{
+    MMNativeFileNames *names = p;
+    MMFilenameNamingHost naming = names->naming;
+    if (!naming.temp_path)
+        naming.temp_path = temp_path;
+    return mm_filename_temp(name, &naming, names->state, names->temp_directory,
+                            names->temp_type(naming.path.context));
+}
+static int same_directory(void *p, void *a, void *b)
+{
+    const MMNativeFileNames *names = p;
+    MMNativeFilename first, second;
+    const MMFilenameValue x = mm_native_filename_view(&first), y = mm_native_filename_view(&second);
+    mm_filename_owned_init(&x, NULL);
+    mm_filename_owned_init(&y, NULL);
+    return mm_filename_same_directory(a, &names->naming.path, b, &x, &y);
+}
+static int rename_name(void *p, void *a, void *b)
+{
+    const MMNativeFileNames *names = p;
+    return mm_filename_rename(a, &names->naming.path, b);
+}
+static int name_status(void *p, void *name)
+{
+    const MMNativeFileNames *names = p;
+    return mm_filename_exists(name, &names->naming.path);
+}
+static int delete_name(void *p, void *name)
+{
+    const MMNativeFileNames *names = p;
+    return mm_filename_delete(name, &names->naming.path);
+}
+
+void mm_native_file_bind_names(MMFileOpsHost *host, MMNativeFileNames *names)
+{
+    host->context = names;
+    host->equal_names = equal_names;
+    host->copy_name = copy_name;
+    host->unique_name = unique_name;
+    host->temp_name = temporary_name;
+    host->same_directory = same_directory;
+    host->rename_name = rename_name;
+    host->name_status = name_status;
+    host->delete_name = delete_name;
+}
+
+static const MMNativePathChar *file_path(const MMNativeNamedFile *file)
+{ return (const MMNativePathChar *)file->name.path.buffer + 1; }
 
 static void enter(void *p)
 {
@@ -35,12 +154,12 @@ static void *open_file(void *p, int create, MMU32 flags)
     options.deny_write = (flags & MM_FILE_DENY_WRITE) != 0;
     options.creation = !create ? MM_NATIVE_OPEN_EXISTING :
                        (flags & MM_FILE_TEMP) ? MM_NATIVE_CREATE_EXCLUSIVE : MM_NATIVE_CREATE_ALWAYS;
-    return mm_native_file_open(file->path, &options);
+    return mm_native_file_open(file_path(file), &options);
 }
 
 static void close_file(void *p, void *handle) { (void)p; mm_native_file_close(handle); }
 static int flush(void *p, void *handle) { (void)p; return mm_native_file_flush(handle); }
-static int remove_file(void *p) { return mm_native_path_delete(((MMNativeNamedFile *)p)->path); }
+static int remove_file(void *p) { return mm_native_path_delete(file_path(p)); }
 static int seek(void *p, void *handle, MMU32 offset) { (void)p; return mm_native_file_seek(handle, offset); }
 static int resize(void *p, void *handle, MMU32 bytes) { (void)p; return mm_native_file_resize(handle, bytes); }
 static int size(void *p, void *handle, MMU32 *bytes) { (void)p; return mm_native_file_size(handle, bytes); }
@@ -117,11 +236,14 @@ MMReadStream mm_native_named_file_stream(const MMRegisteredFile *record)
     return stream;
 }
 
-int mm_native_named_file_new(MMRegisteredFile **out, MMFileRegistry *registry, void *name, const MMNativePathChar *path,
+int mm_native_named_file_new(MMRegisteredFile **out, MMFileRegistry *registry, const MMFilenameValue *name,
                              MMU32 flags, void *object, MMReference *references,
                              const MMNativeNamedFileDiagnostics *diagnostics)
 {
-    MMNativeNamedFile *file = malloc(sizeof(*file));
+    MMNativeNamedFile *file;
+    if (name->path.unit != sizeof(MMNativePathChar))
+        return 0;
+    file = malloc(sizeof(*file));
     if (!file)
         return 0;
     file->mutex = mm_native_mutex_create(NULL);
@@ -131,11 +253,12 @@ int mm_native_named_file_new(MMRegisteredFile **out, MMFileRegistry *registry, v
         return 0;
     }
     file->registry = registry;
-    file->path = path;
+    file->name = mm_native_filename_view(&file->filename);
+    mm_filename_owned_copy(&file->name, name, 0, NULL);
     file->diagnostics = diagnostics;
     mm_file_owner_init(&file->state, flags);
     mm_reference_init(&file->references);
-    mm_registered_file_init(&file->registration, object ? object : &file->registration, name, &file->state,
+    mm_registered_file_init(&file->registration, object ? object : &file->registration, &file->name, &file->state,
                             references ? references : &file->references, file, named_file_host);
     *out = &file->registration;
     mm_file_registry_attach(registry, &file->registration);

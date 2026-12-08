@@ -2,6 +2,8 @@
 #define MM_NATIVE_NAMED_FILE_H
 
 #include "file_ops.h"
+#include "filename_naming.h"
+#include "filename_owned.h"
 #include "native_files.h"
 #include "native_runtime.h"
 
@@ -18,13 +20,31 @@ typedef struct MMNativeNamedFileDiagnostics
     int debug_read;
 } MMNativeNamedFileDiagnostics;
 
-/* Allocate and register an unopened file. The registry, name, terminated
- * path and optional diagnostics are borrowed until deletion. The path stays
- * at a stable address while name transactions update its contents. If no
+#if defined(_WIN32) && defined(UNICODE)
+typedef MMFilenameOwned16 MMNativeFilename;
+#else
+typedef MMFilenameOwned8 MMNativeFilename;
+#endif
+MMFilenameValue mm_native_filename_view(MMNativeFilename *);
+MMFilenamePathHost mm_native_filename_path_host(void);
+
+typedef struct MMNativeFileNames
+{
+    MMFilenameNamingHost naming;
+    MMFilenameNamingState *state;
+    const MMFilenameValue *temp_directory;
+    MMI32 (*temp_type)(void *);
+} MMNativeFileNames;
+/* Bind the name operations and context for a registry of MMFilenameValue
+ * records. The configuration and its shared naming state outlive the host. */
+void mm_native_file_bind_names(MMFileOpsHost *, MMNativeFileNames *);
+
+/* Allocate and register an unopened file with an owned copy of its name.
+ * The registry and optional diagnostics are borrowed until deletion. If no
  * object or reference state is supplied, use the registration as the object
  * and initialize one owned reference. Diagnostics receive the object token. */
-int mm_native_named_file_new(MMRegisteredFile **out, MMFileRegistry *, void *name, const MMNativePathChar *,
-                             MMU32 flags, void *object, MMReference *, const MMNativeNamedFileDiagnostics *);
+int mm_native_named_file_new(MMRegisteredFile **out, MMFileRegistry *, const MMFilenameValue *, MMU32 flags,
+                             void *object, MMReference *, const MMNativeNamedFileDiagnostics *);
 /* Bind an adapter to a native registration while holding its file lock.
  * The adapter supplies reference storage and inherits the current count. */
 void mm_native_named_file_bind_object(MMRegisteredFile *, void *object, MMReference *,
