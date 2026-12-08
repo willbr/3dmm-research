@@ -48,6 +48,32 @@ int mm_rich_text_view_dispose(MMRichTextLineCache *cache, const MMRichTextViewSe
     return 1;
 }
 
+int mm_rich_text_view_reflow(MMRichTextLineCache *cache, MMRichTextViewport *viewport,
+                             MMI32 at, MMI32 inserted, MMI32 deleted, int background_clear, int *clear,
+                             MMTextCaretColumn *column, const MMRichTextReflowServices *services,
+                             MMRichTextReflow *damage)
+{
+    *clear = background_clear != 0;
+    column->valid = 0;
+    return mm_rich_text_cache_reflow(cache, at, inserted, deleted, services, viewport, damage);
+}
+
+int mm_rich_text_view_reflow_and_redraw(MMI32 at, MMI32 inserted, MMI32 deleted, MMTextCaretColumn *column,
+                                        const MMRichTextEditDamageServices *services, void *context)
+{
+    MMRichTextReflow damage;
+    MMRichTextEditLayout layout;
+    MMTextRedraw redraw;
+    int status = services->reflow(context, at, inserted, deleted, &damage);
+    if (status <= 0)
+        return status;
+    status = services->layout(context, &layout);
+    if (status <= 0)
+        return status;
+    mm_rich_text_reflow_redraw(&damage, &layout.bounds, layout.active, layout.clear, layout.mark, &redraw);
+    return mm_text_redraw_apply(&redraw, column, services->redraw, context);
+}
+
 int mm_rich_text_view_scroll(MMRichTextViewport *viewport, MMDocumentScroll *scroll, MMI32 horizontal,
                              MMI32 vertical, MMI32 x, MMI32 y, MMI32 ruler_indent,
                              const MMRichTextViewScrollServices *host, void *context)

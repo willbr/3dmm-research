@@ -504,7 +504,7 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
     MMTextCaretColumn _caretColumn{};
     int _selectByWord = 0;
     bool _fMark : 1;
-    bool _fClear : 1;
+    int _fClear = 0;
 
     // the ruler
     PTextRuler _ptrul;
@@ -521,7 +521,6 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
 
     void _CalcLine(long cpMin, long dyp, LIN *plin);
     MMRichTextReflow _Reformat(long cp, long ccpIns, long ccpDel);
-    void _ReformatAndDraw(long cp, long ccpIns, long ccpDel);
 
     void _FetchLin(long ilin, LIN *plin, long *pilinActual = pvNil);
     void _FindCp(long cpFind, LIN *plin, long *pilin = pvNil, bool fCalcLines = fTrue);

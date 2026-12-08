@@ -4343,8 +4343,13 @@ rows and reports the warning before reading the live viewport. Both text
 views share the C89 order for scrolling, invalidating, and clearing the
 cached caret column after successful redraw effects.
 
-Next, move the rich-text reformat-to-redraw sequence into C89, including
-the viewport read that follows reflow.
+Rich-text initialization and editing now publish the current background
+mode and clear the cached caret column in C89 before reflow. For an edit,
+C89 reads the live viewport and draw modes after reflow, plans the damage,
+and applies it before refreshing the ruler.
+
+Next, move rich-text natural dimensions and scroll limits into C89 so
+caption sizing and the text viewport share the content-width calculation.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

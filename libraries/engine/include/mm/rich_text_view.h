@@ -38,6 +38,32 @@ typedef struct MMRichTextViewServices
 int mm_rich_text_view_init(MMRichTextLineCache *, const MMStorageAllocator *, int trash, int marked,
                             const MMRichTextViewServices *);
 int mm_rich_text_view_dispose(MMRichTextLineCache *, const MMRichTextViewServices *);
+
+/* Publish the current background mode and clear the preferred column
+ * before formatting. The update remains in place if reflow fails. */
+int mm_rich_text_view_reflow(MMRichTextLineCache *, MMRichTextViewport *, MMI32 at, MMI32 inserted, MMI32 deleted,
+                             int background_clear, int *clear, MMTextCaretColumn *,
+                             const MMRichTextReflowServices *, MMRichTextReflow *);
+
+typedef struct MMRichTextEditLayout
+{
+    MMPixelRect bounds;
+    int active, clear, mark;
+} MMRichTextEditLayout;
+
+typedef struct MMRichTextEditDamageServices
+{
+    int (*reflow)(void *, MMI32 at, MMI32 inserted, MMI32 deleted, MMRichTextReflow *);
+    int (*layout)(void *, MMRichTextEditLayout *);
+    const MMTextRedrawServices *redraw;
+} MMRichTextEditDamageServices;
+
+/* Take the live bounds and draw modes only after the cache reflows. Apply
+ * the resulting scroll and invalidation in order. Effects return positive
+ * on success and a failed effect skips the remaining steps. */
+int mm_rich_text_view_reflow_and_redraw(MMI32 at, MMI32 inserted, MMI32 deleted, MMTextCaretColumn *,
+                                        const MMRichTextEditDamageServices *, void *);
+
 typedef struct MMRichTextViewScrollServices
 {
     int (*bounds)(void *, MMPixelRect *);

@@ -355,12 +355,12 @@ MMRichTextReflow TextDocumentGraphicsObject::_Reformat(long cp, long ccpIns, lon
     AssertIn(ccpIns, 0, _ptxtb->CpMac() - cp + 1);
     AssertIn(ccpDel, 0, kcbMax);
 
-    _fClear = _ptxtb->AcrBack() == kacrClear;
-    _caretColumn.valid = 0;
+    const bool clearBackground = _ptxtb->AcrBack() == kacrClear;
     CacheHost host(this);
     const MMRichTextReflowServices services{host.Services(), CacheHost::ParagraphStart, CacheHost::AllocationStatus};
     MMRichTextReflow damage;
-    host.Check(mm_rich_text_cache_reflow(&_lineCache, cp, ccpIns, ccpDel, &services, &_viewport, &damage));
+    host.Check(mm_rich_text_view_reflow(&_lineCache, &_viewport, cp, ccpIns, ccpDel,
+                                       clearBackground, &_fClear, &_caretColumn, &services, &damage));
     return damage;
 }
 /***************************************************************************
@@ -619,45 +619,71 @@ bool TextDocumentGraphicsObject::FReplace(achar *prgch, long cch, long cp1, long
     return status > 0;
 }
 
-struct TextDocumentGraphicsObject::EditViewHost : DocumentStorageHost
+struct TextDocumentGraphicsObject::EditViewHost : TextSelectionGraphicsHost
 {
-    TextDocumentGraphicsObject *view;
+    explicit EditViewHost(TextDocumentGraphicsObject *view) : TextSelectionGraphicsHost(view) {}
 
-    explicit EditViewHost(TextDocumentGraphicsObject *view) : DocumentStorageHost(nullptr), view(view) {}
+    TextDocumentGraphicsObject &RichView() const { return *static_cast<TextDocumentGraphicsObject *>(view); }
 
     static int Select(void *context, MMI32 anchor, MMI32 focus)
     {
         auto &host = *static_cast<EditViewHost *>(context);
-        return host.Guard([&] { host.view->SetSel(anchor, focus, ginNil); return 1; });
+        return host.Guard([&] { host.RichView().SetSel(anchor, focus, ginNil); return 1; });
     }
 
     static int ApplySelection(void *context, MMI32 anchor, MMI32 focus, MMI32 mode)
     {
         auto &host = *static_cast<EditViewHost *>(context);
         return host.Guard([&] {
-            host.view->TextDocumentGraphicsObject::SetSel(anchor, focus, mode);
+            host.RichView().TextDocumentGraphicsObject::SetSel(anchor, focus, mode);
+            return 1;
+        });
+    }
+
+    static int Reformat(void *context, MMI32 at, MMI32 inserted, MMI32 deleted, MMRichTextReflow *damage)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            *damage = static_cast<TextDocumentGraphicsObject *>(host.view)->_Reformat(at, inserted, deleted);
+            return 1;
+        });
+    }
+
+    static int DrawLayout(void *context, MMRichTextEditLayout *layout)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            auto &view = *static_cast<TextDocumentGraphicsObject *>(host.view);
+            RC bounds;
+            view.GetRc(&bounds, cooLocal);
+            *layout = {{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom},
+                       view._fActive, view._fClear, view._fMark};
             return 1;
         });
     }
 
     static int Reflow(void *context, MMI32 at, MMI32 inserted, MMI32 deleted)
     {
+        static const MMRichTextEditDamageServices services{Reformat, DrawLayout, &TextSelectionGraphicsHost::RedrawServices()};
         auto &host = *static_cast<EditViewHost *>(context);
-        return host.Guard([&] { host.view->_ReformatAndDraw(at, inserted, deleted); return 1; });
+        auto *graphics = static_cast<TextSelectionGraphicsHost *>(&host);
+        return mm_rich_text_view_reflow_and_redraw(at, inserted, deleted, &host.RichView()._caretColumn,
+                                                   &services, graphics);
     }
 
     static int HasRuler(void *context)
     {
-        return static_cast<EditViewHost *>(context)->view->_ptrul != nullptr;
+        return static_cast<EditViewHost *>(context)->RichView()._ptrul != nullptr;
     }
 
     static int SetTab(void *context, MMI32 character)
     {
         auto &host = *static_cast<EditViewHost *>(context);
         return host.Guard([&] {
+            auto &view = host.RichView();
             PAP pap;
-            host.view->_FetchPap(character, &pap);
-            host.view->_ptrul->SetDxpTab(pap.dxpTab);
+            view._FetchPap(character, &pap);
+            view._ptrul->SetDxpTab(pap.dxpTab);
             return 1;
         });
     }
@@ -665,7 +691,11 @@ struct TextDocumentGraphicsObject::EditViewHost : DocumentStorageHost
     static int SetWidth(void *context)
     {
         auto &host = *static_cast<EditViewHost *>(context);
-        return host.Guard([&] { host.view->_ptrul->SetDxpDoc(host.view->_DxpDoc()); return 1; });
+        return host.Guard([&] {
+            auto &view = host.RichView();
+            view._ptrul->SetDxpDoc(view._DxpDoc());
+            return 1;
+        });
     }
 
     static const MMTextRulerServices ruler;
@@ -689,21 +719,6 @@ void TextDocumentGraphicsObject::InvalCp(long cp, long ccpIns, long ccpDel)
     host.Rethrow();
 }
 
-/***************************************************************************
-    Reformat the view and apply the resulting damage.
-***************************************************************************/
-void TextDocumentGraphicsObject::_ReformatAndDraw(long cp, long ccpIns, long ccpDel)
-{
-    const auto damage = _Reformat(cp, ccpIns, ccpDel);
-    RC bounds;
-    GetRc(&bounds, cooLocal);
-    const MMPixelRect view{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
-    MMRichTextRedraw redraw;
-    mm_rich_text_reflow_redraw(&damage, &view, _fActive, _fClear, _fMark, &redraw);
-    TextSelectionGraphicsHost host(this);
-    mm_text_redraw_apply(&redraw, &_caretColumn, &TextSelectionGraphicsHost::RedrawServices(), &host);
-    host.Rethrow();
-}
 struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
 {
     TextDocumentGraphicsObject *view;

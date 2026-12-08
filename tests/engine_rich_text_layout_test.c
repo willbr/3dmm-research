@@ -584,6 +584,7 @@ static const MMRichTextLine new_reflow_rows[] = {
 typedef struct ReflowProbe
 {
     LineCacheProbe cache;
+    const MMTextCaretColumn *view_column;
     unsigned paragraphs, allocation_checks;
     int allocation_error;
 } ReflowProbe;
@@ -591,6 +592,8 @@ typedef struct ReflowProbe
 static int reflow_length(void *context, MMI32 *length)
 {
     ReflowProbe *probe = context;
+    if (probe->view_column && probe->view_column->valid)
+        return -85;
     return cache_length(&probe->cache, length);
 }
 
@@ -645,7 +648,8 @@ static int test_rich_text_reflow(void)
     MMRichTextReflow damage;
     MMRichTextLine row;
     ReflowProbe probe;
-    int mode;
+    MMTextCaretColumn column = {19, 1};
+    int mode, clear;
     host.cache.context = &probe;
     for (mode = 0; mode < 4; ++mode)
     {
@@ -663,7 +667,12 @@ static int test_rich_text_reflow(void)
 
         damage.top = damage.inserted_height = damage.deleted_height = -1;
         probe.allocation_error = mode == 3 ? -84 : 0;
-        CHECK(mm_rich_text_cache_reflow(&cache, 5, 2, 0, &host, &viewport, &damage) == probe.allocation_error);
+        probe.view_column = &column;
+        column.valid = 1;
+        clear = -1;
+        CHECK(mm_rich_text_view_reflow(&cache, &viewport, 5, 2, 0, mode & 2, &clear, &column, &host, &damage) ==
+              probe.allocation_error);
+        CHECK(clear == (mode >= 2) && !column.valid && column.x == 19);
         CHECK(probe.paragraphs == 1);
         CHECK(mm_rich_text_cache_read(&cache, 0, &row) == MM_STORAGE_OK && row.ccp == 3 && row.dyp == 9);
         if (mode == 0)
@@ -738,6 +747,93 @@ static int test_rich_text_reflow_redraw(void)
             CHECK(redraw.scroll_mode == cases[i].mode);
         }
     }
+    return 0;
+}
+
+typedef struct ViewDamageProbe
+{
+    MMRichTextEditLayout layout;
+    MMPixelRect scroll, dirty;
+    MMI32 delta;
+    int calls, fail_at, draw_mode, scroll_mode, clear_after_reflow;
+    char trace[5];
+} ViewDamageProbe;
+
+static int view_damage_record(ViewDamageProbe *probe, char effect)
+{
+    if (probe->calls >= 4)
+        return -89;
+    probe->trace[probe->calls++] = effect;
+    probe->trace[probe->calls] = 0;
+    return probe->calls == probe->fail_at ? -88 : 1;
+}
+
+static int view_damage_reflow(void *context, MMI32 at, MMI32 inserted, MMI32 deleted, MMRichTextReflow *damage)
+{
+    ViewDamageProbe *probe = context;
+    if (at != 5 || inserted != 2 || deleted != 1)
+        return -89;
+    probe->layout.bounds.right = 90;
+    probe->layout.bounds.bottom = 83;
+    probe->layout.active = 1;
+    probe->layout.clear = probe->clear_after_reflow;
+    damage->top = 8;
+    damage->inserted_height = 10;
+    damage->deleted_height = 5;
+    return view_damage_record(probe, 'r');
+}
+
+static int view_damage_layout(void *context, MMRichTextEditLayout *layout)
+{
+    ViewDamageProbe *probe = context;
+    *layout = probe->layout;
+    return view_damage_record(probe, 'l');
+}
+
+static int view_damage_scroll(void *context, const MMPixelRect *rect, MMI32 delta, int mode)
+{
+    ViewDamageProbe *probe = context;
+    probe->scroll = *rect;
+    probe->delta = delta;
+    probe->scroll_mode = mode;
+    return view_damage_record(probe, 's');
+}
+
+static int view_damage_invalidate(void *context, const MMPixelRect *rect, int mode)
+{
+    ViewDamageProbe *probe = context;
+    probe->dirty = *rect;
+    probe->draw_mode = mode;
+    return view_damage_record(probe, 'i');
+}
+
+static int test_rich_view_edit_damage(void)
+{
+    static const MMTextRedrawServices redraw = {view_damage_scroll, view_damage_invalidate};
+    static const MMRichTextEditDamageServices services = {view_damage_reflow, view_damage_layout, &redraw};
+    static const char *const traces[] = {"rlsi", "r", "rl", "rls", "rlsi"};
+    MMTextCaretColumn column = {23, 1};
+    ViewDamageProbe probe;
+    int fail;
+    for (fail = 0; fail <= 4; ++fail)
+    {
+        memset(&probe, 0, sizeof(probe));
+        probe.fail_at = fail;
+        column.valid = 1;
+        CHECK(mm_rich_text_view_reflow_and_redraw(5, 2, 1, &column, &services, &probe) == (fail ? -88 : 1));
+        CHECK(!strcmp(probe.trace, traces[fail]) && column.valid == (fail != 0) && column.x == 23);
+        if (!fail)
+        {
+            CHECK(probe.scroll.top == 13 && probe.scroll.bottom == 83 && probe.scroll.right == 90 && probe.delta == 5);
+            CHECK(probe.dirty.top == 8 && probe.dirty.bottom == 13 && probe.dirty.right == 90);
+            CHECK(probe.scroll_mode == MM_GRAPHICS_DAMAGE_DRAW && probe.draw_mode == MM_GRAPHICS_DAMAGE_DRAW);
+        }
+    }
+    memset(&probe, 0, sizeof(probe));
+    probe.clear_after_reflow = 1;
+    CHECK(mm_rich_text_view_reflow_and_redraw(5, 2, 1, &column, &services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "rli") && !column.valid && probe.draw_mode == MM_GRAPHICS_DAMAGE_MARK);
+    CHECK(probe.dirty.top == 8 && probe.dirty.bottom == 83 && probe.dirty.right == 90);
     return 0;
 }
 
@@ -885,6 +981,7 @@ int main(void)
     CHECK(!test_rich_text_cache_failures());
     CHECK(!test_rich_text_reflow());
     CHECK(!test_rich_text_reflow_redraw());
+    CHECK(!test_rich_view_edit_damage());
     CHECK(!test_rich_view_lifecycle());
     for (ch = 0; ch < 65536U; ++ch)
     {
