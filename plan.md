@@ -4323,8 +4323,12 @@ and format the initial viewport. Resizing publishes the visible and
 wholly visible row counts before formatting and updating the parent.
 Partial formatting keeps a usable line index and reports the failure.
 
-Next, move byte-text view activation and text selection idle dispatch
-into the shared C89 view operations.
+Text views now share C89 activation and selection idle dispatch.
+Deactivation updates the parent before hiding the selection. An idle
+command from the same view leaves its selection and blink timer alone.
+
+Next, move byte-text view font initialization and default tab sizing
+into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

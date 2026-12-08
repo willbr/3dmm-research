@@ -236,6 +236,18 @@ struct TextDocumentByteStreamDisplay::ViewHost : DocumentStorageHost
         return host.Guard([&] { host.view->DocumentDisplayGraphicsObject::_NewRc(); return 1; });
     }
 
+    static int ActivateParent(void *context, int active)
+    {
+        auto &host = *static_cast<ViewHost *>(context);
+        return host.Guard([&] { host.view->DocumentDisplayGraphicsObject::_Activate(active != 0); return 1; });
+    }
+
+    static int HideSelection(void *context, MMI32 damageMode)
+    {
+        auto &host = *static_cast<ViewHost *>(context);
+        return host.Guard([&] { host.view->_SwitchSel(fFalse, damageMode == kginDraw); return 1; });
+    }
+
     static const MMByteTextViewServices services;
 };
 
@@ -280,9 +292,10 @@ void TextDocumentByteStreamDisplay::_NewRc(void)
 void TextDocumentByteStreamDisplay::_Activate(bool fActive)
 {
     AssertThis(0);
-    TextDocumentByteStreamDisplay_PAR::_Activate(fActive);
-    if (!fActive)
-        _SwitchSel(fFalse, fFalse);
+    static const MMTextViewActivationServices services{ViewHost::ActivateParent, ViewHost::HideSelection};
+    ViewHost host(this);
+    mm_text_view_activate(fActive, kginMark, &services, &host);
+    host.Rethrow();
 }
 
 struct TextDocumentByteStreamDisplay::TextMetrics
@@ -522,15 +535,8 @@ const MMTextSelectionServices TextDocumentByteStreamDisplay::SelectionHost::serv
 bool TextDocumentByteStreamDisplay::FCmdSelIdle(PCommand pcmd)
 {
     AssertThis(0);
-
-    // if rglw[1] is this one's hid, don't change the sel state.
-    if (pcmd->rglw[1] != Hid())
-    {
-        TextSelectionGraphicsHost host(this);
-        mm_text_selection_idle(&_selection, pcmd->rglw[0], kginMark, fFalse, &SelectionHost::services, &host);
-        host.Rethrow();
-    }
-    pcmd->rglw[0] = fFalse;
+    TextSelectionGraphicsHost host(this);
+    host.Idle(pcmd, _selection, kginMark, fFalse, SelectionHost::services);
     return fFalse;
 }
 

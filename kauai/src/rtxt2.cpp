@@ -105,6 +105,18 @@ struct TextDocumentGraphicsObject::LifecycleHost : DocumentStorageHost
 
     MMRichTextViewServices Services() { return {this, Call}; }
 
+    static int ActivateParent(void *context, int active)
+    {
+        auto &host = *static_cast<LifecycleHost *>(context);
+        return host.Guard([&] { host.view->TextDocumentGraphicsObject_PAR::_Activate(active != 0); return 1; });
+    }
+
+    static int HideSelection(void *context, MMI32 damageMode)
+    {
+        auto &host = *static_cast<LifecycleHost *>(context);
+        return host.Guard([&] { host.view->_SwitchSel(fFalse, damageMode); return 1; });
+    }
+
     static int Call(void *context, MMRichTextViewOperation operation, MMRichTextViewRequest *request)
     {
         auto &host = *static_cast<LifecycleHost *>(context);
@@ -150,12 +162,6 @@ struct TextDocumentGraphicsObject::LifecycleHost : DocumentStorageHost
                 break;
             case MM_RICH_VIEW_RELEASE_FORMATTER:
                 ReleasePpo(&view->_pgnv);
-                break;
-            case MM_RICH_VIEW_ACTIVATE_PARENT:
-                view->TextDocumentGraphicsObject_PAR::_Activate(q.value != 0);
-                break;
-            case MM_RICH_VIEW_HIDE_SELECTION:
-                view->_SwitchSel(fFalse, q.value);
                 break;
             }
             return 1;
@@ -233,9 +239,9 @@ bool TextDocumentGraphicsObject::_FInit(void)
 void TextDocumentGraphicsObject::_Activate(bool fActive)
 {
     AssertThis(0);
+    static const MMTextViewActivationServices services{LifecycleHost::ActivateParent, LifecycleHost::HideSelection};
     LifecycleHost host(this);
-    const auto services = host.Services();
-    mm_rich_text_view_activate(fActive, &services);
+    mm_text_view_activate(fActive, kginSysInval, &services, &host);
     host.Rethrow();
 }
 
@@ -1085,16 +1091,8 @@ const MMTextSelectionServices TextDocumentGraphicsObject::SelectionHost::service
 bool TextDocumentGraphicsObject::FCmdSelIdle(PCommand pcmd)
 {
     AssertThis(0);
-
-    // if rglw[1] is this one's hid, don't change the sel state.
-    if (pcmd->rglw[1] != Hid())
-    {
-        TextSelectionGraphicsHost host(this, _pgnv);
-        mm_text_selection_idle(&_selection, pcmd->rglw[0], kginDefault, _fMark || _fClear,
-                              &SelectionHost::services, &host);
-        host.Rethrow();
-    }
-    pcmd->rglw[0] = fFalse;
+    TextSelectionGraphicsHost host(this, _pgnv);
+    host.Idle(pcmd, _selection, kginDefault, _fMark || _fClear, SelectionHost::services);
     return fFalse;
 }
 

@@ -34,6 +34,22 @@ int mm_text_selection_visibility(MMTextSelection *, int visible, MMI32 mode, int
 int mm_text_selection_idle(MMTextSelection *, int active, MMI32 inactive_mode, int defer_draw,
                            const MMTextSelectionServices *, void *);
 
+/* An idle command from the same view leaves the selection alone. Clear its
+ * active flag after a handled or skipped command. Leave the flag available
+ * to the caller when a callback fails. */
+int mm_text_selection_idle_command(MMTextSelection *, MMI32 *active, MMI32 source_view, MMI32 current_view,
+                                   MMI32 inactive_mode, int defer_draw, const MMTextSelectionServices *, void *);
+
+typedef struct MMTextViewActivationServices
+{
+    int (*activate_parent)(void *, int active);
+    int (*hide_selection)(void *, MMI32 damage_mode);
+} MMTextViewActivationServices;
+
+/* Update the parent first, then hide the selection on deactivation.
+ * Negative callback results stop the remaining effects. */
+int mm_text_view_activate(int active, MMI32 hide_mode, const MMTextViewActivationServices *, void *);
+
 typedef struct MMTextSelectionRange
 {
     MMI32 anchor, focus;

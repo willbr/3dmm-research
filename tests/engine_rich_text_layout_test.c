@@ -747,7 +747,6 @@ typedef struct ViewLifecycle
     MMRichTextViewOperation calls[12];
     MMI32 width, length, reflow_length;
     int count, fail_at, allow_register, allow_port, allow_formatter, formatter, port_refs;
-    int active, hidden;
 } ViewLifecycle;
 
 static int view_lifecycle_call(void *context, MMRichTextViewOperation op, MMRichTextViewRequest *q)
@@ -798,12 +797,6 @@ static int view_lifecycle_call(void *context, MMRichTextViewOperation op, MMRich
         if (test->formatter)
             --test->port_refs;
         test->formatter = 0;
-        break;
-    case MM_RICH_VIEW_ACTIVATE_PARENT: test->active = q->value; break;
-    case MM_RICH_VIEW_HIDE_SELECTION:
-        if (q->value != MM_GRAPHICS_DAMAGE_SYSTEM || test->active)
-            return -79;
-        ++test->hidden;
         break;
     default: break;
     }
@@ -873,12 +866,6 @@ static int test_rich_view_lifecycle(void)
         CHECK(mm_rich_text_view_dispose(&test.cache, &services) == 1);
     }
 
-    init_view_lifecycle(&test);
-    CHECK(mm_rich_text_view_activate(1, &services) == 1 && test.count == 1 && test.active && !test.hidden);
-    CHECK(mm_rich_text_view_activate(0, &services) == 1 && test.count == 3 && !test.active && test.hidden == 1);
-    CHECK(test.calls[1] == MM_RICH_VIEW_ACTIVATE_PARENT && test.calls[2] == MM_RICH_VIEW_HIDE_SELECTION);
-    test.fail_at = 4;
-    CHECK(mm_rich_text_view_activate(0, &services) == -73 && test.count == 4 && test.hidden == 1);
     return 0;
 }
 

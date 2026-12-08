@@ -110,6 +110,26 @@ int mm_text_selection_idle(MMTextSelection *selection, int active, MMI32 inactiv
                                         host, context);
 }
 
+int mm_text_selection_idle_command(MMTextSelection *selection, MMI32 *active, MMI32 source_view, MMI32 current_view,
+                                   MMI32 inactive_mode, int defer_draw, const MMTextSelectionServices *host,
+                                   void *context)
+{
+    int status = 0;
+    if (source_view != current_view)
+        status = mm_text_selection_idle(selection, *active != 0, inactive_mode, defer_draw, host, context);
+    if (status >= 0)
+        *active = 0;
+    return status;
+}
+
+int mm_text_view_activate(int active, MMI32 hide_mode, const MMTextViewActivationServices *host, void *context)
+{
+    int status = host->activate_parent(context, active != 0);
+    if (status >= 0 && !active)
+        status = host->hide_selection(context, hide_mode);
+    return status < 0 ? status : 1;
+}
+
 MMI32 mm_text_rebase_position(MMI32 position, MMI32 at, MMI32 inserted, MMI32 deleted)
 {
     MMI32 offset;

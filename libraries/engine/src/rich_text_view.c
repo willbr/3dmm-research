@@ -1,5 +1,4 @@
 #include "mm/rich_text_view.h"
-#include "mm/graphics_damage.h"
 
 #define CALL(op) services->call(services->context, op, &request)
 #define TRY(op) do { int status_ = CALL(op); if (status_ < 0) return status_; } while (0)
@@ -46,19 +45,6 @@ int mm_rich_text_view_dispose(MMRichTextLineCache *cache, const MMRichTextViewSe
     if (mm_rich_text_cache_dispose(cache) != MM_STORAGE_OK)
         TRY(MM_RICH_VIEW_CACHE_DIAGNOSTIC);
     TRY(MM_RICH_VIEW_RELEASE_FORMATTER);
-    return 1;
-}
-
-int mm_rich_text_view_activate(int active, const MMRichTextViewServices *services)
-{
-    MMRichTextViewRequest request = {0};
-    request.value = active != 0;
-    TRY(MM_RICH_VIEW_ACTIVATE_PARENT);
-    if (!active)
-    {
-        request.value = MM_GRAPHICS_DAMAGE_SYSTEM;
-        TRY(MM_RICH_VIEW_HIDE_SELECTION);
-    }
     return 1;
 }
 

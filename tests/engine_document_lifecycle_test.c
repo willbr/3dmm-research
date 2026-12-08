@@ -2691,6 +2691,98 @@ static void text_selection_paint(void)
     CHECK(selection->anchor == 1 && selection->focus == 3 && selection->timestamp == 8 && !strcmp(probe.trace, "pii"));
 }
 
+static void text_selection_idle_command(void)
+{
+    static const MMTextSelectionServices host = {
+        selection_prepare, selection_invert, selection_invert_range, selection_now, selection_interval
+    };
+    SelectionPaintProbe probe = {0};
+    MMI32 active = 7;
+    probe.selection.anchor = probe.selection.focus = 5;
+    probe.selection.visible = 1;
+    probe.selection.timestamp = 100;
+    probe.interval = 20;
+    probe.now = 121;
+
+    CHECK(mm_text_selection_idle_command(&probe.selection, &active, 8, 8, MM_GRAPHICS_DAMAGE_MARK, 0,
+                                         &host, &probe) == 0);
+    CHECK(!active && !probe.count && probe.selection.visible && probe.selection.timestamp == 100);
+
+    active = 7;
+    probe.now = 120;
+    CHECK(mm_text_selection_idle_command(&probe.selection, &active, 6, 8, MM_GRAPHICS_DAMAGE_MARK, 0,
+                                         &host, &probe) == 0);
+    CHECK(!active && !strcmp(probe.trace, "bt") && probe.selection.visible && probe.selection.timestamp == 100);
+
+    active = 7;
+    probe.count = 0;
+    probe.now = 121;
+    CHECK(mm_text_selection_idle_command(&probe.selection, &active, 6, 8, MM_GRAPHICS_DAMAGE_DEFAULT, 1,
+                                         &host, &probe) == 1);
+    CHECK(!active && !strcmp(probe.trace, "btpit") && !probe.selection.visible && probe.selection.timestamp == 121);
+    CHECK(probe.mode == MM_GRAPHICS_DAMAGE_MARK);
+
+    active = 0;
+    probe.count = probe.inversions = 0;
+    probe.selection.visible = 1;
+    CHECK(mm_text_selection_idle_command(&probe.selection, &active, 6, 8, MM_GRAPHICS_DAMAGE_DEFAULT, 1,
+                                         &host, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "pit") && !probe.selection.visible && probe.mode == MM_GRAPHICS_DAMAGE_DEFAULT);
+
+    active = 9;
+    probe.count = 0;
+    probe.fail_at = 1;
+    CHECK(mm_text_selection_idle_command(&probe.selection, &active, 6, 8, MM_GRAPHICS_DAMAGE_MARK, 0,
+                                         &host, &probe) == -2);
+    CHECK(active == 9 && !strcmp(probe.trace, "b") && !probe.selection.visible && probe.selection.timestamp == 121);
+}
+
+typedef struct TextActivationProbe
+{
+    int active, calls, fail_at, hidden;
+    MMI32 mode;
+} TextActivationProbe;
+
+static int text_activate_parent(void *context, int active)
+{
+    TextActivationProbe *probe = context;
+    if (++probe->calls == probe->fail_at)
+        return -2;
+    probe->active = active;
+    return 1;
+}
+
+static int text_activate_hide(void *context, MMI32 mode)
+{
+    TextActivationProbe *probe = context;
+    CHECK(!probe->active);
+    if (++probe->calls == probe->fail_at)
+        return -3;
+    ++probe->hidden;
+    probe->mode = mode;
+    return 1;
+}
+
+static void text_view_activation(void)
+{
+    static const MMTextViewActivationServices host = {text_activate_parent, text_activate_hide};
+    TextActivationProbe probe = {0};
+    CHECK(mm_text_view_activate(5, MM_GRAPHICS_DAMAGE_SYSTEM, &host, &probe) == 1);
+    CHECK(probe.calls == 1 && probe.active == 1 && !probe.hidden);
+    CHECK(mm_text_view_activate(0, MM_GRAPHICS_DAMAGE_SYSTEM, &host, &probe) == 1);
+    CHECK(probe.calls == 3 && !probe.active && probe.hidden == 1 && probe.mode == MM_GRAPHICS_DAMAGE_SYSTEM);
+    CHECK(mm_text_view_activate(0, MM_GRAPHICS_DAMAGE_MARK, &host, &probe) == 1);
+    CHECK(probe.calls == 5 && !probe.active && probe.hidden == 2 && probe.mode == MM_GRAPHICS_DAMAGE_MARK);
+
+    probe.fail_at = 6;
+    CHECK(mm_text_view_activate(0, MM_GRAPHICS_DAMAGE_SYSTEM, &host, &probe) == -2);
+    CHECK(probe.calls == 6 && probe.hidden == 2);
+    probe.active = 1;
+    probe.fail_at = 8;
+    CHECK(mm_text_view_activate(0, MM_GRAPHICS_DAMAGE_SYSTEM, &host, &probe) == -3);
+    CHECK(probe.calls == 8 && !probe.active && probe.hidden == 2);
+}
+
 typedef struct RichEditViewProbe
 {
     MMTextSelection selection;
@@ -3640,6 +3732,8 @@ int main(void)
     rich_text_keyboard_navigation();
     rich_text_show_selection();
     text_selection_paint();
+    text_selection_idle_command();
+    text_view_activation();
     rich_selection_update();
     rich_edit_view();
     text_selection_pointer();

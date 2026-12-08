@@ -12,8 +12,7 @@ typedef enum MMRichTextViewOperation
     MM_RICH_VIEW_REGISTER, MM_RICH_VIEW_NEW_PORT, MM_RICH_VIEW_RETAIN_PORT,
     MM_RICH_VIEW_NEW_FORMATTER, MM_RICH_VIEW_RELEASE_PORT, MM_RICH_VIEW_HAS_FORMATTER,
     MM_RICH_VIEW_WIDTH, MM_RICH_VIEW_LENGTH, MM_RICH_VIEW_REFLOW,
-    MM_RICH_VIEW_CACHE_DIAGNOSTIC, MM_RICH_VIEW_RELEASE_FORMATTER,
-    MM_RICH_VIEW_ACTIVATE_PARENT, MM_RICH_VIEW_HIDE_SELECTION
+    MM_RICH_VIEW_CACHE_DIAGNOSTIC, MM_RICH_VIEW_RELEASE_FORMATTER
 } MMRichTextViewOperation;
 
 typedef struct MMRichTextViewRequest
@@ -31,7 +30,7 @@ typedef struct MMRichTextViewServices
      * bounds and pixel depth. NEW_FORMATTER publishes the view's formatter,
      * which may be null on ordinary failure. RELEASE_PORT releases the
      * temporary reference. WIDTH and LENGTH return value. REFLOW receives
-     * the full initial text length. HIDE_SELECTION receives the damage mode.
+     * the full initial text length.
      * Negative results preserve the completed native prefix. */
     int (*call)(void *, MMRichTextViewOperation, MMRichTextViewRequest *);
 } MMRichTextViewServices;
@@ -39,8 +38,6 @@ typedef struct MMRichTextViewServices
 int mm_rich_text_view_init(MMRichTextLineCache *, const MMStorageAllocator *, int trash, int marked,
                             const MMRichTextViewServices *);
 int mm_rich_text_view_dispose(MMRichTextLineCache *, const MMRichTextViewServices *);
-int mm_rich_text_view_activate(int active, const MMRichTextViewServices *);
-
 typedef struct MMRichTextViewScrollServices
 {
     int (*bounds)(void *, MMPixelRect *);

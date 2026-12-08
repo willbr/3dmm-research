@@ -39342,3 +39342,45 @@ nine filled-caption and 12 oversized-caption frames. Both retained 13
 frame differences in the cross-scene Paste movie. In the first-frame Cut
 movie, SDL Studio retained nine frame differences from retail and Marcus
 retained four.
+
+## C89 text-view activation and selection idle (8 December 2026)
+
+Text views share a C89 activation sequence that updates the parent before
+hiding the selection on deactivation. The shared idle handler leaves the
+selection and blink timer alone for a command from the same view, then
+clears the command's active flag. A callback failure leaves the flag
+available to the caller.
+
+The C fixtures checked activation order, both native damage modes,
+callback failures, and the exact caret blink boundary. The SDL
+clipboard test verified that switching byte-text views hides the old
+selection while retaining its endpoints. It also checked same-view idle
+commands in rich-text and raw byte-text views. Seven Studio editing
+workflows reproduced their recorded states and saved `.3MM` files byte
+for byte.
+
+The SDL clipboard test passed on x86 and x64. The 31 focused x64 checks,
+both sets of 20 x86 checks, and 30 C89 syntax checks passed. The changed
+C implementations and fixtures compiled in strict C89 mode for Windows
+x86, Windows x64, and Linux x64. Marcus rebuilt and relaunched. Local
+evidence is in `tmp/c89-text-activation`.
+
+The x64 movie save/load check passed and eight native state traces
+matched the preceding build byte for byte. Six VMM samples reproduced
+their authored scene ranges and first-frame images.
+
+Suite `20261208T074757Z-605b8323` completed all 48 runs using a 3 GiB
+free-space floor. Compared with `20261208T073634Z-861078c7`, SDL Studio
+and Marcus reproduced all 251 seek images per host. Marcus reproduced
+eight frame and presentation sequences and both audible PCM captures
+after trimming edge silence. All 144 retail verdicts matched, retaining
+45 different and 40 inconclusive component comparisons.
+
+The four freshly saved movies were replayed through the existing cache
+in `tmp/c89-byte-scroll/saved-byte-scroll-captures`. The focused suites
+were `20261208T075424Z-91bad897` and `20261208T075441Z-78f6af8e`. Both
+hosts reproduced all 48 authored seek images. Both matched retail on the
+nine filled-caption and 12 oversized-caption frames. Both retained 13
+frame differences in the cross-scene Paste movie. In the first-frame Cut
+movie, SDL Studio retained nine frame differences from retail and Marcus
+retained four.

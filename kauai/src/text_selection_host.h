@@ -124,6 +124,16 @@ struct TextSelectionGraphicsHost : DocumentStorageHost
         });
     }
 
+    void Idle(PCommand command, MMTextSelection &selection, MMI32 inactiveMode, bool deferDraw,
+              const MMTextSelectionServices &services)
+    {
+        MMI32 active = command->rglw[0];
+        mm_text_selection_idle_command(&selection, &active, command->rglw[1], view->Hid(),
+                                       inactiveMode, deferDraw, &services, this);
+        Rethrow();
+        command->rglw[0] = active;
+    }
+
     void TrackPointer(PCMD_MOUSE command, const MMTextSelection &selection, int *wordMode,
                       MMTextCaretColumn *column, const MMTextPointerServices &services)
     {

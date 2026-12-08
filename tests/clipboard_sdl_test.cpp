@@ -422,6 +422,9 @@ static bool SelectionTransitions(View *view, Paint paint, long anchor)
         return false;
 
     const auto timestamp = view->Selection().timestamp;
+    Command selfIdle{view, cidSelIdle, nullptr, {0, view->Hid(), 0, 0}};
+    if (view->FCmdSelIdle(&selfIdle) || !view->Selection().visible || view->Selection().timestamp != timestamp)
+        return false;
     view->SetSel(anchor, anchor + 2, paint);
     if (view->Selection().anchor != anchor || view->Selection().focus != anchor + 2 ||
         view->Selection().timestamp != timestamp)
@@ -1048,6 +1051,16 @@ int main()
     CHECK(byteView->FReplace(nullptr, 0, 3, 7, true));
     CHECK(byteView->RowStart(2) == 6 && sibling->RowStart(2) == 6);
     CHECK(sibling->Selection().anchor == 8 && sibling->Selection().focus == 2 && sibling->HasRememberedColumn());
+
+    byteView->Activate(true);
+    CHECK(byteDocument->PddgActive() == byteView);
+    byteView->SetSel(1, 2, true);
+    Command byteIdle{byteView, cidSelIdle, nullptr, {1, -1, 0, 0}};
+    CHECK(!byteView->FCmdSelIdle(&byteIdle) && byteView->Selection().visible);
+    sibling->Activate(true);
+    CHECK(byteDocument->PddgActive() == sibling && !byteView->FActive() && !byteView->Selection().visible);
+    CHECK(byteView->Selection().anchor == 1 && byteView->Selection().focus == 2);
+    byteView->Activate(true);
     ReleasePpo(&sibling);
 
     byteView->Activate(false);
