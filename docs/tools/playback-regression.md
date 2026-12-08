@@ -40713,3 +40713,41 @@ sequences, and two audible PCM captures. All eight SDL frame,
 presentation and sound event sequences matched. All 144 retail verdicts
 matched the preceding suite, including 45 differences and 40
 inconclusive comparisons. Evidence is in `tmp/c89-shared-vmm-work`.
+
+## Studio C89 save workspaces (8 December 2026)
+
+The C89 save transaction reserves private directories for Studio's
+working movies, VMM publication and save retry. The same C89 reservation
+code owns VMM working directories. Studio binds the reserved filename to
+its registered archive. The C89 file registry retries directory cleanup
+after late file closes and at shutdown. Cleanup removes empty directories
+and preserves any remaining contents.
+
+The save fixtures fault-injected archive creation, write, root refresh,
+VMM staging and retry. The file registry fixture exercised normal close,
+marked-file shutdown and directories that still contained other files.
+The native movie round trip released all private workspace directories.
+SDL Studio Save As and Save to a path containing an accented character
+produced byte-identical `.3MM` files against the preceding build. Reopen
+restored the authored actor entries and viewport pixels.
+
+Retail reopened both saved movies and rendered frame 1 with the expected
+one and two on-stage props. The Studio VMM workflow passed all nine checks,
+reproduced six VMMs and its ordinary `.3MM` byte for byte, and released its
+private save directories. Marcus reproduced its two ordinary VMMs and the
+clipboard, caption and eight sound-edit movies byte for byte. Seven
+sampled images and camera slots across three storyboard exports matched.
+The six Studio VMMs and three sound-edit VMMs matched their sampled images.
+
+All 25 focused x64 checks, 16 x86 checks and 31 C89 syntax checks passed.
+The changed C sources also compiled under strict C89 for Windows x86,
+Windows x64 and Linux x64. Studio and Marcus rebuilt, and Marcus was
+relaunched.
+
+Suite `20261208T144651Z-e96b66a5` completed 48 runs, with 32 fresh host
+captures and 16 retained retail captures. It matched all 251 seek images
+per player against the preceding build, eight Marcus frame and presentation
+sequences, two audible PCM captures and eight SDL frame, presentation and
+sound event sequences. All 144 retail verdicts were stable, including 45
+differences and 40 inconclusive comparisons. Evidence is in
+`tmp/c89-studio-save-paths` and `tmp/c89-studio-save-paths-final`.

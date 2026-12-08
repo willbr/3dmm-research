@@ -4532,9 +4532,14 @@ from the retained input range and removes its owned files when the
 movie closes or open fails. Marcus registers its private extracted
 members with the same owner.
 
-Next, move Studio's temporary save paths and autosave file ownership
-into the shared C89 movie save transaction. Keep native archive binding
-in the host and verify Save, Save As and retry against retail files.
+The C89 movie save transaction now owns Studio's working directories
+for autosave, VMM publication and save retry. Studio binds each reserved
+path to its native archive. When a registered file outlives the movie,
+the C89 file registry retries directory cleanup after the file closes.
+
+Next, move Studio's remembered save target onto the C89 registered file
+record. Use the same native file owner for lookup, flush and lifetime
+through Save and Save As, then verify rebinding and failed-save recovery.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

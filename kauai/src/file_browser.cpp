@@ -83,6 +83,10 @@ bool NativePathFromUtf8(const std::string &text, std::basic_string<PathChar> &pa
 {
     return Native(text, path);
 }
+std::string Utf8FromNativePath(const PathChar *path)
+{
+    return Utf8(path);
+}
 bool Browser::Matches(const std::string &name, const std::string &patterns)
 {
     const auto text = Fold(name);

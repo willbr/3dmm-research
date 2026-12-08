@@ -7,6 +7,7 @@
 #include "mm/movie_sound.h"
 #include "mm/document_lifecycle.h"
 #include "mm/scene_store.h"
+#include <stdlib.h>
 #include <string.h>
 #define NIL_NUMBER ((MMU32)0xffffffffUL)
 
@@ -14,6 +15,55 @@ void mm_movie_save_init(MMMovieSaveState *state)
 {
     memset(state, 0, sizeof(*state));
 }
+
+typedef struct MMMovieSaveStage
+{
+    struct MMMovieSaveStage *next;
+    MMMovieSavePath path;
+} MMMovieSaveStage;
+
+static void discard_stage(MMMovieSaveStage *stage)
+{
+    if (stage->path.release)
+        stage->path.release(stage->path.owner);
+    free(stage);
+}
+
+static MMMovieSaveStage *reserve_stage(const MMMovieSaveServices *s, void *destination)
+{
+    MMMovieSaveStage *stage = calloc(1, sizeof(*stage));
+    if (!stage)
+        return NULL;
+    if (!s->stage_path(s->context, destination, &stage->path))
+    {
+        discard_stage(stage);
+        return NULL;
+    }
+    return stage;
+}
+
+static void finish_stage(MMMovieSaveState *state, MMMovieSaveStage *stage, int used)
+{
+    if (used && stage->path.release)
+    {
+        stage->path.name = NULL;
+        stage->next = state->staging;
+        state->staging = stage;
+    }
+    else
+        discard_stage(stage);
+}
+
+void mm_movie_save_dispose_paths(MMMovieSaveState *state)
+{
+    while (state->staging)
+    {
+        MMMovieSaveStage *stage = state->staging;
+        state->staging = stage->next;
+        discard_stage(stage);
+    }
+}
+
 int mm_movie_container_commit(const MMMovieContainer *container)
 {
     return container->document && container->services->commit(container->document);
@@ -160,11 +210,16 @@ static int refresh_root(void *resources, const MMMovieSaveServices *s)
 }
 int mm_movie_save_temporary(const MMMovieSaveServices *s)
 {
-    void *path, *resources = s->data->resources;
+    void *resources = s->data->resources;
     if (!is_temporary(resources, s))
     {
-        path = s->temporary_path(s->context);
-        if (!path || !s->save(resources, path))
+        MMMovieSaveStage *stage = reserve_stage(s, NULL);
+        int saved;
+        if (!stage)
+            return 0;
+        saved = s->save(resources, stage->path.name);
+        finish_stage(s->state, stage, saved);
+        if (!saved)
             return 0;
         archive_options(resources, s, MM_CHUNK_TEMP, MM_CHUNK_TEMP);
         return refresh_root(resources, s);
@@ -173,13 +228,14 @@ int mm_movie_save_temporary(const MMMovieSaveServices *s)
 }
 int mm_movie_save_resources(const MMMovieSaveServices *s)
 {
-    void *path;
+    MMMovieSaveStage *stage;
     if (s->data->resources)
         return 1;
-    path = s->temporary_path(s->context);
-    if (!path)
+    stage = reserve_stage(s, NULL);
+    if (!stage)
         return 0;
-    s->data->resources = s->create_resources(s->context, path);
+    s->data->resources = s->create_resources(s->context, stage->path.name);
+    finish_stage(s->state, stage, s->data->resources != NULL);
     if (!s->data->resources)
         return 0;
     s->state->autosaveDirty = 1;
@@ -273,7 +329,7 @@ int mm_movie_save_write_scene(void *scene, MMU32 *number, const MMMovieSaveServi
 
 int mm_movie_autosave(void *path, int clean_rollcall, const MMMovieSaveServices *s)
 {
-    void *file, *saved, *retry_path;
+    void *file, *saved;
     MMChunkOwner *owner;
     MMArchiveWriter archive;
     const MMChunkEdit *edit = &archive.edit;
@@ -369,8 +425,14 @@ fail:
         mm_chunk_owner_reset_error(owner, s->file_errors, 0);
         if (s->retry_enabled && retry && path)
         {
-            retry_path = s->unique_path(s->context, path);
-            if (retry_path && s->save(file, retry_path))
+            MMMovieSaveStage *stage = reserve_stage(s, path);
+            int copied = 0;
+            if (stage)
+            {
+                copied = s->save(file, stage->path.name);
+                finish_stage(s->state, stage, copied);
+            }
+            if (copied)
             {
                 set_temporary(file, s);
                 s->clear_errors(s->context);
@@ -402,12 +464,20 @@ int mm_movie_save_to(void *path, int remember, const MMMovieSaveServices *s)
     {
         if (!bundle)
             return container->services->package(container->document, NULL, path);
-        working = s->temporary_path(s->context);
-        if (!working || !mm_movie_autosave(working, 1, s))
-            return 0;
+        {
+            MMMovieSaveStage *stage = reserve_stage(s, NULL);
+            int saved;
+            if (!stage)
+                return 0;
+            working = stage->path.name;
+            saved = mm_movie_autosave(working, 1, s);
+            finish_stage(s->state, stage, saved);
+            if (!saved)
+                return 0;
+        }
+        set_temporary(file, s);
         if (!refresh_root(file, s))
             return 0;
-        set_temporary(file, s);
         if (!container->services->package(container->document, working, path))
         {
             s->update_title(s->context, s->state->containerNamed ? s->container_name(s->context) : 0);

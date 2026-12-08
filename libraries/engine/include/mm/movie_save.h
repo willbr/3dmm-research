@@ -39,8 +39,14 @@ extern "C"
     {
         void *file;
         MMMovieContainer container;
+        struct MMMovieSaveStage *staging;
         int autosaveDirty, nameValid, closing, readOnly, containerNamed;
     } MMMovieSaveState;
+    typedef struct MMMovieSavePath
+    {
+        void *name, *owner;
+        void (*release)(void *owner);
+    } MMMovieSavePath;
     typedef enum MMMovieViewSaveOperation
     {
         MM_MOVIE_VIEW_SAVE_EMPTY, MM_MOVIE_VIEW_SAVE_DOCUMENT, MM_MOVIE_VIEW_SAVE_DIRTY,
@@ -69,7 +75,10 @@ extern "C"
         MMMovieSaveState *state;
         MMStorageAllocator allocator;
         int retry_enabled;
-        void *(*temporary_path)(void *), *(*unique_path)(void *, void *destination);
+        /* A null destination uses the temporary volume. A retry stages
+         * beside the destination. The name is borrowed during the call's
+         * save transaction and an optional owner is transferred to C89. */
+        int (*stage_path)(void *, void *destination, MMMovieSavePath *);
         void *(*create_resources)(void *, void *path);
         int (*save)(void *resources, void *path);
         /* NULL storage, archive and tag_graph bindings use the live resource cache. */
@@ -125,6 +134,8 @@ extern "C"
     /* True when the host committed a change to the active source set. */
     int mm_movie_container_commit(const MMMovieContainer *);
     void mm_movie_save_release(int clear_name, const MMMovieSaveServices *);
+    /* Release the retained path owners after the movie's file references. */
+    void mm_movie_save_dispose_paths(MMMovieSaveState *);
     int mm_movie_save_bind(void *path, const MMMovieSaveServices *);
     void mm_movie_save_flush(const MMMovieSaveServices *);
     int mm_movie_save_name(void *output, const MMMovieSaveServices *);

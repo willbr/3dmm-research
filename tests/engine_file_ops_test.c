@@ -171,6 +171,54 @@ static Event *last(Fixture *f, int kind)
 }
 static void unlocked(Fixture *f)
 { int i; CHECK(!f->list_depth); for (i = 0; i < 8; ++i) CHECK(!f->objects[i].depth); }
+
+typedef struct CleanupCheck {
+    MMFileCleanup cleanup;
+    Fixture *fixture;
+    int path, attempts, finished;
+} CleanupCheck;
+
+static int finish_cleanup(void *p, int final)
+{
+    CleanupCheck *entry = p;
+    CHECK(entry->fixture->list_depth > 0 && !entry->finished);
+    ++entry->attempts;
+    entry->finished = final || !entry->fixture->physical[entry->path];
+    return entry->finished;
+}
+
+static void cleanup_checks(void)
+{
+    Fixture f;
+    CleanupCheck closed, marked, foreign;
+    Object *a, *b;
+    init(&f);
+    a = existing(&f, 1, 101);
+    b = existing(&f, 2, 102);
+    a->file.flags |= MM_FILE_TEMP;
+    b->file.flags |= MM_FILE_TEMP | MM_FILE_MARK;
+    f.physical[3] = 103;
+    memset(&closed, 0, sizeof(closed));
+    closed.fixture = &f;
+    closed.cleanup.context = &closed;
+    closed.cleanup.finish = finish_cleanup;
+    marked = foreign = closed;
+    closed.path = 1;
+    marked.path = 2;
+    marked.cleanup.context = &marked;
+    foreign.path = 3;
+    foreign.cleanup.context = &foreign;
+    mm_file_registry_defer_cleanup(&f.registry, &closed.cleanup);
+    mm_file_registry_defer_cleanup(&f.registry, &marked.cleanup);
+    mm_file_registry_defer_cleanup(&f.registry, &foreign.cleanup);
+    CHECK(closed.attempts == 1 && !closed.finished && marked.attempts == 1 && !marked.finished);
+    destroy(&f, a);
+    CHECK(closed.attempts == 2 && closed.finished && marked.attempts == 2 && !marked.finished);
+    mm_file_ops_shutdown(&f.host);
+    CHECK(marked.finished && !f.physical[2] && foreign.finished && f.physical[3] == 103 && !f.registry.cleanup);
+    unlocked(&f);
+}
+
 int main(void)
 {
     Fixture f, independent;
@@ -280,6 +328,7 @@ int main(void)
     f.host.assertion = NULL; f.host.validate_name = NULL; f.host.validate_object = NULL; f.host.issue = NULL;
     CHECK(mm_file_ops_swap(&f.host, &a->registered, &b->registered, &scratch) && f.same_dirs == 0);
     unlocked(&f);
+    cleanup_checks();
     puts("C89 file operations: factories, registries, all swap recovery legs, rename/reopen and publication passed");
     return 0;
 }

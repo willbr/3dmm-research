@@ -12,6 +12,7 @@ static void leave_registry(const MMFileRegistry *registry)
 void mm_file_registry_init(MMFileRegistry *registry, void *lock, void (*enter)(void *), void (*leave)(void *))
 {
     registry->head = NULL;
+    registry->cleanup = NULL;
     registry->lock = lock;
     registry->enter = enter;
     registry->leave = leave;
@@ -36,10 +37,39 @@ void mm_file_registry_attach(MMFileRegistry *registry, MMRegisteredFile *file)
     leave_registry(registry);
 }
 
+static void finish_cleanups(MMFileRegistry *registry, int final)
+{
+    MMFileCleanup **link = &registry->cleanup;
+    while (*link) {
+        MMFileCleanup *cleanup = *link;
+        MMFileCleanup *next = cleanup->next;
+        if (cleanup->finish(cleanup->context, final)) *link = next;
+        else link = &cleanup->next;
+    }
+}
+
+void mm_file_registry_defer_cleanup(MMFileRegistry *registry, MMFileCleanup *cleanup)
+{
+    enter_registry(registry);
+    if (!cleanup->finish(cleanup->context, 0)) {
+        cleanup->next = registry->cleanup;
+        registry->cleanup = cleanup;
+    }
+    leave_registry(registry);
+}
+
+void mm_file_registry_finish_cleanups(MMFileRegistry *registry)
+{
+    enter_registry(registry);
+    finish_cleanups(registry, 1);
+    leave_registry(registry);
+}
+
 void mm_file_registry_detach(MMFileRegistry *registry, MMRegisteredFile *file)
 {
     enter_registry(registry);
     mm_linked_list_attach(&file->link, NULL, NULL);
+    finish_cleanups(registry, 0);
     leave_registry(registry);
 }
 
@@ -246,5 +276,6 @@ void mm_file_ops_shutdown(const MMFileOpsHost *h)
         const MMFileOwnerHost host = file_host(p);
         validate(h, p); mm_file_owner_close(p->owner, &host, 1);
     }
+    finish_cleanups(h->registry, 1);
     leave_registry(h->registry);
 }

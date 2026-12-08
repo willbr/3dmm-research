@@ -24,8 +24,15 @@ typedef struct MMRegisteredFile {
     MMFileOwnerHost (*file_host)(void *);
 } MMRegisteredFile;
 
+typedef struct MMFileCleanup {
+    struct MMFileCleanup *next;
+    void *context;
+    int (*finish)(void *, int final);
+} MMFileCleanup;
+
 typedef struct MMFileRegistry {
     MMLinkedListNode *head;
+    MMFileCleanup *cleanup;
     void *lock;
     void (*enter)(void *);
     void (*leave)(void *);
@@ -44,6 +51,11 @@ void mm_file_registry_detach(MMFileRegistry *, MMRegisteredFile *);
 MMRegisteredFile *mm_file_registry_first(const MMFileRegistry *);
 MMRegisteredFile *mm_file_registry_next(const MMRegisteredFile *);
 int mm_file_registry_contains(const MMFileRegistry *, const MMRegisteredFile *);
+/* Try cleanup now and again after registered files close. Return true from
+ * finish after releasing the record. A final call must release it even if
+ * cleanup cannot finish. The callback runs with the registry locked. */
+void mm_file_registry_defer_cleanup(MMFileRegistry *, MMFileCleanup *);
+void mm_file_registry_finish_cleanups(MMFileRegistry *);
 
 typedef struct MMFileOpsHost {
     MMFileRegistry *registry;

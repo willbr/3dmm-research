@@ -7,6 +7,7 @@
 namespace KauaiFiles
 {
 bool NativePathFromUtf8(const std::string &text, std::basic_string<PathChar> &path);
+std::string Utf8FromNativePath(const PathChar *path);
 struct BrowserEntry
 {
     std::string name, path;

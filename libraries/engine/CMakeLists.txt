@@ -131,7 +131,7 @@ endif()
 add_library(mm-native-input STATIC src/native_input.c)
 target_link_libraries(mm-native-input PUBLIC mm-native-files mm-engine-c89)
 set_target_properties(mm-native-input PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-add_library(mm-native-movie-publish STATIC src/native_movie_publish.c)
+add_library(mm-native-movie-publish STATIC src/native_movie_publish.c src/native_stage.c)
 target_link_libraries(mm-native-movie-publish PUBLIC mm-native-files mm-engine-c89)
 set_target_properties(mm-native-movie-publish PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 add_library(mm-native-text STATIC src/native_text.c)
@@ -1334,7 +1334,8 @@ if(ENGINE_C89_COMPILER)
     "-I${CMAKE_CURRENT_SOURCE_DIR}/../content/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/sha256.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_sha256_test.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/native_file_stream.c" "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_native_chunky_test.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/native_movie_publish.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/native_input.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/native_movie_publish.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/native_stage.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/native_input.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/native_archive_file.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/native_named_file.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_session.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_session_actor.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_session_source.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_content_resolver.c"

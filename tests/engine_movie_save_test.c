@@ -90,6 +90,7 @@ struct Test
     MMU32 extraCount, indexChildCount;
     int childCount, fail, left, skip, markError, error, resets, errors, clears, missing;
     int temp, marks, tempSets, missingRoot, archiveRefs, savedCalls, tempCalls;
+    int stageReleases;
     MMU32 rootNumber, savedRootNumber;
     int changeSavedRoot;
     int begins, ends, dirty, updates, titleCalls, undos, packages, packageNull, bundled;
@@ -203,6 +204,23 @@ static void *unique(void *p, void *path)
     Test *t = p;
     (void)path;
     return succeeds(t, UNIQUE) ? &t->unique : 0;
+}
+static int stage_path(void *p, void *destination, MMMovieSavePath *out)
+{
+    out->name = destination ? unique(p, destination) : temporary(p);
+    return out->name != NULL;
+}
+static void release_stage(void *p)
+{
+    ++((Test *)p)->stageReleases;
+}
+static int owned_stage_path(void *p, void *destination, MMMovieSavePath *out)
+{
+    if (!stage_path(p, destination, out))
+        return 0;
+    out->owner = p;
+    out->release = release_stage;
+    return 1;
 }
 static void *create_resources(void *p, void *path)
 {
@@ -1062,8 +1080,7 @@ static void init(Test *t)
     s->data = &t->data;
     s->state = &t->state;
     s->scenes = &t->scenes;
-    s->temporary_path = temporary;
-    s->unique_path = unique;
+    s->stage_path = stage_path;
     t->tag_services.context = t;
     t->tag_services.cache = asset_cache;
     t->tag_services.retain = retain_tag;
@@ -1238,11 +1255,11 @@ static int autosaving(void)
     CHECK(!mm_movie_autosave(0, 0, &t.s) && !t.begins);
     return 0;
 }
-static void *temporary_after_publication(void *p)
+static int stage_after_publication(void *p, void *destination, MMMovieSavePath *out)
 {
     Test *t = p;
     assert(t->published == t->data.resources);
-    return temporary(p);
+    return stage_path(p, destination, out);
 }
 static int ownership(void)
 {
@@ -1279,7 +1296,7 @@ static int ownership(void)
     t.temp = 0;
     t.fail = PATH;
     t.left = 1;
-    t.s.temporary_path = temporary_after_publication;
+    t.s.stage_path = stage_after_publication;
     CHECK(!mm_movie_save_ensure(&t.published, &t.s) && t.published == t.data.resources && !t.begins);
     init(&t);
     t.temp = 0;
@@ -1341,6 +1358,7 @@ static int retrying(void)
         for (count = 1; count <= 2; ++count)
         {
             init(&t);
+            t.s.stage_path = owned_stage_path;
             t.s.retry_enabled = 1;
             t.fail = faults[fault];
             t.left = count;
@@ -1351,14 +1369,69 @@ static int retrying(void)
             CHECK(t.childCount == 3 && t.extraCount == 3 && !t.error && !t.liveAlloc);
             CHECK(t.sourceReleases == (t.fail == ROLLCALL ? count == 1 : 2) &&
                   !t.payloadActive && !t.badPayloadLifetime);
+            CHECK(t.stageReleases == 0);
+            mm_movie_save_dispose_paths(&t.state);
+            CHECK(t.stageReleases == 1);
         }
     init(&t);
+    t.s.stage_path = owned_stage_path;
     t.s.retry_enabled = 1;
     t.fail = SAVE;
     t.left = 2;
     t.markError = 1;
     CHECK(!mm_movie_autosave(&t.named, 0, &t.s) && t.savedCalls == 2 && t.errors == 1 && t.resets == 1 &&
           t.error);
+    CHECK(t.stageReleases == 1);
+    mm_movie_save_dispose_paths(&t.state);
+    CHECK(t.stageReleases == 1);
+    return 0;
+}
+static int staging(void)
+{
+    Test t;
+    init(&t);
+    t.s.stage_path = owned_stage_path;
+    t.temp = 0;
+    t.fail = SAVE;
+    t.left = 1;
+    CHECK(!mm_movie_save_temporary(&t.s) && t.stageReleases == 1);
+    mm_movie_save_dispose_paths(&t.state);
+    CHECK(t.stageReleases == 1);
+    init(&t);
+    t.s.stage_path = owned_stage_path;
+    t.temp = 0;
+    t.changeSavedRoot = 1;
+    t.savedRootNumber = NIL;
+    CHECK(!mm_movie_save_temporary(&t.s) && t.temp && t.stageReleases == 0);
+    mm_movie_save_dispose_paths(&t.state);
+    CHECK(t.stageReleases == 1);
+    init(&t);
+    t.s.stage_path = owned_stage_path;
+    t.data.resources = NULL;
+    t.fail = RESOURCE;
+    t.left = 1;
+    CHECK(!mm_movie_save_resources(&t.s) && !t.data.resources && t.stageReleases == 1);
+    mm_movie_save_dispose_paths(&t.state);
+    CHECK(t.stageReleases == 1);
+    init(&t);
+    t.s.stage_path = owned_stage_path;
+    t.data.resources = NULL;
+    t.scenes.open = NULL;
+    t.fail = TITLE;
+    t.left = 1;
+    CHECK(!mm_movie_save_resources(&t.s) && t.data.resources && t.stageReleases == 0);
+    mm_movie_save_dispose_paths(&t.state);
+    mm_movie_save_dispose_paths(&t.state);
+    CHECK(t.stageReleases == 1);
+    init(&t);
+    t.s.stage_path = owned_stage_path;
+    set_container(&t);
+    t.named.vmm = 1;
+    t.changeSavedRoot = 1;
+    t.savedRootNumber = NIL;
+    CHECK(!mm_movie_save_to(&t.named, 1, &t.s) && !t.packages && t.temp && t.stageReleases == 0);
+    mm_movie_save_dispose_paths(&t.state);
+    CHECK(t.stageReleases == 1);
     return 0;
 }
 static int packaging(void)
@@ -1752,7 +1825,7 @@ static int view_closing(void)
 
 int main(void)
 {
-    if (autosaving() || ownership() || retrying() || packaging() || collecting() || publishing() || view_saving() ||
+    if (autosaving() || ownership() || retrying() || staging() || packaging() || collecting() || publishing() || view_saving() ||
         view_closing())
         return 1;
     puts("Movie autosave, publication, ownership, packaging, collection and view save/close passed");

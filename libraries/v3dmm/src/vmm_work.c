@@ -3,10 +3,10 @@
 #include "mm/vmm_file.h"
 #include "mm/movie_publish.h"
 #include "mm/native_files.h"
+#include "mm/native_stage.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 typedef struct WorkPath
 {
@@ -17,7 +17,8 @@ typedef struct WorkPath
 struct MMVmmWork
 {
     WorkPath *last;
-    const char *root, *package, *movie;
+    MMNativeStage *root;
+    const char *package, *movie;
 };
 
 static WorkPath *new_path(const char *parent, const char *leaf, int directory)
@@ -72,29 +73,15 @@ static MMMovieStageResult reserve_directory(MMVmmWork *work, const char *parent,
 
 MMVmmWork *mm_vmm_work_create(const char *parent, const char *prefix, MMVmmResult *status)
 {
-    char leaf[64];
-    size_t prefix_bytes;
-    unsigned attempt;
-    MMU32 stamp = (MMU32)time(NULL) ^ (MMU32)clock();
+    int result;
     MMVmmWork *work;
-    *status = MM_VMM_CREATE_FAILED;
-    if (!parent || !*parent || !prefix || strpbrk(prefix, "/\\:"))
-        return NULL;
-    prefix_bytes = strlen(prefix);
-    if (prefix_bytes > sizeof(leaf) - sizeof("00000000"))
-        return NULL;
     *status = MM_VMM_NO_MEMORY;
     work = calloc(1, sizeof(*work));
     if (!work)
         return NULL;
-    memcpy(leaf, prefix, prefix_bytes);
-    for (attempt = 0; attempt < 100; ++attempt)
-    {
-        /* Each root name has a fixed width to fit legacy filename buffers. */
-        sprintf(leaf + prefix_bytes, "%08lx", (unsigned long)stamp++);
-        if (reserve_directory(work, parent, leaf, &work->root, status) != MM_MOVIE_STAGE_COLLISION)
-            break;
-    }
+    work->root = mm_native_stage_open(parent, prefix, NULL, &result);
+    *status = result == MM_NATIVE_STAGE_OK ? MM_VMM_OK :
+              result == MM_NATIVE_STAGE_MEMORY ? MM_VMM_NO_MEMORY : MM_VMM_CREATE_FAILED;
     if (work->root)
         return work;
     free(work);
@@ -117,6 +104,7 @@ void mm_vmm_work_close(MMVmmWork *work)
             free(entry);
             entry = previous;
         }
+        mm_native_stage_close(work->root);
         free(work);
     }
 }
@@ -127,7 +115,7 @@ MMVmmResult mm_vmm_work_stage_movie(MMVmmWork *work, const MMVmmReader *input, c
     MMVmmResult status;
     if (work->movie)
         return MM_VMM_CREATE_FAILED;
-    entry = new_path(work->root, "movie.3mm", 0);
+    entry = new_path(mm_native_stage_directory(work->root), "movie.3mm", 0);
     if (!entry)
         return MM_VMM_NO_MEMORY;
     status = mm_vmm_copy_file((const char *)(entry + 1), input);
@@ -146,7 +134,7 @@ const char *mm_vmm_work_package(MMVmmWork *work, MMU32 index, MMVmmResult *statu
     char leaf[32];
     sprintf(leaf, "package-%lu", (unsigned long)index);
     work->package = NULL;
-    reserve_directory(work, work->root, leaf, &work->package, status);
+    reserve_directory(work, mm_native_stage_directory(work->root), leaf, &work->package, status);
     return work->package;
 }
 

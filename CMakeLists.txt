@@ -1597,7 +1597,7 @@ target_sources(engine
 )
 target_include_directories(engine PUBLIC
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/inc>)
-target_link_libraries(engine PUBLIC engine-core kauai brender PRIVATE studio-tag-host)
+target_link_libraries(engine PUBLIC engine-core kauai brender PRIVATE studio-tag-host mm-native-movie-publish)
 # Compile the actual playback sources with SDL interfaces independently of the
 # complete GUI link, so POSIX type/OS dependencies cannot hide behind headers.
 get_target_property(ENGINE_RUNTIME_SOURCES engine SOURCES)

@@ -28,6 +28,8 @@ Actors, Text boxes, etc.
 
 #include <cstdio>
 #include <exception>
+#include <memory>
+#include "file_browser.h"
 #include "soc.h"
 #include "document_storage_host.h"
 #include "resource_archive_host.h"
@@ -40,6 +42,7 @@ Actors, Text boxes, etc.
 #include "mm/actor_archive.h"
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_sound_archive.h"
+#include "mm/native_stage.h"
 #include "mm/pixel_raster.h"
 #include "engine_sound_writer.h"
 ASSERTNAME
@@ -148,15 +151,54 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
 #ifdef BUG1848
     s.retry_enabled = 1;
 #endif
-    s.temporary_path = [](void *p) -> void * {
-        auto h = static_cast<SaveHost *>(p);
-        return h->temporary.FGetTemp() ? &h->temporary : nullptr;
-    };
-    s.unique_path = [](void *p, void *path) -> void * {
-        auto h = static_cast<SaveHost *>(p);
-        auto destination = static_cast<PFilename>(path);
-        h->unique = *destination;
-        return h->unique.FGetUnique(destination->Ftg()) ? &h->unique : nullptr;
+    s.stage_path = [](void *p, void *path, MMMovieSavePath *out) -> int {
+        auto &host = *static_cast<SaveHost *>(p);
+        const auto destination = static_cast<PFilename>(path);
+        auto &name = destination ? host.unique : host.temporary;
+        try
+        {
+            std::string parent;
+            if (destination)
+            {
+                String text;
+                destination->GetStnPath(&text);
+                std::basic_string<KauaiFiles::PathChar> path(text.Psz());
+                while (!path.empty() && !KauaiFiles::IsSeparator(path.back()))
+                    path.pop_back();
+                if (!path.empty())
+                    parent = KauaiFiles::Utf8FromNativePath(path.c_str());
+            }
+            else
+            {
+                KauaiFiles::PathChar path[kcchMaxStn + 1];
+                if (KauaiFiles::TempPath(path, kcchMaxStn + 1))
+                    parent = KauaiFiles::Utf8FromNativePath(path);
+            }
+            int status;
+            std::unique_ptr<MMNativeStage, decltype(&mm_native_stage_close)> stage(
+                mm_native_stage_open(parent.c_str(), "", "m", &status), mm_native_stage_close);
+            std::basic_string<KauaiFiles::PathChar> native;
+            if (!stage || !KauaiFiles::NativePathFromUtf8(mm_native_stage_path(stage.get()), native) ||
+                native.empty() || native.length() > kcchMaxStn)
+            {
+                PushErc(ercFniGeneral);
+                return 0;
+            }
+            String text;
+            text.SetRgch(&native[0], static_cast<LegacyLong>(native.length()));
+            if (!name.FBuildFromPath(&text, destination ? destination->Ftg() : vftgTemp))
+                return 0;
+            *out = {&name, stage.release(), [](void *owner) {
+                        mm_native_stage_close_registered(static_cast<MMNativeStage *>(owner),
+                                                         FileObject::CoreFileOps().registry);
+                    }};
+            return 1;
+        }
+        catch (...)
+        {
+            PushErc(ercFniGeneral);
+            return 0;
+        }
     };
     s.create_resources = [](void *, void *path) -> void * {
         return OpenWorkingResourceCache(static_cast<PFilename>(path), true);

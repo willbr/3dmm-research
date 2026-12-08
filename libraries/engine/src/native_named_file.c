@@ -159,6 +159,7 @@ int mm_native_file_registry_init(MMFileRegistry *registry, int *error)
 
 void mm_native_file_registry_dispose(MMFileRegistry *registry)
 {
+    mm_file_registry_finish_cleanups(registry);
     mm_native_mutex_destroy(registry->lock);
     mm_file_registry_init(registry, NULL, NULL, NULL);
 }

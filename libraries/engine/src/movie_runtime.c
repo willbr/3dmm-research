@@ -118,6 +118,7 @@ void mm_movie_runtime_dispose(MMMovieRuntime *runtime, MMPlaybackState *playback
         container->services = NULL;
         services->release(document);
     }
+    mm_movie_save_dispose_paths(s->save->state);
 }
 
 static void clear_wait(MMPlaybackState *state)
