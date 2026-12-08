@@ -256,9 +256,12 @@ static void cleanup_checks(void)
 int main(void)
 {
     Fixture f, independent;
+    MMRegisteredBlockFiles binding = {0};
+    MMBlockFileServices blocks;
     Object *a, *b, *p;
     MMRegisteredFile *file;
-    Name n, scratch;
+    Name n, scratch, observed;
+    int temporary;
     int mask, result, i, leave_ids[2], leaves, recovery = 0;
     memset(&scratch, 0, sizeof(scratch)); n.id = 1; n.directory = 0;
     init(&f); CHECK(!mm_file_ops_find(&f.host, &n));
@@ -331,9 +334,15 @@ int main(void)
     CHECK(!mm_file_ops_rename(&f.host, &a->registered, &n) &&
           a->name.id == 3 && f.physical[3] == 101 && !a->file.open);
     init(&f); a = existing(&f, 1, 101); b = existing(&f, 2, 202); n.id = 1; f.events = 0;
-    CHECK(mm_file_ops_set_name(&f.host, &a->registered, &n, &scratch) && !count(&f, CLOSE_OWNER, -1));
-    n.id = 2; CHECK(mm_file_ops_set_name(&f.host, &a->registered, &n, &scratch));
+    binding.ops = &f.host;
+    blocks = mm_registered_block_files(&binding);
+    CHECK(mm_block_file_set_name(&blocks, &a->registered, &n, &scratch) && !count(&f, CLOSE_OWNER, -1));
+    n.id = 2; CHECK(mm_block_file_set_name(&blocks, &a->registered, &n, &scratch));
     CHECK(a->name.id == 2 && b->name.id == 1 && (b->file.flags & MM_FILE_TEMP));
+    mm_block_file_copy_name(&blocks, &a->registered, &observed);
+    CHECK(observed.id == n.id && mm_block_file_is_temp(&blocks, &b->registered, &temporary) && temporary);
+    CHECK(mm_block_file_set_temp(&blocks, &b->registered, 0) &&
+          mm_block_file_is_temp(&blocks, &b->registered, &temporary) && !temporary);
     n.id = 5; f.status_override = 2; f.delete_fail = 1; f.events = 0;
     CHECK(mm_file_ops_set_name(&f.host, &a->registered, &n, &scratch));
     CHECK(count(&f, DELETE_NAME, -1) == 1 && a->name.id == 5 && f.physical[5] == 101); unlocked(&f);
@@ -342,7 +351,7 @@ int main(void)
     CHECK(a->name.id == 5 && f.physical[5] == 101 && f.physical[6] == 606);
     f.delete_fail = 0; CHECK(mm_file_ops_set_name(&f.host, &a->registered, &n, &scratch) && f.physical[6] == 101);
     init(&f); a = existing(&f, 1, 101); b = existing(&f, 2, 202); n.id = 2; f.rename_fail = 1;
-    CHECK(!mm_file_ops_set_name(&f.host, &a->registered, &n, &scratch) && !(b->file.flags & MM_FILE_TEMP));
+    CHECK(!mm_block_file_set_name(&blocks, &a->registered, &n, &scratch) && !(b->file.flags & MM_FILE_TEMP));
     f.rename_fail = 0; f.renames = 0; n.id = 5; n.directory = 1;
     CHECK(mm_file_ops_rename(&f.host, &a->registered, &n));
     CHECK(count(&f, ASSERTION, MM_FILE_OP_RENAME_DIRECTORY) == 1);

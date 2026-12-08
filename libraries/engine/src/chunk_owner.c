@@ -786,17 +786,13 @@ static void save_release_map(void *p, void *map)
 static int save_is_temp(void *p, void *file, int *temporary)
 {
     const MMBlockFileServices *blocks = ((const OwnerSave *)p)->files;
-    MMU32 flags;
-    if (!mm_block_file_get_flags(blocks, file, &flags))
-        return 0;
-    *temporary = (flags & MM_FILE_TEMP) != 0;
-    return 1;
+    return mm_block_file_is_temp(blocks, file, temporary);
 }
 
 static void save_set_temp(void *p, void *file, int temporary)
 {
     const MMBlockFileServices *blocks = ((const OwnerSave *)p)->files;
-    mm_block_file_set_flags(blocks, file, temporary ? MM_FILE_TEMP : 0, MM_FILE_TEMP);
+    mm_block_file_set_temp(blocks, file, temporary);
 }
 
 static int write_directory(MMChunkOwnerStorage *storage, void *file, MMChunkFreeMap *map,

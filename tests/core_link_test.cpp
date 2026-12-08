@@ -475,6 +475,34 @@ static void TestContainerLifecycle()
     if(snapshot)Check(std::fclose(snapshot)==0);
 }
 
+static void TestContainerFileNames()
+{
+    Filename original, target, current;
+    Check(original.FGetTemp() && target.FGetTemp());
+    auto source = ChunkyFile::PcflCreate(&original, fcflWriteEnable);
+    auto displaced = ChunkyFile::PcflCreate(&target, fcflWriteEnable);
+    Check(source && displaced && !source->FTemp() && !displaced->FTemp());
+    Check(source->FPutPv(nullptr, 0, 'MOVE', 1) && source->FSave('MOVE'));
+    Check(displaced->FPutPv(nullptr, 0, 'MOVE', 2) && displaced->FSave('MOVE'));
+
+    Check(source->FSetFni(&target) && source->FSetFni(&target));
+    source->GetFni(&current);
+    Check(current.FEqual(&target) && ChunkyFile::PcflFromFni(&target) == source && !source->FTemp());
+    displaced->GetFni(&current);
+    Check(current.FEqual(&original) && ChunkyFile::PcflFromFni(&original) == displaced && displaced->FTemp());
+    displaced->SetTemp(false);
+    Check(!displaced->FTemp());
+    displaced->SetTemp(true);
+    ReleasePpo(&displaced);
+    Check(original.TExists() == tNo);
+
+    ReleasePpo(&source);
+    source = ChunkyFile::PcflOpen(&target, fcflNil);
+    Check(source && source->FFind('MOVE', 1) && !source->FFind('MOVE', 2));
+    ReleasePpo(&source);
+    Check(target.FDelete());
+}
+
 static void TestStorageRouting()
 {
     FILE *snapshot=nullptr;
@@ -5088,6 +5116,7 @@ int main()
     TestStorageRouting();
     TestContainerLifecycle();
     TestContainerConstruction();
+    TestContainerFileNames();
     TestContainerRegistry();
     TestChunkTableBaseline();
     TestPieceEdits();

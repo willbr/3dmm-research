@@ -33,6 +33,20 @@ int mm_block_file_set_flags(const MMBlockFileServices *files, void *file, MMU32 
     return files && files->set_flags && file && files->set_flags(files->context, file, flags, mask);
 }
 
+int mm_block_file_is_temp(const MMBlockFileServices *files, void *file, int *temporary)
+{
+    MMU32 flags;
+    if (!temporary || !mm_block_file_get_flags(files, file, &flags))
+        return 0;
+    *temporary = (flags & MM_FILE_TEMP) != 0;
+    return 1;
+}
+
+int mm_block_file_set_temp(const MMBlockFileServices *files, void *file, int temporary)
+{
+    return mm_block_file_set_flags(files, file, temporary ? MM_FILE_TEMP : 0, MM_FILE_TEMP);
+}
+
 MMI32 mm_block_file_error(const MMBlockFileServices *files, void *file)
 {
     return files && files->error && file ? files->error(files->context, file) : MM_FILE_ERROR_NONE;
@@ -71,6 +85,12 @@ void mm_block_file_copy_name(const MMBlockFileServices *files, void *file, void 
 {
     if (files && files->names && files->names->copy_name && file && output)
         files->names->copy_name(files->context, file, output);
+}
+
+int mm_block_file_set_name(const MMBlockFileServices *files, void *file, void *path, void *scratch)
+{
+    return files && files->names && files->names->set_name && file && path && scratch &&
+           files->names->set_name(files->context, file, path, scratch);
 }
 
 void mm_block_file_flush(const MMBlockFileServices *files, void *file)

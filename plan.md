@@ -4686,8 +4686,16 @@ stay registered at zero references and be acquired again. Failed cache
 allocation drops its reference, and only final unmarked release invokes
 the native destructor.
 
-Next, move the chunky facade's file naming and temporary-file status
-from the native file object to the registered block-file services.
+The chunky facade now copies and sets archive filenames through the
+registered block-file services. The C registry renames files, swaps an
+open destination into the old path and marks the displaced file temporary.
+Chunky save, movie save and the facade use the same C temporary-file
+operations. The native fixture verifies archive identity at both swapped
+paths and deletion of the displaced file on close.
+
+Next, bind the legacy chunky owner's main and extra files to registered
+file tokens. Adapt legacy file-location and diagnostic callers at their
+boundaries.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

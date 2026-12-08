@@ -78,6 +78,14 @@ void KauaiCopyBlockFilename(const MMBlockFileServices *files, void *file, Filena
     auto value = name.CoreValue();
     mm_block_file_copy_name(files, file, files == KauaiWorkingFileServices() ? static_cast<void *>(&value) : &name);
 }
+bool KauaiSetBlockFilename(const MMBlockFileServices *files, void *file, Filename &name)
+{
+    Filename scratch;
+    if (files == KauaiBlockFileServices())
+        return mm_block_file_set_name(files, file, &name, &scratch) != 0;
+    auto destination = name.CoreValue(), temporary = scratch.CoreValue();
+    return mm_block_file_set_name(files, file, &destination, &temporary) != 0;
+}
 PFileObject KauaiFileObjectForBlock(const MMBlockFileServices *files, void *token)
 {
     if (files == KauaiWorkingFileServices())
@@ -370,11 +378,7 @@ void FileObject::SetTemp(bool fTemp)
 bool FileObject::FSetFni(Filename *pfni)
 {
     AssertPo(pfni, ffniFile);
-    const auto host = CoreFileOps();
-    MMNativeFilename storage;
-    auto scratch = mm_native_filename_view(&storage), name = pfni->_ValueView();
-    mm_filename_owned_init(&scratch, nullptr);
-    return mm_file_ops_set_name(&host, _registration, &name, &scratch) != 0;
+    return KauaiSetBlockFilename(KauaiBlockFileServices(), this, *pfni);
 }
 
 /***************************************************************************

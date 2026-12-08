@@ -41638,3 +41638,40 @@ and eight SDL frame, presentation and sound-event sequences matched suite
 45 differences and 40 inconclusive comparisons. Byte-identical generated
 captures and test resources share disk storage. Evidence is in
 `tmp/c89-attached-archive-lifetime`.
+
+## C89 chunky archive names and temporary files (8 December 2026)
+
+ChunkyFile reads and changes archive filenames through the registered
+block-file provider. Renaming to a file already open swaps names and
+marks the displaced registration temporary. The C file service also
+supplies temporary-file operations to the facade and both save paths.
+
+The standalone fixture checks same-name lookup, an open destination,
+failed swap and temporary flag changes through the block-file API. The
+native fixture verifies lookup of both attached graphs after a swap,
+cleanup of the displaced file and reopening the renamed archive.
+
+Studio and Marcus rebuilt, and Marcus was relaunched. All 55 focused x64
+tests, 49 focused x86 tests, 24 standalone x86 tests, 31 strict C89 syntax
+checks and the separate Archive API suite passed. The two x64 filename
+fixtures failed in the initial shared temporary directory and passed
+individually and on a full rerun with a fresh directory. The changed C
+sources also passed strict compilation on Windows x86 and x64 and Linux
+x64. Studio's save and reopen round trip matched the previous movie bytes
+and all 18 fingerprints and released its private workspaces.
+
+Ordinary and read-only saves, the recovered locked save, six VMM outputs
+and five portable workflow images matched the prior build byte for byte.
+Rejecting a malformed VMM restored the previous mounts, actor state and
+viewport. Retail reopened all three saves with matching actor state in
+suite `20261208T213325Z-06c14927`.
+
+Suite `20261208T213357Z-4059914b` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound-event sequences matched suite
+`20261208T211754Z-5cef20d8`. All 144 retail verdicts matched, including
+45 differences and 40 inconclusive comparisons. After verifying each
+file against its ISO manifest, 288 product files across six older retail
+test packages now share disk storage. Evidence is in
+`tmp/c89-chunky-named-files`.

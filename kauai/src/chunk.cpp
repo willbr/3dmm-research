@@ -541,6 +541,28 @@ bool KauaiSetChunkOwnerOptions(MMChunkOwnerStorage *storage, LegacyUlong flags, 
         fcflReadFromExtra == MM_CHUNK_READ_EXTRA, "container flag encoding");
     return mm_chunk_owner_set_options(storage, flags, mask) == MM_CHUNK_OK;
 }
+
+void ChunkyFile::SetTemp(bool f)
+{
+    mm_block_file_set_temp(_storage.block_files, _owner.files.main_file, f);
+}
+
+bool ChunkyFile::FTemp(void)
+{
+    int temporary;
+    return mm_block_file_is_temp(_storage.block_files, _owner.files.main_file, &temporary) && temporary;
+}
+
+void ChunkyFile::GetFni(Filename *pfni)
+{
+    KauaiCopyBlockFilename(_storage.block_files, _owner.files.main_file, *pfni);
+}
+
+bool ChunkyFile::FSetFni(Filename *pfni)
+{
+    AssertPo(pfni, ffniFile);
+    return KauaiSetBlockFilename(_storage.block_files, _owner.files.main_file, *pfni);
+}
 /***************************************************************************
     Return the level of error that we've encountered for this chunky file.
 ***************************************************************************/

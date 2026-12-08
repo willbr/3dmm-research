@@ -182,22 +182,10 @@ class ChunkyFile : public ChunkyFile_PAR
     {
         _owner.marked = fTrue;
     }
-    void SetTemp(bool f)
-    {
-        _MainFile()->SetTemp(f);
-    }
-    bool FTemp(void)
-    {
-        return _MainFile()->FTemp();
-    }
-    void GetFni(Filename *pfni)
-    {
-        _MainFile()->GetFni(pfni);
-    }
-    bool FSetFni(Filename *pfni)
-    {
-        return _MainFile()->FSetFni(pfni);
-    }
+    void SetTemp(bool f);
+    bool FTemp(void);
+    void GetFni(Filename *pfni);
+    bool FSetFni(Filename *pfni);
     LegacyLong ElError(void);
     void ResetEl(LegacyLong el = elNil);
     bool FReopen(void);

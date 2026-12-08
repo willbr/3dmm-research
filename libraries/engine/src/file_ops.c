@@ -417,6 +417,15 @@ static void copy_block_file_name(void *context, void *file, void *output)
         mm_file_ops_copy_name(binding->ops, registered, block_filename(binding, output, &view));
 }
 
+static int set_block_file_name(void *context, void *file, void *path, void *scratch)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    MMRegisteredFile *registered = block_registration(binding, file);
+    MMFilenameValue input, output;
+    return registered && mm_file_ops_set_name(binding->ops, registered, block_filename(binding, path, &input),
+                                               block_filename(binding, scratch, &output));
+}
+
 static void flush_block_file(void *context, void *file)
 {
     const MMRegisteredBlockFiles *binding = context;
@@ -436,7 +445,7 @@ MMBlockFileServices mm_registered_block_files(MMRegisteredBlockFiles *binding)
     static const MMBlockFileNames names = {block_file_matches, create_block_file_near,
                                           replace_block_file, swap_block_files,
                                           find_block_file, open_block_file, temp_block_file_name,
-                                          acquire_block_file, copy_block_file_name};
+                                          acquire_block_file, copy_block_file_name, set_block_file_name};
     MMBlockFileServices services = {NULL, retain_block_file, release_block_file, create_block_file,
                                     read_block_file, write_block_file, size_block_file, resize_block_file,
                                     get_block_file_flags, set_block_file_flags,

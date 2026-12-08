@@ -27,6 +27,7 @@ extern "C"
         int (*temp_name)(void *, void *basis, void *scratch);
         void *(*acquire)(void *, void *path);
         void (*copy_name)(void *, void *file, void *output);
+        int (*set_name)(void *, void *file, void *path, void *scratch);
     } MMBlockFileNames;
     typedef struct MMFileCleanup
     {
@@ -65,6 +66,8 @@ extern "C"
     /* Preserve the output if file flags are unavailable. */
     int mm_block_file_get_flags(const MMBlockFileServices *, void *file, MMU32 *flags);
     int mm_block_file_set_flags(const MMBlockFileServices *, void *file, MMU32 flags, MMU32 mask);
+    int mm_block_file_is_temp(const MMBlockFileServices *, void *file, int *temporary);
+    int mm_block_file_set_temp(const MMBlockFileServices *, void *file, int temporary);
     /* Missing files and providers without sticky errors report MM_FILE_ERROR_NONE. */
     MMI32 mm_block_file_error(const MMBlockFileServices *, void *file);
     void mm_block_file_lower_error(const MMBlockFileServices *, void *file, MMI32 level);
@@ -77,6 +80,9 @@ extern "C"
     void *mm_block_file_open(const MMBlockFileServices *, void *path, MMU32 flags, int create);
     int mm_block_file_temp_name(const MMBlockFileServices *, void *basis, void *scratch);
     void mm_block_file_copy_name(const MMBlockFileServices *, void *file, void *output);
+    /* Rename a retained file. Registered providers swap names with an open
+     * destination and mark that displaced file temporary. */
+    int mm_block_file_set_name(const MMBlockFileServices *, void *file, void *path, void *scratch);
     void mm_block_file_flush(const MMBlockFileServices *, void *file);
     /* Transfer the cleanup record. The provider may try immediately and retry
      * after files close. A successful finish consumes the record. A final call

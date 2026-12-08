@@ -500,7 +500,7 @@ static int storage_temp_name(void *context, void *basis, void *scratch)
 static MMBlockFileServices named_storage_blocks(StorageHost *host, const MMFileOpsHost *ops)
 {
     static const MMBlockFileNames names = {
-        NULL, NULL, NULL, NULL, find_storage_file, open_storage_file, storage_temp_name, NULL, NULL
+        NULL, NULL, NULL, NULL, find_storage_file, open_storage_file, storage_temp_name, NULL, NULL, NULL
     };
     MMBlockFileServices blocks = storage_blocks(host);
     host->name_binding.ops = ops;
@@ -712,7 +712,7 @@ static void persistence_cases(int expanded)
     MMChunkOwnerFileIO io;
     MMBlockFileServices blocks, target_blocks;
     static const MMBlockFileNames save_names = {
-        save_path_matches, create_save_temp, rename_save, swap_save, NULL, NULL, NULL, NULL, NULL
+        save_path_matches, create_save_temp, rename_save, swap_save, NULL, NULL, NULL, NULL, NULL, NULL
     };
     MMChunkLocation location;
     MMChunkEdit edit;

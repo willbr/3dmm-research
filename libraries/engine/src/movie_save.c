@@ -195,15 +195,14 @@ static MMArchiveWriter movie_writer(void *resources, const MMMovieSaveServices *
 static int is_temporary(void *resources, const MMMovieSaveServices *s)
 {
     const MMChunkOwnerStorage *storage = archive_storage(resources, s);
-    MMU32 flags;
-    return mm_block_file_get_flags(storage->block_files, storage->owner->files.main_file, &flags) &&
-           (flags & MM_FILE_TEMP) != 0;
+    int temporary;
+    return mm_block_file_is_temp(storage->block_files, storage->owner->files.main_file, &temporary) && temporary;
 }
 
 static void set_temporary(void *resources, const MMMovieSaveServices *s)
 {
     const MMChunkOwnerStorage *storage = archive_storage(resources, s);
-    mm_block_file_set_flags(storage->block_files, storage->owner->files.main_file, MM_FILE_TEMP, MM_FILE_TEMP);
+    mm_block_file_set_temp(storage->block_files, storage->owner->files.main_file, 1);
 }
 
 static void archive_options(void *resources, const MMMovieSaveServices *s, MMU32 flags, MMU32 mask)
