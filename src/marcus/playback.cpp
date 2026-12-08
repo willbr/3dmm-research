@@ -92,10 +92,6 @@ MMSdlMovieAudio *MarcusPlayback::AudioOutput() const noexcept
 {
     return marcus_playback_services_audio(services);
 }
-void MarcusPlayback::InvalidateMovieFrame()
-{
-    mm_graphics_movie_frames_invalidate(&session->playback.presentation.frames);
-}
 int MarcusPlayback::PollMovie(const MarcusPlaybackSceneView &view, int playing, int loop, double elapsed, int click,
                               const MarcusPlaybackPollHost &host, MarcusPlaybackState *state)
 {

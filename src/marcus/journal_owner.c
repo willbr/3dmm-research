@@ -14,6 +14,12 @@ struct MarcusPoseJournalOwner
     MMMoviePoseJournal journal;
 };
 
+struct MarcusCameraJournalOwner
+{
+    SDL_AtomicInt references;
+    MMMovieCameraJournal journal;
+};
+
 MarcusRangeJournalOwner *marcus_range_owner_create(const MMMovieRangeJournal *source)
 {
     MarcusRangeJournalOwner *owner = calloc(1, sizeof(*owner));
@@ -98,6 +104,61 @@ const MMMoviePoseJournal *marcus_pose_owner_read(const MarcusPoseJournalOwner *o
 }
 
 MMMoviePoseJournal *marcus_pose_owner_draft(MarcusPoseJournalOwner *owner)
+{
+    return owner && SDL_GetAtomicInt(&owner->references) == 1 ? &owner->journal : NULL;
+}
+
+MarcusCameraJournalOwner *marcus_camera_owner_create(const MMMovieCameraJournal *source)
+{
+    MarcusCameraJournalOwner *owner = calloc(1, sizeof(*owner));
+    if (!owner)
+        return NULL;
+    SDL_SetAtomicInt(&owner->references, 1);
+    if (!mm_movie_camera_journal_init(&owner->journal, NULL))
+    {
+        free(owner);
+        return NULL;
+    }
+    if (source && !mm_movie_camera_journal_copy(&owner->journal, source))
+    {
+        marcus_camera_owner_release(owner);
+        return NULL;
+    }
+    return owner;
+}
+
+MarcusCameraJournalOwner *marcus_camera_owner_stage(const MMMovieCameraJournal *source, const MMMovieCameraEdit *edit)
+{
+    MarcusCameraJournalOwner *owner = marcus_camera_owner_create(source);
+    if (owner && !mm_movie_camera_journal_set(&owner->journal, edit))
+    {
+        marcus_camera_owner_release(owner);
+        return NULL;
+    }
+    return owner;
+}
+
+void marcus_camera_owner_retain(MarcusCameraJournalOwner *owner)
+{
+    if (owner)
+        SDL_AtomicIncRef(&owner->references);
+}
+
+void marcus_camera_owner_release(MarcusCameraJournalOwner *owner)
+{
+    if (owner && SDL_AtomicDecRef(&owner->references))
+    {
+        mm_movie_camera_journal_dispose(&owner->journal);
+        free(owner);
+    }
+}
+
+const MMMovieCameraJournal *marcus_camera_owner_read(const MarcusCameraJournalOwner *owner)
+{
+    return owner ? &owner->journal : NULL;
+}
+
+MMMovieCameraJournal *marcus_camera_owner_draft(MarcusCameraJournalOwner *owner)
 {
     return owner && SDL_GetAtomicInt(&owner->references) == 1 ? &owner->journal : NULL;
 }

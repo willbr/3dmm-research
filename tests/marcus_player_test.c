@@ -7,6 +7,7 @@
 #include "live_document.h"
 #include "movie_open.h"
 #include "sound_sheet.h"
+#include "storyboard.h"
 #include "mm/caption_runs.h"
 #include "mm/caption_raster.h"
 #include "mm/caption_faces.h"
@@ -910,6 +911,7 @@ static void release_snapshot_journals(const MarcusSnapshotSource *source)
 {
     marcus_range_owner_release(source->ranges);
     marcus_pose_owner_release(source->poses);
+    marcus_camera_owner_release(source->cameras);
 }
 
 static int apply_snapshot_lifetime(void *context, MMMovieSnapshotEffect effect, const MarcusSnapshotRecord *snapshot,
@@ -928,6 +930,7 @@ static int apply_snapshot_lifetime(void *context, MMMovieSnapshotEffect effect, 
             probe->recovered += snapshot->source.owners == probe->expected_recovery && !*(const int *)snapshot->source.owners;
         marcus_range_owner_retain(snapshot->source.ranges);
         marcus_pose_owner_retain(snapshot->source.poses);
+        marcus_camera_owner_retain(snapshot->source.cameras);
         release_snapshot_journals(&probe->live.source);
         probe->live.source = snapshot->source;
     }
@@ -947,8 +950,11 @@ static int check_snapshot_lifetime(MarcusPlayer *player)
     const MarcusSnapshotActorEdit edit = {73, MARCUS_SNAPSHOT_ACTOR_APPEARANCE, 0, 0};
     const MMMovieSceneRange first = {40, 1, 5}, extended = {40, 1, 8};
     const float first_pose[3] = {1, 2, 3}, moved_pose[3] = {4, 5, 6};
+    const MMMovieCameraEdit first_camera = {40, 3, 1}, moved_camera = {40, 3, 2};
     const MMMovieSceneRange *range;
     const MMMovieActorPoseEdit *pose;
+    const MMMovieCameraEdit *camera;
+    MMU32 cameras;
     float offset[3];
     int rejected = 0, saved = 0, replacement = 0;
     MarcusSnapshotRecord *record;
@@ -966,13 +972,16 @@ static int check_snapshot_lifetime(MarcusPlayer *player)
     source.poses = marcus_pose_owner_create(NULL);
     staged.ranges = marcus_range_owner_create(NULL);
     staged.poses = marcus_pose_owner_create(NULL);
-    CHECK(source.ranges && source.poses && staged.ranges && staged.poses);
+    source.cameras = marcus_camera_owner_stage(NULL, &first_camera);
+    staged.cameras = marcus_camera_owner_stage(marcus_camera_owner_read(source.cameras), &moved_camera);
+    CHECK(source.ranges && source.poses && staged.ranges && staged.poses && source.cameras && staged.cameras);
     CHECK(mm_movie_range_journal_set(marcus_range_owner_draft(source.ranges), &first) &&
           mm_movie_range_journal_set(marcus_range_owner_draft(staged.ranges), &extended) &&
           mm_movie_pose_journal_move(marcus_pose_owner_draft(source.poses), 40, 73, first_pose, offset) &&
           mm_movie_pose_journal_move(marcus_pose_owner_draft(staged.poses), 40, 73, moved_pose, offset));
     record = marcus_snapshot_capture(&movie, &session, &edit, &source, release_snapshot_owner);
-    CHECK(record && !marcus_range_owner_draft(source.ranges) && !marcus_pose_owner_draft(source.poses));
+    CHECK(record && !marcus_range_owner_draft(source.ranges) && !marcus_pose_owner_draft(source.poses) &&
+          !marcus_camera_owner_draft(source.cameras));
     CHECK(record && !marcus_snapshot_edit(&history, record, &staged, NULL, &services));
     CHECK(!history.count && rejected == 1 && probe.recovered == 1 && probe.verified == 1 && !movie.document);
 
@@ -984,9 +993,11 @@ static int check_snapshot_lifetime(MarcusPlayer *player)
     release_snapshot_journals(&source);
     source.ranges = NULL;
     source.poses = NULL;
+    source.cameras = NULL;
     release_snapshot_journals(&staged);
     staged.ranges = NULL;
     staged.poses = NULL;
+    staged.cameras = NULL;
 
     probe.reject_timing = 1;
     probe.expected_recovery = &replacement;
@@ -995,7 +1006,10 @@ static int check_snapshot_lifetime(MarcusPlayer *player)
     range = mm_movie_range_journal_find(marcus_range_owner_read(probe.live.source.ranges), 40);
     pose = mm_movie_pose_journal_find(marcus_pose_owner_read(probe.live.source.poses), 40, 73);
     CHECK(range && range->last == 8 && pose && pose->offset[0] == 4);
-    CHECK(marcus_range_owner_draft(probe.live.source.ranges) && marcus_pose_owner_draft(probe.live.source.poses));
+    camera = mm_movie_camera_journal_find(marcus_camera_owner_read(probe.live.source.cameras), 40, &cameras);
+    CHECK(cameras == 1 && camera->frame == 3 && camera->camera == 2);
+    CHECK(marcus_range_owner_draft(probe.live.source.ranges) && marcus_pose_owner_draft(probe.live.source.poses) &&
+          marcus_camera_owner_draft(probe.live.source.cameras));
 
     probe.reject_timing = 0;
     CHECK(marcus_snapshot_undo(&history, &replacement, &services));
@@ -1003,7 +1017,10 @@ static int check_snapshot_lifetime(MarcusPlayer *player)
     range = mm_movie_range_journal_find(marcus_range_owner_read(probe.live.source.ranges), 40);
     pose = mm_movie_pose_journal_find(marcus_pose_owner_read(probe.live.source.poses), 40, 73);
     CHECK(range && range->last == 5 && pose && pose->offset[0] == 1);
-    CHECK(marcus_range_owner_draft(probe.live.source.ranges) && marcus_pose_owner_draft(probe.live.source.poses));
+    camera = mm_movie_camera_journal_find(marcus_camera_owner_read(probe.live.source.cameras), 40, &cameras);
+    CHECK(cameras == 1 && camera->frame == 3 && camera->camera == 1);
+    CHECK(marcus_range_owner_draft(probe.live.source.ranges) && marcus_pose_owner_draft(probe.live.source.poses) &&
+          marcus_camera_owner_draft(probe.live.source.cameras));
     ok = 1;
 failed:
     marcus_snapshot_clear(&history);
@@ -1920,6 +1937,27 @@ failed:
     return ok;
 }
 
+static int check_saved_cameras(MarcusPlayer *player, const char *movie, const char *resources, const char *content)
+{
+    static const char suffix[] = ".camera.3mm";
+    const size_t length = strlen(movie);
+    char *path = malloc(length + sizeof(suffix));
+    MarcusInfo info;
+    int ok = 0;
+    CHECK(path);
+    memcpy(path, movie, length);
+    memcpy(path + length, suffix, sizeof(suffix));
+    CHECK(marcus_save_copy(player, path));
+    CHECK(marcus_open(player, path, resources, content));
+    CHECK(marcus_seek(player, 9) && marcus_info(player, &info) && info.camera == 1);
+    CHECK(marcus_seek(player, 10) && marcus_info(player, &info) && info.camera == 0);
+    CHECK(marcus_seek(player, 15) && marcus_info(player, &info) && info.camera == 1);
+    ok = 1;
+failed:
+    free(path);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     MarcusPlayer *player, *other;
@@ -2489,6 +2527,7 @@ int main(int argc, char **argv)
     CHECK(marcus_scene_thumbnail(player, 0, &thumbnail) && !thumbnail.rgba); /* Stale saved preview removed. */
     CHECK(marcus_select_scene(player, 1) && marcus_select_scene(player, 0));
     CHECK(marcus_info(player, &info) && info.camera == 1);
+    CHECK(check_saved_cameras(player, argv[1], argv[2], argv[3]));
     CHECK(marcus_open(player, argv[1], argv[2], argv[3]) && marcus_seek(player, 10));
     CHECK(marcus_info(player, &info) && info.camera == 0);
     prop_count = marcus_prop_count(player, argv[3]);

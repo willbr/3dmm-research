@@ -379,12 +379,14 @@ static void snapshot_retain_journals(const MarcusSnapshotSource *source)
 {
     marcus_range_owner_retain(source->ranges);
     marcus_pose_owner_retain(source->poses);
+    marcus_camera_owner_retain(source->cameras);
 }
 
 static void snapshot_release_journals(const MarcusSnapshotSource *source)
 {
     marcus_range_owner_release(source->ranges);
     marcus_pose_owner_release(source->poses);
+    marcus_camera_owner_release(source->cameras);
 }
 
 static MarcusSnapshotRecord current_snapshot(const MarcusMovieState *movie, const MMPreviewSession *session,
@@ -435,6 +437,14 @@ void marcus_snapshot_commit(MMMovieSnapshotStack *history, MarcusMovieState *mov
 {
     mm_movie_snapshot_put(history, record, marcus_snapshot_release);
     movie->modified = 1;
+}
+
+void marcus_camera_edit_publish(MMMovieSnapshotStack *history, MarcusMovieState *movie, MMPreviewSession *session,
+                                MarcusSnapshotRecord *record)
+{
+    mm_graphics_movie_frames_invalidate(&session->playback.presentation.frames);
+    ++movie->document;
+    marcus_snapshot_commit(history, movie, record);
 }
 
 static void snapshot_describe(void *p, const void *record, MMMovieSnapshotView *out)

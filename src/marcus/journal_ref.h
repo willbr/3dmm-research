@@ -26,7 +26,11 @@ class MarcusJournalRef
 
     static MarcusJournalRef Copy(const Journal *source = nullptr)
     {
-        auto *owner = Create(source);
+        return Take(Create(source));
+    }
+
+    static MarcusJournalRef Take(Owner *owner)
+    {
         if (!owner)
             throw std::bad_alloc();
         return MarcusJournalRef(owner);
@@ -54,5 +58,8 @@ using MarcusRangeJournalRef = MarcusJournalRef<MarcusRangeJournalOwner, MMMovieR
 using MarcusPoseJournalRef = MarcusJournalRef<MarcusPoseJournalOwner, MMMoviePoseJournal,
     marcus_pose_owner_create, marcus_pose_owner_retain, marcus_pose_owner_release,
     marcus_pose_owner_read, marcus_pose_owner_draft>;
+using MarcusCameraJournalRef = MarcusJournalRef<MarcusCameraJournalOwner, MMMovieCameraJournal,
+    marcus_camera_owner_create, marcus_camera_owner_retain, marcus_camera_owner_release,
+    marcus_camera_owner_read, marcus_camera_owner_draft>;
 
 #endif

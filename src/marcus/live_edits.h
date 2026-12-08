@@ -64,22 +64,6 @@ struct MarcusEditedScenes : MMMovieSceneDefinitions
     const MMPreviewLiveScene *begin() const { return mm_movie_scene_definitions_data(this); }
     const MMPreviewLiveScene *end() const { return count ? begin() + count : begin(); }
 };
-struct MarcusEditedCameras : MMMovieCameraJournal
-{
-    MarcusEditedCameras() { mm_movie_camera_journal_init(this, nullptr); }
-    MarcusEditedCameras(const MarcusEditedCameras &other) : MarcusEditedCameras()
-    {
-        if (!mm_movie_camera_journal_copy(this, &other)) throw std::bad_alloc();
-    }
-    MarcusEditedCameras &operator=(const MarcusEditedCameras &) = delete;
-    ~MarcusEditedCameras() { mm_movie_camera_journal_dispose(this); }
-    const MMMovieCameraEdit *begin() const { return mm_movie_camera_journal_data(this); }
-    const MMMovieCameraEdit *end() const { return count ? begin() + count : begin(); }
-    void Set(const MMMovieCameraEdit &edit)
-    {
-        if (!mm_movie_camera_journal_set(this, &edit)) throw std::bad_alloc();
-    }
-};
 struct MarcusEditedTracks : MMMovieActorTrackJournal
 {
     MarcusEditedTracks() { mm_movie_track_journal_init(this, nullptr, MarcusEditFile::Services()); }
@@ -148,11 +132,9 @@ struct MarcusLiveEdits
 {
     using Scenes = MarcusEditedScenes;
     using Actors = MarcusEditedActors;
-    using Cameras = MarcusEditedCameras;
     using Texts = MarcusEditedTexts;
     std::shared_ptr<const Scenes> scenes = std::make_shared<Scenes>();
     std::shared_ptr<const Actors> members = std::make_shared<Actors>();
-    std::shared_ptr<const Cameras> cameras = std::make_shared<Cameras>();
     std::shared_ptr<const Texts> texts = std::make_shared<Texts>();
     std::shared_ptr<const MarcusEditedTracks> tracks = std::make_shared<MarcusEditedTracks>();
     std::shared_ptr<const MarcusEditedSceneArchives> sounds = std::make_shared<MarcusEditedSceneArchives>();
@@ -160,10 +142,11 @@ struct MarcusLiveEdits
     std::shared_ptr<const MarcusStoryboards> storyboards = std::make_shared<MarcusStoryboards>();
 
     MarcusWorkerScene WorkerScene(const MMMovieSceneOrder &base, const MMMovieRangeJournal *ranges,
-                                  const MMMoviePoseJournal *poses = nullptr) const
+                                  const MMMoviePoseJournal *poses = nullptr,
+                                  const MMMovieCameraJournal *cameras = nullptr) const
     {
         return {&base, &scenes->order, ranges, scenes.get(), members.get(), tracks.get(), sounds.get(), captions.get(),
-                {cameras.get(), poses, texts.get(), storyboards.get()}};
+                {cameras, poses, texts.get(), storyboards.get()}};
     }
 };
 #endif

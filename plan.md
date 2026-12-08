@@ -4446,8 +4446,14 @@ edit and undo records also retain the journals they need across install,
 verification and recovery. The live player takes its own references when
 it installs a record.
 
-Next, move camera journal ownership into C89, including edit staging and
-the versions retained by undo and isolated preview requests.
+Marcus camera journals are now allocated, staged and retained in C89.
+Undo retains the camera handle alongside range and pose handles.
+Storyboard drafts use a private camera journal, and both Save Copy and
+isolated preview requests read the retained version. The ASM renderer
+refreshes its request when the camera journal identity changes.
+
+Next, move scene definition and scene order ownership into C89 together.
+Preserve the staged changes and the versions retained by undo and preview.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

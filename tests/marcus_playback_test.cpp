@@ -260,15 +260,14 @@ void WorkerRequestModes()
     const float delta[3]{1, 2, 3};
     float offset[3];
     CHECK(mm_movie_pose_journal_move(poses.Edit(), 9, 1, delta, offset));
-    auto cameras = std::make_shared<MarcusEditedCameras>();
-    cameras->Set({9, 3, 2});
-    edits.cameras = cameras;
+    const MMMovieCameraEdit camera{9, 3, 2};
+    const auto cameras = MarcusCameraJournalRef::Take(marcus_camera_owner_stage(nullptr, &camera));
     auto presentation = std::make_shared<MarcusEditedSceneArchives>();
     const MMMovieSceneArchiveEdit archive{9, 15, 42, nullptr};
     CHECK(mm_movie_scene_archive_journal_set(presentation.get(), &archive));
     edits.sounds = presentation;
     edits.captions = presentation;
-    scene = edits.WorkerScene(base, ranges.get(), poses.get());
+    scene = edits.WorkerScene(base, ranges.get(), poses.get(), cameras.get());
     marcus_timing_request_init(&timing, &scene, &mountSnapshot);
     CHECK(timing.order == &edited->order);
 

@@ -238,6 +238,7 @@ typedef struct MarcusSnapshotSource
     MarcusLiveDocument document;
     MarcusRangeJournalOwner *ranges;
     MarcusPoseJournalOwner *poses;
+    MarcusCameraJournalOwner *cameras;
 } MarcusSnapshotSource;
 
 typedef struct MarcusSnapshotRecord
@@ -271,7 +272,7 @@ typedef struct MarcusSnapshotServices
 } MarcusSnapshotServices;
 
 /* Capture takes the native owners even on allocation failure. On success
- * it also retains the supplied range and pose handles. The release
+ * it also retains the supplied range, pose and camera handles. The release
  * callback must not unwind. A null record is safe to release. */
 MarcusSnapshotRecord *marcus_snapshot_capture(const struct MarcusMovieState *, const struct MMPreviewSession *,
     const MarcusSnapshotActorEdit *, const MarcusSnapshotSource *, void (*release_owners)(const void *));
@@ -279,8 +280,11 @@ void marcus_snapshot_release(void *);
 void marcus_snapshot_clear(MMMovieSnapshotStack *);
 /* Takes the prepared record. The caller has already published the edit. */
 void marcus_snapshot_commit(MMMovieSnapshotStack *, struct MarcusMovieState *, MarcusSnapshotRecord *);
+/* Publish a camera edit after the host has installed its staged journal. */
+void marcus_camera_edit_publish(MMMovieSnapshotStack *, struct MarcusMovieState *, struct MMPreviewSession *,
+                                MarcusSnapshotRecord *);
 /* Takes the prior record. During the transaction it borrows the replacement
- * native owners and retains the replacement range and pose handles. Scene
+ * native owners and retains the replacement journal handles. Scene
  * edits supply an admission request. Other edits verify the live view. */
 int marcus_snapshot_edit(MMMovieSnapshotStack *, MarcusSnapshotRecord *, const MarcusSnapshotSource *replacement,
                          const MarcusSnapshotSceneEdit *, const MarcusSnapshotServices *);

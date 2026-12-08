@@ -31,9 +31,6 @@ class MarcusPlayback
     int PollMovie(const MarcusPlaybackSceneView &, int playing, int loop, double elapsed, int click,
                   const MarcusPlaybackPollHost &, MarcusPlaybackState *);
     void CheckPollDiagnostics(int status, int captionStatus, MM::Error &);
-    // Elapsed presentation time within this frame, or a negative incoming
-    // transition remainder. User click-wait time is excluded.
-    void InvalidateMovieFrame();
     bool CaptionFontSample(const char *family, MarcusImage &image);
 };
 #endif

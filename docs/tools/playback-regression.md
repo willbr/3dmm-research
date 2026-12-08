@@ -40186,3 +40186,42 @@ Focused suite `20261208T113918Z-d201af48` replayed the saved clipboard
 movie. SDL Studio and Marcus matched retail on its authored frame and
 reproduced their images from `20261208T113253Z-31afa6ec`. Both suites
 used the standard 4 GiB free-space floor.
+
+## C89 Marcus camera journal ownership (8 December 2026)
+
+C89 allocates the camera journal and stages each cut on a retained copy.
+Camera publication invalidates the movie frame, advances the document
+revision and records undo. Undo and recovery retain the camera journal
+alongside range and pose. Storyboard drafts have their own camera
+journal. Save Copy and isolated preview requests use the current camera
+version, and the ASM renderer refreshes its scene request when that
+version changes.
+
+The headless fixture forced recovery after installation of a different
+journal set and checked camera, range and pose on both recovery and a
+successful retry. The camera-save fixture reopened the exported movie
+and read camera slots 1, 0 and 1 at frames 9, 10 and 15. Its x86 and x64
+exports were byte-identical. All 12 focused x64 tests passed. The x86
+player, sound edit, playback, engine undo and C89 checks passed. The
+changed C files compiled in strict C89 mode for Windows x86, Windows
+x64 and Linux x64. Marcus rebuilt and relaunched.
+
+One clipboard and eight sound-edit `.3mm` saves matched the preceding
+build byte for byte. Three generated VMM files reproduced six scene
+ranges and 12 authored images. Six existing VMM samples reproduced
+their scene ranges and first-frame images. Local evidence is in
+`tmp/c89-marcus-camera-owner`.
+
+Suite `20261208T114402Z-fb7693b6` completed 48 runs with 16 fresh Marcus
+captures and 32 reused retail and SDL Studio captures. Against
+`20261208T113626Z-b385f190`, it reproduced 251 seek images per host,
+eight Marcus frame and presentation sequences, and two audible PCM
+captures after trimming edge silence. All 144 retail verdicts stayed
+the same, including 45 different and 40 inconclusive.
+
+Focused suite `20261208T114712Z-2dca27ce` completed six seek runs.
+Retail, SDL Studio and Marcus reproduced the same camera slots and
+canvas images at all 60 authored frames in the camera export and at the
+one authored frame in the clipboard movie. All three hosts reported
+camera slots 1, 0 and 1 at the three sampled frames. Both suites used
+the standard 4 GiB free-space floor.
