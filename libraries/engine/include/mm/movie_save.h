@@ -80,12 +80,12 @@ extern "C"
          * save transaction and an optional owner is transferred to C89. */
         int (*stage_path)(void *, void *destination, MMMovieSavePath *);
         void *(*create_resources)(void *, void *path);
-        int (*save)(void *resources, void *path);
         /* NULL storage, archive and tag_graph bindings use the live resource cache. */
         MMChunkOwnerStorage *(*archive_storage)(void *resources);
         MMArchiveWriter (*archive)(void *resources);
-        const MMChunkOwnerFileFlags *file_flags;
-        const MMChunkErrorServices *file_errors;
+        void *archive_scratch;
+        int archive_system;
+        void (*archive_write_issue)(void *, int missing_main);
         void (*archive_options_issue)(void *);
         const struct MMFileOpsHost *files;
         int (*read_only)(void *, void *path);
@@ -139,6 +139,8 @@ extern "C"
     int mm_movie_save_name(void *output, const MMMovieSaveServices *);
     MMI32 mm_movie_save_command(MMI32 command, MMI32 save, MMI32 save_as,
                                            const MMMovieSaveState *);
+    /* Write an already prepared working cache through its registered files. */
+    int mm_movie_save_archive(void *resources, void *path, const MMMovieSaveServices *);
     int mm_movie_save_temporary(const MMMovieSaveServices *);
     int mm_movie_save_resources(const MMMovieSaveServices *);
     /* Publish the working cache before switching it to a temporary file. */

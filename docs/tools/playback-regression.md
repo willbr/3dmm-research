@@ -40792,3 +40792,45 @@ from retail by 25.11 ms against a 25 ms tolerance. Three fresh runs per
 build alternated against the same retained retail capture. All six
 matched the original tolerance, with the current build at 21.81–22.92 ms.
 Evidence is in `tmp/c89-saved-file-registration`.
+
+## Studio C89 registered archive publication (8 December 2026)
+
+The C89 movie transaction writes through the live archive's registered
+files. Autosave, Save, Save As, VMM publication and the scene and sound
+working-cache writes use the same C89 operation. Temporary flags and
+error recovery use the registered main and extra files. Studio supplies
+native filename scratch storage and save diagnostics.
+
+The movie save fixture now uses the registered writer and validates the
+emitted chunky header. Faults exercise physical writes, temporary staging,
+replacement, and retry. The native round trip released its private
+workspaces. Live Studio Save and Save As reproduced both ordinary movies
+byte for byte, tested a read-only source, and recovered a locked target
+by saving again to the same name. Retail reopened both ordinary movies
+and the recovered movie with the expected props on stage.
+
+Studio's sound browser imported a WAV and a MIDI file, copied the WAV
+between movies, and reopened the result. Its three saved movies were
+byte-identical and all nine viewport captures matched.
+
+Studio's VMM workflow passed all nine checks, with six byte-identical VMMs
+and a byte-identical ordinary movie. Marcus reproduced its clipboard,
+caption, two ordinary VMMs and seven fixed-input sound movies byte for
+byte. Seven storyboard images and their camera slots matched, as did
+sampled playback in six Studio VMMs and three sound-edit VMMs. The timed
+dummy microphone fixture varied in duration and encoding. Both recordings
+decoded to silence and the new cue reopened in Marcus.
+
+All 32 focused x64 checks, 21 x86 checks and 31 C89 syntax checks passed.
+The changed C sources also passed strict compilation on Windows x86,
+Windows x64 and Linux x64. Studio and Marcus rebuilt, and Marcus was relaunched.
+
+Suite `20261208T152249Z-cd1153ab` completed 48 runs, with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and all eight SDL frame, presentation and sound event sequences matched
+the preceding build. The SDL caption interval was within the existing
+25 ms tolerance at 21.28 ms, consistent with the earlier retakes. All
+144 retail verdicts matched suite `20261208T144651Z-e96b66a5`, including
+45 differences and 40 inconclusive comparisons. Evidence is in
+`tmp/c89-movie-archive-writer`.

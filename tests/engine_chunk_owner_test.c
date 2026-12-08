@@ -19,7 +19,7 @@ static void check(int ok, int line)
 #define CHECK(x) check((x), __LINE__)
 typedef struct Token
 {
-    int refs, error;
+    int refs;
     char name;
 } Token;
 typedef struct Host
@@ -31,26 +31,7 @@ typedef struct Host
     char log[128];
     int used;
 } Host;
-static char log_buffer[64];
-static int log_used;
-static void log_error(char c)
-{
-    CHECK(log_used < 63);
-    log_buffer[log_used++] = c;
-    log_buffer[log_used] = 0;
-}
-static MMI32 get_error(void *p)
-{
-    Token *t = (Token *)p;
-    log_error(t->name);
-    return t->error;
-}
-static void set_error(void *p, MMI32 level)
-{
-    Token *t = (Token *)p;
-    log_error((char)(t->name + ('a' - 'A')));
-    t->error = level;
-}
+static MMRegisteredFile *error_file(void *p) { return p; }
 static void event(Host *h, char c)
 {
     CHECK(h->used < 127);
@@ -293,38 +274,34 @@ static void policy_cases(void)
 }
 static void error_cases(void)
 {
-    Host h;
-    MMChunkErrorServices s;
+    MMChunkOwner owner = {0};
+    MMChunkOwnerStorage storage = {0};
+    MMRegisteredFile main = {0}, extra = {0};
+    MMFileOwner main_file = {0}, extra_file = {0};
     int a, b, level;
-    s.get = get_error;
-    s.set = set_error;
-    init(&h, 0);
-    h.owner.files.main_file = &h.main;
-    h.main.refs = 1;
-    h.owner.files.extra_file = &h.extra;
-    h.extra.refs = 1;
+    storage.owner = &owner;
+    storage.io.registration = error_file;
+    main.owner = &main_file;
+    extra.owner = &extra_file;
+    owner.files.main_file = &main;
+    owner.files.extra_file = &extra;
     for (a = 0; a < 10; ++a)
         for (b = 0; b < 10; ++b)
             for (level = 0; level < 10; ++level)
             {
-                h.main.error = a;
-                h.extra.error = b;
-                log_used = 0;
-                CHECK(mm_chunk_owner_error(&h.owner, &s) == (a > b ? a : b) && !strcmp(log_buffer, "ME"));
-                log_used = 0;
-                mm_chunk_owner_reset_error(&h.owner, &s, level);
-                CHECK(h.main.error == (a > level ? level : a) && h.extra.error == (b > level ? level : b));
-                CHECK(!strcmp(log_buffer, a > level ? (b > level ? "MmEe" : "MmE") : b > level ? "MEe" : "ME"));
+                main_file.error = a;
+                extra_file.error = b;
+                CHECK(mm_chunk_owner_error(&storage) == (a > b ? a : b));
+                mm_chunk_owner_reset_error(&storage, level);
+                CHECK(main_file.error == (a > level ? level : a) && extra_file.error == (b > level ? level : b));
             }
-    h.owner.files.extra_file = NULL;
-    h.extra.refs = 0;
-    h.main.error = 4;
-    log_used = 0;
-    CHECK(mm_chunk_owner_error(&h.owner, &s) == 4 && !strcmp(log_buffer, "M"));
-    log_used = 0;
-    mm_chunk_owner_reset_error(&h.owner, &s, 3);
-    CHECK(h.main.error == 3 && !strcmp(log_buffer, "Mm"));
-    dispose(&h);
+    owner.files.extra_file = NULL;
+    main_file.error = 4;
+    CHECK(mm_chunk_owner_error(&storage) == 4);
+    mm_chunk_owner_reset_error(&storage, 3);
+    CHECK(main_file.error == 3);
+    owner.files.main_file = NULL;
+    CHECK(mm_chunk_owner_error(&storage) == MM_FILE_ERROR_NONE);
 }
 
 typedef struct TestFile
@@ -454,7 +431,7 @@ static MMChunkOwnerFileIO storage_io(StorageHost *host)
 {
     MMChunkOwnerFileIO io = {NULL, create_extra, file_stream, file_size, resize_file, copy_extent, write_file,
                              release_storage_file, file_is_temp, file_set_temp, storage_trace, storage_issue,
-                             file_is_writable};
+                             file_is_writable, NULL};
     io.context = host;
     return io;
 }

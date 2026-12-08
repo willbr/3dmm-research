@@ -271,7 +271,8 @@ MMChunkOwnerFileIO ChunkOwnerFileIO()
             else
                 Bug("invalid chunk deletion reference");
         },
-        [](void *file) -> int { return (static_cast<PFileObject>(file)->GrffilCur() & ffilWriteEnable) != 0; }};
+        [](void *file) -> int { return (static_cast<PFileObject>(file)->GrffilCur() & ffilWriteEnable) != 0; },
+        FileObject::CoreFileRegistration};
 }
 }
 
@@ -571,42 +572,15 @@ bool KauaiSetChunkOwnerOptions(MMChunkOwnerStorage *storage, LegacyUlong flags, 
     static_assert(fcflWriteEnable == MM_CHUNK_WRITE && fcflTemp == MM_CHUNK_TEMP &&
         fcflMark == MM_CHUNK_MARK && fcflAddToExtra == MM_CHUNK_ADD_EXTRA &&
         fcflReadFromExtra == MM_CHUNK_READ_EXTRA, "container flag encoding");
-    const auto main = storage->owner->files.main_file;
-    const auto file = main ? FileObject::CoreFileRegistration(main) : nullptr;
-    return mm_chunk_owner_registered_options(storage, file, flags, mask) == MM_CHUNK_OK;
-}
-
-const MMChunkOwnerFileFlags *KauaiChunkOwnerFileFlags()
-{
-    static const MMChunkOwnerFileFlags services = {
-        [](void *file) -> MMU32 { return static_cast<PFileObject>(file)->GrffilCur(); },
-        [](void *file, MMU32 flags, MMU32 mask) -> int { return static_cast<PFileObject>(file)->FSetGrffil(flags, mask); }};
-    return &services;
+    return mm_chunk_owner_registered_options(storage, mm_chunk_owner_main_registration(storage), flags, mask) == MM_CHUNK_OK;
 }
 /***************************************************************************
     Return the level of error that we've encountered for this chunky file.
 ***************************************************************************/
-const MMChunkErrorServices *KauaiChunkOwnerErrorServices()
-{
-    static const MMChunkErrorServices services = {
-        [](void *file) -> MMI32 { return static_cast<PFileObject>(file)->ElError(); },
-        [](void *file, MMI32 level) { static_cast<PFileObject>(file)->SetEl(level); }};
-    return &services;
-}
-LegacyLong KauaiChunkOwnerError(const MMChunkOwner *owner)
-{
-    return mm_chunk_owner_error(owner, KauaiChunkOwnerErrorServices());
-}
-
-void KauaiResetChunkOwnerError(MMChunkOwner *owner, LegacyLong level)
-{
-    mm_chunk_owner_reset_error(owner, KauaiChunkOwnerErrorServices(), level);
-}
-
 LegacyLong ChunkyFile::ElError(void)
 {
     AssertThis(0);
-    return KauaiChunkOwnerError(&_owner);
+    return mm_chunk_owner_error(&_storage);
 }
 
 /***************************************************************************
@@ -617,7 +591,7 @@ void ChunkyFile::ResetEl(LegacyLong el)
     AssertThis(0);
     AssertIn(el, elNil, kcbMax);
 
-    KauaiResetChunkOwnerError(&_owner, el);
+    mm_chunk_owner_reset_error(&_storage, el);
 }
 
 /***************************************************************************
@@ -850,16 +824,18 @@ bool KauaiSaveChunkOwner(MMChunkOwnerStorage *storage, ChunkTagOrType creator, F
 {
     Filename scratch;
     const auto files = FileObject::CoreFileOps();
-    const bool ok = mm_chunk_owner_save_registered(storage, &files, FileObject::CoreFileRegistration,
-                                                   pfni, &scratch, creator, koskCur) == MM_CHUNK_OK;
+    const bool ok = mm_chunk_owner_save_registered(storage, &files, pfni, &scratch, creator, koskCur) == MM_CHUNK_OK;
     if (!ok)
-    {
-        if (!pfni && storage->owner->files.invalid_main)
-            Bug("can't save a ChunkyFile that has no file attached!");
-        else
-            PushErc(ercCflSave);
-    }
+        KauaiReportChunkSaveFailure(!pfni && storage->owner->files.invalid_main);
     return ok;
+}
+
+void KauaiReportChunkSaveFailure(int missing_main)
+{
+    if (missing_main)
+        Bug("can't save a ChunkyFile that has no file attached!");
+    else
+        PushErc(ercCflSave);
 }
 
 /***************************************************************************

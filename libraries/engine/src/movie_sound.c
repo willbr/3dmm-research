@@ -251,7 +251,8 @@ static int finish_copy(void *cache, MMU32 number, const MMMovieSoundServices *s)
             s->diagnostic(s->context, MM_SOUND_DELETE_FAILED);
         return 0;
     }
-    return s->working_save ? s->working_save->save(cache, NULL) : s->save_cache(cache, MM_SOUND_CREATOR);
+    return s->working_save ? mm_movie_save_archive(cache, NULL, s->working_save)
+                           : s->save_cache(cache, MM_SOUND_CREATOR);
 }
 int mm_movie_sound_copy(void *source_cache, MMU32 number, MMU32 *output, const MMMovieSoundServices *s)
 {

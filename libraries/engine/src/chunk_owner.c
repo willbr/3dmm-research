@@ -49,24 +49,19 @@ int mm_chunk_owner_options(MMChunkOwner *o, const MMChunkOptionServices *s, MMU3
 typedef struct ChunkFileOptions
 {
     MMChunkOwnerStorage *storage;
-    const MMChunkOwnerFileFlags *files;
     const MMRegisteredFile *registered;
 } ChunkFileOptions;
 
 static MMU32 option_file_flags(void *context)
 {
     const ChunkFileOptions *options = context;
-    if (options->registered)
-        return options->registered->owner->flags;
-    return options->files->get(options->storage->owner->files.main_file);
+    return options->registered->owner->flags;
 }
 
 static int set_option_file_flags(void *context, MMU32 flags, MMU32 mask)
 {
     const ChunkFileOptions *options = context;
-    if (options->registered)
-        return mm_registered_file_set_flags(options->registered, flags, mask);
-    return options->files->set(options->storage->owner->files.main_file, flags, mask);
+    return mm_registered_file_set_flags(options->registered, flags, mask);
 }
 
 static void read_option_free_map(void *context)
@@ -74,33 +69,27 @@ static void read_option_free_map(void *context)
     mm_chunk_owner_read_free_map(((ChunkFileOptions *)context)->storage);
 }
 
-static int file_options(ChunkFileOptions *options, MMU32 flags, MMU32 mask)
+static MMRegisteredFile *registered_file(const MMChunkOwnerStorage *storage, void *file)
 {
-    MMChunkOptionServices services = {NULL, option_file_flags, set_option_file_flags, read_option_free_map};
-    services.context = options;
-    return mm_chunk_owner_options(options->storage->owner, &services, flags, mask);
+    return file && storage->io.registration ? storage->io.registration(file) : NULL;
 }
 
-int mm_chunk_owner_file_options(MMChunkOwnerStorage *storage, const MMChunkOwnerFileFlags *files,
-                                MMU32 flags, MMU32 mask)
+MMRegisteredFile *mm_chunk_owner_main_registration(const MMChunkOwnerStorage *storage)
 {
-    ChunkFileOptions options;
-    options.storage = storage;
-    options.files = files;
-    options.registered = NULL;
-    return file_options(&options, flags, mask);
+    return registered_file(storage, storage->owner->files.main_file);
 }
 
 int mm_chunk_owner_registered_options(MMChunkOwnerStorage *storage, const MMRegisteredFile *file,
                                       MMU32 flags, MMU32 mask)
 {
     ChunkFileOptions options;
+    MMChunkOptionServices services = {NULL, option_file_flags, set_option_file_flags, read_option_free_map};
     if (!file || file->object != storage->owner->files.main_file)
         return MM_CHUNK_BAD_FILE;
     options.storage = storage;
-    options.files = NULL;
     options.registered = file;
-    return file_options(&options, flags, mask);
+    services.context = &options;
+    return mm_chunk_owner_options(storage->owner, &services, flags, mask);
 }
 
 MMChunkSaveState mm_chunk_owner_save_state(const MMChunkOwner *o)
@@ -872,15 +861,14 @@ static int registered_swap(void *p, void *file, void *old)
 }
 
 int mm_chunk_owner_save_registered(MMChunkOwnerStorage *storage, const MMFileOpsHost *files,
-                                   MMRegisteredFile *(*registration)(void *), void *path, void *scratch,
-                                   MMU32 creator, int system)
+                                   void *path, void *scratch, MMU32 creator, int system)
 {
     RegisteredSave save;
     MMChunkOwnerSavePaths paths = {NULL, registered_matches, registered_temp, registered_rename, registered_swap};
-    if (!files || !registration || !scratch)
+    if (!files || !storage->io.registration || !scratch)
         return MM_CHUNK_BAD_FILE;
     save.files = files;
-    save.registration = registration;
+    save.registration = storage->io.registration;
     save.scratch = scratch;
     paths.context = &save;
     return mm_chunk_owner_save(storage, &paths, path, creator, system);
@@ -965,21 +953,19 @@ int mm_chunk_owner_save_copy(MMChunkOwnerStorage *source, MMChunkOwnerStorage *d
     return status;
 }
 
-MMI32 mm_chunk_owner_error(const MMChunkOwner *o, const MMChunkErrorServices *s)
+MMI32 mm_chunk_owner_error(const MMChunkOwnerStorage *storage)
 {
-    MMI32 level = s->get(o->files.main_file), extra;
-    if (o->files.extra_file)
-    {
-        extra = s->get(o->files.extra_file);
-        if (extra > level)
-            level = extra;
-    }
-    return level;
+    const MMRegisteredFile *main = mm_chunk_owner_main_registration(storage);
+    const MMRegisteredFile *extra = registered_file(storage, storage->owner->files.extra_file);
+    const MMI32 level = main ? main->owner->error : MM_FILE_ERROR_NONE;
+    return extra && extra->owner->error > level ? extra->owner->error : level;
 }
-void mm_chunk_owner_reset_error(MMChunkOwner *o, const MMChunkErrorServices *s, MMI32 level)
+void mm_chunk_owner_reset_error(const MMChunkOwnerStorage *storage, MMI32 level)
 {
-    if (s->get(o->files.main_file) > level)
-        s->set(o->files.main_file, level);
-    if (o->files.extra_file && s->get(o->files.extra_file) > level)
-        s->set(o->files.extra_file, level);
+    const MMRegisteredFile *main = mm_chunk_owner_main_registration(storage);
+    const MMRegisteredFile *extra = registered_file(storage, storage->owner->files.extra_file);
+    if (main && main->owner->error > level)
+        main->owner->error = level;
+    if (extra && extra->owner->error > level)
+        extra->owner->error = level;
 }

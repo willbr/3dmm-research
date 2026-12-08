@@ -4542,10 +4542,15 @@ Save drops the old reference before replacing the file and acquires the
 entry currently registered at that name afterward. Filename reads, flush
 and release go through the registered file owner.
 
-Next, bind the C89 movie transaction directly to the registered chunky
-archive save operation. Reuse the live archive's file services for
-publication, temporary flags and error recovery, with the host supplying
-native filename storage and diagnostics.
+The C89 movie transaction now invokes the registered chunky archive
+writer directly, including scene and sound publication. Temporary flags
+and error recovery use the live archive's registered backing files.
+Studio supplies native filename storage and diagnostics.
+
+Next, open the movie's working resource cache directly through the C89
+named archive services. Use the same C path for a new autosave file and
+reopening an existing working file, with native allocation and text
+conversion supplied by the host.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

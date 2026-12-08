@@ -178,21 +178,34 @@ static MMArchiveWriter movie_writer(void *resources, const MMMovieSaveServices *
 
 static int is_temporary(void *resources, const MMMovieSaveServices *s)
 {
-    const MMChunkOwnerStorage *storage = archive_storage(resources, s);
-    return storage->io.is_temp(storage->owner->files.main_file);
+    const MMRegisteredFile *main = mm_chunk_owner_main_registration(archive_storage(resources, s));
+    return main && (main->owner->flags & MM_FILE_TEMP) != 0;
 }
 
 static void set_temporary(void *resources, const MMMovieSaveServices *s)
 {
-    const MMChunkOwnerStorage *storage = archive_storage(resources, s);
-    storage->io.set_temp(storage->owner->files.main_file, 1);
+    const MMRegisteredFile *main = mm_chunk_owner_main_registration(archive_storage(resources, s));
+    if (main)
+        mm_registered_file_set_flags(main, MM_FILE_TEMP, MM_FILE_TEMP);
 }
 
 static void archive_options(void *resources, const MMMovieSaveServices *s, MMU32 flags, MMU32 mask)
 {
-    if (mm_chunk_owner_file_options(archive_storage(resources, s), s->file_flags, flags, mask) != MM_CHUNK_OK &&
+    MMChunkOwnerStorage *storage = archive_storage(resources, s);
+    if (mm_chunk_owner_registered_options(storage, mm_chunk_owner_main_registration(storage), flags, mask) != MM_CHUNK_OK &&
         s->archive_options_issue)
         s->archive_options_issue(s->context);
+}
+
+int mm_movie_save_archive(void *resources, void *path, const MMMovieSaveServices *s)
+{
+    MMChunkOwnerStorage *storage = archive_storage(resources, s);
+    if (mm_chunk_owner_save_registered(storage, s->files, path, s->archive_scratch,
+                                       MM_MOVIE_CREATOR, s->archive_system) == MM_CHUNK_OK)
+        return 1;
+    if (s->archive_write_issue)
+        s->archive_write_issue(s->context, !path && storage->owner->files.invalid_main);
+    return 0;
 }
 
 static int refresh_root(void *resources, const MMMovieSaveServices *s)
@@ -218,7 +231,7 @@ int mm_movie_save_temporary(const MMMovieSaveServices *s)
         int saved;
         if (!stage)
             return 0;
-        saved = s->save(resources, stage->path.name);
+        saved = mm_movie_save_archive(resources, stage->path.name, s);
         finish_stage(s->state, stage, saved);
         if (!saved)
             return 0;
@@ -331,7 +344,7 @@ int mm_movie_save_write_scene(void *scene, MMU32 *number, const MMMovieSaveServi
 int mm_movie_autosave(void *path, int clean_rollcall, const MMMovieSaveServices *s)
 {
     void *file;
-    MMChunkOwner *owner;
+    MMChunkOwnerStorage *storage;
     MMArchiveWriter archive;
     const MMChunkEdit *edit = &archive.edit;
     MMChunkChild scene = {MM_SAVE_SCENE, 0, 0}, sources = {MM_SAVE_TABLE, 0, 1};
@@ -393,7 +406,7 @@ retry_save:
             mm_movie_save_release(1, s);
         }
         mm_movie_save_gc(file, s);
-        success = s->save(file, path);
+        success = mm_movie_save_archive(file, path, s);
         if (rebind)
         {
             s->state->file = mm_file_ops_acquire(s->files, path);
@@ -403,7 +416,7 @@ retry_save:
         if (!success)
             goto fail;
     }
-    else if (!s->save(file, 0))
+    else if (!mm_movie_save_archive(file, NULL, s))
         goto fail;
     s->state->autosaveDirty = 0;
     s->document_dirty(s->context, 1);
@@ -418,17 +431,17 @@ fail_scene:
     if (s->scenes->open)
         unlink_child(edit, s->data->movieNumber, &scene, s);
 fail:
-    owner = archive_storage(file, s)->owner;
-    if (mm_chunk_owner_error(owner, s->file_errors) != 0)
+    storage = archive_storage(file, s);
+    if (mm_chunk_owner_error(storage) != MM_FILE_ERROR_NONE)
     {
-        mm_chunk_owner_reset_error(owner, s->file_errors, 0);
+        mm_chunk_owner_reset_error(storage, MM_FILE_ERROR_NONE);
         if (s->retry_enabled && retry && path)
         {
             MMMovieSaveStage *stage = reserve_stage(s, path);
             int copied = 0;
             if (stage)
             {
-                copied = s->save(file, stage->path.name);
+                copied = mm_movie_save_archive(file, stage->path.name, s);
                 finish_stage(s->state, stage, copied);
             }
             if (copied)

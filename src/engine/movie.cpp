@@ -120,11 +120,6 @@ ON_CID_ME(cidRender, &Movie::FCmdRender, pvNil)
 ON_CID_GEN(cidSaveAndClose, pvNil, pvNil)
 END_CMD_MAP_NIL()
 
-static MMChunkOwnerRead *MovieArchiveReader(void *resources)
-{
-    return mm_resource_cache_reader(static_cast<MMResourceCache *>(resources));
-}
-
 static void MovieArchiveIssue(void *, int issue)
 {
     switch (issue)
@@ -141,7 +136,7 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
     static_assert(kctgScen == MM_SAVE_SCENE && kctgGst == MM_SAVE_TABLE &&
         kctgMtrl == MM_SAVE_MATERIAL && kctgTmpl == MM_SAVE_TEMPLATE &&
         int(crepToss) == MM_RESOURCE_TOSS_PRIORITY &&
-        ksidUseCrf == 0 && kchidGstSource == 1 && cnoNil == 0xffffffffU,
+        kctgSoc == MM_MOVIE_CREATOR && ksidUseCrf == 0 && kchidGstSource == 1 && cnoNil == 0xffffffffU,
         "Movie save ABI");
     MMMovieSaveServices s = {};
     s.context = host;
@@ -204,11 +199,9 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
     s.create_resources = [](void *, void *path) -> void * {
         return OpenWorkingResourceCache(static_cast<PFilename>(path), true);
     };
-    s.save = [](void *p, void *path) -> int {
-        return KauaiSaveChunkOwner(MovieArchiveReader(p)->storage, kctgSoc, static_cast<PFilename>(path));
-    };
-    s.file_flags = KauaiChunkOwnerFileFlags();
-    s.file_errors = KauaiChunkOwnerErrorServices();
+    s.archive_scratch = &host->archiveScratch;
+    s.archive_system = koskCur;
+    s.archive_write_issue = [](void *, int missing_main) { KauaiReportChunkSaveFailure(missing_main); };
     s.archive_options_issue = [](void *) { Assert(false, "failed to set movie archive options"); };
     s.files = KauaiNamedArchiveServices()->file_ops;
     s.read_only = [](void *, void *p) -> int {

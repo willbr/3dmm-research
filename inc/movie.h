@@ -586,7 +586,7 @@ class Movie : public Movie_PAR
     struct SaveHost
     {
         PMovie movie;
-        Filename temporary, unique;
+        Filename temporary, unique, archiveScratch;
         explicit SaveHost(PMovie value) : movie(value) {}
     };
     MMMovieSaveServices _SaveServices(SaveHost *);

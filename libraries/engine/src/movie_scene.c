@@ -151,7 +151,7 @@ static int prepare_working_archive(const MMMovieSceneServices *s)
 static void publish_working_archive(const MMMovieSceneServices *s)
 {
     if (s->working_save)
-        s->working_save->save(s->movie->resources, NULL);
+        mm_movie_save_archive(s->movie->resources, NULL, s->working_save);
     else
         s->save(s->movie->resources);
 }

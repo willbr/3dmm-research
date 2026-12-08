@@ -45,6 +45,7 @@ extern "C"
         MM_CHUNK_OWNER_MAP_UNREAD,
         MM_CHUNK_OWNER_TABLE_DISPOSAL
     };
+    struct MMRegisteredFile;
     typedef struct MMChunkOwnerFileIO
     {
         void *context;
@@ -61,6 +62,7 @@ extern "C"
         void (*trace)(void *, int kind, const MMChunkEntry *); /* Optional. */
         void (*issue)(void *, int kind); /* Optional storage or edit diagnostic. */
         int (*is_writable)(void *file); /* Optional physical write state for reload. */
+        struct MMRegisteredFile *(*registration)(void *file); /* For registered saves and file state. */
     } MMChunkOwnerFileIO;
     typedef struct MMChunkOwnerStorage
     {
@@ -70,15 +72,9 @@ extern "C"
         MMChunkTableEditBinding edit;
         MMU32 max_bytes;
     } MMChunkOwnerStorage;
-    typedef struct MMChunkOwnerFileFlags
-    {
-        MMU32 (*get)(void *file);
-        int (*set)(void *file, MMU32 flags, MMU32 mask);
-    } MMChunkOwnerFileFlags;
+    struct MMRegisteredFile *mm_chunk_owner_main_registration(const MMChunkOwnerStorage *);
     /* Apply archive options to the current main file and load a pending free map
-     * if the options enable writes. The callbacks operate on physical files. */
-    int mm_chunk_owner_file_options(MMChunkOwnerStorage *, const MMChunkOwnerFileFlags *, MMU32 flags, MMU32 mask);
-    struct MMRegisteredFile;
+     * if the options enable writes. The supplied file must be the current main. */
     int mm_chunk_owner_registered_options(MMChunkOwnerStorage *, const struct MMRegisteredFile *,
                                           MMU32 flags, MMU32 mask);
     /* Bind once at a stable address to an initialized owner. Editing and
@@ -170,11 +166,10 @@ extern "C"
     int mm_chunk_owner_save(MMChunkOwnerStorage *, const MMChunkOwnerSavePaths *,
                             void *path, MMU32 creator, int system);
     struct MMFileOpsHost;
-    /* Bind save publication to the file registry. Registration maps each
-     * backing token to its record, whose object is that same token. Scratch
-     * is an initialized name separate from the destination and file names. */
+    /* Bind save publication to the file registry. The archive's registration
+     * provider maps each backing token to its record. Scratch is an initialized
+     * name separate from the destination and file names. */
     int mm_chunk_owner_save_registered(MMChunkOwnerStorage *, const struct MMFileOpsHost *,
-                                       struct MMRegisteredFile *(*registration)(void *file),
                                        void *path, void *scratch, MMU32 creator, int system);
     /* Destination owns a fresh writable file and empty table of the same width.
      * A failed copy may leave partial output for its owner to discard. The source
@@ -183,16 +178,10 @@ extern "C"
     int mm_chunk_owner_save_copy(MMChunkOwnerStorage *source, MMChunkOwnerStorage *destination,
                                  MMU32 creator, int system, int *directory_failed);
 
-    typedef struct MMChunkErrorServices
-    {
-        MMI32 (*get)(void *file);
-        void (*set)(void *file, MMI32 level);
-    } MMChunkErrorServices;
-    /* Initialized owner with a main file required. Query main before extra; reset
-     * only lowers levels, preserving the callback order and avoiding redundant sets.
-     * Services may not re-enter or mutate owner state. */
-    MMI32 mm_chunk_owner_error(const MMChunkOwner *, const MMChunkErrorServices *);
-    void mm_chunk_owner_reset_error(MMChunkOwner *, const MMChunkErrorServices *, MMI32 level);
+    /* Error state belongs to the registered backing files. Reset only lowers
+     * levels. A missing or unregistered backing file contributes no error. */
+    MMI32 mm_chunk_owner_error(const MMChunkOwnerStorage *);
+    void mm_chunk_owner_reset_error(const MMChunkOwnerStorage *, MMI32 level);
 #ifdef __cplusplus
 }
 #endif
