@@ -1,8 +1,10 @@
 #include "player.h"
+#include "animation_timeline.h"
 #include "archive_file.h"
 #include "caption_sample.h"
 #include "camera_guide.h"
 #include "live_document.h"
+#include "movie_open.h"
 #include "sound_sheet.h"
 #include "mm/caption_runs.h"
 #include "mm/caption_raster.h"
@@ -10,6 +12,8 @@
 #include "mm/caption_scene.h"
 #include "mm/file_font_host.h"
 #include "mm/movie_scene.h"
+#include "mm/movie_undo.h"
+#include "mm/preview_objects.h"
 #include "mm/preview_session.h"
 #include "caption_catalog.h"
 #include "playback_scene.h"
@@ -355,6 +359,40 @@ failed:
     return ok && file == 1;
 }
 
+typedef struct RangePublicationProbe
+{
+    const MarcusMovieState *movie;
+    const MMPreviewSession *session;
+    const MMMovieRangeJournal *current, *replacement;
+    int installed_before_invalidation, released_after_invalidation;
+} RangePublicationProbe;
+
+static void install_range_probe(void *p)
+{
+    RangePublicationProbe *probe = p;
+    probe->installed_before_invalidation = probe->movie->document == 3 &&
+        probe->session->playback.presentation.frames.presented_scene == 1;
+    probe->current = probe->replacement;
+}
+
+static void release_range_probe(void *p)
+{
+    RangePublicationProbe *probe = p;
+    if (probe->movie)
+        probe->released_after_invalidation = probe->current == probe->replacement && probe->movie->document == 4 &&
+            probe->session->playback.presentation.frames.presented_scene == -1 && !probe->movie->modified;
+}
+
+static int range_cached_animation(void *p, int object, struct MMPreviewFrameTimeline **timeline,
+                                  MarcusAnimationError *error)
+{
+    (void)p;
+    (void)object;
+    (void)timeline;
+    (void)error;
+    return 0;
+}
+
 static int check_scene_range_draft(MarcusPlayer *player)
 {
     static const MarcusScene live_rows[] = {{"First", 7, 1, 3, 0}, {"Second", 40, 4, 10, 0}};
@@ -371,6 +409,18 @@ static int check_scene_range_draft(MarcusPlayer *player)
     MarcusSceneRangeDraft draft = {0};
     LiveDocumentProbe probe = {0};
     MMStorageAllocator allocator = {NULL, live_resize, live_dispose};
+    MarcusMovieState movie = {0};
+    MarcusSoundSheet old_sheet = {0}, new_sheet = {0};
+    MMPreviewObjectRows old_objects = {0}, new_objects = {0};
+    MarcusAnimationCache animations = {0};
+    MMMovieSnapshotStack undo = {0};
+    RangePublicationProbe publication_probe = {0}, next_record = {0};
+    MarcusSceneRangeView live = {0}, replacement = {0};
+    MarcusSceneRangePublication publication = {0};
+    const struct MMPreviewFrameTimeline *timeline;
+    const char *animation_message;
+    const void *object_rows;
+    unsigned i;
     const MMMovieSceneRange *range;
     const MarcusScene *staged;
     MMMovieTimingRange scheduled;
@@ -413,8 +463,63 @@ static int check_scene_range_draft(MarcusPlayer *player)
           mm_movie_sound_schedule_range(draft.schedule, 1, &scheduled) && scheduled.chunk == 40 &&
           scheduled.first == 3 && scheduled.last == 10);
     CHECK(mm_movie_sound_schedule_range(session.playback.schedule, 1, &scheduled) && scheduled.first == 4);
+
+    CHECK(mm_preview_object_rows_init(&old_objects, NULL) && mm_preview_object_rows_init(&new_objects, NULL));
+    CHECK(mm_storage_ensure(&old_objects.storage, sizeof(MMPreviewActorInfo), 0, 0) == MM_STORAGE_OK &&
+          mm_storage_ensure(&new_objects.storage, 2 * sizeof(MMPreviewActorInfo), 0, 0) == MM_STORAGE_OK);
+    object_rows = new_objects.storage.buffers[0].data;
+    old_objects.count = 1;
+    new_objects.count = 2;
+    old_sheet.model.cues = calloc(1, sizeof(*old_sheet.model.cues));
+    new_sheet.model.cues = calloc(1, sizeof(*new_sheet.model.cues));
+    CHECK(old_sheet.model.cues && new_sheet.model.cues);
+    old_sheet.model.cue_count = new_sheet.model.cue_count = 1;
+    old_sheet.model.cues->frame = 4;
+    new_sheet.model.cues->frame = 3;
+    marcus_animation_cache_init(&animations);
+    CHECK(marcus_animation_cache_get(&animations, 1, NULL, range_cached_animation, &timeline, &animation_message) == 0 &&
+          animations.count == 1);
+    movie.document = 3;
+    session.playback.presentation.frames.presented_scene = 1;
+    publication_probe.movie = &movie;
+    publication_probe.session = &session;
+    publication_probe.current = &ranges;
+    publication_probe.replacement = &staged_ranges;
+    for (i = 0; i < MM_MOVIE_SNAPSHOT_LIMIT; ++i)
+        mm_movie_snapshot_put(&undo, &publication_probe, release_range_probe);
+    live.scenes = &rows;
+    live.sound_sheet = &old_sheet;
+    live.objects = &old_objects;
+    replacement.scenes = &staged_rows;
+    replacement.sound_sheet = &new_sheet;
+    replacement.objects = &new_objects;
+    publication.context = &publication_probe;
+    publication.publish_ranges = install_range_probe;
+    publication.movie = &movie;
+    publication.session = &session;
+    publication.animations = &animations;
+    publication.undo = &undo;
+    publication.undo_record = &next_record;
+    publication.release_undo = release_range_probe;
+    marcus_scene_range_publish(&live, &replacement, draft.schedule, &publication);
+    draft.schedule = NULL;
+
+    CHECK(publication_probe.installed_before_invalidation && publication_probe.released_after_invalidation);
+    CHECK(movie.document == 4 && movie.modified && !animations.count && undo.first == 1 &&
+          undo.entries[0] == &next_record && undo.count == MM_MOVIE_SNAPSHOT_LIMIT);
+    CHECK(rows.storage.buffers[0].data == (const void *)staged &&
+          !memcmp(staged_rows.storage.buffers[0].data, live_rows, sizeof(live_rows)));
+    CHECK(mm_movie_sound_schedule_range(session.playback.schedule, 1, &scheduled) && scheduled.first == 3);
+    CHECK(old_sheet.model.cues->frame == 3 && new_sheet.model.cues->frame == 4 &&
+          old_objects.count == 2 && new_objects.count == 1 && old_objects.storage.buffers[0].data == object_rows);
     ok = 1;
 failed:
+    mm_movie_snapshot_clear(&undo, release_range_probe);
+    marcus_animation_cache_dispose(&animations);
+    marcus_sound_sheet_clear(&old_sheet);
+    marcus_sound_sheet_clear(&new_sheet);
+    mm_preview_object_rows_dispose(&old_objects);
+    mm_preview_object_rows_dispose(&new_objects);
     mm_movie_sound_schedule_destroy(draft.schedule);
     marcus_scene_rows_dispose(&staged_rows);
     marcus_scene_rows_dispose(&rows);

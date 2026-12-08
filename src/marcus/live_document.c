@@ -1,9 +1,14 @@
 #include "live_document.h"
+#include "animation_timeline.h"
+#include "movie_open.h"
+#include "sound_sheet.h"
 #include "mm/background_resource.h"
 #include "mm/movie_scene.h"
 #include "mm/movie_source_ids.h"
+#include "mm/movie_undo.h"
 #include "mm/native_archive_file.h"
 #include "mm/preview_frame.h"
+#include "mm/preview_objects.h"
 #include "mm/preview_session.h"
 #include "mm/scene_edit.h"
 #include <stdio.h>
@@ -287,6 +292,27 @@ int marcus_scene_range_stage(const MMPreviewSession *session, const MMMovieScene
     staged[selected].first_frame = range.first;
     staged[selected].last_frame = range.last;
     return mm_preview_session_stage_seek_schedule(session, order, draft->ranges, &draft->schedule);
+}
+
+void marcus_scene_range_publish(const MarcusSceneRangeView *live, const MarcusSceneRangeView *staged,
+                                 MMMovieSoundSchedule *schedule, const MarcusSceneRangePublication *publication)
+{
+    const MarcusSceneRows scenes = *live->scenes;
+    const MarcusSoundSheet sound_sheet = *live->sound_sheet;
+    const MMPreviewObjectRows objects = *live->objects;
+    publication->publish_ranges(publication->context);
+    *live->scenes = *staged->scenes;
+    *staged->scenes = scenes;
+    mm_preview_session_install_seek_schedule(publication->session, schedule);
+    *live->sound_sheet = *staged->sound_sheet;
+    *staged->sound_sheet = sound_sheet;
+    *live->objects = *staged->objects;
+    *staged->objects = objects;
+    marcus_animation_cache_clear(publication->animations);
+    mm_graphics_movie_frames_invalidate(&publication->session->playback.presentation.frames);
+    ++publication->movie->document;
+    mm_movie_snapshot_put(publication->undo, publication->undo_record, publication->release_undo);
+    publication->movie->modified = 1;
 }
 
 int marcus_live_document_mount_boards(const MarcusBoardStore *store, const MarcusLiveDocumentServices *s)

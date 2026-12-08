@@ -157,6 +157,37 @@ typedef struct MarcusSceneRangeDraft
 int marcus_scene_range_stage(const struct MMPreviewSession *, const MMMovieSceneOrder *, const MMMovieRangeJournal *,
                               const MarcusSceneRows *, const struct MMMovieRangeEdit *, MarcusSceneRangeDraft *);
 
+struct MarcusSoundSheet;
+struct MMPreviewObjectRows;
+struct MarcusAnimationCache;
+struct MarcusMovieState;
+struct MMMovieSnapshotStack;
+
+typedef struct MarcusSceneRangeView
+{
+    MarcusSceneRows *scenes;
+    struct MarcusSoundSheet *sound_sheet;
+    struct MMPreviewObjectRows *objects;
+} MarcusSceneRangeView;
+
+typedef struct MarcusSceneRangePublication
+{
+    void *context;
+    void (*publish_ranges)(void *);
+    struct MarcusMovieState *movie;
+    struct MMPreviewSession *session;
+    struct MarcusAnimationCache *animations;
+    struct MMMovieSnapshotStack *undo;
+    void *undo_record;
+    void (*release_undo)(void *);
+} MarcusSceneRangePublication;
+
+/* Commit a prepared edit. The staged view receives the former live owners.
+ * Takes ownership of the schedule and undo record. The host synchronously
+ * installs its shared range journal without failure, reentry or exceptions. */
+void marcus_scene_range_publish(const MarcusSceneRangeView *live, const MarcusSceneRangeView *staged,
+                                 struct MMMovieSoundSchedule *, const MarcusSceneRangePublication *);
+
 typedef struct MarcusLiveDocumentInstallStatus
 {
     int actors, sounds, captions;

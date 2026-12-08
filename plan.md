@@ -4385,9 +4385,14 @@ and public scene rows, updates the selected scene, and builds a replacement
 seek schedule for the same bounds. The range transaction uses that draft to
 prepare the sound sheet before changing the live frame.
 
-Next, move the publication of a successful Marcus frame-range edit into C89.
-Install the staged scene rows, seek schedule and sound sheet together, then
-notify the host to invalidate its previews and publish undo.
+Marcus now commits a prepared frame-range edit in C89. It installs the scene
+rows, seek schedule, sound sheet and object rows, then clears animation and
+frame caches, advances the document revision and records undo. The host still
+supplies the shared range-journal handle used by undo snapshots.
+
+Next, move the frame preparation and abandonment effects for Marcus range
+edits into C89. Use the live session to capture the edited frame's objects,
+reset playback, and clear the view if restoring the old range fails.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

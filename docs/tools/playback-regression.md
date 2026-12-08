@@ -39806,3 +39806,33 @@ Focused suites `20261208T100505Z-2dba4332` and `20261208T100516Z-17d98371`
 replayed the saved range extension. Both SDL Studio and Marcus matched
 retail on both authored frames before and after the change. The broad
 and focused suites used a 1 GiB free-space floor.
+
+## C89 Marcus frame-range edit publication (8 December 2026)
+
+The C89 commit installs the staged scene rows, seek schedule, sound sheet
+and object rows. It invalidates the frame and animation caches before
+advancing the document revision and recording undo. The headless fixture
+checked transfer of ownership, invalidation order and undo eviction at
+capacity. The x64 player and ten other focused checks passed. The x86
+player, playback, sound edit and C89 checks also passed.
+
+Both changed C files compiled in strict C89 mode for Windows x86, Windows
+x64 and Linux x64. All 30 repository syntax checks passed. Marcus rebuilt
+and relaunched. Local evidence is in `tmp/c89-marcus-range-publish`.
+
+The range extension and eight sound-edit saves matched the preceding build
+byte for byte. Three generated VMM movies reproduced six scene ranges and
+12 sampled images. Six existing VMM samples also reproduced their scene
+ranges and first-frame images.
+
+Suite `20261208T101229Z-6c7a9501` completed all 48 runs with 16 fresh
+Marcus captures and 32 reused retail and SDL Studio captures. Compared with
+`20261208T100155Z-95bfdc92`, it reproduced all 251 seek images per host,
+eight Marcus frame and presentation sequences, and both Marcus PCM captures
+after trimming edge silence. All 144 retail verdicts stayed the same,
+including 45 different and 40 inconclusive component comparisons.
+
+Focused suites `20261208T101520Z-21251bde` and `20261208T101523Z-d6572aa1`
+replayed the saved range extension. Both SDL Studio and Marcus matched
+retail on both authored frames. All three suites used the standard 4 GiB
+free-space floor.

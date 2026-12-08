@@ -1110,15 +1110,16 @@ struct RangeEditHost
             [](void *p) {
                 auto &h = *static_cast<RangeEditHost *>(p);
                 auto &movie = h.movie;
-                movie.frameRanges = std::move(h.ranges);
-                movie.sceneInfo.swap(h.scenes);
-                mm_preview_session_install_seek_schedule(&movie.Session(), h.timeline.release());
-                movie.soundSheet = std::move(h.sheet);
-                movie.objects.swap(h.objects);
-                movie.animations.clear();
-                movie.playback.InvalidateMovieFrame();
-                ++movie.document;
-                h.history->Commit();
+                const MarcusSceneRangeView live{&movie.sceneInfo, &movie.soundSheet, &movie.objects};
+                const MarcusSceneRangeView staged{&h.scenes, &h.sheet, &h.objects};
+                const MarcusSceneRangePublication publication{&h,
+                    [](void *p) noexcept {
+                        auto &host = *static_cast<RangeEditHost *>(p);
+                        host.movie.frameRanges = std::move(host.ranges);
+                    },
+                    &movie, &movie.Session(), &movie.animations, &movie.undo.stack,
+                    h.history->record.release(), MarcusPlayer::UndoHistory::Release};
+                marcus_scene_range_publish(&live, &staged, h.timeline.release(), &publication);
             }};
     }
 };
