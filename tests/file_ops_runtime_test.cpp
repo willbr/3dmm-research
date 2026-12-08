@@ -74,16 +74,16 @@ static void RegisteredFileIO()
     auto *source = FileObject::PfilCreateTemp();
     auto *destination = FileObject::PfilCreateTemp();
     Check(source && destination);
-    auto *sourceRecord = FileObject::CoreFileRegistration(source);
-    auto *destinationRecord = FileObject::CoreFileRegistration(destination);
     const auto *files = KauaiBlockFileServices();
     MMBlockFileView sourceWrite = {files, {source, 1, 6}};
     MMStorageWriter output;
+    MMU32 length;
     char bytes[4];
     Check(mm_block_file_writer(&sourceWrite, &output) == MM_DATA_OK);
     Check(output.length == 6 && output.write_at(output.context, 0, "ABCDEF", 6));
     const auto input = source->ReadStream();
-    Check(input.length == 7 && mm_registered_file_resize(destinationRecord, 10));
+    Check(mm_block_file_size(files, destination, &length) && length == 0);
+    Check(input.length == 7 && mm_block_file_resize(files, destination, 10));
     MMBlockFileView slice = {files, {source, 1, sizeof(bytes)}};
     MMReadStream sliceReader;
     Check(mm_block_file_reader(&slice, &sliceReader) == MM_DATA_OK);
@@ -101,13 +101,18 @@ static void RegisteredFileIO()
     to.extent.offset = 0x7ffffffeUL;
     Check(mm_block_file_copy(&from, &to, KauaiCopyAllocator()) == MM_DATA_ARGUMENT);
     Check(!output.write_at(output.context, 3, bytes, sizeof(bytes)));
-    Check(!mm_registered_file_resize(destinationRecord, 0x80000000UL));
-    Check(mm_registered_file_size(destinationRecord) == 10 && destination->ElError() == 0);
-    Check(mm_registered_file_resize(sourceRecord, 5) && input.length == 7);
+    Check(!mm_block_file_resize(files, destination, 0x80000000UL));
+    Check(mm_block_file_size(files, destination, &length) && length == 10 && destination->ElError() == 0);
+    auto fixed = *files;
+    fixed.size = nullptr;
+    fixed.resize = nullptr;
+    Check(!mm_block_file_size(&fixed, destination, &length) && length == 10);
+    Check(!mm_block_file_resize(&fixed, destination, 5));
+    Check(mm_block_file_resize(files, source, 5) && input.length == 7);
     from.extent.offset = 1;
     to.extent = {source, 0, sizeof(bytes)};
     Check(mm_block_file_copy(&from, &to, KauaiCopyAllocator()) == MM_DATA_OK);
-    Check(mm_registered_file_size(sourceRecord) == 5 &&
+    Check(mm_block_file_size(files, source, &length) && length == 5 &&
           mm_read_exact(&input, 0, bytes, sizeof(bytes)) && !std::memcmp(bytes, "ABCD", 4));
     destination->Release();
     source->Release();

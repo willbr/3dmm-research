@@ -136,6 +136,7 @@ int main(void)
 {
     Fixture f;
     unsigned char bytes[8];
+    MMU32 measured;
     int i, failures[] = {FAIL_SEEK, FAIL_READ, FAIL_WRITE, FAIL_RESIZE, FAIL_SIZE};
     init(&f, 0x80000000UL | MM_FILE_TEMP | MM_FILE_MARK); opened(&f);
     CHECK(f.flags[0] == (MM_FILE_WRITE | MM_FILE_DENY_WRITE | MM_FILE_TEMP));
@@ -149,6 +150,7 @@ int main(void)
     CHECK(mm_file_owner_read(&f.state, &f.host, bytes, 6, 0) && !memcmp(bytes, "abcdef", 6));
     CHECK(f.maximum == 2 && count(&f, EV_SIZE) == 1 && !f.depth);
     CHECK(mm_file_owner_resize(&f.state, &f.host, 4) && mm_file_owner_size(&f.state, &f.host) == 4);
+    CHECK(mm_file_owner_measure(&f.state, &f.host, &measured) && measured == 4);
     f.count = 0;
     CHECK(!mm_file_owner_read(&f.state, &f.host, bytes, 1, 4));
     CHECK(last(&f, EV_ASSERT)->detail == MM_FILE_CHECK_EOF);
@@ -180,7 +182,12 @@ int main(void)
         if (f.fail == FAIL_READ || f.fail == FAIL_SEEK) CHECK(!mm_file_owner_read(&f.state, &f.host, bytes, 1, 0));
         else if (f.fail == FAIL_WRITE) CHECK(!mm_file_owner_write(&f.state, &f.host, bytes, 1, 0));
         else if (f.fail == FAIL_RESIZE) CHECK(!mm_file_owner_resize(&f.state, &f.host, 4));
-        else CHECK(mm_file_owner_size(&f.state, &f.host) == 0);
+        else
+        {
+            measured = 17;
+            CHECK(!mm_file_owner_measure(&f.state, &f.host, &measured) && measured == 17);
+            CHECK(mm_file_owner_size(&f.state, &f.host) == 0 && count(&f, EV_SIZE) == 1);
+        }
         CHECK(last(&f, EV_ISSUE)->state.error == MM_FILE_ERROR_NONE && !f.depth);
         CHECK(f.state.error == (i == 0 || i == 4 ? MM_FILE_ERROR_SEEK : i == 1 ? MM_FILE_ERROR_READ : MM_FILE_ERROR_WRITE));
         CHECK(f.state.wrote == (i == 2 || i == 3));

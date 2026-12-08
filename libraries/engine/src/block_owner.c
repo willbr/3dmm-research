@@ -4,6 +4,20 @@
 #include <string.h>
 #define OK MM_DATA_OK
 #define BAD MM_DATA_ARGUMENT
+int mm_block_file_size(const MMBlockFileServices *files, void *file, MMU32 *bytes)
+{
+    MMU32 size;
+    if (!files || !files->size || !file || !bytes || !files->size(files->context, file, &size) ||
+        size > 0x7fffffffUL)
+        return 0;
+    *bytes = size;
+    return 1;
+}
+int mm_block_file_resize(const MMBlockFileServices *files, void *file, MMU32 bytes)
+{
+    return files && files->resize && file && bytes <= 0x7fffffffUL && files->resize(files->context, file, bytes);
+}
+
 static int file_view_valid(const MMBlockFileView *view)
 {
     return view && view->files && view->extent.file &&

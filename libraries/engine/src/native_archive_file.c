@@ -140,9 +140,11 @@ static int write_block(void *context, void *p, MMU32 offset, const void *data, s
     return ok;
 }
 
-static int file_size(MMNativeArchiveFile *file, MMU32 *bytes)
+static int size_block(void *context, void *p, MMU32 *bytes)
 {
+    MMNativeArchiveFile *file = p;
     int ok;
+    (void)context;
     if (mm_native_mutex_enter(file->mutex))
         return 0;
     ok = mm_native_file_size(file->handle, bytes);
@@ -153,7 +155,7 @@ static int file_size(MMNativeArchiveFile *file, MMU32 *bytes)
 int mm_native_archive_file_stream(MMNativeArchiveFile *file, MMReadStream *out)
 {
     MMU32 bytes;
-    if (!file || !out || !file_size(file, &bytes))
+    if (!out || !mm_block_file_size(mm_native_archive_file_blocks(), file, &bytes))
         return 0;
     out->context = file;
     out->length = bytes;
@@ -161,16 +163,11 @@ int mm_native_archive_file_stream(MMNativeArchiveFile *file, MMReadStream *out)
     return 1;
 }
 
-static MMU32 size(void *p)
-{
-    MMU32 bytes;
-    return file_size(p, &bytes) ? bytes : 0xffffffffUL;
-}
-
-static int resize(void *p, MMU32 bytes)
+static int resize_block(void *context, void *p, MMU32 bytes)
 {
     MMNativeArchiveFile *file = p;
     int ok;
+    (void)context;
     if (mm_native_mutex_enter(file->mutex))
         return 0;
     ok = mm_native_file_resize(file->handle, bytes);
@@ -240,12 +237,12 @@ static void *create_temporary(void *context)
 
 const MMBlockFileServices *mm_native_archive_file_blocks(void)
 {
-    static const MMBlockFileServices blocks = {NULL, retain, release_block, create_temporary, read_block, write_block};
+    static const MMBlockFileServices blocks = {NULL, retain, release_block, create_temporary, read_block, write_block,
+                                               size_block, resize_block};
     return &blocks;
 }
 
-static const MMChunkOwnerFileIO private_files = {NULL, size, resize,
-                                                 NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+static const MMChunkOwnerFileIO private_files = {0};
 
 static MMNativeArchiveFile *open_file(const void *path, int utf8, int mode, int *result)
 {
@@ -753,7 +750,7 @@ int mm_native_archive_write_copy_utf8(const char *source, const char *candidate,
     if (*source)
     {
         input = open_file(source, 1, MM_PRIVATE_ARCHIVE_READ, NULL);
-        if (!input || !file_size(input, &length))
+        if (!mm_block_file_size(mm_native_archive_file_blocks(), input, &length))
         {
             mm_native_archive_file_release(input);
             return MM_NATIVE_ARCHIVE_SAVE_COPY;

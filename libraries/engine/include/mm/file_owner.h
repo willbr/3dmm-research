@@ -64,6 +64,8 @@ void mm_file_owner_flush(MMFileOwner *, const MMFileOwnerHost *);
 void mm_file_owner_seek(MMFileOwner *, const MMFileOwnerHost *, MMI32 position);
 int mm_file_owner_resize(MMFileOwner *, const MMFileOwnerHost *, MMI32 bytes);
 MMU32 mm_file_owner_size(MMFileOwner *, const MMFileOwnerHost *);
+/* Preserve the output if the file size is unavailable. */
+int mm_file_owner_measure(MMFileOwner *, const MMFileOwnerHost *, MMU32 *bytes);
 int mm_file_owner_read(MMFileOwner *, const MMFileOwnerHost *, void *, MMI32 bytes, MMI32 position);
 int mm_file_owner_write(MMFileOwner *, const MMFileOwnerHost *, const void *, MMI32 bytes, MMI32 position);
 int mm_file_owner_set_flags(MMFileOwner *, const MMFileOwnerHost *, MMU32 flags, MMU32 mask);

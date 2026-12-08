@@ -187,7 +187,7 @@ static int no_write(void *context, void *file, MMU32 offset, const void *in, siz
     return 0;
 }
 static const MMBlockFileServices block_files = {
-    NULL, retain_block, release_block, no_temp, read_block, no_write
+    NULL, retain_block, release_block, no_temp, read_block, no_write, NULL, NULL
 };
 static int resize_handle(void *context, void **handle, MMU32 bytes)
 {

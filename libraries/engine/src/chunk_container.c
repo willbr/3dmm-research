@@ -32,8 +32,7 @@ void *mm_chunk_construct_forest(const MMForestConstruction *s, void *source, MMU
     if (copy)
     {
         owner->files.main_file = blocks->create_temp(blocks->context);
-        if (!owner->files.main_file ||
-            !mm_chunk_owner_file_resize(&storage->io, owner->files.main_file, MM_CHUNK_PREFIX_BYTES))
+        if (!mm_block_file_resize(blocks, owner->files.main_file, MM_CHUNK_PREFIX_BYTES))
             goto fail;
         owner->files.main_end = MM_CHUNK_PREFIX_BYTES;
     }
@@ -126,7 +125,7 @@ void *mm_chunk_construct(const MMChunkConstruction *services, void *name, MMU32 
     storage->owner->files.main_file = file->object;
     if (create)
     {
-        if (!mm_chunk_owner_file_resize(&storage->io, file->object, MM_CHUNK_PREFIX_BYTES))
+        if (!mm_block_file_resize(storage->block_files, file->object, MM_CHUNK_PREFIX_BYTES))
             goto fail;
         storage->owner->files.main_end = MM_CHUNK_PREFIX_BYTES;
     }

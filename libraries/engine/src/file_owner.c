@@ -82,16 +82,24 @@ int mm_file_owner_resize(MMFileOwner *s, const MMFileOwnerHost *h, MMI32 bytes)
     result = s->error < MM_FILE_ERROR_WRITE;
     leave(h); return result;
 }
-MMU32 mm_file_owner_size(MMFileOwner *s, const MMFileOwnerHost *h)
+int mm_file_owner_measure(MMFileOwner *s, const MMFileOwnerHost *h, MMU32 *bytes)
 {
     MMU32 length = 0;
+    int ok;
     validate(h, 0); enter(h);
     if (!s->open) mm_file_owner_open(s, h, 0, s->flags);
     if (s->error < MM_FILE_ERROR_SEEK && !h->size(h->context, s->handle, &length)) {
         issue(h, MM_FILE_ISSUE_GENERAL); s->error = MM_FILE_ERROR_SEEK;
     }
-    if (s->error >= MM_FILE_ERROR_SEEK) length = 0;
-    leave(h); return length;
+    ok = s->error < MM_FILE_ERROR_SEEK;
+    if (ok) *bytes = length;
+    leave(h); return ok;
+}
+MMU32 mm_file_owner_size(MMFileOwner *s, const MMFileOwnerHost *h)
+{
+    MMU32 length = 0;
+    mm_file_owner_measure(s, h, &length);
+    return length;
 }
 int mm_file_owner_read(MMFileOwner *s, const MMFileOwnerHost *h, void *p, MMI32 bytes, MMI32 position)
 {

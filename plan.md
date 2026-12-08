@@ -4581,8 +4581,13 @@ read bounded streams through the payload provider using a snapshot
 of the physical file length. A failed reload restores the existing
 graph and its staged payload files.
 
-Next, use the same file provider for physical length and resizing so
-archive creation and growth can retire their separate callbacks.
+Archives now use the payload file provider to measure physical length
+and resize files during creation, growth and save staging. A failed
+length lookup leaves the output untouched and prevents allocation
+from trying to grow the file.
+
+Next, move temporary-file flags and write-state queries onto the
+provider so archives can drop their separate flag callbacks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

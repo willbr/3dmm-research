@@ -49,14 +49,12 @@ extern "C"
     typedef struct MMChunkOwnerFileIO
     {
         void *context;
-        MMU32 (*size)(void *file); /* Physical length, or 0xffffffff on failure. */
-        int (*resize)(void *file, MMU32 bytes);
         int (*is_temp)(void *file);
         void (*set_temp)(void *file, int temporary);
         void (*trace)(void *, int kind, const MMChunkEntry *); /* Optional. */
         void (*issue)(void *, int kind); /* Optional storage or edit diagnostic. */
         int (*is_writable)(void *file); /* Optional physical write state for reload. */
-        /* Supplies physical operations and flags when their callbacks are absent. */
+        /* Provides file identity for named saves and registered flags. */
         struct MMRegisteredFile *(*registration)(void *file);
         const MMStorageAllocator *copy_allocator; /* Optional transfer scratch. */
     } MMChunkOwnerFileIO;

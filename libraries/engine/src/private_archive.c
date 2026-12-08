@@ -139,7 +139,7 @@ static MMPrivateArchive *allocate_archive(void *file, const MMChunkOwnerFileIO *
     if (!file || !blocks || !blocks->release)
         return NULL;
     if (!io || !profile || (profile->unit != 1 && profile->unit != 2) || !profile->convert ||
-        (!io->size && !io->registration) || !blocks->read)
+        !blocks->size || !blocks->read)
     {
         blocks->release(blocks->context, file);
         return NULL;
@@ -199,15 +199,14 @@ MMPrivateArchive *mm_private_archive_open(void *file, int mode, const MMChunkOwn
     if (!archive)
         return NULL;
     if ((mode < MM_PRIVATE_ARCHIVE_READ || mode > MM_PRIVATE_ARCHIVE_WORKING) ||
-        (mode != MM_PRIVATE_ARCHIVE_READ &&
-         ((!io->registration && !io->resize) || !blocks->write || !blocks->create_temp)))
+        (mode != MM_PRIVATE_ARCHIVE_READ && (!blocks->resize || !blocks->write || !blocks->create_temp)))
         goto fail;
     reader = mm_private_archive_reader(archive);
     archive->writable = mode != MM_PRIVATE_ARCHIVE_READ;
     if (mode == MM_PRIVATE_ARCHIVE_CREATE)
     {
         if (mm_chunk_reader_create_index(reader) != MM_CHUNK_OK ||
-            !mm_chunk_owner_file_resize(io, file, MM_CHUNK_PREFIX_BYTES))
+            !mm_block_file_resize(blocks, file, MM_CHUNK_PREFIX_BYTES))
             goto fail;
         reader->storage->owner->files.main_end = MM_CHUNK_PREFIX_BYTES;
     }

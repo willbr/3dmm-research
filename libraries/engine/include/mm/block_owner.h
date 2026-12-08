@@ -14,7 +14,8 @@ extern "C"
     } MMBlockFile;
     /* create_temp returns one owned reference to an empty file. File callbacks are
      * positional; writing can extend the file. Service/context lifetimes are borrowed.
-     * No callback may edit/re-enter the block. */
+     * Physical size and resize are optional for fixed extents. No callback
+     * may edit/re-enter the block. */
     typedef struct MMBlockFileServices
     {
         void *context;
@@ -23,7 +24,13 @@ extern "C"
         void *(*create_temp)(void *);
         int (*read)(void *, void *, MMU32, void *, size_t);
         int (*write)(void *, void *, MMU32, const void *, size_t);
+        int (*size)(void *, void *file, MMU32 *bytes);
+        int (*resize)(void *, void *file, MMU32 bytes);
     } MMBlockFileServices;
+    /* File lengths must fit the signed 32-bit offset range. Size preserves
+     * the caller's output on failure. */
+    int mm_block_file_size(const MMBlockFileServices *, void *file, MMU32 *bytes);
+    int mm_block_file_resize(const MMBlockFileServices *, void *file, MMU32 bytes);
     /* Borrow the provider and extent for synchronous byte I/O. Keep the view
      * unchanged while using a bound stream. Offsets are relative to the
      * extent. A writer may extend the underlying file. */

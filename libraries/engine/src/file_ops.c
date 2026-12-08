@@ -166,16 +166,6 @@ void mm_registered_file_flush(const MMRegisteredFile *file)
     const MMFileOwnerHost host = file_host(file);
     mm_file_owner_flush(file->owner, &host);
 }
-MMU32 mm_registered_file_size(const MMRegisteredFile *file)
-{
-    const MMFileOwnerHost host = file_host(file);
-    return mm_file_owner_size(file->owner, &host);
-}
-int mm_registered_file_resize(const MMRegisteredFile *file, MMU32 bytes)
-{
-    const MMFileOwnerHost host = file_host(file);
-    return bytes <= 0x7fffffffUL && mm_file_owner_resize(file->owner, &host, (MMI32)bytes);
-}
 static int registered_read_at(void *context, MMU32 offset, void *bytes, size_t count)
 {
     const MMRegisteredFile *file = context;
@@ -231,10 +221,30 @@ static int write_block_file(void *context, void *file, MMU32 offset, const void 
     const MMRegisteredBlockFiles *binding = context;
     return !count || registered_write_at(binding->registration(file), offset, bytes, count);
 }
+static int size_block_file(void *context, void *file, MMU32 *bytes)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    const MMRegisteredFile *registered = binding->registration(file);
+    MMFileOwnerHost host;
+    if (!registered)
+        return 0;
+    host = file_host(registered);
+    return mm_file_owner_measure(registered->owner, &host, bytes);
+}
+static int resize_block_file(void *context, void *file, MMU32 bytes)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    const MMRegisteredFile *registered = binding->registration(file);
+    MMFileOwnerHost host;
+    if (!registered || bytes > 0x7fffffffUL)
+        return 0;
+    host = file_host(registered);
+    return mm_file_owner_resize(registered->owner, &host, (MMI32)bytes);
+}
 MMBlockFileServices mm_registered_block_files(MMRegisteredBlockFiles *binding)
 {
     MMBlockFileServices services = {NULL, retain_block_file, release_block_file, create_block_file,
-                                    read_block_file, write_block_file};
+                                    read_block_file, write_block_file, size_block_file, resize_block_file};
     services.context = binding;
     return services;
 }

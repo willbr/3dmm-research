@@ -26,15 +26,21 @@ static void snapshot_block_retain(void *p, void *file)
     assert(storage->refs > 0);
     ++storage->refs;
 }
-static int snapshot_resize(void *p, MMU32 bytes)
+static int snapshot_resize(void *context, void *p, MMU32 bytes)
 {
     SnapshotFile *file = p;
+    (void)context;
     if (file->fail_resize || bytes > sizeof(file->bytes))
         return 0;
     file->size = bytes;
     return 1;
 }
-static MMU32 snapshot_size(void *p) { return ((SnapshotFile *)p)->size; }
+static int snapshot_size(void *context, void *p, MMU32 *bytes)
+{
+    (void)context;
+    *bytes = ((SnapshotFile *)p)->size;
+    return 1;
+}
 static int snapshot_read(void *p, MMU32 at, void *bytes, size_t count)
 {
     SnapshotFile *file = p;
@@ -77,9 +83,9 @@ static size_t snapshot_convert(void *p, const void *bytes, size_t count, int enc
 static MMPrivateArchive *snapshot_file_open(SnapshotFile *file)
 {
     static const MMBlockFileServices blocks = {NULL, snapshot_block_retain, snapshot_block_release,
-                                               snapshot_extra, snapshot_block_read, snapshot_block_write};
-    const MMChunkOwnerFileIO io = {NULL, snapshot_size, snapshot_resize,
-                                   NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+                                               snapshot_extra, snapshot_block_read, snapshot_block_write,
+                                               snapshot_size, snapshot_resize};
+    const MMChunkOwnerFileIO io = {0};
     const MMPrivateArchiveProfile profile = {1, 0, 0, 0, 0, NULL, snapshot_convert};
     assert(!file->refs);
     file->refs = 1;

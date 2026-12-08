@@ -107,8 +107,6 @@ void mm_file_ops_retain(const MMFileOpsHost *, MMRegisteredFile *);
 void mm_file_ops_release(const MMFileOpsHost *, MMRegisteredFile *);
 void mm_file_ops_copy_name(const MMFileOpsHost *, const MMRegisteredFile *, void *output);
 void mm_registered_file_flush(const MMRegisteredFile *);
-MMU32 mm_registered_file_size(const MMRegisteredFile *);
-int mm_registered_file_resize(const MMRegisteredFile *, MMU32 bytes);
 /* Borrow a registered file extent. The caller supplies handle services when
  * using the view to transfer handles. */
 MMBlockIO mm_registered_file_block(MMRegisteredFile *, MMU32 offset, MMU32 bytes);

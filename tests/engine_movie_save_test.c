@@ -272,8 +272,9 @@ static int write_archive(void *context, void *p, MMU32 offset, const void *bytes
         file->length = (MMU32)(offset + count);
     return 1;
 }
-static int resize_archive(void *p, MMU32 length)
+static int resize_archive(void *context, void *p, MMU32 length)
 {
+    (void)context;
     (void)p;
     return length == MM_CHUNK_PREFIX_BYTES;
 }
@@ -1116,7 +1117,8 @@ static void free_storage(void *p, void *data, MMU32 bytes)
 static void init(Test *t)
 {
     static MMChunkTable *empty_index;
-    static const MMBlockFileServices archive_files = {NULL, NULL, release_saved, NULL, read_archive, write_archive};
+    static const MMBlockFileServices archive_files = {NULL, NULL, release_saved, NULL, read_archive, write_archive,
+                                                      NULL, resize_archive};
     MMRegisteredFile *main;
     MMMovieSaveServices *s;
     memset(t, 0, sizeof(*t));
@@ -1126,7 +1128,6 @@ static void init(Test *t)
     t->archiveOwner.files.main_end = MM_CHUNK_PREFIX_BYTES;
     t->archiveStorage.owner = &t->archiveOwner;
     t->archiveStorage.block_files = &archive_files;
-    t->archiveStorage.io.resize = resize_archive;
     t->archiveStorage.io.is_temp = is_temp;
     t->archiveStorage.io.set_temp = set_temp;
     t->archiveStorage.io.registration = archive_registration;

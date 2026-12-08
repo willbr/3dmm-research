@@ -41052,3 +41052,36 @@ and eight SDL frame, presentation and sound event sequences matched the
 preceding build. All 144 retail verdicts matched, including 45
 differences and 40 inconclusive comparisons. Evidence is in
 `tmp/c89-archive-read-streams`.
+
+## C89 archive file length and resize (8 December 2026)
+
+Archive index reads, allocation, creation and save staging use the
+payload provider for physical length and resize. The tests distinguish
+an empty file from an unavailable length. They also verify that a
+failed length query leaves the output and archive extent intact without
+attempting a resize. The legacy file size API retains its zero result
+for a failed query.
+
+Studio's ordinary and read-only save workflows reproduced their previous
+bytes. Retail reopened both saves and the recovered locked-file save
+with the expected props. The native round trip matched the saved movie
+and all 18 runtime fingerprints and released its private workspaces.
+Six Studio VMM saves, three sound-browser movies and nine viewport
+captures matched. Studio restored its previous mounts, actor state
+and viewport after rejecting a malformed VMM.
+
+Marcus reproduced clipboard, caption and ordinary VMM saves and eight
+sound-edit movies. The sampled storyboard and sound-edit VMM frames
+matched. All 53 focused x64 checks, 41 x86 checks and 31 C89 syntax
+checks passed. Twenty tests passed in the standalone x86 C engine.
+The changed C sources passed strict compilation for Windows x86,
+Windows x64 and Linux x64. Studio and Marcus rebuilt, and Marcus
+was relaunched.
+
+Suite `20261208T170848Z-f044de89` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound event sequences matched the
+preceding build. All 144 retail verdicts matched, including 45
+differences and 40 inconclusive comparisons. Evidence is in
+`tmp/c89-archive-file-size`.
