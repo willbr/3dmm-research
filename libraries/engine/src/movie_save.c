@@ -200,8 +200,7 @@ static void archive_options(void *resources, const MMMovieSaveServices *s, MMU32
 int mm_movie_save_archive(void *resources, void *path, const MMMovieSaveServices *s)
 {
     MMChunkOwnerStorage *storage = archive_storage(resources, s);
-    if (mm_chunk_owner_save_registered(storage, s->files, path, s->archive_scratch,
-                                       MM_MOVIE_CREATOR, s->archive_system) == MM_CHUNK_OK)
+    if (mm_chunk_owner_save(storage, path, s->archive_scratch, MM_MOVIE_CREATOR, s->archive_system) == MM_CHUNK_OK)
         return 1;
     if (s->archive_write_issue)
         s->archive_write_issue(s->context, !path && storage->owner->files.invalid_main);

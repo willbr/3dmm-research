@@ -12,6 +12,17 @@ extern "C"
         void *file;
         MMU32 offset, length;
     } MMBlockFile;
+    /* Optional named operations. Path and scratch tokens belong to the provider.
+     * Scratch is an initialized name distinct from the destination and stored
+     * names. create_near returns an owned temporary in the destination directory,
+     * or beside current when path is null. */
+    typedef struct MMBlockFileNames
+    {
+        int (*matches)(void *, void *file, void *path, int *matches);
+        void *(*create_near)(void *, void *current, void *path, void *scratch);
+        int (*replace)(void *, void *file, void *path);
+        int (*swap)(void *, void *new_file, void *old_file, void *scratch);
+    } MMBlockFileNames;
     /* create_temp returns one owned reference to an empty file. File callbacks are
      * positional; writing can extend the file. Service/context lifetimes are borrowed.
      * Physical size, resize and file flags are optional for fixed extents.
@@ -30,6 +41,9 @@ extern "C"
         int (*resize)(void *, void *file, MMU32 bytes);
         int (*get_flags)(void *, void *file, MMU32 *flags);
         int (*set_flags)(void *, void *file, MMU32 flags, MMU32 mask);
+        MMI32 (*error)(void *, void *file);
+        void (*lower_error)(void *, void *file, MMI32 level);
+        const MMBlockFileNames *names;
     } MMBlockFileServices;
     /* File lengths must fit the signed 32-bit offset range. Size preserves
      * the caller's output on failure. */
@@ -38,6 +52,9 @@ extern "C"
     /* Preserve the output if file flags are unavailable. */
     int mm_block_file_get_flags(const MMBlockFileServices *, void *file, MMU32 *flags);
     int mm_block_file_set_flags(const MMBlockFileServices *, void *file, MMU32 flags, MMU32 mask);
+    /* Missing files and providers without sticky errors report MM_FILE_ERROR_NONE. */
+    MMI32 mm_block_file_error(const MMBlockFileServices *, void *file);
+    void mm_block_file_lower_error(const MMBlockFileServices *, void *file, MMI32 level);
     /* Borrow the provider and extent for synchronous byte I/O. Keep the view
      * unchanged while using a bound stream. Offsets are relative to the
      * extent. A writer may extend the underlying file. */

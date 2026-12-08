@@ -45,14 +45,11 @@ extern "C"
         MM_CHUNK_OWNER_MAP_UNREAD,
         MM_CHUNK_OWNER_TABLE_DISPOSAL
     };
-    struct MMRegisteredFile;
     typedef struct MMChunkOwnerFileIO
     {
         void *context;
         void (*trace)(void *, int kind, const MMChunkEntry *); /* Optional. */
         void (*issue)(void *, int kind); /* Optional storage or edit diagnostic. */
-        /* Provides named file identity and legacy diagnostics. */
-        struct MMRegisteredFile *(*registration)(void *file);
         const MMStorageAllocator *copy_allocator; /* Optional transfer scratch. */
     } MMChunkOwnerFileIO;
     typedef struct MMChunkOwnerStorage
@@ -64,7 +61,6 @@ extern "C"
         MMChunkTableEditBinding edit;
         MMU32 max_bytes;
     } MMChunkOwnerStorage;
-    struct MMRegisteredFile *mm_chunk_owner_main_registration(const MMChunkOwnerStorage *);
     /* Apply archive options to the current main file and load a pending free map
      * if the options enable writes. */
     int mm_chunk_owner_set_options(MMChunkOwnerStorage *, MMU32 flags, MMU32 mask);
@@ -143,26 +139,10 @@ extern "C"
     MMChunkOwnerRead *mm_chunk_archive_reader(MMChunkArchive *);
     int mm_chunk_archive_close(MMChunkArchive *);
 
-    typedef struct MMChunkOwnerSavePaths
-    {
-        void *context;
-        int (*matches)(void *, void *file, void *path);
-        /* New reference in the directory of path, or of current when path is NULL. */
-        void *(*create_temp)(void *, void *current, void *path);
-        int (*rename)(void *, void *file, void *path);
-        int (*swap_names)(void *, void *new_file, void *old_file);
-    } MMChunkOwnerSavePaths;
     /* An omitted path or a match for the current main file keeps the current name.
-     * Relocation uses the supplied path operations. A direct save without a
-     * path needs no path services. Path and services are borrowed for the call. */
-    int mm_chunk_owner_save(MMChunkOwnerStorage *, const MMChunkOwnerSavePaths *,
-                            void *path, MMU32 creator, int system);
-    struct MMFileOpsHost;
-    /* Bind save publication to the file registry. The archive's registration
-     * provider maps each backing token to its record. Scratch is an initialized
-     * name separate from the destination and file names. */
-    int mm_chunk_owner_save_registered(MMChunkOwnerStorage *, const struct MMFileOpsHost *,
-                                       void *path, void *scratch, MMU32 creator, int system);
+     * Relocation uses the provider's named operations and caller's scratch name.
+     * A direct save without a path needs neither. */
+    int mm_chunk_owner_save(MMChunkOwnerStorage *, void *path, void *scratch, MMU32 creator, int system);
     /* Destination owns a fresh writable file and empty table of the same width.
      * A failed copy may leave partial output for its owner to discard. The source
      * is unchanged. Optional directory_failed reports failure after the payload
@@ -170,8 +150,7 @@ extern "C"
     int mm_chunk_owner_save_copy(MMChunkOwnerStorage *source, MMChunkOwnerStorage *destination,
                                  MMU32 creator, int system, int *directory_failed);
 
-    /* Error state belongs to the registered backing files. Reset only lowers
-     * levels. A missing or unregistered backing file contributes no error. */
+    /* Return the highest backing file error. Reset only lowers levels. */
     MMI32 mm_chunk_owner_error(const MMChunkOwnerStorage *);
     void mm_chunk_owner_reset_error(const MMChunkOwnerStorage *, MMI32 level);
 #ifdef __cplusplus

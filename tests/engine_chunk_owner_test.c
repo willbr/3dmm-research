@@ -31,7 +31,6 @@ typedef struct Host
     char log[128];
     int used;
 } Host;
-static MMRegisteredFile *error_file(void *p) { return p; }
 static void event(Host *h, char c)
 {
     CHECK(h->used < 127);
@@ -272,36 +271,55 @@ static void policy_cases(void)
     h.owner.runtime.storage.buffers[0].locks = 0;
     dispose(&h);
 }
+static MMI32 test_file_error(void *context, void *p)
+{
+    (void)context;
+    return *(const MMI32 *)p;
+}
+
+static void lower_test_file_error(void *context, void *p, MMI32 level)
+{
+    MMI32 *error = p;
+    (void)context;
+    if (*error > level)
+        *error = level;
+}
+
 static void error_cases(void)
 {
     MMChunkOwner owner = {0};
     MMChunkOwnerStorage storage = {0};
-    MMRegisteredFile main = {0}, extra = {0};
-    MMFileOwner main_file = {0}, extra_file = {0};
-    int a, b, level;
+    MMBlockFileServices files = {0};
+    MMI32 main, extra, a, b, level;
     storage.owner = &owner;
-    storage.io.registration = error_file;
-    main.owner = &main_file;
-    extra.owner = &extra_file;
+    storage.block_files = &files;
+    files.error = test_file_error;
+    files.lower_error = lower_test_file_error;
     owner.files.main_file = &main;
     owner.files.extra_file = &extra;
     for (a = 0; a < 10; ++a)
         for (b = 0; b < 10; ++b)
             for (level = 0; level < 10; ++level)
             {
-                main_file.error = a;
-                extra_file.error = b;
+                main = a;
+                extra = b;
                 CHECK(mm_chunk_owner_error(&storage) == (a > b ? a : b));
                 mm_chunk_owner_reset_error(&storage, level);
-                CHECK(main_file.error == (a > level ? level : a) && extra_file.error == (b > level ? level : b));
+                CHECK(main == (a > level ? level : a) && extra == (b > level ? level : b));
             }
     owner.files.extra_file = NULL;
-    main_file.error = 4;
+    main = 4;
     CHECK(mm_chunk_owner_error(&storage) == 4);
     mm_chunk_owner_reset_error(&storage, 3);
-    CHECK(main_file.error == 3);
+    CHECK(main == 3);
     owner.files.main_file = NULL;
     CHECK(mm_chunk_owner_error(&storage) == MM_FILE_ERROR_NONE);
+    owner.files.main_file = &main;
+    files.error = NULL;
+    files.lower_error = NULL;
+    CHECK(mm_chunk_owner_error(&storage) == MM_FILE_ERROR_NONE);
+    mm_chunk_owner_reset_error(&storage, MM_FILE_ERROR_NONE);
+    CHECK(main == 3);
 }
 
 typedef struct TestFile
@@ -319,7 +337,7 @@ typedef struct StorageHost
     TestFile main, extra, staging[3];
     const MMChunkOwner *saving;
     int create_fails, copy_fails, block_read_fails, check_cached_writes, last_issue, creates, copies;
-    int saved, swapped, rename_fails;
+    int saved, swapped, rename_fails, match_fails;
     int trace[3];
 } StorageHost;
 
@@ -449,14 +467,14 @@ static int file_set_flags(void *context, void *file, MMU32 flags, MMU32 mask)
 static MMBlockFileServices storage_blocks(StorageHost *host)
 {
     MMBlockFileServices blocks = {NULL, retain_block, release_block, create_extra, read_block, write_block,
-                                  file_size, resize_file, file_get_flags, file_set_flags};
+                                  file_size, resize_file, file_get_flags, file_set_flags, NULL, NULL, NULL};
     blocks.context = host;
     return blocks;
 }
 
 static MMChunkOwnerFileIO storage_io(StorageHost *host)
 {
-    MMChunkOwnerFileIO io = {NULL, storage_trace, storage_issue, NULL, NULL};
+    MMChunkOwnerFileIO io = {NULL, storage_trace, storage_issue, NULL};
     io.context = host;
     return io;
 }
@@ -604,16 +622,18 @@ static void bind_archive(MMChunkOwnerStorage *storage, MMChunkOwner *owner, cons
     mm_chunk_owner_bind_storage(storage, owner, NULL, 32, io, blocks);
 }
 
-static int save_path_matches(void *p, void *file, void *path)
+static int save_path_matches(void *p, void *file, void *path, int *matches)
 {
-    (void)p;
-    return file == path;
+    const StorageHost *host = p;
+    *matches = file == path;
+    return !host->match_fails;
 }
 
-static void *create_save_temp(void *p, void *current, void *path)
+static void *create_save_temp(void *p, void *current, void *path, void *scratch)
 {
     StorageHost *host = p;
     TestFile *file;
+    CHECK(scratch != NULL);
     CHECK(host->saving->files.main_file == current);
     CHECK(path == (host->saved < 2 ? &host->main : NULL));
     CHECK(host->saved < 3);
@@ -631,9 +651,10 @@ static int rename_save(void *p, void *file, void *path)
     return !host->rename_fails;
 }
 
-static int swap_save(void *p, void *file, void *old)
+static int swap_save(void *p, void *file, void *old, void *scratch)
 {
     StorageHost *host = p;
+    CHECK(scratch != NULL);
     CHECK(host->saving->files.main_file == file && !host->saving->files.extra_file);
     CHECK(old == &host->staging[1] && file == &host->staging[2]);
     CHECK(!memcmp(((TestFile *)file)->bytes, "CHN2", 4));
@@ -651,7 +672,7 @@ static void persistence_cases(int expanded)
     MMChunkOwnerStorage storage, source, target;
     MMChunkOwnerFileIO io;
     MMBlockFileServices blocks, target_blocks;
-    MMChunkOwnerSavePaths save_paths = {NULL, save_path_matches, create_save_temp, rename_save, swap_save};
+    static const MMBlockFileNames save_names = {save_path_matches, create_save_temp, rename_save, swap_save};
     MMChunkLocation location;
     MMChunkEdit edit;
     MMChunkNames names;
@@ -661,13 +682,14 @@ static void persistence_cases(int expanded)
     MMChunkHeader header;
     MMReadStream stream;
     MMU32 saved_length, i;
-    int failure, directory_failed, status;
+    int failure, directory_failed, status, scratch;
     const MMU32 save_creator = 0x53415645UL, copy_creator = 0x434f5059UL;
     const int system = 0x0303;
 
     memset(&host, 0, sizeof(host));
     io = storage_io(&host);
     blocks = storage_blocks(&host);
+    blocks.names = &save_names;
     target_blocks = blocks;
     target_blocks.read = NULL;
     bind_archive(&storage, &owner, &io, &blocks, &host.main, expanded, 1);
@@ -686,7 +708,7 @@ static void persistence_cases(int expanded)
     CHECK(mm_chunk_owner_save(&storage, NULL, NULL, save_creator, system) == MM_CHUNK_BAD_FILE);
     owner.files.invalid_main = 0;
     CHECK(mm_chunk_owner_save(&storage, NULL, NULL, save_creator, system) == MM_CHUNK_OK);
-    CHECK(mm_chunk_owner_save(&storage, &save_paths, &host.main, save_creator, system) == MM_CHUNK_OK);
+    CHECK(mm_chunk_owner_save(&storage, &host.main, NULL, save_creator, system) == MM_CHUNK_OK);
     CHECK(owner.files.main_file == &host.main && !host.saved);
     stream = file_stream(&host.main);
     CHECK(mm_chunk_read_header(&stream, &header) == MM_CHUNK_OK &&
@@ -759,26 +781,30 @@ static void persistence_cases(int expanded)
     }
 
     host.saving = &loaded;
-    save_paths.context = &host;
+    host.match_fails = 1;
+    CHECK(mm_chunk_owner_save(&source, &host.main, &scratch, save_creator, system) == MM_CHUNK_BAD_FILE);
+    CHECK(loaded.files.main_file == &reopened && loaded.files.extra_file == &host.extra && !host.saved);
+    host.match_fails = 0;
+    CHECK(mm_chunk_owner_save(&source, &host.main, NULL, save_creator, system) == MM_CHUNK_BAD_FILE && !host.saved);
     reopened.flags_fail = 1;
-    CHECK(mm_chunk_owner_save(&source, &save_paths, &host.main, save_creator, system) == MM_CHUNK_IO);
+    CHECK(mm_chunk_owner_save(&source, &host.main, &scratch, save_creator, system) == MM_CHUNK_IO);
     CHECK(loaded.files.main_file == &reopened && loaded.files.extra_file == &host.extra && !host.saved);
     CHECK(!reopened.releases && !host.extra.releases);
     reopened.flags_fail = 0;
     host.rename_fails = 1;
-    CHECK(mm_chunk_owner_save(&source, &save_paths, &host.main, save_creator, system) == MM_CHUNK_IO);
+    CHECK(mm_chunk_owner_save(&source, &host.main, &scratch, save_creator, system) == MM_CHUNK_IO);
     CHECK(loaded.files.main_file == &reopened && loaded.files.main_end == 128 && !loaded.files.main_map);
     CHECK(loaded.files.extra_file == host.staging && loaded.files.extra_end == 138);
     CHECK(host.staging[0].flags == (MM_FILE_WRITE | MM_FILE_TEMP));
     CHECK(!reopened.releases && host.extra.releases == 1 && edit.runtime(edit.context, 1, 0) == 29);
     CHECK(edit.entry(edit.context, 2, &row) && row.number == 3 && !row.offset && !(row.flags & 1));
     host.rename_fails = 0;
-    CHECK(mm_chunk_owner_save(&source, &save_paths, &host.main, save_creator, system) == MM_CHUNK_OK);
+    CHECK(mm_chunk_owner_save(&source, &host.main, &scratch, save_creator, system) == MM_CHUNK_OK);
     CHECK(loaded.files.main_file == host.staging + 1 && loaded.files.main_end == 138 && !loaded.files.extra_file);
     CHECK(host.staging[1].flags == MM_FILE_WRITE);
     CHECK(reopened.releases == 1 && host.staging[0].releases == 1 && edit.runtime(edit.context, 1, 0) == 29);
     CHECK(!memcmp(host.staging[1].bytes + 128, "onelastout", 10));
-    CHECK(mm_chunk_owner_save(&source, &save_paths, loaded.files.main_file, save_creator, system) == MM_CHUNK_OK);
+    CHECK(mm_chunk_owner_save(&source, loaded.files.main_file, &scratch, save_creator, system) == MM_CHUNK_OK);
     CHECK(host.swapped == 1 && loaded.files.main_file == host.staging + 2 && loaded.files.main_end == 138);
     CHECK(host.staging[1].flags == (MM_FILE_WRITE | MM_FILE_TEMP) && host.staging[2].flags == MM_FILE_WRITE);
     CHECK(host.staging[1].releases == 1 && !memcmp(host.staging[2].bytes + 128, "onelastout", 10));

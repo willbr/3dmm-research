@@ -125,6 +125,14 @@ static void RegisteredFileIO()
     Check(mm_block_file_copy(&from, &to, KauaiCopyAllocator()) == MM_DATA_OK);
     Check(mm_block_file_size(files, source, &length) && length == 5 &&
           mm_read_exact(&input, 0, bytes, sizeof(bytes)) && !std::memcmp(bytes, "ABCD", 4));
+    destination->SetEl(MM_FILE_ERROR_READ);
+    Check(mm_block_file_error(files, destination) == MM_FILE_ERROR_READ);
+    mm_block_file_lower_error(files, destination, MM_FILE_ERROR_SEEK);
+    Check(destination->ElError() == MM_FILE_ERROR_READ);
+    mm_block_file_lower_error(files, destination, MM_FILE_ERROR_WRITE);
+    Check(destination->ElError() == MM_FILE_ERROR_WRITE);
+    mm_block_file_lower_error(files, destination, MM_FILE_ERROR_NONE);
+    Check(destination->ElError() == MM_FILE_ERROR_NONE);
     destination->Release();
     source->Release();
 }

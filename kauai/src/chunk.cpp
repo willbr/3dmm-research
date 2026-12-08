@@ -249,7 +249,6 @@ MMChunkOwnerFileIO ChunkOwnerFileIO()
         else
             Bug("invalid chunk deletion reference");
     };
-    io.registration = FileObject::CoreFileRegistration;
     io.copy_allocator = KauaiCopyAllocator();
     return io;
 }
@@ -802,8 +801,7 @@ bool ChunkyFile::FSave(ChunkTagOrType ctgCreator, Filename *pfni)
 bool KauaiSaveChunkOwner(MMChunkOwnerStorage *storage, ChunkTagOrType creator, Filename *pfni)
 {
     Filename scratch;
-    const auto files = FileObject::CoreFileOps();
-    const bool ok = mm_chunk_owner_save_registered(storage, &files, pfni, &scratch, creator, koskCur) == MM_CHUNK_OK;
+    const bool ok = mm_chunk_owner_save(storage, pfni, &scratch, creator, koskCur) == MM_CHUNK_OK;
     if (!ok)
         KauaiReportChunkSaveFailure(!pfni && storage->owner->files.invalid_main);
     return ok;

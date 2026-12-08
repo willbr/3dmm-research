@@ -1,6 +1,7 @@
 /* Block ownership policy converted from Kauai file.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/block_owner.h"
+#include "mm/file_owner.h"
 #include <string.h>
 #define OK MM_DATA_OK
 #define BAD MM_DATA_ARGUMENT
@@ -30,6 +31,17 @@ int mm_block_file_get_flags(const MMBlockFileServices *files, void *file, MMU32 
 int mm_block_file_set_flags(const MMBlockFileServices *files, void *file, MMU32 flags, MMU32 mask)
 {
     return files && files->set_flags && file && files->set_flags(files->context, file, flags, mask);
+}
+
+MMI32 mm_block_file_error(const MMBlockFileServices *files, void *file)
+{
+    return files && files->error && file ? files->error(files->context, file) : MM_FILE_ERROR_NONE;
+}
+
+void mm_block_file_lower_error(const MMBlockFileServices *files, void *file, MMI32 level)
+{
+    if (files && files->lower_error && file)
+        files->lower_error(files->context, file, level);
 }
 
 static int file_view_valid(const MMBlockFileView *view)

@@ -1,7 +1,7 @@
 /* Container ownership converted from Kauai chunk.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "chunk_owner_file.h"
-#include "mm/file_ops.h"
+#include "mm/file_owner.h"
 #include <stdlib.h>
 #include <string.h>
 int mm_chunk_owner_init(MMChunkOwner *o, const MMStorageAllocator *allocator, int expanded)
@@ -70,11 +70,6 @@ static void read_option_free_map(void *context)
     mm_chunk_owner_read_free_map(((ChunkFileOptions *)context)->storage);
 }
 
-static MMRegisteredFile *registered_file(const MMChunkOwnerFileIO *io, void *file)
-{
-    return file && io->registration ? io->registration(file) : NULL;
-}
-
 MMReadStream mm_chunk_owner_file_stream(const MMChunkOwnerStorage *storage, void *file, MMBlockFileView *view)
 {
     const MMBlockFileServices *blocks = storage->block_files;
@@ -105,11 +100,6 @@ int mm_chunk_owner_file_copy(const MMChunkOwnerStorage *source, void *input, MMU
     to.extent.offset = destination_offset;
     to.extent.length = bytes;
     return mm_block_file_copy(&from, &to, source->io.copy_allocator) == MM_DATA_OK;
-}
-
-MMRegisteredFile *mm_chunk_owner_main_registration(const MMChunkOwnerStorage *storage)
-{
-    return registered_file(&storage->io, storage->owner->files.main_file);
 }
 
 int mm_chunk_owner_set_options(MMChunkOwnerStorage *storage, MMU32 flags, MMU32 mask)
@@ -736,8 +726,8 @@ int mm_chunk_archive_close(MMChunkArchive *archive)
 typedef struct OwnerSave
 {
     MMChunkOwnerStorage *storage;
-    const MMChunkOwnerSavePaths *paths;
-    void *path;
+    const MMBlockFileServices *files;
+    void *path, *scratch;
     int system;
 } OwnerSave;
 
@@ -764,12 +754,13 @@ static MMChunkSaveIndex save_index(MMChunkTable *table)
 static void *save_temp(void *p)
 {
     const OwnerSave *save = p;
-    return save->paths->create_temp(save->paths->context, save->storage->owner->files.main_file, save->path);
+    return save->files->names->create_near(save->files->context, save->storage->owner->files.main_file,
+                                          save->path, save->scratch);
 }
 
 static int save_resize(void *p, void *file, MMU32 bytes)
 {
-    return mm_block_file_resize(((const OwnerSave *)p)->storage->block_files, file, bytes);
+    return mm_block_file_resize(((const OwnerSave *)p)->files, file, bytes);
 }
 
 static int save_copy(void *p, void *source, MMU32 from, void *destination, MMU32 to, MMU32 bytes)
@@ -780,7 +771,7 @@ static int save_copy(void *p, void *source, MMU32 from, void *destination, MMU32
 
 static void save_release(void *p, void *file)
 {
-    const MMBlockFileServices *blocks = ((const OwnerSave *)p)->storage->block_files;
+    const MMBlockFileServices *blocks = ((const OwnerSave *)p)->files;
     blocks->release(blocks->context, file);
 }
 
@@ -792,7 +783,7 @@ static void save_release_map(void *p, void *map)
 
 static int save_is_temp(void *p, void *file, int *temporary)
 {
-    const MMBlockFileServices *blocks = ((const OwnerSave *)p)->storage->block_files;
+    const MMBlockFileServices *blocks = ((const OwnerSave *)p)->files;
     MMU32 flags;
     if (!mm_block_file_get_flags(blocks, file, &flags))
         return 0;
@@ -802,7 +793,7 @@ static int save_is_temp(void *p, void *file, int *temporary)
 
 static void save_set_temp(void *p, void *file, int temporary)
 {
-    const MMBlockFileServices *blocks = ((const OwnerSave *)p)->storage->block_files;
+    const MMBlockFileServices *blocks = ((const OwnerSave *)p)->files;
     mm_block_file_set_flags(blocks, file, temporary ? MM_FILE_TEMP : 0, MM_FILE_TEMP);
 }
 
@@ -828,13 +819,13 @@ static int save_directory(void *p, const MMChunkSaveState *state, MMU32 creator)
 static int save_rename(void *p, void *file)
 {
     const OwnerSave *save = p;
-    return save->paths->rename(save->paths->context, file, save->path);
+    return save->files->names->replace(save->files->context, file, save->path);
 }
 
 static int save_swap(void *p, void *file, void *old)
 {
     const OwnerSave *save = p;
-    return save->paths->swap_names(save->paths->context, file, old);
+    return save->files->names->swap(save->files->context, file, old, save->scratch);
 }
 
 static void save_publish(void *p, const MMChunkSaveState *state)
@@ -842,8 +833,7 @@ static void save_publish(void *p, const MMChunkSaveState *state)
     mm_chunk_owner_publish_save(((const OwnerSave *)p)->storage->owner, state);
 }
 
-int mm_chunk_owner_save(MMChunkOwnerStorage *storage, const MMChunkOwnerSavePaths *paths,
-                        void *path, MMU32 creator, int system)
+int mm_chunk_owner_save(MMChunkOwnerStorage *storage, void *path, void *scratch, MMU32 creator, int system)
 {
     MMChunkSaveState state = mm_chunk_owner_save_state(storage->owner);
     MMChunkTable *table = owner_table(storage);
@@ -858,71 +848,28 @@ int mm_chunk_owner_save(MMChunkOwnerStorage *storage, const MMChunkOwnerSavePath
         return MM_CHUNK_BAD_FILE;
     if (path && !state.invalid_main)
     {
-        if (!paths || !paths->matches)
+        int matches;
+        if (!blocks->names || !blocks->names->matches ||
+            !blocks->names->matches(blocks->context, state.main_file, path, &matches))
             return MM_CHUNK_BAD_FILE;
-        if (paths->matches(paths->context, state.main_file, path))
+        if (matches)
             path = NULL;
     }
     if ((path || state.add_to_extra || state.extra_file) &&
-        (!paths || !paths->create_temp || (path ? !paths->rename : !paths->swap_names) || !blocks->release ||
+        (!scratch || !blocks->names || !blocks->names->create_near ||
+         (path ? !blocks->names->replace : !blocks->names->swap) || !blocks->release ||
          !blocks->read || !blocks->resize || !blocks->set_flags))
         return MM_CHUNK_BAD_FILE;
     save.storage = storage;
-    save.paths = paths;
+    save.files = blocks;
     save.path = path;
+    save.scratch = scratch;
     save.system = system;
     index = save_index(table);
     services.context = &save;
     status = mm_chunk_save(&state, &index, &services, creator, path != NULL);
     save_publish(&save, &state);
     return status;
-}
-
-typedef struct RegisteredSave
-{
-    const MMFileOpsHost *files;
-    MMRegisteredFile *(*registration)(void *);
-    void *scratch;
-} RegisteredSave;
-
-static int registered_matches(void *p, void *file, void *path)
-{
-    const RegisteredSave *save = p;
-    return mm_file_ops_matches(save->files, save->registration(file), path);
-}
-
-static void *registered_temp(void *p, void *current, void *path)
-{
-    const RegisteredSave *save = p;
-    MMRegisteredFile *file = mm_file_ops_temp(save->files, path ? path : save->registration(current)->name,
-                                             save->scratch);
-    return file ? file->object : NULL;
-}
-
-static int registered_rename(void *p, void *file, void *path)
-{
-    const RegisteredSave *save = p;
-    return mm_file_ops_rename_replacing(save->files, save->registration(file), path);
-}
-
-static int registered_swap(void *p, void *file, void *old)
-{
-    const RegisteredSave *save = p;
-    return mm_file_ops_swap(save->files, save->registration(file), save->registration(old), save->scratch);
-}
-
-int mm_chunk_owner_save_registered(MMChunkOwnerStorage *storage, const MMFileOpsHost *files,
-                                   void *path, void *scratch, MMU32 creator, int system)
-{
-    RegisteredSave save;
-    MMChunkOwnerSavePaths paths = {NULL, registered_matches, registered_temp, registered_rename, registered_swap};
-    if (!files || !storage->io.registration || !scratch)
-        return MM_CHUNK_BAD_FILE;
-    save.files = files;
-    save.registration = storage->io.registration;
-    save.scratch = scratch;
-    paths.context = &save;
-    return mm_chunk_owner_save(storage, &paths, path, creator, system);
 }
 
 typedef struct OwnerCopy
@@ -1008,17 +955,14 @@ int mm_chunk_owner_save_copy(MMChunkOwnerStorage *source, MMChunkOwnerStorage *d
 
 MMI32 mm_chunk_owner_error(const MMChunkOwnerStorage *storage)
 {
-    const MMRegisteredFile *main = mm_chunk_owner_main_registration(storage);
-    const MMRegisteredFile *extra = registered_file(&storage->io, storage->owner->files.extra_file);
-    const MMI32 level = main ? main->owner->error : MM_FILE_ERROR_NONE;
-    return extra && extra->owner->error > level ? extra->owner->error : level;
+    const MMChunkReopenState *files = &storage->owner->files;
+    const MMI32 main = mm_block_file_error(storage->block_files, files->main_file);
+    const MMI32 extra = mm_block_file_error(storage->block_files, files->extra_file);
+    return main > extra ? main : extra;
 }
 void mm_chunk_owner_reset_error(const MMChunkOwnerStorage *storage, MMI32 level)
 {
-    const MMRegisteredFile *main = mm_chunk_owner_main_registration(storage);
-    const MMRegisteredFile *extra = registered_file(&storage->io, storage->owner->files.extra_file);
-    if (main && main->owner->error > level)
-        main->owner->error = level;
-    if (extra && extra->owner->error > level)
-        extra->owner->error = level;
+    const MMChunkReopenState *files = &storage->owner->files;
+    mm_block_file_lower_error(storage->block_files, files->main_file, level);
+    mm_block_file_lower_error(storage->block_files, files->extra_file, level);
 }

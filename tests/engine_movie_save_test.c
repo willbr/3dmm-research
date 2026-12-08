@@ -85,6 +85,8 @@ struct Test
     MMMovieSaveServices s;
     MMFileOpsHost file_ops;
     MMFileRegistry file_registry;
+    MMRegisteredBlockFiles archive_binding;
+    MMBlockFileServices archive_files;
     MMTagServices tag_services;
     MMMovieState data;
     MMMovieScenes scenes;
@@ -240,26 +242,14 @@ static void *create_resources(void *p, void *path)
     ++t->archiveRefs;
     return t;
 }
-static int get_archive_flags(void *context, void *p, MMU32 *flags)
-{
-    const Saved *file = p;
-    (void)context;
-    *flags = file->owner.flags;
-    return 1;
-}
-static int set_archive_flags(void *context, void *p, MMU32 flags, MMU32 mask)
-{
-    Saved *file = p;
-    (void)context;
-    return mm_registered_file_set_flags(&file->file, flags, mask);
-}
 static int is_temp(const void *p)
 {
     return (((const Saved *)p)->owner.flags & MM_FILE_TEMP) != 0;
 }
 static void set_temp(void *p, int value)
 {
-    if (!set_archive_flags(NULL, p, value ? MM_FILE_TEMP : 0, MM_FILE_TEMP))
+    Saved *file = p;
+    if (!mm_registered_file_set_flags(&file->file, value ? MM_FILE_TEMP : 0, MM_FILE_TEMP))
         abort();
 }
 static int write_archive(void *context, void *p, MMU32 offset, const void *bytes, size_t count)
@@ -398,15 +388,9 @@ static void destroy_saved(void *p, void *file)
     Saved *saved = file;
     mm_file_registry_detach(&t->file_registry, &saved->file);
 }
-static void release_saved(void *context, void *file)
-{
-    Saved *saved = file;
-    (void)context;
-    mm_file_ops_release(&saved->test->file_ops, &saved->file);
-}
 static MMRegisteredFile *archive_registration(void *file)
 {
-    return &((Saved *)file)->file;
+    return file ? &((Saved *)file)->file : NULL;
 }
 static void *container_name(void *p)
 {
@@ -1129,8 +1113,6 @@ static void free_storage(void *p, void *data, MMU32 bytes)
 static void init(Test *t)
 {
     static MMChunkTable *empty_index;
-    static const MMBlockFileServices archive_files = {NULL, NULL, release_saved, NULL, read_archive, write_archive,
-                                                      NULL, resize_archive, get_archive_flags, set_archive_flags};
     MMRegisteredFile *main;
     MMMovieSaveServices *s;
     memset(t, 0, sizeof(*t));
@@ -1139,8 +1121,6 @@ static void init(Test *t)
     t->archiveOwner.files.index = empty_index;
     t->archiveOwner.files.main_end = MM_CHUNK_PREFIX_BYTES;
     t->archiveStorage.owner = &t->archiveOwner;
-    t->archiveStorage.block_files = &archive_files;
-    t->archiveStorage.io.registration = archive_registration;
     mm_movie_save_init(&t->state);
     if (!mm_movie_title_init(&t->data.title, 1) || !mm_movie_title_set(&t->data.title, "Movie", 5))
         abort();
@@ -1183,6 +1163,13 @@ static void init(Test *t)
     t->file_ops.name_status = name_status;
     t->file_ops.construct = construct_saved;
     t->file_ops.destroy = destroy_saved;
+    t->archive_binding.ops = &t->file_ops;
+    t->archive_binding.registration = archive_registration;
+    t->archive_files = mm_registered_block_files(&t->archive_binding);
+    t->archive_files.read = read_archive;
+    t->archive_files.write = write_archive;
+    t->archive_files.resize = resize_archive;
+    t->archiveStorage.block_files = &t->archive_files;
     s = &t->s;
     s->context = t;
     s->data = &t->data;

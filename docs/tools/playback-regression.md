@@ -41122,3 +41122,39 @@ captures, and eight SDL frame, presentation and sound event sequences
 matched the preceding build. All 144 retail verdicts matched, including
 45 differences and 40 inconclusive comparisons. Evidence is in
 `tmp/c89-archive-file-flags`.
+
+## C89 archive error and name operations (8 December 2026)
+
+The archive queries and lowers both backing-file error levels through
+its file provider. The registered provider uses the file lock and
+keeps the legacy error level when the requested reset is higher.
+The same binding matches the destination name, creates the staged
+file, and publishes it through the existing registry transaction.
+Tests cover same-name saves without staging, unavailable name
+lookups, and recovery after a failed replacement.
+
+All 53 focused x64 checks, 41 x86 checks, 31 C89 syntax checks and
+21 standalone x86 tests passed. The five changed C sources compiled
+in strict C89 mode for Windows x86, Windows x64 and Linux x64. Studio
+and Marcus rebuilt, and Marcus was relaunched.
+
+The native round trip matched the saved movie and all 18 runtime
+fingerprints and released its private workspaces. Marcus reproduced the
+caption and clipboard saves, the two ordinary VMMs and eight sound-edit
+movies. Sampled storyboard and sound-edit VMM frames matched. Three
+Studio sound-browser movies matched byte for byte, and nine viewport
+captures and six sampled Studio VMM frames matched.
+
+Studio reproduced the standard and read-only Save and Save As outputs,
+the recovered locked-file save, and six VMMs byte for byte. After a
+malformed VMM was rejected, the previous mounts, actor state and viewport
+were restored. Retail reopened the two standard saves and the recovered
+save with matching actor state in suite `20261208T174044Z-148f112d`.
+
+Suite `20261208T173819Z-0f523afd` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per
+player, eight Marcus frame and presentation sequences, two audible PCM
+captures, and eight SDL frame, presentation and sound event sequences
+matched the preceding build. All 144 retail verdicts matched, including
+45 differences and 40 inconclusive comparisons. Evidence is in
+`tmp/c89-archive-file-names`.

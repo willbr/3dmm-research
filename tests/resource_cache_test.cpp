@@ -489,8 +489,10 @@ static int NamedWorkingCacheCase()
     auto created = mm_private_archive_open_named_cache(services, &path, true, 128);
     CHECK(created && created->budget == 128);
     const auto reader = mm_resource_cache_reader(created);
-    const auto file = mm_chunk_owner_main_registration(reader->storage);
-    CHECK(file && (file->owner->flags & MM_FILE_TEMP));
+    const auto *blocks = reader->storage->block_files;
+    auto *file = reader->storage->owner->files.main_file;
+    MMU32 flags;
+    CHECK(mm_block_file_get_flags(blocks, file, &flags) && (flags & MM_FILE_TEMP));
     CHECK(!mm_private_archive_open_named_cache(&failed, &path, false, 256));
     CHECK(probe.attempts == 2 && probe.sawFile && mm_resource_cache_reader(created) == reader);
     auto alias = mm_private_archive_open_named_cache(services, &path, false, 256);
@@ -502,7 +504,7 @@ static int NamedWorkingCacheCase()
     MMU32 number;
     CHECK(editor.add(editor.context, type, 0, &number, nullptr));
     CHECK(editor.put(editor.context, type, number, "data", 4) && mm_private_archive_save(archive, type));
-    CHECK(mm_registered_file_set_flags(file, 0, MM_FILE_TEMP));
+    CHECK(mm_block_file_set_flags(blocks, file, 0, MM_FILE_TEMP));
     mm_resource_cache_release(created);
     CHECK(mm_resource_cache_contains(alias, type, number, 0));
     mm_resource_cache_release(alias);

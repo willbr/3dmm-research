@@ -260,12 +260,86 @@ static int set_block_file_flags(void *context, void *file, MMU32 flags, MMU32 ma
     const MMRegisteredFile *registered = binding->registration(file);
     return registered && mm_registered_file_set_flags(registered, flags, mask);
 }
+static MMI32 block_file_error(void *context, void *file)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    const MMRegisteredFile *registered = binding->registration(file);
+    MMFileOwnerHost host;
+    MMI32 level;
+    if (!registered)
+        return MM_FILE_ERROR_NONE;
+    host = file_host(registered);
+    enter_file(&host);
+    level = registered->owner->error;
+    leave_file(&host);
+    return level;
+}
+
+static void lower_block_file_error(void *context, void *file, MMI32 level)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    const MMRegisteredFile *registered = binding->registration(file);
+    MMFileOwnerHost host;
+    if (!registered)
+        return;
+    host = file_host(registered);
+    enter_file(&host);
+    if (registered->owner->error > level)
+        registered->owner->error = level;
+    leave_file(&host);
+}
+
+static int block_file_matches(void *context, void *file, void *path, int *matches)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    const MMRegisteredFile *registered = binding->registration(file);
+    if (!registered)
+        return 0;
+    *matches = mm_file_ops_matches(binding->ops, registered, path);
+    return 1;
+}
+
+static void *create_block_file_near(void *context, void *current, void *path, void *scratch)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    MMRegisteredFile *file;
+    if (!path)
+    {
+        const MMRegisteredFile *registered = binding->registration(current);
+        if (!registered)
+            return NULL;
+        path = registered->name;
+    }
+    file = mm_file_ops_temp(binding->ops, path, scratch);
+    return file ? file->object : NULL;
+}
+
+static int replace_block_file(void *context, void *file, void *path)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    MMRegisteredFile *registered = binding->registration(file);
+    return registered && mm_file_ops_rename_replacing(binding->ops, registered, path);
+}
+
+static int swap_block_files(void *context, void *fresh, void *old, void *scratch)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    MMRegisteredFile *a = binding->registration(fresh);
+    MMRegisteredFile *b = binding->registration(old);
+    return a && b && mm_file_ops_swap(binding->ops, a, b, scratch);
+}
+
 MMBlockFileServices mm_registered_block_files(MMRegisteredBlockFiles *binding)
 {
+    static const MMBlockFileNames names = {block_file_matches, create_block_file_near,
+                                          replace_block_file, swap_block_files};
     MMBlockFileServices services = {NULL, retain_block_file, release_block_file, create_block_file,
                                     read_block_file, write_block_file, size_block_file, resize_block_file,
-                                    get_block_file_flags, set_block_file_flags};
+                                    get_block_file_flags, set_block_file_flags,
+                                    block_file_error, lower_block_file_error, &names};
     services.context = binding;
+    if (!binding->create_temp)
+        services.create_temp = NULL;
     return services;
 }
 

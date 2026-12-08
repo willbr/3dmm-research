@@ -4591,9 +4591,14 @@ flags. Reload requires a confirmed read-only backing file. Relocating
 saves check the previous file's temporary flag before allocating a
 replacement, while direct saves continue to write the directory in place.
 
-Next, move archive error queries and reset onto the file provider and
-replace registration lookup in the archive's named save and rename path
-with a typed file binding.
+Archive error queries and resets now use the file provider for both
+backing files. The registered provider also owns named-save matching,
+temporary creation, replacement and swap. The archive uses one binding
+for the transaction and all its files, including the replacement.
+
+Next, route named archive lookup, open and creation through the file
+provider for both the Studio working cache and the legacy chunky-file
+constructor.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
