@@ -144,6 +144,21 @@ extern "C"
     int mm_text_document_notify_edit(int raw, MMI32 at, MMI32 inserted, MMI32 deleted, MMU32 flags,
                                      const MMTextDocumentViewServices *);
 
+    typedef struct MMTextDocumentSelectionServices
+    {
+        int (*active)(void *, void **view);
+        int (*matches)(void *, void *view);
+        int (*hide)(void *, void *view);
+        int (*set)(void *, void *view, MMI32 anchor, MMI32 focus, MMI32 damage_mode);
+        int (*show)(void *, void *view);
+    } MMTextDocumentSelectionServices;
+    /* A zero from active or matches skips the operation. A negative result
+     * stops dispatch. Otherwise return the selected view effect's result. */
+    int mm_text_document_hide_selection(const MMTextDocumentSelectionServices *, void *context);
+    int mm_text_document_set_selection(const MMTextDocumentSelectionServices *, void *context, MMI32 anchor,
+                                       MMI32 focus, MMI32 damage_mode);
+    int mm_text_document_show_selection(const MMTextDocumentSelectionServices *, void *context);
+
     /* Services are synchronous, return 1/0 or -1/-2 for native allocation/foreign
      * exceptions, and never throw across C. Getters/release/publication never throw.
      * Owned outputs remain valid if returned on failure. Base initialization keeps

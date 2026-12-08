@@ -817,7 +817,7 @@ typedef struct EditView
 
 typedef struct EditNotice
 {
-    EditView views[4], *list[4];
+    EditView views[4], *list[4], *active;
     MMI32 count, width, characters;
     MMU32 background;
     int dirty, used, fail_at, fail_status, change_list;
@@ -1067,6 +1067,84 @@ static void width_edits(void)
     }
 }
 
+static int notice_active(void *context, void **view)
+{
+    EditNotice *probe = context;
+    int status = notice_step(probe, 'a');
+    if (status <= 0)
+        return status;
+    *view = probe->active;
+    return *view ? 1 : 0;
+}
+
+static int notice_selection_hide(void *context, void *view)
+{
+    EditNotice *probe = context;
+    CHECK(view == probe->active);
+    return notice_step(probe, 'h');
+}
+
+static int notice_selection_set(void *context, void *view, MMI32 anchor, MMI32 focus, MMI32 damage_mode)
+{
+    EditNotice *probe = context;
+    CHECK(view == probe->active && anchor == 900 && focus == 13 && damage_mode == -5);
+    return notice_step(probe, 's');
+}
+
+static int notice_selection_show(void *context, void *view)
+{
+    EditNotice *probe = context;
+    CHECK(view == probe->active);
+    return notice_step(probe, 'v');
+}
+
+static int set_test_selection(const MMTextDocumentSelectionServices *services, void *context)
+{
+    return mm_text_document_set_selection(services, context, 900, 13, -5);
+}
+
+static void active_selection(void)
+{
+    static const MMTextDocumentSelectionServices services = {
+        notice_active, notice_matches, notice_selection_hide, notice_selection_set, notice_selection_show
+    };
+    static const struct
+    {
+        int (*apply)(const MMTextDocumentSelectionServices *, void *);
+        const char *trace;
+    } cases[] = {
+        {mm_text_document_hide_selection, "amh"},
+        {set_test_selection, "ams"},
+        {mm_text_document_show_selection, "amv"}
+    };
+    EditNotice probe;
+    unsigned i;
+    int step;
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+    {
+        setup_notice(&probe);
+        CHECK(cases[i].apply(&services, &probe) == 0 && !strcmp(probe.trace, "a"));
+
+        setup_notice(&probe);
+        probe.active = &probe.views[1];
+        CHECK(cases[i].apply(&services, &probe) == 0 && !strcmp(probe.trace, "am"));
+
+        setup_notice(&probe);
+        probe.active = &probe.views[2];
+        CHECK(cases[i].apply(&services, &probe) == 1 && !strcmp(probe.trace, cases[i].trace));
+
+        for (step = 1; step <= 3; ++step)
+        {
+            setup_notice(&probe);
+            probe.active = &probe.views[2];
+            probe.fail_at = step;
+            probe.fail_status = step == 2 ? -2 : -1;
+            CHECK(cases[i].apply(&services, &probe) == probe.fail_status);
+            CHECK(probe.used == step && !strncmp(probe.trace, cases[i].trace, step));
+        }
+    }
+}
+
 int main(void)
 {
     saves();
@@ -1078,6 +1156,7 @@ int main(void)
     edit_notifications();
     background_edits();
     width_edits();
+    active_selection();
     puts("Text documents: file transactions, BOM/sentinel rules, partial owners, translated views, factories and "
          "exhaustive failures passed.");
     return 0;

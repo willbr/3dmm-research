@@ -246,16 +246,47 @@ bool TextDocumentBase::FFind(achar *prgch, long cch, long cpMin, long *pcpMin, l
     return result > 0;
 }
 
+static const MMTextDocumentSelectionServices kTextDocumentSelectionServices{
+    [](void *context, void **view) {
+        auto &host = *static_cast<TextViewEditHost *>(context);
+        return host.Guard([&] {
+            *view = host.document->PddgActive();
+            return *view ? 1 : 0;
+        });
+    },
+    TextViewEditHost::Matches,
+    [](void *context, void *view) {
+        auto &host = *static_cast<TextViewEditHost *>(context);
+        return host.Guard([&] {
+            static_cast<PTextDocumentGraphicsObject>(static_cast<PDocumentDisplayGraphicsObject>(view))->HideSel();
+            return 1;
+        });
+    },
+    [](void *context, void *view, MMI32 anchor, MMI32 focus, MMI32 damageMode) {
+        auto &host = *static_cast<TextViewEditHost *>(context);
+        return host.Guard([&] {
+            auto display = static_cast<PDocumentDisplayGraphicsObject>(view);
+            static_cast<PTextDocumentGraphicsObject>(display)->SetSel(anchor, focus, damageMode);
+            return 1;
+        });
+    },
+    [](void *context, void *view) {
+        auto &host = *static_cast<TextViewEditHost *>(context);
+        return host.Guard([&] {
+            static_cast<PTextDocumentGraphicsObject>(static_cast<PDocumentDisplayGraphicsObject>(view))->ShowSel();
+            return 1;
+        });
+    }};
+
 /***************************************************************************
     Turn the selection of this TextDocumentBase's active DocumentDisplayGraphicsObject off.
 ***************************************************************************/
 void TextDocumentBase::HideSel(void)
 {
     AssertThis(0);
-    PDocumentDisplayGraphicsObject pddg;
-
-    if (pvNil != (pddg = PddgActive()) && pddg->FIs(kclsTextDocumentGraphicsObject))
-        ((PTextDocumentGraphicsObject)pddg)->HideSel();
+    TextViewEditHost host(this, kclsTextDocumentGraphicsObject);
+    mm_text_document_hide_selection(&kTextDocumentSelectionServices, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -264,23 +295,21 @@ void TextDocumentBase::HideSel(void)
 void TextDocumentBase::SetSel(long cpAnchor, long cpOther, long gin)
 {
     AssertThis(0);
-    PDocumentDisplayGraphicsObject pddg;
-
-    if (pvNil != (pddg = PddgActive()) && pddg->FIs(kclsTextDocumentGraphicsObject))
-        ((PTextDocumentGraphicsObject)pddg)->SetSel(cpAnchor, cpOther, gin);
+    TextViewEditHost host(this, kclsTextDocumentGraphicsObject);
+    mm_text_document_set_selection(&kTextDocumentSelectionServices, &host, cpAnchor, cpOther, gin);
+    host.Rethrow();
 }
 
 /***************************************************************************
-    Make sure the selection of this TextDocumentBase's acttive DocumentDisplayGraphicsObject is visible (at least
+    Make sure the selection of this TextDocumentBase's active DocumentDisplayGraphicsObject is visible (at least
     the _cpOther end of it).
 ***************************************************************************/
 void TextDocumentBase::ShowSel(void)
 {
     AssertThis(0);
-    PDocumentDisplayGraphicsObject pddg;
-
-    if (pvNil != (pddg = PddgActive()) && pddg->FIs(kclsTextDocumentGraphicsObject))
-        ((PTextDocumentGraphicsObject)pddg)->ShowSel();
+    TextViewEditHost host(this, kclsTextDocumentGraphicsObject);
+    mm_text_document_show_selection(&kTextDocumentSelectionServices, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************

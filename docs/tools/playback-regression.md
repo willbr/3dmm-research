@@ -39064,3 +39064,41 @@ movies. Both matched retail on the nine filled-caption frames and the
 cross-scene Paste movie. In the first-frame Cut movie, SDL Studio retained
 nine frame differences from retail and Marcus retained four. The focused
 suites were `20261208T061646Z-8cea8b7d` and `20261208T061740Z-9fbe81a2`.
+
+## C89 active text selection dispatch (8 December 2026)
+
+Document-level Hide, Set, and Show now use one C89 lookup and type check
+for the active text view. A document with no active view or a different
+view type receives no selection effect. The native view applies the
+requested operation, including the original range direction and damage mode.
+
+The C fixture covered all three effects, both kinds of skipped dispatch,
+and errors at lookup, type check, and effect. The SDL clipboard test
+exercised the document calls with two views of the same rich-text
+document. Set and Hide affected the active view, and Show scrolled to
+the selection endpoint. Seven SDL Studio workflows reproduced their
+recorded states and saved `.3MM` files byte for byte.
+
+The SDL clipboard test passed on x86 and x64. The 26 focused x64 checks,
+both sets of 15 x86 checks, and 30 C89 syntax checks passed. The C
+implementation and fixture compiled in strict C89 mode for Windows x86,
+Windows x64, and Linux x64. Marcus rebuilt and relaunched. Local evidence
+is in `tmp/c89-text-selection`.
+
+The x64 movie save/load check passed and eight native state traces
+matched the preceding build byte for byte. Six VMM samples reproduced
+their authored scene ranges and first-frame images.
+
+Suite `20261208T062136Z-b0277946` completed all 48 runs. Compared with
+`20261208T061020Z-c3b44c22`, SDL Studio and Marcus reproduced all 251 seek
+images per host. Marcus reproduced eight frame and presentation sequences
+and both audible PCM captures after trimming edge silence. All 144 retail
+verdicts matched, retaining 45 different and 40 inconclusive component
+comparisons.
+
+Both hosts reproduced all 48 authored seek images across the four saved
+movies. Both matched retail on the nine filled-caption frames and the
+12 oversized-caption frames. Both retained 13 frame differences in the
+cross-scene Paste movie. In the first-frame Cut movie, SDL Studio retained
+nine frame differences from retail and Marcus retained four. The focused
+suites were `20261208T062742Z-da2f78cb` and `20261208T062839Z-a881471b`.

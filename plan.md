@@ -4293,8 +4293,12 @@ services. A changed width is stored before the document is marked dirty,
 the active selection is hidden, and the current text span is invalidated
 for reflow. The view supplies the validated width and native effects.
 
-Next, move active text selection dispatch to the shared C89 document
-services. The native view supplies selection drawing and scroll effects.
+The shared C89 document services now dispatch Hide, Set, and Show to the
+active text view. If the document has no active view or the active view
+is a different type, it skips the effect.
+
+Next, move the rich-text selection update, typing-style cache
+invalidation, and ruler refresh into one C89 operation.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

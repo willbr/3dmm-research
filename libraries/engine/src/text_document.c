@@ -60,6 +60,34 @@ int mm_text_document_notify_edit(int raw, MMI32 at, MMI32 inserted, MMI32 delete
     }
 }
 
+static int active_text_view(const MMTextDocumentSelectionServices *s, void *context, void **view)
+{
+    int status = s->active(context, view);
+    return status > 0 ? s->matches(context, *view) : status;
+}
+
+int mm_text_document_hide_selection(const MMTextDocumentSelectionServices *s, void *context)
+{
+    void *view;
+    int status = active_text_view(s, context, &view);
+    return status > 0 ? s->hide(context, view) : status;
+}
+
+int mm_text_document_set_selection(const MMTextDocumentSelectionServices *s, void *context, MMI32 anchor,
+                                   MMI32 focus, MMI32 damage_mode)
+{
+    void *view;
+    int status = active_text_view(s, context, &view);
+    return status > 0 ? s->set(context, view, anchor, focus, damage_mode) : status;
+}
+
+int mm_text_document_show_selection(const MMTextDocumentSelectionServices *s, void *context)
+{
+    void *view;
+    int status = active_text_view(s, context, &view);
+    return status > 0 ? s->show(context, view) : status;
+}
+
 static void drop(int slot, const MMTextDocumentObjects *o)
 {
     void *p = o->get(o->context, slot);

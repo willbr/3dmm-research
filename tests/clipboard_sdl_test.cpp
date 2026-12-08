@@ -609,8 +609,8 @@ int main()
 
     auto end = target->CpMac() - 1;
     CHECK(richView->LastLineMatches(11, end));
-    richView->SetSel(end, 0);
-    richView->ShowSel();
+    target->SetSel(end, 0);
+    target->ShowSel();
     CHECK(richView->Vertical() == 0 && richView->CaretIsVisible(0));
     CHECK(!richView->CaretIsVisible(end));
     richView->SetSel(0, 0);
@@ -795,11 +795,17 @@ int main()
     auto richSibling = NewObj ScrollableRichView(target, &richSiblingBlock);
     CHECK(richSibling && richSibling->Init());
     CHECK(target->PddgActive() == richView && richView->Selection().visible);
+    const auto firstSelection = richView->Selection();
     richSibling->Activate(true);
     CHECK(target->PddgActive() == richSibling && !richView->FActive() && !richView->Selection().visible);
+    target->SetSel(2, 1, kginMark);
+    CHECK(richSibling->Selection().anchor == 2 && richSibling->Selection().focus == 1);
+    CHECK(richView->Selection().anchor == firstSelection.anchor && richView->Selection().focus == firstSelection.focus);
     CHECK(SelectPointer(richSibling, cidMouseDown, richSibling->PointerAt(5), fcustMouse, 2));
     CHECK(SelectPointer(richSibling, cidTrackMouse, richSibling->PointerAt(7), 0));
     CHECK(!vpcex->PgobTracking() && richSibling->Selection().visible);
+    target->HideSel();
+    CHECK(!richSibling->Selection().visible);
     richView->Activate(true);
     CHECK(target->PddgActive() == richView && !richSibling->FActive() && !richSibling->Selection().visible);
     richSibling->Activate(false);
