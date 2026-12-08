@@ -1129,6 +1129,40 @@ static void free_lines(void *v, void *p, MMU32 bytes)
     free(p);
 }
 
+typedef struct ByteFontProbe
+{
+    MMI32 width, height;
+    int calls, status;
+} ByteFontProbe;
+
+static int byte_font_measure_space(void *context, MMI32 id, MMU32 style, MMI32 size, MMI32 *width, MMI32 *height)
+{
+    ByteFontProbe *probe = context;
+    CHECK(id == 5 && style == 0x80000001UL && size == 13);
+    ++probe->calls;
+    *width = probe->width;
+    *height = probe->height;
+    return probe->status;
+}
+
+static void byte_font_initialization(void)
+{
+    MMByteTextFont font = {1, 0, 2, 3, 4};
+    ByteFontProbe probe = {6, 15, 0, -2};
+    CHECK(mm_byte_text_font_init(&font, 5, 0x80000001UL, 13, byte_font_measure_space, &probe) == -2);
+    CHECK(probe.calls == 1 && font.id == 1 && !font.style && font.size == 2 && font.line_height == 3 && font.tab_width == 4);
+
+    probe.status = 1;
+    CHECK(mm_byte_text_font_init(&font, 5, 0x80000001UL, 13, byte_font_measure_space, &probe) == 1);
+    CHECK(probe.calls == 2 && font.id == 5 && font.style == 0x80000001UL && font.size == 13);
+    CHECK(font.line_height == 15 && font.tab_width == 24 && mm_byte_text_horizontal_max(&font) == 2400);
+
+    probe.width = 0;
+    probe.height = 16;
+    CHECK(mm_byte_text_font_init(&font, 5, 0x80000001UL, 13, byte_font_measure_space, &probe) == 1);
+    CHECK(probe.calls == 3 && font.line_height == 16 && !font.tab_width && !mm_byte_text_horizontal_max(&font));
+}
+
 typedef struct ByteViewProbe
 {
     MMByteTextView *view;
@@ -1414,6 +1448,7 @@ int main(void)
     byte_draw();
     byte_cache_windows();
     byte_index_failure();
+    byte_font_initialization();
     byte_view_lifecycle();
     byte_refresh_failure();
     puts("Text access checks passed");

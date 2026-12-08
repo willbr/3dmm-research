@@ -284,6 +284,26 @@ int mm_byte_text_reformat(MMByteTextView *v, MMPieceTable *pieces, MMI32 first, 
     return reformat(v, pieces, first, visible, NULL);
 }
 
+int mm_byte_text_font_init(MMByteTextFont *font, MMI32 id, MMU32 style, MMI32 size, MMByteTextMeasureSpace measure,
+                           void *context)
+{
+    MMI32 width, height;
+    int status = measure(context, id, style, size, &width, &height);
+    if (status <= 0)
+        return status;
+    font->id = id;
+    font->style = style;
+    font->size = size;
+    font->line_height = height;
+    font->tab_width = mm_signed_word((MMU32)width * 4);
+    return 1;
+}
+
+MMI32 mm_byte_text_horizontal_max(const MMByteTextFont *font)
+{
+    return mm_signed_word((MMU32)font->tab_width * 100);
+}
+
 static int format_byte_view(MMByteTextView *view, MMPieceTable *pieces, MMI32 first, MMI32 visible,
                              const MMByteTextViewServices *host, void *context)
 {

@@ -175,19 +175,22 @@ TextDocumentByteStreamDisplay::TextDocumentByteStreamDisplay(PDocumentBase pdocb
     AssertIn(dypFont, 1, kswMax);
 
     _pbsf = pbsf;
-    _onn = onn;
-    _grfont = grfont;
-    _dypFont = dypFont;
-
-    // get the _dypLine and _dxpTab values
-    RC rc;
-    achar ch = kchSpace;
-    GraphicsEnvironment gnv(this);
-
-    gnv.SetFont(_onn, _grfont, _dypFont);
-    gnv.GetRcFromRgch(&rc, &ch, 1, 0, 0);
-    _dypLine = rc.Dyp();
-    _dxpTab = LwMul(rc.Dxp(), 4);
+    TextSelectionGraphicsHost host(this);
+    const auto measureSpace = [](void *context, MMI32 id, MMU32 style, MMI32 size, MMI32 *width, MMI32 *height) {
+        auto &h = *static_cast<TextSelectionGraphicsHost *>(context);
+        return h.Guard([&] {
+            GraphicsEnvironment graphics(h.view);
+            RC bounds;
+            achar space = kchSpace;
+            graphics.SetFont(id, style, size);
+            graphics.GetRcFromRgch(&bounds, &space, 1);
+            *width = bounds.Dxp();
+            *height = bounds.Dyp();
+            return 1;
+        });
+    };
+    mm_byte_text_font_init(&_font, onn, grfont, dypFont, measureSpace, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -282,7 +285,8 @@ void TextDocumentByteStreamDisplay::_NewRc(void)
 
     GetRc(&rc, cooLocal);
     ViewHost host(this);
-    mm_byte_text_view_resize(&_byteText, _pbsf->CorePieces(), &_viewport, rc.Dyp(), _dypLine, &ViewHost::services, &host);
+    mm_byte_text_view_resize(&_byteText, _pbsf->CorePieces(), &_viewport, rc.Dyp(), _font.line_height,
+                             &ViewHost::services, &host);
     host.Rethrow();
 }
 
@@ -304,7 +308,7 @@ struct TextDocumentByteStreamDisplay::TextMetrics
     {
         auto view = static_cast<TextDocumentByteStreamDisplay *>(host.view);
         return {&host, static_cast<MMI32>(kdxpIndentTxdd - view->_scrollPosition.horizontal),
-                static_cast<MMI32>(view->_dxpTab), sizeof(achar), SetFont, MeasureRun};
+                view->_font.tab_width, sizeof(achar), SetFont, MeasureRun};
     }
 
     static int SetFont(void *context)
@@ -317,8 +321,8 @@ struct TextDocumentByteStreamDisplay::TextMetrics
                 return status;
         }
         return host.Guard([&] {
-            auto view = static_cast<TextDocumentByteStreamDisplay *>(host.view);
-            host.graphics->SetFont(view->_onn, view->_grfont, view->_dypFont);
+            const auto &font = static_cast<TextDocumentByteStreamDisplay *>(host.view)->_font;
+            host.graphics->SetFont(font.id, font.style, font.size);
             return 1;
         });
     }
@@ -380,7 +384,7 @@ void TextDocumentByteStreamDisplay::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     const MMPixelRect view{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
     const MMPixelRect clip{prcClip->xpLeft, prcClip->ypTop, prcClip->xpRight, prcClip->ypBottom};
     achar text[kcchMaxLine];
-    mm_byte_text_draw(&_byteText, _pbsf->CorePieces(), &view, &clip, _dypLine, text, &metrics, &paint,
+    mm_byte_text_draw(&_byteText, _pbsf->CorePieces(), &view, &clip, _font.line_height, text, &metrics, &paint,
                       _selection.visible);
     host.Rethrow();
 }
@@ -408,7 +412,7 @@ long TextDocumentByteStreamDisplay::_ScvMax(bool fVert)
     if (fVert)
         return mm_byte_text_scroll_max(&_byteText, _pbsf->CorePieces(), _viewport.visible);
 
-    return LwMul(_dxpTab, 100);
+    return mm_byte_text_horizontal_max(&_font);
 }
 
 struct TextDocumentByteStreamDisplay::ScrollHost : DocumentStorageHost
@@ -432,7 +436,7 @@ struct TextDocumentByteStreamDisplay::ScrollHost : DocumentStorageHost
         return host.Guard([&] {
             auto view = host.view;
             *layout = {view->_pbsf->CorePieces(), view->_viewport.visible, view->_viewport.whole,
-                       static_cast<MMI32>(view->_dypLine)};
+                       view->_font.line_height};
             return 1;
         });
     }
@@ -600,7 +604,8 @@ void TextDocumentByteStreamDisplay::_PaintSelection(PGraphicsEnvironment pgnv, l
     TextSelectionGraphicsHost host(this, pgnv);
     MMTextSelectionRects rects;
     const auto result = mm_text_selection_byte_rects(&_byteText, ich1, ich2, drawCaret,
-                                                     kdxpIndentTxdd - _scrollPosition.horizontal, _viewport.visible, _dypLine,
+                                                     kdxpIndentTxdd - _scrollPosition.horizontal, _viewport.visible,
+                                                     _font.line_height,
                                                      &services, &host, &rects);
     host.Rethrow();
     if (result > 0)
@@ -686,7 +691,7 @@ long TextDocumentByteStreamDisplay::_IchFromPoint(long xp, long yp)
     const auto metrics = TextMetrics::Services(host);
     achar text[kcchMaxLine];
     MMI32 result = 0;
-    mm_byte_text_hit_point(&_byteText, _pbsf->CorePieces(), xp, yp, _dypLine, text, &metrics, &result);
+    mm_byte_text_hit_point(&_byteText, _pbsf->CorePieces(), xp, yp, _font.line_height, text, &metrics, &result);
     host.Rethrow();
     return result;
 }
@@ -866,7 +871,7 @@ void TextDocumentByteStreamDisplay::_InvalIch(long ich, long cchIns, long cchDel
     GetRc(&bounds, cooLocal);
     const MMPixelRect view{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
     MMTextRedraw redraw;
-    mm_byte_text_edit_redraw(&change, &view, _viewport.visible, _dypLine, _fActive, &redraw);
+    mm_byte_text_edit_redraw(&change, &view, _viewport.visible, _font.line_height, _fActive, &redraw);
     TextSelectionGraphicsHost::ApplyRedraw(this, redraw, _caretColumn);
 }
 

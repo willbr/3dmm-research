@@ -4327,8 +4327,13 @@ Text views now share C89 activation and selection idle dispatch.
 Deactivation updates the parent before hiding the selection. An idle
 command from the same view leaves its selection and blink timer alone.
 
-Next, move byte-text view font initialization and default tab sizing
-into C89.
+The byte-text view stores its font in a C89 record. It uses the measured
+space height for rows and four space widths for a tab. The horizontal
+scroll range remains 100 tabs. Native graphics still measures the space
+and draws the text.
+
+Next, move indexed byte-text prefix measurement for selection painting
+into C89 and remove the native row-reading wrappers.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

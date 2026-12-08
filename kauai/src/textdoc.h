@@ -81,12 +81,7 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     MMTextSelection _selection{};
     MMTextCaretColumn _caretColumn{};
 
-    // the font
-    long _onn;
-    ulong _grfont;
-    long _dypFont;
-    long _dypLine;
-    long _dxpTab;
+    MMByteTextFont _font{};
 
     TextDocumentByteStreamDisplay(PDocumentBase pdocb, PGraphicsObjectBlock pgcb, PFileByteStream pbsf, long onn, ulong grfont, long dypFont);
     ~TextDocumentByteStreamDisplay(void);

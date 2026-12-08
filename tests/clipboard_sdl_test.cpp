@@ -314,7 +314,7 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
     long PageLines() const { return LwMax(1, _viewport.whole - 1); }
     long VisibleRows() const { return _viewport.visible; }
     long WholeRows() const { return _viewport.whole; }
-    long LineHeight() const { return _dypLine; }
+    long LineHeight() const { return _font.line_height; }
     long Delta() const { return _delta; }
     int PixelScrolls() const { return _pixelScrolls; }
     int ScrollRequests() const { return _scrollRequests; }
@@ -322,7 +322,7 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
     PT PointerAt(long byte)
     {
         return {static_cast<LegacyLong>(_XpFromIch(byte)),
-                static_cast<LegacyLong>(_LnFromIch(byte) * _dypLine + _dypLine / 2)};
+                static_cast<LegacyLong>(_LnFromIch(byte) * LineHeight() + LineHeight() / 2)};
     }
     bool CaretIsVisible(long byte)
     {
@@ -335,11 +335,11 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
     {
         RC bounds;
         GetRc(&bounds, cooLocal);
-        if (_LnFromIch(first) != 0 || _LnFromIch(last) < _viewport.visible || bounds.Dyp() <= _dypLine)
+        if (_LnFromIch(first) != 0 || _LnFromIch(last) < _viewport.visible || bounds.Dyp() <= LineHeight())
             return false;
         GraphicsEnvironment graphics(this);
-        RC leading(_XpFromLnIch(&graphics, 0, first), bounds.ypTop, bounds.xpRight, _dypLine);
-        RC body(kdxpIndentTxdd - _scrollPosition.horizontal, _dypLine, bounds.xpRight, bounds.ypBottom);
+        RC leading(_XpFromLnIch(&graphics, 0, first), bounds.ypTop, bounds.xpRight, LineHeight());
+        RC body(kdxpIndentTxdd - _scrollPosition.horizontal, LineHeight(), bounds.xpRight, bounds.ypBottom);
         if (!leading.FIntersect(&bounds) || !body.FIntersect(&bounds))
             return false;
         return PaintPixels(Pgpt(), [&] { _InvertIchRange(&graphics, last, first, true); }, [&] {
@@ -352,10 +352,10 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
         GraphicsEnvironment graphics(this);
         const auto left = _XpFromLnIch(&graphics, 0, first);
         const auto right = _XpFromLnIch(&graphics, 0, first + 1);
-        const auto y = _dypLine / 2;
+        const auto y = LineHeight() / 2;
         return right - left >= 3 && _IchFromPoint(left, y) == first &&
                _IchFromPoint(right - 1, y) == first + 1 && _IchFromPoint(right + 100, y) == first + 1 &&
-               _IchFromPoint(left, y + _dypLine) == first + 3;
+               _IchFromPoint(left, y + LineHeight()) == first + 3;
     }
     bool TabDrawingPixelsMatch()
     {
@@ -363,34 +363,39 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
         GetRc(&view, cooLocal);
         RC clip(0, 3, view.xpRight - 4, view.ypBottom - 3);
         GraphicsEnvironment actual(this), expected(this);
-        expected.SetFont(_onn, _grfont, _dypFont);
-        achar a = 'A', b = 'B', c = 'C';
+        expected.SetFont(vpappb->OnnDefFixed(), fontNil, vpappb->DypTextDef());
+        achar space = kchSpace, a = 'A', b = 'B', c = 'C';
         RC glyph;
+        expected.GetRcFromRgch(&glyph, &space, 1);
+        const auto lineHeight = glyph.Dyp();
+        const auto tabWidth = 4 * glyph.Dxp();
+        if (lineHeight != LineHeight() || tabWidth <= 0 || tabWidth != _font.tab_width || _ScvMax(false) != 100 * tabWidth)
+            return false;
         expected.GetRcFromRgch(&glyph, &a, 1);
         const auto origin = kdxpIndentTxdd - _scrollPosition.horizontal;
         const auto afterA = origin + glyph.Dxp();
-        const auto tab = origin + (glyph.Dxp() / _dxpTab + 1) * _dxpTab;
+        const auto tab = origin + (glyph.Dxp() / tabWidth + 1) * tabWidth;
         expected.GetRcFromRgch(&glyph, &b, 1);
         const auto afterB = tab + glyph.Dxp();
         expected.GetRcFromRgch(&glyph, &c, 1);
         const auto afterC = origin + glyph.Dxp();
         if (_byteText.lines.count != 2 || _selection.visible || FirstByte() != 0 || origin <= 0 ||
-            afterB >= clip.xpRight || _dypLine * 2 >= clip.ypBottom)
+            afterB >= clip.xpRight || lineHeight * 2 >= clip.ypBottom)
             return false;
         return PaintPixels(Pgpt(), [&] { Draw(&actual, &clip); }, [&] {
             const auto fill = [&](long left, long top, long right, long bottom) {
                 RC rect(left, top, right, bottom);
                 expected.FillRc(&rect, kacrWhite);
             };
-            fill(0, 0, origin, _dypLine);
+            fill(0, 0, origin, lineHeight);
             expected.DrawRgch(&a, 1, origin, 0, kacrBlack, kacrWhite);
-            fill(afterA, 0, tab, _dypLine);
+            fill(afterA, 0, tab, lineHeight);
             expected.DrawRgch(&b, 1, tab, 0, kacrBlack, kacrWhite);
-            fill(afterB, 0, clip.xpRight, _dypLine);
-            fill(0, _dypLine, origin, _dypLine * 2);
-            expected.DrawRgch(&c, 1, origin, _dypLine, kacrBlack, kacrWhite);
-            fill(afterC, _dypLine, clip.xpRight, _dypLine * 2);
-            fill(0, _dypLine * 2, clip.xpRight, clip.ypBottom);
+            fill(afterB, 0, clip.xpRight, lineHeight);
+            fill(0, lineHeight, origin, lineHeight * 2);
+            expected.DrawRgch(&c, 1, origin, lineHeight, kacrBlack, kacrWhite);
+            fill(afterC, lineHeight, clip.xpRight, lineHeight * 2);
+            fill(0, lineHeight * 2, clip.xpRight, clip.ypBottom);
         }, 0xff804000U);
     }
 

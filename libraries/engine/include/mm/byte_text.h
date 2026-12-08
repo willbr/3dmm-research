@@ -44,6 +44,19 @@ extern "C"
     int mm_byte_text_reformat_edit(MMByteTextView *, MMPieceTable *, MMI32 visible, MMI32 first, MMI32 inserted,
                                   MMI32 deleted, MMI32 *changed_line, MMI32 *added, MMI32 *removed);
 
+    typedef struct MMByteTextFont
+    {
+        MMI32 id;
+        MMU32 style;
+        MMI32 size, line_height, tab_width;
+    } MMByteTextFont;
+    typedef int (*MMByteTextMeasureSpace)(void *, MMI32 id, MMU32 style, MMI32 size, MMI32 *width, MMI32 *height);
+    /* Measure one space in the requested font. Use its height for each row
+     * and four times its width for a tab. A failed measurement leaves the
+     * font record intact. */
+    int mm_byte_text_font_init(MMByteTextFont *, MMI32 id, MMU32 style, MMI32 size, MMByteTextMeasureSpace, void *);
+    MMI32 mm_byte_text_horizontal_max(const MMByteTextFont *);
+
     typedef struct MMByteTextViewport
     {
         MMI32 visible, whole;
