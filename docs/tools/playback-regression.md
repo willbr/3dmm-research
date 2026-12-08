@@ -39775,3 +39775,34 @@ The focused seek suites `20261208T095611Z-10ceb4cd` and
 movies in retail, SDL Studio and Marcus. SDL Studio and Marcus reproduced
 all four authored seek images before and after. Each host differed from
 retail on one frame per movie. The focused suites also used a 1 GiB floor.
+
+## C89 Marcus frame-range edit staging (8 December 2026)
+
+Marcus now stages the edited scene range, public scene row and replacement
+seek schedule in C89. The headless fixture checked invalid inputs, draft
+allocation failure, and a successful range change with a populated schedule.
+It verified that preparation preserves the live journal, scene rows and
+schedule. The player checks covered add-frame timing, undo and reload.
+
+The 11 focused x64 checks passed after the fixture C89 check was rerun. The
+x86 player, playback, sound edit and C89 checks passed. The changed C files
+compiled in strict C89 mode for Windows x86, Windows x64 and Linux x64, and
+all 30 repository syntax checks passed. Marcus rebuilt and relaunched.
+
+The x64 native range fixture saved the same 619 `.3MM` bytes as the
+preceding build. Eight additional sound-edit saves matched byte for byte.
+The three generated VMM movies reproduced six scene ranges and 12 sampled
+images. Six existing VMM samples matched their scene ranges and first-frame
+images. Local evidence is in `tmp/c89-marcus-range-stage`.
+
+Suite `20261208T100155Z-95bfdc92` completed all 48 runs. It reused the
+retail and SDL Studio captures and ran 16 fresh Marcus captures. Compared
+with `20261208T095309Z-77103328`, the suite reproduced 251 seek images per
+host, eight Marcus frame and presentation sequences, and both Marcus PCM
+captures after trimming edge silence. All 144 retail verdicts stayed the
+same, including 45 different and 40 inconclusive component comparisons.
+
+Focused suites `20261208T100505Z-2dba4332` and `20261208T100516Z-17d98371`
+replayed the saved range extension. Both SDL Studio and Marcus matched
+retail on both authored frames before and after the change. The broad
+and focused suites used a 1 GiB free-space floor.

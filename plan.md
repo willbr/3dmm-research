@@ -4380,9 +4380,14 @@ changes reset timing analysis. It reloads the selected scene's sound sheet
 when that scene still matches the live asset and a presentation edit or a
 truncated schedule has made its cached entry unavailable.
 
-Next, move Marcus's live frame-range edit preparation into C89. Stage the
-range journal row, corresponding public scene row and replacement seek
-schedule together before publishing the edit.
+Marcus now stages a frame-range change in C89. It copies the range journal
+and public scene rows, updates the selected scene, and builds a replacement
+seek schedule for the same bounds. The range transaction uses that draft to
+prepare the sound sheet before changing the live frame.
+
+Next, move the publication of a successful Marcus frame-range edit into C89.
+Install the staged scene rows, seek schedule and sound sheet together, then
+notify the host to invalidate its previews and publish undo.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

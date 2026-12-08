@@ -141,6 +141,21 @@ struct MMPreviewSession;
 struct MMPreviewFrameActorDiagnostics;
 struct MMPreviewSessionPresentationHost;
 struct MMPreviewAdmission;
+struct MMMovieRangeEdit;
+struct MMMovieSoundSchedule;
+
+typedef struct MarcusSceneRangeDraft
+{
+    MMMovieRangeJournal *ranges;
+    MarcusSceneRows *scenes;
+    struct MMMovieSoundSchedule *schedule;
+} MarcusSceneRangeDraft;
+
+/* Use initialized draft owners distinct from the inputs and a null schedule.
+ * Results use MM_SOUND_REFRAME_*. Only success sets the owned schedule. The
+ * caller disposes or publishes the draft and prepares the sound sheet from it. */
+int marcus_scene_range_stage(const struct MMPreviewSession *, const MMMovieSceneOrder *, const MMMovieRangeJournal *,
+                              const MarcusSceneRows *, const struct MMMovieRangeEdit *, MarcusSceneRangeDraft *);
 
 typedef struct MarcusLiveDocumentInstallStatus
 {

@@ -1,5 +1,6 @@
 #include "live_document.h"
 #include "mm/background_resource.h"
+#include "mm/movie_scene.h"
 #include "mm/movie_source_ids.h"
 #include "mm/native_archive_file.h"
 #include "mm/preview_frame.h"
@@ -262,6 +263,30 @@ int marcus_scene_rows_rebuild(MarcusSceneRows *rows, const MarcusSceneRows *base
         scene->transition = value.transition;
     }
     return 1;
+}
+
+int marcus_scene_range_stage(const MMPreviewSession *session, const MMMovieSceneOrder *order,
+                              const MMMovieRangeJournal *ranges, const MarcusSceneRows *scenes,
+                              const MMMovieRangeEdit *edit, MarcusSceneRangeDraft *draft)
+{
+    const MMI32 selected = session->playback.selected;
+    const MarcusScene *live = (const MarcusScene *)scenes->storage.buffers[0].data;
+    MMMovieSceneRange range;
+    MarcusScene *staged;
+    if (selected < 0 || (size_t)selected >= scenes->count || edit->first > edit->last)
+        return MM_SOUND_REFRAME_MISMATCH;
+
+    range.scene = (MMU32)live[selected].chunk;
+    range.first = edit->first;
+    range.last = edit->last;
+    if (!mm_movie_range_journal_copy(draft->ranges, ranges) || !mm_movie_range_journal_set(draft->ranges, &range) ||
+        !marcus_scene_rows_copy(draft->scenes, scenes))
+        return MM_SOUND_REFRAME_MEMORY;
+
+    staged = (MarcusScene *)draft->scenes->storage.buffers[0].data;
+    staged[selected].first_frame = range.first;
+    staged[selected].last_frame = range.last;
+    return mm_preview_session_stage_seek_schedule(session, order, draft->ranges, &draft->schedule);
 }
 
 int marcus_live_document_mount_boards(const MarcusBoardStore *store, const MarcusLiveDocumentServices *s)

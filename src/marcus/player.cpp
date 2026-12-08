@@ -1048,20 +1048,15 @@ struct RangeEditHost
 
     bool Prepare(const MMMovieRangeEdit &edit)
     {
-        auto next = std::make_shared<MarcusPlayer::FrameRanges>(*movie.frameRanges);
-        const MMMovieSceneRange range{movie.sceneInfo.Number(movie.Selected()), edit.first, edit.last};
-        if (!mm_movie_range_journal_set(next.get(), &range)) throw std::bad_alloc();
-        ranges = std::move(next);
+        auto next = std::make_shared<MarcusPlayer::FrameRanges>();
         history.emplace(movie);
-        scenes = movie.sceneInfo;
-        scenes[movie.Selected()].first_frame = edit.first;
-        scenes[movie.Selected()].last_frame = edit.last;
-        MMMovieSoundSchedule *staged;
-        const int status = mm_preview_session_stage_seek_schedule(&movie.Session(), movie.SceneOrder(),
-                                                                  ranges.get(), &staged);
+        MarcusSceneRangeDraft draft{next.get(), &scenes, nullptr};
+        const int status = marcus_scene_range_stage(&movie.Session(), movie.SceneOrder(), movie.frameRanges.get(),
+                                                     &movie.sceneInfo, &edit, &draft);
         if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
         if (status != MM_SOUND_REFRAME_OK) return false;
-        timeline.reset(staged);
+        ranges = std::move(next);
+        timeline.reset(draft.schedule);
         return ReadSoundSheet(&movie, movie.Selected(), *ranges, timeline.get(), sheet, error);
     }
 

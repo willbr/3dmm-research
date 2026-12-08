@@ -9,6 +9,7 @@
 #include "mm/caption_faces.h"
 #include "mm/caption_scene.h"
 #include "mm/file_font_host.h"
+#include "mm/movie_scene.h"
 #include "mm/preview_session.h"
 #include "caption_catalog.h"
 #include "playback_scene.h"
@@ -352,6 +353,76 @@ failed:
     mm_movie_scene_order_dispose(&original);
     mm_movie_scene_definitions_dispose(&definitions);
     return ok && file == 1;
+}
+
+static int check_scene_range_draft(MarcusPlayer *player)
+{
+    static const MarcusScene live_rows[] = {{"First", 7, 1, 3, 0}, {"Second", 40, 4, 10, 0}};
+    static const MMMovieSceneSlot slots[] = {{{7, 1, 3, 0}, 0}, {{40, 4, 10, 0}, 1}};
+    static const MMMovieTimingScene timing[] = {
+        {{7, 1, 3}, 0, 0, 0, 0, NULL, NULL, NULL}, {{40, 4, 10}, 0, 0, 0, 0, NULL, NULL, NULL}};
+    static const MMMovieSceneRange prior = {40, 4, 10};
+    static const MMMovieRangeEdit edit = {3, 10, 3}, invalid = {11, 10, 11};
+    MMPreviewSession session = {0};
+    const MMPreviewSessionServices services = {0};
+    MMMovieSceneOrder order = {0};
+    MMMovieRangeJournal ranges = {0}, staged_ranges = {0};
+    MarcusSceneRows rows = {0}, staged_rows = {0};
+    MarcusSceneRangeDraft draft = {0};
+    LiveDocumentProbe probe = {0};
+    MMStorageAllocator allocator = {NULL, live_resize, live_dispose};
+    const MMMovieSceneRange *range;
+    const MarcusScene *staged;
+    MMMovieTimingRange scheduled;
+    int ok = 0;
+
+    draft.ranges = &staged_ranges;
+    draft.scenes = &staged_rows;
+    allocator.context = &probe;
+    CHECK(mm_preview_session_init(&session, NULL));
+    CHECK(mm_movie_scene_order_init(&order, NULL) && mm_movie_scene_order_append(&order, slots) &&
+          mm_movie_scene_order_append(&order, slots + 1));
+    CHECK(mm_movie_range_journal_init(&ranges, NULL) && mm_movie_range_journal_set(&ranges, &prior) &&
+          mm_movie_range_journal_init(&staged_ranges, NULL));
+    CHECK(marcus_scene_rows_init(&rows, NULL) && marcus_scene_rows_resize(&rows, 2) &&
+          marcus_scene_rows_init(&staged_rows, &allocator));
+    memcpy(rows.storage.buffers[0].data, live_rows, sizeof(live_rows));
+    session.playback.schedule = mm_movie_sound_schedule_create(.125);
+    CHECK(session.playback.schedule && mm_movie_sound_schedule_append(session.playback.schedule, timing) &&
+          mm_movie_sound_schedule_append(session.playback.schedule, timing + 1));
+
+    CHECK(marcus_scene_range_stage(&session, &order, &ranges, &rows, &edit, &draft) == MM_SOUND_REFRAME_MISMATCH);
+    session.playback.selected = 1;
+    CHECK(marcus_scene_range_stage(&session, &order, &ranges, &rows, &invalid, &draft) == MM_SOUND_REFRAME_MISMATCH);
+    CHECK(!draft.schedule && !staged_rows.count);
+    probe.reject_allocations = 1;
+    CHECK(marcus_scene_range_stage(&session, &order, &ranges, &rows, &edit, &draft) == MM_SOUND_REFRAME_MEMORY);
+    CHECK(!draft.schedule && !staged_rows.count && mm_movie_range_journal_find(&ranges, 40)->first == 4);
+
+    probe.reject_allocations = 0;
+    CHECK(marcus_scene_range_stage(&session, &order, &ranges, &rows, &edit, &draft) == MM_SOUND_REFRAME_OK);
+    range = mm_movie_range_journal_find(&staged_ranges, 40);
+    CHECK(staged_ranges.count == 1 && range && range->first == 3 && range->last == 10);
+    staged = (const MarcusScene *)staged_rows.storage.buffers[0].data;
+    CHECK(staged_rows.count == 2 && !memcmp(staged, live_rows, sizeof(*staged)));
+    CHECK(staged[1].chunk == 40 && staged[1].first_frame == 3 && staged[1].last_frame == 10 &&
+          !strcmp(staged[1].name, "Second"));
+    CHECK(!memcmp(rows.storage.buffers[0].data, live_rows, sizeof(live_rows)) &&
+          mm_movie_range_journal_find(&ranges, 40)->first == 4);
+    CHECK(mm_movie_sound_schedule_size(draft.schedule) == 2 &&
+          mm_movie_sound_schedule_range(draft.schedule, 1, &scheduled) && scheduled.chunk == 40 &&
+          scheduled.first == 3 && scheduled.last == 10);
+    CHECK(mm_movie_sound_schedule_range(session.playback.schedule, 1, &scheduled) && scheduled.first == 4);
+    ok = 1;
+failed:
+    mm_movie_sound_schedule_destroy(draft.schedule);
+    marcus_scene_rows_dispose(&staged_rows);
+    marcus_scene_rows_dispose(&rows);
+    mm_movie_range_journal_dispose(&staged_ranges);
+    mm_movie_range_journal_dispose(&ranges);
+    mm_movie_scene_order_dispose(&order);
+    mm_preview_session_dispose(&session, &services);
+    return ok;
 }
 
 typedef struct SoundSheetProbe
@@ -1173,6 +1244,7 @@ int main(int argc, char **argv)
     pixels = NULL;
     CHECK(player);
     CHECK(check_live_document(player));
+    CHECK(check_scene_range_draft(player));
     CHECK(check_sound_sheet(player));
     CHECK(check_caption_runs(player));
     CHECK(check_caption_rasters(player));
