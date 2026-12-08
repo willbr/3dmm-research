@@ -1367,11 +1367,11 @@ allocator failure hooks and both formats through DataBlock pack/unpack.
 ### Owning file-piece tables
 
 `mm/piece_table.h` and `piece_table.c` own FileByteStream's piece storage
-and file-reference lifecycle over C89 groups. The native `GeneralGroup` object
-is no longer required. Memory bytes and opaque file identities share one table;
-host callbacks retain/release files and supply positional reads/writes, temporary
-files and copies. File callbacks are not allowed to edit/re-enter a table.
-Cross-table copies require the same file ownership domain.
+and file-reference lifecycle over C89 groups. Memory bytes and file registrations
+share one table. The C binding retains registrations and uses the block-file
+provider for positional I/O, temporary files and copying. A legacy file location
+supplies its registration at insertion. File callbacks must avoid re-entering
+the table. Cross-table copies require the same file ownership domain.
 
 C implements split/merge, memory replacement, file-copy versus shared-reference
 insertion, cross-table whole/partial-piece copying and insert-before-delete
@@ -4075,9 +4075,10 @@ rethrowing.
 
 After committing the tree, redirection replaces the live text range through the
 C piece table. The TEXT block remains owned through that operation so the
-destination survives writes to GLMP and AGPA. A successful file-backed redirect
-lets the table retain the file before the block is released. A failed redirect
-preserves the saved tree and the original live text.
+destination survives writes to GLMP and AGPA. The table accepts the saved
+extent through the archive's file provider and retains the registration before
+the block is released. A failed redirect preserves the saved tree and the
+original live text.
 
 Text-box saves reset the child ID to zero before saving. Failed save retains the
 save primitive's own effects. Adoption failure deletes the unlinked rich-text root;

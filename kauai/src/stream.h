@@ -78,12 +78,6 @@ class FileByteStream : public FileByteStream_PAR
 
   protected:
     MMPieceTable _pieces;
-    static void _RetainFile(void *, void *);
-    static void _ReleaseFile(void *, void *);
-    static void *_CreateTemp(void *);
-    static int _ReadFile(void *, const MMFilePiece *, void *);
-    static int _WriteFile(void *, const MMFilePiece *, const void *);
-    static int _CopyFile(void *, const MMFilePiece *, const MMFilePiece *);
 
   public:
     FileByteStream(void);

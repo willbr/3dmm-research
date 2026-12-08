@@ -86,6 +86,7 @@ extern "C"
         int (*load)(void *, int system);
         int (*translate)(void *, MMTextLocation *owned, int system);
         void (*diagnostic)(void *, int kind);
+        const MMBlockFileServices *files;
     } MMTextBaseServices;
     typedef struct MMTextRichInitServices
     {

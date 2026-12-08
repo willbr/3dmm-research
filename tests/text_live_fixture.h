@@ -163,6 +163,40 @@ static PTBOX LiveCaptionInput(PScene scene, PChunkyFile file, const std::vector<
     ReleasePpo(&resources);
     return box;
 }
+static bool TestRegisteredCaptionRedirect(PScene scene)
+{
+    auto source = ChunkyFile::PcflCreateTemp();
+    auto destination = ChunkyFile::PcflCreateTemp();
+    const std::vector<achar> original(4096, 'x');
+    auto caption = source && destination ? LiveCaptionInput(scene, source, original, 0) : nullptr;
+    ChunkIdentification root = {};
+    ChildChunkIdentification child = {};
+    MMBlockFile extent = {};
+    MMFilePiece piece = {};
+    int packed = 0;
+    bool ok = false;
+    if (caption && caption->FSaveToChunk(destination, &root, true) &&
+        destination->FGetKidChidCtg(root.ctg, root.cno, 0, kctgText, &child))
+    {
+        auto reader = destination->ReadOwner();
+        auto pieces = caption->Pbsf()->CorePieces();
+        ok = reader->payloads.locate(reader, kctgText, child.cki.cno, &extent, &packed) && !packed &&
+             mm_piece_table_get(pieces, 0, &piece, nullptr) == MM_DATA_OK && piece.file &&
+             piece.file == extent.file && piece.offset == extent.offset + 2 &&
+             piece.length == original.size() * sizeof(achar) && extent.length == piece.length + 2 &&
+             !FileObject::ExistingAdapter(static_cast<MMRegisteredFile *>(piece.file));
+    }
+    ReleasePpo(&destination);
+    ReleasePpo(&source);
+    if (ok)
+    {
+        std::vector<achar> fetched(original.size());
+        caption->Pbsf()->FetchRgb(0, piece.length, fetched.data());
+        ok = fetched == original;
+    }
+    ReleasePpo(&caption);
+    return ok;
+}
 static bool TestLiveCaptionSaving(PScene scene, PChunkyFile file)
 {
     LiveTextTrace trace;
@@ -238,7 +272,7 @@ static bool TestLiveCaptionSaving(PScene scene, PChunkyFile file)
             return false;
         }
     }
-    return trace.Finish();
+    return trace.Finish() && TestRegisteredCaptionRedirect(scene);
 }
 #pragma pop_macro("size")
 #endif

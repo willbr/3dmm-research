@@ -67,11 +67,10 @@ int mm_rich_text_save(const MMRichTextState *state, MMTextLiveOutput *out, int b
     }
     if (redirect)
     {
-        location.file = s->piece_file ? s->piece_file(text.files, text.file) : text.file;
+        location.file = text.file;
         location.offset = text.view.start;
         location.length = text.view.length;
-        if (location.file)
-            mm_piece_table_replace_file(s->text, 0, bytes, &location, 0);
+        mm_piece_table_replace_file_from(s->text, 0, bytes, &location, 0, text.files);
     }
     mm_owned_block_clear(&text);
     return 1;
@@ -95,7 +94,6 @@ int mm_rich_text_save_archive(const MMRichTextLiveSource *source, MMTextLiveOutp
     services.archive = archive;
     services.context = source->context;
     services.error = source->error;
-    services.piece_file = source->piece_file;
     return mm_rich_text_save(&source->state, out, !*(const unsigned char *)&one, redirect, &services);
 }
 

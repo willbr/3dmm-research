@@ -133,7 +133,7 @@ int mm_text_base_load(int encoding, const MMTextBaseServices *s)
         piece.file = location.file;
         piece.offset = location.offset;
         piece.length = (MMU32)location.bytes;
-        r = mm_piece_table_replace_file(pieces, 0, pieces->length, &piece, 0) == MM_DATA_OK;
+        r = mm_piece_table_replace_file_from(pieces, 0, pieces->length, &piece, 0, s->files) == MM_DATA_OK;
     }
     if (location.file)
         o->release(o->context, MM_TEXT_OWNER_FILE, location.file);
@@ -152,8 +152,8 @@ static int load_raw(const MMTextBaseServices *s)
         return 1;
     piece.offset = 0;
     piece.length = (MMU32)bytes;
-    return mm_piece_table_replace_file(s->pieces(o->get(o->context, MM_TEXT_OWNER_STREAM)), 0, 0, &piece, 0) ==
-           MM_DATA_OK;
+    return mm_piece_table_replace_file_from(s->pieces(o->get(o->context, MM_TEXT_OWNER_STREAM)), 0, 0, &piece, 0,
+                                            s->files) == MM_DATA_OK;
 }
 int mm_text_base_init(int profile, const MMTextDocumentConfig *c, void *name, void *stream, int encoding,
                       const MMTextBaseServices *s)
@@ -311,7 +311,7 @@ static int save_stream(const MMTextDocumentConfig *c, void *temporary, int adopt
     piece.length = block.view.length;
     mm_owned_block_clear(&block);
     if (ok && adopt)
-        mm_piece_table_replace_file(pieces, 0, piece.length, &piece, 0);
+        mm_piece_table_replace_file_from(pieces, 0, piece.length, &piece, 0, s->files);
     return ok;
 }
 int mm_text_document_save(int profile, const MMTextDocumentConfig *c, void *name, void *fallback, int adopt,

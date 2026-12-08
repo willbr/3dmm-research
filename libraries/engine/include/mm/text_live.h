@@ -20,7 +20,6 @@ extern "C"
         const struct MMArchiveWriter *archive;
         void *context;
         void (*error)(void *);
-        void *(*piece_file)(const struct MMBlockFileServices *, void *file);
     } MMRichTextLiveServices;
     /* Borrowed valid live descriptor/stream/groups. Unlike a stored write, a live
      * save publishes RTXT before header validation and retains the created number
@@ -41,7 +40,6 @@ extern "C"
         int swapped_unicode_encoding;
         void (*error)(void *);
         void *context;
-        void *(*piece_file)(const struct MMBlockFileServices *, void *file);
     } MMRichTextLiveSource;
     /* The state, pieces and collections are borrowed for the synchronous save. */
     int mm_rich_text_save_archive(const MMRichTextLiveSource *, MMTextLiveOutput *, int redirect,

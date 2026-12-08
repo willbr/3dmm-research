@@ -4700,8 +4700,16 @@ while retaining the new extent before dropping the old one. The legacy
 file-location API creates a FileObject adapter when needed. Cache lookup
 and diagnostics can use the registration directly.
 
-Next, move file-backed byte-stream pieces to registered file tokens and
-convert legacy file locations at the stream boundary.
+File-backed byte-stream pieces now store registered file tokens. The C piece
+table retains and releases registrations, reads and writes extents, and creates
+temporary files for copied pieces and compaction. Legacy file locations convert
+at the stream boundary. Plain and rich text translate their input with the
+existing services, then insert the resulting registration. Live rich-text
+saves redirect the piece table to the saved extent through its file provider.
+
+Next, move the stored rich-text location and its translation onto the registered
+file provider. The legacy rich-text reader still materializes a FileObject for
+the archive's text extent before document loading can translate it.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

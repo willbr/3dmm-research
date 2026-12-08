@@ -1,6 +1,7 @@
 /* Piece-table policy converted from Kauai stream.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/piece_table.h"
+#include "mm/file_ops.h"
 #include <string.h>
 #define OK MM_DATA_OK
 #define BAD MM_DATA_ARGUMENT
@@ -24,6 +25,63 @@ int mm_piece_table_init(MMPieceTable *t, const MMStorageAllocator *a, const MMPi
         t->storage.min_grow[0] = 1024;
     t->storage.min_grow[1] = 128;
     return OK;
+}
+static void retain_block_file(void *context, void *file)
+{
+    const MMBlockFileServices *f = ((const MMPieceBlockFiles *)context)->files;
+    f->retain(f->context, file);
+}
+static void release_block_file(void *context, void *file)
+{
+    const MMBlockFileServices *f = ((const MMPieceBlockFiles *)context)->files;
+    f->release(f->context, file);
+}
+static void *create_block_file(void *context)
+{
+    const MMBlockFileServices *f = ((const MMPieceBlockFiles *)context)->files;
+    return f->create_temp(f->context);
+}
+static int read_block_file(void *context, const MMFilePiece *piece, void *output)
+{
+    const MMPieceBlockFiles *binding = context;
+    const MMBlockFileServices *f = binding->files;
+    int result = !piece->length || f->read(f->context, piece->file, piece->offset, output, piece->length);
+    if (!result && binding->read_failed)
+        binding->read_failed();
+    return result;
+}
+static int write_block_file(void *context, const MMFilePiece *piece, const void *input)
+{
+    const MMBlockFileServices *f = ((const MMPieceBlockFiles *)context)->files;
+    return !piece->length || f->write(f->context, piece->file, piece->offset, input, piece->length);
+}
+static int copy_block_file(void *context, const MMFilePiece *from, const MMFilePiece *to)
+{
+    const MMPieceBlockFiles *binding = context;
+    MMBlockFileView source, destination;
+    source.files = destination.files = binding->files;
+    source.extent.file = from->file;
+    source.extent.offset = from->offset;
+    source.extent.length = from->length;
+    destination.extent.file = to->file;
+    destination.extent.offset = to->offset;
+    destination.extent.length = to->length;
+    return mm_block_file_copy(&source, &destination, binding->copy_allocator) == OK;
+}
+int mm_piece_table_init_block_files(MMPieceTable *t, const MMStorageAllocator *allocator,
+                                    const MMPieceBlockFiles *binding, int trash)
+{
+    MMPieceFiles callbacks = {NULL, retain_block_file, release_block_file, create_block_file,
+                             read_block_file, write_block_file, copy_block_file};
+    const MMBlockFileServices *files = binding ? binding->files : NULL;
+    int result;
+    if (!files || !files->retain || !files->release || !files->create_temp || !files->read || !files->write)
+        return BAD;
+    callbacks.context = (void *)binding;
+    result = mm_piece_table_init(t, allocator, &callbacks, trash);
+    if (result == OK)
+        t->block_files = binding;
+    return result;
 }
 int mm_piece_table_get(const MMPieceTable *t, MMU32 i, MMFilePiece *piece,
                              const unsigned char **memory)
@@ -341,6 +399,18 @@ int mm_piece_table_replace_file(MMPieceTable *t, MMU32 offset, MMU32 remove,
         return BAD;
     merge(t, offset, offset + piece.length);
     return OK;
+}
+int mm_piece_table_replace_file_from(MMPieceTable *t, MMU32 offset, MMU32 remove, const MMFilePiece *source, int copy,
+                                     const MMBlockFileServices *source_files)
+{
+    MMFilePiece piece;
+    if (!t || !source)
+        return BAD;
+    if (!t->block_files)
+        return mm_piece_table_replace_file(t, offset, remove, source, copy);
+    piece = *source;
+    piece.file = mm_registered_block_file_peer(source_files, t->block_files->files, source->file);
+    return mm_piece_table_replace_file(t, offset, remove, &piece, copy);
 }
 static int insert_slice(MMPieceTable *t, MMPieceTable *src, MMU32 index, MMU32 inside, MMU32 n,
                         MMU32 offset, MMU32 remove)

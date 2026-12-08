@@ -41718,3 +41718,41 @@ and eight SDL frame, presentation and sound-event sequences matched suite
 their ISO manifests, 192 identical product files in older retail test
 packages share disk storage. Evidence is in `tmp/c89-chunky-registrations`
 and `tmp/c89-regs-verified`.
+
+## C89 registered file pieces for byte streams (8 December 2026)
+
+The C piece table now holds references to the file registrations behind Studio
+byte streams. It retains borrowed extents, creates registered temporary files
+for copies and compaction, and reads, writes and copies through the file provider.
+Legacy file locations convert at insertion. Plain and rich text preserve
+the existing encoding translation and copy decisions before inserting
+the resulting registration. Live rich-text saves can redirect the stream to
+the saved text extent through the archive's provider.
+
+The native stream fixture checks registration identity, copied bytes, and
+adapter-free temporary files after copying and compaction. The live caption
+fixture checks that a file-sized caption redirects to the archive extent
+without creating an adapter and remains readable after the archive closes.
+Studio and Marcus rebuilt, and Marcus was relaunched. The 60 focused x64
+tests, 54 focused x86 tests, 29 standalone x86 tests, 31 C89 syntax checks
+and seven Archive API and resource tests passed. Both filename fixtures
+initially encountered leftover temporary names under the Windows profile
+fallback. They passed with isolated profiles, including on the full focused
+reruns. The five changed C sources also compiled in strict C89 mode on
+Windows x86 and x64 and Linux x64.
+
+The native Studio round trip matched the movie bytes and all 18 fingerprints.
+Ordinary and read-only saves, the recovered locked save, six VMM files and
+nine Studio workflow images matched the previous build byte for byte. Studio
+rejected a malformed VMM and restored the previous mounts, actor state and
+viewport. Retail reopened all three Studio saves with matching actor state
+in suite `20261208T221234Z-ba4a22d6`.
+
+Suite `20261208T221326Z-49d2865d` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound-event sequences matched suite
+`20261208T215534Z-5bbdfce4`. All 144 retail verdicts matched, including
+45 differences and 40 inconclusive comparisons. After verification against
+their ISO manifests, 192 identical product files in older retail test
+packages share disk storage. Evidence is in `tmp/c89-stream-registrations`.

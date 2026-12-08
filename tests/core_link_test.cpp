@@ -1175,6 +1175,18 @@ static void TestDataStreams()
     Check(pieces && pieces->FReplace(source, 2, 0, 0));
     location = {file, 0, sizeof(source)};
     Check(pieces->FReplaceFlo(&location, false, 2, 0));
+    MMFilePiece stored = {};
+    Check(mm_piece_table_get(pieces->CorePieces(), 1, &stored, nullptr) == MM_DATA_OK &&
+          stored.file == FileObject::CoreFileRegistration(file) && stored.length == sizeof(source));
+    auto copy = NewObj FileByteStream();
+    Check(copy && copy->FReplaceFlo(&location, true, 0, 0));
+    MMFilePiece copied = {};
+    Check(mm_piece_table_get(copy->CorePieces(), 0, &copied, nullptr) == MM_DATA_OK &&
+          copied.file && copied.file != stored.file && copied.offset == 0 && copied.length == sizeof(source) &&
+          !FileObject::ExistingAdapter(static_cast<MMRegisteredFile *>(copied.file)));
+    copy->FetchRgb(0, sizeof(source), actual);
+    Check(!std::memcmp(actual, source, sizeof(source)));
+    ReleasePpo(&copy);
     Check(pieces->FReplace(source + 2, 2, pieces->IbMac(), 0));
     ReleasePpo(&file); // The stream owns its file piece independently.
     pieces->FetchRgb(0, pieces->IbMac(), actual);
@@ -1184,6 +1196,8 @@ static void TestDataStreams()
     pieces->FetchRgb(0, 8, actual);
     Check(actual[0] == 0 && actual[1] == 4 && actual[2] == 5 && actual[3] == 6 && actual[4] == source[3]);
     Check(pieces->FCompact());
+    Check(mm_piece_table_get(pieces->CorePieces(), 0, &stored, nullptr) == MM_DATA_OK &&
+          stored.file && !FileObject::ExistingAdapter(static_cast<MMRegisteredFile *>(stored.file)));
     pieces->FetchRgb(pieces->IbMac(), 0, actual);
     ReleasePpo(&pieces);
 }

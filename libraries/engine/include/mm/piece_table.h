@@ -28,6 +28,12 @@ extern "C"
         int (*write)(void *, const MMFilePiece *, const void *input);
         int (*copy)(void *, const MMFilePiece *, const MMFilePiece *);
     } MMPieceFiles;
+    typedef struct MMPieceBlockFiles
+    {
+        const MMBlockFileServices *files;
+        const MMStorageAllocator *copy_allocator;
+        void (*read_failed)(void);
+    } MMPieceBlockFiles;
     /* Owns C group storage and file references. Initialize before use; no copying.
      * Insertion inputs must not alias table storage. Failures can leave capacity
      * changes or equivalent splits; logical bytes and file references are retained.
@@ -37,10 +43,14 @@ extern "C"
         MMCollectionStorage storage;
         MMGroup group;
         MMPieceFiles files;
+        const MMPieceBlockFiles *block_files;
         MMU32 length;
     } MMPieceTable;
     int mm_piece_table_init(MMPieceTable *, const MMStorageAllocator *, const MMPieceFiles *,
                                   int trash_unused);
+    /* Borrow the binding and its services for the table's lifetime. */
+    int mm_piece_table_init_block_files(MMPieceTable *, const MMStorageAllocator *, const MMPieceBlockFiles *,
+                                       int trash_unused);
     int mm_piece_table_dispose(MMPieceTable *);
     /* Returned memory is borrowed until the next mutation. File pieces have no
      * variable bytes. Counts/offsets are decoded native records, never file formats. */
@@ -51,6 +61,10 @@ extern "C"
                                      MMU32 bytes);
     int mm_piece_table_replace_file(MMPieceTable *, MMU32 offset, MMU32 remove,
                                           const MMFilePiece *, int copy);
+    /* For block-backed tables, accept a token from the same provider or a
+     * peer of its registration. Callback-backed tables accept their own tokens. */
+    int mm_piece_table_replace_file_from(MMPieceTable *, MMU32 offset, MMU32 remove, const MMFilePiece *, int copy,
+                                         const MMBlockFileServices *source_files);
     int mm_piece_table_replace_table(MMPieceTable *, MMU32 offset, MMU32 remove,
                                            MMPieceTable *source, MMU32 source_offset, MMU32 bytes);
     int mm_piece_table_compact(MMPieceTable *);

@@ -86,6 +86,7 @@ struct TextFileDocumentHost : TextDocumentFactoryHost
         s.objects = Objects();
         s.diagnostic = Diagnostic;
         s.pieces = Pieces;
+        s.files = KauaiBlockFileServices();
         s.file_bytes = [](void *, void *p) -> MMI32 { return static_cast<PFileObject>(p)->FpMac(); };
         s.open = [](void *v, void *name, void **out) -> int {
             auto &h = *static_cast<TextFileDocumentHost *>(v);

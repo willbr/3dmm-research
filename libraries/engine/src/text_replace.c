@@ -197,8 +197,8 @@ int mm_text_replace_base(unsigned unit, const MMTextReplaceRequest *input, const
         piece.file = q.location.file;
         piece.offset = (MMU32)q.location.offset;
         piece.length = (MMU32)q.location.bytes;
-        r = mm_piece_table_replace_file(destination, q.at * unit, q.deleted * unit, &piece,
-                                        q.copy && piece.file == input->location.file);
+        r = mm_piece_table_replace_file_from(destination, q.at * unit, q.deleted * unit, &piece,
+                                             q.copy && piece.file == input->location.file, s->files);
     }
     else if (q.kind == MM_TEXT_REPLACE_STREAM)
         r = mm_piece_table_replace_table(destination, q.at * unit, q.deleted * unit, s->pieces(q.stream),

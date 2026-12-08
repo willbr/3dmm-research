@@ -172,44 +172,19 @@ void MemoryByteStream::MarkMem(void)
 FileByteStream::FileByteStream(void)
 {
     const auto allocator = Group::CollectionAllocator();
-    const MMPieceFiles files = {this, _RetainFile, _ReleaseFile, _CreateTemp, _ReadFile, _WriteFile, _CopyFile};
+    static const MMPieceBlockFiles files = {
+        KauaiWorkingFileServices(), KauaiCopyAllocator(), [] { Warn("read failed in fetch"); }};
     int trash = 0;
 #ifdef DEBUG
     trash = 1;
 #endif
-    AssertDo(mm_piece_table_init(&_pieces, &allocator, &files, trash) == MM_DATA_OK, "invalid piece table");
+    AssertDo(mm_piece_table_init_block_files(&_pieces, &allocator, &files, trash) == MM_DATA_OK, "invalid piece table");
     AssertThis(fobjAssertFull);
 }
 FileByteStream::~FileByteStream(void)
 {
     AssertThis(fobjAssertFull);
     AssertDo(mm_piece_table_dispose(&_pieces) == MM_DATA_OK, "freeing locked piece table");
-}
-namespace {
-FileLocation NativePiece(const MMFilePiece &piece)
-{
-    return {static_cast<PFileObject>(piece.file), static_cast<LegacyLong>(piece.offset), static_cast<LegacyLong>(piece.length)};
-}
-}
-void FileByteStream::_RetainFile(void *, void *file) { static_cast<PFileObject>(file)->AddRef(); }
-void FileByteStream::_ReleaseFile(void *, void *file) { static_cast<PFileObject>(file)->Release(); }
-void *FileByteStream::_CreateTemp(void *) { return FileObject::PfilCreateTemp(); }
-int FileByteStream::_ReadFile(void *, const MMFilePiece *piece, void *output)
-{
-    auto location = NativePiece(*piece);
-    const bool ok = location.FRead(output);
-    if (!ok) Warn("read failed in fetch");
-    return ok;
-}
-int FileByteStream::_WriteFile(void *, const MMFilePiece *piece, const void *input)
-{
-    auto location = NativePiece(*piece);
-    return location.FWrite(const_cast<void *>(input));
-}
-int FileByteStream::_CopyFile(void *, const MMFilePiece *source, const MMFilePiece *destination)
-{
-    auto from = NativePiece(*source), to = NativePiece(*destination);
-    return from.FCopy(&to);
 }
 bool FileByteStream::FReplace(void *bytes, LegacyLong count, LegacyLong offset, LegacyLong remove)
 {
@@ -222,7 +197,8 @@ bool FileByteStream::FReplaceFlo(PFileLocation location, bool copy, LegacyLong o
 {
     AssertThis(fobjAssertFull);
     AssertPo(location, ffloReadable);
-    const MMFilePiece piece = {location->pfil, static_cast<MMU32>(location->fp), static_cast<MMU32>(location->cb)};
+    const MMFilePiece piece = {FileObject::CoreFileRegistration(location->pfil), static_cast<MMU32>(location->fp),
+                              static_cast<MMU32>(location->cb)};
     const bool ok = mm_piece_table_replace_file(&_pieces, offset, remove, &piece, copy) == MM_DATA_OK;
     AssertThis(fobjAssertFull);
     return ok;
@@ -245,7 +221,11 @@ bool FileByteStream::FWriteRgb(PFileLocation location, LegacyLong offset)
 {
     AssertThis(0);
     AssertPo(location, 0);
-    DataBlock block(location);
+    DataBlock block;
+    const MMBlockFile file = {FileObject::CoreFileRegistration(location->pfil), static_cast<MMU32>(location->fp),
+                              static_cast<MMU32>(location->cb)};
+    AssertDo(mm_owned_block_bind_file(&block._state, KauaiWorkingFileServices(), &file, 0) == MM_DATA_OK,
+             "invalid stream write location");
     return FWriteRgb(&block, offset);
 }
 bool FileByteStream::FWriteRgb(PDataBlock block, LegacyLong offset)
@@ -276,7 +256,7 @@ void FileByteStream::AssertValid(LegacyUlong flags)
     {
         MMFilePiece piece;
         AssertDo(mm_piece_table_get(&_pieces, i, &piece, nullptr) == MM_DATA_OK, "invalid piece");
-        if (piece.file) AssertPo(static_cast<PFileObject>(piece.file), 0);
+        if (piece.file) AssertNilOrPo(FileObject::ExistingAdapter(static_cast<MMRegisteredFile *>(piece.file)), 0);
         total += piece.length;
     }
     Assert(total == _pieces.length, "bad piece table length");

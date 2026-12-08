@@ -59,8 +59,8 @@ int mm_text_materialize(const MMTextDocumentConfig *config, MMU32 type, MMU32 nu
         piece.file = location.file;
         piece.offset = location.offset;
         piece.length = (MMU32)location.bytes;
-        result = mm_piece_table_replace_file(pieces, 0, pieces->length / config->unit - 1, &piece,
-                                             copy && original == piece.file) == MM_DATA_OK;
+        result = mm_piece_table_replace_file_from(pieces, 0, pieces->length / config->unit - 1, &piece,
+                                                  copy && original == piece.file, s->base.files) == MM_DATA_OK;
     }
     if (location.file)
         s->base.objects.release(s->base.objects.context, MM_TEXT_OWNER_FILE, location.file);

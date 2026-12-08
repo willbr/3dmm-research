@@ -38,6 +38,7 @@ extern "C"
         int (*invalidate)(void *, MMI32 at, MMI32 inserted, MMI32 deleted);
         void (*validate)(void *);
         int (*notify)(void *, MMI32 at, MMI32 inserted, MMI32 deleted, MMU32 flags);
+        const MMBlockFileServices *files;
     } MMTextReplaceBaseServices;
     typedef struct MMTextReplaceRichServices
     {

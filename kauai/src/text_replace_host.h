@@ -29,6 +29,7 @@ struct TextDocumentBase::ReplaceHost : DocumentHost
             return base.translate(base.context, p, system);
         };
         s.pieces = Pieces;
+        s.files = KauaiBlockFileServices();
         s.invalidate = Invalidate;
         s.validate = [](void *v) { AssertPo(static_cast<ReplaceHost *>(v)->doc, fobjAssertFull); };
         s.notify = [](void *v, MMI32 at, MMI32 ins, MMI32 del, MMU32 flags) -> int {
