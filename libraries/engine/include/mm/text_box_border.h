@@ -1,7 +1,7 @@
 #ifndef MM_ENGINE_TEXT_BOX_BORDER_H
 #define MM_ENGINE_TEXT_BOX_BORDER_H
 
-#include "text_box_runtime.h"
+#include "text_box_edit.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -34,7 +34,7 @@ typedef enum MMTextBoxBorderOperation
 {
     MM_BOX_BORDER_TOOL, MM_BOX_BORDER_PARENT, MM_BOX_BORDER_LOCAL, MM_BOX_BORDER_EXPECT_CAPTURE,
     MM_BOX_BORDER_SELECTED, MM_BOX_BORDER_SELECT, MM_BOX_BORDER_INDEX, MM_BOX_BORDER_CLICK,
-    MM_BOX_BORDER_DELETE_SOUND, MM_BOX_BORDER_REMOVE, MM_BOX_BORDER_CLIPBOARD, MM_BOX_BORDER_WARP,
+    MM_BOX_BORDER_DELETE_SOUND, MM_BOX_BORDER_REMOVE, MM_BOX_BORDER_WARP,
     MM_BOX_BORDER_CAPTURE, MM_BOX_BORDER_END_CAPTURE, MM_BOX_BORDER_HIDE_CURSOR, MM_BOX_BORDER_SHOW_CURSOR,
     MM_BOX_BORDER_MINIMIZED, MM_BOX_BORDER_SET_BOUNDS, MM_BOX_BORDER_ENABLE_MOVE,
     MM_BOX_BORDER_NEW_UNDO, MM_BOX_BORDER_ADD_UNDO, MM_BOX_BORDER_UNDO_ERROR,
@@ -68,6 +68,7 @@ typedef struct MMTextBoxBorderServices
     int (*with_runtime)(void *, MMTextBoxRuntimeApply, void *);
     /* Lend the current caption and scene for selection, index lookup or removal. */
     int (*with_scene)(void *, MMTextBoxBorderSceneApply, void *);
+    MMTextBoxClipboardScope with_clipboard;
 } MMTextBoxBorderServices;
 
 void mm_text_box_border_geometry(const MMTextBoxBounds *, MMTextBoxBounds *outline, MMTextBoxBounds handles[8]);

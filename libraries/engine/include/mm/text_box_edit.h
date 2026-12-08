@@ -219,6 +219,10 @@ typedef struct MMTextBoxClipboardServices
     int (*call)(void *, MMTextBoxClipboardOperation, MMTextBoxClipboardRequest *);
 } MMTextBoxClipboardServices;
 
+typedef int (*MMTextBoxClipboardDispatch)(int action, int inline_text, const MMTextBoxClipboardServices *);
+/* Lend the active view's clipboard services for one synchronous dispatch. */
+typedef int (*MMTextBoxClipboardScope)(void *, MMTextBoxClipboardDispatch, int action, int inline_text);
+
 /* Synchronous callbacks return 1/0 or a negative error. Successful GET and
  * CREATE return an owned clipboard document. CREATE copies the selected
  * caption. PUBLISH retains its document. EDIT_TEXT
@@ -243,7 +247,7 @@ typedef enum MMTextBoxToolOperation
 {
     MM_BOX_TOOL_SET_VIEW, MM_BOX_TOOL_SET_STUDIO, MM_BOX_TOOL_TRACK_SELECTION, MM_BOX_TOOL_POINTER,
     MM_BOX_TOOL_CLICKED, MM_BOX_TOOL_READ_TOOL, MM_BOX_TOOL_SOUND, MM_BOX_TOOL_REMOVE,
-    MM_BOX_TOOL_READ_FORMAT, MM_BOX_TOOL_BACKGROUND, MM_BOX_TOOL_TYPE, MM_BOX_TOOL_CLIPBOARD,
+    MM_BOX_TOOL_READ_FORMAT, MM_BOX_TOOL_BACKGROUND, MM_BOX_TOOL_TYPE,
     MM_BOX_TOOL_SELECTION, MM_BOX_TOOL_FORMAT
 } MMTextBoxToolOperation;
 typedef struct MMTextBoxToolRequest
@@ -257,13 +261,14 @@ typedef struct MMTextBoxToolServices
     void *context;
     MMU32 black;
     /* POINTER and READ_TOOL return live values in value. CLICKED receives
-     * the press/release flag, TYPE the story flag, CLIPBOARD an inline
-     * clipboard action, and SOUND the tool and Shift flag in value/word.
+     * the press/release flag, TYPE the story flag, and SOUND the tool and
+     * Shift flag in value/word.
      * READ_FORMAT receives a text property kind in value and returns its
      * word. SELECTION returns 1/0. FORMAT takes the character change pair.
      * Ordinary refusals still consume the pointer command. A negative result
      * stops dispatch at the current operation. */
     int (*call)(void *, MMTextBoxToolOperation, MMTextBoxToolRequest *);
+    MMTextBoxClipboardScope with_clipboard;
 } MMTextBoxToolServices;
 
 int mm_text_box_tool_clipboard(int tool);

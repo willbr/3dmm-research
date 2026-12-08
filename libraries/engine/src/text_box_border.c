@@ -1,5 +1,4 @@
 #include "mm/text_box_border.h"
-#include "mm/text_box_edit.h"
 #include "mm/scene_content.h"
 #include "mm/wide.h"
 
@@ -334,8 +333,7 @@ int mm_text_box_border_track(MMTextBoxBorder *border, MMI32 *pressed_index, cons
         }
         else
         {
-            request.value = action;
-            TRY(CALL(MM_BOX_BORDER_CLIPBOARD));
+            TRY(services->with_clipboard(services->context, mm_text_box_clipboard_click, action, 0));
             TRY(CALL(MM_BOX_BORDER_END_CAPTURE));
             request.index = *pressed_index;
             request.value = 0;

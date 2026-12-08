@@ -172,6 +172,7 @@ static int clipboard_call(void *context, MMTextBoxClipboardOperation operation, 
     case MM_BOX_CLIP_BOX_SELECTED: return t->box_selected;
     case MM_BOX_CLIP_EMPTY: return !t->can_paste_text;
     case MM_BOX_CLIP_CAN_PASTE_TEXT: return t->can_paste_text;
+    case MM_BOX_CLIP_HAS_ACTOR: return t->actor;
     case MM_BOX_CLIP_HAS_BOX: return 0;
     case MM_BOX_CLIP_DIAGNOSTIC:
         t->error = q->action;
@@ -397,7 +398,9 @@ typedef struct ToolTest
 {
     ToolEvent events[12];
     MMTextCharacter character, difference;
+    ViewClipboardTest clipboard;
     int count, pointer, live_tool, tool_after_click, tool_after_change, selection, fail_at;
+    int clipboard_at, clipboard_action;
 } ToolTest;
 
 static int tool_call(void *context, MMTextBoxToolOperation op, MMTextBoxToolRequest *q)
@@ -427,12 +430,22 @@ static int tool_call(void *context, MMTextBoxToolOperation op, MMTextBoxToolRequ
         test->character = q->character;
         test->difference = q->difference;
         return 0;
-    case MM_BOX_TOOL_CLIPBOARD:
     case MM_BOX_TOOL_REMOVE:
     case MM_BOX_TOOL_TRACK_SELECTION: return 0;
     default: break;
     }
     return 1;
+}
+
+static int with_tool_clipboard(void *context, MMTextBoxClipboardDispatch dispatch, int action, int inline_text)
+{
+    ToolTest *test = context;
+    MMTextBoxClipboardServices services;
+    test->clipboard_at = test->count;
+    test->clipboard_action = action;
+    services.context = &test->clipboard;
+    services.call = clipboard_call;
+    return dispatch(action, inline_text, &services);
 }
 
 static void tool_init(ToolTest *test, int tool, int pointer)
@@ -442,6 +455,8 @@ static void tool_init(ToolTest *test, int tool, int pointer)
     test->pointer = pointer;
     test->selection = 1;
     test->tool_after_change = MM_BOX_TOOL_MOVE;
+    clipboard_init(&test->clipboard);
+    test->clipboard.text_selected = 1;
 }
 
 static int tool_view(void)
@@ -462,6 +477,7 @@ static int tool_view(void)
     services.context = &test;
     services.black = 0x4523;
     services.call = tool_call;
+    services.with_clipboard = with_tool_clipboard;
 
     CHECK(!mm_text_box_tool_hits(MM_BOX_TOOL_MOVE, 0));
     CHECK(!mm_text_box_tool_hits(MM_BOX_TOOL_DELETE_SCENE, 1));
@@ -499,8 +515,12 @@ static int tool_view(void)
         CHECK(mm_text_box_tool_cursor(clipboard[i]) == cursors[i]);
         tool_init(&test, MM_BOX_TOOL_MOVE, 0);
         test.tool_after_click = clipboard[i];
-        CHECK(mm_text_box_tool_track(MM_BOX_TOOL_MOVE, &services) == 1 && test.count == 5);
-        CHECK(test.events[4].op == MM_BOX_TOOL_CLIPBOARD && test.events[4].value == (int)i + MM_BOX_CLIP_CUT);
+        CHECK(mm_text_box_tool_track(MM_BOX_TOOL_MOVE, &services) == 1 && test.count == 4);
+        CHECK(test.clipboard_at == 4 && test.clipboard_action == (int)i + MM_BOX_CLIP_CUT);
+        CHECK(!test.clipboard.document_refs && test.clipboard.count == (i == 0 ? 3 : 4));
+        CHECK(test.clipboard.calls[0] == (i == 2 ? MM_BOX_CLIP_HAS_ACTOR : MM_BOX_CLIP_TEXT_SELECTED));
+        CHECK(test.clipboard.calls[i == 2 ? 3 : 2] == MM_BOX_CLIP_EDIT_TEXT);
+        CHECK(i != 1 || test.clipboard.calls[3] == MM_BOX_CLIP_COLLAPSE);
     }
     for (pointer = 0; pointer < 4; ++pointer)
     {

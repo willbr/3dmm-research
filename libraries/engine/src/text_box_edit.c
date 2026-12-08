@@ -818,7 +818,7 @@ static int track_box_release(int tool, const MMTextBoxToolServices *p)
     q.value = mm_text_box_tool_clipboard(tool);
     if (q.value != MM_BOX_CLIP_UNKNOWN)
     {
-        TRY(CALL(MM_BOX_TOOL_CLIPBOARD));
+        TRY(p->with_clipboard(p->context, mm_text_box_clipboard_click, q.value, 1));
         return 1;
     }
     if (kind < 0)

@@ -373,7 +373,7 @@ struct TextBoxBase::BorderHost
     }
 
     PMovie Movie() const { return box->Pscen()->Pmvie(); }
-    MMTextBoxBorderServices Services() { return {this, Call, WithRuntime, WithScene}; }
+    MMTextBoxBorderServices Services() { return {this, Call, WithRuntime, WithScene, WithClipboard}; }
 
     int Check(int status) const
     {
@@ -411,13 +411,26 @@ struct TextBoxBase::BorderHost
             return -1;
         }
     }
+    static int WithClipboard(void *context, MMTextBoxClipboardDispatch dispatch, int action, int inlineText)
+    {
+        auto &host = *static_cast<BorderHost *>(context);
+        try
+        {
+            auto view = static_cast<PTextBoxGobject>(host.box->PddgGet(0));
+            return TextBoxGobject::_WithClipboard(view, dispatch, action, inlineText);
+        }
+        catch (...)
+        {
+            host.exception = std::current_exception();
+            return -1;
+        }
+    }
 
     static int Call(void *context, MMTextBoxBorderOperation operation, MMTextBoxBorderRequest *request)
     {
         auto &host = *static_cast<BorderHost *>(context);
         auto &q = *request;
         auto border = host.border;
-        auto box = host.box;
         try
         {
             switch (operation)
@@ -450,12 +463,6 @@ struct TextBoxBase::BorderHost
             case MM_BOX_BORDER_DELETE_SOUND:
                 host.Movie()->Pmcc()->PlayUISound(toolActorNuke, fcustShift);
                 break;
-            case MM_BOX_BORDER_CLIPBOARD:
-            {
-                auto view = static_cast<PTextBoxGobject>(box->PddgGet(0));
-                AssertPo(view, 0);
-                return view->_FDoClip(q.value);
-            }
             case MM_BOX_BORDER_WARP:
                 vpappb->PositionCurs(border->PgobPar(), q.x, q.y);
                 break;
@@ -869,13 +876,27 @@ struct TextBoxGobject::ToolHost
     }
 
     PMovie Movie() const { return box->Pscen()->Pmvie(); }
-    MMTextBoxToolServices Services() { return {this, static_cast<MMU32>(kacrBlack.LwGet()), Call}; }
+    MMTextBoxToolServices Services() { return {this, static_cast<MMU32>(kacrBlack.LwGet()), Call, WithClipboard}; }
 
     int Check(int status) const
     {
         if (exception)
             std::rethrow_exception(exception);
         return status;
+    }
+
+    static int WithClipboard(void *context, MMTextBoxClipboardDispatch dispatch, int action, int inlineText)
+    {
+        auto &host = *static_cast<ToolHost *>(context);
+        try
+        {
+            return TextBoxGobject::_WithClipboard(host.view, dispatch, action, inlineText);
+        }
+        catch (...)
+        {
+            host.exception = std::current_exception();
+            return -1;
+        }
     }
 
     static int Call(void *context, MMTextBoxToolOperation operation, MMTextBoxToolRequest *request)
@@ -928,8 +949,6 @@ struct TextBoxGobject::ToolHost
             }
             case MM_BOX_TOOL_TYPE:
                 return host.box->FSetType(q.value != 0);
-            case MM_BOX_TOOL_CLIPBOARD:
-                return host.view->_FDoClip(q.value, true);
             case MM_BOX_TOOL_SELECTION:
                 return host.view->FTextSelected();
             case MM_BOX_TOOL_FORMAT:
@@ -1200,12 +1219,12 @@ bool TextBoxGobject::FEnableDdgCmd(PCommand pcmd, ulong *pgrfeds)
     return fTrue;
 }
 
-bool TextBoxGobject::_FDoClip(int action, bool inlineText)
+int TextBoxGobject::_WithClipboard(PTextBoxGobject view, MMTextBoxClipboardDispatch dispatch, int action, int inlineText)
 {
-    AssertThis(0);
-    ClipboardHost host(this);
+    AssertPo(view, 0);
+    ClipboardHost host(view);
     const auto services = host.Services();
-    return host.Check(mm_text_box_clipboard_click(action, inlineText, &services)) > 0;
+    return host.Check(dispatch(action, inlineText, &services));
 }
 
 /****************************************************

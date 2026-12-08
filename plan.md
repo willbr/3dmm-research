@@ -4224,7 +4224,12 @@ Caption border presses now use C89 scene selection, caption roster lookup,
 and deletion with membership undo. The click notification and deletion
 sound retain their order. Drag undo also takes its caption slot from the
 shared scene roster lookup.
-Next, bind caption border clipboard actions to the C89 clipboard dispatcher.
+Caption border Cut and Copy and the inline text tools now dispatch through
+the shared C89 clipboard services. Studio lends the live view and native
+clipboard services. The border retains the pressed caption slot through Cut
+and preserves the separate Paste notification order.
+
+Next, bind inline caption tool click and deletion to the C89 scene services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

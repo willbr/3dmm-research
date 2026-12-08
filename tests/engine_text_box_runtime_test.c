@@ -96,9 +96,11 @@ typedef struct BorderFixture
     MMTextBoxState caption;
     MMTextBoxRuntime runtime;
     MMTextBoxBorderOperation calls[20];
+    MMTextBoxClipboardOperation clipboard_calls[5];
     MMI32 index, clicked_index, undo_index, warp_x, warp_y;
     int count, tool, selected, clicked, minimized, allocated, accepted, fail_at;
     int dirtied, fail_dirty;
+    int clipboard_count, clipboard_at, hide_result;
 } BorderFixture;
 
 static int border_call(void *context, MMTextBoxBorderOperation op, MMTextBoxBorderRequest *q)
@@ -120,7 +122,6 @@ static int border_call(void *context, MMTextBoxBorderOperation op, MMTextBoxBord
     case MM_BOX_BORDER_SELECT: test->selected = 1; break;
     case MM_BOX_BORDER_INDEX: q->index = test->index; break;
     case MM_BOX_BORDER_CLICK: test->clicked_index = q->index; test->clicked = q->value; break;
-    case MM_BOX_BORDER_CLIPBOARD: test->index = -1; return 0;
     case MM_BOX_BORDER_WARP: test->warp_x = q->x; test->warp_y = q->y; break;
     case MM_BOX_BORDER_MINIMIZED: return test->minimized;
     case MM_BOX_BORDER_SET_BOUNDS:
@@ -138,6 +139,36 @@ static int border_call(void *context, MMTextBoxBorderOperation op, MMTextBoxBord
     return 1;
 }
 
+static int border_clipboard_call(void *context, MMTextBoxClipboardOperation op, MMTextBoxClipboardRequest *q)
+{
+    BorderFixture *test = context;
+    if (q->inline_text || (q->action != MM_BOX_CLIP_CUT && q->action != MM_BOX_CLIP_COPY) ||
+        test->clipboard_count == 5)
+        return -58;
+    test->clipboard_calls[test->clipboard_count++] = op;
+    if (op == MM_BOX_CLIP_CREATE)
+        q->object = test;
+    else if (q->object != test)
+        return -58;
+    if (op == MM_BOX_CLIP_HIDE)
+    {
+        if (test->hide_result > 0)
+            test->index = -1;
+        return test->hide_result;
+    }
+    return 1;
+}
+
+static int with_border_clipboard(void *context, MMTextBoxClipboardDispatch dispatch, int action, int inline_text)
+{
+    BorderFixture *test = context;
+    MMTextBoxClipboardServices services;
+    test->clipboard_at = test->count;
+    services.context = test;
+    services.call = border_clipboard_call;
+    return dispatch(action, inline_text, &services);
+}
+
 static void border_setup(BorderFixture *test, MMTextBoxBorder *border)
 {
     static const MMTextBoxBounds initial = {20, 20, 120, 70};
@@ -152,6 +183,7 @@ static void border_setup(BorderFixture *test, MMTextBoxBorder *border)
     test->index = 17;
     test->tool = MM_BOX_TOOL_MOVE;
     test->allocated = test->accepted = 1;
+    test->hide_result = 1;
 }
 
 static int border_view(void)
@@ -183,6 +215,7 @@ static int border_view(void)
     int i, reject;
     services.context = &test;
     services.call = border_call;
+    services.with_clipboard = with_border_clipboard;
 
     mm_text_box_border_geometry(&origin, &outline, handles);
     CHECK(outline.left == 9 && outline.top == 11 && outline.right == 105 && outline.bottom == 57);
@@ -300,9 +333,35 @@ static int border_view(void)
         input.pointer = 0;
         CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1);
         CHECK(test.clicked == 0 && test.clicked_index == 17);
-        CHECK(test.calls[2] == (i == MM_BOX_TOOL_PASTE_OBJECT ? MM_BOX_BORDER_CLICK : MM_BOX_BORDER_CLIPBOARD));
-        CHECK(test.calls[3] == MM_BOX_BORDER_END_CAPTURE);
-        CHECK(test.count == (i == MM_BOX_TOOL_PASTE_OBJECT ? 4 : 5));
+        CHECK(test.count == 4);
+        if (i == MM_BOX_TOOL_PASTE_OBJECT)
+        {
+            CHECK(test.calls[2] == MM_BOX_BORDER_CLICK && test.calls[3] == MM_BOX_BORDER_END_CAPTURE);
+            CHECK(!test.clipboard_count && !test.clipboard_at);
+        }
+        else
+        {
+            int cut = i == MM_BOX_TOOL_CUT_OBJECT;
+            CHECK(test.calls[2] == MM_BOX_BORDER_END_CAPTURE && test.calls[3] == MM_BOX_BORDER_CLICK);
+            CHECK(test.clipboard_at == 2 && test.clipboard_count == 4 + cut);
+            CHECK(test.clipboard_calls[0] == MM_BOX_CLIP_CREATE && test.clipboard_calls[1 + cut] == MM_BOX_CLIP_PUBLISH);
+            CHECK(test.clipboard_calls[2 + cut] == MM_BOX_CLIP_RELEASE && test.clipboard_calls[3 + cut] == MM_BOX_CLIP_CUE);
+            CHECK(!cut || (test.index == -1 && test.clipboard_calls[1] == MM_BOX_CLIP_HIDE));
+        }
+    }
+    for (i = 0; i < 2; ++i)
+    {
+        reject = i == 0 ? 0 : -59;
+        border_setup(&test, &border);
+        test.tool = MM_BOX_TOOL_CUT_OBJECT;
+        test.hide_result = reject;
+        input.pointer = MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD;
+        CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1);
+        test.count = 0;
+        input.pointer = 0;
+        CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == (reject < 0 ? reject : 1));
+        CHECK(test.clipboard_count == 3 && test.clipboard_calls[2] == MM_BOX_CLIP_RELEASE && test.index == 17);
+        CHECK(test.count == (reject < 0 ? 2 : 4));
     }
     border_setup(&test, &border);
     test.tool = MM_BOX_TOOL_DELETE;

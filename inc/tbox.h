@@ -113,9 +113,11 @@ class TextBoxGobject : public TextBoxGobject_PAR
     struct ClipboardHost;
     struct ToolHost;
     struct ViewportHost;
+    friend class TextBoxBase;
     friend struct TextBoxViewLifecycleHost;
     friend struct TextBoxRuntimeHost;
     void _RestoreAuthoringBounds();
+    static int _WithClipboard(TextBoxGobject *, MMTextBoxClipboardDispatch, int action, int inlineText);
 
     TextBoxGobject(PRichTextDocument ptxrd, PGraphicsObjectBlock pgcb) : RichTextDocumentGraphicsObject(ptxrd, pgcb)
     {
@@ -165,11 +167,6 @@ class TextBoxGobject : public TextBoxGobject_PAR
     // Status
     //
     bool FTextSelected(void);
-
-    //
-    // Only for TextBoxBase
-    //
-    bool _FDoClip(int action, bool inlineText = false);
 };
 
 enum
