@@ -407,9 +407,31 @@ static void storage_issue(void *p, int kind)
     ((StorageHost *)p)->last_issue = kind;
 }
 
-static void release_storage_file(void *file)
+static void retain_block(void *context, void *file)
 {
+    (void)context;
+    ++((TestFile *)file)->retains;
+}
+static void release_block(void *context, void *file)
+{
+    (void)context;
     ++((TestFile *)file)->releases;
+}
+static int read_block(void *context, void *file, MMU32 offset, void *out, size_t count)
+{
+    (void)context;
+    return read_file(file, offset, out, count);
+}
+static int write_block(void *context, void *file, MMU32 offset, const void *bytes, size_t count)
+{
+    (void)context;
+    return write_file(file, offset, bytes, count);
+}
+static MMBlockFileServices storage_blocks(StorageHost *host)
+{
+    MMBlockFileServices blocks = {NULL, retain_block, release_block, create_extra, read_block, write_block};
+    blocks.context = host;
+    return blocks;
 }
 
 static int file_is_temp(void *file)
@@ -429,17 +451,11 @@ static int file_is_writable(void *file)
 
 static MMChunkOwnerFileIO storage_io(StorageHost *host)
 {
-    MMChunkOwnerFileIO io = {NULL, create_extra, file_stream, file_size, resize_file, copy_extent, write_file,
-                             release_storage_file, file_is_temp, file_set_temp, storage_trace, storage_issue,
+    MMChunkOwnerFileIO io = {NULL, file_stream, file_size, resize_file, copy_extent, write_file,
+                             file_is_temp, file_set_temp, storage_trace, storage_issue,
                              file_is_writable, NULL, NULL};
     io.context = host;
     return io;
-}
-
-static void close_file(void *p, void *file)
-{
-    (void)p;
-    release_storage_file(file);
 }
 
 static void close_table(void *p, void *table)
@@ -454,12 +470,13 @@ static void publish_storage_disposal(void *p, const MMChunkReopenState *state)
     CHECK(!state->index && !state->main_file && !state->extra_file && !state->main_map && !state->extra_map);
 }
 
-static const MMChunkDisposal storage_disposal = {NULL, close_file, close_table, publish_storage_disposal};
+static const MMChunkDisposal storage_disposal = {NULL, release_block, close_table, publish_storage_disposal};
 
 static void storage_cases(int expanded)
 {
     static const unsigned char wire_map[] = {1, 0, 3, 3, 8, 0, 0, 0, 1, 0, 0, 0, 140, 0, 0, 0, 8, 0, 0, 0};
     MMChunkOwnerFileIO io;
+    MMBlockFileServices blocks;
     StorageHost host;
     MMChunkOwner owner;
     MMChunkOwnerStorage storage;
@@ -482,7 +499,8 @@ static void storage_cases(int expanded)
     owner.map_offset = 200;
     owner.map_bytes = sizeof(wire_map);
     io = storage_io(&host);
-    mm_chunk_owner_bind_storage(&storage, &owner, NULL, 16, &io);
+    blocks = storage_blocks(&host);
+    mm_chunk_owner_bind_storage(&storage, &owner, NULL, 16, &io, &blocks);
     edit = mm_chunk_owner_editor(&storage, 65535, 1);
 
     CHECK(mm_chunk_add(&edit, 1, 0, 0, 0, &location) == MM_CHUNK_OK);
@@ -550,7 +568,7 @@ static void storage_cases(int expanded)
 }
 
 static void bind_archive(MMChunkOwnerStorage *storage, MMChunkOwner *owner, const MMChunkOwnerFileIO *io,
-                         TestFile *file, int expanded, int create)
+                         const MMBlockFileServices *blocks, TestFile *file, int expanded, int create)
 {
     MMChunkTable *table;
     CHECK(mm_chunk_owner_init(owner, NULL, expanded) == MM_CHUNK_OK);
@@ -562,7 +580,7 @@ static void bind_archive(MMChunkOwnerStorage *storage, MMChunkOwner *owner, cons
         owner->files.index = table;
         owner->files.main_end = file->length = MM_CHUNK_PREFIX_BYTES;
     }
-    mm_chunk_owner_bind_storage(storage, owner, NULL, 32, io);
+    mm_chunk_owner_bind_storage(storage, owner, NULL, 32, io, blocks);
 }
 
 static int save_path_matches(void *p, void *file, void *path)
@@ -611,6 +629,7 @@ static void persistence_cases(int expanded)
     MMChunkOwner owner, loaded, destination;
     MMChunkOwnerStorage storage, source, target;
     MMChunkOwnerFileIO io;
+    MMBlockFileServices blocks;
     MMChunkOwnerSavePaths save_paths = {NULL, save_path_matches, create_save_temp, rename_save, swap_save};
     MMChunkLocation location;
     MMChunkEdit edit;
@@ -627,7 +646,8 @@ static void persistence_cases(int expanded)
 
     memset(&host, 0, sizeof(host));
     io = storage_io(&host);
-    bind_archive(&storage, &owner, &io, &host.main, expanded, 1);
+    blocks = storage_blocks(&host);
+    bind_archive(&storage, &owner, &io, &blocks, &host.main, expanded, 1);
     edit = mm_chunk_owner_editor(&storage, 65535, 1);
     CHECK(mm_chunk_add(&edit, 1, 0, 0, 3, &location) == MM_CHUNK_OK && location.offset == 128);
     CHECK(write_file(location.file, location.offset, "one", 3));
@@ -650,7 +670,7 @@ static void persistence_cases(int expanded)
           header.creator == save_creator && header.index_offset == 142 && header.map_bytes == 20);
 
     reopened = host.main;
-    bind_archive(&source, &loaded, &io, &reopened, expanded, 0);
+    bind_archive(&source, &loaded, &io, &blocks, &reopened, expanded, 0);
     loaded.map_offset = 9;
     loaded.map_bytes = 11;
     saved_length = reopened.length;
@@ -677,7 +697,7 @@ static void persistence_cases(int expanded)
         output.source = loaded.files.index;
         output.prefix_fails = failure == 1;
         host.copy_fails = failure == 0;
-        bind_archive(&target, &destination, &io, &output, expanded, 1);
+        bind_archive(&target, &destination, &io, &blocks, &output, expanded, 1);
         status = mm_chunk_owner_save_copy(&source, &target, copy_creator, system, &directory_failed);
         CHECK(status == (failure < 2 ? MM_CHUNK_IO : MM_CHUNK_OK) && directory_failed == (failure == 1));
         CHECK(!output.source->storage.buffers[0].locks && !memcmp(host.main.bytes, reopened.bytes, saved_length));
@@ -742,6 +762,7 @@ static void reader_cases(void)
     const MMChunkChild child = {1, 1, 0};
     StorageHost host = {0};
     MMChunkOwnerFileIO io = storage_io(&host);
+    const MMBlockFileServices blocks = storage_blocks(&host);
     MMChunkOwner owner;
     MMChunkOwnerStorage storage;
     MMChunkOwnerRead reader;
@@ -755,8 +776,9 @@ static void reader_cases(void)
     int packed;
     unsigned char title[sizeof(wire)];
 
-    bind_archive(&storage, &owner, &io, &host.main, 0, 1);
+    bind_archive(&storage, &owner, &io, &blocks, &host.main, 0, 1);
     reader = mm_chunk_owner_reader(&storage, &payloads, sizeof(wire));
+    CHECK(reader.payloads.files == &blocks);
     graph = mm_movie_owner_graph(&reader);
     edit = mm_chunk_owner_editor(&storage, 65535, 1);
     old_table = owner.files.index;
@@ -781,27 +803,6 @@ static void reader_cases(void)
     CHECK(reader.payloads.locate(graph.context, entry.type, entry.number, &extent, &packed));
     CHECK(extent.file == &host.main && extent.length == 4 && !packed);
     CHECK(mm_chunk_owner_dispose(&owner, &storage_disposal) == MM_CHUNK_OK);
-}
-
-static void retain_block(void *context, void *file)
-{
-    (void)context;
-    ++((TestFile *)file)->retains;
-}
-static void release_block(void *context, void *file)
-{
-    (void)context;
-    release_storage_file(file);
-}
-static int read_block(void *context, void *file, MMU32 offset, void *out, size_t count)
-{
-    (void)context;
-    return read_file(file, offset, out, count);
-}
-static int write_block(void *context, void *file, MMU32 offset, const void *bytes, size_t count)
-{
-    (void)context;
-    return write_file(file, offset, bytes, count);
 }
 
 typedef struct ConstructionHost
@@ -996,12 +997,7 @@ static MMChunkConstruction construction_setup(ConstructionHost *h)
     h->file_ops.construct = construction_new_file;
     h->file_ops.retain = construction_retain_file;
     h->file_ops.destroy = construction_drop_file;
-    h->blocks.context = &h->storage;
-    h->blocks.retain = retain_block;
-    h->blocks.release = release_block;
-    h->blocks.create_temp = create_extra;
-    h->blocks.read = read_block;
-    h->blocks.write = write_block;
+    h->blocks = storage_blocks(&h->storage);
     h->table.context = h;
     h->table.resize = construction_table;
     h->table.release = construction_free;
@@ -1207,7 +1203,7 @@ static void private_archive_cases(void)
 {
     const MMPrivateArchiveProfile profile = {1, MM_TEXT_WINDOWS, MM_TEXT_UTF16_LE, 0, 1, NULL, convert_text};
     StorageHost host = {0};
-    MMBlockFileServices blocks = {NULL, retain_block, release_block, create_extra, read_block, write_block};
+    const MMBlockFileServices blocks = storage_blocks(&host);
     MMChunkContext registry = {0};
     MMChunkContext legacy_registry = {0};
     MMChunkLink legacy_link;
@@ -1246,7 +1242,6 @@ static void private_archive_cases(void)
     int live;
 
     io.trace = NULL;
-    blocks.context = &host;
     files.registry = &registry;
     files.io = &io;
     files.blocks = &blocks;
@@ -1289,6 +1284,10 @@ static void private_archive_cases(void)
     CHECK(access.count == 1 && mm_chunk_at(&access, 0, &entry) == MM_CHUNK_OK);
     CHECK(graph.read(graph.context, NULL, 0, &entry, value, sizeof(value)) == MM_MOVIE_OK);
     CHECK(!memcmp(value, "test", sizeof(value)) && host.main.releases == host.main.retains);
+    retain_block(NULL, &host.main);
+    CHECK(!mm_private_archive_open_registered(&registry, &host.main, MM_PRIVATE_ARCHIVE_CREATE, &io, &blocks,
+                                              &profile));
+    CHECK(host.main.releases == host.main.retains && mm_private_archive_find(&registry, &host.main) == archive);
     retain_block(NULL, &host.main);
     alias = mm_private_archive_open_registered(&registry, &host.main, MM_PRIVATE_ARCHIVE_WORKING, &io, &blocks,
                                                 &profile);
@@ -1420,7 +1419,7 @@ static void private_forest_cases(void)
     const MMPrivateArchiveProfile profile = {1, MM_TEXT_WINDOWS, MM_TEXT_UTF16_LE, 0, 1, NULL, convert_text};
     StorageHost host = {0};
     MMChunkOwnerFileIO io = storage_io(&host);
-    MMBlockFileServices blocks = {NULL, retain_block, release_block, create_extra, read_block, write_block};
+    const MMBlockFileServices blocks = storage_blocks(&host);
     MMBlockFile extent;
     MMPrivateArchive *archive;
     MMChunkOwnerRead *reader;
@@ -1430,7 +1429,6 @@ static void private_forest_cases(void)
     int packed;
     const MMU32 root = 0x524f4f54UL, leaf = 0x4c454146UL;
     io.trace = NULL;
-    blocks.context = &host;
     extent.file = &host.main;
     extent.offset = 7;
     extent.length = sizeof(forest_data);
@@ -1449,6 +1447,8 @@ static void private_forest_cases(void)
     retain_block(NULL, &host.main);
     --extent.length;
     CHECK(!mm_private_archive_open_forest(&extent, &io, &blocks, &profile) && host.main.releases == 2);
+    retain_block(NULL, &host.main);
+    CHECK(!mm_private_archive_open_forest(&extent, NULL, &blocks, &profile) && host.main.releases == 3);
 }
 
 int main(void)

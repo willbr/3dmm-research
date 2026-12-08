@@ -40948,3 +40948,39 @@ and eight SDL frame, presentation and sound event sequences matched the
 preceding build. All 144 retail verdicts matched, including 45
 differences and 40 inconclusive comparisons. Evidence is in
 `tmp/c89-registered-block-files`.
+
+## C89 archive file lifecycle (8 December 2026)
+
+Archives now use their payload file provider to create scratch files and
+release main, extra and staged save files. Reopen retains and releases
+through the same provider. The C tests cover failed scratch creation and
+resize, rejected duplicate creates, and returning the transferred file
+reference when an archive cannot open.
+
+Studio Save and Save As reproduced the previous bytes with both ordinary
+and read-only sources. A locked save preserved the target and retried at
+the same name. Retail opened all three resulting ordinary movies and
+rendered the expected props. The native save round trip reproduced its
+movie and all 18 runtime fingerprints and released its workspaces.
+
+Six Studio VMM saves matched byte for byte. A malformed VMM restored the
+prior mounts, actor state and viewport. The WAV import, MIDI import, and
+sound copy reproduced three movies and nine viewport captures. Marcus
+reproduced the clipboard, caption and ordinary VMM saves, and seven
+sound-edit movies. Storyboard and sound-edit VMMs matched the sampled
+frames. The timed dummy microphone fixture produced 939 silent PCM
+samples before and 4000 after. Earlier builds also produced different
+lengths of silence.
+
+All 48 focused x64 checks, 36 x86 checks and 31 C89 syntax checks passed.
+Fifteen tests passed in the standalone x86 C engine. The changed C
+sources compiled with strict C89 checks for Windows x86, Windows x64
+and Linux x64. Studio and Marcus rebuilt, and Marcus was relaunched.
+
+Suite `20261208T162812Z-ba3a4733` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound event sequences matched the
+preceding build. All 144 retail verdicts matched, including 45
+differences and 40 inconclusive comparisons. Evidence is in
+`tmp/c89-archive-block-lifecycle`.

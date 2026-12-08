@@ -20,8 +20,9 @@ typedef struct MMPrivateArchiveProfile
 
 enum { MM_PRIVATE_ARCHIVE_READ, MM_PRIVATE_ARCHIVE_EDIT, MM_PRIVATE_ARCHIVE_CREATE, MM_PRIVATE_ARCHIVE_WORKING };
 
-/* Own the supplied file reference on every path. The file is already open
- * in the corresponding mode. CREATE expects an empty private output.
+/* Consume the supplied reference through the given file provider, including
+ * on failure. The provider must support release and the file must already be
+ * open in the corresponding mode. CREATE expects an empty private output.
  * File providers must share tokens and retain/release semantics between
  * archives used in the same copy. Writer/editor views borrow this archive.
  * WORKING opens an existing file with staged writes and defers its free map.

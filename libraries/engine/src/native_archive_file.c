@@ -228,11 +228,6 @@ void mm_native_archive_file_release(MMNativeArchiveFile *file)
     }
 }
 
-static void release(void *p)
-{
-    mm_native_archive_file_release(p);
-}
-
 static void release_block(void *context, void *p)
 {
     (void)context;
@@ -274,8 +269,8 @@ const MMBlockFileServices *mm_native_archive_file_blocks(void)
     return &blocks;
 }
 
-static const MMChunkOwnerFileIO private_files = {NULL, create_temporary, read_stream, size, resize, copy_extent,
-                                                 write_at, release, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+static const MMChunkOwnerFileIO private_files = {NULL, read_stream, size, resize, copy_extent, write_at,
+                                                 NULL, NULL, NULL, NULL, NULL, NULL, NULL};
 
 static MMNativeArchiveFile *open_file(const void *path, int utf8, int mode, int *result)
 {
@@ -721,8 +716,9 @@ MMPrivateArchive *mm_native_private_archive_open_utf8(const char *path, int mode
 
 MMPrivateArchive *mm_native_private_archive_temporary(const MMPrivateArchiveProfile *profile)
 {
-    return mm_private_archive_open(create_temporary(NULL), MM_PRIVATE_ARCHIVE_CREATE,
-                                   &private_files, mm_native_archive_file_blocks(), profile);
+    const MMBlockFileServices *blocks = mm_native_archive_file_blocks();
+    return mm_private_archive_open(blocks->create_temp(blocks->context), MM_PRIVATE_ARCHIVE_CREATE,
+                                   &private_files, blocks, profile);
 }
 
 static int write_archive_copy(MMNativeArchiveFile *source, MMU32 length, MMNativeArchiveFile *file,

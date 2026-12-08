@@ -229,8 +229,6 @@ MMChunkContext workingArchives;
 MMChunkOwnerFileIO ChunkOwnerFileIO()
 {
     MMChunkOwnerFileIO io = {};
-    io.create_extra = [](void *) -> void * { return FileObject::PfilCreateTemp(); };
-    io.release = [](void *file) { static_cast<PFileObject>(file)->Release(); };
     io.issue = [](void *, int kind) {
         if (kind == MM_EDIT_LOW_MEMORY)
             Warn("memory failure in ChunkyFile::Delete - adjusting ref counts");

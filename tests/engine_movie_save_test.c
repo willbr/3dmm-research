@@ -384,9 +384,10 @@ static void destroy_saved(void *p, void *file)
     Saved *saved = file;
     mm_file_registry_detach(&t->file_registry, &saved->file);
 }
-static void release_saved(void *file)
+static void release_saved(void *context, void *file)
 {
     Saved *saved = file;
+    (void)context;
     mm_file_ops_release(&saved->test->file_ops, &saved->file);
 }
 static MMRegisteredFile *archive_registration(void *file)
@@ -1114,6 +1115,7 @@ static void free_storage(void *p, void *data, MMU32 bytes)
 static void init(Test *t)
 {
     static MMChunkTable *empty_index;
+    static const MMBlockFileServices archive_files = {NULL, NULL, release_saved, NULL, NULL, NULL};
     MMRegisteredFile *main;
     MMMovieSaveServices *s;
     memset(t, 0, sizeof(*t));
@@ -1122,10 +1124,10 @@ static void init(Test *t)
     t->archiveOwner.files.index = empty_index;
     t->archiveOwner.files.main_end = MM_CHUNK_PREFIX_BYTES;
     t->archiveStorage.owner = &t->archiveOwner;
+    t->archiveStorage.block_files = &archive_files;
     t->archiveStorage.io.resize = resize_archive;
     t->archiveStorage.io.copy = copy_extent;
     t->archiveStorage.io.write_at = write_archive;
-    t->archiveStorage.io.release = release_saved;
     t->archiveStorage.io.is_temp = is_temp;
     t->archiveStorage.io.set_temp = set_temp;
     t->archiveStorage.io.registration = archive_registration;

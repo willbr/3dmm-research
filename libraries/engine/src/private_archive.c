@@ -136,18 +136,18 @@ static MMPrivateArchive *allocate_archive(void *file, const MMChunkOwnerFileIO *
     MMChunkIndexOptions index = {0};
     MMChunkWriteOptions write = {0};
     MMChunkPayloadServices payloads = {0};
-    if (!file || !io || !io->release)
+    if (!file || !blocks || !blocks->release)
         return NULL;
-    if (!profile || (profile->unit != 1 && profile->unit != 2) || !profile->convert ||
-        (!io->read_stream && !io->registration) || !blocks)
+    if (!io || !profile || (profile->unit != 1 && profile->unit != 2) || !profile->convert ||
+        (!io->read_stream && !io->registration))
     {
-        io->release(file);
+        blocks->release(blocks->context, file);
         return NULL;
     }
     archive = calloc(1, sizeof(*archive));
     if (!archive)
     {
-        io->release(file);
+        blocks->release(blocks->context, file);
         return NULL;
     }
     archive->profile = *profile;
@@ -164,7 +164,7 @@ static MMPrivateArchive *allocate_archive(void *file, const MMChunkOwnerFileIO *
     if (!archive->backing)
     {
         free(archive);
-        io->release(file);
+        blocks->release(blocks->context, file);
         return NULL;
     }
     mm_reference_init(&archive->references);
@@ -200,7 +200,7 @@ MMPrivateArchive *mm_private_archive_open(void *file, int mode, const MMChunkOwn
         return NULL;
     if ((mode < MM_PRIVATE_ARCHIVE_READ || mode > MM_PRIVATE_ARCHIVE_WORKING) ||
         (mode != MM_PRIVATE_ARCHIVE_READ &&
-         ((!io->registration && (!io->resize || !io->write_at || !io->size)) || !io->create_extra)))
+         ((!io->registration && (!io->resize || !io->write_at || !io->size)) || !blocks->create_temp)))
         goto fail;
     reader = mm_private_archive_reader(archive);
     archive->writable = mode != MM_PRIVATE_ARCHIVE_READ;
@@ -265,7 +265,7 @@ MMPrivateArchive *mm_private_archive_open_resource_forest(MMResourceCache *sourc
     MMPrivateArchive *archive = NULL;
     MMOwnedBlock block;
     MMBlockFile extent;
-    if (!source || !io || !io->release || source->services.block_files != files ||
+    if (!source || !io || source->services.block_files != files ||
         mm_owned_block_init(&block, source->services.handles, files) != MM_DATA_OK)
         return NULL;
     if (mm_resource_cache_read_block(source, type, number, &block) == MM_CHUNK_OK &&
@@ -287,14 +287,19 @@ MMPrivateArchive *mm_private_archive_open_registered(MMChunkContext *registry, v
                                                     const MMPrivateArchiveProfile *profile)
 {
     MMPrivateArchive *archive;
-    if (!file || !io || !io->release)
+    if (!file || !blocks || !blocks->release)
         return NULL;
+    if (!io)
+    {
+        blocks->release(blocks->context, file);
+        return NULL;
+    }
     archive = mm_private_archive_find(registry, file);
     if (archive)
     {
         if (mode == MM_PRIVATE_ARCHIVE_WORKING)
             mm_private_archive_retain(archive);
-        io->release(file);
+        blocks->release(blocks->context, file);
         return mode == MM_PRIVATE_ARCHIVE_WORKING ? archive : NULL;
     }
     archive = mm_private_archive_open(file, mode, io, blocks, profile);

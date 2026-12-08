@@ -4565,10 +4565,14 @@ block, including when both refer to the same temporary file. The
 native host supplies filename scratch storage for creating temporary
 files and destroys the native object after its final release.
 
-Next, use the payload provider to create archive scratch files and
-release the main and extra files. Remove the duplicate lifecycle
-callbacks so both the registered and standalone archives use one set
-of file ownership operations.
+Both the registered and standalone archives now use their payload file
+provider to create scratch files and retain and release the main and
+extra files. The same provider handles reopen, disposal and the release
+of staged save files. A rejected open returns its transferred reference
+through that provider.
+
+Next, route stored extent copies and directory writes through the
+payload provider, preserving the native prefix flush on publication.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

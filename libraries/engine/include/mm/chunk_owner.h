@@ -49,14 +49,12 @@ extern "C"
     typedef struct MMChunkOwnerFileIO
     {
         void *context;
-        void *(*create_extra)(void *); /* Transfers a reference to a new empty file. */
         MMReadStream (*read_stream)(void *file);
         MMU32 (*size)(void *file);
         int (*resize)(void *file, MMU32 bytes);
         int (*copy)(void *, void *source, MMU32 source_offset, void *destination, MMU32 destination_offset,
                     MMU32 bytes);
         int (*write_at)(void *file, MMU32 offset, const void *bytes, size_t count);
-        void (*release)(void *file);
         int (*is_temp)(void *file);
         void (*set_temp)(void *file, int temporary);
         void (*trace)(void *, int kind, const MMChunkEntry *); /* Optional. */
@@ -71,6 +69,7 @@ extern "C"
     {
         MMChunkOwner *owner;
         const MMStorageAllocator *allocator;
+        const MMBlockFileServices *block_files;
         MMChunkOwnerFileIO io;
         MMChunkTableEditBinding edit;
         MMU32 max_bytes;
@@ -82,12 +81,13 @@ extern "C"
                                           MMU32 flags, MMU32 mask);
     /* Bind once at a stable address to an initialized owner. Editing and
      * payload lookup require a live table.
-     * Saves require a writer. Relocating saves also require release and
-     * access to temporary flags. trace and issue are optional. Other
-     * services are required for storage operations. No callback may re-enter
-     * or modify the owner. The binding follows file and table replacements. */
+     * Borrow the payload provider for scratch files and all backing file
+     * references, including files staged by the save path. Saves require a
+     * writer and relocating saves also need temporary flags. Trace and issue
+     * are optional. Callbacks may not re-enter or modify the owner. */
     void mm_chunk_owner_bind_storage(MMChunkOwnerStorage *, MMChunkOwner *,
-                                    const MMStorageAllocator *, MMU32 max_bytes, const MMChunkOwnerFileIO *);
+                                    const MMStorageAllocator *, MMU32 max_bytes, const MMChunkOwnerFileIO *,
+                                    const MMBlockFileServices *);
     /* Load a live table on a new or detached owner with a main file. Publish
      * the table, logical end and deferred free-map extent together on success.
      * The table and scratch allocators may differ. */
@@ -121,8 +121,8 @@ extern "C"
         void (*validation_scope)(int entering); /* Optional diagnostic hook. */
         int trash_unused, restore_map_on_failure;
     } MMChunkIndexOptions;
-    /* Borrow a stable storage binding and platform block services. Nonzero
-     * write.max_references enables a writer bound to the current table. */
+    /* Borrow a stable storage binding and use its file provider for payloads.
+     * Nonzero write.max_references enables a writer on the current table. */
     typedef struct MMChunkOwnerRead
     {
         MMChunkOwnerStorage *storage;

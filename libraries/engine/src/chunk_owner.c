@@ -319,7 +319,8 @@ static int owner_create_extra(void *context)
 {
     MMChunkOwnerStorage *storage = context;
     MMChunkReopenState *files = &storage->owner->files;
-    void *file = storage->io.create_extra(storage->io.context);
+    const MMBlockFileServices *blocks = storage->block_files;
+    void *file = blocks && blocks->create_temp ? blocks->create_temp(blocks->context) : NULL;
     if (!file)
         return 0;
     files->extra_end = 0;
@@ -441,12 +442,13 @@ static int owner_set_runtime(void *context, MMU32 type, MMU32 number, MMI32 runt
 
 void mm_chunk_owner_bind_storage(MMChunkOwnerStorage *storage, MMChunkOwner *owner,
                                 const MMStorageAllocator *allocator, MMU32 max_bytes,
-                                const MMChunkOwnerFileIO *io)
+                                const MMChunkOwnerFileIO *io, const MMBlockFileServices *blocks)
 {
     const MMChunkTableEditBinding edit = {NULL, owner_table, owner_allocate, owner_free,
                                          owner_runtime, owner_set_runtime, owner_issue};
     storage->owner = owner;
     storage->allocator = allocator;
+    storage->block_files = blocks;
     storage->io = *io;
     storage->edit = edit;
     storage->edit.context = storage;
@@ -563,6 +565,7 @@ MMChunkOwnerRead mm_chunk_owner_reader(MMChunkOwnerStorage *storage, const MMChu
     MMChunkOwnerRead reader = {0};
     reader.storage = storage;
     reader.payloads = *payloads;
+    reader.payloads.files = storage->block_files;
     reader.payloads.locate = reader_locate;
     reader.max_name_bytes = max_name_bytes;
     return reader;
@@ -628,7 +631,7 @@ MMChunkArchive *mm_chunk_archive_new(int expanded, const MMStorageAllocator *all
                                       const MMChunkIndexOptions *index, const MMChunkWriteOptions *write)
 {
     MMChunkArchive *archive;
-    if (!io || !io->release || !payloads)
+    if (!io || !payloads || !payloads->files || !payloads->files->release)
         return NULL;
     archive = malloc(sizeof(*archive));
     if (!archive)
@@ -639,7 +642,7 @@ MMChunkArchive *mm_chunk_archive_new(int expanded, const MMStorageAllocator *all
         return NULL;
     }
     mm_chunk_owner_bind_storage(&archive->storage, &archive->owner, allocator,
-                                expanded ? 0x7fffffffUL : 0x00ffffffUL, io);
+                                expanded ? 0x7fffffffUL : 0x00ffffffUL, io, payloads->files);
     archive->reader = mm_chunk_owner_reader(&archive->storage, payloads, max_name_bytes);
     if (index)
         archive->reader.index = *index;
@@ -656,7 +659,8 @@ MMChunkOwnerRead *mm_chunk_archive_reader(MMChunkArchive *archive)
 static void release_archive_file(void *context, void *file)
 {
     const MMChunkOwnerRead *reader = context;
-    reader->storage->io.release(file);
+    const MMBlockFileServices *blocks = reader->storage->block_files;
+    blocks->release(blocks->context, file);
 }
 
 static void release_archive_table(void *context, void *table)
@@ -680,7 +684,7 @@ static int archive_writable(void *context, void *file)
 static void retain_archive_file(void *context, void *file)
 {
     const MMChunkOwnerRead *reader = context;
-    const MMBlockFileServices *blocks = reader->payloads.files;
+    const MMBlockFileServices *blocks = reader->storage->block_files;
     blocks->retain(blocks->context, file);
 }
 
@@ -700,12 +704,15 @@ int mm_chunk_reader_reopen(MMChunkOwnerRead *reader)
 {
     MMChunkReopenServices services = {NULL, archive_writable, retain_archive_file, release_archive_file,
                                       release_archive_table, reload_archive_index, validate_archive_index, NULL};
+    const MMBlockFileServices *blocks;
     MMChunkOwner *owner;
     MMU32 map_offset, map_bytes;
     int status;
     if (!reader || !reader->storage || !reader->storage->owner ||
-        (!reader->storage->io.read_stream && !reader->storage->io.registration) || !reader->storage->io.release ||
-        !reader->payloads.files || !reader->payloads.files->retain)
+        (!reader->storage->io.read_stream && !reader->storage->io.registration))
+        return MM_CHUNK_BAD_FILE;
+    blocks = reader->storage->block_files;
+    if (!blocks || !blocks->retain || !blocks->release)
         return MM_CHUNK_BAD_FILE;
     services.context = reader;
     owner = reader->storage->owner;
@@ -787,7 +794,8 @@ static int save_copy(void *p, void *source, MMU32 from, void *destination, MMU32
 
 static void save_release(void *p, void *file)
 {
-    ((const OwnerSave *)p)->storage->io.release(file);
+    const MMBlockFileServices *blocks = ((const OwnerSave *)p)->storage->block_files;
+    blocks->release(blocks->context, file);
 }
 
 static void save_release_map(void *p, void *map)
@@ -857,6 +865,7 @@ int mm_chunk_owner_save(MMChunkOwnerStorage *storage, const MMChunkOwnerSavePath
     MMChunkSaveState state = mm_chunk_owner_save_state(storage->owner);
     MMChunkTable *table = owner_table(storage);
     const MMChunkOwnerFileIO *io = &storage->io;
+    const MMBlockFileServices *blocks = storage->block_files;
     OwnerSave save;
     MMChunkSaveIndex index;
     MMChunkSaveServices services = {NULL, save_temp, save_resize, save_copy, save_release,
@@ -873,7 +882,7 @@ int mm_chunk_owner_save(MMChunkOwnerStorage *storage, const MMChunkOwnerSavePath
             path = NULL;
     }
     if ((path || state.add_to_extra || state.extra_file) &&
-        (!paths || !paths->create_temp || (path ? !paths->rename : !paths->swap_names) || !io->release ||
+        (!paths || !paths->create_temp || (path ? !paths->rename : !paths->swap_names) || !blocks || !blocks->release ||
          (!io->registration && (!io->resize || !io->copy || !io->is_temp || !io->set_temp))))
         return MM_CHUNK_BAD_FILE;
     save.storage = storage;

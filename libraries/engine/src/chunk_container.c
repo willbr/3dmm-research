@@ -12,6 +12,7 @@ void *mm_chunk_construct_forest(const MMForestConstruction *s, void *source, MMU
     const MMChunkLink *link;
     MMChunkOwnerRead *reader;
     MMChunkOwnerStorage *storage;
+    const MMBlockFileServices *blocks;
     MMChunkOwner *owner;
     MMReadStream stream;
     if (!s || !source || !s->allocate || !s->release || offset > 0x7fffffffUL ||
@@ -22,12 +23,14 @@ void *mm_chunk_construct_forest(const MMForestConstruction *s, void *source, MMU
         return NULL;
     reader = link->reader;
     storage = reader->storage;
+    blocks = storage->block_files;
     owner = storage->owner;
-    if (mm_chunk_reader_create_index(reader) != MM_CHUNK_OK)
+    if (!blocks || (copy ? !blocks->create_temp : !blocks->retain) ||
+        mm_chunk_reader_create_index(reader) != MM_CHUNK_OK)
         goto fail;
     if (copy)
     {
-        owner->files.main_file = storage->io.create_extra(storage->io.context);
+        owner->files.main_file = blocks->create_temp(blocks->context);
         if (!owner->files.main_file ||
             !mm_chunk_owner_file_resize(&storage->io, owner->files.main_file, MM_CHUNK_PREFIX_BYTES))
             goto fail;
@@ -35,7 +38,6 @@ void *mm_chunk_construct_forest(const MMForestConstruction *s, void *source, MMU
     }
     else
     {
-        const MMBlockFileServices *blocks = reader->payloads.files;
         blocks->retain(blocks->context, source);
         owner->files.main_file = source;
         owner->files.main_end = offset + bytes;
