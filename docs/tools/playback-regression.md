@@ -40834,3 +40834,42 @@ the preceding build. The SDL caption interval was within the existing
 144 retail verdicts matched suite `20261208T144651Z-e96b66a5`, including
 45 differences and 40 inconclusive comparisons. Evidence is in
 `tmp/c89-movie-archive-writer`.
+
+## Studio C89 named working cache (8 December 2026)
+
+Studio's C89 movie owner opens existing working movies through the same
+named archive services the save transaction uses to create autosave files.
+The source loader also uses that cache configuration when it selects a
+live working archive. The cache test injected allocation failures during
+create, alias, and reopen. A failed create removed its temporary file and
+registration. A failed alias preserved the live cache, and a failed reopen
+preserved the stored movie. Successful aliases shared a reader and kept
+independent budgets.
+
+Studio Save and Save As reproduced the preceding `.3MM` bytes. A locked
+target retained its bytes and accepted the next Save at the same name.
+Retail reopened both ordinary movies and the recovered movie with the
+expected props. The native round trip released all private workspaces.
+Studio rejected a malformed VMM, restored the prior package mounts, and
+reopened the preceding VMM with matching actor state and pixels. The
+nine VMM workflow checks passed and six VMMs were byte-identical.
+
+Studio's WAV import, MIDI import, and sound copying reproduced three
+movies and nine viewport captures. Marcus reproduced clipboard and caption
+saves, two ordinary VMMs, and eight sound-edit movies, including the dummy
+microphone take. Three storyboard VMMs matched seven sampled images and
+their camera slots. Sampled playback matched for six Studio VMMs and three
+sound-edit VMMs.
+
+All 37 focused x64 checks, 24 x86 checks and 31 C89 syntax checks passed.
+Four focused tests also built and passed in the standalone x86 C engine.
+The changed C sources also passed strict C89 compilation for Windows x86,
+Windows x64 and Linux x64. Studio and Marcus rebuilt, and Marcus was relaunched.
+
+Suite `20261208T153605Z-73fa1222` completed 48 runs, with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and all eight SDL frame, presentation and sound event sequences matched
+the preceding build. All 144 retail verdicts matched, including 45
+differences and 40 inconclusive comparisons. Evidence is in
+`tmp/c89-named-movie-cache`.

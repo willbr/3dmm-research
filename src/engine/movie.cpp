@@ -43,7 +43,7 @@ Actors, Text boxes, etc.
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_sound_archive.h"
 #include "mm/native_stage.h"
-#include "mm/private_archive.h"
+#include "mm/private_archive_cache.h"
 #include "mm/pixel_raster.h"
 #include "engine_sound_writer.h"
 ASSERTNAME
@@ -196,14 +196,12 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
             return 0;
         }
     };
-    s.create_resources = [](void *, void *path) -> void * {
-        return OpenWorkingResourceCache(static_cast<PFilename>(path), true);
-    };
+    s.working_cache = KauaiWorkingResourceServices();
     s.archive_scratch = &host->archiveScratch;
     s.archive_system = koskCur;
     s.archive_write_issue = [](void *, int missing_main) { KauaiReportChunkSaveFailure(missing_main); };
     s.archive_options_issue = [](void *) { Assert(false, "failed to set movie archive options"); };
-    s.files = KauaiNamedArchiveServices()->file_ops;
+    s.files = s.working_cache->archives->file_ops;
     s.read_only = [](void *, void *p) -> int {
         String path;
         static_cast<PFilename>(p)->GetStnPath(&path);

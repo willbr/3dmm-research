@@ -331,25 +331,27 @@ MMPrivateArchive *mm_private_archive_open_named(const MMNamedArchiveServices *s,
 }
 
 static MMResourceCache *cache_opened_archive(MMPrivateArchive *archive, MMI32 budget,
-                                            const MMResourceServices *profile,
-                                            const MMStorageAllocator *owner, const MMStorageAllocator *storage)
+                                            const MMNamedArchiveCacheServices *s)
 {
-    MMResourceCache *cache = mm_private_archive_cache_create(archive, budget, profile, owner, storage);
+    MMResourceCache *cache = mm_private_archive_cache_create(archive, budget, s->resources,
+                                                             s->owner_allocator, s->storage_allocator);
     mm_private_archive_close(archive);
     return cache;
 }
 
-MMResourceCache *mm_private_archive_open_named_cache(const MMNamedArchiveServices *s, void *name, int create,
-                                                    MMI32 budget, const MMResourceServices *profile,
-                                                    const MMStorageAllocator *owner, const MMStorageAllocator *storage)
+MMResourceCache *mm_private_archive_open_named_cache(const MMNamedArchiveCacheServices *s, void *name, int create,
+                                                    MMI32 budget)
 {
-    return cache_opened_archive(mm_private_archive_open_named(s, name, create), budget, profile, owner, storage);
+    if (!s || !s->archives || !name)
+        return NULL;
+    return cache_opened_archive(mm_private_archive_open_named(s->archives, name, create), budget, s);
 }
 
 MMResourceCache *mm_shared_archive_cache_open(const MMSharedArchiveCacheServices *s, void *name, int prefer_working,
                                               MMI32 budget, int *selected, MMChunkOwnerRead **reader)
 {
-    const MMNamedArchiveServices *files = s->files;
+    const MMNamedArchiveCacheServices *working = s->working;
+    const MMNamedArchiveServices *files = working->archives;
     const MMRegisteredFile *file = mm_file_ops_find(files->file_ops, name);
     void *backing = file ? file->object : NULL;
     MMPrivateArchive *archive = mm_private_archive_find(files->registry, backing);
@@ -367,8 +369,8 @@ MMResourceCache *mm_shared_archive_cache_open(const MMSharedArchiveCacheServices
             {
                 source.live = link->owner;
                 source.reader = link->reader;
-                cache = mm_resource_cache_create(&source, budget, s->legacy, s->owner_allocator,
-                                                 s->storage_allocator);
+                cache = mm_resource_cache_create(&source, budget, s->legacy, working->owner_allocator,
+                                                 working->storage_allocator);
             }
         }
         else
@@ -379,7 +381,7 @@ MMResourceCache *mm_shared_archive_cache_open(const MMSharedArchiveCacheServices
         }
     }
     if (archive)
-        cache = cache_opened_archive(archive, budget, s->working, s->owner_allocator, s->storage_allocator);
+        cache = cache_opened_archive(archive, budget, working);
     if (reader && cache)
         *reader = mm_resource_cache_reader(cache);
     return cache;

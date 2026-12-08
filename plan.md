@@ -4547,10 +4547,15 @@ writer directly, including scene and sound publication. Temporary flags
 and error recovery use the live archive's registered backing files.
 Studio supplies native filename storage and diagnostics.
 
-Next, open the movie's working resource cache directly through the C89
-named archive services. Use the same C path for a new autosave file and
-reopening an existing working file, with native allocation and text
-conversion supplied by the host.
+The C89 named archive services now create Studio's autosave cache and
+open existing working movies. The source loader uses the same working
+cache configuration when it selects a live archive. Multiple cache
+references share the live archive while retaining their own budgets.
+
+Next, bind the working archive's streams, resize, and payload copying
+directly to the C89 registered file owner. Reuse the registered file
+operations with native file open, allocation and diagnostics supplied
+by the host.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

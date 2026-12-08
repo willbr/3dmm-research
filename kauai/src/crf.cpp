@@ -252,6 +252,12 @@ MMResourceServices PrivateCacheProfile()
     return s;
 }
 
+const MMResourceServices &WorkingCacheProfile()
+{
+    static const auto profile = TypedCacheServices(PrivateCacheProfile());
+    return profile;
+}
+
 }
 
 MMResourceCache *NewTypedLiveCache(PChunkyFile file, MMI32 budget)
@@ -262,17 +268,21 @@ MMResourceCache *NewTypedLiveCache(PChunkyFile file, MMI32 budget)
 
 MMResourceCache *NewTypedPrivateCache(MMPrivateArchive *archive, MMI32 budget)
 {
-    const auto services = TypedCacheServices(PrivateCacheProfile());
-    return mm_private_archive_cache_create(archive, budget, &services, KauaiResourceObjectAllocator(),
+    return mm_private_archive_cache_create(archive, budget, &WorkingCacheProfile(), KauaiResourceObjectAllocator(),
                                            KauaiCopyAllocator());
+}
+
+const MMNamedArchiveCacheServices *KauaiWorkingResourceServices()
+{
+    static const MMNamedArchiveCacheServices services = {
+        KauaiNamedArchiveServices(), &WorkingCacheProfile(), KauaiResourceObjectAllocator(), KauaiCopyAllocator()};
+    return &services;
 }
 
 MMResourceCache *OpenWorkingResourceCache(Filename *name, bool create, MMI32 budget)
 {
     AssertPo(name, ffniFile);
-    const auto services = TypedCacheServices(PrivateCacheProfile());
-    return mm_private_archive_open_named_cache(KauaiNamedArchiveServices(), name, create, budget, &services,
-                                               KauaiResourceObjectAllocator(), KauaiCopyAllocator());
+    return mm_private_archive_open_named_cache(KauaiWorkingResourceServices(), name, create, budget);
 }
 
 MMResourceCache *OpenForestResourceCache(MMResourceCache *source, MMU32 type, MMU32 number)
@@ -288,13 +298,11 @@ MMResourceCache *OpenForestResourceCache(MMResourceCache *source, MMU32 type, MM
 MMResourceCache *OpenSharedTypedCache(Filename *name, bool preferWorking, bool &selected, MMChunkOwnerRead **reader,
                                       MMI32 budget)
 {
-    const auto working = TypedCacheServices(PrivateCacheProfile());
     const auto legacy = TypedCacheServices(LegacyCacheServices());
     const MMSharedArchiveCacheServices services = {
-        KauaiNamedArchiveServices(), &working, &legacy,
+        KauaiWorkingResourceServices(), &legacy,
         ChunkyFile::CoreRegistry(), ChunkyFile::DiagnoseExtraFile,
-        [](void *archive) -> int { return static_cast<PChunkyFile>(archive)->FSetGrfcfl(fcflNil); },
-        KauaiResourceObjectAllocator(), KauaiCopyAllocator()};
+        [](void *archive) -> int { return static_cast<PChunkyFile>(archive)->FSetGrfcfl(fcflNil); }};
     int live;
     const auto cache = mm_shared_archive_cache_open(&services, name, preferWorking, budget, &live, reader);
     selected = live != 0;

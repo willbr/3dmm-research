@@ -33,6 +33,7 @@ extern "C"
     } MMRollCallBinding;
     struct MMMovieSession;
     struct MMMovieSessionGraph;
+    struct MMNamedArchiveCacheServices;
     typedef struct MMMovieSessionBinding
     {
         /* NULL opens the session from the resource cache's live graph. */
@@ -65,6 +66,8 @@ extern "C"
         MMChunkTitleIO titles;
         int (*save)(void *, void *resources);
         void (*make_persistent)(void *resources);
+        /* When present, open through the named cache instead of open_resources. */
+        const struct MMNamedArchiveCacheServices *working_cache;
     } MMMovieOwnerServices;
     /* Unique owning state. The session borrows its graph through the resource
      * reference and is closed before it. The actor table lives in the state and

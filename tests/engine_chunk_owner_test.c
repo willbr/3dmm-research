@@ -1221,7 +1221,8 @@ static void private_archive_cases(void)
     MMFileRegistry file_registry;
     MMFileOpsHost file_ops = {0};
     MMNamedArchiveServices files = {0};
-    MMSharedArchiveCacheServices shared = {NULL, NULL, NULL, NULL, NULL, refuse_legacy_archive, NULL, NULL};
+    MMNamedArchiveCacheServices working = {0};
+    MMSharedArchiveCacheServices shared = {NULL, NULL, NULL, NULL, refuse_legacy_archive};
     NamedFiles name = {0};
     MMPrivateArchive *archive, *alias;
     MMResourceCache *shared_cache, *cache, *sibling;
@@ -1251,7 +1252,8 @@ static void private_archive_cases(void)
     files.blocks = &blocks;
     files.profile = &profile;
     files.file_ops = &file_ops;
-    shared.files = &files;
+    working.archives = &files;
+    shared.working = &working;
     shared.legacy_registry = &legacy_registry;
     name.file = &host.main;
     mm_file_registry_init(&file_registry, NULL, NULL, NULL);
@@ -1295,6 +1297,10 @@ static void private_archive_cases(void)
     alias = mm_private_archive_open_named(&files, &name, 0);
     CHECK(alias == archive && !name.opens);
     mm_private_archive_close(alias);
+    cache = mm_private_archive_open_named_cache(&working, &name, 0, 128);
+    CHECK(cache && cache->budget == 128 && mm_resource_cache_reader(cache) == mm_private_archive_reader(archive) &&
+          !name.opens);
+    mm_resource_cache_release(cache);
     CHECK(mm_private_archive_save(archive, 0));
     memcpy(valid_bytes, host.main.bytes, host.main.length);
     writer = mm_private_archive_writer(archive);

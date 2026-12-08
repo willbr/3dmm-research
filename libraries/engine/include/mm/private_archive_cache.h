@@ -13,10 +13,16 @@ void mm_private_archive_cache_services(MMPrivateArchive *, const MMHandleService
 MMResourceCache *mm_private_archive_cache_create(MMPrivateArchive *, MMI32 budget,
                                                  const MMResourceServices *,
                                                  const MMStorageAllocator *owner, const MMStorageAllocator *storage);
-/* Open a named working archive and transfer its lifetime to the cache. */
-MMResourceCache *mm_private_archive_open_named_cache(const MMNamedArchiveServices *, void *name, int create,
-                                                    MMI32 budget, const MMResourceServices *,
-                                                    const MMStorageAllocator *owner, const MMStorageAllocator *storage);
+typedef struct MMNamedArchiveCacheServices
+{
+    const MMNamedArchiveServices *archives;
+    const MMResourceServices *resources;
+    const MMStorageAllocator *owner_allocator, *storage_allocator;
+} MMNamedArchiveCacheServices;
+/* Open a named working archive and transfer its lifetime to the cache.
+ * An existing working archive is shared while each cache owns its own budget. */
+MMResourceCache *mm_private_archive_open_named_cache(const MMNamedArchiveCacheServices *, void *name, int create,
+                                                    MMI32 budget);
 /* Open the selected forest chunk as a read-only archive. The archive retains
  * the decoded extent independently of the source cache. The file services
  * must match those used by the source cache. */
@@ -27,12 +33,11 @@ MMPrivateArchive *mm_private_archive_open_resource_forest(MMResourceCache *, MMU
 
 typedef struct MMSharedArchiveCacheServices
 {
-    const MMNamedArchiveServices *files;
-    const MMResourceServices *working, *legacy;
+    const MMNamedArchiveCacheServices *working;
+    const MMResourceServices *legacy;
     const MMChunkContext *legacy_registry;
     void (*extra_collision)(void *owner);
     int (*prepare_legacy)(void *owner);
-    const MMStorageAllocator *owner_allocator, *storage_allocator;
 } MMSharedArchiveCacheServices;
 /* Registered working archives take precedence over legacy owners. An open
  * legacy owner or a constrained file selects the live path. A selected

@@ -79,6 +79,8 @@ extern "C"
          * beside the destination. The name is borrowed during the call's
          * save transaction and an optional owner is transferred to C89. */
         int (*stage_path)(void *, void *destination, MMMovieSavePath *);
+        /* When present, create through the named cache instead of create_resources. */
+        const struct MMNamedArchiveCacheServices *working_cache;
         void *(*create_resources)(void *, void *path);
         /* NULL storage, archive and tag_graph bindings use the live resource cache. */
         MMChunkOwnerStorage *(*archive_storage)(void *resources);

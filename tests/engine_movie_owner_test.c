@@ -293,7 +293,7 @@ static MMMovieOwnerServices owners(Host *h)
         owner_archive, {owner_cache, decode_rollcall, {NULL, NULL, NULL}, missing_rollcall},
         NULL,
         {NULL, MM_TEXT_WINDOWS, MM_TEXT_UTF16_LE, NULL, load_name, set_name, NULL},
-        save, persist};
+        save, persist, NULL};
     s.context = s.actor_allocator.context = s.rollcall.reader.context = h;
     init_tags(h);
     h->tags.cache = owner_cache;

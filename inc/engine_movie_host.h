@@ -34,9 +34,7 @@ inline MMMovieOwnerServices OwnerServices()
 #ifdef DEBUG
     services.actor_trash = 1;
 #endif
-    services.open_resources = [](void *, void *path) -> void * {
-        return Chunky::OpenWorkingResourceCache(static_cast<PFilename>(path), false);
-    };
+    services.working_cache = Chunky::KauaiWorkingResourceServices();
     services.session.open_failed = ReportOpenFailure;
     services.rollcall = RollCallBinding();
     services.titles = mm_resource_cache_title_io(KauaiChunkOwnerTitleIO());

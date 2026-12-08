@@ -8,6 +8,7 @@
 #include "resource_archive_host.h"
 #include "mm/chunk_copy.h"
 #include "mm/native_archive_file.h"
+#include "mm/private_archive_cache.h"
 #include "mm/tag.h"
 #undef size
 ASSERTNAME
@@ -460,6 +461,63 @@ static int WireSourceCase(bool native)
     return 0;
 }
 
+static int NamedWorkingCacheCase()
+{
+    Filename path;
+    CHECK(path.FGetTemp());
+    auto failed = *KauaiWorkingResourceServices();
+    struct AllocationProbe
+    {
+        Filename *name;
+        int attempts = 0;
+        bool sawFile = false;
+    } probe{&path};
+    const MMStorageAllocator reject = {
+        &probe,
+        [](void *p, void *, MMU32, MMU32, int) -> void * {
+            auto &probe = *static_cast<AllocationProbe *>(p);
+            ++probe.attempts;
+            probe.sawFile = FileObject::PfilFromFni(probe.name) != nullptr;
+            return nullptr;
+        },
+        [](void *, void *, MMU32) {}};
+    failed.owner_allocator = &reject;
+    CHECK(!mm_private_archive_open_named_cache(&failed, &path, true, 128));
+    CHECK(probe.attempts == 1 && probe.sawFile && !FileObject::PfilFromFni(&path) && path.TExists() == tNo);
+
+    const auto services = KauaiWorkingResourceServices();
+    auto created = mm_private_archive_open_named_cache(services, &path, true, 128);
+    CHECK(created && created->budget == 128);
+    const auto reader = mm_resource_cache_reader(created);
+    const auto file = mm_chunk_owner_main_registration(reader->storage);
+    CHECK(file && (file->owner->flags & MM_FILE_TEMP));
+    CHECK(!mm_private_archive_open_named_cache(&failed, &path, false, 256));
+    CHECK(probe.attempts == 2 && probe.sawFile && mm_resource_cache_reader(created) == reader);
+    auto alias = mm_private_archive_open_named_cache(services, &path, false, 256);
+    CHECK(alias && alias != created && alias->budget == 256 && mm_resource_cache_reader(alias) == reader);
+
+    const auto archive = static_cast<MMPrivateArchive *>(created->file);
+    const auto editor = mm_private_archive_editor(archive);
+    const MMU32 type = 'TEST';
+    MMU32 number;
+    CHECK(editor.add(editor.context, type, 0, &number, nullptr));
+    CHECK(editor.put(editor.context, type, number, "data", 4) && mm_private_archive_save(archive, type));
+    CHECK(mm_registered_file_set_flags(file, 0, MM_FILE_TEMP));
+    mm_resource_cache_release(created);
+    CHECK(mm_resource_cache_contains(alias, type, number, 0));
+    mm_resource_cache_release(alias);
+    CHECK(!FileObject::PfilFromFni(&path) && path.TExists() == tYes);
+
+    CHECK(!mm_private_archive_open_named_cache(&failed, &path, false, 256));
+    CHECK(probe.attempts == 3 && probe.sawFile && !FileObject::PfilFromFni(&path) && path.TExists() == tYes);
+    auto reopened = mm_private_archive_open_named_cache(services, &path, false, 256);
+    CHECK(reopened && mm_resource_cache_contains(reopened, type, number, 0));
+    CHECK(mm_resource_cache_reader(reopened)->storage->owner->add_to_extra);
+    mm_resource_cache_release(reopened);
+    CHECK(path.FDelete());
+    return 0;
+}
+
 static int SharedArchiveSourceCase()
 {
     Filename path;
@@ -569,7 +627,8 @@ int main()
         CHECK(resourceSnapshot);
     }
     CHECK(CacheCases() == 0 && ManagerCases() == 0 && TypedManagerCases() == 0 && LargeResidentCase() == 0 &&
-          WireSourceCase(false) == 0 && WireSourceCase(true) == 0 && SharedArchiveSourceCase() == 0 &&
+          WireSourceCase(false) == 0 && WireSourceCase(true) == 0 && NamedWorkingCacheCase() == 0 &&
+          SharedArchiveSourceCase() == 0 &&
           EmbeddedForestCase(false) == 0 && EmbeddedForestCase(true) == 0);
     if (resourceSnapshot)
         CHECK(std::fclose(resourceSnapshot) == 0);

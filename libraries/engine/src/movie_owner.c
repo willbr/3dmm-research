@@ -4,6 +4,7 @@
 #include "mm/movie_rollcall.h"
 #include "mm/movie_root.h"
 #include "mm/movie_session.h"
+#include "mm/private_archive_cache.h"
 #include <string.h>
 void mm_movie_state_init(MMMovieState *m, unsigned title_unit)
 {
@@ -107,7 +108,8 @@ int mm_movie_load(MMMovieState *m, void *path, MMU32 number, const MMMovieOwnerS
     MMMovieState loaded;
     MMU32 scene_number;
     mm_movie_state_init(&loaded, m->title.unit);
-    loaded.resources = s->open_resources(s->context, path);
+    loaded.resources = s->working_cache ? mm_private_archive_open_named_cache(s->working_cache, path, 0, 0)
+                                        : s->open_resources(s->context, path);
     if (!loaded.resources)
         return 0;
     loaded.movieNumber = number;

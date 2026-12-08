@@ -5,6 +5,7 @@
 #include "mm/movie_rollcall.h"
 #include "mm/movie_root.h"
 #include "mm/movie_sound.h"
+#include "mm/private_archive_cache.h"
 #include "mm/document_lifecycle.h"
 #include "mm/file_ops.h"
 #include "mm/scene_store.h"
@@ -248,7 +249,8 @@ int mm_movie_save_resources(const MMMovieSaveServices *s)
     stage = reserve_stage(s, NULL);
     if (!stage)
         return 0;
-    s->data->resources = s->create_resources(s->context, stage->path.name);
+    s->data->resources = s->working_cache ? mm_private_archive_open_named_cache(s->working_cache, stage->path.name, 1, 0)
+                                          : s->create_resources(s->context, stage->path.name);
     finish_stage(s->state, stage, s->data->resources != NULL);
     if (!s->data->resources)
         return 0;
