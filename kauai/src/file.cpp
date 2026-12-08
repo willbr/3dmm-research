@@ -804,7 +804,12 @@ bool DataBlock::FGetFlo(PFileLocation pflo, bool fPackedOk)
     if (result == MM_DATA_PACKED) { Bug("accessing packed data"); return false; }
     if (result != MM_DATA_OK) { TrashVar(pflo); return false; }
     auto *adapter = KauaiFileObjectForBlock(_state.files, file.file);
-    if (file.file && !adapter) { TrashVar(pflo); return false; }
+    if (file.file && !adapter)
+    {
+        _state.files->release(_state.files->context, file.file);
+        TrashVar(pflo);
+        return false;
+    }
     *pflo = {adapter, static_cast<FilePosition>(file.offset), static_cast<LegacyLong>(file.length)};
     return true;
 }

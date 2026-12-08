@@ -113,8 +113,6 @@ class ChunkyFile : public ChunkyFile_PAR
     MMChunkOwnerRead &_reader;
     MMChunkOwnerStorage &_storage;
     MMChunkOwner &_owner;
-    PFileObject _MainFile() { return static_cast<PFileObject>(_owner.files.main_file); }
-    PFileObject _ExtraFile() { return static_cast<PFileObject>(_owner.files.extra_file); }
     MMChunkTable *_Index() { return static_cast<MMChunkTable *>(_owner.files.index); }
 
     // static member variables
@@ -145,9 +143,7 @@ class ChunkyFile : public ChunkyFile_PAR
     bool _FFindChild(LegacyLong icrpPar, ChunkTagOrType ctgChild, ChunkNumber cnoChild, ChildChunkID chid, LegacyLong *pikid);
     bool _FFindChidCtg(ChunkTagOrType ctgPar, ChunkNumber cnoPar, ChildChunkID chid, ChunkTagOrType ctg, ChildChunkIdentification *pkid);
     bool _FGetName(LegacyLong icrp, PString pstn);
-    void _GetFlo(LegacyLong icrp, PFileLocation pflo);
-    bool _GetBlockLocation(LegacyLong icrp, PFileLocation pflo);
-    void _GetBlck(LegacyLong icrp, PDataBlock pblck);
+    bool _GetBlck(LegacyLong icrp, PDataBlock pblck);
 
   public:
     // static methods
@@ -172,7 +168,7 @@ class ChunkyFile : public ChunkyFile_PAR
     static void ClearMarks(void);
     static void CloseUnmarked(void);
 #ifdef CHUNK_STATS
-    static void DumpStn(PString pstn, PFileObject pfil = pvNil);
+    static void DumpStn(PString pstn, PFilename name = pvNil);
 #endif // CHUNK_STATS
 
     void AddRef(void) override;

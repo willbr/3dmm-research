@@ -32,7 +32,7 @@ PBPMP EngineTexture::Pixelmap(PTextureMap texture)
 bool EngineTexture::Write(PTextureMap texture, PChunkyFile file, ChunkTagOrType type, ChunkNumber *number)
 {
     AssertPo(file, 0);
-    return Write(texture, file->EditIndex(), KauaiBlockFileServices(), type, number);
+    return Write(texture, file->EditIndex(), file->ReadOwner()->payloads.files, type, number);
 }
 
 bool EngineTexture::Write(PTextureMap texture, const MMChunkEdit &edit, const MMBlockFileServices *files,
@@ -71,8 +71,13 @@ bool EngineTexture::WriteStandalone(PTextureMap texture, PFilename filename, boo
 #endif
     AssertPo(filename, ffniFile);
     AssertNilOrPo(sink, 0);
+    auto services = *mm_kauai_texture_host()->services;
+    auto payloads = *services.payloads;
+    // The standalone factory returns a FileObject token.
+    payloads.files = KauaiBlockFileServices();
+    services.payloads = &payloads;
     return mm_texture_standalone(mm_texture_owner_resource(texture), filename, compress, sink,
-                                 mm_kauai_texture_host()->services) != 0;
+                                 &services) != 0;
 }
 
 #ifdef DEBUG

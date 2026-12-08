@@ -41675,3 +41675,46 @@ and eight SDL frame, presentation and sound-event sequences matched suite
 file against its ISO manifest, 288 product files across six older retail
 test packages now share disk storage. Evidence is in
 `tmp/c89-chunky-named-files`.
+
+## C89 chunky archive backing registrations (8 December 2026)
+
+ChunkyFile now stores the main and extra files as C registrations. Named
+archives, chunk edits, resource caches and forests use the working file
+provider. A block retains its new file through that provider before
+releasing any previous payload. Legacy file-location calls materialize
+the native adapter on demand and preserve borrowed and owned references.
+
+The native fixture checks both backing registrations, adapter-free block
+access, borrowed and retained legacy locations over the same extent, and
+a block that outlives the archive. Existing forest, cache and Studio save
+fixtures exercise their normal entry points with registered tokens.
+
+The additional texture fixture exposed two file-provider assumptions.
+Archive-backed writes now use the destination archive's provider. The
+standalone exporter pairs its FileObject factory with the legacy file
+services. The texture fixture passed its enforced `C5DC711A` fingerprint
+after the fixes. The model, material, depth, sound payload and text-store
+fixtures also passed.
+
+Studio and Marcus rebuilt, and Marcus was relaunched. The 55 focused x64
+tests, 49 focused x86 tests, 24 standalone x86 tests, 31 strict C89 syntax
+checks and separate Archive API suite passed. The changed C sources
+also passed strict compilation on Windows x86 and x64 and Linux x64.
+Studio's save and reopen round trip matched the previous movie bytes and
+all 18 fingerprints and released its private workspaces.
+
+Ordinary and read-only saves, the recovered locked save, six VMM outputs
+and five portable workflow images matched the prior build byte for byte.
+Rejecting a malformed VMM restored the previous mounts, actor state and
+viewport. Retail reopened all three saves with matching actor state in
+suite `20261208T215500Z-722ff164`.
+
+Suite `20261208T215534Z-5bbdfce4` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound-event sequences matched suite
+`20261208T213357Z-4059914b`. All 144 retail verdicts matched, including
+45 differences and 40 inconclusive comparisons. After verification against
+their ISO manifests, 192 identical product files in older retail test
+packages share disk storage. Evidence is in `tmp/c89-chunky-registrations`
+and `tmp/c89-regs-verified`.

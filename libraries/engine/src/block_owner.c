@@ -193,10 +193,11 @@ int mm_owned_block_clear(MMOwnedBlock *b)
         b->handles->release(b->handles->context, handle);
     return OK;
 }
-int mm_owned_block_set_file(MMOwnedBlock *b, const MMBlockFile *file, int packed)
+int mm_owned_block_bind_file(MMOwnedBlock *b, const MMBlockFileServices *files, const MMBlockFile *file, int packed)
 {
     MMBlockView view;
-    if (!file || !file->file || mm_owned_block_check(b) != OK)
+    void *token;
+    if (!file || !file->file || mm_owned_block_check(b) != OK || !services_valid(b->handles, files))
         return BAD;
     memset(&view, 0, sizeof(view));
     view.kind = MM_BLOCK_FILE;
@@ -205,11 +206,17 @@ int mm_owned_block_set_file(MMOwnedBlock *b, const MMBlockFile *file, int packed
     view.packed = packed != 0;
     if (mm_block_check(&view, 0, view.length, 1, NULL) != OK)
         return BAD;
-    b->files->retain(b->files->context, file->file);
+    token = file->file;
+    files->retain(files->context, token);
     mm_owned_block_clear(b);
-    b->file = file->file;
+    b->files = files;
+    b->file = token;
     b->view = view;
     return OK;
+}
+int mm_owned_block_set_file(MMOwnedBlock *b, const MMBlockFile *file, int packed)
+{
+    return b ? mm_owned_block_bind_file(b, b->files, file, packed) : BAD;
 }
 int mm_owned_block_set_handle(MMOwnedBlock *b, void **handle, int packed)
 {

@@ -503,6 +503,39 @@ static void TestContainerFileNames()
     Check(target.FDelete());
 }
 
+static void TestContainerFileRegistrations()
+{
+    Filename name;
+    Check(name.FGetTemp());
+    auto archive = ChunkyFile::PcflCreate(&name, fcflWriteEnable);
+    Check(archive);
+    auto reader = archive->ReadOwner();
+    auto &files = reader->storage->owner->files;
+    auto *main = static_cast<MMRegisteredFile *>(files.main_file);
+    Check(reader->payloads.files == KauaiWorkingFileServices() && main && !FileObject::ExistingAdapter(main));
+    char payload[] = "registered payload";
+    Check(archive->FPutPv(payload, sizeof(payload), 'DATA', 1) && archive->FSave('DATA'));
+    Check(archive->FEnsureOnExtra('DATA', 1));
+    auto *extra = static_cast<MMRegisteredFile *>(files.extra_file);
+    Check(extra && extra != main && !FileObject::ExistingAdapter(extra));
+
+    DataBlock block;
+    Check(archive->FFind('DATA', 1, &block) && block.CoreBlock()->file == extra && !FileObject::ExistingAdapter(extra));
+    const auto retained = extra->references->count;
+    FileLocation borrowed, owned;
+    Check(archive->FFindFlo('DATA', 1, &borrowed) && borrowed.pfil == FileObject::ExistingAdapter(extra));
+    Check(extra->references->count == retained);
+    Check(block.FGetFlo(&owned) && owned.pfil == borrowed.pfil && owned.fp == borrowed.fp && owned.cb == borrowed.cb);
+    Check(extra->references->count == retained + 1);
+    ReleasePpo(&owned.pfil);
+
+    ReleasePpo(&archive);
+    char read[sizeof(payload)];
+    Check(block.FRead(read) && !std::memcmp(read, payload, sizeof(payload)));
+    block.Free();
+    Check(name.FDelete());
+}
+
 static void TestStorageRouting()
 {
     FILE *snapshot=nullptr;
@@ -5117,6 +5150,7 @@ int main()
     TestContainerLifecycle();
     TestContainerConstruction();
     TestContainerFileNames();
+    TestContainerFileRegistrations();
     TestContainerRegistry();
     TestChunkTableBaseline();
     TestPieceEdits();

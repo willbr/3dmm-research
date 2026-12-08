@@ -214,7 +214,7 @@ MMResourceServices LegacyCacheServices()
 {
     MMResourceServices s = {};
     s.handles = KauaiHandleServices();
-    s.block_files = KauaiBlockFileServices();
+    s.block_files = KauaiWorkingFileServices();
     s.copy = ResourceCopyProfile(false);
 #ifdef DEBUG
     s.mark_source = [](MMResourceCache *cache) { MarkMemObj(static_cast<PChunkyFile>(cache->file)); };
@@ -281,7 +281,7 @@ const MMNativeArchiveCacheProfile *KauaiSourceArchiveCacheProfile()
     static const auto working = KauaiWorkingResourceServices();
     static const auto legacy = TypedCacheServices(LegacyCacheServices());
     static const MMSharedArchiveCacheServices live = {
-        working, &legacy, ChunkyFile::CoreRegistry(), KauaiBlockFileServices(), ChunkyFile::DiagnoseExtraFile,
+        working, &legacy, ChunkyFile::CoreRegistry(), legacy.block_files, ChunkyFile::DiagnoseExtraFile,
         DebugShip(ChunkyFile::ValidateRegisteredContainer, nullptr)};
     static const auto stored = [] {
         auto services = NativeSourceCacheServices();
@@ -420,7 +420,10 @@ PChunkyResourceFile ChunkyResourceFile::_PcrfNew(const MMResourceSource &source,
         cache->_wirePath = *path;
     }
     else if (source.index)
+    {
+        services.block_files = KauaiBlockFileServices();
         cache->_legacyWireFile = static_cast<PFileObject>(source.backing);
+    }
     if (source.index)
         services.copy = ResourceCopyProfile(services.block_files == KauaiBlockFileServices());
     int diagnostic = 0;

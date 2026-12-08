@@ -4693,9 +4693,15 @@ Chunky save, movie save and the facade use the same C temporary-file
 operations. The native fixture verifies archive identity at both swapped
 paths and deletion of the displaced file on close.
 
-Next, bind the legacy chunky owner's main and extra files to registered
-file tokens. Adapt legacy file-location and diagnostic callers at their
-boundaries.
+The legacy chunky owner's main and extra files now use the same C file
+registrations as working archives. Named opens, payloads, saves and forest
+transfers carry registered tokens. Chunk blocks can change providers
+while retaining the new extent before dropping the old one. The legacy
+file-location API creates a FileObject adapter when needed. Cache lookup
+and diagnostics can use the registration directly.
+
+Next, move file-backed byte-stream pieces to registered file tokens and
+convert legacy file locations at the stream boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

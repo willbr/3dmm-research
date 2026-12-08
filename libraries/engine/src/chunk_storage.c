@@ -155,12 +155,7 @@ int mm_chunk_add_block_copy(const MMChunkEdit *edit, const MMBlockFileServices *
 
 static int bind_empty_file(MMOwnedBlock *block, const MMBlockFileServices *files, const MMBlockFile *extent, int packed)
 {
-    MMOwnedBlock output;
-    if (mm_owned_block_init(&output, block->handles, files ? files : block->files) != MM_DATA_OK ||
-        mm_owned_block_set_file(&output, extent, packed) != MM_DATA_OK)
-        return 0;
-    *block = output;
-    return 1;
+    return mm_owned_block_bind_file(block, files ? files : block->files, extent, packed) == MM_DATA_OK;
 }
 
 static int add_block(const MMChunkEdit *edit, MMU32 type, MMU32 bytes, MMU32 *number, MMOwnedBlock *block)

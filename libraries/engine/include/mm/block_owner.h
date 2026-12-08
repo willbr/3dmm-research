@@ -117,6 +117,9 @@ extern "C"
     /* Retain the borrowed file before releasing the prior state.
      * Handle input is independently owned, adopted and set to NULL on success. */
     int mm_owned_block_set_file(MMOwnedBlock *, const MMBlockFile *, int packed);
+    /* Bind an extent from another provider, retaining it before dropping the
+     * old payload through its original services. Failure preserves the block. */
+    int mm_owned_block_bind_file(MMOwnedBlock *, const MMBlockFileServices *, const MMBlockFile *, int packed);
     int mm_owned_block_set_handle(MMOwnedBlock *, void **handle, int packed);
     /* Preserve packed state; try NORMAL memory below 8 MiB, then an empty temp file.
      * Failures leave the prior owner intact. Files are not extended by selection. */

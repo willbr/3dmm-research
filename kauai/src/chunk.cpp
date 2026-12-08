@@ -193,7 +193,7 @@ FilePosition _fpStats;
 /***************************************************************************
     Static method to dump a string to the chunk stats file
 ***************************************************************************/
-void ChunkyFile::DumpStn(PString pstn, PFileObject pfil)
+void ChunkyFile::DumpStn(PString pstn, PFilename name)
 {
     Filename fni;
     String stn;
@@ -207,10 +207,9 @@ void ChunkyFile::DumpStn(PString pstn, PFileObject pfil)
         }
     }
 
-    if (pvNil != pfil)
+    if (name)
     {
-        pfil->GetFni(&fni);
-        fni.GetStnPath(&stn);
+        name->GetStnPath(&stn);
         stn.FAppendSz(PszLit(": "));
         _pfilStats->FWriteRgbSeq(stn.Prgch(), LwMul(stn.Cch(), size(achar)), &_fpStats);
     }
@@ -308,7 +307,9 @@ ChunkyFile::ChunkyFile(MMChunkArchive *archive)
         else
             text.FFormatSz(PszLit("Fetch from %z: '%f', 0x%08x, fp = 0x%08x, cb = 0x%08x"),
                 entry->flags & fcrpOnExtra ? PszLit("extra") : PszLit("main"), entry->type, entry->number, entry->offset, entry->bytes);
-        DumpStn(&text, self->_MainFile());
+        Filename name;
+        self->GetFni(&name);
+        DumpStn(&text, &name);
     };
 #endif
     // add it to the linked list
@@ -347,7 +348,8 @@ PChunkyFile ChunkyFile::PcflOpen(Filename *pfni, LegacyUlong grfcfl)
     AssertPo(pfni, ffniFile);
     Assert(!(grfcfl & fcflTemp), "can't open a file as temp");
     const auto services = _ConstructionServices();
-    return static_cast<PChunkyFile>(mm_chunk_construct(&services, pfni, grfcfl, 0));
+    auto name = pfni->CoreValue();
+    return static_cast<PChunkyFile>(mm_chunk_construct(&services, &name, grfcfl, 0));
 }
 
 /***************************************************************************
@@ -366,7 +368,7 @@ bool ChunkyFile::FReopen(void)
 MMChunkConstruction ChunkyFile::_ConstructionServices()
 {
     static_assert(ffilWriteEnable == 1 && ffilDenyWrite == 2 && ffilDenyRead == 4 && ffilTemp == 16, "file flag encoding");
-    return {nullptr, KauaiBlockFileServices(), &_context, _NewArchiveLink,
+    return {nullptr, KauaiWorkingFileServices(), &_context, _NewArchiveLink,
         DiagnoseExtraFile,
         [](void *, int issue) {
             if (issue == MM_CONTAINER_ALREADY_OPEN) Bug("trying to create an open file");
@@ -384,7 +386,8 @@ PChunkyFile ChunkyFile::PcflCreate(Filename *pfni, LegacyUlong grfcfl)
 {
     AssertPo(pfni, ffniFile);
     const auto services = _ConstructionServices();
-    return static_cast<PChunkyFile>(mm_chunk_construct(&services, pfni, grfcfl, 1));
+    auto name = pfni->CoreValue();
+    return static_cast<PChunkyFile>(mm_chunk_construct(&services, &name, grfcfl, 1));
 }
 /***************************************************************************
     Static method to create a temporary chunky file in the same directory as
@@ -396,7 +399,9 @@ PChunkyFile ChunkyFile::PcflCreateTemp(Filename *pfni)
     AssertNilOrPo(pfni, ffniFile);
     Filename scratch;
     const auto services = _ConstructionServices();
-    return static_cast<PChunkyFile>(mm_chunk_construct_temp(&services, pfni, &scratch));
+    auto name = pfni ? pfni->CoreValue() : MMFilenameValue{};
+    auto temporary = scratch.CoreValue();
+    return static_cast<PChunkyFile>(mm_chunk_construct_temp(&services, pfni ? &name : nullptr, &temporary));
 }
 
 /***************************************************************************
@@ -406,7 +411,8 @@ PChunkyFile ChunkyFile::PcflCreateTemp(Filename *pfni)
 PChunkyFile ChunkyFile::PcflFromFni(Filename *pfni)
 {
     AssertPo(pfni, ffniFile);
-    const auto link = mm_chunk_context_find(&_context, mm_block_file_find(KauaiBlockFileServices(), pfni),
+    auto name = pfni->CoreValue();
+    const auto link = mm_chunk_context_find(&_context, mm_block_file_find(KauaiWorkingFileServices(), &name),
                                             DiagnoseExtraFile);
     return link ? static_cast<PChunkyFile>(link->owner) : nullptr;
 }
@@ -437,7 +443,8 @@ bool ChunkyFile::FWriteChunkTree(ChunkTagOrType ctg, ChunkNumber cno, PFileObjec
 {
     AssertThis(0); AssertNilOrPo(pfilDst, 0); AssertNilOrVarMem(pcb);
     MMU32 bytes;
-    if (mm_chunk_reader_export_forest(&_reader, pfilDst, ctg, cno, fpDst, &bytes) != MM_CHUNK_OK)
+    auto *destination = FileObject::CoreFileRegistration(pfilDst);
+    if (mm_chunk_reader_export_forest(&_reader, destination, ctg, cno, fpDst, &bytes) != MM_CHUNK_OK)
     { TrashVar(pcb); return false; }
     if (pcb) *pcb = bytes;
     return true;
@@ -456,7 +463,8 @@ PChunkyFile ChunkyFile::PcflReadForestFromFlo(PFileLocation pflo, bool fCopyData
     AssertVarMem(pflo);
     AssertPo(pflo->pfil, 0);
     return static_cast<PChunkyFile>(
-        mm_chunk_construct_forest(&_ForestServices(), pflo->pfil, pflo->fp, pflo->cb, fCopyData));
+        mm_chunk_construct_forest(&_ForestServices(), FileObject::CoreFileRegistration(pflo->pfil),
+                                  pflo->fp, pflo->cb, fCopyData));
 }
 /***************************************************************************
     Return whether the chunk contains a forest of subchunks.
@@ -593,6 +601,13 @@ void ChunkyFile::Release(void)
     mm_chunk_link_release(&_link);
 }
 #ifdef DEBUG
+static void ValidateChunkBacking(MMRegisteredFile *file)
+{
+    AssertVarMem(file);
+    Assert(file && file->owner && file->references, "bad chunky file registration");
+    AssertNilOrPo(FileObject::ExistingAdapter(file), 0);
+}
+
 /***************************************************************************
     Assert the validity of the chunky file.  If fcflFull, does some checking
     of the index.  If fcflGraph, does fcflFull and checks the graph structure
@@ -620,7 +635,7 @@ void ChunkyFile::AssertValid(LegacyUlong grfcfl)
     Assert(!_owner.files.invalid_main || _owner.add_to_extra, 0);
 
     AssertVarMem(_Index());
-    AssertPo(_MainFile(), 0);
+    ValidateChunkBacking(static_cast<MMRegisteredFile *>(_owner.files.main_file));
     if (_owner.files.main_map != pvNil)
     {
         AssertPvAlloced(_owner.files.main_map, sizeof(*_owner.files.main_map));
@@ -628,9 +643,9 @@ void ChunkyFile::AssertValid(LegacyUlong grfcfl)
     }
     Assert(_owner.files.main_end >= fpBase, "fpMac wrong");
 
-    if (_ExtraFile() != pvNil)
+    if (_owner.files.extra_file)
     {
-        AssertPo(_ExtraFile(), 0);
+        ValidateChunkBacking(static_cast<MMRegisteredFile *>(_owner.files.extra_file));
         if (_owner.files.extra_map != pvNil)
             AssertPvAlloced(_owner.files.extra_map, sizeof(*_owner.files.extra_map));
     }
@@ -675,7 +690,7 @@ void ChunkyFile::AssertValid(LegacyUlong grfcfl)
         // assert that the file storage (fp,cb) is OK
         if (mm_chunk_record_flags(&crp, expandedRecords, fcrpOnExtra))
         {
-            Assert(_ExtraFile() != pvNil, "fcrpOnExtra wrong");
+            Assert(_owner.files.extra_file, "fcrpOnExtra wrong");
             AssertIn(crp.fp, 0, _owner.files.extra_end);
             AssertIn(mm_chunk_record_bytes(&crp, expandedRecords), 1, _owner.files.extra_end - crp.fp + 1);
             cbTotExtra += mm_chunk_record_bytes(&crp, expandedRecords);
@@ -882,36 +897,28 @@ bool ChunkyFile::FEnsureOnExtra(ChunkTagOrType ctg, ChunkNumber cno)
 
     return mm_chunk_owner_cache(&_storage, icrp, nullptr) == MM_CHUNK_OK;
 }
-/***************************************************************************
-    Get the FileLocation from the chunk.
-***************************************************************************/
-void ChunkyFile::_GetFlo(LegacyLong icrp, PFileLocation pflo)
+namespace
 {
-    AssertThis(0);
-    AssertVarMem(pflo);
-
-    MMChunkLocation location;
-    AssertDo(mm_chunk_owner_fetch(&_storage, icrp, &location) == MM_CHUNK_OK, "invalid chunk fetch");
-    *pflo = {static_cast<PFileObject>(location.file), static_cast<FilePosition>(location.offset), static_cast<LegacyLong>(location.bytes)};
-    AssertPo(pflo->pfil, 0);
+bool BindChunkBlock(const MMBlockFileServices *files, const MMChunkLocation &location, PDataBlock block, bool packed)
+{
+    const MMBlockFile extent = {location.file, location.offset, location.bytes};
+    return mm_owned_block_bind_file(block->CoreBlock(), files, &extent, packed) == MM_DATA_OK;
 }
-/***************************************************************************
-    Get the DataBlock from the chunk.
-***************************************************************************/
-bool ChunkyFile::_GetBlockLocation(LegacyLong position, PFileLocation location)
-{
-    _GetFlo(position, location);
-    return mm_chunk_record_flags(ChunkFixed(_Index(), position), expandedRecords, fcrpPacked) != 0;
 }
 
-void ChunkyFile::_GetBlck(LegacyLong icrp, PDataBlock pblck)
+bool ChunkyFile::_GetBlck(LegacyLong icrp, PDataBlock pblck)
 {
     AssertThis(0);
     AssertPo(pblck, 0);
-
-    FileLocation flo;
-    const bool packed = _GetBlockLocation(icrp, &flo);
-    pblck->Set(&flo, packed);
+    MMChunkLocation location;
+    if (mm_chunk_owner_fetch(&_storage, icrp, &location) == MM_CHUNK_OK)
+    {
+        const bool packed = mm_chunk_record_flags(ChunkFixed(_Index(), icrp), expandedRecords, fcrpPacked) != 0;
+        if (BindChunkBlock(_storage.block_files, location, pblck, packed))
+            return true;
+    }
+    pblck->Free();
+    return false;
 }
 
 /***************************************************************************
@@ -931,10 +938,7 @@ bool ChunkyFile::FFind(ChunkTagOrType ctg, ChunkNumber cno, DataBlock *pblck)
         return fFalse;
     }
 
-    if (pvNil != pblck)
-        _GetBlck(icrp, pblck);
-
-    return fTrue;
+    return !pblck || _GetBlck(icrp, pblck);
 }
 
 bool ChunkyFile::FFindBlockFile(ChunkTagOrType type, ChunkNumber number, MMBlockFile *file, int *packed)
@@ -949,7 +953,7 @@ const MMChunkPayloadServices *KauaiChunkPayloadServices()
 {
     static const MMChunkPayloadServices services = {
         KauaiHandleServices(),
-        KauaiBlockFileServices(),
+        KauaiWorkingFileServices(),
         [](void *archive, MMU32 type, MMU32 number, MMBlockFile *file, int *packed) -> int {
             return static_cast<PChunkyFile>(archive)->FFindBlockFile(type, number, file, packed);
         },
@@ -968,15 +972,18 @@ bool ChunkyFile::FFindFlo(ChunkTagOrType ctg, ChunkNumber cno, PFileLocation pfl
     AssertVarMem(pflo);
 
     LegacyLong icrp;
-
-    if (!_FFindCtgCno(ctg, cno, &icrp))
+    MMChunkLocation location;
+    if (_FFindCtgCno(ctg, cno, &icrp) && mm_chunk_owner_fetch(&_storage, icrp, &location) == MM_CHUNK_OK)
     {
-        TrashVar(pflo);
-        return fFalse;
+        auto *file = KauaiFileObjectForBlock(_storage.block_files, location.file);
+        if (file)
+        {
+            *pflo = {file, static_cast<FilePosition>(location.offset), static_cast<LegacyLong>(location.bytes)};
+            return fTrue;
+        }
     }
-
-    _GetFlo(icrp, pflo);
-    return fTrue;
+    TrashVar(pflo);
+    return fFalse;
 }
 
 /***************************************************************************
@@ -1080,6 +1087,7 @@ bool ChunkyFile::_FFindCtgCno(ChunkTagOrType ctg, ChunkNumber cno, LegacyLong *p
 namespace {
 struct ChunkPayloadHost
 {
+    const MMBlockFileServices *files;
     PDataBlock output, source, temporary;
 };
 }
@@ -1098,17 +1106,17 @@ MMChunkEdit ChunkyFile::_PayloadEdit(void *context)
         auto block = host->output ? host->output : added ? host->temporary : nullptr;
         if (!block) return;
         if (!location) { block->Free(); return; }
-        FileLocation native = {static_cast<PFileObject>(location->file), static_cast<FilePosition>(location->offset),
-            static_cast<LegacyLong>(location->bytes)};
-        block->Set(&native);
+        AssertDo(BindChunkBlock(host->files, *location, block, false), "invalid chunk output");
     };
     edit.write = [](void *c, const MMChunkLocation *location, int added) -> int {
         auto host = static_cast<ChunkPayloadHost *>(c);
-        auto block = host->output ? host->output : host->temporary;
-        FileLocation native = {static_cast<PFileObject>(location->file), static_cast<FilePosition>(location->offset),
-            static_cast<LegacyLong>(location->bytes)};
-        if (host->source) return added ? host->source->FWriteToBlck(block, fTrue) : host->source->FWriteToFlo(&native, fTrue);
-        return 1;
+        if (!host->source)
+            return 1;
+        if (added)
+            return host->source->FWriteToBlck(host->output ? host->output : host->temporary, fTrue);
+        DataBlock destination;
+        return BindChunkBlock(host->files, *location, &destination, false) &&
+               host->source->FWriteToBlck(&destination, fTrue);
     };
     return edit;
 }
@@ -1159,7 +1167,7 @@ bool ChunkyFile::FAddPv(void *pv, LegacyLong cb, ChunkTagOrType ctg, ChunkNumber
     AssertIn(cb, 0, kcbMax);
     AssertPvCb(pv, cb);
     const auto edit = EditIndex();
-    const bool ok = mm_chunk_add_bytes(&edit, KauaiBlockFileServices(), ctg, pv, cb, pcno) == MM_CHUNK_OK;
+    const bool ok = mm_chunk_add_bytes(&edit, _storage.block_files, ctg, pv, cb, pcno) == MM_CHUNK_OK;
     if (!ok)
         TrashVar(pcno);
     AssertThis(0);
@@ -1199,7 +1207,7 @@ bool ChunkyFile::FAddBlck(PDataBlock pblckSrc, ChunkTagOrType ctg, ChunkNumber *
     AssertVarMem(pcno);
 
     const auto edit = EditIndex();
-    const bool ok = mm_chunk_add_block_copy(&edit, KauaiBlockFileServices(), KauaiCopyAllocator(), ctg,
+    const bool ok = mm_chunk_add_block_copy(&edit, _storage.block_files, KauaiCopyAllocator(), ctg,
                                             pblckSrc->CoreBlock(), pcno) == MM_CHUNK_OK;
     if (!ok)
         TrashVar(pcno);
@@ -1270,7 +1278,7 @@ bool ChunkyFile::FAddChildHq(ChunkTagOrType ctgPar, ChunkNumber cnoPar, ChildChu
 bool ChunkyFile::_FAdd(LegacyLong cb, ChunkTagOrType ctg, ChunkNumber cno, LegacyLong icrp, PDataBlock pblck)
 {
     AssertBaseThis(0); AssertIn(cb, 0, kcbMax); AssertNilOrPo(pblck, 0);
-    ChunkPayloadHost host = {pblck, nullptr, nullptr};
+    ChunkPayloadHost host = {_storage.block_files, pblck, nullptr, nullptr};
     const auto edit = _PayloadEdit(&host);
     const bool ok = mm_chunk_add(&edit, ctg, cno, icrp, cb, nullptr) == MM_CHUNK_OK;
     AssertThis(0);
@@ -1298,7 +1306,7 @@ bool ChunkyFile::FPutPv(void *pv, LegacyLong cb, ChunkTagOrType ctg, ChunkNumber
     AssertPvCb(pv, cb);
 
     const auto edit = EditIndex();
-    const bool ok = mm_chunk_put_bytes(&edit, KauaiBlockFileServices(), ctg, cno, pv, cb) == MM_CHUNK_OK;
+    const bool ok = mm_chunk_put_bytes(&edit, _storage.block_files, ctg, cno, pv, cb) == MM_CHUNK_OK;
     AssertThis(0);
     return ok;
 }
@@ -1331,7 +1339,7 @@ bool ChunkyFile::FPutBlck(PDataBlock pblckSrc, ChunkTagOrType ctg, ChunkNumber c
     AssertPo(pblckSrc, 0);
 
     const auto edit = EditIndex();
-    const bool ok = mm_chunk_put_block(&edit, KauaiBlockFileServices(), KauaiCopyAllocator(), ctg, cno,
+    const bool ok = mm_chunk_put_block(&edit, _storage.block_files, KauaiCopyAllocator(), ctg, cno,
                                        pblckSrc->CoreBlock()) == MM_CHUNK_OK;
     AssertThis(0);
     return ok;
@@ -1348,7 +1356,7 @@ bool ChunkyFile::_FPut(LegacyLong cb, ChunkTagOrType ctg, ChunkNumber cno, PData
 {
     AssertBaseThis(0); AssertIn(cb, 0, kcbMax); AssertNilOrPo(pblck, 0); AssertNilOrPo(pblckSrc, 0);
     DataBlock temporary;
-    ChunkPayloadHost host = {pblck, pblckSrc, &temporary};
+    ChunkPayloadHost host = {_storage.block_files, pblck, pblckSrc, &temporary};
     const auto edit = _PayloadEdit(&host);
     const bool ok = mm_chunk_put(&edit, ctg, cno, cb) == MM_CHUNK_OK;
     AssertThis(0);
@@ -1688,7 +1696,7 @@ bool ChunkyFile::FGetCki(LegacyLong icki, ChunkIdentification *pcki, LegacyLong 
     AssertIn(icki, 0, kcbMax);
     auto access = _ChunkAccess();
     MMChunkEntry entry;
-    if (mm_chunk_at(&access, static_cast<MMU32>(icki), &entry) != MM_CHUNK_OK)
+    if (mm_chunk_at(&access, static_cast<MMU32>(icki), &entry) != MM_CHUNK_OK || (pblck && !_GetBlck(icki, pblck)))
     {
         TrashVar(pcki);
         TrashVar(pckid);
@@ -1700,8 +1708,6 @@ bool ChunkyFile::FGetCki(LegacyLong icki, ChunkIdentification *pcki, LegacyLong 
         *pcki = {entry.type, entry.number};
     if (pckid)
         *pckid = entry.child_count;
-    if (pblck)
-        _GetBlck(icki, pblck);
     return fTrue;
 }
 
@@ -1754,7 +1760,9 @@ bool ChunkyFile::FGetCkiCtg(ChunkTagOrType ctg, LegacyLong icki, ChunkIdentifica
     auto access = _ChunkAccess();
     MMChunkEntry entry;
     MMU32 position;
-    if (mm_chunk_type_at(&access, ctg, static_cast<MMU32>(icki), &entry, &position) != MM_CHUNK_OK)
+    // Preserve the original type-relative payload argument pending a retail check.
+    if (mm_chunk_type_at(&access, ctg, static_cast<MMU32>(icki), &entry, &position) != MM_CHUNK_OK ||
+        (pblck && !_GetBlck(icki, pblck)))
     {
         TrashVar(pcki);
         TrashVar(pckid);
@@ -1766,8 +1774,6 @@ bool ChunkyFile::FGetCkiCtg(ChunkTagOrType ctg, LegacyLong icki, ChunkIdentifica
         *pcki = {entry.type, entry.number};
     if (pckid)
         *pckid = entry.child_count;
-    if (pblck)
-        _GetBlck(icki, pblck); // Preserve the original type-relative payload argument pending a retail check.
     return fTrue;
 }
 
