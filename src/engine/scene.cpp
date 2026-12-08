@@ -2004,13 +2004,18 @@ struct SceneStoreHost
 bool Scene::FWrite(MMResourceCache *pcrf, ChunkNumber *pcno)
 {
     AssertVarMem(pcrf);
-    SceneStoreHost host{this, {}};
     const auto text = KauaiMovieArchiveText();
-    const auto services = _StoreServices(&host);
-    const int result = mm_scene_store_cache(pcno, pcrf, &text, &TagManager::CoreServices(), &services);
+    return mm_scene_store_scoped_cache(pcno, pcrf, &text, &TagManager::CoreServices(), this, _WithStore) != 0;
+}
+
+int Scene::_WithStore(void *scene, MMSceneStoreOperation operation, void *context)
+{
+    SceneStoreHost host{static_cast<PScene>(scene), {}};
+    const auto services = host.scene->_StoreServices(&host);
+    const int result = operation(context, &services);
     if (host.exception)
         std::rethrow_exception(host.exception);
-    return result != 0;
+    return result;
 }
 
 MMSceneStoreServices Scene::_StoreServices(void *context)

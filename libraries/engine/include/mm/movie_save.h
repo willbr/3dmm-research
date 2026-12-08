@@ -8,6 +8,7 @@
 #include "collections.h"
 #include "chunky_file.h"
 #include "movie_session.h"
+#include "scene_store.h"
 #include "source_names.h"
 #ifdef __cplusplus
 extern "C"
@@ -98,6 +99,9 @@ extern "C"
         MMResourceBlockReader material_reader, template_reader;
         int (*purge_sounds)(void *);
         void (*bad_child)(void *), (*bad_sound_index)(void *), (*missing_scene)(void *), (*missing_root)(void *);
+        /* A live scene store takes precedence over write_scene. */
+        MMSceneStoreScope with_scene_store;
+        MMMovieArchiveText scene_text;
     } MMMovieSaveServices;
     /* State owns the saved-file reference; resources remain owned by MovieState.
      * States must be initialized and invoked callbacks present. Temporary-file,
@@ -130,6 +134,7 @@ extern "C"
     int mm_movie_save_resources(const MMMovieSaveServices *);
     /* Publish the working cache before switching it to a temporary file. */
     int mm_movie_save_ensure(MMResourceCache **output, const MMMovieSaveServices *);
+    int mm_movie_save_write_scene(void *scene, MMU32 *number, const MMMovieSaveServices *);
     int mm_movie_autosave(void *path, int clean_rollcall, const MMMovieSaveServices *);
     int mm_movie_save_to(void *path, int remember, const MMMovieSaveServices *);
     int mm_movie_needs_container(const MMMovieSaveServices *);

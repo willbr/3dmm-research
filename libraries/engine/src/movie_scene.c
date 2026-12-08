@@ -165,12 +165,8 @@ static int copy_scene_snapshot(const MMSceneSnapshot *snapshot, MMU32 *number, c
 
 void mm_movie_scene_close_instance(void *scene, const MMMovieSceneServices *s)
 {
-    MMSceneOwnerServices owners;
-    if (s->bind_owner)
-    {
-        s->bind_owner(scene, &owners);
-        mm_scene_owner_close(&scene, &owners);
-    }
+    if (s->owners.state)
+        mm_scene_owner_close(&scene, &s->owners);
     else
         s->close(scene);
 }
@@ -433,13 +429,21 @@ rollback:
         s->archive_issue(s->context, MM_MOVIE_ARCHIVE_UNLINK_FAILED);
     return 0;
 }
+static int write_inserted_scene(void *scene, MMU32 *number, const MMMovieSceneServices *s)
+{
+    const MMMovieSaveServices *save = s->working_save;
+    if (save && save->with_scene_store)
+        return mm_movie_save_write_scene(scene, number, save);
+    return s->write(s->context, scene, number);
+}
+
 static int insert_scene(MMI32 index, void *scene, const NewSceneBackground *background, const MMMovieSceneServices *s)
 {
     MMU32 number;
     const SceneSelection old = current_selection(s);
     if (!prepare_working_archive(s) || !mm_movie_scene_close(s))
         return 0;
-    if (!s->write(s->context, scene, &number))
+    if (!write_inserted_scene(scene, &number, s))
     {
         restore_selection(old, s);
         return 0;
@@ -469,7 +473,7 @@ int mm_movie_scene_insert_snapshot(MMI32 index, const MMSceneSnapshot *snapshot,
 static int new_scene(MMI32 index, const NewSceneBackground *background, const MMMovieSceneServices *s)
 {
     int result;
-    void *scene = s->create(s->context);
+    void *scene = s->owners.create_scene ? mm_scene_owner_new(s->context, &s->owners) : s->create(s->context);
     if (!scene)
         return 0;
     result = insert_scene(index, scene, background, s);

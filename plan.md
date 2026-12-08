@@ -4164,8 +4164,12 @@ Studio's C89 movie scene controller now closes scenes through the native
 owner services, including switch failures, temporary scenes, and chop undo.
 It also refreshes the frame-sound indicator through the native sound binding
 after a switch or restoration of the previous playhead.
-Next, use the native scene owner and archive store directly for Studio scene
-creation, insertion, and autosave writes.
+Studio's C89 scene controller creates scenes through the native owner, and
+insertion and autosave share the native scene archive writer. Studio supplies
+live object services and keeps their exception state alive until the write
+finishes.
+Next, bind live scene archive reads in C89 for scene switching and movie
+composition, including both session-backed and independent archive reads.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

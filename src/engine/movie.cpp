@@ -187,10 +187,8 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
     s.set_container_name = [](void *p, void *path) { static_cast<SaveHost *>(p)->movie->_containerName = *static_cast<PFilename>(path); };
     s.long_op = [](void *, int begin) { if (begin) vpappb->BeginLongOp(); else vpappb->EndLongOp(); };
     s.document_dirty = [](void *p, int dirty) { static_cast<SaveHost *>(p)->movie->_fDirty = dirty != 0; };
-    s.write_scene = [](void *p, void *scene, MMU32 *number) -> int {
-        const auto &data = static_cast<SaveHost *>(p)->movie->_data;
-        return static_cast<PScene>(scene)->FWrite(static_cast<MMResourceCache *>(data.resources), number);
-    };
+    s.with_scene_store = Scene::_WithStore;
+    s.scene_text = KauaiMovieArchiveText();
     s.archive_issue = MovieArchiveIssue;
     s.tags = &TagManager::CoreServices();
     s.rollcall_changed = [](void *p) { static_cast<SaveHost *>(p)->movie->Pmcc()->UpdateRollCall(); };
@@ -822,7 +820,6 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
     s.read = [](void *p, void *resources, MMU32 number, const MMMovieSession *session) -> void * {
         return Scene::PscenRead(static_cast<PMovie>(p), static_cast<MMResourceCache *>(resources), number, session);
     };
-    s.create = [](void *p) -> void * { return Scene::PscenNew(static_cast<PMovie>(p)); };
     s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
         auto scene = static_cast<PScene>(p);
         AssertPo(scene, 0);
@@ -834,9 +831,11 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
         AssertPo(scene, 0);
         *content = scene->_ContentServices();
     };
-    s.bind_owner = [](void *p, MMSceneOwnerServices *owners) {
-        AssertPo(static_cast<PScene>(p), 0);
-        *owners = Scene::_OwnerServices();
+    s.owners = Scene::_OwnerServices();
+    s.owners.state = [](void *, void *p) -> MMSceneOwner * {
+        auto scene = static_cast<PScene>(p);
+        AssertPo(scene, 0);
+        return &scene->_owner;
     };
     s.bind_sound = [](void *p, MMSceneSoundEditServices *sound) {
         *sound = static_cast<PScene>(p)->_SoundEditServices();
@@ -845,10 +844,6 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
     s.release = [](void *p) { auto scene = static_cast<PScene>(p); ReleasePpo(&scene); };
     s.scene_change = [](void *p) { static_cast<PMovie>(p)->Pmcc()->SceneChange(); };
     s.invalidate = [](void *p) { static_cast<PMovie>(p)->InvalViewsAndScb(); };
-    s.write = [](void *p, void *scene, MMU32 *number) -> int {
-        const auto &data = static_cast<PMovie>(p)->_data;
-        return static_cast<PScene>(scene)->FWrite(static_cast<MMResourceCache *>(data.resources), number);
-    };
     s.archive_issue = MovieArchiveIssue;
     s.missing_link = [](void *) { Bug("Missing movie scene link"); };
     s.dirty = [](void *p) { static_cast<PMovie>(p)->SetDirty(); };

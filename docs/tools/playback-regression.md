@@ -37971,3 +37971,31 @@ per host, eight Marcus frame and presentation sequences, and 144 retail
 verdicts. Both audible Marcus PCM captures matched after trimming edge
 silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 Studio scene creation and archive writes (8 December 2026)
+
+The movie scene controller creates scenes through the native owner. The C
+fixture checks that a failed allocation emits no notification and a successful
+creation notifies before insertion. Scene insertion and autosave now use the
+same C89 archive writer. Studio binds the live scene and keeps exception state
+available until the native writer has cleaned up.
+
+Studio reproduced the scene-store, movie-save, and movie-scene traces
+(167,488, 29,440, and 1,064 bytes). Both Studio authoring workflows passed
+save and reopen, and all three saved movies matched the preceding build byte
+for byte. All six VMM exports reproduced their scene ranges and first-frame
+images. Standalone x86 and x64 C callers wrote actor and caption children
+through the movie save binding and verified rollback after a failed live
+caption write.
+
+All 12 selected x64 runtime checks, five x86 runtime checks, four standalone
+x86 engine checks, and 31 C89 syntax checks passed. The updated C sources
+compiled in strict C89 mode for Windows x86, Windows x64, and Linux x64.
+Marcus rebuilt and relaunched.
+
+Suite `20261208T003422Z-932c08e8` completed all 48 runs. Compared with
+`20261208T002205Z-cbd0e18b`, both rebuilt hosts reproduced all 251 seek images
+per host, eight Marcus frame and presentation sequences, and 144 retail
+verdicts. Both audible Marcus PCM captures matched after trimming edge
+silence. The suite retained 45 different and 40 inconclusive component
+comparisons.

@@ -51,6 +51,10 @@ extern "C"
         int (*write_thumbnail)(void *, void *thumbnail, const MMStorageWriter *);
         void (*diagnostic)(void *, int start);
     } MMSceneStoreServices;
+    typedef int (*MMSceneStoreOperation)(void *, const MMSceneStoreServices *);
+    /* Supply borrowed scene services to one synchronous operation. The host
+     * may keep temporary state such as exception storage in its call frame. */
+    typedef int (*MMSceneStoreScope)(void *scene, MMSceneStoreOperation, void *);
     /* Native scene-child writer. The destination is already bound and the
      * child is linked. Object callbacks expose borrowed state for this call. */
     int mm_scene_store_live_object(const MMSceneStoreServices *, void *object, int kind, MMU32 number, MMU32 scene);
@@ -71,6 +75,8 @@ extern "C"
     /* Bind the destination, title codec and asset copy services for one synchronous save. */
     int mm_scene_store_cache(MMU32 *number, MMResourceCache *, const MMMovieArchiveText *,
                               const MMTagServices *, const MMSceneStoreServices *);
+    int mm_scene_store_scoped_cache(MMU32 *number, MMResourceCache *, const MMMovieArchiveText *,
+                                     const MMTagServices *, void *scene, MMSceneStoreScope);
     int mm_scene_store_private(MMU32 *number, struct MMPrivateArchive *, const MMTagServices *,
                                 const MMSceneStoreServices *);
 #ifdef __cplusplus

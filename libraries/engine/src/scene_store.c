@@ -472,6 +472,31 @@ int mm_scene_store_cache(MMU32 *number, MMResourceCache *cache, const MMMovieArc
     return ok;
 }
 
+typedef struct SceneCacheStore
+{
+    MMU32 *number;
+    MMResourceCache *cache;
+    const MMMovieArchiveText *text;
+    const MMTagServices *tags;
+} SceneCacheStore;
+
+static int store_cache_scene(void *context, const MMSceneStoreServices *s)
+{
+    const SceneCacheStore *target = (const SceneCacheStore *)context;
+    return mm_scene_store_cache(target->number, target->cache, target->text, target->tags, s);
+}
+
+int mm_scene_store_scoped_cache(MMU32 *number, MMResourceCache *cache, const MMMovieArchiveText *text,
+                                 const MMTagServices *tags, void *scene, MMSceneStoreScope with_scene)
+{
+    SceneCacheStore target;
+    target.number = number;
+    target.cache = cache;
+    target.text = text;
+    target.tags = tags;
+    return with_scene(scene, store_cache_scene, &target);
+}
+
 int mm_scene_store_private(MMU32 *number, MMPrivateArchive *archive, const MMTagServices *tags,
                             const MMSceneStoreServices *s)
 {

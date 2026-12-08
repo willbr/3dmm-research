@@ -61,7 +61,7 @@ struct Test
     int position_seeks;
     MMI32 invalidated_frame;
     MMSceneOwner runtime_owner;
-    int runtime_starts, runtime_seeks, hidden_actors;
+    int runtime_starts, runtime_seeks, hidden_actors, scene_loaded;
     int change_index[8], change_open[8];
     int saves, deletes, adds, removes;
     int dirty, rollcall, errors, enabled, played, flushed, cleared, missing;
@@ -636,20 +636,15 @@ static void release_closed_scene(void *p, void *scene)
         abort();
     close_scene(scene);
 }
-static void bind_owner(void *p, MMSceneOwnerServices *owners)
-{
-    memset(owners, 0, sizeof(*owners));
-    owners->context = ((Scene *)p)->test;
-    owners->state = close_owner;
-    owners->actor_visibility = hide_scene_actor;
-    owners->release = release_closed_scene;
-}
 static int typed_close_retry(void)
 {
     Test t;
     MMSceneOwnerServices owners = {0};
     init(&t, 2, 0);
-    t.s.bind_owner = bind_owner;
+    t.s.owners.context = &t;
+    t.s.owners.state = close_owner;
+    t.s.owners.actor_visibility = hide_scene_actor;
+    t.s.owners.release = release_closed_scene;
     t.s.close = NULL;
     CHECK(mm_scene_owner_init(&t.runtime_owner, NULL, 1, NULL));
     CHECK(mm_scene_member_append(&t.runtime_owner, MM_SCENE_ACTORS, &t));
@@ -660,6 +655,40 @@ static int typed_close_retry(void)
     CHECK(!t.scenes[2].closed && t.sound == 1 && t.invalidates == 1);
     CHECK(clean(&t) && t.hidden_actors == 3 && t.scenes[2].closed == 1);
     mm_scene_owner_dispose(&t.runtime_owner, &owners);
+    return 0;
+}
+static void *create_owned_scene(void *p, void *movie)
+{
+    if (p != movie)
+        abort();
+    return create(p);
+}
+static int can_notify_scene(void *p)
+{
+    (void)p;
+    return 1;
+}
+static void notify_scene_loaded(void *p, void *scene)
+{
+    Test *t = p;
+    if (scene != &t->scenes[0] || t->data.sceneCount || t->state.open)
+        abort();
+    ++t->scene_loaded;
+}
+static int typed_scene_creation(void)
+{
+    Test t;
+    init(&t, 0, -1);
+    t.s.create = NULL;
+    t.s.owners.context = &t;
+    t.s.owners.create_scene = create_owned_scene;
+    t.s.owners.can_notify = can_notify_scene;
+    t.s.owners.loaded = notify_scene_loaded;
+    t.fail = CREATE;
+    t.failures = 1;
+    CHECK(!mm_movie_scene_new(0, &t.s) && !t.scene_loaded && !t.used);
+    CHECK(mm_movie_scene_new(0, &t.s) && t.scene_loaded == 1 && t.data.sceneCount == 1 && t.state.index == 0);
+    CHECK(t.scenes[0].closed == 2 && clean(&t));
     return 0;
 }
 static int insertion(void)
@@ -2044,7 +2073,8 @@ static int remove_materials(void)
 
 int main(void)
 {
-    if (switching() || rewinding() || setting_position() || typed_runtime() || typed_close_retry() || insertion() || removal() ||
+    if (switching() || rewinding() || setting_position() || typed_runtime() || typed_close_retry() ||
+        typed_scene_creation() || insertion() || removal() ||
         remove_materials() || undoing() ||
         undo_insertion_ownership() ||
         cursor_operations() ||

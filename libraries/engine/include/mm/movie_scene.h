@@ -7,6 +7,7 @@
 #include "movie_owner.h"
 #include "playback.h"
 #include "scene_edit.h"
+#include "scene_owner.h"
 #include "scene_snapshot.h"
 #include "tag.h"
 #include <stddef.h>
@@ -45,7 +46,6 @@ extern "C"
     struct MMMovieSaveServices;
     struct MMSceneRuntimeServices;
     struct MMSceneContentServices;
-    struct MMSceneOwnerServices;
     struct MMSceneSoundEditServices;
     typedef struct MMMovieSceneServices
     {
@@ -89,8 +89,9 @@ extern "C"
         void (*bind_runtime)(void *scene, struct MMSceneRuntimeServices *);
         /* When present, native roll-call traversal replaces add_actors/remove_actors. */
         void (*bind_content)(void *scene, struct MMSceneContentServices *);
-        /* When present, these replace close and sound_frame, respectively. */
-        void (*bind_owner)(void *scene, struct MMSceneOwnerServices *);
+        /* Owner creation and state services replace create and close when supplied. */
+        MMSceneOwnerServices owners;
+        /* When present, this replaces sound_frame. */
         void (*bind_sound)(void *scene, struct MMSceneSoundEditServices *);
     } MMMovieSceneServices;
     /* Valid scene indices, an initialized owner, synchronous callbacks and stable

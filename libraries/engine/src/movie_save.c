@@ -263,6 +263,14 @@ static int write_source_table(const MMArchiveWriter *archive, MMChunkChild *chil
     return 0;
 }
 
+int mm_movie_save_write_scene(void *scene, MMU32 *number, const MMMovieSaveServices *s)
+{
+    if (s->with_scene_store)
+        return mm_scene_store_scoped_cache(number, s->data->resources, &s->scene_text, s->tags, scene,
+                                          s->with_scene_store);
+    return s->write_scene(s->context, scene, number);
+}
+
 int mm_movie_autosave(void *path, int clean_rollcall, const MMMovieSaveServices *s)
 {
     void *file, *saved, *retry_path;
@@ -289,7 +297,7 @@ retry_save:
         goto fail;
     if (s->scenes->open)
     {
-        if (!s->write_scene(s->context, s->scenes->open, &scene.number))
+        if (!mm_movie_save_write_scene(s->scenes->open, &scene.number, s))
             goto fail;
         scene.slot = old_scene.slot = (MMU32)s->scenes->index;
         old_scene.number = saved_child(edit, scene.type, scene.slot, s);
