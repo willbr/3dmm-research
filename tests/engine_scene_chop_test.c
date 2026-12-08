@@ -577,6 +577,46 @@ static MMSceneChopSwapServices snapshots(Host *h)
     s.seek = seek_scene;
     return s;
 }
+static int scoped_thumbnail(void *p)
+{
+    return step(p, 5);
+}
+static int with_scene_store(void *scene, MMSceneStoreOperation operation, void *context)
+{
+    Host *h = ((SnapshotScene *)scene)->host;
+    MMSceneStoreServices store = {0};
+    CHECK(scene == &h->old);
+    store.context = h;
+    store.owner = &h->owner;
+    store.update_thumbnail = scoped_thumbnail;
+    return operation(context, &store);
+}
+static void test_scoped_snapshot(void)
+{
+    Host h;
+    MMSceneChopSwapServices s;
+    MMSceneSnapshot record = {0}, replacement;
+    MMSceneOwnerServices owners = {0};
+    const int events[] = {1, 3, 5, 4, 5};
+    memset(&h, 0, sizeof(h));
+    h.old.host = &h;
+    s = snapshots(&h);
+    s.snapshot.write = NULL;
+    s.snapshot.with_scene_store = with_scene_store;
+    CHECK(mm_scene_owner_init(&h.owner, NULL, 1, NULL));
+    CHECK(mm_scene_snapshot_save(&record, &h.old, &s.snapshot));
+    CHECK(has_snapshot(record.archive, record.number));
+
+    replacement = record;
+    h.fail = 5;
+    CHECK(!mm_scene_snapshot_write(&replacement, &h.old, &s.snapshot));
+    CHECK(replacement.number != record.number && !has_snapshot(record.archive, replacement.number));
+    CHECK(has_snapshot(record.archive, record.number));
+    expect(&h, events, sizeof(events) / sizeof(events[0]));
+    mm_scene_snapshot_dispose(&record);
+    mm_scene_owner_dispose(&h.owner, &owners);
+    CHECK(!h.file.refs);
+}
 static void test_snapshot(void)
 {
     Host h;
@@ -795,6 +835,7 @@ int main(void)
     test_core();
     test_transaction();
     test_snapshot();
+    test_scoped_snapshot();
     test_snapshot_copy();
     puts("Scene chop policy passed");
     return 0;

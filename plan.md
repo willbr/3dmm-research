@@ -4173,8 +4173,11 @@ The retained movie session supplies scene headers and events when available.
 C89 also reads names, thumbnails, and child records from the resource cache.
 Studio supplies live object construction, bitmap decoding, and exception
 handling.
-Next, use the scoped C89 scene store for undo snapshots and scene-chop archive
-rewrites.
+Scene undo snapshots and scene-chop archive rewrites now share the scoped C89
+scene store. The native chop controller also sets the saved scene's cursor
+before rewriting and seeks the restored scene to the recorded frame.
+Next, bind actor route trimming and scene membership removal directly in the
+C89 scene-chop controller.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

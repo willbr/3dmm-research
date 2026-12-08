@@ -1,6 +1,7 @@
 /* Scene chopping and snapshot undo converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_chop.h"
+#include "mm/actor_motion.h"
 #include "mm/private_archive.h"
 #include <stddef.h>
 int mm_scene_chop(int back, const MMSceneChopServices *s)
@@ -143,8 +144,14 @@ int mm_scene_chop_swap(MMSceneSnapshot *p, MMI32 index, MMI32 frame,
     writer = mm_private_archive_writer(p->archive);
     if (mm_chunk_delete(&writer.edit, MM_SCENE_CHUNK, p->number) != MM_CHUNK_OK && s->delete_failed)
         s->delete_failed(context);
-    s->rewind(context, old);
-    if (!snapshot->write(context, old, p->archive, &p->number))
+    if (scenes->owners.state)
+    {
+        MMSceneOwner *owner = scenes->owners.state(scenes->owners.context, old);
+        owner->data.currentFrame = mm_fixed_sub(owner->data.firstFrame, 1);
+    }
+    else
+        s->rewind(context, old);
+    if (!mm_scene_snapshot_write(p, old, snapshot))
     {
         mm_movie_scene_remove(index + 1, scenes);
         mm_movie_scene_close_instance(old, scenes);
@@ -155,7 +162,10 @@ int mm_scene_chop_swap(MMSceneSnapshot *p, MMI32 index, MMI32 frame,
         goto fail;
     if (mm_movie_scene_switch(index, scenes))
     {
-        s->seek(scenes->state->open, frame);
+        if (scenes->bind_runtime)
+            mm_movie_scene_seek_frame(scenes->state->open, frame, scenes);
+        else
+            s->seek(scenes->state->open, frame);
         scenes->invalidate(scenes->context);
     }
     snapshot->end(context);

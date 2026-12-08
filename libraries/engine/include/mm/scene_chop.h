@@ -37,7 +37,9 @@ extern "C"
     typedef struct MMSceneChopSwapServices
     {
         MMSceneSnapshotServices snapshot;
-        void (*delete_failed)(void *), (*rewind)(void *, void *scene);
+        void (*delete_failed)(void *);
+        /* Fallbacks for callers without a typed scene owner or runtime binding. */
+        void (*rewind)(void *, void *scene);
         void (*seek)(void *scene, MMI32 frame);
     } MMSceneChopSwapServices;
     /* Swap inserts the restored Scene before deleting/rewriting the saved snapshot.

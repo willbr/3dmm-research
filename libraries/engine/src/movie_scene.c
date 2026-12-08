@@ -236,6 +236,11 @@ static int seek_scene(void *scene, MMI32 frame, int first, const MMMovieSceneSer
     return mm_scene_goto(first ? runtime.events.owner->data.firstFrame : frame, &runtime);
 }
 
+int mm_movie_scene_seek_frame(void *scene, MMI32 frame, const MMMovieSceneServices *s)
+{
+    return seek_scene(scene, frame, 0, s);
+}
+
 static MMI32 scene_frame(void *scene, const MMMovieSceneServices *s)
 {
     MMSceneRuntimeServices runtime;
@@ -322,7 +327,7 @@ int mm_movie_scene_set_position(MMI32 index, MMI32 frame, const MMMovieSceneServ
 {
     if (index < 0 || index >= s->movie->sceneCount)
         return 0;
-    if (!mm_movie_scene_switch(index, s) || !s->state->open || !seek_scene(s->state->open, frame, 0, s))
+    if (!mm_movie_scene_switch(index, s) || !s->state->open || !mm_movie_scene_seek_frame(s->state->open, frame, s))
         return 0;
     s->invalidate(s->context);
     return 1;
@@ -357,7 +362,7 @@ static void restore_selection(SceneSelection selection, const MMMovieSceneServic
 {
     if (mm_movie_scene_switch(selection.index, s) && s->state->open &&
         (s->bind_runtime || (s->current_frame && s->seek_frame)) &&
-        scene_frame(s->state->open, s) != selection.frame && seek_scene(s->state->open, selection.frame, 0, s))
+        scene_frame(s->state->open, s) != selection.frame && mm_movie_scene_seek_frame(s->state->open, selection.frame, s))
     {
         update_scene_sound_indicator(s->state->open, s);
         s->invalidate(s->context);

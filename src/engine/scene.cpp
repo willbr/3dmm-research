@@ -3336,14 +3336,8 @@ MMSceneSnapshotServices Scene::SnapshotServices()
     };
     s.begin = [](void *) { vpappb->BeginLongOp(); };
     s.end = [](void *) { vpappb->EndLongOp(); };
-    s.write = [](void *, void *scene, MMPrivateArchive *archive, MMU32 *number) -> int {
-        SceneStoreHost host{static_cast<PScene>(scene), {}};
-        const auto services = host.scene->_StoreServices(&host);
-        const int result = mm_scene_store_private(number, archive, &TagManager::CoreServices(), &services);
-        if (host.exception)
-            std::rethrow_exception(host.exception);
-        return result;
-    };
+    s.with_scene_store = _WithStore;
+    s.tags = &TagManager::CoreServices();
     return s;
 }
 
@@ -3399,11 +3393,6 @@ bool SceneUndoChop::FDo(PDocumentBase pdocb)
     MMSceneChopSwapServices s = {};
     s.snapshot = Scene::SnapshotServices();
     s.delete_failed = [](void *) { Bug("chunk not deletable or missing"); };
-    s.rewind = [](void *, void *scene) {
-        auto value = static_cast<PScene>(scene);
-        value->SetNfrmCur(mm_fixed_sub(value->NfrmFirst(), 1));
-    };
-    s.seek = [](void *scene, MMI32 frame) { static_cast<PScene>(scene)->FGotoFrm(frame); };
     return mm_scene_chop_swap(&_snapshot, Iscen(), Nfrm(), &s, &host.scenes) != 0;
 }
 

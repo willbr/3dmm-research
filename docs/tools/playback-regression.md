@@ -38029,3 +38029,31 @@ per host, eight Marcus frame and presentation sequences, and 144 retail
 verdicts. Both audible Marcus PCM captures matched after trimming edge
 silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 Studio scene undo and chop snapshots (8 December 2026)
+
+Scene undo capture and scene-chop rewrites now share the scoped native scene
+writer in a private archive. C89 sets the outgoing scene cursor before the
+rewrite and seeks the restored scene to the recorded frame. The Studio fixture
+verified the scene title, caption content, and a restored playhead beyond the
+opening frame in both directions of the undo swap.
+
+Standalone x86 and x64 C callers saved actor and caption children, rewrote a
+snapshot with a different frame range, and verified rollback after a late
+caption failure. The scene-edit, scene-store, and movie-scene traces matched
+byte for byte (9,900, 167,488, and 1,064 bytes). Both Studio authoring
+workflows passed save and reopen. All three saved movies matched the previous
+build, and all six VMM exports reproduced their scene ranges and first-frame
+images.
+
+All 11 selected x64 runtime checks, five x86 runtime checks, four standalone
+x86 engine checks, and 31 C89 syntax checks passed. The changed C sources
+compiled in strict C89 mode for Windows x86, Windows x64, and Linux x64.
+Marcus rebuilt and relaunched.
+
+Suite `20261208T005916Z-7c8755a0` completed all 48 runs. Compared with
+`20261208T004540Z-b2463213`, both rebuilt hosts reproduced all 251 seek images
+per host, eight Marcus frame and presentation sequences, and 144 retail
+verdicts. Both audible Marcus PCM captures matched after trimming edge
+silence. The suite retained 45 different and 40 inconclusive component
+comparisons.

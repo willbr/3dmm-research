@@ -136,6 +136,8 @@ extern "C"
     /* Switch to scene zero, then seek to its authored first frame even when
      * that scene was already open. View refresh for playback follows later. */
     int mm_movie_scene_rewind(const MMMovieSceneServices *);
+    /* Seek a borrowed scene without changing the movie selection. */
+    int mm_movie_scene_seek_frame(void *scene, MMI32 frame, const MMMovieSceneServices *);
     /* The scene index is zero-based and frame is an absolute timeline
      * coordinate. A failed seek leaves any completed scene switch in place.
      * Request the final view refresh only after the frame seek succeeds. */

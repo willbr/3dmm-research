@@ -13,6 +13,29 @@
 #include "mm/text_store.h"
 #include <string.h>
 
+typedef struct SceneSnapshotStore
+{
+    MMSceneSnapshot *snapshot;
+    const MMTagServices *tags;
+} SceneSnapshotStore;
+
+static int store_snapshot_scene(void *context, const MMSceneStoreServices *s)
+{
+    const SceneSnapshotStore *target = (const SceneSnapshotStore *)context;
+    MMSceneSnapshot *snapshot = target->snapshot;
+    return mm_scene_store_private(&snapshot->number, snapshot->archive, target->tags, s);
+}
+
+int mm_scene_snapshot_write(MMSceneSnapshot *p, void *scene, const MMSceneSnapshotServices *s)
+{
+    SceneSnapshotStore target;
+    if (!s->with_scene_store)
+        return s->write(s->context, scene, p->archive, &p->number);
+    target.snapshot = p;
+    target.tags = s->tags;
+    return s->with_scene_store(scene, store_snapshot_scene, &target);
+}
+
 int mm_scene_snapshot_save(MMSceneSnapshot *p, void *scene, const MMSceneSnapshotServices *s)
 {
     int ok;
@@ -20,7 +43,7 @@ int mm_scene_snapshot_save(MMSceneSnapshot *p, void *scene, const MMSceneSnapsho
     if (!p->archive)
         return 0;
     s->begin(s->context);
-    ok = s->write(s->context, scene, p->archive, &p->number);
+    ok = mm_scene_snapshot_write(p, scene, s);
     s->end(s->context);
     return ok;
 }

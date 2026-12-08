@@ -301,12 +301,14 @@ static void CheckChopSnapshot(PMovie movie, TAG background)
     caption->ResumeUndo();
     CHECK(scene->FAddTboxCore(caption));
     ReleasePpo(&caption);
+    const auto restoreFrame = scene->NfrmFirst() + 1;
+    CHECK(scene->FGotoFrm(restoreFrame + 1));
 
     auto undo = SceneUndoChop::PsuncNew();
     CHECK(undo);
     undo->SetPmvie(movie);
     undo->SetIscen(0);
-    undo->SetNfrm(scene->NfrmFirst());
+    undo->SetNfrm(restoreFrame);
     String before, after, name;
     before.SetSzs(PszLit("Before chop"));
     after.SetSzs(PszLit("After chop"));
@@ -317,6 +319,7 @@ static void CheckChopSnapshot(PMovie movie, TAG background)
     {
         CHECK(i ? undo->FUndo(movie) : undo->FDo(movie));
         scene = movie->Pscen();
+        CHECK(scene->Nfrm() == restoreFrame);
         scene->GetName(&name);
         CHECK(name.FEqualSz(i ? PszLit("After chop") : PszLit("Before chop")));
         CHECK(scene->Ctbox() == 1);
