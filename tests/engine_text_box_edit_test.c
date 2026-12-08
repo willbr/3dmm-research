@@ -383,8 +383,7 @@ static int revision_call(void *context, MMTextBoxEditOperation op, MMTextBoxEdit
     RevisionTestHost *host = context;
     TestBox *box;
     int result;
-    if (op != MM_BOX_GET_REVISION_METADATA && op != MM_BOX_SET_REVISION_METADATA &&
-        op != MM_BOX_CAPTURE_TEXT && op != MM_BOX_RESTORE_REVISION)
+    if (op != MM_BOX_GET_REVISION_METADATA && op != MM_BOX_SET_REVISION_METADATA && op != MM_BOX_RESTORE_REVISION)
         return box_call(&host->base, op, request);
     result = box_step(&host->base, op);
     if (result <= 0)
@@ -404,13 +403,6 @@ static int revision_call(void *context, MMTextBoxEditOperation op, MMTextBoxEdit
         host->restored_encoding = request->second;
         return mm_movie_title_init(&host->restored_font, request->flags) &&
                mm_movie_title_set(&host->restored_font, request->font_name, request->word);
-    case MM_BOX_CAPTURE_TEXT:
-        if (host->source_font.unit == 2)
-        {
-            const unsigned short label[] = {'A', 0x00e9};
-            return mm_text_copy_snapshot_set_text(request->captured, label, 2, 2);
-        }
-        return mm_text_copy_snapshot_set_text(request->captured, "A\xe9", 2, 1);
     default:
         box->count = request->stored->characters;
         return 1;
@@ -421,12 +413,18 @@ static int revision_metadata(void)
 {
     const unsigned char narrow[] = {'F', 0xe9, 'o'};
     const unsigned short wide[] = {'F', 0x00e9, 'o'};
+    const unsigned char narrow_text[] = {'A', 0xe9, '\r'};
+    const unsigned short wide_text[] = {'A', 0x00e9, '\r'};
+    const MMU32 font_property[] = {0x02000000UL, 1};
     RevisionTestHost host;
     MMTextBoxRevision revision = {0};
     MMTextBoxEditServices services;
     TestBox *source, *rebuilt;
-    const void *name;
+    const void *name, *expected_text, *argument;
     void *output;
+    MMTextCollection *properties, *arguments;
+    MMU32 row, property[2];
+    MMI32 bytes;
     unsigned unit;
 
     for (unit = 1; unit <= 2; ++unit)
@@ -436,9 +434,19 @@ static int revision_metadata(void)
         services.call = revision_call;
         source = &host.base.objects[0];
         source->width = 123;
+        source->count = 3;
         source->state.story = 1;
+        host.base.snapshotUnit = unit;
+        properties = mm_text_collection_new(MM_TEXT_PROPERTIES, NULL);
+        arguments = mm_text_collection_new(MM_TEXT_ARGUMENTS, NULL);
+        CHECK(properties && arguments);
+        CHECK(mm_text_collection_put_property(properties, 0, font_property, 1));
+        CHECK(mm_text_collection_add_argument(arguments, "Caption font", 13, 0x02000001UL, &row) && row == 0);
+        host.base.snapshotProperties = properties;
+        host.base.snapshotArguments = arguments;
         host.source_encoding = unit == 1 ? MM_TEXT_MAC : MM_TEXT_UTF16_BE;
         name = unit == 1 ? (const void *)narrow : (const void *)wide;
+        expected_text = unit == 1 ? (const void *)narrow_text : (const void *)wide_text;
         CHECK(mm_movie_title_init(&host.source_font, unit) && mm_movie_title_set(&host.source_font, name, 3));
 
         host.base.failAt = 4;
@@ -454,6 +462,12 @@ static int revision_metadata(void)
         CHECK(revision.first == 1 && revision.end == 10 && revision.content.bounds.right == 190 &&
               revision.content.story && revision.content.font == 3 && revision.content.height == 19);
         CHECK(revision.content.text.unit == unit && revision.content.text.characters == 3);
+        CHECK(!memcmp(revision.content.text.bytes.buffers[0].data, expected_text, 3 * unit));
+        CHECK(revision.content.text.properties != properties && revision.content.text.arguments != arguments);
+        CHECK(mm_text_collection_property(revision.content.text.properties, 0, property));
+        CHECK(property[0] == font_property[0] && property[1] == font_property[1]);
+        argument = mm_text_collection_argument(revision.content.text.arguments, 0, &bytes);
+        CHECK(argument && bytes == 13 && !memcmp(argument, "Caption font", 13));
         CHECK(mm_movie_title_set(&host.source_font, NULL, 0));
         CHECK(!memcmp(mm_movie_title_text(&revision.font_name), name, 3 * unit));
 
@@ -480,6 +494,8 @@ static int revision_metadata(void)
         output = source;
         CHECK(!mm_text_box_revision_rebuild(&revision, &output, &services) && !output && !host.base.calls);
         mm_text_box_revision_dispose(&revision);
+        mm_text_collection_dispose(arguments);
+        mm_text_collection_dispose(properties);
     }
     return 0;
 }
@@ -828,15 +844,18 @@ int main(void)
     CHECK(h.objects[3].clipboard.font == 3 && h.objects[3].clipboard.height == 19 &&
           h.objects[3].clipboard.background == 0x112233);
     CHECK(h.objects[3].clipboard.bounds.left == 10 && h.objects[3].clipboard.bounds.bottom == 100);
+    mm_text_box_clipboard_dispose(&h.objects[3].clipboard);
     p = box_setup(&h); h.falseOp = BOX_TEST_ALLOCATE_CLIPBOARD; h.published = &h.objects[7];
     CHECK(!invoke(12, &h, &p) && h.calls == 1 && !h.published);
-    p = box_setup(&h); h.falseOp = MM_BOX_CAPTURE_TEXT; h.published = &h.objects[7];
+    p = box_setup(&h); h.malformedSnapshot = 1; h.published = &h.objects[7];
     CHECK(!invoke(12, &h, &p) && h.events[h.calls - 1].op == MM_BOX_RELEASE && !h.published);
-    CHECK(!h.objects[3].refs);
+    CHECK(h.events[h.calls - 2].op == BOX_TEST_SNAPSHOT_SOURCE && !h.objects[3].refs);
     /* Every callback error leaves precisely the successful observable prefix. */
     for (kind = 0; kind < 15; ++kind)
     {
         p = box_setup(&reference); CHECK(invoke(kind, &reference, &p) >= 0);
+        if (kind == 12)
+            mm_text_box_clipboard_dispose(&reference.objects[3].clipboard);
         for (failure = 1; failure <= reference.calls; ++failure)
         {
             p = box_setup(&h); h.failAt = failure;

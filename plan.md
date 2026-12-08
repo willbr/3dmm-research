@@ -4262,8 +4262,13 @@ source caption's edit services. The native allocator returns a document
 and its empty payload. C89 fills the payload before returning the document
 to the clipboard command and releases it if capture fails.
 
-Next, bind caption snapshot capture directly to the shared C89 rich-text
-storage services.
+Caption clipboard and scene undo snapshots now capture from the live C89
+piece table, property rows and argument table. Studio lends those stores
+and the native text unit width. The shared capture owns the copied text
+and styles, including the final paragraph mark.
+
+Next, bind Paste and detached caption undo restoration to the shared
+C89 rich-text copy services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

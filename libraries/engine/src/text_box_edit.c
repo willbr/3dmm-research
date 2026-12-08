@@ -414,8 +414,7 @@ static int capture_caption(void *text, MMTextBoxClipboard *clipboard, const MMTe
     result = CALL(MM_BOX_BACKGROUND);
     if (result <= 0) return result;
     clipboard->background = q.word;
-    q.captured = &clipboard->text;
-    return CALL(MM_BOX_CAPTURE_TEXT);
+    return p->with_snapshot_source(p->context, text, mm_text_copy_snapshot_capture, &clipboard->text);
 }
 int mm_text_box_clipboard_create(void *text, const MMTextBoxEditServices *p, void **output)
 {

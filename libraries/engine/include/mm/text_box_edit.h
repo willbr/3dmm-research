@@ -44,7 +44,7 @@ typedef enum MMTextBoxEditOperation
     MM_BOX_SCENE_BOX, MM_BOX_VIEW, MM_BOX_CHECK_TEXT_VIEW, MM_BOX_APPLY_CHARACTER,
     MM_BOX_ACTIVE_VIEW, MM_BOX_SELECTION, MM_BOX_FETCH_CHARACTER, MM_BOX_PUBLISH_CHARACTER,
     MM_BOX_PUBLISH_MASK, MM_BOX_WORKSPACE,
-    MM_BOX_CAPTURE_TEXT, MM_BOX_RESTORE_TEXT, MM_BOX_RESTORE_REVISION,
+    MM_BOX_RESTORE_TEXT, MM_BOX_RESTORE_REVISION,
     MM_BOX_SET_BOUNDS, MM_BOX_ADD, MM_BOX_SELECT, MM_BOX_ATTACH_MOUSE,
     MM_BOX_UNDO_SCENE, MM_BOX_UNDO_FRAME, MM_BOX_CURRENT_SCENE, MM_BOX_SWITCH_SCENE,
     MM_BOX_SEEK_SCENE, MM_BOX_STORY, MM_BOX_GET_BOUNDS, MM_BOX_POSITION_VIEW,
@@ -58,7 +58,6 @@ typedef struct MMTextBoxEditRequest
     MMU32 word, flags;
     MMTextBoxBounds bounds;
     MMTextCharacter character, difference;
-    MMTextCopySnapshot *captured;
     const MMTextCopySnapshot *stored;
     const void *font_name;
 } MMTextBoxEditRequest;
@@ -68,6 +67,8 @@ struct MMSceneContentServices;
 typedef int (*MMTextBoxSceneApply)(void *caption, const struct MMSceneContentServices *, void *);
 /* Lend the live caption and its current scene for one synchronous operation. */
 typedef int (*MMTextBoxSceneScope)(void *, MMTextBoxSceneApply, void *);
+typedef int (*MMTextBoxSnapshotCapture)(MMTextCopySnapshot *, MMPieceTable *, const MMTextCollection *properties,
+                                        const MMTextCollection *arguments, unsigned unit);
 typedef struct MMTextBoxEditServices
 {
     void *context;
@@ -87,7 +88,7 @@ typedef struct MMTextBoxEditServices
      *   SET_DEFAULTS use value/second for font/height; BACKGROUND uses word;
      *   SET_BACKGROUND also receives flags; SET_WIDTH/UNDO_LIMIT use value;
      * - READ_TEXT receives the resolved rich-text chunk; NEW_COPY receives bounds;
-     * - CAPTURE_TEXT fills captured from object; RESTORE_TEXT applies stored to object;
+     * - RESTORE_TEXT applies stored to object;
      *   RESTORE_REVISION uses stored to restore a detached document exactly;
      *   GET/SET_REVISION_METADATA use value/second for width/encoding,
      *   word/flags for font name length/unit width and font_name for its units;
@@ -108,6 +109,8 @@ typedef struct MMTextBoxEditServices
     MMTextBoxUndo *(*undo)(void *, void *);
     /* On success, return an owned document and its borrowed, empty payload. */
     int (*allocate_clipboard)(void *, void **document, MMTextBoxClipboard **payload);
+    /* Lend the live text and style tables for a synchronous capture into an empty snapshot. */
+    int (*with_snapshot_source)(void *, void *text, MMTextBoxSnapshotCapture, MMTextCopySnapshot *);
     MMU32 black, clear, update;
     /* Borrow the scene of a caption, or the current scene for undo when text is null. */
     const struct MMSceneOwner *(*scene_owner)(void *, void *text);

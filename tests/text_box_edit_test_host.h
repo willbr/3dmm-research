@@ -30,6 +30,9 @@ typedef struct BoxTestHost
     int calls, failAt, error, falseOp, falseAt, falseCount, nullOp, index, hasView, validView, hasBounds;
     int freeUndo, freed, mutate;
     MMI32 selectionFirst, selectionEnd, workspaceWidth, workspaceHeight, currentScene;
+    unsigned snapshotUnit;
+    int malformedSnapshot;
+    const MMTextCollection *snapshotProperties, *snapshotArguments;
     MMTextBoxUndo *activeUndo;
     MMTextBoxBounds input, positioned;
     void *published;
@@ -39,7 +42,7 @@ typedef struct BoxTestHost
 static MMTextBoxState *box_state(void *v, void *p) { (void)v; return &((TestBox *)p)->state; }
 static MMTextBoxRuntime *box_runtime(void *v, void *p) { (void)v; return &((TestBox *)p)->runtime; }
 static MMTextBoxUndo *box_undo(void *v, void *p) { (void)v; return &((TestBox *)p)->undo; }
-enum { BOX_TEST_ALLOCATE_CLIPBOARD = -8 };
+enum { BOX_TEST_ALLOCATE_CLIPBOARD = -8, BOX_TEST_SNAPSHOT_SOURCE = -9 };
 static int box_step(BoxTestHost *h, int op)
 {
     BoxTestEvent *e = &h->events[h->calls++];
@@ -65,6 +68,36 @@ static int box_allocate_clipboard(void *context, void **document, MMTextBoxClipb
     *payload = &h->objects[3].clipboard;
     memset(*payload, 0, sizeof(**payload));
     return 1;
+}
+static void box_piece_reference(void *context, void *file)
+{
+    (void)context;
+    (void)file;
+}
+static int box_with_snapshot_source(void *context, void *text, MMTextBoxSnapshotCapture capture,
+                                    MMTextCopySnapshot *snapshot)
+{
+    const MMPieceFiles files = {NULL, box_piece_reference, box_piece_reference, NULL, NULL, NULL, NULL};
+    BoxTestHost *h = context;
+    MMPieceTable pieces;
+    unsigned char narrow[16] = {'A', 0xe9};
+    unsigned short wide[16] = {'A', 0x00e9};
+    MMI32 count = ((TestBox *)text)->count;
+    int result = box_step(h, BOX_TEST_SNAPSHOT_SOURCE);
+    if (result <= 0)
+        return result;
+    if (capture != mm_text_copy_snapshot_capture || count < 1 || count > 16)
+        return -74;
+    if (!h->malformedSnapshot)
+        narrow[count - 1] = wide[count - 1] = '\r';
+    if (mm_piece_table_init(&pieces, NULL, &files, 0) != MM_DATA_OK)
+        return 0;
+    result = mm_piece_table_replace(&pieces, 0, 0, h->snapshotUnit == 1 ? (const void *)narrow : (const void *)wide,
+                                    (MMU32)count * h->snapshotUnit) == MM_DATA_OK;
+    if (result)
+        result = capture(snapshot, &pieces, h->snapshotProperties, h->snapshotArguments, h->snapshotUnit);
+    mm_piece_table_dispose(&pieces);
+    return result;
 }
 static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditRequest *q)
 {
@@ -100,7 +133,6 @@ static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditReque
     case MM_BOX_RESUME_UNDO: --((TestBox *)q->object)->suspended; break;
     case MM_BOX_CHARACTERS: q->value = ((TestBox *)q->object)->count; break;
     case MM_BOX_REPLACE: ((TestBox *)q->object)->count = ((TestBox *)q->other)->count; break;
-    case MM_BOX_CAPTURE_TEXT: q->captured->characters = ((TestBox *)q->object)->count; break;
     case MM_BOX_RESTORE_TEXT: ((TestBox *)q->object)->count = q->stored->characters; break;
     case MM_BOX_SET_TYPE: ((TestBox *)q->object)->state.story = q->value; break;
     case MM_BOX_ADD_UNDO: ++((TestBox *)q->object)->refs; break;
@@ -149,6 +181,7 @@ static MMTextBoxEditServices box_setup(BoxTestHost *h)
     h->hasView = h->validView = h->hasBounds = 1;
     h->input.left = 10; h->input.top = 20; h->input.right = 190; h->input.bottom = 100;
     h->workspaceWidth = 640; h->workspaceHeight = 480; h->selectionEnd = 8;
+    h->snapshotUnit = 1;
     h->currentScene = 2;
     for (i = 0; i < 8; ++i)
     {
@@ -167,6 +200,7 @@ static MMTextBoxEditServices box_setup(BoxTestHost *h)
     h->objects[3].clipboard.bounds = h->input;
     p.context = h; p.call = box_call; p.state = box_state; p.runtime = box_runtime;
     p.undo = box_undo; p.allocate_clipboard = box_allocate_clipboard;
+    p.with_snapshot_source = box_with_snapshot_source;
     p.black = 0x01000000; p.clear = 0xffffffffU; p.update = 8;
     return p;
 }

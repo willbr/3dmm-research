@@ -80,6 +80,17 @@ struct TextBoxEditHost
             auto &host = *static_cast<TextBoxEditHost *>(context);
             return WithScene(static_cast<PTBOX>(caption), apply, data, host.exception, host.scene);
         };
+        s.with_snapshot_source = [](void *context, void *text, MMTextBoxSnapshotCapture capture,
+                                    MMTextCopySnapshot *snapshot) -> int {
+            auto &host = *static_cast<TextBoxEditHost *>(context);
+            auto box = static_cast<PTBOX>(text);
+            try
+            {
+                return capture(snapshot, box->_pbsf->CorePieces(), box->_properties, box->_arguments, sizeof(achar));
+            }
+            catch (const std::bad_alloc &) { host.exception = std::current_exception(); return -1; }
+            catch (...) { host.exception = std::current_exception(); return -2; }
+        };
         s.undo = Undo;
         s.allocate_clipboard = [](void *context, void **document, MMTextBoxClipboard **payload) -> int {
             auto &host = *static_cast<TextBoxEditHost *>(context);
@@ -199,12 +210,6 @@ struct TextBoxEditHost
             }
             case MM_BOX_PUBLISH_CHARACTER: *h.characterOutput = KauaiTextFormat::UnpackCharacter(q->character); break;
             case MM_BOX_PUBLISH_MASK: *h.maskOutput = q->word; break;
-            case MM_BOX_CAPTURE_TEXT:
-            {
-                auto box = static_cast<PTBOX>(q->object);
-                return mm_text_copy_snapshot_capture(q->captured, box->_pbsf->CorePieces(), box->_properties,
-                                                     box->_arguments, sizeof(achar));
-            }
             case MM_BOX_RESTORE_TEXT: return static_cast<PTBOX>(q->object)->_FReplaceCopySnapshot(*q->stored);
             case MM_BOX_RESTORE_REVISION:
                 return static_cast<PTBOX>(q->object)->_FRestoreCopySnapshot(*q->stored);
