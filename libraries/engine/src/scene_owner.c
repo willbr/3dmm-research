@@ -238,16 +238,34 @@ void mm_scene_owner_actors(MMSceneOwner *w, int show, const MMSceneOwnerServices
     for (i = 0; i < mm_scene_member_count(w, MM_SCENE_ACTORS); ++i)
         s->actor_visibility(s->context, mm_scene_member_at(w, MM_SCENE_ACTORS, i), show);
 }
+static int hide_caption(void *context, MMTextBoxState *state, MMTextBoxRuntime *box,
+                        const MMTextBoxRuntimeServices *runtime)
+{
+    MMTextBoxLifetime lifetime;
+    int result;
+    (void)context;
+    (void)box;
+    result = mm_text_box_lifetime(state, &lifetime, runtime);
+    if (result <= 0)
+        return result == 0 ? 1 : result;
+    if (lifetime.first == (-2147483647L - 1L))
+        return 0;
+    return mm_text_box_goto(state, lifetime.first - 1, runtime);
+}
+
 void mm_scene_owner_hide_texts(MMSceneOwner *w, const MMSceneOwnerServices *s)
 {
     MMI32 i, first;
-    void *text;
     for (i = 0; i < mm_scene_member_count(w, MM_SCENE_TEXTS); ++i)
     {
-        text = mm_scene_member_at(w, MM_SCENE_TEXTS, i);
-        if (s->text_lifetime(s->context, text, &first))
-            if (first == (-2147483647 - 1) || !s->text_seek(s->context, text, first - 1))
-                s->diagnostic(s->context, MM_SCENE_TEXT_HIDE_FAILED);
+        void *text = mm_scene_member_at(w, MM_SCENE_TEXTS, i);
+        int hidden = 1;
+        if (s->with_caption)
+            hidden = s->with_caption(text, hide_caption, NULL) > 0;
+        else if (s->text_lifetime(s->context, text, &first))
+            hidden = first != (-2147483647L - 1L) && s->text_seek(s->context, text, first - 1);
+        if (!hidden)
+            s->diagnostic(s->context, MM_SCENE_TEXT_HIDE_FAILED);
     }
 }
 void mm_scene_owner_close(void **scene, const MMSceneOwnerServices *s)

@@ -38171,3 +38171,42 @@ images per host, eight Marcus frame and presentation sequences, and all 144
 retail verdicts. Both audible Marcus PCM captures matched after trimming
 edge silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 caption hiding on Studio scene closure (8 December 2026)
+
+The scene owner now borrows live captions through the shared C89 text-box
+runtime when switching or closing scenes. It queries the lifetime and seeks
+before the first visible frame. The native fixture checks view release
+before scene release, unchanged lifetime, invalid ranges, the lower frame
+bound, and failed seeks.
+
+Studio switched between two scenes with visible captions, checked visibility
+before, within, and after each caption lifetime, then saved and reopened
+the movie. All recorded states and viewport hashes matched the previous
+build, and the two-scene save was byte-identical. Retail and SDL Studio each
+reproduced their own seek and playback image sets at all 18 authored frames,
+including after replay in the same process. All 18 comparison verdicts
+matched between builds. The existing seek pixel and playback timing
+differences and inconclusive continuous image comparisons remained
+(suites `20261208T014629Z-edde6973` and `20261208T014717Z-e86e086b`).
+
+The scene-owner, scene-runtime, scene-events, scene-content, scene-edit,
+actor route, and actor subroute traces matched byte for byte. The caption
+membership save, both scene chop saves, and all three existing Studio
+authoring saves also matched. Six VMM fixtures reproduced their scene ranges
+and first-frame images.
+The Studio movie-only workflow passed caption pause and resume, natural
+completion, Escape, and editor view restoration.
+
+All 19 selected x64 runtime checks, seven x86 runtime checks, seven standalone
+x86 engine checks, and 31 C89 syntax checks passed. The changed C source and
+test fixture compiled in strict C89 mode for Windows x86, Windows x64, and
+Linux x64. Marcus rebuilt and relaunched. Local evidence is in
+`tmp/c89-caption-close`.
+
+Suite `20261208T014547Z-41018da2` completed all 48 runs. Compared with
+`20261208T013535Z-4154a0f4`, both rebuilt hosts reproduced all 251 seek
+images per host, eight Marcus frame and presentation sequences, and all 144
+retail verdicts. Both audible Marcus PCM captures matched after trimming
+edge silence. The suite retained 45 different and 40 inconclusive component
+comparisons.

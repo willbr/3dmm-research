@@ -7,6 +7,7 @@
 #include "scene_sound.h"
 #include "scene_track.h"
 #include "tag.h"
+#include "text_box_runtime.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -86,6 +87,8 @@ extern "C"
         int (*text_seek)(void *, void *text, MMI32 frame);
         void (*diagnostic)(void *, int issue);
         MMSceneSoundServices sound;
+        /* Use this scope for caption hiding when supplied. */
+        MMTextBoxRuntimeScope with_caption;
     } MMSceneOwnerServices;
     /* The factory initializes the owner before returning the scene.
      * Assigning a vacant resource slot transfers one reference. Drop retains

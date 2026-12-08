@@ -4190,7 +4190,11 @@ Caption attachment publishes the live scene before event insertion, and
 membership undo restores the saved end frame before replaying the start event.
 Caption removal, frame seeks, and range queries use the same runtime in
 Studio.
-Next, move caption hiding at scene closure into the C89 text-box runtime.
+Scene closure now uses the same scoped C89 caption runtime as frame seeks.
+It releases caption views by seeking before their first visible frame while
+preserving the authored lifetime and scene release order.
+Next, bind playback startup scroll resets and playback stop view cleanup
+to the C89 caption runtime.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

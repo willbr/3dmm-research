@@ -18,6 +18,10 @@ typedef struct FrameSound
 typedef struct Object
 {
     int slot, id, refs, lifetime, first, seek_ok;
+    struct Fixture *fixture;
+    MMTextBoxState caption;
+    MMTextBoxRuntime caption_runtime;
+    int caption_view;
 } Object;
 typedef struct Fixture
 {
@@ -31,6 +35,7 @@ typedef struct Fixture
     Sound background;
     int frame_closed[2][2];
     int events[256], n, live, attempts, fail, available, loaded, diagnostics, seeks, last_frame;
+    int caption_lifetime_reads;
 } Fixture;
 static void event(Fixture *f, int n)
 {
@@ -154,6 +159,44 @@ static int seek(void *p, void *text, MMI32 frame)
     event(f, 800 + ((Object *)text)->id);
     return ((Object *)text)->seek_ok;
 }
+static int caption_call(void *p, MMTextBoxOperation operation, MMTextBoxRequest *q)
+{
+    Object *o = p;
+    Fixture *f = o->fixture;
+    switch (operation)
+    {
+    case MM_TBOX_SCENE_LAST:
+        ++f->caption_lifetime_reads;
+        q->value = f->owner.data.lastFrame;
+        break;
+    case MM_TBOX_VIEW_COUNT:
+        ++f->seeks;
+        event(f, 800 + o->id);
+        if (!o->seek_ok)
+            return -2;
+        q->value = o->caption_view;
+        break;
+    case MM_TBOX_VIEW:
+        assert(o->caption_view);
+        q->object = o;
+        break;
+    case MM_TBOX_RELEASE_VIEW:
+        assert(q->object == o);
+        o->caption_view = 0;
+        break;
+    default:
+        assert(0);
+    }
+    return 1;
+}
+static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
+{
+    Object *o = p;
+    MMTextBoxRuntimeServices runtime;
+    runtime.context = o;
+    runtime.call = caption_call;
+    return apply(context, &o->caption, &o->caption_runtime, &runtime);
+}
 static void diagnostic(void *p, int issue)
 {
     Fixture *f = (Fixture *)p;
@@ -208,6 +251,7 @@ static void init(Fixture *f)
     {
         f->children[i].slot = -1;
         f->children[i].id = i;
+        f->children[i].fixture = f;
     }
     s = &f->s;
     s->context = f;
@@ -329,40 +373,68 @@ static void disposal(void)
     mm_scene_owner_dispose(&f.owner, &f.s);
     assert(f.live == 1);
 }
-static void close_and_visibility(void)
+static Object *add_live_caption(Fixture *f, int use_runtime)
+{
+    Object *caption = &f->children[2];
+    assert(mm_scene_member_append(&f->owner, MM_SCENE_TEXTS, caption));
+    if (use_runtime)
+    {
+        f->s.with_caption = with_caption;
+        f->s.text_seek = NULL;
+        f->s.text_lifetime = NULL;
+    }
+    return caption;
+}
+static void close_and_visibility(int use_runtime)
 {
     Fixture f;
     void *p, *alias;
+    Object *caption;
     init(&f);
     populate(&f);
     assert(mm_scene_member_append(&f.owner, MM_SCENE_ACTORS, &f.children[0]));
     assert(mm_scene_member_append(&f.owner, MM_SCENE_ACTORS, &f.children[1]));
-    assert(mm_scene_member_append(&f.owner, MM_SCENE_TEXTS, &f.children[2]));
+    caption = add_live_caption(&f, use_runtime);
     assert(mm_scene_member_append(&f.owner, MM_SCENE_SELECTION, &f.children[1]));
-    f.children[2].lifetime = f.children[2].seek_ok = 1;
-    f.children[2].first = 0;
+    caption->lifetime = caption->seek_ok = 1;
+    caption->caption.end = 2147483647L;
+    caption->caption.current = 1;
+    caption->caption_view = 1;
     mm_scene_owner_actors(&f.owner, 1, &f.s);
     assert(f.events[0] == 700 && f.events[1] == 701);
     f.n = 0;
     p = alias = &f.scene;
     ++f.scene.refs;
     mm_scene_owner_close(&p, &f.s);
-    assert(!p && f.scene.refs == 1 && !f.background.freed && f.last_frame == -1);
+    assert(!p && f.scene.refs == 1 && !f.background.freed);
+    if (use_runtime)
+    {
+        assert(!caption->caption_view && caption->caption.current == -1 && f.caption_lifetime_reads == 1);
+        assert(caption->caption.first == 0 && caption->caption.end == 2147483647L);
+    }
+    else
+        assert(f.last_frame == -1);
     assert(f.events[0] == 550 && f.events[1] == 600 && f.events[2] == 601 && f.events[3] == 802 && f.events[4] == 500);
     mm_scene_owner_close(&alias, &f.s);
     assert(!alias && !f.live);
     init(&f);
     populate(&f);
-    assert(mm_scene_member_append(&f.owner, MM_SCENE_TEXTS, &f.children[2]));
+    caption = add_live_caption(&f, use_runtime);
+    caption->caption.end = -1;
     mm_scene_owner_hide_texts(&f.owner, &f.s);
-    assert(!f.seeks);
-    f.children[2].lifetime = 1;
-    f.children[2].first = (-2147483647 - 1);
+    assert(!f.seeks && !f.diagnostics);
+    caption->lifetime = 1;
+    caption->first = caption->caption.first = (-2147483647L - 1L);
     mm_scene_owner_hide_texts(&f.owner, &f.s);
     assert(!f.seeks && f.diagnostics == 1);
-    f.children[2].first = 10;
+    caption->first = caption->caption.first = 10;
+    caption->caption.current = 12;
+    caption->caption.end = 16;
+    caption->caption_view = 1;
     mm_scene_owner_hide_texts(&f.owner, &f.s);
     assert(f.seeks == 1 && f.diagnostics == 2);
+    if (use_runtime)
+        assert(caption->caption_view && caption->caption.current == 12);
     mm_scene_owner_dispose(&f.owner, &f.s);
 }
 static void malformed(void)
@@ -419,7 +491,8 @@ int main(void)
 {
     factories();
     disposal();
-    close_and_visibility();
+    close_and_visibility(0);
+    close_and_visibility(1);
     malformed();
     puts("C89 Scene owner: factories, release order, prefix unwind, sound tags and close effects passed.");
     return 0;

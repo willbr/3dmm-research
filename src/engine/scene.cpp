@@ -219,16 +219,7 @@ MMSceneOwnerServices Scene::_OwnerServices()
     };
     s.release_thumbnail = [](void *, void *p) { mm_masked_owner_release(static_cast<PMaskedBitmapMBMP>(p)); };
     s.release_cache = [](void *, void *p) { mm_resource_cache_release(static_cast<MMResourceCache *>(p)); };
-    s.text_lifetime = [](void *, void *p, MMI32 *first) -> int {
-        auto text = static_cast<PTBOX>(p);
-        AssertPo(text, 0);
-        long start, last;
-        bool ok = text->FGetLifetime(&start, &last);
-        if (ok)
-            *first = start;
-        return ok;
-    };
-    s.text_seek = [](void *, void *p, MMI32 frame) -> int { return static_cast<PTBOX>(p)->FGotoFrame(frame); };
+    s.with_caption = TextBox::_WithRuntime;
     s.diagnostic = SceneOwnerDiagnostic;
     s.sound = SceneSoundServices();
     return s;
@@ -694,7 +685,7 @@ MMSceneEventServices Scene::_EventServices()
     s.transition = [](void *p) -> int { return static_cast<PScene>(p)->Pmvie()->Trans(); };
     s.set_transition = [](void *p, int value) { static_cast<PScene>(p)->Pmvie()->SetTrans(static_cast<TRANS>(value)); };
     s.bind_actor = [](void *p, void *actor) { static_cast<PActor>(actor)->SetPscen(static_cast<PScene>(p)); };
-    s.with_caption = TextBox::_WithRuntime;
+    s.with_caption = s.owners.with_caption;
     s.seek = [](void *, int, void *object, MMI32 frame) -> int {
         auto actor = static_cast<PActor>(object);
         return actor->Pbody() && actor->FGotoFrame(frame);
