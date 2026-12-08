@@ -4679,8 +4679,15 @@ without creating an adapter. The C owner applies read-only open options
 to the selected graph before the cache retains it. Legacy validation and
 extra-file diagnostics still run at the same points.
 
-Next, move the attached legacy graph's reference transitions into C
-and reserve host callbacks for validation and final object destruction.
+The attached legacy graph now uses its C registry link for all retain
+and release decisions. Named and forest construction, direct callers,
+resource caches and sibling caches share the link. A marked graph can
+stay registered at zero references and be acquired again. Failed cache
+allocation drops its reference, and only final unmarked release invokes
+the native destructor.
+
+Next, move the chunky facade's file naming and temporary-file status
+from the native file object to the registered block-file services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

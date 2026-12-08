@@ -169,7 +169,7 @@ static MMPrivateArchive *allocate_archive(void *file, const MMChunkOwnerFileIO *
     }
     mm_reference_init(&archive->references);
     reader = mm_private_archive_reader(archive);
-    mm_chunk_link_init(&archive->link, archive, reader, &archive->references);
+    mm_chunk_link_init(&archive->link, archive, reader, &archive->references, NULL);
     reader->storage->owner->files.main_file = file;
     return archive;
 }

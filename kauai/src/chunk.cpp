@@ -312,7 +312,19 @@ ChunkyFile::ChunkyFile(MMChunkArchive *archive)
     };
 #endif
     // add it to the linked list
-    mm_chunk_link_init(&_link, this, &_reader, &_references);
+    static const MMChunkLinkLifetime lifetime = {
+#ifdef DEBUG
+        ValidateRegisteredContainer,
+        [](void *owner) { AssertBasePo(static_cast<PChunkyFile>(owner), 0); },
+        [](void *, int kind) {
+            if (kind == MM_CHUNK_RELEASE_NONPOSITIVE) Bug("calling Release without an AddRef");
+            else Bug("reference count not positive");
+        },
+#else
+        nullptr, nullptr, nullptr,
+#endif
+        _DestroyRegisteredContainer};
+    mm_chunk_link_init(&_link, this, &_reader, &_references, &lifetime);
     AssertDo(mm_chunk_context_attach(&_context, &_link) == MM_CHUNK_OK, "invalid container registry attachment");
     AssertBaseThis(0);
 }
@@ -355,8 +367,6 @@ MMChunkConstruction ChunkyFile::_ConstructionServices()
 {
     static_assert(ffilWriteEnable == 1 && ffilDenyWrite == 2 && ffilDenyRead == 4 && ffilTemp == 16, "file flag encoding");
     return {nullptr, KauaiBlockFileServices(), &_context, _NewArchiveLink,
-        [](void *, void *owner) { static_cast<PChunkyFile>(owner)->AddRef(); },
-        [](void *, void *owner) { static_cast<PChunkyFile>(owner)->Release(); },
         DiagnoseExtraFile,
         [](void *, int issue) {
             if (issue == MM_CONTAINER_ALREADY_OPEN) Bug("trying to create an open file");
@@ -437,7 +447,6 @@ const MMForestConstruction &ChunkyFile::_ForestServices()
 {
     static const MMForestConstruction services = {
         nullptr, _NewArchiveLink,
-        [](void *, void *owner) { static_cast<PChunkyFile>(owner)->Release(); },
         [](void *, void *owner) { AssertPo(static_cast<PChunkyFile>(owner), fcflFull | fcflGraph); }};
     return services;
 }
@@ -505,7 +514,12 @@ void ChunkyFile::ClearMarks(void)
 void ChunkyFile::CloseUnmarked(void)
 {
     mm_chunk_context_close_unmarked(&_context, DebugShip(ValidateRegisteredContainer, nullptr),
-                                    [](void *owner) { delete static_cast<PChunkyFile>(owner); });
+                                    _DestroyRegisteredContainer);
+}
+
+void ChunkyFile::_DestroyRegisteredContainer(void *owner)
+{
+    delete static_cast<PChunkyFile>(owner);
 }
 
 /***************************************************************************
@@ -547,18 +561,14 @@ void ChunkyFile::ResetEl(LegacyLong el)
     mm_chunk_owner_reset_error(&_storage, el);
 }
 
-/***************************************************************************
-    Decrement the open count.  If it is zero and the chunky file isn't
-    marked, the file is closed.
-***************************************************************************/
+void ChunkyFile::AddRef(void)
+{
+    mm_chunk_link_retain(&_link);
+}
+
 void ChunkyFile::Release(void)
 {
-    AssertBaseThis(0);
-    MMI32 remaining;
-    const int decision = mm_chunk_release(_references.count, _owner.marked, &remaining);
-    if (decision < 0) { Bug("calling Release without an AddRef"); return; }
-    _references.count = remaining;
-    if (decision) delete this;
+    mm_chunk_link_release(&_link);
 }
 #ifdef DEBUG
 /***************************************************************************

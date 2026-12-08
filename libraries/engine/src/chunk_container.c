@@ -15,7 +15,7 @@ void *mm_chunk_construct_forest(const MMForestConstruction *s, void *source, MMU
     MMChunkOwner *owner;
     MMBlockFileView view;
     MMReadStream stream;
-    if (!s || !source || !s->allocate || !s->release || offset > 0x7fffffffUL ||
+    if (!s || !source || !s->allocate || offset > 0x7fffffffUL ||
         bytes > 0x7fffffffUL - offset)
         return NULL;
     link = s->allocate(s->context);
@@ -50,7 +50,7 @@ void *mm_chunk_construct_forest(const MMForestConstruction *s, void *source, MMU
         s->finish(s->context, link->owner);
     return link->owner;
 fail:
-    s->release(s->context, link->owner);
+    mm_chunk_link_release(link);
     return NULL;
 }
 
@@ -90,8 +90,7 @@ void *mm_chunk_construct(const MMChunkConstruction *services, void *name, MMU32 
     MMChunkOwnerRead *reader;
     MMChunkOwnerStorage *storage;
     int error = create ? MM_CONTAINER_CREATE_FAILED : MM_CONTAINER_OPEN_FAILED;
-    if (!services || !services->files || !services->archives || !services->allocate || !services->retain ||
-        !services->release)
+    if (!services || !services->files || !services->archives || !services->allocate)
         return NULL;
     if (create)
         flags |= MM_CHUNK_WRITE;
@@ -109,7 +108,7 @@ void *mm_chunk_construct(const MMChunkConstruction *services, void *name, MMU32 
         }
         if (mm_chunk_owner_set_options(link->reader->storage, flags, 0xffffffffUL) != MM_CHUNK_OK)
             return NULL;
-        services->retain(services->context, link->owner);
+        mm_chunk_link_retain(link);
         return link->owner;
     }
     link = services->allocate(services->context);
@@ -138,7 +137,7 @@ void *mm_chunk_construct(const MMChunkConstruction *services, void *name, MMU32 
     return link->owner;
 fail:
     if (link)
-        services->release(services->context, link->owner);
+        mm_chunk_link_release(link);
     issue(services, error);
     return NULL;
 }

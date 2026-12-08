@@ -115,6 +115,7 @@ extern "C"
         MMU32 max_name_bytes;
         MMChunkIndexOptions index;
         MMChunkWriteOptions write;
+        const struct MMChunkLink *archive_link;
     } MMChunkOwnerRead;
     MMChunkOwnerRead mm_chunk_owner_reader(MMChunkOwnerStorage *, const MMChunkPayloadServices *, MMU32 max_name_bytes);
     int mm_chunk_reader_create_index(const MMChunkOwnerRead *);

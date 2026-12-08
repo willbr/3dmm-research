@@ -129,6 +129,7 @@ class ChunkyFile : public ChunkyFile_PAR
     static MMChunkConstruction _ConstructionServices();
     static const MMForestConstruction &_ForestServices();
     static MMChunkLink *_NewArchiveLink(void *);
+    static void _DestroyRegisteredContainer(void *);
     void _SetChunkFlag(ChunkTagOrType, ChunkNumber, MMU32, bool);
     MMChunkAccess _ChunkAccess();
     MMChunkEdit _PayloadEdit(void *context);
@@ -174,6 +175,7 @@ class ChunkyFile : public ChunkyFile_PAR
     static void DumpStn(PString pstn, PFileObject pfil = pvNil);
 #endif // CHUNK_STATS
 
+    void AddRef(void) override;
     virtual void Release(void);
     bool FSetGrfcfl(LegacyUlong grfcfl, LegacyUlong grfcflMask = (LegacyUlong)~0);
     void Mark(void)

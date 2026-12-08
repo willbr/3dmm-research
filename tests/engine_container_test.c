@@ -135,7 +135,7 @@ static void lookup(void)
     {
         storage[i].owner = owners + i;
         readers[i].storage = storage + i;
-        mm_chunk_link_init(links + i, collisions + i, readers + i, references + i);
+        mm_chunk_link_init(links + i, collisions + i, readers + i, references + i, NULL);
         CHECK(mm_chunk_context_attach(&registry, links + i) == MM_CHUNK_OK);
     }
     owners[0].files.main_file = &a;
@@ -227,7 +227,7 @@ static void context_cases(void)
     {
         storage[i].owner = owners + i;
         readers[i].storage = storage + i;
-        mm_chunk_link_init(links + i, values + i, readers + i, references + i);
+        mm_chunk_link_init(links + i, values + i, readers + i, references + i, NULL);
     }
     for (i = 0; i < 3; ++i)
         CHECK(mm_chunk_context_attach(&a, links + i) == MM_CHUNK_OK);

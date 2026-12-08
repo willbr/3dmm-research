@@ -7,12 +7,42 @@ void mm_chunk_context_init(MMChunkContext *context)
 {
     context->first = NULL;
 }
-void mm_chunk_link_init(MMChunkLink *link, void *owner, MMChunkOwnerRead *reader, const MMReference *references)
+void mm_chunk_link_init(MMChunkLink *link, void *owner, MMChunkOwnerRead *reader, MMReference *references,
+                        const MMChunkLinkLifetime *lifetime)
 {
     memset(link, 0, sizeof(*link));
     link->owner = owner;
     link->reader = reader;
     link->references = references;
+    link->lifetime = lifetime;
+    if (reader)
+        reader->archive_link = lifetime ? link : NULL;
+}
+void mm_chunk_link_retain(const MMChunkLink *link)
+{
+    const MMChunkLinkLifetime *lifetime = link->lifetime;
+    if (lifetime->validate_retain)
+        lifetime->validate_retain(link->owner);
+    if (mm_reference_add(link->references) <= 0 && lifetime->issue)
+        lifetime->issue(link->owner, MM_CHUNK_RETAIN_NONPOSITIVE);
+}
+void mm_chunk_link_release(const MMChunkLink *link)
+{
+    const MMChunkLinkLifetime *lifetime = link->lifetime;
+    MMI32 remaining;
+    int decision;
+    if (lifetime->validate_release)
+        lifetime->validate_release(link->owner);
+    decision = mm_chunk_release(link->references->count, link->reader->storage->owner->marked, &remaining);
+    if (decision < 0)
+    {
+        if (lifetime->issue)
+            lifetime->issue(link->owner, MM_CHUNK_RELEASE_NONPOSITIVE);
+        return;
+    }
+    link->references->count = remaining;
+    if (decision)
+        lifetime->destroy(link->owner);
 }
 int mm_chunk_context_valid(const MMChunkLink *link)
 {

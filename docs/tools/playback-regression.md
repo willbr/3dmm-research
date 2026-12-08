@@ -41604,3 +41604,37 @@ and eight SDL frame, presentation and sound-event sequences matched suite
 45 differences and 40 inconclusive comparisons. Byte-identical generated
 captures and test resources share disk storage. Evidence is in
 `tmp/c89-legacy-archive-open`.
+
+## C89 attached archive references (8 December 2026)
+
+The C archive link now owns retain and release decisions for an attached
+legacy graph. Named and forest opens, resource caches and their siblings
+use the same reader and reference count. Kauai supplies validation,
+diagnostics and final destruction.
+
+The standalone fixture checks that failed cache reservation returns the
+extra reference, a sibling keeps the graph alive independently, a marked
+graph stays registered at zero, and the last unmarked release detaches
+the graph and releases its file.
+
+Studio and Marcus rebuilt, and Marcus was relaunched. All 55 focused x64
+tests, 49 focused x86 tests, 24 standalone x86 tests, 31 strict C89 syntax
+checks and the separate Archive API suite passed. The changed C sources
+also passed strict compilation on Windows x86 and x64 and Linux x64.
+Studio's save, close and reopen round trip matched the prior movie bytes
+and all 18 fingerprints and released its private workspaces.
+
+Ordinary and read-only saves, the recovered locked save, six VMM outputs
+and five portable workflow images matched the prior build byte for byte.
+Rejecting a malformed VMM restored the previous mounts, actor state and
+viewport. Retail reopened all three saves with matching actor state in
+suite `20261208T211723Z-86d2341e`.
+
+Suite `20261208T211754Z-5cef20d8` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound-event sequences matched suite
+`20261208T210338Z-785e0230`. All 144 retail verdicts matched, including
+45 differences and 40 inconclusive comparisons. Byte-identical generated
+captures and test resources share disk storage. Evidence is in
+`tmp/c89-attached-archive-lifetime`.

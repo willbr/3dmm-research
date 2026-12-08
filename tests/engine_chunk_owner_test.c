@@ -952,8 +952,21 @@ static void construction_free(void *p, void *memory, MMU32 bytes)
     free(memory);
 }
 
+static void construction_destroy(void *owner)
+{
+    ConstructionHost *h = owner;
+    const int registered = h->link.reader->storage->owner->files.main_file == &h->storage.main && h->files.head;
+    CHECK(h->archive && h->archive_refs.count == 0);
+    CHECK(mm_chunk_context_detach(&h->link) == MM_CHUNK_OK);
+    CHECK(mm_chunk_archive_close(h->archive) == MM_CHUNK_OK);
+    h->archive = NULL;
+    if (registered && !mm_reference_drop(&h->file_refs))
+        mm_file_registry_detach(&h->files, &h->file);
+}
+
 static MMChunkLink *construction_allocate(void *p)
 {
+    static const MMChunkLinkLifetime lifetime = {NULL, NULL, NULL, construction_destroy};
     ConstructionHost *h = p;
     MMChunkOwnerFileIO io = storage_io(&h->storage);
     MMChunkPayloadServices payloads = {0};
@@ -969,30 +982,9 @@ static MMChunkLink *construction_allocate(void *p)
     h->archive = mm_chunk_archive_new(0, NULL, &io, &payloads, 32, &index, &write);
     CHECK(h->archive != NULL);
     mm_reference_init(&h->archive_refs);
-    mm_chunk_link_init(&h->link, h, mm_chunk_archive_reader(h->archive), &h->archive_refs);
+    mm_chunk_link_init(&h->link, h, mm_chunk_archive_reader(h->archive), &h->archive_refs, &lifetime);
     CHECK(mm_chunk_context_attach(&h->archives, &h->link) == MM_CHUNK_OK);
     return &h->link;
-}
-
-static void construction_retain(void *p, void *owner)
-{
-    ConstructionHost *h = p;
-    CHECK(p == owner && h->archive);
-    mm_reference_add(&h->archive_refs);
-}
-
-static void construction_release(void *p, void *owner)
-{
-    ConstructionHost *h = p;
-    const int registered = h->link.reader->storage->owner->files.main_file == &h->storage.main && h->files.head;
-    CHECK(p == owner && h->archive && h->archive_refs.count > 0);
-    if (mm_reference_drop(&h->archive_refs))
-        return;
-    CHECK(mm_chunk_context_detach(&h->link) == MM_CHUNK_OK);
-    CHECK(mm_chunk_archive_close(h->archive) == MM_CHUNK_OK);
-    h->archive = NULL;
-    if (registered && !mm_reference_drop(&h->file_refs))
-        mm_file_registry_detach(&h->files, &h->file);
 }
 
 static void construction_issue(void *p, int kind)
@@ -1110,8 +1102,6 @@ static MMChunkConstruction construction_setup(ConstructionHost *h)
     services.files = &h->blocks;
     services.archives = &h->archives;
     services.allocate = construction_allocate;
-    services.retain = construction_retain;
-    services.release = construction_release;
     services.issue = construction_issue;
     services.finish = construction_finish;
     return services;
@@ -1127,12 +1117,49 @@ static const unsigned char forest_data[] = {
     1,0,3,3, 'F','A','E','L', 7,0,0,0, 4,0,0,0, 0,0,0,0, 0,0,0,0, 'd','a','t','a'
 };
 
+static void attached_cache_lifetime(void)
+{
+    ConstructionHost h;
+    MMChunkConstruction named = construction_setup(&h);
+    MMResourceServices services = {0};
+    MMResourceSource source = {0};
+    MMResourceCache *cache, *sibling;
+    int name = 19;
+    CHECK(mm_chunk_construct(&named, &name, 0, 1) == &h);
+    source.live = &h;
+    source.reader = h.link.reader;
+    services.handles = source.reader->payloads.handles;
+    services.block_files = &h.blocks;
+
+    h.fail = FACTORY_TABLE;
+    CHECK(!mm_resource_cache_create(&source, 0, &services, NULL, &h.table));
+    CHECK(h.archive_refs.count == 1 && h.archives.first == &h.link);
+    h.fail = 0;
+    cache = mm_resource_cache_create(&source, 0, &services, NULL, NULL);
+    CHECK(cache && h.archive_refs.count == 2);
+    sibling = mm_resource_cache_typed_sibling(cache, 0);
+    CHECK(sibling && mm_resource_cache_reader(sibling) == source.reader && h.archive_refs.count == 3);
+
+    h.link.reader->storage->owner->marked = 1;
+    mm_chunk_link_release(&h.link);
+    mm_resource_cache_release(cache);
+    CHECK(h.archive_refs.count == 1);
+    mm_resource_cache_release(sibling);
+    CHECK(h.archive_refs.count == 0 && h.archives.first == &h.link);
+
+    cache = mm_resource_cache_create(&source, 0, &services, NULL, NULL);
+    CHECK(cache && h.archive_refs.count == 1);
+    mm_chunk_context_clear_marks(&h.archives, NULL);
+    mm_resource_cache_release(cache);
+    check_construction_closed(&h);
+}
+
 static void archive_construction_cases(void)
 {
     ConstructionHost h;
     MMChunkConstruction named;
     MMBlockFileServices other;
-    MMForestConstruction forest = {NULL, construction_allocate, construction_release, NULL};
+    MMForestConstruction forest = {NULL, construction_allocate, NULL};
     MMArchiveWriter writer;
     MMChunkEntry entry;
     int name = 41, scratch, copy, fail, created;
@@ -1161,7 +1188,7 @@ static void archive_construction_cases(void)
     writer = mm_chunk_owner_writer(h.link.reader);
     CHECK(mm_chunk_add(&writer.edit, 1, 0, 0, 0, NULL) == MM_CHUNK_OK);
     CHECK(mm_chunk_owner_save(h.link.reader->storage, NULL, NULL, 0, MM_TEXT_WINDOWS) == MM_CHUNK_OK);
-    construction_release(&h, &h);
+    mm_chunk_link_release(&h.link);
     check_construction_closed(&h);
     CHECK(mm_chunk_construct(&named, &name, 0, 0) == &h && h.opened_flags == MM_FILE_DENY_WRITE);
     h.fail = FACTORY_UPGRADE;
@@ -1170,8 +1197,8 @@ static void archive_construction_cases(void)
     h.fail = 0;
     CHECK(mm_chunk_construct(&named, &name, MM_CHUNK_READ_EXTRA, 0) == &h && h.archive_refs.count == 2 &&
           h.link.reader->storage->owner->read_from_extra && h.finishes == 2);
-    construction_release(&h, &h);
-    construction_release(&h, &h);
+    mm_chunk_link_release(&h.link);
+    mm_chunk_link_release(&h.link);
     check_construction_closed(&h);
 
     CHECK(mm_chunk_construct(&named, &name, MM_CHUNK_WRITE, 0) == &h);
@@ -1180,7 +1207,7 @@ static void archive_construction_cases(void)
     entry.parent_count = 1;
     writer.edit.store(writer.edit.context, 0, &entry, 0);
     CHECK(mm_chunk_owner_save(h.link.reader->storage, NULL, NULL, 0, MM_TEXT_WINDOWS) == MM_CHUNK_OK);
-    construction_release(&h, &h);
+    mm_chunk_link_release(&h.link);
     CHECK(!mm_chunk_construct(&named, &name, 0, 0) && h.issues[MM_CONTAINER_OPEN_FAILED] == 1);
     check_construction_closed(&h);
 
@@ -1191,9 +1218,9 @@ static void archive_construction_cases(void)
     h.fail = 0;
     CHECK(mm_chunk_construct_temp(&named, &name, &scratch) == &h && name == 41 && scratch == 42 && h.name == 42 &&
           h.opened_flags == 23);
-    construction_release(&h, &h);
+    mm_chunk_link_release(&h.link);
     CHECK(mm_chunk_construct_temp(&named, NULL, &scratch) == &h && scratch == 99 && h.name == 99);
-    construction_release(&h, &h);
+    mm_chunk_link_release(&h.link);
     check_construction_closed(&h);
 
     forest.context = &h;
@@ -1221,7 +1248,7 @@ static void archive_construction_cases(void)
                 CHECK(mm_chunk_reader_export_forest(h.link.reader, &h.storage.staging[0], 0x524f4f54UL, 0, 0,
                                                      &written) == MM_CHUNK_OK);
                 CHECK(written == sizeof(forest_data) && !memcmp(h.storage.staging[0].bytes, forest_data, written));
-                construction_release(&h, &h);
+                mm_chunk_link_release(&h.link);
             }
             CHECK(h.storage.main.retains == h.storage.main.releases);
             CHECK(h.storage.extra.releases == h.storage.extra.retains + (copy && (!fail || fail >= FACTORY_RESIZE)));
@@ -1233,7 +1260,7 @@ static void packed_forest_cases(void)
 {
     ConstructionHost source, destination;
     MMChunkConstruction named = construction_setup(&source);
-    MMForestConstruction forest = {NULL, construction_allocate, construction_release, NULL};
+    MMForestConstruction forest = {NULL, construction_allocate, NULL};
     MMArchiveWriter writer;
     MMChunkOwnerRead *reader;
     MMBlockFile extent;
@@ -1256,13 +1283,13 @@ static void packed_forest_cases(void)
     CHECK(mm_chunk_owner_locate(reader->storage, 0x4c454146UL, 0, &extent, &packed) && !packed &&
           extent.file == &source.storage.extra && extent.length == 4);
     CHECK(!memcmp(source.storage.extra.bytes + extent.offset, "data", 4));
-    construction_release(&destination, &destination);
+    mm_chunk_link_release(&destination.link);
     CHECK(source.storage.extra.releases == source.storage.extra.retains + 1);
     destination.fail = FACTORY_ALLOC;
     CHECK(!mm_chunk_construct_forest_from_chunk(&forest, source.link.reader, 1, number, 0));
     CHECK(source.storage.extra.releases == source.storage.extra.retains + 2);
     check_construction_closed(&destination);
-    construction_release(&source, &source);
+    mm_chunk_link_release(&source.link);
     check_construction_closed(&source);
 }
 
@@ -1384,7 +1411,7 @@ static void private_archive_cases(void)
     legacy_storage.owner = &legacy_owner;
     legacy_storage.block_files = &blocks;
     legacy_reader.storage = &legacy_storage;
-    mm_chunk_link_init(&legacy_link, &name, &legacy_reader, &legacy_ref);
+    mm_chunk_link_init(&legacy_link, &name, &legacy_reader, &legacy_ref, NULL);
     legacy_owner.files.main_file = name.file;
     archive = mm_private_archive_open_registered(&registry, &host.main, MM_PRIVATE_ARCHIVE_CREATE, &io, &blocks,
                                                   &profile);
@@ -1600,6 +1627,7 @@ int main(void)
     persistence_cases(1);
     reader_cases();
     archive_construction_cases();
+    attached_cache_lifetime();
     packed_forest_cases();
     private_archive_cases();
     private_forest_cases();

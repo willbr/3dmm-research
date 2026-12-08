@@ -129,7 +129,7 @@ static void registry(void)
         nodes[i].destroyed = &destroyed;
         nodes[i].storage.owner = &nodes[i].owner;
         nodes[i].reader.storage = &nodes[i].storage;
-        mm_chunk_link_init(&nodes[i].link, nodes + i, &nodes[i].reader, &nodes[i].references);
+        mm_chunk_link_init(&nodes[i].link, nodes + i, &nodes[i].reader, &nodes[i].references, NULL);
         CHECK(mm_chunk_context_attach(&registry, &nodes[i].link) == MM_CHUNK_OK);
     }
     nodes[1].owner.marked = 1;

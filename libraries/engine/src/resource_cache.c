@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/resource_cache.h"
 #include "mm/archive_reader.h"
+#include "mm/chunk_context.h"
 #include "mm/chunk_copy.h"
 #include "mm/chunk_owner.h"
 #include "mm/chunk_storage.h"
@@ -137,12 +138,16 @@ int mm_resource_cache_init(MMResourceCache *c, void *owner, MMReference *referen
                            const MMStorageAllocator *allocator, int diagnostic_refs)
 {
     MMOwnedBlock block;
+    const MMChunkLink *link;
     if (!c || !owner || !references || !source || !s || budget < 0 || !s->destroy_owner ||
         (s->objects.state && (!s->objects.references || !s->objects.destroy)) ||
         mm_owned_block_init(&block, s->handles, s->block_files) != MM_DATA_OK)
         return MM_STORAGE_ARGUMENT;
+    link = source->reader ? source->reader->archive_link : NULL;
     if (source->live ?
-            source->index || source->backing || source->wire_reader || !s->retain_file || !s->release_file :
+            source->index || source->backing || source->wire_reader ||
+                (link ? link->reader != source->reader || link->owner != source->live :
+                        !s->retain_file || !s->release_file) :
             !source->index || !source->backing || source->reader ||
                 (source->wire_reader && mm_archive_reader_wire_index(source->wire_reader) != source->index))
         return MM_STORAGE_ARGUMENT;
@@ -175,6 +180,8 @@ int mm_resource_cache_init(MMResourceCache *c, void *owner, MMReference *referen
         c->wire_file = source->backing;
         s->block_files->retain(s->block_files->context, c->wire_file);
     }
+    else if (link)
+        mm_chunk_link_retain(link);
     else
         s->retain_file(source->live);
     c->services = *s;
@@ -912,6 +919,7 @@ int mm_resource_cache_dispose(MMResourceCache *c)
     MMResourceEntry e;
     MMResourceObject *state;
     const MMResourceObjectServices *objects;
+    const MMChunkLink *link;
     void *file;
     int result;
     if (!c || c->storage.buffers[0].locks || c->storage.buffers[1].locks)
@@ -943,9 +951,12 @@ int mm_resource_cache_dispose(MMResourceCache *c)
         c->wire_file = NULL;
     }
     file = c->file;
+    link = c->reader ? c->reader->archive_link : NULL;
     c->file = NULL;
     c->reader = NULL;
-    if (file)
+    if (link)
+        mm_chunk_link_release(link);
+    else if (file)
         c->services.release_file(file);
     return result;
 }

@@ -106,6 +106,7 @@ extern "C"
      * same immutable archive. A live source may bind its stable reader, which
      * must use the cache's block-file services and live through its last retained
      * reference. The reader supplies live lookup, names, extents and writers.
+     * A reader with an archive lifetime link uses that link for references.
      * Live sources without a reader use the corresponding service callbacks.
      * A stored source can supply a graph reader over the same index and file.
      * The cache retains it until the backing is released. */

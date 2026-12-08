@@ -215,8 +215,6 @@ MMResourceServices LegacyCacheServices()
     MMResourceServices s = {};
     s.handles = KauaiHandleServices();
     s.block_files = KauaiBlockFileServices();
-    s.retain_file = [](void *file) { static_cast<PChunkyFile>(file)->AddRef(); };
-    s.release_file = [](void *file) { static_cast<PChunkyFile>(file)->Release(); };
     s.copy = ResourceCopyProfile(false);
 #ifdef DEBUG
     s.mark_source = [](MMResourceCache *cache) { MarkMemObj(static_cast<PChunkyFile>(cache->file)); };

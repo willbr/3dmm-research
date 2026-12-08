@@ -24,14 +24,12 @@ extern "C"
         const struct MMBlockFileServices *files;
         const struct MMChunkContext *archives;
         struct MMChunkLink *(*allocate)(void *);
-        void (*retain)(void *, void *owner);
-        void (*release)(void *, void *owner);
         void (*extra_collision)(void *owner);
         void (*issue)(void *, int kind);
         void (*finish)(void *, void *owner, int create); /* Optional new-owner diagnostics. */
     } MMChunkConstruction;
-    /* Allocate returns the link of a new, registered archive with one reference
-     * and an empty reader. Release disposes a failed archive and its attachments.
+    /* Allocate returns the link of a new, registered archive with a lifetime
+     * profile, one reference and an empty reader. Failed archives are released.
      * The archive reader uses the same file provider. Successful
      * existing opens apply options before retaining. Creation rejects existing
      * owners and forces write-enable, then creates index/file and reserves 128 bytes.
@@ -45,10 +43,9 @@ extern "C"
     {
         void *context;
         struct MMChunkLink *(*allocate)(void *);
-        void (*release)(void *, void *owner);
         void (*finish)(void *, void *owner); /* Optional successful-owner diagnostics. */
     } MMForestConstruction;
-    /* Allocate returns the link of a new archive with an empty reader. Copy
+    /* Allocate returns the link of a new archive with a lifetime profile and an empty reader. Copy
      * imports create a temporary file and reserve its 128-byte prefix; borrowed
      * imports retain source, publish offset+bytes as end, and mark invalid-main /
      * add-to-extra before reading. Failure releases the owner, including partial
