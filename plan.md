@@ -4297,8 +4297,13 @@ The shared C89 document services now dispatch Hide, Set, and Show to the
 active text view. If the document has no active view or the active view
 is a different type, it skips the effect.
 
-Next, move the rich-text selection update, typing-style cache
-invalidation, and ruler refresh into one C89 operation.
+Rich-text selection changes now use one C89 operation to invalidate the
+typing-style cache, apply the selection, and refresh the ruler tab from
+the live range. Requests that clamp to the current range skip those
+effects.
+
+Next, move rich-text scrolling into a C89 operation that sequences both
+axes, updates the ruler and scrollbars, and requests the native redraw.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

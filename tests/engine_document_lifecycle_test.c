@@ -2558,7 +2558,7 @@ typedef struct RichEditViewProbe
 {
     MMTextSelection selection;
     MMI32 maximum, tab_character;
-    int ruler, attach_on_reflow, fail_at, used;
+    int ruler, attach_on_reflow, fail_at, used, style_valid, skip_apply;
     char trace[8];
 } RichEditViewProbe;
 
@@ -2613,6 +2613,62 @@ static int rich_edit_tab(void *context, MMI32 character)
 static int rich_edit_width(void *context)
 {
     return rich_edit_trace(context, 'w');
+}
+
+static int rich_selection_apply(void *context, MMI32 anchor, MMI32 focus, MMI32 mode)
+{
+    RichEditViewProbe *probe = context;
+    int status = rich_edit_trace(probe, 's');
+    CHECK(!probe->style_valid && anchor == 20 && focus == -3 && mode == MM_GRAPHICS_DAMAGE_MARK);
+    if (status < 0)
+        return status;
+    if (probe->skip_apply)
+        return 0;
+    return mm_text_selection_update(&probe->selection, anchor, focus, probe->maximum, mode, 0, 0, 0);
+}
+
+static void rich_selection_update(void)
+{
+    static const MMRichTextSelectionUpdateServices services = {
+        rich_selection_apply, {rich_edit_has_ruler, rich_edit_tab, rich_edit_width}
+    };
+    RichEditViewProbe probe;
+    int failure, status;
+
+    for (failure = 0; failure <= 3; ++failure)
+    {
+        memset(&probe, 0, sizeof(probe));
+        probe.selection.anchor = 4;
+        probe.selection.focus = 7;
+        probe.maximum = 10;
+        probe.tab_character = -1;
+        probe.ruler = 1;
+        probe.style_valid = 1;
+        probe.fail_at = failure;
+        status = mm_rich_text_selection_update(&probe.selection, &probe.style_valid, 20, -3, probe.maximum,
+                                                MM_GRAPHICS_DAMAGE_MARK, &services, &probe);
+        CHECK(status == (failure ? -2 : 1));
+        CHECK(!probe.style_valid && probe.used == (failure ? failure : 3));
+        CHECK(!strncmp(probe.trace, "spt", probe.used));
+        if (failure != 1)
+            CHECK(probe.selection.anchor == 10 && probe.selection.focus == 0);
+        CHECK(probe.tab_character == (failure == 1 || failure == 2 ? -1 : 0));
+    }
+
+    probe.used = 0;
+    probe.fail_at = 0;
+    probe.style_valid = 1;
+    CHECK(mm_rich_text_selection_update(&probe.selection, &probe.style_valid, 22, -4, probe.maximum,
+                                        MM_GRAPHICS_DAMAGE_MARK, &services, &probe) == 0);
+    CHECK(probe.selection.anchor == 10 && probe.selection.focus == 0 && probe.style_valid && !probe.used);
+
+    probe.selection.anchor = 4;
+    probe.selection.focus = 7;
+    probe.skip_apply = 1;
+    CHECK(mm_rich_text_selection_update(&probe.selection, &probe.style_valid, 20, -3, probe.maximum,
+                                        MM_GRAPHICS_DAMAGE_MARK, &services, &probe) == 1);
+    CHECK(!probe.style_valid && !strcmp(probe.trace, "spt") && probe.tab_character == 4);
+    CHECK(probe.selection.anchor == 4 && probe.selection.focus == 7);
 }
 
 static void rich_edit_view(void)
@@ -3446,6 +3502,7 @@ int main(void)
     rich_text_keyboard_navigation();
     rich_text_show_selection();
     text_selection_paint();
+    rich_selection_update();
     rich_edit_view();
     text_selection_pointer();
     rich_selection_rects();

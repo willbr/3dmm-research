@@ -836,6 +836,8 @@ int main()
     CHECK(ruler->Tab() == rulerPap.dxpTab && ruler->Width() == target->DxpDef());
     richSibling->SetSel(4, 3, kginMark);
     CHECK(ruler->Refreshes() == "twttwt");
+    richSibling->SetSel(4, 3, kginMark);
+    CHECK(ruler->Refreshes() == "twttwt");
     richSibling->AttachRuler(nullptr);
     ReleasePpo(&ruler);
     ReleasePpo(&richSibling);
@@ -847,7 +849,12 @@ int main()
     CHP typing = original;
     typing.grfont ^= fontBold;
     typing.dypFont += 2;
+    richView->SetSel(0, 0);
+    CHECK(richView->FApplyChp(&typing) && richView->TypingStyleMatches(typing));
+    richView->SetSel(-8, -2);
+    CHECK(richView->TypingStyleMatches(typing));
     richView->SetSel(1, 1);
+    CHECK(!richView->TypingStyleMatches(typing));
     CHECK(richView->FApplyChp(&typing));
     CMD_KEY typed{richView, cidKey, nullptr, 'X', vkNil, 0, 1};
     CHECK(richView->FCmdKey(&typed) && richView->Selection().focus == 2 && richView->TypingStyleMatches(typing));

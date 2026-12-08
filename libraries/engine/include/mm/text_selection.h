@@ -51,6 +51,18 @@ typedef struct MMTextRulerServices
     int (*set_width)(void *);
 } MMTextRulerServices;
 
+typedef struct MMRichTextSelectionUpdateServices
+{
+    int (*apply)(void *, MMI32 anchor, MMI32 focus, MMI32 mode);
+    MMTextRulerServices ruler;
+} MMRichTextSelectionUpdateServices;
+
+/* A request that clamps to the current range has no effects. Otherwise
+ * invalidate the typing style before applying the selection. Refresh the
+ * ruler's tab from the live range after any nonnegative apply result. */
+int mm_rich_text_selection_update(const MMTextSelection *, int *style_valid, MMI32 anchor, MMI32 focus, MMI32 last,
+                                  MMI32 mode, const MMRichTextSelectionUpdateServices *, void *);
+
 typedef struct MMRichTextViewEditServices
 {
     int (*select)(void *, MMI32 anchor, MMI32 focus);

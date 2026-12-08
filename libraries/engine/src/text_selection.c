@@ -143,6 +143,19 @@ int mm_text_selection_refresh_ruler(const MMTextSelection *selection, int update
     return host->set_width(context);
 }
 
+int mm_rich_text_selection_update(const MMTextSelection *selection, int *style_valid, MMI32 anchor, MMI32 focus,
+                                  MMI32 last, MMI32 mode, const MMRichTextSelectionUpdateServices *host, void *context)
+{
+    int status;
+    if (!mm_text_selection_will_change(selection, anchor, focus, last))
+        return 0;
+    *style_valid = 0;
+    status = host->apply(context, anchor, focus, mode);
+    if (status < 0)
+        return status;
+    return mm_text_selection_refresh_ruler(selection, 0, &host->ruler, context);
+}
+
 int mm_rich_text_view_after_edit(const MMTextSelection *selection, MMI32 at, MMI32 inserted, MMI32 deleted,
                                  const MMRichTextViewEditServices *host, void *context)
 {

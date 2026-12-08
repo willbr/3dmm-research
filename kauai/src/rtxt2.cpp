@@ -625,6 +625,15 @@ struct TextDocumentGraphicsObject::EditViewHost : DocumentStorageHost
         return host.Guard([&] { host.view->SetSel(anchor, focus, ginNil); return 1; });
     }
 
+    static int ApplySelection(void *context, MMI32 anchor, MMI32 focus, MMI32 mode)
+    {
+        auto &host = *static_cast<EditViewHost *>(context);
+        return host.Guard([&] {
+            host.view->TextDocumentGraphicsObject::SetSel(anchor, focus, mode);
+            return 1;
+        });
+    }
+
     static int Reflow(void *context, MMI32 at, MMI32 inserted, MMI32 deleted)
     {
         auto &host = *static_cast<EditViewHost *>(context);
@@ -1595,13 +1604,10 @@ void RichTextDocumentGraphicsObject::_FetchPap(long cp, PPAP ppap, long *pcpMin,
 void RichTextDocumentGraphicsObject::SetSel(long cpAnchor, long cpOther, long gin)
 {
     AssertThis(0);
-    if (!mm_text_selection_will_change(&_selection, cpAnchor, cpOther, _ptxtb->CpMac() - 1))
-        return;
-
-    _fValidChp = fFalse;
-    RichTextDocumentGraphicsObject_PAR::SetSel(cpAnchor, cpOther, gin);
+    static const MMRichTextSelectionUpdateServices services{EditViewHost::ApplySelection, EditViewHost::ruler};
     EditViewHost host(this);
-    mm_text_selection_refresh_ruler(&_selection, false, &EditViewHost::ruler, &host);
+    mm_rich_text_selection_update(&_selection, &_fValidChp, cpAnchor, cpOther, _ptxtb->CpMac() - 1, gin,
+                                  &services, &host);
     host.Rethrow();
 }
 
