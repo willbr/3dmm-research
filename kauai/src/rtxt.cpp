@@ -72,7 +72,7 @@ void TextDocumentBase::AssertValid(LegacyUlong grfobj)
     AssertIn(_textCache.first, 0, cpMac + 1);
     AssertIn(_textCache.end, 0, cpMac + 1);
     AssertIn(_textCache.end, _textCache.first, _textCache.first + MM_TEXT_CACHE_UNITS + 1);
-    AssertNilOrPo(_pfil, 0);
+    AssertNilOrPo(FileObject::ExistingAdapter(_file), 0);
     if (grfobj & fobjAssertFull)
     {
         _pbsf->FetchRgb(ibMac - size(achar), size(achar), &ch);

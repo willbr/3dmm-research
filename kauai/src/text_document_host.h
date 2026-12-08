@@ -6,7 +6,7 @@
 struct TextDocumentBase::DocumentHost : TextFileDocumentHost
 {
     TextDocumentBase *doc;
-    explicit DocumentHost(TextDocumentBase *p) : TextFileDocumentHost(p, p->_pbsf, p->_pfil), doc(p)
+    explicit DocumentHost(TextDocumentBase *p) : TextFileDocumentHost(p, p->_pbsf, p->_file), doc(p)
     {
     }
     static MMTextDocumentConfig Config()
@@ -22,10 +22,14 @@ struct TextDocumentBase::DocumentHost : TextFileDocumentHost
         };
         s.translate = [](void *v, MMTextLocation *p, int system) -> int {
             auto &h = *static_cast<DocumentHost *>(static_cast<TextFileDocumentHost *>(v));
-            auto location = RichTextStoreHost::Location(*p);
-            int result = h.Guard([&] { return location.FTranslate(static_cast<short>(system)); });
-            *p = RichTextStoreHost::Location(location);
-            return result;
+            return h.Guard([&] {
+                MMBlockFile region = {p->file, p->offset, static_cast<MMU32>(p->bytes)};
+                const int result = KauaiTranslateFileText(&region, KauaiWorkingFileServices(), static_cast<short>(system));
+                *p = {region.file, region.offset, static_cast<MMI32>(region.length)};
+                if (result == MM_DATA_WRONG_SIZE)
+                    Bug("why did CchTranslateRgb fail?");
+                return result == MM_DATA_OK;
+            });
         };
         return s;
     }

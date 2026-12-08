@@ -23,10 +23,15 @@ struct TextDocumentBase::ReplaceHost : DocumentHost
         MMTextReplaceBaseServices s = {};
         s.context = this;
         s.objects = Objects();
+        // Virtual FReplaceFlo callers still supply a legacy FileLocation.
+        s.objects.retain = [](void *, int, void *p) { static_cast<BASE *>(p)->AddRef(); };
+        s.objects.release = [](void *, int, void *p) { static_cast<BASE *>(p)->Release(); };
         s.translate = [](void *v, MMTextLocation *p, int system) -> int {
             auto &h = *static_cast<ReplaceHost *>(v);
-            auto base = h.Base();
-            return base.translate(base.context, p, system);
+            auto location = RichTextStoreHost::Location(*p);
+            const int result = h.Guard([&] { return location.FTranslate(static_cast<short>(system)); });
+            *p = RichTextStoreHost::Location(location);
+            return result;
         };
         s.pieces = Pieces;
         s.files = KauaiBlockFileServices();

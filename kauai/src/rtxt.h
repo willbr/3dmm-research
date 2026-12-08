@@ -109,7 +109,7 @@ class TextDocumentBase : public TextDocumentBase_PAR
     struct DocumentHost;
     struct AccessHost;
     struct ReplaceHost;
-    PFileObject _pfil;
+    MMRegisteredFile *_file = nullptr;
     PFileByteStream _pbsf;
     AbstractColor _acrBack;
     long _dxpDef; // default width of the document

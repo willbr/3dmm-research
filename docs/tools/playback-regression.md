@@ -41794,3 +41794,37 @@ matched, including 45 differences and 40 inconclusive comparisons. After
 verification against their ISO manifests, 96 identical product files in
 older retail test packages share disk storage. Evidence is in
 `tmp/c89-rich-text-registrations`.
+
+## C89 registered files for plain and byte-stream documents (8 December 2026)
+
+Plain-text and byte-stream documents now retain the current file's C
+registration. The registered provider handles opens, size queries, staged
+saves and filename replacement. Plain-text translation uses registered
+extents for its input and converted output. Tests check that opening,
+adopting and reopening saved text leave the file adapter unallocated, and
+that a UTF-16 BOM conversion produces the expected file-backed text and
+sentinel.
+
+Studio rebuilt, and Marcus was relaunched after the build check. The 67
+focused x64 tests, 61 focused x86 tests, 30 standalone x86 tests, 31 C89 syntax checks,
+and six Archive API and resource tests passed. The native x64 round trip
+matched the previous build's movie bytes and all 18 fingerprints, including
+the text document fingerprint `85C06CCF`. The regular x86 round-trip target
+selected legacy AudioMan headers in the SDL build and failed to compile.
+An isolated build using the SDL audio fixture produced the same movie bytes
+and 18 fingerprints as x64.
+
+Ordinary and read-only Studio saves, the recovered locked save, six VMM
+outputs and nine workflow images matched byte for byte. Studio rejected a
+malformed VMM and restored the previous mounts, actor state and viewport.
+Retail reopened all three Studio saves with matching actor state in suite
+`20261208T224407Z-d18ebead`.
+
+Suite `20261208T224442Z-0bc5bd72` completed 48 runs with 16 fresh SDL
+captures, 16 retained Marcus captures, and 16 retained retail captures.
+It matched suite `20261208T222941Z-843bf438` on all 251 seek images per
+player. All eight SDL frame, presentation and sound-event sequences
+matched, along with all 144 retail verdicts, including 45 differences
+and 40 inconclusive comparisons. After checks against the ISO manifests,
+288 identical product files in six older retail test packages share disk
+storage. Evidence is in `tmp/c89-document-registrations`.

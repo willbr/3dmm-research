@@ -36,8 +36,8 @@ struct TextFileDocumentHost : TextDocumentFactoryHost
 {
     PDocumentBase document;
     PFileByteStream &stream;
-    PFileObject &file;
-    TextFileDocumentHost(PDocumentBase p, PFileByteStream &byteStream, PFileObject &fileOwner)
+    MMRegisteredFile *&file;
+    TextFileDocumentHost(PDocumentBase p, PFileByteStream &byteStream, MMRegisteredFile *&fileOwner)
         : document(p), stream(byteStream), file(fileOwner)
     {
     }
@@ -53,11 +53,17 @@ struct TextFileDocumentHost : TextDocumentFactoryHost
         if (slot == MM_TEXT_OWNER_STREAM)
             stream = static_cast<PFileByteStream>(p);
         else if (slot == MM_TEXT_OWNER_FILE)
-            file = static_cast<PFileObject>(p);
+            file = static_cast<MMRegisteredFile *>(p);
     }
-    virtual void Release(int, void *p)
+    virtual void Release(int slot, void *p)
     {
-        static_cast<BASE *>(p)->Release();
+        if (slot == MM_TEXT_OWNER_FILE)
+        {
+            const auto files = KauaiWorkingFileServices();
+            files->release(files->context, p);
+        }
+        else
+            static_cast<BASE *>(p)->Release();
     }
     static MMPieceTable *Pieces(void *p)
     {
@@ -67,7 +73,15 @@ struct TextFileDocumentHost : TextDocumentFactoryHost
     {
         return {this, [](void *v, int slot) -> void * { return static_cast<TextFileDocumentHost *>(v)->Get(slot); },
                 [](void *v, int slot, void *p) { static_cast<TextFileDocumentHost *>(v)->Set(slot, p); },
-                [](void *, int, void *p) { static_cast<BASE *>(p)->AddRef(); },
+                [](void *, int slot, void *p) {
+                    if (slot == MM_TEXT_OWNER_FILE)
+                    {
+                        const auto files = KauaiWorkingFileServices();
+                        files->retain(files->context, p);
+                    }
+                    else
+                        static_cast<BASE *>(p)->AddRef();
+                },
                 [](void *v, int slot, void *p) { static_cast<TextFileDocumentHost *>(v)->Release(slot, p); }};
     }
     static void Diagnostic(void *, int kind)
@@ -86,12 +100,17 @@ struct TextFileDocumentHost : TextDocumentFactoryHost
         s.objects = Objects();
         s.diagnostic = Diagnostic;
         s.pieces = Pieces;
-        s.files = KauaiBlockFileServices();
-        s.file_bytes = [](void *, void *p) -> MMI32 { return static_cast<PFileObject>(p)->FpMac(); };
+        s.files = KauaiWorkingFileServices();
+        s.file_bytes = [](void *, void *p) -> MMI32 {
+            MMU32 bytes = 0;
+            mm_block_file_size(KauaiWorkingFileServices(), p, &bytes);
+            return static_cast<MMI32>(bytes);
+        };
         s.open = [](void *v, void *name, void **out) -> int {
             auto &h = *static_cast<TextFileDocumentHost *>(v);
             return h.Guard([&] {
-                *out = FileObject::PfilOpen(static_cast<PFilename>(name));
+                auto path = static_cast<PFilename>(name)->CoreValue();
+                *out = mm_block_file_open(KauaiWorkingFileServices(), &path, MM_FILE_DENY_WRITE, 0);
                 return *out != nullptr;
             });
         };
@@ -116,23 +135,37 @@ struct TextFileDocumentHost : TextDocumentFactoryHost
                 if (profile == MM_TEXT_RICH)
                     static_cast<PChunkyFile>(owner)->GetFni(static_cast<PFilename>(out));
                 else
-                    static_cast<PFileObject>(owner)->GetFni(static_cast<PFilename>(out));
+                    KauaiCopyBlockFilename(KauaiWorkingFileServices(), owner, *static_cast<PFilename>(out));
                 return 1;
             });
         };
         s.is_temp = [](void *, int profile, void *owner) -> int {
-            return profile == MM_TEXT_RICH ? 0 : static_cast<PFileObject>(owner)->FTemp();
+            int temporary = 0;
+            if (profile != MM_TEXT_RICH)
+                mm_block_file_is_temp(KauaiWorkingFileServices(), owner, &temporary);
+            return temporary;
         };
         s.pieces = Pieces;
         s.handles = KauaiHandleServices();
-        s.files = KauaiBlockFileServices();
+        s.files = KauaiWorkingFileServices();
         s.copy_allocator = KauaiCopyAllocator();
         s.create = [](void *v, int profile, void *name, void **out) -> int {
             auto &h = *static_cast<TextFileDocumentHost *>(v);
             return h.Guard([&] {
-                *out = profile == MM_TEXT_RICH
-                           ? static_cast<void *>(ChunkyFile::PcflCreateTemp(static_cast<PFilename>(name)))
-                           : static_cast<void *>(FileObject::PfilCreateTemp(static_cast<PFilename>(name)));
+                if (profile == MM_TEXT_RICH)
+                    *out = ChunkyFile::PcflCreateTemp(static_cast<PFilename>(name));
+                else
+                {
+                    const auto files = KauaiWorkingFileServices();
+                    if (name)
+                    {
+                        Filename scratch;
+                        auto path = static_cast<PFilename>(name)->CoreValue(), temporary = scratch.CoreValue();
+                        *out = files->names->create_near(files->context, nullptr, &path, &temporary);
+                    }
+                    else
+                        *out = files->create_temp(files->context);
+                }
                 return *out != nullptr;
             });
         };
@@ -144,14 +177,15 @@ struct TextFileDocumentHost : TextDocumentFactoryHost
             auto &h = *static_cast<TextFileDocumentHost *>(v);
             return h.Guard([&] {
                 return profile == MM_TEXT_RICH ? static_cast<PChunkyFile>(owner)->FSetFni(static_cast<PFilename>(name))
-                                               : static_cast<PFileObject>(owner)->FSetFni(static_cast<PFilename>(name));
+                                               : KauaiSetBlockFilename(KauaiWorkingFileServices(), owner,
+                                                                       *static_cast<PFilename>(name));
             });
         };
         s.keep = [](void *, int profile, void *owner) {
             if (profile == MM_TEXT_RICH)
                 static_cast<PChunkyFile>(owner)->SetTemp(false);
             else
-                static_cast<PFileObject>(owner)->SetTemp(false);
+                mm_block_file_set_temp(KauaiWorkingFileServices(), owner, 0);
         };
         s.clean = [](void *v) { static_cast<TextFileDocumentHost *>(v)->document->DocumentBase::SetDirty(false); };
         s.error = [](void *, int kind) { PushErc(kind == MM_TEXT_DOC_READ ? ercRtxdReadFailed : ercRtxdSaveFailed); };

@@ -15,17 +15,27 @@ static bool DocumentPath(LiveTextTrace &t, PTextDocumentBase doc, Filename *expe
     bool found = doc->FGetFni(&name);
     return found == (expected != nullptr) && (!found || name.FEqual(expected)) && t.Word(found);
 }
+static MMRegisteredFile *RegisteredDocumentFile(Filename &name)
+{
+    auto path = name.CoreValue();
+    auto file = static_cast<MMRegisteredFile *>(mm_block_file_find(KauaiWorkingFileServices(), &path));
+    return file && !FileObject::ExistingAdapter(file) ? file : nullptr;
+}
 static bool RawDocumentFile(LiveTextTrace &t, Filename &name)
 {
-    auto file = FileObject::PfilOpen(&name);
+    const auto files = KauaiWorkingFileServices();
+    auto path = name.CoreValue();
+    auto file = mm_block_file_open(files, &path, MM_FILE_DENY_WRITE, 0);
     if (!file)
     {
         std::fprintf(stderr, "[document] failed at %d\n", __LINE__);
         return false;
     }
-    std::vector<byte> bytes(file->FpMac());
-    bool ok = bytes.empty() || file->FReadRgb(bytes.data(), LegacyLong(bytes.size()), 0);
-    ReleasePpo(&file);
+    MMU32 count = 0;
+    bool ok = mm_block_file_size(files, file, &count) != 0;
+    std::vector<byte> bytes(count);
+    ok = ok && (bytes.empty() || files->read(files->context, file, 0, bytes.data(), count));
+    files->release(files->context, file);
     return ok && t.Word(unsigned(bytes.size())) && t.Raw(bytes.data(), bytes.size());
 }
 static bool TestByteDocumentFiles()
@@ -37,11 +47,16 @@ static bool TestByteDocumentFiles()
         if (!copy.FGetTemp() || !adopt.FGetTemp())
             return false;
         auto matches_file = [&](Filename &name) {
-            auto file = FileObject::PfilOpen(&name);
+            const auto files = KauaiWorkingFileServices();
+            auto path = name.CoreValue();
+            auto file = mm_block_file_open(files, &path, MM_FILE_DENY_WRITE, 0);
+            MMU32 count = 0;
             byte bytes[sizeof(expected)];
-            const bool ok = file && file->FpMac() == length &&
-                            (!length || (file->FReadRgb(bytes, length, 0) && !std::memcmp(bytes, expected, length)));
-            ReleasePpo(&file);
+            const bool ok = mm_block_file_size(files, file, &count) && count == length &&
+                            (!length || (files->read(files->context, file, 0, bytes, length) &&
+                                         !std::memcmp(bytes, expected, length)));
+            if (file)
+                files->release(files->context, file);
             return ok;
         };
         auto stream = NewObj FileByteStream;
@@ -53,18 +68,19 @@ static bool TestByteDocumentFiles()
         bool ok = doc && doc->Pbsf() == stream && stream->CactRef() == 2 && stream->IbMac() == length &&
                   !doc->FGetFni(&current) && doc->FSaveToFni(&copy, false) && doc->FDirty() && !doc->FGetFni(&current) &&
                   matches_file(copy) && doc->FSaveToFni(&adopt, true) && !doc->FDirty() && doc->FGetFni(&current) &&
-                  current.FEqual(&adopt) && matches_file(adopt);
+                  current.FEqual(&adopt) && RegisteredDocumentFile(adopt) && matches_file(adopt);
         if (ok)
         {
             doc->SetDirty();
-            ok = doc->FSaveToFni(nullptr, false) && !doc->FDirty() && matches_file(adopt);
+            ok = doc->FSaveToFni(nullptr, false) && !doc->FDirty() && RegisteredDocumentFile(adopt) && matches_file(adopt);
         }
         ReleasePpo(&doc);
         ReleasePpo(&stream);
         if (ok)
         {
             doc = TextDocumentByteStream::PtxdcNew(&adopt);
-            ok = doc && doc->Pbsf()->IbMac() == length && doc->FGetFni(&current) && current.FEqual(&adopt);
+            ok = doc && doc->Pbsf()->IbMac() == length && doc->FGetFni(&current) && current.FEqual(&adopt) &&
+                 RegisteredDocumentFile(adopt);
             if (ok && length)
             {
                 byte bytes[sizeof(expected)];
@@ -77,6 +93,42 @@ static bool TestByteDocumentFiles()
             return false;
     }
     return true;
+}
+static bool TestPlainDocumentFileEncoding()
+{
+    Filename name;
+    if (!name.FGetTemp())
+        return false;
+    const auto files = KauaiWorkingFileServices();
+    auto path = name.CoreValue();
+    auto file = mm_block_file_open(files, &path, MM_FILE_WRITE | MM_FILE_DENY_WRITE, 1);
+    if (!file)
+        return false;
+    const MMU32 characters = 4096;
+    std::vector<byte> encoded((characters + 1) * 2);
+    encoded[0] = 0xff;
+    encoded[1] = 0xfe;
+    for (MMU32 i = 0; i < characters; ++i)
+        encoded[2 + i * 2] = 'm';
+    const bool written = files->write(files->context, file, 0, encoded.data(), encoded.size());
+    files->release(files->context, file);
+    auto doc = written ? PlainTextDocument::PtxpdNew(&name) : nullptr;
+    const auto source = RegisteredDocumentFile(name);
+    MMFilePiece piece = {};
+    bool ok = doc && source && doc->CpMac() == characters + 1 &&
+              mm_piece_table_get(doc->Pbsf()->CorePieces(), 0, &piece, nullptr) == MM_DATA_OK &&
+              piece.file && piece.length == characters * sizeof(achar) &&
+              (sizeof(achar) == 2 || piece.file != source) &&
+              !FileObject::ExistingAdapter(static_cast<MMRegisteredFile *>(piece.file));
+    if (ok)
+    {
+        std::vector<achar> actual(characters + 1), expected(characters + 1, 'm');
+        expected.back() = '\r';
+        doc->Pbsf()->FetchRgb(0, actual.size() * sizeof(achar), actual.data());
+        ok = actual == expected;
+    }
+    ReleasePpo(&doc);
+    return name.FDelete() && ok;
 }
 static bool RichDocumentFile(LiveTextTrace &t, Filename &name)
 {
@@ -165,7 +217,8 @@ static bool TestTextDocumentFiles(PScene scene, PChunkyFile source)
         ReleasePpo(&borrowed);
         doc = kind < 2 ? static_cast<PTextDocumentBase>(PlainTextDocument::PtxpdNew(&adopt))
                        : static_cast<PTextDocumentBase>(RichTextDocument::PtxrdNew(&adopt));
-        if (!doc || !DocumentPath(t, doc, &adopt) || !DocumentStream(t, doc))
+        if (!doc || !DocumentPath(t, doc, &adopt) || !DocumentStream(t, doc) ||
+            (kind < 2 && !RegisteredDocumentFile(adopt)))
         {
             std::fprintf(stderr, "[document] failed at %d\n", __LINE__);
             return false;

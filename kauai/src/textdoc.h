@@ -34,7 +34,7 @@ class TextDocumentByteStream : public TextDocumentByteStream_PAR
 
   protected:
     PFileByteStream _pbsf;
-    PFileObject _pfil;
+    MMRegisteredFile *_file = nullptr;
 
     TextDocumentByteStream(PDocumentBase pdocb = pvNil, ulong grfdoc = fdocNil);
     ~TextDocumentByteStream(void);

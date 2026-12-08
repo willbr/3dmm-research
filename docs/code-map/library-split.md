@@ -4121,8 +4121,10 @@ Base initialization opens the file before validating a borrowed stream, retains
 the stream before publishing it, and appends a native CR sentinel to that same
 stream. A virtual load hook may replace that owner. Sentinel insertion uses the
 current piece table after the hook returns. Failure leaves partial owners for
-destruction. Default loading retains a mutable file location across translation,
-replaces the full piece table, and releases the translated location on every exit.
+destruction. The persistent owner for a named plain or byte-stream document is
+a file registration. Default plain-text loading retains an independent extent
+across translation through the same provider, replaces the full piece table,
+and releases the translated extent on every exit.
 Empty files skip translation. Empty translated output skips replacement.
 The byte-stream document retains borrowed streams as-is and loads named files
 directly into the piece table, with no translation or sentinel insertion.
@@ -4136,8 +4138,10 @@ factory reports an ordinary read error before release; allocation failure does n
 report a read error. Negative exception results unwind before native rethrow.
 
 All file-save profiles select the current name and force adoption for normal
-saves. Copies preserve current owner and dirty state. Plain and byte-stream name
-queries reject temporary files. Direct normal save accepts an existing temporary owner.
+saves. Copies preserve current owner and dirty state. Plain and byte-stream
+name queries reject temporary files. The registered provider handles named
+opens, staged file creation and name swaps for these two profiles. Direct
+normal save accepts an existing temporary owner.
 Plain output uses the C block writer to omit the sentinel and write a native
 UTF-16 BOM for two-byte units. Byte-stream saves write the complete source byte
 range with no BOM insertion. The piece table redirects the saved payload on

@@ -30,7 +30,6 @@ RTCLASS(TextDocumentByteStreamDisplay)
 TextDocumentByteStream::TextDocumentByteStream(PDocumentBase pdocb, ulong grfdoc) : DocumentBase(pdocb, grfdoc)
 {
     _pbsf = pvNil;
-    _pfil = pvNil;
 }
 
 /***************************************************************************
@@ -38,7 +37,7 @@ TextDocumentByteStream::TextDocumentByteStream(PDocumentBase pdocb, ulong grfdoc
 ***************************************************************************/
 TextDocumentByteStream::~TextDocumentByteStream(void)
 {
-    TextFileDocumentHost host(this, _pbsf, _pfil);
+    TextFileDocumentHost host(this, _pbsf, _file);
     auto objects = host.Objects();
     mm_text_document_dispose(0, &objects);
 }
@@ -90,7 +89,7 @@ bool TextDocumentByteStream::_FInit(PFilename pfni, PFileByteStream pbsf)
     AssertNilOrPo(pfni, ffniFile);
     AssertNilOrPo(pbsf, 0);
 
-    TextFileDocumentHost host(this, _pbsf, _pfil);
+    TextFileDocumentHost host(this, _pbsf, _file);
     auto services = host.Base();
     int result = mm_text_base_init(MM_TEXT_RAW, nullptr, pfni, pbsf, 0, &services);
     host.Rethrow();
@@ -116,7 +115,7 @@ bool TextDocumentByteStream::FGetFni(Filename *pfni)
 {
     AssertThis(0);
     AssertBasePo(pfni, 0);
-    TextFileDocumentHost host(this, _pbsf, _pfil);
+    TextFileDocumentHost host(this, _pbsf, _file);
     auto services = host.File();
     int result = mm_text_document_name(MM_TEXT_RAW, pfni, &services);
     host.Rethrow();
@@ -135,7 +134,7 @@ bool TextDocumentByteStream::FSaveToFni(Filename *pfni, bool fSetFni)
     AssertThis(0);
     AssertNilOrPo(pfni, ffniFile);
     Filename fallback;
-    TextFileDocumentHost host(this, _pbsf, _pfil);
+    TextFileDocumentHost host(this, _pbsf, _file);
     auto services = host.File();
     int result = mm_text_document_save(MM_TEXT_RAW, nullptr, pfni, &fallback, fSetFni, &services);
     host.Rethrow();
@@ -150,7 +149,7 @@ void TextDocumentByteStream::AssertValid(LegacyUlong grf)
 {
     TextDocumentByteStream_PAR::AssertValid(0);
     AssertPo(_pbsf, 0);
-    AssertNilOrPo(_pfil, 0);
+    AssertNilOrPo(FileObject::ExistingAdapter(_file), 0);
 }
 
 /***************************************************************************

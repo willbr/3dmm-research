@@ -4714,9 +4714,16 @@ the C piece table. Marcus continues to read the same stored-text format through
 the shared reader. Stored reads and materialization leave the archive file
 adapter unallocated.
 
-Next, move plain-text and byte-stream document file owners onto registered file
-tokens. Their open, save, and name services still store and manage FileObject
-adapters outside the registered piece table.
+Plain-text and byte-stream documents now retain a file registration for the
+current file. The C file provider opens and measures it, supplies Save As
+staging files, swaps names when replacing an open file, and clears temporary
+status after a save. Plain-text encoding conversion and piece-table redirection
+use that same provider. Virtual file-location replacement calls convert their
+legacy input at the piece-table boundary.
+
+Next, make the registered provider the default for DataBlock ownership and
+temporary-file spills. Legacy file-location APIs can request an adapter at
+the boundary where they return a FileObject.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

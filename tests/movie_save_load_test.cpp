@@ -2524,6 +2524,11 @@ static bool TestCaptionPersistence(PScene scene)
         std::fprintf(stderr, "[document] byte-stream save or reopen changed the source bytes\n");
         goto done;
     }
+    if (!TestPlainDocumentFileEncoding())
+    {
+        std::fprintf(stderr, "[document] registered plain-text encoding check failed\n");
+        goto done;
+    }
     if (!TestTextMaterialization())
         goto done;
     if (!TestTextProperties())
