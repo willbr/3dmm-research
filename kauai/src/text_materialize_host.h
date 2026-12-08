@@ -19,7 +19,18 @@ struct RichTextDocument::MaterializeHost : DocumentHost
         MMTextMaterializeServices s = {};
         s.context = this;
         s.read = stored.Read();
-        s.base = Base();
+        s.objects = Objects();
+        s.pieces = Pieces;
+        s.files = stored.archive.files;
+        s.translate = [](void *v, MMBlockFile *region, int system) -> int {
+            auto &h = *static_cast<MaterializeHost *>(v);
+            return h.Guard([&] {
+                const int result = KauaiTranslateFileText(region, h.stored.archive.files, static_cast<short>(system));
+                if (result == MM_DATA_WRONG_SIZE)
+                    Bug("why did CchTranslateRgb fail?");
+                return result == MM_DATA_OK;
+            });
+        };
         s.init_base = [](void *v) -> int {
             auto &h = *static_cast<MaterializeHost *>(v);
             return h.Guard([&] { return h.rich->TextDocumentBase::_FInit(); });

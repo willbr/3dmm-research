@@ -1113,10 +1113,7 @@ ChunkNumber Caption(PChunkyFile file, bool scrolling, bool edge = false, int lay
     text.textOsk = koskUniWin;
     const std::u16string content = layer >= 0 ? u"" : edge ? u"E" : scrolling ? u"Credits one\rCredits two\rCredits three\rCredits four\rCredits five"
                                              : u"Marcus captions \u00e9\u03a9\rA second line";
-    text.text.pfil = FileObject::PfilCreateTemp();
-    text.text.cb = static_cast<LegacyLong>(content.size() * 2);
-    CHECK(text.text.pfil && text.text.pfil->FSetFpMac(text.text.cb));
-    CHECK(text.text.FWriteRgb(const_cast<char16_t *>(content.data()), text.text.cb, 0));
+    CHECK(text.FSetTextBytes(content.data(), content.size() * sizeof(char16_t)));
     text.properties = mm_text_collection_new(MM_TEXT_PROPERTIES, nullptr);
     CHECK(text.properties);
     RichTextPropertyEntry style = {0x01000000, 1}; // Bold.

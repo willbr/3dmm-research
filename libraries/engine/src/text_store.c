@@ -1,5 +1,6 @@
 #include "mm/text_store.h"
 #include "mm/chunk_owner.h"
+#include "mm/file_ops.h"
 #include "mm/text_properties.h"
 #include "mm/movie_archive_edit.h"
 #include <stdlib.h>
@@ -378,6 +379,9 @@ int mm_rich_text_file_location(const MMRichTextArchive *archive, MMU32 number, M
     if (!owner || !archive->files || !owner->payloads.locate(owner, MM_TEXT_BYTES, number, &extent, &packed) ||
         !extent.file ||
         extent.length > 0x7fffffffUL || extent.offset > 0x7fffffffUL - extent.length)
+        return 0;
+    extent.file = mm_registered_block_file_peer(owner->payloads.files, archive->files, extent.file);
+    if (!extent.file)
         return 0;
     out->file = extent.file;
     out->offset = extent.offset;

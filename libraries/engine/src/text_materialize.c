@@ -28,12 +28,13 @@ int mm_text_materialize(const MMTextDocumentConfig *config, MMU32 type, MMU32 nu
                         const MMTextMaterializeServices *s)
 {
     MMRichTextState stored;
-    MMTextLocation location;
+    MMBlockFile location;
     MMFilePiece piece;
     MMPieceTable *pieces;
     MMTextCollection *collection;
     MMGroup *arguments;
-    const MMTextDocumentObjects *objects = &s->base.objects;
+    const MMTextDocumentObjects *objects = &s->objects;
+    const MMRichTextObjects *files = &s->read.objects;
     MMGroupLocation entry;
     void *original;
     MMU32 i, fixed;
@@ -49,21 +50,22 @@ int mm_text_materialize(const MMTextDocumentConfig *config, MMU32 type, MMU32 nu
     result = s->defaults(s->context, &stored.defaults, &stored.font);
     if (result <= 0)
         goto done;
-    location = stored.text;
-    original = location.file;
-    s->base.objects.retain(s->base.objects.context, MM_TEXT_OWNER_FILE, original);
-    result = s->base.translate(s->base.context, &location, stored.text_system);
+    original = location.file = stored.text.file;
+    location.offset = stored.text.offset;
+    location.length = (MMU32)stored.text.bytes;
+    files->retain_file(files->context, original);
+    result = s->translate(s->context, &location, stored.text_system);
     if (result > 0)
     {
-        pieces = s->base.pieces(objects->get(objects->context, MM_TEXT_OWNER_STREAM));
+        pieces = s->pieces(objects->get(objects->context, MM_TEXT_OWNER_STREAM));
         piece.file = location.file;
         piece.offset = location.offset;
-        piece.length = (MMU32)location.bytes;
+        piece.length = location.length;
         result = mm_piece_table_replace_file_from(pieces, 0, pieces->length / config->unit - 1, &piece,
-                                                  copy && original == piece.file, s->base.files) == MM_DATA_OK;
+                                                  copy && original == piece.file, s->files) == MM_DATA_OK;
     }
     if (location.file)
-        s->base.objects.release(s->base.objects.context, MM_TEXT_OWNER_FILE, location.file);
+        files->release_file(files->context, location.file);
     if (result <= 0)
         goto done;
     collection = stored.properties;

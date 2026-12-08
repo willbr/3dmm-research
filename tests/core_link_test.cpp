@@ -1762,12 +1762,8 @@ static void TestRichTextPersistence()
     source.defaults.dxpDef = 240;
     source.defaults.dypFont = 16;
     byte argument[] = {3, 1, 4};
-    source.text.pfil = FileObject::PfilCreateTemp();
-    Check(source.text.pfil != pvNil);
     byte caption[] = {'H', 'e', 'l', 'l', 'o'};
-    source.text.cb = sizeof(caption);
-    Check(source.text.pfil->FSetFpMac(source.text.cb));
-    Check(source.text.FWriteRgb(caption, sizeof(caption), 0));
+    Check(source.FSetTextBytes(caption, sizeof(caption)));
     for (int foreign = 0; foreign < 2; ++foreign)
     {
         MMTextCollectionConfig config = {};
@@ -1801,7 +1797,7 @@ static void TestRichTextPersistence()
         Check(loaded.fontName.FEqualSz(PszLit("Arial")));
         Check(loaded.propertyOsk == source.propertyOsk);
         byte text[5];
-        Check(loaded.text.FReadRgb(text, sizeof(text), 0) && std::memcmp(text, caption, sizeof(text)) == 0);
+        Check(loaded.FReadText(text, sizeof(text)) && std::memcmp(text, caption, sizeof(text)) == 0);
         MMU32 got[2];
         Check(mm_text_collection_property(loaded.properties, 0, got) && got[0] == 0x02000000 && got[1] == 21);
         Check(mm_text_collection_argument_ref(loaded.arguments, 0) == 3);
@@ -1811,17 +1807,19 @@ static void TestRichTextPersistence()
         ChunkIdentification copy;
         Check(loaded.FWrite(file, &copy));
         RichTextData reread;
-        Check(reread.FRead(file, copy.ctg, copy.cno) && reread.text.cb == 5);
+        Check(reread.FRead(file, copy.ctg, copy.cno) && reread.text.bytes == 5);
         // Missing TEXT child must leave existing loaded data intact.
         Check(!loaded.FRead(file, root.ctg, root.cno + 100000));
-        Check(loaded.text.cb == 5 && loaded.fontName.FEqualSz(PszLit("Arial")));
+        Check(loaded.text.bytes == 5 && loaded.fontName.FEqualSz(PszLit("Arial")));
         // Fail after acquiring the text file reference, then verify cleanup.
         ChildChunkIdentification properties;
         Check(file->FGetKidChidCtg(root.ctg, root.cno, 0, kctgTxtProps, &properties));
         file->DeleteChild(root.ctg, root.cno, properties.cki.ctg, properties.cki.cno, 0);
-        LegacyLong references = loaded.text.pfil->CactRef();
+        const auto registration = static_cast<MMRegisteredFile *>(loaded.text.file);
+        const LegacyLong references = registration->references->count;
         Check(!loaded.FRead(file, root.ctg, root.cno));
-        Check(loaded.text.pfil->CactRef() == references && loaded.text.cb == 5);
+        Check(loaded.text.file == registration && registration->references->count == references &&
+              loaded.text.bytes == 5 && !FileObject::ExistingAdapter(registration));
     }
 #ifdef DEBUG
     bool observedFailure = false;

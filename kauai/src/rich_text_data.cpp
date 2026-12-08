@@ -10,16 +10,35 @@ static_assert(kctgRichText == MM_TEXT_ROOT && kctgText == MM_TEXT_BYTES && kctgT
               "rich text wire contract");
 RichTextData::~RichTextData()
 {
-    Clear();
+    MMRichTextState state = {};
+    state.text = text;
+    state.properties = properties;
+    state.arguments = arguments;
+    const auto archive = text.file ? RichTextStoreHost::FileArchive() : MMRichTextArchive{};
+    mm_rich_text_archive_dispose(&state, &archive);
 }
-void RichTextData::Clear()
+bool RichTextData::FSetTextBytes(const void *bytes, MMU32 count)
 {
-    auto state = RichTextStoreHost::State(*this);
-    const auto objects = RichTextStoreHost::Objects();
-    mm_rich_text_dispose(&state, &objects);
-    text.pfil = nullptr;
-    properties = nullptr;
-    arguments = nullptr;
+    if (count >= MM_STORAGE_LIMIT || (!bytes && count))
+        return false;
+    const auto files = KauaiWorkingFileServices();
+    void *file = files->create_temp(files->context);
+    if (!file)
+        return false;
+    if (count && !files->write(files->context, file, 0, bytes, count))
+    {
+        files->release(files->context, file);
+        return false;
+    }
+    if (text.file)
+        files->release(files->context, text.file);
+    text = {file, 0, static_cast<MMI32>(count)};
+    return true;
+}
+bool RichTextData::FReadText(void *out, MMU32 count) const
+{
+    const auto archive = RichTextStoreHost::FileArchive();
+    return mm_rich_text_file_read(&archive, &text, 0, out, count) != 0;
 }
 bool RichTextData::FRead(PChunkyFile file, ChunkTagOrType type, ChunkNumber number)
 {

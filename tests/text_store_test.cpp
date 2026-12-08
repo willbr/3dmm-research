@@ -74,15 +74,15 @@ struct Trace
     {
         const unsigned values[] = {
             unsigned(s.defaults.bo),      unsigned(s.defaults.oskFont),   unsigned(s.defaults.dxpDef),
-            unsigned(s.defaults.dypFont), unsigned(s.defaults.lwAcrBack), unsigned(s.text.cb),
+            unsigned(s.defaults.dypFont), unsigned(s.defaults.lwAcrBack), unsigned(s.text.bytes),
             unsigned(s.textOsk),          unsigned(s.propertyBo),         unsigned(s.propertyOsk),
             unsigned(s.argumentBo),       unsigned(s.argumentOsk)};
         Raw(values, sizeof(values));
         Word(unsigned(s.fontName.Cch()));
         Raw(s.fontName.Prgch(), s.fontName.Cch() * sizeof(achar));
-        std::vector<byte> text(s.text.cb);
+        std::vector<byte> text(s.text.bytes);
         if (!text.empty())
-            Check(s.text.FReadRgb(text.data(), s.text.cb, 0));
+            Check(s.FReadText(text.data(), s.text.bytes));
         Raw(text.data(), text.size());
         Word(mm_text_collection_count(s.properties));
         for (MMU32 i = 0; i < mm_text_collection_count(s.properties); ++i)
@@ -139,12 +139,9 @@ static void Source(RichTextData &s, int foreign)
     MMU32 hole;
     Check(mm_text_collection_add_argument(s.arguments, nullptr, 0, fixed, &hole));
     Check(mm_text_collection_delete(s.arguments, hole));
-    s.text.pfil = FileObject::PfilCreateTemp();
-    Check(s.text.pfil != nullptr);
     const byte text[] = {'A', 0, 'B', '\r'};
-    s.text.cb = sizeof(text);
     s.textOsk = 0x1111;
-    Check(s.text.pfil->FSetFpMac(s.text.cb) && s.text.FWriteRgb(const_cast<byte *>(text), s.text.cb, 0));
+    Check(s.FSetTextBytes(text, sizeof(text)));
 }
 static ChunkIdentification Child(PChunkyFile f, ChunkIdentification root, ChunkTagOrType type)
 {
@@ -249,8 +246,8 @@ static void RichCases(Trace &trace)
         }
         RichTextData loaded;
         Source(loaded, 0);
-        auto before = loaded.text.pfil;
-        LegacyLong refs = before->CactRef();
+        const auto before = static_cast<MMRegisteredFile *>(loaded.text.file);
+        const LegacyLong refs = before->references->count;
         bool ok = loaded.FRead(file, root.ctg, root.cno);
         const bool expected = kind == 0 || kind == 1 || (kind >= 8 && kind <= 11) || kind == 19 || kind == 21;
         if (ok != expected)
@@ -261,7 +258,7 @@ static void RichCases(Trace &trace)
         trace.Word(kind);
         trace.Word(ok);
         if (!ok)
-            Check(loaded.text.pfil == before && before->CactRef() == refs);
+            Check(loaded.text.file == before && before->references->count == refs);
         trace.State(loaded);
         if (ok)
         {
@@ -281,9 +278,9 @@ static void RichCases(Trace &trace)
         Source(s, 0);
         ChunkIdentification output = {0x12345678, 0x87654321};
         if (kind == 0)
-            s.text.cb = -1;
+            s.text.bytes = -1;
         if (kind == 1)
-            s.text.cb = kcbMax - 1;
+            s.text.bytes = kcbMax - 1;
         if (kind == 2)
         {
             mm_text_collection_dispose(s.properties);

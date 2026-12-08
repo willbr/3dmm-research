@@ -10,7 +10,10 @@ extern "C"
     {
         void *context;
         MMRichTextReadServices read;
-        MMTextBaseServices base;
+        MMTextDocumentObjects objects;
+        MMPieceTable *(*pieces)(void *stream);
+        const MMBlockFileServices *files;
+        int (*translate)(void *, MMBlockFile *owned, int system);
         int (*init_base)(void *);
         int (*defaults)(void *, const MMRichTextDefaults *, const MMMovieTitle *);
         int (*open_argument)(void *, MMI32 index, unsigned kind, int order, int system);
@@ -26,6 +29,8 @@ extern "C"
     /* Same synchronous exception contract as text_document.h. Base initialization
      * precedes stored reads. Defaults publish before translation; the translated
      * location's independent owner releases before property/argument transfers.
+     * Translation receives the archive reader's file tokens and uses its ownership
+     * domain for replacement files as well. Files identify that domain to the piece table.
      * Failures retain published defaults, text, groups and normalized prefixes.
      * The legacy character count is passed unchanged as the replacement byte count.
      * The piece table is acquired after base initialization. The read services

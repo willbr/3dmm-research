@@ -116,16 +116,13 @@ static bool BatchCredits(PChunkyFile file, ChunkNumber *number, bool story, bool
     text.defaults.dxpDef = 180;
     text.defaults.lwAcrBack = 0x00ffffff;
     text.properties = mm_text_collection_new(MM_TEXT_PROPERTIES, nullptr);
-    text.text.pfil = FileObject::PfilCreateTemp();
     char credits[4096];
     int count = 0;
     for (int line = 0; line < (story ? 3 : regression ? 8 : 24); ++line)
         count += std::snprintf(credits + count, sizeof(credits) - count,
                               story ? "Static words %d: Aa Zz 0123! Wrapping sentence across the box.\r"
                                     : "Scrolling credits line %d\r", line + 1);
-    text.text.cb = count;
-    if (!text.properties || !text.text.pfil || !text.text.pfil->FSetFpMac(count) ||
-        !text.text.FWriteRgb(credits, count, 0))
+    if (!text.properties || !text.FSetTextBytes(credits, count))
         return false;
     ChunkIdentification rich;
     MMTextBoxState box = {};

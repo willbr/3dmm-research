@@ -11,6 +11,7 @@ const MMBlockFileServices *KauaiWorkingFileServices();
 void KauaiCopyBlockFilename(const MMBlockFileServices *, void *file, Filename &);
 bool KauaiSetBlockFilename(const MMBlockFileServices *, void *file, Filename &);
 FileObject *KauaiFileObjectForBlock(const MMBlockFileServices *, void *file);
+int KauaiTranslateFileText(MMBlockFile *, const MMBlockFileServices *, short encoding);
 #ifdef DEBUG
 void KauaiMarkBlockFile(const MMBlockFileServices *, void *);
 #endif

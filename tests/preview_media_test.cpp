@@ -199,13 +199,10 @@ static bool Caption(PChunkyFile file, int kind, ChunkNumber *scene)
     text.defaults.dypFont = 16;
     text.defaults.dxpDef = 32;
     text.defaults.lwAcrBack = 0xfe00006c;
-    text.text.pfil = FileObject::PfilCreateTemp();
-    text.text.cb = LegacyLong(bytes.size());
     MMTextCollectionConfig config = {};
     config.swapped_payload = kind == 9;
     text.properties = mm_text_collection_new(MM_TEXT_PROPERTIES, &config);
-    if (!text.text.pfil || !text.properties || !text.text.pfil->FSetFpMac(text.text.cb) ||
-        (!bytes.empty() && !text.text.FWriteRgb(bytes.data(), text.text.cb, 0)))
+    if (!text.properties || !text.FSetTextBytes(bytes.data(), bytes.size()))
         return false;
     std::vector<RichTextPropertyEntry> entries = {{0x03000002, 0x010000ff}, {0x01000000, 1}, {0x03000002, 0x0100ff00}};
     if (kind == 2)

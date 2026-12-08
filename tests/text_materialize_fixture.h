@@ -67,7 +67,6 @@ static bool MaterializeInput(PChunkyFile file, int kind, ChunkIdentification *ro
     text.defaults.dypFont = 19;
     text.defaults.lwAcrBack = 0x01010203;
     text.fontName.SetSzs(PszLit("Arial"));
-    text.text.pfil = FileObject::PfilCreateTemp();
     std::vector<byte> bytes = {'A', 0, 'B', '\r'};
     const bool foreign = kind == 1 || kind == 4 || kind == 6 || kind == 9;
     MMTextCollectionConfig config = {};
@@ -80,9 +79,7 @@ static bool MaterializeInput(PChunkyFile file, int kind, ChunkIdentification *ro
     }
     if (kind == 3)
         text.textOsk = 0x1111;
-    text.text.cb = LegacyLong(bytes.size());
-    if (!text.properties || !text.text.pfil || !text.text.pfil->FSetFpMac(text.text.cb) ||
-        !text.text.FWriteRgb(bytes.data(), text.text.cb, 0))
+    if (!text.properties || !text.FSetTextBytes(bytes.data(), bytes.size()))
         return false;
     if (kind != 2 && kind != 9)
     {
@@ -159,6 +156,13 @@ static bool TestTextMaterialization()
         ChunkIdentification root;
         if (!MaterializeInput(file, kind, &root))
             return false;
+        ChildChunkIdentification child;
+        MMBlockFile extent;
+        int packed;
+        auto reader = file->ReadOwner();
+        if (!file->FGetKidChidCtg(root.ctg, root.cno, 0, kctgText, &child) ||
+            !reader->payloads.locate(reader, kctgText, child.cki.cno, &extent, &packed))
+            return false;
         auto doc = NewObj MaterializeProbe;
         if (!doc)
             return false;
@@ -173,7 +177,7 @@ static bool TestTextMaterialization()
         }
         bool recorded = trace.Word(kind) && doc->Record(trace, ok);
         ReleasePpo(&doc);
-        if (!recorded)
+        if (!recorded || FileObject::ExistingAdapter(static_cast<MMRegisteredFile *>(extent.file)))
             return false;
     }
     ReleasePpo(&file);

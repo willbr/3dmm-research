@@ -41756,3 +41756,41 @@ and eight SDL frame, presentation and sound-event sequences matched suite
 45 differences and 40 inconclusive comparisons. After verification against
 their ISO manifests, 192 identical product files in older retail test
 packages share disk storage. Evidence is in `tmp/c89-stream-registrations`.
+
+## C89 registered files for stored rich text (8 December 2026)
+
+Studio's stored rich-text reader now retains the archive's C file registration.
+Live materialization holds an independent reference during encoding conversion
+and uses the same file provider for the converted extent and its temporary
+file. The C piece table receives the translated extent before the reader drops
+its reference. Stored and live readers share the existing RTXT decoding and
+retain its byte order, encoding markers and ownership behavior on failure.
+
+The native fixture verifies that stored reads and live materialization leave
+the source archive's adapter unallocated, including on a foreign-encoding
+input. Studio and Marcus rebuilt, and Marcus was relaunched. The 65 focused
+x64 tests, 59 focused x86 tests, 30 standalone x86 tests, 31 C89 syntax checks,
+and six Archive API and resource tests passed. The Archive/Preview media
+fixture passed on x64 and x86 with fingerprint `1B3D6107` and unchanged inputs.
+The two changed C sources also passed strict C89 compilation on Windows x86
+and x64 and Linux x64.
+
+The native Studio round trip matched the prior movie bytes and all 18
+fingerprints, including the stored-to-live text conversions. It released
+its private workspaces.
+
+Ordinary and read-only Studio saves, the recovered locked save, six VMM
+outputs and nine workflow images matched the prior build byte for byte.
+Studio rejected a malformed VMM and restored the previous mounts, actor
+state and viewport. Retail reopened all three Studio saves with matching
+actor state in suite `20261208T222909Z-2b633855`.
+
+Suite `20261208T222941Z-843bf438` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. It matched suite
+`20261208T221326Z-49d2865d` on all 251 seek images per player, eight Marcus
+frame and presentation sequences, two audible PCM captures, and eight SDL
+frame, presentation and sound-event sequences. All 144 retail verdicts
+matched, including 45 differences and 40 inconclusive comparisons. After
+verification against their ISO manifests, 96 identical product files in
+older retail test packages share disk storage. Evidence is in
+`tmp/c89-rich-text-registrations`.

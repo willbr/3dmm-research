@@ -24,11 +24,8 @@ bool WriteBox(PChunkyFile file, const Box &spec, ChunkNumber *number)
     text.defaults.dypFont = spec.size;
     text.defaults.dxpDef = spec.right - spec.left;
     text.defaults.lwAcrBack = spec.background < 0 ? -1 : (0x01000000 | spec.background);
-    text.text.pfil = FileObject::PfilCreateTemp();
-    text.text.cb = static_cast<LegacyLong>(std::strlen(spec.text));
     text.properties = mm_text_collection_new(MM_TEXT_PROPERTIES, nullptr);
-    if (!text.text.pfil || !text.properties || !text.text.pfil->FSetFpMac(text.text.cb) ||
-        !text.text.FWriteRgb(const_cast<char *>(spec.text), text.text.cb, 0))
+    if (!text.properties || !text.FSetTextBytes(spec.text, std::strlen(spec.text)))
         return false;
     std::vector<RichTextPropertyEntry> properties = {
         {0x01000000, spec.style}, {0x03000000, 0x01000000 | spec.foreground}, {0x80000000, spec.alignment << 24}};

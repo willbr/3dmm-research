@@ -126,10 +126,7 @@ static PTBOX LiveCaptionInput(PScene scene, PChunkyFile file, const std::vector<
     source.defaults.dypFont = 16 + (kind & 1);
     source.defaults.dxpDef = 170;
     source.properties = mm_text_collection_new(MM_TEXT_PROPERTIES, nullptr);
-    source.text.pfil = FileObject::PfilCreateTemp();
-    source.text.cb = LegacyLong(bytes.size() * sizeof(achar));
-    if (!source.properties || !source.text.pfil || !source.text.pfil->FSetFpMac(source.text.cb) ||
-        (source.text.cb && !source.text.FWriteRgb(const_cast<achar *>(bytes.data()), source.text.cb, 0)))
+    if (!source.properties || !source.FSetTextBytes(bytes.data(), bytes.size() * sizeof(achar)))
         return nullptr;
     if (!bytes.empty())
     {
@@ -231,7 +228,7 @@ static bool TestLiveCaptionSaving(PScene scene, PChunkyFile file)
             return false;
         }
         RichTextData loaded;
-        if (!loaded.FRead(file, root.ctg, root.cno) || loaded.text.cb != long(text.size() * sizeof(achar)))
+        if (!loaded.FRead(file, root.ctg, root.cno) || loaded.text.bytes != long(text.size() * sizeof(achar)))
         {
             std::fprintf(stderr, "[live] failed at %d\n", __LINE__);
             return false;

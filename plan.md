@@ -4707,9 +4707,16 @@ at the stream boundary. Plain and rich text translate their input with the
 existing services, then insert the resulting registration. Live rich-text
 saves redirect the piece table to the saved extent through its file provider.
 
-Next, move the stored rich-text location and its translation onto the registered
-file provider. The legacy rich-text reader still materializes a FileObject for
-the archive's text extent before document loading can translate it.
+Stored rich text now keeps the archive's registered text extent. Studio's live
+reader retains a separate extent for encoding conversion and uses the same file
+provider for translated temporary files. It then gives the converted extent to
+the C piece table. Marcus continues to read the same stored-text format through
+the shared reader. Stored reads and materialization leave the archive file
+adapter unallocated.
+
+Next, move plain-text and byte-stream document file owners onto registered file
+tokens. Their open, save, and name services still store and manage FileObject
+adapters outside the registered piece table.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

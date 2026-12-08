@@ -4014,9 +4014,10 @@ are in `docs/tools/playback-regression.md`.
 read replacement transactions, file/collection release order and write rollback.
 Native `RichTextData`/`TextBoxData` methods marshal values and supply file/block,
 counted-string and C-backed collection primitives. Studio's rich-text document
-reader and Marcus's caption loader use the same stored-text reader; root creation
-also serves Studio's live document writer. Native descriptor fields remain temporary
-representations for existing consumers.
+reader and Marcus's caption loader use the same stored-text reader. Root creation
+also serves Studio's live document writer. Studio stores the TEXT extent with its
+registration and retains that identity through archive reads and copies. Native
+descriptor fields remain temporary representations for existing consumers.
 
 TBOX requires exactly 36 bytes, either byte order, a first frame other than
 `INT32_MIN` and a zero/one story flag. It ignores OS/reserved fields, accepts a
@@ -4165,8 +4166,9 @@ byte normalization and default font argument opening. It replaces the text
 through the live C piece table and normalizes fixed-width rows through borrowed
 C collection views. Native adapters supply owner slots, stored collection
 factories, font lookup, code-page conversion, and virtual argument dispatch.
-Stored reads use the shared `text_store.c` transaction. Base initialization
-and translation reuse the document services.
+Stored reads use the shared `text_store.c` transaction. Translation uses the
+reader's file provider for both the stored extent and any temporary converted
+file. The C piece table receives the translated extent through that provider.
 
 Base initialization precedes reading. Defaults and the mapped default font publish
 before text translation. A separate retained location follows translated owner

@@ -145,6 +145,7 @@ extern "C"
         MMTextCollectionConfig collection_config;
     } MMRichTextArchive;
     /* The owner supplies the stored TEXT extent, including when flagged packed.
+     * Files may be rebound to a peer provider of the same registered file before use.
      * It can be NULL for writing an existing extent or drafting encoded text.
      * Without an owner, fallback files serve the state's existing file tokens.
      * Omit both only when no file references or reads are needed. */

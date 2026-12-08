@@ -511,14 +511,19 @@ bool FileLocation::FWriteHq(HQ hq, LegacyLong dfp)
     If the text changes, creates a temp file and redirects the flo to the
     temp file (and releases a ref count on the pfil).
 ***************************************************************************/
-bool FileLocation::FTranslate(short osk)
+int KauaiTranslateFileText(MMBlockFile *region, const MMBlockFileServices *files, short osk)
 {
-    AssertThis(0);
     const short one = 1;
     const MMFileTextConverter converter = {nullptr, koskCur, MacWin(koskSbMac, koskSbWin),
         MacWin(koskUniMac, koskUniWin), reinterpret_cast<const byte *>(&one)[0] == 0, sizeof(achar), ConvertFileText};
+    return mm_file_text_translate(region, files, &converter, KauaiCopyAllocator(), osk);
+}
+
+bool FileLocation::FTranslate(short osk)
+{
+    AssertThis(0);
     MMBlockFile region = {pfil, static_cast<MMU32>(fp), static_cast<MMU32>(cb)};
-    const int result = mm_file_text_translate(&region, KauaiBlockFileServices(), &converter, KauaiCopyAllocator(), osk);
+    const int result = KauaiTranslateFileText(&region, KauaiBlockFileServices(), osk);
     // BOM stripping remains visible even if a later allocation or I/O fails.
     pfil = static_cast<PFileObject>(region.file); fp = region.offset; cb = region.length;
     if (result == MM_DATA_WRONG_SIZE) Bug("why did CchTranslateRgb fail?");

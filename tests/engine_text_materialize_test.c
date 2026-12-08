@@ -155,16 +155,6 @@ static void set(void *v, int slot, void *p)
     h->slots[slot] = p;
     event(h, slot == MM_TEXT_OWNER_PROPERTIES ? 'P' : 'A');
 }
-static void retain(void *v, int kind, void *p)
-{
-    CHECK(kind == MM_TEXT_OWNER_FILE);
-    retain_file(v, p);
-}
-static void release(void *v, int kind, void *p)
-{
-    CHECK(kind == MM_TEXT_OWNER_FILE);
-    drop_file(v, p);
-}
 static int base(void *v)
 {
     Host *h = (Host *)v;
@@ -181,17 +171,17 @@ static int defaults(void *v, const MMRichTextDefaults *d, const MMMovieTitle *fo
     h->defaults = 1;
     return step(h, 'D');
 }
-static int translate(void *v, MMTextLocation *p, int system)
+static int translate(void *v, MMBlockFile *p, int system)
 {
     Host *h = (Host *)v;
     CHECK(h->defaults && p->file == &h->file && h->file.refs == 3);
-    CHECK(system == 0x505 && p->offset == 12 && p->bytes == (h->long_text ? 2048 : 4));
+    CHECK(system == 0x505 && p->offset == 12 && p->length == (h->long_text ? 2048U : 4U));
     if (h->change)
     {
         drop_file(h, p->file);
         p->file = &h->translated;
         p->offset = 0;
-        p->bytes = h->long_text ? 2048 : 8;
+        p->length = h->long_text ? 2048 : 8;
         h->translated.refs = 1;
     }
     return step(h, 'T');
@@ -324,14 +314,11 @@ static void init(Host *h, unsigned unit, int big, int foreign)
     s->read.location = location;
     s->read.read_text = read_text;
     s->read.group = group;
-    s->base.context = h;
-    s->base.objects.context = h;
-    s->base.objects.get = get;
-    s->base.objects.set = set;
-    s->base.objects.retain = retain;
-    s->base.objects.release = release;
-    s->base.translate = translate;
-    s->base.pieces = pieces;
+    s->objects.context = h;
+    s->objects.get = get;
+    s->objects.set = set;
+    s->translate = translate;
+    s->pieces = pieces;
     s->init_base = base;
     s->defaults = defaults;
     s->open_argument = open_argument;

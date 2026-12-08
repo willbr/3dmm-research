@@ -27,12 +27,10 @@ static_assert(sizeof(RichTextPropertyEntry) == 8, "Rich text property entry wire
 // Text bytes and property arguments retain their original encoding/byte order.
 class RichTextData
 {
-    void Clear();
-
   public:
     RichTextProperties defaults = {kboCur, koskCur, 640, 12, 0};
     String fontName;
-    FileLocation text = {};
+    MMTextLocation text = {}; // Owns a file registration when nonempty.
     short textOsk = koskCur;
     MMTextCollection *properties = nullptr;
     short propertyBo = kboCur;
@@ -44,6 +42,8 @@ class RichTextData
     ~RichTextData();
     RichTextData(const RichTextData &) = delete;
     RichTextData &operator=(const RichTextData &) = delete;
+    bool FSetTextBytes(const void *, MMU32 count);
+    bool FReadText(void *, MMU32 count) const;
     bool FAddProperty(const RichTextPropertyEntry &entry)
     {
         const MMU32 words[] = {entry.spcp, static_cast<MMU32>(entry.lw)};

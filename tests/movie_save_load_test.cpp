@@ -2487,10 +2487,7 @@ static bool TestCaptionPersistence(PScene scene)
     file = ChunkyFile::PcflCreateTemp();
     content.properties = mm_text_collection_new(MM_TEXT_PROPERTIES, nullptr);
     content.fontName.SetSzs(PszLit("Arial"));
-    content.text.pfil = FileObject::PfilCreateTemp();
-    content.text.cb = sizeof(text);
-    if (file == pvNil || content.properties == pvNil || content.text.pfil == pvNil ||
-        !content.text.pfil->FSetFpMac(content.text.cb) || !content.text.FWriteRgb(text, sizeof(text), 0))
+    if (file == pvNil || content.properties == pvNil || !content.FSetTextBytes(text, sizeof(text)))
         goto done;
     if (!content.FWrite(file, &richText) || !file->FAdd(0, kctgTbox, &number))
         goto done;
@@ -2514,9 +2511,9 @@ static bool TestCaptionPersistence(PScene scene)
         goto done;
     if (!TextBoxArchiveFixture::Read(file, second, saved, &child) || !exported.FRead(file, child.type, child.number))
         goto done;
-    if (!saved.story || saved.first != 1 || exported.text.cb != 5)
+    if (!saved.story || saved.first != 1 || exported.text.bytes != 5)
         goto done;
-    if (!exported.text.FReadRgb(actual, 5, 0) || std::memcmp(actual, text, 5) != 0)
+    if (!exported.FReadText(actual, 5) || std::memcmp(actual, text, 5) != 0)
         goto done;
     if (!TestLiveCaptionSaving(scene, file))
         goto done;

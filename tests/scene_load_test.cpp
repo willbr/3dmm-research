@@ -198,10 +198,8 @@ static ChunkNumber Fixture(PChunkyFile file, int scenario, bool swap)
         RichTextData text;
         text.properties = mm_text_collection_new(MM_TEXT_PROPERTIES, nullptr);
         text.fontName.SetSzs(PszLit("Arial"));
-        text.text.pfil = FileObject::PfilCreateTemp();
-        text.text.cb = 2;
         byte chars[] = {'H', 'i'};
-        CHECK(text.properties && text.text.pfil && text.text.pfil->FSetFpMac(2) && text.text.FWriteRgb(chars, 2, 0));
+        CHECK(text.properties && text.FSetTextBytes(chars, 2));
         ChunkIdentification rich;
         CHECK(text.FWrite(file, &rich));
         ChunkNumber child;

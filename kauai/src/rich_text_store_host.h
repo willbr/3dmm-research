@@ -51,7 +51,7 @@ inline MMRichTextState State(RichTextData &v)
     mm_rich_text_init(&s, sizeof(achar), koskCur);
     s.defaults = Defaults(v.defaults);
     s.font = Font(v.fontName);
-    s.text = Location(v.text);
+    s.text = v.text;
     s.properties = v.properties;
     s.arguments = v.arguments;
     s.text_system = v.textOsk;
@@ -66,7 +66,7 @@ inline void Publish(RichTextData &v, const MMRichTextState &s)
     v.defaults = {static_cast<int16_t>(s.defaults.order), static_cast<int16_t>(s.defaults.font_system),
                   s.defaults.width, s.defaults.height, static_cast<int32_t>(s.defaults.background)};
     Font(s.font, &v.fontName);
-    v.text = Location(s.text);
+    v.text = s.text;
     v.properties = s.properties;
     v.arguments = s.arguments;
     v.textOsk = static_cast<short>(s.text_system);
@@ -75,10 +75,12 @@ inline void Publish(RichTextData &v, const MMRichTextState &s)
     v.argumentBo = static_cast<short>(s.argument_order);
     v.argumentOsk = static_cast<short>(s.argument_system);
 }
-inline MMRichTextObjects Objects()
+inline MMRichTextArchive FileArchive(const MMMovieArchiveEditor *editor = nullptr, MMChunkOwnerRead *owner = nullptr)
 {
-    return {nullptr, [](void *, void *p) { static_cast<PFileObject>(p)->AddRef(); },
-            [](void *, void *p) { static_cast<PFileObject>(p)->Release(); }};
+    const auto files = KauaiWorkingFileServices();
+    auto archive = mm_rich_text_file_archive(owner, files, editor, MacWin(koskUniWin, koskUniMac));
+    archive.files = files;
+    return archive;
 }
 struct Host
 {
@@ -88,20 +90,13 @@ struct Host
     std::exception_ptr exception;
 
     explicit Host(const MMMovieArchiveEditor &editor, MMChunkOwnerRead *owner = nullptr)
-        : archive(mm_rich_text_file_archive(owner, KauaiBlockFileServices(), &editor,
-                                             MacWin(koskUniWin, koskUniMac)))
+        : archive(FileArchive(&editor, owner))
     {
         archive.context = this;
-        archive.files = KauaiBlockFileServices();
         archive.collection_config = LiveCollectionConfig();
         archive.location = [](const MMRichTextArchive *source, MMU32 number, MMTextLocation *out) {
             auto &host = *static_cast<Host *>(source->context);
-            return host.Guard([&] {
-                if (!mm_rich_text_file_location(source, number, out))
-                    return 0;
-                out->file = KauaiFileObjectForBlock(source->owner->payloads.files, out->file);
-                return out->file ? 1 : 0;
-            });
+            return host.Guard([&] { return mm_rich_text_file_location(source, number, out); });
         };
         archive.read_at = [](const MMRichTextArchive *source, const MMTextLocation *text,
                              MMU32 offset, void *out, size_t bytes) {
