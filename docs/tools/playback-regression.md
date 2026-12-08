@@ -41019,3 +41019,36 @@ and eight SDL frame, presentation and sound event sequences matched the
 preceding build. All 144 retail verdicts matched, including 45
 differences and 40 inconclusive comparisons. Evidence is in
 `tmp/c89-archive-block-transfers`.
+
+## C89 archive read streams (8 December 2026)
+
+Live archive indexes, deferred free maps and embedded forests read
+through the payload file provider. Each stream uses a snapshot of its
+physical file length. Tests rejected reads beyond a borrowed extent,
+an unavailable file length, and a free map beyond the end of the file.
+A failed provider read during reload kept the existing index and
+staged payloads. A failed free-map read cleared its pending flag.
+
+Studio's ordinary and read-only save workflows reproduced the previous
+bytes. Retail reopened Save As, Save and the recovered locked-file save
+with the expected props. The native round trip reproduced the movie and
+all 18 runtime fingerprints and released its workspaces. Six Studio
+VMM files, three sound-browser movies and nine sound-browser viewport
+captures matched. A malformed VMM restored the previous package mounts,
+actor state and viewport.
+
+Marcus reproduced clipboard, caption and ordinary VMM saves and eight
+sound-edit movies. Sampled storyboard and sound-edit VMM frames matched.
+All 51 focused x64 checks, 39 x86 checks and 31 C89 syntax checks passed.
+Eighteen focused tests also passed in the standalone x86 C engine.
+The changed C sources passed strict compilation for Windows x86,
+Windows x64 and Linux x64. Studio and Marcus rebuilt, and Marcus
+was relaunched.
+
+Suite `20261208T165512Z-2258421f` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound event sequences matched the
+preceding build. All 144 retail verdicts matched, including 45
+differences and 40 inconclusive comparisons. Evidence is in
+`tmp/c89-archive-read-streams`.

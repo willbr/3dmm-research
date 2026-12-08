@@ -74,13 +74,6 @@ static MMRegisteredFile *registered_file(const MMChunkOwnerFileIO *io, void *fil
     return file && io->registration ? io->registration(file) : NULL;
 }
 
-MMReadStream mm_chunk_owner_file_stream(const MMChunkOwnerFileIO *io, void *file)
-{
-    if (io->read_stream)
-        return io->read_stream(file);
-    return mm_registered_file_stream(registered_file(io, file));
-}
-
 static MMU32 archive_file_size(const MMChunkOwnerFileIO *io, void *file)
 {
     const MMRegisteredFile *registered;
@@ -88,6 +81,20 @@ static MMU32 archive_file_size(const MMChunkOwnerFileIO *io, void *file)
         return io->size(file);
     registered = registered_file(io, file);
     return registered ? mm_registered_file_size(registered) : 0xffffffffUL;
+}
+
+MMReadStream mm_chunk_owner_file_stream(const MMChunkOwnerStorage *storage, void *file, MMBlockFileView *view)
+{
+    MMReadStream stream = {0};
+    if (file && storage->block_files && storage->block_files->read)
+    {
+        view->files = storage->block_files;
+        view->extent.file = file;
+        view->extent.offset = 0;
+        view->extent.length = archive_file_size(&storage->io, file);
+        mm_block_file_reader(view, &stream);
+    }
+    return stream;
 }
 
 int mm_chunk_owner_file_resize(const MMChunkOwnerFileIO *io, void *file, MMU32 bytes)
@@ -181,6 +188,7 @@ int mm_chunk_owner_read_index(MMChunkOwnerStorage *storage, const MMStorageAlloc
 {
     MMChunkOwner *owner = storage->owner;
     MMChunkReopenState *files = &owner->files;
+    MMBlockFileView view;
     MMReadStream stream;
     MMChunkPolicy policy = {0};
     MMChunkIndex *index;
@@ -191,7 +199,7 @@ int mm_chunk_owner_read_index(MMChunkOwnerStorage *storage, const MMStorageAlloc
     if (!files->main_file || files->invalid_main || files->index || files->main_map ||
         files->extra_file || files->extra_map)
         return MM_CHUNK_BAD_FILE;
-    stream = mm_chunk_owner_file_stream(&storage->io, files->main_file);
+    stream = mm_chunk_owner_file_stream(storage, files->main_file, &view);
     policy.expanded_runtime = owner->expanded_runtime;
     policy.native_big_endian = *(const unsigned char *)&order == 0;
     policy.max_name_bytes = max_name_bytes;
@@ -224,12 +232,13 @@ int mm_chunk_owner_read_free_map(MMChunkOwnerStorage *storage)
 {
     MMChunkOwner *owner = storage->owner;
     MMChunkReopenState *files = &owner->files;
+    MMBlockFileView view;
     MMReadStream stream;
     int existed, status;
     if (!files->free_map_unread)
         return MM_CHUNK_OK;
     existed = files->main_map != NULL;
-    stream = mm_chunk_owner_file_stream(&storage->io, files->main_file);
+    stream = mm_chunk_owner_file_stream(storage, files->main_file, &view);
     status = mm_free_map_load(&files->main_map, &files->free_map_unread, &stream,
                               owner->map_offset, owner->map_bytes, storage->allocator);
     if (existed)
@@ -706,10 +715,10 @@ int mm_chunk_reader_reopen(MMChunkOwnerRead *reader)
     MMU32 map_offset, map_bytes;
     int status;
     if (!reader || !reader->storage || !reader->storage->owner ||
-        (!reader->storage->io.read_stream && !reader->storage->io.registration))
+        (!reader->storage->io.size && !reader->storage->io.registration))
         return MM_CHUNK_BAD_FILE;
     blocks = reader->storage->block_files;
-    if (!blocks || !blocks->retain || !blocks->release)
+    if (!blocks || !blocks->read || !blocks->retain || !blocks->release)
         return MM_CHUNK_BAD_FILE;
     services.context = reader;
     owner = reader->storage->owner;

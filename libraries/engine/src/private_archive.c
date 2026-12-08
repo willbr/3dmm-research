@@ -139,7 +139,7 @@ static MMPrivateArchive *allocate_archive(void *file, const MMChunkOwnerFileIO *
     if (!file || !blocks || !blocks->release)
         return NULL;
     if (!io || !profile || (profile->unit != 1 && profile->unit != 2) || !profile->convert ||
-        (!io->read_stream && !io->registration))
+        (!io->size && !io->registration) || !blocks->read)
     {
         blocks->release(blocks->context, file);
         return NULL;
@@ -200,7 +200,7 @@ MMPrivateArchive *mm_private_archive_open(void *file, int mode, const MMChunkOwn
         return NULL;
     if ((mode < MM_PRIVATE_ARCHIVE_READ || mode > MM_PRIVATE_ARCHIVE_WORKING) ||
         (mode != MM_PRIVATE_ARCHIVE_READ &&
-         ((!io->registration && (!io->resize || !io->size)) || !blocks->write || !blocks->create_temp)))
+         ((!io->registration && !io->resize) || !blocks->write || !blocks->create_temp)))
         goto fail;
     reader = mm_private_archive_reader(archive);
     archive->writable = mode != MM_PRIVATE_ARCHIVE_READ;
@@ -233,6 +233,7 @@ MMPrivateArchive *mm_private_archive_open_forest(const MMBlockFile *extent, cons
     MMPrivateArchive *archive;
     MMChunkOwnerRead *reader;
     MMChunkOwnerStorage *storage;
+    MMBlockFileView view;
     MMReadStream stream;
     if (!extent)
         return NULL;
@@ -241,7 +242,7 @@ MMPrivateArchive *mm_private_archive_open_forest(const MMBlockFile *extent, cons
         return NULL;
     reader = mm_private_archive_reader(archive);
     storage = reader->storage;
-    stream = mm_chunk_owner_file_stream(io, extent->file);
+    stream = mm_chunk_owner_file_stream(storage, extent->file, &view);
     if (mm_chunk_reader_create_index(reader) == MM_CHUNK_OK)
     {
         storage->owner->files.invalid_main = 1;

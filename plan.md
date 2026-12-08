@@ -4576,8 +4576,13 @@ the payload file provider. Save Copy reads through the source provider
 and writes through the destination provider. Standalone publication
 still flushes the archive prefix after writing it.
 
-Next, build archive index and free-map streams from the same payload
-provider and physical length so both hosts share the bounded reads.
+Live archive indexes, deferred free maps and embedded forests now
+read bounded streams through the payload provider using a snapshot
+of the physical file length. A failed reload restores the existing
+graph and its staged payload files.
+
+Next, use the same file provider for physical length and resizing so
+archive creation and growth can retire their separate callbacks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

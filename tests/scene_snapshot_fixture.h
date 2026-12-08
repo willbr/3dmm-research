@@ -53,14 +53,6 @@ static int snapshot_write(void *p, MMU32 at, const void *bytes, size_t count)
         file->size = (MMU32)(at + count);
     return 1;
 }
-static MMReadStream snapshot_stream(void *p)
-{
-    MMReadStream s;
-    s.context = p;
-    s.length = snapshot_size(p);
-    s.read_at = snapshot_read;
-    return s;
-}
 static void *snapshot_extra(void *p) { (void)p; return NULL; }
 static int snapshot_block_read(void *p, void *file, MMU32 at, void *bytes, size_t count)
 {
@@ -86,7 +78,7 @@ static MMPrivateArchive *snapshot_file_open(SnapshotFile *file)
 {
     static const MMBlockFileServices blocks = {NULL, snapshot_block_retain, snapshot_block_release,
                                                snapshot_extra, snapshot_block_read, snapshot_block_write};
-    const MMChunkOwnerFileIO io = {NULL, snapshot_stream, snapshot_size, snapshot_resize,
+    const MMChunkOwnerFileIO io = {NULL, snapshot_size, snapshot_resize,
                                    NULL, NULL, NULL, NULL, NULL, NULL, NULL};
     const MMPrivateArchiveProfile profile = {1, 0, 0, 0, 0, NULL, snapshot_convert};
     assert(!file->refs);

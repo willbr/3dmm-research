@@ -309,7 +309,7 @@ typedef struct TestFile
     unsigned char bytes[512];
     const MMChunkTable *source;
     MMU32 length, flags, payload_end;
-    int resize_fails, stream_calls, resize_calls, retains, releases;
+    int size_fails, resize_fails, size_calls, block_reads, resize_calls, retains, releases;
     int prefix_fails, temporary;
 } TestFile;
 
@@ -317,7 +317,7 @@ typedef struct StorageHost
 {
     TestFile main, extra, staging[3];
     const MMChunkOwner *saving;
-    int create_fails, copy_fails, copy_read_fails, check_cached_writes, last_issue, creates, copies;
+    int create_fails, copy_fails, block_read_fails, check_cached_writes, last_issue, creates, copies;
     int saved, swapped, rename_fails;
     int trace[3];
 } StorageHost;
@@ -336,13 +336,14 @@ static MMReadStream file_stream(void *p)
     MMReadStream stream = {NULL, 0, read_file};
     stream.context = file;
     stream.length = file->length;
-    ++file->stream_calls;
     return stream;
 }
 
 static MMU32 file_size(void *p)
 {
-    return ((TestFile *)p)->length;
+    TestFile *file = p;
+    ++file->size_calls;
+    return file->size_fails ? 0xffffffffUL : file->length;
 }
 
 static int resize_file(void *p, MMU32 bytes)
@@ -407,7 +408,8 @@ static void release_block(void *context, void *file)
 static int read_block(void *context, void *file, MMU32 offset, void *out, size_t count)
 {
     const StorageHost *host = context;
-    return !host->copy_read_fails && read_file(file, offset, out, count);
+    ++((TestFile *)file)->block_reads;
+    return !host->block_read_fails && read_file(file, offset, out, count);
 }
 static int write_block(void *context, void *p, MMU32 offset, const void *bytes, size_t count)
 {
@@ -446,7 +448,7 @@ static int file_is_writable(void *file)
 
 static MMChunkOwnerFileIO storage_io(StorageHost *host)
 {
-    MMChunkOwnerFileIO io = {NULL, file_stream, file_size, resize_file,
+    MMChunkOwnerFileIO io = {NULL, file_size, resize_file,
                              file_is_temp, file_set_temp, storage_trace, storage_issue,
                              file_is_writable, NULL, NULL};
     io.context = host;
@@ -480,6 +482,7 @@ static void storage_cases(int expanded)
     MMChunkEntry entry;
     MMChunkLocation location;
     MMChunkFreeRange range;
+    int reads;
 
     memset(&host, 0, sizeof(host));
     host.main.length = 220;
@@ -503,9 +506,10 @@ static void storage_cases(int expanded)
     CHECK(mm_chunk_owner_cache(&storage, 0, &location) == MM_CHUNK_OK);
     CHECK(!location.file && !location.bytes && location.flags == 1 && !host.creates);
     CHECK(mm_chunk_add(&edit, 1, 1, 1, 4, NULL) == MM_CHUNK_IO && table->count == 1);
-    CHECK(host.last_issue == MM_CHUNK_OWNER_MAP_UNREAD && !host.main.stream_calls);
+    CHECK(host.last_issue == MM_CHUNK_OWNER_MAP_UNREAD && !host.main.size_calls && !host.main.block_reads);
     CHECK(mm_chunk_owner_read_free_map(&storage) == MM_CHUNK_OK);
-    CHECK(mm_chunk_owner_read_free_map(&storage) == MM_CHUNK_OK && host.main.stream_calls == 1);
+    CHECK(mm_chunk_owner_read_free_map(&storage) == MM_CHUNK_OK && host.main.size_calls == 1 &&
+          host.main.block_reads > 0);
     CHECK(mm_chunk_add(&edit, 1, 1, 1, 17, NULL) == MM_CHUNK_IO && table->count == 1);
     CHECK(host.last_issue == MM_CHUNK_OWNER_EXTENT_LIMIT);
 
@@ -529,10 +533,10 @@ static void storage_cases(int expanded)
     CHECK(mm_chunk_owner_cache(&storage, 1, &location) == MM_CHUNK_IO && location.file == &host.main);
     CHECK(host.creates == 2 && owner.files.extra_file == &host.extra && !owner.files.extra_end);
     host.extra.resize_fails = 0;
-    host.copy_read_fails = 1;
+    host.block_read_fails = 1;
     CHECK(mm_chunk_owner_cache(&storage, 1, &location) == MM_CHUNK_IO && location.file == &host.main);
     CHECK(!host.copies && !owner.files.extra_end && host.extra.resize_calls == 2);
-    host.copy_read_fails = 0;
+    host.block_read_fails = 0;
     host.copy_fails = 1;
     CHECK(mm_chunk_owner_cache(&storage, 1, &location) == MM_CHUNK_IO && location.file == &host.main);
     CHECK(!owner.files.extra_end && host.extra.length == 4 && host.extra.resize_calls == 2);
@@ -556,13 +560,20 @@ static void storage_cases(int expanded)
     owner.files.main_map = NULL;
     owner.files.free_map_unread = 1;
     CHECK(mm_chunk_remove(&edit, 1) == MM_CHUNK_OK && owner.files.main_end == 200);
-    CHECK(!owner.files.free_map_unread && host.main.stream_calls == 2 && owner.files.main_map);
+    CHECK(!owner.files.free_map_unread && host.main.size_calls == 3 && owner.files.main_map);
     mm_free_map_close(owner.files.main_map);
     owner.files.main_map = NULL;
     owner.files.free_map_unread = 1;
     owner.map_offset = host.main.length;
+    reads = host.main.block_reads;
     CHECK(mm_chunk_owner_read_free_map(&storage) == MM_CHUNK_BAD_FILE && !owner.files.free_map_unread);
-    CHECK(mm_chunk_owner_read_free_map(&storage) == MM_CHUNK_OK && host.main.stream_calls == 3);
+    CHECK(mm_chunk_owner_read_free_map(&storage) == MM_CHUNK_OK && host.main.size_calls == 4 &&
+          host.main.block_reads == reads);
+    owner.map_offset = 200;
+    owner.files.free_map_unread = 1;
+    host.main.size_fails = 1;
+    CHECK(mm_chunk_owner_read_free_map(&storage) == MM_CHUNK_BAD_FILE && !owner.files.free_map_unread &&
+          !owner.files.main_map && host.main.size_calls == 5 && host.main.block_reads == reads);
     CHECK(mm_chunk_owner_dispose(&owner, &storage_disposal) == MM_CHUNK_OK);
     CHECK(host.main.releases == 1 && host.extra.releases == 1);
 }
@@ -675,6 +686,11 @@ static void persistence_cases(int expanded)
     bind_archive(&source, &loaded, &io, &blocks, &reopened, expanded, 0);
     loaded.map_offset = 9;
     loaded.map_bytes = 11;
+    reopened.size_fails = 1;
+    reopened.block_reads = 0;
+    CHECK(mm_chunk_owner_read_index(&source, NULL, 1, 32, NULL, NULL) == MM_CHUNK_BAD_FILE && !reopened.block_reads);
+    CHECK(!loaded.files.index && !loaded.files.main_end && loaded.map_offset == 9 && loaded.map_bytes == 11);
+    reopened.size_fails = 0;
     saved_length = reopened.length;
     reopened.length = 40;
     CHECK(mm_chunk_owner_read_index(&source, NULL, 1, 32, NULL, NULL) != MM_CHUNK_OK);
@@ -1362,6 +1378,10 @@ static void private_archive_cases(void)
     mm_resource_cache_reopen(cache);
     CHECK(mm_private_archive_reader(archive)->storage->owner->files.extra_file == &host.extra);
     host.main.flags = 0;
+    host.block_read_fails = 1;
+    CHECK(mm_private_archive_reopen(archive, 0) == MM_CHUNK_IO);
+    CHECK(mm_private_archive_reader(archive)->storage->owner->files.extra_file == &host.extra);
+    host.block_read_fails = 0;
     magic = host.main.bytes[0];
     host.main.bytes[0] ^= 0xff;
     CHECK(mm_private_archive_reopen(archive, 0) == MM_CHUNK_IO);

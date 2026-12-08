@@ -24,13 +24,15 @@ extern "C"
         int (*read)(void *, void *, MMU32, void *, size_t);
         int (*write)(void *, void *, MMU32, const void *, size_t);
     } MMBlockFileServices;
-    /* Borrow the provider and extent for synchronous byte I/O. Offsets are
-     * relative to the extent. A writer may extend the underlying file. */
+    /* Borrow the provider and extent for synchronous byte I/O. Keep the view
+     * unchanged while using a bound stream. Offsets are relative to the
+     * extent. A writer may extend the underlying file. */
     typedef struct MMBlockFileView
     {
         const MMBlockFileServices *files;
         MMBlockFile extent;
     } MMBlockFileView;
+    int mm_block_file_reader(MMBlockFileView *, MMReadStream *);
     int mm_block_file_writer(MMBlockFileView *, MMStorageWriter *);
     int mm_block_file_copy(MMBlockFileView *source, MMBlockFileView *destination, const MMStorageAllocator *);
 

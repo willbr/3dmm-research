@@ -49,8 +49,7 @@ extern "C"
     typedef struct MMChunkOwnerFileIO
     {
         void *context;
-        MMReadStream (*read_stream)(void *file);
-        MMU32 (*size)(void *file);
+        MMU32 (*size)(void *file); /* Physical length, or 0xffffffff on failure. */
         int (*resize)(void *file, MMU32 bytes);
         int (*is_temp)(void *file);
         void (*set_temp)(void *file, int temporary);

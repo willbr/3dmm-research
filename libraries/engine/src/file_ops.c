@@ -194,17 +194,6 @@ static int registered_write_at(void *context, MMU32 offset, const void *bytes, s
     host = file_host(file);
     return mm_file_owner_write(file->owner, &host, bytes, (MMI32)count, (MMI32)offset);
 }
-MMReadStream mm_registered_file_stream(MMRegisteredFile *file)
-{
-    MMReadStream stream = {NULL, 0, NULL};
-    if (file)
-    {
-        stream.context = file;
-        stream.length = mm_registered_file_size(file);
-        stream.read_at = registered_read_at;
-    }
-    return stream;
-}
 MMBlockIO mm_registered_file_block(MMRegisteredFile *file, MMU32 offset, MMU32 bytes)
 {
     MMBlockIO block = {0};

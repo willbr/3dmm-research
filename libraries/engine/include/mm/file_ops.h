@@ -109,8 +109,6 @@ void mm_file_ops_copy_name(const MMFileOpsHost *, const MMRegisteredFile *, void
 void mm_registered_file_flush(const MMRegisteredFile *);
 MMU32 mm_registered_file_size(const MMRegisteredFile *);
 int mm_registered_file_resize(const MMRegisteredFile *, MMU32 bytes);
-/* The stream borrows the registration and captures its physical length. */
-MMReadStream mm_registered_file_stream(MMRegisteredFile *);
 /* Borrow a registered file extent. The caller supplies handle services when
  * using the view to transfer handles. */
 MMBlockIO mm_registered_file_block(MMRegisteredFile *, MMU32 offset, MMU32 bytes);

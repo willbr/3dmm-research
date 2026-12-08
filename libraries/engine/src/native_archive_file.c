@@ -161,13 +161,6 @@ int mm_native_archive_file_stream(MMNativeArchiveFile *file, MMReadStream *out)
     return 1;
 }
 
-static MMReadStream read_stream(void *p)
-{
-    MMReadStream stream = {0};
-    mm_native_archive_file_stream(p, &stream);
-    return stream;
-}
-
 static MMU32 size(void *p)
 {
     MMU32 bytes;
@@ -251,7 +244,7 @@ const MMBlockFileServices *mm_native_archive_file_blocks(void)
     return &blocks;
 }
 
-static const MMChunkOwnerFileIO private_files = {NULL, read_stream, size, resize,
+static const MMChunkOwnerFileIO private_files = {NULL, size, resize,
                                                  NULL, NULL, NULL, NULL, NULL, NULL, NULL};
 
 static MMNativeArchiveFile *open_file(const void *path, int utf8, int mode, int *result)

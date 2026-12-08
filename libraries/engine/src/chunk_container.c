@@ -14,6 +14,7 @@ void *mm_chunk_construct_forest(const MMForestConstruction *s, void *source, MMU
     MMChunkOwnerStorage *storage;
     const MMBlockFileServices *blocks;
     MMChunkOwner *owner;
+    MMBlockFileView view;
     MMReadStream stream;
     if (!s || !source || !s->allocate || !s->release || offset > 0x7fffffffUL ||
         bytes > 0x7fffffffUL - offset)
@@ -44,7 +45,7 @@ void *mm_chunk_construct_forest(const MMForestConstruction *s, void *source, MMU
         owner->files.invalid_main = 1;
         owner->add_to_extra = 1;
     }
-    stream = mm_chunk_owner_file_stream(&storage->io, source);
+    stream = mm_chunk_owner_file_stream(storage, source, &view);
     if (mm_chunk_reader_import_forest(reader, &stream, source, offset, bytes, copy) != MM_CHUNK_OK)
         goto fail;
     if (s->finish)

@@ -82,12 +82,19 @@ static void RegisteredFileIO()
     char bytes[4];
     Check(mm_block_file_writer(&sourceWrite, &output) == MM_DATA_OK);
     Check(output.length == 6 && output.write_at(output.context, 0, "ABCDEF", 6));
-    const auto input = mm_registered_file_stream(sourceRecord);
+    const auto input = source->ReadStream();
     Check(input.length == 7 && mm_registered_file_resize(destinationRecord, 10));
+    MMBlockFileView slice = {files, {source, 1, sizeof(bytes)}};
+    MMReadStream sliceReader;
+    Check(mm_block_file_reader(&slice, &sliceReader) == MM_DATA_OK);
+    Check(sliceReader.length == sizeof(bytes) && mm_read_exact(&sliceReader, 0, bytes, sizeof(bytes)) &&
+          !std::memcmp(bytes, "ABCD", 4));
+    Check(!sliceReader.read_at(sliceReader.context, 1, bytes, sizeof(bytes)) &&
+          !sliceReader.read_at(sliceReader.context, 0, nullptr, 1));
     MMBlockFileView from = {files, {source, 2, sizeof(bytes)}};
     MMBlockFileView to = {files, {destination, 4, sizeof(bytes)}};
     Check(mm_block_file_copy(&from, &to, KauaiCopyAllocator()) == MM_DATA_OK);
-    const auto copied = mm_registered_file_stream(destinationRecord);
+    const auto copied = destination->ReadStream();
     Check(copied.length == 10 && mm_read_exact(&copied, 4, bytes, sizeof(bytes)) && !std::memcmp(bytes, "BCDE", 4));
     to.extent.length = 3;
     Check(mm_block_file_copy(&from, &to, KauaiCopyAllocator()) == MM_DATA_WRONG_SIZE);
