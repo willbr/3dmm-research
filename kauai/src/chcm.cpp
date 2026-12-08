@@ -11,13 +11,30 @@
 ***************************************************************************/
 #include "kidframe.h" //because we need scrcomg
 #include "handle_services.h"
+#include "mm/chunk_forest.h"
 #include "mm/chunky_assembly.h"
 #include "mm/chunky_collection.h"
 #include "mm/chunky_decompile.h"
+#include "mm/file_ops.h"
 #include <cstring>
 ASSERTNAME
 
 namespace Chunky {
+
+namespace
+{
+bool OpenCompilerInput(Filename &name, const MMBlockFileServices *files, MMBlockFile &input)
+{
+    auto path = name.CoreValue();
+    return mm_block_file_open_extent(files, &path, MM_FILE_DENY_WRITE, &input) != 0;
+}
+
+bool AppendCompilerInput(FileByteStream &stream, const MMBlockFile &input)
+{
+    const MMFilePiece piece = {input.file, input.offset, input.length};
+    return mm_piece_table_replace_file(stream.CorePieces(), stream.IbMac(), 0, &piece, 0) == MM_DATA_OK;
+}
+}
 
 RTCLASS(Compiler)
 RTCLASS(CompilerLexer)
@@ -266,7 +283,8 @@ void Compiler::_ParseBodyFile(void)
 {
     AssertThis(0);
     Filename fni;
-    FileLocation floSrc;
+    MMBlockFile input;
+    const auto files = KauaiWorkingFileServices();
 
     if (!_pchlx->FGetPath(&fni))
     {
@@ -275,18 +293,16 @@ void Compiler::_ParseBodyFile(void)
         return;
     }
 
-    if (pvNil == (floSrc.pfil = FileObject::PfilOpen(&fni)))
+    if (!OpenCompilerInput(fni, files, input))
     {
         _Error(ertOpenFile);
         return;
     }
 
-    floSrc.fp = 0;
-    floSrc.cb = floSrc.pfil->FpMac();
-    if (!_bsf.FReplaceFlo(&floSrc, fFalse, _bsf.IbMac(), 0))
+    const bool appended = AppendCompilerInput(_bsf, input);
+    files->release(files->context, input.file);
+    if (!appended)
         _Error(ertOom);
-
-    ReleasePpo(&floSrc.pfil);
 }
 
 /***************************************************************************
@@ -542,9 +558,10 @@ void Compiler::_ParseBodyCursor(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
     AssertThis(0);
     Filename fni;
     DataBlock blck;
-    FileLocation floSrc;
+    MMBlockFile input = {};
+    const auto files = KauaiWorkingFileServices();
     Token tok;
-    LegacyLong ccurdir, cbBits;
+    LegacyLong ccurdir, cbBits, cbSrc;
     CursorOnFile curf;
     short rgsw[3];
     byte *prgb;
@@ -553,7 +570,6 @@ void Compiler::_ParseBodyCursor(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
     PGeneralGroup pggcurf = pvNil;
     HQ hq = hqNil;
 
-    floSrc.pfil = pvNil;
     if (!_pchlx->FGetPath(&fni))
     {
         _Error(ertBodyFile);
@@ -561,29 +577,33 @@ void Compiler::_ParseBodyCursor(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
         return;
     }
 
-    if (pvNil == (floSrc.pfil = FileObject::PfilOpen(&fni)))
+    if (!OpenCompilerInput(fni, files, input))
     {
         _Error(ertReadCursor);
         goto LFail;
     }
 
-    floSrc.fp = 0;
-    floSrc.cb = floSrc.pfil->FpMac();
-    if (floSrc.cb < size(rgsw) + size(CURDIR) + size(CURH) + 128 || !floSrc.FReadRgb(rgsw, size(rgsw), 0) ||
-        rgsw[0] != 0 || rgsw[1] != 2 || !FIn(ccurdir = rgsw[2], 1, (floSrc.cb - size(rgsw)) / size(CURDIR)))
+    cbSrc = static_cast<LegacyLong>(input.length);
+    if (cbSrc < size(rgsw) + size(CURDIR) + size(CURH) + 128 ||
+        !files->read(files->context, input.file, 0, rgsw, sizeof(rgsw)) ||
+        rgsw[0] != 0 || rgsw[1] != 2 || !FIn(ccurdir = rgsw[2], 1, (cbSrc - size(rgsw)) / size(CURDIR)))
     {
         _Error(ertReadCursor);
         goto LFail;
     }
 
-    floSrc.cb -= size(rgsw);
-    floSrc.fp = size(rgsw);
-    if (!floSrc.FReadHq(&hq))
+    cbSrc -= size(rgsw);
     {
-        _Error(ertOom);
-        goto LFail;
+        auto io = mm_registered_file_block(static_cast<MMRegisteredFile *>(input.file), sizeof(rgsw), cbSrc);
+        io.handles = KauaiHandleServices();
+        if (mm_block_read_handle(&io, 0, cbSrc, true, &hq) != MM_DATA_OK)
+        {
+            _Error(ertOom);
+            goto LFail;
+        }
     }
-    ReleasePpo(&floSrc.pfil);
+    files->release(files->context, input.file);
+    input.file = nullptr;
 
     prgb = (byte *)PvLockHq(hq);
     pcurdir = (CURDIR *)prgb;
@@ -597,7 +617,7 @@ void Compiler::_ParseBodyCursor(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
         cbBits = pcurdir->dxp == 32 ? 256 : 128;
         if (pcurdir->dxp != pcurdir->dyp || pcurdir->dxp != 16 && pcurdir->dxp != 32 || pcurdir->bZero1 != 0 ||
             pcurdir->bZero2 != 0 || pcurdir->cb != size(CURH) + cbBits ||
-            !FIn(pcurdir->bv -= size(rgsw), LwMul(rgsw[2], size(CURDIR)), floSrc.cb - pcurdir->cb + 1) ||
+            !FIn(pcurdir->bv -= size(rgsw), LwMul(rgsw[2], size(CURDIR)), cbSrc - pcurdir->cb + 1) ||
             CbRoundToLong(pcurdir->bv) != pcurdir->bv)
         {
             _Error(ertReadCursor);
@@ -648,7 +668,8 @@ void Compiler::_ParseBodyCursor(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
 
 LFail:
     // success comes through here also
-    ReleasePpo(&floSrc.pfil);
+    if (input.file)
+        files->release(files->context, input.file);
     if (hqNil != hq)
     {
         UnlockHq(hq);
@@ -740,28 +761,28 @@ void Compiler::_ParseBodyScript(bool fPack, bool fInfix, ChunkTagOrType ctg, Chu
 
 bool Compiler::_FWriteSubfile(PChunkyFile parent, bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
 {
+    const auto reader = _pcfl->ReadOwner();
+    const auto files = KauaiWorkingFileServices();
     struct Transfer
     {
-        PChunkyFile source;
-        PFileObject destination;
-    } transfer{_pcfl, pvNil};
+        const MMChunkOwnerRead *reader;
+        MMChunkAccess chunks;
+        void *destination;
+    } transfer{reader, mm_chunk_owner_access(reader->storage), nullptr};
     const MMChunkyForestHost forest{&transfer,
         [](void *context, MMU32 index, MMChunkRecordKey *key, MMU32 *references) -> int {
-            auto file = static_cast<Transfer *>(context)->source;
-            ChunkIdentification cki;
-            if (!file->FGetCki(index, &cki))
+            const auto move = static_cast<Transfer *>(context);
+            MMChunkEntry entry;
+            if (mm_chunk_at(&move->chunks, index, &entry) != MM_CHUNK_OK)
                 return 0;
-            *key = {cki.ctg, cki.cno};
-            *references = file->CckiRef(cki.ctg, cki.cno);
+            *key = {entry.type, entry.number};
+            *references = entry.parent_count;
             return 1;
         },
         [](void *context, MMChunkRecordKey key, MMU32 offset, MMU32 *bytes) -> int {
-            auto move = static_cast<Transfer *>(context);
-            LegacyLong written;
-            if (!move->source->FWriteChunkTree(key.ctg, key.cno, move->destination, offset, &written))
-                return 0;
-            *bytes = written;
-            return 1;
+            const auto move = static_cast<Transfer *>(context);
+            return mm_chunk_reader_export_forest(move->reader, move->destination, key.ctg, key.cno,
+                                                 offset, bytes) == MM_CHUNK_OK;
         }
     };
 
@@ -769,33 +790,39 @@ bool Compiler::_FWriteSubfile(PChunkyFile parent, bool fPack, ChunkTagOrType ctg
     if (!mm_chunky_write_roots(&forest, 0, &extent))
         return false;
 
-    FilePosition start = 0;
+    MMU32 start = 0;
     if (fPack)
     {
-        transfer.destination = FileObject::PfilCreateTemp();
+        transfer.destination = files->create_temp(files->context);
         if (!transfer.destination)
             return false;
     }
     else
     {
-        FileLocation output;
-        if (!parent->FPut(extent, ctg, cno) || !parent->FFindFlo(ctg, cno, &output))
+        MMBlockFile output;
+        int packed;
+        if (!parent->FPut(extent, ctg, cno) || !parent->FFindBlockFile(ctg, cno, &output, &packed) || !output.file)
             return false;
-        transfer.destination = output.pfil;
-        transfer.destination->AddRef();
-        start = output.fp;
+        transfer.destination = output.file;
+        files->retain(files->context, output.file);
+        start = output.offset;
     }
 
     bool ok = mm_chunky_write_roots(&forest, start, &written) && written == extent;
     if (ok && fPack)
     {
-        DataBlock block(transfer.destination, 0, written);
-        block.FPackData();
-        ok = parent->FPutBlck(&block, ctg, cno);
+        const MMBlockFile output = {transfer.destination, 0, written};
+        DataBlock block;
+        ok = mm_owned_block_bind_file(block.CoreBlock(), files, &output, 0) == MM_DATA_OK;
+        if (ok)
+        {
+            block.FPackData();
+            ok = parent->FPutBlck(&block, ctg, cno);
+        }
     }
     if (ok)
         parent->SetForest(ctg, cno, fTrue);
-    ReleasePpo(&transfer.destination);
+    files->release(files->context, transfer.destination);
     return ok;
 }
 
@@ -926,20 +953,21 @@ PChunkyFile Compiler::PcflCompile(PFilename pfniSrc, PFilename pfniDst, PMSNK pm
     AssertPo(pmsnk, 0);
     FileByteStream bsfSrc;
     String stnFile;
-    FileLocation flo;
-    bool fRet;
+    MMBlockFile input;
+    const auto files = KauaiWorkingFileServices();
 
-    if (pvNil == (flo.pfil = FileObject::PfilOpen(pfniSrc)))
+    if (!OpenCompilerInput(*pfniSrc, files, input))
     {
         pmsnk->ReportLine(PszLit("opening source file failed"));
         return pvNil;
     }
 
-    flo.fp = 0;
-    flo.cb = flo.pfil->FpMac();
-    fRet = flo.FTranslate(oskNil) && bsfSrc.FReplaceFlo(&flo, fFalse, 0, 0);
-    ReleasePpo(&flo.pfil);
-    if (!fRet)
+    const int translated = KauaiTranslateFileText(&input, files, oskNil);
+    const bool appended = translated == MM_DATA_OK && AppendCompilerInput(bsfSrc, input);
+    files->release(files->context, input.file);
+    if (translated == MM_DATA_WRONG_SIZE)
+        Bug("why did CchTranslateRgb fail?");
+    if (!appended)
         return pvNil;
 
     pfniSrc->GetStnPath(&stnFile);

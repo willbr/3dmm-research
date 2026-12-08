@@ -41946,3 +41946,41 @@ verdicts matched, including 45 differences and 40 inconclusive comparisons.
 After checking their ISO manifests and hashes, 288 identical product files
 in six older retail test packages share disk storage. Evidence is in
 `tmp/c89-text-replace-registrations`.
+
+## C89 registered files for the chunky compiler (8 December 2026)
+
+The compiler opens source text, binary FILE statements and cursor imports
+through the registered file provider. The C extent opener releases files
+that cannot be measured. Source translation and the piece table share the
+registered extent, and subfile output uses the C forest writer for both
+parent extents and packed temporaries.
+
+The Chomp pipeline test covers ANSI source and both byte orders of UTF-16,
+including binary and cursor imports, packed and unpacked subfiles, and
+failure cleanup. The first Studio rebuild caught a missing handle allocator
+in the cursor adapter. With the binding restored, the x64, SDL x86 and
+classic x86 compilers produced the same fixture bytes as the previous x64
+compiler, including the empty subfile case. All eight generated Studio
+resource archives matched byte for byte.
+
+Studio rebuilt and Marcus was relaunched. The pipeline, 77 focused x64 tests,
+70 focused SDL x86 tests, 36 standalone x86 tests, and seven classic x86
+tests passed. The changed C source and fixture compiled in strict C89 mode
+on Windows x86 and x64 and Linux x64.
+
+The native x64 and classic x86 round trips matched the previous movie
+bytes and 18 fingerprints each. The Studio save check matched the ordinary
+and read-only saves, recovered locked save, six VMM outputs and nine workflow
+images. Studio rejected a malformed VMM and restored the previous mounts,
+actor state and viewport. Retail reopened all three saved movies with matching
+actor state in suite `20261208T234826Z-c0f85a38`.
+
+Suite `20261208T235026Z-4ea7b4e7` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. It matched suite
+`20261208T233227Z-b1eb18f7` on all 251 seek images per player, eight Marcus
+frame and presentation sequences, two audible PCM captures, and eight SDL
+frame, presentation and sound-event sequences. All 144 retail verdicts
+matched, including 45 differences and 40 inconclusive comparisons. After
+checking their ISO manifests and hashes, 96 identical product files in two
+older retail test packages share disk storage. Evidence is in
+`tmp/c89-chunky-compiler-files`.

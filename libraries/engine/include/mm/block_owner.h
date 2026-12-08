@@ -78,6 +78,9 @@ extern "C"
     void *mm_block_file_find(const MMBlockFileServices *, void *path);
     void *mm_block_file_acquire(const MMBlockFileServices *, void *path);
     void *mm_block_file_open(const MMBlockFileServices *, void *path, MMU32 flags, int create);
+    /* Open an existing file and return one owned reference to its entire
+     * extent. On failure, release any newly opened file and preserve output. */
+    int mm_block_file_open_extent(const MMBlockFileServices *, void *path, MMU32 flags, MMBlockFile *out);
     int mm_block_file_temp_name(const MMBlockFileServices *, void *basis, void *scratch);
     void mm_block_file_copy_name(const MMBlockFileServices *, void *file, void *output);
     /* Rename a retained file. Registered providers swap names with an open

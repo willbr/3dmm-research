@@ -4741,9 +4741,14 @@ the registered piece table. Document loading and replacement share encoding
 conversion. The qualified rich-text base edit uses the same extent, while the
 formatted edit attaches a FileObject at the virtual compatibility call.
 
-Next, move the chunky compiler's source open, BOM handling and byte-stream
-input onto the registered file provider. This is the remaining production
-caller of FileLocation text translation.
+The chunky compiler opens source text and binary and cursor imports through
+the registered file provider. Source text uses the C BOM and encoding reader
+and passes its extent into the C piece table. Subfile compilation writes
+trees through the C forest exporter into either a registered temporary or
+the registered destination chunk.
+
+Next, move file-backed message sinks to registered files so the decompiler
+can write and return its output through the C file provider.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

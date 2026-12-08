@@ -1,6 +1,7 @@
 #include "mm/archive_reader.h"
 #include "mm/block_owner.h"
 #include "mm/codec.h"
+#include "mm/file_owner.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_session.h"
 #include "mm/scene_data.h"
@@ -161,6 +162,41 @@ static void services(Host *h, MMHandleServices *handles, MMBlockFileServices *fi
     files->create_temp = create_temp;
     files->read = read_file;
     files->write = write_file;
+}
+static void *open_extent_file(void *context, void *path, MMU32 flags, int create)
+{
+    CHECK(!create && flags == MM_FILE_DENY_WRITE);
+    retain_file(context, path);
+    return path;
+}
+static int measure_extent_file(void *context, void *file, MMU32 *bytes)
+{
+    (void)context;
+    *bytes = ((File *)file)->size;
+    return 1;
+}
+static void open_file_extents(void)
+{
+    Host h = {0};
+    MMBlockFileNames names = {0};
+    MMBlockFileServices files = {0};
+    MMBlockFile extent = {0};
+    File *file = create_temp(&h);
+    names.open = open_extent_file;
+    files.context = &h;
+    files.names = &names;
+    files.release = release_file;
+    files.size = measure_extent_file;
+    file->size = 8192;
+    CHECK(mm_block_file_open_extent(&files, file, MM_FILE_DENY_WRITE, &extent) &&
+          extent.file == file && !extent.offset && extent.length == 8192 && file->refs == 2);
+    release_file(&h, extent.file);
+    file->size = 0x80000000UL;
+    CHECK(!mm_block_file_open_extent(&files, file, MM_FILE_DENY_WRITE, &extent) &&
+          extent.file == file && !extent.offset && extent.length == 8192 && file->refs == 1);
+    CHECK(!mm_block_file_open_extent(&files, NULL, MM_FILE_DENY_WRITE, &extent) && file->refs == 1);
+    release_file(&h, file);
+    CHECK(!h.files);
 }
 static MMU32 hash = 2166136261UL;
 static void hash_byte(unsigned char n)
@@ -1111,6 +1147,7 @@ static void edit_id_floors(void)
 
 int main(void)
 {
+    open_file_extents();
     golden();
     failures();
     replace_temp_provider();

@@ -75,6 +75,23 @@ void *mm_block_file_open(const MMBlockFileServices *files, void *path, MMU32 fla
            files->names->open(files->context, path, flags, create) : NULL;
 }
 
+int mm_block_file_open_extent(const MMBlockFileServices *files, void *path, MMU32 flags, MMBlockFile *out)
+{
+    MMBlockFile extent = {0};
+    if (!out)
+        return 0;
+    extent.file = mm_block_file_open(files, path, flags, 0);
+    if (!extent.file)
+        return 0;
+    if (!mm_block_file_size(files, extent.file, &extent.length))
+    {
+        files->release(files->context, extent.file);
+        return 0;
+    }
+    *out = extent;
+    return 1;
+}
+
 int mm_block_file_temp_name(const MMBlockFileServices *files, void *basis, void *scratch)
 {
     return files && files->names && files->names->temp_name && scratch &&

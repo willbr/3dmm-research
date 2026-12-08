@@ -2,8 +2,64 @@
 import argparse
 import hashlib
 import pathlib
+import shutil
 import subprocess
 import time
+
+
+def compiler_file_inputs(chomp, root):
+    root.mkdir(parents=True, exist_ok=True)
+    payload = bytes(range(256)) * 16 + b"\x13"
+    (root / "payload.bin").write_bytes(payload)
+    (root / "empty.bin").write_bytes(b"")
+    cursor = pathlib.Path(__file__).resolve().parents[1] / "src/studio/cur/default.cur"
+    shutil.copyfile(cursor, root / "cursor.cur")
+    source = ("// " + "padding " * 14 + "\n") * 24 + '''CHUNK('DATA', 1)
+FILE "payload.bin"
+FILE "empty.bin"
+ENDCHUNK
+CHUNK('CURS', 2)
+CURSOR "cursor.cur"
+ENDCHUNK
+CHUNK('SUBF', 3)
+SUBFILE
+CHUNK('TEXT', 4)
+BYTE 70 81 92
+ENDCHUNK
+ENDCHUNK
+CHUNK('SUBF', 4)
+PACK
+SUBFILE
+CHUNK('TEXT', 5)
+BYTE 90 90 90
+ENDCHUNK
+ENDCHUNK
+CHUNK('SUBF', 6)
+SUBFILE
+ENDCHUNK
+'''
+    source = source.replace("\n", "\r\n")
+    archives = []
+    for name, content in [
+        ("ansi", source.encode("ascii")),
+        ("utf16le", b"\xff\xfe" + source.encode("utf-16-le")),
+        ("utf16be", b"\xfe\xff" + source.encode("utf-16-be")),
+    ]:
+        (root / f"{name}.cht").write_bytes(content)
+        subprocess.run([chomp, f"{name}.cht", f"{name}.chk"], cwd=root, check=True, capture_output=True)
+        archives.append((root / f"{name}.chk").read_bytes())
+    assert archives[0] == archives[1] == archives[2]
+    assert payload in archives[0]
+
+    (root / "broken.cur").write_bytes(b"\0\0\2\0")
+    for name, failing_source in [
+        ("missing-file", 'CHUNK(\'DATA\', 1)\nFILE "missing.bin"\nENDCHUNK\n'),
+        ("broken-cursor", 'CHUNK(\'CURS\', 2)\nCURSOR "broken.cur"\nENDCHUNK\n'),
+    ]:
+        (root / f"{name}.cht").write_text(failing_source, encoding="ascii")
+        archive = root / f"{name}.chk"
+        result = subprocess.run([chomp, f"{name}.cht", archive.name], cwd=root, capture_output=True)
+        assert result.returncode != 0 and not archive.exists(), result.stderr
 
 
 def main():
@@ -59,7 +115,9 @@ target_chomp_sources(resources "${{CMAKE_CURRENT_SOURCE_DIR}}/fixture.cht")
     source.write_text("THIS_IS_NOT_A_CHUNK\n", encoding="utf-8")
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     assert result.returncode != 0, "A failed chunky compilation reported success"
+    compiler_file_inputs(chomp, args.artifacts.resolve() / "compiler file inputs")
     print("Chomp pipeline: target definitions, paths with spaces, no-op build, nested includes and failure propagation passed")
+    print("Chomp file input: matching ANSI and UTF-16 archives, binary and cursor imports, and subfile output")
 
 
 if __name__ == "__main__":

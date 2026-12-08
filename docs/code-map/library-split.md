@@ -9676,6 +9676,13 @@ stripping remains visible if later work fails. Nonpositive count queries still
 skip their chunk. No UTF-8 detection, newline normalization or malformed-text
 repair is added.
 
+The chunky compiler opens source text and file and cursor imports as owned
+registered extents. The C open helper publishes a range after measuring the
+file and releases it on a measurement failure. The compiler feeds translated
+source and raw file imports into the registered piece table. Subfiles export
+through the C forest writer into the parent extent or a registered temporary
+for packing.
+
 Input uses one full-size SPEED allocation above 512 bytes, with a 512-byte
 stack fallback. The old fallback used a 1024-byte read limit for that 512-byte
 buffer; the C fallback is bounded to the actual buffer. Output keeps its
