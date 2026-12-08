@@ -284,7 +284,7 @@ int mm_byte_text_reformat(MMByteTextView *v, MMPieceTable *pieces, MMI32 first, 
     return reformat(v, pieces, first, visible, NULL);
 }
 
-int mm_byte_text_font_init(MMByteTextFont *font, MMI32 id, MMU32 style, MMI32 size, MMByteTextMeasureSpace measure,
+int mm_byte_text_font_init(MMByteTextFont *font, MMI32 id, MMU32 style, MMI32 size, MMMeasureFontSpace measure,
                            void *context)
 {
     MMI32 width, height;

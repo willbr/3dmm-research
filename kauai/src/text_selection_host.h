@@ -89,6 +89,22 @@ struct TextSelectionGraphicsHost : DocumentStorageHost
         });
     }
 
+    static int MeasureSpace(void *context, MMI32 id, MMU32 style, MMI32 size, MMI32 *width, MMI32 *height)
+    {
+        auto &host = *static_cast<TextSelectionGraphicsHost *>(context);
+        return host.Guard([&] {
+            GraphicsEnvironment graphics(host.view);
+            RC bounds;
+            achar space = kchSpace;
+            graphics.SetFont(id, style, size);
+            graphics.GetRcFromRgch(&bounds, &space, 1);
+            *width = bounds.Dxp();
+            if (height)
+                *height = bounds.Dyp();
+            return 1;
+        });
+    }
+
     static int Now(void *context, MMU32 *time)
     {
         auto &host = *static_cast<TextSelectionGraphicsHost *>(context);

@@ -16,7 +16,7 @@
 #ifndef RTXT_H
 #define RTXT_H
 #include "rich_text_data.h"
-#include "mm/rich_text_cache.h"
+#include "mm/rich_text_view.h"
 #include "mm/text_access.h"
 #include "mm/text_copy.h"
 #include "mm/text_document.h"
@@ -582,12 +582,7 @@ class LineTextGraphicsDocument : public LineTextGraphicsDocument_PAR
     RTCLASS_DEC
 
   protected:
-    // the font
-    long _onn;
-    ulong _grfont;
-    long _dypFont;
-    long _dxpChar;
-    long _cchTab;
+    MMLineTextFormat _format{};
 
     LineTextGraphicsDocument(PTextDocumentBase ptxtb, PGraphicsObjectBlock pgcb, long onn, ulong grfont, long dypFont, long cchTab);
 

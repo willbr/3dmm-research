@@ -176,20 +176,7 @@ TextDocumentByteStreamDisplay::TextDocumentByteStreamDisplay(PDocumentBase pdocb
 
     _pbsf = pbsf;
     TextSelectionGraphicsHost host(this);
-    const auto measureSpace = [](void *context, MMI32 id, MMU32 style, MMI32 size, MMI32 *width, MMI32 *height) {
-        auto &h = *static_cast<TextSelectionGraphicsHost *>(context);
-        return h.Guard([&] {
-            GraphicsEnvironment graphics(h.view);
-            RC bounds;
-            achar space = kchSpace;
-            graphics.SetFont(id, style, size);
-            graphics.GetRcFromRgch(&bounds, &space, 1);
-            *width = bounds.Dxp();
-            *height = bounds.Dyp();
-            return 1;
-        });
-    };
-    mm_byte_text_font_init(&_font, onn, grfont, dypFont, measureSpace, &host);
+    mm_byte_text_font_init(&_font, onn, grfont, dypFont, TextSelectionGraphicsHost::MeasureSpace, &host);
     host.Rethrow();
 }
 

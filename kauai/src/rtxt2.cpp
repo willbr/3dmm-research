@@ -1377,17 +1377,10 @@ void TextDocumentGraphicsObject::GetNaturalSize(long *pdxp, long *pdyp)
 ***************************************************************************/
 LineTextGraphicsDocument::LineTextGraphicsDocument(PTextDocumentBase ptxtb, PGraphicsObjectBlock pgcb, long onn, ulong grfont, long dypFont, long cchTab) : LineTextGraphicsDocument_PAR(ptxtb, pgcb)
 {
-    RC rc;
-    achar ch = kchSpace;
-    GraphicsEnvironment gnv(this);
-
-    gnv.SetFont(onn, fontNil, dypFont);
-    gnv.GetRcFromRgch(&rc, &ch, 1);
-    _dxpChar = rc.Dxp();
-    _onn = onn;
-    _grfont = grfont;
-    _dypFont = dypFont;
-    _cchTab = LwBound(cchTab, 1, kcbMax);
+    static_assert(fontNil == 0, "plain line-text metrics use an unstyled font");
+    TextSelectionGraphicsHost host(this);
+    mm_line_text_format_init(&_format, onn, grfont, dypFont, cchTab, TextSelectionGraphicsHost::MeasureSpace, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1405,7 +1398,8 @@ PLineTextGraphicsDocument LineTextGraphicsDocument::PtxlgNew(PTextDocumentBase p
 ***************************************************************************/
 long LineTextGraphicsDocument::_DxpDoc(void)
 {
-    return kswMax;
+    static_assert(kswMax == MM_LINE_TEXT_PAGE_WIDTH, "plain line-text page width must match Kauai");
+    return MM_LINE_TEXT_PAGE_WIDTH;
 }
 
 /***************************************************************************
@@ -1414,14 +1408,13 @@ long LineTextGraphicsDocument::_DxpDoc(void)
 void LineTextGraphicsDocument::SetDxpTab(long dxp)
 {
     AssertThis(0);
-    long cch;
-
-    cch = LwBound(dxp / _dxpChar, 1, kswMax / _dxpChar);
-    if (cch != _cchTab)
-    {
-        _cchTab = cch;
-        InvalCp(0, _ptxtb->CpMac(), _ptxtb->CpMac());
-    }
+    static const MMLineTextTabServices services{ScrollHost::Length, [](void *context, MMI32 at, MMI32 inserted, MMI32 deleted) {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] { host.view->InvalCp(at, inserted, deleted); return 1; });
+    }};
+    ScrollHost host(this);
+    mm_line_text_set_tab_width(&_format, dxp, &services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -1444,9 +1437,9 @@ void LineTextGraphicsDocument::_FetchChp(long cp, PCHP pchp, long *pcpMin, long 
     AssertNilOrVarMem(pcpLim);
 
     pchp->Clear();
-    pchp->grfont = _grfont;
-    pchp->onn = _onn;
-    pchp->dypFont = _dypFont;
+    pchp->grfont = _format.style;
+    pchp->onn = _format.font_id;
+    pchp->dypFont = _format.font_size;
     pchp->acrFore = kacrBlack;
     pchp->acrBack = kacrWhite;
     if (pvNil != pcpMin)
@@ -1467,7 +1460,7 @@ void LineTextGraphicsDocument::_FetchPap(long cp, PPAP ppap, long *pcpMin, long 
     AssertNilOrVarMem(pcpLim);
 
     ClearPb(ppap, size(PAP));
-    ppap->dxpTab = (short)LwMul(_cchTab, _dxpChar);
+    ppap->dxpTab = static_cast<short>(mm_line_text_tab_width(&_format));
     ppap->numLine = kdenLine;
     ppap->numAfter = kdenAfter;
     if (pvNil != pcpMin)

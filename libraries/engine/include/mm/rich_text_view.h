@@ -1,11 +1,39 @@
 #ifndef MM_ENGINE_RICH_TEXT_VIEW_H
 #define MM_ENGINE_RICH_TEXT_VIEW_H
 
+#include "font_metrics.h"
 #include "rich_text_cache.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+enum { MM_LINE_TEXT_PAGE_WIDTH = 0x7fff };
+
+typedef struct MMLineTextFormat
+{
+    MMI32 font_id, font_size;
+    MMU32 style;
+    MMI32 space_width, tab_count;
+} MMLineTextFormat;
+
+/* Measure an unstyled space even when the stored font has style flags. */
+int mm_line_text_format_init(MMLineTextFormat *, MMI32 id, MMU32 style, MMI32 size, MMI32 tabs,
+                              MMMeasureFontSpace, void *);
+
+/* Return the tab in the legacy signed 16-bit paragraph representation. */
+MMI32 mm_line_text_tab_width(const MMLineTextFormat *);
+
+typedef struct MMLineTextTabServices
+{
+    int (*length)(void *, MMI32 *);
+    int (*reflow)(void *, MMI32 at, MMI32 inserted, MMI32 deleted);
+} MMLineTextTabServices;
+
+/* Convert a ruler width to a whole character count. Retain the original
+ * exclusive upper bound. An unchanged or unmeasurable tab has no effects.
+ * Publish a changed count before the full reflow. */
+int mm_line_text_set_tab_width(MMLineTextFormat *, MMI32 width, const MMLineTextTabServices *, void *);
 
 typedef enum MMRichTextViewOperation
 {

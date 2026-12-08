@@ -302,6 +302,62 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     long _promptSize = 0;
 };
 
+class RecordingLineTextView : public LineTextGraphicsDocument
+{
+  public:
+    RecordingLineTextView(PPlainTextDocument document, PGraphicsObjectBlock block, long font, long size)
+        : LineTextGraphicsDocument(document, block, font, fontBold, size, 4) {}
+
+    bool Init() { return _FInit(); }
+    int Reflows() const { return _reflows; }
+
+    bool TabAndStyleMatch(long width)
+    {
+        CHP character;
+        PAP paragraph;
+        _FetchChp(0, &character);
+        _FetchPap(0, &paragraph);
+        return character.grfont == fontBold && paragraph.dxpTab == width;
+    }
+
+    void InvalCp(long at, long inserted, long deleted) override
+    {
+        ++_reflows;
+        LineTextGraphicsDocument::InvalCp(at, inserted, deleted);
+    }
+
+  private:
+    int _reflows = 0;
+};
+
+static int CheckPlainLineTabs(PGraphicsObject root, PPlainTextDocument document, RC &bounds)
+{
+    const auto font = vpappb->OnnDefFixed();
+    const auto size = vpappb->DypTextDef();
+    GraphicsObjectBlock block(12405, root, fgobNil, ginNil, &bounds);
+    auto view = NewObj RecordingLineTextView(document, &block, font, size);
+    CHECK(view && view->Init());
+
+    GraphicsEnvironment graphics(view);
+    graphics.SetFont(font, fontNil, size);
+    achar space = kchSpace;
+    RC glyph;
+    graphics.GetRcFromRgch(&glyph, &space, 1);
+    const auto advance = glyph.Dxp();
+    CHECK(advance > 0 && view->TabAndStyleMatch(4 * advance));
+
+    const auto reflows = view->Reflows();
+    view->SetDxpTab(5 * advance - 1);
+    CHECK(view->Reflows() == reflows && view->TabAndStyleMatch(4 * advance));
+    view->SetDxpTab(6 * advance - 1);
+    CHECK(view->Reflows() == reflows + 1 && view->TabAndStyleMatch(5 * advance));
+    view->SetDxpTab(0);
+    CHECK(view->Reflows() == reflows + 2 && view->TabAndStyleMatch(advance));
+
+    ReleasePpo(&view);
+    return 0;
+}
+
 class ScrollableByteView : public TextDocumentByteStreamDisplay
 {
   public:
@@ -571,6 +627,7 @@ int main()
     auto plain = PlainTextDocument::PtxpdNew(nullptr);
     achar plainText[] = {'[', 'o', '\r', 'k', ']'};
     CHECK(plain && plain->FReplaceRgch(plainText, 5, 0, 0));
+    CHECK(CheckPlainLineTabs(root, plain, bounds) == 0);
     GraphicsObjectBlock plainBlock(12345, root, fgobNil, ginNil, &bounds);
     auto plainView = static_cast<PLineTextGraphicsDocument>(plain->PddgNew(&plainBlock));
     CHECK(plainView);

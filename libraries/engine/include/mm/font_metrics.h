@@ -8,6 +8,10 @@
 extern "C" {
 #endif
 
+/* Native text views measure a space in the requested font. Height may be
+ * omitted when the caller only needs the advance. */
+typedef int (*MMMeasureFontSpace)(void *, MMI32 id, MMU32 style, MMI32 size, MMI32 *width, MMI32 *height);
+
 typedef struct MMFontCellMetrics
 {
     MMI32 ascent, cell_height, leading;

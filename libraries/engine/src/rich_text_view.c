@@ -1,6 +1,50 @@
 #include "mm/rich_text_view.h"
 #include "mm/wide.h"
 
+static MMI32 bound_tab_count(MMI32 count, MMI32 limit)
+{
+    return count < 1 ? 1 : count >= limit ? limit - 1 : count;
+}
+
+int mm_line_text_format_init(MMLineTextFormat *format, MMI32 id, MMU32 style, MMI32 size, MMI32 tabs,
+                              MMMeasureFontSpace measure, void *context)
+{
+    MMI32 width;
+    int status = measure(context, id, 0, size, &width, NULL);
+    if (status <= 0)
+        return status;
+    format->font_id = id;
+    format->font_size = size;
+    format->style = style;
+    format->space_width = width;
+    format->tab_count = bound_tab_count(tabs, MM_STORAGE_LIMIT);
+    return 1;
+}
+
+MMI32 mm_line_text_tab_width(const MMLineTextFormat *format)
+{
+    MMU32 width = ((MMU32)format->tab_count * (MMU32)format->space_width) & 0xffffU;
+    return width < 0x8000U ? (MMI32)width : (MMI32)width - 0x10000L;
+}
+
+int mm_line_text_set_tab_width(MMLineTextFormat *format, MMI32 width, const MMLineTextTabServices *services,
+                               void *context)
+{
+    MMI32 count, limit, length;
+    int status;
+    if (mm_word_divide(width, format->space_width, 0, &count) != MM_WORD_DIVIDED ||
+        mm_word_divide(MM_LINE_TEXT_PAGE_WIDTH, format->space_width, 0, &limit) != MM_WORD_DIVIDED)
+        return 0;
+    count = bound_tab_count(count, limit);
+    if (count == format->tab_count)
+        return 0;
+    format->tab_count = count;
+    status = services->length(context, &length);
+    if (status <= 0)
+        return status;
+    return services->reflow(context, 0, length, length);
+}
+
 #define CALL(op) services->call(services->context, op, &request)
 #define TRY(op) do { int status_ = CALL(op); if (status_ < 0) return status_; } while (0)
 

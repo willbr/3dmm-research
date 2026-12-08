@@ -914,6 +914,86 @@ static int test_rich_view_scroll_limits(void)
     return 0;
 }
 
+typedef struct LineTextFormatProbe
+{
+    const MMLineTextFormat *format;
+    MMI32 space_width, expected_tabs;
+    int measure_status, length_status, reflow_status;
+    int measures, lengths, reflows;
+} LineTextFormatProbe;
+
+static int line_text_measure(void *context, MMI32 id, MMU32 style, MMI32 size, MMI32 *width, MMI32 *height)
+{
+    LineTextFormatProbe *probe = context;
+    ++probe->measures;
+    if (id != 7 || style || size != 13 || height)
+        return -90;
+    *width = probe->space_width;
+    return probe->measure_status;
+}
+
+static int line_text_length(void *context, MMI32 *length)
+{
+    LineTextFormatProbe *probe = context;
+    ++probe->lengths;
+    if (probe->format->tab_count != probe->expected_tabs)
+        return -90;
+    *length = 9;
+    return probe->length_status;
+}
+
+static int line_text_reflow(void *context, MMI32 at, MMI32 inserted, MMI32 deleted)
+{
+    LineTextFormatProbe *probe = context;
+    ++probe->reflows;
+    if (at || inserted != 9 || deleted != 9 || probe->format->tab_count != probe->expected_tabs)
+        return -90;
+    return probe->reflow_status;
+}
+
+static int test_line_text_format(void)
+{
+    static const MMLineTextTabServices services = {line_text_length, line_text_reflow};
+    MMLineTextFormat format = {0};
+    LineTextFormatProbe probe = {NULL, 8, 0, -73, 1, 1, 0, 0, 0};
+    probe.format = &format;
+    CHECK(mm_line_text_format_init(&format, 7, 0x80000001UL, 13, 4, line_text_measure, &probe) == -73);
+    CHECK(probe.measures == 1 && !format.font_id && !format.tab_count);
+    probe.measure_status = 1;
+    CHECK(mm_line_text_format_init(&format, 7, 0x80000001UL, 13, 4, line_text_measure, &probe) == 1);
+    CHECK(probe.measures == 2 && format.font_id == 7 && format.font_size == 13 && format.style == 0x80000001UL);
+    CHECK(format.space_width == 8 && format.tab_count == 4 && mm_line_text_tab_width(&format) == 32);
+
+    CHECK(mm_line_text_set_tab_width(&format, 39, &services, &probe) == 0);
+    CHECK(!probe.lengths && !probe.reflows);
+    probe.expected_tabs = 5;
+    CHECK(mm_line_text_set_tab_width(&format, 47, &services, &probe) == 1);
+    CHECK(probe.lengths == 1 && probe.reflows == 1 && mm_line_text_tab_width(&format) == 40);
+
+    probe.expected_tabs = 4094;
+    CHECK(mm_line_text_set_tab_width(&format, 32767, &services, &probe) == 1);
+    CHECK(probe.lengths == 2 && probe.reflows == 2 && mm_line_text_tab_width(&format) == 32752);
+
+    probe.expected_tabs = 1;
+    probe.reflow_status = -74;
+    CHECK(mm_line_text_set_tab_width(&format, -7, &services, &probe) == -74);
+    CHECK(probe.lengths == 3 && probe.reflows == 3 && format.tab_count == 1);
+    CHECK(mm_line_text_set_tab_width(&format, 8, &services, &probe) == 0 && probe.reflows == 3);
+
+    probe.expected_tabs = 3;
+    probe.length_status = -75;
+    CHECK(mm_line_text_set_tab_width(&format, 24, &services, &probe) == -75);
+    CHECK(probe.lengths == 4 && probe.reflows == 3 && format.tab_count == 3);
+
+    CHECK(mm_line_text_format_init(&format, 7, 0, 13, MM_STORAGE_LIMIT, line_text_measure, &probe) == 1);
+    CHECK(format.tab_count == MM_STORAGE_LIMIT - 1 && mm_line_text_tab_width(&format) == -8);
+    probe.space_width = 0;
+    CHECK(mm_line_text_format_init(&format, 7, 0, 13, 4, line_text_measure, &probe) == 1);
+    CHECK(mm_line_text_set_tab_width(&format, 12, &services, &probe) == 0);
+    CHECK(probe.lengths == 4 && format.tab_count == 4 && !mm_line_text_tab_width(&format));
+    return 0;
+}
+
 typedef struct ViewLifecycle
 {
     MMRichTextLineCache cache;
@@ -1060,6 +1140,7 @@ int main(void)
     CHECK(!test_rich_text_reflow_redraw());
     CHECK(!test_rich_view_edit_damage());
     CHECK(!test_rich_view_scroll_limits());
+    CHECK(!test_line_text_format());
     CHECK(!test_rich_view_lifecycle());
     for (ch = 0; ch < 65536U; ++ch)
     {

@@ -1,6 +1,7 @@
 /* Byte-stream editor cache and line indexing. */
 #ifndef MM_ENGINE_BYTE_TEXT_H
 #define MM_ENGINE_BYTE_TEXT_H
+#include "font_metrics.h"
 #include "piece_table.h"
 #include "text_selection.h"
 #ifdef __cplusplus
@@ -50,11 +51,10 @@ extern "C"
         MMU32 style;
         MMI32 size, line_height, tab_width;
     } MMByteTextFont;
-    typedef int (*MMByteTextMeasureSpace)(void *, MMI32 id, MMU32 style, MMI32 size, MMI32 *width, MMI32 *height);
     /* Measure one space in the requested font. Use its height for each row
      * and four times its width for a tab. A failed measurement leaves the
      * font record intact. */
-    int mm_byte_text_font_init(MMByteTextFont *, MMI32 id, MMU32 style, MMI32 size, MMByteTextMeasureSpace, void *);
+    int mm_byte_text_font_init(MMByteTextFont *, MMI32 id, MMU32 style, MMI32 size, MMMeasureFontSpace, void *);
     MMI32 mm_byte_text_horizontal_max(const MMByteTextFont *);
 
     typedef struct MMByteTextViewport

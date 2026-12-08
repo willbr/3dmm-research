@@ -4353,8 +4353,14 @@ horizontal limit uses the same padded width as natural sizing and clamps
 to zero for a wide viewport. Natural height measures through the final
 formatted row, even when the line cache can retain only a prefix.
 
-Next, move plain line-text font and tab initialization into C89, including
-the width-to-tab-count conversion used by its ruler.
+The plain line-text view now stores its font and tab settings in C89.
+It shares native space measurement with the byte-text view and uses an
+unstyled space even when the requested display font has styling. Ruler
+widths use whole characters and the legacy exclusive upper bound. A
+changed count is published before the whole document reflows.
+
+Next, move the plain line-text character and paragraph defaults into C89,
+including their full-document property ranges.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
