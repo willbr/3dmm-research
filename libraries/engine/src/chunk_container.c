@@ -4,7 +4,6 @@
 #include "mm/chunk_context.h"
 #include "mm/chunk_forest.h"
 #include "chunk_owner_file.h"
-#include "mm/file_ops.h"
 #include <string.h>
 void *mm_chunk_construct_forest(const MMForestConstruction *s, void *source, MMU32 offset,
                                       MMU32 bytes, int copy)
@@ -86,7 +85,7 @@ static void issue(const MMChunkConstruction *services, int kind)
 }
 void *mm_chunk_construct(const MMChunkConstruction *services, void *name, MMU32 flags, int create)
 {
-    const MMRegisteredFile *file;
+    void *file;
     const MMChunkLink *link;
     MMChunkOwnerRead *reader;
     MMChunkOwnerStorage *storage;
@@ -96,10 +95,12 @@ void *mm_chunk_construct(const MMChunkConstruction *services, void *name, MMU32 
         return NULL;
     if (create)
         flags |= MM_CHUNK_WRITE;
-    file = mm_file_ops_find(services->files, name);
-    link = file ? mm_chunk_context_find(services->archives, file->object, services->extra_collision) : NULL;
+    file = mm_block_file_find(services->files, name);
+    link = mm_chunk_context_find(services->archives, file, services->extra_collision);
     if (link)
     {
+        if (link->reader->storage->block_files != services->files)
+            return NULL;
         if (create)
         {
             issue(services, MM_CONTAINER_ALREADY_OPEN);
@@ -116,16 +117,15 @@ void *mm_chunk_construct(const MMChunkConstruction *services, void *name, MMU32 
         goto fail;
     reader = link->reader;
     storage = reader->storage;
-    if (create && mm_chunk_reader_create_index(reader) != MM_CHUNK_OK)
+    if (storage->block_files != services->files || (create && mm_chunk_reader_create_index(reader) != MM_CHUNK_OK))
         goto fail;
-    file = create ? mm_file_ops_create(services->files, name, mm_chunk_file_flags(flags)) :
-                    mm_file_ops_open(services->files, name, mm_chunk_file_flags(flags));
+    file = mm_block_file_open(services->files, name, mm_chunk_file_flags(flags), create);
     if (!file)
         goto fail;
-    storage->owner->files.main_file = file->object;
+    storage->owner->files.main_file = file;
     if (create)
     {
-        if (!mm_block_file_resize(storage->block_files, file->object, MM_CHUNK_PREFIX_BYTES))
+        if (!mm_block_file_resize(storage->block_files, file, MM_CHUNK_PREFIX_BYTES))
             goto fail;
         storage->owner->files.main_end = MM_CHUNK_PREFIX_BYTES;
     }
@@ -146,7 +146,7 @@ void *mm_chunk_construct_temp(const MMChunkConstruction *services, void *basis, 
 {
     if (!services || !services->files || !scratch)
         return NULL;
-    if (mm_file_ops_temp_name(services->files, basis, scratch))
+    if (mm_block_file_temp_name(services->files, basis, scratch))
         return mm_chunk_construct(services, scratch, MM_CHUNK_TEMP, 1);
     issue(services, MM_CONTAINER_CREATE_FAILED);
     return NULL;

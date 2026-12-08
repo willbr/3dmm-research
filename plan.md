@@ -4596,9 +4596,19 @@ backing files. The registered provider also owns named-save matching,
 temporary creation, replacement and swap. The archive uses one binding
 for the transaction and all its files, including the replacement.
 
-Next, route named archive lookup, open and creation through the file
-provider for both the Studio working cache and the legacy chunky-file
-constructor.
+Studio's working cache and the legacy chunky-file constructor now use
+the file provider to look up, open and create named archive files.
+Lookup borrows the registered token without changing permissions.
+Successful opens transfer one reference, and temporary name selection
+preserves the order of archive initialization and file creation.
+
+Studio's remembered save target now retains a token and its provider.
+The provider acquires existing names without opening them, flushes the
+retained target, and reads its current name. Save replacement releases
+and reacquires the target through the same provider.
+
+Next, move Studio's save-stage directory selection onto the C89 native
+path services and keep the Filename conversion at the Studio boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

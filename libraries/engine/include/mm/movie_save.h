@@ -37,7 +37,9 @@ extern "C"
     } MMMovieContainer;
     typedef struct MMMovieSaveState
     {
-        struct MMRegisteredFile *file;
+        void *file;
+        /* The provider stays live until the saved file reference is released. */
+        const MMBlockFileServices *file_provider;
         MMMovieContainer container;
         struct MMMovieSaveStage *staging;
         int autosaveDirty, nameValid, closing, readOnly, containerNamed;
@@ -89,9 +91,10 @@ extern "C"
         int archive_system;
         void (*archive_write_issue)(void *, int missing_main);
         void (*archive_options_issue)(void *);
-        const struct MMFileOpsHost *files;
+        const MMBlockFileServices *files;
         int (*read_only)(void *, void *path);
         void *(*container_name)(void *);
+        void (*copy_container_name)(void *, void *output);
         void (*set_container_name)(void *, void *path);
         void (*long_op)(void *, int begin), (*document_dirty)(void *, int);
         int (*write_scene)(void *, void *scene, MMU32 *);

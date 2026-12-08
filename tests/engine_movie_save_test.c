@@ -396,6 +396,10 @@ static void *container_name(void *p)
 {
     return &((Test *)p)->publicName;
 }
+static void copy_container_name(void *p, void *output)
+{
+    copy_name(p, output, container_name(p));
+}
 static void set_name(void *p, void *path)
 {
     Test *t = p;
@@ -1187,9 +1191,10 @@ static void init(Test *t)
     s->archive_scratch = &t->archiveScratch;
     s->archive_system = MM_TEXT_WINDOWS;
     s->archive_write_issue = archive_write_issue;
-    s->files = &t->file_ops;
+    s->files = &t->archive_files;
     s->read_only = read_only;
     s->container_name = container_name;
+    s->copy_container_name = copy_container_name;
     s->set_container_name = set_name;
     s->long_op = long_op;
     s->document_dirty = dirty;
@@ -1404,13 +1409,16 @@ static int ownership(void)
     init(&t);
     t.named.readOnly = 1;
     CHECK(mm_movie_save_bind(&t.named, &t.s) && t.saved[0].refs.count == 2 && t.state.nameValid && t.state.readOnly);
+    CHECK(t.state.file == &t.saved[0] && t.state.file_provider == &t.archive_files);
+    t.s.files = NULL;
     CHECK(mm_movie_save_name(&output, &t.s) && output.id == 1);
     mm_movie_save_flush(&t.s);
     CHECK(t.events[t.eventCount - 1] == 200);
+    t.s.files = &t.archive_files;
     t.fail = FIND;
     t.left = 1;
-    CHECK(!mm_movie_save_bind(&t.named, &t.s) && !t.state.file && t.saved[0].refs.count == 1 && t.state.nameValid &&
-          t.state.readOnly);
+    CHECK(!mm_movie_save_bind(&t.named, &t.s) && !t.state.file && !t.state.file_provider &&
+          t.saved[0].refs.count == 1 && t.state.nameValid && t.state.readOnly);
     fault = t.eventCount;
     mm_movie_save_flush(&t.s);
     CHECK(t.eventCount == fault);
@@ -1427,8 +1435,8 @@ static int ownership(void)
     t.archiveOwner.add_to_extra = 1;
     t.eventCount = 0;
     CHECK(mm_movie_autosave(&t.named, 0, &t.s));
-    CHECK(t.saved[0].refs.count == 0 && t.saved[1].refs.count == 2 && t.state.file == &t.saved[1].file &&
-          t.state.nameValid);
+    CHECK(t.saved[0].refs.count == 0 && t.saved[1].refs.count == 2 && t.state.file == &t.saved[1] &&
+          t.state.file_provider == &t.archive_files && t.state.nameValid);
     CHECK(t.savedAtWrite == 1 && t.events[2] == PHYSICAL_SAVE && t.events[t.eventCount - 3] == RETAIN_SAVED);
     CHECK(mm_memory_stream_init(&rootStream, t.saved[1].archive, t.saved[1].length) &&
           mm_chunk_read_header(&rootStream.stream, &savedHeader) == MM_CHUNK_OK &&
@@ -1439,7 +1447,7 @@ static int ownership(void)
     CHECK(mm_movie_save_bind(&t.named, &t.s));
     t.fail = SAVE;
     t.left = 1;
-    CHECK(!mm_movie_autosave(&t.named, 0, &t.s) && t.state.file == &t.saved[0].file && t.state.nameValid &&
+    CHECK(!mm_movie_autosave(&t.named, 0, &t.s) && t.state.file == &t.saved[0] && t.state.nameValid &&
           t.savedAtWrite == 1 && t.saved[0].refs.count == 2);
     CHECK(!has(&t, MM_SAVE_TABLE, 20, 0));
     mm_movie_save_release(1, &t.s);

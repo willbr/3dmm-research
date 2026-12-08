@@ -22,6 +22,11 @@ extern "C"
         void *(*create_near)(void *, void *current, void *path, void *scratch);
         int (*replace)(void *, void *file, void *path);
         int (*swap)(void *, void *new_file, void *old_file, void *scratch);
+        void *(*find)(void *, void *path);
+        void *(*open)(void *, void *path, MMU32 flags, int create);
+        int (*temp_name)(void *, void *basis, void *scratch);
+        void *(*acquire)(void *, void *path);
+        void (*copy_name)(void *, void *file, void *output);
     } MMBlockFileNames;
     /* create_temp returns one owned reference to an empty file. File callbacks are
      * positional; writing can extend the file. Service/context lifetimes are borrowed.
@@ -44,6 +49,7 @@ extern "C"
         MMI32 (*error)(void *, void *file);
         void (*lower_error)(void *, void *file, MMI32 level);
         const MMBlockFileNames *names;
+        void (*flush)(void *, void *file);
     } MMBlockFileServices;
     /* File lengths must fit the signed 32-bit offset range. Size preserves
      * the caller's output on failure. */
@@ -55,6 +61,16 @@ extern "C"
     /* Missing files and providers without sticky errors report MM_FILE_ERROR_NONE. */
     MMI32 mm_block_file_error(const MMBlockFileServices *, void *file);
     void mm_block_file_lower_error(const MMBlockFileServices *, void *file, MMI32 level);
+    /* Lookup borrows a registered token. The caller serializes use of the token
+     * with registry changes. Acquire retains it during lookup. Neither operation
+     * opens a file or changes permissions. Open transfers an owned reference
+     * and creates a file when requested. Temporary name selection only writes scratch. */
+    void *mm_block_file_find(const MMBlockFileServices *, void *path);
+    void *mm_block_file_acquire(const MMBlockFileServices *, void *path);
+    void *mm_block_file_open(const MMBlockFileServices *, void *path, MMU32 flags, int create);
+    int mm_block_file_temp_name(const MMBlockFileServices *, void *basis, void *scratch);
+    void mm_block_file_copy_name(const MMBlockFileServices *, void *file, void *output);
+    void mm_block_file_flush(const MMBlockFileServices *, void *file);
     /* Borrow the provider and extent for synchronous byte I/O. Keep the view
      * unchanged while using a bound stream. Offsets are relative to the
      * extent. A writer may extend the underlying file. */

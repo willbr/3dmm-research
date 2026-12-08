@@ -47,7 +47,6 @@ typedef struct MMNamedArchiveServices
     const MMChunkOwnerFileIO *io;
     const MMBlockFileServices *blocks;
     const MMPrivateArchiveProfile *profile;
-    const struct MMFileOpsHost *file_ops;
     void (*open_failed)(int create);
 } MMNamedArchiveServices;
 /* Reuse a registered working owner or open a file and register its archive.

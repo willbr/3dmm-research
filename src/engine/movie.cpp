@@ -201,7 +201,7 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
     s.archive_system = koskCur;
     s.archive_write_issue = [](void *, int missing_main) { KauaiReportChunkSaveFailure(missing_main); };
     s.archive_options_issue = [](void *) { Assert(false, "failed to set movie archive options"); };
-    s.files = s.working_cache->archives->file_ops;
+    s.files = s.working_cache->archives->blocks;
     s.read_only = [](void *, void *p) -> int {
         String path;
         static_cast<PFilename>(p)->GetStnPath(&path);
@@ -209,6 +209,9 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
         return KauaiFiles::Info(path.Psz(), &info) == KauaiFiles::Status::Found && info.readOnly;
     };
     s.container_name = [](void *p) -> void * { return &static_cast<SaveHost *>(p)->movie->_containerName; };
+    s.copy_container_name = [](void *p, void *output) {
+        *static_cast<PFilename>(output) = static_cast<SaveHost *>(p)->movie->_containerName;
+    };
     s.set_container_name = [](void *p, void *path) { static_cast<SaveHost *>(p)->movie->_containerName = *static_cast<PFilename>(path); };
     s.long_op = [](void *, int begin) { if (begin) vpappb->BeginLongOp(); else vpappb->EndLongOp(); };
     s.document_dirty = [](void *p, int dirty) { static_cast<SaveHost *>(p)->movie->_fDirty = dirty != 0; };
@@ -449,7 +452,7 @@ void Movie::MarkMem(void)
 
     mm_resource_cache_mark(static_cast<MMResourceCache *>(_data.resources));
 
-    MarkMemObj(static_cast<PFileObject>(_save.file ? _save.file->object : nullptr));
+    MarkMemObj(static_cast<PFileObject>(_save.file));
 
     MarkPv(_data.actors.storage.buffers[0].data);
     MarkPv(_data.actors.storage.buffers[1].data);

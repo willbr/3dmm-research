@@ -7,7 +7,7 @@
 #include "mm/movie_sound.h"
 #include "mm/private_archive_cache.h"
 #include "mm/document_lifecycle.h"
-#include "mm/file_ops.h"
+#include "mm/file_owner.h"
 #include "mm/scene_store.h"
 #include <stdlib.h>
 #include <string.h>
@@ -72,34 +72,44 @@ int mm_movie_container_commit(const MMMovieContainer *container)
 }
 void mm_movie_save_release(int clear_name, const MMMovieSaveServices *s)
 {
-    MMRegisteredFile *file = s->state->file;
+    void *file = s->state->file;
+    const MMBlockFileServices *provider = s->state->file_provider;
     s->state->file = NULL;
+    s->state->file_provider = NULL;
     if (file)
-        mm_file_ops_release(s->files, file);
+        provider->release(provider->context, file);
     if (clear_name)
         s->state->nameValid = 0;
+}
+static int acquire_saved_file(void *path, const MMMovieSaveServices *s)
+{
+    void *file = mm_block_file_acquire(s->files, path);
+    if (!file)
+        return 0;
+    s->state->file = file;
+    s->state->file_provider = s->files;
+    s->state->nameValid = 1;
+    return 1;
 }
 int mm_movie_save_bind(void *path, const MMMovieSaveServices *s)
 {
     mm_movie_save_release(0, s);
-    s->state->file = mm_file_ops_acquire(s->files, path);
-    if (!s->state->file)
+    if (!acquire_saved_file(path, s))
         return 0;
-    s->state->nameValid = 1;
     s->state->readOnly = s->read_only(s->context, path);
     return 1;
 }
 void mm_movie_save_flush(const MMMovieSaveServices *s)
 {
-    if (s->state->nameValid && s->state->file)
-        mm_registered_file_flush(s->state->file);
+    if (s->state->nameValid)
+        mm_block_file_flush(s->state->file_provider, s->state->file);
 }
 int mm_movie_save_name(void *output, const MMMovieSaveServices *s)
 {
     if (s->state->containerNamed)
-        s->files->copy_name(s->files->context, output, s->container_name(s->context));
-    else if (s->state->file)
-        mm_file_ops_copy_name(s->files, s->state->file, output);
+        s->copy_container_name(s->context, output);
+    else
+        mm_block_file_copy_name(s->state->file_provider, s->state->file, output);
     return s->state->nameValid;
 }
 MMI32 mm_movie_save_command(MMI32 command, MMI32 save, MMI32 save_as,
@@ -400,7 +410,8 @@ retry_save:
     if (path)
     {
         int rebind = 0;
-        if (mm_file_ops_find(s->files, path) == s->state->file)
+        if ((!s->state->file || s->state->file_provider == s->files) &&
+            mm_block_file_find(s->files, path) == s->state->file)
         {
             rebind = s->state->file != NULL;
             mm_movie_save_release(1, s);
@@ -408,11 +419,7 @@ retry_save:
         mm_movie_save_gc(file, s);
         success = mm_movie_save_archive(file, path, s);
         if (rebind)
-        {
-            s->state->file = mm_file_ops_acquire(s->files, path);
-            if (s->state->file)
-                s->state->nameValid = 1;
-        }
+            acquire_saved_file(path, s);
         if (!success)
             goto fail;
     }

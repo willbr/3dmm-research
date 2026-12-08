@@ -17,11 +17,11 @@ extern "C"
     struct MMChunkContext;
     struct MMChunkLink;
     struct MMChunkOwnerRead;
-    struct MMFileOpsHost;
+    struct MMBlockFileServices;
     typedef struct MMChunkConstruction
     {
         void *context;
-        const struct MMFileOpsHost *files;
+        const struct MMBlockFileServices *files;
         const struct MMChunkContext *archives;
         struct MMChunkLink *(*allocate)(void *);
         void (*retain)(void *, void *owner);
@@ -32,7 +32,7 @@ extern "C"
     } MMChunkConstruction;
     /* Allocate returns the link of a new, registered archive with one reference
      * and an empty reader. Release disposes a failed archive and its attachments.
-     * The file provider and archive reader must use the same file tokens. Successful
+     * The archive reader uses the same file provider. Successful
      * existing opens apply options before retaining. Creation rejects existing
      * owners and forces write-enable, then creates index/file and reserves 128 bytes.
      * A newly created/opened owner's initial option failure is diagnostic only, as

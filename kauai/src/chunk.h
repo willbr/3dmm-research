@@ -126,7 +126,7 @@ class ChunkyFile : public ChunkyFile_PAR
     explicit ChunkyFile(MMChunkArchive *);
     ~ChunkyFile(void);
 
-    static MMChunkConstruction _ConstructionServices(const MMFileOpsHost &);
+    static MMChunkConstruction _ConstructionServices();
     static const MMForestConstruction &_ForestServices();
     static MMChunkLink *_NewArchiveLink(void *);
     void _SetChunkFlag(ChunkTagOrType, ChunkNumber, MMU32, bool);

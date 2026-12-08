@@ -44,6 +44,41 @@ void mm_block_file_lower_error(const MMBlockFileServices *files, void *file, MMI
         files->lower_error(files->context, file, level);
 }
 
+void *mm_block_file_find(const MMBlockFileServices *files, void *path)
+{
+    return files && files->names && files->names->find && path ? files->names->find(files->context, path) : NULL;
+}
+
+void *mm_block_file_acquire(const MMBlockFileServices *files, void *path)
+{
+    return files && files->release && files->names && files->names->acquire && path ?
+           files->names->acquire(files->context, path) : NULL;
+}
+
+void *mm_block_file_open(const MMBlockFileServices *files, void *path, MMU32 flags, int create)
+{
+    return files && files->release && files->names && files->names->open && path ?
+           files->names->open(files->context, path, flags, create) : NULL;
+}
+
+int mm_block_file_temp_name(const MMBlockFileServices *files, void *basis, void *scratch)
+{
+    return files && files->names && files->names->temp_name && scratch &&
+           files->names->temp_name(files->context, basis, scratch);
+}
+
+void mm_block_file_copy_name(const MMBlockFileServices *files, void *file, void *output)
+{
+    if (files && files->names && files->names->copy_name && file && output)
+        files->names->copy_name(files->context, file, output);
+}
+
+void mm_block_file_flush(const MMBlockFileServices *files, void *file)
+{
+    if (files && files->flush && file)
+        files->flush(files->context, file);
+}
+
 static int file_view_valid(const MMBlockFileView *view)
 {
     return view && view->files && view->extent.file &&

@@ -258,13 +258,11 @@ const MMNamedArchiveServices *KauaiNamedArchiveServices()
 {
     static const auto io = ChunkOwnerFileIO();
     static const auto profile = KauaiPrivateArchiveProfile();
-    static const auto files = FileObject::CoreFileOps();
     static const MMNamedArchiveServices services = {
         &workingArchives,
         &io,
         KauaiBlockFileServices(),
         &profile,
-        &files,
         [](int create) { PushErc(create ? ercCflCreate : ercCflOpen); }};
     return &services;
 }
@@ -352,8 +350,7 @@ PChunkyFile ChunkyFile::PcflOpen(Filename *pfni, LegacyUlong grfcfl)
 {
     AssertPo(pfni, ffniFile);
     Assert(!(grfcfl & fcflTemp), "can't open a file as temp");
-    const auto files = FileObject::CoreFileOps();
-    const auto services = _ConstructionServices(files);
+    const auto services = _ConstructionServices();
     return static_cast<PChunkyFile>(mm_chunk_construct(&services, pfni, grfcfl, 0));
 }
 
@@ -370,10 +367,10 @@ bool ChunkyFile::FReopen(void)
 /***************************************************************************
     Native object lifetime and diagnostics for shared archive construction.
 ***************************************************************************/
-MMChunkConstruction ChunkyFile::_ConstructionServices(const MMFileOpsHost &files)
+MMChunkConstruction ChunkyFile::_ConstructionServices()
 {
     static_assert(ffilWriteEnable == 1 && ffilDenyWrite == 2 && ffilDenyRead == 4 && ffilTemp == 16, "file flag encoding");
-    return {nullptr, &files, &_context, _NewArchiveLink,
+    return {nullptr, KauaiBlockFileServices(), &_context, _NewArchiveLink,
         [](void *, void *owner) { static_cast<PChunkyFile>(owner)->AddRef(); },
         [](void *, void *owner) { static_cast<PChunkyFile>(owner)->Release(); },
         DiagnoseExtraFile,
@@ -392,8 +389,7 @@ MMChunkConstruction ChunkyFile::_ConstructionServices(const MMFileOpsHost &files
 PChunkyFile ChunkyFile::PcflCreate(Filename *pfni, LegacyUlong grfcfl)
 {
     AssertPo(pfni, ffniFile);
-    const auto files = FileObject::CoreFileOps();
-    const auto services = _ConstructionServices(files);
+    const auto services = _ConstructionServices();
     return static_cast<PChunkyFile>(mm_chunk_construct(&services, pfni, grfcfl, 1));
 }
 /***************************************************************************
@@ -405,8 +401,7 @@ PChunkyFile ChunkyFile::PcflCreateTemp(Filename *pfni)
 {
     AssertNilOrPo(pfni, ffniFile);
     Filename scratch;
-    const auto files = FileObject::CoreFileOps();
-    const auto services = _ConstructionServices(files);
+    const auto services = _ConstructionServices();
     return static_cast<PChunkyFile>(mm_chunk_construct_temp(&services, pfni, &scratch));
 }
 
@@ -417,7 +412,8 @@ PChunkyFile ChunkyFile::PcflCreateTemp(Filename *pfni)
 PChunkyFile ChunkyFile::PcflFromFni(Filename *pfni)
 {
     AssertPo(pfni, ffniFile);
-    const auto link = mm_chunk_context_find(&_context, FileObject::PfilFromFni(pfni), DiagnoseExtraFile);
+    const auto link = mm_chunk_context_find(&_context, mm_block_file_find(KauaiBlockFileServices(), pfni),
+                                            DiagnoseExtraFile);
     return link ? static_cast<PChunkyFile>(link->owner) : nullptr;
 }
 

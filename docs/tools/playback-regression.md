@@ -41158,3 +41158,45 @@ captures, and eight SDL frame, presentation and sound event sequences
 matched the preceding build. All 144 retail verdicts matched, including
 45 differences and 40 inconclusive comparisons. Evidence is in
 `tmp/c89-archive-file-names`.
+
+## C89 named archive opens and remembered save targets (8 December 2026)
+
+The standalone C89 constructor and Studio working cache now look up,
+open and create named archives through their file provider. Lookup
+borrows the current registration. Acquisition retains it without
+changing permissions, and open transfers a reference. Temporary name
+selection keeps the original order of archive initialization and file
+creation. The constructor rejects incompatible bindings before opening
+a file. The shared cache uses its registered-file path when it cannot
+read a live file's flags.
+
+Studio retains its remembered save target together with the provider
+that owns it. Name lookup and flush continue to use that provider
+after a save replacement, and failed replacements follow the existing
+release and reacquire sequence.
+
+All 53 focused x64 checks, 41 x86 checks, 31 C89 syntax checks and
+21 standalone x86 tests passed. The six changed C sources compiled
+in strict C89 mode on Windows x86, Windows x64 and Linux x64. Studio
+and Marcus rebuilt, and Marcus was relaunched.
+
+The native round trip reproduced the saved movie and all 18 runtime
+fingerprints and released its private workspaces. Marcus reproduced
+the caption and clipboard saves, both ordinary VMMs and eight
+sound-edit movies. Sampled storyboard and sound-edit VMM frames
+matched. Three Studio sound-browser movies matched byte for byte,
+and nine viewport captures and six sampled Studio VMM frames matched.
+
+Studio reproduced Save, Save As, the read-only save workflow, the
+recovered locked-file save and six VMMs byte for byte. Rejecting a
+malformed VMM restored the previous mounts, actor state and viewport.
+Retail reopened the two ordinary saves and the recovered save with
+matching actor state in suite `20261208T175502Z-17083445`.
+
+Suite `20261208T175236Z-2f6fe9ac` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per
+player, eight Marcus frame and presentation sequences, two audible PCM
+captures, and eight SDL frame, presentation and sound event sequences
+matched the preceding build. All 144 retail verdicts matched, including
+45 differences and 40 inconclusive comparisons. Evidence is in
+`tmp/c89-archive-file-open`.

@@ -335,6 +335,8 @@ typedef struct TestFile
 typedef struct StorageHost
 {
     TestFile main, extra, staging[3];
+    MMRegisteredBlockFiles name_binding;
+    MMBlockFileServices registered;
     const MMChunkOwner *saving;
     int create_fails, copy_fails, block_read_fails, check_cached_writes, last_issue, creates, copies;
     int saved, swapped, rename_fails, match_fails;
@@ -467,8 +469,45 @@ static int file_set_flags(void *context, void *file, MMU32 flags, MMU32 mask)
 static MMBlockFileServices storage_blocks(StorageHost *host)
 {
     MMBlockFileServices blocks = {NULL, retain_block, release_block, create_extra, read_block, write_block,
-                                  file_size, resize_file, file_get_flags, file_set_flags, NULL, NULL, NULL};
+                                  file_size, resize_file, file_get_flags, file_set_flags, NULL, NULL, NULL, NULL};
     blocks.context = host;
+    return blocks;
+}
+
+static MMRegisteredFile *registered_test_file(void *file)
+{
+    return file ? ((TestFile *)file)->registered : NULL;
+}
+
+static void *find_storage_file(void *context, void *path)
+{
+    const StorageHost *host = context;
+    return mm_block_file_find(&host->registered, path);
+}
+
+static void *open_storage_file(void *context, void *path, MMU32 flags, int create)
+{
+    const StorageHost *host = context;
+    return mm_block_file_open(&host->registered, path, flags, create);
+}
+
+static int storage_temp_name(void *context, void *basis, void *scratch)
+{
+    const StorageHost *host = context;
+    return mm_block_file_temp_name(&host->registered, basis, scratch);
+}
+
+static MMBlockFileServices named_storage_blocks(StorageHost *host, const MMFileOpsHost *ops)
+{
+    static const MMBlockFileNames names = {
+        NULL, NULL, NULL, NULL, find_storage_file, open_storage_file, storage_temp_name, NULL, NULL
+    };
+    MMBlockFileServices blocks = storage_blocks(host);
+    host->name_binding.ops = ops;
+    host->name_binding.registration = registered_test_file;
+    host->registered = mm_registered_block_files(&host->name_binding);
+    /* Only the registry operations use the real provider. The fixture owns bytes. */
+    blocks.names = &names;
     return blocks;
 }
 
@@ -672,7 +711,9 @@ static void persistence_cases(int expanded)
     MMChunkOwnerStorage storage, source, target;
     MMChunkOwnerFileIO io;
     MMBlockFileServices blocks, target_blocks;
-    static const MMBlockFileNames save_names = {save_path_matches, create_save_temp, rename_save, swap_save};
+    static const MMBlockFileNames save_names = {
+        save_path_matches, create_save_temp, rename_save, swap_save, NULL, NULL, NULL, NULL, NULL
+    };
     MMChunkLocation location;
     MMChunkEdit edit;
     MMChunkNames names;
@@ -1061,12 +1102,12 @@ static MMChunkConstruction construction_setup(ConstructionHost *h)
     h->file_ops.construct = construction_new_file;
     h->file_ops.retain = construction_retain_file;
     h->file_ops.destroy = construction_drop_file;
-    h->blocks = storage_blocks(&h->storage);
+    h->blocks = named_storage_blocks(&h->storage, &h->file_ops);
     h->table.context = h;
     h->table.resize = construction_table;
     h->table.release = construction_free;
     services.context = h;
-    services.files = &h->file_ops;
+    services.files = &h->blocks;
     services.archives = &h->archives;
     services.allocate = construction_allocate;
     services.retain = construction_retain;
@@ -1090,6 +1131,7 @@ static void archive_construction_cases(void)
 {
     ConstructionHost h;
     MMChunkConstruction named;
+    MMBlockFileServices other;
     MMForestConstruction forest = {NULL, construction_allocate, construction_release, NULL};
     MMArchiveWriter writer;
     MMChunkEntry entry;
@@ -1105,6 +1147,12 @@ static void archive_construction_cases(void)
         CHECK(h.storage.main.releases == (fail >= FACTORY_RESIZE));
         check_construction_closed(&h);
     }
+
+    named = construction_setup(&h);
+    other = h.blocks;
+    named.files = &other;
+    CHECK(!mm_chunk_construct(&named, &name, 0, 1) && !h.opened_flags && !h.storage.main.releases);
+    check_construction_closed(&h);
 
     named = construction_setup(&h);
     CHECK(mm_chunk_construct(&named, &name, 0, 1) == &h && h.opened_flags == 7);
@@ -1267,7 +1315,7 @@ static void private_archive_cases(void)
 {
     const MMPrivateArchiveProfile profile = {1, MM_TEXT_WINDOWS, MM_TEXT_UTF16_LE, 0, 1, NULL, convert_text};
     StorageHost host = {0};
-    const MMBlockFileServices blocks = storage_blocks(&host);
+    MMBlockFileServices blocks;
     MMChunkContext registry = {0};
     MMChunkContext legacy_registry = {0};
     MMChunkLink legacy_link;
@@ -1310,7 +1358,6 @@ static void private_archive_cases(void)
     files.io = &io;
     files.blocks = &blocks;
     files.profile = &profile;
-    files.file_ops = &file_ops;
     working.archives = &files;
     shared.working = &working;
     shared.legacy_registry = &legacy_registry;
@@ -1318,11 +1365,13 @@ static void private_archive_cases(void)
     mm_file_registry_init(&file_registry, NULL, NULL, NULL);
     mm_registered_file_init(&name.registration, name.file, &name, &name.owner, &name.references, &name,
                             named_file_host);
+    host.main.registered = &name.registration;
     mm_file_registry_attach(&file_registry, &name.registration);
     file_ops.registry = &file_registry;
     file_ops.context = &name;
     file_ops.equal_names = equal_named_files;
     file_ops.retain = retain_block;
+    blocks = named_storage_blocks(&host, &file_ops);
     legacy_storage.owner = &legacy_owner;
     legacy_reader.storage = &legacy_storage;
     mm_chunk_link_init(&legacy_link, &name, &legacy_reader, &legacy_ref);
@@ -1386,19 +1435,25 @@ static void private_archive_cases(void)
           name.legacy_prepares == 1 && name.name_matches == 2);
     CHECK(mm_chunk_context_detach(&legacy_link) == MM_CHUNK_OK);
     name.fail_open = 1;
-    name.owner.flags = MM_FILE_DENY_READ;
+    host.main.flags_fail = 1;
     CHECK(!mm_shared_archive_cache_open(&shared, &name, 0, 0, &live, &borrowed) && live && !borrowed &&
           name.opens == 1);
     mm_file_owner_init(&name.owner, 0);
+    host.main.flags_fail = 0;
+    name.fail_open = 1;
+    name.owner.flags = MM_FILE_DENY_READ;
+    CHECK(!mm_shared_archive_cache_open(&shared, &name, 0, 0, &live, &borrowed) && live && !borrowed &&
+          name.opens == 2);
+    mm_file_owner_init(&name.owner, 0);
     name.fail_open = 0;
     shared_cache = mm_shared_archive_cache_open(&shared, &name, 1, 0, &live, &borrowed);
-    CHECK(shared_cache && live && borrowed && name.opens == 2);
+    CHECK(shared_cache && live && borrowed && name.opens == 3);
     archive = mm_private_archive_open_named(&files, &name, 0);
-    CHECK(archive && borrowed == mm_private_archive_reader(archive) && name.opens == 2);
+    CHECK(archive && borrowed == mm_private_archive_reader(archive) && name.opens == 3);
     mm_resource_cache_release(shared_cache);
     CHECK(mm_chunk_context_attach(&legacy_registry, &legacy_link) == MM_CHUNK_OK);
     shared_cache = mm_shared_archive_cache_open(&shared, &name, 0, 0, &live, &borrowed);
-    CHECK(shared_cache && live && borrowed == mm_private_archive_reader(archive) && name.opens == 2 &&
+    CHECK(shared_cache && live && borrowed == mm_private_archive_reader(archive) && name.opens == 3 &&
           name.legacy_prepares == 1);
     CHECK(mm_chunk_context_detach(&legacy_link) == MM_CHUNK_OK);
     CHECK(archive && mm_private_archive_reader(archive)->storage->owner->add_to_extra);
@@ -1418,11 +1473,11 @@ static void private_archive_cases(void)
     memcpy(value, host.main.bytes + MM_CHUNK_PREFIX_BYTES, sizeof(value));
     CHECK(!memcmp(value, "test", sizeof(value)));
     graph = mm_movie_owner_graph(mm_private_archive_reader(archive));
-    host.main.flags = MM_FILE_WRITE;
+    name.owner.flags = MM_FILE_WRITE;
     CHECK(mm_private_archive_reopen(archive) == MM_CHUNK_BAD_FILE);
     mm_resource_cache_reopen(cache);
     CHECK(mm_private_archive_reader(archive)->storage->owner->files.extra_file == &host.extra);
-    host.main.flags = 0;
+    name.owner.flags = 0;
     host.main.flags_fail = 1;
     CHECK(mm_private_archive_reopen(archive) == MM_CHUNK_BAD_FILE);
     CHECK(mm_private_archive_reader(archive)->storage->owner->files.extra_file == &host.extra);

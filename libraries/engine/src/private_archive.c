@@ -4,7 +4,6 @@
 #include "mm/chunk_copy.h"
 #include "mm/chunk_forest.h"
 #include "mm/file_owner.h"
-#include "mm/file_ops.h"
 #include "mm/reference.h"
 #include "mm/text_resource.h"
 #include "mm/string_wire.h"
@@ -314,11 +313,10 @@ MMPrivateArchive *mm_private_archive_open_registered(MMChunkContext *registry, v
 static MMPrivateArchive *open_named_file(const MMNamedArchiveServices *s, void *name, int create)
 {
     const MMU32 flags = mm_chunk_file_flags(create ? MM_CHUNK_WRITE | MM_CHUNK_TEMP : 0);
-    const MMRegisteredFile *file = create ? mm_file_ops_create(s->file_ops, name, flags) :
-                                           mm_file_ops_open(s->file_ops, name, flags);
+    void *file = mm_block_file_open(s->blocks, name, flags, create);
     const int mode = create ? MM_PRIVATE_ARCHIVE_CREATE : MM_PRIVATE_ARCHIVE_WORKING;
-    MMPrivateArchive *archive = mm_private_archive_open_registered(s->registry, file ? file->object : NULL,
-                                                                   mode, s->io, s->blocks, s->profile);
+    MMPrivateArchive *archive = mm_private_archive_open_registered(s->registry, file, mode, s->io,
+                                                                   s->blocks, s->profile);
     if (!archive && s->open_failed)
         s->open_failed(create);
     return archive;
@@ -327,12 +325,10 @@ static MMPrivateArchive *open_named_file(const MMNamedArchiveServices *s, void *
 MMPrivateArchive *mm_private_archive_open_named(const MMNamedArchiveServices *s, void *name, int create)
 {
     MMPrivateArchive *archive = NULL;
+    if (!s || !name)
+        return NULL;
     if (!create)
-    {
-        const MMRegisteredFile *file = mm_file_ops_find(s->file_ops, name);
-        if (file)
-            archive = mm_private_archive_find(s->registry, file->object);
-    }
+        archive = mm_private_archive_find(s->registry, mm_block_file_find(s->blocks, name));
     if (!archive)
         return open_named_file(s, name, create);
     mm_private_archive_retain(archive);
@@ -361,8 +357,7 @@ MMResourceCache *mm_shared_archive_cache_open(const MMSharedArchiveCacheServices
 {
     const MMNamedArchiveCacheServices *working = s->working;
     const MMNamedArchiveServices *files = working->archives;
-    const MMRegisteredFile *file = mm_file_ops_find(files->file_ops, name);
-    void *backing = file ? file->object : NULL;
+    void *backing = mm_block_file_find(files->blocks, name);
     MMPrivateArchive *archive = mm_private_archive_find(files->registry, backing);
     MMResourceCache *cache = NULL;
     MMResourceSource source = {0};
@@ -384,7 +379,9 @@ MMResourceCache *mm_shared_archive_cache_open(const MMSharedArchiveCacheServices
         }
         else
         {
-            *selected = prefer_working || (file && (file->owner->flags & (MM_FILE_WRITE | MM_FILE_DENY_READ)));
+            MMU32 flags;
+            *selected = prefer_working || (backing && (!mm_block_file_get_flags(files->blocks, backing, &flags) ||
+                                                      (flags & (MM_FILE_WRITE | MM_FILE_DENY_READ))));
             if (*selected)
                 archive = open_named_file(files, name, 0);
         }

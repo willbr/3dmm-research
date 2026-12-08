@@ -329,14 +329,60 @@ static int swap_block_files(void *context, void *fresh, void *old, void *scratch
     return a && b && mm_file_ops_swap(binding->ops, a, b, scratch);
 }
 
+static void *find_block_file(void *context, void *path)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    const MMRegisteredFile *file = mm_file_ops_find(binding->ops, path);
+    return file ? file->object : NULL;
+}
+
+static void *open_block_file(void *context, void *path, MMU32 flags, int create)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    const MMRegisteredFile *file = create ? mm_file_ops_create(binding->ops, path, flags) :
+                                           mm_file_ops_open(binding->ops, path, flags);
+    return file ? file->object : NULL;
+}
+
+static int temp_block_file_name(void *context, void *basis, void *scratch)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    return mm_file_ops_temp_name(binding->ops, basis, scratch);
+}
+
+static void *acquire_block_file(void *context, void *path)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    const MMRegisteredFile *file = mm_file_ops_acquire(binding->ops, path);
+    return file ? file->object : NULL;
+}
+
+static void copy_block_file_name(void *context, void *file, void *output)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    const MMRegisteredFile *registered = binding->registration(file);
+    if (registered)
+        mm_file_ops_copy_name(binding->ops, registered, output);
+}
+
+static void flush_block_file(void *context, void *file)
+{
+    const MMRegisteredBlockFiles *binding = context;
+    const MMRegisteredFile *registered = binding->registration(file);
+    if (registered)
+        mm_registered_file_flush(registered);
+}
+
 MMBlockFileServices mm_registered_block_files(MMRegisteredBlockFiles *binding)
 {
     static const MMBlockFileNames names = {block_file_matches, create_block_file_near,
-                                          replace_block_file, swap_block_files};
+                                          replace_block_file, swap_block_files,
+                                          find_block_file, open_block_file, temp_block_file_name,
+                                          acquire_block_file, copy_block_file_name};
     MMBlockFileServices services = {NULL, retain_block_file, release_block_file, create_block_file,
                                     read_block_file, write_block_file, size_block_file, resize_block_file,
                                     get_block_file_flags, set_block_file_flags,
-                                    block_file_error, lower_block_file_error, &names};
+                                    block_file_error, lower_block_file_error, &names, flush_block_file};
     services.context = binding;
     if (!binding->create_temp)
         services.create_temp = NULL;

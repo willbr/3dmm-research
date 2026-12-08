@@ -769,6 +769,8 @@ struct RuntimeCase
     MMMovieSaveServices saves;
     MMFileOpsHost file_ops;
     MMFileRegistry file_registry;
+    MMRegisteredBlockFiles file_binding;
+    MMBlockFileServices file_provider;
     MMRegisteredFile file;
     MMFileOwner file_owner;
     MMReference file_refs;
@@ -925,6 +927,10 @@ static MMFileOwnerHost saved_file_host(void *p)
     (void)p;
     return host;
 }
+static MMRegisteredFile *saved_file_registration(void *p)
+{
+    return p ? &((RuntimeCase *)p)->file : NULL;
+}
 static int same_saved_name(void *context, void *path, void *name)
 {
     RuntimeCase *t = context;
@@ -999,7 +1005,10 @@ static void runtime_init(RuntimeCase *t)
     t->file_ops.equal_names = same_saved_name;
     t->file_ops.retain = retain_saved;
     t->file_ops.destroy = destroy_saved;
-    t->saves.files = &t->file_ops;
+    t->file_binding.ops = &t->file_ops;
+    t->file_binding.registration = saved_file_registration;
+    t->file_provider = mm_registered_block_files(&t->file_binding);
+    t->saves.files = &t->file_provider;
     t->saves.read_only = read_only;
     t->saves.is_vmm = is_bundle;
     t->saves.bad_file = bad_file;
