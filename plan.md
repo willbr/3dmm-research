@@ -4651,9 +4651,16 @@ Final release runs in C and calls the destructor of an attached adapter
 when present. Studio still supplies its diagnostics and shares a registry,
 temporary directory cache and naming sequence with legacy callers.
 
-Next, move Studio's named working archive and cache setup into C so a
-C-only consumer can construct the same writable archive on the registered
-provider. Preserve the shared archive identity and typed resource loading.
+The C working archive provider now owns its archive registry and prepares
+the archive, file I/O and typed cache profiles. Studio uses the same
+provider for named working archives and caches over resource forests.
+Studio supplies host allocators, handles and diagnostics. The standalone
+C probe creates a named archive on the registered file provider, shares
+its live graph between two caches and reopens the saved data from disk.
+
+Next, move the source-open service binding into C and pass C filename
+values through it. Preserve the precedence of attached working and legacy
+graphs and the fallback to an immutable archive stream.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

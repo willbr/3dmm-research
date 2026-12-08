@@ -23,6 +23,7 @@
 #include "mm/native_archive_file.h"
 #include "mm/private_archive_cache.h"
 #include "mm/string_value.h"
+#include "private_archive_host.h"
 #include "resource_archive_host.h"
 #include "util.h"
 ASSERTNAME
@@ -252,12 +253,6 @@ MMResourceServices PrivateCacheProfile()
     return s;
 }
 
-const MMResourceServices &WorkingCacheProfile()
-{
-    static const auto profile = TypedCacheServices(PrivateCacheProfile());
-    return profile;
-}
-
 }
 
 MMResourceCache *NewTypedLiveCache(PChunkyFile file, MMI32 budget)
@@ -266,17 +261,18 @@ MMResourceCache *NewTypedLiveCache(PChunkyFile file, MMI32 budget)
     return NewTypedCache(source, LegacyCacheServices(), budget);
 }
 
-MMResourceCache *NewTypedPrivateCache(MMPrivateArchive *archive, MMI32 budget)
-{
-    return mm_private_archive_cache_create(archive, budget, &WorkingCacheProfile(), KauaiResourceObjectAllocator(),
-                                           KauaiCopyAllocator());
-}
-
 const MMNamedArchiveCacheServices *KauaiWorkingResourceServices()
 {
-    static const MMNamedArchiveCacheServices services = {
-        KauaiNamedArchiveServices(), &WorkingCacheProfile(), KauaiResourceObjectAllocator(), KauaiCopyAllocator()};
-    return &services;
+    static MMWorkingArchiveProvider working;
+    static const auto *services = [] {
+        const auto archive = KauaiPrivateArchiveProfile();
+        const auto io = KauaiChunkOwnerFileIO();
+        auto resources = PrivateCacheProfile();
+        resources.typed = TypedCacheHost();
+        return mm_working_archive_init(&working, KauaiWorkingFileServices(), &archive, &io, &resources,
+                                       [](int create) { PushErc(create ? ercCflCreate : ercCflOpen); });
+    }();
+    return services;
 }
 
 MMResourceCache *OpenWorkingResourceCache(Filename *name, bool create, MMI32 budget)
@@ -288,15 +284,11 @@ MMResourceCache *OpenWorkingResourceCache(Filename *name, bool create, MMI32 bud
 
 MMResourceCache *OpenForestResourceCache(MMResourceCache *source, MMU32 type, MMU32 number)
 {
-    const auto files = KauaiNamedArchiveServices();
+    const auto working = KauaiWorkingResourceServices();
     const auto blocks = source ? source->services.block_files : nullptr;
-    if (blocks != files->blocks && blocks != KauaiBlockFileServices())
+    if (blocks != working->archives->blocks && blocks != KauaiBlockFileServices())
         return nullptr;
-    const auto archive = mm_private_archive_open_resource_forest(source, type, number, nullptr, nullptr,
-                                                                 files->io, blocks, files->profile);
-    const auto cache = NewTypedPrivateCache(archive, 0);
-    mm_private_archive_close(archive);
-    return cache;
+    return mm_working_archive_forest_cache(working, source, type, number, 0);
 }
 
 MMResourceCache *OpenSharedTypedCache(Filename *name, bool preferWorking, bool &selected, MMChunkOwnerRead **reader,

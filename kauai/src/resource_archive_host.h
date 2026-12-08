@@ -4,7 +4,6 @@
 #include "mm/types.h"
 
 struct MMChunkOwnerRead;
-struct MMNamedArchiveServices;
 struct MMNamedArchiveCacheServices;
 struct MMNativeArchiveSource;
 struct MMResourceCache;
@@ -17,7 +16,6 @@ class ChunkyFile;
 MMResourceCache *NewTypedLiveCache(ChunkyFile *, MMI32 budget);
 MMResourceCache *OpenWorkingResourceCache(Filename *, bool create, int budget = 0);
 MMResourceCache *OpenForestResourceCache(MMResourceCache *, MMU32 type, MMU32 number);
-const MMNamedArchiveServices *KauaiNamedArchiveServices();
 const MMNamedArchiveCacheServices *KauaiWorkingResourceServices();
 
 // A successful cache owns the source of the borrowed reader. When selected

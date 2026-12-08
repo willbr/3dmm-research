@@ -237,7 +237,6 @@ class GenericHQ : public GenericHQ_PAR
     static int FReadGhq(MMResourceCache *, MMU32, MMU32, MMOwnedBlock *, void **, MMI32 *);
 };
 
-MMResourceCache *NewTypedPrivateCache(MMPrivateArchive *, MMI32 budget);
 bool ReadResourceName(const MMResourceCache *, ChunkTagOrType, ChunkNumber, PString);
 
 } // end of namespace Chunky

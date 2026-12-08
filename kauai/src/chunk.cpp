@@ -79,6 +79,7 @@
 #include "mm/chunk_edit.h"
 #include "mm/chunk_ops.h"
 #include "mm/chunk_copy.h"
+#include "mm/private_archive_cache.h"
 #include "private_archive_host.h"
 #include "mm/native_text.h"
 #include "resource_archive_host.h"
@@ -222,11 +223,7 @@ void ChunkyFile::DumpStn(PString pstn, PFileObject pfil)
 RTCLASS(ChunkyFile)
 RTCLASS(ChunkGraphEnumerator)
 
-namespace
-{
-MMChunkContext workingArchives;
-
-MMChunkOwnerFileIO ChunkOwnerFileIO()
+MMChunkOwnerFileIO KauaiChunkOwnerFileIO()
 {
     MMChunkOwnerFileIO io = {};
     io.issue = [](void *, int kind) {
@@ -252,26 +249,12 @@ MMChunkOwnerFileIO ChunkOwnerFileIO()
     io.copy_allocator = KauaiCopyAllocator();
     return io;
 }
-}
-
-const MMNamedArchiveServices *KauaiNamedArchiveServices()
-{
-    static const auto io = ChunkOwnerFileIO();
-    static const auto profile = KauaiPrivateArchiveProfile();
-    static const MMNamedArchiveServices services = {
-        &workingArchives,
-        &io,
-        KauaiWorkingFileServices(),
-        &profile,
-        [](int create) { PushErc(create ? ercCflCreate : ercCflOpen); }};
-    return &services;
-}
 
 MMPrivateArchive *KauaiWorkingArchive(Filename *name, bool create)
 {
     AssertPo(name, ffniFile);
     auto value = name->CoreValue();
-    return mm_private_archive_open_named(KauaiNamedArchiveServices(), &value, create);
+    return mm_private_archive_open_named(KauaiWorkingResourceServices()->archives, &value, create);
 }
 
 MMChunkLink *ChunkyFile::_NewArchiveLink(void *)
@@ -295,7 +278,7 @@ MMChunkLink *ChunkyFile::_NewArchiveLink(void *)
         }
     };
 #endif
-    const auto io = ChunkOwnerFileIO();
+    const auto io = KauaiChunkOwnerFileIO();
     const MMChunkWriteOptions write = {kckidMax, koskCur, DebugShip(1, 0),
         [](MMU32 *number) { (void)number; TrashVar(number); }};
     auto archive = mm_chunk_archive_new(expandedRecords, KauaiCopyAllocator(), &io, KauaiChunkPayloadServices(),

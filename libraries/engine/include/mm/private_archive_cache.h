@@ -19,6 +19,28 @@ typedef struct MMNamedArchiveCacheServices
     const MMResourceServices *resources;
     const MMStorageAllocator *owner_allocator, *storage_allocator;
 } MMNamedArchiveCacheServices;
+
+typedef struct MMWorkingArchiveProvider
+{
+    MMChunkContext registry;
+    MMChunkOwnerFileIO io;
+    MMPrivateArchiveProfile archive_profile;
+    MMResourceServices resource_profile;
+    MMNamedArchiveServices archives;
+    MMNamedArchiveCacheServices caches;
+} MMWorkingArchiveProvider;
+/* Initialize at a stable address before opening files. The provider owns the
+ * working archive registry and copies the supplied profiles. File services and
+ * callbacks' referenced storage outlive the provider and its archives/caches.
+ * File services and the archive profile are required. IO, resource profile
+ * and diagnostics may be NULL. Typed cache allocator and
+ * diagnostic overrides come from resources->typed, when supplied. Release all
+ * archives and caches before reinitializing the provider. */
+const MMNamedArchiveCacheServices *mm_working_archive_init(MMWorkingArchiveProvider *, const MMBlockFileServices *,
+                                                          const MMPrivateArchiveProfile *,
+                                                          const MMChunkOwnerFileIO *,
+                                                          const MMResourceServices *, void (*open_failed)(int));
+
 /* Open a named working archive and transfer its lifetime to the cache.
  * An existing working archive is shared while each cache owns its own budget. */
 MMResourceCache *mm_private_archive_open_named_cache(const MMNamedArchiveCacheServices *, void *name, int create,
@@ -30,6 +52,10 @@ MMPrivateArchive *mm_private_archive_open_resource_forest(MMResourceCache *, MMU
                                                          MMBlockTransform decode, void *decode_context,
                                                          const MMChunkOwnerFileIO *, const MMBlockFileServices *,
                                                          const MMPrivateArchiveProfile *);
+/* Open a resource forest from the source's file provider and give it its own
+ * typed cache with the working provider's archive and resource profiles. */
+MMResourceCache *mm_working_archive_forest_cache(const MMNamedArchiveCacheServices *, MMResourceCache *,
+                                                MMU32 type, MMU32 number, MMI32 budget);
 
 typedef struct MMSharedArchiveCacheServices
 {

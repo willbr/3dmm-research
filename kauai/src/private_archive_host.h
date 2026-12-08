@@ -3,6 +3,11 @@
 #include "kauai_core.h"
 #include "mm/native_archive_file.h"
 
+namespace Chunky
+{
+MMChunkOwnerFileIO KauaiChunkOwnerFileIO();
+}
+
 inline MMPrivateArchiveProfile KauaiPrivateArchiveProfile()
 {
 #ifdef CHUNK_BIG_INDEX

@@ -41457,3 +41457,37 @@ suite `20261208T194522Z-8752bccd`. All 144 retail verdicts matched,
 including 45 differences and 40 inconclusive comparisons. Byte-identical
 generated capture files share disk storage. Evidence is in
 `tmp/c89-native-file-provider`.
+
+## C89 working archive and cache provider (8 December 2026)
+
+The C working archive provider initializes the registry and configures
+the archive, file I/O and typed cache profiles. Studio uses it for named
+working archives and resource forests, supplying the existing host
+diagnostics, allocators and handle services. The standalone C probe
+creates a writable archive on the registered file provider, shares
+its live graph between two differently budgeted caches, then verifies
+the saved chunk payload after closing and reopening the file.
+
+Studio and Marcus rebuilt, and Marcus was relaunched. All 54 focused x64
+tests, 48 focused x86 tests, 23 standalone x86 tests and 31 strict C89
+syntax checks passed. The changed engine C source also passed strict
+compilation on Windows x86 and x64 in both path profiles and on Linux x64.
+The Studio round trip matched the prior build's movie bytes and all 18
+fingerprints, released the private workspaces and produced a movie whose
+MVIE and SCEN records the standalone C reader opened.
+
+Studio's ordinary and read-only saves, recovered locked-file save, six
+VMM outputs and five portable workflow images matched the preceding
+build byte for byte. Rejecting a malformed VMM restored its previous
+mounts, actor state and viewport. Retail reopened Save As, Save and the
+recovered output with matching actor state in suite
+`20261208T201204Z-2268eeee`.
+
+Suite `20261208T201242Z-1340b4b8` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound-event sequences matched
+suite `20261208T195846Z-3d9811d6`. All 144 retail verdicts matched,
+including 45 differences and 40 inconclusive comparisons.
+Byte-identical generated capture and test resource files share disk
+storage. Evidence is in `tmp/c89-working-archive-provider`.

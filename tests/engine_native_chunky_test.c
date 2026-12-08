@@ -720,6 +720,63 @@ static int check_temporary_archive(void)
 static MMU32 named_file_tick(void *context) { (void)context; return 42; }
 static MMI32 named_file_temporary_type(void *context) { (void)context; return 0x00544d50L; }
 
+static int check_working_archive(const MMBlockFileServices *blocks)
+{
+    static const MMU32 type = 0x54455354UL;
+    static const char payload[] = "registered archive";
+    const MMPrivateArchiveProfile format = mm_native_archive_platform_profile(0, sizeof(MMNativePathChar) == 2, 0, 0);
+    MMWorkingArchiveProvider provider;
+    MMNativeFilename path;
+    MMFilenameValue name = mm_native_filename_view(&path);
+    const MMNamedArchiveCacheServices *services = mm_working_archive_init(&provider, blocks, &format, NULL, NULL, NULL);
+    MMResourceCache *cache, *alias;
+    MMPrivateArchive *archive;
+    MMChunkOwnerRead *reader;
+    MMArchiveWriter writer;
+    MMOwnedBlock block;
+    MMBlockIO io;
+    MMU32 number;
+    char copy[sizeof(payload)];
+    int ok, saved;
+    mm_filename_owned_init(&name, NULL);
+    if (!mm_block_file_temp_name(blocks, NULL, &name))
+        return 0;
+    cache = mm_private_archive_open_named_cache(services, &name, 1, 128);
+    if (!cache)
+        return 0;
+    archive = cache->file;
+    reader = mm_resource_cache_reader(cache);
+    writer = mm_private_archive_writer(archive);
+    ok = reader->payloads.files == blocks &&
+         mm_chunk_add_bytes(&writer.edit, writer.payloads->files, type, payload, sizeof(payload), &number) == MM_CHUNK_OK;
+    alias = mm_private_archive_open_named_cache(services, &name, 0, 256);
+    ok = ok && alias && alias != cache && cache->budget == 128 && alias->budget == 256 &&
+         mm_resource_cache_reader(alias) == reader && mm_resource_cache_contains(alias, type, number, 0);
+    saved = ok && mm_private_archive_save(archive, type) &&
+            mm_block_file_set_flags(blocks, reader->storage->owner->files.main_file, 0, MM_FILE_TEMP);
+    if (alias)
+        mm_resource_cache_release(alias);
+    mm_resource_cache_release(cache);
+    if (!saved)
+        return 0;
+
+    ok = !mm_chunk_context_first(services->archives->registry) && !mm_block_file_find(blocks, &name);
+    cache = mm_private_archive_open_named_cache(services, &name, 0, 128);
+    if (cache && mm_owned_block_init(&block, cache->services.handles, blocks) == MM_DATA_OK)
+    {
+        ok = ok && mm_resource_cache_reader(cache)->storage->owner->add_to_extra &&
+             mm_resource_cache_read_block(cache, type, number, &block) == MM_CHUNK_OK &&
+             mm_owned_block_io(&block, &io) == MM_DATA_OK &&
+             mm_block_read(&io, 0, copy, sizeof(copy), 0) == MM_DATA_OK && !memcmp(payload, copy, sizeof(copy));
+        mm_owned_block_clear(&block);
+    }
+    else
+        ok = 0;
+    if (cache)
+        mm_resource_cache_release(cache);
+    return mm_native_path_delete(mm_native_filename_path(&name)) && ok;
+}
+
 static int check_named_stream(const MMNativePathChar *path, void *reference)
 {
     MMFileRegistry registry;
@@ -784,7 +841,7 @@ static int check_named_stream(const MMNativePathChar *path, void *reference)
         blocks->release(blocks->context, temporary);
         ok = ok && mm_native_path_info(mm_native_filename_path(&name), &info) == MM_NATIVE_MISSING;
     }
-    ok = ok && !mm_block_file_find(blocks, &query);
+    ok = ok && !mm_block_file_find(blocks, &query) && check_working_archive(blocks);
     mm_native_file_registry_dispose(&registry);
     return ok;
 }

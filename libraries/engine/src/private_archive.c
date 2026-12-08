@@ -344,12 +344,50 @@ static MMResourceCache *cache_opened_archive(MMPrivateArchive *archive, MMI32 bu
     return cache;
 }
 
+const MMNamedArchiveCacheServices *mm_working_archive_init(MMWorkingArchiveProvider *working,
+                                                          const MMBlockFileServices *blocks,
+                                                          const MMPrivateArchiveProfile *archive_profile,
+                                                          const MMChunkOwnerFileIO *io,
+                                                          const MMResourceServices *resources,
+                                                          void (*open_failed)(int))
+{
+    static const MMChunkOwnerFileIO empty_io = {0};
+    static const MMResourceServices empty_resources = {0};
+    const MMResourceTypedHost *typed = resources ? resources->typed : NULL;
+    mm_chunk_context_init(&working->registry);
+    working->io = io ? *io : empty_io;
+    working->archive_profile = *archive_profile;
+    working->resource_profile = resources ? *resources : empty_resources;
+    mm_resource_services_for_typed_cache(&working->resource_profile);
+    working->archives.registry = &working->registry;
+    working->archives.io = &working->io;
+    working->archives.blocks = blocks;
+    working->archives.profile = &working->archive_profile;
+    working->archives.open_failed = open_failed;
+    working->caches.archives = &working->archives;
+    working->caches.resources = &working->resource_profile;
+    working->caches.owner_allocator = typed ? typed->owner : NULL;
+    working->caches.storage_allocator = typed ? typed->storage : NULL;
+    return &working->caches;
+}
+
 MMResourceCache *mm_private_archive_open_named_cache(const MMNamedArchiveCacheServices *s, void *name, int create,
                                                     MMI32 budget)
 {
     if (!s || !s->archives || !name)
         return NULL;
     return cache_opened_archive(mm_private_archive_open_named(s->archives, name, create), budget, s);
+}
+
+MMResourceCache *mm_working_archive_forest_cache(const MMNamedArchiveCacheServices *s, MMResourceCache *source,
+                                                MMU32 type, MMU32 number, MMI32 budget)
+{
+    MMPrivateArchive *archive;
+    if (!s || !s->archives || !source)
+        return NULL;
+    archive = mm_private_archive_open_resource_forest(source, type, number, NULL, NULL, s->archives->io,
+                                                       source->services.block_files, s->archives->profile);
+    return cache_opened_archive(archive, budget, s);
 }
 
 MMResourceCache *mm_shared_archive_cache_open(const MMSharedArchiveCacheServices *s, void *name, int prefer_working,
