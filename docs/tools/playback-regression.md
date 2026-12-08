@@ -37942,3 +37942,32 @@ per host, eight Marcus frame and presentation sequences, and 144 retail
 verdicts. Both audible Marcus PCM captures matched after trimming edge
 silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 Studio scene closure and sound indicator (8 December 2026)
+
+The C89 movie scene controller calls the native scene owner to hide actors and
+captions and release one scene reference. Switching, insertion cleanup, and
+scene-chop undo share this path. The controller calls the native frame-sound
+indicator after scene activation or restoring the previous playhead. The
+standalone fixture covers closure and reopening after a failed seek, and
+indicator publication for an authored sound at a negative opening frame.
+
+Studio reproduced the scene-owner, scene-runtime, and scene sound-edit traces
+(8,528, 5,664, and 3,796 bytes). All three authored movies matched the
+preceding build byte for byte, and all six VMM exports retained their scene
+ranges and first-frame images. One initial authoring run reported a playback
+error at the second scene. The full authoring workflow then passed seven
+times on each build. Three additional playback runs on each build completed
+all 11 authored frames with an empty error stack.
+
+All 14 selected x64 runtime checks, five x86 runtime checks, four standalone
+x86 engine checks and 31 C89 syntax checks passed. The changed C sources
+compiled in strict C89 mode for Windows x86, Windows x64, and Linux x64.
+Marcus rebuilt and relaunched.
+
+Suite `20261208T002205Z-cbd0e18b` completed all 48 runs. Compared with
+`20261208T001041Z-2eb739a2`, both rebuilt hosts reproduced all 251 seek images
+per host, eight Marcus frame and presentation sequences, and 144 retail
+verdicts. Both audible Marcus PCM captures matched after trimming edge
+silence. The suite retained 45 different and 40 inconclusive component
+comparisons.

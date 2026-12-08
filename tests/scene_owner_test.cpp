@@ -100,6 +100,14 @@ static std::vector<byte> Sound(int count)
 }
 struct Access : Scene
 {
+    static PScene Close(PScene scene)
+    {
+        AssertPo(scene, 0);
+        void *value = scene;
+        const auto services = _OwnerServices();
+        mm_scene_owner_close(&value, &services);
+        return static_cast<PScene>(value);
+    }
 #ifdef MM_ENGINE_SCENE_OWNER_H
     static void FailedRead(PScene scene, int count)
     {
@@ -237,7 +245,7 @@ int main()
                 if (scene)
                 {
                     Access::State(scene);
-                    Scene::Close(&scene);
+                    scene = Access::Close(scene);
                     CHECK(!scene);
                 }
                 vpcex = commands;
@@ -267,13 +275,13 @@ int main()
             {
                 auto alias = scene;
                 alias->AddRef();
-                Scene::Close(&scene);
+                scene = Access::Close(scene);
                 CHECK(!scene);
                 Access::State(alias);
                 ReleasePpo(&alias);
             }
             else
-                Scene::Close(&scene);
+                scene = Access::Close(scene);
 #ifdef DEBUG
             ResumeAssertValid();
 #endif

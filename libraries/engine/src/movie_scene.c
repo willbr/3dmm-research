@@ -3,6 +3,7 @@
 #include "mm/movie_scene.h"
 #include "mm/movie_save.h"
 #include "mm/scene_content.h"
+#include "mm/scene_sound_edit.h"
 
 int mm_movie_scene_cursor_select(MMI32 scene, size_t count, unsigned flags, const MMMovieSceneCursorServices *s)
 {
@@ -162,9 +163,21 @@ static int copy_scene_snapshot(const MMSceneSnapshot *snapshot, MMU32 *number, c
                             : mm_scene_snapshot_copy_cache(snapshot, resources, &s->snapshot_text, number);
 }
 
+void mm_movie_scene_close_instance(void *scene, const MMMovieSceneServices *s)
+{
+    MMSceneOwnerServices owners;
+    if (s->bind_owner)
+    {
+        s->bind_owner(scene, &owners);
+        mm_scene_owner_close(&scene, &owners);
+    }
+    else
+        s->close(scene);
+}
+
 void mm_movie_scene_close_open(const MMMovieSceneServices *s)
 {
-    s->close(s->state->open);
+    mm_movie_scene_close_instance(s->state->open, s);
     s->state->open = 0;
     s->state->index = -1;
 }
@@ -230,6 +243,18 @@ static MMI32 scene_frame(void *scene, const MMMovieSceneServices *s)
     return runtime.events.owner->data.currentFrame;
 }
 
+static void update_scene_sound_indicator(void *scene, const MMMovieSceneServices *s)
+{
+    MMSceneSoundEditServices sound;
+    if (s->bind_sound)
+    {
+        s->bind_sound(scene, &sound);
+        mm_scene_sound_update_indicator(&sound);
+    }
+    else
+        s->sound_frame(scene);
+}
+
 int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
 {
     MMI32 old;
@@ -252,7 +277,7 @@ int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
             s->state->open = 0;
             s->state->index = -1;
             if (scene)
-                s->close(scene);
+                mm_movie_scene_close_instance(scene, s);
             if (old != -1)
             {
                 index = old;
@@ -270,7 +295,7 @@ int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
         {
             s->state->open = 0;
             s->state->index = -1;
-            s->close(scene);
+            mm_movie_scene_close_instance(scene, s);
             if (old != -1)
             {
                 index = old;
@@ -280,7 +305,7 @@ int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
             }
             return 0;
         }
-        s->sound_frame(scene);
+        update_scene_sound_indicator(scene, s);
         s->invalidate(s->context);
         return result;
     }
@@ -332,7 +357,7 @@ static void restore_selection(SceneSelection selection, const MMMovieSceneServic
         (s->bind_runtime || (s->current_frame && s->seek_frame)) &&
         scene_frame(s->state->open, s) != selection.frame && seek_scene(s->state->open, selection.frame, 0, s))
     {
-        s->sound_frame(s->state->open);
+        update_scene_sound_indicator(s->state->open, s);
         s->invalidate(s->context);
     }
 }
@@ -420,7 +445,7 @@ static int insert_scene(MMI32 index, void *scene, const NewSceneBackground *back
         return 0;
     }
     s->retain(scene);
-    s->close(scene);
+    mm_movie_scene_close_instance(scene, s);
     return publish_scene(index, number, old, background, s);
 }
 int mm_movie_scene_insert(MMI32 index, void *scene, const MMMovieSceneServices *s)
@@ -448,7 +473,7 @@ static int new_scene(MMI32 index, const NewSceneBackground *background, const MM
     if (!scene)
         return 0;
     result = insert_scene(index, scene, background, s);
-    s->close(scene);
+    mm_movie_scene_close_instance(scene, s);
     return result;
 }
 int mm_movie_scene_new(MMI32 index, const MMMovieSceneServices *s)

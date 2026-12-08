@@ -296,31 +296,6 @@ Scene::~Scene(void)
     mm_scene_owner_dispose(&_owner, &services);
 }
 
-/****************************************************
- *
- * Destructor for scenes.  This method is used to not only
- * destruct a scene, but to remove all lights, actors and
- * text boxes from the rendering area.  This is necessary
- * because Undo will hold references to actors, etc, causing
- * their destructors to not be called.
- *
- * Parameters:
- *  ppscen - A pointer to the scene to destroy.
- *
- * Returns:
- *  None.
- *
- ****************************************************/
-
-void Scene::Close(PScene *ppscen)
-{
-    AssertPo(*ppscen, 0);
-    void *scene = *ppscen;
-    auto services = _OwnerServices();
-    mm_scene_owner_close(&scene, &services);
-    *ppscen = static_cast<PScene>(scene);
-}
-
 #ifdef DEBUG
 
 /****************************************************

@@ -4160,8 +4160,12 @@ Studio movie composition now uses the same runtime binding for actor-only
 startup when importing scenes or loading closed scenes for removal. The C89
 scene and composition controllers share roll-call traversal, with each
 operation retaining its actor reference and failure-handling rules.
-Next, bind Studio scene closure and the frame-sound indicator directly to the
-C89 movie scene controller.
+Studio's C89 movie scene controller now closes scenes through the native
+owner services, including switch failures, temporary scenes, and chop undo.
+It also refreshes the frame-sound indicator through the native sound binding
+after a switch or restoration of the previous playhead.
+Next, use the native scene owner and archive store directly for Studio scene
+creation, insertion, and autosave writes.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

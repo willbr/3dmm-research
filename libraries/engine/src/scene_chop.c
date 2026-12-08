@@ -147,10 +147,10 @@ int mm_scene_chop_swap(MMSceneSnapshot *p, MMI32 index, MMI32 frame,
     if (!snapshot->write(context, old, p->archive, &p->number))
     {
         mm_movie_scene_remove(index + 1, scenes);
-        scenes->close(old);
+        mm_movie_scene_close_instance(old, scenes);
         goto fail;
     }
-    scenes->close(old);
+    mm_movie_scene_close_instance(old, scenes);
     if (!mm_movie_scene_remove(index + 1, scenes))
         goto fail;
     if (mm_movie_scene_switch(index, scenes))

@@ -184,7 +184,6 @@ class Scene : public Scene_PAR
                            const MMMovieSession *movie = nullptr); // Returns pvNil if it fails.
     bool FWrite(MMResourceCache *pcrf, ChunkNumber *pcno);                       // Returns fFalse if it fails, else the cno written.
     static MMSceneSnapshotServices SnapshotServices();
-    static void Close(PScene *ppscen);                        // Public destructor
 
     //
     // Tag collection

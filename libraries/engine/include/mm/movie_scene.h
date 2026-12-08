@@ -45,6 +45,8 @@ extern "C"
     struct MMMovieSaveServices;
     struct MMSceneRuntimeServices;
     struct MMSceneContentServices;
+    struct MMSceneOwnerServices;
+    struct MMSceneSoundEditServices;
     typedef struct MMMovieSceneServices
     {
         void *context;
@@ -87,6 +89,9 @@ extern "C"
         void (*bind_runtime)(void *scene, struct MMSceneRuntimeServices *);
         /* When present, native roll-call traversal replaces add_actors/remove_actors. */
         void (*bind_content)(void *scene, struct MMSceneContentServices *);
+        /* When present, these replace close and sound_frame, respectively. */
+        void (*bind_owner)(void *scene, struct MMSceneOwnerServices *);
+        void (*bind_sound)(void *scene, struct MMSceneSoundEditServices *);
     } MMMovieSceneServices;
     /* Valid scene indices, an initialized owner, synchronous callbacks and stable
      * service storage are required. Nested scene helpers may use the same state;
@@ -117,6 +122,8 @@ extern "C"
     int mm_movie_scene_start_events(void *scene, int actors_only, const MMMovieSceneServices *);
     int mm_movie_scene_roll_add(void *scene, const MMMovieSceneServices *);
     void mm_movie_scene_roll_remove(void *scene, int delete_if_only, const MMMovieSceneServices *);
+    /* Hide the scene and release one reference without changing the selection. */
+    void mm_movie_scene_close_instance(void *scene, const MMMovieSceneServices *);
     void mm_movie_scene_close_open(const MMMovieSceneServices *);
     int mm_movie_scene_close(const MMMovieSceneServices *);
     int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *);

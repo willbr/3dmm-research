@@ -5,6 +5,7 @@
 #include "mm/movie_scene_journal.h"
 #include "mm/material_resource.h"
 #include "mm/scene_runtime.h"
+#include "mm/scene_sound_edit.h"
 #include "movie_scene_session_fixture.h"
 #include "scene_snapshot_fixture.h"
 #include <stdio.h>
@@ -60,7 +61,7 @@ struct Test
     int position_seeks;
     MMI32 invalidated_frame;
     MMSceneOwner runtime_owner;
-    int runtime_starts, runtime_seeks;
+    int runtime_starts, runtime_seeks, hidden_actors;
     int change_index[8], change_open[8];
     int saves, deletes, adds, removes;
     int dirty, rollcall, errors, enabled, played, flushed, cleared, missing;
@@ -552,6 +553,27 @@ static int runtime_idle(void *p)
     (void)p;
     return 0;
 }
+static MMI32 no_sound_actors(void *p)
+{
+    (void)p;
+    return 0;
+}
+static void publish_sound_indicator(void *p, int has_sound)
+{
+    Test *t = p;
+    if (!has_sound || !t->state.open || t->state.index != 0 || t->invalidates)
+        abort();
+    ++t->sound;
+}
+static void bind_sound(void *p, MMSceneSoundEditServices *services)
+{
+    Test *t = ((Scene *)p)->test;
+    memset(services, 0, sizeof(*services));
+    services->context = t;
+    services->events.owner = &t->runtime_owner;
+    services->actor_count = no_sound_actors;
+    services->sound_frame = publish_sound_indicator;
+}
 static void bind_runtime(void *p, MMSceneRuntimeServices *runtime)
 {
     Test *t = ((Scene *)p)->test;
@@ -568,24 +590,76 @@ static void bind_runtime(void *p, MMSceneRuntimeServices *runtime)
 static int typed_runtime(void)
 {
     Test t;
-    MMSceneTrack *starts;
-    const MMSceneTrackEvent event = {0, MM_SCENE_PAUSE};
+    MMSceneTrack *starts, *frames;
+    const MMSceneTrackEvent start_event = {0, MM_SCENE_PAUSE}, sound_event = {-3, MM_SCENE_PLAY_SOUND};
     const MMI32 pause[] = {2, 0};
+    const MMSceneSound sound = {0};
     init(&t, 1, -1);
     t.s.bind_runtime = bind_runtime;
+    t.s.bind_sound = bind_sound;
     t.s.start = NULL;
     t.s.seek_first = NULL;
+    t.s.sound_frame = NULL;
     t.runtime_owner.data.firstFrame = -3;
     t.runtime_owner.data.lastFrame = 12;
+    t.runtime_owner.data.currentFrame = -4;
+    t.runtime_owner.runtime.disabled = MM_SCENE_EFFECT_SOUNDS;
     starts = &t.runtime_owner.tracks[MM_SCENE_STARTS];
-    CHECK(mm_scene_track_init(starts, NULL, 0));
-    CHECK(mm_scene_track_insert(starts, 0, sizeof(pause), pause, &event));
-    CHECK(mm_movie_scene_switch(0, &t.s) && t.runtime_starts == 1 && t.runtime_seeks == 1);
+    frames = &t.runtime_owner.tracks[MM_SCENE_FRAMES];
+    CHECK(mm_scene_track_init(starts, NULL, 0) && mm_scene_track_init(frames, NULL, 0));
+    CHECK(mm_scene_track_insert(starts, 0, sizeof(pause), pause, &start_event));
+    CHECK(mm_scene_track_insert(frames, 0, sizeof(sound), &sound, &sound_event));
+    CHECK(mm_movie_scene_switch(0, &t.s) && t.runtime_starts == 1 && t.runtime_seeks == 1 && t.sound == 1);
     CHECK(t.change_index[0] == -1 && t.change_open[0] && t.runtime_owner.data.currentFrame == -3);
     CHECK(mm_movie_scene_set_position(0, 7, &t.s) && t.runtime_owner.data.currentFrame == 7);
     CHECK(mm_movie_scene_rewind(&t.s) && t.runtime_owner.data.currentFrame == -3);
     CHECK(t.runtime_starts == 1 && t.runtime_seeks == 3 && t.reads == 1 && t.invalidates == 2 && clean(&t));
     mm_scene_track_dispose(starts);
+    mm_scene_track_dispose(frames);
+    return 0;
+}
+static MMSceneOwner *close_owner(void *p, void *scene)
+{
+    if (((Scene *)scene)->test != p)
+        abort();
+    return &((Test *)p)->runtime_owner;
+}
+static void hide_scene_actor(void *p, void *actor, int show)
+{
+    if (p != actor || show)
+        abort();
+    ++((Test *)p)->hidden_actors;
+}
+static void release_closed_scene(void *p, void *scene)
+{
+    if (((Test *)p)->hidden_actors == 0)
+        abort();
+    close_scene(scene);
+}
+static void bind_owner(void *p, MMSceneOwnerServices *owners)
+{
+    memset(owners, 0, sizeof(*owners));
+    owners->context = ((Scene *)p)->test;
+    owners->state = close_owner;
+    owners->actor_visibility = hide_scene_actor;
+    owners->release = release_closed_scene;
+}
+static int typed_close_retry(void)
+{
+    Test t;
+    MMSceneOwnerServices owners = {0};
+    init(&t, 2, 0);
+    t.s.bind_owner = bind_owner;
+    t.s.close = NULL;
+    CHECK(mm_scene_owner_init(&t.runtime_owner, NULL, 1, NULL));
+    CHECK(mm_scene_member_append(&t.runtime_owner, MM_SCENE_ACTORS, &t));
+    t.fail = SEEK;
+    t.failures = 1;
+    CHECK(!mm_movie_scene_switch(1, &t.s) && t.used == 3 && t.state.open == &t.scenes[2] && t.state.index == 0);
+    CHECK(t.hidden_actors == 2 && t.scenes[0].closed == 1 && t.scenes[1].closed == 1);
+    CHECK(!t.scenes[2].closed && t.sound == 1 && t.invalidates == 1);
+    CHECK(clean(&t) && t.hidden_actors == 3 && t.scenes[2].closed == 1);
+    mm_scene_owner_dispose(&t.runtime_owner, &owners);
     return 0;
 }
 static int insertion(void)
@@ -1970,7 +2044,7 @@ static int remove_materials(void)
 
 int main(void)
 {
-    if (switching() || rewinding() || setting_position() || typed_runtime() || insertion() || removal() ||
+    if (switching() || rewinding() || setting_position() || typed_runtime() || typed_close_retry() || insertion() || removal() ||
         remove_materials() || undoing() ||
         undo_insertion_ownership() ||
         cursor_operations() ||

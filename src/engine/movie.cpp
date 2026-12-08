@@ -834,10 +834,15 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
         AssertPo(scene, 0);
         *content = scene->_ContentServices();
     };
-    s.close = [](void *p) { auto scene = static_cast<PScene>(p); Scene::Close(&scene); };
+    s.bind_owner = [](void *p, MMSceneOwnerServices *owners) {
+        AssertPo(static_cast<PScene>(p), 0);
+        *owners = Scene::_OwnerServices();
+    };
+    s.bind_sound = [](void *p, MMSceneSoundEditServices *sound) {
+        *sound = static_cast<PScene>(p)->_SoundEditServices();
+    };
     s.retain = [](void *p) { static_cast<PScene>(p)->AddRef(); };
     s.release = [](void *p) { auto scene = static_cast<PScene>(p); ReleasePpo(&scene); };
-    s.sound_frame = [](void *p) { static_cast<PScene>(p)->UpdateSndFrame(); };
     s.scene_change = [](void *p) { static_cast<PMovie>(p)->Pmcc()->SceneChange(); };
     s.invalidate = [](void *p) { static_cast<PMovie>(p)->InvalViewsAndScb(); };
     s.write = [](void *p, void *scene, MMU32 *number) -> int {
