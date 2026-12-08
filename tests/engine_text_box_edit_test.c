@@ -401,9 +401,12 @@ typedef struct ToolTest
     ToolEvent events[12];
     MMTextCharacter character, difference;
     ViewClipboardTest clipboard;
+    BoxTestHost edit;
+    MMU32 format_word;
     int count, pointer, live_tool, tool_after_click, tool_after_change, selection, fail_at;
     int clipboard_at, clipboard_action;
     int deletion_at;
+    int edit_at, initial_story, refuse_edit, fail_edit_at;
 } ToolTest;
 
 static int tool_call(void *context, MMTextBoxToolOperation op, MMTextBoxToolRequest *q)
@@ -424,11 +427,7 @@ static int tool_call(void *context, MMTextBoxToolOperation op, MMTextBoxToolRequ
             test->live_tool = test->tool_after_click;
         break;
     case MM_BOX_TOOL_READ_TOOL: q->value = test->live_tool; break;
-    case MM_BOX_TOOL_READ_FORMAT: q->word = 0x1234; break;
-    case MM_BOX_TOOL_BACKGROUND:
-    case MM_BOX_TOOL_TYPE:
-        test->live_tool = test->tool_after_change;
-        return 0;
+    case MM_BOX_TOOL_READ_FORMAT: q->word = test->format_word; break;
     case MM_BOX_TOOL_SELECTION: return test->selection;
     case MM_BOX_TOOL_FORMAT:
         test->character = q->character;
@@ -472,6 +471,21 @@ static int with_tool_scene(void *context, MMTextBoxSceneApply apply, void *data)
     return result;
 }
 
+static int with_tool_edit(void *context, MMTextBoxEditApply apply, void *data)
+{
+    ToolTest *test = context;
+    MMTextBoxEditServices services = box_setup(&test->edit);
+    int result;
+    test->edit_at = test->count;
+    test->edit.objects[0].state.story = test->initial_story;
+    test->edit.failAt = test->fail_edit_at;
+    if (test->refuse_edit)
+        test->edit.falseOp = MM_BOX_ADD_UNDO;
+    result = apply(&test->edit.objects[0], &services, data);
+    test->live_tool = test->tool_after_change;
+    return result;
+}
+
 static void tool_init(ToolTest *test, int tool, int pointer)
 {
     memset(test, 0, sizeof(*test));
@@ -479,6 +493,8 @@ static void tool_init(ToolTest *test, int tool, int pointer)
     test->pointer = pointer;
     test->selection = 1;
     test->tool_after_change = MM_BOX_TOOL_MOVE;
+    test->format_word = 0x1234;
+    test->initial_story = tool == MM_BOX_TOOL_CREDIT;
     clipboard_init(&test->clipboard);
     test->clipboard.text_selected = 1;
 }
@@ -503,6 +519,7 @@ static int tool_view(void)
     services.call = tool_call;
     services.with_clipboard = with_tool_clipboard;
     services.with_scene = with_tool_scene;
+    services.with_edit = with_tool_edit;
 
     CHECK(!mm_text_box_tool_hits(MM_BOX_TOOL_MOVE, 0));
     CHECK(!mm_text_box_tool_hits(MM_BOX_TOOL_DELETE_SCENE, 1));
@@ -568,20 +585,40 @@ static int tool_view(void)
     for (i = MM_BOX_TOOL_FILL; i <= MM_BOX_TOOL_CREDIT; ++i)
     {
         tool_init(&test, i, MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD);
+        test.format_word = 0xffffffffU;
         CHECK(mm_text_box_tool_track(i, &services) == 1 && test.events[0].op == MM_BOX_TOOL_POINTER);
         CHECK(test.events[1].op == MM_BOX_TOOL_CLICKED && test.events[1].value == 1);
+        CHECK(test.events[2].op == MM_BOX_TOOL_READ_TOOL && test.count == test.edit_at + 2);
+        CHECK(test.events[test.edit_at].op == MM_BOX_TOOL_READ_TOOL);
         if (i == MM_BOX_TOOL_FILL)
         {
-            CHECK(test.count == 7 && test.events[3].op == MM_BOX_TOOL_READ_FORMAT);
-            CHECK(test.events[4].op == MM_BOX_TOOL_BACKGROUND && test.events[4].word == 0x1234);
+            CHECK(test.edit_at == 4 && test.events[3].op == MM_BOX_TOOL_READ_FORMAT);
+            CHECK(test.edit.objects[0].background == test.format_word && test.edit.flags == 8);
+            CHECK(test.edit.activeUndo->kind == MM_BOX_UNDO_COLOR && test.edit.activeUndo->color == 0x112233);
+            CHECK(test.edit.events[test.edit.calls - 1].op == MM_BOX_SET_BACKGROUND);
         }
         else
         {
-            CHECK(test.count == 6 && test.events[3].op == MM_BOX_TOOL_TYPE);
-            CHECK(test.events[3].value == (i == MM_BOX_TOOL_STORY));
+            CHECK(test.edit_at == 3 && test.edit.objects[0].state.story == (i == MM_BOX_TOOL_STORY));
+            CHECK(test.edit.activeUndo->kind == MM_BOX_UNDO_TYPE && test.edit.activeUndo->story == test.initial_story);
+            CHECK(test.edit.events[test.edit.calls - 1].op == MM_BOX_SET_TYPE);
         }
+        CHECK(test.edit.activeUndo->index == 0);
         CHECK(test.events[test.count - 1].op == MM_BOX_TOOL_SOUND && test.events[test.count - 1].value == MM_BOX_TOOL_MOVE);
     }
+    tool_init(&test, MM_BOX_TOOL_STORY, MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD);
+    test.initial_story = 1;
+    CHECK(mm_text_box_tool_track(MM_BOX_TOOL_STORY, &services) == 1);
+    CHECK(test.count == test.edit_at + 2 && !test.edit.calls && test.events[test.count - 1].op == MM_BOX_TOOL_SOUND);
+    tool_init(&test, MM_BOX_TOOL_FILL, MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD);
+    test.refuse_edit = 1;
+    CHECK(mm_text_box_tool_track(MM_BOX_TOOL_FILL, &services) == 1);
+    CHECK(test.count == test.edit_at + 2 && test.edit.objects[0].background == 0x112233);
+    CHECK(test.events[test.count - 1].op == MM_BOX_TOOL_SOUND && test.edit.events[test.edit.calls - 1].op == MM_BOX_RELEASE);
+    tool_init(&test, MM_BOX_TOOL_STORY, MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD);
+    test.fail_edit_at = 2;
+    CHECK(mm_text_box_tool_track(MM_BOX_TOOL_STORY, &services) == -73);
+    CHECK(test.count == test.edit_at && test.edit.calls == 2 && !test.edit.objects[0].state.story);
     tool_init(&test, MM_BOX_TOOL_FONT, 0);
     test.selection = 0;
     CHECK(mm_text_box_tool_track(MM_BOX_TOOL_FONT, &services) == 1 && test.count == 5);

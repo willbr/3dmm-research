@@ -808,24 +808,39 @@ static int notify_box_click(MMTextBoxToolRequest *request, int pressed, const MM
     return p->call(p->context, MM_BOX_TOOL_CLICKED, request);
 }
 
+typedef struct BoxToolChange
+{
+    int kind;
+    MMU32 value;
+} BoxToolChange;
+
+static int apply_box_tool_change(void *caption, const MMTextBoxEditServices *services, void *data)
+{
+    const BoxToolChange *change = data;
+    return mm_text_box_change(caption, change->kind, change->value, services);
+}
+
 static int track_box_press(int tool, const MMTextBoxToolServices *p)
 {
     MMTextBoxToolRequest q = {0};
+    BoxToolChange change;
     switch (tool)
     {
     case MM_BOX_TOOL_FILL:
         q.value = MM_BOX_TEXT_COLOR;
         TRY(CALL(MM_BOX_TOOL_READ_FORMAT));
-        TRY(CALL(MM_BOX_TOOL_BACKGROUND));
+        change.kind = MM_BOX_UNDO_COLOR;
+        change.value = q.word;
         break;
     case MM_BOX_TOOL_STORY:
     case MM_BOX_TOOL_CREDIT:
-        q.value = tool == MM_BOX_TOOL_STORY;
-        TRY(CALL(MM_BOX_TOOL_TYPE));
+        change.kind = MM_BOX_UNDO_TYPE;
+        change.value = tool == MM_BOX_TOOL_STORY;
         break;
     default:
         return 1;
     }
+    TRY(p->with_edit(p->context, apply_box_tool_change, &change));
     TRY(CALL(MM_BOX_TOOL_READ_TOOL));
     q.word = 0;
     TRY(CALL(MM_BOX_TOOL_SOUND));

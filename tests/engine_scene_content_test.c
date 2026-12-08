@@ -707,14 +707,14 @@ static int caption_edit_call(void *p, MMTextBoxEditOperation op, MMTextBoxEditRe
     CHECK(op == MM_BOX_REMOVE && q->object == t->owner.selected_text);
     return mm_scene_text_remove_undo(q->object, &t->s);
 }
-static int with_caption_edit(void *p, MMTextBoxEditApply operation)
+static int with_caption_edit(void *p, MMTextBoxEditApply operation, void *data)
 {
     Obj *caption = p;
     MMTextBoxEditServices services = {0};
     services.context = caption->test;
     services.state = caption_data;
     services.call = caption_edit_call;
-    return operation(caption, &services);
+    return operation(caption, &services, data);
 }
 static void test_movie_caption(int typed)
 {

@@ -192,6 +192,7 @@ class TextBox : public TextBox_PAR
 {
     friend struct TextBoxEditHost;
     friend class TextBoxBase;
+    friend class TextBoxGobject;
     friend class Scene;
     friend class Movie;
     RTCLASS_DEC
@@ -207,7 +208,7 @@ class TextBox : public TextBox_PAR
     }
     bool FCaptureRevision(MMTextBoxRevision *revision);
     static int _WithRuntime(void *object, MMTextBoxRuntimeApply, void *context);
-    static int _WithEdit(void *object, MMTextBoxEditApply);
+    static int _WithEdit(void *object, MMTextBoxEditApply, void *context);
     void _BindSceneStore(struct MMTextBoxLiveStore *);
     static struct MMTextBoxLoadServices _SceneLoadServices(void *exception);
     static PTBOX PtboxFromRevision(const MMTextBoxRevision &revision);

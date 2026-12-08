@@ -869,7 +869,7 @@ struct TextBoxGobject::ToolHost
     PMovie Movie() const { return box->Pscen()->Pmvie(); }
     MMTextBoxToolServices Services()
     {
-        return {this, static_cast<MMU32>(kacrBlack.LwGet()), Call, WithClipboard, WithScene};
+        return {this, static_cast<MMU32>(kacrBlack.LwGet()), Call, WithClipboard, WithScene, WithEdit};
     }
 
     int Check(int status) const
@@ -896,6 +896,19 @@ struct TextBoxGobject::ToolHost
     {
         auto &host = *static_cast<ToolHost *>(context);
         return TextBoxEditHost::WithScene(host.box, apply, data, host.exception);
+    }
+    static int WithEdit(void *context, MMTextBoxEditApply apply, void *data)
+    {
+        auto &host = *static_cast<ToolHost *>(context);
+        try
+        {
+            return TextBox::_WithEdit(host.box, apply, data);
+        }
+        catch (...)
+        {
+            host.exception = std::current_exception();
+            return -1;
+        }
     }
 
     static int Call(void *context, MMTextBoxToolOperation operation, MMTextBoxToolRequest *request)
@@ -937,14 +950,6 @@ struct TextBoxGobject::ToolHost
                 case MM_BOX_TEXT_HEIGHT: q.word = host.movieView->DypFontTextCur(); break;
                 }
                 break;
-            case MM_BOX_TOOL_BACKGROUND:
-            {
-                AbstractColor color;
-                color.SetFromLw(q.word);
-                return host.box->FSetAcrBack(color);
-            }
-            case MM_BOX_TOOL_TYPE:
-                return host.box->FSetType(q.value != 0);
             case MM_BOX_TOOL_SELECTION:
                 return host.view->FTextSelected();
             case MM_BOX_TOOL_FORMAT:
@@ -1750,14 +1755,14 @@ void TextBox::HideCore(void)
     host.Check(mm_text_box_hide(&_data, &services));
 }
 
-int TextBox::_WithEdit(void *object, MMTextBoxEditApply operation)
+int TextBox::_WithEdit(void *object, MMTextBoxEditApply operation, void *context)
 {
     auto caption = static_cast<PTBOX>(object);
     AssertPo(caption, 0);
     TextBoxEditHost host;
     host.box = caption;
     const auto services = host.Services();
-    return host.Check(operation(caption, &services));
+    return host.Check(operation(caption, &services, context));
 }
 
 /****************************************************

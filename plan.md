@@ -4234,7 +4234,13 @@ release through the same C89 scene binding as the border. Delete queues the
 click and plays its cue before calling the shared removal with undo. Inline
 clicks preserve the existing selection sequence.
 
-Next, bind the caption type and background tools to the C89 edit services.
+The Story, Credit, and background fill tools now use the shared C89 caption
+edit transaction. The transaction registers undo before applying edits,
+keeps an unchanged caption type as a no-op, and carries the encoded
+background color through the native document binding. The tool reads the
+live cue after the edit.
+
+Next, bind inline caption formatting to the shared rich-text edit services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

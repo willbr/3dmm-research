@@ -336,6 +336,12 @@ int mm_movie_insert_caption(const void *bounds, int story, const MMMovieContentS
     s->release_caption(caption);
     return status < 0 ? status : 1;
 }
+static int hide_caption_for_edit(void *caption, const MMTextBoxEditServices *services, void *context)
+{
+    (void)context;
+    return mm_text_box_hide_edit(caption, services);
+}
+
 int mm_movie_remove_caption(int hide, const MMMovieContentServices *s)
 {
     void *caption = s->caption_scene ? s->caption_scene->events.owner->selected_text
@@ -346,7 +352,7 @@ int mm_movie_remove_caption(int hide, const MMMovieContentServices *s)
         return 0;
     }
     if (hide)
-        return s->with_caption_edit ? s->with_caption_edit(caption, mm_text_box_hide_edit)
+        return s->with_caption_edit ? s->with_caption_edit(caption, hide_caption_for_edit, NULL)
                                     : s->hide_caption(caption);
     return s->caption_scene ? mm_scene_text_remove_undo(caption, s->caption_scene)
                             : s->remove_caption(s->edit.scenes->open, caption);

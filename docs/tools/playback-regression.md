@@ -38623,3 +38623,43 @@ matched retail on all 21 frames. SDL Studio matched all 12 clipboard
 frames and retained the existing pixel differences in the nine deletion
 frames. The focused suites were `20261208T035318Z-15881c8e` and
 `20261208T035353Z-20f5e417`.
+
+## C89 caption type and background tools (8 December 2026)
+
+Story, Credit, and background fill now call the shared C89 caption edit
+transaction through the live caption binding. The edit records the prior
+type or background in the movie undo stack before changing the document.
+An unchanged type creates no undo record. The fill passes the encoded
+color through the native document binding, including transparent fill.
+Studio supplies the pointer event, paint color, and cue playback.
+
+The standalone fixture checked undo registration, unchanged type, refused
+undo, and error propagation. The tool reads the live cue after a successful
+or ordinarily refused edit. An error stops dispatch before reading the cue.
+Studio reproduced the Story and Credit changes, undo and redo, fill and
+transparent fill, and reopen. Border Cut still hid the original caption
+through the same edit binding. All six saved movies and their recorded
+states matched the pre-conversion runs byte for byte.
+
+The 22 focused x64 checks, both sets of 11 x86 checks, and 30 C89 syntax
+checks passed. The changed C sources and fixtures compiled in strict C89
+mode for Windows x86, Windows x64, and Linux x64. Marcus rebuilt and
+relaunched. Local evidence is in `tmp/c89-caption-tool-edit`.
+
+The x64 movie save/load check passed. Its movie-content and caption traces
+and the five native scene traces matched the previous build byte for byte.
+Six VMM samples reproduced their scene ranges and first-frame images.
+
+Suite `20261208T035848Z-26377fd2` completed all 48 runs. Compared with
+`20261208T034655Z-c96a998a`, SDL Studio and Marcus reproduced all 251 seek
+images per host. Marcus reproduced eight frame and presentation sequences
+and both audible PCM captures after trimming edge silence. All 144 retail
+verdicts matched, retaining 45 different and 40 inconclusive component
+comparisons.
+
+Both hosts reproduced their previous builds' seek images for all 57
+authored frames in the saved Story, Credit, and filled-caption movies.
+Marcus matched all 57 retail images. SDL Studio matched the nine fill
+frames and retained its existing pixel differences in the 48 Story and
+Credit frames. The focused suites were `20261208T040511Z-7a6ff4a1` and
+`20261208T040556Z-988419a1`.
