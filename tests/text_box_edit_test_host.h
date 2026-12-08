@@ -32,6 +32,7 @@ typedef struct BoxTestHost
     MMI32 selectionFirst, selectionEnd, workspaceWidth, workspaceHeight, currentScene;
     unsigned snapshotUnit;
     int malformedSnapshot;
+    MMU32 snapshotFlags;
     const MMTextCollection *snapshotProperties, *snapshotArguments;
     MMTextBoxUndo *activeUndo;
     MMTextBoxBounds input, positioned;
@@ -42,7 +43,7 @@ typedef struct BoxTestHost
 static MMTextBoxState *box_state(void *v, void *p) { (void)v; return &((TestBox *)p)->state; }
 static MMTextBoxRuntime *box_runtime(void *v, void *p) { (void)v; return &((TestBox *)p)->runtime; }
 static MMTextBoxUndo *box_undo(void *v, void *p) { (void)v; return &((TestBox *)p)->undo; }
-enum { BOX_TEST_ALLOCATE_CLIPBOARD = -8, BOX_TEST_SNAPSHOT_SOURCE = -9 };
+enum { BOX_TEST_ALLOCATE_CLIPBOARD = -8, BOX_TEST_SNAPSHOT_SOURCE = -9, BOX_TEST_SNAPSHOT_COPY = -10 };
 static int box_step(BoxTestHost *h, int op)
 {
     BoxTestEvent *e = &h->events[h->calls++];
@@ -99,6 +100,20 @@ static int box_with_snapshot_source(void *context, void *text, MMTextBoxSnapshot
     mm_piece_table_dispose(&pieces);
     return result;
 }
+static int box_with_snapshot_copy(void *context, void *text, const MMTextCopySnapshot *snapshot,
+                                  MMU32 flags, MMTextCopySnapshotApply apply)
+{
+    BoxTestHost *h = context;
+    TestBox *box = text;
+    int result = box_step(h, BOX_TEST_SNAPSHOT_COPY);
+    if (result <= 0)
+        return result;
+    if (apply != mm_text_copy_snapshot_apply || !box->suspended || snapshot != &h->objects[3].clipboard.text)
+        return -74;
+    h->snapshotFlags = flags;
+    box->count = snapshot->characters;
+    return 1;
+}
 static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditRequest *q)
 {
     BoxTestHost *h = context;
@@ -133,7 +148,6 @@ static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditReque
     case MM_BOX_RESUME_UNDO: --((TestBox *)q->object)->suspended; break;
     case MM_BOX_CHARACTERS: q->value = ((TestBox *)q->object)->count; break;
     case MM_BOX_REPLACE: ((TestBox *)q->object)->count = ((TestBox *)q->other)->count; break;
-    case MM_BOX_RESTORE_TEXT: ((TestBox *)q->object)->count = q->stored->characters; break;
     case MM_BOX_SET_TYPE: ((TestBox *)q->object)->state.story = q->value; break;
     case MM_BOX_ADD_UNDO: ++((TestBox *)q->object)->refs; break;
     case MM_BOX_CLEAR_UNDO:
@@ -201,6 +215,7 @@ static MMTextBoxEditServices box_setup(BoxTestHost *h)
     p.context = h; p.call = box_call; p.state = box_state; p.runtime = box_runtime;
     p.undo = box_undo; p.allocate_clipboard = box_allocate_clipboard;
     p.with_snapshot_source = box_with_snapshot_source;
+    p.with_snapshot_copy = box_with_snapshot_copy;
     p.black = 0x01000000; p.clear = 0xffffffffU; p.update = 8;
     return p;
 }

@@ -14,6 +14,12 @@ struct TextBoxEditHost
     ulong *maskOutput = nullptr;
     std::exception_ptr exception;
     int Check(int result) { if (exception) std::rethrow_exception(exception); return result; }
+    template <class Operation> int Guard(Operation operation)
+    {
+        try { return operation(); }
+        catch (const std::bad_alloc &) { exception = std::current_exception(); return -1; }
+        catch (...) { exception = std::current_exception(); return -2; }
+    }
     int Apply(MMTextBoxEditApply operation, void *data)
     {
         const auto services = Services();
@@ -38,14 +44,11 @@ struct TextBoxEditHost
     }
     int WithSelection(PScene scene, void *caption, MMTextBoxSelectionApply apply)
     {
-        try
-        {
+        return Guard([&] {
             const auto services = scene->_SelectionServices();
             apply(caption, &services);
             return 1;
-        }
-        catch (const std::bad_alloc &) { exception = std::current_exception(); return -1; }
-        catch (...) { exception = std::current_exception(); return -2; }
+        });
     }
     static MMTextBoxUndo *Undo(void *, void *object)
     {
@@ -65,12 +68,7 @@ struct TextBoxEditHost
         s.scene_owner = [](void *, void *p) { return SceneOwner(static_cast<PTBOX>(p)->Pscen()); };
         s.with_runtime = [](void *context, void *box, MMTextBoxRuntimeApply apply, void *operationContext) {
             auto &host = *static_cast<TextBoxEditHost *>(context);
-            try
-            {
-                return TextBox::_WithRuntime(box, apply, operationContext);
-            }
-            catch (const std::bad_alloc &) { host.exception = std::current_exception(); return -1; }
-            catch (...) { host.exception = std::current_exception(); return -2; }
+            return host.Guard([&] { return TextBox::_WithRuntime(box, apply, operationContext); });
         };
         s.with_selection = [](void *context, void *caption, MMTextBoxSelectionApply apply) {
             auto &host = *static_cast<TextBoxEditHost *>(context);
@@ -84,27 +82,31 @@ struct TextBoxEditHost
                                     MMTextCopySnapshot *snapshot) -> int {
             auto &host = *static_cast<TextBoxEditHost *>(context);
             auto box = static_cast<PTBOX>(text);
-            try
-            {
+            return host.Guard([&] {
                 return capture(snapshot, box->_pbsf->CorePieces(), box->_properties, box->_arguments, sizeof(achar));
-            }
-            catch (const std::bad_alloc &) { host.exception = std::current_exception(); return -1; }
-            catch (...) { host.exception = std::current_exception(); return -2; }
+            });
+        };
+        s.with_snapshot_copy = [](void *context, void *text, const MMTextCopySnapshot *snapshot, MMU32 flags,
+                                  MMTextCopySnapshotApply apply) {
+            auto &host = *static_cast<TextBoxEditHost *>(context);
+            return host.Guard([&] { return static_cast<PTBOX>(text)->_WithSnapshotCopy(*snapshot, flags, apply); });
+        };
+        s.with_snapshot_restore = [](void *context, void *text, const MMTextCopySnapshot *snapshot,
+                                     MMTextCopySnapshotRestore restore) {
+            auto &host = *static_cast<TextBoxEditHost *>(context);
+            return host.Guard([&] { return static_cast<PTBOX>(text)->_WithSnapshotRestore(*snapshot, restore); });
         };
         s.undo = Undo;
         s.allocate_clipboard = [](void *context, void **document, MMTextBoxClipboard **payload) -> int {
             auto &host = *static_cast<TextBoxEditHost *>(context);
-            try
-            {
+            return host.Guard([&] {
                 auto clipboard = NewObj TextBoxClipboard;
                 if (!clipboard)
                     return 0;
                 *document = static_cast<PDocumentBase>(clipboard);
                 *payload = &clipboard->_clipboard;
                 return 1;
-            }
-            catch (const std::bad_alloc &) { host.exception = std::current_exception(); return -1; }
-            catch (...) { host.exception = std::current_exception(); return -2; }
+            });
         };
         s.black = static_cast<MMU32>(kacrBlack.LwGet()); s.clear = static_cast<MMU32>(kacrClear.LwGet());
         s.update = fdocUpdate;
@@ -113,8 +115,7 @@ struct TextBoxEditHost
     static int Call(void *context, MMTextBoxEditOperation op, MMTextBoxEditRequest *q)
     {
         auto &h = *static_cast<TextBoxEditHost *>(context);
-        try
-        {
+        return h.Guard([&]() -> int {
             switch (op)
             {
             case MM_BOX_ALLOCATE: q->object = NewObj TextBox; break;
@@ -210,9 +211,6 @@ struct TextBoxEditHost
             }
             case MM_BOX_PUBLISH_CHARACTER: *h.characterOutput = KauaiTextFormat::UnpackCharacter(q->character); break;
             case MM_BOX_PUBLISH_MASK: *h.maskOutput = q->word; break;
-            case MM_BOX_RESTORE_TEXT: return static_cast<PTBOX>(q->object)->_FReplaceCopySnapshot(*q->stored);
-            case MM_BOX_RESTORE_REVISION:
-                return static_cast<PTBOX>(q->object)->_FRestoreCopySnapshot(*q->stored);
             case MM_BOX_GET_REVISION_METADATA:
             {
                 auto box = static_cast<PTBOX>(q->object);
@@ -238,9 +236,7 @@ struct TextBoxEditHost
             default: return -2;
             }
             return 1;
-        }
-        catch (const std::bad_alloc &) { h.exception = std::current_exception(); return -1; }
-        catch (...) { h.exception = std::current_exception(); return -2; }
+        });
     }
 };
 struct TextBoxUndoHost : TextBoxEditHost

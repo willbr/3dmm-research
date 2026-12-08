@@ -18,6 +18,7 @@
 #include "rich_text_data.h"
 #include "mm/rich_text_cache.h"
 #include "mm/text_access.h"
+#include "mm/text_copy.h"
 #include "mm/text_format.h"
 #include "mm/text_selection.h"
 #include "mm/text_store.h"
@@ -307,8 +308,8 @@ class RichTextDocument : public RichTextDocument_PAR
     bool _FReadArchive(const struct MMMovieArchiveEditor &, MMChunkOwnerRead *,
                        ChunkTagOrType, ChunkNumber, bool copyText);
     void _BindLiveSave(struct MMRichTextLiveSource *);
-    bool _FReplaceCopySnapshot(const struct MMTextCopySnapshot &);
-    bool _FRestoreCopySnapshot(const struct MMTextCopySnapshot &);
+    bool _WithSnapshotCopy(const MMTextCopySnapshot &, MMU32 flags, MMTextCopySnapshotApply);
+    bool _WithSnapshotRestore(const MMTextCopySnapshot &, MMTextCopySnapshotRestore);
     virtual bool _FOpenArg(long icact, byte sprm, short bo, short osk);
 
     ulong _SpcpFromSprmCp(byte sprm, long cp)

@@ -4267,8 +4267,13 @@ piece table, property rows and argument table. Studio lends those stores
 and the native text unit width. The shared capture owns the copied text
 and styles, including the final paragraph mark.
 
-Next, bind Paste and detached caption undo restoration to the shared
-C89 rich-text copy services.
+Caption Paste now applies its snapshot through the C89 rich-text copy
+services with the document update flags. Scene undo restores the detached
+caption's piece table and exact style indices through the C89 storage
+restore, before applying its saved layout metadata and attaching it.
+
+Next, bind the caption revision's width, default font name, and encoding
+through typed metadata services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

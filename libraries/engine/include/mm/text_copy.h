@@ -44,6 +44,10 @@ extern "C"
         void (*warning)(void *, int);
         const MMTextCopySnapshot *snapshot;
     } MMTextCopyServices;
+    typedef int (*MMTextCopySnapshotApply)(const MMTextCopySnapshot *, MMU32 flags, const MMTextCopyServices *);
+    typedef int (*MMTextCopySnapshotRestore)(const MMTextCopySnapshot *, MMPieceTable *, MMTextCollection **properties,
+                                            MMTextCollection **arguments, const MMTextCollectionConfig *,
+                                            const MMTextCopyRestoreServices *);
     typedef struct MMTextObjectServices
     {
         void *context;

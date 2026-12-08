@@ -38862,3 +38862,44 @@ oversized-caption frames and retained 13 image differences in the
 cross-scene movie. In the first-frame Cut movie, SDL Studio retained nine
 frame differences from retail and Marcus retained four. The focused
 suites were `20261208T051222Z-fbb79e58` and `20261208T051304Z-4bd729a3`.
+
+## C89 caption snapshot restoration (8 December 2026)
+
+Caption Paste now calls the C89 rich-text copy with the document's update
+flags. Scene undo calls the exact storage restore for the detached caption
+before applying its saved layout metadata. The native host lends the rich
+copy services or the piece table and style slots. Native rich-text
+clipboard materialization also uses the same detached storage binding.
+
+The C fixtures checked both bindings, the Paste update flags, and the
+one-byte and two-byte detached text restore. The undo fixture verified
+that cache invalidation follows storage publication, cached format ranges
+clear, and restore failure releases the unpublished caption. Six SDL
+Studio workflows reproduced their state captures and saved `.3MM` files
+byte for byte, including styled cross-scene Paste and first-frame Cut
+with undo, redo, and reopen.
+
+The SDL clipboard check, 25 focused x64 checks, both sets of 14 x86
+checks, and 30 C89 syntax checks passed. The affected C sources and
+fixtures compiled in strict C89 mode for Windows x86, Windows x64, and
+Linux x64. Marcus rebuilt and relaunched. Local evidence is in
+`tmp/c89-caption-restore`.
+
+The x64 movie save/load check passed. Its movie-content and caption traces
+and the five native scene traces matched the previous build byte for byte.
+Six VMM samples reproduced their authored scene ranges and first-frame
+images.
+
+Suite `20261208T051828Z-80da7279` completed all 48 runs. Compared with
+`20261208T050609Z-bc4b8014`, SDL Studio and Marcus reproduced all 251 seek
+images per host. Marcus reproduced eight frame and presentation sequences
+and both audible PCM captures after trimming edge silence. All 144 retail
+verdicts matched, retaining 45 different and 40 inconclusive component
+comparisons.
+
+Both hosts reproduced their previous builds' seek images for all 39
+authored frames in the three saved movies. Both matched retail on the 12
+oversized-caption frames and retained 13 image differences in the
+cross-scene movie. In the first-frame Cut movie, SDL Studio retained nine
+frame differences from retail and Marcus retained four. The focused
+suites were `20261208T052430Z-d3e4c9a9` and `20261208T052528Z-7760fdeb`.

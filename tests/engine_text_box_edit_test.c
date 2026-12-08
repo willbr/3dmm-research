@@ -378,12 +378,80 @@ typedef struct RevisionTestHost
     MMI32 source_encoding, restored_encoding;
 } RevisionTestHost;
 
+enum { BOX_TEST_SNAPSHOT_RESTORE = -11 };
+typedef struct RevisionRestoreTarget
+{
+    MMPieceTable pieces;
+    unsigned unit;
+    int invalidations;
+} RevisionRestoreTarget;
+
+static MMI32 revision_characters(void *context)
+{
+    RevisionRestoreTarget *target = context;
+    return (MMI32)(target->pieces.length / target->unit);
+}
+
+static int revision_invalidate(void *context, MMI32 at, MMI32 inserted, MMI32 deleted)
+{
+    RevisionRestoreTarget *target = context;
+    ++target->invalidations;
+    return at == 0 && inserted == revision_characters(target) && deleted == 1 ? 1 : -74;
+}
+
+static int with_revision_restore(void *context, void *text, const MMTextCopySnapshot *snapshot,
+                                 MMTextCopySnapshotRestore restore)
+{
+    RevisionTestHost *host = context;
+    TestBox *box = text;
+    const MMPieceFiles files = {NULL, box_piece_reference, box_piece_reference, NULL, NULL, NULL, NULL};
+    const unsigned char narrow_return = '\r';
+    const unsigned short wide_return = '\r';
+    unsigned char restored[6];
+    RevisionRestoreTarget target;
+    MMTextFormatRanges format = {0};
+    MMTextCopyRestoreServices services;
+    MMTextCollection *properties = NULL, *arguments = NULL;
+    int result = box_step(&host->base, BOX_TEST_SNAPSHOT_RESTORE);
+    if (result <= 0)
+        return result;
+    if (restore != mm_text_copy_snapshot_restore || !box->suspended)
+        return -74;
+    target.unit = snapshot->unit;
+    target.invalidations = 0;
+    services.context = &target;
+    services.characters = revision_characters;
+    services.invalidate = revision_invalidate;
+    services.format = &format;
+    format.character_end = 1;
+    if (mm_piece_table_init(&target.pieces, NULL, &files, 0) != MM_DATA_OK)
+        return 0;
+    result = mm_piece_table_replace(&target.pieces, 0, 0,
+                                    target.unit == 1 ? (const void *)&narrow_return : (const void *)&wide_return,
+                                    target.unit) == MM_DATA_OK;
+    if (result)
+        result = restore(snapshot, &target.pieces, &properties, &arguments, NULL, &services);
+    if (result > 0)
+    {
+        box->count = revision_characters(&target);
+        if (target.invalidations != 1 || format.character_end || !properties || !arguments ||
+            target.pieces.length > sizeof(restored) ||
+            mm_piece_table_read(&target.pieces, 0, restored, target.pieces.length) != MM_DATA_OK ||
+            memcmp(restored, snapshot->bytes.buffers[0].data, target.pieces.length))
+            result = -74;
+    }
+    mm_text_collection_dispose(arguments);
+    mm_text_collection_dispose(properties);
+    mm_piece_table_dispose(&target.pieces);
+    return result;
+}
+
 static int revision_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditRequest *request)
 {
     RevisionTestHost *host = context;
     TestBox *box;
     int result;
-    if (op != MM_BOX_GET_REVISION_METADATA && op != MM_BOX_SET_REVISION_METADATA && op != MM_BOX_RESTORE_REVISION)
+    if (op != MM_BOX_GET_REVISION_METADATA && op != MM_BOX_SET_REVISION_METADATA)
         return box_call(&host->base, op, request);
     result = box_step(&host->base, op);
     if (result <= 0)
@@ -403,9 +471,7 @@ static int revision_call(void *context, MMTextBoxEditOperation op, MMTextBoxEdit
         host->restored_encoding = request->second;
         return mm_movie_title_init(&host->restored_font, request->flags) &&
                mm_movie_title_set(&host->restored_font, request->font_name, request->word);
-    default:
-        box->count = request->stored->characters;
-        return 1;
+    default: return -74;
     }
 }
 
@@ -432,6 +498,7 @@ static int revision_metadata(void)
         services = box_setup(&host.base);
         services.context = &host;
         services.call = revision_call;
+        services.with_snapshot_restore = with_revision_restore;
         source = &host.base.objects[0];
         source->width = 123;
         source->count = 3;
@@ -478,10 +545,18 @@ static int revision_metadata(void)
               rebuilt->font == 3 && rebuilt->height == 19 && rebuilt->background == source->background);
         CHECK(host.restored_encoding == host.source_encoding && host.restored_font.count == 3 &&
               !memcmp(mm_movie_title_text(&host.restored_font), name, 3 * unit));
-        CHECK(host.base.events[2].op == MM_BOX_RESTORE_REVISION &&
+        CHECK(host.base.events[2].op == BOX_TEST_SNAPSHOT_RESTORE &&
               host.base.events[3].op == MM_BOX_SET_REVISION_METADATA && host.base.events[4].op == MM_BOX_SET_DEFAULTS);
 
         host.base.calls = 0;
+        host.base.failAt = 3;
+        output = rebuilt;
+        CHECK(mm_text_box_revision_rebuild(&revision, &output, &services) == -73 && !output && !rebuilt->refs);
+        CHECK(host.base.calls == 4 && host.base.events[3].op == MM_BOX_RELEASE);
+
+        host.base.calls = host.base.failAt = 0;
+        rebuilt->refs = 1;
+        rebuilt->suspended = 0;
         host.base.falseOp = MM_BOX_SET_REVISION_METADATA;
         CHECK(!mm_text_box_revision_rebuild(&revision, &output, &services) && !output && !rebuilt->refs);
         CHECK(host.base.calls == 5 && host.base.events[4].op == MM_BOX_RELEASE);
@@ -887,7 +962,7 @@ int main(void)
     }
     for (i = 0; i < 2; ++i)
     {
-        p = box_setup(&h); h.falseOp = i ? MM_BOX_ADD : MM_BOX_RESTORE_TEXT;
+        p = box_setup(&h); h.falseOp = i ? MM_BOX_ADD : BOX_TEST_SNAPSHOT_COPY;
         CHECK(!invoke(14, &h, &p));
         CHECK(h.events[h.calls - 2].op == MM_BOX_CLEAR_UNDO);
         CHECK(!h.objects[1].refs);
@@ -902,9 +977,11 @@ int main(void)
     h.objects[3].clipboard.bounds.right = 2147483647L;
     CHECK(invoke(14, &h, &p) == 1 && !h.objects[1].state.right);
     p = box_setup(&h);
+    p.update = 23;
     h.objects[3].clipboard.bounds.left = 2147483647L;
     h.objects[3].clipboard.bounds.right = (-2147483647L - 1);
     CHECK(invoke(14, &h, &p) == 1 && h.objects[1].state.left == 177 && h.objects[1].state.right == 178);
+    CHECK(h.snapshotFlags == 23);
     CHECK(!clipboard_view());
     CHECK(!revision_metadata());
     CHECK(!tool_view());

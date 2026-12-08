@@ -1681,11 +1681,11 @@ bool RichTextDocument::FReplaceTxrd(PRichTextDocument ptxrd, long cpSrc, long cc
     return result > 0;
 }
 
-bool RichTextDocument::_FReplaceCopySnapshot(const MMTextCopySnapshot &snapshot)
+bool RichTextDocument::_WithSnapshotCopy(const MMTextCopySnapshot &snapshot, MMU32 flags, MMTextCopySnapshotApply apply)
 {
     CopyHost host(this);
     const auto services = host.Copy();
-    const int result = mm_text_copy_snapshot_apply(&snapshot, fdocUpdate, &services);
+    const int result = apply(&snapshot, flags, &services);
     host.Rethrow();
     return result > 0;
 }
@@ -1705,14 +1705,13 @@ bool RichTextDocument::FReplaceSpan(const MMTextCopySnapshot &snapshot, long at,
     return result > 0;
 }
 
-bool RichTextDocument::_FRestoreCopySnapshot(const MMTextCopySnapshot &snapshot)
+bool RichTextDocument::_WithSnapshotRestore(const MMTextCopySnapshot &snapshot, MMTextCopySnapshotRestore restore)
 {
     Assert(PddgGet(0) == nullptr, "Snapshot restore requires a detached document");
     TextDocumentBase::ReplaceHost host(this);
     const MMTextCopyRestoreServices services{&host, host.Characters, host.Invalidate, &_formatRanges};
     const auto config = RichTextStoreHost::LiveCollectionConfig();
-    const int result = mm_text_copy_snapshot_restore(&snapshot, _pbsf->CorePieces(), &_properties, &_arguments,
-                                                     &config, &services);
+    const int result = restore(&snapshot, _pbsf->CorePieces(), &_properties, &_arguments, &config, &services);
     host.Rethrow();
     return result > 0;
 }
@@ -1758,7 +1757,7 @@ struct TextClipboard::DocumentHost : ClipboardViewHost
                 [](void *p, void *document, const MMTextCopySnapshot *snapshot) {
                     return Get(p).Guard([&] {
                         auto rich = static_cast<PRichTextDocument>(static_cast<PTextDocumentBase>(document));
-                        return rich->_FRestoreCopySnapshot(*snapshot);
+                        return rich->_WithSnapshotRestore(*snapshot, mm_text_copy_snapshot_restore);
                     });
                 },
                 [](void *p, void *document, void *text, MMI32 count) {

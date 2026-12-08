@@ -446,8 +446,10 @@ static int restore_caption(void *text, const MMTextBoxClipboard *clipboard, cons
     MMTextBoxEditRequest q;
     int result;
     q.object = text; TRY(CALL(MM_BOX_SUSPEND_UNDO));
-    q.stored = &clipboard->text;
-    result = CALL(revision ? MM_BOX_RESTORE_REVISION : MM_BOX_RESTORE_TEXT);
+    if (revision)
+        result = p->with_snapshot_restore(p->context, text, &clipboard->text, mm_text_copy_snapshot_restore);
+    else
+        result = p->with_snapshot_copy(p->context, text, &clipboard->text, p->update, mm_text_copy_snapshot_apply);
     if (result <= 0)
         return result;
     if (revision)
