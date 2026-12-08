@@ -38257,3 +38257,45 @@ images per host, eight Marcus frame and presentation sequences, and all 144
 retail verdicts. Both audible Marcus PCM captures matched after trimming
 edge silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 caption scroll queries and steps in the movie clock (8 December 2026)
+
+Studio's render evaluator calls the C89 caption runtime on the open scene.
+A query stops at the first eligible caption. Stepping visits the captions
+in scene order and publishes the scrolling flag after each completed step.
+The independent C fixtures cover story captions, off-frame credits, query
+and step order, the batch render boundary, and failures after a completed
+step.
+
+The Studio movie-only workflow reproduced caption pause and resume,
+completion, Escape, and editor restoration. The paused and restored states
+matched the previous build and both fixture movies were byte-identical.
+Unpaced playback of the scrolling fixture reproduced 66 frames, 1,446
+scroll updates, and two skips of each authored pause type.
+
+Retail and SDL Studio each reproduced all 60 authored frames in the
+first pass and replay. The credits held for approximately 11.3 seconds
+in each scene on both passes. All six retail comparison verdicts matched
+the previous build, including the existing timing differences and
+inconclusive continuous image comparison (suites `20261208T015928Z-493bdd1d`
+and `20261208T020836Z-52c7f1af`).
+
+The scene-owner, scene-runtime, scene-events, scene-content, scene-edit,
+actor route, and actor subroute traces matched byte for byte. The three
+Studio authoring movies also stayed byte-identical, and the six VMM
+fixtures reproduced their scene ranges and first-frame images.
+
+All 20 focused x64 runtime checks, eight x86 runtime checks, eight standalone
+x86 engine checks, and 31 C89 syntax checks passed. Both changed C sources
+and test fixtures compiled in strict C89 mode for Windows x86, Windows
+x64, and Linux x64. Marcus rebuilt and relaunched. Local evidence is in
+`tmp/c89-caption-scroll-clock`.
+
+The isolated x64 movie save/load test passed after the captures completed.
+
+Suite `20261208T020836Z-df85f01a` completed all 48 runs. Compared with
+`20261208T015702Z-608c2d86`, both rebuilt hosts reproduced all 251 seek
+images per host, eight Marcus frame and presentation sequences, and all 144
+retail verdicts. Both audible Marcus PCM captures matched after trimming
+edge silence. The suite retained 45 different and 40 inconclusive component
+comparisons.

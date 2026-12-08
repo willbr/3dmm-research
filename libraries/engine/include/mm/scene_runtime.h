@@ -59,6 +59,8 @@ extern "C"
         void *context;
         int (*needs_scroll)(void *, void *caption);
         int (*scroll)(void *, void *caption);
+        /* Optional guarded scope for the live C89 caption and its services. */
+        int (*with_caption)(void *, void *caption, MMTextBoxRuntimeApply, void *);
     } MMSceneCaptionScrollServices;
     /* Query stops on the first eligible caption. A stepping pass visits all
      * captions in scene order and sets *scrolling after the first step.

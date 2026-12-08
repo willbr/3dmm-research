@@ -102,6 +102,7 @@ extern "C"
         MM_MOVIE_RENDER_WORLD,
         MM_MOVIE_RENDER_BATCH_FAILURE
     } MMMovieRenderEffect;
+    struct MMSceneCaptionScrollServices;
     typedef struct MMMovieRenderServices
     {
         void *context;
@@ -116,6 +117,8 @@ extern "C"
         int (*replay_scene)(void *, void *scene);
         int (*advance_frame)(void *, void *scene, MMI32 frame);
         int (*effect)(void *, MMMovieRenderEffect, MMI32 value);
+        /* Optional caption runtime for queries and steps on the open scene. */
+        const struct MMSceneCaptionScrollServices *caption_scroll;
     } MMMovieRenderServices;
     /* Drive one render alarm after the host checks whether it is deferred.
      * Scene and playback state are live across synchronous callbacks.

@@ -344,6 +344,13 @@ int mm_movie_runtime_display_frame(MMMovieRuntime *runtime, const MMPlaybackStat
 
 #undef FRAME_DISPLAY_TRY
 
+static int scroll_captions(int *scrolling, const MMMovieRenderServices *s)
+{
+    if (s->caption_scroll)
+        return mm_scene_playback_scroll(s->scene_owner(s->scenes->open), scrolling, s->caption_scroll);
+    return s->scroll(s->context, scrolling);
+}
+
 int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, MMPlaybackU32 started,
                             const MMMovieRenderServices *s)
 {
@@ -372,7 +379,7 @@ int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, 
             status = s->effect(c, MM_MOVIE_RENDER_VOLUME, command.value);
             break;
         case MM_PLAYBACK_SCROLL_TEXT:
-            status = s->scroll(c, &playback->scrolling);
+            status = scroll_captions(&playback->scrolling, s);
             reply.value = status > 0;
             if (status >= 0 && playback->unpaced)
                 status = s->effect(c, MM_MOVIE_RENDER_BATCH_SCROLL, 0);
@@ -385,7 +392,7 @@ int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, 
             status = s->effect(c, MM_MOVIE_RENDER_DISPLAY, 0);
             break;
         case MM_PLAYBACK_QUERY_SCROLLING:
-            status = s->scroll(c, NULL);
+            status = scroll_captions(NULL, s);
             reply.value = status > 0;
             break;
         case MM_PLAYBACK_SET_CLICK_PAUSE:

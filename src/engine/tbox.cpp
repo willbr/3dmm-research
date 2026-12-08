@@ -1884,25 +1884,6 @@ bool TextBox::FNeedToScroll(void)
 
 /****************************************************
  *
- * Scrolls up by one line.
- *
- * Parameters:
- *	None.
- *
- * Returns:
- *  None.
- *
- ****************************************************/
-void TextBox::Scroll(void)
-{
-    AssertThis(0);
-    TextBoxRuntimeHost host = {this};
-    auto services = host.Services();
-    host.Check(mm_text_box_scroll(&services));
-}
-
-/****************************************************
- *
  * Tells if any text is selected or not.
  *
  * Parameters:

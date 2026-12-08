@@ -1738,6 +1738,35 @@ static int render_scroll(void *context, int *scrolling)
     return 0;
 }
 
+static int render_caption_call(void *context, MMTextBoxOperation operation, MMTextBoxRequest *request)
+{
+    RenderRuntimeFixture *f = context;
+    if (operation == MM_TBOX_VIEW)
+        request->object = f;
+    else
+    {
+        CHECK(operation == MM_TBOX_NEEDS_SCROLL && request->object == f);
+        output_record(&f->output, f->scenario == R_SCROLL ? 'q' : 'Q');
+        request->value = 0;
+    }
+    return 1;
+}
+
+static int render_caption(void *context, void *caption, MMTextBoxRuntimeApply apply, void *operation_context)
+{
+    RenderRuntimeFixture *f = context;
+    MMTextBoxState state = {0};
+    MMTextBoxRuntime box = {0};
+    MMTextBoxRuntimeServices runtime;
+    CHECK(caption == f && (operation_context != NULL) == (f->scenario == R_SCROLL));
+    if (operation_context)
+        CHECK(operation_context == &f->playback.scrolling && !f->playback.scrolling);
+    runtime.context = f;
+    runtime.call = render_caption_call;
+    state.first = state.current = f->outgoing.data.currentFrame;
+    return apply(operation_context, &state, &box, &runtime);
+}
+
 static int render_switch(void *context, MMI32 index)
 {
     RenderRuntimeFixture *f = context;
@@ -1786,7 +1815,7 @@ static int render_effect(void *context, MMMovieRenderEffect effect, MMI32 value)
     return effect == MM_MOVIE_RENDER_BATCH_FRAME && f->scenario == R_ABORT ? -11 : 1;
 }
 
-static void check_render_runtime(void)
+static void check_render_runtime(int use_caption_scope)
 {
     static const char *const expected[] = {"FPDQTfAW", "FPDQTsSRW", "FPDQT", "FPDQTfA!",
                                            "FPDQTsS!", "FPDQTsSR!", "FPDQTf", "FqBTfAW"};
@@ -1796,7 +1825,10 @@ static void check_render_runtime(void)
         RenderRuntimeFixture f = {0};
         MMAlarmPlaybackServices alarm = {0};
         MMMovieRenderServices services = {NULL, NULL, NULL, NULL, render_scene_owner, NULL, render_scroll,
-                                          render_prepare, render_switch, render_replay, render_advance, render_effect};
+                                          render_prepare, render_switch, render_replay, render_advance, render_effect,
+                                          NULL};
+        MMSceneCaptionScrollServices captions = {NULL, NULL, NULL, render_caption};
+        void *caption = &f;
         int switches = i == R_SWITCH || i == R_SWITCH_FAIL || i == R_REPLAY_FAIL;
         f.scenario = i;
         services.context = alarm.context = &f;
@@ -1810,6 +1842,15 @@ static void check_render_runtime(void)
         f.outgoing.data.currentFrame = -3;
         f.outgoing.data.lastFrame = switches || i == R_LAST ? -3 : 10;
         f.outgoing.data.transition = 9;
+        if (use_caption_scope)
+        {
+            MMSceneMemberList *roster = &f.outgoing.members[MM_SCENE_TEXTS];
+            roster->count = 1;
+            roster->storage.buffers[0].data = (unsigned char *)&caption;
+            captions.context = &f;
+            services.caption_scroll = &captions;
+            services.scroll = NULL;
+        }
         mm_playback_state_init(&f.playback);
         f.playback.playing = f.playback.unpaced = 1;
         f.playback.scrolling = i == R_SCROLL;
@@ -1913,7 +1954,8 @@ int main(void)
     check_startup_failure();
     check_play_runtime();
     check_display_frame();
-    check_render_runtime();
+    check_render_runtime(0);
+    check_render_runtime(1);
     check_caption_render();
     check_caption_owner();
     check_timing_input();

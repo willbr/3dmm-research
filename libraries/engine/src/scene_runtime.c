@@ -236,6 +236,16 @@ int mm_scene_prepare_playback_frame(const MMSceneRuntimeServices *s)
     return result;
 }
 
+static int scroll_caption(void *stepping, MMTextBoxState *state, MMTextBoxRuntime *box,
+                          const MMTextBoxRuntimeServices *runtime)
+{
+    int status = mm_text_box_needs_scroll(state, runtime);
+    (void)box;
+    if (status <= 0 || !stepping)
+        return status;
+    return mm_text_box_scroll(runtime);
+}
+
 int mm_scene_playback_scroll(const MMSceneOwner *owner, int *scrolling, const MMSceneCaptionScrollServices *s)
 {
     MMI32 i;
@@ -243,16 +253,24 @@ int mm_scene_playback_scroll(const MMSceneOwner *owner, int *scrolling, const MM
     int status, stepped = 0;
     for (i = 0; (caption = mm_scene_member_at(owner, MM_SCENE_TEXTS, i)) != NULL; ++i)
     {
-        status = s->needs_scroll(s->context, caption);
+        if (s->with_caption)
+            status = s->with_caption(s->context, caption, scroll_caption, scrolling);
+        else
+        {
+            status = s->needs_scroll(s->context, caption);
+            if (status > 0 && scrolling)
+            {
+                int step = s->scroll(s->context, caption);
+                if (step < 0)
+                    return step;
+            }
+        }
         if (status < 0)
             return status;
         if (!status)
             continue;
         if (!scrolling)
             return 1;
-        status = s->scroll(s->context, caption);
-        if (status < 0)
-            return status;
         *scrolling = stepped = 1;
     }
     return stepped;

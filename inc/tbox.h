@@ -195,6 +195,7 @@ class TextBox : public TextBox_PAR
 {
     friend struct TextBoxEditHost;
     friend class Scene;
+    friend class Movie;
     RTCLASS_DEC
     ASSERT
     MARKMEM
@@ -249,7 +250,6 @@ class TextBox : public TextBox_PAR
     void SetTypeCore(bool fStory);
     bool FSetType(bool fStory);
     bool FNeedToScroll(void);
-    void Scroll(void);
     PScene Pscen(void)
     {
         return static_cast<PScene>(_runtime.scene);

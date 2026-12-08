@@ -4197,8 +4197,10 @@ Playback startup now uses the scoped C89 caption runtime to reset visible
 story captions and credits that start at the current frame. Playback stop
 restores the editor's caption inset through the C89 view runtime while
 preserving the relative position.
-Next, bind the movie clock's caption scroll queries and steps directly to
-the C89 caption runtime.
+The movie clock now uses the live C89 caption runtime for scroll queries
+and steps. Queries stop at the first eligible caption. Stepping visits all
+eligible captions in scene order and publishes each completed step.
+Next, bind scene caption selection and deselection to the same runtime.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

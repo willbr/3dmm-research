@@ -461,6 +461,8 @@ static void prepares_playback_frame(void)
 typedef struct CaptionScrollProbe
 {
     int scrolling, remaining[2], queries[2], steps[2], scrolling_at_step[2], step_error[2];
+    MMTextBoxState captions[2];
+    MMTextBoxRuntime boxes[2];
 } CaptionScrollProbe;
 
 static int caption_needs_scroll(void *context, void *caption)
@@ -485,18 +487,74 @@ static int caption_scroll(void *context, void *caption)
     return 1;
 }
 
-static void scans_and_steps_captions(void)
+typedef struct CaptionScrollHost
+{
+    CaptionScrollProbe *probe;
+    void *caption;
+} CaptionScrollHost;
+
+static int caption_call(void *context, MMTextBoxOperation operation, MMTextBoxRequest *request)
+{
+    CaptionScrollHost *host = context;
+    if (operation == MM_TBOX_VIEW)
+    {
+        request->object = host->caption;
+        return 1;
+    }
+    CHECK(request->object == host->caption);
+    if (operation == MM_TBOX_NEEDS_SCROLL)
+    {
+        int status = caption_needs_scroll(host->probe, host->caption);
+        if (status < 0)
+            return status;
+        request->value = status;
+        return 1;
+    }
+    CHECK(operation == MM_TBOX_SCROLL);
+    return caption_scroll(host->probe, host->caption);
+}
+
+static int with_caption(void *context, void *caption, MMTextBoxRuntimeApply apply, void *operation_context)
+{
+    CaptionScrollProbe *probe = context;
+    CaptionScrollHost host;
+    MMTextBoxRuntimeServices runtime;
+    int index = ((Object *)caption)->id - 3;
+    CHECK(index >= 0 && index < 2);
+    host.probe = probe;
+    host.caption = caption;
+    runtime.context = &host;
+    runtime.call = caption_call;
+    return apply(operation_context, &probe->captions[index], &probe->boxes[index], &runtime);
+}
+
+static void scans_and_steps_captions(int use_runtime)
 {
     Fixture f = {0};
     CaptionScrollProbe probe = {0};
-    MMSceneCaptionScrollServices services = {NULL, caption_needs_scroll, caption_scroll};
+    MMSceneCaptionScrollServices services = {NULL, caption_needs_scroll, caption_scroll, NULL};
     services.context = &probe;
+    if (use_runtime)
+    {
+        services.with_caption = with_caption;
+        services.needs_scroll = services.scroll = NULL;
+    }
     init(&f);
     add_members(&f, MM_SCENE_ACTORS, 1);
     CHECK(!mm_scene_playback_scroll(&f.owner, NULL, &services));
     add_members(&f, MM_SCENE_TEXTS, 2);
     probe.remaining[0] = 1;
     probe.remaining[1] = 2;
+    if (use_runtime)
+    {
+        probe.captions[0].story = 1;
+        probe.captions[1].first = 3;
+        probe.captions[1].current = 4;
+        CHECK(!mm_scene_playback_scroll(&f.owner, &probe.scrolling, &services));
+        CHECK(!probe.queries[0] && !probe.queries[1] && !probe.scrolling);
+        probe.captions[0].story = 0;
+        probe.captions[1].current = 3;
+    }
 
     CHECK(mm_scene_playback_scroll(&f.owner, NULL, &services) == 1);
     CHECK(probe.queries[0] == 1 && probe.queries[1] == 0);
@@ -562,7 +620,8 @@ int main(void)
 {
     seeks();
     prepares_playback_frame();
-    scans_and_steps_captions();
+    scans_and_steps_captions(0);
+    scans_and_steps_captions(1);
     replays_playback_scene();
     ranges();
     prerenders();
