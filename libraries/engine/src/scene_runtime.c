@@ -7,8 +7,12 @@ int mm_scene_force(MMI32 frame, int text, int *sound, const MMSceneRuntimeServic
     int list = text ? MM_SCENE_TEXTS : MM_SCENE_ACTORS;
     MMI32 i;
     for (i = 0; i < mm_scene_member_count(owner, list); ++i)
-        if (!s->seek(s->context, text, mm_scene_member_at(owner, list, i), frame, sound))
+    {
+        void *object = mm_scene_member_at(owner, list, i);
+        if (!(text && s->events.with_caption ? mm_scene_caption_seek(object, frame, &s->events)
+                                             : s->seek(s->context, text, object, frame, sound)))
             return 0;
+    }
     return 1;
 }
 void mm_scene_move_opening_cameras(MMI32 first, MMI32 target, const MMMovieEventView *view,
@@ -49,13 +53,18 @@ void mm_scene_extend_range(const MMSceneRuntimeServices *s)
     int list;
     for (list = MM_SCENE_ACTORS; list <= MM_SCENE_TEXTS; ++list)
         for (i = 0; i < mm_scene_member_count(owner, list); ++i)
-            if (s->lifetime(s->context, list == MM_SCENE_TEXTS, mm_scene_member_at(owner, list, i), &first, &last))
+        {
+            void *object = mm_scene_member_at(owner, list, i);
+            int text = list == MM_SCENE_TEXTS;
+            if (text && s->events.with_caption ? mm_scene_caption_lifetime(object, &first, &last, &s->events)
+                                               : s->lifetime(s->context, text, object, &first, &last))
             {
                 if (first < d->firstFrame)
                     mm_scene_move_first(owner, first);
                 if (last > d->lastFrame)
                     d->lastFrame = last;
             }
+        }
 }
 int mm_scene_range_contains(MMI32 authored_first, MMI32 authored_last, long first, long last)
 {

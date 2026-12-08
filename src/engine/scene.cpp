@@ -468,19 +468,16 @@ MMSceneRuntimeServices Scene::_RuntimeServices()
     MMSceneRuntimeServices s = {};
     s.context = this;
     s.events = _EventServices();
-    s.seek = [](void *, int text, void *object, MMI32 frame, int *sound) -> int {
-        if (text)
-            return static_cast<PTBOX>(object)->FGotoFrame(frame);
+    s.seek = [](void *, int, void *object, MMI32 frame, int *sound) -> int {
         bool value = sound ? *sound != 0 : false;
         bool result = static_cast<PActor>(object)->FGotoFrame(frame, sound ? &value : nullptr);
         if (sound)
             *sound = value;
         return result;
     };
-    s.lifetime = [](void *, int text, void *object, MMI32 *first, MMI32 *last) -> int {
+    s.lifetime = [](void *, int, void *object, MMI32 *first, MMI32 *last) -> int {
         long begin, end;
-        bool result = text ? static_cast<PTBOX>(object)->FGetLifetime(&begin, &end)
-                           : static_cast<PActor>(object)->FGetLifetime(&begin, &end);
+        bool result = static_cast<PActor>(object)->FGetLifetime(&begin, &end);
         if (result)
         {
             *first = begin;
@@ -697,9 +694,8 @@ MMSceneEventServices Scene::_EventServices()
     s.transition = [](void *p) -> int { return static_cast<PScene>(p)->Pmvie()->Trans(); };
     s.set_transition = [](void *p, int value) { static_cast<PScene>(p)->Pmvie()->SetTrans(static_cast<TRANS>(value)); };
     s.bind_actor = [](void *p, void *actor) { static_cast<PActor>(actor)->SetPscen(static_cast<PScene>(p)); };
-    s.seek = [](void *, int text, void *object, MMI32 frame) -> int {
-        if (text)
-            return static_cast<PTBOX>(object)->FGotoFrame(frame);
+    s.with_caption = TextBox::_WithRuntime;
+    s.seek = [](void *, int, void *object, MMI32 frame) -> int {
         auto actor = static_cast<PActor>(object);
         return actor->Pbody() && actor->FGotoFrame(frame);
     };
@@ -1448,17 +1444,7 @@ MMSceneContentServices Scene::_ContentServices()
     s.invalidate = [](void *p) { static_cast<PScene>(p)->InvalFrmRange(); };
     s.indicator = [](void *p) { static_cast<PScene>(p)->UpdateSndFrame(); };
     s.update_roll = [](void *p) { static_cast<PScene>(p)->Pmvie()->Pmcc()->UpdateRollCall(); };
-    s.bind_text = [](void *p, void *text) { static_cast<PTBOX>(text)->SetScen(static_cast<PScene>(p)); };
-    s.text_lifetime = [](void *, void *text, MMI32 *first, MMI32 *last) -> int {
-        long a, b;
-        bool ok = static_cast<PTBOX>(text)->FGetLifetime(&a, &b);
-        if (ok)
-        {
-            *first = a;
-            *last = b;
-        }
-        return ok;
-    };
+    s.caption_scene = this;
     s.caption_data = [](void *, void *text) { return &static_cast<PTBOX>(text)->_data; };
     s.capture_caption = [](void *, void *text, MMTextBoxRevision *revision) -> int {
         return static_cast<PTBOX>(text)->FCaptureRevision(revision);
@@ -2371,7 +2357,6 @@ MMSceneChopServices Scene::_ChopServices()
         AssertPo(actor, 0);
         return actor->_SubrouteEditServices();
     };
-    s.with_caption = TextBox::_WithRuntime;
     s.dirty = [](void *p) { static_cast<Scene *>(p)->Pmvie()->SetDirty(); };
     s.discard_background_frame = [](void *p) { TrashVar(&static_cast<Scene *>(p)->_owner.runtime.background_frame); };
     s.bad_lifetime = [](void *) { Bug("Bad caption lifetime while chopping Scene"); };

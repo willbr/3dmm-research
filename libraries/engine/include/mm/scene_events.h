@@ -4,6 +4,7 @@
 #define MM_ENGINE_SCENE_EVENTS_H
 #include "scene_owner.h"
 #include "tag.h"
+#include "text_box_runtime.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -39,6 +40,9 @@ extern "C"
         void (*pause_type)(void *, int reason);
         struct MMPlaybackState *playback;
         void (*diagnostic)(void *, int issue);
+        /* Synchronously borrow caption state and its runtime services. When
+         * provided, caption seeks use this scope instead of the host seek. */
+        MMTextBoxRuntimeScope with_caption;
     } MMSceneEventServices;
     /* Valid native-order event payloads and initialized state/services required.
      * Synchronous callbacks must not reenter dispatch or mutate the event groups.
@@ -60,6 +64,9 @@ extern "C"
     int mm_scene_play_frame_event(MMI32 index, MMU32 disabled, const MMSceneEventServices *);
     int mm_scene_unplay_event(int kind, const MMSceneEventServices *);
     int mm_scene_start_events(int actors_only, const MMSceneEventServices *);
+    int mm_scene_caption_seek(void *caption, MMI32 frame, const MMSceneEventServices *);
+    /* Requires a caption runtime scope. Publish both frames only on success. */
+    int mm_scene_caption_lifetime(void *caption, MMI32 *first, MMI32 *last, const MMSceneEventServices *);
     /* First background start event wins. The result borrows its cache; no retain,
      * fetch, playback or selection effects. Absence or a truncated tag leaves
      * output unchanged. Traversal cannot be reentered/mutated. */

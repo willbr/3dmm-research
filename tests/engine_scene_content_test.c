@@ -22,6 +22,8 @@ typedef struct Obj
     Test *test;
     int refs, id, text, ready, bound, roll, hidden, selected;
     MMTextBoxState caption;
+    MMTextBoxRuntime caption_runtime;
+    int caption_view;
     StageOwnerFixture stage;
 } Obj;
 typedef struct Undo
@@ -42,6 +44,7 @@ struct Test
         seek_text_fail, insert_fail, roll_fail, roll_calls;
     int paste_diagnostics, new_fail, commit_fail, clears, not_undoable, dup_fail, dups, switched, switch_fail,
         seek_calls, seek_fail, flushes, capture_fail, rebuild_fail, issues[7];
+    int caption_frame_reads, caption_attach_fail;
     int log[512], used;
 };
 static void note(Test *t, int n)
@@ -297,6 +300,53 @@ static MMTextBoxState *caption_data(void *p, void *o)
 {
     (void)p;
     return &((Obj *)o)->caption;
+}
+static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *q)
+{
+    Obj *o = p;
+    Test *t = o->test;
+    switch (op)
+    {
+    case MM_TBOX_SCENE_FRAME:
+        CHECK(q->object == &t->owner);
+        if (++t->caption_frame_reads == t->caption_attach_fail)
+            return -2;
+        q->value = t->owner.data.currentFrame;
+        break;
+    case MM_TBOX_SCENE_LAST:
+        q->value = t->owner.data.lastFrame;
+        break;
+    case MM_TBOX_VIEW_COUNT:
+        q->value = o->caption_view;
+        break;
+    case MM_TBOX_CREATE_VIEW:
+        o->caption_view = !t->seek_text_fail;
+        q->object = o->caption_view ? o : NULL;
+        break;
+    case MM_TBOX_VIEW:
+        CHECK(o->caption_view);
+        q->object = o;
+        break;
+    case MM_TBOX_RELEASE_VIEW:
+        CHECK(q->object == o);
+        o->caption_view = 0;
+        break;
+    case MM_TBOX_PLAYING:
+        q->value = 0;
+        break;
+    default:
+        CHECK(0);
+    }
+    return 1;
+}
+
+static int with_caption(void *p, MMTextBoxRuntimeApply operation, void *context)
+{
+    Obj *o = p;
+    MMTextBoxRuntimeServices runtime;
+    runtime.context = o;
+    runtime.call = caption_call;
+    return operation(context, &o->caption, &o->caption_runtime, &runtime);
 }
 static int capture_caption(void *p, void *o, MMTextBoxRevision *revision)
 {
@@ -1030,6 +1080,52 @@ static void test_text_undo(void)
     CHECK(!mm_scene_text_undo(&t.active->text, 0, &t.us) && !t.active && t.live == 1 && mm_scene_text_at(0, &t.s) == a);
     clean(&t);
 }
+static void test_caption_runtime(void)
+{
+    Test t;
+    Obj *caption, *restored;
+    MMSceneRuntimeServices runtime = {0};
+    init(&t);
+    t.s.events.with_caption = with_caption;
+    t.s.events.seek = NULL;
+    t.s.bind_text = NULL;
+    t.s.text_lifetime = NULL;
+    t.s.caption_scene = &t.owner;
+    t.owner.data.currentFrame = t.us.frame = 4;
+    caption = new_obj(&t, 1);
+    caption->id = 33;
+    caption->caption.first = 2;
+    t.caption_attach_fail = 2;
+    CHECK(!mm_scene_text_add(caption, &t.s));
+    CHECK(caption->caption.current == 4 && caption->caption.first == 2 && !caption->caption_runtime.scene);
+    CHECK(caption->refs == 1 && !t.starts->rows.count && !mm_scene_text_at(0, &t.s));
+
+    t.seek_text_fail = 1;
+    CHECK(!mm_scene_text_add(caption, &t.s));
+    CHECK(caption->caption_runtime.scene == &t.owner && caption->refs == 1 && !t.starts->rows.count);
+    CHECK(!mm_scene_text_at(0, &t.s));
+    t.seek_text_fail = 0;
+    CHECK(mm_scene_text_add(caption, &t.s));
+    CHECK(caption->caption.first == 4 && caption->caption_view && caption->refs == 2);
+    caption->caption.end = 8;
+
+    runtime.events = t.s.events;
+    CHECK(mm_scene_force(8, 1, NULL, &runtime) && !caption->caption_view);
+    CHECK(mm_scene_force(7, 1, NULL, &runtime) && caption->caption_view);
+    t.owner.data.lastFrame = 6;
+    mm_scene_extend_range(&runtime);
+    CHECK(t.owner.data.firstFrame == 1 && t.owner.data.lastFrame == 7);
+
+    CHECK(mm_scene_text_remove_undo(caption, &t.s) && !mm_scene_text_at(0, &t.s));
+    CHECK(caption->caption.current == 3 && !caption->caption_view && caption->refs == 1);
+    release(&t, caption);
+    CHECK(mm_scene_text_undo(&t.active->text, 0, &t.us));
+    restored = mm_scene_text_at(0, &t.s);
+    CHECK(restored && restored->caption_runtime.scene == &t.owner && restored->caption_view);
+    CHECK(restored->id == 33 && restored->caption.first == 4 && restored->caption.end == 8);
+    CHECK(mm_scene_text_undo(&t.active->text, 1, &t.us) && !mm_scene_text_at(0, &t.s));
+    clean(&t);
+}
 int main(void)
 {
     test_actor();
@@ -1039,6 +1135,7 @@ int main(void)
     test_public();
     test_actor_undo();
     test_text_undo();
+    test_caption_runtime();
     puts("C89 Scene actor/caption checks passed");
     return 0;
 }

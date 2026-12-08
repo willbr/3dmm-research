@@ -4185,8 +4185,12 @@ captions. Backward chop advances their first visible frame. Forward chop
 uses the shared seek and show operations to keep captions visible through
 the cut, then restores their playhead. Studio supplies document and view
 services.
-Next, use the same C89 runtime for caption attachment and removal seeks in
-scene membership edits and undo.
+Scene events and membership now share the scoped C89 caption runtime.
+Caption attachment publishes the live scene before event insertion, and
+membership undo restores the saved end frame before replaying the start event.
+Caption removal, frame seeks, and range queries use the same runtime in
+Studio.
+Next, move caption hiding at scene closure into the C89 text-box runtime.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -282,6 +282,21 @@ void *mm_scene_text_at(MMI32 i, const MMSceneContentServices *s)
 {
     return mm_scene_member_at(s->events.owner, MM_SCENE_TEXTS, i);
 }
+typedef struct CaptionAttachment
+{
+    void *scene;
+    const MMSceneTextUndo *restore;
+} CaptionAttachment;
+
+static int attach_caption(void *p, MMTextBoxState *state, MMTextBoxRuntime *box,
+                          const MMTextBoxRuntimeServices *runtime)
+{
+    const CaptionAttachment *attachment = p;
+    int result = mm_text_box_attach(state, box, attachment->scene, runtime);
+    if (result > 0 && attachment->restore)
+        state->end = attachment->restore->caption.end;
+    return result;
+}
 static int insert_caption(void *text, const MMSceneTextUndo *restore, const MMSceneContentServices *s)
 {
     MMSceneOwner *owner = s->events.owner;
@@ -290,9 +305,20 @@ static int insert_caption(void *text, const MMSceneTextUndo *restore, const MMSc
     MMI32 count = mm_scene_member_count(owner, MM_SCENE_TEXTS);
     if (restore && (MMU32)restore->index > (MMU32)count)
         return 0;
-    s->bind_text(s->context, text);
-    if (restore)
-        s->caption_data(s->context, text)->end = restore->caption.end;
+    if (s->events.with_caption)
+    {
+        CaptionAttachment attachment;
+        attachment.scene = s->caption_scene;
+        attachment.restore = restore;
+        if (s->events.with_caption(text, attach_caption, &attachment) <= 0)
+            return 0;
+    }
+    else
+    {
+        s->bind_text(s->context, text);
+        if (restore)
+            s->caption_data(s->context, text)->end = restore->caption.end;
+    }
     if (!insert_start(track, event, MM_SCENE_ADD_TEXT, text))
         return 0;
     s->retain(s->context, text);
@@ -336,9 +362,11 @@ int mm_scene_text_remove(void *text, const MMSceneContentServices *s)
         for (j = 0; j < mm_scene_member_count(owner, MM_SCENE_TEXTS); ++j)
             if (mm_scene_member_at(owner, MM_SCENE_TEXTS, j) == text)
             {
+                int has_lifetime;
                 mm_scene_member_remove(owner, MM_SCENE_TEXTS, j);
-                if (s->text_lifetime(s->context, text, &first, &last) &&
-                    !s->events.seek(s->events.context, 1, text, mm_signed_word((MMU32)first - 1U)))
+                has_lifetime = s->events.with_caption ? mm_scene_caption_lifetime(text, &first, &last, &s->events)
+                                                     : s->text_lifetime(s->context, text, &first, &last);
+                if (has_lifetime && !mm_scene_caption_seek(text, mm_signed_word((MMU32)first - 1U), &s->events))
                     s->diagnostic(s->context, MM_SCENE_CONTENT_TEXT_HIDE_FAILED);
                 release(text, s);
                 s->dirty(s->context);

@@ -63,6 +63,8 @@ extern "C"
         void (*release_undo)(void *, void *undo), (*clear_undo)(void *), (*not_undoable)(void *);
         void (*diagnostic)(void *, int issue);
         const struct MMMovieSaveServices *working_save;
+        /* Native scene handle supplied to the caption runtime on attachment. */
+        void *caption_scene;
     } MMSceneContentServices;
     /* Event and selection services refer to the same initialized scene owner.
      * Valid object inputs are required. Start groups own

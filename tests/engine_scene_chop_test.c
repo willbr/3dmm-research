@@ -129,8 +129,8 @@ static void start_text(void *p, void *o, MMI32 frame)
 }
 typedef struct CaptionFixture
 {
-    Obj object;
     MMTextBoxState state;
+    MMTextBoxRuntime box;
     int view, seeks, creates, dirty, diagnostics, fail_create, fail_seek;
 } CaptionFixture;
 
@@ -179,7 +179,7 @@ static int with_caption(void *p, MMTextBoxRuntimeApply operation, void *context)
     MMTextBoxRuntimeServices runtime;
     runtime.context = caption;
     runtime.call = caption_call;
-    return operation(context, &caption->state, &runtime);
+    return operation(context, &caption->state, &caption->box, &runtime);
 }
 static void dirty(void *p)
 {
@@ -307,14 +307,12 @@ static void test_caption_runtime(void)
     for (scenario = SHOW_CAPTION; scenario <= TRIM_INVISIBLE_CAPTION; ++scenario)
     {
         s = init(&h);
-        s.with_caption = with_caption;
+        s.events.with_caption = with_caption;
         s.show_text = NULL;
         s.start_text = NULL;
         s.events.seek = NULL;
         memset(&caption, 0, sizeof(caption));
-        caption.object.lifetime = 1;
-        caption.object.first = caption.state.first = 2;
-        caption.object.last = 8;
+        caption.state.first = 2;
         caption.state.end = 9;
         caption.state.current = 5;
         caption.view = 1;

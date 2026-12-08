@@ -50,6 +50,32 @@ static void require_background(const MMSceneEventServices *s)
     if (!s->owner->background)
         s->diagnostic(s->context, MM_SCENE_EVENT_NO_BACKGROUND);
 }
+static int seek_caption(void *p, MMTextBoxState *state, MMTextBoxRuntime *box, const MMTextBoxRuntimeServices *runtime)
+{
+    (void)box;
+    return mm_text_box_goto(state, *(const MMI32 *)p, runtime);
+}
+int mm_scene_caption_seek(void *caption, MMI32 frame, const MMSceneEventServices *s)
+{
+    if (s->with_caption)
+        return s->with_caption(caption, seek_caption, &frame) > 0;
+    return s->seek(s->context, 1, caption, frame);
+}
+static int caption_lifetime(void *p, MMTextBoxState *state, MMTextBoxRuntime *box,
+                            const MMTextBoxRuntimeServices *runtime)
+{
+    (void)box;
+    return mm_text_box_lifetime(state, (MMTextBoxLifetime *)p, runtime);
+}
+int mm_scene_caption_lifetime(void *caption, MMI32 *first, MMI32 *last, const MMSceneEventServices *s)
+{
+    MMTextBoxLifetime life;
+    if (s->with_caption(caption, caption_lifetime, &life) <= 0)
+        return 0;
+    *first = life.first;
+    *last = life.last;
+    return 1;
+}
 int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
                               const MMSceneEventServices *s)
 {
@@ -99,7 +125,8 @@ int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
             return 0;
         if (!text)
             s->bind_actor(c, object);
-        if (!s->seek(c, text, object, s->owner->data.currentFrame))
+        if (!(text ? mm_scene_caption_seek(object, s->owner->data.currentFrame, s)
+                   : s->seek(c, 0, object, s->owner->data.currentFrame)))
         {
             mm_scene_member_remove(s->owner, list, mm_scene_member_count(s->owner, list) - 1);
             return 0;

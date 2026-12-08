@@ -44,7 +44,8 @@ typedef struct MMTextBoxRuntimeServices
      * Callbacks may mutate state; policy reads live values at the native stages. */
     int (*call)(void *, MMTextBoxOperation, MMTextBoxRequest *);
 } MMTextBoxRuntimeServices;
-typedef int (*MMTextBoxRuntimeApply)(void *, MMTextBoxState *, const MMTextBoxRuntimeServices *);
+typedef int (*MMTextBoxRuntimeApply)(void *, MMTextBoxState *, MMTextBoxRuntime *, const MMTextBoxRuntimeServices *);
+typedef int (*MMTextBoxRuntimeScope)(void *caption, MMTextBoxRuntimeApply, void *);
 int mm_text_box_visible_range(MMI32 first, MMI32 end, MMI32 frame);
 int mm_text_box_visible(const MMTextBoxState *);
 int mm_text_box_scroll_frame(int story, MMI32 first, MMI32 frame);

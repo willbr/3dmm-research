@@ -33,10 +33,12 @@ typedef struct CaptionChop
     int back;
 } CaptionChop;
 
-static int chop_caption(void *context, MMTextBoxState *caption, const MMTextBoxRuntimeServices *runtime)
+static int chop_caption(void *context, MMTextBoxState *caption, MMTextBoxRuntime *box,
+                        const MMTextBoxRuntimeServices *runtime)
 {
     const CaptionChop *chop = (const CaptionChop *)context;
     int result;
+    (void)box;
     if (chop->back)
     {
         if (!mm_text_box_visible(caption))
@@ -95,7 +97,8 @@ int mm_scene_chop(int back, const MMSceneChopServices *s)
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_TEXTS);)
     {
         p = mm_scene_member_at(owner, MM_SCENE_TEXTS, i);
-        if (!lifetime(lifetime_context, p, &first, &last))
+        if (!(s->events.with_caption ? mm_scene_caption_lifetime(p, &first, &last, &s->events)
+                                    : lifetime(lifetime_context, p, &first, &last)))
         {
             s->bad_lifetime(s->context);
             ++i;
@@ -114,12 +117,12 @@ int mm_scene_chop(int back, const MMSceneChopServices *s)
         {
             if (back ? first < d->currentFrame : last >= d->currentFrame)
             {
-                if (s->with_caption)
+                if (s->events.with_caption)
                 {
                     CaptionChop chop;
                     chop.scene = d;
                     chop.back = back;
-                    if (s->with_caption(p, chop_caption, &chop) < 0)
+                    if (s->events.with_caption(p, chop_caption, &chop) < 0)
                         return 0;
                 }
                 else if (back)

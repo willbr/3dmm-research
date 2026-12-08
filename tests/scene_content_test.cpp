@@ -478,6 +478,33 @@ struct Access : Scene
         Value(observed->references->count);
     }
 };
+static int FailCaptionView(void *object, MMTextBoxRuntimeApply operation, void *context)
+{
+    struct Scope
+    {
+        MMTextBoxRuntimeApply operation;
+        void *context;
+        const MMTextBoxRuntimeServices *native;
+    } scope = {operation, context, nullptr};
+    auto caption = static_cast<PTBOX>(object);
+    auto open = Access::Services(caption->Pscen()).events.with_caption;
+    return open(object, [](void *p, MMTextBoxState *state, MMTextBoxRuntime *box,
+                           const MMTextBoxRuntimeServices *native) {
+        auto &scope = *static_cast<Scope *>(p);
+        scope.native = native;
+        const MMTextBoxRuntimeServices runtime = {&scope, [](void *p, MMTextBoxOperation op, MMTextBoxRequest *q) {
+            if (op == MM_TBOX_CREATE_VIEW)
+            {
+                q->object = nullptr;
+                return 1;
+            }
+            auto native = static_cast<Scope *>(p)->native;
+            return native->call(native->context, op, q);
+        }};
+        return scope.operation(scope.context, state, box, &runtime);
+    }, &scope);
+}
+
 static PTBOX Caption(PScene scene, MMResourceCache *resources)
 {
     const MovieArchiveFixture archive(resources);
@@ -1165,7 +1192,7 @@ int main()
     auto box = Caption(scene, observed);
     CHECK(box);
     auto services = Access::Services(scene);
-    services.events.seek = [](void *, int, void *, MMI32) -> int { return 0; };
+    services.events.with_caption = FailCaptionView;
     CHECK(!mm_scene_text_add(box, &services) && box->CactRef() == 1);
     ReleasePpo(&box);
     auto a = makeActor();

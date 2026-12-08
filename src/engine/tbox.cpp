@@ -1645,7 +1645,7 @@ int TextBox::_WithRuntime(void *object, MMTextBoxRuntimeApply operation, void *c
     AssertPo(caption, 0);
     TextBoxRuntimeHost host = {caption};
     const auto runtime = host.Services();
-    return host.Check(operation(context, &caption->_data, &runtime));
+    return host.Check(operation(context, &caption->_data, &caption->_runtime, &runtime));
 }
 
 /****************************************************
