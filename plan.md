@@ -4152,8 +4152,12 @@ Studio scene open now dispatches actor and text-box loading in C89. The native
 loader binds the archive reader, validates text-box records before allocating
 documents, and releases partial children before the scene unwinds. Studio
 supplies allocation, template lookup, and rich-text materialization services.
-Next, move Studio's scene activation and first-frame seek dispatch onto typed
-C89 bindings in the movie scene switch.
+Studio's movie scene switch now binds the live C89 scene owner and runtime.
+C89 runs the start events, seeks the authored opening frame, and uses the same
+runtime for rewind, explicit positioning, and playhead restoration after a
+failed insertion. Studio supplies the scene's runtime services.
+Next, use the same start-event binding for actor-only scene activation during
+Studio movie composition and roll-call updates.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

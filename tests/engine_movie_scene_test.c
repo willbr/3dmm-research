@@ -59,6 +59,8 @@ struct Test
     int autosaves, reads, starts, seeks, stops, memory, changes, sound, invalidates;
     int position_seeks;
     MMI32 invalidated_frame;
+    MMSceneOwner runtime_owner;
+    int runtime_starts, runtime_seeks;
     int change_index[8], change_open[8];
     int saves, deletes, adds, removes;
     int dirty, rollcall, errors, enabled, played, flushed, cleared, missing;
@@ -525,6 +527,65 @@ static int setting_position(void)
     t.s.seek_frame = seek_position;
     CHECK(!mm_movie_scene_set_position(0, 1, &t.s) && !t.reads && !t.position_seeks && !t.invalidates);
     CHECK(clean(&t));
+    return 0;
+}
+static void runtime_pause(void *p, int reason)
+{
+    Test *t = p;
+    if (reason != 2 || t->state.open || t->state.index != -1)
+        abort();
+    ++t->runtime_starts;
+}
+static void runtime_notice(void *p, int notice, int value)
+{
+    Test *t = p;
+    (void)value;
+    if (notice == MM_SCENE_INVALIDATE)
+    {
+        if (!t->state.open || t->state.index != 0)
+            abort();
+        ++t->runtime_seeks;
+    }
+}
+static int runtime_idle(void *p)
+{
+    (void)p;
+    return 0;
+}
+static void bind_runtime(void *p, MMSceneRuntimeServices *runtime)
+{
+    Test *t = ((Scene *)p)->test;
+    memset(runtime, 0, sizeof(*runtime));
+    runtime->context = t;
+    runtime->movie = t->data.session;
+    runtime->events.context = t;
+    runtime->events.owner = &t->runtime_owner;
+    runtime->events.pause_type = runtime_pause;
+    runtime->notice = runtime_notice;
+    runtime->recording = runtime_idle;
+    runtime->playing = runtime_idle;
+}
+static int typed_runtime(void)
+{
+    Test t;
+    MMSceneTrack *starts;
+    const MMSceneTrackEvent event = {0, MM_SCENE_PAUSE};
+    const MMI32 pause[] = {2, 0};
+    init(&t, 1, -1);
+    t.s.bind_runtime = bind_runtime;
+    t.s.start = NULL;
+    t.s.seek_first = NULL;
+    t.runtime_owner.data.firstFrame = -3;
+    t.runtime_owner.data.lastFrame = 12;
+    starts = &t.runtime_owner.tracks[MM_SCENE_STARTS];
+    CHECK(mm_scene_track_init(starts, NULL, 0));
+    CHECK(mm_scene_track_insert(starts, 0, sizeof(pause), pause, &event));
+    CHECK(mm_movie_scene_switch(0, &t.s) && t.runtime_starts == 1 && t.runtime_seeks == 1);
+    CHECK(t.change_index[0] == -1 && t.change_open[0] && t.runtime_owner.data.currentFrame == -3);
+    CHECK(mm_movie_scene_set_position(0, 7, &t.s) && t.runtime_owner.data.currentFrame == 7);
+    CHECK(mm_movie_scene_rewind(&t.s) && t.runtime_owner.data.currentFrame == -3);
+    CHECK(t.runtime_starts == 1 && t.runtime_seeks == 3 && t.reads == 1 && t.invalidates == 2 && clean(&t));
+    mm_scene_track_dispose(starts);
     return 0;
 }
 static int insertion(void)
@@ -1909,7 +1970,8 @@ static int remove_materials(void)
 
 int main(void)
 {
-    if (switching() || rewinding() || setting_position() || insertion() || removal() || remove_materials() || undoing() ||
+    if (switching() || rewinding() || setting_position() || typed_runtime() || insertion() || removal() ||
+        remove_materials() || undoing() ||
         undo_insertion_ownership() ||
         cursor_operations() ||
         extending() || journal() || scene_edit_history() || range_journal() || membership_journal() || track_journal() || pose_journal() ||

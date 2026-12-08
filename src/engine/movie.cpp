@@ -823,13 +823,12 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
         return Scene::PscenRead(static_cast<PMovie>(p), static_cast<MMResourceCache *>(resources), number, session);
     };
     s.create = [](void *p) -> void * { return Scene::PscenNew(static_cast<PMovie>(p)); };
-    s.start = [](void *p) -> int { return static_cast<PScene>(p)->FPlayStartEvents(); };
-    s.seek_first = [](void *p) -> int {
+    s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
         auto scene = static_cast<PScene>(p);
-        return scene->FGotoFrm(scene->NfrmFirst());
+        AssertPo(scene, 0);
+        *runtime = scene->_RuntimeServices();
+        runtime->movie = scene->Pmvie()->MovieSession();
     };
-    s.current_frame = [](void *p) -> MMI32 { return static_cast<PScene>(p)->Nfrm(); };
-    s.seek_frame = [](void *p, MMI32 frame) -> int { return static_cast<PScene>(p)->FGotoFrm(frame); };
     s.close = [](void *p) { auto scene = static_cast<PScene>(p); Scene::Close(&scene); };
     s.retain = [](void *p) { static_cast<PScene>(p)->AddRef(); };
     s.release = [](void *p) { auto scene = static_cast<PScene>(p); ReleasePpo(&scene); };

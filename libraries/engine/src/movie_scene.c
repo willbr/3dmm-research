@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/movie_scene.h"
 #include "mm/movie_save.h"
+#include "mm/scene_runtime.h"
 
 int mm_movie_scene_cursor_select(MMI32 scene, size_t count, unsigned flags, const MMMovieSceneCursorServices *s)
 {
@@ -189,6 +190,34 @@ static void *read_scene(MMI32 index, const MMMovieSceneServices *s)
         return NULL;
     return s->read(s->context, resources, number, s->movie->session);
 }
+
+static int start_scene(void *scene, const MMMovieSceneServices *s)
+{
+    MMSceneRuntimeServices runtime;
+    if (!s->bind_runtime)
+        return s->start(scene);
+    s->bind_runtime(scene, &runtime);
+    return mm_scene_start_events(0, &runtime.events);
+}
+
+static int seek_scene(void *scene, MMI32 frame, int first, const MMMovieSceneServices *s)
+{
+    MMSceneRuntimeServices runtime;
+    if (!s->bind_runtime)
+        return first ? s->seek_first(scene) : s->seek_frame(scene, frame);
+    s->bind_runtime(scene, &runtime);
+    return mm_scene_goto(first ? runtime.events.owner->data.firstFrame : frame, &runtime);
+}
+
+static MMI32 scene_frame(void *scene, const MMMovieSceneServices *s)
+{
+    MMSceneRuntimeServices runtime;
+    if (!s->bind_runtime)
+        return s->current_frame ? s->current_frame(scene) : 0;
+    s->bind_runtime(scene, &runtime);
+    return runtime.events.owner->data.currentFrame;
+}
+
 int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
 {
     MMI32 old;
@@ -206,7 +235,7 @@ int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
     for (;;)
     {
         scene = read_scene(index, s);
-        if (!scene || !s->start(scene))
+        if (!scene || !start_scene(scene, s))
         {
             s->state->open = 0;
             s->state->index = -1;
@@ -225,7 +254,7 @@ int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
         s->state->open = scene;
         s->scene_change(s->context);
         s->state->index = index;
-        if (!s->seek_first(scene))
+        if (!seek_scene(scene, 0, 1, s))
         {
             s->state->open = 0;
             s->state->index = -1;
@@ -247,14 +276,14 @@ int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
 int mm_movie_scene_rewind(const MMMovieSceneServices *s)
 {
     return s->movie->sceneCount > 0 && mm_movie_scene_switch(0, s) &&
-           s->state->open && s->seek_first(s->state->open);
+           s->state->open && seek_scene(s->state->open, 0, 1, s);
 }
 
 int mm_movie_scene_set_position(MMI32 index, MMI32 frame, const MMMovieSceneServices *s)
 {
     if (index < 0 || index >= s->movie->sceneCount)
         return 0;
-    if (!mm_movie_scene_switch(index, s) || !s->state->open || !s->seek_frame(s->state->open, frame))
+    if (!mm_movie_scene_switch(index, s) || !s->state->open || !seek_scene(s->state->open, frame, 0, s))
         return 0;
     s->invalidate(s->context);
     return 1;
@@ -281,14 +310,15 @@ static SceneSelection current_selection(const MMMovieSceneServices *s)
 {
     SceneSelection selection;
     selection.index = s->state->index;
-    selection.frame = s->state->open && s->current_frame ? s->current_frame(s->state->open) : 0;
+    selection.frame = s->state->open ? scene_frame(s->state->open, s) : 0;
     return selection;
 }
 
 static void restore_selection(SceneSelection selection, const MMMovieSceneServices *s)
 {
-    if (mm_movie_scene_switch(selection.index, s) && s->state->open && s->current_frame && s->seek_frame &&
-        s->current_frame(s->state->open) != selection.frame && s->seek_frame(s->state->open, selection.frame))
+    if (mm_movie_scene_switch(selection.index, s) && s->state->open &&
+        (s->bind_runtime || (s->current_frame && s->seek_frame)) &&
+        scene_frame(s->state->open, s) != selection.frame && seek_scene(s->state->open, selection.frame, 0, s))
     {
         s->sound_frame(s->state->open);
         s->invalidate(s->context);

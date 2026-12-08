@@ -37892,3 +37892,27 @@ per host, eight Marcus frame and presentation sequences, and 144 retail
 verdicts. Both audible Marcus PCM captures matched after trimming edge
 silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 Studio scene activation and seeking (8 December 2026)
+
+Studio now binds the live scene runtime directly to the C89 scene switch.
+C89 runs the start events before notifying the client of the new scene, then
+seeks the authored opening frame. The same runtime handles explicit seeks,
+rewind, and playhead restoration after a failed insertion. The native fixture
+checks the ordering and rewinds a scene whose opening frame is negative.
+
+Both Studio authoring workflows passed save and reopen. All three saved movies
+matched the preceding build byte for byte. All six VMM exports reproduced
+their scene ranges and first-frame images.
+
+All 11 selected x64 runtime tests, five x86 runtime tests, and 31 C89 syntax
+checks passed. The standalone x86 engine passed its three scene switch,
+runtime, and event tests. Both changed C sources compiled in strict C89 mode
+for Windows x86, Windows x64, and Linux x64. Marcus rebuilt and relaunched.
+
+Suite `20261207T235729Z-21f87e17` completed all 48 runs. Compared with
+`20261207T234608Z-95e96dbd`, both rebuilt hosts reproduced all 251 seek images
+per host, eight Marcus frame and presentation sequences, and 144 retail
+verdicts. Both audible Marcus PCM captures matched after trimming edge
+silence. The suite retained 45 different and 40 inconclusive component
+comparisons.

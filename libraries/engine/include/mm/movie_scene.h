@@ -43,6 +43,7 @@ extern "C"
         MMI32 index;
     } MMMovieScenes;
     struct MMMovieSaveServices;
+    struct MMSceneRuntimeServices;
     typedef struct MMMovieSceneServices
     {
         void *context;
@@ -79,6 +80,10 @@ extern "C"
         MMSceneSnapshotServices snapshot;
         int (*add_undo)(void *, void *undo);
         void (*release_undo)(void *undo), (*clear_undo)(void *);
+        /* Fill synchronous services for the scene's live owner and movie session.
+         * When present, C89 uses this for startup, seeking and frame queries.
+         * Otherwise it uses start, seek_first, current_frame and seek_frame. */
+        void (*bind_runtime)(void *scene, struct MMSceneRuntimeServices *);
     } MMMovieSceneServices;
     /* Valid scene indices, an initialized owner, synchronous callbacks and stable
      * service storage are required. Nested scene helpers may use the same state;
@@ -92,7 +97,7 @@ extern "C"
      * Reads receive a resolved scene number. The live session is borrowed for
      * scene switching and NULL for direct reads during composition.
      * The C89 editor works on exact chunk identities. Resources remain borrowed
-     * throughout a transaction. start can fail
+     * throughout a transaction. Starting a scene can fail
      * after changing the world. Scene publication precedes notification and index
      * publication follows it, including retry of the old scene after failure.
      * Save and roll-call refresh failures after publication are intentionally ignored.
