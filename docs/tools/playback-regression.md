@@ -39900,3 +39900,36 @@ including 45 different and 40 inconclusive component comparisons.
 Focused suites `20261208T103018Z-74c98902` and `20261208T103020Z-61c5c717`
 replayed the saved range extension. Both hosts matched retail on both authored
 frames. All three suites used the standard 4 GiB free-space floor.
+
+## C89 Marcus snapshot view restoration (8 December 2026)
+
+The C89 snapshot view controller restores scene ranges before camera edits.
+It distinguishes pose, appearance, membership and scene-track edits, and
+replays a scoped actor only in the matching active scene. Snapshot verification
+uses the same replay rules.
+
+The headless fixture checked range failure before camera dispatch, scene
+scope, replay failure, membership handled by the document definitions,
+appearance replacement and whole-scene track replay.
+
+All 12 focused x64 checks passed, including the shared snapshot undo
+fixture. The x86 player, playback, sound edit, engine undo and C89 checks
+passed. Both changed C files compiled in strict C89 mode for Windows x86,
+Windows x64 and Linux x64. All 30 C89 syntax checks passed. Marcus rebuilt
+and relaunched. Local evidence is in `tmp/c89-marcus-snapshot-view`.
+
+The saved range extension and eight sound-edit movies matched the preceding
+build byte for byte. Three generated VMM movies reproduced six scene ranges
+and 12 sampled images. Six existing VMM samples also reproduced their scene
+ranges and first-frame images.
+
+Suite `20261208T103600Z-4d24496b` completed all 48 runs with 16 fresh
+Marcus captures and 32 reused retail and SDL Studio captures. Compared with
+`20261208T102707Z-93eaa823`, it reproduced all 251 seek images per host,
+eight Marcus frame and presentation sequences, and both Marcus PCM captures
+after trimming edge silence. All 144 retail verdicts stayed the same,
+including 45 different and 40 inconclusive component comparisons.
+
+Focused suites `20261208T103851Z-5d5aaff4` and `20261208T103853Z-817593cb`
+replayed the saved range extension. Both hosts matched retail on both authored
+frames. All three suites used the standard 4 GiB free-space floor.

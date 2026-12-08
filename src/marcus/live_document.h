@@ -200,6 +200,39 @@ void marcus_live_document_dismiss_scene(struct MMPreviewSession *, struct MMPrev
 int marcus_snapshot_restore_timing(struct MMPreviewSession *, const MMMovieSceneOrder *,
                                     const MMMovieRangeJournal *, struct MarcusAnimationCache *);
 
+typedef enum MarcusSnapshotActorKind
+{
+    MARCUS_SNAPSHOT_ACTOR_POSE,
+    MARCUS_SNAPSHOT_ACTOR_APPEARANCE,
+    MARCUS_SNAPSHOT_ACTOR_MEMBERSHIP,
+    MARCUS_SNAPSHOT_ACTOR_SCENE_TRACKS
+} MarcusSnapshotActorKind;
+
+typedef struct MarcusSnapshotActorEdit
+{
+    MMU32 number;
+    MarcusSnapshotActorKind kind;
+    MMU32 scene;
+    int scene_scoped;
+} MarcusSnapshotActorEdit;
+
+typedef struct MarcusSnapshotViewServices
+{
+    void *context;
+    int (*range)(void *, MMI32 first, MMI32 last);
+    int (*cameras)(void *, MMI32 scene_index);
+    int (*replay_actor)(void *, MMU32 scene, const MMU32 *actor, int replace);
+} MarcusSnapshotViewServices;
+
+/* Membership is restored with the document definitions. A scoped edit on
+ * another scene also succeeds without replay. Callbacks run synchronously. */
+int marcus_snapshot_replay_actor(const MarcusSceneRows *, MMI32 selected, const MarcusSnapshotActorEdit *,
+                                  const MarcusSnapshotViewServices *);
+/* An actor snapshot uses replay. A scene snapshot applies the saved range
+ * before its camera changes, stopping if the range could not be applied. */
+int marcus_snapshot_apply_view(const MarcusSceneRows *, MMI32 selected, MMI32 scene, const MarcusSnapshotActorEdit *,
+                                const MarcusSnapshotViewServices *);
+
 typedef struct MarcusLiveDocumentInstallStatus
 {
     int actors, sounds, captions;

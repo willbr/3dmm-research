@@ -345,6 +345,35 @@ int marcus_snapshot_restore_timing(MMPreviewSession *session, const MMMovieScene
     return status;
 }
 
+int marcus_snapshot_replay_actor(const MarcusSceneRows *scenes, MMI32 selected, const MarcusSnapshotActorEdit *edit,
+                                  const MarcusSnapshotViewServices *services)
+{
+    const MarcusScene *rows = (const MarcusScene *)scenes->storage.buffers[0].data;
+    MMU32 scene;
+    if (!edit || edit->kind == MARCUS_SNAPSHOT_ACTOR_MEMBERSHIP)
+        return 1;
+    if (selected >= 0 && (size_t)selected >= scenes->count)
+        return 0;
+    scene = selected < 0 ? 0 : (MMU32)rows[selected].chunk;
+    if (edit->scene_scoped && edit->scene != scene)
+        return 1;
+    return services->replay_actor(services->context, scene,
+        edit->kind == MARCUS_SNAPSHOT_ACTOR_SCENE_TRACKS ? NULL : &edit->number,
+        edit->kind == MARCUS_SNAPSHOT_ACTOR_APPEARANCE);
+}
+
+int marcus_snapshot_apply_view(const MarcusSceneRows *scenes, MMI32 selected, MMI32 scene,
+                                const MarcusSnapshotActorEdit *edit, const MarcusSnapshotViewServices *services)
+{
+    const MarcusScene *rows = (const MarcusScene *)scenes->storage.buffers[0].data;
+    if (edit)
+        return marcus_snapshot_replay_actor(scenes, selected, edit, services);
+    if (scene < 0 || (size_t)scene >= scenes->count)
+        return 0;
+    return services->range(services->context, (MMI32)rows[scene].first_frame, (MMI32)rows[scene].last_frame) &&
+           services->cameras(services->context, scene);
+}
+
 int marcus_live_document_mount_boards(const MarcusBoardStore *store, const MarcusLiveDocumentServices *s)
 {
     const MarcusStoredBoard *boards = marcus_board_store_data(store);

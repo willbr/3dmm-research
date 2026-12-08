@@ -4400,9 +4400,15 @@ scene teardown. Range rollback clears animations with the view. Snapshot
 dismissal preserves the animation cache until timing is reconciled. The
 C89 timing step updates the seek schedule before clearing that cache.
 
-Next, move the restored view's choice of actor replay or scene range and
-camera application into C89. Keep the renderer and error reporting in the
-native adapter.
+Marcus now restores the snapshot view through C89. It chooses actor or
+whole-scene replay, respects the actor edit's scene scope, and leaves
+membership edits to the restored definitions. Scene snapshots apply the
+range before restoring camera edits. Snapshot verification uses the same
+actor replay policy.
+
+Next, move post-restore object verification into C89. Capture live object
+rows when insertion requires it and find the selected row by actor identity
+before the host publishes the edit.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

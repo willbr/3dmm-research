@@ -269,13 +269,7 @@ struct MarcusPlayer : MarcusMovieState
     std::shared_ptr<const FrameRanges> frameRanges = std::make_shared<FrameRanges>();
     std::shared_ptr<const MarcusLiveEdits> edits = std::make_shared<MarcusLiveEdits>();
     const MMMovieSceneOrder *SceneOrder() const { return mm_movie_scene_order_view(&edits->scenes->order, &baseSceneOrder); }
-    struct ActorEdit
-    {
-        enum Kind { Pose, Appearance, Membership, SceneTracks };
-        MMU32 number;
-        Kind kind;
-        std::optional<MMU32> scene;
-    };
+    using ActorEdit = MarcusSnapshotActorEdit;
     struct UndoState
     {
         std::shared_ptr<const MarcusLiveEdits> edits;
@@ -381,7 +375,7 @@ struct PlacementHistory
                 {
                     host.poses = std::make_shared<MarcusEditedPoses>(*host.movie.poses);
                     host.history.emplace(host.movie);
-                    host.history->record->actorEdit = MarcusPlayer::ActorEdit{actor, MarcusPlayer::ActorEdit::Pose};
+                    host.history->record->actorEdit = MarcusPlayer::ActorEdit{actor, MARCUS_SNAPSHOT_ACTOR_POSE, 0, 0};
                     return host.poses.get();
                 }
                 catch (...) { host.failure = std::current_exception(); return nullptr; }
@@ -655,21 +649,6 @@ MMMovieSceneJournal SceneJournal(const MarcusPlayer &movie)
     journal.texts = *edits.texts;
     journal.poses = *movie.poses;
     return journal;
-}
-
-bool ApplyActorEdit(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, MM::Error &error)
-{
-    const auto live = ActorPlacement(movie);
-    if (edit.scene && *edit.scene != live.scene)
-        return true;
-    const auto actor = edit.kind == MarcusPlayer::ActorEdit::SceneTracks ? nullptr : &edit.number;
-    const auto journal = SceneJournal(movie);
-    const auto result = marcus_actor_replay(&live, actor, &journal, edit.kind == MarcusPlayer::ActorEdit::Appearance,
-                                           &movie.animations);
-    if (!MM::PreviewDiagnostics::CheckActorReplay(*live.session, result.frame, result.camera, error))
-        return false;
-    MarcusObjects::CheckCapture(result.objects);
-    return true;
 }
 
 }
@@ -1449,6 +1428,50 @@ bool OpenEditedBase(MarcusPlayer *player, const std::shared_ptr<MarcusMovieFile>
     return OpenMovieSession(*player, file, player->timingResources.c_str(), player->timingContent.c_str(),
                             MARCUS_RESTORE_BASE, error);
 }
+
+struct SnapshotViewHost
+{
+    MarcusPlayer &movie;
+    MM::Error &error;
+    std::exception_ptr *failure;
+
+    template <class Effect> static int Run(void *p, Effect effect)
+    {
+        auto &host = *static_cast<SnapshotViewHost *>(p);
+        try { return effect(host); }
+        catch (...)
+        {
+            if (host.failure)
+                *host.failure = std::current_exception();
+            return 0;
+        }
+    }
+
+    MarcusSnapshotViewServices Services()
+    {
+        return {this,
+            [](void *p, MMI32 first, MMI32 last) {
+                return Run(p, [=](auto &h) { return ApplySceneRange(h.movie.Session(), first, last, h.error); });
+            },
+            [](void *p, MMI32 scene) {
+                return Run(p, [=](auto &h) { return ApplyCameras(h.movie, scene, h.error); });
+            },
+            [](void *p, MMU32 scene, const MMU32 *actor, int replace) {
+                return Run(p, [=](auto &h) {
+                    auto &movie = h.movie;
+                    const MarcusActorPlacement live{&movie.Session(), &movie.objects, &movie.placementDrafts,
+                        mm_preview_actor_diagnostics(), scene};
+                    const auto journal = SceneJournal(movie);
+                    const auto result = marcus_actor_replay(&live, actor, &journal, replace, &movie.animations);
+                    if (!MM::PreviewDiagnostics::CheckActorReplay(*live.session, result.frame, result.camera, h.error))
+                        return false;
+                    MarcusObjects::CheckCapture(result.objects);
+                    return true;
+                });
+            }};
+    }
+};
+
 struct SnapshotHost
 {
     MarcusPlayer &movie;
@@ -1466,6 +1489,9 @@ struct SnapshotHost
         const auto *snapshot = static_cast<const MarcusPlayer::UndoState *>(record);
         MM::Error ignored;
         auto &error = recovering ? ignored : h.error;
+        const auto *actorEdit = snapshot && snapshot->actorEdit ? &*snapshot->actorEdit : nullptr;
+        SnapshotViewHost view{movie, error, recovering ? nullptr : &h.failure};
+        const auto viewServices = view.Services();
         try
         {
             switch (effect)
@@ -1499,14 +1525,8 @@ struct SnapshotHost
                 }
                 break;
             case MM_MOVIE_SNAPSHOT_APPLY_VIEW:
-            {
-                if (snapshot->actorEdit)
-                    return snapshot->actorEdit->kind == MarcusPlayer::ActorEdit::Membership ||
-                           ApplyActorEdit(movie, *snapshot->actorEdit, error);
-                const auto &range = movie.sceneInfo[snapshot->scene];
-                return ApplySceneRange(movie.Session(), range.first_frame, range.last_frame, error) &&
-                       ApplyCameras(movie, snapshot->scene, error);
-            }
+                return marcus_snapshot_apply_view(&movie.sceneInfo, movie.Selected(), snapshot->scene, actorEdit,
+                                                   &viewServices);
             case MM_MOVIE_SNAPSHOT_SOUNDS: return ReadSoundSheet(&movie, snapshot->scene, error);
             case MM_MOVIE_SNAPSHOT_SEEK:
                 if (!marcus_seek(&movie, snapshot->frame))
@@ -1516,8 +1536,7 @@ struct SnapshotHost
                 }
                 break;
             case MM_MOVIE_SNAPSHOT_VERIFY:
-                if (snapshot->actorEdit && snapshot->actorEdit->kind != MarcusPlayer::ActorEdit::Membership &&
-                    !ApplyActorEdit(movie, *snapshot->actorEdit, error))
+                if (!marcus_snapshot_replay_actor(&movie.sceneInfo, movie.Selected(), actorEdit, &viewServices))
                     return 0;
                 if (h.outputObject)
                 {
@@ -1670,7 +1689,7 @@ struct CameraReframeHost
             [](void *p, MMU32) {
                 return Run(p, [&](auto &h) {
                     h.edits->tracks = h.tracks;
-                    return CommitActorEdits(h.movie, {0, MarcusPlayer::ActorEdit::SceneTracks},
+                    return CommitActorEdits(h.movie, {0, MARCUS_SNAPSHOT_ACTOR_SCENE_TRACKS, 0, 0},
                                              std::move(h.edits), h.error, {}, std::move(h.poses));
                 });
             },
@@ -1712,7 +1731,7 @@ struct ActorTrackHost
             },
             [](void *p, MMU32 scene, MMU32 actor) {
                 return Run(p, [&](auto &h) {
-                    return CommitActorEdits(h.movie, {actor, MarcusPlayer::ActorEdit::Appearance, scene},
+                    return CommitActorEdits(h.movie, {actor, MARCUS_SNAPSHOT_ACTOR_APPEARANCE, scene, 1},
                                             std::move(h.edits), h.error, std::move(h.ranges));
                 });
             },
@@ -2247,7 +2266,7 @@ static bool PublishActorMembership(MarcusPlayer *player, const MMPreviewLiveProp
                                    std::shared_ptr<const MarcusLiveEdits> edits, int &result, MM::Error &error)
 {
     EditHistory history(*player);
-    history.record->actorEdit = MarcusPlayer::ActorEdit{actor.number, MarcusPlayer::ActorEdit::Membership};
+    history.record->actorEdit = MarcusPlayer::ActorEdit{actor.number, MARCUS_SNAPSHOT_ACTOR_MEMBERSHIP, 0, 0};
     auto replacement = history.before;
     replacement.edits = std::move(edits);
     replacement.modified = true;
@@ -2468,7 +2487,8 @@ struct TextEditHost : TextMountHost
             },
             [](void *p, MMU32 actor) {
                 return Run<TextEditHost>(p, [&](auto &h) {
-                    return CommitActorEdits(h.movie, {actor, MarcusPlayer::ActorEdit::Appearance}, std::move(h.edits), h.error);
+                    return CommitActorEdits(h.movie, {actor, MARCUS_SNAPSHOT_ACTOR_APPEARANCE, 0, 0},
+                                            std::move(h.edits), h.error);
                 });
             }};
     }

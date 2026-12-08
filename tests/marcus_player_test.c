@@ -651,6 +651,82 @@ failed:
     return ok;
 }
 
+typedef struct SnapshotViewProbe
+{
+    MMI32 first, last, camera_scene;
+    MMU32 scene, actor;
+    int ranges, cameras, replays, range_ok, replay_ok, whole_scene, replace;
+} SnapshotViewProbe;
+
+static int snapshot_range(void *p, MMI32 first, MMI32 last)
+{
+    SnapshotViewProbe *probe = p;
+    ++probe->ranges;
+    probe->first = first;
+    probe->last = last;
+    return probe->range_ok;
+}
+
+static int snapshot_cameras(void *p, MMI32 scene)
+{
+    SnapshotViewProbe *probe = p;
+    ++probe->cameras;
+    probe->camera_scene = scene;
+    return 1;
+}
+
+static int snapshot_actor(void *p, MMU32 scene, const MMU32 *actor, int replace)
+{
+    SnapshotViewProbe *probe = p;
+    ++probe->replays;
+    probe->scene = scene;
+    probe->actor = actor ? *actor : 0;
+    probe->whole_scene = actor == NULL;
+    probe->replace = replace;
+    return probe->replay_ok;
+}
+
+static int check_snapshot_view(MarcusPlayer *player)
+{
+    static const MarcusScene rows[] = {{"One", 17, 1, 3, 0}, {"Two", 40, -2, 10, 0}};
+    MarcusSceneRows scenes = {0};
+    SnapshotViewProbe probe = {0};
+    MarcusSnapshotViewServices services = {NULL, snapshot_range, snapshot_cameras, snapshot_actor};
+    MarcusSnapshotActorEdit edit = {73, MARCUS_SNAPSHOT_ACTOR_APPEARANCE, 40, 1};
+    int ok = 0;
+
+    services.context = &probe;
+    CHECK(marcus_scene_rows_init(&scenes, NULL) && marcus_scene_rows_resize(&scenes, 2));
+    memcpy(scenes.storage.buffers[0].data, rows, sizeof(rows));
+    CHECK(!marcus_snapshot_apply_view(&scenes, 0, 1, NULL, &services));
+    CHECK(probe.ranges == 1 && !probe.cameras && !probe.replays && probe.first == -2 && probe.last == 10);
+    probe.range_ok = 1;
+    CHECK(marcus_snapshot_apply_view(&scenes, 0, 1, NULL, &services));
+    CHECK(probe.ranges == 2 && probe.cameras == 1 && !probe.replays && probe.camera_scene == 1);
+
+    CHECK(marcus_snapshot_apply_view(&scenes, 0, 0, &edit, &services) && !probe.replays);
+    CHECK(!marcus_snapshot_apply_view(&scenes, 1, 0, &edit, &services));
+    CHECK(probe.replays == 1 && probe.scene == 40 && probe.actor == 73 && !probe.whole_scene && probe.replace);
+    probe.replay_ok = 1;
+    edit.kind = MARCUS_SNAPSHOT_ACTOR_MEMBERSHIP;
+    CHECK(marcus_snapshot_apply_view(&scenes, 1, 1, &edit, &services));
+    CHECK(marcus_snapshot_replay_actor(&scenes, 1, &edit, &services) && probe.replays == 1);
+    CHECK(marcus_snapshot_replay_actor(&scenes, 1, NULL, &services) && probe.replays == 1);
+
+    edit.kind = MARCUS_SNAPSHOT_ACTOR_POSE;
+    edit.scene_scoped = 0;
+    CHECK(marcus_snapshot_replay_actor(&scenes, 0, &edit, &services));
+    CHECK(probe.replays == 2 && probe.scene == 17 && probe.actor == 73 && !probe.whole_scene && !probe.replace);
+    edit.kind = MARCUS_SNAPSHOT_ACTOR_SCENE_TRACKS;
+    CHECK(marcus_snapshot_apply_view(&scenes, 0, 0, &edit, &services));
+    CHECK(probe.replays == 3 && probe.scene == 17 && probe.whole_scene && !probe.replace);
+    CHECK(probe.ranges == 2 && probe.cameras == 1);
+    ok = 1;
+failed:
+    marcus_scene_rows_dispose(&scenes);
+    return ok;
+}
+
 typedef struct SoundSheetProbe
 {
     char actor[194];
@@ -1472,6 +1548,7 @@ int main(int argc, char **argv)
     CHECK(check_live_document(player));
     CHECK(check_scene_range_draft(player));
     CHECK(check_scene_range_playback(player));
+    CHECK(check_snapshot_view(player));
     CHECK(check_sound_sheet(player));
     CHECK(check_caption_runs(player));
     CHECK(check_caption_rasters(player));
