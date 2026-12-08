@@ -63,6 +63,8 @@ int mm_text_box_goto(MMTextBoxState *, MMI32 frame, const MMTextBoxRuntimeServic
 int mm_text_box_show(MMTextBoxState *, const MMTextBoxRuntimeServices *);
 int mm_text_box_hide(MMTextBoxState *, const MMTextBoxRuntimeServices *);
 int mm_text_box_attach_mouse(const MMTextBoxRuntimeServices *);
+/* MMTextBoxRuntimeApply adapter for shared caption placement. */
+int mm_text_box_apply_attach_mouse(void *, MMTextBoxState *, MMTextBoxRuntime *, const MMTextBoxRuntimeServices *);
 int mm_text_box_needs_scroll(const MMTextBoxState *, const MMTextBoxRuntimeServices *);
 int mm_text_box_scroll(const MMTextBoxRuntimeServices *);
 int mm_text_box_text_selected(const MMTextBoxState *, const MMTextBoxRuntimeServices *);

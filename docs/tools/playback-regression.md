@@ -38337,3 +38337,41 @@ frames. Marcus matched every retail image. SDL Studio reproduced all nine
 images from its pre-change executable, including the differences from
 retail in eight frames. The focused suites were
 `20261208T022624Z-2edec09d` and `20261208T022711Z-bb4663af`.
+
+## C89 caption placement, cut, and paste (8 December 2026)
+
+The movie uses the C89 caption runtime to attach an inserted caption to
+the mouse and to check visibility during indexed selection. A hide uses
+the caption edit runtime. Cutting at the first frame removes the caption
+with membership undo. Cutting later records undo and shortens the caption's
+lifetime. Hide redo and clipboard placement also call the runtime directly.
+The standalone scene fixture verifies visible selection, first-frame
+removal, and the caption and undo state after a placement error.
+
+SDL Studio reproduced the recorded insertion, placement, cut, undo, redo,
+paste, and reopen states. Cutting at frame one, cutting at frame six, and
+pasting a cut caption at frame six produced three byte-identical movies
+against the pre-change executable. Five native scene traces matched byte
+for byte. The six VMM samples reproduced their scene ranges and first-frame
+images. The Studio authoring, rig, and movie-only workflows also produced
+byte-identical movies.
+
+The 20 focused x64 checks, two sets of 10 x86 checks, and 30 C89 syntax
+checks passed. The movie-content check passed on all three builds. The
+changed C sources and fixture compiled in strict C89 mode for Windows x86,
+Windows x64, and Linux x64. Marcus rebuilt and relaunched. Local evidence is
+in `tmp/c89-caption-tool-runtime`.
+
+The isolated x64 movie save/load check passed.
+
+Suite `20261208T023129Z-c095d3f1` completed all 48 runs. Compared with
+`20261208T022005Z-4c98e7ba`, SDL Studio and Marcus each reproduced all
+251 seek images. Marcus reproduced eight frame and presentation sequences
+and both audible PCM captures after trimming edge silence. All 144 retail
+verdicts matched, retaining 45 different and 40 inconclusive component
+comparisons.
+
+Retail opened all three saved caption movies and sought to their 36
+authored frames. Both SDL Studio builds and the rebuilt Marcus matched
+every retail image. The focused suites were `20261208T023743Z-56d9ef81`
+and `20261208T023824Z-3682d3d7`.

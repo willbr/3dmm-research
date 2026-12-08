@@ -203,6 +203,21 @@ int mm_text_box_show_edit(void *text, const MMTextBoxEditServices *p)
     if (result) { q.object = text; TRY(CALL(MM_BOX_CLEAR_UNDO)); return 1; }
     return 0;
 }
+static int apply_hide(void *context, MMTextBoxState *state, MMTextBoxRuntime *runtime,
+                      const MMTextBoxRuntimeServices *p)
+{
+    (void)context;
+    (void)runtime;
+    return mm_text_box_hide(state, p);
+}
+int mm_text_box_hide_for_edit(void *text, const MMTextBoxEditServices *p)
+{
+    MMTextBoxEditRequest q;
+    if (p->with_runtime)
+        return p->with_runtime(p->context, text, apply_hide, NULL);
+    q.object = text;
+    return CALL(MM_BOX_HIDE);
+}
 int mm_text_box_hide_edit(void *text, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
@@ -212,7 +227,8 @@ int mm_text_box_hide_edit(void *text, const MMTextBoxEditServices *p)
     if (state->current <= state->first) { q.object = text; return CALL(MM_BOX_REMOVE); }
     result = record(text, MM_BOX_UNDO_HIDE, 0, &undo, p); TRY(result);
     if (!result) return 0;
-    q.object = text; TRY(CALL(MM_BOX_HIDE)); return 1;
+    TRY(mm_text_box_hide_for_edit(text, p));
+    return 1;
 }
 int mm_text_box_wrap_undo(void *edit, const MMTextBoxEditServices *p)
 {
@@ -423,7 +439,9 @@ int mm_text_box_clipboard_paste(const MMTextBoxClipboard *clipboard, const MMTex
     result = CALL(MM_BOX_SET_BOUNDS);
     if (result > 0) result = CALL(MM_BOX_ADD);
     if (result > 0) result = CALL(MM_BOX_SELECT);
-    if (result > 0) result = CALL(MM_BOX_ATTACH_MOUSE);
+    if (result > 0)
+        result = p->with_runtime ? p->with_runtime(p->context, text, mm_text_box_apply_attach_mouse, NULL)
+                                 : CALL(MM_BOX_ATTACH_MOUSE);
 done:
     if (!result)
     {

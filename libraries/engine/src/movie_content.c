@@ -302,8 +302,22 @@ static void select_caption(void *caption, const MMMovieContentServices *s)
     else
         s->select_caption(s->edit.scenes->open, caption);
 }
+static MMTextBoxRuntimeScope caption_runtime(const MMMovieContentServices *s)
+{
+    return s->caption_scene ? s->caption_scene->events.with_caption : NULL;
+}
+static int caption_visible(void *context, MMTextBoxState *state, MMTextBoxRuntime *runtime,
+                           const MMTextBoxRuntimeServices *services)
+{
+    (void)context;
+    (void)runtime;
+    (void)services;
+    return mm_text_box_visible(state);
+}
 int mm_movie_insert_caption(const void *bounds, int story, const MMMovieContentServices *s)
 {
+    MMTextBoxRuntimeScope runtime = caption_runtime(s);
+    int status = 1;
     void *caption = s->new_caption(s->edit.scenes->open, bounds, story);
     if (!caption)
         return 0;
@@ -315,9 +329,12 @@ int mm_movie_insert_caption(const void *bounds, int story, const MMMovieContentS
         return 0;
     }
     select_caption(caption, s);
-    s->attach_caption(caption);
+    if (runtime)
+        status = runtime(caption, mm_text_box_apply_attach_mouse, NULL);
+    else
+        s->attach_caption(caption);
     s->release_caption(caption);
-    return 1;
+    return status < 0 ? status : 1;
 }
 int mm_movie_remove_caption(int hide, const MMMovieContentServices *s)
 {
@@ -329,13 +346,16 @@ int mm_movie_remove_caption(int hide, const MMMovieContentServices *s)
         return 0;
     }
     if (hide)
-        return s->hide_caption(caption);
+        return s->with_caption_edit ? s->with_caption_edit(caption, mm_text_box_hide_edit)
+                                    : s->hide_caption(caption);
     return s->caption_scene ? mm_scene_text_remove_undo(caption, s->caption_scene)
                             : s->remove_caption(s->edit.scenes->open, caption);
 }
 void mm_movie_select_caption(MMI32 index, const MMMovieContentServices *s)
 {
+    MMTextBoxRuntimeScope runtime = caption_runtime(s);
     MMI32 i = 0, visible = 0;
+    int result;
     void *caption;
     if (index < 0)
         return;
@@ -344,7 +364,10 @@ void mm_movie_select_caption(MMI32 index, const MMMovieContentServices *s)
         caption = s->caption_scene ? mm_scene_text_at(i, s->caption_scene) : s->caption_at(s->edit.scenes->open, i);
         if (!caption)
             return;
-        if (s->visible_caption(caption) && visible++ == index)
+        result = runtime ? runtime(caption, caption_visible, NULL) : s->visible_caption(caption);
+        if (runtime && result < 0)
+            return;
+        if (result && visible++ == index)
         {
             select_caption(caption, s);
             return;

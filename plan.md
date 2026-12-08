@@ -4204,8 +4204,13 @@ Scene caption selection, deselection on actor selection, and selected
 caption removal now use the same scoped C89 caption runtime. The scene
 keeps its selection and notification order, and the runtime activates and
 invalidates the live caption view when selection changes.
-Next, bind the movie's caption placement and hide commands directly to
-the C89 caption runtime and edit services.
+Movie caption placement and visible-caption lookup now use the live C89
+caption runtime. A cut goes through C89 edit services and either removes
+the caption at its first frame or registers undo before shortening its
+lifetime. Clipboard placement and hide undo replay share the runtime
+operations.
+Next, bind caption undo's frame seeks, show, and selection directly to
+the live caption runtime and scene selection services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

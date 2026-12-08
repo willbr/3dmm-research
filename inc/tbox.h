@@ -209,6 +209,7 @@ class TextBox : public TextBox_PAR
     }
     bool FCaptureRevision(MMTextBoxRevision *revision);
     static int _WithRuntime(void *object, MMTextBoxRuntimeApply, void *context);
+    static int _WithEdit(void *object, MMTextBoxEditApply);
     void _BindSceneStore(struct MMTextBoxLiveStore *);
     static struct MMTextBoxLoadServices _SceneLoadServices(void *exception);
     static PTBOX PtboxFromRevision(const MMTextBoxRevision &revision);
@@ -242,7 +243,6 @@ class TextBox : public TextBox_PAR
     bool FShowCore(void);
     bool FShow(void);
     void HideCore(void);
-    bool FHide(void);
     bool FStory(void)
     {
         return _data.story;

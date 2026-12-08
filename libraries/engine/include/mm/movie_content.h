@@ -5,6 +5,7 @@
 #include "material_resource.h"
 #include "movie_edit.h"
 #include "text_resource.h"
+#include "text_box_edit.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -34,6 +35,7 @@ extern "C"
         int (*hide_caption)(void *caption), (*visible_caption)(void *caption);
         void (*missing_caption)(void *);
         const struct MMSceneContentServices *caption_scene;
+        MMTextBoxEditScope with_caption_edit;
     } MMMovieContentServices;
     /* Initialized synchronous services and stable Movie/Scene owners are required.
      * Counted names, caption bounds and font tags are borrowed. New captions
@@ -52,6 +54,10 @@ extern "C"
      * An easel supplies its costume batch to commit preview materials and
      * register one undo entry with the template change.
      * Caption scene edits and selection use the live scene binding when supplied.
+     * Caption placement and visibility use the scene's caption runtime scope.
+     * A negative placement status returns after releasing the movie's temporary
+     * reference. The inserted caption and its undo remain in the scene.
+     * Hiding uses the edit scope when supplied.
      * Indexed caption selection scans visible captions in storage order and leaves
      * selection unchanged for negative/out-of-range indexes. */
     int mm_movie_insert_material(MMMaterialOwner *material, MMTag *output, int *written,

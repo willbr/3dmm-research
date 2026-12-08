@@ -45,6 +45,15 @@ struct TextBoxEditHost
         s.state = [](void *, void *p) { return &static_cast<PTBOX>(p)->_data; };
         s.runtime = [](void *, void *p) { return &static_cast<PTBOX>(p)->_runtime; };
         s.scene_owner = [](void *, void *p) { return SceneOwner(static_cast<PTBOX>(p)->Pscen()); };
+        s.with_runtime = [](void *context, void *box, MMTextBoxRuntimeApply apply, void *operationContext) {
+            auto &host = *static_cast<TextBoxEditHost *>(context);
+            try
+            {
+                return TextBox::_WithRuntime(box, apply, operationContext);
+            }
+            catch (const std::bad_alloc &) { host.exception = std::current_exception(); return -1; }
+            catch (...) { host.exception = std::current_exception(); return -2; }
+        };
         s.undo = Undo;
         s.clipboard = [](void *, void *p) { return &static_cast<PTextBoxClipboard>(p)->_clipboard; };
         s.black = static_cast<MMU32>(kacrBlack.LwGet()); s.clear = static_cast<MMU32>(kacrClear.LwGet());
@@ -124,7 +133,6 @@ struct TextBoxEditHost
             case MM_BOX_CLEAR_UNDO:
                 (h.scene ? h.scene : h.box->Pscen())->Pmvie()->ClearUndo(); break;
             case MM_BOX_SHOW: return static_cast<PTBOX>(q->object)->FShowCore();
-            case MM_BOX_HIDE: static_cast<PTBOX>(q->object)->HideCore(); break;
             case MM_BOX_REMOVE: return static_cast<PTBOX>(q->object)->Pscen()->FRemTbox(static_cast<PTBOX>(q->object));
             case MM_BOX_VIEW:
                 q->object = static_cast<PTextBoxGobject>(static_cast<PTBOX>(q->object)->PddgGet(0));
@@ -194,7 +202,6 @@ struct TextBoxEditHost
             }
             case MM_BOX_ADD: return h.scene->FAddTbox(static_cast<PTBOX>(q->object));
             case MM_BOX_SELECT: h.scene->SelectTbox(static_cast<PTBOX>(q->object)); break;
-            case MM_BOX_ATTACH_MOUSE: static_cast<PTBOX>(q->object)->AttachToMouse(); break;
             default: return -2;
             }
             return 1;

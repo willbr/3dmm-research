@@ -1175,10 +1175,8 @@ MMMovieContentServices Movie::_ContentServices(const MMMovieSaveServices *save, 
     };
     s.default_font = [](void *p) -> MMI32 { return static_cast<PMovie>(p)->Pmcc()->DypTboxDef(); };
     s.caption_font = [](void *p, MMI32 font) { static_cast<PTBOX>(p)->SetDypFontDef(font); };
-    s.attach_caption = [](void *p) { static_cast<PTBOX>(p)->AttachToMouse(); };
     s.release_caption = [](void *p) { auto caption = static_cast<PTBOX>(p); ReleasePpo(&caption); };
-    s.hide_caption = [](void *p) -> int { return static_cast<PTBOX>(p)->FHide(); };
-    s.visible_caption = [](void *p) -> int { return static_cast<PTBOX>(p)->FIsVisible(); };
+    s.with_caption_edit = TextBox::_WithEdit;
     s.missing_caption = [](void *) { PushErc(ercSocNoTboxSelected); };
     return s;
 }
@@ -1513,7 +1511,7 @@ bool Movie::FInsTbox(RC *prc, bool fStory)
     AssertThis(0); AssertPvCb(prc, size(RC)); AssertPo(Pscen(), 0);
     const auto scene = Pscen()->_ContentServices();
     const auto services = _ContentServices(nullptr, &scene);
-    return mm_movie_insert_caption(prc, fStory, &services) != 0;
+    return mm_movie_insert_caption(prc, fStory, &services) > 0;
 }
 
 /***************************************************************************
@@ -1551,7 +1549,7 @@ bool Movie::FHideTbox(void)
     AssertThis(0); AssertPo(Pscen(), 0);
     const auto scene = Pscen()->_ContentServices();
     const auto services = _ContentServices(nullptr, &scene);
-    return mm_movie_remove_caption(1, &services) != 0;
+    return mm_movie_remove_caption(1, &services) > 0;
 }
 
 /***************************************************************************

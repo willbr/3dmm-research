@@ -60,7 +60,7 @@ int mm_text_box_undo_replay(MMTextBoxUndo *u, int undo, const MMTextBoxEditServi
         if (!result) return failed(p);
         q.value = u->end; result = CALL(MM_BOX_GOTO); TRY(result);
         if (!result) return failed(p);
-        TRY(CALL(MM_BOX_HIDE));
+        TRY(mm_text_box_hide_for_edit(text, p));
         TRY(CALL(MM_BOX_UNDO_FRAME)); TRY(CALL(MM_BOX_GOTO)); /* ordinary false is ignored */
         TRY(CALL(MM_BOX_SELECT)); u->first = first; u->end = end;
         TRY(CALL(MM_BOX_FLUSH)); return 1;

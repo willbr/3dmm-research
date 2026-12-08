@@ -55,6 +55,14 @@ int mm_text_box_attach_mouse(const MMTextBoxRuntimeServices *p)
     if (q.object) TRY(call(p, MM_TBOX_ATTACH_MOUSE, &q));
     return 1;
 }
+int mm_text_box_apply_attach_mouse(void *context, MMTextBoxState *state, MMTextBoxRuntime *runtime,
+                                   const MMTextBoxRuntimeServices *p)
+{
+    (void)context;
+    (void)state;
+    (void)runtime;
+    return mm_text_box_attach_mouse(p);
+}
 int mm_text_box_set_bounds(MMTextBoxState *s, MMTextBoxRuntime *r, const MMTextBoxBounds *bounds,
                            const MMTextBoxRuntimeServices *p)
 {

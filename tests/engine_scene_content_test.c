@@ -44,7 +44,7 @@ struct Test
         seek_text_fail, insert_fail, roll_fail, roll_calls;
     int paste_diagnostics, new_fail, commit_fail, clears, not_undoable, dup_fail, dups, switched, switch_fail,
         seek_calls, seek_fail, flushes, capture_fail, rebuild_fail, issues[7];
-    int caption_frame_reads, caption_attach_fail;
+    int caption_frame_reads, caption_attach_fail, caption_place_fail;
     int log[512], used;
 };
 static void note(Test *t, int n)
@@ -333,6 +333,12 @@ static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *q)
         break;
     case MM_TBOX_INVALIDATE:
         CHECK(q->object == o && o->caption_view);
+        break;
+    case MM_TBOX_ATTACH_MOUSE:
+        CHECK(q->object == o && o->caption_view && t->owner.selected_text == o);
+        if (t->caption_place_fail)
+            return -21;
+        ++t->placement;
         break;
     case MM_TBOX_RELEASE_VIEW:
         CHECK(q->object == o);
@@ -694,7 +700,22 @@ static int visible_caption(void *p)
 {
     return !((Obj *)p)->hidden;
 }
-static void test_movie_caption(void)
+static int caption_edit_call(void *p, MMTextBoxEditOperation op, MMTextBoxEditRequest *q)
+{
+    Test *t = p;
+    CHECK(op == MM_BOX_REMOVE && q->object == t->owner.selected_text);
+    return mm_scene_text_remove_undo(q->object, &t->s);
+}
+static int with_caption_edit(void *p, MMTextBoxEditApply operation)
+{
+    Obj *caption = p;
+    MMTextBoxEditServices services = {0};
+    services.context = caption->test;
+    services.state = caption_data;
+    services.call = caption_edit_call;
+    return operation(caption, &services);
+}
+static void test_movie_caption(int typed)
 {
     Test t;
     MMMovieScenes scenes = {0};
@@ -711,9 +732,18 @@ static void test_movie_caption(void)
     content.attach_caption = attach_caption;
     content.release_caption = release_caption;
     content.visible_caption = visible_caption;
+    if (typed)
+    {
+        t.s.events.with_caption = with_caption;
+        t.s.caption_scene = &t.owner;
+        content.attach_caption = NULL;
+        content.visible_caption = NULL;
+        content.with_caption_edit = with_caption_edit;
+    }
     CHECK(mm_movie_insert_caption(&t, 1, &content) && t.live == 1 && t.placement == 1);
     first = t.owner.selected_text;
     first->hidden = 1;
+    first->caption.current = 0;
     clear(&t);
     CHECK(mm_movie_insert_caption(&t, 1, &content) && t.live == 2 && t.placement == 2);
     second = t.owner.selected_text;
@@ -722,8 +752,19 @@ static void test_movie_caption(void)
     mm_movie_select_caption(0, &content);
     CHECK(t.owner.selected_text == second);
     clear(&t);
-    CHECK(mm_movie_remove_caption(0, &content));
+    CHECK(mm_movie_remove_caption(typed, &content));
     CHECK(!t.owner.selected_text && mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) == 1);
+    if (typed)
+    {
+        CHECK(t.active && !t.active->text.add && t.active->text.index == 1);
+        clear(&t);
+        t.caption_place_fail = 1;
+        CHECK(mm_movie_insert_caption(&t, 1, &content) == -21);
+        second = t.owner.selected_text;
+        CHECK(second && second->refs == 1 && t.live == 2 && t.placement == 2 &&
+              mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) == 2);
+        CHECK(t.active && t.active->text.add && t.active->text.index == 1);
+    }
     clean(&t);
 }
 static void test_actor(void)
@@ -1142,7 +1183,8 @@ int main(void)
 {
     test_actor();
     test_actor_clipboard();
-    test_movie_caption();
+    test_movie_caption(0);
+    test_movie_caption(1);
     test_text();
     test_public();
     test_actor_undo();

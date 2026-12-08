@@ -1713,23 +1713,14 @@ void TextBox::HideCore(void)
     host.Check(mm_text_box_hide(&_data, &services));
 }
 
-/****************************************************
- *
- * Removes a text box at a certain frame and has an undo.
- *
- * Parameters:
- *	None.
- *
- * Returns:
- *  fTrue if successful, else fFalse.
- *
- ****************************************************/
-bool TextBox::FHide(void)
+int TextBox::_WithEdit(void *object, MMTextBoxEditApply operation)
 {
-    AssertThis(0);
-    TextBoxEditHost host; host.box = this;
-    auto services = host.Services();
-    return host.Check(mm_text_box_hide_edit(this, &services)) > 0;
+    auto caption = static_cast<PTBOX>(object);
+    AssertPo(caption, 0);
+    TextBoxEditHost host;
+    host.box = caption;
+    const auto services = host.Services();
+    return host.Check(operation(caption, &services));
 }
 
 /****************************************************

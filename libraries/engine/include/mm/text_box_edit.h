@@ -104,7 +104,11 @@ typedef struct MMTextBoxEditServices
     MMU32 black, clear, update;
     /* Borrow the scene of a caption, or the current scene for undo when text is null. */
     const struct MMSceneOwner *(*scene_owner)(void *, void *text);
+    /* Guarded runtime scope supersedes the hide and attach-mouse edit operations. */
+    int (*with_runtime)(void *, void *text, MMTextBoxRuntimeApply, void *);
 } MMTextBoxEditServices;
+typedef int (*MMTextBoxEditApply)(void *caption, const MMTextBoxEditServices *);
+typedef int (*MMTextBoxEditScope)(void *caption, MMTextBoxEditApply);
 /* Factory bounds are read through INPUT_BOUNDS after initialization. All
  * constructors publish null first, then the completed owner. Duplicate instead
  * publishes the new document before suspension/replacement and nulls on failure. */
@@ -144,6 +148,8 @@ int mm_text_box_index(void *text, MMI32 *index, const MMTextBoxEditServices *);
 int mm_text_box_change(void *text, int kind, MMU32 value, const MMTextBoxEditServices *);
 int mm_text_box_show_edit(void *text, const MMTextBoxEditServices *);
 int mm_text_box_hide_edit(void *text, const MMTextBoxEditServices *);
+/* Apply the lifetime change without registering a second undo record. */
+int mm_text_box_hide_for_edit(void *text, const MMTextBoxEditServices *);
 int mm_text_box_add_edit_undo(void *text, void *record, const MMTextBoxEditServices *);
 int mm_text_box_clear_edit_undo(void *text, const MMTextBoxEditServices *);
 int mm_text_box_apply_selection(void *text, int kind, MMU32 value, const MMTextBoxEditServices *);
