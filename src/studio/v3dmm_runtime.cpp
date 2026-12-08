@@ -28,10 +28,11 @@ namespace V = MM::V3dmm;
 std::unique_ptr<Store> store;
 std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> packageState{
     nullptr, mm_movie_package_state_close};
-fs::path Path(PFilename filename)
+fs::path Path(const MMFilenameValue *filename)
 {
     String text;
-    filename->GetStnPath(&text);
+    text.SetRgch(const_cast<MMNativePathChar *>(mm_native_filename_path(filename)),
+                 mm_string_value_count(&filename->path));
     return fs::u8path(StudioPacks::UTF8(&text));
 }
 bool FilenameOf(const fs::path &path, PFilename result, FileType type = ftgNil)
@@ -120,11 +121,12 @@ struct NativeDocument
 {
     std::vector<std::string> libraries;
     V::WorkingFiles workingFiles{nullptr, mm_vmm_work_close};
-    bool Save(const MMMoviePackageSelection &selection, PFilename movie, PFilename destination) const
+    bool Save(const MMMoviePackageSelection &selection, const MMFilenameValue *movie,
+              const MMFilenameValue *destination) const
     {
         try
         {
-            if (!movie || !destination || destination->Ftg() != MM_SAVE_BUNDLE)
+            if (!movie || !destination || destination->state->type != MM_SAVE_BUNDLE)
                 throw std::runtime_error("This movie uses V3DMM content. Save it with a .vmm filename.");
             V::SaveAtomically(Path(destination), [&](const fs::path &candidate) {
                 const auto dependencies = ActiveMovieDependencies(libraries, selection);
@@ -145,7 +147,7 @@ const MMMoviePackageHost packageHost = {
     [](void *document) { delete static_cast<NativeDocument *>(document); },
     [](void *document, const MMMoviePackageSelection *selection, void *working, void *destination) -> int {
         return static_cast<NativeDocument *>(document)->Save(*selection,
-            static_cast<PFilename>(working), static_cast<PFilename>(destination));
+            static_cast<const MMFilenameValue *>(working), static_cast<const MMFilenameValue *>(destination));
     },
     [] {
         if (vptagm)
@@ -165,7 +167,7 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
         std::optional<V::Bundle> bundle;
         if (original)
         {
-            const auto path = Path(static_cast<PFilename>(original));
+            const auto path = Path(static_cast<const MMFilenameValue *>(original));
             bundle = *bundled ? std::optional<V::Bundle>(V::ReadBundle(path)) : V::ProbeBundle(path);
         }
         auto document = std::make_unique<NativeDocument>();
@@ -193,7 +195,9 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
             fs::create_directories(work);
             document->workingFiles = V::CreateWorkingFiles(work, "");
             const auto staged = V::StageWorkingMovie(*document->workingFiles, bundle->movie);
-            if (!FilenameOf(staged, static_cast<PFilename>(working)))
+            String path;
+            if (!StudioPacks::SetText(&path, staged.u8string()) ||
+                !mm_native_filename_build(static_cast<MMFilenameValue *>(working), path.Psz(), MM_FILENAME_NIL))
                 throw std::runtime_error("VMM working path cannot be represented by the movie engine");
         }
         auto selection = RetainMoviePackages(std::move(portable));

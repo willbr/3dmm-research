@@ -84,8 +84,8 @@ static const MMMovieContainerServices movieSaveContainerServices = {
     [](void *p) -> int { return static_cast<MovieSaveContainer *>(p)->bundled; },
     [](void *p, void *working, void *destination) -> int {
         auto container = static_cast<MovieSaveContainer *>(p);
-        auto path = static_cast<PFilename>(destination);
-        LegacyLong row[] = {800, working != nullptr, path && path->Ftg() == MM_SAVE_BUNDLE, container->fail};
+        auto path = static_cast<const MMFilenameValue *>(destination);
+        LegacyLong row[] = {800, working != nullptr, path && path->state->type == MM_SAVE_BUNDLE, container->fail};
         container->trace->insert(container->trace->end(), row, row + 4);
         return working && !container->fail;
     },
@@ -196,7 +196,7 @@ static bool TestPrivateMovieSave(PMovie parent)
     {
         MovieStateFixture loaded;
         const auto services = EngineMovieHost::OwnerServices();
-        ok = mm_movie_load(&loaded, &path, cnoNil, &services) && loaded.sceneCount == 0;
+        ok = loaded.Load(path, cnoNil, services) && loaded.sceneCount == 0;
     }
     if (havePath && path.TExists() != tNo)
         path.FDelete();

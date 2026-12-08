@@ -282,7 +282,8 @@ const MMNamedArchiveCacheServices *KauaiWorkingResourceServices()
 MMResourceCache *OpenWorkingResourceCache(Filename *name, bool create, MMI32 budget)
 {
     AssertPo(name, ffniFile);
-    return mm_private_archive_open_named_cache(KauaiWorkingResourceServices(), name, create, budget);
+    auto value = name->CoreValue();
+    return mm_private_archive_open_named_cache(KauaiWorkingResourceServices(), &value, create, budget);
 }
 
 MMResourceCache *OpenForestResourceCache(MMResourceCache *source, MMU32 type, MMU32 number)
@@ -308,7 +309,8 @@ MMResourceCache *OpenSharedTypedCache(Filename *name, bool preferWorking, bool &
         [](void *archive) -> int { return static_cast<PChunkyFile>(archive)->FSetGrfcfl(fcflNil); },
         [](void *file) -> void * { return FileObject::ExistingAdapter(static_cast<MMRegisteredFile *>(file)); }};
     int live;
-    const auto cache = mm_shared_archive_cache_open(&services, name, preferWorking, budget, &live, reader);
+    auto value = name->CoreValue();
+    const auto cache = mm_shared_archive_cache_open(&services, &value, preferWorking, budget, &live, reader);
     selected = live != 0;
     return cache;
 }
@@ -374,7 +376,7 @@ MMResourceServices ChunkyResourceFile::_Services()
                 else if (cache->_privateArchive)
                 {
                     const auto reader = cache->ReadOwner();
-                    mm_block_file_copy_name(reader->payloads.files, reader->storage->owner->files.main_file, &file);
+                    KauaiCopyBlockFilename(reader->payloads.files, reader->storage->owner->files.main_file, file);
                     file.GetStnPath(&path);
                 }
                 else

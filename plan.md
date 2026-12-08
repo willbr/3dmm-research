@@ -4637,9 +4637,16 @@ replacement and temporary name selection. They use the same naming
 sequence and cached temporary directory. Legacy `Filename` arguments
 are borrowed as C views and saved names are copied back at that boundary.
 
-Next, pass C filename values from Studio's movie open and save services
-to the registered provider. Keep filename conversion at the application
-boundary and preserve remembered targets and portable movie mounts.
+Studio now passes counted C filename views from movie open, save and
+autosave through the registered provider. Save stages, archive retry
+scratch names, remembered VMM destinations and extracted working movie
+paths have C-owned storage. Studio's portable package host converts to
+or from its filesystem paths at that boundary. Legacy callers still share
+registrations and working archive caches through their filename views.
+
+Next, move the working provider's configuration into a C entry point.
+Keep Studio's diagnostics and legacy object adapters at the boundary, and
+retain one registry and temporary naming sequence for both callers.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

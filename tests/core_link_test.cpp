@@ -1890,12 +1890,12 @@ static void TestMoviePersistence()
         Check(mm_movie_save(&movie, &services)); // Replacing the roll call retains graph children.
         record(movie);
         MovieStateFixture alias;
-        Check(mm_movie_load(&alias, &destination, cnoNil, &services));
+        Check(alias.Load(destination, cnoNil, services));
         Check(mm_resource_cache_reader(static_cast<MMResourceCache *>(alias.resources)) == archive.reader);
     }
     {
         MovieStateFixture loaded;
-        Check(mm_movie_load(&loaded, &destination, cnoNil, &services));
+        Check(loaded.Load(destination, cnoNil, services));
         record(loaded);
         Check(loaded.sceneCount == 1 && loaded.actorIdLimit == 43 && loaded.actors.count == 1);
         ChunkNumber explicitRoot = loaded.movieNumber;
@@ -1917,19 +1917,19 @@ static void TestMoviePersistence()
         Check(mm_movie_title_set(&loaded.title, movieTitle.Prgch(), movieTitle.Cch()));
         Check(mm_movie_save(&loaded, &services)); // Save back to the currently open file.
         record(loaded);
-        Check(mm_movie_load(&loaded, &destination, explicitRoot, &services));
+        Check(loaded.Load(destination, explicitRoot, services));
         Check(mm_resource_cache_reader(static_cast<MMResourceCache *>(loaded.resources)) == archive.reader);
         record(loaded);
         // A failed load leaves already-open state intact.
         const auto resources = loaded.resources;
-        Check(!mm_movie_load(&loaded, &destination, explicitRoot + 10000, &services));
+        Check(!loaded.Load(destination, explicitRoot + 10000, services));
         Check(loaded.resources == resources);
         record(loaded);
         Check(loaded.actors.count == 1 && loaded.actorIdLimit == 43);
     }
     {
         MovieStateFixture reopened; // All prior archive handles have been released.
-        Check(mm_movie_load(&reopened, &destination, cnoNil, &services));
+        Check(reopened.Load(destination, cnoNil, services));
         record(reopened);
         String movieTitle;
         MovieStateFixture::CopyTitle(reopened, movieTitle);
@@ -1942,14 +1942,14 @@ static void TestMoviePersistence()
         const auto copyServices = MovieStateFixture::FileServices(&copy);
         {
             MovieStateFixture movie, original, saved;
-            Check(mm_movie_load(&movie, &destination, cnoNil, &services));
+            Check(movie.Load(destination, cnoNil, services));
             const auto owner = mm_resource_cache_reader(static_cast<MMResourceCache *>(movie.resources));
             String title(PszLit("Saved to a new path"));
             Check(mm_movie_title_set(&movie.title, title.Prgch(), title.Cch()));
             Check(mm_movie_save(&movie, &copyServices));
-            Check(mm_movie_load(&saved, &copy, cnoNil, &services));
+            Check(saved.Load(copy, cnoNil, services));
             Check(mm_resource_cache_reader(static_cast<MMResourceCache *>(saved.resources)) == owner);
-            Check(mm_movie_load(&original, &destination, cnoNil, &services));
+            Check(original.Load(destination, cnoNil, services));
             Check(mm_resource_cache_reader(static_cast<MMResourceCache *>(original.resources)) != owner);
             MovieStateFixture::CopyTitle(original, title);
             Check(title.FEqualSz(PszLit("Saved after load")));

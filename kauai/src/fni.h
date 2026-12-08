@@ -93,6 +93,7 @@ class Filename : public Filename_PAR
     Filename(void);
     Filename(Filename &);
     Filename &operator=(Filename &);
+    MMFilenameValue CoreValue() { return _ValueView(); }
 
 // building FNIs
 #ifdef MAC

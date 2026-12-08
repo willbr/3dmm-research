@@ -33,6 +33,7 @@
 #include "mm/actor_record.h"
 #include "mm/movie_content.h"
 #include "mm/movie_compose.h"
+#include "mm/native_named_file.h"
 #include "mm/scene_selection.h"
 
 //
@@ -549,7 +550,7 @@ class Movie : public Movie_PAR
     MMMovieState _data; // Archive state and roll-call ownership, independent of views.
 
     MMMovieSaveState _save; // Save flags and saved-file reference owned by C.
-    Filename _containerName;
+    MMNativeFilename _containerName{{MM_FILENAME_NIL}, {}};
     bool _FNeedsContainer();
 
     MMMovieScenes _scenes; // Current scene reference and index owned by C control.
@@ -586,8 +587,13 @@ class Movie : public Movie_PAR
     struct SaveHost
     {
         PMovie movie;
-        Filename temporary, unique, archiveScratch;
-        explicit SaveHost(PMovie value) : movie(value) {}
+        MMNativeFilename temporaryName{}, uniqueName{}, scratchName{};
+        MMFilenameValue temporary, unique, archiveScratch, containerName;
+        explicit SaveHost(PMovie value)
+            : movie(value), temporary(mm_native_filename_view(&temporaryName)), unique(mm_native_filename_view(&uniqueName)),
+              archiveScratch(mm_native_filename_view(&scratchName)), containerName(mm_native_filename_view(&value->_containerName))
+        {
+        }
     };
     MMMovieSaveServices _SaveServices(SaveHost *);
     struct SceneHost
@@ -602,7 +608,7 @@ class Movie : public Movie_PAR
     };
     struct RuntimeHost;
     static MMMovieRuntimeServices _RuntimeServices(RuntimeHost *);
-    void _SetTitle(PFilename pfni = pvNil);            // Set the title of the movie based on given file name.
+    void _SetTitle(const MMFilenameValue *filename = nullptr);
 
   public:
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
@@ -778,6 +784,7 @@ class Movie : public Movie_PAR
     bool FGetFni(Filename *pfni);                  // For saving to a file
     bool FSave(long cid);                     // For saving to a file, (calls FGetFni and FSaveToFni)
     bool FSaveToFni(Filename *pfni, bool fSetFni); // For doing a Save As or Save
+    // The Studio container host receives native MMFilenameValue views.
     static void SetContainerPrepare(MMMovieContainerPrepare);
     bool CommitContainer() { return mm_movie_container_commit(&_save.container) != 0; }
     void *ContainerDocument(const MMMovieContainerServices *services) const

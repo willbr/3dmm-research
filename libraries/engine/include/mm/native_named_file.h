@@ -26,6 +26,9 @@ typedef MMFilenameOwned16 MMNativeFilename;
 typedef MMFilenameOwned8 MMNativeFilename;
 #endif
 MMFilenameValue mm_native_filename_view(MMNativeFilename *);
+/* Borrow the terminated path in a view using the native character profile. */
+const MMNativePathChar *mm_native_filename_path(const MMFilenameValue *);
+int mm_native_filename_build(const MMFilenameValue *, const MMNativePathChar *, MMI32 default_type);
 MMFilenamePathHost mm_native_filename_path_host(void);
 
 typedef struct MMNativeFileNames

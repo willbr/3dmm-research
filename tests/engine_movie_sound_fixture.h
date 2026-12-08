@@ -77,7 +77,7 @@ static bool TestPrivateSoundRoundTrip(PMovie parent, PFileObject input, long sty
     {
         MovieStateFixture loaded;
         const auto services = EngineMovieHost::OwnerServices();
-        ok = mm_movie_load(&loaded, &path, cnoNil, &services) && loaded.sceneCount == 1;
+        ok = loaded.Load(path, cnoNil, services) && loaded.sceneCount == 1;
         if (ok)
         {
             auto resources = static_cast<MMResourceCache *>(loaded.resources);

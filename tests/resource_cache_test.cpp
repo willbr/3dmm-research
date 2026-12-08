@@ -8,6 +8,7 @@
 #include "resource_archive_host.h"
 #include "mm/chunk_copy.h"
 #include "mm/native_archive_file.h"
+#include "mm/native_named_file.h"
 #include "mm/private_archive_cache.h"
 #include "mm/tag.h"
 #undef size
@@ -465,13 +466,19 @@ static int NamedWorkingCacheCase()
 {
     Filename path;
     CHECK(path.FGetTemp());
+    auto legacyPath = path.CoreValue();
+    MMNativeFilename input, output;
+    auto inputName = mm_native_filename_view(&input);
+    auto outputName = mm_native_filename_view(&output);
+    const auto nativePaths = mm_native_filename_path_host();
+    CHECK(mm_native_filename_build(&inputName, mm_native_filename_path(&legacyPath), path.Ftg()));
     auto failed = *KauaiWorkingResourceServices();
     struct AllocationProbe
     {
-        Filename *name;
+        MMFilenameValue *name;
         int attempts = 0;
         bool sawFile = false;
-    } probe{&path};
+    } probe{&inputName};
     const MMStorageAllocator reject = {
         &probe,
         [](void *p, void *, MMU32, MMU32, int) -> void * {
@@ -482,11 +489,11 @@ static int NamedWorkingCacheCase()
         },
         [](void *, void *, MMU32) {}};
     failed.owner_allocator = &reject;
-    CHECK(!mm_private_archive_open_named_cache(&failed, &path, true, 128));
+    CHECK(!mm_private_archive_open_named_cache(&failed, &inputName, true, 128));
     CHECK(probe.attempts == 1 && probe.sawFile && !FileObject::PfilFromFni(&path) && path.TExists() == tNo);
 
     const auto services = KauaiWorkingResourceServices();
-    auto created = mm_private_archive_open_named_cache(services, &path, true, 128);
+    auto created = mm_private_archive_open_named_cache(services, &inputName, true, 128);
     CHECK(created && created->budget == 128);
     const auto reader = mm_resource_cache_reader(created);
     const auto *blocks = reader->storage->block_files;
@@ -497,20 +504,22 @@ static int NamedWorkingCacheCase()
     CHECK(!stored->owner && stored->state->type == path.Ftg());
     MMU32 flags;
     CHECK(mm_block_file_get_flags(blocks, file, &flags) && (flags & MM_FILE_TEMP));
-    CHECK(!mm_private_archive_open_named_cache(&failed, &path, false, 256));
+    CHECK(!mm_private_archive_open_named_cache(&failed, &inputName, false, 256));
     CHECK(probe.attempts == 2 && probe.sawFile && mm_resource_cache_reader(created) == reader);
-    auto alias = mm_private_archive_open_named_cache(services, &path, false, 256);
+    auto alias = mm_private_archive_open_named_cache(services, &inputName, false, 256);
     CHECK(alias && alias != created && alias->budget == 256 && mm_resource_cache_reader(alias) == reader);
-    CHECK(mm_block_file_find(blocks, &path) == record && record->object == record);
+    CHECK(mm_block_file_find(blocks, &inputName) == record && record->object == record);
     auto *legacy = FileObject::PfilOpen(&path);
     CHECK(legacy && FileObject::CoreFileRegistration(legacy) == record && record->object == legacy);
-    CHECK(mm_block_file_find(blocks, &path) == record && legacy->CactRef() == 2);
+    CHECK(mm_block_file_find(blocks, &inputName) == record && legacy->CactRef() == 2);
     Filename moved(path), name;
     CHECK(moved.FGetUnique(path.Ftg()) && legacy->FRename(&moved));
-    CHECK(!mm_block_file_find(blocks, &path) && mm_block_file_find(blocks, &moved) == record);
-    mm_block_file_copy_name(blocks, file, &name);
-    CHECK(name.FEqual(&moved) && name.Ftg() == moved.Ftg());
-    CHECK(blocks->names->replace(blocks->context, file, &path) && mm_block_file_find(blocks, &path) == record);
+    auto movedName = moved.CoreValue();
+    CHECK(!mm_block_file_find(blocks, &inputName) && mm_block_file_find(blocks, &movedName) == record);
+    mm_block_file_copy_name(blocks, file, &outputName);
+    CHECK(mm_filename_equal(&outputName, &nativePaths, &movedName) && outputName.state->type == moved.Ftg());
+    CHECK(blocks->names->replace(blocks->context, file, &inputName) &&
+          mm_block_file_find(blocks, &inputName) == record);
     legacy->GetFni(&name);
     CHECK(name.FEqual(&path) && name.Ftg() == path.Ftg());
     legacy->Release();
@@ -527,9 +536,9 @@ static int NamedWorkingCacheCase()
     mm_resource_cache_release(alias);
     CHECK(!FileObject::PfilFromFni(&path) && path.TExists() == tYes);
 
-    CHECK(!mm_private_archive_open_named_cache(&failed, &path, false, 256));
+    CHECK(!mm_private_archive_open_named_cache(&failed, &inputName, false, 256));
     CHECK(probe.attempts == 3 && probe.sawFile && !FileObject::PfilFromFni(&path) && path.TExists() == tYes);
-    auto reopened = mm_private_archive_open_named_cache(services, &path, false, 256);
+    auto reopened = mm_private_archive_open_named_cache(services, &inputName, false, 256);
     CHECK(reopened && mm_resource_cache_contains(reopened, type, number, 0));
     CHECK(mm_resource_cache_reader(reopened)->storage->owner->add_to_extra);
     mm_resource_cache_release(reopened);

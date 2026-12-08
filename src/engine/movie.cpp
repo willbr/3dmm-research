@@ -28,7 +28,6 @@ Actors, Text boxes, etc.
 
 #include <cstdio>
 #include <exception>
-#include <memory>
 #include "soc.h"
 #include "document_storage_host.h"
 #include "resource_archive_host.h"
@@ -148,34 +147,19 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
 #endif
     s.stage_path = [](void *p, const MMBlockFileServices *files, void *path, MMMovieSavePath *out) -> int {
         auto &host = *static_cast<SaveHost *>(p);
-        const auto destination = static_cast<PFilename>(path);
+        const auto destination = static_cast<const MMFilenameValue *>(path);
         auto &name = destination ? host.unique : host.temporary;
-        try
+        MMNativePathChar native[kcchMaxStn + 1];
+        int status;
+        auto stage = mm_native_stage_open_movie(files, mm_native_filename_path(destination), native, kcchMaxStn + 1, &status);
+        if (!stage || !mm_native_filename_build(&name, native, destination ? destination->state->type : vftgTemp))
         {
-            String text;
-            if (destination)
-                destination->GetStnPath(&text);
-            MMNativePathChar native[kcchMaxStn + 1];
-            int status;
-            std::unique_ptr<MMNativeStage, decltype(&mm_native_stage_close)> stage(
-                mm_native_stage_open_movie(files, destination ? text.Psz() : nullptr, native, kcchMaxStn + 1, &status),
-                mm_native_stage_close);
-            if (!stage)
-            {
-                PushErc(ercFniGeneral);
-                return 0;
-            }
-            text.SetSz(native);
-            if (!name.FBuildFromPath(&text, destination ? destination->Ftg() : vftgTemp))
-                return 0;
-            *out = {&name, stage.release(), mm_native_stage_release};
-            return 1;
-        }
-        catch (...)
-        {
+            mm_native_stage_close(stage);
             PushErc(ercFniGeneral);
             return 0;
         }
+        *out = {&name, stage, mm_native_stage_release};
+        return 1;
     };
     s.working_cache = KauaiWorkingResourceServices();
     s.archive_scratch = &host->archiveScratch;
@@ -184,16 +168,19 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
     s.archive_options_issue = [](void *) { Assert(false, "failed to set movie archive options"); };
     s.files = s.working_cache->archives->blocks;
     s.read_only = [](void *, void *p) -> int {
-        String path;
-        static_cast<PFilename>(p)->GetStnPath(&path);
         MMNativePathInfo info;
-        return mm_native_path_info(path.Psz(), &info) == MM_NATIVE_FOUND && info.read_only;
+        return mm_native_path_info(mm_native_filename_path(static_cast<const MMFilenameValue *>(p)), &info) ==
+                   MM_NATIVE_FOUND && info.read_only;
     };
-    s.container_name = [](void *p) -> void * { return &static_cast<SaveHost *>(p)->movie->_containerName; };
+    s.container_name = [](void *p) -> void * { return &static_cast<SaveHost *>(p)->containerName; };
     s.copy_container_name = [](void *p, void *output) {
-        *static_cast<PFilename>(output) = static_cast<SaveHost *>(p)->movie->_containerName;
+        mm_filename_owned_copy(static_cast<MMFilenameValue *>(output), &static_cast<SaveHost *>(p)->containerName, 1,
+                               nullptr);
     };
-    s.set_container_name = [](void *p, void *path) { static_cast<SaveHost *>(p)->movie->_containerName = *static_cast<PFilename>(path); };
+    s.set_container_name = [](void *p, void *path) {
+        mm_filename_owned_copy(&static_cast<SaveHost *>(p)->containerName, static_cast<const MMFilenameValue *>(path),
+                               1, nullptr);
+    };
     s.long_op = [](void *, int begin) { if (begin) vpappb->BeginLongOp(); else vpappb->EndLongOp(); };
     s.document_dirty = [](void *p, int dirty) { static_cast<SaveHost *>(p)->movie->_fDirty = dirty != 0; };
     s.with_scene_store = Scene::_WithStore;
@@ -206,9 +193,13 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
     s.clear_errors = [](void *) { vpers->Clear(); };
     s.save_error = [](void *) { PushErc(ercSocSaveFailure); };
     s.bad_file = [](void *) { PushErc(ercSocBadFile); };
-    s.update_title = [](void *p, void *path) { static_cast<SaveHost *>(p)->movie->_SetTitle(static_cast<PFilename>(path)); };
+    s.update_title = [](void *p, void *path) {
+        static_cast<SaveHost *>(p)->movie->_SetTitle(static_cast<const MMFilenameValue *>(path));
+    };
     s.clear_undo = [](void *p) { static_cast<SaveHost *>(p)->movie->ClearUndo(); };
-    s.is_vmm = [](void *path) -> int { return path && static_cast<PFilename>(path)->Ftg() == MM_SAVE_BUNDLE; };
+    s.is_vmm = [](void *path) -> int {
+        return path && static_cast<const MMFilenameValue *>(path)->state->type == MM_SAVE_BUNDLE;
+    };
     s.source_archive = [](void *, MMI32 source) -> int {
         Filename path;
         return vptagm && vptagm->SourceArchive(source, kftgContent, 0, &path);
@@ -263,10 +254,11 @@ struct Movie::RuntimeHost
 {
     SceneHost sceneHost;
     MMMovieOwnerServices owner;
-    Filename working;
+    MMNativeFilename workingName{};
+    MMFilenameValue working;
 
     explicit RuntimeHost(PMovie movie)
-        : sceneHost(movie), owner(EngineMovieHost::OwnerServices())
+        : sceneHost(movie), owner(EngineMovieHost::OwnerServices()), working(mm_native_filename_view(&workingName))
     {
     }
 };
@@ -356,7 +348,9 @@ PMovie Movie::PmvieNew(bool fHalfMode, PMovieClientCallbacks pmcc, Filename *pfn
         return pvNil;
     RuntimeHost host(movie);
     const auto services = _RuntimeServices(&host);
-    return mm_movie_runtime_open(&movie->_runtime, static_cast<BASE *>(pmcc), pfni, cno, fHalfMode, &services)
+    auto name = pfni ? pfni->CoreValue() : MMFilenameValue{};
+    return mm_movie_runtime_open(&movie->_runtime, static_cast<BASE *>(pmcc), pfni ? &name : nullptr, cno, fHalfMode,
+                                 &services)
                ? movie : pvNil;
 }
 
@@ -1310,7 +1304,8 @@ bool Movie::FAutoSave(PFilename pfni, bool fCleanRollCall)
     AssertNilOrPo(pfni, ffniFile);
     SaveHost host(this);
     auto services = _SaveServices(&host);
-    return mm_movie_autosave(pfni, fCleanRollCall, &services) != 0;
+    auto name = pfni ? pfni->CoreValue() : MMFilenameValue{};
+    return mm_movie_autosave(pfni ? &name : nullptr, fCleanRollCall, &services) != 0;
 }
 
 /****************************************************
@@ -1331,7 +1326,8 @@ bool Movie::FGetFni(Filename *pfni)
     AssertPo(pfni, 0);
     SaveHost host(this);
     auto services = _SaveServices(&host);
-    return mm_movie_save_name(pfni, &services) != 0;
+    auto name = pfni->CoreValue();
+    return mm_movie_save_name(&name, &services) != 0;
 }
 
 /***************************************************************************
@@ -1369,7 +1365,8 @@ bool Movie::FSaveToFni(Filename *pfni, bool fSetFni)
     AssertNilOrPo(pfni, ffniFile);
     SaveHost host(this);
     auto services = _SaveServices(&host);
-    return mm_movie_save_to(pfni, fSetFni, &services) != 0;
+    auto name = pfni ? pfni->CoreValue() : MMFilenameValue{};
+    return mm_movie_save_to(pfni ? &name : nullptr, fSetFni, &services) != 0;
 }
 
 /***************************************************************************
@@ -2727,7 +2724,9 @@ void Movie::ResetTitle(void)
     Filename fni;
 
     mm_movie_title_set(&_data.title, nullptr, 0);
-    _SetTitle(FGetFni(&fni) ? &fni : pvNil);
+    const bool haveName = FGetFni(&fni);
+    const auto name = fni.CoreValue();
+    _SetTitle(haveName ? &name : nullptr);
 }
 
 /***************************************************************************
@@ -2983,13 +2982,16 @@ bool Movie::FUnusedSndsUser(bool *pfHaveValid)
  *  None.
  *
  **************************************************************************/
-void Movie::_SetTitle(PFilename filename)
+void Movie::_SetTitle(const MMFilenameValue *filename)
 {
-    struct Host { PMovie movie; PFilename filename; } host = {this, filename};
+    struct Host { PMovie movie; const MMFilenameValue *filename; } host = {this, filename};
     const MMMovieTitleServices services = {&host,
         [](void *c, MMMovieTitle *title) {
-            String value; static_cast<Host *>(c)->filename->GetLeaf(&value);
-            AssertDo(mm_movie_title_set(title, value.Prgch(), value.Cch()), "bad leaf title");
+            achar characters[kcchMaxStn + 2];
+            const MMStringValue value = {characters, sizeof(achar), nullptr, nullptr};
+            const auto paths = mm_native_filename_path_host();
+            mm_filename_get_leaf(static_cast<Host *>(c)->filename, &paths.value, &value);
+            AssertDo(mm_movie_title_set(title, characters + 1, mm_string_value_count(&value)), "bad leaf title");
         },
         [](void *c, MMMovieTitle *title) {
             String value; static_cast<Host *>(c)->movie->Pmcc()->GetStn(idsEngineDefaultTitle, &value);

@@ -2721,7 +2721,7 @@ int __cdecl main(int argc, char **argv)
     {
         MovieStateFixture stored;
         const auto services = MovieStateFixture::FileServices(&fniMovie);
-        if (!mm_movie_load(&stored, &fniMovie, cnoNil, &services))
+        if (!stored.Load(fniMovie, cnoNil, services))
             BAIL("core movie load failed");
         const auto cache = static_cast<MMResourceCache *>(stored.resources);
         const MovieArchiveFixture archive(cache);

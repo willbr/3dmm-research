@@ -23,6 +23,28 @@ MMFilenameValue mm_native_filename_view(MMNativeFilename *filename)
 #endif
 }
 
+const MMNativePathChar *mm_native_filename_path(const MMFilenameValue *name)
+{
+    return name ? (const MMNativePathChar *)name->path.buffer + 1 : NULL;
+}
+
+int mm_native_filename_build(const MMFilenameValue *name, const MMNativePathChar *path, MMI32 default_type)
+{
+    MMNativeFilename storage;
+    const MMFilenameValue input = mm_native_filename_view(&storage);
+    const MMFilenamePathHost host = mm_native_filename_path_host();
+    MMI32 length = 0;
+    while (length < 255 && path[length])
+        ++length;
+    if (path[length])
+    {
+        mm_filename_value_clear(name, &host.value);
+        return 0;
+    }
+    mm_string_value_set(&input.path, path, length);
+    return mm_filename_build(name, &host, &input.path, default_type);
+}
+
 static unsigned upper_byte(void *p, unsigned ch)
 {
     char byte = (char)ch;
@@ -129,7 +151,7 @@ void mm_native_file_bind_names(MMFileOpsHost *host, MMNativeFileNames *names)
 }
 
 static const MMNativePathChar *file_path(const MMNativeNamedFile *file)
-{ return (const MMNativePathChar *)file->name.path.buffer + 1; }
+{ return mm_native_filename_path(&file->name); }
 
 static void enter(void *p)
 {

@@ -3,9 +3,12 @@
 #define KAUAI_HANDLE_SERVICES_H
 #include "mm/block_owner.h"
 class FileObject;
+class Filename;
 const MMHandleServices *KauaiHandleServices();
 const MMBlockFileServices *KauaiBlockFileServices();
+// Working-file name arguments are MMFilenameValue views.
 const MMBlockFileServices *KauaiWorkingFileServices();
+void KauaiCopyBlockFilename(const MMBlockFileServices *, void *file, Filename &);
 FileObject *KauaiFileObjectForBlock(const MMBlockFileServices *, void *file);
 #ifdef DEBUG
 void KauaiMarkBlockFile(const MMBlockFileServices *, void *);

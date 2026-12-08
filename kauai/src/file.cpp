@@ -73,9 +73,14 @@ const MMBlockFileServices *KauaiBlockFileServices()
 const MMBlockFileServices *KauaiWorkingFileServices()
 {
     static const auto ops = FileObject::CoreWorkingFileOps();
-    static MMRegisteredBlockFiles binding = {&ops, nullptr, CreateTemporaryFile, nullptr, FileObject::CoreFilenameView};
+    static MMRegisteredBlockFiles binding = {&ops, nullptr, CreateTemporaryFile, nullptr, nullptr};
     static const auto services = mm_registered_block_files(&binding);
     return &services;
+}
+void KauaiCopyBlockFilename(const MMBlockFileServices *files, void *file, Filename &name)
+{
+    auto value = name.CoreValue();
+    mm_block_file_copy_name(files, file, files == KauaiWorkingFileServices() ? static_cast<void *>(&value) : &name);
 }
 PFileObject KauaiFileObjectForBlock(const MMBlockFileServices *files, void *token)
 {

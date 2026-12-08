@@ -270,7 +270,8 @@ const MMNamedArchiveServices *KauaiNamedArchiveServices()
 MMPrivateArchive *KauaiWorkingArchive(Filename *name, bool create)
 {
     AssertPo(name, ffniFile);
-    return mm_private_archive_open_named(KauaiNamedArchiveServices(), name, create);
+    auto value = name->CoreValue();
+    return mm_private_archive_open_named(KauaiNamedArchiveServices(), &value, create);
 }
 
 MMChunkLink *ChunkyFile::_NewArchiveLink(void *)
@@ -797,7 +798,16 @@ bool ChunkyFile::FSave(ChunkTagOrType ctgCreator, Filename *pfni)
 bool KauaiSaveChunkOwner(MMChunkOwnerStorage *storage, ChunkTagOrType creator, Filename *pfni)
 {
     Filename scratch;
-    const bool ok = mm_chunk_owner_save(storage, pfni, &scratch, creator, koskCur) == MM_CHUNK_OK;
+    int status;
+    if (storage->block_files == KauaiWorkingFileServices())
+    {
+        auto destination = pfni ? pfni->CoreValue() : MMFilenameValue{};
+        auto temporary = scratch.CoreValue();
+        status = mm_chunk_owner_save(storage, pfni ? &destination : nullptr, &temporary, creator, koskCur);
+    }
+    else
+        status = mm_chunk_owner_save(storage, pfni, &scratch, creator, koskCur);
+    const bool ok = status == MM_CHUNK_OK;
     if (!ok)
         KauaiReportChunkSaveFailure(!pfni && storage->owner->files.invalid_main);
     return ok;

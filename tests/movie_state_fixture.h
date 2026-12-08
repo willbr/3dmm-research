@@ -21,6 +21,12 @@ struct MovieStateFixture : MMMovieState
         out.SetRgch(const_cast<achar *>(text), movie.title.count);
     }
 
+    bool Load(Filename &path, ChunkNumber root, const MMMovieOwnerServices &services)
+    {
+        auto value = path.CoreValue();
+        return mm_movie_load(this, &value, root, &services) != 0;
+    }
+
     static MMMovieOwnerServices FileServices(PFilename destination)
     {
         auto services = EngineMovieHost::OwnerServices();

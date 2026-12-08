@@ -190,7 +190,7 @@ PDataBlockStream DataBlockStream::PstblNew(MMOwnedBlock *source)
         (source->files == KauaiBlockFileServices() || source->files == KauaiWorkingFileServices()))
     {
         Filename filename;
-        mm_block_file_copy_name(source->files, source->file, &filename);
+        KauaiCopyBlockFilename(source->files, source->file, filename);
         removable = (filename.Grfvk() & (fvkFloppy | fvkCD | fvkRemovable)) != 0;
     }
     if (!mm_wave_stream_prepare(source, &stream->_stream.block, removable, kcbCacheCharge,

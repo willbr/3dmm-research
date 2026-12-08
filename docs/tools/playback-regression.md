@@ -41384,3 +41384,39 @@ sequences matched the preceding build. All 144 retail verdicts
 matched, including 45 differences and 40 inconclusive comparisons.
 Generated linker and symbol files were compressed to make space for
 the captures. Evidence is in `tmp/c89-native-filenames`.
+
+## C89 filenames for Studio movie open and save (8 December 2026)
+
+Studio's movie open, save and autosave calls now pass counted C filename
+views to the registered working-file provider. Stage names, archive retry
+scratch names, the remembered VMM destination and the extracted working
+movie path use C-owned storage. The working-cache fixture opens, renames
+and reopens a registered archive through both name interfaces and checks
+that the registration and file type survive the round trip.
+
+Studio and Marcus rebuilt, and Marcus was relaunched. All 52 focused x64
+tests, 46 focused x86 tests, 23 standalone x86 tests and 31 strict C89
+syntax checks passed. The x86 suite passed on rerun after the first run
+reported that the V3DMM test executable was busy. The changed C source
+also passed strict compilation on Windows x86 and x64 in both path
+profiles and on Linux x64. The native save round trip matched the saved
+movie bytes and all 18 fingerprints and released its private workspaces.
+
+Studio's ordinary and read-only saves, recovered locked-file save and
+six VMM outputs matched the previous build byte for byte. Studio
+reopened a bundle with a `.3mm` extension by signature. Rejecting a
+malformed VMM restored the previous content mounts, actor state and
+viewport. Retail reopened Save As, Save and the recovered locked-file
+output with matching actor state in suite `20261208T194114Z-5740110b`.
+
+Suite `20261208T194522Z-8752bccd` completed 48 runs, using 16 retained
+retail captures and nine host captures from the first attempt before
+the disk-space stop. The other 23 host captures ran after resumption.
+All 251 seek images per player matched suite
+`20261208T192041Z-209f8efb`. Eight Marcus frame and presentation
+sequences, two audible PCM captures and eight SDL frame, presentation
+and sound-event sequences also matched. All 144 retail verdicts
+matched, including 45 differences and 40 inconclusive comparisons.
+The capture tool retained metadata for one superseded suite, and
+byte-identical generated capture files share disk storage. Evidence
+is in `tmp/c89-movie-filename-values`.
