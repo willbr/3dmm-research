@@ -178,6 +178,7 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     const MMTextSelection &Selection() const { return _selection; }
     int Reformats() const { return _reformats; }
     int PixelScrolls() const { return _pixelScrolls; }
+    int ScrollRequests() const { return _scrollRequests; }
     void AttachRuler(PTextRuler ruler) { _ptrul = ruler; }
     bool TypingStyleMatches(const CHP &style) const
     {
@@ -193,6 +194,11 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     {
         ++_pixelScrolls;
         RichTextDocumentGraphicsObject::_ScrollDxpDyp(dx, dy);
+    }
+    void _Scroll(long horizontal, long vertical, long x, long y) override
+    {
+        ++_scrollRequests;
+        RichTextDocumentGraphicsObject::_Scroll(horizontal, vertical, x, y);
     }
     PT PointerAt(long character)
     {
@@ -287,7 +293,7 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
     }
 
   private:
-    int _reformats = 0, _pixelScrolls = 0;
+    int _reformats = 0, _pixelScrolls = 0, _scrollRequests = 0;
     long _promptSize = 0;
 };
 
@@ -309,6 +315,7 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
     long LineHeight() const { return _dypLine; }
     long Delta() const { return _delta; }
     int PixelScrolls() const { return _pixelScrolls; }
+    int ScrollRequests() const { return _scrollRequests; }
     const MMTextSelection &Selection() const { return _selection; }
     PT PointerAt(long byte)
     {
@@ -386,6 +393,12 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
     }
 
   protected:
+    void _Scroll(long horizontal, long vertical, long x, long y) override
+    {
+        ++_scrollRequests;
+        TextDocumentByteStreamDisplay::_Scroll(horizontal, vertical, x, y);
+    }
+
     void _ScrollDxpDyp(long dxp, long dyp) override
     {
         ++_pixelScrolls;
@@ -395,7 +408,7 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
 
   private:
     long _delta = 0;
-    int _pixelScrolls = 0;
+    int _pixelScrolls = 0, _scrollRequests = 0;
 };
 
 template<class View, class Paint>
@@ -636,10 +649,13 @@ int main()
     auto end = target->CpMac() - 1;
     CHECK(richView->LastLineMatches(11, end));
     target->SetSel(end, 0);
+    const auto richScrollRequests = richView->ScrollRequests();
     target->ShowSel();
     CHECK(richView->Vertical() == 0 && richView->CaretIsVisible(0));
-    CHECK(!richView->CaretIsVisible(end));
+    CHECK(!richView->CaretIsVisible(end) && richView->ScrollRequests() == richScrollRequests + 1);
     richView->SetSel(0, 0);
+    target->ShowSel();
+    CHECK(richView->ScrollRequests() == richScrollRequests + 1);
     CHECK(richView->CaretPixelsMatch());
     CMD_KEY cursor = {richView, cidKey, nullptr, chNil, kvkRight, 0, 1};
     CHECK(richView->FCmdKey(&cursor) && richView->Selection().focus == 1);
@@ -736,9 +752,14 @@ int main()
     byteView->SetSel(byteEnd, 0, false);
     byteView->ShowSel(false);
     CHECK(byteView->Vertical() == 0 && byteView->CaretIsVisible(0) && !byteView->CaretIsVisible(byteEnd));
+    byteView->SetSel(0, 0, false);
+    const auto byteScrollRequests = byteView->ScrollRequests();
+    byteView->ShowSel(false);
+    CHECK(byteView->ScrollRequests() == byteScrollRequests);
     byteView->SetSel(0, byteEnd, false);
     byteView->ShowSel(false);
     CHECK(byteView->Vertical() > 0 && byteView->CaretIsVisible(byteEnd) && !byteView->CaretIsVisible(0));
+    CHECK(byteView->ScrollRequests() == byteScrollRequests + 1);
     CHECK(!byteView->CaretIsVisible(lastLine));
     byteView->SetSel(byteEnd, lastLine, false);
     byteView->ShowSel(false);

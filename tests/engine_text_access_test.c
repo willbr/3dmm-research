@@ -673,8 +673,10 @@ static void byte_vertical_scroll(void)
 }
 typedef struct ByteSelectionProbe
 {
+    MMDocumentScroll target;
     MMI32 focus, focus_x, anchor_x, measured[2];
-    unsigned count, fail_at;
+    unsigned count, fail_at, applied;
+    int apply_error;
 } ByteSelectionProbe;
 
 static int byte_selection_measure(void *context, MMI32 at, MMI32 *x)
@@ -684,6 +686,16 @@ static int byte_selection_measure(void *context, MMI32 at, MMI32 *x)
     probe->measured[probe->count++] = at;
     *x = at == probe->focus ? probe->focus_x : probe->anchor_x;
     return probe->count == probe->fail_at ? -2 : 1;
+}
+
+static int byte_selection_apply(void *context, MMI32 horizontal, MMI32 vertical, MMI32 x, MMI32 y)
+{
+    ByteSelectionProbe *probe = context;
+    CHECK(horizontal == MM_DOC_SCROLL_TO_VALUE && vertical == MM_DOC_SCROLL_TO_VALUE && probe->count == 2);
+    ++probe->applied;
+    probe->target.horizontal = x;
+    probe->target.vertical = y;
+    return probe->apply_error ? probe->apply_error : 1;
 }
 
 static void byte_selection_scroll(void)
@@ -707,7 +719,7 @@ static void byte_selection_scroll(void)
     };
     Host h = {0};
     MMByteTextView view;
-    MMDocumentScroll position, target;
+    MMDocumentScroll position;
     MMPixelRect bounds = {0, 0, 70, 35};
     ByteSelectionProbe probe = {0};
     unsigned i;
@@ -724,29 +736,36 @@ static void byte_selection_scroll(void)
         probe.focus = cases[i].focus;
         probe.focus_x = cases[i].focus_x - position.horizontal;
         probe.anchor_x = cases[i].anchor_x - position.horizontal;
-        probe.count = 0;
-        target.horizontal = target.vertical = -1;
+        probe.count = probe.applied = 0;
+        probe.target.horizontal = probe.target.vertical = -1;
         mm_byte_text_set_first_line(&view, position.vertical);
         CHECK(mm_byte_text_reformat(&view, &h.pieces, 0, cases[i].visible));
         CHECK(mm_byte_text_reformat(&view, &h.pieces, cases[i].visible, cases[i].visible));
         CHECK(mm_document_scroll_byte_selection(&view, &h.pieces, cases[i].visible, cases[i].whole, &position,
                                                 cases[i].anchor, cases[i].focus, &bounds, byte_selection_measure,
-                                                &probe, &target) == cases[i].result);
-        CHECK(target.horizontal == cases[i].x && target.vertical == cases[i].byte);
+                                                &probe, byte_selection_apply) == cases[i].result);
+        CHECK(probe.target.horizontal == cases[i].x && probe.target.vertical == cases[i].byte);
+        CHECK(probe.applied == (unsigned)cases[i].result);
         CHECK(probe.count == 2 && probe.measured[0] == cases[i].focus && probe.measured[1] == cases[i].measured_anchor);
         CHECK(mm_byte_text_line_at(&view, 0, -1) == cases[i].first);
     }
 
-    target.horizontal = target.vertical = -1;
-    probe.count = 0;
+    probe.target.horizontal = probe.target.vertical = -1;
+    probe.count = probe.applied = 0;
     probe.fail_at = 2;
     CHECK(mm_document_scroll_byte_selection(&view, &h.pieces, 3, 3, &position, 1, 0, &bounds,
-                                            byte_selection_measure, &probe, &target) == -2);
-    CHECK(probe.count == 2 && target.horizontal == -1 && target.vertical == -1);
+                                            byte_selection_measure, &probe, byte_selection_apply) == -2);
+    CHECK(probe.count == 2 && !probe.applied && probe.target.horizontal == -1 && probe.target.vertical == -1);
     probe.count = 0;
     CHECK(!mm_document_scroll_byte_selection(&view, &h.pieces, 3, 3, &position, 1, h.characters + 1, &bounds,
-                                             byte_selection_measure, &probe, &target));
-    CHECK(!probe.count && target.horizontal == -1 && target.vertical == -1);
+                                             byte_selection_measure, &probe, byte_selection_apply));
+    CHECK(!probe.count && !probe.applied && probe.target.horizontal == -1 && probe.target.vertical == -1);
+
+    probe.fail_at = 0;
+    probe.apply_error = -3;
+    CHECK(mm_document_scroll_byte_selection(&view, &h.pieces, 3, 3, &position, 1, 0, &bounds,
+                                            byte_selection_measure, &probe, byte_selection_apply) == -3);
+    CHECK(probe.applied == 1 && probe.target.horizontal == 5 && probe.target.vertical == 0);
     CHECK(mm_byte_text_dispose(&view));
     dispose(&h);
 }

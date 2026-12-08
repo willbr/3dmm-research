@@ -438,6 +438,18 @@ struct TextDocumentByteStreamDisplay::ScrollHost : DocumentStorageHost
         auto &host = *static_cast<ScrollHost *>(context);
         return host.Guard([&] { host.view->_ScrollDxpDyp(dx, dy); return 1; });
     }
+
+    static int CaretX(void *context, MMI32 byte, MMI32 *x)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] { *x = host.view->_XpFromIch(byte); return 1; });
+    }
+
+    static int Apply(void *context, MMI32 horizontal, MMI32 vertical, MMI32 x, MMI32 y)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] { host.view->_Scroll(horizontal, vertical, x, y); return 1; });
+    }
 };
 
 /***************************************************************************
@@ -664,29 +676,14 @@ long TextDocumentByteStreamDisplay::_IchFromPoint(long xp, long yp)
 void TextDocumentByteStreamDisplay::ShowSel(bool fDraw)
 {
     AssertThis(0);
-    struct ScrollHost : DocumentStorageHost
-    {
-        TextDocumentByteStreamDisplay *view;
-        explicit ScrollHost(TextDocumentByteStreamDisplay *view) : DocumentStorageHost(nullptr), view(view) {}
-    };
     ScrollHost host(this);
     RC rc;
     GetRc(&rc, cooLocal);
     const MMPixelRect bounds{rc.xpLeft, rc.ypTop, rc.xpRight, rc.ypBottom};
-    MMDocumentScroll target;
-    const auto result = mm_document_scroll_byte_selection(
+    mm_document_scroll_byte_selection(
         &_byteText, _pbsf->CorePieces(), _clnDisp, _clnDispWhole, &_scrollPosition, _selection.anchor, _selection.focus, &bounds,
-        [](void *context, MMI32 byte, MMI32 *x) {
-            auto &host = *static_cast<ScrollHost *>(context);
-            return host.Guard([&] {
-                *x = host.view->_XpFromIch(byte);
-                return 1;
-            });
-        },
-        &host, &target);
+        ScrollHost::CaretX, &host, ScrollHost::Apply);
     host.Rethrow();
-    if (result > 0)
-        _Scroll(scaToVal, scaToVal, target.horizontal, target.vertical);
 }
 
 /***************************************************************************

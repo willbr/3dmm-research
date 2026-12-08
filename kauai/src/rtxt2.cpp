@@ -749,6 +749,12 @@ struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
         });
     }
 
+    static int Apply(void *context, MMI32 horizontal, MMI32 vertical, MMI32 x, MMI32 y)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] { host.view->_Scroll(horizontal, vertical, x, y); return 1; });
+    }
+
     static int Length(void *context, MMI32 *length)
     {
         auto &host = *static_cast<ScrollHost *>(context);
@@ -1124,12 +1130,9 @@ void TextDocumentGraphicsObject::ShowSel(void)
                                                            ScrollHost::CaretOffset};
     ScrollHost host(this);
     const auto first = host.First();
-    MMDocumentScroll target;
-    const auto result = mm_document_scroll_rich_selection(&first, _scrollPosition.horizontal, _selection.anchor, _selection.focus,
-                                                          &services, &host, &target);
+    mm_document_scroll_rich_selection(&first, _scrollPosition.horizontal, _selection.anchor, _selection.focus,
+                                      &services, &host, ScrollHost::Apply);
     host.Rethrow();
-    if (result > 0)
-        _Scroll(scaToVal, scaToVal, target.horizontal, target.vertical);
 }
 
 /***************************************************************************

@@ -2437,6 +2437,7 @@ typedef struct RichSelectionProbe
 {
     RichScrollProbe lookup;
     MMPixelRect bounds;
+    MMDocumentScroll target;
     MMI32 measured[2], measure_override;
     unsigned measurements;
 } RichSelectionProbe;
@@ -2463,6 +2464,15 @@ static int rich_selection_measure(void *context, MMI32 line, MMI32 character, MM
     return rich_scroll_trace(&probe->lookup, 'x');
 }
 
+static int rich_selection_scroll_apply(void *context, MMI32 horizontal, MMI32 vertical, MMI32 x, MMI32 y)
+{
+    RichSelectionProbe *probe = context;
+    CHECK(horizontal == MM_DOC_SCROLL_TO_VALUE && vertical == MM_DOC_SCROLL_TO_VALUE && probe->measurements == 2);
+    probe->target.horizontal = x;
+    probe->target.vertical = y;
+    return rich_scroll_trace(&probe->lookup, 'a');
+}
+
 static void rich_text_show_selection(void)
 {
     static const MMRichTextSelectionScrollServices host = {
@@ -2474,18 +2484,17 @@ static void rich_text_show_selection(void)
         const char *trace;
     } cases[] = {
         {0, 0, 70, 55, 9, 8, 0, -1, -1, 9, "ccvxx"},
-        {2, 0, 70, 55, 3, 6, 1, 0, 0, 3, "ccvxx"},
-        {0, 0, 70, 55, 15, 16, 1, 0, 5, 15, "ccviiixx"},
+        {2, 0, 70, 55, 3, 6, 1, 0, 0, 3, "ccvxxa"},
+        {0, 0, 70, 55, 15, 16, 1, 0, 5, 15, "ccviiixxa"},
         {0, 0, 70, 45, 9, 9, 0, -1, -1, 9, "ccviixx"},
-        {0, 0, 70, 12, 0, 23, 1, 0, 22, 23, "ccvixx"},
-        {5, 0, 70, 22, 38, 15, 1, 0, 15, 15, "ccvxx"},
-        {6, 0, 20, 30, 35, 39, 1, 26, 35, 35, "ccvxx"},
-        {6, 20, 20, 30, 39, 35, 1, 6, 35, 39, "ccvxx"},
-        {6, 0, 20, 30, 38, 38, 1, 16, 35, 38, "ccvxx"},
-        {0, 0, 20, 30, 0, 0, 1, -1, 0, 0, "ccvxx"}
+        {0, 0, 70, 12, 0, 23, 1, 0, 22, 23, "ccvixxa"},
+        {5, 0, 70, 22, 38, 15, 1, 0, 15, 15, "ccvxxa"},
+        {6, 0, 20, 30, 35, 39, 1, 26, 35, 35, "ccvxxa"},
+        {6, 20, 20, 30, 39, 35, 1, 6, 35, 39, "ccvxxa"},
+        {6, 0, 20, 30, 38, 38, 1, 16, 35, 38, "ccvxxa"},
+        {0, 0, 20, 30, 0, 0, 1, -1, 0, 0, "ccvxxa"}
     };
     RichSelectionProbe probe = {0};
-    MMDocumentScroll target;
     unsigned i;
     probe.bounds.left = 3;
     probe.bounds.top = 7;
@@ -2494,11 +2503,12 @@ static void rich_text_show_selection(void)
         probe.lookup.count = probe.measurements = 0;
         probe.bounds.right = probe.bounds.left + cases[i].width;
         probe.bounds.bottom = probe.bounds.top + cases[i].height;
-        target.horizontal = target.vertical = -1;
+        probe.target.horizontal = probe.target.vertical = -1;
         CHECK(mm_document_scroll_rich_selection(&rich_scroll_lines[cases[i].first], cases[i].horizontal,
-                                                cases[i].anchor, cases[i].focus, &host, &probe, &target) ==
+                                                cases[i].anchor, cases[i].focus, &host, &probe,
+                                                rich_selection_scroll_apply) ==
               cases[i].status);
-        CHECK(target.horizontal == cases[i].x && target.vertical == cases[i].character);
+        CHECK(probe.target.horizontal == cases[i].x && probe.target.vertical == cases[i].character);
         CHECK(probe.measurements == 2 && probe.measured[0] == cases[i].focus &&
               probe.measured[1] == cases[i].measured_anchor);
         CHECK(!strcmp(probe.lookup.trace, cases[i].trace));
@@ -2506,23 +2516,32 @@ static void rich_text_show_selection(void)
 
     probe.bounds.right = 73;
     probe.bounds.bottom = 62;
-    target.horizontal = target.vertical = -1;
+    probe.target.horizontal = probe.target.vertical = -1;
     probe.lookup.count = probe.measurements = 0;
     probe.lookup.fail_at = 4;
-    CHECK(mm_document_scroll_rich_selection(&rich_scroll_lines[0], 0, 15, 16, &host, &probe, &target) == -2);
-    CHECK(!strcmp(probe.lookup.trace, "ccvi") && target.horizontal == -1 && target.vertical == -1);
+    CHECK(mm_document_scroll_rich_selection(&rich_scroll_lines[0], 0, 15, 16, &host, &probe,
+                                            rich_selection_scroll_apply) == -2);
+    CHECK(!strcmp(probe.lookup.trace, "ccvi") && probe.target.horizontal == -1 && probe.target.vertical == -1);
     probe.lookup.count = probe.measurements = 0;
     probe.lookup.fail_at = 5;
-    CHECK(mm_document_scroll_rich_selection(&rich_scroll_lines[0], 0, 9, 8, &host, &probe, &target) == -2);
-    CHECK(!strcmp(probe.lookup.trace, "ccvxx") && target.horizontal == -1 && target.vertical == -1);
+    CHECK(mm_document_scroll_rich_selection(&rich_scroll_lines[0], 0, 9, 8, &host, &probe,
+                                            rich_selection_scroll_apply) == -2);
+    CHECK(!strcmp(probe.lookup.trace, "ccvxx") && probe.target.horizontal == -1 && probe.target.vertical == -1);
+
+    probe.lookup.count = probe.measurements = 0;
+    probe.lookup.fail_at = 6;
+    CHECK(mm_document_scroll_rich_selection(&rich_scroll_lines[2], 0, 3, 6, &host, &probe,
+                                            rich_selection_scroll_apply) == -2);
+    CHECK(!strcmp(probe.lookup.trace, "ccvxxa") && probe.target.horizontal == 0 && probe.target.vertical == 0);
 
     probe.lookup.count = probe.measurements = 0;
     probe.lookup.fail_at = 0;
     probe.bounds.left = 0;
     probe.bounds.right = 2;
     probe.measure_override = 0x7fffffffL;
-    CHECK(mm_document_scroll_rich_selection(&rich_scroll_lines[6], 0, 35, 35, &host, &probe, &target) == 1);
-    CHECK(target.horizontal == 0x7fffffffL && target.vertical == 35);
+    CHECK(mm_document_scroll_rich_selection(&rich_scroll_lines[6], 0, 35, 35, &host, &probe,
+                                            rich_selection_scroll_apply) == 1);
+    CHECK(probe.target.horizontal == 0x7fffffffL && probe.target.vertical == 35);
 }
 
 typedef struct SelectionPaintProbe

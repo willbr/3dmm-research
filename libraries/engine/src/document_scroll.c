@@ -225,7 +225,7 @@ static MMI32 selection_horizontal(const MMPixelRect *view, MMI32 horizontal, MMW
 
 int mm_document_scroll_rich_selection(const MMRichTextScrollLine *first, MMI32 horizontal, MMI32 anchor, MMI32 focus,
                                       const MMRichTextSelectionScrollServices *host, void *context,
-                                      MMDocumentScroll *target)
+                                      MMDocumentScrollApply apply)
 {
     MMRichTextScrollLine focus_line, anchor_line, preceding;
     const MMRichTextScrollLine *leading, *trailing;
@@ -286,14 +286,12 @@ int mm_document_scroll_rich_selection(const MMRichTextScrollLine *first, MMI32 h
     next_horizontal = selection_horizontal(&view, horizontal, focus_x, anchor_x);
     if (next_horizontal == horizontal && vertical == first->character)
         return 0;
-    target->horizontal = next_horizontal;
-    target->vertical = vertical;
-    return 1;
+    return apply(context, MM_DOC_SCROLL_TO_VALUE, MM_DOC_SCROLL_TO_VALUE, next_horizontal, vertical);
 }
 
 int mm_document_scroll_byte_selection(MMByteTextView *text, MMPieceTable *pieces, MMI32 visible, MMI32 whole,
                                        const MMDocumentScroll *current, MMI32 anchor, MMI32 focus, const MMPixelRect *view,
-                                       MMByteTextCaretX caret_x, void *context, MMDocumentScroll *target)
+                                       MMByteTextCaretX caret_x, void *context, MMDocumentScrollApply apply)
 {
     MMI32 focus_line, anchor_line, first, end, at, line_start, lines, x_focus, x_anchor, horizontal;
     MMI32 vertical = current->vertical;
@@ -349,7 +347,5 @@ int mm_document_scroll_byte_selection(MMByteTextView *text, MMPieceTable *pieces
                                       mm_wide_add(origin, mm_wide_i32(x_anchor)));
     if (horizontal == current->horizontal && vertical == current->vertical)
         return 0;
-    target->horizontal = horizontal;
-    target->vertical = vertical;
-    return 1;
+    return apply(context, MM_DOC_SCROLL_TO_VALUE, MM_DOC_SCROLL_TO_VALUE, horizontal, vertical);
 }

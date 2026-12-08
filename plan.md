@@ -4310,8 +4310,12 @@ Raw byte-text scrolling now publishes the first byte and pixel delta
 from a partial reformat before reporting the failure. Raw and rich-text
 views share the C89 scrollbar refresh and redraw sequence.
 
-Next, move the application of selection-reveal scroll targets to C89
-for both rich-text and raw byte-text views.
+Rich-text and raw byte-text selection reveal now applies absolute scroll
+targets from C89. Already visible ranges skip the scroll, and a selection
+that exceeds the viewport gives priority to its focus endpoint.
+
+Next, move the application of keyboard navigation ranges and their
+selection reveal into C89 for both text views.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
