@@ -162,6 +162,7 @@ struct MarcusSoundSheet;
 struct MMPreviewObjectRows;
 struct MarcusAnimationCache;
 struct MarcusMovieState;
+struct MarcusSnapshotRecord;
 
 typedef struct MarcusSceneRangeView
 {
@@ -178,8 +179,7 @@ typedef struct MarcusSceneRangePublication
     struct MMPreviewSession *session;
     struct MarcusAnimationCache *animations;
     struct MMMovieSnapshotStack *undo;
-    void *undo_record;
-    void (*release_undo)(void *);
+    struct MarcusSnapshotRecord *undo_record;
 } MarcusSceneRangePublication;
 
 /* Commit a prepared edit. The staged view receives the former live owners.
@@ -229,6 +229,36 @@ typedef struct MarcusSnapshotActorEdit
     MMU32 scene;
     int scene_scoped;
 } MarcusSnapshotActorEdit;
+
+typedef struct MarcusSnapshotRecord
+{
+    const void *owners;
+    MarcusSnapshotPosition position;
+    MarcusSnapshotActorEdit actor_edit;
+    int has_actor_edit;
+} MarcusSnapshotRecord;
+
+typedef struct MarcusSnapshotSceneEdit
+{
+    MMI32 scene, frame;
+    int keep_framing, seek_frame;
+} MarcusSnapshotSceneEdit;
+
+/* Capture owns the native references, even on allocation failure. The
+ * release callback must not unwind. A null record is safe to release. */
+MarcusSnapshotRecord *marcus_snapshot_capture(const struct MarcusMovieState *, const struct MMPreviewSession *,
+    const MarcusSnapshotActorEdit *, const void *owners, void (*release_owners)(const void *));
+void marcus_snapshot_release(void *);
+void marcus_snapshot_clear(MMMovieSnapshotStack *);
+/* Takes the prepared record. The caller has already published the edit. */
+void marcus_snapshot_commit(MMMovieSnapshotStack *, struct MarcusMovieState *, MarcusSnapshotRecord *);
+/* Takes the prior record and borrows the replacement owners for the transaction.
+ * Scene edits supply an admission request. Other edits verify the live view. */
+int marcus_snapshot_edit(MMMovieSnapshotStack *, MarcusSnapshotRecord *, const void *replacement_owners,
+                         const MarcusSnapshotSceneEdit *, const MMMovieSnapshotServices *);
+/* Borrow the current owners until undo and any recovery finish. */
+int marcus_snapshot_undo(MMMovieSnapshotStack *, const struct MarcusMovieState *, const struct MMPreviewSession *,
+                         const void *owners, const MMMovieSnapshotServices *);
 
 typedef struct MarcusSnapshotViewServices
 {
@@ -280,13 +310,6 @@ typedef struct MarcusSnapshotEffectState
     MarcusSnapshotObjectMatch *match;
 } MarcusSnapshotEffectState;
 
-typedef struct MarcusSnapshotEffectRecord
-{
-    const void *owner;
-    const MarcusSnapshotPosition *position;
-    const MarcusSnapshotActorEdit *actor_edit;
-} MarcusSnapshotEffectRecord;
-
 typedef struct MarcusSnapshotEffectServices
 {
     void *context;
@@ -313,7 +336,7 @@ typedef enum MarcusSnapshotEffectResult
  * fresh borrowed state after an open or install. Callbacks are synchronous and
  * do not unwind. The record is required only for effects consuming its fields. */
 MarcusSnapshotEffectResult marcus_snapshot_effect(MMMovieSnapshotEffect, const MarcusSnapshotEffectState *,
-    const MarcusSnapshotEffectRecord *, const MarcusSnapshotEffectServices *);
+    const MarcusSnapshotRecord *, const MarcusSnapshotEffectServices *);
 
 typedef struct MarcusLiveDocumentInstallStatus
 {

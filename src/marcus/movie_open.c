@@ -133,7 +133,7 @@ void marcus_movie_open_publish(MarcusMovieOpenMode mode, const MarcusMovieDocume
     }
     if (mode == MARCUS_OPEN_MOVIE)
     {
-        mm_movie_snapshot_clear(host->undo, host->release_undo);
+        marcus_snapshot_clear(host->undo);
         live->state->modified = 0;
     }
     ++live->state->document;

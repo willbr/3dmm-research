@@ -390,6 +390,7 @@ void MoviePublicationPolicy()
             MMPreviewOwnedFrame &frame, &camera, &thumbnail, &board, &actor;
             char order[8]{};
             unsigned count = 0;
+            bool mark_release = true;
 
             void Mark(char step)
             {
@@ -397,7 +398,12 @@ void MoviePublicationPolicy()
                 order[count++] = step;
             }
         } calls{live, staged, placements, frame, camera, thumbnail, board, actor};
-        mm_movie_snapshot_put(&undo, &calls, nullptr);
+        auto *record = marcus_snapshot_capture(&live.state, preview.get(), nullptr, &calls, [](const void *p) {
+            auto &owner = *const_cast<Calls *>(static_cast<const Calls *>(p));
+            if (owner.mark_release) owner.Mark('U');
+        });
+        CHECK(record);
+        marcus_snapshot_commit(&undo, &live.state, record);
         preview->playback.audio.context = &calls;
         preview->playback.audio.stop = [](void *p) { static_cast<Calls *>(p)->Mark('P'); };
         const MarcusMoviePublication host{&calls,
@@ -421,8 +427,7 @@ void MoviePublicationPolicy()
                 c.Mark('F');
             },
             [](void *p) { static_cast<Calls *>(p)->Mark('M'); },
-            preview.get(), &waveforms, &placements, &frame, &camera, &thumbnail, &board, &actor, &undo,
-            [](void *p) { static_cast<Calls *>(p)->Mark('U'); }};
+            preview.get(), &waveforms, &placements, &frame, &camera, &thumbnail, &board, &actor, &undo};
         marcus_movie_open_publish(mode, &current, &replacement, &host);
         CHECK(!std::strcmp(calls.order, mode == MARCUS_OPEN_MOVIE ? "WDAFPMU" :
                                         mode == MARCUS_RELOAD_MOVIE ? "WDAFPM" : "WDAFP"));
@@ -438,7 +443,8 @@ void MoviePublicationPolicy()
         CHECK(reinterpret_cast<const MarcusScene *>(live.scenes.storage.buffers[0].data)->chunk == 7);
         CHECK(reinterpret_cast<const MarcusScene *>(staged.scenes.storage.buffers[0].data)->chunk == 4);
         preview->playback.audio = {};
-        mm_movie_snapshot_clear(&undo, [](void *) {});
+        calls.mark_release = false;
+        marcus_snapshot_clear(&undo);
         mm_movie_placement_dispose(&placements);
     }
 }

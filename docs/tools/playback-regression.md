@@ -40041,3 +40041,40 @@ Focused suite `20261208T110953Z-411c0bc3` replayed the saved clipboard
 movie. SDL Studio and Marcus matched retail on its authored frame and
 reproduced their images from `20261208T110306Z-2a19dde4`. Both suites
 used the standard 4 GiB free-space floor.
+
+## C89 Marcus snapshot transaction and ownership (8 December 2026)
+
+C89 allocates and disposes the captured undo record and owns its scene,
+frame, modified flag and actor edit. The captured record retains a native
+reference bundle for the movie file and edit journals. C89 prepares a
+borrowed replacement for scene and live edits and captures a borrowed
+checkpoint for undo recovery. A failed undo retains the history entry.
+A successful undo releases it after publication. Frame-range publication
+and movie opening use the same C89 history ownership.
+
+The headless fixtures checked that a failed live verification releases
+its record after recovery, a failed undo retains the original, and a
+successful retry releases the original after publishing. The existing
+range fixture checked eviction order, and the movie-open fixture checked
+when publication drops history. All 12 focused x64 tests passed. The x86
+player, sound edit, playback, engine undo and C89 checks passed. The
+changed C sources compiled in strict C89 mode for Windows x86, Windows
+x64 and Linux x64. Marcus rebuilt and relaunched.
+
+One clipboard and eight sound-edit `.3mm` saves matched the preceding
+build byte for byte. Three generated VMM files reproduced six scene ranges
+and 12 authored images. Six existing VMM samples also reproduced their
+scene ranges and first-frame images. Local evidence is in
+`tmp/c89-marcus-snapshot-owners`.
+
+Suite `20261208T111428Z-0a3010f5` completed 48 runs with 16 fresh Marcus
+captures and 32 reused retail and SDL Studio captures. Against
+`20261208T110659Z-f6444fe5`, it reproduced 251 seek images per host,
+eight Marcus frame and presentation sequences, and two audible PCM
+captures after trimming edge silence. All 144 retail verdicts stayed
+the same, including 45 different and 40 inconclusive.
+
+Focused suite `20261208T111720Z-69d46026` replayed the saved clipboard
+movie. SDL Studio and Marcus matched retail on its authored frame and
+reproduced their images from `20261208T110953Z-411c0bc3`. Both suites
+used the standard 4 GiB free-space floor.

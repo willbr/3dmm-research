@@ -4423,8 +4423,15 @@ refresh, frame seeking, actor verification and clearing an abandoned view.
 The host supplies primitive operations, retains archive and journal
 owners and reports native errors.
 
-Next, move snapshot transaction entry and record lifetime into C89.
-Preserve file and journal ownership through recovery and history eviction.
+Marcus now allocates, captures and releases undo records in C89. Live and
+scene edits enter the shared transaction through C89, which prepares the
+replacement position and borrows its native file and journal references.
+Retained records keep their references through failed undo and recovery.
+The C89 history releases them after successful undo, eviction or clearing.
+
+Next, move the snapshot's archive and journal identity view into C89 so
+the shared undo transaction can describe the live and captured records
+directly.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

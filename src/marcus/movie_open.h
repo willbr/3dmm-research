@@ -89,7 +89,6 @@ typedef struct MarcusMoviePublication
     MMMoviePlacementDrafts *placements;
     struct MMPreviewOwnedFrame *frame, *camera_thumbnail, *scene_thumbnail, *storyboard_frame, *actor_preview;
     struct MMMovieSnapshotStack *undo;
-    void (*release_undo)(void *);
 } MarcusMoviePublication;
 
 void marcus_movie_state_init(MarcusMovieState *);

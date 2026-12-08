@@ -12,6 +12,7 @@
 #include "mm/preview_session.h"
 #include "mm/scene_edit.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 MarcusSceneArchiveSource marcus_scene_archive_source(const MMMovieSceneArchiveJournal *journal,
@@ -311,8 +312,7 @@ void marcus_scene_range_publish(const MarcusSceneRangeView *live, const MarcusSc
     marcus_animation_cache_clear(publication->animations);
     mm_graphics_movie_frames_invalidate(&publication->session->playback.presentation.frames);
     ++publication->movie->document;
-    mm_movie_snapshot_put(publication->undo, publication->undo_record, publication->release_undo);
-    publication->movie->modified = 1;
+    marcus_snapshot_commit(publication->undo, publication->movie, publication->undo_record);
 }
 
 int marcus_scene_range_prepare_frame(MMPreviewSession *session, MMPreviewObjectRows *objects)
@@ -369,6 +369,81 @@ void marcus_snapshot_publish(MarcusMovieState *movie, MMPreviewSession *session,
     movie->modified = !position || position->modified;
 }
 
+typedef struct MarcusOwnedSnapshot
+{
+    MarcusSnapshotRecord record;
+    void (*release_owners)(const void *);
+} MarcusOwnedSnapshot;
+
+static MarcusSnapshotRecord current_snapshot(const MarcusMovieState *movie, const MMPreviewSession *session,
+                                               const MarcusSnapshotActorEdit *edit, const void *owners)
+{
+    MarcusSnapshotRecord record = {0};
+    record.owners = owners;
+    record.position = marcus_snapshot_position(movie, session);
+    record.has_actor_edit = edit != NULL;
+    if (edit)
+        record.actor_edit = *edit;
+    return record;
+}
+
+MarcusSnapshotRecord *marcus_snapshot_capture(const MarcusMovieState *movie, const MMPreviewSession *session,
+    const MarcusSnapshotActorEdit *edit, const void *owners, void (*release_owners)(const void *))
+{
+    MarcusOwnedSnapshot *owned = malloc(sizeof(*owned));
+    if (!owned)
+    {
+        if (release_owners)
+            release_owners(owners);
+        return NULL;
+    }
+    owned->record = current_snapshot(movie, session, edit, owners);
+    owned->release_owners = release_owners;
+    return &owned->record;
+}
+
+void marcus_snapshot_release(void *record)
+{
+    MarcusOwnedSnapshot *owned = record;
+    if (!owned)
+        return;
+    if (owned->release_owners)
+        owned->release_owners(owned->record.owners);
+    free(owned);
+}
+
+void marcus_snapshot_clear(MMMovieSnapshotStack *history)
+{
+    mm_movie_snapshot_clear(history, marcus_snapshot_release);
+}
+
+void marcus_snapshot_commit(MMMovieSnapshotStack *history, MarcusMovieState *movie, MarcusSnapshotRecord *record)
+{
+    mm_movie_snapshot_put(history, record, marcus_snapshot_release);
+    movie->modified = 1;
+}
+
+int marcus_snapshot_edit(MMMovieSnapshotStack *history, MarcusSnapshotRecord *prior, const void *replacement_owners,
+                         const MarcusSnapshotSceneEdit *scene, const MMMovieSnapshotServices *services)
+{
+    MarcusSnapshotRecord replacement = *prior;
+    replacement.owners = replacement_owners;
+    replacement.position.modified = 1;
+    if (!scene)
+        return mm_movie_snapshot_edit_live(history, prior, &replacement, marcus_snapshot_release, services);
+    replacement.position.scene = scene->scene;
+    replacement.position.frame = scene->frame;
+    return mm_movie_snapshot_edit_scene(history, prior, &replacement, scene->keep_framing, scene->seek_frame,
+                                        marcus_snapshot_release, services);
+}
+
+int marcus_snapshot_undo(MMMovieSnapshotStack *history, const MarcusMovieState *movie, const MMPreviewSession *session,
+                         const void *owners, const MMMovieSnapshotServices *services)
+{
+    const MarcusSnapshotRecord prior = current_snapshot(movie, session, NULL, owners);
+    return mm_movie_snapshot_undo(history, &prior, marcus_snapshot_release, services);
+}
+
 int marcus_snapshot_replay_actor(const MarcusSceneRows *scenes, MMI32 selected, const MarcusSnapshotActorEdit *edit,
                                   const MarcusSnapshotViewServices *services)
 {
@@ -414,7 +489,7 @@ int marcus_snapshot_verify(const MMPreviewSession *session, const MarcusSceneRow
 }
 
 MarcusSnapshotEffectResult marcus_snapshot_effect(MMMovieSnapshotEffect effect, const MarcusSnapshotEffectState *live,
-    const MarcusSnapshotEffectRecord *record, const MarcusSnapshotEffectServices *services)
+    const MarcusSnapshotRecord *record, const MarcusSnapshotEffectServices *services)
 {
     void *context = services->context;
     int status;
@@ -423,9 +498,9 @@ MarcusSnapshotEffectResult marcus_snapshot_effect(MMMovieSnapshotEffect effect, 
     case MM_MOVIE_SNAPSHOT_CANCEL:
         return services->cancel(context) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
     case MM_MOVIE_SNAPSHOT_OPEN:
-        return services->open(context, record->owner) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
+        return services->open(context, record->owners) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
     case MM_MOVIE_SNAPSHOT_INSTALL:
-        services->install(context, record->owner);
+        services->install(context, record->owners);
         return MARCUS_SNAPSHOT_EFFECT_OK;
     case MM_MOVIE_SNAPSHOT_DEFINITIONS:
         return services->definitions(context) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
@@ -444,18 +519,19 @@ MarcusSnapshotEffectResult marcus_snapshot_effect(MMMovieSnapshotEffect effect, 
         return MARCUS_SNAPSHOT_EFFECT_OK;
     case MM_MOVIE_SNAPSHOT_SELECT:
     case MM_MOVIE_SNAPSHOT_SELECT_RESET_FRAMING:
-        return services->select(context, record->position->scene, effect == MM_MOVIE_SNAPSHOT_SELECT) ?
+        return services->select(context, record->position.scene, effect == MM_MOVIE_SNAPSHOT_SELECT) ?
             MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
     case MM_MOVIE_SNAPSHOT_APPLY_VIEW:
-        return marcus_snapshot_apply_view(live->scenes, live->session->playback.selected, record->position->scene,
-                                          record->actor_edit, &services->view) ?
+        return marcus_snapshot_apply_view(live->scenes, live->session->playback.selected, record->position.scene,
+                                          record->has_actor_edit ? &record->actor_edit : NULL, &services->view) ?
             MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
     case MM_MOVIE_SNAPSHOT_SOUNDS:
-        return services->sounds(context, record->position->scene) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
+        return services->sounds(context, record->position.scene) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
     case MM_MOVIE_SNAPSHOT_SEEK:
-        return services->seek(context, record->position->frame) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
+        return services->seek(context, record->position.frame) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
     case MM_MOVIE_SNAPSHOT_VERIFY:
-        status = marcus_snapshot_verify(live->session, live->scenes, record->actor_edit, &services->view, live->objects, live->match);
+        status = marcus_snapshot_verify(live->session, live->scenes, record->has_actor_edit ? &record->actor_edit : NULL,
+                                       &services->view, live->objects, live->match);
         switch (status)
         {
         case MARCUS_SNAPSHOT_VERIFY_OK: return MARCUS_SNAPSHOT_EFFECT_OK;
