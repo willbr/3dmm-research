@@ -28,13 +28,20 @@ typedef struct MarcusTimingFiles
     void (*discard)(void *);
 } MarcusTimingFiles;
 
-/* Prepare the request and copy the effective order and expected ranges.
- * Retain the scene, actor membership, actor track and range owners. Borrow the other
- * journals, mount rows, paths and file services until close. Allocation
- * failure leaves *failure null. */
-MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *, const MarcusWorkerScene *,
-                                               MarcusSceneJournalOwner *, MarcusMembershipJournalOwner *,
-                                               MarcusTrackJournalOwner *, MarcusRangeJournalOwner *,
+typedef struct MarcusTimingJournals
+{
+    MarcusSceneJournalOwner *scenes;
+    MarcusMembershipJournalOwner *members;
+    MarcusTrackJournalOwner *tracks;
+    MarcusRangeJournalOwner *ranges;
+    MarcusSceneArchiveOwner *sounds, *captions;
+} MarcusTimingJournals;
+
+/* Prepare the request, copy the effective scene order and expected ranges,
+ * and retain the journal handles. Borrow mount rows, paths and file services
+ * until close. Allocation failure leaves *failure null. */
+MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *, const MMMovieSceneOrder *,
+                                               const MarcusTimingJournals *,
                                                const struct MarcusPreviewMountSnapshot *,
                                                const MarcusTimingFiles *,
                                                const char **failure);

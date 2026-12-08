@@ -14,6 +14,7 @@ typedef struct MarcusSceneJournalOwner MarcusSceneJournalOwner;
 typedef struct MarcusMembershipJournalOwner MarcusMembershipJournalOwner;
 typedef struct MarcusTrackJournalOwner MarcusTrackJournalOwner;
 typedef struct MarcusTextJournalOwner MarcusTextJournalOwner;
+typedef struct MarcusSceneArchiveOwner MarcusSceneArchiveOwner;
 typedef struct MarcusFileLease MarcusFileLease;
 
 typedef struct MarcusSceneJournal
@@ -78,6 +79,12 @@ void marcus_text_owner_retain(MarcusTextJournalOwner *);
 void marcus_text_owner_release(MarcusTextJournalOwner *);
 const MMMovieTextJournal *marcus_text_owner_read(const MarcusTextJournalOwner *);
 MMMovieTextJournal *marcus_text_owner_draft(MarcusTextJournalOwner *);
+
+MarcusSceneArchiveOwner *marcus_scene_archive_owner_create(const MMMovieSceneArchiveJournal *);
+void marcus_scene_archive_owner_retain(MarcusSceneArchiveOwner *);
+void marcus_scene_archive_owner_release(MarcusSceneArchiveOwner *);
+const MMMovieSceneArchiveJournal *marcus_scene_archive_owner_read(const MarcusSceneArchiveOwner *);
+MMMovieSceneArchiveJournal *marcus_scene_archive_owner_draft(MarcusSceneArchiveOwner *);
 
 #ifdef __cplusplus
 }

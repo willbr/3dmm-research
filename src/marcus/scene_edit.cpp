@@ -1,4 +1,5 @@
 #include "scene_edit.h"
+#include "live_edits.h"
 #include "object_clipboard.h"
 #include "caption_edit.h"
 #include "sound_edit_core.h"
@@ -287,17 +288,13 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActor
 }
 
 void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesystem::path &destination,
-    MMMovieCopyFormat format, const MMMoviePoseJournal &poses, const MMMovieRangeJournal &ranges, const MMMovieCameraJournal &cameras,
-    const MarcusSceneJournal &scenes, const MMMovieActorMembershipJournal &members,
-    const MMMovieActorTrackJournal &tracks, const MMMovieTextJournal &texts, const MarcusLiveEdits &edits,
+    MMMovieCopyFormat format, const MarcusArchiveMovieEdits &pending,
     const std::filesystem::path &templates,
     const std::function<void(const std::filesystem::path &, const std::filesystem::path &)> &bundle)
 {
     const auto profile = marcus_archive_profile();
     const auto sourcePath = source.u8string(), destinationPath = destination.u8string();
-    const auto templatePath = members.additions ? templates.u8string() : std::string{};
-    const MarcusArchiveMovieEdits pending{&scenes.definitions, &scenes.order, edits.storyboards.get(), &ranges, &members,
-        &poses, &texts, &tracks, &cameras, edits.sounds.get(), edits.captions.get()};
+    const auto templatePath = pending.members->additions ? templates.u8string() : std::string{};
     ArchiveDraftHost host;
     const auto drafts = host.Services();
     struct Bundle

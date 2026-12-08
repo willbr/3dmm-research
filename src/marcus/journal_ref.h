@@ -76,4 +76,8 @@ using MarcusTextJournalRef = MarcusJournalRef<MarcusTextJournalOwner, MMMovieTex
     marcus_text_owner_create, marcus_text_owner_retain, marcus_text_owner_release,
     marcus_text_owner_read, marcus_text_owner_draft>;
 
+using MarcusSceneArchiveRef = MarcusJournalRef<MarcusSceneArchiveOwner, MMMovieSceneArchiveJournal,
+    marcus_scene_archive_owner_create, marcus_scene_archive_owner_retain, marcus_scene_archive_owner_release,
+    marcus_scene_archive_owner_read, marcus_scene_archive_owner_draft>;
+
 #endif

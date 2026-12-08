@@ -34,16 +34,6 @@ struct MarcusEditFile
         return *static_cast<const Payload *>(marcus_file_lease_payload(p));
     }
 };
-struct MarcusEditedSceneArchives : MMMovieSceneArchiveJournal
-{
-    MarcusEditedSceneArchives() { mm_movie_scene_archive_journal_init(this, nullptr, MarcusEditFile::Services()); }
-    MarcusEditedSceneArchives(const MarcusEditedSceneArchives &other) : MarcusEditedSceneArchives()
-    {
-        if (!mm_movie_scene_archive_journal_copy(this, &other)) throw std::bad_alloc();
-    }
-    MarcusEditedSceneArchives &operator=(const MarcusEditedSceneArchives &) = delete;
-    ~MarcusEditedSceneArchives() { mm_movie_scene_archive_journal_dispose(this); }
-};
 struct MarcusStoryboards : MarcusBoardStore
 {
     MarcusStoryboards() { marcus_board_store_init(this, nullptr, MarcusEditFile::Services()); }
@@ -60,24 +50,6 @@ struct MarcusStoryboards : MarcusBoardStore
         const auto file = MarcusEditFile::Hold(archive.file);
         if (!marcus_board_store_set(this, scene, source, archive.background, file.get(), &wire))
             throw std::bad_alloc();
-    }
-};
-struct MarcusLiveEdits
-{
-    std::shared_ptr<const MarcusEditedSceneArchives> sounds = std::make_shared<MarcusEditedSceneArchives>();
-    std::shared_ptr<const MarcusEditedSceneArchives> captions = std::make_shared<MarcusEditedSceneArchives>();
-    std::shared_ptr<const MarcusStoryboards> storyboards = std::make_shared<MarcusStoryboards>();
-
-    MarcusWorkerScene WorkerScene(const MMMovieSceneOrder &base, const MarcusSceneJournal &scenes,
-                                  const MMMovieActorMembershipJournal *members,
-                                  const MMMovieActorTrackJournal *tracks,
-                                  const MMMovieTextJournal *texts,
-                                  const MMMovieRangeJournal *ranges,
-                                  const MMMoviePoseJournal *poses = nullptr,
-                                  const MMMovieCameraJournal *cameras = nullptr) const
-    {
-        return {&base, &scenes.order, ranges, &scenes.definitions, members, tracks, sounds.get(), captions.get(),
-                {cameras, poses, texts, storyboards.get()}};
     }
 };
 #endif

@@ -4474,9 +4474,14 @@ stage a private copy of the journal, so undo holds the previous name,
 appearance and template. Save Copy and isolated previews read the live
 journal, and preview mounts retain each generated template file.
 
-Next, move the scene sound and caption archive journals into C89
-ownership. Retain mounted archives across undo, playback timing and
-isolated previews.
+Marcus now owns the scene sound and caption archive journals in C89.
+An edit stages only the affected journal. Undo retains both journals at
+capture, and the C89 timing worker builds its request from retained
+journals.
+Isolated previews and Save Copy use the current archive sources.
+
+Next, move the storyboard journal into C89 ownership. Retain generated
+background archives across undo, VMM open and isolated previews.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

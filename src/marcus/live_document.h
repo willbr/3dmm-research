@@ -235,7 +235,6 @@ typedef struct MarcusSnapshotSource
 {
     const void *owners, *file;
     const MarcusBoardStore *boards;
-    const MMMovieSceneArchiveJournal *sounds, *captions;
     MarcusRangeJournalOwner *ranges;
     MarcusPoseJournalOwner *poses;
     MarcusCameraJournalOwner *cameras;
@@ -243,6 +242,7 @@ typedef struct MarcusSnapshotSource
     MarcusMembershipJournalOwner *members;
     MarcusTrackJournalOwner *tracks;
     MarcusTextJournalOwner *texts;
+    MarcusSceneArchiveOwner *sounds, *captions;
 } MarcusSnapshotSource;
 
 typedef struct MarcusSnapshotRecord

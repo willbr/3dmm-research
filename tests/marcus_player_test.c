@@ -659,6 +659,68 @@ failed:
     return ok;
 }
 
+static int check_scene_archive_snapshot_leases(MarcusPlayer *player)
+{
+    int sound_released = 0, caption_released = 0, ok = 0;
+    MarcusFileLease *sound_file = marcus_file_lease_create(&sound_released, count_edit_file_release);
+    MarcusFileLease *caption_file = marcus_file_lease_create(&caption_released, count_edit_file_release);
+    MarcusSceneArchiveOwner *sounds = marcus_scene_archive_owner_create(NULL);
+    MarcusSceneArchiveOwner *captions = marcus_scene_archive_owner_create(NULL), *copy = NULL;
+    MarcusMovieState movie = {0};
+    MMPreviewSession session = {0};
+    MarcusSnapshotSource source = {0};
+    MarcusSnapshotRecord *snapshot = NULL;
+    MMMovieSceneArchiveEdit sound = {40, 17, 41, NULL};
+    MMMovieSceneArchiveEdit caption = {40, 23, 42, NULL};
+    const MMMovieSceneArchiveEdit *saved_sound, *saved_caption;
+    void *preview = NULL;
+
+    CHECK(sound_file && caption_file && sounds && captions);
+    sound.file = sound_file;
+    caption.file = caption_file;
+    CHECK(mm_movie_scene_archive_journal_set(marcus_scene_archive_owner_draft(sounds), &sound));
+    CHECK(mm_movie_scene_archive_journal_set(marcus_scene_archive_owner_draft(captions), &caption));
+    marcus_file_lease_release(sound_file);
+    marcus_file_lease_release(caption_file);
+    sound_file = caption_file = NULL;
+    source.sounds = sounds;
+    source.captions = captions;
+    session.playback.selected = -1;
+    snapshot = marcus_snapshot_capture(&movie, &session, NULL, &source, NULL);
+    CHECK(snapshot && !marcus_scene_archive_owner_draft(sounds) && !marcus_scene_archive_owner_draft(captions));
+    copy = marcus_scene_archive_owner_create(marcus_scene_archive_owner_read(sounds));
+    CHECK(copy);
+    marcus_scene_archive_owner_release(sounds);
+    marcus_scene_archive_owner_release(captions);
+    sounds = captions = NULL;
+    saved_sound = mm_movie_scene_archive_journal_find(marcus_scene_archive_owner_read(snapshot->source.sounds), 40);
+    saved_caption = mm_movie_scene_archive_journal_find(marcus_scene_archive_owner_read(snapshot->source.captions), 40);
+    CHECK(saved_sound && saved_sound->chunk == 17 && saved_sound->source == 41 &&
+          marcus_file_lease_payload(saved_sound->file) == &sound_released && !sound_released);
+    CHECK(saved_caption && saved_caption->chunk == 23 && saved_caption->source == 42 &&
+          marcus_file_lease_payload(saved_caption->file) == &caption_released && !caption_released);
+    preview = marcus_file_lease_pin(saved_caption->file);
+    marcus_snapshot_release(snapshot);
+    snapshot = NULL;
+    CHECK(!sound_released && !caption_released);
+    marcus_scene_archive_owner_release(copy);
+    copy = NULL;
+    CHECK(sound_released == 1 && !caption_released && marcus_file_lease_payload(preview) == &caption_released);
+    marcus_file_lease_release(preview);
+    preview = NULL;
+    CHECK(caption_released == 1);
+    ok = 1;
+failed:
+    marcus_snapshot_release(snapshot);
+    marcus_scene_archive_owner_release(sounds);
+    marcus_scene_archive_owner_release(captions);
+    marcus_scene_archive_owner_release(copy);
+    marcus_file_lease_release(sound_file);
+    marcus_file_lease_release(caption_file);
+    marcus_file_lease_release(preview);
+    return ok;
+}
+
 static int check_scene_range_draft(MarcusPlayer *player)
 {
     static const MarcusScene live_rows[] = {{"First", 7, 1, 3, 0}, {"Second", 40, 4, 10, 0}};
@@ -2242,6 +2304,7 @@ int main(int argc, char **argv)
     CHECK(check_membership_owner(player));
     CHECK(check_track_owner(player));
     CHECK(check_text_snapshot_lease(player));
+    CHECK(check_scene_archive_snapshot_leases(player));
     CHECK(check_scene_range_draft(player));
     CHECK(check_scene_range_playback(player));
     CHECK(check_snapshot_view(player));

@@ -40357,3 +40357,31 @@ images per player, eight Marcus frame and presentation sequences and
 two Marcus PCM captures. All 144 retail verdicts matched the previous
 suite, including its 45 differences and 40 inconclusive comparisons.
 Local evidence is in `tmp/c89-marcus-text-owner`.
+
+## C89 Marcus scene sound and caption archive ownership (8 December 2026)
+
+Scene sound and caption edits now stage separate C89 archive journals.
+Undo retains both journals at capture. The C89 timing worker builds its
+request directly from the retained owners and copies the effective scene
+order. Save Copy and isolated rendering use the current journals.
+
+The headless fixture verified that an undo snapshot retains both archive
+files after the caller releases the live journals. It also checked that
+a journal copy keeps its sound archive and a preview pin keeps its
+caption archive after the snapshot is released. The worker fixtures
+checked distinct source and chunk IDs and released the caller's owners
+before the timing worker joined. All 12 focused x64 checks and five x86
+checks passed. Changed C sources compiled under strict C89 for Windows
+x86, Windows x64 and Linux x64. Marcus was rebuilt and relaunched.
+
+The caption draft save on x86 and x64 matched the preceding build byte
+for byte and matched the input to the retail comparison. Eight sound
+edit saves matched byte for byte on both builds. Three generated VMMs
+reproduced six scene ranges and 12 authored images, and six existing
+VMMs reproduced their scene ranges and first-frame images.
+
+The 48-run suite (`20261208T122813Z-d5c4f68a`) reproduced 251 seek images
+per player, eight Marcus frame and presentation sequences and two PCM
+captures. All 144 retail verdicts matched the preceding suite, including
+45 differences and 40 inconclusive comparisons. Local evidence is in
+`tmp/c89-marcus-scene-archive`.

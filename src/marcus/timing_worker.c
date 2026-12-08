@@ -10,10 +10,7 @@ struct MarcusTimingWorker
     MarcusTimingFiles files;
     MMMovieSceneOrder order;
     MarcusTimingRequest request;
-    MarcusSceneJournalOwner *scene_owner;
-    MarcusMembershipJournalOwner *membership_owner;
-    MarcusTrackJournalOwner *track_owner;
-    MarcusRangeJournalOwner *range_owner;
+    MarcusTimingJournals journals;
     MMMovieTimingRange *ranges;
     size_t count;
     MMMovieSoundSchedule *result;
@@ -155,19 +152,28 @@ static int SDLCALL timing_thread(void *p)
     return 0;
 }
 
-MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, const MarcusWorkerScene *scene,
-                                               MarcusSceneJournalOwner *scenes, MarcusMembershipJournalOwner *members,
-                                               MarcusTrackJournalOwner *tracks, MarcusRangeJournalOwner *ranges,
+MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, const MMMovieSceneOrder *base_order,
+                                               const MarcusTimingJournals *journals,
                                                const struct MarcusPreviewMountSnapshot *mounts,
                                                const MarcusTimingFiles *files,
                                                const char **failure)
 {
     MarcusTimingWorker *job;
     MarcusTimingRequest request;
+    const MarcusSceneJournal *scenes = marcus_scene_owner_read(journals->scenes);
+    MarcusWorkerScene view = {0};
     size_t count;
     MMU32 i;
     *failure = NULL;
-    marcus_timing_request_init(&request, scene, mounts);
+    view.base_order = base_order;
+    view.edited_order = &scenes->order;
+    view.ranges = marcus_range_owner_read(journals->ranges);
+    view.added = &scenes->definitions;
+    view.members = marcus_membership_owner_read(journals->members);
+    view.tracks = marcus_track_owner_read(journals->tracks);
+    view.sounds = marcus_scene_archive_owner_read(journals->sounds);
+    view.captions = marcus_scene_archive_owner_read(journals->captions);
+    marcus_timing_request_init(&request, &view, mounts);
     count = request.order->count;
     if (!count || count > (size_t)-1 / sizeof(*job->ranges))
         return NULL;
@@ -184,18 +190,15 @@ MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, c
         marcus_timing_worker_close(job);
         return NULL;
     }
-    job->range_owner = ranges;
-    marcus_range_owner_retain(ranges);
-    job->scene_owner = scenes;
-    marcus_scene_owner_retain(scenes);
-    job->membership_owner = members;
-    marcus_membership_owner_retain(members);
-    job->track_owner = tracks;
-    marcus_track_owner_retain(tracks);
+    job->journals = *journals;
+    marcus_scene_owner_retain(journals->scenes);
+    marcus_membership_owner_retain(journals->members);
+    marcus_track_owner_retain(journals->tracks);
+    marcus_range_owner_retain(journals->ranges);
+    marcus_scene_archive_owner_retain(journals->sounds);
+    marcus_scene_archive_owner_retain(journals->captions);
     job->request = request;
     job->request.order = &job->order;
-    job->request.ranges = marcus_range_owner_read(ranges);
-    job->request.tracks = marcus_track_owner_read(tracks);
     job->input = *input;
     job->count = count;
     job->files = *files;
@@ -252,9 +255,11 @@ void marcus_timing_worker_close(MarcusTimingWorker *job)
     SDL_free(job->executable);
     free(job->ranges);
     mm_movie_scene_order_dispose(&job->order);
-    marcus_range_owner_release(job->range_owner);
-    marcus_scene_owner_release(job->scene_owner);
-    marcus_membership_owner_release(job->membership_owner);
-    marcus_track_owner_release(job->track_owner);
+    marcus_scene_owner_release(job->journals.scenes);
+    marcus_membership_owner_release(job->journals.members);
+    marcus_track_owner_release(job->journals.tracks);
+    marcus_range_owner_release(job->journals.ranges);
+    marcus_scene_archive_owner_release(job->journals.sounds);
+    marcus_scene_archive_owner_release(job->journals.captions);
     free(job);
 }
