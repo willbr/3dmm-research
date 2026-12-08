@@ -674,6 +674,8 @@ int main()
     CHECK(richView->FCmdKey(&cursor) && richView->Selection().anchor == end && richView->Selection().focus == end);
     cursor.vk = kvkHome;
     CHECK(richView->FCmdKey(&cursor) && richView->Selection().anchor == 0 && richView->Selection().focus == 0);
+    const auto richHomeScrolls = richView->ScrollRequests();
+    CHECK(richView->FCmdKey(&cursor) && richView->ScrollRequests() == richHomeScrolls);
     richView->SetSel(0, end);
     richView->ShowSel();
     CHECK(richView->Vertical() > 0 && richView->CaretIsVisible(end));
@@ -747,6 +749,8 @@ int main()
           byteView->Selection().focus == byteEnd);
     byteCursor.vk = kvkHome;
     CHECK(byteView->FCmdKey(&byteCursor) && byteView->Selection().anchor == 0 && byteView->Selection().focus == 0);
+    const auto byteHomeScrolls = byteView->ScrollRequests();
+    CHECK(byteView->FCmdKey(&byteCursor) && byteView->ScrollRequests() == byteHomeScrolls);
     byteScroll.rglw[1] = 0;
     CHECK(byteView->FCmdScroll(&byteScroll) && byteView->ClippedRangePixelsMatch(1, byteEnd));
     byteView->SetSel(byteEnd, 0, false);

@@ -858,8 +858,33 @@ static void byte_hits(void)
     dispose(&h);
 }
 
+typedef struct ByteNavigationProbe
+{
+    MMTextSelectionRange range;
+    int calls, fail_at;
+} ByteNavigationProbe;
+
+static int byte_key_select(void *context, MMI32 anchor, MMI32 focus)
+{
+    ByteNavigationProbe *probe = context;
+    CHECK(probe->calls == 0);
+    if (++probe->calls == probe->fail_at)
+        return -4;
+    probe->range.anchor = anchor;
+    probe->range.focus = focus;
+    return 1;
+}
+
+static int byte_key_reveal(void *context)
+{
+    ByteNavigationProbe *probe = context;
+    CHECK(probe->calls == 1);
+    return ++probe->calls == probe->fail_at ? -4 : 1;
+}
+
 static void byte_keyboard_navigation(void)
 {
+    static const MMTextNavigationEffects effects = {byte_key_select, byte_key_reveal};
     static const char input[] = "AB\tC\r\n\nD\nE\rF";
     static const struct
     {
@@ -895,7 +920,7 @@ static void byte_keyboard_navigation(void)
     unsigned short text[MM_BYTE_TEXT_CACHE_BYTES];
     MMTextSelection selection = {0};
     MMTextCaretColumn column;
-    MMTextSelectionRange result;
+    ByteNavigationProbe navigation = {0};
     unsigned i, unit;
     init(&h, 1);
     h.characters = sizeof(input) - 1;
@@ -917,9 +942,11 @@ static void byte_keyboard_navigation(void)
             selection.focus = cases[i].focus;
             column.valid = cases[i].cached;
             column.x = 17;
+            navigation.calls = 0;
             CHECK(mm_byte_text_navigate(&view, &h.pieces, &layout, &selection, &column, cases[i].key,
-                                        cases[i].command, cases[i].shift, &result) == 1);
-            CHECK(result.anchor == cases[i].next_anchor && result.focus == cases[i].next_focus);
+                                        cases[i].command, cases[i].shift, &effects, &navigation) == 1);
+            CHECK(navigation.calls == 2 && navigation.range.anchor == cases[i].next_anchor &&
+                  navigation.range.focus == cases[i].next_focus);
             CHECK(column.valid == cases[i].remains_cached && column.x == cases[i].column_x);
             if (cases[i].key < MM_TEXT_KEY_UP)
                 CHECK(!probe.fonts);
@@ -927,16 +954,33 @@ static void byte_keyboard_navigation(void)
     }
 
     selection.anchor = selection.focus = 2;
-    result.anchor = result.focus = -1;
+    navigation.calls = 0;
+    navigation.range.anchor = navigation.range.focus = -1;
     column.valid = 0;
     probe.fail_at = probe.runs + 1;
-    CHECK(mm_byte_text_navigate(&view, &h.pieces, &layout, &selection, &column, MM_TEXT_KEY_DOWN, 0, 0, &result) == -3);
-    CHECK(result.anchor == -1 && result.focus == -1 && !column.valid);
+    CHECK(mm_byte_text_navigate(&view, &h.pieces, &layout, &selection, &column, MM_TEXT_KEY_DOWN,
+                                0, 0, &effects, &navigation) == -3);
+    CHECK(!navigation.calls && navigation.range.anchor == -1 && navigation.range.focus == -1 && !column.valid);
     column.valid = 1;
     column.x = 17;
     probe.fail_at = probe.runs + 1;
-    CHECK(mm_byte_text_navigate(&view, &h.pieces, &layout, &selection, &column, MM_TEXT_KEY_DOWN, 0, 0, &result) == -3);
-    CHECK(result.anchor == -1 && result.focus == -1 && column.valid && column.x == 17);
+    CHECK(mm_byte_text_navigate(&view, &h.pieces, &layout, &selection, &column, MM_TEXT_KEY_DOWN,
+                                0, 0, &effects, &navigation) == -3);
+    CHECK(!navigation.calls && navigation.range.anchor == -1 && navigation.range.focus == -1 &&
+          column.valid && column.x == 17);
+
+    CHECK(!mm_byte_text_navigate(&view, &h.pieces, &layout, &selection, &column, MM_TEXT_KEY_NONE,
+                                0, 0, &effects, &navigation));
+    CHECK(!navigation.calls && column.valid);
+    navigation.fail_at = 1;
+    CHECK(mm_byte_text_navigate(&view, &h.pieces, &layout, &selection, &column, MM_TEXT_KEY_HOME,
+                                1, 0, &effects, &navigation) == -4);
+    CHECK(navigation.calls == 1 && navigation.range.anchor == -1 && navigation.range.focus == -1 && !column.valid);
+    navigation.calls = 0;
+    navigation.fail_at = 2;
+    CHECK(mm_byte_text_navigate(&view, &h.pieces, &layout, &selection, &column, MM_TEXT_KEY_HOME,
+                                1, 0, &effects, &navigation) == -4);
+    CHECK(navigation.calls == 2 && navigation.range.anchor == 0 && navigation.range.focus == 0);
     CHECK(mm_byte_text_dispose(&view));
     dispose(&h);
 }

@@ -760,8 +760,24 @@ struct TextDocumentByteStreamDisplay::KeyHost : TextSelectionGraphicsHost
         });
     }
 
+    static int Select(void *context, MMI32 anchor, MMI32 focus)
+    {
+        auto &host = *static_cast<KeyHost *>(context);
+        return host.Guard([&] {
+            static_cast<TextDocumentByteStreamDisplay *>(host.view)->SetSel(anchor, focus, fTrue);
+            return 1;
+        });
+    }
+
+    static int Reveal(void *context)
+    {
+        auto &host = *static_cast<KeyHost *>(context);
+        return host.Guard([&] { static_cast<TextDocumentByteStreamDisplay *>(host.view)->ShowSel(fTrue); return 1; });
+    }
+
     static int Navigate(void *context, const MMTextKeyEvent *key)
     {
+        static const MMTextNavigationEffects effects{Select, Reveal};
         auto &host = *static_cast<KeyHost *>(context);
         return host.Guard([&] {
             auto &view = *static_cast<TextDocumentByteStreamDisplay *>(host.view);
@@ -770,17 +786,9 @@ struct TextDocumentByteStreamDisplay::KeyHost : TextSelectionGraphicsHost
             const MMByteTextNavigationLayout layout{static_cast<MMI32>(view._clnDisp),
                                                    static_cast<MMI32>(view._clnDispWhole),
                                                    view._scrollPosition.horizontal, text, &metrics};
-            MMTextSelectionRange next;
-            const auto status = mm_byte_text_navigate(&view._byteText, view._pbsf->CorePieces(), &layout,
-                                                     &view._selection, &view._caretColumn, key->action,
-                                                     FPure(key->modifiers & fcustCmd),
-                                                     FPure(key->modifiers & fcustShift), &next);
-            if (status > 0)
-            {
-                view.SetSel(next.anchor, next.focus, fTrue);
-                view.ShowSel(fTrue);
-            }
-            return status;
+            return mm_byte_text_navigate(&view._byteText, view._pbsf->CorePieces(), &layout, &view._selection,
+                                         &view._caretColumn, key->action, FPure(key->modifiers & fcustCmd),
+                                         FPure(key->modifiers & fcustShift), &effects, &host);
         });
     }
 };

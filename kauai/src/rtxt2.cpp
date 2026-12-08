@@ -824,24 +824,27 @@ struct TextDocumentGraphicsObject::ScrollHost : DocumentStorageHost
         return host.Guard([&] { return host.view->FReplace(static_cast<achar *>(text), count, anchor, focus); });
     }
 
+    static int Select(void *context, MMI32 anchor, MMI32 focus)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] { host.view->SetSel(anchor, focus); return 1; });
+    }
+
+    static int Reveal(void *context)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] { host.view->ShowSel(); return 1; });
+    }
+
     static int Navigate(void *context, const MMTextKeyEvent *key)
     {
         static const MMRichTextNavigationServices services{{Height, Find}, Length, Step, CaretOffset, Hit};
+        static const MMTextNavigationEffects effects{Select, Reveal};
         auto &host = *static_cast<ScrollHost *>(context);
-        return host.Guard([&] {
-            auto &view = *host.view;
-            MMTextSelectionRange next;
-            const auto status = mm_text_selection_rich_navigate(&view._selection, &view._caretColumn, key->action,
-                                                                FPure(key->modifiers & fcustCmd),
-                                                                FPure(key->modifiers & fcustShift),
-                                                                view._scrollPosition.horizontal, &services, &host, &next);
-            if (status > 0)
-            {
-                view.SetSel(next.anchor, next.focus);
-                view.ShowSel();
-            }
-            return status;
-        });
+        auto &view = *host.view;
+        return mm_text_selection_rich_navigate(&view._selection, &view._caretColumn, key->action,
+                                               FPure(key->modifiers & fcustCmd), FPure(key->modifiers & fcustShift),
+                                               view._scrollPosition.horizontal, &services, &effects, &host);
     }
 
     MMRichTextScrollLine First() const

@@ -275,6 +275,16 @@ int mm_text_selection_pointer(const MMTextPointerEvent *event, const MMTextSelec
     return event->held ? 1 : host->capture(context, 0);
 }
 
+int mm_text_selection_navigate_to(const MMTextSelection *selection, MMI32 target, int extend, int move_past_range,
+                                   const MMTextNavigationEffects *effects, void *context)
+{
+    MMTextSelectionRange range;
+    int status;
+    mm_text_selection_move_range(selection, target, extend, move_past_range, &range);
+    status = effects->select(context, range.anchor, range.focus);
+    return status > 0 ? effects->reveal(context) : status;
+}
+
 static int rich_vertical_target(MMI32 focus, MMTextCaretColumn *column, int down, int page, MMI32 horizontal,
                                  const MMRichTextNavigationServices *host, void *context, MMI32 *target)
 {
@@ -325,8 +335,8 @@ static int rich_vertical_target(MMI32 focus, MMTextCaretColumn *column, int down
 
 int mm_text_selection_rich_navigate(const MMTextSelection *selection, MMTextCaretColumn *column, int action,
                                      int command, int shift, MMI32 horizontal,
-                                     const MMRichTextNavigationServices *host, void *context,
-                                     MMTextSelectionRange *result)
+                                     const MMRichTextNavigationServices *host, const MMTextNavigationEffects *effects,
+                                     void *context)
 {
     MMRichTextScrollLine line;
     MMI32 focus = selection->focus, target = 0;
@@ -370,8 +380,7 @@ int mm_text_selection_rich_navigate(const MMTextSelection *selection, MMTextCare
         return status;
     if (!vertical)
         column->valid = 0;
-    mm_text_selection_move_range(selection, target, shift, command, result);
-    return 1;
+    return mm_text_selection_navigate_to(selection, target, shift, command, effects, context);
 }
 
 static MMI32 layout_sum(MMI32 a, MMI32 b)

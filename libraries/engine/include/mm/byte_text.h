@@ -133,11 +133,12 @@ extern "C"
         const MMByteTextMetrics *metrics;
     } MMByteTextNavigationLayout;
     /* Resolve a key through the live line index and piece table. The layout
-     * supplies the same buffer and font metrics as hit testing. Publish the
-     * selection range only on success. The view applies its selection clamp. */
+     * supplies the same buffer and font metrics as hit testing. Apply the
+     * resolved range and reveal it after a successful lookup. The view
+     * applies its selection clamp. */
     int mm_byte_text_navigate(MMByteTextView *, MMPieceTable *, const MMByteTextNavigationLayout *,
                               const MMTextSelection *, MMTextCaretColumn *, int action, int command, int shift,
-                              MMTextSelectionRange *);
+                              const MMTextNavigationEffects *, void *);
     typedef struct MMByteTextEditServices
     {
         void *context;

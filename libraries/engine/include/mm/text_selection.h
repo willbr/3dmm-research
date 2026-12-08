@@ -140,12 +140,23 @@ typedef struct MMRichTextNavigationServices
     int (*hit)(void *, const MMRichTextScrollLine *, MMI32 local_x, MMI32 *);
 } MMRichTextNavigationServices;
 
-/* Return 1 for a handled key, 0 for unsupported actions, or the callback failure.
- * A measured column stays cached even if a later lookup or hit fails. Publish
- * selection endpoints only on success. */
+typedef struct MMTextNavigationEffects
+{
+    int (*select)(void *, MMI32 anchor, MMI32 focus);
+    int (*reveal)(void *);
+} MMTextNavigationEffects;
+
+/* Resolve and apply a range, then reveal the selection even if it did not
+ * move. A failed selection effect skips reveal. */
+int mm_text_selection_navigate_to(const MMTextSelection *, MMI32 target, int extend, int move_past_range,
+                                   const MMTextNavigationEffects *, void *context);
+
+/* Resolve and apply a handled key, returning the effect result. Unsupported
+ * actions or failed navigation lookups skip both effects. A measured column
+ * stays cached even if a later lookup or hit fails. */
 int mm_text_selection_rich_navigate(const MMTextSelection *, MMTextCaretColumn *, int action,
                                      int command, int shift, MMI32 horizontal,
-                                     const MMRichTextNavigationServices *, void *, MMTextSelectionRange *);
+                                     const MMRichTextNavigationServices *, const MMTextNavigationEffects *, void *);
 
 typedef struct MMTextSelectionEdge
 {

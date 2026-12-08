@@ -4314,8 +4314,12 @@ Rich-text and raw byte-text selection reveal now applies absolute scroll
 targets from C89. Already visible ranges skip the scroll, and a selection
 that exceeds the viewport gives priority to its focus endpoint.
 
-Next, move the application of keyboard navigation ranges and their
-selection reveal into C89 for both text views.
+Rich-text and raw byte-text keyboard navigation now applies the resolved
+range and reveals it through a shared C89 operation. The view still
+clamps its endpoints, and lookup failures skip both effects.
+
+Next, move byte-text view initialization and resizing into C89, including
+the initial formatting and the visible and wholly visible row counts.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

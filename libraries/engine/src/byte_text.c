@@ -708,7 +708,7 @@ static int byte_vertical_target(MMByteTextView *v, MMPieceTable *pieces, const M
 
 int mm_byte_text_navigate(MMByteTextView *v, MMPieceTable *pieces, const MMByteTextNavigationLayout *layout,
                           const MMTextSelection *selection, MMTextCaretColumn *column, int action, int command,
-                          int shift, MMTextSelectionRange *result)
+                          int shift, const MMTextNavigationEffects *effects, void *context)
 {
     MMI32 focus = selection->focus, target = focus, step, length = (MMI32)pieces->length;
     int status, vertical = 0, move_past_range = 0;
@@ -758,8 +758,7 @@ int mm_byte_text_navigate(MMByteTextView *v, MMPieceTable *pieces, const MMByteT
     }
     if (!vertical)
         column->valid = 0;
-    mm_text_selection_move_range(selection, target, shift, move_past_range, result);
-    return 1;
+    return mm_text_selection_navigate_to(selection, target, shift, move_past_range, effects, context);
 }
 
 int mm_byte_text_finish_edit(MMI32 at, MMI32 inserted, MMI32 deleted, const MMByteTextEditServices *s)
