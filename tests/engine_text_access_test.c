@@ -1128,6 +1128,117 @@ static void free_lines(void *v, void *p, MMU32 bytes)
     (void)bytes;
     free(p);
 }
+
+typedef struct ByteViewProbe
+{
+    MMByteTextView *view;
+    MMI32 warned_lines, parent_lines;
+    int register_status, registered, allocation_limit, allocations;
+    unsigned count;
+    char trace[8];
+} ByteViewProbe;
+
+static void byte_view_record(ByteViewProbe *probe, char operation)
+{
+    CHECK(probe->count < sizeof(probe->trace) - 1);
+    probe->trace[probe->count++] = operation;
+    probe->trace[probe->count] = 0;
+}
+
+static int byte_view_register(void *context)
+{
+    ByteViewProbe *probe = context;
+    byte_view_record(probe, 'r');
+    CHECK(!probe->view->lines.count);
+    probe->registered = probe->register_status > 0;
+    return probe->register_status;
+}
+
+static int byte_view_warning(void *context)
+{
+    ByteViewProbe *probe = context;
+    byte_view_record(probe, 'w');
+    probe->warned_lines = probe->view->lines.count;
+    return 1;
+}
+
+static int byte_view_parent_resize(void *context)
+{
+    ByteViewProbe *probe = context;
+    byte_view_record(probe, 'p');
+    probe->parent_lines = probe->view->lines.count;
+    return 1;
+}
+
+static void *byte_view_allocate(void *context, void *old, MMU32 before, MMU32 after, int priority)
+{
+    ByteViewProbe *probe = context;
+    (void)before;
+    (void)priority;
+    CHECK(probe->registered);
+    ++probe->allocations;
+    if (probe->allocation_limit >= 0 && probe->allocations > probe->allocation_limit)
+        return NULL;
+    return realloc(old, after);
+}
+
+static void byte_view_lifecycle(void)
+{
+    static const MMByteTextViewServices services = {byte_view_register, byte_view_warning, byte_view_parent_resize};
+    Host h = {0};
+    MMByteTextView view = {0};
+    MMByteTextViewport viewport = {0};
+    ByteViewProbe probe = {0};
+    MMStorageAllocator allocator;
+    init(&h, 1);
+    h.characters = 128;
+    memset(h.text, 13, h.characters);
+    open_pieces(&h);
+    probe.view = &view;
+    allocator.context = &probe;
+    allocator.resize = byte_view_allocate;
+    allocator.release = free_lines;
+
+    probe.register_status = -2;
+    CHECK(mm_byte_text_view_init(&view, &h.pieces, &viewport, &allocator, 1, &services, &probe) == -2);
+    CHECK(!strcmp(probe.trace, "r") && !probe.allocations && !view.lines.count);
+
+    probe.count = 0;
+    probe.register_status = 1;
+    CHECK(mm_byte_text_view_init(&view, &h.pieces, &viewport, &allocator, 1, &services, &probe) == 0);
+    CHECK(!strcmp(probe.trace, "r") && probe.allocations && !view.lines.count);
+    CHECK(mm_byte_text_dispose(&view));
+
+    probe.count = 0;
+    CHECK(mm_byte_text_view_resize(&view, &h.pieces, &viewport, 701, 7, &services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "p") && !probe.parent_lines && viewport.visible == 101 && viewport.whole == 100);
+
+    probe.count = probe.allocations = 0;
+    probe.allocation_limit = 1;
+    CHECK(mm_byte_text_view_init(&view, &h.pieces, &viewport, &allocator, 1, &services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "rw") && probe.warned_lines > 1 && probe.warned_lines < viewport.visible);
+    CHECK(mm_byte_text_line_at(&view, probe.warned_lines - 1, -1) == probe.warned_lines - 1);
+
+    probe.count = 0;
+    CHECK(mm_byte_text_view_resize(&view, &h.pieces, &viewport, 715, 7, &services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "wp") && probe.warned_lines == probe.parent_lines);
+    CHECK(viewport.visible == 103 && viewport.whole == 102 && probe.parent_lines < viewport.visible);
+
+    probe.count = 0;
+    probe.allocation_limit = -1;
+    CHECK(mm_byte_text_view_resize(&view, &h.pieces, &viewport, 715, 7, &services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "p") && probe.parent_lines == 104 && mm_byte_text_line_at(&view, 103, -1) == 103);
+
+    probe.count = 0;
+    CHECK(mm_byte_text_view_resize(&view, &h.pieces, &viewport, 14, 7, &services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "p") && viewport.visible == 2 && viewport.whole == 2 && probe.parent_lines == 3);
+
+    probe.count = 0;
+    CHECK(mm_byte_text_view_resize(&view, &h.pieces, &viewport, 0, 7, &services, &probe) == 1);
+    CHECK(!strcmp(probe.trace, "p") && viewport.visible == 1 && viewport.whole == 1 && probe.parent_lines == 2);
+    CHECK(mm_byte_text_dispose(&view));
+    dispose(&h);
+}
 typedef struct ByteScrollProbe
 {
     MMByteTextScrollLayout layout;
@@ -1303,6 +1414,7 @@ int main(void)
     byte_draw();
     byte_cache_windows();
     byte_index_failure();
+    byte_view_lifecycle();
     byte_refresh_failure();
     puts("Text access checks passed");
     return 0;

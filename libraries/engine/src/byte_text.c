@@ -283,6 +283,50 @@ int mm_byte_text_reformat(MMByteTextView *v, MMPieceTable *pieces, MMI32 first, 
 {
     return reformat(v, pieces, first, visible, NULL);
 }
+
+static int format_byte_view(MMByteTextView *view, MMPieceTable *pieces, MMI32 first, MMI32 visible,
+                             const MMByteTextViewServices *host, void *context)
+{
+    int status;
+    if (mm_byte_text_reformat(view, pieces, first, visible))
+        return 1;
+    status = host->warn_reformat(context);
+    return status < 0 ? status : 1;
+}
+
+int mm_byte_text_view_init(MMByteTextView *view, MMPieceTable *pieces, const MMByteTextViewport *viewport,
+                            const MMStorageAllocator *allocator, int trash, const MMByteTextViewServices *host,
+                            void *context)
+{
+    int status = host->register_view(context);
+    if (status <= 0)
+        return status;
+    if (!mm_byte_text_init(view, allocator, trash))
+        return 0;
+    return format_byte_view(view, pieces, 0, viewport->visible, host, context);
+}
+
+int mm_byte_text_view_resize(MMByteTextView *view, MMPieceTable *pieces, MMByteTextViewport *viewport,
+                              MMI32 height, MMI32 line_height, const MMByteTextViewServices *host, void *context)
+{
+    MMI32 whole = 0, partial = 0;
+    int status;
+    if (height > 0 && line_height > 0)
+    {
+        whole = height / line_height;
+        partial = height % line_height != 0;
+    }
+    viewport->visible = maximum(1, whole + partial);
+    viewport->whole = maximum(1, whole);
+    if (view->lines.count)
+    {
+        status = format_byte_view(view, pieces, viewport->visible, viewport->visible, host, context);
+        if (status < 0)
+            return status;
+    }
+    return host->resize_parent(context);
+}
+
 int mm_byte_text_reformat_edit(MMByteTextView *v, MMPieceTable *pieces, MMI32 visible, MMI32 first, MMI32 inserted,
                               MMI32 deleted, MMI32 *changed_line, MMI32 *added, MMI32 *removed)
 {

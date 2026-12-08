@@ -43,6 +43,27 @@ extern "C"
     int mm_byte_text_reformat(MMByteTextView *, MMPieceTable *, MMI32 first_line, MMI32 visible);
     int mm_byte_text_reformat_edit(MMByteTextView *, MMPieceTable *, MMI32 visible, MMI32 first, MMI32 inserted,
                                   MMI32 deleted, MMI32 *changed_line, MMI32 *added, MMI32 *removed);
+
+    typedef struct MMByteTextViewport
+    {
+        MMI32 visible, whole;
+    } MMByteTextViewport;
+    typedef struct MMByteTextViewServices
+    {
+        int (*register_view)(void *);
+        int (*warn_reformat)(void *);
+        int (*resize_parent)(void *);
+    } MMByteTextViewServices;
+    /* Register before allocating the first line. A partial initial format
+     * reports a warning and leaves its completed index usable. */
+    int mm_byte_text_view_init(MMByteTextView *, MMPieceTable *, const MMByteTextViewport *,
+                                const MMStorageAllocator *, int trash, const MMByteTextViewServices *, void *);
+    /* Publish the new row counts before extending or trimming the index.
+     * An uninitialized index is left for the initial format. The parent
+     * receives the resize even after an ordinary partial format warning. */
+    int mm_byte_text_view_resize(MMByteTextView *, MMPieceTable *, MMByteTextViewport *, MMI32 height, MMI32 line_height,
+                                  const MMByteTextViewServices *, void *);
+
     typedef struct MMByteTextRowChanges
     {
         MMI32 first, inserted, deleted;

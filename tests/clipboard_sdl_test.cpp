@@ -311,7 +311,9 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
     long RowStart(long row) const { return mm_byte_text_line_at(&_byteText, row, -1); }
     void RememberColumn() { _caretColumn = {17, 1}; }
     bool HasRememberedColumn() const { return _caretColumn.valid && _caretColumn.x == 17; }
-    long PageLines() const { return LwMax(1, _clnDispWhole - 1); }
+    long PageLines() const { return LwMax(1, _viewport.whole - 1); }
+    long VisibleRows() const { return _viewport.visible; }
+    long WholeRows() const { return _viewport.whole; }
     long LineHeight() const { return _dypLine; }
     long Delta() const { return _delta; }
     int PixelScrolls() const { return _pixelScrolls; }
@@ -327,13 +329,13 @@ class ScrollableByteView : public TextDocumentByteStreamDisplay
         RC bounds;
         GetRc(&bounds, cooLocal);
         const auto x = _XpFromIch(byte);
-        return FIn(_LnFromIch(byte), 0, _clnDispWhole) && x >= bounds.xpLeft && x <= bounds.xpRight;
+        return FIn(_LnFromIch(byte), 0, _viewport.whole) && x >= bounds.xpLeft && x <= bounds.xpRight;
     }
     bool ClippedRangePixelsMatch(long first, long last)
     {
         RC bounds;
         GetRc(&bounds, cooLocal);
-        if (_LnFromIch(first) != 0 || _LnFromIch(last) < _clnDisp || bounds.Dyp() <= _dypLine)
+        if (_LnFromIch(first) != 0 || _LnFromIch(last) < _viewport.visible || bounds.Dyp() <= _dypLine)
             return false;
         GraphicsEnvironment graphics(this);
         RC leading(_XpFromLnIch(&graphics, 0, first), bounds.ypTop, bounds.xpRight, _dypLine);
@@ -700,6 +702,14 @@ int main()
     GraphicsObjectBlock byteBlock(12347, root, fgobNil, ginNil, &bounds);
     auto byteView = NewObj ScrollableByteView(byteDocument, &byteBlock);
     CHECK(byteView && byteView->Init());
+    const auto byteLineHeight = byteView->LineHeight();
+    CHECK(byteLineHeight > 1);
+    RC exactByteRows(0, 0, 64, byteLineHeight * 2);
+    byteView->SetPos(&exactByteRows);
+    CHECK(byteView->VisibleRows() == 2 && byteView->WholeRows() == 2);
+    RC partialByteRows(0, 0, 64, byteLineHeight * 2 + 1);
+    byteView->SetPos(&partialByteRows);
+    CHECK(byteView->VisibleRows() == 3 && byteView->WholeRows() == 2);
     RC byteBounds(0, 0, 64, 60);
     byteView->SetPos(&byteBounds);
     byteView->Activate(true);

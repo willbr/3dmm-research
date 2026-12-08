@@ -4318,8 +4318,13 @@ Rich-text and raw byte-text keyboard navigation now applies the resolved
 range and reveals it through a shared C89 operation. The view still
 clamps its endpoints, and lookup failures skip both effects.
 
-Next, move byte-text view initialization and resizing into C89, including
-the initial formatting and the visible and wholly visible row counts.
+The byte-text view now uses C89 to register, initialize its line index,
+and format the initial viewport. Resizing publishes the visible and
+wholly visible row counts before formatting and updating the parent.
+Partial formatting keeps a usable line index and reports the failure.
+
+Next, move byte-text view activation and text selection idle dispatch
+into the shared C89 view operations.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

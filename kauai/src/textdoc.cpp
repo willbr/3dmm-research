@@ -212,27 +212,56 @@ PTextDocumentByteStreamDisplay TextDocumentByteStreamDisplay::PtxddNew(PDocument
     return view;
 }
 
+struct TextDocumentByteStreamDisplay::ViewHost : DocumentStorageHost
+{
+    TextDocumentByteStreamDisplay *view;
+
+    explicit ViewHost(TextDocumentByteStreamDisplay *view) : DocumentStorageHost(nullptr), view(view) {}
+
+    static int Register(void *context)
+    {
+        auto &host = *static_cast<ViewHost *>(context);
+        return host.Guard([&] { return host.view->DocumentDisplayGraphicsObject::_FInit(); });
+    }
+
+    static int WarnReformat(void *context)
+    {
+        auto &host = *static_cast<ViewHost *>(context);
+        return host.Guard([&] { Warn("Reformatting failed"); return 1; });
+    }
+
+    static int ResizeParent(void *context)
+    {
+        auto &host = *static_cast<ViewHost *>(context);
+        return host.Guard([&] { host.view->DocumentDisplayGraphicsObject::_NewRc(); return 1; });
+    }
+
+    static const MMByteTextViewServices services;
+};
+
+const MMByteTextViewServices TextDocumentByteStreamDisplay::ViewHost::services{Register, WarnReformat, ResizeParent};
+
 /***************************************************************************
     Initialize the TextDocumentByteStreamDisplay.
 ***************************************************************************/
 bool TextDocumentByteStreamDisplay::_FInit(void)
 {
-    if (!TextDocumentByteStreamDisplay_PAR::_FInit())
-        return fFalse;
+    ViewHost host(this);
     const auto allocator = Group::CollectionAllocator();
     int trash = 0;
 #ifdef DEBUG
     trash = 1;
 #endif
-    if (!mm_byte_text_init(&_byteText, &allocator, trash))
-        return fFalse;
-    _Reformat(0);
-    AssertThis(0);
-    return fTrue;
+    const auto result = mm_byte_text_view_init(&_byteText, _pbsf->CorePieces(), &_viewport, &allocator, trash,
+                                               &ViewHost::services, &host);
+    host.Rethrow();
+    if (result > 0)
+        AssertThis(0);
+    return result > 0;
 }
 
 /***************************************************************************
-    The TextDocumentByteStreamDisplay has changed sizes, set the _clnDisp.
+    Resize the byte-text viewport and update the document controls.
 ***************************************************************************/
 void TextDocumentByteStreamDisplay::_NewRc(void)
 {
@@ -240,10 +269,9 @@ void TextDocumentByteStreamDisplay::_NewRc(void)
     RC rc;
 
     GetRc(&rc, cooLocal);
-    _clnDisp = LwMax(1, LwDivAway(rc.Dyp(), _dypLine));
-    _clnDispWhole = LwMax(1, rc.Dyp() / _dypLine);
-    _Reformat(_clnDisp);
-    TextDocumentByteStreamDisplay_PAR::_NewRc();
+    ViewHost host(this);
+    mm_byte_text_view_resize(&_byteText, _pbsf->CorePieces(), &_viewport, rc.Dyp(), _dypLine, &ViewHost::services, &host);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -255,17 +283,6 @@ void TextDocumentByteStreamDisplay::_Activate(bool fActive)
     TextDocumentByteStreamDisplay_PAR::_Activate(fActive);
     if (!fActive)
         _SwitchSel(fFalse, fFalse);
-}
-
-/***************************************************************************
-    Find new line starts starting at lnMin.
-***************************************************************************/
-void TextDocumentByteStreamDisplay::_Reformat(long lnMin)
-{
-    AssertThis(0);
-    AssertIn(lnMin, 0, kcbMax);
-    if (!mm_byte_text_reformat(&_byteText, _pbsf->CorePieces(), lnMin, _clnDisp))
-        Warn("Reformatting failed");
 }
 
 struct TextDocumentByteStreamDisplay::TextMetrics
@@ -376,7 +393,7 @@ void TextDocumentByteStreamDisplay::_FetchLineLn(long ln, achar *prgch, long cch
 long TextDocumentByteStreamDisplay::_ScvMax(bool fVert)
 {
     if (fVert)
-        return mm_byte_text_scroll_max(&_byteText, _pbsf->CorePieces(), _clnDisp);
+        return mm_byte_text_scroll_max(&_byteText, _pbsf->CorePieces(), _viewport.visible);
 
     return LwMul(_dxpTab, 100);
 }
@@ -401,8 +418,8 @@ struct TextDocumentByteStreamDisplay::ScrollHost : DocumentStorageHost
         auto &host = *static_cast<ScrollHost *>(context);
         return host.Guard([&] {
             auto view = host.view;
-            *layout = {view->_pbsf->CorePieces(), static_cast<MMI32>(view->_clnDisp),
-                       static_cast<MMI32>(view->_clnDispWhole), static_cast<MMI32>(view->_dypLine)};
+            *layout = {view->_pbsf->CorePieces(), view->_viewport.visible, view->_viewport.whole,
+                       static_cast<MMI32>(view->_dypLine)};
             return 1;
         });
     }
@@ -577,7 +594,7 @@ void TextDocumentByteStreamDisplay::_PaintSelection(PGraphicsEnvironment pgnv, l
     TextSelectionGraphicsHost host(this, pgnv);
     MMTextSelectionRects rects;
     const auto result = mm_text_selection_byte_rects(&_byteText, ich1, ich2, drawCaret,
-                                                     kdxpIndentTxdd - _scrollPosition.horizontal, _clnDisp, _dypLine,
+                                                     kdxpIndentTxdd - _scrollPosition.horizontal, _viewport.visible, _dypLine,
                                                      &services, &host, &rects);
     host.Rethrow();
     if (result > 0)
@@ -585,19 +602,17 @@ void TextDocumentByteStreamDisplay::_PaintSelection(PGraphicsEnvironment pgnv, l
 }
 
 /***************************************************************************
-    Find the line in the TextDocumentByteStreamDisplay that is displaying the given ich.  Returns -1
-    if the ich is before the first displayed ich and returns _clnDisp if
-    ich is after the last displayed ich.
+    Find the row displaying a byte offset. Return -1 before the first
+    displayed byte and the number of visible rows after the last one.
 ***************************************************************************/
 long TextDocumentByteStreamDisplay::_LnFromIch(long ich)
 {
     AssertThis(0);
-    return mm_byte_text_line_index(&_byteText, ich, _clnDisp);
+    return mm_byte_text_line_index(&_byteText, ich, _viewport.visible);
 }
 
 /***************************************************************************
-    Return the ich of the first character on the given line.  If ln < 0,
-    returns 0; if ln >= _clnDisp, returns IbMac().
+    Return the first byte of the given row. Negative rows return zero.
 ***************************************************************************/
 long TextDocumentByteStreamDisplay::_IchMinLn(long ln)
 {
@@ -616,7 +631,7 @@ long TextDocumentByteStreamDisplay::_XpFromLnIch(PGraphicsEnvironment pgnv, long
     long cch, ichT;
     achar rgch[kcchMaxLine];
 
-    if (!FIn(ln, 0, LwMin(_clnDisp, _byteText.lines.count)))
+    if (!FIn(ln, 0, LwMin(_viewport.visible, _byteText.lines.count)))
         return 0;
 
     ichT = _IchMinLn(ln);
@@ -634,7 +649,7 @@ long TextDocumentByteStreamDisplay::_XpFromIch(long ich)
     const auto metrics = TextMetrics::Services(host);
     achar text[kcchMaxLine];
     MMI32 x = 0;
-    mm_byte_text_measure_caret(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, text, &metrics, &x);
+    mm_byte_text_measure_caret(&_byteText, _pbsf->CorePieces(), _viewport.visible, ich, text, &metrics, &x);
     host.Rethrow();
     return x;
 }
@@ -681,7 +696,7 @@ void TextDocumentByteStreamDisplay::ShowSel(bool fDraw)
     GetRc(&rc, cooLocal);
     const MMPixelRect bounds{rc.xpLeft, rc.ypTop, rc.xpRight, rc.ypBottom};
     mm_document_scroll_byte_selection(
-        &_byteText, _pbsf->CorePieces(), _clnDisp, _clnDispWhole, &_scrollPosition, _selection.anchor, _selection.focus, &bounds,
+        &_byteText, _pbsf->CorePieces(), _viewport.visible, _viewport.whole, &_scrollPosition, _selection.anchor, _selection.focus, &bounds,
         ScrollHost::CaretX, &host, ScrollHost::Apply);
     host.Rethrow();
 }
@@ -783,9 +798,8 @@ struct TextDocumentByteStreamDisplay::KeyHost : TextSelectionGraphicsHost
             auto &view = *static_cast<TextDocumentByteStreamDisplay *>(host.view);
             const auto metrics = TextMetrics::Services(host);
             achar text[kcchMaxLine];
-            const MMByteTextNavigationLayout layout{static_cast<MMI32>(view._clnDisp),
-                                                   static_cast<MMI32>(view._clnDispWhole),
-                                                   view._scrollPosition.horizontal, text, &metrics};
+            const MMByteTextNavigationLayout layout{view._viewport.visible, view._viewport.whole,
+                                                     view._scrollPosition.horizontal, text, &metrics};
             return mm_byte_text_navigate(&view._byteText, view._pbsf->CorePieces(), &layout, &view._selection,
                                          &view._caretColumn, key->action, FPure(key->modifiers & fcustCmd),
                                          FPure(key->modifiers & fcustShift), &effects, &host);
@@ -834,7 +848,7 @@ void TextDocumentByteStreamDisplay::_InvalIch(long ich, long cchIns, long cchDel
     Assert(!_selection.visible, "why is the sel on during an invalidation?");
     MMByteTextRowChanges change;
     TextSelectionGraphicsHost host(this);
-    const auto status = mm_byte_text_refresh_edit(&_byteText, _pbsf->CorePieces(), _clnDisp, ich, cchIns, cchDel,
+    const auto status = mm_byte_text_refresh_edit(&_byteText, _pbsf->CorePieces(), _viewport.visible, ich, cchIns, cchDel,
                                                   &_selection, &SelectionHost::services, &host, &change);
     host.Rethrow();
     if (status < 0)
@@ -846,7 +860,7 @@ void TextDocumentByteStreamDisplay::_InvalIch(long ich, long cchIns, long cchDel
     GetRc(&bounds, cooLocal);
     const MMPixelRect view{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
     MMTextRedraw redraw;
-    mm_byte_text_edit_redraw(&change, &view, _clnDisp, _dypLine, _fActive, &redraw);
+    mm_byte_text_edit_redraw(&change, &view, _viewport.visible, _dypLine, _fActive, &redraw);
     TextSelectionGraphicsHost::ApplyRedraw(this, redraw, _caretColumn);
 }
 

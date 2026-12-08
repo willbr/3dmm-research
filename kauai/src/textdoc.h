@@ -70,9 +70,9 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
 
   protected:
     PFileByteStream _pbsf;
-    long _clnDisp;
-    long _clnDispWhole;
+    MMByteTextViewport _viewport{};
     MMByteTextView _byteText;
+    struct ViewHost;
 
     // the selection
     struct SelectionHost;
@@ -94,7 +94,6 @@ class TextDocumentByteStreamDisplay : public TextDocumentByteStreamDisplay_PAR
     virtual void _NewRc(void);
     virtual void _Activate(bool fActive);
 
-    void _Reformat(long lnMin);
     void _FetchLineLn(long ln, achar *prgch, long cchMax, long *pcch, long *pichMin = pvNil);
     void _SwitchSel(bool fOn, bool fDraw);
     void _InvertSel(PGraphicsEnvironment pgnv, bool fDraw);
