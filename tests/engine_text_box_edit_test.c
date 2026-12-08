@@ -399,14 +399,13 @@ typedef struct ToolEvent
 typedef struct ToolTest
 {
     ToolEvent events[12];
-    MMTextCharacter character, difference;
     ViewClipboardTest clipboard;
     BoxTestHost edit;
     MMU32 format_word;
     int count, pointer, live_tool, tool_after_click, tool_after_change, selection, fail_at;
     int clipboard_at, clipboard_action;
     int deletion_at;
-    int edit_at, initial_story, refuse_edit, fail_edit_at;
+    int edit_at, edit_calls_at_cue, initial_story, refuse_edit, fail_edit_at;
 } ToolTest;
 
 static int tool_call(void *context, MMTextBoxToolOperation op, MMTextBoxToolRequest *q)
@@ -428,11 +427,7 @@ static int tool_call(void *context, MMTextBoxToolOperation op, MMTextBoxToolRequ
         break;
     case MM_BOX_TOOL_READ_TOOL: q->value = test->live_tool; break;
     case MM_BOX_TOOL_READ_FORMAT: q->word = test->format_word; break;
-    case MM_BOX_TOOL_SELECTION: return test->selection;
-    case MM_BOX_TOOL_FORMAT:
-        test->character = q->character;
-        test->difference = q->difference;
-        return 0;
+    case MM_BOX_TOOL_SOUND: test->edit_calls_at_cue = test->edit.calls; break;
     case MM_BOX_TOOL_TRACK_SELECTION: return 0;
     default: break;
     }
@@ -478,6 +473,8 @@ static int with_tool_edit(void *context, MMTextBoxEditApply apply, void *data)
     int result;
     test->edit_at = test->count;
     test->edit.objects[0].state.story = test->initial_story;
+    test->edit.selectionFirst = test->selection ? 8 : 2;
+    test->edit.selectionEnd = 2;
     test->edit.failAt = test->fail_edit_at;
     if (test->refuse_edit)
         test->edit.falseOp = MM_BOX_ADD_UNDO;
@@ -507,7 +504,7 @@ static int tool_view(void)
     static const int cursors[] = {MM_BOX_TOOL_CUT_TEXT, MM_BOX_TOOL_COPY_TEXT, MM_BOX_TOOL_PASTE_TEXT};
     static const MMTextBoxToolOperation release[] = {
         MM_BOX_TOOL_TRACK_SELECTION, MM_BOX_TOOL_POINTER, MM_BOX_TOOL_CLICKED, MM_BOX_TOOL_READ_TOOL,
-        MM_BOX_TOOL_SELECTION, MM_BOX_TOOL_READ_FORMAT, MM_BOX_TOOL_READ_TOOL, MM_BOX_TOOL_SOUND, MM_BOX_TOOL_FORMAT
+        MM_BOX_TOOL_READ_FORMAT, MM_BOX_TOOL_READ_TOOL, MM_BOX_TOOL_SOUND
     };
     ToolTest test;
     MMTextBoxToolServices services;
@@ -515,7 +512,6 @@ static int tool_view(void)
     int pointer;
 
     services.context = &test;
-    services.black = 0x4523;
     services.call = tool_call;
     services.with_clipboard = with_tool_clipboard;
     services.with_scene = with_tool_scene;
@@ -538,18 +534,21 @@ static int tool_view(void)
         CHECK(test.events[0].op == MM_BOX_TOOL_SET_VIEW && test.events[0].value == MM_BOX_TOOL_MOVE);
         CHECK(test.events[1].op == MM_BOX_TOOL_SET_STUDIO && test.events[1].value == MM_BOX_TOOL_MOVE);
         tool_init(&test, formatting[i], 0);
-        CHECK(mm_text_box_tool_track(formatting[i], &services) == 1 && test.count == 9);
+        CHECK(mm_text_box_tool_track(formatting[i], &services) == 1 && test.count == 7);
         for (j = 0; j < sizeof(release) / sizeof(release[0]); ++j)
             CHECK(test.events[j].op == release[j]);
-        CHECK(test.events[2].index == 1 && test.events[2].value == 0 && test.events[5].value == kinds[i]);
-        CHECK(test.events[7].value == formatting[i] && test.events[7].word == 0);
-        CHECK(test.character.background == services.black && test.difference.background == services.black);
+        CHECK(test.events[2].index == 1 && test.events[2].value == 0 && test.events[4].value == kinds[i]);
+        CHECK(test.events[6].value == formatting[i] && test.events[6].word == 0);
+        CHECK(test.edit_at == 4 && test.edit_calls_at_cue == 2 && test.edit.calls == 3);
+        CHECK(test.edit.events[0].op == MM_BOX_VIEW && test.edit.events[1].op == MM_BOX_SELECTION);
+        CHECK(test.edit.events[2].op == MM_BOX_APPLY_CHARACTER);
+        CHECK(test.edit.character.background == 0x01000000 && test.edit.difference.background == 0x01000000);
         switch (kinds[i])
         {
-        case MM_BOX_TEXT_COLOR: CHECK(test.character.foreground == 0x1234 && test.difference.foreground == ~(MMU32)0x1234); break;
-        case MM_BOX_TEXT_FONT: CHECK(test.character.font == 0x1234 && test.difference.font == -0x1235); break;
-        case MM_BOX_TEXT_STYLE: CHECK(test.character.style == 0x1234 && test.difference.style == ~(MMU32)0x1234); break;
-        case MM_BOX_TEXT_HEIGHT: CHECK(test.character.height == 0x1234 && test.difference.height == -0x1235); break;
+        case MM_BOX_TEXT_COLOR: CHECK(test.edit.character.foreground == 0x1234 && test.edit.difference.foreground == ~(MMU32)0x1234); break;
+        case MM_BOX_TEXT_FONT: CHECK(test.edit.character.font == 0x1234 && test.edit.difference.font == -0x1235); break;
+        case MM_BOX_TEXT_STYLE: CHECK(test.edit.character.style == 0x1234 && test.edit.difference.style == ~(MMU32)0x1234); break;
+        case MM_BOX_TEXT_HEIGHT: CHECK(test.edit.character.height == 0x1234 && test.edit.difference.height == -0x1235); break;
         }
     }
     for (i = 0; i < sizeof(clipboard) / sizeof(clipboard[0]); ++i)
@@ -621,13 +620,20 @@ static int tool_view(void)
     CHECK(test.count == test.edit_at && test.edit.calls == 2 && !test.edit.objects[0].state.story);
     tool_init(&test, MM_BOX_TOOL_FONT, 0);
     test.selection = 0;
-    CHECK(mm_text_box_tool_track(MM_BOX_TOOL_FONT, &services) == 1 && test.count == 5);
-    CHECK(test.events[4].op == MM_BOX_TOOL_SELECTION);
+    CHECK(mm_text_box_tool_track(MM_BOX_TOOL_FONT, &services) == 1 && test.count == 4);
+    CHECK(test.edit.calls == 2 && test.edit.events[1].op == MM_BOX_SELECTION);
     for (i = 0; i < sizeof(release) / sizeof(release[0]); ++i)
     {
         tool_init(&test, MM_BOX_TOOL_SIZE, 0);
         test.fail_at = i + 1;
         CHECK(mm_text_box_tool_track(MM_BOX_TOOL_SIZE, &services) == -73 && test.count == test.fail_at);
+    }
+    for (i = 1; i <= 3; ++i)
+    {
+        tool_init(&test, MM_BOX_TOOL_SIZE, 0);
+        test.fail_edit_at = i;
+        CHECK(mm_text_box_tool_track(MM_BOX_TOOL_SIZE, &services) == -73 && test.edit.calls == (int)i);
+        CHECK(test.count == (i < 3 ? 4 : 7));
     }
     tool_init(&test, MM_BOX_TOOL_FONT, 0);
     test.fail_at = 1;

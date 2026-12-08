@@ -4240,7 +4240,13 @@ keeps an unchanged caption type as a no-op, and carries the encoded
 background color through the native document binding. The tool reads the
 live cue after the edit.
 
-Next, bind inline caption formatting to the shared rich-text edit services.
+Inline paint, font, style, and size now use the shared rich-text edit
+services with the view that received the pointer. The C89 tool checks that
+view's selection before reading the paint or font setting, plays the live
+cue, and applies the same character property differences through the
+document binding. Inline paint retains its forced foreground update.
+
+Next, bind caption clipboard Cut to the shared C89 movie edit services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

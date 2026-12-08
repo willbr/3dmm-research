@@ -5,6 +5,7 @@
 struct TextBoxEditHost
 {
     PTBOX box = nullptr;
+    PTextBoxGobject editView = nullptr;
     PScene scene = nullptr;
     const RC *bounds = nullptr;
     PTBOX *boxOutput = nullptr;
@@ -14,17 +15,10 @@ struct TextBoxEditHost
     ulong *maskOutput = nullptr;
     std::exception_ptr exception;
     int Check(int result) { if (exception) std::rethrow_exception(exception); return result; }
-    static MMTextCharacter Character(const CHP &c)
+    int Apply(MMTextBoxEditApply operation, void *data)
     {
-        return {c.grfont, c.onn, static_cast<MMI32>(c.dypFont), static_cast<MMI32>(c.dypOffset),
-                static_cast<MMU32>(c.acrFore.LwGet()), static_cast<MMU32>(c.acrBack.LwGet())};
-    }
-    static CHP Character(const MMTextCharacter &c)
-    {
-        CHP value;
-        value.grfont = c.style; value.onn = c.font; value.dypFont = c.height; value.dypOffset = c.offset;
-        value.acrFore.SetFromLw(c.foreground); value.acrBack.SetFromLw(c.background);
-        return value;
+        const auto services = Services();
+        return Check(operation(box, &services, data));
     }
     static RC Bounds(const MMTextBoxBounds &b) { return RC(b.left, b.top, b.right, b.bottom); }
     static MMTextBoxBounds Bounds(const RC &b) { return {b.xpLeft, b.ypTop, b.xpRight, b.ypBottom}; }
@@ -161,7 +155,9 @@ struct TextBoxEditHost
                 (h.scene ? h.scene : h.box->Pscen())->Pmvie()->ClearUndo(); break;
             case MM_BOX_REMOVE: return static_cast<PTBOX>(q->object)->Pscen()->FRemTbox(static_cast<PTBOX>(q->object));
             case MM_BOX_VIEW:
-                q->object = static_cast<PTextBoxGobject>(static_cast<PTBOX>(q->object)->PddgGet(0));
+                q->object = h.editView && q->object == h.box
+                                ? h.editView
+                                : static_cast<PTextBoxGobject>(static_cast<PTBOX>(q->object)->PddgGet(0));
                 AssertNilOrPo(static_cast<PTextBoxGobject>(q->object), 0); break;
             case MM_BOX_ACTIVE_VIEW: q->object = static_cast<PTBOX>(q->object)->PddgActive(); break;
             case MM_BOX_CHECK_TEXT_VIEW:
@@ -169,7 +165,8 @@ struct TextBoxEditHost
                     q->value ? kclsTextBoxGobject : kclsTextDocumentGraphicsObject); break;
             case MM_BOX_APPLY_CHARACTER:
             {
-                CHP value = Character(q->character), difference = Character(q->difference);
+                auto value = KauaiTextFormat::UnpackCharacter(q->character);
+                auto difference = KauaiTextFormat::UnpackCharacter(q->difference);
                 return static_cast<PTextBoxGobject>(q->object)->FApplyChp(&value, &difference);
             }
             case MM_BOX_SELECTION:
@@ -182,9 +179,9 @@ struct TextBoxEditHost
             {
                 CHP value; long first, end;
                 static_cast<PTBOX>(q->object)->FetchChp(q->value, &value, &first, &end);
-                q->character = Character(value); q->second = end; break;
+                q->character = KauaiTextFormat::PackCharacter(value); q->second = end; break;
             }
-            case MM_BOX_PUBLISH_CHARACTER: *h.characterOutput = Character(q->character); break;
+            case MM_BOX_PUBLISH_CHARACTER: *h.characterOutput = KauaiTextFormat::UnpackCharacter(q->character); break;
             case MM_BOX_PUBLISH_MASK: *h.maskOutput = q->word; break;
             case MM_BOX_ALLOCATE_CLIPBOARD: q->object = NewObj TextBoxClipboard; break;
             case MM_BOX_CAPTURE_TEXT:

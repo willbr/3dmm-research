@@ -334,6 +334,15 @@ static void box_character_change(int kind, MMU32 value, MMU32 black, int force_c
     default: character->font = mm_signed_word(value); difference->font = mm_signed_word(~value); break;
     }
 }
+static int apply_view_character(void *view, int kind, MMU32 value, int force_color,
+                                const MMTextBoxEditServices *p)
+{
+    MMTextBoxEditRequest q;
+    q.object = view;
+    box_character_change(kind, value, p->black, force_color, &q.character, &q.difference);
+    return CALL(MM_BOX_APPLY_CHARACTER);
+}
+
 int mm_text_box_apply_selection(void *text, int kind, MMU32 value, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
@@ -345,8 +354,7 @@ int mm_text_box_apply_selection(void *text, int kind, MMU32 value, const MMTextB
         TRY(CALL(MM_BOX_CHECK_TEXT_VIEW));
         if (!q.value) { q.value = MM_BOX_BAD_TEXT_VIEW; TRY(CALL(MM_BOX_DIAGNOSTIC)); }
     }
-    box_character_change(kind, value, p->black, 0, &q.character, &q.difference);
-    return CALL(MM_BOX_APPLY_CHARACTER);
+    return apply_view_character(q.object, kind, value, 0, p);
 }
 int mm_text_box_fetch_selection(void *text, const MMTextBoxEditServices *p)
 {
@@ -847,28 +855,48 @@ static int track_box_press(int tool, const MMTextBoxToolServices *p)
     return 1;
 }
 
-static int track_box_release(int tool, const MMTextBoxToolServices *p)
+typedef struct BoxToolFormat
 {
+    const MMTextBoxToolServices *tools;
+    int kind;
+} BoxToolFormat;
+
+static int format_box_selection(void *caption, const MMTextBoxEditServices *edit, void *data)
+{
+    const BoxToolFormat *format = data;
+    const MMTextBoxToolServices *p = format->tools;
+    MMTextBoxEditRequest selection = {0};
     MMTextBoxToolRequest q = {0};
-    int result, kind = box_tool_format(tool);
-    q.value = mm_text_box_tool_clipboard(tool);
-    if (q.value != MM_BOX_CLIP_UNKNOWN)
-    {
-        TRY(p->with_clipboard(p->context, mm_text_box_clipboard_click, q.value, 1));
-        return 1;
-    }
-    if (kind < 0)
-        return 1;
-    result = CALL(MM_BOX_TOOL_SELECTION);
-    if (result <= 0)
-        return result < 0 ? result : 1;
-    q.value = kind;
+    MMU32 value;
+    selection.object = caption;
+    TRY(edit->call(edit->context, MM_BOX_VIEW, &selection));
+    if (!selection.object)
+        return 0;
+    TRY(edit->call(edit->context, MM_BOX_SELECTION, &selection));
+    if (selection.value == selection.second)
+        return 0;
+    q.value = format->kind;
     TRY(CALL(MM_BOX_TOOL_READ_FORMAT));
-    box_character_change(kind, q.word, p->black, 1, &q.character, &q.difference);
+    value = q.word;
     TRY(CALL(MM_BOX_TOOL_READ_TOOL));
     q.word = 0;
     TRY(CALL(MM_BOX_TOOL_SOUND));
-    TRY(CALL(MM_BOX_TOOL_FORMAT));
+    return apply_view_character(selection.object, format->kind, value, 1, edit);
+}
+
+static int track_box_release(int tool, const MMTextBoxToolServices *p)
+{
+    BoxToolFormat format;
+    int action = mm_text_box_tool_clipboard(tool);
+    if (action != MM_BOX_CLIP_UNKNOWN)
+        TRY(p->with_clipboard(p->context, mm_text_box_clipboard_click, action, 1));
+    else
+    {
+        format.tools = p;
+        format.kind = box_tool_format(tool);
+        if (format.kind >= 0)
+            TRY(p->with_edit(p->context, format_box_selection, &format));
+    }
     return 1;
 }
 

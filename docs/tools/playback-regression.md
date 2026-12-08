@@ -38663,3 +38663,41 @@ Marcus matched all 57 retail images. SDL Studio matched the nine fill
 frames and retained its existing pixel differences in the 48 Story and
 Credit frames. The focused suites were `20261208T040511Z-7a6ff4a1` and
 `20261208T040556Z-988419a1`.
+
+## C89 inline caption formatting (8 December 2026)
+
+Inline paint, font, style, and size now share the caption rich-text edit
+services with the document formatting commands. Studio binds the view that
+received the pointer, so the selection query and the edit use the same
+view. C89 checks the selection before reading the tool setting, plays the
+cue before applying the edit, and keeps the inline paint foreground mask.
+
+The standalone fixture checked reversed and empty selections, the order
+of the selection, cue, and apply operations, all four property differences,
+and failures at each edit operation. In SDL Studio, all four tools
+reproduced their before, edited, undo, and redo states. All 16 saved movies
+and their captured caption metadata and image hashes matched the previous
+build byte for byte.
+
+The 22 focused x64 checks, both sets of 11 x86 checks, and 30 C89 syntax
+checks passed. The affected C source and fixtures compiled in strict C89
+mode for Windows x86, Windows x64, and Linux x64. Marcus rebuilt and
+relaunched. Local evidence is in `tmp/c89-inline-format`.
+
+The x64 movie save/load check passed. Its movie-content and caption traces
+and the five native scene traces matched the previous build byte for byte.
+Six VMM samples reproduced their authored scene ranges and first-frame
+images.
+
+Suite `20261208T041339Z-05ff65e6` completed all 48 runs. Compared with
+`20261208T035848Z-26377fd2`, SDL Studio and Marcus reproduced all 251 seek
+images per host. Marcus reproduced eight frame and presentation sequences
+and both audible PCM captures after trimming edge silence. All 144 retail
+verdicts matched, retaining 45 different and 40 inconclusive component
+comparisons.
+
+Both hosts reproduced their previous builds' seek images for all 36
+authored frames in the four saved formatting movies. Both matched retail
+on the 27 paint, font, and style frames and retained their previous pixel
+differences in the nine size frames. The focused suites were
+`20261208T042002Z-e0d16886` and `20261208T042058Z-627095f9`.

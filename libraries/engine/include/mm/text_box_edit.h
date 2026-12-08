@@ -254,24 +254,22 @@ typedef enum MMTextBoxToolOperation
 {
     MM_BOX_TOOL_SET_VIEW, MM_BOX_TOOL_SET_STUDIO, MM_BOX_TOOL_TRACK_SELECTION, MM_BOX_TOOL_POINTER,
     MM_BOX_TOOL_CLICKED, MM_BOX_TOOL_READ_TOOL, MM_BOX_TOOL_SOUND,
-    MM_BOX_TOOL_READ_FORMAT, MM_BOX_TOOL_SELECTION, MM_BOX_TOOL_FORMAT
+    MM_BOX_TOOL_READ_FORMAT
 } MMTextBoxToolOperation;
 typedef struct MMTextBoxToolRequest
 {
     int value;
     MMI32 index;
     MMU32 word;
-    MMTextCharacter character, difference;
 } MMTextBoxToolRequest;
 typedef struct MMTextBoxToolServices
 {
     void *context;
-    MMU32 black;
     /* POINTER and READ_TOOL return live values in value. CLICKED receives
      * the scene index and the press/release flag. SOUND receives the tool
      * and Shift flag in value/word.
      * READ_FORMAT receives a text property kind in value and returns its
-     * word. SELECTION returns 1/0. FORMAT takes the character change pair.
+     * word. The edit scope supplies the caption view handling the pointer.
      * Ordinary refusals still consume the pointer command. A negative result
      * stops dispatch at the current operation. */
     int (*call)(void *, MMTextBoxToolOperation, MMTextBoxToolRequest *);

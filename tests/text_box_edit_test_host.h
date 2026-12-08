@@ -101,8 +101,12 @@ static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditReque
     case MM_BOX_SCENE_BOX: q->object = q->value == h->index ? &h->objects[0] : NULL; break;
     case MM_BOX_VIEW: case MM_BOX_ACTIVE_VIEW: q->object = h->hasView ? &h->objects[4] : NULL; break;
     case MM_BOX_CHECK_TEXT_VIEW: q->value = h->validView; break;
-    case MM_BOX_APPLY_CHARACTER: h->character = q->character; h->difference = q->difference; break;
-    case MM_BOX_SELECTION: q->value = h->selectionFirst; q->second = h->selectionEnd; break;
+    case MM_BOX_APPLY_CHARACTER:
+        if (q->object != &h->objects[4]) return -74;
+        h->character = q->character; h->difference = q->difference; break;
+    case MM_BOX_SELECTION:
+        if (q->object != &h->objects[4]) return -74;
+        q->value = h->selectionFirst; q->second = h->selectionEnd; break;
     case MM_BOX_FETCH_CHARACTER:
         memset(&q->character, 0, sizeof(q->character)); q->character.font = q->value < 2 ? 3 : 4;
         q->character.height = q->value < 4 ? 12 : 17; q->character.style = q->value < 6 ? 3 : 0;

@@ -869,7 +869,7 @@ struct TextBoxGobject::ToolHost
     PMovie Movie() const { return box->Pscen()->Pmvie(); }
     MMTextBoxToolServices Services()
     {
-        return {this, static_cast<MMU32>(kacrBlack.LwGet()), Call, WithClipboard, WithScene, WithEdit};
+        return {this, Call, WithClipboard, WithScene, WithEdit};
     }
 
     int Check(int status) const
@@ -902,7 +902,10 @@ struct TextBoxGobject::ToolHost
         auto &host = *static_cast<ToolHost *>(context);
         try
         {
-            return TextBox::_WithEdit(host.box, apply, data);
+            TextBoxEditHost edit;
+            edit.box = host.box;
+            edit.editView = host.view;
+            return edit.Apply(apply, data);
         }
         catch (...)
         {
@@ -950,14 +953,6 @@ struct TextBoxGobject::ToolHost
                 case MM_BOX_TEXT_HEIGHT: q.word = host.movieView->DypFontTextCur(); break;
                 }
                 break;
-            case MM_BOX_TOOL_SELECTION:
-                return host.view->FTextSelected();
-            case MM_BOX_TOOL_FORMAT:
-            {
-                auto character = KauaiTextFormat::UnpackCharacter(q.character);
-                auto difference = KauaiTextFormat::UnpackCharacter(q.difference);
-                return host.view->FApplyChp(&character, &difference);
-            }
             }
             return 1;
         }
@@ -1761,8 +1756,7 @@ int TextBox::_WithEdit(void *object, MMTextBoxEditApply operation, void *context
     AssertPo(caption, 0);
     TextBoxEditHost host;
     host.box = caption;
-    const auto services = host.Services();
-    return host.Check(operation(caption, &services, context));
+    return host.Apply(operation, context);
 }
 
 /****************************************************
