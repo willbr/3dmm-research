@@ -4220,7 +4220,11 @@ restore also use the type setter.
 Caption border drags now position the native view and update the authored
 rectangle through the shared C89 bounds setter. Move and resize keep their
 existing workspace limits, minimization, and undo behavior.
-Next, bind caption border selection and deletion to the C89 scene services.
+Caption border presses now use C89 scene selection, caption roster lookup,
+and deletion with membership undo. The click notification and deletion
+sound retain their order. Drag undo also takes its caption slot from the
+shared scene roster lookup.
+Next, bind caption border clipboard actions to the C89 clipboard dispatcher.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

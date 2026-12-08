@@ -31,6 +31,16 @@ void *mm_scene_member_at(const MMSceneOwner *w, int list, MMI32 index)
     memcpy(&object, members->storage.buffers[0].data + (size_t)index * sizeof(object), sizeof(object));
     return object;
 }
+MMI32 mm_scene_caption_index(const MMSceneOwner *w, const void *caption)
+{
+    MMI32 index;
+    if (!w || !caption)
+        return -1;
+    for (index = 0; index < mm_scene_member_count(w, MM_SCENE_TEXTS); ++index)
+        if (mm_scene_member_at(w, MM_SCENE_TEXTS, index) == caption)
+            return index;
+    return -1;
+}
 static MMArray member_array(MMSceneMemberList *members)
 {
     MMArray array = {NULL, sizeof(void *), 0, -1, 0, 0};

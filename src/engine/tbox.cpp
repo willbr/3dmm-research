@@ -373,7 +373,7 @@ struct TextBoxBase::BorderHost
     }
 
     PMovie Movie() const { return box->Pscen()->Pmvie(); }
-    MMTextBoxBorderServices Services() { return {this, Call, WithRuntime}; }
+    MMTextBoxBorderServices Services() { return {this, Call, WithRuntime, WithScene}; }
 
     int Check(int status) const
     {
@@ -390,6 +390,20 @@ struct TextBoxBase::BorderHost
         try
         {
             return TextBox::_WithRuntime(host.box, apply, data);
+        }
+        catch (...)
+        {
+            host.exception = std::current_exception();
+            return -1;
+        }
+    }
+    static int WithScene(void *context, MMTextBoxBorderSceneApply apply, void *data)
+    {
+        auto &host = *static_cast<BorderHost *>(context);
+        try
+        {
+            const auto scene = host.box->Pscen()->_ContentServices();
+            return apply(host.box, &scene, data);
         }
         catch (...)
         {
@@ -430,22 +444,12 @@ struct TextBoxBase::BorderHost
                     Assert(vpcex->PgobTracking() == pvNil, "mouse already being tracked!");
                 }
                 break;
-            case MM_BOX_BORDER_SELECTED:
-                return box->Pscen()->PtboxSelected() == box;
-            case MM_BOX_BORDER_SELECT:
-                box->Pscen()->SelectTbox(box);
-                break;
-            case MM_BOX_BORDER_INDEX:
-                q.index = box->Itbox();
-                break;
             case MM_BOX_BORDER_CLICK:
                 vpcex->EnqueueCid(cidTboxClicked, pvNil, pvNil, q.index, q.value != 0);
                 break;
             case MM_BOX_BORDER_DELETE_SOUND:
                 host.Movie()->Pmcc()->PlayUISound(toolActorNuke, fcustShift);
                 break;
-            case MM_BOX_BORDER_REMOVE:
-                return box->Pscen()->FRemTbox(box);
             case MM_BOX_BORDER_CLIPBOARD:
             {
                 auto view = static_cast<PTextBoxGobject>(box->PddgGet(0));
@@ -476,6 +480,10 @@ struct TextBoxBase::BorderHost
                 break;
             }
             case MM_BOX_BORDER_SET_BOUNDS:
+            case MM_BOX_BORDER_SELECTED:
+            case MM_BOX_BORDER_SELECT:
+            case MM_BOX_BORDER_INDEX:
+            case MM_BOX_BORDER_REMOVE:
                 return -1;
             case MM_BOX_BORDER_ENABLE_MOVE:
                 host.view->SetTool(toolTboxMove);

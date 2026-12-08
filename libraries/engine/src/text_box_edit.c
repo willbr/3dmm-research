@@ -135,16 +135,11 @@ int mm_text_box_index(void *text, MMI32 *out, const MMTextBoxEditServices *p)
     MMI32 index = 0;
     if (p->scene_owner)
     {
-        const MMSceneOwner *owner = p->scene_owner(p->context, text);
-        if (!owner)
+        index = mm_scene_caption_index(p->scene_owner(p->context, text), text);
+        if (index < 0)
             return 0;
-        for (index = 0; index < mm_scene_member_count(owner, MM_SCENE_TEXTS); ++index)
-            if (mm_scene_member_at(owner, MM_SCENE_TEXTS, index) == text)
-            {
-                *out = index;
-                return 1;
-            }
-        return 0;
+        *out = index;
+        return 1;
     }
     for (;;)
     {

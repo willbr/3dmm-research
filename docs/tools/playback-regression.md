@@ -38496,3 +38496,46 @@ host from their previous builds. Both matched the four retail images in
 the minimum-size movie and retained the existing pixel differences in the
 other 16 frames. The focused suites were `20261208T031328Z-a2a0f65d`
 and `20261208T031430Z-039cb5da`.
+
+## C89 caption border selection and deletion (8 December 2026)
+
+Border presses now select the caption and read its roster slot through
+the live C89 scene services. The Delete tool queues the click and plays
+the cue before invoking the C89 removal with undo. Drag release uses the
+same roster lookup when recording move or size undo. The standalone scene
+fixture checked the click and cue order, undo refusal, scoped failures,
+and restoration to the same roster slot.
+
+SDL Studio reproduced border selection, repeat selection, deletion, undo,
+and reopen. It also reproduced deleting an unselected middle caption,
+restoring its slot, redoing the removal, and selecting the surviving
+right caption. The two movies and the captured image regions matched
+before and after. The headless SDL drag probe reproduced its seven
+move, resize, undo, and redo states and their saved movies.
+
+Five native scene traces matched byte for byte. Six VMM samples reproduced
+their scene ranges and first-frame images. The Studio authoring, rig, and
+movie-only workflows reproduced their saved movies.
+
+The 21 focused x64 checks, two sets of 11 x86 checks, and 30 C89 syntax
+checks passed. The changed C sources and fixture compiled in strict C89
+mode for Windows x86, Windows x64, and Linux x64. Marcus rebuilt and
+relaunched. Local evidence is in `tmp/c89-border-scene`.
+
+The isolated x64 movie save/load check passed. The movie-content,
+text-box-edit, and text-box-runtime traces matched the previous build
+byte for byte.
+
+Suite `20261208T031916Z-47d9ecc3` completed all 48 runs. Compared with
+`20261208T030703Z-404adc2b`, SDL Studio and Marcus each reproduced all
+251 seek images. Marcus reproduced eight frame and presentation sequences
+and both audible PCM captures after trimming edge silence. All 144 retail
+verdicts matched, retaining 45 different and 40 inconclusive component
+comparisons.
+
+Retail opened both saved border movies and sought to 18 authored frames.
+SDL Studio and Marcus reproduced all 18 images per host from their previous
+builds. Marcus matched all 18 retail images. SDL Studio matched one retail
+image in the selection movie and retained its previous pixel differences in
+the other eight selection frames and all nine deletion frames. The focused
+suites were `20261208T032543Z-165de221` and `20261208T032610Z-145b1c4e`.

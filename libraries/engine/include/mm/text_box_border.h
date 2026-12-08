@@ -49,6 +49,9 @@ typedef struct MMTextBoxBorderRequest
     void *undo;
 } MMTextBoxBorderRequest;
 
+struct MMSceneContentServices;
+typedef int (*MMTextBoxBorderSceneApply)(void *caption, const struct MMSceneContentServices *, void *);
+
 typedef struct MMTextBoxBorderServices
 {
     void *context;
@@ -63,6 +66,8 @@ typedef struct MMTextBoxBorderServices
      * and undo. Negative results stop the sequence. */
     int (*call)(void *, MMTextBoxBorderOperation, MMTextBoxBorderRequest *);
     int (*with_runtime)(void *, MMTextBoxRuntimeApply, void *);
+    /* Lend the current caption and scene for selection, index lookup or removal. */
+    int (*with_scene)(void *, MMTextBoxBorderSceneApply, void *);
 } MMTextBoxBorderServices;
 
 void mm_text_box_border_geometry(const MMTextBoxBounds *, MMTextBoxBounds *outline, MMTextBoxBounds handles[8]);

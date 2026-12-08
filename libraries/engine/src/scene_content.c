@@ -388,13 +388,13 @@ static int caption_position(void *text, MMI32 *index, MMI32 *event, const MMScen
     {
         if (start_object(track, i, MM_SCENE_ADD_TEXT) != text)
             continue;
-        for (j = 0; j < mm_scene_member_count(owner, MM_SCENE_TEXTS); ++j)
-            if (mm_scene_member_at(owner, MM_SCENE_TEXTS, j) == text)
-            {
-                *index = j;
-                *event = i;
-                return 1;
-            }
+        j = mm_scene_caption_index(owner, text);
+        if (j >= 0)
+        {
+            *index = j;
+            *event = i;
+            return 1;
+        }
         s->diagnostic(s->context, MM_SCENE_CONTENT_TEXT_ROLL_MISSING);
         return 0;
     }

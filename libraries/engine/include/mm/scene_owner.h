@@ -115,6 +115,8 @@ extern "C"
      * unchanged on failure. Clear keeps storage for the next selection. */
     MMI32 mm_scene_member_count(const MMSceneOwner *, int list);
     void *mm_scene_member_at(const MMSceneOwner *, int list, MMI32 index);
+    /* First roster slot for this caption, or -1 when it is absent. */
+    MMI32 mm_scene_caption_index(const MMSceneOwner *, const void *caption);
     int mm_scene_member_append(MMSceneOwner *, int list, void *);
     void mm_scene_member_replace(MMSceneOwner *, int list, MMI32 index, void *);
     void mm_scene_member_move(MMSceneOwner *, int list, MMI32 index, MMI32 target);

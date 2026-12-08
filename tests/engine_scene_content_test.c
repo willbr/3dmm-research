@@ -2,6 +2,7 @@
 #include "mm/actor_clipboard.h"
 #include "mm/movie_edit.h"
 #include "mm/movie_content.h"
+#include "mm/text_box_border.h"
 #include "actor_stage_owner_fixture.h"
 #include "scene_member_fixture.h"
 #include <stdio.h>
@@ -1179,6 +1180,111 @@ static void test_caption_runtime(void)
     CHECK(mm_scene_text_undo(&t.active->text, 1, &t.us) && !mm_scene_text_at(0, &t.s));
     clean(&t);
 }
+typedef struct BorderSceneProbe
+{
+    Test *scene;
+    Obj *caption;
+    int scopes, fail_scope;
+} BorderSceneProbe;
+
+static int with_border_scene(void *context, MMTextBoxBorderSceneApply apply, void *data)
+{
+    BorderSceneProbe *probe = context;
+    if (++probe->scopes == probe->fail_scope)
+        return -63;
+    return apply(probe->caption, &probe->scene->s, data);
+}
+
+static int border_effect(void *context, MMTextBoxBorderOperation op, MMTextBoxBorderRequest *request)
+{
+    BorderSceneProbe *probe = context;
+    Test *t = probe->scene;
+    switch (op)
+    {
+    case MM_BOX_BORDER_EXPECT_CAPTURE:
+        CHECK(!request->value);
+        break;
+    case MM_BOX_BORDER_CLICK:
+        CHECK(request->value && request->index == 1 && t->owner.selected_text == probe->caption);
+        note(t, 90);
+        break;
+    case MM_BOX_BORDER_TOOL:
+        request->value = MM_BOX_TOOL_DELETE;
+        break;
+    case MM_BOX_BORDER_DELETE_SOUND:
+        CHECK(!t->active && t->starts->rows.count == 2);
+        note(t, 91);
+        break;
+    default:
+        return -62;
+    }
+    return 1;
+}
+
+static void test_caption_border_scene(void)
+{
+    enum { REMOVE, REFUSE_UNDO, FAIL_DELETE, FAIL_SELECTION };
+    Test t;
+    Obj *first, *second, *restored;
+    BorderSceneProbe probe;
+    MMTextBoxBorder border = {0};
+    MMTextBoxBorderInput input = {0};
+    MMTextBoxBorderServices services = {0};
+    MMI32 pressed;
+    int mode, status;
+    probe.scene = &t;
+    input.pointer = MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD;
+    services.context = &probe;
+    services.call = border_effect;
+    services.with_scene = with_border_scene;
+    for (mode = REMOVE; mode <= FAIL_SELECTION; ++mode)
+    {
+        init(&t);
+        first = new_obj(&t, 1);
+        second = new_obj(&t, 1);
+        second->id = 44;
+        CHECK(mm_scene_text_add(first, &t.s) && mm_scene_text_add(second, &t.s));
+        CHECK(mm_scene_caption_index(&t.owner, first) == 0 && mm_scene_caption_index(&t.owner, second) == 1);
+        t.owner.selected_text = mode == REFUSE_UNDO ? second : first;
+        t.commit_fail = mode == REFUSE_UNDO;
+        t.used = 0;
+        pressed = -1;
+        probe.caption = second;
+        probe.scopes = 0;
+        probe.fail_scope = mode == FAIL_SELECTION ? 1 : mode == FAIL_DELETE ? 3 : 0;
+        status = mm_text_box_border_track(&border, &pressed, &input, &services);
+        if (mode == FAIL_SELECTION)
+        {
+            CHECK(status == -63 && probe.scopes == 1 && !t.used && pressed == -1);
+            CHECK(t.owner.selected_text == first);
+        }
+        else
+        {
+            int first_effect = mode == REFUSE_UNDO ? 0 : 1;
+            CHECK(probe.scopes == 3 && pressed == 1);
+            CHECK(!first_effect || t.log[0] == 13);
+            CHECK(t.log[first_effect] == 90 && t.log[first_effect + 1] == 91);
+            CHECK(status == (mode == FAIL_DELETE ? -63 : 1));
+        }
+        if (mode == REMOVE)
+        {
+            CHECK(t.active && !t.active->text.add && t.active->text.index == 1 && t.active->text.event == 1);
+            CHECK(t.starts->rows.count == 1 && !t.owner.selected_text && mm_scene_caption_index(&t.owner, second) == -1);
+            CHECK(mm_scene_text_undo(&t.active->text, 0, &t.us));
+            restored = mm_scene_text_at(1, &t.s);
+            CHECK(restored && restored != second && restored->id == 44 && t.owner.selected_text == restored);
+        }
+        else
+        {
+            CHECK(!t.active && t.starts->rows.count == 2 && mm_scene_text_at(1, &t.s) == second);
+            CHECK(mode == FAIL_SELECTION || t.owner.selected_text == second);
+        }
+        release(&t, second);
+        release(&t, first);
+        clean(&t);
+    }
+}
+
 int main(void)
 {
     test_actor();
@@ -1190,6 +1296,7 @@ int main(void)
     test_actor_undo();
     test_text_undo();
     test_caption_runtime();
+    test_caption_border_scene();
     puts("C89 Scene actor/caption checks passed");
     return 0;
 }

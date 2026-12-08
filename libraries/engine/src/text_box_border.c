@@ -1,5 +1,6 @@
 #include "mm/text_box_border.h"
 #include "mm/text_box_edit.h"
+#include "mm/scene_content.h"
 #include "mm/wide.h"
 
 #define TRY(effect) do { int status_ = (effect); if (status_ < 0) return status_; } while (0)
@@ -163,6 +164,33 @@ static void drag_bounds(MMTextBoxBorder *border, const MMTextBoxBorderInput *inp
     }
 }
 
+static int select_caption(void *caption, const MMSceneContentServices *scene, void *context)
+{
+    (void)context;
+    if (scene->selection.owner->selected_text != caption)
+        mm_scene_select_text(caption, &scene->selection);
+    return 1;
+}
+
+static int caption_index(void *caption, const MMSceneContentServices *scene, void *context)
+{
+    *(MMI32 *)context = mm_scene_caption_index(scene->events.owner, caption);
+    return 1;
+}
+
+static int read_index(MMTextBoxBorderRequest *request, const MMTextBoxBorderServices *services)
+{
+    if (services->with_scene)
+        return services->with_scene(services->context, caption_index, &request->index);
+    return services->call(services->context, MM_BOX_BORDER_INDEX, request);
+}
+
+static int remove_caption(void *caption, const MMSceneContentServices *scene, void *context)
+{
+    (void)context;
+    return mm_scene_text_remove_undo(caption, scene);
+}
+
 static int add_undo(const MMTextBoxBounds *original, const MMTextBoxBorderServices *services)
 {
     MMTextBoxBorderRequest request = {0};
@@ -170,7 +198,7 @@ static int add_undo(const MMTextBoxBounds *original, const MMTextBoxBorderServic
     TRY(CALL(MM_BOX_BORDER_NEW_UNDO));
     if (request.undo)
     {
-        TRY(CALL(MM_BOX_BORDER_INDEX));
+        TRY(read_index(&request, services));
         request.bounds = *original;
         result = CALL(MM_BOX_BORDER_ADD_UNDO);
         TRY(result);
@@ -191,11 +219,16 @@ static int press(MMTextBoxBorder *border, MMI32 *pressed_index, const MMTextBoxB
     MMTextBoxBorderRequest request = {0};
     int selected;
     TRY(CALL(MM_BOX_BORDER_EXPECT_CAPTURE));
-    selected = CALL(MM_BOX_BORDER_SELECTED);
-    TRY(selected);
-    if (!selected)
-        TRY(CALL(MM_BOX_BORDER_SELECT));
-    TRY(CALL(MM_BOX_BORDER_INDEX));
+    if (services->with_scene)
+        TRY(services->with_scene(services->context, select_caption, NULL));
+    else
+    {
+        selected = CALL(MM_BOX_BORDER_SELECTED);
+        TRY(selected);
+        if (!selected)
+            TRY(CALL(MM_BOX_BORDER_SELECT));
+    }
+    TRY(read_index(&request, services));
     *pressed_index = request.index;
     request.value = 1;
     TRY(CALL(MM_BOX_BORDER_CLICK));
@@ -203,7 +236,10 @@ static int press(MMTextBoxBorder *border, MMI32 *pressed_index, const MMTextBoxB
     if (request.value == MM_BOX_TOOL_DELETE)
     {
         TRY(CALL(MM_BOX_BORDER_DELETE_SOUND));
-        TRY(CALL(MM_BOX_BORDER_REMOVE));
+        if (services->with_scene)
+            TRY(services->with_scene(services->context, remove_caption, NULL));
+        else
+            TRY(CALL(MM_BOX_BORDER_REMOVE));
         return 1;
     }
     if (mm_text_box_tool_clipboard(request.value) == MM_BOX_CLIP_UNKNOWN)
@@ -253,7 +289,7 @@ static int drag(MMTextBoxBorder *border, const MMTextBoxBorderInput *input, int 
         TRY(CALL(MM_BOX_BORDER_LOCAL));
         if (!equal(&border->original, &request.bounds))
             TRY(add_undo(&border->original, services));
-        TRY(CALL(MM_BOX_BORDER_INDEX));
+        TRY(read_index(&request, services));
         request.value = 0;
         TRY(CALL(MM_BOX_BORDER_CLICK));
         TRY(CALL(MM_BOX_BORDER_END_CAPTURE));
@@ -272,7 +308,7 @@ int mm_text_box_border_track(MMTextBoxBorder *border, MMI32 *pressed_index, cons
         border->floating = 0;
         TRY(CALL(MM_BOX_BORDER_END_CAPTURE));
         TRY(CALL(MM_BOX_BORDER_SHOW_CURSOR));
-        TRY(CALL(MM_BOX_BORDER_INDEX));
+        TRY(read_index(&request, services));
         request.value = 1;
         TRY(CALL(MM_BOX_BORDER_CLICK));
         return 1;
