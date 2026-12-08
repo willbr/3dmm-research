@@ -1076,16 +1076,10 @@ struct RangeEditHost
             case MM_MOVIE_RANGE_SET_BOUNDS: return ApplySceneRange(session, edit->first, edit->last, error);
             case MM_MOVIE_RANGE_SET_FRAME: return EvaluateFrame(session, edit->frame, error);
             case MM_MOVIE_RANGE_PREPARE_FRAME:
-                h.objects.Capture(session);
-                mm_preview_session_seek_playback(&session);
+                MarcusObjects::CheckCapture(marcus_scene_range_prepare_frame(&session, &h.objects));
                 break;
             case MM_MOVIE_RANGE_ABANDON:
-                movie.objects.clear();
-                movie.animations.clear();
-                movie.soundSheet.Clear();
-                movie.playback.InvalidateMovieFrame();
-                mm_preview_frame_clear_asset(&session, 0);
-                mm_preview_session_stop_playback(&movie.Session());
+                marcus_scene_range_abandon(&session, &movie.objects, &movie.animations, &movie.soundSheet);
                 break;
             }
             return 1;

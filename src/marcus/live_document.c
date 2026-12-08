@@ -315,6 +315,25 @@ void marcus_scene_range_publish(const MarcusSceneRangeView *live, const MarcusSc
     publication->movie->modified = 1;
 }
 
+int marcus_scene_range_prepare_frame(MMPreviewSession *session, MMPreviewObjectRows *objects)
+{
+    const int status = mm_preview_object_rows_capture(objects, &session->live);
+    if (status == MM_STORAGE_OK)
+        mm_preview_session_seek_playback(session);
+    return status;
+}
+
+void marcus_scene_range_abandon(MMPreviewSession *session, MMPreviewObjectRows *objects,
+                                 MarcusAnimationCache *animations, MarcusSoundSheet *sound_sheet)
+{
+    objects->count = 0;
+    marcus_animation_cache_clear(animations);
+    marcus_sound_sheet_clear(sound_sheet);
+    mm_graphics_movie_frames_invalidate(&session->playback.presentation.frames);
+    mm_preview_frame_clear_asset(session, 0);
+    mm_preview_session_stop_playback(session);
+}
+
 int marcus_live_document_mount_boards(const MarcusBoardStore *store, const MarcusLiveDocumentServices *s)
 {
     const MarcusStoredBoard *boards = marcus_board_store_data(store);

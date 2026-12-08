@@ -4390,9 +4390,14 @@ rows, seek schedule, sound sheet and object rows, then clears animation and
 frame caches, advances the document revision and records undo. The host still
 supplies the shared range-journal handle used by undo snapshots.
 
-Next, move the frame preparation and abandonment effects for Marcus range
-edits into C89. Use the live session to capture the edited frame's objects,
-reset playback, and clear the view if restoring the old range fails.
+Marcus now prepares the edited frame in C89. Object capture must succeed
+before resetting playback. If the range transaction cannot restore the
+previous frame, C89 clears the objects, animation and sound-sheet caches,
+dismisses the live asset and stops playback.
+
+Next, move scene dismissal during Marcus snapshot restore into C89. Share
+the preview teardown with range rollback while preserving each caller's
+animation-cache behavior.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

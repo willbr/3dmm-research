@@ -530,6 +530,97 @@ failed:
     return ok;
 }
 
+typedef struct RangePlaybackProbe
+{
+    const MMPreviewSession *session;
+    const MMPreviewObjectRows *objects;
+    const MarcusAnimationCache *animations;
+    const MarcusSoundSheet *sheet;
+    unsigned clears, stops;
+    int captured_on_clear, dismissed_on_stop;
+} RangePlaybackProbe;
+
+static void range_clear_audio(void *p)
+{
+    RangePlaybackProbe *probe = p;
+    ++probe->clears;
+    probe->captured_on_clear = probe->objects->count == 1 && mm_preview_object_rows_data(probe->objects)->actor == 73;
+}
+
+static void range_stop_audio(void *p)
+{
+    RangePlaybackProbe *probe = p;
+    ++probe->stops;
+    probe->dismissed_on_stop = !probe->session->live.status.ready && probe->session->playback.selected == -1 &&
+        !probe->objects->count && !probe->animations->count && !probe->sheet->model.cue_count;
+}
+
+static int check_scene_range_playback(MarcusPlayer *player)
+{
+    MMPreviewSession session = {0};
+    MMPreviewSessionServices disposal = {0};
+    MMPreviewLiveServices release = {0};
+    MMPreviewObjectRows objects = {0};
+    MMPreviewActor actor = {0};
+    MarcusAnimationCache animations = {0};
+    MarcusSoundSheet sheet = {0};
+    RangePlaybackProbe probe = {0};
+    LiveDocumentProbe storage = {0};
+    MMStorageAllocator allocator = {NULL, live_resize, live_dispose};
+    const struct MMPreviewFrameTimeline *timeline;
+    const char *message;
+    int ok = 0;
+
+    release.actor_release = disposal.actor_release = live_actor_release;
+    allocator.context = &storage;
+    CHECK(mm_preview_session_init(&session, NULL) && mm_preview_object_rows_init(&objects, &allocator));
+    session.live.status.ready = 1;
+    session.live.status.asset_number = 17;
+    actor.header.actor_id = 73;
+    CHECK(mm_preview_live_adopt(&session.live, &actor) == MM_PREVIEW_LIVE_OK);
+    session.playback.selected = 0;
+    session.playback.presentation.cursor.finished = 1;
+    session.playback.presentation.frames.presented_scene = 0;
+    session.playback.audio.context = &probe;
+    session.playback.audio.clear = range_clear_audio;
+    session.playback.audio.stop = range_stop_audio;
+    probe.session = &session;
+    probe.objects = &objects;
+    probe.animations = &animations;
+    probe.sheet = &sheet;
+
+    CHECK(marcus_scene_range_prepare_frame(&session, &objects) == MM_STORAGE_ARGUMENT);
+    session.live.actor_view = live_actor_view;
+    storage.reject_allocations = 1;
+    CHECK(marcus_scene_range_prepare_frame(&session, &objects) == MM_STORAGE_MEMORY);
+    CHECK(!probe.clears && !probe.stops && !objects.count && session.playback.presentation.frames.presented_scene == 0);
+    storage.reject_allocations = 0;
+    CHECK(marcus_scene_range_prepare_frame(&session, &objects) == MM_STORAGE_OK);
+    CHECK(probe.clears == 1 && !probe.stops && probe.captured_on_clear &&
+          session.playback.presentation.frames.presented_scene == -1 && session.playback.presentation.cursor.finished);
+
+    mm_preview_live_clear(&session.live, &release);
+    session.live.status.ready = 1;
+    session.playback.presentation.frames.presented_scene = 0;
+    sheet.model.cues = calloc(1, sizeof(*sheet.model.cues));
+    CHECK(sheet.model.cues);
+    sheet.model.cue_count = 1;
+    marcus_animation_cache_init(&animations);
+    CHECK(marcus_animation_cache_get(&animations, 1, NULL, range_cached_animation, &timeline, &message) == 0 &&
+          animations.count == 1);
+    marcus_scene_range_abandon(&session, &objects, &animations, &sheet);
+    CHECK(probe.clears == 1 && probe.stops == 1 && probe.dismissed_on_stop && !sheet.model.cues &&
+          session.playback.presentation.frames.presented_scene == -1 && !session.playback.presentation.cursor.finished);
+    ok = 1;
+failed:
+    memset(&session.playback.audio, 0, sizeof(session.playback.audio));
+    mm_preview_session_dispose(&session, &disposal);
+    mm_preview_object_rows_dispose(&objects);
+    marcus_animation_cache_dispose(&animations);
+    marcus_sound_sheet_clear(&sheet);
+    return ok;
+}
+
 typedef struct SoundSheetProbe
 {
     char actor[194];
@@ -1350,6 +1441,7 @@ int main(int argc, char **argv)
     CHECK(player);
     CHECK(check_live_document(player));
     CHECK(check_scene_range_draft(player));
+    CHECK(check_scene_range_playback(player));
     CHECK(check_sound_sheet(player));
     CHECK(check_caption_runs(player));
     CHECK(check_caption_rasters(player));

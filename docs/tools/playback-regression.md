@@ -39836,3 +39836,35 @@ Focused suites `20261208T101520Z-21251bde` and `20261208T101523Z-d6572aa1`
 replayed the saved range extension. Both SDL Studio and Marcus matched
 retail on both authored frames. All three suites used the standard 4 GiB
 free-space floor.
+
+## C89 Marcus frame-range preview and rollback effects (8 December 2026)
+
+C89 captures object rows before resetting playback after a range edit. A
+failed view lookup or allocation leaves playback intact. When the range
+transaction cannot restore its previous frame, C89 dismisses the asset and
+clears the associated view and sound state before stopping audio.
+
+The headless fixture checked both capture failures and the order observed
+by audio callbacks during successful capture and rollback cleanup. The
+shared range transaction checks also passed, including restoration and
+abandonment. Eleven focused x64 checks and all 30 C89 syntax checks passed.
+The x86 player, playback, sound edit and C89 checks passed. The changed C
+files compiled in strict C89 mode for Windows x86, Windows x64 and Linux
+x64. Marcus rebuilt and relaunched. Local evidence is in
+`tmp/c89-marcus-range-effects`.
+
+The saved range extension and eight sound-edit movies matched the preceding
+build byte for byte. Three generated VMM movies reproduced six scene ranges
+and 12 sampled images. Six existing VMM samples also reproduced their scene
+ranges and first-frame images.
+
+Suite `20261208T102001Z-b6afa619` completed all 48 runs with 16 fresh
+Marcus captures and 32 reused retail and SDL Studio captures. Compared with
+`20261208T101229Z-6c7a9501`, it reproduced all 251 seek images per host,
+eight Marcus frame and presentation sequences, and both Marcus PCM captures
+after trimming edge silence. All 144 retail verdicts stayed the same,
+including 45 different and 40 inconclusive component comparisons.
+
+Focused suites `20261208T102252Z-dbfc6fd6` and `20261208T102254Z-df495473`
+replayed the saved range extension. Both hosts matched retail on both authored
+frames. All three suites used the standard 4 GiB free-space floor.
