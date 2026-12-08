@@ -275,9 +275,7 @@ struct MarcusPlayer : MarcusMovieState
         std::shared_ptr<const MarcusLiveEdits> edits;
         std::shared_ptr<const MarcusEditedPoses> poses;
         std::shared_ptr<const FrameRanges> frameRanges;
-        int scene;
-        long frame;
-        bool modified;
+        MarcusSnapshotPosition position;
         std::shared_ptr<MarcusMovieFile> file;
         std::optional<ActorEdit> actorEdit;
     };
@@ -310,8 +308,8 @@ namespace
 {
 MarcusPlayer::UndoState CurrentSnapshot(const MarcusPlayer &movie)
 {
-    return {movie.edits, movie.poses, movie.frameRanges, movie.Selected(),
-            movie.Selected() < 0 ? 0 : movie.FrameStatus().frame, movie.modified != 0, movie.timingInput};
+    return {movie.edits, movie.poses, movie.frameRanges, marcus_snapshot_position(&movie, &movie.Session()),
+            movie.timingInput};
 }
 struct EditHistory
 {
@@ -1515,18 +1513,18 @@ struct SnapshotHost
                 break;
             case MM_MOVIE_SNAPSHOT_SELECT:
             case MM_MOVIE_SNAPSHOT_SELECT_RESET_FRAMING:
-                if (!SelectScene(&movie, snapshot->scene, effect == MM_MOVIE_SNAPSHOT_SELECT))
+                if (!SelectScene(&movie, snapshot->position.scene, effect == MM_MOVIE_SNAPSHOT_SELECT))
                 {
                     error.message = movie.error;
                     return 0;
                 }
                 break;
             case MM_MOVIE_SNAPSHOT_APPLY_VIEW:
-                return marcus_snapshot_apply_view(&movie.sceneInfo, movie.Selected(), snapshot->scene, actorEdit,
+                return marcus_snapshot_apply_view(&movie.sceneInfo, movie.Selected(), snapshot->position.scene, actorEdit,
                                                    &viewServices);
-            case MM_MOVIE_SNAPSHOT_SOUNDS: return ReadSoundSheet(&movie, snapshot->scene, error);
+            case MM_MOVIE_SNAPSHOT_SOUNDS: return ReadSoundSheet(&movie, snapshot->position.scene, error);
             case MM_MOVIE_SNAPSHOT_SEEK:
-                if (!marcus_seek(&movie, snapshot->frame))
+                if (!marcus_seek(&movie, snapshot->position.frame))
                 {
                     error.message = movie.error;
                     return 0;
@@ -1563,7 +1561,7 @@ struct SnapshotHost
                 *out = {snapshot ? snapshot->file.get() : movie.timingInput.get(),
                         edits.scenes.get(), edits.members.get(), edits.storyboards.get(), edits.texts.get(),
                         edits.tracks.get(), snapshot ? snapshot->frameRanges.get() : movie.frameRanges.get(),
-                        snapshot ? snapshot->scene : movie.Selected(), snapshot && snapshot->actorEdit ? 1 : 0,
+                        snapshot ? snapshot->position.scene : movie.Selected(), snapshot && snapshot->actorEdit ? 1 : 0,
                         edits.sounds.get(), edits.captions.get()};
             },
             [](const void *left, const void *right) {
@@ -1572,15 +1570,13 @@ struct SnapshotHost
             },
             [](void *p, MMI32 scene) {
                 const auto &movie = static_cast<SnapshotHost *>(p)->movie;
-                return int(movie.Selected() == scene && static_cast<std::size_t>(scene) < movie.sceneInfo.size() &&
-                           movie.FrameStatus().scene && movie.FrameStatus().asset_number == movie.sceneInfo.Number(scene));
+                return marcus_snapshot_matches_scene(&movie.Session(), &movie.sceneInfo, scene);
             },
             Apply,
             [](void *p, const void *record) {
                 auto &movie = static_cast<SnapshotHost *>(p)->movie;
-                ++movie.document;
-                movie.playback.InvalidateMovieFrame();
-                movie.modified = !record || static_cast<const MarcusPlayer::UndoState *>(record)->modified;
+                const auto *snapshot = static_cast<const MarcusPlayer::UndoState *>(record);
+                marcus_snapshot_publish(&movie, &movie.Session(), snapshot ? &snapshot->position : nullptr);
             },
             nullptr};
     }
@@ -1597,7 +1593,7 @@ bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, 
         replacement.poses = std::move(poses);
     if (ranges)
         replacement.frameRanges = std::move(ranges);
-    replacement.modified = true;
+    replacement.position.modified = 1;
     SnapshotHost host{movie, error, {}};
     const auto services = host.Services();
     const auto applied = mm_movie_snapshot_edit_live(&movie.undo.stack, history.record.release(), &replacement,
@@ -1748,7 +1744,7 @@ bool PublishPresentationEdit(MarcusPlayer &movie, std::shared_ptr<const MarcusLi
     EditHistory history(movie);
     auto replacement = history.before;
     replacement.edits = std::move(edits);
-    replacement.modified = true;
+    replacement.position.modified = 1;
     SnapshotHost host{movie, error, {}};
     const auto services = host.Services();
     const auto installed = mm_movie_snapshot_edit_live(&movie.undo.stack, history.record.release(), &replacement,
@@ -1894,9 +1890,9 @@ bool ApplySceneEdit(MarcusPlayer &movie, std::shared_ptr<const MarcusLiveEdits> 
     EditHistory history(movie);
     auto replacement = history.before;
     replacement.edits = std::move(edits);
-    replacement.scene = scene;
-    replacement.frame = frame;
-    replacement.modified = true;
+    replacement.position.scene = scene;
+    replacement.position.frame = frame;
+    replacement.position.modified = 1;
     SnapshotHost host{movie, error, {}};
     const auto services = host.Services();
     const auto applied = mm_movie_snapshot_edit_scene(&movie.undo.stack, history.record.release(), &replacement,
@@ -2255,7 +2251,7 @@ static bool PublishActorMembership(MarcusPlayer *player, const MMPreviewLiveProp
     history.record->actorEdit = MarcusPlayer::ActorEdit{actor.number, MARCUS_SNAPSHOT_ACTOR_MEMBERSHIP, 0, 0};
     auto replacement = history.before;
     replacement.edits = std::move(edits);
-    replacement.modified = true;
+    replacement.position.modified = 1;
     MarcusSnapshotObjectMatch match{actor.actor_id, -1, MM_STORAGE_OK};
     SnapshotHost host{*player, error, {}, &match};
     const auto services = host.Services();

@@ -4411,9 +4411,14 @@ must succeed before it captures live object rows. Verification searches
 for the last matching actor identity and returns the row only through the
 successful live edit. The host presents capture and lookup diagnostics.
 
-Next, move live-scene matching and snapshot publication into C89. Preserve
-when the document revision advances, the rendered frame is invalidated and
-the modified flag comes from a restored record.
+Marcus now captures the snapshot position, matches the installed scene and
+publishes the restored state in C89. A match requires the selected row and
+its installed scene chunk to agree. Publication advances the document
+revision, invalidates the cached frame and restores the saved modified flag.
+Abandoned recovery publishes a modified document.
+
+Next, move the remaining snapshot effect dispatch into C89. Keep archive
+leases, native operations and error reporting at the host boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

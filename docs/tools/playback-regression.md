@@ -39967,3 +39967,40 @@ including 45 different and 40 inconclusive component comparisons.
 Focused suites `20261208T104654Z-7ed6bc4d` and `20261208T104705Z-292433e3`
 replayed `clipboard-text.3mm`. Both hosts matched retail on the authored
 frame. All three suites used the standard 4 GiB free-space floor.
+
+## C89 Marcus snapshot position and publication (8 December 2026)
+
+C89 captures the selected scene, authored frame and document modified flag
+in a snapshot position. An unselected scene records frame zero. Restoring
+in place requires the selected row to match the requested slot and the
+installed scene's chunk number. Snapshot publication advances the document
+revision, invalidates the cached rendered frame and applies the restored
+modified flag. If recovery abandons the view, publication marks the movie
+modified. The shared undo transaction controls when publication occurs.
+
+The headless fixture checked empty selection, negative authored frames,
+stale asset identity, invalid and unselected rows, and publication of a
+clean or abandoned snapshot. It also checked that invalidation retains
+the cached frame allocation. All 12 focused x64 tests passed. The x86
+player, playback, sound edit, engine undo and C89 checks passed. Both
+changed C files compiled under strict C89 for Windows x86, Windows x64
+and Linux x64. Marcus rebuilt and relaunched.
+
+Clipboard text and eight sound-edit `.3mm` saves matched the retained
+outputs byte for byte. Three generated VMM movies reproduced six scene
+ranges and 12 authored images. Six existing VMM samples reproduced their
+first-frame images and scene ranges. Local evidence is in
+`tmp/c89-marcus-snapshot-publication`.
+
+Suite `20261208T105951Z-81409562` completed 48 runs with 16 fresh Marcus
+captures and 32 reused retail and SDL Studio captures. Against
+`20261208T104403Z-2c6ed101`, all three hosts reproduced 251 seek images
+each. Marcus reproduced all eight frame and presentation sequences and
+both audible PCM captures after trimming edge silence. All 144 retail
+verdicts stayed the same, including 45 different and 40 inconclusive.
+
+Focused suite `20261208T110306Z-2a19dde4` replayed the newly saved
+`clipboard-text.3mm`. SDL Studio and Marcus matched retail on the one
+authored frame and reproduced their images from
+`20261208T104705Z-292433e3`. Both suites used the standard 4 GiB
+free-space floor.

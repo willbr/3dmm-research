@@ -345,6 +345,30 @@ int marcus_snapshot_restore_timing(MMPreviewSession *session, const MMMovieScene
     return status;
 }
 
+MarcusSnapshotPosition marcus_snapshot_position(const MarcusMovieState *movie, const MMPreviewSession *session)
+{
+    MarcusSnapshotPosition position;
+    position.scene = session->playback.selected;
+    position.frame = position.scene < 0 ? 0 : mm_preview_frame_asset_status(session)->frame;
+    position.modified = movie->modified != 0;
+    return position;
+}
+
+int marcus_snapshot_matches_scene(const MMPreviewSession *session, const MarcusSceneRows *scenes, MMI32 scene)
+{
+    const MarcusScene *rows = (const MarcusScene *)scenes->storage.buffers[0].data;
+    const MMPreviewLiveStatus *live = mm_preview_frame_asset_status(session);
+    return scene == session->playback.selected && scene >= 0 && (size_t)scene < scenes->count &&
+           live->scene && live->asset_number == (MMU32)rows[scene].chunk;
+}
+
+void marcus_snapshot_publish(MarcusMovieState *movie, MMPreviewSession *session, const MarcusSnapshotPosition *position)
+{
+    ++movie->document;
+    mm_graphics_movie_frames_invalidate(&session->playback.presentation.frames);
+    movie->modified = !position || position->modified;
+}
+
 int marcus_snapshot_replay_actor(const MarcusSceneRows *scenes, MMI32 selected, const MarcusSnapshotActorEdit *edit,
                                   const MarcusSnapshotViewServices *services)
 {

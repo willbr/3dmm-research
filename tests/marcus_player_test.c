@@ -727,6 +727,56 @@ failed:
     return ok;
 }
 
+static int check_snapshot_position(MarcusPlayer *player)
+{
+    MarcusMovieState movie = {0};
+    MMPreviewSession session = {0};
+    MarcusSceneRows scenes = {0};
+    MMGraphicsMovieFrames *frames = &session.playback.presentation.frames;
+    MarcusSnapshotPosition position;
+    MarcusScene *rows;
+    int ok = 0;
+
+    CHECK(marcus_scene_rows_init(&scenes, NULL) && marcus_scene_rows_resize(&scenes, 2));
+    rows = (MarcusScene *)scenes.storage.buffers[0].data;
+    rows[0].chunk = rows[1].chunk = 19;
+    session.playback.selected = -1;
+    session.live.status.frame = -3;
+    movie.modified = 1;
+    position = marcus_snapshot_position(&movie, &session);
+    CHECK(position.scene == -1 && position.frame == 0 && position.modified);
+    CHECK(!marcus_snapshot_matches_scene(&session, &scenes, -1));
+
+    session.playback.selected = 1;
+    session.live.status.asset_number = 19;
+    CHECK(!marcus_snapshot_matches_scene(&session, &scenes, 1));
+    session.live.status.scene = 1;
+    CHECK(marcus_snapshot_matches_scene(&session, &scenes, 1));
+    CHECK(!marcus_snapshot_matches_scene(&session, &scenes, 0));
+    session.live.status.asset_number = 20;
+    CHECK(!marcus_snapshot_matches_scene(&session, &scenes, 1));
+    session.playback.selected = 2;
+    CHECK(!marcus_snapshot_matches_scene(&session, &scenes, 2));
+
+    session.playback.selected = 1;
+    movie.modified = 0;
+    position = marcus_snapshot_position(&movie, &session);
+    CHECK(position.scene == 1 && position.frame == -3 && !position.modified);
+    movie.modified = 1;
+    movie.document = 40;
+    frames->presented_scene = 1;
+    frames->capacity = 128;
+    marcus_snapshot_publish(&movie, &session, &position);
+    CHECK(movie.document == 41 && !movie.modified && frames->presented_scene == -1 && frames->capacity == 128);
+    frames->presented_scene = 0;
+    marcus_snapshot_publish(&movie, &session, NULL);
+    CHECK(movie.document == 42 && movie.modified && frames->presented_scene == -1 && frames->capacity == 128);
+    ok = 1;
+failed:
+    marcus_scene_rows_dispose(&scenes);
+    return ok;
+}
+
 static int check_snapshot_object_match(MarcusPlayer *player)
 {
     MMPreviewSession session = {0};
@@ -1596,6 +1646,7 @@ int main(int argc, char **argv)
     CHECK(check_scene_range_draft(player));
     CHECK(check_scene_range_playback(player));
     CHECK(check_snapshot_view(player));
+    CHECK(check_snapshot_position(player));
     CHECK(check_snapshot_object_match(player));
     CHECK(check_sound_sheet(player));
     CHECK(check_caption_runs(player));

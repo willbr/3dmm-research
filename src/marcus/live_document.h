@@ -200,6 +200,20 @@ void marcus_live_document_dismiss_scene(struct MMPreviewSession *, struct MMPrev
 int marcus_snapshot_restore_timing(struct MMPreviewSession *, const MMMovieSceneOrder *,
                                     const MMMovieRangeJournal *, struct MarcusAnimationCache *);
 
+typedef struct MarcusSnapshotPosition
+{
+    MMI32 scene, frame;
+    int modified;
+} MarcusSnapshotPosition;
+
+/* Record frame zero when there is no selected scene. A live match requires
+ * the selected row to still describe the installed scene asset. */
+MarcusSnapshotPosition marcus_snapshot_position(const struct MarcusMovieState *, const struct MMPreviewSession *);
+int marcus_snapshot_matches_scene(const struct MMPreviewSession *, const MarcusSceneRows *, MMI32 scene);
+/* Advance the document revision and invalidate the rendered frame. A null
+ * position means recovery abandoned the view and the movie is still dirty. */
+void marcus_snapshot_publish(struct MarcusMovieState *, struct MMPreviewSession *, const MarcusSnapshotPosition *);
+
 typedef enum MarcusSnapshotActorKind
 {
     MARCUS_SNAPSHOT_ACTOR_POSE,
