@@ -10,6 +10,13 @@ extern "C" {
 typedef struct MarcusRangeJournalOwner MarcusRangeJournalOwner;
 typedef struct MarcusPoseJournalOwner MarcusPoseJournalOwner;
 typedef struct MarcusCameraJournalOwner MarcusCameraJournalOwner;
+typedef struct MarcusSceneJournalOwner MarcusSceneJournalOwner;
+
+typedef struct MarcusSceneJournal
+{
+    MMMovieSceneDefinitions definitions;
+    MMMovieSceneOrder order;
+} MarcusSceneJournal;
 
 /* Create an empty journal or copy the supplied source. Retain and release are
  * thread-safe. Edit drafts before sharing them, then lend a read-only view while
@@ -33,6 +40,13 @@ void marcus_camera_owner_retain(MarcusCameraJournalOwner *);
 void marcus_camera_owner_release(MarcusCameraJournalOwner *);
 const MMMovieCameraJournal *marcus_camera_owner_read(const MarcusCameraJournalOwner *);
 MMMovieCameraJournal *marcus_camera_owner_draft(MarcusCameraJournalOwner *);
+
+/* The definition and edited order are copied and retained as one version. */
+MarcusSceneJournalOwner *marcus_scene_owner_create(const MarcusSceneJournal *);
+void marcus_scene_owner_retain(MarcusSceneJournalOwner *);
+void marcus_scene_owner_release(MarcusSceneJournalOwner *);
+const MarcusSceneJournal *marcus_scene_owner_read(const MarcusSceneJournalOwner *);
+MarcusSceneJournal *marcus_scene_owner_draft(MarcusSceneJournalOwner *);
 
 #ifdef __cplusplus
 }

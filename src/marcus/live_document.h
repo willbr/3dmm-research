@@ -234,11 +234,12 @@ typedef struct MarcusSnapshotActorEdit
 typedef struct MarcusSnapshotSource
 {
     const void *owners, *file;
-    /* The range handle supplies the range identity for this view. */
+    /* The retained range and scene handles supply their journal identities. */
     MarcusLiveDocument document;
     MarcusRangeJournalOwner *ranges;
     MarcusPoseJournalOwner *poses;
     MarcusCameraJournalOwner *cameras;
+    MarcusSceneJournalOwner *scenes;
 } MarcusSnapshotSource;
 
 typedef struct MarcusSnapshotRecord
@@ -253,6 +254,7 @@ typedef struct MarcusSnapshotSceneEdit
 {
     MMI32 scene, frame;
     int keep_framing, seek_frame;
+    MarcusSceneJournalOwner *scenes;
 } MarcusSnapshotSceneEdit;
 
 typedef struct MarcusSnapshotLive
@@ -272,7 +274,7 @@ typedef struct MarcusSnapshotServices
 } MarcusSnapshotServices;
 
 /* Capture takes the native owners even on allocation failure. On success
- * it also retains the supplied range, pose and camera handles. The release
+ * it also retains the supplied journal handles. The release
  * callback must not unwind. A null record is safe to release. */
 MarcusSnapshotRecord *marcus_snapshot_capture(const struct MarcusMovieState *, const struct MMPreviewSession *,
     const MarcusSnapshotActorEdit *, const MarcusSnapshotSource *, void (*release_owners)(const void *));

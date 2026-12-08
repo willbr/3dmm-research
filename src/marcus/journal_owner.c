@@ -20,6 +20,12 @@ struct MarcusCameraJournalOwner
     MMMovieCameraJournal journal;
 };
 
+struct MarcusSceneJournalOwner
+{
+    SDL_AtomicInt references;
+    MarcusSceneJournal journal;
+};
+
 MarcusRangeJournalOwner *marcus_range_owner_create(const MMMovieRangeJournal *source)
 {
     MarcusRangeJournalOwner *owner = calloc(1, sizeof(*owner));
@@ -159,6 +165,58 @@ const MMMovieCameraJournal *marcus_camera_owner_read(const MarcusCameraJournalOw
 }
 
 MMMovieCameraJournal *marcus_camera_owner_draft(MarcusCameraJournalOwner *owner)
+{
+    return owner && SDL_GetAtomicInt(&owner->references) == 1 ? &owner->journal : NULL;
+}
+
+MarcusSceneJournalOwner *marcus_scene_owner_create(const MarcusSceneJournal *source)
+{
+    MarcusSceneJournalOwner *owner = calloc(1, sizeof(*owner));
+    if (!owner)
+        return NULL;
+    SDL_SetAtomicInt(&owner->references, 1);
+    if (!mm_movie_scene_definitions_init(&owner->journal.definitions, NULL))
+    {
+        free(owner);
+        return NULL;
+    }
+    if (!mm_movie_scene_order_init(&owner->journal.order, NULL))
+    {
+        mm_movie_scene_definitions_dispose(&owner->journal.definitions);
+        free(owner);
+        return NULL;
+    }
+    if (source && (!mm_movie_scene_definitions_copy(&owner->journal.definitions, &source->definitions) ||
+                   !mm_movie_scene_order_copy(&owner->journal.order, &source->order)))
+    {
+        marcus_scene_owner_release(owner);
+        return NULL;
+    }
+    return owner;
+}
+
+void marcus_scene_owner_retain(MarcusSceneJournalOwner *owner)
+{
+    if (owner)
+        SDL_AtomicIncRef(&owner->references);
+}
+
+void marcus_scene_owner_release(MarcusSceneJournalOwner *owner)
+{
+    if (owner && SDL_AtomicDecRef(&owner->references))
+    {
+        mm_movie_scene_order_dispose(&owner->journal.order);
+        mm_movie_scene_definitions_dispose(&owner->journal.definitions);
+        free(owner);
+    }
+}
+
+const MarcusSceneJournal *marcus_scene_owner_read(const MarcusSceneJournalOwner *owner)
+{
+    return owner ? &owner->journal : NULL;
+}
+
+MarcusSceneJournal *marcus_scene_owner_draft(MarcusSceneJournalOwner *owner)
 {
     return owner && SDL_GetAtomicInt(&owner->references) == 1 ? &owner->journal : NULL;
 }

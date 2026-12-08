@@ -443,6 +443,46 @@ failed:
     return ok;
 }
 
+static int check_scene_journal_owner(MarcusPlayer *player)
+{
+    const MMMovieSceneSlot original = {{17, 1, 5, 0}, 0};
+    const MMPreviewLiveScene first = {40, 12, 0}, second = {63, 18, 0};
+    MMMovieSceneOrder base = {0};
+    MarcusSceneJournalOwner *owner = NULL, *saved = NULL, *copy = NULL;
+    MarcusSceneJournal *draft;
+    const MarcusSceneJournal *view;
+    int ok = 0;
+
+    CHECK(mm_movie_scene_order_init(&base, NULL) && mm_movie_scene_order_append(&base, &original));
+    owner = marcus_scene_owner_create(NULL);
+    draft = marcus_scene_owner_draft(owner);
+    CHECK(draft && marcus_scene_order_append(&draft->order, &draft->definitions, &base, &first) == 1);
+    marcus_scene_owner_retain(owner);
+    saved = owner;
+    CHECK(!marcus_scene_owner_draft(saved));
+    copy = marcus_scene_owner_create(marcus_scene_owner_read(saved));
+    draft = marcus_scene_owner_draft(copy);
+    CHECK(draft && marcus_scene_order_append(&draft->order, &draft->definitions, &base, &second) == 1);
+    marcus_scene_owner_release(owner);
+    owner = NULL;
+
+    view = marcus_scene_owner_read(saved);
+    CHECK(view->order.ready && view->order.count == 2 && view->definitions.count == 1);
+    CHECK(mm_movie_scene_order_data(&view->order)[1].scene.number == 40 &&
+          mm_movie_scene_definitions_find(&view->definitions, 40));
+    view = marcus_scene_owner_read(copy);
+    CHECK(view->order.ready && view->order.count == 3 && view->definitions.count == 2 && base.count == 1);
+    CHECK(mm_movie_scene_order_data(&view->order)[2].scene.number == 63 &&
+          mm_movie_scene_definitions_find(&view->definitions, 63));
+    ok = 1;
+failed:
+    marcus_scene_owner_release(owner);
+    marcus_scene_owner_release(saved);
+    marcus_scene_owner_release(copy);
+    mm_movie_scene_order_dispose(&base);
+    return ok;
+}
+
 static int check_scene_range_draft(MarcusPlayer *player)
 {
     static const MarcusScene live_rows[] = {{"First", 7, 1, 3, 0}, {"Second", 40, 4, 10, 0}};
@@ -912,6 +952,7 @@ static void release_snapshot_journals(const MarcusSnapshotSource *source)
     marcus_range_owner_release(source->ranges);
     marcus_pose_owner_release(source->poses);
     marcus_camera_owner_release(source->cameras);
+    marcus_scene_owner_release(source->scenes);
 }
 
 static int apply_snapshot_lifetime(void *context, MMMovieSnapshotEffect effect, const MarcusSnapshotRecord *snapshot,
@@ -931,6 +972,7 @@ static int apply_snapshot_lifetime(void *context, MMMovieSnapshotEffect effect, 
         marcus_range_owner_retain(snapshot->source.ranges);
         marcus_pose_owner_retain(snapshot->source.poses);
         marcus_camera_owner_retain(snapshot->source.cameras);
+        marcus_scene_owner_retain(snapshot->source.scenes);
         release_snapshot_journals(&probe->live.source);
         probe->live.source = snapshot->source;
     }
@@ -1958,6 +2000,31 @@ failed:
     return ok;
 }
 
+static int check_saved_scene_order(MarcusPlayer *player, const char *movie, const char *resources, const char *content,
+                                   unsigned long background)
+{
+    static const char suffix[] = ".scene-edit.3mm";
+    const size_t length = strlen(movie);
+    char *path = malloc(length + sizeof(suffix));
+    MarcusInfo original, staged, reopened;
+    int ok = 0;
+    CHECK(path);
+    memcpy(path, movie, length);
+    memcpy(path + length, suffix, sizeof(suffix));
+    CHECK(marcus_info(player, &original) && marcus_add_scene(player, background, resources, content));
+    CHECK(marcus_info(player, &staged) && staged.scene_count == original.scene_count + 1 &&
+          staged.scene == original.scene_count && staged.first_frame == staged.last_frame);
+    CHECK(marcus_save_copy(player, path) && marcus_undo(player));
+    CHECK(marcus_info(player, &reopened) && reopened.scene_count == original.scene_count);
+    CHECK(marcus_open(player, path, resources, content) && marcus_select_scene(player, staged.scene));
+    CHECK(marcus_info(player, &reopened) && reopened.scene_count == staged.scene_count &&
+          reopened.first_frame == staged.first_frame && reopened.last_frame == staged.last_frame);
+    ok = 1;
+failed:
+    free(path);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     MarcusPlayer *player, *other;
@@ -1994,6 +2061,7 @@ int main(int argc, char **argv)
     CHECK(player);
     CHECK(check_live_document(player));
     CHECK(check_journal_owners(player));
+    CHECK(check_scene_journal_owner(player));
     CHECK(check_scene_range_draft(player));
     CHECK(check_scene_range_playback(player));
     CHECK(check_snapshot_view(player));
@@ -2707,6 +2775,7 @@ int main(int argc, char **argv)
               extended.first_frame == 0 && extended.last_frame == 1 && extended.frame == 0);
         CHECK(marcus_undo(player) && marcus_undo(player) && !marcus_modified(player));
     }
+    CHECK(check_saved_scene_order(player, argv[1], argv[2], argv[3], background.chunk));
     marcus_destroy(player);
     free(pixels);
     puts("Marcus C API: scenes, actor/prop metadata, viewport picking, evaluated motion, image rewind, invalid input "

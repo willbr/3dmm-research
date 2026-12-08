@@ -288,13 +288,13 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActor
 
 void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesystem::path &destination,
     MMMovieCopyFormat format, const MMMoviePoseJournal &poses, const MMMovieRangeJournal &ranges, const MMMovieCameraJournal &cameras,
-    const MarcusLiveEdits &edits, const std::filesystem::path &templates,
+    const MarcusSceneJournal &scenes, const MarcusLiveEdits &edits, const std::filesystem::path &templates,
     const std::function<void(const std::filesystem::path &, const std::filesystem::path &)> &bundle)
 {
     const auto profile = marcus_archive_profile();
     const auto sourcePath = source.u8string(), destinationPath = destination.u8string();
     const auto templatePath = edits.members->additions ? templates.u8string() : std::string{};
-    const MarcusArchiveMovieEdits pending{edits.scenes.get(), &edits.scenes->order, edits.storyboards.get(), &ranges, edits.members.get(),
+    const MarcusArchiveMovieEdits pending{&scenes.definitions, &scenes.order, edits.storyboards.get(), &ranges, edits.members.get(),
         &poses, edits.texts.get(), edits.tracks.get(), &cameras, edits.sounds.get(), edits.captions.get()};
     ArchiveDraftHost host;
     const auto drafts = host.Services();

@@ -21,7 +21,8 @@ class MarcusTimingJob
   public:
     MarcusTimingJob(std::shared_ptr<const MarcusMovieFile>, std::shared_ptr<const MarcusContent>, std::string resources,
                     const MMPreviewSession &, const MMMovieSourceIds &, const MMMovieSceneOrder &,
-                    std::shared_ptr<const MarcusLiveEdits>, MarcusRangeJournalOwner *, int rate, int modifier);
+                    std::shared_ptr<const MarcusLiveEdits>, MarcusSceneJournalOwner *, MarcusRangeJournalOwner *,
+                    int rate, int modifier);
     ~MarcusTimingJob();
     // Completion transfers the native schedule. Failure is terminal.
     bool Take(MMMovieSoundSchedule *&schedule, std::string &error);

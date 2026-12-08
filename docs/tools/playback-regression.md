@@ -40225,3 +40225,44 @@ canvas images at all 60 authored frames in the camera export and at the
 one authored frame in the clipboard movie. All three hosts reported
 camera slots 1, 0 and 1 at the three sampled frames. Both suites used
 the standard 4 GiB free-space floor.
+
+## C89 Marcus scene definition and order ownership (8 December 2026)
+
+C89 allocates, clones and retains added scene definitions and the edited
+scene order as one journal. Scene-edit staging uses a private copy. Undo
+and recovery retain the pair, and installation gives the live player its
+own reference. Timing retains the pair through worker shutdown. Preview
+requests and Save Copy read the effective order and definitions from
+the same version.
+
+The headless fixture appended a scene in a clone and checked the prior
+order and its definitions after releasing the original reference. The
+timing fixture released both caller-held journals while the worker was
+active. The native save fixture appended a one-frame scene, saved it,
+undid it in memory, and reopened the saved movie at the appended slot.
+The x86 and x64 exports were byte-identical. All 12 focused x64 tests
+passed. The x86 player, sound edit, playback, engine undo and C89 checks
+passed. The changed C files compiled under strict C89 for Windows x86,
+Windows x64 and Linux x64. Marcus rebuilt and relaunched.
+
+One clipboard and eight sound-edit `.3mm` saves matched the preceding
+build byte for byte. Three generated VMM files reproduced six scene
+ranges and 12 authored images. Six existing VMM samples reproduced
+their scene ranges and first-frame images. Local evidence is in
+`tmp/c89-marcus-scene-owner`.
+
+Suite `20261208T115237Z-9ef8e334` completed 48 runs with 16 fresh Marcus
+captures and 32 reused retail and SDL Studio captures. Against
+`20261208T114402Z-fb7693b6`, it reproduced 251 seek images per host,
+eight Marcus frame and presentation sequences, and two audible PCM
+captures after trimming edge silence. All 144 retail verdicts stayed
+the same, including 45 different and 40 inconclusive.
+
+Focused suite `20261208T115535Z-67711af7` completed nine seek runs.
+The clipboard and saved camera movies matched retail. On the scene-order
+export, all three hosts reproduced the three scene ranges, all camera
+slots and the appended frame's image. Both ports differed from retail
+on frame 4 of the first scene. A fresh replay of the same export with
+the preceding Marcus executable reproduced all 61 current Marcus images
+and camera slots, including that difference. Both suites used the
+standard 4 GiB free-space floor.

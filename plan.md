@@ -4452,8 +4452,14 @@ Storyboard drafts use a private camera journal, and both Save Copy and
 isolated preview requests read the retained version. The ASM renderer
 refreshes its request when the camera journal identity changes.
 
-Next, move scene definition and scene order ownership into C89 together.
-Preserve the staged changes and the versions retained by undo and preview.
+Marcus now owns added scene definitions and the edited scene order as one
+C89 journal. Append and replacement work on a private copy. Undo retains
+both parts as one version, and the timing worker retains the same pair
+while its request is active. Preview and Save Copy read the paired
+definition and order.
+
+Next, move the actor membership journal into C89 ownership, including the
+movie file references retained by inserted and pasted actors.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
