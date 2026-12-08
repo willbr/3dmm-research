@@ -104,6 +104,25 @@ int mm_rich_text_view_reflow_and_redraw(MMI32 at, MMI32 inserted, MMI32 deleted,
 MMI32 mm_rich_text_view_natural_width(MMI32 document_width, MMI32 inset);
 int mm_rich_text_view_natural_height(MMRichTextLineCache *, const MMRichTextCacheServices *, MMI32 *height);
 
+typedef struct MMRichTextCaretPosition
+{
+    MMI32 top, bottom, x, baseline;
+    int line_found;
+} MMRichTextCaretPosition;
+
+typedef struct MMRichTextCaretServices
+{
+    int (*line_at)(void *, MMI32 character, MMRichTextLine *);
+    int (*measure)(void *, MMI32 first, MMI32 character, MMI32 *offset);
+} MMRichTextCaretServices;
+
+/* Omit live scroll records for document coordinates. A vertical-only query
+ * skips measurement and leaves x untouched. On measurement failure the
+ * line's top and bottom are available, and x and baseline stay untouched.
+ * Return zero on success or a negative service error. */
+int mm_rich_text_view_caret(MMI32 character, const MMRichTextViewport *, const MMDocumentScroll *, int measure_x,
+                            const MMRichTextCaretServices *, void *, MMRichTextCaretPosition *);
+
 typedef struct MMRichTextViewLimitServices
 {
     int (*document_width)(void *, MMI32 *);

@@ -444,6 +444,25 @@ bool TextDocumentGraphicsObject::_FGetCpFromPt(long xp, long yp, long *pcp, bool
     return host.Result(status, character, pcp);
 }
 
+struct TextDocumentGraphicsObject::CaretHost : DocumentStorageHost
+{
+    TextDocumentGraphicsObject *view;
+
+    explicit CaretHost(TextDocumentGraphicsObject *view) : DocumentStorageHost(nullptr), view(view) {}
+
+    static int LineAt(void *context, MMI32 character, MMRichTextLine *line)
+    {
+        auto &host = *static_cast<CaretHost *>(context);
+        return host.Guard([&] { host.view->_FindCp(character, line); return 0; });
+    }
+
+    static int Measure(void *context, MMI32 first, MMI32 character, MMI32 *offset)
+    {
+        auto &host = *static_cast<CaretHost *>(context);
+        return host.Guard([&] { *offset = host.view->_DxpFromCp(first, character); return 0; });
+    }
+};
+
 /***************************************************************************
     Get the vertical bounds of the line containing cp and the horizontal
     position of the cp on the line.  If fView is true, the values are in
@@ -459,25 +478,26 @@ void TextDocumentGraphicsObject::_GetXpYpFromCp(long cp, LegacyLong *pypMin, Leg
     AssertNilOrVarMem(pxp);
     AssertNilOrVarMem(pypBaseLine);
 
-    LIN lin;
-    long xp;
-
-    _FindCp(cp, &lin);
-    xp = lin.xpLeft;
-    if (fView)
+    static const MMRichTextCaretServices services{CaretHost::LineAt, CaretHost::Measure};
+    CaretHost host(this);
+    MMRichTextCaretPosition position;
+    const int status = mm_rich_text_view_caret(cp, fView ? &_viewport : nullptr,
+                                              fView ? &_scrollPosition : nullptr,
+                                              pxp != pvNil, &services, &host, &position);
+    if (position.line_found)
     {
-        lin.dypTot -= _viewport.top;
-        xp -= _scrollPosition.horizontal;
+        if (pvNil != pypMin)
+            *pypMin = position.top;
+        if (pvNil != pypLim)
+            *pypLim = position.bottom;
     }
-
-    if (pvNil != pypMin)
-        *pypMin = lin.dypTot;
-    if (pvNil != pypLim)
-        *pypLim = lin.dypTot + lin.dyp;
+    host.Rethrow();
+    if (status < 0)
+        return;
     if (pvNil != pxp)
-        *pxp = xp + _DxpFromCp(lin.cpMin, cp);
+        *pxp = position.x;
     if (pvNil != pypBaseLine)
-        *pypBaseLine = lin.dypTot + lin.dypAscent;
+        *pypBaseLine = position.baseline;
 }
 
 /***************************************************************************

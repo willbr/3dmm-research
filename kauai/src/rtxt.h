@@ -486,6 +486,7 @@ class TextDocumentGraphicsObject : public TextDocumentGraphicsObject_PAR
     struct LifecycleHost;
     struct CacheHost;
     struct HitHost;
+    struct CaretHost;
     struct DrawHost;
     struct ClipboardHost;
     struct ScrollHost;

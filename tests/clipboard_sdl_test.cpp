@@ -212,6 +212,19 @@ class ScrollableRichView : public RichTextDocumentGraphicsObject
         _FetchLin(index, &line);
         return line.dypTot;
     }
+    bool CaretCoordinatesMatch(long character)
+    {
+        LIN line;
+        LegacyLong docTop, docBottom, docX, docBaseline, top, bottom, x, baseline, verticalOnly;
+        _FindCp(character, &line);
+        _GetXpYpFromCp(character, &docTop, &docBottom, &docX, &docBaseline, false);
+        _GetXpYpFromCp(character, &top, &bottom, &x, &baseline);
+        _GetXpYpFromCp(character, nullptr, nullptr, nullptr, &verticalOnly);
+        return docTop == line.dypTot && docBottom == line.dypTot + line.dyp &&
+               docBaseline == line.dypTot + line.dypAscent && docX == line.xpLeft + _DxpFromCp(line.cpMin, character) &&
+               top == docTop - _viewport.top && bottom == docBottom - _viewport.top &&
+               baseline == docBaseline - _viewport.top && verticalOnly == baseline && x == docX - _scrollPosition.horizontal;
+    }
     bool LastLineMatches(long expected, long lastCharacter)
     {
         LIN indexed, byHeight, byCharacter;
@@ -733,6 +746,7 @@ int main()
     CHECK(richView->FCmdScroll(&scroll) && richView->FirstLine() == 6 && richView->FirstCharacter() == 12);
     CHECK(richView->Vertical() == 12 && richView->Top() == richView->LineTop(6));
     CHECK(richView->CharacterHitsMatch(12, false));
+    CHECK(richView->Horizontal() == 12 && richView->CaretCoordinatesMatch(13));
 
     const auto anchoredTop = richView->Top();
     const auto rowHeight = richView->LineTop(1);

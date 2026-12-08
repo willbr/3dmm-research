@@ -4364,9 +4364,14 @@ Both property ranges cover the document through its terminal character.
 The shared records supply the display font, black-on-white colors, left
 alignment, single spacing, and the current tab width.
 
-Next, move rich-text caret and baseline coordinate mapping into C89.
-Keep the formatter lookup and skip horizontal measurement for requests
-that only need vertical bounds.
+Rich-text caret bounds, horizontal position and baseline now come from
+C89. View coordinates use the live scroll position after the line lookup.
+Vertical-only requests skip horizontal measurement. When measurement
+fails, the caller still receives the line's vertical bounds.
+
+Next, move selection painting and damage dispatch for rich-text and
+byte-stream views into C89. Keep the graphics environment's fill,
+highlight and invalidation operations in the native adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

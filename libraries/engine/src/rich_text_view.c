@@ -161,6 +161,34 @@ int mm_rich_text_view_natural_height(MMRichTextLineCache *cache, const MMRichTex
     return 0;
 }
 
+int mm_rich_text_view_caret(MMI32 character, const MMRichTextViewport *viewport, const MMDocumentScroll *scroll,
+                            int measure_x, const MMRichTextCaretServices *services, void *context,
+                            MMRichTextCaretPosition *position)
+{
+    MMRichTextLine line;
+    MMI32 top, left, offset;
+    int status;
+    position->line_found = 0;
+    status = services->line_at(context, character, &line);
+    if (status < 0)
+        return status;
+
+    top = viewport ? mm_signed_word((MMU32)line.dypTot - (MMU32)viewport->top) : line.dypTot;
+    left = scroll ? mm_signed_word((MMU32)line.xpLeft - (MMU32)scroll->horizontal) : line.xpLeft;
+    position->top = top;
+    position->bottom = mm_signed_word((MMU32)top + (MMU32)line.dyp);
+    position->line_found = 1;
+    if (measure_x)
+    {
+        status = services->measure(context, line.cpMin, character, &offset);
+        if (status < 0)
+            return status;
+        position->x = mm_signed_word((MMU32)left + (MMU32)offset);
+    }
+    position->baseline = mm_signed_word((MMU32)top + (MMU32)line.dypAscent);
+    return 0;
+}
+
 int mm_rich_text_view_scroll_limit(int axis, MMI32 inset, const MMRichTextViewLimitServices *services,
                                    void *context, MMI32 *limit)
 {

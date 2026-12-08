@@ -914,6 +914,69 @@ static int test_rich_view_scroll_limits(void)
     return 0;
 }
 
+typedef struct ViewCaretProbe
+{
+    MMRichTextViewport viewport;
+    MMDocumentScroll scroll;
+    int lines, measures, line_status, measure_status;
+} ViewCaretProbe;
+
+static int view_caret_line(void *context, MMI32 character, MMRichTextLine *line)
+{
+    static const MMRichTextLine row = {4, 37, 5, 11, 16, 10};
+    ViewCaretProbe *probe = context;
+    ++probe->lines;
+    if (character != 7)
+        return -90;
+    *line = row;
+    probe->viewport.top = 43;
+    probe->scroll.horizontal = 19;
+    return probe->line_status;
+}
+
+static int view_caret_measure(void *context, MMI32 first, MMI32 character, MMI32 *offset)
+{
+    ViewCaretProbe *probe = context;
+    ++probe->measures;
+    if (first != 4 || character != 7)
+        return -90;
+    *offset = 21;
+    return probe->measure_status;
+}
+
+static int test_rich_view_caret_position(void)
+{
+    static const MMRichTextCaretServices services = {view_caret_line, view_caret_measure};
+    ViewCaretProbe probe = {0};
+    MMRichTextCaretPosition caret = {0};
+    CHECK(mm_rich_text_view_caret(7, NULL, NULL, 1, &services, &probe, &caret) == 0);
+    CHECK(caret.line_found && caret.top == 37 && caret.bottom == 53 && caret.x == 32 && caret.baseline == 47);
+    CHECK(probe.lines == 1 && probe.measures == 1);
+
+    probe.viewport.top = 0;
+    probe.scroll.horizontal = 0;
+    CHECK(mm_rich_text_view_caret(7, &probe.viewport, &probe.scroll, 1, &services, &probe, &caret) == 0);
+    CHECK(caret.line_found && caret.top == -6 && caret.bottom == 10 && caret.x == 13 && caret.baseline == 4);
+    CHECK(probe.lines == 2 && probe.measures == 2);
+
+    caret.x = -100;
+    CHECK(mm_rich_text_view_caret(7, &probe.viewport, &probe.scroll, 0, &services, &probe, &caret) == 0);
+    CHECK(caret.line_found && caret.top == -6 && caret.bottom == 10 && caret.x == -100 && caret.baseline == 4);
+    CHECK(probe.lines == 3 && probe.measures == 2);
+
+    probe.measure_status = -88;
+    caret.top = caret.bottom = caret.baseline = -100;
+    CHECK(mm_rich_text_view_caret(7, &probe.viewport, &probe.scroll, 1, &services, &probe, &caret) == -88);
+    CHECK(caret.line_found && caret.top == -6 && caret.bottom == 10 && caret.x == -100 && caret.baseline == -100);
+    CHECK(probe.lines == 4 && probe.measures == 3);
+
+    probe.line_status = -89;
+    CHECK(mm_rich_text_view_caret(7, NULL, NULL, 1, &services, &probe, &caret) == -89);
+    CHECK(!caret.line_found && caret.top == -6 && caret.bottom == 10 && caret.x == -100 && caret.baseline == -100);
+    CHECK(probe.lines == 5 && probe.measures == 3);
+    return 0;
+}
+
 typedef struct LineTextFormatProbe
 {
     const MMLineTextFormat *format;
@@ -1155,6 +1218,7 @@ int main(void)
     CHECK(!test_rich_text_reflow_redraw());
     CHECK(!test_rich_view_edit_damage());
     CHECK(!test_rich_view_scroll_limits());
+    CHECK(!test_rich_view_caret_position());
     CHECK(!test_line_text_format());
     CHECK(!test_rich_view_lifecycle());
     for (ch = 0; ch < 65536U; ++ch)
