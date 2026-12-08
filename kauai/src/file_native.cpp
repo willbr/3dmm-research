@@ -71,8 +71,7 @@ void FileObject::_Close(bool final)
 }
 void FileObject::Flush()
 {
-    const auto host = _OwnerHost();
-    mm_file_owner_flush(&_file.state, &host);
+    mm_registered_file_flush(&_registration);
 }
 void FileObject::_SetFpPos(FilePosition position)
 {

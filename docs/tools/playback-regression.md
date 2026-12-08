@@ -40751,3 +40751,44 @@ sequences, two audible PCM captures and eight SDL frame, presentation and
 sound event sequences. All 144 retail verdicts were stable, including 45
 differences and 40 inconclusive comparisons. Evidence is in
 `tmp/c89-studio-save-paths` and `tmp/c89-studio-save-paths-final`.
+
+## Studio C89 saved file registration (8 December 2026)
+
+Studio's remembered file is a retained C89 registry entry. Save releases
+the old entry before replacement and looks up the current entry afterward.
+The same registry owns filename reads, flush and marked-file release.
+The C fixtures checked lookup failure, writable and read-only targets,
+rebinding after a write or replacement failure, and a flush after the
+registered entry is lost.
+
+Studio Save and Save As produced byte-identical ordinary movies. In the
+locked-target probe, the failed replacement preserved the original bytes.
+After the lock was released, Save reused the same filename and reopening
+restored both authored props. Save on a read-only source opened Save As.
+After publication, Save used the new writable file and preserved the
+original bytes. Retail rendered frame 1 in both ordinary movies and the
+recovered movie with the expected actor IDs on stage.
+The native save and reopen round trip also released all private workspaces.
+
+Studio's nine VMM workflow checks passed, including six byte-identical
+VMMs and a byte-identical ordinary movie. Marcus reproduced the clipboard,
+caption, seven fixed-input sound edits and two ordinary VMMs byte for byte.
+Three storyboard VMMs matched seven sampled images and their camera slots.
+The three sound-edit VMMs matched their sampled images. The timed dummy
+microphone take varied in length. Both embedded recordings decoded to
+silence, and Marcus reopened the new speech cue.
+
+All 28 focused x64 checks, 17 x86 checks and 31 C89 syntax checks passed.
+Strict C89 compilation also passed for the changed sources on Windows x86,
+Windows x64 and Linux x64. Studio and Marcus rebuilt, and Marcus was relaunched.
+
+Suite `20261208T150010Z-ae62d409` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. It matched all 251 seek images
+per player, eight Marcus frame and presentation sequences, two audible
+PCM captures and all eight SDL frame, presentation and sound event
+sequences against the preceding build. Of 144 retail verdicts, 143
+matched. One SDL `live-caption-draft-save` presentation interval differed
+from retail by 25.11 ms against a 25 ms tolerance. Three fresh runs per
+build alternated against the same retained retail capture. All six
+matched the original tolerance, with the current build at 21.81–22.92 ms.
+Evidence is in `tmp/c89-saved-file-registration`.

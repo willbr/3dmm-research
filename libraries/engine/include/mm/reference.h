@@ -17,11 +17,11 @@ MMI32 mm_reference_drop(MMReference *);
 /* Callbacks are synchronous and do not unwind through C. Destroy may free the
  * object and its counter; release never accesses either afterward. Ordinary
  * release requires a positive count. Marked-file release diagnoses a nonpositive
- * count before clamping it to zero, without destroying that owner. An issue
+ * count through an optional callback before clamping it to zero. The issue
  * callback must leave the owner live. A marked zero-count file stays open. */
 void mm_reference_release(MMReference *,void *object,void (*destroy)(void *));
-void mm_reference_release_marked(MMReference *,int marked,void *object,
-    void (*issue)(void *),void (*destroy)(void *));
+void mm_reference_release_marked(MMReference *,int marked,void *object,void *context,
+    void (*issue)(void *,void *),void (*destroy)(void *,void *));
 #ifdef __cplusplus
 }
 #endif

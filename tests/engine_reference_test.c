@@ -22,9 +22,15 @@ static void destroy(void *p)
     free(o);
     if (child) mm_reference_release(&child->references,child,destroy);
 }
-static void issue(void *p)
+static void destroy_marked(void *context, void *p)
+{
+    CHECK(context==&count);
+    destroy(p);
+}
+static void issue(void *context, void *p)
 {
     Object *o=p; observed=o->references.count; ++issues;
+    CHECK(context==&count);
     /* Diagnosis precedes the final zero publication even if the callback writes. */
     o->references.count=27;
 }
@@ -38,16 +44,16 @@ int main(void)
     mm_reference_release(&o->references,o,destroy);
     CHECK(count==2 && events[0]==1 && events[1]==2);
     o=create(3);
-    mm_reference_release_marked(&o->references,1,o,issue,destroy);
+    mm_reference_release_marked(&o->references,1,o,&count,issue,destroy_marked);
     CHECK(o->references.count==0 && count==2 && !issues);
     CHECK(mm_reference_add(&o->references)==1);
-    mm_reference_release_marked(&o->references,0,o,issue,destroy);
+    mm_reference_release_marked(&o->references,0,o,&count,issue,destroy_marked);
     CHECK(count==3 && events[2]==3);
     o=create(4); o->references.count=0;
-    mm_reference_release_marked(&o->references,0,o,issue,destroy);
+    mm_reference_release_marked(&o->references,0,o,&count,issue,destroy_marked);
     CHECK(observed==0 && issues==1 && o->references.count==0 && count==3);
     o->references.count=-7;
-    mm_reference_release_marked(&o->references,1,o,issue,destroy);
+    mm_reference_release_marked(&o->references,1,o,&count,issue,destroy_marked);
     CHECK(observed==-7 && issues==2 && o->references.count==0 && count==3);
     CHECK(mm_reference_add(&o->references)==1);
     mm_reference_release(&o->references,o,destroy); CHECK(count==4 && events[3]==4);

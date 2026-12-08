@@ -125,6 +125,7 @@ MMFileOpsHost FileObject::CoreFileOps()
     };
     host.retain = [](void *, void *p) { static_cast<PFileObject>(p)->AddRef(); };
     host.destroy = [](void *, void *p) { delete static_cast<PFileObject>(p); };
+    host.invalid_release = [](void *, void *) { Bug("calling Release without an AddRef"); };
     host.issue = [](void *, int code) {
         switch (code) {
         case MM_FILE_OP_OPEN: PushErc(ercFileOpen); break;
@@ -243,10 +244,8 @@ bool FileObject::FSetGrffil(LegacyUlong grffil, LegacyUlong grffilMask)
 ***************************************************************************/
 void FileObject::Release(void)
 {
-    AssertThis(0);
-    mm_reference_release_marked(&_references, (_file.state.flags & ffilMark) != 0, this,
-        [](void *) { Bug("calling Release without an AddRef"); },
-        [](void *p) { delete static_cast<PFileObject>(p); });
+    const auto host = CoreFileOps();
+    mm_file_ops_release(&host, &_registration);
 }
 
 /***************************************************************************

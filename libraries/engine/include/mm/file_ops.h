@@ -71,6 +71,7 @@ typedef struct MMFileOpsHost {
     MMRegisteredFile *(*construct)(void *, void *name, MMU32 flags);
     void (*retain)(void *, void *object);
     void (*destroy)(void *, void *object);
+    void (*invalid_release)(void *, void *object);
     void (*validate_name)(void *, void *name);
     void (*validate_object)(void *, void *object);
     void (*issue)(void *, int code);
@@ -97,6 +98,12 @@ typedef struct MMFileOpsHost {
  * result is ignored before rename. Registry clear_marks retains sticky marks.
  * Returned files need the caller's normal release. */
 MMRegisteredFile *mm_file_ops_find(const MMFileOpsHost *, void *name);
+/* Acquire an existing registration by name without opening the file or
+ * changing its permissions. Release the reference with mm_file_ops_release. */
+MMRegisteredFile *mm_file_ops_acquire(const MMFileOpsHost *, void *name);
+void mm_file_ops_release(const MMFileOpsHost *, MMRegisteredFile *);
+void mm_file_ops_copy_name(const MMFileOpsHost *, const MMRegisteredFile *, void *output);
+void mm_registered_file_flush(const MMRegisteredFile *);
 MMRegisteredFile *mm_file_ops_open(const MMFileOpsHost *, void *name, MMU32 flags);
 MMRegisteredFile *mm_file_ops_create(const MMFileOpsHost *, void *name, MMU32 flags);
 /* Choose an unused name in the basis directory or the default temp directory. */

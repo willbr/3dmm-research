@@ -122,7 +122,7 @@ int mm_file_ops_matches(const MMFileOpsHost *h, const MMRegisteredFile *file, vo
     leave_file(&host);
     return equal;
 }
-MMRegisteredFile *mm_file_ops_find(const MMFileOpsHost *h, void *name)
+static MMRegisteredFile *find_file(const MMFileOpsHost *h, void *name, int retain)
 {
     MMRegisteredFile *p;
     validate_name(h, name); enter_registry(h->registry);
@@ -130,7 +130,30 @@ MMRegisteredFile *mm_file_ops_find(const MMFileOpsHost *h, void *name)
         validate(h, p);
         if (mm_file_ops_matches(h, p, name)) break;
     }
+    if (p && retain) h->retain(h->context, p->object);
     leave_registry(h->registry); return p;
+}
+MMRegisteredFile *mm_file_ops_find(const MMFileOpsHost *h, void *name)
+{ return find_file(h, name, 0); }
+MMRegisteredFile *mm_file_ops_acquire(const MMFileOpsHost *h, void *name)
+{ return find_file(h, name, 1); }
+void mm_file_ops_release(const MMFileOpsHost *h, MMRegisteredFile *file)
+{
+    validate(h, file);
+    mm_reference_release_marked(file->references, (file->owner->flags & MM_FILE_MARK) != 0,
+                                file->object, h->context, h->invalid_release, h->destroy);
+}
+void mm_file_ops_copy_name(const MMFileOpsHost *h, const MMRegisteredFile *file, void *output)
+{
+    const MMFileOwnerHost host = file_host(file);
+    enter_file(&host);
+    h->copy_name(h->context, output, file->name);
+    leave_file(&host);
+}
+void mm_registered_file_flush(const MMRegisteredFile *file)
+{
+    const MMFileOwnerHost host = file_host(file);
+    mm_file_owner_flush(file->owner, &host);
 }
 MMRegisteredFile *mm_file_ops_open(const MMFileOpsHost *h, void *name, MMU32 flags)
 {

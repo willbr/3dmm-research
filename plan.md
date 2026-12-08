@@ -4537,9 +4537,15 @@ for autosave, VMM publication and save retry. Studio binds each reserved
 path to its native archive. When a registered file outlives the movie,
 the C89 file registry retries directory cleanup after the file closes.
 
-Next, move Studio's remembered save target onto the C89 registered file
-record. Use the same native file owner for lookup, flush and lifetime
-through Save and Save As, then verify rebinding and failed-save recovery.
+Studio now remembers the save target as a retained C89 registry entry.
+Save drops the old reference before replacing the file and acquires the
+entry currently registered at that name afterward. Filename reads, flush
+and release go through the registered file owner.
+
+Next, bind the C89 movie transaction directly to the registered chunky
+archive save operation. Reuse the live archive's file services for
+publication, temporary flags and error recovery, with the host supplying
+native filename storage and diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -6,6 +6,7 @@
 #include "mm/movie_root.h"
 #include "mm/movie_sound.h"
 #include "mm/document_lifecycle.h"
+#include "mm/file_ops.h"
 #include "mm/scene_store.h"
 #include <stdlib.h>
 #include <string.h>
@@ -70,34 +71,34 @@ int mm_movie_container_commit(const MMMovieContainer *container)
 }
 void mm_movie_save_release(int clear_name, const MMMovieSaveServices *s)
 {
-    if (s->state->file)
-        s->release_saved(s->state->file);
-    s->state->file = 0;
+    MMRegisteredFile *file = s->state->file;
+    s->state->file = NULL;
+    if (file)
+        mm_file_ops_release(s->files, file);
     if (clear_name)
         s->state->nameValid = 0;
 }
 int mm_movie_save_bind(void *path, const MMMovieSaveServices *s)
 {
     mm_movie_save_release(0, s);
-    s->state->file = s->find_file(s->context, path);
+    s->state->file = mm_file_ops_acquire(s->files, path);
     if (!s->state->file)
         return 0;
-    s->retain_saved(s->state->file);
     s->state->nameValid = 1;
     s->state->readOnly = s->read_only(s->context, path);
     return 1;
 }
 void mm_movie_save_flush(const MMMovieSaveServices *s)
 {
-    if (s->state->nameValid)
-        s->flush_saved(s->state->file);
+    if (s->state->nameValid && s->state->file)
+        mm_registered_file_flush(s->state->file);
 }
 int mm_movie_save_name(void *output, const MMMovieSaveServices *s)
 {
     if (s->state->containerNamed)
-        s->copy_path(s->container_name(s->context), output);
+        s->files->copy_name(s->files->context, output, s->container_name(s->context));
     else if (s->state->file)
-        s->get_name(s->state->file, output);
+        mm_file_ops_copy_name(s->files, s->state->file, output);
     return s->state->nameValid;
 }
 MMI32 mm_movie_save_command(MMI32 command, MMI32 save, MMI32 save_as,
@@ -329,7 +330,7 @@ int mm_movie_save_write_scene(void *scene, MMU32 *number, const MMMovieSaveServi
 
 int mm_movie_autosave(void *path, int clean_rollcall, const MMMovieSaveServices *s)
 {
-    void *file, *saved;
+    void *file;
     MMChunkOwner *owner;
     MMArchiveWriter archive;
     const MMChunkEdit *edit = &archive.edit;
@@ -385,21 +386,19 @@ retry_save:
         unlink_child(edit, s->data->movieNumber, &old_sources, s);
     if (path)
     {
-        saved = s->find_file(s->context, path);
-        if (saved == s->state->file)
+        int rebind = 0;
+        if (mm_file_ops_find(s->files, path) == s->state->file)
+        {
+            rebind = s->state->file != NULL;
             mm_movie_save_release(1, s);
-        else
-            saved = 0;
+        }
         mm_movie_save_gc(file, s);
         success = s->save(file, path);
-        if (saved)
+        if (rebind)
         {
-            s->state->file = s->find_file(s->context, path);
+            s->state->file = mm_file_ops_acquire(s->files, path);
             if (s->state->file)
-            {
-                s->retain_saved(s->state->file);
                 s->state->nameValid = 1;
-            }
         }
         if (!success)
             goto fail;

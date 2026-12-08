@@ -37,7 +37,7 @@ extern "C"
     } MMMovieContainer;
     typedef struct MMMovieSaveState
     {
-        void *file;
+        struct MMRegisteredFile *file;
         MMMovieContainer container;
         struct MMMovieSaveStage *staging;
         int autosaveDirty, nameValid, closing, readOnly, containerNamed;
@@ -87,10 +87,8 @@ extern "C"
         const MMChunkOwnerFileFlags *file_flags;
         const MMChunkErrorServices *file_errors;
         void (*archive_options_issue)(void *);
-        void *(*find_file)(void *, void *path);
-        void (*retain_saved)(void *file), (*release_saved)(void *file), (*flush_saved)(void *file);
+        const struct MMFileOpsHost *files;
         int (*read_only)(void *, void *path);
-        void (*get_name)(void *file, void *output), (*copy_path)(void *input, void *output);
         void *(*container_name)(void *);
         void (*set_container_name)(void *, void *path);
         void (*long_op)(void *, int begin), (*document_dirty)(void *, int);

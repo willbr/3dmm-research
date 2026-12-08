@@ -1,6 +1,7 @@
 #include "mm/movie_owner.h"
 #include "mm/movie_rollcall.h"
 #include "mm/movie_runtime.h"
+#include "mm/file_ops.h"
 #include "mm/movie_session.h"
 #include "chunk_writer_fixture.h"
 #include <stdio.h>
@@ -766,6 +767,11 @@ struct RuntimeCase
     MMMovieScenes scenes;
     MMMovieOwnerServices owners;
     MMMovieSaveServices saves;
+    MMFileOpsHost file_ops;
+    MMFileRegistry file_registry;
+    MMRegisteredFile file;
+    MMFileOwner file_owner;
+    MMReference file_refs;
     MMMovieSceneServices scene_services;
     MMMovieRuntimeServices services;
     RuntimeRef client, world, clock, palette;
@@ -913,15 +919,33 @@ static void close_scene(void *p)
     CHECK(t->scenes.open == t && t->movie.actors.stride && t->runtime.world == &t->world);
     event(&t->archive, 'z');
 }
-static void *find_saved(void *context, void *path)
+static MMFileOwnerHost saved_file_host(void *p)
+{
+    MMFileOwnerHost host = {0};
+    (void)p;
+    return host;
+}
+static int same_saved_name(void *context, void *path, void *name)
 {
     RuntimeCase *t = context;
-    CHECK(path == &t->working);
+    CHECK(path == &t->working && name == path);
     event(&t->archive, 'g');
-    return t->fail == BIND_FAILED ? NULL : &t->archive;
+    return t->fail != BIND_FAILED;
 }
-static void retain_saved(void *p) { event(p, 'G'); }
-static void release_saved(void *p) { event(p, 'F'); }
+static void retain_saved(void *context, void *p)
+{
+    RuntimeCase *t = p;
+    CHECK(context == p && !t->file_refs.count);
+    mm_reference_add(&t->file_refs);
+    event(&t->archive, 'G');
+}
+static void destroy_saved(void *context, void *p)
+{
+    RuntimeCase *t = p;
+    CHECK(context == p && !t->file_refs.count && !t->saved.file);
+    mm_file_registry_detach(&t->file_registry, &t->file);
+    event(&t->archive, 'F');
+}
 static int is_bundle(void *p) { return p && *(int *)p == 1; }
 static int read_only(void *context, void *path)
 {
@@ -966,9 +990,16 @@ static void runtime_init(RuntimeCase *t)
     t->saves.state = &t->saved;
     t->saves.data = &t->movie;
     t->saves.tags = &t->archive.tags;
-    t->saves.find_file = find_saved;
-    t->saves.retain_saved = retain_saved;
-    t->saves.release_saved = release_saved;
+    mm_file_registry_init(&t->file_registry, NULL, NULL, NULL);
+    mm_file_owner_init(&t->file_owner, 0);
+    mm_registered_file_init(&t->file, t, &t->working, &t->file_owner, &t->file_refs, t, saved_file_host);
+    mm_file_registry_attach(&t->file_registry, &t->file);
+    t->file_ops.registry = &t->file_registry;
+    t->file_ops.context = t;
+    t->file_ops.equal_names = same_saved_name;
+    t->file_ops.retain = retain_saved;
+    t->file_ops.destroy = destroy_saved;
+    t->saves.files = &t->file_ops;
     t->saves.read_only = read_only;
     t->saves.is_vmm = is_bundle;
     t->saves.bad_file = bad_file;

@@ -1,5 +1,6 @@
 /* Movie save replacement/publication, rollback, retry and ownership checks. */
 #include "mm/movie_save.h"
+#include "mm/file_ops.h"
 #include "mm/document_lifecycle.h"
 #include "mm/file_owner.h"
 #include "mm/movie_root.h"
@@ -45,8 +46,7 @@ enum
 };
 enum
 {
-    RELEASE_SAVED = 100,
-    RETAIN_SAVED,
+    RETAIN_SAVED = 100,
     PUBLICATION,
     CLOSE_TAG,
     PHYSICAL_SAVE,
@@ -64,19 +64,25 @@ typedef struct CachedAsset
     MMReference refs;
     Test *test;
 } CachedAsset;
-typedef struct Saved
-{
-    Test *test;
-    int refs;
-} Saved;
+typedef struct Saved Saved;
 typedef struct Path
 {
-    int vmm, readOnly;
+    int vmm, readOnly, exported_name;
     Saved *registered;
 } Path;
+struct Saved
+{
+    Test *test;
+    MMReference refs;
+    MMFileOwner owner;
+    MMRegisteredFile file;
+    Path name;
+};
 struct Test
 {
     MMMovieSaveServices s;
+    MMFileOpsHost file_ops;
+    MMFileRegistry file_registry;
     MMTagServices tag_services;
     MMMovieState data;
     MMMovieScenes scenes;
@@ -89,7 +95,7 @@ struct Test
     MMChunkEntry extraChunks[64];
     MMU32 extraCount, indexChildCount;
     int childCount, fail, left, skip, markError, error, resets, errors, clears, missing;
-    int temp, marks, tempSets, missingRoot, archiveRefs, savedCalls, tempCalls;
+    int temp, marks, tempSets, missingRoot, archiveRefs, savedCalls, savedAtWrite, tempCalls;
     int stageReleases;
     MMU32 rootNumber, savedRootNumber;
     int changeSavedRoot;
@@ -239,6 +245,7 @@ static int save(void *p, void *path)
 {
     Test *t = p;
     ++t->savedCalls;
+    t->savedAtWrite = t->saved[0].refs.count;
     event(t, PHYSICAL_SAVE);
     if (!succeeds(t, SAVE))
         return 0;
@@ -276,41 +283,40 @@ static void missing_root(void *p)
 {
     ++((Test *)p)->missingRoot;
 }
-static void *find(void *p, void *path)
+static int same_name(void *p, void *path, void *registered)
 {
-    return succeeds(p, FIND) ? ((Path *)path)->registered : 0;
+    return ((Path *)path)->registered == ((Path *)registered)->registered && succeeds(p, FIND);
 }
-static void retain_saved(void *p)
+static void retain_saved(void *context, void *p)
 {
     Saved *s = p;
-    ++s->refs;
+    (void)context;
+    mm_reference_add(&s->refs);
     event(s->test, RETAIN_SAVED);
 }
-static void release_saved(void *p)
+static int flush(void *p, void *handle)
 {
     Saved *s = p;
-    --s->refs;
-    event(s->test, RELEASE_SAVED);
-}
-static void flush(void *p)
-{
-    Saved *s = p;
+    assert(handle == s);
     event(s->test, 200);
+    return 1;
+}
+static MMFileOwnerHost saved_file_host(void *p)
+{
+    MMFileOwnerHost host = {0};
+    host.context = p;
+    host.flush = flush;
+    return host;
 }
 static int read_only(void *p, void *path)
 {
     (void)p;
     return ((Path *)path)->readOnly;
 }
-static void name(void *p, void *out)
-{
-    Saved *s = p;
-    *(int *)out = s == &s->test->saved[0] ? 1 : 2;
-}
-static void copy_path(void *p, void *out)
+static void copy_name(void *p, void *out, const void *name)
 {
     (void)p;
-    *(int *)out = 3;
+    *(int *)out = ((const Path *)name)->exported_name;
 }
 static void *container_name(void *p)
 {
@@ -320,6 +326,7 @@ static void set_name(void *p, void *path)
 {
     Test *t = p;
     t->publicName = *(Path *)path;
+    t->publicName.exported_name = 3;
     event(t, PUBLICATION);
 }
 static void long_op(void *p, int begin)
@@ -1043,6 +1050,7 @@ static void init(Test *t)
     static const MMChunkOwnerFileFlags flags = {file_flags, set_file_flags};
     static const MMChunkErrorServices errors = {error, reset};
     MMMovieSaveServices *s;
+    int i;
     memset(t, 0, sizeof(*t));
     t->archiveOwner.files.main_file = t;
     t->archiveStorage.owner = &t->archiveOwner;
@@ -1072,9 +1080,27 @@ static void init(Test *t)
     append(t, MM_SAVE_SCENE, 10, 0);
     append(t, MM_SAVE_TABLE, 20, 0);
     append(t, MM_SAVE_TABLE, 30, 1);
-    t->saved[0].test = t;
-    t->saved[1].test = t;
+    mm_file_registry_init(&t->file_registry, NULL, NULL, NULL);
+    for (i = 0; i < 2; ++i)
+    {
+        Saved *saved = &t->saved[i];
+        saved->test = t;
+        saved->name.registered = saved;
+        saved->name.exported_name = i + 1;
+        mm_file_owner_init(&saved->owner, MM_FILE_MARK);
+        saved->owner.open = 1;
+        saved->owner.handle = saved;
+        mm_registered_file_init(&saved->file, saved, &saved->name, &saved->owner, &saved->refs,
+                                saved, saved_file_host);
+        mm_file_registry_attach(&t->file_registry, &saved->file);
+    }
     t->named.registered = &t->saved[0];
+    t->publicName.exported_name = 3;
+    t->file_ops.registry = &t->file_registry;
+    t->file_ops.context = t;
+    t->file_ops.equal_names = same_name;
+    t->file_ops.retain = retain_saved;
+    t->file_ops.copy_name = copy_name;
     s = &t->s;
     s->context = t;
     s->data = &t->data;
@@ -1092,13 +1118,8 @@ static void init(Test *t)
     s->archive_storage = working_archive;
     s->file_flags = &flags;
     s->file_errors = &errors;
-    s->find_file = find;
-    s->retain_saved = retain_saved;
-    s->release_saved = release_saved;
-    s->flush_saved = flush;
+    s->files = &t->file_ops;
     s->read_only = read_only;
-    s->get_name = name;
-    s->copy_path = copy_path;
     s->container_name = container_name;
     s->set_container_name = set_name;
     s->long_op = long_op;
@@ -1310,14 +1331,17 @@ static int ownership(void)
     CHECK(!mm_movie_save_temporary(&t.s) && t.temp && t.missingRoot == 1 && t.data.movieNumber == 9);
     init(&t);
     t.named.readOnly = 1;
-    CHECK(mm_movie_save_bind(&t.named, &t.s) && t.saved[0].refs == 1 && t.state.nameValid && t.state.readOnly);
+    CHECK(mm_movie_save_bind(&t.named, &t.s) && t.saved[0].refs.count == 1 && t.state.nameValid && t.state.readOnly);
     CHECK(mm_movie_save_name(&output, &t.s) && output == 1);
     mm_movie_save_flush(&t.s);
     CHECK(t.events[t.eventCount - 1] == 200);
     t.fail = FIND;
     t.left = 1;
-    CHECK(!mm_movie_save_bind(&t.named, &t.s) && !t.state.file && t.saved[0].refs == 0 && t.state.nameValid &&
+    CHECK(!mm_movie_save_bind(&t.named, &t.s) && !t.state.file && t.saved[0].refs.count == 0 && t.state.nameValid &&
           t.state.readOnly);
+    fault = t.eventCount;
+    mm_movie_save_flush(&t.s);
+    CHECK(t.eventCount == fault);
     mm_movie_save_release(1, &t.s);
     CHECK(!t.state.nameValid);
     output = 77;
@@ -1330,15 +1354,17 @@ static int ownership(void)
     CHECK(mm_movie_save_bind(&t.named, &t.s));
     t.eventCount = 0;
     CHECK(mm_movie_autosave(&t.named, 0, &t.s));
-    CHECK(t.saved[0].refs == 0 && t.saved[1].refs == 1 && t.state.file == &t.saved[1] && t.state.nameValid);
-    CHECK(t.events[2] == RELEASE_SAVED && t.events[3] == PHYSICAL_SAVE && t.events[4] == RETAIN_SAVED);
+    CHECK(t.saved[0].refs.count == 0 && t.saved[1].refs.count == 1 && t.state.file == &t.saved[1].file &&
+          t.state.nameValid);
+    CHECK(t.savedAtWrite == 0 && t.events[2] == PHYSICAL_SAVE && t.events[3] == RETAIN_SAVED);
     mm_movie_save_release(1, &t.s);
-    CHECK(t.saved[1].refs == 0);
+    CHECK(t.saved[1].refs.count == 0);
     init(&t);
     CHECK(mm_movie_save_bind(&t.named, &t.s));
     t.fail = SAVE;
     t.left = 1;
-    CHECK(!mm_movie_autosave(&t.named, 0, &t.s) && t.state.file && t.state.nameValid && t.saved[0].refs == 1);
+    CHECK(!mm_movie_autosave(&t.named, 0, &t.s) && t.state.file == &t.saved[0].file && t.state.nameValid &&
+          t.savedAtWrite == 0 && t.saved[0].refs.count == 1);
     CHECK(!has(&t, MM_SAVE_TABLE, 20, 0));
     mm_movie_save_release(1, &t.s);
     init(&t);
@@ -1346,7 +1372,7 @@ static int ownership(void)
     t.fail = FIND;
     t.left = 1;
     t.skip = 1;
-    CHECK(mm_movie_autosave(&t.named, 0, &t.s) && !t.state.file && !t.state.nameValid && !t.saved[0].refs);
+    CHECK(mm_movie_autosave(&t.named, 0, &t.s) && !t.state.file && !t.state.nameValid && !t.saved[0].refs.count);
     return 0;
 }
 static int retrying(void)
@@ -1460,7 +1486,7 @@ static int packaging(void)
         CHECK(t.lastTitle == &t.named && t.begins == t.ends && t.rollcalls == 1);
         CHECK(t.sourceReleases == 1 && !t.payloadActive && !t.badPayloadLifetime);
         mm_movie_save_release(1, &t.s);
-        CHECK(!t.saved[1].refs);
+        CHECK(!t.saved[1].refs.count);
         init(&t);
         t.changeSavedRoot = 1;
         t.savedRootNumber = 99;

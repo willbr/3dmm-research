@@ -43,6 +43,7 @@ Actors, Text boxes, etc.
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_sound_archive.h"
 #include "mm/native_stage.h"
+#include "mm/private_archive.h"
 #include "mm/pixel_raster.h"
 #include "engine_sound_writer.h"
 ASSERTNAME
@@ -209,22 +210,13 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
     s.file_flags = KauaiChunkOwnerFileFlags();
     s.file_errors = KauaiChunkOwnerErrorServices();
     s.archive_options_issue = [](void *) { Assert(false, "failed to set movie archive options"); };
-    s.find_file = [](void *, void *path) -> void * { return FileObject::PfilFromFni(static_cast<PFilename>(path)); };
-    s.retain_saved = [](void *p) { static_cast<PFileObject>(p)->AddRef(); };
-    s.release_saved = [](void *p) { auto file = static_cast<PFileObject>(p); ReleasePpo(&file); };
-    s.flush_saved = [](void *p) {
-        auto file = static_cast<PFileObject>(p);
-        AssertPo(file, 0);
-        file->Flush();
-    };
+    s.files = KauaiNamedArchiveServices()->file_ops;
     s.read_only = [](void *, void *p) -> int {
         String path;
         static_cast<PFilename>(p)->GetStnPath(&path);
         KauaiFiles::PathInfo info;
         return KauaiFiles::Info(path.Psz(), &info) == KauaiFiles::Status::Found && info.readOnly;
     };
-    s.get_name = [](void *p, void *out) { static_cast<PFileObject>(p)->GetFni(static_cast<PFilename>(out)); };
-    s.copy_path = [](void *p, void *out) { *static_cast<PFilename>(out) = *static_cast<PFilename>(p); };
     s.container_name = [](void *p) -> void * { return &static_cast<SaveHost *>(p)->movie->_containerName; };
     s.set_container_name = [](void *p, void *path) { static_cast<SaveHost *>(p)->movie->_containerName = *static_cast<PFilename>(path); };
     s.long_op = [](void *, int begin) { if (begin) vpappb->BeginLongOp(); else vpappb->EndLongOp(); };
@@ -466,7 +458,7 @@ void Movie::MarkMem(void)
 
     mm_resource_cache_mark(static_cast<MMResourceCache *>(_data.resources));
 
-    MarkMemObj(static_cast<PFileObject>(_save.file));
+    MarkMemObj(static_cast<PFileObject>(_save.file ? _save.file->object : nullptr));
 
     MarkPv(_data.actors.storage.buffers[0].data);
     MarkPv(_data.actors.storage.buffers[1].data);

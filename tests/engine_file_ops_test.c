@@ -172,6 +172,37 @@ static Event *last(Fixture *f, int kind)
 static void unlocked(Fixture *f)
 { int i; CHECK(!f->list_depth); for (i = 0; i < 8; ++i) CHECK(!f->objects[i].depth); }
 
+static void registered_reference_checks(void)
+{
+    Fixture f;
+    Object *marked, *ordinary;
+    Name name, copied;
+    init(&f);
+    marked = existing(&f, 1, 101);
+    ordinary = existing(&f, 2, 102);
+    marked->file.flags |= MM_FILE_MARK;
+    f.events = 0;
+    name = marked->name;
+    CHECK(mm_file_ops_acquire(&f.host, &name) == &marked->registered && marked->refs.count == 2);
+    CHECK(!count(&f, OPEN_OWNER, -1));
+    copied.id = 0;
+    mm_file_ops_copy_name(&f.host, &marked->registered, &copied);
+    CHECK(copied.id == name.id && f.log[f.events - 3].kind == ENTER_OBJECT && last(&f, COPY)->b == name.id);
+    mm_registered_file_flush(&marked->registered);
+    CHECK(count(&f, FLUSH_OWNER, -1) == 1);
+    mm_file_ops_release(&f.host, &marked->registered);
+    mm_file_ops_release(&f.host, &marked->registered);
+    CHECK(marked->used && marked->refs.count == 0);
+    mm_file_ops_release(&f.host, &marked->registered);
+    CHECK(mm_file_ops_acquire(&f.host, &name) == &marked->registered && marked->refs.count == 1);
+    mm_file_ops_release(&f.host, &marked->registered);
+    name = ordinary->name;
+    mm_file_ops_release(&f.host, &ordinary->registered);
+    CHECK(!mm_file_ops_acquire(&f.host, &name) && f.destroyed == 1);
+    mm_file_ops_shutdown(&f.host);
+    unlocked(&f);
+}
+
 typedef struct CleanupCheck {
     MMFileCleanup cleanup;
     Fixture *fixture;
@@ -328,6 +359,7 @@ int main(void)
     f.host.assertion = NULL; f.host.validate_name = NULL; f.host.validate_object = NULL; f.host.issue = NULL;
     CHECK(mm_file_ops_swap(&f.host, &a->registered, &b->registered, &scratch) && f.same_dirs == 0);
     unlocked(&f);
+    registered_reference_checks();
     cleanup_checks();
     puts("C89 file operations: factories, registries, all swap recovery legs, rename/reopen and publication passed");
     return 0;
