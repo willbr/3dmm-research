@@ -536,7 +536,7 @@ typedef struct RangePlaybackProbe
     const MMPreviewObjectRows *objects;
     const MarcusAnimationCache *animations;
     const MarcusSoundSheet *sheet;
-    unsigned clears, stops;
+    unsigned clears, stops, expected_animations;
     int captured_on_clear, dismissed_on_stop;
 } RangePlaybackProbe;
 
@@ -552,11 +552,14 @@ static void range_stop_audio(void *p)
     RangePlaybackProbe *probe = p;
     ++probe->stops;
     probe->dismissed_on_stop = !probe->session->live.status.ready && probe->session->playback.selected == -1 &&
-        !probe->objects->count && !probe->animations->count && !probe->sheet->model.cue_count;
+        !probe->objects->count && probe->animations->count == probe->expected_animations && !probe->sheet->model.cue_count;
 }
 
 static int check_scene_range_playback(MarcusPlayer *player)
 {
+    static const MMMovieSceneSlot original = {{17, 1, 5, 0}, 0};
+    static const MMMovieTimingScene cached = {{17, 1, 5}, 0, 0, 0, 0, NULL, NULL, NULL};
+    static const MMMovieSceneRange restored = {17, 2, 5};
     MMPreviewSession session = {0};
     MMPreviewSessionServices disposal = {0};
     MMPreviewLiveServices release = {0};
@@ -564,6 +567,9 @@ static int check_scene_range_playback(MarcusPlayer *player)
     MMPreviewActor actor = {0};
     MarcusAnimationCache animations = {0};
     MarcusSoundSheet sheet = {0};
+    MMMovieSceneOrder order = {0};
+    MMMovieRangeJournal ranges = {0};
+    MMMovieTimingRange timing;
     RangePlaybackProbe probe = {0};
     LiveDocumentProbe storage = {0};
     MMStorageAllocator allocator = {NULL, live_resize, live_dispose};
@@ -608,13 +614,37 @@ static int check_scene_range_playback(MarcusPlayer *player)
     marcus_animation_cache_init(&animations);
     CHECK(marcus_animation_cache_get(&animations, 1, NULL, range_cached_animation, &timeline, &message) == 0 &&
           animations.count == 1);
-    marcus_scene_range_abandon(&session, &objects, &animations, &sheet);
+    marcus_live_document_dismiss_scene(&session, &objects, &sheet, &animations);
     CHECK(probe.clears == 1 && probe.stops == 1 && probe.dismissed_on_stop && !sheet.model.cues &&
           session.playback.presentation.frames.presented_scene == -1 && !session.playback.presentation.cursor.finished);
+
+    session.live.status.ready = 1;
+    session.playback.selected = 0;
+    session.playback.presentation.frames.presented_scene = 0;
+    objects.count = 1;
+    sheet.model.cues = calloc(1, sizeof(*sheet.model.cues));
+    CHECK(sheet.model.cues);
+    sheet.model.cue_count = 1;
+    CHECK(marcus_animation_cache_get(&animations, 1, NULL, range_cached_animation, &timeline, &message) == 0 &&
+          animations.count == 1);
+    probe.expected_animations = 1;
+    marcus_live_document_dismiss_scene(&session, &objects, &sheet, NULL);
+    CHECK(probe.clears == 1 && probe.stops == 2 && probe.dismissed_on_stop && !sheet.model.cues &&
+          animations.count == 1 && session.playback.presentation.frames.presented_scene == -1);
+
+    CHECK(mm_movie_scene_order_init(&order, NULL) && mm_movie_scene_order_append(&order, &original) &&
+          mm_movie_range_journal_init(&ranges, NULL) && mm_movie_range_journal_set(&ranges, &restored));
+    session.playback.schedule = mm_movie_sound_schedule_create(.125);
+    CHECK(session.playback.schedule && mm_movie_sound_schedule_append(session.playback.schedule, &cached));
+    CHECK(marcus_snapshot_restore_timing(&session, &order, &ranges, &animations) == MM_SOUND_REFRAME_OK);
+    CHECK(mm_movie_sound_schedule_range(session.playback.schedule, 0, &timing) && timing.chunk == 17 &&
+          timing.first == 2 && timing.last == 5 && !animations.count && probe.stops == 2);
     ok = 1;
 failed:
     memset(&session.playback.audio, 0, sizeof(session.playback.audio));
     mm_preview_session_dispose(&session, &disposal);
+    mm_movie_range_journal_dispose(&ranges);
+    mm_movie_scene_order_dispose(&order);
     mm_preview_object_rows_dispose(&objects);
     marcus_animation_cache_dispose(&animations);
     marcus_sound_sheet_clear(&sheet);

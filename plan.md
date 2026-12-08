@@ -4395,9 +4395,14 @@ before resetting playback. If the range transaction cannot restore the
 previous frame, C89 clears the objects, animation and sound-sheet caches,
 dismisses the live asset and stops playback.
 
-Next, move scene dismissal during Marcus snapshot restore into C89. Share
-the preview teardown with range rollback while preserving each caller's
-animation-cache behavior.
+Marcus now dismisses snapshots and failed range rollbacks through one C89
+scene teardown. Range rollback clears animations with the view. Snapshot
+dismissal preserves the animation cache until timing is reconciled. The
+C89 timing step updates the seek schedule before clearing that cache.
+
+Next, move the restored view's choice of actor replay or scene range and
+camera application into C89. Keep the renderer and error reporting in the
+native adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

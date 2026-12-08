@@ -191,9 +191,14 @@ void marcus_scene_range_publish(const MarcusSceneRangeView *live, const MarcusSc
 /* Capture the edited frame's object rows before resetting playback. Return
  * MM_STORAGE_* and preserve playback when capture fails. */
 int marcus_scene_range_prepare_frame(struct MMPreviewSession *, struct MMPreviewObjectRows *);
-/* Dismiss the live view after range restoration fails. */
-void marcus_scene_range_abandon(struct MMPreviewSession *, struct MMPreviewObjectRows *,
-                                 struct MarcusAnimationCache *, struct MarcusSoundSheet *);
+/* Dismiss the live scene before stopping its audio. Range rollback supplies
+ * the animation cache. Snapshot dismissal leaves it for the timing step. */
+void marcus_live_document_dismiss_scene(struct MMPreviewSession *, struct MMPreviewObjectRows *,
+                                        struct MarcusSoundSheet *, struct MarcusAnimationCache *);
+/* Reconcile the cached seek schedule with the restored snapshot's scene
+ * order and ranges. Clear animation data only on MM_SOUND_REFRAME_OK. */
+int marcus_snapshot_restore_timing(struct MMPreviewSession *, const MMMovieSceneOrder *,
+                                    const MMMovieRangeJournal *, struct MarcusAnimationCache *);
 
 typedef struct MarcusLiveDocumentInstallStatus
 {

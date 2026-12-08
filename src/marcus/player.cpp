@@ -618,14 +618,6 @@ struct LiveDocumentHost
         return status == MARCUS_LIVE_DOCUMENT_OK;
     }
 };
-bool UpdateSeekSchedule(MarcusPlayer &player)
-{
-    const int status = mm_preview_session_update_seek_schedule(&player.Session(), player.SceneOrder(),
-                                                               player.frameRanges.get());
-    if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
-    return status == MM_SOUND_REFRAME_OK;
-}
-
 bool ApplyDefinitions(MarcusPlayer &player, MM::Error &error)
 {
     const auto &edits = *player.edits;
@@ -1079,7 +1071,7 @@ struct RangeEditHost
                 MarcusObjects::CheckCapture(marcus_scene_range_prepare_frame(&session, &h.objects));
                 break;
             case MM_MOVIE_RANGE_ABANDON:
-                marcus_scene_range_abandon(&session, &movie.objects, &movie.animations, &movie.soundSheet);
+                marcus_live_document_dismiss_scene(&session, &movie.objects, &movie.soundSheet, &movie.animations);
                 break;
             }
             return 1;
@@ -1488,18 +1480,15 @@ struct SnapshotHost
             case MM_MOVIE_SNAPSHOT_DEFINITIONS: return ApplyDefinitions(movie, error);
             case MM_MOVIE_SNAPSHOT_RANGES: UpdateSceneRanges(movie); break;
             case MM_MOVIE_SNAPSHOT_TIMING:
-                if (!UpdateSeekSchedule(movie))
-                    return 0;
-                movie.animations.clear();
-                break;
+            {
+                const int status = marcus_snapshot_restore_timing(&movie.Session(), movie.SceneOrder(),
+                                                                   movie.frameRanges.get(), &movie.animations);
+                if (status == MM_SOUND_REFRAME_MEMORY) throw std::bad_alloc();
+                return status == MM_SOUND_REFRAME_OK;
+            }
             case MM_MOVIE_SNAPSHOT_ABANDON:
             case MM_MOVIE_SNAPSHOT_CLEAR_SCENE:
-                movie.Session().playback.selected = -1;
-                movie.playback.InvalidateMovieFrame();
-                movie.objects.clear();
-                movie.soundSheet.Clear();
-                mm_preview_frame_clear_asset(&movie.Session(), 0);
-                mm_preview_session_stop_playback(&movie.Session());
+                marcus_live_document_dismiss_scene(&movie.Session(), &movie.objects, &movie.soundSheet, nullptr);
                 break;
             case MM_MOVIE_SNAPSHOT_SELECT:
             case MM_MOVIE_SNAPSHOT_SELECT_RESET_FRAMING:
