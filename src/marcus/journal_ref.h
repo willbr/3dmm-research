@@ -64,5 +64,8 @@ using MarcusCameraJournalRef = MarcusJournalRef<MarcusCameraJournalOwner, MMMovi
 using MarcusSceneJournalRef = MarcusJournalRef<MarcusSceneJournalOwner, MarcusSceneJournal,
     marcus_scene_owner_create, marcus_scene_owner_retain, marcus_scene_owner_release,
     marcus_scene_owner_read, marcus_scene_owner_draft>;
+using MarcusMembershipJournalRef = MarcusJournalRef<MarcusMembershipJournalOwner, MMMovieActorMembershipJournal,
+    marcus_membership_owner_create, marcus_membership_owner_retain, marcus_membership_owner_release,
+    marcus_membership_owner_read, marcus_membership_owner_draft>;
 
 #endif

@@ -40266,3 +40266,34 @@ on frame 4 of the first scene. A fresh replay of the same export with
 the preceding Marcus executable reproduced all 61 current Marcus images
 and camera slots, including that difference. Both suites used the
 standard 4 GiB free-space floor.
+
+## C89 Marcus actor membership and file lease ownership (8 December 2026)
+
+Actor insertion and paste now stage C89 membership journals. Cloning
+retains each actor's source file through the journal's file services.
+Undo, its recovery checkpoint and the timing worker retain membership
+versions directly. Preview mount snapshots pin the same reference-counted
+C89 leases. The host supplies the native movie-file payload and its
+cleanup callback.
+
+The headless fixture checked that insert and paste records in a cloned
+journal keep their file after the initial journal and caller reference
+are released. A preview pin keeps the file after the clone is released,
+and the final pin release destroys the payload once. The existing preview
+mount fixture checked release on a worker. All 12 focused x64 tests
+passed. The x86 player, sound, playback, strict C89 and engine undo
+checks also passed. The changed C files compiled under strict C89 for
+Windows x86, Windows x64 and Linux x64. Marcus rebuilt and relaunched.
+
+Clipboard, camera-cut, scene-order and eight sound-edit `.3mm` saves
+matched the preceding build byte for byte. Three generated VMM files
+reproduced six scene ranges and 12 authored images. Six existing VMM
+samples reproduced their scene ranges and first-frame images.
+
+The 48-run playback suite (`20261208T120231Z-cb1ab8e3`) reproduced 251
+seek images per player, eight Marcus frame and presentation sequences,
+two Marcus PCM captures and all 144 previous retail verdicts. The nine
+focused saved-movie runs (`20261208T120549Z-38ea5349`) matched the
+previous scene ranges, camera slots and images. Both ports still differ
+from retail on frame 4 of the first scene in the scene-order export.
+Local evidence is in `tmp/c89-marcus-membership-owner`.

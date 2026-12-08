@@ -11,6 +11,8 @@ typedef struct MarcusRangeJournalOwner MarcusRangeJournalOwner;
 typedef struct MarcusPoseJournalOwner MarcusPoseJournalOwner;
 typedef struct MarcusCameraJournalOwner MarcusCameraJournalOwner;
 typedef struct MarcusSceneJournalOwner MarcusSceneJournalOwner;
+typedef struct MarcusMembershipJournalOwner MarcusMembershipJournalOwner;
+typedef struct MarcusFileLease MarcusFileLease;
 
 typedef struct MarcusSceneJournal
 {
@@ -47,6 +49,21 @@ void marcus_scene_owner_retain(MarcusSceneJournalOwner *);
 void marcus_scene_owner_release(MarcusSceneJournalOwner *);
 const MarcusSceneJournal *marcus_scene_owner_read(const MarcusSceneJournalOwner *);
 MarcusSceneJournal *marcus_scene_owner_draft(MarcusSceneJournalOwner *);
+
+/* Take the native file payload, even on allocation failure. Release may run
+ * on a worker. The payload stays valid while the caller holds a reference. */
+MarcusFileLease *marcus_file_lease_create(void *payload, void (*release)(void *));
+const void *marcus_file_lease_payload(const void *lease);
+void *marcus_file_lease_pin(const void *lease);
+void marcus_file_lease_release(void *lease);
+const MMMovieEditFileServices *marcus_file_lease_services(void);
+
+/* A clone keeps the source journal's file services and retains each file. */
+MarcusMembershipJournalOwner *marcus_membership_owner_create(const MMMovieActorMembershipJournal *);
+void marcus_membership_owner_retain(MarcusMembershipJournalOwner *);
+void marcus_membership_owner_release(MarcusMembershipJournalOwner *);
+const MMMovieActorMembershipJournal *marcus_membership_owner_read(const MarcusMembershipJournalOwner *);
+MMMovieActorMembershipJournal *marcus_membership_owner_draft(MarcusMembershipJournalOwner *);
 
 #ifdef __cplusplus
 }

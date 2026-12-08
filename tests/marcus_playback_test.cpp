@@ -242,13 +242,14 @@ void WorkerRequestModes()
     auto ranges = MarcusRangeJournalRef::Copy();
     auto poses = MarcusPoseJournalRef::Copy();
     auto scenes = MarcusSceneJournalRef::Copy();
+    auto members = MarcusMembershipJournalRef::Copy();
     MarcusLiveEdits edits;
     MarcusTimingMount mounts[]{{2, "retail.3cn"}, {42, u8"mounted-\u6f22.3cn"}};
     MarcusPreviewMountSnapshot mountSnapshot{};
     mountSnapshot.mounts = mounts;
     mountSnapshot.count = 2;
     MarcusTimingRequest timing{};
-    auto scene = edits.WorkerScene(base, *scenes, ranges.get(), poses.get());
+    auto scene = edits.WorkerScene(base, *scenes, members.get(), ranges.get(), poses.get());
     marcus_timing_request_init(&timing, &scene, &mountSnapshot);
     CHECK(timing.order == &base);
 
@@ -267,7 +268,7 @@ void WorkerRequestModes()
     CHECK(mm_movie_scene_archive_journal_set(presentation.get(), &archive));
     edits.sounds = presentation;
     edits.captions = presentation;
-    scene = edits.WorkerScene(base, *scenes, ranges.get(), poses.get(), cameras.get());
+    scene = edits.WorkerScene(base, *scenes, members.get(), ranges.get(), poses.get(), cameras.get());
     marcus_timing_request_init(&timing, &scene, &mountSnapshot);
     CHECK(timing.order == &scenes.get()->order);
 
@@ -496,8 +497,9 @@ void FailedTiming()
     CHECK(mm_movie_scene_order_init(&order, nullptr) && mm_movie_scene_order_append(&order, &scene));
     auto ranges = MarcusRangeJournalRef::Copy();
     auto scenes = MarcusSceneJournalRef::Copy();
+    auto members = MarcusMembershipJournalRef::Copy();
     MarcusTimingJob job({}, {}, "missing-timing-resources.chk", preview.NativeSession(), sources, order,
-                        std::make_shared<MarcusLiveEdits>(), scenes.OwnerHandle(), ranges.OwnerHandle(), 0, 0);
+                        std::make_shared<MarcusLiveEdits>(), scenes.OwnerHandle(), members.OwnerHandle(), ranges.OwnerHandle(), 0, 0);
     mm_movie_scene_order_dispose(&order);
     TimingFailure(job);
 }
@@ -521,14 +523,16 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     auto input = std::make_shared<MarcusMovieFile>(path);
     auto ranges = MarcusRangeJournalRef::Copy();
     auto scenes = MarcusSceneJournalRef::Copy();
+    auto members = MarcusMembershipJournalRef::Copy();
     const MMMovieSceneRange edit{scene.number, scene.first_frame, scene.last_frame + 1};
     CHECK(mm_movie_range_journal_set(ranges.Edit(), &edit));
     MarcusTimingJob job(input, std::make_shared<MarcusContent>(input, content), resources, preview.NativeSession(), sources, order,
-                        std::make_shared<MarcusLiveEdits>(), scenes.OwnerHandle(), ranges.OwnerHandle(), 0, 0);
-    CHECK(!ranges.Edit() && !scenes.Edit());
+                        std::make_shared<MarcusLiveEdits>(), scenes.OwnerHandle(), members.OwnerHandle(), ranges.OwnerHandle(), 0, 0);
+    CHECK(!ranges.Edit() && !scenes.Edit() && !members.Edit());
     mm_movie_scene_order_dispose(&order);
     ranges.reset();
     scenes.reset();
+    members.reset();
     MMMovieSoundSchedule *result = nullptr;
     std::string error;
     const auto deadline = SDL_GetTicks() + 15000;
@@ -650,7 +654,7 @@ void SoundSheetPreparation()
     order.count = 3;
     const MMMovieSceneArchiveJournal sounds{}, captions{};
     const MMMovieActorTrackJournal tracks{};
-    MarcusEditedActors members;
+    auto members = MarcusMembershipJournalRef::Copy();
     struct Probe
     {
         MMMovieSoundSchedule *staged;
@@ -673,15 +677,15 @@ void SoundSheetPreparation()
         return 1;
     };
     const MarcusSoundSheetRead read{{&unopened.NativeSession(), &order, nullptr, staged.get()}, 2,
-        &sounds, &captions, &tracks, &members, 1, nullptr};
+        &sounds, &captions, &tracks, members.get(), 1, nullptr};
     MarcusSoundSheet sheet{};
     MMMovieActorMembership actor{};
     actor.membership = MM_ACTOR_MEMBERSHIP_ADDED;
     actor.kind = MM_MOVIE_ACTOR_SOURCE;
-    CHECK(mm_movie_membership_journal_set(&members, &actor));
+    CHECK(mm_movie_membership_journal_set(members.Edit(), &actor));
     CHECK(marcus_sound_sheet_prepare(&sheet, &read, 2, extend, &probe) == MARCUS_SOUND_SHEET_OK && !probe.calls);
     actor.kind = MM_MOVIE_ACTOR_PASTED;
-    CHECK(mm_movie_membership_journal_set(&members, &actor));
+    CHECK(mm_movie_membership_journal_set(members.Edit(), &actor));
     CHECK(marcus_sound_sheet_prepare(&sheet, &read, 2, extend, &probe) == MARCUS_SOUND_SHEET_OK);
     CHECK(probe.calls == 1 && probe.requested == 3 && mm_movie_sound_schedule_size(staged.get()) == 3);
     CHECK(marcus_sound_schedule_prepare(&read.schedule, 2, extend, &probe) && probe.calls == 1);

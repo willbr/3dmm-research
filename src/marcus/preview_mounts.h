@@ -43,10 +43,7 @@ class MarcusPreviewMounts
 
     void Capture(const MMPreviewSession &session, const MMMovieSourceIds &ids)
     {
-        using FileLease = std::shared_ptr<MarcusMovieFile>;
-        if (!marcus_preview_mounts_capture(&snapshot, &session, &ids,
-            [](const void *file) noexcept -> void * { return new (std::nothrow) FileLease(MarcusEditFile::File(file)); },
-            [](void *lease) noexcept { delete static_cast<FileLease *>(lease); }))
+        if (!marcus_preview_mounts_capture(&snapshot, &session, &ids, marcus_file_lease_pin, marcus_file_lease_release))
             throw std::bad_alloc();
     }
     const MarcusPreviewMountSnapshot &View() const { return snapshot; }

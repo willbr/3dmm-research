@@ -22,18 +22,20 @@ struct MarcusTimingJob::Impl
 
     Impl(std::shared_ptr<const MarcusMovieFile> file, std::shared_ptr<const MarcusContent> content, std::string resources,
          const MMPreviewSession &session, const MMMovieSourceIds &ids, const MMMovieSceneOrder &baseOrder,
-         std::shared_ptr<const MarcusLiveEdits> edits, MarcusSceneJournalOwner *scenes, MarcusRangeJournalOwner *ranges,
+         std::shared_ptr<const MarcusLiveEdits> edits, MarcusSceneJournalOwner *scenes, MarcusMembershipJournalOwner *members,
+         MarcusRangeJournalOwner *ranges,
          int rate, int modifier)
         : movie(std::move(file)), content(std::move(content)), edits(std::move(edits)),
           resources(std::move(resources)), input(movie ? this->content->movie.u8string() : std::string{}),
           fonts(movie ? movie->fontDirectory.u8string() : std::string{})
     {
         mounts.Capture(session, ids);
-        const auto scene = this->edits->WorkerScene(baseOrder, *marcus_scene_owner_read(scenes), nullptr);
+        const auto scene = this->edits->WorkerScene(baseOrder, *marcus_scene_owner_read(scenes),
+                                                   marcus_membership_owner_read(members), nullptr);
         const MarcusTimingInput job{input.c_str(), this->resources.c_str(), fonts.c_str(), rate, modifier};
         const MarcusTimingFiles files{this, Reserve, Discard};
         const char *failure;
-        worker.reset(marcus_timing_worker_start(&job, &scene, scenes, ranges, &mounts.View(), &files, &failure));
+        worker.reset(marcus_timing_worker_start(&job, &scene, scenes, members, ranges, &mounts.View(), &files, &failure));
         if (!worker)
         {
             if (failure) throw std::runtime_error(failure);
@@ -84,9 +86,10 @@ struct MarcusTimingJob::Impl
 MarcusTimingJob::MarcusTimingJob(std::shared_ptr<const MarcusMovieFile> movie, std::shared_ptr<const MarcusContent> content,
                                  std::string resources, const MMPreviewSession &session, const MMMovieSourceIds &ids,
                                  const MMMovieSceneOrder &baseOrder, std::shared_ptr<const MarcusLiveEdits> edits,
-                                 MarcusSceneJournalOwner *scenes, MarcusRangeJournalOwner *ranges, int rate, int modifier)
+                                 MarcusSceneJournalOwner *scenes, MarcusMembershipJournalOwner *members,
+                                 MarcusRangeJournalOwner *ranges, int rate, int modifier)
     : impl(std::make_unique<Impl>(std::move(movie), std::move(content), std::move(resources), session, ids, baseOrder,
-                                  std::move(edits), scenes, ranges, rate, modifier))
+                                  std::move(edits), scenes, members, ranges, rate, modifier))
 {
 }
 

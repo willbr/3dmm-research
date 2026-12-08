@@ -4458,8 +4458,13 @@ both parts as one version, and the timing worker retains the same pair
 while its request is active. Preview and Save Copy read the paired
 definition and order.
 
-Next, move the actor membership journal into C89 ownership, including the
-movie file references retained by inserted and pasted actors.
+Marcus now owns actor membership journals and their source file leases
+in C89. Insert and paste stage a journal copy that retains each actor's
+file. Undo and the timing worker retain their membership versions
+directly. Isolated preview mounts pin the C89 file leases.
+
+Next, move the actor track journal into C89 ownership. Keep staged
+animation, costume and audio track files alive through undo and previews.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

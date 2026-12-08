@@ -483,6 +483,60 @@ failed:
     return ok;
 }
 
+static void release_membership_file(void *payload)
+{
+    int *released = payload;
+    ++*released;
+}
+
+static int check_membership_owner(MarcusPlayer *player)
+{
+    int released = 0, ok = 0;
+    MarcusFileLease *file = marcus_file_lease_create(&released, release_membership_file);
+    void *preview = NULL;
+    MarcusMembershipJournalOwner *live = marcus_membership_owner_create(NULL), *copy = NULL;
+    MMPreviewLiveProp actor = {0};
+    MMMovieActorMembershipJournal *draft;
+    const MMMovieActorMembershipJournal *view;
+    const MMMovieActorMembership *inserted, *pasted;
+
+    CHECK(file && live);
+    actor.scene = 40;
+    actor.number = 73;
+    draft = marcus_membership_owner_draft(live);
+    CHECK(draft && mm_movie_membership_journal_add_source(draft, &actor, "Inserted", file));
+    actor.number = 74;
+    CHECK(mm_movie_membership_journal_add_paste(draft, &actor, "Pasted", 0, file));
+    preview = marcus_file_lease_pin(file);
+    marcus_file_lease_release(file);
+    file = NULL;
+
+    copy = marcus_membership_owner_create(marcus_membership_owner_read(live));
+    CHECK(copy && !released);
+    marcus_membership_owner_release(live);
+    live = NULL;
+    view = marcus_membership_owner_read(copy);
+    inserted = mm_movie_membership_journal_find(view, 40, 73);
+    pasted = mm_movie_membership_journal_find(view, 40, 74);
+    CHECK(!released && view->additions == 2 && inserted && pasted &&
+          inserted->kind == MM_MOVIE_ACTOR_SOURCE && pasted->kind == MM_MOVIE_ACTOR_PASTED);
+    CHECK(marcus_file_lease_payload(inserted->draft.source.file) == &released &&
+          marcus_file_lease_payload(pasted->draft.source.file) == &released);
+    marcus_membership_owner_release(copy);
+    copy = NULL;
+    CHECK(!released && marcus_file_lease_payload(preview) == &released);
+    marcus_file_lease_release(preview);
+    preview = NULL;
+    CHECK(released == 1);
+    ok = 1;
+failed:
+    marcus_membership_owner_release(live);
+    marcus_membership_owner_release(copy);
+    marcus_file_lease_release(preview);
+    marcus_file_lease_release(file);
+    return ok;
+}
+
 static int check_scene_range_draft(MarcusPlayer *player)
 {
     static const MarcusScene live_rows[] = {{"First", 7, 1, 3, 0}, {"Second", 40, 4, 10, 0}};
@@ -2062,6 +2116,7 @@ int main(int argc, char **argv)
     CHECK(check_live_document(player));
     CHECK(check_journal_owners(player));
     CHECK(check_scene_journal_owner(player));
+    CHECK(check_membership_owner(player));
     CHECK(check_scene_range_draft(player));
     CHECK(check_scene_range_playback(player));
     CHECK(check_snapshot_view(player));

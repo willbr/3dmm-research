@@ -26,6 +26,19 @@ struct MarcusSceneJournalOwner
     MarcusSceneJournal journal;
 };
 
+struct MarcusFileLease
+{
+    SDL_AtomicInt references;
+    void *payload;
+    void (*release)(void *);
+};
+
+struct MarcusMembershipJournalOwner
+{
+    SDL_AtomicInt references;
+    MMMovieActorMembershipJournal journal;
+};
+
 MarcusRangeJournalOwner *marcus_range_owner_create(const MMMovieRangeJournal *source)
 {
     MarcusRangeJournalOwner *owner = calloc(1, sizeof(*owner));
@@ -217,6 +230,101 @@ const MarcusSceneJournal *marcus_scene_owner_read(const MarcusSceneJournalOwner 
 }
 
 MarcusSceneJournal *marcus_scene_owner_draft(MarcusSceneJournalOwner *owner)
+{
+    return owner && SDL_GetAtomicInt(&owner->references) == 1 ? &owner->journal : NULL;
+}
+
+MarcusFileLease *marcus_file_lease_create(void *payload, void (*release)(void *))
+{
+    MarcusFileLease *lease = calloc(1, sizeof(*lease));
+    if (!lease)
+    {
+        release(payload);
+        return NULL;
+    }
+    SDL_SetAtomicInt(&lease->references, 1);
+    lease->payload = payload;
+    lease->release = release;
+    return lease;
+}
+
+const void *marcus_file_lease_payload(const void *value)
+{
+    const MarcusFileLease *lease = value;
+    return lease ? lease->payload : NULL;
+}
+
+static void retain_file_lease(void *value)
+{
+    MarcusFileLease *lease = value;
+    if (lease)
+        SDL_AtomicIncRef(&lease->references);
+}
+
+void *marcus_file_lease_pin(const void *value)
+{
+    void *lease = (void *)value;
+    retain_file_lease(lease);
+    return lease;
+}
+
+void marcus_file_lease_release(void *value)
+{
+    MarcusFileLease *lease = value;
+    if (lease && SDL_AtomicDecRef(&lease->references))
+    {
+        lease->release(lease->payload);
+        free(lease);
+    }
+}
+
+const MMMovieEditFileServices *marcus_file_lease_services(void)
+{
+    static const MMMovieEditFileServices services = {retain_file_lease, marcus_file_lease_release};
+    return &services;
+}
+
+MarcusMembershipJournalOwner *marcus_membership_owner_create(const MMMovieActorMembershipJournal *source)
+{
+    const MMMovieEditFileServices *files = source ? source->files : marcus_file_lease_services();
+    MarcusMembershipJournalOwner *owner = calloc(1, sizeof(*owner));
+    if (!owner)
+        return NULL;
+    SDL_SetAtomicInt(&owner->references, 1);
+    if (!mm_movie_membership_journal_init(&owner->journal, NULL, files))
+    {
+        free(owner);
+        return NULL;
+    }
+    if (source && !mm_movie_membership_journal_copy(&owner->journal, source))
+    {
+        marcus_membership_owner_release(owner);
+        return NULL;
+    }
+    return owner;
+}
+
+void marcus_membership_owner_retain(MarcusMembershipJournalOwner *owner)
+{
+    if (owner)
+        SDL_AtomicIncRef(&owner->references);
+}
+
+void marcus_membership_owner_release(MarcusMembershipJournalOwner *owner)
+{
+    if (owner && SDL_AtomicDecRef(&owner->references))
+    {
+        mm_movie_membership_journal_dispose(&owner->journal);
+        free(owner);
+    }
+}
+
+const MMMovieActorMembershipJournal *marcus_membership_owner_read(const MarcusMembershipJournalOwner *owner)
+{
+    return owner ? &owner->journal : NULL;
+}
+
+MMMovieActorMembershipJournal *marcus_membership_owner_draft(MarcusMembershipJournalOwner *owner)
 {
     return owner && SDL_GetAtomicInt(&owner->references) == 1 ? &owner->journal : NULL;
 }

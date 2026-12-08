@@ -3,7 +3,6 @@
 #include "journal_ref.h"
 #include "live_document.h"
 #include "mm/movie_scene_journal.h"
-#include "mm/reference.h"
 #include "storyboard.h"
 #include "timing_request.h"
 #include <map>
@@ -14,32 +13,25 @@
 #include <vector>
 struct MarcusEditFile
 {
-    static void Release(MarcusEditFile *lease)
-    {
-        mm_reference_release(&lease->references, lease, [](void *p) { delete static_cast<MarcusEditFile *>(p); });
-    }
+    using Payload = std::shared_ptr<MarcusMovieFile>;
+    using Lease = std::unique_ptr<MarcusFileLease, decltype(&marcus_file_lease_release)>;
+
     static const MMMovieEditFileServices *Services()
     {
-        static const MMMovieEditFileServices services{
-            [](void *p) { mm_reference_add(&static_cast<MarcusEditFile *>(p)->references); },
-            [](void *p) { Release(static_cast<MarcusEditFile *>(p)); }};
-        return &services;
+        return marcus_file_lease_services();
     }
-    static auto Hold(const std::shared_ptr<MarcusMovieFile> &file)
+    static Lease Hold(const Payload &file)
     {
-        return std::unique_ptr<MarcusEditFile, decltype(&Release)>(file ? new MarcusEditFile(file) : nullptr, Release);
+        if (!file)
+            return {nullptr, marcus_file_lease_release};
+        auto *lease = marcus_file_lease_create(new Payload(file), [](void *p) noexcept { delete static_cast<Payload *>(p); });
+        if (!lease)
+            throw std::bad_alloc();
+        return {lease, marcus_file_lease_release};
     }
-    static const std::shared_ptr<MarcusMovieFile> &File(const void *p)
+    static const Payload &File(const void *p)
     {
-        return static_cast<const MarcusEditFile *>(p)->file;
-    }
-
-  private:
-    MMReference references;
-    std::shared_ptr<MarcusMovieFile> file;
-    explicit MarcusEditFile(const std::shared_ptr<MarcusMovieFile> &owner) : file(owner)
-    {
-        mm_reference_init(&references);
+        return *static_cast<const Payload *>(marcus_file_lease_payload(p));
     }
 };
 struct MarcusEditedTracks : MMMovieActorTrackJournal
@@ -53,18 +45,6 @@ struct MarcusEditedTracks : MMMovieActorTrackJournal
     ~MarcusEditedTracks() { mm_movie_track_journal_dispose(this); }
     const MMMovieActorTrackEdit *begin() const { return mm_movie_track_journal_data(this); }
     const MMMovieActorTrackEdit *end() const { return count ? begin() + count : begin(); }
-};
-struct MarcusEditedActors : MMMovieActorMembershipJournal
-{
-    MarcusEditedActors() { mm_movie_membership_journal_init(this, nullptr, MarcusEditFile::Services()); }
-    MarcusEditedActors(const MarcusEditedActors &other) : MarcusEditedActors()
-    {
-        if (!mm_movie_membership_journal_copy(this, &other)) throw std::bad_alloc();
-    }
-    MarcusEditedActors &operator=(const MarcusEditedActors &) = delete;
-    ~MarcusEditedActors() { mm_movie_membership_journal_dispose(this); }
-    const MMMovieActorMembership *begin() const { return mm_movie_membership_journal_data(this); }
-    const MMMovieActorMembership *end() const { return count ? begin() + count : begin(); }
 };
 struct MarcusEditedTexts : MMMovieTextJournal
 {
@@ -108,9 +88,7 @@ struct MarcusStoryboards : MarcusBoardStore
 };
 struct MarcusLiveEdits
 {
-    using Actors = MarcusEditedActors;
     using Texts = MarcusEditedTexts;
-    std::shared_ptr<const Actors> members = std::make_shared<Actors>();
     std::shared_ptr<const Texts> texts = std::make_shared<Texts>();
     std::shared_ptr<const MarcusEditedTracks> tracks = std::make_shared<MarcusEditedTracks>();
     std::shared_ptr<const MarcusEditedSceneArchives> sounds = std::make_shared<MarcusEditedSceneArchives>();
@@ -118,11 +96,12 @@ struct MarcusLiveEdits
     std::shared_ptr<const MarcusStoryboards> storyboards = std::make_shared<MarcusStoryboards>();
 
     MarcusWorkerScene WorkerScene(const MMMovieSceneOrder &base, const MarcusSceneJournal &scenes,
+                                  const MMMovieActorMembershipJournal *members,
                                   const MMMovieRangeJournal *ranges,
                                   const MMMoviePoseJournal *poses = nullptr,
                                   const MMMovieCameraJournal *cameras = nullptr) const
     {
-        return {&base, &scenes.order, ranges, &scenes.definitions, members.get(), tracks.get(), sounds.get(), captions.get(),
+        return {&base, &scenes.order, ranges, &scenes.definitions, members, tracks.get(), sounds.get(), captions.get(),
                 {cameras, poses, texts.get(), storyboards.get()}};
     }
 };

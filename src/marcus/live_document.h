@@ -240,6 +240,7 @@ typedef struct MarcusSnapshotSource
     MarcusPoseJournalOwner *poses;
     MarcusCameraJournalOwner *cameras;
     MarcusSceneJournalOwner *scenes;
+    MarcusMembershipJournalOwner *members;
 } MarcusSnapshotSource;
 
 typedef struct MarcusSnapshotRecord
@@ -254,7 +255,6 @@ typedef struct MarcusSnapshotSceneEdit
 {
     MMI32 scene, frame;
     int keep_framing, seek_frame;
-    MarcusSceneJournalOwner *scenes;
 } MarcusSnapshotSceneEdit;
 
 typedef struct MarcusSnapshotLive
