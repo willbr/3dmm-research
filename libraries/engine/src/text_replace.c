@@ -171,10 +171,15 @@ int mm_text_edit_keys(const MMTextKeyEvent *first, unsigned unit, int crlf, int 
     return 1;
 }
 
+static int translate_location(MMTextReplaceRequest *q, const MMTextReplaceBaseServices *s)
+{
+    s->files->retain(s->files->context, q->location.file);
+    return s->translate(s->context, &q->location, q->system);
+}
 static void drop(MMTextLocation *p, const MMTextReplaceBaseServices *s)
 {
     if (p->file)
-        s->objects.release(s->objects.context, MM_TEXT_OWNER_FILE, p->file);
+        s->files->release(s->files->context, p->file);
     p->file = 0;
 }
 int mm_text_replace_base(unsigned unit, const MMTextReplaceRequest *input, const MMTextReplaceBaseServices *s)
@@ -185,13 +190,12 @@ int mm_text_replace_base(unsigned unit, const MMTextReplaceRequest *input, const
     int r;
     if (q.kind == MM_TEXT_REPLACE_LOCATION)
     {
-        s->objects.retain(s->objects.context, MM_TEXT_OWNER_FILE, q.location.file);
-        r = s->translate(s->context, &q.location, q.system);
+        r = translate_location(&q, s);
         if (r <= 0)
             goto done;
         q.inserted = q.location.bytes / (MMI32)unit;
     }
-    destination = s->pieces(s->objects.get(s->objects.context, MM_TEXT_OWNER_STREAM));
+    destination = s->destination(s->context);
     if (q.kind == MM_TEXT_REPLACE_LOCATION)
     {
         piece.file = q.location.file;
@@ -227,8 +231,7 @@ int mm_text_replace_rich(unsigned unit, int system, const MMTextReplaceRequest *
     int r, t;
     if (q.kind == MM_TEXT_REPLACE_LOCATION)
     {
-        s->base.objects.retain(s->base.objects.context, MM_TEXT_OWNER_FILE, q.location.file);
-        r = s->base.translate(s->base.context, &q.location, q.system);
+        r = translate_location(&q, &s->base);
         if (r <= 0)
             goto done;
         q.inserted = q.location.bytes / (MMI32)unit;
@@ -388,8 +391,7 @@ int mm_text_replace_formatted_location(unsigned unit, int system, const MMTextRe
 {
     MMTextReplaceRequest q = *input;
     int r;
-    s->base.objects.retain(s->base.objects.context, MM_TEXT_OWNER_FILE, q.location.file);
-    r = s->base.translate(s->base.context, &q.location, q.system);
+    r = translate_location(&q, &s->base);
     if (r > 0)
     {
         q.copy = q.copy && q.location.file == input->location.file;

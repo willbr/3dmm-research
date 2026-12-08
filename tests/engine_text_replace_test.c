@@ -9,6 +9,7 @@ typedef struct Replacement
 {
     Host host;
     MMTextReplaceRichServices s;
+    MMBlockFileServices location_files;
     Token file, translated, temporary;
     MMPieceTable stream, source;
     MMI32 characters, translated_bytes;
@@ -20,25 +21,23 @@ typedef struct Replacement
 } Replacement;
 static const char initial[] = "0123456789ABCDEFGH";
 static const char source[] = "STUVWXYZ";
-static void *r_owner(void *v, int slot)
+static MMPieceTable *r_destination(void *v)
 {
-    Replacement *h = (Replacement *)v;
-    CHECK(slot == MM_TEXT_OWNER_STREAM);
-    return &h->stream;
+    return &((Replacement *)v)->stream;
 }
-static void r_retain(void *v, int kind, void *p)
+static void r_retain(void *v, void *p)
 {
     Replacement *h = (Replacement *)v;
     Token *t = (Token *)p;
-    CHECK(kind == MM_TEXT_OWNER_FILE && t->refs > 0);
+    CHECK(t->refs > 0);
     ++t->refs;
     event(&h->host, '+');
 }
-static void r_drop(void *v, int kind, void *p)
+static void r_drop(void *v, void *p)
 {
     Replacement *h = (Replacement *)v;
     Token *t = (Token *)p;
-    CHECK(kind == MM_TEXT_OWNER_FILE && t->refs > 0);
+    CHECK(t->refs > 0);
     --t->refs;
     event(&h->host, t == &h->file ? 'f' : 't');
 }
@@ -50,7 +49,7 @@ static int r_translate(void *v, MMTextLocation *p, int system)
     r = effect(&h->host, 'T');
     if (h->change_owner && p->file == &h->file)
     {
-        r_drop(h, MM_TEXT_OWNER_FILE, p->file);
+        r_drop(h, p->file);
         p->file = &h->translated;
         ++h->translated.refs;
         p->offset = 0;
@@ -69,14 +68,6 @@ static int r_read(void *v, const MMFilePiece *p, void *out)
     CHECK((p->file == &h->file && p->offset == 7) || (p->file == &h->translated && !p->offset));
     memset(out, p->file == &h->file ? 'F' : 'T', p->length);
     return effect(&h->host, 'l') > 0;
-}
-static void r_retain_piece(void *v, void *p)
-{
-    r_retain(v, MM_TEXT_OWNER_FILE, p);
-}
-static void r_drop_piece(void *v, void *p)
-{
-    r_drop(v, MM_TEXT_OWNER_FILE, p);
 }
 static void *r_temp(void *v)
 {
@@ -215,8 +206,8 @@ static void r_init(Replacement *h, unsigned unit)
     h->translated_bytes = -1;
     memset(&files, 0, sizeof(files));
     files.context = h;
-    files.retain = r_retain_piece;
-    files.release = r_drop_piece;
+    files.retain = r_retain;
+    files.release = r_drop;
     files.create_temp = r_temp;
     files.read = r_read;
     files.copy = r_copy;
@@ -225,13 +216,14 @@ static void r_init(Replacement *h, unsigned unit)
     CHECK(mm_piece_table_replace(&h->stream, 0, 0, initial, 9 * unit) == MM_DATA_OK);
     CHECK(mm_piece_table_replace(&h->source, 0, 0, source, sizeof(source) - 1) == MM_DATA_OK);
     h->s.context = h;
+    h->location_files.context = h;
+    h->location_files.retain = r_retain;
+    h->location_files.release = r_drop;
     b = &h->s.base;
     b->context = h;
-    b->objects.context = h;
-    b->objects.get = r_owner;
-    b->objects.retain = r_retain;
-    b->objects.release = r_drop;
+    b->destination = r_destination;
     b->translate = r_translate;
+    b->files = &h->location_files;
     b->pieces = r_pieces;
     b->invalidate = r_invalidate;
     b->validate = r_validate;

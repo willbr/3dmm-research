@@ -564,19 +564,13 @@ bool TextDocumentBase::FReplaceRgch(void *prgch, long ccpIns, long cp, long ccpD
 ***************************************************************************/
 bool TextDocumentBase::FReplaceFlo(PFileLocation pflo, bool fCopy, long cp, long ccpDel, short osk, ulong grfdoc)
 {
-    AssertThis(fobjAssertFull);
     AssertPo(pflo, 0);
-    AssertIn(cp, 0, CpMac());
-    AssertIn(ccpDel, 0, CpMac() - cp);
     ReplaceHost host(this);
-    auto services = host.Services();
     auto request = host.Request(MM_TEXT_REPLACE_LOCATION, nullptr, 0, cp, ccpDel, grfdoc);
-    request.location = RichTextStoreHost::Location(*pflo);
+    request.location = host.Location(*pflo);
     request.copy = fCopy;
     request.system = osk;
-    int result = mm_text_replace_base(sizeof(achar), &request, &services);
-    host.Rethrow();
-    return result > 0;
+    return host.ApplyLocation(request);
 }
 
 /***************************************************************************
@@ -1587,7 +1581,7 @@ bool RichTextDocument::_FReplaceCore(void *prgch, PFileLocation pflo, bool fCopy
                                        : MM_TEXT_REPLACE_BYTES,
                                 prgch, ccpIns, cp, ccpDel, grfdoc);
     if (pflo)
-        request.location = RichTextStoreHost::Location(*pflo);
+        request.location = host.base.Location(*pflo);
     request.copy = fCopy;
     request.stream = pbsf;
     request.source = cpSrc;
@@ -1608,7 +1602,7 @@ bool RichTextDocument::FReplaceFlo(PFileLocation pflo, bool fCopy, long cp, long
     ReplaceHost host(this);
     auto services = host.Services();
     auto request = host.Request(MM_TEXT_REPLACE_LOCATION, nullptr, 0, cp, ccpDel, grfdoc);
-    request.location = RichTextStoreHost::Location(*pflo);
+    request.location = host.base.Location(*pflo);
     request.copy = fCopy;
     request.system = osk;
     int result = mm_text_replace_rich(sizeof(achar), koskCur, &request, &services);
@@ -1634,7 +1628,7 @@ bool RichTextDocument::FReplaceFlo(PFileLocation pflo, bool fCopy, long cp, long
     host.pap = ppap;
     auto services = host.Services();
     auto request = host.Request(MM_TEXT_REPLACE_LOCATION, nullptr, 0, cp, ccpDel, grfdoc);
-    request.location = RichTextStoreHost::Location(*pflo);
+    request.location = host.base.Location(*pflo);
     request.copy = fCopy;
     request.system = osk;
     int result = mm_text_replace_formatted_location(sizeof(achar), koskCur, &request, &services);

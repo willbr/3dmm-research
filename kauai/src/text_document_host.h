@@ -13,6 +13,17 @@ struct TextDocumentBase::DocumentHost : TextFileDocumentHost
     {
         return {sizeof(achar), koskCur, RichTextStoreHost::NativeBig()};
     }
+    int Translate(MMTextLocation *p, int system)
+    {
+        return Guard([&] {
+            MMBlockFile region = {p->file, p->offset, static_cast<MMU32>(p->bytes)};
+            const int result = KauaiTranslateFileText(&region, KauaiWorkingFileServices(), static_cast<short>(system));
+            *p = {region.file, region.offset, static_cast<MMI32>(region.length)};
+            if (result == MM_DATA_WRONG_SIZE)
+                Bug("why did CchTranslateRgb fail?");
+            return result == MM_DATA_OK;
+        });
+    }
     MMTextBaseServices Base()
     {
         auto s = TextFileDocumentHost::Base();
@@ -22,14 +33,7 @@ struct TextDocumentBase::DocumentHost : TextFileDocumentHost
         };
         s.translate = [](void *v, MMTextLocation *p, int system) -> int {
             auto &h = *static_cast<DocumentHost *>(static_cast<TextFileDocumentHost *>(v));
-            return h.Guard([&] {
-                MMBlockFile region = {p->file, p->offset, static_cast<MMU32>(p->bytes)};
-                const int result = KauaiTranslateFileText(&region, KauaiWorkingFileServices(), static_cast<short>(system));
-                *p = {region.file, region.offset, static_cast<MMI32>(region.length)};
-                if (result == MM_DATA_WRONG_SIZE)
-                    Bug("why did CchTranslateRgb fail?");
-                return result == MM_DATA_OK;
-            });
+            return h.Translate(p, system);
         };
         return s;
     }

@@ -5,6 +5,13 @@
 struct AccessProbe : PropertyProbe
 {
     unsigned cacheCalls = 0, characterCalls = 0, invalidations = 0, notifications = 0;
+    unsigned locationReplacements = 0;
+    using RichTextDocument::FReplaceFlo;
+    bool FReplaceFlo(PFileLocation location, bool copy, long at, long deleted, short system, ulong flags) override
+    {
+        ++locationReplacements;
+        return RichTextDocument::FReplaceFlo(location, copy, at, deleted, system, flags);
+    }
     void _CacheRange(long first, long end) override
     {
         ++cacheCalls;
@@ -139,10 +146,40 @@ struct AccessProbe : PropertyProbe
         if (!file || !location.FWriteRgb(inserted, sizeof(inserted), 0) ||
             !FReplaceFlo(&location, true, 0, 2, koskCur, fdocNil) || !Snapshot(t))
             return false;
-        if (sizeof(achar) == 1 && (!FReplaceFlo(&location, false, 0, 2, &chp, &pap, koskCur, fdocNil) || !Snapshot(t)))
+        if (sizeof(achar) == 1 &&
+            (!FReplaceFlo(&location, false, 0, 2, &chp, &pap, koskCur, fdocNil) ||
+             locationReplacements != 2 || !Snapshot(t)))
             return false;
         ReleasePpo(&file);
         return true;
+    }
+    bool RegisteredLocationEdit()
+    {
+        constexpr long count = 2048;
+        std::vector<unsigned char> encoded(2 + 2 * count);
+        encoded[0] = 0xfe;
+        encoded[1] = 0xff;
+        for (long i = 0; i < count; ++i)
+            encoded[3 + 2 * i] = 'Q';
+        auto file = FileObject::PfilCreateTemp();
+        if (!file)
+            return false;
+        const auto bytes = static_cast<LegacyLong>(encoded.size());
+        FileLocation location = {file, 0, bytes};
+        MMFilePiece piece = {};
+        const bool replaced = location.FWrite(encoded.data()) &&
+                              FReplaceFlo(&location, false, 0, 0, koskUniMac, fdocNil) &&
+                              location.pfil == file && location.fp == 0 && location.cb == bytes &&
+                              mm_piece_table_get(_pbsf->CorePieces(), 0, &piece, nullptr) == MM_DATA_OK &&
+                              piece.file && piece.file != FileObject::CoreFileRegistration(file) && piece.offset == 0 &&
+                              piece.length == count * sizeof(achar) &&
+                              !FileObject::ExistingAdapter(static_cast<MMRegisteredFile *>(piece.file));
+        ReleasePpo(&file);
+        if (!replaced || !FUndo() || CpMac() != 20 || !FRedo() || CpMac() != 20 + count)
+            return false;
+        std::vector<achar> text(count);
+        FetchRgch(0, count, text.data());
+        return text == std::vector<achar>(count, 'Q');
     }
     bool UndoTests(LiveTextTrace &t)
     {
@@ -172,6 +209,10 @@ static bool TestTextAccess()
     ReleasePpo(&p);
     p = NewObj AccessProbe;
     if (!p || !p->InitText(20) || !p->UndoTests(t))
+        return false;
+    ReleasePpo(&p);
+    p = NewObj AccessProbe;
+    if (!p || !p->InitText(20) || !p->RegisteredLocationEdit())
         return false;
     ReleasePpo(&p);
     bool golden = true;

@@ -37,14 +37,6 @@ inline void Font(const MMMovieTitle &value, PString name)
 {
     name->SetRgch(const_cast<achar *>(static_cast<const achar *>(mm_movie_title_text(&value))), value.count);
 }
-inline MMTextLocation Location(const FileLocation &f)
-{
-    return {f.pfil, static_cast<MMU32>(f.fp), f.cb};
-}
-inline FileLocation Location(const MMTextLocation &f)
-{
-    return {static_cast<PFileObject>(f.file), static_cast<FilePosition>(f.offset), f.bytes};
-}
 inline MMRichTextState State(RichTextData &v)
 {
     MMRichTextState s;

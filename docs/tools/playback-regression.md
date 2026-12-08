@@ -41909,3 +41909,40 @@ Marcus frame and presentation sequences, two audible PCM captures, and
 eight SDL frame, presentation and sound-event sequences matched. All 144
 retail verdicts matched, including 45 differences and 40 inconclusive
 comparisons. Evidence is in `tmp/c89-resource-file-registrations`.
+
+## C89 registered files for text replacement (8 December 2026)
+
+Studio's file-backed text replacement passes a registration from the incoming
+FileLocation to the C edit driver. The file provider supplies temporary
+translated text and manages its references through insertion, notification,
+and undo. Plain-text loading uses the same translation service. Formatted
+replacement preserves dispatch through the existing virtual method.
+
+The native fixture inserts UTF-16 text from a file, drops the source, checks
+that the translated extent has no FileObject adapter, and verifies the text
+after undo and redo. It also checks virtual dispatch for formatted replacement.
+The C fixture exercises failed and successful replacements, including when
+translation changes the backing file and whether the piece table copies it.
+
+The native x64 and classic x86 round trips matched their previous movie bytes
+and 18 fingerprints each. The 102,964-byte text access snapshot matched the
+pre-change x64 snapshot on both builds. The 76 focused x64 tests, 70 focused
+SDL x86 tests, 36 standalone x86 tests, and six classic x86 text tests passed.
+The changed C source and fixture compiled in strict C89 mode on Windows x86
+and x64 and Linux x64. Studio rebuilt and Marcus was relaunched.
+
+The ordinary and read-only saves, recovered locked save, six VMM outputs and
+nine Studio workflow images matched the previous build. Studio rejected a
+malformed VMM and restored the previous mounts, actor state and viewport.
+Retail reopened all three Studio saves with matching actor state in suite
+`20261208T233156Z-d3cc6b7f`.
+
+Suite `20261208T233227Z-b1eb18f7` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. It matched suite
+`20261208T231804Z-dbc42949` on all 251 seek images per player, eight
+Marcus frame and presentation sequences, two audible PCM captures, and
+eight SDL frame, presentation and sound-event sequences. All 144 retail
+verdicts matched, including 45 differences and 40 inconclusive comparisons.
+After checking their ISO manifests and hashes, 288 identical product files
+in six older retail test packages share disk storage. Evidence is in
+`tmp/c89-text-replace-registrations`.

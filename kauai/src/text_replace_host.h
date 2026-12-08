@@ -22,19 +22,14 @@ struct TextDocumentBase::ReplaceHost : DocumentHost
     {
         MMTextReplaceBaseServices s = {};
         s.context = this;
-        s.objects = Objects();
-        // Virtual FReplaceFlo callers still supply a legacy FileLocation.
-        s.objects.retain = [](void *, int, void *p) { static_cast<BASE *>(p)->AddRef(); };
-        s.objects.release = [](void *, int, void *p) { static_cast<BASE *>(p)->Release(); };
         s.translate = [](void *v, MMTextLocation *p, int system) -> int {
-            auto &h = *static_cast<ReplaceHost *>(v);
-            auto location = RichTextStoreHost::Location(*p);
-            const int result = h.Guard([&] { return location.FTranslate(static_cast<short>(system)); });
-            *p = RichTextStoreHost::Location(location);
-            return result;
+            return static_cast<ReplaceHost *>(v)->Translate(p, system);
+        };
+        s.destination = [](void *v) {
+            return static_cast<ReplaceHost *>(v)->doc->_pbsf->CorePieces();
         };
         s.pieces = Pieces;
-        s.files = KauaiBlockFileServices();
+        s.files = KauaiWorkingFileServices();
         s.invalidate = Invalidate;
         s.validate = [](void *v) { AssertPo(static_cast<ReplaceHost *>(v)->doc, fobjAssertFull); };
         s.notify = [](void *v, MMI32 at, MMI32 ins, MMI32 del, MMU32 flags) -> int {
@@ -45,6 +40,20 @@ struct TextDocumentBase::ReplaceHost : DocumentHost
             });
         };
         return s;
+    }
+    static MMTextLocation Location(const FileLocation &location)
+    {
+        return {FileObject::CoreFileRegistration(location.pfil), static_cast<MMU32>(location.fp), location.cb};
+    }
+    bool ApplyLocation(const MMTextReplaceRequest &q)
+    {
+        AssertPo(doc, fobjAssertFull);
+        AssertIn(q.at, 0, doc->CpMac());
+        AssertIn(q.deleted, 0, doc->CpMac() - q.at);
+        const auto services = Services();
+        const int result = mm_text_replace_base(sizeof(achar), &q, &services);
+        Rethrow();
+        return result > 0;
     }
     static MMTextReplaceRequest Request(int kind, void *data, MMI32 ins, MMI32 at, MMI32 del, MMU32 flags)
     {
@@ -78,11 +87,12 @@ struct RichTextDocument::ReplaceHost : FormatHost
         return Guard([&] {
             if (q.kind == MM_TEXT_REPLACE_LOCATION)
             {
-                auto location = RichTextStoreHost::Location(q.location);
-                return qualified ? rich->TextDocumentBase::FReplaceFlo(&location, q.copy != 0, q.at, q.deleted,
-                                                                       static_cast<short>(q.system), q.flags)
-                                 : rich->FReplaceFlo(&location, q.copy != 0, q.at, q.deleted,
-                                                     static_cast<short>(q.system), q.flags);
+                if (qualified)
+                    return base.ApplyLocation(q);
+                const auto file = KauaiFileObjectForBlock(KauaiWorkingFileServices(), q.location.file);
+                FileLocation location = {file, static_cast<FilePosition>(q.location.offset), q.location.bytes};
+                return file && rich->FReplaceFlo(&location, q.copy != 0, q.at, q.deleted,
+                                                 static_cast<short>(q.system), q.flags);
             }
             if (q.kind == MM_TEXT_REPLACE_STREAM)
             {

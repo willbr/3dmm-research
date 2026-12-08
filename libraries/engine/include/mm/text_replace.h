@@ -32,13 +32,13 @@ extern "C"
     typedef struct MMTextReplaceBaseServices
     {
         void *context;
-        MMTextDocumentObjects objects;
         int (*translate)(void *, MMTextLocation *owned, int system);
+        MMPieceTable *(*destination)(void *context);
         MMPieceTable *(*pieces)(void *stream);
         int (*invalidate)(void *, MMI32 at, MMI32 inserted, MMI32 deleted);
         void (*validate)(void *);
         int (*notify)(void *, MMI32 at, MMI32 inserted, MMI32 deleted, MMU32 flags);
-        const MMBlockFileServices *files;
+        const MMBlockFileServices *files; /* Retains the location across translation and insertion. */
     } MMTextReplaceBaseServices;
     typedef struct MMTextReplaceRichServices
     {

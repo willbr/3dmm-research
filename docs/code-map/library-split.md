@@ -4377,6 +4377,11 @@ setup/cancellation/commit, map adjustment, validation and notification order.
 Base replacement scales character positions to native byte counts and edits the
 C89 piece table directly. It then invalidates through the virtual hook and
 notifies/marks dirty. Its translated file remains owned through notification.
+File-backed replacement takes a registration from the legacy input at entry.
+The C driver retains and releases it through the block-file provider and
+passes it to the registered piece table. The qualified base call shares the
+extent with rich replacement. Formatted replacement supplies a FileObject
+adapter where the existing virtual method takes a FileLocation.
 Copying is requested only if translation preserves the original owner. Rich
 unformatted file replacement translates before checking the size limit and
 setting up undo, then releases its retained view before adjusting properties.

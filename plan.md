@@ -4735,9 +4735,15 @@ copier checks current write permission through that provider before copying
 from a registered index. Sources supplied with their own provider and
 diagnostic path retain those bindings when a sibling is created.
 
-Next, carry registered file extents through Studio's text replacement policy.
-Convert legacy FileLocation inputs at the virtual document boundary and keep
-the existing ownership rules for translated and copied text.
+Studio's plain and rich text replacement now carry registered file extents.
+C retains and drops each extent through the file provider and inserts through
+the registered piece table. Document loading and replacement share encoding
+conversion. The qualified rich-text base edit uses the same extent, while the
+formatted edit attaches a FileObject at the virtual compatibility call.
+
+Next, move the chunky compiler's source open, BOM handling and byte-stream
+input onto the registered file provider. This is the remaining production
+caller of FileLocation text translation.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
