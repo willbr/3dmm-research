@@ -4213,7 +4213,11 @@ Caption undo now seeks and shows the live caption through C89, and restores
 selection through the current scene's C89 selection services. Clipboard paste
 uses those selection services too. Hide replay keeps the original ordering
 of view updates, reselection, and the saved lifetime swap.
-Next, bind caption undo's type and bounds changes to the live C89 runtime.
+Caption undo reads and updates the live C89 type and bounds. Size undo
+commits the caption rectangle before positioning and selecting the native
+view. Clipboard paste uses both setters. Caption duplication and revision
+restore also use the type setter.
+Next, bind caption border drag's bounds writes directly to the C89 runtime.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

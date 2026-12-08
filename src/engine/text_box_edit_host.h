@@ -129,7 +129,6 @@ struct TextBoxEditHost
             case MM_BOX_CHARACTERS: q->value = static_cast<PTBOX>(q->object)->CpMac(); break;
             case MM_BOX_REPLACE:
                 return static_cast<PTBOX>(q->object)->FReplaceTxrd(static_cast<PTBOX>(q->other), 0, q->value, 0, q->second);
-            case MM_BOX_SET_TYPE: static_cast<PTBOX>(q->object)->SetTypeCore(q->value != 0); break;
             case MM_BOX_ALLOCATE_UNDO:
                 switch (q->value)
                 {
@@ -206,14 +205,6 @@ struct TextBoxEditHost
             }
             case MM_BOX_WORKSPACE:
                 q->value = h.scene->Pmvie()->Pmcc()->Dxp(); q->second = h.scene->Pmvie()->Pmcc()->Dyp(); break;
-            case MM_BOX_GET_BOUNDS:
-            {
-                RC bounds; static_cast<PTBOX>(q->object)->GetRc(&bounds); q->bounds = Bounds(bounds); break;
-            }
-            case MM_BOX_SET_BOUNDS:
-            {
-                RC bounds = Bounds(q->bounds); static_cast<PTBOX>(q->object)->SetRc(&bounds); break;
-            }
             case MM_BOX_ADD: return h.scene->FAddTbox(static_cast<PTBOX>(q->object));
             default: return -2;
             }
@@ -253,7 +244,6 @@ struct TextBoxUndoHost : TextBoxEditHost
             case MM_BOX_SEEK_SCENE: return h.owner->Pmvie()->Pscen()->FGotoFrm(q->value);
             case MM_BOX_FLUSH: mm_frame_sound_queue_clear(h.owner->Pmvie()->SoundQueue()); break;
             case MM_BOX_CLEAR_UNDO: h.owner->Pmvie()->ClearUndo(); break;
-            case MM_BOX_STORY: q->value = static_cast<PTBOX>(q->object)->FStory(); break;
             case MM_BOX_POSITION_VIEW:
             {
                 RC bounds = Bounds(q->bounds);

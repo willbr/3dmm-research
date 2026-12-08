@@ -33,6 +33,38 @@ static int seek_caption(void *text, MMI32 frame, const MMTextBoxEditServices *p)
     q.value = frame;
     return CALL(MM_BOX_GOTO);
 }
+static int caption_story(void *text, int *story, const MMTextBoxEditServices *p)
+{
+    MMTextBoxEditRequest q;
+    if (p->with_runtime)
+        *story = p->state(p->context, text)->story != 0;
+    else
+    {
+        q.object = text;
+        TRY(CALL(MM_BOX_STORY));
+        *story = q.value;
+    }
+    return 1;
+}
+static int caption_bounds(void *text, MMTextBoxBounds *bounds, const MMTextBoxEditServices *p)
+{
+    MMTextBoxEditRequest q;
+    if (p->with_runtime)
+    {
+        const MMTextBoxState *state = p->state(p->context, text);
+        bounds->left = state->left;
+        bounds->top = state->top;
+        bounds->right = state->right;
+        bounds->bottom = state->bottom;
+    }
+    else
+    {
+        q.object = text;
+        TRY(CALL(MM_BOX_GET_BOUNDS));
+        *bounds = q.bounds;
+    }
+    return 1;
+}
 int mm_text_box_undo_replay(MMTextBoxUndo *u, int undo, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
@@ -52,12 +84,12 @@ int mm_text_box_undo_replay(MMTextBoxUndo *u, int undo, const MMTextBoxEditServi
     switch (kind)
     {
     case MM_BOX_UNDO_TYPE:
-        TRY(CALL(MM_BOX_STORY)); story = q.value;
-        q.value = u->story; TRY(CALL(MM_BOX_SET_TYPE)); u->story = story;
+        TRY(caption_story(text, &story, p));
+        TRY(mm_text_box_set_type_for_edit(text, u->story, p)); u->story = story;
         break;
     case MM_BOX_UNDO_SIZE:
-        TRY(CALL(MM_BOX_GET_BOUNDS)); oldBounds = q.bounds;
-        q.bounds = u->bounds; TRY(CALL(MM_BOX_SET_BOUNDS));
+        TRY(caption_bounds(text, &oldBounds, p));
+        TRY(mm_text_box_set_bounds_for_edit(text, &u->bounds, p));
         q.bounds = u->bounds; TRY(CALL(MM_BOX_POSITION_VIEW));
         TRY(mm_text_box_select_for_edit(text, p)); u->bounds = oldBounds;
         TRY(CALL(MM_BOX_FLUSH)); return 1;

@@ -12,14 +12,14 @@ static int caption_runtime(void *context, MMTextBoxOperation op, MMTextBoxReques
     switch (op)
     {
     case MM_TBOX_VIEW_COUNT: q->value = h->hasView; break;
-    case MM_TBOX_VIEW: q->object = &h->objects[4]; break;
+    case MM_TBOX_VIEW: q->object = h->hasView ? &h->objects[4] : NULL; break;
     case MM_TBOX_CREATE_VIEW:
         h->hasView = status != 0;
         q->object = h->hasView ? &h->objects[4] : NULL;
         break;
     case MM_TBOX_RELEASE_VIEW: h->hasView = 0; break;
     case MM_TBOX_IS_SELECTED: case MM_TBOX_PLAYING: q->value = 0; break;
-    case MM_TBOX_DIRTY: break;
+    case MM_TBOX_DIRTY: case MM_TBOX_INVALIDATE: break;
     default: return -74;
     }
     return 1;
@@ -99,6 +99,62 @@ static int test_runtime_replay(void)
     return 0;
 }
 
+static int test_runtime_type_and_size(void)
+{
+    BoxTestHost h;
+    MMTextBoxEditServices services = runtime_setup(&h);
+    MMTextBoxUndo *undo = h.activeUndo;
+    MMTextBoxState *state = &h.objects[0].state;
+    const MMTextBoxBounds requested = {3, 4, 100, 90};
+    int start, failure;
+
+    undo->kind = MM_BOX_UNDO_TYPE;
+    undo->story = 1;
+    h.hasView = 1;
+    CHECK(mm_text_box_undo_replay(undo, 1, &services) == 1);
+    CHECK(state->story == 1 && !undo->story);
+    CHECK(h.events[h.calls - 3].op == RUNTIME_EVENT + MM_TBOX_INVALIDATE);
+    CHECK(h.events[h.calls - 3].story && h.events[h.calls - 3].savedStory);
+    CHECK(h.events[h.calls - 2].op == SELECT_EVENT && !h.events[h.calls - 2].savedStory);
+    h.hasView = 0;
+    CHECK(mm_text_box_undo_replay(undo, 0, &services) == 1);
+    CHECK(!state->story && undo->story);
+    CHECK(h.events[h.calls - 3].op == RUNTIME_EVENT + MM_TBOX_VIEW);
+
+    services = runtime_setup(&h);
+    undo->kind = MM_BOX_UNDO_SIZE;
+    undo->bounds = requested;
+    h.objects[0].runtime.scene = &h.objects[6];
+    CHECK(mm_text_box_undo_replay(undo, 1, &services) == 1);
+    CHECK(state->left == 3 && state->top == 4 && state->right == 100 && state->bottom == 90);
+    CHECK(h.positioned.left == 3 && h.positioned.top == 4 && h.positioned.right == 100 && h.positioned.bottom == 90);
+    CHECK(undo->bounds.left == 10 && undo->bounds.top == 20 && undo->bounds.right == 190 && undo->bounds.bottom == 100);
+    CHECK(h.events[h.calls - 4].op == RUNTIME_EVENT + MM_TBOX_DIRTY);
+    CHECK(h.events[h.calls - 3].op == MM_BOX_POSITION_VIEW && h.events[h.calls - 2].op == SELECT_EVENT);
+    CHECK(h.events[h.calls - 2].savedLeft == 3);
+    start = h.calls;
+    CHECK(mm_text_box_undo_replay(undo, 0, &services) == 1);
+    CHECK(state->left == 10 && state->top == 20 && state->right == 190 && state->bottom == 100);
+    CHECK(h.positioned.left == 10 && undo->bounds.left == 3);
+    CHECK(h.events[start + 5].op == RUNTIME_EVENT + MM_TBOX_DIRTY);
+
+    /* A failed dirty notification leaves bounds alone. Later failures retain
+     * the completed geometry prefix and leave the saved rectangle intact. */
+    for (failure = 6; failure <= 8; ++failure)
+    {
+        services = runtime_setup(&h);
+        undo->kind = MM_BOX_UNDO_SIZE;
+        undo->bounds = requested;
+        h.objects[0].runtime.scene = &h.objects[6];
+        h.failAt = failure;
+        CHECK(mm_text_box_undo_replay(undo, 1, &services) == -73 && h.calls == failure);
+        CHECK(state->left == (failure == 6 ? 10 : 3));
+        CHECK(h.positioned.left == (failure == 8 ? 3 : 0));
+        CHECK(undo->bounds.left == 3 && !h.published);
+    }
+    return 0;
+}
+
 int main(void)
 {
     BoxTestHost h, reference;
@@ -164,6 +220,7 @@ int main(void)
     CHECK(h.activeUndo != NULL); h.freeUndo = 1; h.falseOp = MM_BOX_SWITCH_SCENE;
     CHECK(!mm_text_box_undo_replay(h.activeUndo, 0, &p) && h.freed && !h.activeUndo);
     CHECK(test_runtime_replay() == 0);
+    CHECK(test_runtime_type_and_size() == 0);
     puts("C89 text-box undo replay, swap stages, ordinary/exception failures and self-destruction passed");
     return 0;
 }

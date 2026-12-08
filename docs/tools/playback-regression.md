@@ -38413,3 +38413,46 @@ Retail opened the cross-scene undo and paste movies and sought to all 25
 authored frames. Both SDL Studio builds and the rebuilt Marcus matched
 every retail image in suites `20261208T024845Z-af39ba9d` and
 `20261208T024918Z-e6f21a19`.
+
+## C89 caption type and size undo (8 December 2026)
+
+Caption type and bounds undo read the live C89 state and apply changes
+through the caption runtime. Size replay updates the caption bounds
+before positioning and selecting the view, then saves the replaced
+rectangle for the next undo or redo. Type changes invalidate an existing
+view. Clipboard paste uses both setters. Caption duplication and revision
+restore also use the type setter.
+
+The standalone undo fixture exercised type undo and redo with and without a
+view, size undo and redo, and the state retained after failures during dirty
+notification, view positioning, and reselection.
+SDL Studio wrote byte-identical movies for a story caption, its conversion
+to scrolling credits, undo back to story, and redo back to credits. The
+caption paste workflow reproduced its saved geometry and movie, including
+a wide caption clipped to the workspace's right and bottom edges. The
+authoring, rig, and movie-only workflows reproduced byte-identical movies.
+Five native scene traces matched byte for byte, and six VMM samples
+matched their scene ranges and first-frame images.
+
+The 21 focused x64 checks, two sets of 11 x86 checks, and 30 C89 syntax
+checks passed. The changed C sources and fixture compiled in strict C89
+mode for Windows x86, Windows x64, and Linux x64. Marcus rebuilt and
+relaunched. Local evidence is in `tmp/c89-caption-geometry`.
+
+The isolated x64 movie save/load check passed. Its movie-content,
+text-box-edit, and text-box-runtime traces matched the previous build
+byte for byte.
+
+Suite `20261208T025338Z-1bb33c36` completed all 48 runs. Compared with
+`20261208T024231Z-3fe5f3d6`, SDL Studio and Marcus each reproduced all
+251 seek images. Marcus reproduced eight frame and presentation sequences
+and both audible PCM captures after trimming edge silence. All 144 retail
+verdicts matched, retaining 45 different and 40 inconclusive component
+comparisons.
+
+Retail opened the story, credits, and clipped-paste movies and sought to
+60 frames. Both rebuilt hosts reproduced every image from their previous
+builds. Marcus matched all 60 retail images. SDL Studio matched the 12
+clipped-paste images and retained the existing differences in the story
+and credits movies. The focused suites were `20261208T025952Z-94fbccc8`
+and `20261208T030038Z-c2d2a2ac`.

@@ -122,7 +122,7 @@ static int duplicate(void *source, void **output, const MMTextBoxEditServices *p
     TRY(CALL(MM_BOX_RESUME_UNDO));
     q.object = source; TRY(CALL(MM_BOX_BACKGROUND));
     q.object = copy; q.flags = 0; TRY(CALL(MM_BOX_SET_BACKGROUND));
-    q.value = p->state(p->context, source)->story != 0; TRY(CALL(MM_BOX_SET_TYPE));
+    TRY(mm_text_box_set_type_for_edit(copy, p->state(p->context, source)->story != 0, p));
     return 1;
 }
 int mm_text_box_duplicate(void *source, const MMTextBoxEditServices *p)
@@ -182,6 +182,36 @@ static int record(void *text, int kind, MMU32 value, void **out, const MMTextBox
     TRY(release(*out, p));
     return 1;
 }
+static int apply_type(void *context, MMTextBoxState *state, MMTextBoxRuntime *runtime,
+                      const MMTextBoxRuntimeServices *p)
+{
+    (void)runtime;
+    return mm_text_box_set_type(state, *(const int *)context, p);
+}
+int mm_text_box_set_type_for_edit(void *text, int story, const MMTextBoxEditServices *p)
+{
+    MMTextBoxEditRequest q;
+    if (p->with_runtime)
+        return p->with_runtime(p->context, text, apply_type, &story);
+    q.object = text;
+    q.value = story;
+    return CALL(MM_BOX_SET_TYPE);
+}
+static int apply_bounds(void *context, MMTextBoxState *state, MMTextBoxRuntime *runtime,
+                        const MMTextBoxRuntimeServices *p)
+{
+    return mm_text_box_set_bounds(state, runtime, (const MMTextBoxBounds *)context, p);
+}
+int mm_text_box_set_bounds_for_edit(void *text, const MMTextBoxBounds *bounds, const MMTextBoxEditServices *p)
+{
+    MMTextBoxEditRequest q;
+    MMTextBoxBounds requested = *bounds;
+    if (p->with_runtime)
+        return p->with_runtime(p->context, text, apply_bounds, &requested);
+    q.object = text;
+    q.bounds = requested;
+    return CALL(MM_BOX_SET_BOUNDS);
+}
 int mm_text_box_change(void *text, int kind, MMU32 value, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
@@ -191,7 +221,7 @@ int mm_text_box_change(void *text, int kind, MMU32 value, const MMTextBoxEditSer
     result = record(text, kind, value, &undo, p); TRY(result);
     if (!result) return 0;
     q.object = text;
-    if (kind == MM_BOX_UNDO_TYPE) { q.value = value != 0; return CALL(MM_BOX_SET_TYPE); }
+    if (kind == MM_BOX_UNDO_TYPE) return mm_text_box_set_type_for_edit(text, value != 0, p);
     q.word = value; q.flags = p->update; return CALL(MM_BOX_SET_BACKGROUND);
 }
 static int apply_show(void *context, MMTextBoxState *state, MMTextBoxRuntime *runtime,
@@ -430,8 +460,7 @@ static int restore_caption(void *text, const MMTextBoxClipboard *clipboard, cons
     TRY(CALL(MM_BOX_SET_DEFAULTS)); TRY(CALL(MM_BOX_RESUME_UNDO));
     q.word = clipboard->background; q.flags = 0;
     TRY(CALL(MM_BOX_SET_BACKGROUND));
-    q.value = clipboard->story;
-    return CALL(MM_BOX_SET_TYPE);
+    return mm_text_box_set_type_for_edit(text, clipboard->story, p);
 }
 int mm_text_box_clipboard_paste(const MMTextBoxClipboard *clipboard, const MMTextBoxEditServices *p)
 {
@@ -459,8 +488,9 @@ int mm_text_box_clipboard_paste(const MMTextBoxClipboard *clipboard, const MMTex
     if (bounds.right > right) bounds.right = right;
     if (bounds.bottom > bottom) bounds.bottom = bottom;
     if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) memset(&bounds, 0, sizeof(bounds));
-    q.object = text; q.bounds = bounds;
-    result = CALL(MM_BOX_SET_BOUNDS);
+    q.object = text;
+    q.bounds = bounds;
+    result = mm_text_box_set_bounds_for_edit(text, &bounds, p);
     if (result > 0) result = CALL(MM_BOX_ADD);
     if (result > 0) result = mm_text_box_select_for_edit(text, p);
     if (result > 0)
