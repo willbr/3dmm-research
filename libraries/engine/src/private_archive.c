@@ -200,7 +200,7 @@ MMPrivateArchive *mm_private_archive_open(void *file, int mode, const MMChunkOwn
         return NULL;
     if ((mode < MM_PRIVATE_ARCHIVE_READ || mode > MM_PRIVATE_ARCHIVE_WORKING) ||
         (mode != MM_PRIVATE_ARCHIVE_READ &&
-         ((!io->registration && (!io->resize || !io->write_at || !io->size)) || !blocks->create_temp)))
+         ((!io->registration && (!io->resize || !io->size)) || !blocks->write || !blocks->create_temp)))
         goto fail;
     reader = mm_private_archive_reader(archive);
     archive->writable = mode != MM_PRIVATE_ARCHIVE_READ;

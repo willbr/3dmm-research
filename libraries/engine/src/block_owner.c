@@ -4,6 +4,48 @@
 #include <string.h>
 #define OK MM_DATA_OK
 #define BAD MM_DATA_ARGUMENT
+static int file_view_valid(const MMBlockFileView *view)
+{
+    return view && view->files && view->extent.file &&
+           mm_range_contains(0x7fffffffUL, view->extent.offset, view->extent.length);
+}
+static int read_file_view(void *context, MMU32 offset, void *output, size_t count)
+{
+    const MMBlockFileView *view = context;
+    return view->files->read(view->files->context, view->extent.file, view->extent.offset + offset,
+                            output, count);
+}
+static int write_file_view(void *context, MMU32 offset, const void *input, size_t count)
+{
+    const MMBlockFileView *view = context;
+    if (offset > view->extent.length || count > view->extent.length - offset || (!input && count))
+        return 0;
+    return !count || view->files->write(view->files->context, view->extent.file, view->extent.offset + offset,
+                                        input, count);
+}
+int mm_block_file_writer(MMBlockFileView *view, MMStorageWriter *out)
+{
+    if (!out || !file_view_valid(view) || !view->files->write)
+        return BAD;
+    out->context = view;
+    out->length = view->extent.length;
+    out->write_at = write_file_view;
+    return OK;
+}
+int mm_block_file_copy(MMBlockFileView *source, MMBlockFileView *destination, const MMStorageAllocator *allocator)
+{
+    MMReadStream input;
+    MMStorageWriter output;
+    if (!file_view_valid(source) || !source->files->read || mm_block_file_writer(destination, &output) != OK)
+        return BAD;
+    if (source->extent.length != output.length)
+        return MM_DATA_WRONG_SIZE;
+    input.context = source;
+    input.length = source->extent.length;
+    input.read_at = read_file_view;
+    return mm_stream_copy(&input, &output, allocator);
+}
+
 static int services_valid(const MMHandleServices *h, const MMBlockFileServices *f)
 {
     return h && h->allocate && h->release && h->size && h->lock && h->unlock && h->resize && f && f->retain &&

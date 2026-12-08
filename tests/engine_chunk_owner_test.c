@@ -308,7 +308,7 @@ typedef struct TestFile
 {
     unsigned char bytes[512];
     const MMChunkTable *source;
-    MMU32 length, flags;
+    MMU32 length, flags, payload_end;
     int resize_fails, stream_calls, resize_calls, retains, releases;
     int prefix_fails, temporary;
 } TestFile;
@@ -317,7 +317,7 @@ typedef struct StorageHost
 {
     TestFile main, extra, staging[3];
     const MMChunkOwner *saving;
-    int create_fails, copy_fails, last_issue, creates, copies;
+    int create_fails, copy_fails, copy_read_fails, check_cached_writes, last_issue, creates, copies;
     int saved, swapped, rename_fails;
     int trace[3];
 } StorageHost;
@@ -368,30 +368,17 @@ static int write_file(void *p, MMU32 offset, const void *bytes, size_t count)
     TestFile *file = p;
     CHECK(offset <= sizeof(file->bytes) && count <= sizeof(file->bytes) - offset);
     if (file->source)
-        CHECK(!file->source->storage.buffers[0].locks);
+    {
+        const int payload = offset >= MM_CHUNK_PREFIX_BYTES && offset < file->payload_end;
+        CHECK((file->source->storage.buffers[0].locks != 0) == payload);
+        if (!offset)
+            CHECK(file->length > file->payload_end);
+    }
     if (!offset && file->prefix_fails)
         return 0;
     memcpy(file->bytes + offset, bytes, count);
     if (offset + count > file->length)
         file->length = offset + (MMU32)count;
-    return 1;
-}
-
-static int copy_extent(void *p, void *source, MMU32 from, void *destination, MMU32 to, MMU32 bytes)
-{
-    StorageHost *host = p;
-    TestFile *file = destination;
-    CHECK(to <= sizeof(file->bytes) && bytes <= sizeof(file->bytes) - to);
-    if (file == &host->extra)
-        CHECK(source == &host->main && to + bytes <= file->length);
-    if (file->source)
-        CHECK(file->source->storage.buffers[0].locks > 0);
-    ++host->copies;
-    if (host->copy_fails)
-        return 0;
-    CHECK(read_file(source, from, file->bytes + to, bytes));
-    if (bytes && to + bytes > file->length)
-        file->length = to + bytes;
     return 1;
 }
 
@@ -419,12 +406,20 @@ static void release_block(void *context, void *file)
 }
 static int read_block(void *context, void *file, MMU32 offset, void *out, size_t count)
 {
-    (void)context;
-    return read_file(file, offset, out, count);
+    const StorageHost *host = context;
+    return !host->copy_read_fails && read_file(file, offset, out, count);
 }
-static int write_block(void *context, void *file, MMU32 offset, const void *bytes, size_t count)
+static int write_block(void *context, void *p, MMU32 offset, const void *bytes, size_t count)
 {
-    (void)context;
+    StorageHost *host = context;
+    TestFile *file = p;
+    if (host->check_cached_writes && file == &host->extra)
+    {
+        CHECK(offset + count <= file->length);
+        ++host->copies;
+    }
+    if (host->copy_fails)
+        return 0;
     return write_file(file, offset, bytes, count);
 }
 static MMBlockFileServices storage_blocks(StorageHost *host)
@@ -451,7 +446,7 @@ static int file_is_writable(void *file)
 
 static MMChunkOwnerFileIO storage_io(StorageHost *host)
 {
-    MMChunkOwnerFileIO io = {NULL, file_stream, file_size, resize_file, copy_extent, write_file,
+    MMChunkOwnerFileIO io = {NULL, file_stream, file_size, resize_file,
                              file_is_temp, file_set_temp, storage_trace, storage_issue,
                              file_is_writable, NULL, NULL};
     io.context = host;
@@ -525,6 +520,7 @@ static void storage_cases(int expanded)
     CHECK(edit.set_runtime(edit.context, 1, 1, 19));
 
     owner.read_from_extra = 1;
+    host.check_cached_writes = 1;
     host.create_fails = 1;
     CHECK(mm_chunk_owner_fetch(&storage, 1, &location) == MM_CHUNK_OK && location.file == &host.main);
     CHECK(host.creates == 1 && !owner.files.extra_file && !host.copies);
@@ -533,6 +529,10 @@ static void storage_cases(int expanded)
     CHECK(mm_chunk_owner_cache(&storage, 1, &location) == MM_CHUNK_IO && location.file == &host.main);
     CHECK(host.creates == 2 && owner.files.extra_file == &host.extra && !owner.files.extra_end);
     host.extra.resize_fails = 0;
+    host.copy_read_fails = 1;
+    CHECK(mm_chunk_owner_cache(&storage, 1, &location) == MM_CHUNK_IO && location.file == &host.main);
+    CHECK(!host.copies && !owner.files.extra_end && host.extra.resize_calls == 2);
+    host.copy_read_fails = 0;
     host.copy_fails = 1;
     CHECK(mm_chunk_owner_cache(&storage, 1, &location) == MM_CHUNK_IO && location.file == &host.main);
     CHECK(!owner.files.extra_end && host.extra.length == 4 && host.extra.resize_calls == 2);
@@ -543,7 +543,7 @@ static void storage_cases(int expanded)
     CHECK(host.copies == 2 && host.extra.resize_calls == 2 && !memcmp(host.extra.bytes, "data", 4));
     CHECK(edit.entry(edit.context, 1, &entry) && !entry.offset && entry.flags == (1 | MM_CHUNK_LONER | MM_CHUNK_PACKED));
     CHECK(edit.runtime(edit.context, 1, 1) == 19);
-    CHECK(host.trace[MM_STORAGE_CACHE] == 4 && host.trace[MM_STORAGE_FETCH_EXTRA] == 2 &&
+    CHECK(host.trace[MM_STORAGE_CACHE] == 5 && host.trace[MM_STORAGE_FETCH_EXTRA] == 2 &&
           host.trace[MM_STORAGE_FETCH_DIRECT] == 1);
 
     CHECK(mm_chunk_remove(&edit, 1) == MM_CHUNK_OK && !owner.files.extra_end && table->count == 1);
@@ -629,7 +629,7 @@ static void persistence_cases(int expanded)
     MMChunkOwner owner, loaded, destination;
     MMChunkOwnerStorage storage, source, target;
     MMChunkOwnerFileIO io;
-    MMBlockFileServices blocks;
+    MMBlockFileServices blocks, target_blocks;
     MMChunkOwnerSavePaths save_paths = {NULL, save_path_matches, create_save_temp, rename_save, swap_save};
     MMChunkLocation location;
     MMChunkEdit edit;
@@ -647,6 +647,8 @@ static void persistence_cases(int expanded)
     memset(&host, 0, sizeof(host));
     io = storage_io(&host);
     blocks = storage_blocks(&host);
+    target_blocks = blocks;
+    target_blocks.read = NULL;
     bind_archive(&storage, &owner, &io, &blocks, &host.main, expanded, 1);
     edit = mm_chunk_owner_editor(&storage, 65535, 1);
     CHECK(mm_chunk_add(&edit, 1, 0, 0, 3, &location) == MM_CHUNK_OK && location.offset == 128);
@@ -695,9 +697,10 @@ static void persistence_cases(int expanded)
     {
         memset(&output, 0, sizeof(output));
         output.source = loaded.files.index;
+        output.payload_end = 138;
         output.prefix_fails = failure == 1;
         host.copy_fails = failure == 0;
-        bind_archive(&target, &destination, &io, &blocks, &output, expanded, 1);
+        bind_archive(&target, &destination, &io, &target_blocks, &output, expanded, 1);
         status = mm_chunk_owner_save_copy(&source, &target, copy_creator, system, &directory_failed);
         CHECK(status == (failure < 2 ? MM_CHUNK_IO : MM_CHUNK_OK) && directory_failed == (failure == 1));
         CHECK(!output.source->storage.buffers[0].locks && !memcmp(host.main.bytes, reopened.bytes, saved_length));

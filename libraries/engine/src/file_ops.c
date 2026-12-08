@@ -205,16 +205,6 @@ MMReadStream mm_registered_file_stream(MMRegisteredFile *file)
     }
     return stream;
 }
-MMStorageWriter mm_registered_file_writer(MMRegisteredFile *file)
-{
-    MMStorageWriter writer = {NULL, 0x7fffffffUL, NULL};
-    if (file)
-    {
-        writer.context = file;
-        writer.write_at = registered_write_at;
-    }
-    return writer;
-}
 MMBlockIO mm_registered_file_block(MMRegisteredFile *file, MMU32 offset, MMU32 bytes)
 {
     MMBlockIO block = {0};
@@ -226,19 +216,6 @@ MMBlockIO mm_registered_file_block(MMRegisteredFile *file, MMU32 offset, MMU32 b
     block.write_file = registered_write_at;
     return block;
 }
-int mm_registered_file_copy(MMRegisteredFile *source, MMU32 source_offset,
-                            MMRegisteredFile *destination, MMU32 destination_offset, MMU32 bytes,
-                            const MMStorageAllocator *allocator)
-{
-    MMBlockIO input, output;
-    if (!source || !destination || !mm_range_contains(0x7fffffffUL, source_offset, bytes) ||
-        !mm_range_contains(0x7fffffffUL, destination_offset, bytes))
-        return 0;
-    input = mm_registered_file_block(source, source_offset, bytes);
-    output = mm_registered_file_block(destination, destination_offset, bytes);
-    return mm_block_copy(&input, &output, 1, allocator) == MM_DATA_OK;
-}
-
 static void retain_block_file(void *context, void *file)
 {
     const MMRegisteredBlockFiles *binding = context;

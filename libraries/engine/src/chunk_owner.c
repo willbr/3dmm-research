@@ -81,16 +81,6 @@ MMReadStream mm_chunk_owner_file_stream(const MMChunkOwnerFileIO *io, void *file
     return mm_registered_file_stream(registered_file(io, file));
 }
 
-MMStorageWriter mm_chunk_owner_file_writer(const MMChunkOwnerFileIO *io, void *file)
-{
-    MMStorageWriter writer = {NULL, 0x7fffffffUL, NULL};
-    if (!io->write_at)
-        return mm_registered_file_writer(registered_file(io, file));
-    writer.context = file;
-    writer.write_at = io->write_at;
-    return writer;
-}
-
 static MMU32 archive_file_size(const MMChunkOwnerFileIO *io, void *file)
 {
     const MMRegisteredFile *registered;
@@ -109,13 +99,20 @@ int mm_chunk_owner_file_resize(const MMChunkOwnerFileIO *io, void *file, MMU32 b
     return registered && mm_registered_file_resize(registered, bytes);
 }
 
-int mm_chunk_owner_file_copy(const MMChunkOwnerFileIO *io, void *source, MMU32 source_offset,
-                             void *destination, MMU32 destination_offset, MMU32 bytes)
+int mm_chunk_owner_file_copy(const MMChunkOwnerStorage *source, void *input, MMU32 source_offset,
+                             const MMChunkOwnerStorage *destination, void *output, MMU32 destination_offset,
+                             MMU32 bytes)
 {
-    if (io->copy)
-        return io->copy(io->context, source, source_offset, destination, destination_offset, bytes);
-    return mm_registered_file_copy(registered_file(io, source), source_offset, registered_file(io, destination),
-                                   destination_offset, bytes, io->copy_allocator);
+    MMBlockFileView from, to;
+    from.files = source->block_files;
+    from.extent.file = input;
+    from.extent.offset = source_offset;
+    from.extent.length = bytes;
+    to.files = destination->block_files;
+    to.extent.file = output;
+    to.extent.offset = destination_offset;
+    to.extent.length = bytes;
+    return mm_block_file_copy(&from, &to, source->io.copy_allocator) == MM_DATA_OK;
 }
 
 MMRegisteredFile *mm_chunk_owner_main_registration(const MMChunkOwnerStorage *storage)
@@ -375,7 +372,7 @@ static void owner_cache_place(void *context, MMU32 position, MMU32 offset)
 static int owner_copy(void *context, const MMChunkLocation *source, const MMChunkLocation *destination)
 {
     const MMChunkOwnerStorage *storage = context;
-    return mm_chunk_owner_file_copy(&storage->io, source->file, source->offset, destination->file,
+    return mm_chunk_owner_file_copy(storage, source->file, source->offset, storage, destination->file,
                                     destination->offset, source->bytes);
 }
 
@@ -788,8 +785,8 @@ static int save_resize(void *p, void *file, MMU32 bytes)
 
 static int save_copy(void *p, void *source, MMU32 from, void *destination, MMU32 to, MMU32 bytes)
 {
-    const MMChunkOwnerFileIO *io = &((const OwnerSave *)p)->storage->io;
-    return mm_chunk_owner_file_copy(io, source, from, destination, to, bytes);
+    const MMChunkOwnerStorage *storage = ((const OwnerSave *)p)->storage;
+    return mm_chunk_owner_file_copy(storage, source, from, storage, destination, to, bytes);
 }
 
 static void save_release(void *p, void *file)
@@ -831,7 +828,12 @@ static void save_set_temp(void *p, void *file, int temporary)
 static int write_directory(MMChunkOwnerStorage *storage, void *file, MMChunkFreeMap *map,
                            MMU32 end, MMU32 creator, int system)
 {
-    const MMStorageWriter writer = mm_chunk_owner_file_writer(&storage->io, file);
+    MMBlockFileView view = {NULL, {NULL, 0, 0x7fffffffUL}};
+    MMStorageWriter writer;
+    view.files = storage->block_files;
+    view.extent.file = file;
+    if (mm_block_file_writer(&view, &writer) != MM_DATA_OK)
+        return MM_CHUNK_BAD_FILE;
     return mm_chunk_directory_write(owner_table(storage), map, end, creator, system, &writer, NULL);
 }
 
@@ -872,7 +874,7 @@ int mm_chunk_owner_save(MMChunkOwnerStorage *storage, const MMChunkOwnerSavePath
                                     save_release_map, save_is_temp, save_set_temp, save_directory,
                                     save_rename, save_swap, save_publish};
     int status;
-    if (!table || (!io->write_at && !io->registration) || (state.invalid_main ? !path : !state.main_file))
+    if (!table || !blocks || !blocks->write || (state.invalid_main ? !path : !state.main_file))
         return MM_CHUNK_BAD_FILE;
     if (path && !state.invalid_main)
     {
@@ -882,8 +884,8 @@ int mm_chunk_owner_save(MMChunkOwnerStorage *storage, const MMChunkOwnerSavePath
             path = NULL;
     }
     if ((path || state.add_to_extra || state.extra_file) &&
-        (!paths || !paths->create_temp || (path ? !paths->rename : !paths->swap_names) || !blocks || !blocks->release ||
-         (!io->registration && (!io->resize || !io->copy || !io->is_temp || !io->set_temp))))
+        (!paths || !paths->create_temp || (path ? !paths->rename : !paths->swap_names) || !blocks->release ||
+         !blocks->read || (!io->registration && (!io->resize || !io->is_temp || !io->set_temp))))
         return MM_CHUNK_BAD_FILE;
     save.storage = storage;
     save.paths = paths;
@@ -961,8 +963,8 @@ static void copy_unpin(void *p)
 
 static int copy_payload(void *p, void *source, MMU32 from, void *destination, MMU32 to, MMU32 bytes)
 {
-    const MMChunkOwnerFileIO *io = &((const OwnerCopy *)p)->source->io;
-    return mm_chunk_owner_file_copy(io, source, from, destination, to, bytes);
+    const OwnerCopy *copy = p;
+    return mm_chunk_owner_file_copy(copy->source, source, from, copy->destination, destination, to, bytes);
 }
 
 static int copy_row(void *p, MMU32 position, const MMChunkEntry *entry)
@@ -1006,7 +1008,8 @@ int mm_chunk_owner_save_copy(MMChunkOwnerStorage *source, MMChunkOwnerStorage *d
         !to->main_file || to->main_file == from->main_file || to->main_file == from->extra_file ||
         to->main_end != MM_CHUNK_PREFIX_BYTES || to->invalid_main || to->extra_file || to->main_map ||
         to->free_map_unread || destination->owner->add_to_extra ||
-        (!source->io.copy && !source->io.registration) || (!destination->io.write_at && !destination->io.registration))
+        !source->block_files || !source->block_files->read || !destination->block_files ||
+        !destination->block_files->write)
         return MM_CHUNK_BAD_FILE;
     copy.source = source;
     copy.destination = destination;

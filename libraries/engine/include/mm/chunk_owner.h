@@ -52,18 +52,14 @@ extern "C"
         MMReadStream (*read_stream)(void *file);
         MMU32 (*size)(void *file);
         int (*resize)(void *file, MMU32 bytes);
-        int (*copy)(void *, void *source, MMU32 source_offset, void *destination, MMU32 destination_offset,
-                    MMU32 bytes);
-        int (*write_at)(void *file, MMU32 offset, const void *bytes, size_t count);
         int (*is_temp)(void *file);
         void (*set_temp)(void *file, int temporary);
         void (*trace)(void *, int kind, const MMChunkEntry *); /* Optional. */
         void (*issue)(void *, int kind); /* Optional storage or edit diagnostic. */
         int (*is_writable)(void *file); /* Optional physical write state for reload. */
-        /* Supplies physical operations and flags when their callbacks are
-         * absent. The same mapping accepts both files in a copy. */
+        /* Supplies physical operations and flags when their callbacks are absent. */
         struct MMRegisteredFile *(*registration)(void *file);
-        const MMStorageAllocator *copy_allocator; /* Scratch for registered copies. */
+        const MMStorageAllocator *copy_allocator; /* Optional transfer scratch. */
     } MMChunkOwnerFileIO;
     typedef struct MMChunkOwnerStorage
     {

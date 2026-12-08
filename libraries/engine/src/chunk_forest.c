@@ -240,7 +240,7 @@ int mm_chunk_reader_import_forest(const MMChunkOwnerRead *reader, const MMReadSt
 typedef struct ForestArchiveExport
 {
     MMChunkOwnerStorage *storage;
-    void *destination;
+    MMBlockFileView file;
     MMStorageWriter writer;
 } ForestArchiveExport;
 
@@ -262,11 +262,11 @@ static int export_descriptor(void *context, MMU32 offset, const void *bytes, siz
 static int export_payload(void *context, MMU32 type, MMU32 number, MMU32 offset, MMU32 bytes)
 {
     const ForestArchiveExport *archive = context;
-    const MMChunkOwnerFileIO *io = &archive->storage->io;
     MMBlockFile extent;
     int packed;
     return mm_chunk_owner_locate(archive->storage, type, number, &extent, &packed) && extent.length == bytes &&
-           mm_chunk_owner_file_copy(io, extent.file, extent.offset, archive->destination, offset, bytes);
+           (!bytes || mm_chunk_owner_file_copy(archive->storage, extent.file, extent.offset, archive->storage,
+                                               archive->file.extent.file, offset, bytes));
 }
 
 int mm_chunk_reader_export_forest(const MMChunkOwnerRead *reader, void *destination, MMU32 type,
@@ -278,7 +278,6 @@ int mm_chunk_reader_export_forest(const MMChunkOwnerRead *reader, void *destinat
     ForestArchiveExport archive;
     MMForestExport output = {0};
     archive.storage = reader->storage;
-    archive.destination = destination;
     output.context = &archive;
     output.graph = mm_chunk_edit_graph(&edit);
     output.entry = export_chunk;
@@ -286,9 +285,12 @@ int mm_chunk_reader_export_forest(const MMChunkOwnerRead *reader, void *destinat
     output.system = reader->write.system;
     if (destination)
     {
-        const MMChunkOwnerFileIO *io = &archive.storage->io;
-        archive.writer = mm_chunk_owner_file_writer(io, destination);
-        if (!archive.writer.write_at || (!io->copy && !io->registration))
+        archive.file.files = archive.storage->block_files;
+        archive.file.extent.file = destination;
+        archive.file.extent.offset = 0;
+        archive.file.extent.length = FOREST_LIMIT;
+        if (!archive.file.files || !archive.file.files->read ||
+            mm_block_file_writer(&archive.file, &archive.writer) != MM_DATA_OK)
             return MM_CHUNK_BAD_FILE;
         output.write = export_descriptor;
         output.copy = export_payload;

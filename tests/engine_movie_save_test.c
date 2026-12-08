@@ -250,10 +250,11 @@ static void set_temp(void *p, int value)
     if (!mm_registered_file_set_flags(&file->file, value ? MM_FILE_TEMP : 0, MM_FILE_TEMP))
         abort();
 }
-static int write_archive(void *p, MMU32 offset, const void *bytes, size_t count)
+static int write_archive(void *context, void *p, MMU32 offset, const void *bytes, size_t count)
 {
     Saved *file = p;
     Test *t = file->test;
+    (void)context;
     assert(offset <= sizeof(file->archive) && count <= sizeof(file->archive) - offset);
     if (!offset)
     {
@@ -276,14 +277,14 @@ static int resize_archive(void *p, MMU32 length)
     (void)p;
     return length == MM_CHUNK_PREFIX_BYTES;
 }
-static int copy_extent(void *p, void *source, MMU32 from, void *destination, MMU32 to, MMU32 bytes)
+static int read_archive(void *context, void *p, MMU32 offset, void *bytes, size_t count)
 {
-    (void)p;
-    (void)source;
-    (void)from;
-    (void)destination;
-    (void)to;
-    return bytes == 0;
+    const Saved *file = p;
+    (void)context;
+    if (offset > file->length || count > file->length - offset)
+        return 0;
+    memcpy(bytes, file->archive + offset, count);
+    return 1;
 }
 static MMChunkOwnerStorage *working_archive(void *p)
 {
@@ -1115,7 +1116,7 @@ static void free_storage(void *p, void *data, MMU32 bytes)
 static void init(Test *t)
 {
     static MMChunkTable *empty_index;
-    static const MMBlockFileServices archive_files = {NULL, NULL, release_saved, NULL, NULL, NULL};
+    static const MMBlockFileServices archive_files = {NULL, NULL, release_saved, NULL, read_archive, write_archive};
     MMRegisteredFile *main;
     MMMovieSaveServices *s;
     memset(t, 0, sizeof(*t));
@@ -1126,8 +1127,6 @@ static void init(Test *t)
     t->archiveStorage.owner = &t->archiveOwner;
     t->archiveStorage.block_files = &archive_files;
     t->archiveStorage.io.resize = resize_archive;
-    t->archiveStorage.io.copy = copy_extent;
-    t->archiveStorage.io.write_at = write_archive;
     t->archiveStorage.io.is_temp = is_temp;
     t->archiveStorage.io.set_temp = set_temp;
     t->archiveStorage.io.registration = archive_registration;

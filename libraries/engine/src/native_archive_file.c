@@ -123,39 +123,21 @@ static int read_block(void *context, void *p, MMU32 offset, void *data, size_t b
     return read_at(p, offset, data, bytes);
 }
 
-static int write_at(void *p, MMU32 offset, const void *data, size_t bytes)
+static int write_block(void *context, void *p, MMU32 offset, const void *data, size_t bytes)
 {
     MMNativeArchiveFile *file = p;
     int ok;
+    (void)context;
     if (!bytes)
         return 1;
     if (mm_native_mutex_enter(file->mutex))
         return 0;
+    /* A directory commit publishes the prefix at offset zero. Flush it before
+     * returning success so the staged archive can be reopened. */
     ok = seek_extent(file, offset, bytes) && mm_native_file_write(file->handle, data, (MMU32)bytes) &&
          (offset || mm_native_file_flush(file->handle));
     mm_native_mutex_leave(file->mutex);
     return ok;
-}
-
-static int write_block(void *context, void *p, MMU32 offset, const void *data, size_t bytes)
-{
-    (void)context;
-    return write_at(p, offset, data, bytes);
-}
-
-static int copy_extent(void *context, void *source, MMU32 from, void *destination, MMU32 to, MMU32 bytes)
-{
-    MMBlockIO input = {0}, output = {0};
-    (void)context;
-    input.view.kind = output.view.kind = MM_BLOCK_FILE;
-    input.view.start = from;
-    output.view.start = to;
-    input.view.length = output.view.length = bytes;
-    input.context = source;
-    output.context = destination;
-    input.read_file = read_at;
-    output.write_file = write_at;
-    return mm_block_copy(&input, &output, 0, NULL) == MM_DATA_OK;
 }
 
 static int file_size(MMNativeArchiveFile *file, MMU32 *bytes)
@@ -269,7 +251,7 @@ const MMBlockFileServices *mm_native_archive_file_blocks(void)
     return &blocks;
 }
 
-static const MMChunkOwnerFileIO private_files = {NULL, read_stream, size, resize, copy_extent, write_at,
+static const MMChunkOwnerFileIO private_files = {NULL, read_stream, size, resize,
                                                  NULL, NULL, NULL, NULL, NULL, NULL, NULL};
 
 static MMNativeArchiveFile *open_file(const void *path, int utf8, int mode, int *result)
@@ -724,10 +706,19 @@ MMPrivateArchive *mm_native_private_archive_temporary(const MMPrivateArchiveProf
 static int write_archive_copy(MMNativeArchiveFile *source, MMU32 length, MMNativeArchiveFile *file,
     const MMPrivateArchiveProfile *profile, MMU32 creator, void *context, int (*edit)(void *, MMPrivateArchive *))
 {
+    const MMBlockFileServices *blocks = mm_native_archive_file_blocks();
     MMPrivateArchive *archive = NULL;
     int result = MM_NATIVE_ARCHIVE_SAVE_COPY;
-    if (source && !copy_extent(NULL, source, 0, file, 0, length))
-        goto done;
+    if (source)
+    {
+        MMBlockFileView input = {0}, output = {0};
+        input.files = output.files = blocks;
+        input.extent.file = source;
+        output.extent.file = file;
+        input.extent.length = output.extent.length = length;
+        if (mm_block_file_copy(&input, &output, NULL) != MM_DATA_OK)
+            goto done;
+    }
     if (!edit)
     {
         result = mm_native_file_flush(file->handle) ? MM_NATIVE_ARCHIVE_SAVE_OK : MM_NATIVE_ARCHIVE_SAVE_WRITE;
@@ -737,7 +728,7 @@ static int write_archive_copy(MMNativeArchiveFile *source, MMU32 length, MMNativ
     if (!profile || !profile->unit)
         goto done;
     archive = mm_private_archive_open(file, source ? MM_PRIVATE_ARCHIVE_EDIT : MM_PRIVATE_ARCHIVE_CREATE,
-                                       &private_files, mm_native_archive_file_blocks(), profile);
+                                       &private_files, blocks, profile);
     file = NULL;
     if (!archive)
         goto done;

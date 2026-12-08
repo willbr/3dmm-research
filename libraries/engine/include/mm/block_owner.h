@@ -24,6 +24,16 @@ extern "C"
         int (*read)(void *, void *, MMU32, void *, size_t);
         int (*write)(void *, void *, MMU32, const void *, size_t);
     } MMBlockFileServices;
+    /* Borrow the provider and extent for synchronous byte I/O. Offsets are
+     * relative to the extent. A writer may extend the underlying file. */
+    typedef struct MMBlockFileView
+    {
+        const MMBlockFileServices *files;
+        MMBlockFile extent;
+    } MMBlockFileView;
+    int mm_block_file_writer(MMBlockFileView *, MMStorageWriter *);
+    int mm_block_file_copy(MMBlockFileView *source, MMBlockFileView *destination, const MMStorageAllocator *);
+
     /* Owns exactly one file reference or opaque handle. Initialize before use;
      * never copy/move this owning record. Views and I/O descriptors are borrowed
      * until the next mutation. A file view may extend past EOF until written. */

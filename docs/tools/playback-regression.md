@@ -40984,3 +40984,38 @@ and eight SDL frame, presentation and sound event sequences matched the
 preceding build. All 144 retail verdicts matched, including 45
 differences and 40 inconclusive comparisons. Evidence is in
 `tmp/c89-archive-block-lifecycle`.
+
+## C89 archive payload transfer and directory writes (8 December 2026)
+
+Archive copies and directory writes now share the payload file provider.
+The tests exercised Save Copy with separate source and destination
+providers, checked that the source table stays pinned during payload
+copying, and verified directory writes precede prefix publication. A
+failed read or write left the cache extent unpublished and allowed retry.
+Standalone publication still flushes the prefix at offset zero.
+
+Studio Save, Save As and six VMM saves matched the previous bytes. Retail
+reopened both ordinary saves and the recovered locked-file save with the
+expected props. The native round trip matched its saved movie and all
+18 runtime fingerprints and released its private workspaces. Studio
+restored its previous mounts, actor state and viewport after rejecting
+a malformed VMM. Its sound workflow reproduced three movies and nine
+viewport captures.
+
+Marcus reproduced clipboard, caption and ordinary VMM saves, and seven
+sound-edit movies. Sampled frames in the storyboard and sound-edit
+VMMs matched. The timed dummy microphone fixture produced 4000 silent
+PCM samples before and 939 after, two lengths seen in earlier captures.
+
+All 50 focused x64 checks, 38 x86 checks and 31 C89 syntax checks passed.
+Seventeen tests passed in the standalone x86 C engine. The changed C
+sources passed strict compilation for Windows x86, Windows x64 and
+Linux x64. Studio and Marcus rebuilt, and Marcus was relaunched.
+
+Suite `20261208T164229Z-279b1cc7` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound event sequences matched the
+preceding build. All 144 retail verdicts matched, including 45
+differences and 40 inconclusive comparisons. Evidence is in
+`tmp/c89-archive-block-transfers`.

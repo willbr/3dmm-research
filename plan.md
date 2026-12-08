@@ -4571,8 +4571,13 @@ extra files. The same provider handles reopen, disposal and the release
 of staged save files. A rejected open returns its transferred reference
 through that provider.
 
-Next, route stored extent copies and directory writes through the
-payload provider, preserving the native prefix flush on publication.
+Archives now copy stored extents and publish directory bytes through
+the payload file provider. Save Copy reads through the source provider
+and writes through the destination provider. Standalone publication
+still flushes the archive prefix after writing it.
+
+Next, build archive index and free-map streams from the same payload
+provider and physical length so both hosts share the bounded reads.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
