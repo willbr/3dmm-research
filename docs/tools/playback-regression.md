@@ -39933,3 +39933,37 @@ including 45 different and 40 inconclusive component comparisons.
 Focused suites `20261208T103851Z-5d5aaff4` and `20261208T103853Z-817593cb`
 replayed the saved range extension. Both hosts matched retail on both authored
 frames. All three suites used the standard 4 GiB free-space floor.
+
+## C89 Marcus snapshot object verification (8 December 2026)
+
+Snapshot verification now sequences actor replay, live object capture and
+actor-identity lookup in C89. Insertion and paste use the same live
+membership transaction. They return the last matching row after the
+transaction succeeds.
+
+The headless fixture checked replay failure before capture, capture failure
+before lookup, verification without a requested object, duplicate actor
+identities and a missing actor. It also distinguished the actor identity
+from the stored actor chunk number.
+
+All 12 focused x64 checks passed, including insertion, clipboard text and
+snapshot undo. The x86 player, playback, sound edit, engine undo and C89
+checks passed. Both changed C files compiled in strict C89 mode for Windows
+x86, Windows x64 and Linux x64. All 30 C89 syntax checks passed. Marcus
+rebuilt and relaunched. Local evidence is in `tmp/c89-marcus-snapshot-objects`.
+
+The saved clipboard text movie, saved range extension and eight sound-edit
+movies matched the preceding build byte for byte. Three generated VMM
+movies reproduced their six scene ranges and 12 sampled images. Six existing
+VMM samples also reproduced their scene ranges and first-frame images.
+
+Suite `20261208T104403Z-2c6ed101` completed all 48 runs with 16 fresh
+Marcus captures and 32 reused retail and SDL Studio captures. Compared with
+`20261208T103600Z-4d24496b`, it reproduced all 251 seek images per host,
+eight Marcus frame and presentation sequences, and both Marcus PCM captures
+after trimming edge silence. All 144 retail verdicts stayed the same,
+including 45 different and 40 inconclusive component comparisons.
+
+Focused suites `20261208T104654Z-7ed6bc4d` and `20261208T104705Z-292433e3`
+replayed `clipboard-text.3mm`. Both hosts matched retail on the authored
+frame. All three suites used the standard 4 GiB free-space floor.

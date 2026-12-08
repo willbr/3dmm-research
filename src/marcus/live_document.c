@@ -374,6 +374,21 @@ int marcus_snapshot_apply_view(const MarcusSceneRows *scenes, MMI32 selected, MM
            services->cameras(services->context, scene);
 }
 
+int marcus_snapshot_verify(const MMPreviewSession *session, const MarcusSceneRows *scenes,
+                            const MarcusSnapshotActorEdit *edit, const MarcusSnapshotViewServices *services,
+                            MMPreviewObjectRows *objects, MarcusSnapshotObjectMatch *match)
+{
+    if (!marcus_snapshot_replay_actor(scenes, session->playback.selected, edit, services))
+        return MARCUS_SNAPSHOT_VERIFY_REPLAY_FAILED;
+    if (!match)
+        return MARCUS_SNAPSHOT_VERIFY_OK;
+    match->capture_status = mm_preview_object_rows_capture(objects, &session->live);
+    if (match->capture_status != MM_STORAGE_OK)
+        return MARCUS_SNAPSHOT_VERIFY_CAPTURE_FAILED;
+    match->row = mm_preview_object_rows_find(objects, match->actor, 1);
+    return match->row >= 0 ? MARCUS_SNAPSHOT_VERIFY_OK : MARCUS_SNAPSHOT_VERIFY_MISSING_OBJECT;
+}
+
 int marcus_live_document_mount_boards(const MarcusBoardStore *store, const MarcusLiveDocumentServices *s)
 {
     const MarcusStoredBoard *boards = marcus_board_store_data(store);

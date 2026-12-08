@@ -727,6 +727,53 @@ failed:
     return ok;
 }
 
+static int check_snapshot_object_match(MarcusPlayer *player)
+{
+    MMPreviewSession session = {0};
+    MMPreviewSessionServices disposal = {0};
+    MMPreviewActor first = {0}, last = {0};
+    MMPreviewObjectRows objects = {0};
+    MarcusSceneRows scenes = {0};
+    SnapshotViewProbe probe = {0};
+    MarcusSnapshotViewServices services = {NULL, snapshot_range, snapshot_cameras, snapshot_actor};
+    const MarcusSnapshotActorEdit edit = {91, MARCUS_SNAPSHOT_ACTOR_POSE, 0, 0};
+    MarcusSnapshotObjectMatch match = {73, 5, MM_STORAGE_IO};
+    int ok = 0;
+
+    disposal.actor_release = live_actor_release;
+    services.context = &probe;
+    CHECK(mm_preview_session_init(&session, NULL) && mm_preview_object_rows_init(&objects, NULL));
+    session.live.status.ready = 1;
+    first.number = 90;
+    last.number = 91;
+    first.header.actor_id = last.header.actor_id = 73;
+    CHECK(mm_preview_live_adopt(&session.live, &first) == MM_PREVIEW_LIVE_OK &&
+          mm_preview_live_adopt(&session.live, &last) == MM_PREVIEW_LIVE_OK);
+
+    CHECK(marcus_snapshot_verify(&session, &scenes, &edit, &services, &objects, &match) ==
+          MARCUS_SNAPSHOT_VERIFY_REPLAY_FAILED);
+    CHECK(probe.replays == 1 && !objects.count && match.row == 5 && match.capture_status == MM_STORAGE_IO);
+    CHECK(marcus_snapshot_verify(&session, &scenes, NULL, &services, &objects, NULL) == MARCUS_SNAPSHOT_VERIFY_OK &&
+          !objects.count);
+    CHECK(marcus_snapshot_verify(&session, &scenes, NULL, &services, &objects, &match) ==
+          MARCUS_SNAPSHOT_VERIFY_CAPTURE_FAILED);
+    CHECK(!objects.count && match.row == 5 && match.capture_status == MM_STORAGE_ARGUMENT);
+
+    session.live.actor_view = live_actor_view;
+    CHECK(marcus_snapshot_verify(&session, &scenes, NULL, &services, &objects, &match) == MARCUS_SNAPSHOT_VERIFY_OK);
+    CHECK(objects.count == 2 && match.row == 1 && match.capture_status == MM_STORAGE_OK &&
+          mm_preview_object_rows_data(&objects)[match.row].number == 91);
+    match.actor = 42;
+    CHECK(marcus_snapshot_verify(&session, &scenes, NULL, &services, &objects, &match) ==
+          MARCUS_SNAPSHOT_VERIFY_MISSING_OBJECT);
+    CHECK(objects.count == 2 && match.row == -1 && match.capture_status == MM_STORAGE_OK);
+    ok = 1;
+failed:
+    mm_preview_object_rows_dispose(&objects);
+    mm_preview_session_dispose(&session, &disposal);
+    return ok;
+}
+
 typedef struct SoundSheetProbe
 {
     char actor[194];
@@ -1549,6 +1596,7 @@ int main(int argc, char **argv)
     CHECK(check_scene_range_draft(player));
     CHECK(check_scene_range_playback(player));
     CHECK(check_snapshot_view(player));
+    CHECK(check_snapshot_object_match(player));
     CHECK(check_sound_sheet(player));
     CHECK(check_caption_runs(player));
     CHECK(check_caption_rasters(player));

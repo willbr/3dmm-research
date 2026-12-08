@@ -233,6 +233,26 @@ int marcus_snapshot_replay_actor(const MarcusSceneRows *, MMI32 selected, const 
 int marcus_snapshot_apply_view(const MarcusSceneRows *, MMI32 selected, MMI32 scene, const MarcusSnapshotActorEdit *,
                                 const MarcusSnapshotViewServices *);
 
+typedef struct MarcusSnapshotObjectMatch
+{
+    MMI32 actor, row;
+    int capture_status;
+} MarcusSnapshotObjectMatch;
+
+enum
+{
+    MARCUS_SNAPSHOT_VERIFY_REPLAY_FAILED,
+    MARCUS_SNAPSHOT_VERIFY_OK,
+    MARCUS_SNAPSHOT_VERIFY_CAPTURE_FAILED,
+    MARCUS_SNAPSHOT_VERIFY_MISSING_OBJECT
+};
+
+/* Replay the edit before verifying an inserted actor. A null match skips
+ * object capture. Otherwise capture live rows and select the last match by
+ * actor identity. A failed replay or capture leaves the matched row intact. */
+int marcus_snapshot_verify(const struct MMPreviewSession *, const MarcusSceneRows *, const MarcusSnapshotActorEdit *,
+                            const MarcusSnapshotViewServices *, struct MMPreviewObjectRows *, MarcusSnapshotObjectMatch *);
+
 typedef struct MarcusLiveDocumentInstallStatus
 {
     int actors, sounds, captions;

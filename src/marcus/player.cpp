@@ -1477,10 +1477,7 @@ struct SnapshotHost
     MarcusPlayer &movie;
     MM::Error &error;
     std::exception_ptr failure;
-    MMI32 actor = -1;
-    int *outputObject = nullptr;
-    int matchedObject = -1;
-    bool liveInsertion = false;
+    MarcusSnapshotObjectMatch *match = nullptr;
 
     static int Apply(void *p, MMMovieSnapshotEffect effect, const void *record, int recovering)
     {
@@ -1536,21 +1533,15 @@ struct SnapshotHost
                 }
                 break;
             case MM_MOVIE_SNAPSHOT_VERIFY:
-                if (!marcus_snapshot_replay_actor(&movie.sceneInfo, movie.Selected(), actorEdit, &viewServices))
-                    return 0;
-                if (h.outputObject)
-                {
-                    if (h.liveInsertion)
-                        movie.objects.Capture(movie.Session());
-                    h.matchedObject = mm_preview_object_rows_find(&movie.objects, h.actor, h.liveInsertion);
-                    if (h.matchedObject < 0)
-                    {
-                        error.message = h.liveInsertion ? "The new object could not be selected."
-                                                        : "Cannot load the pasted object and its content.";
-                        return 0;
-                    }
-                }
-                break;
+            {
+                const int status = marcus_snapshot_verify(&movie.Session(), &movie.sceneInfo, actorEdit, &viewServices,
+                                                          &movie.objects, h.match);
+                if (status == MARCUS_SNAPSHOT_VERIFY_CAPTURE_FAILED)
+                    MarcusObjects::CheckCapture(h.match->capture_status);
+                else if (status == MARCUS_SNAPSHOT_VERIFY_MISSING_OBJECT)
+                    error.message = "The new object could not be selected.";
+                return status == MARCUS_SNAPSHOT_VERIFY_OK;
+            }
             }
             return 1;
         }
@@ -1591,12 +1582,7 @@ struct SnapshotHost
                 movie.playback.InvalidateMovieFrame();
                 movie.modified = !record || static_cast<const MarcusPlayer::UndoState *>(record)->modified;
             },
-            [](void *p) {
-                auto &host = *static_cast<SnapshotHost *>(p);
-                host.movie.modified = true;
-                if (host.outputObject)
-                    *host.outputObject = host.matchedObject;
-            }};
+            nullptr};
     }
 };
 bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, std::shared_ptr<const MarcusLiveEdits> edits,
@@ -2270,7 +2256,8 @@ static bool PublishActorMembership(MarcusPlayer *player, const MMPreviewLiveProp
     auto replacement = history.before;
     replacement.edits = std::move(edits);
     replacement.modified = true;
-    SnapshotHost host{*player, error, {}, actor.actor_id, &result, -1, true};
+    MarcusSnapshotObjectMatch match{actor.actor_id, -1, MM_STORAGE_OK};
+    SnapshotHost host{*player, error, {}, &match};
     const auto services = host.Services();
     const auto applied = mm_movie_snapshot_edit_live(&player->undo.stack, history.record.release(), &replacement,
                                                        MarcusPlayer::UndoHistory::Release, &services);
@@ -2279,7 +2266,7 @@ static bool PublishActorMembership(MarcusPlayer *player, const MMPreviewLiveProp
     if (!applied)
         return false;
     player->animations.clear();
-    result = host.matchedObject;
+    result = match.row;
     return true;
 }
 

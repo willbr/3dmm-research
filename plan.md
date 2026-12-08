@@ -4406,9 +4406,14 @@ membership edits to the restored definitions. Scene snapshots apply the
 range before restoring camera edits. Snapshot verification uses the same
 actor replay policy.
 
-Next, move post-restore object verification into C89. Capture live object
-rows when insertion requires it and find the selected row by actor identity
-before the host publishes the edit.
+Marcus now verifies inserted and pasted objects through C89. Actor replay
+must succeed before it captures live object rows. Verification searches
+for the last matching actor identity and returns the row only through the
+successful live edit. The host presents capture and lookup diagnostics.
+
+Next, move live-scene matching and snapshot publication into C89. Preserve
+when the document revision advances, the rendered frame is invalidated and
+the modified flag comes from a restored record.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
