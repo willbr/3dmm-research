@@ -818,7 +818,7 @@ typedef struct EditView
 typedef struct EditNotice
 {
     EditView views[4], *list[4];
-    MMI32 count;
+    MMI32 count, width, characters;
     MMU32 background;
     int dirty, used, fail_at, fail_status, change_list;
     char trace[20];
@@ -1000,6 +1000,73 @@ static void background_edits(void)
         CHECK(probe.dirty == (step > 2));
     }
 }
+
+static void notice_width(void *context, MMI32 width)
+{
+    EditNotice *probe = context;
+    notice_step(probe, 'w');
+    probe->width = width;
+}
+
+static int notice_hide_selection(void *context)
+{
+    EditNotice *probe = context;
+    int status = notice_step(probe, 'h');
+    CHECK(probe->width == 200 && probe->dirty);
+    if (status > 0)
+        probe->characters = 11;
+    return status;
+}
+
+static int notice_width_characters(void *context, MMI32 *count)
+{
+    EditNotice *probe = context;
+    int status = notice_step(probe, 'c');
+    CHECK(probe->characters == 11);
+    if (status > 0)
+        *count = probe->characters;
+    return status;
+}
+
+static int notice_width_invalidate(void *context, MMI32 at, MMI32 inserted, MMI32 deleted)
+{
+    CHECK(at == 0 && inserted == 11 && deleted == 11);
+    return notice_step(context, 'i');
+}
+
+static void width_edits(void)
+{
+    EditNotice probe;
+    MMTextDocumentWidthServices services;
+    int step;
+    services.context = &probe;
+    services.store = notice_width;
+    services.mark_dirty = notice_dirty;
+    services.hide_selection = notice_hide_selection;
+    services.characters = notice_width_characters;
+    services.invalidate = notice_width_invalidate;
+
+    setup_notice(&probe);
+    probe.width = 80;
+    probe.characters = 3;
+    CHECK(mm_text_document_set_width(probe.width, 80, &services) == 1);
+    CHECK(probe.width == 80 && !probe.dirty && probe.characters == 3 && !probe.used);
+    CHECK(mm_text_document_set_width(probe.width, 200, &services) == 1);
+    CHECK(probe.width == 200 && probe.dirty && !strcmp(probe.trace, "wdhci"));
+
+    for (step = 2; step <= 5; ++step)
+    {
+        setup_notice(&probe);
+        probe.width = 80;
+        probe.characters = 3;
+        probe.fail_at = step;
+        probe.fail_status = step == 4 ? 0 : -2;
+        CHECK(mm_text_document_set_width(probe.width, 200, &services) == probe.fail_status);
+        CHECK(probe.width == 200 && probe.dirty == (step > 2) && probe.characters == (step > 3 ? 11 : 3));
+        CHECK(probe.used == step && !strncmp(probe.trace, "wdhci", step));
+    }
+}
+
 int main(void)
 {
     saves();
@@ -1010,6 +1077,7 @@ int main(void)
     factories();
     edit_notifications();
     background_edits();
+    width_edits();
     puts("Text documents: file transactions, BOM/sentinel rules, partial owners, translated views, factories and "
          "exhaustive failures passed.");
     return 0;

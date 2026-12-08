@@ -477,16 +477,37 @@ void TextDocumentBase::SetDxpDef(long dxp)
 {
     AssertThis(0);
     AssertIn(dxp, 1, kcbMax);
-    long cpMac;
-
-    if (_dxpDef == dxp)
-        return;
-
-    _dxpDef = dxp;
-    SetDirty();
-    HideSel();
-    cpMac = CpMac();
-    InvalAllDdg(0, cpMac, cpMac);
+    TextViewEditHost host(this, kclsTextDocumentGraphicsObject);
+    const MMTextDocumentWidthServices services{
+        &host,
+        [](void *context, MMI32 width) {
+            auto document = static_cast<PTextDocumentBase>(static_cast<TextViewEditHost *>(context)->document);
+            document->_dxpDef = width;
+        },
+        TextViewEditHost::MarkDirty,
+        [](void *context) {
+            auto &host = *static_cast<TextViewEditHost *>(context);
+            return host.Guard([&] {
+                static_cast<PTextDocumentBase>(host.document)->HideSel();
+                return 1;
+            });
+        },
+        [](void *context, MMI32 *count) {
+            auto &host = *static_cast<TextViewEditHost *>(context);
+            return host.Guard([&] {
+                *count = static_cast<PTextDocumentBase>(host.document)->CpMac();
+                return 1;
+            });
+        },
+        [](void *context, MMI32 at, MMI32 inserted, MMI32 deleted) {
+            auto &host = *static_cast<TextViewEditHost *>(context);
+            return host.Guard([&] {
+                static_cast<PTextDocumentBase>(host.document)->InvalAllDdg(at, inserted, deleted);
+                return 1;
+            });
+        }};
+    mm_text_document_set_width(static_cast<MMI32>(_dxpDef), static_cast<MMI32>(dxp), &services);
+    host.Rethrow();
 }
 
 /***************************************************************************

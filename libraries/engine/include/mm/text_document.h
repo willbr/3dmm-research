@@ -54,6 +54,19 @@ extern "C"
      * marking dirty and requesting full invalidation for update/invalidate. */
     int mm_text_document_set_background(MMU32 previous, MMU32 color, MMU32 flags,
                                          const MMTextDocumentBackgroundServices *);
+    typedef struct MMTextDocumentWidthServices
+    {
+        void *context;
+        void (*store)(void *, MMI32 width);
+        int (*mark_dirty)(void *);
+        int (*hide_selection)(void *);
+        int (*characters)(void *, MMI32 *count);
+        int (*invalidate)(void *, MMI32 at, MMI32 inserted, MMI32 deleted);
+    } MMTextDocumentWidthServices;
+    /* The caller supplies a valid live width. A changed width is stored
+     * before dirtying, hiding the selection, and invalidating the current
+     * text span for reflow. Stop at the first failed callback. */
+    int mm_text_document_set_width(MMI32 previous, MMI32 width, const MMTextDocumentWidthServices *);
     typedef struct MMTextDocumentObjects
     {
         void *context;

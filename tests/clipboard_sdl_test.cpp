@@ -555,7 +555,11 @@ int main()
     target->FetchChp(0, &style);
     CHECK(!(style.grfont & fontBold));
     CHECK(richView->CharacterHitsMatch(0, true));
-    target->SetDxpDef(200);
+    const auto widthReformats = richView->Reformats();
+    richView->SetDxpDoc(200);
+    CHECK(target->DxpDef() == 200 && richView->Reformats() == widthReformats + 1);
+    richView->SetDxpDoc(200);
+    CHECK(richView->Reformats() == widthReformats + 1);
     Command scroll{richView, cidDoScroll, nullptr, {khidHScroll, scaPageDown, 0, 0}};
     CHECK(richView->FCmdScroll(&scroll) && richView->Horizontal() == 57);
     scroll.rglw[1] = scaLineUp;

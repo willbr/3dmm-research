@@ -14,6 +14,23 @@ int mm_text_document_set_background(MMU32 previous, MMU32 color, MMU32 flags,
     return status;
 }
 
+int mm_text_document_set_width(MMI32 previous, MMI32 width, const MMTextDocumentWidthServices *s)
+{
+    MMI32 characters;
+    int status;
+    if (previous == width)
+        return 1;
+    s->store(s->context, width);
+    status = s->mark_dirty(s->context);
+    if (status > 0)
+        status = s->hide_selection(s->context);
+    if (status > 0)
+        status = s->characters(s->context, &characters);
+    if (status > 0)
+        status = s->invalidate(s->context, 0, characters, characters);
+    return status;
+}
+
 int mm_text_document_notify_edit(int raw, MMI32 at, MMI32 inserted, MMI32 deleted, MMU32 flags,
                                  const MMTextDocumentViewServices *s)
 {

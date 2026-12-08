@@ -4288,8 +4288,13 @@ services. One C89 background operation handles unchanged colors, stores
 the new color before dirtying, and requests full view invalidation for the
 update and invalidate flags.
 
-Next, move live rich-text width changes and their layout invalidation to
-the shared C89 document services.
+Live text document width changes now run through the shared C89 document
+services. A changed width is stored before the document is marked dirty,
+the active selection is hidden, and the current text span is invalidated
+for reflow. The view supplies the validated width and native effects.
+
+Next, move active text selection dispatch to the shared C89 document
+services. The native view supplies selection drawing and scroll effects.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
