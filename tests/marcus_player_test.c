@@ -21,6 +21,7 @@
 #include "playback_scene.h"
 #include "mm/scene_events.h"
 #include "mm/text.h"
+#include <SDL3/SDL_thread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -717,6 +718,73 @@ failed:
     marcus_scene_archive_owner_release(copy);
     marcus_file_lease_release(sound_file);
     marcus_file_lease_release(caption_file);
+    marcus_file_lease_release(preview);
+    return ok;
+}
+
+static int SDLCALL release_storyboard_worker(void *owner)
+{
+    marcus_storyboard_owner_release(owner);
+    return 0;
+}
+
+static int check_storyboard_snapshot_lease(MarcusPlayer *player)
+{
+    static const unsigned char paint[MARCUS_BOARD_PIXELS] = {4};
+    int released = 0, ok = 0;
+    MarcusFileLease *file = marcus_file_lease_create(&released, count_edit_file_release);
+    MarcusStoryboardOwner *live = marcus_storyboard_owner_create(NULL), *copy = NULL;
+    MarcusMovieState movie = {0};
+    MMPreviewSession session = {0};
+    MarcusSnapshotSource source = {0};
+    MarcusSnapshotRecord *snapshot = NULL;
+    MarcusBoardWire board = {0};
+    const MarcusStoredBoard *saved, *shared;
+    SDL_Thread *worker;
+    void *preview = NULL;
+
+    CHECK(file && live);
+    board.values.angle_count = 1;
+    board.values.colour_count = MARCUS_BOARD_SWATCH_COUNT;
+    memcpy(board.values.colours, marcus_board_swatches, sizeof(marcus_board_swatches));
+    board.values.angles[0].fov = 45;
+    board.values.angles[0].near_clip = 1;
+    board.values.angles[0].far_clip = 100;
+    board.pixels[0] = paint;
+    CHECK(marcus_board_store_set(marcus_storyboard_owner_draft(live), 40, 41, 17, file, &board));
+    marcus_file_lease_release(file);
+    file = NULL;
+
+    source.boards = live;
+    session.playback.selected = -1;
+    snapshot = marcus_snapshot_capture(&movie, &session, NULL, &source, NULL);
+    CHECK(snapshot && !marcus_storyboard_owner_draft(live));
+    copy = marcus_storyboard_owner_create(marcus_storyboard_owner_read(live));
+    CHECK(copy);
+    marcus_storyboard_owner_release(live);
+    live = NULL;
+    saved = marcus_board_store_find(marcus_storyboard_owner_read(snapshot->source.boards), 40);
+    shared = marcus_board_store_find(marcus_storyboard_owner_read(copy), 40);
+    CHECK(saved && shared && saved->source == 41 && saved->background == 17 &&
+          marcus_stored_board_view(saved) == marcus_stored_board_view(shared) &&
+          marcus_stored_board_view(saved)->pixels[0][0] == 4 && !released);
+    preview = marcus_file_lease_pin(marcus_stored_board_file(saved));
+    worker = SDL_CreateThread(release_storyboard_worker, "release-board-test", copy);
+    CHECK(worker);
+    copy = NULL;
+    marcus_snapshot_release(snapshot);
+    snapshot = NULL;
+    SDL_WaitThread(worker, NULL);
+    CHECK(!released && marcus_file_lease_payload(preview) == &released);
+    marcus_file_lease_release(preview);
+    preview = NULL;
+    CHECK(released == 1);
+    ok = 1;
+failed:
+    marcus_snapshot_release(snapshot);
+    marcus_storyboard_owner_release(live);
+    marcus_storyboard_owner_release(copy);
+    marcus_file_lease_release(file);
     marcus_file_lease_release(preview);
     return ok;
 }
@@ -2305,6 +2373,7 @@ int main(int argc, char **argv)
     CHECK(check_track_owner(player));
     CHECK(check_text_snapshot_lease(player));
     CHECK(check_scene_archive_snapshot_leases(player));
+    CHECK(check_storyboard_snapshot_lease(player));
     CHECK(check_scene_range_draft(player));
     CHECK(check_scene_range_playback(player));
     CHECK(check_snapshot_view(player));

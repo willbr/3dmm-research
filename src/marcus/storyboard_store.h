@@ -27,7 +27,8 @@ typedef struct MarcusBoardStore
 
 /* Each entry owns one immutable copy of the board and one background archive
  * lease. Copies share that data for undo. Entry pointers last until store
- * mutation. Views last while a snapshot retains their data. A failed set or
+ * mutation. Views last while a snapshot retains their data. Independent
+ * stores may release their shared entries concurrently. A failed set or
  * copy preserves the destination. */
 int marcus_board_store_init(MarcusBoardStore *, const MMStorageAllocator *, const MMMovieEditFileServices *);
 void marcus_board_store_dispose(MarcusBoardStore *);

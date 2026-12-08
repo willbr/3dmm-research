@@ -377,6 +377,7 @@ typedef struct MarcusOwnedSnapshot
 
 static void snapshot_retain_journals(const MarcusSnapshotSource *source)
 {
+    marcus_storyboard_owner_retain(source->boards);
     marcus_range_owner_retain(source->ranges);
     marcus_pose_owner_retain(source->poses);
     marcus_camera_owner_retain(source->cameras);
@@ -390,6 +391,7 @@ static void snapshot_retain_journals(const MarcusSnapshotSource *source)
 
 static void snapshot_release_journals(const MarcusSnapshotSource *source)
 {
+    marcus_storyboard_owner_release(source->boards);
     marcus_range_owner_release(source->ranges);
     marcus_pose_owner_release(source->poses);
     marcus_camera_owner_release(source->cameras);
@@ -481,7 +483,7 @@ static void snapshot_describe(void *p, const void *record, MMMovieSnapshotView *
     out->file = source->file;
     out->scenes = source->scenes ? &marcus_scene_owner_read(source->scenes)->definitions : NULL;
     out->members = marcus_membership_owner_read(source->members);
-    out->boards = source->boards;
+    out->boards = marcus_storyboard_owner_read(source->boards);
     out->texts = marcus_text_owner_read(source->texts);
     out->costumes = marcus_track_owner_read(source->tracks);
     out->ranges = marcus_range_owner_read(source->ranges);

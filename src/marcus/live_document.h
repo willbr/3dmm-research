@@ -234,7 +234,7 @@ typedef struct MarcusSnapshotActorEdit
 typedef struct MarcusSnapshotSource
 {
     const void *owners, *file;
-    const MarcusBoardStore *boards;
+    MarcusStoryboardOwner *boards;
     MarcusRangeJournalOwner *ranges;
     MarcusPoseJournalOwner *poses;
     MarcusCameraJournalOwner *cameras;

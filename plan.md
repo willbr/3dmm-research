@@ -4480,8 +4480,14 @@ capture, and the C89 timing worker builds its request from retained
 journals.
 Isolated previews and Save Copy use the current archive sources.
 
-Next, move the storyboard journal into C89 ownership. Retain generated
-background archives across undo, VMM open and isolated previews.
+Marcus now owns the storyboard journal in C89. Its copies share immutable
+paint and background leases, and undo retains the captured journal
+directly. VMM open stages regenerated backgrounds before publishing the
+journal. Isolated previews pin the mounted files they render.
+
+Next, move the edit-base movie file retained by undo and its recovery
+checkpoint into a C89 lease. Keep the native open callback responsible
+for opening and mounting the file.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

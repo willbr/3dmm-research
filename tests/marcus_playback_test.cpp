@@ -248,7 +248,7 @@ void WorkerRequestModes()
     auto texts = MarcusTextJournalRef::Copy();
     auto sounds = MarcusSceneArchiveRef::Copy();
     auto captions = MarcusSceneArchiveRef::Copy();
-    const MarcusStoryboards boards;
+    const auto boards = MarcusStoryboardRef::Copy();
     MarcusTimingMount mounts[]{{2, "retail.3cn"}, {42, u8"mounted-\u6f22.3cn"}};
     MarcusPreviewMountSnapshot mountSnapshot{};
     mountSnapshot.mounts = mounts;
@@ -256,7 +256,7 @@ void WorkerRequestModes()
     MarcusTimingRequest timing{};
     const auto &journal = *scenes;
     MarcusWorkerScene scene{&base, &journal.order, ranges.get(), &journal.definitions, members.get(), tracks.get(),
-        sounds.get(), captions.get(), {nullptr, poses.get(), texts.get(), &boards}};
+        sounds.get(), captions.get(), {nullptr, poses.get(), texts.get(), boards.get()}};
     marcus_timing_request_init(&timing, &scene, &mountSnapshot);
     CHECK(timing.order == &base);
 

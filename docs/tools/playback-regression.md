@@ -40385,3 +40385,31 @@ per player, eight Marcus frame and presentation sequences and two PCM
 captures. All 144 retail verdicts matched the preceding suite, including
 45 differences and 40 inconclusive comparisons. Local evidence is in
 `tmp/c89-marcus-scene-archive`.
+
+## C89 Marcus storyboard journal ownership (8 December 2026)
+
+Storyboard edits, VMM open and undo now retain C89 storyboard journals.
+Copies share immutable paint and background file leases. Shared entry
+references are atomic so separate stores can be released on different
+threads. Save Copy and isolated rendering read the current journal.
+
+The headless fixture captured a storyboard snapshot, cloned its journal
+and released the live owner. It verified that both copies share the
+paint and background, released the journals on separate threads, and
+checked that a preview pin kept the file until its final release.
+All 12 focused x64 checks and six x86 checks passed, including the
+storyboard undo, native reopen and isolated camera preview cases.
+Changed C files compiled under strict C89 for Windows x86, Windows x64
+and Linux x64. Marcus was rebuilt and relaunched.
+
+Three storyboard VMMs from each architecture reopened with all four
+scene ranges and seven authored images and camera slots matching the
+preceding build. Two ordinary VMM saves, the clipboard save and eight
+sound-edit saves matched byte for byte. The three sound-edit VMMs and
+six existing VMMs reproduced their sampled playback.
+
+The 48-run suite (`20261208T123509Z-26765a6e`) reproduced 251 seek images
+per player, eight Marcus frame and presentation sequences and two PCM
+captures. All 144 retail verdicts matched the preceding suite, including
+45 differences and 40 inconclusive comparisons. Local evidence is in
+`tmp/c89-marcus-storyboard-owner`.

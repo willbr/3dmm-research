@@ -1,23 +1,25 @@
 #include "storyboard_store.h"
 #include "mm/background_resource.h"
-#include "mm/reference.h"
 #include "mm/scene_data.h"
+#include <SDL3/SDL_atomic.h>
 #include <stdlib.h>
 #include <string.h>
 
 struct MarcusBoardData
 {
-    MMReference refs;
+    SDL_AtomicInt refs;
     const MMMovieEditFileServices *files;
     void *file;
     MarcusBoardWire wire;
 };
 
-static void release_data(void *value)
+static void release_data(MarcusBoardData *data)
 {
-    MarcusBoardData *data = (MarcusBoardData *)value;
-    data->files->release(data->file);
-    free(data);
+    if (SDL_AtomicDecRef(&data->refs))
+    {
+        data->files->release(data->file);
+        free(data);
+    }
 }
 
 int marcus_board_store_init(MarcusBoardStore *store, const MMStorageAllocator *allocator,
@@ -38,7 +40,7 @@ void marcus_board_store_dispose(MarcusBoardStore *store)
     const MarcusStoredBoard *boards = marcus_board_store_data(store);
     MMU32 i;
     for (i = 0; i < store->count; ++i)
-        mm_reference_release(&boards[i].data->refs, boards[i].data, release_data);
+        release_data(boards[i].data);
     mm_storage_dispose(&store->storage);
     store->count = 0;
 }
@@ -60,7 +62,7 @@ int marcus_board_store_copy(MarcusBoardStore *destination, const MarcusBoardStor
     }
     boards = marcus_board_store_data(&copy);
     for (i = 0; i < source->count; ++i)
-        mm_reference_add(&boards[i].data->refs);
+        SDL_AtomicIncRef(&boards[i].data->refs);
     copy.count = source->count;
     old = *destination;
     *destination = copy;
@@ -114,7 +116,7 @@ int marcus_board_store_set(MarcusBoardStore *store, MMU32 scene, MMI32 source, M
     data = (MarcusBoardData *)malloc(sizeof(*data) + (size_t)wire->values.angle_count * MARCUS_BOARD_PIXELS);
     if (!data)
         return 0;
-    mm_reference_init(&data->refs);
+    SDL_SetAtomicInt(&data->refs, 1);
     data->files = store->files;
     data->file = file;
     data->wire = *wire;
@@ -137,7 +139,7 @@ int marcus_board_store_set(MarcusBoardStore *store, MMU32 scene, MMI32 source, M
     {
         old = boards[pos].data;
         boards[pos] = value;
-        mm_reference_release(&old->refs, old, release_data);
+        release_data(old);
         return 1;
     }
     rows.storage = &store->storage;
@@ -146,7 +148,7 @@ int marcus_board_store_set(MarcusBoardStore *store, MMU32 scene, MMI32 source, M
     rows.free_count = -1;
     if (mm_array_insert(&rows, pos, &value, 1) != MM_STORAGE_OK)
     {
-        mm_reference_release(&data->refs, data, release_data);
+        release_data(data);
         return 0;
     }
     store->count = rows.count;

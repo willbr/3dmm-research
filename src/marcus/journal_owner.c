@@ -1,4 +1,5 @@
 #include "journal_owner.h"
+#include "storyboard_store.h"
 #include <SDL3/SDL_atomic.h>
 #include <stdlib.h>
 
@@ -55,6 +56,12 @@ struct MarcusSceneArchiveOwner
 {
     SDL_AtomicInt references;
     MMMovieSceneArchiveJournal journal;
+};
+
+struct MarcusStoryboardOwner
+{
+    SDL_AtomicInt references;
+    MarcusBoardStore journal;
 };
 
 MarcusRangeJournalOwner *marcus_range_owner_create(const MMMovieRangeJournal *source)
@@ -478,6 +485,51 @@ const MMMovieSceneArchiveJournal *marcus_scene_archive_owner_read(const MarcusSc
 }
 
 MMMovieSceneArchiveJournal *marcus_scene_archive_owner_draft(MarcusSceneArchiveOwner *owner)
+{
+    return owner && SDL_GetAtomicInt(&owner->references) == 1 ? &owner->journal : NULL;
+}
+
+MarcusStoryboardOwner *marcus_storyboard_owner_create(const MarcusBoardStore *source)
+{
+    const MMMovieEditFileServices *files = source ? source->files : marcus_file_lease_services();
+    MarcusStoryboardOwner *owner = calloc(1, sizeof(*owner));
+    if (!owner)
+        return NULL;
+    SDL_SetAtomicInt(&owner->references, 1);
+    if (!marcus_board_store_init(&owner->journal, NULL, files))
+    {
+        free(owner);
+        return NULL;
+    }
+    if (source && !marcus_board_store_copy(&owner->journal, source))
+    {
+        marcus_storyboard_owner_release(owner);
+        return NULL;
+    }
+    return owner;
+}
+
+void marcus_storyboard_owner_retain(MarcusStoryboardOwner *owner)
+{
+    if (owner)
+        SDL_AtomicIncRef(&owner->references);
+}
+
+void marcus_storyboard_owner_release(MarcusStoryboardOwner *owner)
+{
+    if (owner && SDL_AtomicDecRef(&owner->references))
+    {
+        marcus_board_store_dispose(&owner->journal);
+        free(owner);
+    }
+}
+
+const MarcusBoardStore *marcus_storyboard_owner_read(const MarcusStoryboardOwner *owner)
+{
+    return owner ? &owner->journal : NULL;
+}
+
+MarcusBoardStore *marcus_storyboard_owner_draft(MarcusStoryboardOwner *owner)
 {
     return owner && SDL_GetAtomicInt(&owner->references) == 1 ? &owner->journal : NULL;
 }

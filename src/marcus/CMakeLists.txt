@@ -230,7 +230,7 @@ if(BUILD_TESTING)
   target_link_libraries(marcus-shape-test PRIVATE marcus-player SDL3::SDL3-static)
   add_executable(marcus-player-test EXCLUDE_FROM_ALL ../../tests/marcus_player_test.c)
   set_target_properties(marcus-player-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-  target_link_libraries(marcus-player-test PRIVATE marcus-player)
+  target_link_libraries(marcus-player-test PRIVATE marcus-player SDL3::SDL3-static)
   # Headless frame helper lifecycle/pixel checks; no application UI input.
   add_executable(marcus-frame-previews-test EXCLUDE_FROM_ALL ../../tests/marcus_frame_previews_test.cpp)
   target_compile_features(marcus-frame-previews-test PRIVATE cxx_std_17)

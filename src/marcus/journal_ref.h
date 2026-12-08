@@ -80,4 +80,8 @@ using MarcusSceneArchiveRef = MarcusJournalRef<MarcusSceneArchiveOwner, MMMovieS
     marcus_scene_archive_owner_create, marcus_scene_archive_owner_retain, marcus_scene_archive_owner_release,
     marcus_scene_archive_owner_read, marcus_scene_archive_owner_draft>;
 
+using MarcusStoryboardRef = MarcusJournalRef<MarcusStoryboardOwner, MarcusBoardStore,
+    marcus_storyboard_owner_create, marcus_storyboard_owner_retain, marcus_storyboard_owner_release,
+    marcus_storyboard_owner_read, marcus_storyboard_owner_draft>;
+
 #endif
