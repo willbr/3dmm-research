@@ -1,4 +1,5 @@
 #include "mm/preview_session.h"
+#include "mm/native_named_file.h"
 #include "mm/native_text.h"
 #include "mm/preview_admission.h"
 #include "mm/private_archive_cache.h"
@@ -116,8 +117,7 @@ static int runtime_begin(void *v)
     ++h->begins;
     return h->runtime_busy ? 0 : step(h);
 }
-static int resource_fixture(void *v, const char *path, int *selected, MMResourceCache **out,
-                             MMChunkOwnerRead **reader)
+static int resource_fixture(void *v, void (*lookup)(MMNativeArchiveLookup *), MMNativeArchiveLookup *request)
 {
     Host *h = (Host *)v;
     MMPrivateArchiveProfile profile = mm_native_archive_profile(MM_TEXT_WINDOWS, 0, 0, 0);
@@ -131,7 +131,10 @@ static int resource_fixture(void *v, const char *path, int *selected, MMResource
     static const unsigned char packed[] = {'K', 'C', 'D', 'C', 4, 0, 0, 1};
     MMU32 number;
     unsigned i;
-    assert(!strcmp(path, "resources"));
+    MMNativePathChar expected[MM_STRING_MAX + 1];
+    (void)lookup;
+    assert(mm_native_archive_filename("resources", expected, NULL));
+    assert(mm_native_paths_equal(mm_native_filename_path(request->name), expected));
     assert(archive);
     writer = mm_private_archive_writer(archive);
     if (!h->missing_palette)
@@ -155,19 +158,19 @@ static int resource_fixture(void *v, const char *path, int *selected, MMResource
         if (h->bad_budget)
             assert(mm_chunk_set_flag(&writer.edit, 0x544d4150UL, number, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
     }
-    *selected = 1;
-    *reader = mm_private_archive_reader(archive);
+    request->selected = 1;
+    request->reader = mm_private_archive_reader(archive);
     cache = mm_private_archive_cache_create(archive, 0, NULL, NULL, NULL);
     assert(cache);
     mm_private_archive_close(archive);
-    *out = cache;
+    request->cache = cache;
     return MM_ARCHIVE_READ_OK;
 }
 static int open_input(Host *h, const char *path, MMNativeArchiveInput *out)
 {
     MMArchiveReaderOptions options = {0};
     MMNativeArchiveOpenOptions open_options = {NULL, 255, MM_NATIVE_ARCHIVE_PREVIEW, 0, 0};
-    MMNativeArchivePathHost opener = {NULL, NULL, 0, resource_fixture};
+    MMNativeArchivePathHost opener = {NULL, NULL, 0, NULL, resource_fixture};
     options.max_packed_bytes = 64UL * 1024 * 1024;
     options.max_string_bytes = 64UL * 1024 * 1024;
     open_options.reader = &options;

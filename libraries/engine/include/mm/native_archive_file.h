@@ -86,15 +86,25 @@ typedef struct MMNativeArchiveCacheProfile
 MMResourceCache *mm_native_archive_open_cache(const MMNativeArchiveCacheProfile *, struct MMFilenameValue *,
                                               int media, MMI32 budget);
 
+typedef struct MMNativeArchiveLookup
+{
+    const struct MMSharedArchiveCacheServices *services;
+    struct MMFilenameValue *name;
+    MMResourceCache *cache;
+    struct MMChunkOwnerRead *reader;
+    int selected;
+} MMNativeArchiveLookup;
+
 typedef struct MMNativeArchivePathHost
 {
     void *context;
     const MMTextHost *text;
     int ansi;
-    /* Look up an existing live archive using the converted, terminated path.
-     * Return an MMArchiveReadResult. A selected archive supplies an owned
-     * cache and borrowed reader. A selected failure is authoritative. */
-    int (*lookup)(void *, const char *, int *selected, MMResourceCache **, struct MMChunkOwnerRead **);
+    const struct MMSharedArchiveCacheServices *live;
+    /* Optional synchronous host scope for the C lookup. It may supply the
+     * live services lazily or provide a cache and its borrowed reader.
+     * Return an MMArchiveReadResult. A selected failure is authoritative. */
+    int (*invoke)(void *, void (*lookup)(MMNativeArchiveLookup *), MMNativeArchiveLookup *);
 } MMNativeArchivePathHost;
 
 typedef struct MMNativeArchiveOpenOptions
@@ -104,10 +114,11 @@ typedef struct MMNativeArchiveOpenOptions
     int mode, expanded, check_live_links;
 } MMNativeArchiveOpenOptions;
 
-/* Validate a counted UTF-8 path, try the live lookup where representable, then
+/* Validate a counted UTF-8 path, try a counted native filename for live lookup, then
  * open the stored file if no live archive was selected. The optional link
  * check supplies the parent on MM_ARCHIVE_INVALID_LIVE_CHILD. The reader's
  * accept callback runs before publication. Initialize the input to zero.
+ * A declined live lookup clears its assertion before the stored open.
  * Callbacks run synchronously and may not unwind. */
 int mm_native_archive_input_open_path(MMNativeArchiveInput *, const char *path, size_t path_bytes,
                                        const MMNativeArchiveOpenOptions *, const MMNativeArchivePathHost *,

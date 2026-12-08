@@ -5,7 +5,6 @@
 #include <utility>
 #include "kauai_core.h"
 #include "mm/native_text.h"
-#include "mm/private_archive_cache.h"
 #include "private_archive_host.h"
 #include "resource_archive_host.h"
 #undef size
@@ -34,20 +33,11 @@ bool ReadArchiveTextUtf8(const void *value, std::size_t count, unsigned unit, st
     return true;
 }
 
-int LookupLiveArchive(void *context, const char *path, int *selected, MMResourceCache **cache,
-                      MMChunkOwnerRead **reader)
+int InvokeLiveLookup(void *context, void (*lookup)(MMNativeArchiveLookup *), MMNativeArchiveLookup *request)
 try
 {
-    String pathString;
-    Filename filename;
-    pathString.SetSzs(const_cast<char *>(path));
-    if (filename.FBuildFromPath(&pathString))
-    {
-        auto name = filename.CoreValue();
-        *cache = mm_shared_archive_cache_open(KauaiSourceArchiveCacheProfile()->live, &name, 0, 0, selected, reader);
-    }
-    if (!*selected)
-        mm_native_diagnostics_clear_assertion();
+    request->services = KauaiSourceArchiveCacheProfile()->live;
+    lookup(request);
     return MM_ARCHIVE_READ_OK;
 }
 catch (...)
@@ -113,7 +103,7 @@ try
     constexpr int ansi = 0;
 #endif
     std::exception_ptr exception;
-    const MMNativeArchivePathHost host = {&exception, mm_native_text_host(), ansi, LookupLiveArchive};
+    const MMNativeArchivePathHost host = {&exception, mm_native_text_host(), ansi, nullptr, InvokeLiveLookup};
     const MMNativeArchiveOpenOptions openOptions = {&readerOptions, kcbMaxDataStn, mode, profile.expanded,
                                                     checkLiveLinks};
     MMChunkEntry failed{};

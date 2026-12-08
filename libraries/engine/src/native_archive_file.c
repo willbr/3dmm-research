@@ -2,6 +2,7 @@
 #include "mm/chunk_copy.h"
 #include "mm/file_owner.h"
 #include "mm/filename_path.h"
+#include "mm/native_diagnostics.h"
 #include "mm/native_named_file.h"
 #include "mm/native_runtime.h"
 #include "mm/native_text.h"
@@ -18,55 +19,26 @@ struct MMNativeArchiveFile
     MMU32 flags;
 };
 
-static MMI32 archive_full_path(void *context, const void *input, void *output, MMI32 capacity)
+static int archive_filename_value(const char *path, const MMFilenameValue *filename, const MMFilenamePathHost *host)
 {
-    (void)context;
-    return (MMI32)mm_native_full_path(input, output, (size_t)capacity, NULL);
-}
-
-static int archive_path_separator(void *context, unsigned character)
-{
-    (void)context;
-    return mm_native_is_separator((MMNativePathChar)character);
-}
-
-static unsigned archive_native_separator(void *context)
-{
-    (void)context;
-    return (unsigned)mm_native_separator();
-}
-
-static unsigned archive_upper_byte(void *context, unsigned character)
-{
-    char byte = (char)character;
-    (void)context;
-    mm_native_text_case_mapped(&byte, 1, 1);
-    return (unsigned char)byte;
+    MMNativeFilename storage;
+    const MMFilenameValue input = mm_native_filename_view(&storage);
+    if (!path)
+        return 0;
+    mm_string_from_ansi(&input.path, mm_native_text_host(), path, strlen(path));
+    return mm_filename_build(filename, host, &input.path, MM_FILENAME_NIL);
 }
 
 int mm_native_archive_filename(const char *path, MMNativePathChar *full, const MMStringValue *leaf)
 {
-    MMNativePathChar input_data[MM_STRING_MAX + 2], full_data[MM_STRING_MAX + 2];
-    MMStringValue input = {0};
-    MMFilenameState state = {0};
-    MMFilenameValue filename = {0};
-    MMFilenamePathHost host = {0};
-
-    if (!path)
-        return 0;
-    input.buffer = input_data;
-    filename.state = &state;
-    filename.path.buffer = full_data;
-    input.unit = filename.path.unit = sizeof(MMNativePathChar);
-    host.full_path = archive_full_path;
-    host.separator = archive_native_separator;
-    host.value.separator = archive_path_separator;
-    host.value.upper = archive_upper_byte;
-    mm_string_from_ansi(&input, mm_native_text_host(), path, strlen(path));
-    if (!mm_filename_build(&filename, &host, &input, MM_FILENAME_NIL))
+    MMNativeFilename storage;
+    const MMFilenameValue filename = mm_native_filename_view(&storage);
+    const MMFilenamePathHost host = mm_native_filename_path_host();
+    if (!archive_filename_value(path, &filename, &host))
         return 0;
     if (full)
-        memcpy(full, full_data + 1, ((size_t)mm_string_value_count(&filename.path) + 1) * sizeof(*full));
+        memcpy(full, mm_native_filename_path(&filename),
+               ((size_t)mm_string_value_count(&filename.path) + 1) * sizeof(*full));
     if (leaf)
         mm_filename_get_leaf(&filename, &host.value, leaf);
     return 1;
@@ -481,20 +453,54 @@ static int open_stored_path(MMNativeArchiveInput *input, const char *path, size_
     return status;
 }
 
+static void lookup_live_archive(MMNativeArchiveLookup *request)
+{
+    if (request->services)
+        request->cache = mm_shared_archive_cache_open(request->services, request->name, 0, 0,
+                                                     &request->selected, &request->reader);
+}
+
+static int lookup_counted_live(MMNativeArchiveInput *input, const char *path, size_t bytes,
+                               const MMNativeArchivePathHost *host, int *selected)
+{
+    char legacy_path[MM_STRING_MAX + 1];
+    MMNativeFilename storage;
+    MMFilenameValue filename = mm_native_filename_view(&storage);
+    const MMFilenamePathHost paths = mm_native_filename_path_host();
+    MMNativeArchiveLookup request = {0};
+    int status = MM_ARCHIVE_READ_OK;
+    if (!host || (!host->invoke && !host->live) ||
+        mm_native_archive_legacy_path(path, bytes, host->ansi, host->text, legacy_path) != MM_ARCHIVE_PATH_OK)
+        return status;
+    if (archive_filename_value(legacy_path, &filename, &paths))
+    {
+        request.name = &filename;
+        request.services = host->live;
+        if (host->invoke)
+            status = host->invoke(host->context, lookup_live_archive, &request);
+        else
+            lookup_live_archive(&request);
+        input->live = request.cache;
+        input->live_reader = request.reader;
+        *selected = request.selected;
+    }
+    if (status == MM_ARCHIVE_READ_OK && !*selected)
+        mm_native_diagnostics_clear_assertion();
+    return status;
+}
+
 int mm_native_archive_input_open_path(MMNativeArchiveInput *input, const char *path, size_t bytes,
                                       const MMNativeArchiveOpenOptions *options, const MMNativeArchivePathHost *host,
                                       MMChunkEntry *failed_parent)
 {
     MMNativeArchiveInput next = {0};
-    char legacy_path[MM_STRING_MAX + 1];
     int selected = 0, status = MM_ARCHIVE_READ_OK;
     if (!input || !options || !options->reader)
         return MM_ARCHIVE_INVALID_PAYLOAD;
     if (!path || !bytes || bytes == (size_t)-1 || memchr(path, 0, bytes))
         return MM_ARCHIVE_PATH_ARGUMENT;
-    if (options->mode != MM_NATIVE_ARCHIVE_STORED && host && host->lookup &&
-        mm_native_archive_legacy_path(path, bytes, host->ansi, host->text, legacy_path) == MM_ARCHIVE_PATH_OK)
-        status = host->lookup(host->context, legacy_path, &selected, &next.live, &next.live_reader);
+    if (options->mode != MM_NATIVE_ARCHIVE_STORED)
+        status = lookup_counted_live(&next, path, bytes, host, &selected);
     if (status == MM_ARCHIVE_READ_OK)
     {
         if (selected)

@@ -41526,3 +41526,41 @@ suite `20261208T201242Z-1340b4b8`. All 144 retail verdicts matched,
 including 45 differences and 40 inconclusive comparisons.
 Byte-identical generated capture and test resource files share disk
 storage. Evidence is in `tmp/c89-source-archive-binding`.
+
+## C89 counted archive lookup (8 December 2026)
+
+The C archive opener converts counted UTF-8 input to a native
+filename for live lookup. Its fallback opens the original UTF-8 path.
+An unselected live lookup clears its assertions before the stored read.
+A selected live failure remains authoritative, and a failed open keeps
+the caller's previous reader. Archive's host initializes the live services
+inside its exception guard.
+
+The C fixtures check direct registered lookup and stored fallback,
+counted and embedded-NUL paths, diagnostics from declined and selected
+lookups, and a corrupt live child with its parent identity. The Preview
+fixture exercises the same counted-name boundary.
+
+Studio and Marcus rebuilt, and Marcus was relaunched. All 55 focused x64
+tests, 49 focused x86 tests, 24 standalone x86 tests and 31 strict C89
+syntax checks passed, along with the separate Archive API suite. The x64
+filename sequence check failed on the first run and passed in isolation
+and on a full rerun with a fresh temporary directory. The C archive source
+compiled in both Windows path profiles on x86 and x64 and on Linux x64.
+
+Studio's save, close and reopen round trip matched the prior movie bytes
+and all 18 fingerprints and released its private workspaces. Ordinary and
+read-only saves, the recovered locked save, six VMM outputs and five
+portable workflow images matched the prior build byte for byte. Rejecting
+a malformed VMM restored the previous mounts, actor state and viewport.
+Retail reopened Save As, Save and the recovered output with matching
+actor state in suite `20261208T204624Z-aba9e4b9`.
+
+Suite `20261208T204726Z-07b1bae4` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per player,
+eight Marcus frame and presentation sequences, two audible PCM captures,
+and eight SDL frame, presentation and sound-event sequences matched suite
+`20261208T202828Z-a715bb57`. All 144 retail verdicts matched, including
+45 differences and 40 inconclusive comparisons. Byte-identical generated
+captures and test resources share disk storage. Evidence is in
+`tmp/c89-counted-archive-lookup`.

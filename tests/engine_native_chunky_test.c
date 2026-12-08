@@ -3,8 +3,10 @@
 #include "mm/file_owner.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/native_archive_file.h"
+#include "mm/native_diagnostics.h"
 #include "mm/native_files.h"
 #include "mm/native_named_file.h"
+#include "mm/native_text.h"
 #include "mm/private_archive_cache.h"
 #include <errno.h>
 #include <stdio.h>
@@ -414,21 +416,26 @@ typedef struct NativeArchiveTest
 {
     const char *path;
     MMPrivateArchive *archive;
-    int live_calls, select_live;
+    int live_calls, select_live, diagnose;
 } NativeArchiveTest;
 
-static int test_live_path(void *p, const char *path, int *selected, MMResourceCache **cache, MMChunkOwnerRead **reader)
+static int test_live_path(void *p, void (*lookup)(MMNativeArchiveLookup *), MMNativeArchiveLookup *request)
 {
     NativeArchiveTest *test = p;
+    MMNativePathChar expected[MM_STRING_MAX + 1];
+    (void)lookup;
     ++test->live_calls;
-    if (strcmp(path, test->path))
+    if (!mm_native_archive_filename(test->path, expected, NULL) ||
+        !mm_native_paths_equal(mm_native_filename_path(request->name), expected))
         return MM_ARCHIVE_INVALID_PATH_ENCODING;
-    *selected = test->select_live;
+    if (test->diagnose)
+        mm_native_diagnostics_record_assertion("Live lookup diagnostic");
+    request->selected = test->select_live;
     if (test->archive)
     {
-        *reader = mm_private_archive_reader(test->archive);
-        *cache = mm_private_archive_cache_create(test->archive, 0, NULL, NULL, NULL);
-        if (!*cache)
+        request->reader = mm_private_archive_reader(test->archive);
+        request->cache = mm_private_archive_cache_create(test->archive, 0, NULL, NULL, NULL);
+        if (!request->cache)
             return MM_ARCHIVE_MEMORY;
     }
     return MM_ARCHIVE_READ_OK;
@@ -438,6 +445,12 @@ static int reject_reader(void *context)
 {
     (void)context;
     return 0;
+}
+
+static int accept_clean_reader(void *context)
+{
+    (void)context;
+    return mm_native_diagnostics_assertion() == NULL;
 }
 
 static int check_counted_live(const char *path)
@@ -450,7 +463,7 @@ static int check_counted_live(const char *path)
     MMArchiveReaderOptions options = {0};
     MMNativeArchiveOpenOptions open_options = {NULL, MM_CHUNK_NAME_WIRE_BYTES, MM_NATIVE_ARCHIVE_STORED, 0, 1};
     NativeArchiveTest source = {0};
-    MMNativeArchivePathHost host = {NULL, NULL, 0, test_live_path};
+    MMNativeArchivePathHost host = {NULL, NULL, 0, NULL, test_live_path};
     MMNativeArchiveInput input = {0};
     MMArchiveReader *previous;
     MMArchiveWriter writer;
@@ -483,14 +496,18 @@ static int check_counted_live(const char *path)
         goto done;
     host.ansi = 0;
     source.path = working;
+    source.diagnose = 1;
     if (mm_native_archive_input_open_path(&input, working, sizeof(working) - 1, &open_options, &host, NULL) !=
             MM_ARCHIVE_INVALID_PAYLOAD ||
-        source.live_calls != 1 || input.reader != previous)
+        source.live_calls != 1 || input.reader != previous || !mm_native_diagnostics_assertion())
         goto done;
+    mm_native_diagnostics_clear_assertion();
     source.select_live = 0;
     source.path = path;
+    options.accept = accept_clean_reader;
     if (mm_native_archive_input_open_path(&input, counted, bytes, &open_options, &host, NULL) != MM_ARCHIVE_READ_OK ||
-        source.live_calls != 1 + (bytes <= MM_STRING_MAX) || input.live || !input.stored.index ||
+        source.live_calls != 1 + (bytes <= MM_STRING_MAX && mm_native_archive_filename(path, NULL, NULL)) ||
+        input.live || !input.stored.index ||
         input.mode != MM_NATIVE_ARCHIVE_PREVIEW)
         goto done;
     previous = input.reader;
@@ -499,6 +516,7 @@ static int check_counted_live(const char *path)
         input.reader != previous)
         goto done;
     options.accept = NULL;
+    source.diagnose = 0;
     source.archive = mm_native_private_archive_temporary(&profile);
     if (!source.archive)
         goto done;
@@ -521,6 +539,7 @@ static int check_counted_live(const char *path)
              MM_ARCHIVE_READ_OK &&
          input.live && input.mode == MM_NATIVE_ARCHIVE_LIVE && !input.stored.index;
 done:
+    mm_native_diagnostics_clear_assertion();
     mm_native_archive_input_close(&input);
     mm_private_archive_close(source.archive);
     free(counted);
@@ -708,6 +727,32 @@ static void release_source_cache(void *context, void *memory, MMU32 bytes)
     (void)bytes;
 }
 
+static int check_registered_counted_input(const MMSharedArchiveCacheServices *live, const MMFilenameValue *name,
+                                          MMChunkOwnerRead *expected)
+{
+    char utf8[MM_STRING_UTF8_MAX];
+    size_t count = mm_string_value_count(&name->path);
+    MMArchiveReaderOptions reader_options = {0};
+    MMNativeArchiveOpenOptions options = {NULL, MM_CHUNK_NAME_WIRE_BYTES, MM_NATIVE_ARCHIVE_PREVIEW, 0, 1};
+    MMNativeArchivePathHost host = {0};
+    MMNativeArchiveInput input = {0};
+    int ok;
+#ifdef _WIN32
+    if (mm_string_text_utf8(mm_native_text_host(), mm_native_filename_path(name), count,
+                            name->path.unit, utf8, sizeof(utf8), &count) != 1)
+        return 0;
+    host.ansi = 1;
+#else
+    memcpy(utf8, mm_native_filename_path(name), count);
+#endif
+    options.reader = &reader_options;
+    host.live = live;
+    ok = mm_native_archive_input_open_path(&input, utf8, count, &options, &host, NULL) == MM_ARCHIVE_READ_OK &&
+         input.live_reader == expected && (expected ? input.live != NULL : input.stored.index != NULL);
+    mm_native_archive_input_close(&input);
+    return ok;
+}
+
 static int check_working_archive(const MMBlockFileServices *blocks)
 {
     static const MMU32 type = 0x54455354UL;
@@ -776,9 +821,10 @@ static int check_working_archive(const MMBlockFileServices *blocks)
     cache = mm_native_archive_open_cache(&sources, &name, 1, 128);
     reader = cache ? mm_resource_cache_reader(cache) : NULL;
     ok = ok && reader && reader->storage->owner->add_to_extra &&
-         mm_resource_cache_contains(cache, type, number, 0);
+         mm_resource_cache_contains(cache, type, number, 0) && check_registered_counted_input(&live, &name, reader);
     if (cache)
         mm_resource_cache_release(cache);
+    ok = ok && check_registered_counted_input(&live, &name, NULL);
 
     reject.context = &rejected;
     rejecting.owner_allocator = &reject;

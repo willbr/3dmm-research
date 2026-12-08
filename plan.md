@@ -4665,9 +4665,17 @@ selected. Archive and Preview use the same live-graph binding. The
 standalone probe checks the stored and working paths on one registered
 archive and confirms that a selected live-open failure is authoritative.
 
-Next, move the counted UTF-8 archive input's native-name conversion and
-live lookup into C. Preserve the immutable UTF-8 path fallback and
-Archive's reader diagnostics.
+The counted UTF-8 archive opener now converts representable paths into
+native C filename values and selects live graphs through the C provider.
+It opens the original UTF-8 path for the immutable fallback, clears
+assertions from a declined lookup and retains diagnostics for a selected
+live failure. Archive's host supplies services lazily inside its
+exception boundary. The standalone C probe exercises direct registered
+lookup, stored fallback and failure before publication.
+
+Next, move the attached legacy graph's file-token mapping and open
+preparation into C. Preserve the existing graph identity, cache ownership
+and legacy diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
