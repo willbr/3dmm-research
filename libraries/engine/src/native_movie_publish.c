@@ -1,5 +1,6 @@
 #include "mm/native_movie_publish.h"
 #include "mm/native_files.h"
+#include "mm/native_stage.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -57,19 +58,12 @@ MMMoviePublishResult mm_native_movie_publish_utf8(const char *destination, void 
 {
     MovieStage stage = {0};
     MMMoviePublishServices services = {NULL, reserve, write, replace, discard};
-    const char *p;
     char *paths;
     size_t capacity;
     MMMoviePublishResult result;
     if (!destination || !*destination || !write_candidate)
         return MM_MOVIE_PUBLISH_STAGE_FAILED;
-    for (p = destination; *p; ++p)
-        if (mm_native_is_separator(*p))
-            stage.parent_bytes = (size_t)(p - destination) + 1;
-#ifdef _WIN32
-    if (!stage.parent_bytes && destination[0] && destination[1] == ':')
-        stage.parent_bytes = 2;
-#endif
+    stage.parent_bytes = mm_native_stage_parent_bytes(destination);
     if (stage.parent_bytes > (size_t)-1 / 3 - sizeof(".3dmm-save-00000000-00/movie.3mm"))
         return MM_MOVIE_PUBLISH_STAGE_FAILED;
     capacity = stage.parent_bytes + sizeof(".3dmm-save-00000000-00/movie.3mm");

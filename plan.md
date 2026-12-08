@@ -4607,8 +4607,15 @@ The provider acquires existing names without opening them, flushes the
 retained target, and reads its current name. Save replacement releases
 and reacquires the target through the same provider.
 
-Next, move Studio's save-stage directory selection onto the C89 native
-path services and keep the Filename conversion at the Studio boundary.
+The C89 native path services now choose Studio's save staging directory.
+They use the system temporary directory for working copies and the
+destination's parent for recovery. Studio supplies and consumes native
+paths at the Filename boundary. Marcus publication uses the same
+destination parent rules.
+
+Next, bind save-stage cleanup to the registered file provider so the
+Studio callback no longer has to supply a Kauai registry to the stage
+destructor.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

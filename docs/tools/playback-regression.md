@@ -41200,3 +41200,41 @@ captures, and eight SDL frame, presentation and sound event sequences
 matched the preceding build. All 144 retail verdicts matched, including
 45 differences and 40 inconclusive comparisons. Evidence is in
 `tmp/c89-archive-file-open`.
+
+## C89 native save staging paths (8 December 2026)
+
+Studio now chooses its save staging directory through the C89 native
+path services. Working copies use the system temporary directory.
+Recovery stages use the destination's parent, with the same parent
+rules used by Marcus publication. The native API returns the bounded
+candidate path ready for Studio's Filename wrapper. Checks cover
+accented destination and temporary paths, an unchanged output buffer
+on a short path result, and release of the unused directory.
+
+Studio's ordinary and read-only saves, locked-file recovery and six
+VMMs matched the preceding build byte for byte. Retail reopened Save,
+Save As and the recovered output with matching actor state in suite
+`20261208T180902Z-20672421`. Studio restored mounts, actor state and
+viewport after rejecting a malformed VMM. Three sound-browser saves,
+nine viewport captures and six sampled Studio VMM frames matched.
+
+The native round trip matched the movie bytes and 18 runtime
+fingerprints and released its private workspaces. Marcus reproduced the
+caption, clipboard and ordinary VMM saves. Sampled storyboard and
+sound-edit VMM frames matched. The first x64 dummy take saved 1,175
+silent samples versus 939 in the reference. Its chunk graph, other
+payloads and PCM format matched. A repeat saved 939 samples and matched
+the reference movie byte for byte. The x86 take also matched.
+
+All 53 focused x64 checks, 41 x86 checks, 31 C89 syntax checks and 21
+standalone x86 tests passed. The changed native sources passed strict
+C89 compilation for Windows x86 and x64 in both path profiles and for
+Linux x64. Studio and Marcus rebuilt, and Marcus was relaunched.
+
+Suite `20261208T180615Z-9a5c314f` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. All 251 seek images per
+player, eight Marcus frame and presentation sequences, two audible PCM
+captures, and eight SDL frame, presentation and sound event sequences
+matched the preceding build. All 144 retail verdicts matched, including
+45 differences and 40 inconclusive comparisons. Evidence is in
+`tmp/c89-native-save-stage`.

@@ -1,6 +1,7 @@
 // Licensed under the MIT License.
 #include "mm/v3dmm.h"
 #include "mm/native_movie_publish.h"
+#include "mm/native_stage.h"
 #include "mm/vmm_file.h"
 #include "studio_vmm_content.h"
 #include "studio_vxp_store.h"
@@ -79,6 +80,49 @@ void CopyTests(const fs::path &root)
     const auto entries = std::distance(fs::directory_iterator(root), fs::directory_iterator());
     Reject([&] { V::Copy(selection, blocked); });
     Check(fs::is_empty(blocked) && std::distance(fs::directory_iterator(root), fs::directory_iterator()) == entries);
+}
+
+void NativeMovieStageTests(const fs::path &root)
+{
+    const auto parent = root / "legacy-stage";
+    const auto destination = parent / "movie.3mm";
+    fs::create_directory(parent);
+#ifdef UNICODE
+    const auto units = destination.u16string();
+    const std::basic_string<MMNativePathChar> input(units.begin(), units.end());
+    const auto nativePath = [](const MMNativePathChar *path) {
+        return fs::path(std::u16string(path, path + std::char_traits<MMNativePathChar>::length(path)));
+    };
+#else
+    const auto input = destination.string();
+    const auto nativePath = [](const MMNativePathChar *path) { return fs::path(path); };
+#endif
+    Check(mm_native_stage_parent_bytes("movie.3mm") == 0);
+    Check(mm_native_stage_parent_bytes("/movie.3mm") == 1);
+#ifdef _WIN32
+    Check(mm_native_stage_parent_bytes("C:movie.3mm") == 2);
+    Check(mm_native_stage_parent_bytes("C:\\movie.3mm") == 3);
+#endif
+    int status;
+    MMNativePathChar output[256] = {'X', 0};
+    Check(!mm_native_stage_open_movie(input.c_str(), output, 2, &status) && status == MM_NATIVE_STAGE_FAILED &&
+          output[0] == 'X' && output[1] == 0 && fs::is_empty(parent));
+    auto stage = mm_native_stage_open_movie(input.c_str(), output, 256, &status);
+    Check(stage && status == MM_NATIVE_STAGE_OK);
+    const auto candidate = fs::u8path(mm_native_stage_path(stage));
+    Check(candidate == nativePath(output) && candidate.filename() == "m" && !fs::exists(candidate));
+    Check(candidate.parent_path().parent_path() == parent && fs::is_directory(candidate.parent_path()));
+    mm_native_stage_close(stage);
+    Check(fs::is_empty(parent));
+
+    MMNativePathChar temporary[256];
+    Check(mm_native_temp_path(temporary, 256) != 0);
+    stage = mm_native_stage_open_movie(nullptr, output, 256, &status);
+    Check(stage && status == MM_NATIVE_STAGE_OK);
+    const auto workspace = nativePath(output).parent_path();
+    Check(fs::equivalent(workspace.parent_path(), nativePath(temporary)));
+    mm_native_stage_close(stage);
+    Check(!fs::exists(workspace));
 }
 
 void FailedBundleOutputTests(const fs::path &root)
@@ -592,6 +636,7 @@ int main(int argc, char **argv)
         auto root = parent / ("run-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::create_directory(root);
         CopyTests(root);
+        NativeMovieStageTests(root);
         FailedBundleOutputTests(root);
         Tests(root);
         CatalogTests(root / "catalog-checks");

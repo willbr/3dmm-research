@@ -1,7 +1,8 @@
 /* Licensed under the MIT License. */
 #include "mm/native_stage.h"
 #include "mm/file_ops.h"
-#include "mm/native_files.h"
+#include "mm/native_text.h"
+#include "mm/string_wire.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,18 +19,18 @@ static int flat(const char *leaf)
     return !strpbrk(leaf, "/\\:");
 }
 
-MMNativeStage *mm_native_stage_open(const char *parent, const char *prefix, const char *leaf, int *status)
+static MMNativeStage *open_stage(const char *parent, size_t parent_bytes, int add_separator,
+                                const char *prefix, const char *leaf, int *status)
 {
     MMNativeStage *stage;
-    size_t parent_bytes, prefix_bytes, leaf_bytes, capacity, extra, base;
+    size_t prefix_bytes, leaf_bytes, capacity, extra, base;
     unsigned attempt;
     MMU32 stamp = (MMU32)time(NULL) ^ (MMU32)clock();
 
     *status = MM_NATIVE_STAGE_FAILED;
-    if (!parent || !*parent || !prefix || !flat(prefix) ||
+    if (!prefix || !flat(prefix) ||
         (leaf && (!*leaf || !flat(leaf) || !strcmp(leaf, ".") || !strcmp(leaf, ".."))))
         return NULL;
-    parent_bytes = strlen(parent);
     prefix_bytes = strlen(prefix);
     leaf_bytes = leaf ? strlen(leaf) : 0;
     *status = MM_NATIVE_STAGE_MEMORY;
@@ -52,7 +53,7 @@ MMNativeStage *mm_native_stage_open(const char *parent, const char *prefix, cons
     stage->path = leaf ? stage->directory + capacity : NULL;
     memcpy(stage->directory, parent, parent_bytes);
     base = parent_bytes;
-    if (!mm_native_is_separator((MMNativePathChar)parent[base - 1]))
+    if (add_separator)
         stage->directory[base++] = (char)mm_native_separator();
     memcpy(stage->directory + base, prefix, prefix_bytes);
     base += prefix_bytes;
@@ -78,6 +79,105 @@ MMNativeStage *mm_native_stage_open(const char *parent, const char *prefix, cons
     }
     free(stage);
     return NULL;
+}
+
+MMNativeStage *mm_native_stage_open(const char *parent, const char *prefix, const char *leaf, int *status)
+{
+    size_t length;
+    if (!parent || !*parent)
+    {
+        *status = MM_NATIVE_STAGE_FAILED;
+        return NULL;
+    }
+    length = strlen(parent);
+    return open_stage(parent, length, !mm_native_is_separator((MMNativePathChar)parent[length - 1]),
+                      prefix, leaf, status);
+}
+
+size_t mm_native_stage_parent_bytes(const char *destination)
+{
+    const char *p;
+    size_t parent = 0;
+    for (p = destination; *p; ++p)
+        if (mm_native_is_separator((MMNativePathChar)*p))
+            parent = (size_t)(p - destination) + 1;
+#ifdef _WIN32
+    if (!parent && destination[0] && destination[1] == ':')
+        parent = 2;
+#endif
+    return parent;
+}
+
+static int stage_path_to_utf8(const MMNativePathChar *path, char *output, size_t capacity)
+{
+    size_t length = 0;
+    while (length <= MM_STRING_MAX && path[length])
+        ++length;
+    if (!length || length > MM_STRING_MAX)
+        return 0;
+#ifdef _WIN32
+    {
+#ifdef UNICODE
+        const unsigned short *units = path;
+#else
+        unsigned short units[MM_STRING_MAX];
+        length = mm_text_utf16(mm_native_text_host(), path, length, MM_TEXT_WINDOWS, units, MM_STRING_MAX);
+#endif
+        if (!length || mm_text_write_utf8(units, length, output, capacity - 1, &length) != 1)
+            return 0;
+    }
+#else
+    if (length >= capacity)
+        return 0;
+    memcpy(output, path, length);
+#endif
+    output[length] = 0;
+    return 1;
+}
+
+static int stage_path_to_native(const char *path, MMNativePathChar *output, size_t capacity)
+{
+    size_t length = strlen(path);
+#ifdef _WIN32
+    unsigned short units[MM_STRING_MAX];
+#ifndef UNICODE
+    char ansi[MM_STRING_MAX];
+#endif
+    if (mm_text_read_utf8(path, length, units, MM_STRING_MAX, &length) != 1)
+        return 0;
+#ifdef UNICODE
+    path = (const char *)units;
+#else
+    length = mm_text_ansi_from_units(mm_native_text_host(), units, length, ansi, sizeof(ansi), 1);
+    path = ansi;
+#endif
+#endif
+    if (!length || length >= capacity || length > MM_STRING_MAX)
+        return 0;
+    memcpy(output, path, length * sizeof(*output));
+    output[length] = 0;
+    return 1;
+}
+
+MMNativeStage *mm_native_stage_open_movie(const MMNativePathChar *destination, MMNativePathChar *output,
+                                         size_t capacity, int *status)
+{
+    MMNativePathChar temporary[MM_STRING_MAX + 1];
+    char path[3 * MM_STRING_MAX + 1];
+    MMNativeStage *stage;
+    *status = MM_NATIVE_STAGE_FAILED;
+    if (!output || !capacity || (!destination && !mm_native_temp_path(temporary, MM_STRING_MAX + 1)) ||
+        !stage_path_to_utf8(destination ? destination : temporary, path, sizeof(path)))
+        return NULL;
+    stage = destination ? open_stage(path, mm_native_stage_parent_bytes(path), 0, "", "m", status) :
+                          mm_native_stage_open(path, "", "m", status);
+    if (stage && !stage_path_to_native(stage->path, output, capacity))
+    {
+        mm_native_stage_close(stage);
+        *status = MM_NATIVE_STAGE_FAILED;
+        return NULL;
+    }
+    return stage;
 }
 
 const char *mm_native_stage_directory(const MMNativeStage *stage) { return stage->directory; }

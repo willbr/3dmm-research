@@ -29,7 +29,6 @@ Actors, Text boxes, etc.
 #include <cstdio>
 #include <exception>
 #include <memory>
-#include "file_browser.h"
 #include "soc.h"
 #include "document_storage_host.h"
 #include "resource_archive_host.h"
@@ -153,35 +152,20 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
         auto &name = destination ? host.unique : host.temporary;
         try
         {
-            std::string parent;
+            String text;
             if (destination)
-            {
-                String text;
                 destination->GetStnPath(&text);
-                std::basic_string<KauaiFiles::PathChar> path(text.Psz());
-                while (!path.empty() && !KauaiFiles::IsSeparator(path.back()))
-                    path.pop_back();
-                if (!path.empty())
-                    parent = KauaiFiles::Utf8FromNativePath(path.c_str());
-            }
-            else
-            {
-                KauaiFiles::PathChar path[kcchMaxStn + 1];
-                if (KauaiFiles::TempPath(path, kcchMaxStn + 1))
-                    parent = KauaiFiles::Utf8FromNativePath(path);
-            }
+            MMNativePathChar native[kcchMaxStn + 1];
             int status;
             std::unique_ptr<MMNativeStage, decltype(&mm_native_stage_close)> stage(
-                mm_native_stage_open(parent.c_str(), "", "m", &status), mm_native_stage_close);
-            std::basic_string<KauaiFiles::PathChar> native;
-            if (!stage || !KauaiFiles::NativePathFromUtf8(mm_native_stage_path(stage.get()), native) ||
-                native.empty() || native.length() > kcchMaxStn)
+                mm_native_stage_open_movie(destination ? text.Psz() : nullptr, native, kcchMaxStn + 1, &status),
+                mm_native_stage_close);
+            if (!stage)
             {
                 PushErc(ercFniGeneral);
                 return 0;
             }
-            String text;
-            text.SetRgch(&native[0], static_cast<LegacyLong>(native.length()));
+            text.SetSz(native);
             if (!name.FBuildFromPath(&text, destination ? destination->Ftg() : vftgTemp))
                 return 0;
             *out = {&name, stage.release(), [](void *owner) {
@@ -205,8 +189,8 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
     s.read_only = [](void *, void *p) -> int {
         String path;
         static_cast<PFilename>(p)->GetStnPath(&path);
-        KauaiFiles::PathInfo info;
-        return KauaiFiles::Info(path.Psz(), &info) == KauaiFiles::Status::Found && info.readOnly;
+        MMNativePathInfo info;
+        return mm_native_path_info(path.Psz(), &info) == MM_NATIVE_FOUND && info.read_only;
     };
     s.container_name = [](void *p) -> void * { return &static_cast<SaveHost *>(p)->movie->_containerName; };
     s.copy_container_name = [](void *p, void *output) {

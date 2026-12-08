@@ -1,6 +1,7 @@
 /* Licensed under the MIT License. */
 #ifndef MM_NATIVE_STAGE_H
 #define MM_NATIVE_STAGE_H
+#include "native_files.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -14,6 +15,16 @@ enum { MM_NATIVE_STAGE_OK, MM_NATIVE_STAGE_MEMORY, MM_NATIVE_STAGE_FAILED };
  * leaf names an unused file there. The caller owns any file it creates.
  * Closing releases the path strings and removes the directory if empty. */
 MMNativeStage *mm_native_stage_open(const char *parent, const char *prefix, const char *leaf, int *status);
+/* Count the parent prefix of a UTF-8 destination, including its last
+ * separator or a Windows drive prefix. A bare filename has no prefix. */
+size_t mm_native_stage_parent_bytes(const char *destination);
+/* Reserve a private movie stage beside the native destination, or in the
+ * native temporary directory when destination is null. The input and candidate
+ * use legacy filename lengths. On success output receives the terminated
+ * candidate in native path units. Failure leaves output unchanged and
+ * releases any reservation made before the candidate could be returned. */
+MMNativeStage *mm_native_stage_open_movie(const MMNativePathChar *destination, MMNativePathChar *output,
+                                         size_t capacity, int *status);
 const char *mm_native_stage_directory(const MMNativeStage *);
 const char *mm_native_stage_path(const MMNativeStage *);
 void mm_native_stage_close(MMNativeStage *);
