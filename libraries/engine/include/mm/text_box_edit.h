@@ -64,6 +64,10 @@ typedef struct MMTextBoxEditRequest
 } MMTextBoxEditRequest;
 struct MMSceneSelectionServices;
 typedef void (*MMTextBoxSelectionApply)(void *caption, const struct MMSceneSelectionServices *);
+struct MMSceneContentServices;
+typedef int (*MMTextBoxSceneApply)(void *caption, const struct MMSceneContentServices *, void *);
+/* Lend the live caption and its current scene for one synchronous operation. */
+typedef int (*MMTextBoxSceneScope)(void *, MMTextBoxSceneApply, void *);
 typedef struct MMTextBoxEditServices
 {
     void *context;
@@ -110,6 +114,7 @@ typedef struct MMTextBoxEditServices
     int (*with_runtime)(void *, void *text, MMTextBoxRuntimeApply, void *);
     /* Borrow the current scene's selection services for a synchronous operation. */
     int (*with_selection)(void *, void *text, MMTextBoxSelectionApply);
+    int (*with_scene)(void *, void *text, MMTextBoxSceneApply, void *);
 } MMTextBoxEditServices;
 typedef int (*MMTextBoxEditApply)(void *caption, const MMTextBoxEditServices *, void *);
 typedef int (*MMTextBoxEditScope)(void *caption, MMTextBoxEditApply, void *);
@@ -199,7 +204,6 @@ typedef enum MMTextBoxClipboardOperation
     MM_BOX_CLIP_ROUTE_ONLY,
     MM_BOX_CLIP_RELEASE,
     MM_BOX_CLIP_CREATE,
-    MM_BOX_CLIP_HIDE,
     MM_BOX_CLIP_PUBLISH,
     MM_BOX_CLIP_PASTE_BOX,
     MM_BOX_CLIP_EDIT_TEXT,
@@ -213,10 +217,14 @@ typedef struct MMTextBoxClipboardRequest
     void *object;
     int action, inline_text;
 } MMTextBoxClipboardRequest;
+struct MMMovieContentServices;
+typedef int (*MMMovieContentApply)(const struct MMMovieContentServices *);
 typedef struct MMTextBoxClipboardServices
 {
     void *context;
     int (*call)(void *, MMTextBoxClipboardOperation, MMTextBoxClipboardRequest *);
+    /* Borrow the current movie and scene after capturing a whole-caption cut. */
+    int (*with_movie)(void *, MMMovieContentApply);
 } MMTextBoxClipboardServices;
 
 typedef int (*MMTextBoxClipboardDispatch)(int action, int inline_text, const MMTextBoxClipboardServices *);
@@ -232,10 +240,6 @@ int mm_text_box_clipboard_command(int command, const MMTextBoxClipboardServices 
 int mm_text_box_clipboard_enable(int command, const MMTextBoxClipboardServices *);
 int mm_text_box_clipboard_click(int action, int inline_text, const MMTextBoxClipboardServices *);
 
-struct MMSceneContentServices;
-typedef int (*MMTextBoxSceneApply)(void *caption, const struct MMSceneContentServices *, void *);
-/* Lend the live caption and its current scene for one synchronous operation. */
-typedef int (*MMTextBoxSceneScope)(void *, MMTextBoxSceneApply, void *);
 int mm_text_box_apply_scene_index(void *caption, const struct MMSceneContentServices *, void *index);
 int mm_text_box_apply_scene_removal(void *caption, const struct MMSceneContentServices *, void *);
 

@@ -1077,13 +1077,27 @@ struct TextBoxGobject::ClipboardHost
     {
     }
 
-    MMTextBoxClipboardServices Services() { return {this, Call}; }
+    MMTextBoxClipboardServices Services() { return {this, Call, WithMovie}; }
 
     int Check(int result)
     {
         if (exception)
             std::rethrow_exception(exception);
         return result;
+    }
+
+    static int WithMovie(void *context, MMMovieContentApply apply)
+    {
+        auto &host = *static_cast<ClipboardHost *>(context);
+        try
+        {
+            return host.movie->_WithCaptionContent(apply);
+        }
+        catch (...)
+        {
+            host.exception = std::current_exception();
+            return -1;
+        }
     }
 
     static long CommandId(int action)
@@ -1136,7 +1150,6 @@ struct TextBoxGobject::ClipboardHost
             case MM_BOX_CLIP_CREATE:
                 q.object = static_cast<PDocumentBase>(TextBoxClipboard::PtclpNew(host.box));
                 return q.object != nullptr;
-            case MM_BOX_CLIP_HIDE: return host.movie->FHideTbox();
             case MM_BOX_CLIP_PUBLISH: vpclip->Set(static_cast<PDocumentBase>(q.object)); break;
             case MM_BOX_CLIP_PASTE_BOX:
             {

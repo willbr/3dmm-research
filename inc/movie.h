@@ -536,6 +536,7 @@ class Movie : public Movie_PAR
     friend class MovieView;
     friend class Scene;
     friend class SceneUndoChop;
+    friend class TextBoxGobject;
     RTCLASS_DEC
     MARKMEM
     ASSERT
@@ -584,6 +585,7 @@ class Movie : public Movie_PAR
     bool _FPasteActorClipboard(const struct MMActorClipboard &);
     MMMovieContentServices _ContentServices(const MMMovieSaveServices * = nullptr,
                                             const struct MMSceneContentServices * = nullptr);
+    int _WithCaptionContent(MMMovieContentApply);
     MMMovieComposeServices _ComposeServices(const MMMovieSceneServices &);
     struct SaveHost
     {

@@ -1,5 +1,6 @@
 #include "text_box_edit_test_host.h"
 #include "mm/movie_archive_edit.h"
+#include "mm/movie_content.h"
 #include "mm/scene_content.h"
 #include "mm/text.h"
 #include "scene_member_fixture.h"
@@ -134,6 +135,7 @@ typedef struct ViewClipboardTest
     int count, fail, exception;
     int actor_refs, document_refs;
     int actor, route, text_selected, box_selected, can_paste_text, error;
+    int has_caption, hide_at, hide_status, missing_caption;
 } ViewClipboardTest;
 
 static int clipboard_call(void *context, MMTextBoxClipboardOperation operation, MMTextBoxClipboardRequest *q)
@@ -184,42 +186,84 @@ static int clipboard_call(void *context, MMTextBoxClipboardOperation operation, 
     return 1;
 }
 
+static int clipboard_hide_caption(void *context)
+{
+    ViewClipboardTest *test = context;
+    test->hide_at = test->count;
+    return test->hide_status;
+}
+
+static void clipboard_missing_caption(void *context)
+{
+    ++((ViewClipboardTest *)context)->missing_caption;
+}
+
+static int with_clipboard_movie(void *context, MMMovieContentApply apply)
+{
+    ViewClipboardTest *test = context;
+    MMMovieContentServices movie = {0};
+    MMSceneContentServices scene = {0};
+    MMSceneOwner owner = {0};
+    owner.selected_text = test->has_caption ? test : NULL;
+    scene.events.owner = &owner;
+    movie.edit.context = test;
+    movie.caption_scene = &scene;
+    movie.hide_caption = clipboard_hide_caption;
+    movie.missing_caption = clipboard_missing_caption;
+    return apply(&movie);
+}
+
 static void clipboard_init(ViewClipboardTest *t)
 {
     memset(t, 0, sizeof(*t));
     t->fail = t->exception = t->error = -1;
+    t->has_caption = t->hide_status = 1;
 }
 
 static int clipboard_view(void)
 {
     static const MMTextBoxClipboardOperation cut[] = {
-        MM_BOX_CLIP_CREATE, MM_BOX_CLIP_HIDE,
-        MM_BOX_CLIP_PUBLISH, MM_BOX_CLIP_RELEASE, MM_BOX_CLIP_CUE
+        MM_BOX_CLIP_CREATE, MM_BOX_CLIP_PUBLISH, MM_BOX_CLIP_RELEASE, MM_BOX_CLIP_CUE
     };
     ViewClipboardTest t;
     MMTextBoxClipboardServices s;
     s.context = &t;
     s.call = clipboard_call;
+    s.with_movie = with_clipboard_movie;
 
     clipboard_init(&t);
     t.fail = MM_BOX_CLIP_CREATE;
     CHECK(!mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 0, &s));
-    CHECK(t.count == 1 && t.calls[0] == MM_BOX_CLIP_CREATE && !t.document_refs);
+    CHECK(t.count == 1 && t.calls[0] == MM_BOX_CLIP_CREATE && !t.document_refs && !t.hide_at);
     clipboard_init(&t);
-    t.fail = MM_BOX_CLIP_HIDE;
+    t.hide_status = 0;
     CHECK(!mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 0, &s));
-    CHECK(t.count == 3 && t.calls[2] == MM_BOX_CLIP_RELEASE && !t.document_refs);
+    CHECK(t.hide_at == 1 && t.count == 2 && t.calls[1] == MM_BOX_CLIP_RELEASE && !t.document_refs);
     clipboard_init(&t);
-    t.exception = MM_BOX_CLIP_HIDE;
+    t.hide_status = -73;
     CHECK(mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 0, &s) == -73);
-    CHECK(t.count == 3 && t.calls[2] == MM_BOX_CLIP_RELEASE && !t.document_refs);
+    CHECK(t.hide_at == 1 && t.count == 2 && t.calls[1] == MM_BOX_CLIP_RELEASE && !t.document_refs);
+    clipboard_init(&t);
+    t.has_caption = 0;
+    CHECK(!mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 0, &s));
+    CHECK(t.missing_caption == 1 && !t.hide_at && t.count == 2 && t.calls[1] == MM_BOX_CLIP_RELEASE && !t.document_refs);
     clipboard_init(&t);
     t.exception = MM_BOX_CLIP_PUBLISH;
     CHECK(mm_text_box_clipboard_click(MM_BOX_CLIP_COPY, 0, &s) == -73);
     CHECK(t.count == 3 && t.calls[2] == MM_BOX_CLIP_RELEASE && !t.document_refs);
     clipboard_init(&t);
     CHECK(mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 0, &s) == 1);
-    CHECK(t.count == 5 && !memcmp(t.calls, cut, sizeof(cut)) && t.document_refs == 1);
+    CHECK(t.hide_at == 1 && t.count == 4 && !memcmp(t.calls, cut, sizeof(cut)) && t.document_refs == 1);
+
+    clipboard_init(&t);
+    CHECK(mm_text_box_clipboard_command(MM_BOX_CLIP_CUT, &s) == 1);
+    CHECK(t.hide_at == 2 && t.count == 5 && t.calls[0] == MM_BOX_CLIP_TEXT_SELECTED);
+    CHECK(!memcmp(t.calls + 1, cut, sizeof(cut)) && t.document_refs == 1);
+
+    clipboard_init(&t);
+    t.text_selected = 1;
+    CHECK(mm_text_box_clipboard_click(MM_BOX_CLIP_CUT, 1, &s) == 1);
+    CHECK(t.count == 3 && t.calls[1] == MM_BOX_CLIP_CUE && t.calls[2] == MM_BOX_CLIP_EDIT_TEXT && !t.hide_at);
 
     clipboard_init(&t);
     t.actor = t.route = 1;
@@ -442,6 +486,7 @@ static int with_tool_clipboard(void *context, MMTextBoxClipboardDispatch dispatc
     test->clipboard_action = action;
     services.context = &test->clipboard;
     services.call = clipboard_call;
+    services.with_movie = with_clipboard_movie;
     return dispatch(action, inline_text, &services);
 }
 

@@ -1533,6 +1533,14 @@ bool Movie::FNukeTbox(void)
     return mm_movie_remove_caption(0, &services) != 0;
 }
 
+int Movie::_WithCaptionContent(MMMovieContentApply apply)
+{
+    AssertThis(0); AssertPo(Pscen(), 0);
+    const auto scene = Pscen()->_ContentServices();
+    const auto services = _ContentServices(nullptr, &scene);
+    return apply(&services);
+}
+
 /***************************************************************************
  *
  * This command hides the currently selected text box at the current frame.
@@ -1546,10 +1554,7 @@ bool Movie::FNukeTbox(void)
  **************************************************************************/
 bool Movie::FHideTbox(void)
 {
-    AssertThis(0); AssertPo(Pscen(), 0);
-    const auto scene = Pscen()->_ContentServices();
-    const auto services = _ContentServices(nullptr, &scene);
-    return mm_movie_remove_caption(1, &services) > 0;
+    return _WithCaptionContent(mm_movie_hide_caption) > 0;
 }
 
 /***************************************************************************

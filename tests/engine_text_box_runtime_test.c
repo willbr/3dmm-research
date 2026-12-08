@@ -1,6 +1,8 @@
 #include "mm/text_box_runtime.h"
 #include "mm/text_box_border.h"
 #include "mm/text_box_edit.h"
+#include "mm/movie_content.h"
+#include "mm/scene_content.h"
 #include "mm/document_scroll.h"
 #include "mm/graphics_tree.h"
 #include <stdio.h>
@@ -100,7 +102,7 @@ typedef struct BorderFixture
     MMI32 index, clicked_index, undo_index, warp_x, warp_y;
     int count, tool, selected, clicked, minimized, allocated, accepted, fail_at;
     int dirtied, fail_dirty;
-    int clipboard_count, clipboard_at, hide_result;
+    int clipboard_count, clipboard_at, hide_at, hide_result;
 } BorderFixture;
 
 static int border_call(void *context, MMTextBoxBorderOperation op, MMTextBoxBorderRequest *q)
@@ -150,13 +152,28 @@ static int border_clipboard_call(void *context, MMTextBoxClipboardOperation op, 
         q->object = test;
     else if (q->object != test)
         return -58;
-    if (op == MM_BOX_CLIP_HIDE)
-    {
-        if (test->hide_result > 0)
-            test->index = -1;
-        return test->hide_result;
-    }
     return 1;
+}
+
+static int hide_border_caption(void *context)
+{
+    BorderFixture *test = context;
+    test->hide_at = test->clipboard_count;
+    if (test->hide_result > 0)
+        test->index = -1;
+    return test->hide_result;
+}
+
+static int with_border_movie(void *context, MMMovieContentApply apply)
+{
+    MMMovieContentServices movie = {0};
+    MMSceneContentServices scene = {0};
+    MMSceneOwner owner = {0};
+    owner.selected_text = context;
+    scene.events.owner = &owner;
+    movie.caption_scene = &scene;
+    movie.hide_caption = hide_border_caption;
+    return apply(&movie);
 }
 
 static int with_border_clipboard(void *context, MMTextBoxClipboardDispatch dispatch, int action, int inline_text)
@@ -166,6 +183,7 @@ static int with_border_clipboard(void *context, MMTextBoxClipboardDispatch dispa
     test->clipboard_at = test->count;
     services.context = test;
     services.call = border_clipboard_call;
+    services.with_movie = with_border_movie;
     return dispatch(action, inline_text, &services);
 }
 
@@ -343,10 +361,10 @@ static int border_view(void)
         {
             int cut = i == MM_BOX_TOOL_CUT_OBJECT;
             CHECK(test.calls[2] == MM_BOX_BORDER_END_CAPTURE && test.calls[3] == MM_BOX_BORDER_CLICK);
-            CHECK(test.clipboard_at == 2 && test.clipboard_count == 4 + cut);
-            CHECK(test.clipboard_calls[0] == MM_BOX_CLIP_CREATE && test.clipboard_calls[1 + cut] == MM_BOX_CLIP_PUBLISH);
-            CHECK(test.clipboard_calls[2 + cut] == MM_BOX_CLIP_RELEASE && test.clipboard_calls[3 + cut] == MM_BOX_CLIP_CUE);
-            CHECK(!cut || (test.index == -1 && test.clipboard_calls[1] == MM_BOX_CLIP_HIDE));
+            CHECK(test.clipboard_at == 2 && test.clipboard_count == 4 && test.hide_at == cut);
+            CHECK(test.clipboard_calls[0] == MM_BOX_CLIP_CREATE && test.clipboard_calls[1] == MM_BOX_CLIP_PUBLISH);
+            CHECK(test.clipboard_calls[2] == MM_BOX_CLIP_RELEASE && test.clipboard_calls[3] == MM_BOX_CLIP_CUE);
+            CHECK(!cut || test.index == -1);
         }
     }
     for (i = 0; i < 2; ++i)
@@ -360,7 +378,7 @@ static int border_view(void)
         test.count = 0;
         input.pointer = 0;
         CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == (reject < 0 ? reject : 1));
-        CHECK(test.clipboard_count == 3 && test.clipboard_calls[2] == MM_BOX_CLIP_RELEASE && test.index == 17);
+        CHECK(test.hide_at == 1 && test.clipboard_count == 2 && test.clipboard_calls[1] == MM_BOX_CLIP_RELEASE && test.index == 17);
         CHECK(test.count == (reject < 0 ? 2 : 4));
     }
     border_setup(&test, &border);

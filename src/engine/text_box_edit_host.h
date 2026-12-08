@@ -76,6 +76,10 @@ struct TextBoxEditHost
             auto &host = *static_cast<TextBoxEditHost *>(context);
             return host.WithSelection(host.scene, caption, apply);
         };
+        s.with_scene = [](void *context, void *caption, MMTextBoxSceneApply apply, void *data) {
+            auto &host = *static_cast<TextBoxEditHost *>(context);
+            return WithScene(static_cast<PTBOX>(caption), apply, data, host.exception);
+        };
         s.undo = Undo;
         s.clipboard = [](void *, void *p) { return &static_cast<PTextBoxClipboard>(p)->_clipboard; };
         s.black = static_cast<MMU32>(kacrBlack.LwGet()); s.clear = static_cast<MMU32>(kacrClear.LwGet());
@@ -153,7 +157,7 @@ struct TextBoxEditHost
             case MM_BOX_PARENT_CLEAR_UNDO: static_cast<PTBOX>(q->object)->ParClearUndo(); break;
             case MM_BOX_CLEAR_UNDO:
                 (h.scene ? h.scene : h.box->Pscen())->Pmvie()->ClearUndo(); break;
-            case MM_BOX_REMOVE: return static_cast<PTBOX>(q->object)->Pscen()->FRemTbox(static_cast<PTBOX>(q->object));
+            case MM_BOX_REMOVE: return -1;
             case MM_BOX_VIEW:
                 q->object = h.editView && q->object == h.box
                                 ? h.editView

@@ -357,6 +357,10 @@ int mm_movie_remove_caption(int hide, const MMMovieContentServices *s)
     return s->caption_scene ? mm_scene_text_remove_undo(caption, s->caption_scene)
                             : s->remove_caption(s->edit.scenes->open, caption);
 }
+int mm_movie_hide_caption(const MMMovieContentServices *s)
+{
+    return mm_movie_remove_caption(1, s);
+}
 void mm_movie_select_caption(MMI32 index, const MMMovieContentServices *s)
 {
     MMTextBoxRuntimeScope runtime = caption_runtime(s);

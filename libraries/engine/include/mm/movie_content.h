@@ -72,6 +72,7 @@ extern "C"
                                 const MMMovieContentServices *);
     int mm_movie_insert_caption(const void *bounds, int story, const MMMovieContentServices *);
     int mm_movie_remove_caption(int hide, const MMMovieContentServices *);
+    int mm_movie_hide_caption(const MMMovieContentServices *);
     void mm_movie_select_caption(MMI32 index, const MMMovieContentServices *);
 #ifdef __cplusplus
 }

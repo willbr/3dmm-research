@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/text_box_edit.h"
 #include "mm/movie_archive_edit.h"
+#include "mm/movie_content.h"
 #include "mm/scene_content.h"
 #include "mm/scene_owner.h"
 #include "mm/scene_selection.h"
@@ -261,7 +262,13 @@ int mm_text_box_hide_edit(void *text, const MMTextBoxEditServices *p)
     MMTextBoxState *state = p->state(p->context, text);
     void *undo;
     int result;
-    if (state->current <= state->first) { q.object = text; return CALL(MM_BOX_REMOVE); }
+    if (state->current <= state->first)
+    {
+        if (p->with_scene)
+            return p->with_scene(p->context, text, mm_text_box_apply_scene_removal, NULL);
+        q.object = text;
+        return CALL(MM_BOX_REMOVE);
+    }
     result = record(text, MM_BOX_UNDO_HIDE, 0, &undo, p); TRY(result);
     if (!result) return 0;
     TRY(mm_text_box_hide_for_edit(text, p));
@@ -590,7 +597,7 @@ static int edit_clipboard(int action, int inline_text, const MMTextBoxClipboardS
             return result;
         if (action == MM_BOX_CLIP_CUT)
         {
-            result = CLIP(MM_BOX_CLIP_HIDE);
+            result = s->with_movie(s->context, mm_movie_hide_caption);
             if (result <= 0)
             {
                 TRY(CLIP(MM_BOX_CLIP_RELEASE));

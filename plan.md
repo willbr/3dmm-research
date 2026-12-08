@@ -4246,7 +4246,12 @@ view's selection before reading the paint or font setting, plays the live
 cue, and applies the same character property differences through the
 document binding. Inline paint retains its forced foreground update.
 
-Next, bind caption clipboard Cut to the shared C89 movie edit services.
+Whole-caption Cut now captures the source before asking the shared C89
+movie edit to hide the selected caption. The caption edit uses the C89
+scene's removal with undo at the first frame and records the lifetime edit
+at later frames. Cut publishes the clipboard only after the edit succeeds.
+
+Next, bind caption clipboard Paste to the shared C89 scene edit services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

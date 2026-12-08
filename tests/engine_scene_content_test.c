@@ -701,11 +701,11 @@ static int visible_caption(void *p)
 {
     return !((Obj *)p)->hidden;
 }
-static int caption_edit_call(void *p, MMTextBoxEditOperation op, MMTextBoxEditRequest *q)
+static int with_caption_edit_scene(void *p, void *caption, MMTextBoxSceneApply apply, void *data)
 {
     Test *t = p;
-    CHECK(op == MM_BOX_REMOVE && q->object == t->owner.selected_text);
-    return mm_scene_text_remove_undo(q->object, &t->s);
+    CHECK(caption == t->owner.selected_text);
+    return apply(caption, &t->s, data);
 }
 static int with_caption_edit(void *p, MMTextBoxEditApply operation, void *data)
 {
@@ -713,7 +713,7 @@ static int with_caption_edit(void *p, MMTextBoxEditApply operation, void *data)
     MMTextBoxEditServices services = {0};
     services.context = caption->test;
     services.state = caption_data;
-    services.call = caption_edit_call;
+    services.with_scene = with_caption_edit_scene;
     return operation(caption, &services, data);
 }
 static void test_movie_caption(int typed)
@@ -753,6 +753,13 @@ static void test_movie_caption(int typed)
     mm_movie_select_caption(0, &content);
     CHECK(t.owner.selected_text == second);
     clear(&t);
+    if (typed)
+    {
+        t.commit_fail = 1;
+        CHECK(!mm_movie_hide_caption(&content));
+        CHECK(t.owner.selected_text == second && mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) == 2 && !t.active);
+        t.commit_fail = 0;
+    }
     CHECK(mm_movie_remove_caption(typed, &content));
     CHECK(!t.owner.selected_text && mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) == 1);
     if (typed)
