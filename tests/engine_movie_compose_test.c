@@ -9,6 +9,7 @@
 #include "mm/movie_root.h"
 #include "mm/movie_session.h"
 #include "mm/movie_sound.h"
+#include "mm/scene_content.h"
 #include "mm/scene_data.h"
 #include "mm/scene_thumbnail.h"
 #include "mm/studio_scene_sorter.h"
@@ -92,6 +93,8 @@ struct Test
     ResourceTestBlock block;
     MMChunkPayloadServices payloads;
     MMResourceCache cache;
+    MMSceneOwner scene_owner;
+    int removed_only_reference;
     unsigned char bytes[4096];
     MMU32 size, writingActor;
 };
@@ -1049,6 +1052,94 @@ static int apply_fixture(Test *t)
     return mm_movie_compose_apply(&t->composite, &t->s);
 }
 
+static void borrowed_object(void *p, void *object)
+{
+    (void)p;
+    (void)object;
+}
+static int seek_start_actor(void *p, int text, void *object, MMI32 frame)
+{
+    Test *t = p;
+    if (text || (object != &t->thumbs[0] && object != &t->thumbs[1]) || frame != t->scene_owner.data.currentFrame)
+        fixture_failure(__LINE__);
+    return !fails(t, START);
+}
+static void bind_runtime(void *p, MMSceneRuntimeServices *runtime)
+{
+    Test *t = ((Object *)p)->test;
+    memset(runtime, 0, sizeof(*runtime));
+    runtime->events.context = t;
+    runtime->events.owner = &t->scene_owner;
+    runtime->events.seek = seek_start_actor;
+    runtime->events.bind_actor = borrowed_object;
+}
+static int add_roll(void *p, void *actor, int template_name)
+{
+    Test *t = p;
+    if (template_name || t->calls[ADD_ACTORS] >= 2 || actor != &t->thumbs[t->calls[ADD_ACTORS]])
+        fixture_failure(__LINE__);
+    return !fails(t, ADD_ACTORS);
+}
+static void remove_roll(void *p, void *actor, int only)
+{
+    Test *t = p;
+    if (actor != &t->thumbs[0])
+        fixture_failure(__LINE__);
+    ++t->removedActors;
+    t->removed_only_reference = only;
+}
+static void bind_content(void *p, MMSceneContentServices *content)
+{
+    Test *t = ((Object *)p)->test;
+    memset(content, 0, sizeof(*content));
+    content->context = t;
+    content->events.owner = &t->scene_owner;
+    content->add_roll = add_roll;
+    content->remove_roll = remove_roll;
+}
+static int typed_scene_actors(void)
+{
+    Test t;
+    MMSceneOwnerServices owners = {0};
+    MMSceneTrack *starts;
+    const MMSceneTrackEvent actor = {0, MM_SCENE_ADD_ACTOR}, caption = {0, MM_SCENE_ADD_TEXT};
+    void *first, *second, *text;
+    int i;
+    owners.release = borrowed_object;
+    for (i = 0; i < 3; ++i)
+    {
+        init(&t);
+        CHECK(apply_setup(&t, i != 2, 10));
+        CHECK(mm_scene_owner_init(&t.scene_owner, NULL, 1, NULL));
+        starts = &t.scene_owner.tracks[MM_SCENE_STARTS];
+        first = &t.thumbs[0];
+        second = &t.thumbs[1];
+        text = &t.thumbs[2];
+        CHECK(mm_scene_track_insert(starts, 0, sizeof(first), &first, &actor));
+        CHECK(mm_scene_track_insert(starts, 1, sizeof(text), &text, &caption));
+        CHECK(mm_scene_track_insert(starts, 2, sizeof(second), &second, &actor));
+        t.s.scene_control.bind_runtime = bind_runtime;
+        t.s.scene_control.bind_content = bind_content;
+        t.s.start_scene = NULL;
+        t.s.add_actors = NULL;
+        t.s.remove_actors = NULL;
+        t.fail = i == 1 ? ADD_ACTORS : i == 2 ? START : 0;
+        t.failAt = 2;
+        if (i == 2)
+            CHECK(mm_composite_remove_scene(&t.composite, 0));
+        CHECK(apply_fixture(&t) && t.calls[START] == 2 && !t.read.refs && !t.badRef);
+        CHECK(!mm_scene_member_count(&t.scene_owner, MM_SCENE_TEXTS));
+        CHECK(t.calls[ADD_ACTORS] == (i == 2 ? 0 : 2) && t.removedActors == (i != 0));
+        CHECK(t.removed_only_reference == (i == 2));
+        CHECK(t.diagnostic[MM_COMPOSE_IMPORT_ACTORS] == (i == 1) &&
+              t.diagnostic[MM_COMPOSE_REMOVE_ACTORS] == (i == 2));
+        mm_scene_owner_dispose(&t.scene_owner, &owners);
+        mm_composite_empty(&t.composite, release, release);
+        CHECK(!t.blocks);
+    }
+    return 0;
+}
+
 static int applying(void)
 {
     Test t;
@@ -1377,7 +1468,7 @@ static int studio_sorter(void)
 
 int main(void)
 {
-    if (adding() || merging() || applying() || emptying() || studio_sorter())
+    if (adding() || merging() || applying() || typed_scene_actors() || emptying() || studio_sorter())
         return 1;
     puts("Movie composition, ownership, rollback and shared actor remapping passed");
     return 0;

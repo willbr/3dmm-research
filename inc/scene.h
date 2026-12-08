@@ -185,8 +185,6 @@ class Scene : public Scene_PAR
     bool FWrite(MMResourceCache *pcrf, ChunkNumber *pcno);                       // Returns fFalse if it fails, else the cno written.
     static MMSceneSnapshotServices SnapshotServices();
     static void Close(PScene *ppscen);                        // Public destructor
-    void RemActrsFromRollCall(bool fDelIfOnlyRef = fFalse);  // Removes actors from movie roll call.
-    bool FAddActrsToRollCall(void);                          // Adds actors from movie roll call.
 
     //
     // Tag collection
@@ -195,7 +193,6 @@ class Scene : public Scene_PAR
     //
     // Frame functions
     //
-    bool FPlayStartEvents(bool fActorsOnly = fFalse); // Play all one-time starting scene events.
     void InvalFrmRange(void);                         // Mark the frame count dirty
     bool FGotoFrm(long nfrm);                         // Jumps to an arbitrary frame.
     const MMMovieLiveFrame *PlaybackFrame() const

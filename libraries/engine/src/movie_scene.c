@@ -2,7 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/movie_scene.h"
 #include "mm/movie_save.h"
-#include "mm/scene_runtime.h"
+#include "mm/scene_content.h"
 
 int mm_movie_scene_cursor_select(MMI32 scene, size_t count, unsigned flags, const MMMovieSceneCursorServices *s)
 {
@@ -191,13 +191,25 @@ static void *read_scene(MMI32 index, const MMMovieSceneServices *s)
     return s->read(s->context, resources, number, s->movie->session);
 }
 
-static int start_scene(void *scene, const MMMovieSceneServices *s)
+int mm_movie_scene_start_events(void *scene, int actors_only, const MMMovieSceneServices *s)
 {
     MMSceneRuntimeServices runtime;
-    if (!s->bind_runtime)
-        return s->start(scene);
     s->bind_runtime(scene, &runtime);
-    return mm_scene_start_events(0, &runtime.events);
+    return mm_scene_start_events(actors_only, &runtime.events);
+}
+
+int mm_movie_scene_roll_add(void *scene, const MMMovieSceneServices *s)
+{
+    MMSceneContentServices content;
+    s->bind_content(scene, &content);
+    return mm_scene_roll_add(&content);
+}
+
+void mm_movie_scene_roll_remove(void *scene, int delete_if_only, const MMMovieSceneServices *s)
+{
+    MMSceneContentServices content;
+    s->bind_content(scene, &content);
+    mm_scene_roll_remove(delete_if_only, &content);
 }
 
 static int seek_scene(void *scene, MMI32 frame, int first, const MMMovieSceneServices *s)
@@ -235,7 +247,7 @@ int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
     for (;;)
     {
         scene = read_scene(index, s);
-        if (!scene || !start_scene(scene, s))
+        if (!scene || !(s->bind_runtime ? mm_movie_scene_start_events(scene, 0, s) : s->start(scene)))
         {
             s->state->open = 0;
             s->state->index = -1;
@@ -365,7 +377,10 @@ static int publish_scene(MMI32 index, MMU32 number, SceneSelection old, const Ne
         publish_working_archive(s);
     }
     mm_storage_dispose(&splice.storage);
-    s->add_actors(s->state->open);
+    if (s->bind_content)
+        mm_movie_scene_roll_add(s->state->open, s);
+    else
+        s->add_actors(s->state->open);
     s->dirty(s->context);
     s->rollcall_changed(s->context);
     if (background)
@@ -485,7 +500,10 @@ int mm_movie_scene_remove(MMI32 index, const MMMovieSceneServices *s)
     scene = s->state->open;
     s->retain(scene);
     mm_movie_scene_close_open(s);
-    s->remove_actors(scene);
+    if (s->bind_content)
+        mm_movie_scene_roll_remove(scene, 0, s);
+    else
+        s->remove_actors(scene);
     s->release(scene);
     --movie->sceneCount;
     publish_working_archive(s);

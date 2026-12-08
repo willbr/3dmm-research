@@ -829,6 +829,11 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
         *runtime = scene->_RuntimeServices();
         runtime->movie = scene->Pmvie()->MovieSession();
     };
+    s.bind_content = [](void *p, MMSceneContentServices *content) {
+        auto scene = static_cast<PScene>(p);
+        AssertPo(scene, 0);
+        *content = scene->_ContentServices();
+    };
     s.close = [](void *p) { auto scene = static_cast<PScene>(p); Scene::Close(&scene); };
     s.retain = [](void *p) { static_cast<PScene>(p)->AddRef(); };
     s.release = [](void *p) { auto scene = static_cast<PScene>(p); ReleasePpo(&scene); };
@@ -841,8 +846,6 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
     };
     s.archive_issue = MovieArchiveIssue;
     s.missing_link = [](void *) { Bug("Missing movie scene link"); };
-    s.remove_actors = [](void *scene) { static_cast<PScene>(scene)->RemActrsFromRollCall(); };
-    s.add_actors = [](void *scene) { static_cast<PScene>(scene)->FAddActrsToRollCall(); };
     s.dirty = [](void *p) { static_cast<PMovie>(p)->SetDirty(); };
     s.rollcall_changed = [](void *p) { static_cast<PMovie>(p)->Pmcc()->UpdateRollCall(); };
     s.switch_error = [](void *) { PushErc(ercSocSceneSwitch); };
@@ -2423,9 +2426,6 @@ MMMovieComposeServices Movie::_ComposeServices(const MMMovieSceneServices &scene
     };
     s.thumbnail=[](void *p)->void* { return static_cast<PScene>(p)->PmbmpThumbnail(); };
     s.sound_issue = MovieSoundIssue;
-    s.start_scene=[](void *p)->int { return static_cast<PScene>(p)->FPlayStartEvents(true); };
-    s.add_actors=[](void *p)->int { return static_cast<PScene>(p)->FAddActrsToRollCall(); };
-    s.remove_actors=[](void *p) { static_cast<PScene>(p)->RemActrsFromRollCall(true); };
     s.actor_tools=[](void *p) { static_cast<PMovie>(p)->Pmcc()->EnableActorTools(); };
     s.text_tools=[](void *p) { static_cast<PMovie>(p)->Pmcc()->EnableTboxTools(); };
     s.set_transition=[](void *p,MMI32 transition) { static_cast<PScene>(p)->SetTransitionCore(TRANS(transition)); };

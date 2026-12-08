@@ -4156,8 +4156,12 @@ Studio's movie scene switch now binds the live C89 scene owner and runtime.
 C89 runs the start events, seeks the authored opening frame, and uses the same
 runtime for rewind, explicit positioning, and playhead restoration after a
 failed insertion. Studio supplies the scene's runtime services.
-Next, use the same start-event binding for actor-only scene activation during
-Studio movie composition and roll-call updates.
+Studio movie composition now uses the same runtime binding for actor-only
+startup when importing scenes or loading closed scenes for removal. The C89
+scene and composition controllers share roll-call traversal, with each
+operation retaining its actor reference and failure-handling rules.
+Next, bind Studio scene closure and the frame-sound indicator directly to the
+C89 movie scene controller.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

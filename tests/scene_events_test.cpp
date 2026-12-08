@@ -91,6 +91,11 @@ struct Access : Scene
         auto events = (s->*&Access::_EventServices)();
         return mm_scene_unplay_event(kind, &events);
     }
+    static bool Start(PScene s, bool actorsOnly)
+    {
+        auto events = (s->*&Access::_EventServices)();
+        return mm_scene_start_events(actorsOnly, &events);
+    }
     static void Populate(PScene s)
     {
         auto frames = (s->*&Access::_FrameTrack)();
@@ -228,8 +233,8 @@ int main()
             Value(Access::Unplay(scene, kind));
             Access::State(scene);
         }
-        Value(scene->FPlayStartEvents(false));
-        Value(scene->FPlayStartEvents(true));
+        Value(Access::Start(scene, false));
+        Value(Access::Start(scene, true));
         ReleasePpo(&scene);
     }
     recording = false;

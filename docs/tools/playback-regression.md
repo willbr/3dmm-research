@@ -37916,3 +37916,29 @@ per host, eight Marcus frame and presentation sequences, and 144 retail
 verdicts. Both audible Marcus PCM captures matched after trimming edge
 silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 Studio composition and scene roll call (8 December 2026)
+
+Studio composition uses the C89 scene startup binding to activate actors in
+imported and closed scenes. Its roll-call traversal also serves ordinary scene
+insertion and removal. The native fixture covers mixed actor and caption start
+rows, rollback after a second actor fails registration, and removal of the
+loaded actor prefix after the next startup event fails.
+
+Studio reproduced the 19,044-byte composition trace and the 6,928-byte scene
+events trace. Both Studio authoring workflows passed save and reopen. All
+three saved movies matched the preceding build byte for byte, and all six VMM
+exports reproduced their scene ranges and first-frame images.
+
+The 12 selected x64 and five x86 runtime checks passed. The x64 movie save/load
+test passed on an isolated retry after its intermittent template construction
+mismatch. Three standalone x86 engine tests also passed. The changed C sources
+compiled in strict C89 mode for Windows x86, Windows x64, and Linux x64.
+All 31 C89 syntax checks passed. Marcus rebuilt and relaunched.
+
+Suite `20261208T001041Z-2eb739a2` completed all 48 runs. Compared with
+`20261207T235729Z-21f87e17`, both rebuilt hosts reproduced all 251 seek images
+per host, eight Marcus frame and presentation sequences, and 144 retail
+verdicts. Both audible Marcus PCM captures matched after trimming edge
+silence. The suite retained 45 different and 40 inconclusive component
+comparisons.

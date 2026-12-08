@@ -406,6 +406,17 @@ static void validate_scenes(const MMChunkEdit *edit, const MMMovieComposeService
     }
 }
 
+static int start_actors(void *scene, const MMMovieComposeServices *s)
+{
+    return s->scene_control.bind_runtime ? mm_movie_scene_start_events(scene, 1, &s->scene_control)
+                                         : s->start_scene(scene);
+}
+
+static int add_actors(void *scene, const MMMovieComposeServices *s)
+{
+    return s->scene_control.bind_content ? mm_movie_scene_roll_add(scene, &s->scene_control) : s->add_actors(scene);
+}
+
 static void remove_composed_scene(const MMComposeScene *descriptor, MMU32 slot, MMI32 old, const MMChunkEdit *edit,
                                    const MMMovieComposeServices *s)
 {
@@ -415,7 +426,7 @@ static void remove_composed_scene(const MMComposeScene *descriptor, MMU32 slot, 
     if (descriptor->child != (MMU32)old)
     {
         scene = scenes->read(scenes->context, s->data->resources, descriptor->number, NULL);
-        if (!scene || !s->start_scene(scene))
+        if (!scene || !start_actors(scene, s))
             s->diagnostic(s->context, MM_COMPOSE_REMOVE_ACTORS);
     }
     else
@@ -425,7 +436,10 @@ static void remove_composed_scene(const MMComposeScene *descriptor, MMU32 slot, 
     }
     if (scene)
     {
-        s->remove_actors(scene);
+        if (scenes->bind_content)
+            mm_movie_scene_roll_remove(scene, 1, scenes);
+        else
+            s->remove_actors(scene);
         s->release_scene(scene);
     }
     link.type = MM_SCENE_CHUNK;
@@ -531,7 +545,7 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
                 if (!mm_movie_sound_adopt_scene(&edit, s->data->movieNumber, number, s->context, s->sound_issue))
                     goto done;
                 scene = scenes->read(scenes->context, resources, number, NULL);
-                if (!scene || !s->start_scene(scene) || !s->add_actors(scene))
+                if (!scene || !start_actors(scene, s) || !add_actors(scene, s))
                     s->diagnostic(s->context, MM_COMPOSE_IMPORT_ACTORS);
                 s->actor_tools(s->context);
                 s->text_tools(s->context);

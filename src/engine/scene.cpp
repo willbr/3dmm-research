@@ -1989,24 +1989,6 @@ Scene *Scene::PscenRead(PMovie pmvie, MMResourceCache *pcrf, ChunkNumber cno, co
 
 /****************************************************
  *
- * This routine plays all the starting events for a scene.
- *
- * Parameters:
- *	None.
- *
- * Returns:
- *  fTrue if successful, else fFalse.
- *
- ****************************************************/
-bool Scene::FPlayStartEvents(bool fActorsOnly)
-{
-    AssertThis(0);
-    auto services = _EventServices();
-    return mm_scene_start_events(fActorsOnly, &services) != 0;
-}
-
-/****************************************************
- *
  * This routine returns the bkgd tag in *ptag
  *
  ****************************************************/
@@ -2120,43 +2102,6 @@ bool Scene::FResolveAllSndTags(ChunkNumber cnoScen)
     };
     s.movie_sound = BindSceneMovieSound;
     return mm_scene_resolve_sounds(cnoScen, &s) != 0;
-}
-
-/****************************************************
- *
- * This routine removes all actors from movie's roll call.
- *
- * Parameters:
- *  fDelIfOnlyRef  --  fTrue indicates to remove the roll-call entry
- *        if a given actr is only referenced by this scene.
- *
- * Returns:
- *  None
- *
- ****************************************************/
-void Scene::RemActrsFromRollCall(bool only)
-{
-    AssertThis(0);
-    auto s = _ContentServices();
-    mm_scene_roll_remove(only, &s);
-}
-
-/****************************************************
- *
- * This routine adds all actors to movie's roll call.
- *
- * Parameters:
- *  None
- *
- * Returns:
- *  fTrue if successful, else fFalse.
- *
- ****************************************************/
-bool Scene::FAddActrsToRollCall(void)
-{
-    AssertThis(0);
-    auto s = _ContentServices();
-    return mm_scene_roll_add(&s) != 0;
 }
 
 /****************************************************

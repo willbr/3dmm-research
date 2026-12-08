@@ -57,6 +57,7 @@ extern "C"
         void *(*decode_thumbnail)(void *, const MMReadStream *);
         void *(*thumbnail)(void *scene);
         void (*sound_issue)(void *, int);
+        /* Fallbacks when scene_control lacks the runtime or content binding. */
         int (*start_scene)(void *scene), (*add_actors)(void *scene);
         void (*remove_actors)(void *scene), (*actor_tools)(void *), (*text_tools)(void *);
         void (*set_transition)(void *scene, MMI32);
