@@ -245,11 +245,18 @@ void Copy(const Range &range, const std::filesystem::path &output)
 std::map<std::string, std::filesystem::path> Materialize(const Range &archive, const std::filesystem::path &directory,
                                                          const Limits &limits)
 {
+    return Materialize(archive, directory, limits, {});
+}
+std::map<std::string, std::filesystem::path> Materialize(const Range &archive, const std::filesystem::path &directory,
+                                                         const Limits &limits,
+                                                         const std::function<void(const char *)> &record)
+{
     Zip zip(archive);
     const PackageContents contents(zip, limits);
     struct Output
     {
         const fs::path &directory;
+        const std::function<void(const char *)> &record;
         std::map<std::string, fs::path> result;
         std::exception_ptr error;
         static int Report(void *context, const MMVxpMember *member, const char *filename)
@@ -258,11 +265,13 @@ std::map<std::string, std::filesystem::path> Materialize(const Range &archive, c
             try
             {
                 out.result.emplace(member->name, out.directory / filename);
+                if (out.record)
+                    out.record(filename);
                 return 1;
             }
             catch (...) { out.error = std::current_exception(); return 0; }
         }
-    } out{directory, {}, {}};
+    } out{directory, record, {}, {}};
     const auto path = fs::absolute(directory.empty() ? fs::path(".") : directory).u8string();
     const auto status = mm_vxp_zip_materialize(zip.zip, &contents.value, path.c_str(), Output::Report, &out);
     if (out.error)

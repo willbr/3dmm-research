@@ -40472,3 +40472,34 @@ images per player, eight Marcus frame and presentation sequences and
 two PCM captures. All 144 retail verdicts matched the preceding suite,
 including 45 differences and 40 inconclusive comparisons. Local
 evidence is in `tmp/c89-marcus-async-lease`.
+
+## C89 Marcus VMM working files (8 December 2026)
+
+C89 reserves and tracks private VMM working directories, the inner movie
+and the files closed by package extraction. Teardown removes files
+before their containing directories. Installed packages and the bundle
+input stay outside the working inventory.
+
+The content fixture corrupted a stored ZIP member in the second
+dependency of a VMM. A failed open removed the private working tree and
+preserved the input bundle and a neighboring file. Successful opens
+also released their working files. A storyboard VMM rendered successfully
+from a temporary path containing a non-ASCII character and removed its
+working directory on close. All 18 focused x64 checks and ten
+x86 checks passed, including the shared V3dmm and VXP tests. The changed
+C files compiled under strict C89 for Windows x86, Windows x64 and
+Linux x64. SDL Studio and Marcus rebuilt, and Marcus was relaunched.
+
+The clipboard, caption draft and eight sound-edit saves matched the
+preceding output byte for byte. Two ordinary VMM copies also matched.
+Three storyboard VMMs from each architecture reproduced four scene
+ranges, seven authored images and their camera slots. Three sound-edit
+VMMs and six existing VMMs reproduced their sampled playback.
+
+The 48-run suite (`20261208T130153Z-2ac76637`) refreshed all 32 SDL
+Studio and Marcus captures and reused 16 retail captures. It reproduced
+251 seek images per player, eight Marcus frame and presentation sequences
+and two PCM captures. All eight SDL frame, presentation and sound event
+sequences matched. All 144 retail verdicts matched the preceding suite,
+including 45 differences and 40 inconclusive comparisons. Local evidence
+is in `tmp/c89-marcus-vmm-work`.

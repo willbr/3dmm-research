@@ -7,7 +7,8 @@
 extern "C" {
 #endif
 
-enum { MARCUS_WORKING_MOVIE, MARCUS_WORKING_BOARD, MARCUS_WORKING_TIMING, MARCUS_WORKING_PREVIEW, MARCUS_WORKING_POSTER };
+enum { MARCUS_WORKING_MOVIE, MARCUS_WORKING_BOARD, MARCUS_WORKING_TIMING, MARCUS_WORKING_PREVIEW, MARCUS_WORKING_POSTER,
+       MARCUS_WORKING_CONTENT };
 typedef MMMovieStageResult MarcusStageReserve(void *, const char *directory, const char *leaf);
 
 /* Only OK transfers ownership. A null stamp uses the platform clock. A leaf

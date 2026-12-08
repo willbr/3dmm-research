@@ -4495,9 +4495,14 @@ render snapshots own copied paths, the private request file and mounted
 sources. Frame workers retain snapshots until join, and the ASM renderer
 retains its installed snapshot until replacement or shutdown.
 
-Next, put the private VMM working directory and its materialized movie
-and package files under C89 ownership. Keep native extraction, directory
-creation and file removal behind host services.
+C89 now owns the private VMM working directory, package directories and
+materialized movie and member paths. The extractor reports closed
+outputs by their generated filenames, and teardown removes only owned
+paths. Directory creation and removal use the native file services.
+
+Next, move Marcus's retained VMM dependency list into C89. Preserve
+authored order, embedded ranges and deferred source additions through
+Save Copy.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

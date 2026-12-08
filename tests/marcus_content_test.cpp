@@ -5,6 +5,7 @@
 #include "studio_settings_reader.h"
 #include <SDL3/SDL.h>
 #include <miniz.h>
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -173,6 +174,15 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
 }
 void Tests(const fs::path &root)
 {
+    const auto temporary = root / "temporary";
+    fs::create_directory(temporary);
+#ifdef _WIN32
+    Environment("TMP", temporary.u8string());
+    Environment("TEMP", temporary.u8string());
+#else
+    Environment("TMPDIR", temporary.u8string());
+#endif
+    Check(fs::equivalent(fs::temp_directory_path(), temporary));
     const auto run = "c89-" + std::to_string(SDL_GetPerformanceCounter());
     Environment("KAUAI_TEST_SETTINGS_RUN", run);
     const auto settings = fs::u8path(studio_settings_ini_path());
@@ -207,6 +217,33 @@ void Tests(const fs::path &root)
     }
     Open(root / "movie.vmm", root / "first.3cn", root / "second.3cn", Read(root / "first.3cn"));
     Check(!fs::exists(root / "packs/v3dmm/catalog.json"));
+    {
+        const auto badPackage = root / "broken.vxp";
+        const auto badBundle = root / "broken.vmm";
+        const auto neighbor = temporary / "neighbor.3cn";
+        const auto content = Read(root / "second.3cn");
+        Package(badPackage, "broken", root / "second.3cn", "Broken");
+        auto bytes = Read(badPackage);
+        const auto offset = bytes.find(content);
+        Check(!content.empty() && offset != std::string::npos);
+        bytes[offset] ^= 1;
+        Write(badPackage, bytes);
+        V::WriteBundle(V::WholeFile(root / "movie.3mm"), {{"Stage", first}, {"Broken", V::WholeFile(badPackage)}}, badBundle);
+        const auto bundleBytes = Read(badBundle);
+        const auto noWorkingDirectory = [&] {
+            return std::none_of(fs::directory_iterator(temporary), fs::directory_iterator{}, [](const auto &entry) {
+                return entry.path().filename().u8string().rfind("marcus-content-", 0) == 0;
+            });
+        };
+        Check(noWorkingDirectory());
+        Write(neighbor, "neighbor");
+        bool failed = false;
+        try { MarcusContent invalid(badBundle.u8string(), {}); }
+        catch (const std::exception &error)
+        { failed = std::string(error.what()).find("extract") != std::string::npos; }
+        Check(failed && Read(badBundle) == bundleBytes && Read(neighbor) == "neighbor");
+        Check(fs::remove(neighbor) && noWorkingDirectory());
+    }
     // An installed same-name package may satisfy its own shortname, never
     // swallow the other embedded package. No new imports/catalog edits occur.
     StudioV3dmm::Store store(root / "packs/v3dmm");
@@ -276,8 +313,8 @@ int main(int argc, char **argv)
             parent / ("run-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::create_directories(root);
         Tests(root);
-        std::cout << "Marcus content: repeated names, installed shortnames, mount order, cleanup and read-only inputs "
-                     "passed.\n";
+        std::cout << "Marcus content: repeated names, installed shortnames, mount order, failed extraction cleanup "
+                     "and read-only inputs passed.\n";
         return 0;
     }
     catch (const std::exception &error)
