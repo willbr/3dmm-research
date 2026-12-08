@@ -40444,3 +40444,31 @@ images per player, eight Marcus frame and presentation sequences and
 two PCM captures. All 144 retail verdicts matched the preceding suite,
 including 45 differences and 40 inconclusive comparisons. Local
 evidence is in `tmp/c89-marcus-base-lease`.
+
+## C89 Marcus asynchronous movie and render leases (8 December 2026)
+
+The timing worker retains the base movie and materialized content
+leases until join. The C89 scene snapshot copies helper paths, pins
+mounted sources and owns the private request file. Frame workers keep
+their snapshot until cancellation or completion and join. The ASM host
+keeps the installed snapshot until it replaces it or closes the process.
+
+The timing fixture dropped its caller's movie and content references
+before taking the schedule and verified both released at close. The frame
+queue fixture verified retention and release by the native worker. The
+integration checks cover ZIP replacement, unsaved camera edits, VMM reopen,
+ASM and prompt cancellation. All 12 focused x64 checks and six x86 checks
+passed. Changed C sources compiled under strict C89 for Windows x86,
+Windows x64 and Linux x64. Marcus was rebuilt and relaunched.
+
+The clipboard, caption draft and eight sound-edit saves matched the
+preceding output byte for byte. Two ordinary VMM copies also matched.
+Three storyboard VMMs from x86 and x64 reproduced four scene ranges,
+seven authored images and the corresponding camera slots. Three saved
+sound-edit VMMs and six existing VMMs reproduced their sampled playback.
+
+The 48-run suite (`20261208T125047Z-ddbe4495`) reproduced 251 seek
+images per player, eight Marcus frame and presentation sequences and
+two PCM captures. All 144 retail verdicts matched the preceding suite,
+including 45 differences and 40 inconclusive comparisons. Local
+evidence is in `tmp/c89-marcus-async-lease`.

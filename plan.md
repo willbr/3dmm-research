@@ -4490,9 +4490,14 @@ base movie through the same C89 file lease. Snapshots own their lease
 and journals directly. Reopen and reload reuse the retained file, and
 the native host still opens it and mounts its resources.
 
-Next, move base-file retention for asynchronous timing and isolated
-render requests into C89, so those requests hold the same lease across
-reload, cancellation and movie replacement.
+The C89 timing worker now pins the base and content file leases. C89
+render snapshots own copied paths, the private request file and mounted
+sources. Frame workers retain snapshots until join, and the ASM renderer
+retains its installed snapshot until replacement or shutdown.
+
+Next, put the private VMM working directory and its materialized movie
+and package files under C89 ownership. Keep native extraction, directory
+creation and file removal behind host services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

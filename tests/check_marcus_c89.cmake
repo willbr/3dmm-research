@@ -63,6 +63,7 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/src/marcus/text_preview.c"
   "${SOURCE}/src/marcus/background_preview.c"
   "${SOURCE}/src/marcus/preview_mounts.c"
+  "${SOURCE}/src/marcus/scene_render_snapshot.c"
   "${SOURCE}/src/marcus/timing_worker.c"
   "${SOURCE}/src/marcus/timing_result.c"
   "${SOURCE}/src/marcus/timing_analysis.c"

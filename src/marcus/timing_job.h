@@ -5,6 +5,7 @@
 #include <iosfwd>
 
 class MarcusContent;
+struct MarcusFileLease;
 struct MarcusTimingJournals;
 struct MMMovieSourceIds;
 struct MMMovieSceneOrder;
@@ -18,7 +19,7 @@ class MarcusTimingJob
     std::unique_ptr<Impl> impl;
 
   public:
-    MarcusTimingJob(std::shared_ptr<const MarcusMovieFile>, std::shared_ptr<const MarcusContent>, std::string resources,
+    MarcusTimingJob(const MarcusFileLease *, const std::shared_ptr<const MarcusContent> &, std::string resources,
                     const MMPreviewSession &, const MMMovieSourceIds &, const MMMovieSceneOrder &,
                     const MarcusTimingJournals &, int rate, int modifier);
     ~MarcusTimingJob();

@@ -1,6 +1,7 @@
 #include "background_preview.h"
 #include "background_preview_host.h"
 #include "frame_previews.h"
+#include "live_edits.h"
 #include "preview_cache.h"
 #include <exception>
 #include <memory>
@@ -56,8 +57,8 @@ try
 {
     const auto path = std::filesystem::u8path(content) / "tmpls.3cn";
     auto cache = ContentPreviewCache("model-previews", path, resources, 256);
-    return MarcusStartFramePreviews(std::make_shared<MarcusMovieFile>(path), resources, content, 0, false, true,
-                                    std::move(cache));
+    const auto file = MarcusEditFile::Hold(std::make_shared<MarcusMovieFile>(path));
+    return MarcusStartFramePreviews(file.get(), resources, content, 0, false, true, std::move(cache));
 }
 catch (const std::exception &e)
 {

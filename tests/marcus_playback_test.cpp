@@ -533,7 +533,7 @@ void FailedTiming()
     auto captions = MarcusSceneArchiveRef::Copy();
     const MarcusTimingJournals journals{scenes.OwnerHandle(), members.OwnerHandle(), tracks.OwnerHandle(),
         ranges.OwnerHandle(), sounds.OwnerHandle(), captions.OwnerHandle()};
-    MarcusTimingJob job({}, {}, "missing-timing-resources.chk", preview.NativeSession(), sources, order,
+    MarcusTimingJob job(nullptr, {}, "missing-timing-resources.chk", preview.NativeSession(), sources, order,
                         journals, 0, 0);
     mm_movie_scene_order_dispose(&order);
     TimingFailure(job);
@@ -556,6 +556,10 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     }
     const auto scene = mm_movie_scene_order_data(&order)[0].scene;
     auto input = std::make_shared<MarcusMovieFile>(path);
+    std::weak_ptr<MarcusMovieFile> originalFile(input);
+    auto base = MarcusEditFile::Hold(input);
+    auto contentFiles = std::make_shared<MarcusContent>(std::make_shared<MarcusMovieFile>(path), content);
+    std::weak_ptr<MarcusContent> originalContent(contentFiles);
     auto ranges = MarcusRangeJournalRef::Copy();
     auto scenes = MarcusSceneJournalRef::Copy();
     auto members = MarcusMembershipJournalRef::Copy();
@@ -566,8 +570,12 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     CHECK(mm_movie_range_journal_set(ranges.Edit(), &edit));
     const MarcusTimingJournals journals{scenes.OwnerHandle(), members.OwnerHandle(), tracks.OwnerHandle(),
         ranges.OwnerHandle(), sounds.OwnerHandle(), captions.OwnerHandle()};
-    MarcusTimingJob job(input, std::make_shared<MarcusContent>(input, content), resources, preview.NativeSession(), sources, order,
-                        journals, 0, 0);
+    auto job = std::make_unique<MarcusTimingJob>(base.get(), contentFiles, resources, preview.NativeSession(), sources, order,
+                                                 journals, 0, 0);
+    contentFiles.reset();
+    input.reset();
+    base.reset();
+    CHECK(!originalFile.expired() && !originalContent.expired());
     CHECK(!ranges.Edit() && !scenes.Edit() && !members.Edit() && !tracks.Edit() && !sounds.Edit() && !captions.Edit());
     mm_movie_scene_order_dispose(&order);
     ranges.reset();
@@ -580,13 +588,15 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     std::string error;
     const auto deadline = SDL_GetTicks() + 15000;
     bool done = false;
-    while (!(done = job.Take(result, error)) && SDL_GetTicks() < deadline)
+    while (!(done = job->Take(result, error)) && SDL_GetTicks() < deadline)
         SDL_Delay(5);
     const std::unique_ptr<MMMovieSoundSchedule, decltype(&mm_movie_sound_schedule_destroy)>
         owner(result, mm_movie_sound_schedule_destroy);
     MMMovieTimingRange published;
     CHECK(done && result && mm_movie_sound_schedule_size(result) == static_cast<std::size_t>(info.scene_count) &&
           mm_movie_sound_schedule_range(result, 0, &published));
+    job.reset();
+    CHECK(originalFile.expired() && originalContent.expired());
     CHECK(published.chunk == edit.scene && published.first == edit.first && published.last == edit.last);
 }
 

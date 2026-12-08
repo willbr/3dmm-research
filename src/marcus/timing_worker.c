@@ -7,6 +7,7 @@
 struct MarcusTimingWorker
 {
     MarcusTimingInput input;
+    MarcusFileLease *movie_file, *content_files;
     MarcusTimingFiles files;
     MMMovieSceneOrder order;
     MarcusTimingRequest request;
@@ -200,6 +201,8 @@ MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, c
     job->request = request;
     job->request.order = &job->order;
     job->input = *input;
+    job->movie_file = marcus_file_lease_pin(input->movie_file);
+    job->content_files = marcus_file_lease_pin(input->content_files);
     job->count = count;
     job->files = *files;
     job->ranges = malloc(count * sizeof(*job->ranges));
@@ -261,5 +264,7 @@ void marcus_timing_worker_close(MarcusTimingWorker *job)
     marcus_range_owner_release(job->journals.ranges);
     marcus_scene_archive_owner_release(job->journals.sounds);
     marcus_scene_archive_owner_release(job->journals.captions);
+    marcus_file_lease_release(job->content_files);
+    marcus_file_lease_release(job->movie_file);
     free(job);
 }

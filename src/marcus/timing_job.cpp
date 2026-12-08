@@ -1,6 +1,7 @@
 #include "timing_job.h"
 #include "timing_worker.h"
 #include "content.h"
+#include "live_edits.h"
 #include "preview_mounts.h"
 #include <exception>
 #include <stdexcept>
@@ -8,25 +9,28 @@
 
 struct MarcusTimingJob::Impl
 {
-    std::shared_ptr<const MarcusMovieFile> movie;
-    std::shared_ptr<const MarcusContent> content;
     MarcusPreviewMounts mounts;
     std::string resources, input, fonts;
     std::filesystem::path root, staging, candidate, requestFile;
     std::string output, requestPath;
     std::exception_ptr stageFailure;
-    // Join before destroying the paths and movie lease borrowed by the worker.
+    // Join before destroying the paths and mount rows borrowed by the worker.
     std::unique_ptr<MarcusTimingWorker, decltype(&marcus_timing_worker_close)> worker{nullptr, marcus_timing_worker_close};
 
-    Impl(std::shared_ptr<const MarcusMovieFile> file, std::shared_ptr<const MarcusContent> content, std::string resources,
+    Impl(const MarcusFileLease *file, const std::shared_ptr<const MarcusContent> &content, std::string resources,
          const MMPreviewSession &session, const MMMovieSourceIds &ids, const MMMovieSceneOrder &baseOrder,
          const MarcusTimingJournals &journals, int rate, int modifier)
-        : movie(std::move(file)), content(std::move(content)),
-          resources(std::move(resources)), input(movie ? this->content->movie.u8string() : std::string{}),
-          fonts(movie ? movie->fontDirectory.u8string() : std::string{})
+        : resources(std::move(resources))
     {
+        if (file)
+        {
+            input = content->movie.u8string();
+            fonts = MarcusEditFile::File(file)->fontDirectory.u8string();
+        }
         mounts.Capture(session, ids);
-        const MarcusTimingInput job{input.c_str(), this->resources.c_str(), fonts.c_str(), rate, modifier};
+        const auto contentFiles = MarcusEditFile::Hold(content);
+        const MarcusTimingInput job{input.c_str(), this->resources.c_str(), fonts.c_str(), rate, modifier,
+            file, contentFiles.get()};
         const MarcusTimingFiles files{this, Reserve, Discard};
         const char *failure;
         worker.reset(marcus_timing_worker_start(&job, &baseOrder, &journals, &mounts.View(), &files, &failure));
@@ -77,11 +81,11 @@ struct MarcusTimingJob::Impl
     }
 };
 
-MarcusTimingJob::MarcusTimingJob(std::shared_ptr<const MarcusMovieFile> movie, std::shared_ptr<const MarcusContent> content,
+MarcusTimingJob::MarcusTimingJob(const MarcusFileLease *movie, const std::shared_ptr<const MarcusContent> &content,
                                  std::string resources, const MMPreviewSession &session, const MMMovieSourceIds &ids,
                                  const MMMovieSceneOrder &baseOrder, const MarcusTimingJournals &journals,
                                  int rate, int modifier)
-    : impl(std::make_unique<Impl>(std::move(movie), std::move(content), std::move(resources), session, ids, baseOrder,
+    : impl(std::make_unique<Impl>(movie, content, std::move(resources), session, ids, baseOrder,
                                   journals, rate, modifier))
 {
 }

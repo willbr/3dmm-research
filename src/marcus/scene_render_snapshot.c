@@ -1,0 +1,79 @@
+#include "scene_render_snapshot.h"
+#include "preview_mounts.h"
+#include <SDL3/SDL_atomic.h>
+#include <SDL3/SDL_stdinc.h>
+#include <stdlib.h>
+
+struct MarcusSceneRenderSnapshot
+{
+    SDL_AtomicInt references;
+    MarcusFileLease *movie, *content, *request_file;
+    MarcusPreviewMountSnapshot mounts;
+    char *base, *fonts, *request;
+};
+
+MarcusSceneRenderSnapshot *marcus_scene_render_snapshot_create(const MarcusSceneRenderFiles *files,
+    const MarcusWorkerScene *scene, const struct MMPreviewSession *session, const MMMovieSourceIds *ids,
+    int geometry_only, int *status)
+{
+    MarcusSceneRenderSnapshot *snapshot = calloc(1, sizeof(*snapshot));
+    *status = MARCUS_RENDER_SNAPSHOT_MEMORY;
+    if (!snapshot)
+        return NULL;
+    SDL_SetAtomicInt(&snapshot->references, 1);
+    snapshot->base = SDL_strdup(files->base);
+    snapshot->fonts = SDL_strdup(files->fonts);
+    snapshot->request = SDL_strdup(files->request);
+    snapshot->movie = marcus_file_lease_pin(files->movie);
+    snapshot->content = marcus_file_lease_pin(files->content);
+    snapshot->request_file = marcus_file_lease_pin(files->request_file);
+    if (snapshot->base && snapshot->fonts && snapshot->request &&
+        marcus_preview_mounts_capture(&snapshot->mounts, session, ids, marcus_file_lease_pin, marcus_file_lease_release))
+    {
+        if (marcus_preview_scene_request_write(snapshot->request, scene, &snapshot->mounts, geometry_only))
+        {
+            *status = MARCUS_RENDER_SNAPSHOT_OK;
+            return snapshot;
+        }
+        *status = MARCUS_RENDER_SNAPSHOT_WRITE;
+    }
+    marcus_scene_render_snapshot_release(snapshot);
+    return NULL;
+}
+
+MarcusSceneRenderSnapshot *marcus_scene_render_snapshot_pin(MarcusSceneRenderSnapshot *snapshot)
+{
+    if (snapshot)
+        SDL_AtomicIncRef(&snapshot->references);
+    return snapshot;
+}
+
+void marcus_scene_render_snapshot_release(MarcusSceneRenderSnapshot *snapshot)
+{
+    if (snapshot && SDL_AtomicDecRef(&snapshot->references))
+    {
+        marcus_file_lease_release(snapshot->request_file);
+        marcus_preview_mounts_dispose(&snapshot->mounts);
+        marcus_file_lease_release(snapshot->content);
+        marcus_file_lease_release(snapshot->movie);
+        SDL_free(snapshot->request);
+        SDL_free(snapshot->fonts);
+        SDL_free(snapshot->base);
+        free(snapshot);
+    }
+}
+
+const char *marcus_scene_render_base(const MarcusSceneRenderSnapshot *snapshot)
+{
+    return snapshot->base;
+}
+
+const char *marcus_scene_render_fonts(const MarcusSceneRenderSnapshot *snapshot)
+{
+    return snapshot->fonts;
+}
+
+const char *marcus_scene_render_request(const MarcusSceneRenderSnapshot *snapshot)
+{
+    return snapshot->request;
+}

@@ -1,5 +1,6 @@
 #include "player.h"
 #include "frame_previews.h"
+#include "live_edits.h"
 #include "background_preview.h"
 #include "movie_browser_worker.h"
 #include "preview_worker.h"
@@ -77,7 +78,12 @@ void QueueReplacement(Check check)
         SDL_Semaphore *entered, *resume;
         bool released = false;
     } cache{entered.get(), resume.get()};
-    const MarcusFramePreviewSource source{"", "", "", "", "", 0, 0, 0, 1};
+    int releases = 0;
+    MarcusEditFile::Lease file(marcus_file_lease_create(&releases, [](void *p) {
+        ++*static_cast<int *>(p);
+    }), marcus_file_lease_release);
+    check(bool(file), "Create a base-file lease");
+    const MarcusFramePreviewSource source{"", "", "", "", "", 0, 0, 1, file.get(), nullptr};
     const MarcusFramePreviewHost host{&cache, [](void *p, MMU32 chunk, MarcusPreviewReply *reply) -> int {
         auto &cache = *static_cast<Cache *>(p);
         SDL_SignalSemaphore(cache.entered);
@@ -95,6 +101,8 @@ void QueueReplacement(Check check)
     std::unique_ptr<MarcusFramePreviews, decltype(&marcus_frame_previews_destroy)> worker(
         marcus_frame_preview_worker_start(&source, &host), marcus_frame_previews_destroy);
     check(bool(worker), "Start native frame queue");
+    file.reset();
+    check(!releases, "The frame worker retains the source file");
     const MarcusFramePosition first{5, 20}, second{8, 20}, third{8, 22}, discarded{8, 23};
     const auto submit = [&](std::initializer_list<MarcusFramePosition> positions) {
         check(marcus_frame_previews_request_positions(worker.get(), positions.begin(), int(positions.size())),
@@ -129,7 +137,7 @@ void QueueReplacement(Check check)
     SDL_SignalSemaphore(resume.get());
     take(first);
     worker.reset();
-    check(cache.released, "Destroy joins the frame worker before releasing its files");
+    check(cache.released && releases == 1, "Destroy joins the frame worker before releasing its files");
 }
 
 template <typename Check>
@@ -418,7 +426,9 @@ int main(int argc, char **argv)
         auto library = std::make_shared<MarcusMovieFile>(std::filesystem::u8path(argv[3]) / "tmpls.3cn");
         const auto cacheDirectory = std::filesystem::u8path(argv[1]).parent_path() / "model-previews";
         const MarcusPreviewCache cache(cacheDirectory, {library->path, std::filesystem::u8path(argv[2])});
-        previews.reset(MarcusStartFramePreviews(library, argv[2], argv[3], 0, false, true, cache));
+        auto libraryFile = MarcusEditFile::Hold(library);
+        previews.reset(MarcusStartFramePreviews(libraryFile.get(), argv[2], argv[3], 0, false, true, cache));
+        libraryFile.reset();
         const MarcusFramePosition modelRequests[] = {{0, long(actor.chunk)}, {1, -1}, {2, long(prop.chunk)}};
         marcus_frame_previews_request_positions(previews.get(), modelRequests, 3);
         int modelCount = 0;
@@ -450,7 +460,9 @@ int main(int argc, char **argv)
         const MarcusPreviewCache reopened(cacheDirectory, {library->path, std::filesystem::u8path(argv[2])});
         // A bad archive path forces a render to fail. The cache lookup still uses the verified source identity.
         auto missing = std::make_shared<MarcusMovieFile>(cacheDirectory / "missing.3cn");
-        previews.reset(MarcusStartFramePreviews(missing, argv[2], argv[3], 0, false, true, reopened));
+        auto missingFile = MarcusEditFile::Hold(missing);
+        previews.reset(MarcusStartFramePreviews(missingFile.get(), argv[2], argv[3], 0, false, true, reopened));
+        missingFile.reset();
         const MarcusFramePosition warmRequest = {13, long(prop.chunk)};
         marcus_frame_previews_request_positions(previews.get(), &warmRequest, 1);
         int warmStatus = 0;

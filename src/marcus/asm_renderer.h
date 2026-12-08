@@ -19,7 +19,7 @@ class MarcusASMRenderer
     MarcusASMRenderer(const MarcusSceneRenderSnapshot &, const std::string &resources);
     ~MarcusASMRenderer();
     bool Render(int scene, int frame, const MMPreviewView &, MMPreviewOwnedFrame &, MM::Error &,
-                const MMMovieActorPlacement *, std::uint32_t count, std::shared_ptr<const MarcusSceneRenderSnapshot>,
+                const MMMovieActorPlacement *, std::uint32_t count, MarcusSceneRenderSnapshot *,
                 bool resetOrbit);
 };
 #endif

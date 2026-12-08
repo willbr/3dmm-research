@@ -2,6 +2,7 @@
 #define MARCUS_FRAME_PREVIEWS_H
 #include "player.h"
 #include "preview_process.h"
+#include "scene_render_snapshot.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -10,7 +11,9 @@ extern "C" {
 typedef struct MarcusFramePreviewSource
 {
     const char *movie, *resources, *content, *fonts, *argument;
-    int scene, snapshot, cameras, models;
+    int scene, cameras, models;
+    const MarcusFileLease *movie_file;
+    MarcusSceneRenderSnapshot *snapshot;
 } MarcusFramePreviewSource;
 
 typedef struct MarcusFramePreviewHost
@@ -21,8 +24,9 @@ typedef struct MarcusFramePreviewHost
     void (*release)(void *);
 } MarcusFramePreviewHost;
 
-/* A successful start takes the host lease and borrows the source strings
- * until release. Cache callbacks run on the worker and must not unwind. */
+/* A successful start takes the host lease and retains the movie file or
+ * scene snapshot until join. Borrow any remaining source strings until
+ * release. Cache callbacks run on the worker and must not unwind. */
 MarcusFramePreviews *marcus_frame_preview_worker_start(const MarcusFramePreviewSource *, const MarcusFramePreviewHost *);
 
 #ifdef __cplusplus
@@ -30,11 +34,10 @@ MarcusFramePreviews *marcus_frame_preview_worker_start(const MarcusFramePreviewS
 #include "movie_input.h"
 #include "preview_cache.h"
 
-struct MarcusSceneRenderSnapshot;
 // Model mode uses position.scene as the card ID and position.frame as the
 // template chunk. Each model can report its own error.
-MarcusFramePreviews *MarcusStartFramePreviews(std::shared_ptr<MarcusMovieFile> movie, std::string resources,
+MarcusFramePreviews *MarcusStartFramePreviews(const MarcusFileLease *movie, std::string resources,
     std::string content, int scene, bool cameras = false, bool models = false, MarcusPreviewCache cache = {},
-    std::shared_ptr<const MarcusSceneRenderSnapshot> snapshot = {});
+    MarcusSceneRenderSnapshot *snapshot = nullptr);
 #endif
 #endif

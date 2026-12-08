@@ -16,6 +16,7 @@ typedef struct MarcusTimingInput
 {
     const char *movie, *resources, *fonts;
     int rate, modifier;
+    const MarcusFileLease *movie_file, *content_files;
 } MarcusTimingInput;
 
 typedef struct MarcusTimingFiles
@@ -38,8 +39,8 @@ typedef struct MarcusTimingJournals
 } MarcusTimingJournals;
 
 /* Prepare the request, copy the effective scene order and expected ranges,
- * and retain the journal handles. Borrow mount rows, paths and file services
- * until close. Allocation failure leaves *failure null. */
+ * and retain the journal handles and file leases. Borrow mount rows, paths
+ * and file services until close. Allocation failure leaves *failure null. */
 MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *, const MMMovieSceneOrder *,
                                                const MarcusTimingJournals *,
                                                const struct MarcusPreviewMountSnapshot *,

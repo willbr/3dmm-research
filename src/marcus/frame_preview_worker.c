@@ -11,6 +11,7 @@ typedef struct MarcusFramePreviewResult
 struct MarcusFramePreviews
 {
     MarcusFramePreviewSource source;
+    MarcusFileLease *movie_file;
     MarcusFramePreviewHost host;
     char *executable;
     SDL_Mutex *mutex;
@@ -136,6 +137,15 @@ MarcusFramePreviews *marcus_frame_preview_worker_start(const MarcusFramePreviewS
     if (!worker)
         return NULL;
     worker->source = *source;
+    if (source->snapshot)
+    {
+        marcus_scene_render_snapshot_pin(source->snapshot);
+        worker->source.movie = marcus_scene_render_base(source->snapshot);
+        worker->source.fonts = marcus_scene_render_fonts(source->snapshot);
+        worker->source.argument = marcus_scene_render_request(source->snapshot);
+    }
+    else
+        worker->movie_file = marcus_file_lease_pin(source->movie_file);
     worker->host = *host;
     worker->executable = marcus_preview_executable();
     worker->mutex = SDL_CreateMutex();
@@ -170,6 +180,8 @@ void marcus_frame_previews_destroy(MarcusFramePreviews *worker)
     if (worker->mutex) SDL_DestroyMutex(worker->mutex);
     SDL_free(worker->executable);
     if (worker->host.release) worker->host.release(worker->host.context);
+    marcus_scene_render_snapshot_release(worker->source.snapshot);
+    marcus_file_lease_release(worker->movie_file);
     free(worker);
 }
 

@@ -20,11 +20,13 @@ struct MarcusEditFile
     {
         return marcus_file_lease_services();
     }
-    static Lease Hold(const Payload &file)
+    template <class T> static Lease Hold(const std::shared_ptr<T> &file)
     {
         if (!file)
             return {nullptr, marcus_file_lease_release};
-        auto *lease = marcus_file_lease_create(new Payload(file), [](void *p) noexcept { delete static_cast<Payload *>(p); });
+        using Reference = std::shared_ptr<T>;
+        auto *lease = marcus_file_lease_create(new Reference(file),
+            [](void *p) noexcept { delete static_cast<Reference *>(p); });
         if (!lease)
             throw std::bad_alloc();
         return {lease, marcus_file_lease_release};

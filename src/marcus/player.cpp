@@ -839,7 +839,7 @@ struct TimingResultHost
                     const MarcusTimingJournals journals{movie.sceneJournal.OwnerHandle(), movie.members.OwnerHandle(),
                         movie.tracks.OwnerHandle(), movie.frameRanges.OwnerHandle(), movie.sounds.OwnerHandle(),
                         movie.captions.OwnerHandle()};
-                    movie.timingJob = std::make_unique<MarcusTimingJob>(movie.BaseMovie(), movie.content,
+                    movie.timingJob = std::make_unique<MarcusTimingJob>(movie.baseFile.get(), movie.content,
                         movie.timingResources, movie.Session(), movie.sourceIds, movie.baseSceneOrder, journals,
                         movie.rateSettings.rate, movie.rateSettings.modifier);
                     return MARCUS_TIMING_RESULT_READY;
@@ -891,7 +891,7 @@ struct WaveformSheetHost
     }
 };
 
-std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlayer &, bool geometryOnly);
+MarcusSceneRenderRef CaptureSceneSnapshot(const MarcusPlayer &, bool geometryOnly);
 
 bool RenderWorker(MarcusPlayer &player, const MMPreviewView &view, MMPreviewOwnedFrame &frame, MM::Error &error)
 {
@@ -904,7 +904,7 @@ bool RenderWorker(MarcusPlayer &player, const MMPreviewView &view, MMPreviewOwne
         error.message = "Select a scene object first.";
         return false;
     }
-    std::shared_ptr<const MarcusSceneRenderSnapshot> snapshot;
+    MarcusSceneRenderRef snapshot{nullptr, marcus_scene_render_snapshot_release};
     if (!player.asmRenderer || player.asmRanges != player.frameRanges || player.asmCameras != player.cameras ||
         player.asmScenes != player.sceneJournal || player.asmMembers != player.members || player.asmTracks != player.tracks ||
         player.asmTexts != player.texts || player.asmBoards != player.boards)
@@ -912,7 +912,7 @@ bool RenderWorker(MarcusPlayer &player, const MMPreviewView &view, MMPreviewOwne
     if (!player.asmRenderer)
         player.asmRenderer = std::make_unique<MarcusASMRenderer>(*snapshot, player.timingResources);
     if (!player.asmRenderer->Render(player.Selected(), player.FrameStatus().frame, view, frame, error,
-                                    mm_movie_worker_placements_data(&batch), batch.count, snapshot, player.asmResetOrbit))
+                                    mm_movie_worker_placements_data(&batch), batch.count, snapshot.get(), player.asmResetOrbit))
     {
         player.ResetASMRenderer();
         return false;
@@ -1878,27 +1878,35 @@ struct CaptionEditHost
     }
 };
 
-std::shared_ptr<MarcusSceneRenderSnapshot> CaptureSceneSnapshot(const MarcusPlayer &player, bool geometryOnly)
+MarcusSceneRenderRef CaptureSceneSnapshot(const MarcusPlayer &player, bool geometryOnly)
 {
-    auto snapshot = std::make_shared<MarcusSceneRenderSnapshot>();
-    snapshot->content = player.content;
-    snapshot->movie = player.BaseMovie();
-    snapshot->base = snapshot->movie ? player.content->movie.u8string() : std::string{};
-    snapshot->mounts.Capture(player.Session(), player.sourceIds);
-    snapshot->request = MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW);
+    const auto &movie = player.BaseMovie();
+    const auto base = movie ? player.content->movie.u8string() : std::string{};
+    const auto fonts = movie ? movie->fontDirectory.u8string() : std::string{};
+    const auto request = MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW);
+    const auto path = request->path.u8string();
+    const auto requestFile = MarcusEditFile::Hold(request);
+    const auto content = MarcusEditFile::Hold(player.content);
+    const MarcusSceneRenderFiles files{base.c_str(), fonts.c_str(), path.c_str(),
+        player.baseFile.get(), content.get(), requestFile.get()};
     const auto &scenes = *player.sceneJournal;
     const MarcusWorkerScene scene{&player.baseSceneOrder, &scenes.order, player.frameRanges.get(), &scenes.definitions,
         player.members.get(), player.tracks.get(), player.sounds.get(), player.captions.get(),
         {player.cameras.get(), player.poses.get(), player.texts.get(), player.boards.get()}};
-    if (!marcus_preview_scene_request_write(snapshot->request->path.u8string().c_str(), &scene,
-                                            &snapshot->mounts.View(), geometryOnly))
+    int status;
+    auto *snapshot = marcus_scene_render_snapshot_create(&files, &scene, &player.Session(), &player.sourceIds,
+                                                         geometryOnly, &status);
+    if (status == MARCUS_RENDER_SNAPSHOT_MEMORY)
+        throw std::bad_alloc();
+    if (!snapshot)
         throw std::runtime_error("Cannot prepare the scene snapshot for rendering.");
-    return snapshot;
+    return {snapshot, marcus_scene_render_snapshot_release};
 }
 MarcusFramePreviews *CreateFramePreviews(const MarcusPlayer &player, bool cameras)
 {
-    return MarcusStartFramePreviews(player.BaseMovie(), player.timingResources, player.timingContent, player.Selected(),
-                                   cameras, false, {}, CaptureSceneSnapshot(player, false));
+    const auto snapshot = CaptureSceneSnapshot(player, false);
+    return MarcusStartFramePreviews(nullptr, player.timingResources, player.timingContent, player.Selected(),
+                                   cameras, false, {}, snapshot.get());
 }
 bool ApplySceneEdit(MarcusPlayer &movie, MarcusStoryboardOwner *boards, MMI32 scene, MMI32 frame,
                     bool keepFraming, bool seekFrame, MarcusSceneJournalOwner *scenes, MarcusCameraJournalOwner *cameras,

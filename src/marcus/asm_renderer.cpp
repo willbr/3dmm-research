@@ -45,7 +45,7 @@ void Transfer(SDL_IOStream *stream, void *data, std::size_t bytes, bool write)
 } // namespace
 struct MarcusASMRenderer::Impl
 {
-    std::shared_ptr<const MarcusSceneRenderSnapshot> installed;
+    MarcusSceneRenderRef installed{nullptr, marcus_scene_render_snapshot_release};
     SDL_Process *process = nullptr;
     SDL_IOStream *input = nullptr, *output = nullptr;
     ~Impl()
@@ -82,8 +82,8 @@ MarcusASMRenderer::MarcusASMRenderer(const MarcusSceneRenderSnapshot &snapshot, 
     if (!Available(error))
         throw std::runtime_error(error.message);
     const auto executable = Worker();
-    const auto fonts = snapshot.movie ? snapshot.movie->fontDirectory.u8string() : std::string{};
-    const char *args[] = {executable.c_str(), snapshot.base.c_str(), resources.c_str(), "--scene-snapshot", fonts.c_str(), nullptr};
+    const char *args[] = {executable.c_str(), marcus_scene_render_base(&snapshot), resources.c_str(),
+        "--scene-snapshot", marcus_scene_render_fonts(&snapshot), nullptr};
     impl->process = marcus_preview_process_start(args, 1, 1);
     if (!impl->process)
         throw std::runtime_error(std::string("Cannot start x86 ASM renderer: ") + SDL_GetError());
@@ -103,14 +103,14 @@ MarcusASMRenderer::MarcusASMRenderer(const MarcusSceneRenderSnapshot &snapshot, 
 MarcusASMRenderer::~MarcusASMRenderer() = default;
 bool MarcusASMRenderer::Render(int scene, int frame, const MMPreviewView &view, MMPreviewOwnedFrame &output,
                                MM::Error &error, const MMMovieActorPlacement *placements, std::uint32_t count,
-                               std::shared_ptr<const MarcusSceneRenderSnapshot> snapshot, bool resetOrbit)
+                               MarcusSceneRenderSnapshot *snapshot, bool resetOrbit)
 {
     try
     {
         auto request = MarcusASM::Encode(scene, frame, view);
         if (resetOrbit) request.flags |= MARCUS_ASM_RESET_ORBIT;
         request.placement_count = count;
-        auto path = snapshot ? snapshot->request->path.u8string() : std::string{};
+        std::string path = snapshot ? marcus_scene_render_request(snapshot) : "";
         if (path.size() > MARCUS_ASM_SNAPSHOT_PATH_LIMIT)
             throw std::runtime_error("The ASM scene snapshot path is too long.");
         request.snapshot_bytes = static_cast<MMU32>(path.size());
@@ -151,7 +151,7 @@ bool MarcusASMRenderer::Render(int scene, int frame, const MMPreviewView &view, 
         if (image.depth)
             Transfer(impl->output, image.depth, pixels * sizeof(float), false);
         std::swap(output, static_cast<MMPreviewOwnedFrame &>(received));
-        if (snapshot) impl->installed = std::move(snapshot);
+        if (snapshot) impl->installed.reset(marcus_scene_render_snapshot_pin(snapshot));
         return true;
     }
     catch (const std::exception &e)
