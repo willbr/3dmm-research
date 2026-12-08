@@ -175,6 +175,22 @@ static void *thumbnail(void *p, MMU32 number)
     CHECK(number == 100 + MM_SCENE_THUMBNAIL);
     return new_object((Loader *)p, MM_SCENE_THUMBNAIL);
 }
+static int thumbnail_payload(void *p, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
+{
+    static const char pixels[] = "BMP";
+    MMMemoryStream stream;
+    (void)p;
+    CHECK(entry->type == MM_SCENE_THUMBNAIL_CHUNK && entry->number == 100 + MM_SCENE_THUMBNAIL);
+    CHECK(mm_memory_stream_init(&stream, pixels, sizeof(pixels)));
+    return receive(out, &stream.stream);
+}
+static void *decode_thumbnail(void *p, const MMReadStream *stream)
+{
+    char bytes[4];
+    CHECK(stream->length == sizeof(bytes) && mm_read_exact(stream, 0, bytes, sizeof(bytes)));
+    CHECK(!memcmp(bytes, "BMP", sizeof(bytes)));
+    return new_object((Loader *)p, MM_SCENE_THUMBNAIL);
+}
 static int read_group(void *p, MMU32 number, int start, MMMovieSceneGroup *out)
 {
     Loader *f = (Loader *)p;
@@ -362,6 +378,21 @@ static void check_clean(Loader *f)
     CHECK(!f->live && !f->track_allocations && !f->cache_refs && !f->released_tag);
     CHECK(!f->wire[0].refs && !f->wire[1].refs);
     clean(&f->packets);
+}
+static void test_thumbnail_stream(void)
+{
+    Loader f;
+    MMMovieSessionGraph graph = {0};
+    LoadObject *scene;
+    init_loader(&f, 0);
+    graph.payload = thumbnail_payload;
+    f.s.object_graph = &graph;
+    f.s.thumbnail = NULL;
+    f.s.decode_thumbnail = decode_thumbnail;
+    scene = mm_scene_load(&f, 42, &f.s);
+    CHECK(scene && f.owner.owned[MM_SCENE_THUMBNAIL]);
+    release_object(&f, scene);
+    check_clean(&f);
 }
 static void test_load(void)
 {
@@ -563,6 +594,7 @@ static void test_resolve(void)
 int main(void)
 {
     test_load();
+    test_thumbnail_stream();
     test_resolve();
     puts("C89 Scene load and resolve checks passed");
     return 0;

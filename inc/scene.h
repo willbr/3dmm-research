@@ -131,6 +131,7 @@ class Scene : public Scene_PAR
     MMSceneContentServices _ContentServices();
     MMSceneStoreServices _StoreServices(void *context);
     static int _WithStore(void *scene, MMSceneStoreOperation, void *);
+    static void *_WithLoad(void *movie, MMSceneLoadOperation, void *);
     MMSceneSelectionServices _SelectionServices();
     static MMSceneTagEditServices _SelectionTagEditServices(PMovie movie);
     static MMActorGroupTransformServices _GroupTransformServices();

@@ -191,13 +191,19 @@ static int scene_number(MMI32 index, MMU32 *number, const MMMovieSceneServices *
 {
     return mm_movie_state_scene_number(s->movie, (MMU32)index, number, &s->session);
 }
+void *mm_movie_scene_read(void *resources, MMU32 number, const MMMovieSession *session, const MMMovieSceneServices *s)
+{
+    if (s->with_scene_load)
+        return mm_scene_load_cache(s->context, resources, number, session, s->with_scene_load);
+    return s->read(s->context, resources, number, session);
+}
 static void *read_scene(MMI32 index, const MMMovieSceneServices *s)
 {
     void *resources = s->movie->resources;
     MMU32 number;
     if (!scene_number(index, &number, s))
         return NULL;
-    return s->read(s->context, resources, number, s->movie->session);
+    return mm_movie_scene_read(resources, number, s->movie->session, s);
 }
 
 int mm_movie_scene_start_events(void *scene, int actors_only, const MMMovieSceneServices *s)

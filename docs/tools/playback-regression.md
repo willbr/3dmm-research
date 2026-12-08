@@ -37999,3 +37999,33 @@ per host, eight Marcus frame and presentation sequences, and 144 retail
 verdicts. Both audible Marcus PCM captures matched after trimming edge
 silence. The suite retained 45 different and 40 inconclusive component
 comparisons.
+
+## C89 Studio scene archive reads (8 December 2026)
+
+Scene switching and movie composition now call the native cache reader.
+The retained session supplies headers, events, and child links when present.
+The cache supplies the scene name, thumbnail payload, and child records.
+Studio binds actor and text-box creation and decodes borrowed bitmap streams.
+
+Standalone C callers on x86 and x64 loaded actors and captions with and
+without a session. They verified that a retained session supplied a different
+scene range while the name and children came from the working archive. A late
+caption failure released both partial children. The native scene-load fixture
+also verified thumbnail decoding from a borrowed stream.
+
+The scene-load, scene-store, and movie composition traces matched byte for
+byte (63,224, 167,488, and 19,044 bytes). Both Studio authoring workflows passed
+save and reopen, and all three saved movies matched the previous build. All
+six VMM exports reproduced their scene ranges and first-frame images.
+
+All 12 selected x64 runtime checks, five x86 runtime checks, four standalone
+x86 engine checks, and 31 C89 syntax checks passed. The changed C sources
+compiled in strict C89 mode for Windows x86, Windows x64, and Linux x64.
+Marcus rebuilt and relaunched.
+
+Suite `20261208T004540Z-b2463213` completed all 48 runs. Compared with
+`20261208T003422Z-932c08e8`, both rebuilt hosts reproduced all 251 seek images
+per host, eight Marcus frame and presentation sequences, and 144 retail
+verdicts. Both audible Marcus PCM captures matched after trimming edge
+silence. The suite retained 45 different and 40 inconclusive component
+comparisons.

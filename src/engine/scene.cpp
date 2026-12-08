@@ -1920,43 +1920,31 @@ bool Scene::FChangeCam(long icam)
  ****************************************************/
 Scene *Scene::PscenRead(PMovie pmvie, MMResourceCache *pcrf, ChunkNumber cno, const MMMovieSession *movie)
 {
-    AssertPo(pmvie, 0);
     AssertVarMem(pcrf);
-    const auto graph = mm_movie_cache_graph(pcrf);
-    if (!graph.access)
-        return nullptr;
-    MMMovieSceneSource source = {movie, graph};
+    return static_cast<PScene>(mm_scene_load_cache(pmvie, pcrf, cno, movie, _WithLoad));
+}
+
+void *Scene::_WithLoad(void *movie, MMSceneLoadOperation operation, void *context)
+{
+    auto pmvie = static_cast<PMovie>(movie);
+    AssertPo(pmvie, 0);
     std::exception_ptr exception;
     const auto allocator = CollectionAllocator();
     const auto actor = Actor::_SceneLoadServices(&allocator, &exception);
     const auto text = TextBox::_SceneLoadServices(&exception);
     const auto archive = KauaiMovieArchiveText();
     MMSceneLoadServices s = {};
-    s.context = &source;
     s.owners = _OwnerServices();
     s.packets = ScenePacketServices(pmvie);
-    s.read = mm_movie_scene_reader(&source);
-    s.resources = pcrf;
     s.tags = &TagManager::CoreServices();
-    s.title_file = graph.context;
     s.titles = archive.titles;
-    s.object_graph = &graph;
     s.actor_load = &actor;
     s.text_archive = &archive;
     s.text_load = &text;
-    s.thumbnail = [](void *p, MMU32 number) -> void * {
-        const auto &graph = static_cast<MMMovieSceneSource *>(p)->graph;
-        MMChunkEntry entry = {};
-        PMaskedBitmapMBMP bitmap = nullptr;
-        entry.type = kctgThumbMbmp;
-        entry.number = number;
-        graph.payload(graph.context, &entry, [](void *out, const MMReadStream *stream) -> int {
-            *static_cast<PMaskedBitmapMBMP *>(out) = ReadMaskedBitmap(stream);
-            return MM_MOVIE_OK;
-        }, &bitmap);
-        return bitmap;
+    s.decode_thumbnail = [](void *, const MMReadStream *stream) -> void * {
+        return ReadMaskedBitmap(stream);
     };
-    auto scene = static_cast<PScene>(mm_scene_load(pmvie, cno, &s));
+    void *scene = operation(context, &s);
     if (exception)
         std::rethrow_exception(exception);
     return scene;

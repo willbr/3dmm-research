@@ -1,7 +1,36 @@
 /* Scene loading and sound resolution converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_load.h"
+#include "mm/chunk_copy.h"
 #include "mm/movie_sound.h"
+
+typedef struct SceneThumbnailRead
+{
+    const MMSceneLoadServices *services;
+    void *bitmap;
+} SceneThumbnailRead;
+
+static int receive_thumbnail(void *context, const MMReadStream *stream)
+{
+    SceneThumbnailRead *read = context;
+    read->bitmap = read->services->decode_thumbnail(read->services->context, stream);
+    return MM_MOVIE_OK;
+}
+
+static void *load_thumbnail(MMU32 number, const MMSceneLoadServices *s)
+{
+    const MMMovieSessionGraph *graph = s->object_graph;
+    SceneThumbnailRead read;
+    MMChunkEntry entry = {0};
+    if (!s->decode_thumbnail || !graph || !graph->payload)
+        return s->thumbnail ? s->thumbnail(s->context, number) : NULL;
+    entry.type = MM_SCENE_THUMBNAIL_CHUNK;
+    entry.number = number;
+    read.services = s;
+    read.bitmap = NULL;
+    graph->payload(graph->context, &entry, receive_thumbnail, &read);
+    return read.bitmap;
+}
 
 static void *load_object(const MMSceneLoadServices *s, MMU32 number, int kind, void *scene)
 {
@@ -131,7 +160,7 @@ void *mm_scene_load(void *movie, MMU32 number, const MMSceneLoadServices *s)
     owner->data.transition = header.transition;
     owner->data.currentFrame = header.first_frame - 1;
     if (s->read.child(s->read.context, number, 0, MM_SCENE_THUMBNAIL_CHUNK, &child))
-        owner->owned[MM_SCENE_THUMBNAIL] = s->thumbnail(s->context, child);
+        owner->owned[MM_SCENE_THUMBNAIL] = load_thumbnail(child, s);
     if (!load_group(scene, owner, number, 0, s) || !load_group(scene, owner, number, 1, s))
         goto unwind;
     mm_chunk_title_read(&owner->data.name, s->title_file, MM_SCENE_CHUNK, number, &s->titles);
@@ -141,6 +170,49 @@ unwind:
     o->release(o->context, scene);
     return NULL;
 }
+
+typedef struct SceneCacheLoad
+{
+    MMMovieSceneSource source;
+    void *movie;
+    MMResourceCache *resources;
+    MMU32 number;
+} SceneCacheLoad;
+
+static int read_cache_title(void *file, MMU32 type, MMU32 number, void *wire, MMU32 capacity, MMU32 *bytes)
+{
+    const MMResourceCache *cache = file;
+    const MMResourceCopyServices *copy = cache->services.copy;
+    return mm_resource_cache_read_name(cache, type, number, copy ? copy->legacy_name : NULL,
+                                       copy ? copy->titles.context : NULL, wire, capacity, bytes);
+}
+
+static void *load_cache_scene(void *context, const MMSceneLoadServices *s)
+{
+    SceneCacheLoad *request = context;
+    MMSceneLoadServices load = *s;
+    load.read = mm_movie_scene_reader(&request->source);
+    load.resources = request->resources;
+    load.title_file = request->resources;
+    load.titles.read = read_cache_title;
+    load.object_graph = &request->source.graph;
+    return mm_scene_load(request->movie, request->number, &load);
+}
+
+void *mm_scene_load_cache(void *movie, MMResourceCache *resources, MMU32 number,
+                          const MMMovieSession *session, MMSceneLoadScope with_scene)
+{
+    SceneCacheLoad request;
+    request.source.graph = mm_movie_cache_graph(resources);
+    if (!request.source.graph.access)
+        return NULL;
+    request.source.movie = session;
+    request.movie = movie;
+    request.resources = resources;
+    request.number = number;
+    return with_scene(movie, load_cache_scene, &request);
+}
+
 int mm_scene_resolve_sounds(MMU32 scene, const MMSceneResolveServices *s)
 {
     MMSceneTrack *track = &s->owner->tracks[MM_SCENE_FRAMES];

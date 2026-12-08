@@ -29,7 +29,12 @@ extern "C"
         const MMActorLoadServices *actor_load;
         const struct MMMovieArchiveText *text_archive;
         const MMTextBoxLoadServices *text_load;
+        /* Optional decoder for a borrowed thumbnail stream in object_graph. */
+        void *(*decode_thumbnail)(void *, const MMReadStream *);
     } MMSceneLoadServices;
+    typedef void *(*MMSceneLoadOperation)(void *, const MMSceneLoadServices *);
+    /* Supply borrowed object services to one synchronous load operation. */
+    typedef void *(*MMSceneLoadScope)(void *movie, MMSceneLoadOperation, void *);
     /* The reader supplies validated scene events.
      * Reads the header before creating the scene and fills the initialized owner
      * before loading its children. Optional thumbnail failure is ignored. Reads the
@@ -47,6 +52,9 @@ extern "C"
      * The scene owns both C tracks. The owner services must release the cache references
      * transferred to the scene through the tag services. */
     void *mm_scene_load(void *movie, MMU32 number, const MMSceneLoadServices *);
+    /* A non-null session supplies the scene header and event groups. The cache
+     * supplies names, thumbnail payloads and the live child archive in either mode. */
+    void *mm_scene_load_cache(void *movie, MMResourceCache *, MMU32 number, const MMMovieSession *, MMSceneLoadScope);
     struct MMMovieSoundServices;
     typedef struct MMSceneResolveServices
     {

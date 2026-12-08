@@ -817,9 +817,7 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
 #endif
     };
     s.session.open_failed = EngineMovieHost::ReportOpenFailure;
-    s.read = [](void *p, void *resources, MMU32 number, const MMMovieSession *session) -> void * {
-        return Scene::PscenRead(static_cast<PMovie>(p), static_cast<MMResourceCache *>(resources), number, session);
-    };
+    s.with_scene_load = Scene::_WithLoad;
     s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
         auto scene = static_cast<PScene>(p);
         AssertPo(scene, 0);

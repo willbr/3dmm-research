@@ -425,7 +425,7 @@ static void remove_composed_scene(const MMComposeScene *descriptor, MMU32 slot, 
     void *scene;
     if (descriptor->child != (MMU32)old)
     {
-        scene = scenes->read(scenes->context, s->data->resources, descriptor->number, NULL);
+        scene = mm_movie_scene_read(s->data->resources, descriptor->number, NULL, scenes);
         if (!scene || !start_actors(scene, s))
             s->diagnostic(s->context, MM_COMPOSE_REMOVE_ACTORS);
     }
@@ -544,7 +544,7 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
                 order[slot++] = link;
                 if (!mm_movie_sound_adopt_scene(&edit, s->data->movieNumber, number, s->context, s->sound_issue))
                     goto done;
-                scene = scenes->read(scenes->context, resources, number, NULL);
+                scene = mm_movie_scene_read(resources, number, NULL, scenes);
                 if (!scene || !start_actors(scene, s) || !add_actors(scene, s))
                     s->diagnostic(s->context, MM_COMPOSE_IMPORT_ACTORS);
                 s->actor_tools(s->context);

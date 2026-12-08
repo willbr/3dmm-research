@@ -4168,8 +4168,13 @@ Studio's C89 scene controller creates scenes through the native owner, and
 insertion and autosave share the native scene archive writer. Studio supplies
 live object services and keeps their exception state alive until the write
 finishes.
-Next, bind live scene archive reads in C89 for scene switching and movie
-composition, including both session-backed and independent archive reads.
+Studio's native scene reader now serves scene switches and movie composition.
+The retained movie session supplies scene headers and events when available.
+C89 also reads names, thumbnails, and child records from the resource cache.
+Studio supplies live object construction, bitmap decoding, and exception
+handling.
+Next, use the scoped C89 scene store for undo snapshots and scene-chop archive
+rewrites.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

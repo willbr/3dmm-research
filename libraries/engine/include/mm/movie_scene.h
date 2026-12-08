@@ -7,6 +7,7 @@
 #include "movie_owner.h"
 #include "playback.h"
 #include "scene_edit.h"
+#include "scene_load.h"
 #include "scene_owner.h"
 #include "scene_snapshot.h"
 #include "tag.h"
@@ -93,6 +94,8 @@ extern "C"
         MMSceneOwnerServices owners;
         /* When present, this replaces sound_frame. */
         void (*bind_sound)(void *scene, struct MMSceneSoundEditServices *);
+        /* When present, the native cache loader replaces read. */
+        MMSceneLoadScope with_scene_load;
     } MMMovieSceneServices;
     /* Valid scene indices, an initialized owner, synchronous callbacks and stable
      * service storage are required. Nested scene helpers may use the same state;
@@ -119,6 +122,8 @@ extern "C"
     int mm_movie_scene_autosave(const MMMovieSceneServices *);
     int mm_movie_scene_temporary(const MMMovieSceneServices *);
     MMChunkEdit mm_movie_scene_editor(void *resources, const MMMovieSceneServices *);
+    void *mm_movie_scene_read(void *resources, MMU32 number, const struct MMMovieSession *,
+                              const MMMovieSceneServices *);
     /* Typed runtime or content binding required, respectively. */
     int mm_movie_scene_start_events(void *scene, int actors_only, const MMMovieSceneServices *);
     int mm_movie_scene_roll_add(void *scene, const MMMovieSceneServices *);
