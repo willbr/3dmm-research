@@ -73,6 +73,11 @@ int mm_text_box_set_bounds(MMTextBoxState *s, MMTextBoxRuntime *r, const MMTextB
     }
     return 1;
 }
+int mm_text_box_apply_bounds(void *context, MMTextBoxState *state, MMTextBoxRuntime *runtime,
+                             const MMTextBoxRuntimeServices *services)
+{
+    return mm_text_box_set_bounds(state, runtime, (const MMTextBoxBounds *)context, services);
+}
 int mm_text_box_lifetime(const MMTextBoxState *s, MMTextBoxLifetime *out, const MMTextBoxRuntimeServices *p)
 {
     MMTextBoxRequest q;

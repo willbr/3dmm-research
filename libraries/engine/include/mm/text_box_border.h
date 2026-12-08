@@ -38,7 +38,7 @@ typedef enum MMTextBoxBorderOperation
     MM_BOX_BORDER_CAPTURE, MM_BOX_BORDER_END_CAPTURE, MM_BOX_BORDER_HIDE_CURSOR, MM_BOX_BORDER_SHOW_CURSOR,
     MM_BOX_BORDER_MINIMIZED, MM_BOX_BORDER_SET_BOUNDS, MM_BOX_BORDER_ENABLE_MOVE,
     MM_BOX_BORDER_NEW_UNDO, MM_BOX_BORDER_ADD_UNDO, MM_BOX_BORDER_UNDO_ERROR,
-    MM_BOX_BORDER_CLEAR_UNDO, MM_BOX_BORDER_RELEASE_UNDO
+    MM_BOX_BORDER_CLEAR_UNDO, MM_BOX_BORDER_RELEASE_UNDO, MM_BOX_BORDER_POSITION_VIEW
 } MMTextBoxBorderOperation;
 
 typedef struct MMTextBoxBorderRequest
@@ -57,9 +57,12 @@ typedef struct MMTextBoxBorderServices
      * record or null. SELECTED, MINIMIZED and ADD_UNDO return 1/0. CLICK
      * uses index and the button state in value. EXPECT_CAPTURE uses value
      * to choose between checking for this view and checking for no capture.
-     * WARP uses parent x/y, SET_BOUNDS uses parent bounds, and ADD_UNDO uses
-     * index, original bounds and undo. Negative results stop the sequence. */
+     * WARP uses parent x/y. POSITION_VIEW uses parent bounds to position the
+     * view before the runtime updates the caption. SET_BOUNDS updates both
+     * when the runtime scope is absent. ADD_UNDO uses index, original bounds
+     * and undo. Negative results stop the sequence. */
     int (*call)(void *, MMTextBoxBorderOperation, MMTextBoxBorderRequest *);
+    int (*with_runtime)(void *, MMTextBoxRuntimeApply, void *);
 } MMTextBoxBorderServices;
 
 void mm_text_box_border_geometry(const MMTextBoxBounds *, MMTextBoxBounds *outline, MMTextBoxBounds handles[8]);

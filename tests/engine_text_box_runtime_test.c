@@ -93,9 +93,12 @@ static int invoke(int kind, Host *h, const MMTextBoxRuntimeServices *p)
 typedef struct BorderFixture
 {
     MMTextBoxBounds parent, stored_undo;
+    MMTextBoxState caption;
+    MMTextBoxRuntime runtime;
     MMTextBoxBorderOperation calls[20];
     MMI32 index, clicked_index, undo_index, warp_x, warp_y;
     int count, tool, selected, clicked, minimized, allocated, accepted, fail_at;
+    int dirtied, fail_dirty;
 } BorderFixture;
 
 static int border_call(void *context, MMTextBoxBorderOperation op, MMTextBoxBorderRequest *q)
@@ -120,7 +123,8 @@ static int border_call(void *context, MMTextBoxBorderOperation op, MMTextBoxBord
     case MM_BOX_BORDER_CLIPBOARD: test->index = -1; return 0;
     case MM_BOX_BORDER_WARP: test->warp_x = q->x; test->warp_y = q->y; break;
     case MM_BOX_BORDER_MINIMIZED: return test->minimized;
-    case MM_BOX_BORDER_SET_BOUNDS: test->parent = q->bounds; break;
+    case MM_BOX_BORDER_SET_BOUNDS:
+    case MM_BOX_BORDER_POSITION_VIEW: test->parent = q->bounds; break;
     case MM_BOX_BORDER_ENABLE_MOVE: test->tool = MM_BOX_TOOL_MOVE; break;
     case MM_BOX_BORDER_NEW_UNDO: q->undo = test->allocated ? &test->stored_undo : NULL; break;
     case MM_BOX_BORDER_ADD_UNDO:
@@ -140,6 +144,11 @@ static void border_setup(BorderFixture *test, MMTextBoxBorder *border)
     memset(test, 0, sizeof(*test));
     memset(border, 0, sizeof(*border));
     test->parent = initial;
+    test->caption.left = initial.left;
+    test->caption.top = initial.top;
+    test->caption.right = initial.right;
+    test->caption.bottom = initial.bottom;
+    test->runtime.scene = test;
     test->index = 17;
     test->tool = MM_BOX_TOOL_MOVE;
     test->allocated = test->accepted = 1;
@@ -168,7 +177,7 @@ static int border_view(void)
     MMTextBoxBounds outline, handles[8];
     MMTextBoxBorder border;
     BorderFixture test;
-    MMTextBoxBorderServices services;
+    MMTextBoxBorderServices services = {0};
     MMTextBoxBorderInput input = {{0, 0, 300, 200}, 12, 2, 32, 22, MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD};
     MMI32 pressed_index = -1;
     int i, reject;
@@ -300,6 +309,71 @@ static int border_view(void)
     input.pointer = MM_BOX_POINTER_DOWN;
     CHECK(mm_text_box_border_track(&border, &pressed_index, &input, &services) == 1);
     CHECK(test.count == 8 && test.calls[6] == MM_BOX_BORDER_DELETE_SOUND && test.calls[7] == MM_BOX_BORDER_REMOVE);
+    return 0;
+}
+
+static int border_runtime_call(void *context, MMTextBoxOperation op, MMTextBoxRequest *q)
+{
+    BorderFixture *test = context;
+    if (op != MM_TBOX_DIRTY || q->value != 1 || !test->count ||
+        test->calls[test->count - 1] != MM_BOX_BORDER_POSITION_VIEW)
+        return -56;
+    ++test->dirtied;
+    return test->fail_dirty ? -57 : 1;
+}
+
+static int with_border_runtime(void *context, MMTextBoxRuntimeApply apply, void *data)
+{
+    BorderFixture *test = context;
+    MMTextBoxRuntimeServices runtime;
+    runtime.context = test;
+    runtime.call = border_runtime_call;
+    return apply(data, &test->caption, &test->runtime, &runtime);
+}
+
+static int border_live_bounds(void)
+{
+    const int expected[] = {1, 1, -57, -54};
+    MMTextBoxBorderInput input = {{0, 0, 300, 200}, 98, 48, 118, 68, MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD};
+    MMTextBoxBorderServices services = {0};
+    MMTextBoxBorder border;
+    BorderFixture test;
+    MMI32 pressed = -1;
+    int outcome, positioned;
+    services.context = &test;
+    services.call = border_call;
+    services.with_runtime = with_border_runtime;
+    for (outcome = 0; outcome < (int)(sizeof(expected) / sizeof(expected[0])); ++outcome)
+    {
+        border_setup(&test, &border);
+        input.pointer = MM_BOX_POINTER_DOWN | MM_BOX_POINTER_HELD;
+        input.parent_x = 118;
+        input.parent_y = 68;
+        CHECK(mm_text_box_border_track(&border, &pressed, &input, &services) == 1);
+        CHECK(border.handle == MM_BOX_HANDLE_DOWN_RIGHT);
+        test.count = 0;
+        test.minimized = outcome == 1;
+        test.fail_dirty = outcome == 2;
+        test.fail_at = outcome == 3 ? 6 : 0;
+        positioned = outcome == 0 || outcome == 2;
+        input.pointer = MM_BOX_POINTER_HELD;
+        input.parent_x = 151;
+        input.parent_y = 88;
+        CHECK(mm_text_box_border_track(&border, &pressed, &input, &services) == expected[outcome]);
+        CHECK(test.dirtied == positioned);
+        CHECK(test.parent.right == (positioned ? 153 : 120));
+        CHECK(test.parent.bottom == (positioned ? 90 : 70));
+        CHECK(test.caption.right == (outcome == 0 ? 153 : 120));
+        CHECK(test.caption.bottom == (outcome == 0 ? 90 : 70));
+        if (outcome == 0)
+        {
+            test.count = 0;
+            input.pointer = 0;
+            CHECK(mm_text_box_border_track(&border, &pressed, &input, &services) == 1);
+            CHECK(test.dirtied == 1 && test.undo_index == 17 && test.stored_undo.right == 120 &&
+                  test.stored_undo.bottom == 70);
+        }
+    }
     return 0;
 }
 
@@ -692,6 +766,7 @@ int main(void)
     h.live = (MMTextBoxState *)malloc(sizeof(*h.live)); CHECK(h.live != NULL); *h.live = h.state;
     CHECK(mm_text_box_goto(h.live, 10, &p) == 1 && h.live == NULL);
     CHECK(!border_view());
+    CHECK(!border_live_bounds());
     CHECK(!viewport());
     CHECK(!view_lifecycle());
     puts("C89 text-box state, view lifecycle, selection, border drags, viewport and errors passed");

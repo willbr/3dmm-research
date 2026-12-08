@@ -197,17 +197,12 @@ int mm_text_box_set_type_for_edit(void *text, int story, const MMTextBoxEditServ
     q.value = story;
     return CALL(MM_BOX_SET_TYPE);
 }
-static int apply_bounds(void *context, MMTextBoxState *state, MMTextBoxRuntime *runtime,
-                        const MMTextBoxRuntimeServices *p)
-{
-    return mm_text_box_set_bounds(state, runtime, (const MMTextBoxBounds *)context, p);
-}
 int mm_text_box_set_bounds_for_edit(void *text, const MMTextBoxBounds *bounds, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
     MMTextBoxBounds requested = *bounds;
     if (p->with_runtime)
-        return p->with_runtime(p->context, text, apply_bounds, &requested);
+        return p->with_runtime(p->context, text, mm_text_box_apply_bounds, &requested);
     q.object = text;
     q.bounds = requested;
     return CALL(MM_BOX_SET_BOUNDS);

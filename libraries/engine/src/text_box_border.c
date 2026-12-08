@@ -237,7 +237,15 @@ static int drag(MMTextBoxBorder *border, const MMTextBoxBorderInput *input, int 
         minimized = CALL(MM_BOX_BORDER_MINIMIZED);
         TRY(minimized);
         if (!minimized)
-            TRY(CALL(MM_BOX_BORDER_SET_BOUNDS));
+        {
+            if (services->with_runtime)
+            {
+                TRY(CALL(MM_BOX_BORDER_POSITION_VIEW));
+                TRY(services->with_runtime(services->context, mm_text_box_apply_bounds, &request.bounds));
+            }
+            else
+                TRY(CALL(MM_BOX_BORDER_SET_BOUNDS));
+        }
     }
     if (!held && !border->floating)
     {

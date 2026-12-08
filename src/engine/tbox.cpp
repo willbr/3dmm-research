@@ -373,7 +373,7 @@ struct TextBoxBase::BorderHost
     }
 
     PMovie Movie() const { return box->Pscen()->Pmvie(); }
-    MMTextBoxBorderServices Services() { return {this, Call}; }
+    MMTextBoxBorderServices Services() { return {this, Call, WithRuntime}; }
 
     int Check(int status) const
     {
@@ -384,6 +384,19 @@ struct TextBoxBase::BorderHost
 
     static MMTextBoxBounds Pack(const RC &rc) { return {rc.xpLeft, rc.ypTop, rc.xpRight, rc.ypBottom}; }
     static RC Unpack(const MMTextBoxBounds &rc) { return RC(rc.left, rc.top, rc.right, rc.bottom); }
+    static int WithRuntime(void *context, MMTextBoxRuntimeApply apply, void *data)
+    {
+        auto &host = *static_cast<BorderHost *>(context);
+        try
+        {
+            return TextBox::_WithRuntime(host.box, apply, data);
+        }
+        catch (...)
+        {
+            host.exception = std::current_exception();
+            return -1;
+        }
+    }
 
     static int Call(void *context, MMTextBoxBorderOperation operation, MMTextBoxBorderRequest *request)
     {
@@ -456,13 +469,14 @@ struct TextBoxBase::BorderHost
                 break;
             case MM_BOX_BORDER_MINIMIZED:
                 return host.Movie()->Pmcc()->FMinimized();
-            case MM_BOX_BORDER_SET_BOUNDS:
+            case MM_BOX_BORDER_POSITION_VIEW:
             {
                 RC rc = Unpack(q.bounds);
                 border->SetPos(&rc);
-                box->SetRc(&rc);
                 break;
             }
+            case MM_BOX_BORDER_SET_BOUNDS:
+                return -1;
             case MM_BOX_BORDER_ENABLE_MOVE:
                 host.view->SetTool(toolTboxMove);
                 host.Movie()->Pmcc()->ChangeTool(toolTboxMove);

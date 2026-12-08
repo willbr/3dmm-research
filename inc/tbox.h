@@ -194,6 +194,7 @@ typedef class TextBox *PTBOX;
 class TextBox : public TextBox_PAR
 {
     friend struct TextBoxEditHost;
+    friend class TextBoxBase;
     friend class Scene;
     friend class Movie;
     RTCLASS_DEC

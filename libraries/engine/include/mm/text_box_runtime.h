@@ -57,6 +57,8 @@ int mm_text_box_attach(MMTextBoxState *, MMTextBoxRuntime *, void *scene, const 
 int mm_text_box_dirty(MMTextBoxRuntime *, int dirty, const MMTextBoxRuntimeServices *);
 int mm_text_box_set_type(MMTextBoxState *, int story, const MMTextBoxRuntimeServices *);
 int mm_text_box_set_bounds(MMTextBoxState *, MMTextBoxRuntime *, const MMTextBoxBounds *, const MMTextBoxRuntimeServices *);
+/* MMTextBoxRuntimeApply adapter with borrowed bounds. */
+int mm_text_box_apply_bounds(void *, MMTextBoxState *, MMTextBoxRuntime *, const MMTextBoxRuntimeServices *);
 int mm_text_box_lifetime(const MMTextBoxState *, MMTextBoxLifetime *, const MMTextBoxRuntimeServices *);
 int mm_text_box_select(MMTextBoxRuntime *, int selected, const MMTextBoxRuntimeServices *);
 int mm_text_box_goto(MMTextBoxState *, MMI32 frame, const MMTextBoxRuntimeServices *);

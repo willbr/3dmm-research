@@ -4217,7 +4217,10 @@ Caption undo reads and updates the live C89 type and bounds. Size undo
 commits the caption rectangle before positioning and selecting the native
 view. Clipboard paste uses both setters. Caption duplication and revision
 restore also use the type setter.
-Next, bind caption border drag's bounds writes directly to the C89 runtime.
+Caption border drags now position the native view and update the authored
+rectangle through the shared C89 bounds setter. Move and resize keep their
+existing workspace limits, minimization, and undo behavior.
+Next, bind caption border selection and deletion to the C89 scene services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

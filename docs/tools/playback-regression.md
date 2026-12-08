@@ -38456,3 +38456,43 @@ builds. Marcus matched all 60 retail images. SDL Studio matched the 12
 clipped-paste images and retained the existing differences in the story
 and credits movies. The focused suites were `20261208T025952Z-94fbccc8`
 and `20261208T030038Z-c2d2a2ac`.
+
+## C89 caption border drag bounds (8 December 2026)
+
+The border drag path positions the native view before updating the authored
+rectangle through the shared C89 caption runtime. The standalone runtime
+fixture covers resize, minimized views, failure to position the view, and
+the position retained when dirty notification fails before the authored
+bounds update. The original rectangle is stored when the drag releases.
+
+Headless Studio received SDL pointer events from a temporary automation
+build. Before and after the change, moving and resizing the caption
+produced identical saved rectangles and in-editor image crops. All 11
+saved movies matched byte for byte, covering the workspace edge, minimum
+caption size, and move and resize undo and redo. The normal Studio build
+reproduced the clipped-paste movie. Five native scene traces and six VMM
+first-frame images and scene ranges matched their baselines.
+
+The Studio authoring, rig, and movie-only workflows reproduced their saved
+movies byte for byte. The 21 focused x64 checks, two sets of 11 x86 checks,
+and 30 C89 syntax checks passed. The changed C sources and fixture compiled
+in strict C89 mode for Windows x86, Windows x64, and Linux x64. Marcus
+rebuilt and relaunched. Local evidence is in `tmp/c89-caption-border`.
+
+The isolated x64 movie save/load check passed. Its movie-content,
+text-box-edit, and text-box-runtime traces matched the previous build
+byte for byte.
+
+Suite `20261208T030703Z-404adc2b` completed all 48 runs. Compared with
+`20261208T025338Z-1bb33c36`, SDL Studio and Marcus each reproduced all
+251 seek images. Marcus reproduced eight frame and presentation sequences
+and both audible PCM captures after trimming edge silence. All 144 retail
+verdicts matched, retaining 45 different and 40 inconclusive component
+comparisons.
+
+Retail opened five saved drag movies and sought to 20 authored frames.
+The standard SDL Studio and Marcus builds reproduced all 20 images per
+host from their previous builds. Both matched the four retail images in
+the minimum-size movie and retained the existing pixel differences in the
+other 16 frames. The focused suites were `20261208T031328Z-a2a0f65d`
+and `20261208T031430Z-039cb5da`.
