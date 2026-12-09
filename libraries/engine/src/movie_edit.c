@@ -1695,6 +1695,13 @@ finish:
     return status;
 }
 
+static int mark_bound_view(const void *context, const MMWorldBinding *world)
+{
+    const MMMovieViewRefreshRequest *request = context;
+    mm_world_render_mark(world->buffers, 0, 0, request->view, world->presentation);
+    return 1;
+}
+
 #define REFRESH_TRY(effect) do { \
     int status = s->call(s->context, MM_MOVIE_REFRESH_##effect, &request); \
     if (status < 0) return status; \
@@ -1717,7 +1724,13 @@ int mm_movie_refresh_views(const MMDocumentViews *views, MMMovieViewRefresh refr
     for (index = 0; (request.view = mm_document_views_get(views, index)) != NULL; ++index)
     {
         if (refresh == MM_MOVIE_REFRESH_RENDERED)
-            REFRESH_TRY(MARK_RENDERED);
+        {
+            int status;
+            request.view = s->screen_view(request.view);
+            status = s->world->with_world(s->world->context, MM_WORLD_BIND_PRESENTATION, mark_bound_view, &request);
+            if (status < 0)
+                return status;
+        }
         else
         {
             request.active = NULL;
@@ -1779,6 +1792,13 @@ int mm_movie_query_object(int actor, int location, MMI32 id, MMU32 ticks, const 
     return 1;
 }
 
+static int blit_bound_view(const void *context, const MMWorldBinding *world)
+{
+    const MMMovieViewDrawServices *s = context;
+    mm_world_render_draw(world->buffers, 0, 0, s->destination, world->presentation);
+    return 1;
+}
+
 #define DRAW_CALL(operation) s->call(s->context, MM_MOVIE_DRAW_##operation, &request)
 #define DRAW_TRY(operation) do { status = DRAW_CALL(operation); if (status < 0) return status; } while (0)
 
@@ -1810,8 +1830,9 @@ int mm_movie_view_draw(const MMMovieViewState *view, const MMPixelRect *clip, in
     status = mm_movie_render_world(s->world);
     if (status < 0)
         return status;
-    request.bounds = *clip;
-    DRAW_TRY(BLIT_WORLD);
+    status = s->world->with_world(s->world->context, MM_WORLD_BIND_PRESENTATION, blit_bound_view, s);
+    if (status < 0)
+        return status;
     request.bounds = view->text_frame;
     if (request.bounds.left < request.bounds.right && request.bounds.top < request.bounds.bottom)
         DRAW_TRY(TEXT_FRAME);

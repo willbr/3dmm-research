@@ -51,8 +51,6 @@ long World::_defaultRenderScale = 1;
 struct WorldRenderContext
 {
     MMStorageAllocator region_allocator = Group::CollectionAllocator();
-    PGraphicsEnvironment destination = nullptr;
-    PGraphicsObject gob = nullptr;
     PFilename filename = nullptr;
 };
 static RC RenderRect(const MMI32 r[4])
@@ -73,17 +71,22 @@ MMWorldRenderServices World::_RenderServices(void *context)
     };
     s.region_allocator = &static_cast<WorldRenderContext *>(context)->region_allocator;
     s.flush = [](void *) { GraphicsPort::Flush(); };
-    s.screen_mark = [](void *p, const MMRegion *region) {
-        auto c = static_cast<WorldRenderContext *>(p);
-        vpappb->MarkRegion(region, c->gob);
-    };
-    s.draw = [](void *p, const MMPixelSurface *source, const MMI32 destination[4]) {
-        auto c = static_cast<WorldRenderContext *>(p);
-        auto dst = RenderRect(destination);
-        c->destination->CopyIndexedPixels(*source, &dst);
-    };
     return s;
 }
+
+static const MMWorldPresentationServices worldPresentation = {
+    nullptr,
+    [](void *, void *target, const MMRegion *region) {
+        auto view = static_cast<PGraphicsObject>(target);
+        AssertPo(view, 0);
+        vpappb->MarkRegion(region, view);
+    },
+    [](void *, void *target, const MMPixelSurface *source, const MMI32 bounds[4]) {
+        auto graphics = static_cast<PGraphicsEnvironment>(target);
+        AssertPo(graphics, 0);
+        auto destination = RenderRect(bounds);
+        graphics->CopyIndexedPixels(*source, &destination);
+    }};
 
 void World::SetNoTexture(bool fOn)
 {
@@ -274,6 +277,11 @@ int World::WithServices(MMWorldAccess access, MMWorldApply apply, const void *re
     AssertThis(0);
     MMWorldBinding services = {};
     services.buffers = &_world.buffers;
+    if (access == MM_WORLD_BIND_PRESENTATION)
+    {
+        services.presentation = &worldPresentation;
+        return apply(request, &services);
+    }
     if (access == MM_WORLD_BIND_RENDER)
     {
         WorldRenderContext context;
@@ -325,16 +333,11 @@ void World::MarkRenderedRegn(PGraphicsObject pgob, long dxp, long dyp)
     AssertPo(pgob, 0);
     if (dxp < INT32_MIN || dxp > INT32_MAX || dyp < INT32_MIN || dyp > INT32_MAX)
         return;
-    WorldRenderContext context;
-    context.gob = pgob;
-    auto services = _RenderServices(&context);
-    mm_world_render_mark(&_world.buffers, dxp, dyp, &services);
+    mm_world_render_mark(&_world.buffers, dxp, dyp, pgob, &worldPresentation);
 }
 
 /***************************************************************************
-    Draw the World's working RGB buffer into pgnv.  The movie engine should
-    have called World::MarkRenderedRegn before calling this, so only
-    dirty_screen's bits will be copied.
+    Draw the World's working RGB buffer using the graphics environment's clip.
 ***************************************************************************/
 void World::Draw(PGraphicsEnvironment pgnv, RC *prcClip, long dxp, long dyp)
 {
@@ -343,10 +346,7 @@ void World::Draw(PGraphicsEnvironment pgnv, RC *prcClip, long dxp, long dyp)
     AssertVarMem(prcClip);
     if (dxp < INT32_MIN || dxp > INT32_MAX || dyp < INT32_MIN || dyp > INT32_MAX)
         return;
-    WorldRenderContext context;
-    context.destination = pgnv;
-    auto services = _RenderServices(&context);
-    mm_world_render_draw(&_world.buffers, dxp, dyp, &services);
+    mm_world_render_draw(&_world.buffers, dxp, dyp, pgnv, &worldPresentation);
 }
 
 /***************************************************************************

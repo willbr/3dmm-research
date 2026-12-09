@@ -655,7 +655,7 @@ extern "C"
     typedef enum MMMovieViewRefreshEffect
     {
         MM_MOVIE_REFRESH_UPDATE_SCROLLBARS, MM_MOVIE_REFRESH_CAPTURE_DEBUG,
-        MM_MOVIE_REFRESH_ACTIVE_VIEW, MM_MOVIE_REFRESH_INVALIDATE, MM_MOVIE_REFRESH_MARK_RENDERED
+        MM_MOVIE_REFRESH_ACTIVE_VIEW, MM_MOVIE_REFRESH_INVALIDATE
     } MMMovieViewRefreshEffect;
     typedef struct MMMovieViewRefreshRequest
     {
@@ -671,6 +671,8 @@ extern "C"
          * read live, and a view is borrowed only through the current step. */
         int (*call)(void *, MMMovieViewRefreshEffect, MMMovieViewRefreshRequest *);
         const struct MMMovieWorldServices *world;
+        /* Borrow the graphics target from the current document view. */
+        void *(*screen_view)(void *view);
     } MMMovieViewRefreshServices;
     int mm_movie_refresh_views(const struct MMDocumentViews *, MMMovieViewRefresh, const MMMovieViewRefreshServices *);
 
@@ -735,7 +737,7 @@ extern "C"
     typedef enum MMMovieViewDrawOperation
     {
         MM_MOVIE_DRAW_FILL_MARGIN, MM_MOVIE_DRAW_FILL_EMPTY,
-        MM_MOVIE_DRAW_BLIT_WORLD, MM_MOVIE_DRAW_TEXT_FRAME,
+        MM_MOVIE_DRAW_TEXT_FRAME,
         MM_MOVIE_DRAW_READ_POSE, MM_MOVIE_DRAW_POSE_LABEL
     } MMMovieViewDrawOperation;
     typedef struct MMMovieViewDrawRequest
@@ -752,6 +754,7 @@ extern "C"
          * A negative host error stops drawing. */
         int (*call)(void *, MMMovieViewDrawOperation, MMMovieViewDrawRequest *);
         const struct MMMovieWorldServices *world;
+        void *destination; /* The host applies the graphics destination's clip. */
     } MMMovieViewDrawServices;
     int mm_movie_view_draw(const MMMovieViewState *, const MMPixelRect *clip, int show_pose,
                            const MMMovieViewDrawServices *);

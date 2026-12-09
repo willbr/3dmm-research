@@ -5359,8 +5359,13 @@ C89 now resolves the open scene's frame publication and runs the world
 renderer during movie playback, rendered view refresh and view drawing.
 Studio lends the same world render services used for prerender capture.
 
-Next, pass the rendered-region marking and working-buffer blit services
-to the C89 movie view controllers.
+C89 movie view refresh now scales and marks the world's rendered region
+through the presentation services. Movie view drawing copies the working
+surface through the same binding. The graphics host provides the screen
+view, pixel copy and destination clip.
+
+Next, call the C89 view refresh directly from the playback frame display
+controller before observing and presenting the frame.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

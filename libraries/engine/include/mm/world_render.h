@@ -70,14 +70,19 @@ extern "C"
         const MMStorageAllocator *region_allocator;
         void (*render)(void *, const MMRenderFrame *);
         void (*flush)(void *);
-        void (*screen_mark)(void *, const MMRegion *);
-        void (*draw)(void *, const MMPixelSurface *source, const MMI32 destination[4]);
         MMWorldMaterialServices materials;
     } MMWorldRenderServices;
+    typedef struct MMWorldPresentationServices
+    {
+        void *context;
+        void (*screen_mark)(void *, void *view, const MMRegion *);
+        void (*draw)(void *, void *destination, const MMPixelSurface *source, const MMI32 bounds[4]);
+    } MMWorldPresentationServices;
     typedef enum MMWorldAccess
     {
         MM_WORLD_BIND_RENDER,
-        MM_WORLD_BIND_BACKGROUND
+        MM_WORLD_BIND_BACKGROUND,
+        MM_WORLD_BIND_PRESENTATION
     } MMWorldAccess;
     typedef struct MMWorldBinding
     {
@@ -85,9 +90,10 @@ extern "C"
         MMWorldRender *render;
         const MMWorldRenderServices *render_services;
         const MMWorldBufferServices *buffer_services;
+        const MMWorldPresentationServices *presentation;
     } MMWorldBinding;
-    /* Lend the buffers and either render or background services through one
-     * synchronous call. Return the operation status or a negative host error. */
+    /* Lend the buffers and the requested services through one synchronous
+     * call. Return the operation status or a negative host error. */
     typedef int (*MMWorldApply)(const void *, const MMWorldBinding *);
     typedef int (*MMWorldScope)(void *, MMWorldAccess, MMWorldApply, const void *);
     /* Unique state; begin registration must stay callable during its pass.
@@ -99,10 +105,10 @@ extern "C"
     int mm_world_render_clean(const MMWorldBuffers *);
     int mm_world_render(MMWorldRender *, MMWorldBuffers *, const MMWorldRenderServices *);
     int mm_world_prerender(MMWorldRender *, MMWorldBuffers *, const MMWorldRenderServices *);
-    void mm_world_render_mark(MMWorldBuffers *, MMI32 x, MMI32 y,
-                                    const MMWorldRenderServices *);
-    int mm_world_render_draw(const MMWorldBuffers *, MMI32 x, MMI32 y,
-                                   const MMWorldRenderServices *);
+    void mm_world_render_mark(MMWorldBuffers *, MMI32 x, MMI32 y, void *view,
+                              const MMWorldPresentationServices *);
+    int mm_world_render_draw(const MMWorldBuffers *, MMI32 x, MMI32 y, void *destination,
+                             const MMWorldPresentationServices *);
 #ifdef __cplusplus
 }
 #endif

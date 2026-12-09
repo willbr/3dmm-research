@@ -1980,7 +1980,10 @@ authored background. Studio lends those services for each synchronous
 operation. The C89 movie render controller, rendered view refresh and movie
 view drawing all borrow those world render services. Snapshot capture and
 ordinary rendering use the same current-frame publication from the scene
-owner. Studio supplies view invalidation, marking and drawing callbacks.
+owner. C89 view refresh marks the scaled render damage before clearing it.
+C89 view drawing copies the world's working surface before drawing text
+and pose overlays. Studio binds the screen view and graphics destination
+and supplies the mark and pixel-copy primitives.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

@@ -6126,6 +6126,8 @@ typedef struct ViewRefreshProbe
 {
     MMDocumentViews views;
     MMDocumentViewServices storage;
+    MMWorldBuffers buffers;
+    MMPixelRect marked[4];
     void *visited[4], *active;
     char trace[10];
     char failure;
@@ -6135,7 +6137,7 @@ typedef struct ViewRefreshProbe
 
 static int view_refresh_call(void *context, MMMovieViewRefreshEffect effect, MMMovieViewRefreshRequest *request)
 {
-    static const char effects[] = "SDAIM";
+    static const char effects[] = "SDAI";
     ViewRefreshProbe *probe = (ViewRefreshProbe *)context;
     const char step = effects[effect];
     probe->trace[probe->effects++] = step;
@@ -6146,7 +6148,7 @@ static int view_refresh_call(void *context, MMMovieViewRefreshEffect effect, MMM
         request->active = probe->active;
     if (effect == MM_MOVIE_REFRESH_UPDATE_SCROLLBARS && probe->add_on_scroll)
         return mm_document_views_add(&probe->views, &probe->third, &probe->storage) ? 1 : -3;
-    if (effect == MM_MOVIE_REFRESH_INVALIDATE || effect == MM_MOVIE_REFRESH_MARK_RENDERED)
+    if (effect == MM_MOVIE_REFRESH_INVALIDATE)
     {
         probe->modes[probe->visits] = request->damage_mode;
         probe->visited[probe->visits++] = request->view;
@@ -6161,21 +6163,44 @@ static int apply_clean_world(MMWorldApply apply, const void *request)
     MMWorldRender render = {0};
     MMWorldBuffers buffers = {0};
     MMWorldRenderServices services = {0};
-    MMWorldBinding world;
+    MMWorldBinding world = {0};
     world.buffers = &buffers;
     world.render = &render;
     world.render_services = &services;
-    world.buffer_services = NULL;
     return apply(request, &world);
+}
+
+static void view_refresh_mark(void *context, void *target, const MMRegion *region)
+{
+    ViewRefreshProbe *probe = context;
+    probe->trace[probe->effects++] = 'M';
+    probe->trace[probe->effects] = '\0';
+    probe->marked[probe->visits] = region->bounds;
+    probe->visited[probe->visits++] = target;
 }
 
 static int view_refresh_world(void *context, MMWorldAccess access, MMWorldApply apply, const void *request)
 {
     ViewRefreshProbe *probe = context;
-    CHECK(access == MM_WORLD_BIND_RENDER);
-    probe->trace[probe->effects++] = 'R';
-    probe->trace[probe->effects] = '\0';
-    return probe->failure == 'R' ? -2 : apply_clean_world(apply, request);
+    MMWorldPresentationServices presentation = {NULL, view_refresh_mark, NULL};
+    MMWorldBinding world = {0};
+    if (access == MM_WORLD_BIND_RENDER || probe->failure == 'M')
+    {
+        const char step = access == MM_WORLD_BIND_RENDER ? 'R' : 'M';
+        probe->trace[probe->effects++] = step;
+        probe->trace[probe->effects] = '\0';
+        return probe->failure == step ? -2 : apply_clean_world(apply, request);
+    }
+    CHECK(access == MM_WORLD_BIND_PRESENTATION);
+    presentation.context = probe;
+    world.buffers = &probe->buffers;
+    world.presentation = &presentation;
+    return apply(request, &world);
+}
+
+static void *view_refresh_target(void *view)
+{
+    return view;
 }
 
 static int refresh_views_test(ViewRefreshProbe *probe, MMMovieViewRefresh refresh, int expected, const char *trace)
@@ -6183,13 +6208,17 @@ static int refresh_views_test(ViewRefreshProbe *probe, MMMovieViewRefresh refres
     MMMovieScenes scenes = {0};
     MMMovieState movie = {0};
     MMMovieWorldServices world = {NULL, NULL, NULL, NULL, view_refresh_world};
-    MMMovieViewRefreshServices services = {NULL, view_refresh_call, NULL};
+    MMMovieViewRefreshServices services = {NULL, view_refresh_call, NULL, view_refresh_target};
+    const MMPixelRect dirty = {1, 2, 5, 6};
     world.context = services.context = probe;
     world.movie = &movie;
     world.scenes = &scenes;
     services.world = &world;
     probe->effects = probe->visits = 0;
     probe->trace[0] = '\0';
+    probe->buffers.scale = 1;
+    probe->buffers.half_x = 1;
+    mm_region_set_rect(&probe->buffers.dirty_screen, &dirty);
     return mm_movie_refresh_views(&probe->views, refresh, &services) == expected && !strcmp(probe->trace, trace);
 }
 
@@ -6218,6 +6247,11 @@ static int movie_view_refresh(void)
           probe.modes[2] == MM_GRAPHICS_DAMAGE_SYSTEM);
     CHECK(refresh_views_test(&probe, MM_MOVIE_REFRESH_RENDERED, 1, "RDMMM"));
     CHECK(probe.visited[0] == &probe.first && probe.visited[2] == &probe.third);
+    CHECK(view_draw_rect(&probe.marked[0], 2, 2, 10, 6) && view_draw_rect(&probe.marked[1], 0, 0, 0, 0));
+    CHECK(mm_region_empty(&probe.buffers.dirty_screen));
+    probe.failure = 'M';
+    CHECK(refresh_views_test(&probe, MM_MOVIE_REFRESH_RENDERED, -2, "RDM") && !probe.visits);
+    CHECK(!mm_region_empty(&probe.buffers.dirty_screen));
     probe.failure = 'R';
     CHECK(refresh_views_test(&probe, MM_MOVIE_REFRESH_RENDERED, -2, "R") && !probe.visits);
     probe.failure = 'I';
@@ -6261,12 +6295,14 @@ typedef struct ViewDrawProbe
 {
     char effects[9];
     MMMovieViewDrawRequest requests[8];
+    void *target;
+    MMI32 blit_bounds[4], blit_width, blit_height;
     int count, pose, fail_at;
 } ViewDrawProbe;
 
 static int view_draw_call(void *context, MMMovieViewDrawOperation operation, MMMovieViewDrawRequest *request)
 {
-    static const char effects[] = "MEBTPL";
+    static const char effects[] = "METPL";
     ViewDrawProbe *probe = (ViewDrawProbe *)context;
     if (probe->count == (int)(sizeof(probe->requests) / sizeof(probe->requests[0])))
         return -8;
@@ -6289,12 +6325,46 @@ static MMSceneOwner *view_draw_scene_owner(void *scene)
     return scene;
 }
 
+static void view_draw_blit(void *context, void *target, const MMPixelSurface *source, const MMI32 bounds[4])
+{
+    ViewDrawProbe *probe = context;
+    probe->effects[probe->count++] = 'B';
+    probe->target = target;
+    probe->blit_width = source->width;
+    probe->blit_height = source->height;
+    memcpy(probe->blit_bounds, bounds, sizeof(probe->blit_bounds));
+}
+
 static int view_draw_world(void *context, MMWorldAccess access, MMWorldApply apply, const void *request)
 {
     ViewDrawProbe *probe = context;
-    CHECK(access == MM_WORLD_BIND_RENDER);
-    probe->effects[probe->count++] = 'R';
-    return probe->count == probe->fail_at ? -9 : apply_clean_world(apply, request);
+    MMWorldBuffers buffers = {0};
+    MMWorldPresentationServices presentation = {NULL, NULL, view_draw_blit};
+    MMWorldBinding world = {0};
+    unsigned char pixels[6] = {0};
+    if (access == MM_WORLD_BIND_RENDER)
+    {
+        probe->effects[probe->count++] = 'R';
+        return probe->count == probe->fail_at ? -9 : apply_clean_world(apply, request);
+    }
+    CHECK(access == MM_WORLD_BIND_PRESENTATION);
+    if (probe->count + 1 == probe->fail_at)
+    {
+        probe->effects[probe->count++] = 'B';
+        return -9;
+    }
+    buffers.width = 12;
+    buffers.height = 8;
+    buffers.buffer_width = buffers.working.surface.width = 3;
+    buffers.buffer_height = buffers.working.surface.height = 2;
+    buffers.working.surface.pixels = pixels;
+    buffers.working.surface.pitch = 3;
+    buffers.working.surface.depth = 8;
+    buffers.working.bytes = sizeof(pixels);
+    presentation.context = probe;
+    world.buffers = &buffers;
+    world.presentation = &presentation;
+    return apply(request, &world);
 }
 
 static int view_drawing(void)
@@ -6305,19 +6375,20 @@ static int view_drawing(void)
     MMMovieState movie = {0};
     MMSceneOwner scene = {0};
     MMMovieWorldServices world = {NULL, NULL, NULL, view_draw_scene_owner, view_draw_world};
-    MMMovieViewDrawServices services = {NULL, view_draw_call, NULL};
+    MMMovieViewDrawServices services = {NULL, view_draw_call, NULL, NULL};
     const MMPixelRect overflow = {51, 43, 280, 121};
     const MMPixelRect inside = {17, 21, 260, 100};
     const MMPixelRect outside_right = {263, 25, 280, 100};
     const MMPixelRect outside_bottom = {40, 108, 220, 119};
     const MMPixelRect frame = {8, 11, 45, 47};
     const MMMovieViewDrawRequest *label;
-    int n;
+    int n, destination;
 
     world.context = services.context = &probe;
     world.movie = &movie;
     world.scenes = &scenes;
     services.world = &world;
+    services.destination = &destination;
     mm_movie_view_init(&view, 260, 100);
     view.text_frame = frame;
     CHECK(mm_movie_view_draw(&view, &overflow, 1, &services) == 1 && !strcmp(probe.effects, "MME"));
@@ -6336,7 +6407,9 @@ static int view_drawing(void)
     scenes.open = &scene;
     view.text_frame.bottom = view.text_frame.top;
     CHECK(mm_movie_view_draw(&view, &inside, 0, &services) == 1 && !strcmp(probe.effects, "RB"));
-    CHECK(view_draw_rect(&probe.requests[1].bounds, 17, 21, 260, 100));
+    CHECK(probe.target == &destination && probe.blit_width == 3 && probe.blit_height == 2);
+    CHECK(probe.blit_bounds[0] == 0 && probe.blit_bounds[1] == 0 &&
+          probe.blit_bounds[2] == 12 && probe.blit_bounds[3] == 8);
     memset(&probe, 0, sizeof(probe));
     CHECK(mm_movie_view_draw(&view, &inside, 1, &services) == 1 && !strcmp(probe.effects, "RBP"));
 
@@ -6344,7 +6417,6 @@ static int view_drawing(void)
     probe.pose = 1;
     view.text_frame = frame;
     CHECK(mm_movie_view_draw(&view, &overflow, 1, &services) == 1 && !strcmp(probe.effects, "MMRBTPL"));
-    CHECK(view_draw_rect(&probe.requests[3].bounds, 51, 43, 280, 121));
     CHECK(view_draw_rect(&probe.requests[4].bounds, 8, 11, 45, 47));
     label = &probe.requests[6];
     CHECK(label->x == 4 && label->y == 4 && label->pose.dxr == 1 && label->pose.dyr == -1 && label->pose.dzr == -32768L);

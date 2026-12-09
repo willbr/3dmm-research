@@ -45276,3 +45276,33 @@ images and 60 playback positions. All 18 retail comparison verdicts
 repeated, including the existing pixel and timing differences.
 
 Evidence is in `tmp/c89-movie-world-render`.
+
+## C89 rendered regions and movie view blits (9 December 2026)
+
+The movie view fixtures now exercise C89 presentation directly. They check
+that the first refreshed view receives the scaled dirty region and later
+views see it cleared. The draw fixture checks that the working surface
+reaches the bound destination after rendering and before overlays. The
+fixtures also check early exit on presentation scope errors. World output
+tests cover half resolution, 2× and 4×, destination placement and invalid
+buffer or offset rejection.
+
+All 48 focused x64 checks, 19 standalone x86 checks and seven Classic x86
+checks passed. The three native scene and world checks and the native
+movie save/load check also passed. Studio and Marcus rebuilt, and Marcus
+relaunched. The native world, scene, actor and Classic sound traces
+matched the preceding build byte for byte.
+
+Studio reproduced ten seek observations, 120 stepped playback canvases
+and actor states, and twelve sound requests. The 2× Studio and movie-only
+workflow passed, including ordinary playback across the dissolve, pause
+and resume, frozen and resumed scrolling captions, and window and render
+scale restoration.
+
+Suite `20261209T192514Z-ee43326f` completed all twelve dissolve and
+scrolling-text runs using recorded retail references and fresh Studio and
+Marcus captures. Both ports reproduced their previous 120 seek images
+and 120 playback frame positions. All 36 retail comparison verdicts
+repeated, including the existing pixel and timing differences.
+
+Evidence is in `tmp/c89-movie-world-presentation`.

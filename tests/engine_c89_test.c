@@ -2089,7 +2089,7 @@ static int render_world_scope(void *context, MMWorldAccess access, MMWorldApply 
     MMWorldRender render = {1};
     MMWorldBuffers buffers = {0};
     MMWorldRenderServices services = {0};
-    MMWorldBinding world;
+    MMWorldBinding world = {0};
     CHECK(access == MM_WORLD_BIND_RENDER);
     if (f->scenario == R_WORLD_SCOPE_FAIL)
     {
@@ -2104,7 +2104,6 @@ static int render_world_scope(void *context, MMWorldAccess access, MMWorldApply 
     world.buffers = &buffers;
     world.render = &render;
     world.render_services = &services;
-    world.buffer_services = NULL;
     return apply(request, &world);
 }
 

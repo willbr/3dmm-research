@@ -195,15 +195,17 @@ static void flush(void *p)
 {
     event((Fixture *)p, 83);
 }
-static void mark(void *p, const MMRegion *region)
+static void mark(void *p, void *target, const MMRegion *region)
 {
     Fixture *f = (Fixture *)p;
+    assert(target == &f->marked);
     f->marked = region->bounds;
     event(f, 92);
 }
-static void draw(void *p, const MMPixelSurface *src, const MMI32 dst[4])
+static void draw(void *p, void *target, const MMPixelSurface *src, const MMI32 dst[4])
 {
     Fixture *f = (Fixture *)p;
+    assert(target == f->draw_destination);
     assert(src == &f->b.working.surface && src->pixels == f->working && src->width == 6 && src->height == 4 &&
            src->pitch == 9 && src->depth == 8);
     memcpy(f->draw_destination, dst, sizeof(f->draw_destination));
@@ -283,8 +285,6 @@ static void init(Fixture *f)
     s->options = options;
     s->render = render;
     s->flush = flush;
-    s->screen_mark = mark;
-    s->draw = draw;
     m = &s->materials;
     m->context = f;
     m->gouraud = 4;
@@ -492,8 +492,10 @@ static void render_tests(void)
 static void output_tests(void)
 {
     Fixture f;
+    MMWorldPresentationServices presentation = {NULL, mark, draw};
     int mode, w, h;
     const MMPixelRect screen = {0, 0, 8, 8};
+    presentation.context = &f;
     for (mode = 0; mode < 6; ++mode)
     {
         init(&f);
@@ -501,21 +503,21 @@ static void output_tests(void)
         f.b.half_y = mode & 2;
         f.b.scale = mode < 4 ? 1 : mode == 4 ? 2 : 4;
         mm_region_set_rect(&f.b.dirty_screen, &screen);
-        mm_world_render_mark(&f.b, -3, 4, &f.s);
+        mm_world_render_mark(&f.b, -3, 4, &f.marked, &presentation);
         w = (mode < 4 && f.b.half_x ? 16 : 8) / f.b.scale;
         h = (mode < 4 && f.b.half_y ? 16 : 8) / f.b.scale;
         assert(f.n == 1 && f.events[0] == 92 && mm_region_empty(&f.b.dirty_screen));
         assert(f.marked.left == -3 && f.marked.top == 4 && f.marked.right == w - 3 && f.marked.bottom == h + 4);
-        assert(mm_world_render_draw(&f.b, 2, -1, &f.s));
+        assert(mm_world_render_draw(&f.b, 2, -1, f.draw_destination, &presentation));
         assert(f.draw_destination[0] == -2 && f.draw_destination[1] == 1 &&
                f.draw_destination[2] == 10 && f.draw_destination[3] == 9);
         f.n = 0;
-        assert(!mm_world_render_draw(&f.b, (-2147483647 - 1), 0, &f.s));
+        assert(!mm_world_render_draw(&f.b, (-2147483647 - 1), 0, f.draw_destination, &presentation));
         assert(!f.n);
-        assert(!mm_world_render_draw(&f.b, -2147483647, 0, &f.s));
+        assert(!mm_world_render_draw(&f.b, -2147483647, 0, f.draw_destination, &presentation));
         assert(!f.n);
         f.b.working.bytes = 1;
-        assert(!mm_world_render_draw(&f.b, 0, 0, &f.s) && !f.n);
+        assert(!mm_world_render_draw(&f.b, 0, 0, f.draw_destination, &presentation) && !f.n);
     }
 }
 int main(void)

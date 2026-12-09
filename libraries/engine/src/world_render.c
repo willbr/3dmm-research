@@ -229,7 +229,7 @@ int mm_world_prerender(MMWorldRender *r, MMWorldBuffers *b, const MMWorldRenderS
     s->flush(s->context);
     return copied;
 }
-void mm_world_render_mark(MMWorldBuffers *b, MMI32 x, MMI32 y, const MMWorldRenderServices *s)
+void mm_world_render_mark(MMWorldBuffers *b, MMI32 x, MMI32 y, void *view, const MMWorldPresentationServices *s)
 {
     MMRegion *screen = &b->dirty_screen;
     if (b->scale > 1)
@@ -237,11 +237,11 @@ void mm_world_render_mark(MMWorldBuffers *b, MMI32 x, MMI32 y, const MMWorldRend
     else
         mm_region_scale(screen, b->half_x ? 2 : 1, 1, b->half_y ? 2 : 1, 1);
     mm_region_offset(screen, x, y);
-    s->screen_mark(s->context, screen);
+    s->screen_mark(s->context, view, screen);
     mm_region_set_rect(screen, NULL);
 }
-int mm_world_render_draw(const MMWorldBuffers *b, MMI32 x, MMI32 y,
-                               const MMWorldRenderServices *s)
+int mm_world_render_draw(const MMWorldBuffers *b, MMI32 x, MMI32 y, void *target,
+                        const MMWorldPresentationServices *s)
 {
     MMI32 destination[4];
     MMWorldPixels pixels = mm_world_buffer_pixels(&b->working);
@@ -252,6 +252,6 @@ int mm_world_render_draw(const MMWorldBuffers *b, MMI32 x, MMI32 y,
     destination[1] = -y;
     destination[2] = b->width - x;
     destination[3] = b->height - y;
-    s->draw(s->context, &b->working.surface, destination);
+    s->draw(s->context, target, &b->working.surface, destination);
     return 1;
 }

@@ -2478,14 +2478,12 @@ void Movie::_RefreshViews(MMMovieViewRefresh refresh)
                 AssertPo(view, 0);
                 view->InvalRc(nullptr, request->damage_mode);
                 break;
-            case MM_MOVIE_REFRESH_MARK_RENDERED:
-                AssertPo(view, 0);
-                h.movie->Pbwld()->MarkRenderedRegn(view, 0, 0);
-                break;
             }
             return 1;
         });
-    }, &world};
+    }, &world, [](void *view) -> void * {
+        return static_cast<PGraphicsObject>(static_cast<PDocumentDisplayGraphicsObject>(view));
+    }};
     mm_movie_refresh_views(&_viewList, refresh, &services);
     host.Rethrow();
 }
@@ -3095,9 +3093,6 @@ void MovieView::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
             case MM_MOVIE_DRAW_FILL_EMPTY:
                 h.graphics->FillRc(&rc, kacrBlack);
                 break;
-            case MM_MOVIE_DRAW_BLIT_WORLD:
-                h.movie->Pbwld()->Draw(h.graphics, &rc, 0, 0);
-                break;
             case MM_MOVIE_DRAW_TEXT_FRAME:
                 h.graphics->FrameRcApt(&rc, &vaptLtGray, kacrBlack, kacrWhite);
                 break;
@@ -3124,7 +3119,7 @@ void MovieView::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
             }
             return 1;
         });
-    }, &world};
+    }, &world, pgnv};
     const MMPixelRect clip{prcClip->xpLeft, prcClip->ypTop, prcClip->xpRight, prcClip->ypBottom};
     mm_movie_view_draw(&_viewState, &clip, _fShowPoseReadout, &services);
     host.Rethrow();
