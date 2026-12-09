@@ -5335,8 +5335,13 @@ sound rows in Studio and Preview. Studio's C89 playback controller uses the
 same binding for motion-matched sounds during frame display, quick backward
 seek and replay. The native actor queue wrappers are gone.
 
-Next, route scene range expansion and playback lifetime refresh directly
-through the C89 actor owner.
+Scene range expansion and playback startup now refresh lifetimes through
+the C89 actor owner. A placed actor with an incomplete refresh can move
+the opening frame and keeps the existing closing frame. Startup accepts
+that actor and stops at an unplaced actor as before.
+
+Next, bind scene prerender visibility and flags directly to the C89 actor
+owner.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

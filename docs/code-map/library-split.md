@@ -1961,6 +1961,11 @@ The shared effect driver plays ordinary cues and records motion-matched
 rows in the live motion table. Studio playback uses the same binding
 to evaluate motion sounds against the owner's current action and cel
 on frame display, quick backward seek and replay.
+Scene range expansion and playback startup use the actor owner binding
+to refresh the actor's authored lifetime. A complete range can extend
+either scene bound. An incomplete refresh supplies only the opening
+bound, and startup keeps the existing behavior for both placed and
+unplaced actors.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

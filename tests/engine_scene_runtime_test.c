@@ -1,6 +1,7 @@
 #include "mm/scene_runtime.h"
 #include "mm/actor_owner.h"
 #include "mm/playback.h"
+#include "mm/scene_control.h"
 #include "mm/scene_sound.h"
 #include "scene_member_fixture.h"
 #include <stdio.h>
@@ -626,6 +627,7 @@ typedef struct RuntimeActor
     MMActorOwner owner;
     int cues, motions, motion_queries, poses, binds, seek_failures;
     int reject_cue, fail_seek;
+    int incomplete_lifetimes;
 } RuntimeActor;
 
 enum { ACTOR_FRAME_CUE = 41, ACTOR_MOTION_CUE = 42 };
@@ -696,6 +698,13 @@ static void attach_actor(void *p, void *object)
     actor->owner.runtime.scene = &scene->owner;
 }
 
+static void actor_lifetime_diagnostic(void *p, int issue)
+{
+    RuntimeActor *actor = p;
+    CHECK(issue == MM_ACTOR_LIFETIME_INCOMPLETE);
+    ++actor->incomplete_lifetimes;
+}
+
 static void bind_actor_playback(void *object, MMActorPlaybackServices *playback)
 {
     RuntimeActor *actor = object;
@@ -711,6 +720,8 @@ static void bind_actor_playback(void *object, MMActorPlaybackServices *playback)
     effects.seek_failed = actor_seek_failed;
     playback->owner = &actor->owner;
     playback->timeline = mm_actor_track_timeline_services();
+    playback->timeline.context = actor;
+    playback->timeline.diagnostic = actor_lifetime_diagnostic;
     playback->effects = effects;
 }
 
@@ -792,6 +803,84 @@ static void actor_owner_playback(void)
     mm_scene_owner_remove_background(&scene.owner);
 }
 
+static void prerender_lifetime_test(void *p, int start)
+{
+    Fixture *scene = p;
+    CHECK(start);
+    ++scene->snapshots;
+}
+
+static void actor_owner_lifetimes(MMI32 partial_first)
+{
+    Fixture scene = {0};
+    RuntimeActor actors[3] = {0};
+    MMScenePlaybackServices playback = {0};
+    MMActorRoutePoint point = {0};
+    MMActorEvent event = {0};
+    MMActorEntrance entrance = {0};
+    MMSceneTrackEvent camera_row;
+    MMI32 step = -65536L, camera = 2;
+    int i;
+    init(&scene);
+    scene.services.lifetime = NULL;
+    scene.services.events.bind_actor_playback = bind_actor_playback;
+    playback.context = &scene;
+    playback.owner = &scene.owner;
+    playback.bind_actor_playback = bind_actor_playback;
+    playback.prerender = prerender_lifetime_test;
+    append(&scene, 1, MM_SCENE_CHANGE_CAMERA, sizeof(camera), &camera);
+    for (i = 0; i < 3; ++i)
+    {
+        RuntimeActor *actor = &actors[i];
+        mm_actor_owner_init(&actor->owner);
+        CHECK(mm_actor_track_create(&actor->owner.track, NULL, 0, NULL));
+        attach_actor(&scene, actor);
+        CHECK(mm_scene_member_append(&scene.owner, MM_SCENE_ACTORS, actor));
+    }
+    actors[0].owner.runtime.first = partial_first;
+    actors[0].owner.runtime.last = 900;
+    actors[0].owner.runtime.life_dirty = 1;
+    point.dwr = 65536;
+    CHECK(mm_actor_path_insert(actors[0].owner.track.route, 0, &point));
+    point.xyz.dxr = 65536;
+    point.dwr = 0;
+    CHECK(mm_actor_path_insert(actors[0].owner.track.route, 1, &point));
+    event.aet = MM_ACTOR_ADD;
+    event.nfrm = partial_first;
+    CHECK(mm_actor_events_insert(actors[0].owner.track.events, 0, sizeof(entrance), &entrance, &event));
+    event.aet = MM_ACTOR_STEP;
+    CHECK(mm_actor_events_insert(actors[0].owner.track.events, 1, sizeof(step), &step, &event));
+    actors[1].owner.runtime.last = 999;
+    actors[2].owner.runtime.first = 12;
+    actors[2].owner.runtime.life_dirty = 1;
+
+    mm_scene_extend_range(&scene.services);
+    CHECK(scene.owner.data.firstFrame == (partial_first < 1 ? partial_first : 1));
+    CHECK(scene.owner.data.lastFrame == 12);
+    CHECK(mm_scene_track_get(scene.frames, 0, &camera_row) && camera_row.frame == scene.owner.data.firstFrame);
+    CHECK(actors[0].incomplete_lifetimes == 1 && actors[0].owner.runtime.life_dirty);
+    CHECK(actors[0].owner.runtime.last == partial_first + 1);
+    CHECK(actors[1].owner.runtime.last == 999 && !actors[2].owner.runtime.life_dirty);
+    CHECK(actors[0].binds == 1 && actors[1].binds == 1 && actors[2].binds == 1);
+
+    actors[2].owner.runtime.life_dirty = 1;
+    CHECK(!mm_scene_start_playing(&playback));
+    CHECK(!scene.snapshots && actors[0].incomplete_lifetimes == 2);
+    CHECK(actors[1].binds == 2 && actors[2].binds == 1 && actors[2].owner.runtime.life_dirty);
+    mm_scene_member_remove(&scene.owner, MM_SCENE_ACTORS, 1);
+    CHECK(mm_scene_start_playing(&playback));
+    CHECK(scene.snapshots == 1 && actors[0].incomplete_lifetimes == 3);
+    CHECK(actors[2].binds == 2 && !actors[2].owner.runtime.life_dirty);
+
+    for (i = 0; i < 3; ++i)
+    {
+        mm_actor_track_dispose(&actors[i].owner.track, NULL);
+        mm_actor_sounds_dispose(&actors[i].owner.sounds);
+    }
+    mm_scene_track_dispose(scene.frames);
+    mm_scene_owner_remove_background(&scene.owner);
+}
+
 int main(void)
 {
     seeks();
@@ -800,6 +889,8 @@ int main(void)
     scans_and_steps_captions(1);
     replays_playback_scene();
     actor_owner_playback();
+    actor_owner_lifetimes(-4);
+    actor_owner_lifetimes(20);
     ranges();
     prerenders();
     puts("C89 Scene frame/replay, caption scrolling, partial failures, range and prerender policy passed.");

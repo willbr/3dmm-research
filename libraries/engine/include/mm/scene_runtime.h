@@ -32,7 +32,8 @@ extern "C"
      * A seek's optional sound pointer is in/out, including on failure.
      * Frame metadata and runtime state are live throughout callbacks; failures
      * preserve completed prefixes rather than rolling back a seek.
-     * The event services' actor binding supplies seek and replay when present.
+     * The event services' actor binding supplies seek, replay and lifetime
+     * queries when present.
      * For the alternate seek callback, text=0 selects actors and text=1 captions. */
     typedef struct MMSceneRuntimeServices
     {
@@ -81,6 +82,8 @@ extern "C"
     /* Move camera rows in the opening-frame prefix to the front in traversal order.
      * The reader observes each move and row count stays fixed. */
     void mm_scene_move_opening_cameras(MMI32 first, MMI32 target, const MMMovieEventView *, MMSceneMoveCamera);
+    /* A partial actor lifetime can extend the opening frame. Only a complete
+     * lifetime can extend the closing frame. Unplaced actors supply no bounds. */
     void mm_scene_extend_range(const MMSceneRuntimeServices *);
     /* The minimum 32-bit frame is reserved. Extensions retain every authored frame. */
     int mm_scene_range_contains(MMI32 authored_first, MMI32 authored_last, long first, long last);

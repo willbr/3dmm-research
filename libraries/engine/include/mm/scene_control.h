@@ -48,6 +48,7 @@ extern "C"
      * flushes before clear, which may destroy the payload. No access follows clear. */
     int mm_scene_title_swap(MMSceneTitleUndo *, const MMScenePropertyUndoServices *);
     int mm_scene_transition_swap(MMSceneTransitionUndo *, const MMScenePropertyUndoServices *);
+    struct MMActorPlaybackServices;
     typedef struct MMScenePlaybackServices
     {
         void *context;
@@ -58,6 +59,7 @@ extern "C"
         void (*scroll)(void *, void *view), (*missing_view)(void *);
         void (*prerender)(void *, int start), (*clean_text)(void *, void *);
         MMTextBoxRuntimeScope with_caption;
+        void (*bind_actor_playback)(void *actor, struct MMActorPlaybackServices *);
     } MMScenePlaybackServices;
     struct MMFrameSoundQueue;
     struct MMSceneSelectionServices;
@@ -66,9 +68,11 @@ extern "C"
      * selection clearing and must succeed before prerender startup. */
     int mm_scene_prepare_playback(struct MMFrameSoundQueue *, const struct MMSceneSelectionServices *,
                                   const struct MMSceneRuntimeServices *, const MMScenePlaybackServices *);
-    /* Refresh all actor lifetimes first, stopping at the first failure. Captions
-     * scroll if visible story text or nonstory text starting at the current frame;
-     * missing views diagnose/skip. Then force prerender startup. Stop ends prerender
+    /* Refresh all actor lifetimes first, stopping at the first unplaced actor
+     * or failed alternate lifetime query. A placed owner with a partial
+     * lifetime can still play. Visible story text and nonstory text starting
+     * at the current frame scroll. Missing views diagnose and skip. Then
+     * force prerender startup. Stop ends prerender
      * before cleaning caption views. When supplied, the caption runtime scope
      * provides these effects and a negative result stops the current operation.
      * Lists are borrowed, dynamically counted each iteration and cannot be

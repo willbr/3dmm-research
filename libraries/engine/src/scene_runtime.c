@@ -72,25 +72,39 @@ void mm_scene_move_first(MMSceneOwner *owner, MMI32 target)
     mm_scene_move_opening_cameras(owner->data.firstFrame, target, &view, move_track_camera);
     owner->data.firstFrame = target;
 }
+
+static int member_range(void *object, int text, MMI32 *first, MMI32 *last, const MMSceneRuntimeServices *s)
+{
+    MMActorPlaybackServices playback;
+    int ready;
+    if (!text && s->events.bind_actor_playback)
+    {
+        s->events.bind_actor_playback(object, &playback);
+        return mm_actor_owner_frame_range(playback.owner, first, last, &playback.timeline);
+    }
+    ready = text && s->events.with_caption ? mm_scene_caption_lifetime(object, first, last, &s->events)
+                                          : s->lifetime(s->context, text, object, first, last);
+    return ready ? MM_ACTOR_RANGE_READY : MM_ACTOR_RANGE_UNPLACED;
+}
+
 void mm_scene_extend_range(const MMSceneRuntimeServices *s)
 {
     MMSceneOwner *owner = s->events.owner;
     MMSceneState *d = &owner->data;
-    MMI32 i, first, last;
+    MMI32 i;
     int list;
     for (list = MM_SCENE_ACTORS; list <= MM_SCENE_TEXTS; ++list)
         for (i = 0; i < mm_scene_member_count(owner, list); ++i)
         {
             void *object = mm_scene_member_at(owner, list, i);
-            int text = list == MM_SCENE_TEXTS;
-            if (text && s->events.with_caption ? mm_scene_caption_lifetime(object, &first, &last, &s->events)
-                                               : s->lifetime(s->context, text, object, &first, &last))
-            {
-                if (first < d->firstFrame)
-                    mm_scene_move_first(owner, first);
-                if (last > d->lastFrame)
-                    d->lastFrame = last;
-            }
+            MMI32 first, last;
+            int range = member_range(object, list == MM_SCENE_TEXTS, &first, &last, s);
+            if (range == MM_ACTOR_RANGE_UNPLACED)
+                continue;
+            if (first < d->firstFrame)
+                mm_scene_move_first(owner, first);
+            if (range == MM_ACTOR_RANGE_READY && last > d->lastFrame)
+                d->lastFrame = last;
         }
 }
 int mm_scene_range_contains(MMI32 authored_first, MMI32 authored_last, long first, long last)

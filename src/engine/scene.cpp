@@ -438,16 +438,6 @@ MMSceneRuntimeServices Scene::_RuntimeServices()
     if (const auto movie = Pmvie())
         s.movie = movie->MovieSession();
     s.events = _EventServices();
-    s.lifetime = [](void *, int, void *object, MMI32 *first, MMI32 *last) -> int {
-        long begin, end;
-        bool result = static_cast<PActor>(object)->FGetLifetime(&begin, &end);
-        if (result)
-        {
-            *first = begin;
-            *last = end;
-        }
-        return result;
-    };
     s.playing = [](void *p) -> int { return static_cast<PScene>(p)->Pmvie()->FPlaying(); };
     s.recording = [](void *p) -> int {
         auto view = static_cast<PMovieView>(static_cast<PScene>(p)->Pmvie()->PddgGet(0));
@@ -2288,14 +2278,7 @@ MMScenePlaybackServices Scene::_PlaybackServices()
     MMScenePlaybackServices s = {};
     s.context = this;
     s.owner = &_owner;
-    s.lifetime = [](void *, int, void *object, MMI32 *first, MMI32 *last) {
-        long a, b;
-        if (!static_cast<PActor>(object)->FGetLifetime(&a, &b))
-            return 0;
-        *first = a;
-        *last = b;
-        return 1;
-    };
+    s.bind_actor_playback = Actor::_BindPlayback;
     s.with_caption = TextBox::_WithRuntime;
     s.prerender = [](void *p, int start) {
         auto scene = static_cast<Scene *>(p);

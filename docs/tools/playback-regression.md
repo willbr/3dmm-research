@@ -45136,3 +45136,32 @@ retail sound requests. All 18 comparison verdicts repeated, including
 the existing pixel, timing and mixed PCM differences.
 
 Evidence is in `tmp/c89-actor-playback-sound`.
+
+## C89 scene actor lifetime binding (9 December 2026)
+
+The scene fixture refreshes complete, partial and unplaced lifetimes
+through real C89 actor owners and tracks. It checks that a partial
+refresh can move the opening camera earlier and keeps the scene's
+closing frame when the last attempted actor frame is beyond it.
+Startup accepts a placed actor after a partial refresh and stops at
+an unplaced actor before refreshing later actors or prerendering.
+
+All 46 focused x64 checks, 17 standalone x86 checks and four Classic x86
+checks passed, including strict C89 for the engine and Marcus. The
+native x64 save-load test passed on retry after its template
+construction fixture failed. Eleven native actor traces and two Classic
+sound traces matched the preceding build.
+Studio and Marcus rebuilt and Marcus relaunched.
+
+The Studio authoring workflow passed actor placement, transforms,
+keyframes, and save/reopen. Live Studio also reproduced ten seek
+observations and all 120 playback canvases and actor states across
+actor-audio and dissolve. All twelve sound requests matched.
+
+Suite `20261209T184736Z-aad0e502` completed all six actor-audio runs across
+retail, Studio and Marcus. Both ports matched their previous 60 seek
+images each and the playback frame order. Studio matched all twelve
+retail sound requests. All 18 comparison verdicts repeated, including
+the existing pixel, timing and mixed PCM differences.
+
+Evidence is in `tmp/c89-scene-actor-lifetime`.

@@ -1,6 +1,7 @@
 /* Scene property editing and playback lifecycle converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_control.h"
+#include "mm/actor_owner.h"
 #include "mm/frame_sound.h"
 #include "mm/scene_runtime.h"
 #include "mm/scene_selection.h"
@@ -121,13 +122,23 @@ static int restore_caption_view(void *context, MMTextBoxState *state, MMTextBoxR
     return view.object ? runtime->call(runtime->context, MM_TBOX_RESTORE_VIEW_BOUNDS, &view) : 1;
 }
 
+static int refresh_actor_lifetime(void *actor, const MMScenePlaybackServices *s)
+{
+    MMActorPlaybackServices playback;
+    MMI32 first, last;
+    if (!s->bind_actor_playback)
+        return s->lifetime(s->context, 0, actor, &first, &last);
+    s->bind_actor_playback(actor, &playback);
+    return mm_actor_owner_frame_range(playback.owner, NULL, &last, &playback.timeline) != MM_ACTOR_RANGE_UNPLACED;
+}
+
 int mm_scene_start_playing(const MMScenePlaybackServices *s)
 {
     const MMSceneOwner *owner = s->owner;
     MMI32 i, first, last;
     void *object, *view;
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++i)
-        if (!s->lifetime(s->context, 0, mm_scene_member_at(owner, MM_SCENE_ACTORS, i), &first, &last))
+        if (!refresh_actor_lifetime(mm_scene_member_at(owner, MM_SCENE_ACTORS, i), s))
             return 0;
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_TEXTS); ++i)
     {
