@@ -85,6 +85,7 @@ static void midi_file(const unsigned char *data, MMU32 length)
     MidiFileFixture file = {NULL, 0, 0, 0, 0};
     MMBlockFileNames names = {0};
     MMBlockFileServices files = {0};
+    MMBlockFileView input = {0};
     MMArchiveWriter bad_archive = {0};
     MMChunkRecordKey key = {MM_SOUND_MIDI, 1};
     int fail;
@@ -96,18 +97,24 @@ static void midi_file(const unsigned char *data, MMU32 length)
     files.release = release_midi;
     files.size = midi_size;
     files.read = read_midi;
+    input.files = &files;
     for (fail = 0; fail <= 3; ++fail)
     {
         file.step = 0;
         file.fail = fail;
-        assert(mm_midi_import_archive(&files, &file, &bad_archive, key, NULL) ==
+        assert(mm_block_file_open_extent(&files, &file, MM_FILE_DENY_WRITE, &input.extent) ==
+               (fail == 0 || fail == 3));
+        assert(mm_midi_import_archive(&input, &bad_archive, key, NULL) ==
                (fail ? MM_MIDI_IMPORT_FILE : MM_MIDI_IMPORT_WRITE));
-        assert(!file.refs && file.step == (fail ? fail : 3));
+        assert(!file.refs && !input.extent.file && file.step == (fail ? fail : 3));
     }
     file.step = file.fail = 0;
-    assert(mm_midi_import_archive(&files, &file, NULL, key, NULL) == MM_MIDI_IMPORT_OK && !file.refs);
+    assert(mm_block_file_open_extent(&files, &file, MM_FILE_DENY_WRITE, &input.extent));
+    assert(mm_midi_import_archive(&input, NULL, key, NULL) == MM_MIDI_IMPORT_OK && !file.refs && !input.extent.file);
     --file.length;
-    assert(mm_midi_import_archive(&files, &file, &bad_archive, key, NULL) == MM_MIDI_IMPORT_FILE && !file.refs);
+    assert(mm_block_file_open_extent(&files, &file, MM_FILE_DENY_WRITE, &input.extent));
+    assert(mm_midi_import_archive(&input, &bad_archive, key, NULL) == MM_MIDI_IMPORT_FILE && !file.refs &&
+           !input.extent.file);
 }
 
 static void midi(void)

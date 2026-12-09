@@ -10,6 +10,7 @@
 #include "mm/script_opcodes.h"
 #include "mm/script_strings.h"
 #include "mm/script_vm.h"
+#include "mm/studio_resource.h"
 #include "mm/text.h"
 #include "mm/wide.h"
 #include "engine_resource_block_fixture.h"
@@ -2326,8 +2327,8 @@ typedef struct ChunkySourceTrace
     int errors[8];
     unsigned error_count, files;
     const unsigned char *file_bytes;
-    MMU32 file_length;
-    int file_refs, fail_read;
+    MMU32 file_length, file_offset;
+    int file_refs, fail_read, open_status;
     FixtureAllocator payload_allocation;
     MMStorageAllocator payload_allocator;
     MMBlockFileServices payload_services;
@@ -2478,10 +2479,12 @@ static int source_open_file(void *context, MMBlockFile *extent)
 {
     ChunkySourceTrace *trace = context;
     ++trace->files;
+    if (trace->open_status != MM_CHUNKY_FILE_OPENED)
+        return trace->open_status;
     ++trace->file_refs;
     extent->file = trace;
-    extent->offset = 0;
-    extent->length = trace->file_length;
+    extent->offset = trace->file_offset;
+    extent->length = trace->file_length - trace->file_offset;
     return MM_CHUNKY_FILE_OPENED;
 }
 
@@ -2882,6 +2885,7 @@ typedef struct ChunkyAssemblyTrace
     MMBlockFileServices files;
     const MMScriptHost *script_host;
     int script_errors, script_error;
+    int import_refs;
     int children, released, pack_calls, save_errors, fail_create, fail_save;
 } ChunkyAssemblyTrace;
 
@@ -2931,6 +2935,8 @@ static int assembly_write(void *context, void *file, MMU32 offset, const void *b
     const ChunkyAssemblyTrace *trace = context;
     AssemblyFile *f = file;
     CHECK(f->refs > 0 && offset <= sizeof(f->bytes) && count <= sizeof(f->bytes) - offset);
+    if (trace->import_refs >= 0 && f == &trace->archives[0].file && offset == MM_CHUNK_PREFIX_BYTES)
+        CHECK(trace->source.file_refs == trace->import_refs);
     if (trace->fail_save && f == &trace->archives[0].file && !offset)
         return 0;
     memcpy(f->bytes + offset, bytes, count);
@@ -3044,6 +3050,7 @@ static void assembly_release(void *context, void *archive)
 static void init_assembly_trace(ChunkyAssemblyTrace *trace)
 {
     memset(trace, 0, sizeof(*trace));
+    trace->import_refs = -1;
     trace->files.context = trace;
     trace->files.retain = assembly_retain;
     trace->files.release = assembly_release_file;
@@ -3193,6 +3200,83 @@ static void chunky_assembly(void)
     compile_assembly(&source, &trace);
     CHECK(trace.save_errors == 1 && trace.source.error_count == 1 && trace.source.errors[0] == ertOom &&
           !root->file.bytes[0]);
+    assembly_close(root);
+}
+
+static void chunky_stream_imports(void)
+{
+    static const MMChunkySourceToken midi_body[] = {
+        TEST_CHUNK(1), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttMidi), SOURCE_KIND(ttEndChunk),
+        TEST_CHUNK(2), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttEndChunk)
+    };
+    static const MMChunkySourceToken cursor_body[] = {
+        TEST_CHUNK(1), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttCursor), SOURCE_KIND(ttEndChunk)
+    };
+    static const MMChunkySourceToken bad_cursor_body[] = {
+        TEST_CHUNK(1), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttCursor), SOURCE_NUMBER(7), SOURCE_KIND(ttEndChunk)
+    };
+    static const unsigned char midi[] = {
+        0xff, 'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, 0, 100,
+        'M', 'T', 'r', 'k', 0, 0, 0, 12, 0, 0x90, 60, 64, 100, 0x80, 60, 0, 0, 0xff, 0x2f, 0
+    };
+    static const unsigned char track[] = {0, 0x90, 60, 64, 0x83, 0x74, 0x80, 60, 0};
+    /* One 16x16 monochrome cursor with hotspot (3, 4) and a one-byte prefix. */
+    static const unsigned char cursor[1 + 22 + 48 + 128] = {
+        0xff, 0, 0, 2, 0, 1, 0,
+        16, 16, 0, 0, 3, 0, 4, 0, 176, 0, 0, 0, 22, 0, 0, 0,
+        40, 0, 0, 0, 16, 0, 0, 0, 32, 0, 0, 0, 1, 0, 1, 0
+    };
+    ChunkyAssemblyTrace trace;
+    ChunkyAssemblyArchive *root = &trace.archives[0];
+    MMChunkySource source;
+    MMChunkAccess access;
+    MMChunkEntry entry;
+    MMMemoryStream wire;
+    MMStudioCursor image;
+
+    init_assembly_trace(&trace);
+    source_init(&source, &trace.source, midi_body, SOURCE_COUNT(midi_body));
+    trace.source.file_bytes = midi;
+    trace.source.file_length = sizeof(midi);
+    trace.source.file_offset = 1;
+    trace.import_refs = 0;
+    compile_assembly(&source, &trace);
+    CHECK(trace.source.files == 1 && !trace.source.error_count);
+    check_assembly_saved(&root->file);
+    access = mm_chunk_owner_access(assembly_reader(root)->storage);
+    CHECK(access.count == 2 && mm_chunk_at(&access, 0, &entry) == MM_CHUNK_OK && entry.number == 1 &&
+          entry.bytes == sizeof(track) && !memcmp(root->file.bytes + entry.offset, track, sizeof(track)));
+    assembly_close(root);
+
+    init_assembly_trace(&trace);
+    source_init(&source, &trace.source, cursor_body, SOURCE_COUNT(cursor_body));
+    trace.source.file_bytes = cursor;
+    trace.source.file_length = sizeof(cursor);
+    trace.source.file_offset = 1;
+    trace.import_refs = 1;
+    compile_assembly(&source, &trace);
+    CHECK(trace.source.files == 1 && !trace.source.error_count);
+    check_assembly_saved(&root->file);
+    access = mm_chunk_owner_access(assembly_reader(root)->storage);
+    CHECK(access.count == 1 && mm_chunk_at(&access, 0, &entry) == MM_CHUNK_OK && entry.number == 1);
+    CHECK(mm_memory_stream_init(&wire, root->file.bytes + entry.offset, entry.bytes) &&
+          mm_studio_cursor_read(&wire.stream, 32, 32, &image) && image.width == 16 && image.hot_x == 3 && image.hot_y == 4);
+    assembly_close(root);
+
+    init_assembly_trace(&trace);
+    source_init(&source, &trace.source, midi_body, SOURCE_COUNT(midi_body));
+    trace.source.open_status = MM_CHUNKY_FILE_BAD_PATH;
+    compile_assembly(&source, &trace);
+    CHECK(trace.source.files == 1 && trace.source.error_count == 1 && trace.source.errors[0] == ertBodyFile);
+    access = mm_chunk_owner_access(assembly_reader(root)->storage);
+    CHECK(access.count == 2 && !root->file.bytes[0]);
+    assembly_close(root);
+
+    init_assembly_trace(&trace);
+    source_init(&source, &trace.source, bad_cursor_body, SOURCE_COUNT(bad_cursor_body));
+    compile_assembly(&source, &trace);
+    CHECK(trace.source.files == 1 && trace.source.error_count == 2 && trace.source.errors[0] == ertReadCursor &&
+          trace.source.errors[1] == ertNeedEndChunk && !root->file.bytes[0]);
     assembly_close(root);
 }
 
@@ -3621,6 +3705,7 @@ int main(void)
     chunky_source_strings();
     chunky_collections();
     chunky_assembly();
+    chunky_stream_imports();
     chunky_body_publishing();
     chunky_forest_roots();
     chunky_byte_listing();

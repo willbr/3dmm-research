@@ -42625,3 +42625,41 @@ and sound-event sequences matched. All 144 retail comparison verdicts matched,
 including 45 differences and 40 inconclusive comparisons. Sharing storage for
 9,081 hash-verified images from earlier completed runs freed 1,429.5 MiB.
 Evidence is in `tmp/c89-chomp-body-handlers`.
+
+## C89 Chomp MIDI and cursor bodies (9 December 2026)
+
+The C89 assembler now opens both import types through the registered source
+service and publishes their decoded payloads through the active archive
+writer. MIDI releases its input before publishing the track, and cursor
+keeps its input through group publication. The standalone test checks those
+lifetimes, imports from nonzero file offsets, and checks separate path and
+terminator diagnostics.
+
+Five additional MIDI and cursor fixtures matched archive bytes or diagnostics
+on SDL x64, SDL x86, and classic x86. They cover packed nested imports, bad
+and missing files followed by extra tokens, buffered data, and missing paths.
+The nested fixture used isolated temporary directories after the first
+baseline attempt failed to create a temporary archive.
+Six collection and script cases also matched, as did the 88 shared Chomp
+fixtures, ten graph cases, eight metafile cases, and five same-name compiles.
+All eight generated Studio archives and the 40,411,649-byte listing matched.
+
+The Chomp pipeline, 212 focused tests, and 30 C89 syntax checks passed. All
+five changed C files compiled in strict C89 on Windows x86 and x64 and Linux
+x64. SDL x64 and classic x86 native movie round trips matched the previous
+bytes and 18 fingerprints each. Studio rebuilt and Marcus relaunched.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs,
+and nine workflow images matched. Studio rejected the malformed VMM and
+restored the previous mounts, actor state, and viewport. Retail reopened all
+three saved movies with matching actor state in suite
+`20261209T045234Z-f542e6b4`.
+
+Playback suite `20261209T044922Z-34b71fcc` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Against `20261209T043614Z-74789048`,
+all 251 seek images per player, all eight Marcus frame and presentation
+sequences, both audible PCM captures, and all eight SDL frame, presentation,
+and sound-event sequences matched. All 144 retail comparison verdicts matched,
+including 45 differences and 40 inconclusive comparisons. Sharing storage for
+4,641 hash-verified PNG, WAV, and PPM artifacts from earlier completed runs
+freed about 945 MiB. Evidence is in `tmp/c89-chomp-stream-imports`.

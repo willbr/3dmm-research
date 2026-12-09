@@ -9775,7 +9775,7 @@ the archive writer, with optional packing. A failed input or invalid row
 stops publication. Kauai resolves paths and supplies file and error services.
 
 Standard MIDI import now snapshots bounded input in C89 for the existing
-track parser. Chomp and `MidiStream` share the registered-file reader, which
+track parser. Chomp and `MidiStream` share the registered-extent decoder, which
 releases the file after decoding. Studio uses the same decoder over its
 already-open sound stream. Chomp publishes the converted track through the
 C archive writer with optional packing, including zero-byte tracks from
@@ -9803,9 +9803,11 @@ prepacked data from its piece table, publishes nested forests before releasing
 their owners, and saves the root through the C archive owner. It dispatches
 all six collection types directly and publishes their wire records. It also
 selects the Kidspace script syntax, consumes the script terminator on the
-shared lexer, and publishes bytecode and literals. The native host supplies
-archive creation and release, resource import handlers, the codec, script
-versions, and diagnostics.
+shared lexer, and publishes bytecode and literals. MIDI and cursor directives
+use the same registered input service as `FILE`. The assembler handles their
+diagnostics, terminator recovery, and archive writes. The native host supplies
+archive creation and release, bitmap and metafile import services, the codec,
+script versions, and diagnostics.
 
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned

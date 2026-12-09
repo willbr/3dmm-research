@@ -358,15 +358,23 @@ int mm_midi_import_stream(const MMReadStream *stream, MMCollectionStorage *scrat
     return ok;
 }
 
+int mm_midi_import_extent(MMBlockFileView *view, MMCollectionStorage *scratch, MMU32 *length)
+{
+    MMReadStream stream;
+    int ok;
+    if (!view || !view->files || !view->files->release || !view->extent.file)
+        return 0;
+    ok = mm_block_file_reader(view, &stream) == MM_DATA_OK && mm_midi_import_stream(&stream, scratch, length);
+    view->files->release(view->files->context, view->extent.file);
+    view->extent.file = NULL;
+    return ok;
+}
+
 int mm_midi_import_file(const MMBlockFileServices *files, void *path, MMCollectionStorage *scratch, MMU32 *length)
 {
     MMBlockFileView view;
-    MMReadStream stream;
-    int ok;
     if (!mm_block_file_open_extent(files, path, MM_FILE_DENY_WRITE, &view.extent))
         return 0;
     view.files = files;
-    ok = mm_block_file_reader(&view, &stream) == MM_DATA_OK && mm_midi_import_stream(&stream, scratch, length);
-    files->release(files->context, view.extent.file);
-    return ok;
+    return mm_midi_import_extent(&view, scratch, length);
 }

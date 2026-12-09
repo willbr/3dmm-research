@@ -54,14 +54,14 @@ static int write_imported_midi(void *data, const MMStorageWriter *writer)
     return !writer->length || writer->write_at(writer->context, 0, data, writer->length);
 }
 
-int mm_midi_import_archive(const MMBlockFileServices *files, void *path, const MMArchiveWriter *archive,
+int mm_midi_import_archive(MMBlockFileView *input, const MMArchiveWriter *archive,
                            MMChunkRecordKey key, const MMArchivePayloadOptions *options)
 {
     MMCollectionStorage decoded;
     MMU32 bytes;
     int result = MM_MIDI_IMPORT_FILE;
     mm_storage_init(&decoded, NULL);
-    if (mm_midi_import_file(files, path, &decoded, &bytes))
+    if (mm_midi_import_extent(input, &decoded, &bytes))
     {
         result = MM_MIDI_IMPORT_OK;
         if (archive && mm_archive_write_payload(archive, key, bytes, options, write_imported_midi,

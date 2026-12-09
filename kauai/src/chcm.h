@@ -64,8 +64,6 @@ class Compiler : public Compiler_PAR
 
     void _ParseBodyMeta(bool pack, MMChunkRecordKey key);
     void _ParseBodyBitmap(int kind, bool pack, MMChunkRecordKey key);
-    void _ParseBodyMidi(bool pack, MMChunkRecordKey key);
-    void _ParseBodyCursor(bool pack, MMChunkRecordKey key);
 
 
   public:

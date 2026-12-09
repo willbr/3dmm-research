@@ -36,6 +36,8 @@ extern "C"
     /* Snapshot a bounded source for the parser's borrowed track pointers. The
      * result uses the same scratch and output-length contract as the byte API. */
     int mm_midi_import_stream(const MMReadStream *, MMCollectionStorage *, MMU32 *);
+    /* Consume an owned registered extent and clear its file token after decoding. */
+    int mm_midi_import_extent(MMBlockFileView *, MMCollectionStorage *, MMU32 *);
     /* Open a registered file with writes denied and release it after parsing,
      * including on read or parse failure. Paths belong to the file provider. */
     int mm_midi_import_file(const MMBlockFileServices *, void *path, MMCollectionStorage *, MMU32 *);

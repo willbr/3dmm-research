@@ -15,7 +15,6 @@
 #include "mm/chunky_assembly.h"
 #include "mm/chunky_decompile.h"
 #include "mm/file_ops.h"
-#include "mm/sound_payload.h"
 #include "mm/studio_resource.h"
 ASSERTNAME
 
@@ -328,82 +327,6 @@ void Compiler::_ParseBodyBitmap(int kind, bool pack, MMChunkRecordKey key)
     }
 }
 
-/***************************************************************************
-    Parse a midi import command from the source file.
-***************************************************************************/
-void Compiler::_ParseBodyMidi(bool pack, MMChunkRecordKey key)
-{
-    AssertThis(0);
-    Filename name;
-    if (!_FGetPath(&name))
-    {
-        _Error(ertBodyFile);
-        _SkipPastTok(ttEndChunk);
-        return;
-    }
-
-    auto path = name.CoreValue();
-    const auto archive = _pcfl->WriteOwnerIndex();
-    const MMArchivePayloadOptions options{pack ? PackChunkBlock : nullptr, nullptr, 0};
-    const int status = mm_midi_import_archive(KauaiWorkingFileServices(), &path, FError() ? nullptr : &archive,
-                                              key, &options);
-    if (status == MM_MIDI_IMPORT_FILE)
-    {
-        _Error(ertReadMidi);
-        _SkipPastTok(ttEndChunk);
-        return;
-    }
-    if (status == MM_MIDI_IMPORT_WRITE)
-        _Error(ertOom);
-
-    MMChunkySourceToken token;
-    if (mm_chunky_input_next(&_input, &token, MM_CHUNKY_READ_CLEAN) && token.kind != ttEndChunk)
-    {
-        _Error(ertNeedEndChunk);
-        _SkipPastTok(ttEndChunk);
-    }
-}
-
-/***************************************************************************
-    Parse a cursor import command from the source file.
-***************************************************************************/
-void Compiler::_ParseBodyCursor(bool pack, MMChunkRecordKey key)
-{
-    AssertThis(0);
-    Filename name;
-    if (!_FGetPath(&name))
-    {
-        _Error(ertBodyFile);
-        _SkipPastTok(ttEndChunk);
-        return;
-    }
-
-    const auto files = KauaiWorkingFileServices();
-    MMBlockFileView input{files, {}};
-    int status = MM_CURSOR_IMPORT_INVALID;
-    if (OpenCompilerInput(name, files, input.extent))
-    {
-        MMReadStream stream;
-        if (mm_block_file_reader(&input, &stream) == MM_DATA_OK)
-        {
-            const auto allocator = Group::CollectionAllocator();
-            const auto archive = _pcfl->WriteOwnerIndex();
-            const MMArchivePayloadOptions options{pack ? PackChunkBlock : nullptr, nullptr, 0};
-            status = mm_studio_cursor_import(&stream, &allocator, FError() ? nullptr : &archive, key, &options);
-        }
-        files->release(files->context, input.extent.file);
-    }
-    if (status != MM_CURSOR_IMPORT_OK)
-        _Error(status == MM_CURSOR_IMPORT_INVALID ? ertReadCursor : ertOom);
-
-    MMChunkySourceToken token;
-    if (mm_chunky_input_next(&_input, &token, MM_CHUNKY_READ_CLEAN) && token.kind != ttEndChunk)
-    {
-        _Error(ertNeedEndChunk);
-        _SkipPastTok(ttEndChunk);
-    }
-}
-
 void Compiler::_ParseImportBody(int kind, bool pack, MMChunkRecordKey key)
 {
     switch (kind)
@@ -412,8 +335,6 @@ void Compiler::_ParseImportBody(int kind, bool pack, MMChunkRecordKey key)
     case ttBitmap:
     case ttMask:
     case ttPalette: _ParseBodyBitmap(kind, pack, key); break;
-    case ttMidi: _ParseBodyMidi(pack, key); break;
-    case ttCursor: _ParseBodyCursor(pack, key); break;
     default: Bug("bad import body"); break;
     }
 }

@@ -2,6 +2,8 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/chunky_assembly.h"
 #include "mm/chunky_collection.h"
+#include "mm/sound_payload.h"
+#include "mm/studio_resource.h"
 #include "mm/string_wire.h"
 #include <string.h>
 
@@ -352,6 +354,63 @@ static void script_body(const Assembly *a, MMChunkRecordKey key, int infix, int 
     }
 }
 
+static void stream_import_body(const Assembly *a, MMChunkRecordKey key, int kind, int pack)
+{
+    const MMChunkySource *source = a->source;
+    const MMChunkyAssemblyHost *host = a->host;
+    MMBlockFileView input = {0};
+    MMArchiveWriter archive;
+    const MMArchiveWriter *output;
+    MMArchivePayloadOptions options;
+    MMChunkySourceToken token;
+    int opened, status;
+
+    input.files = host->payload_files->files;
+    status = source->open_file(source->context, &input.extent);
+    if (status == MM_CHUNKY_FILE_BAD_PATH)
+    {
+        report(a, ertBodyFile);
+        skip_end(a);
+        return;
+    }
+    opened = status == MM_CHUNKY_FILE_OPENED && input.extent.file;
+    archive = mm_chunk_owner_writer(host->archive_reader(a->current));
+    output = failed(a) ? NULL : &archive;
+    options.pack = pack ? host->pack : NULL;
+    options.pack_context = host->context;
+    options.flags = 0;
+    if (kind == ttMidi)
+    {
+        status = opened ? mm_midi_import_archive(&input, output, key, &options) : MM_MIDI_IMPORT_FILE;
+        if (status == MM_MIDI_IMPORT_FILE)
+        {
+            report(a, ertReadMidi);
+            skip_end(a);
+            return;
+        }
+        if (status == MM_MIDI_IMPORT_WRITE)
+            report(a, ertOom);
+    }
+    else
+    {
+        MMReadStream stream;
+        status = MM_CURSOR_IMPORT_INVALID;
+        if (opened)
+        {
+            if (mm_block_file_reader(&input, &stream) == MM_DATA_OK)
+                status = mm_studio_cursor_import(&stream, host->allocator, output, key, &options);
+            input.files->release(input.files->context, input.extent.file);
+        }
+        if (status != MM_CURSOR_IMPORT_OK)
+            report(a, status == MM_CURSOR_IMPORT_INVALID ? ertReadCursor : ertOom);
+    }
+    if (next(a, &token, MM_CHUNKY_READ_CLEAN) && token.kind != ttEndChunk)
+    {
+        report(a, ertNeedEndChunk);
+        skip_end(a);
+    }
+}
+
 static void chunk_body(Assembly *a, MMChunkRecordKey key)
 {
     const MMChunkyAssemblyHost *host = a->host;
@@ -388,6 +447,8 @@ static void chunk_body(Assembly *a, MMChunkRecordKey key)
             case ttGst: collection_body(a, key, token.kind, pack); break;
             case ttScript:
             case ttScriptP: script_body(a, key, token.kind == ttScript, pack); break;
+            case ttMidi:
+            case ttCursor: stream_import_body(a, key, token.kind, pack); break;
             default: host->import_body(host->context, key, token.kind, pack); break;
             }
             return;

@@ -4848,8 +4848,13 @@ consume their body from the shared lexer and publish bytecode and literals
 through the C archive writer. The native host supplies the script version
 and reports compiler diagnostics at the current source location.
 
-Next, move MIDI and cursor import path parsing and publication into the C89
-assembler using registered input extents and the live archive writer.
+The assembler now handles MIDI and cursor directives over registered file
+extents from the source path provider. C89 releases the MIDI extent before
+publishing the millisecond track and keeps the cursor extent through group
+publication. Each directive retains its own diagnostics and terminator recovery.
+
+Next, move bitmap, mask, and palette headers, error recovery, and publication
+into the C89 assembler using the registered bitmap decoder and archive writer.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

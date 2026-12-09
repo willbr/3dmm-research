@@ -41,9 +41,9 @@ extern "C"
         MM_MIDI_IMPORT_FILE,
         MM_MIDI_IMPORT_WRITE
     };
-    /* Convert a registered SMF into a staged millisecond track before writing
-     * the archive payload. A null archive checks the source without writing. */
-    int mm_midi_import_archive(const MMBlockFileServices *, void *path, const MMArchiveWriter *, MMChunkRecordKey,
+    /* Consume a registered SMF extent before publishing its staged millisecond
+     * track. A null archive checks the source without writing. */
+    int mm_midi_import_archive(MMBlockFileView *, const MMArchiveWriter *, MMChunkRecordKey,
                                const MMArchivePayloadOptions *);
     int mm_wave_payload_fetch(MMOwnedBlock *, void *object_out, void *size_out, const MMSoundPayloadServices *);
     int mm_wave_stream_fetch(MMOwnedBlock *, void *object_out, void *size_out, const MMSoundPayloadServices *);

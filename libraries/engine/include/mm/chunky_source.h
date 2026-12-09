@@ -142,8 +142,8 @@ typedef struct MMChunkySource
 
     /* Sticky compiler error state. Byte appends stop after a diagnostic. */
     int (*has_error)(void *);
-    /* Read the path and return one owned extent from the payload's file provider.
-     * The parser releases the reference after the insertion attempt. */
+    /* Resolve the next path and return one owned extent from the payload's file
+     * provider. The caller releases the reference after reading or staging it. */
     int (*open_file)(void *, MMBlockFile *);
 
     const MMChunkyFormat *format;
