@@ -1,6 +1,7 @@
 #include "mm/bitmap_file.h"
 #include "mm/file_owner.h"
 #include "mm/masked_bitmap.h"
+#include "mm/memory.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +21,8 @@ typedef struct Test
         dimensions, valid;
     MMI32 width, height;
     int upside;
+    MMU32 rejected_allocation;
+    int allocation_failures, masked_issue;
 } Test;
 static Test *test(void *p)
 {
@@ -441,12 +444,79 @@ static void import_cases(void)
     balanced(&t);
 }
 
+static void masked_issue(void *context, int reason)
+{
+    test(context)->masked_issue = reason + 1;
+}
+
+static void oversized_allocation(void *context, MMU32 bytes, int resizing)
+{
+    assert(!resizing);
+    test(context)->rejected_allocation = bytes;
+}
+
+static void allocation_failed(void *context, int resizing)
+{
+    assert(!resizing);
+    ++test(context)->allocation_failures;
+}
+
+static void registered_import_cases(void)
+{
+    Test t;
+    MMBlockFileNames names = {0};
+    MMBlockFileServices files = {0};
+    MMMemoryHost memory = {0};
+    MMBitmapImportDiagnostics diagnostics = {0};
+    MMBitmapImportOptions options = {MM_BITMAP_IMPORT_MASK, 7, -3, 73};
+    MMArchiveWriter bad_archive = {0};
+    MMChunkRecordKey key = {0x4d424d50UL, 1};
+    const MMU32 system = 0x303;
+
+    names.open = open_registered;
+    files.context = &t;
+    files.names = &names;
+    files.release = release;
+    files.size = size_registered;
+    files.read = read_registered;
+    memory.context = &t;
+    memory.too_large = oversized_allocation;
+    memory.failed = allocation_failed;
+    diagnostics.context = &t;
+    diagnostics.warning = warning;
+    diagnostics.bad_bitmap = bad;
+    diagnostics.masked = masked_issue;
+    diagnostics.memory = &memory;
+
+    setup(&t, 1);
+    assert(mm_bitmap_import_registered(&files, system, &diagnostics, &t, &options, NULL, key, NULL) ==
+           MM_BITMAP_IMPORT_OK);
+    assert(t.closed == 1 && t.masked_issue == MM_MASKED_EMPTY + 1 && !t.bad);
+    balanced(&t);
+
+    setup(&t, 1);
+    put(t.input + 22, MM_FIXED_MEMORY_LIMIT / 4 + 1, 4);
+    assert(mm_bitmap_import_registered(&files, system, &diagnostics, &t, &options, NULL, key, NULL) ==
+           MM_BITMAP_IMPORT_INPUT);
+    assert(t.rejected_allocation == MM_FIXED_MEMORY_LIMIT + 4 && t.allocation_failures == 1 &&
+           t.closed == 1 && t.warning == MM_BITMAP_RLE + 1 && t.bad == 1);
+    balanced(&t);
+
+    options.kind = MM_BITMAP_IMPORT_PALETTE;
+    assert(mm_bitmap_import_registered(&files, system, NULL, &t, &options, NULL, key, NULL) == MM_BITMAP_IMPORT_OK);
+    assert(mm_bitmap_import_registered(&files, system, NULL, &t, &options, &bad_archive, key, NULL) ==
+           MM_BITMAP_IMPORT_OUTPUT);
+    assert(t.closed == 3 && t.allocation_failures == 1);
+    balanced(&t);
+}
+
 int main(void)
 {
     read_cases();
     rle_cases();
     write_cases();
     import_cases();
+    registered_import_cases();
     puts("C89 indexed BMP: conditional outputs/palettes, RLE bounds, ownership failures, row order and exact bytes "
          "passed.");
     return 0;

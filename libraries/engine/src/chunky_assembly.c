@@ -22,6 +22,7 @@ typedef struct Assembly
     const MMChunkySource *source;
     const MMChunkyAssemblyHost *host;
     const MMChunkyDiagnosticSource *diagnostics;
+    int standalone;
     const MMChunkOwnerRead *current;
     MMPieceTable payload;
     MMCollectionStorage subfile_storage, loner_storage;
@@ -489,7 +490,7 @@ static void bitmap_import_body(const Assembly *a, MMChunkRecordKey key, int kind
     MMBitmapImportOptions bitmap = {MM_BITMAP_IMPORT_PALETTE, 0, 0, 0};
     MMArchiveWriter archive;
     MMArchivePayloadOptions options;
-    const MMBitmapImportHost *decoder;
+    const MMArchiveWriter *target;
     MMChunkyImportPath path;
     int status;
 
@@ -518,9 +519,16 @@ static void bitmap_import_body(const Assembly *a, MMChunkRecordKey key, int kind
     options.pack = pack ? host->pack : NULL;
     options.pack_context = host->context;
     options.flags = 0;
-    decoder = host->bitmap_host(host->context);
-    status = decoder ? mm_bitmap_import_archive(decoder, path.file, &bitmap, failed(a) ? NULL : &archive, key, &options)
-                     : MM_BITMAP_IMPORT_INPUT;
+    target = failed(a) ? NULL : &archive;
+    if (a->standalone)
+        status = mm_bitmap_import_registered(host->payload_files->files, a->source->native_encoding,
+                                             host->bitmap_diagnostics, path.file, &bitmap, target, key, &options);
+    else
+    {
+        const MMBitmapImportHost *decoder = host->bitmap_host(host->context);
+        status = decoder ? mm_bitmap_import_archive(decoder, path.file, &bitmap, target, key, &options)
+                         : MM_BITMAP_IMPORT_INPUT;
+    }
     if (status == MM_BITMAP_IMPORT_INPUT)
     {
         if (kind != ttPalette && a->diagnostics && path.display_path)
@@ -620,7 +628,7 @@ static void init_array(MMArray *array, MMCollectionStorage *storage, MMU32 width
 }
 
 static void assemble(const MMChunkySource *source, const MMChunkyAssemblyHost *host, const MMChunkOwnerRead *root,
-                     const MMChunkyDiagnosticSource *diagnostics)
+                     const MMChunkyDiagnosticSource *diagnostics, int standalone)
 {
     Assembly a;
     MMChunkySourceToken token;
@@ -630,6 +638,7 @@ static void assemble(const MMChunkySource *source, const MMChunkyAssemblyHost *h
     a.source = source;
     a.host = host;
     a.diagnostics = diagnostics;
+    a.standalone = standalone;
     a.current = root;
     if (mm_piece_table_init_block_files(&a.payload, host->allocator, host->payload_files, host->trash_unused) !=
         MM_DATA_OK)
@@ -701,7 +710,7 @@ static void assemble(const MMChunkySource *source, const MMChunkyAssemblyHost *h
 
 void mm_chunky_assemble(const MMChunkySource *source, const MMChunkyAssemblyHost *host, const MMChunkOwnerRead *root)
 {
-    assemble(source, host, root, NULL);
+    assemble(source, host, root, NULL, 0);
 }
 
 typedef struct CompileSource
@@ -811,7 +820,7 @@ static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStr
         }
         assembly.import_path_context = &binding;
         assembly.resolve_import_path = compile_resolve_path;
-        assemble(&source, &assembly, destination.reader, binding.diagnostics);
+        assemble(&source, &assembly, destination.reader, binding.diagnostics, output != NULL);
         if (compile_has_error(&binding))
         {
             if (output)

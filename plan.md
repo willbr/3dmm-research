@@ -4956,9 +4956,15 @@ driver reads the active lexer location, applies the existing error limit,
 and sends native text to the host sink. Nested script diagnostics retain
 their column adjustment and share their formatter with the script editor.
 
-Next, bind standalone bitmap and palette imports directly to the registered
-C89 file and memory services. Keep the editor's bitmap objects at its host
-boundary.
+Standalone Chomp now imports bitmaps, masks, and palettes through the
+registered C89 file provider. C89 owns the temporary pixels and mask
+storage, enforces the legacy allocation limit, and writes the payloads.
+The editor uses the same decoder and keeps its allocation tracking and
+bitmap objects at the host boundary.
+
+Next, bind standalone metafile imports to the registered filename and
+native C picture services. Preserve the supported input formats of each
+build profile.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

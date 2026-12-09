@@ -50,6 +50,7 @@ typedef struct MMChunkyAssemblyHost
     MMChunkyImportPath (*resolve_import_path)(void *import_path_context);
     void (*import_path_error)(void *, int error, void *native_filename);
     const MMBitmapImportHost *(*bitmap_host)(void *);
+    const MMBitmapImportDiagnostics *bitmap_diagnostics; /* Standalone compiler only. */
     const MMPictureImportHost *picture_host;
     void (*save_error)(void *, int missing_main);
 

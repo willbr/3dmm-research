@@ -91,6 +91,22 @@ extern "C"
      * payload. A null archive decodes the same resource without writing it. */
     int mm_bitmap_import_archive(const MMBitmapImportHost *, void *filename, const MMBitmapImportOptions *,
                                  const MMArchiveWriter *, MMChunkRecordKey, const MMArchivePayloadOptions *);
+
+    struct MMMemoryHost;
+    typedef struct MMBitmapImportDiagnostics
+    {
+        void *context;
+        void (*warning)(void *, int reason);
+        void (*bad_bitmap)(void *);
+        void (*masked)(void *, int reason);
+        const struct MMMemoryHost *memory;
+    } MMBitmapImportDiagnostics;
+    /* Import from a registered file using C-owned pixel and mask storage.
+     * System is the native payload encoding. Diagnostics and their memory
+     * size/failure hooks are optional and borrowed for this call. */
+    int mm_bitmap_import_registered(const MMBlockFileServices *, MMU32 system, const MMBitmapImportDiagnostics *,
+                                    void *filename, const MMBitmapImportOptions *, const MMArchiveWriter *,
+                                    MMChunkRecordKey, const MMArchivePayloadOptions *);
 #ifdef __cplusplus
 }
 #endif

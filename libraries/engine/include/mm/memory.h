@@ -26,6 +26,7 @@ int mm_memory_stats_fail(MMMemoryStats *);
 void mm_memory_stats_allocate(MMMemoryStats *, MMI32 bytes);
 void mm_memory_stats_resize(MMMemoryStats *, MMI32 delta);
 void mm_memory_stats_free(MMMemoryStats *, MMI32 bytes);
+enum { MM_FIXED_MEMORY_LIMIT = 0x08000000 };
 typedef struct MMFixedMemory { int in_liberator; } MMFixedMemory;
 typedef struct MMMemoryLayout {
     MMU32 prefix, suffix, limit;

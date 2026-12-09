@@ -43310,3 +43310,32 @@ runs completed. Each player matched 66 seek images from suite
 `20261209T071507Z-57604ad4`. Both ports matched the earlier playback traces,
 Marcus matched both audible PCM captures, and all 54 retail comparison
 verdicts matched. Evidence is in `tmp/c89-chunky-diagnostics`.
+
+## C89 standalone bitmap imports (9 December 2026)
+
+Standalone Chomp and Movie Chomp now read bitmap, mask, and palette imports
+through registered files and allocate their scratch storage in C89. The
+editor continues to use its tracked allocator with the same decoder. The
+C-only bitmap test checks transparent masks, the legacy allocation limit,
+file release after a rejected decode, and palette errors during publishing.
+
+The two tools matched nine targeted cases on SDL x64, SDL x86, and classic
+x86. Coverage includes packed imports, nested archives with authored byte
+order and OSK changes, transparent masks, palette reads from files with
+malformed RLE pixel data, and compilation after an earlier source error. Archive bytes
+and diagnostics matched. Both editor entry points matched the same cases
+on SDL x64 and classic x86.
+
+The three builds also matched 88 compile fixtures per tool, five same-name
+cases, 35 CLI cases, and 60 Movie Chomp listings. The Chomp baseline covered
+ten graph cases, eight metafile cases, eight Studio resource archives, and
+the 40,411,649-byte Studio listing. All 42 SDL x64 checks and seven standalone
+x86 engine checks passed. The changed C sources passed strict compilation on
+Windows x86, Windows x64, and Linux x64.
+
+Playback suite `20261209T083810Z-b6217b11` used fresh SDL Studio and Marcus
+regression builds with six retained retail captures across three movies.
+All 18 runs completed. The suite matched 66 seek images per player, the
+SDL and Marcus playback traces, both audible Marcus PCM captures, and all
+54 retail verdicts from suite `20261209T071507Z-57604ad4`. Evidence is in
+`tmp/c89-chomp-native-bitmap`.

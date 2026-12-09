@@ -9923,8 +9923,13 @@ The compile driver reads all import paths on its C89 cursor. Paths use the
 raw quoted grammar and the portable profile maps authored backslashes to
 the native separator. The filename provider supplies the registered path
 and native object after platform include or case lookup. The C driver
-opens registered extents for `FILE`, `PACKEDFILE`, MIDI and cursors. Bitmap
-and metafile readers receive the same resolved filename views.
+opens registered extents for `FILE`, `PACKEDFILE`, MIDI, cursors, and
+standalone bitmap, mask and palette imports. The standalone decoder uses
+the shared C89 fixed-memory allocator for temporary pixels and masks, with
+the legacy per-allocation limit and native payload encoding. Its host
+supplies diagnostics. The editor retains its own allocation binding for the
+shared decoder. Metafile acquisition uses the resolved native filename
+object.
 
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned

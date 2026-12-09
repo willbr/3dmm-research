@@ -178,7 +178,8 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
         path->value = path->name.CoreValue();
         return {&path->value, &path->name, &path->value.path};
     };
-    host.bitmap_host = [](void *) { return KauaiBitmapImportHost(); };
+    if (editorArchive)
+        host.bitmap_host = [](void *) { return KauaiBitmapImportHost(); };
     host.picture_host = &KauaiPictureImportHost();
     host.save_error = [](void *, int missing_main) {
         KauaiReportChunkSaveFailure(missing_main);
@@ -200,6 +201,8 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
     {
         const auto profile = KauaiChunkArchiveProfile();
         const auto paths = KauaiFilenamePathHost();
+        const auto bitmap_diagnostics = KauaiBitmapImportDiagnostics();
+        host.bitmap_diagnostics = &bitmap_diagnostics;
         const MMChunkyArchiveOutput output = {&profile, &paths, KauaiReportChunkConstructionIssue};
         compiled = mm_chunky_compile_archive_file(&workspace, file, &destination, KauaiFileTextConverter(), &compile,
                                                   &output) != 0;

@@ -4,6 +4,7 @@
 #include "mm/collections.h"
 #include "mm/file_owner.h"
 #include "mm/masked_bitmap.h"
+#include "mm/memory.h"
 #include "mm/wide.h"
 #include <string.h>
 enum { BMP_HEADER_BYTES = 54, PALETTE_ENTRIES = 256, PALETTE_ENTRY_BYTES = 4, PALETTE_ARRAY_HEADER = 12 };
@@ -394,4 +395,81 @@ int mm_bitmap_import_archive(const MMBitmapImportHost *host, void *filename, con
         result = MM_BITMAP_IMPORT_OUTPUT;
     mm_masked_dispose(&output.bitmap, output.services);
     return result;
+}
+
+typedef struct RegisteredBitmapImport
+{
+    MMFixedMemory memory;
+    const MMBitmapImportDiagnostics *diagnostics;
+    MMMemoryHost memory_diagnostics;
+} RegisteredBitmapImport;
+
+static const MMMemoryLayout bitmap_memory = {0, 0, MM_FIXED_MEMORY_LIMIT, 0, 0};
+
+static int allocate_registered_pixels(void *context, MMI32 bytes, void **out)
+{
+    RegisteredBitmapImport *binding = context;
+    return mm_fixed_allocate(&binding->memory, &bitmap_memory, &binding->memory_diagnostics, NULL, out,
+                             (MMU32)bytes, 0, 0);
+}
+
+static void free_registered_pixels(void *context, void **pixels)
+{
+    (void)context;
+    mm_fixed_free(&bitmap_memory, NULL, NULL, pixels);
+}
+
+static void registered_bitmap_warning(void *context, int reason)
+{
+    const MMBitmapImportDiagnostics *diagnostics = ((const RegisteredBitmapImport *)context)->diagnostics;
+    if (diagnostics && diagnostics->warning)
+        diagnostics->warning(diagnostics->context, reason);
+}
+
+static void registered_bitmap_failure(void *context)
+{
+    const MMBitmapImportDiagnostics *diagnostics = ((const RegisteredBitmapImport *)context)->diagnostics;
+    if (diagnostics && diagnostics->bad_bitmap)
+        diagnostics->bad_bitmap(diagnostics->context);
+}
+
+static void registered_masked_issue(void *context, int reason)
+{
+    const MMBitmapImportDiagnostics *diagnostics = ((const RegisteredBitmapImport *)context)->diagnostics;
+    if (diagnostics && diagnostics->masked)
+        diagnostics->masked(diagnostics->context, reason);
+}
+
+int mm_bitmap_import_registered(const MMBlockFileServices *files, MMU32 system,
+                                const MMBitmapImportDiagnostics *diagnostics, void *filename,
+                                const MMBitmapImportOptions *bitmap, const MMArchiveWriter *archive,
+                                MMChunkRecordKey key, const MMArchivePayloadOptions *options)
+{
+    RegisteredBitmapImport binding = {0};
+    MMBitmapServices input = {0};
+    MMMaskedServices masked = {0};
+    MMBitmapImportHost host;
+
+    binding.diagnostics = diagnostics;
+    if (diagnostics && diagnostics->memory)
+    {
+        binding.memory_diagnostics.context = diagnostics->memory->context;
+        binding.memory_diagnostics.too_large = diagnostics->memory->too_large;
+        binding.memory_diagnostics.failed = diagnostics->memory->failed;
+    }
+    input.context = &binding;
+    input.allocate = allocate_registered_pixels;
+    input.free_memory = free_registered_pixels;
+    input.warning = registered_bitmap_warning;
+    input.bad_bitmap = registered_bitmap_failure;
+    masked.context = &binding;
+    masked.host_big_endian = mm_masked_native_big_endian();
+    masked.system = system;
+    masked.allocate = allocate_registered_pixels;
+    masked.free_memory = free_registered_pixels;
+    masked.diagnostic = registered_masked_issue;
+    host.files = files;
+    host.input = &input;
+    host.masked = &masked;
+    return mm_bitmap_import_archive(&host, filename, bitmap, archive, key, options);
 }
