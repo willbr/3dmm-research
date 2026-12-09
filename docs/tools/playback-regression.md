@@ -45165,3 +45165,29 @@ retail sound requests. All 18 comparison verdicts repeated, including
 the existing pixel, timing and mixed PCM differences.
 
 Evidence is in `tmp/c89-scene-actor-lifetime`.
+
+## C89 scene prerender actor binding (9 December 2026)
+
+The scene fixture binds C89 actor and body state at both prerender passes.
+It checks visibility at the world snapshot, restoration of an actor that
+was already cached, and restoration after a camera cut or playback stop.
+A dirty lifetime cache keeps the actor visible in the live render after
+the snapshot.
+
+All 45 focused x64 checks, 17 standalone x86 checks and four Classic x86
+checks passed, including strict C89 for the engine and Marcus. The native
+x64 save-load test passed on retry after its template construction
+fixture failed. Eleven native actor traces and two Classic sound traces
+matched the preceding build. Studio and Marcus rebuilt and Marcus
+relaunched.
+
+Live Studio reproduced ten seek observations and all 120 playback
+canvases and actor states across actor-audio and dissolve. All twelve
+sound requests matched the preceding build.
+
+Suite `20261209T185325Z-4383b834` completed all six dissolve runs across
+retail, Studio and Marcus. Both ports reproduced their previous 60 seek
+images each and the full playback frame order. The 18 retail comparison
+verdicts repeated, including the existing pixel and timing differences.
+
+Evidence is in `tmp/c89-scene-owner-prerender`.

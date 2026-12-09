@@ -443,17 +443,6 @@ MMSceneRuntimeServices Scene::_RuntimeServices()
         auto view = static_cast<PMovieView>(static_cast<PScene>(p)->Pmvie()->PddgGet(0));
         return view && view->Tool() == toolRecordSameAction;
     };
-    s.must_render = [](void *, void *actor, MMI32 until) -> int {
-        return static_cast<PActor>(actor)->FMustRender(until);
-    };
-    s.prerendered = [](void *, void *actor) -> int { return static_cast<PActor>(actor)->FPrerendered(); };
-    s.show = [](void *, void *actor, int visible) {
-        if (visible)
-            static_cast<PActor>(actor)->Show();
-        else
-            static_cast<PActor>(actor)->Hide();
-    };
-    s.set_prerendered = [](void *, void *actor, int value) { static_cast<PActor>(actor)->SetPrerendered(value != 0); };
     s.snapshot = [](void *p, int begin) {
         auto scene = static_cast<PScene>(p);
         auto movie = scene->Pmvie();

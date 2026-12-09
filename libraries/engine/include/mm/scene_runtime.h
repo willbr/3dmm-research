@@ -45,6 +45,7 @@ extern "C"
         int (*replay_actor)(void *, void *actor, MMU32 enabled);
         int (*playing)(void *);
         int (*recording)(void *);
+        /* Opaque actor services for callers without an actor owner binding. */
         int (*must_render)(void *, void *actor, MMI32 until);
         int (*prerendered)(void *, void *actor);
         void (*show)(void *, void *actor, int visible);
@@ -100,6 +101,8 @@ extern "C"
     /* Operates on a private working copy. Returns the invalid-range status or
      * 1/0 from the write effects. Callbacks never unwind. */
     int mm_scene_range_store(MMSceneState *, long first, long last, const MMSceneRangeStoreServices *);
+    /* Bound actors supply their live bodies and renderer services. Actors
+     * with dirty lifetime caches remain in the live render. */
     void mm_scene_prerender(int start_now, const MMSceneRuntimeServices *);
     void mm_scene_end_prerender(const MMSceneRuntimeServices *);
 #ifdef __cplusplus

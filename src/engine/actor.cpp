@@ -1483,25 +1483,6 @@ bool Actor::FPtIn(long xp, long yp, long *pibset)
 
 /***************************************************************************
 
-    FMustRender.  Optimizaton: Is Rerendering necessary between _nfrmCur and
-    nfrmLast, exclusive of the current frame?
-    Returns fFalse only when rerendering *known* to be unnecessary.
-    Otherwise returns fTrue.
-
-***************************************************************************/
-bool Actor::FMustRender(long nfrmRenderLast)
-{
-    AssertThis(0);
-    Assert(nfrmRenderLast >= _owner.runtime.state.frame, "Invalid argument to FMustRender");
-    Assert(!_owner.runtime.life_dirty, "FMustRender was called when nfrm values were invalid");
-
-    const auto motion = mm_actor_track_motion_services();
-    return mm_actor_must_render(&_owner.runtime.state, _owner.track.route, _owner.track.events, _owner.runtime.first,
-                                _owner.runtime.last, nfrmRenderLast, &motion) != 0;
-}
-
-/***************************************************************************
-
     Get actor name
 
 ***************************************************************************/

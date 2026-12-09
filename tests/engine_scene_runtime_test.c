@@ -1,5 +1,6 @@
 #include "mm/scene_runtime.h"
 #include "mm/actor_owner.h"
+#include "mm/body_runtime.h"
 #include "mm/playback.h"
 #include "mm/scene_control.h"
 #include "mm/scene_sound.h"
@@ -625,6 +626,7 @@ static void replays_playback_scene(void)
 typedef struct RuntimeActor
 {
     MMActorOwner owner;
+    const MMBodyRuntimeServices *body_services;
     int cues, motions, motion_queries, poses, binds, seek_failures;
     int reject_cue, fail_seek;
     int incomplete_lifetimes;
@@ -716,6 +718,7 @@ static void bind_actor_playback(void *object, MMActorPlaybackServices *playback)
     effects.event_hooks.bind_sound = bind_actor_sound;
     effects.position_body = actor_position;
     effects.select_cel = actor_cel;
+    effects.renderer.body = actor->body_services;
     effects.fault = actor_fault;
     effects.seek_failed = actor_seek_failed;
     playback->owner = &actor->owner;
@@ -881,6 +884,138 @@ static void actor_owner_lifetimes(MMI32 partial_first)
     mm_scene_owner_remove_background(&scene.owner);
 }
 
+typedef struct PrerenderBody
+{
+    MMBodyState state;
+    int attached;
+} PrerenderBody;
+
+typedef struct PrerenderActors
+{
+    Fixture scene;
+    RuntimeActor actors[3];
+    PrerenderBody bodies[3];
+} PrerenderActors;
+
+static MMBodyState *prerender_body_state(void *context, void *body)
+{
+    (void)context;
+    return &((PrerenderBody *)body)->state;
+}
+
+static int prerender_body_attached(void *context, void *body)
+{
+    (void)context;
+    return ((PrerenderBody *)body)->attached;
+}
+
+static void prerender_body_detach(void *context, void *body)
+{
+    (void)context;
+    ((PrerenderBody *)body)->attached = 0;
+}
+
+static void prerender_body_attach(void *context, void *body)
+{
+    CHECK(context == body && !((PrerenderBody *)body)->attached);
+    ((PrerenderBody *)body)->attached = 1;
+}
+
+static void prerender_owner_snapshot(void *p, int begin)
+{
+    PrerenderActors *f = p;
+    if (begin)
+    {
+        CHECK(f->bodies[0].attached && !f->actors[0].owner.runtime.prerendered);
+        CHECK(!f->bodies[1].attached && !f->bodies[2].attached);
+        CHECK(f->bodies[1].state.shape.hidden == (f->scene.snapshots ? 1 : 2));
+        CHECK(f->bodies[2].state.shape.hidden == 1 && f->actors[2].owner.runtime.life_dirty);
+        ++f->scene.snapshots;
+    }
+    else
+    {
+        CHECK(!f->bodies[0].attached && f->actors[0].owner.runtime.prerendered);
+        ++f->scene.ends;
+    }
+}
+
+static void actor_owner_prerender(void)
+{
+    PrerenderActors f = {0};
+    Fixture *scene = &f.scene;
+    MMBodyRuntimeServices body_services = {0};
+    MMActorRoutePoint point = {0};
+    MMActorEvent event = {0};
+    MMI32 camera = 2, freeze = 0;
+    int i;
+    init(scene);
+    scene->playing = 1;
+    scene->services.must_render = NULL;
+    scene->services.show = NULL;
+    scene->services.prerendered = NULL;
+    scene->services.set_prerendered = NULL;
+    scene->services.events.bind_actor_playback = bind_actor_playback;
+    scene->services.snapshot = prerender_owner_snapshot;
+    body_services.shape.state = prerender_body_state;
+    body_services.attached = prerender_body_attached;
+    body_services.detach = prerender_body_detach;
+    append(scene, 7, MM_SCENE_CHANGE_CAMERA, sizeof(camera), &camera);
+    for (i = 0; i < 3; ++i)
+    {
+        RuntimeActor *actor = &f.actors[i];
+        PrerenderBody *body = &f.bodies[i];
+        mm_actor_owner_init(&actor->owner);
+        CHECK(mm_actor_track_create(&actor->owner.track, NULL, 0, NULL));
+        CHECK(mm_actor_path_insert(actor->owner.track.route, 0, &point));
+        attach_actor(scene, actor);
+        actor->owner.runtime.body = body;
+        actor->owner.runtime.first = actor->owner.runtime.state.frame = 1;
+        actor->owner.runtime.last = 10;
+        actor->owner.runtime.state.frozen = i != 1;
+        actor->owner.runtime.state.celCount = 3;
+        actor->owner.runtime.prerendered = body->state.shape.hidden = i != 2;
+        actor->owner.runtime.life_dirty = i == 2;
+        body->state.shape.actors = body;
+        body->state.render.context = body;
+        body->state.render.attach = prerender_body_attach;
+        body->attached = !body->state.shape.hidden;
+        actor->body_services = &body_services;
+        CHECK(mm_scene_member_append(&scene->owner, MM_SCENE_ACTORS, actor));
+    }
+    event.aet = MM_ACTOR_FREEZE;
+    event.nfrm = 8;
+    CHECK(mm_actor_events_insert(f.actors[0].owner.track.events, 0, sizeof(freeze), &freeze, &event));
+
+    mm_scene_prerender(0, &scene->services);
+    CHECK(scene->snapshots == 1 && f.actors[0].owner.runtime.prerendered && f.bodies[0].state.shape.hidden == 1);
+    CHECK(!f.actors[1].owner.runtime.prerendered && f.bodies[1].attached);
+    CHECK(!f.actors[2].owner.runtime.prerendered && f.bodies[2].attached);
+
+    scene->owner.runtime.next_event = 1;
+    scene->owner.data.currentFrame = 7;
+    for (i = 0; i < 3; ++i)
+        f.actors[i].owner.runtime.state.frame = 7;
+    mm_scene_prerender(0, &scene->services);
+    CHECK(scene->snapshots == 1 && !f.actors[0].owner.runtime.prerendered && f.bodies[0].attached);
+
+    scene->owner.runtime.next_event = 0;
+    scene->owner.data.currentFrame = 1;
+    for (i = 0; i < 3; ++i)
+        f.actors[i].owner.runtime.state.frame = 1;
+    mm_scene_prerender(1, &scene->services);
+    CHECK(scene->snapshots == 2 && f.actors[0].owner.runtime.prerendered);
+    mm_scene_end_prerender(&scene->services);
+    CHECK(scene->ends == 1 && !scene->notices[MM_SCENE_PRERENDER_ASSERT]);
+    for (i = 0; i < 3; ++i)
+    {
+        CHECK(f.bodies[i].attached && !f.bodies[i].state.shape.hidden && !f.actors[i].owner.runtime.prerendered);
+        mm_actor_track_dispose(&f.actors[i].owner.track, NULL);
+        mm_actor_sounds_dispose(&f.actors[i].owner.sounds);
+    }
+    mm_scene_track_dispose(scene->frames);
+    mm_scene_owner_remove_background(&scene->owner);
+}
+
 int main(void)
 {
     seeks();
@@ -891,6 +1026,7 @@ int main(void)
     actor_owner_playback();
     actor_owner_lifetimes(-4);
     actor_owner_lifetimes(20);
+    actor_owner_prerender();
     ranges();
     prerenders();
     puts("C89 Scene frame/replay, caption scrolling, partial failures, range and prerender policy passed.");

@@ -5340,8 +5340,13 @@ the C89 actor owner. A placed actor with an incomplete refresh can move
 the opening frame and keeps the existing closing frame. Startup accepts
 that actor and stops at an unplaced actor as before.
 
-Next, bind scene prerender visibility and flags directly to the C89 actor
-owner.
+Scene prerender reads each live C89 actor owner's timeline and cached
+visibility flag. It hides and restores the actor's body through the
+renderer services. Actors with incomplete lifetime caches stay in
+the live render. The host supplies the world snapshot operation.
+
+Next, call the C89 scene prerender runtime directly during playback
+startup and stop.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -266,16 +266,6 @@ class Actor : public Actor_PAR
         mm_body_visible_rect(&mm_body_owner_state(_Body())->geometry, &bounds);
         prc->Set(bounds.left, bounds.top, bounds.right, bounds.bottom);
     }
-    void SetPrerendered(bool fPrerendered)
-    {
-        AssertBaseThis(0);
-        _owner.runtime.prerendered = fPrerendered;
-    }
-    bool FPrerendered(void)
-    {
-        AssertBaseThis(0);
-        return _owner.runtime.prerendered;
-    }
 
     // Actor Information
     long Arid(void)
@@ -352,7 +342,6 @@ class Actor : public Actor_PAR
         AssertThis(0);
         return mm_template_owner_has_flag(_Template(), MM_TEMPLATE_TEXT) != 0;
     }
-    bool FMustRender(long nfrmRenderLast);
     void GetXyzWorld(BRS *pxr, BRS *pyr, BRS *pzr);
 
     // Animation

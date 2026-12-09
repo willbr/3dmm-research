@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_runtime.h"
 #include "mm/actor_owner.h"
+#include "mm/body_runtime.h"
 
 static int seek_live_actor(void *actor, MMI32 frame, int *sound, const MMSceneRuntimeServices *s)
 {
@@ -353,6 +354,75 @@ int mm_scene_replay_playback(const MMSceneRuntimeServices *s)
     return 1;
 }
 
+typedef struct ScenePrerenderActor
+{
+    const MMSceneRuntimeServices *scene;
+    void *object;
+    MMActorOwner *owner;
+    const MMBodyRuntimeServices *body_services;
+    MMActorMotionServices motion;
+} ScenePrerenderActor;
+
+static void bind_prerender_actor(ScenePrerenderActor *actor, MMI32 index, const MMSceneRuntimeServices *s)
+{
+    actor->scene = s;
+    actor->object = mm_scene_member_at(s->events.owner, MM_SCENE_ACTORS, index);
+    actor->owner = NULL;
+    if (s->events.bind_actor_playback)
+    {
+        MMActorPlaybackServices playback;
+        s->events.bind_actor_playback(actor->object, &playback);
+        actor->owner = playback.owner;
+        actor->body_services = playback.effects.renderer.body;
+        actor->motion = playback.timeline.motion;
+    }
+}
+
+static int prerender_actor_needs_frame(const ScenePrerenderActor *actor, MMI32 until)
+{
+    const MMActorOwner *owner = actor->owner;
+    const MMActorRuntime *runtime;
+    if (!owner)
+        return actor->scene->must_render(actor->scene->context, actor->object, until);
+    runtime = &owner->runtime;
+    return runtime->life_dirty ||
+           mm_actor_must_render(&runtime->state, owner->track.route, owner->track.events, runtime->first,
+                                runtime->last, until, &actor->motion);
+}
+
+static void prerender_actor_visible(const ScenePrerenderActor *actor, int visible)
+{
+    if (!actor->owner)
+        actor->scene->show(actor->scene->context, actor->object, visible);
+    else if (visible)
+        mm_body_show(actor->owner->runtime.body, actor->body_services);
+    else
+        mm_body_hide(actor->owner->runtime.body, actor->body_services);
+}
+
+static int prerender_actor_cached(const ScenePrerenderActor *actor)
+{
+    return actor->owner ? actor->owner->runtime.prerendered
+                        : actor->scene->prerendered(actor->scene->context, actor->object);
+}
+
+static void prerender_actor_set_cached(const ScenePrerenderActor *actor, int cached)
+{
+    if (actor->owner)
+        actor->owner->runtime.prerendered = cached;
+    else
+        actor->scene->set_prerendered(actor->scene->context, actor->object, cached);
+}
+
+static void restore_prerender_actor(const ScenePrerenderActor *actor)
+{
+    if (prerender_actor_cached(actor))
+    {
+        prerender_actor_visible(actor, 1);
+        prerender_actor_set_cached(actor, 0);
+    }
+}
+
 void mm_scene_prerender(int start_now, const MMSceneRuntimeServices *s)
 {
     const MMSceneOwner *owner = s->events.owner;
@@ -361,7 +431,8 @@ void mm_scene_prerender(int start_now, const MMSceneRuntimeServices *s)
     const MMSceneTrack *track = &owner->tracks[MM_SCENE_FRAMES];
     MMSceneTrackEvent event;
     MMI32 i, until, count;
-    void *actor, *c = s->context;
+    ScenePrerenderActor actor;
+    void *c = s->context;
     if (!s->playing(c))
         return;
     if (d->currentFrame != d->firstFrame && !start_now)
@@ -388,39 +459,31 @@ void mm_scene_prerender(int start_now, const MMSceneRuntimeServices *s)
     count = 0;
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++i)
     {
-        actor = mm_scene_member_at(owner, MM_SCENE_ACTORS, i);
-        if (s->must_render(c, actor, until))
-            s->show(c, actor, 0);
+        bind_prerender_actor(&actor, i, s);
+        if (prerender_actor_needs_frame(&actor, until))
+            prerender_actor_visible(&actor, 0);
         else
         {
             ++count;
-            if (s->prerendered(c, actor))
-            {
-                s->show(c, actor, 1);
-                s->set_prerendered(c, actor, 0);
-            }
+            restore_prerender_actor(&actor);
         }
     }
     if (count > 0)
         s->snapshot(c, 1);
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++i)
     {
-        actor = mm_scene_member_at(owner, MM_SCENE_ACTORS, i);
-        if (s->must_render(c, actor, until))
+        bind_prerender_actor(&actor, i, s);
+        if (prerender_actor_needs_frame(&actor, until))
         {
-            s->show(c, actor, 1);
-            if (s->prerendered(c, actor))
-            {
-                s->show(c, actor, 1);
-                s->set_prerendered(c, actor, 0);
-            }
+            prerender_actor_visible(&actor, 1);
+            restore_prerender_actor(&actor);
         }
         else
         {
-            if (s->prerendered(c, actor))
+            if (prerender_actor_cached(&actor))
                 s->notice(c, MM_SCENE_PRERENDER_ASSERT, 0);
-            s->show(c, actor, 0);
-            s->set_prerendered(c, actor, 1);
+            prerender_actor_visible(&actor, 0);
+            prerender_actor_set_cached(&actor, 1);
         }
     }
 }
@@ -428,15 +491,11 @@ void mm_scene_end_prerender(const MMSceneRuntimeServices *s)
 {
     const MMSceneOwner *owner = s->events.owner;
     MMI32 i;
-    void *actor, *c = s->context;
-    s->snapshot(c, 0);
+    ScenePrerenderActor actor;
+    s->snapshot(s->context, 0);
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++i)
     {
-        actor = mm_scene_member_at(owner, MM_SCENE_ACTORS, i);
-        if (s->prerendered(c, actor))
-        {
-            s->show(c, actor, 1);
-            s->set_prerendered(c, actor, 0);
-        }
+        bind_prerender_actor(&actor, i, s);
+        restore_prerender_actor(&actor);
     }
 }

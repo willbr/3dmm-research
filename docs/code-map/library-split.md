@@ -1966,6 +1966,10 @@ to refresh the actor's authored lifetime. A complete range can extend
 either scene bound. An incomplete refresh supplies only the opening
 bound, and startup keeps the existing behavior for both placed and
 unplaced actors.
+Scene prerender reads the actor's live timeline and owns the cached
+visibility flag. It uses the body renderer services to hide moving
+actors before the world snapshot and restore them to the live render
+afterward. Incomplete lifetime caches also keep their actors live.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.
