@@ -2201,51 +2201,16 @@ bool Scene::FChopBack()
     return mm_scene_chop_edit(1, &s) != 0;
 }
 
-/****************************************************
- *
- * This routine does any startup for playback
- *
- * Parameters:
- *   None.
- *
- * Returns:
- *   None.
- *
- ****************************************************/
-MMScenePlaybackServices Scene::_PlaybackServices()
+void Scene::_BindPlayback(void *p, MMScenePlaybackServices *services)
 {
-    MMScenePlaybackServices s = {};
-    s.context = this;
-    s.owner = &_owner;
-    s.bind_actor_playback = Actor::_BindPlayback;
-    s.with_caption = TextBox::_WithRuntime;
-    s.bind_runtime = _BindRuntime;
-    return s;
-}
-
-bool Scene::FStartPlaying()
-{
-    AssertThis(0);
-    auto s = _PlaybackServices();
-    return mm_scene_start_playing(&s) != 0;
-}
-
-/****************************************************
- *
- * This routine cleans up after a playback has stopped.
- *
- * Parameters:
- *   None.
- *
- * Returns:
- *   None.
- *
- ****************************************************/
-void Scene::StopPlaying()
-{
-    AssertThis(0);
-    auto s = _PlaybackServices();
-    mm_scene_stop_playing(&s);
+    auto scene = static_cast<PScene>(p);
+    AssertPo(scene, 0);
+    *services = {};
+    services->context = scene;
+    services->owner = &scene->_owner;
+    services->bind_actor_playback = Actor::_BindPlayback;
+    services->with_caption = TextBox::_WithRuntime;
+    services->bind_runtime = _BindRuntime;
 }
 
 /******************************************************************************

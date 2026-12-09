@@ -1751,9 +1751,7 @@ MMAlarmPlaybackServices Movie::_AlarmServices(AlarmHost *host)
     s.views = &host->movie->_viewList;
     s.refresh = &host->refresh;
     s.scene_owner = host->world.scene_owner;
-    s.scene_playback = [](void *scene, MMScenePlaybackServices *services) {
-        *services = static_cast<PScene>(scene)->_PlaybackServices();
-    };
+    s.scene_playback = Scene::_BindPlayback;
     s.invalid_stop_scene = [](void *) { Bug("Missing scene while stopping playback"); };
     s.effect = [](void *p, MMAlarmPlaybackEffect effect, int value) {
         auto host = static_cast<AlarmHost *>(p);

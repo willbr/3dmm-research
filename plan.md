@@ -5384,8 +5384,12 @@ through the binding used for world rendering. Stop updates the outgoing
 scene's caption and pause flags through that binding before refreshing
 views. Cleanup binds the scene that is open after refresh.
 
-Next, move the native scene-content fixture onto the C89 scene playback
-entry points and retire the legacy Scene startup and stop methods.
+The native scene-content fixture now calls C89 startup and stop directly.
+Studio and the fixture bind the same live actor, caption and scene services.
+The legacy Scene startup and stop methods have been removed.
+
+Next, use the caption runtime for all scene startup and cleanup calls.
+Migrate the remaining C fixtures and remove the alternate caption callbacks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

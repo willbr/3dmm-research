@@ -325,6 +325,10 @@ caption and pause flags before refreshing views, then resolves the open
 scene again to bind cleanup. A refresh failure ends the stop operation
 with the earlier flag updates intact.
 
+Studio and the native scene-content fixture bind the same scene playback
+services. The fixture calls C89 startup and stop directly, covering
+lifetime refresh and prerender cleanup with native actors.
+
 The Marcus polling controller advances at most one authored frame per poll.
 It excludes paused time and time spent in a transition, caption scroll or
 authored wait from ordinary frame pacing. Explicit rate settings use the shared

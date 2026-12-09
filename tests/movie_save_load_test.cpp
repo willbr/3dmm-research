@@ -2469,7 +2469,7 @@ done:
     movie->SoundQueue()->duration = MM_FRAME_SOUND_SHORT;
     if (movie->Pscen() != pvNil)
     {
-        // This empty fixture never prerenders actors. StopPlaying would try
+        // This empty fixture never prerenders actors. Playback cleanup would try
         // to restore an authored background which the fixture does not have.
         movie->Pscen()->Enable(~0UL);
         movie->Pscen()->Disable(oldSceneFlags);

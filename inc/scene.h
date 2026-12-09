@@ -139,7 +139,7 @@ class Scene : public Scene_PAR
     static MMActorPlacementEditServices _PlacementServices(PMovie movie);
     MMSceneChopServices _ChopServices();
     MMScenePropertyServices _PropertyServices();
-    MMScenePlaybackServices _PlaybackServices();
+    static void _BindPlayback(void *scene, MMScenePlaybackServices *);
     MMSceneThumbnailServices _ThumbnailServices(void *graphics);
 
     //
@@ -375,12 +375,6 @@ class Scene : public Scene_PAR
     //
     // Clipboard type functions
     //
-
-    //
-    // Playing functions
-    //
-    bool FStartPlaying(void); // For special behavior when playback starts
-    void StopPlaying(void);   // Used to clean up after playback has stopped.
 };
 
 #endif //! SCEN_H

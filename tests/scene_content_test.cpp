@@ -8,6 +8,7 @@
 #include "scene_archive_fixture.h"
 #include "actor_track_fixture.h"
 #include "engine_action_tables_fixture.h"
+#include "mm/scene_control.h"
 #include "scene_sound.h"
 #include "scene_content_undo.h"
 #include "scene_chop_undo.h"
@@ -348,6 +349,13 @@ struct MovieAccess : Movie
 };
 struct Access : Scene
 {
+    static void PlaybackCycle(PScene scene)
+    {
+        MMScenePlaybackServices services;
+        _BindPlayback(scene, &services);
+        Value(mm_scene_start_playing(&services) != 0);
+        mm_scene_stop_playing(&services);
+    }
     static void ControlState(PScene p)
     {
         auto &d = (p->*&Access::_owner).data;
@@ -973,8 +981,7 @@ int main()
         Value(Scene::FTransOnFile(observed, cnoNil, &out));
         Value(out);
         archive.Delete(kctgScen, number);
-        Value(scene->FStartPlaying());
-        scene->StopPlaying();
+        Access::PlaybackCycle(scene);
     }
     Access::ChopSetup(scene);
     Value(scene->FChopBack());
@@ -1000,8 +1007,7 @@ int main()
             scene->SetNfrmCur(35);
         auto testActor = makeActor();
         CHECK(scene->FAddActrCore(testActor));
-        Value(scene->FStartPlaying());
-        scene->StopPlaying();
+        Access::PlaybackCycle(scene);
         Value(back ? scene->FChopBackCore() : scene->FChopCore());
         Access::ChopState(scene);
         if (scene->PactrFromArid(testActor->Arid()))

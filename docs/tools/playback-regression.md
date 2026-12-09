@@ -45426,3 +45426,28 @@ Studio matched both retail MIDI requests. All 36 comparison verdicts repeated,
 including the existing timing, pixel and mixed PCM differences.
 
 Evidence is in `tmp/c89-playback-scene-owner`.
+
+## C89 scene playback entry points (9 December 2026)
+
+Studio and the native scene-content fixture share the scene playback binding.
+The fixture starts and stops scenes through C89, including the playback cycles
+around actor insertion and scene chops. Both x64 and Classic x86 reproduced
+the 31,048-byte scene-content trace byte for byte.
+
+The 48 focused x64 checks, 19 standalone x86 checks, eight Classic x86 checks
+and four additional native x64 checks passed. Native world, scene, actor and
+Classic sound traces matched the preceding build. Studio and Marcus rebuilt,
+and Marcus relaunched.
+
+Live Studio reproduced the frame and MIDI traces for opening, mid-scene
+playback and rewind. In movie-only playback, Escape stopped on the held
+frame and restored the window during a user pause and authored click and
+timed waits.
+
+Suite `20261209T201011Z-99c6c445` completed twelve scrolling-text and
+background MIDI runs against recorded retail references. Each port reproduced
+its 78 seek images and 78 playback frame positions from the preceding build.
+Studio matched both retail MIDI requests. All 36 comparison verdicts repeated,
+including the existing timing, pixel and mixed PCM differences.
+
+Evidence is in `tmp/c89-scene-playback-entry-points`.
