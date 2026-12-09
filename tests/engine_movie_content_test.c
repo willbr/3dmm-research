@@ -942,8 +942,8 @@ static int text_history(void)
     CHECK(mm_movie_rollcall_find(&t.data.actors, 7, &row) == 0 && row.data.reference_count == 1);
     CHECK(mm_movie_rollcall_find(&t.data.actors, 10, &row) == 1 && row.data.reference_count == 1);
     CHECK(mm_movie_rollcall_name(&t.data.actors, 10, &name, &count) && count == 2 && !memcmp(name, " A", count));
-    undo_services.context = &t;
-    undo_services.release_template = release_template;
+    undo_services.actors.context = &t;
+    undo_services.actors.release_template = release_template;
     mm_actor_undo_dispose(&t.undo, &undo_services);
     CHECK(t.template_refs == 1 && !t.undo.text.template_object && !t.undo.text.events.track.events);
     prune = mm_movie_rollcall_tag(&row);

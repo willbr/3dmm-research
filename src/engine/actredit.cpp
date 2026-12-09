@@ -473,15 +473,14 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
     s.switch_scene=[](void *,void *p,MMI32 i) { return int(static_cast<PMovie>(p)->FSwitchScen(i)); };
     s.current_scene=[](void *,void *p)->void * { return static_cast<PMovie>(p)->Pscen(); };
     s.bind_runtime = [](void *, void *p, MMSceneRuntimeServices *out) { Scene::BindRuntime(p, out); };
+    s.bind_content = [](void *, void *p, MMSceneContentServices *out) {
+        *out = static_cast<PScene>(p)->_ContentServices();
+    };
     s.clear_undo=[](void *,void *p) { static_cast<PMovie>(p)->ClearUndo(); };
     s.flush=[](void *,void *p) { mm_frame_sound_queue_clear(static_cast<PMovie>(p)->SoundQueue()); };
     s.play=[](void *,void *p) { mm_frame_sound_queue_play(static_cast<PMovie>(p)->SoundQueue()); };
     s.find_actor=[](void *,void *p,MMI32 id)->void * { return static_cast<PScene>(p)->PactrFromArid(id); };
-    s.retain=[](void *,void *p) { static_cast<PActor>(p)->AddRef(); };
-    s.release=[](void *,void *p) { static_cast<PActor>(p)->Release(); };
-    s.actor_id=[](void *,void *p)->MMI32 { return static_cast<PActor>(p)->Arid(); };
-    s.remove_actor=[](void *,void *p,MMI32 id) { static_cast<PScene>(p)->RemActrCore(id); };
-    s.add_actor=[](void *,void *p,void *actor) { return int(static_cast<PScene>(p)->FAddActrCore(static_cast<PActor>(actor))); };
+    s.actors = Actor::_OwnerServices();
     s.find_name=[](void *,void *movie,MMI32 id,const void **text,MMU32 *count) {
         return int(static_cast<PMovie>(movie)->FGetName(id,text,count));
     };
@@ -491,7 +490,6 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
     s.view=[](void *,void *p)->void * { return static_cast<PMovie>(p)->PddgGet(0); };
     s.text_mode=[](void *,void *p) { return int(static_cast<PMovieView>(p)->FTextMode()); };
     s.select_actor=[](void *,void *p,void *actor) { static_cast<PScene>(p)->SelectActr(static_cast<PActor>(actor)); };
-    s.reset_actor=[](void *,void *p) { static_cast<PActor>(p)->Reset(); };
     s.bind_track_edit = [](void *, void *p, MMActorSubrouteEditServices *edit) {
         *edit = static_cast<PActor>(p)->_SubrouteEditServices();
     };
@@ -500,7 +498,6 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
         const auto edit = static_cast<PMovie>(movie)->_ContentServices();
         return mm_movie_exchange_text(actor, revision, name, frame, &edit);
     };
-    s.release_template = [](void *, void *owner) { mm_template_owner_release(static_cast<PTemplate>(owner)); };
     return s;
 }
 

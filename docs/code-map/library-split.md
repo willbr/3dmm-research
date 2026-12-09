@@ -6664,11 +6664,13 @@ range through the bound C89 scene runtime. Single-track history can also
 carry a closing frame. It captures the live end before exchanging tracks,
 extends the range after selection, restores the saved end, and publishes a
 view and scrollbar refresh before exchanging the history value.
-Membership undo retains the outgoing actor before removal or replacement,
-publishes changed IDs before insertion, retains name and ID mutations on
-insertion failure, and releases
-the incoming snapshot before clearing its pointer. Range extension precedes
-transferring/resetting the outgoing actor. Sound undo plays the queue; other undo
+Membership undo binds the current scene content and calls the C89 actor
+insertion and removal operations. It retains the outgoing actor through
+the actor owner services before removal or replacement, reads IDs from
+live actor records, preserves name and ID changes on insertion failure,
+and releases the incoming snapshot before clearing its pointer. After
+extending the scene range, it transfers and resets the outgoing actor
+through the C89 owner. Sound undo plays the queue; other undo
 flushes it. Redo preserves virtual undo dispatch and restores its temporary frame
 even on failure, without overwriting snapshot/ID changes made during the toggle.
 Creation clears failed registration before release; success releases its local

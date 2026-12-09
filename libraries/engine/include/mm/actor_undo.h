@@ -28,6 +28,7 @@ typedef struct MMActorUndoState
     int has_scene_last, select_in_actor_view;
 } MMActorUndoState;
 struct MMSceneRuntimeServices;
+struct MMSceneContentServices;
 typedef struct MMActorUndoServices
 {
     void *context;
@@ -35,24 +36,19 @@ typedef struct MMActorUndoServices
     int (*switch_scene)(void *,void *movie,MMI32 scene);
     void *(*current_scene)(void *,void *movie);
     void (*bind_runtime)(void *, void *scene, struct MMSceneRuntimeServices *);
+    void (*bind_content)(void *, void *scene, struct MMSceneContentServices *);
     void (*clear_undo)(void *,void *movie);
     void (*flush)(void *,void *movie);
     void (*play)(void *,void *movie);
     void *(*find_actor)(void *,void *scene,MMI32 id);
-    void (*retain)(void *,void *actor);
-    void (*release)(void *,void *actor);
-    MMI32 (*actor_id)(void *,void *actor);
-    void (*remove_actor)(void *,void *scene,MMI32 id);
-    int (*add_actor)(void *,void *scene,void *actor);
+    MMActorOwnerServices actors;
     int (*find_name)(void *,void *movie,MMI32 id,const void **text,MMU32 *count);
     int (*rename)(void *,void *movie,MMI32 id,const void *text,MMU32 count);
     void *(*view)(void *,void *movie);
     int (*text_mode)(void *,void *view);
     void (*select_actor)(void *,void *scene,void *actor);
-    void (*reset_actor)(void *,void *actor);
     void (*bind_track_edit)(void *, void *actor, MMActorSubrouteEditServices *);
     int (*exchange_text)(void *, void *movie, void *actor, MMActorTextRevision *, MMMovieTitle *, MMI32 frame);
-    void (*release_template)(void *, void *template_object);
 } MMActorUndoServices;
 /* Initialize a unique owning actor record over its stable borrowed base context.
  * Native counted names retain one/two-byte units, including embedded zeroes.

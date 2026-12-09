@@ -5523,8 +5523,15 @@ views and scrollbars before playing or flushing sound. Sooner/Later undo
 thaws the live actor in C89 after the sound indicator refresh and before
 selection.
 
-Next, bind the scene content and actor ownership services so membership
-undo can add, remove and reset actors through the C89 owners.
+Actor membership undo now adds and removes actors through the bound C89
+scene content services and resets the outgoing actor through the C89 actor
+owner. It takes the outgoing reference before editing the roster, reads
+IDs from the actor owner, and preserves the recorded name and ID changes
+when insertion fails. The same actor services retain and release the saved
+actors and text templates.
+
+Next, use the bound scene content and selection services for actor lookup
+and selection in single and group undo.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

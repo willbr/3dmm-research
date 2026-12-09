@@ -1,31 +1,41 @@
 #include "mm/actor_undo.h"
-#include "mm/scene_runtime.h"
+#include "mm/scene_content.h"
+#include "scene_member_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"undo check %d: %s\n",__LINE__,#c); exit(1); } } while (0)
-typedef struct Actor { int refs,id,reset; } Actor;
+typedef struct Fixture Fixture;
+typedef struct Actor
+{
+    Fixture *fixture;
+    MMActorOwner owner;
+    int refs, reset;
+} Actor;
 static const char before[] = {'b',0,'f'};
 static const char after[] = {'a',0,'t'};
-typedef struct Fixture
+struct Fixture
 {
     MMMovieUndoContext base;
     MMActorUndoState state;
     MMActorUndoServices services;
     MMSceneOwner scene;
     void *caption;
-    MMActorOwner track_actor;
-    void *scene_actor;
+    SceneMemberMemory member_memory;
+    MMActorEventTable empty_events;
     MMActorOwner create_snapshot;
     Actor old,incoming;
-    Actor *live;
-    char trace[128]; int count,fail,text,no_view,missing,rename_failure,dead;
+    char trace[128]; int count,fail,text,no_view,rename_failure,dead;
     MMMovieTitle rollcall;
     int assigned,selected,range_queries,cleared,flushes,plays,retained;
     int create_refs,registered,created,reset;
     int dirtied, indicators, fail_replay;
-} Fixture;
+};
 static void mark(Fixture *f,char c) { CHECK(!f->dead && f->count<126); f->trace[f->count++]=c; f->trace[f->count]=0; }
+static Actor *live_actor(const Fixture *f)
+{
+    return mm_scene_member_at(&f->scene, MM_SCENE_ACTORS, 0);
+}
 static int matches(const MMMovieTitle *name,const void *text,MMU32 count)
 { return name->count==count && (!count || !memcmp(mm_movie_title_text(name),text,count*name->unit)); }
 static int switch_scene(void *p,void *movie,MMI32 scene)
@@ -39,13 +49,13 @@ static void notice(void *p, int kind, int value)
     {
         CHECK(f->count >= 2 && f->trace[f->count - 2] == 'T' && f->indicators == f->dirtied);
         if (f->state.sooner_later)
-            CHECK(f->track_actor.runtime.time_frozen);
+            CHECK(f->old.owner.runtime.time_frozen);
         mark(f, 'M');
         ++f->dirtied;
     }
     if (kind == MM_SCENE_SOUND_INDICATOR && f->dirtied > f->indicators)
     {
-        CHECK(f->trace[f->count - 1] == 'M' && value == !!f->track_actor.runtime.state.nextEvent);
+        CHECK(f->trace[f->count - 1] == 'M' && value == !!f->old.owner.runtime.state.nextEvent);
         mark(f, 'K');
         ++f->indicators;
     }
@@ -58,20 +68,21 @@ static void notice(void *p, int kind, int value)
 }
 static const MMActorOwner *scene_actor_owner(void *p, void *actor)
 {
-    CHECK(actor == &((Fixture *)p)->track_actor);
-    return actor;
+    Actor *a = actor;
+    CHECK(a->fixture == p);
+    return &a->owner;
 }
 static void bind_range_actor(void *p, MMActorPlaybackServices *out)
 {
-    MMActorOwner *actor = p;
-    Fixture *f = actor->runtime.scene;
+    Actor *actor = p;
+    Fixture *f = actor->fixture;
     MMActorPlaybackServices playback = {0};
-    CHECK(actor == &f->track_actor && !f->state.actor);
+    CHECK(actor == live_actor(f) && !f->state.actor);
     if (f->state.track.track.events)
         CHECK(f->dirtied == f->indicators && f->indicators == f->range_queries + 1);
     mark(f, 'I');
     ++f->range_queries;
-    playback.owner = actor;
+    playback.owner = &actor->owner;
     playback.timeline.motion = mm_actor_track_motion_services();
     *out = playback;
 }
@@ -124,37 +135,115 @@ static void flush(void *p,void *movie)
 }
 static void play(void *p,void *movie) { Fixture *f=(Fixture *)p; CHECK(movie==f); mark(f,'P'); ++f->plays; }
 static void *find(void *p,void *scene,MMI32 id)
-{ Fixture *f=(Fixture *)p; CHECK(scene==f && id==f->state.actor_id); mark(f,'L'); return f->missing?NULL:f->live; }
+{
+    Fixture *f = p;
+    Actor *actor = live_actor(f);
+    CHECK(scene == f && id == f->state.actor_id);
+    mark(f, 'L');
+    return actor && id == actor->owner.runtime.actor ? actor : NULL;
+}
 static void retain(void *p,void *actor)
-{ Fixture *f=(Fixture *)p; mark(f,'R'); CHECK(actor && (actor==f->state.actor || actor==f->live)); ++((Actor *)actor)->refs; }
+{ Fixture *f=(Fixture *)p; mark(f,'R'); CHECK(actor && (actor==f->state.actor || actor==live_actor(f))); ++((Actor *)actor)->refs; }
 static void release(void *p,void *actor)
-{ Fixture *f=(Fixture *)p; Actor *a=(Actor *)actor; mark(f,'D'); CHECK(a && a->refs>0); if (a==&f->incoming) CHECK(f->state.actor==a); --a->refs; }
-static MMI32 id(void *p,void *actor) { (void)p; CHECK(actor); return ((Actor *)actor)->id; }
-static void add_scene_actor(Fixture *f)
 {
-    MMSceneMemberList *members = &f->scene.members[MM_SCENE_ACTORS];
-    f->track_actor.runtime.scene = f;
-    f->scene_actor = &f->track_actor;
-    members->count = 1;
-    members->storage.buffers[0].data = (unsigned char *)&f->scene_actor;
-    f->scene.runtime.disabled |= MM_SCENE_EFFECT_ACTORS;
+    Fixture *f = p;
+    Actor *a = actor;
+    mark(f, 'D');
+    CHECK(a->fixture == f && a->refs > 0);
+    CHECK(f->state.actor == a || (f->fail == 3 && a == &f->old));
+    --a->refs;
 }
-static void remove_actor(void *p,void *scene,MMI32 actor)
+static MMActorOwner *owner(void *p, void *actor)
 {
-    Fixture *f=(Fixture *)p; CHECK(scene==f && actor==f->state.actor_id); mark(f,'X');
-    if (f->live) { --f->live->refs; f->live=NULL; }
-    f->scene.members[MM_SCENE_ACTORS].count = 0;
+    Actor *a = actor;
+    CHECK(a->fixture == p);
+    return &a->owner;
 }
-static int add(void *p,void *scene,void *actor)
+static MMI32 actor_id(void *p, void *actor)
 {
-    Fixture *f=(Fixture *)p; CHECK(scene==f && actor==f->state.actor); mark(f,'A');
-    CHECK(f->state.actor_id==((Actor *)actor)->id);
-    if (f->fail==3) return 0;
-    ++((Actor *)actor)->refs; if (f->live) --f->live->refs; f->live=(Actor *)actor;
-    f->track_actor.runtime.first = 1;
-    f->track_actor.runtime.last = 33;
-    add_scene_actor(f);
+    return owner(p, actor)->runtime.actor;
+}
+static void retain_scene_actor(void *p, void *actor)
+{
+    Fixture *f = p;
+    Actor *a = actor;
+    CHECK(a == f->state.actor && a->refs > 0);
+    ++a->refs;
+}
+static void release_scene_actor(void *p, void *actor)
+{
+    Actor *a = actor;
+    CHECK(a->fixture == p && a->refs > 0);
+    --a->refs;
+}
+static void bind_scene_actor(void *p, void *actor)
+{
+    Fixture *f = p;
+    MMActorRuntime *runtime = &owner(p, actor)->runtime;
+    CHECK(actor == f->state.actor && runtime->actor == f->state.actor_id);
+    mark(f, 'A');
+    runtime->scene = f;
+    runtime->body = &f->scene;
+}
+static int costume_for_seek(void *p) { (void)p; return 1; }
+static void bind_membership_playback(void *p, MMActorPlaybackServices *out)
+{
+    Actor *a = p;
+    MMActorPlaybackServices playback = {0};
+    playback.owner = &a->owner;
+    playback.timeline.motion = mm_actor_track_motion_services();
+    playback.effects.reset_costume = costume_for_seek;
+    *out = playback;
+}
+static int ready(void *p, void *actor)
+{
+    Fixture *f = p;
+    CHECK(actor == f->state.actor);
+    return f->fail != 3;
+}
+static int add_roll(void *p, void *actor, int template_name)
+{
+    Fixture *f = p;
+    CHECK(actor == f->state.actor && template_name);
     return 1;
+}
+static void remove_roll(void *p, void *actor, int delete_if_only)
+{
+    Fixture *f = p;
+    CHECK(!delete_if_only && actor != live_actor(f));
+    if (actor != f->state.actor)
+        mark(f, 'X');
+}
+static int no_scene_view(void *p) { (void)p; return -1; }
+static void ignore_effect(void *p) { (void)p; }
+static void hide_actor(void *p, void *actor)
+{
+    CHECK(actor != live_actor(p));
+    owner(p, actor)->runtime.state.onStage = 0;
+}
+static void bind_content(void *p, void *scene, MMSceneContentServices *out)
+{
+    Fixture *f = p;
+    MMSceneContentServices content = {0};
+    CHECK(scene == f);
+    content.context = f;
+    content.events.context = f;
+    content.events.owner = &f->scene;
+    content.events.owners.context = f;
+    content.events.owners.release = release_scene_actor;
+    content.events.bind_actor = bind_scene_actor;
+    content.events.bind_actor_playback = bind_membership_playback;
+    content.selection.owner = &f->scene;
+    content.selection.view_mode = no_scene_view;
+    content.selection.invalidate = content.selection.action_menu = ignore_effect;
+    content.retain = retain_scene_actor;
+    content.actor_id = actor_id;
+    content.actor_ready = ready;
+    content.hide_actor = hide_actor;
+    content.add_roll = add_roll;
+    content.remove_roll = remove_roll;
+    content.end_placement = content.dirty = content.indicator = content.invalidate = ignore_effect;
+    *out = content;
 }
 static int find_name(void *p,void *movie,MMI32 actor,const void **text,MMU32 *count)
 {
@@ -165,7 +254,7 @@ static int find_name(void *p,void *movie,MMI32 actor,const void **text,MMU32 *co
 }
 static int rename_actor(void *p,void *movie,MMI32 actor,const void *text,MMU32 count)
 {
-    Fixture *f=(Fixture *)p; CHECK(movie==f && actor==f->incoming.id); mark(f,'W');
+    Fixture *f=(Fixture *)p; CHECK(movie==f && actor==actor_id(p, f->state.actor ? f->state.actor : &f->old)); mark(f,'W');
     CHECK(matches(&f->state.name,text,count));
     if (!f->rename_failure)
     {
@@ -179,14 +268,39 @@ static int text(void *p,void *v) { CHECK(p==v); return ((Fixture *)p)->text; }
 static void select_actor(void *p,void *scene,void *actor)
 {
     Fixture *f = p;
-    CHECK(scene == f && actor == f->live);
+    CHECK(scene == f && actor == live_actor(f));
     if (f->state.sooner_later && f->state.track.track.events)
-        CHECK(!f->track_actor.runtime.time_frozen);
+        CHECK(!f->old.owner.runtime.time_frozen);
     mark(f, 'Q');
     ++f->selected;
 }
-static void reset_actor(void *p,void *actor)
-{ Fixture *f=(Fixture *)p; CHECK(actor==f->state.actor); mark(f,'Z'); ++((Actor *)actor)->reset; }
+static void release_body(void *p, void *body)
+{
+    Fixture *f = p;
+    CHECK(body == &f->scene);
+}
+static void reset_membership_lifetime(void *p)
+{
+    Actor *a = p;
+    Fixture *f = a->fixture;
+    CHECK(a == f->state.actor && a != live_actor(f) && !a->owner.runtime.scene && !a->owner.runtime.body);
+    mark(f, 'Z');
+    ++a->reset;
+}
+static void recording(void *p, int enabled)
+{
+    ((Actor *)p)->owner.runtime.recording.recording = enabled;
+}
+static void bind_reset_route(void *p, void *actor, MMActorRouteEditServices *out)
+{
+    MMActorRouteEditServices route = {0};
+    CHECK(owner(p, actor)->runtime.state.frame == 2147483647L);
+    route.edits.context = actor;
+    route.life_dirty = reset_membership_lifetime;
+    route.default_costume = ignore_effect;
+    route.recording = recording;
+    *out = route;
+}
 static int invoke(void *p)
 {
     Fixture *f=(Fixture *)p;
@@ -207,7 +321,7 @@ static int apply_track_event(void *p, MMI32 index)
 {
     Fixture *f = p;
     MMActorEvent event;
-    CHECK(mm_actor_events_get_fixed(f->track_actor.track.events, index, &event));
+    CHECK(mm_actor_events_get_fixed(f->old.owner.track.events, index, &event));
     CHECK(event.aet == MM_ACTOR_SOUND);
     return 1;
 }
@@ -216,9 +330,9 @@ static void bind_track_edit(void *p, void *actor, MMActorSubrouteEditServices *o
 {
     Fixture *f = p;
     MMActorSubrouteEditServices edit = {0};
-    CHECK(actor == f->live);
+    CHECK(actor == live_actor(f));
     mark(f, 'T');
-    edit.live = &f->track_actor;
+    edit.live = &f->old.owner;
     edit.timeline.motion = mm_actor_track_motion_services();
     edit.playback.context = f;
     edit.playback.reset_costume = reset_track_costume;
@@ -230,35 +344,58 @@ static void bind_track_edit(void *p, void *actor, MMActorSubrouteEditServices *o
 static void init(Fixture *f)
 {
     MMActorUndoServices *s;
+    MMSceneTrack *starts;
+    const MMSceneTrackEvent start = {0, MM_SCENE_ADD_ACTOR};
+    void *actor = &f->old;
     memset(f,0,sizeof(*f)); s=&f->services; s->context=f;
     s->invoke_undo=invoke; s->switch_scene=switch_scene; s->current_scene=current;
     s->bind_runtime=bind_runtime; s->clear_undo=clear; s->flush=flush; s->play=play; s->find_actor=find;
-    s->retain=retain; s->release=release;
-    s->actor_id=id; s->remove_actor=remove_actor; s->add_actor=add;
+    s->bind_content = bind_content;
+    s->actors.context = f;
+    s->actors.owner = owner;
+    s->actors.retain = retain;
+    s->actors.release = release;
+    s->actors.release_body = release_body;
+    s->actors.route_services = bind_reset_route;
     s->find_name=find_name; s->rename=rename_actor; s->view=view; s->text_mode=text; s->select_actor=select_actor;
-    s->reset_actor=reset_actor;
     s->bind_track_edit = bind_track_edit;
     mm_movie_undo_context_init(&f->base); CHECK(mm_actor_undo_init(&f->state,&f->base,1));
     CHECK(mm_movie_title_init(&f->rollcall,1) && mm_movie_title_set(&f->rollcall,after,sizeof(after)));
-    f->old.refs=f->incoming.refs=1; f->old.id=f->incoming.id=7; f->live=&f->old;
+    f->old.fixture = f->incoming.fixture = f;
+    f->old.refs = f->incoming.refs = 1;
+    mm_actor_owner_init(&f->old.owner);
+    mm_actor_owner_init(&f->incoming.owner);
+    f->old.owner.runtime.actor = f->incoming.owner.runtime.actor = 7;
+    f->old.owner.runtime.first = f->incoming.owner.runtime.first = 1;
+    f->old.owner.runtime.last = 25;
+    f->incoming.owner.runtime.last = 33;
+    f->old.owner.track.events = f->incoming.owner.track.events = &f->empty_events;
+    f->old.owner.runtime.scene = f;
+    f->old.owner.runtime.body = &f->scene;
     f->base.movie=f; f->state.actor=&f->incoming; f->state.actor_id=7; f->base.scene=3;
     f->base.frame=11; f->state.last_frame=22;
+    init_scene_members(&f->scene, &f->member_memory);
+    starts = &f->scene.tracks[MM_SCENE_STARTS];
+    starts->storage.min_grow[0] = starts->storage.min_grow[1] = 0;
+    CHECK(mm_scene_track_insert(starts, 0, sizeof(actor), &actor, &start));
+    CHECK(mm_scene_member_append(&f->scene, MM_SCENE_ACTORS, actor));
+    f->scene.runtime.disabled |= MM_SCENE_EFFECT_ACTORS;
+    f->scene.data.currentFrame = 0;
     f->scene.data.lastFrame = 30;
 }
 static void init_tracks(Fixture *f)
 {
     f->state.actor = NULL;
-    f->track_actor.runtime.first = f->track_actor.runtime.state.frame = f->base.frame;
+    f->old.owner.runtime.first = f->old.owner.runtime.state.frame = f->base.frame;
     f->state.track.first = f->base.frame;
-    f->track_actor.track.events = mm_actor_events_create(NULL, 0, 0);
+    f->old.owner.track.events = mm_actor_events_create(NULL, 0, 0);
     f->state.track.track.events = mm_actor_events_create(NULL, 0, 0);
-    CHECK(f->track_actor.track.events && f->state.track.track.events);
-    add_scene_actor(f);
+    CHECK(f->old.owner.track.events && f->state.track.track.events);
 }
 
 static void dispose_tracks(Fixture *f)
 {
-    mm_actor_track_dispose(&f->track_actor.track, NULL);
+    mm_actor_track_dispose(&f->old.owner.track, NULL);
     mm_actor_undo_dispose(&f->state, &f->services);
 }
 
@@ -267,8 +404,8 @@ static void add_marker_cue(Fixture *f)
     MMActorEvent event = {0};
     const MMActorSound cue = {0};
     const MMActorRoutePoint point = {0};
-    f->track_actor.track.route = mm_actor_path_create(NULL, 1, 0);
-    CHECK(f->track_actor.track.route && mm_actor_path_insert(f->track_actor.track.route, 0, &point));
+    f->old.owner.track.route = mm_actor_path_create(NULL, 1, 0);
+    CHECK(f->old.owner.track.route && mm_actor_path_insert(f->old.owner.track.route, 0, &point));
     event.aet = MM_ACTOR_SOUND;
     event.nfrm = f->base.frame;
     CHECK(mm_actor_events_insert(f->state.track.track.events, 0, sizeof(cue), &cue, &event));
@@ -328,14 +465,26 @@ int main(void)
 {
     Fixture f; MMActorUndoCreateServices c; MMActorOwnerServices actors; int mode,fail,result;
     MMActorEventTable *live_events, *saved_events;
+    void *start_actor;
     unsigned unit,i;
     unsigned short text_units[255];
     unsigned char text_bytes[255];
     init(&f);
+    f.old.owner.runtime.recording.recording = 1;
     CHECK(mm_actor_undo_toggle(&f.state,&f.services));
-    CHECK(!strcmp(f.trace,"SGFLRAVQDGIZF") && f.state.actor==&f.old && f.live==&f.incoming);
+    CHECK(!strcmp(f.trace,"SGFLRAVQDGIZF") && f.state.actor==&f.old && live_actor(&f)==&f.incoming);
+    CHECK(mm_scene_track_get_object(&f.scene.tracks[MM_SCENE_STARTS], 0, &start_actor) && start_actor == &f.incoming);
     CHECK(f.scene.data.lastFrame == 33 && f.range_queries == 1);
     CHECK(f.old.refs==1 && f.incoming.refs==1 && f.old.reset==1);
+    CHECK(!f.old.owner.runtime.scene && !f.old.owner.runtime.body && !f.old.owner.runtime.recording.recording);
+    init(&f);
+    f.fail = 3;
+    CHECK(!mm_actor_undo_toggle(&f.state, &f.services));
+    CHECK(f.state.actor == &f.incoming && live_actor(&f) == &f.old && f.old.refs == 1 && f.incoming.refs == 1);
+    CHECK(mm_scene_track_get_object(&f.scene.tracks[MM_SCENE_STARTS], 0, &start_actor) && start_actor == &f.old);
+    CHECK(f.old.owner.runtime.scene == &f && !f.old.reset && !f.range_queries);
+    f.fail = 0;
+    CHECK(mm_actor_undo_toggle(&f.state, &f.services) && f.state.actor == &f.old && live_actor(&f) == &f.incoming);
     init(&f);
     init_tracks(&f);
     add_marker_cue(&f);
@@ -343,33 +492,33 @@ int main(void)
     f.state.scene_last = 13;
     f.scene.data.lastFrame = 27;
     CHECK(mm_actor_undo_toggle(&f.state, &f.services));
-    CHECK(!strcmp(f.trace, "SGFLGTGMKQGIBF") && f.live == &f.old &&
+    CHECK(!strcmp(f.trace, "SGFLGTGMKQGIBF") && live_actor(&f) == &f.old &&
           f.scene.data.lastFrame == 13 && f.state.scene_last == 27);
-    CHECK(f.dirtied == 1 && f.indicators == 1 && f.track_actor.runtime.state.nextEvent == 1);
-    live_events = f.track_actor.track.events;
+    CHECK(f.dirtied == 1 && f.indicators == 1 && f.old.owner.runtime.state.nextEvent == 1);
+    live_events = f.old.owner.track.events;
     saved_events = f.state.track.track.events;
     f.fail = 5;
     CHECK(!mm_actor_undo_redo(&f.state, &f.services) && f.scene.data.lastFrame == 13 && f.state.scene_last == 27);
     CHECK(f.dirtied == 1 && f.indicators == 1 && f.range_queries == 1);
-    CHECK(f.track_actor.track.events == live_events && f.state.track.track.events == saved_events);
-    CHECK(f.track_actor.runtime.state.frame == 11 && f.track_actor.runtime.state.nextEvent == 1);
+    CHECK(f.old.owner.track.events == live_events && f.state.track.track.events == saved_events);
+    CHECK(f.old.owner.runtime.state.frame == 11 && f.old.owner.runtime.state.nextEvent == 1);
     f.fail = 0;
     CHECK(mm_actor_undo_redo(&f.state, &f.services) && f.scene.data.lastFrame == 27 && f.state.scene_last == 13);
-    CHECK(f.dirtied == 2 && f.indicators == 2 && !f.track_actor.runtime.state.nextEvent);
+    CHECK(f.dirtied == 2 && f.indicators == 2 && !f.old.owner.runtime.state.nextEvent);
     dispose_tracks(&f);
     init(&f);
     init_tracks(&f);
     f.state.sooner_later = f.state.select_in_actor_view = 1;
-    f.track_actor.runtime.time_frozen = 1;
+    f.old.owner.runtime.time_frozen = 1;
     CHECK(mm_actor_undo_toggle(&f.state, &f.services));
-    CHECK(f.scene.data.currentFrame == 11 && !f.track_actor.runtime.time_frozen && !strcmp(f.trace, "SGFLTGMKVQGIF"));
-    f.track_actor.runtime.time_frozen = 1;
+    CHECK(f.scene.data.currentFrame == 11 && !f.old.owner.runtime.time_frozen && !strcmp(f.trace, "SGFLTGMKVQGIF"));
+    f.old.owner.runtime.time_frozen = 1;
     f.fail = 5;
     CHECK(!mm_actor_undo_redo(&f.state, &f.services));
-    CHECK(f.scene.data.currentFrame == 22 && f.base.frame == 11 && f.track_actor.runtime.time_frozen);
+    CHECK(f.scene.data.currentFrame == 22 && f.base.frame == 11 && f.old.owner.runtime.time_frozen);
     f.fail = 0;
     CHECK(mm_actor_undo_redo(&f.state, &f.services));
-    CHECK(f.scene.data.currentFrame == 22 && f.base.frame == 11 && !f.track_actor.runtime.time_frozen && f.live == &f.old);
+    CHECK(f.scene.data.currentFrame == 22 && f.base.frame == 11 && !f.old.owner.runtime.time_frozen && live_actor(&f) == &f.old);
     dispose_tracks(&f);
     for (mode = 0; mode < 4; ++mode)
     {
@@ -382,7 +531,7 @@ int main(void)
         CHECK(mm_actor_undo_toggle(&f.state, &f.services) == (mode != 3));
         CHECK(f.selected == (mode == 0) && f.plays == (mode != 3) && f.flushes == 1 + (mode == 3));
         CHECK(f.dirtied == (mode != 3) && f.indicators == (mode != 3));
-        CHECK(f.live == &f.old);
+        CHECK(live_actor(&f) == &f.old);
         CHECK(mm_actor_undo_redo(&f.state, &f.services) == (mode != 3));
         CHECK(f.plays == (mode == 3 ? 0 : 2));
         dispose_tracks(&f);
@@ -408,10 +557,10 @@ int main(void)
         init(&f); f.state.sound=(mode&2)!=0;
         if (mode&1) CHECK(mm_actor_undo_set_name(&f.state,before,sizeof(before)));
         f.text=(mode&4)!=0; f.no_view=(mode&8)!=0; f.rename_failure=(mode&16)!=0;
-        if (mode&32) f.incoming.id=9;
+        if (mode&32) f.incoming.owner.runtime.actor=9;
         CHECK(mm_actor_undo_toggle(&f.state,&f.services));
-        CHECK(f.state.actor==&f.old && f.old.reset==1 && f.live==&f.incoming);
-        CHECK(f.state.actor_id==f.incoming.id && f.old.refs==1 && f.incoming.refs==1);
+        CHECK(f.state.actor==&f.old && f.old.reset==1 && live_actor(&f)==&f.incoming);
+        CHECK(f.state.actor_id==f.incoming.owner.runtime.actor && f.old.refs==1 && f.incoming.refs==1);
         CHECK(f.selected==(!f.text && !f.no_view) && f.plays==f.state.sound && f.flushes==2-f.state.sound);
         CHECK(matches(&f.state.name,after,(mode&1)?sizeof(after):0));
         CHECK(f.assigned==((mode&1) && !f.rename_failure));
@@ -419,18 +568,27 @@ int main(void)
     }
     for (fail=1;fail<=4;++fail)
     {
-        init(&f); f.fail=fail; f.incoming.id=9;
+        init(&f); f.fail=fail; f.incoming.owner.runtime.actor=9;
         CHECK(mm_actor_undo_set_name(&f.state,before,sizeof(before)));
         result=mm_actor_undo_toggle(&f.state,&f.services); CHECK(result==(fail==4));
         if (fail==1) CHECK(!strcmp(f.trace,"S") && !f.cleared);
         if (fail==2) CHECK(!strcmp(f.trace,"SGC") && f.dead && f.cleared==1);
-        if (fail==3) CHECK(f.state.actor==&f.incoming && f.state.actor_id==9 && f.old.refs==0 && !f.live && matches(&f.state.name,after,sizeof(after)) && !f.range_queries);
+        if (fail==3)
+        {
+            CHECK(f.state.actor == &f.incoming && f.state.actor_id == 9 && f.incoming.refs == 1 && !f.old.refs);
+            CHECK(!live_actor(&f) && !f.scene.tracks[MM_SCENE_STARTS].rows.count && !f.range_queries && !f.old.reset);
+            CHECK(matches(&f.state.name,after,sizeof(after)) && matches(&f.rollcall,before,sizeof(before)));
+        }
         if (fail==4) CHECK(matches(&f.state.name,before,sizeof(before)) && !f.assigned && !f.cleared);
     }
     init(&f); f.state.actor=NULL; CHECK(mm_actor_undo_toggle(&f.state,&f.services));
-    CHECK(!strcmp(f.trace,"SGFLRXGZF") && !f.live && f.state.actor==&f.old && f.old.refs==1);
-    init(&f); f.missing=1; f.live=NULL; f.old.refs=0;
-    CHECK(mm_actor_undo_toggle(&f.state,&f.services) && !f.state.actor && f.live==&f.incoming && !f.old.reset);
+    CHECK(!strcmp(f.trace,"SGFLRXGZF") && !live_actor(&f) && f.state.actor==&f.old && f.old.refs==1);
+    CHECK(!f.scene.tracks[MM_SCENE_STARTS].rows.count);
+    init(&f);
+    CHECK(mm_group_delete(&f.scene.tracks[MM_SCENE_STARTS].rows, 0) == MM_STORAGE_OK);
+    mm_scene_member_remove(&f.scene, MM_SCENE_ACTORS, 0);
+    f.old.refs = 0;
+    CHECK(mm_actor_undo_toggle(&f.state,&f.services) && !f.state.actor && live_actor(&f)==&f.incoming && !f.old.reset);
     for (fail=0;fail<4;++fail)
     {
         init(&f); f.state.sooner_later=1; f.fail=fail; f.retained=1;
@@ -475,7 +633,7 @@ int main(void)
     }
     init(&f);
     CHECK(mm_actor_undo_init(&f.state,&f.base,2) && mm_movie_title_init(&f.rollcall,2));
-    f.state.actor=&f.incoming; f.state.actor_id=f.incoming.id;
+    f.state.actor=&f.incoming; f.state.actor_id=f.incoming.owner.runtime.actor;
     CHECK(mm_actor_undo_set_name(&f.state,text_units,255) && mm_movie_title_set(&f.rollcall,text_units+2,5));
     CHECK(mm_actor_undo_toggle(&f.state,&f.services));
     CHECK(matches(&f.state.name,text_units+2,5) && matches(&f.rollcall,text_units,255));

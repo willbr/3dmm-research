@@ -46128,3 +46128,31 @@ mixed-audio and Studio timing differences persisted. Marcus timing remained
 inconclusive with the available capture markers.
 
 Evidence is in `tmp/c89-actor-undo-range`.
+
+## C89 actor membership undo owners (9 December 2026)
+
+Actor membership undo now calls C89 scene insertion and removal and actor
+owner reset directly. The C fixture uses real startup events, roster entries,
+and actor owners. It checks that a failed same-ID replacement leaves the live
+actor and startup event in place for a retry. It also checks the recorded
+name and ID when an insertion fails after removing the old actor.
+
+All 64 selected SDL x64 checks and 39 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. The SDL x64 and Classic x86 native
+save/load fixtures matched all 15 traces each, including the 32-case actor
+undo trace. The Classic fixture hit a file-open assertion on its first run
+and passed on retry. Studio and Marcus rebuilt, and Marcus relaunched.
+
+Live Studio reproduced the add, remove, undo, redo, and reopen workflows,
+including actors shared between scenes and a restored actor with a recorded
+route. All four saved movies and the captured pose and appearance samples
+matched their references byte for byte.
+
+Suite `20261209T234644Z-6120234f` completed all 24 seek and playback runs.
+Both ports matched all 28 retail seek images, and all three players presented
+the 28 authored positions in order during playback. Studio timing differed
+from retail on the two restored-actor movies. Marcus timing and continuous
+playback images were inconclusive. The two restored-actor movies also had
+unverified silence in both ports.
+
+Evidence is in `tmp/c89-actor-membership-undo-owner`.
