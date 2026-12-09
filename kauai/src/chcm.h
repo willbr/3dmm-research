@@ -46,14 +46,13 @@ class Compiler : public Compiler_PAR
     PFileByteStream _editorSource = pvNil;
     String _stnSource;
     MMChunkyCompileWorkspace *_compile = nullptr;
-    bool _ownedArchive = false;
     PMSNK _pmsnkError; // error message sink
     LegacyLong _cactError;   // how many errors we've encountered
 
   protected:
-    void *_CompileSource(const MMReadStream *, MMFilenameValue *source, String &, MMFilenameValue &destination, PMSNK,
-                         bool ownedArchive);
-    void *_CompileFile(MMFilenameValue &source, MMFilenameValue &destination, PMSNK, bool ownedArchive);
+    bool _CompileSource(const MMReadStream *, MMFilenameValue *source, String &, MMFilenameValue &destination, PMSNK,
+                        PChunkyFile *editorArchive);
+    bool _CompileFile(MMFilenameValue &source, MMFilenameValue &destination, PMSNK, PChunkyFile *editorArchive);
     void _Error(LegacyLong ert, PZString pszMessage = pvNil);
 
   public:

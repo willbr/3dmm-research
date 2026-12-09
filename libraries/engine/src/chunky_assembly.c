@@ -727,7 +727,7 @@ static int compile_open_file(void *context, MMBlockFile *extent)
 }
 
 static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStream *stream, void *path,
-                            const MMChunkyCompileHost *host)
+                            const MMChunkyCompileHost *host, const MMChunkyArchiveOutput *output)
 {
     MMLexer lexer;
     MMChunkyInput *input = &workspace->input;
@@ -743,10 +743,17 @@ static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStr
         return NULL;
     }
 
-    destination = host->create_destination(assembly.context, path);
+    if (output)
+    {
+        destination.owner = mm_chunk_archive_create_named(output->profile, path, 0, assembly.context, output->issue);
+        destination.reader = destination.owner ? mm_chunk_archive_reader(destination.owner) : NULL;
+    }
+    else
+        destination = host->create_destination(assembly.context, path);
     if (destination.owner)
     {
-        workspace->root = destination.owner;
+        workspace->root = output ? NULL : destination.owner;
+        workspace->reader = destination.reader;
         input->format = host->format;
         input->codes = host->codes;
         input->context = assembly.context;
@@ -770,9 +777,16 @@ static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStr
         mm_chunky_assemble(&source, &assembly, destination.reader);
         if (assembly.error_count(assembly.context))
         {
-            host->release_destination(assembly.context, destination.owner);
+            if (output)
+                mm_chunk_archive_close(destination.owner);
+            else
+                host->release_destination(assembly.context, destination.owner);
             workspace->root = destination.owner = NULL;
-            host->delete_destination(assembly.context, path);
+            workspace->reader = NULL;
+            if (output)
+                mm_filename_delete(path, output->paths);
+            else
+                host->delete_destination(assembly.context, path);
         }
     }
     else
@@ -780,6 +794,7 @@ static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStr
 
     mm_chunky_input_dispose(input);
     workspace->root = NULL;
+    workspace->reader = NULL;
     return destination.owner;
 }
 
@@ -787,11 +802,12 @@ void *mm_chunky_compile(MMChunkyCompileWorkspace *workspace, const MMReadStream 
                         const MMChunkyCompileHost *host)
 {
     memset(workspace, 0, sizeof(*workspace));
-    return compile_stream(workspace, stream, path, host);
+    return compile_stream(workspace, stream, path, host, NULL);
 }
 
-void *mm_chunky_compile_file(MMChunkyCompileWorkspace *workspace, void *source_path, void *destination_path,
-                            const MMFileTextConverter *converter, const MMChunkyCompileHost *host)
+static void *compile_file(MMChunkyCompileWorkspace *workspace, void *source_path, void *destination_path,
+                          const MMFileTextConverter *converter, const MMChunkyCompileHost *host,
+                          const MMChunkyArchiveOutput *output)
 {
     const MMPieceBlockFiles *provider = host->assembly.payload_files;
     MMChunkyFileInput input = {0};
@@ -811,10 +827,30 @@ void *mm_chunky_compile_file(MMChunkyCompileWorkspace *workspace, void *source_p
     if (translated == MM_DATA_WRONG_SIZE)
         host->setup_error(host->assembly.context, MM_CHUNKY_COMPILE_SOURCE_TRANSLATION_SIZE);
     if (translated == MM_DATA_OK && mm_chunky_file_stream(&input, &stream) == MM_DATA_OK)
-        archive = compile_stream(workspace, &stream, destination_path, host);
+        archive = compile_stream(workspace, &stream, destination_path, host, output);
     mm_chunky_file_dispose(&input);
     workspace->source_file = NULL;
     return archive;
+}
+
+void *mm_chunky_compile_file(MMChunkyCompileWorkspace *workspace, void *source_path, void *destination_path,
+                            const MMFileTextConverter *converter, const MMChunkyCompileHost *host)
+{
+    return compile_file(workspace, source_path, destination_path, converter, host, NULL);
+}
+
+int mm_chunky_compile_archive_file(MMChunkyCompileWorkspace *workspace, MMFilenameValue *source_path,
+                                  MMFilenameValue *destination_path, const MMFileTextConverter *converter,
+                                  const MMChunkyCompileHost *host, const MMChunkyArchiveOutput *output)
+{
+    MMChunkArchive *archive;
+    if (!source_path || !destination_path || !output || !output->profile || !output->paths || !output->paths->remove)
+    {
+        memset(workspace, 0, sizeof(*workspace));
+        return 0;
+    }
+    archive = compile_file(workspace, source_path, destination_path, converter, host, output);
+    return archive && mm_chunk_archive_close(archive) == MM_CHUNK_OK;
 }
 
 int mm_chunky_write_roots(const MMChunkyForestHost *host, MMU32 offset, MMU32 *bytes)

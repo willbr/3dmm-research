@@ -43252,3 +43252,30 @@ Playback suite `20261209T075919Z-ba5222b7` reused all 48 retail, SDL Studio
 and Marcus captures. The seek images, playback traces and 144 retail
 comparison verdicts matched suite `20261209T071507Z-57604ad4`. Evidence is
 in `tmp/c89-chunky-native-names`.
+
+## C89 standalone compiler archive ownership (9 December 2026)
+
+The standalone compiler creates and closes the root archive through the C89
+driver. Failed assembly releases the output before deleting it. The editor's
+generic compiler entry points return the live archive from the host factory.
+
+The C-only compiler test checks that a saved archive closes, a failed
+compile closes before deleting its output, and a failed create leaves the
+destination alone. The CLI test also checks destination creation failure
+against an existing directory. Both tests passed on SDL x64, SDL x86 and
+classic x86. The legacy file and editor stream entries matched the saved
+standalone archive on SDL x64 and classic x86, including cleanup after a
+`#line` diagnostic.
+
+Each tool matched 35 command lines, 88 compiler fixtures, and five same-name
+compile cases on all three builds. Movie Chomp matched 60 summaries in both
+output modes. Chomp matched ten graph cases, eight metafile cases, eight
+Studio resource archives, and the 40,411,649-byte resource listing. All 41
+SDL x64 checks and six standalone x86 engine checks passed. The changed
+driver passed strict C89 compilation on Windows x86, Windows x64, and Linux
+x64.
+
+Playback suite `20261209T081316Z-db470e64` reused all 48 retail, SDL Studio
+and Marcus captures. The seek images, playback traces and 144 retail
+comparison verdicts matched suite `20261209T071507Z-57604ad4`. Evidence is
+in `tmp/c89-chunky-root-owner`.

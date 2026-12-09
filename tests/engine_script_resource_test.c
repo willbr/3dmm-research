@@ -7,6 +7,7 @@
 #include "mm/chunky_listing.h"
 #include "mm/collections.h"
 #include "mm/file_owner.h"
+#include "mm/filename_owned.h"
 #include "mm/masked_bitmap.h"
 #include "mm/script_runtime.h"
 #include "mm/script_opcodes.h"
@@ -3367,7 +3368,7 @@ static void *compile_transaction(ChunkyAssemblyTrace *trace, const char *text, u
     void *result;
     CHECK(mm_memory_stream_init(&stream, text, strlen(text)));
     result = mm_chunky_compile(&workspace, &stream.stream, &trace->root, &host);
-    CHECK(!workspace.root && !workspace.input.base && !workspace.source_file);
+    CHECK(!workspace.root && !workspace.reader && !workspace.input.base && !workspace.source_file);
     return result;
 }
 
@@ -3460,7 +3461,7 @@ static void *compile_file_transaction(ChunkyAssemblyTrace *trace)
     host.assembly.payload_files = &files;
     converter.context = trace;
     result = mm_chunky_compile_file(&workspace, &trace->input_file, &trace->root, &converter, &host);
-    CHECK(!workspace.root && !workspace.input.base && !workspace.source_file);
+    CHECK(!workspace.root && !workspace.reader && !workspace.input.base && !workspace.source_file);
     CHECK(!trace->input_file.refs && !trace->temp.refs);
     return result;
 }
@@ -3531,6 +3532,98 @@ static void chunky_compile_file_transaction(void)
     trace.fail_destination = 1;
     CHECK(!compile_file_transaction(&trace) && trace.setup_issue == MM_CHUNKY_COMPILE_DESTINATION_CREATE);
     CHECK(trace.destination_creates == 1 && trace.input_refs_at_create == 1 && !trace.destination_deletes);
+}
+
+static void *open_compile_archive_file(void *context, void *path, MMU32 flags, int create)
+{
+    ChunkyAssemblyTrace *trace = context;
+    const MMFilenameValue *name = path;
+    CHECK(!name->owner && name->path.unit == 1);
+    CHECK(!strcmp((const char *)name->path.buffer + 1, create ? "output" : "source"));
+    if (create)
+        CHECK(!trace->input_file.refs);
+    return assembly_open_file(trace, create ? (void *)&trace->root : (void *)&trace->input_file, flags, create);
+}
+
+static int remove_compile_archive_file(void *context, const void *path)
+{
+    ChunkyAssemblyTrace *trace = context;
+    CHECK(!strcmp(path, "output") && !trace->root.file.refs);
+    ++trace->destination_deletes;
+    trace->root.file.length = 0;
+    return 1;
+}
+
+static int compile_archive_transaction(ChunkyAssemblyTrace *trace, const char *text)
+{
+    MMChunkyCompileHost host = compile_fixture_host(trace, 1);
+    const MMFileTextConverter converter = {
+        NULL, MM_TEXT_WINDOWS, MM_TEXT_WINDOWS, MM_TEXT_UTF16_LE, 0, 1, compile_translate_input
+    };
+    MMChunkyCompileWorkspace workspace;
+    MMPieceBlockFiles files = {0};
+    const MMBlockFileNames *file_names = trace->files.names;
+    MMBlockFileNames names = *file_names;
+    MMFilenameOwned8 source, destination;
+    MMFilenameValue src = mm_filename_owned8_view(&source, NULL);
+    MMFilenameValue dst = mm_filename_owned8_view(&destination, NULL);
+    MMChunkPayloadServices payloads = {0};
+    MMChunkArchiveProfile profile = {0};
+    MMFilenamePathHost paths = {0};
+    MMChunkyArchiveOutput output;
+    int result;
+
+    mm_filename_owned_init(&src, NULL);
+    mm_filename_owned_init(&dst, NULL);
+    src.state->type = dst.state->type = 0;
+    mm_string_value_set(&src.path, "source", 6);
+    mm_string_value_set(&dst.path, "output", 6);
+    trace->input_file.length = (MMU32)strlen(text);
+    memcpy(trace->input_file.bytes, text, trace->input_file.length);
+    names.open = open_compile_archive_file;
+    trace->files.names = &names;
+    files.files = &trace->files;
+    host.assembly.payload_files = &files;
+    payloads.files = &trace->files;
+    payloads.handles = mm_chunk_handle_services();
+    profile.payloads = &payloads;
+    profile.max_name_bytes = 32;
+    profile.write.max_references = 65535;
+    profile.write.system = MM_TEXT_WINDOWS;
+    paths.context = trace;
+    paths.remove = remove_compile_archive_file;
+    output.profile = &profile;
+    output.paths = &paths;
+    output.issue = assembly_subfile_issue;
+    result = mm_chunky_compile_archive_file(&workspace, &src, &dst, &converter, &host, &output);
+    trace->files.names = file_names;
+    CHECK(!workspace.root && !workspace.reader && !workspace.input.base && !workspace.source_file);
+    CHECK(!trace->input_file.refs && !trace->root.file.refs);
+    CHECK(!trace->destination_creates && !trace->destination_releases);
+    return result;
+}
+
+static void chunky_compile_archive_transaction(void)
+{
+    static const char valid[] = "CHUNK('DATA', 1) BYTE 9 ENDCHUNK\n";
+    static const char invalid[] = "CHUNK('DATA', 1) BYTE 300 ENDCHUNK\n";
+    ChunkyAssemblyTrace trace;
+
+    init_assembly_files(&trace);
+    CHECK(compile_archive_transaction(&trace, valid));
+    CHECK(trace.setup_issue == -1 && !trace.destination_deletes && !trace.source.error_count);
+    check_assembly_saved(&trace.root.file);
+
+    init_assembly_files(&trace);
+    CHECK(!compile_archive_transaction(&trace, invalid));
+    CHECK(trace.setup_issue == -1 && trace.destination_deletes == 1 && !trace.root.file.length);
+    CHECK(trace.source.error_count == 1 && trace.source.errors[0] == ertRangeByte);
+
+    init_assembly_files(&trace);
+    trace.fail_open = 1;
+    CHECK(!compile_archive_transaction(&trace, valid));
+    CHECK(trace.setup_issue == MM_CHUNKY_COMPILE_DESTINATION_CREATE && trace.subfile_issues == 1 &&
+          !trace.destination_deletes);
 }
 
 #define TEST_CHUNK_TAG 0x54455354UL
@@ -4340,6 +4433,7 @@ int main(void)
     chunky_named_archive();
     chunky_compile_transaction();
     chunky_compile_file_transaction();
+    chunky_compile_archive_transaction();
     chunky_assembly();
     chunky_stream_imports();
     chunky_bitmap_imports();

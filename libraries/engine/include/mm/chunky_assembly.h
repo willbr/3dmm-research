@@ -7,6 +7,7 @@
 #include "chunk_owner.h"
 #include "chunky_source.h"
 #include "file_text.h"
+#include "filename_path.h"
 #include "picture_data.h"
 #include "script_compile.h"
 
@@ -75,7 +76,8 @@ typedef struct MMChunkyDestination
 typedef struct MMChunkyCompileWorkspace
 {
     MMChunkyInput input;
-    void *root;
+    void *root; /* Borrowed host-created owner during generic compilation. */
+    const MMChunkOwnerRead *reader; /* Borrowed during assembly. */
     const MMBlockFileView *source_file; /* Borrowed during a file compile. */
 } MMChunkyCompileWorkspace;
 
@@ -99,9 +101,9 @@ typedef struct MMChunkyCompileHost
     void (*delete_destination)(void *, void *path);
 } MMChunkyCompileHost;
 
-/* Compile a prepared stream synchronously. The workspace exposes the lexer
- * and root as borrowed views during callbacks. The diagnostic and destination
- * callbacks use assembly.context. Callbacks may not re-enter the operation.
+/* Compile a prepared stream synchronously. The workspace exposes the lexer,
+ * root and reader as borrowed views during callbacks. The diagnostic and
+ * destination callbacks use assembly.context. Callbacks may not re-enter.
  * Return the owned destination on success. On assembly failure release it
  * before deleting the output. A setup or create failure does not delete it. */
 void *mm_chunky_compile(MMChunkyCompileWorkspace *, const MMReadStream *, void *path, const MMChunkyCompileHost *);
@@ -112,6 +114,21 @@ void *mm_chunky_compile(MMChunkyCompileWorkspace *, const MMReadStream *, void *
  * The destination follows the same ownership rules as mm_chunky_compile. */
 void *mm_chunky_compile_file(MMChunkyCompileWorkspace *, void *source_path, void *destination_path,
                             const MMFileTextConverter *, const MMChunkyCompileHost *);
+
+typedef struct MMChunkyArchiveOutput
+{
+    const MMChunkArchiveProfile *profile;
+    const MMFilenamePathHost *paths;
+    void (*issue)(void *, int);
+} MMChunkyArchiveOutput;
+
+/* Compile a registered source into a C-owned archive using native paths.
+ * The driver creates, closes and removes failed output through the supplied
+ * archive and filename providers. Callbacks can inspect workspace->reader
+ * during assembly. Success requires both compilation and closing the output. */
+int mm_chunky_compile_archive_file(MMChunkyCompileWorkspace *, MMFilenameValue *source, MMFilenameValue *destination,
+                                  const MMFileTextConverter *, const MMChunkyCompileHost *,
+                                  const MMChunkyArchiveOutput *);
 
 typedef struct MMChunkyForestHost
 {

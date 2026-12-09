@@ -4894,7 +4894,7 @@ prepared stream to the same compiler.
 Standalone Chomp now compiles into a C-owned destination archive and closes
 it before returning. The permanent output, temporary subfiles and legacy
 archive factory use the same registered file and header initialization.
-Editor and movie-tool callers still receive their owned `ChunkyFile` result.
+The editor receives an owned `ChunkyFile` for live documents.
 
 Standalone Chomp now opens and validates archives through a C-owned
 registered reader. Chomp and the legacy archive factory share the read-open
@@ -4947,8 +4947,12 @@ and cleanup. C89 rejects arguments that cannot fit in a native filename
 before opening either file. The editor and native imports bind their existing
 filename objects where their interfaces require them.
 
-Next, move standalone root archive creation and release into the C89
-compiler driver and retain the editor's factory for live documents.
+The C89 standalone compiler driver now creates and closes the root archive
+and closes failed output before removing it. It shares source preparation
+and assembly with the editor, whose factory returns the live `ChunkyFile`.
+
+Next, move standalone compiler diagnostic tracking and source-location
+formatting into C89, with the host supplying the diagnostic sink.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

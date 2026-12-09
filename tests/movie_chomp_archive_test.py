@@ -26,6 +26,15 @@ def test(executable, folder):
     missing_source = run('-c', 'missing.cht', destination.name)
     assert missing_source.returncode == 1 and b'opening source file failed' in missing_source.stderr, missing_source
     assert destination.read_bytes() == b'previous archive'
+
+    occupied = folder / 'existing directory'
+    occupied.mkdir()
+    sentinel = occupied / 'keep.txt'
+    sentinel.write_bytes(b'existing contents')
+    blocked_output = run('-c', 'input.cht', occupied.name)
+    assert blocked_output.returncode == 1 and b"Couldn't create destination file" in blocked_output.stderr, blocked_output
+    assert sentinel.read_bytes() == b'existing contents'
+
     invalid_source = folder / 'invalid source.cht'
     invalid_source.write_text("CHUNK('TEST', 1) BYTE 999 ENDCHUNK\n", encoding='ascii')
     failed_compile = run('-c', invalid_source.name, destination.name)
