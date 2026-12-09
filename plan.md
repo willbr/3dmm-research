@@ -5491,8 +5491,14 @@ Theater reads the opening frame after switching to the first scene. Studio's
 authoring, capture and diagnostic callers also use the scene runtime binding.
 The native seek method now serves the regression fixtures.
 
-Next, use the live C89 actor roster and tracks to update the scene sound
-indicator and retire the native actor-sound query adapter.
+The scene sound indicator now checks the current scene event track first.
+When there is no scene cue, it walks the C89 actor roster and checks the live
+actor track cursors for the current frame. Studio supplies the actor owner
+binding and publishes the result to the frame thumb.
+
+Next, move indicator refresh into the C89 scene runtime so scene switching
+and actor edit rollback can refresh it directly. Retire the movie scene sound
+edit binding used only for this refresh.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -155,22 +155,6 @@ bool Actor::FDeleteSndCore(long sty, bool fMotionMatch)
 }
 
 /******************************************************************************
-    FSoundInFrm
-        Enumerates all actor events for current frame looking for a sound
-        event.
-
-    Returns: fTrue if a sound event was found, fFalse otherwise
-
-************************************************************ PETED ***********/
-bool Actor::FSoundInFrm(void)
-{
-    AssertThis(0); AssertPo(Pscen(), 0);
-    const auto state = _owner.runtime.state;
-    const auto tables = mm_actor_track_motion_services();
-    return mm_actor_sound_in_frame(&state, _owner.track.events, Pscen()->Nfrm(), &tables) != 0;
-}
-
-/******************************************************************************
     Resolve all sound tags
 
 ******************************************************************************/

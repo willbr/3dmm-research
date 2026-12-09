@@ -1,6 +1,8 @@
 /* Scene sound editing/undo converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_sound_edit.h"
+#include "mm/actor_owner.h"
+#include "mm/actor_sound_edit.h"
 #include "mm/sound_resource.h"
 void mm_scene_sound_value_release(MMSceneSound *packet, const MMSceneSoundValueServices *s)
 {
@@ -241,13 +243,14 @@ int mm_scene_sound_get(MMI32 style, int *found, MMSceneSound **out,
 }
 void mm_scene_sound_update_indicator(const MMSceneSoundEditServices *s)
 {
+    const MMSceneOwner *scene = s->events.owner;
     const MMSceneTrack *track = frames(s);
     MMSceneTrackEvent event;
     MMI32 i;
     int has = 0;
-    for (i = s->events.owner->runtime.next_event - 1; i >= 0; --i)
+    for (i = scene->runtime.next_event - 1; i >= 0; --i)
     {
-        if (!mm_scene_track_get(track, i, &event) || event.frame != s->events.owner->data.currentFrame)
+        if (!mm_scene_track_get(track, i, &event) || event.frame != scene->data.currentFrame)
             break;
         if (event.kind == MM_SCENE_PLAY_SOUND)
         {
@@ -256,12 +259,18 @@ void mm_scene_sound_update_indicator(const MMSceneSoundEditServices *s)
         }
     }
     if (!has)
-        for (i = 0; i < s->actor_count(s->context); ++i)
-            if (s->actor_sound(s->context, i))
+    {
+        const MMActorMotionServices motion = mm_actor_track_motion_services();
+        for (i = 0; i < mm_scene_member_count(scene, MM_SCENE_ACTORS); ++i)
+        {
+            const MMActorOwner *actor = s->actor_owner(s->context, mm_scene_member_at(scene, MM_SCENE_ACTORS, i));
+            if (mm_actor_sound_in_frame(&actor->runtime.state, actor->track.events, scene->data.currentFrame, &motion))
             {
                 has = 1;
                 break;
             }
+        }
+    }
     s->sound_frame(s->context, has);
 }
 void mm_scene_sound_remove(MMI32 style, const MMSceneSoundEditServices *s)

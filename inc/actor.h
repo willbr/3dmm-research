@@ -383,7 +383,6 @@ class Actor : public Actor_PAR
     bool FSetSnd(MMTag tag, tribool fLoop, tribool fQueue, tribool fActnCel, long vlm, long sty);
     bool FSetVlmSnd(long sty, bool fMotionMatch, long vlm); // Set the volume of a sound
     bool FDeleteSndCore(long sty, bool fMotionMatch);
-    bool FSoundInFrm(void);
     bool FResolveAllSndTags(ChunkNumber cnoScen);
 
     // Route Definition

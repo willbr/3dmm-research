@@ -1,4 +1,5 @@
 #include "scene_sound_fixture.h"
+#include "mm/actor_owner.h"
 #include "mm/scene_sound_edit.h"
 #include "chunk_seed_fixture.h"
 typedef struct Undo
@@ -15,7 +16,8 @@ typedef struct Editor
     MMSceneTrack *frames;
     ChunkIndexFixture archive;
     MMTagServices movie_tags;
-    int dirty, indicator, indicators, actor_count, actor_calls, actor_values[3];
+    int dirty, indicator, indicators, actor_calls;
+    const MMActorOwner *last_actor;
     MMTag tags[3];
     Undo *active;
     int alloc_calls, fail_at, grow_attempts, fail_grow, grow_failures, relocate_at, relocations;
@@ -170,16 +172,12 @@ static void *fetch_input(void *p, const MMTag *tag)
     int index = (int)(tag - e->tags);
     return e->input_fetch_fail == index + 1 ? NULL : resource(e, tag->number);
 }
-static MMI32 actors(void *p)
-{
-    return ((Editor *)p)->actor_count;
-}
-static int actor_sound(void *p, MMI32 index)
+static const MMActorOwner *actor_owner(void *p, void *actor)
 {
     Editor *e = (Editor *)p;
     ++e->actor_calls;
-    CHECK(index < 3);
-    return e->actor_values[index];
+    e->last_actor = actor;
+    return e->last_actor;
 }
 static void dirty(void *p)
 {
@@ -361,8 +359,7 @@ static void editor_init(Editor *e)
     s->movie_sound = movie_sound;
     s->unused_child = unused_child;
     s->fetch_input = fetch_input;
-    s->actor_count = actors;
-    s->actor_sound = actor_sound;
+    s->actor_owner = actor_owner;
     s->dirty = dirty;
     s->sound_frame = indicator;
     s->new_undo = new_undo;
@@ -564,13 +561,34 @@ static void queries(void)
 static void indicators_and_restore(void)
 {
     Editor e;
-    int missing;
+    MMActorOwner actors[3];
+    MMActorEvent sound_event = {0};
+    MMActorEvent freeze_event = {0};
+    MMActorSound sound = {0};
+    const MMI32 frozen = 1;
+    int i, missing;
     editor_init(&e);
-    e.actor_count = 3;
-    e.actor_values[1] = 1;
+    memset(actors, 0, sizeof(actors));
+    for (i = 0; i < 3; ++i)
+        CHECK(mm_scene_member_append(&e.owner, MM_SCENE_ACTORS, &actors[i]));
+    for (i = 0; i < 2; ++i)
+    {
+        actors[i].track.events = mm_actor_events_create(NULL, 0, 0);
+        CHECK(actors[i].track.events);
+    }
+    freeze_event.aet = MM_ACTOR_FREEZE;
+    freeze_event.nfrm = sound_event.nfrm = 1;
+    sound_event.aet = MM_ACTOR_SOUND;
+    sound.cel = -1;
+    CHECK(mm_actor_events_insert(actors[0].track.events, 0, sizeof(sound), &sound, &sound_event));
+    CHECK(mm_actor_events_insert(actors[1].track.events, 0, sizeof(frozen), &frozen, &freeze_event));
+    CHECK(mm_actor_events_insert(actors[1].track.events, 1, sizeof(sound), &sound, &sound_event));
+    actors[0].runtime.state.nextEvent = 1;
+    actors[1].runtime.state.frame = 1;
+    actors[1].runtime.state.nextEvent = 2;
     e.owner.runtime.disabled = 65535;
     mm_scene_sound_update_indicator(&e.s);
-    CHECK(e.indicator && e.actor_calls == 2);
+    CHECK(e.indicator && e.actor_calls == 2 && e.last_actor == &actors[1]);
     seed(&e, 4);
     e.actor_calls = 0;
     mm_scene_sound_update_indicator(&e.s);
@@ -581,9 +599,19 @@ static void indicators_and_restore(void)
     mm_scene_sound_remove(4, &e.s);
     CHECK(!e.frames->rows.count && !e.owner.owned[MM_SCENE_BACKGROUND_SOUND] && e.indicator &&
           e.owner.runtime.background_frame == 1);
-    e.actor_values[1] = 0;
+    e.actor_calls = 0;
+    actors[1].runtime.state.nextEvent = 1;
     mm_scene_sound_update_indicator(&e.s);
-    CHECK(!e.indicator);
+    CHECK(!e.indicator && e.actor_calls == 3 && e.last_actor == &actors[2]);
+    e.actor_calls = 0;
+    actors[1].runtime.state.nextEvent = 2;
+    mm_scene_member_move(&e.owner, MM_SCENE_ACTORS, 1, 0);
+    mm_scene_sound_update_indicator(&e.s);
+    CHECK(e.indicator && e.actor_calls == 1 && e.last_actor == &actors[1]);
+    mm_scene_member_clear(&e.owner, MM_SCENE_ACTORS);
+    mm_storage_dispose(&e.owner.members[MM_SCENE_ACTORS].storage);
+    for (i = 0; i < 2; ++i)
+        mm_actor_events_release(actors[i].track.events);
     editor_clean(&e);
     editor_init(&e);
     seed(&e, 2);

@@ -1612,7 +1612,13 @@ class TrackTestActor : public Actor
         case 5: case 9: ok=FDeleteSndCore(2,true); break;
         case 6: ok=_FRemoveAevMm(0); break;
         case 7: ok=FResolveAllSndTags(0); break;
-        case 8: _owner.runtime.state.frame=_Scene()->Nfrm(); ok=FSoundInFrm(); break;
+        case 8:
+        {
+            const auto tables = mm_actor_track_motion_services();
+            _owner.runtime.state.frame = _Scene()->Nfrm();
+            ok = mm_actor_sound_in_frame(&_owner.runtime.state, _owner.track.events, _Scene()->Nfrm(), &tables) != 0;
+            break;
+        }
         case 13: _RemoveAev(3,false); ok=true; break;
         case 14: _RemoveAev(1,true); ok=true; break;
         }

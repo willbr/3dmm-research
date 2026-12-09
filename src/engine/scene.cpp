@@ -603,11 +603,10 @@ MMSceneSoundEditServices Scene::_SoundEditServices()
         TrashVar(&value);
         return value;
     };
-    s.actor_count = [](void *p) -> MMI32 { return static_cast<PScene>(p)->Cactr(); };
-    s.actor_sound = [](void *p, MMI32 index) -> int {
-        auto actor = static_cast<PScene>(p)->PactrAt(index);
+    s.actor_owner = [](void *, void *p) -> const MMActorOwner * {
+        auto actor = static_cast<PActor>(p);
         AssertPo(actor, 0);
-        return actor->FSoundInFrm();
+        return &actor->_owner;
     };
     s.dirty = [](void *p) { static_cast<PScene>(p)->_MarkMovieDirty(); };
     s.sound_frame = [](void *p, int value) { static_cast<PScene>(p)->Pmvie()->Pmcc()->SetSndFrame(value != 0); };

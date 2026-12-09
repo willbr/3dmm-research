@@ -553,11 +553,6 @@ static int runtime_idle(void *p)
     (void)p;
     return 0;
 }
-static MMI32 no_sound_actors(void *p)
-{
-    (void)p;
-    return 0;
-}
 static void publish_sound_indicator(void *p, int has_sound)
 {
     Test *t = p;
@@ -571,7 +566,6 @@ static void bind_sound(void *p, MMSceneSoundEditServices *services)
     memset(services, 0, sizeof(*services));
     services->context = t;
     services->events.owner = &t->runtime_owner;
-    services->actor_count = no_sound_actors;
     services->sound_frame = publish_sound_indicator;
 }
 static void bind_runtime(void *p, MMSceneRuntimeServices *runtime)

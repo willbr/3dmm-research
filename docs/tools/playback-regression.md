@@ -45987,3 +45987,32 @@ The V3DMM workflow passed all nine checks and reproduced six VMM files byte
 for byte.
 
 Evidence is in `tmp/c89-studio-scene-runtime`.
+
+## C89 scene sound indicator (9 December 2026)
+
+The C89 sound editor checks the scene track first, then reads the current
+frame's actor cues from the live actor roster and tracks. The fixture checks
+that a scene cue skips the actor scan, stale actor cursors are ignored, and
+removing a scene cue leaves the indicator on when an actor cue remains.
+
+The SDL x64 and standalone x86 checks passed, including strict C89 and the
+Marcus C89 check. Native save/reopen passed on x64 and Classic x86. The scene
+sound edit, actor sound, scene runtime and world traces matched their
+baselines. Studio and Marcus rebuilt, and Marcus relaunched.
+
+Live Studio undid and redid a scene speech cue from another scene. Both
+actions returned to frame three, where the actor cues kept the sound marker
+visible. The frame marker images and saved movie matched the preceding
+build, including the cue and quiet frames after reopen.
+
+Suite `20261209T231223Z-755e1993` completed all twelve runs. Studio, Marcus
+and retail presented the 16 authored frames in order. Both ports matched
+14 retail seek images. The remaining two frames differed by one and two
+pixels. The preceding builds reproduced all 16 seek images and playback
+positions in `20261209T231416Z-c54d98a0`. Studio issued the same four sound
+requests as retail, and the mixed audio differed in both ports. The Marcus
+capture has no sound request observer. The actor-audio case reproduced its
+60 seek images and 60 playback positions per port, all twelve SDL sound
+requests and the same 18 retail comparison verdicts.
+
+Evidence is in `tmp/c89-scene-sound-indicator`.
