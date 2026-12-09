@@ -1380,6 +1380,12 @@ statuses for missing extents and rejected payloads. Names and stored bytes
 still come from the owning archive. Stored archive graphs use the bounded
 archive reader, including its admission reports.
 
+Studio scene open resolves the stored thumbnail entry through the live graph.
+Marcus's archived thumbnail and poster readers use the archive graph for
+bitmap bytes and palette tables. The bitmap owns its decoded bytes before
+palette lookup begins. The existing size limits and missing-extent status
+remain in effect.
+
 ### Owning file-piece tables
 
 `mm/piece_table.h` and `piece_table.c` own FileByteStream's piece storage

@@ -14,21 +14,19 @@ static int receive_thumbnail(void *context, const MMReadStream *stream)
 {
     SceneThumbnailRead *read = context;
     read->bitmap = read->services->decode_thumbnail(read->services->context, stream);
-    return MM_MOVIE_OK;
+    return read->bitmap != NULL;
 }
 
 static void *load_thumbnail(MMU32 number, const MMSceneLoadServices *s)
 {
     const MMMovieSessionGraph *graph = s->object_graph;
     SceneThumbnailRead read;
-    MMChunkEntry entry = {0};
-    if (!s->decode_thumbnail || !graph || !graph->payload)
+    int decoded;
+    if (!s->decode_thumbnail || !graph || !graph->access || !graph->payload)
         return s->thumbnail ? s->thumbnail(s->context, number) : NULL;
-    entry.type = MM_SCENE_THUMBNAIL_CHUNK;
-    entry.number = number;
     read.services = s;
     read.bitmap = NULL;
-    graph->payload(graph->context, &entry, receive_thumbnail, &read);
+    mm_movie_graph_chunk_payload(graph, MM_SCENE_THUMBNAIL_CHUNK, number, receive_thumbnail, &read, &decoded);
     return read.bitmap;
 }
 

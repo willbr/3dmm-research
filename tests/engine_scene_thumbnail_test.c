@@ -1,4 +1,8 @@
 #include "mm/scene_thumbnail.h"
+#include "mm/chunk_storage.h"
+#include "mm/codec.h"
+#include "mm/collections.h"
+#include "engine_resource_block_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -400,6 +404,156 @@ static void test_dirty(void)
     mm_scene_mark_dirty(t.owner, 1, &s);
     CHECK(h.mark_calls == 1);
 }
+typedef struct ThumbnailArchive
+{
+    MMChunkEntry chunks[4];
+    unsigned char bytes[1600], image[4];
+    int missing, reads, images;
+} ThumbnailArchive;
+
+static int archived_entry(void *context, MMU32 position, MMChunkEntry *entry)
+{
+    const ThumbnailArchive *archive = context;
+    *entry = archive->chunks[position];
+    return 1;
+}
+
+static int archived_child(void *context, MMU32 parent, MMU32 index, MMChunkChild *child)
+{
+    (void)context;
+    CHECK(parent == 2 && index == 0);
+    child->type = MM_SCENE_THUMBNAIL_TYPE;
+    child->number = 6;
+    child->slot = 0;
+    return 1;
+}
+
+static int locate_archived_thumbnail(void *context, MMU32 type, MMU32 number, MMBlockFile *out, int *packed)
+{
+    ThumbnailArchive *archive = context;
+    const MMChunkEntry *entry = archive->chunks + (type == MM_SCENE_THUMBNAIL_TYPE ? 3 : number ? 1 : 0);
+    CHECK(entry->type == type && entry->number == number);
+    if (type == MM_SCENE_THUMBNAIL_TYPE)
+    {
+        ++archive->reads;
+        if (archive->missing)
+            return 0;
+    }
+    out->file = archive;
+    out->offset = entry->offset;
+    out->length = entry->bytes;
+    *packed = (entry->flags & MM_CHUNK_PACKED) != 0;
+    return 1;
+}
+
+static int read_archived_bytes(void *context, void *file, MMU32 offset, void *out, size_t bytes)
+{
+    const ThumbnailArchive *archive = context;
+    CHECK(file == context && offset <= sizeof(archive->bytes) && bytes <= sizeof(archive->bytes) - offset);
+    memcpy(out, archive->bytes + offset, bytes);
+    return 1;
+}
+
+static int refuse_archive_write(void *context, void *file, MMU32 offset, const void *bytes, size_t count)
+{
+    (void)context; (void)file; (void)offset; (void)bytes; (void)count;
+    return 0;
+}
+
+static int write_thumbnail_fixture(void *context, MMU32 offset, const void *bytes, size_t count)
+{
+    memcpy((unsigned char *)context + offset, bytes, count);
+    return 1;
+}
+
+static unsigned char *archive_image(void *context, MMU32 width, MMU32 height)
+{
+    ThumbnailArchive *archive = context;
+    CHECK(width == 1 && height == 1);
+    ++archive->images;
+    return archive->image;
+}
+
+static int render_archived(ThumbnailArchive *archive, int poster, MMU32 packed_limit)
+{
+    MMChunkAccess chunks = {NULL, 4, archived_entry, archived_child};
+    MMChunkPayloadServices payload = {0};
+    MMArchiveReaderOptions options = {0};
+    MMSceneThumbnailPreview preview;
+    ResourceTestBlock block;
+    unsigned char fallback[1024] = {0};
+    int status;
+    fallback[5 * 4] = 21;
+    fallback[5 * 4 + 2] = 23;
+    chunks.context = archive;
+    resource_block_init(&block, archive, read_archived_bytes, refuse_archive_write);
+    payload.handles = mm_chunk_handle_services();
+    payload.files = &block.files;
+    payload.locate = locate_archived_thumbnail;
+    options.max_packed_bytes = packed_limit;
+    CHECK(mm_archive_reader_open(&chunks, archive, &payload, &options, &preview.archive) == MM_ARCHIVE_READ_OK);
+    preview.resources = preview.archive;
+    preview.context = archive;
+    preview.image = archive_image;
+    preview.palette = fallback;
+    status = poster ? mm_scene_thumbnail_poster(6, &preview) : mm_scene_thumbnail_preview(4, &preview);
+    mm_archive_reader_close(preview.archive);
+    return status;
+}
+
+static void test_archived_thumbnail(void)
+{
+    ThumbnailArchive archive = {0};
+    MMChunkEntry palette = {0x474c4352UL, 0, 0, 1036, 0, 0, 0, 0};
+    MMChunkEntry preferred = {0x474c4352UL, 0x20001UL, 1036, 1, 0, 0, 0, 0};
+    MMChunkEntry scene = {MM_SCENE_CHUNK, 4, 0, 0, 0, 1, 0, 0};
+    MMChunkEntry thumbnail = {MM_SCENE_THUMBNAIL_TYPE, 6, 1052, 0, MM_CHUNK_PACKED, 0, 0, 0};
+    const MMMaskedRect bounds = {0, 0, 1, 1};
+    const unsigned char pixel = 5;
+    unsigned char wire[128], *packed = archive.bytes + thumbnail.offset;
+    MMStorageWriter writer = {NULL, 0, write_thumbnail_fixture};
+    MMCollectionHeader header = {0};
+    MMMaskedOwner *bitmap = mm_masked_owner_new(&pixel, 1, 1, &bounds, 0, 0, 0, 0, 0, NULL);
+    MMI32 encoded;
+    CHECK(bitmap);
+    writer.context = wire;
+    writer.length = mm_masked_owner_bitmap(bitmap)->bytes;
+    CHECK(writer.length <= sizeof(wire) && mm_masked_owner_write(bitmap, &writer));
+    mm_masked_owner_release(bitmap);
+    memcpy(packed, "KCD2", 4);
+    packed[7] = (unsigned char)writer.length;
+    CHECK(mm_codec_encode(MM_CODEC_KCD2, wire, writer.length, packed + 8,
+                          sizeof(archive.bytes) - thumbnail.offset - 8, &encoded, NULL) == MM_DATA_OK);
+    thumbnail.bytes = 8 + (MMU32)encoded;
+    archive.chunks[0] = palette;
+    archive.chunks[1] = preferred;
+    archive.chunks[2] = scene;
+    archive.chunks[3] = thumbnail;
+    header.kind = MM_COLLECTION_ARRAY;
+    header.big_endian = mm_masked_native_big_endian();
+    header.width = 4;
+    header.count = 256;
+    CHECK(mm_collection_header_write(&header, archive.bytes, palette.bytes) == MM_STORAGE_OK);
+    archive.bytes[12 + 5 * 4] = 31;
+    archive.bytes[12 + 5 * 4 + 2] = 33;
+
+    CHECK(render_archived(&archive, 0, 1024) == MM_SCENE_THUMBNAIL_OK && archive.images == 1 &&
+          archive.image[0] == 23 && archive.image[2] == 21 && archive.image[3] == 255);
+    CHECK(render_archived(&archive, 1, 1024) == MM_SCENE_THUMBNAIL_OK && archive.images == 2 &&
+          archive.image[0] == 33 && archive.image[2] == 31 && archive.image[3] == 255);
+    header.count = 1;
+    archive.chunks[1].bytes = 16;
+    CHECK(mm_collection_header_write(&header, archive.bytes + preferred.offset, 16) == MM_STORAGE_OK);
+    CHECK(render_archived(&archive, 1, 1024) == MM_SCENE_THUMBNAIL_OK && archive.images == 2);
+    CHECK(render_archived(&archive, 0, 8) == MM_SCENE_THUMBNAIL_DECODE && archive.images == 2);
+    archive.missing = 1;
+    CHECK(render_archived(&archive, 1, 1024) == MM_SCENE_THUMBNAIL_READ && archive.images == 2);
+    archive.missing = 0;
+    archive.reads = 0;
+    archive.chunks[3].bytes = 1024UL * 1024UL + 1;
+    CHECK(render_archived(&archive, 0, 1024) == MM_SCENE_THUMBNAIL_READ && !archive.reads);
+}
+
 int main(void)
 {
     static const MMBackgroundOwnerHost host = {0};
@@ -408,6 +562,7 @@ int main(void)
     test_gates();
     test_render();
     test_dirty();
+    test_archived_thumbnail();
     mm_background_owner_release(background);
     puts("Scene thumbnail policy passed");
     return 0;

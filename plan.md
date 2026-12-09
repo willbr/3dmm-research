@@ -5063,9 +5063,15 @@ uses the cache's decoder. Transition writes and names still use the archive
 writer, and the sorter retains its thumbnail ownership and missing-link
 diagnostic.
 
-Use the shared graph payload reader for Studio scene-open thumbnails and
-Marcus archived scene thumbnails. Preserve the archived reader's payload
-budgets, dimension checks and palette lookup for thumbnails and posters.
+Studio scene open now resolves thumbnail entries through the live movie
+graph. Marcus uses the archive graph for thumbnail and poster payloads
+and palettes. The archive reader enforces its original payload limits and
+distinguishes missing extents from decode failures. Palette lookup runs
+after the bitmap owns its decoded bytes.
+
+Route Studio's archived caption records through the live movie graph.
+Preserve the stored TEXT view, font and tag resolution, and caption
+ownership when opening or replacing a scene.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

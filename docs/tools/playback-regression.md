@@ -43852,3 +43852,25 @@ Marcus PCM captures matched after trimming silence. All 36 retail verdicts
 matched, including 17 existing differences and eight inconclusive results.
 Evidence is in `tmp/c89-sorter-cache-graph` and
 `tmp/c89-studio-scene-sorter-live/sorter-cache-graph`.
+
+## Archived thumbnails through the C89 movie graph (9 December 2026)
+
+Studio scene open now supplies the resolved thumbnail entry to the graph.
+Marcus reads archived thumbnail, poster, and palette payloads through the
+bounded archive graph. The C89 fixtures cover a packed bitmap, a missing
+extent, a rejected packed budget, the stored-size limit, and the different
+palette fallback rules for previews and posters.
+
+All 68 focused x64 checks and five standalone x86 checks passed. Native
+Preview session and media traces retained fingerprints `34267E40` and
+`1B3D6107`. The Marcus browser helper matched its prior response byte for
+byte on two 144×81 posters and two movies with no poster image.
+
+Playback suite `20261209T114418Z-62a6a62c` completed 12 runs across the
+caption draft save and actor and scene sound edit movies. Compared with
+`20261209T113437Z-b003dcb8`, both players matched all six seek images and
+the authored playback frames and ordered images after collapsing duplicates.
+SDL sound requests and the two audible Marcus PCM captures matched after
+trimming silence. All 36 retail verdicts matched, including 17 existing
+differences and eight inconclusive results. Evidence is in
+`tmp/c89-thumbnail-graph`.

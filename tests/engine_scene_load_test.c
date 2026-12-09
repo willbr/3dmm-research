@@ -175,12 +175,30 @@ static void *thumbnail(void *p, MMU32 number)
     CHECK(number == 100 + MM_SCENE_THUMBNAIL);
     return new_object((Loader *)p, MM_SCENE_THUMBNAIL);
 }
+static int thumbnail_entry(void *p, MMU32 index, MMChunkEntry *entry)
+{
+    (void)p;
+    CHECK(!index);
+    memset(entry, 0, sizeof(*entry));
+    entry->type = MM_SCENE_THUMBNAIL_CHUNK;
+    entry->number = 100 + MM_SCENE_THUMBNAIL;
+    entry->bytes = 4;
+    return 1;
+}
+static void thumbnail_access(void *p, MMChunkAccess *access)
+{
+    (void)p;
+    memset(access, 0, sizeof(*access));
+    access->count = 1;
+    access->entry = thumbnail_entry;
+}
 static int thumbnail_payload(void *p, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
 {
     static const char pixels[] = "BMP";
     MMMemoryStream stream;
     (void)p;
     CHECK(entry->type == MM_SCENE_THUMBNAIL_CHUNK && entry->number == 100 + MM_SCENE_THUMBNAIL);
+    CHECK(entry->bytes == sizeof(pixels));
     CHECK(mm_memory_stream_init(&stream, pixels, sizeof(pixels)));
     return receive(out, &stream.stream);
 }
@@ -385,6 +403,7 @@ static void test_thumbnail_stream(void)
     MMMovieSessionGraph graph = {0};
     LoadObject *scene;
     init_loader(&f, 0);
+    graph.access = thumbnail_access;
     graph.payload = thumbnail_payload;
     f.s.object_graph = &graph;
     f.s.thumbnail = NULL;

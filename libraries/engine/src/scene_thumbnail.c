@@ -24,31 +24,42 @@ int mm_movie_first_scene_thumbnail(const MMChunkAccess *access, MMU32 *number)
     return status;
 }
 
+typedef struct ThumbnailPaletteRead
+{
+    unsigned char *palette;
+    int poster, accepted;
+} ThumbnailPaletteRead;
+
+static int receive_palette(void *context, const MMReadStream *stream)
+{
+    ThumbnailPaletteRead *read = context;
+    MMCollectionHeader header;
+    read->accepted = !read->poster || (stream->length <= 8192 &&
+        mm_collection_header_read(stream, MM_COLLECTION_ARRAY, 0, &header) == MM_STORAGE_OK);
+    return read->accepted && mm_palette_read_256(stream, read->palette);
+}
+
 static int read_thumbnail_palette(MMArchiveReader *reader, int poster, unsigned char palette[1024])
 {
     static const MMU32 numbers[] = {0x20001UL, 0};
-    const MMChunkAccess access = mm_archive_reader_access(reader);
-    MMCollectionHeader header;
-    MMReadStream stream;
-    MMU32 position, i, count = poster ? 2 : 1;
+    const MMMovieSessionGraph graph = mm_archive_reader_graph(reader);
+    ThumbnailPaletteRead read;
+    MMU32 i, count = poster ? 2 : 1;
+    int decoded;
+    read.palette = palette;
+    read.poster = poster;
     for (i = 0; i < count; ++i)
     {
-        if (mm_chunk_find(&access, 0x474c4352UL, numbers[i], &position) != MM_CHUNK_OK ||
-            mm_archive_reader_payload(reader, position, &stream) != MM_ARCHIVE_READ_OK)
-            continue;
-        if (poster && (stream.length > 8192 ||
-                       mm_collection_header_read(&stream, MM_COLLECTION_ARRAY, 0, &header) != MM_STORAGE_OK))
-            continue;
-        return mm_palette_read_256(&stream, palette);
+        if (mm_movie_graph_chunk_payload(&graph, 0x474c4352UL, numbers[i], receive_palette, &read, &decoded) ==
+                MM_CHUNK_OK && read.accepted)
+            return decoded;
     }
     return 0;
 }
 
-static int read_thumbnail(const MMSceneThumbnailPreview *preview, const MMReadStream *stream, int poster)
+static int draw_thumbnail(const MMSceneThumbnailPreview *preview, const MMMaskedBitmap *bitmap, int poster)
 {
     const int big = mm_masked_native_big_endian();
-    MMMaskedOwner *owner = mm_masked_owner_read_stream(stream, NULL);
-    const MMMaskedBitmap *bitmap;
     MMMaskedRect bounds;
     unsigned char palette[1024];
     const unsigned char *colours, *colour;
@@ -56,9 +67,6 @@ static int read_thumbnail(const MMSceneThumbnailPreview *preview, const MMReadSt
     MMU32 width, height, rgba_bytes;
     size_t pixels, i;
     int result;
-    if (!owner)
-        return MM_SCENE_THUMBNAIL_DECODE;
-    bitmap = mm_masked_owner_bitmap(owner);
     mm_masked_bounds(bitmap, big, &bounds);
     width = (MMU32)bounds.right - (MMU32)bounds.left;
     height = (MMU32)bounds.bottom - (MMU32)bounds.top;
@@ -97,28 +105,47 @@ static int read_thumbnail(const MMSceneThumbnailPreview *preview, const MMReadSt
     }
     free(indices);
 done:
-    mm_masked_owner_release(owner);
     return result;
+}
+
+typedef struct ArchiveThumbnailRead
+{
+    MMMaskedOwner *bitmap;
+    int poster, status;
+} ArchiveThumbnailRead;
+
+static int receive_thumbnail(void *context, const MMReadStream *stream)
+{
+    ArchiveThumbnailRead *read = context;
+    if (read->poster && stream->length > 1024UL * 1024UL)
+        read->status = MM_SCENE_THUMBNAIL_READ;
+    else
+        read->bitmap = mm_masked_owner_read_stream(stream, NULL);
+    return MM_MOVIE_OK;
 }
 
 static int thumbnail_chunk(MMU32 number, const MMSceneThumbnailPreview *preview, int poster)
 {
-    const MMChunkAccess access = mm_archive_reader_access(preview->archive);
+    const MMMovieSessionGraph graph = mm_archive_reader_graph(preview->archive);
+    MMChunkAccess access;
     MMChunkEntry chunk;
-    MMReadStream stream;
+    ArchiveThumbnailRead read;
     MMU32 position;
     int status;
+    graph.access(graph.context, &access);
     if (mm_chunk_find(&access, MM_SCENE_THUMBNAIL_TYPE, number, &position) != MM_CHUNK_OK ||
         mm_chunk_at(&access, position, &chunk) != MM_CHUNK_OK || (!poster && chunk.bytes > 1024UL * 1024UL))
         return MM_SCENE_THUMBNAIL_READ;
-    status = mm_archive_reader_payload(preview->archive, position, &stream);
-    if (status == MM_ARCHIVE_MISSING_PAYLOAD)
-        return MM_SCENE_THUMBNAIL_READ;
-    if (status != MM_ARCHIVE_READ_OK)
-        return MM_SCENE_THUMBNAIL_DECODE;
-    if (poster && stream.length > 1024UL * 1024UL)
-        return MM_SCENE_THUMBNAIL_READ;
-    return read_thumbnail(preview, &stream, poster);
+    read.bitmap = NULL;
+    read.poster = poster;
+    read.status = MM_SCENE_THUMBNAIL_DECODE;
+    status = graph.payload(graph.context, &chunk, receive_thumbnail, &read);
+    if (status == MM_MOVIE_ASSET_NOT_FOUND)
+        read.status = MM_SCENE_THUMBNAIL_READ;
+    else if (status == MM_MOVIE_OK && read.bitmap)
+        read.status = draw_thumbnail(preview, mm_masked_owner_bitmap(read.bitmap), poster);
+    mm_masked_owner_release(read.bitmap);
+    return read.status;
 }
 
 int mm_scene_thumbnail_preview(MMU32 scene, const MMSceneThumbnailPreview *preview)

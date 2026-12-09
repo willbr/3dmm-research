@@ -433,6 +433,8 @@ static int graph_payload(void *context, const MMChunkEntry *entry, MMMovieReceiv
     if (mm_chunk_find(&reader->chunks, entry->type, entry->number, &position) != MM_CHUNK_OK)
         return MM_MOVIE_BAD_FILE;
     status = read_payload(reader, position, entry, &stream);
+    if (status == MM_ARCHIVE_MISSING_PAYLOAD)
+        return MM_MOVIE_ASSET_NOT_FOUND;
     if (status != MM_ARCHIVE_READ_OK)
         return status == MM_ARCHIVE_MEMORY ? MM_MOVIE_MEMORY : MM_MOVIE_BAD_FILE;
     return receive(out, &stream);
