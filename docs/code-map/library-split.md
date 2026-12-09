@@ -334,6 +334,11 @@ C89 replays the scene sound events through a guarded scene runtime binding,
 then dispatches the queued sounds. The same C89 replay operation serves the
 native replay fixtures.
 
+Scene replay binds the live actors in scene order when both actor and sound
+effects are enabled. The actor owner applies the current frame's sound rows
+before its motion cues. A rejected cue stops replay before visiting later
+actors or resuming a scene's cached MIDI.
+
 Scene sound records can carry zero tags. Retail plays through an empty MIDI
 row and issues no cue. The shared reader accepts a header-only row or a zero
 count with trailing bytes. A live empty MIDI row replaces the owned snapshot,

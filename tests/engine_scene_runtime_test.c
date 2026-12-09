@@ -20,6 +20,9 @@
 typedef struct Object
 {
     int id, fail, rendered, visible, queries, must[2], shows, hides;
+    struct Fixture *scene;
+    MMActorOwner actor;
+    MMActorMotionSound replay_cue;
 } Object;
 typedef struct Fixture
 {
@@ -108,13 +111,52 @@ static int seek(void *p, int text, void *o, MMI32 frame, int *sound)
         add_members(f, MM_SCENE_ACTORS, 3);
     return !a->fail;
 }
-static int replay_actor(void *p, void *o, MMU32 enabled)
+static int replay_cel_count(void *p, MMI32 action, MMI32 *count)
 {
-    Fixture *f = (Fixture *)p;
-    Object *a = (Object *)o;
-    CHECK(enabled & MM_SCENE_EFFECT_ACTORS);
-    log_op(f, 60 + a->id);
-    return f->fail_replay != a->id + 1;
+    (void)p;
+    CHECK(!action);
+    *count = 1;
+    return 1;
+}
+static int replay_cue(void *p, const MMActorSound *cue)
+{
+    Object *actor = p;
+    CHECK(cue->cel == 0 && cue->tag.number == (MMU32)actor->id);
+    log_op(actor->scene, 60 + actor->id);
+    return actor->scene->fail_replay != actor->id + 1;
+}
+static void bind_replay_sound(void *p, MMActorSoundServices *sound)
+{
+    MMActorSoundServices services = {0};
+    services.context = p;
+    services.cues_only = 1;
+    services.cel_count = replay_cel_count;
+    services.cue = replay_cue;
+    *sound = services;
+}
+static void bind_replay_actor(void *p, MMActorPlaybackServices *out)
+{
+    Object *actor = p;
+    MMActorPlaybackServices playback = {0};
+    playback.owner = &actor->actor;
+    playback.effects.event_hooks.context = actor;
+    playback.effects.event_hooks.bind_sound = bind_replay_sound;
+    *out = playback;
+}
+static void add_replay_actors(Fixture *scene, int count)
+{
+    int i;
+    scene->services.events.bind_actor_playback = bind_replay_actor;
+    for (i = 0; i < count; ++i)
+    {
+        Object *actor = &scene->actors[i];
+        actor->scene = scene;
+        actor->actor.runtime.state.onStage = 1;
+        actor->replay_cue.sound.tag.number = actor->id;
+        actor->actor.sounds.count = 1;
+        actor->actor.sounds.storage.buffers[0].data = (unsigned char *)&actor->replay_cue;
+    }
+    add_members(scene, MM_SCENE_ACTORS, count);
 }
 static int playing(void *p)
 {
@@ -204,7 +246,6 @@ static void init(Fixture *f)
     s->events.set_camera = set_camera;
     s->events.diagnostic = event_diagnostic;
     s->seek = seek;
-    s->replay_actor = replay_actor;
     s->playing = playing;
     s->recording = recording;
     s->must_render = must_render;
@@ -259,9 +300,11 @@ static void seeks(void)
     CHECK(f.used == 1 && f.ops[0] == 12 && !f.sound_plays);
     CHECK(!f.playback.wait && !f.playback.pauseTicks);
     f.used = 0;
+    add_replay_actors(&f, 1);
     CHECK(mm_scene_replay((MMU32) ~(MMU32)0, &f.services));
     CHECK(f.used == 3 && f.ops[0] == 12 && f.ops[1] == 11 && f.ops[2] == 60);
     CHECK(!f.wait_before_notice && f.playback.wait == MM_PLAYBACK_WAIT_TIME && f.playback.pauseTicks == 30);
+    f.services.events.bind_actor_playback = NULL;
     f.used = 0;
     f.sound = 0;
     CHECK(mm_scene_goto(1, &f.services));
@@ -309,10 +352,11 @@ static void seeks(void)
     CHECK(!mm_scene_goto(2, &f.services));
     CHECK(!f.notices[MM_SCENE_GOTO_FAILURE] && !f.notices[MM_SCENE_INVALIDATE]);
     init(&f);
-    add_members(&f, MM_SCENE_ACTORS, 2);
+    add_replay_actors(&f, 3);
     f.fail_replay = 2;
-    CHECK(!mm_scene_replay(8, &f.services));
-    CHECK(f.used == 2 && !f.notices[MM_SCENE_GOTO_FAILURE]);
+    CHECK(mm_scene_replay(MM_SCENE_EFFECT_ACTORS, &f.services) && !f.used);
+    CHECK(!mm_scene_replay(MM_SCENE_EFFECT_ACTORS | MM_SCENE_EFFECT_SOUNDS, &f.services));
+    CHECK(f.used == 2 && f.ops[0] == 60 && f.ops[1] == 61 && !f.notices[MM_SCENE_GOTO_FAILURE]);
     init(&f);
     f.owner.runtime.disabled = 12;
     add_members(&f, MM_SCENE_ACTORS, 3);
@@ -614,7 +658,7 @@ static void replays_playback_scene(void)
     {
         init(&f);
         events(&f);
-        add_members(&f, MM_SCENE_ACTORS, 1);
+        add_replay_actors(&f, 1);
         add_members(&f, MM_SCENE_TEXTS, 1);
         f.owner.data.currentFrame = 3;
         f.owner.runtime.background_frame = 1;
@@ -752,7 +796,6 @@ static void actor_owner_playback(void)
     int i;
     init(&scene);
     scene.services.seek = NULL;
-    scene.services.replay_actor = NULL;
     scene.services.events.bind_actor = attach_actor;
     scene.services.events.bind_actor_playback = bind_actor_playback;
     point.xyz.dxr = 65536;

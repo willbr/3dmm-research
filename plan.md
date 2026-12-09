@@ -5408,8 +5408,12 @@ The shared reader and live scene track now accept these rows. Replaying an
 empty MIDI packet replaces the cached packet without queuing audio. The
 native scene-events fixture again matches its historical trace.
 
-Next, retire the alternate actor sound replay callback from the scene runtime.
-Move the remaining replay fixtures onto the C89 actor playback binding.
+Scene replay uses the C89 actor binding when both actor and sound effects
+are enabled. The controller fixtures now supply live actor owners and
+motion sound rows. The alternate scene replay callback has been removed.
+
+Next, move the remaining frame-seek fixtures onto the actor and caption
+bindings and retire the scene runtime's alternate seek callback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

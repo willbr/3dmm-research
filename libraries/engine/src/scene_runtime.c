@@ -13,13 +13,9 @@ static int seek_live_actor(void *actor, MMI32 frame, int *sound, const MMSceneRu
     return mm_actor_owner_seek(playback.owner, frame, sound, &playback.timeline, &playback.effects) > 0;
 }
 
-static int replay_live_actor(void *actor, MMU32 enabled, const MMSceneRuntimeServices *s)
+static int replay_live_actor(void *actor, const MMSceneRuntimeServices *s)
 {
     MMActorPlaybackServices playback;
-    if (!s->events.bind_actor_playback)
-        return s->replay_actor(s->context, actor, enabled);
-    if (!(enabled & MM_SCENE_EFFECT_SOUNDS))
-        return 1;
     s->events.bind_actor_playback(actor, &playback);
     return mm_actor_owner_replay_sounds(playback.owner, &playback.effects) > 0;
 }
@@ -321,9 +317,10 @@ int mm_scene_replay(MMU32 enabled, const MMSceneRuntimeServices *s)
             return 0;
         }
     }
-    if (enabled & MM_SCENE_EFFECT_ACTORS)
+    if ((enabled & (MM_SCENE_EFFECT_ACTORS | MM_SCENE_EFFECT_SOUNDS)) ==
+        (MM_SCENE_EFFECT_ACTORS | MM_SCENE_EFFECT_SOUNDS))
         for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++i)
-            if (!replay_live_actor(mm_scene_member_at(owner, MM_SCENE_ACTORS, i), enabled, s))
+            if (!replay_live_actor(mm_scene_member_at(owner, MM_SCENE_ACTORS, i), s))
                 return 0;
     return 1;
 }

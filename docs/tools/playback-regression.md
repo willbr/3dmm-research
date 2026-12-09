@@ -45563,3 +45563,29 @@ scene-content, scene-runtime, world, actor and Classic sound traces matched
 the preceding build. Studio and Marcus rebuilt, and Marcus relaunched.
 
 Evidence is in `tmp/c89-zero-tag-midi`.
+
+## C89 actor sound replay binding (9 December 2026)
+
+Scene replay now dispatches actor sounds through the C89 actor owner.
+The controller fixtures bind real actor owners and motion sound rows.
+They check that actor-only replay stays silent, cues follow scene actor
+order, and a cue failure aborts replay before later actors and cached MIDI.
+The startup and scene-switch fixtures also check cue-failure propagation.
+
+The 54 focused x64 checks, 24 standalone x86 checks, nine Classic x86 checks
+and five additional native x64 checks passed. The scene-content, scene-runtime,
+world, actor and Classic sound traces matched the preceding build. The x64
+and Classic x86 scene-events traces matched the historical 6,928-byte
+reference. Studio and Marcus rebuilt, and Marcus relaunched.
+
+Live Studio matched the ten actor-event seek observations and all 120 stepped
+frames across actor-audio and dissolve, including the twelve actor-audio
+sound requests.
+
+Suite `20261209T205326Z-a959edd9` completed twelve actor-audio and
+scrolling-text seek and playback runs against recorded retail references.
+Each port reproduced its 120 seek images and 120 playback frame positions.
+Studio matched all twelve retail actor sound requests. All 36 comparison
+verdicts repeated, including the existing timing, pixel and mixed PCM differences.
+
+Evidence is in `tmp/c89-scene-actor-replay-binding`.

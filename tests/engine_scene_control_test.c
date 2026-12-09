@@ -21,6 +21,7 @@ typedef struct Object
 {
     int id, visible, view, cached;
     MMActorOwner actor;
+    MMActorMotionSound replay_cue;
     struct Host *host;
     MMTextBoxState caption;
     MMTextBoxRuntime box;
@@ -521,13 +522,39 @@ static void startup_pause_type(void *p, int reason)
     CHECK(reason == MM_PLAYBACK_WAIT_CLICK && !h->playback_state.wait && !h->playback_state.pauseTicks);
     event(p, 128);
 }
-static int startup_replay_actor(void *p, void *object, MMU32 enabled)
+static int startup_actor_cels(void *p, MMI32 action, MMI32 *count)
 {
-    Host *h = p;
-    CHECK(enabled == (MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_ACTORS));
+    (void)p;
+    CHECK(!action);
+    *count = 1;
+    return 1;
+}
+static int startup_actor_cue(void *p, const MMActorSound *cue)
+{
+    Object *actor = p;
+    Host *h = actor->host;
+    CHECK(cue->cel == 0 && cue->tag.number == (MMU32)actor->id);
     CHECK(h->playback_state.wait == MM_PLAYBACK_WAIT_CLICK && h->playback_state.pauseTicks == 10);
-    event(h, 130 + ((Object *)object)->id);
+    event(h, 130 + actor->id);
     return h->fail != 1;
+}
+static void startup_bind_sound(void *p, MMActorSoundServices *out)
+{
+    MMActorSoundServices sound = {0};
+    sound.context = p;
+    sound.cues_only = 1;
+    sound.cel_count = startup_actor_cels;
+    sound.cue = startup_actor_cue;
+    *out = sound;
+}
+static void startup_bind_actor(void *p, MMActorPlaybackServices *out)
+{
+    Object *actor = p;
+    MMActorPlaybackServices playback = {0};
+    playback.owner = &actor->actor;
+    playback.effects.event_hooks.context = actor;
+    playback.effects.event_hooks.bind_sound = startup_bind_sound;
+    *out = playback;
 }
 static void test_prepare_playback(void)
 {
@@ -544,11 +571,20 @@ static void test_prepare_playback(void)
         MMSceneTrackEvent row = {0};
         MMI32 pause[2] = {1, 10};
         MMSceneSound sound = {0, 2, 0, 0};
+        int i;
         init(&h, 1);
         init_scene_members(&h.owner, &h.members);
         h.fail = fail;
         h.sounds.duration = MM_FRAME_SOUND_SHORT;
         h.owner.runtime.disabled = MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_TEXTS;
+        for (i = 0; i <= 2; i += 2)
+        {
+            Object *actor = &h.objects[i];
+            actor->actor.runtime.state.onStage = 1;
+            actor->replay_cue.sound.tag.number = actor->id;
+            actor->actor.sounds.count = 1;
+            actor->actor.sounds.storage.buffers[0].data = (unsigned char *)&actor->replay_cue;
+        }
         if (fail == 2)
             h.objects[2].actor.runtime.first = MM_ACTOR_FRAME_UNPLACED;
         h.objects[1].caption.story = 1;
@@ -580,7 +616,7 @@ static void test_prepare_playback(void)
         runtime.events.play_sound = startup_sound;
         runtime.events.pause_type = startup_pause_type;
         runtime.events.playback = &h.playback_state;
-        runtime.replay_actor = startup_replay_actor;
+        runtime.events.bind_actor_playback = startup_bind_actor;
         play = playback(&h);
         CHECK(mm_scene_prepare_playback(&h.sounds, &selection, &runtime, &play) == !fail);
         expect(&h, trace, fail == 1 ? 10 : (fail == 2 ? 13 : 17));
