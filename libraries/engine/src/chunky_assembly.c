@@ -354,6 +354,16 @@ static void script_body(const Assembly *a, MMChunkRecordKey key, int infix, int 
     }
 }
 
+static void finish_import_body(const Assembly *a)
+{
+    MMChunkySourceToken token;
+    if (next(a, &token, MM_CHUNKY_READ_CLEAN) && token.kind != ttEndChunk)
+    {
+        report(a, ertNeedEndChunk);
+        skip_end(a);
+    }
+}
+
 static void stream_import_body(const Assembly *a, MMChunkRecordKey key, int kind, int pack)
 {
     const MMChunkySource *source = a->source;
@@ -362,7 +372,6 @@ static void stream_import_body(const Assembly *a, MMChunkRecordKey key, int kind
     MMArchiveWriter archive;
     const MMArchiveWriter *output;
     MMArchivePayloadOptions options;
-    MMChunkySourceToken token;
     int opened, status;
 
     input.files = host->payload_files->files;
@@ -404,11 +413,59 @@ static void stream_import_body(const Assembly *a, MMChunkRecordKey key, int kind
         if (status != MM_CURSOR_IMPORT_OK)
             report(a, status == MM_CURSOR_IMPORT_INVALID ? ertReadCursor : ertOom);
     }
-    if (next(a, &token, MM_CHUNKY_READ_CLEAN) && token.kind != ttEndChunk)
+    finish_import_body(a);
+}
+
+static void bitmap_import_body(const Assembly *a, MMChunkRecordKey key, int kind, int pack)
+{
+    const MMChunkyAssemblyHost *host = a->host;
+    MMBitmapImportOptions bitmap = {MM_BITMAP_IMPORT_PALETTE, 0, 0, 0};
+    MMArchiveWriter archive;
+    MMArchivePayloadOptions options;
+    const MMBitmapImportHost *decoder;
+    void *path;
+    int status;
+
+    if (kind != ttPalette)
     {
-        report(a, ertNeedEndChunk);
-        skip_end(a);
+        MMChunkyHeaderField fields[3] = {{0, NULL}, {0, NULL}, {0, NULL}};
+        if (mm_chunky_parse_header(a->source, fields, 3) < 0)
+        {
+            report(a, ertBodyBitmapHead);
+            return;
+        }
+        bitmap.kind = kind == ttMask ? MM_BITMAP_IMPORT_MASK : MM_BITMAP_IMPORT_IMAGE;
+        bitmap.transparent = (unsigned char)fields[0].number;
+        bitmap.x = fields[1].number;
+        bitmap.y = fields[2].number;
     }
+    path = host->resolve_import_path(host->context, host->import_path_workspace);
+    if (!path)
+    {
+        report(a, ertBodyFile);
+        skip_end(a);
+        return;
+    }
+
+    archive = mm_chunk_owner_writer(host->archive_reader(a->current));
+    options.pack = pack ? host->pack : NULL;
+    options.pack_context = host->context;
+    options.flags = 0;
+    decoder = host->bitmap_host(host->context);
+    status = decoder ? mm_bitmap_import_archive(decoder, path, &bitmap, failed(a) ? NULL : &archive, key, &options)
+                     : MM_BITMAP_IMPORT_INPUT;
+    if (status == MM_BITMAP_IMPORT_INPUT)
+    {
+        if (kind == ttPalette)
+            report(a, ertReadBitmap);
+        else
+            host->import_path_error(host->context, ertReadBitmap, host->import_path_workspace);
+        skip_end(a);
+        return;
+    }
+    if (status == MM_BITMAP_IMPORT_OUTPUT)
+        report(a, ertOom);
+    finish_import_body(a);
 }
 
 static void chunk_body(Assembly *a, MMChunkRecordKey key)
@@ -449,7 +506,10 @@ static void chunk_body(Assembly *a, MMChunkRecordKey key)
             case ttScriptP: script_body(a, key, token.kind == ttScript, pack); break;
             case ttMidi:
             case ttCursor: stream_import_body(a, key, token.kind, pack); break;
-            default: host->import_body(host->context, key, token.kind, pack); break;
+            case ttBitmap:
+            case ttMask:
+            case ttPalette: bitmap_import_body(a, key, token.kind, pack); break;
+            case ttMeta: host->metafile_body(host->context, key, pack); break;
             }
             return;
         }

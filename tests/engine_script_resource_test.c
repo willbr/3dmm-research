@@ -6,6 +6,8 @@
 #include "mm/chunky_decompile.h"
 #include "mm/chunky_listing.h"
 #include "mm/collections.h"
+#include "mm/file_owner.h"
+#include "mm/masked_bitmap.h"
 #include "mm/script_runtime.h"
 #include "mm/script_opcodes.h"
 #include "mm/script_strings.h"
@@ -2884,8 +2886,9 @@ typedef struct ChunkyAssemblyTrace
     AssemblyFile temp;
     MMBlockFileServices files;
     const MMScriptHost *script_host;
+    const MMBitmapImportHost *bitmap_host;
     int script_errors, script_error;
-    int import_refs;
+    int import_refs, path_errors;
     int children, released, pack_calls, save_errors, fail_create, fail_save;
 } ChunkyAssemblyTrace;
 
@@ -3023,6 +3026,27 @@ static void assembly_script_error(void *context, int reason)
     trace->script_error = reason;
 }
 
+static void *assembly_resolve_path(void *context, void *workspace)
+{
+    ChunkyAssemblyTrace *trace = context;
+    CHECK(workspace == &trace->source);
+    ++trace->source.files;
+    return trace->source.open_status == MM_CHUNKY_FILE_BAD_PATH ? NULL : workspace;
+}
+
+static void assembly_path_error(void *context, int error, void *workspace)
+{
+    ChunkyAssemblyTrace *trace = context;
+    CHECK(workspace == &trace->source && error == ertReadBitmap);
+    ++trace->path_errors;
+    source_report(&trace->source, error);
+}
+
+static const MMBitmapImportHost *assembly_bitmap_host(void *context)
+{
+    return ((ChunkyAssemblyTrace *)context)->bitmap_host;
+}
+
 static void *assembly_make_subfile(void *context)
 {
     ChunkyAssemblyTrace *trace = context;
@@ -3081,6 +3105,10 @@ static void compile_assembly(const MMChunkySource *source, ChunkyAssemblyTrace *
     host.script_options.version = host.script_options.compatible = 10;
     host.script_options.diagnostic = assembly_script_error;
     host.script_options.diagnostic_context = trace;
+    host.import_path_workspace = &trace->source;
+    host.resolve_import_path = assembly_resolve_path;
+    host.import_path_error = assembly_path_error;
+    host.bitmap_host = assembly_bitmap_host;
     host.save_error = assembly_save_error;
     host.create_subfile = assembly_make_subfile;
     host.activate = assembly_activate;
@@ -3277,6 +3305,92 @@ static void chunky_stream_imports(void)
     compile_assembly(&source, &trace);
     CHECK(trace.source.files == 1 && trace.source.error_count == 2 && trace.source.errors[0] == ertReadCursor &&
           trace.source.errors[1] == ertNeedEndChunk && !root->file.bytes[0]);
+    assembly_close(root);
+}
+
+static void *assembly_open_bitmap(void *context, void *path, MMU32 flags, int create)
+{
+    ChunkySourceTrace *trace = context;
+    CHECK(path == trace && flags == MM_FILE_DENY_WRITE && !create && !trace->file_refs);
+    if (trace->open_status == MM_CHUNKY_FILE_OPEN_FAILED)
+        return NULL;
+    ++trace->file_refs;
+    return trace;
+}
+
+static int assembly_bitmap_size(void *context, void *file, MMU32 *bytes)
+{
+    const ChunkySourceTrace *trace = context;
+    CHECK(file == trace && trace->file_refs == 1);
+    *bytes = trace->file_length;
+    return 1;
+}
+
+static void chunky_bitmap_imports(void)
+{
+    static const MMChunkySourceToken palette[] = {
+        TEST_CHUNK(1), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttPalette), SOURCE_KIND(ttEndChunk)
+    };
+    static const MMChunkySourceToken missing[] = {
+        TEST_CHUNK(1), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttBitmap), SOURCE_KIND(ttOpenParen), SOURCE_NUMBER(7),
+        SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttEndChunk),
+        TEST_CHUNK(2), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttPalette), SOURCE_KIND(ttEndChunk),
+        TEST_CHUNK(3), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttEndChunk)
+    };
+    static const unsigned char bmp[1082] = {
+        'B', 'M', 0x3a, 4, 0, 0, 0, 0, 0, 0, 0x36, 4, 0, 0,
+        40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8, 0,
+        0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        11, 22, 33
+    };
+    ChunkyAssemblyTrace trace;
+    ChunkyAssemblyArchive *root = &trace.archives[0];
+    MMChunkySource source;
+    MMBlockFileNames names = {0};
+    MMBitmapServices bitmap = {0};
+    MMMaskedServices masked = {0};
+    MMBitmapImportHost decoder = {NULL, NULL, NULL};
+    MMChunkAccess access;
+    MMChunkEntry entry;
+    MMMemoryStream wire;
+    MMCollectionHeader header;
+
+    names.open = assembly_open_bitmap;
+    masked.host_big_endian = mm_masked_native_big_endian();
+    masked.system = MM_TEXT_WINDOWS;
+    decoder.files = &trace.source.payload_services;
+    decoder.input = &bitmap;
+    decoder.masked = &masked;
+
+    init_assembly_trace(&trace);
+    source_init(&source, &trace.source, palette, SOURCE_COUNT(palette));
+    trace.bitmap_host = &decoder;
+    trace.source.payload_services.names = &names;
+    trace.source.payload_services.size = assembly_bitmap_size;
+    trace.source.file_bytes = bmp;
+    trace.source.file_length = sizeof(bmp);
+    trace.import_refs = 0;
+    compile_assembly(&source, &trace);
+    CHECK(trace.source.files == 1 && !trace.source.error_count && !trace.path_errors);
+    check_assembly_saved(&root->file);
+    access = mm_chunk_owner_access(assembly_reader(root)->storage);
+    CHECK(access.count == 1 && mm_chunk_at(&access, 0, &entry) == MM_CHUNK_OK && entry.number == 1);
+    CHECK(mm_memory_stream_init(&wire, root->file.bytes + entry.offset, entry.bytes));
+    CHECK(mm_collection_header_read(&wire.stream, MM_COLLECTION_ARRAY, 0, &header) == MM_STORAGE_OK &&
+          header.width == 4 && header.count == 256 &&
+          !memcmp(root->file.bytes + entry.offset + header.header_bytes, bmp + 54, 1024));
+    assembly_close(root);
+
+    init_assembly_trace(&trace);
+    source_init(&source, &trace.source, missing, SOURCE_COUNT(missing));
+    trace.bitmap_host = &decoder;
+    trace.source.payload_services.names = &names;
+    trace.source.open_status = MM_CHUNKY_FILE_OPEN_FAILED;
+    compile_assembly(&source, &trace);
+    CHECK(trace.source.files == 2 && trace.source.error_count == 2 && trace.path_errors == 1 &&
+          trace.source.errors[0] == ertReadBitmap && trace.source.errors[1] == ertReadBitmap);
+    access = mm_chunk_owner_access(assembly_reader(root)->storage);
+    CHECK(access.count == 3 && !root->file.bytes[0]);
     assembly_close(root);
 }
 
@@ -3706,6 +3820,7 @@ int main(void)
     chunky_collections();
     chunky_assembly();
     chunky_stream_imports();
+    chunky_bitmap_imports();
     chunky_body_publishing();
     chunky_forest_roots();
     chunky_byte_listing();

@@ -4853,8 +4853,14 @@ extents from the source path provider. C89 releases the MIDI extent before
 publishing the millisecond track and keeps the cursor extent through group
 publication. Each directive retains its own diagnostics and terminator recovery.
 
-Next, move bitmap, mask, and palette headers, error recovery, and publication
-into the C89 assembler using the registered bitmap decoder and archive writer.
+The assembler now parses bitmap and mask headers, reads palettes through the
+registered bitmap decoder, and publishes all three formats through the C
+archive writer. The native path provider supplies the resolved filename for
+bitmap and mask diagnostics. Palette reads can succeed when pixel data is
+unreadable.
+
+Next, move metafile directive parsing and archive publication into the C89
+assembler. Bind native picture acquisition and export as host services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

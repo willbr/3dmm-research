@@ -9785,8 +9785,9 @@ Chomp's indexed bitmap, mask and palette imports read registered BMP extents
 and share header, RLE and palette reads with the legacy bitmap API. Image
 imports feed the C masked-bitmap encoder with the authored orientation,
 transparent index and placement. Palette imports write the BGR array through
-the same archive writer without reading pixel data. Chomp supplies native
-paths and diagnostics.
+the same archive writer without reading pixel data. The C assembler handles
+bitmap and mask headers, the registered decoder, and error recovery. The
+native path service supplies filenames for bitmap and mask diagnostics.
 
 Chomp captures `META` payloads into the C picture envelope and writes them
 through the archive publisher. The native host opens the picture, supplies
@@ -9806,8 +9807,8 @@ selects the Kidspace script syntax, consumes the script terminator on the
 shared lexer, and publishes bytecode and literals. MIDI and cursor directives
 use the same registered input service as `FILE`. The assembler handles their
 diagnostics, terminator recovery, and archive writes. The native host supplies
-archive creation and release, bitmap and metafile import services, the codec,
-script versions, and diagnostics.
+archive creation and release, bitmap decoder bindings, metafile import, the
+codec, script versions, and diagnostics.
 
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned

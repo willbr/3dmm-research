@@ -3,6 +3,7 @@
 #ifndef MM_ENGINE_CHUNKY_ASSEMBLY_H
 #define MM_ENGINE_CHUNKY_ASSEMBLY_H
 
+#include "bitmap_file.h"
 #include "chunk_owner.h"
 #include "chunky_source.h"
 #include "script_compile.h"
@@ -34,12 +35,18 @@ typedef struct MMChunkyAssemblyHost
     const MMScriptHost *script_host;
     MMScriptInput script_input;
     MMScriptCompileOptions script_options;
-    /* The native import handler consumes its own body tokens. */
-    void (*import_body)(void *, MMChunkRecordKey, int kind, int pack);
+    /* Read the next path into host workspace and return its registered file
+     * provider value, borrowed until the next path resolution. */
+    void *import_path_workspace;
+    void *(*resolve_import_path)(void *, void *workspace);
+    void (*import_path_error)(void *, int error, void *workspace);
+    const MMBitmapImportHost *(*bitmap_host)(void *);
+    /* The native metafile handler consumes its own body tokens. */
+    void (*metafile_body)(void *, MMChunkRecordKey, int pack);
     void (*save_error)(void *, int missing_main);
 
     /* Create returns an owned archive without changing the active archive.
-     * Activate selects the archive used by the native import callback. */
+     * Activate selects the archive used by the native metafile callback. */
     void *(*create_subfile)(void *);
     void (*activate)(void *, void *archive);
     void (*release)(void *, void *archive);

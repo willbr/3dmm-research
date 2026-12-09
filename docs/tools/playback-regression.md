@@ -42663,3 +42663,40 @@ and sound-event sequences matched. All 144 retail comparison verdicts matched,
 including 45 differences and 40 inconclusive comparisons. Sharing storage for
 4,641 hash-verified PNG, WAV, and PPM artifacts from earlier completed runs
 freed about 945 MiB. Evidence is in `tmp/c89-chomp-stream-imports`.
+
+## C89 Chomp bitmap, mask, and palette bodies (9 December 2026)
+
+The C89 assembler now parses bitmap and mask headers, calls the registered
+bitmap decoder, writes all three resource types, and handles recovery. The
+native path service supplies the resolved filename for bitmap and mask input
+errors. The standalone assembly test checks the palette bytes, verifies that
+the input closes before publication, and checks the diagnostic and recovery
+paths for missing bitmap and palette inputs.
+
+Six additional fixtures matched archive bytes or diagnostics on SDL x64,
+SDL x86, and classic x86. The cases cover packed nested imports, palettes
+with unreadable pixel data, paths containing non-ASCII characters, malformed
+headers, and missing paths or terminators. The 88 shared Chomp fixtures,
+ten graph cases, eight metafile cases, five same-name compiles, eight
+generated Studio archives, and 40,411,649-byte listing also matched.
+
+The Chomp pipeline, 212 focused tests, and 30 C89 syntax checks passed. Both
+changed C files compiled in strict C89 on Windows x86 and x64 and Linux x64.
+SDL x64 and classic x86 native movie round trips matched the previous bytes
+and 18 fingerprints each. Studio rebuilt and Marcus relaunched.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs,
+and nine workflow images matched. The first ordinary-save capture showed a
+transient roll-call selection outline. The rerun captured both images after
+the outline cleared. Studio rejected the malformed VMM and restored the prior
+mounts, actor state, and viewport. Retail reopened all three saved movies
+with matching actor state in suite `20261209T050706Z-ac7e025b`.
+
+Playback suite `20261209T050324Z-c97dd102` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Against `20261209T044922Z-34b71fcc`,
+all 251 seek images per player, all eight Marcus frame and presentation
+sequences, both audible PCM captures, and all eight SDL frame, presentation,
+and sound-event sequences matched. All 144 retail comparison verdicts matched,
+including 45 differences and 40 inconclusive comparisons. Sharing storage for
+2,384 hash-verified PPM images from earlier completed runs freed 559.7 MiB.
+Evidence is in `tmp/c89-chomp-bitmap-bodies`.

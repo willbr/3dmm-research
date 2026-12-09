@@ -15,7 +15,6 @@
 #include "mm/chunky_assembly.h"
 #include "mm/chunky_decompile.h"
 #include "mm/file_ops.h"
-#include "mm/studio_resource.h"
 ASSERTNAME
 
 namespace Chunky {
@@ -216,27 +215,6 @@ void Compiler::_SkipPastTok(LegacyLong tt)
 }
 
 /***************************************************************************
-    Parse a parenthesized header from the source file.
-***************************************************************************/
-bool Compiler::_FParseParenHeader(PHP *prgphp, LegacyLong cphpMax, LegacyLong *pcphp)
-{
-    AssertThis(0);
-    AssertIn(cphpMax, 1, kcbMax);
-    AssertPvCb(prgphp, LwMul(cphpMax, size(PHP)));
-    AssertVarMem(pcphp);
-
-    const auto source = _ChunkySource();
-    const MMI32 count = mm_chunky_parse_header(&source, prgphp, cphpMax);
-    if (count < 0)
-    {
-        TrashVar(pcphp);
-        return fFalse;
-    }
-    *pcphp = count;
-    return fTrue;
-}
-
-/***************************************************************************
     Parse a metafile import command from the source file.
 ***************************************************************************/
 void Compiler::_ParseBodyMeta(bool pack, MMChunkRecordKey key)
@@ -269,76 +247,6 @@ void Compiler::_ParseBodyMeta(bool pack, MMChunkRecordKey key)
     }
 }
 
-/***************************************************************************
-    Parse a bitmap, mask or palette import command.
-***************************************************************************/
-void Compiler::_ParseBodyBitmap(int kind, bool pack, MMChunkRecordKey key)
-{
-    AssertThis(0);
-    MMBitmapImportOptions bitmap{};
-    bitmap.kind = MM_BITMAP_IMPORT_PALETTE;
-    if (kind != ttPalette)
-    {
-        PHP header[3]{};
-        LegacyLong count;
-        if (!_FParseParenHeader(header, CvFromRgv(header), &count))
-        {
-            _Error(ertBodyBitmapHead);
-            return;
-        }
-        bitmap.kind = kind == ttMask ? MM_BITMAP_IMPORT_MASK : MM_BITMAP_IMPORT_IMAGE;
-        bitmap.transparent = static_cast<byte>(header[0].number);
-        bitmap.x = header[1].number;
-        bitmap.y = header[2].number;
-    }
-
-    Filename name;
-    if (!_FGetPath(&name))
-    {
-        _Error(ertBodyFile);
-        _SkipPastTok(ttEndChunk);
-        return;
-    }
-
-    const auto archive = _pcfl->WriteOwnerIndex();
-    const MMArchivePayloadOptions options{pack ? PackChunkBlock : nullptr, nullptr, 0};
-    const int status = KauaiImportBitmapArchive(&name, bitmap, FError() ? nullptr : &archive, key, options);
-    if (status == MM_BITMAP_IMPORT_INPUT)
-    {
-        if (kind == ttPalette)
-            _Error(ertReadBitmap);
-        else
-        {
-            String path;
-            name.GetStnPath(&path);
-            _Error(ertReadBitmap, path.Psz());
-        }
-        _SkipPastTok(ttEndChunk);
-        return;
-    }
-    if (status == MM_BITMAP_IMPORT_OUTPUT)
-        _Error(ertOom);
-
-    MMChunkySourceToken token;
-    if (mm_chunky_input_next(&_input, &token, MM_CHUNKY_READ_CLEAN) && token.kind != ttEndChunk)
-    {
-        _Error(ertNeedEndChunk);
-        _SkipPastTok(ttEndChunk);
-    }
-}
-
-void Compiler::_ParseImportBody(int kind, bool pack, MMChunkRecordKey key)
-{
-    switch (kind)
-    {
-    case ttMeta: _ParseBodyMeta(pack, key); break;
-    case ttBitmap:
-    case ttMask:
-    case ttPalette: _ParseBodyBitmap(kind, pack, key); break;
-    default: Bug("bad import body"); break;
-    }
-}
-
 void Compiler::_Assemble(void)
 {
     const auto source = _ChunkySource();
@@ -347,6 +255,11 @@ void Compiler::_Assemble(void)
         KauaiWorkingFileServices(), KauaiCopyAllocator(), [] { Warn("read failed in fetch"); }};
     Filename temporary;
     auto scratch = temporary.CoreValue();
+    struct ImportPath
+    {
+        Filename name;
+        MMFilenameValue value;
+    } import_path{};
     MMChunkyAssemblyHost host{};
     host.context = this;
     host.allocator = &allocator;
@@ -390,8 +303,22 @@ void Compiler::_Assemble(void)
         KauaiLexerSourceName(lexer, compiler->_stnSource, &file);
         ReportScriptCompileError(&file, mm_signed_word(lexer.line), lexer.column, compiler->_pmsnkError, reason);
     };
-    host.import_body = [](void *context, MMChunkRecordKey key, int kind, int pack) {
-        static_cast<Compiler *>(context)->_ParseImportBody(kind, pack != 0, key);
+    host.import_path_workspace = &import_path;
+    host.resolve_import_path = [](void *context, void *workspace) -> void * {
+        auto path = static_cast<ImportPath *>(workspace);
+        if (!static_cast<Compiler *>(context)->_FGetPath(&path->name))
+            return nullptr;
+        path->value = path->name.CoreValue();
+        return &path->value;
+    };
+    host.import_path_error = [](void *context, int error, void *workspace) {
+        String path;
+        static_cast<ImportPath *>(workspace)->name.GetStnPath(&path);
+        static_cast<Compiler *>(context)->_Error(error, path.Psz());
+    };
+    host.bitmap_host = [](void *) { return KauaiBitmapImportHost(); };
+    host.metafile_body = [](void *context, MMChunkRecordKey key, int pack) {
+        static_cast<Compiler *>(context)->_ParseBodyMeta(pack != 0, key);
     };
     host.save_error = [](void *, int missing_main) {
         KauaiReportChunkSaveFailure(missing_main);

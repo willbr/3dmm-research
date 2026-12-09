@@ -50,20 +50,14 @@ class Compiler : public Compiler_PAR
     LegacyLong _cactError;   // how many errors we've encountered
 
   protected:
-    using PHP = MMChunkyHeaderField;
-
     MMChunkySource _ChunkySource();
     PChunkyFile _CompileSource(const MMReadStream &, String &, PFilename, PMSNK);
     void _Error(LegacyLong ert, PZString pszMessage = pvNil);
-    bool _FParseParenHeader(PHP *prgphp, LegacyLong cphpMax, LegacyLong *pcphp);
     bool _FGetPath(Filename *pfni);
     void _SkipPastTok(LegacyLong tt);
 
     void _Assemble(void);
-    void _ParseImportBody(int kind, bool pack, MMChunkRecordKey);
-
     void _ParseBodyMeta(bool pack, MMChunkRecordKey key);
-    void _ParseBodyBitmap(int kind, bool pack, MMChunkRecordKey key);
 
 
   public:
