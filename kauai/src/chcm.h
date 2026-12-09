@@ -52,7 +52,6 @@ class Compiler : public Compiler_PAR
   protected:
     PChunkyFile _CompileSource(const MMReadStream &, String &, PFilename, PMSNK);
     void _Error(LegacyLong ert, PZString pszMessage = pvNil);
-    bool _FGetPath(Filename *pfni);
 
   public:
     Compiler(void);

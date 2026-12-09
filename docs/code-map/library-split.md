@@ -9824,6 +9824,13 @@ lexer setup. Assembly failure releases the root before deleting the output.
 On success the caller receives the owned root. The legacy adapter supplies
 the `ChunkyFile` factory, native file operations and formatted diagnostics.
 
+The compile driver reads all import paths on its C89 cursor. Paths use the
+raw quoted grammar and the portable profile maps authored backslashes to
+the native separator. The filename provider supplies the registered path
+and native object after platform include or case lookup. The C driver
+opens registered extents for `FILE`, `PACKEDFILE`, MIDI and cursors. Bitmap
+and metafile readers receive the same resolved filename views.
+
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned
 locks, restoration, partial-I/O errors, overshoot rejection, temporary/read/write/

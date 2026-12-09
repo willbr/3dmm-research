@@ -4879,9 +4879,15 @@ the root before deleting a failed compilation. Successful callers receive
 the same owned root reference. The host formats diagnostics and supplies
 native file operations.
 
-Next, move import path parsing and authored path normalization into the C89
-source driver. Keep native filename resolution and platform include search
-behind the file provider.
+Chomp now reads quoted import paths on the shared C89 source cursor and
+normalizes authored Windows separators for the portable host. The same
+reader serves every import directive. C89 opens registered file extents
+for stream imports, and host filename resolution retains the platform
+include search, case lookup and native picture binding.
+
+Next, move file-source admission and text translation into the C89 compile
+driver. Preserve the short-source snapshot and the prepared-stream entry
+point used by the editor.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

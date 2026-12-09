@@ -15,8 +15,8 @@ extern "C" {
 
 typedef struct MMChunkyImportPath
 {
-    void *file;    /* Registered file-provider value. */
-    void *picture; /* Filename for the native picture host. */
+    void *file;   /* Registered file-provider value. */
+    void *native; /* Filename for picture acquisition and native diagnostics. */
 } MMChunkyImportPath;
 
 typedef struct MMChunkyAssemblyHost
@@ -40,11 +40,11 @@ typedef struct MMChunkyAssemblyHost
     const MMScriptHost *script_host;
     MMScriptInput script_input;
     MMScriptCompileOptions script_options;
-    /* Read the next path into host workspace. The returned views are borrowed
-     * until the next path resolution and are null for an invalid path. */
-    void *import_path_workspace;
-    MMChunkyImportPath (*resolve_import_path)(void *, void *workspace);
-    void (*import_path_error)(void *, int error, void *workspace);
+    /* Read and resolve a path on the shared source cursor. The returned views
+     * are borrowed until the next path resolution. */
+    void *import_path_context;
+    MMChunkyImportPath (*resolve_import_path)(void *import_path_context);
+    void (*import_path_error)(void *, int error, void *native_filename);
     const MMBitmapImportHost *(*bitmap_host)(void *);
     const MMPictureImportHost *picture_host;
     void (*save_error)(void *, int missing_main);
@@ -83,7 +83,12 @@ typedef struct MMChunkyCompileHost
     MMChunkyFormat format;
     MMChunkyFormats codes;
     void (*report)(void *, int error);
-    int (*open_file)(void *, MMBlockFile *);
+    /* Resolve already parsed text using the supplied provider workspace.
+     * Text is borrowed for the call. The returned views last until the next
+     * resolution. A zero separator preserves the authored units. */
+    unsigned import_separator;
+    void *import_filename_workspace;
+    MMChunkyImportPath (*resolve_import_filename)(void *workspace, const MMLexText *);
     void (*setup_error)(void *, int issue);
     MMChunkyDestination (*create_destination)(void *, void *path);
     void (*release_destination)(void *, void *owner);
@@ -91,8 +96,8 @@ typedef struct MMChunkyCompileHost
 } MMChunkyCompileHost;
 
 /* Compile a prepared stream synchronously. The workspace exposes the lexer
- * and root as borrowed views during callbacks. Source and destination
- * callbacks use assembly.context and may not re-enter the operation.
+ * and root as borrowed views during callbacks. The diagnostic and destination
+ * callbacks use assembly.context. Callbacks may not re-enter the operation.
  * Return the owned destination on success. On assembly failure release it
  * before deleting the output. A setup or create failure does not delete it. */
 void *mm_chunky_compile(MMChunkyCompileWorkspace *, const MMReadStream *, void *path, const MMChunkyCompileHost *);

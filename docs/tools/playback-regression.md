@@ -42820,3 +42820,43 @@ sequences, both audible PCM captures, and all eight SDL frame, presentation,
 and sound-event sequences matched. All 144 retail comparison verdicts matched,
 including 45 differences and 40 inconclusive comparisons.
 Evidence is in `tmp/c89-chomp-compile-transaction`.
+
+## C89 Chomp import paths (9 December 2026)
+
+The C89 compile driver now reads raw quoted import paths on the shared
+source cursor, applies the portable separator, and opens registered
+file extents for the stream imports. The host retains include search, case
+lookup and picture acquisition. The standalone test checks narrow and wide
+paths, non-ASCII units, separator conversion, and cursor recovery when a path
+has no quotation marks.
+
+Eight fixtures matched archive bytes or diagnostics on SDL x64, SDL x86 and
+classic x86. The native editor probe and the file entry point matched their
+pre-change builds. The cases cover mixed separators and case across every
+import type, raw quoting across the lexer buffer, ANSI and UTF-16 file
+sources, an include-directory-only file, missing bitmap and mask filenames,
+and unquoted or unterminated paths. The wide fixture used the file entry point
+to exercise its source translation.
+
+The 88 shared Chomp fixtures, ten graph cases, 15 metafile cases, six bitmap
+body cases, seven subfile cases, and five same-name compiles matched. The
+eight generated Studio archives and 40,411,649-byte listing also matched.
+The Chomp pipeline, 212 focused tests, Marcus C89 check and 30 C89 syntax
+checks passed. The changed C sources and standalone fixture compiled in
+strict C89 on Windows x86 and x64 and Linux x64. The SDL x64 and classic x86
+native movie round trips matched the previous bytes and 18 fingerprints each.
+Studio rebuilt and Marcus relaunched.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM
+outputs, and nine workflow images matched. Studio rejected the malformed
+VMM and restored the prior mounts, actor state, and viewport. Retail
+reopened all three saved movies with matching actor state in suite
+`20261209T055618Z-674e05f2`.
+
+Playback suite `20261209T055335Z-38679c71` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Against `20261209T054221Z-229e1946`,
+all 251 seek images per player, all eight Marcus frame and presentation
+sequences, both audible PCM captures, and all eight SDL frame, presentation,
+and sound-event sequences matched. All 144 retail comparison verdicts matched,
+including 45 differences and 40 inconclusive comparisons.
+Evidence is in `tmp/c89-chomp-import-paths`.

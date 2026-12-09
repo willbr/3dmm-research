@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/chunky_assembly.h"
 #include "mm/chunky_collection.h"
+#include "mm/file_owner.h"
 #include "mm/sound_payload.h"
 #include "mm/studio_resource.h"
 #include "mm/string_wire.h"
@@ -457,8 +458,8 @@ static void metafile_import_body(const Assembly *a, MMChunkRecordKey key, int pa
     MMArchivePayloadOptions options;
     int status;
 
-    path = host->resolve_import_path(host->context, host->import_path_workspace);
-    if (!path.picture)
+    path = host->resolve_import_path(host->import_path_context);
+    if (!path.native)
     {
         report(a, ertBodyFile);
         skip_end(a);
@@ -469,7 +470,7 @@ static void metafile_import_body(const Assembly *a, MMChunkRecordKey key, int pa
     options.pack = pack ? host->pack : NULL;
     options.pack_context = host->context;
     options.flags = 0;
-    status = mm_picture_import_archive(host->picture_host, path.picture, failed(a) ? NULL : &archive, key, &options);
+    status = mm_picture_import_archive(host->picture_host, path.native, failed(a) ? NULL : &archive, key, &options);
     if (status == MM_PICTURE_IMPORT_INPUT)
     {
         /* The outer parser handles the next token after a failed native read. */
@@ -504,7 +505,7 @@ static void bitmap_import_body(const Assembly *a, MMChunkRecordKey key, int kind
         bitmap.x = fields[1].number;
         bitmap.y = fields[2].number;
     }
-    path = host->resolve_import_path(host->context, host->import_path_workspace);
+    path = host->resolve_import_path(host->import_path_context);
     if (!path.file)
     {
         report(a, ertBodyFile);
@@ -521,10 +522,10 @@ static void bitmap_import_body(const Assembly *a, MMChunkRecordKey key, int kind
                      : MM_BITMAP_IMPORT_INPUT;
     if (status == MM_BITMAP_IMPORT_INPUT)
     {
-        if (kind == ttPalette)
-            report(a, ertReadBitmap);
+        if (kind != ttPalette && path.native && host->import_path_error)
+            host->import_path_error(host->context, ertReadBitmap, path.native);
         else
-            host->import_path_error(host->context, ertReadBitmap, host->import_path_workspace);
+            report(a, ertReadBitmap);
         skip_end(a);
         return;
     }
@@ -716,10 +717,26 @@ static int compile_has_error(void *context)
     return host->error_count(host->context) != 0;
 }
 
+static MMChunkyImportPath compile_resolve_path(void *context)
+{
+    const CompileSource *source = context;
+    const MMChunkyCompileHost *host = source->host;
+    MMChunkyImportPath path = {0};
+    MMLexText text;
+    if (mm_chunky_input_path(source->input, host->import_separator, &text) && host->resolve_import_filename)
+        path = host->resolve_import_filename(host->import_filename_workspace, &text);
+    return path;
+}
+
 static int compile_open_file(void *context, MMBlockFile *extent)
 {
     const CompileSource *source = context;
-    return source->host->open_file(source->host->assembly.context, extent);
+    const MMBlockFileServices *files = source->host->assembly.payload_files->files;
+    const MMChunkyImportPath path = compile_resolve_path(context);
+    if (!path.file)
+        return MM_CHUNKY_FILE_BAD_PATH;
+    return mm_block_file_open_extent(files, path.file, MM_FILE_DENY_WRITE, extent) ? MM_CHUNKY_FILE_OPENED
+                                                                                 : MM_CHUNKY_FILE_OPEN_FAILED;
 }
 
 void *mm_chunky_compile(MMChunkyCompileWorkspace *workspace, const MMReadStream *stream, void *path,
@@ -762,6 +779,8 @@ void *mm_chunky_compile(MMChunkyCompileWorkspace *workspace, const MMReadStream 
         source.native_order = host->format.byte_order;
         assembly.script_input.context = input;
         assembly.script_input.next = mm_chunky_input_script;
+        assembly.import_path_context = &binding;
+        assembly.resolve_import_path = compile_resolve_path;
         mm_chunky_assemble(&source, &assembly, destination.reader);
         if (assembly.error_count(assembly.context))
         {

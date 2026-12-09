@@ -113,6 +113,9 @@ typedef struct MMChunkyInput
  * place after initialization and supply format codes before a cleaned read. */
 int mm_chunky_input_init(MMChunkyInput *, MMLexer *, const MMStorageAllocator *);
 void mm_chunky_input_dispose(MMChunkyInput *);
+/* Read a raw quoted path at the shared cursor. A nonzero separator replaces
+ * authored backslashes. A read failure stays latched for the source reporter. */
+int mm_chunky_input_path(MMChunkyInput *, unsigned separator, MMLexText *);
 /* Both adapters borrow text from this input until its next read. Scripts
  * use raw tokens so the grammar receives separators, signs and names. */
 int mm_chunky_input_next(void *, MMChunkySourceToken *, int mode);

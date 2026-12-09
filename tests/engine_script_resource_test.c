@@ -2340,6 +2340,36 @@ typedef struct ChunkySourceTrace
     int saves, fail_save;
 } ChunkySourceTrace;
 
+static void chunky_import_paths(void)
+{
+    static const char paths[] = "\"media\\new/caf\xe9.bmp\" \"unchanged\\path\" unquoted";
+    unsigned short wide[sizeof(paths) - 1];
+    unsigned i, width;
+
+    for (i = 0; i < sizeof(wide) / sizeof(*wide); ++i)
+        wide[i] = (unsigned char)paths[i];
+    for (width = 1; width <= 2; ++width)
+    {
+        MMMemoryStream stream;
+        MMLexer lexer;
+        MMChunkyInput input;
+        MMChunkySourceToken token;
+        MMLexText path;
+        CHECK(mm_memory_stream_init(&stream, width == 1 ? (const void *)paths : (const void *)wide,
+                                    (sizeof(paths) - 1) * width));
+        CHECK(mm_lexer_init(&lexer, &stream.stream, width, 1));
+        CHECK(mm_chunky_input_init(&input, &lexer, NULL));
+        CHECK(mm_chunky_input_path(&input, '/', &path));
+        check_lex_text(&path, width, "media/new/caf\xe9.bmp");
+        CHECK(mm_chunky_input_path(&input, 0, &path));
+        check_lex_text(&path, width, "unchanged\\path");
+        CHECK(!mm_chunky_input_path(&input, '/', &path));
+        CHECK(mm_chunky_input_next(&input, &token, MM_CHUNKY_READ_RAW) && token.kind == ttName);
+        check_lex_text(&input.token.text, width, "unquoted");
+        mm_chunky_input_dispose(&input);
+    }
+}
+
 static void source_report(void *context, int error)
 {
     ChunkySourceTrace *trace = context;
@@ -3047,24 +3077,23 @@ static void assembly_script_error(void *context, int reason)
     trace->script_error = reason;
 }
 
-static MMChunkyImportPath assembly_resolve_path(void *context, void *workspace)
+static MMChunkyImportPath assembly_resolve_path(void *context)
 {
     ChunkyAssemblyTrace *trace = context;
     MMChunkyImportPath path = {0};
-    CHECK(workspace == &trace->source);
     ++trace->source.files;
     if (trace->source.open_status != MM_CHUNKY_FILE_BAD_PATH)
     {
-        path.file = workspace;
-        path.picture = trace;
+        path.file = &trace->source;
+        path.native = trace;
     }
     return path;
 }
 
-static void assembly_path_error(void *context, int error, void *workspace)
+static void assembly_path_error(void *context, int error, void *filename)
 {
     ChunkyAssemblyTrace *trace = context;
-    CHECK(workspace == &trace->source && error == ertReadBitmap);
+    CHECK(filename == trace && error == ertReadBitmap);
     ++trace->path_errors;
     source_report(&trace->source, error);
 }
@@ -3151,7 +3180,7 @@ static MMChunkyAssemblyHost assembly_host(ChunkyAssemblyTrace *trace)
     host.script_options.version = host.script_options.compatible = 10;
     host.script_options.diagnostic = assembly_script_error;
     host.script_options.diagnostic_context = trace;
-    host.import_path_workspace = &trace->source;
+    host.import_path_context = trace;
     host.resolve_import_path = assembly_resolve_path;
     host.import_path_error = assembly_path_error;
     host.bitmap_host = assembly_bitmap_host;
@@ -4099,6 +4128,7 @@ int main(void)
     chunky_tokens();
     chunky_modes();
     chunky_input();
+    chunky_import_paths();
     chunky_file_input();
     chunky_source_headers();
     chunky_source_payload();

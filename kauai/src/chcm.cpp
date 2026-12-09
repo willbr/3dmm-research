@@ -28,6 +28,25 @@ bool OpenCompilerInput(Filename &name, const MMBlockFileServices *files, MMBlock
     return mm_block_file_open_extent(files, &path, MM_FILE_DENY_WRITE, &input) != 0;
 }
 
+bool ResolveImportFilename(const MMLexText &text, PFilename filename)
+{
+    String path;
+    KauaiCopyLexText(text, &path);
+#ifdef WIN
+    static achar include[1024];
+    ZString found;
+    if (include[0] == 0)
+        GetEnvironmentVariable(PszLit("include"), include, CvFromRgv(include) - 1);
+    if (SearchPath(include, path.Psz(), pvNil, kcchMaxSz, found, pvNil) != 0)
+        path = found;
+    return filename->FBuildFromPath(&path);
+#elif defined(MAC)
+    return filename->FBuild(0, 0, &path, kftgText);
+#else
+    return filename->FBuildFromPath(&path) && filename->FResolveCase();
+#endif
+}
+
 int PackChunkBlock(void *, void **handle)
 {
     LegacyLong format = cfmtNil;
@@ -180,13 +199,6 @@ PChunkyFile Compiler::_CompileSource(const MMReadStream &stream, String &name, P
         else
             compiler->_Error(error);
     };
-    compile.open_file = [](void *context, MMBlockFile *extent) -> int {
-        Filename name;
-        if (!static_cast<Compiler *>(context)->_FGetPath(&name))
-            return MM_CHUNKY_FILE_BAD_PATH;
-        return OpenCompilerInput(name, KauaiWorkingFileServices(), *extent) ? MM_CHUNKY_FILE_OPENED
-                                                                            : MM_CHUNKY_FILE_OPEN_FAILED;
-    };
     compile.setup_error = [](void *context, int issue) {
         const auto compiler = static_cast<Compiler *>(context);
         compiler->_pmsnkError->ReportLine(issue == MM_CHUNKY_COMPILE_SOURCE_SETUP
@@ -252,17 +264,21 @@ PChunkyFile Compiler::_CompileSource(const MMReadStream &stream, String &name, P
         KauaiLexerSourceName(lexer, compiler->_stnSource, &file);
         ReportScriptCompileError(&file, mm_signed_word(lexer.line), lexer.column, compiler->_pmsnkError, reason);
     };
-    host.import_path_workspace = &import_path;
-    host.resolve_import_path = [](void *context, void *workspace) -> MMChunkyImportPath {
+#if !defined(WIN) && !defined(MAC)
+    // Portable builds accept the separators used by authored Windows paths.
+    compile.import_separator = KauaiFiles::Separator();
+#endif
+    compile.import_filename_workspace = &import_path;
+    compile.resolve_import_filename = [](void *workspace, const MMLexText *text) -> MMChunkyImportPath {
         auto path = static_cast<ImportPath *>(workspace);
-        if (!static_cast<Compiler *>(context)->_FGetPath(&path->name))
+        if (!ResolveImportFilename(*text, &path->name))
             return {};
         path->value = path->name.CoreValue();
         return {&path->value, &path->name};
     };
-    host.import_path_error = [](void *context, int error, void *workspace) {
+    host.import_path_error = [](void *context, int error, void *filename) {
         String path;
-        static_cast<ImportPath *>(workspace)->name.GetStnPath(&path);
+        static_cast<PFilename>(filename)->GetStnPath(&path);
         static_cast<Compiler *>(context)->_Error(error, path.Psz());
     };
     host.bitmap_host = [](void *) { return KauaiBitmapImportHost(); };
@@ -338,45 +354,6 @@ PChunkyFile Compiler::PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFi
     auto archive = _CompileSource(stream, *pstnFile, pfniDst, pmsnk);
     ReleasePpo(&_editorSource);
     return archive;
-}
-
-/***************************************************************************
-    Reads a path and builds an Filename.
-***************************************************************************/
-bool Compiler::_FGetPath(Filename *pfni)
-{
-    AssertThis(0);
-    AssertPo(pfni, 0);
-    auto lexer = _compile->input.base;
-    MMLexText text;
-    if (!mm_lexer_path(lexer, &text) || lexer->read_failed)
-        return fFalse;
-    String stn;
-    KauaiCopyLexText(text, &stn);
-
-#ifdef WIN
-    static achar _szInclude[1024];
-    ZString szT;
-
-    if (_szInclude[0] == 0)
-    {
-        GetEnvironmentVariable(PszLit("include"), _szInclude, CvFromRgv(_szInclude) - 1);
-    }
-
-    if (0 != SearchPath(_szInclude, stn.Psz(), pvNil, kcchMaxSz, szT, pvNil))
-        stn = szT;
-    return pfni->FBuildFromPath(&stn);
-#endif // WIN
-#ifdef MAC
-    return pfni->FBuild(0, 0, &stn, kftgText);
-#endif // MAC
-#if !defined(WIN) && !defined(MAC)
-    // Authored chunky sources use Windows separators on every host. Resolve
-    // them through the selected file backend, not a Windows-only lexer path.
-    for (LegacyLong i = 0; i < stn.Cch(); ++i)
-        if (stn.Prgch()[i] == '\\') stn.Prgch()[i] = KauaiFiles::Separator();
-    return pfni->FBuildFromPath(&stn) && pfni->FResolveCase();
-#endif
 }
 
 #ifdef DEBUG

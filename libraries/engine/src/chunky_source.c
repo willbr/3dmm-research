@@ -51,6 +51,29 @@ void mm_chunky_input_dispose(MMChunkyInput *input)
     input->base = NULL;
 }
 
+int mm_chunky_input_path(MMChunkyInput *input, unsigned separator, MMLexText *text)
+{
+    MMLexer *lexer = input->base;
+    unsigned i;
+    if (!mm_lexer_path(lexer, text) || lexer->read_failed)
+        return 0;
+    if (!separator || separator == '\\')
+        return 1;
+    if (lexer->unit_bytes == 1)
+    {
+        for (i = 0; i < text->length; ++i)
+            if (text->units.narrow[i] == '\\')
+                text->units.narrow[i] = (unsigned char)separator;
+    }
+    else
+    {
+        for (i = 0; i < text->length; ++i)
+            if (text->units.wide[i] == '\\')
+                text->units.wide[i] = (unsigned short)separator;
+    }
+    return 1;
+}
+
 static int input_raw(MMChunkyInput *input)
 {
     int found;
