@@ -14,7 +14,7 @@
 #include "private_archive_host.h"
 #include "script_resource_host.h"
 #include "mm/chunky_assembly.h"
-#include "mm/chunky_decompile.h"
+#include "mm/native_chunky_compile.h"
 #include "mm/native_chunky_import.h"
 #include "mm/native_file_text.h"
 #ifdef WIN
@@ -46,6 +46,56 @@ int PackChunkBlock(void *, void **handle)
     return KauaiPackBlockHandle(&format, handle);
 }
 
+void ReportCompilerLine(void *context, const void *line)
+{
+    static_cast<PMSNK>(context)->ReportLine(const_cast<PSTZ>(static_cast<const achar *>(line)));
+}
+
+void ReportCompilerSetupError(void *, int issue)
+{
+    if (issue == MM_CHUNKY_COMPILE_SOURCE_TRANSLATION_SIZE)
+        Bug("why did CchTranslateRgb fail?");
+}
+
+void ReportCompilerReadFailure()
+{
+    Warn("read failed in fetch");
+}
+
+void ReportCompilerSaveFailure(void *, int missingMain)
+{
+    KauaiReportChunkSaveFailure(missingMain);
+}
+
+}
+
+int KauaiCompileChunkyFile(const MMChunkArchiveProfile &profile, const MMFilenamePathHost &paths,
+                          MMFilenameValue *source, MMFilenameValue *destination, PMSNK errors)
+{
+    const MMChunkyArchiveOutput output = {&profile, &paths, KauaiReportChunkConstructionIssue, KauaiReportCodecIssue};
+    const auto bitmap = KauaiBitmapImportDiagnostics();
+    MMNativeChunkyCompileHost host{};
+    host.output = &output;
+    host.context = errors;
+    host.write_line = ReportCompilerLine;
+    host.setup_error = ReportCompilerSetupError;
+    host.read_failed = ReportCompilerReadFailure;
+    host.save_error = ReportCompilerSaveFailure;
+    host.bitmap = &bitmap;
+#ifdef WIN
+    const auto picture = mm_gdi_metafile_import_host(profile.payloads->files);
+    host.picture = &picture;
+    host.include_search = 1;
+#else
+    host.picture = &KauaiPictureImportHost();
+#ifdef MAC
+    Filename filename;
+    auto import = filename.CoreValue();
+    host.import_workspace = &import;
+    host.resolve_import = ResolveMacImportFilename;
+#endif
+#endif
+    return mm_native_chunky_compile(source, destination, &host);
 }
 
 RTCLASS(Compiler)
@@ -86,14 +136,7 @@ void Compiler::MarkMem(void)
     {
         if (auto source = _compile->source_file)
             KauaiMarkBlockFile(source->files, source->extent.file);
-        if (_compile->root)
-            MarkMemObj(static_cast<PChunkyFile>(_compile->root));
-        else if (const auto reader = _compile->reader)
-        {
-            const auto &files = reader->storage->owner->files;
-            KauaiMarkBlockFile(reader->payloads.files, files.main_file);
-            KauaiMarkBlockFile(reader->payloads.files, files.extra_file);
-        }
+        MarkMemObj(static_cast<PChunkyFile>(_compile->root));
         const auto &storage = _compile->input.lexer.storage;
         if (storage.allocator.resize == KauaiCopyAllocator()->resize)
         {
@@ -104,8 +147,8 @@ void Compiler::MarkMem(void)
 }
 #endif // DEBUG
 
-bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file, String &name,
-                              MMFilenameValue &destination, PMSNK pmsnk, PChunkyFile *editorArchive)
+PChunkyFile Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file, String &name,
+                                    MMFilenameValue &destination, PMSNK pmsnk)
 {
     MMChunkyCompileHost compile{};
     compile.unit_bytes = sizeof(achar);
@@ -113,137 +156,91 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
     compile.codes = {MacWin(kboCur, kboOther), MacWin(kboOther, kboCur), koskMac, koskWin};
     const auto converter = mm_native_file_text_converter(compile.format.os_kind);
     const MMChunkyCompileDiagnostics diagnostics = {
-        {name.Pst(), sizeof(achar), nullptr, nullptr}, &_cactError, pmsnk,
-        [](void *context, const void *line) {
-            static_cast<PMSNK>(context)->ReportLine(const_cast<PSTZ>(static_cast<const achar *>(line)));
-        }
+        {name.Pst(), sizeof(achar), nullptr, nullptr}, &_cactError, pmsnk, ReportCompilerLine
     };
     compile.diagnostics = &diagnostics;
-    compile.setup_error = [](void *, int issue) {
-        if (issue == MM_CHUNKY_COMPILE_SOURCE_TRANSLATION_SIZE)
-            Bug("why did CchTranslateRgb fail?");
+    compile.setup_error = ReportCompilerSetupError;
+    compile.lexer_allocator = KauaiCopyAllocator();
+    compile.create_destination = [](void *, void *path) -> MMChunkyDestination {
+        const auto name = static_cast<MMFilenameValue *>(path);
+        auto archive = ChunkyFile::PcflCreate(static_cast<PFilename>(name->owner), fcflWriteEnable);
+        return {archive, archive ? archive->ReadOwner() : nullptr};
     };
-    if (editorArchive)
-    {
-        compile.lexer_allocator = KauaiCopyAllocator();
-        compile.create_destination = [](void *, void *path) -> MMChunkyDestination {
-            const auto name = static_cast<MMFilenameValue *>(path);
-            auto archive = ChunkyFile::PcflCreate(static_cast<PFilename>(name->owner), fcflWriteEnable);
-            return {archive, archive ? archive->ReadOwner() : nullptr};
-        };
-        compile.release_destination = [](void *, void *owner) {
-            static_cast<PChunkyFile>(owner)->Release();
-        };
-        compile.delete_destination = [](void *, void *path) {
-            const auto paths = KauaiFilenamePathHost();
-            mm_filename_delete(static_cast<MMFilenameValue *>(path), &paths);
-        };
-    }
+    compile.release_destination = [](void *, void *owner) {
+        static_cast<PChunkyFile>(owner)->Release();
+    };
+    compile.delete_destination = [](void *, void *path) {
+        const auto paths = KauaiFilenamePathHost();
+        mm_filename_delete(static_cast<MMFilenameValue *>(path), &paths);
+    };
 
-    const MMPieceBlockFiles files = {
-        KauaiWorkingFileServices(), editorArchive ? KauaiCopyAllocator() : nullptr,
-        [] { Warn("read failed in fetch"); }};
+    const MMPieceBlockFiles files = {KauaiWorkingFileServices(), KauaiCopyAllocator(), ReportCompilerReadFailure};
     MMNativeFilename temporary;
     auto scratch = mm_native_filename_view(&temporary);
     mm_filename_owned_init(&scratch, nullptr);
+    Filename filename;
 #ifdef MAC
-    Filename mac_import;
-    auto import_path = mac_import.CoreValue();
-    compile.import_filename_workspace = &import_path;
+    auto importPath = filename.CoreValue();
+    compile.import_filename_workspace = &importPath;
     compile.resolve_import_filename = ResolveMacImportFilename;
 #else
     static_assert(sizeof(achar) == sizeof(MMNativePathChar), "native compiler path width");
-    MMNativeChunkyImport import_path{};
-    import_path.lookup = mm_native_filename_case_host();
-    import_path.lookup.path = KauaiFilenamePathHost();
+    MMNativeChunkyImport importPath{};
+    importPath.filename = filename.CoreValue();
+    importPath.lookup = mm_native_filename_case_host();
+    importPath.lookup.path = KauaiFilenamePathHost();
 #ifdef WIN
-    import_path.include_search = 1;
+    importPath.include_search = 1;
 #else
     compile.import_separator = mm_native_separator();
 #endif
-    compile.import_filename_workspace = &import_path;
+    compile.import_filename_workspace = &importPath;
     compile.resolve_import_filename = mm_native_chunky_resolve_import;
 #endif
+    const auto allocator = Group::CollectionAllocator();
     auto &host = compile.assembly;
     host.context = this;
+    host.allocator = &allocator;
     host.payload_files = &files;
-    host.creator = kctgChkCmp;
+    host.creator = MM_CHUNKY_COMPILER_CREATOR;
     host.archive_path_scratch = &scratch;
+    host.subfile_io = KauaiChunkOwnerFileIO();
 #ifdef DEBUG
     host.trash_unused = 1;
 #endif
+    host.script_host = &ScriptHost();
     host.script_options.version = ScriptCompiler::kswCurSccg;
     host.script_options.compatible = ScriptCompiler::kswBackSccg;
-    host.save_error = [](void *, int missing_main) {
-        KauaiReportChunkSaveFailure(missing_main);
-    };
+    host.save_error = ReportCompilerSaveFailure;
     host.subfile_issue = KauaiReportChunkConstructionIssue;
+    host.pack_format = [](void *, MMI32 format) -> int {
+        if (!vpcodmUtil->FCanDo(format, fTrue))
+            return 0;
+        vpcodmUtil->SetCfmtDefault(format);
+        return 1;
+    };
+    host.pack = PackChunkBlock;
+    host.bitmap_host = [](void *) { return KauaiBitmapImportHost(); };
+    host.picture_host = &KauaiPictureImportHost();
 
     MMChunkyCompileWorkspace workspace{};
     _compile = &workspace;
     _pmsnkError = pmsnk;
-    bool compiled;
-    if (editorArchive)
-    {
-        const auto allocator = Group::CollectionAllocator();
-        host.allocator = &allocator;
-        host.subfile_io = KauaiChunkOwnerFileIO();
-        host.script_host = &ScriptHost();
-        host.pack_format = [](void *, MMI32 format) -> int {
-            if (!vpcodmUtil->FCanDo(format, fTrue))
-                return 0;
-            vpcodmUtil->SetCfmtDefault(format);
-            return 1;
-        };
-        host.pack = PackChunkBlock;
-#ifndef MAC
-        Filename filename;
-        import_path.filename = filename.CoreValue();
-#endif
-        host.bitmap_host = [](void *) { return KauaiBitmapImportHost(); };
-        host.picture_host = &KauaiPictureImportHost();
-        void *archive = file ? mm_chunky_compile_file(&workspace, file, &destination, &converter, &compile)
-                             : mm_chunky_compile(&workspace, stream, &destination, &compile);
-        *editorArchive = static_cast<PChunkyFile>(archive);
-        compiled = archive != nullptr;
-    }
-    else
-    {
-#ifndef MAC
-        MMNativeFilename filename;
-        import_path.filename = mm_native_filename_view(&filename);
-        mm_filename_owned_init(&import_path.filename, nullptr);
-#endif
-        const auto profile = KauaiStandaloneChunkArchiveProfile();
-        const auto text = KauaiPrivateArchiveProfile();
-        const auto script = mm_native_archive_script_host(&text);
-        host.script_host = &script;
-        const auto paths = KauaiFilenamePathHost();
-        const auto bitmap_diagnostics = KauaiBitmapImportDiagnostics();
-        host.bitmap_diagnostics = &bitmap_diagnostics;
-#ifdef WIN
-        const auto pictures = mm_gdi_metafile_import_host(files.files);
-        host.registered_picture_host = &pictures;
-#elif defined(MAC)
-        host.picture_host = &KauaiPictureImportHost();
-#else
-        host.registered_picture_host = &KauaiPictureImportHost();
-#endif
-        const MMChunkyArchiveOutput output = {&profile, &paths, KauaiReportChunkConstructionIssue, KauaiReportCodecIssue};
-        compiled = mm_chunky_compile_archive_file(&workspace, file, &destination, &converter, &compile,
-                                                  &output) != 0;
-    }
+    void *archive = file ? mm_chunky_compile_file(&workspace, file, &destination, &converter, &compile)
+                         : mm_chunky_compile(&workspace, stream, &destination, &compile);
     _pmsnkError = pvNil;
     _compile = nullptr;
-    return compiled;
+    return static_cast<PChunkyFile>(archive);
 }
 
 /***************************************************************************
     Compile the given file.
 ***************************************************************************/
-bool Compiler::_CompileFile(MMFilenameValue &source, MMFilenameValue &destination, PMSNK pmsnk, PChunkyFile *editorArchive)
+PChunkyFile Compiler::PcflCompile(PFilename pfniSrc, PFilename pfniDst, PMSNK pmsnk)
 {
     AssertThis(0);
+    auto source = pfniSrc->CoreValue();
+    auto destination = pfniDst->CoreValue();
 #ifdef DEBUG
     const auto paths = KauaiFilenamePathHost();
     paths.value.validate(paths.value.context, &source, MM_FILENAME_FILE);
@@ -253,21 +250,7 @@ bool Compiler::_CompileFile(MMFilenameValue &source, MMFilenameValue &destinatio
     String name;
     const MMStringValue text = {name.Pst(), sizeof(achar), nullptr, nullptr};
     mm_filename_owned_export(&source, &text, nullptr);
-    return _CompileSource(nullptr, &source, name, destination, pmsnk, editorArchive);
-}
-
-PChunkyFile Compiler::PcflCompile(PFilename pfniSrc, PFilename pfniDst, PMSNK pmsnk)
-{
-    auto source = pfniSrc->CoreValue();
-    auto destination = pfniDst->CoreValue();
-    PChunkyFile archive;
-    _CompileFile(source, destination, pmsnk, &archive);
-    return archive;
-}
-
-bool Compiler::FCompileFile(MMFilenameValue &source, MMFilenameValue &destination, PMSNK pmsnk)
-{
-    return _CompileFile(source, destination, pmsnk, nullptr);
+    return _CompileSource(nullptr, &source, name, destination, pmsnk);
 }
 
 /***************************************************************************
@@ -288,8 +271,7 @@ PChunkyFile Compiler::PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFi
                                        static_cast<MMU32>(count)) == MM_DATA_OK;
         }};
     auto destination = pfniDst->CoreValue();
-    PChunkyFile archive;
-    _CompileSource(&stream, nullptr, *pstnFile, destination, pmsnk, &archive);
+    auto archive = _CompileSource(&stream, nullptr, *pstnFile, destination, pmsnk);
     ReleasePpo(&_editorSource);
     return archive;
 }

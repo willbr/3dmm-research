@@ -9873,8 +9873,8 @@ Movie Chomp opens its input with `mm_chunk_archive_open_named` and closes it
 after listing. The structured and specialized listings both borrow its
 `MMChunkOwnerRead`. The structured listing gets the selected MVIE's name
 through `mm_chunk_title_read` and the native text codec. The compile command
-uses the C-owned root driver shared with Chomp. Movie Chomp links Kauai for
-the compiler and native services and calls the C89 movie graph directly.
+uses the native C89 compiler entry point shared with Chomp. Movie Chomp
+still links Kauai for its file registry, naming and diagnostic callbacks.
 
 `mm_movie_write_summary` and `mm_movie_write_chunks` format the decoded
 movie records through a shared callback. The specialized path passes its
@@ -9907,8 +9907,11 @@ profile, and character width. Conversion uses the same native code pages
 and portable tables as editor file translation. The editor also enters
 through `mm_chunky_compile` with a prepared stream.
 
-`mm_chunky_compile_archive_file` uses the same source preparation and
-assembly for standalone output. The C heap supplies translation scratch,
+`mm_native_chunky_compile` binds the registered payload files, filename
+resolver, diagnostic source name, wire constants, and native script and
+text profiles. It calls `mm_chunky_compile_archive_file` for the same
+source preparation and assembly used by the editor. The C heap supplies
+translation scratch,
 lexer variables, piece-table and collection storage, subfile and loner
 lists, graph traversal, cursor imports, and payload copy buffers. The piece
 table keeps the registered file operations and read-error reporting.
@@ -9930,9 +9933,9 @@ sink. Chomp preserves its native unit width and the named file prefix.
 Movie Chomp uses the same native profiles for titles and table rows and
 keeps its ANSI output. Write errors reach the shared command driver.
 The compile driver releases a failed root before removing the output.
-Debug marking visits registered files and the editor's tracked archive
-and lexer buffers. The editor factory returns its live archive after
-compilation.
+The editor factory returns its tracked live archive after compilation.
+Editor debug marking visits the registered source, archive, and tracked
+lexer buffers while compilation is active.
 
 The compile driver formats located diagnostics from the active C89 lexer.
 It falls back to the file or editor buffer name until a `#line` directive

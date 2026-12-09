@@ -7,6 +7,8 @@ namespace Chunky
 {
 MMChunkOwnerFileIO KauaiChunkOwnerFileIO();
 MMChunkArchiveProfile KauaiStandaloneChunkArchiveProfile();
+int KauaiCompileChunkyFile(const MMChunkArchiveProfile &, const MMFilenamePathHost &,
+                          MMFilenameValue *source, MMFilenameValue *destination, PMSNK errors);
 }
 
 inline MMPrivateArchiveProfile KauaiPrivateArchiveProfile()

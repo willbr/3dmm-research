@@ -147,7 +147,7 @@ if(WIN32)
 endif()
 
 add_library(mm-native-archive-file STATIC src/native_archive_file.c src/native_named_file.c src/native_chunky_import.c
-                                          src/native_chunky_listing.c src/preview_session.c)
+                                          src/native_chunky_compile.c src/native_chunky_listing.c src/preview_session.c)
 set_target_properties(mm-native-archive-file PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_link_libraries(mm-native-archive-file PUBLIC mm-native-files mm-engine-c89 PRIVATE mm-native-runtime mm-native-text)
 
@@ -1341,6 +1341,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/native_input.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/native_archive_file.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/native_named_file.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/native_chunky_import.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/native_chunky_listing.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/native_chunky_compile.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_session.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_session_actor.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_session_source.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_content_resolver.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_portable.c"

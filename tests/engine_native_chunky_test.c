@@ -3,6 +3,7 @@
 #include "mm/file_owner.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/native_archive_file.h"
+#include "mm/native_chunky_compile.h"
 #include "mm/native_chunky_import.h"
 #include "mm/native_chunky_listing.h"
 #include "mm/native_diagnostics.h"
@@ -929,6 +930,65 @@ static int check_working_archive(const MMBlockFileServices *blocks)
     return mm_native_path_delete(mm_native_filename_path(&name)) && ok;
 }
 
+static void count_compile_line(void *context, const void *line)
+{
+    (void)line;
+    ++*(int *)context;
+}
+
+static int check_standalone_compile(const MMBlockFileServices *blocks)
+{
+    static const char text[] = "CHUNK('DATA', 1) BYTE 42 ENDCHUNK\r\n";
+    const MMFilenamePathHost paths = mm_native_filename_path_host();
+    MMNativeFilename input, result;
+    MMFilenameValue source = mm_native_filename_view(&input);
+    MMFilenameValue destination = mm_native_filename_view(&result);
+    MMChunkPayloadServices payloads = {0};
+    MMChunkArchiveProfile profile;
+    MMChunkyArchiveOutput output = {0};
+    MMNativeChunkyCompileHost compile = {0};
+    MMChunkArchive *archive;
+    MMBlockFile extent;
+    void *file;
+    unsigned char byte = 0;
+    int diagnostics = 0, packed, ok;
+
+    mm_filename_owned_init(&source, NULL);
+    mm_filename_owned_init(&destination, NULL);
+    if (!mm_block_file_temp_name(blocks, NULL, &source) ||
+        !mm_block_file_temp_name(blocks, NULL, &destination))
+        return 0;
+    file = mm_block_file_open(blocks, &source, MM_FILE_WRITE, 1);
+    if (!file)
+        return 0;
+    ok = blocks->write(blocks->context, file, 0, text, sizeof(text) - 1);
+    blocks->release(blocks->context, file);
+
+    payloads.handles = mm_chunk_handle_services();
+    payloads.files = blocks;
+    profile = mm_native_chunk_archive_profile(&payloads, source.path.unit == 2 ? MM_TEXT_UTF16_LE : MM_TEXT_WINDOWS,
+                                              0, 0);
+    output.profile = &profile;
+    output.paths = &paths;
+    compile.output = &output;
+    compile.context = &diagnostics;
+    compile.write_line = count_compile_line;
+    ok = ok && mm_native_chunky_compile(&source, &destination, &compile) && !diagnostics;
+    archive = ok ? mm_chunk_archive_open_named(&profile, &destination, 0, NULL, NULL) : NULL;
+    if (archive)
+    {
+        ok = mm_chunk_owner_locate(mm_chunk_archive_reader(archive)->storage, 0x44415441UL, 1, &extent, &packed) &&
+             !packed && extent.length == 1 && blocks->read(blocks->context, extent.file, extent.offset, &byte, 1) &&
+             byte == 42;
+        ok = mm_chunk_archive_close(archive) == MM_CHUNK_OK && ok;
+    }
+    else
+        ok = 0;
+    if (mm_filename_exists(&destination, &paths) == MM_FILENAME_YES)
+        ok = mm_filename_delete(&destination, &paths) && ok;
+    return mm_filename_delete(&source, &paths) && ok;
+}
+
 static int check_named_stream(const MMNativePathChar *path, void *reference)
 {
     MMFileRegistry registry;
@@ -1001,7 +1061,7 @@ static int check_named_stream(const MMNativePathChar *path, void *reference)
         blocks->release(blocks->context, temporary);
         ok = ok && mm_native_path_info(mm_native_filename_path(&name), &info) == MM_NATIVE_MISSING;
     }
-    ok = ok && !mm_block_file_find(blocks, &query) && check_working_archive(blocks);
+    ok = ok && !mm_block_file_find(blocks, &query) && check_working_archive(blocks) && check_standalone_compile(blocks);
     mm_native_file_registry_dispose(&registry);
     return ok;
 }

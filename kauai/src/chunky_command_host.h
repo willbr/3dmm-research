@@ -2,7 +2,6 @@
 #define KAUAI_CHUNKY_COMMAND_HOST_H
 
 #include "kauai_core.h"
-#include "chcm.h"
 #include "handle_services.h"
 #include "mssio.h"
 #include "private_archive_host.h"
@@ -15,14 +14,21 @@ namespace Chunky {
 inline int KauaiRunChunkyCommand(int argc, char *argv[], unsigned options, MMChunkyCommandList list,
                                 const void *outputPrefix, MMU32 prefixSize, const char *outputError)
 {
+    struct CompileContext
+    {
+        const MMChunkArchiveProfile &archive;
+        const MMFilenamePathHost &paths;
+        PMSNK errors;
+    };
     MessageSinkIO errors(stderr);
     const auto profile = KauaiStandaloneChunkArchiveProfile();
     const auto paths = KauaiFilenamePathHost();
+    CompileContext context = {profile, paths, &errors};
     const MMChunkyCommand command = {
-        static_cast<PMSNK>(&errors), options, &profile, &paths, mm_native_text_host(), sizeof(achar),
+        &context, options, &profile, &paths, mm_native_text_host(), sizeof(achar),
         [](void *context, MMFilenameValue *src, MMFilenameValue *dst) -> int {
-            Compiler compiler;
-            return compiler.FCompileFile(*src, *dst, static_cast<PMSNK>(context));
+            const auto &compile = *static_cast<CompileContext *>(context);
+            return KauaiCompileChunkyFile(compile.archive, compile.paths, src, dst, compile.errors);
         },
         list,
         [](void *, const char *message) { std::fputs(message, stderr); },

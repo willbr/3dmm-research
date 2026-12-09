@@ -49,9 +49,8 @@ class Compiler : public Compiler_PAR
     MMU32 _cactError;
 
   protected:
-    bool _CompileSource(const MMReadStream *, MMFilenameValue *source, String &, MMFilenameValue &destination, PMSNK,
-                        PChunkyFile *editorArchive);
-    bool _CompileFile(MMFilenameValue &source, MMFilenameValue &destination, PMSNK, PChunkyFile *editorArchive);
+    PChunkyFile _CompileSource(const MMReadStream *, MMFilenameValue *source, String &,
+                               MMFilenameValue &destination, PMSNK);
 
   public:
     Compiler(void);
@@ -63,7 +62,6 @@ class Compiler : public Compiler_PAR
 
     PChunkyFile PcflCompile(PFilename pfniSrc, PFilename pfniDst, PMSNK pmsnk);
     PChunkyFile PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFilename pfniDst, PMSNK pmsnk);
-    bool FCompileFile(MMFilenameValue &source, MMFilenameValue &destination, PMSNK pmsnk);
 };
 
 } // end of namespace Chunky

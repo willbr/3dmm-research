@@ -16,6 +16,8 @@
 extern "C" {
 #endif
 
+enum { MM_CHUNKY_COMPILER_CREATOR = 0x43484d50UL }; /* CHMP */
+
 typedef struct MMChunkyImportPath
 {
     void *file;   /* Registered file-provider value. */

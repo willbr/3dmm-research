@@ -43602,3 +43602,31 @@ playback images after collapsing consecutive duplicates matched suite
 `20261209T094939Z-ddcc78d3`. SDL sound requests, both audible Marcus PCM
 captures after trimming surrounding silence, and all 54 retail verdicts
 also matched. Evidence is in `tmp/c89-chomp-native-listing`.
+
+## C89 standalone compile setup (9 December 2026)
+
+Chomp and Movie Chomp bind registered files, the native filename resolver,
+source diagnostics, text conversion, and Kidspace script settings through
+`mm_native_chunky_compile`. The C-only test compiles named source, reopens
+the output, and reads its expected chunk byte. The editor's file and stream
+paths still use tracked storage. Both marked the live lexer buffers without
+assertions on SDL x64 and classic x86. Per editor build, seven file inputs
+and six stream inputs reproduced the previous output and diagnostics.
+
+Both standalone tools matched 44 accepted and 44 rejected source fixtures,
+five same-name compiles, 35 command-line cases, and 18 import path cases per
+tool on SDL x64, SDL x86, and classic x86. Movie Chomp reproduced 60 listings
+per build. Chomp reproduced eight generated Studio archives and the
+40,411,649-byte Studio listing. All 51 focused SDL x64 checks and nine
+focused checks per x86 tool build passed, along with nine C-only x86 checks.
+The new compile host passed strict C89 compilation on Windows x86,
+Windows x64, and Linux x64.
+
+Playback suite `20261209T101139Z-1956421b` completed 18 runs, using six
+retained retail captures and 12 new SDL Studio and Marcus captures. Compared
+with `20261209T095959Z-3f7027e5`, each player matched all 66 seek images,
+authored playback frames, and ordered playback images after collapsing
+consecutive duplicates. SDL sound requests and both audible Marcus PCM
+captures after trimming surrounding silence matched. All 54 retail verdicts
+matched the prior suite, including 23 differences and 13 inconclusive
+results. Evidence is in `tmp/c89-chomp-native-driver`.

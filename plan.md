@@ -5010,9 +5010,14 @@ file's encoding, line endings, and prefix, and reports stdout and file
 write failures. Movie Chomp uses the native archive text profile for
 titles and collection rows.
 
-Next, move standalone compile setup out of `Chunky::Compiler`. Bind the
-registered files, filename resolution, and diagnostics directly to the
-shared C89 compiler while preserving the editor compile entry points.
+Standalone compile setup now binds registered files, filename resolution,
+source diagnostics, script versions, and native text directly to the C89
+compiler. The editor's path and stream entry points still create tracked
+live archives through `Chunky::Compiler`.
+
+Next, give both standalone commands a native C89 file registry and naming
+state. Move the remaining command diagnostics and listing configuration
+across that boundary so Chomp and Movie Chomp can link without Kauai.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
