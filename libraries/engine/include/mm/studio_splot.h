@@ -1,5 +1,6 @@
 #ifndef MM_ENGINE_STUDIO_SPLOT_H
 #define MM_ENGINE_STUDIO_SPLOT_H
+#include "movie_edit.h"
 #include "random.h"
 #include "tag.h"
 #ifdef __cplusplus
@@ -33,7 +34,7 @@ typedef enum MMStudioSplotEffect
     MM_STUDIO_SPLOT_STOP_SOUND, MM_STUDIO_SPLOT_PURGE_FILES, MM_STUDIO_SPLOT_CACHE_BACKGROUND,
     MM_STUDIO_SPLOT_ADD_SCENE, MM_STUDIO_SPLOT_BUILD_CAMERA_TAG, MM_STUDIO_SPLOT_CACHE_TAG,
     MM_STUDIO_SPLOT_CHANGE_CAMERA, MM_STUDIO_SPLOT_INSERT_ACTOR, MM_STUDIO_SPLOT_RESET_TOOL,
-    MM_STUDIO_SPLOT_ADD_MUSIC, MM_STUDIO_SPLOT_PLAY_SOUND, MM_STUDIO_SPLOT_CLOSE_SCENE,
+    MM_STUDIO_SPLOT_PLAY_SOUND, MM_STUDIO_SPLOT_CLOSE_SCENE,
     MM_STUDIO_SPLOT_CLEAR_UNDO, MM_STUDIO_SPLOT_HANDOFF, MM_STUDIO_SPLOT_RELEASE_GRAPHICS,
     MM_STUDIO_SPLOT_RESTORE_PALETTE, MM_STUDIO_SPLOT_RELEASE_MOVIE
 } MMStudioSplotEffect;
@@ -51,6 +52,7 @@ typedef struct MMStudioSplotServices
     void *context;
     int purge_cached_files;
     int (*effect)(void *, MMStudioSplotEffect, MMStudioSplotRequest *);
+    MMMovieEditScope with_edit;
 } MMStudioSplotServices;
 
 /* Start with a zeroed owner at a stable address. Each deck samples the clock

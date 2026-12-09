@@ -725,8 +725,7 @@ class Movie : public Movie_PAR
     // Updates roll call for an imported movie
     bool _FAdoptMsndInMvie(MMResourceCache *, ChunkNumber cnoScen); // Adopt msnd chunks as children of the movie
 
-    bool FAddBkgdSnd(const MMTag *tag, tribool fLoop, tribool fQueue, long vlm = vlmNil, long sty = styNil);
-    bool FAddActrSnd(const MMTag *tag, tribool fLoop, tribool fQueue, tribool fActnCel, long vlm, long sty);
+    int WithEdit(MMMovieEditApply, const void *);
     bool FApplyListenerEdits(PScene scene, PActor actor, const MMSoundLevelEdit *changes, MMU32 count);
 
     //

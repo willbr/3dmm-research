@@ -84,12 +84,18 @@ struct SplotMachine::SplotHost : DocumentStorageHost
     PGraphicsObject parent = nullptr;
     PMovieClientCallbacks client = nullptr;
 #ifdef BUG1907
-    const MMStudioSplotServices services{this, 1, Call};
+    const MMStudioSplotServices services{this, 1, Call, WithEdit};
 #else
-    const MMStudioSplotServices services{this, 0, Call};
+    const MMStudioSplotServices services{this, 0, Call, WithEdit};
 #endif
 
     explicit SplotHost(SplotMachine &machine) : DocumentStorageHost(nullptr), machine(machine) {}
+
+    static int WithEdit(void *context, MMMovieEditApply apply, const void *request)
+    {
+        auto &host = *static_cast<SplotHost *>(context);
+        return host.Guard([&] { return host.machine._pmvie->WithEdit(apply, request); });
+    }
 
     static int Call(void *context, MMStudioSplotEffect effect, MMStudioSplotRequest *request)
     {
@@ -191,8 +197,6 @@ struct SplotMachine::SplotHost : DocumentStorageHost
                 machine._pmvie->Pscen()->SelectActr(pvNil);
                 machine._pmvie->PmvuCur()->SetTool(toolDefault);
                 break;
-            case MM_STUDIO_SPLOT_ADD_MUSIC:
-                return machine._pmvie->FAddBkgdSnd(&request->tag, tribool::tYes, tribool::tNo);
             case MM_STUDIO_SPLOT_PLAY_SOUND: mm_frame_sound_queue_play(machine._pmvie->SoundQueue()); break;
             case MM_STUDIO_SPLOT_CLOSE_SCENE: machine._pmvie->FSwitchScen(ivNil); break;
             case MM_STUDIO_SPLOT_CLEAR_UNDO: machine._pmvie->ClearUndo(); break;

@@ -539,7 +539,8 @@ MMMovieUndoServices Movie::_UndoServices()
 
 MMMovieEditServices Movie::_EditServices()
 {
-    static_assert(rOne == 65536 && vlmNil == -1 && styNil == 0 && styMidi == 4, "Movie edit scalar/sound ABI");
+    static_assert(rOne == 65536 && vlmNil == MM_MOVIE_SOUND_DEFAULT_VOLUME &&
+                  styNil == MM_MOVIE_SOUND_DEFAULT_STYLE && styMidi == 4, "Movie edit scalar/sound ABI");
     MMMovieEditServices s = {};
     s.context = this; s.data = &_data; s.scenes = &_scenes;
     s.rollcall = _RollCallServices();
@@ -1736,76 +1737,11 @@ bool Movie::FScaleActr(BRS brs)
     return mm_movie_edit_actor(MM_MOVIE_EDIT_SCALE, &q, &services) != 0;
 }
 
-/****************************************************
- *
- * Adds a sound to the background
- *
- * Parameters:
- *  tag - tag to the MovieSoundMSND to insert
- *  fLoop - play snd over and over?
- *  fQueue - replace existing sounds, or queue afterwards?
- *  vlm - volume to play sound
- *  sty - sound type
- *
- * Returns:
- *  fFalse if there was a failure, else fTrue.
- *
- ****************************************************/
-bool Movie::FAddBkgdSnd(const MMTag *tag, tribool fLoop, tribool fQueue, long vlm, long sty)
+int Movie::WithEdit(MMMovieEditApply apply, const void *request)
 {
-    AssertThis(0); AssertPo(Pscen(), 0);
-    MMTag value = {};
+    AssertBaseThis(0);
     const auto services = _EditServices();
-    MMMovieEditRequest q = {};
-    if (tag)
-    {
-        value = *tag;
-        if (value.sid != ksidUseCrf)
-            value.cache = nullptr;
-        q.tag = &value;
-    }
-    q.loop = fLoop;
-    q.queue = fQueue;
-    q.volume = vlm;
-    q.style = sty;
-    return mm_movie_edit_scene(MM_MOVIE_EDIT_BACKGROUND_SOUND, &q, &services) != 0;
-}
-
-/****************************************************
- *
- * Adds a sound to an actor
- *
- * Parameters:
- *  pactr - actor to attach sound to
- *  tag - tag to the MovieSoundMSND to insert
- *  fLoop - play snd over and over?
- *  fQueue - replace existing sounds, or queue afterwards?
- *  vlm - volume to use (vlmNil -> use pmsnd volume)
- *  sty - type to use (styNil -> use pmsnd sty)
- *
- * Returns:
- *  fFalse if there was a failure, else fTrue.
- *
- ****************************************************/
-bool Movie::FAddActrSnd(const MMTag *tag, tribool fLoop, tribool fQueue, tribool fActnCel, long vlm, long sty)
-{
-    AssertThis(0); AssertPo(Pscen(), 0);
-    MMTag value = {};
-    const auto services = _EditServices();
-    MMMovieEditRequest q = {};
-    if (tag)
-    {
-        value = *tag;
-        if (value.sid != ksidUseCrf)
-            value.cache = nullptr;
-        q.tag = &value;
-    }
-    q.loop = fLoop;
-    q.queue = fQueue;
-    q.cel = fActnCel;
-    q.volume = vlm;
-    q.style = sty;
-    return mm_movie_edit_actor(MM_MOVIE_EDIT_ACTOR_SOUND, &q, &services) != 0;
+    return apply(request, &services);
 }
 
 bool Movie::FApplyListenerEdits(PScene scene, PActor actor, const MMSoundLevelEdit *changes, MMU32 count)
@@ -3800,14 +3736,18 @@ struct MovieView::PressHost : DocumentStorageHost
 
     PressHost(MovieView *view, PCMD_MOUSE command) : DocumentStorageHost(nullptr), view(view), command(command) {}
 
+    static int WithEdit(void *context, MMMovieEditApply apply, const void *request)
+    {
+        auto &host = *static_cast<PressHost *>(context);
+        return host.Guard([&] { return host.view->Pmvie()->WithEdit(apply, request); });
+    }
+
     static int Call(void *context, MMMoviePressOperation operation, MMMoviePressRequest *request)
     {
         auto &host = *static_cast<PressHost *>(context);
         auto view = host.view;
         auto movie = view->Pmvie();
         auto actor = static_cast<PActor>(request->actor);
-        const auto loop = static_cast<tribool>(request->loop);
-        const auto queue = static_cast<tribool>(request->queue);
         return host.Guard([&] {
             switch (operation)
             {
@@ -3851,11 +3791,6 @@ struct MovieView::PressHost : DocumentStorageHost
             case MM_MOVIE_PRESS_BAD_SCENE_SOUND:
                 PushErc(ercSocBadSceneSound);
                 break;
-            case MM_MOVIE_PRESS_ADD_SCENE_SOUND:
-                return int(movie->FAddBkgdSnd(request->sound_tag, loop, queue, vlmNil, styNil));
-            case MM_MOVIE_PRESS_ADD_ACTOR_SOUND:
-                return int(movie->FAddActrSnd(request->sound_tag, loop, queue, static_cast<tribool>(request->cel),
-                                              vlmNil, styNil));
             case MM_MOVIE_PRESS_ACTOR_CLICKED:
                 view->_ActorClicked(actor, fFalse);
                 break;
@@ -3959,7 +3894,7 @@ int MovieView::_MouseDown(CMD_MOUSE *pcmd, const MMMovieTrackServices &tracking)
 
     PressHost host(this, pcmd);
     const MMMoviePressInput input{pcmd->xp, pcmd->yp, RecordGestureModifiers(pcmd->grfcust)};
-    const MMMoviePressServices services{&host, &tracking, PressHost::Call};
+    const MMMoviePressServices services{&host, &tracking, PressHost::Call, PressHost::WithEdit};
     const int status = mm_movie_view_mouse_down(&_viewState, &input, &services);
     host.Rethrow();
     return status;

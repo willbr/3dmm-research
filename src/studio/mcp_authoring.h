@@ -715,7 +715,8 @@ static JVal Tool_ImportSound(const JVal &args)
     if (!copied)
         return ContentError("Cannot import the sound file");
     const MMTag tag{ksidUseCrf, resources, kctgMsnd, number};
-    if (!movie->FAddBkgdSnd(&tag, tNo, tNo, vlmNil, stySpeech))
+    const MMMovieSoundPlacement cue{&tag, 0, 0, 0, 0, MM_MOVIE_SOUND_DEFAULT_VOLUME, MM_SOUND_STYLE_SPEECH};
+    if (movie->WithEdit(mm_movie_edit_place_sound, &cue) <= 0)
         return ContentError("Cannot place the sound cue");
     AuthorRefresh(movie);
     return ContentText("Sound imported and placed at the current frame.");

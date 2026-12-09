@@ -1913,6 +1913,11 @@ The Recorder lends the temporary WAVE and the entered title to the import.
 C selects a successful take by its chunk number and orders cleanup of the
 temporary file. The authoring request autosaves and retrieves the working
 cache in the same scope. The authoring host uses it to place the cue.
+The stage sound tools, Splot music and authoring use the typed C89
+placement request. Each host lends the live movie edit services. C
+normalizes external tags, dispatches actor or scene placement and uses
+the existing undo transaction. Stage placements keep the tool's loop,
+queue and motion-match choices.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

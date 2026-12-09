@@ -1219,14 +1219,17 @@ static int actor_edits(void)
 {
     Test t;
     MMMovieEditRequest q;
+    MMMovieSoundPlacement sound = {0};
     int kind, fail, type;
     memset(&q, 0, sizeof(q));
     q.factor = 49152;
     q.frame = 17;
     q.costume = 12;
     q.custom = 2;
-    q.loop = q.queue = q.cel = 2;
-    q.volume = -1;
+    sound.actor = 1;
+    sound.loop = sound.queue = sound.cel = 2;
+    sound.volume = MM_MOVIE_SOUND_DEFAULT_VOLUME;
+    sound.style = MM_MOVIE_SOUND_DEFAULT_STYLE;
     for (kind = MM_MOVIE_EDIT_ROTATE; kind <= MM_MOVIE_EDIT_REMOVE; ++kind)
         for (fail = 0; fail <= 1; ++fail)
         {
@@ -1240,12 +1243,16 @@ static int actor_edits(void)
             if (kind == MM_MOVIE_EDIT_ACTOR_SOUND)
             {
                 t.actor.tag.type = MM_SOUND_TYPE;
+                sound.tag = &t.actor.tag;
                 t.s.sound_lookup = lookup_sound_open(&t.sound_cache, &t, fetch_actor_sound, actor_sound_info);
             }
             q.tag = &t.actor.tag;
             if (fail)
                 t.fail = FAIL_APPLY;
-            CHECK(mm_movie_edit_actor(kind, &q, &t.s) == !fail);
+            if (kind == MM_MOVIE_EDIT_ACTOR_SOUND)
+                CHECK(mm_movie_edit_place_sound(&sound, &t.s) == !fail);
+            else
+                CHECK(mm_movie_edit_actor(kind, &q, &t.s) == !fail);
             CHECK(t.dirty == (!fail && kind != MM_MOVIE_EDIT_ACTOR_SOUND));
             CHECK(t.invalidates == t.dirty && t.nuked == (!fail && kind == MM_MOVIE_EDIT_REMOVE));
             if (t.invalidates)
@@ -1493,6 +1500,8 @@ static int scene_edits(void)
     Test t;
     MMMovieEditRequest q;
     MMTag tag = {2, NULL, MM_SOUND_TYPE, 5};
+    MMTag external = {0};
+    MMMovieSoundPlacement sound = {0};
     MMSceneTrack *track = &t.scene_owner.tracks[MM_SCENE_FRAMES];
     const MMSceneSound *packet;
     MMSceneSoundTag record;
@@ -1506,6 +1515,12 @@ static int scene_edits(void)
     q.volume = 101;
     q.style = 3;
     q.loop = 2;
+    external = tag;
+    external.cache = &t;
+    sound.tag = &external;
+    sound.loop = q.loop;
+    sound.volume = q.volume;
+    sound.style = q.style;
     for (kind = MM_MOVIE_EDIT_CAMERA; kind <= MM_MOVIE_EDIT_BACKGROUND_SOUND; ++kind)
         for (fail = 0; fail <= 1; ++fail)
         {
@@ -1515,7 +1530,10 @@ static int scene_edits(void)
             if (fail)
                 t.fail = kind == MM_MOVIE_EDIT_CAMERA ? FAIL_CACHE :
                          kind == MM_MOVIE_EDIT_BACKGROUND_SOUND ? FAIL_APPLY : FAIL_COMMIT;
-            CHECK(mm_movie_edit_scene(kind, &q, &t.s) == !fail);
+            if (kind == MM_MOVIE_EDIT_BACKGROUND_SOUND)
+                CHECK(mm_movie_edit_place_sound(&sound, &t.s) == !fail);
+            else
+                CHECK(mm_movie_edit_scene(kind, &q, &t.s) == !fail);
             CHECK(t.dirty == (!fail && kind != MM_MOVIE_EDIT_BACKGROUND_SOUND));
             CHECK(t.invalidates == (!fail && kind == MM_MOVIE_EDIT_CAMERA));
             CHECK(t.undo.refs == !fail);
@@ -1549,7 +1567,7 @@ static int scene_edits(void)
                     CHECK(mm_scene_track_get(track, 0, &event) && event.kind == MM_SCENE_PLAY_SOUND &&
                           packet->fLoop == 1 && t.undo.sound.style == q.style);
                     mm_scene_sound_get_tag(packet, 0, &record);
-                    CHECK(record.child == 29 && same_tag(&record.tag, &tag));
+                    CHECK(record.child == 29 && same_tag(&record.tag, &tag) && external.cache == &t);
                 }
             }
             dispose_scene(&t);
@@ -3946,6 +3964,7 @@ typedef struct SplotProbe
     unsigned size, openings[MM_STUDIO_SPLOT_ASSET_COUNT];
     int open[MM_STUDIO_SPLOT_ASSET_COUNT], reads, busy, purges, handoffs, failure;
     MMI32 sounds;
+    MMU32 music;
 } SplotProbe;
 
 static MMU32 splot_clock(void *context)
@@ -4006,11 +4025,23 @@ static int splot_effect(void *context, MMStudioSplotEffect effect, MMStudioSplot
     return 1;
 }
 
+static int splot_edit(void *context, MMMovieEditApply apply, const void *request)
+{
+    SplotProbe *probe = context;
+    const MMMovieSoundPlacement *sound = request;
+    if (apply != mm_movie_edit_place_sound || probe->effects[probe->size - 1] != MM_STUDIO_SPLOT_CACHE_TAG ||
+        sound->actor || !sound->loop || sound->queue || sound->cel || sound->tag->sid != 2 ||
+        sound->volume != MM_MOVIE_SOUND_DEFAULT_VOLUME || sound->style != MM_MOVIE_SOUND_DEFAULT_STYLE)
+        return -1;
+    probe->music = sound->tag->number;
+    return 1;
+}
+
 static int studio_splot(void)
 {
     MMStudioSplot splot = {0};
     SplotProbe probe = {0};
-    MMStudioSplotServices services = {NULL, 1, splot_effect};
+    MMStudioSplotServices services = {NULL, 1, splot_effect, splot_edit};
     MMI32 flags[MM_STUDIO_SPLOT_ROLL_COUNT] = {0};
     MMI32 first[MM_STUDIO_SPLOT_ASSET_COUNT];
     const MMStudioSplotEffect accept[] = {
@@ -4069,6 +4100,7 @@ static int studio_splot(void)
         CHECK(probe.effects[2] == MM_STUDIO_SPLOT_REMOVE_SCENE &&
               probe.effects[probe.size - 2] == MM_STUDIO_SPLOT_PLAY_SOUND &&
               probe.camera_slot == (MMU32)(110 + splot.selected[MM_STUDIO_SPLOT_CAMERA]) &&
+              probe.music == (MMU32)(140 + splot.selected[MM_STUDIO_SPLOT_MUSIC]) &&
               probe.sounds == MM_FRAME_SOUND_LONG);
     }
     probe.failure = MM_STUDIO_SPLOT_CACHE_BACKGROUND + 1;
@@ -7076,12 +7108,13 @@ typedef struct PressProbe
 {
     MMMovieViewState view;
     MMMoviePressRequest last_request;
+    MMMovieSoundPlacement placement;
     int calls[24];
     int count, playing, scene, hit, enabled, accepted, fail_at;
     int actor, actor_template, seen_at_sound, size_at_undo;
 } PressProbe;
 
-enum { PRESS_SLOW_KEYS = -3, PRESS_RELEASE = -2, PRESS_RESTORE_KEYS = -1 };
+enum { PRESS_SOUND_EDIT = -4, PRESS_SLOW_KEYS = -3, PRESS_RELEASE = -2, PRESS_RESTORE_KEYS = -1 };
 
 static int press_probe_track(void *context, MMMovieTrackOperation operation)
 {
@@ -7136,6 +7169,16 @@ static int press_probe_call(void *context, MMMoviePressOperation operation, MMMo
     return 1;
 }
 
+static int press_probe_edit(void *context, MMMovieEditApply apply, const void *request)
+{
+    PressProbe *probe = context;
+    probe->calls[probe->count++] = PRESS_SOUND_EDIT;
+    probe->placement = *(const MMMovieSoundPlacement *)request;
+    if (probe->count == probe->fail_at || apply != mm_movie_edit_place_sound)
+        return -91;
+    return probe->accepted;
+}
+
 static void press_setup(PressProbe *probe, long tool)
 {
     memset(probe, 0, sizeof(*probe));
@@ -7169,8 +7212,7 @@ static int view_mouse_down(void)
     static const int record_refused[] = {PRESS_ACTOR, PRESS(READ_TEMPLATE), PRESS(START_RECORDING), PRESS_FINISH};
     static const int unarmed[] = {PRESS_ACTOR, PRESS_FINISH};
     static const int scene_matcher[] = {PRESS_ACTOR, PRESS(BAD_SCENE_SOUND), PRESS_FINISH};
-    static const int scene_looper[] = {PRESS_ACTOR, PRESS(ADD_SCENE_SOUND), PRESS_FINISH};
-    static const int actor_matcher[] = {PRESS_ACTOR, PRESS(ADD_ACTOR_SOUND), PRESS_FINISH};
+    static const int sound_edit[] = {PRESS_ACTOR, PRESS_SOUND_EDIT, PRESS_FINISH};
     static const int deleted[] = {PRESS_ACTOR, PRESS(REMOVE_SCENE), PRESS(UPDATE_ROLL_CALL), PRESS(SCENE_REMOVED),
                                   PRESS(INVALIDATE_BARS), PRESS(UI_SOUND), PRESS_FINISH};
     static const int chop_refused[] = {PRESS_NO_ACTOR, PRESS(CHOP_SCENE), PRESS_FINISH};
@@ -7191,6 +7233,7 @@ static int view_mouse_down(void)
     tracking.call = press_probe_track;
     services.tracking = &tracking;
     services.call = press_probe_call;
+    services.with_edit = press_probe_edit;
 
     press_setup(&probe, MM_MOVIE_TOOL_COMPOSE);
     probe.playing = 1;
@@ -7245,23 +7288,31 @@ static int view_mouse_down(void)
     press_setup(&probe, MM_MOVIE_TOOL_MATCHER);
     CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
     EXPECT_PRESS(unarmed);
-    CHECK(!probe.last_request.sound_tag);
+    CHECK(!probe.placement.tag);
     probe.count = 0;
     mm_movie_view_set_tool_tag(&probe.view, &sound_tag, mm_tag_local_cache_services());
     CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
     EXPECT_PRESS(scene_matcher);
+    CHECK(!probe.placement.tag);
     probe.count = 0;
     probe.hit = 1;
     CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
-    EXPECT_PRESS(actor_matcher);
-    CHECK(probe.last_request.cel && probe.last_request.queue && !probe.last_request.loop &&
-          probe.last_request.sound_tag == &probe.view.tool_tag && probe.last_request.sound_tag->number == 115);
+    EXPECT_PRESS(sound_edit);
+    CHECK(probe.placement.actor && probe.placement.cel && probe.placement.queue && !probe.placement.loop &&
+          probe.placement.tag == &probe.view.tool_tag && probe.placement.tag->number == 115 &&
+          probe.placement.volume == MM_MOVIE_SOUND_DEFAULT_VOLUME &&
+          probe.placement.style == MM_MOVIE_SOUND_DEFAULT_STYLE);
     press_setup(&probe, MM_MOVIE_TOOL_LOOPER);
     mm_movie_view_set_tool_tag(&probe.view, &sound_tag, mm_tag_local_cache_services());
     CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
-    EXPECT_PRESS(scene_looper);
-    CHECK(!probe.last_request.cel && probe.last_request.queue && probe.last_request.loop &&
-          probe.last_request.sound_tag == &probe.view.tool_tag);
+    EXPECT_PRESS(sound_edit);
+    CHECK(!probe.placement.actor && !probe.placement.cel && probe.placement.queue && probe.placement.loop &&
+          probe.placement.tag == &probe.view.tool_tag);
+    probe.count = 0;
+    probe.view.mouse_down_seen = 0;
+    probe.fail_at = 7;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == -91 && !probe.view.mouse_down_seen);
+    CHECK(probe.count == probe.fail_at && probe.calls[probe.count - 1] == PRESS_SOUND_EDIT);
 
     press_setup(&probe, MM_MOVIE_TOOL_DELETE_SCENE);
     probe.accepted = 1;

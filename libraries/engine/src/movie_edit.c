@@ -2317,19 +2317,27 @@ static int movie_press_tool(MMMovieViewState *view, MMMoviePressRequest *request
     case MM_MOVIE_TOOL_SOUNDER:
     case MM_MOVIE_TOOL_LOOPER:
     case MM_MOVIE_TOOL_MATCHER:
+    {
+        MMMovieSoundPlacement sound = {0};
         if (view->tool_tag.sid == MM_MOVIE_VIEW_NO_TOOL_TAG)
             break;
-        request->sound_tag = &view->tool_tag;
-        request->loop = tool == MM_MOVIE_TOOL_LOOPER;
-        request->queue = (request->modifiers & MM_RECORD_GESTURE_COMMAND) != 0;
-        request->cel = tool == MM_MOVIE_TOOL_MATCHER;
-        if (request->actor)
-            PRESS_TRY(ADD_ACTOR_SOUND);
-        else if (request->cel)
+        sound.actor = request->actor != NULL;
+        sound.cel = tool == MM_MOVIE_TOOL_MATCHER;
+        if (!sound.actor && sound.cel)
+        {
             PRESS_TRY(BAD_SCENE_SOUND);
-        else
-            PRESS_TRY(ADD_SCENE_SOUND);
+            break;
+        }
+        sound.tag = &view->tool_tag;
+        sound.loop = tool == MM_MOVIE_TOOL_LOOPER;
+        sound.queue = (request->modifiers & MM_RECORD_GESTURE_COMMAND) != 0;
+        sound.volume = MM_MOVIE_SOUND_DEFAULT_VOLUME;
+        sound.style = MM_MOVIE_SOUND_DEFAULT_STYLE;
+        status = s->with_edit(s->context, mm_movie_edit_place_sound, &sound);
+        if (status < 0)
+            return status;
         break;
+    }
 
     case MM_MOVIE_TOOL_LISTENER:
     case MM_MOVIE_TOOL_ACTION:
@@ -3264,21 +3272,41 @@ void mm_movie_actor_drag_sample(MMMovieActorDrag *drag, const MMMovieActorDragIn
     s->adjust_cursor(s->view);
 }
 
+int mm_movie_edit_place_sound(const void *context, const MMMovieEditServices *s)
+{
+    const MMMovieSoundPlacement *sound = context;
+    MMMovieEditRequest edit = {0};
+    MMTag tag;
+    if (!sound->tag || !s->scenes->open)
+        return 0;
+    tag = *sound->tag;
+    if (tag.sid != 0)
+        tag.cache = NULL;
+    edit.tag = &tag;
+    edit.loop = sound->loop;
+    edit.queue = sound->queue;
+    edit.cel = sound->cel;
+    edit.volume = sound->volume;
+    edit.style = sound->style;
+    return sound->actor ? mm_movie_edit_actor(MM_MOVIE_EDIT_ACTOR_SOUND, &edit, s)
+                        : mm_movie_edit_scene(MM_MOVIE_EDIT_BACKGROUND_SOUND, &edit, s);
+}
+
 static int add_background_sound(const MMMovieEditRequest *input, const MMMovieEditServices *s)
 {
     MMI32 volume = input->volume, style = input->style;
     MMTag tag;
     MMSceneEditServices edit;
-    if (volume == -1 || style == 0)
+    if (volume == MM_MOVIE_SOUND_DEFAULT_VOLUME || style == MM_MOVIE_SOUND_DEFAULT_STYLE)
     {
         MMSoundOwner *sound = mm_sound_lookup(input->tag, &s->sound_lookup);
         const MMSoundResource *resource;
         if (!sound)
             return 0;
         resource = &mm_sound_owner_state(sound)->resource;
-        if (volume == -1)
+        if (volume == MM_MOVIE_SOUND_DEFAULT_VOLUME)
             volume = resource->volume;
-        if (style == 0)
+        if (style == MM_MOVIE_SOUND_DEFAULT_STYLE)
             style = resource->style;
         mm_sound_owner_release(sound);
     }

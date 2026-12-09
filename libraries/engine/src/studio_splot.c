@@ -213,6 +213,7 @@ static int cache_asset(const MMStudioSplot *splot, MMStudioSplotAsset asset, con
 
 static int build_scene(const MMStudioSplot *splot, const MMStudioSplotServices *s, MMStudioSplotRequest *request)
 {
+    MMMovieSoundPlacement music = {0};
     MMTag background;
     int status = replace_scene(s, request);
     if (status > 0)
@@ -252,7 +253,13 @@ static int build_scene(const MMStudioSplot *splot, const MMStudioSplotServices *
     if (status > 0)
         status = cache_asset(splot, MM_STUDIO_SPLOT_MUSIC, s, request);
     if (status > 0)
-        status = SPLOT_CALL(ADD_MUSIC);
+    {
+        music.tag = &request->tag;
+        music.loop = 1;
+        music.volume = MM_MOVIE_SOUND_DEFAULT_VOLUME;
+        music.style = MM_MOVIE_SOUND_DEFAULT_STYLE;
+        status = s->with_edit(s->context, mm_movie_edit_place_sound, &music);
+    }
     if (status > 0)
         status = SPLOT_CALL(PLAY_SOUND);
     return status;

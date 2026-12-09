@@ -5282,8 +5282,14 @@ and selects the published cue on success. Studio authoring requests an
 autosave and the working cache before importing and uses that cache to
 place the cue. The old Movie file import method has been removed.
 
-Next, route stage tools and authoring directly through the typed C89 movie
-sound edit services and remove the Movie sound placement wrappers.
+The stage Sounder, Looper and Matcher, Splot music and Studio authoring
+now call one typed C89 sound placement operation. C selects the actor
+or scene edit, resolves requested defaults, and normalizes the source
+tag before handing the cue to the existing undo transaction. The Movie
+sound placement wrappers have been removed.
+
+Next, bind unused-sound detection directly into the C89 movie close
+transaction and remove the remaining native sound scan and adoption shims.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

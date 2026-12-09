@@ -44837,3 +44837,34 @@ suite `20261209T171515Z-68ba880a`. Studio and Marcus matched the
 previous images, frame sequences, observed sound requests and Marcus
 PCM. The full Studio authoring workflow saved the same movie bytes as
 the previous build. Evidence is in `tmp/c89-studio-recording-import`.
+
+## C89 Studio sound placement (9 December 2026)
+
+The stage fixture checks actor Matcher and scene Looper placement,
+including the queue modifier, default sound values and fatal edit
+errors. The movie edit tests use the placement operation to exercise
+actor and scene undo and external tag normalization. The Splot fixture
+checks that the selected music reaches the looping scene placement.
+All 130 focused x64 tests, 14 standalone x86 tests and four Classic x86
+tests passed, including the strict C89 checks. Studio and Marcus
+rebuilt, Marcus relaunched, and the native traces matched.
+
+Live Studio placed motion-matched, ordinary and queued actor cues.
+Undo and redo restored the authored frames and queue, and the reopened
+movie matched the previous bytes and sampled actor state. Splot
+previewed a music-only roll, handed off its scene and reopened the
+saved movie. Browser WAVE and MIDI cues auditioned after reopening,
+and authoring saved the same imported cue bytes as before. The MIDI
+check passed on retry after Studio exited before the browser opened.
+
+Fresh captures of the actor movie in suite
+`20261209T172139Z-b4e3003f` reproduced all 18 verdicts from the earlier
+retail comparison. Both ports matched the nine authored playback
+frames and repeated the three changed pixels across two retail seek
+images. SDL matched all three retail sound requests. Both ports
+still differed from retail in mixed PCM.
+
+The 12 runs in suite `20261209T172250Z-ddf36c29` reproduced the
+previous sound and caption fixtures. The full Studio authoring workflow
+saved identical movie bytes. Evidence is in
+`tmp/c89-studio-sound-placement`.

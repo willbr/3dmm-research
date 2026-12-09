@@ -86,6 +86,21 @@ extern "C"
         const struct MMSceneContentServices *paste_scene;
     } MMMovieEditServices;
 
+    /* Bind the live movie services for a synchronous edit. Fatal host errors
+     * can return a negative status to the caller for cleanup. */
+    typedef int (*MMMovieEditApply)(const void *, const MMMovieEditServices *);
+    typedef int (*MMMovieEditScope)(void *, MMMovieEditApply, const void *);
+
+    enum { MM_MOVIE_SOUND_DEFAULT_VOLUME = -1, MM_MOVIE_SOUND_DEFAULT_STYLE = 0 };
+    typedef struct MMMovieSoundPlacement
+    {
+        const MMTag *tag;
+        int actor, loop, queue, cel;
+        MMI32 volume, style;
+    } MMMovieSoundPlacement;
+    /* Place a sound on the selected actor or in the open scene. */
+    int mm_movie_edit_place_sound(const void *placement, const MMMovieEditServices *);
+
     enum
     {
         MM_MOVIE_DRAG_COMPOSE,
@@ -855,7 +870,7 @@ extern "C"
     {
         MM_MOVIE_PRESS_RESET_SELECTION, MM_MOVIE_PRESS_IS_PLAYING, MM_MOVIE_PRESS_HAS_SCENE,
         MM_MOVIE_PRESS_PICK_ACTOR, MM_MOVIE_PRESS_REMEMBER_POINTER,
-        MM_MOVIE_PRESS_BAD_SCENE_SOUND, MM_MOVIE_PRESS_ADD_SCENE_SOUND, MM_MOVIE_PRESS_ADD_ACTOR_SOUND,
+        MM_MOVIE_PRESS_BAD_SCENE_SOUND,
         MM_MOVIE_PRESS_ACTOR_CLICKED, MM_MOVIE_PRESS_OPEN_LISTENER, MM_MOVIE_PRESS_UI_SOUND,
         MM_MOVIE_PRESS_REMOVE_SCENE, MM_MOVIE_PRESS_UPDATE_ROLL_CALL, MM_MOVIE_PRESS_SCENE_REMOVED,
         MM_MOVIE_PRESS_INVALIDATE_BARS, MM_MOVIE_PRESS_REMOVE_ACTOR, MM_MOVIE_PRESS_CHOP_SCENE,
@@ -876,10 +891,8 @@ extern "C"
     {
         MMSceneActorPointerInput pointer;
         void *actor, *actor_template;
-        const MMTag *sound_tag; /* Borrowed for the add-sound callback. */
         MMI32 part;
         unsigned modifiers;
-        int loop, queue, cel;
         int with_modifiers, transform, backwards, clipboard, paste_hit;
     } MMMoviePressRequest;
     typedef struct MMMoviePressServices
@@ -890,6 +903,7 @@ extern "C"
          * edit refusals are nonfatal. ACTOR_EASEL returns whether it changed
          * the movie. Negative host errors stop the sequence. */
         int (*call)(void *, MMMoviePressOperation, MMMoviePressRequest *);
+        MMMovieEditScope with_edit;
     } MMMoviePressServices;
     int mm_movie_view_actor_pointer_tool(long tool);
     int mm_movie_view_mouse_down(MMMovieViewState *, const MMMoviePressInput *, const MMMoviePressServices *);
