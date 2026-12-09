@@ -222,31 +222,31 @@ void ChunkyFile::DumpStn(PString pstn, PFilename name)
 RTCLASS(ChunkyFile)
 RTCLASS(ChunkGraphEnumerator)
 
+static void ReportChunkStorageIssue(void *, int kind)
+{
+    if (kind == MM_EDIT_LOW_MEMORY)
+        Warn("memory failure in ChunkyFile::Delete - adjusting ref counts");
+    else if (kind == MM_EDIT_CYCLE_RISK)
+        Warn("Performing this adoption may cause a cycle");
+    else if (kind == MM_EDIT_INDEX_OPERATION)
+        Bug("invalid chunk table mutation");
+    else if (kind == MM_CHUNK_OWNER_FREE_RANGE)
+        Bug("bad free range");
+    else if (kind == MM_CHUNK_OWNER_MAP_PRESENT)
+        Bug("free map already exists");
+    else if (kind == MM_CHUNK_OWNER_EXTENT_LIMIT)
+        Bug("Requested FileLocation too big");
+    else if (kind == MM_CHUNK_OWNER_MAP_UNREAD)
+        Assert(false, "free map not read yet");
+    else if (kind == MM_CHUNK_OWNER_TABLE_DISPOSAL)
+        Bug("invalid chunk table disposal");
+    else
+        Bug("invalid chunk deletion reference");
+}
+
 MMChunkOwnerFileIO KauaiChunkOwnerFileIO()
 {
-    MMChunkOwnerFileIO io = {};
-    io.issue = [](void *, int kind) {
-        if (kind == MM_EDIT_LOW_MEMORY)
-            Warn("memory failure in ChunkyFile::Delete - adjusting ref counts");
-        else if (kind == MM_EDIT_CYCLE_RISK)
-            Warn("Performing this adoption may cause a cycle");
-        else if (kind == MM_EDIT_INDEX_OPERATION)
-            Bug("invalid chunk table mutation");
-        else if (kind == MM_CHUNK_OWNER_FREE_RANGE)
-            Bug("bad free range");
-        else if (kind == MM_CHUNK_OWNER_MAP_PRESENT)
-            Bug("free map already exists");
-        else if (kind == MM_CHUNK_OWNER_EXTENT_LIMIT)
-            Bug("Requested FileLocation too big");
-        else if (kind == MM_CHUNK_OWNER_MAP_UNREAD)
-            Assert(false, "free map not read yet");
-        else if (kind == MM_CHUNK_OWNER_TABLE_DISPOSAL)
-            Bug("invalid chunk table disposal");
-        else
-            Bug("invalid chunk deletion reference");
-    };
-    io.copy_allocator = KauaiCopyAllocator();
-    return io;
+    return {nullptr, nullptr, ReportChunkStorageIssue, KauaiCopyAllocator()};
 }
 
 MMPrivateArchive *KauaiWorkingArchive(Filename *name, bool create)
@@ -256,7 +256,7 @@ MMPrivateArchive *KauaiWorkingArchive(Filename *name, bool create)
     return mm_private_archive_open_named(KauaiWorkingResourceServices()->archives, &value, create);
 }
 
-MMChunkArchiveProfile KauaiChunkArchiveProfile()
+static MMChunkArchiveProfile KauaiChunkArchiveProfile()
 {
     static_assert(kcvnCur == MM_CHUNK_CURRENT_VERSION && kcvnBack == MM_CHUNK_BACKWARD_VERSION &&
                   kcvnMin == 1 && sizeof(ChunkyFilePrefix) == MM_CHUNK_PREFIX_BYTES &&
@@ -281,6 +281,19 @@ MMChunkArchiveProfile KauaiChunkArchiveProfile()
     const MMChunkWriteOptions write = {kckidMax, koskCur, DebugShip(1, 0),
         [](MMU32 *number) { (void)number; TrashVar(number); }};
     return {expandedRecords, KauaiCopyAllocator(), io, KauaiChunkPayloadServices(), kcbMaxDataStn, index, write};
+}
+
+MMChunkArchiveProfile KauaiStandaloneChunkArchiveProfile()
+{
+    static const MMChunkPayloadServices payloads = {
+        mm_chunk_handle_services(), KauaiWorkingFileServices(), nullptr, nullptr,
+        [](void *, void **handle) -> int {
+            return vpcodmUtil->FCodeHandle(cfmtNil, handle, mm_chunk_handle_services());
+        }
+    };
+    auto profile = mm_native_chunk_archive_profile(&payloads, koskCur, expandedRecords, DebugShip(1, 0));
+    profile.io.issue = ReportChunkStorageIssue;
+    return profile;
 }
 
 MMChunkLink *ChunkyFile::_NewArchiveLink(void *)
@@ -795,12 +808,7 @@ void ChunkyFile::MarkMem(void)
 {
     AssertThis(0);
     ChunkyFile_PAR::MarkMem();
-    KauaiMarkChunkOwner(_reader);
-}
-
-void KauaiMarkChunkOwner(const MMChunkOwnerRead &reader)
-{
-    const auto &owner = *reader.storage->owner;
+    const auto &owner = _owner;
     if (auto index = static_cast<MMChunkTable *>(owner.files.index))
     {
         MarkPv(index);

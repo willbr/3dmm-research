@@ -9913,12 +9913,14 @@ lexer variables, piece-table and collection storage, subfile and loner
 lists, graph traversal, cursor imports, and payload copy buffers. The piece
 table keeps the registered file operations and read-error reporting.
 Translation retains the 512-byte fallback when its speculative input
-allocation fails. C89 opens and closes the root
-using the registered archive profile. After an assembly error it releases
-the root before removing the output. The native compiler can borrow the
-live reader for debug memory tracking and marks lexer buffers allocated by
-the editor's tracked allocator. The generic editor entry points use the
-host factory and tracked allocators and return its live archive after
+allocation fails. Standalone compile and listing use the native archive
+profile with C heap storage for indexes, maps, runtime data, transfers,
+and payload handles. Subfiles inherit the parent profile. The codec
+manager still supplies byte conversion for packed payloads. C preserves
+the legacy debug padding in the index independently of the allocator.
+The compile driver releases a failed root before removing the output.
+Debug marking visits registered files and the editor's tracked archive
+and lexer buffers. The editor factory returns its live archive after
 compilation.
 
 The compile driver formats located diagnostics from the active C89 lexer.

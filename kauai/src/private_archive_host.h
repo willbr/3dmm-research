@@ -6,10 +6,7 @@
 namespace Chunky
 {
 MMChunkOwnerFileIO KauaiChunkOwnerFileIO();
-MMChunkArchiveProfile KauaiChunkArchiveProfile();
-#ifdef DEBUG
-void KauaiMarkChunkOwner(const MMChunkOwnerRead &);
-#endif
+MMChunkArchiveProfile KauaiStandaloneChunkArchiveProfile();
 }
 
 inline MMPrivateArchiveProfile KauaiPrivateArchiveProfile()

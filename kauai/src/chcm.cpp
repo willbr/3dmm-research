@@ -45,6 +45,11 @@ int PackChunkBlock(void *, void **handle)
     LegacyLong format = cfmtNil;
     return KauaiPackBlockHandle(&format, handle);
 }
+
+int PackStandaloneChunkBlock(void *, void **handle)
+{
+    return vpcodmUtil->FCodeHandle(vpcodmUtil->CfmtDefault(), handle, mm_chunk_handle_services());
+}
 }
 
 RTCLASS(Compiler)
@@ -90,7 +95,6 @@ void Compiler::MarkMem(void)
         else if (const auto reader = _compile->reader)
         {
             const auto &files = reader->storage->owner->files;
-            KauaiMarkChunkOwner(*reader);
             KauaiMarkBlockFile(reader->payloads.files, files.main_file);
             KauaiMarkBlockFile(reader->payloads.files, files.extra_file);
         }
@@ -169,7 +173,6 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
     host.payload_files = &files;
     host.creator = kctgChkCmp;
     host.archive_path_scratch = &scratch;
-    host.subfile_io = KauaiChunkOwnerFileIO();
 #ifdef DEBUG
     host.trash_unused = 1;
 #endif
@@ -196,6 +199,7 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
     {
         const auto allocator = Group::CollectionAllocator();
         host.allocator = &allocator;
+        host.subfile_io = KauaiChunkOwnerFileIO();
 #ifndef MAC
         Filename filename;
         import_path.filename = filename.CoreValue();
@@ -214,7 +218,8 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
         import_path.filename = mm_native_filename_view(&filename);
         mm_filename_owned_init(&import_path.filename, nullptr);
 #endif
-        const auto profile = KauaiChunkArchiveProfile();
+        const auto profile = KauaiStandaloneChunkArchiveProfile();
+        host.pack = PackStandaloneChunkBlock;
         const auto paths = KauaiFilenamePathHost();
         const auto bitmap_diagnostics = KauaiBitmapImportDiagnostics();
         host.bitmap_diagnostics = &bitmap_diagnostics;

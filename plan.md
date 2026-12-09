@@ -4986,9 +4986,15 @@ temporary collections, subfile and loner lists, graph walks, cursor
 imports, and file-backed payload copies. Imported extents still use the
 registered file provider. Editor assembly keeps its tracked allocators.
 
-Next, give standalone root and subfile archives C-owned storage. Preserve
-registered file ownership, the legacy wire format, and editor debug
-tracking while replacing the named compiler's Kauai archive profile.
+Standalone root and nested archives now use the C heap for their index,
+free maps, runtime records, transfer buffers, and payload handles. The
+standalone listing path uses the same archive profile and name codec.
+Registered files keep their existing ownership rules. C applies the legacy
+debug index padding, and the editor retains its tracked archive profile.
+
+Next, give the standalone driver its own C89 pack-format state and codec
+binding. Keep the editor's configurable codec manager and preserve the
+existing packed bytes and diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

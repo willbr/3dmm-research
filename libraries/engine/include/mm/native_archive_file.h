@@ -145,6 +145,10 @@ MMPrivateArchiveProfile mm_native_archive_profile(int encoding, int swapped_unic
 /* Historical Mac and Windows profiles, including the opposite-endian
  * Unicode marker. Portable hosts use the Windows profile. */
 MMPrivateArchiveProfile mm_native_archive_platform_profile(int mac, int wide, int expanded, int trash_unused);
+/* Named tools use C heap storage with the legacy archive limits and name
+ * encoding. The caller binds registered files and compatible payload handles. */
+MMChunkArchiveProfile mm_native_chunk_archive_profile(const MMChunkPayloadServices *, int encoding,
+                                                     int expanded, int debug);
 /* Build a wire-title decoder that borrows the profile. For reading chunk
  * names through an archive reader or directly from counted wire bytes. */
 MMChunkTitleIO mm_native_archive_title_codec(const MMPrivateArchiveProfile *);

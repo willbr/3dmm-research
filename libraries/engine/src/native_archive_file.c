@@ -667,6 +667,29 @@ MMPrivateArchiveProfile mm_native_archive_platform_profile(int mac, int wide, in
     return mm_native_archive_profile(encoding, mac ? MM_TEXT_UTF16_LE : MM_TEXT_UTF16_BE, expanded, trash_unused);
 }
 
+static void invalidate_chunk_number(MMU32 *number)
+{
+    if (number)
+        memset(number, 0xa3, sizeof(*number));
+}
+
+MMChunkArchiveProfile mm_native_chunk_archive_profile(const MMChunkPayloadServices *payloads, int encoding,
+                                                     int expanded, int debug)
+{
+    const MMPrivateArchiveProfile text = mm_native_archive_profile(encoding, encoding, expanded, debug);
+    MMChunkArchiveProfile profile = {0};
+    profile.expanded = expanded;
+    profile.payloads = payloads;
+    profile.max_name_bytes = 2 + (MM_STRING_MAX + 2) * 2;
+    profile.index.legacy_name = text.legacy_name;
+    profile.index.trash_unused = debug;
+    profile.write.max_references = expanded ? MM_STORAGE_LIMIT : 65535;
+    profile.write.system = encoding;
+    profile.write.scan_all_references = debug;
+    profile.write.invalidate_number = debug ? invalidate_chunk_number : NULL;
+    return profile;
+}
+
 static MMI32 convert_archive_title(void *context, const void *input, MMU32 bytes, int encoding,
                                   void *output, MMU32 capacity)
 {

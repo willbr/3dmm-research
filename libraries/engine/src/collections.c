@@ -462,7 +462,11 @@ int mm_group_insert_bytes(MMGroup *g, MMU32 i, MMU32 offset, MMU32 bytes, const 
             adjust(g, (MMU32)loc.offset + 1, g->bytes + 1, (MMI32)extra);
         }
         else
+        {
+            /* The aligned tail is serialized with the group in debug archives. */
+            trash(g->trash_unused, g->storage->buffers[0].data + end, extra);
             g->bytes += extra;
+        }
     }
     p = g->storage->buffers[0].data + (MMU32)loc.offset + offset;
     if (offset < (MMU32)loc.bytes)

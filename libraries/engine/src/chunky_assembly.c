@@ -246,7 +246,7 @@ static MMChunkArchive *open_subfile(const Assembly *a)
     }
     profile.expanded = storage->owner->expanded_runtime;
     profile.allocator = storage->allocator;
-    profile.io = host->subfile_io;
+    profile.io = a->standalone ? storage->io : host->subfile_io;
     profile.payloads = &parent->payloads;
     profile.max_name_bytes = parent->max_name_bytes;
     profile.index = parent->index;

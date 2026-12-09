@@ -16,7 +16,7 @@ inline int KauaiRunChunkyCommand(int argc, char *argv[], unsigned options, MMChu
                                 const void *outputPrefix, MMU32 prefixSize, const char *outputError)
 {
     MessageSinkIO errors(stderr);
-    const auto profile = KauaiChunkArchiveProfile();
+    const auto profile = KauaiStandaloneChunkArchiveProfile();
     const auto paths = KauaiFilenamePathHost();
     const MMChunkyCommand command = {
         static_cast<PMSNK>(&errors), options, &profile, &paths, KauaiText::Services(), sizeof(achar),

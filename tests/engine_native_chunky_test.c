@@ -662,6 +662,7 @@ static int check_archive_profiles(void)
     static const unsigned char ansi_title[] = {3, 3, 3, 'A', 0x92, 'Z', 0};
     static const unsigned char utf16_title[] = {4, 4, 0, 2, 0, 'A', 0, 'z', 0, 0};
     const unsigned short order = 1;
+    const MMChunkPayloadServices payloads = {0};
     unsigned char wire[24];
     unsigned short converted[3];
     size_t i;
@@ -672,8 +673,18 @@ static int check_archive_profiles(void)
         const unsigned unit = i < 2 ? 1 : 2;
         const int mac = i % 2 == 0;
         const MMPrivateArchiveProfile profile = mm_native_archive_platform_profile(mac, unit == 2, 1, 1);
+        const MMChunkArchiveProfile compact = mm_native_chunk_archive_profile(&payloads, encoding, 0, 0);
+        const MMChunkArchiveProfile expanded = mm_native_chunk_archive_profile(&payloads, encoding, 1, 1);
         const MMChunkTitleIO codec = mm_native_archive_title_codec(&profile);
         MMMovieTitle title;
+        if (compact.payloads != &payloads || compact.expanded || compact.allocator || compact.io.copy_allocator ||
+            compact.index.table_allocator || compact.index.legacy_name != profile.legacy_name ||
+            compact.index.trash_unused || compact.write.scan_all_references || compact.write.invalidate_number ||
+            compact.write.max_references != 65535 || compact.write.system != (MMU32)encoding ||
+            compact.max_name_bytes != 516 || !expanded.expanded || expanded.allocator ||
+            expanded.index.table_allocator || !expanded.index.trash_unused || !expanded.write.scan_all_references ||
+            !expanded.write.invalidate_number || expanded.write.max_references != MM_STORAGE_LIMIT)
+            return 0;
         written = 99;
         size = 2 + 4 * unit;
         memset(wire, 0xa5, sizeof(wire));

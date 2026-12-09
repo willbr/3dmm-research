@@ -43487,3 +43487,32 @@ seek images, the authored playback frame sequence, and the ordered playback
 images after collapsing consecutive duplicates. SDL sound events, both
 audible Marcus PCM captures after trimming surrounding silence, and all 54
 retail verdicts also matched. Evidence is in `tmp/c89-chomp-assembly-scratch`.
+
+## C89 standalone archive storage (9 December 2026)
+
+Chomp and Movie Chomp use the native C archive profile for compilation
+and listing. Root and nested archives use C storage for indexes, maps,
+runtime state, transfers, and payload handles. The existing codec manager
+provides byte conversion through those handles. Registered files and the
+editor's tracked archive remain visible to debug marking. The C suite
+checks the four wire encodings, compact and expanded profiles, and the
+legacy debug alignment bytes with an independently initialized C heap.
+
+Both tools matched ten targeted compilation cases, including a packed
+subfile and both codec formats, on SDL x64, SDL x86, and classic x86. The
+editor matched those cases on SDL x64 and classic x86. Live debug probes
+verified the archive and lexer allocators for standalone and editor builds.
+The broader comparison matched 88 source fixtures per tool, five same-name
+cases, and 60 Movie Chomp listings on each profile. Chomp matched ten graph
+cases, eight metafile cases, eight Studio archives, and the 40,411,649-byte
+Studio listing. All 51 SDL x64 checks, nine focused checks on each x86 tool
+build, and nine standalone x86 checks passed. Strict C89 compilation passed
+on Windows x86, Windows x64, and Linux x64.
+
+Playback suite `20261209T093354Z-a6b07c08` completed 18 runs using fresh SDL
+Studio and Marcus regression builds and six retained retail captures. All
+66 seek images per player, authored playback frames, and ordered playback
+images after collapsing consecutive duplicates matched suite
+`20261209T092351Z-34efee26`. SDL sound requests, both audible Marcus PCM
+captures after trimming surrounding silence, and all 54 retail verdicts
+also matched. Evidence is in `tmp/c89-chomp-archive-storage`.

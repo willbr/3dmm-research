@@ -139,10 +139,14 @@ bool CodecManager::_FCodePhq(LegacyLong cfmt, HQ *phq)
     AssertThis(0);
     AssertVarMem(phq);
     AssertHq(*phq);
+    return FCodeHandle(cfmt, phq, KauaiHandleServices());
+}
 
-    HandleCodeContext context = {this, cfmt};
+bool CodecManager::FCodeHandle(LegacyLong format, void **handle, const MMHandleServices *services)
+{
+    HandleCodeContext context = {this, format};
     int shrinkFailed = 0;
-    const int result = mm_handle_code(KauaiHandleServices(), phq, &context, _CodeHandleBytes, &shrinkFailed);
+    const int result = mm_handle_code(services, handle, &context, _CodeHandleBytes, &shrinkFailed);
     Assert(!shrinkFailed, "HQ shrink failed");
     if (result == MM_DATA_WRONG_SIZE) Bug("why is the final size larger?");
     return result == MM_DATA_OK;

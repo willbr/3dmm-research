@@ -365,6 +365,7 @@ static void group_model(unsigned fixed, int allocated)
 }
 static void group_failures(void)
 {
+    static const unsigned char tail[] = {'!', 0xa3, 0xa3, 0xa3};
     MMCollectionStorage s;
     MMGroup g;
     MMGroupLocation before, after;
@@ -391,6 +392,15 @@ static void group_failures(void)
     heap.fail = 0;
     CHECK(mm_group_add(&g, 1, "b", &fixed, &index) == OK && index == 0);
     CHECK(mm_storage_dispose(&s) == OK && !heap.live);
+
+    CHECK(mm_storage_init(&s, NULL) == OK);
+    g.count = g.bytes = 0;
+    CHECK(mm_group_add(&g, 3, "xyz", &fixed, &index) == OK && g.bytes == 4);
+    CHECK(mm_group_reserve(&g, 0, sizeof(tail), 0) == OK);
+    memset(s.buffers[0].data + g.bytes, 0xcd, sizeof(tail));
+    CHECK(mm_group_insert_bytes(&g, index, 3, 1, "!") == OK && g.bytes == 8);
+    CHECK(!memcmp(s.buffers[0].data + 4, tail, sizeof(tail)));
+    CHECK(mm_storage_dispose(&s) == OK);
 }
 int main(void)
 {

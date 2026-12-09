@@ -69,6 +69,7 @@ class CodecManager : public CodecManager_PAR
     void SetCfmtDefault(LegacyLong cfmt);
     virtual bool FRegisterCodec(PCodec pcodc);
     virtual bool FCanDo(LegacyLong cfmt, bool fEncode);
+    bool FCodeHandle(LegacyLong format, void **handle, const struct MMHandleServices *);
 
     // Gets the type of compression used on the block (assuming it is
     // compressed).
