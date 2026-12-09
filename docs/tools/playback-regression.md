@@ -44982,3 +44982,35 @@ observations after reaching its initial disk-space threshold.
 
 Evidence is in `tmp/c89-movie-render-scene-runtime`, including
 `stepped/frame-captures.zip` with both builds' verified canvas PNGs.
+
+## C89 render-time scene switching (9 December 2026)
+
+The render fixture switches scenes through a seeded movie archive and
+the live C89 scene services. It checks that reading and publishing the
+incoming scene precedes its first-frame seek and actor replay. A failed
+incoming read reloads the outgoing scene and skips presentation. A fatal
+scope status stops dispatch before the archive is opened.
+
+The 133 focused x64 checks, 19 standalone x86 checks and four Classic x86
+checks passed across the initial run and focused reruns. Strict C89
+initially flagged an unused archive edit helper in the render fixture.
+The fixture now supplies that service, and all 32 x64 C89 checks passed.
+Studio and Marcus rebuilt, Marcus relaunched, and all ten native traces
+matched their previous bytes.
+
+Stepped Studio playback reproduced all 180 canvases and frame observer
+entries, four sampled-audio requests, and 268 caption scroll commands.
+In the two-scene MIDI movie, playback from frames 1 and 3 reproduced
+the previous frame order and cue requests. From frame 3, the first cue
+resumed at 333 ms and the incoming cue played at zero.
+
+Suite `20261209T180630Z-98760800` completed all 18 retail, Studio and
+Marcus runs for the dissolve, scrolling-caption and MIDI movies. It
+reused six retail captures and recorded twelve new port runs. Both
+ports reproduced their previous 138 seek images each and the complete
+playback frame order. Studio also reproduced its sound requests. All 54
+retail verdicts repeated, including the existing pixel, timing and PCM
+differences.
+
+Evidence is in `tmp/c89-render-scene-switch`, including the 180 verified
+canvas PNGs in `stepped/frame-captures.zip`.

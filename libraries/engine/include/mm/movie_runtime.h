@@ -112,7 +112,7 @@ extern "C"
         MMSceneOwner *(*scene_owner)(void *scene);
         int (*read_volume)(void *, MMI32 *volume);
         int (*scroll)(void *, int *scrolling);
-        int (*switch_scene)(void *, MMI32 index);
+        MMMovieSceneScope with_movie_scenes;
         MMSceneRuntimeScope with_scene;
         int (*effect)(void *, MMMovieRenderEffect, MMI32 value);
         /* Optional caption runtime for queries and steps on the open scene. */

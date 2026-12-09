@@ -97,6 +97,9 @@ extern "C"
         /* When present, the native cache loader replaces read. */
         MMSceneLoadScope with_scene_load;
     } MMMovieSceneServices;
+    /* Borrow the movie scene services and save scratch for one guarded operation. */
+    typedef int (*MMMovieSceneOperation)(void *, const MMMovieSceneServices *);
+    typedef int (*MMMovieSceneScope)(void *, MMMovieSceneOperation, void *request);
     /* Valid scene indices, an initialized owner, synchronous callbacks and stable
      * service storage are required. Nested scene helpers may use the same state;
      * client notifications must not re-enter editing. close releases one reference

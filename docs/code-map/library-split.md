@@ -1937,6 +1937,10 @@ The render controller prepares captions, replays the scene and
 advances its authored frame through one C89 scene runtime scope. It
 binds the scene again after a switch and uses the scene's live movie
 session to publish frame changes.
+C89 render dispatch calls the C89 movie scene switch transaction directly.
+Studio lends the live scene and archive services and working-save scratch
+for that call. Once the transaction publishes the new scene and seeks its
+first frame, render dispatch borrows that scene for replay.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

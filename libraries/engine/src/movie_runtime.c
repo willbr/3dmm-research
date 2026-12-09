@@ -371,6 +371,11 @@ static int render_scene_frame(void *context, const MMSceneRuntimeServices *scene
     }
 }
 
+static int render_switch_scene(void *context, const MMMovieSceneServices *scenes)
+{
+    return mm_movie_scene_switch(*(const MMI32 *)context, scenes);
+}
+
 int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, MMPlaybackU32 started,
                             const MMMovieRenderServices *s)
 {
@@ -437,7 +442,7 @@ int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, 
             if (playback->unpaced)
                 status = s->effect(c, MM_MOVIE_RENDER_BATCH_SCENE, command.value);
             if (status >= 0)
-                status = s->switch_scene(c, command.value);
+                status = s->with_movie_scenes(c, render_switch_scene, &command.value);
             reply.success = status > 0;
             break;
         case MM_PLAYBACK_PRESENT_FRAME:

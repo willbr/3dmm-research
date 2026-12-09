@@ -1900,9 +1900,12 @@ bool Movie::FCmdRender(PCommand pcmd)
             });
         },
         nullptr,
-        [](void *context, MMI32 index) {
+        [](void *context, MMMovieSceneOperation run, void *request) {
             auto &h = *static_cast<RenderHost *>(context);
-            return h.Guard([&] { return h.movie->FSwitchScen(index); });
+            return h.Guard([&] {
+                SceneHost movieScenes(h.movie);
+                return run(request, &movieScenes.scenes);
+            });
         },
         [](void *context, void *scene, MMSceneRuntimeApply apply, void *request) {
             return static_cast<RenderHost *>(context)->Guard([&] {

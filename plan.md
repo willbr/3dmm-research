@@ -5308,8 +5308,14 @@ binding for frame preparation, replay and advance. Each operation
 borrows the scene that is open when it executes. Frame preparation
 and advance publish through the scene's live movie session.
 
-Next, bind render-time scene switching directly to the C89 movie
-scene transaction and retire the render host's switch callback.
+The render controller now calls the C89 movie scene switch transaction
+through a guarded service scope. The transaction closes the outgoing
+scene, reads and publishes the incoming scene, and seeks its first frame
+before the render controller replays its cues. A failed incoming scene
+read restores the outgoing scene through the same archive services.
+
+Next, bind movie startup directly to the C89 scene playback preparation
+operation and retire the native scene preparation wrapper.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

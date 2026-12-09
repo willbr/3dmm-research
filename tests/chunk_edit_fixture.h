@@ -176,10 +176,10 @@ static void fixture_chunk_move_entry(void *p, MMU32 source, MMU32 target)
         memmove(f->rows + target + 1, f->rows + target, (source - target) * sizeof(saved));
     f->rows[target] = saved;
 }
-static MMChunkEdit fixture_chunk_edit(ChunkIndexFixture *f)
+static MMChunkEdit fixture_chunk_edit(void *context)
 {
     MMChunkEdit edit = {0};
-    edit.context = f;
+    edit.context = context;
     edit.max_references = 65535;
     edit.count = fixture_chunk_count;
     edit.entry = fixture_chunk_entry;

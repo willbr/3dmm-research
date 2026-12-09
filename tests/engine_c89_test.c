@@ -11,6 +11,7 @@
 #include "mm/scene_control.h"
 #include "mm/scene_data.h"
 #include "mm/scene_runtime.h"
+#include "movie_scene_session_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1709,7 +1710,7 @@ static void check_display_frame(void)
 enum RenderScenario
 {
     R_ADVANCE, R_SWITCH, R_LAST, R_ADVANCE_FAIL, R_SWITCH_FAIL, R_REPLAY_FAIL,
-    R_ABORT, R_SCROLL, R_SCOPE_FAIL
+    R_ABORT, R_SCROLL, R_SCOPE_FAIL, R_SWITCH_SCOPE_FAIL
 };
 
 typedef struct RenderRuntimeFixture
@@ -1718,7 +1719,8 @@ typedef struct RenderRuntimeFixture
     MMPlaybackState playback;
     MMMovieState movie;
     MMMovieScenes scenes;
-    MMSceneOwner outgoing, incoming;
+    MMSceneOwner outgoing, incoming, restored;
+    ChunkIndexFixture archive;
     SoundOutputFixture output;
     enum RenderScenario scenario;
 } RenderRuntimeFixture;
@@ -1778,17 +1780,45 @@ static int render_caption(void *context, void *caption, MMTextBoxRuntimeApply ap
     return apply(operation_context, &state, &box, &runtime);
 }
 
-static int render_switch(void *context, MMI32 index)
+static void render_archive_graph(void *archive, MMMovieSessionGraph *graph)
+{
+    *graph = fixture_scene_graph(archive);
+}
+
+static int render_autosave(void *context)
 {
     RenderRuntimeFixture *f = context;
-    CHECK(index == 1 && f->playback.transition == 9);
-    CHECK(f->scenes.open == &f->outgoing && f->outgoing.runtime.disabled == MM_SCENE_EFFECT_TEXTS);
-    output_record(&f->output, 'S');
-    if (f->scenario == R_SWITCH_FAIL)
-        return 0;
-    f->scenes.index = index;
-    f->scenes.open = &f->incoming;
+    CHECK(f->scenes.open == &f->outgoing && f->scenes.index == 0);
     return 1;
+}
+
+static void render_switch_noop(void *context)
+{
+    (void)context;
+}
+
+static void *render_scene_read(void *context, void *archive, MMU32 number, const MMMovieSession *session)
+{
+    RenderRuntimeFixture *f = context;
+    MMI32 index = fixture_scene_slot(&f->archive, number);
+    CHECK(archive == &f->archive && session && session == f->movie.session);
+    CHECK(!f->scenes.open && f->scenes.index == -1);
+    if (index == 1)
+    {
+        output_record(&f->output, 'I');
+        return f->scenario == R_SWITCH_FAIL ? NULL : &f->incoming;
+    }
+    CHECK(index == 0 && f->scenario == R_SWITCH_FAIL);
+    output_record(&f->output, 'O');
+    return &f->restored;
+}
+
+static void render_scene_change(void *context)
+{
+    RenderRuntimeFixture *f = context;
+    CHECK(f->scenes.index == -1);
+    CHECK(f->scenes.open == (f->scenario == R_SWITCH_FAIL ? &f->restored : &f->incoming));
+    output_record(&f->output, 'C');
 }
 
 static int render_replay_actor(void *context, void *actor, MMU32 enabled)
@@ -1804,7 +1834,16 @@ static int render_replay_actor(void *context, void *actor, MMU32 enabled)
 static int render_seek(void *context, int text, void *object, MMI32 frame, int *sound)
 {
     RenderRuntimeFixture *f = context;
-    CHECK(object == f && f->scenes.open == &f->outgoing);
+    const MMSceneOwner *scene = f->scenes.open;
+    CHECK(object == f);
+    if (scene != &f->outgoing)
+    {
+        CHECK(!text && sound && frame == scene->data.firstFrame);
+        CHECK(f->scenes.index == (scene == &f->incoming ? 1 : 0));
+        CHECK(scene->runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
+        output_record(&f->output, 'K');
+        return 1;
+    }
     if (text)
     {
         CHECK(frame == -3 && !sound && f->outgoing.runtime.disabled == MM_SCENE_EFFECT_ACTORS);
@@ -1831,23 +1870,56 @@ static void render_scene_notice(void *context, int kind, int value)
         output_record(&f->output, 'P');
 }
 
+static void render_bind_runtime(void *scene, MMSceneRuntimeServices *services)
+{
+    MMSceneOwner *owner = scene;
+    RenderRuntimeFixture *f = owner->movie;
+    MMSceneRuntimeServices runtime = {0};
+    runtime.context = f;
+    runtime.movie = f->movie.session;
+    runtime.events.owner = owner;
+    runtime.seek = render_seek;
+    runtime.replay_actor = render_replay_actor;
+    runtime.playing = runtime.recording = render_scene_idle;
+    runtime.notice = render_scene_notice;
+    *services = runtime;
+}
+
 static int render_scene_scope(void *context, void *scene, MMSceneRuntimeApply apply, void *request)
 {
     RenderRuntimeFixture *f = context;
-    MMSceneRuntimeServices runtime = {0};
+    MMSceneRuntimeServices runtime;
     CHECK(scene == f->scenes.open);
     if (f->scenario == R_SCOPE_FAIL && f->outgoing.runtime.disabled == MM_SCENE_EFFECT_TEXTS)
     {
         output_record(&f->output, 'A');
         return -13;
     }
-    runtime.context = f;
-    runtime.events.owner = scene;
-    runtime.seek = render_seek;
-    runtime.replay_actor = render_replay_actor;
-    runtime.playing = runtime.recording = render_scene_idle;
-    runtime.notice = render_scene_notice;
+    render_bind_runtime(scene, &runtime);
     return apply(request, &runtime);
+}
+
+static int render_movie_scene_scope(void *context, MMMovieSceneOperation run, void *request)
+{
+    RenderRuntimeFixture *f = context;
+    MMMovieSceneServices scenes = {0};
+    CHECK(f->playback.transition == 9 &&
+          f->scenes.open == &f->outgoing && f->outgoing.runtime.disabled == MM_SCENE_EFFECT_TEXTS);
+    output_record(&f->output, 'S');
+    if (f->scenario == R_SWITCH_SCOPE_FAIL)
+        return -17;
+    scenes.context = f;
+    scenes.state = &f->scenes;
+    scenes.movie = &f->movie;
+    scenes.autosave = render_autosave;
+    scenes.stop_loops = scenes.memory_cleanup = render_switch_noop;
+    scenes.session.graph = render_archive_graph;
+    scenes.read = render_scene_read;
+    scenes.edit = fixture_chunk_edit;
+    scenes.close = scenes.invalidate = scenes.sound_frame = render_switch_noop;
+    scenes.scene_change = render_scene_change;
+    scenes.bind_runtime = render_bind_runtime;
+    return run(request, &scenes);
 }
 
 static int render_effect(void *context, MMMovieRenderEffect effect, MMI32 value)
@@ -1871,23 +1943,26 @@ static int render_effect(void *context, MMMovieRenderEffect effect, MMI32 value)
 
 static void check_render_runtime(int use_caption_scope)
 {
-    static const char *const expected[] = {"FPDQTfAW", "FPDQTsSRW", "FPDQT", "FPDQTfA!",
-                                           "FPDQTsS!", "FPDQTsSR!", "FPDQTf", "FqBTfAW", "FPDQTfA"};
+    static const char *const expected[] = {"FPDQTfAW", "FPDQTsSICKRW", "FPDQT", "FPDQTfA!",
+                                           "FPDQTsSIOCK!", "FPDQTsSICKR!", "FPDQTf", "FqBTfAW", "FPDQTfA",
+                                           "FPDQTsS"};
     enum RenderScenario i;
-    for (i = R_ADVANCE; i <= R_SCOPE_FAIL; ++i)
+    for (i = R_ADVANCE; i <= R_SWITCH_SCOPE_FAIL; ++i)
     {
         RenderRuntimeFixture f = {0};
         MMAlarmPlaybackServices alarm = {0};
         MMMovieRenderServices services = {NULL, NULL, NULL, NULL, render_scene_owner, NULL, render_scroll,
-                                          render_switch, render_scene_scope, render_effect, NULL};
+                                          render_movie_scene_scope, render_scene_scope, render_effect, NULL};
         MMSceneCaptionScrollServices captions = {NULL, NULL, NULL, render_caption};
         void *member = &f;
         MMSceneMemberList *actors = &f.outgoing.members[MM_SCENE_ACTORS];
-        int switches = i == R_SWITCH || i == R_SWITCH_FAIL || i == R_REPLAY_FAIL;
-        int result = i == R_ABORT ? -11 : i == R_SCOPE_FAIL ? -13 : 1;
+        int switches = i == R_SWITCH || i == R_SWITCH_FAIL || i == R_REPLAY_FAIL || i == R_SWITCH_SCOPE_FAIL;
+        int result = i == R_ABORT ? -11 : i == R_SCOPE_FAIL ? -13 : i == R_SWITCH_SCOPE_FAIL ? -17 : 1;
         actors->count = 1;
         actors->storage.buffers[0].data = (unsigned char *)&member;
         f.incoming.members[MM_SCENE_ACTORS] = *actors;
+        f.restored.members[MM_SCENE_ACTORS] = *actors;
+        f.outgoing.movie = f.incoming.movie = f.restored.movie = &f;
         f.scenario = i;
         services.context = alarm.context = &f;
         services.alarm = &alarm;
@@ -1896,10 +1971,17 @@ static void check_render_runtime(int use_caption_scope)
         alarm.audio_fades_disabled = render_fades;
         alarm.wall_time = render_time;
         f.movie.sceneCount = i == R_LAST ? 1 : 2;
+        f.movie.movieNumber = FIXTURE_MOVIE_ROOT;
+        f.movie.resources = &f.archive;
+        fixture_scene_archive_init(&f.archive, f.movie.sceneCount);
         f.scenes.open = &f.outgoing;
         f.outgoing.data.currentFrame = -3;
         f.outgoing.data.lastFrame = switches || i == R_LAST ? -3 : 10;
         f.outgoing.data.transition = 9;
+        f.incoming.data.firstFrame = 1;
+        f.restored.data.firstFrame = -3;
+        f.incoming.data.lastFrame = f.restored.data.lastFrame = 5;
+        f.incoming.data.currentFrame = f.restored.data.currentFrame = 2;
         if (use_caption_scope)
         {
             MMSceneMemberList *roster = &f.outgoing.members[MM_SCENE_TEXTS];
@@ -1920,11 +2002,18 @@ static void check_render_runtime(int use_caption_scope)
             CHECK(f.outgoing.runtime.publication.phase ==
                   (i == R_ADVANCE_FAIL ? MM_MOVIE_FRAME_PARTIAL : MM_MOVIE_FRAME_COMMITTED));
         }
+        if (i == R_SWITCH || i == R_REPLAY_FAIL)
+            CHECK(f.scenes.index == 1 && f.scenes.open == &f.incoming && f.incoming.data.currentFrame == 1);
+        if (i == R_SWITCH_FAIL)
+            CHECK(f.scenes.index == 0 && f.scenes.open == &f.restored && f.restored.data.currentFrame == -3);
+        if (i == R_SWITCH_SCOPE_FAIL)
+            CHECK(f.scenes.index == 0 && f.scenes.open == &f.outgoing && !f.movie.session);
         CHECK(f.outgoing.runtime.disabled == MM_SCENE_EFFECT_TEXTS && !f.playback.scrolling);
         CHECK(f.playback.transition == (switches ? 9 : -1));
         CHECK(f.playback.stopRequested ==
               (i == R_LAST || i == R_ADVANCE_FAIL || i == R_SWITCH_FAIL || i == R_REPLAY_FAIL));
         CHECK(f.playback.renderedFrames == (i == R_ADVANCE || i == R_SWITCH || i == R_SCROLL));
+        mm_movie_session_close(f.movie.session);
     }
 }
 
