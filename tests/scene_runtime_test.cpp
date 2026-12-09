@@ -74,6 +74,8 @@ struct SoundRow
 };
 struct Access : Scene
 {
+    using Scene::_BindRuntime;
+
     static void Populate(PScene s)
     {
         auto frames = (s->*&Access::_FrameTrack)();
@@ -165,8 +167,10 @@ int main()
             Access::State(scene);
             for (unsigned flags : {0U, unsigned(fscenSounds), unsigned(fscenActrs), unsigned(fscenAll)})
             {
+                MMSceneRuntimeServices runtime;
+                Access::_BindRuntime(scene, &runtime);
                 Value(flags);
-                Value(scene->FReplayFrm(flags));
+                Value(mm_scene_replay(flags, &runtime) != 0);
                 Access::State(scene);
             }
         }

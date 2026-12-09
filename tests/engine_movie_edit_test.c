@@ -6593,20 +6593,29 @@ typedef struct HoverProbe
     char calls[16];
     int count, fail_at, have_scene, playing, first_actor, second_actor, clipboard;
     int clipboard_present, route_only, held, released, release_status;
+    int invalid_sound, pause_type, scene_wait, replay_notice;
+    MMI32 scene_volume;
+    MMU32 scene_sound_offset;
     void *hit, *replayed_actor;
     long x, y, cursor;
 } HoverProbe;
 
-static int hover_probe_call(void *context, MMMovieHoverOperation operation, MMMovieHoverRequest *request)
+static int hover_probe_record(HoverProbe *probe, char mark)
 {
-    static const char marks[] = "SPHCBODXAFYU";
-    HoverProbe *probe = context;
     if (probe->count + 1 >= (int)sizeof(probe->calls))
         return -1;
-    probe->calls[probe->count++] = marks[operation];
+    probe->calls[probe->count++] = mark;
     probe->calls[probe->count] = 0;
-    if (probe->count == probe->fail_at)
-        return -85;
+    return probe->count == probe->fail_at ? -85 : 1;
+}
+
+static int hover_probe_call(void *context, MMMovieHoverOperation operation, MMMovieHoverRequest *request)
+{
+    static const char marks[] = "SPHCBODXAYU";
+    HoverProbe *probe = context;
+    int status = hover_probe_record(probe, marks[operation]);
+    if (status < 0)
+        return status;
     switch (operation)
     {
     case MM_MOVIE_HOVER_HAS_SCENE:
@@ -6638,12 +6647,66 @@ static int hover_probe_call(void *context, MMMovieHoverOperation operation, MMMo
     case MM_MOVIE_HOVER_REPLAY_ACTOR:
         probe->replayed_actor = request->actor;
         return 0;
-    case MM_MOVIE_HOVER_REPLAY_SCENE:
-        return 0;
     default:
         break;
     }
     return 1;
+}
+
+static void hover_probe_sound(void *context, MMSceneSound *sound, MMU32 offset)
+{
+    HoverProbe *probe = context;
+    probe->scene_volume = sound->vlm;
+    probe->scene_sound_offset = offset;
+}
+
+static void hover_probe_pause(void *context, int reason)
+{
+    ((HoverProbe *)context)->pause_type = reason;
+}
+
+static void hover_probe_notice(void *context, int notice, int value)
+{
+    (void)value;
+    ((HoverProbe *)context)->replay_notice = notice;
+}
+
+static int hover_probe_scene(void *context, MMSceneRuntimeApply apply, void *request)
+{
+    HoverProbe *probe = context;
+    MMSceneOwner scene = {0};
+    MMPlaybackState playback = {0};
+    MMSceneRuntimeServices runtime = {0};
+    MMSceneTrackEvent event = {0};
+    MMSceneTrack *track = &scene.tracks[MM_SCENE_FRAMES];
+    MMSceneSound sound = {42, 2, 0, 0};
+    MMI32 pause[2] = {MM_PLAYBACK_WAIT_CLICK, 8};
+    int status = hover_probe_record(probe, 'F');
+    if (status < 0)
+        return status;
+
+    if (!mm_scene_track_init(track, NULL, 0))
+        return -1;
+    event.frame = scene.data.currentFrame = 4;
+    event.kind = MM_SCENE_PAUSE;
+    status = mm_scene_track_insert(track, 0, sizeof(pause), pause, &event);
+    event.kind = MM_SCENE_PLAY_SOUND;
+    if (status && mm_scene_track_insert(track, 1, sizeof(sound) - probe->invalid_sound, &sound, &event))
+    {
+        scene.runtime.next_event = 2;
+        runtime.context = runtime.events.context = probe;
+        runtime.events.owner = &scene;
+        runtime.events.playback = &playback;
+        runtime.events.pause_type = hover_probe_pause;
+        runtime.events.play_sound = hover_probe_sound;
+        runtime.notice = hover_probe_notice;
+        status = apply(request, &runtime);
+        probe->scene_wait = playback.wait;
+    }
+    else
+        status = -1;
+    mm_scene_track_dispose(track);
+    return status;
 }
 
 static void hover_setup(HoverProbe *probe, long tool)
@@ -6664,6 +6727,7 @@ static int hover_cursors(void)
     MMMovieHoverServices services;
     services.context = &probe;
     services.call = hover_probe_call;
+    services.with_scene = hover_probe_scene;
 
     hover_setup(&probe, MM_MOVIE_TOOL_LISTENER);
     probe.have_scene = 0;
@@ -6726,6 +6790,7 @@ static int hover_clipboard(void)
     int fault;
     services.context = &probe;
     services.call = hover_probe_call;
+    services.with_scene = hover_probe_scene;
 
     hover_setup(&probe, MM_MOVIE_TOOL_PASTE_OBJECT);
     probe.view.text_mode = 1;
@@ -6762,6 +6827,7 @@ static int hover_listener(void)
     MMMovieHoverServices services;
     services.context = &probe;
     services.call = hover_probe_call;
+    services.with_scene = hover_probe_scene;
 
     hover_setup(&probe, MM_MOVIE_TOOL_LISTENER);
     CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
@@ -6778,6 +6844,8 @@ static int hover_listener(void)
     probe.count = 0;
     probe.hit = NULL;
     CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1 && !strcmp(probe.calls, "SPCHXFY"));
+    CHECK(probe.scene_volume == 42 && !probe.scene_sound_offset &&
+          probe.pause_type == MM_PLAYBACK_WAIT_CLICK && probe.scene_wait == MM_PLAYBACK_WAIT_NONE);
     CHECK(!probe.view.listener_actor && probe.view.listener_over_scene);
     probe.count = 0;
     CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1 && !strcmp(probe.calls, "SPCH"));
@@ -6796,6 +6864,19 @@ static int hover_listener(void)
     CHECK(mm_movie_view_hover(&probe.view, &input, &services) == -85);
     CHECK(!strcmp(probe.calls, "SPCHX") && probe.view.listener_over_scene);
     CHECK(probe.view.listener_actor == &probe.first_actor);
+
+    hover_setup(&probe, MM_MOVIE_TOOL_LISTENER);
+    probe.hit = NULL;
+    probe.fail_at = 6;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == -85);
+    CHECK(!strcmp(probe.calls, "SPCHXF") && probe.view.listener_over_scene && !probe.scene_volume);
+
+    hover_setup(&probe, MM_MOVIE_TOOL_LISTENER);
+    probe.hit = NULL;
+    probe.invalid_sound = 1;
+    CHECK(mm_movie_view_hover(&probe.view, &input, &services) == 1);
+    CHECK(!strcmp(probe.calls, "SPCHXFY") && probe.view.listener_over_scene && !probe.scene_volume);
+    CHECK(probe.replay_notice == MM_SCENE_GOTO_FAILURE);
     return 0;
 }
 

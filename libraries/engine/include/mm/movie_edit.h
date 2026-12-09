@@ -13,6 +13,7 @@
 #include "pixel_raster.h"
 #include "scene_control.h"
 #include "scene_edit.h"
+#include "scene_runtime.h"
 #include "scene_selection.h"
 #include "text_box_edit.h"
 #include "text_box_runtime.h"
@@ -808,7 +809,7 @@ extern "C"
     {
         MM_MOVIE_HOVER_HAS_SCENE, MM_MOVIE_HOVER_IS_PLAYING, MM_MOVIE_HOVER_HIT_ACTOR, MM_MOVIE_HOVER_CURSOR,
         MM_MOVIE_HOVER_CLIPBOARD, MM_MOVIE_HOVER_ROUTE_ONLY, MM_MOVIE_HOVER_RELEASE_CLIPBOARD,
-        MM_MOVIE_HOVER_STOP_SOUND, MM_MOVIE_HOVER_REPLAY_ACTOR, MM_MOVIE_HOVER_REPLAY_SCENE,
+        MM_MOVIE_HOVER_STOP_SOUND, MM_MOVIE_HOVER_REPLAY_ACTOR,
         MM_MOVIE_HOVER_PLAY_SOUND, MM_MOVIE_HOVER_UNKNOWN
     } MMMovieHoverOperation;
     typedef struct MMMovieHoverRequest
@@ -823,6 +824,8 @@ extern "C"
          * probe publishes one owned document. Replay returning 0 is
          * nonfatal. Negative host errors stop the sequence. */
         int (*call)(void *, MMMovieHoverOperation, MMMovieHoverRequest *);
+        /* Bind the scene open at the time of Listener replay. */
+        int (*with_scene)(void *, MMSceneRuntimeApply, void *);
     } MMMovieHoverServices;
     /* Hover returns 0 when the placement tool handles the pointer elsewhere.
      * Roll-off clears the Listener's scene latch and keeps its last actor. */

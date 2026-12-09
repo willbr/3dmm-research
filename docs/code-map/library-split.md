@@ -329,6 +329,11 @@ Studio and the native scene-content fixture bind the same scene playback
 services. The fixture calls C89 startup and stop directly, covering
 lifetime refresh and prerender cleanup with native actors.
 
+The Listener resolves the open scene after stopping the previous audition.
+C89 replays the scene sound events through a guarded scene runtime binding,
+then dispatches the queued sounds. The same C89 replay operation serves the
+native replay fixtures.
+
 The Marcus polling controller advances at most one authored frame per poll.
 It excludes paused time and time spent in a transition, caption scroll or
 authored wait from ordinary frame pacing. Explicit rate settings use the shared

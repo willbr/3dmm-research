@@ -156,18 +156,11 @@ class Scene : public Scene_PAR
     // Event stuff
     //
     bool _FAddSev(PSEV psev, long cbVar, void *pvVar);     // Adds scene event to the current frame.
-    void _MoveBackFirstFrame(long nfrm);
 
     //
     // Dirtying stuff
     //
     void _MarkMovieDirty(void);
-
-    //
-    // Make actors go to a specific frame
-    //
-    bool _FForceActorsToFrm(long nfrm, bool *pfSoundInFrame = pvNil);
-    bool _FForceTboxesToFrm(long nfrm);
 
     //
     // Thumbnail routines
@@ -205,7 +198,6 @@ class Scene : public Scene_PAR
     {
         return (_owner.data.lastFrame);
     }
-    bool FReplayFrm(ulong grfscen); // Replay events in this scene.
 
     //
     // Undo accessor functions

@@ -3408,6 +3408,16 @@ struct MovieView::HoverHost : DocumentStorageHost
     PMovieView view;
     explicit HoverHost(PMovieView view) : DocumentStorageHost(nullptr), view(view) {}
 
+    static int WithScene(void *context, MMSceneRuntimeApply apply, void *request)
+    {
+        auto &host = *static_cast<HoverHost *>(context);
+        return host.Guard([&] {
+            MMSceneRuntimeServices runtime;
+            Scene::_BindRuntime(host.view->Pmvie()->Pscen(), &runtime);
+            return apply(request, &runtime);
+        });
+    }
+
     static int Call(void *context, MMMovieHoverOperation operation, MMMovieHoverRequest *request)
     {
         auto &host = *static_cast<HoverHost *>(context);
@@ -3448,8 +3458,6 @@ struct MovieView::HoverHost : DocumentStorageHost
                 Actor::_BindPlayback(request->actor, &actor);
                 return int(mm_actor_owner_replay_sounds(actor.owner, &actor.effects) > 0);
             }
-            case MM_MOVIE_HOVER_REPLAY_SCENE:
-                return int(movie->Pscen()->FReplayFrm(fscenSounds));
             case MM_MOVIE_HOVER_PLAY_SOUND:
                 mm_frame_sound_queue_play(movie->SoundQueue());
                 break;
@@ -3489,7 +3497,7 @@ bool MovieView::FCmdMouseMove(PCMD_MOUSE pcmd)
                                ((pcmd->grfcust & fcustShift) ? MM_MOVIE_HOVER_SHIFT : 0);
     const MMMovieHoverInput input{pcmd->xp, pcmd->yp, modifiers};
     HoverHost host(this);
-    const MMMovieHoverServices services{&host, HoverHost::Call};
+    const MMMovieHoverServices services{&host, HoverHost::Call, HoverHost::WithScene};
     const auto handled = mm_movie_view_hover(&_viewState, &input, &services);
     host.Rethrow();
     return handled > 0;
@@ -4383,7 +4391,7 @@ bool MovieView::FCmdRollOff(PCommand pcmd)
     AssertVarMem(pcmd);
 
     HoverHost host(this);
-    const MMMovieHoverServices services{&host, HoverHost::Call};
+    const MMMovieHoverServices services{&host, HoverHost::Call, HoverHost::WithScene};
     const auto handled = mm_movie_view_roll_off(&_viewState, &services);
     host.Rethrow();
     return handled > 0;

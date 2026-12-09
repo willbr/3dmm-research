@@ -45503,3 +45503,34 @@ sound requests. All 36 comparison verdicts repeated, including the existing
 timing, pixel and mixed PCM differences.
 
 Evidence is in `tmp/c89-scene-actor-range-binding`.
+
+## C89 Listener scene replay (9 December 2026)
+
+The Listener replays scene sound through the C89 scene runtime. Its fixture
+checks the order of stop, replay and sound dispatch, continued dispatch when
+a frame row fails replay, and early exit on a host error. An authored pause
+still reports its type during the audition without changing the playback wait.
+
+Live Studio started one scene cue on the first hover, held the count on
+repeated hover and started it once more after rolling off and returning.
+Switching to Compose left the count unchanged.
+
+The 49 focused x64 checks, 19 standalone x86 checks, eight Classic x86 checks
+and four additional native x64 checks passed. The scene-content, scene-runtime,
+world, actor and Classic sound traces matched their preceding captures.
+Studio and Marcus rebuilt, and Marcus relaunched.
+
+The native scene-events fixture failed its frozen fingerprint assertion
+before and after this change on x64 and Classic x86. Both versions produced
+the same 5,360-byte trace with fingerprint `028AA679`. The fixture expects
+`2B9558ED` from a 6,928-byte trace. Its MIDI rows have zero tags, and the
+live MIDI snapshot reader rejects header-only rows.
+
+Suite `20261209T203422Z-3a1f863b` completed twelve actor-audio and
+scrolling-text runs against recorded retail references. Both ports
+reproduced their 120 seek images and 120 playback frame positions from
+the preceding run. Studio matched all twelve retail actor sound requests.
+All 36 comparison verdicts repeated, including the existing timing, pixel
+and mixed PCM differences.
+
+Evidence is in `tmp/c89-scene-replay-binding`.

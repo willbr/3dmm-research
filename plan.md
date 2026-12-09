@@ -5398,8 +5398,13 @@ owner. Scene range extension uses the actor owner and caption runtime
 directly. Partial actor lifetimes can extend the opening frame and keep the
 existing closing frame. The alternate lifetime callbacks are gone.
 
-Next, retire the unused native frame-force and opening-frame wrappers.
-Move the remaining callers of the frame replay wrapper onto C89 services.
+Studio's Listener now calls C89 scene replay through a guarded binding to
+the current scene. The native replay fixtures use the same C89 operation.
+The C++ frame replay, actor and caption frame-force, and opening-frame
+wrappers have been removed.
+
+Next, resolve the native scene-event fixture's frozen-trace mismatch for
+zero-tag MIDI rows. Check retail behavior before changing packet admission.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

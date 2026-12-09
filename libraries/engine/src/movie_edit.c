@@ -2030,6 +2030,12 @@ static int hover_cursor(long tool, MMMovieHoverRequest *request, const MMMovieHo
     return 1;
 }
 
+static int replay_hover_scene(void *context, const MMSceneRuntimeServices *runtime)
+{
+    (void)context;
+    return mm_scene_replay(MM_SCENE_EFFECT_SOUNDS, runtime);
+}
+
 static int hover_listener(MMMovieViewState *view, MMMovieHoverRequest *request, const MMMovieHoverServices *s)
 {
     HOVER_TRY(hover_cursor(view->tool, request, s));
@@ -2048,7 +2054,7 @@ static int hover_listener(MMMovieViewState *view, MMMovieHoverRequest *request, 
     {
         view->listener_over_scene = 1;
         HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_STOP_SOUND, request));
-        HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_REPLAY_SCENE, request));
+        HOVER_TRY(s->with_scene(s->context, replay_hover_scene, NULL));
         HOVER_TRY(HOVER_CALL(MM_MOVIE_HOVER_PLAY_SOUND, request));
     }
     view->listener_actor = request->actor;

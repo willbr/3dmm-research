@@ -507,25 +507,6 @@ bool Scene::FGotoFrm(long nfrm)
 
 /****************************************************
  *
- * This routine replays all the events, filtered by
- * grfscen, in the current frame.
- *
- * Parameters:
- *	grfscen - Events to play.
- *
- * Returns:
- *  fTrue if successful, else fFalse.
- *
- ****************************************************/
-bool Scene::FReplayFrm(ulong grfscen)
-{
-    AssertThis(0);
-    auto services = _RuntimeServices();
-    return mm_scene_replay(grfscen, &services) != 0;
-}
-
-/****************************************************
- *
  * This routine recalculates the length of the movie.
  *
  * Parameters:
@@ -603,25 +584,6 @@ MMSceneEventServices Scene::_EventServices()
         }
     };
     return s;
-}
-
-/****************************************************
- *
- * This routine moves back stuff that is currently
- * in the first frame of the movie to the given frame.
- *
- * Parameters:
- *	nfrm - New first frame.
- *
- * Returns:
- *	None.
- *
- ****************************************************/
-void Scene::_MoveBackFirstFrame(long nfrm)
-{
-    AssertThis(0);
-    Assert(nfrm < _owner.data.firstFrame, "Can only be called to extend scene back.");
-    mm_scene_move_first(&_owner, nfrm);
 }
 
 static MMMovieSoundServices BindSceneMovieSound(void *p)
@@ -1954,45 +1916,6 @@ void Scene::MarkDirty(bool fDirty)
     AssertThis(0);
     auto s = SceneDirtyServices();
     mm_scene_mark_dirty(&_owner, fDirty, &s);
-}
-
-/****************************************************
- *
- * This routine makes all actors go to a specific frame.
- *
- * Parameters:
- *  nfrm - Frame number to go to.
- *
- * Returns:
- *  fTrue if successful, else fFalse.
- *
- ****************************************************/
-bool Scene::_FForceActorsToFrm(long nfrm, bool *pfSoundInFrame)
-{
-    AssertThis(0);
-    auto services = _RuntimeServices();
-    int sound = pfSoundInFrame ? *pfSoundInFrame : 0;
-    bool result = mm_scene_force(nfrm, 0, pfSoundInFrame ? &sound : nullptr, &services) != 0;
-    if (pfSoundInFrame) *pfSoundInFrame = sound != 0;
-    return result;
-}
-
-/****************************************************
- *
- * This routine makes all text boxes go to a specific frame.
- *
- * Parameters:
- *  nfrm - Frame number to go to.
- *
- * Returns:
- *  fTrue if successful, else fFalse.
- *
- ****************************************************/
-bool Scene::_FForceTboxesToFrm(long nfrm)
-{
-    AssertThis(0);
-    auto services = _RuntimeServices();
-    return mm_scene_force(nfrm, 1, nullptr, &services) != 0;
 }
 
 /****************************************************
