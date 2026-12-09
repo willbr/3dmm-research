@@ -454,24 +454,6 @@ void Compiler::_ParseBodyScript(bool fPack, bool fInfix, ChunkTagOrType ctg, Chu
     }
 }
 
-bool Compiler::_FWriteSubfile(PChunkyFile parent, bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
-{
-    return mm_chunk_reader_write_subfile(_pcfl->ReadOwner(), parent->ReadOwner(), {ctg, cno},
-                                         fPack ? PackChunkBlock : nullptr, nullptr) == MM_CHUNK_OK;
-}
-
-bool Compiler::_FFinishChunkData(bool pack, bool prepacked, MMChunkRecordKey key, MMPieceTable *payload)
-{
-    const auto archive = _pcfl->WriteOwnerIndex();
-    const MMArchivePayloadOptions options{pack ? PackChunkBlock : nullptr, nullptr,
-                                          prepacked ? static_cast<MMU32>(MM_CHUNK_PACKED) : 0};
-    return mm_archive_write_block(&archive, key, payload->length, &options, nullptr,
-        [](void *context, MMOwnedBlock *block) -> int {
-            return mm_piece_table_write(static_cast<MMPieceTable *>(context), 0, block, KauaiCopyAllocator()) ==
-                   MM_DATA_OK;
-        }, payload) == MM_CHUNK_OK;
-}
-
 void Compiler::_ParseSpecialBody(int kind, bool pack, MMChunkRecordKey key, const MMChunkySource *source, MMPieceTable *payload)
 {
     switch (kind)
@@ -500,10 +482,14 @@ void Compiler::_Assemble(void)
     const auto allocator = Group::CollectionAllocator();
     static const MMPieceBlockFiles files = {
         KauaiWorkingFileServices(), KauaiCopyAllocator(), [] { Warn("read failed in fetch"); }};
+    Filename temporary;
+    auto scratch = temporary.CoreValue();
     MMChunkyAssemblyHost host{};
     host.context = this;
     host.allocator = &allocator;
     host.payload_files = &files;
+    host.creator = kctgChkCmp;
+    host.save_scratch = &scratch;
 #ifdef DEBUG
     host.trash_unused = 1;
 #endif
@@ -518,8 +504,8 @@ void Compiler::_Assemble(void)
     host.error_limit = [](void *context) {
         static_cast<Compiler *>(context)->_pmsnkError->ReportLine(PszLit("Too many errors - compilation aborted"));
     };
-    host.bind_writer = [](void *archive, MMArchiveWriter *writer) {
-        *writer = static_cast<PChunkyFile>(archive)->WriteOwnerIndex();
+    host.archive_reader = [](void *archive) -> const MMChunkOwnerRead * {
+        return static_cast<PChunkyFile>(archive)->ReadOwner();
     };
     host.pack_format = [](void *, MMI32 format) -> int {
         if (!vpcodmUtil->FCanDo(format, fTrue))
@@ -527,15 +513,13 @@ void Compiler::_Assemble(void)
         vpcodmUtil->SetCfmtDefault(format);
         return 1;
     };
-    host.finish_data = [](void *context, MMChunkRecordKey key, int pack, int prepacked, MMPieceTable *payload) -> int {
-        return static_cast<Compiler *>(context)->_FFinishChunkData(pack != 0, prepacked != 0, key, payload);
-    };
+    host.pack = PackChunkBlock;
     host.special_body = [](void *context, MMChunkRecordKey key, int kind, int pack,
                            const MMChunkySource *source, MMPieceTable *payload) {
         static_cast<Compiler *>(context)->_ParseSpecialBody(kind, pack != 0, key, source, payload);
     };
-    host.finish_archive = [](void *context) -> int {
-        return static_cast<Compiler *>(context)->_pcfl->FSave(kctgChkCmp, pvNil);
+    host.save_error = [](void *, int missing_main) {
+        KauaiReportChunkSaveFailure(missing_main);
     };
     host.create_subfile = [](void *) -> void * {
         return ChunkyFile::PcflCreateTemp();
@@ -545,9 +529,6 @@ void Compiler::_Assemble(void)
     };
     host.release = [](void *, void *file) {
         static_cast<PChunkyFile>(file)->Release();
-    };
-    host.finish_subfile = [](void *context, void *parent, MMChunkRecordKey key, int pack) -> int {
-        return static_cast<Compiler *>(context)->_FWriteSubfile(static_cast<PChunkyFile>(parent), pack != 0, key.ctg, key.cno);
     };
     mm_chunky_assemble(&source, &host, _pcfl);
 }

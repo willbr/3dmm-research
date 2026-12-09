@@ -9794,12 +9794,15 @@ its logical bounds and exports its bytes into the staged record. The C path
 releases that handle before publication. Windows Picture saves share the
 capture routine, and WMF imports open through the registered file services.
 
-Chomp's assembler borrows the live archive writer for the active root or
+Chomp's assembler borrows the live archive owner for the active root or
 subfile. It uses the C chunk index for duplicate checks, empty chunk creation,
 native counted names, reachability, child adoption and deferred loner flags.
 The reachability check uses the target's stored parent count and treats an
-incomplete traversal as a potential cycle. The C++ compiler still supplies
-archive creation, activation and release, payload handlers, and final save.
+incomplete traversal as a potential cycle. The assembler writes ordinary and
+prepacked data from its piece table, publishes nested forests before releasing
+their owners, and saves the root through the C archive owner. The native host
+supplies archive creation and release, specialized body handlers, the codec,
+and diagnostics.
 
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned

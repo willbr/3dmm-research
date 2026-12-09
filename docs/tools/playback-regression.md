@@ -42552,3 +42552,39 @@ sequences and both audible PCM captures matched, as did all eight SDL frame,
 presentation and sound-event sequences. All 144 retail comparison verdicts
 matched, including 45 differences and 40 inconclusive comparisons. Evidence is
 in `tmp/c89-chomp-assembly-graph`.
+
+## C89 Chomp payload publishing and archive save (9 December 2026)
+
+Chomp's C89 assembler now writes its pieces directly into an archive extent,
+publishes each nested forest before releasing its archive, and saves the root
+through the C archive owner. The native host supplies the codec, the
+registered-file save workspace, and the native error report. The assembly
+unit reads the resulting archive and checks packed-file bytes, a nested
+forest whose compression was declined, and a rejected directory write.
+
+The 88 shared Chomp cases, ten graph cases, eight metafile cases, and five
+same-name compiles reproduced their archive bytes or diagnostics on SDL x64,
+SDL x86, and classic x86. All eight generated Studio archives and the
+40,411,649-byte Studio listing matched. SDL x64 and classic x86 native movie
+round trips matched the previous movie bytes and 18 fingerprints each.
+
+The Chomp pipeline, 212 focused tests, and all 30 C89 syntax checks passed.
+Both changed C files compiled in strict C89 on Windows x86 and x64 and Linux
+x64. Studio rebuilt and Marcus relaunched.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs,
+and nine workflow images matched. The first verification attempts for ordinary
+save and locked-save recovery hit rename errors while polling the destination.
+The reruns let Studio finish the save before reading the resulting file.
+Studio rejected the malformed VMM and restored the previous mounts, actor
+state and viewport. Retail reopened all three saved movies with matching
+actor state in suite `20261209T042844Z-5bd59d07`.
+
+Playback suite `20261209T042317Z-91268c1c` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Against `20261209T041035Z-6fb4cd0f`,
+all 251 seek images per player, all eight Marcus frame and presentation
+sequences, both audible PCM captures, and all eight SDL frame, presentation,
+and sound-event sequences matched. All 144 retail comparison verdicts matched,
+including 45 differences and 40 inconclusive comparisons. Sharing storage
+for 2,616 hash-verified duplicate images from completed runs freed 473.8 MiB.
+Evidence is in `tmp/c89-chomp-publication`.

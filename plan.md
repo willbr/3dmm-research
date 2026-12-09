@@ -4837,8 +4837,13 @@ children and applies deferred root loner flags in C89. Names use the native
 counted-string format. Graph traversal retains the reference-count shortcut
 and treats an uncertain result as a potential cycle.
 
-Next, give the assembler the archive owner and codec bindings it needs to
-publish ordinary and nested payloads and finalize the output archive directly.
+The assembler now borrows each C archive owner to publish ordinary payloads
+and nested forests and save the root. The host supplies the codec, the
+registered filename workspace, and the native save-error report. C89 orders
+publication before subfile release and skips final saving after an error.
+
+Next, move collection and script body dispatch and publishing into the C89
+assembler using the existing lexer, script host and live archive owner.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

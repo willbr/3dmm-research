@@ -86,7 +86,7 @@ static MMChunkRecordKey chunk_header(const Assembly *a)
         return key;
     }
     key = read_key(fields);
-    a->host->bind_writer(a->current, &archive);
+    archive = mm_chunk_owner_writer(a->host->archive_reader(a->current));
     access = mm_chunk_edit_access(&archive.edit);
     if (mm_chunk_find(&access, key.ctg, key.cno, &position) == MM_CHUNK_OK)
     {
@@ -139,7 +139,7 @@ static void link_chunks(const Assembly *a, int kind, MMChunkRecordKey key)
         slot = (MMU32)fields[2].number;
     }
 
-    host->bind_writer(a->current, &archive);
+    archive = mm_chunk_owner_writer(host->archive_reader(a->current));
     access = mm_chunk_edit_access(&archive.edit);
     parent_found = mm_chunk_find(&access, parent.ctg, parent.cno, &position) == MM_CHUNK_OK;
     if (kind != ttChild && !parent_found)
@@ -243,8 +243,14 @@ static void end_subfile(Assembly *a, int finish)
         report(a, ertSyntax);
         return;
     }
-    if (finish && !failed(a) && !host->finish_subfile(host->context, parent.parent, parent.key, parent.pack))
-        report(a, ertOom);
+    if (finish && !failed(a))
+    {
+        const MMChunkOwnerRead *source = host->archive_reader(child);
+        const MMChunkOwnerRead *target = host->archive_reader(parent.parent);
+        if (mm_chunk_reader_write_subfile(source, target, parent.key,
+                                         parent.pack ? host->pack : NULL, host->context) != MM_CHUNK_OK)
+            report(a, ertOom);
+    }
     a->current = parent.parent;
     host->activate(host->context, a->current);
     host->release(host->context, child);
@@ -274,11 +280,26 @@ static const char *body_label(int kind)
     }
 }
 
+static int write_payload(void *context, MMOwnedBlock *block)
+{
+    MMPieceTable *payload = context;
+    return mm_piece_table_write(payload, 0, block, payload->block_files->copy_allocator) == MM_DATA_OK;
+}
+
 static void finish_data(Assembly *a, MMChunkRecordKey key, int pack, int prepacked)
 {
-    const MMChunkyAssemblyHost *host = a->host;
-    if (!failed(a) && !host->finish_data(host->context, key, pack, prepacked, &a->payload))
-        report(a, ertOom);
+    if (!failed(a))
+    {
+        const MMChunkyAssemblyHost *host = a->host;
+        const MMArchiveWriter archive = mm_chunk_owner_writer(host->archive_reader(a->current));
+        MMArchivePayloadOptions options;
+        options.pack = pack ? host->pack : NULL;
+        options.pack_context = host->context;
+        options.flags = prepacked ? MM_CHUNK_PACKED : 0;
+        if (mm_archive_write_block(&archive, key, a->payload.length, &options, NULL, write_payload, &a->payload) !=
+            MM_CHUNK_OK)
+            report(a, ertOom);
+    }
     mm_chunky_clear_payload(a->source, &a->payload);
 }
 
@@ -411,12 +432,17 @@ void mm_chunky_assemble(const MMChunkySource *source, const MMChunkyAssemblyHost
         end_subfile(&a, 0);
     if (!failed(&a))
     {
-        MMArchiveWriter archive;
-        host->bind_writer(a.current, &archive);
+        const MMChunkOwnerRead *archive = host->archive_reader(root);
+        const MMArchiveWriter writer = mm_chunk_owner_writer(archive);
         while (a.loners.count && mm_array_pop(&a.loners, &key) == MM_STORAGE_OK)
-            mm_chunk_set_flag(&archive.edit, key.ctg, key.cno, MM_CHUNK_LONER, 1);
-        if (!host->finish_archive(host->context))
+            mm_chunk_set_flag(&writer.edit, key.ctg, key.cno, MM_CHUNK_LONER, 1);
+        if (mm_chunk_owner_save(archive->storage, NULL, host->save_scratch, host->creator, archive->write.system) !=
+            MM_CHUNK_OK)
+        {
+            if (host->save_error)
+                host->save_error(host->context, archive->storage->owner->files.invalid_main);
             report(&a, ertOom);
+        }
     }
     mm_storage_dispose(&a.loner_storage);
     mm_storage_dispose(&a.subfile_storage);

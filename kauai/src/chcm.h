@@ -60,8 +60,6 @@ class Compiler : public Compiler_PAR
     void _SkipPastTok(LegacyLong tt);
 
     void _Assemble(void);
-    bool _FWriteSubfile(PChunkyFile parent, bool fPack, ChunkTagOrType ctg, ChunkNumber cno);
-    bool _FFinishChunkData(bool pack, bool prepacked, MMChunkRecordKey, MMPieceTable *payload);
     void _ParseSpecialBody(int kind, bool pack, MMChunkRecordKey, const MMChunkySource *, MMPieceTable *payload);
 
     void _ParseBodyMeta(bool pack, MMChunkRecordKey key);
