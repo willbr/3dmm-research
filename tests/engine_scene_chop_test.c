@@ -5,6 +5,7 @@
 #include "mm/codec.h"
 #include "mm/material_resource.h"
 #include "mm/movie_sound.h"
+#include "mm/private_archive_cache.h"
 #include "mm/template_create.h"
 #include "../libraries/engine/src/actor_archive_internal.h"
 #include "scene_member_fixture.h"
@@ -835,13 +836,10 @@ static void put_snapshot_actor(const MMMovieArchiveEditor *editor, MMU32 number,
     CHECK(mm_chunk_set_flag(&editor->edit, MM_ACTOR_CHUNK, number, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
 }
 
-static int reject_archive_visit(void *p, MMU32 type, MMU32 number, MMReadReceiver receive, void *out)
+static int reject_archive_decode(void *context, void **handle)
 {
-    (void)p;
-    (void)type;
-    (void)number;
-    (void)receive;
-    (void)out;
+    (void)context;
+    CHECK(*handle);
     return 0;
 }
 
@@ -871,9 +869,12 @@ static void test_snapshot_copy(void)
     SnapshotFile source = {0}, destination = {0};
     MMSceneSnapshot snapshot;
     MMPrivateArchive *target = snapshot_file_open(&destination);
-    MMChunkFileCopy binding;
-    MMChunkEndpoint endpoint;
-    MMMovieArchiveEditor before, after;
+    MMResourceServices profile = {0};
+    MMMovieArchiveText text = {0};
+    MMMovieArchiveFile file;
+    MMHandleServices handles;
+    MMResourceCache *cache;
+    MMMovieArchiveEditor before, after, cached;
     SnapshotPayload read;
     MMChunkAccess chunks;
     MMChunkEntry entry;
@@ -899,8 +900,6 @@ static void test_snapshot_copy(void)
     CHECK(snapshot.archive && target);
     before = mm_private_archive_editor(snapshot.archive);
     after = mm_private_archive_editor(target);
-    /* Exercise the bound archive graph throughout the snapshot transaction. */
-    after.visit = reject_archive_visit;
     put_snapshot(snapshot.archive, snapshot.number);
     put_snapshot(target, snapshot.number);
     for (i = 0; i < sizeof(links) / sizeof(*links); ++i)
@@ -915,6 +914,7 @@ static void test_snapshot_copy(void)
     header.template_number = links[3].number;
     actor = links[0].number;
     put_snapshot_actor(&before, actor, &header);
+    put_snapshot_actor(&after, actor, &header);
     for (i = 0; i < sizeof(links) / sizeof(*links); ++i)
         CHECK(mm_chunk_adopt(&before.edit, i < 3 ? MM_SCENE_CHUNK : MM_ACTOR_CHUNK,
                              i < 3 ? snapshot.number : actor, &links[i], 1) == MM_CHUNK_OK);
@@ -933,7 +933,6 @@ static void test_snapshot_copy(void)
     mm_actor_events_release(events);
     /* Read another extent while the packed actor's decoded stream is live. */
     read.editor = before;
-    read.editor.graph = NULL;
     read.actor = actor;
     CHECK(mm_movie_archive_visit_payload(&read.editor, MM_ACTOR_CHUNK, actor, read_snapshot_payload, &read) == 7);
     CHECK(mm_scene_track_init(&frames, NULL, 0) && mm_scene_track_init(&starts, NULL, 0));
@@ -943,8 +942,25 @@ static void test_snapshot_copy(void)
     mm_scene_track_dispose(&frames);
     mm_scene_track_dispose(&starts);
 
-    endpoint = mm_private_archive_copy_target(target, &binding);
-    CHECK(mm_scene_snapshot_copy(&snapshot, &endpoint, &after, &scene) && scene != snapshot.number);
+    handles = *mm_private_archive_writer(target).payloads->handles;
+    handles.decode = reject_archive_decode;
+    profile.handles = &handles;
+    cache = mm_private_archive_cache_create(target, 0, &profile, NULL, NULL);
+    CHECK(cache);
+    text.unit = 1;
+    CHECK(mm_movie_archive_cache_init(&file, cache, &text.titles));
+    cached = mm_movie_archive_file_editor(&file, text.unit, text.convert);
+    CHECK(!mm_actor_archive_read_actor(&cached, actor, &header));
+    CHECK(mm_actor_archive_read_actor(&after, actor, &header) && header.last_frame == 2147483647L);
+    mm_movie_archive_file_clear(&file);
+    scene = 777;
+    CHECK(!mm_scene_snapshot_copy_cache(&snapshot, cache, &text, &scene) && scene == 777);
+    CHECK(has_snapshot(target, snapshot.number));
+    mm_resource_cache_release(cache);
+
+    cache = mm_private_archive_cache_create(target, 0, NULL, NULL, NULL);
+    CHECK(cache);
+    CHECK(mm_scene_snapshot_copy_cache(&snapshot, cache, &text, &scene) && scene != snapshot.number);
     chunks = mm_chunk_edit_access(&after.edit);
     CHECK(mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene, links[0].slot, MM_ACTOR_CHUNK, &actor) == MM_CHUNK_OK &&
           actor != links[0].number);
@@ -982,12 +998,13 @@ static void test_snapshot_copy(void)
         ;
     CHECK(mm_chunk_unlink(&before.edit, MM_SCENE_CHUNK, snapshot.number, &links[1]) == MM_CHUNK_OK);
     number = scene;
-    CHECK(!mm_scene_snapshot_copy(&snapshot, &endpoint, &after, &number) && number == scene);
+    CHECK(!mm_scene_snapshot_copy_cache(&snapshot, cache, &text, &number) && number == scene);
     chunks = mm_chunk_edit_access(&after.edit);
     for (i = 0; mm_chunk_at(&chunks, i, &entry) == MM_CHUNK_OK; ++i)
         ;
     CHECK(i == count && has_snapshot(target, scene) && has_snapshot(snapshot.archive, snapshot.number));
     mm_scene_snapshot_dispose(&snapshot);
+    mm_resource_cache_release(cache);
     mm_private_archive_close(target);
     CHECK(!source.refs && !destination.refs);
 }

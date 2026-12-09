@@ -44116,3 +44116,34 @@ six seek images per port, ordered playback frames and images, SDL sound
 requests, and two audible Marcus captures after trimming silence from
 `20261209T124753Z-34d4402f`. The 36 retail verdicts reproduced the previous
 results, including 17 existing differences and eight inconclusive results.
+
+## Archive editor graph binding (9 December 2026)
+
+File and cache editors now bind their chunk graph at initialization. The
+snapshot fixture supplies a cache decoder that rejects a packed legacy
+actor header accepted by the standalone owner. The cache editor reports
+the rejection, and snapshot restoration leaves the original scene in place.
+Restoration with the default decoder still remaps the actor, background,
+costume, and sound references.
+
+Studio and Marcus rebuilt, and Marcus relaunched. All 94 focused x64 checks
+and 13 standalone x86 checks passed. Studio's live authoring workflow
+reopened its saved movie and checked actor transforms, frame edits, and
+caption content, range, alignment, and font size. Nine native Marcus movies,
+two ordinary VMM bundles, and the Studio scene and composition traces
+matched their previous bytes. The three generated storyboard VMMs
+reproduced four scene ranges and seven sampled images and camera slots.
+Evidence is in `tmp/c89-archive-graph-binding`.
+
+The newly authored Studio movie matched the previous save byte-for-byte.
+Seek suite `20261209T130634Z-6832d516` opened that movie with fresh Studio
+and Marcus captures and a retained retail capture. It reproduced all 11
+seek images per player and the six verdicts from
+`20261209T120038Z-00a0c16d`, including four existing differences.
+
+Caption and sound suite `20261209T130513Z-bf83760f` combined eight fresh
+Studio and Marcus runs with four retained retail runs. It reproduced the
+six seek images per port, ordered playback frames and images, SDL sound
+requests, and two audible Marcus captures after trimming silence from
+`20261209T125719Z-2c28ddb1`. The 36 retail verdicts reproduced the previous
+results, including 17 existing differences and eight inconclusive results.

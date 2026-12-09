@@ -5,7 +5,6 @@
 #include "mm/chunk_owner.h"
 #include "mm/file_ops.h"
 #include "mm/file_owner.h"
-#include "mm/movie_session.h"
 #include "mm/reference.h"
 #include "mm/text_resource.h"
 #include "mm/string_wire.h"
@@ -20,7 +19,6 @@ struct MMPrivateArchive
     MMChunkTitleIO titles;
     MMResourceCopyServices copy;
     MMMovieArchiveFile editor;
-    MMMovieSessionGraph graph;
     int writable, editor_ready;
     MMChunkLink link;
 };
@@ -179,7 +177,6 @@ static MMPrivateArchive *allocate_archive(void *file, const MMChunkOwnerFileIO *
 static int bind_editor(MMPrivateArchive *archive)
 {
     MMChunkOwnerRead *reader = mm_private_archive_reader(archive);
-    const MMArchiveWriter writer = mm_private_archive_writer(archive);
     archive->titles.context = archive;
     archive->titles.encoding = archive->profile.encoding;
     archive->titles.swapped_unicode_encoding = archive->profile.swapped_unicode_encoding;
@@ -189,8 +186,7 @@ static int bind_editor(MMPrivateArchive *archive)
     archive->copy.titles = archive->titles;
     archive->copy.legacy_name = archive->profile.legacy_name;
     archive->copy.text_unit = archive->profile.unit;
-    archive->graph = mm_movie_owner_graph(reader);
-    archive->editor_ready = mm_movie_archive_file_init(&archive->editor, reader, &writer, &archive->titles);
+    archive->editor_ready = mm_movie_archive_owner_init(&archive->editor, reader, &archive->titles);
     return archive->editor_ready;
 }
 
@@ -447,10 +443,7 @@ int mm_private_archive_reopen(MMPrivateArchive *archive)
 
 MMMovieArchiveEditor mm_private_archive_editor(MMPrivateArchive *archive)
 {
-    MMMovieArchiveEditor editor = mm_movie_archive_file_editor(&archive->editor, archive->profile.unit,
-                                                               convert_editor_text);
-    editor.graph = &archive->graph;
-    return editor;
+    return mm_movie_archive_file_editor(&archive->editor, archive->profile.unit, convert_editor_text);
 }
 
 MMRichTextArchive mm_private_archive_rich_text(MMPrivateArchive *archive, const MMMovieArchiveEditor *editor)

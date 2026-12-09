@@ -262,11 +262,9 @@ static int rebind(const MMChunkChild *node, const MMArchiveWriter *archive,
     MMMovieArchiveFile file;
     MMMovieArchiveEditor editor;
     int ok;
-    if (!mm_movie_archive_file_init(&file, destination, archive, &s->titles))
+    if (!mm_movie_archive_file_init(&file, destination, archive, &s->titles, graph))
         return 0;
     editor = mm_movie_archive_file_editor(&file, s->data->title.unit, s->rollcall.reader.convert);
-    if (graph->access && graph->payload)
-        editor.graph = graph;
     ok = node->type == MM_SCENE_CHUNK ? mm_movie_archive_rebind_backgrounds(&editor, assets, node->number)
                                      : mm_actor_archive_rebind_materials(&editor, node->number, assets);
     mm_movie_archive_file_clear(&file);

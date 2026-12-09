@@ -2,10 +2,10 @@
 #include "mm/chunk_copy.h"
 #include "mm/chunk_graph.h"
 #include "mm/chunk_ops.h"
+#include "mm/chunk_owner.h"
 #include "mm/collections.h"
 #include "mm/material_resource.h"
 #include "mm/movie_root.h"
-#include "mm/movie_session.h"
 #include "mm/movie_sound.h"
 #include "mm/scene_data.h"
 #include <stdio.h>
@@ -21,9 +21,10 @@
 #define THUMB_TYPE 0x5448554dUL
 
 int mm_movie_archive_file_init(MMMovieArchiveFile *binding, void *file, const MMArchiveWriter *archive,
-                                const MMChunkTitleIO *titles)
+                                const MMChunkTitleIO *titles, const MMMovieSessionGraph *graph)
 {
     const MMChunkPayloadServices *payloads;
+    const MMMovieSessionGraph empty = {0};
     if (!binding || !file || !archive || !archive->payloads || !titles)
         return 0;
     payloads = archive->payloads;
@@ -32,7 +33,16 @@ int mm_movie_archive_file_init(MMMovieArchiveFile *binding, void *file, const MM
     binding->file = file;
     binding->archive = *archive;
     binding->titles = *titles;
+    binding->graph = graph && graph->access && graph->payload ? *graph : empty;
     return 1;
+}
+
+int mm_movie_archive_owner_init(MMMovieArchiveFile *binding, struct MMChunkOwnerRead *reader,
+                                 const MMChunkTitleIO *titles)
+{
+    const MMArchiveWriter writer = mm_chunk_owner_writer(reader);
+    const MMMovieSessionGraph graph = mm_movie_owner_graph(reader);
+    return mm_movie_archive_file_init(binding, reader, &writer, titles, &graph);
 }
 
 int mm_movie_archive_cache_init(MMMovieArchiveFile *binding, const MMResourceCache *cache,
@@ -40,10 +50,12 @@ int mm_movie_archive_cache_init(MMMovieArchiveFile *binding, const MMResourceCac
 {
     struct MMChunkOwnerRead *reader = mm_resource_cache_reader(cache);
     MMArchiveWriter writer;
+    MMMovieSessionGraph graph;
     if (!reader)
         return 0;
     writer = mm_resource_cache_writer(cache);
-    return mm_movie_archive_file_init(binding, reader, &writer, titles);
+    graph = mm_movie_cache_graph(cache);
+    return mm_movie_archive_file_init(binding, reader, &writer, titles, &graph);
 }
 
 void mm_movie_archive_file_clear(MMMovieArchiveFile *binding)
@@ -119,6 +131,7 @@ MMMovieArchiveEditor mm_movie_archive_file_editor(MMMovieArchiveFile *binding, u
     editor.replace = replace_payload;
     editor.patch = patch_payload;
     editor.edit = binding->archive.edit;
+    editor.graph = binding->graph.payload ? &binding->graph : NULL;
     return editor;
 }
 

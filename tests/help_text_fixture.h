@@ -203,7 +203,7 @@ static bool TestHelpText()
         if (p && copy && p->Load(cache, root) && p->CpMac() == expectedLength)
         {
             p->FetchRgch(0, expectedLength, original.data());
-            MovieArchiveHost archive(mm_resource_cache_reader(target), mm_resource_cache_writer(target));
+            MovieArchiveHost archive(target);
             ChunkIdentification written;
             saved = p->FSaveHelpArchive(archive.Editor(), archive.Writer(), &written, true) &&
                     written.ctg == root.ctg && copy->Load(target, written);

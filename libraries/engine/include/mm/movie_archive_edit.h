@@ -5,6 +5,7 @@
 #include "chunk_ops.h"
 #include "chunk_storage.h"
 #include "collection_storage.h"
+#include "movie_graph.h"
 #include "movie_title.h"
 #include "string_table.h"
 #include "tag.h"
@@ -13,8 +14,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-struct MMMovieSessionGraph;
 
 /* Operations on a private archive. The host discards it if an edit fails.
  * The receiver borrows its decoded stream only during the call. A writer
@@ -37,7 +36,7 @@ typedef struct MMMovieArchiveEditor
     /* Update a byte range in an existing payload without changing its length. */
     int (*patch)(void *, MMU32 type, MMU32 number, MMU32 offset, const void *bytes, MMU32 size);
     MMChunkEdit edit; /* Borrowed writable index for archive transactions. */
-    const struct MMMovieSessionGraph *graph; /* Optional live graph for synchronous decoded reads. */
+    const MMMovieSessionGraph *graph; /* Optional graph for synchronous decoded reads. */
 } MMMovieArchiveEditor;
 
 /* Read the current index through the bound graph or the writable archive. */
@@ -46,13 +45,14 @@ MMChunkAccess mm_movie_archive_chunks(const MMMovieArchiveEditor *);
 /* Read through the live graph when bound and return the receiver's status. */
 int mm_movie_archive_visit_payload(const MMMovieArchiveEditor *, MMU32 type, MMU32 number, MMReadReceiver, void *);
 
-/* Owns a streamed new chunk's output. Keep this binding at a stable address
- * and clear it before releasing the borrowed archive. */
+/* Owns the graph view and a streamed new chunk's output. Keep this binding
+ * at a stable address and clear it before releasing the borrowed source. */
 typedef struct MMMovieArchiveFile
 {
     void *file;
     MMArchiveWriter archive;
     MMChunkTitleIO titles;
+    MMMovieSessionGraph graph;
     MMOwnedBlock output;
     MMBlockIO output_io;
 } MMMovieArchiveFile;
@@ -64,7 +64,11 @@ typedef struct MMMovieArchiveText
     MMStringConvert convert;
 } MMMovieArchiveText;
 
-int mm_movie_archive_file_init(MMMovieArchiveFile *, void *file, const MMArchiveWriter *, const MMChunkTitleIO *);
+/* A supplied graph is copied; its services remain borrowed. A file binding
+ * without a payload graph reads through its writer's payload services. */
+int mm_movie_archive_file_init(MMMovieArchiveFile *, void *file, const MMArchiveWriter *, const MMChunkTitleIO *,
+                               const MMMovieSessionGraph *);
+int mm_movie_archive_owner_init(MMMovieArchiveFile *, struct MMChunkOwnerRead *, const MMChunkTitleIO *);
 int mm_movie_archive_cache_init(MMMovieArchiveFile *, const MMResourceCache *, const MMChunkTitleIO *);
 void mm_movie_archive_file_clear(MMMovieArchiveFile *);
 MMMovieArchiveEditor mm_movie_archive_file_editor(MMMovieArchiveFile *, unsigned text_unit, MMStringConvert);

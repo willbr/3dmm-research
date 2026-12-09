@@ -2,7 +2,6 @@
 #include "mm/text_box_edit.h"
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_content.h"
-#include "mm/movie_session.h"
 #include "mm/scene_content.h"
 #include "mm/scene_owner.h"
 #include "mm/scene_selection.h"
@@ -102,14 +101,11 @@ int mm_text_box_read_cache(void *scene, MMU32 number, MMResourceCache *cache, co
 {
     MMMovieArchiveFile file = {0};
     MMMovieArchiveEditor editor;
-    const MMMovieSessionGraph graph = mm_movie_cache_graph(cache);
     int result;
     *output = NULL;
     if (!mm_movie_archive_cache_init(&file, cache, &text->titles))
         return 0;
     editor = mm_movie_archive_file_editor(&file, text->unit, text->convert);
-    if (graph.access && graph.payload)
-        editor.graph = &graph;
     result = mm_text_box_read_document(scene, number, &editor, mm_resource_cache_reader(cache), services, output);
     mm_movie_archive_file_clear(&file);
     return result;

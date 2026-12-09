@@ -16,12 +16,16 @@ inline MMMovieArchiveText KauaiMovieArchiveText()
 
 struct MovieArchiveHost
 {
-    explicit MovieArchiveHost(PChunkyFile file) : MovieArchiveHost(file->ReadOwner(), file->WriteOwnerIndex()) {}
-
-    MovieArchiveHost(MMChunkOwnerRead *reader, const MMArchiveWriter &archive) : _binding{}
+    explicit MovieArchiveHost(PChunkyFile file) : _binding{}
     {
         const auto titles = KauaiChunkOwnerTitleIO();
-        mm_movie_archive_file_init(&_binding, reader, &archive, &titles);
+        mm_movie_archive_owner_init(&_binding, file->ReadOwner(), &titles);
+    }
+
+    explicit MovieArchiveHost(const MMResourceCache *cache) : _binding{}
+    {
+        const auto titles = KauaiChunkOwnerTitleIO();
+        mm_movie_archive_cache_init(&_binding, cache, &titles);
     }
     ~MovieArchiveHost() { mm_movie_archive_file_clear(&_binding); }
     MovieArchiveHost(const MovieArchiveHost &) = delete;

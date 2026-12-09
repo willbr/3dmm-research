@@ -193,7 +193,7 @@ struct TextDocument::HelpHost : RichTextDocument::PropertyHost
                 const auto reader = mm_resource_cache_reader(cache);
                 if (!reader)
                     return false;
-                MovieArchiveHost archive(reader, mm_resource_cache_writer(cache));
+                MovieArchiveHost archive(cache);
                 return h.help->_FReadArchive(archive.Editor(), reader, p->type, p->number, copy != 0);
             });
         };

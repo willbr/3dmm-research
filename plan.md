@@ -5115,10 +5115,16 @@ Standalone editors release the file or decoded block after each callback.
 Actor reads retain parsed records, and storyboard export retains its palette,
 camera anchors, and muted sound tag before writing the new background.
 
-Next, centralize archive graph selection when initializing a file or
-live-cache editor. Apply that binding to Studio scene saving, snapshot
-restoration, and rich-text materialization so they use the decoder belonging
-to the archive they edit.
+The C89 archive editor now binds its graph when it opens an owner or live
+cache. Studio scene saving, snapshot restoration, caption and help text
+materialization, and Marcus private archives receive that graph from the
+same binding. Composition supplies its destination graph at initialization.
+Standalone file providers can still use their own payload services.
+
+Next, use the shared archive binding to locate the stored TEXT extent for
+caption and rich-text materialization. Remove the separate chunk-owner
+argument from the native rich-text host path while preserving the retained
+file extent and the original TEXT byte order.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -10978,6 +10978,13 @@ bound graph or standalone archive. The file binding owns only the streamed
 output block. Marcus storyboard export uses the graph for the retail
 palette, camera and insertion points, and the stock background sound tag.
 
+Archive editor initialization now captures the owner or cache graph.
+Studio scene saving, snapshot restoration, caption loading, and help-text
+loading use the bound view and its decoder. Private archives use the owner
+binding. Composition supplies its graph when binding the destination file.
+Standalone file providers can supply lookup and decoding through the
+writer's payload services.
+
 The scene sorter installs sound links on the cloned scenes before publishing
 them. C89 visits actor and frame cues and uses the live editor to attach a
 missing scene slot to the matching slot in the cloned movie's sound bank.

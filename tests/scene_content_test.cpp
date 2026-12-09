@@ -508,7 +508,7 @@ static int FailCaptionView(void *object, MMTextBoxRuntimeApply operation, void *
 static PTBOX Caption(PScene scene, MMResourceCache *resources)
 {
     const MovieArchiveFixture archive(resources);
-    MovieArchiveHost host{archive.reader, archive.writer};
+    MovieArchiveHost host{resources};
     const auto editor = host.Editor();
     RichTextData text;
     text.properties = mm_text_collection_new(MM_TEXT_PROPERTIES, nullptr);
@@ -959,7 +959,7 @@ int main()
         metadata.lastFrame = 9;
         CHECK(mm_movie_title_set(&metadata.name, name.Prgch(), name.Cch()));
         ChunkNumber number;
-        MovieArchiveHost host{archive.reader, archive.writer};
+        MovieArchiveHost host{observed};
         const auto editor = host.Editor();
         CHECK(mm_scene_archive_create(&editor, &metadata, &number));
         for (int i = -1; i <= transLim; ++i)

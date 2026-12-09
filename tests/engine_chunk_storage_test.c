@@ -239,7 +239,7 @@ static void archive_payloads(void)
         fixture_chunk_add(&f.archive.index, child.type, child.number);
         CHECK(mm_chunk_adopt(&archive.edit, type, number, &child, 1) == MM_CHUNK_OK);
         CHECK(fixture_chunk_set_runtime(&f.archive.index, type, number, 75));
-        CHECK(mm_movie_archive_file_init(&binding, &f.archive, &archive, &titles));
+        CHECK(mm_movie_archive_file_init(&binding, &f.archive, &archive, &titles, NULL));
         editor = mm_movie_archive_file_editor(&binding, 1, NULL);
         visit.calls = 0;
         if (mode == 0)

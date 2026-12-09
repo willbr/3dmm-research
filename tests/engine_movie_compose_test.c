@@ -515,7 +515,7 @@ static void seed_embedded_assets(Test *t, void *source, MMU32 scene)
     /* Occupy the source numbers with unrelated destination resources. */
     fixture_chunk_add(&t->archives[0], TEST_MATERIAL, SOURCE_MATERIAL);
     fixture_chunk_add(&t->archives[0], MM_BACKGROUND, SOURCE_BACKGROUND);
-    if (!mm_movie_archive_file_init(&binding, source, &output, &t->s.titles))
+    if (!mm_movie_archive_file_init(&binding, source, &output, &t->s.titles, NULL))
         fixture_failure(__LINE__);
     editor = mm_movie_archive_file_editor(&binding, 1, NULL);
     if (!mm_scene_archive_opening_background(&editor, scene, 1, 0, SOURCE_BACKGROUND))

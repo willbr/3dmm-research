@@ -2022,7 +2022,7 @@ static void TestMoviePersistence()
         auto sceneState = SceneArchiveFixture::State();
         sceneState.lastFrame = 12;
         String sceneName(PszLit("Headless scene")); Check(mm_movie_title_set(&sceneState.name, sceneName.Prgch(), sceneName.Cch()));
-        MovieArchiveHost host{archive.reader, archive.writer};
+        MovieArchiveHost host{cache};
         const auto editor = host.Editor();
         Check(mm_scene_archive_create(&editor, &sceneState, &scene));
         Check(archive.AddBytes(payload, sizeof(payload), kctgTmpl, &actorTemplate));
