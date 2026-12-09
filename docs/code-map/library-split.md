@@ -10937,6 +10937,12 @@ actor header decoder for both header lengths. Rewriting a header to update
 its actor ID, local template, or track bounds clears the packed flag after
 the plain bytes are written successfully.
 
+Archive reframing now reads the actor's slot-zero PATH through the movie
+session decoder. Actor registration reads the start group and existing roll
+call through the destination graph, with payload and record errors reported
+by the existing transaction. Roll-call renames and reference-count updates
+use that reader as well.
+
 That traversal also resolves document-owned background tags in cloned scenes.
 The source archive supplies the background subtree, including standalone
 backgrounds outside the cloned movie graph. C89 attaches the subtree to the

@@ -43960,3 +43960,35 @@ collapsing duplicates. SDL's sound requests and both audible Marcus PCM
 captures matched after trimming silence. All 36 retail verdicts matched,
 including 17 existing differences and eight inconclusive results. Evidence
 is in `tmp/c89-actor-edit-graph`.
+
+## Actor registration and route reads through the C89 graph (9 December 2026)
+
+Actor registration now reads the existing start group and roll call through
+the destination graph. The focused C tests distinguish archive read errors
+from malformed groups, and the roll-call fixture checks foreign byte order
+and preserves references during renaming. The archive reframe API uses the
+session's PATH reader. Its transaction test reframes a big-endian route and
+verifies that a rejected route leaves the original actor link and thumbnail.
+
+All 83 focused x64 checks and five standalone x86 checks passed, including
+both C89 syntax gates and the Marcus actor insertion, sound, costume, and
+storyboard checks. The native movie save/load test, Marcus shape and camera
+copy check, and Studio authoring workflow passed. Native scene and composition
+traces matched the previous bytes. Six Marcus native save files from the
+insertion and camera-copy checks matched the retained files byte for byte.
+
+Suite `20261209T122124Z-2af13ec6` used the two freshly saved insertion and
+camera-copy movies. All 12 seek and playback runs completed. Each player
+reproduced its prior seek images and its frame and image sequences after
+collapsing consecutive duplicates. All 36 retail verdicts reproduced suites
+`20261207T101015Z-7433f49b` and `20261207T103707Z-58989614`. Both ports matched
+retail on all three camera-copy seek images and reproduced the existing
+differences on both actor-and-text seek images.
+
+The independent caption draft and actor and scene sound suite
+`20261209T122016Z-cae5e2a7` also completed 12 runs. Compared with
+`20261209T121307Z-b2b82147`, both ports reproduced the seek images, ordered
+playback frames and images, SDL sound requests, and both audible Marcus PCM
+captures after trimming silence. All 36 retail verdicts matched, including
+17 existing differences and eight inconclusive results. Evidence is in
+`tmp/c89-actor-registration-graph`.

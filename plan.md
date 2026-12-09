@@ -5086,9 +5086,15 @@ Composition and scene snapshot restoration use the same actor decoders
 for costume and sound remapping. When an editor rewrites a header as plain
 bytes it clears the previous packed flag after the write succeeds.
 
-Next, use the graph for actor routes when reframing a scene and for the
-start group read when registering an actor. Preserve route byte order,
-child slots, and the scene and roll-call transaction results.
+Archive reframing now reads actor routes with the shared movie session
+decoder. Actor registration reads the existing start group and roll call
+through the destination graph, and roll-call edits use the same read path.
+The edit still stages the replacement records in their existing child slots
+and reports payload failures separately from invalid records.
+
+Next, use the graph for scene headers and the remaining start and frame
+group reads during camera, range, caption, and sound edits. Preserve the
+existing distinction between archive read failures and invalid scene data.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

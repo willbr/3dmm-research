@@ -1,5 +1,6 @@
 #include "mm/scene_reframe.h"
 #include "mm/actor_path.h"
+#include "mm/actor_persistence.h"
 #include "actor_archive_internal.h"
 #include "mm/wide.h"
 #include <float.h>
@@ -411,9 +412,13 @@ static int reframe_subroute(Track *track, MMU32 start, MMU32 *end_out)
 static MMActorPath *read_route(const MMMovieArchiveEditor *editor, MMU32 actor)
 {
     const MMActorPathFactory factory = {NULL, 0};
-    MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    MMChunkAccess chunks;
+    MMActorPath *path;
     MMReadStream stream;
     MMU32 number;
+    if (editor->graph)
+        return mm_actor_movie_path(editor->graph, actor, &factory, &path) == MM_MOVIE_OK ? path : NULL;
+    chunks = mm_chunk_edit_access(&editor->edit);
     if (mm_chunk_link_number(&chunks, ACTOR_TYPE, actor, 0, ROUTE_TYPE, &number) != MM_CHUNK_OK ||
         !editor->read(editor->context, ROUTE_TYPE, number, &stream))
         return NULL;
@@ -463,7 +468,7 @@ static int reframe_actor(const MMMovieArchiveEditor *editor, MMU32 scene, const 
     origin.dxr = mm_signed_word(header.translation[0]);
     origin.dyr = mm_signed_word(header.translation[1]);
     origin.dzr = mm_signed_word(header.translation[2]);
-    chunks = mm_chunk_edit_access(&editor->edit);
+    chunks = mm_movie_archive_chunks(editor);
     fixed_facing = header.source_id == 0 &&
         mm_chunk_link_number(&chunks, ACTOR_TYPE, actor, 0, TEMPLATE_TYPE, &model) == MM_CHUNK_OK &&
         mm_chunk_link_number(&chunks, TEMPLATE_TYPE, model, 0, TEXT_TYPE, &text) == MM_CHUNK_OK;
@@ -505,7 +510,7 @@ int mm_scene_archive_reframe(const MMMovieArchiveEditor *editor, MMU32 scene, MM
     result = mm_scene_reframe_transform(work, camera, &change);
     if (result != MM_SCENE_REFRAME_OK)
         return result;
-    chunks = mm_chunk_edit_access(&editor->edit);
+    chunks = mm_movie_archive_chunks(editor);
     if (mm_chunk_find(&chunks, SCENE_TYPE, scene, &position) != MM_CHUNK_OK ||
         mm_chunk_at(&chunks, position, &entry) != MM_CHUNK_OK || !entry.child_count)
         return MM_SCENE_REFRAME_EMPTY;

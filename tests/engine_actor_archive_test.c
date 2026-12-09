@@ -1,6 +1,7 @@
 #include "mm/actor_archive.h"
 #include "mm/actor_effect.h"
 #include "mm/actor_motion.h"
+#include "mm/movie_session.h"
 #include "mm/movie_sound.h"
 #include "mm/movie_sound_archive.h"
 #include "mm/movie_timing_snapshot.h"
@@ -288,15 +289,20 @@ typedef struct RollEdit
     MMMemoryStream source;
     unsigned char output[128];
     MMU32 size;
-    int step;
+    int step, reject_read;
 } RollEdit;
 
-static int open_roll(void *context, MMU32 type, MMU32 number, MMReadStream *stream)
+/* The archive edit fixtures below store their index as the first member. */
+static void edit_graph_access(void *context, MMChunkAccess *out)
 {
-    RollEdit *edit = (RollEdit *)context;
-    CHECK(type == ROLLCALL && number == 8 && edit->step == 0);
-    *stream = edit->source.stream;
-    return 1;
+    *out = fixture_chunk_access(context);
+}
+
+static int roll_payload(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
+{
+    RollEdit *edit = context;
+    CHECK(entry->type == ROLLCALL && entry->number == 8 && edit->step == 0);
+    return edit->reject_read ? MM_MOVIE_BAD_FILE : receive(out, &edit->source.stream);
 }
 static int write_roll(void *context, MMU32 offset, const void *data, size_t bytes)
 {
@@ -337,7 +343,8 @@ static void unlink_roll(void *context, MMU32 parent, const MMChunkChild *child)
 static void rename_rollcall(void)
 {
     RollEdit edit;
-    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, open_roll,
+    MMMovieSessionGraph graph = {NULL, edit_graph_access, NULL, roll_payload, NULL, NULL};
+    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
                                    add_roll, NULL, NULL, NULL, NULL, {0}, NULL};
     MMActorArchiveName name = {{4, 1, 0, 2, MM_TMPL, 19}, "edited", 6, 1};
     MMMovieActor original = {4, 3, 5, 0, MM_TMPL, 1}, other = {6, 2, 5, 1, MM_TMPL, 2}, actor;
@@ -350,8 +357,10 @@ static void rename_rollcall(void)
     int big;
 
     memset(&edit, 0, sizeof(edit));
+    graph.context = &edit;
     editor.context = &edit;
     editor.edit = fixture_chunk_edit(&edit.graph);
+    editor.graph = &graph;
     fixture_chunk_seed_link(&edit.graph, MOVIE, 1, ROLLCALL, 8, 0);
     edit.graph.observer = &edit;
     edit.graph.before_insert = adopt_roll;
@@ -369,6 +378,11 @@ static void rename_rollcall(void)
     input[64] = 4;
     mm_movie_write_actor(&other, input + 65, 1);
     input[81] = 0xba; /* A legacy pointer placeholder has no runtime meaning. */
+    edit.reject_read = 1;
+    CHECK(mm_actor_archive_register(&editor, 1, NULL, &name) == MM_ACTOR_REGISTER_ROLL_READ && !edit.step);
+    edit.reject_read = 0;
+    CHECK(mm_memory_stream_init(&edit.source, input, 5));
+    CHECK(mm_actor_archive_register(&editor, 1, NULL, &name) == MM_ACTOR_REGISTER_ROLL_DATA && !edit.step);
     CHECK(mm_memory_stream_init(&edit.source, input, sizeof(input)));
     CHECK(mm_actor_archive_register(&editor, 1, NULL, &name) == MM_ACTOR_REGISTER_OK && edit.step == 3);
 
@@ -494,33 +508,32 @@ typedef struct ReframeEdit
 {
     ChunkIndexFixture graph;
     MMActorHeader header;
-    MMMemoryStream read;
     unsigned char source_route[44], source_events[108], saved_route[64], saved_events[288];
     MMU32 route_size, events_size, write_type;
-    int copied, published, thumbnail_removed, invalid_cut;
+    int copied, published, thumbnail_removed, invalid_cut, reject_route;
 } ReframeEdit;
 
-static int reframe_read(void *context, MMU32 type, MMU32 number, MMReadStream *stream)
+static int reframe_payload(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
 {
-    ReframeEdit *edit = (ReframeEdit *)context;
-    int ok;
-    if (type == ACTOR)
+    ReframeEdit *edit = context;
+    MMMemoryStream stream;
+    if (entry->type == ACTOR)
     {
-        CHECK(number == 5);
-        ok = mm_memory_stream_init(&edit->read, &edit->header, sizeof(edit->header));
+        CHECK(entry->number == 5 && mm_memory_stream_init(&stream, &edit->header, sizeof(edit->header)));
     }
-    else if (type == ROUTE)
+    else if (entry->type == ROUTE)
     {
-        CHECK(number == 4);
-        ok = mm_memory_stream_init(&edit->read, edit->source_route, sizeof(edit->source_route));
+        CHECK(entry->number == 4);
+        if (edit->reject_route)
+            return MM_MOVIE_BAD_FILE;
+        CHECK(mm_memory_stream_init(&stream, edit->source_route, sizeof(edit->source_route)));
     }
     else
     {
-        CHECK(type == EVENTS && number == 3);
-        ok = mm_memory_stream_init(&edit->read, edit->source_events, sizeof(edit->source_events));
+        CHECK(entry->type == EVENTS && entry->number == 3 &&
+              mm_memory_stream_init(&stream, edit->source_events, sizeof(edit->source_events)));
     }
-    *stream = edit->read.stream;
-    return ok;
+    return receive(out, &stream.stream);
 }
 static int reframe_write(void *context, MMU32 offset, const void *bytes, size_t size)
 {
@@ -631,6 +644,7 @@ static void reframe_fixture(ReframeEdit *edit)
     MMActorEntrance entrance = {0};
     MMActorPoint future = {524288,0,0};
     MMU32 locations[] = {0,40,40,32};
+    size_t offset;
     memset(edit, 0, sizeof(*edit));
     edit->header.order = 1;
     edit->header.actor_id = 23;
@@ -642,13 +656,23 @@ static void reframe_fixture(ReframeEdit *edit)
     edit->graph.before_insert = reframe_adopt;
     edit->graph.before_unlink = reframe_unlink;
     wire.kind = MM_COLLECTION_ARRAY;
-    wire.big_endian = *(const unsigned char *)&one == 0;
+    wire.big_endian = 1;
     wire.system = MM_TEXT_WINDOWS;
     wire.count = 2;
     wire.width = MM_ACTOR_ROUTE_BYTES;
     CHECK(mm_collection_header_write(&wire, edit->source_route, sizeof(edit->source_route)) == MM_STORAGE_OK);
-    memcpy(edit->source_route + 12, nodes, sizeof(nodes));
+    for (offset = 0; offset < sizeof(nodes); offset += 4)
+    {
+        MMU32 word;
+        unsigned char *out = edit->source_route + 12 + offset;
+        memcpy(&word, (const unsigned char *)nodes + offset, sizeof(word));
+        out[0] = (unsigned char)(word >> 24);
+        out[1] = (unsigned char)(word >> 16);
+        out[2] = (unsigned char)(word >> 8);
+        out[3] = (unsigned char)word;
+    }
     wire.kind = MM_COLLECTION_GROUP;
+    wire.big_endian = *(const unsigned char *)&one == 0;
     wire.width = MM_ACTOR_EVENT_BYTES;
     wire.bytes = 72;
     wire.free_count = -1;
@@ -666,7 +690,8 @@ static void reframe_transaction(void)
     static const MMI32 kinds[] = {MM_ACTOR_ADD, MM_ACTOR_MOVE, MM_ACTOR_TWEAK,
                                   MM_ACTOR_ROTATE_HERE, MM_ACTOR_TWEAK};
     ReframeEdit edit;
-    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, reframe_read,
+    MMMovieSessionGraph graph = {NULL, edit_graph_access, NULL, reframe_payload, NULL, NULL};
+    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
                                    reframe_add, reframe_put, NULL, NULL, NULL, {0}, NULL};
     MMSceneReframeHost host = {NULL, reframe_pose, reframe_from_euler, reframe_to_euler};
     MMSceneReframeCamera work = {identity, 70.0f, 1.0f}, camera = {identity, 70.0f, 2.0f};
@@ -677,8 +702,9 @@ static void reframe_transaction(void)
     MMActorPoint point;
     MMU32 i, offset;
     MMI32 size;
-    editor.context = host.context = &edit;
+    graph.context = editor.context = host.context = &edit;
     editor.edit = fixture_chunk_edit(&edit.graph);
+    editor.graph = &graph;
     reframe_fixture(&edit);
     CHECK(mm_scene_archive_reframe(&editor, 20, 2, &work, &camera, &host) == MM_SCENE_REFRAME_OK);
     CHECK(edit.published == 2 && edit.thumbnail_removed && edit.route_size == 12 + sizeof(nodes));
@@ -706,6 +732,10 @@ static void reframe_transaction(void)
     CHECK(mm_scene_archive_reframe(&editor, 20, 2, &work, &camera, &host) == MM_SCENE_REFRAME_LOCATION);
     CHECK(edit.copied && !edit.published && !edit.route_size && !edit.thumbnail_removed);
     reframe_fixture(&edit);
+    edit.reject_route = 1;
+    CHECK(mm_scene_archive_reframe(&editor, 20, 2, &work, &camera, &host) == MM_SCENE_REFRAME_TRACK);
+    CHECK(edit.copied && !edit.published && !edit.route_size && !edit.thumbnail_removed);
+    reframe_fixture(&edit);
     camera.aspect = -1;
     CHECK(mm_scene_archive_reframe(&editor, 20, 2, &work, &camera, &host) == MM_SCENE_REFRAME_LENS);
     CHECK(!edit.copied);
@@ -724,7 +754,7 @@ typedef struct AuthorEdit
     unsigned char route[28], events[136], other[128];
     unsigned char *output;
     MMU32 length;
-    int tables, copied, linked, dropped;
+    int tables, copied, linked, dropped, start_reads, reject_start;
 } AuthorEdit;
 
 static int author_read(void *context, MMU32 type, MMU32 number, MMReadStream *stream)
@@ -734,10 +764,8 @@ static int author_read(void *context, MMU32 type, MMU32 number, MMReadStream *st
         CHECK(number == 7 && mm_memory_stream_init(&f->input, f->tmpl, sizeof(f->tmpl)));
     else if (type == MM_TDT)
         CHECK(number == 6 && f->copied && mm_memory_stream_init(&f->input, f->text, sizeof(f->text)));
-    else if (type == SCENE)
-        CHECK(number == AUTHOR_SCENE && mm_memory_stream_init(&f->input, f->scene, sizeof(f->scene)));
     else
-        CHECK(type == START && number == 4 && mm_memory_stream_init(&f->input, f->start, sizeof(f->start)));
+        CHECK(type == SCENE && number == AUTHOR_SCENE && mm_memory_stream_init(&f->input, f->scene, sizeof(f->scene)));
     *stream = f->input.stream;
     return 1;
 }
@@ -838,14 +866,28 @@ static void author_seed_index(AuthorEdit *f)
     f->graph.before_unlink = author_drop_link;
 }
 
+static int author_payload(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
+{
+    AuthorEdit *f = context;
+    MMMemoryStream stream;
+    CHECK(entry->type == START && entry->number == 4);
+    ++f->start_reads;
+    if (f->reject_start == 1)
+        return MM_MOVIE_BAD_FILE;
+    CHECK(mm_memory_stream_init(&stream, f->start, f->reject_start ? 5 : sizeof(f->start)));
+    return receive(out, &stream.stream);
+}
+
 static void insertion_transaction(void)
 {
     const float point[3] = {1.25f, -2.0f, 0.0f};
     AuthorEdit f = {0};
+    MMMovieSessionGraph graph = {NULL, edit_graph_access, NULL, author_payload, NULL, NULL};
     MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, author_read,
                                    author_add, author_put, NULL, NULL, author_patch, {0}, NULL};
     MMActorAuthorHost host = {NULL, NULL, NULL, NULL, author_copy};
     MMActorInsert insert = {AUTHOR_SCENE, AUTHOR_ACTOR, 7, 12, 3, 5, NULL, "Text", 4, 1};
+    const MMActorArchivePlacement placement = {AUTHOR_SCENE, AUTHOR_ACTOR, 3, 1};
     MMSceneState scene;
     MMCollectionHeader group;
     MMActorEvent event;
@@ -857,8 +899,9 @@ static void insertion_transaction(void)
     MMU32 offset;
     MMI32 bytes;
     int detail, big;
-    editor.context = host.context = &f;
+    graph.context = editor.context = host.context = &f;
     editor.edit = fixture_chunk_edit(&f.graph);
+    editor.graph = &graph;
     host.source = host.destination = &editor;
     insert.point = point;
     author_seed_index(&f);
@@ -867,6 +910,12 @@ static void insertion_transaction(void)
     scene.lastFrame = 5;
     CHECK(mm_scene_encode_header(&scene, MM_TEXT_WINDOWS, 0, f.scene));
     CHECK(mm_scene_encode_background_group(MM_TEXT_WINDOWS, 0, 3, 2, 11, f.start));
+    f.reject_start = 1;
+    CHECK(mm_actor_archive_register(&editor, 1, &placement, NULL) == MM_ACTOR_REGISTER_SCENE_READ && !f.linked);
+    f.reject_start = 2;
+    CHECK(mm_actor_archive_register(&editor, 1, &placement, NULL) == MM_ACTOR_REGISTER_SCENE_DATA && !f.linked);
+    CHECK(f.start_reads == 2 && !f.length && !f.dropped);
+    f.reject_start = 0;
     f.tmpl[1] = f.text[1] = 1; /* Foreign byte order. */
     f.tmpl[4] = 0x12; f.tmpl[5] = 0x34; f.tmpl[15] = MM_TEMPLATE_TEXT;
     f.text[7] = 4; f.text[23] = 19;
@@ -874,7 +923,7 @@ static void insertion_transaction(void)
     CHECK(mm_actor_archive_insert(&host, &insert, &detail) == MM_ACTOR_AUTHOR_FRAME && !f.linked && !f.copied);
     insert.first = 3;
     CHECK(mm_actor_archive_insert(&host, &insert, &detail) == MM_ACTOR_AUTHOR_OK && detail == MM_ACTOR_REGISTER_OK);
-    CHECK(f.copied == 1 && f.linked == 7 && f.dropped == 1 && f.tables == 2);
+    CHECK(f.copied == 1 && f.linked == 7 && f.dropped == 1 && f.tables == 2 && f.start_reads == 3);
     CHECK(f.header.actor_id == 12 && f.header.template_number == AUTHOR_TEMPLATE && !f.header.source_id &&
           f.header.translation[0] == 81920 && f.header.translation[1] == (MMU32)-131072);
     CHECK(f.text[7] == 4 && f.text[8] == 0 && f.text[11] == 2 && f.text[23] == 19);
@@ -895,7 +944,7 @@ static void insertion_transaction(void)
     insert.embedded_text = 0;
     insert.first = 4;
     CHECK(mm_actor_archive_insert(&host, &insert, &detail) == MM_ACTOR_AUTHOR_OK);
-    CHECK(!f.copied && f.linked == 6 && !f.dropped);
+    CHECK(!f.copied && f.linked == 6 && !f.dropped && f.start_reads == 4);
     CHECK(f.header.source_id == 2 && f.header.template_number == 7 && f.header.first_frame == 4);
     CHECK(mm_rollcall_table_init(&listing, MM_MOVIE_ACTOR_BYTES, 1, MM_TEXT_WINDOWS, 0, NULL) == MM_STORAGE_OK);
     CHECK(mm_memory_stream_init(&stream, f.other, f.length));

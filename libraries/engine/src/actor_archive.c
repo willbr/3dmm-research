@@ -311,44 +311,51 @@ int mm_actor_archive_transfer(const MMActorArchiveRequest *request, const MMActo
     return mm_actor_archive_transfer_events(request, host, NULL, actor, out);
 }
 
-typedef struct StartWrite
+typedef struct StartAppend
 {
     const MMMovieArchiveEditor *editor;
-    MMU32 number;
-} StartWrite;
+    MMU32 number, slot;
+    MMI32 first_frame;
+    int result;
+} StartAppend;
 
 static int write_start(void *context, const unsigned char *bytes, MMU32 count)
 {
-    StartWrite *start = (StartWrite *)context;
+    StartAppend *start = context;
     const MMMovieArchiveEditor *editor = start->editor;
     MMStorageWriter writer;
     return editor->add(editor->context, START_TYPE, count, &start->number, &writer) &&
            writer.write_at(writer.context, 0, bytes, count);
 }
 
+static int append_start_actor(void *context, const MMReadStream *stream)
+{
+    StartAppend *start = context;
+    start->result = mm_scene_append_start_actor(stream, start->editor->system, start->first_frame, start->slot,
+                                               write_start, start);
+    return 1;
+}
+
 static int register_scene(const MMMovieArchiveEditor *editor, const MMActorArchivePlacement *placement)
 {
-    MMChunkAccess chunks;
-    MMReadStream stream;
     MMChunkChild actor = {ACTOR_TYPE, 0, 0}, group = {START_TYPE, 0, 1}, thumb = {THUMB_TYPE, 0, 0};
-    MMU32 scene;
-    StartWrite start;
-    int result;
-    scene = placement->scene;
+    const MMU32 scene = placement->scene;
+    MMChunkAccess chunks = mm_movie_archive_chunks(editor);
+    StartAppend start;
     actor.number = placement->actor;
-    chunks = mm_chunk_edit_access(&editor->edit);
     if (!mm_movie_archive_next_child(&chunks, SCENE_TYPE, scene, actor.type, &actor.slot))
         return MM_ACTOR_REGISTER_SLOT;
-    if (mm_chunk_link_number(&chunks, SCENE_TYPE, scene, group.slot, group.type, &group.number) != MM_CHUNK_OK ||
-        !editor->read(editor->context, group.type, group.number, &stream))
-        return MM_ACTOR_REGISTER_SCENE_READ;
     start.editor = editor;
-    result = mm_scene_append_start_actor(&stream, editor->system, placement->first_frame, actor.slot, write_start, &start);
-    if (result == MM_MOVIE_BAD_FILE)
+    start.first_frame = placement->first_frame;
+    start.slot = actor.slot;
+    if (mm_chunk_link_number(&chunks, SCENE_TYPE, scene, group.slot, group.type, &group.number) != MM_CHUNK_OK ||
+        mm_movie_archive_visit_payload(editor, group.type, group.number, append_start_actor, &start) <= 0)
+        return MM_ACTOR_REGISTER_SCENE_READ;
+    if (start.result == MM_MOVIE_BAD_FILE)
         return MM_ACTOR_REGISTER_SCENE_DATA;
-    if (result == MM_MOVIE_MEMORY)
+    if (start.result == MM_MOVIE_MEMORY)
         return MM_ACTOR_REGISTER_MEMORY;
-    if (result != MM_MOVIE_OK ||
+    if (start.result != MM_MOVIE_OK ||
         mm_chunk_adopt(&editor->edit, SCENE_TYPE, scene, &actor, 1) != MM_CHUNK_OK)
         return MM_ACTOR_REGISTER_SCENE_WRITE;
     mm_chunk_unlink(&editor->edit, SCENE_TYPE, scene, &group);
@@ -380,23 +387,33 @@ static MMU32 removed_references(const MMI32 *actors, MMU32 count, MMI32 actor)
     return end - low;
 }
 
-static int read_rollcall(const MMMovieArchiveEditor *editor, MMU32 previous, const MMActorArchiveName *name,
-                         const MMI32 *remove, MMU32 remove_count, MMRollCallTable *table, int *replaced)
+typedef struct RegisterRollCall
 {
+    const MMMovieArchiveEditor *editor;
+    const MMActorArchiveName *name;
+    const MMI32 *remove;
+    MMU32 remove_count;
+    MMRollCallTable *table;
+    int replaced, result;
+} RegisterRollCall;
+
+static int receive_rollcall_update(void *context, const MMReadStream *stream)
+{
+    RegisterRollCall *read = context;
+    const MMMovieArchiveEditor *editor = read->editor;
+    const MMActorArchiveName *name = read->name;
     MMRollCallTable input;
-    MMReadStream stream;
     MMMemoryStream row;
     MMMovieActor actor;
     unsigned char bytes[MM_MOVIE_ACTOR_BYTES];
     MMU32 i, characters, references_removed;
     const void *text;
-    int big, result;
-    if (!editor->read(editor->context, ROLLCALL_TYPE, previous, &stream))
-        return MM_ACTOR_REGISTER_ROLL_READ;
+    int big;
+    read->result = MM_ACTOR_REGISTER_MEMORY;
     if (mm_rollcall_table_init(&input, 0, editor->text_unit, editor->system, 0, NULL) != MM_STORAGE_OK)
-        return MM_ACTOR_REGISTER_MEMORY;
-    result = MM_ACTOR_REGISTER_ROLL_DATA;
-    if (mm_rollcall_table_read(&input, &stream, editor->convert_text, editor->context, &big) != MM_STORAGE_OK ||
+        return 1;
+    read->result = MM_ACTOR_REGISTER_ROLL_DATA;
+    if (mm_rollcall_table_read(&input, stream, editor->convert_text, editor->context, &big) != MM_STORAGE_OK ||
         input.stride != MM_MOVIE_ACTOR_BYTES + 4)
         goto done;
     for (i = 0; i < input.count; ++i)
@@ -406,10 +423,10 @@ static int read_rollcall(const MMMovieArchiveEditor *editor, MMU32 previous, con
             !mm_memory_stream_init(&row, bytes, sizeof(bytes)) ||
             mm_movie_read_actor(&row.stream, big, &actor, NULL) != MM_MOVIE_OK)
             goto done;
-        references_removed = removed_references(remove, remove_count, actor.actor_id);
+        references_removed = removed_references(read->remove, read->remove_count, actor.actor_id);
         if (references_removed)
         {
-            *replaced = 1;
+            read->replaced = 1;
             if (actor.reference_count <= 0 || (MMU32)actor.reference_count <= references_removed)
                 continue;
             actor.reference_count -= (MMI32)references_removed;
@@ -421,44 +438,52 @@ static int read_rollcall(const MMMovieArchiveEditor *editor, MMU32 previous, con
             actor.reference_count = references;
             text = name->text;
             characters = name->characters;
-            *replaced = 1;
+            read->replaced = 1;
         }
         mm_movie_write_actor(&actor, bytes, editor->big_endian);
-        if (!mm_rollcall_table_add(table, text, characters, bytes))
+        if (!mm_rollcall_table_add(read->table, text, characters, bytes))
         {
-            result = MM_ACTOR_REGISTER_MEMORY;
+            read->result = MM_ACTOR_REGISTER_MEMORY;
             goto done;
         }
     }
-    result = MM_ACTOR_REGISTER_OK;
+    read->result = MM_ACTOR_REGISTER_OK;
 done:
     mm_rollcall_table_dispose(&input);
-    return result;
+    return 1;
 }
 
 static int write_rollcall(const MMMovieArchiveEditor *editor, MMU32 movie, const MMActorArchiveName *name,
                           const MMI32 *remove, MMU32 remove_count)
 {
-    MMChunkAccess chunks;
+    const MMChunkAccess chunks = mm_movie_archive_chunks(editor);
     MMRollCallTable table;
     MMStorageWriter writer;
     MMChunkChild roll = {ROLLCALL_TYPE, 0, 0};
     MMU32 size;
     unsigned char bytes[MM_MOVIE_ACTOR_BYTES];
-    int had_roll, replaced, result;
-    chunks = mm_chunk_edit_access(&editor->edit);
+    int had_roll, result;
+    RegisterRollCall read = {0};
     had_roll = mm_chunk_link_number(&chunks, MOVIE_TYPE, movie, roll.slot, roll.type, &roll.number) == MM_CHUNK_OK;
     if (!had_roll && !name)
         return MM_ACTOR_REGISTER_OK;
     if (mm_rollcall_table_init(&table, MM_MOVIE_ACTOR_BYTES, editor->text_unit, editor->system, 0, NULL) !=
         MM_STORAGE_OK)
         return MM_ACTOR_REGISTER_MEMORY;
-    replaced = 0;
-    result = had_roll ? read_rollcall(editor, roll.number, name, remove, remove_count, &table, &replaced) :
-                        MM_ACTOR_REGISTER_OK;
+    result = MM_ACTOR_REGISTER_OK;
+    if (had_roll)
+    {
+        read.editor = editor;
+        read.name = name;
+        read.remove = remove;
+        read.remove_count = remove_count;
+        read.table = &table;
+        result = mm_movie_archive_visit_payload(editor, roll.type, roll.number, receive_rollcall_update, &read) > 0 ?
+            read.result : MM_ACTOR_REGISTER_ROLL_READ;
+    }
     if (result != MM_ACTOR_REGISTER_OK)
         goto done;
-    if (!replaced)
+    if (!read.replaced)
     {
         if (!name)
             goto done;
