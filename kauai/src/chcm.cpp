@@ -94,8 +94,12 @@ void Compiler::MarkMem(void)
             KauaiMarkBlockFile(reader->payloads.files, files.main_file);
             KauaiMarkBlockFile(reader->payloads.files, files.extra_file);
         }
-        MarkPv(_compile->input.lexer.storage.buffers[0].data);
-        MarkPv(_compile->input.lexer.storage.buffers[1].data);
+        const auto &storage = _compile->input.lexer.storage;
+        if (storage.allocator.resize == KauaiCopyAllocator()->resize)
+        {
+            MarkPv(storage.buffers[0].data);
+            MarkPv(storage.buffers[1].data);
+        }
     }
 }
 #endif // DEBUG
@@ -104,7 +108,6 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
                               MMFilenameValue &destination, PMSNK pmsnk, PChunkyFile *editorArchive)
 {
     MMChunkyCompileHost compile{};
-    compile.lexer_allocator = KauaiCopyAllocator();
     compile.unit_bytes = sizeof(achar);
     compile.format = {smStz, size(LegacyLong), kboCur, koskCur};
     compile.codes = {MacWin(kboCur, kboOther), MacWin(kboOther, kboCur), koskMac, koskWin};
@@ -122,6 +125,7 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
     };
     if (editorArchive)
     {
+        compile.lexer_allocator = KauaiCopyAllocator();
         compile.create_destination = [](void *, void *path) -> MMChunkyDestination {
             const auto name = static_cast<MMFilenameValue *>(path);
             auto archive = ChunkyFile::PcflCreate(static_cast<PFilename>(name->owner), fcflWriteEnable);

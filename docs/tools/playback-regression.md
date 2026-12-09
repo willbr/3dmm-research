@@ -43432,3 +43432,29 @@ All 18 runs completed. The 66 seek images per player, both ports' playback
 traces, two audible Marcus PCM captures, and all 54 retail verdicts matched
 suite `20261209T071507Z-57604ad4`. Evidence is in
 `tmp/c89-chomp-native-text`.
+
+## C89 standalone compiler scratch (9 December 2026)
+
+Named archive compilation uses the C heap for source translation and lexer
+variables. The C-only archive test compiles a UTF-16 source with variables
+while both caller-supplied scratch allocators are disabled. File policy
+tests exercise the bounded translation fallback. Live debug probes verified
+allocator selection and marking during a diagnostic in standalone, editor
+file, and editor stream compilation on SDL x64 and classic x86.
+
+Chomp and Movie Chomp each matched 33 source translation and lexer fixtures
+on SDL x64, SDL x86, and classic x86, including growth of the lexer variable
+table. The editor file entry matched the same cases on SDL x64 and classic
+x86. The broader comparison matched 88 source fixtures per tool, five
+same-name cases, 35 CLI cases, and 60 Movie Chomp listings. Chomp matched ten
+graph cases, eight metafile cases, eight Studio archives, and the
+40,411,649-byte Studio listing. The comparison accounted for moved debug
+source lines. All 50 SDL x64 checks, nine focused checks on each x86 tool
+build, and eight standalone x86 checks passed. Strict C89 compilation passed
+on Windows x86, Windows x64, and Linux x64.
+
+Playback suite `20261209T091048Z-22b05905` completed 18 runs with fresh SDL
+Studio and Marcus regression builds and six retained retail captures. Each
+player's 66 seek images and playback traces matched suite
+`20261209T071507Z-57604ad4`, along with two Marcus PCM captures and all 54
+retail comparison verdicts. Evidence is in `tmp/c89-chomp-native-scratch`.

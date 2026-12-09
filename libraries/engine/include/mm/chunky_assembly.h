@@ -97,7 +97,7 @@ typedef struct MMChunkyCompileDiagnostics
 typedef struct MMChunkyCompileHost
 {
     MMChunkyAssemblyHost assembly;
-    const MMStorageAllocator *lexer_allocator;
+    const MMStorageAllocator *lexer_allocator; /* Host-created destinations. */
     unsigned unit_bytes;
     MMChunkyFormat format;
     MMChunkyFormats codes;
@@ -140,9 +140,10 @@ typedef struct MMChunkyArchiveOutput
 } MMChunkyArchiveOutput;
 
 /* Compile a registered source into a C-owned archive using native paths.
- * The driver creates, closes and removes failed output through the supplied
- * archive and filename providers. Callbacks can inspect workspace->reader
- * during assembly. Success requires both compilation and closing the output. */
+ * Translation and lexer scratch use the C heap. The driver creates, closes
+ * and removes failed output through the supplied archive and filename
+ * providers. Callbacks can inspect workspace->reader during assembly.
+ * Success requires both compilation and closing the output. */
 int mm_chunky_compile_archive_file(MMChunkyCompileWorkspace *, MMFilenameValue *source, MMFilenameValue *destination,
                                   const MMFileTextConverter *, const MMChunkyCompileHost *,
                                   const MMChunkyArchiveOutput *);

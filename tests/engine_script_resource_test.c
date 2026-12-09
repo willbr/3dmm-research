@@ -3626,7 +3626,8 @@ static int remove_compile_archive_file(void *context, const void *path)
 static int compile_archive_transaction(ChunkyAssemblyTrace *trace, const char *text)
 {
     MMChunkyCompileHost host = compile_fixture_host(trace, 1);
-    const MMFileTextConverter converter = {
+    const MMStorageAllocator unavailable = {0};
+    MMFileTextConverter converter = {
         NULL, MM_TEXT_WINDOWS, MM_TEXT_WINDOWS, MM_TEXT_UTF16_LE, 0, 1, compile_translate_input
     };
     MMChunkyCompileWorkspace workspace;
@@ -3647,12 +3648,18 @@ static int compile_archive_transaction(ChunkyAssemblyTrace *trace, const char *t
     src.state->type = dst.state->type = 0;
     mm_string_value_set(&src.path, "source", 6);
     mm_string_value_set(&dst.path, "output", 6);
-    trace->input_file.length = (MMU32)strlen(text);
-    memcpy(trace->input_file.bytes, text, trace->input_file.length);
+    if (text)
+    {
+        trace->input_file.length = (MMU32)strlen(text);
+        memcpy(trace->input_file.bytes, text, trace->input_file.length);
+    }
     names.open = open_compile_archive_file;
     trace->files.names = &names;
     files.files = &trace->files;
+    files.copy_allocator = &unavailable;
+    host.lexer_allocator = &unavailable;
     host.assembly.payload_files = &files;
+    converter.context = trace;
     payloads.files = &trace->files;
     payloads.handles = mm_chunk_handle_services();
     profile.payloads = &payloads;
@@ -3667,21 +3674,32 @@ static int compile_archive_transaction(ChunkyAssemblyTrace *trace, const char *t
     result = mm_chunky_compile_archive_file(&workspace, &src, &dst, &converter, &host, &output);
     trace->files.names = file_names;
     CHECK(!workspace.root && !workspace.reader && !workspace.input.base && !workspace.source_file);
-    CHECK(!trace->input_file.refs && !trace->root.file.refs);
+    CHECK(!trace->input_file.refs && !trace->temp.refs && !trace->root.file.refs);
     CHECK(!trace->destination_creates && !trace->destination_releases);
     return result;
 }
 
 static void chunky_compile_archive_transaction(void)
 {
-    static const char valid[] = "CHUNK('DATA', 1) BYTE 9 ENDCHUNK\n";
+    static const char valid[] = "SET VALUE = 9 CHUNK('DATA', 1) BYTE VALUE ENDCHUNK\n";
     static const char invalid[] = "CHUNK('DATA', 1) BYTE 300 ENDCHUNK\n";
     ChunkyAssemblyTrace trace;
+    char padded[900];
 
     init_assembly_files(&trace);
-    CHECK(compile_archive_transaction(&trace, valid));
-    CHECK(trace.setup_issue == -1 && !trace.destination_deletes && !trace.source.error_count);
+    memset(padded, ' ', sizeof(padded));
+    memcpy(padded, valid, sizeof(valid) - 1);
+    compile_set_wide_input(&trace.input_file, padded, sizeof(padded));
+    CHECK(compile_archive_transaction(&trace, NULL));
+    CHECK(trace.setup_issue == -1 && !trace.destination_deletes && !trace.source.error_count &&
+          trace.temp.length == sizeof(padded) && trace.root.file.bytes[MM_CHUNK_PREFIX_BYTES] == 9);
     check_assembly_saved(&trace.root.file);
+
+    init_assembly_files(&trace);
+    compile_set_wide_input(&trace.input_file, padded, sizeof(padded));
+    trace.short_translation = 1;
+    CHECK(!compile_archive_transaction(&trace, NULL) && trace.setup_issue == MM_CHUNKY_COMPILE_SOURCE_TRANSLATION_SIZE);
+    CHECK(!trace.destination_deletes && !trace.root.file.length);
 
     init_assembly_files(&trace);
     CHECK(!compile_archive_transaction(&trace, invalid));

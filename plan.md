@@ -4977,9 +4977,13 @@ Chomp and editor file translation now use a C89 converter over the native
 text services. The converter supplies the native byte and UTF-16 profile
 to the existing detector and preserves legacy code-page conversion.
 
-Next, use C89-owned scratch allocations for standalone source translation
-and lexer storage. Preserve the bounded translation fallback and the
-editor's allocation tracking.
+Standalone source translation and lexer variables now use the C heap.
+The file translator retains its bounded fallback, and the editor's
+compiler continues to mark its tracked lexer buffers.
+
+Next, move standalone assembly's temporary collections and payload
+copy buffers to the C heap. Preserve the editor's allocation tracking
+and the registered file behavior for imported payloads.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

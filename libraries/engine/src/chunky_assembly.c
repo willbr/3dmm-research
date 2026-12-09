@@ -778,7 +778,7 @@ static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStr
     MMChunkyDestination destination;
 
     if (!mm_lexer_init(&lexer, stream, host->unit_bytes, 1) ||
-        !mm_chunky_input_init(input, &lexer, host->lexer_allocator))
+        !mm_chunky_input_init(input, &lexer, output ? NULL : host->lexer_allocator))
     {
         mm_chunky_diagnostic_setup(host, MM_CHUNKY_COMPILE_SOURCE_SETUP);
         return NULL;
@@ -872,7 +872,8 @@ static void *compile_file(MMChunkyCompileWorkspace *workspace, void *source_path
         return NULL;
     }
     workspace->source_file = &input.view;
-    translated = mm_file_text_translate(&input.view.extent, input.view.files, converter, provider->copy_allocator, 0);
+    translated = mm_file_text_translate(&input.view.extent, input.view.files, converter,
+                                        output ? NULL : provider->copy_allocator, 0);
     if (translated == MM_DATA_WRONG_SIZE)
         mm_chunky_diagnostic_setup(host, MM_CHUNKY_COMPILE_SOURCE_TRANSLATION_SIZE);
     if (translated == MM_DATA_OK && mm_chunky_file_stream(&input, &stream) == MM_DATA_OK)

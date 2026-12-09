@@ -9908,11 +9908,14 @@ and portable tables as editor file translation. The editor also enters
 through `mm_chunky_compile` with a prepared stream.
 
 `mm_chunky_compile_archive_file` uses the same source preparation and
-assembly for standalone output. C89 opens and closes the root using the
-registered archive profile. After an assembly error it releases the root
-before removing the output. The native compiler can borrow the live reader
-for debug memory tracking. The generic editor entry points use the host
-factory and return its live archive after compilation.
+assembly for standalone output, with C heap storage for translation
+scratch and lexer variables. Translation retains the 512-byte fallback
+when its speculative input allocation fails. C89 opens and closes the root
+using the registered archive profile. After an assembly error it releases
+the root before removing the output. The native compiler can borrow the
+live reader for debug memory tracking and marks lexer buffers allocated by
+the editor's tracked allocator. The generic editor entry points use the
+host factory and return its live archive after compilation.
 
 The compile driver formats located diagnostics from the active C89 lexer.
 It falls back to the file or editor buffer name until a `#line` directive
