@@ -27,7 +27,6 @@ extern "C"
     {
         /* NULL uses the supplied resources as an MMResourceCache. */
         MMResourceCache *(*cache)(void *resources);
-        MMBlockTransform decode;
         MMRollCallReader reader;
         void (*missing)(void *context);
     } MMRollCallBinding;
@@ -100,10 +99,10 @@ extern "C"
     int mm_movie_read_rollcall(const MMReadStream *, void *resources, MMRollCallTable *actors, MMI32 *limit,
                                      const MMRollCallReader *);
     /* Resolve the movie's roll-call child in the cache's current graph, then
-     * decode its payload from the same source. A missing link or extent returns
-     * MM_CHUNK_NOT_FOUND. Tag operations borrow the separate host resource owner. */
+     * decode its payload through the cache's handle provider. A missing link or
+     * extent returns MM_CHUNK_NOT_FOUND. Tags borrow the host resource owner. */
     int mm_movie_load_rollcall(MMResourceCache *, MMU32 movie, void *resources, MMRollCallTable *, MMI32 *limit,
-                               MMBlockTransform, const MMRollCallReader *);
+                               const MMRollCallReader *);
     /* Open through a borrowed cache binding. Missing links and extents report
      * through the optional diagnostic using the reader's context. */
     int mm_movie_load_bound_rollcall(void *resources, MMU32 movie, MMRollCallTable *, MMI32 *limit,

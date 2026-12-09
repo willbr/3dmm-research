@@ -43751,3 +43751,23 @@ images after collapsing consecutive duplicates. SDL sound requests and the
 two audible Marcus PCM captures matched after trimming silence. All 36
 retail verdicts matched, including 17 existing differences and eight
 inconclusive results. Evidence is in `tmp/c89-studio-registry-handles`.
+
+## Studio roll-call decoder comes from the live cache (9 December 2026)
+
+The movie-open and composition paths now read the actor roll call through
+the cache's handle provider. The core link test packs an actor table with
+a registered codec and reads it back through Studio's typed cache. The C89
+owner fixture verifies that a missing extent reports a missing table and
+that a declined packed decode leaves the open movie, actor IDs and resource
+references intact. All 63 focused x64 checks and four standalone x86 checks
+passed. The native Preview session retained fingerprint `34267E40`.
+
+Playback suite `20261209T110848Z-8efbe0cc` completed 12 runs across the
+caption draft save and actor and scene sound edit movies. Four retail
+captures were reused and eight Studio and Marcus runs were fresh. Compared
+with `20261209T110259Z-8662f913`, both players matched all six seek images,
+authored playback frames, and ordered playback images after collapsing
+consecutive duplicates. SDL sound requests and the two audible Marcus PCM
+captures matched after trimming silence. All 36 retail verdicts matched,
+including 17 existing differences and eight inconclusive results. Evidence
+is in `tmp/c89-rollcall-cache-decoder`.

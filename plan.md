@@ -5042,9 +5042,16 @@ codec and handle failures through the host diagnostics. Studio supplies its
 active registry and tracked handle services. The standalone archive tools
 use the same driver with the built-in codecs.
 
-Use the live resource cache's bound decoder for Studio roll-call reads.
-Remove the redundant decoder argument from Studio's movie owner binding
-while preserving missing-table diagnostics and packed-read failures.
+Studio's movie-open and composition roll-call reads now use the resource
+cache's bound handle decoder. The movie owner supplies tag and text services
+and reports missing links and extents. A rejected packed decode preserves
+the previous movie and its actor references.
+
+Route retained Studio movie graph reads through the live resource cache's
+payload provider. The private archive graph currently uses the native
+built-in decoder, while the cache can select Studio's registered codecs.
+Use the same decoder across the graph and roll-call reads while preserving
+missing-extent diagnostics and the standalone archive reader's budgets.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -2169,7 +2169,14 @@ static void TestRollCallStorageBaseline()
     auto resources = ChunkyResourceFile::PcrfNew(file, 0);
     MovieStateFixture loaded;
     MMI32 limit = 9;
+    RegisteredHandleCodec codec;
+    CodecManager configured(&codec, kcfmtKauai2);
+    const auto saved = vpcodmUtil;
+    vpcodmUtil = &configured;
+    Check(file->FPackData(kctgGst, number) && file->FPacked(kctgGst, number));
     Check(resources && mm_movie_init_actors(&loaded, &services) && mm_movie_load_bound_rollcall(resources->CoreCache(), root, &loaded.actors, &limit, &rollCall));
+    vpcodmUtil = saved;
+    Check(codec.conversions == 2 && loaded.actors.count == table->count);
     for (MMU32 i = 0; i < loaded.actors.count; ++i)
     {
         const void *characters;

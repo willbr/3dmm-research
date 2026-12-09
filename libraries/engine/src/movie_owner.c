@@ -216,7 +216,6 @@ fail:
 typedef struct RollCallLoad
 {
     MMResourceCache *cache;
-    MMBlockTransform decode;
     void *resources;
     MMRollCallTable *actors;
     MMI32 *limit;
@@ -233,13 +232,13 @@ static int read_rollcall_payload(void *context, const MMReadStream *stream)
 static int load_rollcall_chunk(RollCallLoad *load, MMU32 number, MMMovieReceiveBytes receive)
 {
     int status, read;
-    status = mm_resource_cache_visit_payload(load->cache, MM_ROLLCALL_CHUNK, number, load->decode, NULL,
+    status = mm_resource_cache_visit_payload(load->cache, MM_ROLLCALL_CHUNK, number, NULL, NULL,
                                              receive, load, &read);
     return status == MM_CHUNK_OK && read != MM_MOVIE_OK ? MM_CHUNK_BAD_FILE : status;
 }
 
 int mm_movie_load_rollcall(MMResourceCache *cache, MMU32 movie, void *resources, MMRollCallTable *actors,
-                           MMI32 *limit, MMBlockTransform decode, const MMRollCallReader *reader)
+                           MMI32 *limit, const MMRollCallReader *reader)
 {
     const MMChunkAccess chunks = mm_resource_cache_chunks(cache);
     RollCallLoad load;
@@ -248,7 +247,6 @@ int mm_movie_load_rollcall(MMResourceCache *cache, MMU32 movie, void *resources,
                              &number) != MM_CHUNK_OK)
         return MM_CHUNK_NOT_FOUND;
     load.cache = cache;
-    load.decode = decode;
     load.resources = resources;
     load.actors = actors;
     load.limit = limit;
@@ -279,7 +277,6 @@ static int load_session_rollcall(MMMovieState *movie, const MMRollCallBinding *b
     int status;
     load.resources = movie->resources;
     load.cache = binding->cache ? binding->cache(load.resources) : load.resources;
-    load.decode = binding->decode;
     load.actors = &movie->actors;
     load.limit = &movie->actorIdLimit;
     load.reader = &binding->reader;
@@ -293,8 +290,7 @@ int mm_movie_load_bound_rollcall(void *resources, MMU32 movie, MMRollCallTable *
                                 const MMRollCallBinding *binding)
 {
     MMResourceCache *cache = binding->cache ? binding->cache(resources) : resources;
-    const int status = mm_movie_load_rollcall(cache, movie, resources, actors, limit,
-                                             binding->decode, &binding->reader);
+    const int status = mm_movie_load_rollcall(cache, movie, resources, actors, limit, &binding->reader);
     return rollcall_result(status, binding);
 }
 

@@ -1369,6 +1369,11 @@ existing thirteen round trips remain intact. Core link tests exercise real
 allocator failure hooks, both formats, and a substituted registry's default
 format and extension conversion through DataBlock pack/unpack.
 
+Studio's movie owner and movie composition read the actor roll call through
+the handle decoder already bound to the live resource cache. The cache
+selects the active registry for packed GST data. The roll-call binding
+supplies text and tag services and the missing-table diagnostic.
+
 ### Owning file-piece tables
 
 `mm/piece_table.h` and `piece_table.c` own FileByteStream's piece storage

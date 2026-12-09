@@ -91,6 +91,7 @@ struct Test
     int memoryCalls, allocFailAt, blocks, openTransition;
     int readingSource, fileRefs, actorBlocks, closedTags[2], tagCloses;
     ResourceTestBlock block;
+    MMHandleServices handles;
     MMChunkPayloadServices payloads;
     MMResourceCache cache;
     MMSceneOwner scene_owner;
@@ -749,10 +750,11 @@ static void init(Test *t)
     resource_block_init(&t->block, t, read_payload, write_payload);
     t->block.files.retain = retain_payload;
     t->block.files.release = release_payload;
-    t->payloads.handles = t->block.owner.handles;
+    t->handles = *t->block.owner.handles;
+    t->handles.decode = decode_payload;
+    t->payloads.handles = &t->handles;
     t->payloads.files = &t->block.files;
     t->payloads.locate = locate_payload;
-    t->payloads.decode = decode_payload;
     t->cache.file = &t->resources[0];
     t->cache.services.live_chunks = live_chunks;
     t->cache.services.locate = locate_payload;
@@ -784,7 +786,6 @@ static void init(Test *t)
     s->titles.read = load_scene_title;
     s->titles.write = save_scene_title;
     s->rollcall.cache = compose_cache;
-    s->rollcall.decode = decode_payload;
     s->rollcall.reader.context = t;
     t->rollcall_tags.context = t;
     t->rollcall_tags.retain = retain_rollcall;

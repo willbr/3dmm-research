@@ -1,7 +1,6 @@
 #ifndef ENGINE_MOVIE_HOST_H
 #define ENGINE_MOVIE_HOST_H
 
-#include "handle_services.h"
 #include "movie_archive_host.h"
 #include "resource_archive_host.h"
 #include "socdef.h"
@@ -19,7 +18,7 @@ inline void ReportOpenFailure(void *, int status)
 
 inline MMRollCallBinding RollCallBinding()
 {
-    return {nullptr, KauaiDecodeBlockHandle, {nullptr, KauaiArchiveConvertText, &TagManager::CoreServices()},
+    return {nullptr, {nullptr, KauaiArchiveConvertText, &TagManager::CoreServices()},
             [](void *) {
                 ASSERTNAME
                 PushErc(ercSocBadFile);

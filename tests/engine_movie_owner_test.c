@@ -35,6 +35,7 @@ struct Host
     ChunkWriterFixture archive;
     MMArchiveWriter owner_writer;
     MMResourceCache owner_cache;
+    MMHandleServices owner_handles;
     MMTagServices tags;
     unsigned char owner_bytes[512];
     MMU32 owner_size;
@@ -327,7 +328,7 @@ static MMMovieOwnerServices owners(Host *h)
     MMMovieOwnerServices s = {
         NULL, {NULL, resize_rollcall, free_rollcall}, 0x0303, 0,
         create_resources, open_resources, {session_graph, session_failed}, release_resource,
-        owner_archive, {owner_cache, decode_rollcall, {NULL, NULL, NULL}, missing_rollcall},
+        owner_archive, {owner_cache, {NULL, NULL, NULL}, missing_rollcall},
         NULL,
         {NULL, MM_TEXT_WINDOWS, MM_TEXT_UTF16_LE, NULL, load_name, set_name, NULL},
         save, persist, NULL};
@@ -340,7 +341,10 @@ static MMMovieOwnerServices owners(Host *h)
     h->archive.block.files.read = owner_read;
     h->archive.index.before_unlink = unlinked_rollcall;
     h->owner_cache.file = h;
-    h->owner_cache.services.handles = h->owner_writer.payloads->handles;
+    h->owner_handles = *h->owner_writer.payloads->handles;
+    h->owner_handles.context = h;
+    h->owner_handles.decode = decode_rollcall;
+    h->owner_cache.services.handles = &h->owner_handles;
     h->owner_cache.services.block_files = h->owner_writer.payloads->files;
     h->owner_cache.services.live_chunks = rollcall_graph;
     h->owner_cache.services.locate = owner_locate;
@@ -456,11 +460,11 @@ static void ownership(void)
     h.fail = 0;
     h.scenes = 2;
     h.packed = 1;
-    s.rollcall.decode = reject_rollcall_decode;
+    h.owner_handles.decode = reject_rollcall_decode;
     CHECK(!mm_movie_load(&m, &h, 0xffffffffUL, &s) && m.resources == old_r && m.actorIdLimit == 42 &&
           !strcmp(h.log, "orsvsiR") && !h.archive.file_refs);
     reset(&h);
-    s.rollcall.decode = decode_rollcall;
+    h.owner_handles.decode = decode_rollcall;
     CHECK(mm_movie_load(&m, &h, 0xffffffffUL, &s) && m.movieNumber == 7 && m.actorIdLimit == 1 && m.sceneCount == 2);
     CHECK(!strcmp(h.log, "orsvsihnsssRCR") && h.resources == 1 && h.buffers == 2);
     h.packed = 0;
@@ -646,13 +650,15 @@ static int rollcall_read_file(void *p, void *file, MMU32 offset, void *data, siz
 
 static int decode_rollcall(void *p, void **handle)
 {
-    CHECK(!p && *handle && resource_handle_size(NULL, *handle) > 20);
+    const Host *h = p;
+    CHECK(h && h->packed && *handle && resource_handle_size(NULL, *handle) > 20);
     return 1;
 }
 
 static int reject_rollcall_decode(void *p, void **handle)
 {
-    (void)p; (void)handle;
+    const Host *h = p;
+    CHECK(h && h->packed && *handle);
     return 0;
 }
 
@@ -660,11 +666,14 @@ static void load_rollcall(Host *h, Resource *r, MMRollCallTable *actors, MMI32 *
 {
     MMResourceCache cache = {0};
     const MMArchiveWriter archive = chunk_writer_fixture(&h->archive, h, rollcall_extent, rollcall_write_file);
+    MMHandleServices handles = *archive.payloads->handles;
     const MMChunkChild selected = {MM_ROLLCALL_CHUNK, 4, MM_ROLLCALL_SLOT};
     const MMChunkChild source = {MM_ROLLCALL_CHUNK, 3, 1};
     h->archive.block.files.read = rollcall_read_file;
     cache.file = h;
-    cache.services.handles = archive.payloads->handles;
+    handles.context = h;
+    handles.decode = decode_rollcall;
+    cache.services.handles = &handles;
     cache.services.block_files = archive.payloads->files;
     cache.services.live_chunks = rollcall_graph;
     cache.services.locate = locate_rollcall;
@@ -672,15 +681,17 @@ static void load_rollcall(Host *h, Resource *r, MMRollCallTable *actors, MMI32 *
     fixture_chunk_add(&h->archive.index, source.type, source.number);
     fixture_chunk_add(&h->archive.index, selected.type, selected.number);
     CHECK(mm_chunk_adopt(&archive.edit, MM_MOVIE_CHUNK, 7, &source, 1) == MM_CHUNK_OK);
-    CHECK(mm_movie_load_rollcall(&cache, 7, r, actors, limit, decode_rollcall, reader) == MM_CHUNK_NOT_FOUND);
+    CHECK(mm_movie_load_rollcall(&cache, 7, r, actors, limit, reader) == MM_CHUNK_NOT_FOUND);
     CHECK(mm_chunk_adopt(&archive.edit, MM_MOVIE_CHUNK, 7, &selected, 1) == MM_CHUNK_OK);
     h->missing_extent = 1;
-    CHECK(mm_movie_load_rollcall(&cache, 7, r, actors, limit, decode_rollcall, reader) == MM_CHUNK_NOT_FOUND);
+    CHECK(mm_movie_load_rollcall(&cache, 7, r, actors, limit, reader) == MM_CHUNK_NOT_FOUND);
     h->missing_extent = 0;
     h->packed = 1;
-    CHECK(mm_movie_load_rollcall(&cache, 7, r, actors, limit, reject_rollcall_decode, reader) == MM_CHUNK_BAD_FILE);
+    handles.decode = reject_rollcall_decode;
+    CHECK(mm_movie_load_rollcall(&cache, 7, r, actors, limit, reader) == MM_CHUNK_BAD_FILE);
     CHECK(!actors->count && !*limit && r->refs == 1 && !h->archive.file_refs);
-    CHECK(mm_movie_load_rollcall(&cache, 7, r, actors, limit, decode_rollcall, reader) == MM_CHUNK_OK &&
+    handles.decode = decode_rollcall;
+    CHECK(mm_movie_load_rollcall(&cache, 7, r, actors, limit, reader) == MM_CHUNK_OK &&
           !h->archive.file_refs);
 }
 static void write_rollcalls(Host *h, MMRollCallTable *source, int big)
