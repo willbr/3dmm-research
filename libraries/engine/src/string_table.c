@@ -1,7 +1,7 @@
 /* Storage policy converted from Kauai groups2.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/string_table.h"
-#include "mm/collection_storage.h"
+#include "mm/collections.h"
 #include "mm/text.h"
 #include <stdlib.h>
 #include <string.h>
@@ -397,4 +397,44 @@ int mm_strings_translate(MMStringTable *t, int source, int current, MMStringConv
 done:
     free(old);
     return ok;
+}
+
+int mm_strings_read(MMStringTable *out, MMCollectionStorage *storage, const MMReadStream *stream,
+                    const MMCollectionHeader *header, const MMStringReadProfile *profile)
+{
+    const unsigned short one = 1;
+    MMStringTable table;
+    MMU32 index, count;
+    const void *text;
+    int result;
+    if (!out || !header || header->kind != MM_COLLECTION_STRINGS ||
+        header->width < 4 || !profile || (profile->unit != 1 && profile->unit != 2))
+        return MM_STORAGE_ARGUMENT;
+    result = mm_storage_read(storage, stream, header->header_bytes, header->first_bytes, header->second_bytes);
+    if (result != MM_STORAGE_OK)
+        return result;
+    table.strings = storage->buffers[0].data;
+    table.entries = storage->buffers[1].data;
+    table.bytes = header->bytes;
+    table.count = header->count;
+    table.stride = header->width;
+    table.string_capacity = storage->buffers[0].capacity;
+    table.entry_capacity = storage->buffers[1].capacity;
+    table.free_count = header->free_count;
+    table.unit_bytes = profile->unit;
+    table.trash_unused = 0;
+    table.context = storage;
+    table.reserve = mm_strings_reserve_storage;
+    if (!shape(&table))
+        return MM_STORAGE_ARGUMENT;
+    if (header->big_endian != (*(const unsigned char *)&one == 0))
+        mm_strings_swap_offsets(&table);
+    if (header->system != profile->system &&
+        !mm_strings_translate(&table, header->system, profile->system, profile->convert, profile->context))
+        return MM_STORAGE_ARGUMENT;
+    for (index = 0; index < table.count; ++index)
+        if (offset_at(&table, index) != FREE_OFFSET && !mm_strings_get(&table, index, &text, &count))
+            return MM_STORAGE_ARGUMENT;
+    *out = table;
+    return MM_STORAGE_OK;
 }

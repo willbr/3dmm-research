@@ -47,6 +47,9 @@ extern "C"
         int native_system, windows_system, windows_is_native;
     } MMChunkyCollectionListing;
 
+    /* List a validated, native-unit table without storage directives. */
+    void mm_chunky_list_strings(const MMStringTable *, const MMChunkyCollectionListing *);
+
     /* Mode initially holds {0, native_system}. Input is the decoded payload;
      * packed and format describe its original storage. Return MMStorageResult.
      * A failed read or invalid collection emits nothing and leaves mode intact. */

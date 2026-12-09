@@ -4767,6 +4767,13 @@ Native methods supply physical file/block access, string lookup/emission, virtua
 rich-text/undo/effect hooks and existing C property/argument services through
 `help_text_host.h`. Native constructors retain the resource cache needed by drawing.
 
+The help exporter decodes topic headers through the same C reader and borrows
+argument rows from the C rich-text collection owner. Its symbol tables use the
+same C string-table reader and formatter as Chomp. That reader normalizes
+offsets and text encoding, checks live entries, and preserves per-entry extra
+bytes. The exporter keeps its existing packed and byte-order directives, and
+uses the numeric sound ID when a five-row symbol table has no sound symbol.
+
 Foreign headers swap the first six topic words only; the sound tail deliberately
 retains the legacy unswapped behavior. Older headers default the sound pair to
 zero/nil. Object argument normalization publishes a swapped tag before rejecting

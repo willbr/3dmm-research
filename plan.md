@@ -4759,8 +4759,13 @@ bounded registered extents, including decoded temporary files for packed
 forests. C checks the physical file size and records borrowed payloads at the
 correct file offsets.
 
-Next, move the help exporter's typed child readers onto the shared C
-collection readers, including the property argument group and string table.
+The help exporter now reads topic headers, property argument groups and
+string tables through C. Chomp and the help exporter share the string-table
+loader and formatter. The exporter retains the five-row symbol-table fallback
+and the legacy byte-order rules for help topics.
+
+Next, route the chunky decompiler's GLOP script listings directly through
+the C script resource reader and disassembler.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -11,11 +11,58 @@
 ***************************************************************************/
 #include "kidframe.h"
 #include "chelpexp.h"
+#include "mm/string_table.h"
+#include <cstring>
+#include <memory>
 ASSERTNAME
 
 static bool _FWriteHelpChunk(PChunkyFile pcfl, PSourceEmitter pchse, ChildChunkIdentification *pkid, ChunkIdentification *pckiPar);
 static bool _FWriteHelpPropAg(PChunkyFile pcfl, PSourceEmitter pchse, ChildChunkIdentification *pkid, ChunkIdentification *pckiPar);
-static void _AppendHelpStnLw(PString pstn, PStringTable_GST pgst, long istn, long lw);
+static void _AppendHelpStnLw(PString pstn, const MMStringTable &symbols, MMU32 istn, MMU32 lw);
+
+namespace {
+
+bool NativeBigEndian()
+{
+    const unsigned short one = 1;
+    return reinterpret_cast<const byte *>(&one)[0] == 0;
+}
+
+size_t TranslateHelpString(void *, const void *input, size_t bytes, int system, void *output, size_t capacity)
+{
+    return CchTranslateRgb(const_cast<void *>(input), bytes, system, static_cast<achar *>(output), capacity);
+}
+
+class HelpStrings
+{
+  public:
+    MMStringTable table{};
+    bool foreignOrder = false;
+
+    HelpStrings() { mm_storage_init(&_storage, nullptr); }
+    ~HelpStrings() { mm_storage_dispose(&_storage); }
+    HelpStrings(const HelpStrings &) = delete;
+    HelpStrings &operator=(const HelpStrings &) = delete;
+
+    bool Read(DataBlock &block)
+    {
+        const MMStringReadProfile profile = {sizeof(achar), koskCur, TranslateHelpString, nullptr};
+        MMCollectionHeader header;
+        MMBlockIO io;
+        MMReadStream stream;
+        if (mm_owned_block_decoded_stream(block.CoreBlock(), nullptr, nullptr, &io, &stream) != MM_DATA_OK ||
+            mm_collection_header_read(&stream, MM_COLLECTION_STRINGS, false, &header) != MM_STORAGE_OK ||
+            mm_strings_read(&table, &_storage, &stream, &header, &profile) != MM_STORAGE_OK)
+            return false;
+        foreignOrder = (header.big_endian != 0) != NativeBigEndian();
+        return true;
+    }
+
+  private:
+    MMCollectionStorage _storage;
+};
+
+} // namespace
 
 /***************************************************************************
     Export the help topics in their textual representation for compilation
@@ -27,13 +74,11 @@ bool FExportHelpText(PChunkyFile pcfl, PMSNK pmsnk)
     AssertPo(pcfl, 0);
 
     DataBlock blck;
-    PStringTable_GST pgst;
     long icki;
     ChunkIdentification cki, ckiPar;
     ChildChunkIdentification kid;
     ChunkGraphEnumerator cge;
     ulong grfcge;
-    TopicFile htopf;
     SourceEmitter chse;
     String stn, stnT;
     bool fRet = fFalse;
@@ -69,32 +114,32 @@ bool FExportHelpText(PChunkyFile pcfl, PMSNK pmsnk)
     chse.DumpSz(PszLit("#define __HELP_PACK2 __HELP_PACK"));
     chse.DumpSz(PszLit("#endif"));
 
-    pgst = pvNil;
     for (icki = 0; pcfl->FGetCkiCtg(kctgHelpTopic, icki, &cki); icki++)
     {
+        HelpStrings symbols;
         // read the string table if it's there
         if (pcfl->FGetKidChidCtg(cki.ctg, cki.cno, 0, kctgGst, &kid) &&
-            (!pcfl->FFind(kid.cki.ctg, kid.cki.cno, &blck) || pvNil == (pgst = StringTable_GST::PgstRead(&blck)) ||
-             pgst->IvMac() != 6 && (pgst->IvMac() != 5 || !pgst->FAddRgch(PszLit(""), 0))))
+            (!pcfl->FFind(kid.cki.ctg, kid.cki.cno, &blck) || !symbols.Read(blck) ||
+             (symbols.table.count != 5 && symbols.table.count != 6)))
         {
             goto LFail;
         }
 
         // read the topic
-        if (!pcfl->FFind(cki.ctg, cki.cno, &blck) || !blck.FUnpackData() || blck.Cb() != size(TopicFile) ||
-            !blck.FRead(&htopf))
-        {
-            goto LFail;
-        }
-        if (htopf.bo == kboOther)
-            SwapBytesBom(&htopf.htop, kbomHtop);
-        else if (htopf.bo != kboCur)
+        MMBlockIO io;
+        MMReadStream stream;
+        unsigned char record[sizeof(TopicFile)];
+        MMHelpTopic topic;
+        if (!pcfl->FFind(cki.ctg, cki.cno, &blck) ||
+            mm_owned_block_decoded_stream(blck.CoreBlock(), nullptr, nullptr, &io, &stream) != MM_DATA_OK ||
+            stream.length != sizeof(record) || !mm_read_exact(&stream, 0, record, sizeof(record)) ||
+            !mm_help_topic_decode(&topic, record, sizeof(record), NativeBigEndian()))
             goto LFail;
 
         // dump the htop's cno definition
         chse.DumpSz(PszLit(""));
         stn.FFormatSz(PszLit("SET _help_%x_%x="), cki.ctg, cki.cno);
-        _AppendHelpStnLw(&stn, pgst, 1, cki.cno);
+        _AppendHelpStnLw(&stn, symbols.table, 1, cki.cno);
         chse.DumpSz(stn.Psz());
 
         // dump the single chunk prefix
@@ -114,15 +159,15 @@ bool FExportHelpText(PChunkyFile pcfl, PMSNK pmsnk)
         chse.DumpSz(stn.Psz());
 
         stn = PszLit("\tBO OSK LONG");
-        _AppendHelpStnLw(&stn, pgst, 0, htopf.htop.cnoBalloon);
-        _AppendHelpStnLw(&stn, pgst, 2, htopf.htop.hidThis);
-        _AppendHelpStnLw(&stn, pgst, 3, htopf.htop.hidTarget);
-        _AppendHelpStnLw(&stn, pgst, 4, htopf.htop.cnoScript);
-        stnT.FFormatSz(PszLit(" 0x%x 0x%x 0x%x"), htopf.htop.dxp, htopf.htop.dyp, htopf.htop.ckiSnd.ctg);
+        _AppendHelpStnLw(&stn, symbols.table, 0, topic.balloon);
+        _AppendHelpStnLw(&stn, symbols.table, 2, topic.hid);
+        _AppendHelpStnLw(&stn, symbols.table, 3, topic.target);
+        _AppendHelpStnLw(&stn, symbols.table, 4, topic.script);
+        stnT.FFormatSz(PszLit(" 0x%x 0x%x 0x%x"), static_cast<LegacyUlong>(topic.width),
+                       static_cast<LegacyUlong>(topic.height), static_cast<LegacyUlong>(topic.sound_type));
         stn.FAppendStn(&stnT);
-        _AppendHelpStnLw(&stn, pgst, 5, htopf.htop.ckiSnd.cno);
+        _AppendHelpStnLw(&stn, symbols.table, 5, topic.sound_number);
         chse.DumpSz(stn.Psz());
-        ReleasePpo(&pgst);
 
         chse.DumpSz(PszLit("ENDCHUNK"));
 
@@ -171,7 +216,6 @@ bool FExportHelpText(PChunkyFile pcfl, PMSNK pmsnk)
 
 LFail:
     chse.Uninit();
-    ReleasePpo(&pgst);
 
     return fRet;
 }
@@ -208,28 +252,20 @@ bool _FWriteHelpChunk(PChunkyFile pcfl, PSourceEmitter pchse, ChildChunkIdentifi
 
     if (pkid->cki.ctg == kctgGst)
     {
-        PStringTable_GST pgst;
-        short bo, osk;
-        bool fPacked = blck.FPacked();
-        bool fRet;
-
-        pgst = StringTable_GST::PgstRead(&blck, &bo, &osk);
-        if (pvNil == pgst)
+        HelpStrings strings;
+        const bool fPacked = blck.FPacked();
+        if (!strings.Read(blck))
             return fFalse;
 
         if (fPacked)
             pchse->DumpSz(PszLit("PACK"));
 
-        if (bo != kboCur)
+        if (strings.foreignOrder)
             pchse->DumpSz(MacWin(PszLit("WINBO"), PszLit("MACBO")));
 
-        fRet = pchse->FDumpStringTable(pgst);
-        ReleasePpo(&pgst);
-
-        if (bo != kboCur)
+        pchse->DumpStringTable(strings.table);
+        if (strings.foreignOrder)
             pchse->DumpSz(MacWin(PszLit("MACBO"), PszLit("WINBO")));
-        if (!fRet)
-            return fFalse;
     }
     else
     {
@@ -252,21 +288,20 @@ bool _FWriteHelpPropAg(PChunkyFile pcfl, PSourceEmitter pchse, ChildChunkIdentif
     AssertVarMem(pkid);
     AssertVarMem(pckiPar);
 
-    PAllocatedGroup pag;
-    short bo, osk;
     String stn, stnT, stnT2;
-    byte rgb[2 * kcbMaxDataStn];
     DataBlock blck;
-    long iv, lw, cb, ib, cbRead;
-    ChunkIdentification cki;
-
-    pag = pvNil;
-    if (!pcfl->FFind(pkid->cki.ctg, pkid->cki.cno, &blck) || pvNil == (pag = AllocatedGroup::PagRead(&blck, &bo, &osk)) ||
-        bo != kboCur || osk != koskCur || size(long) != pag->CbFixed())
-    {
-        ReleasePpo(&pag);
+    MMBlockIO io;
+    MMReadStream stream;
+    MMTextCollection *decoded = nullptr;
+    int bo, osk;
+    if (!pcfl->FFind(pkid->cki.ctg, pkid->cki.cno, &blck) ||
+        mm_owned_block_decoded_stream(blck.CoreBlock(), nullptr, nullptr, &io, &stream) != MM_DATA_OK ||
+        mm_text_collection_read(MM_TEXT_ARGUMENTS, &stream, &decoded, &bo, &osk, nullptr) != 1)
         return fFalse;
-    }
+    const std::unique_ptr<MMTextCollection, decltype(&mm_text_collection_dispose)>
+        args(decoded, mm_text_collection_dispose);
+    if (bo != kboCur || osk != koskCur)
+        return fFalse;
 
     // dump the CHUNK declaration
     pchse->DumpSz(PszLit("SET _help_cno++"));
@@ -285,42 +320,51 @@ bool _FWriteHelpPropAg(PChunkyFile pcfl, PSourceEmitter pchse, ChildChunkIdentif
     pchse->DumpSz(PszLit("AllocatedGroup(4)"));
 
     // dump the items
-    for (iv = 0; iv < pag->IvMac(); iv++)
+    const MMGroup *group = mm_text_collection_argument_group(args.get());
+    for (MMU32 iv = 0; iv < group->count; ++iv)
     {
-        if (pag->FFree(iv))
+        MMGroupLocation location;
+        const int slot = mm_group_read_slot(group, iv, &location);
+        if (slot == MM_GROUP_SLOT_INVALID)
+            return fFalse;
+        if (slot == MM_GROUP_SLOT_FREE)
         {
             pchse->DumpSz(PszLit("\tFREE"));
             continue;
         }
 
-        pag->GetFixed(iv, &lw);
-        stn.FFormatSz(PszLit("\tITEM LONG 0x%x"), lw);
+        const MMU32 lw = mm_text_collection_argument_ref(args.get(), iv);
+        stn.FFormatSz(PszLit("\tITEM LONG 0x%x"), static_cast<LegacyUlong>(lw));
         pchse->DumpSz(stn.Psz());
 
-        cb = pag->Cb(iv);
-        if (0 == cb)
+        MMI32 cb;
+        const auto *rgb = static_cast<const byte *>(mm_text_collection_argument(args.get(), iv, &cb));
+        if (!cb)
             continue;
 
+        LegacyLong ib, cbRead;
+        auto *symbolBytes = const_cast<byte *>(rgb); // String::FSetData borrows its input.
+        ChunkIdentification cki;
         switch (B3Lw(lw))
         {
         case 64: // sprmGroup
             if (cb <= size(byte) + size(ChunkNumber))
                 goto LWriteCore;
-            if (cb > size(rgb))
+            if (cb > 2 * kcbMaxDataStn)
             {
                 Bug("bad group data");
                 goto LWriteCore;
             }
 
-            pag->GetRgb(iv, 0, cb, rgb);
             ib = size(byte) + size(ChunkNumber);
-            if (!stnT.FSetData(rgb + ib, cb - ib) || stnT.Cch() == 0)
+            if (!stnT.FSetData(symbolBytes + ib, cb - ib) || stnT.Cch() == 0)
             {
                 Bug("bad group data");
                 goto LWriteCore;
             }
 
-            stn.FFormatSz(PszLit("\t\tVAR BYTE %d LONG %s __HELP_SYMBOL( String \""), (long)rgb[0], &stnT);
+            stn.FFormatSz(PszLit("\t\tVAR BYTE %d LONG %s __HELP_SYMBOL( String \""),
+                          static_cast<LegacyLong>(rgb[0]), &stnT);
             stnT.FExpandControls();
             stn.FAppendStn(&stnT);
             stn.FAppendSz(PszLit("\" )"));
@@ -332,7 +376,7 @@ bool _FWriteHelpPropAg(PChunkyFile pcfl, PSourceEmitter pchse, ChildChunkIdentif
                 goto LWriteCore;
 
             // an object
-            pag->GetRgb(iv, 0, size(ChunkIdentification), &cki);
+            std::memcpy(&cki, rgb, sizeof(cki));
             switch (cki.ctg)
             {
             default:
@@ -347,8 +391,7 @@ bool _FWriteHelpPropAg(PChunkyFile pcfl, PSourceEmitter pchse, ChildChunkIdentif
                     Bug("bad picture data");
                     goto LWriteCore;
                 }
-                pag->GetRgb(iv, ib, cb, rgb);
-                if (!stnT.FSetData(rgb, cb) || stnT.Cch() == 0)
+                if (!stnT.FSetData(symbolBytes + ib, cb) || stnT.Cch() == 0)
                 {
                     Bug("bad picture data 2");
                     goto LWriteCore;
@@ -361,16 +404,16 @@ bool _FWriteHelpPropAg(PChunkyFile pcfl, PSourceEmitter pchse, ChildChunkIdentif
                 break;
 
             case kctgGokd:
-                ib = size(ChunkIdentification) + size(long);
+                ib = size(ChunkIdentification) + size(LegacyLong);
                 if (ib >= cb)
                     goto LWriteCore;
-                if ((cb -= ib) > size(rgb))
+                if ((cb -= ib) > 2 * kcbMaxDataStn)
                 {
                     Bug("bad button data");
                     goto LWriteCore;
                 }
-                pag->GetRgb(iv, ib, cb, rgb);
-                if (!stnT.FSetData(rgb, cb, &cbRead) || cbRead >= cb || !stnT2.FSetData(rgb + cbRead, cb - cbRead))
+                if (!stnT.FSetData(symbolBytes + ib, cb, &cbRead) || cbRead >= cb ||
+                    !stnT2.FSetData(symbolBytes + ib + cbRead, cb - cbRead))
                 {
                     Bug("bad picture data 2");
                     goto LWriteCore;
@@ -395,8 +438,9 @@ bool _FWriteHelpPropAg(PChunkyFile pcfl, PSourceEmitter pchse, ChildChunkIdentif
                 }
                 else
                 {
-                    pag->GetRgb(iv, size(ChunkIdentification), size(long), &lw);
-                    stnT2.FFormatSz(PszLit("0x%x"), lw);
+                    LegacyLong detail;
+                    std::memcpy(&detail, rgb + sizeof(cki), sizeof(detail));
+                    stnT2.FFormatSz(PszLit("0x%x"), static_cast<LegacyUlong>(detail));
                     stn.FAppendStn(&stnT2);
                     stnT2.SetNil();
                 }
@@ -425,14 +469,12 @@ bool _FWriteHelpPropAg(PChunkyFile pcfl, PSourceEmitter pchse, ChildChunkIdentif
         LWriteCore:
             // just write the data
             pchse->DumpSz(PszLit("\t\tVAR"));
-            pchse->DumpRgb(pag->PvLock(iv), cb, 3);
-            pag->Unlock();
+            pchse->DumpRgb(rgb, cb, 3);
             break;
         }
     }
 
     // dump the ENDCHUNK
-    ReleasePpo(&pag);
     pchse->DumpSz(PszLit("ENDCHUNK"));
 
     return fTrue;
@@ -441,18 +483,18 @@ bool _FWriteHelpPropAg(PChunkyFile pcfl, PSourceEmitter pchse, ChildChunkIdentif
 /***************************************************************************
     Append a string or number.
 ***************************************************************************/
-void _AppendHelpStnLw(PString pstn, PStringTable_GST pgst, long istn, long lw)
+void _AppendHelpStnLw(PString pstn, const MMStringTable &symbols, MMU32 istn, MMU32 lw)
 {
     AssertPo(pstn, 0);
-    AssertNilOrPo(pgst, 0);
     String stn;
-
-    stn.SetNil();
-    if (pvNil != pgst)
-        pgst->GetStn(istn, &stn);
-    if (stn.Cch() == 0)
-        stn.FFormatSz(PszLit(" 0x%x"), lw);
+    const void *text;
+    MMU32 length;
+    if (!mm_strings_get(&symbols, istn, &text, &length) || !length)
+        stn.FFormatSz(PszLit(" 0x%x"), static_cast<LegacyUlong>(lw));
     else
+    {
         pstn->FAppendCh(kchSpace);
+        stn.SetRgch(const_cast<achar *>(static_cast<const achar *>(text)), length);
+    }
     pstn->FAppendStn(&stn);
 }

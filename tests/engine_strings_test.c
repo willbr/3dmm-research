@@ -1,3 +1,4 @@
+#include "mm/collections.h"
 #include "mm/string_table.h"
 #include "mm/string_wire.h"
 #include "mm/text.h"
@@ -209,6 +210,42 @@ static void translation(void)
     free(s.strings);
     free(s.entries);
 }
+
+static void read_stored_table(void)
+{
+    unsigned char wire[] = {
+        0, 1, 2, 2,             /* Big endian, Mac text. */
+        0, 0, 0, 8, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1,
+        1, 0x8e,                /* One Mac Roman e-acute. */
+        0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0,
+        0, 0, 0, 0, 0x12, 0x34, 0x56, 0x78
+    };
+    MMStringReadProfile profile = {1, MM_TEXT_WINDOWS, convert, NULL};
+    MMStringTable table = {0};
+    MMCollectionStorage storage;
+    MMMemoryStream memory;
+    MMCollectionHeader header;
+    const void *value;
+    MMU32 length;
+    unsigned char extra[4];
+
+    CHECK(mm_storage_init(&storage, NULL) == MM_STORAGE_OK);
+    CHECK(mm_memory_stream_init(&memory, wire, sizeof(wire)));
+    CHECK(mm_collection_header_read(&memory.stream, MM_COLLECTION_STRINGS, 1, &header) == MM_STORAGE_OK);
+    CHECK(mm_strings_read(&table, &storage, &memory.stream, &header, &profile) == MM_STORAGE_OK);
+    CHECK(table.count == 2 && table.free_count == 1 && !mm_strings_get(&table, 0, &value, &length));
+    CHECK(mm_strings_get(&table, 1, &value, &length) && length == 1 && *(const unsigned char *)value == 0xe9);
+    CHECK(mm_strings_get_extra(&table, 1, extra, sizeof(extra)) && !memcmp(extra, "\x12\x34\x56\x78", sizeof(extra)));
+    CHECK(mm_storage_dispose(&storage) == MM_STORAGE_OK);
+
+    /* A declared live entry that points past the string data is invalid. */
+    wire[33] = 2;
+    table.count = 99;
+    CHECK(mm_storage_init(&storage, NULL) == MM_STORAGE_OK);
+    CHECK(mm_strings_read(&table, &storage, &memory.stream, &header, &profile) == MM_STORAGE_ARGUMENT);
+    CHECK(table.count == 99 && mm_storage_dispose(&storage) == MM_STORAGE_OK);
+}
+
 typedef struct Utf8Test
 {
     char bytes[24];
@@ -285,6 +322,7 @@ int main(void)
     mutations();
     text();
     translation();
+    read_stored_table();
     counted_utf8();
     return 0;
 }

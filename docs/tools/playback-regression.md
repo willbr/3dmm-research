@@ -42066,3 +42066,44 @@ matched, including 45 differences and 40 inconclusive comparisons.
 After verification against the ISO manifest and content hashes, 192 identical
 installation files in four older retail test packages share disk storage.
 Evidence is in `tmp/c89-decompiler-block-streams`.
+
+## C89 help export collection reads (9 December 2026)
+
+The help exporter now uses the shared topic decoder and C rich-text argument
+collection. It shares Chomp's C string-table loading and listing code, including
+the conversion of foreign text and the preservation of opaque extra bytes.
+Five-row symbol tables still use a numeric sound ID. Help export retains the
+byte-order, packing and macro syntax used by the preceding build.
+
+The 4,015-byte typed help listing and the 1,712-byte raw child listing matched
+the baseline in named-file and stdout modes on SDL x64, SDL x86 and classic
+x86. The typed fixture covers both byte orders, packed tables and argument
+groups, five- and six-row symbol tables, opaque string-table extras, free and
+fixed-only argument rows, and symbolic group, picture and button rows. All
+three builds rejected the same invalid symbol count and argument width and
+removed the partial output. Both x64 exporters also rejected the generated
+`help.chk` with the same exit status and removed the partial output.
+Chomp's 40,411,649-byte listing of Studio's
+`studio.chk`, including 279 scripts, also matched byte for byte.
+
+The Chomp pipeline and 205 focused tests passed across SDL x64, SDL x86,
+standalone x86 and classic x86. The new C fixture checks foreign-endian
+offsets, Mac text conversion, a free slot, opaque extra bytes and rejection
+of an invalid live offset without publishing a table. The changed C files
+compiled under strict C89 on Windows x86 and x64 and Linux x64.
+
+The eight generated Studio resource archives, 1,594-byte native forest
+snapshot, x64 and classic x86 movie round trips and 18 fingerprints per
+round trip matched. Studio's ordinary and read-only saves, recovered locked
+save, six VMM outputs and nine workflow images matched. A malformed VMM was
+rejected with the prior mounts, actor state and viewport restored. Marcus was
+rebuilt and relaunched. Retail reopened all three saved movies with matching
+actor state in suite `20261209T004912Z-79769a6d`.
+
+Suite `20261209T004947Z-561f0653` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. It matched suite
+`20261209T003057Z-6883aa62` on all 251 seek images per player, eight Marcus
+frame and presentation sequences, two audible PCM captures, and eight SDL
+frame, presentation and sound-event sequences. All 144 retail verdicts
+matched, including 45 differences and 40 inconclusive comparisons. Evidence
+is in `tmp/c89-help-export-collections`.

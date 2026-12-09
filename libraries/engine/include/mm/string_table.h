@@ -50,6 +50,21 @@ extern "C"
      * state; discard the loading table. Ordinary mutation failures preserve data
      * and counts, though reserve may have grown either allocation. */
     typedef size_t (*MMStringConvert)(void *, const void *, size_t, int, void *, size_t);
+    typedef struct MMStringReadProfile
+    {
+        unsigned unit;
+        int system;
+        MMStringConvert convert;
+        void *context;
+    } MMStringReadProfile;
+    struct MMReadStream;
+    struct MMCollectionStorage;
+    struct MMCollectionHeader;
+    /* Load a decoded string-table payload using a header read from that stream.
+     * Storage is initialized by the caller and owns both buffers even on failure.
+     * The table borrows those buffers and is published only after validation. */
+    int mm_strings_read(MMStringTable *, struct MMCollectionStorage *, const struct MMReadStream *,
+                        const struct MMCollectionHeader *, const MMStringReadProfile *);
     int mm_strings_translate(MMStringTable *, int source_encoding, int current_encoding,
                                    MMStringConvert, void *);
     int mm_strings_translate_same(MMStringTable *, int other_encoding, int current_encoding, int to_current);

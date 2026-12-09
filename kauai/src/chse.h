@@ -17,6 +17,7 @@
 #define CHSE_H
 
 struct MMChunkyDecompileHooks;
+struct MMStringTable;
 
 namespace Chunky {
 
@@ -56,13 +57,13 @@ class SourceEmitter : public SourceEmitter_PAR
     void Uninit(void);
 
     void DumpHeader(ChunkTagOrType ctg, ChunkNumber cno, PString pstnName = pvNil, bool fPack = fFalse);
-    void DumpRgb(void *prgb, LegacyLong cb, LegacyLong cactTab = 1);
+    void DumpRgb(const void *prgb, LegacyLong cb, LegacyLong cactTab = 1);
     void DumpParentCmd(ChunkTagOrType ctg, ChunkNumber cno, ChildChunkID chid);
     void DumpBitmapCmd(byte bTransparent, LegacyLong dxp, LegacyLong dyp, PString pstnFile);
     void DumpFileCmd(PString pstnFile, bool fPacked = fFalse);
     void DumpList(PVirtualArray pglb);
     void DumpGroup(PVirtualGroup pggb);
-    bool FDumpStringTable(PVirtualStringTable pgstb);
+    void DumpStringTable(const MMStringTable &table);
     bool FDumpArchive(PChunkyFile, const MMChunkyDecompileHooks *);
     void DumpPack(LegacyLong format);
     void DumpBlck(PDataBlock pblck);

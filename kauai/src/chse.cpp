@@ -161,12 +161,12 @@ void SourceEmitter::DumpBlck(PDataBlock pblck)
 /***************************************************************************
     Dump raw data from memory.
 ***************************************************************************/
-void SourceEmitter::DumpRgb(void *prgb, LegacyLong cb, LegacyLong cactTab)
+void SourceEmitter::DumpRgb(const void *prgb, LegacyLong cb, LegacyLong cactTab)
 {
     AssertThis(fchseDump);
     AssertIn(cb, 0, kcbMax);
     AssertIn(cactTab, 0, kcchMaxStn + 1);
-    AssertPvCb(prgb, cb);
+    AssertPvCb(const_cast<void *>(prgb), cb);
 
     if (cb > 0)
     {
@@ -345,59 +345,13 @@ void SourceEmitter::DumpGroup(PVirtualGroup pggb)
     }
 }
 
-/******************************************************************************
-    Dumps a StringTable_GST or AllocatedStringTable, including the StringTable_GST or AllocatedStringTable directive. pggb is the StringTable_GST or
-    AllocatedStringTable to dump.
-******************************************************************************/
-bool SourceEmitter::FDumpStringTable(PVirtualStringTable pgstb)
+void SourceEmitter::DumpStringTable(const MMStringTable &table)
 {
     AssertThis(fchseDump);
-    AssertPo(pgstb, 0);
-
-    LegacyLong cbExtra;
-    LegacyLong iv, ivMac;
-    String stn1;
-    String stn2;
-    void *pvExtra = pvNil;
-    bool fAst = pgstb->FIs(kclsAllocatedStringTable);
-
-    Assert(fAst || pgstb->FIs(kclsStringTable_GST), "neither a StringTable_GST or AllocatedStringTable!");
-
-    // have a valid StringTable_GST or AllocatedStringTable -- print it out in readable format
-    cbExtra = pgstb->CbExtra();
-    AssertIn(cbExtra, 0, kcbMax);
-    ivMac = pgstb->IvMac();
-
-    if (cbExtra > 0 && !FAllocPv(&pvExtra, cbExtra, fmemNil, mprNormal))
-        return fFalse;
-
-    stn1.FFormatSz(fAst ? PszLit("\tAST(%d)") : PszLit("\tGST(%d)"), cbExtra);
-    DumpSz(stn1.Psz());
-
-    // print out the entries
-    for (iv = 0; iv < ivMac; iv++)
-    {
-        if (pgstb->FFree(iv))
-        {
-            DumpSz(PszLit("\tFREE"));
-            continue;
-        }
-        DumpSz(PszLit("\tITEM"));
-
-        pgstb->GetStn(iv, &stn2);
-        stn2.FExpandControls();
-        stn1.FFormatSz(PszLit("\t\t\"%s\""), &stn2);
-        DumpSz(stn1.Psz());
-
-        if (cbExtra > 0)
-        {
-            pgstb->GetExtra(iv, pvExtra);
-            DumpRgb(pvExtra, cbExtra, 2);
-        }
-    }
-
-    FreePpv(&pvExtra);
-    return fTrue;
+    const MMChunkyCollectionListing listing = {
+        this, WriteListingLine, TranslateListingString, sizeof(achar), koskCur, koskWin, MacWin(0, 1)
+    };
+    mm_chunky_list_strings(&table, &listing);
 }
 
 } // end of namespace Chunky
