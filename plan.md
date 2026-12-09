@@ -5462,8 +5462,14 @@ and restoration. It flushes the seek's queued sounds before editing and plays
 the resulting queue after a successful swap. A failed seek clears undo and keeps
 its partial frame state.
 
-Next, route actor and caption membership undo through the live runtime for
-their saved-frame seeks.
+Actor and caption membership undo now use the live C89 scene runtime for
+their saved-frame seeks. Caption reconstruction seeks to its opening frame
+before inserting and selecting the restored caption, then seeks back to the
+saved edit frame. The controller preserves the partial frame state if that
+final seek fails. A failed redo insertion still attempts to return to the edit
+frame before clearing undo.
+
+Next, route actor track and rename undo's scene seeks through the live runtime.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

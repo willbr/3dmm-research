@@ -45846,3 +45846,28 @@ playback positions per port, all twelve SDL sound requests and the same 18
 retail comparison verdicts.
 
 Evidence is in `tmp/c89-scene-sound-undo-runtime`.
+
+## C89 actor and caption membership undo seeks (9 December 2026)
+
+The C89 membership controller binds the active scene runtime for each seek.
+Native x64 and Classic x86 restored actor selection and rebuilt a caption at
+its opening frame before returning to frame five. Undo from frame two and redo
+from frame seven both returned to the saved edit frame. The C fixtures cover
+partial seek failure before editing, a failed final seek with a restored
+caption, and return to the saved frame after failed redo insertion.
+
+All 102 focused checks passed, including strict C89 and the Marcus C89 check.
+Native scene content, scene edit, sound edit, event, runtime, world and actor
+traces matched. Studio and Marcus rebuilt, and Marcus relaunched.
+
+Live Studio undid and redid actor insertion and whole-caption Cut from the
+second scene. It returned to frame five of the first scene and restored caption
+selection on undo. The saved movies and reopened membership states matched the
+preceding build byte for byte. Suite `20261209T222614Z-8bda6230` completed twelve
+runs. All players presented the 15 authored frames in order. Both ports matched
+13 retail seek images and differed by six pixels on each of the two caption
+frames. The older port builds reproduced the same 15 seek images in suite
+`20261209T222915Z-74f11113`. The scrolling-text case reproduced 60 seek images
+and 60 playback positions per port, with the same 18 retail verdicts.
+
+Evidence is in `tmp/c89-content-undo-runtime`.

@@ -2256,9 +2256,11 @@ before insertion and keeps an inserted caption if undo registration fails.
 Remove registers history before erasing the caption. Membership replay creates a
 detached caption from its C89 revision, then restores the startup event and
 caption roster positions. Existing size, style, lifetime and rich-edit history
-find the rebuilt caption by roster index. A redo-add insertion failure seeks
-back to the edit frame. The final seek after a successful restore remains
-nonfatal.
+find the rebuilt caption by roster index. Actor and caption membership undo use
+the live C89 scene runtime to seek. Caption restoration seeks to the caption's
+opening frame, rebuilds and selects the caption, then seeks back to the edit
+frame. A redo-add insertion failure seeks back before clearing undo. A failed
+final seek after restoration keeps the caption and the partial frame state.
 
 Actor undo add records the ID assigned by roll-call insertion; replacement swaps
 an independently duplicated current actor and releases it if installation fails.

@@ -2409,18 +2409,27 @@ PSceneActorUndo SceneActorUndo::PsunaNew()
  * Destructor for scene actor undo objects
  *
  ****************************************************/
-struct SceneContentUndoHost {PMovie movie;long scene,frame;};
-static MMSceneContentUndoServices SceneContentUndoServices(SceneContentUndoHost *h)
+struct SceneContentUndoHost
+{
+    PMovie movie;
+    long scene, frame;
+
+    MMSceneContentUndoServices Services();
+};
+MMSceneContentUndoServices SceneContentUndoHost::Services()
 {
     MMSceneContentUndoServices s = {};
-    s.context = h;
-    s.frame = h->frame;
+    s.context = this;
+    s.frame = frame;
     s.switch_scene = [](void *p) -> int {
         auto h = static_cast<SceneContentUndoHost *>(p);
         return h->movie->FSwitchScen(h->scene);
     };
-    s.seek = [](void *p, MMI32 frame) -> int {
-        return static_cast<SceneContentUndoHost *>(p)->movie->Pscen()->FGotoFrm(frame);
+    s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
+        Scene::_BindRuntime(static_cast<SceneContentUndoHost *>(p)->movie->Pscen(), runtime);
+    };
+    s.scene = [](void *p) -> MMSceneContentServices {
+        return static_cast<SceneContentUndoHost *>(p)->movie->Pscen()->_ContentServices();
     };
     s.flush = [](void *p) { mm_frame_sound_queue_clear(static_cast<SceneContentUndoHost *>(p)->movie->SoundQueue()); };
     s.clear = [](void *p) { static_cast<SceneContentUndoHost *>(p)->movie->ClearUndo(); };
@@ -2449,8 +2458,7 @@ bool SceneActorUndo::FDo(PDocumentBase pdocb)
 {
     AssertThis(0);
     SceneContentUndoHost host = {Pmvie(), Iscen(), Nfrm()};
-    auto s = SceneContentUndoServices(&host);
-    s.scene = [](void *p) { return static_cast<SceneContentUndoHost *>(p)->movie->Pscen()->_ContentServices(); };
+    auto s = host.Services();
     return mm_scene_actor_undo(&_content, 1, &s) != 0;
 }
 
@@ -2469,8 +2477,7 @@ bool SceneActorUndo::FUndo(PDocumentBase pdocb)
 {
     AssertThis(0);
     SceneContentUndoHost host = {Pmvie(), Iscen(), Nfrm()};
-    auto s = SceneContentUndoServices(&host);
-    s.scene = [](void *p) { return static_cast<SceneContentUndoHost *>(p)->movie->Pscen()->_ContentServices(); };
+    auto s = host.Services();
     return mm_scene_actor_undo(&_content, 0, &s) != 0;
 }
 
@@ -2550,8 +2557,7 @@ bool SceneUndoText::FDo(PDocumentBase pdocb)
 {
     AssertThis(0);
     SceneContentUndoHost host = {Pmvie(), Iscen(), Nfrm()};
-    auto s = SceneContentUndoServices(&host);
-    s.scene = [](void *p) { return static_cast<SceneContentUndoHost *>(p)->movie->Pscen()->_ContentServices(); };
+    auto s = host.Services();
     return mm_scene_text_undo(&_content, 1, &s) != 0;
 }
 
@@ -2570,8 +2576,7 @@ bool SceneUndoText::FUndo(PDocumentBase pdocb)
 {
     AssertThis(0);
     SceneContentUndoHost host = {Pmvie(), Iscen(), Nfrm()};
-    auto s = SceneContentUndoServices(&host);
-    s.scene = [](void *p) { return static_cast<SceneContentUndoHost *>(p)->movie->Pscen()->_ContentServices(); };
+    auto s = host.Services();
     return mm_scene_text_undo(&_content, 0, &s) != 0;
 }
 #ifdef DEBUG

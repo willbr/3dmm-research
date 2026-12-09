@@ -1172,6 +1172,41 @@ int main()
         movie->ClearUndo();
         scene->SetTransitionCore(old);
     }
+    {
+        Access::ChopSetup(scene);
+        CHECK(scene->FGotoFrm(5));
+        auto member = makeActor();
+        CHECK(scene->FAddActrCore(member));
+        const auto id = member->Arid();
+        CHECK(scene->FRemActr(id));
+        ReleasePpo(&member);
+        CHECK(scene->FGotoFrm(2));
+        CHECK(movie->FUndo() && scene->Nfrm() == 5);
+        auto restored = scene->PactrFromArid(id);
+        CHECK(restored && scene->PactrSelected() == restored);
+        CHECK(scene->FGotoFrm(7));
+        CHECK(movie->FRedo() && scene->Nfrm() == 5 && !scene->PactrFromArid(id));
+        movie->ClearUndo();
+
+        CHECK(scene->FGotoFrm(3));
+        RC bounds(12, 15, 130, 80);
+        auto caption = TextBox::PtboxNew(nullptr, &bounds);
+        CHECK(caption);
+        achar letter = 'A';
+        caption->SuspendUndo();
+        CHECK(caption->FReplaceRgch(&letter, 1, 0, 0, ulong(0)));
+        caption->ResumeUndo();
+        CHECK(scene->FAddTboxCore(caption));
+        CHECK(scene->FGotoFrm(5) && scene->FRemTbox(caption));
+        ReleasePpo(&caption);
+        CHECK(scene->FGotoFrm(2));
+        CHECK(movie->FUndo() && scene->Nfrm() == 5);
+        auto restoredCaption = scene->PtboxSelected();
+        CHECK(restoredCaption && restoredCaption->NfrmFirst() == 3 && restoredCaption->FIsVisible());
+        CHECK(scene->FGotoFrm(7));
+        CHECK(movie->FRedo() && scene->Nfrm() == 5 && scene->Ctbox() == 0);
+        movie->ClearUndo();
+    }
     for (int back = 0; back < 2; ++back)
     {
         Access::ChopSetup(scene);

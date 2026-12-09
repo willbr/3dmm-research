@@ -92,7 +92,8 @@ extern "C"
     typedef struct MMSceneContentUndoServices
     {
         void *context;
-        int (*switch_scene)(void *), (*seek)(void *, MMI32 frame);
+        int (*switch_scene)(void *);
+        void (*bind_runtime)(void *, MMSceneRuntimeServices *);
         MMI32 frame;
         MMSceneContentServices (*scene)(void *);
         void (*flush)(void *), (*clear)(void *), (*update_roll)(void *);

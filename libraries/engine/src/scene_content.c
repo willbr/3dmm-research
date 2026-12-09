@@ -468,6 +468,13 @@ static int failed(const MMSceneContentUndoServices *s)
     return 0;
 }
 
+static int undo_seek(MMI32 frame, const MMSceneContentUndoServices *s)
+{
+    MMSceneRuntimeServices runtime;
+    s->bind_runtime(s->context, &runtime);
+    return mm_scene_goto(frame, &runtime);
+}
+
 static int install_actor_revision(MMSceneActorUndo *record, const MMSceneContentServices *s)
 {
     void *actor = mm_actor_revision_rebuild(&record->actor, &s->actors);
@@ -491,7 +498,7 @@ int mm_scene_actor_undo(MMSceneActorUndo *p, int redo, const MMSceneContentUndoS
     const MMActorMembership membership = p->membership;
     const MMActorMembershipChange change = mm_actor_membership_change(redo ? NULL : &membership,
                                                                        redo ? &membership : NULL);
-    if (!u->switch_scene(u->context) || !u->seek(u->context, u->frame))
+    if (!u->switch_scene(u->context) || !undo_seek(u->frame, u))
         return failed(u);
     s = u->scene(u->context);
     if (!p->actor.track.events || membership == MM_ACTOR_MEMBERSHIP_DISCARDED)
@@ -548,7 +555,7 @@ int mm_scene_text_undo(MMSceneTextUndo *p, int redo, const MMSceneContentUndoSer
     }
     if ((p->add && redo) || (!p->add && !redo))
     {
-        if (!u->seek(u->context, p->caption.first))
+        if (!undo_seek(p->caption.first, u))
             return failed(u);
         text = NULL;
         inserted = s.with_caption_rebuild(s.context, &p->caption, &text, mm_text_box_revision_rebuild) > 0 &&
@@ -558,17 +565,17 @@ int mm_scene_text_undo(MMSceneTextUndo *p, int redo, const MMSceneContentUndoSer
         if (!inserted)
         {
             if (redo)
-                u->seek(u->context, u->frame);
+                undo_seek(u->frame, u);
             return failed(u);
         }
         mm_scene_select_text(text, &s.selection);
-        u->seek(u->context, u->frame);
+        undo_seek(u->frame, u);
     }
     else
     {
         MMTextBoxRevision outgoing = {0};
         MMI32 index, event;
-        if (!u->seek(u->context, u->frame))
+        if (!undo_seek(u->frame, u))
             return failed(u);
         text = mm_scene_text_at(p->index, &s);
         if (!text || !caption_position(text, &index, &event, &s))

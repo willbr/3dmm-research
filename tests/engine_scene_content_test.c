@@ -41,6 +41,7 @@ struct Test
     SceneMemberMemory members;
     MMSceneTrack *starts;
     Undo *active;
+    Obj *seek_failure_exempt;
     int live, undo_live, next_id, dirty, invalid, indicator, updated, placement, bind_fail, seek_actor_fail,
         seek_text_fail, insert_fail, roll_fail, roll_calls;
     int paste_diagnostics, new_fail, commit_fail, clears, not_undoable, dup_fail, dups, switched, switch_fail,
@@ -135,7 +136,8 @@ static void bind(void *p, void *object)
 static int fail_actor_seek(void *p)
 {
     Obj *actor = p;
-    return actor->test->seek_actor_fail ? -2 : 0;
+    Test *t = actor->test;
+    return t->seek_actor_fail && actor != t->seek_failure_exempt ? -2 : 0;
 }
 static int seek_actor_event(void *p, MMI32 index)
 {
@@ -472,13 +474,38 @@ static int switch_scene(void *p)
     ++t->switched;
     return !t->switch_fail;
 }
-static int seek(void *p, MMI32 frame)
+static int undo_caption(void *p, MMTextBoxRuntimeApply operation, void *context)
+{
+    Test *t = ((Obj *)p)->test;
+    CHECK(t->owner.runtime.publication.phase == MM_MOVIE_FRAME_PREPARED);
+    if (t->seek_calls == t->seek_fail)
+        return -2;
+    return with_caption(p, operation, context);
+}
+static int idle(void *p)
+{
+    (void)p;
+    return 0;
+}
+static void undo_notice(void *p, int kind, int value)
+{
+    (void)p;
+    (void)kind;
+    (void)value;
+}
+static void bind_undo_runtime(void *p, MMSceneRuntimeServices *out)
 {
     Test *t = (Test *)p;
+    MMSceneRuntimeServices runtime = {0};
+    CHECK(t->switched && !t->switch_fail);
     ++t->seek_calls;
     note(t, 21);
-    t->owner.data.currentFrame = frame;
-    return t->seek_calls != t->seek_fail;
+    runtime.context = t;
+    runtime.events = t->s.events;
+    runtime.events.with_caption = undo_caption;
+    runtime.recording = runtime.playing = idle;
+    runtime.notice = undo_notice;
+    *out = runtime;
 }
 static MMSceneContentServices scene(void *p)
 {
@@ -569,7 +596,7 @@ static void init(Test *t)
     s->diagnostic = issue;
     t->us.context = t;
     t->us.switch_scene = switch_scene;
-    t->us.seek = seek;
+    t->us.bind_runtime = bind_undo_runtime;
     t->us.frame = 1;
     t->us.scene = scene;
     t->us.flush = flush;
@@ -995,6 +1022,14 @@ static void test_public(void)
     init(&t);
     clean(&t);
 }
+static Obj *add_seek_caption(Test *t)
+{
+    Obj *caption = new_obj(t, 1);
+    CHECK(mm_scene_text_add(caption, &t->s));
+    release(t, caption);
+    return caption;
+}
+
 static void test_actor_undo(void)
 {
     Test t;
@@ -1011,14 +1046,18 @@ static void test_actor_undo(void)
           u->actor.actor.track.route != a->stage.owner.track.route);
     release(&t, a);
     t.active = u;
+    t.us.frame = 5;
     CHECK(mm_scene_actor_undo(&u->actor, 1, &t.us) && u->actor.actor_id == 100 && t.live == 1);
     restored = mm_scene_member_at(&t.owner, MM_SCENE_ACTORS, 0);
     CHECK(restored && restored->id == 100 && restored->refs == 1 &&
+          t.owner.data.currentFrame == 5 && t.owner.selected_actor == restored &&
           restored->stage.owner.runtime.scene == &t && restored->stage.owner.runtime.body == &t.owner &&
           restored->stage.owner.runtime.origin.dxr == 17 &&
           mm_actor_path_count(restored->stage.owner.track.route) == 1 &&
           mm_actor_events_count(restored->stage.owner.track.events) == 1);
+    t.owner.data.currentFrame = 7;
     CHECK(mm_scene_actor_undo(&u->actor, 0, &t.us) && !mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) &&
+          t.owner.data.currentFrame == 5 &&
           t.flushes == 2 && t.updated == 2 && !t.live);
     clean(&t);
     for (fail = 0; fail < 6; ++fail)
@@ -1031,14 +1070,22 @@ static void test_actor_undo(void)
         release(&t, a);
         t.active = u;
         t.switch_fail = fail == 0;
-        t.seek_fail = fail == 1 ? 1 : 0;
+        if (fail == 1)
+        {
+            add_seek_caption(&t);
+            t.us.frame = 5;
+            t.seek_fail = 1;
+        }
         t.insert_fail = fail == 2;
         t.dup_fail = fail == 3 ? 1 : 0;
         t.roll_fail = fail == 4 ? 1 : 0;
         t.seek_actor_fail = fail == 5;
         CHECK(!mm_scene_actor_undo(&u->actor, 1, &t.us) && !t.active && !t.undo_live && t.flushes == 1 &&
               t.log[t.used - 2] == 22 && t.log[t.used - 1] == 20);
-        CHECK(!mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) && !t.starts->rows.count && !t.live);
+        CHECK(!mm_scene_member_count(&t.owner, MM_SCENE_ACTORS));
+        CHECK(t.starts->rows.count == (MMU32)(fail == 1) && t.live == (fail == 1));
+        if (fail == 1)
+            CHECK(t.owner.data.currentFrame == 5 && t.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
         clean(&t);
     }
     init(&t);
@@ -1052,8 +1099,9 @@ static void test_actor_undo(void)
     CHECK(u);
     release(&t, restored);
     t.active = u;
+    t.seek_failure_exempt = a;
     t.seek_actor_fail = 1;
-    CHECK(!mm_scene_actor_undo(&u->actor, 1, &t.us) && !t.undo_live && t.live == 1 && a->refs == 2);
+    CHECK(!mm_scene_actor_undo(&u->actor, 1, &t.us) && !t.undo_live && t.dups == 1 && t.live == 1 && a->refs == 2);
     release(&t, a);
     clean(&t);
     init(&t);
@@ -1097,10 +1145,13 @@ static void test_text_undo(void)
     CHECK(mm_scene_text_remove_undo(a, &t.s) && t.live == 1 && mm_scene_text_at(0, &t.s) == b);
     u = t.active;
     t.owner.data.lastFrame = 12;
+    t.owner.data.currentFrame = 2;
+    t.us.frame = 5;
     CHECK(mm_scene_text_undo(&u->text, 0, &t.us));
     restored = mm_scene_text_at(0, &t.s);
     CHECK(restored && restored->id == 31 && restored->refs == 1 && restored->caption.first == 3 &&
-          restored->caption.end == 10 && t.owner.selected_text == restored && mm_scene_text_at(1, &t.s) == b);
+          restored->caption.end == 10 && restored->caption.current == 5 && t.owner.data.currentFrame == 5 &&
+          t.owner.selected_text == restored && mm_scene_text_at(1, &t.s) == b);
     CHECK(mm_scene_track_get_object(t.starts, 0, &event) && event == restored);
     CHECK(mm_scene_track_get_object(t.starts, 1, &event) && event == b);
     restored->id = 33;
@@ -1122,6 +1173,7 @@ static void test_text_undo(void)
     for (fail = 0; fail <= 7; ++fail)
     {
         init(&t);
+        b = fail == 1 ? add_seek_caption(&t) : NULL;
         a = new_obj(&t, 1);
         u = (Undo *)new_undo(&t, 1);
         a->caption.first = 3;
@@ -1130,6 +1182,7 @@ static void test_text_undo(void)
         release(&t, a);
         u->text.add = 1;
         t.active = u;
+        t.us.frame = 5;
         t.switch_fail = fail == 0;
         t.seek_fail = fail == 1 ? 1 : fail == 6 ? 2 : 0;
         t.rebuild_fail = fail == 2 ? -47 : fail == 7;
@@ -1138,9 +1191,16 @@ static void test_text_undo(void)
         t.seek_text_fail = fail == 5;
         CHECK(mm_scene_text_undo(&u->text, 1, &t.us) == (fail == 6));
         if (fail == 6)
-            CHECK(t.active && t.live == 1 && t.starts->rows.count == 1 && !t.clears);
+            CHECK(t.active && t.live == 1 && t.starts->rows.count == 1 && !t.clears &&
+                  t.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL && t.owner.data.currentFrame == 5 &&
+                  t.owner.selected_text == mm_scene_text_at(0, &t.s));
+        else if (fail == 1)
+            CHECK(!t.active && t.live == 1 && t.starts->rows.count == 1 && mm_scene_text_at(0, &t.s) == b &&
+                  t.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL && t.owner.data.currentFrame == 3);
         else
             CHECK(!t.active && !t.live && !t.starts->rows.count && !mm_scene_text_at(0, &t.s));
+        if (fail == 2 || fail == 3 || fail == 4 || fail == 5 || fail == 7)
+            CHECK(t.seek_calls == 2 && t.owner.data.currentFrame == 5);
         clean(&t);
     }
 
