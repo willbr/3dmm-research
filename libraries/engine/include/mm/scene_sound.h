@@ -43,9 +43,28 @@ extern "C"
     void *mm_scene_sound_buffer_allocate(MMI32 bytes, int clear, const MMSceneSoundMemory *);
     void mm_scene_sound_buffer_free(void *, MMI32 bytes, const MMSceneSoundMemory *);
     void mm_scene_sound_tag_close(MMSceneSoundTag *, const MMSceneSoundMemory *);
+    /* Acquire the embedded tag references for an independent packet copy. */
+    void mm_scene_sound_retain(const MMSceneSound *, const MMSceneSoundMemory *);
     /* Frees an owned packet and releases its embedded tags. Reports invalid
      * count/style via its return value, while freeing the allocation. */
     int mm_scene_sound_dispose(MMSceneSound *, const MMSceneSoundMemory *);
+
+    struct MMMovieSoundServices;
+    struct MMFrameSoundQueue;
+    struct MMSoundOwner;
+    typedef struct MMSceneSoundPlayback
+    {
+        void *context;
+        struct MMMovieSoundServices (*movie)(void *);
+        struct MMSoundOwner *(*fetch)(void *, const MMTag *);
+        struct MMFrameSoundQueue *queue;
+    } MMSceneSoundPlayback;
+    /* The queue is initialized and fetch transfers an owned sound. Both
+     * bindings are borrowed for the call. The packet owns its embedded tags. */
+    void mm_scene_sound_play_bound(MMSceneSound *, MMU32 start, const MMSceneSoundPlayback *);
+    /* Audition an already resolved edit input. Missing sounds are ignored. */
+    void mm_scene_sound_audition_tag(const MMTag *, int loop, int queued, MMI32 volume,
+                                    const MMSceneSoundPlayback *);
 
     typedef struct MMSceneSoundPacketServices
     {

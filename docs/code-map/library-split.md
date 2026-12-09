@@ -1872,13 +1872,15 @@ edit scratch, undo packets, and wire buffers created during save. Native
 Studio supplies the tracked allocator and resource-cache reference services.
 The standalone archive edit path uses the same memory API with the C heap.
 
-Playback resolves cache-source tags, skips resolution failures, stops on a failed
-fetch, ignores enqueue failure and releases every fetched reference. Queue and
-start offset use the original index even after skipped tags. Tool selection is
-captured on entry and the other header fields remain live. Playback services
-supply tag resolution, resource lookup, priority and queue operations.
-`Movie::FResolveSndTag` delegates resolution policy to
-`mm_movie_sound_resolve`; its native facade remains an integration dependency.
+Studio's scene playback binding uses `mm_movie_sound_resolve` for embedded
+tags and passes typed tags to the native resource lookup. C builds the
+`MMFrameSoundRequest` and releases its fetched sound after enqueue.
+Playback skips failed resolutions and stops on a failed fetch. Queue and
+start offset use the original index after skipped cues. Tool selection
+is captured on entry and the other header fields remain live. Edit
+audition uses the same queue builder, and restore-time playback owns
+its temporary tag references separately from the frame row.
+Actor playback still calls the native `Movie::FResolveSndTag` facade.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

@@ -1,6 +1,9 @@
 /* Scene sound packets converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_sound.h"
+#include "mm/frame_sound.h"
+#include "mm/movie_sound.h"
+#include "mm/sound_resource.h"
 #include "mm/scene_track.h"
 #include "mm/wide.h"
 #include <stdlib.h>
@@ -71,6 +74,21 @@ void mm_scene_sound_tag_close(MMSceneSoundTag *tag, const MMSceneSoundMemory *me
     if (!tag->tag.sid && tag->tag.cache)
         mm_tag_close(&tag->tag, memory->tags);
 }
+static void retain_bound_tag(const MMSceneSoundTag *tag, const MMSceneSoundMemory *memory)
+{
+    if (!tag->tag.sid && tag->tag.cache)
+        mm_tag_dup(&tag->tag, memory->tags);
+}
+void mm_scene_sound_retain(const MMSceneSound *p, const MMSceneSoundMemory *memory)
+{
+    MMSceneSoundTag tag;
+    MMI32 i;
+    for (i = 0; i < p->ctagc; ++i)
+    {
+        mm_scene_sound_get_tag(p, i, &tag);
+        retain_bound_tag(&tag, memory);
+    }
+}
 int mm_scene_sound_dispose(MMSceneSound *p, const MMSceneSoundMemory *memory)
 {
     MMSceneSoundTag tag;
@@ -98,10 +116,7 @@ static void *allocate_packet(MMI32 bytes, const MMSceneSoundPacketServices *s)
 static void retain_tag(const MMSceneSoundTag *tag, const MMSceneSoundPacketServices *s)
 {
     if (s->memory)
-    {
-        if (!tag->tag.sid && tag->tag.cache)
-            mm_tag_dup(&tag->tag, s->memory->tags);
-    }
+        retain_bound_tag(tag, s->memory);
     else
         s->retain(s->context, tag);
 }
@@ -319,7 +334,36 @@ void *mm_scene_sound_encode(const MMSceneSound *p, MMI32 *size,
     *size = width;
     return b;
 }
-void mm_scene_sound_play(MMSceneSound *p, MMU32 start, const MMSceneSoundPacketServices *s)
+static void enqueue_bound(MMFrameSoundQueue *queue, MMSoundOwner *sound, int loop, int queued,
+                          MMI32 volume, int loop_tool, MMU32 start)
+{
+    MMFrameSoundRequest request = {0};
+    request.sound = sound;
+    request.style = mm_sound_owner_state(sound)->resource.style;
+    request.loop = loop;
+    request.queued = queued;
+    request.volume = volume;
+    request.priority = mm_sound_priority(request.style, loop_tool);
+    request.offset = start;
+    mm_frame_sound_queue_enqueue(queue, &request, 0);
+}
+void mm_scene_sound_audition_tag(const MMTag *tag, int loop, int queued, MMI32 volume,
+                                 const MMSceneSoundPlayback *s)
+{
+    MMSoundOwner *sound = s->fetch(s->context, tag);
+    if (sound)
+    {
+        enqueue_bound(s->queue, sound, loop, queued, volume, loop, 0);
+        mm_sound_owner_release(sound);
+    }
+}
+static int resolve_bound(MMSceneSoundTag *tag, const MMSceneSoundPlayback *s)
+{
+    const MMMovieSoundServices movie = s->movie(s->context);
+    return mm_movie_sound_resolve(&tag->tag, tag->child, MM_SOUND_NO_SCENE, NULL, &movie);
+}
+static void play_packet(MMSceneSound *p, MMU32 start, const MMSceneSoundPacketServices *s,
+                        const MMSceneSoundPlayback *bound)
 {
     MMI32 i, priority;
     int tool = p->fLoop != 0;
@@ -330,16 +374,32 @@ void mm_scene_sound_play(MMSceneSound *p, MMU32 start, const MMSceneSoundPacketS
         mm_scene_sound_get_tag(p, i, &tag);
         if (!tag.tag.sid)
         {
-            int ready = s->resolve(s->context, &tag);
+            int ready = bound ? resolve_bound(&tag, bound) : s->resolve(s->context, &tag);
             mm_scene_sound_put_tag(p, i, &tag);
             if (!ready)
                 continue;
         }
-        sound = s->fetch(s->context, &tag);
+        sound = bound ? bound->fetch(bound->context, &tag.tag) : s->fetch(s->context, &tag);
         if (!sound)
             return;
-        priority = s->priority(s->context, sound, tool);
-        s->enqueue(s->context, sound, p->fLoop != 0, i != 0, p->vlm, priority, i == 0 ? start : 0);
-        s->release(s->context, sound);
+        if (bound)
+        {
+            enqueue_bound(bound->queue, sound, p->fLoop != 0, i != 0, p->vlm, tool, i == 0 ? start : 0);
+            mm_sound_owner_release(sound);
+        }
+        else
+        {
+            priority = s->priority(s->context, sound, tool);
+            s->enqueue(s->context, sound, p->fLoop != 0, i != 0, p->vlm, priority, i == 0 ? start : 0);
+            s->release(s->context, sound);
+        }
     }
+}
+void mm_scene_sound_play(MMSceneSound *p, MMU32 start, const MMSceneSoundPacketServices *s)
+{
+    play_packet(p, start, s, NULL);
+}
+void mm_scene_sound_play_bound(MMSceneSound *p, MMU32 start, const MMSceneSoundPlayback *s)
+{
+    play_packet(p, start, NULL, s);
 }

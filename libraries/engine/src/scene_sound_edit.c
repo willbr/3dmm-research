@@ -82,9 +82,18 @@ static int install(MMSceneSound *p, MMI32 old, MMI32 frame, const MMSceneSoundEd
 static void finish(MMSceneSound *p, MMI32 frame, MMU32 mask, const MMSceneSoundEditServices *s)
 {
     const MMI32 bytes = mm_scene_sound_size(p->ctagc);
+    const MMSceneSoundMemory *memory = s->values.packets.memory;
+    const int playback_owns_tags = memory && s->events.sound_playback.queue && !(mask & MM_SCENE_EFFECT_SOUNDS);
+    /* The inserted row owns the transferred references. The temporary
+     * packet needs its own references if playback can rebind its tags. */
+    if (playback_owns_tags)
+        mm_scene_sound_retain(p, memory);
     /* Cache/play failure has always been non-fatal after event insertion. */
     mm_scene_play_event(frame, MM_SCENE_PLAY_SOUND, p, mask, &s->events);
-    free_edit_buffer(p, bytes, s);
+    if (playback_owns_tags)
+        mm_scene_sound_value_release(p, &s->values);
+    else
+        free_edit_buffer(p, bytes, s);
     s->dirty(s->context);
     s->sound_frame(s->context, 1);
 }
@@ -181,11 +190,16 @@ int mm_scene_sound_add(int loop, int queue, MMI32 volume, MMI32 style, MMI32 cou
             if (!mm_movie_sound_resolve(&tags[i], entry.child, MM_SOUND_NO_SCENE, NULL, &movie))
                 continue;
         }
-        sound = s->fetch_input(c, &tags[i]);
-        if (!sound)
-            continue;
-        v->enqueue(v->context, sound, loop != 0, i != 0, volume, v->priority(v->context, sound, loop != 0), 0);
-        v->release(v->context, sound);
+        if (s->events.sound_playback.queue)
+            mm_scene_sound_audition_tag(&tags[i], loop != 0, i != 0, volume, &s->events.sound_playback);
+        else
+        {
+            sound = s->fetch_input(c, &tags[i]);
+            if (!sound)
+                continue;
+            v->enqueue(v->context, sound, loop != 0, i != 0, volume, v->priority(v->context, sound, loop != 0), 0);
+            v->release(v->context, sound);
+        }
     }
     finish(p, frame, s->events.owner->runtime.disabled | MM_SCENE_EFFECT_SOUNDS, s);
     return 1;
@@ -356,7 +370,10 @@ void mm_scene_sound_background_play(const MMSceneSoundEditServices *s)
                                                    &overflow);
     if (overflow)
         s->diagnostic(s->context, MM_SCENE_SOUND_OFFSET_OVERFLOW);
-    mm_scene_sound_play(p, start, &s->values.packets);
+    if (s->events.sound_playback.queue)
+        mm_scene_sound_play_bound(p, start, &s->events.sound_playback);
+    else
+        mm_scene_sound_play(p, start, &s->values.packets);
 }
 void mm_scene_sound_undo_init(MMSceneSoundUndo *p)
 {

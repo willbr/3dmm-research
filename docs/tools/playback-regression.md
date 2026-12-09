@@ -44640,3 +44640,24 @@ image sequence, Studio sound requests, and both audible Marcus PCM
 captures with silence trimmed. The retail comparisons repeated 11
 matches, 17 differences, and eight inconclusive results. Evidence is in
 `tmp/c89-scene-sound-ownership`.
+
+## C89 scene sound playback binding (9 December 2026)
+
+The bound playback fixture checks embedded cache rebinding, authored
+dequeue order, the 2,500 ms background MIDI offset, and a later cue's
+zero offset. It also checks skip-on-resolution-failure, stop-on-fetch-
+failure, edit audition and the independent cache references for the
+restore packet and installed frame row.
+
+Studio and Marcus rebuilt and Marcus relaunched. All 128 x64 checks,
+nine standalone x86 checks and three classic Windows x86 checks passed.
+The packet and sound-edit traces, classic sound resource trace, Studio
+authoring save, and Listener label images matched their prior bytes.
+Both imported cues played on two successive Listener auditions.
+
+Sound and caption suite `20261209T161052Z-93f98cdb` ran 12 fresh Studio
+and Marcus or cached retail cases. It reproduced each player's six
+sampled seek images, authored frame order, playback image sequence,
+Studio sound requests and both audible Marcus PCM captures with silence
+trimmed. The retail comparisons repeated 11 matches, 17 differences and
+eight inconclusive results. Evidence is in `tmp/c89-scene-sound-playback`.

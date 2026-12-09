@@ -86,6 +86,7 @@ static_assert(kctgActr == MM_SCENE_ACTOR_CHUNK, "Scene actor link type");
 //
 
 static void SceneOwnerDiagnostic(void *, int issue);
+static MMMovieSoundServices BindSceneMovieSound(void *);
 
 static const MMSceneSoundMemory *SceneSoundMemory()
 {
@@ -93,35 +94,17 @@ static const MMSceneSoundMemory *SceneSoundMemory()
     return &memory;
 }
 
-MMSceneSoundPacketServices ScenePacketServices(PMovie movie)
+MMSceneSoundPacketServices ScenePacketServices()
 {
     MMSceneSoundPacketServices s = {};
-    s.context = movie;
     s.memory = SceneSoundMemory();
-    s.resolve = [](void *p, MMSceneSoundTag *record) -> int {
-        return static_cast<PMovie>(p)->FResolveSndTag(record->tag, record->child);
-    };
-    s.fetch = [](void *, const MMSceneSoundTag *record) -> void * { return EngineSound::Fetch(record->tag); };
-    s.priority = [](void *, void *sound, int loopTool) -> MMI32 {
-        return EngineSound::Priority(static_cast<PMovieSoundMSND>(sound), loopTool ? toolLooper : toolSounder);
-    };
-    s.enqueue = [](void *p, void *sound, int loop, int queue, MMI32 volume, MMI32 priority,
-                   MMU32 start) {
-        const auto style = static_cast<MMI32>(EngineSound::Style(static_cast<PMovieSoundMSND>(sound)));
-        const MMFrameSoundRequest request = {sound, style,
-            0, volume, priority, start, loop != 0, queue != 0, 0};
-        mm_frame_sound_queue_enqueue(static_cast<PMovie>(p)->SoundQueue(), &request, 0);
-    };
-    s.release = [](void *, void *sound) {
-        mm_sound_owner_release(static_cast<PMovieSoundMSND>(sound));
-    };
     return s;
 }
 
-static MMSceneSoundValueServices SceneSoundValues(PMovie movie = nullptr)
+static MMSceneSoundValueServices SceneSoundValues()
 {
     MMSceneSoundValueServices v = {};
-    v.packets = ScenePacketServices(movie);
+    v.packets = ScenePacketServices();
     v.diagnostic = SceneOwnerDiagnostic;
     return v;
 }
@@ -660,10 +643,11 @@ MMSceneEventServices Scene::_EventServices()
     s.context = this;
     s.owner = &_owner;
     s.owners = _OwnerServices();
-    s.play_sound = [](void *p, void *payload) {
-        auto services = ScenePacketServices(static_cast<PScene>(p)->Pmvie());
-        mm_scene_sound_play(static_cast<MMSceneSound *>(payload), 0, &services);
-    };
+    s.sound_playback.context = this;
+    s.sound_playback.movie = BindSceneMovieSound;
+    s.sound_playback.fetch = [](void *, const MMTag *tag) { return EngineSound::Fetch(*tag); };
+    if (const auto movie = Pmvie())
+        s.sound_playback.queue = movie->SoundQueue();
     s.fetch_background = [](void *, MMTag *value) -> PBackground {
         return vptagm->FetchBackground(*value);
     };
@@ -737,14 +721,13 @@ MMSceneSoundEditServices Scene::_SoundEditServices()
     MMSceneSoundEditServices s = {};
     s.context = this;
     s.events = _EventServices();
-    s.values = SceneSoundValues(Pmvie());
+    s.values = SceneSoundValues();
     s.movie_sound = BindSceneMovieSound;
     s.unused_child = [](void *) -> MMU32 {
         ChildChunkID value = 0;
         TrashVar(&value);
         return value;
     };
-    s.fetch_input = [](void *, const MMTag *value) -> void * { return EngineSound::Fetch(*value); };
     s.actor_count = [](void *p) -> MMI32 { return static_cast<PScene>(p)->Cactr(); };
     s.actor_sound = [](void *p, MMI32 index) -> int {
         auto actor = static_cast<PScene>(p)->PactrAt(index);
@@ -790,7 +773,7 @@ MMSceneSoundUndoServices SceneUndoSound::_Services()
 {
     MMSceneSoundUndoServices s = {};
     s.context = this;
-    s.values = SceneSoundValues(Pmvie());
+    s.values = SceneSoundValues();
     s.switch_scene = [](void *p) -> int {
         auto u = static_cast<PSceneUndoSound>(p);
         return u->Pmvie()->FSwitchScen(u->Iscen());
@@ -1837,7 +1820,7 @@ void *Scene::_WithLoad(void *movie, MMSceneLoadOperation operation, void *contex
     const auto archive = KauaiMovieArchiveText();
     MMSceneLoadServices s = {};
     s.owners = _OwnerServices();
-    s.packets = ScenePacketServices(pmvie);
+    s.packets = ScenePacketServices();
     s.tags = &TagManager::CoreServices();
     s.titles = archive.titles;
     s.actor_load = &actor;

@@ -29,6 +29,7 @@ extern "C"
         void *context;
         MMSceneOwner *owner;
         MMSceneOwnerServices owners;
+        MMSceneSoundPlayback sound_playback;
         void *(*duplicate_sound)(void *, void *payload);
         void (*play_sound)(void *, void *payload);
         MMBackgroundOwner *(*fetch_background)(void *, MMTag *);

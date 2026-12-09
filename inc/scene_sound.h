@@ -3,7 +3,6 @@
 #ifndef SCENE_SOUND_H
 #define SCENE_SOUND_H
 #include "mm/scene_sound.h"
-class Movie;
-MMSceneSoundPacketServices ScenePacketServices(Movie *movie = nullptr);
+MMSceneSoundPacketServices ScenePacketServices();
 void ReleasePpsse(MMSceneSound **sound);
 #endif

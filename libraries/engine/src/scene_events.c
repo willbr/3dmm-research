@@ -99,7 +99,12 @@ int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
             s->owner->runtime.background_frame = frame;
         }
         if (!(disabled & MM_SCENE_EFFECT_SOUNDS))
-            s->play_sound(c, payload);
+        {
+            if (s->sound_playback.queue)
+                mm_scene_sound_play_bound((MMSceneSound *)payload, 0, &s->sound_playback);
+            else if (s->play_sound)
+                s->play_sound(c, payload);
+        }
         break;
     case MM_SCENE_SET_BACKGROUND:
         memcpy(&tag, payload, sizeof(tag));

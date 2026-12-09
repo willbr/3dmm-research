@@ -1,4 +1,8 @@
 #include "scene_sound_fixture.h"
+#include "chunk_seed_fixture.h"
+#include "mm/frame_sound.h"
+#include "mm/scene_sound_edit.h"
+#include "mm/sound_resource.h"
 static void factories(void)
 {
     Fixture f;
@@ -332,6 +336,169 @@ static void four_byte_aligned_record(void)
     drop(&f, p);
     clean(&f);
 }
+typedef struct BoundCache
+{
+    ChunkIndexFixture index;
+    int references;
+} BoundCache;
+typedef struct BoundSoundFixture
+{
+    BoundCache current;
+    MMTagServices tags;
+    MMSoundOwner *music, *speech;
+    MMU32 fetched[4];
+    int count, miss;
+} BoundSoundFixture;
+static void bound_retain_cache(void *p) { ++((BoundCache *)p)->references; }
+static void bound_release_cache(void *p) { CHECK(--((BoundCache *)p)->references >= 0); }
+static void bound_read_movie(void *p, MMMovieSoundState *state)
+{
+    BoundSoundFixture *f = p;
+    state->cache = &f->current;
+    state->movie = 10;
+    state->scene = 0;
+}
+static MMChunkEdit bound_edit(void *p)
+{
+    return fixture_chunk_edit(&((BoundCache *)p)->index);
+}
+static MMMovieSoundServices bound_movie(void *p)
+{
+    BoundSoundFixture *f = p;
+    MMMovieSoundServices s = {0};
+    s.context = p;
+    s.read = bound_read_movie;
+    s.edit = bound_edit;
+    s.tags = &f->tags;
+    return s;
+}
+static MMSoundOwner *bound_fetch(void *p, const MMTag *tag)
+{
+    BoundSoundFixture *f = p;
+    MMSoundOwner *sound;
+    CHECK(f->count < 4);
+    f->fetched[f->count++] = tag->number;
+    if (!tag->sid)
+    {
+        CHECK(tag->cache == &f->current && tag->number == 201);
+        if (f->miss)
+            return NULL;
+        sound = f->music;
+    }
+    else
+    {
+        CHECK(tag->sid == 3 && tag->number == 300);
+        sound = f->speech;
+    }
+    mm_sound_owner_retain(sound);
+    return sound;
+}
+static void bound_retain_sound(void *p) { mm_sound_owner_retain(p); }
+static void bound_release_sound(void *p) { mm_sound_owner_release(p); }
+static void bound_dirty(void *p) { (void)p; }
+static void bound_indicator(void *p, int value) { (void)p; CHECK(value == 1); }
+
+static void bound_playback(void)
+{
+    BoundSoundFixture f = {0};
+    BoundCache old = {0};
+    MMSoundResourceHost host = {0};
+    MMSceneSoundMemory memory = {0};
+    MMSceneSoundPacketServices packets = {0};
+    MMSceneSoundEditServices edit = {0};
+    MMSceneOwner owner = {0};
+    MMFrameSoundQueue queue = {0};
+    MMSceneSoundTag records[3] = {{0}};
+    MMSceneSoundTag rebound;
+    MMFrameSoundRequest played;
+    const MMFrameSoundRequest *request;
+    MMSceneSound *sound;
+
+    f.tags.retain = bound_retain_cache;
+    f.tags.release = bound_release_cache;
+    memory.tags = &f.tags;
+    packets.memory = &memory;
+    fixture_chunk_seed_link(&f.current.index, MM_SOUND_MOVIE, 10, MM_SOUND_SCENE, 20, 0);
+    fixture_chunk_seed_link(&f.current.index, MM_SOUND_SCENE, 20, MM_SOUND_CHUNK, 201, 1);
+    host.name_unit = 1;
+    f.music = mm_sound_owner_create(&host);
+    f.speech = mm_sound_owner_create(&host);
+    CHECK(f.music && f.speech);
+    mm_sound_owner_state(f.music)->resource.style = MM_SOUND_STYLE_MUSIC;
+    mm_sound_owner_state(f.speech)->resource.style = MM_SOUND_STYLE_SPEECH;
+    mm_frame_sound_queue_prepare(&queue);
+    CHECK(mm_frame_sound_queue_init(&queue, NULL, bound_retain_sound, bound_release_sound, 0));
+    queue.duration = MM_FRAME_SOUND_LONG;
+
+    records[0].child = 1;
+    records[0].tag.cache = &old;
+    records[0].tag.type = MM_SOUND_CHUNK;
+    records[0].tag.number = 100;
+    records[1] = records[0];
+    records[1].child = 2;
+    records[1].tag.number = 101;
+    records[2].tag.sid = 3;
+    records[2].tag.type = MM_SOUND_CHUNK;
+    records[2].tag.number = 300;
+    sound = mm_scene_sound_make(80, MM_SOUND_STYLE_MUSIC, 1, 3, records, &packets);
+    CHECK(sound && old.references == 2);
+    owner.owned[MM_SCENE_BACKGROUND_SOUND] = sound;
+    owner.data.currentFrame = 19;
+    owner.runtime.background_frame = 4;
+    edit.events.owner = &owner;
+    edit.events.sound_playback.context = &f;
+    edit.events.sound_playback.movie = bound_movie;
+    edit.events.sound_playback.fetch = bound_fetch;
+    edit.events.sound_playback.queue = &queue;
+    mm_scene_sound_background_play(&edit);
+    CHECK(f.count == 2 && f.fetched[0] == 201 && f.fetched[1] == 300 && queue.count == 2);
+    CHECK(old.references == 1 && f.current.references == 1);
+    mm_scene_sound_get_tag(sound, 0, &rebound);
+    CHECK(rebound.tag.cache == &f.current && rebound.tag.number == 201);
+    CHECK(mm_sound_owner_references(f.music) == 2 && mm_sound_owner_references(f.speech) == 2);
+    CHECK(mm_frame_sound_queue_dequeue(&queue, &played));
+    CHECK(played.sound == f.music && played.offset == 2500 && !played.queued &&
+          !played.actor && !played.object && played.loop && played.volume == 80 && played.priority == 1);
+    mm_sound_owner_release(played.sound);
+    CHECK(mm_frame_sound_queue_dequeue(&queue, &played));
+    CHECK(played.sound == f.speech && played.queued && !played.offset && played.priority == 3);
+    mm_sound_owner_release(played.sound);
+
+    f.count = 0;
+    f.miss = 1;
+    mm_scene_sound_background_play(&edit);
+    CHECK(f.count == 1 && !queue.count);
+    mm_scene_sound_audition_tag(&records[2].tag, 0, 1, 29, &edit.events.sound_playback);
+    CHECK(f.count == 2 && queue.count == 1);
+    request = mm_frame_sound_queue_at(&queue, 0);
+    CHECK(request->sound == f.speech && request->queued && !request->loop && !request->offset &&
+          request->priority == 1 && request->volume == 29);
+    mm_frame_sound_queue_clear(&queue);
+    CHECK(mm_scene_sound_dispose(sound, &memory) && !old.references && !f.current.references);
+
+    CHECK(mm_scene_owner_init(&owner, NULL, 1, NULL));
+    owner.runtime.disabled = 0;
+    edit.events.owners.sound.memory = &memory;
+    edit.values.packets = packets;
+    edit.dirty = bound_dirty;
+    edit.sound_frame = bound_indicator;
+    f.count = f.miss = 0;
+    CHECK(mm_scene_sound_restore(1, 0, 80, MM_SOUND_STYLE_MUSIC, 1, records, &edit));
+    CHECK(f.count == 1 && f.fetched[0] == 201 && queue.count == 1);
+    CHECK(old.references == 2 && !f.current.references);
+    sound = mm_scene_track_payload(&owner.tracks[MM_SCENE_FRAMES], 0, NULL);
+    mm_scene_sound_get_tag(sound, 0, &rebound);
+    CHECK(rebound.tag.number == 100 && rebound.tag.cache == &old);
+    mm_scene_owner_drop(&owner, MM_SCENE_BACKGROUND_SOUND, &edit.events.owners);
+    CHECK(mm_scene_owner_erase_frame(&owner, 0, &edit.events.owners));
+    CHECK(!old.references && !f.current.references);
+    mm_scene_owner_dispose(&owner, &edit.events.owners);
+    mm_frame_sound_queue_dispose(&queue);
+    CHECK(mm_sound_owner_references(f.music) == 1 && mm_sound_owner_references(f.speech) == 1);
+    mm_sound_owner_release(f.music);
+    mm_sound_owner_release(f.speech);
+}
+
 int main(void)
 {
     factories();
@@ -339,6 +506,7 @@ int main(void)
     groups();
     codecs();
     playback();
+    bound_playback();
     four_byte_aligned_record();
     puts("C89 Scene sound packets: ownership, relocation/faults, wire codecs and indexed playback passed.");
     return 0;

@@ -5239,9 +5239,15 @@ cache reference table to C89. C allocates, copies and disposes packets for
 loading, playback, editing, undo, and saving. The wire format and the
 transfer of embedded references into live rows stay the same.
 
-Next, move Studio's scene sound resolve and queue binding into the shared
-C89 playback path. Preserve embedded cue rebinding, authored order, and
-background MIDI offsets.
+Studio's scene event playback, edit audition, and background MIDI now
+use a C89 queue binding. C resolves embedded scene cue slots, constructs
+queue requests, and releases fetched sounds after the queue retains its
+own references. Restore-time playback retains its temporary tag
+references separately from the installed frame row.
+
+Next, make scene sound dispatch use a C89 track row binding across
+allocating playback operations so a relocated frame payload is
+reacquired before use.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
