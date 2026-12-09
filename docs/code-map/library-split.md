@@ -1570,11 +1570,13 @@ converter. Failed reads may leave partial loading state and must be discarded.
 Failed writes restore native offsets and release locks. Mutation failures preserve
 logical rows while allowing successful partial capacity growth.
 
-`mm_movie_session_next_rollcall` selects slot-zero GST links in the retained
-movie graph. Studio loads the first link through its configured live cache
-decoder and opens the actor tags. Marcus's archive reader walks every matching
-link in child order and uses its existing table budget and error policy. Both
-decode the borrowed 28-byte actor rows with `mm_movie_decode_actor_row`.
+`mm_movie_session_visit_rollcall` resolves a slot-zero GST link in the
+retained movie graph and borrows its decoded payload through the receiver.
+Studio loads the first table through its configured live cache decoder and
+opens the actor tags. Marcus's archive reader visits every matching table in
+child order with its existing budgets and error policy. It builds its cached
+string table from the borrowed stream. The cursor advances after a successful
+receipt. Both decode 28-byte actor rows with `mm_movie_decode_actor_row`.
 
 The C movie state embeds the table and owns its lifetime. Studio's roll-call
 edits, autosave, and movie-merge rollback use that table directly. Native

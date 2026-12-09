@@ -5030,9 +5030,15 @@ the retained C89 session and share actor-row decoding. Studio opens the
 first table through its configured cache decoder and owns the live actor
 tags. Marcus visits all matching tables to collect actor names and ID limits.
 
-Continue the cutover at roll-call payload access. Give the session access
-to Studio's configured decoding policy while preserving legacy error
-reporting and the lifetime of live resource references.
+The retained session now resolves each roll-call target and runs its
+payload reader before advancing the cursor. Studio supplies its configured
+cache decoder and opens the actor tags from that stream. Marcus uses the
+same operation with its archive budgets and publishes actor names and ID
+limits after validation.
+
+Continue moving Studio's packed archive reads onto the C89 codec registry.
+Preserve the configured codec selection, handle ownership, and diagnostics
+as the legacy `CodecManager` callbacks are retired.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

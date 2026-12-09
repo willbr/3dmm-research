@@ -43704,3 +43704,30 @@ frames, ordered playback images after collapsing consecutive duplicates, SDL
 sound requests, and both audible Marcus PCM captures after trimming silence
 matched. The 36 retail verdicts also matched, including 17 differences and
 eight inconclusive results. Evidence is in `tmp/c89-session-rollcall`.
+
+## Roll-call payload reads through the C89 session (9 December 2026)
+
+The retained session resolves each roll-call target and advances only after
+the payload receiver succeeds. Studio uses its configured cache decoder and
+opens the actor tags from the decoded stream. Marcus parses its cached strings
+from the same stream that supplied its byte-order marker, with the existing
+archive budgets and error details.
+
+The standalone owner test checked that a rejected packed decode leaves the
+previous movie and actor references intact and that the configured decoder
+can reopen the same file. The archive probe matched the previous actor names
+and edit IDs for KCDC and KCD2 tables with 30 actors each. It also reproduced
+the missing-table, invalid-row, and cancellation cases. A packed-size
+rejection reported the chunk position and preserved the caller's IDs. All 57
+focused SDL x64 checks and four standalone x86 checks passed. The native
+Preview session fixture also passed.
+
+Playback suite `20261209T105446Z-d72a4222` completed 12 runs on the caption
+draft save and actor and scene sound edit movies, with four retained retail
+captures and eight new SDL Studio and Marcus runs. Compared with
+`20261209T104545Z-33fc685a`, both players reproduced all six seek images,
+authored playback frames, and ordered playback images after collapsing
+consecutive duplicates. SDL sound requests and the two audible Marcus PCM
+captures after trimming silence matched. All 36 retail verdicts matched,
+including 17 existing differences and eight inconclusive results. Evidence
+is in `tmp/c89-session-rollcall-payload`.

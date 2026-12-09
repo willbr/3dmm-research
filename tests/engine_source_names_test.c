@@ -209,10 +209,27 @@ static int source_payload(void *p, const MMChunkEntry *entry, MMMovieReceiveByte
 {
     SourceMovie *movie = p;
     MMMemoryStream memory;
-    CHECK(entry->type == 0x47535420UL && entry->number == 4);
+    const unsigned char rollcall = (unsigned char)entry->number;
+    CHECK(entry->type == MM_ROLLCALL_CHUNK);
+    if (entry->number != 4)
+    {
+        CHECK(mm_memory_stream_init(&memory, &rollcall, sizeof(rollcall)));
+        return receive(out, &memory.stream);
+    }
     ++movie->reads;
     CHECK(mm_memory_stream_init(&memory, movie->output.bytes, movie->length - movie->truncated));
     return receive(out, &memory.stream);
+}
+
+static int capture_rollcall(void *p, const MMReadStream *stream)
+{
+    unsigned char number;
+    MMI32 *output = p;
+    CHECK(stream->length == 1 && mm_read_exact(stream, 0, &number, sizeof(number)));
+    if (*output < 0)
+        return MM_MOVIE_IO;
+    *output = number;
+    return MM_MOVIE_OK;
 }
 
 static size_t widen_name(void *p, const void *input, size_t bytes, int encoding, void *text, size_t capacity)
@@ -249,8 +266,8 @@ static void movie_names(void)
     MMStorageWriter writer = {NULL, 0, write_at};
     char resolved[MM_MOVIE_SOURCE_NAME_BYTES];
     const void *text;
-    MMU32 count, cursor, rollcall;
-    MMI32 sid;
+    MMU32 count, cursor;
+    MMI32 sid, rollcall;
     memset(&movie, 0, sizeof(movie));
     graph.context = &movie;
     edit = fixture_chunk_edit(&movie.index);
@@ -279,10 +296,16 @@ static void movie_names(void)
     link.number = 3;
     CHECK(mm_chunk_adopt(&edit, MM_MOVIE_CHUNK, 7, &link, 1) == MM_CHUNK_OK);
     cursor = 0;
-    CHECK(mm_movie_session_next_rollcall(session, &cursor, &rollcall) == MM_MOVIE_OK && rollcall == 0);
-    CHECK(mm_movie_session_next_rollcall(session, &cursor, &rollcall) == MM_MOVIE_OK && rollcall == 3 && cursor == 2);
-    CHECK(mm_movie_session_next_rollcall(session, &cursor, &rollcall) == MM_MOVIE_ASSET_NOT_FOUND &&
+    rollcall = -1;
+    CHECK(mm_movie_session_visit_rollcall(session, &cursor, &rollcall, NULL, capture_rollcall) == MM_MOVIE_IO &&
+          !cursor && rollcall == -1);
+    rollcall = 99;
+    CHECK(mm_movie_session_visit_rollcall(session, &cursor, &rollcall, NULL, capture_rollcall) == MM_MOVIE_OK &&
+          rollcall == 0 && cursor == 1);
+    CHECK(mm_movie_session_visit_rollcall(session, &cursor, &rollcall, NULL, capture_rollcall) == MM_MOVIE_OK &&
           rollcall == 3 && cursor == 2);
+    CHECK(mm_movie_session_visit_rollcall(session, &cursor, &rollcall, NULL, capture_rollcall) ==
+              MM_MOVIE_ASSET_NOT_FOUND && rollcall == 3 && cursor == 2);
     CHECK(mm_source_names_add(&names, 2, "First", 5));
     movie.truncated = 1;
     CHECK(!mm_source_names_merge_movie(&names, session, NULL, &movie, invalid_movie_sid) && names.count == 1);

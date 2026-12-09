@@ -81,22 +81,34 @@ static int graph_entry(void *context, MMU32 position, MMChunkEntry *entry)
 {
     Host *h = (Host *)context;
     MMU32 rollcall;
+    const int has_rollcall = graph_rollcall_link(h, &rollcall);
     memset(entry, 0, sizeof(*entry));
+    if (has_rollcall)
+    {
+        if (!position)
+        {
+            entry->type = MM_ROLLCALL_CHUNK;
+            entry->number = rollcall;
+            return 1;
+        }
+        --position;
+    }
     if (position > (MMU32)h->scenes)
         return 0;
     entry->type = position ? 0x5343454eUL : 0x4d564945UL;
     entry->number = position ? position : h->root_number;
     if (!position)
-        entry->child_count = (MMU32)h->scenes + graph_rollcall_link(h, &rollcall);
+        entry->child_count = (MMU32)h->scenes + has_rollcall;
     return 1;
 }
 static int graph_child(void *context, MMU32 parent, MMU32 position, MMChunkChild *child)
 {
     Host *h = (Host *)context;
     MMU32 rollcall;
-    if (parent)
+    const int has_rollcall = graph_rollcall_link(h, &rollcall);
+    if (parent != (MMU32)has_rollcall)
         return 0;
-    if (graph_rollcall_link(h, &rollcall))
+    if (has_rollcall)
     {
         if (!position)
         {
@@ -117,9 +129,10 @@ static int graph_child(void *context, MMU32 parent, MMU32 position, MMChunkChild
 static void graph_access(void *context, MMChunkAccess *access)
 {
     Host *h = (Host *)context;
+    MMU32 rollcall;
     event(h, 's');
     access->context = h;
-    access->count = (MMU32)h->scenes + 1;
+    access->count = (MMU32)h->scenes + 1 + graph_rollcall_link(h, &rollcall);
     access->entry = graph_entry;
     access->child = graph_child;
 }
@@ -127,8 +140,10 @@ static int graph_read(void *context, void *request, MMU32 position, const MMChun
 {
     Host *h = context;
     unsigned char header[] = {1, 0, 3, 3, 2, 0, 2, 0};
+    MMU32 rollcall;
     (void)request;
-    CHECK(!position && entry->type == 0x4d564945UL && size == sizeof(header));
+    CHECK(position == (MMU32)graph_rollcall_link(h, &rollcall) && entry->type == MM_MOVIE_CHUNK &&
+          size == sizeof(header));
     event(h, 'v');
     if (h->fail == FAIL_VERIFY)
         header[6] = MM_MOVIE_CURRENT_VERSION + 1;
@@ -251,7 +266,7 @@ static int owner_locate(void *p, MMU32 type, MMU32 number, MMBlockFile *extent, 
     extent->file = &h->archive;
     extent->offset = entry.offset;
     extent->length = entry.bytes;
-    *packed = 0;
+    *packed = h->packed;
     return 1;
 }
 static MMArchiveWriter owner_archive(void *p)
@@ -306,6 +321,7 @@ static void persist(void *p)
 static void *resize_rollcall(void *, void *, MMU32, MMU32, int);
 static void free_rollcall(void *, void *, MMU32);
 static int decode_rollcall(void *, void **);
+static int reject_rollcall_decode(void *, void **);
 static MMMovieOwnerServices owners(Host *h)
 {
     MMMovieOwnerServices s = {
@@ -439,8 +455,15 @@ static void ownership(void)
     reset(&h);
     h.fail = 0;
     h.scenes = 2;
+    h.packed = 1;
+    s.rollcall.decode = reject_rollcall_decode;
+    CHECK(!mm_movie_load(&m, &h, 0xffffffffUL, &s) && m.resources == old_r && m.actorIdLimit == 42 &&
+          !strcmp(h.log, "orsvsiR") && !h.archive.file_refs);
+    reset(&h);
+    s.rollcall.decode = decode_rollcall;
     CHECK(mm_movie_load(&m, &h, 0xffffffffUL, &s) && m.movieNumber == 7 && m.actorIdLimit == 1 && m.sceneCount == 2);
     CHECK(!strcmp(h.log, "orsvsihnsssRCR") && h.resources == 1 && h.buffers == 2);
+    h.packed = 0;
     saved = owner_rollcall(&h);
     reset(&h);
     CHECK(mm_movie_save(&m, &s) && !strcmp(h.log, "jdNSP") && h.persistent == 1);

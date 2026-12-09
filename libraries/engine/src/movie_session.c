@@ -725,14 +725,15 @@ int mm_movie_session_source_table(const MMMovieSession *movie, MMChunkEntry *ent
     return mm_movie_view_source_table(&access, movie->root.number, entry, position);
 }
 
-int mm_movie_session_next_rollcall(const MMMovieSession *movie, MMU32 *cursor, MMU32 *number)
+int mm_movie_session_visit_rollcall(const MMMovieSession *movie, MMU32 *cursor, void *context,
+                                    MMMovieRollCallRead read, MMMovieReceiveBytes receive)
 {
     MMChunkAccess access;
-    MMChunkEntry root;
+    MMChunkEntry root, entry;
     MMChunkChild child;
-    MMU32 parent, i;
+    MMU32 parent, i, position;
     int status;
-    if (!movie || !cursor || !number)
+    if (!movie || !cursor || !receive || (!read && !movie->graph.payload))
         return MM_MOVIE_BAD_FILE;
     movie->graph.access(movie->graph.context, &access);
     status = root_entry(&access, movie->root.number, &root, &parent);
@@ -744,12 +745,16 @@ int mm_movie_session_next_rollcall(const MMMovieSession *movie, MMU32 *cursor, M
             return MM_MOVIE_BAD_FILE;
         if (child.slot != MM_ROLLCALL_SLOT)
             break;
-        if (child.type == MM_ROLLCALL_CHUNK)
-        {
+        if (child.type != MM_ROLLCALL_CHUNK)
+            continue;
+        if (mm_chunk_find(&access, child.type, child.number, &position) != MM_CHUNK_OK ||
+            mm_chunk_at(&access, position, &entry) != MM_CHUNK_OK)
+            return MM_MOVIE_ROLLCALL_NOT_FOUND;
+        status = read ? read(context, position, &entry, receive)
+                      : movie->graph.payload(movie->graph.context, &entry, receive, context);
+        if (status == MM_MOVIE_OK)
             *cursor = i + 1;
-            *number = child.number;
-            return MM_MOVIE_OK;
-        }
+        return status;
     }
     return MM_MOVIE_ASSET_NOT_FOUND;
 }

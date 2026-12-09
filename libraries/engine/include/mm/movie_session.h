@@ -32,7 +32,8 @@ enum
     MM_MOVIE_FRAME_OUT_OF_RANGE,
     MM_MOVIE_ASSET_NOT_FOUND,
     MM_MOVIE_ACTOR_NOT_FOUND,
-    MM_MOVIE_ROOT_NOT_FOUND
+    MM_MOVIE_ROOT_NOT_FOUND,
+    MM_MOVIE_ROLLCALL_NOT_FOUND
 };
 
 /* A borrowed view of the current chunk graph, including edits. The reader
@@ -297,11 +298,15 @@ int mm_movie_session_scene_number(const MMMovieSession *, MMU32 slot, MMU32 *num
 int mm_movie_session_next_scene(const MMMovieSession *, void *request, MMU32 *cursor,
                                 MMMovieSessionScene *, MMU32 *slot);
 int mm_movie_session_source_table(const MMMovieSession *, MMChunkEntry *, MMU32 *position);
-/* Traverse the retained root's slot-zero GST links in child order. Start the
- * cursor at zero. A successful call publishes the linked number and advances
- * the cursor. The target and payload are resolved by the caller so it can use
- * its own decoder and report a dangling link separately from the end. */
-int mm_movie_session_next_rollcall(const MMMovieSession *, MMU32 *cursor, MMU32 *number);
+typedef int (*MMMovieRollCallRead)(void *, MMU32 position, const MMChunkEntry *, MMMovieReceiveBytes);
+/* Visit one slot-zero GST payload in the retained root's child order. Start
+ * the cursor at zero. A custom reader supplies a decoded stream to receive
+ * with the same context. NULL uses the session's graph provider. Both calls
+ * are synchronous and return movie statuses. The cursor advances only on
+ * success. MM_MOVIE_ASSET_NOT_FOUND ends the traversal, and
+ * MM_MOVIE_ROLLCALL_NOT_FOUND means the link's target is missing. */
+int mm_movie_session_visit_rollcall(const MMMovieSession *, MMU32 *cursor, void *context,
+                                    MMMovieRollCallRead, MMMovieReceiveBytes receive);
 
 enum { MM_MOVIE_SOURCE_NAME_BYTES = 766, MM_MOVIE_RETAIL_SOURCE_ID = 2 };
 #define MM_MOVIE_RETAIL_SOURCE_NAME "3dmovie"
