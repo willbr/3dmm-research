@@ -4792,9 +4792,15 @@ block, tries packing, and publishes the payload and flags after the write.
 Subfile export measures and writes each unreferenced tree through that same
 writer. Native resource serializers borrow a block for one call.
 
-Next, move ownership of Chomp's current payload buffer into C. Have the
-assembler append registered file extents to the shared piece table and use it
-for `PACKEDFILE` inspection and collection staging.
+The C assembler now owns Chomp's payload piece table for the compile session.
+It appends registered extents for `FILE` and `PACKEDFILE`, releases the open
+reference after insertion, and uses the same buffer for prefix inspection,
+collection rows, and ordinary archive writes. Native filename resolution
+supplies the opened extent.
+
+Next, bind Chomp's filename compile entry point directly to the registered
+source-text extent and C lexer. Keep the editor's file byte stream entry point
+as a host adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

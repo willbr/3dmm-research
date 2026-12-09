@@ -162,13 +162,47 @@ MMI32 mm_chunky_parse_header(const MMChunkySource *source, MMChunkyHeaderField *
     return (MMI32)capacity;
 }
 
-static void append(const MMChunkySource *source, const void *bytes, MMU32 size)
+void mm_chunky_import_file(const MMChunkySource *source, MMPieceTable *payload)
 {
-    if (!source->append(source->context, bytes, size))
+    MMBlockFile extent = {0};
+    MMFilePiece piece;
+    MMChunkySourceToken token;
+    int result = source->open_file(source->context, &extent);
+    if (result == MM_CHUNKY_FILE_BAD_PATH)
+    {
+        report(source, ertBodyFile);
+        while (source->next(source->context, &token, MM_CHUNKY_READ_CLEAN) && token.kind != ttEndChunk)
+            ;
+        return;
+    }
+    if (result != MM_CHUNKY_FILE_OPENED || !extent.file)
+    {
+        report(source, ertOpenFile);
+        return;
+    }
+    piece.file = extent.file;
+    piece.offset = extent.offset;
+    piece.length = extent.length;
+    result = mm_piece_table_replace_file(payload, payload->length, 0, &piece, 0);
+    payload->files.release(payload->files.context, extent.file);
+    if (result != MM_DATA_OK)
         report(source, ertOom);
 }
 
-static void append_number(const MMChunkySource *source, MMI32 value, unsigned width)
+void mm_chunky_clear_payload(const MMChunkySource *source, MMPieceTable *payload)
+{
+    if (mm_piece_table_replace(payload, 0, payload->length, NULL, 0) != MM_DATA_OK)
+        report(source, ertOom);
+}
+
+static void append(const MMChunkySource *source, MMPieceTable *payload, const void *bytes, MMU32 size)
+{
+    if (!source->has_error(source->context) &&
+        mm_piece_table_replace(payload, payload->length, 0, bytes, size) != MM_DATA_OK)
+        report(source, ertOom);
+}
+
+static void append_number(const MMChunkySource *source, MMPieceTable *payload, MMI32 value, unsigned width)
 {
     unsigned char bytes[4];
     int status = mm_chunky_write_number(width, source->format->byte_order != source->native_order, value, bytes);
@@ -177,10 +211,10 @@ static void append_number(const MMChunkySource *source, MMI32 value, unsigned wi
     else if (status == MM_CHUNKY_NUMBER_SHORT_RANGE)
         report(source, ertRangeShort);
     else
-        append(source, bytes, width);
+        append(source, payload, bytes, width);
 }
 
-static void append_string(const MMChunkySource *source, const MMChunkySourceToken *token)
+static void append_string(const MMChunkySource *source, MMPieceTable *payload, const MMChunkySourceToken *token)
 {
     union
     {
@@ -209,14 +243,14 @@ static void append_string(const MMChunkySource *source, const MMChunkySourceToke
     switch (source->format->string_mode)
     {
     case smSt:
-        append(source, bytes, (token->length + 1) * unit);
+        append(source, payload, bytes, (token->length + 1) * unit);
         break;
     case smStz:
-        append(source, bytes, (token->length + 2) * unit);
+        append(source, payload, bytes, (token->length + 2) * unit);
         break;
     case smSz:
         bytes += unit;
-        append(source, bytes, (MMU32)(mm_string_zero_length(bytes, unit) + 1) * unit);
+        append(source, payload, bytes, (MMU32)(mm_string_zero_length(bytes, unit) + 1) * unit);
         break;
     default: /* Serialized String uses native encoding, independent of OSK mode. */
         wire.buffer = &counted;
@@ -228,14 +262,14 @@ static void append_string(const MMChunkySource *source, const MMChunkySourceToke
         wire.convert = NULL;
         size = mm_string_wire_size(&wire);
         if (mm_string_wire_get(&wire, serialized, sizeof(serialized)))
-            append(source, serialized, size);
+            append(source, payload, serialized, size);
         else
             report(source, ertBadToken);
         break;
     }
 }
 
-static void align_data(const MMChunkySource *source)
+static void align_data(const MMChunkySource *source, MMPieceTable *payload)
 {
     static const unsigned char zeros[MM_CHUNKY_ALIGN_MAX - 1] = {0};
     MMChunkySourceToken token;
@@ -248,13 +282,13 @@ static void align_data(const MMChunkySource *source)
         report(source, ertBodyAlignRange);
     else
     {
-        remainder = source->size(source->context) % (MMU32)token.number;
+        remainder = payload->length % (MMU32)token.number;
         if (remainder)
-            append(source, zeros, (MMU32)token.number - remainder);
+            append(source, payload, zeros, (MMU32)token.number - remainder);
     }
 }
 
-int mm_chunky_parse_data(const MMChunkySource *source, MMChunkySourceToken *token)
+int mm_chunky_parse_data(const MMChunkySource *source, MMPieceTable *payload, MMChunkySourceToken *token)
 {
     enum { EMPTY, NUMBER, AFTER_OR } pending = EMPTY;
     MMI32 value = 0;
@@ -282,7 +316,7 @@ int mm_chunky_parse_data(const MMChunkySource *source, MMChunkySourceToken *toke
             {
                 /* Width is captured with the number. Order follows lookahead. */
                 if (pending == NUMBER)
-                    append_number(source, value, width);
+                    append_number(source, payload, value, width);
                 value = token->number;
                 width = (unsigned)source->format->number_bytes;
             }
@@ -293,16 +327,16 @@ int mm_chunky_parse_data(const MMChunkySource *source, MMChunkySourceToken *toke
             if (pending == AFTER_OR)
                 break;
             if (pending == NUMBER)
-                append_number(source, value, width);
+                append_number(source, payload, value, width);
             pending = EMPTY;
 
             switch (token->kind)
             {
-            case ttString: append_string(source, token); break;
-            case ttAlign: align_data(source); break;
-            case ttFile: source->import_file(source->context); break;
-            case ttBo: append_number(source, source->native_order, 2); break;
-            case ttOsk: append_number(source, source->format->os_kind, 2); break;
+            case ttString: append_string(source, payload, token); break;
+            case ttAlign: align_data(source, payload); break;
+            case ttFile: mm_chunky_import_file(source, payload); break;
+            case ttBo: append_number(source, payload, source->native_order, 2); break;
+            case ttOsk: append_number(source, payload, source->format->os_kind, 2); break;
             default: return consumed;
             }
         }

@@ -14,6 +14,8 @@ typedef struct MMChunkyAssemblyHost
 {
     void *context;
     const MMStorageAllocator *allocator;
+    const MMPieceBlockFiles *payload_files;
+    int trash_unused;
 
     MMU32 (*error_count)(void *);
     void (*error_detail)(void *, int error, const char *ascii);
@@ -27,13 +29,10 @@ typedef struct MMChunkyAssemblyHost
     int (*adopt)(void *, MMChunkRecordKey parent, MMChunkRecordKey child, MMU32 slot);
     void (*set_loner)(void *, MMChunkRecordKey);
 
-    void (*clear_data)(void *);
-    void (*read_prefix)(void *, void *, MMU32);
-    void (*remove_prefix)(void *, MMU32);
     int (*pack_format)(void *, MMI32);
-    int (*finish_data)(void *, MMChunkRecordKey, int pack, int prepacked);
+    int (*finish_data)(void *, MMChunkRecordKey, int pack, int prepacked, MMPieceTable *payload);
     /* Collection, script, and import handlers consume their own body tokens. */
-    void (*special_body)(void *, MMChunkRecordKey, int kind, int pack);
+    void (*special_body)(void *, MMChunkRecordKey, int kind, int pack, const MMChunkySource *, MMPieceTable *payload);
     int (*finish_archive)(void *);
 
     /* Create returns an owned archive without changing the active archive.
@@ -45,7 +44,8 @@ typedef struct MMChunkyAssemblyHost
 } MMChunkyAssemblyHost;
 
 /* Synchronous compiler session. The caller owns the root on entry and return.
- * Child archives and scratch lists are released even on syntax and I/O errors. */
+ * The payload, child archives and scratch lists are released on every exit.
+ * Body callbacks borrow the source and piece table for their call only. */
 void mm_chunky_assemble(const MMChunkySource *, const MMChunkyAssemblyHost *, void *root);
 
 typedef struct MMChunkyForestHost

@@ -37,6 +37,7 @@ typedef struct Parser
 {
     const MMChunkySource *source;
     const MMChunkyCollectionHost *host;
+    MMPieceTable *payload;
     Collection collection;
 } Parser;
 
@@ -47,7 +48,7 @@ static void report(const Parser *parser, int error)
 
 static int failed(const Parser *parser)
 {
-    return parser->host->has_error(parser->host->context);
+    return parser->source->has_error(parser->source->context);
 }
 
 static int next(const Parser *parser, MMChunkySourceToken *token)
@@ -157,8 +158,11 @@ static void record_hole(Parser *parser)
 
 static void copy_payload(const Parser *parser, unsigned char *output, MMU32 used, MMU32 capacity)
 {
-    if (used)
-        parser->host->read_payload(parser->host->context, output, used);
+    if (used && mm_piece_table_read(parser->payload, 0, output, used) != MM_DATA_OK)
+    {
+        report(parser, ertOpenFile);
+        return;
+    }
     if (used < capacity)
         memset(output + used, 0, capacity - used);
 }
@@ -199,8 +203,8 @@ static int numeric_row(Parser *parser, MMChunkySourceToken *token, int hole)
     if (!next(parser, token))
         return 0;
     if (!hole)
-        mm_chunky_parse_data(source, token);
-    used = source->size(source->context);
+        mm_chunky_parse_data(source, parser->payload, token);
+    used = parser->payload->length;
     if (used > c->width)
         report(parser, ertItemOverflow);
     if (!failed(parser))
@@ -215,9 +219,9 @@ static int numeric_row(Parser *parser, MMChunkySourceToken *token, int hole)
     if (!next(parser, token))
         return 0;
 
-    parser->host->clear_payload(parser->host->context);
-    mm_chunky_parse_data(source, token);
-    if (failed(parser) || !(used = source->size(source->context)))
+    mm_chunky_clear_payload(source, parser->payload);
+    mm_chunky_parse_data(source, parser->payload, token);
+    if (failed(parser) || !(used = parser->payload->length))
         return 1;
     if (mm_group_insert_bytes(&c->rows.group, index, 0, used, NULL) != MM_STORAGE_OK ||
         mm_group_location(&c->rows.group, index, &loc) != MM_STORAGE_OK)
@@ -260,9 +264,9 @@ static int string_row(Parser *parser, MMChunkySourceToken *token, int hole)
     if (!c->width || hole)
         return 1;
 
-    parser->host->clear_payload(parser->host->context);
-    mm_chunky_parse_data(source, token);
-    used = source->size(source->context);
+    mm_chunky_clear_payload(source, parser->payload);
+    mm_chunky_parse_data(source, parser->payload, token);
+    used = parser->payload->length;
     if (used > c->width)
         report(parser, ertItemOverflow);
     if (!failed(parser))
@@ -407,7 +411,7 @@ static void read_rows(Parser *parser)
     for (;;)
     {
         if (!strings)
-            host->clear_payload(host->context);
+            mm_chunky_clear_payload(parser->source, parser->payload);
         hole = token.kind == ttFree;
         if (hole)
             record_hole(parser);
@@ -428,7 +432,8 @@ static void read_rows(Parser *parser)
         report(parser, ertOom);
 }
 
-void mm_chunky_parse_collection(const MMChunkySource *source, const MMChunkyCollectionHost *host, int kind)
+void mm_chunky_parse_collection(const MMChunkySource *source, MMPieceTable *payload,
+                                const MMChunkyCollectionHost *host, int kind)
 {
     Parser parser;
     MMChunkyHeaderField field = {0, NULL};
@@ -437,6 +442,7 @@ void mm_chunky_parse_collection(const MMChunkySource *source, const MMChunkyColl
 
     parser.source = source;
     parser.host = host;
+    parser.payload = payload;
     for (i = 0; i < sizeof(syntaxes) / sizeof(*syntaxes) && syntaxes[i].token != kind; ++i)
         ;
     if (i == sizeof(syntaxes) / sizeof(*syntaxes))

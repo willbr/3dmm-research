@@ -42,7 +42,6 @@ class Compiler : public Compiler_PAR
   protected:
     PChunkyFile _pcfl;       // current sub file
 
-    FileByteStream _bsf;     // temporary buffer for the chunk data
     PLexerBase _pchlx;
     MMChunkyInput _input{};
     PMSNK _pmsnkError; // error message sink
@@ -56,19 +55,18 @@ class Compiler : public Compiler_PAR
     bool _FParseParenHeader(PHP *prgphp, LegacyLong cphpMax, LegacyLong *pcphp);
     bool _FGetPath(Filename *pfni);
     void _SkipPastTok(LegacyLong tt);
-    void _ParseBodyFile(void);
 
     void _Assemble(void);
     bool _FWriteSubfile(PChunkyFile parent, bool fPack, ChunkTagOrType ctg, ChunkNumber cno);
-    bool _FFinishChunkData(bool fPack, bool fPrePacked, ChunkTagOrType ctg, ChunkNumber cno);
-    void _ParseSpecialBody(int kind, bool fPack, ChunkTagOrType ctg, ChunkNumber cno);
+    bool _FFinishChunkData(bool pack, bool prepacked, MMChunkRecordKey, MMPieceTable *payload);
+    void _ParseSpecialBody(int kind, bool pack, MMChunkRecordKey, const MMChunkySource *, MMPieceTable *payload);
 
     void _ParseBodyMeta(bool fPack, ChunkTagOrType ctg, ChunkNumber cno);
     void _ParseBodyBitmap(bool fPack, bool fMask, ChunkTagOrType ctg, ChunkNumber cno);
     void _ParseBodyPalette(bool fPack, ChunkTagOrType ctg, ChunkNumber cno);
     void _ParseBodyMidi(bool fPack, ChunkTagOrType ctg, ChunkNumber cno);
     void _ParseBodyCursor(bool fPack, ChunkTagOrType ctg, ChunkNumber cno);
-    void _ParseBodyCollection(bool fPack, int kind, ChunkTagOrType ctg, ChunkNumber cno);
+    void _ParseBodyCollection(bool pack, int kind, MMChunkRecordKey, const MMChunkySource *, MMPieceTable *payload);
     void _ParseBodyScript(bool fPack, bool fInfix, ChunkTagOrType ctg, ChunkNumber cno);
 
     bool _FWriteResource(bool pack, MMU32 bytes, MMChunkRecordKey, void *resource, bool (*write)(void *, PDataBlock));

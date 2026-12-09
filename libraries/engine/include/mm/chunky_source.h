@@ -4,6 +4,7 @@
 #define MM_ENGINE_CHUNKY_SOURCE_H
 
 #include "chunky_lexer.h"
+#include "piece_table.h"
 
 #ifdef __cplusplus
 namespace Chunky {
@@ -108,6 +109,13 @@ typedef struct MMChunkyHeaderField
     MMLexText *text; /* Optional destination for a counted string. */
 } MMChunkyHeaderField;
 
+enum MMChunkyFileResult
+{
+    MM_CHUNKY_FILE_OPENED,
+    MM_CHUNKY_FILE_BAD_PATH,
+    MM_CHUNKY_FILE_OPEN_FAILED
+};
+
 typedef struct MMChunkySource
 {
     void *context;
@@ -116,11 +124,11 @@ typedef struct MMChunkySource
     int (*next)(void *, MMChunkySourceToken *, int read_mode);
     void (*report)(void *, int error);
 
-    /* Append synchronously. The destination may discard data after a diagnostic.
-     * An allocation or write failure returns zero. File import reports its errors. */
-    int (*append)(void *, const void *bytes, MMU32 size);
-    MMU32 (*size)(void *);
-    void (*import_file)(void *);
+    /* Sticky compiler error state. Byte appends stop after a diagnostic. */
+    int (*has_error)(void *);
+    /* Read the path and return one owned extent from the payload's file provider.
+     * The parser releases the reference after the insertion attempt. */
+    int (*open_file)(void *, MMBlockFile *);
 
     const MMChunkyFormat *format;
     unsigned unit_bytes;
@@ -132,9 +140,12 @@ int mm_chunky_copy_text(MMLexText *, const MMChunkySourceToken *, unsigned unit_
 /* Returns the populated field count, or -1 for a structural failure. Field
  * type errors report diagnostics and leave header parsing at its usual boundary. */
 MMI32 mm_chunky_parse_header(const MMChunkySource *, MMChunkyHeaderField *, MMU32 capacity);
+/* Append the registered extent named after FILE or PACKEDFILE. */
+void mm_chunky_import_file(const MMChunkySource *, MMPieceTable *payload);
+void mm_chunky_clear_payload(const MMChunkySource *, MMPieceTable *payload);
 /* Consumes payload tokens starting with token, then leaves the first following
  * token there. Returns zero when the first token cannot begin payload data. */
-int mm_chunky_parse_data(const MMChunkySource *, MMChunkySourceToken *);
+int mm_chunky_parse_data(const MMChunkySource *, MMPieceTable *payload, MMChunkySourceToken *);
 
 #ifdef __cplusplus
 }

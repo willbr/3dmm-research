@@ -2324,9 +2324,13 @@ typedef struct ChunkySourceTrace
     MMChunkyFormats codes;
     int errors[8];
     unsigned error_count, files;
-    int fail_append;
-    unsigned char bytes[MM_CHUNKY_ALIGN_MAX + 516];
-    MMU32 size;
+    const unsigned char *file_bytes;
+    MMU32 file_length;
+    int file_refs, fail_read;
+    FixtureAllocator payload_allocation;
+    MMStorageAllocator payload_allocator;
+    MMBlockFileServices payload_services;
+    MMPieceBlockFiles payload_files;
     unsigned char wire[128];
     MMU32 wire_size;
     int saves, fail_save;
@@ -2422,28 +2426,60 @@ static int source_read(void *context, MMChunkySourceToken *out, int mode)
     return 0;
 }
 
-static int source_append(void *context, const void *bytes, MMU32 count)
+static int source_has_error(void *context)
+{
+    return ((ChunkySourceTrace *)context)->error_count != 0;
+}
+
+static void source_retain_file(void *context, void *file)
 {
     ChunkySourceTrace *trace = context;
-    if (trace->fail_append)
+    CHECK(file == trace && trace->file_refs > 0);
+    ++trace->file_refs;
+}
+
+static void source_release_file(void *context, void *file)
+{
+    ChunkySourceTrace *trace = context;
+    CHECK(file == trace && trace->file_refs > 0);
+    --trace->file_refs;
+}
+
+static int source_read_file(void *context, void *file, MMU32 offset, void *bytes, size_t count)
+{
+    const ChunkySourceTrace *trace = context;
+    CHECK(file == trace && trace->file_refs > 0);
+    if (trace->fail_read || offset > trace->file_length || count > trace->file_length - offset)
         return 0;
-    CHECK(count <= sizeof(trace->bytes) - trace->size);
-    memcpy(trace->bytes + trace->size, bytes, count);
-    trace->size += count;
+    memcpy(bytes, trace->file_bytes + offset, count);
     return 1;
 }
 
-static MMU32 source_size(void *context)
+static void *source_no_temp(void *context)
 {
-    return ((ChunkySourceTrace *)context)->size;
+    (void)context;
+    return NULL;
 }
 
-static void source_file(void *context)
+static int source_no_write(void *context, void *file, MMU32 offset, const void *bytes, size_t count)
+{
+    (void)context;
+    (void)file;
+    (void)offset;
+    (void)bytes;
+    (void)count;
+    return 0;
+}
+
+static int source_open_file(void *context, MMBlockFile *extent)
 {
     ChunkySourceTrace *trace = context;
-    const unsigned char imported = 0xfe;
     ++trace->files;
-    CHECK(source_append(context, &imported, 1));
+    ++trace->file_refs;
+    extent->file = trace;
+    extent->offset = 0;
+    extent->length = trace->file_length;
+    return MM_CHUNKY_FILE_OPENED;
 }
 
 static void source_init(MMChunkySource *source, ChunkySourceTrace *trace,
@@ -2462,16 +2498,33 @@ static void source_init(MMChunkySource *source, ChunkySourceTrace *trace,
     trace->format.number_bytes = 2;
     trace->format.byte_order = trace->codes.windows_order;
     trace->format.os_kind = MM_TEXT_WINDOWS;
+    trace->file_bytes = (const unsigned char *)"\xfe";
+    trace->file_length = 1;
+    trace->payload_allocation.speculate = 1;
+    trace->payload_allocator.context = &trace->payload_allocation;
+    trace->payload_allocator.resize = fixture_resize;
+    trace->payload_allocator.release = fixture_release;
+    trace->payload_services.context = trace;
+    trace->payload_services.retain = source_retain_file;
+    trace->payload_services.release = source_release_file;
+    trace->payload_services.read = source_read_file;
+    trace->payload_services.create_temp = source_no_temp;
+    trace->payload_services.write = source_no_write;
+    trace->payload_files.files = &trace->payload_services;
     source->context = trace;
     source->next = source_read;
     source->report = source_report;
-    source->append = source_append;
-    source->size = source_size;
-    source->import_file = source_file;
+    source->has_error = source_has_error;
+    source->open_file = source_open_file;
     source->format = &trace->format;
     source->unit_bytes = 1;
     source->native_encoding = MM_TEXT_WINDOWS;
     source->native_order = 1;
+}
+
+static void source_start_payload(ChunkySourceTrace *trace, MMPieceTable *payload)
+{
+    CHECK(mm_piece_table_init_block_files(payload, &trace->payload_allocator, &trace->payload_files, 1) == MM_DATA_OK);
 }
 
 #define SOURCE_KIND(kind) {kind, 0, NULL, 0}
@@ -2529,36 +2582,61 @@ static void chunky_source_payload(void)
         SOURCE_KIND(ttAlign), SOURCE_NUMBER(1), SOURCE_KIND(ttEndChunk)
     };
     static const MMChunkySourceToken single[] = {SOURCE_NUMBER(4), SOURCE_KIND(ttEndChunk)};
+    static const MMChunkySourceToken file[] = {SOURCE_KIND(ttFile), SOURCE_KIND(ttEndChunk)};
+    static const unsigned char long_file[2048] = {0xfe};
     MMChunkySource source;
     ChunkySourceTrace trace;
     MMChunkySourceToken token;
+    MMPieceTable payload;
+    unsigned char bytes[sizeof(expected)];
 
     source_init(&source, &trace, valid, SOURCE_COUNT(valid));
+    source_start_payload(&trace, &payload);
     CHECK(source_read(&trace, &token, MM_CHUNKY_READ_CLEAN));
-    CHECK(mm_chunky_parse_data(&source, &token) && token.kind == ttEndChunk);
-    CHECK(trace.size == sizeof(expected) && !memcmp(trace.bytes, expected, sizeof(expected)));
-    CHECK(trace.files == 1 && !trace.error_count && trace.format.number_bytes == 1);
+    CHECK(mm_chunky_parse_data(&source, &payload, &token) && token.kind == ttEndChunk);
+    CHECK(payload.length == sizeof(expected) && mm_piece_table_read(&payload, 0, bytes, sizeof(bytes)) == MM_DATA_OK &&
+          !memcmp(bytes, expected, sizeof(expected)));
+    CHECK(trace.files == 1 && !trace.file_refs && !trace.error_count && trace.format.number_bytes == 1);
+    CHECK(mm_piece_table_dispose(&payload) == MM_DATA_OK && !trace.file_refs);
 
     source_init(&source, &trace, bad_or, SOURCE_COUNT(bad_or));
+    source_start_payload(&trace, &payload);
     CHECK(source_read(&trace, &token, MM_CHUNKY_READ_CLEAN));
-    CHECK(mm_chunky_parse_data(&source, &token) && token.kind == ttError);
-    CHECK(!trace.size && trace.index == 4 && trace.format.number_bytes == 4);
+    CHECK(mm_chunky_parse_data(&source, &payload, &token) && token.kind == ttError);
+    CHECK(!payload.length && trace.index == 4 && trace.format.number_bytes == 4);
+    CHECK(mm_piece_table_dispose(&payload) == MM_DATA_OK);
 
     source_init(&source, &trace, align_range, SOURCE_COUNT(align_range));
+    source_start_payload(&trace, &payload);
     CHECK(source_read(&trace, &token, MM_CHUNKY_READ_CLEAN));
-    CHECK(mm_chunky_parse_data(&source, &token) && token.kind == ttEndChunk);
-    CHECK(!trace.size && trace.error_count == 1 && trace.errors[0] == ertBodyAlignRange);
+    CHECK(mm_chunky_parse_data(&source, &payload, &token) && token.kind == ttEndChunk);
+    CHECK(!payload.length && trace.error_count == 1 && trace.errors[0] == ertBodyAlignRange);
+    CHECK(mm_piece_table_dispose(&payload) == MM_DATA_OK);
 
     source_init(&source, &trace, single, SOURCE_COUNT(single));
-    trace.fail_append = 1;
+    source_start_payload(&trace, &payload);
+    trace.payload_allocation.fail = 1;
     CHECK(source_read(&trace, &token, MM_CHUNKY_READ_CLEAN));
-    CHECK(mm_chunky_parse_data(&source, &token) && token.kind == ttEndChunk);
-    CHECK(!trace.size && trace.error_count == 1 && trace.errors[0] == ertOom);
+    CHECK(mm_chunky_parse_data(&source, &payload, &token) && token.kind == ttEndChunk);
+    CHECK(!payload.length && trace.error_count == 1 && trace.errors[0] == ertOom);
+    CHECK(mm_piece_table_dispose(&payload) == MM_DATA_OK);
 
     source_init(&source, &trace, single, 1);
+    source_start_payload(&trace, &payload);
     CHECK(source_read(&trace, &token, MM_CHUNKY_READ_CLEAN));
-    CHECK(mm_chunky_parse_data(&source, &token) && token.kind == ttError);
-    CHECK(!trace.size && !trace.error_count);
+    CHECK(mm_chunky_parse_data(&source, &payload, &token) && token.kind == ttError);
+    CHECK(!payload.length && !trace.error_count);
+    CHECK(mm_piece_table_dispose(&payload) == MM_DATA_OK);
+
+    source_init(&source, &trace, file, SOURCE_COUNT(file));
+    trace.file_bytes = long_file;
+    trace.file_length = sizeof(long_file);
+    source_start_payload(&trace, &payload);
+    trace.payload_allocation.fail = 1;
+    CHECK(source_read(&trace, &token, MM_CHUNKY_READ_CLEAN));
+    CHECK(mm_chunky_parse_data(&source, &payload, &token) && token.kind == ttEndChunk);
+    CHECK(trace.files == 1 && !trace.file_refs && !payload.length && trace.error_count == 1 && trace.errors[0] == ertOom);
+    CHECK(mm_piece_table_dispose(&payload) == MM_DATA_OK);
 }
 
 static void chunky_source_strings(void)
@@ -2570,6 +2648,8 @@ static void chunky_source_strings(void)
     ChunkySourceTrace trace;
     MMChunkySource source;
     MMChunkySourceToken token;
+    MMPieceTable payload;
+    unsigned char bytes[10];
     const unsigned char *counted;
 
     for (unit = 1; unit <= 2; ++unit)
@@ -2577,6 +2657,7 @@ static void chunky_source_strings(void)
         {
             counted = unit == 1 ? narrow : (const unsigned char *)wide;
             source_init(&source, &trace, end, SOURCE_COUNT(end));
+            source_start_payload(&trace, &payload);
             source.unit_bytes = unit;
             source.native_encoding = unit == 1 ? MM_TEXT_WINDOWS : MM_TEXT_UTF16_LE;
             trace.format.os_kind = unit == 1 ? MM_TEXT_MAC : MM_TEXT_UTF16_BE;
@@ -2585,32 +2666,17 @@ static void chunky_source_strings(void)
             token.number = 0;
             token.text = counted + unit;
             token.length = 2;
-            CHECK(mm_chunky_parse_data(&source, &token) && token.kind == ttEndChunk);
+            CHECK(mm_chunky_parse_data(&source, &payload, &token) && token.kind == ttEndChunk);
             prefix = mode == smStn ? 2 : 0;
             start = mode == smSz ? unit : 0;
             count = mode == smSz || mode == smSt ? 3 : 4;
-            CHECK(!trace.error_count && trace.size == prefix + count * unit);
+            CHECK(!trace.error_count && payload.length == prefix + count * unit);
+            CHECK(mm_piece_table_read(&payload, 0, bytes, payload.length) == MM_DATA_OK);
             if (prefix)
-                CHECK(trace.bytes[0] == (unsigned char)source.native_encoding && trace.bytes[1] == trace.bytes[0]);
-            CHECK(!memcmp(trace.bytes + prefix, counted + start, count * unit));
+                CHECK(bytes[0] == (unsigned char)source.native_encoding && bytes[1] == bytes[0]);
+            CHECK(!memcmp(bytes + prefix, counted + start, count * unit));
+            CHECK(mm_piece_table_dispose(&payload) == MM_DATA_OK);
         }
-}
-
-static int collection_error(void *context)
-{
-    return ((ChunkySourceTrace *)context)->error_count != 0;
-}
-
-static void collection_clear(void *context)
-{
-    ((ChunkySourceTrace *)context)->size = 0;
-}
-
-static void collection_read(void *context, void *out, MMU32 count)
-{
-    ChunkySourceTrace *trace = context;
-    CHECK(count <= trace->size);
-    memcpy(out, trace->bytes, count);
 }
 
 static int collection_write(void *context, MMU32 offset, const void *bytes, size_t count)
@@ -2639,14 +2705,14 @@ static int collection_save(void *context, MMU32 bytes, MMChunkyCollectionWrite w
 static void parse_chunky_collection(MMChunkySource *source, ChunkySourceTrace *trace, int kind)
 {
     MMChunkyCollectionHost host;
+    MMPieceTable payload;
     host.context = trace;
     host.allocator = NULL;
     host.trash_unused = 1;
-    host.has_error = collection_error;
-    host.clear_payload = collection_clear;
-    host.read_payload = collection_read;
     host.save = collection_save;
-    mm_chunky_parse_collection(source, &host, kind);
+    source_start_payload(trace, &payload);
+    mm_chunky_parse_collection(source, &payload, &host, kind);
+    CHECK(mm_piece_table_dispose(&payload) == MM_DATA_OK && !trace->file_refs);
 }
 
 static void chunky_collections(void)
@@ -2674,6 +2740,11 @@ static void chunky_collections(void)
         0, 0, 0, 0, 9, 0, 0, 0, 255, 255, 255, 255, 0xa3, 0xa3, 0xa3, 0xa3, 0, 0, 0, 5, 0, 0, 0, 0
     };
     static const unsigned char table_strings[] = {4, 'e', 'a', 's', 't', 4, 'w', 'e', 's', 't'};
+    static const MMChunkySourceToken file_row[] = {
+        SOURCE_KIND(ttOpenParen), SOURCE_NUMBER(2048), SOURCE_KIND(ttCloseParen),
+        SOURCE_KIND(ttItem), SOURCE_KIND(ttFile), SOURCE_KIND(ttEndChunk)
+    };
+    static const unsigned char long_file[2048] = {0xfe};
     ChunkySourceTrace trace;
     MMChunkySource source;
     MMMemoryStream wire;
@@ -2723,6 +2794,13 @@ static void chunky_collections(void)
     trace.fail_save = 1;
     parse_chunky_collection(&source, &trace, ttAl);
     CHECK(trace.saves == 1 && trace.error_count == 1 && trace.errors[0] == ertOom);
+
+    source_init(&source, &trace, file_row, SOURCE_COUNT(file_row));
+    trace.file_bytes = long_file;
+    trace.file_length = sizeof(long_file);
+    trace.fail_read = 1;
+    parse_chunky_collection(&source, &trace, ttGl);
+    CHECK(trace.files == 1 && !trace.saves && trace.error_count == 1 && trace.errors[0] == ertOpenFile);
 }
 
 typedef struct ChunkyAssemblyTrace
@@ -2762,9 +2840,11 @@ static int assembly_name(void *context, MMChunkRecordKey key, const MMLexText *n
     return 1;
 }
 
-static void assembly_clear(void *context)
+static void assembly_payload_error(void *context, int error, const char *detail)
 {
-    ((ChunkyAssemblyTrace *)context)->source.size = 0;
+    ChunkyAssemblyTrace *trace = context;
+    CHECK(error == ertPackedFile && !strcmp(detail, "bad packed file"));
+    source_report(&trace->source, error);
 }
 
 static void assembly_loner(void *context, MMChunkRecordKey key)
@@ -2774,14 +2854,20 @@ static void assembly_loner(void *context, MMChunkRecordKey key)
     trace->loners[trace->loner_count++] = key.cno;
 }
 
-static int assembly_finish_data(void *context, MMChunkRecordKey key, int pack, int prepacked)
+static int assembly_finish_data(void *context, MMChunkRecordKey key, int pack, int prepacked, MMPieceTable *payload)
 {
     ChunkyAssemblyTrace *trace = context;
-    CHECK(!pack && !prepacked);
+    unsigned char byte;
+    CHECK(!pack);
     if (key.cno == 3)
-        CHECK(trace->active == &trace->archives[2] && trace->source.size == 1 && trace->source.bytes[0] == 7);
+        CHECK(trace->active == &trace->archives[2] && !prepacked && payload->length == 1 &&
+              mm_piece_table_read(payload, 0, &byte, 1) == MM_DATA_OK && byte == 7);
+    else if (key.cno == 6)
+        CHECK(prepacked && trace->active == &trace->archives[0] && trace->source.file_refs == 1 &&
+              payload->length == trace->source.file_length - 4 &&
+              mm_piece_table_read(payload, 0, &byte, 1) == MM_DATA_OK && byte == 'x');
     else
-        CHECK(trace->active == &trace->archives[0] && !trace->source.size);
+        CHECK(trace->active == &trace->archives[0] && !prepacked && !payload->length);
     ++trace->writes;
     return 1;
 }
@@ -2829,12 +2915,13 @@ static void compile_assembly(const MMChunkySource *source, ChunkyAssemblyTrace *
     MMChunkyAssemblyHost host;
     memset(&host, 0, sizeof(host));
     host.context = trace;
+    host.payload_files = &trace->source.payload_files;
     host.error_count = assembly_errors;
+    host.error_detail = assembly_payload_error;
     host.exists = assembly_exists;
     host.create = assembly_create;
     host.set_name = assembly_name;
     host.set_loner = assembly_loner;
-    host.clear_data = assembly_clear;
     host.finish_data = assembly_finish_data;
     host.finish_archive = assembly_finish_archive;
     host.create_subfile = assembly_make_subfile;
@@ -2843,7 +2930,7 @@ static void compile_assembly(const MMChunkySource *source, ChunkyAssemblyTrace *
     host.finish_subfile = assembly_finish_subfile;
     trace->active = &trace->archives[0];
     mm_chunky_assemble(source, &host, trace->active);
-    CHECK(trace->active == &trace->archives[0]);
+    CHECK(trace->active == &trace->archives[0] && !trace->source.file_refs);
 }
 
 #define TEST_CHUNK(number) SOURCE_KIND(ttChunk), SOURCE_KIND(ttOpenParen), SOURCE_NUMBER(0x54455354UL), SOURCE_NUMBER(number)
@@ -2858,6 +2945,10 @@ static void chunky_assembly(void)
         TEST_CHUNK(4), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttLoner), SOURCE_KIND(ttEndChunk),
         TEST_CHUNK(5), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttLoner), SOURCE_KIND(ttEndChunk)
     };
+    static const MMChunkySourceToken packed[] = {
+        TEST_CHUNK(6), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttPackedFile), SOURCE_KIND(ttEndChunk)
+    };
+    static const unsigned char packed_bytes[2048] = {'k', 'a', 'p', 'a', 'x'};
     ChunkyAssemblyTrace trace;
     MMChunkySource source;
     memset(&trace, 0, sizeof(trace));
@@ -2879,6 +2970,22 @@ static void chunky_assembly(void)
     compile_assembly(&source, &trace);
     CHECK(trace.source.error_count == 1 && trace.source.errors[0] == ertOom);
     CHECK(!trace.children && !trace.released && !trace.finished && !trace.finalize);
+
+    memset(&trace, 0, sizeof(trace));
+    source_init(&source, &trace.source, packed, SOURCE_COUNT(packed));
+    trace.source.file_bytes = packed_bytes;
+    trace.source.file_length = sizeof(packed_bytes);
+    compile_assembly(&source, &trace);
+    CHECK(trace.source.files == 1 && !trace.source.error_count && trace.writes == 1 && trace.finalize == 1);
+
+    memset(&trace, 0, sizeof(trace));
+    source_init(&source, &trace.source, packed, SOURCE_COUNT(packed));
+    trace.source.file_bytes = packed_bytes;
+    trace.source.file_length = sizeof(packed_bytes);
+    trace.source.fail_read = 1;
+    compile_assembly(&source, &trace);
+    CHECK(trace.source.files == 1 && trace.source.error_count == 1 && trace.source.errors[0] == ertPackedFile &&
+          !trace.writes && !trace.finalize);
 }
 
 #undef TEST_CHUNK

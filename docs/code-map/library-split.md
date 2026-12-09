@@ -9744,6 +9744,14 @@ borrow the C block through a `DataBlock` view. Collections write through the
 same C storage writer. Subfile export measures the unreferenced tree roots and
 writes them into the destination extent or a registered packing file.
 
+The chunky assembler owns a C piece table for the current payload. File imports
+transfer an opened registration into the C insertion path, which releases the
+open reference even when insertion fails. The piece table reads small files
+into memory and retains larger extents. `PACKEDFILE` reads and removes its
+prefix through that table, and collection serializers read their staged rows
+from it. A deferred read failure reaches the compiler's diagnostic sink before
+the chunk is published.
+
 Input uses one full-size SPEED allocation above 512 bytes, with a 512-byte
 stack fallback. The old fallback used a 1024-byte read limit for that 512-byte
 buffer; the C fallback is bounded to the actual buffer. Output keeps its

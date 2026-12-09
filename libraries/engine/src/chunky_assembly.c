@@ -15,6 +15,7 @@ typedef struct Assembly
     const MMChunkySource *source;
     const MMChunkyAssemblyHost *host;
     void *current;
+    MMPieceTable payload;
     MMCollectionStorage subfile_storage, loner_storage;
     MMArray subfiles, loners;
 } Assembly;
@@ -129,26 +130,23 @@ static void pack_format(const Assembly *a)
         report(a, ertBadPackFmt);
 }
 
-static void packed_file(const Assembly *a, int *prepacked)
+static void packed_file(Assembly *a, int *prepacked)
 {
     const MMChunkySource *source = a->source;
     const MMChunkyAssemblyHost *host = a->host;
     MMChunkySourceToken token;
     unsigned char prefix[4];
     const char *error = NULL;
-    source->import_file(source->context);
-    if (source->size(source->context) < sizeof(prefix))
+    mm_chunky_import_file(source, &a->payload);
+    if (a->payload.length < sizeof(prefix) ||
+        mm_piece_table_read(&a->payload, 0, prefix, sizeof(prefix)) != MM_DATA_OK)
         error = "bad packed file";
+    else if (!memcmp(prefix, "kapa", 4) || !memcmp(prefix, "apak", 4))
+        *prepacked = 1;
+    else if (!memcmp(prefix, "kaup", 4) || !memcmp(prefix, "puak", 4))
+        *prepacked = 0;
     else
-    {
-        host->read_prefix(host->context, prefix, sizeof(prefix));
-        if (!memcmp(prefix, "kapa", 4) || !memcmp(prefix, "apak", 4))
-            *prepacked = 1;
-        else if (!memcmp(prefix, "kaup", 4) || !memcmp(prefix, "puak", 4))
-            *prepacked = 0;
-        else
-            error = "not a packed file";
-    }
+        error = "not a packed file";
     if (error)
     {
         host->error_detail(host->context, ertPackedFile, error);
@@ -156,7 +154,8 @@ static void packed_file(const Assembly *a, int *prepacked)
         return;
     }
 
-    host->remove_prefix(host->context, sizeof(prefix));
+    if (mm_piece_table_replace(&a->payload, 0, sizeof(prefix), NULL, 0) != MM_DATA_OK)
+        report(a, ertOom);
     if (!next(a, &token, MM_CHUNKY_READ_CLEAN) || token.kind != ttEndChunk)
     {
         report(a, ertNeedEndChunk);
@@ -229,12 +228,12 @@ static const char *body_label(int kind)
     }
 }
 
-static void finish_data(const Assembly *a, MMChunkRecordKey key, int pack, int prepacked)
+static void finish_data(Assembly *a, MMChunkRecordKey key, int pack, int prepacked)
 {
     const MMChunkyAssemblyHost *host = a->host;
-    if (!failed(a) && !host->finish_data(host->context, key, pack, prepacked))
+    if (!failed(a) && !host->finish_data(host->context, key, pack, prepacked, &a->payload))
         report(a, ertOom);
-    host->clear_data(host->context);
+    mm_chunky_clear_payload(a->source, &a->payload);
 }
 
 static void chunk_body(Assembly *a, MMChunkRecordKey key)
@@ -244,7 +243,7 @@ static void chunk_body(Assembly *a, MMChunkRecordKey key)
     MMChunkySourceToken token;
     const char *label;
     int fetch = 1, pack = 0, prepacked = 0;
-    host->clear_data(host->context);
+    mm_chunky_clear_payload(source, &a->payload);
     for (;;)
     {
         if (fetch && !next(a, &token, MM_CHUNKY_READ_CLEAN))
@@ -253,10 +252,10 @@ static void chunk_body(Assembly *a, MMChunkRecordKey key)
         label = body_label(token.kind);
         if (label)
         {
-            if (source->size(source->context))
+            if (a->payload.length)
             {
                 host->error_detail(host->context, ertBufData, label);
-                host->clear_data(host->context);
+                mm_chunky_clear_payload(source, &a->payload);
             }
             if (token.kind == ttSubFile)
                 begin_subfile(a, key, pack);
@@ -266,7 +265,7 @@ static void chunk_body(Assembly *a, MMChunkRecordKey key)
                 finish_data(a, key, 0, prepacked);
             }
             else
-                host->special_body(host->context, key, token.kind, pack);
+                host->special_body(host->context, key, token.kind, pack, source, &a->payload);
             return;
         }
 
@@ -287,7 +286,7 @@ static void chunk_body(Assembly *a, MMChunkRecordKey key)
             finish_data(a, key, pack, prepacked);
             return;
         default:
-            if (!mm_chunky_parse_data(source, &token))
+            if (!mm_chunky_parse_data(source, &a->payload, &token))
             {
                 report(a, ertBadToken);
                 skip_end(a);
@@ -317,9 +316,17 @@ void mm_chunky_assemble(const MMChunkySource *source, const MMChunkyAssemblyHost
     a.source = source;
     a.host = host;
     a.current = root;
+    if (mm_piece_table_init_block_files(&a.payload, host->allocator, host->payload_files, host->trash_unused) !=
+        MM_DATA_OK)
+    {
+        report(&a, ertOom);
+        return;
+    }
     if (mm_storage_init(&a.subfile_storage, host->allocator) != MM_STORAGE_OK ||
         mm_storage_init(&a.loner_storage, host->allocator) != MM_STORAGE_OK)
     {
+        mm_storage_dispose(&a.subfile_storage);
+        mm_piece_table_dispose(&a.payload);
         report(&a, ertOom);
         return;
     }
@@ -351,7 +358,7 @@ void mm_chunky_assemble(const MMChunkySource *source, const MMChunkyAssemblyHost
         }
     }
 
-    host->clear_data(host->context);
+    mm_chunky_clear_payload(source, &a.payload);
     if (a.subfiles.count)
         report(&a, ertNoEndSubFile);
     while (a.subfiles.count)
@@ -365,6 +372,7 @@ void mm_chunky_assemble(const MMChunkySource *source, const MMChunkyAssemblyHost
     }
     mm_storage_dispose(&a.loner_storage);
     mm_storage_dispose(&a.subfile_storage);
+    mm_piece_table_dispose(&a.payload);
 }
 
 int mm_chunky_write_roots(const MMChunkyForestHost *host, MMU32 offset, MMU32 *bytes)

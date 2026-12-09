@@ -123,7 +123,6 @@ void Compiler::AssertValid(LegacyUlong grf)
 {
     Compiler_PAR::AssertValid(grf);
     AssertNilOrPo(_pcfl, 0);
-    AssertPo(&_bsf, 0);
     AssertNilOrPo(_pchlx, 0);
     AssertNilOrPo(_pmsnkError, 0);
 }
@@ -137,7 +136,6 @@ void Compiler::MarkMem(void)
 
     Compiler_PAR::MarkMem();
     MarkMemObj(_pcfl);
-    MarkMemObj(&_bsf);
     MarkMemObj(_pchlx);
     MarkPv(_input.lexer.storage.buffers[0].data);
     MarkPv(_input.lexer.storage.buffers[1].data);
@@ -191,15 +189,15 @@ MMChunkySource Compiler::_ChunkySource()
         else
             compiler->_Error(error);
     };
-    source.append = [](void *context, const void *bytes, MMU32 size) -> int {
-        auto compiler = static_cast<Compiler *>(context);
-        return compiler->FError() || compiler->_bsf.FReplace(const_cast<void *>(bytes), size, compiler->_bsf.IbMac(), 0);
+    source.has_error = [](void *context) -> int {
+        return static_cast<Compiler *>(context)->FError();
     };
-    source.size = [](void *context) -> MMU32 {
-        return static_cast<Compiler *>(context)->_bsf.IbMac();
-    };
-    source.import_file = [](void *context) {
-        static_cast<Compiler *>(context)->_ParseBodyFile();
+    source.open_file = [](void *context, MMBlockFile *extent) -> int {
+        Filename name;
+        if (!static_cast<Compiler *>(context)->_FGetPath(&name))
+            return MM_CHUNKY_FILE_BAD_PATH;
+        return OpenCompilerInput(name, KauaiWorkingFileServices(), *extent) ? MM_CHUNKY_FILE_OPENED
+                                                                            : MM_CHUNKY_FILE_OPEN_FAILED;
     };
     source.format = &_input.format;
     source.unit_bytes = sizeof(achar);
@@ -239,35 +237,6 @@ bool Compiler::_FParseParenHeader(PHP *prgphp, LegacyLong cphpMax, LegacyLong *p
     }
     *pcphp = count;
     return fTrue;
-}
-
-/***************************************************************************
-    Parse a file statement from the source file.
-***************************************************************************/
-void Compiler::_ParseBodyFile(void)
-{
-    AssertThis(0);
-    Filename fni;
-    MMBlockFile input;
-    const auto files = KauaiWorkingFileServices();
-
-    if (!_FGetPath(&fni))
-    {
-        _Error(ertBodyFile);
-        _SkipPastTok(ttEndChunk);
-        return;
-    }
-
-    if (!OpenCompilerInput(fni, files, input))
-    {
-        _Error(ertOpenFile);
-        return;
-    }
-
-    const bool appended = AppendCompilerInput(_bsf, input);
-    files->release(files->context, input.file);
-    if (!appended)
-        _Error(ertOom);
 }
 
 bool Compiler::_FWriteResource(bool pack, MMU32 bytes, MMChunkRecordKey key, void *resource,
@@ -634,18 +603,17 @@ LFail:
     }
 }
 
-void Compiler::_ParseBodyCollection(bool fPack, int kind, ChunkTagOrType ctg, ChunkNumber cno)
+void Compiler::_ParseBodyCollection(bool pack, int kind, MMChunkRecordKey key, const MMChunkySource *source,
+                                    MMPieceTable *payload)
 {
     AssertThis(0);
     struct Target
     {
-        Compiler *compiler;
-        bool pack;
-        ChunkTagOrType tag;
-        ChunkNumber number;
-    } target{this, fPack, ctg, cno};
+        MMArchiveWriter archive;
+        MMArchivePayloadOptions options;
+        MMChunkRecordKey key;
+    } target{_pcfl->WriteOwnerIndex(), {pack ? PackChunkBlock : nullptr, nullptr, 0}, key};
 
-    const auto source = _ChunkySource();
     const auto allocator = Group::CollectionAllocator();
     MMChunkyCollectionHost host{};
     host.context = &target;
@@ -653,24 +621,11 @@ void Compiler::_ParseBodyCollection(bool fPack, int kind, ChunkTagOrType ctg, Ch
 #ifdef DEBUG
     host.trash_unused = 1;
 #endif
-    host.has_error = [](void *context) -> int {
-        return static_cast<Target *>(context)->compiler->FError();
-    };
-    host.clear_payload = [](void *context) {
-        auto &buffer = static_cast<Target *>(context)->compiler->_bsf;
-        buffer.FReplace(pvNil, 0, 0, buffer.IbMac());
-    };
-    host.read_payload = [](void *context, void *output, MMU32 bytes) {
-        static_cast<Target *>(context)->compiler->_bsf.FetchRgb(0, bytes, output);
-    };
     host.save = [](void *context, MMU32 bytes, MMChunkyCollectionWrite write, void *collection) -> int {
         auto out = static_cast<Target *>(context);
-        const auto archive = out->compiler->_pcfl->WriteOwnerIndex();
-        const MMArchivePayloadOptions options{out->pack ? PackChunkBlock : nullptr, nullptr, 0};
-        return mm_archive_write_payload(&archive, {out->tag, out->number}, bytes, &options, write, collection) ==
-               MM_CHUNK_OK;
+        return mm_archive_write_payload(&out->archive, out->key, bytes, &out->options, write, collection) == MM_CHUNK_OK;
     };
-    mm_chunky_parse_collection(&source, &host, kind);
+    mm_chunky_parse_collection(source, payload, &host, kind);
 }
 
 /***************************************************************************
@@ -700,36 +655,36 @@ bool Compiler::_FWriteSubfile(PChunkyFile parent, bool fPack, ChunkTagOrType ctg
                                          fPack ? PackChunkBlock : nullptr, nullptr) == MM_CHUNK_OK;
 }
 
-bool Compiler::_FFinishChunkData(bool fPack, bool fPrePacked, ChunkTagOrType ctg, ChunkNumber cno)
+bool Compiler::_FFinishChunkData(bool pack, bool prepacked, MMChunkRecordKey key, MMPieceTable *payload)
 {
     const auto archive = _pcfl->WriteOwnerIndex();
-    const MMArchivePayloadOptions options{fPack ? PackChunkBlock : nullptr, nullptr,
-                                          fPrePacked ? static_cast<MMU32>(MM_CHUNK_PACKED) : 0};
-    return mm_archive_write_block(&archive, {ctg, cno}, _bsf.IbMac(), &options, nullptr,
+    const MMArchivePayloadOptions options{pack ? PackChunkBlock : nullptr, nullptr,
+                                          prepacked ? static_cast<MMU32>(MM_CHUNK_PACKED) : 0};
+    return mm_archive_write_block(&archive, key, payload->length, &options, nullptr,
         [](void *context, MMOwnedBlock *block) -> int {
             return mm_piece_table_write(static_cast<MMPieceTable *>(context), 0, block, KauaiCopyAllocator()) ==
                    MM_DATA_OK;
-        }, _bsf.CorePieces()) == MM_CHUNK_OK;
+        }, payload) == MM_CHUNK_OK;
 }
 
-void Compiler::_ParseSpecialBody(int kind, bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
+void Compiler::_ParseSpecialBody(int kind, bool pack, MMChunkRecordKey key, const MMChunkySource *source, MMPieceTable *payload)
 {
     switch (kind)
     {
-    case ttMeta: _ParseBodyMeta(fPack, ctg, cno); break;
+    case ttMeta: _ParseBodyMeta(pack, key.ctg, key.cno); break;
     case ttBitmap:
-    case ttMask: _ParseBodyBitmap(fPack, kind == ttMask, ctg, cno); break;
-    case ttPalette: _ParseBodyPalette(fPack, ctg, cno); break;
-    case ttMidi: _ParseBodyMidi(fPack, ctg, cno); break;
-    case ttCursor: _ParseBodyCursor(fPack, ctg, cno); break;
+    case ttMask: _ParseBodyBitmap(pack, kind == ttMask, key.ctg, key.cno); break;
+    case ttPalette: _ParseBodyPalette(pack, key.ctg, key.cno); break;
+    case ttMidi: _ParseBodyMidi(pack, key.ctg, key.cno); break;
+    case ttCursor: _ParseBodyCursor(pack, key.ctg, key.cno); break;
     case ttAl:
     case ttGl:
     case ttAg:
     case ttGg:
     case ttAst:
-    case ttGst: _ParseBodyCollection(fPack, kind, ctg, cno); break;
+    case ttGst: _ParseBodyCollection(pack, kind, key, source, payload); break;
     case ttScript:
-    case ttScriptP: _ParseBodyScript(fPack, kind == ttScript, ctg, cno); break;
+    case ttScriptP: _ParseBodyScript(pack, kind == ttScript, key.ctg, key.cno); break;
     default: Bug("bad special chunk body"); break;
     }
 }
@@ -738,9 +693,15 @@ void Compiler::_Assemble(void)
 {
     const auto source = _ChunkySource();
     const auto allocator = Group::CollectionAllocator();
+    static const MMPieceBlockFiles files = {
+        KauaiWorkingFileServices(), KauaiCopyAllocator(), [] { Warn("read failed in fetch"); }};
     MMChunkyAssemblyHost host{};
     host.context = this;
     host.allocator = &allocator;
+    host.payload_files = &files;
+#ifdef DEBUG
+    host.trash_unused = 1;
+#endif
     host.error_count = [](void *context) -> MMU32 {
         return static_cast<Compiler *>(context)->_cactError;
     };
@@ -775,27 +736,18 @@ void Compiler::_Assemble(void)
     host.set_loner = [](void *context, MMChunkRecordKey key) {
         static_cast<Compiler *>(context)->_pcfl->SetLoner(key.ctg, key.cno, fTrue);
     };
-    host.clear_data = [](void *context) {
-        auto &buffer = static_cast<Compiler *>(context)->_bsf;
-        buffer.FReplace(pvNil, 0, 0, buffer.IbMac());
-    };
-    host.read_prefix = [](void *context, void *bytes, MMU32 count) {
-        static_cast<Compiler *>(context)->_bsf.FetchRgb(0, count, bytes);
-    };
-    host.remove_prefix = [](void *context, MMU32 count) {
-        static_cast<Compiler *>(context)->_bsf.FReplace(pvNil, 0, 0, count);
-    };
     host.pack_format = [](void *, MMI32 format) -> int {
         if (!vpcodmUtil->FCanDo(format, fTrue))
             return 0;
         vpcodmUtil->SetCfmtDefault(format);
         return 1;
     };
-    host.finish_data = [](void *context, MMChunkRecordKey key, int pack, int prepacked) -> int {
-        return static_cast<Compiler *>(context)->_FFinishChunkData(pack != 0, prepacked != 0, key.ctg, key.cno);
+    host.finish_data = [](void *context, MMChunkRecordKey key, int pack, int prepacked, MMPieceTable *payload) -> int {
+        return static_cast<Compiler *>(context)->_FFinishChunkData(pack != 0, prepacked != 0, key, payload);
     };
-    host.special_body = [](void *context, MMChunkRecordKey key, int kind, int pack) {
-        static_cast<Compiler *>(context)->_ParseSpecialBody(kind, pack != 0, key.ctg, key.cno);
+    host.special_body = [](void *context, MMChunkRecordKey key, int kind, int pack,
+                           const MMChunkySource *source, MMPieceTable *payload) {
+        static_cast<Compiler *>(context)->_ParseSpecialBody(kind, pack != 0, key, source, payload);
     };
     host.finish_archive = [](void *context) -> int {
         return static_cast<Compiler *>(context)->_pcfl->FSave(kctgChkCmp, pvNil);

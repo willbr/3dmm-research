@@ -42295,3 +42295,36 @@ matched. All 144 retail verdicts matched, including 45 differences and 40
 inconclusive comparisons. Sharing storage for 6,935 hash-verified duplicate
 images from older completed suites freed 1,247 MiB. Evidence is in
 `tmp/c89-chunky-payload-writer`.
+
+## C89 Chomp payload buffer (9 December 2026)
+
+The C assembler owns the piece table used for mixed source bytes and file
+extents, `PACKEDFILE` prefixes, collection rows and archive writes. The C fixtures
+cover the small-file copy and retained-extent paths, release after a failed
+insertion, and deferred read errors during prefix inspection and collection
+staging. Failed reads prevent publication.
+
+Across SDL x64, SDL x86 and classic x86, 21 successful Chomp fixtures produced
+byte-identical archives, and 13 rejected fixtures reproduced their diagnostics.
+The missing-file fixture used the separate classic diagnostic baseline with
+the internal source line of the platform debug warning normalized. All eight
+generated Studio archives, the 40,411,649-byte Studio listing and the
+1,594-byte native forest snapshot matched the preceding build.
+
+The Chomp pipeline, 212 focused tests and 30 C89 syntax checks passed. The
+changed C files also compiled with strict C89 on Windows x86 and x64 and Linux
+x64. Native SDL x64 and classic x86 round trips matched the previous movie bytes
+and 18 fingerprints each. Studio rebuilt and Marcus relaunched.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs
+and nine workflow images matched. Studio rejected the malformed VMM and restored
+its previous mounts, actor state and viewport. Retail reopened all three saved
+movies with matching actor state in suite `20261209T024119Z-7de20fd7`.
+
+Playback suite `20261209T024146Z-38e9b851` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Against `20261209T021940Z-3c365007`,
+all 251 seek images per player matched. All eight Marcus frame and presentation
+sequences and both audible PCM captures matched, as did all eight SDL frame,
+presentation and sound-event sequences. All 144 retail comparison verdicts
+matched, including 45 differences and 40 inconclusive comparisons. Evidence
+is in `tmp/c89-chunky-payload-buffer`.
