@@ -45702,3 +45702,32 @@ recorded retail captures. SDL Studio and Marcus each reproduced their
 All 18 retail verdicts repeated, including the existing differences.
 
 Evidence is in `tmp/c89-scene-world-binding`.
+
+## C89 scene seeks for thumbnail capture (9 December 2026)
+
+Studio thumbnail generation binds the live scene runtime before the opening
+seek and before restoring the saved frame. The controller fixture checks that
+it draws with the opening camera and restores the later camera and event cursor
+with sound playback and authored waits disabled. An opening seek failure keeps
+the existing thumbnail. A restore failure keeps the published thumbnail and the
+partial scene frame.
+
+All 58 focused x64 checks, 28 standalone x86 checks, nine Classic x86 checks
+and five additional native x64 checks passed. The native scene-content traces,
+including both thumbnail pixel records, matched byte for byte. The native scene
+events, scene runtime, world, actor and Classic sound traces also matched.
+Studio and Marcus rebuilt, and Marcus relaunched.
+
+Studio saved a movie from frame five with a prop and caption visible on the
+opening frame and a second prop entering later. Both versions retained the
+frame-five state after saving and reproduced visible content at frames one and
+five after reopening. The state reports, saved movies and unpacked 12,016-byte
+THUM records matched byte for byte.
+
+Suite `20261209T214227Z-b5cfa489` captured fresh seeks and playback of the
+saved movie in retail, SDL Studio and Marcus. Each player reproduced all
+five authored frame positions in both modes, and both ports matched all
+five retail seek images. SDL Studio differed from retail in the timing
+of two frame presentations.
+
+Evidence is in `tmp/c89-thumbnail-scene-runtime`.

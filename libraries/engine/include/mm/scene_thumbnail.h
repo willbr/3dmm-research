@@ -66,7 +66,9 @@ extern "C"
         void (*dimensions)(void *, MMI32 *width, MMI32 *height);
         void *(*new_port)(void *, const MMMaskedRect *);
         void (*palette)(void *, void *port), (*release_port)(void *, void *port);
-        int (*seek)(void *, MMI32 frame), (*text_mode)(void *, void *view);
+        /* Bind the current scene before each thumbnail seek. */
+        void (*bind_runtime)(void *, MMSceneRuntimeServices *);
+        int (*text_mode)(void *, void *view);
         void (*draw)(void *, void *view, void *port, const MMMaskedRect *);
         void *copy_context;
         void (*copy)(void *, void *source, void *target, const MMMaskedRect *, const MMMaskedRect *);
@@ -83,8 +85,8 @@ extern "C"
      * backend diagnostics/failure prefixes retain native behavior. The selected objects
      * and view are borrowed throughout. Selection services use the same owner;
      * primary-only restoration (including its extra-selection effects) is preserved.
-     * Every exit resumes sound at the saved time. Failed initial seek keeps its partial
-     * frame change and restores only masks/ports. Successful rendering drops the old
+     * Every exit resumes sound at the saved time. Failed initial seek keeps its
+     * partial frame change and restores only masks/ports. Successful rendering drops the old
      * thumbnail before allocation and publishes even NULL before unlock. A saved frame
      * restores only inside (first,last]; restoration failure remains nonfatal. The
      * accessor updates before returning the borrowed owned-thumbnail pointer. */

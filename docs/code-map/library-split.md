@@ -2448,6 +2448,12 @@ final C-only integration remain conversion work. No Marcus UI tests were added.
 
 ### Scene thumbnail generation and dirty propagation
 
+Studio's thumbnail controller binds the live C89 scene runtime for the seek
+to the opening frame and the restore to the saved frame. Both seeks retain
+the thumbnail operation's sound and pause mask and use the normal frame
+publication rules. The graphics host supplies the offscreen ports, drawing
+and bitmap creation.
+
 The saved-thumbnail path resolves the slot-zero THUM link through the shared
 chunk graph and reads the decoded payload through a C-owned block. Studio loads
 it into the C bitmap record held by its native resource object. Marcus uses the

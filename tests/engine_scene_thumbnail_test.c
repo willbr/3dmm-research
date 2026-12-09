@@ -2,6 +2,8 @@
 #include "mm/chunk_storage.h"
 #include "mm/codec.h"
 #include "mm/collections.h"
+#include "mm/playback.h"
+#include "mm/scene_sound.h"
 #include "engine_resource_block_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,11 +24,16 @@ typedef struct Port
 typedef struct Host
 {
     MMSceneOwner owner;
+    MMTextBoxState caption;
+    MMPlaybackState playback;
+    void *caption_member;
     int movie, view, actor, text, old_bitmap, new_bitmap, pixels;
     Port ports[2];
     int trace[128], traces, has_view, dirty, muted, mode, mode_changes, fail_port, port_calls, fail_seek, seek_calls,
         fail_bitmap;
     int old_refs, new_refs, copy_live, mark_calls, actor_hilited, text_selected;
+    int published, pauses, sounds;
+    MMI32 camera, drawn_camera;
     MMU32 initial_mask;
 } Host;
 static void event(Host *h, int n)
@@ -107,18 +114,80 @@ static void release_port(void *p, void *port)
     event(h, v == h->ports ? 12 : 13);
     CHECK(h->owner.runtime.disabled == (h->fail_port == 2 ? h->initial_mask : h->initial_mask | 3U));
 }
-static int seek(void *p, MMI32 frame)
+static int caption_view_count(void *p, MMTextBoxOperation operation, MMTextBoxRequest *request)
 {
-    Host *h = (Host *)p;
-    ++h->seek_calls;
+    Host *h = p;
+    CHECK(operation == MM_TBOX_VIEW_COUNT);
+    request->value = 0;
+    return h->seek_calls == h->fail_seek ? -3 : 1;
+}
+static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
+{
+    Host *h = p;
+    MMTextBoxRuntime box = {0};
+    MMTextBoxRuntimeServices services;
+    MMI32 frame = *(const MMI32 *)context;
+    CHECK(frame == h->owner.data.currentFrame && h->owner.runtime.publication.phase == MM_MOVIE_FRAME_PREPARED);
     event(h, frame == h->owner.data.firstFrame ? 14 : 15);
+    services.context = h;
+    services.call = caption_view_count;
+    return apply(context, &h->caption, &box, &services);
+}
+static int idle(void *p)
+{
+    CHECK(((Host *)p)->muted);
+    return 0;
+}
+static void seek_notice(void *p, int kind, int value)
+{
+    Host *h = p;
+    (void)value;
     CHECK(h->muted && h->owner.runtime.disabled == (h->initial_mask | 3U));
-    if (h->copy_live)
-        CHECK(h->ports[0].refs == 1 && h->ports[1].refs == 1);
-    h->owner.data.currentFrame = frame;
-    if (h->seek_calls == 2 && h->fail_seek == 2)
-        --h->owner.data.currentFrame;
-    return h->seek_calls != h->fail_seek;
+    if (kind == MM_SCENE_INVALIDATE)
+    {
+        CHECK(h->owner.runtime.publication.phase == MM_MOVIE_FRAME_COMMITTED &&
+              h->owner.runtime.publication.frame == h->owner.data.currentFrame);
+        ++h->published;
+    }
+    else
+        CHECK(kind == MM_SCENE_RESET_PAUSE || kind == MM_SCENE_SOUND_INDICATOR);
+}
+static int set_camera(void *p, MMBackgroundOwner *background, MMI32 camera)
+{
+    Host *h = p;
+    CHECK(background == h->owner.background);
+    h->camera = camera;
+    return 1;
+}
+static void pause_type(void *p, int type)
+{
+    Host *h = p;
+    CHECK(type == MM_PLAYBACK_WAIT_TIME);
+    ++h->pauses;
+}
+static void play_sound(void *p, MMSceneSound *packet, MMU32 start)
+{
+    Host *h = p;
+    CHECK(packet && start == 0);
+    ++h->sounds;
+}
+static void bind_runtime(void *p, MMSceneRuntimeServices *out)
+{
+    Host *h = p;
+    MMSceneRuntimeServices runtime = {0};
+    ++h->seek_calls;
+    CHECK(h->muted && h->owner.runtime.disabled == (h->initial_mask | 3U));
+    CHECK(h->copy_live == (h->seek_calls == 2) && h->ports[0].refs == 1 && h->ports[1].refs == 1);
+    runtime.context = runtime.events.context = h;
+    runtime.events.owner = &h->owner;
+    runtime.events.with_caption = with_caption;
+    runtime.events.set_camera = set_camera;
+    runtime.events.pause_type = pause_type;
+    runtime.events.play_sound = play_sound;
+    runtime.events.playback = &h->playback;
+    runtime.playing = runtime.recording = idle;
+    runtime.notice = seek_notice;
+    *out = runtime;
 }
 static int mode(void *p, void *v)
 {
@@ -172,6 +241,7 @@ static void draw(void *p, void *v, void *port, const MMMaskedRect *r)
     CHECK(h->muted && h->owner.data.currentFrame == h->owner.data.firstFrame);
     CHECK(!(h->mode ? h->owner.selected_text : h->owner.selected_actor));
     CHECK(!h->actor_hilited && !h->text_selected);
+    h->drawn_camera = h->camera;
     event(h, 21);
     if (h->mode_changes)
         h->mode = !h->mode;
@@ -256,6 +326,11 @@ static MMSceneThumbnailServices init(Host *h)
     CHECK(mm_scene_owner_init(&h->owner, &h->movie, 1, NULL));
     h->owner.data.currentFrame = 5;
     h->owner.data.lastFrame = 9;
+    h->caption.current = h->owner.data.currentFrame;
+    h->caption_member = h;
+    h->owner.members[MM_SCENE_TEXTS].count = 1;
+    h->owner.members[MM_SCENE_TEXTS].storage.buffers[0].data = (unsigned char *)&h->caption_member;
+    mm_playback_state_init(&h->playback);
     h->initial_mask = h->owner.runtime.disabled = 128;
     h->has_view = h->dirty = h->old_refs = 1;
     h->owner.background = background;
@@ -285,7 +360,7 @@ static MMSceneThumbnailServices init(Host *h)
     s.new_port = new_port;
     s.palette = palette;
     s.release_port = release_port;
-    s.seek = seek;
+    s.bind_runtime = bind_runtime;
     s.text_mode = mode;
     s.draw = draw;
     s.copy_context = h;
@@ -340,6 +415,27 @@ static void test_gates(void)
         }
     }
 }
+static void add_capture_events(Host *h)
+{
+    MMSceneTrack *track = &h->owner.tracks[MM_SCENE_FRAMES];
+    MMSceneTrackEvent row = {0};
+    MMSceneSound sound = {0, 2, 0, 0};
+    MMI32 pause[2] = {MM_PLAYBACK_WAIT_TIME, 12};
+    MMI32 camera;
+    for (camera = 1; camera <= 2; ++camera)
+    {
+        row.frame = camera == 1 ? 1 : 5;
+        row.kind = MM_SCENE_CHANGE_CAMERA;
+        CHECK(mm_scene_track_insert(track, track->rows.count, sizeof(camera), &camera, &row));
+        row.kind = MM_SCENE_PLAY_SOUND;
+        CHECK(mm_scene_track_insert(track, track->rows.count, sizeof(sound), &sound, &row));
+        row.kind = MM_SCENE_PAUSE;
+        CHECK(mm_scene_track_insert(track, track->rows.count, sizeof(pause), pause, &row));
+    }
+    h->owner.runtime.next_event = (MMI32)track->rows.count;
+    h->camera = 2;
+}
+
 static void test_render(void)
 {
     Host h;
@@ -350,8 +446,11 @@ static void test_render(void)
         s = init(&h);
         h.mode = i == 1;
         h.mode_changes = i == 2;
+        if (!i)
+            add_capture_events(&h);
         CHECK(mm_scene_thumbnail(&s) == &h.new_bitmap && h.new_refs == 1 && !h.old_refs);
-        CHECK(h.owner.data.currentFrame == 5 && h.seek_calls == 2 && !h.muted);
+        CHECK(h.owner.data.currentFrame == 5 && h.caption.current == 5 && h.seek_calls == 2 && h.published == 2 &&
+              !h.muted);
         {
             int e[] = {3,  4,  6,  7,  8,  9,  10, 11, 14, 16, 17, 21, 16,
                        19, 22, 24, 27, 28, 29, 30, 12, 13, 15, 23, 5};
@@ -361,10 +460,17 @@ static void test_render(void)
                 e[13] = 20;
             expect(&h, e, sizeof(e) / sizeof(*e));
         }
+        if (!i)
+        {
+            CHECK(h.drawn_camera == 1 && h.camera == 2 && h.owner.runtime.next_event == 6);
+            CHECK(h.pauses == 2 && !h.sounds && h.playback.wait == MM_PLAYBACK_WAIT_NONE && !h.playback.pauseTicks);
+            mm_scene_track_dispose(&h.owner.tracks[MM_SCENE_FRAMES]);
+        }
     }
     s = init(&h);
     h.fail_seek = 1;
     CHECK(mm_scene_thumbnail(&s) == &h.old_bitmap && h.old_refs == 1 && h.owner.data.currentFrame == 1);
+    CHECK(h.caption.current == 5 && !h.published && h.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
     {
         const int e[] = {3, 4, 6, 7, 8, 9, 10, 11, 14, 12, 13, 5};
         expect(&h, e, 12);
@@ -375,7 +481,8 @@ static void test_render(void)
     CHECK(h.trace[h.traces - 2] == 23 && h.trace[h.traces - 1] == 5);
     s = init(&h);
     h.fail_seek = 2;
-    CHECK(mm_scene_thumbnail(&s) == &h.new_bitmap && h.owner.data.currentFrame == 4 && h.seek_calls == 2);
+    CHECK(mm_scene_thumbnail(&s) == &h.new_bitmap && h.owner.data.currentFrame == 5 && h.seek_calls == 2);
+    CHECK(h.caption.current == 1 && h.published == 1 && h.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
     s = init(&h);
     h.owner.data.currentFrame = 1;
     CHECK(mm_scene_thumbnail(&s) == &h.new_bitmap && !h.seek_calls);

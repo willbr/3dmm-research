@@ -5433,9 +5433,14 @@ The controller fixtures copy working RGB and depth into the background and
 reload the retained background before restoring actors and captions. The
 alternate snapshot hook has been removed.
 
-Next, bind the live scene runtime for thumbnail capture so the C89 controller
-can seek to the opening frame and restore the playhead without the native
-frame-seek adapter.
+The thumbnail controller binds the live scene runtime for both the opening
+seek and the saved-frame restore. Both seeks keep sound and authored waits
+disabled. A failed opening seek keeps the old thumbnail, while a failed
+restore keeps the newly published thumbnail and the partial frame state.
+The native frame-seek adapter has been removed.
+
+Next, route scene transition undo through the live scene runtime for its
+post-switch seek.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

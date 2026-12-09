@@ -173,6 +173,13 @@ static void select_for_view(void *view, void *actor, void *text, const MMSceneTh
     else
         mm_scene_select_actor(actor, &s->selection);
 }
+static int seek_frame(const MMSceneThumbnailServices *s, MMI32 frame)
+{
+    MMSceneRuntimeServices runtime;
+    s->bind_runtime(s->context, &runtime);
+    return mm_scene_goto(frame, &runtime);
+}
+
 void mm_scene_update_thumbnail(const MMSceneThumbnailServices *s)
 {
     MMMaskedRect full = {0, 0, 0, 0},
@@ -203,7 +210,7 @@ void mm_scene_update_thumbnail(const MMSceneThumbnailServices *s)
     disabled = runtime->disabled;
     runtime->disabled |= MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS;
     frame = data->currentFrame;
-    if (data->currentFrame != data->firstFrame && !s->seek(s->context, data->firstFrame))
+    if (data->currentFrame != data->firstFrame && !seek_frame(s, data->firstFrame))
     {
         s->release_port(s->context, source);
         s->release_port(s->context, target);
@@ -223,7 +230,7 @@ void mm_scene_update_thumbnail(const MMSceneThumbnailServices *s)
     s->release_port(s->context, source);
     s->release_port(s->context, target);
     if (frame > data->firstFrame && frame <= data->lastFrame)
-        s->seek(s->context, frame);
+        seek_frame(s, frame);
     runtime->disabled = disabled;
     s->end_copy(s->copy_context);
 resume:

@@ -1839,7 +1839,7 @@ MMSceneThumbnailServices Scene::_ThumbnailServices(void *graphics)
         static_cast<PGraphicsPort>(port)->SetOffscreenColors(static_cast<Scene *>(p)->Pmvie()->PglclrThumbPalette());
     };
     s.release_port = [](void *, void *port) { static_cast<PGraphicsPort>(port)->Release(); };
-    s.seek = [](void *p, MMI32 frame) { return int(static_cast<Scene *>(p)->FGotoFrm(frame)); };
+    s.bind_runtime = _BindRuntime;
     s.text_mode = [](void *, void *view) { return int(static_cast<PMovieView>(view)->FTextMode()); };
     s.draw = [](void *, void *view, void *port, const MMMaskedRect *r) {
         auto bounds = ThumbnailRect(*r);
