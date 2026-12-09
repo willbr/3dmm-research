@@ -16,6 +16,7 @@
 #include "mm/chunky_collection.h"
 #include "mm/chunky_decompile.h"
 #include "mm/file_ops.h"
+#include "mm/sound_payload.h"
 #include "mm/studio_resource.h"
 #include <cstring>
 ASSERTNAME
@@ -393,39 +394,35 @@ void Compiler::_ParseBodyPalette(bool fPack, ChunkTagOrType ctg, ChunkNumber cno
 /***************************************************************************
     Parse a midi import command from the source file.
 ***************************************************************************/
-void Compiler::_ParseBodyMidi(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
+void Compiler::_ParseBodyMidi(bool pack, MMChunkRecordKey key)
 {
     AssertThis(0);
-    Filename fni;
-    MMChunkySourceToken tok;
-    PMidiStream pmids;
-
-    if (!_FGetPath(&fni))
+    Filename name;
+    if (!_FGetPath(&name))
     {
         _Error(ertBodyFile);
-        goto LFail;
+        _SkipPastTok(ttEndChunk);
+        return;
     }
 
-    if (pvNil == (pmids = MidiStream::PmidsReadNative(&fni)))
+    auto path = name.CoreValue();
+    const auto archive = _pcfl->WriteOwnerIndex();
+    const MMArchivePayloadOptions options{pack ? PackChunkBlock : nullptr, nullptr, 0};
+    const int status = mm_midi_import_archive(KauaiWorkingFileServices(), &path, FError() ? nullptr : &archive,
+                                              key, &options);
+    if (status == MM_MIDI_IMPORT_FILE)
     {
         _Error(ertReadMidi);
-        goto LFail;
+        _SkipPastTok(ttEndChunk);
+        return;
     }
+    if (status == MM_MIDI_IMPORT_WRITE)
+        _Error(ertOom);
 
-    if (!FError())
-    {
-        if (!_FWriteResource(fPack, pmids->CbOnFile(), {ctg, cno}, pmids,
-            [](void *value, PDataBlock block) { return static_cast<PMidiStream>(value)->FWrite(block); }))
-        {
-            _Error(ertOom);
-        }
-    }
-    ReleasePpo(&pmids);
-
-    if (mm_chunky_input_next(&_input, &tok, MM_CHUNKY_READ_CLEAN) && ttEndChunk != tok.kind)
+    MMChunkySourceToken token;
+    if (mm_chunky_input_next(&_input, &token, MM_CHUNKY_READ_CLEAN) && token.kind != ttEndChunk)
     {
         _Error(ertNeedEndChunk);
-    LFail:
         _SkipPastTok(ttEndChunk);
     }
 }
@@ -545,7 +542,7 @@ void Compiler::_ParseSpecialBody(int kind, bool pack, MMChunkRecordKey key, cons
     case ttBitmap:
     case ttMask: _ParseBodyBitmap(pack, kind == ttMask, key.ctg, key.cno); break;
     case ttPalette: _ParseBodyPalette(pack, key.ctg, key.cno); break;
-    case ttMidi: _ParseBodyMidi(pack, key.ctg, key.cno); break;
+    case ttMidi: _ParseBodyMidi(pack, key); break;
     case ttCursor: _ParseBodyCursor(pack, key); break;
     case ttAl:
     case ttGl:

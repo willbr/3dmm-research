@@ -1,6 +1,7 @@
 /* MIDI policy converted from Kauai midi.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/midi.h"
+#include "mm/file_owner.h"
 #include <string.h>
 static int variable(const MMMidiParser *p, MMU32 *at, MMU32 *value)
 {
@@ -342,4 +343,30 @@ int mm_midi_import(const void *data, MMU32 bytes, MMCollectionStorage *s, MMU32 
     }
     *length = size;
     return 1;
+}
+
+int mm_midi_import_stream(const MMReadStream *stream, MMCollectionStorage *scratch, MMU32 *length)
+{
+    MMCollectionStorage input;
+    int ok;
+    if (!stream || stream->length < 14 || !scratch || !length ||
+        mm_storage_init(&input, &scratch->allocator) != MM_STORAGE_OK)
+        return 0;
+    ok = mm_storage_read(&input, stream, 0, stream->length, 0) == MM_STORAGE_OK &&
+         mm_midi_import(input.buffers[0].data, stream->length, scratch, length);
+    mm_storage_dispose(&input);
+    return ok;
+}
+
+int mm_midi_import_file(const MMBlockFileServices *files, void *path, MMCollectionStorage *scratch, MMU32 *length)
+{
+    MMBlockFileView view;
+    MMReadStream stream;
+    int ok;
+    if (!mm_block_file_open_extent(files, path, MM_FILE_DENY_WRITE, &view.extent))
+        return 0;
+    view.files = files;
+    ok = mm_block_file_reader(&view, &stream) == MM_DATA_OK && mm_midi_import_stream(&stream, scratch, length);
+    files->release(files->context, view.extent.file);
+    return ok;
 }

@@ -67,7 +67,7 @@ class Compiler : public Compiler_PAR
     void _ParseBodyMeta(bool fPack, ChunkTagOrType ctg, ChunkNumber cno);
     void _ParseBodyBitmap(bool fPack, bool fMask, ChunkTagOrType ctg, ChunkNumber cno);
     void _ParseBodyPalette(bool fPack, ChunkTagOrType ctg, ChunkNumber cno);
-    void _ParseBodyMidi(bool fPack, ChunkTagOrType ctg, ChunkNumber cno);
+    void _ParseBodyMidi(bool pack, MMChunkRecordKey key);
     void _ParseBodyCursor(bool pack, MMChunkRecordKey key);
     void _ParseBodyCollection(bool pack, int kind, MMChunkRecordKey, const MMChunkySource *, MMPieceTable *payload);
     void _ParseBodyScript(bool fPack, bool fInfix, ChunkTagOrType ctg, ChunkNumber cno);

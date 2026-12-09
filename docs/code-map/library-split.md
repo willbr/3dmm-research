@@ -9774,6 +9774,13 @@ C writes the cursor group's fixed records, planes and row locations through
 the archive writer, with optional packing. A failed input or invalid row
 stops publication. Kauai resolves paths and supplies file and error services.
 
+Standard MIDI import now snapshots bounded input in C89 for the existing
+track parser. Chomp and `MidiStream` share the registered-file reader, which
+releases the file after decoding. Studio uses the same decoder over its
+already-open sound stream. Chomp publishes the converted track through the
+C archive writer with optional packing, including zero-byte tracks from
+valid tempo-only files.
+
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned
 locks, restoration, partial-I/O errors, overshoot rejection, temporary/read/write/

@@ -200,36 +200,25 @@ PMidiStream MidiStream::PmidsReadNative(Filename *pfni)
 {
     AssertPo(pfni, ffniFile);
 
-    auto file = FileObject::PfilOpen(pfni);
-    if (!file)
-        return nullptr;
-    FileLocation location;
-    location.pfil = file;
-    location.fp = 0;
-    location.cb = file->FpMac();
-    HQ source = nullptr;
+    auto path = pfni->CoreValue();
     PMidiStream result = nullptr;
     MMCollectionStorage scratch;
+    MMU32 bytes;
     mm_storage_init(&scratch, nullptr);
-    if (location.cb > 0 && location.FReadHq(&source, location.cb, 0))
+    if (mm_midi_import_file(KauaiWorkingFileServices(), &path, &scratch, &bytes) && (result = NewObj MidiStream))
     {
-        MMU32 bytes;
-        const bool ok = mm_midi_import(PvLockHq(source), location.cb, &scratch, &bytes) != 0;
-        UnlockHq(source);
-        if (ok && (result = NewObj MidiStream))
+        if (FAllocHq(&result->_hqrgb, bytes, fmemNil, mprNormal))
         {
-            if (FAllocHq(&result->_hqrgb, bytes, fmemNil, mprNormal))
+            if (bytes)
             {
                 CopyPb(scratch.buffers[0].data, PvLockHq(result->_hqrgb), bytes);
                 UnlockHq(result->_hqrgb);
             }
-            else
-                ReleasePpo(&result);
         }
+        else
+            ReleasePpo(&result);
     }
     mm_storage_dispose(&scratch);
-    FreePhq(&source);
-    ReleasePpo(&file);
     return result;
 }
 

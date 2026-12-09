@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef MM_ENGINE_SOUND_PAYLOAD_H
 #define MM_ENGINE_SOUND_PAYLOAD_H
+#include "chunk_storage.h"
 #include "resource_cache.h"
 #include <stddef.h>
 #ifdef __cplusplus
@@ -34,6 +35,16 @@ extern "C"
     } MMSoundPayloadServices;
     void *mm_midi_payload_read(MMOwnedBlock *, const MMSoundPayloadServices *);
     int mm_midi_payload_fetch(MMOwnedBlock *, void *object_out, void *size_out, const MMSoundPayloadServices *);
+    enum MMMidiArchiveImportResult
+    {
+        MM_MIDI_IMPORT_OK,
+        MM_MIDI_IMPORT_FILE,
+        MM_MIDI_IMPORT_WRITE
+    };
+    /* Convert a registered SMF into a staged millisecond track before writing
+     * the archive payload. A null archive checks the source without writing. */
+    int mm_midi_import_archive(const MMBlockFileServices *, void *path, const MMArchiveWriter *, MMChunkRecordKey,
+                               const MMArchivePayloadOptions *);
     int mm_wave_payload_fetch(MMOwnedBlock *, void *object_out, void *size_out, const MMSoundPayloadServices *);
     int mm_wave_stream_fetch(MMOwnedBlock *, void *object_out, void *size_out, const MMSoundPayloadServices *);
     /* Prepare a stream with its own backing, without modifying the source.

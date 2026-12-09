@@ -4811,9 +4811,18 @@ and stages the cursor group before publishing it through the archive writer.
 The mutable input snapshot preserves the original result when two directory
 entries share an image offset. Native code supplies paths and diagnostics.
 
-Next, route Chomp's MIDI file imports from registered input extents through
-the C MIDI parser and directly into the archive writer. Reuse that file
-adapter for native MIDI callers that still build a `MidiStream`.
+Chomp now reads registered MIDI files through the C89 parser and writes its
+millisecond tracks directly through the archive writer. The source snapshot
+stays live while the parser merges or sequences borrowed tracks. The legacy
+`MidiStream` entry point uses the same registered-file reader, and Studio's
+sound import uses the same bounded-stream decoder. A tempo-only file can
+still produce an empty track.
+
+Next, move Chomp's indexed `BITMAP`, `MASK` and `PALETTE` imports onto the C89
+file and archive writer path. Reuse the existing BMP and masked-bitmap
+decoders and preserve palette validation and source diagnostics. Cover
+top-down images, padded rows and RLE8, including palette-only reads of a
+file whose pixel stream fails to decode.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -1,6 +1,7 @@
 /* Sound payload factories converted from Kauai midi.cpp, sdl_sound.cpp and sndam.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/sound_payload.h"
+#include "mm/midi.h"
 #include "mm/wave.h"
 #include <string.h>
 
@@ -46,6 +47,29 @@ fail:
     s->invalidate(s->context, object_out, sizeof(object));
     s->invalidate(s->context, size_out, 4);
     return 0;
+}
+
+static int write_imported_midi(void *data, const MMStorageWriter *writer)
+{
+    return !writer->length || writer->write_at(writer->context, 0, data, writer->length);
+}
+
+int mm_midi_import_archive(const MMBlockFileServices *files, void *path, const MMArchiveWriter *archive,
+                           MMChunkRecordKey key, const MMArchivePayloadOptions *options)
+{
+    MMCollectionStorage decoded;
+    MMU32 bytes;
+    int result = MM_MIDI_IMPORT_FILE;
+    mm_storage_init(&decoded, NULL);
+    if (mm_midi_import_file(files, path, &decoded, &bytes))
+    {
+        result = MM_MIDI_IMPORT_OK;
+        if (archive && mm_archive_write_payload(archive, key, bytes, options, write_imported_midi,
+                                               decoded.buffers[0].data) != MM_CHUNK_OK)
+            result = MM_MIDI_IMPORT_WRITE;
+    }
+    mm_storage_dispose(&decoded);
+    return result;
 }
 
 int mm_wave_payload_fetch(MMOwnedBlock *block, void *object_out, void *size_out, const MMSoundPayloadServices *s)

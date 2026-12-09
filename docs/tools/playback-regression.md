@@ -42401,3 +42401,41 @@ sequences and both audible PCM captures matched, as did all eight SDL frame,
 presentation and sound-event sequences. All 144 retail comparison verdicts
 matched, including 45 differences and 40 inconclusive comparisons. Evidence
 is in `tmp/c89-chomp-cursor-import`.
+
+## C89 Chomp MIDI import (9 December 2026)
+
+Chomp writes MIDI tracks through the C archive writer after decoding the
+registered input file. The legacy `MidiStream` entry point uses the same
+file reader, and Studio sound import shares the bounded-stream decoder. The
+C sound fixture checks allocation failure during the input snapshot, release
+after a failed size or read operation, truncated MIDI and archive write errors.
+
+SDL x64, SDL x86 and classic x86 each matched the preceding Chomp build on
+36 successful archives and 35 rejected inputs. MIDI cases cover the first
+track, merged and sequential tracks, SMPTE timing, skipped chunks and a
+tempo-only file that writes an empty track. Diagnostics matched for missing
+paths or terminators and imports after an earlier error. Packed and unpacked
+imports matched, as did the five same-name compile cases, eight generated
+Studio archives and the 40,411,649-byte listing. Each native build reproduced
+the 314,180-byte sound payload snapshot, including MIDI imports, event peeks
+and PCM/ADPCM encoding.
+
+The C sound payload and resource fixtures passed on all four builds. The
+Chomp pipeline, 212 focused tests and 30 C89 syntax checks passed. The changed
+C files and fixture compiled in strict C89 on Windows x86 and x64 and Linux
+x64. Studio rebuilt and Marcus relaunched. SDL x64 and classic x86 native
+round trips matched the previous movie bytes and 18 fingerprints each.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs
+and nine workflow images matched. Studio rejected the malformed VMM and restored
+its previous mounts, actor state and viewport. Retail reopened all three saved
+movies with matching actor state in suite `20261209T032637Z-552bbf81`.
+
+Playback suite `20261209T032706Z-907ad244` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Against `20261209T031311Z-89ba1d64`,
+all 251 seek images per player matched. All eight Marcus frame and presentation
+sequences and both audible PCM captures matched, as did all eight SDL frame,
+presentation and sound-event sequences. All 144 retail comparison verdicts
+matched, including 45 differences and 40 inconclusive comparisons. Sharing
+storage for 7,195 hash-verified duplicate images from older suites freed
+1,536 MiB. Evidence is in `tmp/c89-chomp-midi-import`.

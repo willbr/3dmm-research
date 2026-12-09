@@ -1,5 +1,6 @@
 #include "mm/midi.h"
 #include "mm/audioman.h"
+#include "mm/file_owner.h"
 #include "mm/wave.h"
 #include "mm/wave_import.h"
 #include "mm/sound_payload.h"
@@ -34,6 +35,81 @@ static void release(void *p, void *data, MMU32 bytes)
     --f->live;
     free(data);
 }
+
+typedef struct MidiFileFixture
+{
+    const unsigned char *data;
+    MMU32 length;
+    int refs, step, fail;
+} MidiFileFixture;
+
+static void *open_midi(void *p, void *path, MMU32 flags, int create)
+{
+    MidiFileFixture *f = p;
+    assert(path == p && flags == MM_FILE_DENY_WRITE && !create && !f->refs);
+    if (++f->step == f->fail)
+        return NULL;
+    ++f->refs;
+    return p;
+}
+
+static int midi_size(void *p, void *file, MMU32 *out)
+{
+    MidiFileFixture *f = p;
+    assert(file == p && f->refs == 1);
+    if (++f->step == f->fail)
+        return 0;
+    *out = f->length;
+    return 1;
+}
+
+static int read_midi(void *p, void *file, MMU32 offset, void *out, size_t count)
+{
+    MidiFileFixture *f = p;
+    assert(file == p && f->refs == 1 && offset == 0 && count == f->length);
+    if (++f->step == f->fail)
+        return 0;
+    memcpy(out, f->data, count);
+    return 1;
+}
+
+static void release_midi(void *p, void *file)
+{
+    MidiFileFixture *f = p;
+    assert(file == p && f->refs == 1);
+    --f->refs;
+}
+
+static void midi_file(const unsigned char *data, MMU32 length)
+{
+    MidiFileFixture file = {NULL, 0, 0, 0, 0};
+    MMBlockFileNames names = {0};
+    MMBlockFileServices files = {0};
+    MMArchiveWriter bad_archive = {0};
+    MMChunkRecordKey key = {MM_SOUND_MIDI, 1};
+    int fail;
+    file.data = data;
+    file.length = length;
+    names.open = open_midi;
+    files.context = &file;
+    files.names = &names;
+    files.release = release_midi;
+    files.size = midi_size;
+    files.read = read_midi;
+    for (fail = 0; fail <= 3; ++fail)
+    {
+        file.step = 0;
+        file.fail = fail;
+        assert(mm_midi_import_archive(&files, &file, &bad_archive, key, NULL) ==
+               (fail ? MM_MIDI_IMPORT_FILE : MM_MIDI_IMPORT_WRITE));
+        assert(!file.refs && file.step == (fail ? fail : 3));
+    }
+    file.step = file.fail = 0;
+    assert(mm_midi_import_archive(&files, &file, NULL, key, NULL) == MM_MIDI_IMPORT_OK && !file.refs);
+    --file.length;
+    assert(mm_midi_import_archive(&files, &file, &bad_archive, key, NULL) == MM_MIDI_IMPORT_FILE && !file.refs);
+}
+
 static void midi(void)
 {
     static const unsigned char raw[] = {0, 0x90, 60,   64, 5,    61, 63, 0, 0xff, 0x51, 3,
@@ -44,6 +120,7 @@ static void midi(void)
     static const unsigned char expected[] = {0, 0x90, 60, 64, 0x83, 0x74, 0x80, 60, 0};
     MMMidiParser p;
     MMMidiEvent e, peek;
+    MMMemoryStream input;
     MMCollectionStorage scratch;
     MMStorageAllocator a;
     MMU32 bytes, n;
@@ -73,6 +150,7 @@ static void midi(void)
     encoded[2] = 0;
     mm_midi_parser_init(&p, encoded, 3, 0, 500000);
     assert(!mm_midi_next(&p, &e, 1));
+    assert(mm_memory_stream_init(&input, file, sizeof(file)));
     for (fail = 0; fail < 12; ++fail)
     {
         memset(&f, 0, sizeof(f));
@@ -82,7 +160,7 @@ static void midi(void)
         a.release = release;
         assert(mm_storage_init(&scratch, &a) == MM_STORAGE_OK);
         bytes = 99;
-        ok = mm_midi_import(file, sizeof(file), &scratch, &bytes);
+        ok = mm_midi_import_stream(&input.stream, &scratch, &bytes);
         if (ok)
             assert(bytes == sizeof(expected) && !memcmp(scratch.buffers[0].data, expected, bytes));
         else
@@ -102,6 +180,7 @@ static void midi(void)
     copy[18] = 0x80;
     assert(!mm_midi_import(copy, sizeof(copy), &scratch, &bytes));
     mm_storage_dispose(&scratch);
+    midi_file(file, sizeof(file));
 }
 typedef struct Import
 {

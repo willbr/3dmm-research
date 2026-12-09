@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef MM_ENGINE_MIDI_H
 #define MM_ENGINE_MIDI_H
+#include "block_owner.h"
 #include "collection_storage.h"
 #ifdef __cplusplus
 extern "C"
@@ -32,6 +33,12 @@ extern "C"
      * alias scratch. Formats 1/2 merge/sequence; other formats use the first track.
      * Unsupported arithmetic overflow fails instead of invoking undefined behavior. */
     int mm_midi_import(const void *, MMU32, MMCollectionStorage *, MMU32 *);
+    /* Snapshot a bounded source for the parser's borrowed track pointers. The
+     * result uses the same scratch and output-length contract as the byte API. */
+    int mm_midi_import_stream(const MMReadStream *, MMCollectionStorage *, MMU32 *);
+    /* Open a registered file with writes denied and release it after parsing,
+     * including on read or parse failure. Paths belong to the file provider. */
+    int mm_midi_import_file(const MMBlockFileServices *, void *path, MMCollectionStorage *, MMU32 *);
 #ifdef __cplusplus
 }
 #endif

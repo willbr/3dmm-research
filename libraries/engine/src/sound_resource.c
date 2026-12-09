@@ -356,19 +356,13 @@ int mm_sound_write(const MMReadStream *payload, int wave, MMI32 style, const MMC
 int mm_sound_import_midi(const MMReadStream *source, const MMChunkNameValue *name, MMU32 *number,
                          const MMArchiveWriter *s)
 {
-    MMCollectionStorage input, decoded;
+    MMCollectionStorage decoded;
     MMMemoryStream payload;
     MMU32 bytes;
     int parsed, result = MM_SOUND_BAD_MIDI;
-    if (!source || !source->length || source->length >= MM_STORAGE_LIMIT)
-        return result;
-    mm_storage_init(&input, NULL);
     mm_storage_init(&decoded, NULL);
-    parsed = mm_storage_resize_exact(&input, 0, source->length, MM_STORAGE_NORMAL) == MM_STORAGE_OK &&
-             mm_read_exact(source, 0, input.buffers[0].data, source->length) &&
-             mm_midi_import(input.buffers[0].data, source->length, &decoded, &bytes) &&
+    parsed = mm_midi_import_stream(source, &decoded, &bytes) &&
              mm_memory_stream_init(&payload, decoded.buffers[0].data, bytes);
-    mm_storage_dispose(&input);
     if (parsed)
         result = mm_sound_write(&payload.stream, 0, MM_SOUND_STYLE_MUSIC, name, number, s);
     mm_storage_dispose(&decoded);
