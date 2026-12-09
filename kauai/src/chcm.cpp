@@ -300,93 +300,59 @@ void Compiler::_ParseBodyMeta(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
 }
 
 /***************************************************************************
-    Parse a bitmap import command from the source file.
+    Parse a bitmap, mask or palette import command.
 ***************************************************************************/
-void Compiler::_ParseBodyBitmap(bool fPack, bool fMask, ChunkTagOrType ctg, ChunkNumber cno)
+void Compiler::_ParseBodyBitmap(int kind, bool pack, MMChunkRecordKey key)
 {
     AssertThis(0);
-    Filename fni;
-    MMChunkySourceToken tok;
-    PHP rgphp[3];
-    LegacyLong cphp;
-    PMaskedBitmapMBMP pmbmp = pvNil;
-
-    ClearPb(rgphp, size(rgphp));
-    if (!_FParseParenHeader(rgphp, 3, &cphp))
+    MMBitmapImportOptions bitmap{};
+    bitmap.kind = MM_BITMAP_IMPORT_PALETTE;
+    if (kind != ttPalette)
     {
-        _Error(ertBodyBitmapHead);
+        PHP header[3]{};
+        LegacyLong count;
+        if (!_FParseParenHeader(header, CvFromRgv(header), &count))
+        {
+            _Error(ertBodyBitmapHead);
+            return;
+        }
+        bitmap.kind = kind == ttMask ? MM_BITMAP_IMPORT_MASK : MM_BITMAP_IMPORT_IMAGE;
+        bitmap.transparent = static_cast<byte>(header[0].number);
+        bitmap.x = header[1].number;
+        bitmap.y = header[2].number;
+    }
+
+    Filename name;
+    if (!_FGetPath(&name))
+    {
+        _Error(ertBodyFile);
+        _SkipPastTok(ttEndChunk);
         return;
     }
 
-    if (!_FGetPath(&fni))
+    const auto archive = _pcfl->WriteOwnerIndex();
+    const MMArchivePayloadOptions options{pack ? PackChunkBlock : nullptr, nullptr, 0};
+    const int status = KauaiImportBitmapArchive(&name, bitmap, FError() ? nullptr : &archive, key, options);
+    if (status == MM_BITMAP_IMPORT_INPUT)
     {
-        _Error(ertBodyFile);
-        goto LFail;
-    }
-
-    if (pvNil == (pmbmp = ImportMaskedBitmap(&fni, (byte)rgphp[0].number, rgphp[1].number, rgphp[2].number,
-                                                fMask ? fmbmpMask : fmbmpNil)))
-    {
-        String stn;
-        fni.GetStnPath(&stn);
-        _Error(ertReadBitmap, stn.Psz());
-        goto LFail;
-    }
-
-    if (!FError())
-    {
-        if (!_FWriteResource(fPack, MaskedBitmapSize(pmbmp), {ctg, cno}, pmbmp,
-            [](void *value, PDataBlock block) { return WriteMaskedBitmap(static_cast<PMaskedBitmapMBMP>(value), block); }))
+        if (kind == ttPalette)
+            _Error(ertReadBitmap);
+        else
         {
-            _Error(ertOom);
+            String path;
+            name.GetStnPath(&path);
+            _Error(ertReadBitmap, path.Psz());
         }
-    }
-    ReleaseMaskedBitmap(&pmbmp);
-
-    if (mm_chunky_input_next(&_input, &tok, MM_CHUNKY_READ_CLEAN) && ttEndChunk != tok.kind)
-    {
-        _Error(ertNeedEndChunk);
-    LFail:
         _SkipPastTok(ttEndChunk);
+        return;
     }
-}
+    if (status == MM_BITMAP_IMPORT_OUTPUT)
+        _Error(ertOom);
 
-/***************************************************************************
-    Parse a palette import command from the source file.
-***************************************************************************/
-void Compiler::_ParseBodyPalette(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
-{
-    AssertThis(0);
-    Filename fni;
-    MMChunkySourceToken tok;
-    PDynamicArray pglclr;
-
-    if (!_FGetPath(&fni))
-    {
-        _Error(ertBodyFile);
-        goto LFail;
-    }
-
-    if (!FReadBitmap(&fni, pvNil, &pglclr, pvNil, pvNil, pvNil))
-    {
-        _Error(ertReadBitmap);
-        goto LFail;
-    }
-
-    if (!FError())
-    {
-        if (!_FWriteResource(fPack, pglclr->CbOnFile(), {ctg, cno}, pglclr,
-            [](void *value, PDataBlock block) { return static_cast<PDynamicArray>(value)->FWrite(block); }))
-        {
-            _Error(ertOom);
-        }
-    }
-    ReleasePpo(&pglclr);
-
-    if (mm_chunky_input_next(&_input, &tok, MM_CHUNKY_READ_CLEAN) && ttEndChunk != tok.kind)
+    MMChunkySourceToken token;
+    if (mm_chunky_input_next(&_input, &token, MM_CHUNKY_READ_CLEAN) && token.kind != ttEndChunk)
     {
         _Error(ertNeedEndChunk);
-    LFail:
         _SkipPastTok(ttEndChunk);
     }
 }
@@ -540,8 +506,8 @@ void Compiler::_ParseSpecialBody(int kind, bool pack, MMChunkRecordKey key, cons
     {
     case ttMeta: _ParseBodyMeta(pack, key.ctg, key.cno); break;
     case ttBitmap:
-    case ttMask: _ParseBodyBitmap(pack, kind == ttMask, key.ctg, key.cno); break;
-    case ttPalette: _ParseBodyPalette(pack, key.ctg, key.cno); break;
+    case ttMask:
+    case ttPalette: _ParseBodyBitmap(kind, pack, key); break;
     case ttMidi: _ParseBodyMidi(pack, key); break;
     case ttCursor: _ParseBodyCursor(pack, key); break;
     case ttAl:

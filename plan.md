@@ -4818,11 +4818,16 @@ stays live while the parser merges or sequences borrowed tracks. The legacy
 sound import uses the same bounded-stream decoder. A tempo-only file can
 still produce an empty track.
 
-Next, move Chomp's indexed `BITMAP`, `MASK` and `PALETTE` imports onto the C89
-file and archive writer path. Reuse the existing BMP and masked-bitmap
-decoders and preserve palette validation and source diagnostics. Cover
-top-down images, padded rows and RLE8, including palette-only reads of a
-file whose pixel stream fails to decode.
+Chomp's indexed `BITMAP`, `MASK` and `PALETTE` imports now read registered
+files and publish resource payloads through the C89 archive writer. The BMP
+decoder shares header, palette and row reads with the native bitmap API.
+C encodes masked rows and writes the palette array in its native wire layout.
+Palette-only imports keep their own validation and succeed without decoding
+the pixel stream.
+
+Next, replace Chomp's `META` resource write adapter with the C picture writer.
+Keep Windows GDI import behind its native service interface and compare the
+classic EMF, WMF and placeable-WMF outputs and the SDL rejection diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

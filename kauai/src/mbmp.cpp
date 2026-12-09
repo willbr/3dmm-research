@@ -292,6 +292,21 @@ bool FReadBitmap(Filename *filename, byte **pixels, PDynamicArray *palette, Lega
 #endif
 }
 
+int KauaiImportBitmapArchive(PFilename filename, const MMBitmapImportOptions &bitmap, const MMArchiveWriter *archive,
+                             MMChunkRecordKey key, const MMArchivePayloadOptions &options)
+{
+    AssertPo(filename, ffniFile);
+#ifndef MAC
+    const auto services = BitmapServices(nullptr);
+    const MMBitmapImportHost host{KauaiWorkingFileServices(), &services, &MaskedHost().bitmap};
+    auto path = filename->CoreValue();
+    return mm_bitmap_import_archive(&host, &path, &bitmap, archive, key, &options);
+#else
+    RawRtn();
+    return MM_BITMAP_IMPORT_INPUT;
+#endif
+}
+
 /***************************************************************************
     Writes a given bitmap to a given file.
 

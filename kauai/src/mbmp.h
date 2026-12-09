@@ -16,6 +16,7 @@
 #ifndef MBMP_H
 #define MBMP_H
 #include "color.h"
+#include "mm/bitmap_file.h"
 #include "mm/collection_storage.h"
 #include "mm/masked_bitmap.h"
 class Region;
@@ -75,6 +76,8 @@ bool DrawMaskedBitmap8(PMaskedBitmapMBMP, const KauaiPixels::Surface8 &, const R
 // reads a bitmap from the given file
 bool FReadBitmap(Filename *pfni, byte **pprgb, PDynamicArray *ppglclr, LegacyLong *pdxp, LegacyLong *pdyp, bool *pfUpsideDown,
                  byte bTransparent = 0);
+int KauaiImportBitmapArchive(PFilename, const MMBitmapImportOptions &, const MMArchiveWriter *, MMChunkRecordKey,
+                             const MMArchivePayloadOptions &);
 
 // writes a bitmap file
 bool FWriteBitmap(Filename *pfni, byte *prgb, PDynamicArray pglclr, LegacyLong dxp, LegacyLong dyp, bool fUpsideDown = fTrue);

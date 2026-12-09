@@ -9781,6 +9781,13 @@ already-open sound stream. Chomp publishes the converted track through the
 C archive writer with optional packing, including zero-byte tracks from
 valid tempo-only files.
 
+Chomp's indexed bitmap, mask and palette imports read registered BMP extents
+and share header, RLE and palette reads with the legacy bitmap API. Image
+imports feed the C masked-bitmap encoder with the authored orientation,
+transparent index and placement. Palette imports write the BGR array through
+the same archive writer without reading pixel data. Chomp supplies native
+paths and diagnostics.
+
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned
 locks, restoration, partial-I/O errors, overshoot rejection, temporary/read/write/

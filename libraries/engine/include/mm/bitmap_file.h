@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef MM_ENGINE_BITMAP_FILE_H
 #define MM_ENGINE_BITMAP_FILE_H
+#include "chunk_storage.h"
 #include "types.h"
 #ifdef __cplusplus
 extern "C"
@@ -59,6 +60,37 @@ extern "C"
                              const MMBitmapServices *);
     int mm_bitmap_write(void *filename, const void *pixels, void *palette, MMI32 width, MMI32 height,
                               int flip_rows, const MMBitmapServices *);
+
+    enum MMBitmapImportKind
+    {
+        MM_BITMAP_IMPORT_IMAGE,
+        MM_BITMAP_IMPORT_MASK,
+        MM_BITMAP_IMPORT_PALETTE
+    };
+    enum MMBitmapImportResult
+    {
+        MM_BITMAP_IMPORT_OK,
+        MM_BITMAP_IMPORT_INPUT,
+        MM_BITMAP_IMPORT_OUTPUT
+    };
+    typedef struct MMBitmapImportOptions
+    {
+        int kind;
+        MMI32 x, y;
+        unsigned char transparent;
+    } MMBitmapImportOptions;
+    struct MMMaskedServices;
+    typedef struct MMBitmapImportHost
+    {
+        const MMBlockFileServices *files;
+        /* Only allocate, free_memory, warning and bad_bitmap are used. */
+        const MMBitmapServices *input;
+        const struct MMMaskedServices *masked;
+    } MMBitmapImportHost;
+    /* Read a registered BMP, then publish its native masked bitmap or palette
+     * payload. A null archive decodes the same resource without writing it. */
+    int mm_bitmap_import_archive(const MMBitmapImportHost *, void *filename, const MMBitmapImportOptions *,
+                                 const MMArchiveWriter *, MMChunkRecordKey, const MMArchivePayloadOptions *);
 #ifdef __cplusplus
 }
 #endif

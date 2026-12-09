@@ -1,4 +1,6 @@
 #include "mm/bitmap_file.h"
+#include "mm/file_owner.h"
+#include "mm/masked_bitmap.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -369,11 +371,82 @@ static void write_cases(void)
     setup(&t, 0);
     assert(!mm_bitmap_write(&t, pixels, &pal, 2147483647, 1, 0, &t.s) && !t.created);
 }
+
+static void *open_registered(void *context, void *filename, MMU32 flags, int create)
+{
+    assert(flags == MM_FILE_DENY_WRITE && !create);
+    return open(context, filename);
+}
+
+static int size_registered(void *context, void *file, MMU32 *bytes)
+{
+    Test *t = test(context);
+    assert(file == context && t->files == 1);
+    if (fail(t))
+        return 0;
+    *bytes = t->bytes;
+    return 1;
+}
+
+static int read_registered(void *context, void *file, MMU32 offset, void *out, size_t count)
+{
+    assert(file == context && test(context)->files == 1);
+    return read(context, file, out, (MMI32)count, (MMI32)offset);
+}
+
+static void import_cases(void)
+{
+    Test t;
+    MMBlockFileNames names = {0};
+    MMBlockFileServices files = {0};
+    MMMaskedServices masked = {0};
+    MMBitmapImportHost host;
+    MMBitmapImportOptions options = {MM_BITMAP_IMPORT_MASK, 7, -3, 73};
+    MMArchiveWriter bad_archive = {0};
+    MMChunkRecordKey key = {0x4d424d50UL, 1};
+    int n;
+    names.open = open_registered;
+    host.files = &files;
+    host.input = &t.s;
+    host.masked = &masked;
+    files.context = &t;
+    files.names = &names;
+    files.release = release;
+    files.size = size_registered;
+    files.read = read_registered;
+    masked.host_big_endian = mm_masked_native_big_endian();
+    masked.system = 0x303;
+    for (n = 1; n <= 6; ++n)
+    {
+        setup(&t, 1);
+        t.fail = n;
+        assert(mm_bitmap_import_archive(&host, &t, &options, &bad_archive, key, NULL) == MM_BITMAP_IMPORT_INPUT);
+        assert(t.bad == (n == 1 ? 0 : 1) && t.closed == t.bad && !t.pixels);
+        balanced(&t);
+    }
+    setup(&t, 0);
+    assert(mm_bitmap_import_archive(&host, &t, &options, NULL, key, NULL) == MM_BITMAP_IMPORT_OK);
+    assert(mm_bitmap_import_archive(&host, &t, &options, &bad_archive, key, NULL) == MM_BITMAP_IMPORT_OUTPUT);
+    balanced(&t);
+
+    setup(&t, 1);
+    t.input[1078] = 5;
+    t.input[1079] = 9;
+    assert(mm_bitmap_import_archive(&host, &t, &options, NULL, key, NULL) == MM_BITMAP_IMPORT_INPUT);
+    assert(t.warning == MM_BITMAP_RLE + 1);
+    balanced(&t);
+    options.kind = MM_BITMAP_IMPORT_PALETTE;
+    assert(mm_bitmap_import_archive(&host, &t, &options, NULL, key, NULL) == MM_BITMAP_IMPORT_OK);
+    assert(mm_bitmap_import_archive(&host, &t, &options, &bad_archive, key, NULL) == MM_BITMAP_IMPORT_OUTPUT);
+    balanced(&t);
+}
+
 int main(void)
 {
     read_cases();
     rle_cases();
     write_cases();
+    import_cases();
     puts("C89 indexed BMP: conditional outputs/palettes, RLE bounds, ownership failures, row order and exact bytes "
          "passed.");
     return 0;

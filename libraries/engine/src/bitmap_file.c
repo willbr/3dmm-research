@@ -1,8 +1,12 @@
 /* Indexed bitmap files converted from Kauai mbmp.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/bitmap_file.h"
+#include "mm/collections.h"
+#include "mm/file_owner.h"
+#include "mm/masked_bitmap.h"
 #include "mm/wide.h"
 #include <string.h>
+enum { BMP_HEADER_BYTES = 54, PALETTE_ENTRIES = 256, PALETTE_ENTRY_BYTES = 4, PALETTE_ARRAY_HEADER = 12 };
 static MMU32 word(const unsigned char *p, unsigned n)
 {
     MMU32 v = 0;
@@ -123,84 +127,119 @@ int mm_bitmap_rle8(const unsigned char *src, MMI32 count, unsigned char *dst, MM
         }
     }
 }
-static int read_at(void *file, void *p, MMI32 n, MMI32 at, MMI32 bytes, const MMBitmapServices *s)
+static int read_header(const MMReadStream *stream, MMBitmapHeader *h, const MMBitmapServices *s)
 {
-    return n >= 0 && at >= 0 && at <= bytes && n <= bytes - at && s->read(s->context, file, p, n, at);
+    unsigned char header[BMP_HEADER_BYTES];
+    int reason;
+    if (stream->length <= BMP_HEADER_BYTES || stream->length > 0x7fffffffUL ||
+        !mm_read_exact(stream, 0, header, sizeof(header)))
+        return 0;
+    if (mm_bitmap_header(header, (MMI32)stream->length, h, &reason))
+        return 1;
+    s->warning(s->context, reason);
+    return 0;
+}
+
+static int palette_allowed(const MMBitmapHeader *h, const MMBitmapServices *s)
+{
+    if (!h->colours || h->colours == PALETTE_ENTRIES)
+        return 1;
+    s->warning(s->context, MM_BITMAP_COLOURS);
+    return 0;
+}
+
+static int read_palette(const MMReadStream *stream, void *palette)
+{
+    return mm_read_exact(stream, BMP_HEADER_BYTES, palette, PALETTE_ENTRIES * PALETTE_ENTRY_BYTES);
+}
+
+static int read_pixels(const MMReadStream *stream, const MMBitmapHeader *h, unsigned char transparent,
+                       const MMBitmapServices *s, void **pixels)
+{
+    void *source = NULL;
+    if (h->rle)
+    {
+        int ok = 0;
+        if (!s->allocate(s->context, h->source_bytes, &source))
+            return 0;
+        if (mm_read_exact(stream, h->pixel_offset, source, h->source_bytes) &&
+            s->allocate(s->context, h->pixel_bytes, pixels))
+        {
+            if (s->publish)
+                s->publish(s->context, MM_BITMAP_PIXELS, *pixels);
+            ok = mm_bitmap_rle8(source, h->source_bytes, *pixels, h->pixel_bytes, h->row_bytes, transparent);
+        }
+        s->free_memory(s->context, &source);
+        if (!ok)
+            s->warning(s->context, MM_BITMAP_RLE);
+        return ok;
+    }
+    if (!s->allocate(s->context, h->pixel_bytes, pixels))
+        return 0;
+    if (s->publish)
+        s->publish(s->context, MM_BITMAP_PIXELS, *pixels);
+    if (mm_read_exact(stream, h->pixel_offset, *pixels, h->pixel_bytes))
+        return 1;
+    s->free_memory(s->context, pixels);
+    if (s->publish)
+        s->publish(s->context, MM_BITMAP_PIXELS, NULL);
+    return 0;
+}
+
+typedef struct BitmapFile
+{
+    void *token;
+    const MMBitmapServices *services;
+} BitmapFile;
+
+static int bitmap_file_read(void *context, MMU32 offset, void *out, size_t bytes)
+{
+    BitmapFile *file = context;
+    const MMBitmapServices *s = file->services;
+    return s->read(s->context, file->token, out, (MMI32)bytes, (MMI32)offset);
 }
 int mm_bitmap_read(void *filename, int want_pixels, int want_palette, unsigned char transparent,
                          const MMBitmapServices *s)
 {
-    void *file, *pixels = NULL, *palette = NULL, *source = NULL, *data;
+    BitmapFile file;
+    MMReadStream stream = {NULL, 0, bitmap_file_read};
+    void *pixels = NULL, *palette = NULL, *data;
     MMBitmapHeader h;
-    unsigned char header[54];
     MMI32 bytes;
-    int reason, ok;
+    int ok;
     if (want_pixels)
         s->publish(s->context, MM_BITMAP_PIXELS, NULL);
     if (want_palette)
         s->publish(s->context, MM_BITMAP_PALETTE, NULL);
-    file = s->open(s->context, filename);
-    if (!file)
+    file.token = s->open(s->context, filename);
+    if (!file.token)
         return 0;
-    bytes = s->size(s->context, file);
-    if (bytes <= 54 || !read_at(file, header, 54, 0, bytes, s))
+    file.services = s;
+    bytes = s->size(s->context, file.token);
+    stream.context = &file;
+    if (bytes > 0)
+        stream.length = (MMU32)bytes;
+    if (!read_header(&stream, &h, s))
         goto fail;
-    if (!mm_bitmap_header(header, bytes, &h, &reason))
-    {
-        s->warning(s->context, reason);
-        goto fail;
-    }
     if (want_palette)
     {
-        if (h.colours != 0 && h.colours != 256)
-        {
-            s->warning(s->context, MM_BITMAP_COLOURS);
+        if (!palette_allowed(&h, s))
             goto fail;
-        }
         palette = s->palette_create(s->context);
         if (!palette)
             goto fail;
         s->publish(s->context, MM_BITMAP_PALETTE, palette);
         data = s->palette_lock(s->context, palette);
-        ok = read_at(file, data, 1024, 54, bytes, s);
+        ok = read_palette(&stream, data);
         s->palette_unlock(s->context, palette);
         if (!ok)
             goto fail;
     }
-    if (want_pixels)
-    {
-        if (h.rle)
-        {
-            if (!s->allocate(s->context, h.source_bytes, &source))
-                goto fail;
-            if (!read_at(file, source, h.source_bytes, h.pixel_offset, bytes, s) ||
-                !s->allocate(s->context, h.pixel_bytes, &pixels))
-                goto rle_bad;
-            s->publish(s->context, MM_BITMAP_PIXELS, pixels);
-            if (!mm_bitmap_rle8((const unsigned char *)source, h.source_bytes, (unsigned char *)pixels,
-                                      h.pixel_bytes, h.row_bytes, transparent))
-                goto rle_bad;
-            s->free_memory(s->context, &source);
-        }
-        else
-        {
-            if (!s->allocate(s->context, h.pixel_bytes, &pixels))
-                goto fail;
-            s->publish(s->context, MM_BITMAP_PIXELS, pixels);
-            if (!read_at(file, pixels, h.pixel_bytes, h.pixel_offset, bytes, s))
-            {
-                s->free_memory(s->context, &pixels);
-                s->publish(s->context, MM_BITMAP_PIXELS, NULL);
-                goto fail;
-            }
-        }
-    }
+    if (want_pixels && !read_pixels(&stream, &h, transparent, s, &pixels))
+        goto fail;
     s->dimensions(s->context, 1, h.width, h.height, h.upside_down);
-    s->release(s->context, file);
+    s->release(s->context, file.token);
     return 1;
-rle_bad:
-    s->free_memory(s->context, &source);
-    s->warning(s->context, MM_BITMAP_RLE);
 fail:
     s->bad_bitmap(s->context);
     /* Original malformed-RLE failures discarded this pointer without freeing it. */
@@ -212,7 +251,7 @@ fail:
     if (want_palette)
         s->publish(s->context, MM_BITMAP_PALETTE, NULL);
     s->dimensions(s->context, 0, 0, 0, 0);
-    s->release(s->context, file);
+    s->release(s->context, file.token);
     return 0;
 }
 int mm_bitmap_write(void *filename, const void *pixels, void *palette, MMI32 width, MMI32 height,
@@ -263,4 +302,96 @@ done:
         s->make_temporary(s->context, file);
     s->release(s->context, file);
     return ok;
+}
+
+typedef struct BitmapImport
+{
+    MMMaskedBitmap bitmap;
+    const MMMaskedServices *services;
+} BitmapImport;
+
+static int write_masked_import(void *context, const MMStorageWriter *writer)
+{
+    BitmapImport *bitmap = context;
+    return mm_masked_write(&bitmap->bitmap, writer, bitmap->services);
+}
+
+static int write_palette_import(void *context, const MMStorageWriter *writer)
+{
+    return writer->write_at(writer->context, 0, context, writer->length);
+}
+
+int mm_bitmap_import_archive(const MMBitmapImportHost *host, void *filename, const MMBitmapImportOptions *bitmap,
+                             const MMArchiveWriter *archive, MMChunkRecordKey key,
+                             const MMArchivePayloadOptions *options)
+{
+    MMBlockFileView file;
+    MMReadStream stream;
+    MMBitmapHeader header;
+    MMBitmapServices input = *host->input;
+    BitmapImport output = {{0}, NULL};
+    unsigned char palette[PALETTE_ARRAY_HEADER + PALETTE_ENTRIES * PALETTE_ENTRY_BYTES];
+    const int palette_only = bitmap->kind == MM_BITMAP_IMPORT_PALETTE;
+    void *pixels = NULL;
+    int ready, result;
+    if (bitmap->kind != MM_BITMAP_IMPORT_IMAGE && bitmap->kind != MM_BITMAP_IMPORT_MASK && !palette_only)
+        return MM_BITMAP_IMPORT_INPUT;
+    file.files = host->files;
+    file.extent.offset = 0;
+    file.extent.file = mm_block_file_open(file.files, filename, MM_FILE_DENY_WRITE, 0);
+    if (!file.extent.file)
+        return MM_BITMAP_IMPORT_INPUT;
+
+    input.publish = NULL;
+    ready = mm_block_file_size(file.files, file.extent.file, &file.extent.length) &&
+            mm_block_file_reader(&file, &stream) == MM_DATA_OK && read_header(&stream, &header, &input);
+    if (ready)
+        ready = palette_only ? palette_allowed(&header, &input) && read_palette(&stream, palette + PALETTE_ARRAY_HEADER) :
+                               read_pixels(&stream, &header, bitmap->transparent, &input, &pixels);
+    file.files->release(file.files->context, file.extent.file);
+    if (!ready)
+    {
+        input.bad_bitmap(input.context);
+        input.free_memory(input.context, &pixels);
+        return MM_BITMAP_IMPORT_INPUT;
+    }
+
+    if (palette_only)
+    {
+        MMCollectionHeader wire = {0};
+        if (!archive)
+            return MM_BITMAP_IMPORT_OK;
+        wire.kind = MM_COLLECTION_ARRAY;
+        wire.big_endian = host->masked->host_big_endian;
+        wire.system = host->masked->system;
+        wire.width = PALETTE_ENTRY_BYTES;
+        wire.count = PALETTE_ENTRIES;
+        if (mm_collection_header_write(&wire, palette, PALETTE_ARRAY_HEADER) != MM_STORAGE_OK ||
+            mm_archive_write_payload(archive, key, sizeof(palette), options, write_palette_import, palette) != MM_CHUNK_OK)
+            return MM_BITMAP_IMPORT_OUTPUT;
+        return MM_BITMAP_IMPORT_OK;
+    }
+    else
+    {
+        MMMaskedRect rect;
+        unsigned flags = bitmap->kind == MM_BITMAP_IMPORT_MASK ? 2 : 0;
+        if (!header.upside_down)
+            flags |= 1;
+        rect.left = rect.top = 0;
+        rect.right = header.width;
+        rect.bottom = header.height;
+        output.services = host->masked;
+        ready = mm_masked_init(&output.bitmap, pixels, header.row_bytes, header.height, &rect,
+                               bitmap->x, bitmap->y, bitmap->transparent, flags, 0, output.services);
+        input.free_memory(input.context, &pixels);
+        if (!ready)
+            return MM_BITMAP_IMPORT_INPUT;
+    }
+
+    result = MM_BITMAP_IMPORT_OK;
+    if (archive && mm_archive_write_payload(archive, key, (MMU32)output.bitmap.bytes, options,
+                                           write_masked_import, &output) != MM_CHUNK_OK)
+        result = MM_BITMAP_IMPORT_OUTPUT;
+    mm_masked_dispose(&output.bitmap, output.services);
+    return result;
 }
