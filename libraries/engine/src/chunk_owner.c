@@ -585,6 +585,20 @@ int mm_chunk_reader_create_named(const MMChunkOwnerRead *reader, void *name, MMU
     return MM_CHUNK_OK;
 }
 
+int mm_chunk_reader_open_named(const MMChunkOwnerRead *reader, void *name, MMU32 options)
+{
+    const MMChunkOwnerStorage *storage = reader->storage;
+    MMChunkReopenState *state = &storage->owner->files;
+    int status;
+    if (state->main_file || state->index)
+        return MM_CHUNK_BAD_FILE;
+    state->main_file = mm_block_file_open(storage->block_files, name, mm_chunk_file_flags(options), 0);
+    if (!state->main_file)
+        return MM_CHUNK_IO;
+    status = mm_chunk_reader_read_index(reader);
+    return status == MM_CHUNK_OK ? mm_chunk_reader_validate_index(reader) : status;
+}
+
 int mm_chunk_reader_read_index(const MMChunkOwnerRead *reader)
 {
     return mm_chunk_owner_read_index(reader->storage, reader->index.table_allocator, reader->index.trash_unused,
@@ -656,23 +670,39 @@ MMChunkOwnerRead *mm_chunk_archive_reader(MMChunkArchive *archive)
     return &archive->reader;
 }
 
-MMChunkArchive *mm_chunk_archive_create_named(const MMChunkArchiveProfile *profile, void *name, MMU32 options,
-                                              void *context, void (*issue)(void *, int))
+static MMChunkArchive *archive_named(const MMChunkArchiveProfile *profile, void *name, MMU32 options, int create,
+                                    void *context, void (*issue)(void *, int))
 {
     MMChunkArchive *archive = profile ? mm_chunk_archive_new(profile->expanded, profile->allocator, &profile->io,
                                                               profile->payloads, profile->max_name_bytes,
                                                               &profile->index, &profile->write) : NULL;
-    options |= MM_CHUNK_WRITE;
-    if (archive && mm_chunk_reader_create_named(&archive->reader, name, options) == MM_CHUNK_OK)
+    if (archive)
     {
-        if (mm_chunk_owner_set_options(&archive->storage, options, 0xffffffffUL) != MM_CHUNK_OK && issue)
-            issue(context, MM_CONTAINER_INITIAL_OPTIONS);
-        return archive;
+        int status = create ? mm_chunk_reader_create_named(&archive->reader, name, options)
+                            : mm_chunk_reader_open_named(&archive->reader, name, options);
+        if (status == MM_CHUNK_OK)
+        {
+            if (mm_chunk_owner_set_options(&archive->storage, options, 0xffffffffUL) != MM_CHUNK_OK && issue)
+                issue(context, MM_CONTAINER_INITIAL_OPTIONS);
+            return archive;
+        }
+        mm_chunk_archive_close(archive);
     }
-    mm_chunk_archive_close(archive);
     if (issue)
-        issue(context, MM_CONTAINER_CREATE_FAILED);
+        issue(context, create ? MM_CONTAINER_CREATE_FAILED : MM_CONTAINER_OPEN_FAILED);
     return NULL;
+}
+
+MMChunkArchive *mm_chunk_archive_create_named(const MMChunkArchiveProfile *profile, void *name, MMU32 options,
+                                              void *context, void (*issue)(void *, int))
+{
+    return archive_named(profile, name, options | MM_CHUNK_WRITE, 1, context, issue);
+}
+
+MMChunkArchive *mm_chunk_archive_open_named(const MMChunkArchiveProfile *profile, void *name, MMU32 options,
+                                            void *context, void (*issue)(void *, int))
+{
+    return archive_named(profile, name, options, 0, context, issue);
 }
 
 static void release_archive_file(void *context, void *file)

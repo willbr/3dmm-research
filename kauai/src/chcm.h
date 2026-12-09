@@ -68,28 +68,5 @@ class Compiler : public Compiler_PAR
     bool FCompileFile(PFilename pfniSrc, PFilename pfniDst, PMSNK pmsnk);
 };
 
-/***************************************************************************
-    Chunky decompiler class.
-***************************************************************************/
-typedef class Decompiler *PDecompiler;
-#define Decompiler_PAR BASE
-#define kclsDecompiler 'CHDC'
-class Decompiler : public Decompiler_PAR
-{
-    RTCLASS_DEC
-    ASSERT
-    MARKMEM
-    NOCOPY(Decompiler)
-
-  protected:
-    bool _fError = false;
-    SourceEmitter _chse;
-
-  public:
-    bool FError(void) const { return _fError; }
-
-    bool FDecompile(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pmsnkError);
-};
-
 } // end of namespace Chunky
 #endif // CHCM_H

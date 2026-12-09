@@ -4896,8 +4896,13 @@ it before returning. The permanent output, temporary subfiles and legacy
 archive factory use the same registered file and header initialization.
 Editor and movie-tool callers still receive their owned `ChunkyFile` result.
 
-Next, let standalone Chomp list an archive through a C-owned registered
-reader. Keep the legacy archive entry points for movie tools.
+Standalone Chomp now opens and validates archives through a C-owned
+registered reader. Chomp and the legacy archive factory share the read-open
+path. The source emitter borrows the typed reader for listing. Movie Chomp
+supplies that reader from its existing archive and retains its movie hooks.
+
+Next, migrate Movie Chomp's source-list and roll-call decoding to the shared
+C89 movie readers and verify its movie-specific listing against real files.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

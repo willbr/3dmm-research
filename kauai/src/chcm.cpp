@@ -48,7 +48,6 @@ int PackChunkBlock(void *, void **handle)
 }
 
 RTCLASS(Compiler)
-RTCLASS(Decompiler)
 
 PZString _mpertpsz[] = {
     PszLit("no error"),
@@ -385,31 +384,6 @@ PChunkyFile Compiler::PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFi
     auto archive = static_cast<PChunkyFile>(_CompileSource(&stream, nullptr, *pstnFile, pfniDst, pmsnk, false));
     ReleasePpo(&_editorSource);
     return archive;
-}
-
-#ifdef DEBUG
-void Decompiler::AssertValid(LegacyUlong grf)
-{
-    Decompiler_PAR::AssertValid(0);
-    AssertPo(&_chse, 0);
-}
-
-void Decompiler::MarkMem(void)
-{
-    AssertValid(0);
-    Decompiler_PAR::MarkMem();
-    MarkMemObj(&_chse);
-}
-#endif // DEBUG
-
-bool Decompiler::FDecompile(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pmsnkError)
-{
-    AssertThis(0);
-    AssertPo(pcflSrc, 0);
-    _chse.Init(pmsnk, pmsnkError);
-    _fError = !_chse.FDumpArchive(pcflSrc, nullptr, true);
-    _chse.Uninit();
-    return !_fError;
 }
 
 } // end of namespace Chunky

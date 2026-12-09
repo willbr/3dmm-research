@@ -119,15 +119,8 @@ void *mm_chunk_construct(const MMChunkConstruction *services, void *name, MMU32 
         if (mm_chunk_reader_create_named(reader, name, flags) != MM_CHUNK_OK)
             goto fail;
     }
-    else
-    {
-        file = mm_block_file_open(services->files, name, mm_chunk_file_flags(flags), 0);
-        if (!file)
-            goto fail;
-        storage->owner->files.main_file = file;
-        if (mm_chunk_reader_read_index(reader) != MM_CHUNK_OK || mm_chunk_reader_validate_index(reader) != MM_CHUNK_OK)
-            goto fail;
-    }
+    else if (mm_chunk_reader_open_named(reader, name, flags) != MM_CHUNK_OK)
+        goto fail;
     if (mm_chunk_owner_set_options(storage, flags, 0xffffffffUL) != MM_CHUNK_OK)
         issue(services, MM_CONTAINER_INITIAL_OPTIONS);
     if (services->finish)

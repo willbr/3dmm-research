@@ -42943,3 +42943,44 @@ frame and presentation sequences, two audible PCM captures, and eight SDL
 frame, presentation and sound-event sequences matched. All 144 retail
 comparison verdicts matched, including 45 differences and 40 inconclusive
 comparisons. Evidence is in `tmp/c89-chomp-owned-destination`.
+
+## C89 Chomp input ownership (9 December 2026)
+
+Standalone Chomp now owns its registered source and validated index in C89.
+The standalone owner and the legacy factory share the open and graph checks.
+The emitter uses the typed reader for listing. Standalone tests checked the
+read-only flags, reference release on close and cleanup before reporting
+an inaccessible or truncated input.
+
+SDL x64, SDL x86 and classic x86 matched the previous stdout bytes for 50
+successful archives each, including scripts, packed payloads, nested forests,
+named links and saved Studio movies. Thirteen rejection cases per build
+matched status, diagnostics and file preservation. The cases included a
+missing child, a self-link, malformed headers and index data, a missing
+source, and destinations that were unavailable or aliased the input. Existing
+text output was replaced with matching bytes. Three more named archives
+covered legacy version 2 and both little- and big-endian indexes. The SDL x64
+Studio listing matched all 40,411,649 bytes. The 88 shared compiler fixtures, ten graph
+cases, eight metafile cases, five same-name compiles and eight generated
+Studio archives also matched. The movie tool's normal listing matched on
+SDL x64 and classic x86. Scratch movie-tool builds exercised the archive
+listing entry point and its thumbnail hook.
+
+The Chomp pipeline, 212 focused tests, Marcus C89 check and 30 C89 syntax
+checks passed. The changed C files compiled in strict C89 on Windows x86,
+Windows x64 and Linux x64. SDL x64 and classic x86 movie round trips matched
+the saved bytes and 18 fingerprints per build. Marcus rebuilt and relaunched.
+
+Studio's saves, six VMM outputs and reopened viewport matched the previous
+builds. All nine workflow images matched the baseline from `89119f43`.
+Against `4d8000c0`, the pre-reopen image differed in the same sidebar
+thumbnail that varied between the prior two runs. Retail opened all three
+saved movies with matching actor state in suite `20261209T063145Z-005ae004`.
+
+Playback suite `20261209T062910Z-7729389e` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Compared with
+`20261209T061741Z-4cb9cd85`, all 251 seek images per player, eight Marcus frame
+and presentation sequences, two audible PCM captures, and eight SDL frame,
+presentation and sound-event sequences matched. All 144 retail comparison
+verdicts matched, including 45 differences and 40 inconclusive comparisons.
+Evidence is in `tmp/c89-chomp-owned-listing`.

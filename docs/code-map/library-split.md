@@ -9831,6 +9831,13 @@ subfiles and the legacy `ChunkyFile` factory. The native host supplies the
 same wire format, codec, allocator and debug marking for both root types.
 Editor and movie-tool callers retain the legacy archive result.
 
+Standalone Chomp opens input for listing through `mm_chunk_archive_open_named`.
+It owns the registered read handle and validated index through both stdout and
+file output. The legacy archive factory shares the open and index validation
+routine. The source emitter uses the typed owner for index, name and payload
+access. Movie Chomp borrows the same view from its legacy archive and supplies
+its existing movie-specific body hooks.
+
 `mm_chunky_compile_file` opens the registered source and runs the shared
 file-text translator before destination creation. It releases a short file
 after snapshotting its translated bytes. At the streaming threshold it keeps

@@ -177,11 +177,10 @@ void SourceEmitter::DumpRgb(const void *prgb, LegacyLong cb, LegacyLong cactTab)
     }
 }
 
-bool SourceEmitter::FDumpArchive(PChunkyFile file, const MMChunkyDecompileHooks *hooks, bool listScripts)
+bool SourceEmitter::FDumpArchive(MMChunkOwnerRead *reader, const MMChunkyDecompileHooks *hooks, bool listScripts)
 {
     AssertThis(fchseDump);
     const auto names = KauaiChunkOwnerTitleIO();
-    auto reader = file->ReadOwner();
     const MMChunkyCollectionListing listing = {
         this, WriteListingLine, TranslateListingString, sizeof(achar), koskCur, koskWin, MacWin(0, 1)
     };
@@ -197,7 +196,7 @@ bool SourceEmitter::FDumpArchive(PChunkyFile file, const MMChunkyDecompileHooks 
         }
     };
     const MMChunkyDecompile source = {
-        file->ReadChunkAccess(), reader, &reader->payloads, &names, &listing, hooks,
+        mm_chunk_owner_access(reader->storage), reader, &reader->payloads, &names, &listing, hooks,
         listScripts ? &scripts : nullptr, ReportListingIssue
     };
     return mm_chunky_decompile(&source) != 0;

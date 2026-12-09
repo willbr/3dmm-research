@@ -8,7 +8,28 @@
 
 ***************************************************************************/
 #include "chomp.h"
+#include "private_archive_host.h"
 ASSERTNAME
+
+static bool FListArchive(MMChunkOwnerRead *reader, PFilename destination, PMSNK errors)
+{
+    MessageSinkIO standardOutput(stdout);
+    MessageSinkFile fileOutput;
+    PMSNK output = &standardOutput;
+    if (destination->Ftg() != ftgNil)
+    {
+        if (!fileOutput.FCreate(destination))
+        {
+            fprintf(stderr, "Couldn't create destination file\n\n");
+            return false;
+        }
+        output = &fileOutput;
+    }
+
+    SourceEmitter emitter;
+    emitter.Init(output, errors);
+    return emitter.FDumpArchive(reader, nullptr, true);
+}
 
 /***************************************************************************
     Main routine for the stand-alone chunky compiler.  Returns non-zero
@@ -17,7 +38,6 @@ ASSERTNAME
 int main(int cpszs, char *prgpszs[])
 {
     Filename fniSrc, fniDst;
-    PChunkyFile pcfl;
     String stn;
     char *pszs;
     MessageSinkIO mssioError(stderr);
@@ -104,35 +124,19 @@ int main(int cpszs, char *prgpszs[])
     }
     else
     {
-        bool fRet;
-        Decompiler chdc;
-
-        if (pvNil == (pcfl = ChunkyFile::PcflOpen(&fniSrc, fcflNil)))
+        const auto profile = KauaiChunkArchiveProfile();
+        auto source = fniSrc.CoreValue();
+        auto archive = mm_chunk_archive_open_named(&profile, &source, 0, nullptr, KauaiReportChunkConstructionIssue);
+        if (!archive)
         {
             fprintf(stderr, "Couldn't open source file as a chunky file\n\n");
             goto LUsage;
         }
 
-        if (fniDst.Ftg() == ftgNil)
-        {
-            MessageSinkIO mssioDump(stdout);
-            fRet = chdc.FDecompile(pcfl, &mssioDump, &mssioError);
-        }
-        else
-        {
-            MessageSinkFile msfilDump;
-            if (!msfilDump.FCreate(&fniDst))
-            {
-                fprintf(stderr, "Couldn't create destination file\n\n");
-                fRet = false;
-            }
-            else
-                fRet = chdc.FDecompile(pcfl, &msfilDump, &mssioError);
-        }
-
-        ReleasePpo(&pcfl);
+        const bool listed = FListArchive(mm_chunk_archive_reader(archive), &fniDst, &mssioError);
+        const bool closed = mm_chunk_archive_close(archive) == MM_CHUNK_OK;
         FileObject::ShutDown();
-        return !fRet;
+        return !(listed && closed);
     }
 
     // print usage

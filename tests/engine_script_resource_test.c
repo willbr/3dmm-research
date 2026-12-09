@@ -3125,6 +3125,16 @@ static void *assembly_open_file(void *context, void *path, MMU32 flags, int crea
     AssemblyFile *file;
     if (!create)
     {
+        if (path == &trace->root)
+        {
+            file = &trace->root.file;
+            CHECK(flags == MM_FILE_DENY_WRITE && !file->refs);
+            if (trace->fail_open)
+                return NULL;
+            file->flags = flags;
+            file->refs = 1;
+            return file;
+        }
         CHECK(path == &trace->input_file && flags == MM_FILE_DENY_WRITE && !trace->input_file.refs);
         if (trace->fail_input_open)
             return NULL;
@@ -3228,12 +3238,21 @@ static void check_assembly_saved(const AssemblyFile *file)
           header.creator == TEST_ASSEMBLY_CREATOR && header.system == MM_TEXT_WINDOWS);
 }
 
-static void chunky_named_destination(void)
+static void assembly_named_open_issue(void *context, int issue)
+{
+    ChunkyAssemblyTrace *trace = context;
+    CHECK(issue == MM_CONTAINER_OPEN_FAILED && !trace->root.file.refs);
+    ++trace->subfile_issues;
+}
+
+static void chunky_named_archive(void)
 {
     ChunkyAssemblyTrace trace;
     MMChunkPayloadServices payloads = {0};
     MMChunkArchiveProfile profile = {0};
     MMChunkySource source;
+    const MMChunkOwnerRead *reader;
+    MMU32 length;
     payloads.files = &trace.files;
     payloads.handles = mm_chunk_handle_services();
     profile.payloads = &payloads;
@@ -3249,6 +3268,22 @@ static void chunky_named_destination(void)
     CHECK(!trace.source.error_count && !trace.subfile_issues);
     check_assembly_saved(&trace.root.file);
     assembly_close(&trace.root);
+
+    length = trace.root.file.length;
+    trace.root.owner = mm_chunk_archive_open_named(&profile, &trace.root, 0, &trace, assembly_named_open_issue);
+    CHECK(trace.root.owner && trace.root.file.refs == 1 && trace.root.file.flags == MM_FILE_DENY_WRITE);
+    reader = assembly_reader(&trace.root);
+    CHECK(reader->storage->owner->files.index && reader->storage->owner->files.main_end == MM_CHUNK_PREFIX_BYTES);
+    assembly_close(&trace.root);
+    CHECK(!trace.root.file.refs && !trace.subfile_issues && trace.root.file.length == length);
+
+    trace.fail_open = 1;
+    CHECK(!mm_chunk_archive_open_named(&profile, &trace.root, 0, &trace, assembly_named_open_issue));
+    CHECK(trace.subfile_issues == 1 && !trace.root.file.refs);
+    trace.fail_open = 0;
+    trace.root.file.length = MM_CHUNK_PREFIX_BYTES - 1;
+    CHECK(!mm_chunk_archive_open_named(&profile, &trace.root, 0, &trace, assembly_named_open_issue));
+    CHECK(trace.subfile_issues == 2 && !trace.root.file.refs);
 
     init_assembly_files(&trace);
     trace.fail_open = 1;
@@ -4302,7 +4337,7 @@ int main(void)
     chunky_source_payload();
     chunky_source_strings();
     chunky_collections();
-    chunky_named_destination();
+    chunky_named_archive();
     chunky_compile_transaction();
     chunky_compile_file_transaction();
     chunky_assembly();

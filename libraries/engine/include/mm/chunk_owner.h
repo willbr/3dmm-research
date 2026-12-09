@@ -122,6 +122,9 @@ extern "C"
     /* Create the index and registered backing file on a fresh owner. The
      * caller owns partial state on failure and applies the archive options. */
     int mm_chunk_reader_create_named(const MMChunkOwnerRead *, void *name, MMU32 options);
+    /* Attach a registered file to a fresh owner and read and validate its index.
+     * The caller owns partial state on failure and applies the archive options. */
+    int mm_chunk_reader_open_named(const MMChunkOwnerRead *, void *name, MMU32 options);
     int mm_chunk_reader_read_index(const MMChunkOwnerRead *);
     int mm_chunk_reader_validate_index(const MMChunkOwnerRead *);
     /* Reload an attached archive, consulting physical write state if available.
@@ -158,6 +161,10 @@ extern "C"
      * Report MM_CONTAINER_* issues through the optional callback. */
     MMChunkArchive *mm_chunk_archive_create_named(const MMChunkArchiveProfile *, void *name, MMU32 options,
                                                   void *context, void (*issue)(void *, int));
+    /* Open and validate a registered file for a C-owned caller. The archive
+     * retains the file until close. Report MM_CONTAINER_* issues on failure. */
+    MMChunkArchive *mm_chunk_archive_open_named(const MMChunkArchiveProfile *, void *name, MMU32 options,
+                                                void *context, void (*issue)(void *, int));
     MMChunkOwnerRead *mm_chunk_archive_reader(MMChunkArchive *);
     int mm_chunk_archive_close(MMChunkArchive *);
 
