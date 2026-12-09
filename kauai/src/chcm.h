@@ -64,14 +64,13 @@ class Compiler : public Compiler_PAR
     bool _FFinishChunkData(bool pack, bool prepacked, MMChunkRecordKey, MMPieceTable *payload);
     void _ParseSpecialBody(int kind, bool pack, MMChunkRecordKey, const MMChunkySource *, MMPieceTable *payload);
 
-    void _ParseBodyMeta(bool fPack, ChunkTagOrType ctg, ChunkNumber cno);
+    void _ParseBodyMeta(bool pack, MMChunkRecordKey key);
     void _ParseBodyBitmap(int kind, bool pack, MMChunkRecordKey key);
     void _ParseBodyMidi(bool pack, MMChunkRecordKey key);
     void _ParseBodyCursor(bool pack, MMChunkRecordKey key);
     void _ParseBodyCollection(bool pack, int kind, MMChunkRecordKey, const MMChunkySource *, MMPieceTable *payload);
     void _ParseBodyScript(bool fPack, bool fInfix, ChunkTagOrType ctg, ChunkNumber cno);
 
-    bool _FWriteResource(bool pack, MMU32 bytes, MMChunkRecordKey, void *resource, bool (*write)(void *, PDataBlock));
 
   public:
     Compiler(void);

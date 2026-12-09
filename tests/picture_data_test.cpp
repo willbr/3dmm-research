@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation.
    Licensed under the MIT License. */
 #include "picture_data.h"
+#include "handle_services.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,6 +20,68 @@ static void Check(bool condition)
     if (!condition)
         std::exit(1);
 }
+
+static void CheckNativeCapture(PChunkyFile file, bool big)
+{
+    struct NativePicture
+    {
+        int references = 0, queries = 0, reads = 0;
+        bool reject = false, shortRead = false;
+    } native;
+    const MMPictureImportHost host{KauaiHandleServices(), big,
+        [](void *context, MMPixelRect *bounds) -> void * {
+            auto source = static_cast<NativePicture *>(context);
+            Check(!source->references);
+            if (source->reject)
+                return nullptr;
+            ++source->references;
+            *bounds = {-6, 2, 20, 34};
+            return source;
+        },
+        [](void *context) {
+            auto source = static_cast<NativePicture *>(context);
+            Check(source->references == 1);
+            --source->references;
+        },
+        [](void *context, void *bytes, MMU32 capacity) -> MMU32 {
+            auto source = static_cast<NativePicture *>(context);
+            Check(source->references == 1);
+            if (!bytes)
+            {
+                Check(!capacity);
+                ++source->queries;
+                return 4;
+            }
+            Check(capacity == 4);
+            ++source->reads;
+            std::memset(bytes, source->shortRead ? 0x11 : 0x87, capacity);
+            return source->shortRead ? 3 : capacity;
+        }};
+    ChunkNumber number;
+    Check(file->FAdd(0, 'META', &number));
+    const auto archive = file->WriteOwnerIndex();
+    const MMChunkRecordKey key{'META', number};
+    Check(mm_picture_import_archive(&host, &native, nullptr, key, nullptr) == MM_PICTURE_IMPORT_OK);
+    Check(!native.references && !native.queries && !native.reads);
+    Check(mm_picture_import_archive(&host, &native, &archive, key, nullptr) == MM_PICTURE_IMPORT_OK);
+    Check(!native.references && native.queries == 1 && native.reads == 1);
+
+    DataBlock block;
+    PictureData picture;
+    Check(file->FFind(key.ctg, key.cno, &block) && picture.FRead(&block, big));
+    RC bounds(-6, 2, 20, 34);
+    Check(picture.Bounds() == bounds && picture.PayloadBytes() == 4 && picture.Payload()[0] == 0x87);
+
+    native.shortRead = true;
+    Check(mm_picture_import_archive(&host, &native, &archive, key, nullptr) == MM_PICTURE_IMPORT_OUTPUT);
+    Check(!native.references && native.queries == 2 && native.reads == 2);
+    native.reject = true;
+    Check(mm_picture_import_archive(&host, &native, &archive, key, nullptr) == MM_PICTURE_IMPORT_INPUT);
+    Check(!native.references && native.queries == 2 && native.reads == 2);
+    Check(file->FFind(key.ctg, key.cno, &block) && picture.FRead(&block, big));
+    Check(picture.PayloadBytes() == 4 && picture.Payload()[0] == 0x87);
+}
+
 int main()
 {
     static_assert(PictureData::HeaderBytes == 20, "picture wire header drift");
@@ -31,6 +94,7 @@ int main()
     Check(file != pvNil);
     for (int big = 0; big < 2; ++big)
     {
+        CheckNativeCapture(file, big != 0);
         PictureData source, loaded;
         Check(source.FInit(bounds, payload, sizeof(payload), big != 0));
         ChunkNumber number;

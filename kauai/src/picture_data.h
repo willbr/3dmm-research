@@ -24,6 +24,7 @@ class PictureData
     void Swap(PictureData &other);
     bool FRead(PDataBlock block, bool bigEndian = false);
     bool FInit(const RC &bounds, const void *payload, LegacyLong count, bool bigEndian = false);
+    bool FCapture(const RC &bounds, void *native, MMPictureReadBits);
     bool FWrite(PDataBlock block) const;
     LegacyLong CbOnFile() const
     {

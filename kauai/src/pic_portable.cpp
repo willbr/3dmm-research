@@ -37,8 +37,17 @@ bool Picture::FWrite(PDataBlock block)
 {
     return _stored.FWrite(block);
 }
-PPicture Picture::PpicReadNative(Filename *)
+static void ReportUnsupportedPictureImport()
 {
     PushErc(ercGfxCantDraw);
+}
+PPicture Picture::PpicReadNative(Filename *)
+{
+    ReportUnsupportedPictureImport();
     return nullptr;
+}
+int KauaiImportPictureArchive(PFilename, const MMArchiveWriter *, MMChunkRecordKey, const MMArchivePayloadOptions &)
+{
+    ReportUnsupportedPictureImport();
+    return MM_PICTURE_IMPORT_INPUT;
 }

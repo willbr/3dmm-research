@@ -9739,10 +9739,10 @@ number reader remains available at the native `LexerBase` boundary.
 The C archive writer owns the output extent for plain Chomp payloads and the
 temporary block for packing. It updates packed and forest flags after a
 successful write, keeps the previous payload when the write fails, and uses
-the written bytes when compression declines. Chomp's resource serializers
-borrow the C block through a `DataBlock` view. Collections write through the
-same C storage writer. Subfile export measures the unreferenced tree roots and
-writes them into the destination extent or a registered packing file.
+the written bytes when compression declines. Chomp's resource and collection
+serializers use the C storage writer. Subfile export measures the unreferenced
+tree roots and writes them into the destination extent or a registered packing
+file.
 
 The chunky assembler owns a C piece table for the current payload. File imports
 transfer an opened registration into the C insertion path, which releases the
@@ -9787,6 +9787,12 @@ imports feed the C masked-bitmap encoder with the authored orientation,
 transparent index and placement. Palette imports write the BGR array through
 the same archive writer without reading pixel data. Chomp supplies native
 paths and diagnostics.
+
+Chomp captures `META` payloads into the C picture envelope and writes them
+through the archive publisher. The native host opens the picture, supplies
+its logical bounds and exports its bytes into the staged record. The C path
+releases that handle before publication. Windows Picture saves share the
+capture routine, and WMF imports open through the registered file services.
 
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned

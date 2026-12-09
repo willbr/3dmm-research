@@ -26,6 +26,12 @@ bool PictureData::FInit(const RC &bounds, const void *payload, LegacyLong count,
            mm_picture_data_from_payload(&_record, &rectangle, payload, count, bigEndian, KauaiHandleServices()) != 0;
 }
 
+bool PictureData::FCapture(const RC &bounds, void *native, MMPictureReadBits bits)
+{
+    const MMPixelRect rectangle{bounds.xpLeft, bounds.ypTop, bounds.xpRight, bounds.ypBottom};
+    return mm_picture_data_capture(&_record, &rectangle, native, bits, 0, KauaiHandleServices()) != 0;
+}
+
 bool PictureData::FWrite(PDataBlock block) const
 {
     MMBlockIO io;

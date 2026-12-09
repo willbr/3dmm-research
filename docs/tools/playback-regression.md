@@ -42477,3 +42477,41 @@ sequences and both audible PCM captures matched, as did all eight SDL frame,
 presentation and sound-event sequences. All 144 retail comparison verdicts
 matched, including 45 differences and 40 inconclusive comparisons. Evidence
 is in `tmp/c89-chomp-bitmap-import`.
+
+## C89 Chomp metafile import (9 December 2026)
+
+Chomp captures the host's native picture directly into a C-owned envelope
+and publishes that record through the archive writer. WMF input uses a
+registered file extent, while Windows GDI opens EMF by name. The legacy
+Windows Picture writer shares the same capture path. The picture-data fixture
+checks both envelope byte orders, native handle release, and retention of a
+previous chunk after an open failure or a short native payload read. Native
+Mac PICT execution remains unverified.
+
+All 88 shared Chomp fixtures matched their archives or rejection diagnostics
+on SDL x64, SDL x86 and classic x86. Eight additional `META` cases matched
+each build's baseline. Classic EMF, WMF and placeable-WMF produced identical
+packed and unpacked chunks. Both SDL builds retained their rejection
+diagnostics. The five same-name compile cases, eight generated Studio
+archives and 40,411,649-byte listing also matched.
+
+Picture-data tests passed on all three native builds. Classic GDI adapter
+and pixel-storage tests passed. The changed C source compiled in strict C89
+on Windows x86 and x64 and Linux x64. The Chomp pipeline, 212 focused tests
+and 30 C89 syntax checks passed. Studio rebuilt and Marcus relaunched. SDL x64
+and classic x86 native round trips matched the previous movie bytes and 18
+fingerprints each.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs
+and nine workflow images matched. Studio rejected the malformed VMM and restored
+its previous mounts, actor state and viewport. Retail reopened all three saved
+movies with matching actor state in suite `20261209T035643Z-52e47310`.
+
+Playback suite `20261209T035711Z-c480171d` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Against `20261209T034233Z-bfa4af50`,
+all 251 seek images per player matched. All eight Marcus frame and presentation
+sequences and both audible PCM captures matched, as did all eight SDL frame,
+presentation and sound-event sequences. All 144 retail comparison verdicts
+matched, including 45 differences and 40 inconclusive comparisons. Sharing
+storage for 4,212 hash-verified duplicate images from older suites freed
+626 MiB. Evidence is in `tmp/c89-chomp-metafile-import`.

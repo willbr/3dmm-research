@@ -1,6 +1,6 @@
 #ifndef MM_ENGINE_PICTURE_DATA_H
 #define MM_ENGINE_PICTURE_DATA_H
-#include "block_io.h"
+#include "chunk_storage.h"
 #include "pixel_raster.h"
 
 #ifdef __cplusplus
@@ -29,8 +29,33 @@ int mm_picture_header_encode(unsigned char *, MMU32 length, int big_endian, cons
 int mm_picture_data_read(MMPictureData *, const MMReadStream *, int big_endian, const MMHandleServices *);
 int mm_picture_data_from_payload(MMPictureData *, const MMPixelRect *, const void *payload, MMU32 payload_length,
                                  int big_endian, const MMHandleServices *);
+/* A null destination queries the payload size. A fill returns the number
+ * of bytes written in the supplied capacity. */
+typedef MMU32 (*MMPictureReadBits)(void *picture, void *destination, MMU32 capacity);
+int mm_picture_data_capture(MMPictureData *, const MMPixelRect *, void *native, MMPictureReadBits,
+                            int big_endian, const MMHandleServices *);
 int mm_picture_data_write(const MMPictureData *, const MMStorageWriter *);
 void mm_picture_data_clear(MMPictureData *);
+
+enum MMPictureImportResult
+{
+    MM_PICTURE_IMPORT_OK,
+    MM_PICTURE_IMPORT_INPUT,
+    MM_PICTURE_IMPORT_OUTPUT
+};
+typedef struct MMPictureImportHost
+{
+    const MMHandleServices *handles;
+    int big_endian;
+    /* Return one owned native picture and its logical bounds on success. */
+    void *(*open)(void *filename, MMPixelRect *);
+    void (*release)(void *picture);
+    MMPictureReadBits bits;
+} MMPictureImportHost;
+/* Capture once into C-owned storage and write the complete picture payload.
+ * A null archive checks that the host can open the picture without capturing it. */
+int mm_picture_import_archive(const MMPictureImportHost *, void *filename, const MMArchiveWriter *,
+                              MMChunkRecordKey, const MMArchivePayloadOptions *);
 
 #ifdef __cplusplus
 }

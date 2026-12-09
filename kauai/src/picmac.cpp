@@ -11,6 +11,7 @@
 
 ***************************************************************************/
 #include "frame.h"
+#include "handle_services.h"
 ASSERTNAME
 
 /***************************************************************************
@@ -124,47 +125,74 @@ bool Picture::FWrite(PDataBlock pblck)
     return fT;
 }
 
+static void *OpenNativePict(void *filename, MMPixelRect *bounds)
+{
+    auto pfni = static_cast<PFilename>(filename);
+    AssertPo(pfni, ffniFile);
+    auto pfil = pfni->Ftg() == kftgPict ? FileObject::PfilOpen(pfni) : pvNil;
+    if (!pfil)
+        return nullptr;
+
+    HPIC picture = hNil;
+    const FilePosition length = pfil->FpMac();
+    if (length > 512 + size(Picture) && (picture = (HPIC)NewHandle(length - 512)) != hNil)
+    {
+        HLock((HN)picture);
+        const bool read = pfil->FReadRgb(*picture, length - 512, 512);
+        if (read)
+        {
+            const RC rect((*picture)->picFrame);
+            *bounds = {rect.xpLeft, rect.ypTop, rect.xpRight, rect.ypBottom};
+        }
+        HUnlock((HN)picture);
+        if (!read)
+        {
+            DisposHandle((HN)picture);
+            picture = hNil;
+        }
+    }
+    ReleasePpo(&pfil);
+    return picture;
+}
+
 /***************************************************************************
     Static method to read the file as a native picture (PICT file on Mac).
 ***************************************************************************/
 PPicture Picture::PpicReadNative(Filename *pfni)
 {
-    AssertPo(pfni, ffniFile);
-    PFileObject pfil;
-    FilePosition fpMac;
-    HPIC hpic;
-    PPicture ppic;
-    bool fT;
-    SystemRectangle rcs;
-
-    if (pfni->Ftg() != kftgPict || pvNil == (pfil = FileObject::PfilOpen(pfni)))
-    {
+    MMPixelRect bounds;
+    auto picture = (HPIC)OpenNativePict(pfni, &bounds);
+    if (picture == hNil)
         return pvNil;
-    }
+    RC rect(bounds.left, bounds.top, bounds.right, bounds.bottom);
+    auto result = PpicNew(reinterpret_cast<CoreNative::PictureHandle>(picture), &rect);
+    if (!result)
+        DisposHandle((HN)picture);
+    return result;
+}
 
-    if (512 + size(Picture) >= (fpMac = pfil->FpMac()))
-        goto LFail;
-
-    if (hNil == (hpic = (HPIC)NewHandle(fpMac - 512)))
+static MMU32 ReadNativePictBits(void *native, void *destination, MMU32 capacity)
+{
+    auto picture = (HPIC)native;
+    const LegacyLong count = GetHandleSize((HN)picture);
+    if (count <= 0)
+        return 0;
+    if (destination)
     {
-    LFail:
-        ReleasePpo(&pfil);
-        return pvNil;
+        if (capacity != static_cast<MMU32>(count))
+            return 0;
+        const achar state = HGetState((HN)picture);
+        HLock((HN)picture);
+        CopyPb(*picture, destination, count);
+        HSetState((HN)picture, state);
     }
+    return count;
+}
 
-    HLock((HN)hpic);
-    fT = pfil->FReadRgb(*hpic, fpMac - 512, 512);
-    rcs = (*hpic)->picFrame;
-    HUnlock((HN)hpic);
-    ReleasePpo(&pfil);
-    if (!fT || pvNil == (ppic = NewObj Picture))
-    {
-        DisposHandle((HN)hpic);
-        return pvNil;
-    }
-
-    ppic->_hpic = hpic;
-    ppic->_rc = RC(rcs);
-    AssertPo(ppic, 0);
-    return ppic;
+int KauaiImportPictureArchive(PFilename filename, const MMArchiveWriter *archive, MMChunkRecordKey key,
+                              const MMArchivePayloadOptions &options)
+{
+    const MMPictureImportHost host{KauaiHandleServices(), 1, OpenNativePict,
+                                   [](void *picture) { KillPicture((HPIC)picture); }, ReadNativePictBits};
+    return mm_picture_import_archive(&host, filename, archive, key, &options);
 }

@@ -62,5 +62,6 @@ class Picture : public Picture_PAR
 
 // a chunky resource reader to read picture 0 from a GRAF chunk
 bool FReadMainPic(PChunkyFile pcfl, ChunkTagOrType ctg, ChunkNumber cno, PDataBlock pblck, PBaseCacheableObject *ppbaco, LegacyLong *pcb);
+int KauaiImportPictureArchive(PFilename, const MMArchiveWriter *, MMChunkRecordKey, const MMArchivePayloadOptions &);
 
 #endif //! PIC_H

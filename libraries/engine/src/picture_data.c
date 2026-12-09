@@ -100,30 +100,67 @@ int mm_picture_data_read(MMPictureData *picture, const MMReadStream *input, int 
     return 1;
 }
 
+static unsigned char *begin_payload(MMPictureData *staged, const MMPixelRect *bounds, MMU32 payload_length,
+                                    int big_endian, const MMHandleServices *handles)
+{
+    unsigned char header[MM_PICTURE_HEADER_BYTES], *bytes;
+    MMU32 length;
+    if (payload_length > MM_STORAGE_LIMIT - MM_PICTURE_HEADER_BYTES)
+        return NULL;
+    length = payload_length + MM_PICTURE_HEADER_BYTES;
+    if (!mm_picture_header_encode(header, length, big_endian, bounds) || !allocate_record(staged, length, handles))
+        return NULL;
+    bytes = handles->lock(handles->context, staged->handle);
+    if (!bytes)
+    {
+        mm_picture_data_clear(staged);
+        return NULL;
+    }
+    memcpy(bytes, header, sizeof(header));
+    staged->bounds = *bounds;
+    return bytes + sizeof(header);
+}
+
+static int finish_payload(MMPictureData *picture, MMPictureData *staged, int complete)
+{
+    staged->handles->unlock(staged->handles->context, staged->handle);
+    if (!complete)
+    {
+        mm_picture_data_clear(staged);
+        return 0;
+    }
+    mm_picture_data_clear(picture);
+    *picture = *staged;
+    return 1;
+}
+
 int mm_picture_data_from_payload(MMPictureData *picture, const MMPixelRect *bounds, const void *payload,
                                  MMU32 payload_length, int big_endian, const MMHandleServices *handles)
 {
     MMPictureData staged = {0};
-    unsigned char header[MM_PICTURE_HEADER_BYTES], *bytes;
-    MMU32 length;
-    if (!picture || !payload || payload_length > MM_STORAGE_LIMIT - MM_PICTURE_HEADER_BYTES)
+    unsigned char *bytes;
+    if (!picture || !payload)
         return 0;
-    length = payload_length + MM_PICTURE_HEADER_BYTES;
-    if (!mm_picture_header_encode(header, length, big_endian, bounds) || !allocate_record(&staged, length, handles))
-        return 0;
-    bytes = handles->lock(handles->context, staged.handle);
+    bytes = begin_payload(&staged, bounds, payload_length, big_endian, handles);
     if (!bytes)
-    {
-        mm_picture_data_clear(&staged);
         return 0;
-    }
-    memcpy(bytes, header, sizeof(header));
-    memcpy(bytes + sizeof(header), payload, payload_length);
-    handles->unlock(handles->context, staged.handle);
-    staged.bounds = *bounds;
-    mm_picture_data_clear(picture);
-    *picture = staged;
-    return 1;
+    memcpy(bytes, payload, payload_length);
+    return finish_payload(picture, &staged, 1);
+}
+
+int mm_picture_data_capture(MMPictureData *picture, const MMPixelRect *bounds, void *native, MMPictureReadBits bits,
+                            int big_endian, const MMHandleServices *handles)
+{
+    MMPictureData staged = {0};
+    unsigned char *bytes;
+    MMU32 length;
+    if (!picture || !native || !bits)
+        return 0;
+    length = bits(native, NULL, 0);
+    bytes = begin_payload(&staged, bounds, length, big_endian, handles);
+    if (!bytes)
+        return 0;
+    return finish_payload(picture, &staged, bits(native, bytes, length) == length);
 }
 
 int mm_picture_data_write(const MMPictureData *picture, const MMStorageWriter *output)
@@ -140,4 +177,28 @@ int mm_picture_data_write(const MMPictureData *picture, const MMStorageWriter *o
     success = output->write_at(output->context, 0, bytes, picture->length);
     handles->unlock(handles->context, picture->handle);
     return success;
+}
+
+static int write_picture_import(void *context, const MMStorageWriter *writer)
+{
+    return mm_picture_data_write(context, writer);
+}
+
+int mm_picture_import_archive(const MMPictureImportHost *host, void *filename, const MMArchiveWriter *archive,
+                              MMChunkRecordKey key, const MMArchivePayloadOptions *options)
+{
+    MMPictureData data = {0};
+    MMPixelRect bounds;
+    void *native = host->open(filename, &bounds);
+    int result = MM_PICTURE_IMPORT_OK;
+    if (!native)
+        return MM_PICTURE_IMPORT_INPUT;
+    if (archive && !mm_picture_data_capture(&data, &bounds, native, host->bits, host->big_endian, host->handles))
+        result = MM_PICTURE_IMPORT_OUTPUT;
+    host->release(native);
+    if (archive && result == MM_PICTURE_IMPORT_OK &&
+        mm_archive_write_payload(archive, key, data.length, options, write_picture_import, &data) != MM_CHUNK_OK)
+        result = MM_PICTURE_IMPORT_OUTPUT;
+    mm_picture_data_clear(&data);
+    return result;
 }

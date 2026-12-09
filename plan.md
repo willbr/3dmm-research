@@ -4790,7 +4790,7 @@ Chomp now writes ordinary chunks, collections, native resource imports and
 subfiles through the C archive writer. C owns the output extent or temporary
 block, tries packing, and publishes the payload and flags after the write.
 Subfile export measures and writes each unreferenced tree through that same
-writer. Native resource serializers borrow a block for one call.
+writer.
 
 The C assembler now owns Chomp's payload piece table for the compile session.
 It appends registered extents for `FILE` and `PACKEDFILE`, releases the open
@@ -4825,9 +4825,15 @@ C encodes masked rows and writes the palette array in its native wire layout.
 Palette-only imports keep their own validation and succeed without decoding
 the pixel stream.
 
-Next, replace Chomp's `META` resource write adapter with the C picture writer.
-Keep Windows GDI import behind its native service interface and compare the
-classic EMF, WMF and placeable-WMF outputs and the SDL rejection diagnostics.
+Chomp's `META` path now captures the native picture directly into a C89-owned
+wire record and publishes it through the archive writer. Windows still opens
+EMF and WMF through GDI, with registered file input for WMF. The legacy Windows
+Picture writer shares the same capture routine. Chomp no longer needs the
+generic C++ resource-write callback.
+
+Next, bind Chomp's assembler directly to the C archive graph for chunk
+creation, naming, reachability, child adoption and loner flags. Preserve
+chunk order, subfile behavior and the diagnostics for rejected links.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

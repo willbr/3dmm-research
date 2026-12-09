@@ -239,60 +239,33 @@ bool Compiler::_FParseParenHeader(PHP *prgphp, LegacyLong cphpMax, LegacyLong *p
     return fTrue;
 }
 
-bool Compiler::_FWriteResource(bool pack, MMU32 bytes, MMChunkRecordKey key, void *resource,
-                                bool (*write)(void *, PDataBlock))
-{
-    AssertThis(0);
-    DataBlock block;
-    struct ResourceWrite
-    {
-        PDataBlock block;
-        void *resource;
-        bool (*write)(void *, PDataBlock);
-    } transfer{&block, resource, write};
-    const auto archive = _pcfl->WriteOwnerIndex();
-    const MMArchivePayloadOptions options{pack ? PackChunkBlock : nullptr, nullptr, 0};
-    return mm_archive_write_block(&archive, key, bytes, &options, block.CoreBlock(),
-        [](void *context, MMOwnedBlock *) -> int {
-            auto output = static_cast<ResourceWrite *>(context);
-            return output->write(output->resource, output->block);
-        }, &transfer) == MM_CHUNK_OK;
-}
-
 /***************************************************************************
     Parse a metafile import command from the source file.
 ***************************************************************************/
-void Compiler::_ParseBodyMeta(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
+void Compiler::_ParseBodyMeta(bool pack, MMChunkRecordKey key)
 {
     AssertThis(0);
-    Filename fni;
-    PPicture ppic;
-    MMChunkySourceToken tok;
-
-    if (!_FGetPath(&fni))
+    Filename name;
+    if (!_FGetPath(&name))
     {
         _Error(ertBodyFile);
         _SkipPastTok(ttEndChunk);
         return;
     }
 
-    if (pvNil == (ppic = Picture::PpicReadNative(&fni)))
+    const auto archive = _pcfl->WriteOwnerIndex();
+    const MMArchivePayloadOptions options{pack ? PackChunkBlock : nullptr, nullptr, 0};
+    const int status = KauaiImportPictureArchive(&name, FError() ? nullptr : &archive, key, options);
+    if (status == MM_PICTURE_IMPORT_INPUT)
     {
         _Error(ertReadMeta);
         return;
     }
+    if (status == MM_PICTURE_IMPORT_OUTPUT)
+        _Error(ertOom);
 
-    if (!FError())
-    {
-        if (!_FWriteResource(fPack, ppic->CbOnFile(), {ctg, cno}, ppic,
-            [](void *value, PDataBlock block) { return static_cast<PPicture>(value)->FWrite(block); }))
-        {
-            _Error(ertOom);
-        }
-    }
-    ReleasePpo(&ppic);
-
-    if (mm_chunky_input_next(&_input, &tok, MM_CHUNKY_READ_CLEAN) && ttEndChunk != tok.kind)
+    MMChunkySourceToken token;
+    if (mm_chunky_input_next(&_input, &token, MM_CHUNKY_READ_CLEAN) && token.kind != ttEndChunk)
     {
         _Error(ertNeedEndChunk);
         _SkipPastTok(ttEndChunk);
@@ -504,7 +477,7 @@ void Compiler::_ParseSpecialBody(int kind, bool pack, MMChunkRecordKey key, cons
 {
     switch (kind)
     {
-    case ttMeta: _ParseBodyMeta(pack, key.ctg, key.cno); break;
+    case ttMeta: _ParseBodyMeta(pack, key); break;
     case ttBitmap:
     case ttMask:
     case ttPalette: _ParseBodyBitmap(kind, pack, key); break;

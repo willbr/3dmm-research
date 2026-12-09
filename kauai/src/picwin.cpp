@@ -13,6 +13,7 @@
 #include "frame.h"
 #include "handle_services.h"
 #include "picture_gdi.h"
+#include "mm/file_owner.h"
 ASSERTNAME
 
 /***************************************************************************
@@ -91,37 +92,26 @@ LegacyLong Picture::CbOnFile(void)
 bool Picture::FWrite(PDataBlock pblck)
 {
     AssertThis(0);
-    if (_stored.CbOnFile())
-        return _stored.FWrite(pblck);
-    const auto count = mm_gdi_metafile_bits(_hpic, nullptr, 0);
-    if (!count || count > kcbMax - PictureData::HeaderBytes)
-        return fFalse;
-    HQ bytes;
-    if (!FAllocHq(&bytes, count, fmemNil, mprNormal))
-        return fFalse;
-    void *payload = QvFromHq(bytes);
-    const bool success = mm_gdi_metafile_bits(_hpic, payload, count) == count && _stored.FInit(_rc, payload, count);
-    FreePhq(&bytes);
-    return success && _stored.FWrite(pblck);
+    return (_stored.CbOnFile() || _stored.FCapture(_rc, _hpic, mm_gdi_metafile_bits)) && _stored.FWrite(pblck);
 }
 
-/***************************************************************************
-    Static method to read the file as a native picture (EMF or WMF file).
-***************************************************************************/
-PPicture Picture::PpicReadNative(Filename *pfni)
+static void *OpenNativeMetafile(void *filename, MMPixelRect *bounds)
 {
+    auto pfni = static_cast<PFilename>(filename);
     AssertPo(pfni, ffniFile);
-    void *picture;
+    void *picture = nullptr;
     switch (pfni->Ftg())
     {
     case kftgMeta:
     {
-        auto file = FileObject::PfilOpen(pfni);
-        if (!file)
-            return pvNil;
-        const auto stream = file->ReadStream();
-        picture = mm_gdi_metafile_open_wmf(&stream, KauaiCopyAllocator());
-        ReleasePpo(&file);
+        auto path = pfni->CoreValue();
+        MMBlockFileView file{KauaiWorkingFileServices(), {}};
+        if (!mm_block_file_open_extent(file.files, &path, MM_FILE_DENY_WRITE, &file.extent))
+            return nullptr;
+        MMReadStream stream;
+        if (mm_block_file_reader(&file, &stream) == MM_DATA_OK)
+            picture = mm_gdi_metafile_open_wmf(&stream, KauaiCopyAllocator());
+        file.files->release(file.files->context, file.extent.file);
         break;
     }
     case kftgEnhMeta:
@@ -132,18 +122,37 @@ PPicture Picture::PpicReadNative(Filename *pfni)
         break;
     }
     default:
-        return pvNil;
+        return nullptr;
     }
 
-    MMPixelRect bounds;
-    if (!picture || !mm_gdi_metafile_bounds(picture, &bounds))
+    if (picture && !mm_gdi_metafile_bounds(picture, bounds))
     {
         mm_gdi_metafile_release(picture);
-        return pvNil;
+        return nullptr;
     }
+    return picture;
+}
+
+/***************************************************************************
+    Static method to read the file as a native picture (EMF or WMF file).
+***************************************************************************/
+PPicture Picture::PpicReadNative(Filename *pfni)
+{
+    MMPixelRect bounds;
+    auto picture = OpenNativeMetafile(pfni, &bounds);
+    if (!picture)
+        return pvNil;
     RC rectangle(bounds.left, bounds.top, bounds.right, bounds.bottom);
     auto result = PpicNew(static_cast<HPIC>(picture), &rectangle);
     if (!result)
         mm_gdi_metafile_release(picture);
     return result;
+}
+
+int KauaiImportPictureArchive(PFilename filename, const MMArchiveWriter *archive, MMChunkRecordKey key,
+                              const MMArchivePayloadOptions &options)
+{
+    const MMPictureImportHost host{KauaiHandleServices(), 0, OpenNativeMetafile, mm_gdi_metafile_release,
+                                   mm_gdi_metafile_bits};
+    return mm_picture_import_archive(&host, filename, archive, key, &options);
 }
