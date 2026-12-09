@@ -61,19 +61,20 @@ extern "C"
     void mm_movie_runtime_playback_start_failed(MMPlaybackState *, MMFrameSoundQueue *, int deferred,
                                                const MMAlarmPlaybackServices *);
     struct MMSceneSelectionServices;
+    struct MMMovieRenderServices;
     typedef struct MMMoviePlayServices
     {
         void *context;
         const MMMovieSceneServices *scenes;
-        const MMAlarmPlaybackServices *alarm;
+        const struct MMMovieRenderServices *render;
         const MMSceneState *(*scene_state)(void *scene);
         double (*fps)(void *);
         void (*scene_selection)(void *scene, struct MMSceneSelectionServices *);
-        void (*render_stop)(void *), (*disable_accelerators)(void *), (*update_marked)(void *);
+        void (*disable_accelerators)(void *), (*update_marked)(void *);
     } MMMoviePlayServices;
     /* Callbacks run synchronously and the runtime and services outlive the
      * dispatch. Scene runtime, playback and selection services bind the open
-     * scene at the point each command uses them. A negative view refresh
+     * scene at the point each command uses them. A negative host
      * status aborts the command. Zero denotes an evaluator protocol error. */
     int mm_movie_runtime_play(MMMovieRuntime *, MMPlaybackState *, const MMMoviePlayServices *);
     struct MMDocumentViews;
@@ -131,13 +132,14 @@ extern "C"
         /* Optional caption runtime for queries and steps on the open scene. */
         const struct MMSceneCaptionScrollServices *caption_scroll;
         const MMMovieFrameDisplayServices *display;
+        int (*bind_view)(void *, void *view);
     } MMMovieRenderServices;
-    /* Drive one render alarm after the host checks whether it is deferred.
+    /* Drive one render alarm or defer it while user-paused. Read the clock
+     * and bind the first document view before running the controller.
      * Scene and playback state are live across synchronous callbacks.
      * Ordinary command failures go to the evaluator. A negative callback
      * status aborts immediately. Zero denotes an evaluator protocol error. */
-    int mm_movie_runtime_render(MMMovieRuntime *, MMPlaybackState *, MMPlaybackU32 started,
-                                const MMMovieRenderServices *);
+    int mm_movie_runtime_render(MMMovieRuntime *, MMPlaybackState *, const MMMovieRenderServices *);
     /* An authored click wait resumes through the ordinary clock. If the
      * alarm cannot be armed, request a stop and dispatch the alarm now. */
     int mm_movie_runtime_resume_click(MMMovieRuntime *, MMPlaybackState *, const MMAlarmPlaybackServices *);

@@ -45369,3 +45369,32 @@ matched both retail MIDI requests. All 36 comparison verdicts repeated,
 including the existing timing, pixel and mixed PCM differences.
 
 Evidence is in `tmp/c89-playback-view-invalidation`.
+
+## C89 synchronous playback stop (9 December 2026)
+
+The play and render fixtures cover immediate stop during a user pause,
+click wait and sound wait. They check clock sampling and first-view
+binding before stop cleanup, the pending sound dispatch and its short
+alarm after an authored wait, and error propagation before sound dispatch
+when stop refresh fails. A deferred render performs neither clock reads
+nor view binding until it can run.
+
+All 48 focused x64 checks, 19 standalone x86 checks and seven Classic x86
+checks passed. The three native scene and world checks and the native
+movie save/load check also passed. The native world, scene, actor and Classic
+sound traces matched the preceding build. Studio and Marcus rebuilt, and
+Marcus relaunched.
+
+Live Studio stopped immediately from a user pause and from authored click
+and timed waits. Each stop retained the held scene and frame, cleared the
+pause state and restored the window after movie-only playback. The authored
+fixture used Studio's normal pause editing and save commands.
+
+Suite `20261209T195609Z-4948e0b8` completed all twelve scrolling-text
+and background MIDI runs using recorded retail references and fresh
+Studio and Marcus captures. Both ports reproduced their 78 seek images
+and 78 playback frame positions from the preceding build. Studio again
+matched both retail MIDI requests. All 36 comparison verdicts repeated,
+including the existing timing, pixel and mixed PCM differences.
+
+Evidence is in `tmp/c89-synchronous-playback-stop`.

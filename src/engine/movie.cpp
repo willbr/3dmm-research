@@ -1713,6 +1713,15 @@ struct Movie::AlarmHost : WorldHost
     AlarmHost(const AlarmHost &) = delete;
 };
 
+struct Movie::RenderHost : AlarmHost
+{
+    const MMAlarmPlaybackServices alarm;
+    const MMMovieFrameDisplayServices display;
+    MMSceneCaptionScrollServices captions;
+    MMMovieRenderServices render;
+    explicit RenderHost(PMovie movie);
+};
+
 MMAlarmPlaybackServices Movie::_AlarmServices(AlarmHost *host)
 {
     MMAlarmPlaybackServices s = {};
@@ -1794,16 +1803,14 @@ void Movie::Play()
 {
     AssertThis(0);
     SceneHost scenes(this);
-    AlarmHost host{this, nullptr};
-    const auto alarm = _AlarmServices(&host);
+    RenderHost host(this);
     const MMMoviePlayServices services{
-        this, &scenes.scenes, &alarm,
+        this, &scenes.scenes, &host.render,
         [](void *scene) -> const MMSceneState * { return &static_cast<PScene>(scene)->_owner.data; },
         [](void *) { return CurrentStudioPreferences().PlaybackFps(); },
         [](void *scene, MMSceneSelectionServices *selection) {
             *selection = static_cast<PScene>(scene)->_SelectionServices();
         },
-        [](void *p) { static_cast<PMovie>(p)->FCmdRender(nullptr); },
         [](void *p) { static_cast<PMovie>(p)->Pmcc()->DisableAccel(); },
         [](void *) { vpappb->UpdateMarked(); }};
     const int result = mm_movie_runtime_play(&_runtime, &_playback, &services);
@@ -1870,46 +1877,19 @@ MMMovieWorldServices Movie::_WorldServices(WorldHost *host)
             }};
 }
 
-/***************************************************************************
- *
- * Handle rendering a frame.
- *
- * This routine gets a little busy.  The basic premise is to render a
- * frame one frame ahead of the one currently displayed.  This means
- * that only actor stuff gets done first, then when the frame is to be
- * displayed, textboxes and sounds get started.  If there is a scrolling
- * text box, then we play nothing else until the scrolling is done, and
- * (finally) pauses in the frame.
- *
- * Parameters:
- *	pcmd - Pointer to the command to process.
- *
- * Returns:
- *  fTrue if it handled the command, else fFalse.
- *
- ***************************************************************************/
-bool Movie::FCmdRender(PCommand pcmd)
+Movie::RenderHost::RenderHost(PMovie movie)
+    : AlarmHost(movie, nullptr), alarm(_AlarmServices(this)), display(_FrameDisplayServices(this, &refresh))
 {
-    AssertThis(0);
-    AssertNilOrVarMem(pcmd);
-    if (mm_alarm_playback_defer_render(&_runtime.transport, &_playback))
-        return true;
-
-    const auto started = TsCurrent();
-    auto view = static_cast<PMovieView>(PddgGet(0));
-    AssertPo(view, 0);
-    AlarmHost host{this, view};
-    const auto alarm = _AlarmServices(&host);
-    const auto display = _FrameDisplayServices(&host, &host.refresh);
-    const MMSceneCaptionScrollServices captions{
-        &host, nullptr, nullptr,
+    AlarmHost *host = this;
+    captions = {
+        host, nullptr, nullptr,
         [](void *context, void *caption, MMTextBoxRuntimeApply operation, void *operationContext) {
             return static_cast<AlarmHost *>(context)->Guard([&] {
                 return TextBox::_WithRuntime(caption, operation, operationContext);
             });
         }};
-    const MMMovieRenderServices services{
-        &host, &host.world, &alarm,
+    render = {
+        host, &world, &alarm,
         [](void *context, MMI32 *volume) {
             return static_cast<AlarmHost *>(context)->Guard([&] {
                 *volume = vpsndm->VlmCur();
@@ -1967,8 +1947,24 @@ bool Movie::FCmdRender(PCommand pcmd)
                 return 1;
             });
         },
-        &captions, &display};
-    const int result = mm_movie_runtime_render(&_runtime, &_playback, started, &services);
+        &captions, &display,
+        [](void *context, void *view) {
+            auto &h = *static_cast<AlarmHost *>(context);
+            return h.Guard([&] {
+                h.view = static_cast<PMovieView>(static_cast<PDocumentDisplayGraphicsObject>(view));
+                AssertPo(h.view, 0);
+                return 1;
+            });
+        }};
+}
+
+// The render controller prepares the next frame while presenting the current one.
+bool Movie::FCmdRender(PCommand pcmd)
+{
+    AssertThis(0);
+    AssertNilOrVarMem(pcmd);
+    RenderHost host(this);
+    const int result = mm_movie_runtime_render(&_runtime, &_playback, &host.render);
     host.Rethrow();
     Assert(result > 0, "Invalid render command sequence");
     return result > 0;

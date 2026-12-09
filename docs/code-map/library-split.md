@@ -1993,6 +1993,11 @@ updates and invalidation. Pause and resume invalidate after changing the
 clock and audio state. The stop transaction resolves the scene again after
 refresh, then restores its prerender and caption views. A negative refresh
 status propagates through the alarm, idle, click-resume and command paths.
+Play invokes the C89 render controller directly to stop a user-paused
+movie or a movie waiting on an authored pause. That controller owns the
+defer decision, clock sampling and first-view lookup for both immediate
+and queued renders. The authored-wait toggle still dispatches pending
+sounds with the restored setting after the stop.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

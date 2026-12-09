@@ -569,6 +569,7 @@ class Movie : public Movie_PAR
     Movie(const Movie &) = delete;
     Movie &operator=(const Movie &) = delete;
     struct AlarmHost;
+    struct RenderHost;
     static MMAlarmPlaybackServices _AlarmServices(AlarmHost *);
     struct WorldHost;
     static MMMovieWorldServices _WorldServices(WorldHost *);

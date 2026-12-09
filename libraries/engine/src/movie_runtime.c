@@ -1,6 +1,7 @@
 /* Live movie lifecycle converted from engine/movie.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/movie_runtime.h"
+#include "mm/document_views.h"
 #include "mm/movie_edit.h"
 #include "mm/scene_control.h"
 #include "mm/scene_runtime.h"
@@ -283,7 +284,7 @@ static void dispatch_frame_sounds(MMFrameSoundQueue *sounds, int enabled)
 int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, const MMMoviePlayServices *s)
 {
     const MMMovieScenes *scenes = s->scenes->state;
-    const MMAlarmPlaybackServices *alarm = s->alarm;
+    const MMAlarmPlaybackServices *alarm = s->render->alarm;
     MMFrameSoundQueue *sounds = &runtime->sounds;
     const MMSceneState *scene;
     MMPlayEvaluator evaluator;
@@ -292,8 +293,7 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
     if (mm_alarm_playback_stop_frozen(&runtime->transport, playback))
     {
         /* The frozen clock cannot deliver the ordinary stop alarm. */
-        s->render_stop(s->context);
-        return 1;
+        return mm_movie_runtime_render(runtime, playback, s->render);
     }
     mm_play_init(&evaluator, playback);
     while (mm_play_next(&evaluator, &command))
@@ -302,8 +302,12 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
         switch (command.kind)
         {
         case MM_PLAY_RENDER_STOP:
-            s->render_stop(s->context);
+        {
+            int status = mm_movie_runtime_render(runtime, playback, s->render);
+            if (status <= 0)
+                return status;
             break;
+        }
         case MM_PLAY_CHECK_SCENE:
             reply.value = scenes->open != NULL;
             break;
@@ -447,8 +451,7 @@ static int render_switch_scene(void *context, const MMMovieSceneServices *scenes
     return mm_movie_scene_switch(*(const MMI32 *)context, scenes);
 }
 
-int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, MMPlaybackU32 started,
-                            const MMMovieRenderServices *s)
+int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, const MMMovieRenderServices *s)
 {
     MMPlaybackEvaluator evaluator;
     MMPlaybackCommand command;
@@ -456,8 +459,18 @@ int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, 
     MMSceneOwner *scene;
     const MMMovieWorldServices *world = s->world;
     int status;
+    MMPlaybackU32 started;
     void *c = s->context;
     const MMAlarmPlaybackServices *alarm = s->alarm;
+    if (mm_alarm_playback_defer_render(&runtime->transport, playback))
+        return 1;
+    started = alarm->wall_time(alarm->context);
+    if (s->bind_view)
+    {
+        status = s->bind_view(c, mm_document_views_get(alarm->views, 0));
+        if (status < 0)
+            return status;
+    }
     playback->suppressAudioFades = alarm->audio_fades_disabled(alarm->context);
     mm_playback_init(&evaluator, playback, started);
     while (mm_playback_next(&evaluator, &command))

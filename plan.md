@@ -5374,8 +5374,13 @@ directly. Opening updates the scrollbars and invalidates before presenting.
 Stop refreshes before resolving the current scene again for cleanup. A
 refresh failure returns through the controller with its earlier effects intact.
 
-Next, route synchronous stop requests during a user pause or authored
-wait directly through the C89 render controller.
+Synchronous stops during a user pause or authored wait now run the C89
+render controller directly. It defers unrelated alarms while the user
+clock is frozen and binds the first live view when it executes a render.
+The authored-wait path still dispatches pending sounds after the stop.
+
+Next, use the same live scene owner binding for opening and rewind
+checks and for the caption and pause flags applied before stop refresh.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
