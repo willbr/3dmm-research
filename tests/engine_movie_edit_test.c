@@ -22,6 +22,7 @@
 #include "mm/studio_listener.h"
 #include "mm/studio_movie_load.h"
 #include "mm/studio_navigation.h"
+#include "engine_sound_lookup_fixture.h"
 #include "mm/studio_recorder.h"
 #include "mm/studio_splot.h"
 #include "mm/studio_text_control.h"
@@ -95,8 +96,6 @@ enum
     CLEAR,
     UNDO_RELEASE,
     SOUND_FETCH,
-    SOUND_VOLUME,
-    SOUND_STYLE,
     SOUND_RELEASE,
     ROLL_CHANGED,
     CURSOR,
@@ -147,7 +146,8 @@ struct Test
     int lastUndoCalls, notify, commits, clears, rowChanges;
     int begin, end, cacheBackground, defaults, newScene, removeScene, removedIndex;
     int archiveSaves, backgroundAttempts, selectedFrame;
-    int soundEnabled, played, flushed, soundRefs, volumeCalls, styleCalls;
+    int soundEnabled, played, flushed;
+    SoundLookupFixture sound_cache;
     int switchSelection, undoOnFresh;
     int costumeApplies, failCostumeAt, nameChanges;
     char editedName;
@@ -337,7 +337,7 @@ static MMActorCostumeEditServices bind_costume(void *p)
     s.release = release_resource;
     return s;
 }
-static void *fetch_actor_sound(void *p, const MMTag *tag) { (void)tag; return p; }
+static int fetch_actor_sound(void *p, const MMTag *tag) { (void)p; return tag->type == MM_SOUND_TYPE; }
 static int actor_cel_count(void *p, MMI32 action, MMI32 *count)
 {
     Test *t = ((Actor *)p)->test;
@@ -345,13 +345,12 @@ static int actor_cel_count(void *p, MMI32 action, MMI32 *count)
     *count = 4;
     return ++t->actorCelReads != t->failActorCel;
 }
-static void actor_sound_info(void *p, void *sound, MMActorSoundInfo *info)
+static void actor_sound_info(void *p, MMU32 number, MMSoundState *info)
 {
     (void)p;
-    (void)sound;
-    info->style = 2;
-    info->volume = 73;
-    info->no_sound = 0;
+    (void)number;
+    info->resource.style = MM_SOUND_STYLE_EFFECT;
+    info->resource.volume = 73;
 }
 static void set_actor_sound_frame(void *p) { ++((Actor *)p)->test->actorSoundFrames; }
 static void actor_sound_dirty(void *p) { ++((Actor *)p)->test->dirty; }
@@ -360,14 +359,12 @@ static MMActorSoundEditServices bind_actor_sound(void *p)
 {
     MMActorSoundEditServices s = {0};
     s.context = s.runtime.context = p;
-    s.runtime.fetch = fetch_actor_sound;
-    s.runtime.release = release_resource;
+    s.runtime.lookup = ((Actor *)p)->test->s.sound_lookup;
     s.runtime.cel_count = actor_cel_count;
     s.edits = bind_actor_edit(p).route.edits;
     s.edits.apply_event = apply_actor_resource;
     s.edits.update_sound_frame = actor_sound_indicator;
     s.dirty = actor_sound_dirty;
-    s.sound_info = actor_sound_info;
     s.sounds_suppressed = flag_true;
     s.set_sound_frame = set_actor_sound_frame;
     return s;
@@ -531,35 +528,30 @@ static void flush(void *p)
 {
     ++((Test *)p)->flushed;
 }
-static void *sound(void *p, const MMTag *tag)
+static int fetch_movie_sound(void *p, const MMTag *tag)
 {
     Test *t = p;
-    (void)tag;
+    CHECK(tag->type == MM_SOUND_TYPE);
     event(t, SOUND_FETCH);
-    if (t->fail == FAIL_SOUND)
-        return 0;
-    ++t->soundRefs;
-    return t;
+    return t->fail != FAIL_SOUND;
 }
-static MMI32 volume(void *p)
+static void movie_sound_info(void *p, MMU32 number, MMSoundState *info)
 {
-    Test *t = p;
-    ++t->volumeCalls;
-    event(t, SOUND_VOLUME);
-    return 83;
-}
-static MMI32 style(void *p)
-{
-    Test *t = p;
-    ++t->styleCalls;
-    event(t, SOUND_STYLE);
-    return 4;
+    (void)p;
+    (void)number;
+    info->resource.style = MM_SOUND_STYLE_MUSIC;
+    info->resource.volume = 83;
 }
 static void release_sound(void *p)
 {
     Test *t = p;
-    --t->soundRefs;
+    assert(!t->sound_cache.live);
     event(t, SOUND_RELEASE);
+}
+static void open_movie_sound(Test *t)
+{
+    t->s.sound_lookup = lookup_sound_open(&t->sound_cache, t, fetch_movie_sound, movie_sound_info);
+    t->sound_cache.destroy = release_sound;
 }
 static void dirty(void *p)
 {
@@ -993,10 +985,6 @@ static void init(Test *t)
     s->sounds_enabled = sounds;
     s->play_sound = play;
     s->flush_sound = flush;
-    s->fetch_sound = sound;
-    s->sound_volume = volume;
-    s->sound_style = style;
-    s->release_sound = release_sound;
     s->dirty = dirty;
     s->invalidate = invalidate;
     s->actor_nuked = nuked;
@@ -1249,6 +1237,11 @@ static int actor_edits(void)
             init(&t);
             CHECK(seed_edit_track(&t));
             original = owner->track;
+            if (kind == MM_MOVIE_EDIT_ACTOR_SOUND)
+            {
+                t.actor.tag.type = MM_SOUND_TYPE;
+                t.s.sound_lookup = lookup_sound_open(&t.sound_cache, &t, fetch_actor_sound, actor_sound_info);
+            }
             q.tag = &t.actor.tag;
             if (fail)
                 t.fail = FAIL_APPLY;
@@ -1309,6 +1302,8 @@ static int actor_edits(void)
             if (has_undo && fail)
                 CHECK(owner->track.events == original.events && owner->track.route == original.route);
             CHECK(!t.undo.refs && !t.copy.refs);
+            if (kind == MM_MOVIE_EDIT_ACTOR_SOUND)
+                lookup_sound_close(&t.sound_cache);
             stage_fixture_dispose(&t.actor.stage);
         }
     init(&t);
@@ -1497,7 +1492,7 @@ static int scene_edits(void)
 {
     Test t;
     MMMovieEditRequest q;
-    MMTag tag = {2, NULL, 0, 5};
+    MMTag tag = {2, NULL, MM_SOUND_TYPE, 5};
     MMSceneTrack *track = &t.scene_owner.tracks[MM_SCENE_FRAMES];
     const MMSceneSound *packet;
     MMSceneSoundTag record;
@@ -1564,20 +1559,21 @@ static int scene_edits(void)
     for (missing = 0; missing < 4; ++missing)
     {
         init(&t);
+        open_movie_sound(&t);
         CHECK(seed_scene(&t));
         q.volume = (missing & 1) ? -1 : 101;
         q.style = (missing & 2) ? 0 : 3;
         CHECK(mm_movie_edit_scene(MM_MOVIE_EDIT_BACKGROUND_SOUND, &q, &t.s));
         packet = mm_scene_track_payload(track, 0, NULL);
         CHECK(packet->vlm == ((missing & 1) ? 83 : 101) && packet->sty == ((missing & 2) ? 4 : 3));
-        CHECK(t.volumeCalls == !!(missing & 1) && t.styleCalls == !!(missing & 2) && !t.soundRefs && !t.dirty);
+        CHECK(!t.sound_cache.live && t.sound_cache.destroyed == !!missing && !t.dirty);
         CHECK(q.volume == ((missing & 1) ? -1 : 101) && q.style == ((missing & 2) ? 0 : 3));
         if (missing)
-        {
-            int release_index = 1 + !!(missing & 1) + !!(missing & 2);
-            CHECK(t.events[release_index] == SOUND_RELEASE && t.events[release_index + 1] == APPLY);
-        }
+            CHECK(t.events[0] == SOUND_FETCH && t.events[1] == SOUND_RELEASE && t.events[2] == APPLY);
+        else
+            CHECK(t.events[0] == APPLY);
         dispose_scene(&t);
+        lookup_sound_close(&t.sound_cache);
     }
     init(&t);
     CHECK(seed_scene(&t));
@@ -1599,9 +1595,12 @@ static int scene_edits(void)
     dispose_scene(&t);
     init(&t);
     t.fail = FAIL_SOUND;
+    open_movie_sound(&t);
     q.volume = -1;
-    CHECK(!mm_movie_edit_scene(MM_MOVIE_EDIT_BACKGROUND_SOUND, &q, &t.s) && !t.sceneBindings && !t.soundRefs &&
+    CHECK(!mm_movie_edit_scene(MM_MOVIE_EDIT_BACKGROUND_SOUND, &q, &t.s) && !t.sceneBindings && !t.sound_cache.live &&
           !t.dirty);
+    CHECK(t.eventCount == 1 && t.events[0] == SOUND_FETCH && !t.sound_cache.destroyed);
+    lookup_sound_close(&t.sound_cache);
     return 0;
 }
 static int seed_route(Actor *actor, MMI32 frame, int clipboard)

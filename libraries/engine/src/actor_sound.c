@@ -1,6 +1,7 @@
 /* Actor sound policy converted from engine actrsnd.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_sound.h"
+#include "mm/frame_sound.h"
 #include "mm/wide.h"
 #include <string.h>
 int mm_actor_sound_cel(MMI32 cel, MMI32 count, MMI32 *out)
@@ -113,9 +114,9 @@ int mm_actor_sounds_clone(MMActorSounds *destination, const MMActorSounds *sourc
 enum { EMIT_OK, EMIT_MISSING, EMIT_FAILED };
 static int emit(MMActorSound *sound, MMActorEventTable *events, MMI32 index, const MMActorSoundServices *s)
 {
-    void *resource;
+    MMSoundOwner *resource;
+    MMFrameSoundRequest request = {0};
     int kind, success, motion = events == NULL;
-    MMI32 priority;
     if (s->cues_only)
         return s->cue(s->context, sound) ? EMIT_OK : EMIT_FAILED;
     if (!sound->tag.sid)
@@ -129,13 +130,23 @@ static int emit(MMActorSound *sound, MMActorEventTable *events, MMI32 index, con
         if (events && !mm_actor_events_set_payload(events, index, sound))
             return EMIT_FAILED;
     }
-    resource = s->fetch(s->context, &sound->tag);
+    resource = mm_sound_lookup(&sound->tag, &s->lookup);
     if (!resource)
         return EMIT_MISSING;
     kind = motion ? MM_ACTOR_SOUND_MATCH : sound->loop ? MM_ACTOR_SOUND_LOOP : MM_ACTOR_SOUND_ORDINARY;
-    priority = s->priority(s->context, resource, kind);
-    success = s->enqueue(s->context, resource, sound, priority, motion);
-    s->release(s->context, resource);
+    request.sound = resource;
+    request.style = mm_sound_owner_state(resource)->resource.style;
+    if (s->bad_style && (request.style < MM_SOUND_STYLE_EFFECT || request.style > MM_SOUND_STYLE_MUSIC ||
+                         (motion && request.style == MM_SOUND_STYLE_MUSIC)))
+        s->bad_style(s->context, request.style, motion);
+    request.object = s->actor;
+    request.volume = sound->volume;
+    request.priority = mm_sound_priority(request.style, kind);
+    request.loop = sound->loop != 0;
+    request.queued = sound->queue != 0;
+    request.actor = 1;
+    success = mm_frame_sound_queue_enqueue(s->queue, &request, motion);
+    mm_sound_owner_release(resource);
     return success ? EMIT_OK : EMIT_FAILED;
 }
 int mm_actor_sound_event(MMActorSounds *list, MMActorEventTable *events, MMI32 index,

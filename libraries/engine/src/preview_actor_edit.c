@@ -14,7 +14,6 @@ typedef struct DraftEdit
     const MMPreviewActorEditServices *services;
     MMActorRecording recording;
     int life_dirty;
-    MMSoundState sound;
 } DraftEdit;
 
 static void ignore(void *context) { (void)context; }
@@ -180,33 +179,24 @@ static int default_sound(void *context, MMI32 action, MMI32 cel, int *exists, MM
     return ok;
 }
 
-static void *fetch_sound(void *context, const MMTag *tag)
+static int read_sound_info(void *context, const MMTag *tag, MMActorSoundInfo *info)
 {
     DraftEdit *edit = context;
     const MMPreviewActorEditServices *s = edit->services;
     const unsigned short one = 1;
     MMMovieSessionGraph graph;
     MMTag sound = *tag;
+    MMSoundState value = {0};
     if (!sound.sid && edit->actor->local_source)
         sound.sid = edit->actor->local_source;
     if (!s->sound_graph || s->sound_graph(s->context, &sound, &graph) <= 0)
-        return NULL;
-    memset(&edit->sound, 0, sizeof(edit->sound));
-    if (!mm_sound_read_graph(&edit->sound, &graph, tag->type, tag->number, *(const unsigned char *)&one == 0) ||
-        edit->sound.invalid)
-        return NULL;
-    return &edit->sound;
-}
-
-static void release_sound(void *context, void *sound) { (void)context; (void)sound; }
-
-static void sound_info(void *context, void *sound, MMActorSoundInfo *info)
-{
-    const MMSoundState *value = sound;
-    (void)context;
-    info->style = value->resource.style;
-    info->volume = value->resource.volume;
-    info->no_sound = value->silent;
+        return 0;
+    if (!mm_sound_read_graph(&value, &graph, tag->type, tag->number, *(const unsigned char *)&one == 0) || value.invalid)
+        return 0;
+    info->style = value.resource.style;
+    info->volume = value.resource.volume;
+    info->no_sound = value.silent;
+    return 1;
 }
 
 static int suppress_sound(void *context) { (void)context; return 1; }
@@ -258,9 +248,7 @@ static MMActorRecordServices record_services(DraftEdit *edit)
     sounds->edits = event_edits(edit);
     sounds->runtime.cel_count = cel_count;
     sounds->default_sound = default_sound;
-    sounds->runtime.fetch = fetch_sound;
-    sounds->runtime.release = release_sound;
-    sounds->sound_info = sound_info;
+    sounds->read_sound_info = read_sound_info;
     sounds->sounds_suppressed = suppress_sound;
     sounds->set_sound_frame = sounds->midi_error = ignore;
     action->action_flags = action_flags;

@@ -2,7 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef MM_ENGINE_SCENE_SOUND_H
 #define MM_ENGINE_SCENE_SOUND_H
-#include "tag.h"
+#include "sound_resource.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -55,8 +55,7 @@ extern "C"
     {
         void *context;
         struct MMMovieSoundServices (*movie)(void *);
-        MMTagServices tags;
-        MMResourceBlockReader read_sound;
+        MMSoundLookup lookup;
         struct MMFrameSoundQueue *queue;
     } MMSceneSoundPlayback;
     /* Uses the tag catalogue's local lookup policy and the reader's sound

@@ -1,5 +1,6 @@
 #include "mm/actor_sound_edit.h"
 #include "chunk_seed_fixture.h"
+#include "engine_sound_lookup_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,10 +13,11 @@ typedef struct Fixture
     MMActorSounds list;
     MMActorEvent event[20]; Payload data[20]; int count;
     int calls, fail_count, dirty, closed, deleted, indicator, query_live, query_fail;
-    int resolves, resolve_fail, refs, releases, fetch_fail, reserve_fail, insert_fail, suppressed, set_frame, midi;
+    int resolves, resolve_fail, fetches, fetch_fail, reserve_fail, insert_fail, suppressed, set_frame, midi;
     int *resolved_cache;
     MMActorSound inserted;
     MMActorSoundInfo info;
+    SoundLookupFixture resources;
     MMTagServices movie_tags;
     ChunkIndexFixture archive;
     int movie_reads, tag_refs;
@@ -106,12 +108,27 @@ static MMMovieSoundServices movie_sound(void *p)
     s.edit = edit_movie;
     return s;
 }
-static void *fetch(void *p, const MMTag *tag)
-{ Fixture *f=(Fixture *)p; (void)tag; if (f->fetch_fail) return NULL; ++f->refs; return &f->info; }
-static void release(void *p, void *resource)
-{ Fixture *f=(Fixture *)p; CHECK(resource==&f->info && f->refs>0); --f->refs; ++f->releases; }
-static void info(void *p, void *resource, MMActorSoundInfo *out)
-{ Fixture *f=(Fixture *)p; CHECK(resource==&f->info); *out=f->info; }
+static int fetch(void *p, const MMTag *tag)
+{
+    Fixture *f = p;
+    CHECK(tag->type == MM_SOUND_TYPE);
+    ++f->fetches;
+    return !f->fetch_fail;
+}
+static MMResourceCache *embedded(void *p) { return ((Fixture *)p)->resources.cache; }
+static void describe(void *p, MMU32 number, MMSoundState *out)
+{
+    Fixture *f = p;
+    (void)number;
+    out->resource.style = f->info.style;
+    out->resource.volume = f->info.volume;
+    out->silent = f->info.no_sound;
+}
+static void start_lookup(Fixture *f, MMActorSoundEditServices *s)
+{
+    s->runtime.lookup = lookup_sound_open(&f->resources, f, fetch, describe);
+    s->runtime.lookup.tags.cache = embedded;
+}
 static int reserve(void *p, MMU32 entries, MMU32 bytes)
 { CHECK(entries==2 && bytes==4+sizeof(MMActorSound)); return !((Fixture *)p)->reserve_fail; }
 static int insert_event(void *p, MMI32 index, MMU32 bytes, const void *payload, const MMActorEvent *event)
@@ -138,7 +155,7 @@ static int suppressed(void *p) { return ((Fixture *)p)->suppressed; }
 static void set_frame(void *p) { ++((Fixture *)p)->set_frame; }
 static void midi(void *p) { ++((Fixture *)p)->midi; }
 static int default_sound(void *p, MMI32 action, MMI32 cel, int *exists, MMTag *tag)
-{ (void)p; (void)action; memset(tag,0,sizeof(*tag)); tag->sid=2; *exists=cel==1; return 1; }
+{ (void)p; (void)action; memset(tag,0,sizeof(*tag)); tag->sid=2; tag->type=MM_SOUND_TYPE; *exists=cel==1; return 1; }
 static MMActorSoundEditServices init(Fixture *f)
 {
     MMActorSoundEditServices s;
@@ -152,14 +169,13 @@ static MMActorSoundEditServices init(Fixture *f)
     fixture_chunk_seed_link(&f->archive, MM_SOUND_SCENE, 88, MM_SOUND_CHUNK, 111, 2);
     fixture_chunk_add(&f->archive, MM_SOUND_CHUNK, 112);
     s.context=f; s.runtime.context=f; s.runtime.cel_count=cel_count; s.runtime.resolve=resolve;
-    s.runtime.fetch=fetch; s.runtime.release=release;
     s.edits.context=f; s.edits.tables.context=f; s.edits.tables.close_event_tag=close_tag; s.edits.tables.delete_event=delete_event;
     s.edits.scene_frame=scene; s.edits.publish=publish; s.edits.update_sound_frame=indicator;
     s.edits.tables.insert_event=insert_event; s.edits.tables.duplicate_event_tag=duplicate_tag;
     s.edits.tables.write_payload=write_payload; s.edits.tables.copy_payload=copy_payload; s.edits.apply_event=apply_event;
     s.edits.dirty=dirty; s.edits.get_range=get_range; s.edits.invalidate_range=invalidate;
     s.dirty=dirty;
-    s.movie_sound=movie_sound; s.sound_info=info; s.edits.tables.reserve_events=reserve;
+    s.movie_sound=movie_sound; s.edits.tables.reserve_events=reserve;
     s.sounds_suppressed=suppressed; s.set_sound_frame=set_frame; s.midi_error=midi;
     s.default_sound=default_sound;
     return s;
@@ -271,34 +287,42 @@ static void edit_tests(void)
 static void set_tests(void)
 {
     Fixture f; MMActorSoundEditServices s; MMTag tag; MMChunkAccess chunks; MMU32 number; int fail,ok;
-    memset(&tag,0,sizeof(tag)); tag.sid=2;
+    memset(&tag,0,sizeof(tag)); tag.sid=2; tag.type=MM_SOUND_TYPE;
     for (fail=0; fail<5; ++fail)
     {
         s=init(&f); f.fetch_fail=fail==1; f.reserve_fail=fail==2; f.insert_fail=fail==3;
+        start_lookup(&f, &s);
         if (fail==4) f.info.style=4;
         ok=mm_actor_sound_set(&f.state,&f.list,&f,7,&tag,1,0,1,-1,0,0,&tables,&s);
-        CHECK(ok==(fail==0) && f.refs==0 && f.releases==(fail==1 ? 0 : 1));
+        CHECK(ok==(fail==0) && f.fetches==1 && f.resources.destroyed==(fail!=1));
         CHECK(f.midi==(fail==4) && f.set_frame==(fail==0));
         if (ok) CHECK(f.inserted.cel==1 && f.inserted.style==2 && f.inserted.volume==222);
+        lookup_sound_close(&f.resources);
         mm_actor_sounds_dispose(&f.list);
     }
     s=init(&f);
+    start_lookup(&f, &s);
     CHECK(mm_actor_sound_defaults(&f.state,&f.list,&f,7,0,0,&tables,&s));
     CHECK(f.inserted.queue==222 && f.inserted.cel==-1 && f.inserted.volume==2 && f.inserted.style==1);
-    CHECK(f.refs==0 && f.releases==2);
+    CHECK(f.fetches==2 && f.resources.destroyed==1);
+    lookup_sound_close(&f.resources);
     mm_actor_sounds_dispose(&f.list);
     s=init(&f); append(&f,MM_ACTOR_SOUND,4,-1,3); append(&f,MM_ACTOR_SOUND,4,-1,2);
+    start_lookup(&f, &s);
     append(&f,MM_ACTOR_SOUND,5,-1,2); append(&f,MM_ACTOR_SOUND,6,-1,2);
     f.data[0].sound.no_sound=f.data[1].sound.no_sound=f.data[3].sound.no_sound=1;
     CHECK(mm_actor_sound_set(&f.state,&f.list,&f,32768,&tag,0,0,0,100,2,0,&tables,&s));
     CHECK(f.deleted==2 && f.count==3 && f.data[1].sound.no_sound==0 && f.data[2].sound.no_sound==1);
+    lookup_sound_close(&f.resources);
     mm_actor_sounds_dispose(&f.list);
     s=init(&f);
+    start_lookup(&f, &s);
     tag.sid=0; tag.cache=&f; tag.type=MM_SOUND_CHUNK; tag.number=112;
     CHECK(mm_actor_sound_set(&f.state,&f.list,&f,7,&tag,0,0,0,100,2,55,&tables,&s));
     chunks=fixture_chunk_access(&f.archive);
     CHECK(f.inserted.child==0 && mm_chunk_link_number(&chunks,MM_SOUND_SCENE,88,0,MM_SOUND_CHUNK,&number)==MM_CHUNK_OK &&
           number==112);
+    lookup_sound_close(&f.resources);
     mm_actor_sounds_dispose(&f.list);
     CHECK(mm_sound_queue_number(2,32768,1)==mm_sound_queue_number(3,32768,1));
     CHECK(mm_sound_queue_number(2,7,1)!=mm_sound_queue_number(3,7,1));

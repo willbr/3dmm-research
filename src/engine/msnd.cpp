@@ -49,9 +49,16 @@ static_assert(kctgMsnd == MM_SOUND_TYPE && kctgMidi == MM_SOUND_MIDI &&
                   kctgWave == MM_SOUND_WAVE && kchidSnd == 0 && tNo == 0 && tYes == 1,
               "sound wire enums");
 
+MMSoundLookup EngineSound::Lookup()
+{
+    return {vptagm ? vptagm->ResourceServices() : TagManager::CoreServices(), Read};
+}
+
 PMovieSoundMSND EngineSound::Fetch(const MMTag &tag)
 {
-    return static_cast<PMovieSoundMSND>(vptagm->FetchResource(tag, Read, mm_sound_owner_services()));
+    Assert(tag.sid >= 0, "Invalid sid");
+    const auto lookup = Lookup();
+    return mm_sound_lookup(&tag, &lookup);
 }
 
 PMovieSoundMSND EngineSound::Fetch(MMResourceCache *cache, ChunkTagOrType type, ChunkNumber number)

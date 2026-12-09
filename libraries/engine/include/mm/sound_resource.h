@@ -6,8 +6,8 @@
 #include "chunk_storage.h"
 #include "collection_storage.h"
 #include "filename_value.h"
-#include "resource_cache.h"
 #include "string_value.h"
+#include "tag.h"
 #include <stddef.h>
 #ifdef __cplusplus
 extern "C" {
@@ -43,6 +43,14 @@ typedef struct MMSoundState
     unsigned char invalid;
 } MMSoundState;
 typedef struct MMSoundOwner MMSoundOwner;
+typedef struct MMSoundLookup
+{
+    MMTagServices tags;
+    MMResourceBlockReader read;
+} MMSoundLookup;
+/* Use an opened movie cache or local-only source lookup. Success transfers
+ * one reference to the caller. The reader produces MMSoundOwner objects. */
+MMSoundOwner *mm_sound_lookup(const MMTag *, const MMSoundLookup *);
 typedef struct MMSoundLastMidi { MMI32 instance; MMU32 type,number; } MMSoundLastMidi;
 typedef struct MMSoundResourceServices
 {

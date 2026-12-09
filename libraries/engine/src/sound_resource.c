@@ -12,6 +12,13 @@ static MMU32 word(const unsigned char *p,int n,int big)
 { MMU32 v=0; int i; for (i=0;i<n;++i) v=(v<<8)|p[big?i:n-1-i]; return v; }
 static void put(unsigned char *p,int n,MMU32 v,int big)
 { int i; for (i=0;i<n;++i) { p[big?n-1-i:i]=(unsigned char)(v&255U); v>>=8; } }
+MMSoundOwner *mm_sound_lookup(const MMTag *tag, const MMSoundLookup *lookup)
+{
+    if (!lookup->read)
+        return NULL;
+    return mm_tag_fetch_owned(tag, lookup->read, mm_sound_owner_services(), 0, &lookup->tags);
+}
+
 typedef struct SoundHeaderRead
 {
     MMSoundHeader header;

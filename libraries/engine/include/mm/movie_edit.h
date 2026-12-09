@@ -80,9 +80,7 @@ extern "C"
         void (*default_title)(void *);
         int (*sounds_enabled)(void *);
         void (*play_sound)(void *), (*flush_sound)(void *);
-        void *(*fetch_sound)(void *, const MMTag *);
-        MMI32 (*sound_volume)(void *sound), (*sound_style)(void *sound);
-        void (*release_sound)(void *sound);
+        MMSoundLookup sound_lookup;
         void (*dirty)(void *), (*invalidate)(void *, int scrollbars), (*actor_nuked)(void *),
             (*diagnostic)(void *, int);
         const struct MMSceneContentServices *paste_scene;

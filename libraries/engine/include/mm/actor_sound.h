@@ -4,6 +4,7 @@
 #define MM_ENGINE_ACTOR_SOUND_H
 #include "actor_events.h"
 #include "actor_motion.h"
+#include "sound_resource.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -43,6 +44,7 @@ extern "C"
         MM_ACTOR_SOUND_LOOP,
         MM_ACTOR_SOUND_MATCH
     };
+    struct MMFrameSoundQueue;
     typedef struct MMActorSoundServices
     {
         void *context;
@@ -50,10 +52,10 @@ extern "C"
         int (*cel_count)(void *, MMI32 action, MMI32 *);
         int (*resolve)(void *, MMTag *, MMU32 child);
         void (*resolution_failed)(void *);
-        void *(*fetch)(void *, const MMTag *);
-        MMI32 (*priority)(void *, void *resource, int kind);
-        int (*enqueue)(void *, void *resource, const MMActorSound *, MMI32 priority, int low_priority);
-        void (*release)(void *, void *resource);
+        void (*bad_style)(void *, MMI32 style, int motion);
+        MMSoundLookup lookup;
+        struct MMFrameSoundQueue *queue;
+        MMI32 actor;
         int (*cue)(void *, const MMActorSound *);
     } MMActorSoundServices;
     /* Callbacks cannot mutate/re-enter the list or event table. Runtime mode resolves imported

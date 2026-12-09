@@ -5255,8 +5255,14 @@ frame playback, background MIDI and edit audition. Embedded tags use
 their movie cache, and external tags keep the local-only source policy.
 Studio supplies the native sound reader and source discovery services.
 
-Next, use the same catalogue binding for actor sound playback and movie
-sound editing so those callers can retire their native fetch callbacks.
+Studio actor playback and movie sound editing now use the same typed
+C89 sound lookup. C builds actor queue requests, assigns motion priority
+and reads authored sound defaults. Marcus animation drafts read the
+same style, volume and silence fields through their archive graph.
+
+Next, bind the movie's C89 resolver to actor playback and Listener
+queries. Reacquire motion rows by index after allocating lookups and
+verify ownership when an embedded cue changes cache or chunk number.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

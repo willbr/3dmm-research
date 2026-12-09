@@ -583,10 +583,7 @@ MMMovieEditServices Movie::_EditServices()
     s.sounds_enabled = [](void *p) -> int { return static_cast<PMovie>(p)->FSoundsEnabled(); };
     s.play_sound = [](void *p) { mm_frame_sound_queue_play(static_cast<PMovie>(p)->SoundQueue()); };
     s.flush_sound = [](void *p) { mm_frame_sound_queue_clear(static_cast<PMovie>(p)->SoundQueue()); };
-    s.fetch_sound = [](void *, const MMTag *value) -> void * { return EngineSound::Fetch(*value); };
-    s.sound_volume = [](void *p) -> MMI32 { return EngineSound::Volume(static_cast<PMovieSoundMSND>(p)); };
-    s.sound_style = [](void *p) -> MMI32 { return EngineSound::Style(static_cast<PMovieSoundMSND>(p)); };
-    s.release_sound = [](void *p) { mm_sound_owner_release(static_cast<PMovieSoundMSND>(p)); };
+    s.sound_lookup = EngineSound::Lookup();
     s.dirty = [](void *p) { static_cast<PMovie>(p)->SetDirty(); };
     s.invalidate = [](void *p, int bars) { if (bars) static_cast<PMovie>(p)->InvalViewsAndScb(); else static_cast<PMovie>(p)->InvalViews(); };
     s.actor_nuked = [](void *p) { static_cast<PMovie>(p)->Pmcc()->ActorNuked(); };

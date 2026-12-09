@@ -3271,14 +3271,16 @@ static int add_background_sound(const MMMovieEditRequest *input, const MMMovieEd
     MMSceneEditServices edit;
     if (volume == -1 || style == 0)
     {
-        void *sound = s->fetch_sound(s->context, input->tag);
+        MMSoundOwner *sound = mm_sound_lookup(input->tag, &s->sound_lookup);
+        const MMSoundResource *resource;
         if (!sound)
             return 0;
+        resource = &mm_sound_owner_state(sound)->resource;
         if (volume == -1)
-            volume = s->sound_volume(sound);
+            volume = resource->volume;
         if (style == 0)
-            style = s->sound_style(sound);
-        s->release_sound(sound);
+            style = resource->style;
+        mm_sound_owner_release(sound);
     }
     tag = *input->tag;
     edit = s->scene_edit(s->scenes->open);

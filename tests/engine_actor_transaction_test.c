@@ -1,6 +1,7 @@
 #include "mm/actor_transaction.h"
 #include "mm/actor_effect.h"
 #include "mm/frame_sound.h"
+#include "engine_sound_lookup_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,7 +27,8 @@ typedef struct Fixture
     int edited, registered, restored, detached, trash, alive_writes;
     int fail_duplicate, fail_apply, fail_undo_create, fail_undo, fail_seek, fail_lifetime;
     int has_output, seeks, frames[2], sounds, faults, last_fault, hidden;
-    int second_subroute, keep_original, detach_on_seek, expect_sound, sound_refs;
+    int second_subroute, keep_original, detach_on_seek, expect_sound;
+    SoundLookupFixture resources;
     MMFrameSoundQueue pending_audio;
     int earlier_audio_refs, added_audio_refs;
     MMI32 add_frame;
@@ -481,29 +483,27 @@ static int edit_action(Fixture *f,int output)
                                        &motion,&services,&f->transaction);
 }
 
-static void *fetch_sound(void *p,const MMTag *tag)
+static int fetch_sound(void *p,const MMTag *tag)
 {
     Fixture *f=(Fixture *)p;
     mark(f,'A');
     CHECK(!f->copy.refs && f->undo.track.track.events == f->original_events &&
           f->original_events != f->live.owner.track.events);
-    CHECK(tag->sid==1 && tag->number==44 && !f->sound_refs);
-    ++f->sound_refs;
-    return &f->sound_refs;
+    CHECK(tag->sid==1 && tag->number==44 && !f->resources.live);
+    return 1;
 }
 
-static void sound_info(void *p,void *resource,MMActorSoundInfo *out)
+static void sound_info(void *p, MMU32 number, MMSoundState *out)
 {
     Fixture *f=(Fixture *)p;
-    CHECK(resource==&f->sound_refs && f->sound_refs==1);
-    out->style=2; out->volume=83; out->no_sound=0;
+    CHECK(number==44 && f->resources.live==1);
+    out->resource.style=2; out->resource.volume=83; out->silent=0;
 }
 
-static void release_sound(void *p,void *resource)
+static void release_sound(void *p)
 {
     Fixture *f=(Fixture *)p;
-    CHECK(resource==&f->sound_refs && f->sound_refs==1);
-    --f->sound_refs;
+    CHECK(!f->resources.live);
     mark(f,'V');
 }
 
@@ -537,25 +537,27 @@ static int sounds_suppressed(void *p) { (void)p; return 1; }
 static void sound_indicator(void *p)
 {
     Fixture *f=(Fixture *)p;
-    CHECK(!f->sound_refs);
+    CHECK(!f->resources.live);
     mark(f,'G');
 }
 
 static int edit_sound(Fixture *f)
 {
-    const MMTag tag={1,NULL,0,44};
+    const MMTag tag={1,NULL,MM_SOUND_TYPE,44};
     MMActorSoundEditServices services={0};
+    int ok;
     services.context=f;
     services.runtime.context=f;
-    services.runtime.fetch=fetch_sound;
-    services.runtime.release=release_sound;
-    services.sound_info=sound_info;
+    services.runtime.lookup=lookup_sound_open(&f->resources,f,fetch_sound,sound_info);
+    f->resources.destroy=release_sound;
     services.sounds_suppressed=sounds_suppressed;
     services.set_sound_frame=sound_indicator;
     services.frame_queue = &f->pending_audio;
     services.edits=f->deletion.subroute.route.edits;
     services.edits.apply_event=apply_sound;
-    return mm_actor_transaction_sound(&f->live,&tag,2,1,0,-1,0,21,&services,&f->transaction);
+    ok=mm_actor_transaction_sound(&f->live,&tag,2,1,0,-1,0,21,&services,&f->transaction);
+    lookup_sound_close(&f->resources);
+    return ok;
 }
 
 static void retain_pending(void *sound) { ++*(int *)sound; }
@@ -592,7 +594,7 @@ static void sound_edits(void)
         CHECK(mm_frame_sound_queue_enqueue(&f.pending_audio, &request, 0));
         CHECK(mm_actor_sounds_insert(&f.live.owner.sounds, &earlier_cue, &earlier));
         CHECK(edit_sound(&f) == !fail && !strcmp(f.trace, traces[fail]));
-        CHECK(!f.sound_refs && !f.copy.refs && f.body_refs == 1 && f.template_refs == 1);
+        CHECK(!f.resources.live && !f.copy.refs && f.body_refs == 1 && f.template_refs == 1);
         CHECK(f.pending_audio.count == (fail ? 1 : 2) && f.earlier_audio_refs == 1 && f.added_audio_refs == !fail);
         CHECK(mm_frame_sound_queue_at(&f.pending_audio, fail ? 0 : 1)->sound == request.sound);
         CHECK(f.live.owner.sounds.count == 1 && mm_actor_sounds_get(&f.live.owner.sounds, 0, &cue));

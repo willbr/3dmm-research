@@ -44707,3 +44707,27 @@ order, playback image sequence, Studio sound requests and two audible
 Marcus PCM captures after trimming silence. Retail comparisons gave 11
 matches, 17 differences and eight inconclusive results. Evidence is in
 `tmp/c89-scene-sound-tag-lookup`.
+
+## C89 actor and movie sound lookup (9 December 2026)
+
+Actor playback uses the same sound lookup and owner as scene playback.
+The actor fixture checks the queued actor ID, priority, playback order,
+missing-resource continuation, low-priority motion conflicts and release
+on queue allocation failure. Movie and actor edit fixtures check
+default style and volume, resource release before scene editing, and
+pending audio restoration after a failed actor edit. Marcus draft
+editing reads sound metadata through its existing archive graph.
+
+Studio and Marcus rebuilt and Marcus relaunched. All 130 focused x64
+checks, 14 standalone x86 checks and four classic Windows x86 checks
+passed. The actor, movie and scene sound traces, Studio authoring save
+and Listener label images matched their previous bytes. Both Listener
+cues played on two successive auditions.
+
+Suite `20261209T163718Z-85ca1f7b` completed 12 sound and caption runs with
+fresh Studio and Marcus captures and retained retail captures. The
+sampled seek images, authored frame order, playback image sequence,
+Studio sound requests and two audible Marcus PCM captures matched the
+previous results. Retail comparisons repeated 11 matches, 17 differences
+and eight inconclusive results. Evidence is in
+`tmp/c89-actor-movie-sound-lookup`.

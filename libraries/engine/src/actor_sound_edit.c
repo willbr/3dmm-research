@@ -201,19 +201,34 @@ int mm_actor_sound_resolve_all(void *events, MMU32 scene, const MMActorMotionSer
     }
     return success;
 }
+static int read_sound_info(const MMTag *tag, const MMActorSoundEditServices *s,
+                           MMActorSoundInfo *out, MMSoundOwner **owner)
+{
+    const MMSoundState *value;
+    *owner = NULL;
+    if (s->read_sound_info)
+        return s->read_sound_info(s->context, tag, out);
+    *owner = mm_sound_lookup(tag, &s->runtime.lookup);
+    if (!*owner)
+        return 0;
+    value = mm_sound_owner_state(*owner);
+    out->style = value->resource.style;
+    out->volume = value->resource.volume;
+    out->no_sound = value->silent;
+    return 1;
+}
 int mm_actor_sound_set(MMActorState *state, MMActorSounds *list, void *events, MMI32 actor,
                              const MMTag *tag, MMI32 loop, MMI32 queue, int motion,
                              MMI32 volume, MMI32 style, MMU32 external_child,
                              const MMActorMotionServices *m, const MMActorSoundEditServices *s)
 {
     MMActorSoundInfo info;
+    MMSoundOwner *resource;
     MMActorSound sound, later;
     MMActorEvent event;
     MMI32 i, number;
-    void *resource = s->runtime.fetch(s->runtime.context, tag);
-    if (!resource) return 0;
-    s->sound_info(s->context, resource, &info);
-    if (info.style == 4) { s->midi_error(s->context); goto fail; }
+    if (!read_sound_info(tag, s, &info, &resource)) return 0;
+    if (info.style == MM_SOUND_STYLE_MUSIC) { s->midi_error(s->context); goto fail; }
     if (!mm_actor_edit_reserve(&s->edits, 2, 4 + sizeof(MMActorSound))) goto fail;
     memset(&sound, 0, sizeof(sound));
     sound.loop = loop; sound.queue = queue;
@@ -231,7 +246,7 @@ int mm_actor_sound_set(MMActorState *state, MMActorSounds *list, void *events, M
     sound.cel = -1;
     if (motion && !cel(state, &sound.cel, s)) goto fail;
     if (!mm_actor_edit_add_apply(state,list,events,actor,MM_ACTOR_SOUND,sizeof(sound),&sound,m,&s->edits)) goto fail;
-    s->runtime.release(s->runtime.context, resource);
+    mm_sound_owner_release(resource);
     number = mm_sound_queue_number(sound.style, actor, 1);
     for (i = state->nextEvent; i < m->event_count(events); ++i)
     {
@@ -249,7 +264,7 @@ int mm_actor_sound_set(MMActorState *state, MMActorSounds *list, void *events, M
         s->set_sound_frame(s->context);
     return 1;
 fail:
-    s->runtime.release(s->runtime.context, resource);
+    mm_sound_owner_release(resource);
     return 0;
 }
 int mm_actor_sound_defaults(MMActorState *state, MMActorSounds *list, void *events, MMI32 actor,
@@ -259,20 +274,18 @@ int mm_actor_sound_defaults(MMActorState *state, MMActorSounds *list, void *even
     MMI32 i, count = 0;
     MMTag tag;
     MMActorSoundInfo info;
-    void *resource;
+    MMSoundOwner *resource;
     int exists, success;
     if (!s->runtime.cel_count(s->runtime.context, action, &count)) return 0;
     for (i = 0; i < count; ++i)
     {
         if (!s->default_sound(s->context, action, i, &exists, &tag) || !exists) continue;
-        resource = s->runtime.fetch(s->runtime.context, &tag);
-        if (!resource) continue;
-        s->sound_info(s->context, resource, &info);
+        if (!read_sound_info(&tag, s, &info, &resource)) continue;
         /* Original positional call: queue=volume, ordinary, volume=style,
          * style=tYes. Do not silently correct this while migrating policy. */
         success = mm_actor_sound_set(state, list, events, actor, &tag, 0, info.volume, 0, info.style, 1,
                                            external_child, m, s);
-        s->runtime.release(s->runtime.context, resource);
+        mm_sound_owner_release(resource);
         if (!success) return 0;
     }
     return 1;

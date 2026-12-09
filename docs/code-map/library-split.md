@@ -1888,7 +1888,14 @@ row. MIDI saves its background packet from the current row after
 allocation. Embedded resolution writes back to the current row, and
 playback reads volume and loop state after fetching the resource. The
 next cue reacquires its row after queue allocations.
-Actor playback still calls the native `Movie::FResolveSndTag` facade.
+Actor playback shares `mm_sound_lookup` with the scene and constructs
+its queue requests in C. It uses the fetched sound's style, the actor's
+queue identity and the authored volume. Motion matches keep lower queue
+precedence, continue after a missing resource, and stop after a failed
+resolve or enqueue. Actor and movie editing read defaults from the same
+sound owner. Marcus animation drafts supply metadata from their archive
+graph. Actor playback still calls `Movie::FResolveSndTag` for embedded
+resolution.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

@@ -595,8 +595,8 @@ static void bound_playback(void)
     edit.events.owner = &owner;
     edit.events.sound_playback.context = &f;
     edit.events.sound_playback.movie = bound_movie;
-    edit.events.sound_playback.tags = f.tags;
-    edit.events.sound_playback.read_sound = bound_read_sound;
+    edit.events.sound_playback.lookup.tags = f.tags;
+    edit.events.sound_playback.lookup.read = bound_read_sound;
     edit.events.sound_playback.queue = &queue;
     mm_scene_sound_background_play(&edit);
     CHECK(f.count == 2 && f.fetched[0] == 201 && f.fetched[1] == 300 && queue.count == 2);

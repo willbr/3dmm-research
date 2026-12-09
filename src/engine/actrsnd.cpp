@@ -30,15 +30,10 @@ MMActorSoundEditServices Actor::_SoundEditServices()
     s.context = this;
     s.runtime = _SoundServices();
     s.edits = _EventEditServices();
-    if (_Scene())
-        s.frame_queue = _Scene()->Pmvie()->SoundQueue();
+    s.frame_queue = s.runtime.queue;
     s.dirty = [](void *p) { static_cast<Actor *>(p)->_Scene()->MarkDirty(); };
     s.movie_sound = [](void *p) {
         return static_cast<Actor *>(p)->_Scene()->Pmvie()->SoundServices();
-    };
-    s.sound_info = [](void *, void *resource, MMActorSoundInfo *info) {
-        auto sound = static_cast<PMovieSoundMSND>(resource);
-        info->style = EngineSound::Style(sound); info->volume = EngineSound::Volume(sound); info->no_sound = EngineSound::NoSound(sound);
     };
     s.sounds_suppressed = [](void *p) { return int((static_cast<Actor *>(p)->_Scene()->GrfScen() & fscenSounds) != 0); };
     s.set_sound_frame = [](void *p) { static_cast<Actor *>(p)->Pscen()->Pmvie()->Pmcc()->SetSndFrame(fTrue); };
@@ -83,21 +78,15 @@ MMActorSoundServices Actor::_SoundServices()
         return int(static_cast<Actor *>(context)->_Scene()->Pmvie()->FResolveSndTag(*value, child));
     };
     services.resolution_failed = [](void *) { Bug("Actrsnd: Expected to resolve snd tag"); };
-    services.fetch = [](void *, const MMTag *value) -> void * { return EngineSound::Fetch(*value); };
-    services.priority = [](void *, void *resource, int kind) -> MMI32 {
-        const long tools[] = {toolSounder, toolLooper, toolMatcher};
-        return EngineSound::Priority(static_cast<PMovieSoundMSND>(resource), tools[kind]);
+    services.bad_style = [](void *, MMI32 style, int motion) {
+        Assert(style != styMidi || !motion, "No midi motion matching");
+        AssertIn(style, stySfx, styLim);
     };
-    services.enqueue = [](void *context, void *resource, const MMActorSound *sound, MMI32 priority, int low) {
-        auto actor = static_cast<Actor *>(context);
-        const auto style = static_cast<MMI32>(EngineSound::Style(static_cast<PMovieSoundMSND>(resource)));
-        const MMFrameSoundRequest request = {resource, style,
-            actor->_owner.runtime.actor, sound->volume, priority, 0, sound->loop != 0, sound->queue != 0, 1};
-        return mm_frame_sound_queue_enqueue(actor->_Scene()->Pmvie()->SoundQueue(), &request, low);
-    };
-    services.release = [](void *, void *resource) {
-        mm_sound_owner_release(static_cast<PMovieSoundMSND>(resource));
-    };
+    services.lookup = EngineSound::Lookup();
+    services.actor = _owner.runtime.actor;
+    const auto scene = _Scene();
+    if (const auto movie = scene ? scene->Pmvie() : nullptr)
+        services.queue = movie->SoundQueue();
     return services;
 }
 bool Actor::_FEnqueueSnd(long iaev)

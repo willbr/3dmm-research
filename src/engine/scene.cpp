@@ -645,8 +645,7 @@ MMSceneEventServices Scene::_EventServices()
     s.owners = _OwnerServices();
     s.sound_playback.context = this;
     s.sound_playback.movie = BindSceneMovieSound;
-    s.sound_playback.tags = vptagm ? vptagm->ResourceServices() : TagManager::CoreServices();
-    s.sound_playback.read_sound = mm_kauai_movie_sound_read;
+    s.sound_playback.lookup = EngineSound::Lookup();
     if (const auto movie = Pmvie())
         s.sound_playback.queue = movie->SoundQueue();
     s.fetch_background = [](void *, MMTag *value) -> PBackground {
