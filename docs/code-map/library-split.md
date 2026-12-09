@@ -75,6 +75,10 @@ current action. The native cache loads both tables at admission and converts
 optional GLMS entries to C-owned sound tags. Both paths read cels, parts
 and matrices through the C accessors. The actor query returns route position, action,
 cel and fixed-point root pose without creating body, costume or audio objects.
+The snapshot reads `TMPL` and `ACTN` header prefixes and parses `GGCL` and
+`GLXF` while the archive provider holds each decoded stream. Owned action
+tables remain available after the callback and are published when the
+provider succeeds.
 `mm_template_read_shape` acquires GLPI then GLBS through each provider.
 `part_indices.c` decodes both tables into owned arrays of signed 16-bit
 indices in native byte order. The live template cache and standalone session

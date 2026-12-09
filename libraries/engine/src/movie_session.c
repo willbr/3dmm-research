@@ -256,8 +256,8 @@ static int receive_archive_payload(void *context, const MMReadStream *stream)
     return read->result;
 }
 
-static int visit_archive_payload(const MMMovieArchive *archive, const MMChunkEntry *entry,
-                                 MMMovieReceiveBytes receive, void *out)
+int mm_session_visit_payload(const MMMovieArchive *archive, const MMChunkEntry *entry,
+                             MMMovieReceiveBytes receive, void *out)
 {
     ArchivePayloadRead read;
     int status;
@@ -1127,7 +1127,7 @@ static int read_template_table(void *context, int kind, MMPartIndexList **out)
         return status == MM_CHUNK_NOT_FOUND ? MM_MOVIE_ASSET_NOT_FOUND : MM_MOVIE_BAD_FILE;
     if (!mm_part_indices_init(list, NULL))
         return MM_MOVIE_MEMORY;
-    status = visit_archive_payload(&tmpl->archive, &entry, receive_template_indices, list);
+    status = mm_session_visit_payload(&tmpl->archive, &entry, receive_template_indices, list);
     if (status == MM_MOVIE_OK)
         *out = list;
     else
@@ -1160,7 +1160,7 @@ static int read_template_costumes(void *context, MMI32 expected, MMTemplateCostu
     read.expected = expected;
     if (!mm_template_costumes_init(read.table, NULL))
         return MM_MOVIE_MEMORY;
-    status = visit_archive_payload(&tmpl->archive, &entry, receive_template_costumes, &read);
+    status = mm_session_visit_payload(&tmpl->archive, &entry, receive_template_costumes, &read);
     if (status == MM_MOVIE_OK)
         *out = read.table;
     else
@@ -1200,7 +1200,7 @@ static int read_event_group(const MMMovieArchive *archive, const MMChunkEntry *e
 {
     const MMSceneGroupServices groups = {event_width, event_count, event_fixed, event_size, event_data};
     MMMovieGroup loaded = {0};
-    int status = visit_archive_payload(archive, entry, receive_scene_group, &loaded);
+    int status = mm_session_visit_payload(archive, entry, receive_scene_group, &loaded);
     if (status == MM_MOVIE_OK && (for_tags ? !tag_rows_valid(&loaded)
         : !mm_scene_valid_events(&loaded, loaded.header.big_endian, start, &groups)))
         status = MM_MOVIE_BAD_FILE;

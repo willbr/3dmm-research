@@ -822,7 +822,8 @@ enum
 {
     ACTOR_FIXTURE_OK, ACTOR_FIXTURE_MISSING_PAINT, ACTOR_FIXTURE_BAD_MATRIX,
     ACTOR_FIXTURE_CUSTOM_DEFAULT, ACTOR_FIXTURE_MISSING_DEFAULT, ACTOR_FIXTURE_MISSING_MATRICES,
-    ACTOR_FIXTURE_BAD_COSTUME_TABLE, ACTOR_FIXTURE_BAD_EVENT_NODE, ACTOR_FIXTURE_BAD_ROUTE_END
+    ACTOR_FIXTURE_BAD_COSTUME_TABLE, ACTOR_FIXTURE_BAD_EVENT_NODE, ACTOR_FIXTURE_BAD_ROUTE_END,
+    ACTOR_FIXTURE_PACKED_ACTION
 };
 
 static MMU32 actor_fixture(unsigned char *out, int big, MMU32 source, int issue)
@@ -834,8 +835,8 @@ static MMU32 actor_fixture(unsigned char *out, int big, MMU32 source, int issue)
                                   0x474c4253UL, 0x474c5049UL, 0x474c5846UL, 0x4d54524cUL, 0x4d54524cUL,
                                   0x4d54524cUL, 0x4d564945UL, 0x50415448UL, 0x5343454eUL, 0x544d504cUL};
     static const MMU32 numbers[] = {3, 12, 70, 71, 80, 81, 4, 5, 15, 6, 1, 2, 3, 90, 91, 92, 17, 7, 36, 13};
-    static const MMU32 lengths[] = {8, 44, 112, 112, 8, 8, 248, 60, 36, 40, 14, 14, 108, 20, 20, 20, 8, 44, 16, 16};
-    static const MMI32 codecs[COUNT] = {0};
+    MMU32 lengths[] = {8, 44, 112, 112, 8, 8, 248, 60, 36, 40, 14, 14, 108, 20, 20, 20, 8, 44, 16, 16};
+    MMI32 codecs[COUNT] = {0};
     MMU32 links[][3] = {{ACTN, CELS, 0}, {ACTN, MATRICES, 0}, {ACTOR, EVENTS, 0},
                                     {ACTOR, PATH, 0}, {ACTOR, TMPL, 0}, {DEFAULT, MAT_DEFAULT, 0},
                                     {CUSTOM, HAT, 0}, {CUSTOM, MAT_CUSTOM, 0}, {ROOT, SCENE, 0}, {SCENE, STARTS, 1},
@@ -936,6 +937,13 @@ static MMU32 actor_fixture(unsigned char *out, int big, MMU32 source, int issue)
     put32(raw[SCENE] + 8, 1, big);
     if (issue == ACTOR_FIXTURE_MISSING_MATRICES)
         links[1][2] = 1; /* A matrix at another slot cannot serve the action. */
+    if (issue == ACTOR_FIXTURE_PACKED_ACTION)
+    {
+        lengths[ACTN] += 4;
+        lengths[TMPL] += 4;
+        codecs[ACTN] = codecs[CELS] = MM_CODEC_KCD2;
+        codecs[TMPL] = codecs[MATRICES] = MM_CODEC_KCDC;
+    }
     if (big)
     {
         /* Exercise the template reader for archives without a costume group. */
@@ -947,6 +955,112 @@ static MMU32 actor_fixture(unsigned char *out, int big, MMU32 source, int issue)
     }
     return write_fixture(out, 2048, big, COUNT, types, numbers, lengths, codecs, raw,
                          (const MMU32 (*)[3])links, link_count);
+}
+
+typedef struct ScopedActorResources
+{
+    MMMovieChunkView view;
+    MMChunkIndex *index;
+    MMU32 reject_type, matrix_reads;
+} ScopedActorResources;
+
+typedef struct ActorResourceExtent
+{
+    MMMemoryStream memory;
+    size_t read_bytes;
+} ActorResourceExtent;
+
+static int read_actor_resource_extent(void *context, MMU32 offset, void *out, size_t bytes)
+{
+    ActorResourceExtent *extent = context;
+    extent->read_bytes += bytes;
+    return mm_read_exact(&extent->memory.stream, offset, out, bytes);
+}
+
+static int scoped_actor_payload(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
+{
+    ScopedActorResources *fixture = context;
+    unsigned char decoded[FIXTURE_RECORD_BYTES];
+    MMChunkStreamPayload payload;
+    ActorResourceExtent extent;
+    MMReadStream stream;
+    MMU32 prefix = 0;
+    int status;
+
+    if (!(entry->flags & MM_CHUNK_PACKED))
+        return graph_payload(&fixture->view, entry, receive, out);
+    CHECK(mm_chunk_payload_open(fixture->view.context, mm_chunk_index_header(fixture->index), entry,
+                                0, FIXTURE_RECORD_BYTES, &payload) == MM_CHUNK_OK);
+    CHECK(payload.stream->length <= sizeof(decoded));
+    CHECK(mm_read_exact(payload.stream, 0, decoded, payload.stream->length));
+    CHECK(mm_memory_stream_init(&extent.memory, decoded, payload.stream->length));
+    free(payload.decoded);
+    stream = extent.memory.stream;
+    stream.context = &extent;
+    stream.read_at = read_actor_resource_extent;
+    extent.read_bytes = 0;
+    if (entry->type == MM_ACTN)
+        prefix = MM_ACTION_HEADER_BYTES;
+    else if (entry->type == MM_TMPL)
+        prefix = MM_TEMPLATE_HEADER_BYTES;
+    else if (entry->type == MM_ACTION_GLXF)
+        ++fixture->matrix_reads;
+    status = receive(out, &stream);
+    if (prefix)
+        CHECK(stream.length > prefix && extent.read_bytes == prefix);
+    memset(decoded, 0xff, stream.length);
+    return entry->type == fixture->reject_type && status == MM_MOVIE_OK ? MM_MOVIE_MEMORY : status;
+}
+
+static int scoped_actor_source(void *context, const MMMovieAsset *asset, MMReadStream *out)
+{
+    if (asset->source != 2)
+        return MM_MOVIE_ASSET_NOT_FOUND;
+    *out = *(const MMReadStream *)context;
+    return MM_MOVIE_OK;
+}
+
+static void check_scoped_actor_resources(int big)
+{
+    const MMChunkPolicy policy = {0, 0, 516};
+    unsigned char bytes[2048];
+    MMMemoryStream input;
+    ScopedActorResources fixture = {0};
+    MMMovieSessionGraph graph = {NULL, graph_access, graph_record, scoped_actor_payload, NULL, NULL};
+    MMMovieSession *movie;
+    MMMovieEvaluatedActor actor;
+    MMMovieEvaluatedBody *body = NULL, *previous;
+
+    CHECK(mm_memory_stream_init(&input, bytes, actor_fixture(bytes, big, 2, ACTOR_FIXTURE_PACKED_ACTION)));
+    CHECK(mm_movie_session_open(&input.stream, &policy, &movie) == MM_MOVIE_OK);
+    CHECK(mm_movie_session_body(movie, 0, 2, 0, scoped_actor_source, &input.stream, &body) == MM_MOVIE_OK);
+    CHECK(body->part_count == 1 && body->parts[0].matrix.m[3][0] == 456);
+    mm_movie_session_close(movie);
+    CHECK(mm_memory_stream_init(&input, bytes, actor_fixture(bytes, big, 0, ACTOR_FIXTURE_PACKED_ACTION)));
+    CHECK(mm_chunk_index_open(&input.stream, &policy, &fixture.index) == MM_CHUNK_OK);
+    fixture.view.chunks = mm_chunk_index_access(fixture.index);
+    fixture.view.context = &input.stream;
+    fixture.view.read = view_record;
+    graph.context = &fixture;
+    CHECK(mm_movie_session_open_graph(&graph, NULL, NULL, &movie) == MM_MOVIE_OK);
+
+    CHECK(mm_movie_session_actor(movie, 0, 3, 0, NULL, NULL, &actor) == MM_MOVIE_OK);
+    CHECK(actor.state.cel == 2 && actor.state.position.dxr == 196600 && !fixture.matrix_reads);
+    fixture.reject_type = MM_ACTION_GGCL;
+    CHECK(mm_movie_session_actor(movie, 0, 1, 0, NULL, NULL, &actor) == MM_MOVIE_MEMORY);
+    CHECK(actor.state.frame == 3 && !fixture.matrix_reads);
+    fixture.reject_type = MM_ACTION_GLXF;
+    previous = body;
+    CHECK(mm_movie_session_body(movie, 0, 2, 0, NULL, NULL, &body) == MM_MOVIE_MEMORY);
+    CHECK(body == previous && fixture.matrix_reads == 1);
+    fixture.reject_type = 0;
+    mm_movie_body_dispose(body);
+    body = NULL;
+    CHECK(mm_movie_session_body(movie, 0, 2, 0, NULL, NULL, &body) == MM_MOVIE_OK);
+    CHECK(body->part_count == 1 && body->parts[0].matrix.m[3][0] == 456 && fixture.matrix_reads == 2);
+    mm_movie_body_dispose(body);
+    mm_movie_session_close(movie);
+    mm_chunk_index_close(fixture.index);
 }
 
 static void movie_meshes(const MMMovieSession *movie, const MMMovieEvaluatedBody *body)
@@ -2315,6 +2429,8 @@ int main(void)
     movie_directory();
     archive_records();
     stream_archive();
+    check_scoped_actor_resources(0);
+    check_scoped_actor_resources(1);
     movie_actors();
     movie_content();
     graphs();

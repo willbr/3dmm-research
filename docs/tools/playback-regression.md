@@ -44261,3 +44261,31 @@ and their authored frame sequences from `20261207T104757Z-633cbe38`. SDL
 reproduced both sound requests. All 36 retail verdicts reproduced that
 baseline, including seven existing differences and nine inconclusive
 results. Evidence is in `tmp/c89-template-table-graph`.
+
+## Scoped movie-session action reads (9 December 2026)
+
+The standalone snapshot reads the template and action header prefixes and
+the cel and matrix tables inside scoped archive callbacks. The chunky fixture
+checks packed external resources in both byte orders, headers with trailing
+bytes, and rejection after a cel or matrix table has been parsed. It verifies
+that actor-only evaluation never opens the matrix table and a later body
+query can load it successfully after a rejected read.
+
+All 96 focused x64 checks and 21 standalone x86 checks passed. Studio and
+Marcus rebuilt, and Marcus relaunched. Studio's live authoring workflow
+passed. Nine Marcus movies, two ordinary VMMs, and scene and composition
+traces reproduced the previous bytes. The three storyboard VMMs reproduced
+four scene ranges and seven sampled images and camera slots.
+
+The costume suite `20261209T134120Z-a3cc36db` completed 12 runs. Each port
+matched all 15 retail seek images. Against `20261209T133632Z-e9740b4d`, both
+ports reproduced the authored frame sequences and ordered playback images
+after collapsing duplicate samples. SDL reproduced both sound requests.
+All 36 retail verdicts reproduced the prior suite, including seven existing
+differences and nine inconclusive results.
+
+On six sampled frames of the pasted animated actor movie, both ports matched
+their image hashes from `20261207T105746Z-30f70614`, and SDL reproduced its
+actor action, cel, stage state, position, and fixed matrices. Each port
+matched one of the six retail images exactly, with the same five pixel
+differences as before. Evidence is in `tmp/c89-action-resource-graph`.

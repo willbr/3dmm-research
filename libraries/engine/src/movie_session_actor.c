@@ -65,13 +65,37 @@ static int read_events(void *p, MMU32 number, void **out)
     return 1;
 }
 
+typedef struct ResourceHeaderRead
+{
+    unsigned char *bytes;
+    MMU32 size;
+    int read_error;
+} ResourceHeaderRead;
+
+static int receive_resource_header(void *context, const MMReadStream *stream)
+{
+    const ResourceHeaderRead *read = context;
+    if (stream->length < read->size)
+        return MM_MOVIE_BAD_FILE;
+    return mm_read_exact(stream, 0, read->bytes, read->size) ? MM_MOVIE_OK : read->read_error;
+}
+
+static int read_resource_header(const MMMovieArchive *archive, const MMChunkEntry *entry,
+                                unsigned char *bytes, MMU32 size)
+{
+    ResourceHeaderRead read;
+    read.bytes = bytes;
+    read.size = size;
+    read.read_error = archive->index ? MM_MOVIE_BAD_FILE : MM_MOVIE_IO;
+    return mm_session_visit_payload(archive, entry, receive_resource_header, &read);
+}
+
 static int fetch_template(void *p, const MMActorHeader *header, void **token)
 {
     ActorInput *input = (ActorInput *)p;
     MMMovieAsset asset;
     const MMChunkAccess *access = &input->tmpl.archive.access;
     MMChunkEntry entry;
-    MMMoviePayload payload;
     MMU32 position;
     unsigned char bytes[MM_TEMPLATE_HEADER_BYTES];
     int status;
@@ -87,13 +111,9 @@ static int fetch_template(void *p, const MMActorHeader *header, void **token)
         return fail(input, MM_MOVIE_ASSET_NOT_FOUND);
     if (status != MM_CHUNK_OK || mm_chunk_at(access, input->tmpl.position, &entry) != MM_CHUNK_OK)
         return fail(input, MM_MOVIE_BAD_FILE);
-    status = mm_session_payload(&input->tmpl.archive, &entry, 0, &payload);
+    status = read_resource_header(&input->tmpl.archive, &entry, bytes, sizeof(bytes));
     if (status != MM_MOVIE_OK)
         return fail(input, status);
-    status = mm_read_exact(payload.stream, 0, bytes, sizeof(bytes));
-    free(payload.decoded);
-    if (!status)
-        return fail(input, MM_MOVIE_BAD_FILE);
     mm_template_decode_header(bytes, *(const unsigned char *)&one == 0, &input->tmpl.state);
     status = mm_session_child(access, input->tmpl.position, 0, MM_TDT, &entry, &position);
     if (status != MM_CHUNK_OK && status != MM_CHUNK_NOT_FOUND)
@@ -105,37 +125,41 @@ static int fetch_template(void *p, const MMActorHeader *header, void **token)
 
 static int action_header(void *p, unsigned char *bytes)
 {
-    MMMovieAction *action = (MMMovieAction *)p;
-    MMMoviePayload payload;
-    int status = mm_session_payload(action->archive, &action->entry, 0, &payload);
-    if (status != MM_MOVIE_OK)
-        return status;
-    status = mm_read_exact(payload.stream, 0, bytes, MM_ACTION_HEADER_BYTES) ? MM_MOVIE_OK : MM_MOVIE_BAD_FILE;
-    free(payload.decoded);
-    return status;
+    const MMMovieAction *action = p;
+    return read_resource_header(action->archive, &action->entry, bytes, MM_ACTION_HEADER_BYTES);
+}
+
+typedef struct ActionTableRead
+{
+    MMActionTable *table;
+    int kind;
+} ActionTableRead;
+
+static int receive_action_table(void *context, const MMReadStream *stream)
+{
+    const ActionTableRead *read = context;
+    return mm_action_table_read(read->table, stream, read->kind);
 }
 
 static int action_table(void *p, int kind, MMActionTable **out)
 {
     MMMovieAction *action = (MMMovieAction *)p;
-    MMActionTable *table = kind == MM_ACTION_CELS ? &action->cels : &action->matrices;
-    MMMoviePayload payload;
+    ActionTableRead read;
     MMChunkEntry entry;
     MMU32 position;
     int status = mm_session_child(&action->archive->access, action->position, 0, mm_action_table_type(kind),
                                   &entry, &position);
     if (status != MM_CHUNK_OK)
         return status == MM_CHUNK_NOT_FOUND || kind == MM_ACTION_CELS ? MM_MOVIE_ASSET_NOT_FOUND : MM_MOVIE_BAD_FILE;
-    status = mm_session_payload(action->archive, &entry, 0, &payload);
-    if (status != MM_MOVIE_OK)
-        return status;
-    mm_action_table_init(table, NULL);
-    status = mm_action_table_read(table, payload.stream, kind);
-    free(payload.decoded);
+    read.table = kind == MM_ACTION_CELS ? &action->cels : &action->matrices;
+    read.kind = kind;
+    if (!mm_action_table_init(read.table, NULL))
+        return MM_MOVIE_MEMORY;
+    status = mm_session_visit_payload(action->archive, &entry, receive_action_table, &read);
     if (status == MM_MOVIE_OK)
-        *out = table;
+        *out = read.table;
     else
-        mm_action_table_dispose(table);
+        mm_action_table_dispose(read.table);
     return status;
 }
 

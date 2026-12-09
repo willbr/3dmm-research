@@ -5146,9 +5146,15 @@ decoders on bounded indexed streams, including packed tables. A missing
 optional costume link still falls back to discovery. A malformed linked
 table still propagates its error.
 
-Next, move template and action headers and the owned cel and matrix tables
-onto the scoped archive reader. Preserve action ownership and the existing
-lazy matrix load for snapshots.
+The snapshot evaluator now reads template and action header prefixes inside
+scoped archive callbacks. It parses cel and matrix tables into action-owned
+storage before the provider releases the decoded extent. Actor-only queries
+use the cel table, and body evaluation loads and reuses the matrix table for
+the current action.
+
+Next, move the snapshot's model, custom material, and 3D-text descriptor and
+font reads onto the same scoped archive reader. Preserve the published mesh
+and material data and the behavior of packed external resources.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

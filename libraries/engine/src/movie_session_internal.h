@@ -41,6 +41,7 @@ typedef struct MMMovieArchive
 } MMMovieArchive;
 
 MMU32 mm_session_word(const unsigned char *, int big);
+int mm_session_visit_payload(const MMMovieArchive *, const MMChunkEntry *, MMMovieReceiveBytes, void *);
 int mm_session_payload(const MMMovieArchive *, const MMChunkEntry *, MMU32 exact_size, MMMoviePayload *);
 int mm_session_name(const MMMovieArchive *, MMU32 position, MMMoviePayload *);
 int mm_session_archive(const MMMovieSession *, const MMMovieSource *, const MMMovieAsset *, MMMovieArchive *);
