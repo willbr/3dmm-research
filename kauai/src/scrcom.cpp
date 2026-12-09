@@ -118,10 +118,12 @@ MMScriptInput ScriptLexerSource::Input(int dialect)
 void ScriptLexerSource::Report(void *context, int reason)
 {
     auto source = static_cast<ScriptLexerSource *>(context);
-    ReportScriptCompileError(source->lexer, source->sink, reason);
+    String file;
+    source->lexer->GetStnFile(&file);
+    ReportScriptCompileError(&file, source->lexer->LwLine(), source->lexer->IchLine(), source->sink, reason);
 }
 
-void ReportScriptCompileError(PLexerBase lexer, PMSNK sink, int reason)
+void ReportScriptCompileError(PString file, LegacyLong line, LegacyLong column, PMSNK sink, int reason)
 {
     static const PZString messages[] = {
         PszLit("Out of memory"), PszLit("Syntax error"), PszLit("Unknown name"), PszLit("Variable expected"),
@@ -134,11 +136,9 @@ void ReportScriptCompileError(PLexerBase lexer, PMSNK sink, int reason)
     };
     static_assert(sizeof(messages) / sizeof(*messages) == MM_SCRIPT_COMPILE_UNEXPECTED_EOF + 1,
                   "script compiler diagnostics");
-    String line;
-    String file;
-    lexer->GetStnFile(&file);
-    line.FFormatSz(PszLit("%s(%d:%d) : error : %z"), &file, lexer->LwLine(), lexer->IchLine() + 1, messages[reason]);
-    sink->ReportLine(line.Psz());
+    String message;
+    message.FFormatSz(PszLit("%s(%d:%d) : error : %z"), file, line, column + 1, messages[reason]);
+    sink->ReportLine(message.Psz());
 }
 
 namespace ScriptCompiler {

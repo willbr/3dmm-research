@@ -7,6 +7,33 @@
 #include "mm/wide.h"
 #include <string.h>
 
+int mm_chunky_file_stream(MMChunkyFileInput *file, MMReadStream *out)
+{
+    MMReadStream stream;
+    int status = mm_block_file_reader(&file->view, &stream);
+    if (status != MM_DATA_OK)
+        return status;
+    if (stream.length < sizeof(file->bytes))
+    {
+        if (!mm_read_exact(&stream, 0, file->bytes, stream.length))
+            return MM_DATA_IO;
+        mm_memory_stream_init(&file->snapshot, file->bytes, stream.length);
+        stream = file->snapshot.stream;
+        mm_chunky_file_dispose(file);
+    }
+    *out = stream;
+    return MM_DATA_OK;
+}
+
+void mm_chunky_file_dispose(MMChunkyFileInput *file)
+{
+    if (file->view.extent.file)
+    {
+        file->view.files->release(file->view.files->context, file->view.extent.file);
+        file->view.extent.file = NULL;
+    }
+}
+
 int mm_chunky_input_init(MMChunkyInput *input, MMLexer *base, const MMStorageAllocator *allocator)
 {
     memset(input, 0, sizeof(*input));
@@ -26,7 +53,19 @@ void mm_chunky_input_dispose(MMChunkyInput *input)
 
 static int input_raw(MMChunkyInput *input)
 {
-    return mm_chunky_lexer_next(&input->lexer, input->base, &input->token, NULL, NULL);
+    int found;
+    if (!input->base->read_failed)
+    {
+        found = mm_chunky_lexer_next(&input->lexer, input->base, &input->token, NULL, NULL);
+        if (!input->base->read_failed)
+            return found;
+    }
+    if (input->report && !input->reported_read_error)
+    {
+        input->reported_read_error = 1;
+        input->report(input->context, ertReadSource);
+    }
+    return 0;
 }
 
 static int input_clean(MMChunkyInput *input, int accept_eof)
@@ -42,7 +81,7 @@ static int input_clean(MMChunkyInput *input, int accept_eof)
             input->report(input->context, ertSyntax);
         return 1;
     }
-    if (input->report)
+    if (input->report && !input->base->read_failed)
     {
         if (sign)
             input->report(input->context, ertSyntax);

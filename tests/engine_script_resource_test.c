@@ -2527,6 +2527,60 @@ static void source_start_payload(ChunkySourceTrace *trace, MMPieceTable *payload
     CHECK(mm_piece_table_init_block_files(payload, &trace->payload_allocator, &trace->payload_files, 1) == MM_DATA_OK);
 }
 
+static void chunky_file_input(void)
+{
+    static const unsigned char first[] = "#line 41 \"logical.cht\"\r\nCHUNK ";
+    unsigned char bytes[MM_FILE_PIECE_COPY_LIMIT + 2];
+    ChunkySourceTrace trace;
+    MMChunkySource source;
+    MMChunkyFileInput file;
+    MMReadStream stream;
+    MMLexer lexer;
+    MMChunkyInput input;
+    MMChunkySourceToken token;
+    unsigned char ch;
+
+    source_init(&source, &trace, NULL, 0);
+    memset(&file, 0, sizeof(file));
+    memset(bytes, ' ', sizeof(bytes));
+    memcpy(bytes + 1, first, sizeof(first) - 1);
+    trace.file_bytes = bytes;
+    trace.file_length = sizeof(bytes);
+    file.view.files = &trace.payload_services;
+    file.view.extent.file = &trace;
+    file.view.extent.offset = 1;
+    file.view.extent.length = MM_FILE_PIECE_COPY_LIMIT - 1;
+    trace.file_refs = 1;
+    trace.fail_read = 1;
+    CHECK(mm_chunky_file_stream(&file, &stream) == MM_DATA_IO && trace.file_refs == 1);
+    trace.fail_read = 0;
+    CHECK(mm_chunky_file_stream(&file, &stream) == MM_DATA_OK && !trace.file_refs);
+    CHECK(stream.length == MM_FILE_PIECE_COPY_LIMIT - 1);
+    CHECK(mm_read_exact(&stream, 0, &ch, 1) && ch == '#');
+    CHECK(!mm_read_exact(&stream, stream.length, &ch, 1));
+    mm_chunky_file_dispose(&file);
+
+    file.view.extent.file = &trace;
+    file.view.extent.length = MM_FILE_PIECE_COPY_LIMIT;
+    trace.file_refs = 1;
+    CHECK(mm_chunky_file_stream(&file, &stream) == MM_DATA_OK && trace.file_refs == 1);
+    CHECK(mm_lexer_init(&lexer, &stream, 1, 1));
+    CHECK(mm_chunky_input_init(&input, &lexer, NULL));
+    input.context = &trace;
+    input.report = source_report;
+    CHECK(mm_chunky_input_next(&input, &token, MM_CHUNKY_READ_CLEAN_EOF) && token.kind == ttChunk);
+    CHECK(lexer.line == 41 && lexer.has_filename);
+    check_lex_text(&lexer.filename, 1, "logical.cht");
+
+    trace.fail_read = 1;
+    CHECK(!mm_chunky_input_next(&input, &token, MM_CHUNKY_READ_CLEAN_EOF));
+    CHECK(!mm_chunky_input_next(&input, &token, MM_CHUNKY_READ_CLEAN));
+    CHECK(lexer.read_failed && trace.error_count == 1 && trace.errors[0] == ertReadSource);
+    mm_chunky_input_dispose(&input);
+    mm_chunky_file_dispose(&file);
+    CHECK(!trace.file_refs);
+}
+
 #define SOURCE_KIND(kind) {kind, 0, NULL, 0}
 #define SOURCE_NUMBER(word) {ttLong, word, NULL, 0}
 #define SOURCE_TEXT(text) {ttString, 0, text, sizeof(text) - 1}
@@ -3325,6 +3379,7 @@ int main(void)
     chunky_tokens();
     chunky_modes();
     chunky_input();
+    chunky_file_input();
     chunky_source_headers();
     chunky_source_payload();
     chunky_source_strings();

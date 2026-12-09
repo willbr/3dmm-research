@@ -42,7 +42,9 @@ class Compiler : public Compiler_PAR
   protected:
     PChunkyFile _pcfl;       // current sub file
 
-    PLexerBase _pchlx;
+    const MMBlockFileView *_fileSource = nullptr;
+    PFileByteStream _editorSource = pvNil;
+    String _stnSource;
     MMChunkyInput _input{};
     PMSNK _pmsnkError; // error message sink
     LegacyLong _cactError;   // how many errors we've encountered
@@ -51,6 +53,7 @@ class Compiler : public Compiler_PAR
     using PHP = MMChunkyHeaderField;
 
     MMChunkySource _ChunkySource();
+    PChunkyFile _CompileSource(const MMReadStream &, String &, PFilename, PMSNK);
     void _Error(LegacyLong ert, PZString pszMessage = pvNil);
     bool _FParseParenHeader(PHP *prgphp, LegacyLong cphpMax, LegacyLong *pcphp);
     bool _FGetPath(Filename *pfni);

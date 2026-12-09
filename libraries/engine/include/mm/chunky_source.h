@@ -57,6 +57,7 @@ enum MMChunkyError
     ertBadPackFmt,
     ertLonerInSub,
     ertNoEndSubFile,
+    ertReadSource,
     ertLim
 };
 
@@ -82,6 +83,20 @@ typedef struct MMChunkySourceToken
     MMU32 length;
 } MMChunkySourceToken;
 
+typedef struct MMChunkyFileInput
+{
+    MMBlockFileView view;
+    MMMemoryStream snapshot;
+    unsigned char bytes[MM_FILE_PIECE_COPY_LIMIT];
+} MMChunkyFileInput;
+
+/* Supply the translated source extent with one owned file reference. Short
+ * inputs are snapshotted and released before destination creation. Longer
+ * inputs stream directly from the retained extent. Dispose on all paths.
+ * Keep the input in place until all reads through the returned stream end. */
+int mm_chunky_file_stream(MMChunkyFileInput *, MMReadStream *);
+void mm_chunky_file_dispose(MMChunkyFileInput *);
+
 typedef struct MMChunkyInput
 {
     MMLexer *base;
@@ -91,6 +106,7 @@ typedef struct MMChunkyInput
     MMChunkyFormats codes;
     void *context;
     void (*report)(void *, int error);
+    int reported_read_error;
 } MMChunkyInput;
 
 /* Owns the source's SET table and borrows the base lexer. Keep the input in

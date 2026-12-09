@@ -354,7 +354,7 @@ int mm_piece_table_replace_file(MMPieceTable *t, MMU32 offset, MMU32 remove,
         return BAD;
     if (!source->length)
         return mm_piece_table_replace(t, offset, remove, NULL, 0);
-    if (source->length < 2048)
+    if (source->length < MM_FILE_PIECE_COPY_LIMIT)
     {
         if (!t->files.read)
             return BAD;

@@ -4798,9 +4798,18 @@ reference after insertion, and uses the same buffer for prefix inspection,
 collection rows, and ordinary archive writes. Native filename resolution
 supplies the opened extent.
 
-Next, bind Chomp's filename compile entry point directly to the registered
-source-text extent and C lexer. Keep the editor's file byte stream entry point
-as a host adapter.
+Chomp's filename and editor entry points now feed the same C89 base lexer
+through bounded read streams. C reads long sources from the translated file
+extent and releases short sources after taking a snapshot, preserving the
+same-file overwrite behavior. The lexer reports a failed refill before the
+assembler can publish the archive. Paths and diagnostics still use the active
+source cursor and honor `#line` filenames.
+
+Next, move Chomp's Windows cursor import parser and row decoding into C89 over
+the registered file extent. Keep platform path resolution and the cursor
+resource adapter at the host boundary. Compare packed and unpacked output for
+16- and 32-pixel monochrome cursors, including directory entries that share an
+image offset.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

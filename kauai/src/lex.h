@@ -26,6 +26,9 @@ struct Token
 };
 typedef Token *PToken;
 
+void KauaiCopyLexText(const MMLexText &, PString);
+void KauaiLexerSourceName(const MMLexer &, String &initial, PString);
+
 /***************************************************************************
     Base lexer.
 ***************************************************************************/
@@ -71,8 +74,6 @@ class LexerBase : public LexerBase_PAR
     virtual LegacyLong CbExtra(void);
     virtual void GetExtra(void *pv);
 
-    MMLexer *CoreLexer() { return &_lexer; }
-    bool FReadPath(PString path);
     void GetStnFile(PString pstn);
     LegacyLong LwLine(void)
     {

@@ -10,11 +10,19 @@ RTCLASS(LexerBase)
 static_assert(kcchMaxStn == MM_LEX_TEXT_CAPACITY, "C lexer and String capacity");
 static_assert(sizeof(achar) == 1 || sizeof(achar) == 2, "C lexer text width");
 
-static void CopyLexText(const MMLexText &text, PString out)
+void KauaiCopyLexText(const MMLexText &text, PString out)
 {
     achar chars[MM_LEX_TEXT_CAPACITY];
     std::memcpy(chars, &text.units, text.length * sizeof(achar));
     out->SetRgch(chars, text.length);
+}
+
+void KauaiLexerSourceName(const MMLexer &lexer, String &initial, PString out)
+{
+    if (lexer.has_filename)
+        KauaiCopyLexText(lexer.filename, out);
+    else
+        *out = initial;
 }
 
 LexerBase::LexerBase(PFileObject pfil, bool fUnionStrings) : _pbsf(pvNil), _pfil(pfil)
@@ -84,10 +92,7 @@ void LexerBase::GetStnFile(PString pstn)
 {
     AssertThis(0);
     AssertPo(pstn, 0);
-    if (_lexer.has_filename)
-        CopyLexText(_lexer.filename, pstn);
-    else
-        *pstn = _stnFile;
+    KauaiLexerSourceName(_lexer, _stnFile, pstn);
 }
 
 bool LexerBase::_FFetchRgch(achar *pch)
@@ -96,15 +101,6 @@ bool LexerBase::_FFetchRgch(achar *pch)
     if (!mm_lexer_peek(&_lexer, &ch))
         return false;
     *pch = static_cast<achar>(ch);
-    return true;
-}
-
-bool LexerBase::FReadPath(PString path)
-{
-    MMLexText text;
-    if (!mm_lexer_path(&_lexer, &text))
-        return false;
-    CopyLexText(text, path);
     return true;
 }
 
@@ -130,7 +126,7 @@ bool LexerBase::FGetTok(PToken ptok)
     if (token.kind == ttLong)
         ptok->lw = token.number;
     if (token.text.length)
-        CopyLexText(token.text, &ptok->stn);
+        KauaiCopyLexText(token.text, &ptok->stn);
     return found;
 }
 

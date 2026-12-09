@@ -36,7 +36,7 @@ typedef struct MMLexer
     MMLexText filename;
     MMU32 offset, line, column;
     unsigned begin, end, unit_bytes;
-    int line_start, skip_line, union_strings, has_filename;
+    int line_start, skip_line, union_strings, has_filename, read_failed;
     union
     {
         unsigned char narrow[MM_LEX_BUFFER_UNITS];
@@ -50,7 +50,8 @@ typedef void (*MMLexNumberReader)(void *context, MMLexToken *token, unsigned fir
 
 /* Borrows positional input in one- or two-byte native text units. */
 int mm_lexer_init(MMLexer *lexer, const MMReadStream *input, unsigned unit_bytes, int union_strings);
-/* Returns zero at EOF, or one for a token including ttError. */
+/* Returns zero at EOF, or one for a token including ttError. An I/O failure
+ * latches read_failed and truncates the input, even if a partial token was read. */
 int mm_lexer_next(MMLexer *lexer, MMLexToken *token, MMLexNumberReader number_reader, void *context);
 /* Chunky archive paths are quoted without interpreting escapes. */
 int mm_lexer_path(MMLexer *lexer, MMLexText *text);

@@ -29,12 +29,6 @@ bool OpenCompilerInput(Filename &name, const MMBlockFileServices *files, MMBlock
     return mm_block_file_open_extent(files, &path, MM_FILE_DENY_WRITE, &input) != 0;
 }
 
-bool AppendCompilerInput(FileByteStream &stream, const MMBlockFile &input)
-{
-    const MMFilePiece piece = {input.file, input.offset, input.length};
-    return mm_piece_table_replace_file(stream.CorePieces(), stream.IbMac(), 0, &piece, 0) == MM_DATA_OK;
-}
-
 int PackChunkBlock(void *, void **handle)
 {
     LegacyLong format = cfmtNil;
@@ -91,7 +85,9 @@ PZString _mpertpsz[] = {
     PszLit("Bad pack format"),                                // ertBadPackFmt
     PszLit("Illegal LONER primitive in SUBFILE"),             // ertLonerInSub
     PszLit("Unterminated SUBFILE"),                           // ertNoEndSubFile
+    PszLit("Can't read the source file"),                     // ertReadSource
 };
+static_assert(CvFromRgv(_mpertpsz) == ertLim, "chunky source diagnostics");
 
 /***************************************************************************
     Constructor for the Compiler class.
@@ -99,7 +95,6 @@ PZString _mpertpsz[] = {
 Compiler::Compiler(void)
 {
     _pcfl = pvNil;
-    _pchlx = pvNil;
     _pmsnkError = pvNil;
     _cactError = 0;
     AssertThis(0);
@@ -112,7 +107,6 @@ Compiler::~Compiler(void)
 {
     ReleasePpo(&_pcfl);
     mm_chunky_input_dispose(&_input);
-    ReleasePpo(&_pchlx);
 }
 
 #ifdef DEBUG
@@ -123,7 +117,7 @@ void Compiler::AssertValid(LegacyUlong grf)
 {
     Compiler_PAR::AssertValid(grf);
     AssertNilOrPo(_pcfl, 0);
-    AssertNilOrPo(_pchlx, 0);
+    AssertNilOrPo(_editorSource, 0);
     AssertNilOrPo(_pmsnkError, 0);
 }
 
@@ -136,7 +130,9 @@ void Compiler::MarkMem(void)
 
     Compiler_PAR::MarkMem();
     MarkMemObj(_pcfl);
-    MarkMemObj(_pchlx);
+    MarkMemObj(_editorSource);
+    if (_fileSource)
+        KauaiMarkBlockFile(_fileSource->files, _fileSource->extent.file);
     MarkPv(_input.lexer.storage.buffers[0].data);
     MarkPv(_input.lexer.storage.buffers[1].data);
 }
@@ -150,21 +146,23 @@ void Compiler::_Error(LegacyLong ert, PZString pszMessage)
 {
     AssertThis(0);
     AssertIn(ert, ertNil, ertLim);
-    AssertPo(_pchlx, 0);
+    const auto &lexer = *_input.base;
+    const LegacyLong line = mm_signed_word(lexer.line);
+    const LegacyLong column = lexer.column;
     String stnFile;
     String stn;
 
-    _pchlx->GetStnFile(&stnFile);
+    KauaiLexerSourceName(lexer, _stnSource, &stnFile);
     if (ertNil == ert)
     {
         stn.FFormatSz(pszMessage == pvNil ? PszLit("%s(%d:%d) : warning") : PszLit("%s(%d:%d) : warning : %z"),
-                      &stnFile, _pchlx->LwLine(), _pchlx->IchLine(), pszMessage);
+                      &stnFile, line, column, pszMessage);
     }
     else
     {
         _cactError++;
         stn.FFormatSz(pszMessage == pvNil ? PszLit("%s(%d:%d) : error : %z") : PszLit("%s(%d:%d) : error : %z : %z"),
-                      &stnFile, _pchlx->LwLine(), _pchlx->IchLine(), _mpertpsz[ert], pszMessage);
+                      &stnFile, line, column, _mpertpsz[ert], pszMessage);
     }
 
     _pmsnkError->ReportLine(stn.Psz());
@@ -638,7 +636,10 @@ void Compiler::_ParseBodyScript(bool fPack, bool fInfix, ChunkTagOrType ctg, Chu
     const MMScriptCompileOptions options{ScriptCompiler::kswCurSccg, ScriptCompiler::kswBackSccg, fInfix, ttEndChunk,
         [](void *context, int reason) {
             auto compiler = static_cast<Compiler *>(context);
-            ReportScriptCompileError(compiler->_pchlx, compiler->_pmsnkError, reason);
+            const auto &lexer = *compiler->_input.base;
+            String file;
+            KauaiLexerSourceName(lexer, compiler->_stnSource, &file);
+            ReportScriptCompileError(&file, mm_signed_word(lexer.line), lexer.column, compiler->_pmsnkError, reason);
         }, this};
     const auto writer = _pcfl->WriteOwnerIndex();
     switch (mm_script_compile_archive(&ScriptHost(), &input, &options, &writer, ctg, cno,
@@ -776,27 +777,31 @@ PChunkyFile Compiler::PcflCompile(PFilename pfniSrc, PFilename pfniDst, PMSNK pm
     AssertPo(pfniSrc, ffniFile);
     AssertPo(pfniDst, ffniFile);
     AssertPo(pmsnk, 0);
-    FileByteStream bsfSrc;
-    String stnFile;
-    MMBlockFile input;
-    const auto files = KauaiWorkingFileServices();
+    MMChunkyFileInput input{};
+    input.view.files = KauaiWorkingFileServices();
 
-    if (!OpenCompilerInput(*pfniSrc, files, input))
+    if (!OpenCompilerInput(*pfniSrc, input.view.files, input.view.extent))
     {
         pmsnk->ReportLine(PszLit("opening source file failed"));
         return pvNil;
     }
 
-    const int translated = KauaiTranslateFileText(&input, files, oskNil);
-    const bool appended = translated == MM_DATA_OK && AppendCompilerInput(bsfSrc, input);
-    files->release(files->context, input.file);
+    _fileSource = &input.view;
+    const int translated = KauaiTranslateFileText(&input.view.extent, input.view.files, oskNil);
     if (translated == MM_DATA_WRONG_SIZE)
         Bug("why did CchTranslateRgb fail?");
-    if (!appended)
-        return pvNil;
 
-    pfniSrc->GetStnPath(&stnFile);
-    return PcflCompile(&bsfSrc, &stnFile, pfniDst, pmsnk);
+    PChunkyFile archive = pvNil;
+    MMReadStream stream;
+    if (translated == MM_DATA_OK && mm_chunky_file_stream(&input, &stream) == MM_DATA_OK)
+    {
+        String name;
+        pfniSrc->GetStnPath(&name);
+        archive = _CompileSource(stream, name, pfniDst, pmsnk);
+    }
+    mm_chunky_file_dispose(&input);
+    _fileSource = nullptr;
+    return archive;
 }
 
 /***************************************************************************
@@ -809,12 +814,24 @@ PChunkyFile Compiler::PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFi
     AssertPo(pstnFile, 0);
     AssertPo(pfniDst, ffniFile);
     AssertPo(pmsnk, 0);
-    PChunkyFile pcfl;
+    _editorSource = pbsfSrc;
+    _editorSource->AddRef();
+    const MMReadStream stream{pbsfSrc->CorePieces(), static_cast<MMU32>(pbsfSrc->IbMac()),
+        [](void *context, MMU32 offset, void *bytes, size_t count) -> int {
+            return mm_piece_table_read(static_cast<MMPieceTable *>(context), offset, bytes,
+                                       static_cast<MMU32>(count)) == MM_DATA_OK;
+        }};
+    auto archive = _CompileSource(stream, *pstnFile, pfniDst, pmsnk);
+    ReleasePpo(&_editorSource);
+    return archive;
+}
 
-    _pchlx = NewObj LexerBase(pbsfSrc, pstnFile);
-    if (!_pchlx || !mm_chunky_input_init(&_input, _pchlx->CoreLexer(), KauaiCopyAllocator()))
+PChunkyFile Compiler::_CompileSource(const MMReadStream &stream, String &name, PFilename pfniDst, PMSNK pmsnk)
+{
+    MMLexer lexer;
+    if (!mm_lexer_init(&lexer, &stream, sizeof(achar), fTrue) ||
+        !mm_chunky_input_init(&_input, &lexer, KauaiCopyAllocator()))
     {
-        ReleasePpo(&_pchlx);
         pmsnk->ReportLine(PszLit("Memory failure"));
         return pvNil;
     }
@@ -823,10 +840,10 @@ PChunkyFile Compiler::PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFi
     {
         pmsnk->ReportLine(PszLit("Couldn't create destination file"));
         mm_chunky_input_dispose(&_input);
-        ReleasePpo(&_pchlx);
         return pvNil;
     }
 
+    _stnSource = name;
     _pmsnkError = pmsnk;
     _input.format = {smStz, size(LegacyLong), kboCur, koskCur};
     _input.codes = {MacWin(kboCur, kboOther), MacWin(kboOther, kboCur), koskMac, koskWin};
@@ -841,12 +858,11 @@ PChunkyFile Compiler::PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFi
         pfniDst->FDelete();
     }
     mm_chunky_input_dispose(&_input);
-    ReleasePpo(&_pchlx);
 
-    pcfl = _pcfl;
+    auto archive = _pcfl;
     _pcfl = pvNil;
     _pmsnkError = pvNil;
-    return pcfl;
+    return archive;
 }
 
 /***************************************************************************
@@ -856,10 +872,11 @@ bool Compiler::_FGetPath(Filename *pfni)
 {
     AssertThis(0);
     AssertPo(pfni, 0);
-    String stn;
-
-    if (!_pchlx->FReadPath(&stn))
+    MMLexText text;
+    if (!mm_lexer_path(_input.base, &text) || _input.base->read_failed)
         return fFalse;
+    String stn;
+    KauaiCopyLexText(text, &stn);
 
 #ifdef WIN
     static achar _szInclude[1024];

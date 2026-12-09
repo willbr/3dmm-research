@@ -60,6 +60,7 @@ static int ensure_units(MMLexer *lexer, unsigned count)
         read = available;
     if (!mm_read_exact(&lexer->input, lexer->offset, bytes + left * unit, read * unit))
     {
+        lexer->read_failed = 1;
         lexer->input.length = lexer->offset;
         return 0;
     }

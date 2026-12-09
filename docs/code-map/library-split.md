@@ -9759,6 +9759,14 @@ buffer; the C fallback is bounded to the actual buffer. Output keeps its
 Temporary files and scratch buffers are released on failure; the old file
 reference remains until all writes succeed.
 
+Chomp binds the translated registered extent to a C lexer through a bounded
+read stream. C releases sources shorter than 2,048 bytes after taking a
+snapshot and retains larger extents through compilation. This preserves the
+source sharing and overwrite behavior of the old piece table. The editor
+supplies an exact reader over its existing piece table. Both entry points use
+the C cursor for paths, tokens and source positions. A failed refill is
+reported once by the C source reader and stops archive publication.
+
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned
 locks, restoration, partial-I/O errors, overshoot rejection, temporary/read/write/

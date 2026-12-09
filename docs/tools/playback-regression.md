@@ -42328,3 +42328,38 @@ sequences and both audible PCM captures matched, as did all eight SDL frame,
 presentation and sound-event sequences. All 144 retail comparison verdicts
 matched, including 45 differences and 40 inconclusive comparisons. Evidence
 is in `tmp/c89-chunky-payload-buffer`.
+
+## C89 Chomp source streams (9 December 2026)
+
+Chomp's filename entry point uses a C read stream for the translated file
+extent. C snapshots sources shorter than 2,048 bytes and retains longer files
+through compilation. The editor supplies the same lexer with a reader over
+its piece table. The C fixture exercises both sides of the snapshot boundary,
+a nonzero extent offset, retained ownership after a failed snapshot, `#line`
+remapping and reporting a failed refill once in clean reads.
+
+SDL x64, SDL x86 and classic x86 each matched their preceding Chomp build on
+28 successful archives and 17 rejected sources, including long ANSI and
+UTF-16 inputs in both byte orders, cross-buffer diagnostics and source files
+that import their own bytes. Five same-name compile cases matched, including
+2,047-byte and 2,048-byte inputs and translated sources. The editor
+adapter matched the filename baseline on four prepared byte streams. All
+eight generated Studio archives and the 40,411,649-byte listing matched.
+
+The Chomp pipeline, 212 focused tests and 30 C89 syntax checks passed. The
+changed C files and fixture compiled in strict C89 on Windows x86 and x64 and
+Linux x64. Studio rebuilt and Marcus relaunched. Native SDL x64 and classic x86
+round trips matched the previous movie bytes and 18 fingerprints each.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs
+and nine workflow images matched. Studio rejected the malformed VMM and restored
+its previous mounts, actor state and viewport. Retail reopened all three saved
+movies with matching actor state in suite `20261209T025731Z-f7ff4ff9`.
+
+Playback suite `20261209T025758Z-2f5f451c` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Against `20261209T024146Z-38e9b851`,
+all 251 seek images per player matched. All eight Marcus frame and presentation
+sequences and both audible PCM captures matched, as did all eight SDL frame,
+presentation and sound-event sequences. All 144 retail comparison verdicts
+matched, including 45 differences and 40 inconclusive comparisons. Evidence
+is in `tmp/c89-chomp-source-stream`.

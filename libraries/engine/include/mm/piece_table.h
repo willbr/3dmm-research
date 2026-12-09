@@ -9,6 +9,8 @@
 extern "C"
 {
 #endif
+    /* File pieces shorter than this are copied into memory on insertion. */
+    enum { MM_FILE_PIECE_COPY_LIMIT = 2048 };
     typedef struct MMFilePiece
     {
         void *file;
