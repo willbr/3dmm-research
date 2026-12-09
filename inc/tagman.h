@@ -183,11 +183,8 @@ class TagManager : public TagManager_PAR
     bool _FGetStnMergedOfSid(LegacyLong sid, PString pstn);
     bool _FGetStnSplitOfSid(LegacyLong sid, PString pstnLong, PString pstnShort);
     bool _FRetry(LegacyLong sid, const TAG *asset = nullptr);
-    bool _FEnsureFniCD(LegacyLong sid, PFilename pfniCD, PString pstn = pvNil);
-    bool _FFindFniCD(LegacyLong sid, PFilename pfniCD, bool *pfFniChanged);
     bool _FDetermineIfContentOnFni(PFilename pfni, bool *pfContentOnFni);
 
-    bool _FBuildFniHD(LegacyLong sid, PFilename pfniHD, bool *pfExists);
     MMResourceManager *_GetSourceManager(LegacyLong sid, bool fDontHitCD = fFalse, const TAG *asset = nullptr);
 
   public:

@@ -8937,15 +8937,18 @@ matching source aliases and assigning IDs. Portable export validates the
 source-6 declaration and copies existing counted strings and rows in their
 stored encoding when it stages a replacement.
 
-`source_discovery.c` owns provider short circuits, local long-before-short search,
-media short-before-long search, skipping floppies, and verifying previously opened
-media paths without relocating them. Both fallback descents retain the same path
-candidate as legacy. Native Filename operations, drive enumeration, media-error
-suppression and UI request construction remain host services.
+`source_discovery.c` owns the split directory names, path candidates, and
+directory walks through the shared filename services. Providers can supply a
+path directly. Local lookup tries the long name first. Media lookup checks a
+known path in place, skips floppy drives during discovery, and tries the short
+name first. A failed descent leaves the candidate available for the fallback.
+Drive enumeration, media-error suppression, and UI prompts remain native
+services.
 
 `engine-source-names-test` covers one/two-byte names, duplicate IDs, ambiguous
 lookup precedence, embedded zeros, merge failure, swapped IDs, provider mutation,
-failed wire writes and directory callback order/output preservation. Thirty C-only
+failed wire writes, native-width directory construction, provider result
+publication, and restoration of media errors after failed probes. Thirty C-only
 checks and forty-three focused native checks pass, as does MSVC AddressSanitizer.
 The 192-byte source-name snapshot and all twelve prior snapshots match; all 51
 CLI baselines match. No Marcus UI tests were added.

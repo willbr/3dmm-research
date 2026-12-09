@@ -331,134 +331,226 @@ static void movie_names(void)
 typedef struct Discovery
 {
     char log[128];
-    int used, access, names, known, ensure, begin, drives, drive, floppy, long_ok, short_ok, candidate, output;
+    unsigned unit;
+    int used, access, supplied, ensure, begin, drives, drive, floppy, long_ok, short_ok, media, suppressed;
 } Discovery;
+
 static void event(Discovery *h, char c)
 {
     CHECK(h->used < 127);
     h->log[h->used++] = c;
     h->log[h->used] = 0;
 }
-static int access_source(void *c, MMI32 sid)
+
+static void directory(const MMFilenameValue *path, const char *text)
 {
-    Discovery *h = (Discovery *)c;
-    CHECK(sid == 1);
+    unsigned short wide[32];
+    size_t count = strlen(text), i;
+    CHECK(count < sizeof(wide) / sizeof(*wide));
+    for (i = 0; i < count; ++i)
+        wide[i] = (unsigned char)text[i];
+    mm_filename_owned_set_path(path, path->path.unit == 1 ? (const void *)text : (const void *)wide,
+                              (MMI32)count, NULL);
+    path->state->type = MM_FILENAME_DIRECTORY;
+}
+
+static void native_path(char *text, const void *path, unsigned unit)
+{
+    size_t i;
+    for (i = 0; i < 32; ++i)
+    {
+        unsigned ch = unit == 1 ? ((const unsigned char *)path)[i] : ((const unsigned short *)path)[i];
+        CHECK(ch <= 0x7f);
+        text[i] = (char)ch;
+        if (!ch)
+            return;
+    }
+    CHECK(0);
+}
+
+static void check_directory(const MMFilenameValue *path, const char *expected)
+{
+    char text[32];
+    CHECK(path->state->type == MM_FILENAME_DIRECTORY);
+    native_path(text, (const unsigned char *)path->path.buffer + path->path.unit, path->path.unit);
+    CHECK(!strcmp(text, expected));
+}
+
+static int access_source(void *context, MMI32 sid, const MMFilenameValue *path)
+{
+    Discovery *h = context;
+    CHECK(sid == 1 || sid == 2);
     event(h, 'a');
+    if (h->supplied)
+        directory(path, "P:\\Provider\\");
     return h->access;
 }
-static int source_names(void *c, MMI32 sid)
+
+static int is_separator(void *context, unsigned ch)
 {
-    Discovery *h = (Discovery *)c;
-    CHECK(sid == 1);
-    event(h, 'n');
-    return h->names;
+    (void)context;
+    return ch == '\\';
 }
-static void root(void *c)
+
+static unsigned separator(void *context)
 {
-    Discovery *h = (Discovery *)c;
-    event(h, 'r');
-    h->candidate = 10;
+    (void)context;
+    return '\\';
 }
-static int descend(void *c, int short_name)
+
+static int directory_info(void *context, const void *path, MMFilenameInfo *out)
 {
-    Discovery *h = (Discovery *)c;
-    event(h, short_name ? 's' : 'l');
-    ++h->candidate;
-    return short_name ? h->short_ok : h->long_ok;
+    Discovery *h = context;
+    char text[32];
+    native_path(text, path, h->unit);
+    CHECK(h->media == h->suppressed);
+    CHECK(text[1] == ':');
+    out->directory = 1;
+    out->hidden = out->system = 0;
+    if (!strcmp(text, "K:"))
+    {
+        event(h, 'e');
+        return h->ensure ? MM_FILENAME_FOUND : MM_FILENAME_INFO_ERROR;
+    }
+    CHECK(text[2] == '\\' && text[0] == (h->media ? 'A' + h->drive - 1 : 'L'));
+    if (!strcmp(text + 3, "Short"))
+    {
+        event(h, 's');
+        return h->short_ok ? MM_FILENAME_FOUND : MM_FILENAME_MISSING;
+    }
+    CHECK(!strcmp(text + 3, "Long"));
+    event(h, 'l');
+    return h->long_ok ? MM_FILENAME_FOUND : MM_FILENAME_MISSING;
 }
-static void publish(void *c)
+
+static int begin_drives(void *context)
 {
-    Discovery *h = (Discovery *)c;
-    event(h, 'o');
-    h->output = h->candidate;
-}
-static int known(void *c)
-{
-    Discovery *h = (Discovery *)c;
-    event(h, 'k');
-    return h->known;
-}
-static int ensure(void *c)
-{
-    Discovery *h = (Discovery *)c;
-    event(h, 'e');
-    return h->ensure;
-}
-static int begin(void *c)
-{
-    Discovery *h = (Discovery *)c;
+    Discovery *h = context;
     event(h, 'b');
     return h->begin;
 }
-static int next(void *c)
+
+static int next_drive(void *context, const MMFilenameValue *path, int *floppy)
 {
-    Discovery *h = (Discovery *)c;
+    Discovery *h = context;
+    char root[] = "A:\\";
+    CHECK(!h->suppressed);
     event(h, 'd');
-    return ++h->drive <= h->drives;
+    if (++h->drive > h->drives)
+        return 0;
+    *floppy = h->drive == h->floppy;
+    root[0] = (char)('A' + h->drive - 1);
+    directory(path, root);
+    return 1;
 }
-static int floppy(void *c)
+
+static void media_errors(void *context, int suppress)
 {
-    Discovery *h = (Discovery *)c;
-    event(h, 'f');
-    return h->drive == h->floppy;
+    Discovery *h = context;
+    CHECK(h->suppressed != suppress);
+    event(h, suppress ? '(' : ')');
+    h->suppressed = suppress;
 }
-static void candidate(void *c)
+
+static void reset_discovery(Discovery *h, unsigned unit, int media)
 {
-    Discovery *h = (Discovery *)c;
-    event(h, 'c');
-    h->candidate = 20 * h->drive;
+    memset(h, 0, sizeof(*h));
+    h->unit = unit;
+    h->media = media;
 }
-static void discovery(void)
+
+static void discovery(unsigned unit)
 {
+    static const char narrow[] = "Long/Short";
+    static const unsigned short wide[] = {'L','o','n','g','/','S','h','o','r','t'};
     Discovery h;
-    MMSourceDiscovery s = {NULL,  access_source, source_names, root, descend, publish,
-                                known, ensure,        begin,        next, floppy,  candidate};
-    int value;
-    s.context = &h;
-    memset(&h, 0, sizeof(h));
-    h.names = h.begin = 1;
-    h.output = 99;
+    MMSourceNames names;
+    MMSourcePath path_buffer, root_buffer;
+    MMFilenameValue output = mm_source_path_view(&path_buffer, unit);
+    MMFilenameValue root = mm_source_path_view(&root_buffer, unit);
+    MMFilenamePathHost paths = {0};
+    MMSourceDiscovery s = {NULL, NULL, access_source, begin_drives, next_drive, media_errors};
+    int result;
+
+    s.context = paths.context = &h;
+    s.paths = &paths;
+    paths.value.separator = is_separator;
+    paths.separator = separator;
+    paths.info = directory_info;
+    mm_filename_owned_init(&output, NULL);
+    mm_filename_owned_init(&root, NULL);
+    directory(&root, "L:\\");
+    CHECK(mm_source_names_init(&names, unit, unit == 1 ? MM_TEXT_WINDOWS : MM_TEXT_UTF16_LE, 0, NULL) ==
+          MM_STORAGE_OK);
+    CHECK(mm_source_names_add(&names, 1, unit == 1 ? (const void *)narrow : (const void *)wide, 10));
+
+    reset_discovery(&h, unit, 0);
     h.short_ok = 1;
-    CHECK(mm_source_discover_local(1, &s, &value) && value && !strcmp(h.log, "anrlso") && h.output == 12);
-    memset(&h, 0, sizeof(h));
-    h.names = 1;
-    h.output = 99;
-    CHECK(mm_source_discover_local(1, &s, &value) && !value && !strcmp(h.log, "anrls") && h.output == 99);
-    memset(&h, 0, sizeof(h));
-    h.access = MM_SOURCE_DISABLED;
-    CHECK(mm_source_discover_local(1, &s, &value) && !value && !strcmp(h.log, "a"));
-    CHECK(!mm_source_discover_media(1, &s, &value) && !value && !strcmp(h.log, "aa"));
-    memset(&h, 0, sizeof(h));
+    CHECK(mm_source_discover_local(&names, 1, &root, &output, &s, &result) && result && !strcmp(h.log, "als"));
+    check_directory(&output, "L:\\Short\\");
+    check_directory(&root, "L:\\");
+    reset_discovery(&h, unit, 0);
+    CHECK(mm_source_discover_local(&names, 1, &root, &output, &s, &result) && !result && !strcmp(h.log, "als"));
+    check_directory(&output, "L:\\Short\\");
+    reset_discovery(&h, unit, 0);
+    CHECK(!mm_source_discover_local(&names, 2, &root, &output, &s, &result) && !result && !strcmp(h.log, "a"));
+    reset_discovery(&h, unit, 0);
     h.access = MM_SOURCE_AVAILABLE;
-    CHECK(mm_source_discover_media(1, &s, &value) && value && !strcmp(h.log, "a"));
-    memset(&h, 0, sizeof(h));
-    h.known = 1;
-    CHECK(!mm_source_discover_media(1, &s, &value) && !value && !strcmp(h.log, "ake"));
-    h.used = 0;
+    h.supplied = 1;
+    CHECK(mm_source_discover_local(&names, 1, &root, &output, &s, &result) && result && !strcmp(h.log, "a"));
+    check_directory(&output, "P:\\Provider\\");
+
+    reset_discovery(&h, unit, 1);
+    h.access = MM_SOURCE_DISABLED;
+    h.supplied = 1;
+    mm_filename_owned_init(&output, NULL);
+    CHECK(!mm_source_discover_media(&names, 1, &output, &s, &result) && !result && !strcmp(h.log, "a"));
+    CHECK(output.state->type == MM_FILENAME_NIL);
+    reset_discovery(&h, unit, 1);
+    h.access = MM_SOURCE_AVAILABLE;
+    h.supplied = 1;
+    CHECK(mm_source_discover_media(&names, 1, &output, &s, &result) && result && !strcmp(h.log, "a"));
+    check_directory(&output, "P:\\Provider\\");
+
+    directory(&output, "K:\\");
+    reset_discovery(&h, unit, 1);
+    h.begin = h.drives = h.short_ok = 1;
+    CHECK(!mm_source_discover_media(&names, 1, &output, &s, &result) && !result && !strcmp(h.log, "a(e)") &&
+          !h.suppressed);
+    check_directory(&output, "K:\\");
+    reset_discovery(&h, unit, 1);
     h.ensure = 1;
-    CHECK(mm_source_discover_media(1, &s, &value) && !value && !strcmp(h.log, "ake"));
-    memset(&h, 0, sizeof(h));
-    h.names = h.begin = 1;
+    CHECK(mm_source_discover_media(&names, 1, &output, &s, &result) && !result && !strcmp(h.log, "a(e)") &&
+          !h.suppressed);
+    check_directory(&output, "K:\\");
+
+    mm_filename_owned_init(&output, NULL);
+    reset_discovery(&h, unit, 1);
+    h.begin = h.long_ok = 1;
     h.drives = 2;
     h.floppy = 1;
-    h.long_ok = 1;
-    CHECK(mm_source_discover_media(1, &s, &value) && value && !strcmp(h.log, "aknbdfdfcslo") && h.output == 42);
-    memset(&h, 0, sizeof(h));
-    h.names = h.begin = 1;
-    h.drives = 1;
-    h.output = 99;
-    CHECK(!mm_source_discover_media(1, &s, &value) && !value && !strcmp(h.log, "aknbdfcsld") && h.output == 99);
-    memset(&h, 0, sizeof(h));
-    CHECK(!mm_source_discover_local(1, &s, &value) && !value && !strcmp(h.log, "an"));
-    memset(&h, 0, sizeof(h));
-    h.names = 1;
-    CHECK(!mm_source_discover_media(1, &s, &value) && !value && !strcmp(h.log, "aknb"));
+    CHECK(mm_source_discover_media(&names, 1, &output, &s, &result) && result && !strcmp(h.log, "abdd(s)(l)") &&
+          !h.suppressed);
+    check_directory(&output, "B:\\Long\\");
+    mm_filename_owned_init(&output, NULL);
+    reset_discovery(&h, unit, 1);
+    h.begin = 1;
+    h.drives = 2;
+    CHECK(!mm_source_discover_media(&names, 1, &output, &s, &result) && !result &&
+          !strcmp(h.log, "abd(s)(l)d(s)(l)d") && !h.suppressed);
+    CHECK(output.state->type == MM_FILENAME_NIL);
+    reset_discovery(&h, unit, 1);
+    CHECK(!mm_source_discover_media(&names, 2, &output, &s, &result) && !result && !strcmp(h.log, "a"));
+    reset_discovery(&h, unit, 1);
+    CHECK(!mm_source_discover_media(&names, 1, &output, &s, &result) && !result && !strcmp(h.log, "ab"));
+    CHECK(mm_source_names_dispose(&names) == MM_STORAGE_OK);
 }
 int main(void)
 {
     names();
     movie_names();
-    discovery();
+    discovery(1);
+    discovery(2);
     puts("source names/discovery passed");
     return 0;
 }

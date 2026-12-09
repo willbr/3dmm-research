@@ -25,6 +25,7 @@ extern "C"
     {
         MMSourcePath local, media;
     } MMSourcePaths;
+    MMFilenameValue mm_source_path_view(MMSourcePath *, unsigned unit);
     typedef struct MMSourceRecord
     {
         MMI32 sid;

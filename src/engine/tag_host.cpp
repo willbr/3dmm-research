@@ -74,12 +74,11 @@ struct NativeSourceHost
 struct NativeDiscoveryHost
 {
     PTagManager manager;
-    LegacyLong sid;
-    PFilename output;
-    bool media;
-    String longName, shortName;
-    Filename candidate, drive;
     FileNameEnumerator drives;
+    const MMFilenamePathHost paths = KauaiFilenamePathHost();
+    ErrorStack mediaErrors;
+    ErrorStack *priorErrors = nullptr;
+    MMU32 mediaToken = 0;
 };
 
 void CopyToFilename(Filename &file, const MMFilenameValue *path)
@@ -97,8 +96,7 @@ void CopyFromFilename(const MMFilenameValue *path, Filename &file)
 #ifdef DEBUG
 void AssertSourceDirectory(MMSourcePath &path)
 {
-    const auto value = sizeof(achar) == 1 ? mm_filename_owned8_view(&path.narrow, nullptr) :
-                                          mm_filename_owned16_view(&path.wide, nullptr);
+    const auto value = mm_source_path_view(&path, sizeof(achar));
     Filename file;
     CopyToFilename(file, &value);
     AssertPo(&file, ffniDir | ffniEmpty);
@@ -120,13 +118,11 @@ MMSourceServices TagManager::_SourceServices(void *context)
         return static_cast<int>(h->manager->SourceDirectory(sid, kind ? h->output : nullptr));
     };
     s.build_local = [](void *c, MMI32 sid, const MMFilenameValue *path, int *exists) -> int {
-        Filename directory;
-        bool v = false;
-        const bool ok = static_cast<NativeSourceHost *>(c)->manager->_FBuildFniHD(sid, &directory, &v);
-        if (ok)
-            CopyFromFilename(path, directory);
-        *exists = v;
-        return ok;
+        auto manager = static_cast<NativeSourceHost *>(c)->manager;
+        NativeDiscoveryHost host = {manager};
+        const auto discovery = _DiscoveryServices(&host);
+        const auto root = manager->_fniHDRoot.CoreValue();
+        return mm_source_discover_local(&manager->_names, sid, &root, path, &discovery, exists);
     };
     s.archive_source = [](void *c, MMI32 sid) -> int {
         return static_cast<NativeSourceHost *>(c)->manager->HasArchiveSource(sid);
@@ -140,14 +136,10 @@ MMSourceServices TagManager::_SourceServices(void *context)
         return ok;
     };
     s.find_media = [](void *c, MMI32 sid, const MMFilenameValue *path, int *changed) -> int {
-        Filename directory;
-        bool v = false;
-        CopyToFilename(directory, path);
-        const bool ok = static_cast<NativeSourceHost *>(c)->manager->_FFindFniCD(sid, &directory, &v);
-        if (ok && v)
-            CopyFromFilename(path, directory);
-        *changed = v;
-        return ok;
+        auto manager = static_cast<NativeSourceHost *>(c)->manager;
+        NativeDiscoveryHost host = {manager};
+        const auto discovery = _DiscoveryServices(&host);
+        return mm_source_discover_media(&manager->_names, sid, path, &discovery, changed);
     };
     s.retry = [](void *c, MMI32 sid) -> int {
         auto h = static_cast<NativeSourceHost *>(c);
@@ -174,43 +166,39 @@ MMSourceServices TagManager::_SourceServices(void *context)
 
 MMSourceDiscovery TagManager::_DiscoveryServices(void *context)
 {
-    return {context,
-            [](void *c, MMI32 sid) -> int {
+    return {context, &static_cast<NativeDiscoveryHost *>(context)->paths,
+            [](void *c, MMI32 sid, const MMFilenameValue *output) -> int {
                 auto h = static_cast<NativeDiscoveryHost *>(c);
-                return static_cast<int>(h->manager->SourceDirectory(sid, h->output));
-            },
-            [](void *c, MMI32 sid) -> int {
-                auto h = static_cast<NativeDiscoveryHost *>(c);
-                return h->manager->_FGetStnSplitOfSid(sid, &h->longName, &h->shortName);
-            },
-            [](void *c) {
-                auto h = static_cast<NativeDiscoveryHost *>(c);
-                h->candidate = h->manager->_fniHDRoot;
-            },
-            [](void *c, int shortName) -> int {
-                auto h = static_cast<NativeDiscoveryHost *>(c);
-                auto name = shortName ? &h->shortName : &h->longName;
-                return h->media ? h->manager->_FEnsureFniCD(h->sid, &h->candidate, name)
-                                : h->candidate.FDownDir(name, ffniMoveToDir);
-            },
-            [](void *c) {
-                auto h = static_cast<NativeDiscoveryHost *>(c);
-                *h->output = h->candidate;
-            },
-            [](void *c) -> int { return static_cast<NativeDiscoveryHost *>(c)->output->Ftg() != ftgNil; },
-            [](void *c) -> int {
-                auto h = static_cast<NativeDiscoveryHost *>(c);
-                return h->manager->_FEnsureFniCD(h->sid, h->output);
+                Filename directory;
+                CopyToFilename(directory, output);
+                const auto access = h->manager->SourceDirectory(sid, &directory);
+                CopyFromFilename(output, directory);
+                return static_cast<int>(access);
             },
             [](void *c) -> int { return static_cast<NativeDiscoveryHost *>(c)->drives.FInit(nullptr, nullptr, 0); },
-            [](void *c) -> int {
+            [](void *c, const MMFilenameValue *output, int *floppy) -> int {
                 auto h = static_cast<NativeDiscoveryHost *>(c);
-                return h->drives.FNextFni(&h->drive);
+                Filename drive;
+                if (!h->drives.FNextFni(&drive))
+                    return 0;
+                *floppy = (drive.Grfvk() & fvkFloppy) != 0;
+                CopyFromFilename(output, drive);
+                return 1;
             },
-            [](void *c) -> int { return (static_cast<NativeDiscoveryHost *>(c)->drive.Grfvk() & fvkFloppy) != 0; },
-            [](void *c) {
+            [](void *c, int suppress) {
                 auto h = static_cast<NativeDiscoveryHost *>(c);
-                h->candidate = h->drive;
+                if (suppress)
+                {
+                    h->mediaErrors.Clear();
+                    h->priorErrors = vpers;
+                    vpers = &h->mediaErrors;
+                    h->mediaToken = KauaiFiles::SuppressMediaErrors();
+                }
+                else
+                {
+                    KauaiFiles::RestoreMediaErrors(h->mediaToken);
+                    vpers = h->priorErrors;
+                }
             }};
 }
 
@@ -384,13 +372,6 @@ bool TagManager::_FGetStnSplitOfSid(LegacyLong sid, PString pstnLong, PString ps
     return fTrue;
 }
 
-/***************************************************************************
-    Builds the Filename to the HD files for a given sid
-    - If we don't even know the string for the sid, return fFalse
-    - If there is no fniHD, set *pfExists to fFalse and return fTrue
-    - If we find the fniHD, put it in *pfniHD, set *pfExists to fTrue,
-      and return fTrue
-***************************************************************************/
 TagSourceAccess TagManager::SourceDirectory(LegacyLong sid, PFilename path)
 {
     const auto provider = [](void *c, const void *longText, MMU32 longCount, const void *shortText,
@@ -404,16 +385,6 @@ TagSourceAccess TagManager::SourceDirectory(LegacyLong sid, PFilename path)
     };
     return static_cast<TagSourceAccess>(mm_source_names_resolve(
         &_names, sid, path, _sourceResolver ? +provider : nullptr, this));
-}
-
-bool TagManager::_FBuildFniHD(LegacyLong sid, PFilename pfniHD, bool *pfExists)
-{
-    NativeDiscoveryHost host = {this, sid, pfniHD, false};
-    const auto services = _DiscoveryServices(&host);
-    int exists;
-    const bool ok = mm_source_discover_local(sid, &services, &exists) != 0;
-    *pfExists = exists != 0;
-    return ok;
 }
 
 /***************************************************************************
@@ -436,56 +407,6 @@ bool TagManager::_FDetermineIfContentOnFni(PFilename pfni, bool *pfContentOnFni)
     else
         *pfContentOnFni = fFalse;
     return fTrue;
-}
-
-/***************************************************************************
-    Returns whether the directory pointed to by pfniCD exists where we
-    think it does.  Or, if pstn is non-nil, try to go down from pfniCD
-    to pstn.
-***************************************************************************/
-bool TagManager::_FEnsureFniCD(LegacyLong sid, Filename *pfniCD, PString pstn)
-{
-    AssertThis(0);
-    Assert(sid >= 0, "Invalid sid");
-    AssertPo(pfniCD, ffniDir);
-    AssertNilOrPo(pstn, 0);
-
-    ErrorStack ersT;
-    ErrorStack *pers;
-    bool fRet;
-
-    pers = vpers;
-    vpers = &ersT;
-
-    // Block the Windows "There is no disk in the drive" message
-    auto em = KauaiFiles::SuppressMediaErrors();
-
-    if (pvNil != pstn)
-        fRet = pfniCD->FDownDir(pstn, ffniMoveToDir);
-    else
-        fRet = (pfniCD->TExists() == tYes);
-
-    KauaiFiles::RestoreMediaErrors(em);
-
-    vpers = pers;
-    return fRet;
-}
-
-/***************************************************************************
-    This function verifies that the source (e.g., CD) is where we think it
-    is, and searches for it otherwise.  Pass the previously determined Filename
-    of the CD directory file in pfniCD.  Or if this is the first time
-    looking for this source, pass in any Filename with a FileType of ftgNil.	If it
-    can't find the CD directory, it returns fFalse with pfniInfo untouched.
-***************************************************************************/
-bool TagManager::_FFindFniCD(LegacyLong sid, PFilename pfniCD, bool *pfFniChanged)
-{
-    NativeDiscoveryHost host = {this, sid, pfniCD, true};
-    const auto services = _DiscoveryServices(&host);
-    int changed;
-    const bool ok = mm_source_discover_media(sid, &services, &changed) != 0;
-    *pfFniChanged = changed != 0;
-    return ok;
 }
 
 /***************************************************************************

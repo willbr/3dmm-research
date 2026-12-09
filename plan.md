@@ -5166,9 +5166,14 @@ Native filesystem callbacks borrow typed filename views. Archive ordering,
 manager lifetime, and the Preview catalogue's explicit mounts share the
 existing C89 source policy.
 
-Next, move the remaining discovery candidate and drive paths into C89
-filename storage. Use the existing filename services for directory walks
-and keep media-error suppression and drive enumeration in native callbacks.
+Studio source discovery now owns candidate paths and split names in C89.
+The shared filename services walk each candidate and check known media paths.
+Native callbacks enumerate drives and bracket each removable-media probe with
+the existing error-stack and operating-system suppression.
+
+Next, move Studio's source archive enumeration and current archive filename
+onto C89 storage and filename enumeration. Preserve directory order,
+explicit archive sets, and the cache budget used for each archive.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

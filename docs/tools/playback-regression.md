@@ -44341,3 +44341,28 @@ reproduced `20261209T134919Z-75b66092` after collapsing duplicate image samples,
 and SDL reproduced both sound requests. All 36 retail verdicts reproduced the
 prior suite, including seven existing differences and nine inconclusive
 results. Evidence is in `tmp/c89-source-filename-owner`.
+
+## C89 source discovery paths (9 December 2026)
+
+Studio source discovery now keeps the split directory names and path candidates
+in C89 and calls the shared filename services for each walk or existence probe.
+The fixture exercises both filename widths, provider-supplied paths, local
+long-name-first and media short-name-first lookup, floppy skipping, known-path
+failure, and paired media-error suppression and restoration. Removable-media
+drives and probes are simulated by fixture callbacks.
+
+All 105 focused x64 checks and 27 standalone x86 checks passed. Studio and
+Marcus rebuilt, and Marcus relaunched. The movie-content, scene, and
+composition traces, nine Marcus movies, and two ordinary VMMs reproduced the
+previous bytes. Three storyboard VMMs reproduced four scene ranges and seven
+sampled images and camera slots. Studio's V3dmm workflow passed nine checks
+and reproduced six VMMs byte for byte. The live Studio authoring save also
+matched the preceding build.
+
+The costume suite `20261209T140740Z-ef8bacf4` completed 12 runs. Both ports
+matched retail on all 15 seek images. Both reproduced their authored frame
+sequences and ordered playback images from `20261209T135908Z-d36c1fdd` after
+collapsing duplicate samples. SDL reproduced both sound requests. All 36
+retail verdicts reproduced the earlier suite, including seven existing
+differences and nine inconclusive results. Evidence is in
+`tmp/c89-source-discovery-paths`.
