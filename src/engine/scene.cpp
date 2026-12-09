@@ -1728,24 +1728,10 @@ MMSceneEditServices Scene::_EditServices()
     s.clear_undo = [](void *p) { static_cast<PScene>(p)->Pmvie()->ClearUndo(); };
     s.not_undoable = [](void *) { PushErc(ercSocNotUndoable); };
     s.camera_tag = [](void *p, MMI32 camera, MMTag *out) -> int {
-        TAG parent, tag = {};
-        TagFromCore(&parent, static_cast<PScene>(p)->_owner.background_tag);
-        bool ok = vptagm->FBuildChildTag(&parent, camera, kctgCam, &tag);
-        if (ok)
-            *out = SceneEditTag(tag);
-        return ok;
+        return vptagm->FBuildChildTag(static_cast<PScene>(p)->_owner.background_tag, camera, kctgCam, out);
     };
-    s.cache_tag = [](void *, const MMTag *value) -> int {
-        TAG tag;
-        TagFromCore(&tag, *value);
-        return vptagm->FCacheTagToHD(&tag);
-    };
-    s.close_tag = [](void *, MMTag *value) {
-        TAG tag;
-        TagFromCore(&tag, *value);
-        TagManager::CloseTag(&tag);
-        *value = SceneEditTag(tag);
-    };
+    s.cache_tag = [](void *, const MMTag *value) -> int { return vptagm->FCacheTagToHD(*value); };
+    s.close_tag = [](void *, MMTag *value) { mm_tag_close(value, &TagManager::CoreServices()); };
     s.diagnostic = [](void *, int issue) {
         if (issue == MM_SCENE_EDIT_FIRST_BACKGROUND)
             Bug("Use CORE function to set first background");

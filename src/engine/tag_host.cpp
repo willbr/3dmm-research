@@ -369,17 +369,13 @@ bool TagManager::FFindFile(LegacyLong sid, PString leaf, PFilename output, bool 
     return mm_source_find_file(&_sources, sid, ask, &name, &path, &files, &services) != 0;
 }
 
-/***************************************************************************
-    Build a tag for a child of another tag.  Note that this may hit the
-    CD if _GetSourceManager has not yet been called for ptagPar->sid.
-***************************************************************************/
 namespace
 {
 struct NativeTagHost
 {
     PTagManager manager;
     PTAG target;
-    const TAG *asset;
+    const MMTag *asset;
 };
 } // namespace
 const MMTagServices &TagManager::CoreServices()
@@ -402,18 +398,15 @@ MMTagServices TagManager::_Services(void *context)
     s.context = context;
     s.source = [](void *c, MMI32 sid, int local, const MMTag *asset) -> MMResourceManager * {
         auto h = static_cast<NativeTagHost *>(c);
-        if (!h->asset)
-            return h->manager->_GetSourceManager(sid, local != 0, asset);
-        const auto requested = TagToCore(*h->asset);
-        return h->manager->_GetSourceManager(sid, local != 0, &requested);
+        return h->manager->_GetSourceManager(sid, local != 0, h->asset ? h->asset : asset);
     };
-    s.missing = [](void *c, const MMTag *) {
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
+    s.missing = [](void *c, const MMTag *asset) {
         auto h = static_cast<NativeTagHost *>(c);
         if (h->manager->_missingTagTest)
-            h->manager->_missingTagTest(const_cast<PTAG>(h->asset));
-#endif
+            h->manager->_missingTagTest(h->asset ? h->asset : asset);
     };
+#endif
     s.publish = [](void *c, const MMTag *value) {
         auto h = static_cast<NativeTagHost *>(c);
         if (h->target)
@@ -427,34 +420,29 @@ MMTagServices TagManager::_Services(void *context)
     };
     return s;
 }
-bool TagManager::FBuildChildTag(PTAG parent, ChildChunkID slot, ChunkTagOrType type, PTAG out)
+/***************************************************************************
+    Build a child tag. Resolving an authored source may access removable media.
+***************************************************************************/
+bool TagManager::FBuildChildTag(const MMTag &parent, MMU32 slot, MMU32 type, MMTag *out)
 {
     AssertThis(0);
-    AssertVarMem(parent);
-    Assert(parent->sid >= 0, "Invalid sid");
+    Assert(parent.sid >= 0, "Invalid sid");
     AssertVarMem(out);
-    TrashVar(out);
-    NativeTagHost host = {this, out, parent};
+    NativeTagHost host = {this, nullptr, nullptr};
     const auto services = _Services(&host);
-    auto input = TagToCore(*parent);
-    MMTag child = {};
-    return mm_tag_child(&input, slot, type, &child, &services) != 0;
+    return mm_tag_child(&parent, slot, type, out, &services) != 0;
 }
-bool TagManager::FCacheTagToHD(PTAG tag, bool children)
+bool TagManager::FCacheTagToHD(const MMTag &tag, bool children)
 {
     AssertThis(0);
-    AssertVarMem(tag);
-    Assert(tag->sid >= 0, "Invalid sid");
-    const MMTag value = {tag->sid, nullptr, 0, 0};
-    return mm_tag_cache_file(&value, children) != 0;
+    Assert(tag.sid >= 0, "Invalid sid");
+    return mm_tag_cache_file(&tag, children) != 0;
 }
 bool TagManager::FCacheBackground(const MMTag &value)
 {
     AssertThis(0);
     Assert(value.sid >= 0, "Invalid sid");
-    TAG asset;
-    TagFromCore(&asset, value);
-    NativeTagHost host = {this, nullptr, &asset};
+    NativeTagHost host = {this, nullptr, nullptr};
     const auto services = _Services(&host);
     return mm_background_cache_tag(&value, &services) != 0;
 }
@@ -463,17 +451,10 @@ bool TagManager::FCacheTagList(MMTagList *list)
     const MMTagListServices services = {
         this,
         [](void *p, const MMTag *value, int children) -> int {
-            TAG tag;
-            TagFromCore(&tag, *value);
-            return static_cast<PTagManager>(p)->FCacheTagToHD(&tag, children != 0);
+            return static_cast<PTagManager>(p)->FCacheTagToHD(*value, children != 0);
         },
         [](void *p, const MMTag *value, MMU32 slot, MMU32 type, MMTag *out) -> int {
-            TAG parent, child;
-            TagFromCore(&parent, *value);
-            if (!static_cast<PTagManager>(p)->FBuildChildTag(&parent, slot, type, &child))
-                return 0;
-            *out = TagToCore(child);
-            return 1;
+            return static_cast<PTagManager>(p)->FBuildChildTag(*value, slot, type, out);
         }};
     return mm_tag_list_cache(list, &services) != 0;
 }
@@ -484,28 +465,26 @@ PBaseCacheableObject TagManager::PbacoFetch(PTAG tag, ResourceReader reader, boo
 void *TagManager::FetchResource(PTAG tag, ResourceReader reader, const MMResourceObjectServices *objects, bool useMedia)
 {
     AssertVarMem(tag);
-    return FetchResource(TagToCore(*tag), reader, objects, useMedia, tag);
+    return FetchResource(TagToCore(*tag), reader, objects, useMedia);
 }
 void *TagManager::FetchResource(const MMTag &value, ResourceReader reader, const MMResourceObjectServices *objects,
-                                bool useMedia, const TAG *asset)
+                                bool useMedia, const MMTag *asset)
 {
     AssertThis(0);
     Assert(value.sid >= 0, "Invalid sid");
     Assert(reader != nullptr, "bad rpo");
-    TAG native = {value.sid, value.sid == ksidUseCrf ? static_cast<MMResourceCache *>(value.cache) : nullptr,
-                  value.type, value.number};
-    NativeTagHost host = {this, nullptr, asset ? asset : &native};
+    NativeTagHost host = {this, nullptr, asset};
     const auto services = _Services(&host);
     return mm_tag_fetch_owned(&value, reader, objects, useMedia, &services);
 }
-PTemplate TagManager::FetchTemplate(const MMTag &value, const TAG *asset)
+PTemplate TagManager::FetchTemplate(const MMTag &value, const MMTag *asset)
 {
     auto owner = static_cast<PTemplate>(
         FetchResource(value, mm_brender_template_read, mm_template_owner_services(), false, asset));
     mm_template_owner_bind_font(owner, &TextFontProvider(), 0);
     return owner;
 }
-MMBackgroundOwner *TagManager::FetchBackground(const MMTag &value, const TAG *asset)
+MMBackgroundOwner *TagManager::FetchBackground(const MMTag &value, const MMTag *asset)
 {
     return static_cast<MMBackgroundOwner *>(
         FetchResource(value, mm_brender_background_read, mm_background_owner_services(), false, asset));
@@ -523,7 +502,7 @@ bool TagManager::FOpenTag(PTAG tag, MMResourceCache *destination, const MMChunkE
     AssertVarMem(tag);
     Assert(tag->sid >= 0, "Invalid sid");
     AssertVarMem(destination);
-    NativeTagHost host = {nullptr, tag, tag};
+    NativeTagHost host = {nullptr, tag, nullptr};
     const auto services = _Services(&host);
     MMTag value = {tag->sid, nullptr, tag->ctg, tag->cno};
     return mm_tag_open(&value, destination, source, &services) != 0;
@@ -533,7 +512,7 @@ bool TagManager::FSaveTag(PTAG tag, MMResourceCache *destination, bool redirect)
     AssertVarMem(tag);
     Assert(tag->sid >= 0, "Invalid sid");
     AssertVarMem(destination);
-    NativeTagHost host = {nullptr, tag, tag};
+    NativeTagHost host = {nullptr, tag, nullptr};
     const auto services = _Services(&host);
     auto value = TagToCore(*tag);
     return mm_tag_save(&value, destination, redirect, &services) != 0;
@@ -550,7 +529,7 @@ void TagManager::CloseTag(PTAG tag)
 {
     AssertVarMem(tag);
     Assert(tag->sid == ksidInvalid || tag->sid >= 0, "Invalid sid");
-    NativeTagHost host = {nullptr, tag, tag};
+    NativeTagHost host = {nullptr, tag, nullptr};
     const auto services = _Services(&host);
     auto value = TagToCore(*tag);
     mm_tag_close(&value, &services);

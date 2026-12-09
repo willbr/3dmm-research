@@ -235,17 +235,23 @@ static void CheckIndexedBackground(PChunkyFile source, ChunkNumber sourceNumber)
     CHECK(cache && !cache->Pcfl());
 
     TAG parent = {ksidUseCrf, nullptr, kctgBkgd, number};
-    TAG child;
+    MMTag child = {5, nullptr, kctgActn, 23};
     MMChunkFileCopy sourceBinding;
     const auto endpoint = source->CopyEndpoint(sourceBinding);
     CHECK(!TagManager::FOpenTag(&parent, cache->CoreCache(), &endpoint) && !parent.cache && parent.cno == number);
     CHECK(TagManager::FOpenTag(&parent, cache->CoreCache()));
-    CHECK(!vptagm->FBuildChildTag(&parent, 3, kctgActn, &child));
-    CHECK(vptagm->FBuildChildTag(&parent, 3, kctgCam, &child));
-    CHECK(child.cache == cache->CoreCache() && child.ctg == kctgCam && child.cno == camera.cki.cno);
-    TagManager::CloseTag(&child);
+    const auto typedParent = TagToCore(parent);
+    const auto parentRefs = cache->CactRef();
+    CHECK(!vptagm->FBuildChildTag(typedParent, 3, kctgActn, &child));
+    CHECK(child.sid == 5 && !child.cache && child.type == kctgActn && child.number == 23 &&
+          cache->CactRef() == parentRefs);
+    CHECK(vptagm->FBuildChildTag(typedParent, 3, kctgCam, &child));
+    CHECK(child.sid == ksidUseCrf && child.cache == cache->CoreCache() && child.type == kctgCam &&
+          child.number == camera.cki.cno && cache->CactRef() == parentRefs + 1);
+    mm_tag_close(&child, &TagManager::CoreServices());
+    CHECK(!child.cache && cache->CactRef() == parentRefs);
 
-    auto background = vptagm->FetchBackground(TagToCore(parent), &parent);
+    auto background = vptagm->FetchBackground(typedParent);
     CHECK(background);
     const auto cameraState = mm_background_owner_camera(background);
     CHECK(cameraState->count == 4 && cameraState->current == ivNil);

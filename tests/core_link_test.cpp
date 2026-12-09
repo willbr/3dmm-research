@@ -1979,6 +1979,7 @@ static bool MissingSource(const MissingSourceRequest &request)
         byte stored[512];
         memset(stored, 42, sizeof(stored));
         Check(file && file->FPutPv(stored, sizeof(stored), 'TEST', 7) && file->FPackData('TEST', 7) &&
+              file->FPutPv(nullptr, 0, 'TSTC', 21) && file->FAdoptChild('TEST', 7, 'TSTC', 21, 3) &&
               file->FSave(kctgMvie));
         ReleasePpo(&file);
         return true;
@@ -5078,7 +5079,11 @@ static void TestEngineServices()
     Check(manager->FetchResource(&missingTag, mm_brender_template_read, mm_template_owner_services()) == pvNil);
     Check(manager->FetchResource(&missingTag, mm_brender_template_read, mm_template_owner_services()) == pvNil);
     Check(missingSourcePrompts == 0);
-    Check(manager->FetchResource(&missingTag, mm_brender_template_read, mm_template_owner_services(), fTrue) == pvNil);
+    const auto requested = TagToCore(missingTag);
+    auto missingValue = requested;
+    missingValue.number = 2;
+    Check(manager->FetchResource(missingValue, mm_brender_template_read, mm_template_owner_services(), fTrue,
+                                 &requested) == pvNil);
     Check(missingSourcePrompts == 1);
     Filename retryDirectory, retryFile;
     retrySourceDirectory = &retryDirectory;
@@ -5099,6 +5104,19 @@ static void TestEngineServices()
     UnlockHq(storedResource->hq);
     auto storedCache = storedResource->CoreCache();
     ReleasePpo(&storedResource);
+    const auto source = TagToCore(stored);
+    MMTag child = {17, storedCache, 'MISS', 99};
+    Check(!manager->FBuildChildTag(source, 3, 'MISS', &child));
+    Check(child.sid == 17 && child.cache == storedCache && child.type == 'MISS' && child.number == 99);
+    Check(manager->FBuildChildTag(source, 3, 'TSTC', &child));
+    Check(child.sid == source.sid && child.cache == storedCache && child.type == 'TSTC' && child.number == 21);
+    MMTagList tags;
+    Check(mm_tag_list_init(&tags, nullptr) == MM_STORAGE_OK);
+    Check(mm_tag_list_insert(&tags, &source, 0) == MM_STORAGE_OK &&
+          mm_tag_list_child(&tags, &source, 3, 'TSTC') == MM_STORAGE_OK && manager->FCacheTagList(&tags));
+    Check(mm_tag_list_child(&tags, &source, 4, 'TSTC') == MM_STORAGE_OK && !manager->FCacheTagList(&tags) &&
+          tags.count == 1 && missingSourcePrompts == 1);
+    Check(mm_tag_list_dispose(&tags) == MM_STORAGE_OK);
     Check(storedCache->count == 1);
     manager->ClearCache(42, ftagmMemory);
     Check(storedCache->count == 0 && storedCache->budget == 2048);

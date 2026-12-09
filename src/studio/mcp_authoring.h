@@ -137,12 +137,10 @@ static JVal Tool_ListAssets(const JVal &args)
     {
         ThumbnailDescriptor descriptor;
         list->GetThd(i, &descriptor);
-        TAG tag;
-        TagFromCore(&tag, descriptor.tag);
         String name;
         if (kind == "props" || kind == "actors")
         {
-            auto asset = vptagm->FetchTemplate(descriptor.tag, &tag);
+            auto asset = vptagm->FetchTemplate(descriptor.tag);
             if (!asset)
             {
                 ReleasePpo(&list);
@@ -153,7 +151,7 @@ static JVal Tool_ListAssets(const JVal &args)
         }
         else if (kind == "backgrounds")
         {
-            auto asset = vptagm->FetchBackground(descriptor.tag, &tag);
+            auto asset = vptagm->FetchBackground(descriptor.tag);
             if (!asset)
             {
                 ReleasePpo(&list);

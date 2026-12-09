@@ -5207,9 +5207,14 @@ typed asset, and disabled state. Studio converts these values for its
 dialog and batch output. Source lookup continues to honor the prompt's
 retry or cancel result.
 
-Next, use typed tags directly in Studio's cached tag-list traversal and
-child lookups. Preserve publication on failure and the asset identity
-reported by the missing-content prompt.
+Studio now uses typed tags for cached tag lists, background and camera
+children, and font lookups. Failed child lookups leave the result alone.
+Embedded children retain their cache, and the native fetch callback keeps
+the asset identity supplied by the requester.
+
+Next, pass typed sound tags directly through Studio's movie and scene
+services into the sound resource loader. Preserve the distinction between
+embedded and mounted sounds and keep the authored sound sequence.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

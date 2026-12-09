@@ -165,7 +165,7 @@ class TagManager : public TagManager_PAR
     TagSourceResolver _sourceResolver = nullptr;
     TagArchiveResolver _archiveResolver = nullptr;
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
-    void (*_missingTagTest)(PTAG) = nullptr;
+    void (*_missingTagTest)(const MMTag *) = nullptr;
 #endif
 
   protected:
@@ -216,18 +216,18 @@ class TagManager : public TagManager_PAR
     bool FFindFile(LegacyLong sid, PString pstn, PFilename pfni, bool fAskForCD);
     void SplitString(PString pstnMerged, PString pstnLong, PString pstnShort);
 
-    bool FBuildChildTag(PTAG ptagPar, ChildChunkID chid, ChunkTagOrType ctgChild, PTAG ptagChild);
-    bool FCacheTagToHD(PTAG ptag, bool fCacheChildChunks = fTrue);
+    bool FBuildChildTag(const MMTag &parent, MMU32 slot, MMU32 type, MMTag *child);
+    bool FCacheTagToHD(const MMTag &, bool fCacheChildChunks = fTrue);
     bool FCacheBackground(const MMTag &);
     bool FCacheTagList(MMTagList *);
     PBaseCacheableObject PbacoFetch(PTAG ptag, ResourceReader reader, bool fUseCD = fFalse);
     void *FetchResource(PTAG tag, ResourceReader reader, const MMResourceObjectServices *, bool useMedia = false);
     void *FetchResource(const MMTag &, ResourceReader, const MMResourceObjectServices *, bool useMedia = false,
-                        const TAG *asset = nullptr);
-    MMTemplateOwner *FetchTemplate(const MMTag &, const TAG *asset = nullptr);
-    MMBackgroundOwner *FetchBackground(const MMTag &, const TAG *asset = nullptr);
+                        const MMTag *asset = nullptr);
+    MMTemplateOwner *FetchTemplate(const MMTag &, const MMTag *asset = nullptr);
+    MMBackgroundOwner *FetchBackground(const MMTag &, const MMTag *asset = nullptr);
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
-    void SetMissingTagTestCallback(void (*callback)(PTAG)) { _missingTagTest = callback; }
+    void SetMissingTagTestCallback(void (*callback)(const MMTag *)) { _missingTagTest = callback; }
 #endif
     void ClearCache(LegacyLong sid = sidNil,
                     LegacyUlong grftagm = ftagmFile | ftagmMemory); // sidNil clears all caches

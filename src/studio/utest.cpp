@@ -98,10 +98,10 @@ static void BatchPlaybackExit(int code)
     std::_Exit(code);
 }
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
-static void BatchMissingTag(PTAG tag)
+static void BatchMissingTag(const MMTag *tag)
 {
     std::fprintf(stderr, "BATCH_MISSING_ASSET sid=%ld ctg=%08lx cno=%08lx\n", static_cast<long>(tag->sid),
-                 static_cast<unsigned long>(tag->ctg), static_cast<unsigned long>(tag->cno));
+                 static_cast<unsigned long>(tag->type), static_cast<unsigned long>(tag->number));
     BatchPlaybackExit(4);
 }
 #endif

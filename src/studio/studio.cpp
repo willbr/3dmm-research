@@ -1073,11 +1073,7 @@ struct Studio::EaselLaunchHost : DocumentStorageHost
             ReleasePpo(&fonts);
             request.fonts = {};
             return 1;
-        case MM_STUDIO_EASEL_CACHE_FONT: {
-            TAG font;
-            TagFromCore(&font, request.font);
-            return vptagm->FCacheTagToHD(&font);
-        }
+        case MM_STUDIO_EASEL_CACHE_FONT: return vptagm->FCacheTagToHD(request.font);
         case MM_STUDIO_EASEL_OPEN_NEW_TEXT: {
             String name;
             TAG font;

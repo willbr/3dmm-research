@@ -171,20 +171,15 @@ struct SplotMachine::SplotHost : DocumentStorageHost
             }
             case MM_STUDIO_SPLOT_BUILD_CAMERA_TAG:
             {
-                TAG background, child;
-                TagFromCore(&background, request->tag);
-                if (!vptagm->FBuildChildTag(&background, request->camera, request->child_type, &child))
+                MMTag child{};
+                if (!vptagm->FBuildChildTag(request->tag, request->camera, request->child_type, &child))
                     return 0;
-                request->tag = TagToCore(child);
+                request->tag = child;
                 break;
             }
             case MM_STUDIO_SPLOT_CACHE_TAG:
-            {
                 Assert(request->tag.sid != ksidUseCrf, "Need to open tag before using it");
-                TAG tag;
-                TagFromCore(&tag, request->tag);
-                return vptagm->FCacheTagToHD(&tag);
-            }
+                return vptagm->FCacheTagToHD(request->tag);
             case MM_STUDIO_SPLOT_CHANGE_CAMERA: return machine._pmvie->Pscen()->FChangeCam(request->camera);
             case MM_STUDIO_SPLOT_INSERT_ACTOR:
             {

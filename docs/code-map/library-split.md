@@ -8997,6 +8997,13 @@ draft cache for its template and appearance. Event material tags keep
 their movie or mounted source. Studio child lookup selects the first
 source file containing the parent and looks up the exact child slot and
 type in its live or stored graph.
+
+Studio's cached tag lists, background caching, and camera edits now call
+the typed child and cache services directly. A failed child leaves the
+output untouched. A successful embedded child retains its cache. The
+typed fetch callback uses an explicit requesting tag when supplied, and
+the batch diagnostic reads that same typed identity.
+
 Opening a local tag across files and saving a local tag call the shared C89
 chunk copier directly. Save accepts a live or immutable source cache and
 requires a live destination. C reports a missing copy root through the native

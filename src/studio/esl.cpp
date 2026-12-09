@@ -467,11 +467,7 @@ struct EaselText::TextHost : DocumentStorageHost
 
     static int Cache(void *context, const MMTag *asset)
     {
-        return static_cast<TextHost *>(context)->Guard([&] {
-            TAG tag;
-            TagFromCore(&tag, *asset);
-            return int(vptagm->FCacheTagToHD(&tag));
-        });
+        return static_cast<TextHost *>(context)->Guard([&] { return vptagm->FCacheTagToHD(*asset); });
     }
 
     static int Change(void *context, const MMStringValue *text, MMI32 shape, const MMTag *font)

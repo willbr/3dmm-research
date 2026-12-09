@@ -44502,3 +44502,28 @@ with unmounted package content exited with code 4 in batch mode and
 reported its source-6 template. The interactive dialog and the separate
 `BATCH_MISSING_SOURCE` output remain unverified by live capture. Evidence
 is in `tmp/c89-missing-source-input`.
+
+## C89 typed tag traversal (9 December 2026)
+
+Studio's cached lists and background, camera, and font operations now
+pass typed tags to C89. The native fixtures verify unchanged output on
+child lookup failure, embedded cache retention, early exit for a missing
+list child, and an explicit requesting tag in the missing-source callback.
+All 113 x64 and four x86 checks passed. Studio and Marcus rebuilt and
+Marcus relaunched.
+
+The live Splot workflow passed cancellation, four partial rerolls, and
+save and reopen with the same camera and cast. The authoring save, nine
+Marcus movies, two ordinary VMMs, and the composition, scene, content,
+and source-prompt traces matched their previous bytes. The three
+storyboard VMMs matched their previous scene ranges and seven sampled
+images and camera slots. The unmounted-package batch run returned code
+4 and reported the same source-6 template.
+
+Costume and actor-insertion suite `20261209T151612Z-55cfed4d` completed
+12 runs. Both ports matched retail on all 15 sampled seek images.
+The authored frames, playback image sequence after collapsing duplicate
+samples, and SDL's two sound requests matched
+`20261209T143557Z-cd630dae`. The 36 comparison verdicts reproduced
+seven existing differences and nine inconclusive results. Evidence is
+in `tmp/c89-typed-tag-traversal`.
