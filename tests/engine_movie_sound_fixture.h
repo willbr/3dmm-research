@@ -85,7 +85,7 @@ static bool TestPrivateSoundRoundTrip(PMovie parent, PFileObject input, long sty
             const auto services = movie->SoundServices();
             mm_tag_dup(&tag, services.tags);
             ok = mm_movie_sound_save(&tag, &services) && tag.number == copied &&
-                 movie->FChidFromUserSndCno(copied, &child);
+                 mm_movie_sound_child(copied, &child, &services);
             if (ok)
             {
                 const MMSceneSoundTag cue{child, tag};
@@ -166,11 +166,16 @@ static bool TestMovieSoundIntegration(PMovie parent)
         if (ok && (mode&2)) ok=archive.Adopt(kctgMvie,data->movieNumber,kctgMsnd,sounds[0],2);
         if (ok && (mode&4)) ok=archive.Adopt(kctgScen,scene,kctgMsnd,sounds[1],2);
         if (ok && (mode&16)) ok=archive.AddChild(kctgMsnd,sounds[2],0,1,kctgWave,&sub);
-        bool haveValid=false,unused=false,unusedFast=false; ChildChunkID child=777,repeat=888;
+        int haveValid=0;
+        bool unused=false,unusedFast=false; ChildChunkID child=777,repeat=888;
         if (ok)
         {
-            unused=movie->FUnusedSndsUser(&haveValid); unusedFast=movie->FUnusedSndsUser();
-            ok=unused && unusedFast && haveValid==((mode&16)!=0) && movie->FChidFromUserSndCno(sounds[2],&child) && movie->FChidFromUserSndCno(sounds[2],&repeat) && child==repeat;
+            const auto services = movie->SoundServices();
+            unused = mm_movie_sound_unused(&haveValid, &services) != 0;
+            unusedFast = mm_movie_sound_unused(nullptr, &services) != 0;
+            ok = unused && unusedFast && haveValid == ((mode & 16) != 0) &&
+                 mm_movie_sound_child(sounds[2], &child, &services) &&
+                 mm_movie_sound_child(sounds[2], &repeat, &services) && child == repeat;
         }
         MMTag tag={((mode&32)?1:ksidUseCrf),(mode&4)?external->CoreCache():resource,kctgMsnd,(mode&8)?sounds[2]:999999};
         bool resolved=false,missing=false,adopted=false,saved=false,copied=false; ChunkNumber copyNumber=999999;
@@ -182,7 +187,9 @@ static bool TestMovieSoundIntegration(PMovie parent)
                                             (mode&1)?resource:nullptr,&services)!=0;
             missing=mm_movie_sound_resolve(&tag,999999,scene,resource,&services)!=0;
             ok=resolved && missing==((mode&32)!=0);
-            adopted=movie->_FAdoptMsndInMvie(resource,scene); ok=ok && adopted;
+            const auto edit = mm_resource_cache_writer(resource).edit;
+            adopted = mm_movie_sound_adopt(&edit, scene, &services) != 0;
+            ok = ok && adopted;
             MMTag transfer={ksidUseCrf,external->CoreCache(),kctgMsnd,foreign[0]};
             mm_tag_dup(&transfer, services.tags);
             saved=mm_movie_sound_save(&transfer, &services); ok=ok && saved;
@@ -230,7 +237,9 @@ static bool TestMovieSoundIntegration(PMovie parent)
         {
             const auto title = EngineSound::ImportTitle(name);
             const bool beforeGc=movie->FQueryGCSndsOnClose(); bool imported=ImportFixtureSound(movie,input,stySfx,&output,&title);
-            bool valid=false,unused=movie->FUnusedSndsUser(&valid);
+            const auto services = movie->SoundServices();
+            int valid = 0;
+            const bool unused = mm_movie_sound_unused(&valid, &services) != 0;
             LegacyLong row[]={100+mode,imported,beforeGc,movie->FQueryGCSndsOnClose(),static_cast<LegacyLong>(output),unused,valid};
             bool expected=mode<2;
 #if defined(WIN) && !defined(KAUAI_SDL3) && !defined(MM_TEST_NATIVE_AUDIOMAN)

@@ -8,6 +8,7 @@
 #include "collections.h"
 #include "chunky_file.h"
 #include "movie_session.h"
+#include "movie_sound.h"
 #include "scene_store.h"
 #include "source_names.h"
 #ifdef __cplusplus
@@ -52,7 +53,7 @@ extern "C"
     typedef enum MMMovieViewSaveOperation
     {
         MM_MOVIE_VIEW_SAVE_EMPTY, MM_MOVIE_VIEW_SAVE_DOCUMENT, MM_MOVIE_VIEW_SAVE_DIRTY,
-        MM_MOVIE_VIEW_SAVE_UNUSED_SOUNDS, MM_MOVIE_VIEW_SAVE_QUERY_CLOSE,
+        MM_MOVIE_VIEW_SAVE_QUERY_CLOSE,
         MM_MOVIE_VIEW_SAVE_BEGIN_LONG_OP, MM_MOVIE_VIEW_SAVE_CLOSE_VIEWS, MM_MOVIE_VIEW_SAVE_END_LONG_OP
     } MMMovieViewSaveOperation;
     typedef struct MMMovieViewSaveServices
@@ -64,6 +65,8 @@ extern "C"
          * even when that update fails. CLOSE_VIEWS may destroy the movie
          * and its view. END_LONG_OP uses a surviving application context. */
         int (*call)(void *, MMMovieViewSaveOperation, MMI32 value);
+        /* Lend the live movie's sound graph while checking a clean movie. */
+        MMMovieSoundScope with_sound;
     } MMMovieViewSaveServices;
     int mm_movie_view_save(const MMMovieState *, MMI32 command, const MMMovieViewSaveServices *);
     int mm_movie_view_close(const MMMovieState *, MMMovieSaveState *, MMI32 save_command, int assume_yes,

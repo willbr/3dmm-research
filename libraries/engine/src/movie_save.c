@@ -136,6 +136,12 @@ int mm_movie_view_save(const MMMovieState *movie, MMI32 command, const MMMovieVi
     return status < 0 ? status : 1;
 }
 
+static int view_scan_unused_sounds(void *context, const MMMovieSoundServices *sound)
+{
+    (void)context;
+    return mm_movie_sound_unused(NULL, sound);
+}
+
 int mm_movie_view_close(const MMMovieState *movie, MMMovieSaveState *state, MMI32 save_command, int assume_yes,
                         int keep_views, const MMMovieViewSaveServices *s)
 {
@@ -147,7 +153,7 @@ int mm_movie_view_close(const MMMovieState *movie, MMMovieSaveState *state, MMI3
         goto finish;
     if (!status)
     {
-        status = VIEW_SAVE(UNUSED_SOUNDS, 0);
+        status = s->with_sound(s->context, view_scan_unused_sounds, NULL);
         if (status < 0)
             goto finish;
         save_sounds = status && !state->readOnly && state->nameValid;

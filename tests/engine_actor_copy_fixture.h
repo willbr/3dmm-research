@@ -16,11 +16,12 @@ static bool TestActorCopy(PMovie parent)
         if (ok)
         {
             const MovieArchiveFixture archive(resource);
+            const auto sound = movie->SoundServices();
             ok = archive.AddBytes(&dummy,1,kctgTmpl,&templateNumber) &&
                  TrackTestTemplate::FWriteFixture(archive,&templateNumber) &&
                  archive.AddBytes(&material,sizeof(material),kctgMtrl,&materialNumber) &&
                  archive.AddBytes(&dummy,1,kctgMsnd,&soundNumber) && archive.AddBytes(&dummy,1,kctgMsnd,&targetSound) &&
-                 movie->FChidFromUserSndCno(targetSound,&child);
+                 mm_movie_sound_child(targetSound, &child, &sound);
         }
         if (ok) ok=actor->FInitPlayback(movie->Pscen(),resource);
         if (ok) { std::fprintf(stderr,"[copy fixture] mode=%d\n",mode); ok=actor->FTestCopy(mode,snapshot,resource,templateNumber,materialNumber,soundNumber,child); }

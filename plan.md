@@ -5288,8 +5288,13 @@ or scene edit, resolves requested defaults, and normalizes the source
 tag before handing the cue to the existing undo transaction. The Movie
 sound placement wrappers have been removed.
 
-Next, bind unused-sound detection directly into the C89 movie close
-transaction and remove the remaining native sound scan and adoption shims.
+The C89 close transaction scans the live archive for unused sounds
+before deciding whether to save a clean named movie. C89 save-time
+cleanup uses the same index scan and retains sounds shared with a scene.
+The native scan, adoption and garbage-collection wrappers are gone.
+
+Next, bind Listener volume edits and removals directly to the C89
+movie edit and undo services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

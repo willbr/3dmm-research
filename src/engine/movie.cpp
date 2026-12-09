@@ -376,27 +376,6 @@ void Movie::ForceSaveAs(void)
 
 /****************************************************
  *
- * Nuke unused sounds from the file
- * Msnd chunks exist as children of the movie chunk.
- * They are also children of any scene which uses
- * them.
- * Note: The ref count does not reflect how many
- * scene or actor events reference the sound.
- *
- * Parms:
- *    bool fPurgeAll -- if fFalse, only purge invalid sounds
- *
- ****************************************************/
-void Movie::_DoSndGarbageCollection(bool fPurgeAll)
-{
-    AssertThis(0);
-    SaveHost host(this);
-    auto services = _SaveServices(&host);
-    mm_movie_save_sounds(fPurgeAll, &services);
-}
-
-/****************************************************
- *
  * Destructor for movies.
  *
  ****************************************************/
@@ -938,49 +917,6 @@ MMMovieSoundServices Movie::SoundServices(const MMMovieSaveServices *save)
     s.mark_gc=[](void *p) { static_cast<PMovie>(p)->_fGCSndsOnClose=true; };
     s.diagnostic = MovieSoundIssue;
     return s;
-}
-
-/****************************************************
- *
- * Adopt the scene user sounds as children of the movie.
- * Msnds are children of the movie unless they are
- * unused and deleted when the movie closes.
- *
- * Parameters
- * pcfl
- * cnoScen
- *
- *	Returns:
- * success or failure
- *
- ****************************************************/
-bool Movie::_FAdoptMsndInMvie(MMResourceCache *resources, ChunkNumber cnoScen)
-{
-    AssertThis(0);
-    AssertVarMem(resources);
-    const auto services = SoundServices();
-    const auto edit = mm_resource_cache_writer(resources).edit;
-    return mm_movie_sound_adopt(&edit, cnoScen, &services) != 0;
-}
-
-/****************************************************
- *
- * Finds the chid (child of the current scene) for a
- * given sound tag.  Adopt it if not found.
- * Meaningful for user sounds only
- *
- * Parameters
- * cno
- *
- *	Returns:
- * Updated *pchid
- *
- ****************************************************/
-bool Movie::FChidFromUserSndCno(ChunkNumber cno, ChildChunkID *pchid)
-{
-    AssertThis(0); AssertVarMem(pchid); const auto services=SoundServices();
-    MMU32 child; std::memcpy(&child,pchid,sizeof(child)); bool ok=mm_movie_sound_child(cno,&child,&services)!=0;
-    std::memcpy(pchid,&child,sizeof(child)); return ok;
 }
 
 int Movie::WithSoundSave(MMMovieSoundOperation operation, void *context)
@@ -2825,22 +2761,6 @@ long Movie::LwSetMoviePos(long lwScene, long lwFrame)
 
 /***************************************************************************
  *
- * Unused user sounds in this movie?
- *
- * Parms:
- *     bool pfHaveValid -- bool to take whether any of the unused sounds were
- *                         actually usable
- **************************************************************************/
-
-bool Movie::FUnusedSndsUser(bool *pfHaveValid)
-{
-    AssertThis(0); AssertNilOrVarMem(pfHaveValid); const auto services=SoundServices(); int valid=0;
-    bool unused=mm_movie_sound_unused(pfHaveValid?&valid:nullptr,&services)!=0;
-    if (pfHaveValid) *pfHaveValid=valid!=0; return unused;
-}
-
-/***************************************************************************
- *
  * Used to set the title of the movie, based on a file name.
  *
  * Parameters:
@@ -4373,9 +4293,18 @@ struct MovieViewSaveHost : DocumentStorageHost
 {
     PMovie movie;
     PApplicationBase app;
-    const MMMovieViewSaveServices services{this, Call};
+    const MMMovieViewSaveServices services{this, Call, WithSound};
 
     explicit MovieViewSaveHost(PMovie movie) : DocumentStorageHost(nullptr), movie(movie), app(vpappb) {}
+
+    static int WithSound(void *context, MMMovieSoundOperation operation, void *request)
+    {
+        auto &host = *static_cast<MovieViewSaveHost *>(context);
+        return host.Guard([&] {
+            const auto sound = host.movie->SoundServices();
+            return operation(request, &sound);
+        });
+    }
 
     static int Call(void *context, MMMovieViewSaveOperation operation, MMI32 value)
     {
@@ -4392,8 +4321,6 @@ struct MovieViewSaveHost : DocumentStorageHost
                 return int(host.movie->FSave(value));
             case MM_MOVIE_VIEW_SAVE_DIRTY:
                 return int(host.movie->FDirty());
-            case MM_MOVIE_VIEW_SAVE_UNUSED_SOUNDS:
-                return int(host.movie->FUnusedSndsUser());
             case MM_MOVIE_VIEW_SAVE_QUERY_CLOSE:
                 return int(host.movie->FQueryClose(value));
             case MM_MOVIE_VIEW_SAVE_BEGIN_LONG_OP:

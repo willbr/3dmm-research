@@ -1829,17 +1829,18 @@ static int publishing(void)
 typedef struct ViewSaveTest
 {
     MMMovieSaveState state;
+    MMMovieSoundServices sound;
     char calls[9];
     size_t used;
     char fail;
-    int dirty, unused, accept, fail_end, busy;
+    int dirty, accept, fail_end, busy;
     MMI32 value;
 } ViewSaveTest;
 
 static int view_save_call(void *context, MMMovieViewSaveOperation operation, MMI32 value)
 {
     ViewSaveTest *test = (ViewSaveTest *)context;
-    const char code = "ESDUQBVF"[operation];
+    const char code = "ESDQBVF"[operation];
     const int closing = test->calls[0] == 'D' || code == 'D';
 
     assert(test->used + 1 < sizeof(test->calls));
@@ -1857,8 +1858,6 @@ static int view_save_call(void *context, MMMovieViewSaveOperation operation, MMI
         return -3;
     if (code == 'D')
         return test->dirty;
-    if (code == 'U')
-        return test->unused;
     if (code == 'S' || code == 'Q')
     {
         test->value = value;
@@ -1867,11 +1866,26 @@ static int view_save_call(void *context, MMMovieViewSaveOperation operation, MMI
     return 0;
 }
 
+static MMChunkEdit view_sound_edit(void *cache)
+{
+    return save_archive(cache).edit;
+}
+
+static int view_sound_scope(void *context, MMMovieSoundOperation operation, void *request)
+{
+    ViewSaveTest *test = context;
+    assert(test->state.closing && test->used + 1 < sizeof(test->calls));
+    test->calls[test->used++] = 'U';
+    if (test->fail == 'U')
+        return -2;
+    return operation(request, &test->sound);
+}
+
 static int view_saving(void)
 {
     MMMovieState movie = {0};
     ViewSaveTest test;
-    MMMovieViewSaveServices services = {NULL, view_save_call};
+    MMMovieViewSaveServices services = {NULL, view_save_call, view_sound_scope};
     MMI32 command;
 
     services.context = &test;
@@ -1904,6 +1918,7 @@ static int view_closing(void)
         {1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 103, "DUBSF"},
         {1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 103, "DUBSF"},
         {1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, "DUQBVF"},
+        {1, 0, -1, 0, 1, 0, 0, 1, 0, 0, 1, 0, "DUQBVF"},
         {1, 0, 1, 1, 1, 0, 0, 1, 0, 0, 1, 0, "DUQBVF"},
         {1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, MM_DOC_ASSUME_YES, "DUQBVF"},
         {1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, "DQBF"},
@@ -1919,7 +1934,8 @@ static int view_closing(void)
     };
     MMMovieState movie = {0};
     ViewSaveTest test;
-    MMMovieViewSaveServices services = {NULL, view_save_call};
+    Test archive;
+    MMMovieViewSaveServices services = {NULL, view_save_call, view_sound_scope};
     size_t i;
 
     services.context = &test;
@@ -1927,11 +1943,21 @@ static int view_closing(void)
     {
         const struct CloseCase *row = &cases[i];
         memset(&test, 0, sizeof(test));
+        memset(&archive, 0, sizeof(archive));
+        movie.resources = row->unused < 0 ? NULL : &archive;
+        if (movie.resources)
+        {
+            archive.rootNumber = 9;
+            add_sound(&archive, 0, 20, row->unused ? 1 : 2, 1, 0);
+        }
+        test.sound.context = &archive;
+        test.sound.data = &movie;
+        test.sound.scenes = &archive.scenes;
+        test.sound.edit = view_sound_edit;
         movie.sceneCount = row->scenes;
         test.state.readOnly = row->read_only;
         test.state.nameValid = row->named;
         test.dirty = row->dirty;
-        test.unused = row->unused;
         test.accept = row->accept;
         test.fail = row->fail;
         test.fail_end = row->fail_end;

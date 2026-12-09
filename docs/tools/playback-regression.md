@@ -44868,3 +44868,33 @@ The 12 runs in suite `20261209T172250Z-ddf36c29` reproduced the
 previous sound and caption fixtures. The full Studio authoring workflow
 saved identical movie bytes. Evidence is in
 `tmp/c89-studio-sound-placement`.
+
+## C89 unused-sound scan on movie close (9 December 2026)
+
+The close fixture runs the C89 sound scan against a chunk graph. It
+covers a clean named movie with an unused sound, a scene-linked sound,
+a missing cache, the read-only and unnamed paths, and cleanup after a
+fatal host error.
+The native sound and actor-copy fixtures call the shared C graph
+operations directly.
+
+All 130 focused x64 tests, 15 standalone x86 tests and four Classic x86
+tests passed, including the strict C89 checks. Classic `movie-save-load`
+passed on an isolated retry after the intermittent template construction
+failure. Studio and Marcus rebuilt, Marcus relaunched, and all ten
+compared native traces matched their previous bytes.
+
+Live Studio imported speech, removed its scene cue in the Listener,
+and saved. Closing the reopened clean movie prompted for unused sounds.
+Keeping the unused sound produced 16,157 bytes and purging it produced
+14,159 bytes. Both outcomes matched the saved reference from 6 December.
+The retained movie prompted again, and its second save repeated the
+reference build's 18 changed bytes. The purged movie reopened and
+closed without a second prompt or any further byte changes.
+
+Fresh captures of both outcomes in suite `20261209T173027Z-9c425217`
+completed all 12 runs. Each player reproduced the same nine seek images,
+frame order and audible playback in both movies. Retail and SDL observed
+the same three sound requests with or without the unused cue. Both files
+produced the same 18 retail comparison verdicts, including the existing
+image and audio differences. Evidence is in `tmp/c89-studio-sound-close`.

@@ -1918,6 +1918,11 @@ placement request. Each host lends the live movie edit services. C
 normalizes external tags, dispatches actor or scene placement and uses
 the existing undo transaction. Stage placements keep the tool's loop,
 queue and motion-match choices.
+The movie close transaction scans unused sounds using the live sound
+services. A clean named, writable movie can enter the save path to
+purge unused cues. The save transaction resolves the movie's current
+row after deletions shift the index and keeps sounds with multiple
+parents. Native code supplies the purge prompt and close effects.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

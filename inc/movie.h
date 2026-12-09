@@ -572,7 +572,6 @@ class Movie : public Movie_PAR
     static MMAlarmPlaybackServices _AlarmServices(AlarmHost *);
     bool _FCloseCurrentScene(void);               // Closes and releases current scene, if any
     bool _FRewind(void);
-    void _DoSndGarbageCollection(bool fPurgeAll); // Remove unused user sounds from movie
     MMMovieSceneServices _SceneServices(const MMMovieSaveServices *);
     MMMovieRollCallServices _RollCallServices();
     MMMovieUndoServices _UndoServices();
@@ -723,7 +722,6 @@ class Movie : public Movie_PAR
     bool FSetCmvi(PCompositeMovie pcmvi); // Re-build the movie from the CompositeMovie
     bool _FAddMvieToRollCall(ChunkNumber cno, long aridMin);
     // Updates roll call for an imported movie
-    bool _FAdoptMsndInMvie(MMResourceCache *, ChunkNumber cnoScen); // Adopt msnd chunks as children of the movie
 
     int WithEdit(MMMovieEditApply, const void *);
     bool FApplyListenerEdits(PScene scene, PActor actor, const MMSoundLevelEdit *changes, MMU32 count);
@@ -735,7 +733,6 @@ class Movie : public Movie_PAR
     MMMovieSoundServices SoundServices(const MMMovieSaveServices * = nullptr);
     int WithSoundSave(MMMovieSoundOperation, void *);
     bool FEnsureAutosave(MMResourceCache **pcrf = pvNil);
-    bool FChidFromUserSndCno(ChunkNumber cno, ChildChunkID *pchid);
     void SetDocClosing(bool fClose)
     {
         _save.closing = fClose;
@@ -748,7 +745,6 @@ class Movie : public Movie_PAR
     {
         return _fGCSndsOnClose;
     }
-    bool FUnusedSndsUser(bool *pfHaveValid = pvNil);
 
     //
     // Roll call
