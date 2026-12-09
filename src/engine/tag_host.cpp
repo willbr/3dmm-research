@@ -59,10 +59,7 @@ namespace
 struct NativeSourceHost
 {
     PTagManager manager;
-    PFilename output;
-    PString leaf;
     const TAG *asset;
-    FileType type = ftgNil;
 };
 struct NativeDiscoveryHost
 {
@@ -106,9 +103,15 @@ MMSourceServices TagManager::_SourceServices(void *context)
                   "source access encoding");
     MMSourceServices s = {};
     s.context = context;
-    s.access = [](void *c, MMI32 sid, int kind) -> int {
+    s.access = [](void *c, MMI32 sid, const MMFilenameValue *path) -> int {
         auto h = static_cast<NativeSourceHost *>(c);
-        return static_cast<int>(h->manager->SourceDirectory(sid, kind ? h->output : nullptr));
+        if (!path)
+            return static_cast<int>(h->manager->SourceDirectory(sid));
+        Filename directory;
+        CopyToFilename(directory, path);
+        const auto access = h->manager->SourceDirectory(sid, &directory);
+        CopyFromFilename(path, directory);
+        return static_cast<int>(access);
     };
     s.build_local = [](void *c, MMI32 sid, const MMFilenameValue *path, int *exists) -> int {
         auto manager = static_cast<NativeSourceHost *>(c)->manager;
@@ -134,22 +137,7 @@ MMSourceServices TagManager::_SourceServices(void *context)
         auto h = static_cast<NativeSourceHost *>(c);
         return h->manager->_FRetry(sid, h->asset);
     };
-    s.output = [](void *c, const MMFilenameValue *path) {
-        CopyToFilename(*static_cast<NativeSourceHost *>(c)->output, path);
-    };
     s.moved_open_source = [](void *) { Bug("fniCD can't change once pcrm is opened!"); };
-    s.prepare_file = [](void *c) -> int {
-        auto h = static_cast<NativeSourceHost *>(c);
-        if (!h->output->FBuildFromPath(h->leaf))
-            return 0;
-        h->type = h->output->Ftg();
-        return 1;
-    };
-    s.find_leaf = [](void *c) -> int {
-        auto h = static_cast<NativeSourceHost *>(c);
-        return h->output->FSetLeaf(h->leaf, h->type) && h->output->FResolveCase();
-    };
-    s.clear_output = [](void *c) { static_cast<NativeSourceHost *>(c)->output->SetNil(); };
     return s;
 }
 
@@ -407,7 +395,7 @@ MMResourceManager *TagManager::_GetSourceManager(LegacyLong sid, bool localOnly,
 {
     AssertThis(0);
     Assert(sid >= 0, "Invalid sid");
-    NativeSourceHost host = {this, nullptr, nullptr, asset};
+    NativeSourceHost host = {this, asset};
     const auto services = _SourceServices(&host);
     const auto files = KauaiFilenameEnumHost();
     const MMSourceBuildServices build = {
@@ -436,9 +424,12 @@ bool TagManager::FFindFile(LegacyLong sid, PString leaf, PFilename output, bool 
     Assert(sid >= 0, "Invalid sid");
     AssertPo(leaf, 0);
     AssertVarMem(output);
-    NativeSourceHost host = {this, output, leaf, nullptr};
+    NativeSourceHost host = {this, nullptr};
     const auto services = _SourceServices(&host);
-    return mm_source_find_file(&_sources, sid, ask, &services) != 0;
+    const auto files = KauaiFilenameCaseHost();
+    const auto path = output->CoreValue();
+    const MMStringValue name = {leaf->Pst(), sizeof(achar), nullptr, nullptr};
+    return mm_source_find_file(&_sources, sid, ask, &name, &path, &files, &services) != 0;
 }
 
 /***************************************************************************

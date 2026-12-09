@@ -5177,9 +5177,15 @@ in directory order or in the explicit provider's order. Native directory
 adapters are shared with the existing filename enumerator. The catalogue
 continues to pass the source cache budget and media flag for each open.
 
-Next, move source file leaf lookup onto the C89 filename build and case
-resolution services. Preserve the local and media fallback rules and
-the filename published on each failure path.
+Studio source file lookup now builds the requested filename and resolves its
+leaf and case through the C89 filename services. The lookup keeps the file
+type through local and media fallback. Both filename widths retain the
+prepared or attempted path when a directory lookup fails and clear it after
+two leaf misses.
+
+Next, pass counted source names and filename views through Studio's installed
+pack source and archive resolvers. Preserve provider override rules and the
+order of explicit archive sets.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

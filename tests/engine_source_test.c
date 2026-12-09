@@ -23,8 +23,8 @@ typedef struct Host
 {
     MMSourceCatalogue catalogue;
     int access, exists, content, archive, media, retry, install, fail_path, fail_alloc, fail_build, fail_probe;
-    int paths, managers, allocations, probes, builds, retries, outputs, output, leaf_calls, leaf_at, prepare,
-        cleared, issues;
+    int paths, managers, allocations, probes, builds, retries, leaf_calls, leaf_at, prepare, issues;
+    char leaf_drives[2];
     int create_fail, begin_fail, open_failure_at, add_fail, file_count, next_calls, begins, archive_count, expect_media;
     int iterators, closes, filtered;
     MMStorageAllocator manager_allocator;
@@ -128,16 +128,13 @@ static void free_manager(void *p, void *data, MMU32 bytes)
     event(h, 'm');
     release_memory(p, data, bytes);
 }
-static int access_source(void *p, MMI32 sid, int kind)
+static int access_source(void *p, MMI32 sid, const MMFilenameValue *output)
 {
     Host *h = (Host *)p;
     CHECK(sid >= 0);
     event(h, 'A');
-    if (kind && h->access == 1)
-    {
-        h->output = 77;
-        ++h->outputs;
-    }
+    if (output && h->access == MM_SOURCE_AVAILABLE)
+        set_directory(output, 0);
     return h->access;
 }
 static int build_local(void *p, MMI32 sid, const MMFilenameValue *path, int *exists)
@@ -206,35 +203,9 @@ static int retry(void *p, MMI32 sid)
     }
     return h->retry;
 }
-static void output(void *p, const MMFilenameValue *path)
-{
-    Host *h = (Host *)p;
-    h->output = directory_id(path);
-    ++h->outputs;
-    event(h, 'O');
-}
 static void moved(void *p)
 {
     ++((Host *)p)->issues;
-}
-static int prepare(void *p)
-{
-    Host *h = (Host *)p;
-    event(h, 'F');
-    return h->prepare;
-}
-static int leaf(void *p)
-{
-    Host *h = (Host *)p;
-    event(h, 'E');
-    return ++h->leaf_calls == h->leaf_at;
-}
-static void clear_output(void *p)
-{
-    Host *h = (Host *)p;
-    h->output = 0;
-    ++h->cleared;
-    event(h, 'Z');
 }
 static MMSourceServices init(Host *h)
 {
@@ -257,11 +228,7 @@ static MMSourceServices init(Host *h)
     s.content = content;
     s.find_media = find_media;
     s.retry = retry;
-    s.output = output;
     s.moved_open_source = moved;
-    s.prepare_file = prepare;
-    s.find_leaf = leaf;
-    s.clear_output = clear_output;
     return s;
 }
 static void finish(Host *h)
@@ -278,6 +245,8 @@ static void lookup_cases(void)
     MMSourceServices s;
     MMSourceRecord record;
     MMResourceManager *manager;
+    MMSourcePath storage;
+    MMFilenameValue directory = mm_source_path_view(&storage, path_unit);
     int exists;
     s = init(&h);
     h.access = MM_SOURCE_DISABLED;
@@ -313,7 +282,8 @@ static void lookup_cases(void)
     h.media = 2;
     reset(&h);
     CHECK(lookup(&h, 42, 0, &s) == manager && !strcmp(h.log, "AD") && h.issues == 1);
-    CHECK(mm_source_media_path(&h.catalogue, 42, 0, &s) && h.output == 21);
+    mm_filename_owned_init(&directory, NULL);
+    CHECK(mm_source_media_path(&h.catalogue, 42, 0, &directory, &s) && directory_id(&directory) == 21);
     h.media = 0;
     reset(&h);
     CHECK(!lookup(&h, 42, 0, &s) && !strcmp(h.log, "ADR") && h.managers == 1);
@@ -352,30 +322,16 @@ static void paths_cases(void)
 {
     Host h;
     MMSourceServices s;
+    MMSourcePath storage;
+    MMFilenameValue directory = mm_source_path_view(&storage, path_unit);
     int i;
     s = init(&h);
     h.access = MM_SOURCE_AVAILABLE;
-    h.output = 99;
-    CHECK(mm_source_media_path(&h.catalogue, 42, 1, &s) && h.output == 99 && !h.outputs &&
+    set_directory(&directory, 1);
+    CHECK(mm_source_media_path(&h.catalogue, 42, 1, &directory, &s) && directory_id(&directory) == 20 &&
           !h.catalogue.count);
-    CHECK(mm_source_local_path(&h.catalogue, 42, &s) && h.output == 77 && h.outputs == 1 &&
+    CHECK(mm_source_local_path(&h.catalogue, 42, &directory, &s) && directory_id(&directory) == 10 &&
           !h.catalogue.count);
-    finish(&h);
-    s = init(&h);
-    h.exists = 1;
-    h.media = 1;
-    h.leaf_at = 2;
-    CHECK(mm_source_find_file(&h.catalogue, 42, 0, &s) && h.output == 20 && h.leaf_calls == 2 &&
-          !h.cleared);
-    finish(&h);
-    s = init(&h);
-    h.media = 1;
-    CHECK(!mm_source_find_file(&h.catalogue, 42, 1, &s) && !h.leaf_calls && !h.retries);
-    finish(&h);
-    s = init(&h);
-    h.exists = h.media = 1;
-    CHECK(!mm_source_find_file(&h.catalogue, 42, 0, &s) && h.cleared == 1 && h.output == 0 &&
-          h.leaf_calls == 2);
     finish(&h);
     s = init(&h);
     h.exists = h.content = 1;
@@ -474,6 +430,117 @@ static int separator(void *context, unsigned ch)
 {
     (void)context;
     return ch == '\\';
+}
+
+static void check_leaf(const void *path, const char *leaf)
+{
+    size_t i;
+    for (i = 0; i <= strlen(leaf); ++i)
+        CHECK(character(path, i) == (unsigned char)leaf[i]);
+}
+
+static MMI32 full_path(void *context, const void *input, void *output, MMI32 capacity)
+{
+    Host *h = context;
+    check_leaf(input, "retry.3cn");
+    CHECK(capacity > 12);
+    event(h, 'F');
+    if (!h->prepare)
+        return 0;
+    raw_leaf(output, "P:\\retry.3cn");
+    return 12;
+}
+
+static int file_info(void *context, const void *name, MMFilenameInfo *info)
+{
+    Host *h = context;
+    unsigned drive = character(name, 0);
+    CHECK(drive == 'L' || drive == 'M');
+    CHECK(h->leaf_calls < 2);
+    h->leaf_drives[h->leaf_calls] = (char)drive;
+    check_leaf((const unsigned char *)name + 5 * path_unit, "retry.3cn");
+    event(h, 'E');
+    info->directory = info->hidden = info->system = 0;
+    return ++h->leaf_calls == h->leaf_at ? MM_FILENAME_FOUND : MM_FILENAME_MISSING;
+}
+
+static void check_file_path(const MMFilenameValue *path, int drive)
+{
+    const void *text = path->path.buffer;
+    size_t start = drive == 'P' ? 3 : 5;
+    CHECK(path->state->type == ARCHIVE_TYPE && character(text, 1) == (unsigned)drive);
+    CHECK(character(text, 2) == ':' && character(text, 3) == '\\');
+    if (start == 5)
+        CHECK(character(text, 4) == (path_unit == 1 ? 0xe9U : 0x03a9U) && character(text, 5) == '\\');
+    check_leaf((const unsigned char *)text + (start + 1) * path_unit, "retry.3cn");
+}
+
+static void file_search_cases(void)
+{
+    static const unsigned char narrow[] = "retry.3cn";
+    static const unsigned short wide[] = {'r','e','t','r','y','.','3','c','n'};
+    Host h;
+    MMSourceServices s;
+    MMSourcePath storage, leaf_storage;
+    MMFilenameValue output = mm_source_path_view(&storage, path_unit);
+    MMFilenameValue text = mm_source_path_view(&leaf_storage, path_unit);
+    MMFilenameCaseHost files = {0};
+    files.path.context = &h;
+    files.path.full_path = full_path;
+    files.path.value.upper = upper;
+    files.path.value.separator = separator;
+    files.path.info = file_info;
+    mm_filename_owned_init(&output, NULL);
+    mm_string_value_set(&text.path, path_unit == 1 ? (const void *)narrow : (const void *)wide, 9);
+
+    s = init(&h);
+    h.prepare = 0;
+    set_directory(&output, 0);
+    CHECK(!mm_source_find_file(&h.catalogue, 42, 1, &text.path, &output, &files, &s));
+    CHECK(!strcmp(h.log, "F") && output.state->type == MM_FILENAME_NIL);
+    finish(&h);
+
+    s = init(&h);
+    h.media = 1;
+    CHECK(!mm_source_find_file(&h.catalogue, 42, 1, &text.path, &output, &files, &s) && !h.leaf_calls && !h.retries);
+    check_file_path(&output, 'P');
+    finish(&h);
+
+    s = init(&h);
+    h.exists = 1;
+    h.leaf_at = 1;
+    CHECK(mm_source_find_file(&h.catalogue, 42, 0, &text.path, &output, &files, &s) && h.leaf_calls == 1);
+    check_file_path(&output, 'L');
+    finish(&h);
+
+    s = init(&h);
+    h.exists = 1;
+    CHECK(!mm_source_find_file(&h.catalogue, 42, 1, &text.path, &output, &files, &s));
+    CHECK(h.leaf_calls == 1 && h.retries == 1);
+    check_file_path(&output, 'L');
+    finish(&h);
+
+    s = init(&h);
+    h.exists = h.media = 1;
+    h.leaf_at = 2;
+    CHECK(mm_source_find_file(&h.catalogue, 42, 0, &text.path, &output, &files, &s));
+    CHECK(h.leaf_calls == 2 && h.leaf_drives[0] == 'L' && h.leaf_drives[1] == 'M');
+    check_file_path(&output, 'M');
+    finish(&h);
+
+    s = init(&h);
+    h.exists = h.media = 1;
+    CHECK(!mm_source_find_file(&h.catalogue, 42, 0, &text.path, &output, &files, &s));
+    CHECK(h.leaf_calls == 2 && output.state->type == MM_FILENAME_NIL && !mm_string_value_count(&output.path));
+    finish(&h);
+
+    s = init(&h);
+    h.access = MM_SOURCE_AVAILABLE;
+    h.leaf_at = 2;
+    CHECK(mm_source_find_file(&h.catalogue, 42, 0, &text.path, &output, &files, &s));
+    CHECK(h.leaf_calls == 2 && h.leaf_drives[0] == 'L' && h.leaf_drives[1] == 'L' && !h.catalogue.count);
+    check_file_path(&output, 'L');
+    finish(&h);
 }
 
 static MMFilenameEnumHost file_services(Host *h)
@@ -666,6 +733,7 @@ int main(void)
     {
         lookup_cases();
         paths_cases();
+        file_search_cases();
         probe_cases();
         build_cases();
     }

@@ -53,18 +53,14 @@ extern "C"
     typedef struct MMSourceServices
     {
         void *context;
-        /* kind 0=query without output, 1=query local-path output. */
-        int (*access)(void *, MMI32 sid, int kind);
+        /* A null output queries availability only. */
+        int (*access)(void *, MMI32 sid, const MMFilenameValue *output);
         int (*build_local)(void *, MMI32 sid, const MMFilenameValue *local, int *exists);
         int (*archive_source)(void *, MMI32 sid);
         int (*content)(void *, const MMFilenameValue *local, int *exists);
         int (*find_media)(void *, MMI32 sid, const MMFilenameValue *media, int *changed);
         int (*retry)(void *, MMI32 sid);
-        void (*output)(void *, const MMFilenameValue *path);
         void (*moved_open_source)(void *); /* Optional legacy diagnostic, not a failure. */
-        int (*prepare_file)(void *);
-        int (*find_leaf)(void *);
-        void (*clear_output)(void *);
     } MMSourceServices;
     /* Catalogue uniquely owns paths and managers. Path units 1 and 2 select the
      * filename profile. Zero selects explicitly mounted archives. Initialized
@@ -90,9 +86,15 @@ extern "C"
                                          const MMSourceServices *, const MMSourceBuildServices *);
     int mm_source_local_content(MMSourceCatalogue *, MMI32 sid, int *exists,
                                       const MMSourceServices *);
-    int mm_source_local_path(MMSourceCatalogue *, MMI32 sid, const MMSourceServices *);
-    int mm_source_media_path(MMSourceCatalogue *, MMI32 sid, int ask, const MMSourceServices *);
-    int mm_source_find_file(MMSourceCatalogue *, MMI32 sid, int ask, const MMSourceServices *);
+    int mm_source_local_path(MMSourceCatalogue *, MMI32 sid, const MMFilenameValue *output,
+                             const MMSourceServices *);
+    int mm_source_media_path(MMSourceCatalogue *, MMI32 sid, int ask, const MMFilenameValue *output,
+                             const MMSourceServices *);
+    /* Build the requested filename to determine its type before looking up the
+     * source. Both leaf attempts use that type. A failed directory lookup leaves
+     * the most recent filename in output. Two failed leaf attempts clear it. */
+    int mm_source_find_file(MMSourceCatalogue *, MMI32 sid, int ask, const MMStringValue *leaf,
+                            const MMFilenameValue *output, const MMFilenameCaseHost *, const MMSourceServices *);
 #ifdef __cplusplus
 }
 #endif

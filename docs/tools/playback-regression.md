@@ -44389,3 +44389,28 @@ playback image sequences from `20261209T140740Z-ef8bacf4` after collapsing
 duplicate image samples. SDL reproduced both sound requests. All 36 retail
 verdicts reproduced the prior suite, including seven existing differences
 and nine inconclusive results. Evidence is in `tmp/c89-source-archive-enum`.
+
+## C89 source file leaf lookup (9 December 2026)
+
+Studio now prepares the requested filename, applies its file type through
+local and removable-media lookup, and resolves case through the C89 filename
+services. The source fixture checks both filename widths, the prepared path
+after a failed local directory lookup, the attempted local path after a media
+miss, and output clearing after two leaf misses. The native core fixture
+also checks filenames published by disabled and available source providers.
+
+All 109 focused x64 checks and 29 standalone x86 checks passed. Studio and
+Marcus rebuilt, and Marcus relaunched. The live Building workflow verified
+the ticket-booth AVI during playback and checked the ticket booth, lobby,
+and Studio palettes. The movie-content, scene, and composition traces, nine
+Marcus movies, and two ordinary VMMs reproduced the previous bytes. Three
+storyboard VMMs reproduced four scene ranges and seven sampled images and
+camera slots. Studio's V3dmm workflow passed all nine checks and reproduced
+six VMMs byte for byte. The live Studio authoring save also matched.
+
+The costume suite `20261209T142329Z-dce084df` completed 12 runs. Both ports
+matched retail on all 15 seek images and reproduced the authored frame and
+playback image sequences from `20261209T141627Z-69abbfc8` after collapsing
+duplicate image samples. SDL reproduced both sound requests. The 36 retail
+verdicts matched the previous suite, including seven existing differences
+and nine inconclusive results. Evidence is in `tmp/c89-source-leaf-lookup`.

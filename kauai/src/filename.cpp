@@ -152,6 +152,13 @@ MMFilenamePathHost KauaiFilenamePathHost()
     return host;
 }
 
+MMFilenameCaseHost KauaiFilenameCaseHost()
+{
+    auto host = mm_native_filename_case_host();
+    host.path = KauaiFilenamePathHost();
+    return host;
+}
+
 MMFilenameEnumHost KauaiFilenameEnumHost()
 {
     auto host = mm_native_filename_enum_host();
@@ -195,8 +202,7 @@ FileType vftgTemp = kftgTemp;
 bool Filename::FResolveCase(void)
 {
     const auto value = _ValueView();
-    auto host = mm_native_filename_case_host();
-    host.path = FilenamePathHost();
+    const auto host = KauaiFilenameCaseHost();
     return mm_filename_resolve_case(&value, &host) != 0;
 }
 

@@ -5,12 +5,14 @@
 class FileObject;
 class Filename;
 struct MMFilenamePathHost;
+struct MMFilenameCaseHost;
 struct MMFilenameEnumHost;
 const MMHandleServices *KauaiHandleServices();
 const MMBlockFileServices *KauaiBlockFileServices();
 // Working-file name arguments are MMFilenameValue views.
 const MMBlockFileServices *KauaiWorkingFileServices();
 MMFilenamePathHost KauaiFilenamePathHost();
+MMFilenameCaseHost KauaiFilenameCaseHost();
 MMFilenameEnumHost KauaiFilenameEnumHost();
 void KauaiCopyBlockFilename(const MMBlockFileServices *, void *file, Filename &);
 bool KauaiSetBlockFilename(const MMBlockFileServices *, void *file, Filename &);

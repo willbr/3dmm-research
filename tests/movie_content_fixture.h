@@ -10,7 +10,7 @@ class MovieContentTagAccess : public TagManager
         auto &sources = vptagm->*member;
         MMSourceServices services = {};
         services.context = resources;
-        services.access = [](void *, MMI32, int) -> int { return MM_SOURCE_AVAILABLE; };
+        services.access = [](void *, MMI32, const MMFilenameValue *) -> int { return MM_SOURCE_AVAILABLE; };
         services.build_local = [](void *, MMI32, const MMFilenameValue *, int *exists) -> int {
             *exists = 1;
             return 1;

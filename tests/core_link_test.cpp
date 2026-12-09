@@ -5108,14 +5108,15 @@ static void TestEngineServices()
     Check(manager->FetchResource(&missingTag, mm_brender_template_read, mm_template_owner_services()) == pvNil && missingSourcePrompts == 0);
     Check(manager->FetchResource(&missingTag, mm_brender_template_read, mm_template_owner_services(), fTrue) == pvNil && missingSourcePrompts == 1);
     String leaf(PszLit("retry.3cn"));
-    Filename denied;
-    Check(!manager->FFindFile(42, &leaf, &denied, false));
+    Filename denied, request;
+    Check(request.FBuildFromPath(&leaf));
+    Check(!manager->FFindFile(42, &leaf, &denied, false) && denied.FEqual(&request));
     disabledSourcePrompt = false;
     manager->SetSourceResolver([](PString, PString, PFilename path) {
         *path = *retrySourceDirectory;
         return TagSourceAccess::Available;
     });
-    Check(manager->FFindFile(42, &leaf, &denied, false));
+    Check(manager->FFindFile(42, &leaf, &denied, false) && denied.FEqual(&retryFile));
     ReleasePpo(&manager);
 
     for (const bool writable : {true, false})

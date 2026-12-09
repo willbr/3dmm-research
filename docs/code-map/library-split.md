@@ -1544,10 +1544,11 @@ The content probe uses the same extension filter. Each cache opens in provider
 order with the configured budget and media flag. Setup and cache failures
 close the iterator and release any partially constructed manager.
 
-C also owns local/media path retrieval and file-search sequencing, preserving
-legacy output quirks: an AVAILABLE media-provider shortcut leaves the existing
-output unchanged; failure obtaining a local directory ends file search without
-trying media. Final output is cleared only after both leaf searches fail.
+C owns local and media path retrieval, filename preparation, file type
+selection, leaf construction, and case resolution. An available-media provider
+shortcut leaves the current filename available for the second leaf attempt.
+An unavailable local directory preserves the prepared filename. An unavailable
+media directory preserves the local attempt. Two leaf misses clear the output.
 Native callbacks provide source availability, physical directory and drive
 operations, file I/O, and UI prompts. Preview's explicitly mounted archives
 use the same catalogue with no discovered path records. Callbacks may append

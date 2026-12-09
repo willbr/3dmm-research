@@ -313,7 +313,7 @@ MMResourceManager *mm_source_manager(MMSourceCatalogue *c, MMI32 sid, int local_
     MMSourceRecord r;
     MMFilenameValue directory;
     MMU32 i;
-    int changed, access = s->access(s->context, sid, 0);
+    int changed, access = s->access(s->context, sid, NULL);
     if (access == MM_SOURCE_DISABLED || access == MM_SOURCE_MISSING)
     {
         if (!local_only)
@@ -380,13 +380,14 @@ int mm_source_local_content(MMSourceCatalogue *c, MMI32 sid, int *exists,
     *exists = r.local_content == 1;
     return 1;
 }
-int mm_source_local_path(MMSourceCatalogue *c, MMI32 sid, const MMSourceServices *s)
+int mm_source_local_path(MMSourceCatalogue *c, MMI32 sid, const MMFilenameValue *output,
+                         const MMSourceServices *s)
 {
     MMSourcePaths paths;
     MMSourceRecord r;
     MMFilenameValue directory;
     MMU32 i;
-    int exists, access = s->access(s->context, sid, 1);
+    int exists, access = s->access(s->context, sid, output);
     if (access != MM_SOURCE_LEGACY)
         return access == MM_SOURCE_AVAILABLE;
     if (!acquire(c, sid, &paths, &r, &i))
@@ -395,17 +396,17 @@ int mm_source_local_path(MMSourceCatalogue *c, MMI32 sid, const MMSourceServices
     if (directory.state->type == MM_FILENAME_NIL && (!s->build_local(s->context, sid, &directory, &exists) || !exists))
         return 0;
     publish(c, i, &r);
-    s->output(s->context, &directory);
+    mm_filename_owned_copy(output, &directory, 1, NULL);
     return 1;
 }
-int mm_source_media_path(MMSourceCatalogue *c, MMI32 sid, int ask,
-                               const MMSourceServices *s)
+int mm_source_media_path(MMSourceCatalogue *c, MMI32 sid, int ask, const MMFilenameValue *output,
+                         const MMSourceServices *s)
 {
     MMSourcePaths paths;
     MMSourceRecord r;
     MMFilenameValue directory;
     MMU32 i;
-    int changed, access = s->access(s->context, sid, 0);
+    int changed, access = s->access(s->context, sid, NULL);
     if (access != MM_SOURCE_LEGACY)
     {
         if (access != MM_SOURCE_AVAILABLE && ask)
@@ -422,20 +423,33 @@ int mm_source_media_path(MMSourceCatalogue *c, MMI32 sid, int ask,
     }
     if (changed)
         publish(c, i, &r);
-    s->output(s->context, &directory);
+    mm_filename_owned_copy(output, &directory, 1, NULL);
     return 1;
 }
-int mm_source_find_file(MMSourceCatalogue *c, MMI32 sid, int ask,
-                              const MMSourceServices *s)
+static int find_leaf(const MMFilenameValue *path, const MMStringValue *leaf, MMI32 type,
+                     const MMFilenameCaseHost *files)
 {
-    if (!s->prepare_file(s->context) || !mm_source_local_path(c, sid, s))
+    const void *text = (const unsigned char *)leaf->buffer + leaf->unit;
+    return mm_filename_set_leaf(path, &files->path.value, text, mm_string_value_count(leaf), type) &&
+           mm_filename_resolve_case(path, files);
+}
+
+int mm_source_find_file(MMSourceCatalogue *c, MMI32 sid, int ask, const MMStringValue *leaf,
+                        const MMFilenameValue *output, const MMFilenameCaseHost *files,
+                        const MMSourceServices *s)
+{
+    MMI32 type;
+    if (!mm_filename_build(output, &files->path, leaf, MM_FILENAME_NIL))
         return 0;
-    if (s->find_leaf(s->context))
-        return 1;
-    if (!mm_source_media_path(c, sid, ask, s))
+    type = output->state->type;
+    if (!mm_source_local_path(c, sid, output, s))
         return 0;
-    if (s->find_leaf(s->context))
+    if (find_leaf(output, leaf, type, files))
         return 1;
-    s->clear_output(s->context);
+    if (!mm_source_media_path(c, sid, ask, output, s))
+        return 0;
+    if (find_leaf(output, leaf, type, files))
+        return 1;
+    mm_filename_value_clear(output, &files->path.value);
     return 0;
 }
