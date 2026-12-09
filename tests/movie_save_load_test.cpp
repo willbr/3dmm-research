@@ -1616,8 +1616,8 @@ class TrackTestActor : public Actor
         bool saved=record(values,sizeof(values));
         for (long i=0; tags && i<tags->IvMac(); ++i)
         {
-            TAG tag; tags->Get(i,&tag);
-            LegacyUlong v[] = {static_cast<LegacyUlong>(tag.sid),tag.ctg,tag.cno};
+            MMTag tag; tags->Get(i,&tag);
+            LegacyUlong v[] = {static_cast<LegacyUlong>(tag.sid),tag.type,tag.number};
             saved=saved && record(v,sizeof(v));
         }
         ReleasePpo(&tags);

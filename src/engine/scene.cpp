@@ -99,11 +99,7 @@ MMSceneSoundPacketServices ScenePacketServices(PMovie movie)
     s.resolve = [](void *p, MMSceneSoundTag *record) -> int {
         return static_cast<PMovie>(p)->FResolveSndTag(record->tag, record->child);
     };
-    s.fetch = [](void *, const MMSceneSoundTag *record) -> void * {
-        TAG tag;
-        TagFromCore(&tag, record->tag);
-        return EngineSound::Fetch(&tag);
-    };
+    s.fetch = [](void *, const MMSceneSoundTag *record) -> void * { return EngineSound::Fetch(record->tag); };
     s.priority = [](void *, void *sound, int loopTool) -> MMI32 {
         return EngineSound::Priority(static_cast<PMovieSoundMSND>(sound), loopTool ? toolLooper : toolSounder);
     };
@@ -759,18 +755,13 @@ MMSceneSoundEditServices Scene::_SoundEditServices()
         TrashVar(&value);
         return value;
     };
-    s.fetch_input = [](void *, const MMTag *value) -> void * {
-        TAG tag;
-        TagFromCore(&tag, *value);
-        return EngineSound::Fetch(&tag);
-    };
-    s.create_tag_list = [](void *, MMI32 count) -> void * { return DynamicArray::PglNew(size(TAG), count); };
+    s.fetch_input = [](void *, const MMTag *value) -> void * { return EngineSound::Fetch(*value); };
+    s.create_tag_list = [](void *, MMI32 count) -> void * { return DynamicArray::PglNew(sizeof(MMTag), count); };
     s.resize_tag_list = [](void *, void *list, MMI32 count) -> int {
         return static_cast<PDynamicArray>(list)->FSetIvMac(count);
     };
     s.put_list_tag = [](void *, void *list, MMI32 index, const MMTag *value) {
-        TAG tag;
-        TagFromCore(&tag, *value);
+        auto tag = *value;
         static_cast<PDynamicArray>(list)->Put(index, &tag);
     };
     s.release_list = [](void *, void *list) {

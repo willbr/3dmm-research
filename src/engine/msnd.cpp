@@ -49,7 +49,7 @@ static_assert(kctgMsnd == MM_SOUND_TYPE && kctgMidi == MM_SOUND_MIDI &&
                   kctgWave == MM_SOUND_WAVE && kchidSnd == 0 && tNo == 0 && tYes == 1,
               "sound wire enums");
 
-PMovieSoundMSND EngineSound::Fetch(PTAG tag)
+PMovieSoundMSND EngineSound::Fetch(const MMTag &tag)
 {
     return static_cast<PMovieSoundMSND>(vptagm->FetchResource(tag, Read, mm_sound_owner_services()));
 }

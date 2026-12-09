@@ -1530,20 +1530,13 @@ struct BrowserMusic::SoundBrowserHost : DocumentStorageHost
                 vpcex->EnqueueCid(cidClicked, static_cast<PKidspaceGraphicObject>(request->button), pvNil, pvNil);
                 break;
             case MM_STUDIO_SOUND_BROWSER_SET_TOOL_TAG:
-            {
-                TAG tag;
-                TagFromCore(&tag, request->tag);
-                host.view->SetTagTool(&tag);
+                host.view->SetTagTool(&request->tag);
                 break;
-            }
             case MM_STUDIO_SOUND_BROWSER_FETCH:
-            {
-                TAG tag;
-                TagFromCore(&tag, request->tag);
-                request->preview.sound = request->resources ? EngineSound::Fetch(request->resources, tag.ctg, tag.cno)
-                                                            : EngineSound::Fetch(&tag);
+                request->preview.sound = request->resources
+                    ? EngineSound::Fetch(request->resources, request->tag.type, request->tag.number)
+                    : EngineSound::Fetch(request->tag);
                 return request->preview.sound != nullptr;
-            }
             case MM_STUDIO_SOUND_BROWSER_PLAY_PREVIEW: mm_kauai_movie_sound_play(vpsndm, &request->preview); break;
             case MM_STUDIO_SOUND_BROWSER_BUSY: vpappb->BeginLongOp(); break;
             case MM_STUDIO_SOUND_BROWSER_COPY:

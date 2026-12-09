@@ -17,10 +17,10 @@ ASSERTNAME
 /***************************************************************************
 
     Add a sound event to the actor event list
-    For user sounds, the chid must also be fetched for the argument *ptag
+    For user sounds, the chid must also be fetched for the sound tag
     and stored with the event, since for user sounds, the cno can change
     (eg on scene import)
-    Note: ptag is current because the sound browser has just completed building
+    Note: the tag is current because the sound browser has just completed building
     a current tag.
 
 ***************************************************************************/
@@ -34,13 +34,12 @@ MMActorSoundEditServices Actor::_SoundEditServices()
         s.frame_queue = _Scene()->Pmvie()->SoundQueue();
     s.dirty = [](void *p) { static_cast<Actor *>(p)->_Scene()->MarkDirty(); };
     s.query_new = [](void *) -> void * {
-        auto tags = DynamicArray::PglNew(sizeof(TAG), kctagSndGrow);
+        auto tags = DynamicArray::PglNew(sizeof(MMTag), kctagSndGrow);
         if (tags) tags->SetMinGrow(kctagSndGrow);
         return tags;
     };
     s.query_add = [](void *, void *query, const MMTag *value) {
-        TAG tag;
-        TagFromCore(&tag, *value);
+        auto tag = *value;
         return int(static_cast<PDynamicArray>(query)->FAdd(&tag));
     };
     s.query_release = [](void *, void *query) { auto tags = static_cast<PDynamicArray>(query); ReleasePpo(&tags); };
@@ -63,13 +62,11 @@ MMActorSoundEditServices Actor::_SoundEditServices()
     };
     return s;
 }
-bool Actor::FSetSnd(PTAG ptag, tribool fLoop, tribool fQueue, tribool fMotionMatch, long vlm, long sty)
+bool Actor::FSetSnd(MMTag tag, tribool fLoop, tribool fQueue, tribool fMotionMatch, long vlm, long sty)
 {
     AssertThis(0);
-    AssertVarMem(ptag);
     AssertIn(sty, 0, styLim);
     static_assert(styMidi == 4 && styNil == 0 && vlmNil == -1, "sound style ABI");
-    const MMTag tag = {ptag->sid, ptag->cache, ptag->ctg, ptag->cno};
     const auto transaction = _TransactionServices();
     const auto edit = _SoundEditServices();
     ChildChunkID external = 0;
@@ -96,11 +93,7 @@ MMActorSoundServices Actor::_SoundServices()
         return int(static_cast<Actor *>(context)->_Scene()->Pmvie()->FResolveSndTag(*value, child));
     };
     services.resolution_failed = [](void *) { Bug("Actrsnd: Expected to resolve snd tag"); };
-    services.fetch = [](void *, const MMTag *value) -> void * {
-        TAG tag;
-        TagFromCore(&tag, *value);
-        return EngineSound::Fetch(&tag);
-    };
+    services.fetch = [](void *, const MMTag *value) -> void * { return EngineSound::Fetch(*value); };
     services.priority = [](void *, void *resource, int kind) -> MMI32 {
         const long tools[] = {toolSounder, toolLooper, toolMatcher};
         return EngineSound::Priority(static_cast<PMovieSoundMSND>(resource), tools[kind]);

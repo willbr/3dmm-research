@@ -1111,9 +1111,9 @@ struct EaselListen::ListenerHost : DocumentStorageHost
     static int Fetch(void *context, void *tags, MMU32 index, MMSoundOwner **sound)
     {
         return static_cast<ListenerHost *>(context)->Guard([&] {
-            TAG tag;
+            MMTag tag;
             static_cast<PDynamicArray>(tags)->Get(index, &tag);
-            *sound = EngineSound::Fetch(&tag);
+            *sound = EngineSound::Fetch(tag);
             return int(*sound != nullptr);
         });
     }

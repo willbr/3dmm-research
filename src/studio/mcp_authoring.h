@@ -712,7 +712,7 @@ static JVal Tool_ImportSound(const JVal &args)
     ReleasePpo(&file);
     if (!copied)
         return ContentError("Cannot import the sound file");
-    TAG tag{0, resources, kctgMsnd, number};
+    const MMTag tag{ksidUseCrf, resources, kctgMsnd, number};
     if (!movie->FAddBkgdSnd(&tag, tNo, tNo, vlmNil, stySpeech))
         return ContentError("Cannot place the sound cue");
     AuthorRefresh(movie);

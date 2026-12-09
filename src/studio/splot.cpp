@@ -192,11 +192,7 @@ struct SplotMachine::SplotHost : DocumentStorageHost
                 machine._pmvie->PmvuCur()->SetTool(toolDefault);
                 break;
             case MM_STUDIO_SPLOT_ADD_MUSIC:
-            {
-                TAG tag;
-                TagFromCore(&tag, request->tag);
-                return machine._pmvie->FAddBkgdSnd(&tag, tribool::tYes, tribool::tNo);
-            }
+                return machine._pmvie->FAddBkgdSnd(&request->tag, tribool::tYes, tribool::tNo);
             case MM_STUDIO_SPLOT_PLAY_SOUND: mm_frame_sound_queue_play(machine._pmvie->SoundQueue()); break;
             case MM_STUDIO_SPLOT_CLOSE_SCENE: machine._pmvie->FSwitchScen(ivNil); break;
             case MM_STUDIO_SPLOT_CLEAR_UNDO: machine._pmvie->ClearUndo(); break;

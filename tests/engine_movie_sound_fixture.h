@@ -59,16 +59,18 @@ static bool TestPrivateSoundRoundTrip(PMovie parent, PFileObject input, long sty
              movie->FCopyMsndFromCrf(resources, imported, &copied);
         if (ok)
         {
-            TAG tag{ksidUseCrf, resources, kctgMsnd, imported};
-            TagManager::DupTag(&tag);
-            ok = movie->FSaveTagSnd(&tag) && tag.cno == copied && movie->FChidFromUserSndCno(copied, &child);
+            MMTag tag{ksidUseCrf, resources, kctgMsnd, imported};
+            const auto services = movie->SoundServices();
+            mm_tag_dup(&tag, services.tags);
+            ok = mm_movie_sound_save(&tag, &services) && tag.number == copied &&
+                 movie->FChidFromUserSndCno(copied, &child);
             if (ok)
             {
-                const MMSceneSoundTag cue{child, {tag.sid, tag.cache, tag.ctg, tag.cno}};
+                const MMSceneSoundTag cue{child, tag};
                 ok = movie->Pscen()->FAddSndCoreTagc(false, false, kvlmFull, style, 1, &cue) &&
                      movie->FSaveToFni(&path, true);
             }
-            TagManager::CloseTag(&tag);
+            mm_tag_close(&tag, services.tags);
         }
     }
     ReleasePpo(&movie);
@@ -88,9 +90,12 @@ static bool TestPrivateSoundRoundTrip(PMovie parent, PFileObject input, long sty
             if (ok)
             {
                 auto sound = EngineSound::Fetch(resources, kctgMsnd, number);
+                const MMTag tag{ksidUseCrf, resources, kctgMsnd, number};
+                auto localSound = EngineSound::Fetch(tag);
                 String title;
-                ok = sound && EngineSound::Valid(sound) && EngineSound::Style(sound) == style &&
+                ok = sound && localSound == sound && EngineSound::Valid(sound) && EngineSound::Style(sound) == style &&
                      ReadResourceName(resources, kctgMsnd, number, &title) && title.FEqual(name);
+                mm_sound_owner_release(localSound);
                 mm_sound_owner_release(sound);
             }
         }
@@ -143,23 +148,26 @@ static bool TestMovieSoundIntegration(PMovie parent)
             unused=movie->FUnusedSndsUser(&haveValid); unusedFast=movie->FUnusedSndsUser();
             ok=unused && unusedFast && haveValid==((mode&16)!=0) && movie->FChidFromUserSndCno(sounds[2],&child) && movie->FChidFromUserSndCno(sounds[2],&repeat) && child==repeat;
         }
-        TAG tag={((mode&32)?1:ksidUseCrf),(mode&4)?external->CoreCache():resource,kctgMsnd,(mode&8)?sounds[2]:999999};
+        MMTag tag={((mode&32)?1:ksidUseCrf),(mode&4)?external->CoreCache():resource,kctgMsnd,(mode&8)?sounds[2]:999999};
         bool resolved=false,missing=false,adopted=false,saved=false,copied=false; ChunkNumber copyNumber=999999;
         if (ok)
         {
-            TagManager::DupTag(&tag);
-            resolved=movie->FResolveSndTag(&tag,child,(mode&2)?scene:cnoNil,(mode&1)?resource:nullptr);
-            missing=movie->FResolveSndTag(&tag,999999,scene,resource);
+            const auto services = movie->SoundServices();
+            mm_tag_dup(&tag, services.tags);
+            resolved=movie->FResolveSndTag(tag,child,(mode&2)?scene:cnoNil,(mode&1)?resource:nullptr);
+            missing=movie->FResolveSndTag(tag,999999,scene,resource);
             ok=resolved && missing==((mode&32)!=0);
             adopted=movie->_FAdoptMsndInMvie(resource,scene); ok=ok && adopted;
-            TAG transfer={ksidUseCrf,external->CoreCache(),kctgMsnd,foreign[0]}; TagManager::DupTag(&transfer);
-            saved=movie->FSaveTagSnd(&transfer); ok=ok && saved;
+            MMTag transfer={ksidUseCrf,external->CoreCache(),kctgMsnd,foreign[0]};
+            mm_tag_dup(&transfer, services.tags);
+            saved=mm_movie_sound_save(&transfer, &services); ok=ok && saved;
             copied=movie->FCopyMsndFromCrf(external->CoreCache(),foreign[1],&copyNumber); ok=ok && copied;
             LegacyLong row[]={mode,unused,haveValid,unusedFast,static_cast<LegacyLong>(child),static_cast<LegacyLong>(repeat),resolved,missing,adopted,saved,copied,
-                static_cast<LegacyLong>(copyNumber),tag.sid,static_cast<LegacyLong>(tag.cno),tag.cache==resource,tag.cache==external->CoreCache(),
-                static_cast<LegacyLong>(transfer.cno),transfer.cache==resource,resource->references->count,external->CactRef(),movie->FQueryGCSndsOnClose()};
+                static_cast<LegacyLong>(copyNumber),tag.sid,static_cast<LegacyLong>(tag.number),tag.cache==resource,tag.cache==external->CoreCache(),
+                static_cast<LegacyLong>(transfer.number),transfer.cache==resource,resource->references->count,external->CactRef(),movie->FQueryGCSndsOnClose()};
             ok=record(row,sizeof(row)) && graph(resource,kctgMvie,data->movieNumber) && graph(resource,kctgScen,scene) && ok;
-            TagManager::CloseTag(&transfer); TagManager::CloseTag(&tag);
+            mm_tag_close(&transfer, services.tags);
+            mm_tag_close(&tag, services.tags);
         }
         ReleasePpo(&movie); ReleasePpo(&external); ReleasePpo(&source); vpers->Clear();
         if (!ok) std::fprintf(stderr,"Movie sound fixture failed at mode %d\n",mode);

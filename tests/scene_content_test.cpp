@@ -1270,7 +1270,7 @@ int main()
         Value(scene->GrfScen());
         CaptionHistory(scene);
         const auto references = observed->references->count;
-        TAG localSound = {ksidUseCrf, observed, kctgMsnd, 17};
+        const MMTag localSound = {ksidUseCrf, observed, kctgMsnd, 17};
         view->SetTagTool(&localSound);
         CHECK(view->ToolTag().cache == observed && observed->references->count == references + 1);
         view->SetTagTool(nullptr);

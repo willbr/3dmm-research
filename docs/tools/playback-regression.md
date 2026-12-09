@@ -44527,3 +44527,25 @@ samples, and SDL's two sound requests matched
 `20261209T143557Z-cd630dae`. The 36 comparison verdicts reproduced
 seven existing differences and nine inconclusive results. Evidence is
 in `tmp/c89-typed-tag-traversal`.
+
+## C89 typed sound tags (9 December 2026)
+
+The WAVE import fixture loads the same authored sound through its embedded
+cache and a mounted archive. It also checks that an unavailable mounted
+source fails even when the tag carries an embedded cache address. The movie,
+scene and actor sound traces match their pre-change bytes. All 124 x64 and
+eight standalone x86 checks passed, including strict C89 syntax. Studio and
+Marcus rebuilt and Marcus relaunched.
+
+Studio's live authoring workflow reproduced the previous movie bytes. The
+Listener audition started each of the two imported cues once, and scene
+audition still played on Listener entry, on crossing a silent actor, and
+after roll-off.
+
+Sound and caption regression suite `20261209T153035Z-e09f80df` completed 12
+runs, including fresh Studio captures and cached Marcus and retail runs.
+It reproduced `20261209T132624Z-3a297339` for each player's six seek images,
+authored playback frames and ordered images. Studio's sound requests and
+both audible Marcus PCM captures also matched after trimming silence from
+the PCM. The retail comparisons repeated 11 matches, 17 differences and
+eight inconclusive results. Evidence is in `tmp/c89-typed-sound-tags`.

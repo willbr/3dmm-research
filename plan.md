@@ -5212,9 +5212,13 @@ children, and font lookups. Failed child lookups leave the result alone.
 Embedded children retain their cache, and the native fetch callback keeps
 the asset identity supplied by the requester.
 
-Next, pass typed sound tags directly through Studio's movie and scene
-services into the sound resource loader. Preserve the distinction between
-embedded and mounted sounds and keep the authored sound sequence.
+Studio's movie, scene, actor, browser, and Listener services now pass typed
+sound tags to the shared resource loader. Embedded sounds keep their owning
+cache, mounted sounds resolve by source ID, and the authored sound edit
+traces match their previous bytes.
+
+Next, pass C89 paths and counted names into Studio's sound import service.
+Keep the WAVE import target, archive name, and rollback behavior.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

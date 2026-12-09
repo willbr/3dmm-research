@@ -3,6 +3,7 @@
 #include "sdl_sound.h"
 #include "wave_codec.h"
 #include "wave_fixture.h"
+#include "platform_files.h"
 #include <cstdio>
 #include <cstdlib>
 #include <chrono>
@@ -33,6 +34,12 @@ class ImportApp : public ApplicationBase
             return 1;                                                                                                  \
         }                                                                                                              \
     } while (0)
+
+static bool MissingSource(const MissingSourceRequest &)
+{
+    return false;
+}
+
 int main()
 {
     auto app = NewObj ImportApp;
@@ -73,20 +80,37 @@ int main()
     ReleasePpo(&bad);
     Filename persisted;
     CHECK(persisted.FGetTemp());
+    Filename root(persisted);
+    String sourceName;
+    persisted.GetLeaf(&sourceName);
+    CHECK(root.FSetLeaf(nullptr, kftgDir));
+    Filename sourceDirectory(root);
+    CHECK(sourceDirectory.FDownDir(&sourceName, ffniCreateDir | ffniMoveToDir));
+    persisted = sourceDirectory;
+    String archiveName(PszLit("Imported sounds"));
+    CHECK(persisted.FSetLeaf(&archiveName, kftgContent));
     CHECK(destination->FSave('Test', &persisted));
     destination->SetTemp(false);
     block.Free();
     ReleasePpo(&destination);
     destination = ChunkyFile::PcflOpen(&persisted, 0);
     CHECK(destination);
-    destination->SetTemp(true);
     CHECK(destination->FGetKidChidCtg(kctgMsnd, number, kchidSnd, kctgWave, &child) &&
           destination->FFind(child.cki.ctg, child.cki.cno, &block));
     std::vector<std::uint8_t> reopened(block.Cb());
     CHECK(block.FReadRgb(reopened.data(), static_cast<long>(reopened.size()), 0) && reopened == imported);
     auto resources = ChunkyResourceFile::PcrfNew(destination, 1024 * 1024);
     CHECK(resources);
-    auto sound = EngineSound::Fetch(resources->CoreCache(), kctgMsnd, number);
+    vptagm = TagManager::PtagmNew(&root, MissingSource, 1024 * 1024);
+    CHECK(vptagm && vptagm->FAddStnSource(&sourceName, 42));
+    const MMTag embedded{ksidUseCrf, resources->CoreCache(), kctgMsnd, number};
+    const MMTag mounted{42, nullptr, kctgMsnd, number};
+    const MMTag unavailable{43, resources->CoreCache(), kctgMsnd, number};
+    auto sound = EngineSound::Fetch(embedded);
+    auto mountedSound = EngineSound::Fetch(mounted);
+    CHECK(sound && mountedSound && EngineSound::Valid(mountedSound) &&
+          EngineSound::Style(mountedSound) == stySpeech && !EngineSound::Fetch(unavailable));
+    mm_sound_owner_release(mountedSound);
     vpsndm = SoundManager::PsndmNew();
     auto device = KauaiAudio::NewWaveDevice();
     CHECK(sound && vpsndm && device && vpsndm->FAddDevice(kctgWave, device));
@@ -98,9 +122,15 @@ int main()
     CHECK(!vpsndm->FPlayingAll() && KauaiAudio::StudioStats().started == 1 && KauaiAudio::StudioStats().completed == 1);
     mm_sound_owner_release(sound);
     ReleasePpo(&vpsndm);
+    ReleasePpo(&vptagm);
     ReleasePpo(&resources);
     ReleasePpo(&input);
+    block.Free();
     ReleasePpo(&destination);
+    CHECK(persisted.FDelete());
+    String directory;
+    sourceDirectory.GetStnPath(&directory);
+    CHECK(KauaiFiles::DeleteDirectory(directory.Psz()));
     ReleasePpo(&app);
     std::puts("Movie WAVE import: original engine path, legacy MSND metadata/name/WAVE child, compression, "
               "rejected-input rollback and persisted byte round-trip passed.");

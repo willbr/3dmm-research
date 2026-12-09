@@ -57,7 +57,7 @@ namespace EngineSound
 {
 inline const MMSoundResourceHost &Host() { return *mm_kauai_movie_sound_host(); }
 constexpr MMResourceBlockReader Read = mm_kauai_movie_sound_read;
-PMovieSoundMSND Fetch(PTAG);
+PMovieSoundMSND Fetch(const MMTag &);
 PMovieSoundMSND Fetch(MMResourceCache *, ChunkTagOrType, ChunkNumber);
 bool Info(PChunkyFile, ChunkTagOrType, ChunkNumber, bool *invalid = nullptr, long *style = nullptr,
           long *volume = nullptr);

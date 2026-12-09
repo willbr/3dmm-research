@@ -18,10 +18,10 @@ static bool TestActorSoundTransaction(PMovie parent)
         name.SetSzs(PszLit("Silent actor sound"));
         ok = archive.AddBytes(&header, sizeof(header), kctgMsnd, &number) && archive.SetName(kctgMsnd, number, &name) &&
              scene->TrackActor(actor, 2) && actor->FGotoFrame(2);
-        TAG tag = {ksidUseCrf, resource, kctgMsnd, number};
-        TAG missing = {ksidUseCrf, resource, kctgMsnd, 999999};
-        ok = ok && actor->FSetSnd(&tag, tYes, tNo, tNo, 24576, stySfx) &&
-             !actor->FSetSnd(&missing, tNo, tNo, tNo, 12345, stySfx);
+        const MMTag tag = {ksidUseCrf, resource, kctgMsnd, number};
+        const MMTag missing = {ksidUseCrf, resource, kctgMsnd, 999999};
+        ok = ok && actor->FSetSnd(tag, tYes, tNo, tNo, 24576, stySfx) &&
+             !actor->FSetSnd(missing, tNo, tNo, tNo, 12345, stySfx);
         PDynamicArray tags = nullptr;
         LegacyLong volume = 0;
         bool loop = false;
@@ -29,9 +29,9 @@ static bool TestActorSoundTransaction(PMovie parent)
              tags && tags->IvMac() == 1 && volume == 24576 && loop;
         if (ok)
         {
-            TAG read;
+            MMTag read;
             tags->Get(0, &read);
-            ok = read.sid == tag.sid && read.ctg == tag.ctg && read.cno == tag.cno;
+            ok = read.sid == tag.sid && read.cache == tag.cache && read.type == tag.type && read.number == tag.number;
         }
         ReleasePpo(&tags);
     }

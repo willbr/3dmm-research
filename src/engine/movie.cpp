@@ -583,7 +583,7 @@ MMMovieEditServices Movie::_EditServices()
     s.sounds_enabled = [](void *p) -> int { return static_cast<PMovie>(p)->FSoundsEnabled(); };
     s.play_sound = [](void *p) { mm_frame_sound_queue_play(static_cast<PMovie>(p)->SoundQueue()); };
     s.flush_sound = [](void *p) { mm_frame_sound_queue_clear(static_cast<PMovie>(p)->SoundQueue()); };
-    s.fetch_sound = [](void *, const MMTag *value) -> void * { TAG tag; TagFromCore(&tag, *value); return EngineSound::Fetch(&tag); };
+    s.fetch_sound = [](void *, const MMTag *value) -> void * { return EngineSound::Fetch(*value); };
     s.sound_volume = [](void *p) -> MMI32 { return EngineSound::Volume(static_cast<PMovieSoundMSND>(p)); };
     s.sound_style = [](void *p) -> MMI32 { return EngineSound::Style(static_cast<PMovieSoundMSND>(p)); };
     s.release_sound = [](void *p) { mm_sound_owner_release(static_cast<PMovieSoundMSND>(p)); };
@@ -975,22 +975,14 @@ bool Movie::_FAdoptMsndInMvie(MMResourceCache *resources, ChunkNumber cnoScen)
  * Due to sound import, the cno can change.
  *
  * Parameters
- * ptag (with *ptag.cno possibly out of date)
+ * tag (with tag.number possibly out of date)
  * chid (valid only for user snd)
  * cnoScen (if cnoNil, use current scene's cno
  *
  *	Returns:
- * Updated *ptag
+ * Updated tag
  *
  ****************************************************/
-bool Movie::FResolveSndTag(PTAG ptag, ChildChunkID chid, ChunkNumber cnoScen, MMResourceCache *pcrf)
-{
-    AssertVarMem(ptag);
-    MMTag tag = {ptag->sid, ptag->cache, ptag->ctg, ptag->cno};
-    const bool ok = FResolveSndTag(tag, chid, cnoScen, pcrf);
-    TagFromCore(ptag, tag);
-    return ok;
-}
 bool Movie::FResolveSndTag(MMTag &tag, ChildChunkID chid, ChunkNumber cnoScen, MMResourceCache *pcrf)
 {
     AssertThis(0);
@@ -998,17 +990,6 @@ bool Movie::FResolveSndTag(MMTag &tag, ChildChunkID chid, ChunkNumber cnoScen, M
     const auto services = SoundServices();
     return mm_movie_sound_resolve(&tag, chid, cnoScen, pcrf, &services) != 0;
 }
-bool Movie::FSaveTagSnd(TAG *ptag)
-{
-    AssertVarMem(ptag);
-    MMTag tag;
-    std::memcpy(&tag, ptag, sizeof(tag));
-    const auto services = SoundServices();
-    const bool ok = mm_movie_sound_save(&tag, &services) != 0;
-    std::memcpy(ptag, &tag, sizeof(tag));
-    return ok;
-}
-
 /****************************************************
  *
  * Finds the chid (child of the current scene) for a
@@ -1834,7 +1815,7 @@ bool Movie::FScaleActr(BRS brs)
  * Adds a sound to the background
  *
  * Parameters:
- *  ptag - tag to the MovieSoundMSND to insert
+ *  tag - tag to the MovieSoundMSND to insert
  *  fLoop - play snd over and over?
  *  fQueue - replace existing sounds, or queue afterwards?
  *  vlm - volume to play sound
@@ -1844,12 +1825,23 @@ bool Movie::FScaleActr(BRS brs)
  *  fFalse if there was a failure, else fTrue.
  *
  ****************************************************/
-bool Movie::FAddBkgdSnd(PTAG ptag, tribool fLoop, tribool fQueue, long vlm, long sty)
+bool Movie::FAddBkgdSnd(const MMTag *tag, tribool fLoop, tribool fQueue, long vlm, long sty)
 {
     AssertThis(0); AssertPo(Pscen(), 0);
+    MMTag value = {};
     const auto services = _EditServices();
     MMMovieEditRequest q = {};
-    MMTag tag = {}; if (ptag) tag = TagToCore(*ptag); q.tag = ptag ? &tag : nullptr; q.loop = fLoop; q.queue = fQueue; q.volume = vlm; q.style = sty;
+    if (tag)
+    {
+        value = *tag;
+        if (value.sid != ksidUseCrf)
+            value.cache = nullptr;
+        q.tag = &value;
+    }
+    q.loop = fLoop;
+    q.queue = fQueue;
+    q.volume = vlm;
+    q.style = sty;
     return mm_movie_edit_scene(MM_MOVIE_EDIT_BACKGROUND_SOUND, &q, &services) != 0;
 }
 
@@ -1859,7 +1851,7 @@ bool Movie::FAddBkgdSnd(PTAG ptag, tribool fLoop, tribool fQueue, long vlm, long
  *
  * Parameters:
  *  pactr - actor to attach sound to
- *  ptag - tag to the MovieSoundMSND to insert
+ *  tag - tag to the MovieSoundMSND to insert
  *  fLoop - play snd over and over?
  *  fQueue - replace existing sounds, or queue afterwards?
  *  vlm - volume to use (vlmNil -> use pmsnd volume)
@@ -1869,12 +1861,24 @@ bool Movie::FAddBkgdSnd(PTAG ptag, tribool fLoop, tribool fQueue, long vlm, long
  *  fFalse if there was a failure, else fTrue.
  *
  ****************************************************/
-bool Movie::FAddActrSnd(PTAG ptag, tribool fLoop, tribool fQueue, tribool fActnCel, long vlm, long sty)
+bool Movie::FAddActrSnd(const MMTag *tag, tribool fLoop, tribool fQueue, tribool fActnCel, long vlm, long sty)
 {
     AssertThis(0); AssertPo(Pscen(), 0);
+    MMTag value = {};
     const auto services = _EditServices();
     MMMovieEditRequest q = {};
-    MMTag tag = {}; if (ptag) tag = TagToCore(*ptag); q.tag = ptag ? &tag : nullptr; q.loop = fLoop; q.queue = fQueue; q.cel = fActnCel; q.volume = vlm; q.style = sty;
+    if (tag)
+    {
+        value = *tag;
+        if (value.sid != ksidUseCrf)
+            value.cache = nullptr;
+        q.tag = &value;
+    }
+    q.loop = fLoop;
+    q.queue = fQueue;
+    q.cel = fActnCel;
+    q.volume = vlm;
+    q.style = sty;
     return mm_movie_edit_actor(MM_MOVIE_EDIT_ACTOR_SOUND, &q, &services) != 0;
 }
 
@@ -3181,17 +3185,17 @@ void MovieView::SetTool(long tool)
     host.Rethrow();
 }
 
-void MovieView::SetTagTool(PTAG tag)
+void MovieView::SetTagTool(const MMTag *tag)
 {
     AssertThis(0);
-    AssertNilOrVarMem(tag);
+    AssertNilOrVarMem(const_cast<MMTag *>(tag));
     const auto tags = mm_tag_local_cache_services();
     if (tag && tag->sid != ksidInvalid)
     {
         Assert(tag->sid >= 0, "Invalid sid");
         if (tag->sid == ksidUseCrf)
-            AssertVarMem(tag->cache);
-        const auto value = TagToCore(*tag);
+            AssertVarMem(static_cast<MMResourceCache *>(tag->cache));
+        const MMTag value = {tag->sid, tag->sid == ksidUseCrf ? tag->cache : nullptr, tag->type, tag->number};
         mm_movie_view_set_tool_tag(&_viewState, &value, tags);
     }
     else
@@ -3922,14 +3926,10 @@ struct MovieView::PressHost : DocumentStorageHost
                 PushErc(ercSocBadSceneSound);
                 break;
             case MM_MOVIE_PRESS_ADD_SCENE_SOUND:
+                return int(movie->FAddBkgdSnd(request->sound_tag, loop, queue, vlmNil, styNil));
             case MM_MOVIE_PRESS_ADD_ACTOR_SOUND:
-            {
-                TAG sound;
-                TagFromCore(&sound, *request->sound_tag);
-                if (operation == MM_MOVIE_PRESS_ADD_SCENE_SOUND)
-                    return int(movie->FAddBkgdSnd(&sound, loop, queue, vlmNil, styNil));
-                return int(movie->FAddActrSnd(&sound, loop, queue, static_cast<tribool>(request->cel), vlmNil, styNil));
-            }
+                return int(movie->FAddActrSnd(request->sound_tag, loop, queue, static_cast<tribool>(request->cel),
+                                              vlmNil, styNil));
             case MM_MOVIE_PRESS_ACTOR_CLICKED:
                 view->_ActorClicked(actor, fFalse);
                 break;

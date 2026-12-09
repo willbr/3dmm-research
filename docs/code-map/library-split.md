@@ -8683,6 +8683,12 @@ child block during the transfer and removes incomplete graphs. The hosts
 supply object and name encoding, file and codec services, and sound-device
 operations.
 
+Studio passes `MMTag` directly to the sound resource loader from movie edits,
+scene playback, actor sounds, browsers and the Listener. The Listener receives
+typed lists in authored order. Embedded sounds use their owning cache and
+mounted sounds use their source ID. Sound tools keep a typed snapshot of the
+selected tag through the edit callbacks.
+
 The reader retains native foreign-header semantics: only the order/system
 markers swap; style and volume remain in native byte order because the original
 reader used the background mask. Direct failures retain already published state;
