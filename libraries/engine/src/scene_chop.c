@@ -72,8 +72,6 @@ int mm_scene_chop(int back, const MMSceneChopServices *s)
     MMSceneRuntime *r = &owner->runtime;
     const MMSceneOwnerServices *o = &s->events.owners;
     const MMSceneContentServices *content = s->content.events.owner ? &s->content : NULL;
-    int (*lifetime)(void *, void *, MMI32 *, MMI32 *) = content ? content->text_lifetime : s->lifetime;
-    void *lifetime_context = content ? content->context : s->context;
     MMI32 i, first, last;
     void *p;
     int copy_camera = 1;
@@ -97,8 +95,7 @@ int mm_scene_chop(int back, const MMSceneChopServices *s)
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_TEXTS);)
     {
         p = mm_scene_member_at(owner, MM_SCENE_TEXTS, i);
-        if (!(s->events.with_caption ? mm_scene_caption_lifetime(p, &first, &last, &s->events)
-                                    : lifetime(lifetime_context, p, &first, &last)))
+        if (!mm_scene_caption_lifetime(p, &first, &last, &s->events))
         {
             s->bad_lifetime(s->context);
             ++i;
@@ -117,21 +114,11 @@ int mm_scene_chop(int back, const MMSceneChopServices *s)
         {
             if (back ? first < d->currentFrame : last >= d->currentFrame)
             {
-                if (s->events.with_caption)
-                {
-                    CaptionChop chop;
-                    chop.scene = d;
-                    chop.back = back;
-                    if (s->events.with_caption(p, chop_caption, &chop) < 0)
-                        return 0;
-                }
-                else if (back)
-                    s->start_text(s->context, p, d->currentFrame);
-                else if (s->events.seek(s->events.context, 1, p, 2147483646L))
-                {
-                    s->show_text(s->context, p);
-                    s->events.seek(s->events.context, 1, p, d->currentFrame);
-                }
+                CaptionChop chop;
+                chop.scene = d;
+                chop.back = back;
+                if (s->events.with_caption(p, chop_caption, &chop) < 0)
+                    return 0;
             }
             ++i;
         }

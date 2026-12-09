@@ -3,6 +3,7 @@
 #include "mm/actor_data.h"
 #include "mm/actor_events.h"
 #include "mm/actor_motion.h"
+#include "mm/actor_owner.h"
 #include "mm/background_resource.h"
 #include "mm/graphics_transition.h"
 #include "mm/movie_rollcall.h"
@@ -96,6 +97,8 @@ struct Test
     MMChunkPayloadServices payloads;
     MMResourceCache cache;
     MMSceneOwner scene_owner;
+    MMActorOwner start_actors[2];
+    MMActorEventTable start_empty_events;
     int removed_only_reference;
     unsigned char bytes[4096];
     MMU32 size, writingActor;
@@ -1142,12 +1145,35 @@ static void borrowed_object(void *p, void *object)
     (void)p;
     (void)object;
 }
-static int seek_start_actor(void *p, int text, void *object, MMI32 frame)
+static MMActorOwner *start_actor(Object *object)
+{
+    Test *t = object->test;
+    if (object != &t->thumbs[0] && object != &t->thumbs[1])
+        fixture_failure(__LINE__);
+    return &t->start_actors[object - t->thumbs];
+}
+static void attach_start_actor(void *p, void *object)
 {
     Test *t = p;
-    if (text || (object != &t->thumbs[0] && object != &t->thumbs[1]) || frame != t->scene_owner.data.currentFrame)
+    start_actor(object)->runtime.scene = &t->scene_owner;
+}
+static int seek_start_actor(void *p)
+{
+    Object *object = p;
+    Test *t = object->test;
+    MMActorRuntime *actor = &start_actor(object)->runtime;
+    if (actor->scene != &t->scene_owner || actor->state.frame != t->scene_owner.data.currentFrame)
         fixture_failure(__LINE__);
-    return !fails(t, START);
+    return fails(t, START) ? -2 : 0;
+}
+static void bind_start_actor(void *p, MMActorPlaybackServices *out)
+{
+    MMActorPlaybackServices playback = {0};
+    playback.owner = start_actor(p);
+    playback.timeline = mm_actor_track_timeline_services();
+    playback.effects.context = p;
+    playback.effects.fault = seek_start_actor;
+    *out = playback;
 }
 static void bind_runtime(void *p, MMSceneRuntimeServices *runtime)
 {
@@ -1155,8 +1181,8 @@ static void bind_runtime(void *p, MMSceneRuntimeServices *runtime)
     memset(runtime, 0, sizeof(*runtime));
     runtime->events.context = t;
     runtime->events.owner = &t->scene_owner;
-    runtime->events.seek = seek_start_actor;
-    runtime->events.bind_actor = borrowed_object;
+    runtime->events.bind_actor_playback = bind_start_actor;
+    runtime->events.bind_actor = attach_start_actor;
 }
 static int add_roll(void *p, void *actor, int template_name)
 {
@@ -1200,6 +1226,11 @@ static int typed_scene_actors(void)
         first = &t.thumbs[0];
         second = &t.thumbs[1];
         text = &t.thumbs[2];
+        t.start_actors[0].track.events = t.start_actors[1].track.events = &t.start_empty_events;
+        t.start_actors[0].runtime.body = first;
+        t.start_actors[1].runtime.body = second;
+        t.start_actors[0].runtime.state.frame = t.start_actors[1].runtime.state.frame =
+            t.scene_owner.data.currentFrame - 1;
         CHECK(mm_scene_track_insert(starts, 0, sizeof(first), &first, &actor));
         CHECK(mm_scene_track_insert(starts, 1, sizeof(text), &text, &caption));
         CHECK(mm_scene_track_insert(starts, 2, sizeof(second), &second, &actor));

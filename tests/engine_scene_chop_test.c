@@ -26,8 +26,7 @@
     } while (0)
 typedef struct Obj
 {
-    int id, alive, lifetime;
-    MMI32 first, last;
+    int id, alive;
 } Obj;
 typedef struct SnapshotScene
 {
@@ -41,7 +40,7 @@ typedef struct Host
     MMSceneSound background_sound;
     Obj objects[5];
     MMSceneTrack *frames;
-    int trace[128], traces, fail, stage, removal_sticks, seek_fails, show_fails, write_calls, switch_calls, dead;
+    int trace[128], traces, fail, stage, removal_sticks, write_calls, switch_calls, dead;
     int undo, sought;
     SnapshotFile file;
     MMMovieScenes movie;
@@ -100,42 +99,21 @@ static int remove_text(void *p, void *o)
     remove_object(h, o, 1);
     return !h->removal_sticks;
 }
-static int lifetime(void *p, void *o, MMI32 *first, MMI32 *last)
-{
-    Obj *v = (Obj *)o;
-    (void)p;
-    if (!v->lifetime)
-        return 0;
-    *first = v->first;
-    *last = v->last;
-    return 1;
-}
-static int seek(void *p, int text, void *o, MMI32 frame)
-{
-    Host *h = (Host *)p;
-    (void)o;
-    CHECK(text);
-    event(h, frame == 2147483646L ? 130 : 131);
-    return !h->seek_fails;
-}
-static int show(void *p, void *o)
-{
-    Host *h = (Host *)p;
-    (void)o;
-    event(h, 132);
-    return !h->show_fails;
-}
-static void start_text(void *p, void *o, MMI32 frame)
-{
-    ((Obj *)o)->first = frame;
-    event((Host *)p, 133);
-}
 typedef struct CaptionFixture
 {
     MMTextBoxState state;
     MMTextBoxRuntime box;
     int view, seeks, creates, dirty, diagnostics, fail_create, fail_seek;
 } CaptionFixture;
+
+static void init_caption(CaptionFixture *caption, MMI32 first, MMI32 end)
+{
+    memset(caption, 0, sizeof(*caption));
+    caption->state.first = first;
+    caption->state.end = end;
+    caption->state.current = 5;
+    caption->view = mm_text_box_visible(&caption->state);
+}
 
 static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *request)
 {
@@ -240,12 +218,7 @@ static MMSceneChopServices init(Host *h)
     h->owner.data.lastFrame = 10;
     h->owner.data.currentFrame = 5;
     for (i = 0; i < 5; ++i)
-    {
         h->objects[i].id = i;
-        h->objects[i].lifetime = 1;
-        h->objects[i].first = 1;
-        h->objects[i].last = 10;
-    }
     h->frames = &h->owner.tracks[MM_SCENE_FRAMES];
     CHECK(mm_scene_track_init(h->frames, NULL, 0));
     s.context = h;
@@ -256,13 +229,10 @@ static MMSceneChopServices init(Host *h)
     s.events.owners.sound.context = h;
     s.events.owners.sound.free = release;
     s.events.owners.sound.close = close_tag;
-    s.events.seek = seek;
+    s.events.with_caption = with_caption;
     s.trim_actor = trim;
     s.remove_actor = remove_actor;
     s.remove_text = remove_text;
-    s.lifetime = lifetime;
-    s.show_text = show;
-    s.start_text = start_text;
     s.dirty = dirty;
     s.discard_background_frame = discard;
     s.bad_lifetime = bad_lifetime;
@@ -301,7 +271,7 @@ static void append_frame(Host *h, MMI32 frame, int kind, MMI32 count)
 }
 static void test_caption_runtime(void)
 {
-    enum { SHOW_CAPTION, FAIL_VIEW_CREATION, FAIL_SHOW_SEEK, TRIM_CAPTION, TRIM_INVISIBLE_CAPTION };
+    enum { SHOW_CAPTION, FAIL_VIEW_CREATION, FAIL_INITIAL_SEEK, FAIL_SHOW_SEEK, TRIM_CAPTION, TRIM_INVISIBLE_CAPTION };
     Host h;
     MMSceneChopServices s;
     CaptionFixture caption;
@@ -310,19 +280,13 @@ static void test_caption_runtime(void)
     for (scenario = SHOW_CAPTION; scenario <= TRIM_INVISIBLE_CAPTION; ++scenario)
     {
         s = init(&h);
-        s.events.with_caption = with_caption;
-        s.show_text = NULL;
-        s.start_text = NULL;
-        s.events.seek = NULL;
-        memset(&caption, 0, sizeof(caption));
-        caption.state.first = 2;
-        caption.state.end = 9;
-        caption.state.current = 5;
-        caption.view = 1;
+        init_caption(&caption, 2, 9);
         CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, &caption));
 
         if (scenario == FAIL_VIEW_CREATION)
             caption.fail_create = 1;
+        else if (scenario == FAIL_INITIAL_SEEK)
+            caption.fail_seek = 1;
         else if (scenario == FAIL_SHOW_SEEK)
             caption.fail_seek = 2;
         else if (scenario == TRIM_INVISIBLE_CAPTION)
@@ -331,12 +295,17 @@ static void test_caption_runtime(void)
             caption.view = 0;
         }
 
-        CHECK(mm_scene_chop(scenario >= TRIM_CAPTION, &s) == (scenario != FAIL_SHOW_SEEK));
-        if (scenario < FAIL_SHOW_SEEK)
+        CHECK(mm_scene_chop(scenario >= TRIM_CAPTION, &s) == (scenario < FAIL_INITIAL_SEEK || scenario >= TRIM_CAPTION));
+        if (scenario < FAIL_INITIAL_SEEK)
         {
             CHECK(h.owner.data.lastFrame == 5 && caption.state.current == 5);
             CHECK(caption.state.end == 2147483647L && caption.view && caption.seeks == 3);
             CHECK(caption.dirty == 1 && caption.creates == (scenario == SHOW_CAPTION ? 1 : 2));
+        }
+        else if (scenario == FAIL_INITIAL_SEEK)
+        {
+            CHECK(h.owner.data.lastFrame == 10 && caption.state.current == 5);
+            CHECK(caption.state.end == 9 && caption.view && caption.seeks == 1 && !caption.dirty);
         }
         else if (scenario == FAIL_SHOW_SEEK)
         {
@@ -360,14 +329,16 @@ static void test_core(void)
     int i;
     MMSceneTrackEvent row;
     MMI32 camera;
-    const int forward[] = {100, 120, 101, 102, 120, 121, 130, 132, 131, 80, 81, 142};
+    CaptionFixture captions[3];
+    const int forward[] = {100, 120, 101, 102, 120, 121, 80, 81, 142};
     for (i = 0; i < 3; ++i)
         CHECK(mm_scene_member_append(&h.owner, MM_SCENE_ACTORS, h.objects + i));
     h.objects[1].alive = 1;
+    init_caption(&captions[0], 6, 11);
+    init_caption(&captions[1], 1, 11);
+    init_caption(&captions[2], 1, 5);
     for (i = 0; i < 3; ++i)
-        CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, h.objects + i));
-    h.objects[0].first = 6;
-    h.objects[2].last = 4;
+        CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, captions + i));
     h.owner.runtime.next_event = 1;
     append_frame(&h, 1, MM_SCENE_CHANGE_CAMERA, 0);
     append_frame(&h, 6, MM_SCENE_PLAY_SOUND, 2);
@@ -378,45 +349,29 @@ static void test_core(void)
           mm_scene_member_at(&h.owner, MM_SCENE_ACTORS, 0) == h.objects + 1 &&
           mm_scene_member_count(&h.owner, MM_SCENE_TEXTS) == 2 && h.frames->rows.count == 1 &&
           h.owner.data.lastFrame == 5);
+    CHECK(captions[1].state.end == 2147483647L && captions[1].state.current == 5 && captions[1].view);
+    CHECK(captions[2].state.end == 5 && !captions[2].seeks);
     CHECK(mm_scene_chop_edit(0, &s) && !h.traces);
     mm_scene_track_dispose(h.frames);
     s = init(&h);
     h.removal_sticks = 1;
     CHECK(mm_scene_member_append(&h.owner, MM_SCENE_ACTORS, h.objects));
-    CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, h.objects));
-    h.objects[0].first = 6;
+    CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, captions));
     CHECK(mm_scene_chop(0, &s) && mm_scene_member_count(&h.owner, MM_SCENE_ACTORS) == 1 &&
           mm_scene_member_count(&h.owner, MM_SCENE_TEXTS) == 1 && h.owner.data.lastFrame == 5);
     s = init(&h);
-    CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, h.objects));
-    h.objects[0].lifetime = 0;
+    init_caption(&captions[0], 6, 5);
+    CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, captions));
     CHECK(mm_scene_chop(0, &s));
     {
         const int e[] = {144, 142};
         expect(&h, e, 2);
     }
-    for (i = 0; i < 2; ++i)
-    {
-        s = init(&h);
-        CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, h.objects));
-        h.seek_fails = !i;
-        h.show_fails = i;
-        CHECK(mm_scene_chop(0, &s));
-        if (!i)
-        {
-            const int e[] = {130, 142};
-            expect(&h, e, 2);
-        }
-        else
-        {
-            const int e[] = {130, 132, 131, 142};
-            expect(&h, e, 4);
-        }
-    }
     s = init(&h);
-    CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, h.objects));
-    CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, h.objects + 1));
-    h.objects[0].last = 4;
+    init_caption(&captions[0], 1, 5);
+    init_caption(&captions[1], 1, 11);
+    CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, captions));
+    CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, captions + 1));
     h.owner.runtime.next_event = 5;
     append_frame(&h, 1, MM_SCENE_CHANGE_CAMERA, 0);
     append_frame(&h, 2, MM_SCENE_PLAY_SOUND, 1);
@@ -428,14 +383,14 @@ static void test_core(void)
     h.owner.runtime.background_frame = 2;
     CHECK(mm_scene_chop(1, &s));
     {
-        const int e[] = {121, 133, 80, 142, 23, 143};
+        const int e[] = {121, 80, 142, 23, 143};
         expect(&h, e, sizeof(e) / sizeof(*e));
     }
     CHECK(h.owner.data.firstFrame == 5 && h.owner.runtime.next_event == 3 && h.frames->rows.count == 4);
     CHECK(mm_scene_track_get(h.frames, 0, &row) && row.kind == MM_SCENE_CHANGE_CAMERA && row.frame == 5);
     memcpy(&camera, mm_scene_track_payload(h.frames, 0, NULL), sizeof(camera));
     CHECK(camera == 3);
-    CHECK(h.objects[1].first == 5 && mm_scene_member_count(&h.owner, MM_SCENE_TEXTS) == 1 &&
+    CHECK(captions[1].state.first == 5 && mm_scene_member_count(&h.owner, MM_SCENE_TEXTS) == 1 &&
           h.owner.runtime.background_frame == -99);
     CHECK(mm_scene_chop_edit(1, &s) && !h.traces);
     mm_scene_track_dispose(h.frames);

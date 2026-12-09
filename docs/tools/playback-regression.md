@@ -45618,3 +45618,30 @@ Studio matched all twelve retail actor sound requests. All 36 verdicts repeated,
 including the existing timing, pixel and mixed PCM differences.
 
 Evidence is in `tmp/c89-scene-frame-seek-binding`.
+
+## C89 scene admission and caption edits (9 December 2026)
+
+Scene admission and actor replacement seek through the live C89 actor owner.
+Admission still requires a body and removes the newly appended roster entry
+if the seek fails, keeping the scene binding. Caption admission, removal and
+chop use the C89 caption runtime for seeking, attachment and lifetime. The
+controller fixtures verify failed admission, undo restoration, and the
+caption cursor, view and frame range left by a failed chop seek.
+
+All 57 focused x64 checks, 27 standalone x86 checks, ten Classic x86 checks
+and six additional native x64 checks passed. The native scene-content,
+scene-events, world, actor, composition and Classic sound traces matched
+their references. The x64 scene-edit trace matched all 9,900 bytes. The
+Classic trace differed only in the 88 in-memory background tag sizes,
+which reflect the 32-bit pointer width.
+
+Studio reproduced the forward and backward chop saves, including the
+caption lifetimes and actor rosters through undo, redo and reopen. Both
+movies and the state report matched the preceding authoring probe byte for
+byte. Retail suite `20261209T211630Z-1741f93b` completed all six seek runs.
+SDL Studio and Marcus matched all five forward-chop and six backward-chop
+retail images in scene and frame order. Studio also reproduced all ten actor
+seeks and 120 stepped frames from the preceding build, including the twelve
+actor-audio requests. Studio and Marcus rebuilt, and Marcus relaunched.
+
+Evidence is in `tmp/c89-scene-event-seek-binding`.

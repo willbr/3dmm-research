@@ -1,3 +1,4 @@
+#include "mm/actor_owner.h"
 #include "mm/playback.h"
 #include "mm/scene_runtime.h"
 #include "mm/scene_sound.h"
@@ -36,6 +37,10 @@ enum
 };
 typedef struct Object
 {
+    struct Fixture *scene;
+    MMActorOwner actor;
+    MMTextBoxState caption;
+    MMTextBoxRuntime box;
     int id, bound, seeks;
 } Object;
 typedef struct Payload
@@ -56,6 +61,7 @@ typedef struct Fixture
     MMBackgroundOwner *background;
     MMBackgroundOwnerHost background_host;
     MMStorageAllocator background_allocator;
+    MMActorEventTable empty_events;
     Object objects[4];
     Payload packet;
     int ops[128], used, issues[5], live, dup_fail, fetch_fail, camera_fail;
@@ -157,17 +163,48 @@ static void set_transition(void *p, int value)
 }
 static void bind(void *p, void *object)
 {
-    ((Object *)object)->bound = 1;
+    Object *o = object;
+    o->bound = 1;
+    o->actor.runtime.scene = &o->scene->owner;
     log_op((Fixture *)p, BIND);
 }
-static int seek(void *p, int text, void *object, MMI32 frame)
+static int seek_result(Object *o)
 {
-    Fixture *f = (Fixture *)p;
-    Object *o = (Object *)object;
-    CHECK(frame == f->owner.data.currentFrame && (text || o->bound));
+    Fixture *f = o->scene;
     ++o->seeks;
     log_op(f, SEEK);
-    return f->seek_fail != o->id;
+    return f->seek_fail == o->id ? -2 : 0;
+}
+static int actor_seek_fault(void *p)
+{
+    Object *o = p;
+    CHECK(o->bound && o->actor.runtime.scene == &o->scene->owner);
+    CHECK(o->actor.runtime.state.frame == o->scene->owner.data.currentFrame);
+    return seek_result(o);
+}
+static void bind_actor_playback(void *p, MMActorPlaybackServices *out)
+{
+    Object *o = p;
+    MMActorPlaybackServices playback = {0};
+    playback.owner = &o->actor;
+    playback.timeline = mm_actor_track_timeline_services();
+    playback.effects.context = o;
+    playback.effects.fault = actor_seek_fault;
+    *out = playback;
+}
+static int caption_view_count(void *p, MMTextBoxOperation op, MMTextBoxRequest *request)
+{
+    CHECK(op == MM_TBOX_VIEW_COUNT);
+    request->value = 0;
+    return seek_result(p);
+}
+static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
+{
+    Object *o = p;
+    MMTextBoxRuntimeServices runtime;
+    runtime.context = o;
+    runtime.call = caption_view_count;
+    return apply(context, &o->caption, &o->box, &runtime);
 }
 static void pause_type(void *p, int reason)
 {
@@ -209,7 +246,15 @@ static void init(Fixture *f)
     f->packet.tag.type = 7;
     f->packet.tag.number = 9;
     for (i = 0; i < 4; ++i)
-        f->objects[i].id = i + 1;
+    {
+        Object *o = &f->objects[i];
+        o->id = i + 1;
+        o->scene = f;
+        o->actor.track.events = &f->empty_events;
+        o->actor.runtime.body = o;
+        o->actor.runtime.first = 1;
+        o->actor.runtime.state.frame = 2;
+    }
     f->frames = &f->owner.tracks[MM_SCENE_FRAMES];
     f->starts = &f->owner.tracks[MM_SCENE_STARTS];
     CHECK(mm_scene_track_init(f->frames, NULL, 0) && mm_scene_track_init(f->starts, NULL, 0));
@@ -226,7 +271,8 @@ static void init(Fixture *f)
     s->transition = transition;
     s->set_transition = set_transition;
     s->bind_actor = bind;
-    s->seek = seek;
+    s->bind_actor_playback = bind_actor_playback;
+    s->with_caption = with_caption;
     s->pause_type = pause_type;
     s->playback = &f->playback;
     s->diagnostic = diagnostic;
@@ -339,6 +385,16 @@ static void objects(void)
         CHECK(!f.used);
         CHECK(!mm_scene_member_count(&f.owner, list) && !f.objects[0].bound && !f.objects[0].seeks);
         f.members.fail_at = 0;
+        if (!text)
+        {
+            static const int bind_only[] = {BIND};
+            f.objects[0].actor.runtime.body = NULL;
+            CHECK(!dispatch(&f, MM_SCENE_ADD_ACTOR, 0));
+            expect(&f, bind_only, 1);
+            CHECK(!mm_scene_member_count(&f.owner, list) && f.objects[0].actor.runtime.scene == &f.owner &&
+                  !f.objects[0].seeks);
+            f.objects[0].actor.runtime.body = &f.objects[0];
+        }
         f.seek_fail = 1;
         CHECK(!dispatch(&f, text ? MM_SCENE_ADD_TEXT : MM_SCENE_ADD_ACTOR, 0));
         expect(&f, text ? caption : bound, text ? 1 : 2);
@@ -347,6 +403,7 @@ static void objects(void)
         CHECK(dispatch(&f, text ? MM_SCENE_ADD_TEXT : MM_SCENE_ADD_ACTOR, 65535));
         expect(&f, text ? caption : bound, text ? 1 : 2);
         CHECK(mm_scene_member_count(&f.owner, list) == 1 && mm_scene_member_at(&f.owner, list, 0) == &f.objects[0]);
+        CHECK((text ? f.objects[0].caption.current : f.objects[0].actor.runtime.state.frame) == f.owner.data.currentFrame);
         f.packet.object = &f.objects[1];
         CHECK(dispatch(&f, text ? MM_SCENE_ADD_TEXT : MM_SCENE_ADD_ACTOR, 0));
         CHECK(mm_scene_member_count(&f.owner, list) == 2 && mm_scene_member_at(&f.owner, list, 1) == &f.objects[1]);

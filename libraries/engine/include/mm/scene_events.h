@@ -39,12 +39,11 @@ extern "C"
         int (*transition)(void *);
         void (*set_transition)(void *, int);
         void (*bind_actor)(void *, void *actor);
-        int (*seek)(void *, int text, void *object, MMI32 frame);
         void (*pause_type)(void *, int reason);
         struct MMPlaybackState *playback;
         void (*diagnostic)(void *, int issue);
-        /* Synchronously borrow caption state and its runtime services. When
-         * provided, caption seeks use this scope instead of the host seek. */
+        /* Synchronously borrow caption state and its runtime services for
+         * authored startup, frame seeks and edits. */
         MMTextBoxRuntimeScope with_caption;
         /* Bind a live actor after its scene is attached. The same binding is
          * used for authored startup, frame seeks and cue replay. */
@@ -75,8 +74,7 @@ extern "C"
     void mm_scene_sound_background_play(const MMSceneEventServices *);
     int mm_scene_unplay_event(int kind, const MMSceneEventServices *);
     int mm_scene_start_events(int actors_only, const MMSceneEventServices *);
-    /* Seek an attached actor to the scene's current frame. The owner path
-     * requires a body, as in the native scene's content binding. */
+    /* Seek an attached actor with a body to the scene's current frame. */
     int mm_scene_actor_seek(void *actor, const MMSceneEventServices *);
     int mm_scene_caption_seek(void *caption, MMI32 frame, const MMSceneEventServices *);
     /* Requires a caption runtime scope. Publish both frames only on success. */

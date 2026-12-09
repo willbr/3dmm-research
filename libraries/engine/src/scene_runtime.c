@@ -28,7 +28,7 @@ int mm_scene_force(MMI32 frame, int text, int *sound, const MMSceneRuntimeServic
         void *object = mm_scene_member_at(owner, list, i);
         int result;
         if (text)
-            result = s->events.with_caption(object, mm_text_box_apply_goto, &frame) > 0;
+            result = mm_scene_caption_seek(object, frame, &s->events);
         else
             result = seek_live_actor(object, frame, sound, s);
         if (!result)

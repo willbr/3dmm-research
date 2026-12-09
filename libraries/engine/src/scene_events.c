@@ -54,9 +54,7 @@ static void require_background(const MMSceneEventServices *s)
 }
 int mm_scene_caption_seek(void *caption, MMI32 frame, const MMSceneEventServices *s)
 {
-    if (s->with_caption)
-        return s->with_caption(caption, mm_text_box_apply_goto, &frame) > 0;
-    return s->seek(s->context, 1, caption, frame);
+    return s->with_caption(caption, mm_text_box_apply_goto, &frame) > 0;
 }
 static int caption_lifetime(void *p, MMTextBoxState *state, MMTextBoxRuntime *box,
                             const MMTextBoxRuntimeServices *runtime)
@@ -148,8 +146,6 @@ int mm_scene_actor_seek(void *actor, const MMSceneEventServices *s)
 {
     MMActorPlaybackServices playback;
     MMI32 frame = s->owner->data.currentFrame;
-    if (!s->bind_actor_playback)
-        return s->seek(s->context, 0, actor, frame);
     s->bind_actor_playback(actor, &playback);
     return playback.owner->runtime.body &&
            mm_actor_owner_seek(playback.owner, frame, NULL, &playback.timeline, &playback.effects) > 0;

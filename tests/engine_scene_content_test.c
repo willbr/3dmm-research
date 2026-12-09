@@ -132,22 +132,40 @@ static void bind(void *p, void *object)
     o->stage.owner.runtime.body = o->ready ? &t->owner : NULL;
     note(t, 6);
 }
-static void bind_text(void *p, void *o)
+static int fail_actor_seek(void *p)
 {
-    Test *t = p;
-    Obj *box = o;
-    box->bound = 1;
-    box->caption.first = t->owner.data.currentFrame;
-    box->caption.end = 2147483647L;
-    note(t, 7);
+    Obj *actor = p;
+    return actor->test->seek_actor_fail ? -2 : 0;
 }
-static int seek_object(void *p, int text, void *o, MMI32 frame)
+static int seek_actor_event(void *p, MMI32 index)
 {
-    Test *t = (Test *)p;
-    (void)o;
-    (void)frame;
-    note(t, text ? 8 : 9);
-    return !(text ? t->seek_text_fail : t->seek_actor_fail);
+    Obj *actor = p;
+    return stage_fixture_apply(&actor->stage, &actor->stage.owner.runtime.state, index);
+}
+static int actor_effect_ok(void *p)
+{
+    (void)p;
+    return 1;
+}
+static void bind_actor_playback(void *p, MMActorPlaybackServices *out)
+{
+    Obj *actor = p;
+    MMActorPlaybackServices playback = {0};
+    playback.owner = &actor->stage.owner;
+    CHECK(actor->bound && playback.owner->runtime.scene == actor->test);
+    if (playback.owner->runtime.body && !playback.owner->track.events)
+        CHECK(mm_actor_track_create(&playback.owner->track, NULL, 0, NULL));
+    playback.timeline = mm_actor_track_timeline_services();
+    playback.effects.context = actor;
+    playback.effects.fault = fail_actor_seek;
+    playback.effects.apply_event = seek_actor_event;
+    playback.effects.hide = stage_fixture_effect;
+    playback.effects.update_pose = stage_fixture_effect;
+    playback.effects.position_body = stage_fixture_effect;
+    playback.effects.reset_costume = actor_effect_ok;
+    playback.effects.select_cel = actor_effect_ok;
+    playback.effects.suppress_sounds = actor_effect_ok;
+    *out = playback;
 }
 static int ready(void *p, void *o)
 {
@@ -287,15 +305,6 @@ static void text_select(void *p, void *o, int value)
     CHECK(!((Test *)p)->owner.selected_text && !value);
     ((Obj *)o)->selected = value;
     note((Test *)p, 16);
-}
-static int lifetime(void *p, void *o, MMI32 *first, MMI32 *last)
-{
-    Obj *a = (Obj *)o;
-    if (a->caption.end < a->caption.first)
-        return 0;
-    *first = a->caption.first;
-    *last = a->caption.end == 2147483647L ? ((Test *)p)->owner.data.lastFrame : a->caption.end - 1;
-    return 1;
 }
 static MMTextBoxState *caption_data(void *p, void *o)
 {
@@ -519,7 +528,8 @@ static void init(Test *t)
     v->context = t;
     v->owner = &t->owner;
     v->bind_actor = bind;
-    v->seek = seek_object;
+    v->bind_actor_playback = bind_actor_playback;
+    v->with_caption = with_caption;
     o = &v->owners;
     o->context = t;
     o->release = release;
@@ -545,8 +555,7 @@ static void init(Test *t)
     s->invalidate = invalidate;
     s->indicator = indicator;
     s->update_roll = update;
-    s->bind_text = bind_text;
-    s->text_lifetime = lifetime;
+    s->caption_scene = &t->owner;
     s->caption_data = caption_data;
     s->with_caption_capture = with_caption_capture;
     s->with_caption_rebuild = with_caption_rebuild;
@@ -741,8 +750,6 @@ static void test_movie_caption(int typed)
     content.visible_caption = visible_caption;
     if (typed)
     {
-        t.s.events.with_caption = with_caption;
-        t.s.caption_scene = &t.owner;
         content.attach_caption = NULL;
         content.visible_caption = NULL;
         content.with_caption_edit = with_caption_edit;
@@ -858,7 +865,7 @@ static void test_actor(void)
         seed_actor_track(a, !failure);
         CHECK(mm_scene_actor_paste(a, &t.s) == !failure);
         CHECK(a->stage.owner.runtime.scene == &t && a->stage.owner.runtime.body == &t.owner &&
-              a->stage.owner.runtime.state.frame == 0);
+              a->stage.owner.runtime.state.frame == t.owner.data.currentFrame - failure);
         if (failure)
             CHECK(t.paste_diagnostics == 1 && !t.dirty && !t.starts->rows.count);
         else
@@ -883,7 +890,7 @@ static void test_text(void)
         t.members.fail_at = fail == 1;
         t.seek_text_fail = fail == 2;
         CHECK(!mm_scene_text_add(a, &t.s) && a->refs == 1 && !t.starts->rows.count &&
-              !mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) && a->bound);
+              !mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) && a->caption_runtime.scene == &t.owner);
         release(&t, a);
         clean(&t);
     }
@@ -1151,13 +1158,8 @@ static void test_caption_runtime(void)
     Obj *caption, *restored;
     MMSceneRuntimeServices runtime = {0};
     init(&t);
-    t.s.events.with_caption = with_caption;
     t.s.selection.with_caption = with_caption;
     t.s.selection.select_text = NULL;
-    t.s.events.seek = NULL;
-    t.s.bind_text = NULL;
-    t.s.text_lifetime = NULL;
-    t.s.caption_scene = &t.owner;
     t.owner.data.currentFrame = t.us.frame = 4;
     caption = new_obj(&t, 1);
     caption->id = 33;

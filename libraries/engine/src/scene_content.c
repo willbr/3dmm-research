@@ -303,22 +303,13 @@ static int insert_caption(void *text, const MMSceneTextUndo *restore, const MMSc
     MMSceneTrack *track = &owner->tracks[MM_SCENE_STARTS];
     MMI32 event = restore ? restore->event : (MMI32)track->rows.count;
     MMI32 count = mm_scene_member_count(owner, MM_SCENE_TEXTS);
+    CaptionAttachment attachment;
     if (restore && (MMU32)restore->index > (MMU32)count)
         return 0;
-    if (s->events.with_caption)
-    {
-        CaptionAttachment attachment;
-        attachment.scene = s->caption_scene;
-        attachment.restore = restore;
-        if (s->events.with_caption(text, attach_caption, &attachment) <= 0)
-            return 0;
-    }
-    else
-    {
-        s->bind_text(s->context, text);
-        if (restore)
-            s->caption_data(s->context, text)->end = restore->caption.end;
-    }
+    attachment.scene = s->caption_scene;
+    attachment.restore = restore;
+    if (s->events.with_caption(text, attach_caption, &attachment) <= 0)
+        return 0;
     if (!insert_start(track, event, MM_SCENE_ADD_TEXT, text))
         return 0;
     s->retain(s->context, text);
@@ -362,11 +353,9 @@ int mm_scene_text_remove(void *text, const MMSceneContentServices *s)
         for (j = 0; j < mm_scene_member_count(owner, MM_SCENE_TEXTS); ++j)
             if (mm_scene_member_at(owner, MM_SCENE_TEXTS, j) == text)
             {
-                int has_lifetime;
                 mm_scene_member_remove(owner, MM_SCENE_TEXTS, j);
-                has_lifetime = s->events.with_caption ? mm_scene_caption_lifetime(text, &first, &last, &s->events)
-                                                     : s->text_lifetime(s->context, text, &first, &last);
-                if (has_lifetime && !mm_scene_caption_seek(text, mm_signed_word((MMU32)first - 1U), &s->events))
+                if (mm_scene_caption_lifetime(text, &first, &last, &s->events) &&
+                    !mm_scene_caption_seek(text, mm_signed_word((MMU32)first - 1U), &s->events))
                     s->diagnostic(s->context, MM_SCENE_CONTENT_TEXT_HIDE_FAILED);
                 release(text, s);
                 s->dirty(s->context);

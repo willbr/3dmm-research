@@ -16,15 +16,12 @@ extern "C"
         int (*trim_actor)(void *, void *, int back);
         void (*remove_actor)(void *, void *);
         int (*remove_text)(void *, void *);
-        int (*lifetime)(void *, void *, MMI32 *first, MMI32 *last);
-        int (*show_text)(void *, void *);
-        void (*start_text)(void *, void *, MMI32 frame);
         void (*dirty)(void *), (*discard_background_frame)(void *), (*bad_lifetime)(void *);
         void *(*new_undo)(void *);
         int (*save_undo)(void *, void *), (*commit_undo)(void *, void *);
         void (*release_undo)(void *, void *), (*clear_undo)(void *);
-        /* An initialized content binding supplies membership and caption lifetime.
-         * A subroute binder also enables native trimming through content.actors. */
+        /* An initialized content binding supplies scene membership edits.
+         * A subroute binder uses its C89 actor owners for trimming. */
         MMSceneContentServices content;
         MMActorSubrouteEditServices (*subroute)(void *actor);
     } MMSceneChopServices;

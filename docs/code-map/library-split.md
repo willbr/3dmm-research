@@ -1841,6 +1841,11 @@ comparison limits are recorded in `docs/tools/playback-regression.md`.
 
 ### Scene event dispatch
 
+Authored actor admission attaches the actor to the scene, requires a body,
+and seeks through the C89 actor owner. Authored captions use the same C89
+seek as playback and editing. A failed seek removes the new roster entry
+and keeps the preceding attachment effects.
+
 `scene_events.c` owns single-event play/unplay and start-event dispatch. It uses
 the existing C owner and runtime records directly. MIDI sound events duplicate
 their background cache before disposing the previous owner, even when sounds
@@ -2350,6 +2355,7 @@ forward trim removes future captions or extends an overlapping caption to
 infinity; backward trim removes expired captions or changes their start frame.
 Typed services implement actor trim, caption lifetime/display effects, container
 primitives and dirty notifications. Actor/caption removals use their C policies.
+Caption chop uses the C89 caption runtime for lifetime, visibility and seek.
 
 Removed sound-event tags now close before erasing group storage. Failed caption
 lifetime queries diagnose/skip instead of using uninitialized endpoints; failed

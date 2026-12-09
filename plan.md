@@ -5418,9 +5418,13 @@ that a seek visits actors added during traversal, keeps sound detected by
 earlier actors on failure and commits the frame only after captions succeed.
 The scene runtime's alternate seek callback has been removed.
 
-Next, move the remaining scene event admission and edit fixtures onto the
-same bindings and remove the separate alternate object seek callback from
-scene event services.
+Scene admission, caption membership edits, and scene chop now use the C89
+actor and caption bindings for object seeks. Caption attachment, lifetime
+queries and chop use the live caption runtime. The separate alternate object
+seek callback and the caption adapters that depended on it have been removed.
+
+Next, move the remaining prerender fixtures onto C89 actor and body bindings
+and remove the runtime's alternate actor callbacks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
