@@ -18,6 +18,28 @@ typedef struct MMSoundLevelEdit
     MMI32 style, volume;
     int motion_match, remove;
 } MMSoundLevelEdit;
+/* Insertion order and duplicates are significant. An initialized list owns
+ * one cache reference for each embedded tag. Dispose before reinitializing. */
+typedef struct MMSoundTags
+{
+    MMCollectionStorage storage;
+    const MMTagServices *services;
+    MMU32 count;
+} MMSoundTags;
+typedef struct MMSoundQuery
+{
+    MMSoundTags tags;
+    MMI32 volume;
+    int loop;
+} MMSoundQuery;
+int mm_sound_tags_init(MMSoundTags *, const MMStorageAllocator *, const MMTagServices *);
+void mm_sound_tags_dispose(MMSoundTags *);
+int mm_sound_tags_reserve(MMSoundTags *, MMU32 additional);
+const MMTag *mm_sound_tags_at(const MMSoundTags *, MMU32 index);
+/* Retain the tag and return the owned entry for resolution. The pointer is
+ * borrowed until the next addition or disposal. */
+MMTag *mm_sound_tags_add(MMSoundTags *, const MMTag *);
+
 typedef struct MMMovieSoundState
 {
     void *cache;

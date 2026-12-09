@@ -11,12 +11,11 @@ typedef struct Fixture
     MMActorState state, view;
     MMActorSounds list;
     MMActorEvent event[20]; Payload data[20]; int count;
-    int calls, fail_count, dirty, closed, deleted, indicator, query_live, query_count, query_fail, new_fail;
-    int resolves, resolve_fail, published, refs, releases, fetch_fail, reserve_fail, insert_fail, suppressed, set_frame, midi;
-    MMI32 volume_seen, loop_seen;
+    int calls, fail_count, dirty, closed, deleted, indicator, query_live, query_fail;
+    int resolves, resolve_fail, refs, releases, fetch_fail, reserve_fail, insert_fail, suppressed, set_frame, midi;
+    int *resolved_cache;
     MMActorSound inserted;
     MMActorSoundInfo info;
-    MMTag tags[10];
     MMTagServices movie_tags;
     ChunkIndexFixture archive;
     int movie_reads, tag_refs;
@@ -46,20 +45,43 @@ static void indicator(void *p)
 static int cel_count(void *p, MMI32 action, MMI32 *out)
 { Fixture *f=(Fixture *)p; (void)action; *out=4; return ++f->calls!=f->fail_count; }
 static void dirty(void *p) { ++((Fixture *)p)->dirty; }
-static void *query_new(void *p)
-{ Fixture *f=(Fixture *)p; if (f->new_fail) return NULL; ++f->query_live; f->query_count=0; return f; }
-static int query_add(void *p, void *query, const MMTag *tag)
+static void *resize_query(void *p, void *data, MMU32 old_bytes, MMU32 bytes, int priority)
 {
-    Fixture *f=(Fixture *)p; CHECK(query==f && f->query_live==1);
-    CHECK(f->volume_seen==(f->query_count ? 100 : -7));
-    if (f->query_count+1==f->query_fail) return 0;
-    f->tags[f->query_count++]=*tag; return 1;
+    Fixture *f = p;
+    void *result;
+    (void)priority;
+    if ((f->query_fail == 1 && !old_bytes) || (f->query_fail == 2 && old_bytes))
+        return NULL;
+    result = realloc(data, bytes);
+    if (result && !old_bytes)
+        ++f->query_live;
+    return result;
 }
-static void query_release(void *p, void *query) { Fixture *f=(Fixture *)p; CHECK(query==f && f->query_live==1); --f->query_live; }
-static void outputs(void *p, MMI32 volume, int loop)
-{ Fixture *f=(Fixture *)p; f->volume_seen=volume; f->loop_seen=loop; ++f->published; }
+static void free_query(void *p, void *data, MMU32 bytes)
+{
+    Fixture *f = p;
+    (void)bytes;
+    CHECK(f->query_live == 1);
+    --f->query_live;
+    free(data);
+}
+static void retain_query_tag(void *p) { ++*(int *)p; }
+static void release_query_tag(void *p) { CHECK(--*(int *)p >= 0); }
 static int resolve(void *p, MMTag *tag, MMU32 child)
-{ Fixture *f=(Fixture *)p; (void)child; ++f->resolves; tag->number+=100; return f->resolves!=f->resolve_fail; }
+{
+    Fixture *f = p;
+    (void)child;
+    if (++f->resolves == f->resolve_fail)
+        return 0;
+    if (f->resolved_cache)
+    {
+        release_query_tag(tag->cache);
+        retain_query_tag(f->resolved_cache);
+        tag->cache = f->resolved_cache;
+    }
+    tag->number += 100;
+    return 1;
+}
 static void read_movie(void *p, MMMovieSoundState *state)
 {
     Fixture *f = p;
@@ -123,7 +145,7 @@ static MMActorSoundEditServices init(Fixture *f)
     memset(f,0,sizeof(*f)); memset(&s,0,sizeof(s));
     mm_actor_state_init(&f->state); CHECK(mm_actor_sounds_init(&f->list,NULL));
     f->state.action=0; f->state.cel=5; f->state.frame=4; f->state.actionEvent=0;
-    f->volume_seen=-7; f->info.style=2; f->info.volume=222; f->suppressed=1;
+    f->info.style=2; f->info.volume=222; f->suppressed=1;
     f->movie_tags.retain = retain_tag;
     f->movie_tags.release = release_tag;
     fixture_chunk_seed_link(&f->archive, MM_SOUND_MOVIE, 10, MM_SOUND_SCENE, 88, 0);
@@ -136,7 +158,7 @@ static MMActorSoundEditServices init(Fixture *f)
     s.edits.tables.insert_event=insert_event; s.edits.tables.duplicate_event_tag=duplicate_tag;
     s.edits.tables.write_payload=write_payload; s.edits.tables.copy_payload=copy_payload; s.edits.apply_event=apply_event;
     s.edits.dirty=dirty; s.edits.get_range=get_range; s.edits.invalidate_range=invalidate;
-    s.dirty=dirty; s.query_new=query_new; s.query_add=query_add; s.query_release=query_release;
+    s.dirty=dirty;
     s.movie_sound=movie_sound; s.sound_info=info; s.edits.tables.reserve_events=reserve;
     s.sounds_suppressed=suppressed; s.set_sound_frame=set_frame; s.midi_error=midi;
     s.default_sound=default_sound;
@@ -152,30 +174,69 @@ static void append(Fixture *f, int kind, int frame, int cel, int style)
 }
 static void query_tests(void)
 {
-    Fixture f; MMActorSoundEditServices s; MMActorSoundQuery out; int fail;
-    for (fail=0; fail<3; ++fail)
+    Fixture f;
+    MMActorSoundEditServices s;
+    MMSoundQuery out = {0};
+    MMStorageAllocator allocator = {NULL, resize_query, free_query};
+    MMTagServices tags = {0};
+    int fail, original_refs = 2, resolved_refs = 0;
+    allocator.context = &f;
+    tags.retain = retain_query_tag;
+    tags.release = release_query_tag;
+    for (fail = 0; fail < 3; ++fail)
     {
-        s=init(&f); append(&f,MM_ACTOR_SOUND,4,-1,2); append(&f,MM_ACTOR_SOUND,4,-1,2);
-        f.state.firstEventInFrame=0; f.state.nextEvent=2; f.query_fail=fail;
-        memset(&out,0,sizeof(out)); out.volume=-7; out.tags=&s; out.context=&f; out.publish=outputs;
-        CHECK(mm_actor_sound_query(&f.state,&f.list,&f,2,0,&out,&tables,&s)==(fail==0));
-        CHECK(f.calls==0 && out.volume==(fail==1 ? -7 : fail==2 ? 100 : 101));
-        if (fail) CHECK(out.tags==&s && f.query_live==0); else { CHECK(out.tags==&f); query_release(&f,out.tags); }
+        s = init(&f);
+        append(&f, MM_ACTOR_SOUND, 4, -1, 2);
+        append(&f, MM_ACTOR_SOUND, 4, -1, 2);
+        append(&f, MM_ACTOR_SOUND, 4, -1, 2);
+        f.state.nextEvent = 3;
+        f.query_fail = fail;
+        out.volume = -7;
+        CHECK(mm_sound_tags_init(&out.tags, &allocator, &tags));
+        CHECK(mm_actor_sound_query(&f.state, &f.list, &f, 2, 0, &out, &tables, &s) == !fail);
+        CHECK(!f.calls && out.volume == (fail == 1 ? -7 : fail == 2 ? 101 : 102));
+        CHECK(out.tags.count == (fail ? 0U : 3U) && f.query_live == !fail);
+        if (!fail)
+        {
+            CHECK(mm_sound_tags_at(&out.tags, 0)->number == 10);
+            CHECK(mm_sound_tags_at(&out.tags, 1)->number == 11);
+            CHECK(mm_sound_tags_at(&out.tags, 2)->number == 12);
+        }
+        mm_sound_tags_dispose(&out.tags);
+        CHECK(!f.query_live);
         mm_actor_sounds_dispose(&f.list);
     }
-    s=init(&f); f.new_fail=1; memset(&out,0,sizeof(out)); out.tags=&s;
-    CHECK(!mm_actor_sound_query(&f.state,&f.list,&f,2,1,&out,&tables,&s) && f.calls==0 && out.tags==&s);
-    f.new_fail=0; f.fail_count=1;
-    CHECK(!mm_actor_sound_query(&f.state,&f.list,&f,2,1,&out,&tables,&s) && f.query_live==0);
-    f.fail_count=0;
-    CHECK(mm_actor_sound_query(&f.state,&f.list,&f,2,1,&out,&tables,&s) && out.tags==NULL && f.query_live==0);
+    s = init(&f);
+    f.query_fail = 1;
+    CHECK(mm_sound_tags_init(&out.tags, &allocator, &tags));
+    CHECK(!mm_actor_sound_query(&f.state, &f.list, &f, 2, 1, &out, &tables, &s) && !f.calls);
+    f.query_fail = 0;
+    f.fail_count = 1;
+    CHECK(!mm_actor_sound_query(&f.state, &f.list, &f, 2, 1, &out, &tables, &s) && !f.query_live);
+    f.fail_count = 0;
+    CHECK(mm_actor_sound_query(&f.state, &f.list, &f, 2, 1, &out, &tables, &s) && !out.tags.count && !f.query_live);
     mm_actor_sounds_dispose(&f.list);
-    s=init(&f); append(&f,MM_ACTOR_SOUND,4,-1,2); append(&f,MM_ACTOR_SOUND,4,-1,2);
-    f.state.nextEvent=2; f.data[0].sound.tag.sid=f.data[1].sound.tag.sid=0; f.resolve_fail=2;
-    memset(&out,0,sizeof(out)); out.tags=&s; out.volume=-7; out.context=&f; out.publish=outputs;
-    CHECK(!mm_actor_sound_query(&f.state,&f.list,&f,2,0,&out,&tables,&s));
-    CHECK(f.resolves==2 && f.query_live==0 && out.tags==&s && out.volume==100 && f.volume_seen==100);
-    CHECK(f.data[0].sound.tag.number==10 && f.data[1].sound.tag.number==11);
+
+    s = init(&f);
+    append(&f, MM_ACTOR_SOUND, 4, -1, 2);
+    append(&f, MM_ACTOR_SOUND, 4, -1, 2);
+    f.state.nextEvent = 2;
+    f.data[0].sound.tag.sid = f.data[1].sound.tag.sid = 0;
+    f.data[0].sound.tag.cache = f.data[1].sound.tag.cache = &original_refs;
+    f.resolved_cache = &resolved_refs;
+    f.resolve_fail = 2;
+    out.volume = -7;
+    CHECK(mm_sound_tags_init(&out.tags, &allocator, &tags));
+    CHECK(!mm_actor_sound_query(&f.state, &f.list, &f, 2, 0, &out, &tables, &s));
+    CHECK(f.resolves == 2 && !f.query_live && !out.tags.count && out.volume == 100);
+    CHECK(original_refs == 2 && !resolved_refs);
+    f.resolve_fail = 0;
+    CHECK(mm_actor_sound_query(&f.state, &f.list, &f, 2, 0, &out, &tables, &s));
+    CHECK(out.tags.count == 2 && original_refs == 2 && resolved_refs == 2);
+    CHECK(mm_sound_tags_at(&out.tags, 0)->number == 110 && mm_sound_tags_at(&out.tags, 1)->number == 111);
+    CHECK(f.data[0].sound.tag.number == 10 && f.data[1].sound.tag.number == 11);
+    mm_sound_tags_dispose(&out.tags);
+    CHECK(original_refs == 2 && !resolved_refs);
     mm_actor_sounds_dispose(&f.list);
 }
 static void edit_tests(void)

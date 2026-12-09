@@ -18,23 +18,26 @@ static MMStudioListenerIcon row_icon(MMStudioListenerSlot slot, const MMStudioLi
 {
     if (is_motion(slot))
         return MM_STUDIO_LISTENER_MATCH;
-    if (row->count > 1)
+    if (row->cues.tags.count > 1)
         return MM_STUDIO_LISTENER_CHAIN;
-    return row->loop ? MM_STUDIO_LISTENER_LOOP : MM_STUDIO_LISTENER_SINGLE;
+    return row->cues.loop ? MM_STUDIO_LISTENER_LOOP : MM_STUDIO_LISTENER_SINGLE;
 }
 
 static int init_row(MMStudioListenerRow *row, MMStudioListenerSlot slot, const MMStudioListenerServices *s)
 {
     MMSoundOwner *sound;
     MMU32 index;
-    int status = s->query(s->context, styles[slot], is_motion(slot), row);
+    int status;
+    if (!mm_sound_tags_init(&row->cues.tags, s->allocator, s->tags))
+        return 0;
+    status = s->query(s->context, styles[slot], is_motion(slot), &row->cues);
     if (status <= 0)
         return status;
-    row->volume = row->initial_volume;
-    for (index = 0; index < row->count; ++index)
+    row->volume = row->cues.volume;
+    for (index = 0; index < row->cues.tags.count; ++index)
     {
         sound = NULL;
-        status = s->fetch(s->context, row->tags, index, &sound);
+        status = s->fetch(s->context, mm_sound_tags_at(&row->cues.tags, index), &sound);
         if (status <= 0 || !sound)
         {
             mm_sound_owner_release(sound);
@@ -54,28 +57,16 @@ static int init_row(MMStudioListenerRow *row, MMStudioListenerSlot slot, const M
     return ROW_EMPTY;
 }
 
-int mm_studio_listener_dispose(MMStudioListener *listener, const MMStudioListenerServices *s)
+void mm_studio_listener_dispose(MMStudioListener *listener)
 {
-    int index, status = 1;
+    int index;
     for (index = 0; index < MM_STUDIO_LISTENER_SLOTS; ++index)
-    {
-        MMStudioListenerRow *row = &listener->rows[index];
-        void *tags = row->tags;
-        row->tags = NULL;
-        row->count = 0;
-        if (tags)
-        {
-            int released = s->release_tags(s->context, tags);
-            if (status > 0 && released < 0)
-                status = released;
-        }
-    }
-    return status;
+        mm_sound_tags_dispose(&listener->rows[index].cues.tags);
 }
 
 int mm_studio_listener_init(MMStudioListener *listener, int actor, MMI32 object, const MMStudioListenerServices *s)
 {
-    int speech, effect, status, cleanup;
+    int speech, effect, status;
     listener->object = actor ? object : 0;
     speech = init_row(&listener->rows[MM_STUDIO_LISTENER_SPEECH], MM_STUDIO_LISTENER_SPEECH, s);
     status = speech;
@@ -92,8 +83,8 @@ int mm_studio_listener_init(MMStudioListener *listener, int actor, MMI32 object,
     }
     if (status > 0)
         return 1;
-    cleanup = mm_studio_listener_dispose(listener, s);
-    return status == 0 && cleanup < 0 ? cleanup : status;
+    mm_studio_listener_dispose(listener);
+    return status;
 }
 
 int mm_studio_listener_volume(MMStudioListener *listener, MMI32 slot, MMI32 volume)
@@ -117,7 +108,7 @@ int mm_studio_listener_preview(const MMStudioListener *listener, MMI32 slot, int
     if (slot < 0 || slot >= MM_STUDIO_LISTENER_SLOTS)
         return 0;
     row = &listener->rows[slot];
-    if (!row->count || row->volume < 0)
+    if (!row->cues.tags.count || row->volume < 0)
         return 1;
     status = s->stop(s->context);
     if (status <= 0)
@@ -125,12 +116,12 @@ int mm_studio_listener_preview(const MMStudioListener *listener, MMI32 slot, int
     request.object = listener->object;
     request.volume = row->volume;
     request.priority = 1;
-    request.loop = row->loop;
+    request.loop = row->cues.loop;
     request.actor = 1; /* Match the native Listener queue, including scene cues. */
-    for (index = 0; index < row->count; ++index)
+    for (index = 0; index < row->cues.tags.count; ++index)
     {
         sound = NULL;
-        status = s->fetch(s->context, row->tags, index, &sound);
+        status = s->fetch(s->context, mm_sound_tags_at(&row->cues.tags, index), &sound);
         if (status > 0 && sound && !mm_sound_owner_state(sound)->invalid)
         {
             request.sound = sound;
@@ -153,7 +144,7 @@ int mm_studio_listener_accept(const MMStudioListener *listener, const MMStudioLi
     for (index = 0; index < MM_STUDIO_LISTENER_SLOTS; ++index)
     {
         const MMStudioListenerRow *row = &listener->rows[index];
-        if (row->count && row->volume != row->initial_volume)
+        if (row->cues.tags.count && row->volume != row->cues.volume)
         {
             edits[count].style = styles[index];
             edits[count].volume = row->volume;

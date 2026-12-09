@@ -1590,15 +1590,17 @@ class TrackTestActor : public Actor
         _owner.runtime.state.frame=4; _owner.runtime.state.action=0; _owner.runtime.state.cel=5; _owner.runtime.state.celCount=4;
         _owner.runtime.first=1; _owner.runtime.last=30; _owner.runtime.life_dirty=false;
         _owner.runtime.state.firstEventInFrame=6; _owner.runtime.state.nextEvent=9; _owner.runtime.state.actionEvent=1; _owner.runtime.state.addEvent=0;
-        PDynamicArray tags = pvNil;
-        LegacyLong volume=12345;
-        bool loop=false, ok=false;
+        MMSoundQuery cues{};
+        if (!mm_sound_tags_init(&cues.tags, nullptr, mm_tag_local_cache_services()))
+            return false;
+        cues.volume = 12345;
+        bool ok = false;
         if (mode == 9) (TrackTestTemplate::From(_Template()))->FailAfter(2);
         if (mode == 10 || mode == 11 || mode == 12) (TrackTestTemplate::From(_Template()))->FailNextFetch();
         switch (mode)
         {
-        case 0: ok=FQuerySnd(2,false,&tags,&volume,&loop); break;
-        case 1: case 10: ok=FQuerySnd(2,true,&tags,&volume,&loop); break;
+        case 0: ok=FQuerySnd(2,false,&cues); break;
+        case 1: case 10: ok=FQuerySnd(2,true,&cues); break;
         case 2: case 11: ok=FSetVlmSnd(2,false,333); break;
         case 3: ok=FSetVlmSnd(2,true,333); break;
         case 4: case 12: ok=FDeleteSndCore(2,false); break;
@@ -1610,17 +1612,17 @@ class TrackTestActor : public Actor
         case 14: _RemoveAev(1,true); ok=true; break;
         }
         auto record = [&](const void *p, size_t n) { return !snapshot || std::fwrite(p,1,n,snapshot)==n; };
-        LegacyLong values[] = {mode,ok,volume,loop,_owner.runtime.state.frame,_owner.runtime.state.action,_owner.runtime.state.cel,_owner.runtime.state.firstEventInFrame,
+        LegacyLong values[] = {mode,ok,cues.volume,cues.loop,_owner.runtime.state.frame,_owner.runtime.state.action,_owner.runtime.state.cel,_owner.runtime.state.firstEventInFrame,
             _owner.runtime.state.nextEvent,_owner.runtime.state.actionEvent,_owner.runtime.state.addEvent,mm_actor_events_count(_owner.track.events),static_cast<LegacyLong>(_owner.sounds.count),
-            tags ? tags->IvMac() : -1};
+            cues.tags.count ? static_cast<LegacyLong>(cues.tags.count) : -1};
         bool saved=record(values,sizeof(values));
-        for (long i=0; tags && i<tags->IvMac(); ++i)
+        for (MMU32 i = 0; i < cues.tags.count; ++i)
         {
-            MMTag tag; tags->Get(i,&tag);
-            LegacyUlong v[] = {static_cast<LegacyUlong>(tag.sid),tag.type,tag.number};
+            const auto tag = mm_sound_tags_at(&cues.tags, i);
+            LegacyUlong v[] = {static_cast<LegacyUlong>(tag->sid), tag->type, tag->number};
             saved=saved && record(v,sizeof(v));
         }
-        ReleasePpo(&tags);
+        mm_sound_tags_dispose(&cues.tags);
         for (long i=0; i<mm_actor_events_count(_owner.track.events); ++i)
         {
             ActorEvent::Base event; mm_actor_events_get_fixed(_owner.track.events, i,&event);

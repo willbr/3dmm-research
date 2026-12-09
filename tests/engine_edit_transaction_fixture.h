@@ -22,18 +22,20 @@ static bool TestActorSoundTransaction(PMovie parent)
         const MMTag missing = {ksidUseCrf, resource, kctgMsnd, 999999};
         ok = ok && actor->FSetSnd(tag, tYes, tNo, tNo, 24576, stySfx) &&
              !actor->FSetSnd(missing, tNo, tNo, tNo, 12345, stySfx);
-        PDynamicArray tags = nullptr;
-        LegacyLong volume = 0;
-        bool loop = false;
-        ok = ok && actor->FQuerySnd(stySfx, false, &tags, &volume, &loop) &&
-             tags && tags->IvMac() == 1 && volume == 24576 && loop;
+        MMSoundQuery cues{};
+        const auto refs = resource->references->count;
+        const bool initialized = mm_sound_tags_init(&cues.tags, nullptr, mm_tag_local_cache_services()) != 0;
+        ok = ok && initialized && actor->FQuerySnd(stySfx, false, &cues) &&
+             cues.tags.count == 1 && cues.volume == 24576 && cues.loop &&
+             resource->references->count == refs + 1;
         if (ok)
         {
-            MMTag read;
-            tags->Get(0, &read);
-            ok = read.sid == tag.sid && read.cache == tag.cache && read.type == tag.type && read.number == tag.number;
+            const auto read = mm_sound_tags_at(&cues.tags, 0);
+            ok = read->sid == tag.sid && read->cache == tag.cache && read->type == tag.type &&
+                 read->number == tag.number;
         }
-        ReleasePpo(&tags);
+        mm_sound_tags_dispose(&cues.tags);
+        ok = ok && resource->references->count == refs;
     }
     if (movie)
         movie->ClearUndo();

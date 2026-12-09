@@ -5229,8 +5229,13 @@ empty label. Browsers read archive names for stored entries and use the
 selected file's leaf for a new import. Unnamed archive entries keep the
 prior skip behavior.
 
-Next, move ownership of Studio's Listener tag lists into C89. Keep the
-authored cue order and embedded cache lifetimes through repeated audition.
+Studio's Listener now owns ordered C89 cue lists. Actor queries resolve
+embedded tags in the owned list, and scene queries retain tags before
+releasing the temporary sound packet. Duplicates remain in authored order
+and the list keeps each embedded cache alive through repeated auditions.
+
+Next, move native scene sound packet allocation and cache ownership into
+the C89 scene sound services used for playback, editing, and undo.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

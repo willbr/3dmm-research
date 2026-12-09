@@ -82,27 +82,26 @@ int mm_actor_sound_volume(MMActorState *state, MMActorSounds *list, void *events
         s->dirty(s->context);
     return 1;
 }
-static int append(void *query, MMActorSound *sound, MMActorSoundQuery *out,
-                   const MMActorSoundEditServices *s)
+static int append(const MMActorSound *sound, MMSoundQuery *out, const MMActorSoundEditServices *s)
 {
-    if (!sound->tag.sid && !s->runtime.resolve(s->runtime.context, &sound->tag, sound->child)) return 0;
-    if (!s->query_add(s->context, query, &sound->tag)) return 0;
+    MMTag *tag = mm_sound_tags_add(&out->tags, &sound->tag);
+    if (!tag || (!tag->sid && !s->runtime.resolve(s->runtime.context, tag, sound->child)))
+        return 0;
     out->volume = sound->volume;
     out->loop = sound->loop != 0;
-    if (out->publish) out->publish(out->context, out->volume, out->loop);
     return 1;
 }
 int mm_actor_sound_query(const MMActorState *state, const MMActorSounds *list, void *events,
-                               MMI32 style, int motion, MMActorSoundQuery *out,
-                               const MMActorMotionServices *m, const MMActorSoundEditServices *s)
+                         MMI32 style, int motion, MMSoundQuery *out,
+                         const MMActorMotionServices *m, const MMActorSoundEditServices *s)
 {
-    void *query = s->query_new(s->context);
     MMActorSound sound;
     MMActorMotionSound record;
     MMActorEvent event;
     MMI32 i, frame;
-    MMU32 j, count = 0;
-    if (!query) return 0;
+    MMU32 j;
+    if (!mm_sound_tags_reserve(&out->tags, MM_ACTOR_SOUND_GROW))
+        return 0;
     if (!motion)
         for (i = state->firstEventInFrame; i < state->nextEvent; ++i)
         {
@@ -110,8 +109,7 @@ int mm_actor_sound_query(const MMActorState *state, const MMActorSounds *list, v
             if (event.aet != MM_ACTOR_SOUND) continue;
             m->payload(events, i, &sound);
             if (sound.style != style || sound.cel != -1) continue;
-            if (!append(query, &sound, out, s)) goto fail;
-            ++count;
+            if (!append(&sound, out, s)) goto fail;
         }
     if (motion)
     {
@@ -120,16 +118,15 @@ int mm_actor_sound_query(const MMActorState *state, const MMActorSounds *list, v
         {
             mm_actor_sounds_get(list, j, &record);
             if (record.sound.style != style || record.sound.cel != frame) continue;
-            if (!append(query, &record.sound, out, s)) goto fail;
-            ++count;
+            if (!append(&record.sound, out, s)) goto fail;
             break;
         }
     }
-    if (!count) { s->query_release(s->context, query); query = 0; }
-    out->tags = query;
+    if (!out->tags.count)
+        mm_sound_tags_dispose(&out->tags);
     return 1;
 fail:
-    s->query_release(s->context, query);
+    mm_sound_tags_dispose(&out->tags);
     return 0;
 }
 int mm_actor_sound_delete(MMActorState *state, MMActorSounds *list, void *events,

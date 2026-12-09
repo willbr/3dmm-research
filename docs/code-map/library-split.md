@@ -8696,6 +8696,13 @@ entry is skipped. A portfolio import uses the selected filename's leaf
 for its new row. The UI copies each name into its existing control or
 string table before the callback returns.
 
+Studio's actor and scene sound queries fill the Listener's ordered
+`MMSoundTags` lists directly. Each embedded entry retains its cache until
+list disposal. The actor query resolves its owned copy so rebinding leaves
+the event's reference intact. The scene query retains its entries before
+releasing the source packet. Playback fetches by typed tag from the same
+list on each audition, including duplicate entries and their queue positions.
+
 The reader retains native foreign-header semantics: only the order/system
 markers swap; style and volume remain in native byte order because the original
 reader used the background mask. Direct failures retain already published state;

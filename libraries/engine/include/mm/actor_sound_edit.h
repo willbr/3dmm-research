@@ -16,9 +16,6 @@ typedef struct MMActorSoundEditServices
     MMActorSoundServices runtime;
     MMActorEditServices edits;
     void (*dirty)(void *);
-    void *(*query_new)(void *);
-    int (*query_add)(void *, void *query, const MMTag *);
-    void (*query_release)(void *, void *query);
     MMMovieSoundServices (*movie_sound)(void *);
     void (*sound_info)(void *, void *resource, MMActorSoundInfo *);
     int (*sounds_suppressed)(void *);
@@ -27,23 +24,16 @@ typedef struct MMActorSoundEditServices
     int (*default_sound)(void *, MMI32 action, MMI32 cel, int *exists, MMTag *);
     struct MMFrameSoundQueue *frame_queue; /* Optional pending audio for transactional edits. */
 } MMActorSoundEditServices;
-typedef struct MMActorSoundQuery
-{
-    void *tags; /* Replaced only on success; borrowed tags, owning host table. */
-    MMI32 volume;
-    int loop;
-    void *context;
-    void (*publish)(void *, MMI32 volume, int loop);
-} MMActorSoundQuery;
 /* Valid runtime tables and cursors are required. Mutations are intentionally
  * partial on failure. Queries publish volume/loop after each successful append,
  * even if a later resolve/append fails; no-match leaves these values unchanged.
- * Host table allocations are released on failure or empty success. */
+ * The initialized query list starts empty. Failures and empty results release
+ * any list allocation. */
 int mm_actor_sound_volume(MMActorState *, MMActorSounds *, void *events, MMI32 style,
                                 int motion, MMI32 volume, const MMActorMotionServices *,
                                 const MMActorSoundEditServices *);
 int mm_actor_sound_query(const MMActorState *, const MMActorSounds *, void *events, MMI32 style,
-                               int motion, MMActorSoundQuery *, const MMActorMotionServices *,
+                               int motion, MMSoundQuery *, const MMActorMotionServices *,
                                const MMActorSoundEditServices *);
 int mm_actor_sound_delete(MMActorState *, MMActorSounds *, void *events, MMI32 style, int motion,
                                 const MMActorMotionServices *, const MMActorSoundEditServices *);

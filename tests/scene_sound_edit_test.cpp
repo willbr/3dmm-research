@@ -186,18 +186,17 @@ static void Query(PScene scene, int style)
         Access::Packet(p);
         ReleasePpsse(&p);
     }
-    PDynamicArray tags = nullptr;
-    long volume = -17;
-    bool loop = true;
-    Value(scene->FQuerySnd(style, &tags, &volume, &loop));
-    Value(tags != nullptr);
-    Value(volume);
-    Value(loop);
-    if (tags)
-    {
-        Value(tags->IvMac());
-        ReleasePpo(&tags);
-    }
+    MMSoundQuery cues{};
+    CHECK(mm_sound_tags_init(&cues.tags, nullptr, mm_tag_local_cache_services()));
+    cues.volume = -17;
+    cues.loop = 1;
+    Value(scene->FQuerySnd(style, &cues));
+    Value(cues.tags.count != 0);
+    Value(cues.volume);
+    Value(cues.loop);
+    if (cues.tags.count)
+        Value(cues.tags.count);
+    mm_sound_tags_dispose(&cues.tags);
 }
 static bool Missing(const MissingSourceRequest &)
 {

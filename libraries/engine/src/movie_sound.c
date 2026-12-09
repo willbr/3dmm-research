@@ -5,6 +5,61 @@
 #include "mm/movie_save.h"
 #include "mm/sound_resource.h"
 #include <stddef.h>
+
+static MMArray sound_tag_array(MMSoundTags *list)
+{
+    MMArray array = {0};
+    array.storage = &list->storage;
+    array.width = sizeof(MMTag);
+    array.count = list->count;
+    return array;
+}
+int mm_sound_tags_init(MMSoundTags *list, const MMStorageAllocator *allocator, const MMTagServices *services)
+{
+    list->count = 0;
+    list->services = NULL;
+    if (!services || mm_storage_init(&list->storage, allocator) != MM_STORAGE_OK)
+        return 0;
+    list->services = services;
+    list->storage.min_grow[0] = 2 * sizeof(MMTag);
+    return 1;
+}
+void mm_sound_tags_dispose(MMSoundTags *list)
+{
+    if (!list->services)
+        return;
+    while (list->count)
+    {
+        MMTag *tags = (MMTag *)list->storage.buffers[0].data;
+        mm_tag_close(&tags[--list->count], list->services);
+    }
+    mm_storage_dispose(&list->storage);
+}
+int mm_sound_tags_reserve(MMSoundTags *list, MMU32 additional)
+{
+    MMArray array = sound_tag_array(list);
+    return mm_array_reserve(&array, additional, 0) == MM_STORAGE_OK;
+}
+const MMTag *mm_sound_tags_at(const MMSoundTags *list, MMU32 index)
+{
+    const MMTag *tags = (const MMTag *)list->storage.buffers[0].data;
+    return index < list->count ? &tags[index] : NULL;
+}
+MMTag *mm_sound_tags_add(MMSoundTags *list, const MMTag *tag)
+{
+    MMArray array = sound_tag_array(list);
+    MMTag value = *tag;
+    MMTag *entry;
+    MMU32 index;
+    if (mm_array_add(&array, &value, &index) != MM_STORAGE_OK)
+        return NULL;
+    list->count = array.count;
+    entry = mm_array_at(&array, index);
+    if (entry->cache)
+        mm_tag_dup(entry, list->services);
+    return entry;
+}
+
 static int find_parent(const MMChunkAccess *chunks, MMU32 type, MMU32 number, MMU32 *position,
                        MMChunkEntry *entry)
 {

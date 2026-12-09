@@ -33,16 +33,6 @@ MMActorSoundEditServices Actor::_SoundEditServices()
     if (_Scene())
         s.frame_queue = _Scene()->Pmvie()->SoundQueue();
     s.dirty = [](void *p) { static_cast<Actor *>(p)->_Scene()->MarkDirty(); };
-    s.query_new = [](void *) -> void * {
-        auto tags = DynamicArray::PglNew(sizeof(MMTag), kctagSndGrow);
-        if (tags) tags->SetMinGrow(kctagSndGrow);
-        return tags;
-    };
-    s.query_add = [](void *, void *query, const MMTag *value) {
-        auto tag = *value;
-        return int(static_cast<PDynamicArray>(query)->FAdd(&tag));
-    };
-    s.query_release = [](void *, void *query) { auto tags = static_cast<PDynamicArray>(query); ReleasePpo(&tags); };
     s.movie_sound = [](void *p) {
         return static_cast<Actor *>(p)->_Scene()->Pmvie()->SoundServices();
     };
@@ -180,22 +170,14 @@ bool Actor::FSetVlmSnd(long sty, bool fMotionMatch, long vlm)
     Query actor for current frame sounds
 
 ***************************************************************************/
-bool Actor::FQuerySnd(long sty, bool fMotionMatch, PDynamicArray *pglTagSnd, long *pvlm, bool *pfLoop)
+bool Actor::FQuerySnd(long sty, bool fMotionMatch, MMSoundQuery *out)
 {
-    AssertThis(0); AssertIn(sty, 0, styLim); AssertVarMem(pvlm); AssertVarMem(pfLoop);
-    struct Outputs { LegacyLong *volume; bool *loop; } outputs = {pvlm, pfLoop};
-    MMActorSoundQuery result = {};
-    result.context = &outputs;
-    result.publish = [](void *p, MMI32 volume, int loop) {
-        auto out = static_cast<Outputs *>(p); *out->volume = volume; *out->loop = loop != 0;
-    };
+    AssertThis(0); AssertIn(sty, 0, styLim); AssertVarMem(out);
     const auto state = _owner.runtime.state;
     const auto tables = mm_actor_track_motion_services();
     const auto services = _SoundEditServices();
-    bool ok = mm_actor_sound_query(&state, &_owner.sounds, _owner.track.events, sty, fMotionMatch,
-                                         &result, &tables, &services) != 0;
-    if (ok) *pglTagSnd = static_cast<PDynamicArray>(result.tags);
-    return ok;
+    return mm_actor_sound_query(&state, &_owner.sounds, _owner.track.events, sty, fMotionMatch,
+                                out, &tables, &services) != 0;
 }
 
 /***************************************************************************

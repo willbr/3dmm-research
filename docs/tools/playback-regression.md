@@ -44592,3 +44592,29 @@ six sampled seek images, authored frame order, ordered playback images,
 Studio sound requests and both audible Marcus PCM captures with silence
 trimmed. The retail comparison repeated 11 matches, 17 differences and
 eight inconclusive results. Evidence is in `tmp/c89-sound-display-names`.
+
+## C89 Listener cue lists (9 December 2026)
+
+The actor fixture checks in-order tags, initial and later allocation
+failures, and embedded cache rebinding without releasing the event's
+original reference. The scene fixture checks that the list still owns
+its tag after packet release. The Listener fixture checks chained
+audition, an invalid entry, a missing resource, and cache release after
+disposal or failed initialization.
+
+Studio and Marcus rebuilt and Marcus relaunched. All 126 x64 and seven
+standalone x86 checks passed, including strict C89 syntax. The first
+classic Windows x86 save/load run failed its template construction count.
+The same binary passed on retry and reproduced the 99,001-byte sound
+resource trace. The actor, movie and scene sound edit traces and Studio's
+authoring save matched the prior bytes.
+
+Studio played both imported cues on two successive Listener auditions.
+It reproduced the previous label images and auditioned the scene on
+Listener entry, after crossing a silent actor, and after roll-off.
+Sound and caption suite `20261209T155548Z-5a30f2e9` completed 12 runs with
+fresh Studio and Marcus captures and cached retail. Each player's six
+seek images, authored frame order, playback image sequence, Studio's
+sound requests and two audible Marcus PCM captures matched the prior
+results. The retail comparisons repeated 11 matches, 17 differences and
+eight inconclusive results. Evidence is in `tmp/c89-listener-cue-lists`.

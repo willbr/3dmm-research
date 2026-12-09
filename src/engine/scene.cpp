@@ -756,18 +756,6 @@ MMSceneSoundEditServices Scene::_SoundEditServices()
         return value;
     };
     s.fetch_input = [](void *, const MMTag *value) -> void * { return EngineSound::Fetch(*value); };
-    s.create_tag_list = [](void *, MMI32 count) -> void * { return DynamicArray::PglNew(sizeof(MMTag), count); };
-    s.resize_tag_list = [](void *, void *list, MMI32 count) -> int {
-        return static_cast<PDynamicArray>(list)->FSetIvMac(count);
-    };
-    s.put_list_tag = [](void *, void *list, MMI32 index, const MMTag *value) {
-        auto tag = *value;
-        static_cast<PDynamicArray>(list)->Put(index, &tag);
-    };
-    s.release_list = [](void *, void *list) {
-        auto p = static_cast<PDynamicArray>(list);
-        ReleasePpo(&p);
-    };
     s.actor_count = [](void *p) -> MMI32 { return static_cast<PScene>(p)->Cactr(); };
     s.actor_sound = [](void *p, MMI32 index) -> int {
         auto actor = static_cast<PScene>(p)->PactrAt(index);
@@ -800,9 +788,6 @@ MMSceneSoundEditServices Scene::_SoundEditServices()
             break;
         case MM_SCENE_SOUND_OFFSET_OVERFLOW:
             Assert(false, "overflow in background sound offset");
-            break;
-        case MM_SCENE_SOUND_LIST_RESIZE:
-            Assert(false, "PglNew should have ensured space");
             break;
         }
     };
@@ -983,33 +968,12 @@ void Scene::PlayBkgdSnd(void)
  *  fFalse if an error occurs
  *
  ****************************************************/
-bool Scene::FQuerySnd(long sty, PDynamicArray *ppgltagSnd, long *pvlm, bool *pfLoop)
+bool Scene::FQuerySnd(long sty, MMSoundQuery *out)
 {
     AssertThis(0);
-    AssertVarMem(ppgltagSnd);
-    AssertVarMem(pvlm);
-    AssertVarMem(pfLoop);
-    auto services = _SoundEditServices();
-    struct Output
-    {
-        PDynamicArray *list;
-        long *volume;
-        bool *loop;
-    } output = {ppgltagSnd, pvlm, pfLoop};
-    services.query_context = &output;
-    services.publish_query = [](void *p, void *list, int metadata, MMI32 volume, int loop) {
-        auto out = static_cast<Output *>(p);
-        *out->list = static_cast<PDynamicArray>(list);
-        if (metadata)
-        {
-            *out->volume = volume;
-            *out->loop = loop != 0;
-        }
-    };
-    void *list = nullptr;
-    MMI32 volume = 0;
-    int loop = 0;
-    return mm_scene_sound_query(sty, &list, &volume, &loop, &services) != 0;
+    AssertVarMem(out);
+    const auto services = _SoundEditServices();
+    return mm_scene_sound_query(sty, out, &services) != 0;
 }
 
 /****************************************************

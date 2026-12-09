@@ -6,11 +6,6 @@ typedef struct Undo
     MMSceneSoundUndo state;
     int refs;
 } Undo;
-typedef struct List
-{
-    int count;
-    MMTag tags[8];
-} List;
 typedef struct Editor
 {
     Fixture base; /* Packet fixture context is the initial member. */
@@ -24,15 +19,12 @@ typedef struct Editor
     MMTag tags[3];
     Undo *active;
     int alloc_calls, fail_at, grow_attempts, fail_grow, grow_failures, relocate_at, relocations;
-    int fail_child, fail_list, fail_resize, fail_new_undo, fail_commit;
-    int list_live, undo_live, commits, clears, issues[5], event_plays, publications, published_metadata,
-        child_changes_frame;
+    int fail_child, fail_new_undo, fail_commit;
+    int undo_live, commits, clears, issues[MM_SCENE_SOUND_OFFSET_OVERFLOW + 1], event_plays, child_changes_frame;
     int input_resolve_fail, input_fetch_fail, input_mutate, packet_fetch_fail, closes, releases;
     int input_graph_changed, input_refs;
-    int check_query_release, released_query_checked;
+    MMSoundQuery *query_during_packet_release;
     int fail_switch, fail_seek, fail_get, fail_restore, flushes, queue_plays, switched, seeks;
-    MMI32 published_volume;
-    void *published_list;
 } Editor;
 static void *edit_allocate(void *p, MMI32 bytes)
 {
@@ -67,11 +59,12 @@ static void release_packet(void *p, MMSceneSound *packet)
     Editor *e = (Editor *)p;
     int i;
     CHECK(packet);
-    if (e->check_query_release)
+    if (e->query_during_packet_release)
     {
-        CHECK(e->published_metadata && e->published_list && e->published_volume == packet->vlm);
-        CHECK(((List *)e->published_list)->count == packet->ctagc);
-        ++e->released_query_checked;
+        CHECK(e->query_during_packet_release->tags.count == (MMU32)packet->ctagc);
+        CHECK(e->query_during_packet_release->volume == packet->vlm);
+        CHECK(e->query_during_packet_release->loop == 1);
+        e->query_during_packet_release = NULL;
     }
     ++e->releases;
     for (i = 0; i < packet->ctagc; ++i)
@@ -174,51 +167,6 @@ static void *fetch_input(void *p, const MMTag *tag)
     Editor *e = (Editor *)p;
     int index = (int)(tag - e->tags);
     return e->input_fetch_fail == index + 1 ? NULL : resource(e, tag->number);
-}
-static void *new_list(void *p, MMI32 count)
-{
-    Editor *e = (Editor *)p;
-    void *out;
-    CHECK(count < 8);
-    if (e->fail_list)
-        return NULL;
-    out = calloc(1, sizeof(List));
-    CHECK(out);
-    ++e->list_live;
-    return out;
-}
-static int resize_list(void *p, void *list, MMI32 count)
-{
-    Editor *e = (Editor *)p;
-    if (e->fail_resize)
-        return 0;
-    ((List *)list)->count = count;
-    return 1;
-}
-static void put_tag(void *p, void *list, MMI32 index, const MMTag *tag)
-{
-    (void)p;
-    CHECK(index >= 0 && index < ((List *)list)->count);
-    ((List *)list)->tags[index] = *tag;
-}
-static void release_list(void *p, void *list)
-{
-    Editor *e = (Editor *)p;
-    CHECK(e->list_live > 0);
-    --e->list_live;
-    free(list);
-}
-static void publish_query(void *p, void *list, int metadata, MMI32 volume, int loop)
-{
-    Editor *e = (Editor *)p;
-    ++e->publications;
-    e->published_list = list;
-    if (metadata)
-    {
-        e->published_metadata = 1;
-        e->published_volume = volume;
-        CHECK(loop == 1);
-    }
 }
 static MMI32 actors(void *p)
 {
@@ -390,10 +338,6 @@ static void editor_init(Editor *e)
     s->movie_sound = movie_sound;
     s->unused_child = unused_child;
     s->fetch_input = fetch_input;
-    s->create_tag_list = new_list;
-    s->resize_tag_list = resize_list;
-    s->put_list_tag = put_tag;
-    s->release_list = release_list;
     s->actor_count = actors;
     s->actor_sound = actor_sound;
     s->dirty = dirty;
@@ -459,7 +403,7 @@ static void editor_clean(Editor *e)
     while (e->frames->rows.count)
         CHECK(mm_scene_owner_erase_frame(&e->owner, e->frames->rows.count - 1, &e->s.events.owners));
     mm_scene_track_dispose(e->frames);
-    CHECK(!e->undo_live && !e->list_live);
+    CHECK(!e->undo_live);
     clean(&e->base);
 }
 static void additions(void)
@@ -552,42 +496,40 @@ static void queries(void)
 {
     Editor e;
     MMSceneSound *p;
-    void *list;
-    MMI32 volume;
-    int found, loop;
+    MMSoundQuery out = {0};
+    MMTagServices tags = {0};
+    MMStorageAllocator allocator = {NULL, resize_track, release_track};
+    int found;
     editor_init(&e);
+    tags.retain = retain_input;
+    tags.release = release_input;
+    allocator.context = &e;
+    CHECK(mm_sound_tags_init(&out.tags, &allocator, &tags));
     p = (MMSceneSound *)&e;
     found = 1;
     CHECK(mm_scene_sound_get(2, &found, &p, &e.s) && !found && p == (MMSceneSound *)&e);
-    volume = -17;
-    loop = 7;
-    list = &e;
-    CHECK(mm_scene_sound_query(2, &list, &volume, &loop, &e.s) && !list && volume == -17 && loop == 7);
+    out.volume = -17;
+    out.loop = 7;
+    CHECK(mm_scene_sound_query(2, &out, &e.s) && !out.tags.count && out.volume == -17 && out.loop == 7);
     seed(&e, 2);
     frame_packet(&e, 0)->fLoop = 0x01000000;
-    e.s.query_context = &e;
-    e.s.publish_query = publish_query;
-    e.check_query_release = 1;
-    CHECK(mm_scene_sound_query(2, &list, &volume, &loop, &e.s));
-    CHECK(list && volume == 80 && loop == 1 && e.base.refs[1] == 1);
-    CHECK(e.publications == 3 && e.published_metadata && e.published_volume == 80 && e.published_list == list);
-    CHECK(e.released_query_checked == 1);
-    e.check_query_release = 0;
-    CHECK(((List *)list)->tags[0].cache == &e.base);
-    release_list(&e, list);
+    e.query_during_packet_release = &out;
+    CHECK(mm_scene_sound_query(2, &out, &e.s));
+    CHECK(!e.query_during_packet_release && out.tags.count == 1 && out.volume == 80 && out.loop == 1);
+    CHECK(mm_sound_tags_at(&out.tags, 0)->cache == &e.base && e.base.refs[1] == 1 && e.input_refs == 3);
+    mm_sound_tags_dispose(&out.tags);
+    CHECK(e.input_refs == 2);
     e.fail_at = e.alloc_calls + 1;
     p = (MMSceneSound *)&e;
     CHECK(!mm_scene_sound_get(2, &found, &p, &e.s) && !found && !p);
     e.fail_at = 0;
-    e.fail_list = 1;
-    volume = -17;
-    loop = 7;
-    CHECK(!mm_scene_sound_query(2, &list, &volume, &loop, &e.s) && !list && volume == -17 && loop == 7 &&
-          e.base.refs[1] == 1);
-    e.fail_list = 0;
-    e.fail_resize = 1;
-    CHECK(!mm_scene_sound_query(2, &list, &volume, &loop, &e.s) && !list && !e.list_live && e.base.refs[1] == 1);
-    CHECK(e.issues[MM_SCENE_SOUND_LIST_RESIZE] == 1);
+    e.fail_grow = e.grow_attempts + 1;
+    out.tags.storage.min_grow[0] = 0; /* Fail the exact allocation without a speculative retry. */
+    out.volume = -17;
+    out.loop = 7;
+    CHECK(!mm_scene_sound_query(2, &out, &e.s) && !out.tags.count && out.volume == -17 && out.loop == 7);
+    CHECK(e.base.refs[1] == 1 && e.input_refs == 2 && e.grow_failures == 1);
+    mm_sound_tags_dispose(&out.tags);
     editor_clean(&e);
 }
 static void indicators_and_restore(void)

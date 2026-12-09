@@ -20,6 +20,7 @@
 #include "studio.h"
 #include <exception>
 #include "document_storage_host.h"
+#include "handle_services.h"
 #include "movie_sound.h"
 ASSERTNAME
 
@@ -1071,49 +1072,25 @@ struct EaselListen::ListenerHost : DocumentStorageHost
 {
     EaselListen &easel;
     const MMStudioListenerServices services = {
-        this, Query, ReleaseTags, Fetch, SetName, ShowControls, Stop, Play, Apply};
+        this, Query, Fetch, SetName, ShowControls, Stop, Play, Apply,
+        KauaiCopyAllocator(), mm_tag_local_cache_services()};
 
     explicit ListenerHost(EaselListen &easel) : DocumentStorageHost(nullptr), easel(easel) {}
 
-    static int Query(void *context, MMI32 style, int motionMatch, MMStudioListenerRow *row)
+    static int Query(void *context, MMI32 style, int motionMatch, MMSoundQuery *out)
     {
         auto &host = *static_cast<ListenerHost *>(context);
-        PDynamicArray list = nullptr;
-        long volume = 0;
-        bool loop = false;
-        const int status = host.Guard([&] {
+        return host.Guard([&] {
             auto &easel = host.easel;
-            const bool ok = easel._pactr ? easel._pactr->FQuerySnd(style, motionMatch != 0, &list, &volume, &loop)
-                                       : easel._pscen->FQuerySnd(style, &list, &volume, &loop);
-            if (ok && list)
-                row->count = static_cast<MMU32>(list->IvMac());
-            return int(ok);
+            return int(easel._pactr ? easel._pactr->FQuerySnd(style, motionMatch != 0, out)
+                                   : easel._pscen->FQuerySnd(style, out));
         });
-        row->tags = list;
-        row->initial_volume = volume;
-        row->loop = loop;
-        return status;
     }
 
-    static int ReleaseTags(void *context, void *tags)
-    {
-        auto &host = *static_cast<ListenerHost *>(context);
-        const auto firstException = host.exception;
-        const int status = host.Guard([&] {
-            static_cast<PDynamicArray>(tags)->Release();
-            return 1;
-        });
-        if (firstException)
-            host.exception = firstException;
-        return status;
-    }
-
-    static int Fetch(void *context, void *tags, MMU32 index, MMSoundOwner **sound)
+    static int Fetch(void *context, const MMTag *tag, MMSoundOwner **sound)
     {
         return static_cast<ListenerHost *>(context)->Guard([&] {
-            MMTag tag;
-            static_cast<PDynamicArray>(tags)->Get(index, &tag);
-            *sound = EngineSound::Fetch(tag);
+            *sound = EngineSound::Fetch(*tag);
             return int(*sound != nullptr);
         });
     }
@@ -1194,9 +1171,7 @@ bool EaselListen::_FInit(PResourceCache prca, long kidEasel, PMovie pmvie, PActo
 EaselListen::~EaselListen(void)
 {
     AssertBaseThis(0);
-    ListenerHost host(*this);
-    mm_studio_listener_dispose(&_listener, &host.services);
-    host.Rethrow();
+    mm_studio_listener_dispose(&_listener);
 }
 
 bool EaselListen::FCmdVlm(PCommand pcmd)
@@ -1240,7 +1215,8 @@ void EaselListen::AssertValid(LegacyUlong grf)
 {
     EaselListen_PAR::AssertValid(fobjAllocated);
     for (const auto &row : _listener.rows)
-        AssertNilOrPo(static_cast<PDynamicArray>(row.tags), 0);
+        if (row.cues.tags.count)
+            AssertPvCb(row.cues.tags.storage.buffers[0].data, row.cues.tags.count * sizeof(MMTag));
 }
 
 void EaselListen::MarkMem(void)
@@ -1248,7 +1224,15 @@ void EaselListen::MarkMem(void)
     AssertThis(0);
     EaselListen_PAR::MarkMem();
     for (const auto &row : _listener.rows)
-        MarkMemObj(static_cast<PDynamicArray>(row.tags));
+    {
+        MarkPv(row.cues.tags.storage.buffers[0].data);
+        for (MMU32 i = 0; i < row.cues.tags.count; ++i)
+        {
+            const auto tag = mm_sound_tags_at(&row.cues.tags, i);
+            if (!tag->sid && tag->cache)
+                mm_resource_cache_mark(static_cast<MMResourceCache *>(tag->cache));
+        }
+    }
 }
 #endif // DEBUG
 

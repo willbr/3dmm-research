@@ -46,7 +46,6 @@ using namespace BRender;
 #include "mm/actor_create.h"
 
 const long kcrptGrow = 32;                                         // quantum growth for rpt
-const long kctagSndGrow = 2;                                       // quantum growth for tagSnd
 const long smmNil = -1;                                            // Not motion match sound
 const BRS kzrDefault = BR_SCALAR(-25.0);                           // initial default z position
 const BRS kdwrMax = BR_SCALAR(32767.0);                            // large BRS value
@@ -395,7 +394,7 @@ class Actor : public Actor_PAR
     // ActrSnd Routines
     bool FSetSnd(MMTag tag, tribool fLoop, tribool fQueue, tribool fActnCel, long vlm, long sty);
     bool FSetVlmSnd(long sty, bool fMotionMatch, long vlm); // Set the volume of a sound
-    bool FQuerySnd(long sty, bool fMotionMatch, PDynamicArray *pglTagSnd, long *pvlm, bool *pfLoop); // MMTag elements
+    bool FQuerySnd(long sty, bool fMotionMatch, MMSoundQuery *out);
     bool FDeleteSndCore(long sty, bool fMotionMatch);
     bool FSoundInFrm(void);
     bool FResolveAllSndTags(ChunkNumber cnoScen);

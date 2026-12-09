@@ -248,49 +248,31 @@ void mm_scene_sound_remove(MMI32 style, const MMSceneSoundEditServices *s)
     mm_scene_sound_update_indicator(s);
     s->dirty(s->context);
 }
-int mm_scene_sound_query(MMI32 style, void **list, MMI32 *volume, int *loop,
-                               const MMSceneSoundEditServices *s)
+int mm_scene_sound_query(MMI32 style, MMSoundQuery *out, const MMSceneSoundEditServices *s)
 {
-    MMSceneSound *p = NULL;
-    int found;
+    MMSceneSound *packet = NULL;
+    int found, ok;
     MMI32 i;
     MMSceneSoundTag entry;
-    *list = NULL;
-    if (s->publish_query)
-        s->publish_query(s->query_context, NULL, 0, 0, 0);
-    if (!mm_scene_sound_get(style, &found, &p, s))
+    if (!mm_scene_sound_get(style, &found, &packet, s))
         return 0;
     if (!found)
         return 1;
-    *list = s->create_tag_list(s->context, p->ctagc);
-    if (s->publish_query)
-        s->publish_query(s->query_context, *list, 0, 0, 0);
-    if (!*list)
+    ok = mm_sound_tags_reserve(&out->tags, (MMU32)packet->ctagc);
+    for (i = 0; ok && i < packet->ctagc; ++i)
     {
-        s->values.release(s->values.context, p);
-        return 0;
+        mm_scene_sound_get_tag(packet, i, &entry);
+        ok = mm_sound_tags_add(&out->tags, &entry.tag) != NULL;
     }
-    if (!s->resize_tag_list(s->context, *list, p->ctagc))
+    if (ok)
     {
-        s->diagnostic(s->context, MM_SCENE_SOUND_LIST_RESIZE);
-        s->release_list(s->context, *list);
-        *list = NULL;
-        if (s->publish_query)
-            s->publish_query(s->query_context, NULL, 0, 0, 0);
-        s->values.release(s->values.context, p);
-        return 0;
+        out->volume = packet->vlm;
+        out->loop = packet->fLoop != 0;
     }
-    for (i = 0; i < p->ctagc; ++i)
-    {
-        mm_scene_sound_get_tag(p, i, &entry);
-        s->put_list_tag(s->context, *list, i, &entry.tag);
-    }
-    *volume = p->vlm;
-    *loop = p->fLoop != 0;
-    if (s->publish_query)
-        s->publish_query(s->query_context, *list, 1, *volume, *loop);
-    s->values.release(s->values.context, p);
-    return 1;
+    else
+        mm_sound_tags_dispose(&out->tags);
+    s->values.release(s->values.context, packet);
+    return ok;
 }
 void mm_scene_sound_volume(MMI32 style, MMI32 volume, const MMSceneSoundEditServices *s)
 {

@@ -14,8 +14,7 @@ extern "C"
         MM_SCENE_SOUND_STYLE_MISSING,
         MM_SCENE_SOUND_MISSING,
         MM_SCENE_SOUND_QUEUE_RESTORE,
-        MM_SCENE_SOUND_OFFSET_OVERFLOW,
-        MM_SCENE_SOUND_LIST_RESIZE
+        MM_SCENE_SOUND_OFFSET_OVERFLOW
     };
     typedef struct MMSceneSoundValueServices
     {
@@ -38,12 +37,6 @@ extern "C"
         MMMovieSoundServices (*movie_sound)(void *);
         MMU32 (*unused_child)(void *);
         void *(*fetch_input)(void *, const MMTag *);
-        void *(*create_tag_list)(void *, MMI32 count);
-        int (*resize_tag_list)(void *, void *list, MMI32 count);
-        void (*put_list_tag)(void *, void *list, MMI32 index, const MMTag *);
-        void (*release_list)(void *, void *list);
-        void *query_context;
-        void (*publish_query)(void *, void *list, int metadata, MMI32 volume, int loop);
         MMI32 (*actor_count)(void *);
         int (*actor_sound)(void *, MMI32 index);
         void (*dirty)(void *), (*sound_frame)(void *, int value);
@@ -70,7 +63,8 @@ extern "C"
      * group prefix references; failed put disposes the shared temporary prefix once.
      * Effects/prefix mutations and dirty notifications are not rolled back on later
      * failures. get leaves the packet output untouched when absent; query leaves
-     * volume/loop untouched when absent/failing and returns borrowed list tags.
+     * volume/loop untouched when absent or failing. The initialized query list
+     * starts empty and retains the embedded tags on success.
      * A clear-undo callback may destroy the undo object: no state is accessed after it.
      * Undo targets/common object lifetime remain supplied by the host services.
      * Sound add resolves document tags in the caller's mutable input array. */
@@ -83,8 +77,7 @@ extern "C"
     int mm_scene_sound_get(MMI32 style, int *found, MMSceneSound **,
                                  const MMSceneSoundEditServices *);
     void mm_scene_sound_remove(MMI32 style, const MMSceneSoundEditServices *);
-    int mm_scene_sound_query(MMI32 style, void **list, MMI32 *volume, int *loop,
-                                   const MMSceneSoundEditServices *);
+    int mm_scene_sound_query(MMI32 style, MMSoundQuery *, const MMSceneSoundEditServices *);
     void mm_scene_sound_volume(MMI32 style, MMI32 volume, const MMSceneSoundEditServices *);
     /* Validate all distinct on-frame styles before applying allocation-free edits. */
     int mm_scene_sound_apply_levels(const MMSoundLevelEdit *, MMU32 count, const MMSceneSoundEditServices *);
