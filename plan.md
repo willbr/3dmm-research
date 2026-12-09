@@ -5469,7 +5469,13 @@ saved edit frame. The controller preserves the partial frame state if that
 final seek fails. A failed redo insertion still attempts to return to the edit
 frame before clearing undo.
 
-Next, route actor track and rename undo's scene seeks through the live runtime.
+Single-actor undo for tracks, names, and 3D text and group track undo share
+the C89 scene seek. Both controllers resolve the active scene after frame
+publication and the initial sound flush. A failed seek clears undo with its
+partial frame state. Batched renames operate directly on the movie's roll call.
+
+Next, route caption property and rich-text undo's saved-frame seek through
+the live C89 scene runtime.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

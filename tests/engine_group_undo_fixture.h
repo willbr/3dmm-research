@@ -110,7 +110,7 @@ static bool TestMoveGroupActors(PMovie movie, TrackTestActor *const actors[2])
     }
     for (int phase = 0; ok && phase < 2; ++phase)
     {
-        ok = phase ? movie->FRedo() : movie->FUndo();
+        ok = scene->FGotoFrm(phase ? 7 : 2) && (phase ? movie->FRedo() : movie->FUndo()) && scene->Nfrm() == 1;
         if (!ok)
             std::fprintf(stderr, "Group drag history phase %d failed\n", phase);
         for (int i = 0; ok && i < 2; ++i)

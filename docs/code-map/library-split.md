@@ -6628,8 +6628,10 @@ and exposes the roll-call name as borrowed counted units. C copies the name
 before renaming, then stores the captured value even when rename fails. The C
 scratch value preserves native code units, including embedded zeros.
 
-Toggle preserves scene-switch versus seek-failure handling: only the latter
-clears undo, then returns without touching an owner that clearing can destroy.
+Single-actor and group track undo share the C89 scene preparation. It binds
+the selected scene runtime, seeks, flushes sound and resolves the active scene
+again. A failed seek clears undo with its partial frame state, then returns
+without touching an owner that clearing can destroy.
 It retains the outgoing actor before removal/replacement, publishes changed IDs
 before insertion, retains name/ID mutations on insertion failure, and releases
 the incoming snapshot before clearing its pointer. Range invalidation precedes

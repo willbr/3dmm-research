@@ -2140,6 +2140,16 @@ static bool TestActorUndoRuntime(PMovie parent)
                     undo->SavedActor()!=nullptr,actor->CactRef(),copy->CactRef(),resource->CactRef(),x,y,z,named,name.Cch()};
                 ok=record(values,sizeof(values)) && record(name.Psz(),name.Cch()*sizeof(achar)) && changed;
             }
+            if (ok && mode == 4)
+            {
+                auto scene = movie->Pscen();
+                String name;
+                const auto id = actor->Arid();
+                ok = scene->FGotoFrm(5) && undo->FUndo(movie) && scene->Nfrm() == 1 &&
+                     movie->FGetName(id, &name) && name.FEqualSz(PszLit("before")) &&
+                     scene->FGotoFrm(7) && undo->FDo(movie) && scene->Nfrm() == 1 &&
+                     movie->FGetName(id, &name) && name.FEqualSz(PszLit("after"));
+            }
         }
         ReleasePpo(&undo); ReleasePpo(&copy); ReleasePpo(&actor); ReleasePpo(&movie);
         if (resource->CactRef()!=refs) { std::fprintf(stderr,"Actor undo reference leak at mode %d\n",mode); ok=false; }

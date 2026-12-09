@@ -1,6 +1,7 @@
 /* Actor undo converted from engine actredit.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_undo.h"
+#include "mm/scene_runtime.h"
 #include <stddef.h>
 #include <string.h>
 int mm_actor_undo_init(MMActorUndoState *state, MMMovieUndoContext *base, unsigned unit)
@@ -47,16 +48,28 @@ static int swap_name(MMActorUndoState *state, void *movie, MMI32 id, const MMAct
     state->name=current;
     return 1;
 }
+void *mm_actor_undo_prepare_scene(const MMMovieUndoContext *base, const MMActorUndoServices *s)
+{
+    MMSceneRuntimeServices runtime;
+    void *scene;
+    if (!s->switch_scene(s->context, base->movie, base->scene))
+        return NULL;
+    scene = s->current_scene(s->context, base->movie);
+    s->bind_runtime(s->context, scene, &runtime);
+    if (!mm_scene_goto(base->frame, &runtime))
+    {
+        s->clear_undo(s->context, base->movie);
+        return NULL;
+    }
+    s->flush(s->context, base->movie);
+    return s->current_scene(s->context, base->movie);
+}
 int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
 {
     MMMovieUndoContext base = *state->base;
-    void *scene,*old,*view; MMI32 id;
-    if (!s->switch_scene(s->context,base.movie,base.scene)) return 0;
-    scene=s->current_scene(s->context,base.movie);
-    if (!s->seek(s->context,scene,base.frame))
-    { s->clear_undo(s->context,base.movie); return 0; }
-    s->flush(s->context,base.movie);
-    scene=s->current_scene(s->context,base.movie);
+    void *scene = mm_actor_undo_prepare_scene(&base, s);
+    void *old,*view; MMI32 id;
+    if (!scene) return 0;
     old=s->find_actor(s->context,scene,state->actor_id);
     if (state->text.template_object)
     {

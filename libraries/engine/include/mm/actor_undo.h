@@ -27,13 +27,14 @@ typedef struct MMActorUndoState
     MMI32 scene_last;
     int has_scene_last, select_in_actor_view;
 } MMActorUndoState;
+struct MMSceneRuntimeServices;
 typedef struct MMActorUndoServices
 {
     void *context;
     int (*invoke_undo)(void *);
     int (*switch_scene)(void *,void *movie,MMI32 scene);
     void *(*current_scene)(void *,void *movie);
-    int (*seek)(void *,void *scene,MMI32 frame);
+    void (*bind_runtime)(void *, void *scene, struct MMSceneRuntimeServices *);
     void (*clear_undo)(void *,void *movie);
     void (*flush)(void *,void *movie);
     void (*play)(void *,void *movie);
@@ -66,6 +67,9 @@ typedef struct MMActorUndoServices
  * Dispose releases the actor; scalar/name values remain. Do not copy owners. */
 int mm_actor_undo_init(MMActorUndoState *, MMMovieUndoContext *, unsigned unit);
 int mm_actor_undo_set_name(MMActorUndoState *, const void *, MMU32 count);
+/* Switch, seek and flush, then return the active scene. A failed seek clears
+ * undo. Pass a copy of the saved movie/scene/frame context. */
+void *mm_actor_undo_prepare_scene(const MMMovieUndoContext *, const MMActorUndoServices *);
 /* Valid initialized movie/scene/actor handles are required. Callbacks cannot
  * reenter this controller except invoke_undo (virtual dispatch for redo).
  * find_name borrows native units until the next roll-call mutation. The

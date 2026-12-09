@@ -45871,3 +45871,30 @@ frames. The older port builds reproduced the same 15 seek images in suite
 and 60 playback positions per port, with the same 18 retail verdicts.
 
 Evidence is in `tmp/c89-content-undo-runtime`.
+
+## C89 actor undo frame seeks (9 December 2026)
+
+Single-actor undo and group track undo now share the C89 scene seek. The
+standalone fixtures check publication before the sound flush and a partial
+seek that clears undo. Native tests seek away before replaying a single-actor
+name swap and a two-actor move. Both restore the saved frame and the expected
+names or poses. The 2,100-byte group undo trace matched the preceding build
+on x64 and Classic x86.
+
+All 106 focused checks passed, including strict C89 and the Marcus C89 check.
+Classic save/reopen passed on an isolated retry after the intermittent
+template fixture failure. The actor, scene, world and Classic sound traces
+matched. Studio and Marcus rebuilt, and Marcus relaunched.
+
+Live Studio undid and redid an actor transform from the second scene. Both
+actions returned to frame five of the first scene and restored the expected
+pose. The saved movie and reopened pose reports matched the preceding build
+byte for byte. Suite `20261209T223547Z-d40ed328` completed twelve runs. All
+three players presented the 15 authored frames in order. Both ports matched
+11 retail seek images and differed by one pixel on each of the four frames
+with the edited pose. The preceding builds reproduced all 15 seek images
+per port in `20261209T223716Z-bd81740f`. The actor-audio case reproduced 60
+seek images and 60 playback positions per port, all twelve SDL sound requests
+and the same 18 retail comparison verdicts.
+
+Evidence is in `tmp/c89-actor-undo-runtime`.

@@ -1,6 +1,7 @@
 #include "mm/actor_group_undo.h"
 #include "mm/actor_undo.h"
 #include "mm/movie_title.h"
+#include "mm/scene_runtime.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +23,7 @@ typedef struct Fixture
     int allocations, resize_attempts, fail_resize_from;
     MMActorUndoState history[2];
     MMActorTrackRevision tracks[2];
+    MMSceneOwner scene;
     int restored, selected, changed, flushed;
     Child *retained_at_resize;
 } Fixture;
@@ -214,13 +216,26 @@ static MMActorUndoState *child_state(void *p, void *item)
 
 static int switch_track_scene(void *p, void *movie, MMI32 scene) { return p == movie && scene == 7; }
 static void *track_movie(void *p, void *movie) { CHECK(p == movie); return p; }
-static int seek_track(void *p, void *scene, MMI32 frame) { return p == scene && frame == 13; }
+static int idle(void *p) { (void)p; return 0; }
+static void notice(void *p, int kind, int value) { (void)p; (void)kind; (void)value; }
+static void bind_track_runtime(void *p, void *scene, MMSceneRuntimeServices *out)
+{
+    Fixture *f = p;
+    MMSceneRuntimeServices runtime = {0};
+    CHECK(p == scene);
+    runtime.context = f;
+    runtime.events.owner = &f->scene;
+    runtime.playing = runtime.recording = idle;
+    runtime.notice = notice;
+    *out = runtime;
+}
 static int actor_view(void *p, void *view) { CHECK(p == view); return 0; }
 
 static void flush_track(void *p, void *movie)
 {
     Fixture *f = p;
-    CHECK(p == movie);
+    CHECK(p == movie && f->scene.data.currentFrame == 13 &&
+          f->scene.runtime.publication.phase == MM_MOVIE_FRAME_COMMITTED);
     ++f->flushed;
 }
 
@@ -266,7 +281,7 @@ static void test_track_moves(void)
     s.context = &f;
     s.switch_scene = switch_track_scene;
     s.current_scene = track_movie;
-    s.seek = seek_track;
+    s.bind_runtime = bind_track_runtime;
     s.flush = flush_track;
     s.find_actor = find_track_actor;
     s.restore_track = exchange_prepared;
@@ -278,6 +293,7 @@ static void test_track_moves(void)
     for (failure = 0; failure < 4; ++failure)
     {
         init_moves(&f);
+        f.scene.data.lastFrame = 20;
         f.move_services.child_state = child_state;
         for (i = 0; i < 2; ++i)
         {
@@ -307,6 +323,7 @@ static void test_track_moves(void)
         }
         if (!failure)
         {
+            f.scene.data.currentFrame = 17;
             CHECK(mm_actor_move_group_toggle_tracks(f.moves, &f.move_services, &s));
             for (i = 0; i < 2; ++i)
                 CHECK(f.tracks[i].origin.dxr == 5 + i);

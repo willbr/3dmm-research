@@ -1,4 +1,5 @@
 #include "mm/actor_undo.h"
+#include "mm/scene_runtime.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,8 @@ typedef struct Fixture
     MMMovieUndoContext base;
     MMActorUndoState state;
     MMActorUndoServices services;
+    MMSceneOwner scene;
+    void *caption;
     MMActorOwner create_snapshot;
     Actor old,incoming;
     Actor *live;
@@ -19,7 +22,7 @@ typedef struct Fixture
     int assigned,selected,invalidated,cleared,flushes,plays,retained;
     int create_refs,registered,created,reset;
     int thawed;
-    MMI32 sought, scene_last;
+    MMI32 scene_last;
 } Fixture;
 static void mark(Fixture *f,char c) { CHECK(!f->dead && f->count<126); f->trace[f->count++]=c; f->trace[f->count]=0; }
 static int matches(const MMMovieTitle *name,const void *text,MMU32 count)
@@ -27,11 +30,52 @@ static int matches(const MMMovieTitle *name,const void *text,MMU32 count)
 static int switch_scene(void *p,void *movie,MMI32 scene)
 { Fixture *f=(Fixture *)p; CHECK(movie==f && scene==3); mark(f,'S'); return f->fail!=1; }
 static void *current(void *p,void *movie) { CHECK(p==movie); return p; }
-static int seek(void *p,void *scene,MMI32 frame)
-{ Fixture *f=(Fixture *)p; CHECK(scene==f && frame==f->base.frame); f->sought=frame; mark(f,'G'); return f->fail!=2; }
+static int idle(void *p) { (void)p; return 0; }
+static void notice(void *p, int kind, int value) { (void)p; (void)kind; (void)value; }
+static int seek_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
+{
+    Fixture *f = p;
+    (void)apply;
+    CHECK(*(const MMI32 *)context == f->base.frame && f->scene.runtime.publication.phase == MM_MOVIE_FRAME_PREPARED);
+    return -2;
+}
+static void bind_runtime(void *p, void *scene, MMSceneRuntimeServices *out)
+{
+    Fixture *f = p;
+    MMSceneRuntimeServices runtime = {0};
+    CHECK(scene == f);
+    mark(f, 'G');
+    if (f->fail == 2)
+    {
+        MMSceneMemberList *members = &f->scene.members[MM_SCENE_TEXTS];
+        f->caption = f;
+        members->count = 1;
+        members->storage.buffers[0].data = (unsigned char *)&f->caption;
+    }
+    runtime.context = f;
+    runtime.events.owner = &f->scene;
+    runtime.events.with_caption = seek_caption;
+    runtime.playing = runtime.recording = idle;
+    runtime.notice = notice;
+    *out = runtime;
+}
 static void clear(void *p,void *movie)
-{ Fixture *f=(Fixture *)p; CHECK(movie==f); mark(f,'C'); ++f->cleared; f->dead=!f->retained; }
-static void flush(void *p,void *movie) { Fixture *f=(Fixture *)p; CHECK(movie==f); mark(f,'F'); ++f->flushes; }
+{
+    Fixture *f = p;
+    CHECK(movie == f && f->scene.data.currentFrame == f->base.frame &&
+          f->scene.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL && !f->flushes);
+    mark(f, 'C');
+    ++f->cleared;
+    f->dead = !f->retained;
+}
+static void flush(void *p,void *movie)
+{
+    Fixture *f = p;
+    CHECK(movie == f && f->scene.data.currentFrame == f->base.frame &&
+          f->scene.runtime.publication.phase == MM_MOVIE_FRAME_COMMITTED);
+    mark(f, 'F');
+    ++f->flushes;
+}
 static void play(void *p,void *movie) { Fixture *f=(Fixture *)p; CHECK(movie==f); mark(f,'P'); ++f->plays; }
 static void *find(void *p,void *scene,MMI32 id)
 { Fixture *f=(Fixture *)p; CHECK(scene==f && id==f->state.actor_id); mark(f,'L'); return f->missing?NULL:f->live; }
@@ -86,7 +130,7 @@ static int invoke(void *p)
 static int exchange_track(void *p, void *actor, MMActorTrackRevision *revision, MMI32 frame)
 {
     Fixture *f = p;
-    CHECK(actor == f->live && revision == &f->state.track && frame == f->sought);
+    CHECK(actor == f->live && revision == &f->state.track && frame == f->scene.data.currentFrame);
     mark(f, 'T');
     return !f->fail;
 }
@@ -116,7 +160,8 @@ static void init(Fixture *f)
     MMActorUndoServices *s;
     memset(f,0,sizeof(*f)); s=&f->services; s->context=f;
     s->invoke_undo=invoke; s->switch_scene=switch_scene; s->current_scene=current;
-    s->seek=seek; s->clear_undo=clear; s->flush=flush; s->play=play; s->find_actor=find; s->retain=retain; s->release=release;
+    s->bind_runtime=bind_runtime; s->clear_undo=clear; s->flush=flush; s->play=play; s->find_actor=find;
+    s->retain=retain; s->release=release;
     s->actor_id=id; s->remove_actor=remove_actor; s->add_actor=add;
     s->find_name=find_name; s->rename=rename_actor; s->view=view; s->text_mode=text; s->select_actor=select_actor;
     s->invalidate_range=invalidate; s->reset_actor=reset_actor;
@@ -129,6 +174,7 @@ static void init(Fixture *f)
     f->old.refs=f->incoming.refs=1; f->old.id=f->incoming.id=7; f->live=&f->old;
     f->base.movie=f; f->state.actor=&f->incoming; f->state.actor_id=7; f->base.scene=3;
     f->base.frame=11; f->state.last_frame=22;
+    f->scene.data.lastFrame = 30;
 }
 static MMActorUndoState *create_undo(void *p,void **undo)
 {
@@ -210,13 +256,13 @@ int main(void)
     f.state.sooner_later = f.state.select_in_actor_view = 1;
     f.state.track.track.events = mm_actor_events_create(NULL, 0, 0);
     CHECK(f.state.track.track.events && mm_actor_undo_toggle(&f.state, &f.services));
-    CHECK(f.sought == 11 && f.thawed == 1 && !strcmp(f.trace, "SGFLTHVQIF"));
+    CHECK(f.scene.data.currentFrame == 11 && f.thawed == 1 && !strcmp(f.trace, "SGFLTHVQIF"));
     f.fail = 5;
     CHECK(!mm_actor_undo_redo(&f.state, &f.services));
-    CHECK(f.sought == 22 && f.base.frame == 11 && f.thawed == 1);
+    CHECK(f.scene.data.currentFrame == 22 && f.base.frame == 11 && f.thawed == 1);
     f.fail = 0;
     CHECK(mm_actor_undo_redo(&f.state, &f.services));
-    CHECK(f.sought == 22 && f.base.frame == 11 && f.thawed == 2 && f.live == &f.old);
+    CHECK(f.scene.data.currentFrame == 22 && f.base.frame == 11 && f.thawed == 2 && f.live == &f.old);
     mm_actor_undo_dispose(&f.state, &f.services);
     for (mode = 0; mode < 4; ++mode)
     {
@@ -284,9 +330,10 @@ int main(void)
     {
         init(&f); f.state.sooner_later=1; f.fail=fail; f.retained=1;
         CHECK(mm_actor_undo_redo(&f.state,&f.services)==!fail);
-        CHECK(f.sought==(fail==1?0:22) && f.base.frame==11 && f.state.actor==(fail?&f.incoming:&f.old));
+        CHECK(f.scene.data.currentFrame == (fail == 1 ? 0 : 22) && f.base.frame == 11 &&
+              f.state.actor == (fail ? &f.incoming : &f.old));
     }
-    init(&f); CHECK(mm_actor_undo_redo(&f.state,&f.services) && f.sought==11);
+    init(&f); CHECK(mm_actor_undo_redo(&f.state,&f.services) && f.scene.data.currentFrame == 11);
     init(&f); f.state.actor=NULL; mm_actor_undo_set_actor(&f.state,&f.incoming,&f.services);
     CHECK(f.state.actor==&f.incoming && f.incoming.refs==2); mm_actor_undo_dispose(&f.state,&f.services);
     CHECK(!f.state.actor && f.incoming.refs==1); mm_actor_undo_dispose(&f.state,&f.services); CHECK(f.incoming.refs==1);
@@ -331,7 +378,7 @@ int main(void)
     CHECK(matches(&f.state.name,text_units,255) && matches(&f.rollcall,text_units+2,5));
     init(&f); f.state.sooner_later=1;
     CHECK(mm_actor_undo_set_name(&f.state,before,sizeof(before)));
-    CHECK(mm_actor_undo_redo(&f.state,&f.services) && f.base.frame==11 && f.sought==22);
+    CHECK(mm_actor_undo_redo(&f.state,&f.services) && f.base.frame == 11 && f.scene.data.currentFrame == 22);
     CHECK(f.state.actor==&f.old && matches(&f.state.name,after,sizeof(after)) && f.old.refs==1 && f.incoming.refs==1);
     mm_actor_undo_dispose(&f.state,&f.services); CHECK(!f.state.actor && !f.old.refs && matches(&f.state.name,after,sizeof(after)));
     puts("actor undo C89 checks passed"); return 0;

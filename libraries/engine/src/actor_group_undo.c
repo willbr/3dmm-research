@@ -98,16 +98,9 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
     int applied = 0;
     if (!count)
         return 1;
-    if (!s->switch_scene(s->context, base.movie, base.scene))
+    scene = mm_actor_undo_prepare_scene(&base, s);
+    if (!scene)
         return 0;
-    scene = s->current_scene(s->context, base.movie);
-    if (!s->seek(s->context, scene, base.frame))
-    {
-        s->clear_undo(s->context, base.movie);
-        return 0;
-    }
-    s->flush(s->context, base.movie);
-    scene = s->current_scene(s->context, base.movie);
     if (count > MM_STORAGE_LIMIT / sizeof(*moves) ||
         mm_storage_init(&storage, &group->storage.allocator) != MM_STORAGE_OK)
         return 0;
