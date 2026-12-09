@@ -13,6 +13,7 @@ typedef struct SoundLookupFixture
     void *context;
     int (*find)(void *, const MMTag *);
     void (*describe)(void *, MMU32 number, MMSoundState *);
+    void (*name)(void *, MMU32 number, MMSoundOwner *);
     void (*destroy)(void *);
     int live, destroyed;
 } SoundLookupFixture;
@@ -86,6 +87,8 @@ static int lookup_sound_read(MMResourceCache *cache, MMU32 type, MMU32 number, M
     MMSoundOwner *sound = mm_sound_owner_create(&f->host);
     assert(sound && out && block->file == f && type == MM_SOUND_TYPE);
     f->describe(f->context, number, mm_sound_owner_state(sound));
+    if (f->name)
+        f->name(f->context, number, sound);
     *out = sound;
     *bytes = 1;
     return 1;

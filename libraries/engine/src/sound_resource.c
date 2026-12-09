@@ -12,11 +12,50 @@ static MMU32 word(const unsigned char *p,int n,int big)
 { MMU32 v=0; int i; for (i=0;i<n;++i) v=(v<<8)|p[big?i:n-1-i]; return v; }
 static void put(unsigned char *p,int n,MMU32 v,int big)
 { int i; for (i=0;i<n;++i) { p[big?n-1-i:i]=(unsigned char)(v&255U); v>>=8; } }
+typedef struct SoundLookupRequest
+{
+    MMTag tag;
+    MMResourceCache *cache;
+    const MMSoundLookup *lookup;
+    MMSoundOwner *sound;
+} SoundLookupRequest;
+
+static int lookup_sound(void *context)
+{
+    SoundLookupRequest *request = context;
+    const MMSoundLookup *lookup = request->lookup;
+    const MMTag *tag = &request->tag;
+    const MMResourceObjectServices *owners = mm_sound_owner_services();
+    request->sound = request->cache ? mm_resource_cache_fetch_owned_chunk(request->cache, tag->type, tag->number,
+                                                                           lookup->read, owners)
+                                    : mm_tag_fetch_owned(tag, lookup->read, owners, 0, &lookup->tags);
+    return request->sound != NULL;
+}
+
+int mm_sound_lookup_status(const MMTag *tag, MMResourceCache *cache, const MMSoundLookup *lookup, MMSoundOwner **out)
+{
+    SoundLookupRequest request;
+    int status;
+    *out = NULL;
+    if (!lookup->read)
+        return 0;
+    request.tag = *tag;
+    request.cache = cache;
+    request.lookup = lookup;
+    request.sound = NULL;
+    status = lookup->guard ? lookup->guard(lookup->guard_context, lookup_sound, &request) : lookup_sound(&request);
+    if (status > 0)
+        *out = request.sound;
+    else
+        mm_sound_owner_release(request.sound);
+    return status;
+}
+
 MMSoundOwner *mm_sound_lookup(const MMTag *tag, const MMSoundLookup *lookup)
 {
-    if (!lookup->read)
-        return NULL;
-    return mm_tag_fetch_owned(tag, lookup->read, mm_sound_owner_services(), 0, &lookup->tags);
+    MMSoundOwner *sound;
+    mm_sound_lookup_status(tag, NULL, lookup, &sound);
+    return sound;
 }
 
 typedef struct SoundHeaderRead

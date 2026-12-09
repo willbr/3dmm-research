@@ -1491,7 +1491,9 @@ struct BrowserMusic::SoundBrowserHost : DocumentStorageHost
     Filename *file;
     PMovieView view = nullptr;
     PFileObject soundFile = nullptr;
-    const MMStudioSoundBrowserServices services{this, mm_tag_local_cache_services(), Call, sizeof(achar)};
+    const MMStudioSoundBrowserServices services{
+        this, mm_tag_local_cache_services(), Call, sizeof(achar),
+        EngineSound::Lookup(static_cast<DocumentStorageHost *>(this), GuardOperation)};
 
     explicit SoundBrowserHost(BrowserMusic &browser, Filename *file = nullptr)
         : DocumentStorageHost(nullptr), browser(browser), file(file) {}
@@ -1537,11 +1539,6 @@ struct BrowserMusic::SoundBrowserHost : DocumentStorageHost
             case MM_STUDIO_SOUND_BROWSER_SET_TOOL_TAG:
                 host.view->SetTagTool(&request->tag);
                 break;
-            case MM_STUDIO_SOUND_BROWSER_FETCH:
-                request->preview.sound = request->resources
-                    ? EngineSound::Fetch(request->resources, request->tag.type, request->tag.number)
-                    : EngineSound::Fetch(request->tag);
-                return request->preview.sound != nullptr;
             case MM_STUDIO_SOUND_BROWSER_PLAY_PREVIEW: mm_kauai_movie_sound_play(vpsndm, &request->preview); break;
             case MM_STUDIO_SOUND_BROWSER_BUSY: vpappb->BeginLongOp(); break;
             case MM_STUDIO_SOUND_BROWSER_COPY:

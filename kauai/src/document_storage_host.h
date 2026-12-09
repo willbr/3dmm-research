@@ -57,6 +57,10 @@ struct DocumentStorageHost
             return status;
         }
     }
+    static int GuardOperation(void *context, int (*operation)(void *), void *arguments)
+    {
+        return static_cast<DocumentStorageHost *>(context)->Guard([&] { return operation(arguments); });
+    }
     void Rethrow()
     {
         if (exception)

@@ -106,10 +106,11 @@ int main()
     const MMTag embedded{ksidUseCrf, resources->CoreCache(), kctgMsnd, number};
     const MMTag mounted{42, nullptr, kctgMsnd, number};
     const MMTag unavailable{43, resources->CoreCache(), kctgMsnd, number};
-    auto sound = EngineSound::Fetch(embedded);
-    auto mountedSound = EngineSound::Fetch(mounted);
+    const auto lookup = EngineSound::Lookup();
+    auto sound = mm_sound_lookup(&embedded, &lookup);
+    auto mountedSound = mm_sound_lookup(&mounted, &lookup);
     CHECK(sound && mountedSound && EngineSound::Valid(mountedSound) &&
-          EngineSound::Style(mountedSound) == stySpeech && !EngineSound::Fetch(unavailable));
+          EngineSound::Style(mountedSound) == stySpeech && !mm_sound_lookup(&unavailable, &lookup));
     mm_sound_owner_release(mountedSound);
     vpsndm = SoundManager::PsndmNew();
     auto device = KauaiAudio::NewWaveDevice();

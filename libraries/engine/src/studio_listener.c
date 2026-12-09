@@ -36,13 +36,9 @@ static int init_row(MMStudioListenerRow *row, MMStudioListenerSlot slot, const M
     row->volume = row->cues.volume;
     for (index = 0; index < row->cues.tags.count; ++index)
     {
-        sound = NULL;
-        status = s->fetch(s->context, mm_sound_tags_at(&row->cues.tags, index), &sound);
-        if (status <= 0 || !sound)
-        {
-            mm_sound_owner_release(sound);
-            return status < 0 ? status : 0;
-        }
+        status = mm_sound_lookup_status(mm_sound_tags_at(&row->cues.tags, index), NULL, &s->lookup, &sound);
+        if (status <= 0)
+            return status;
         if (!mm_sound_owner_state(sound)->invalid)
         {
             const MMStringValue name = mm_sound_owner_name(sound);
@@ -120,9 +116,8 @@ int mm_studio_listener_preview(const MMStudioListener *listener, MMI32 slot, int
     request.actor = 1; /* Match the native Listener queue, including scene cues. */
     for (index = 0; index < row->cues.tags.count; ++index)
     {
-        sound = NULL;
-        status = s->fetch(s->context, mm_sound_tags_at(&row->cues.tags, index), &sound);
-        if (status > 0 && sound && !mm_sound_owner_state(sound)->invalid)
+        status = mm_sound_lookup_status(mm_sound_tags_at(&row->cues.tags, index), NULL, &s->lookup, &sound);
+        if (status > 0 && !mm_sound_owner_state(sound)->invalid)
         {
             request.sound = sound;
             request.style = mm_sound_owner_state(sound)->resource.style;

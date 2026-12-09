@@ -38,7 +38,6 @@ typedef struct MMStudioListenerServices
 {
     void *context;
     int (*query)(void *, MMI32 style, int motion_match, MMSoundQuery *);
-    int (*fetch)(void *, const MMTag *, MMSoundOwner **);
     /* The sound name is borrowed until set_name returns. */
     int (*set_name)(void *, MMStudioListenerSlot, const MMStringValue *);
     int (*show_controls)(void *, MMStudioListenerSlot, MMI32 volume, MMStudioListenerIcon);
@@ -47,12 +46,12 @@ typedef struct MMStudioListenerServices
     int (*apply)(void *, const MMSoundLevelEdit *, MMU32 count);
     const MMStorageAllocator *allocator;
     const MMTagServices *tags;
+    MMSoundLookup lookup;
 } MMStudioListenerServices;
 
-/* Start with zeroed state. Query populates a Listener-owned tag list. Fetch
- * borrows one tag and transfers an owned sound reference. Callbacks return
- * positive on success, zero for absence or refusal, and negative for fatal
- * errors. Failed initialization releases every list it acquired. */
+/* Start with zeroed state. Query populates a Listener-owned tag list.
+ * Callbacks return positive on success, zero for absence or refusal, and
+ * negative for fatal errors. Failed initialization releases every list it acquired. */
 int mm_studio_listener_init(MMStudioListener *, int actor, MMI32 object, const MMStudioListenerServices *);
 void mm_studio_listener_dispose(MMStudioListener *);
 int mm_studio_listener_volume(MMStudioListener *, MMI32 slot, MMI32 volume);

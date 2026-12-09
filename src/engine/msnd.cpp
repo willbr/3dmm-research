@@ -49,21 +49,9 @@ static_assert(kctgMsnd == MM_SOUND_TYPE && kctgMidi == MM_SOUND_MIDI &&
                   kctgWave == MM_SOUND_WAVE && kchidSnd == 0 && tNo == 0 && tYes == 1,
               "sound wire enums");
 
-MMSoundLookup EngineSound::Lookup()
+MMSoundLookup EngineSound::Lookup(void *context, MMSoundLookupGuard guard)
 {
-    return {vptagm ? vptagm->ResourceServices() : TagManager::CoreServices(), Read};
-}
-
-PMovieSoundMSND EngineSound::Fetch(const MMTag &tag)
-{
-    Assert(tag.sid >= 0, "Invalid sid");
-    const auto lookup = Lookup();
-    return mm_sound_lookup(&tag, &lookup);
-}
-
-PMovieSoundMSND EngineSound::Fetch(MMResourceCache *cache, ChunkTagOrType type, ChunkNumber number)
-{
-    return mm_kauai_movie_sound_fetch(cache, type, number);
+    return {vptagm ? vptagm->ResourceServices() : TagManager::CoreServices(), Read, context, guard};
 }
 
 bool EngineSound::Info(PChunkyFile file, ChunkTagOrType type, ChunkNumber number, bool *invalid, long *style, long *volume)

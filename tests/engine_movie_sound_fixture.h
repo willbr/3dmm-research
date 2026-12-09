@@ -90,9 +90,11 @@ static bool TestPrivateSoundRoundTrip(PMovie parent, PFileObject input, long sty
                  mm_chunk_link_number(&chunks, kctgScen, scene, child, kctgMsnd, &number) == MM_CHUNK_OK;
             if (ok)
             {
-                auto sound = EngineSound::Fetch(resources, kctgMsnd, number);
                 const MMTag tag{ksidUseCrf, resources, kctgMsnd, number};
-                auto localSound = EngineSound::Fetch(tag);
+                const auto lookup = EngineSound::Lookup();
+                MMSoundOwner *sound = nullptr;
+                mm_sound_lookup_status(&tag, resources, &lookup, &sound);
+                auto localSound = mm_sound_lookup(&tag, &lookup);
                 String title;
                 ok = sound && localSound == sound && EngineSound::Valid(sound) && EngineSound::Style(sound) == style &&
                      ReadResourceName(resources, kctgMsnd, number, &title) && title.FEqual(name);

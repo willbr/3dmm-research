@@ -1072,8 +1072,9 @@ struct EaselListen::ListenerHost : DocumentStorageHost
 {
     EaselListen &easel;
     const MMStudioListenerServices services = {
-        this, Query, Fetch, SetName, ShowControls, Stop, Play, Apply,
-        KauaiCopyAllocator(), mm_tag_local_cache_services()};
+        this, Query, SetName, ShowControls, Stop, Play, Apply,
+        KauaiCopyAllocator(), mm_tag_local_cache_services(),
+        EngineSound::Lookup(static_cast<DocumentStorageHost *>(this), GuardOperation)};
 
     explicit ListenerHost(EaselListen &easel) : DocumentStorageHost(nullptr), easel(easel) {}
 
@@ -1084,14 +1085,6 @@ struct EaselListen::ListenerHost : DocumentStorageHost
             auto &easel = host.easel;
             return int(easel._pactr ? easel._pactr->FQuerySnd(style, motionMatch != 0, out)
                                    : easel._pscen->FQuerySnd(style, out));
-        });
-    }
-
-    static int Fetch(void *context, const MMTag *tag, MMSoundOwner **sound)
-    {
-        return static_cast<ListenerHost *>(context)->Guard([&] {
-            *sound = EngineSound::Fetch(*tag);
-            return int(*sound != nullptr);
         });
     }
 

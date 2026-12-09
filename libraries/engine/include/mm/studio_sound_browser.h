@@ -3,7 +3,7 @@
 
 #include "filename_value.h"
 #include "frame_sound.h"
-#include "tag.h"
+#include "sound_resource.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -18,7 +18,7 @@ typedef enum MMStudioSoundBrowserEffect
 {
     MM_STUDIO_SOUND_BROWSER_FIND_VIEW, MM_STUDIO_SOUND_BROWSER_ENSURE_CACHE,
     MM_STUDIO_SOUND_BROWSER_READ_BUTTON, MM_STUDIO_SOUND_BROWSER_QUEUE_PLAY_ONCE, MM_STUDIO_SOUND_BROWSER_SET_TOOL_TAG,
-    MM_STUDIO_SOUND_BROWSER_FETCH, MM_STUDIO_SOUND_BROWSER_PLAY_PREVIEW,
+    MM_STUDIO_SOUND_BROWSER_PLAY_PREVIEW,
     MM_STUDIO_SOUND_BROWSER_BUSY, MM_STUDIO_SOUND_BROWSER_COPY, MM_STUDIO_SOUND_BROWSER_HIGHLIGHT_COPY,
     MM_STUDIO_SOUND_BROWSER_IMPORT_FILE, MM_STUDIO_SOUND_BROWSER_ADD_FILE_ENTRY, MM_STUDIO_SOUND_BROWSER_OPEN_MOVIE,
     MM_STUDIO_SOUND_BROWSER_REPORT_OPEN_FAILURE, MM_STUDIO_SOUND_BROWSER_NO_MATCHING_SOUNDS, MM_STUDIO_SOUND_BROWSER_LAUNCH_IMPORT,
@@ -50,9 +50,10 @@ typedef struct MMStudioSoundBrowserServices
     const MMTagServices *tags;
     int (*effect)(void *, MMStudioSoundBrowserEffect, MMStudioSoundBrowserRequest *);
     unsigned name_unit;
+    MMSoundLookup lookup;
 } MMStudioSoundBrowserServices;
 
-/* FETCH and OPEN_MOVIE transfer their published references to the caller.
+/* OPEN_MOVIE transfers its published cache reference to the caller.
  * ENSURE_CACHE returns a borrowed working cache. A nonzero busy begin opens
  * a scope and must be balanced even when the callback reports an error. */
 int mm_studio_sound_preview(MMI32 source, MMU32 number, MMResourceCache *, const MMStudioSoundBrowserServices *);

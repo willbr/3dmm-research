@@ -17,6 +17,7 @@ int mm_studio_sound_preview(MMI32 source, MMU32 number, MMResourceCache *cache,
     MMStudioSoundBrowserRequest sound = {0};
     MMStudioSoundBrowserRequest *request = &sound;
     const MMSoundResource *resource;
+    MMSoundOwner *owner;
     int status;
     sound.tag.sid = source;
     sound.tag.cache = source == 0 ? cache : NULL;
@@ -24,16 +25,17 @@ int mm_studio_sound_preview(MMI32 source, MMU32 number, MMResourceCache *cache,
     sound.tag.number = number;
     if (!mm_tag_cache_file(&sound.tag, 1))
         return 0;
-    status = SOUND_CALL(FETCH);
-    if (status > 0 && sound.preview.sound)
+    status = mm_sound_lookup_status(&sound.tag, NULL, &s->lookup, &owner);
+    if (status > 0)
     {
-        resource = &mm_sound_owner_state(sound.preview.sound)->resource;
+        resource = &mm_sound_owner_state(owner)->resource;
+        sound.preview.sound = owner;
         sound.preview.style = resource->style;
         sound.preview.volume = resource->volume;
         sound.preview.priority = 1;
         status = SOUND_CALL(PLAY_PREVIEW);
     }
-    mm_sound_owner_release(sound.preview.sound);
+    mm_sound_owner_release(owner);
     return status;
 }
 
@@ -119,6 +121,7 @@ static int probe_import_movie(MMStudioSoundBrowserRequest *request, const MMStud
     MMMovieSessionGraph graph = mm_movie_cache_graph(request->resources);
     MMChunkAccess chunks;
     MMChunkEntry entry;
+    MMSoundOwner *sound;
     MMU32 index;
     int status, matches;
     status = mm_movie_graph_root(&graph, NULL, NULL, NULL);
@@ -139,12 +142,10 @@ static int probe_import_movie(MMStudioSoundBrowserRequest *request, const MMStud
         if (entry.type != MM_SOUND_TYPE)
             break;
         request->tag.number = entry.number;
-        status = SOUND_CALL(FETCH);
-        matches = status > 0 && request->preview.sound &&
-                  !mm_sound_owner_state(request->preview.sound)->invalid &&
-                  mm_sound_owner_state(request->preview.sound)->resource.style == request->style;
-        mm_sound_owner_release(request->preview.sound);
-        request->preview.sound = NULL;
+        status = mm_sound_lookup_status(&request->tag, request->resources, &s->lookup, &sound);
+        matches = status > 0 && !mm_sound_owner_state(sound)->invalid &&
+                  mm_sound_owner_state(sound)->resource.style == request->style;
+        mm_sound_owner_release(sound);
         if (status <= 0)
             return status;
         if (matches)
@@ -255,6 +256,7 @@ int mm_studio_sound_refresh(MMI32 style, MMResourceCache *cache, long stock_coun
     MMStudioSoundBrowserRequest *request = &sound;
     const MMChunkAccess chunks = mm_resource_cache_chunks(cache);
     MMChunkEntry entry;
+    MMSoundOwner *owner;
     MMU32 row;
     int status;
     status = mm_chunk_find(&chunks, MM_SOUND_TYPE, 0, &row);
@@ -270,16 +272,15 @@ int mm_studio_sound_refresh(MMI32 style, MMResourceCache *cache, long stock_coun
         if (entry.type != MM_SOUND_TYPE)
             break;
         sound.tag.number = entry.number;
-        status = SOUND_CALL(FETCH);
-        if (status > 0 && sound.preview.sound)
+        status = mm_sound_lookup_status(&sound.tag, NULL, &s->lookup, &owner);
+        if (status > 0)
         {
-            const MMSoundState *state = mm_sound_owner_state(sound.preview.sound);
+            const MMSoundState *state = mm_sound_owner_state(owner);
             status = refresh_list_entry(stock_count, state->invalid, state->resource.style, request, s);
         }
         else if (!status)
             status = 1;
-        mm_sound_owner_release(sound.preview.sound);
-        sound.preview.sound = NULL;
+        mm_sound_owner_release(owner);
         if (status <= 0)
             return status;
     }
@@ -315,6 +316,7 @@ int mm_studio_sound_delete(MMI32 style, MMResourceCache *cache, long stock_count
 {
     MMStudioSoundBrowserRequest sound = {0};
     MMStudioSoundBrowserRequest *request = &sound;
+    MMSoundOwner *owner;
     int status;
     if (!cache || *selected < stock_count)
         return 0;
@@ -331,14 +333,12 @@ int mm_studio_sound_delete(MMI32 style, MMResourceCache *cache, long stock_count
     sound.tag.cache = cache;
     sound.tag.type = MM_SOUND_TYPE;
     sound.tag.number = sound.row_number;
-    status = SOUND_CALL(FETCH);
-    if (status <= 0 || !sound.preview.sound)
-    {
-        mm_sound_owner_release(sound.preview.sound);
-        return status < 0 ? status : 0;
-    }
+    status = mm_sound_lookup_status(&sound.tag, NULL, &s->lookup, &owner);
+    if (status <= 0)
+        return status;
+    sound.preview.sound = owner;
     status = SOUND_CALL(INVALIDATE);
-    mm_sound_owner_release(sound.preview.sound);
+    mm_sound_owner_release(owner);
     if (status < 0)
         return status;
     status = mm_studio_sound_refresh(style, cache, stock_count, s);

@@ -1899,6 +1899,11 @@ Ordinary playback publishes the rebound tag before releasing the prior
 event reference. Motion rows borrow authored tags, so playback resolves
 an owned copy and reacquires the next row after allocating effects.
 Listener queries resolve owned copies before adding them to the result.
+The Listener and sound browser use the same typed sound lookup as
+playback. Browser import probes use the opened source movie cache and
+regular previews use the embedded or external tag binding. A native
+exception guard reports fatal lookup failures to C so the caller can
+release the sound and close its busy scope before reporting the error.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

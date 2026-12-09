@@ -44756,3 +44756,26 @@ seek images, frame order, playback images, Studio sound requests and
 both audible Marcus PCM captures matched the previous results. Retail
 comparisons repeated 11 matches, 17 differences and eight inconclusive
 results. Evidence is in `tmp/c89-actor-sound-resolver`.
+
+## C89 Studio sound catalogue (9 December 2026)
+
+The Listener and sound browser now call the C89 sound lookup. The
+fixtures fetch through real resource caches and check embedded and
+mounted preview requests, authored Listener order, tombstones, missing
+cues and release when a guarded lookup fails. Native tests confirm
+that an explicit cache lookup shares the same sound owner as tag lookup.
+
+Studio and Marcus rebuilt and Marcus relaunched. All 130 focused x64
+checks, 14 standalone x86 checks and four classic Windows x86 checks
+passed. Sound edit and resource traces and the Studio authoring save
+matched their previous bytes. The Listener repeated scene speech,
+actor speech and motion effects. The speech browser auditioned a stock
+cue and an embedded cue, then opened a saved movie as an import source
+and auditioned its speech cue.
+
+Suite `20261209T165443Z-477141f1` completed 12 sound and caption runs with
+fresh Studio and Marcus captures and retained retail captures. The seek
+images, playback frames and images, Studio sound requests and two
+audible Marcus PCM captures matched the previous results. Retail
+comparisons repeated 11 matches, 17 differences and eight inconclusive
+results. Evidence is in `tmp/c89-studio-sound-catalogue`.

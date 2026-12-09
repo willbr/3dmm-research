@@ -5266,8 +5266,13 @@ event. Motion playback reacquires rows by index and holds a temporary
 cache reference through enqueue. Listener queries own their resolved
 copies independently of the actor rows.
 
-Next, bind the Listener and sound browser directly to the C89 sound
-lookup so their native sound-fetch wrappers can be removed.
+The Listener and sound browser now fetch sound owners through the C89
+catalogue. The browser uses the selected movie cache for import probes.
+Both hosts preserve the distinction between a missing cue and a native
+lookup failure so C can release temporary references before returning.
+
+Next, bind the sound browser to the C89 movie sound import and copy
+transactions, with Studio supplying file access, save and UI effects.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

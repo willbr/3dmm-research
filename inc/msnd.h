@@ -57,9 +57,7 @@ namespace EngineSound
 {
 inline const MMSoundResourceHost &Host() { return *mm_kauai_movie_sound_host(); }
 constexpr MMResourceBlockReader Read = mm_kauai_movie_sound_read;
-MMSoundLookup Lookup();
-PMovieSoundMSND Fetch(const MMTag &);
-PMovieSoundMSND Fetch(MMResourceCache *, ChunkTagOrType, ChunkNumber);
+MMSoundLookup Lookup(void *context = nullptr, MMSoundLookupGuard guard = nullptr);
 bool Info(PChunkyFile, ChunkTagOrType, ChunkNumber, bool *invalid = nullptr, long *style = nullptr,
           long *volume = nullptr);
 inline MMStringValue ImportTitle(String &title) { return {title.Pstz(), sizeof(achar), nullptr, nullptr}; }

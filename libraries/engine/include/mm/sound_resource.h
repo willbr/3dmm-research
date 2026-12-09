@@ -43,14 +43,21 @@ typedef struct MMSoundState
     unsigned char invalid;
 } MMSoundState;
 typedef struct MMSoundOwner MMSoundOwner;
+typedef int (*MMSoundLookupGuard)(void *, int (*operation)(void *), void *);
 typedef struct MMSoundLookup
 {
     MMTagServices tags;
     MMResourceBlockReader read;
+    void *guard_context;
+    MMSoundLookupGuard guard;
 } MMSoundLookup;
 /* Use an opened movie cache or local-only source lookup. Success transfers
  * one reference to the caller. The reader produces MMSoundOwner objects. */
 MMSoundOwner *mm_sound_lookup(const MMTag *, const MMSoundLookup *);
+/* With an explicit cache, use that cache directly without tag diagnostics.
+ * The optional guard runs the C operation synchronously and reports a
+ * negative host failure. A miss returns zero. Only success publishes a sound. */
+int mm_sound_lookup_status(const MMTag *, MMResourceCache *explicit_cache, const MMSoundLookup *, MMSoundOwner **);
 typedef struct MMSoundLastMidi { MMI32 instance; MMU32 type,number; } MMSoundLastMidi;
 typedef struct MMSoundResourceServices
 {
