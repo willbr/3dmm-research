@@ -5,6 +5,7 @@
 
 #include "chunk_owner.h"
 #include "chunky_source.h"
+#include "script_compile.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,20 +29,24 @@ typedef struct MMChunkyAssemblyHost
 
     int (*pack_format)(void *, MMI32);
     MMBlockTransform pack;
-    /* Collection, script, and import handlers consume their own body tokens. */
-    void (*special_body)(void *, MMChunkRecordKey, int kind, int pack, const MMChunkySource *, MMPieceTable *payload);
+    /* The script cursor shares the source position. The assembler selects the
+     * dialect, syntax and terminator. The host supplies versions and diagnostics. */
+    const MMScriptHost *script_host;
+    MMScriptInput script_input;
+    MMScriptCompileOptions script_options;
+    /* The native import handler consumes its own body tokens. */
+    void (*import_body)(void *, MMChunkRecordKey, int kind, int pack);
     void (*save_error)(void *, int missing_main);
 
     /* Create returns an owned archive without changing the active archive.
-     * Activate selects the archive used by the special body callback. */
+     * Activate selects the archive used by the native import callback. */
     void *(*create_subfile)(void *);
     void (*activate)(void *, void *archive);
     void (*release)(void *, void *archive);
 } MMChunkyAssemblyHost;
 
 /* Synchronous compiler session. The caller owns the root on entry and return.
- * The payload, child archives and scratch lists are released on every exit.
- * Body callbacks borrow the source and piece table for their call only. */
+ * The payload, child archives and scratch lists are released on every exit. */
 void mm_chunky_assemble(const MMChunkySource *, const MMChunkyAssemblyHost *, void *root);
 
 typedef struct MMChunkyForestHost

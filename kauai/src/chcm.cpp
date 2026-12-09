@@ -13,7 +13,6 @@
 #include "handle_services.h"
 #include "script_resource_host.h"
 #include "mm/chunky_assembly.h"
-#include "mm/chunky_collection.h"
 #include "mm/chunky_decompile.h"
 #include "mm/file_ops.h"
 #include "mm/sound_payload.h"
@@ -405,56 +404,7 @@ void Compiler::_ParseBodyCursor(bool pack, MMChunkRecordKey key)
     }
 }
 
-void Compiler::_ParseBodyCollection(bool pack, int kind, MMChunkRecordKey key, const MMChunkySource *source,
-                                    MMPieceTable *payload)
-{
-    AssertThis(0);
-    struct Target
-    {
-        MMArchiveWriter archive;
-        MMArchivePayloadOptions options;
-        MMChunkRecordKey key;
-    } target{_pcfl->WriteOwnerIndex(), {pack ? PackChunkBlock : nullptr, nullptr, 0}, key};
-
-    const auto allocator = Group::CollectionAllocator();
-    MMChunkyCollectionHost host{};
-    host.context = &target;
-    host.allocator = &allocator;
-#ifdef DEBUG
-    host.trash_unused = 1;
-#endif
-    host.save = [](void *context, MMU32 bytes, MMChunkyCollectionWrite write, void *collection) -> int {
-        auto out = static_cast<Target *>(context);
-        return mm_archive_write_payload(&out->archive, out->key, bytes, &out->options, write, collection) == MM_CHUNK_OK;
-    };
-    mm_chunky_parse_collection(source, payload, &host, kind);
-}
-
-/***************************************************************************
-    Parse a script from the source file.
-***************************************************************************/
-void Compiler::_ParseBodyScript(bool fPack, bool fInfix, ChunkTagOrType ctg, ChunkNumber cno)
-{
-    AssertThis(0);
-    const MMScriptInput input{&_input, mm_chunky_input_script, MM_SCRIPT_KIDSPACE};
-    const MMScriptCompileOptions options{ScriptCompiler::kswCurSccg, ScriptCompiler::kswBackSccg, fInfix, ttEndChunk,
-        [](void *context, int reason) {
-            auto compiler = static_cast<Compiler *>(context);
-            const auto &lexer = *compiler->_input.base;
-            String file;
-            KauaiLexerSourceName(lexer, compiler->_stnSource, &file);
-            ReportScriptCompileError(&file, mm_signed_word(lexer.line), lexer.column, compiler->_pmsnkError, reason);
-        }, this};
-    const auto writer = _pcfl->WriteOwnerIndex();
-    switch (mm_script_compile_archive(&ScriptHost(), &input, &options, &writer, ctg, cno,
-                                      fPack ? PackChunkBlock : nullptr, nullptr))
-    {
-    case MM_SCRIPT_ARCHIVE_COMPILE_FAILED: _Error(ertScript); break;
-    case MM_SCRIPT_ARCHIVE_SAVE_FAILED: _Error(ertOom); break;
-    }
-}
-
-void Compiler::_ParseSpecialBody(int kind, bool pack, MMChunkRecordKey key, const MMChunkySource *source, MMPieceTable *payload)
+void Compiler::_ParseImportBody(int kind, bool pack, MMChunkRecordKey key)
 {
     switch (kind)
     {
@@ -464,15 +414,7 @@ void Compiler::_ParseSpecialBody(int kind, bool pack, MMChunkRecordKey key, cons
     case ttPalette: _ParseBodyBitmap(kind, pack, key); break;
     case ttMidi: _ParseBodyMidi(pack, key); break;
     case ttCursor: _ParseBodyCursor(pack, key); break;
-    case ttAl:
-    case ttGl:
-    case ttAg:
-    case ttGg:
-    case ttAst:
-    case ttGst: _ParseBodyCollection(pack, kind, key, source, payload); break;
-    case ttScript:
-    case ttScriptP: _ParseBodyScript(pack, kind == ttScript, key.ctg, key.cno); break;
-    default: Bug("bad special chunk body"); break;
+    default: Bug("bad import body"); break;
     }
 }
 
@@ -514,9 +456,21 @@ void Compiler::_Assemble(void)
         return 1;
     };
     host.pack = PackChunkBlock;
-    host.special_body = [](void *context, MMChunkRecordKey key, int kind, int pack,
-                           const MMChunkySource *source, MMPieceTable *payload) {
-        static_cast<Compiler *>(context)->_ParseSpecialBody(kind, pack != 0, key, source, payload);
+    host.script_host = &ScriptHost();
+    host.script_input.context = &_input;
+    host.script_input.next = mm_chunky_input_script;
+    host.script_options.version = ScriptCompiler::kswCurSccg;
+    host.script_options.compatible = ScriptCompiler::kswBackSccg;
+    host.script_options.diagnostic_context = this;
+    host.script_options.diagnostic = [](void *context, int reason) {
+        auto compiler = static_cast<Compiler *>(context);
+        const auto &lexer = *compiler->_input.base;
+        String file;
+        KauaiLexerSourceName(lexer, compiler->_stnSource, &file);
+        ReportScriptCompileError(&file, mm_signed_word(lexer.line), lexer.column, compiler->_pmsnkError, reason);
+    };
+    host.import_body = [](void *context, MMChunkRecordKey key, int kind, int pack) {
+        static_cast<Compiler *>(context)->_ParseImportBody(kind, pack != 0, key);
     };
     host.save_error = [](void *, int missing_main) {
         KauaiReportChunkSaveFailure(missing_main);

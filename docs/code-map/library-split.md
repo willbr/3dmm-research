@@ -9800,9 +9800,12 @@ native counted names, reachability, child adoption and deferred loner flags.
 The reachability check uses the target's stored parent count and treats an
 incomplete traversal as a potential cycle. The assembler writes ordinary and
 prepacked data from its piece table, publishes nested forests before releasing
-their owners, and saves the root through the C archive owner. The native host
-supplies archive creation and release, specialized body handlers, the codec,
-and diagnostics.
+their owners, and saves the root through the C archive owner. It dispatches
+all six collection types directly and publishes their wire records. It also
+selects the Kidspace script syntax, consumes the script terminator on the
+shared lexer, and publishes bytecode and literals. The native host supplies
+archive creation and release, resource import handlers, the codec, script
+versions, and diagnostics.
 
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned

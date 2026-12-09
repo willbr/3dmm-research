@@ -2319,6 +2319,7 @@ static void chunky_modes(void)
 typedef struct ChunkySourceTrace
 {
     const MMChunkySourceToken *tokens;
+    MMChunkyInput *input;
     size_t count, index;
     MMChunkyFormat format;
     MMChunkyFormats codes;
@@ -2407,6 +2408,8 @@ static int source_read(void *context, MMChunkySourceToken *out, int mode)
 {
     ChunkySourceTrace *trace = context;
     int sign = 0;
+    if (trace->input)
+        return mm_chunky_input_next(trace->input, out, mode);
     while (trace->index < trace->count)
     {
         *out = trace->tokens[trace->index++];
@@ -2877,6 +2880,8 @@ typedef struct ChunkyAssemblyTrace
     ChunkyAssemblyArchive archives[3];
     AssemblyFile temp;
     MMBlockFileServices files;
+    const MMScriptHost *script_host;
+    int script_errors, script_error;
     int children, released, pack_calls, save_errors, fail_create, fail_save;
 } ChunkyAssemblyTrace;
 
@@ -3005,6 +3010,13 @@ static void assembly_save_error(void *context, int missing_main)
     ++trace->save_errors;
 }
 
+static void assembly_script_error(void *context, int reason)
+{
+    ChunkyAssemblyTrace *trace = context;
+    ++trace->script_errors;
+    trace->script_error = reason;
+}
+
 static void *assembly_make_subfile(void *context)
 {
     ChunkyAssemblyTrace *trace = context;
@@ -3056,6 +3068,12 @@ static void compile_assembly(const MMChunkySource *source, ChunkyAssemblyTrace *
     host.error_detail = assembly_payload_error;
     host.archive_reader = assembly_reader;
     host.pack = assembly_pack;
+    host.script_host = trace->script_host;
+    host.script_input.context = trace->source.input;
+    host.script_input.next = trace->source.input ? mm_chunky_input_script : NULL;
+    host.script_options.version = host.script_options.compatible = 10;
+    host.script_options.diagnostic = assembly_script_error;
+    host.script_options.diagnostic_context = trace;
     host.save_error = assembly_save_error;
     host.create_subfile = assembly_make_subfile;
     host.activate = assembly_activate;
@@ -3182,6 +3200,85 @@ static void chunky_assembly(void)
 #undef TEST_KEY
 #undef TEST_CHUNK_TAG
 #undef TEST_ASSEMBLY_CREATOR
+
+static void compile_assembly_text(ChunkyAssemblyTrace *trace, const char *text, const MMScriptHost *host)
+{
+    MMMemoryStream content;
+    MMLexer lexer;
+    MMChunkyInput input;
+    MMChunkySource source;
+    source_init(&source, &trace->source, NULL, 0);
+    CHECK(mm_memory_stream_init(&content, text, strlen(text)) && mm_lexer_init(&lexer, &content.stream, 1, 1));
+    CHECK(mm_chunky_input_init(&input, &lexer, NULL));
+    input.format = trace->source.format;
+    input.codes = trace->source.codes;
+    input.context = &trace->source;
+    input.report = source_report;
+    source.format = &input.format;
+    trace->source.input = &input;
+    trace->script_host = host;
+    compile_assembly(&source, trace);
+    mm_chunky_input_dispose(&input);
+    trace->source.input = NULL;
+}
+
+static void chunky_body_publishing(void)
+{
+    static const char valid[] = "CHUNK('DATA', 1) DynamicArray(1) ITEM BYTE 7 ENDCHUNK\n"
+                                "CHUNK('GLOP', 1) SCRIPT Return(42); ENDCHUNK\n"
+                                "CHUNK('GLOP', 2) SCRIPTPF 31 Return ENDCHUNK\n"
+                                "CHUNK('DATA', 2) BYTE 9 ENDCHUNK\n";
+    static const char bad_script[] = "CHUNK('GLOP', 1) SCRIPTPF $missing Go ENDCHUNK\n"
+                                     "CHUNK('DATA', 2) DynamicArray(1) ITEM BYTE 7 ENDCHUNK\n";
+    const MMU32 data_type = 0x44415441UL, script_type = 0x474c4f50UL;
+    ChunkyAssemblyTrace trace;
+    ChunkyAssemblyArchive *root = &trace.archives[0];
+    const MMChunkOwnerRead *reader;
+    MMChunkAccess access;
+    MMChunkEntry entry;
+    MMCollectionHeader collection;
+    MMMemoryStream wire;
+    MMU32 i, position;
+    Host host;
+
+    init(&host);
+    init_assembly_trace(&trace);
+    compile_assembly_text(&trace, valid, &host.host);
+    CHECK(!trace.source.error_count && !trace.script_errors && !trace.save_errors);
+    check_assembly_saved(&root->file);
+    reader = assembly_reader(root);
+    access = mm_chunk_owner_access(reader->storage);
+    CHECK(access.count == 4 && mm_chunk_find(&access, data_type, 1, &position) == MM_CHUNK_OK &&
+          mm_chunk_at(&access, position, &entry) == MM_CHUNK_OK);
+    CHECK(mm_memory_stream_init(&wire, root->file.bytes + entry.offset, entry.bytes));
+    CHECK(mm_collection_header_read(&wire.stream, MM_COLLECTION_ARRAY, 0, &collection) == MM_STORAGE_OK &&
+          collection.width == 1 && collection.count == 1 && root->file.bytes[entry.offset + collection.header_bytes] == 7);
+    CHECK(mm_chunk_find(&access, data_type, 2, &position) == MM_CHUNK_OK &&
+          mm_chunk_at(&access, position, &entry) == MM_CHUNK_OK && entry.bytes == 1 && root->file.bytes[entry.offset] == 9);
+    for (i = 1; i <= 2; ++i)
+    {
+        MMScriptVM vm;
+        MMCompiledScript *script = mm_script_resource_archive(&access, &reader->payloads, (void *)reader,
+                                                               script_type, i, &host.host);
+        CHECK(script && mm_script_vm_init(&vm, NULL, 1, NULL, NULL, NULL) == MM_STORAGE_OK);
+        CHECK(mm_script_vm_attach(&vm, script, 10, 10, NULL, 0));
+        mm_script_release(script);
+        CHECK(mm_script_vm_resume(&vm) && vm.result == (i == 1 ? 42 : 31));
+        mm_script_vm_dispose(&vm);
+    }
+    assembly_close(root);
+    CHECK(!host.collections_live);
+
+    init_assembly_trace(&trace);
+    compile_assembly_text(&trace, bad_script, &host.host);
+    CHECK(trace.script_errors == 1 && trace.script_error == MM_SCRIPT_COMPILE_UNDEFINED_LABEL);
+    CHECK(trace.source.error_count == 1 && trace.source.errors[0] == ertScript && !root->file.bytes[0]);
+    access = mm_chunk_owner_access(assembly_reader(root)->storage);
+    CHECK(mm_chunk_find(&access, data_type, 2, &position) == MM_CHUNK_OK &&
+          mm_chunk_at(&access, position, &entry) == MM_CHUNK_OK && !entry.bytes);
+    assembly_close(root);
+    CHECK(!host.collections_live);
+}
 
 static int forest_entry(void *context, MMU32 index, MMChunkRecordKey *key, MMU32 *references)
 {
@@ -3524,6 +3621,7 @@ int main(void)
     chunky_source_strings();
     chunky_collections();
     chunky_assembly();
+    chunky_body_publishing();
     chunky_forest_roots();
     chunky_byte_listing();
     chunky_collection_listing();

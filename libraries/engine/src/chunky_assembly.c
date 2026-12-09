@@ -1,6 +1,7 @@
 /* Chunky archive assembly converted from Kauai chcm.cpp by ShonK.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/chunky_assembly.h"
+#include "mm/chunky_collection.h"
 #include "mm/string_wire.h"
 #include <string.h>
 
@@ -303,6 +304,54 @@ static void finish_data(Assembly *a, MMChunkRecordKey key, int pack, int prepack
     mm_chunky_clear_payload(a->source, &a->payload);
 }
 
+typedef struct CollectionTarget
+{
+    MMArchiveWriter archive;
+    MMArchivePayloadOptions options;
+    MMChunkRecordKey key;
+} CollectionTarget;
+
+static int publish_collection(void *context, MMU32 bytes, MMChunkyCollectionWrite write, void *collection)
+{
+    const CollectionTarget *target = context;
+    return mm_archive_write_payload(&target->archive, target->key, bytes, &target->options, write, collection) ==
+           MM_CHUNK_OK;
+}
+
+static void collection_body(Assembly *a, MMChunkRecordKey key, int kind, int pack)
+{
+    const MMChunkyAssemblyHost *host = a->host;
+    CollectionTarget target;
+    MMChunkyCollectionHost collection = {0};
+    target.archive = mm_chunk_owner_writer(host->archive_reader(a->current));
+    target.key = key;
+    target.options.pack = pack ? host->pack : NULL;
+    target.options.pack_context = host->context;
+    target.options.flags = 0;
+    collection.context = &target;
+    collection.allocator = host->allocator;
+    collection.trash_unused = host->trash_unused;
+    collection.save = publish_collection;
+    mm_chunky_parse_collection(a->source, &a->payload, &collection, kind);
+}
+
+static void script_body(const Assembly *a, MMChunkRecordKey key, int infix, int pack)
+{
+    const MMChunkyAssemblyHost *host = a->host;
+    const MMArchiveWriter archive = mm_chunk_owner_writer(host->archive_reader(a->current));
+    MMScriptInput input = host->script_input;
+    MMScriptCompileOptions options = host->script_options;
+    input.dialect = MM_SCRIPT_KIDSPACE;
+    options.infix = infix;
+    options.end_kind = ttEndChunk;
+    switch (mm_script_compile_archive(host->script_host, &input, &options, &archive, key.ctg, key.cno,
+                                      pack ? host->pack : NULL, host->context))
+    {
+    case MM_SCRIPT_ARCHIVE_COMPILE_FAILED: report(a, ertScript); break;
+    case MM_SCRIPT_ARCHIVE_SAVE_FAILED: report(a, ertOom); break;
+    }
+}
+
 static void chunk_body(Assembly *a, MMChunkRecordKey key)
 {
     const MMChunkyAssemblyHost *host = a->host;
@@ -324,15 +373,23 @@ static void chunk_body(Assembly *a, MMChunkRecordKey key)
                 host->error_detail(host->context, ertBufData, label);
                 mm_chunky_clear_payload(source, &a->payload);
             }
-            if (token.kind == ttSubFile)
-                begin_subfile(a, key, pack);
-            else if (token.kind == ttPackedFile)
+            switch (token.kind)
             {
+            case ttSubFile: begin_subfile(a, key, pack); break;
+            case ttPackedFile:
                 packed_file(a, &prepacked);
                 finish_data(a, key, 0, prepacked);
+                break;
+            case ttAl:
+            case ttGl:
+            case ttAg:
+            case ttGg:
+            case ttAst:
+            case ttGst: collection_body(a, key, token.kind, pack); break;
+            case ttScript:
+            case ttScriptP: script_body(a, key, token.kind == ttScript, pack); break;
+            default: host->import_body(host->context, key, token.kind, pack); break;
             }
-            else
-                host->special_body(host->context, key, token.kind, pack, source, &a->payload);
             return;
         }
 

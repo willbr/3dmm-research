@@ -4842,8 +4842,14 @@ and nested forests and save the root. The host supplies the codec, the
 registered filename workspace, and the native save-error report. C89 orders
 publication before subfile release and skips final saving after an error.
 
-Next, move collection and script body dispatch and publishing into the C89
-assembler using the existing lexer, script host and live archive owner.
+The assembler now dispatches all six collection body kinds and both Kidspace
+script forms directly. Collections write to the active archive, and scripts
+consume their body from the shared lexer and publish bytecode and literals
+through the C archive writer. The native host supplies the script version
+and reports compiler diagnostics at the current source location.
+
+Next, move MIDI and cursor import path parsing and publication into the C89
+assembler using registered input extents and the live archive writer.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
