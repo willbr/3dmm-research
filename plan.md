@@ -5369,8 +5369,13 @@ Frame display calls C89 view refresh before observing the frame, updating
 scrollbars, dispatching sound and presenting and recording the frame.
 Studio supplies the shared view services and the native presentation hooks.
 
-Next, call C89 view invalidation directly from the playback opening and
-stop controllers while keeping the scene refresh and cleanup order.
+Playback opening, stop, pause and resume now call C89 view invalidation
+directly. Opening updates the scrollbars and invalidates before presenting.
+Stop refreshes before resolving the current scene again for cleanup. A
+refresh failure returns through the controller with its earlier effects intact.
+
+Next, route synchronous stop requests during a user pause or authored
+wait directly through the C89 render controller.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

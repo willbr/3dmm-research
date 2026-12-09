@@ -173,12 +173,10 @@ extern "C"
     typedef enum MMAlarmPlaybackEffect
     {
         MM_ALARM_QUEUE_RENDER,
-        MM_ALARM_INVALIDATE_VIEWS,
         MM_ALARM_ENABLE_ACCELERATORS,
         MM_ALARM_REMOVE,
         MM_ALARM_CLEAR_PLAYING,
         MM_ALARM_CLEAR_CLICK_PAUSE,
-        MM_ALARM_REFRESH_VIEWS,
         MM_ALARM_PLAYING_NOTICE,
         MM_ALARM_NOTIFY_STOPPED,
         MM_ALARM_STOP_AUDIO
@@ -186,6 +184,8 @@ extern "C"
     struct MMMovieScenes;
     struct MMScenePlaybackServices;
     struct MMFrameSoundQueue;
+    struct MMDocumentViews;
+    struct MMMovieViewRefreshServices;
     typedef struct MMAlarmPlaybackServices
     {
         void *context;
@@ -201,23 +201,26 @@ extern "C"
         struct MMFrameSoundQueue *sounds;
         void (*scene_playback)(void *scene, struct MMScenePlaybackServices *);
         void (*invalid_stop_scene)(void *);
+        const struct MMDocumentViews *views;
+        const struct MMMovieViewRefreshServices *refresh;
     } MMAlarmPlaybackServices;
     /* The clock-driven host supplies synchronous device and window effects.
      * Only PLAYING_NOTICE (0/1) uses the effect value. A user pause freezes
      * the ordinary clock and pacer independently of authored waits. Stop and
      * alarm retry failure use the current scene before and after refreshing
      * the views. Alarm retry failure requires a scene and preserves the legacy
-     * clock, pacer and fade cleanup order. */
+     * clock, pacer and fade cleanup order. A negative view refresh status
+     * aborts the current operation with completed effects intact. */
     void mm_alarm_playback_init(MMAlarmPlayback *);
     int mm_alarm_playback_start(MMAlarmPlayback *, MMPlaybackState *, double fps, const MMAlarmPlaybackServices *);
     int mm_alarm_playback_schedule(MMAlarmPlayback *, const MMPlaybackState *, MMPlaybackU32 frame_start,
                                     MMPlaybackI32 delay, int adjust, const MMAlarmPlaybackServices *);
-    void mm_alarm_playback_set_paused(MMAlarmPlayback *, MMPlaybackState *, int paused, const MMAlarmPlaybackServices *);
+    int mm_alarm_playback_set_paused(MMAlarmPlayback *, MMPlaybackState *, int paused, const MMAlarmPlaybackServices *);
     int mm_alarm_playback_defer_render(MMAlarmPlayback *, const MMPlaybackState *);
     int mm_alarm_playback_stop_frozen(const MMAlarmPlayback *, MMPlaybackState *);
-    void mm_alarm_playback_idle(MMAlarmPlayback *, MMPlaybackState *, int idle, const MMAlarmPlaybackServices *);
-    void mm_alarm_playback_alarm(MMAlarmPlayback *, MMPlaybackState *, const MMAlarmPlaybackServices *);
-    void mm_alarm_playback_stop(MMAlarmPlayback *, MMPlaybackState *, const MMAlarmPlaybackServices *);
+    int mm_alarm_playback_idle(MMAlarmPlayback *, MMPlaybackState *, int idle, const MMAlarmPlaybackServices *);
+    int mm_alarm_playback_alarm(MMAlarmPlayback *, MMPlaybackState *, const MMAlarmPlaybackServices *);
+    int mm_alarm_playback_stop(MMAlarmPlayback *, MMPlaybackState *, const MMAlarmPlaybackServices *);
     void mm_playback_restore_volume(MMPlaybackState *, void *context, int (*fades_disabled)(void *),
                                      void (*set_volume)(void *, MMPlaybackI32));
 

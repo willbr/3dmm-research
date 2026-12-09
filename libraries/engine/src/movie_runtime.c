@@ -140,11 +140,41 @@ static void bind_stop_scene(const MMAlarmPlaybackServices *s, int required, MMSc
         s->invalid_stop_scene(s->context);
 }
 
-static void stop_playback(MMAlarmPlayback *clock, MMPlaybackState *state, int alarm_failed,
+int mm_alarm_playback_set_paused(MMAlarmPlayback *clock, MMPlaybackState *state, int paused,
+                                 const MMAlarmPlaybackServices *s)
+{
+    if (clock->paused == paused || (paused && !state->playing))
+        return 1;
+    clock->paused = paused;
+    if (paused)
+    {
+        mm_frame_pacer_pause(&clock->pacer, s->wall_time(s->context));
+        clock->paused_clock = s->clock_time(s->context);
+        s->stop_clock(s->context);
+        s->pause_audio(s->context, 1);
+    }
+    else
+    {
+        mm_frame_pacer_resume(&clock->pacer, s->wall_time(s->context));
+        s->pause_audio(s->context, 0);
+        if (state->playing)
+        {
+            s->start_clock(s->context, clock->paused_clock);
+            /* A callback queued before pausing may have consumed its alarm. */
+            if (clock->resume_render && !s->set_alarm(s->context, 0, 0))
+                state->stopRequested = 1;
+        }
+        clock->resume_render = 0;
+    }
+    return mm_movie_refresh_views(s->views, MM_MOVIE_REFRESH_VIEWS, s->refresh);
+}
+
+static int stop_playback(MMAlarmPlayback *clock, MMPlaybackState *state, int alarm_failed,
                           const MMAlarmPlaybackServices *s)
 {
     void *p = s->context;
     MMScenePlaybackServices scene;
+    int status;
     s->effect(p, MM_ALARM_ENABLE_ACCELERATORS, 0);
     if (!alarm_failed)
     {
@@ -156,7 +186,9 @@ static void stop_playback(MMAlarmPlayback *clock, MMPlaybackState *state, int al
     }
     state->playing = 0;
     s->effect(p, MM_ALARM_CLEAR_PLAYING, 0);
-    mm_alarm_playback_set_paused(clock, state, 0, s);
+    status = mm_alarm_playback_set_paused(clock, state, 0, s);
+    if (status < 0)
+        return status;
     if (alarm_failed)
         state->stopRequested = 0;
     state->soundsEnabled = state->oldSoundsEnabled;
@@ -172,7 +204,9 @@ static void stop_playback(MMAlarmPlayback *clock, MMPlaybackState *state, int al
         scene.owner->runtime.disabled &= ~(MMU32)MM_SCENE_EFFECT_TEXTS;
         scene.owner->runtime.disabled |= MM_SCENE_EFFECT_PAUSES;
     }
-    s->effect(p, MM_ALARM_REFRESH_VIEWS, 0);
+    status = mm_movie_refresh_views(s->views, MM_MOVIE_REFRESH_SCROLLBARS, s->refresh);
+    if (status < 0)
+        return status;
     bind_stop_scene(s, alarm_failed, &scene);
     if (scene.owner)
         mm_scene_stop_playing(&scene);
@@ -186,37 +220,41 @@ static void stop_playback(MMAlarmPlayback *clock, MMPlaybackState *state, int al
         state->fadeVolume = -1;
         state->fadeChangedVolume = 0;
     }
+    return 1;
 }
 
-void mm_alarm_playback_stop(MMAlarmPlayback *clock, MMPlaybackState *state, const MMAlarmPlaybackServices *s)
+int mm_alarm_playback_stop(MMAlarmPlayback *clock, MMPlaybackState *state, const MMAlarmPlaybackServices *s)
 {
-    stop_playback(clock, state, 0, s);
+    return stop_playback(clock, state, 0, s);
 }
 
-void mm_alarm_playback_alarm(MMAlarmPlayback *clock, MMPlaybackState *state, const MMAlarmPlaybackServices *s)
+int mm_alarm_playback_alarm(MMAlarmPlayback *clock, MMPlaybackState *state, const MMAlarmPlaybackServices *s)
 {
     if (mm_alarm_playback_defer_render(clock, state))
-        return;
+        return 1;
     if (mm_playback_should_render(state, !state->idleSeen && s->tracking(s->context)))
         s->effect(s->context, MM_ALARM_QUEUE_RENDER, 0);
     else if (!s->set_alarm(s->context, 0, 0))
-        stop_playback(clock, state, 1, s);
+        return stop_playback(clock, state, 1, s);
+    return 1;
 }
 
-void mm_alarm_playback_idle(MMAlarmPlayback *clock, MMPlaybackState *state, int idle, const MMAlarmPlaybackServices *s)
+int mm_alarm_playback_idle(MMAlarmPlayback *clock, MMPlaybackState *state, int idle, const MMAlarmPlaybackServices *s)
 {
     state->idleSeen = idle;
     if (idle && state->playing && !clock->paused && mm_frame_pacer_take_due(&clock->pacer, s->wall_time(s->context)))
-        mm_alarm_playback_alarm(clock, state, s);
+        return mm_alarm_playback_alarm(clock, state, s);
+    return 1;
 }
 
-void mm_movie_runtime_resume_click(MMMovieRuntime *runtime, MMPlaybackState *state, const MMAlarmPlaybackServices *s)
+int mm_movie_runtime_resume_click(MMMovieRuntime *runtime, MMPlaybackState *state, const MMAlarmPlaybackServices *s)
 {
     if (!s->set_alarm(s->context, 0, 0))
     {
         state->stopRequested = 1;
-        mm_alarm_playback_alarm(&runtime->transport, state, s);
+        return mm_alarm_playback_alarm(&runtime->transport, state, s);
     }
+    return 1;
 }
 
 void mm_movie_runtime_playback_start_failed(MMPlaybackState *playback, MMFrameSoundQueue *sounds, int deferred,
@@ -318,9 +356,13 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
             }
             break;
         case MM_PLAY_REFRESH_OPENING:
-            alarm->effect(alarm->context, MM_ALARM_REFRESH_VIEWS, 0);
+        {
+            int status = mm_movie_refresh_views(alarm->views, MM_MOVIE_REFRESH_SCROLLBARS, alarm->refresh);
+            if (status < 0)
+                return status;
             s->update_marked(s->context);
             break;
+        }
         case MM_PLAY_BACKGROUND_SOUND:
         {
             MMSceneRuntimeServices frame;
@@ -425,7 +467,7 @@ int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, 
         switch (command.kind)
         {
         case MM_PLAYBACK_STOP:
-            mm_alarm_playback_stop(&runtime->transport, playback, alarm);
+            status = mm_alarm_playback_stop(&runtime->transport, playback, alarm);
             break;
         case MM_PLAYBACK_READ_VOLUME:
             status = s->read_volume(c, &reply.number);

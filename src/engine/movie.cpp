@@ -1697,10 +1697,20 @@ bool Movie::FAddScen(PTAG ptag)
     return mm_movie_add_background(&tag, &services, &host.scenes) != 0;
 }
 
-struct Movie::AlarmHost
+struct Movie::WorldHost : DocumentStorageHost
 {
     PMovie movie;
+    explicit WorldHost(PMovie movie) : DocumentStorageHost(nullptr), movie(movie) {}
+};
+
+struct Movie::AlarmHost : WorldHost
+{
     PMovieView view;
+    const MMMovieWorldServices world;
+    const MMMovieViewRefreshServices refresh;
+    AlarmHost(PMovie movie, PMovieView view)
+        : WorldHost(movie), view(view), world(_WorldServices(this)), refresh(_ViewRefreshServices(this, &world)) {}
+    AlarmHost(const AlarmHost &) = delete;
 };
 
 MMAlarmPlaybackServices Movie::_AlarmServices(AlarmHost *host)
@@ -1729,6 +1739,8 @@ MMAlarmPlaybackServices Movie::_AlarmServices(AlarmHost *host)
     s.set_volume = SetMovieVolume;
     s.scenes = &host->movie->_scenes;
     s.sounds = host->movie->SoundQueue();
+    s.views = &host->movie->_viewList;
+    s.refresh = &host->refresh;
     s.scene_playback = [](void *scene, MMScenePlaybackServices *services) {
         *services = static_cast<PScene>(scene)->_PlaybackServices();
     };
@@ -1746,7 +1758,6 @@ MMAlarmPlaybackServices Movie::_AlarmServices(AlarmHost *host)
             vpcex->EnqueueCmd(&cmd);
             break;
         }
-        case MM_ALARM_INVALIDATE_VIEWS: movie->InvalViews(); break;
         case MM_ALARM_ENABLE_ACCELERATORS: movie->Pmcc()->EnableAccel(); break;
         case MM_ALARM_REMOVE: movie->_clok.RemoveCmh(movie); break;
         case MM_ALARM_CLEAR_PLAYING:
@@ -1760,7 +1771,6 @@ MMAlarmPlaybackServices Movie::_AlarmServices(AlarmHost *host)
             view->PauseUntilClick(false);
             break;
         }
-        case MM_ALARM_REFRESH_VIEWS: movie->InvalViewsAndScb(); break;
         case MM_ALARM_PLAYING_NOTICE: vpcex->EnqueueCid(cidMviePlaying, pvNil, pvNil, value); break;
         case MM_ALARM_NOTIFY_STOPPED: movie->Pmcc()->PlayStopped(); break;
         case MM_ALARM_STOP_AUDIO: vpsndm->StopAll(); break;
@@ -1796,7 +1806,10 @@ void Movie::Play()
         [](void *p) { static_cast<PMovie>(p)->FCmdRender(nullptr); },
         [](void *p) { static_cast<PMovie>(p)->Pmcc()->DisableAccel(); },
         [](void *) { vpappb->UpdateMarked(); }};
-    AssertDo(mm_movie_runtime_play(&_runtime, &_playback, &services), "Invalid play command sequence");
+    const int result = mm_movie_runtime_play(&_runtime, &_playback, &services);
+    host.Rethrow();
+    Assert(result > 0, "Invalid play command sequence");
+    (void)result;
 }
 
 /***************************************************************************
@@ -1820,6 +1833,7 @@ void Movie::SetUserPaused(bool paused)
     AlarmHost host{this, nullptr};
     const auto alarm = _AlarmServices(&host);
     mm_alarm_playback_set_paused(&_runtime.transport, &_playback, paused, &alarm);
+    host.Rethrow();
 }
 
 void Movie::SetFIdleSeen(bool idle)
@@ -1827,6 +1841,7 @@ void Movie::SetFIdleSeen(bool idle)
     AlarmHost host{this, nullptr};
     const auto alarm = _AlarmServices(&host);
     mm_alarm_playback_idle(&_runtime.transport, &_playback, idle, &alarm);
+    host.Rethrow();
 }
 
 bool Movie::FCmdAlarm(PCommand pcmd)
@@ -1841,14 +1856,9 @@ bool Movie::FCmdAlarm(PCommand pcmd)
     AlarmHost host{this, nullptr};
     const auto alarm = _AlarmServices(&host);
     mm_alarm_playback_alarm(&_runtime.transport, &_playback, &alarm);
+    host.Rethrow();
     return true;
 }
-
-struct Movie::WorldHost : DocumentStorageHost
-{
-    PMovie movie;
-    explicit WorldHost(PMovie movie) : DocumentStorageHost(nullptr), movie(movie) {}
-};
 
 MMMovieWorldServices Movie::_WorldServices(WorldHost *host)
 {
@@ -1888,41 +1898,34 @@ bool Movie::FCmdRender(PCommand pcmd)
     const auto started = TsCurrent();
     auto view = static_cast<PMovieView>(PddgGet(0));
     AssertPo(view, 0);
-    AlarmHost alarmHost{this, view};
-    const auto alarm = _AlarmServices(&alarmHost);
-    struct RenderHost : WorldHost
-    {
-        PMovieView view;
-        RenderHost(PMovie movie, PMovieView view) : WorldHost(movie), view(view) {}
-    } host(this, view);
-    const auto world = _WorldServices(&host);
-    const auto refresh = _ViewRefreshServices(&host, &world);
-    const auto display = _FrameDisplayServices(&host, &refresh);
+    AlarmHost host{this, view};
+    const auto alarm = _AlarmServices(&host);
+    const auto display = _FrameDisplayServices(&host, &host.refresh);
     const MMSceneCaptionScrollServices captions{
         &host, nullptr, nullptr,
         [](void *context, void *caption, MMTextBoxRuntimeApply operation, void *operationContext) {
-            return static_cast<RenderHost *>(context)->Guard([&] {
+            return static_cast<AlarmHost *>(context)->Guard([&] {
                 return TextBox::_WithRuntime(caption, operation, operationContext);
             });
         }};
     const MMMovieRenderServices services{
-        &host, &world, &alarm,
+        &host, &host.world, &alarm,
         [](void *context, MMI32 *volume) {
-            return static_cast<RenderHost *>(context)->Guard([&] {
+            return static_cast<AlarmHost *>(context)->Guard([&] {
                 *volume = vpsndm->VlmCur();
                 return 1;
             });
         },
         nullptr,
         [](void *context, MMMovieSceneOperation run, void *request) {
-            auto &h = *static_cast<RenderHost *>(context);
+            auto &h = *static_cast<AlarmHost *>(context);
             return h.Guard([&] {
                 SceneHost movieScenes(h.movie);
                 return run(request, &movieScenes.scenes);
             });
         },
         [](void *context, void *scene, MMSceneRuntimeApply apply, void *request) {
-            return static_cast<RenderHost *>(context)->Guard([&] {
+            return static_cast<AlarmHost *>(context)->Guard([&] {
                 auto opened = static_cast<PScene>(scene);
                 AssertPo(opened, 0);
                 const auto runtime = opened->_RuntimeServices();
@@ -1930,7 +1933,7 @@ bool Movie::FCmdRender(PCommand pcmd)
             });
         },
         [](void *context, MMMovieRenderEffect effect, MMI32 value) {
-            auto &h = *static_cast<RenderHost *>(context);
+            auto &h = *static_cast<AlarmHost *>(context);
             auto movie = h.movie;
             return h.Guard([&] {
                 switch (effect)
@@ -3992,6 +3995,7 @@ struct MovieView::MouseUpHost : DocumentStorageHost
                 Movie::AlarmHost alarmHost{movie, nullptr};
                 const auto alarm = Movie::_AlarmServices(&alarmHost);
                 mm_movie_runtime_resume_click(&movie->_runtime, &movie->_playback, &alarm);
+                alarmHost.Rethrow();
                 break;
             }
             case MM_MOVIE_MOUSE_UP_IS_PLAYING:

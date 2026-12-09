@@ -45336,3 +45336,36 @@ requests. All 36 retail comparison verdicts repeated, including the
 existing pixel, timing and mixed PCM differences.
 
 Evidence is in `tmp/c89-playback-frame-view-refresh`.
+
+## C89 view invalidation at playback opening and stop (9 December 2026)
+
+The opening fixture verifies that scrollbar update and view invalidation
+precede presentation and sound dispatch. The stop fixture verifies that
+refresh may replace the scene and cleanup uses the scene open afterward.
+Pause and resume invalidate after the clock and audio effects. The C89
+fixtures check propagation of negative refresh and invalidation statuses
+without undoing the preceding effects.
+
+All 48 focused x64 checks, 19 standalone x86 checks and seven Classic x86
+checks passed. The three native scene and world checks and the native
+movie save/load check also passed. The native scene, world, actor and
+Classic sound traces matched the preceding build. Studio and Marcus
+rebuilt, and Marcus relaunched.
+
+Studio reproduced the live frame sequence and MIDI requests from the
+opening frame, frame 3 and a rewind from the end of the movie. The frame
+3 start resumed the opening MIDI cue at 333 ms. Each start played the
+next scene's cue at zero and finished in that scene.
+
+Studio's movie-only workflow passed ordinary stop, Space pause and resume,
+frozen captions, natural completion, rewind and Escape from paused
+playback, with the window restored after completion.
+
+Suite `20261209T194239Z-d734b759` completed all twelve scrolling-text
+and background MIDI runs with recorded retail references and fresh
+Studio and Marcus captures. Both ports reproduced their 78 seek images
+and 78 playback frame positions from the previous captures. Studio
+matched both retail MIDI requests. All 36 comparison verdicts repeated,
+including the existing timing, pixel and mixed PCM differences.
+
+Evidence is in `tmp/c89-playback-view-invalidation`.

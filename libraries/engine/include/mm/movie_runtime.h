@@ -73,8 +73,8 @@ extern "C"
     } MMMoviePlayServices;
     /* Callbacks run synchronously and the runtime and services outlive the
      * dispatch. Scene runtime, playback and selection services bind the open
-     * scene at the point each command uses them. Returns zero only if the
-     * evaluator protocol fails. */
+     * scene at the point each command uses them. A negative view refresh
+     * status aborts the command. Zero denotes an evaluator protocol error. */
     int mm_movie_runtime_play(MMMovieRuntime *, MMPlaybackState *, const MMMoviePlayServices *);
     struct MMDocumentViews;
     struct MMMovieViewRefreshServices;
@@ -140,7 +140,7 @@ extern "C"
                                 const MMMovieRenderServices *);
     /* An authored click wait resumes through the ordinary clock. If the
      * alarm cannot be armed, request a stop and dispatch the alarm now. */
-    void mm_movie_runtime_resume_click(MMMovieRuntime *, MMPlaybackState *, const MMAlarmPlaybackServices *);
+    int mm_movie_runtime_resume_click(MMMovieRuntime *, MMPlaybackState *, const MMAlarmPlaybackServices *);
     void mm_movie_runtime_set_ref(void **slot, void *value, void (*retain)(void *), void (*release)(void *));
 #ifdef __cplusplus
 }

@@ -1988,6 +1988,11 @@ C89 also runs frame display directly from the render alarm. It refreshes
 the rendered views before the frame observer, updates scrollbars, reads
 the live sound setting and dispatches frame sound before presentation and
 recording. A negative refresh status stops dispatch at that step.
+Opening and stopping playback use the same C89 view refresh with scrollbar
+updates and invalidation. Pause and resume invalidate after changing the
+clock and audio state. The stop transaction resolves the scene again after
+refresh, then restores its prerender and caption views. A negative refresh
+status propagates through the alarm, idle, click-resume and command paths.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

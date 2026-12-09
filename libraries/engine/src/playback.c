@@ -586,35 +586,6 @@ int mm_alarm_playback_schedule(MMAlarmPlayback *clock, const MMPlaybackState *st
     return s->set_alarm(s->context, delay, adjust);
 }
 
-void mm_alarm_playback_set_paused(MMAlarmPlayback *clock, MMPlaybackState *state, int paused,
-                                  const MMAlarmPlaybackServices *s)
-{
-    if (clock->paused == paused || (paused && !state->playing))
-        return;
-    clock->paused = paused;
-    if (paused)
-    {
-        mm_frame_pacer_pause(&clock->pacer, s->wall_time(s->context));
-        clock->paused_clock = s->clock_time(s->context);
-        s->stop_clock(s->context);
-        s->pause_audio(s->context, 1);
-    }
-    else
-    {
-        mm_frame_pacer_resume(&clock->pacer, s->wall_time(s->context));
-        s->pause_audio(s->context, 0);
-        if (state->playing)
-        {
-            s->start_clock(s->context, clock->paused_clock);
-            /* A callback queued before pausing may have consumed its alarm. */
-            if (clock->resume_render && !s->set_alarm(s->context, 0, 0))
-                state->stopRequested = 1;
-        }
-        clock->resume_render = 0;
-    }
-    s->effect(s->context, MM_ALARM_INVALIDATE_VIEWS, 0);
-}
-
 int mm_alarm_playback_defer_render(MMAlarmPlayback *clock, const MMPlaybackState *state)
 {
     if (!clock->paused || state->stopRequested)
