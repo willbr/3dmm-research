@@ -37,34 +37,47 @@ int mm_scene_init(MMSceneState *s, unsigned unit)
     mm_movie_title_init(&s->name, unit);
     return 1;
 }
-static int valid(const MMSceneState *s)
+static int valid(MMI32 first, MMI32 last, MMI32 transition)
 {
-    return s->firstFrame != (-2147483647L - 1) && s->lastFrame >= s->firstFrame && s->transition >= -1 &&
-           s->transition < MM_SCENE_TRANSITION_LIMIT;
+    return first != (-2147483647L - 1) && last >= first && transition >= -1 &&
+           transition < MM_SCENE_TRANSITION_LIMIT;
+}
+int mm_scene_read_header_fields(const MMReadStream *stream, MMSceneHeader *out)
+{
+    unsigned char bytes[MM_SCENE_HEADER_BYTES];
+    MMSceneHeader header;
+    unsigned system;
+    if (!stream || !out || stream->length != sizeof(bytes) || !mm_read_exact(stream, 0, bytes, sizeof(bytes)))
+        return 0;
+    header.big_endian = bytes[0] == 0 && bytes[1] == 1;
+    if (!header.big_endian && !(bytes[0] == 1 && bytes[1] == 0))
+        return 0;
+    system = header.big_endian ? bytes[2] * 256U + bytes[3] : bytes[3] * 256U + bytes[2];
+    header.system = system <= 32767U ? (int)system : -1 - (int)(65535U - system);
+    header.last_frame = mm_signed_word(word(bytes + 4, header.big_endian));
+    header.first_frame = mm_signed_word(word(bytes + 8, header.big_endian));
+    header.transition = mm_signed_word(word(bytes + 12, header.big_endian));
+    if (!valid(header.first_frame, header.last_frame, header.transition))
+        return 0;
+    *out = header;
+    return 1;
 }
 int mm_scene_decode_header(const MMReadStream *stream, MMSceneState *s)
 {
-    unsigned char bytes[16];
-    int big;
+    MMSceneHeader header;
     MMSceneState loaded;
-    if (stream->length != 16 || !mm_read_exact(stream, 0, bytes, 16))
+    if (!s || !mm_scene_read_header_fields(stream, &header) || !mm_scene_init(&loaded, s->name.unit))
         return 0;
-    big = bytes[0] == 0 && bytes[1] == 1;
-    if (!big && !(bytes[0] == 1 && bytes[1] == 0))
-        return 0;
-    mm_scene_init(&loaded, s->name.unit);
-    loaded.lastFrame = mm_signed_word(word(bytes + 4, big));
-    loaded.firstFrame = mm_signed_word(word(bytes + 8, big));
-    loaded.transition = mm_signed_word(word(bytes + 12, big));
-    if (!valid(&loaded))
-        return 0;
-    loaded.currentFrame = loaded.firstFrame - 1;
+    loaded.firstFrame = header.first_frame;
+    loaded.lastFrame = header.last_frame;
+    loaded.transition = header.transition;
+    loaded.currentFrame = header.first_frame - 1;
     *s = loaded;
     return 1;
 }
 int mm_scene_encode_header(const MMSceneState *s, int system, int big, unsigned char bytes[16])
 {
-    if (!valid(s))
+    if (!valid(s->firstFrame, s->lastFrame, s->transition))
         return 0;
     put(bytes, 1, 2, big);
     put(bytes + 2, (MMU32)system, 2, big);

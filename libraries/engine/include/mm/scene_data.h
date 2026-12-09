@@ -39,6 +39,14 @@ extern "C"
         MMI32 currentFrame, firstFrame, lastFrame, transition;
         MMMovieTitle name; /* Counted native text, without movie-title selection policy. */
     } MMSceneState;
+    typedef struct MMSceneHeader
+    {
+        MMI32 first_frame, last_frame, transition;
+        int big_endian, system;
+    } MMSceneHeader;
+    /* Decode the authored header and validate its frame and transition fields.
+     * The output is unchanged on failure. */
+    int mm_scene_read_header_fields(const MMReadStream *, MMSceneHeader *);
     int mm_scene_init(MMSceneState *, unsigned unit);
     int mm_scene_decode_header(const MMReadStream *, MMSceneState *);
     struct MMMovieArchiveEditor;

@@ -43024,3 +43024,42 @@ and presentation sequences, two audible PCM captures, and eight SDL frame,
 presentation and sound-event sequences matched. All 144 retail comparison
 verdicts matched, including 45 differences and 40 inconclusive comparisons.
 Evidence is in `tmp/c89-movie-chomp-tables`.
+
+## C89 Movie Chomp movie and scene headers (9 December 2026)
+
+Movie Chomp now selects and validates the movie root through the shared C89
+graph and follows consecutive authored scene slots until the first gap.
+The structured and specialized chunky listings share the scene header reader
+with the movie session and Scene state loader. The reader decodes the stored
+byte order and rejects invalid frame ranges and unsupported transitions.
+
+SDL x64, SDL x86 and classic x86 passed 14 scene and movie-root cases apiece.
+They covered no scenes, contiguous and gapped slots, repeated references,
+a nonzero movie root, big-endian movie and scene headers, forced packed
+headers, a short unpacked and packed scene header, invalid frames, and an
+unsupported movie version. The big-endian scene now lists its authored frame
+range and transition. The specialized listing read packed and big-endian
+scenes in scratch SDL x64 and classic x86 builds. Five real movie summaries
+and seven source-list and roll-call fixtures still matched, and five
+malformed movie or table inputs returned failure as expected.
+
+The Chomp pipeline, 212 focused tests, 30 C89 syntax checks, the Marcus C89
+check, and the movie-data, roll-call and scene-data tests passed. The changed
+C files and header fixture passed strict C89 checks on Windows x86, Windows
+x64, and Linux x64. SDL x64 and classic x86 movie round trips matched their
+bytes and 18 fingerprints each. The 88 shared compiler fixtures, ten graph
+cases, eight metafile cases, five same-name cases, eight generated Studio
+archives and the 40,411,649-byte Studio listing matched. Marcus relaunched.
+
+Studio's saves, six VMM outputs, and all nine workflow screenshots matched.
+The malformed VMM rollback restored the mounts, actor state and viewport.
+Retail reopened the three saved movies with matching actor state in suite
+`20261209T065617Z-114a0bc0`.
+
+Playback suite `20261209T065323Z-bb691523` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Compared with
+`20261209T064250Z-f84d5ec4`, all 251 seek images per player, eight Marcus frame
+and presentation sequences, two audible PCM captures, and eight SDL frame,
+presentation and sound-event sequences matched. All 144 retail comparison
+verdicts matched, including 45 differences and 40 inconclusive comparisons.
+Evidence is in `tmp/c89-movie-chomp-scenes`.

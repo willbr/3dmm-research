@@ -9846,6 +9846,13 @@ legacy host-order interpretation of GST extras. Movie loading still validates
 the decoded IDs before accepting an actor. The tool supplies name conversion,
 printing, and diagnostics.
 
+Movie Chomp uses `mm_movie_owner_graph` to select the first authored movie
+root and `mm_movie_list_scenes` to follow scene slots until the first gap.
+The listing and movie session share `mm_scene_read_header_fields` with the
+Scene state decoder. The reader reports the stored scene byte order and system
+and interprets frame ranges and transitions in that order. Both Movie Chomp
+listing paths can decode a packed scene header.
+
 `mm_chunky_compile_file` opens the registered source and runs the shared
 file-text translator before destination creation. It releases a short file
 after snapshotting its translated bytes. At the streaming threshold it keeps

@@ -4907,8 +4907,15 @@ through the shared dense string-table storage. The roll-call listing shares
 field decoding with movie loading and preserves its raw reserved field.
 The command now uses the supplied movie path.
 
-Next, move Movie Chomp's scene directory and scene header reads onto the
-shared C89 movie graph and verify the structured scene output.
+Movie Chomp now selects and validates the movie root through the C89 graph.
+Its structured listing visits consecutive authored scene slots through the
+shared lookup and reads packed or unpacked scene headers through the same
+decoder used by the movie session and Scene. It preserves the existing
+first-gap rule and decodes the frame and transition fields in authored byte
+order. The specialized chunky listing also uses the shared scene reader.
+
+Next, move Movie Chomp's scene start and frame event reads onto the shared
+C89 event readers and verify the structured event output.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

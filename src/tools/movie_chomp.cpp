@@ -3,7 +3,8 @@
 #include "movie_archive_host.h"
 #include "mm/actor_persistence.h"
 #include "mm/chunky_decompile.h"
-#include "mm/movie_table_listing.h"
+#include "mm/movie_listing.h"
+#include "mm/movie_session.h"
 #include "mm/wide.h"
 #include "actor.h"
 
@@ -22,8 +23,6 @@ SCEN
     |-- GGAE ActorEvents
 
 */
-
-const ChunkNumber movie_chunk_number = 0;
 
 void __cdecl FrameMain(void) {
     return;
@@ -237,12 +236,12 @@ static void DumpRollcallRow(void *, const MMMovieListingRow *row)
     puts("\t\t)");
 }
 
-static bool DumpMovieTable(MMChunkOwnerRead *reader, MMMovieListingTable kind, PMSNK errors)
+static bool DumpMovieTable(MMChunkOwnerRead *reader, MMU32 movie, MMMovieListingTable kind, PMSNK errors)
 {
     const MMStringReadProfile text = {sizeof(achar), koskCur, KauaiArchiveConvertText, nullptr};
     const bool sources = kind == MM_MOVIE_LIST_SOURCES;
     puts(sources ? "\tsource_list = {" : "\trollcall = {");
-    const int result = mm_movie_list_table(reader, movie_chunk_number, kind, &text,
+    const int result = mm_movie_list_table(reader, movie, kind, &text,
                                           sources ? DumpSourceRow : DumpRollcallRow, nullptr);
     puts("\t}");
     if (result == MM_CHUNK_OK || (sources && result == MM_CHUNK_NOT_FOUND))
@@ -599,77 +598,66 @@ void DumpSceneActors(PChunkyFile pcfl, PMSNK pmsnk, PMSNK pmsnkError, ChunkNumbe
 }
 
 
-void DumpScenes(PChunkyFile pcfl, PMSNK pmsnk, PMSNK pmsnkError)
+static int AuthoredByteOrder(int bigEndian)
 {
-    
-    ChildChunkIdentification kid;
-    ChunkNumber cno = 0;
-    printf("\tscenes = [\n");
-
-    //
-    // Count the number of scenes in the movie
-    //
-    ChildChunkID chid;
-    for (chid = 0; pcfl->FGetKidChidCtg(kctgMvie, cno, chid, kctgScen, &kid); chid++)
-    {
-        SceneOnFile scenh;
-        DataBlock data_block; 
-        pcfl->FFind(kctgScen, kid.cki.cno, &data_block);
-
-        if ( !data_block.FReadRgb(&scenh, size(SceneOnFile), 0)) {
-            goto LFail;
-        }
-
-            printf("\t\tScene(\n");
-            printf("\t\t\tbo=%d,\n", scenh.bo);
-            printf("\t\t\tosk=%d,\n", scenh.osk);
-            printf("\t\t\tnfrmFirst=%d,\n", scenh.nfrmFirst);
-            printf("\t\t\tnfrmLast=%d,\n", scenh.nfrmLast);
-            printf("\t\t\ttrans=%d\n", scenh.trans);
-            
-            DumpSceneEvents(pcfl, pmsnk, pmsnkError, kid.cki.cno);
-            DumpFrameEvents(pcfl, pmsnk, pmsnkError, kid.cki.cno);
-            DumpSceneActors(pcfl, pmsnk, pmsnkError, kid.cki.cno);
-
-            printf("\t\t)\n");
-    }
-
-LFail:
-    puts("\t]");
+    const unsigned short native = 1;
+    const bool nativeBig = *reinterpret_cast<const unsigned char *>(&native) == 0;
+    return (bigEndian != 0) == nativeBig ? kboCur : kboOther;
 }
 
-/***************************************************************************
-    Decompile a chunky file.
-***************************************************************************/
+struct SceneListingOutput
+{
+    PChunkyFile archive;
+    PMSNK output;
+    PMSNK errors;
+};
+
+static void DumpListedScene(void *context, MMU32 number, const MMSceneHeader *header)
+{
+    const auto &listing = *static_cast<const SceneListingOutput *>(context);
+    printf("\t\tScene(\n");
+    printf("\t\t\tbo=%d,\n", AuthoredByteOrder(header->big_endian));
+    printf("\t\t\tosk=%d,\n", header->system);
+    printf("\t\t\tnfrmFirst=%d,\n", static_cast<int>(header->first_frame));
+    printf("\t\t\tnfrmLast=%d,\n", static_cast<int>(header->last_frame));
+    printf("\t\t\ttrans=%d\n", static_cast<int>(header->transition));
+    DumpSceneEvents(listing.archive, listing.output, listing.errors, number);
+    DumpFrameEvents(listing.archive, listing.output, listing.errors, number);
+    DumpSceneActors(listing.archive, listing.output, listing.errors, number);
+    printf("\t\t)\n");
+}
+
 bool MovieDecompiler::FDecompileMovie(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pmsnkError)
 {
-    DataBlock data_block;
-    MovieFilePrefix mfp;
-    if (!pcflSrc->FFind(kctgMvie, movie_chunk_number, &data_block) ||
-        !data_block.FUnpackData() || data_block.Cb() < sizeof(mfp) ||
-        !data_block.FReadRgb(&mfp, sizeof(mfp), 0))
+    auto reader = pcflSrc->ReadOwner();
+    const auto graph = mm_movie_owner_graph(reader);
+    MMU32 movie = 0xffffffffUL;
+    MMMovieHeader header;
+    if (mm_movie_graph_root(&graph, nullptr, &movie, &header) != MM_MOVIE_OK)
     {
         pmsnkError->ReportLine(PszLit("Couldn't read movie header"));
         return false;
     }
 
     String movie_name;
-    pcflSrc->FGetName(kctgMvie, movie_chunk_number, &movie_name);
+    pcflSrc->FGetName(kctgMvie, movie, &movie_name);
 
     printf("Movie(\n");
     printf("\tname=\"%s\",\n", movie_name.Psz());
-    printf("\tbo=%d,\n", mfp.bo);
-    printf("\tosk=%d,\n", mfp.osk);
-    printf("\tdver={swCur=%d, swBack=%d}\n", mfp.dver._swCur, mfp.dver._swBack);
+    printf("\tbo=%d,\n", AuthoredByteOrder(header.big_endian));
+    printf("\tosk=%d,\n", header.system);
+    printf("\tdver={swCur=%d, swBack=%d}\n", header.current_version, header.backward_version);
 
-    const bool sources = DumpMovieTable(pcflSrc->ReadOwner(), MM_MOVIE_LIST_SOURCES, pmsnkError);
-    const bool rollcall = DumpMovieTable(pcflSrc->ReadOwner(), MM_MOVIE_LIST_ROLLCALL, pmsnkError);
+    const bool sources = DumpMovieTable(reader, movie, MM_MOVIE_LIST_SOURCES, pmsnkError);
+    const bool rollcall = DumpMovieTable(reader, movie, MM_MOVIE_LIST_ROLLCALL, pmsnkError);
 
-    DumpScenes(pcflSrc, pmsnk, pmsnkError);
-
-    printf(")\n");
-
-    return sources && rollcall;
+    SceneListingOutput listing = {pcflSrc, pmsnk, pmsnkError};
+    printf("\tscenes = [\n");
+    const bool scenes = mm_movie_list_scenes(reader, movie, DumpListedScene, &listing) == MM_MOVIE_OK;
+    printf("\t]\n)\n");
+    if (!scenes)
+        pmsnkError->ReportLine(PszLit("Couldn't read scene header"));
+    return sources && rollcall && scenes;
 }
 
 namespace {
@@ -681,7 +669,6 @@ MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
     const auto ctg = entry->type;
     const auto load = [&] { return archive->FFind(ctg, entry->number, &blck); };
 
-    SceneOnFile scenh;
     short bo;
     PGeneralGroup pggsevFrm;
     long isevFrm;
@@ -695,34 +682,19 @@ MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
         printf("PACK BITMAP( 0, 0, 0 ) \"thumbnail.mbmp\"\n");
         return MM_CHUNKY_BODY_WRITTEN;
 
-    case kctgScen:
-        if (!load() || !blck.FReadRgb(&scenh, size(SceneOnFile), 0))
+    case kctgScen: {
+        MMSceneHeader header;
+        if (mm_movie_list_scene_header(archive->ReadOwner(), entry->number, &header) != MM_MOVIE_OK)
             return MM_CHUNKY_BODY_STOP;
-
-        //
-        // Check header for byte swapping
-        //
-        if (scenh.bo == kboOther)
-        {
-            SwapBytesBom(&scenh, kbomScenh);
-        }
-        else
-        {
-            Assert(scenh.bo == kboCur, "Bad Chunky file");
-        }
-
-        // printf("block size: %ld\n", blck.Cb());
-        // printf("block size: %ld\n", size(SceneOnFile));
-
         printf("\tScene(\n");
-        printf("\t\tbo=%d,\n", scenh.bo);
-        printf("\t\tosk=%d,\n", scenh.osk);
-        printf("\t\tnfrmFirst=%d,\n", scenh.nfrmFirst);
-        printf("\t\tnfrmLast=%d,\n", scenh.nfrmLast);
-        printf("\t\ttrans=%d\n", scenh.trans);
+        printf("\t\tbo=%d,\n", kboCur);
+        printf("\t\tosk=%d,\n", header.system);
+        printf("\t\tnfrmFirst=%d,\n", static_cast<int>(header.first_frame));
+        printf("\t\tnfrmLast=%d,\n", static_cast<int>(header.last_frame));
+        printf("\t\ttrans=%d\n", static_cast<int>(header.transition));
         printf("\t)\n");
-
         return MM_CHUNKY_BODY_WRITTEN;
+    }
 
     case kctgPath: {
         if (!load())

@@ -1,4 +1,5 @@
-#include "mm/movie_table_listing.h"
+#include "mm/movie_listing.h"
+#include "mm/movie_session.h"
 #include "mm/rollcall_storage.h"
 #include "mm/wide.h"
 #include <string.h>
@@ -74,4 +75,42 @@ int mm_movie_list_table(MMChunkOwnerRead *reader, MMU32 movie, MMMovieListingTab
     listing.context = context;
     status = mm_chunk_read_payload(&reader->payloads, reader, GST, number, read_table, &listing, &result);
     return status == MM_CHUNK_OK ? result : status;
+}
+
+static int read_scene_header(void *context, const MMReadStream *stream)
+{
+    return mm_scene_read_header_fields(stream, context) ? MM_MOVIE_OK : MM_MOVIE_BAD_FILE;
+}
+
+int mm_movie_list_scene_header(MMChunkOwnerRead *reader, MMU32 scene, MMSceneHeader *out)
+{
+    int result;
+    if (!reader || !out ||
+        mm_chunk_read_payload(&reader->payloads, reader, MM_SCENE_CHUNK, scene, read_scene_header, out, &result) !=
+            MM_CHUNK_OK)
+        return MM_MOVIE_BAD_FILE;
+    return result;
+}
+
+int mm_movie_list_scenes(MMChunkOwnerRead *reader, MMU32 movie,
+                         void (*scene)(void *, MMU32 number, const MMSceneHeader *), void *context)
+{
+    MMChunkAccess access;
+    MMSceneHeader header;
+    MMU32 slot, number;
+    int status;
+    if (!reader || !scene)
+        return MM_MOVIE_BAD_FILE;
+    access = mm_chunk_owner_access(reader->storage);
+    for (slot = 0; ; ++slot)
+    {
+        status = mm_movie_view_scene_number(&access, movie, slot, &number);
+        if (status == MM_MOVIE_SCENE_NOT_FOUND)
+            return MM_MOVIE_OK;
+        if (status == MM_MOVIE_OK)
+            status = mm_movie_list_scene_header(reader, number, &header);
+        if (status != MM_MOVIE_OK)
+            return status;
+        scene(context, number, &header);
+    }
 }

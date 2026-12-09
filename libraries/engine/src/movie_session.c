@@ -730,17 +730,16 @@ static int read_scene(const MMMovieChunkView *view, const MMChunkEntry *entry, M
 {
     unsigned char bytes[MM_SCENE_HEADER_BYTES];
     MMMemoryStream header;
-    MMSceneState scene;
+    MMSceneHeader scene;
     int status = view->read(view->context, position, entry, bytes, sizeof(bytes));
     if (status != MM_MOVIE_OK)
         return status;
     mm_memory_stream_init(&header, bytes, sizeof(bytes));
-    mm_scene_init(&scene, 1);
-    if (!mm_scene_decode_header(&header.stream, &scene))
+    if (!mm_scene_read_header_fields(&header.stream, &scene))
         return MM_MOVIE_BAD_FILE;
     out->number = entry->number;
-    out->first_frame = scene.firstFrame;
-    out->last_frame = scene.lastFrame;
+    out->first_frame = scene.first_frame;
+    out->last_frame = scene.last_frame;
     out->transition = scene.transition;
     return MM_MOVIE_OK;
 }

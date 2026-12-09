@@ -407,6 +407,7 @@ static void headers(void)
     MMArchiveWriter archive;
     MMSceneIO io;
     MMSceneState state, old, loaded;
+    MMSceneHeader header;
     MMReadStream stream;
     unsigned char bytes[16];
     int big;
@@ -431,6 +432,9 @@ static void headers(void)
             state.transition = 3;
             set_text(&state.name, "Name");
             CHECK(mm_scene_write(&state, 7, &io));
+            CHECK(mm_scene_read_header_fields(&stream, &header) && header.big_endian == big &&
+                  header.system == 0x0303 && header.first_frame == -3 && header.last_frame == 18 &&
+                  header.transition == 3);
             CHECK(mm_scene_init(&loaded, unit) && mm_scene_read(&loaded, 7, &io));
             CHECK(loaded.currentFrame == -4 && loaded.firstFrame == -3 && loaded.lastFrame == 18 &&
                   loaded.transition == 3 && loaded.name.count == 4 && loaded.name.unit == unit);
@@ -444,6 +448,9 @@ static void headers(void)
             h.io_fail = 0;
             h.header[0] = h.header[1] = 0;
             CHECK(!mm_scene_read(&loaded, 7, &io) && !memcmp(&old, &loaded, sizeof(old)));
+            CHECK(!mm_scene_read_header_fields(&stream, &header) && header.big_endian == big &&
+                  header.system == 0x0303 && header.first_frame == -3 && header.last_frame == 18 &&
+                  header.transition == 3);
             CHECK(mm_scene_encode_header(&state, 0x0303, big, h.header));
             put32(h.header + 8, 0x80000000UL, big);
             CHECK(!mm_scene_decode_header(&stream, &loaded) && !memcmp(&old, &loaded, sizeof(old)));
