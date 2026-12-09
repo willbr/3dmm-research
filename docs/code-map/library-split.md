@@ -2199,6 +2199,13 @@ rebinding, and private archive editors use their archive owner graph for
 the same operations and background retargeting. The write transaction stages
 and adopts the replacement group before unlinking the previous child.
 
+The archive editors for camera cuts, scene bounds, captions, actor removal,
+and sound drafts now read scene headers and event groups through the bound
+graph. Event rows and their location table are copied into owned storage
+during the payload callback. The edit keeps the group byte order and reports
+payload and parse failures separately. A successful plain scene header write
+clears the packed flag, including when the sorter changes a transition.
+
 Native evidence covers real actor trims, camera pruning, public transactions and
 repeated actual empty-Scene snapshot save/swap. The synthetic embedded-background
 replay and visible-caption paths need more than the headless fixture; C-only

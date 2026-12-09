@@ -2,6 +2,7 @@
 #include "mm/collections.h"
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_data.h"
+#include "mm/movie_session.h"
 #include "mm/movie_sound.h"
 #include "mm/movie_sound_archive.h"
 #include "mm/scene_edit.h"
@@ -679,26 +680,33 @@ enum { FRAME_WIRE_BYTES = 20 + 68 + 24 };
 typedef struct ArchivedFrames
 {
     ChunkIndexFixture graph;
-    MMMemoryStream reader;
     unsigned char scene[16], frames[FRAME_WIRE_BYTES], output[FRAME_WIRE_BYTES + 20];
     MMU32 output_size;
-    int read_frames, header_written, linked, unlinked, thumbnail_removed, fail_write;
+    int read_frames, header_written, linked, unlinked, thumbnail_removed, fail_write, fail_header, reject_frames;
     int include_movie, linked_scene_sound, linked_movie_sound;
 } ArchivedFrames;
 
-static int read_archive(void *context, MMU32 type, MMU32 number, MMReadStream *stream)
+/* Archive edit fixtures store the index in their first member. */
+static void scene_edit_access(void *context, MMChunkAccess *out)
 {
-    ArchivedFrames *archive = (ArchivedFrames *)context;
-    if (type == SCEN)
-        CHECK(number == 5 && mm_memory_stream_init(&archive->reader, archive->scene, sizeof(archive->scene)));
+    *out = fixture_chunk_access(context);
+}
+
+static int frame_payload(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
+{
+    ArchivedFrames *archive = context;
+    MMMemoryStream stream;
+    if (entry->type == SCEN)
+        CHECK(entry->number == 5 && mm_memory_stream_init(&stream, archive->scene, sizeof(archive->scene)));
     else
     {
-        CHECK(type == GGFR && number == 10);
+        CHECK(entry->type == GGFR && entry->number == 10);
         ++archive->read_frames;
-        CHECK(mm_memory_stream_init(&archive->reader, archive->frames, sizeof(archive->frames)));
+        if (archive->reject_frames)
+            return MM_MOVIE_BAD_FILE;
+        CHECK(mm_memory_stream_init(&stream, archive->frames, sizeof(archive->frames)));
     }
-    *stream = archive->reader.stream;
-    return 1;
+    return receive(out, &stream.stream);
 }
 static int write_frames(void *context, MMU32 offset, const void *bytes, size_t size)
 {
@@ -762,6 +770,8 @@ static int put_range(void *context, MMU32 type, MMU32 number, const void *bytes,
 {
     ArchivedFrames *archive = (ArchivedFrames *)context;
     CHECK(type == SCEN && number == 5 && size == sizeof(archive->scene));
+    if (archive->fail_header)
+        return 0;
     memcpy(archive->scene, bytes, size);
     ++archive->header_written;
     return 1;
@@ -821,18 +831,29 @@ static MMU32 saved_frame_row(ArchivedFrames *archive, int big, MMU32 index, MMI3
     return 20 + offset;
 }
 
+static int scene_is_packed(ArchivedFrames *archive)
+{
+    const MMChunkAccess chunks = fixture_chunk_access(&archive->graph);
+    MMU32 row;
+    MMChunkEntry entry;
+    CHECK(mm_chunk_find(&chunks, SCEN, 5, &row) == MM_CHUNK_OK && mm_chunk_at(&chunks, row, &entry) == MM_CHUNK_OK);
+    return (entry.flags & MM_CHUNK_PACKED) != 0;
+}
+
 static void edit_archived_frames(void)
 {
     ArchivedFrames archive;
-    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, read_archive,
+    MMMovieSessionGraph graph = {NULL, scene_edit_access, NULL, frame_payload, NULL, NULL};
+    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
                                    add_frames, put_range, NULL, NULL, NULL, {0}, NULL};
     MMSceneState scene;
     MMMemoryStream stream;
     unsigned char value[4];
     MMU32 row;
     int big;
-    editor.context = &archive;
+    graph.context = editor.context = &archive;
     editor.edit = fixture_chunk_edit(&archive.graph);
+    editor.graph = &graph;
     for (big = 0; big <= 1; ++big)
     {
         init_archive(&archive, big);
@@ -852,8 +873,10 @@ static void edit_archived_frames(void)
         CHECK(!memcmp(archive.output + row + 8, value, 4));
 
         init_archive(&archive, big);
+        CHECK(mm_chunk_set_flag(&editor.edit, SCEN, 5, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
         CHECK(mm_scene_archive_set_range(&editor, 5, -2, 9) == MM_SCENE_ARCHIVE_EDIT_OK);
         CHECK(archive.header_written == 1 && archive.linked == 1 && archive.thumbnail_removed == 1);
+        CHECK(!scene_is_packed(&archive));
         row = saved_frame_row(&archive, big, 0, 4);
         put32(value, (MMU32)-2, big);
         CHECK(row == 76 && !memcmp(archive.output + row, value, 4));
@@ -870,9 +893,18 @@ static void edit_archived_frames(void)
         CHECK(!archive.read_frames && archive.header_written == 1 && !archive.linked && !archive.thumbnail_removed);
 
         init_archive(&archive, big);
+        archive.fail_header = 1;
+        CHECK(mm_chunk_set_flag(&editor.edit, SCEN, 5, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
+        CHECK(mm_scene_archive_set_range(&editor, 5, 1, 9) == MM_SCENE_ARCHIVE_EDIT_WRITE_SCENE);
+        CHECK(scene_is_packed(&archive) && !archive.read_frames && !archive.header_written && !archive.linked);
+
+        init_archive(&archive, big);
         archive.fail_write = 1;
         CHECK(mm_scene_archive_set_range(&editor, 5, -2, 9) == MM_SCENE_ARCHIVE_EDIT_WRITE_FRAMES);
         CHECK(!archive.header_written && !archive.linked && !archive.unlinked && !archive.thumbnail_removed);
+        archive.reject_frames = 1;
+        CHECK(mm_scene_archive_set_camera(&editor, 5, 5, 7) == MM_SCENE_ARCHIVE_EDIT_READ_FRAMES);
+        archive.reject_frames = 0;
         put32(archive.frames + 88, 0x7fffffffUL, big);
         CHECK(mm_scene_archive_set_camera(&editor, 5, 5, 7) == MM_SCENE_ARCHIVE_EDIT_INVALID_FRAMES);
     }
@@ -895,15 +927,17 @@ static void init_archive_sound(ArchivedFrames *archive, int big)
 static void edit_archived_sounds(void)
 {
     ArchivedFrames archive;
-    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, read_archive,
+    MMMovieSessionGraph graph = {NULL, scene_edit_access, NULL, frame_payload, NULL, NULL};
+    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
                                    add_frames, put_range, NULL, NULL, NULL, {0}, NULL};
     MMMovieSoundArchiveCue cue = {1, 4, 0, 2, -1, 3, 8, 0, 0};
     MMMovieSoundArchiveEdit edit = {NULL, NULL, 5, 12000, 1, 1, 0, 0};
     MMU32 offset, added = 9;
     unsigned char expected[44], tag[20] = {0};
     int big;
-    editor.context = &archive;
+    graph.context = editor.context = &archive;
     editor.edit = fixture_chunk_edit(&archive.graph);
+    editor.graph = &graph;
     for (big = 0; big <= 1; ++big)
     {
         init_archive_sound(&archive, big);
@@ -950,19 +984,21 @@ static void edit_archived_sounds(void)
 typedef struct ArchivedText
 {
     ChunkIndexFixture graph;
-    MMMemoryStream read;
     unsigned char original[100], written[120];
-    int writes, box_link, start_link, box_unlink, start_unlink, fail_write;
+    int writes, box_link, start_link, box_unlink, start_unlink, fail_write, reject_start;
     MMU32 size, adopted_slot, removed_slot;
 } ArchivedText;
 
 
-static int text_read(void *context, MMU32 type, MMU32 number, MMReadStream *stream)
+static int text_payload(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
 {
-    ArchivedText *f = (ArchivedText *)context;
-    CHECK(type == GGST && number == 6 && mm_memory_stream_init(&f->read, f->original, sizeof(f->original)));
-    *stream = f->read.stream;
-    return 1;
+    ArchivedText *f = context;
+    MMMemoryStream stream;
+    CHECK(entry->type == GGST && entry->number == 6);
+    if (f->reject_start)
+        return MM_MOVIE_BAD_FILE;
+    CHECK(mm_memory_stream_init(&stream, f->original, sizeof(f->original)));
+    return receive(out, &stream.stream);
 }
 
 static int text_write(void *context, MMU32 offset, const void *data, size_t bytes)
@@ -1070,7 +1106,8 @@ static void init_text_archive(ArchivedText *f, int big)
 static void edit_archived_text(void)
 {
     ArchivedText f;
-    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, text_read,
+    MMMovieSessionGraph graph = {NULL, scene_edit_access, NULL, text_payload, NULL, NULL};
+    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
                                    text_add, NULL, NULL, NULL, NULL, {0}, NULL};
     MMSceneArchiveTextEdit add = {5, -2, NULL, NULL, text_box};
     MMSceneArchiveTextEdit change = {5, 0, NULL, NULL, text_box};
@@ -1083,8 +1120,9 @@ static void edit_archived_text(void)
     MMU32 count, offset;
     MMI32 bytes;
     int big;
-    editor.context = add.context = change.context = remove.context = &f;
+    graph.context = editor.context = add.context = change.context = remove.context = &f;
     editor.edit = fixture_chunk_edit(&f.graph);
+    editor.graph = &graph;
     remove.original = &four;
     for (big = 0; big <= 1; ++big)
     {
@@ -1121,6 +1159,13 @@ static void edit_archived_text(void)
         CHECK(mm_memory_stream_init(&output, f.written, f.size) &&
               mm_collection_header_read(&output.stream, MM_COLLECTION_GROUP, 0, &header) == MM_STORAGE_OK);
         CHECK(header.count == 2 && !memcmp(f.original + 32, f.written + 20, 24));
+
+        init_text_archive(&f, big);
+        f.reject_start = 1;
+        CHECK(mm_scene_archive_edit_text(&editor, &add) == MM_SCENE_ARCHIVE_TEXT_READ_START && !f.writes);
+        f.reject_start = 0;
+        put32(f.original + 68, 0x7fffffffUL, big);
+        CHECK(mm_scene_archive_edit_text(&editor, &add) == MM_SCENE_ARCHIVE_TEXT_INVALID_START && !f.writes);
     }
 }
 

@@ -1001,8 +1001,10 @@ static int packed_sorter(void)
     MMHandleServices handles;
     MMArchiveWriter writer;
     MMChunkAccess chunks;
+    MMMovieSessionGraph graph;
+    MMSceneIO io;
     MMU32 thumbnail;
-    MMI32 insertion = 0;
+    MMI32 insertion = 0, transition;
     MMComposeScene scene;
     init(&t);
     handles = *t.cache.services.handles;
@@ -1019,6 +1021,9 @@ static int packed_sorter(void)
     CHECK(mm_composite_scene(&t.composite, 0, &scene) && scene.thumbnail == &t.thumbs[0] && scene.transition == 3);
     CHECK(mm_composite_set_transition(&t.composite, 0, 2) && mm_movie_compose_apply(&t.composite, &t.s));
     CHECK(t.decoded_graph_records == 3 && stored_transition(&t.resources[0], 100) == 2);
+    compose_graph(&t.resources[0], &graph);
+    io = mm_scene_graph_io(&t.resources[0], &writer, &t.s.titles, &graph);
+    CHECK(mm_scene_transition_read(100, 1, &transition, &io) && transition == 2 && t.decoded_graph_records == 3);
     mm_composite_empty(&t.composite, release, release);
     CHECK(!t.fileRefs && !t.blocks && t.resources[0].refs == 1 && !t.thumbs[0].refs && t.thumbs[1].refs == 1);
     return 0;

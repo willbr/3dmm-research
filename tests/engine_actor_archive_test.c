@@ -762,10 +762,11 @@ static int author_read(void *context, MMU32 type, MMU32 number, MMReadStream *st
     AuthorEdit *f = (AuthorEdit *)context;
     if (type == MM_TMPL)
         CHECK(number == 7 && mm_memory_stream_init(&f->input, f->tmpl, sizeof(f->tmpl)));
-    else if (type == MM_TDT)
-        CHECK(number == 6 && f->copied && mm_memory_stream_init(&f->input, f->text, sizeof(f->text)));
     else
-        CHECK(type == SCENE && number == AUTHOR_SCENE && mm_memory_stream_init(&f->input, f->scene, sizeof(f->scene)));
+    {
+        CHECK(type == MM_TDT);
+        CHECK(number == 6 && f->copied && mm_memory_stream_init(&f->input, f->text, sizeof(f->text)));
+    }
     *stream = f->input.stream;
     return 1;
 }
@@ -870,6 +871,11 @@ static int author_payload(void *context, const MMChunkEntry *entry, MMReadReceiv
 {
     AuthorEdit *f = context;
     MMMemoryStream stream;
+    if (entry->type == SCENE)
+    {
+        CHECK(entry->number == AUTHOR_SCENE && mm_memory_stream_init(&stream, f->scene, sizeof(f->scene)));
+        return receive(out, &stream.stream);
+    }
     CHECK(entry->type == START && entry->number == 4);
     ++f->start_reads;
     if (f->reject_start == 1)

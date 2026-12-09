@@ -43992,3 +43992,35 @@ playback frames and images, SDL sound requests, and both audible Marcus PCM
 captures after trimming silence. All 36 retail verdicts matched, including
 17 existing differences and eight inconclusive results. Evidence is in
 `tmp/c89-actor-registration-graph`.
+
+## Scene archive edit reads through the C89 graph (9 December 2026)
+
+Camera, range, caption, actor removal, and sound editors now decode scene
+headers and event groups through the destination graph. Sound drafts use
+the same reader for prior frame groups. The focused tests check both byte
+orders, separate payload and parse failures, and preservation of the old
+scene header when a write fails. They also reopen a sorter transition after
+rewriting its packed scene header as plain bytes.
+
+All 84 focused x64 checks and six standalone x86 checks passed, including
+the Marcus player, actor insertion, storyboard and sound edit checks and
+the C89 syntax checks. Native movie save/load, Studio authoring, and the
+live sorter workflow passed. Seven Marcus native saves, both native scene
+and composition traces, and the Studio sorter save and report matched
+their baselines byte for byte.
+
+Suite `20261209T122804Z-88ae9286` reopened the newly saved camera and carried
+scene-sound movies. Both ports matched all 60 retail camera seek images.
+Both ports reproduced their two matches and one difference from retail on
+the carried sound movie. The comparison used the retained Marcus capture
+from `20261207T201646Z-74add799` and the retained Studio build captured in
+`20261209T122917Z-a7674776`.
+
+Studio exited with batch error 300 during one caption playback capture in
+`20261209T122620Z-2c2e8d0d`. The retry ran that capture and reused the 11
+completed runs. Suite `20261209T122726Z-d829ab11` reproduced all six seek
+images per port, ordered playback frames and images, SDL sound requests,
+and the two audible Marcus captures after trimming silence from suite
+`20261209T122016Z-cae5e2a7`. All 36 retail verdicts matched, including 17
+existing differences and eight inconclusive results. Evidence is in
+`tmp/c89-scene-edit-graph`.

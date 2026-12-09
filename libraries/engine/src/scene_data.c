@@ -141,6 +141,7 @@ int mm_scene_write(const MMSceneState *s, MMU32 number, const MMSceneIO *io)
     return mm_scene_encode_header(s, archive->system, archive->big_endian, bytes) &&
            mm_chunk_put_bytes(&archive->edit, archive->payloads->files, MM_SCENE_CHUNK,
                               number, bytes, sizeof(bytes)) == MM_CHUNK_OK &&
+           mm_chunk_set_flag(&archive->edit, MM_SCENE_CHUNK, number, MM_CHUNK_PACKED, 0) == MM_CHUNK_OK &&
            mm_chunk_title_write(&s->name, io->context, MM_SCENE_CHUNK, number, &io->titles);
 }
 int mm_scene_transition_read(MMU32 number, unsigned unit, MMI32 *out, const MMSceneIO *io)
@@ -439,21 +440,25 @@ done:
 
 int mm_scene_archive_read_header(const MMMovieArchiveEditor *editor, MMU32 scene, MMSceneState *state)
 {
-    MMReadStream stream;
     MMSceneState decoded;
     if (!mm_scene_init(&decoded, editor->text_unit) ||
-        !editor->read(editor->context, MM_SCENE_CHUNK, scene, &stream) ||
-        !mm_scene_decode_header(&stream, &decoded))
+        mm_movie_archive_visit_payload(editor, MM_SCENE_CHUNK, scene, read_header, &decoded) <= 0)
         return 0;
     *state = decoded;
     return 1;
 }
 
-int mm_scene_archive_write(const MMMovieArchiveEditor *editor, MMU32 scene, const MMSceneState *state)
+static int write_editor_header(const MMMovieArchiveEditor *editor, MMU32 scene, const MMSceneState *state)
 {
     unsigned char bytes[MM_SCENE_HEADER_BYTES];
     return mm_scene_encode_header(state, editor->system, editor->big_endian, bytes) &&
            editor->put(editor->context, MM_SCENE_CHUNK, scene, bytes, sizeof(bytes)) &&
+           mm_chunk_set_flag(&editor->edit, MM_SCENE_CHUNK, scene, MM_CHUNK_PACKED, 0) == MM_CHUNK_OK;
+}
+
+int mm_scene_archive_write(const MMMovieArchiveEditor *editor, MMU32 scene, const MMSceneState *state)
+{
+    return write_editor_header(editor, scene, state) &&
            editor->set_title(editor->context, MM_SCENE_CHUNK, scene, &state->name);
 }
 
@@ -498,6 +503,33 @@ static int read_archive_events(const MMReadStream *stream, int start, MMGroup *g
     return 1;
 }
 
+typedef struct ArchiveEventRead
+{
+    MMGroup *group;
+    int start, big, valid;
+} ArchiveEventRead;
+
+static int receive_archive_events(void *context, const MMReadStream *stream)
+{
+    ArchiveEventRead *read = context;
+    read->valid = read_archive_events(stream, read->start, read->group, &read->big);
+    return 1;
+}
+
+static int read_archive_event_group(const MMMovieArchiveEditor *editor, MMU32 type, MMU32 number,
+                                    MMGroup *group, int *big)
+{
+    ArchiveEventRead read;
+    read.group = group;
+    read.start = type == MM_SCENE_START_GROUP;
+    if (mm_movie_archive_visit_payload(editor, type, number, receive_archive_events, &read) <= 0)
+        return MM_MOVIE_IO;
+    if (!read.valid)
+        return MM_MOVIE_BAD_FILE;
+    *big = read.big;
+    return MM_MOVIE_OK;
+}
+
 static int write_archive_events(const MMMovieArchiveEditor *editor, MMU32 type, MMGroup *group, int big,
                                 MMU32 *number)
 {
@@ -530,18 +562,16 @@ static int open_frames(void *context)
 {
     SceneFrameEdit *edit = (SceneFrameEdit *)context;
     const MMMovieArchiveEditor *editor = edit->editor;
-    MMChunkAccess chunks;
-    MMReadStream stream;
+    const MMChunkAccess chunks = mm_movie_archive_chunks(editor);
+    int status;
     edit->result = MM_SCENE_ARCHIVE_EDIT_READ_FRAMES;
-    chunks = mm_chunk_edit_access(&editor->edit);
-    if (mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, edit->number, 0, MM_SCENE_FRAME_GROUP, &edit->previous) != MM_CHUNK_OK ||
-        !editor->read(editor->context, MM_SCENE_FRAME_GROUP, edit->previous, &stream))
+    if (mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, edit->number, 0, MM_SCENE_FRAME_GROUP, &edit->previous) != MM_CHUNK_OK)
         return 0;
-    edit->result = MM_SCENE_ARCHIVE_EDIT_INVALID_FRAMES;
-    if (!read_archive_events(&stream, 0, &edit->group, &edit->big))
+    status = read_archive_event_group(editor, MM_SCENE_FRAME_GROUP, edit->previous, &edit->group, &edit->big);
+    if (status == MM_MOVIE_IO)
         return 0;
-    edit->result = MM_SCENE_ARCHIVE_EDIT_OK;
-    return 1;
+    edit->result = status == MM_MOVIE_OK ? MM_SCENE_ARCHIVE_EDIT_OK : MM_SCENE_ARCHIVE_EDIT_INVALID_FRAMES;
+    return status == MM_MOVIE_OK;
 }
 
 static MMI32 frame_count(void *context)
@@ -650,10 +680,7 @@ static int drop_frame_thumbnail(void *context)
 static int write_frame_range(void *context)
 {
     SceneFrameEdit *edit = (SceneFrameEdit *)context;
-    const MMMovieArchiveEditor *editor = edit->editor;
-    unsigned char header[MM_SCENE_HEADER_BYTES];
-    if (mm_scene_encode_header(&edit->scene, editor->system, editor->big_endian, header) &&
-        editor->put(editor->context, MM_SCENE_CHUNK, edit->number, header, sizeof(header)))
+    if (write_editor_header(edit->editor, edit->number, &edit->scene))
         return 1;
     edit->result = MM_SCENE_ARCHIVE_EDIT_WRITE_SCENE;
     return 0;
@@ -701,18 +728,19 @@ int mm_scene_archive_set_range(const MMMovieArchiveEditor *editor, MMU32 scene, 
 static int open_start_events(const MMMovieArchiveEditor *editor, const MMChunkAccess *chunks, MMU32 parent,
                             MMChunkChild *previous, MMGroup *group, int *big)
 {
-    MMReadStream stream;
-    if (mm_chunk_child_exact(chunks, parent, 1, MM_SCENE_START_GROUP, previous) != MM_CHUNK_OK ||
-        !editor->read(editor->context, MM_SCENE_START_GROUP, previous->number, &stream))
+    int status;
+    if (mm_chunk_child_exact(chunks, parent, 1, MM_SCENE_START_GROUP, previous) != MM_CHUNK_OK)
         return MM_SCENE_ARCHIVE_TEXT_READ_START;
-    return read_archive_events(&stream, 1, group, big) ? MM_SCENE_ARCHIVE_TEXT_OK
-                                                      : MM_SCENE_ARCHIVE_TEXT_INVALID_START;
+    status = read_archive_event_group(editor, previous->type, previous->number, group, big);
+    if (status == MM_MOVIE_IO)
+        return MM_SCENE_ARCHIVE_TEXT_READ_START;
+    return status == MM_MOVIE_OK ? MM_SCENE_ARCHIVE_TEXT_OK : MM_SCENE_ARCHIVE_TEXT_INVALID_START;
 }
 
 int mm_scene_archive_visit_actors(const MMMovieArchiveEditor *editor, MMU32 scene,
                                    void *context, int (*visit)(void *, MMU32))
 {
-    const MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    const MMChunkAccess chunks = mm_movie_archive_chunks(editor);
     MMCollectionStorage storage;
     MMGroup group = {0};
     MMChunkChild start, actor;
@@ -740,7 +768,7 @@ done:
 
 int mm_scene_archive_remove_actor(const MMMovieArchiveEditor *editor, MMU32 scene, MMU32 number)
 {
-    MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    MMChunkAccess chunks = mm_movie_archive_chunks(editor);
     MMCollectionStorage storage;
     MMGroup group = {0};
     MMChunkEntry entry;
@@ -859,7 +887,7 @@ int mm_scene_archive_list_text(const MMMovieArchiveEditor *editor, MMU32 scene,
     MMGroup group = {0};
     MMU32 parent;
     int big, result;
-    chunks = mm_chunk_edit_access(&editor->edit);
+    chunks = mm_movie_archive_chunks(editor);
     if (mm_chunk_find(&chunks, MM_SCENE_CHUNK, scene, &parent) != MM_CHUNK_OK)
         return MM_SCENE_ARCHIVE_TEXT_READ_START;
     mm_storage_init(&storage, NULL);
@@ -961,7 +989,7 @@ int mm_scene_archive_edit_text(const MMMovieArchiveEditor *editor, const MMScene
     MMGroup group = {0};
     MMU32 parent;
     int big, result;
-    chunks = mm_chunk_edit_access(&editor->edit);
+    chunks = mm_movie_archive_chunks(editor);
     if (mm_chunk_find(&chunks, MM_SCENE_CHUNK, edit->scene, &parent) != MM_CHUNK_OK)
         return MM_SCENE_ARCHIVE_TEXT_READ_START;
     mm_storage_init(&storage, NULL);
@@ -1037,7 +1065,7 @@ int mm_scene_caption_copy(MMPrivateArchive *source, MMU32 source_scene,
 {
     const MMMovieArchiveEditor input = mm_private_archive_editor(source);
     const MMMovieArchiveEditor output = mm_private_archive_editor(destination);
-    const MMChunkAccess from = mm_chunk_edit_access(&input.edit), to = mm_chunk_edit_access(&output.edit);
+    const MMChunkAccess from = mm_movie_archive_chunks(&input), to = mm_movie_archive_chunks(&output);
     MMCollectionStorage input_storage, output_storage;
     MMGroup input_group = {0}, output_group = {0};
     MMChunkChild previous, start;
@@ -1319,11 +1347,10 @@ int mm_scene_archive_edit_sound(const MMMovieArchiveEditor *editor, MMU32 scene,
 
 static int read_sound_draft(const MMMovieArchiveEditor *editor, MMU32 group, SceneFrameEdit *frames)
 {
-    MMReadStream stream;
-    if (!editor->read(editor->context, MM_SCENE_FRAME_GROUP, group, &stream))
+    const int status = read_archive_event_group(editor, MM_SCENE_FRAME_GROUP, group, &frames->group, &frames->big);
+    if (status == MM_MOVIE_IO)
         return MM_SOUND_ARCHIVE_READ_FRAMES;
-    return read_archive_events(&stream, 0, &frames->group, &frames->big) ? MM_SOUND_ARCHIVE_OK :
-        MM_SOUND_ARCHIVE_INVALID_FRAMES;
+    return status == MM_MOVIE_OK ? MM_SOUND_ARCHIVE_OK : MM_SOUND_ARCHIVE_INVALID_FRAMES;
 }
 
 typedef struct DraftSoundLinks

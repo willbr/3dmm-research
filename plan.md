@@ -5092,9 +5092,15 @@ through the destination graph, and roll-call edits use the same read path.
 The edit still stages the replacement records in their existing child slots
 and reports payload failures separately from invalid records.
 
-Next, use the graph for scene headers and the remaining start and frame
-group reads during camera, range, caption, and sound edits. Preserve the
-existing distinction between archive read failures and invalid scene data.
+Scene edits now read headers and event groups through the bound graph.
+Camera, range, caption, and sound editing share the decoded group reader.
+The writer keeps the event byte order and clears the packed flag when
+publishing a plain scene header. Payload failures and malformed records
+retain distinct edit outcomes.
+
+Next, route existing source GST reads used by portable export and recorded
+source edits through the graph. Preserve source IDs, counted strings and
+staged replacement behavior.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
