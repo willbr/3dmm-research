@@ -1074,17 +1074,18 @@ void PresentationClock()
     };
     const MMMovieTimingScroll scrolls[] = {{11, 2}};
     const MMMovieTimingPause pauses[] = {{12, 3, 500}, {13, 2, 0}};
+    const double authoredWait = 500.0 / 60;
     MMMovieTimingHolds timing{4, 1, 1, scrolls, pauses};
     MarcusSoundTimeline timeline;
     timeline.Append(first, {cue}, read, timing);
     const auto &scene = timeline.Scene(0);
     CHECK(std::abs(scene.TimeAt(12) - 7.0 / 3) < 1e-6);
     CHECK(std::abs(scene.FrameAt(scene.TimeAt(11.5)) - 11.5) < 1e-6);
-    CHECK(std::abs(scene.TimeAt(16) - 3.5) < 1e-6);
+    CHECK(std::abs(scene.TimeAt(16) - (3 + authoredWait)) < 1e-6);
     timeline.Append(later, {}, read);
-    CHECK(std::abs(timeline.Scene(1).start - 7.5) < 1e-6);
+    CHECK(std::abs(timeline.Scene(1).start - (7 + authoredWait)) < 1e-6);
     const auto resume = ReadResume(timeline, 1, -3);
-    CHECK(resume.size() == 1 && mm_audio_count_compare(resume[0].offset, mm_audio_counter(376000, 0)) == 0);
+    CHECK(resume.size() == 1 && mm_audio_count_compare(resume[0].offset, mm_audio_counter(752000, 0)) == 0);
     timeline.Clear();
     timing.transition = 0;
     timing.pause_count = 2;
@@ -1616,7 +1617,7 @@ void CarryIntegration(const char *path, const char *resources, const char *conte
         else if (index == 2)
         {
             SceneEvent event = {-8, sevtPause};
-            SceneEventPause pause = {witForTime, 250};
+            SceneEventPause pause = {witForTime, 15}; // Keep the carried waveform audible through a quarter-second wait.
             CHECK(frames->FInsert(0, sizeof(pause), &pause, &event));
         }
         CHECK(SceneArchiveFixture::WriteEvents(file, number, frames, starts));
@@ -1790,9 +1791,8 @@ void PlaybackRates(const char *path, const char *resources, const char *content)
     CHECK(Info().frame == -1);
     CHECK(marcus_seek(player, 1));
     CHECK(Tick(0).wait == 3);
-    CHECK(Tick(399).wait == 3 && Info().frame == 1);
-    Tick(1);
-    CHECK(Info().frame == 1); // Timed hold retains its ordinary 400 ms.
+    CHECK(Tick(6666).wait == 3 && Info().frame == 1);
+    CHECK(Tick(1).wait == 0 && Info().frame == 1); // 400 ticks at 60 Hz, independent of frame rate.
     Tick(42);
     CHECK(Info().frame == 2);
     CHECK(marcus_seek(player, 4));
@@ -2135,7 +2135,7 @@ int main(int argc, char **argv)
     BackgroundTiming();
     CHECK(Info().first_frame == -2 && Info().object_count == 0);
     CHECK(!marcus_movie_time(nullptr, nullptr) && !marcus_movie_time(player, nullptr));
-    const double sceneSeconds = 7.0 / 6 + authoredScroll + .4 + .2;
+    const double sceneSeconds = 7.0 / 6 + authoredScroll + 400.0 / 60 + .2;
     const double movieSeconds = 5 * sceneSeconds + 12 + 1.0 / 6;
     CHECK(MovieTime().position_seconds == 0);
     CHECK(std::abs(MovieTime().duration_seconds - movieSeconds) < 1e-6);
@@ -2280,13 +2280,13 @@ int main(int argc, char **argv)
     CHECK(scrollElapsed >= scrollAlarms * 100 + 100);
     CHECK(scrollElapsed <= scrollAlarms * 100 + 200);
     CHECK(Tick(0).wait == 3);
-    Tick(200);
+    Tick(3000);
     Tick(0, false);
     const auto pausedTime = MovieTime().position_seconds;
     Tick(10000); // User pause freezes the remaining authored duration.
     CHECK(MovieTime().position_seconds == pausedTime);
     CHECK(Info().frame == 1);
-    CHECK(Tick(199).wait == 3);
+    CHECK(Tick(3666).wait == 3);
     CHECK(Tick(1).wait == 0);
     Tick(170);
     CHECK(Info().frame == 2 && Tick(0).wait == 2);

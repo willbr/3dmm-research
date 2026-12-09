@@ -76,7 +76,7 @@ extern "C"
         void *context;
         void (*reset)(void *), (*transition)(void *, MMI32);
         int (*caption)(void *, MMU32);
-        int (*pause)(void *, MMI32 frame, MMI32 kind, MMI32 milliseconds);
+        int (*pause)(void *, MMI32 frame, MMI32 kind, MMI32 delay_ticks);
         int (*cue)(void *, const MMPreviewCue *);
         const MMPreviewActorEventEdits *actor_events;
     } MMPreviewPresentationServices;

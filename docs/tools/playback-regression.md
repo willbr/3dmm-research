@@ -45793,3 +45793,29 @@ different and Marcus timing as inconclusive. The durations above come directly
 from the captured frame timestamps.
 
 Evidence is in `tmp/c89-pause-camera-undo-runtime`.
+
+## C89 authored pause timing (9 December 2026)
+
+Preview reads authored pauses as 60 Hz clock ticks and carries the integer
+delay through its scene data and timing snapshot. Polled playback converts
+the delay to milliseconds. The timeline and audio schedule convert it to
+seconds for movie duration, waveform mapping and carried-sound offsets.
+
+All 108 focused tests passed across x64, standalone x86 and Classic x86,
+including strict C89, Marcus playback, the isolated timing helper and
+native save/reopen. The five Preview metadata fixtures reproduced the frozen
+1,045,462-byte trace. Native scene content, scene edit, event, runtime, world,
+actor and sound traces matched their architecture baselines. Studio and
+Marcus rebuilt, and Marcus relaunched.
+
+Suite `20261209T220941Z-492debf1` completed all twelve runs. In the same
+eight-frame movie, Marcus held frame five for 8.508 seconds, up from 0.668
+seconds. The retained retail capture measured 8.507 seconds and fresh SDL
+Studio measured 8.498 seconds. All three players presented frames one through
+eight in order. Both ports matched all eight retail seek images. These hold
+durations use the frame-five and frame-six timestamps. The general timing
+comparison still reports Marcus as inconclusive because the capture markers
+have different semantics. The dissolve case reproduced its previous 60 seek
+images and 60 playback positions per port, with the same 18 retail verdicts.
+
+Evidence is in `tmp/c89-authored-pause-ticks`.

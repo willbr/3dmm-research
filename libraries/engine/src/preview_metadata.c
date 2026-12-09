@@ -333,11 +333,11 @@ int mm_preview_presentation_sound_event(const MMMovieSceneEvent *event, void *co
                                         int (*pause)(void *, MMI32, MMI32, MMI32),
                                         int (*cue)(void *, const MMPreviewCue *))
 {
-    MMI32 kind, duration;
+    MMI32 kind, delay_ticks;
     if (event->kind == MM_SCENE_PLAY_SOUND)
         return mm_preview_scene_sound_event(event, context, cue);
     if (event->kind == MM_SCENE_PAUSE)
-        return mm_movie_scene_event_pause(event, &kind, &duration) ? pause(context, event->frame, kind, duration) : 0;
+        return mm_movie_scene_event_pause(event, &kind, &delay_ticks) ? pause(context, event->frame, kind, delay_ticks) : 0;
     return 1;
 }
 

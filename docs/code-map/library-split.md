@@ -3825,6 +3825,9 @@ The C89 schedule builder now collects temporary caption and sound rows for
 both hosts. It measures authored holds, sorts cues with their scene origins,
 and releases temporary rows after success or failure. A retry starts at the
 first scene without a published schedule.
+Authored pause rows and the timing snapshot carry the stored 60 Hz clock
+ticks. The polled frame wait converts ticks to milliseconds, and the audio
+schedule converts ticks to seconds for duration, waveforms and resume offsets.
 The same Preview session reader supplies both timing producers. It reads
 the retained scene, applies actor track replacements and membership edits,
 and emits added actors' sound cues even in virtual scenes. The audio timing

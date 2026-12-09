@@ -123,7 +123,7 @@ MMU32 mm_movie_scene_event_word(const MMMovieSceneEvent *, MMU32 offset);
 /* Decode the asset tag in a validated background start event. */
 void mm_movie_scene_event_tag(const MMMovieSceneEvent *, MMTag *);
 /* Decode a pause with a supported kind and a nonnegative millisecond delay. */
-int mm_movie_scene_event_pause(const MMMovieSceneEvent *, MMI32 *kind, MMI32 *milliseconds);
+int mm_movie_scene_event_pause(const MMMovieSceneEvent *, MMI32 *kind, MMI32 *delay_ticks);
 
 /* A null number or the nil chunk number selects the first MVIE. A successful
  * lookup publishes its number before validation, even if the header is invalid. */

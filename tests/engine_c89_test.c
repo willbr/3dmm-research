@@ -18,6 +18,7 @@
 #include "mm/scene_runtime.h"
 #include "mm/scene_selection.h"
 #include "movie_scene_session_fixture.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -698,7 +699,7 @@ static int timing_received(void *context, size_t index, const MMMovieTimingScene
     CHECK(scene->scrolls[0].frame == -3 && scene->scrolls[0].seconds == .5 &&
           scene->scrolls[1].frame == 0 && scene->scrolls[1].seconds == .75);
     CHECK(scene->pauses[0].frame == 1 && scene->pauses[0].kind == MM_PLAYBACK_WAIT_TIME &&
-          scene->pauses[0].milliseconds == 1250);
+          scene->pauses[0].delay_ticks == 1250);
     CHECK(cue->frame == -4 && cue->source == 2 && cue->actor == -1 && cue->style == 1 && cue->volume == 65536);
     CHECK(cue->sound_type == 0x4d534e44UL && cue->sound_number == 17 &&
           cue->scene_type == 0x5343454eUL && cue->scene_number == 9 && cue->child == 5);
@@ -789,7 +790,7 @@ static void check_timing_input(void)
     CHECK(holds.scrolls[0].frame == -3 && holds.scrolls[0].seconds == 0);
     CHECK(holds.scrolls[1].frame == 1 && holds.scrolls[1].seconds == mm_scroll_nominal_seconds(15));
     CHECK(holds.scrolls[2].frame == 8 && holds.scrolls[2].seconds == mm_scroll_nominal_seconds(30));
-    CHECK(holds.pauses[0].frame == 7 && holds.pauses[1].frame == -1 && holds.pauses[2].milliseconds == 300);
+    CHECK(holds.pauses[0].frame == 7 && holds.pauses[1].frame == -1 && holds.pauses[2].delay_ticks == 300);
     saved = holds.scrolls;
     host.reject = 1;
     CHECK(mm_movie_timing_holds_collect(&holds, &input) == MM_SOUND_COLLECT_SOURCE);
@@ -891,7 +892,9 @@ static void check_preview_timing_input(void)
     CHECK(host.scenes == 3 && host.cues == 2);
     mm_movie_sound_schedule_source(schedule, 0, &scene);
     CHECK(scene.range.chunk == 20 && scene.transition == 4 && scene.pause_count == 1 && scene.cue_count == 2);
-    CHECK(scene.pauses[0].milliseconds == 400 && scene.cues[0].sound_number == 6 && scene.cues[1].sound_number == 5);
+    CHECK(scene.pauses[0].delay_ticks == 400 && scene.cues[0].sound_number == 6 && scene.cues[1].sound_number == 5);
+    CHECK(fabs(mm_movie_sound_schedule_time_at(schedule, 0, 3) -
+               mm_movie_sound_schedule_time_at(schedule, 0, 2) - .125 - 400.0 / 60.0) < 1e-9);
     CHECK(scene.cues[0].audio_kind == MM_SOUND_CLIP_SAMPLED && scene.cues[0].seconds == .25 &&
           scene.cues[0].resolved_source == (-2147483647L - 1) && scene.cues[0].resolved_type == 0xffffffffUL &&
           scene.cues[0].resolved_chunk == 0xfedcba98UL);

@@ -797,7 +797,7 @@ static void playback_poll_tests(void)
     assert(p.live.status.frame == 1 && update.wait == MM_PLAYBACK_WAIT_NONE);
     assert(mm_preview_session_playback_update(&p, 1, 1, 167, 0, &host, &update) == 1);
     assert(p.live.status.frame == 2 && update.wait == MM_PLAYBACK_WAIT_TIME);
-    assert(mm_preview_session_playback_update(&p, 1, 1, 249, 0, &host, &update) == 1);
+    assert(mm_preview_session_playback_update(&p, 1, 1, 4166, 0, &host, &update) == 1);
     assert(p.live.status.frame == 2 && update.wait == MM_PLAYBACK_WAIT_TIME);
     assert(mm_preview_session_playback_update(&p, 1, 1, 1, 0, &host, &update) == 1);
     assert(p.live.status.frame == 2 && update.wait == MM_PLAYBACK_WAIT_NONE);

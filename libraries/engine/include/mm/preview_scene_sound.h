@@ -19,7 +19,7 @@ typedef struct MMPreviewSceneSound
 
 typedef struct MMPreviewScenePause
 {
-    MMI32 frame, kind, milliseconds;
+    MMI32 frame, kind, delay_ticks; /* Movie clock ticks at 60 Hz. */
 } MMPreviewScenePause;
 
 typedef int MMPreviewCueSink(void *, const MMPreviewCue *);
@@ -36,7 +36,7 @@ int mm_preview_scene_sound_init(MMPreviewSceneSound *, const MMStorageAllocator 
 void mm_preview_scene_sound_clear(MMPreviewSceneSound *);
 /* Appends copy the borrowed rows and return 1 or -1 for allocation failure. */
 int mm_preview_scene_sound_cue(MMPreviewSceneSound *, const MMPreviewCue *);
-int mm_preview_scene_sound_pause(MMPreviewSceneSound *, MMI32 frame, MMI32 kind, MMI32 milliseconds);
+int mm_preview_scene_sound_pause(MMPreviewSceneSound *, MMI32 frame, MMI32 kind, MMI32 delay_ticks);
 /* Playback order and pause selection use the shared frame-sound evaluator.
  * Current-frame actor cues are borrowed from the host via a synchronous sink.
  * A null play callback evaluates waits without dispatching any cues. */

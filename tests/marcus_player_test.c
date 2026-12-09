@@ -2283,7 +2283,7 @@ static int check_playback_scene(MarcusPlayer *player)
           probe.played[2].number == 12 && probe.played[3].number == 21 && probe.played[4].number == 22);
     CHECK(probe.offsets[0].low == 16000 && !probe.offsets[1].low && probe.played[1].queue &&
           probe.played[0].scene_number == 13 && probe.played[0].child == 9);
-    CHECK(wait.kind == MM_PLAYBACK_WAIT_TIME && wait.milliseconds == 250);
+    CHECK(wait.kind == MM_PLAYBACK_WAIT_TIME && fabs(wait.milliseconds - 250000.0 / 60.0) < 1e-9);
     probe.played_count = 0;
     probe.abort_actors = 1;
     wait.kind = MM_PLAYBACK_WAIT_NONE;

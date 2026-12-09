@@ -1016,7 +1016,7 @@ void mm_movie_scene_event_tag(const MMMovieSceneEvent *event, MMTag *tag)
     tag->number = mm_movie_scene_event_word(event, 12);
 }
 
-int mm_movie_scene_event_pause(const MMMovieSceneEvent *event, MMI32 *kind, MMI32 *milliseconds)
+int mm_movie_scene_event_pause(const MMMovieSceneEvent *event, MMI32 *kind, MMI32 *delay_ticks)
 {
     MMI32 type, delay;
     if (event->kind != MM_SCENE_PAUSE || event->bytes != 8)
@@ -1026,7 +1026,7 @@ int mm_movie_scene_event_pause(const MMMovieSceneEvent *event, MMI32 *kind, MMI3
     if (type < 0 || type >= 4 || delay < 0)
         return 0;
     *kind = type;
-    *milliseconds = delay;
+    *delay_ticks = delay;
     return 1;
 }
 

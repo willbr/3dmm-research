@@ -476,7 +476,7 @@ static void schedule_frames(MMMovieSoundSchedule *schedule, ScheduleScene *scene
         } while (i < count && order[i].frame == frame);
         /* Click waits have no authored duration. */
         if (pause && pause->kind == MM_PLAYBACK_WAIT_TIME)
-            hold += pause->milliseconds / 1000.0;
+            hold += (double)pause->delay_ticks / MM_PLAYBACK_TICKS_PER_SECOND;
         else if (pause && pause->kind == MM_PLAYBACK_WAIT_SOUND)
         {
             for (j = 0; j < schedule->active_count; ++j)

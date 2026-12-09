@@ -89,7 +89,7 @@ extern "C"
         /* The row is borrowed. To take ownership, move the row and zero it
          * before returning. Other callbacks borrow their inputs. */
         int (*caption)(void *, MMPreviewOwnedCaption *);
-        int (*pause)(void *, MMI32, MMI32, MMI32);
+        int (*pause)(void *, MMI32 frame, MMI32 kind, MMI32 delay_ticks);
         int (*cue)(void *, const MMPreviewCue *);
         const MMPreviewActorEventEdits *actor_events;
     } MMPreviewOwnedPresentationOutput;

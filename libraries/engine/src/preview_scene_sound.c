@@ -42,12 +42,12 @@ int mm_preview_scene_sound_cue(MMPreviewSceneSound *scene, const MMPreviewCue *c
     return append(&scene->cues, sizeof(*cue), &scene->cue_count, cue);
 }
 
-int mm_preview_scene_sound_pause(MMPreviewSceneSound *scene, MMI32 frame, MMI32 kind, MMI32 milliseconds)
+int mm_preview_scene_sound_pause(MMPreviewSceneSound *scene, MMI32 frame, MMI32 kind, MMI32 delay_ticks)
 {
     MMPreviewScenePause pause;
     pause.frame = frame;
     pause.kind = kind;
-    pause.milliseconds = milliseconds;
+    pause.delay_ticks = delay_ticks;
     return append(&scene->pauses, sizeof(pause), &scene->pause_count, &pause);
 }
 
@@ -130,7 +130,7 @@ static void read_pause(void *p, size_t row, MMI32 *frame, MMPolledFrameWait *out
     const MMPreviewScenePause *pause = mm_preview_scene_sound_pauses(entry->scene) + row;
     *frame = pause->frame;
     out->kind = pause->kind;
-    out->milliseconds = pause->milliseconds;
+    out->milliseconds = (double)pause->delay_ticks * 1000.0 / MM_PLAYBACK_TICKS_PER_SECOND;
 }
 
 int mm_preview_scene_sound_enter(MMPreviewSceneSound *scene, MMI32 frame, int restore_music, double fps,
@@ -174,9 +174,9 @@ static int presentation_caption(void *p, MMPreviewOwnedCaption *caption)
     return mm_caption_scene_take(((MMPreviewPresentation *)p)->captions, caption);
 }
 
-static int presentation_pause(void *p, MMI32 frame, MMI32 kind, MMI32 duration)
+static int presentation_pause(void *p, MMI32 frame, MMI32 kind, MMI32 delay_ticks)
 {
-    return mm_preview_scene_sound_pause(((MMPreviewPresentation *)p)->sound, frame, kind, duration);
+    return mm_preview_scene_sound_pause(((MMPreviewPresentation *)p)->sound, frame, kind, delay_ticks);
 }
 
 static int presentation_cue(void *p, const MMPreviewCue *cue)
@@ -222,7 +222,7 @@ static void timing_pause(void *p, size_t row, MMMovieTimingPause *result)
     const MMPreviewScenePause *pause = mm_preview_scene_sound_pauses(input->scene->sound) + row;
     result->frame = pause->frame;
     result->kind = pause->kind;
-    result->milliseconds = pause->milliseconds;
+    result->delay_ticks = pause->delay_ticks;
 }
 
 static int presentation_timing(const MMPreviewPresentation *scene, const MMCaptionFonts *fonts,

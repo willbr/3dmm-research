@@ -1454,7 +1454,7 @@ Automatic scene changes preserve music and unfinished non-looping clips, stop
 looping sampled effects, and avoid restarting a MIDI clip that is already playing.
 
 Click pauses wait for a viewport click or the Play shortcut (Space by default).
-Timed pauses honour their stored duration; sound pauses wait for non-looping
+Timed pauses use the movie's 60 Hz clock. Sound pauses wait for non-looping
 voices, including queued clips, while looped music continues. The status bar
 identifies the current wait or scrolling/transition phase.
 

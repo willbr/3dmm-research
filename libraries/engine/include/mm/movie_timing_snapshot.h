@@ -21,7 +21,7 @@ typedef struct MMMovieTimingScroll
 
 typedef struct MMMovieTimingPause
 {
-    MMI32 frame, kind, milliseconds;
+    MMI32 frame, kind, delay_ticks; /* Movie clock ticks at 60 Hz. */
 } MMMovieTimingPause;
 
 enum

@@ -71,7 +71,7 @@ static int take_count(size_t count, size_t *remaining)
 static int pause_valid(const MMMovieTimingPause *pause)
 {
     return pause->kind >= MM_PLAYBACK_WAIT_NONE && pause->kind <= MM_PLAYBACK_WAIT_TIME &&
-        pause->milliseconds >= 0;
+        pause->delay_ticks >= 0;
 }
 
 static int cue_valid(const MMMovieTimingCue *cue)
@@ -151,7 +151,7 @@ static int write_scene(const MMMovieTimingWriter *writer, const MMMovieTimingSce
             return 0;
         write_word(bytes, (MMU32)scene->pauses[i].frame);
         write_word(bytes + 4, (MMU32)scene->pauses[i].kind);
-        write_word(bytes + 8, (MMU32)scene->pauses[i].milliseconds);
+        write_word(bytes + 8, (MMU32)scene->pauses[i].delay_ticks);
         if (!writer->write(writer->context, bytes, PAUSE_BYTES))
             return 0;
     }
@@ -219,7 +219,7 @@ static int read_records(const MMMovieTimingReader *reader, const MMMovieTimingSc
             return 0;
         pauses[i].frame = mm_signed_word(read_word(bytes));
         pauses[i].kind = mm_signed_word(read_word(bytes + 4));
-        pauses[i].milliseconds = mm_signed_word(read_word(bytes + 8));
+        pauses[i].delay_ticks = mm_signed_word(read_word(bytes + 8));
         if (!pause_valid(&pauses[i]))
             return 0;
     }

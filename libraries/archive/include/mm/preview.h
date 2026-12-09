@@ -264,7 +264,8 @@ struct PreviewSoundCue
 };
 struct PreviewPause
 {
-    std::int32_t frame = 0, kind = 0, milliseconds = 0;
+    std::int32_t frame = 0, kind = 0;
+    std::int32_t milliseconds = 0; // Historical member name for the stored 60 Hz clock ticks.
 };
 struct PreviewPresentation
 {
@@ -282,7 +283,7 @@ struct PreviewPresentationOutput
     void (*reset)(void *);
     void (*transition)(void *, std::int32_t);
     int (*caption)(void *, PreviewCaption &);
-    int (*pause)(void *, std::int32_t frame, std::int32_t kind, std::int32_t milliseconds);
+    int (*pause)(void *, std::int32_t frame, std::int32_t kind, std::int32_t delayTicks);
     int (*cue)(void *, const MMPreviewCue *);
 };
 struct PreviewMidiEvent
