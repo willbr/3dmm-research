@@ -1746,10 +1746,11 @@ MMAlarmPlaybackServices Movie::_AlarmServices(AlarmHost *host)
     };
     s.audio_fades_disabled = MovieFadesDisabled;
     s.set_volume = SetMovieVolume;
-    s.scenes = &host->movie->_scenes;
+    s.scenes = host->world.scenes;
     s.sounds = host->movie->SoundQueue();
     s.views = &host->movie->_viewList;
     s.refresh = &host->refresh;
+    s.scene_owner = host->world.scene_owner;
     s.scene_playback = [](void *scene, MMScenePlaybackServices *services) {
         *services = static_cast<PScene>(scene)->_PlaybackServices();
     };
@@ -1806,7 +1807,6 @@ void Movie::Play()
     RenderHost host(this);
     const MMMoviePlayServices services{
         this, &scenes.scenes, &host.render,
-        [](void *scene) -> const MMSceneState * { return &static_cast<PScene>(scene)->_owner.data; },
         [](void *) { return CurrentStudioPreferences().PlaybackFps(); },
         [](void *scene, MMSceneSelectionServices *selection) {
             *selection = static_cast<PScene>(scene)->_SelectionServices();

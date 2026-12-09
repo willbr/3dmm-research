@@ -131,14 +131,12 @@ static void clear_wait(MMPlaybackState *state)
     state->wait = MM_PLAYBACK_WAIT_NONE;
 }
 
-static void bind_stop_scene(const MMAlarmPlaybackServices *s, int required, MMScenePlaybackServices *scene)
+static void *stop_scene(const MMAlarmPlaybackServices *s, int required)
 {
     void *open = s->scenes->open;
-    scene->owner = NULL;
-    if (open)
-        s->scene_playback(open, scene);
-    else if (required && s->invalid_stop_scene)
+    if (!open && required && s->invalid_stop_scene)
         s->invalid_stop_scene(s->context);
+    return open;
 }
 
 int mm_alarm_playback_set_paused(MMAlarmPlayback *clock, MMPlaybackState *state, int paused,
@@ -174,7 +172,7 @@ static int stop_playback(MMAlarmPlayback *clock, MMPlaybackState *state, int ala
                           const MMAlarmPlaybackServices *s)
 {
     void *p = s->context;
-    MMScenePlaybackServices scene;
+    void *open;
     int status;
     s->effect(p, MM_ALARM_ENABLE_ACCELERATORS, 0);
     if (!alarm_failed)
@@ -199,18 +197,25 @@ static int stop_playback(MMAlarmPlayback *clock, MMPlaybackState *state, int ala
         clear_wait(state);
     }
     s->effect(p, MM_ALARM_CLEAR_CLICK_PAUSE, 0);
-    bind_stop_scene(s, alarm_failed || s->scenes->index != -1, &scene);
-    if (scene.owner)
+    open = stop_scene(s, alarm_failed || s->scenes->index != -1);
+    if (open)
     {
-        scene.owner->runtime.disabled &= ~(MMU32)MM_SCENE_EFFECT_TEXTS;
-        scene.owner->runtime.disabled |= MM_SCENE_EFFECT_PAUSES;
+        MMSceneOwner *owner = s->scene_owner(open);
+        owner->runtime.disabled &= ~(MMU32)MM_SCENE_EFFECT_TEXTS;
+        owner->runtime.disabled |= MM_SCENE_EFFECT_PAUSES;
     }
     status = mm_movie_refresh_views(s->views, MM_MOVIE_REFRESH_SCROLLBARS, s->refresh);
     if (status < 0)
         return status;
-    bind_stop_scene(s, alarm_failed, &scene);
-    if (scene.owner)
-        mm_scene_stop_playing(&scene);
+    open = stop_scene(s, alarm_failed);
+    if (open)
+    {
+        MMScenePlaybackServices scene;
+        scene.owner = NULL;
+        s->scene_playback(open, &scene);
+        if (scene.owner)
+            mm_scene_stop_playing(&scene);
+    }
     s->effect(p, MM_ALARM_PLAYING_NOTICE, 0);
     s->sounds->duration = MM_FRAME_SOUND_SHORT;
     s->effect(p, MM_ALARM_NOTIFY_STOPPED, 0);
@@ -286,7 +291,6 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
     const MMMovieScenes *scenes = s->scenes->state;
     const MMAlarmPlaybackServices *alarm = s->render->alarm;
     MMFrameSoundQueue *sounds = &runtime->sounds;
-    const MMSceneState *scene;
     MMPlayEvaluator evaluator;
     MMPlayCommand command;
     MMPlaybackReply reply;
@@ -318,7 +322,7 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
         case MM_PLAY_QUERY_END:
             if (scenes->index == s->scenes->movie->sceneCount - 1)
             {
-                scene = s->scene_state(scenes->open);
+                const MMSceneState *scene = &alarm->scene_owner(scenes->open)->data;
                 reply.value = scene->currentFrame == scene->lastFrame;
             }
             break;
@@ -355,7 +359,7 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
         case MM_PLAY_QUERY_OPENING:
             if (scenes->index == 0)
             {
-                scene = s->scene_state(scenes->open);
+                const MMSceneState *scene = &alarm->scene_owner(scenes->open)->data;
                 reply.value = scene->currentFrame == scene->firstFrame;
             }
             break;

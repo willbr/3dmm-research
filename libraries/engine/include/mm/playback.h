@@ -182,6 +182,7 @@ extern "C"
         MM_ALARM_STOP_AUDIO
     } MMAlarmPlaybackEffect;
     struct MMMovieScenes;
+    struct MMSceneOwner;
     struct MMScenePlaybackServices;
     struct MMFrameSoundQueue;
     struct MMDocumentViews;
@@ -199,6 +200,7 @@ extern "C"
         void (*effect)(void *, MMAlarmPlaybackEffect, int value);
         const struct MMMovieScenes *scenes;
         struct MMFrameSoundQueue *sounds;
+        struct MMSceneOwner *(*scene_owner)(void *scene);
         void (*scene_playback)(void *scene, struct MMScenePlaybackServices *);
         void (*invalid_stop_scene)(void *);
         const struct MMDocumentViews *views;
@@ -207,8 +209,9 @@ extern "C"
     /* The clock-driven host supplies synchronous device and window effects.
      * Only PLAYING_NOTICE (0/1) uses the effect value. A user pause freezes
      * the ordinary clock and pacer independently of authored waits. Stop and
-     * alarm retry failure use the current scene before and after refreshing
-     * the views. Alarm retry failure requires a scene and preserves the legacy
+     * alarm retry failure update the current scene owner before refreshing
+     * the views and bind cleanup to the scene open afterward.
+     * Alarm retry failure requires a scene and preserves the legacy
      * clock, pacer and fade cleanup order. A negative view refresh status
      * aborts the current operation with completed effects intact. */
     void mm_alarm_playback_init(MMAlarmPlayback *);

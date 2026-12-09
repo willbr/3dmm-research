@@ -5379,8 +5379,13 @@ render controller directly. It defers unrelated alarms while the user
 clock is frozen and binds the first live view when it executes a render.
 The authored-wait path still dispatches pending sounds after the stop.
 
-Next, use the same live scene owner binding for opening and rewind
-checks and for the caption and pause flags applied before stop refresh.
+Playback opening and rewind checks now read the live C89 scene owner
+through the binding used for world rendering. Stop updates the outgoing
+scene's caption and pause flags through that binding before refreshing
+views. Cleanup binds the scene that is open after refresh.
+
+Next, move the native scene-content fixture onto the C89 scene playback
+entry points and retire the legacy Scene startup and stop methods.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

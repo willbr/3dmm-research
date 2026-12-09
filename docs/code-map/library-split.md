@@ -318,6 +318,13 @@ C89 pacer. A deferred alarm resumes with the saved clock time. A failed
 alarm retry preserves its pending pacer deadline, fade state, and cleanup
 order. Normal stop and document destruction share fade
 volume restoration.
+
+Studio lends the same live scene owner to world rendering and to the
+playback opening and rewind checks. Stop changes the outgoing owner's
+caption and pause flags before refreshing views, then resolves the open
+scene again to bind cleanup. A refresh failure ends the stop operation
+with the earlier flag updates intact.
+
 The Marcus polling controller advances at most one authored frame per poll.
 It excludes paused time and time spent in a transition, caption scroll or
 authored wait from ordinary frame pacing. Explicit rate settings use the shared

@@ -45398,3 +45398,31 @@ matched both retail MIDI requests. All 36 comparison verdicts repeated,
 including the existing timing, pixel and mixed PCM differences.
 
 Evidence is in `tmp/c89-synchronous-playback-stop`.
+
+## C89 playback scene owner (9 December 2026)
+
+Studio now uses the world renderer's live scene owner binding for the
+first-frame and final-frame checks at playback startup and for the caption
+and pause flags set before stop refresh. The stop fixture checks that cleanup
+binds the replacement scene when refresh changes it and that a failed
+refresh returns before cleanup. Alarm retry retains its existing diagnostics
+for a missing scene.
+
+The 48 focused x64 checks, 19 standalone x86 checks, seven Classic x86 checks
+and four native x64 checks passed. The native world, scene, actor and Classic
+sound traces matched the preceding build. Studio and Marcus rebuilt, and
+Marcus relaunched.
+
+Live Studio matched the 18, 16 and 18 expected frame positions for opening,
+mid-scene playback and rewind. The corresponding MIDI offsets were
+`[0, 0]`, `[333, 0]` and `[0, 0]`. Movie-only playback stopped on the held
+frame and restored the window from a user pause and from authored click and
+timed waits.
+
+Suite `20261209T200430Z-5c7792ca` completed all twelve scrolling-text and
+background MIDI runs against recorded retail references. Each port reproduced
+its 78 seek images and 78 playback frame positions from the preceding build.
+Studio matched both retail MIDI requests. All 36 comparison verdicts repeated,
+including the existing timing, pixel and mixed PCM differences.
+
+Evidence is in `tmp/c89-playback-scene-owner`.
