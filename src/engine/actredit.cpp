@@ -493,15 +493,8 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
     s.select_actor=[](void *,void *p,void *actor) { static_cast<PScene>(p)->SelectActr(static_cast<PActor>(actor)); };
     s.invalidate_range=[](void *,void *p) { static_cast<PScene>(p)->InvalFrmRange(); };
     s.reset_actor=[](void *,void *p) { static_cast<PActor>(p)->Reset(); };
-    s.exchange_track=[](void *, void *p, MMActorTrackRevision *revision, MMI32 frame) -> int {
-        auto actor = static_cast<PActor>(p);
-        const auto edit = actor->_SubrouteEditServices();
-        return mm_actor_owner_exchange_track(&actor->_owner, revision, frame, &edit);
-    };
-    s.restore_track = [](void *, void *p, MMActorTrackRevision *revision, MMI32 frame) {
-        auto actor = static_cast<PActor>(p);
-        const auto edit = actor->_SubrouteEditServices();
-        return mm_actor_owner_restore_track(&actor->_owner, revision, frame, &edit);
+    s.bind_track_edit = [](void *, void *p, MMActorSubrouteEditServices *edit) {
+        *edit = static_cast<PActor>(p)->_SubrouteEditServices();
     };
     s.exchange_text = [](void *, void *movie, void *actor, MMActorTextRevision *revision, MMMovieTitle *name,
                          MMI32 frame) {

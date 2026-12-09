@@ -6647,6 +6647,12 @@ Single-actor and group track undo share the C89 scene preparation. It binds
 the selected scene runtime, seeks, flushes sound and resolves the active scene
 again. A failed seek clears undo with its partial frame state, then returns
 without touching an owner that clearing can destroy.
+Studio binds the live actor and its replay services. Single-actor undo calls
+the C89 owner exchange directly. It evaluates a clone of the saved revision
+and, on failure, restores the live track and reevaluates the previous actor
+frame. Group undo clones every saved revision before changing a live track.
+It binds the actor at each swap and again during rollback, reversing the
+failed swap and all preceding swaps before releasing the temporary revisions.
 After a successful track exchange, single-actor undo marks the movie dirty and
 refreshes the sound indicator through the scene runtime before updating
 selection and the range. Group track undo commits every exchange and updates

@@ -46074,3 +46074,27 @@ differed on both fixtures. Marcus timing was inconclusive with the available
 capture markers.
 
 Evidence is in `tmp/c89-actor-undo-scene-refresh`.
+
+## C89 live actor track undo (9 December 2026)
+
+Single and group track undo call the C89 actor owner directly. The focused
+C tests exercise real track exchanges, including replay of a cue after a
+failed single exchange and reverse-order restoration after a failed group
+exchange. They check ownership of the live and saved tables and the absence
+of dirty, sound indicator and range effects on failure.
+
+All 63 selected SDL x64 tests and 38 standalone x86 tests passed, including
+strict C89 and the Marcus C89 check. The native x64 and Classic x86 save/load
+fixtures reproduced all 15 actor, group and caption traces for each build.
+Live Studio matched the preceding build's pose and sound-marker results and
+saved movie bytes, including after reopening. The sound workflow encountered
+a general file error during its first startup and passed on retry.
+
+Suite `20261209T233146Z-fc51d20c` completed all twelve runs. Studio, Marcus
+and retail presented all 24 authored positions in order. Both ports matched
+18 retail seek images and reproduced the preceding build's other six images.
+Studio reproduced all three retail sound requests. Mixed audio and the Studio
+timing comparisons retained their previous retail differences. Marcus timing
+remained inconclusive with the available capture markers.
+
+Evidence is in `tmp/c89-actor-undo-live-track`.

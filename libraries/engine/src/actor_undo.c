@@ -98,7 +98,13 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
     {
         MMI32 current_last = state->has_scene_last ? s->scene_last(s->context, scene) : 0;
         int named = old && swap_name(state, base.movie, state->actor_id, s, 1);
-        int applied = named && s->exchange_track(s->context, old, &state->track, base.frame);
+        int applied = 0;
+        if (named)
+        {
+            MMActorSubrouteEditServices edit;
+            s->bind_track_edit(s->context, old, &edit);
+            applied = mm_actor_owner_exchange_track(edit.live, &state->track, base.frame, &edit);
+        }
         if (applied)
         {
             int actor_view = state->sound || state->select_in_actor_view;

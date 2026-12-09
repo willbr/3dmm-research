@@ -22,9 +22,10 @@ typedef struct Fixture
     int missing, fail_rename, captures, renames;
     int allocations, resize_attempts, fail_resize_from;
     MMActorUndoState history[2];
-    MMActorTrackRevision tracks[2];
+    MMActorOwner actors[2];
     MMSceneOwner scene;
     int restored, selected, dirtied, indicators, invalidated, flushed;
+    int restore_order[4];
     Child *retained_at_resize;
 } Fixture;
 
@@ -257,30 +258,39 @@ static void *find_track_actor(void *p, void *scene, MMI32 actor)
 {
     Fixture *f = p;
     CHECK(p == scene && actor >= 1 && actor <= 2);
-    return actor == f->missing ? NULL : &f->tracks[actor - 1];
+    return actor == f->missing ? NULL : &f->actors[actor - 1];
 }
 
-static int exchange_prepared(void *p, void *actor, MMActorTrackRevision *revision, MMI32 frame)
+static int evaluate_restored_track(void *p)
 {
-    Fixture *f = p;
-    MMActorTrackRevision *track = actor;
-    const MMActorTrackRevision before = *track;
-    CHECK(frame == 13 && revision->has_origin && !revision->track.route);
-    *track = *revision;
-    *revision = before;
-    ++f->restored;
-    if (f->fail_child == 2 && track == &f->tracks[1])
+    MMActorOwner *actor = p;
+    Fixture *f = actor->runtime.scene;
+    int index = actor == &f->actors[1];
+    CHECK(actor->runtime.state.frame == 13 && f->restored < 4);
+    f->restore_order[f->restored++] = index;
+    if (f->fail_child == 2 && index == 1)
     {
         f->fail_child = 0;
-        return 0;
+        return -1;
     }
     return 1;
+}
+
+static void bind_track_edit(void *p, void *actor, MMActorSubrouteEditServices *out)
+{
+    MMActorSubrouteEditServices edit = {0};
+    edit.live = actor;
+    CHECK(edit.live->runtime.scene == p);
+    edit.timeline.motion = mm_actor_track_motion_services();
+    edit.playback.context = actor;
+    edit.playback.reset_costume = evaluate_restored_track;
+    *out = edit;
 }
 
 static void select_track_actor(void *p, void *scene, void *actor)
 {
     Fixture *f = p;
-    CHECK(p == scene && actor == &f->tracks[1]);
+    CHECK(p == scene && actor == &f->actors[1]);
     ++f->selected;
 }
 
@@ -303,7 +313,7 @@ static void test_track_moves(void)
     s.bind_runtime = bind_track_runtime;
     s.flush = flush_track;
     s.find_actor = find_track_actor;
-    s.restore_track = exchange_prepared;
+    s.bind_track_edit = bind_track_edit;
     s.view = track_movie;
     s.text_mode = actor_view;
     s.select_actor = select_track_actor;
@@ -317,11 +327,13 @@ static void test_track_moves(void)
         {
             CHECK(mm_actor_undo_init(&f.history[i], &f.base, 1));
             f.history[i].actor_id = i + 1;
-            live[i] = f.tracks[i].track.events = mm_actor_events_create(NULL, 0, 0);
+            live[i] = f.actors[i].track.events = mm_actor_events_create(NULL, 0, 0);
             saved[i] = f.history[i].track.track.events = mm_actor_events_create(NULL, 0, 0);
             CHECK(live[i] && saved[i]);
-            f.tracks[i].has_origin = f.history[i].track.has_origin = 1;
-            f.tracks[i].origin.dxr = 5 + i;
+            f.actors[i].runtime.scene = &f;
+            f.actors[i].runtime.first = f.history[i].track.first = 13;
+            f.history[i].track.has_origin = 1;
+            f.actors[i].runtime.origin.dxr = 5 + i;
             f.history[i].track.origin.dxr = 10 + i;
             CHECK(mm_actor_move_group_add(f.moves, &f.children[i], &f.move_services));
         }
@@ -330,14 +342,18 @@ static void test_track_moves(void)
         f.fail_child = failure == 3 ? 2 : 0;
         CHECK(mm_actor_move_group_toggle_tracks(f.moves, &f.move_services, &s) == !failure);
         CHECK(f.restored == (failure == 3 ? 4 : failure ? 0 : 2));
+        if (f.restored)
+            CHECK(f.restore_order[0] == 0 && f.restore_order[1] == 1);
+        if (failure == 3)
+            CHECK(f.restore_order[2] == 1 && f.restore_order[3] == 0);
         CHECK(f.selected == !failure && f.dirtied == !failure && f.indicators == !failure && f.invalidated == !failure);
         CHECK(f.flushed == (failure == 1 ? 1 : 2));
         for (i = 0; i < 2; ++i)
         {
             CHECK(f.history[i].track.track.events == (failure ? saved[i] : live[i]));
-            CHECK(f.tracks[i].origin.dxr == (failure ? 5 : 10) + i);
+            CHECK(f.actors[i].runtime.origin.dxr == (failure ? 5 : 10) + i);
             if (failure)
-                CHECK(f.tracks[i].track.events == live[i]);
+                CHECK(f.actors[i].track.events == live[i]);
         }
         if (!failure)
         {
@@ -345,11 +361,11 @@ static void test_track_moves(void)
             CHECK(mm_actor_move_group_toggle_tracks(f.moves, &f.move_services, &s));
             CHECK(f.dirtied == 2 && f.indicators == 2 && f.invalidated == 2);
             for (i = 0; i < 2; ++i)
-                CHECK(f.tracks[i].origin.dxr == 5 + i);
+                CHECK(f.actors[i].runtime.origin.dxr == 5 + i);
         }
         for (i = 0; i < 2; ++i)
         {
-            mm_actor_track_revision_dispose(&f.tracks[i]);
+            mm_actor_track_dispose(&f.actors[i].track, NULL);
             mm_actor_undo_dispose(&f.history[i], &s);
         }
         dispose_moves(&f);

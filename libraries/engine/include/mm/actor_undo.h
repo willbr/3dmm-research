@@ -51,12 +51,9 @@ typedef struct MMActorUndoServices
     void (*select_actor)(void *,void *scene,void *actor);
     void (*invalidate_range)(void *,void *scene);
     void (*reset_actor)(void *,void *actor);
-    int (*exchange_track)(void *, void *actor, MMActorTrackRevision *, MMI32 frame);
+    void (*bind_track_edit)(void *, void *actor, MMActorSubrouteEditServices *);
     MMI32 (*scene_last)(void *, void *scene);
     void (*set_scene_last)(void *, void *scene, MMI32);
-    /* Swap a prepared revision and evaluate. Even on failure, it holds the
-     * displaced live track so the group can restore it without cloning. */
-    int (*restore_track)(void *, void *actor, MMActorTrackRevision *, MMI32 frame);
     void (*thaw_actor)(void *, void *actor);
     int (*exchange_text)(void *, void *movie, void *actor, MMActorTextRevision *, MMMovieTitle *, MMI32 frame);
     void (*release_template)(void *, void *template_object);

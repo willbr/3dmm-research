@@ -5508,8 +5508,15 @@ immediately after a successful exchange. Group undo refreshes once after all
 revisions commit and selection updates. Both refresh before recalculating the
 scene range, and failed exchanges skip these effects.
 
-Next, bind the live actor track services in C89 undo and retire the native
-track exchange and restore callbacks.
+Single and group track undo now bind the live actor owner and call its C89
+track operations directly. Single undo evaluates a cloned revision and
+restores the original track and actor frame on failure. Group undo prepares
+all revisions before modifying any actor and restores the failed actor and
+the applied prefix in reverse order. Studio supplies the actor services for
+each group evaluation, including rollback.
+
+Next, use the bound C89 scene runtime to extend the frame range and restore
+the saved closing frame during actor undo.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

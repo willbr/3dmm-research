@@ -86,6 +86,13 @@ typedef struct MoveRevision
     MMActorTrackRevision revision;
 } MoveRevision;
 
+static int restore_move(MoveRevision *move, MMI32 frame, const MMActorUndoServices *s)
+{
+    MMActorSubrouteEditServices edit;
+    s->bind_track_edit(s->context, move->actor, &edit);
+    return mm_actor_owner_restore_track(edit.live, &move->revision, frame, &edit);
+}
+
 int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMActorMoveGroupServices *children,
                                       const MMActorUndoServices *s)
 {
@@ -124,7 +131,7 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
     }
     for (i = 0; i < count; ++i)
     {
-        if (!s->restore_track(s->context, moves[i].actor, &moves[i].revision, base.frame))
+        if (!restore_move(&moves[i], base.frame, s))
         {
             /* A failed evaluation also swaps the tables. Restore it and the
              * applied prefix with the original revisions already in hand. */
@@ -132,7 +139,7 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
             while (i)
             {
                 --i;
-                s->restore_track(s->context, moves[i].actor, &moves[i].revision, base.frame);
+                restore_move(&moves[i], base.frame, s);
             }
             goto done;
         }
