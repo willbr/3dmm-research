@@ -73,22 +73,26 @@ done:
     return status;
 }
 
-static int read_model(const MMMovieArchive *archive, const MMChunkEntry *entry,
-                      MMModelMesh *mesh)
+static int receive_model(void *context, const MMReadStream *stream)
 {
-    MMMoviePayload payload;
-    int status = mm_session_payload(archive, entry, 0, &payload);
-    if (status != MM_MOVIE_OK)
-        return status;
-    status = mm_model_mesh_read(payload.stream, mesh);
-    free(payload.decoded);
-    switch (status)
+    switch (mm_model_mesh_read(stream, context))
     {
     case MM_MODEL_MESH_OK: return MM_MOVIE_OK;
     case MM_MODEL_MESH_IO: return MM_MOVIE_IO;
     case MM_MODEL_MESH_MEMORY: return MM_MOVIE_MEMORY;
     default: return MM_MOVIE_BAD_FILE;
     }
+}
+
+static int read_model(const MMMovieArchive *archive, const MMChunkEntry *entry, MMModelMesh *mesh)
+{
+    MMModelMesh loaded = {0};
+    int status = mm_session_visit_payload(archive, entry, 0, receive_model, &loaded);
+    if (status == MM_MOVIE_OK)
+        *mesh = loaded;
+    else
+        mm_model_mesh_dispose(&loaded);
+    return status;
 }
 
 static int load_models(const MMMovieSession *movie, const MMMovieEvaluatedBody *body,

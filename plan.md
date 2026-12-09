@@ -5152,9 +5152,16 @@ storage before the provider releases the decoded extent. Actor-only queries
 use the cel table, and body evaluation loads and reuses the matrix table for
 the current action.
 
-Next, move the snapshot's model, custom material, and 3D-text descriptor and
-font reads onto the same scoped archive reader. Preserve the published mesh
-and material data and the behavior of packed external resources.
+The snapshot now reads models, custom material headers, and 3D-text names,
+descriptors, and font metrics while their archive extents are borrowed. It
+retains the parsed mesh and body data and releases staged results when the
+provider rejects a delivery. Indexed cameras use the same scoped payload
+reader. The movie session no longer needs the helper that copied whole
+decoded graph extents into temporary storage.
+
+Next, move Studio's source catalogue path ownership from the native
+`TagManager` path objects onto the C89 filename values. Preserve local and
+removable media lookup, archive ordering, and cache lifetime.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

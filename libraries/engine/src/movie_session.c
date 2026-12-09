@@ -215,18 +215,12 @@ static int movie_chunk_status(int status)
     }
 }
 
-static int stream_payload(const MMReadStream *stream, const MMChunkIndex *index, const MMChunkEntry *entry,
-                          MMU32 exact_size, MMMoviePayload *payload)
-{
-    return movie_chunk_status(mm_chunk_payload_open(stream, mm_chunk_index_header(index), entry,
-                                                     exact_size, MM_STORAGE_LIMIT, payload));
-}
-
 static int visit_stream_payload(const MMReadStream *stream, const MMChunkIndex *index, const MMChunkEntry *entry,
-                                MMMovieReceiveBytes receive, void *out)
+                                MMU32 exact_size, MMMovieReceiveBytes receive, void *out)
 {
-    MMMoviePayload payload;
-    int status = stream_payload(stream, index, entry, 0, &payload);
+    MMChunkStreamPayload payload;
+    int status = movie_chunk_status(mm_chunk_payload_open(stream, mm_chunk_index_header(index), entry,
+                                                           exact_size, MM_STORAGE_LIMIT, &payload));
     if (status == MM_MOVIE_OK)
     {
         status = receive(out, payload.stream);
@@ -239,14 +233,15 @@ typedef struct ArchivePayloadRead
 {
     MMMovieReceiveBytes receive;
     void *out;
-    int limit_decoded, called, result;
+    MMU32 exact_size;
+    int called, result;
 } ArchivePayloadRead;
 
 static int receive_archive_payload(void *context, const MMReadStream *stream)
 {
     ArchivePayloadRead *read = context;
-    if (read->called || (read->limit_decoded && stream->length >= MM_STORAGE_LIMIT) ||
-        (size_t)stream->length != stream->length)
+    if (read->called || stream->length >= MM_STORAGE_LIMIT || (size_t)stream->length != stream->length ||
+        (read->exact_size && stream->length != read->exact_size))
     {
         read->result = MM_MOVIE_BAD_FILE;
         return read->result;
@@ -256,99 +251,78 @@ static int receive_archive_payload(void *context, const MMReadStream *stream)
     return read->result;
 }
 
-int mm_session_visit_payload(const MMMovieArchive *archive, const MMChunkEntry *entry,
-                             MMMovieReceiveBytes receive, void *out)
+static int visit_graph_extent(const MMMovieSessionGraph *graph, MMMovieGraphBytes provide, const MMChunkEntry *entry,
+                              MMU32 exact_size, MMMovieReceiveBytes receive, void *out)
 {
     ArchivePayloadRead read;
     int status;
     read.receive = receive;
     read.out = out;
-    read.limit_decoded = !archive->index;
+    read.exact_size = exact_size;
     read.called = 0;
     read.result = MM_MOVIE_BAD_FILE;
-    if (archive->graph.payload)
-        status = archive->graph.payload(archive->graph.context, entry, receive_archive_payload, &read);
-    else if (archive->index)
-        status = visit_stream_payload(&archive->stream, archive->index, entry, receive_archive_payload, &read);
-    else
+    if (!provide)
         return MM_MOVIE_BAD_FILE;
+    status = provide(graph->context, entry, receive_archive_payload, &read);
     return status == MM_MOVIE_OK ? read.result : status;
 }
 
-typedef struct GraphPayload
-{
-    MMMoviePayload *out;
-    MMU32 exact_size;
-} GraphPayload;
-
-static int capture_payload(void *context, const MMReadStream *stream)
-{
-    GraphPayload *capture = (GraphPayload *)context;
-    MMMoviePayload *out = capture->out;
-    size_t bytes = (size_t)stream->length;
-    if (out->stream || out->decoded || bytes != stream->length || bytes >= MM_STORAGE_LIMIT ||
-        (capture->exact_size && bytes != capture->exact_size))
-        return MM_MOVIE_BAD_FILE;
-    if (bytes)
-    {
-        out->decoded = (unsigned char *)malloc(bytes);
-        if (!out->decoded)
-            return MM_MOVIE_MEMORY;
-        if (!mm_read_exact(stream, 0, out->decoded, bytes))
-            return MM_MOVIE_IO;
-    }
-    mm_memory_stream_init(&out->memory, out->decoded, bytes);
-    out->stream = &out->memory.stream;
-    return MM_MOVIE_OK;
-}
-
-static int graph_payload(const MMMovieArchive *archive, MMMovieGraphBytes read, const MMChunkEntry *entry,
-                          MMU32 exact_size, MMMoviePayload *out)
-{
-    GraphPayload capture;
-    int status;
-    out->decoded = NULL;
-    out->stream = NULL;
-    if (!read)
-        return MM_MOVIE_BAD_FILE;
-    capture.out = out;
-    capture.exact_size = exact_size;
-    status = read(archive->graph.context, entry, capture_payload, &capture);
-    if (status == MM_MOVIE_OK && !out->stream)
-        status = MM_MOVIE_BAD_FILE;
-    if (status != MM_MOVIE_OK)
-    {
-        free(out->decoded);
-        out->decoded = NULL;
-    }
-    return status;
-}
-
-int mm_session_payload(const MMMovieArchive *archive, const MMChunkEntry *entry, MMU32 exact_size,
-                        MMMoviePayload *out)
+int mm_session_visit_payload(const MMMovieArchive *archive, const MMChunkEntry *entry, MMU32 exact_size,
+                             MMMovieReceiveBytes receive, void *out)
 {
     if (archive->index)
-        return stream_payload(&archive->stream, archive->index, entry, exact_size, out);
-    return graph_payload(archive, archive->graph.payload, entry, exact_size, out);
+        return visit_stream_payload(&archive->stream, archive->index, entry, exact_size, receive, out);
+    return visit_graph_extent(&archive->graph, archive->graph.payload, entry, exact_size, receive, out);
 }
 
-int mm_session_name(const MMMovieArchive *archive, MMU32 position, MMMoviePayload *out)
+int mm_session_read_exact(const MMMovieArchive *archive, const MMChunkEntry *entry, void *bytes, MMU32 size)
+{
+    MovieBlockRead read;
+    read.bytes = bytes;
+    read.size = size;
+    return mm_session_visit_payload(archive, entry, size, read_exact_payload, &read);
+}
+
+typedef struct MoviePrefixRead
+{
+    void *bytes;
+    MMU32 size;
+    int read_error;
+} MoviePrefixRead;
+
+static int receive_prefix(void *context, const MMReadStream *stream)
+{
+    const MoviePrefixRead *read = context;
+    if (stream->length < read->size)
+        return MM_MOVIE_BAD_FILE;
+    return mm_read_exact(stream, 0, read->bytes, read->size) ? MM_MOVIE_OK : read->read_error;
+}
+
+int mm_session_read_prefix(const MMMovieArchive *archive, const MMChunkEntry *entry, void *bytes, MMU32 size)
+{
+    MoviePrefixRead read;
+    read.bytes = bytes;
+    read.size = size;
+    read.read_error = archive->index ? MM_MOVIE_BAD_FILE : MM_MOVIE_IO;
+    return mm_session_visit_payload(archive, entry, 0, receive_prefix, &read);
+}
+
+int mm_session_visit_name(const MMMovieArchive *archive, MMU32 position, MMMovieReceiveBytes receive, void *out)
 {
     const unsigned char *name;
     MMU32 bytes;
     MMChunkEntry entry;
-    out->decoded = NULL;
     if (archive->index)
     {
+        MMMemoryStream memory;
         if (mm_chunk_index_name(archive->index, position, &name, &bytes) != MM_CHUNK_OK || !bytes ||
-            !mm_memory_stream_init(&out->memory, name, bytes))
+            !mm_memory_stream_init(&memory, name, bytes))
             return MM_MOVIE_BAD_FILE;
-        out->stream = &out->memory.stream;
-        return MM_MOVIE_OK;
+        return receive(out, &memory.stream);
     }
     if (mm_chunk_at(&archive->access, position, &entry) != MM_CHUNK_OK)
         return MM_MOVIE_BAD_FILE;
-    return graph_payload(archive, archive->graph.name, &entry, 0, out);
+    return visit_graph_extent(&archive->graph, archive->graph.name, &entry, 0, receive, out);
 }
 
 int mm_session_archive(const MMMovieSession *movie, const MMMovieSource *source, const MMMovieAsset *asset,
@@ -454,21 +428,18 @@ static int read_record(void *context, void *request, MMU32 position, const MMChu
                        void *bytes, MMU32 size)
 {
     const MMMovieSession *movie = (const MMMovieSession *)context;
-    MMMoviePayload payload;
-    int status = stream_payload(&movie->stream, movie->index, entry, size, &payload);
+    MovieBlockRead read;
     (void)position;
     (void)request;
-    if (status != MM_MOVIE_OK)
-        return status;
-    status = mm_read_exact(payload.stream, 0, bytes, size) ? MM_MOVIE_OK : MM_MOVIE_IO;
-    free(payload.decoded);
-    return status;
+    read.bytes = bytes;
+    read.size = size;
+    return visit_stream_payload(&movie->stream, movie->index, entry, size, read_exact_payload, &read);
 }
 
 static int read_movie_payload(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes consume, void *out)
 {
     const MMMovieSession *movie = (const MMMovieSession *)context;
-    return visit_stream_payload(&movie->stream, movie->index, entry, consume, out);
+    return visit_stream_payload(&movie->stream, movie->index, entry, 0, consume, out);
 }
 
 typedef struct GraphRead
@@ -1127,7 +1098,7 @@ static int read_template_table(void *context, int kind, MMPartIndexList **out)
         return status == MM_CHUNK_NOT_FOUND ? MM_MOVIE_ASSET_NOT_FOUND : MM_MOVIE_BAD_FILE;
     if (!mm_part_indices_init(list, NULL))
         return MM_MOVIE_MEMORY;
-    status = mm_session_visit_payload(&tmpl->archive, &entry, receive_template_indices, list);
+    status = mm_session_visit_payload(&tmpl->archive, &entry, 0, receive_template_indices, list);
     if (status == MM_MOVIE_OK)
         *out = list;
     else
@@ -1160,7 +1131,7 @@ static int read_template_costumes(void *context, MMI32 expected, MMTemplateCostu
     read.expected = expected;
     if (!mm_template_costumes_init(read.table, NULL))
         return MM_MOVIE_MEMORY;
-    status = mm_session_visit_payload(&tmpl->archive, &entry, receive_template_costumes, &read);
+    status = mm_session_visit_payload(&tmpl->archive, &entry, 0, receive_template_costumes, &read);
     if (status == MM_MOVIE_OK)
         *out = read.table;
     else
@@ -1200,7 +1171,7 @@ static int read_event_group(const MMMovieArchive *archive, const MMChunkEntry *e
 {
     const MMSceneGroupServices groups = {event_width, event_count, event_fixed, event_size, event_data};
     MMMovieGroup loaded = {0};
-    int status = mm_session_visit_payload(archive, entry, receive_scene_group, &loaded);
+    int status = mm_session_visit_payload(archive, entry, 0, receive_scene_group, &loaded);
     if (status == MM_MOVIE_OK && (for_tags ? !tag_rows_valid(&loaded)
         : !mm_scene_valid_events(&loaded, loaded.header.big_endian, start, &groups)))
         status = MM_MOVIE_BAD_FILE;
@@ -1515,14 +1486,7 @@ static int publish_camera(void *context, const MMBackgroundCameraBinding *bindin
 
 static int stored_camera_payload(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
 {
-    const MMMovieArchive *archive = context;
-    MMMoviePayload payload;
-    int status = mm_session_payload(archive, entry, 0, &payload);
-    if (status != MM_MOVIE_OK)
-        return status;
-    status = receive(out, payload.stream);
-    free(payload.decoded);
-    return status;
+    return mm_session_visit_payload(context, entry, 0, receive, out);
 }
 
 static int load_camera(const MMMovieArchive *archive, MMMovieCamera *camera)

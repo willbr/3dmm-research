@@ -97,6 +97,11 @@ provider holds the decoded extent. The template owns the parsed tables after
 the callback. Local, live, and indexed external archives use the same
 scoped reader, and the session releases a table when its provider rejects
 the delivery.
+The snapshot parses `BMDL`, `CMTL`, text names and `TDT`, and font metrics
+while the provider holds the extent. The mesh reader publishes owned arrays
+after the provider succeeds. Custom material headers keep their fixed size,
+and the text descriptor accepts the authored prefix. Indexed camera reads
+also share the scoped payload reader.
 Studio, Marcus and the standalone evaluator use `mm_actor_template_link`
 to recover the embedded template number when a movie edit or import changed
 it. An external source keeps its authored template number and uses the

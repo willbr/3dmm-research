@@ -3,11 +3,14 @@
 #include "mm/codec.h"
 #include "mm/collections.h"
 #include "mm/data_stream.h"
+#include "mm/font_resource.h"
 #include "mm/movie_session.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/movie_portable.h"
 #include "mm/render_frame.h"
 #include "mm/scene_data.h"
+#include "mm/template_runtime.h"
+#include "mm/text_resource.h"
 #include "../libraries/engine/src/movie_session_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -823,7 +826,7 @@ enum
     ACTOR_FIXTURE_OK, ACTOR_FIXTURE_MISSING_PAINT, ACTOR_FIXTURE_BAD_MATRIX,
     ACTOR_FIXTURE_CUSTOM_DEFAULT, ACTOR_FIXTURE_MISSING_DEFAULT, ACTOR_FIXTURE_MISSING_MATRICES,
     ACTOR_FIXTURE_BAD_COSTUME_TABLE, ACTOR_FIXTURE_BAD_EVENT_NODE, ACTOR_FIXTURE_BAD_ROUTE_END,
-    ACTOR_FIXTURE_PACKED_ACTION
+    ACTOR_FIXTURE_PACKED_RESOURCES
 };
 
 static MMU32 actor_fixture(unsigned char *out, int big, MMU32 source, int issue)
@@ -937,12 +940,14 @@ static MMU32 actor_fixture(unsigned char *out, int big, MMU32 source, int issue)
     put32(raw[SCENE] + 8, 1, big);
     if (issue == ACTOR_FIXTURE_MISSING_MATRICES)
         links[1][2] = 1; /* A matrix at another slot cannot serve the action. */
-    if (issue == ACTOR_FIXTURE_PACKED_ACTION)
+    if (issue == ACTOR_FIXTURE_PACKED_RESOURCES)
     {
         lengths[ACTN] += 4;
         lengths[TMPL] += 4;
         codecs[ACTN] = codecs[CELS] = MM_CODEC_KCD2;
         codecs[TMPL] = codecs[MATRICES] = MM_CODEC_KCDC;
+        codecs[MODEL] = codecs[DEFAULT] = MM_CODEC_KCDC;
+        codecs[HAT] = codecs[CUSTOM] = MM_CODEC_KCD2;
     }
     if (big)
     {
@@ -1003,6 +1008,8 @@ static int scoped_actor_payload(void *context, const MMChunkEntry *entry, MMMovi
         prefix = MM_ACTION_HEADER_BYTES;
     else if (entry->type == MM_TMPL)
         prefix = MM_TEMPLATE_HEADER_BYTES;
+    else if (entry->type == MM_TDT)
+        prefix = MM_TEXT_DESCRIPTOR_BYTES;
     else if (entry->type == MM_ACTION_GLXF)
         ++fixture->matrix_reads;
     status = receive(out, &stream);
@@ -1030,13 +1037,17 @@ static void check_scoped_actor_resources(int big)
     MMMovieSession *movie;
     MMMovieEvaluatedActor actor;
     MMMovieEvaluatedBody *body = NULL, *previous;
+    MMMovieBodyMeshes *geometry = NULL, *previous_geometry;
 
-    CHECK(mm_memory_stream_init(&input, bytes, actor_fixture(bytes, big, 2, ACTOR_FIXTURE_PACKED_ACTION)));
+    CHECK(mm_memory_stream_init(&input, bytes, actor_fixture(bytes, big, 2, ACTOR_FIXTURE_PACKED_RESOURCES)));
     CHECK(mm_movie_session_open(&input.stream, &policy, &movie) == MM_MOVIE_OK);
     CHECK(mm_movie_session_body(movie, 0, 2, 0, scoped_actor_source, &input.stream, &body) == MM_MOVIE_OK);
     CHECK(body->part_count == 1 && body->parts[0].matrix.m[3][0] == 456);
+    CHECK(mm_movie_session_body_meshes(movie, body, scoped_actor_source, &input.stream, &geometry) == MM_MOVIE_OK);
+    CHECK(geometry->model_count == 1 && geometry->models[0].vertices[0].red == 73 &&
+          body->parts[0].material.number == 91);
     mm_movie_session_close(movie);
-    CHECK(mm_memory_stream_init(&input, bytes, actor_fixture(bytes, big, 0, ACTOR_FIXTURE_PACKED_ACTION)));
+    CHECK(mm_memory_stream_init(&input, bytes, actor_fixture(bytes, big, 0, ACTOR_FIXTURE_PACKED_RESOURCES)));
     CHECK(mm_chunk_index_open(&input.stream, &policy, &fixture.index) == MM_CHUNK_OK);
     fixture.view.chunks = mm_chunk_index_access(fixture.index);
     fixture.view.context = &input.stream;
@@ -1058,8 +1069,83 @@ static void check_scoped_actor_resources(int big)
     body = NULL;
     CHECK(mm_movie_session_body(movie, 0, 2, 0, NULL, NULL, &body) == MM_MOVIE_OK);
     CHECK(body->part_count == 1 && body->parts[0].matrix.m[3][0] == 456 && fixture.matrix_reads == 2);
+    fixture.reject_type = MM_CMTL;
+    previous = body;
+    CHECK(mm_movie_session_body(movie, 0, 2, 0, NULL, NULL, &body) == MM_MOVIE_MEMORY && body == previous);
+    fixture.reject_type = MM_TEMPLATE_BMDL;
+    previous_geometry = geometry;
+    CHECK(mm_movie_session_body_meshes(movie, body, NULL, NULL, &geometry) == MM_MOVIE_MEMORY &&
+          geometry == previous_geometry);
+    mm_movie_body_meshes_dispose(geometry);
     mm_movie_body_dispose(body);
     mm_movie_session_close(movie);
+    mm_chunk_index_close(fixture.index);
+}
+
+static int scoped_text_name(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
+{
+    const unsigned short one = 1;
+    unsigned char bytes[5];
+    MMMemoryStream stream;
+    (void)context;
+    CHECK(entry->type == MM_TMPL);
+    put16(bytes, MM_TEXT_WINDOWS, *(const unsigned char *)&one == 0);
+    bytes[2] = bytes[3] = 1;
+    bytes[4] = 0;
+    CHECK(mm_memory_stream_init(&stream, bytes, sizeof(bytes)));
+    return receive(out, &stream.stream);
+}
+
+static void check_scoped_text_resources(void)
+{
+    enum { GLYPH, FONT, TEXT, TEMPLATE, COUNT };
+    const MMChunkPolicy policy = {0, 0, 516};
+    static const MMU32 types[] = {MM_TEMPLATE_BMDL, MM_FONT_TYPE, MM_TDT, MM_TMPL};
+    static const MMU32 numbers[] = {1, 2, 3, 4};
+    static const MMU32 links[][3] = {{FONT, GLYPH, 1}, {TEMPLATE, TEXT, 0}};
+    static const MMU32 lengths[] = {2, 28, MM_TEXT_DESCRIPTOR_BYTES + 4, MM_TEMPLATE_HEADER_BYTES};
+    static const MMI32 codecs[] = {0, MM_CODEC_KCDC, MM_CODEC_KCD2, 0};
+    unsigned char bytes[1024], raw[COUNT][FIXTURE_RECORD_BYTES];
+    MMMemoryStream stream;
+    ScopedActorResources fixture = {0};
+    MMMovieSession movie = {0};
+    MMMovieTemplate tmpl = {0};
+    MMMovieBodyInput input = {0};
+    MMMovieEvaluatedBody body = {0};
+
+    memset(raw, 0, sizeof(raw));
+    put16(raw[FONT], 1, 0);
+    put32(raw[FONT] + 4, 2, 0);
+    put32(raw[FONT] + 8, 65536, 0);
+    put32(raw[FONT] + 16, 65536, 0);
+    put32(raw[FONT] + 24, 65536, 0);
+    put16(raw[TEXT], 1, 1);
+    put32(raw[TEXT] + 16, MM_FONT_TYPE, 1);
+    put32(raw[TEXT] + 20, numbers[FONT], 1);
+    CHECK(mm_memory_stream_init(&stream, bytes, write_fixture(bytes, sizeof(bytes), 0, COUNT,
+          types, numbers, lengths, codecs, raw, links, 2)));
+    CHECK(mm_chunk_index_open(&stream.stream, &policy, &fixture.index) == MM_CHUNK_OK);
+    fixture.view.chunks = mm_chunk_index_access(fixture.index);
+    fixture.view.context = &stream.stream;
+    movie.graph.context = &fixture;
+    movie.graph.access = graph_access;
+    movie.graph.payload = scoped_actor_payload;
+    movie.graph.name = scoped_text_name;
+    tmpl.archive.graph = movie.graph;
+    tmpl.archive.access = fixture.view.chunks;
+    tmpl.position = TEMPLATE;
+    input.movie = &movie;
+    input.tmpl = &tmpl;
+    input.text = 1;
+
+    fixture.reject_type = MM_FONT_TYPE;
+    CHECK(mm_session_body_parts(&input, &body) == MM_MOVIE_MEMORY && !body.parts);
+    fixture.reject_type = 0;
+    CHECK(mm_session_body_parts(&input, &body) == MM_MOVIE_OK);
+    CHECK(body.part_count == 1 && body.model_owner.type == MM_FONT_TYPE &&
+          body.model_owner.number == numbers[FONT] && body.parts[0].active_model.number == numbers[GLYPH] &&
+          body.parts[0].matrix.m[0][0] == 65536);
+    free(body.parts);
     mm_chunk_index_close(fixture.index);
 }
 
@@ -2431,6 +2517,7 @@ int main(void)
     stream_archive();
     check_scoped_actor_resources(0);
     check_scoped_actor_resources(1);
+    check_scoped_text_resources();
     movie_actors();
     movie_content();
     graphs();

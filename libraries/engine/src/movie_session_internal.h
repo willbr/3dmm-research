@@ -17,8 +17,6 @@ struct MMMovieSession
     const MMMovieLiveFrame *seeking_frame;
 };
 
-typedef MMChunkStreamPayload MMMoviePayload;
-
 typedef struct MMMovieGroup
 {
     MMCollectionHeader header;
@@ -41,9 +39,11 @@ typedef struct MMMovieArchive
 } MMMovieArchive;
 
 MMU32 mm_session_word(const unsigned char *, int big);
-int mm_session_visit_payload(const MMMovieArchive *, const MMChunkEntry *, MMMovieReceiveBytes, void *);
-int mm_session_payload(const MMMovieArchive *, const MMChunkEntry *, MMU32 exact_size, MMMoviePayload *);
-int mm_session_name(const MMMovieArchive *, MMU32 position, MMMoviePayload *);
+int mm_session_visit_payload(const MMMovieArchive *, const MMChunkEntry *, MMU32 exact_size,
+                             MMMovieReceiveBytes, void *);
+int mm_session_visit_name(const MMMovieArchive *, MMU32 position, MMMovieReceiveBytes, void *);
+int mm_session_read_prefix(const MMMovieArchive *, const MMChunkEntry *, void *bytes, MMU32 size);
+int mm_session_read_exact(const MMMovieArchive *, const MMChunkEntry *, void *bytes, MMU32 size);
 int mm_session_archive(const MMMovieSession *, const MMMovieSource *, const MMMovieAsset *, MMMovieArchive *);
 void mm_session_archive_close(MMMovieArchive *);
 int mm_session_index(const MMReadStream *, const MMChunkPolicy *, MMChunkIndex **);

@@ -3,7 +3,7 @@
 #include "mm/string_wire.h"
 #include "mm/template_runtime.h"
 #include "mm/text_generation.h"
-#include "mm/wide.h"
+#include "mm/text_resource.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -196,14 +196,15 @@ static MMI32 legacy_ansi(void *context, const void *bytes, MMU32 count, int enco
     return (MMI32)mm_text_ansi(NULL, bytes, (size_t)count, encoding, (char *)out, (size_t)capacity);
 }
 
+static int receive_text_name(void *context, const MMReadStream *stream)
+{
+    return mm_string_wire_read(context, stream, 0, NULL) ? MM_MOVIE_OK : MM_MOVIE_BAD_FILE;
+}
+
 static int text_name(const MMMovieBodyInput *in, TextBody *text)
 {
     const unsigned short one = 1;
-    MMMoviePayload name;
     MMStringWire wire;
-    int status = mm_session_name(&in->tmpl->archive, in->tmpl->position, &name);
-    if (status != MM_MOVIE_OK)
-        return status;
     wire.buffer = text->string;
     wire.unit = 1;
     wire.current_encoding = MM_TEXT_WINDOWS;
@@ -211,12 +212,18 @@ static int text_name(const MMMovieBodyInput *in, TextBody *text)
     wire.swapped_unicode_encoding = wire.native_big_endian ? MM_TEXT_UTF16_LE : MM_TEXT_UTF16_BE;
     wire.convert = legacy_ansi;
     wire.context = NULL;
-    status = mm_string_wire_read(&wire, name.stream, 0, NULL) ? MM_MOVIE_OK : MM_MOVIE_BAD_FILE;
-    free(name.decoded);
-    return status;
+    return mm_session_visit_name(&in->tmpl->archive, in->tmpl->position, receive_text_name, &wire);
 }
 
 static void font_invalid(void *p) { ((TextBody *)p)->status = MM_MOVIE_BAD_FILE; }
+
+static int receive_font(void *context, const MMReadStream *stream)
+{
+    const MMFontResourceServices *services = context;
+    TextBody *text = services->context;
+    int status = mm_font_read_stream(&text->metrics, stream, services);
+    return status == MM_MOVIE_OK ? text->status : status;
+}
 
 static MMI32 text_count(void *p, void *object) { (void)p; return ((TextBody *)object)->string[0]; }
 static MMI32 text_character(void *p, void *object, MMI32 i)
@@ -238,15 +245,15 @@ static int text_parts(const MMMovieBodyInput *in, MMMovieEvaluatedBody *body)
     const unsigned short one = 1;
     const MMChunkAccess *access = &in->tmpl->archive.access;
     MMMovieArchive font_archive;
-    MMMoviePayload payload;
     MMChunkEntry entry;
     MMMovieAsset font;
+    MMTextDescriptor descriptor;
     MMFontResourceServices font_services = {0};
     MMTextGenerationServices generation;
     TextBody text;
-    unsigned char bytes[24];
+    unsigned char bytes[MM_TEXT_DESCRIPTOR_BYTES];
     MMU32 position, i;
-    int status, big;
+    int status;
     memset(&text, 0, sizeof(text));
     status = text_name(in, &text);
     if (status != MM_MOVIE_OK)
@@ -254,22 +261,17 @@ static int text_parts(const MMMovieBodyInput *in, MMMovieEvaluatedBody *body)
     status = body_child(access, in->tmpl->position, 0, MM_TDT, &entry);
     if (status != MM_MOVIE_OK)
         return status;
-    status = mm_session_payload(&in->tmpl->archive, &entry, 0, &payload);
+    status = mm_session_read_prefix(&in->tmpl->archive, &entry, bytes, sizeof(bytes));
     if (status != MM_MOVIE_OK)
         return status;
-    status = mm_read_exact(payload.stream, 0, bytes, sizeof(bytes));
-    free(payload.decoded);
-    if (!status)
+    if (!mm_text_decode_descriptor(bytes, *(const unsigned char *)&one == 0, &descriptor))
         return MM_MOVIE_BAD_FILE;
-    big = bytes[0] == 0 && bytes[1] == 1;
-    if (!big && (bytes[0] != 1 || bytes[1] != 0))
-        return MM_MOVIE_BAD_FILE;
-    text.shape = mm_signed_word(mm_session_word(bytes + 4, big));
+    text.shape = descriptor.shape;
     if (text.shape < 0 || text.shape >= MM_TEXT_SHAPE_COUNT)
         return MM_MOVIE_BAD_FILE;
-    font.source = mm_signed_word(mm_session_word(bytes + 8, big));
-    font.type = mm_session_word(bytes + 16, big);
-    font.number = mm_session_word(bytes + 20, big);
+    font.source = descriptor.font.sid;
+    font.type = descriptor.font.type;
+    font.number = descriptor.font.number;
     if (font.source < 0 || font.type != MM_FONT_TYPE)
         return MM_MOVIE_ASSET_NOT_FOUND;
     status = mm_session_archive(in->movie, in->source, &font, &font_archive);
@@ -282,17 +284,11 @@ static int text_parts(const MMMovieBodyInput *in, MMMovieEvaluatedBody *body)
         status = MM_MOVIE_ASSET_NOT_FOUND;
         goto done;
     }
-    status = mm_session_payload(&font_archive, &entry, 0, &payload);
-    if (status != MM_MOVIE_OK)
-        goto done;
     font_services.context = &text;
     font_services.host_big_endian = *(const unsigned char *)&one == 0;
     font_services.bad_font = font_invalid;
     font_services.bad_order = font_invalid;
-    status = mm_font_read_stream(&text.metrics, payload.stream, &font_services);
-    free(payload.decoded);
-    if (status == MM_MOVIE_OK)
-        status = text.status;
+    status = mm_session_visit_payload(&font_archive, &entry, 0, receive_font, &font_services);
     if (status != MM_MOVIE_OK)
         goto done;
     status = reserve_parts(body, text.string[0]);

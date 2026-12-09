@@ -44289,3 +44289,30 @@ their image hashes from `20261207T105746Z-30f70614`, and SDL reproduced its
 actor action, cel, stage state, position, and fixed matrices. Each port
 matched one of the six retail images exactly, with the same five pixel
 differences as before. Evidence is in `tmp/c89-action-resource-graph`.
+
+## Scoped movie-session visual resource reads (9 December 2026)
+
+Model meshes, fixed custom material headers, and 3D-text names,
+descriptors, and font metrics now read within their archive extent scopes.
+Indexed camera reads share the payload visitor. The chunky fixture exercises
+packed external models and material bindings in both byte orders, a packed
+text descriptor and font, and provider rejection after a mesh or font read.
+
+All 98 focused x64 checks and 23 standalone x86 checks passed. Studio and
+Marcus rebuilt, and Marcus relaunched. The native mesh probe reproduced
+identical output at frames 1, 4, and 30 in four movies. The comparison
+covered 481 mesh records, including 46 font glyph meshes, and their
+material bindings and world matrices. Studio's live authoring save and nine
+Marcus movies, two ordinary VMMs, and scene and composition traces reproduced
+the previous bytes. Three storyboard VMMs reproduced four scene ranges and
+seven sampled images and camera slots.
+
+The costume suite `20261209T134919Z-75b66092` completed 12 runs. Both ports
+matched retail on all 15 seek images and reproduced their prior playback
+image sequences after collapsing duplicate samples. SDL reproduced both
+sound requests. All 36 verdicts matched `20261209T134120Z-a3cc36db`, including
+seven existing differences and nine inconclusive results. Six sampled
+animated-actor frames also reproduced both ports' previous images and SDL's
+actor state. Each port matched one of those six retail images exactly,
+with the same five differences as before. Evidence is in
+`tmp/c89-visual-resource-graph`.

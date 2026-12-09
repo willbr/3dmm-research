@@ -65,31 +65,6 @@ static int read_events(void *p, MMU32 number, void **out)
     return 1;
 }
 
-typedef struct ResourceHeaderRead
-{
-    unsigned char *bytes;
-    MMU32 size;
-    int read_error;
-} ResourceHeaderRead;
-
-static int receive_resource_header(void *context, const MMReadStream *stream)
-{
-    const ResourceHeaderRead *read = context;
-    if (stream->length < read->size)
-        return MM_MOVIE_BAD_FILE;
-    return mm_read_exact(stream, 0, read->bytes, read->size) ? MM_MOVIE_OK : read->read_error;
-}
-
-static int read_resource_header(const MMMovieArchive *archive, const MMChunkEntry *entry,
-                                unsigned char *bytes, MMU32 size)
-{
-    ResourceHeaderRead read;
-    read.bytes = bytes;
-    read.size = size;
-    read.read_error = archive->index ? MM_MOVIE_BAD_FILE : MM_MOVIE_IO;
-    return mm_session_visit_payload(archive, entry, receive_resource_header, &read);
-}
-
 static int fetch_template(void *p, const MMActorHeader *header, void **token)
 {
     ActorInput *input = (ActorInput *)p;
@@ -111,7 +86,7 @@ static int fetch_template(void *p, const MMActorHeader *header, void **token)
         return fail(input, MM_MOVIE_ASSET_NOT_FOUND);
     if (status != MM_CHUNK_OK || mm_chunk_at(access, input->tmpl.position, &entry) != MM_CHUNK_OK)
         return fail(input, MM_MOVIE_BAD_FILE);
-    status = read_resource_header(&input->tmpl.archive, &entry, bytes, sizeof(bytes));
+    status = mm_session_read_prefix(&input->tmpl.archive, &entry, bytes, sizeof(bytes));
     if (status != MM_MOVIE_OK)
         return fail(input, status);
     mm_template_decode_header(bytes, *(const unsigned char *)&one == 0, &input->tmpl.state);
@@ -126,7 +101,7 @@ static int fetch_template(void *p, const MMActorHeader *header, void **token)
 static int action_header(void *p, unsigned char *bytes)
 {
     const MMMovieAction *action = p;
-    return read_resource_header(action->archive, &action->entry, bytes, MM_ACTION_HEADER_BYTES);
+    return mm_session_read_prefix(action->archive, &action->entry, bytes, MM_ACTION_HEADER_BYTES);
 }
 
 typedef struct ActionTableRead
@@ -155,7 +130,7 @@ static int action_table(void *p, int kind, MMActionTable **out)
     read.kind = kind;
     if (!mm_action_table_init(read.table, NULL))
         return MM_MOVIE_MEMORY;
-    status = mm_session_visit_payload(action->archive, &entry, receive_action_table, &read);
+    status = mm_session_visit_payload(action->archive, &entry, 0, receive_action_table, &read);
     if (status == MM_MOVIE_OK)
         *out = read.table;
     else

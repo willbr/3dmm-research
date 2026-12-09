@@ -7,16 +7,10 @@
 static int read_custom(const MMMovieBodyInput *in, const MMChunkEntry *entry, MMI32 *set)
 {
     const unsigned short one = 1;
-    MMMoviePayload payload;
     unsigned char bytes[8];
-    int status = mm_session_payload(&in->tmpl->archive, entry, sizeof(bytes), &payload);
-    if (status != MM_MOVIE_OK)
-        return status;
-    if (!mm_read_exact(payload.stream, 0, bytes, sizeof(bytes)))
-        status = MM_MOVIE_IO;
-    else
+    int status = mm_session_read_exact(&in->tmpl->archive, entry, bytes, sizeof(bytes));
+    if (status == MM_MOVIE_OK)
         *set = mm_custom_material_read_set(bytes, *(const unsigned char *)&one == 0, NULL);
-    free(payload.decoded);
     return status;
 }
 
