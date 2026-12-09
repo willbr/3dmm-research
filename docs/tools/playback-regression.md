@@ -44024,3 +44024,40 @@ and the two audible Marcus captures after trimming silence from suite
 `20261209T122016Z-cae5e2a7`. All 36 retail verdicts matched, including 17
 existing differences and eight inconclusive results. Evidence is in
 `tmp/c89-scene-edit-graph`.
+
+## Source table edits through the C89 movie graph (9 December 2026)
+
+Native source registration and storyboard portable export now resolve the
+existing source GST through the bound graph. The focused tests use a packed
+entry supplied by the graph and check unavailable payloads, malformed
+tables, counted names, foreign-endian IDs, and failure during publication.
+Portable export preserves existing source rows and reuses a valid source-6
+declaration.
+
+All 85 focused x64 checks, five standalone x86 checks, and the native movie
+save/load test passed. Five Marcus native movie or bundle saves and the
+scene and composition traces matched their prior bytes. Three storyboard
+VMMs with separately generated package names reproduced all four scene
+ranges and seven sampled images and camera slots.
+
+Studio's VXP activation, authoring, package management, and VMM reopen
+workflow passed with a stock-only VMM as the separate-movie control. An
+initial run used a plain `.3MM` for that control and failed the package
+isolation assertion. The seven saves from the full run matched their
+retained bytes. Marcus reproduced the retained first frame from the
+embedded VMM, the bundle opened by signature, and the extracted movie
+opened with the installed package. This run used retained application
+builds for the VMM comparison. The original v3dmm runtime was unavailable.
+
+Seek suite `20261209T123827Z-0cbece97` reopened the newly saved actor-and-text
+and carried scene-sound movies with four fresh port captures and two retained
+retail captures. All five seek images per player and the retail verdicts
+reproduced suites `20261209T122124Z-2af13ec6` and
+`20261209T122804Z-88ae9286`, including the existing pixel differences.
+
+The caption draft and actor and scene sound suite `20261209T123724Z-7b05c00f`
+completed 12 runs. Both ports matched six seek images each and reproduced
+ordered playback frames and images, SDL sound requests, and two audible
+Marcus captures from `20261209T122726Z-d829ab11` after trimming silence.
+All 36 retail verdicts matched, including 17 existing differences and eight
+inconclusive results. Evidence is in `tmp/c89-source-edit-graph`.

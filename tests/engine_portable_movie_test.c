@@ -223,16 +223,23 @@ typedef struct SourceEdit
     MMMemoryStream input;
     Output output;
     ChunkIndexFixture index;
-    int has_table, fail_link, step, portable, fail_write, discards;
+    MMMovieSessionGraph graph;
+    int has_table, fail_link, step, portable, fail_write, discards, reject_read;
 } SourceEdit;
 
-static int source_read(void *context, MMU32 type, MMU32 number, MMReadStream *stream)
+static void source_access(void *context, MMChunkAccess *out)
 {
-    SourceEdit *edit = (SourceEdit *)context;
-    assert(type == SOURCE_TYPE && (number == 7 || (edit->portable && number == 8)) &&
+    SourceEdit *edit = context;
+    *out = fixture_chunk_access(&edit->index);
+}
+
+static int source_payload(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
+{
+    SourceEdit *edit = context;
+    assert(entry->type == SOURCE_TYPE && (entry->number == 7 || (edit->portable && entry->number == 8)) &&
            edit->has_table && edit->step == 0);
-    *stream = edit->input.stream;
-    return 1;
+    assert((entry->flags & MM_CHUNK_PACKED) == (entry->number == 7 ? MM_CHUNK_PACKED : 0));
+    return edit->reject_read ? MM_MOVIE_BAD_FILE : receive(out, &edit->input.stream);
 }
 static int source_write(void *context, MMU32 offset, const void *bytes, size_t count)
 {
@@ -293,6 +300,7 @@ static void prepare_source(SourceEdit *source)
     if (source->has_table)
     {
         fixture_chunk_add(&source->index, previous.type, previous.number);
+        assert(mm_chunk_set_flag(&edit, previous.type, previous.number, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
         assert(mm_chunk_adopt(&edit, MOVIE_TYPE, 2, &previous, 1) == MM_CHUNK_OK);
     }
     source->index.observer = source;
@@ -308,9 +316,12 @@ static MMMovieArchiveEditor source_editor(SourceEdit *source)
     editor.context = source;
     editor.text_unit = 1;
     editor.system = MM_TEXT_WINDOWS;
-    editor.read = source_read;
     editor.add = source_add;
     editor.edit = fixture_chunk_edit(&source->index);
+    source->graph.context = source;
+    source->graph.access = source_access;
+    source->graph.payload = source_payload;
+    editor.graph = &source->graph;
     return editor;
 }
 
@@ -366,6 +377,15 @@ static void register_source(void)
     assert(mm_memory_stream_init(&edit.input, input, sizeof(input)));
     edit.has_table = 1;
     prepare_source(&edit);
+    edit.reject_read = 1;
+    id = 123;
+    assert(mm_movie_archive_register_source(&editor, NULL, 2, 2, NULL, &id) == MM_MOVIE_SOURCE_EDIT_READ);
+    assert(id == 123 && edit.step == 0);
+    edit.reject_read = 0;
+    edit.input.stream.length = 5;
+    assert(mm_movie_archive_register_source(&editor, NULL, 2, 2, NULL, &id) == MM_MOVIE_SOURCE_EDIT_INVALID);
+    assert(id == 123 && edit.step == 0);
+    edit.input.stream.length = sizeof(input);
     assert(mm_movie_archive_register_source(&editor, NULL, 2, 2, NULL, &id) == MM_MOVIE_SOURCE_EDIT_OK);
     assert(id == 11 && edit.step == 3 && mm_memory_stream_init(&saved, edit.output.data, edit.output.length));
     assert(mm_movie_source_table_open(&saved.stream, sizeof(edit.output.data), &table) == MM_MOVIE_OK);
@@ -429,6 +449,12 @@ static void publish_portable_source(void)
     assert(mm_memory_stream_init(&edit.input, old.data, old.length));
     edit.has_table = edit.portable = 1;
     prepare_source(&edit);
+    edit.reject_read = 1;
+    assert(mm_movie_archive_require_portable_source(&editor) == MM_PORTABLE_SOURCE_READ_FAILED && edit.step == 0);
+    edit.reject_read = 0;
+    edit.input.stream.length = 5;
+    assert(mm_movie_archive_require_portable_source(&editor) == MM_PORTABLE_SOURCE_INVALID && edit.step == 0);
+    edit.input.stream.length = old.length;
     edit.fail_write = 1;
     assert(mm_movie_archive_require_portable_source(&editor) == MM_PORTABLE_SOURCE_WRITE_FAILED &&
            edit.step == 1 && edit.discards == 1);

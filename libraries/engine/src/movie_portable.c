@@ -17,6 +17,7 @@ typedef struct PortableSourceEdit
     MMChunkChild previous;
     MMU32 movie;
     int had_source;
+    MMPortableSourceResult result;
 } PortableSourceEdit;
 
 static int receive_source(void *context, const unsigned char *data, MMU32 bytes)
@@ -26,14 +27,20 @@ static int receive_source(void *context, const unsigned char *data, MMU32 bytes)
                                           edit->had_source, data, bytes);
 }
 
+static int read_portable_source(void *context, const MMReadStream *stream)
+{
+    PortableSourceEdit *edit = context;
+    edit->result = mm_movie_ensure_portable_source(stream, edit->editor->system, edit->editor->big_endian,
+                                                  receive_source, edit);
+    return 1;
+}
+
 MMPortableSourceResult mm_movie_archive_require_portable_source(const MMMovieArchiveEditor *editor)
 {
-    MMChunkAccess chunks;
+    const MMChunkAccess chunks = mm_movie_archive_chunks(editor);
     MMChunkEntry root;
-    MMReadStream stream;
     PortableSourceEdit edit = {0};
     MMU32 position;
-    chunks = mm_chunk_edit_access(&editor->edit);
     if (mm_chunk_type_at(&chunks, MOVIE_TYPE, 0, &root, &position) != MM_CHUNK_OK)
         return MM_PORTABLE_SOURCE_MISSING_ROOT;
     edit.editor = editor;
@@ -42,10 +49,10 @@ MMPortableSourceResult mm_movie_archive_require_portable_source(const MMMovieArc
     edit.previous.slot = 1;
     edit.had_source = mm_chunk_link_number(&chunks, MOVIE_TYPE, root.number, 1, SOURCE_TABLE_TYPE,
                                             &edit.previous.number) == MM_CHUNK_OK;
-    if (edit.had_source && !editor->read(editor->context, SOURCE_TABLE_TYPE, edit.previous.number, &stream))
-        return MM_PORTABLE_SOURCE_READ_FAILED;
-    return mm_movie_ensure_portable_source(edit.had_source ? &stream : NULL, editor->system, editor->big_endian,
-                                           receive_source, &edit);
+    if (!edit.had_source)
+        return mm_movie_ensure_portable_source(NULL, editor->system, editor->big_endian, receive_source, &edit);
+    return mm_movie_archive_visit_payload(editor, edit.previous.type, edit.previous.number,
+                                          read_portable_source, &edit) > 0 ? edit.result : MM_PORTABLE_SOURCE_READ_FAILED;
 }
 
 static int portable_key_status(const MMChunkAccess *source, const MMChunkAccess *occupied,

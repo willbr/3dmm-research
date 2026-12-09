@@ -5098,9 +5098,14 @@ The writer keeps the event byte order and clears the packed flag when
 publishing a plain scene header. Payload failures and malformed records
 retain distinct edit outcomes.
 
-Next, route existing source GST reads used by portable export and recorded
-source edits through the graph. Preserve source IDs, counted strings and
-staged replacement behavior.
+Source registration and portable export now read the existing source GST
+through the bound movie graph. Registration owns the decoded rows before
+matching and updating the table. Portable export preserves the existing
+counted strings and byte order while validating or adding source ID 6.
+
+Next, route actor template headers and 3D text font descriptor reads used
+by native insertion through the graph. Preserve their wire byte order and
+the local font reference updates.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

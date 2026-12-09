@@ -88,18 +88,34 @@ static int match_source(MMRollCallTable *table, const MMMovieArchiveEditor *edit
     return 1;
 }
 
+typedef struct SourceTableRead
+{
+    const MMMovieArchiveEditor *editor;
+    MMRollCallTable *table;
+    int valid, big;
+} SourceTableRead;
+
+static int read_source_table(void *context, const MMReadStream *stream)
+{
+    SourceTableRead *read = context;
+    const MMMovieArchiveEditor *editor = read->editor;
+    read->valid = mm_rollcall_table_read(read->table, stream, editor->convert_text, editor->context, &read->big) ==
+        MM_STORAGE_OK && read->table->stride == 8;
+    return 1;
+}
+
 static int register_source(const MMMovieArchiveEditor *editor, const MMTextHost *host, MMU32 movie,
                            MMI32 fallback_retail, const char *name, MMI32 reserved, MMI32 *source_id)
 {
     MMChunkAccess chunks;
-    MMReadStream stream;
     MMStorageWriter writer;
     MMRollCallTable table;
+    SourceTableRead read;
     MMChunkChild previous = {SOURCE_TABLE_TYPE, 0, SOURCE_TABLE_SLOT};
     MMChunkChild replacement = {SOURCE_TABLE_TYPE, 0, SOURCE_TABLE_SLOT};
     MMU32 size;
     MMI32 id, largest;
-    int present, result, input_big;
+    int present, result;
     char *key;
     size_t capacity;
     if (!name)
@@ -108,11 +124,9 @@ static int register_source(const MMMovieArchiveEditor *editor, const MMTextHost 
     if (capacity > (size_t)-1 - 32)
         return MM_MOVIE_SOURCE_EDIT_MEMORY;
     capacity += 32;
-    chunks = mm_chunk_edit_access(&editor->edit);
+    chunks = mm_movie_archive_chunks(editor);
     present = mm_chunk_link_number(&chunks, MOVIE_TYPE, movie, previous.slot, previous.type,
                                    &previous.number) == MM_CHUNK_OK;
-    if (present && !editor->read(editor->context, previous.type, previous.number, &stream))
-        return MM_MOVIE_SOURCE_EDIT_READ;
     key = (char *)malloc(capacity);
     if (!key)
         return MM_MOVIE_SOURCE_EDIT_MEMORY;
@@ -127,10 +141,13 @@ static int register_source(const MMMovieArchiveEditor *editor, const MMTextHost 
     largest = MM_MOVIE_RETAIL_SOURCE_ID;
     if (present)
     {
+        read.editor = editor;
+        read.table = &table;
+        result = MM_MOVIE_SOURCE_EDIT_READ;
+        if (mm_movie_archive_visit_payload(editor, previous.type, previous.number, read_source_table, &read) <= 0)
+            goto done;
         result = MM_MOVIE_SOURCE_EDIT_INVALID;
-        if (mm_rollcall_table_read(&table, &stream, editor->convert_text, editor->context, &input_big) !=
-                MM_STORAGE_OK || table.stride != 8 ||
-            !match_source(&table, editor, host, key, input_big, &id, &largest))
+        if (!read.valid || !match_source(&table, editor, host, key, read.big, &id, &largest))
             goto done;
     }
     else

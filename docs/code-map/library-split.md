@@ -8915,6 +8915,12 @@ diagnostics. The standalone resolver reads source names directly from the
 session's decoded payload stream. Studio and Archive share native counted-text
 conversion. The host supplies platform conversion for differing character widths.
 
+Source registration and portable export now resolve the movie's source GST
+through the bound archive graph. Registration owns the decoded rows before
+matching source aliases and assigning IDs. Portable export validates the
+source-6 declaration and copies existing counted strings and rows in their
+stored encoding when it stages a replacement.
+
 `source_discovery.c` owns provider short circuits, local long-before-short search,
 media short-before-long search, skipping floppies, and verifying previously opened
 media paths without relocating them. Both fallback descents retain the same path
