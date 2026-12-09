@@ -204,7 +204,9 @@ static JVal Tool_EditFrame(const JVal &args)
     if (!movie || !movie->Pscen() || !value || !value->IsInt() || value->AsInt() < 1 || value->AsInt() > 100000)
         return ContentError("An idle scene and a one-based frame in 1..100000 are required");
     auto scene = movie->Pscen();
-    if (!scene->FGotoFrm(scene->NfrmFirst() + long(value->AsInt()) - 1))
+    MMSceneRuntimeServices runtime;
+    Scene::BindRuntime(scene, &runtime);
+    if (!mm_scene_goto(scene->NfrmFirst() + long(value->AsInt()) - 1, &runtime))
         return ContentError("Cannot edit that frame");
     AuthorRefresh(movie);
     JVal result = JVal::MkObj();

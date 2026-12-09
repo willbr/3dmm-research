@@ -31,9 +31,19 @@ struct StudioScrollbars::ScrollHost : DocumentStorageHost
     StudioScrollbars &scrollbars;
     PScene frameScene = nullptr;
     PKidspaceGraphicObject soundThumb = nullptr;
-    const MMStudioScrollServices services{this, Call};
+    const MMStudioScrollServices services{this, Call, WithSceneRuntime};
 
     explicit ScrollHost(StudioScrollbars &scrollbars) : DocumentStorageHost(nullptr), scrollbars(scrollbars) {}
+
+    static int WithSceneRuntime(void *context, MMSceneRuntimeApply apply, void *request)
+    {
+        auto &host = *static_cast<ScrollHost *>(context);
+        return host.Guard([&] {
+            MMSceneRuntimeServices runtime;
+            Scene::BindRuntime(host.frameScene, &runtime);
+            return apply(request, &runtime);
+        });
+    }
 
     static int Call(void *context, MMStudioScrollEffect effect, MMStudioScrollRequest *request)
     {
@@ -100,8 +110,7 @@ struct StudioScrollbars::ScrollHost : DocumentStorageHost
                 break;
             }
             case MM_STUDIO_SCROLL_PLAY_TOOL_SOUND: movie->Pmcc()->PlayUISound(request->value); break;
-            case MM_STUDIO_SCROLL_SEEK:
-                return request->scene ? movie->FSwitchScen(request->value) : host.frameScene->FGotoFrm(request->value);
+            case MM_STUDIO_SCROLL_SWITCH_SCENE: return movie->FSwitchScen(request->value);
             case MM_STUDIO_SCROLL_SOUNDS_ENABLED: return movie->FSoundsEnabled();
             case MM_STUDIO_SCROLL_DRAIN_SOUNDS:
                 if (request->value)

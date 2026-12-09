@@ -522,7 +522,7 @@ extern "C"
     {
         MM_STUDIO_SCROLL_FLUSH_FRAME, MM_STUDIO_SCROLL_READ_RANGE,
         MM_STUDIO_SCROLL_READ_THUMB_WIDTH, MM_STUDIO_SCROLL_IS_PLAYING, MM_STUDIO_SCROLL_SHOW_COUNTER,
-        MM_STUDIO_SCROLL_PLAY_TOOL_SOUND, MM_STUDIO_SCROLL_SEEK, MM_STUDIO_SCROLL_SOUNDS_ENABLED,
+        MM_STUDIO_SCROLL_PLAY_TOOL_SOUND, MM_STUDIO_SCROLL_SWITCH_SCENE, MM_STUDIO_SCROLL_SOUNDS_ENABLED,
         MM_STUDIO_SCROLL_DRAIN_SOUNDS, MM_STUDIO_SCROLL_UPDATE,
         MM_STUDIO_SCROLL_HAS_TRACK, MM_STUDIO_SCROLL_MOVE_THUMB, MM_STUDIO_SCROLL_READ_TRACK_WIDTH,
         MM_STUDIO_SCROLL_READ_SOUND_MARKER, MM_STUDIO_SCROLL_WRITE_SOUND_MARKER
@@ -540,6 +540,9 @@ extern "C"
     {
         void *context;
         int (*effect)(void *, MMStudioScrollEffect, MMStudioScrollRequest *);
+        /* Lend the frame scene read by READ_RANGE, with the native guard
+         * installed through the seek. */
+        int (*with_scene_runtime)(void *, MMSceneRuntimeApply, void *);
     } MMStudioScrollServices;
     typedef struct MMStudioScrollState
     {

@@ -121,6 +121,12 @@ int mm_studio_theater_load(const MMStudioTheaterServices *s)
     return cleanup(s, request, MM_STUDIO_THEATER_LOAD_COMPLETED, status);
 }
 
+static int rewind_scene(void *request, const MMSceneRuntimeServices *runtime)
+{
+    (void)request;
+    return mm_scene_goto(runtime->events.owner->data.firstFrame, runtime);
+}
+
 int mm_studio_theater_control(MMStudioTheaterCommand command, const MMStudioTheaterServices *s)
 {
     MMStudioTheaterRequest storage = {0};
@@ -136,9 +142,7 @@ int mm_studio_theater_control(MMStudioTheaterCommand command, const MMStudioThea
         if (status > 0)
             status = THEATER_CALL(SWITCH_SCENE);
         if (status > 0)
-            status = THEATER_CALL(FIRST_FRAME);
-        if (status > 0)
-            status = THEATER_CALL(SEEK_FRAME);
+            status = s->with_scene_runtime(s->context, rewind_scene, NULL);
         return status;
     }
     if (command == MM_STUDIO_THEATER_PLAY)

@@ -1361,9 +1361,10 @@ int mm_studio_scroll_command(long command, long operation, MMI32 argument, int r
         STUDIO_SCROLL_TRY(PLAY_TOOL_SOUND);
     }
     request.value = dest;
-    STUDIO_SCROLL_TRY(SEEK);
-    if (!status)
-        return 0;
+    status = request.scene ? STUDIO_SCROLL_CALL(SWITCH_SCENE) :
+                             s->with_scene_runtime(s->context, mm_scene_apply_seek, &dest);
+    if (status <= 0)
+        return status;
     STUDIO_SCROLL_TRY(SOUNDS_ENABLED);
     request.value = status != 0;
     STUDIO_SCROLL_TRY(DRAIN_SOUNDS);

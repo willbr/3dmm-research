@@ -70,12 +70,22 @@ struct Theater::TheaterHost : DocumentStorageHost
     PMovie pendingMovie = nullptr;
     Filename file;
 #ifdef BUG1907
-    const MMStudioTheaterServices services{this, 1, Call};
+    const MMStudioTheaterServices services{this, 1, Call, WithSceneRuntime};
 #else
-    const MMStudioTheaterServices services{this, 0, Call};
+    const MMStudioTheaterServices services{this, 0, Call, WithSceneRuntime};
 #endif
 
     explicit TheaterHost(PTheater theater) : DocumentStorageHost(nullptr), theater(theater) {}
+
+    static int WithSceneRuntime(void *context, MMSceneRuntimeApply apply, void *request)
+    {
+        auto &host = *static_cast<TheaterHost *>(context);
+        return host.Guard([&] {
+            MMSceneRuntimeServices runtime;
+            Scene::BindRuntime(host.theater->_pmvie->Pscen(), &runtime);
+            return apply(request, &runtime);
+        });
+    }
 
     // The view keeps its own movie reference until it leaves the window tree.
     static void DropMovie(PMovie &movie)
@@ -170,11 +180,6 @@ struct Theater::TheaterHost : DocumentStorageHost
             case MM_STUDIO_THEATER_IS_PLAYING: return theater->_pmvie->FPlaying();
             case MM_STUDIO_THEATER_TOGGLE_PLAY: theater->_pmvie->Play(); break;
             case MM_STUDIO_THEATER_STOP_SOUNDS: StopAllMovieSounds(); break;
-            case MM_STUDIO_THEATER_FIRST_FRAME:
-                request->value = theater->_pmvie->Pscen()->NfrmFirst();
-                break;
-            case MM_STUDIO_THEATER_SEEK_FRAME:
-                return theater->_pmvie->Pscen()->FGotoFrm(request->value);
             }
             return 1;
         });

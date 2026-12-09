@@ -128,7 +128,6 @@ class Scene : public Scene_PAR
     static MMSceneOwnerServices _OwnerServices();
 
     MMSceneRuntimeServices _RuntimeServices();
-    static void _BindRuntime(void *scene, MMSceneRuntimeServices *);
     MMSceneEventServices _EventServices();
     MMSceneSoundEditServices _SoundEditServices();
     MMSceneEditServices _EditServices();
@@ -188,6 +187,7 @@ class Scene : public Scene_PAR
     // Frame functions
     //
     void InvalFrmRange(void);                         // Mark the frame count dirty
+    static void BindRuntime(void *scene, MMSceneRuntimeServices *);
     bool FGotoFrm(long nfrm);                         // Jumps to an arbitrary frame.
     long Nfrm(void)                                   // Returns the current frame number
     {

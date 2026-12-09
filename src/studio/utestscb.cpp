@@ -160,10 +160,9 @@ bool MScrollBar::FCmdScroll(PCommand pcmd)
 
         if (hid == mscbhidFrame)
         {
-            if (!_pmvie->Pscen()->FGotoFrm(val))
-            {
-                // REVIEW seanse: what to do?
-            }
+            MMSceneRuntimeServices runtime;
+            Scene::BindRuntime(_pmvie->Pscen(), &runtime);
+            mm_scene_goto(val, &runtime);
         }
         else // scene change
         {

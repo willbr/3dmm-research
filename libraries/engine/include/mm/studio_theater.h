@@ -1,6 +1,6 @@
 #ifndef MM_ENGINE_STUDIO_THEATER_H
 #define MM_ENGINE_STUDIO_THEATER_H
-#include "types.h"
+#include "scene_runtime.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -19,7 +19,7 @@ typedef enum MMStudioTheaterEffect
     MM_STUDIO_THEATER_NEW_VIEW, MM_STUDIO_THEATER_HAS_SCENES, MM_STUDIO_THEATER_SWITCH_SCENE,
     MM_STUDIO_THEATER_PUBLISH_MOVIE, MM_STUDIO_THEATER_DISCARD_MOVIE, MM_STUDIO_THEATER_LOAD_COMPLETED,
     MM_STUDIO_THEATER_SHOW_VIEW, MM_STUDIO_THEATER_IS_PLAYING, MM_STUDIO_THEATER_TOGGLE_PLAY,
-    MM_STUDIO_THEATER_STOP_SOUNDS, MM_STUDIO_THEATER_FIRST_FRAME, MM_STUDIO_THEATER_SEEK_FRAME
+    MM_STUDIO_THEATER_STOP_SOUNDS
 } MMStudioTheaterEffect;
 
 typedef struct MMStudioTheaterRequest
@@ -33,6 +33,9 @@ typedef struct MMStudioTheaterServices
     void *context;
     int purge_cached_files;
     int (*effect)(void *, MMStudioTheaterEffect, MMStudioTheaterRequest *);
+    /* Lend the scene opened by SWITCH_SCENE, with the native guard installed
+     * through the rewind seek. */
+    int (*with_scene_runtime)(void *, MMSceneRuntimeApply, void *);
 } MMStudioTheaterServices;
 
 /* Positive effect results succeed, zero denotes failure or absence, and

@@ -4140,11 +4140,47 @@ static int studio_splot(void)
     return 0;
 }
 
+typedef struct StudioSceneSeek
+{
+    MMSceneOwner scene;
+    void *caption;
+    int status, calls;
+} StudioSceneSeek;
+
+static int studio_seek_idle(void *p) { (void)p; return 0; }
+static void studio_seek_notice(void *p, int notice, int value) { (void)p; (void)notice; (void)value; }
+static int studio_seek_caption(void *p, MMTextBoxRuntimeApply apply, void *request)
+{
+    StudioSceneSeek *seek = p;
+    (void)apply;
+    CHECK(*(const MMI32 *)request == seek->scene.data.currentFrame);
+    CHECK(seek->scene.runtime.publication.phase == MM_MOVIE_FRAME_PREPARED);
+    return 0;
+}
+
+static int studio_apply_scene_seek(StudioSceneSeek *seek, MMSceneRuntimeApply apply, void *request)
+{
+    MMSceneRuntimeServices runtime = {0};
+    MMSceneMemberList *captions = &seek->scene.members[MM_SCENE_TEXTS];
+    ++seek->calls;
+    if (seek->status < 0)
+        return seek->status;
+    seek->caption = seek;
+    captions->count = seek->status == 0;
+    captions->storage.buffers[0].data = (unsigned char *)&seek->caption;
+    runtime.events.owner = &seek->scene;
+    runtime.events.with_caption = studio_seek_caption;
+    runtime.playing = runtime.recording = studio_seek_idle;
+    runtime.notice = studio_seek_notice;
+    return apply(request, &runtime);
+}
+
 typedef struct TheaterProbe
 {
     MMStudioTheaterEffect effects[48];
     unsigned size;
-    MMI32 parent, sought_frame;
+    MMI32 parent;
+    StudioSceneSeek seek;
     int busy, purges, current, client, pending, pending_view, has_scenes, playing;
     int opened, loaded, pending_switch, discarded_view, failure, failure_status;
 } TheaterProbe;
@@ -4196,11 +4232,16 @@ static int theater_effect(void *context, MMStudioTheaterEffect effect, MMStudioT
     case MM_STUDIO_THEATER_LOAD_COMPLETED: probe->loaded = request->value; break;
     case MM_STUDIO_THEATER_IS_PLAYING: return probe->playing;
     case MM_STUDIO_THEATER_TOGGLE_PLAY: probe->playing = !probe->playing; break;
-    case MM_STUDIO_THEATER_FIRST_FRAME: request->value = 17; break;
-    case MM_STUDIO_THEATER_SEEK_FRAME: probe->sought_frame = request->value; break;
     default: break;
     }
     return 1;
+}
+
+static int theater_scene_runtime(void *p, MMSceneRuntimeApply apply, void *request)
+{
+    TheaterProbe *probe = p;
+    CHECK(probe->size == 4 && probe->effects[3] == MM_STUDIO_THEATER_SWITCH_SCENE && !probe->pending_switch);
+    return studio_apply_scene_seek(&probe->seek, apply, request);
 }
 
 typedef struct NavigationProbe
@@ -4938,7 +4979,7 @@ static int studio_movie_startup(void)
 static int studio_theater(void)
 {
     TheaterProbe probe = {0};
-    MMStudioTheaterServices services = {NULL, 1, theater_effect};
+    MMStudioTheaterServices services = {NULL, 1, theater_effect, theater_scene_runtime};
     const MMStudioTheaterEffect replace[] = {
         MM_STUDIO_THEATER_NEW_CLIENT, MM_STUDIO_THEATER_READ_PORTFOLIO, MM_STUDIO_THEATER_BUSY,
         MM_STUDIO_THEATER_HAS_MOVIE, MM_STUDIO_THEATER_CLOSE_VIEW, MM_STUDIO_THEATER_RELEASE_MOVIE,
@@ -4949,7 +4990,7 @@ static int studio_theater(void)
     };
     const MMStudioTheaterEffect rewind[] = {
         MM_STUDIO_THEATER_HAS_MOVIE, MM_STUDIO_THEATER_HAS_SCENES, MM_STUDIO_THEATER_STOP_SOUNDS,
-        MM_STUDIO_THEATER_SWITCH_SCENE, MM_STUDIO_THEATER_FIRST_FRAME, MM_STUDIO_THEATER_SEEK_FRAME
+        MM_STUDIO_THEATER_SWITCH_SCENE
     };
     services.context = &probe;
     CHECK(mm_studio_theater_open(42, 0, &services) && probe.parent == 42 && probe.opened && probe.size == 2);
@@ -5000,9 +5041,22 @@ static int studio_theater(void)
     probe.size = 0;
     CHECK(mm_studio_theater_control(MM_STUDIO_THEATER_STOP, &services) && !probe.playing && probe.size == 2);
     probe.size = 0;
-    CHECK(mm_studio_theater_control(MM_STUDIO_THEATER_REWIND, &services) && probe.sought_frame == 17 &&
-          !probe.pending_switch && probe.size == sizeof(rewind) / sizeof(rewind[0]) &&
-          !memcmp(probe.effects, rewind, sizeof(rewind)));
+    probe.seek.status = 1;
+    probe.seek.scene.data.firstFrame = 17;
+    probe.seek.scene.data.currentFrame = 22;
+    probe.seek.scene.data.lastFrame = 25;
+    CHECK(mm_studio_theater_control(MM_STUDIO_THEATER_REWIND, &services) && probe.seek.calls == 1 &&
+          probe.seek.scene.data.currentFrame == 17 && probe.seek.scene.runtime.publication.phase == MM_MOVIE_FRAME_COMMITTED &&
+          probe.size == sizeof(rewind) / sizeof(rewind[0]) && !memcmp(probe.effects, rewind, sizeof(rewind)));
+    probe.size = 0;
+    probe.seek.scene.data.currentFrame = 22;
+    probe.seek.status = -5;
+    CHECK(mm_studio_theater_control(MM_STUDIO_THEATER_REWIND, &services) == -5 && probe.seek.calls == 2 &&
+          probe.seek.scene.data.currentFrame == 22);
+    probe.size = 0;
+    probe.seek.status = 0;
+    CHECK(!mm_studio_theater_control(MM_STUDIO_THEATER_REWIND, &services) && probe.seek.calls == 3 &&
+          probe.seek.scene.data.currentFrame == 17 && probe.seek.scene.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
     probe.size = 0;
     probe.has_scenes = 0;
     CHECK(!mm_studio_theater_control(MM_STUDIO_THEATER_REWIND, &services) && probe.size == 2);
@@ -5608,6 +5662,7 @@ typedef struct StudioScrollProbe
 {
     char trace[18];
     size_t count;
+    StudioSceneSeek seek;
     int available, playing, enabled, seek_ok, scene, sound, drained, tracks;
     int thumb_controls, marker_available;
     MMStudioScrollRequest ranges[2];
@@ -5640,7 +5695,7 @@ static int studio_scroll_effect(void *context, MMStudioScrollEffect effect, MMSt
     case MM_STUDIO_SCROLL_IS_PLAYING: return probe->playing;
     case MM_STUDIO_SCROLL_SHOW_COUNTER: probe->counters[bar] = request->value; break;
     case MM_STUDIO_SCROLL_PLAY_TOOL_SOUND: probe->sound = request->value; break;
-    case MM_STUDIO_SCROLL_SEEK: probe->sought = request->value; return probe->seek_ok;
+    case MM_STUDIO_SCROLL_SWITCH_SCENE: probe->sought = request->value; return probe->seek_ok;
     case MM_STUDIO_SCROLL_SOUNDS_ENABLED: return probe->enabled;
     case MM_STUDIO_SCROLL_DRAIN_SOUNDS: probe->drained = request->value; break;
     case MM_STUDIO_SCROLL_HAS_TRACK: return (probe->tracks & (1 << bar)) != 0;
@@ -5654,16 +5709,34 @@ static int studio_scroll_effect(void *context, MMStudioScrollEffect effect, MMSt
     return 1;
 }
 
+static int scroll_scene_runtime(void *p, MMSceneRuntimeApply apply, void *request)
+{
+    StudioScrollProbe *probe = p;
+    StudioSceneSeek *seek = &probe->seek;
+    const MMStudioScrollRequest *range = &probe->ranges[0];
+    int status;
+    CHECK(!probe->scene && probe->count + 1 < sizeof(probe->trace));
+    probe->trace[probe->count++] = 'K';
+    probe->trace[probe->count] = 0;
+    seek->scene.data.firstFrame = range->first;
+    seek->scene.data.lastFrame = range->last;
+    seek->scene.data.currentFrame = range->current;
+    status = studio_apply_scene_seek(seek, apply, request);
+    probe->sought = seek->scene.data.currentFrame;
+    return status;
+}
+
 static int studio_scroll_commands(void)
 {
     StudioScrollProbe probe = {0};
-    MMStudioScrollServices services = {NULL, studio_scroll_effect};
+    MMStudioScrollServices services = {NULL, studio_scroll_effect, scroll_scene_runtime};
     MMStudioScrollState state = {0};
     services.context = &probe;
     CHECK(mm_studio_scroll_command(100001, MM_STUDIO_SCROLL_LAST, 0, 1, &state, &services) == 0 && !probe.count);
     CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME, MM_STUDIO_SCROLL_LAST, 0, 1, &state, &services) == 1);
     CHECK(!strcmp(probe.trace, "FR"));
     probe.available = probe.seek_ok = 1;
+    probe.seek.status = 1;
     probe.ranges[0].first = -2;
     probe.ranges[0].last = 7;
     probe.ranges[0].current = 7;
@@ -5696,6 +5769,15 @@ static int studio_scroll_commands(void)
     CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME, MM_STUDIO_SCROLL_TRACK, 14, 1, &state, &services) == 1);
     CHECK(probe.sought == -2 && !strcmp(probe.trace, "FRTWPKEDU"));
     probe.count = 0;
+    probe.seek.status = 0;
+    CHECK(!mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME, MM_STUDIO_SCROLL_LAST, 0, 1, &state, &services));
+    CHECK(probe.sought == 7 && probe.seek.scene.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL &&
+          !strcmp(probe.trace, "FRPK"));
+    probe.count = 0;
+    probe.seek.status = -5;
+    CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME, MM_STUDIO_SCROLL_LAST, 0, 1, &state, &services) == -5);
+    CHECK(probe.sought == -2 && !strcmp(probe.trace, "FRPK"));
+    probe.count = 0;
     probe.playing = 1;
     CHECK(mm_studio_scroll_command(MM_STUDIO_SCROLL_FRAME, MM_STUDIO_SCROLL_LAST, 0, 1, &state, &services) == 1);
     CHECK(!strcmp(probe.trace, "FRP"));
@@ -5715,7 +5797,7 @@ static int studio_scroll_commands(void)
 static int studio_scroll_refresh(void)
 {
     StudioScrollProbe probe = {0};
-    MMStudioScrollServices services = {NULL, studio_scroll_effect};
+    MMStudioScrollServices services = {NULL, studio_scroll_effect, scroll_scene_runtime};
     MMStudioScrollState state = {0};
     services.context = &probe;
     CHECK(mm_studio_scroll_refresh(&state, &services) == 0 && !strcmp(probe.trace, "R"));

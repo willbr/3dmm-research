@@ -45954,3 +45954,36 @@ markers have different semantics. The two retimed movies reproduced the
 previous playback comparison verdicts.
 
 Evidence is in `tmp/c89-actor-edit-scene-runtime`.
+
+## C89 Studio scrollbar and Theater seeks (9 December 2026)
+
+The scrollbar seeks the scene whose range it read. Theater stops sounds,
+switches to scene zero, then reads and seeks the authored opening frame.
+Both controllers keep the native exception guard active through the C89
+seek. The C fixtures cover committed seeks, partial publication and guarded
+host errors. A partial scrollbar seek skips the sound drain and control
+refresh. Scene scrollbar navigation retains its scene switch path.
+
+All 63 SDL x64 and 37 standalone x86 checks passed, including strict C89 and
+the Marcus C89 check. Native save/reopen passed on x64 and Classic x86.
+Actor, caption, scene and world traces matched their baselines. SDL and
+Classic Studio rebuilt, and Marcus rebuilt and relaunched.
+
+Live Studio reproduced all 16 scrollbar checkpoints and saved identical
+movie bytes. Theater reproduced the opening, stopped, rewind and replacement
+movie viewports and removed the view on Close. The room image after closing
+varied across runs of the preceding build. Classic Studio also reproduced the
+opened and rewound viewports, frame positions and sound requests.
+
+Suite `20261209T230549Z-1d919def` completed all 18 runs. All three players
+presented the 132 authored positions in order. Both ports matched retail on
+all 14 scrollbar and 116 primary Theater seek images. Each of the replacement
+movie's two frames still differed from retail by one pixel in both ports.
+All seek images reproduced their recorded baselines. SDL timing differed on
+the scrollbar movie and primary Theater movie. Marcus timing was inconclusive
+with the capture markers available.
+
+The V3DMM workflow passed all nine checks and reproduced six VMM files byte
+for byte.
+
+Evidence is in `tmp/c89-studio-scene-runtime`.

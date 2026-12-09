@@ -5485,8 +5485,14 @@ the seek. Recording also reads back the live recording state. Rollback
 restores the closing frame and refreshes the sound indicator and views
 after the seek, including when it leaves a partial frame.
 
-Next, route Studio's frame scrollbar and theater seeks through the C89 scene
-runtime and retire the remaining production calls to the native seek facade.
+Studio's frame scrollbar and Theater rewind now seek through the C89 scene
+runtime. The scrollbar borrows the scene whose frame range it read, and
+Theater reads the opening frame after switching to the first scene. Studio's
+authoring, capture and diagnostic callers also use the scene runtime binding.
+The native seek method now serves the regression fixtures.
+
+Next, use the live C89 actor roster and tracks to update the scene sound
+indicator and retire the native actor-sound query adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

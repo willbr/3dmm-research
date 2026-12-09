@@ -51,6 +51,8 @@ extern "C"
     typedef int (*MMSceneRuntimeApply)(void *, const MMSceneRuntimeServices *);
     typedef int (*MMSceneRuntimeScope)(void *, void *scene, MMSceneRuntimeApply, void *request);
     int mm_scene_goto(MMI32 target, const MMSceneRuntimeServices *);
+    /* MMSceneRuntimeApply adapter for a borrowed MMI32 target frame. */
+    int mm_scene_apply_seek(void *frame, const MMSceneRuntimeServices *);
     /* A publication belongs to the current frame when it has any published phase. */
     const MMMovieLiveFrame *mm_scene_playback_position(const MMSceneOwner *);
     /* Refresh the current frame's captions with actor evaluation disabled.

@@ -256,6 +256,12 @@ int mm_scene_goto(MMI32 target, const MMSceneRuntimeServices *s)
     services.published = published_seek;
     return mm_movie_session_seek_live(s->movie, &owner->runtime.publication, target, &services) == MM_MOVIE_OK;
 }
+
+int mm_scene_apply_seek(void *frame, const MMSceneRuntimeServices *s)
+{
+    return mm_scene_goto(*(const MMI32 *)frame, s);
+}
+
 int mm_scene_prepare_playback_frame(const MMSceneRuntimeServices *s)
 {
     MMSceneOwner *owner = s->events.owner;

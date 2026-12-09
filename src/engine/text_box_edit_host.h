@@ -270,7 +270,7 @@ struct TextBoxUndoHost : TextBoxEditHost
             auto &host = *static_cast<TextBoxUndoHost *>(context);
             return host.Guard([&] {
                 MMSceneRuntimeServices runtime;
-                Scene::_BindRuntime(host.owner->Pmvie()->Pscen(), &runtime);
+                Scene::BindRuntime(host.owner->Pmvie()->Pscen(), &runtime);
                 return apply(request, &runtime);
             });
         };

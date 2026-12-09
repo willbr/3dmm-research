@@ -477,7 +477,7 @@ MMSceneRuntimeServices Scene::_RuntimeServices()
     return s;
 }
 
-void Scene::_BindRuntime(void *p, MMSceneRuntimeServices *runtime)
+void Scene::BindRuntime(void *p, MMSceneRuntimeServices *runtime)
 {
     auto scene = static_cast<PScene>(p);
     AssertPo(scene, 0);
@@ -652,7 +652,7 @@ MMSceneSoundUndoServices SceneUndoSound::_Services()
     };
     s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
         auto u = static_cast<PSceneUndoSound>(p);
-        Scene::_BindRuntime(u->Pmvie()->Pscen(), runtime);
+        Scene::BindRuntime(u->Pmvie()->Pscen(), runtime);
     };
     s.bind_edit = [](void *p, MMSceneSoundEditServices *out) {
         *out = static_cast<PSceneUndoSound>(p)->Pmvie()->Pscen()->_SoundEditServices();
@@ -1824,7 +1824,7 @@ MMSceneThumbnailServices Scene::_ThumbnailServices(void *graphics)
         static_cast<PGraphicsPort>(port)->SetOffscreenColors(static_cast<Scene *>(p)->Pmvie()->PglclrThumbPalette());
     };
     s.release_port = [](void *, void *port) { static_cast<PGraphicsPort>(port)->Release(); };
-    s.bind_runtime = _BindRuntime;
+    s.bind_runtime = BindRuntime;
     s.text_mode = [](void *, void *view) { return int(static_cast<PMovieView>(view)->FTextMode()); };
     s.draw = [](void *, void *view, void *port, const MMMaskedRect *r) {
         auto bounds = ThumbnailRect(*r);
@@ -2118,7 +2118,7 @@ void Scene::_BindPlayback(void *p, MMScenePlaybackServices *services)
     services->owner = &scene->_owner;
     services->bind_actor_playback = Actor::_BindPlayback;
     services->with_caption = TextBox::_WithRuntime;
-    services->bind_runtime = _BindRuntime;
+    services->bind_runtime = BindRuntime;
 }
 
 /******************************************************************************
@@ -2426,7 +2426,7 @@ MMSceneContentUndoServices SceneContentUndoHost::Services()
         return h->movie->FSwitchScen(h->scene);
     };
     s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
-        Scene::_BindRuntime(static_cast<SceneContentUndoHost *>(p)->movie->Pscen(), runtime);
+        Scene::BindRuntime(static_cast<SceneContentUndoHost *>(p)->movie->Pscen(), runtime);
     };
     s.scene = [](void *p) -> MMSceneContentServices {
         return static_cast<SceneContentUndoHost *>(p)->movie->Pscen()->_ContentServices();
@@ -2636,7 +2636,7 @@ bool SceneUndoTransition::FDo(PDocumentBase pdocb)
     ScenePropertyUndoHost host = {Pmvie(), Iscen()};
     auto s = ScenePropertyUndoServices(&host);
     s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
-        Scene::_BindRuntime(static_cast<ScenePropertyUndoHost *>(p)->movie->Pscen(), runtime);
+        Scene::BindRuntime(static_cast<ScenePropertyUndoHost *>(p)->movie->Pscen(), runtime);
     };
     s.scene = [](void *p) -> MMSceneState * {
         return &static_cast<ScenePropertyUndoHost *>(p)->movie->Pscen()->_owner.data;
@@ -2744,7 +2744,7 @@ MMSceneEditUndoServices SceneEditUndoHost::Services()
     };
     s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
         auto h = static_cast<SceneEditUndoHost *>(p);
-        Scene::_BindRuntime(h->movie->Pscen(), runtime);
+        Scene::BindRuntime(h->movie->Pscen(), runtime);
     };
     s.scene_edit = [](void *p) -> MMSceneEditServices {
         return static_cast<SceneEditUndoHost *>(p)->movie->Pscen()->_EditServices();

@@ -75,7 +75,6 @@ struct Header
 };
 struct Access : Scene
 {
-    using Scene::_BindRuntime;
 
     static bool PauseWithoutFrame(PScene s)
     {
@@ -189,7 +188,7 @@ int main()
             for (unsigned flags : {0U, unsigned(fscenSounds), unsigned(fscenActrs), unsigned(fscenAll)})
             {
                 MMSceneRuntimeServices runtime;
-                Access::_BindRuntime(scene, &runtime);
+                Access::BindRuntime(scene, &runtime);
                 Value(flags);
                 Value(mm_scene_replay(flags, &runtime) != 0);
                 Access::State(scene);

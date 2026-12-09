@@ -7179,9 +7179,12 @@ to stop it on release. Studio binds the original WAVE resources and
 continues to suppress these tool sounds. The scrollbar controller flushes
 pending frame-scroll commands, maps thumb and track positions to the
 inclusive frame or scene range, and previews the counter during a drag.
-On release it seeks and drains the authored sound queue according to the
-movie's sound setting. `stdioscb.cpp` supplies the scrollbar geometry,
-live movie and scene state, and native view updates.
+On release it seeks through the C89 runtime bound to the frame scene it
+read. Scene scrolls switch scenes. After success, the controller drains the
+authored sound queue according to the movie's sound setting and refreshes
+the controls. A failed seek preserves the published prefix and skips
+the drain and refresh. `stdioscb.cpp` supplies the scrollbar geometry,
+live movie and scene bindings, and native view updates.
 The same controller positions both thumbs over the live ranges, then
 publishes the one-based counters. Frame extension and actor retiming
 suspend changes to the frame counter's origin while the thumb continues
@@ -7318,7 +7321,9 @@ before opening a replacement. The other path prepares the new movie before
 closing the old one. C89 balances the busy cursor, discards failed candidates,
 and suppresses redundant play-state toggles. Studio binds the Portfolio
 filename, movie view and cache operations, and the shared movie playback
-runtime.
+runtime. Rewind stops sounds, switches to scene zero and borrows the newly
+opened C89 scene runtime. The controller reads and seeks to that scene's
+authored first frame while Studio's native guard remains active.
 
 `portfolio.c` also owns Open command selection and the Open and Save dialog
 lifecycle. It picks the media filter, requests the Users directory when

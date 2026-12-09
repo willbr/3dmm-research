@@ -1946,7 +1946,12 @@ static JVal Tool_SeekMovie(const JVal &args)
     const auto frameCount = std::int64_t(scene->NfrmLast()) - scene->NfrmFirst() + 1;
     if (requestedFrame->AsInt() < 1 || requestedFrame->AsInt() > frameCount) return ContentError("frame_out_of_range");
     const auto frame = std::int64_t(scene->NfrmFirst()) + requestedFrame->AsInt() - 1;
-    if (success) success = scene->FGotoFrm(static_cast<long>(frame));
+    if (success)
+    {
+        MMSceneRuntimeServices runtime;
+        Scene::BindRuntime(scene, &runtime);
+        success = mm_scene_goto(static_cast<MMI32>(frame), &runtime) != 0;
+    }
     if (success) movie->RenderWorld();
     movie->Pmcc()->UpdateScrollbars();
     vpappb->UpdateMarked();

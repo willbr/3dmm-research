@@ -799,7 +799,7 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
     };
     s.session.open_failed = EngineMovieHost::ReportOpenFailure;
     s.with_scene_load = Scene::_WithLoad;
-    s.bind_runtime = Scene::_BindRuntime;
+    s.bind_runtime = Scene::BindRuntime;
     s.bind_content = [](void *p, MMSceneContentServices *content) {
         auto scene = static_cast<PScene>(p);
         AssertPo(scene, 0);
@@ -3413,7 +3413,7 @@ struct MovieView::HoverHost : DocumentStorageHost
         auto &host = *static_cast<HoverHost *>(context);
         return host.Guard([&] {
             MMSceneRuntimeServices runtime;
-            Scene::_BindRuntime(host.view->Pmvie()->Pscen(), &runtime);
+            Scene::BindRuntime(host.view->Pmvie()->Pscen(), &runtime);
             return apply(request, &runtime);
         });
     }

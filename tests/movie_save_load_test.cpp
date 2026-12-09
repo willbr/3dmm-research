@@ -2423,7 +2423,6 @@ class PlaybackProbe : public Movie
 
 struct ScenePlaybackProbe : Scene
 {
-    using Scene::_BindRuntime;
 };
 
 static bool TestPauseEventRuntime(PMovie movie, TestMcc *client)
@@ -2438,7 +2437,7 @@ static bool TestPauseEventRuntime(PMovie movie, TestMcc *client)
             return false;
         client->pause = witNil;
         MMSceneRuntimeServices runtime;
-        ScenePlaybackProbe::_BindRuntime(scene, &runtime);
+        ScenePlaybackProbe::BindRuntime(scene, &runtime);
         if (!mm_scene_replay(MM_SCENE_EFFECT_PAUSES, &runtime) || client->pause != witForTime ||
             PlaybackProbe::State(*movie).wait != witForTime ||
             PlaybackProbe::State(*movie).pauseTicks != duration)

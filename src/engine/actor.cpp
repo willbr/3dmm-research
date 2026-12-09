@@ -560,7 +560,7 @@ MMActorSubrouteEditServices Actor::_SubrouteEditServices()
     if (const auto scene = _Scene())
         s.scene_last = &scene->_owner.data.lastFrame;
     s.bind_scene_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
-        Scene::_BindRuntime(static_cast<Actor *>(p)->_Scene(), runtime);
+        Scene::BindRuntime(static_cast<Actor *>(p)->_Scene(), runtime);
     };
     s.refresh_scene = [](void *p) {
         auto scene = static_cast<PScene>(p);
