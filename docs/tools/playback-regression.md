@@ -45249,3 +45249,30 @@ seek images and 60 playback frame positions. All 18 retail comparison
 verdicts repeated, including the existing pixel and timing differences.
 
 Evidence is in `tmp/c89-scene-world-snapshot`.
+
+## C89 world rendering for movie playback and views (9 December 2026)
+
+The render-alarm fixture now submits the committed frame through the C89
+world renderer after an advance or scene switch. A negative world scope
+status stops dispatch. The refresh and drawing fixtures check rendering
+before damage marking or blitting, including empty views and early host
+errors.
+
+All 48 focused x64 checks, 19 standalone x86 checks and seven Classic x86
+checks passed. The three native scene and world checks and the native
+movie save/load check also passed. The scene runtime, world RGB and depth,
+eleven actor and two Classic sound traces matched the preceding build.
+Studio and Marcus rebuilt, and rebuilt Marcus relaunched.
+
+Studio reproduced ten seek observations, all 120 stepped playback
+canvases and actor states, and twelve sound requests. Ordinary stops
+restored the observed actor and caption state in dissolve and
+scrolling-text, and the dissolve stop canvases matched a direct seek.
+
+Suite `20261209T191708Z-25c14087` completed all six dissolve runs across
+retail, Studio and Marcus after retrying a Studio seek that stopped with a
+file enumeration error. Both ports reproduced their previous 60 seek
+images and 60 playback positions. All 18 retail comparison verdicts
+repeated, including the existing pixel and timing differences.
+
+Evidence is in `tmp/c89-movie-world-render`.

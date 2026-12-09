@@ -193,10 +193,6 @@ class Scene : public Scene_PAR
     //
     void InvalFrmRange(void);                         // Mark the frame count dirty
     bool FGotoFrm(long nfrm);                         // Jumps to an arbitrary frame.
-    const MMMovieLiveFrame *PlaybackFrame() const
-    {
-        return mm_scene_playback_position(&_owner);
-    }
     long Nfrm(void)                                   // Returns the current frame number
     {
         return (_owner.data.currentFrame);

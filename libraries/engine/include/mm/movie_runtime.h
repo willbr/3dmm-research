@@ -93,6 +93,18 @@ extern "C"
      * setting after the scrollbar update, then present and record the frame.
      * Negative effect status stops dispatch without undoing completed effects. */
     int mm_movie_runtime_display_frame(MMMovieRuntime *, const MMPlaybackState *, const MMMovieFrameDisplayServices *);
+    typedef struct MMMovieWorldServices
+    {
+        void *context;
+        const MMMovieState *movie;
+        const MMMovieScenes *scenes;
+        MMSceneOwner *(*scene_owner)(void *scene);
+        MMWorldScope with_world;
+    } MMMovieWorldServices;
+    /* Render the open scene's published frame, or a world without a scene
+     * publication. Report a negative host status while keeping the renderer's
+     * ordinary retry behavior when a render cannot complete. */
+    int mm_movie_render_world(const MMMovieWorldServices *);
     typedef enum MMMovieRenderEffect
     {
         MM_MOVIE_RENDER_VOLUME,
@@ -101,16 +113,13 @@ extern "C"
         MM_MOVIE_RENDER_CLICK_PAUSE,
         MM_MOVIE_RENDER_BATCH_SCENE,
         MM_MOVIE_RENDER_BATCH_FRAME,
-        MM_MOVIE_RENDER_WORLD,
         MM_MOVIE_RENDER_BATCH_FAILURE
     } MMMovieRenderEffect;
     typedef struct MMMovieRenderServices
     {
         void *context;
-        const MMMovieState *movie;
-        const MMMovieScenes *scenes;
+        const MMMovieWorldServices *world;
         const MMAlarmPlaybackServices *alarm;
-        MMSceneOwner *(*scene_owner)(void *scene);
         int (*read_volume)(void *, MMI32 *volume);
         int (*scroll)(void *, int *scrolling);
         MMMovieSceneScope with_movie_scenes;

@@ -53,7 +53,7 @@ extern "C"
         void (*set_prerendered)(void *, void *actor, int value);
         void (*snapshot)(void *, int begin); /* Alternate host without world services. */
         void (*notice)(void *, int notice, int value);
-        void (*with_world_snapshot)(void *, int begin, MMWorldSnapshotApply, const void *);
+        MMWorldScope with_world;
     } MMSceneRuntimeServices;
     /* Lend the active scene runtime for one guarded, synchronous operation. */
     typedef int (*MMSceneRuntimeApply)(void *, const MMSceneRuntimeServices *);

@@ -1977,8 +1977,10 @@ still resolves the open scene after its view refresh, so cleanup uses the
 scene active at that point. The scene runtime calls the C89 world renderer
 to capture RGB and depth and calls the C89 buffer owner to restore the
 authored background. Studio lends those services for each synchronous
-operation. Both snapshot capture and ordinary Studio rendering borrow the
-same current-frame publication from the scene owner.
+operation. The C89 movie render controller, rendered view refresh and movie
+view drawing all borrow those world render services. Snapshot capture and
+ordinary rendering use the same current-frame publication from the scene
+owner. Studio supplies view invalidation, marking and drawing callbacks.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

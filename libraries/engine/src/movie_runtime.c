@@ -359,10 +359,26 @@ int mm_movie_runtime_display_frame(MMMovieRuntime *runtime, const MMPlaybackStat
 
 #undef FRAME_DISPLAY_TRY
 
+static int render_bound_world(const void *context, const MMWorldBinding *world)
+{
+    const MMMovieWorldServices *s = context;
+    void *open = s->scenes->open;
+    MMWorldRenderServices render = *world->render_services;
+    render.movie = s->movie->session;
+    render.position = open ? mm_scene_playback_position(s->scene_owner(open)) : NULL;
+    mm_world_render(world->render, world->buffers, &render);
+    return 1;
+}
+
+int mm_movie_render_world(const MMMovieWorldServices *s)
+{
+    return s->with_world(s->context, MM_WORLD_BIND_RENDER, render_bound_world, s);
+}
+
 static int scroll_captions(int *scrolling, const MMMovieRenderServices *s)
 {
     if (s->caption_scroll)
-        return mm_scene_playback_scroll(s->scene_owner(s->scenes->open), scrolling, s->caption_scroll);
+        return mm_scene_playback_scroll(s->world->scene_owner(s->world->scenes->open), scrolling, s->caption_scroll);
     return s->scroll(s->context, scrolling);
 }
 
@@ -394,6 +410,7 @@ int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, 
     MMPlaybackCommand command;
     MMPlaybackReply reply;
     MMSceneOwner *scene;
+    const MMMovieWorldServices *world = s->world;
     int status;
     void *c = s->context;
     const MMAlarmPlaybackServices *alarm = s->alarm;
@@ -441,10 +458,10 @@ int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, 
                                                        command.value, command.flag, alarm);
             break;
         case MM_PLAYBACK_READ_POSITION:
-            scene = s->scene_owner(s->scenes->open);
+            scene = world->scene_owner(world->scenes->open);
             scene->runtime.disabled |= MM_SCENE_EFFECT_TEXTS;
-            reply.position.scene = s->scenes->index;
-            reply.position.sceneCount = s->movie->sceneCount;
+            reply.position.scene = world->scenes->index;
+            reply.position.sceneCount = world->movie->sceneCount;
             reply.position.frame = scene->data.currentFrame;
             reply.position.lastFrame = scene->data.lastFrame;
             reply.position.transition = scene->data.transition;
@@ -462,11 +479,11 @@ int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, 
             if (command.kind == MM_PLAYBACK_ADVANCE_FRAME && playback->unpaced)
                 status = s->effect(c, MM_MOVIE_RENDER_BATCH_FRAME, command.value);
             if (status >= 0)
-                status = s->with_scene(c, s->scenes->open, render_scene_frame, &command);
+                status = s->with_scene(c, world->scenes->open, render_scene_frame, &command);
             reply.success = status > 0;
             break;
         case MM_PLAYBACK_RENDER_WORLD:
-            status = s->effect(c, MM_MOVIE_RENDER_WORLD, 0);
+            status = mm_movie_render_world(world);
             break;
         case MM_PLAYBACK_FINISHED:
             return 1;

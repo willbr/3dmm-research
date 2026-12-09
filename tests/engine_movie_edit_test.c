@@ -11,6 +11,7 @@
 #include "mm/graphics_tree.h"
 #include "mm/graphics_transition.h"
 #include "mm/movie_rollcall.h"
+#include "mm/movie_runtime.h"
 #include "mm/movie_sound.h"
 #include "mm/pixel_raster.h"
 #include "mm/scene_selection.h"
@@ -6134,7 +6135,7 @@ typedef struct ViewRefreshProbe
 
 static int view_refresh_call(void *context, MMMovieViewRefreshEffect effect, MMMovieViewRefreshRequest *request)
 {
-    static const char effects[] = "SRDAIM";
+    static const char effects[] = "SDAIM";
     ViewRefreshProbe *probe = (ViewRefreshProbe *)context;
     const char step = effects[effect];
     probe->trace[probe->effects++] = step;
@@ -6155,10 +6156,38 @@ static int view_refresh_call(void *context, MMMovieViewRefreshEffect effect, MMM
     return 1;
 }
 
+static int apply_clean_world(MMWorldApply apply, const void *request)
+{
+    MMWorldRender render = {0};
+    MMWorldBuffers buffers = {0};
+    MMWorldRenderServices services = {0};
+    MMWorldBinding world;
+    world.buffers = &buffers;
+    world.render = &render;
+    world.render_services = &services;
+    world.buffer_services = NULL;
+    return apply(request, &world);
+}
+
+static int view_refresh_world(void *context, MMWorldAccess access, MMWorldApply apply, const void *request)
+{
+    ViewRefreshProbe *probe = context;
+    CHECK(access == MM_WORLD_BIND_RENDER);
+    probe->trace[probe->effects++] = 'R';
+    probe->trace[probe->effects] = '\0';
+    return probe->failure == 'R' ? -2 : apply_clean_world(apply, request);
+}
+
 static int refresh_views_test(ViewRefreshProbe *probe, MMMovieViewRefresh refresh, int expected, const char *trace)
 {
-    MMMovieViewRefreshServices services = {NULL, view_refresh_call};
-    services.context = probe;
+    MMMovieScenes scenes = {0};
+    MMMovieState movie = {0};
+    MMMovieWorldServices world = {NULL, NULL, NULL, NULL, view_refresh_world};
+    MMMovieViewRefreshServices services = {NULL, view_refresh_call, NULL};
+    world.context = services.context = probe;
+    world.movie = &movie;
+    world.scenes = &scenes;
+    services.world = &world;
     probe->effects = probe->visits = 0;
     probe->trace[0] = '\0';
     return mm_movie_refresh_views(&probe->views, refresh, &services) == expected && !strcmp(probe->trace, trace);
@@ -6232,12 +6261,12 @@ typedef struct ViewDrawProbe
 {
     char effects[9];
     MMMovieViewDrawRequest requests[8];
-    int count, scene, pose, fail_at;
+    int count, pose, fail_at;
 } ViewDrawProbe;
 
 static int view_draw_call(void *context, MMMovieViewDrawOperation operation, MMMovieViewDrawRequest *request)
 {
-    static const char effects[] = "MESRBTPL";
+    static const char effects[] = "MEBTPL";
     ViewDrawProbe *probe = (ViewDrawProbe *)context;
     if (probe->count == (int)(sizeof(probe->requests) / sizeof(probe->requests[0])))
         return -8;
@@ -6245,8 +6274,6 @@ static int view_draw_call(void *context, MMMovieViewDrawOperation operation, MMM
     probe->effects[probe->count++] = effects[operation];
     if (probe->count == probe->fail_at)
         return -9;
-    if (operation == MM_MOVIE_DRAW_HAS_SCENE)
-        return probe->scene;
     if (operation == MM_MOVIE_DRAW_READ_POSE)
     {
         request->pose.dxr = 131071L;
@@ -6257,11 +6284,28 @@ static int view_draw_call(void *context, MMMovieViewDrawOperation operation, MMM
     return 1;
 }
 
+static MMSceneOwner *view_draw_scene_owner(void *scene)
+{
+    return scene;
+}
+
+static int view_draw_world(void *context, MMWorldAccess access, MMWorldApply apply, const void *request)
+{
+    ViewDrawProbe *probe = context;
+    CHECK(access == MM_WORLD_BIND_RENDER);
+    probe->effects[probe->count++] = 'R';
+    return probe->count == probe->fail_at ? -9 : apply_clean_world(apply, request);
+}
+
 static int view_drawing(void)
 {
     MMMovieViewState view = {0};
     ViewDrawProbe probe = {0};
-    MMMovieViewDrawServices services = {NULL, view_draw_call};
+    MMMovieScenes scenes = {0};
+    MMMovieState movie = {0};
+    MMSceneOwner scene = {0};
+    MMMovieWorldServices world = {NULL, NULL, NULL, view_draw_scene_owner, view_draw_world};
+    MMMovieViewDrawServices services = {NULL, view_draw_call, NULL};
     const MMPixelRect overflow = {51, 43, 280, 121};
     const MMPixelRect inside = {17, 21, 260, 100};
     const MMPixelRect outside_right = {263, 25, 280, 100};
@@ -6270,43 +6314,45 @@ static int view_drawing(void)
     const MMMovieViewDrawRequest *label;
     int n;
 
-    services.context = &probe;
+    world.context = services.context = &probe;
+    world.movie = &movie;
+    world.scenes = &scenes;
+    services.world = &world;
     mm_movie_view_init(&view, 260, 100);
     view.text_frame = frame;
-    CHECK(mm_movie_view_draw(&view, &overflow, 1, &services) == 1 && !strcmp(probe.effects, "MMSE"));
+    CHECK(mm_movie_view_draw(&view, &overflow, 1, &services) == 1 && !strcmp(probe.effects, "MME"));
     CHECK(view_draw_rect(&probe.requests[0].bounds, 260, 43, 280, 121));
     CHECK(view_draw_rect(&probe.requests[1].bounds, 51, 100, 280, 121));
-    CHECK(view_draw_rect(&probe.requests[3].bounds, 0, 0, 260, 100));
+    CHECK(view_draw_rect(&probe.requests[2].bounds, 0, 0, 260, 100));
 
     memset(&probe, 0, sizeof(probe));
-    CHECK(mm_movie_view_draw(&view, &outside_right, 0, &services) == 1 && !strcmp(probe.effects, "MSE"));
+    CHECK(mm_movie_view_draw(&view, &outside_right, 0, &services) == 1 && !strcmp(probe.effects, "ME"));
     CHECK(view_draw_rect(&probe.requests[0].bounds, 260, 25, 280, 100));
     memset(&probe, 0, sizeof(probe));
-    CHECK(mm_movie_view_draw(&view, &outside_bottom, 0, &services) == 1 && !strcmp(probe.effects, "MSE"));
+    CHECK(mm_movie_view_draw(&view, &outside_bottom, 0, &services) == 1 && !strcmp(probe.effects, "ME"));
     CHECK(view_draw_rect(&probe.requests[0].bounds, 40, 100, 220, 119));
 
     memset(&probe, 0, sizeof(probe));
-    probe.scene = 1;
+    scenes.open = &scene;
     view.text_frame.bottom = view.text_frame.top;
-    CHECK(mm_movie_view_draw(&view, &inside, 0, &services) == 1 && !strcmp(probe.effects, "SRB"));
-    CHECK(view_draw_rect(&probe.requests[2].bounds, 17, 21, 260, 100));
+    CHECK(mm_movie_view_draw(&view, &inside, 0, &services) == 1 && !strcmp(probe.effects, "RB"));
+    CHECK(view_draw_rect(&probe.requests[1].bounds, 17, 21, 260, 100));
     memset(&probe, 0, sizeof(probe));
-    probe.scene = 1;
-    CHECK(mm_movie_view_draw(&view, &inside, 1, &services) == 1 && !strcmp(probe.effects, "SRBP"));
+    CHECK(mm_movie_view_draw(&view, &inside, 1, &services) == 1 && !strcmp(probe.effects, "RBP"));
 
     memset(&probe, 0, sizeof(probe));
-    probe.scene = probe.pose = 1;
+    probe.pose = 1;
     view.text_frame = frame;
-    CHECK(mm_movie_view_draw(&view, &overflow, 1, &services) == 1 && !strcmp(probe.effects, "MMSRBTPL"));
-    CHECK(view_draw_rect(&probe.requests[4].bounds, 51, 43, 280, 121));
-    CHECK(view_draw_rect(&probe.requests[5].bounds, 8, 11, 45, 47));
-    label = &probe.requests[7];
+    CHECK(mm_movie_view_draw(&view, &overflow, 1, &services) == 1 && !strcmp(probe.effects, "MMRBTPL"));
+    CHECK(view_draw_rect(&probe.requests[3].bounds, 51, 43, 280, 121));
+    CHECK(view_draw_rect(&probe.requests[4].bounds, 8, 11, 45, 47));
+    label = &probe.requests[6];
     CHECK(label->x == 4 && label->y == 4 && label->pose.dxr == 1 && label->pose.dyr == -1 && label->pose.dzr == -32768L);
 
-    for (n = 1; n <= 8; ++n)
+    for (n = 1; n <= 7; ++n)
     {
         memset(&probe, 0, sizeof(probe));
-        probe.scene = probe.pose = 1;
+        probe.pose = 1;
         probe.fail_at = n;
         CHECK(mm_movie_view_draw(&view, &overflow, 1, &services) == -9 && probe.count == n);
     }

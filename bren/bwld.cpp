@@ -59,13 +59,11 @@ static RC RenderRect(const MMI32 r[4])
 {
     return RC(r[0], r[1], r[2], r[3]);
 }
-MMWorldRenderServices World::_RenderServices(void *context, MMMovieSession *movie, const MMMovieLiveFrame *position)
+MMWorldRenderServices World::_RenderServices(void *context)
 {
     MMWorldRenderServices s = {};
     mm_brender_world_services(&_world, &s);
     s.context = context;
-    s.movie = movie;
-    s.position = position;
     mm_brender_world_frame(&_world, &s.frame);
     mm_brender_world_camera_view(&_world, &s.camera);
     s.options = [](void *, int *wire, int *flat, int *noTexture) {
@@ -263,34 +261,31 @@ void World::GetCamera(BMAT34 *pbmat34, BRS *pzrHither, BRS *pzrYon, BRA *paFov)
     buffers, since they're probably dirty from the last render.  Update
     some regions, and render everything.
 ***************************************************************************/
-void World::Render(MMMovieSession *movie, const MMMovieLiveFrame *position)
+void World::Render()
 {
     AssertThis(0);
     WorldRenderContext context;
-    auto services = _RenderServices(&context, movie, position);
+    const auto services = _RenderServices(&context);
     mm_world_render(&_world.render, &_world.buffers, &services);
 }
 
-void World::WithSnapshot(int begin, MMWorldSnapshotApply apply, const void *request)
+int World::WithServices(MMWorldAccess access, MMWorldApply apply, const void *request)
 {
     AssertThis(0);
-    MMWorldSnapshotServices services = {};
+    MMWorldBinding services = {};
     services.buffers = &_world.buffers;
-    if (begin)
+    if (access == MM_WORLD_BIND_RENDER)
     {
         WorldRenderContext context;
         const auto render = _RenderServices(&context);
         services.render = &_world.render;
         services.render_services = &render;
-        apply(request, &services);
+        return apply(request, &services);
     }
-    else
-    {
-        AssertVarMem(_world.buffers.cache);
-        const auto buffers = _BufferServices();
-        services.buffer_services = &buffers;
-        apply(request, &services);
-    }
+    AssertVarMem(_world.buffers.cache);
+    const auto buffers = _BufferServices();
+    services.buffer_services = &buffers;
+    return apply(request, &services);
 }
 
 void World::SetBeginRenderCallback(PFNBEGINREND callback)

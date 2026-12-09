@@ -1844,6 +1844,22 @@ bool Movie::FCmdAlarm(PCommand pcmd)
     return true;
 }
 
+struct Movie::WorldHost : DocumentStorageHost
+{
+    PMovie movie;
+    explicit WorldHost(PMovie movie) : DocumentStorageHost(nullptr), movie(movie) {}
+};
+
+MMMovieWorldServices Movie::_WorldServices(WorldHost *host)
+{
+    return {host, &host->movie->_data, &host->movie->_scenes,
+            [](void *scene) { return &static_cast<PScene>(scene)->_owner; },
+            [](void *context, MMWorldAccess access, MMWorldApply apply, const void *request) {
+                auto &h = *static_cast<WorldHost *>(context);
+                return h.Guard([&] { return h.movie->Pbwld()->WithServices(access, apply, request); });
+            }};
+}
+
 /***************************************************************************
  *
  * Handle rendering a frame.
@@ -1874,12 +1890,12 @@ bool Movie::FCmdRender(PCommand pcmd)
     AssertPo(view, 0);
     AlarmHost alarmHost{this, view};
     const auto alarm = _AlarmServices(&alarmHost);
-    struct RenderHost : DocumentStorageHost
+    struct RenderHost : WorldHost
     {
-        PMovie movie;
         PMovieView view;
-        RenderHost(PMovie movie, PMovieView view) : DocumentStorageHost(nullptr), movie(movie), view(view) {}
+        RenderHost(PMovie movie, PMovieView view) : WorldHost(movie), view(view) {}
     } host(this, view);
+    const auto world = _WorldServices(&host);
     const MMSceneCaptionScrollServices captions{
         &host, nullptr, nullptr,
         [](void *context, void *caption, MMTextBoxRuntimeApply operation, void *operationContext) {
@@ -1888,8 +1904,7 @@ bool Movie::FCmdRender(PCommand pcmd)
             });
         }};
     const MMMovieRenderServices services{
-        &host, &_data, &_scenes, &alarm,
-        [](void *scene) { return &static_cast<PScene>(scene)->_owner; },
+        &host, &world, &alarm,
         [](void *context, MMI32 *volume) {
             return static_cast<RenderHost *>(context)->Guard([&] {
                 *volume = vpsndm->VlmCur();
@@ -1938,9 +1953,6 @@ bool Movie::FCmdRender(PCommand pcmd)
                     break;
                 case MM_MOVIE_RENDER_BATCH_FRAME:
                     std::fprintf(stderr, "BATCH_FRAME scene=%ld frame=%ld\n", movie->Iscen(), static_cast<long>(value));
-                    break;
-                case MM_MOVIE_RENDER_WORLD:
-                    movie->RenderWorld();
                     break;
                 case MM_MOVIE_RENDER_BATCH_FAILURE:
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
@@ -2407,8 +2419,10 @@ void Movie::InvalViewsAndScb(void)
 
 void Movie::RenderWorld()
 {
-    auto scene = Pscen();
-    Pbwld()->Render(MovieSession(), scene ? scene->PlaybackFrame() : nullptr);
+    WorldHost host(this);
+    const auto world = _WorldServices(&host);
+    mm_movie_render_world(&world);
+    host.Rethrow();
 }
 
 /***************************************************************************
@@ -2432,23 +2446,17 @@ void Movie::_RefreshViews(MMMovieViewRefresh refresh)
 {
     AssertThis(0);
 
-    struct RefreshHost : DocumentStorageHost
-    {
-        PMovie movie;
-        explicit RefreshHost(PMovie movie) : DocumentStorageHost(nullptr), movie(movie) {}
-    } host(this);
+    WorldHost host(this);
+    const auto world = _WorldServices(&host);
     const MMMovieViewRefreshServices services{&host, [](void *context, MMMovieViewRefreshEffect effect,
                                                       MMMovieViewRefreshRequest *request) {
-        auto &h = *static_cast<RefreshHost *>(context);
+        auto &h = *static_cast<WorldHost *>(context);
         return h.Guard([&] {
             auto view = static_cast<PDocumentDisplayGraphicsObject>(request->view);
             switch (effect)
             {
             case MM_MOVIE_REFRESH_UPDATE_SCROLLBARS:
                 h.movie->Pmcc()->UpdateScrollbars();
-                break;
-            case MM_MOVIE_REFRESH_RENDER_WORLD:
-                h.movie->RenderWorld();
                 break;
             case MM_MOVIE_REFRESH_CAPTURE_DEBUG:
 
@@ -2477,7 +2485,7 @@ void Movie::_RefreshViews(MMMovieViewRefresh refresh)
             }
             return 1;
         });
-    }};
+    }, &world};
     mm_movie_refresh_views(&_viewList, refresh, &services);
     host.Rethrow();
 }
@@ -3065,13 +3073,13 @@ void MovieView::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
     AssertPo(pgnv, 0);
     AssertVarMem(prcClip);
 
-    struct DrawHost : DocumentStorageHost
+    struct DrawHost : Movie::WorldHost
     {
-        PMovie movie;
         PGraphicsEnvironment graphics;
         DrawHost(PMovie movie, PGraphicsEnvironment graphics)
-            : DocumentStorageHost(nullptr), movie(movie), graphics(graphics) {}
+            : WorldHost(movie), graphics(graphics) {}
     } host(Pmvie(), pgnv);
+    const auto world = Movie::_WorldServices(&host);
 
     const MMMovieViewDrawServices services{&host, [](void *context, MMMovieViewDrawOperation operation,
                                                    MMMovieViewDrawRequest *request) {
@@ -3086,11 +3094,6 @@ void MovieView::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
                 break;
             case MM_MOVIE_DRAW_FILL_EMPTY:
                 h.graphics->FillRc(&rc, kacrBlack);
-                break;
-            case MM_MOVIE_DRAW_HAS_SCENE:
-                return int(h.movie->Pscen() != nullptr);
-            case MM_MOVIE_DRAW_RENDER_WORLD:
-                h.movie->RenderWorld();
                 break;
             case MM_MOVIE_DRAW_BLIT_WORLD:
                 h.movie->Pbwld()->Draw(h.graphics, &rc, 0, 0);
@@ -3121,7 +3124,7 @@ void MovieView::Draw(PGraphicsEnvironment pgnv, RC *prcClip)
             }
             return 1;
         });
-    }};
+    }, &world};
     const MMPixelRect clip{prcClip->xpLeft, prcClip->ypTop, prcClip->xpRight, prcClip->ypBottom};
     mm_movie_view_draw(&_viewState, &clip, _fShowPoseReadout, &services);
     host.Rethrow();

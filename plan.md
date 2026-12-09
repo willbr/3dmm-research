@@ -5355,8 +5355,12 @@ C89 render and buffer services. Studio lends the world buffers and the
 services for the requested phase. The scene runtime selects the current
 frame publication for both snapshot capture and Studio's ordinary render.
 
-Next, bind the world renderer directly to the C89 movie render controller
-and reuse that binding when refreshing movie views outside playback.
+C89 now resolves the open scene's frame publication and runs the world
+renderer during movie playback, rendered view refresh and view drawing.
+Studio lends the same world render services used for prerender capture.
+
+Next, pass the rendered-region marking and working-buffer blit services
+to the C89 movie view controllers.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -10,6 +10,7 @@
 #include "mm/document_views.h"
 #include "mm/graphics_damage.h"
 #include "mm/graphics_transition.h"
+#include "mm/movie_runtime.h"
 #include "mm/pixel_raster.h"
 #include "mm/playback.h"
 #include "mm/random.h"
@@ -1707,7 +1708,9 @@ int mm_movie_refresh_views(const MMDocumentViews *views, MMMovieViewRefresh refr
         REFRESH_TRY(UPDATE_SCROLLBARS);
     if (refresh == MM_MOVIE_REFRESH_RENDERED)
     {
-        REFRESH_TRY(RENDER_WORLD);
+        int status = mm_movie_render_world(s->world);
+        if (status < 0)
+            return status;
         REFRESH_TRY(CAPTURE_DEBUG);
     }
 
@@ -1796,8 +1799,7 @@ int mm_movie_view_draw(const MMMovieViewState *view, const MMPixelRect *clip, in
         request.bounds.top = (MMI32)view->height;
         DRAW_TRY(FILL_MARGIN);
     }
-    DRAW_TRY(HAS_SCENE);
-    if (!status)
+    if (!s->world->scenes->open)
     {
         request.bounds.left = request.bounds.top = 0;
         request.bounds.right = (MMI32)view->width;
@@ -1805,7 +1807,9 @@ int mm_movie_view_draw(const MMMovieViewState *view, const MMPixelRect *clip, in
         return DRAW_CALL(FILL_EMPTY);
     }
 
-    DRAW_TRY(RENDER_WORLD);
+    status = mm_movie_render_world(s->world);
+    if (status < 0)
+        return status;
     request.bounds = *clip;
     DRAW_TRY(BLIT_WORLD);
     request.bounds = view->text_frame;

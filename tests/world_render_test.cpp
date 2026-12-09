@@ -121,8 +121,8 @@ static MMSceneRuntimeServices SceneRenderServices(PWorld world, MMSceneOwner *sc
     s.prerendered = [](void *, void *p) { return static_cast<PrerenderActor *>(p)->cached; };
     s.set_prerendered = [](void *, void *p, int cached) { static_cast<PrerenderActor *>(p)->cached = cached; };
     s.show = [](void *, void *p, int visible) { static_cast<PrerenderActor *>(p)->visible = visible; };
-    s.with_world_snapshot = [](void *p, int begin, MMWorldSnapshotApply apply, const void *request) {
-        static_cast<PWorld>(p)->WithSnapshot(begin, apply, request);
+    s.with_world = [](void *p, MMWorldAccess access, MMWorldApply apply, const void *request) {
+        return static_cast<PWorld>(p)->WithServices(access, apply, request);
     };
     return s;
 }

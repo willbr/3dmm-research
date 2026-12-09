@@ -429,19 +429,21 @@ const MMMovieLiveFrame *mm_scene_playback_position(const MMSceneOwner *owner)
     return position->phase && position->frame == owner->data.currentFrame ? position : NULL;
 }
 
-static void capture_world_snapshot(const void *p, const MMWorldSnapshotServices *world)
+static int capture_world_snapshot(const void *p, const MMWorldBinding *world)
 {
     const MMSceneRuntimeServices *s = p;
     MMWorldRenderServices render = *world->render_services;
     render.movie = s->movie;
     render.position = mm_scene_playback_position(s->events.owner);
     mm_world_prerender(world->render, world->buffers, &render);
+    return 1;
 }
 
-static void restore_world_snapshot(const void *p, const MMWorldSnapshotServices *world)
+static int restore_world_snapshot(const void *p, const MMWorldBinding *world)
 {
     (void)p;
     mm_world_buffers_restore_background(world->buffers, world->buffer_services);
+    return 1;
 }
 
 void mm_scene_prerender(int start_now, const MMSceneRuntimeServices *s)
@@ -491,8 +493,8 @@ void mm_scene_prerender(int start_now, const MMSceneRuntimeServices *s)
     }
     if (count > 0)
     {
-        if (s->with_world_snapshot)
-            s->with_world_snapshot(c, 1, capture_world_snapshot, s);
+        if (s->with_world)
+            s->with_world(c, MM_WORLD_BIND_RENDER, capture_world_snapshot, s);
         else
             s->snapshot(c, 1);
     }
@@ -518,8 +520,8 @@ void mm_scene_end_prerender(const MMSceneRuntimeServices *s)
     const MMSceneOwner *owner = s->events.owner;
     MMI32 i;
     ScenePrerenderActor actor;
-    if (s->with_world_snapshot)
-        s->with_world_snapshot(s->context, 0, restore_world_snapshot, NULL);
+    if (s->with_world)
+        s->with_world(s->context, MM_WORLD_BIND_BACKGROUND, restore_world_snapshot, NULL);
     else
         s->snapshot(s->context, 0);
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++i)

@@ -570,6 +570,8 @@ class Movie : public Movie_PAR
     Movie &operator=(const Movie &) = delete;
     struct AlarmHost;
     static MMAlarmPlaybackServices _AlarmServices(AlarmHost *);
+    struct WorldHost;
+    static MMMovieWorldServices _WorldServices(WorldHost *);
     bool _FCloseCurrentScene(void);               // Closes and releases current scene, if any
     bool _FRewind(void);
     MMMovieSceneServices _SceneServices(const MMMovieSaveServices *);

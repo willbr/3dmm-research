@@ -44,8 +44,7 @@ class World : public World_PAR
   protected:
     MMBRenderWorld _world = {};
     MMWorldBufferServices _BufferServices();
-    MMWorldRenderServices _RenderServices(void *context, MMMovieSession *movie = nullptr,
-                                          const MMMovieLiveFrame *position = nullptr);
+    MMWorldRenderServices _RenderServices(void *context);
     static long _defaultRenderScale;
     PFNBEGINREND _pfnbeginrend;  // Callback to each actor before rendering
     PFNBACTREND _pfnbactrend;    // Callback when an actor is rendered
@@ -145,8 +144,8 @@ class World : public World_PAR
     {
         return _world.buffers.half_y != 0;
     }
-    void Render(MMMovieSession *movie = nullptr, const MMMovieLiveFrame *position = nullptr);
-    void WithSnapshot(int begin, MMWorldSnapshotApply, const void *request);
+    void Render();
+    int WithServices(MMWorldAccess, MMWorldApply, const void *request);
     void Draw(PGraphicsEnvironment pgnv, RC *prcClip, long dxp, long dyp);
 
 #ifdef DEBUG
