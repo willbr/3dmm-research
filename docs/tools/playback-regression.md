@@ -44779,3 +44779,30 @@ images, playback frames and images, Studio sound requests and two
 audible Marcus PCM captures matched the previous results. Retail
 comparisons repeated 11 matches, 17 differences and eight inconclusive
 results. Evidence is in `tmp/c89-studio-sound-catalogue`.
+
+## C89 Studio browser sound transfer (9 December 2026)
+
+The browser fixtures use the real C89 import and copy transactions.
+They check busy-scope cleanup after a file or save-binding error,
+cleanup after failed root adoption, and publication of the destination
+chunk number after a successful save. A failed save preserves the
+adopted chunk and leaves the browser selection alone.
+
+Studio and Marcus rebuilt and Marcus relaunched. All 130 focused x64
+checks, 14 standalone x86 checks and four classic Windows x86 checks
+passed. The x64 core-link check failed once while materializing a
+temporary block and passed on retry. The native traces and Studio
+authoring save matched their previous bytes.
+
+In live Studio the speech browser imported a WAVE file and copied a
+speech cue from another movie. The two cues auditioned at different
+frames before save and after reopen. Their Listener labels matched
+across the round trip. The music browser imported a Standard MIDI
+file, and the Listener queued it before save and after reopen.
+
+Suite `20261209T170354Z-ee9bc98e` completed 12 sound and caption runs with
+fresh Studio and Marcus captures and retained retail captures. The
+sampled seek images, playback order, playback images, Studio sound
+requests and two audible Marcus PCM captures matched the previous
+results. Retail comparisons repeated 11 matches, 17 differences and
+eight inconclusive results. Evidence is in `tmp/c89-studio-sound-transfer`.

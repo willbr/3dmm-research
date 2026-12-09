@@ -1904,6 +1904,10 @@ playback. Browser import probes use the opened source movie cache and
 regular previews use the embedded or external tag binding. A native
 exception guard reports fatal lookup failures to C so the caller can
 release the sound and close its busy scope before reporting the error.
+The sound browser runs import and cross-movie copy inside a native
+movie save scope. C prepares the working archive, adopts and saves the
+sound, and publishes the new chunk number to the browser. Studio opens
+the selected file and applies the resulting list selection.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

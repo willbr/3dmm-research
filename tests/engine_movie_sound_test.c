@@ -174,13 +174,18 @@ static int import_wave(void *p, const MMReadStream *stream, MMI32 style, const M
     return 1;
 }
 static void bad_import(void *p) { ((Fixture *)p)->bad_sound = 1; }
-static int import_file(Fixture *f, MMU32 *out, const MMStringValue *title)
+static MMSoundFileImport sound_file(Fixture *f, const MMStringValue *title)
 {
     static const MMFilenameValueHost paths = {NULL, NULL, path_separator, NULL, NULL, NULL};
     MMSoundFileImport source = {NULL, read_import, &paths, NULL, 1, MM_TEXT_WINDOWS,
                                 MM_SOUND_FILE_AUTO, 1, import_wave};
     source.file = &f->source;
     source.title = title;
+    return source;
+}
+static int import_file(Fixture *f, MMU32 *out, const MMStringValue *title)
+{
+    const MMSoundFileImport source = sound_file(f, title);
     return mm_movie_sound_import(&source, 34, out, &f->s);
 }
 static int has_bad(void *p) { return ((Fixture *)p)->bad_sound; }
@@ -217,19 +222,44 @@ typedef struct SoundBrowserProbe
     Fixture *movie;
     SoundLookupFixture resources;
     MMTag tag;
-    int buttons[3], busy, begin_status, copy_status, tool_status, lookup_failure;
+    int buttons[3], busy, begin_status, save_scope_failure, open_failure, tool_status, lookup_failure;
     int mounted, fetched;
     MMU32 sound_number;
     MMI32 style;
 } SoundBrowserProbe;
 
+static void browser_log(SoundBrowserProbe *probe, char event)
+{
+    CHECK(probe->count + 1 < sizeof(probe->trace));
+    probe->trace[probe->count++] = event;
+    probe->trace[probe->count] = 0;
+}
+
+static int browser_sound_save(void *context, MMMovieSoundOperation operation, void *args)
+{
+    SoundBrowserProbe *probe = context;
+    CHECK(probe->busy == 1);
+    browser_log(probe, 'D');
+    return probe->save_scope_failure ? probe->save_scope_failure : operation(args, &probe->movie->s);
+}
+
+static int browser_open_sound(void *context, MMSoundFileImport *out)
+{
+    SoundBrowserProbe *probe = context;
+    CHECK(probe->busy == 1);
+    browser_log(probe, 'F');
+    if (probe->open_failure)
+        return probe->open_failure;
+    *out = sound_file(probe->movie, NULL);
+    return 1;
+}
+
 static int sound_browser_effect(void *context, MMStudioSoundBrowserEffect effect, MMStudioSoundBrowserRequest *request)
 {
-    static const char events[] = "VEBQTSWCIXAO!NL";
+    static const char events[] = "VEBQTSWIAO!NL";
     SoundBrowserProbe *probe = context;
-    CHECK((unsigned)effect < sizeof(events) - 1 && probe->count + 1 < sizeof(probe->trace));
-    probe->trace[probe->count++] = events[effect];
-    probe->trace[probe->count] = 0;
+    CHECK((unsigned)effect < sizeof(events) - 1);
+    browser_log(probe, events[effect]);
     switch (effect)
     {
     case MM_STUDIO_SOUND_BROWSER_ENSURE_CACHE:
@@ -256,24 +286,16 @@ static int sound_browser_effect(void *context, MMStudioSoundBrowserEffect effect
     case MM_STUDIO_SOUND_BROWSER_BUSY:
         probe->busy += request->value ? 1 : -1;
         return request->value ? probe->begin_status : 1;
-    case MM_STUDIO_SOUND_BROWSER_COPY:
-        CHECK(probe->busy == 1 && request->resources == (MMResourceCache *)&probe->movie->source);
-        CHECK(request->tag.number == 123);
-        request->tag.number = 456;
-        return probe->copy_status;
     case MM_STUDIO_SOUND_BROWSER_HIGHLIGHT_COPY:
-        CHECK(!probe->busy);
+        CHECK(!probe->busy && probe->movie->flushed == 1);
         probe->tag = request->tag;
         probe->style = request->style;
         break;
-    case MM_STUDIO_SOUND_BROWSER_IMPORT_FILE:
-        CHECK(probe->busy == 1);
-        request->tag.number = 789;
-        return probe->copy_status;
     case MM_STUDIO_SOUND_BROWSER_ADD_FILE_ENTRY:
         CHECK(request->name && request->name->unit == 1 &&
-              mm_string_value_equal(request->name, "My Song.MID", 11));
-        CHECK(probe->busy == 1 && request->tag.number == 789 && !request->tag.sid && request->tag.type == MM_SOUND_TYPE);
+              mm_string_value_equal(request->name, "voice.wav", 9));
+        CHECK(probe->busy == 1 && probe->movie->flushed == 1 && probe->movie->gc == 1);
+        CHECK(request->tag.number == 400 && !request->tag.sid && request->tag.type == MM_SOUND_TYPE);
         probe->style = request->style;
         break;
     default: break;
@@ -309,12 +331,14 @@ static void studio_sound_browser(void)
 {
     Fixture fixture;
     SoundBrowserProbe probe = {0};
-    MMStudioSoundBrowserServices services = {NULL, NULL, sound_browser_effect, 1, {0}};
+    MMStudioSoundBrowserServices services = {
+        NULL, NULL, sound_browser_effect, 1, {0}, browser_sound_save, browser_open_sound
+    };
     const MMFilenameValueHost filenames = {NULL, NULL, path_separator, NULL, NULL, NULL};
     MMFilenameOwned8 storage;
     const MMFilenameValue file = mm_filename_owned8_view(&storage, NULL);
     MMResourceCache *cache, *source;
-    const char *selected_path = "dir/My Song.MID";
+    const char *selected_path = "dir/voice.wav";
     init(&fixture);
     probe.movie = &fixture;
     services.context = &probe;
@@ -357,21 +381,42 @@ static void studio_sound_browser(void)
     CHECK(!strcmp(probe.trace, "WW") && !probe.busy);
     probe.count = 0;
     probe.begin_status = 1;
-    CHECK(mm_studio_sound_copy_choice(MM_SOUND_STYLE_EFFECT, 0, 123, source, &services) == 0);
-    CHECK(!strcmp(probe.trace, "WCW") && !probe.busy);
+    probe.save_scope_failure = -2;
+    CHECK(mm_studio_sound_copy_choice(MM_SOUND_STYLE_EFFECT, 0, 123, source, &services) == -2);
+    CHECK(!strcmp(probe.trace, "WDW") && !probe.busy && !fixture.ensures);
     probe.count = 0;
-    probe.copy_status = 1;
+    probe.save_scope_failure = 0;
+    fixture.fail_save = 1;
+    CHECK(mm_studio_sound_copy_choice(MM_SOUND_STYLE_EFFECT, 0, 123, source, &services) == 0);
+    CHECK(!strcmp(probe.trace, "WDW") && !probe.busy && fixture.flushed == 1 && fixture.adopts == 1);
+    probe.count = 0;
+    init(&fixture);
+    fixture.move_cache = 1;
+    fixture_chunk_add(&fixture.b.archive.index, A, 123);
     CHECK(mm_studio_sound_copy_choice(MM_SOUND_STYLE_SPEECH, 0, 123, source, &services) == 1);
-    CHECK(!strcmp(probe.trace, "WCWI") && !probe.busy && probe.tag.number == 456 && probe.style == MM_SOUND_STYLE_SPEECH);
+    CHECK(!strcmp(probe.trace, "WDWI") && !probe.busy && probe.tag.number == 0 && probe.style == MM_SOUND_STYLE_SPEECH);
+    CHECK(fixture.last_destination == &fixture.b && fixture.last_slot == 2 && !fixture.gc);
 
     probe.count = 0;
-    file.state->type = 1;
+    init(&fixture);
+    file.state->type = 2;
     mm_string_value_set(&file.path, selected_path, (MMI32)strlen(selected_path));
     CHECK(mm_studio_sound_choose_file(MM_SOUND_STYLE_MUSIC, MM_STUDIO_SOUND_FILE_WAVE, &file, &filenames, &services) == 0);
     CHECK(!strcmp(probe.trace, "WW") && !probe.busy);
     probe.count = 0;
-    CHECK(mm_studio_sound_choose_file(MM_SOUND_STYLE_MUSIC, MM_STUDIO_SOUND_FILE_MIDI, &file, &filenames, &services) == 1);
-    CHECK(!strcmp(probe.trace, "WXAW") && !probe.busy && probe.style == MM_SOUND_STYLE_MUSIC);
+    probe.open_failure = -2;
+    CHECK(mm_studio_sound_choose_file(MM_SOUND_STYLE_SPEECH, MM_STUDIO_SOUND_FILE_WAVE, &file, &filenames, &services) == -2);
+    CHECK(!strcmp(probe.trace, "WFW") && !probe.busy && !fixture.temps);
+    probe.count = 0;
+    probe.open_failure = 0;
+    fixture.fail_adopt = 1;
+    CHECK(mm_studio_sound_choose_file(MM_SOUND_STYLE_SPEECH, MM_STUDIO_SOUND_FILE_WAVE, &file, &filenames, &services) == 0);
+    CHECK(!strcmp(probe.trace, "WFDW") && !probe.busy && fixture.deleted == 1 && !fixture.gc);
+    probe.count = 0;
+    init(&fixture);
+    CHECK(mm_studio_sound_choose_file(MM_SOUND_STYLE_SPEECH, MM_STUDIO_SOUND_FILE_WAVE, &file, &filenames, &services) == 1);
+    CHECK(!strcmp(probe.trace, "WFDAW") && !probe.busy && probe.style == MM_SOUND_STYLE_SPEECH);
+    CHECK(fixture.temps == 1 && fixture.waves == 1 && fixture.last_destination == &fixture.a);
 }
 
 typedef struct SoundListRow
@@ -502,7 +547,7 @@ static int sound_list_effect(void *context, MMStudioSoundBrowserEffect effect, M
 static void studio_sound_browser_lists(void)
 {
     SoundListProbe probe = {0};
-    MMStudioSoundBrowserServices services = {NULL, NULL, sound_list_effect, 1, {0}};
+    MMStudioSoundBrowserServices services = {NULL, NULL, sound_list_effect, 1, {0}, NULL, NULL};
     MMResourceCopyServices codec = {0};
     MMResourceCache *cache;
     long first = 3, selected = 0, i;

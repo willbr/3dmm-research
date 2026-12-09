@@ -3,6 +3,7 @@
 
 #include "filename_value.h"
 #include "frame_sound.h"
+#include "movie_sound.h"
 #include "sound_resource.h"
 
 #ifdef __cplusplus
@@ -19,8 +20,8 @@ typedef enum MMStudioSoundBrowserEffect
     MM_STUDIO_SOUND_BROWSER_FIND_VIEW, MM_STUDIO_SOUND_BROWSER_ENSURE_CACHE,
     MM_STUDIO_SOUND_BROWSER_READ_BUTTON, MM_STUDIO_SOUND_BROWSER_QUEUE_PLAY_ONCE, MM_STUDIO_SOUND_BROWSER_SET_TOOL_TAG,
     MM_STUDIO_SOUND_BROWSER_PLAY_PREVIEW,
-    MM_STUDIO_SOUND_BROWSER_BUSY, MM_STUDIO_SOUND_BROWSER_COPY, MM_STUDIO_SOUND_BROWSER_HIGHLIGHT_COPY,
-    MM_STUDIO_SOUND_BROWSER_IMPORT_FILE, MM_STUDIO_SOUND_BROWSER_ADD_FILE_ENTRY, MM_STUDIO_SOUND_BROWSER_OPEN_MOVIE,
+    MM_STUDIO_SOUND_BROWSER_BUSY, MM_STUDIO_SOUND_BROWSER_HIGHLIGHT_COPY,
+    MM_STUDIO_SOUND_BROWSER_ADD_FILE_ENTRY, MM_STUDIO_SOUND_BROWSER_OPEN_MOVIE,
     MM_STUDIO_SOUND_BROWSER_REPORT_OPEN_FAILURE, MM_STUDIO_SOUND_BROWSER_NO_MATCHING_SOUNDS, MM_STUDIO_SOUND_BROWSER_LAUNCH_IMPORT,
     MM_STUDIO_SOUND_BROWSER_LIST_COUNT, MM_STUDIO_SOUND_BROWSER_READ_ROW, MM_STUDIO_SOUND_BROWSER_REMOVE_ROW,
     MM_STUDIO_SOUND_BROWSER_SET_NAME_INDEX, MM_STUDIO_SOUND_BROWSER_ADD_ARCHIVE_ENTRY, MM_STUDIO_SOUND_BROWSER_CONFIRM_DELETE,
@@ -51,6 +52,9 @@ typedef struct MMStudioSoundBrowserServices
     int (*effect)(void *, MMStudioSoundBrowserEffect, MMStudioSoundBrowserRequest *);
     unsigned name_unit;
     MMSoundLookup lookup;
+    MMMovieSoundScope with_sound_save;
+    /* Borrows the selected sound file through the browser call. */
+    int (*open_sound_file)(void *, MMSoundFileImport *);
 } MMStudioSoundBrowserServices;
 
 /* OPEN_MOVIE transfers its published cache reference to the caller.

@@ -1011,31 +1011,13 @@ bool Movie::FCopySndFileToMvie(PFileObject pfilSrc, long sty, ChunkNumber *pcno,
     return ok;
 }
 
-/****************************************************
- *
- * Copy Msnd chunk from the source movie cache to
- * current movie
- * Parameters:
- *	source : Source cache
- *
- * Returns:
- *  fFalse if there was a failure, else fTrue.
- *	*pcnoDest
- *
- ****************************************************/
-bool Movie::FCopyMsndFromCrf(MMResourceCache *source, ChunkNumber cnoSrc, ChunkNumber *pcnoDest)
+int Movie::WithSoundSave(MMMovieSoundOperation operation, void *context)
 {
     AssertBaseThis(0);
-    AssertVarMem(source);
-    AssertVarMem(pcnoDest);
     SaveHost host(this);
     const auto save = _SaveServices(&host);
     const auto services = SoundServices(&save);
-    MMU32 number;
-    std::memcpy(&number, pcnoDest, sizeof(number));
-    bool ok = mm_movie_sound_copy(source, cnoSrc, &number, &services) != 0;
-    std::memcpy(pcnoDest, &number, sizeof(number));
-    return ok;
+    return operation(context, &services);
 }
 
 /****************************************************

@@ -75,6 +75,7 @@
 #include "document_storage_host.h"
 #include "resource_archive_host.h"
 #include "engine_movie_host.h"
+#include "engine_sound_writer.h"
 #include "studio.h"
 #include "handle_services.h"
 #include "mm/browser_thumbnail.h"
@@ -1493,11 +1494,29 @@ struct BrowserMusic::SoundBrowserHost : DocumentStorageHost
     PFileObject soundFile = nullptr;
     const MMStudioSoundBrowserServices services{
         this, mm_tag_local_cache_services(), Call, sizeof(achar),
-        EngineSound::Lookup(static_cast<DocumentStorageHost *>(this), GuardOperation)};
+        EngineSound::Lookup(static_cast<DocumentStorageHost *>(this), GuardOperation), WithSoundSave, OpenSoundFile};
 
     explicit SoundBrowserHost(BrowserMusic &browser, Filename *file = nullptr)
         : DocumentStorageHost(nullptr), browser(browser), file(file) {}
     ~SoundBrowserHost() { ReleasePpo(&soundFile); }
+
+    static int WithSoundSave(void *context, MMMovieSoundOperation operation, void *arguments)
+    {
+        auto &host = *static_cast<SoundBrowserHost *>(context);
+        return host.Guard([&] { return host.browser._pstdio->Pmvie()->WithSoundSave(operation, arguments); });
+    }
+
+    static int OpenSoundFile(void *context, MMSoundFileImport *out)
+    {
+        auto &host = *static_cast<SoundBrowserHost *>(context);
+        return host.Guard([&] {
+            host.soundFile = FileObject::PfilOpen(host.file);
+            if (!host.soundFile)
+                return 0;
+            *out = EngineSoundFileImport(host.soundFile, nullptr, MM_SOUND_FILE_AUTO);
+            return 1;
+        });
+    }
 
     static int Call(void *context, MMStudioSoundBrowserEffect effect, MMStudioSoundBrowserRequest *request)
     {
@@ -1541,17 +1560,10 @@ struct BrowserMusic::SoundBrowserHost : DocumentStorageHost
                 break;
             case MM_STUDIO_SOUND_BROWSER_PLAY_PREVIEW: mm_kauai_movie_sound_play(vpsndm, &request->preview); break;
             case MM_STUDIO_SOUND_BROWSER_BUSY: vpappb->BeginLongOp(); break;
-            case MM_STUDIO_SOUND_BROWSER_COPY:
-                return browser._pstdio->Pmvie()->FCopyMsndFromCrf(request->resources, request->tag.number,
-                                                                 &request->tag.number);
             case MM_STUDIO_SOUND_BROWSER_HIGHLIGHT_COPY:
                 vpcex->EnqueueCid(cidBrowserSelectThum, vpappb->PcmhFromHid(browsers[request->style - MM_SOUND_STYLE_EFFECT]),
                                   pvNil, request->tag.number, request->tag.sid, 1, 1);
                 break;
-            case MM_STUDIO_SOUND_BROWSER_IMPORT_FILE:
-                host.soundFile = FileObject::PfilOpen(host.file);
-                return host.soundFile && browser._pstdio->Pmvie()->FCopySndFileToMvie(host.soundFile, request->style,
-                                                                                      &request->tag.number);
             case MM_STUDIO_SOUND_BROWSER_ADD_FILE_ENTRY:
             {
                 if (!browser._FAddThd(*request->name, request->tag))

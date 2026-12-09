@@ -65,6 +65,10 @@ typedef struct MMMovieSoundServices
     void (*diagnostic)(void *,int);
     void (*bad_import)(void *);
 } MMMovieSoundServices;
+/* Binds a synchronous operation to a live movie and its save-path scratch.
+ * The operation may borrow the services until it returns. */
+typedef int (*MMMovieSoundOperation)(void *, const MMMovieSoundServices *);
+typedef int (*MMMovieSoundScope)(void *, MMMovieSoundOperation, void *);
 /* Locate the first unused sound slot. Other chunk types can use the same
  * slot. Returns a chunk status and publishes the slot only on success. */
 int mm_movie_sound_free_slot(const MMChunkAccess *, MMU32 parent_type, MMU32 parent, MMU32 *slot);

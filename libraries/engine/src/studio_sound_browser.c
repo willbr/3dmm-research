@@ -93,6 +93,12 @@ static int end_busy(MMStudioSoundBrowserRequest *request, int status, const MMSt
     return status < 0 || closed > 0 ? status : closed;
 }
 
+static int copy_sound(void *context, const MMMovieSoundServices *movie)
+{
+    MMStudioSoundBrowserRequest *request = context;
+    return mm_movie_sound_copy(request->resources, request->tag.number, &request->tag.number, movie);
+}
+
 int mm_studio_sound_copy_choice(MMI32 style, MMI32 source, MMU32 number, MMResourceCache *cache,
                                 const MMStudioSoundBrowserServices *s)
 {
@@ -111,7 +117,7 @@ int mm_studio_sound_copy_choice(MMI32 style, MMI32 source, MMU32 number, MMResou
     if (!status)
         return 0;
     if (status > 0)
-        status = SOUND_CALL(COPY);
+        status = s->with_sound_save(s->context, copy_sound, request);
     status = end_busy(request, status, s);
     return status > 0 ? SOUND_CALL(HIGHLIGHT_COPY) : status;
 }
@@ -154,6 +160,19 @@ static int probe_import_movie(MMStudioSoundBrowserRequest *request, const MMStud
     return SOUND_CALL(NO_MATCHING_SOUNDS);
 }
 
+typedef struct BrowserSoundImport
+{
+    MMStudioSoundBrowserRequest *request;
+    MMSoundFileImport file;
+} BrowserSoundImport;
+
+static int import_sound(void *context, const MMMovieSoundServices *movie)
+{
+    BrowserSoundImport *input = context;
+    MMStudioSoundBrowserRequest *request = input->request;
+    return mm_movie_sound_import(&input->file, request->style, &request->tag.number, movie);
+}
+
 int mm_studio_sound_choose_file(MMI32 style, MMStudioSoundFileKind kind, const MMFilenameValue *file,
                                const MMFilenameValueHost *filenames, const MMStudioSoundBrowserServices *s)
 {
@@ -178,7 +197,11 @@ int mm_studio_sound_choose_file(MMI32 style, MMStudioSoundFileKind kind, const M
     {
         if ((kind == MM_STUDIO_SOUND_FILE_MIDI) == (style == MM_SOUND_STYLE_MUSIC))
         {
-            status = SOUND_CALL(IMPORT_FILE);
+            BrowserSoundImport input = {0};
+            input.request = request;
+            status = s->open_sound_file(s->context, &input.file);
+            if (status > 0)
+                status = s->with_sound_save(s->context, import_sound, &input);
             if (status > 0)
             {
                 unsigned short counted[MM_STRING_MAX + 2];

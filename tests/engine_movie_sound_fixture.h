@@ -34,6 +34,18 @@ class MovieSoundFixtureAccess : public Movie
   public:
     static MMMovieState *Data(PMovie movie) { auto member=&MovieSoundFixtureAccess::_data; return &(movie->*member); }
 };
+static bool CopyFixtureSound(PMovie movie, MMResourceCache *source, MMU32 number, MMU32 *output)
+{
+    struct Copy
+    {
+        MMResourceCache *source;
+        MMU32 number, *output;
+    } request{source, number, output};
+    return movie->WithSoundSave([](void *p, const MMMovieSoundServices *services) {
+        const auto &copy = *static_cast<const Copy *>(p);
+        return mm_movie_sound_copy(copy.source, copy.number, copy.output, services);
+    }, &request) != 0;
+}
 static bool TestPrivateSoundRoundTrip(PMovie parent, PFileObject input, long style, PString name)
 {
     auto source = Movie::PmvieNew(false, parent->Pmcc());
@@ -57,7 +69,7 @@ static bool TestPrivateSoundRoundTrip(PMovie parent, PFileObject input, long sty
         auto resources = static_cast<MMResourceCache *>(MovieSoundFixtureAccess::Data(source)->resources);
         const auto title = name ? EngineSound::ImportTitle(*name) : MMStringValue{};
         ok = source->FCopySndFileToMvie(input, style, &imported, name ? &title : nullptr) &&
-             movie->FCopyMsndFromCrf(resources, imported, &copied);
+             CopyFixtureSound(movie, resources, imported, &copied);
         if (ok)
         {
             MMTag tag{ksidUseCrf, resources, kctgMsnd, imported};
@@ -165,7 +177,7 @@ static bool TestMovieSoundIntegration(PMovie parent)
             MMTag transfer={ksidUseCrf,external->CoreCache(),kctgMsnd,foreign[0]};
             mm_tag_dup(&transfer, services.tags);
             saved=mm_movie_sound_save(&transfer, &services); ok=ok && saved;
-            copied=movie->FCopyMsndFromCrf(external->CoreCache(),foreign[1],&copyNumber); ok=ok && copied;
+            copied=CopyFixtureSound(movie,external->CoreCache(),foreign[1],&copyNumber); ok=ok && copied;
             LegacyLong row[]={mode,unused,haveValid,unusedFast,static_cast<LegacyLong>(child),static_cast<LegacyLong>(repeat),resolved,missing,adopted,saved,copied,
                 static_cast<LegacyLong>(copyNumber),tag.sid,static_cast<LegacyLong>(tag.number),tag.cache==resource,tag.cache==external->CoreCache(),
                 static_cast<LegacyLong>(transfer.number),transfer.cache==resource,resource->references->count,external->CactRef(),movie->FQueryGCSndsOnClose()};

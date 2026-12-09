@@ -5271,8 +5271,13 @@ catalogue. The browser uses the selected movie cache for import probes.
 Both hosts preserve the distinction between a missing cue and a native
 lookup failure so C can release temporary references before returning.
 
-Next, bind the sound browser to the C89 movie sound import and copy
-transactions, with Studio supplying file access, save and UI effects.
+The sound browser now calls the C89 file import and cross-movie copy
+transactions. Studio supplies the selected file, movie save scope and
+UI effects. C uses the destination chunk number for the new browser
+row or selection after saving.
+
+Next, bind the Recorder and Studio authoring to the same C89 import
+transaction and retire the remaining movie sound file import method.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
