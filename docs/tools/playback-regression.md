@@ -43402,3 +43402,33 @@ All 18 runs completed. The 66 seek images per player, both ports' playback
 traces, two audible Marcus PCM captures, and all 54 retail verdicts matched
 suite `20261209T071507Z-57604ad4`. Evidence is in
 `tmp/c89-chomp-native-path`.
+
+## C89 compiler source text conversion (9 December 2026)
+
+Standalone and editor file compilation now bind the file translator to
+the native C text services. The converter supplies the legacy byte
+encoding, UTF-16 profile, and output width. The C-only archive test checks
+the converter profiles, conversion in both UTF-16 byte orders, embedded
+zeros, count-only queries, and short-buffer rejection.
+
+Chomp and Movie Chomp each matched 29 source fixtures on SDL x64, SDL x86,
+and classic x86. The fixtures cover ANSI, both UTF-16 byte orders, BOM-only
+and truncated inputs, non-ANSI characters, authored diagnostics, and source
+sizes on both sides of the 2,048-byte streaming threshold. The editor file
+entry matched all 29 cases on SDL x64 and classic x86.
+
+The three builds also matched 88 compile fixtures per tool, five same-name
+cases, 35 CLI cases, and 60 Movie Chomp listings. The broader comparisons
+mapped moved debug source line numbers to their baseline locations. Chomp
+matched ten graph cases, eight metafile cases, eight Studio archives, and
+the 40,411,649-byte Studio listing. All 50 SDL x64 checks, nine focused
+checks on each x86 tool build, and eight standalone x86 checks passed.
+Strict C89 compilation passed for native and portable text on Windows x86
+and x64 and for portable text on Linux x64.
+
+Playback suite `20261209T090326Z-12194218` used fresh SDL Studio and Marcus
+regression builds with six retained retail captures across three movies.
+All 18 runs completed. The 66 seek images per player, both ports' playback
+traces, two audible Marcus PCM captures, and all 54 retail verdicts matched
+suite `20261209T071507Z-57604ad4`. Evidence is in
+`tmp/c89-chomp-native-text`.

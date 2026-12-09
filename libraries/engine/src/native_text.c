@@ -1,6 +1,7 @@
 /* Native text services converted from Kauai platform_text.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/native_text.h"
+#include "mm/native_file_text.h"
 
 #if defined(_WIN32) && !defined(KAUAI_PORTABLE_TEXT)
 #define NOMINMAX
@@ -119,3 +120,34 @@ void mm_native_text_case_mapped(char *text, size_t count, int upper)
 }
 
 #endif
+
+static MMI32 convert_ansi(void *context, const void *input, MMU32 bytes, int encoding, void *output, MMU32 capacity)
+{
+    (void)context;
+    if (capacity > 0x7fffffffUL)
+        return 0;
+    return (MMI32)mm_text_ansi(mm_native_text_host(), input, bytes, encoding, capacity ? output : NULL, capacity);
+}
+
+static MMI32 convert_utf16(void *context, const void *input, MMU32 bytes, int encoding, void *output, MMU32 capacity)
+{
+    (void)context;
+    if (capacity > 0x7fffffffUL)
+        return 0;
+    return (MMI32)mm_text_utf16(mm_native_text_host(), input, bytes, encoding, capacity ? output : NULL, capacity);
+}
+
+MMFileTextConverter mm_native_file_text_converter(int current_encoding)
+{
+    const unsigned short one = 1;
+    const int mac = current_encoding == MM_TEXT_MAC || current_encoding == MM_TEXT_UTF16_BE;
+    const int wide = current_encoding == MM_TEXT_UTF16_LE || current_encoding == MM_TEXT_UTF16_BE;
+    MMFileTextConverter converter = {0};
+    converter.current_encoding = current_encoding;
+    converter.default_byte_encoding = mac ? MM_TEXT_MAC : MM_TEXT_WINDOWS;
+    converter.native_unicode_encoding = mac ? MM_TEXT_UTF16_BE : MM_TEXT_UTF16_LE;
+    converter.native_big_endian = ((const unsigned char *)&one)[0] == 0;
+    converter.output_unit = wide ? 2 : 1;
+    converter.convert = wide ? convert_utf16 : convert_ansi;
+    return converter;
+}

@@ -16,6 +16,7 @@
 #include "mm/chunky_assembly.h"
 #include "mm/chunky_decompile.h"
 #include "mm/native_chunky_import.h"
+#include "mm/native_file_text.h"
 #ifdef WIN
 #include "picture_gdi.h"
 #endif
@@ -107,6 +108,7 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
     compile.unit_bytes = sizeof(achar);
     compile.format = {smStz, size(LegacyLong), kboCur, koskCur};
     compile.codes = {MacWin(kboCur, kboOther), MacWin(kboOther, kboCur), koskMac, koskWin};
+    const auto converter = mm_native_file_text_converter(compile.format.os_kind);
     const MMChunkyCompileDiagnostics diagnostics = {
         {name.Pst(), sizeof(achar), nullptr, nullptr}, &_cactError, pmsnk,
         [](void *context, const void *line) {
@@ -195,7 +197,7 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
 #endif
         host.bitmap_host = [](void *) { return KauaiBitmapImportHost(); };
         host.picture_host = &KauaiPictureImportHost();
-        void *archive = file ? mm_chunky_compile_file(&workspace, file, &destination, KauaiFileTextConverter(), &compile)
+        void *archive = file ? mm_chunky_compile_file(&workspace, file, &destination, &converter, &compile)
                              : mm_chunky_compile(&workspace, stream, &destination, &compile);
         *editorArchive = static_cast<PChunkyFile>(archive);
         compiled = archive != nullptr;
@@ -220,7 +222,7 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
         host.registered_picture_host = &KauaiPictureImportHost();
 #endif
         const MMChunkyArchiveOutput output = {&profile, &paths, KauaiReportChunkConstructionIssue};
-        compiled = mm_chunky_compile_archive_file(&workspace, file, &destination, KauaiFileTextConverter(), &compile,
+        compiled = mm_chunky_compile_archive_file(&workspace, file, &destination, &converter, &compile,
                                                   &output) != 0;
     }
     _pmsnkError = pvNil;

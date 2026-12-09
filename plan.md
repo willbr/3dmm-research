@@ -4973,9 +4973,13 @@ filename storage. The editor uses the same resolver with its existing
 filename binding. Classic Windows retains INCLUDE order and direct-path
 fallback. Portable builds retain separator mapping and case lookup.
 
-Next, bind standalone source text translation directly to the native C
-text services while preserving the compiler's encoding detection and
-legacy byte conversion.
+Chomp and editor file translation now use a C89 converter over the native
+text services. The converter supplies the native byte and UTF-16 profile
+to the existing detector and preserves legacy code-page conversion.
+
+Next, use C89-owned scratch allocations for standalone source translation
+and lexer storage. Preserve the bounded translation fallback and the
+editor's allocation tracking.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

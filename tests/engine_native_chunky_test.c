@@ -5,6 +5,7 @@
 #include "mm/native_archive_file.h"
 #include "mm/native_chunky_import.h"
 #include "mm/native_diagnostics.h"
+#include "mm/native_file_text.h"
 #include "mm/native_files.h"
 #include "mm/native_named_file.h"
 #include "mm/native_text.h"
@@ -617,6 +618,43 @@ static int check_legacy_paths(void)
            !strcmp(out, "a\xe2\x82");
 }
 
+static int check_file_text_profiles(void)
+{
+    static const unsigned char ansi[] = {'A', 0, 'Z'};
+    static const unsigned char big[] = {0, 'A', 0, 0, 0, 'Z'};
+    static const unsigned char little[] = {'A', 0, 0, 0, 'Z', 0};
+    static const unsigned short units[] = {'A', 0, 'Z'};
+    const unsigned short one = 1;
+    const MMFileTextConverter narrow = mm_native_file_text_converter(MM_TEXT_WINDOWS);
+    const MMFileTextConverter wide = mm_native_file_text_converter(MM_TEXT_UTF16_LE);
+    const MMFileTextConverter mac = mm_native_file_text_converter(MM_TEXT_UTF16_BE);
+    unsigned char bytes[3] = {1, 2, 3};
+    unsigned short words[3];
+
+    if (narrow.current_encoding != MM_TEXT_WINDOWS || narrow.default_byte_encoding != MM_TEXT_WINDOWS ||
+        narrow.native_unicode_encoding != MM_TEXT_UTF16_LE || narrow.output_unit != 1 ||
+        wide.current_encoding != MM_TEXT_UTF16_LE || wide.default_byte_encoding != MM_TEXT_WINDOWS ||
+        wide.native_unicode_encoding != MM_TEXT_UTF16_LE || wide.output_unit != 2 ||
+        mac.current_encoding != MM_TEXT_UTF16_BE || mac.default_byte_encoding != MM_TEXT_MAC ||
+        mac.native_unicode_encoding != MM_TEXT_UTF16_BE || mac.output_unit != 2 ||
+        narrow.native_big_endian != (((const unsigned char *)&one)[0] == 0) ||
+        wide.native_big_endian != narrow.native_big_endian || mac.native_big_endian != narrow.native_big_endian)
+        return 0;
+
+    return narrow.convert(narrow.context, big, sizeof(big), MM_TEXT_UTF16_BE, NULL, 0) == 3 &&
+           narrow.convert(narrow.context, little, sizeof(little), MM_TEXT_UTF16_LE, bytes, 2) == 0 &&
+           bytes[0] == 1 && bytes[1] == 2 && bytes[2] == 3 &&
+           narrow.convert(narrow.context, little, sizeof(little), MM_TEXT_UTF16_LE, bytes, 0) == 3 &&
+           bytes[0] == 1 && bytes[1] == 2 && bytes[2] == 3 &&
+           narrow.convert(narrow.context, little, sizeof(little), MM_TEXT_UTF16_LE, bytes, sizeof(bytes)) == 3 &&
+           !memcmp(bytes, ansi, sizeof(ansi)) &&
+           narrow.convert(narrow.context, little, sizeof(little) - 1, MM_TEXT_UTF16_LE, NULL, 0) == 0 &&
+           wide.convert(wide.context, ansi, sizeof(ansi), MM_TEXT_WINDOWS, words, 3) == 3 &&
+           !memcmp(words, units, sizeof(units)) &&
+           mac.convert(mac.context, big, sizeof(big), MM_TEXT_UTF16_BE, words, 3) == 3 &&
+           !memcmp(words, units, sizeof(units));
+}
+
 static int check_archive_profiles(void)
 {
     static const int encodings[] = {MM_TEXT_MAC, MM_TEXT_WINDOWS, MM_TEXT_UTF16_BE, MM_TEXT_UTF16_LE};
@@ -930,6 +968,11 @@ int main(int argc, char **argv)
     if (!check_archive_profiles())
     {
         fputs("Native archive text profile failed\n", stderr);
+        return 1;
+    }
+    if (!check_file_text_profiles())
+    {
+        fputs("Native file text conversion failed\n", stderr);
         return 1;
     }
     if (!check_temporary_archive())

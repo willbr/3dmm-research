@@ -9902,7 +9902,10 @@ editor owner when opening a live chunky document.
 file-text translator before destination creation. It releases a short file
 after snapshotting its translated bytes. At the streaming threshold it keeps
 the original or translated extent live through compilation and closes it on
-return. The editor enters through `mm_chunky_compile` with a prepared stream.
+return. The native C converter supplies the legacy byte encoding, UTF-16
+profile, and character width. Conversion uses the same native code pages
+and portable tables as editor file translation. The editor also enters
+through `mm_chunky_compile` with a prepared stream.
 
 `mm_chunky_compile_archive_file` uses the same source preparation and
 assembly for standalone output. C89 opens and closes the root using the

@@ -14,7 +14,7 @@
 #include <system_error>
 #include "util.h"
 #include "handle_services.h"
-#include "mm/file_text.h"
+#include "mm/native_file_text.h"
 ASSERTNAME
 
 namespace {
@@ -43,10 +43,6 @@ void *AllocateResourceObject(void *, void *, MMU32, MMU32 bytes, int)
 }
 void ReleaseResourceObject(void *, void *memory, MMU32) { FreePpvDebug(&memory, &vdmglob.dmaglBase); }
 const MMStorageAllocator resourceObjects = {nullptr, AllocateResourceObject, ReleaseResourceObject};
-MMI32 ConvertFileText(void *, const void *input, MMU32 bytes, int source, void *output, MMU32 capacity)
-{
-    return CchTranslateRgb(const_cast<void *>(input), bytes, static_cast<short>(source), static_cast<achar *>(output), capacity);
-}
 }
 const MMStorageAllocator *KauaiCopyAllocator() { return &copyAllocator; }
 const MMStorageAllocator *KauaiResourceObjectAllocator() { return &resourceObjects; }
@@ -509,14 +505,6 @@ bool FileLocation::FWriteHq(HQ hq, LegacyLong dfp)
     return result == MM_DATA_OK;
 }
 
-const MMFileTextConverter *KauaiFileTextConverter()
-{
-    static const short one = 1;
-    static const MMFileTextConverter converter = {nullptr, koskCur, MacWin(koskSbMac, koskSbWin),
-        MacWin(koskUniMac, koskUniWin), reinterpret_cast<const byte *>(&one)[0] == 0, sizeof(achar), ConvertFileText};
-    return &converter;
-}
-
 /***************************************************************************
     Translate the text in a flo from the given osk to the current osk.
     If the text changes, creates a temp file and redirects the flo to the
@@ -524,7 +512,8 @@ const MMFileTextConverter *KauaiFileTextConverter()
 ***************************************************************************/
 int KauaiTranslateFileText(MMBlockFile *region, const MMBlockFileServices *files, short osk)
 {
-    return mm_file_text_translate(region, files, KauaiFileTextConverter(), KauaiCopyAllocator(), osk);
+    const auto converter = mm_native_file_text_converter(koskCur);
+    return mm_file_text_translate(region, files, &converter, KauaiCopyAllocator(), osk);
 }
 
 bool FileLocation::FTranslate(short osk)
