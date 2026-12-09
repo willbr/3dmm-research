@@ -21,6 +21,23 @@ def test(executable, folder):
     archive = folder / 'named movie.3mm'
     original = archive.read_bytes()
 
+    destination = folder / 'compiler output.3mm'
+    destination.write_bytes(b'previous archive')
+    missing_source = run('-c', 'missing.cht', destination.name)
+    assert missing_source.returncode == 1 and b'opening source file failed' in missing_source.stderr, missing_source
+    assert destination.read_bytes() == b'previous archive'
+    invalid_source = folder / 'invalid source.cht'
+    invalid_source.write_text("CHUNK('TEST', 1) BYTE 999 ENDCHUNK\n", encoding='ascii')
+    failed_compile = run('-c', invalid_source.name, destination.name)
+    assert failed_compile.returncode == 1 and not destination.exists(), failed_compile
+
+    alias = folder / 'alias.chk'
+    alias.write_bytes(b'previous archive')
+    oversized = './' * 123 + alias.name + '.another'
+    too_long = run('-c', 'input.cht', oversized)
+    assert too_long.returncode == 1 and b'Bad file name' in too_long.stderr, too_long
+    assert alias.read_bytes() == b'previous archive'
+
     listed = run('-d', archive.name)
     assert listed.returncode == 0 and not listed.stderr, listed
     assert b'\tname="Archive title",' in listed.stdout.splitlines(), listed

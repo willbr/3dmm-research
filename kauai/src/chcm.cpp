@@ -184,8 +184,8 @@ void Compiler::_Error(LegacyLong ert, PZString pszMessage)
     _pmsnkError->ReportLine(stn.Psz());
 }
 
-void *Compiler::_CompileSource(const MMReadStream *stream, PFilename file, String &name,
-                               PFilename pfniDst, PMSNK pmsnk, bool ownedArchive)
+void *Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file, String &name,
+                               MMFilenameValue &destination, PMSNK pmsnk, bool ownedArchive)
 {
     MMChunkyCompileHost compile{};
     compile.lexer_allocator = KauaiCopyAllocator();
@@ -225,9 +225,8 @@ void *Compiler::_CompileSource(const MMReadStream *stream, PFilename file, Strin
     if (ownedArchive)
     {
         compile.create_destination = [](void *, void *path) -> MMChunkyDestination {
-            auto name = static_cast<PFilename>(path)->CoreValue();
             const auto profile = KauaiChunkArchiveProfile();
-            auto archive = mm_chunk_archive_create_named(&profile, &name, 0, nullptr, KauaiReportChunkConstructionIssue);
+            auto archive = mm_chunk_archive_create_named(&profile, path, 0, nullptr, KauaiReportChunkConstructionIssue);
             return {archive, archive ? mm_chunk_archive_reader(archive) : nullptr};
         };
         compile.release_destination = [](void *, void *owner) {
@@ -237,7 +236,8 @@ void *Compiler::_CompileSource(const MMReadStream *stream, PFilename file, Strin
     else
     {
         compile.create_destination = [](void *, void *path) -> MMChunkyDestination {
-            auto archive = ChunkyFile::PcflCreate(static_cast<PFilename>(path), fcflWriteEnable);
+            const auto name = static_cast<MMFilenameValue *>(path);
+            auto archive = ChunkyFile::PcflCreate(static_cast<PFilename>(name->owner), fcflWriteEnable);
             return {archive, archive ? archive->ReadOwner() : nullptr};
         };
         compile.release_destination = [](void *, void *owner) {
@@ -245,14 +245,16 @@ void *Compiler::_CompileSource(const MMReadStream *stream, PFilename file, Strin
         };
     }
     compile.delete_destination = [](void *, void *path) {
-        static_cast<PFilename>(path)->FDelete();
+        const auto paths = KauaiFilenamePathHost();
+        mm_filename_delete(static_cast<MMFilenameValue *>(path), &paths);
     };
 
     const auto allocator = Group::CollectionAllocator();
     static const MMPieceBlockFiles files = {
         KauaiWorkingFileServices(), KauaiCopyAllocator(), [] { Warn("read failed in fetch"); }};
-    Filename temporary;
-    auto scratch = temporary.CoreValue();
+    MMNativeFilename temporary;
+    auto scratch = mm_native_filename_view(&temporary);
+    mm_filename_owned_init(&scratch, nullptr);
     struct ImportPath
     {
         Filename name;
@@ -328,12 +330,9 @@ void *Compiler::_CompileSource(const MMReadStream *stream, PFilename file, Strin
     _pmsnkError = pmsnk;
     void *archive;
     if (file)
-    {
-        auto path = file->CoreValue();
-        archive = mm_chunky_compile_file(&workspace, &path, pfniDst, KauaiFileTextConverter(), &compile);
-    }
+        archive = mm_chunky_compile_file(&workspace, file, &destination, KauaiFileTextConverter(), &compile);
     else
-        archive = mm_chunky_compile(&workspace, stream, pfniDst, &compile);
+        archive = mm_chunky_compile(&workspace, stream, &destination, &compile);
     _pmsnkError = pvNil;
     _compile = nullptr;
     return archive;
@@ -342,25 +341,31 @@ void *Compiler::_CompileSource(const MMReadStream *stream, PFilename file, Strin
 /***************************************************************************
     Compile the given file.
 ***************************************************************************/
-void *Compiler::_CompileFile(PFilename pfniSrc, PFilename pfniDst, PMSNK pmsnk, bool ownedArchive)
+void *Compiler::_CompileFile(MMFilenameValue &source, MMFilenameValue &destination, PMSNK pmsnk, bool ownedArchive)
 {
     AssertThis(0);
-    AssertPo(pfniSrc, ffniFile);
-    AssertPo(pfniDst, ffniFile);
+#ifdef DEBUG
+    const auto paths = KauaiFilenamePathHost();
+    paths.value.validate(paths.value.context, &source, MM_FILENAME_FILE);
+    paths.value.validate(paths.value.context, &destination, MM_FILENAME_FILE);
+#endif
     AssertPo(pmsnk, 0);
     String name;
-    pfniSrc->GetStnPath(&name);
-    return _CompileSource(nullptr, pfniSrc, name, pfniDst, pmsnk, ownedArchive);
+    const MMStringValue text = {name.Pst(), sizeof(achar), nullptr, nullptr};
+    mm_filename_owned_export(&source, &text, nullptr);
+    return _CompileSource(nullptr, &source, name, destination, pmsnk, ownedArchive);
 }
 
 PChunkyFile Compiler::PcflCompile(PFilename pfniSrc, PFilename pfniDst, PMSNK pmsnk)
 {
-    return static_cast<PChunkyFile>(_CompileFile(pfniSrc, pfniDst, pmsnk, false));
+    auto source = pfniSrc->CoreValue();
+    auto destination = pfniDst->CoreValue();
+    return static_cast<PChunkyFile>(_CompileFile(source, destination, pmsnk, false));
 }
 
-bool Compiler::FCompileFile(PFilename pfniSrc, PFilename pfniDst, PMSNK pmsnk)
+bool Compiler::FCompileFile(MMFilenameValue &source, MMFilenameValue &destination, PMSNK pmsnk)
 {
-    auto archive = static_cast<MMChunkArchive *>(_CompileFile(pfniSrc, pfniDst, pmsnk, true));
+    auto archive = static_cast<MMChunkArchive *>(_CompileFile(source, destination, pmsnk, true));
     return archive && mm_chunk_archive_close(archive) == MM_CHUNK_OK;
 }
 
@@ -381,7 +386,8 @@ PChunkyFile Compiler::PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFi
             return mm_piece_table_read(static_cast<MMPieceTable *>(context), offset, bytes,
                                        static_cast<MMU32>(count)) == MM_DATA_OK;
         }};
-    auto archive = static_cast<PChunkyFile>(_CompileSource(&stream, nullptr, *pstnFile, pfniDst, pmsnk, false));
+    auto destination = pfniDst->CoreValue();
+    auto archive = static_cast<PChunkyFile>(_CompileSource(&stream, nullptr, *pstnFile, destination, pmsnk, false));
     ReleasePpo(&_editorSource);
     return archive;
 }

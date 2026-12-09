@@ -18,6 +18,7 @@
 #include "mm/chunky_source.h"
 
 struct MMChunkyCompileWorkspace;
+struct MMFilenameValue;
 
 namespace Chunky {
 
@@ -50,9 +51,9 @@ class Compiler : public Compiler_PAR
     LegacyLong _cactError;   // how many errors we've encountered
 
   protected:
-    void *_CompileSource(const MMReadStream *, PFilename source, String &, PFilename destination, PMSNK,
+    void *_CompileSource(const MMReadStream *, MMFilenameValue *source, String &, MMFilenameValue &destination, PMSNK,
                          bool ownedArchive);
-    void *_CompileFile(PFilename source, PFilename destination, PMSNK, bool ownedArchive);
+    void *_CompileFile(MMFilenameValue &source, MMFilenameValue &destination, PMSNK, bool ownedArchive);
     void _Error(LegacyLong ert, PZString pszMessage = pvNil);
 
   public:
@@ -65,7 +66,7 @@ class Compiler : public Compiler_PAR
 
     PChunkyFile PcflCompile(PFilename pfniSrc, PFilename pfniDst, PMSNK pmsnk);
     PChunkyFile PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFilename pfniDst, PMSNK pmsnk);
-    bool FCompileFile(PFilename pfniSrc, PFilename pfniDst, PMSNK pmsnk);
+    bool FCompileFile(MMFilenameValue &source, MMFilenameValue &destination, PMSNK pmsnk);
 };
 
 } // end of namespace Chunky

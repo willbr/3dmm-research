@@ -43222,3 +43222,33 @@ Playback suite `20261209T075220Z-0f6e73f5` reused all 48 retail, SDL Studio
 and Marcus captures. The seek images, playback traces and 144 retail
 comparison verdicts matched suite `20261209T071507Z-57604ad4`. Evidence is
 in `tmp/c89-chunky-command`.
+
+## C89 standalone compiler filenames (9 December 2026)
+
+Chomp and Movie Chomp now convert and resolve command-line paths into
+C89-owned filename records. The standalone compiler uses their registered
+views for source input, output creation, and failed-output cleanup. It also
+uses C-owned filename storage for subfile scratch paths. An argument that
+cannot fit in the native filename buffer is rejected before file access.
+
+SDL x64, SDL x86 and classic x86 each matched 34 command cases per tool and
+rejected an oversized path with a normal diagnostic. The CLI test confirms
+that an oversized argument cannot replace the file named by its truncated
+prefix. It also covers preserving a destination after source-open failure
+and removing an output after a compilation error. Sixty movie summary cases
+matched in both output modes on all three builds. The legacy file and editor
+stream entry points matched the standalone archive on SDL x64 and classic
+x86 and retained `#line` diagnostics and failed-output cleanup.
+
+Both tools matched 88 compile fixtures and five same-name cases. Chomp also
+matched ten graph cases, eight metafile cases, eight Studio resource archives,
+and the 40,411,649-byte resource listing. Strict C89 compilation passed on
+Windows x86, Windows x64, and Linux x64. Six standalone x86 engine checks and
+45 of 47 SDL x64 checks passed. The two filename-naming tests reproduced the
+same temporary-file sequence assertion with the preceding filename code and
+the current code in separate temporary directories.
+
+Playback suite `20261209T075919Z-ba5222b7` reused all 48 retail, SDL Studio
+and Marcus captures. The seek images, playback traces and 144 retail
+comparison verdicts matched suite `20261209T071507Z-57604ad4`. Evidence is
+in `tmp/c89-chunky-native-names`.

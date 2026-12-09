@@ -4941,8 +4941,14 @@ options in argument order, dispatches compilation, and owns the registered
 archive and optional output file during listing. Each launcher supplies its
 native filename binding and listing callbacks.
 
-Next, pass C-owned filename values through the standalone compiler and keep
-the legacy filename bindings at the editor and native import boundaries.
+The standalone driver now converts command-line arguments into C89-owned
+filenames and passes their registered views through compiler input, output,
+and cleanup. C89 rejects arguments that cannot fit in a native filename
+before opening either file. The editor and native imports bind their existing
+filename objects where their interfaces require them.
+
+Next, move standalone root archive creation and release into the C89
+compiler driver and retain the editor's factory for live documents.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

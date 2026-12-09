@@ -3,7 +3,9 @@
 
 #include "kauai_core.h"
 #include "chcm.h"
+#include "handle_services.h"
 #include "mssio.h"
+#include "platform_text.h"
 #include "private_archive_host.h"
 #include "mm/chunky_command.h"
 #include <cstdio>
@@ -13,22 +15,14 @@ namespace Chunky {
 inline int KauaiRunChunkyCommand(int argc, char *argv[], unsigned options, MMChunkyCommandList list,
                                 const void *outputPrefix, MMU32 prefixSize, const char *outputError)
 {
-    Filename source, destination;
-    auto sourcePath = source.CoreValue();
-    auto destinationPath = destination.CoreValue();
     MessageSinkIO errors(stderr);
     const auto profile = KauaiChunkArchiveProfile();
+    const auto paths = KauaiFilenamePathHost();
     const MMChunkyCommand command = {
-        static_cast<PMSNK>(&errors), options, &profile, &sourcePath, &destinationPath,
-        [](void *, MMFilenameValue *path, const char *argument) -> int {
-            String text;
-            text.SetSzs(const_cast<char *>(argument));
-            return static_cast<PFilename>(path->owner)->FBuildFromPath(&text);
-        },
-        [](void *context, const MMFilenameValue *src, const MMFilenameValue *dst) -> int {
+        static_cast<PMSNK>(&errors), options, &profile, &paths, KauaiText::Services(), sizeof(achar),
+        [](void *context, MMFilenameValue *src, MMFilenameValue *dst) -> int {
             Compiler compiler;
-            return compiler.FCompileFile(static_cast<PFilename>(src->owner), static_cast<PFilename>(dst->owner),
-                                         static_cast<PMSNK>(context));
+            return compiler.FCompileFile(*src, *dst, static_cast<PMSNK>(context));
         },
         list,
         [](void *, const char *message) { std::fputs(message, stderr); },

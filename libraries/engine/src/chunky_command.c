@@ -2,6 +2,25 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/chunky_command.h"
 #include "mm/file_owner.h"
+#include "mm/filename_owned.h"
+#include "mm/string_ops.h"
+#include "mm/string_wire.h"
+
+typedef union CommandFilename
+{
+    MMFilenameOwned8 narrow;
+    MMFilenameOwned16 wide;
+} CommandFilename;
+
+static int build_path(const MMChunkyCommand *command, const MMFilenameValue *path, const char *argument)
+{
+    unsigned short text[MM_STRING_MAX + 2];
+    MMStringValue input = {NULL, 0, NULL, NULL};
+    input.buffer = text;
+    input.unit = command->path_unit;
+    return mm_string_from_ansi(&input, command->text, argument, mm_string_zero_length(argument, 1)) &&
+           mm_filename_build(path, command->paths, &input, MM_FILENAME_NIL);
+}
 
 static int usage(const MMChunkyCommand *command, const char *message)
 {
@@ -26,22 +45,21 @@ static int valid_option(const MMChunkyCommand *command, const char *argument, in
     return 0;
 }
 
-static int list_archive(const MMChunkyCommand *command, int named_output)
+static int list_archive(const MMChunkyCommand *command, MMFilenameValue *source, MMFilenameValue *destination)
 {
     MMChunkArchive *archive;
     MMChunkOwnerRead *reader;
     MMFileSink output;
     int listed, written, closed;
 
-    archive = mm_chunk_archive_open_named(command->archive, command->source, 0,
-                                          command->context, command->archive_issue);
+    archive = mm_chunk_archive_open_named(command->archive, source, 0, command->context, command->archive_issue);
     if (!archive)
         return usage(command, "Couldn't open source file as a chunky file\n\n");
 
     reader = mm_chunk_archive_reader(archive);
     mm_file_sink_init(&output, reader->payloads.files, command->output_prefix, command->output_prefix_size);
-    if (named_output &&
-        (!mm_file_sink_create(&output, command->destination, MM_FILE_WRITE | MM_FILE_DENY_WRITE) || output.failed))
+    if (destination &&
+        (!mm_file_sink_create(&output, destination, MM_FILE_WRITE | MM_FILE_DENY_WRITE) || output.failed))
     {
         command->report(command->context, "Couldn't create destination file\n\n");
         listed = 0;
@@ -66,11 +84,19 @@ static int list_archive(const MMChunkyCommand *command, int named_output)
 
 int mm_chunky_command(int argc, char *const argv[], const MMChunkyCommand *command)
 {
+    CommandFilename src, dst;
+    MMFilenameValue source, destination;
     int i, paths = 0, compile = 1;
     const char *argument;
-    if (!command || !command->archive || !command->source || !command->destination ||
-        !command->build_path || !command->compile || !command->list || !command->report || !command->output_error)
+    if (!command || !command->archive || !command->paths || (command->path_unit != 1 && command->path_unit != 2) ||
+        !command->compile || !command->list || !command->report || !command->output_error)
         return 1;
+    source = command->path_unit == 1 ? mm_filename_owned8_view(&src.narrow, NULL) :
+                                      mm_filename_owned16_view(&src.wide, NULL);
+    destination = command->path_unit == 1 ? mm_filename_owned8_view(&dst.narrow, NULL) :
+                                           mm_filename_owned16_view(&dst.wide, NULL);
+    mm_filename_owned_init(&source, NULL);
+    mm_filename_owned_init(&destination, NULL);
 
     for (i = 1; i < argc; ++i)
     {
@@ -83,7 +109,7 @@ int mm_chunky_command(int argc, char *const argv[], const MMChunkyCommand *comma
         }
         if (paths == 2)
             return usage(command, "Too many files specified\n\n");
-        if (!command->build_path(command->context, paths ? command->destination : command->source, argument))
+        if (!build_path(command, paths ? &destination : &source, argument))
             return usage(command, "Bad file name\n\n");
         ++paths;
     }
@@ -91,8 +117,8 @@ int mm_chunky_command(int argc, char *const argv[], const MMChunkyCommand *comma
     if (!paths)
         return usage(command, "Missing source file name\n\n");
     if (!compile)
-        return list_archive(command, paths == 2);
+        return list_archive(command, &source, paths == 2 ? &destination : NULL);
     if (paths == 1)
         return usage(command, "Missing destination file name\n\n");
-    return !command->compile(command->context, command->source, command->destination);
+    return !command->compile(command->context, &source, &destination);
 }

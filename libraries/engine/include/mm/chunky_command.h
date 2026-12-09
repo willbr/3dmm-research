@@ -4,7 +4,8 @@
 
 #include "chunk_owner.h"
 #include "file_sink.h"
-#include "filename_value.h"
+#include "filename_path.h"
+#include "text.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -21,9 +22,10 @@ typedef struct MMChunkyCommand
     void *context;
     unsigned options;
     const MMChunkArchiveProfile *archive;
-    MMFilenameValue *source, *destination;
-    int (*build_path)(void *, MMFilenameValue *, const char *);
-    int (*compile)(void *, const MMFilenameValue *, const MMFilenameValue *);
+    const MMFilenamePathHost *paths;
+    const MMTextHost *text;
+    unsigned path_unit;
+    int (*compile)(void *, MMFilenameValue *, MMFilenameValue *);
     MMChunkyCommandList list;
     void (*report)(void *, const char *);
     void (*archive_issue)(void *, int);
@@ -32,10 +34,10 @@ typedef struct MMChunkyCommand
     const char *output_error;
 } MMChunkyCommand;
 
-/* Apply options in argument order. Build paths as they are encountered.
- * The native hosts own the filename storage and the compile/list adapters.
- * The driver owns the listing archive and any named output. Returns an exit
- * status of zero on success or one on failure. */
+/* Apply options in argument order. Convert ANSI arguments and own the
+ * filenames for the duration of the command. The path provider uses native
+ * units of width one or two. Compile borrows both registered paths. Returns
+ * zero on success or one on failure. */
 int mm_chunky_command(int argc, char *const argv[], const MMChunkyCommand *);
 
 #ifdef __cplusplus

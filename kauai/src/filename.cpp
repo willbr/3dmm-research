@@ -176,6 +176,13 @@ MMFilenameCaseHost FilenameCaseHost()
     return host;
 }
 }
+MMFilenamePathHost KauaiFilenamePathHost()
+{
+    auto host = FilenamePathHost();
+    host.copy_name = nullptr;
+    return host;
+}
+
 MMFilenameValue Filename::_StorageView()
 {
     static_assert(sizeof(MMFilenameState) == sizeof(FileType), "native filename type profile");

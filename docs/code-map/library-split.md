@@ -9890,6 +9890,14 @@ filename workspaces and the C-owned compiler entry point. Chomp supplies
 its chunky listing callback and Movie Chomp supplies its movie summary
 callback. Both report write failures through the command diagnostics.
 
+The command driver owns both filename records and converts ANSI arguments
+with the native text provider before path resolution. The standalone
+compiler uses the registered views for source input and destination creation
+and deletion. Subfile scratch names also use C-owned storage. The compiler
+copies the source name for diagnostics. The editor passes borrowed views
+from its existing filenames, and the legacy factory uses the destination's
+editor owner when opening a live chunky document.
+
 `mm_chunky_compile_file` opens the registered source and runs the shared
 file-text translator before destination creation. It releases a short file
 after snapshotting its translated bytes. At the streaming threshold it keeps
