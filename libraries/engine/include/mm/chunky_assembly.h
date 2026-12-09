@@ -6,6 +6,7 @@
 #include "bitmap_file.h"
 #include "chunk_owner.h"
 #include "chunky_source.h"
+#include "file_text.h"
 #include "picture_data.h"
 #include "script_compile.h"
 
@@ -60,7 +61,9 @@ void mm_chunky_assemble(const MMChunkySource *, const MMChunkyAssemblyHost *, co
 enum MMChunkyCompileIssue
 {
     MM_CHUNKY_COMPILE_SOURCE_SETUP,
-    MM_CHUNKY_COMPILE_DESTINATION_CREATE
+    MM_CHUNKY_COMPILE_DESTINATION_CREATE,
+    MM_CHUNKY_COMPILE_SOURCE_OPEN,
+    MM_CHUNKY_COMPILE_SOURCE_TRANSLATION_SIZE
 };
 
 typedef struct MMChunkyDestination
@@ -73,6 +76,7 @@ typedef struct MMChunkyCompileWorkspace
 {
     MMChunkyInput input;
     void *root;
+    const MMBlockFileView *source_file; /* Borrowed during a file compile. */
 } MMChunkyCompileWorkspace;
 
 typedef struct MMChunkyCompileHost
@@ -101,6 +105,13 @@ typedef struct MMChunkyCompileHost
  * Return the owned destination on success. On assembly failure release it
  * before deleting the output. A setup or create failure does not delete it. */
 void *mm_chunky_compile(MMChunkyCompileWorkspace *, const MMReadStream *, void *path, const MMChunkyCompileHost *);
+
+/* Open a registered source path with the payload file provider and infer
+ * its text encoding. The driver releases the original or translated source
+ * on every exit. Short sources release the file before destination creation.
+ * The destination follows the same ownership rules as mm_chunky_compile. */
+void *mm_chunky_compile_file(MMChunkyCompileWorkspace *, void *source_path, void *destination_path,
+                            const MMFileTextConverter *, const MMChunkyCompileHost *);
 
 typedef struct MMChunkyForestHost
 {

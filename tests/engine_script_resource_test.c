@@ -2912,7 +2912,7 @@ typedef struct ChunkyAssemblyTrace
 {
     ChunkySourceTrace source;
     ChunkyAssemblyArchive root;
-    AssemblyFile temp, subfiles[2];
+    AssemblyFile input_file, temp, subfiles[2];
     MMBlockFileServices files;
     const MMScriptHost *script_host;
     const MMBitmapImportHost *bitmap_host;
@@ -2924,6 +2924,8 @@ typedef struct ChunkyAssemblyTrace
     int children, released, release_order[2], pack_calls, save_errors;
     int fail_name, fail_open, fail_resize_child, fail_save;
     int destination_creates, destination_releases, destination_deletes, setup_issue, fail_destination;
+    int input_refs_at_create, temp_refs_at_create;
+    int fail_input_open, fail_input_read, short_translation;
 } ChunkyAssemblyTrace;
 
 static MMU32 assembly_errors(void *context)
@@ -2944,7 +2946,7 @@ static void assembly_release_file(void *context, void *file)
     ChunkyAssemblyTrace *trace = context;
     AssemblyFile *f = file;
     CHECK(f->refs > 0);
-    if (!--f->refs && f != &trace->root.file && f != &trace->temp)
+    if (!--f->refs && f != &trace->root.file && f != &trace->temp && f != &trace->input_file)
     {
         CHECK((f == &trace->subfiles[0] || f == &trace->subfiles[1]) && trace->released < trace->children);
         trace->release_order[trace->released++] = (int)(f - trace->subfiles);
@@ -2962,9 +2964,11 @@ static void *assembly_temp_file(void *context)
 
 static int assembly_read(void *context, void *file, MMU32 offset, void *bytes, size_t count)
 {
+    const ChunkyAssemblyTrace *trace = context;
     const AssemblyFile *f = file;
-    (void)context;
     CHECK(f->refs > 0);
+    if (f == &trace->input_file && trace->fail_input_read && count > 2)
+        return 0;
     if (offset > f->length || count > f->length - offset)
         return 0;
     memcpy(bytes, f->bytes + offset, count);
@@ -3112,11 +3116,19 @@ static int assembly_subfile_name(void *context, void *basis, void *scratch)
     return !trace->fail_name;
 }
 
-static void *assembly_create_subfile(void *context, void *path, MMU32 flags, int create)
+static void *assembly_open_file(void *context, void *path, MMU32 flags, int create)
 {
     ChunkyAssemblyTrace *trace = context;
     AssemblyFile *file;
-    CHECK(path == &trace->subfile_name && trace->subfile_name == trace->children && create &&
+    if (!create)
+    {
+        CHECK(path == &trace->input_file && flags == MM_FILE_DENY_WRITE && !trace->input_file.refs);
+        if (trace->fail_input_open)
+            return NULL;
+        trace->input_file.refs = 1;
+        return &trace->input_file;
+    }
+    CHECK(path == &trace->subfile_name && trace->subfile_name == trace->children &&
           flags == (MM_FILE_WRITE | MM_FILE_DENY_READ | MM_FILE_DENY_WRITE | MM_FILE_TEMP));
     if (trace->fail_open)
         return NULL;
@@ -3138,7 +3150,7 @@ static void assembly_subfile_issue(void *context, int issue)
 static void init_assembly_files(ChunkyAssemblyTrace *trace)
 {
     static const MMBlockFileNames names = {
-        NULL, NULL, NULL, NULL, NULL, assembly_create_subfile, assembly_subfile_name, NULL, NULL, NULL
+        NULL, NULL, NULL, NULL, NULL, assembly_open_file, assembly_subfile_name, NULL, NULL, NULL
     };
     memset(trace, 0, sizeof(*trace));
     trace->import_refs = -1;
@@ -3225,6 +3237,8 @@ static MMChunkyDestination compile_create_destination(void *context, void *path)
     MMChunkyDestination destination = {0};
     CHECK(path == &trace->root && !trace->root.owner);
     ++trace->destination_creates;
+    trace->input_refs_at_create = trace->input_file.refs;
+    trace->temp_refs_at_create = trace->temp.refs;
     if (!trace->fail_destination)
     {
         assembly_open(trace, &trace->root);
@@ -3249,15 +3263,11 @@ static void compile_delete_destination(void *context, void *path)
     ++trace->destination_deletes;
 }
 
-static void *compile_transaction(ChunkyAssemblyTrace *trace, const char *text, unsigned width)
+static MMChunkyCompileHost compile_fixture_host(ChunkyAssemblyTrace *trace, unsigned width)
 {
     MMChunkyCompileHost host = {0};
-    MMChunkyCompileWorkspace workspace;
-    MMMemoryStream stream;
     MMChunkySource source;
-    void *result;
     source_init(&source, &trace->source, NULL, 0);
-    CHECK(mm_memory_stream_init(&stream, text, strlen(text)));
     host.assembly = assembly_host(trace);
     host.lexer_allocator = &trace->source.payload_allocator;
     host.unit_bytes = width;
@@ -3268,8 +3278,18 @@ static void *compile_transaction(ChunkyAssemblyTrace *trace, const char *text, u
     host.create_destination = compile_create_destination;
     host.release_destination = compile_release_destination;
     host.delete_destination = compile_delete_destination;
+    return host;
+}
+
+static void *compile_transaction(ChunkyAssemblyTrace *trace, const char *text, unsigned width)
+{
+    const MMChunkyCompileHost host = compile_fixture_host(trace, width);
+    MMChunkyCompileWorkspace workspace;
+    MMMemoryStream stream;
+    void *result;
+    CHECK(mm_memory_stream_init(&stream, text, strlen(text)));
     result = mm_chunky_compile(&workspace, &stream.stream, &trace->root, &host);
-    CHECK(!workspace.root && !workspace.input.base);
+    CHECK(!workspace.root && !workspace.input.base && !workspace.source_file);
     return result;
 }
 
@@ -3328,6 +3348,111 @@ static void chunky_compile_transaction(void)
     CHECK(!compile_transaction(&trace, "", 1));
     CHECK(trace.save_errors == 1 && trace.source.error_count == 1 && trace.source.errors[0] == ertOom &&
           trace.destination_releases == 1 && trace.destination_deletes == 1);
+}
+
+static MMI32 compile_translate_input(void *context, const void *data, MMU32 bytes,
+                                     int encoding, void *output, MMU32 capacity)
+{
+    const ChunkyAssemblyTrace *trace = context;
+    const unsigned char *input = data;
+    unsigned char *text = output;
+    MMU32 i, units = bytes / 2;
+    CHECK(encoding == MM_TEXT_UTF16_LE && !(bytes % 2));
+    if (!output)
+        return (MMI32)units;
+    CHECK(capacity == units);
+    for (i = 0; i < units; ++i)
+    {
+        CHECK(input[i * 2 + 1] == 0);
+        text[i] = input[i * 2];
+    }
+    return (MMI32)units - trace->short_translation;
+}
+
+static void *compile_file_transaction(ChunkyAssemblyTrace *trace)
+{
+    MMChunkyCompileHost host = compile_fixture_host(trace, 1);
+    MMChunkyCompileWorkspace workspace;
+    MMPieceBlockFiles files = {0};
+    MMFileTextConverter converter = {
+        NULL, MM_TEXT_WINDOWS, MM_TEXT_WINDOWS, MM_TEXT_UTF16_LE, 0, 1, compile_translate_input
+    };
+    void *result;
+    files.files = &trace->files;
+    host.assembly.payload_files = &files;
+    converter.context = trace;
+    result = mm_chunky_compile_file(&workspace, &trace->input_file, &trace->root, &converter, &host);
+    CHECK(!workspace.root && !workspace.input.base && !workspace.source_file);
+    CHECK(!trace->input_file.refs && !trace->temp.refs);
+    return result;
+}
+
+static void compile_set_wide_input(AssemblyFile *file, const char *source, MMU32 count)
+{
+    MMU32 i;
+    CHECK(count <= (sizeof(file->bytes) - 2) / 2);
+    file->bytes[0] = 0xff;
+    file->bytes[1] = 0xfe;
+    for (i = 0; i < count; ++i)
+    {
+        file->bytes[2 + i * 2] = (unsigned char)source[i];
+        file->bytes[3 + i * 2] = 0;
+    }
+    file->length = 2 + count * 2;
+}
+
+static void chunky_compile_file_transaction(void)
+{
+    static const char text[] = "CHUNK('DATA', 1) BYTE 9 ENDCHUNK\n";
+    ChunkyAssemblyTrace trace;
+    AssemblyFile *source = &trace.input_file;
+    MMChunkAccess access;
+    MMChunkEntry entry;
+
+    init_assembly_files(&trace);
+    compile_set_wide_input(source, text, sizeof(text) - 1);
+    CHECK(compile_file_transaction(&trace) == &trace.root);
+    CHECK(trace.setup_issue == -1 && trace.destination_creates == 1 && !trace.input_refs_at_create &&
+          !trace.temp_refs_at_create && trace.temp.length == sizeof(text) - 1);
+    check_assembly_saved(&trace.root.file);
+    access = mm_chunk_owner_access(assembly_reader(&trace.root)->storage);
+    CHECK(access.count == 1 && mm_chunk_at(&access, 0, &entry) == MM_CHUNK_OK && entry.bytes == 1 &&
+          trace.root.file.bytes[entry.offset] == 9);
+    assembly_close(&trace.root);
+
+    init_assembly_files(&trace);
+    source->length = MM_FILE_PIECE_COPY_LIMIT;
+    memset(source->bytes, ' ', source->length);
+    memcpy(source->bytes, text, sizeof(text) - 1);
+    CHECK(compile_file_transaction(&trace) == &trace.root);
+    CHECK(trace.destination_creates == 1 && trace.input_refs_at_create == 1 && !trace.temp.length);
+    check_assembly_saved(&trace.root.file);
+    assembly_close(&trace.root);
+
+    init_assembly_files(&trace);
+    trace.fail_input_open = 1;
+    CHECK(!compile_file_transaction(&trace) && trace.setup_issue == MM_CHUNKY_COMPILE_SOURCE_OPEN);
+    CHECK(!trace.destination_creates && !trace.destination_deletes);
+
+    init_assembly_files(&trace);
+    trace.short_translation = 1;
+    compile_set_wide_input(source, text, sizeof(text) - 1);
+    CHECK(!compile_file_transaction(&trace) && trace.setup_issue == MM_CHUNKY_COMPILE_SOURCE_TRANSLATION_SIZE);
+    CHECK(!trace.destination_creates && !trace.destination_deletes);
+
+    init_assembly_files(&trace);
+    source->length = sizeof(text) - 1;
+    memcpy(source->bytes, text, source->length);
+    trace.fail_input_read = 1;
+    CHECK(!compile_file_transaction(&trace) && trace.setup_issue == -1);
+    CHECK(!trace.destination_creates && !trace.destination_deletes);
+
+    init_assembly_files(&trace);
+    source->length = MM_FILE_PIECE_COPY_LIMIT;
+    memset(source->bytes, ' ', source->length);
+    trace.fail_destination = 1;
+    CHECK(!compile_file_transaction(&trace) && trace.setup_issue == MM_CHUNKY_COMPILE_DESTINATION_CREATE);
+    CHECK(trace.destination_creates == 1 && trace.input_refs_at_create == 1 && !trace.destination_deletes);
 }
 
 #define TEST_CHUNK_TAG 0x54455354UL
@@ -4135,6 +4260,7 @@ int main(void)
     chunky_source_strings();
     chunky_collections();
     chunky_compile_transaction();
+    chunky_compile_file_transaction();
     chunky_assembly();
     chunky_stream_imports();
     chunky_bitmap_imports();

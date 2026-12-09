@@ -15,19 +15,12 @@
 #include "script_resource_host.h"
 #include "mm/chunky_assembly.h"
 #include "mm/chunky_decompile.h"
-#include "mm/file_ops.h"
 ASSERTNAME
 
 namespace Chunky {
 
 namespace
 {
-bool OpenCompilerInput(Filename &name, const MMBlockFileServices *files, MMBlockFile &input)
-{
-    auto path = name.CoreValue();
-    return mm_block_file_open_extent(files, &path, MM_FILE_DENY_WRITE, &input) != 0;
-}
-
 bool ResolveImportFilename(const MMLexText &text, PFilename filename)
 {
     String path;
@@ -139,10 +132,10 @@ void Compiler::MarkMem(void)
 
     Compiler_PAR::MarkMem();
     MarkMemObj(_editorSource);
-    if (_fileSource)
-        KauaiMarkBlockFile(_fileSource->files, _fileSource->extent.file);
     if (_compile)
     {
+        if (auto source = _compile->source_file)
+            KauaiMarkBlockFile(source->files, source->extent.file);
         MarkMemObj(static_cast<PChunkyFile>(_compile->root));
         MarkPv(_compile->input.lexer.storage.buffers[0].data);
         MarkPv(_compile->input.lexer.storage.buffers[1].data);
@@ -180,7 +173,8 @@ void Compiler::_Error(LegacyLong ert, PZString pszMessage)
     _pmsnkError->ReportLine(stn.Psz());
 }
 
-PChunkyFile Compiler::_CompileSource(const MMReadStream &stream, String &name, PFilename pfniDst, PMSNK pmsnk)
+PChunkyFile Compiler::_CompileSource(const MMReadStream *stream, PFilename file, String &name,
+                                    PFilename pfniDst, PMSNK pmsnk)
 {
     MMChunkyCompileHost compile{};
     compile.lexer_allocator = KauaiCopyAllocator();
@@ -200,9 +194,22 @@ PChunkyFile Compiler::_CompileSource(const MMReadStream &stream, String &name, P
             compiler->_Error(error);
     };
     compile.setup_error = [](void *context, int issue) {
-        const auto compiler = static_cast<Compiler *>(context);
-        compiler->_pmsnkError->ReportLine(issue == MM_CHUNKY_COMPILE_SOURCE_SETUP
-            ? PszLit("Memory failure") : PszLit("Couldn't create destination file"));
+        const auto sink = static_cast<Compiler *>(context)->_pmsnkError;
+        switch (issue)
+        {
+        case MM_CHUNKY_COMPILE_SOURCE_SETUP:
+            sink->ReportLine(PszLit("Memory failure"));
+            break;
+        case MM_CHUNKY_COMPILE_DESTINATION_CREATE:
+            sink->ReportLine(PszLit("Couldn't create destination file"));
+            break;
+        case MM_CHUNKY_COMPILE_SOURCE_OPEN:
+            sink->ReportLine(PszLit("opening source file failed"));
+            break;
+        case MM_CHUNKY_COMPILE_SOURCE_TRANSLATION_SIZE:
+            Bug("why did CchTranslateRgb fail?");
+            break;
+        }
     };
     compile.create_destination = [](void *, void *path) -> MMChunkyDestination {
         auto archive = ChunkyFile::PcflCreate(static_cast<PFilename>(path), fcflWriteEnable);
@@ -292,10 +299,17 @@ PChunkyFile Compiler::_CompileSource(const MMReadStream &stream, String &name, P
     _compile = &workspace;
     _stnSource = name;
     _pmsnkError = pmsnk;
-    auto archive = static_cast<PChunkyFile>(mm_chunky_compile(&workspace, &stream, pfniDst, &compile));
+    void *archive;
+    if (file)
+    {
+        auto path = file->CoreValue();
+        archive = mm_chunky_compile_file(&workspace, &path, pfniDst, KauaiFileTextConverter(), &compile);
+    }
+    else
+        archive = mm_chunky_compile(&workspace, stream, pfniDst, &compile);
     _pmsnkError = pvNil;
     _compile = nullptr;
-    return archive;
+    return static_cast<PChunkyFile>(archive);
 }
 
 /***************************************************************************
@@ -307,31 +321,9 @@ PChunkyFile Compiler::PcflCompile(PFilename pfniSrc, PFilename pfniDst, PMSNK pm
     AssertPo(pfniSrc, ffniFile);
     AssertPo(pfniDst, ffniFile);
     AssertPo(pmsnk, 0);
-    MMChunkyFileInput input{};
-    input.view.files = KauaiWorkingFileServices();
-
-    if (!OpenCompilerInput(*pfniSrc, input.view.files, input.view.extent))
-    {
-        pmsnk->ReportLine(PszLit("opening source file failed"));
-        return pvNil;
-    }
-
-    _fileSource = &input.view;
-    const int translated = KauaiTranslateFileText(&input.view.extent, input.view.files, oskNil);
-    if (translated == MM_DATA_WRONG_SIZE)
-        Bug("why did CchTranslateRgb fail?");
-
-    PChunkyFile archive = pvNil;
-    MMReadStream stream;
-    if (translated == MM_DATA_OK && mm_chunky_file_stream(&input, &stream) == MM_DATA_OK)
-    {
-        String name;
-        pfniSrc->GetStnPath(&name);
-        archive = _CompileSource(stream, name, pfniDst, pmsnk);
-    }
-    mm_chunky_file_dispose(&input);
-    _fileSource = nullptr;
-    return archive;
+    String name;
+    pfniSrc->GetStnPath(&name);
+    return _CompileSource(nullptr, pfniSrc, name, pfniDst, pmsnk);
 }
 
 /***************************************************************************
@@ -351,7 +343,7 @@ PChunkyFile Compiler::PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFi
             return mm_piece_table_read(static_cast<MMPieceTable *>(context), offset, bytes,
                                        static_cast<MMU32>(count)) == MM_DATA_OK;
         }};
-    auto archive = _CompileSource(stream, *pstnFile, pfniDst, pmsnk);
+    auto archive = _CompileSource(&stream, nullptr, *pstnFile, pfniDst, pmsnk);
     ReleasePpo(&_editorSource);
     return archive;
 }

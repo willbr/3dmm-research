@@ -509,6 +509,14 @@ bool FileLocation::FWriteHq(HQ hq, LegacyLong dfp)
     return result == MM_DATA_OK;
 }
 
+const MMFileTextConverter *KauaiFileTextConverter()
+{
+    static const short one = 1;
+    static const MMFileTextConverter converter = {nullptr, koskCur, MacWin(koskSbMac, koskSbWin),
+        MacWin(koskUniMac, koskUniWin), reinterpret_cast<const byte *>(&one)[0] == 0, sizeof(achar), ConvertFileText};
+    return &converter;
+}
+
 /***************************************************************************
     Translate the text in a flo from the given osk to the current osk.
     If the text changes, creates a temp file and redirects the flo to the
@@ -516,10 +524,7 @@ bool FileLocation::FWriteHq(HQ hq, LegacyLong dfp)
 ***************************************************************************/
 int KauaiTranslateFileText(MMBlockFile *region, const MMBlockFileServices *files, short osk)
 {
-    const short one = 1;
-    const MMFileTextConverter converter = {nullptr, koskCur, MacWin(koskSbMac, koskSbWin),
-        MacWin(koskUniMac, koskUniWin), reinterpret_cast<const byte *>(&one)[0] == 0, sizeof(achar), ConvertFileText};
-    return mm_file_text_translate(region, files, &converter, KauaiCopyAllocator(), osk);
+    return mm_file_text_translate(region, files, KauaiFileTextConverter(), KauaiCopyAllocator(), osk);
 }
 
 bool FileLocation::FTranslate(short osk)

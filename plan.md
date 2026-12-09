@@ -4885,9 +4885,15 @@ reader serves every import directive. C89 opens registered file extents
 for stream imports, and host filename resolution retains the platform
 include search, case lookup and native picture binding.
 
-Next, move file-source admission and text translation into the C89 compile
-driver. Preserve the short-source snapshot and the prepared-stream entry
-point used by the editor.
+The C89 file compile driver now opens and translates registered sources
+before destination creation. Short sources are snapshotted and released
+before an output can reuse the source name. Larger sources retain their
+original or translated extent through compilation. The editor supplies a
+prepared stream to the same compiler.
+
+Next, give standalone Chomp a C-owned destination archive backed by the
+registered file provider. Preserve the legacy `ChunkyFile` result for
+editor and movie-tool callers.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

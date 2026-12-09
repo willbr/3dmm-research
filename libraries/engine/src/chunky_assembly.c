@@ -739,8 +739,8 @@ static int compile_open_file(void *context, MMBlockFile *extent)
                                                                                  : MM_CHUNKY_FILE_OPEN_FAILED;
 }
 
-void *mm_chunky_compile(MMChunkyCompileWorkspace *workspace, const MMReadStream *stream, void *path,
-                        const MMChunkyCompileHost *host)
+static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStream *stream, void *path,
+                            const MMChunkyCompileHost *host)
 {
     MMLexer lexer;
     MMChunkyInput *input = &workspace->input;
@@ -749,7 +749,6 @@ void *mm_chunky_compile(MMChunkyCompileWorkspace *workspace, const MMReadStream 
     MMChunkySource source;
     MMChunkyDestination destination;
 
-    memset(workspace, 0, sizeof(*workspace));
     if (!mm_lexer_init(&lexer, stream, host->unit_bytes, 1) ||
         !mm_chunky_input_init(input, &lexer, host->lexer_allocator))
     {
@@ -795,6 +794,40 @@ void *mm_chunky_compile(MMChunkyCompileWorkspace *workspace, const MMReadStream 
     mm_chunky_input_dispose(input);
     workspace->root = NULL;
     return destination.owner;
+}
+
+void *mm_chunky_compile(MMChunkyCompileWorkspace *workspace, const MMReadStream *stream, void *path,
+                        const MMChunkyCompileHost *host)
+{
+    memset(workspace, 0, sizeof(*workspace));
+    return compile_stream(workspace, stream, path, host);
+}
+
+void *mm_chunky_compile_file(MMChunkyCompileWorkspace *workspace, void *source_path, void *destination_path,
+                            const MMFileTextConverter *converter, const MMChunkyCompileHost *host)
+{
+    const MMPieceBlockFiles *provider = host->assembly.payload_files;
+    MMChunkyFileInput input = {0};
+    MMReadStream stream;
+    void *archive = NULL;
+    int translated;
+
+    memset(workspace, 0, sizeof(*workspace));
+    input.view.files = provider->files;
+    if (!mm_block_file_open_extent(input.view.files, source_path, MM_FILE_DENY_WRITE, &input.view.extent))
+    {
+        host->setup_error(host->assembly.context, MM_CHUNKY_COMPILE_SOURCE_OPEN);
+        return NULL;
+    }
+    workspace->source_file = &input.view;
+    translated = mm_file_text_translate(&input.view.extent, input.view.files, converter, provider->copy_allocator, 0);
+    if (translated == MM_DATA_WRONG_SIZE)
+        host->setup_error(host->assembly.context, MM_CHUNKY_COMPILE_SOURCE_TRANSLATION_SIZE);
+    if (translated == MM_DATA_OK && mm_chunky_file_stream(&input, &stream) == MM_DATA_OK)
+        archive = compile_stream(workspace, &stream, destination_path, host);
+    mm_chunky_file_dispose(&input);
+    workspace->source_file = NULL;
+    return archive;
 }
 
 int mm_chunky_write_roots(const MMChunkyForestHost *host, MMU32 offset, MMU32 *bytes)

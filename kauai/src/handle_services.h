@@ -4,6 +4,7 @@
 #include "mm/block_owner.h"
 class FileObject;
 class Filename;
+struct MMFileTextConverter;
 const MMHandleServices *KauaiHandleServices();
 const MMBlockFileServices *KauaiBlockFileServices();
 // Working-file name arguments are MMFilenameValue views.
@@ -11,6 +12,7 @@ const MMBlockFileServices *KauaiWorkingFileServices();
 void KauaiCopyBlockFilename(const MMBlockFileServices *, void *file, Filename &);
 bool KauaiSetBlockFilename(const MMBlockFileServices *, void *file, Filename &);
 FileObject *KauaiFileObjectForBlock(const MMBlockFileServices *, void *file);
+const MMFileTextConverter *KauaiFileTextConverter();
 int KauaiTranslateFileText(MMBlockFile *, const MMBlockFileServices *, short encoding);
 #ifdef DEBUG
 void KauaiMarkBlockFile(const MMBlockFileServices *, void *);

@@ -42,7 +42,6 @@ class Compiler : public Compiler_PAR
     NOCOPY(Compiler)
 
   protected:
-    const MMBlockFileView *_fileSource = nullptr;
     PFileByteStream _editorSource = pvNil;
     String _stnSource;
     MMChunkyCompileWorkspace *_compile = nullptr;
@@ -50,7 +49,7 @@ class Compiler : public Compiler_PAR
     LegacyLong _cactError;   // how many errors we've encountered
 
   protected:
-    PChunkyFile _CompileSource(const MMReadStream &, String &, PFilename, PMSNK);
+    PChunkyFile _CompileSource(const MMReadStream *, PFilename source, String &, PFilename destination, PMSNK);
     void _Error(LegacyLong ert, PZString pszMessage = pvNil);
 
   public:
