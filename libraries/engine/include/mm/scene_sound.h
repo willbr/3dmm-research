@@ -29,7 +29,7 @@ extern "C"
         const unsigned char *records;
         int swap;
     } MMSceneSoundWire;
-    /* Validates the positive count and complete tag span. Borrows the wire
+    /* Validates the nonnegative count and complete tag span. Borrows the wire
      * bytes without modifying them, and permits trailing bytes. Tag indices
      * are below header.ctagc, and decoded tags have no cache reference. */
     int mm_scene_sound_wire(const void *, MMI32 bytes, int big_endian, MMSceneSoundWire *);
@@ -100,7 +100,7 @@ extern "C"
      * Decode validates spans before mutation; valid swapped input is normalized
      * in place before allocation, including on allocation failure. Decoded caches
      * are NULL and unopened. Encode writes native order and zeros reserved cache
-     * words. Trailing bytes are accepted/ignored; decode requires positive counts.
+     * words. Zero counts represent header-only packets. Decode ignores trailing bytes.
      * Playback skips failed sid-zero resolutions, aborts on fetch failure, ignores
      * enqueue failure and releases every fetched reference. Queue/start depend on
      * original index, not successful plays. Tool selection is captured on entry;

@@ -205,7 +205,7 @@ MMSceneSound *mm_scene_sound_track(const MMSceneTrack *track, MMI32 index,
     MMI32 size = 0, bytes;
     const void *source = mm_scene_track_payload(track, index, &size);
     bytes = mm_scene_sound_span(source, size);
-    if (bytes <= MM_SCENE_SOUND_HEADER_BYTES)
+    if (!bytes)
         return NULL;
     p = (MMSceneSound *)allocate_packet(bytes, s);
     if (p)
@@ -256,7 +256,7 @@ int mm_scene_sound_wire(const void *bytes, MMI32 size, int big_endian, MMSceneSo
     if (!b || size < MM_SCENE_SOUND_HEADER_BYTES)
         return 0;
     count = mm_signed_word(wire_word(b + 12, swap));
-    if (count <= 0)
+    if (count < 0)
         return 0;
     width = mm_scene_sound_wire_size(count);
     if (!width || width > size)

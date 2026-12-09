@@ -45534,3 +45534,32 @@ All 36 comparison verdicts repeated, including the existing timing, pixel
 and mixed PCM differences.
 
 Evidence is in `tmp/c89-scene-replay-binding`.
+
+## Zero-tag scene MIDI (9 December 2026)
+
+The retail probe changed only the first scene's MIDI tag count from one to
+zero in a two-scene movie. Retail played the same 18 frame positions and
+issued only the second scene's MIDI request. The shared reader now accepts
+zero-tag scene sound rows. The live MIDI snapshot replaces the previous
+packet and queues no sound. Negative counts, truncated packets and
+positive-count rows with extra data retain their existing validation.
+
+Studio rewrote the first scene and saved a 16-byte sound packet. Studio
+reopened both scenes, and retail reopened the saved movie and reproduced the
+18 frame positions and the single MIDI request.
+
+Suite `20261209T204536Z-501c0e93` completed 12 seek and playback runs for
+the control and zero-tag movies. Each player reproduced its 18 seek images
+and 18 playback positions between the two inputs. Retail, Studio and Marcus
+had a silent first scene and audible second scene in the zero-tag movie.
+Retail and Studio each recorded only the second MIDI request. Marcus's
+evidence comes from audio capture. The control case reproduced the previous
+comparison verdicts.
+
+The 54 focused x64 checks, 24 standalone x86 checks, nine Classic x86 checks
+and five native x64 checks passed. Both native scene-events fixtures matched
+the historical 6,928-byte trace and fingerprint `2B9558ED` again. The
+scene-content, scene-runtime, world, actor and Classic sound traces matched
+the preceding build. Studio and Marcus rebuilt, and Marcus relaunched.
+
+Evidence is in `tmp/c89-zero-tag-midi`.

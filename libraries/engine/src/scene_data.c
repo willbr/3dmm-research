@@ -207,8 +207,9 @@ static int valid_event(MMI32 type, MMI32 bytes, int big, int start, const unsign
     case MM_SCENE_PAUSE:
         return !start && bytes == 8;
     case MM_SCENE_PLAY_SOUND:
+        /* Retail accepts trailing tag bytes on a zero-tag row. */
         return !start && mm_scene_sound_wire(data, bytes, big, &sound) &&
-               bytes == mm_scene_sound_wire_size(sound.header.ctagc);
+               (sound.header.ctagc == 0 || bytes == mm_scene_sound_wire_size(sound.header.ctagc));
     default:
         return 0;
     }

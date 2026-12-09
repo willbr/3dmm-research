@@ -244,11 +244,23 @@ static void codecs(void)
         raw_free(&f, encoded);
         raw_free(&f, copy);
         free(buffer);
+
+        memcpy(saved, wire, 56);
+        store(saved + 12, 0);
+        if (swapped)
+            swap_words(saved, 56);
+        CHECK(mm_scene_sound_wire(saved, 16, native_big != swapped, &view) && !view.header.ctagc);
+        copy = mm_scene_sound_decode(saved, 56, swapped, &f.s);
+        CHECK(copy && !copy->ctagc && copy->vlm == p->vlm && copy->sty == p->sty && copy->fLoop == p->fLoop);
+        encoded = (unsigned char *)mm_scene_sound_encode(copy, &output, &f.s);
+        CHECK(encoded && output == 16 && !memcmp(encoded, saved, 16));
+        raw_free(&f, encoded);
+        raw_free(&f, copy);
     }
-    for (i = 0; i < 3; ++i)
+    for (i = 0; i < 2; ++i)
     {
         memcpy(saved, wire, 56);
-        store(saved + 12, i == 0 ? 0 : i == 1 ? 0xffffffffU : 0x7fffffffU);
+        store(saved + 12, i == 0 ? 0xffffffffU : 0x7fffffffU);
         before = f.allocs;
         CHECK(!mm_scene_sound_decode(saved, 56, 0, &f.s) && f.allocs == before);
     }
@@ -536,7 +548,9 @@ static void bound_playback(void)
     MMFrameSoundRequest played;
     const MMFrameSoundRequest *request;
     MMSceneSound *sound;
+    const MMSceneSound empty = {64, MM_SOUND_STYLE_MUSIC, 0, 0};
     const MMSceneTrackEvent event = {31, MM_SCENE_PLAY_SOUND};
+    const MMSceneTrackEvent empty_event = {32, MM_SCENE_PLAY_SOUND};
     MMStorageAllocator track_allocator = {NULL, moving_track_resize, moving_release};
     MMStorageAllocator packet_allocator = {NULL, moving_packet_resize, moving_release};
     MMStorageAllocator queue_allocator = {NULL, moving_queue_resize, moving_release};
@@ -684,6 +698,15 @@ static void bound_playback(void)
     mm_scene_sound_get_tag(sound, 0, &rebound);
     CHECK(rebound.tag.cache == &f.current && rebound.tag.number == 201);
     CHECK(old.references == 2 && f.current.references == 2);
+
+    CHECK(mm_scene_track_insert(f.track, 1, sizeof(empty), &empty, &empty_event));
+    f.move_copy = 1;
+    CHECK(mm_scene_play_frame_event(1, 0, &edit.events));
+    CHECK(f.moves == moves_before + 6 && f.count == 2 && !queue.count);
+    CHECK(owner.runtime.background_frame == empty_event.frame && old.references == 1 && f.current.references == 1);
+    sound = owner.owned[MM_SCENE_BACKGROUND_SOUND];
+    CHECK(sound && !memcmp(sound, &empty, sizeof(empty)));
+
     mm_scene_owner_dispose(&owner, &edit.events.owners);
     CHECK(!old.references && !f.current.references);
     for (move = 0; move < f.moves; ++move)

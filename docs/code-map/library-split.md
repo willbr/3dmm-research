@@ -334,6 +334,12 @@ C89 replays the scene sound events through a guarded scene runtime binding,
 then dispatches the queued sounds. The same C89 replay operation serves the
 native replay fixtures.
 
+Scene sound records can carry zero tags. Retail plays through an empty MIDI
+row and issues no cue. The shared reader accepts a header-only row or a zero
+count with trailing bytes. A live empty MIDI row replaces the owned snapshot,
+so replay does not recover a stale packet. Studio writes the counted header
+when saving an empty row.
+
 The Marcus polling controller advances at most one authored frame per poll.
 It excludes paused time and time spent in a transition, caption scroll or
 authored wait from ordinary frame pacing. Explicit rate settings use the shared

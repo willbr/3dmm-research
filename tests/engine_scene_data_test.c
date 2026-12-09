@@ -134,7 +134,12 @@ static void validation(void)
     {
         init_group(&g, &h, 0, 1, 36, big);
         put32(g.payload[0] + 12, 0, big);
+        CHECK(mm_scene_valid_events(&g, big, 0, &s));
+        g.sizes[0] = 16;
+        CHECK(mm_scene_valid_events(&g, big, 0, &s));
+        g.sizes[0] = 15;
         CHECK(!mm_scene_valid_events(&g, big, 0, &s));
+        g.sizes[0] = 36;
         put32(g.payload[0] + 12, 0xffffffffUL, big);
         CHECK(!mm_scene_valid_events(&g, big, 0, &s));
         put32(g.payload[0] + 12, 0x7fffffffUL, big);
