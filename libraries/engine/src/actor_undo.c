@@ -93,11 +93,18 @@ void mm_actor_undo_update_range(void *scene, const MMI32 *closing, const MMActor
     }
 }
 
+void mm_actor_undo_select_actor(void *actor, int actor_view_only, const MMSceneContentServices *content)
+{
+    const MMSceneSelectionServices *selection = &content->selection;
+    if (!actor_view_only || selection->view_mode(selection->context) == 0)
+        mm_scene_select_actor(actor, selection);
+}
+
 static int toggle_membership(MMActorUndoState *state, void *movie, void *old, const MMActorUndoServices *s)
 {
     const MMActorOwnerServices *actors = &s->actors;
     MMSceneContentServices content;
-    void *scene, *view;
+    void *scene;
     MMI32 id;
     if (old)
         actors->retain(actors->context, old);
@@ -127,12 +134,9 @@ static int toggle_membership(MMActorUndoState *state, void *movie, void *old, co
                 actors->release(actors->context, old);
             return 0;
         }
-        view = s->view(s->context, movie);
-        if (view && !s->text_mode(s->context, view))
-        {
-            scene = s->current_scene(s->context, movie);
-            s->select_actor(s->context, scene, state->actor);
-        }
+        scene = s->current_scene(s->context, movie);
+        s->bind_content(s->context, scene, &content);
+        mm_actor_undo_select_actor(state->actor, 1, &content);
         actors->release(actors->context, state->actor);
         state->actor = NULL;
     }
@@ -151,10 +155,12 @@ static int toggle_membership(MMActorUndoState *state, void *movie, void *old, co
 int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
 {
     MMMovieUndoContext base = *state->base;
+    MMSceneContentServices content;
     void *scene = mm_actor_undo_prepare_scene(&base, s);
-    void *old,*view;
+    void *old;
     if (!scene) return 0;
-    old=s->find_actor(s->context,scene,state->actor_id);
+    s->bind_content(s->context, scene, &content);
+    old = mm_scene_actor_find(state->actor_id, &content);
     if (state->text.template_object)
     {
         MMI32 id = state->text.actor;
@@ -162,9 +168,7 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
         if (applied)
         {
             state->actor_id = id;
-            view = s->view(s->context, base.movie);
-            if (view && !s->text_mode(s->context, view))
-                s->select_actor(s->context, scene, old);
+            mm_actor_undo_select_actor(old, 1, &content);
             mm_actor_undo_update_range(scene, NULL, s);
         }
         s->flush(s->context, base.movie);
@@ -194,9 +198,7 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
             mm_actor_undo_tracks_changed(scene, s);
             if (state->sooner_later)
                 mm_actor_owner_freeze_time(edit.live, 0);
-            view = actor_view ? s->view(s->context, base.movie) : NULL;
-            if (!actor_view || (view && !s->text_mode(s->context, view)))
-                s->select_actor(s->context, scene, old);
+            mm_actor_undo_select_actor(old, actor_view, &content);
             mm_actor_undo_update_range(scene, state->has_scene_last ? &state->scene_last : NULL, s);
             if (state->has_scene_last)
                 state->scene_last = current_last;

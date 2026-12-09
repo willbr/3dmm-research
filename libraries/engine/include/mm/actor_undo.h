@@ -40,13 +40,9 @@ typedef struct MMActorUndoServices
     void (*clear_undo)(void *,void *movie);
     void (*flush)(void *,void *movie);
     void (*play)(void *,void *movie);
-    void *(*find_actor)(void *,void *scene,MMI32 id);
     MMActorOwnerServices actors;
     int (*find_name)(void *,void *movie,MMI32 id,const void **text,MMU32 *count);
     int (*rename)(void *,void *movie,MMI32 id,const void *text,MMU32 count);
-    void *(*view)(void *,void *movie);
-    int (*text_mode)(void *,void *view);
-    void (*select_actor)(void *,void *scene,void *actor);
     void (*bind_track_edit)(void *, void *actor, MMActorSubrouteEditServices *);
     int (*exchange_text)(void *, void *movie, void *actor, MMActorTextRevision *, MMMovieTitle *, MMI32 frame);
 } MMActorUndoServices;
@@ -62,6 +58,8 @@ void *mm_actor_undo_prepare_scene(const MMMovieUndoContext *, const MMActorUndoS
 void mm_actor_undo_tracks_changed(void *scene, const MMActorUndoServices *);
 /* Extend the live range before restoring an optional saved closing frame. */
 void mm_actor_undo_update_range(void *scene, const MMI32 *closing, const MMActorUndoServices *);
+/* Actor-view-only undo leaves the current selection alone in text mode or without a view. */
+void mm_actor_undo_select_actor(void *actor, int actor_view_only, const struct MMSceneContentServices *);
 /* Valid initialized movie/scene/actor handles are required. Callbacks cannot
  * reenter this controller except invoke_undo (virtual dispatch for redo).
  * find_name borrows native units until the next roll-call mutation. The

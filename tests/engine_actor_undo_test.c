@@ -134,14 +134,6 @@ static void flush(void *p,void *movie)
     ++f->flushes;
 }
 static void play(void *p,void *movie) { Fixture *f=(Fixture *)p; CHECK(movie==f); mark(f,'P'); ++f->plays; }
-static void *find(void *p,void *scene,MMI32 id)
-{
-    Fixture *f = p;
-    Actor *actor = live_actor(f);
-    CHECK(scene == f && id == f->state.actor_id);
-    mark(f, 'L');
-    return actor && id == actor->owner.runtime.actor ? actor : NULL;
-}
 static void retain(void *p,void *actor)
 { Fixture *f=(Fixture *)p; mark(f,'R'); CHECK(actor && (actor==f->state.actor || actor==live_actor(f))); ++((Actor *)actor)->refs; }
 static void release(void *p,void *actor)
@@ -214,8 +206,26 @@ static void remove_roll(void *p, void *actor, int delete_if_only)
     if (actor != f->state.actor)
         mark(f, 'X');
 }
-static int no_scene_view(void *p) { (void)p; return -1; }
+static int scene_view_mode(void *p)
+{
+    Fixture *f = p;
+    return f->no_view ? -1 : f->text;
+}
 static void ignore_effect(void *p) { (void)p; }
+static void hilite(void *p, void *actor, int selected)
+{
+    CHECK(((Actor *)actor)->fixture == p);
+    (void)selected;
+}
+static void selection_notice(void *p)
+{
+    Fixture *f = p;
+    CHECK(f->scene.selected_actor == live_actor(f));
+    if (f->state.sooner_later && f->state.track.track.events)
+        CHECK(!f->old.owner.runtime.time_frozen);
+    mark(f, 'Q');
+    ++f->selected;
+}
 static void hide_actor(void *p, void *actor)
 {
     CHECK(actor != live_actor(p));
@@ -233,9 +243,12 @@ static void bind_content(void *p, void *scene, MMSceneContentServices *out)
     content.events.owners.release = release_scene_actor;
     content.events.bind_actor = bind_scene_actor;
     content.events.bind_actor_playback = bind_membership_playback;
+    content.selection.context = f;
     content.selection.owner = &f->scene;
-    content.selection.view_mode = no_scene_view;
-    content.selection.invalidate = content.selection.action_menu = ignore_effect;
+    content.selection.view_mode = scene_view_mode;
+    content.selection.hilite = hilite;
+    content.selection.invalidate = ignore_effect;
+    content.selection.action_menu = selection_notice;
     content.retain = retain_scene_actor;
     content.actor_id = actor_id;
     content.actor_ready = ready;
@@ -262,17 +275,6 @@ static int rename_actor(void *p,void *movie,MMI32 actor,const void *text,MMU32 c
         ++f->assigned;
     }
     return !f->rename_failure;
-}
-static void *view(void *p,void *movie) { Fixture *f=(Fixture *)p; CHECK(movie==f); mark(f,'V'); return f->no_view?NULL:f; }
-static int text(void *p,void *v) { CHECK(p==v); return ((Fixture *)p)->text; }
-static void select_actor(void *p,void *scene,void *actor)
-{
-    Fixture *f = p;
-    CHECK(scene == f && actor == live_actor(f));
-    if (f->state.sooner_later && f->state.track.track.events)
-        CHECK(!f->old.owner.runtime.time_frozen);
-    mark(f, 'Q');
-    ++f->selected;
 }
 static void release_body(void *p, void *body)
 {
@@ -349,7 +351,7 @@ static void init(Fixture *f)
     void *actor = &f->old;
     memset(f,0,sizeof(*f)); s=&f->services; s->context=f;
     s->invoke_undo=invoke; s->switch_scene=switch_scene; s->current_scene=current;
-    s->bind_runtime=bind_runtime; s->clear_undo=clear; s->flush=flush; s->play=play; s->find_actor=find;
+    s->bind_runtime=bind_runtime; s->clear_undo=clear; s->flush=flush; s->play=play;
     s->bind_content = bind_content;
     s->actors.context = f;
     s->actors.owner = owner;
@@ -357,7 +359,7 @@ static void init(Fixture *f)
     s->actors.release = release;
     s->actors.release_body = release_body;
     s->actors.route_services = bind_reset_route;
-    s->find_name=find_name; s->rename=rename_actor; s->view=view; s->text_mode=text; s->select_actor=select_actor;
+    s->find_name=find_name; s->rename=rename_actor;
     s->bind_track_edit = bind_track_edit;
     mm_movie_undo_context_init(&f->base); CHECK(mm_actor_undo_init(&f->state,&f->base,1));
     CHECK(mm_movie_title_init(&f->rollcall,1) && mm_movie_title_set(&f->rollcall,after,sizeof(after)));
@@ -472,7 +474,7 @@ int main(void)
     init(&f);
     f.old.owner.runtime.recording.recording = 1;
     CHECK(mm_actor_undo_toggle(&f.state,&f.services));
-    CHECK(!strcmp(f.trace,"SGFLRAVQDGIZF") && f.state.actor==&f.old && live_actor(&f)==&f.incoming);
+    CHECK(!strcmp(f.trace,"SGFRAQQDGIZF") && f.state.actor==&f.old && live_actor(&f)==&f.incoming);
     CHECK(mm_scene_track_get_object(&f.scene.tracks[MM_SCENE_STARTS], 0, &start_actor) && start_actor == &f.incoming);
     CHECK(f.scene.data.lastFrame == 33 && f.range_queries == 1);
     CHECK(f.old.refs==1 && f.incoming.refs==1 && f.old.reset==1);
@@ -492,7 +494,7 @@ int main(void)
     f.state.scene_last = 13;
     f.scene.data.lastFrame = 27;
     CHECK(mm_actor_undo_toggle(&f.state, &f.services));
-    CHECK(!strcmp(f.trace, "SGFLGTGMKQGIBF") && live_actor(&f) == &f.old &&
+    CHECK(!strcmp(f.trace, "SGFGTGMKQGIBF") && live_actor(&f) == &f.old &&
           f.scene.data.lastFrame == 13 && f.state.scene_last == 27);
     CHECK(f.dirtied == 1 && f.indicators == 1 && f.old.owner.runtime.state.nextEvent == 1);
     live_events = f.old.owner.track.events;
@@ -511,7 +513,7 @@ int main(void)
     f.state.sooner_later = f.state.select_in_actor_view = 1;
     f.old.owner.runtime.time_frozen = 1;
     CHECK(mm_actor_undo_toggle(&f.state, &f.services));
-    CHECK(f.scene.data.currentFrame == 11 && !f.old.owner.runtime.time_frozen && !strcmp(f.trace, "SGFLTGMKVQGIF"));
+    CHECK(f.scene.data.currentFrame == 11 && !f.old.owner.runtime.time_frozen && !strcmp(f.trace, "SGFTGMKQGIF"));
     f.old.owner.runtime.time_frozen = 1;
     f.fail = 5;
     CHECK(!mm_actor_undo_redo(&f.state, &f.services));
@@ -530,6 +532,7 @@ int main(void)
         f.fail = mode == 3 ? 5 : 0;
         CHECK(mm_actor_undo_toggle(&f.state, &f.services) == (mode != 3));
         CHECK(f.selected == (mode == 0) && f.plays == (mode != 3) && f.flushes == 1 + (mode == 3));
+        CHECK(f.scene.selected_actor == (mode == 0 ? &f.old : NULL));
         CHECK(f.dirtied == (mode != 3) && f.indicators == (mode != 3));
         CHECK(live_actor(&f) == &f.old);
         CHECK(mm_actor_undo_redo(&f.state, &f.services) == (mode != 3));
@@ -538,9 +541,21 @@ int main(void)
     }
     init(&f);
     init_tracks(&f);
+    f.no_view = 1;
+    CHECK(mm_actor_undo_toggle(&f.state, &f.services) && f.scene.selected_actor == &f.old && f.selected == 1);
+    dispose_tracks(&f);
+    init(&f);
+    init_tracks(&f);
+    f.state.actor_id = 9;
+    saved_events = f.state.track.track.events;
+    CHECK(!mm_actor_undo_toggle(&f.state, &f.services) && f.state.track.track.events == saved_events);
+    CHECK(!strcmp(f.trace, "SGFF") && !f.scene.selected_actor && !f.dirtied);
+    dispose_tracks(&f);
+    init(&f);
+    init_tracks(&f);
     CHECK(mm_actor_undo_set_name(&f.state, before, sizeof(before)));
     f.rename_failure = 1;
-    CHECK(!mm_actor_undo_toggle(&f.state, &f.services) && !strcmp(f.trace, "SGFLNWF"));
+    CHECK(!mm_actor_undo_toggle(&f.state, &f.services) && !strcmp(f.trace, "SGFNWF"));
     CHECK(matches(&f.state.name, before, sizeof(before)) && matches(&f.rollcall, after, sizeof(after)));
     f.rename_failure = 0;
     f.fail = 5;
@@ -561,7 +576,7 @@ int main(void)
         CHECK(mm_actor_undo_toggle(&f.state,&f.services));
         CHECK(f.state.actor==&f.old && f.old.reset==1 && live_actor(&f)==&f.incoming);
         CHECK(f.state.actor_id==f.incoming.owner.runtime.actor && f.old.refs==1 && f.incoming.refs==1);
-        CHECK(f.selected==(!f.text && !f.no_view) && f.plays==f.state.sound && f.flushes==2-f.state.sound);
+        CHECK(f.selected==(!(mode&32) + (!f.text && !f.no_view)) && f.plays==f.state.sound && f.flushes==2-f.state.sound);
         CHECK(matches(&f.state.name,after,(mode&1)?sizeof(after):0));
         CHECK(f.assigned==((mode&1) && !f.rename_failure));
         CHECK(matches(&f.rollcall,f.assigned?before:after,sizeof(after)));
@@ -582,7 +597,7 @@ int main(void)
         if (fail==4) CHECK(matches(&f.state.name,before,sizeof(before)) && !f.assigned && !f.cleared);
     }
     init(&f); f.state.actor=NULL; CHECK(mm_actor_undo_toggle(&f.state,&f.services));
-    CHECK(!strcmp(f.trace,"SGFLRXGZF") && !live_actor(&f) && f.state.actor==&f.old && f.old.refs==1);
+    CHECK(!strcmp(f.trace,"SGFRXGZF") && !live_actor(&f) && f.state.actor==&f.old && f.old.refs==1);
     CHECK(!f.scene.tracks[MM_SCENE_STARTS].rows.count);
     init(&f);
     CHECK(mm_group_delete(&f.scene.tracks[MM_SCENE_STARTS].rows, 0) == MM_STORAGE_OK);

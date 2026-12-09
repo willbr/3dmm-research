@@ -5530,8 +5530,14 @@ IDs from the actor owner, and preserves the recorded name and ID changes
 when insertion fails. The same actor services retain and release the saved
 actors and text templates.
 
-Next, use the bound scene content and selection services for actor lookup
-and selection in single and group undo.
+Single and group actor undo now resolve actors through the C89 scene roster
+and select through the shared scene selection services. Group undo resolves
+every actor before exchanging any tracks. Text, membership, sound and
+Sooner/Later undo keep their actor-view selection rules. Ordinary track undo
+sets the selected actor even without an actor view.
+
+Next, bind the movie content services for 3D text undo and route the actor
+undo name swaps through the C89 roll call.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

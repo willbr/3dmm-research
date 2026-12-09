@@ -479,7 +479,6 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
     s.clear_undo=[](void *,void *p) { static_cast<PMovie>(p)->ClearUndo(); };
     s.flush=[](void *,void *p) { mm_frame_sound_queue_clear(static_cast<PMovie>(p)->SoundQueue()); };
     s.play=[](void *,void *p) { mm_frame_sound_queue_play(static_cast<PMovie>(p)->SoundQueue()); };
-    s.find_actor=[](void *,void *p,MMI32 id)->void * { return static_cast<PScene>(p)->PactrFromArid(id); };
     s.actors = Actor::_OwnerServices();
     s.find_name=[](void *,void *movie,MMI32 id,const void **text,MMU32 *count) {
         return int(static_cast<PMovie>(movie)->FGetName(id,text,count));
@@ -487,9 +486,6 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
     s.rename=[](void *,void *movie,MMI32 id,const void *text,MMU32 count) -> int {
         return static_cast<PMovie>(movie)->FNameActr(id,static_cast<const achar *>(text),count);
     };
-    s.view=[](void *,void *p)->void * { return static_cast<PMovie>(p)->PddgGet(0); };
-    s.text_mode=[](void *,void *p) { return int(static_cast<PMovieView>(p)->FTextMode()); };
-    s.select_actor=[](void *,void *p,void *actor) { static_cast<PScene>(p)->SelectActr(static_cast<PActor>(actor)); };
     s.bind_track_edit = [](void *, void *p, MMActorSubrouteEditServices *edit) {
         *edit = static_cast<PActor>(p)->_SubrouteEditServices();
     };

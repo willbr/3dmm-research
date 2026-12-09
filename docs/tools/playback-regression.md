@@ -46156,3 +46156,31 @@ playback images were inconclusive. The two restored-actor movies also had
 unverified silence in both ports.
 
 Evidence is in `tmp/c89-actor-membership-undo-owner`.
+
+## C89 actor undo lookup and selection (9 December 2026)
+
+Single and group actor undo use the live C89 scene roster and selection
+services. The C fixtures cover a missing actor, group rollback, actor and
+text views, and the absence of a view. They check that ordinary single-track
+history still updates selection without a view and that actor-view-only
+history preserves the selection in text mode or without a view.
+
+All 64 selected SDL x64 checks and 39 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. The native x64 and Classic x86 save/load
+fixtures reproduced all 15 traces per build, including actor, group and rich
+text undo. Studio and Marcus rebuilt, and Marcus relaunched. Live Studio
+reproduced the membership, transform, and actor cue workflows. Two 3D text
+edits interleaved with route undo and redo reproduced the recorded poses and
+saved movie bytes after reopening.
+
+Suite `20261209T235304Z-a9724346` completed all six actor-track runs. The
+three players played the same 15 frame positions in order. Both ports matched
+11 retail seek images and repeated the four existing one-pixel differences.
+Studio timing still differed and Marcus timing was inconclusive.
+
+The full 3D text suite stopped for disk space after capturing the 231 retail
+seek positions. Targeted follow-up captured the first and closing frames and
+four intervening positions in each scene. Both ports matched all 12 sampled
+retail images. The follow-up verified absolute seeks.
+
+Evidence is in `tmp/c89-actor-undo-selection`.

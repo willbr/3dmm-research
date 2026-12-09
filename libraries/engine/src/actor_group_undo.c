@@ -4,7 +4,7 @@
 #include "mm/actor_owner.h"
 #include "mm/actor_undo.h"
 #include "mm/movie_title.h"
-#include "mm/scene_selection.h"
+#include "mm/scene_content.h"
 #include <string.h>
 
 int mm_actor_move_group_init(MMActorMoveGroup *group, MMMovieUndoContext *base,
@@ -98,9 +98,10 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
 {
     const MMMovieUndoContext base = *group->base;
     const MMU32 count = group->count;
+    MMSceneContentServices content;
     MMCollectionStorage storage;
     MoveRevision *moves;
-    void *scene, *view;
+    void *scene;
     MMU32 i, prepared = 0;
     int applied = 0;
     if (!count)
@@ -117,6 +118,7 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
         return 0;
     }
     moves = (MoveRevision *)storage.buffers[0].data;
+    s->bind_content(s->context, scene, &content);
     for (; prepared < count; ++prepared)
     {
         MoveRevision *move = &moves[prepared];
@@ -124,7 +126,7 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
         move->saved = child ? children->child_state(children->context, child) : NULL;
         if (!move->saved || !move->saved->track.track.events)
             goto done;
-        move->actor = s->find_actor(s->context, scene, move->saved->actor_id);
+        move->actor = mm_scene_actor_find(move->saved->actor_id, &content);
         if (!move->actor || !mm_actor_track_revision_clone(&move->revision, &move->saved->track))
             goto done;
         move->revision.life_dirty = 1;
@@ -151,9 +153,7 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
         move->saved->track = move->revision;
         mm_actor_track_init(&move->revision.track);
     }
-    view = s->view(s->context, base.movie);
-    if (view && !s->text_mode(s->context, view))
-        s->select_actor(s->context, scene, moves[count - 1].actor);
+    mm_actor_undo_select_actor(moves[count - 1].actor, 1, &content);
     mm_actor_undo_tracks_changed(scene, s);
     mm_actor_undo_update_range(scene, NULL, s);
     applied = 1;
