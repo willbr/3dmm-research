@@ -725,6 +725,35 @@ int mm_movie_session_source_table(const MMMovieSession *movie, MMChunkEntry *ent
     return mm_movie_view_source_table(&access, movie->root.number, entry, position);
 }
 
+int mm_movie_session_next_rollcall(const MMMovieSession *movie, MMU32 *cursor, MMU32 *number)
+{
+    MMChunkAccess access;
+    MMChunkEntry root;
+    MMChunkChild child;
+    MMU32 parent, i;
+    int status;
+    if (!movie || !cursor || !number)
+        return MM_MOVIE_BAD_FILE;
+    movie->graph.access(movie->graph.context, &access);
+    status = root_entry(&access, movie->root.number, &root, &parent);
+    if (status != MM_MOVIE_OK)
+        return status;
+    for (i = *cursor; i < root.child_count; ++i)
+    {
+        if (mm_chunk_child_at(&access, parent, i, &child) != MM_CHUNK_OK)
+            return MM_MOVIE_BAD_FILE;
+        if (child.slot != MM_ROLLCALL_SLOT)
+            break;
+        if (child.type == MM_ROLLCALL_CHUNK)
+        {
+            *cursor = i + 1;
+            *number = child.number;
+            return MM_MOVIE_OK;
+        }
+    }
+    return MM_MOVIE_ASSET_NOT_FOUND;
+}
+
 static int read_scene(const MMMovieChunkView *view, const MMChunkEntry *entry, MMU32 position,
                       MMMovieSessionScene *out)
 {

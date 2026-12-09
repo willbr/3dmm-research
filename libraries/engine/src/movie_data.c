@@ -57,15 +57,11 @@ void mm_movie_actor_fields(const unsigned char bytes[MM_MOVIE_ACTOR_BYTES], int 
     actor->template_number = word32(bytes + 24, big_endian);
 }
 
-int mm_movie_read_actor(const MMReadStream *stream, int big_endian, MMMovieActor *actor,
-                              MMI32 *actor_id_limit)
+int mm_movie_decode_actor_row(const void *bytes, size_t size, int big_endian, MMMovieActor *actor, MMI32 *actor_id_limit)
 {
-    unsigned char bytes[MM_MOVIE_ACTOR_BYTES];
     MMMovieActor result;
-    if (!stream || !actor || stream->length != sizeof(bytes))
+    if (!bytes || !actor || size != MM_MOVIE_ACTOR_BYTES)
         return MM_MOVIE_BAD_FILE;
-    if (!mm_read_exact(stream, 0, bytes, sizeof(bytes)))
-        return MM_MOVIE_IO;
     mm_movie_actor_fields(bytes, big_endian, &result, NULL);
     if (result.actor_id == -1 || result.actor_id == 0x7fffffffL || result.source_id < 0)
         return MM_MOVIE_BAD_FILE;
@@ -73,6 +69,16 @@ int mm_movie_read_actor(const MMReadStream *stream, int big_endian, MMMovieActor
     if (actor_id_limit && result.actor_id >= *actor_id_limit)
         *actor_id_limit = result.actor_id + 1;
     return MM_MOVIE_OK;
+}
+
+int mm_movie_read_actor(const MMReadStream *stream, int big_endian, MMMovieActor *actor, MMI32 *actor_id_limit)
+{
+    unsigned char bytes[MM_MOVIE_ACTOR_BYTES];
+    if (!stream || !actor || stream->length != sizeof(bytes))
+        return MM_MOVIE_BAD_FILE;
+    if (!mm_read_exact(stream, 0, bytes, sizeof(bytes)))
+        return MM_MOVIE_IO;
+    return mm_movie_decode_actor_row(bytes, sizeof(bytes), big_endian, actor, actor_id_limit);
 }
 
 static void put_word(unsigned char *p, MMU32 value, int big)

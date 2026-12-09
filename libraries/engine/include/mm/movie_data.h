@@ -24,6 +24,8 @@ extern "C"
         MM_MOVIE_MINIMUM_VERSION = 1,
         MM_MOVIE_PREFIX_BYTES = 8,
         MM_MOVIE_ACTOR_BYTES = 28,
+        MM_ROLLCALL_CHUNK = 0x47535420,
+        MM_ROLLCALL_SLOT = 0,
         MM_MOVIE_CHUNK = 0x4d564945,
         MM_MOVIE_CREATOR = 0x534f4320
     };
@@ -44,6 +46,8 @@ extern "C"
     int mm_movie_read_header(const MMReadStream *stream, MMMovieHeader *header);
     int mm_movie_read_actor(const MMReadStream *stream, int big_endian, MMMovieActor *actor,
                                   MMI32 *actor_id_limit);
+    /* Decode a borrowed roll-call row without constructing a stream. */
+    int mm_movie_decode_actor_row(const void *, size_t bytes, int big_endian, MMMovieActor *, MMI32 *actor_id_limit);
     /* Decode a complete row for inspection without validating IDs or opening
      * its tag. The optional reserved field is the raw disk pointer slot. */
     void mm_movie_actor_fields(const unsigned char bytes[MM_MOVIE_ACTOR_BYTES], int big_endian,

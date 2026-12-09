@@ -43682,3 +43682,25 @@ requests and two audible Marcus PCM captures after trimming silence matched.
 All 36 retail verdicts reproduced the prior suite, including the 17 existing
 differences and eight inconclusive results. Evidence is in
 `tmp/c89-session-movie-sources`.
+
+## Actor roll-call links through the retained C89 session (9 December 2026)
+
+Studio and Marcus use the retained C89 session to select slot-zero actor
+GST links and share the actor wire-row decoder. Studio selects the first table,
+keeps its configured cache decoder, and retains its actor tags. Marcus visits
+each matching table to publish counted actor names and available edit IDs.
+
+The x86 C archive probe checked two slot-zero tables in order, exclusion of
+the slot-one source GST, missing roll call, invalid actor rows, and cancellation
+without publishing partial IDs. It also read Alexander and the next actor ID
+from the recorded sound-edit movie. All 57 focused SDL x64 tests and four
+standalone x86 tests passed. The native Preview session fixture also passed.
+
+Playback suite `20261209T104545Z-33fc685a` completed 12 runs on the caption
+draft save and actor and scene sound edit movies. It reused four retail
+captures and recorded eight fresh SDL Studio and Marcus runs. Compared with
+`20261209T103345Z-034efaaf`, all six seek images per player, authored playback
+frames, ordered playback images after collapsing consecutive duplicates, SDL
+sound requests, and both audible Marcus PCM captures after trimming silence
+matched. The 36 retail verdicts also matched, including 17 differences and
+eight inconclusive results. Evidence is in `tmp/c89-session-rollcall`.

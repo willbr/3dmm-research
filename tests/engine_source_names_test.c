@@ -249,13 +249,14 @@ static void movie_names(void)
     MMStorageWriter writer = {NULL, 0, write_at};
     char resolved[MM_MOVIE_SOURCE_NAME_BYTES];
     const void *text;
-    MMU32 count;
+    MMU32 count, cursor, rollcall;
     MMI32 sid;
     memset(&movie, 0, sizeof(movie));
     graph.context = &movie;
     edit = fixture_chunk_edit(&movie.index);
     fixture_chunk_add(&movie.index, MM_MOVIE_CHUNK, 7);
     fixture_chunk_add(&movie.index, link.type, 0);
+    fixture_chunk_add(&movie.index, link.type, 3);
     fixture_chunk_add(&movie.index, link.type, 4);
     CHECK(mm_chunk_adopt(&edit, MM_MOVIE_CHUNK, 7, &link, 1) == MM_CHUNK_OK);
     CHECK(mm_source_names_init(&names, 1, MM_TEXT_WINDOWS, 0, NULL) == MM_STORAGE_OK);
@@ -274,6 +275,14 @@ static void movie_names(void)
     link.slot = 1;
     link.number = 4;
     CHECK(mm_chunk_adopt(&edit, MM_MOVIE_CHUNK, 7, &link, 1) == MM_CHUNK_OK);
+    link.slot = MM_ROLLCALL_SLOT;
+    link.number = 3;
+    CHECK(mm_chunk_adopt(&edit, MM_MOVIE_CHUNK, 7, &link, 1) == MM_CHUNK_OK);
+    cursor = 0;
+    CHECK(mm_movie_session_next_rollcall(session, &cursor, &rollcall) == MM_MOVIE_OK && rollcall == 0);
+    CHECK(mm_movie_session_next_rollcall(session, &cursor, &rollcall) == MM_MOVIE_OK && rollcall == 3 && cursor == 2);
+    CHECK(mm_movie_session_next_rollcall(session, &cursor, &rollcall) == MM_MOVIE_ASSET_NOT_FOUND &&
+          rollcall == 3 && cursor == 2);
     CHECK(mm_source_names_add(&names, 2, "First", 5));
     movie.truncated = 1;
     CHECK(!mm_source_names_merge_movie(&names, session, NULL, &movie, invalid_movie_sid) && names.count == 1);

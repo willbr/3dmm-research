@@ -81,6 +81,8 @@ static int open_session(void *resources, MMU32 *number, MMMovieSession **out, co
     return status == MM_MOVIE_OK;
 }
 
+static int load_session_rollcall(MMMovieState *, const MMRollCallBinding *);
+
 static MMArchiveWriter movie_archive(void *resources, const MMMovieOwnerServices *s)
 {
     return s->archive ? s->archive(resources) : mm_resource_cache_writer(resources);
@@ -115,8 +117,7 @@ int mm_movie_load(MMMovieState *m, void *path, MMU32 number, const MMMovieOwnerS
     loaded.movieNumber = number;
     if (!open_session(loaded.resources, &loaded.movieNumber, &loaded.session, &s->session) ||
         !mm_movie_init_actors(&loaded, s) ||
-        !mm_movie_load_bound_rollcall(loaded.resources, loaded.movieNumber, &loaded.actors, &loaded.actorIdLimit,
-                                      &s->rollcall))
+        !load_session_rollcall(&loaded, &s->rollcall))
     {
         mm_movie_state_dispose(&loaded, s);
         return 0;
@@ -175,9 +176,7 @@ int mm_movie_read_rollcall(const MMReadStream *stream, void *resources, MMRollCa
     int big;
     MMU32 i, count;
     MMI32 next = limit ? *limit : 0;
-    unsigned char bytes[MM_MOVIE_ACTOR_BYTES];
     const void *name;
-    MMMemoryStream memory;
     MMRollCallActor actor;
     MMTag tag;
     if (!actors || actors->count || actors->bytes || actors->stride != sizeof(actor) + 4 ||
@@ -185,14 +184,13 @@ int mm_movie_read_rollcall(const MMReadStream *stream, void *resources, MMRollCa
                                &actors->storage.allocator) != MM_STORAGE_OK)
         return 0;
     if (mm_rollcall_table_read(&wire, stream, s->convert, s->context, &big) != MM_STORAGE_OK ||
-        wire.stride != sizeof(bytes) + 4)
+        wire.stride != MM_MOVIE_ACTOR_BYTES + 4)
         goto fail;
     for (i = 0; i < wire.count; ++i)
     {
-        if (!mm_rollcall_table_name(&wire, i, &name, &count) || !mm_rollcall_table_extra(&wire, i, bytes))
-            goto fail;
-        mm_memory_stream_init(&memory, bytes, sizeof(bytes));
-        if (mm_movie_read_actor(&memory.stream, big, &actor.data, &next) != MM_MOVIE_OK)
+        if (!mm_rollcall_table_name(&wire, i, &name, &count) ||
+            mm_movie_decode_actor_row(mm_rollcall_table_extra_bytes(&wire, i), MM_MOVIE_ACTOR_BYTES,
+                                      big, &actor.data, &next) != MM_MOVIE_OK)
             goto fail;
         actor.cache = NULL;
         tag = mm_movie_rollcall_tag(&actor);
@@ -229,16 +227,11 @@ static int read_rollcall_payload(void *context, const MMReadStream *stream)
     return mm_movie_read_rollcall(stream, load->resources, load->actors, load->limit, load->reader);
 }
 
-int mm_movie_load_rollcall(MMResourceCache *cache, MMU32 movie, void *resources, MMRollCallTable *actors,
-                           MMI32 *limit, MMBlockTransform decode, const MMRollCallReader *reader)
+static int load_rollcall_chunk(MMResourceCache *cache, MMU32 number, void *resources, MMRollCallTable *actors,
+                               MMI32 *limit, MMBlockTransform decode, const MMRollCallReader *reader)
 {
-    const MMChunkAccess chunks = mm_resource_cache_chunks(cache);
     RollCallLoad load;
-    MMU32 number;
     int status, read;
-    if (mm_chunk_link_number(&chunks, MM_MOVIE_CHUNK, movie, MM_ROLLCALL_SLOT, MM_ROLLCALL_CHUNK,
-                             &number) != MM_CHUNK_OK)
-        return MM_CHUNK_NOT_FOUND;
     load.resources = resources;
     load.actors = actors;
     load.limit = limit;
@@ -248,15 +241,43 @@ int mm_movie_load_rollcall(MMResourceCache *cache, MMU32 movie, void *resources,
     return status == MM_CHUNK_OK && !read ? MM_CHUNK_BAD_FILE : status;
 }
 
+int mm_movie_load_rollcall(MMResourceCache *cache, MMU32 movie, void *resources, MMRollCallTable *actors,
+                           MMI32 *limit, MMBlockTransform decode, const MMRollCallReader *reader)
+{
+    const MMChunkAccess chunks = mm_resource_cache_chunks(cache);
+    MMU32 number;
+    if (mm_chunk_link_number(&chunks, MM_MOVIE_CHUNK, movie, MM_ROLLCALL_SLOT, MM_ROLLCALL_CHUNK,
+                             &number) != MM_CHUNK_OK)
+        return MM_CHUNK_NOT_FOUND;
+    return load_rollcall_chunk(cache, number, resources, actors, limit, decode, reader);
+}
+
+static int rollcall_result(int status, const MMRollCallBinding *binding)
+{
+    if (status == MM_CHUNK_NOT_FOUND && binding->missing)
+        binding->missing(binding->reader.context);
+    return status == MM_CHUNK_OK;
+}
+
+static int load_session_rollcall(MMMovieState *movie, const MMRollCallBinding *binding)
+{
+    void *resources = movie->resources;
+    MMResourceCache *cache = binding->cache ? binding->cache(resources) : resources;
+    MMU32 cursor = 0, number;
+    int status = MM_CHUNK_NOT_FOUND;
+    if (mm_movie_session_next_rollcall(movie->session, &cursor, &number) == MM_MOVIE_OK)
+        status = load_rollcall_chunk(cache, number, resources, &movie->actors, &movie->actorIdLimit,
+                                     binding->decode, &binding->reader);
+    return rollcall_result(status, binding);
+}
+
 int mm_movie_load_bound_rollcall(void *resources, MMU32 movie, MMRollCallTable *actors, MMI32 *limit,
                                 const MMRollCallBinding *binding)
 {
     MMResourceCache *cache = binding->cache ? binding->cache(resources) : resources;
     const int status = mm_movie_load_rollcall(cache, movie, resources, actors, limit,
                                              binding->decode, &binding->reader);
-    if (status == MM_CHUNK_NOT_FOUND && binding->missing)
-        binding->missing(binding->reader.context);
-    return status == MM_CHUNK_OK;
+    return rollcall_result(status, binding);
 }
 
 int mm_movie_write_rollcall(const MMArchiveWriter *archive, MMU32 movie, MMRollCallTable *actors, MMU32 *written)

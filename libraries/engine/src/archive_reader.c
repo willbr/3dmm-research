@@ -831,10 +831,8 @@ static int rollcall_names(MMArchiveReader *reader, MMU32 position, const MMArchi
     {
         MMMovieStringRow row;
         MMMovieActor actor;
-        MMMemoryStream extra;
         if (!mm_movie_string_table_row(table, i, &row) ||
-            !mm_memory_stream_init(&extra, row.extra, page.extra_bytes) ||
-            mm_movie_read_actor(&extra.stream, !order, &actor, NULL) != MM_MOVIE_OK)
+            mm_movie_decode_actor_row(row.extra, page.extra_bytes, !order, &actor, NULL) != MM_MOVIE_OK)
             return MM_ARCHIVE_DIRECTORY_ROLLCALL;
         advance_actor_id(ids, actor.actor_id);
         if (sink->actor_name)
@@ -850,31 +848,20 @@ static int rollcall_names(MMArchiveReader *reader, MMU32 position, const MMArchi
     return MM_ARCHIVE_DIRECTORY_OK;
 }
 
-static int movie_rollcall(MMArchiveReader *reader, MMU32 root, const MMArchiveMovieOpenSink *sink,
+static int movie_rollcall(MMArchiveReader *reader, const MMMovieSession *movie, const MMArchiveMovieOpenSink *sink,
                            MMArchiveMovieIds *ids, MMArchiveDirectoryError *error)
 {
-    MMChunkEntry entry;
-    MMU32 parent, i, position;
-    if (mm_chunk_find(&reader->chunks, MM_MOVIE_CHUNK, root, &parent) != MM_CHUNK_OK ||
-        mm_chunk_at(&reader->chunks, parent, &entry) != MM_CHUNK_OK)
-        return MM_ARCHIVE_DIRECTORY_INDEX;
-    for (i = 0; i < entry.child_count; ++i)
+    MMU32 cursor = 0, number, position;
+    int status;
+    while ((status = mm_movie_session_next_rollcall(movie, &cursor, &number)) == MM_MOVIE_OK)
     {
-        MMChunkChild child;
-        int status;
-        if (mm_chunk_child_at(&reader->chunks, parent, i, &child) != MM_CHUNK_OK)
-            return MM_ARCHIVE_DIRECTORY_INDEX;
-        if (child.slot)
-            break;
-        if (child.type != STRING_TABLE_TYPE)
-            continue;
-        if (mm_chunk_find(&reader->chunks, child.type, child.number, &position) != MM_CHUNK_OK)
+        if (mm_chunk_find(&reader->chunks, MM_ROLLCALL_CHUNK, number, &position) != MM_CHUNK_OK)
             return MM_ARCHIVE_DIRECTORY_ROLLCALL;
         status = rollcall_names(reader, position, sink, ids, error);
         if (status != MM_ARCHIVE_DIRECTORY_OK)
             return status;
     }
-    return MM_ARCHIVE_DIRECTORY_OK;
+    return status == MM_MOVIE_ASSET_NOT_FOUND ? MM_ARCHIVE_DIRECTORY_OK : MM_ARCHIVE_DIRECTORY_INDEX;
 }
 
 static void advance_chunk_number(MMU32 number, MMU32 *next, int *exhausted)
@@ -977,7 +964,7 @@ static int read_directory(MMArchiveReader *reader, const MMArchiveDirectorySink 
     if (open && status == MM_ARCHIVE_DIRECTORY_OK)
     {
         if (movie)
-            status = movie_rollcall(reader, error->root, open, &staged, error);
+            status = movie_rollcall(reader, movie, open, &staged, error);
         if (status == MM_ARCHIVE_DIRECTORY_OK)
             status = (scenes || (allow_empty && movie)) ? movie_ids(reader, &staged, error) :
                                                            MM_ARCHIVE_DIRECTORY_NO_SCENES;

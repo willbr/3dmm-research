@@ -71,22 +71,43 @@ static void reset(Host *h)
     h->open_calls = 0;
     h->open_error = MM_MOVIE_OK;
 }
+static int graph_rollcall_link(Host *h, MMU32 *number)
+{
+    const MMChunkAccess access = fixture_chunk_access(&h->archive.index);
+    return mm_chunk_link_number(&access, MM_MOVIE_CHUNK, h->root_number, MM_ROLLCALL_SLOT, MM_ROLLCALL_CHUNK,
+                                number) == MM_CHUNK_OK;
+}
 static int graph_entry(void *context, MMU32 position, MMChunkEntry *entry)
 {
     Host *h = (Host *)context;
+    MMU32 rollcall;
     memset(entry, 0, sizeof(*entry));
     if (position > (MMU32)h->scenes)
         return 0;
     entry->type = position ? 0x5343454eUL : 0x4d564945UL;
     entry->number = position ? position : h->root_number;
     if (!position)
-        entry->child_count = (MMU32)h->scenes;
+        entry->child_count = (MMU32)h->scenes + graph_rollcall_link(h, &rollcall);
     return 1;
 }
 static int graph_child(void *context, MMU32 parent, MMU32 position, MMChunkChild *child)
 {
     Host *h = (Host *)context;
-    if (parent || position >= (MMU32)h->scenes)
+    MMU32 rollcall;
+    if (parent)
+        return 0;
+    if (graph_rollcall_link(h, &rollcall))
+    {
+        if (!position)
+        {
+            child->type = MM_ROLLCALL_CHUNK;
+            child->number = rollcall;
+            child->slot = MM_ROLLCALL_SLOT;
+            return 1;
+        }
+        --position;
+    }
+    if (position >= (MMU32)h->scenes)
         return 0;
     child->type = 0x5343454eUL;
     child->number = position + 1;
@@ -410,16 +431,16 @@ static void ownership(void)
         if (h.fail == FAIL_VERIFY)
             CHECK(!strcmp(h.log, "orsvR") && h.open_error == MM_MOVIE_BAD_VERSION);
         if (h.fail == FAIL_MISSING)
-            CHECK(!strcmp(h.log, "orsvi?R"));
+            CHECK(!strcmp(h.log, "orsvsi?R"));
         if (h.fail == FAIL_READ)
-            CHECK(!strcmp(h.log, "orsviR"));
+            CHECK(!strcmp(h.log, "orsvsiR"));
         CHECK(!h.archive.file_refs);
     }
     reset(&h);
     h.fail = 0;
     h.scenes = 2;
     CHECK(mm_movie_load(&m, &h, 0xffffffffUL, &s) && m.movieNumber == 7 && m.actorIdLimit == 1 && m.sceneCount == 2);
-    CHECK(!strcmp(h.log, "orsvihnsssRCR") && h.resources == 1 && h.buffers == 2);
+    CHECK(!strcmp(h.log, "orsvsihnsssRCR") && h.resources == 1 && h.buffers == 2);
     saved = owner_rollcall(&h);
     reset(&h);
     CHECK(mm_movie_save(&m, &s) && !strcmp(h.log, "jdNSP") && h.persistent == 1);
@@ -1050,7 +1071,7 @@ static void runtime_lifecycle(void)
     RuntimeCase t;
     unsigned i;
     const char *failure_order[] = {
-        "kD", "kuDJ", "kuwDJ", "kuwqDWJ", "kuwq+[orsvihnsg!DRjRA-WQJ]", "kuwq+[orsvihnsgGymsKDRFjRA-WQJ]"};
+        "kD", "kuDJ", "kuwDJ", "kuwqDWJ", "kuwq+[orsvsihnsg!DRjRA-WQJ]", "kuwq+[orsvsihnsgGymsKDRFjRA-WQJ]"};
     for (i = PREPARE_FAILED; i <= CACHE_FAILED; ++i)
     {
         runtime_init(&t);
@@ -1092,7 +1113,7 @@ static void runtime_lifecycle(void)
     runtime_init(&t);
     CHECK(mm_movie_runtime_open(&t.runtime, &t.client, &t.disguised_bundle, 7, 1, &t.services));
     CHECK(t.saved.containerNamed && t.container_name == &t.disguised_bundle && t.title_path == &t.disguised_bundle);
-    CHECK(!strcmp(t.archive.log, "kuwq+[orsvihnsgGymsKTy]"));
+    CHECK(!strcmp(t.archive.log, "kuwq+[orsvsihnsgGymsKTy]"));
     mm_movie_runtime_dispose(&t.runtime, &t.playback, &t.services);
 
     for (i = 0; i < 3; ++i)
@@ -1101,7 +1122,7 @@ static void runtime_lifecycle(void)
         CHECK(mm_movie_runtime_open(&t.runtime, &t.client, &t.bundle, 7, 1, &t.services));
         CHECK(t.movie.movieNumber == 7 && t.saved.containerNamed && t.saved.nameValid && !t.saved.readOnly &&
               t.container_name == &t.bundle && t.title_path == &t.bundle && !t.busy && !t.discarded);
-        CHECK(!strcmp(t.archive.log, "kuwq+[orsvihnsgGymsKTy]"));
+        CHECK(!strcmp(t.archive.log, "kuwq+[orsvsihnsgGymsKTy]"));
         reset(&t.archive);
         mm_movie_runtime_set_ref(&t.runtime.thumbnail_palette, &t.palette, retain_runtime, release_runtime);
         mm_movie_runtime_set_ref(&t.runtime.thumbnail_palette, &t.palette, retain_runtime, release_runtime);

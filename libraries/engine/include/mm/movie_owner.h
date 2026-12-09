@@ -99,7 +99,6 @@ extern "C"
      * tag before closing earlier rows. Successful rows own their opened tags. */
     int mm_movie_read_rollcall(const MMReadStream *, void *resources, MMRollCallTable *actors, MMI32 *limit,
                                      const MMRollCallReader *);
-    enum { MM_ROLLCALL_CHUNK = 0x47535420, MM_ROLLCALL_SLOT = 0 };
     /* Resolve the movie's roll-call child in the cache's current graph, then
      * decode its payload from the same source. A missing link or extent returns
      * MM_CHUNK_NOT_FOUND. Tag operations borrow the separate host resource owner. */

@@ -297,6 +297,11 @@ int mm_movie_session_scene_number(const MMMovieSession *, MMU32 slot, MMU32 *num
 int mm_movie_session_next_scene(const MMMovieSession *, void *request, MMU32 *cursor,
                                 MMMovieSessionScene *, MMU32 *slot);
 int mm_movie_session_source_table(const MMMovieSession *, MMChunkEntry *, MMU32 *position);
+/* Traverse the retained root's slot-zero GST links in child order. Start the
+ * cursor at zero. A successful call publishes the linked number and advances
+ * the cursor. The target and payload are resolved by the caller so it can use
+ * its own decoder and report a dangling link separately from the end. */
+int mm_movie_session_next_rollcall(const MMMovieSession *, MMU32 *cursor, MMU32 *number);
 
 enum { MM_MOVIE_SOURCE_NAME_BYTES = 766, MM_MOVIE_RETAIL_SOURCE_ID = 2 };
 #define MM_MOVIE_RETAIL_SOURCE_NAME "3dmovie"

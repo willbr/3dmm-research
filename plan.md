@@ -5025,9 +5025,14 @@ Marcus's archive startup and Studio's source catalogue visit the same
 validated source rows. The standalone resolver borrows the decoded stream
 from the same session graph for named source lookup.
 
-Continue the shared live session cutover with the movie roll call. Read it
-through the retained session while preserving Studio's live tag ownership
-and Marcus's actor name and ID collection.
+Studio and Marcus now resolve the movie's slot-zero roll-call links through
+the retained C89 session and share actor-row decoding. Studio opens the
+first table through its configured cache decoder and owns the live actor
+tags. Marcus visits all matching tables to collect actor names and ID limits.
+
+Continue the cutover at roll-call payload access. Give the session access
+to Studio's configured decoding policy while preserving legacy error
+reporting and the lifetime of live resource references.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
