@@ -25,7 +25,8 @@ typedef struct Editor
     int input_resolve_fail, input_fetch_fail, input_mutate, packet_fetch_fail, closes, releases;
     int input_graph_changed, input_refs;
     MMSoundQuery *query_during_packet_release;
-    int fail_switch, fail_seek, fail_get, fail_restore, flushes, queue_plays, switched, seeks;
+    int fail_switch, flushes, queue_plays, switched, seeks, edit_binds;
+    void *caption_member;
 } Editor;
 static void *edit_allocate(void *p, MMI32 bytes)
 {
@@ -274,39 +275,54 @@ static int switch_scene(void *p)
     ++e->switched;
     return !e->fail_switch;
 }
-static int seek_frame(void *p)
+static int caption_seek_failure(void *caption, MMTextBoxRuntimeApply apply, void *context)
 {
-    Editor *e = (Editor *)p;
+    Editor *e = caption;
+    (void)apply;
+    CHECK(*(const MMI32 *)context == e->owner.data.currentFrame);
+    CHECK(e->owner.runtime.publication.phase == MM_MOVIE_FRAME_PREPARED && !e->flushes);
+    return -2;
+}
+static int idle(void *p)
+{
+    (void)p;
+    return 0;
+}
+static void seek_notice(void *p, int kind, int value)
+{
+    (void)p;
+    (void)kind;
+    (void)value;
+}
+static void bind_undo_runtime(void *p, MMSceneRuntimeServices *out)
+{
+    Editor *e = p;
+    MMSceneRuntimeServices runtime = {0};
     ++e->seeks;
-    return !e->fail_seek;
+    CHECK(e->switched == e->seeks && !e->fail_switch);
+    runtime.context = e;
+    runtime.events = e->s.events;
+    runtime.events.with_caption = caption_seek_failure;
+    runtime.playing = runtime.recording = idle;
+    runtime.notice = seek_notice;
+    *out = runtime;
 }
 static void flush(void *p)
 {
-    ++((Editor *)p)->flushes;
+    Editor *e = p;
+    CHECK(e->owner.runtime.publication.phase == MM_MOVIE_FRAME_COMMITTED);
+    ++e->flushes;
 }
 static void play_queue(void *p)
 {
     ++((Editor *)p)->queue_plays;
 }
-static int undo_get(void *p, MMI32 style, int *found, MMSceneSound **out)
+static void bind_undo_edit(void *p, MMSceneSoundEditServices *out)
 {
-    Editor *e = (Editor *)p;
-    if (e->fail_get)
-        return 0;
-    return mm_scene_sound_get(style, found, out, &e->s);
-}
-static void undo_remove(void *p, MMI32 style)
-{
-    Editor *e = (Editor *)p;
-    mm_scene_sound_remove(style, &e->s);
-}
-static int undo_restore(void *p, const MMSceneSound *value)
-{
-    Editor *e = (Editor *)p;
-    if (e->fail_restore)
-        return 0;
-    return mm_scene_sound_restore(value->fLoop != 0, 0, value->vlm, value->sty, value->ctagc,
-                                  (const MMSceneSoundTag *)(value + 1), &e->s);
+    Editor *e = p;
+    CHECK(e->flushes == e->seeks && e->owner.runtime.publication.phase == MM_MOVIE_FRAME_COMMITTED);
+    ++e->edit_binds;
+    *out = e->s;
 }
 static void editor_init(Editor *e)
 {
@@ -368,13 +384,11 @@ static void editor_init(Editor *e)
     e->us.context = e;
     e->us.values = s->values;
     e->us.switch_scene = switch_scene;
-    e->us.seek_frame = seek_frame;
+    e->us.bind_runtime = bind_undo_runtime;
+    e->us.bind_edit = bind_undo_edit;
     e->us.flush = flush;
     e->us.play = play_queue;
     e->us.clear = clear_undo;
-    e->us.get = undo_get;
-    e->us.remove = undo_remove;
-    e->us.restore = undo_restore;
     e->us.diagnostic = diagnostic;
 }
 static MMSceneTrackEvent frame_row(const Editor *e, int index)
@@ -388,21 +402,28 @@ static MMSceneSound *frame_packet(Editor *e, int index)
     CHECK(frame_row(e, index).kind == MM_SCENE_PLAY_SOUND);
     return (MMSceneSound *)mm_scene_track_payload(e->frames, index, NULL);
 }
-static void seed(Editor *e, int style)
+static void seed_at(Editor *e, int style, MMI32 frame)
 {
-    const MMSceneTrackEvent event = {1, MM_SCENE_PLAY_SOUND};
+    MMSceneTrackEvent event;
     MMSceneSound *p = make(&e->base, 1);
+    event.frame = frame;
+    event.kind = MM_SCENE_PLAY_SOUND;
     p->sty = style;
     p->fLoop = 0;
-    ++e->owner.runtime.next_event;
+    if (frame <= e->owner.data.currentFrame)
+        ++e->owner.runtime.next_event;
     CHECK(mm_scene_track_insert(e->frames, e->frames->rows.count, mm_scene_sound_size(1), p, &event));
     if (style == 4)
     {
         e->owner.owned[MM_SCENE_BACKGROUND_SOUND] = mm_scene_sound_duplicate(p, &e->base.s);
-        e->owner.runtime.background_frame = 1;
+        e->owner.runtime.background_frame = frame;
     }
     raw_free(&e->base, p);
     e->alloc_calls = e->base.used = e->base.plays = 0;
+}
+static void seed(Editor *e, int style)
+{
+    seed_at(e, style, 1);
 }
 static void editor_clean(Editor *e)
 {
@@ -657,14 +678,19 @@ static void swaps(void)
     MMSceneSound *p;
     int i, mode;
     editor_init(&e);
-    seed(&e, 2);
+    seed_at(&e, 2, 5);
     u = (Undo *)new_undo(&e);
     u->state.style = 2;
     e.active = u;
     for (i = 0; i < 4; ++i)
     {
-        CHECK(mm_scene_sound_undo_swap(&u->state, &e.us));
+        CHECK(mm_scene_sound_undo_swap(&u->state, 5, &e.us));
+        CHECK(e.owner.data.currentFrame == 5);
         CHECK((e.frames->rows.count == 0) == (u->state.sound != NULL));
+        if (!e.frames->rows.count)
+            e.owner.data.currentFrame = 7;
+        else
+            CHECK(frame_row(&e, 0).frame == 5);
     }
     CHECK(e.queue_plays == 4 && e.flushes == 4);
     editor_clean(&e);
@@ -674,34 +700,44 @@ static void swaps(void)
     e.active = u;
     CHECK(mm_scene_sound_undo_set(&u->state, frame_packet(&e, 0), &e.s.values));
     frame_packet(&e, 0)->vlm = 31;
-    CHECK(mm_scene_sound_undo_swap(&u->state, &e.us));
+    CHECK(mm_scene_sound_undo_swap(&u->state, 1, &e.us));
     CHECK(frame_packet(&e, 0)->vlm == 80 && u->state.sound->vlm == 31);
-    CHECK(mm_scene_sound_undo_swap(&u->state, &e.us));
+    CHECK(mm_scene_sound_undo_swap(&u->state, 1, &e.us));
     CHECK(frame_packet(&e, 0)->vlm == 31 && u->state.sound->vlm == 80);
     editor_clean(&e);
     for (mode = 0; mode < 5; ++mode)
     {
         editor_init(&e);
-        seed(&e, 2);
+        seed_at(&e, 2, 5);
         u = (Undo *)new_undo(&e);
         e.active = u;
         u->state.style = 2;
         e.fail_switch = mode == 0;
-        e.fail_seek = mode == 1;
-        e.fail_get = mode == 2;
+        if (mode == 1)
+        {
+            e.caption_member = &e;
+            e.owner.members[MM_SCENE_TEXTS].count = 1;
+            e.owner.members[MM_SCENE_TEXTS].storage.buffers[0].data = (unsigned char *)&e.caption_member;
+        }
+        if (mode == 2)
+            e.fail_at = e.alloc_calls + 1;
         if (mode == 3)
         {
             CHECK(mm_scene_sound_undo_set(&u->state, frame_packet(&e, 0), &e.s.values));
-            e.fail_restore = 1;
+            e.fail_at = e.alloc_calls + 2; /* The current clone succeeds, then restore allocation fails. */
         }
         if (mode == 4)
         {
             e.alloc_calls = 0;
             e.fail_at = 2;
         } /* current clone succeeds, saved clone fails */
-        CHECK(!mm_scene_sound_undo_swap(&u->state,
+        CHECK(!mm_scene_sound_undo_swap(&u->state, 5,
                                               &e.us)); /* clear destroys u: sanitizer checks no later access. */
         CHECK(!e.active && !e.undo_live && e.clears == 1 && !e.queue_plays);
+        CHECK(e.flushes == (mode >= 2) && e.seeks == (mode != 0));
+        CHECK(e.owner.data.currentFrame == (mode == 0 ? 1 : 5));
+        if (mode == 1)
+            CHECK(e.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL && !e.edit_binds && e.event_plays == 1);
         CHECK(e.frames->rows.count == (mode == 3 ? 0 : 1));
         editor_clean(&e);
     }
@@ -709,7 +745,7 @@ static void swaps(void)
     u = (Undo *)new_undo(&e);
     e.active = u;
     u->state.style = 2;
-    CHECK(!mm_scene_sound_undo_swap(&u->state, &e.us) && e.active && !e.clears);
+    CHECK(!mm_scene_sound_undo_swap(&u->state, 1, &e.us) && e.active && !e.clears);
     editor_clean(&e);
     editor_init(&e);
     seed(&e, 2);

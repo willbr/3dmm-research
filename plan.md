@@ -5456,7 +5456,14 @@ the shared timing schedule uses the same tick rate for duration, waveforms
 and carried sound. Saved movies and timing snapshots carry the original
 integer tick count.
 
-Next, route scene sound undo through the live runtime for its post-switch seek.
+Scene sound undo now seeks through the live C89 scene runtime after switching
+scenes. The C controller then binds the active sound editor for lookup, removal
+and restoration. It flushes the seek's queued sounds before editing and plays
+the resulting queue after a successful swap. A failed seek clears undo and keeps
+its partial frame state.
+
+Next, route actor and caption membership undo through the live runtime for
+their saved-frame seeks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

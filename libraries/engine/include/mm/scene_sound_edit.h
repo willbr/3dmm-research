@@ -51,11 +51,10 @@ extern "C"
     {
         void *context;
         MMSceneSoundValueServices values;
-        int (*switch_scene)(void *), (*seek_frame)(void *);
+        int (*switch_scene)(void *);
+        void (*bind_runtime)(void *, MMSceneRuntimeServices *);
+        void (*bind_edit)(void *, MMSceneSoundEditServices *);
         void (*flush)(void *), (*play)(void *), (*clear)(void *);
-        int (*get)(void *, MMI32 style, int *found, MMSceneSound **);
-        void (*remove)(void *, MMI32 style);
-        int (*restore)(void *, const MMSceneSound *);
         void (*diagnostic)(void *, int issue);
     } MMSceneSoundUndoServices;
     /* Valid initialized state/services and stable input arrays required. Callbacks
@@ -90,7 +89,7 @@ extern "C"
     void mm_scene_sound_undo_dispose(MMSceneSoundUndo *, const MMSceneSoundValueServices *);
     int mm_scene_sound_undo_set(MMSceneSoundUndo *, const MMSceneSound *,
                                       const MMSceneSoundValueServices *);
-    int mm_scene_sound_undo_swap(MMSceneSoundUndo *, const MMSceneSoundUndoServices *);
+    int mm_scene_sound_undo_swap(MMSceneSoundUndo *, MMI32 frame, const MMSceneSoundUndoServices *);
 #ifdef __cplusplus
 }
 #endif

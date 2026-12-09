@@ -448,26 +448,45 @@ int mm_scene_sound_remove_undo(MMI32 style, const MMSceneSoundEditServices *s)
     mm_scene_sound_remove(style, s);
     return 1;
 }
-int mm_scene_sound_undo_swap(MMSceneSoundUndo *state, const MMSceneSoundUndoServices *s)
+static int undo_seek(MMI32 frame, const MMSceneSoundUndoServices *s)
+{
+    MMSceneRuntimeServices runtime;
+    s->bind_runtime(s->context, &runtime);
+    return mm_scene_goto(frame, &runtime);
+}
+static void undo_remove(MMI32 style, const MMSceneSoundUndoServices *s)
+{
+    MMSceneSoundEditServices edit;
+    s->bind_edit(s->context, &edit);
+    mm_scene_sound_remove(style, &edit);
+}
+int mm_scene_sound_undo_swap(MMSceneSoundUndo *state, MMI32 frame, const MMSceneSoundUndoServices *s)
 {
     MMSceneSound *current = NULL;
+    MMSceneSoundEditServices edit;
     int found;
-    if (!s->switch_scene(s->context) || !s->seek_frame(s->context))
+    if (!s->switch_scene(s->context) || !undo_seek(frame, s))
     {
         s->clear(s->context);
         return 0;
     }
     s->flush(s->context);
-    if (!s->get(s->context, state->style, &found, &current))
+    s->bind_edit(s->context, &edit);
+    if (!mm_scene_sound_get(state->style, &found, &current, &edit))
     {
         s->clear(s->context);
         return 0;
     }
     if (state->sound)
     {
+        const MMSceneSound *saved;
         if (found)
-            s->remove(s->context, current->sty);
-        if (!s->restore(s->context, state->sound))
+            undo_remove(current->sty, s);
+        saved = state->sound;
+        s->bind_edit(s->context, &edit);
+        /* The separately allocated undo packet stores aligned tag records. */
+        if (!mm_scene_sound_restore(saved->fLoop != 0, 0, saved->vlm, saved->sty, saved->ctagc,
+                                    (const MMSceneSoundTag *)(saved + 1), &edit))
         {
             if (current)
                 mm_scene_sound_value_release(current, &s->values);
@@ -495,7 +514,7 @@ int mm_scene_sound_undo_swap(MMSceneSoundUndo *state, const MMSceneSoundUndoServ
             return 0;
         }
         mm_scene_sound_value_release(current, &s->values);
-        s->remove(s->context, state->style);
+        undo_remove(state->style, s);
     }
     s->play(s->context);
     return 1;

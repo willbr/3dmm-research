@@ -2068,6 +2068,11 @@ targets/navigation, undo-list/object lifetime, typed groups and resource/queue
 operations remain host services. This completes a policy slice, not a C-only
 Scene or undo system.
 
+Sound undo binds the active scene runtime after switching and seeks to the
+saved frame in C89. A successful seek flushes the sound queue before binding
+the active sound editor for packet lookup, removal and restoration. A failed
+seek clears undo with its partial frame state and skips the packet swap.
+
 Insertion marks dirty and advances the event cursor before insertion, rolling
 the cursor back on failure. Searches stop at the current-frame boundary. Queue
 append transfers the old packet prefix and retains only the appended tag. Failed

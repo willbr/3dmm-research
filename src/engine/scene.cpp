@@ -650,31 +650,16 @@ MMSceneSoundUndoServices SceneUndoSound::_Services()
         auto u = static_cast<PSceneUndoSound>(p);
         return u->Pmvie()->FSwitchScen(u->Iscen());
     };
-    s.seek_frame = [](void *p) -> int {
+    s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
         auto u = static_cast<PSceneUndoSound>(p);
-        return u->Pmvie()->Pscen()->FGotoFrm(u->Nfrm());
+        Scene::_BindRuntime(u->Pmvie()->Pscen(), runtime);
+    };
+    s.bind_edit = [](void *p, MMSceneSoundEditServices *out) {
+        *out = static_cast<PSceneUndoSound>(p)->Pmvie()->Pscen()->_SoundEditServices();
     };
     s.flush = [](void *p) { mm_frame_sound_queue_clear(static_cast<PSceneUndoSound>(p)->Pmvie()->SoundQueue()); };
     s.play = [](void *p) { mm_frame_sound_queue_play(static_cast<PSceneUndoSound>(p)->Pmvie()->SoundQueue()); };
     s.clear = [](void *p) { static_cast<PSceneUndoSound>(p)->Pmvie()->ClearUndo(); };
-    s.get = [](void *p, MMI32 style, int *found, MMSceneSound **out) -> int {
-        auto u = static_cast<PSceneUndoSound>(p);
-        bool hit;
-        PSceneSoundEvent sound = nullptr;
-        bool ok = u->Pmvie()->Pscen()->FGetSnd(style, &hit, &sound);
-        *found = hit;
-        if (!ok || hit)
-            *out = sound;
-        return ok;
-    };
-    s.remove = [](void *p, MMI32 style) { static_cast<PSceneUndoSound>(p)->Pmvie()->Pscen()->RemSndCore(style); };
-    s.restore = [](void *p, const MMSceneSound *sound) -> int {
-        auto u = static_cast<PSceneUndoSound>(p);
-        // Undo owns a separately allocated packet with aligned records.
-        auto tags = reinterpret_cast<const MMSceneSoundTag *>(sound + 1);
-        return u->Pmvie()->Pscen()->FAddSndCoreTagc(sound->fLoop != 0, false, sound->vlm, sound->sty, sound->ctagc,
-                                                   tags);
-    };
     s.diagnostic = [](void *, int) { Bug("where's the sound event?"); };
     return s;
 }
@@ -2344,7 +2329,7 @@ bool SceneUndoSound::FDo(PDocumentBase pdocb)
     AssertThis(0);
     AssertPo(pdocb, 0);
     auto services = _Services();
-    return mm_scene_sound_undo_swap(&_sound, &services) != 0;
+    return mm_scene_sound_undo_swap(&_sound, Nfrm(), &services) != 0;
 }
 
 /****************************************************

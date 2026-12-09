@@ -45819,3 +45819,30 @@ have different semantics. The dissolve case reproduced its previous 60 seek
 images and 60 playback positions per port, with the same 18 retail verdicts.
 
 Evidence is in `tmp/c89-authored-pause-ticks`.
+
+## C89 scene sound undo frame seek (9 December 2026)
+
+Scene sound undo binds the active C89 runtime after switching scenes, seeks
+to the saved frame and uses the C89 sound editor for the packet swap. The C
+fixture checks replay and queue ordering, a partial seek that clears undo
+before opening the sound editor, and allocation failures in lookup and restore.
+Native x64 and Classic x86 tests restored a removed cue from frame two, then
+removed it again from frame seven. Both operations returned to frame five.
+
+All 102 focused checks passed, including strict C89 and the Marcus C89 check.
+Native sound-edit snapshots matched their prior builds byte for byte. The
+scene content, scene edit, event, runtime, world, actor and Classic sound
+traces also matched. Studio and Marcus rebuilt, and Marcus relaunched.
+
+Live Studio undid and redid a speech import from the second scene. Both
+actions returned to frame five of the first scene. The saved movie and the
+reopened playback trace matched the preceding build. Suite
+`20261209T221825Z-b65af516` completed twelve runs. Both ports matched all 15
+retail seek images and played all 15 frames in order. Retail and SDL Studio
+issued the same speech request at frame five. Mixed PCM differed in both
+ports. Marcus's capture reported audible output and has no sound request
+observer. The actor-audio case reproduced its prior 60 seek images and 60
+playback positions per port, all twelve SDL sound requests and the same 18
+retail comparison verdicts.
+
+Evidence is in `tmp/c89-scene-sound-undo-runtime`.

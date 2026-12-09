@@ -357,6 +357,23 @@ int main()
     CHECK(scene->FGotoFrm(1));
     scene->RemSndCore(stySfx);
     vpers->Clear();
+
+    CHECK(scene->FGotoFrm(8) && scene->FGotoFrm(5));
+    CHECK(Access::Add(scene, false, false, 53, stySfx, &tag));
+    vpers->Clear();
+    CHECK(scene->FRemSnd(stySfx));
+    CHECK(scene->FGotoFrm(2));
+    CHECK(movie->FUndo() && scene->Nfrm() == 5);
+    bool found = false;
+    PSceneSoundEvent restored = nullptr;
+    CHECK(scene->FGetSnd(stySfx, &found, &restored) && found && restored->vlm == 53);
+    ReleasePpsse(&restored);
+    vpers->Clear();
+    CHECK(scene->FGotoFrm(7));
+    CHECK(movie->FRedo() && scene->Nfrm() == 5);
+    CHECK(scene->FGetSnd(stySfx, &found, &restored) && !found && !restored);
+    movie->ClearUndo();
+    vpers->Clear();
 #endif
     mm_resource_cache_release(observed);
     observed = nullptr;

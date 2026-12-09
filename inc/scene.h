@@ -111,6 +111,7 @@ class Scene : public Scene_PAR
     friend class SceneActorUndo;
     friend class MovieView;
     friend class SceneUndoText;
+    friend class SceneUndoSound;
     friend class SceneUndoTitle;
     friend class SceneUndoTransition;
     friend struct SceneEditUndoHost;
