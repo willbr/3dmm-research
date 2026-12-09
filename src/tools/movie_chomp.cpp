@@ -189,7 +189,6 @@ LUsage:
 }
 
 // Movie/scene wire definitions come from the shared core headers.
-typedef SceneEvent *PSEV;
 const auto kbomLong = 0xC0000000;
 
 RTCLASS(MovieDecompiler)
@@ -253,116 +252,109 @@ static bool DumpMovieTable(MMChunkOwnerRead *reader, MMU32 movie, MMMovieListing
     return false;
 }
 
-void DumpSceneEvents(PChunkyFile pcfl, PMSNK pmsnk, PMSNK pmsnkError, ChunkNumber cno)
+struct EventListingOutput
 {
-    ChildChunkIdentification kid;
+    bool structured;
+    bool beganGroup;
+};
+
+static const char *SceneEventName(MMI32 kind)
+{
+    switch (kind)
+    {
+    case MM_SCENE_ADD_ACTOR: return "sevtAddActr";
+    case MM_SCENE_ADD_TEXT: return "sevtAddTbox";
+    case MM_SCENE_SET_BACKGROUND: return "sevtSetBkgd";
+    case MM_SCENE_CHANGE_CAMERA: return "sevtChngCamera";
+    case MM_SCENE_PLAY_SOUND: return "sevtPlaySnd";
+    case MM_SCENE_PAUSE: return "sevtPause";
+    }
+    return "unknown";
+}
+
+static void DumpStartEvent(void *context, const MMMovieSceneEvent *event)
+{
+    const auto &output = *static_cast<const EventListingOutput *>(context);
+    const char *indent = output.structured ? "\t\t\t\t" : "\t";
+    printf("%sSceneEvent(\n", indent);
+    printf("%s\tnfrm=%d,\n", indent, static_cast<int>(event->frame));
+    printf("%s\tsevt=%s%s\n", indent, SceneEventName(event->kind), event->kind == MM_SCENE_ADD_TEXT ? "" : ",");
+    switch (event->kind)
+    {
+    case MM_SCENE_SET_BACKGROUND: {
+        MMTag tag;
+        mm_movie_scene_event_tag(event, &tag);
+        String name;
+        name.FFormatSz(PszLit("%f"), static_cast<LegacyUlong>(tag.type));
+        char text[kcchTotSz];
+        name.GetSzs(text);
+        printf("%s\tTAG(\n", indent);
+        printf("%s\t\tcno=%u,\n", indent, static_cast<unsigned>(tag.number));
+        printf("%s\t\tctg='%s',\n", indent, text);
+        printf("%s\t\tsig=%ld\n", indent, static_cast<long>(tag.sid));
+        printf("%s\t)\n", indent);
+        break;
+    }
+    case MM_SCENE_CHANGE_CAMERA:
+        printf("%s\tiangle=%ld\n", indent, static_cast<long>(mm_signed_word(mm_movie_scene_event_word(event, 0))));
+        break;
+    case MM_SCENE_ADD_ACTOR:
+    case MM_SCENE_ADD_TEXT:
+        if (output.structured)
+            printf("%s\tchid=%u\n", indent, static_cast<unsigned>(mm_movie_scene_event_word(event, 0)));
+        break;
+    }
+    printf("%s)\n", indent);
+}
+
+static void DumpEventGroupLength(void *context, MMU32 count)
+{
+    auto &output = *static_cast<EventListingOutput *>(context);
+    if (output.structured && output.beganGroup)
+        printf("                        ");
+    printf("%s// length: %u\n", output.structured ? " " : "", static_cast<unsigned>(count));
+    output.beganGroup = true;
+}
+
+static void DumpFrameEvent(void *context, const MMMovieSceneEvent *event)
+{
+    const auto &output = *static_cast<const EventListingOutput *>(context);
+    const char *indent = output.structured ? "                                " : "\t";
+    const char *field = output.structured ? "                                        " : "\t\t";
+    printf("%sFrameEvent(\n", indent);
+    printf("%snfrm=%d,\n", field, static_cast<int>(event->frame));
+    printf("%ssevt=%d,\n", field, static_cast<int>(event->kind));
+    if (output.structured && event->kind == MM_SCENE_CHANGE_CAMERA)
+        printf("%ssevtChngCamera angle=%ld\n", field, static_cast<long>(mm_signed_word(mm_movie_scene_event_word(event, 0))));
+    else
+        printf("%s%s\n", output.structured ? field : "", SceneEventName(event->kind));
+    printf("%s)\n", indent);
+}
+
+static void ReportEventGroupError(PMSNK errors, bool start)
+{
+    if (errors)
+        errors->ReportLine(start ? PszLit("Couldn't read scene start events") : PszLit("Couldn't read scene frame events"));
+}
+
+static bool DumpSceneEventGroups(MMChunkOwnerRead *reader, MMU32 number, PMSNK errors)
+{
+    EventListingOutput output = {true, false};
+    const MMMovieEventListing starts = {&output, nullptr, DumpStartEvent};
+    const MMMovieEventListing frames = {&output, DumpEventGroupLength, DumpFrameEvent};
     printf("\t\t\tscene_events = [\n");
-
-    //
-    // Count the number of scenes in the movie
-    //
-    ChildChunkID chid;
-    for (chid = 0; pcfl->FGetKidChidCtg(kctgScen, cno, chid, kctgStartGg, &kid); chid++)
-    {
-        printf("\t\t\t\tSceneEvent()\n");
-        // SceneOnFile scenh;
-        // DataBlock data_block; 
-        // pcfl->FFind(kctgScen, kid.cki.cno, &data_block);
-
-        // if ( !data_block.FReadRgb(&scenh, size(SceneOnFile), 0)) {
-        //     goto LFail;
-        // }
-    }
+    const bool startOk = mm_movie_list_scene_events(reader, number, 1, &starts) == MM_MOVIE_OK;
     printf("\t\t\t]\n");
-}
-
-void DumpFrameEvent(PChunkyFile pcfl, PMSNK pmsnk, PMSNK pmsnkError, PGeneralGroup pggsevFrm, long isevFrm)
-{
-    long indent = 32;
-    SceneEvent sev;
-
-    sev = *(PSEV)pggsevFrm->QvFixedGet(isevFrm);
-
-    printf("%*.s" "FrameEvent(\n", indent, "");
-    indent += 8;
-    printf("%*.s" "nfrm=%d,\n", indent, "", sev.nfrm);
-    printf("%*.s" "sevt=%d,\n", indent, "", sev.sevt);
-
-    switch (sev.sevt)
-    {
-    case sevtPlaySnd: {
-        // PSceneSoundEvent psse;
-
-        // printf("sevtPlaySnd\n");
-
-        // psse = SceneSoundEvent::PsseDupFromGg(pggsevFrm, isevFrm);
-        // if (pvNil == psse)
-        // {
-        //     goto LFail;
-        // }
-        printf("%*.s" "sevtPlaySnd\n", indent, "");
-        break;
-    }
-
-    case sevtChngCamera: {
-        long iangle = 99;
-        iangle = *(long*)pggsevFrm->QvGet(isevFrm);
-        printf("%*.s" "sevtChngCamera angle=%d\n", indent, "", iangle);
-        break;
-    }
-
-    case sevtPause: {
-        // SceneEventPause sevp;
-        // sevp = *(*SceneEventPause)pggsevFrm->QvGet(isevFrm);
-        printf("%*.s" "sevtPause\n", indent, "");
-        break;
-    }
-
-    case sevtAddActr:
-    case sevtSetBkgd:
-    case sevtAddTbox:
-    default:
-        Assert(0, "Bad event in frame event list");
-        break;
-    }
-
-    indent -= 8;
-    
-    printf("%*.s" ")\n", indent, "");
-}
-
-
-void DumpFrameEvents(PChunkyFile pcfl, PMSNK pmsnk, PMSNK pmsnkError, ChunkNumber cno)
-{
-    ChildChunkIdentification kid;
-    long indent = 24;
-
-    printf("%*.s" "frame_events = [", indent, "");
-
-    for (ChildChunkID chid = 0; pcfl->FGetKidChidCtg(kctgScen, cno, chid, kctgFrmGg, &kid); chid++)
-    {
-        PGeneralGroup pggsevFrm = pvNil;
-        DataBlock data_block; 
-
-        pcfl->FFind(kctgFrmGg, kid.cki.cno, &data_block);
-        short bo;
-
-        pggsevFrm = GeneralGroup::PggRead(&data_block, &bo);
-        if (pggsevFrm == pvNil)
-        {
-            Bug("fail");
-            return;
-        }
-
-        printf(" // length: %d\n", pggsevFrm->IvMac());
-
-        for (long isevFrm = 0; isevFrm < pggsevFrm->IvMac(); isevFrm++)
-        {
-            DumpFrameEvent(pcfl, pmsnk, pmsnkError, pggsevFrm, isevFrm);
-        }
-        printf("%*.s" "", indent, "");
-    }
+    printf("                        frame_events = [");
+    const bool frameOk = mm_movie_list_scene_events(reader, number, 0, &frames) == MM_MOVIE_OK;
+    if (output.beganGroup)
+        printf("                        ");
     printf("]\n");
+    if (!startOk)
+        ReportEventGroupError(errors, true);
+    if (!frameOk)
+        ReportEventGroupError(errors, false);
+    return startOk && frameOk;
 }
 
 void DumpActorEvent(PChunkyFile pcfl, PMSNK pmsnk, PMSNK pmsnkError, PGeneralGroup pggaev, long iaev)
@@ -610,19 +602,20 @@ struct SceneListingOutput
     PChunkyFile archive;
     PMSNK output;
     PMSNK errors;
+    bool eventsValid;
 };
 
 static void DumpListedScene(void *context, MMU32 number, const MMSceneHeader *header)
 {
-    const auto &listing = *static_cast<const SceneListingOutput *>(context);
+    auto &listing = *static_cast<SceneListingOutput *>(context);
     printf("\t\tScene(\n");
     printf("\t\t\tbo=%d,\n", AuthoredByteOrder(header->big_endian));
     printf("\t\t\tosk=%d,\n", header->system);
     printf("\t\t\tnfrmFirst=%d,\n", static_cast<int>(header->first_frame));
     printf("\t\t\tnfrmLast=%d,\n", static_cast<int>(header->last_frame));
     printf("\t\t\ttrans=%d\n", static_cast<int>(header->transition));
-    DumpSceneEvents(listing.archive, listing.output, listing.errors, number);
-    DumpFrameEvents(listing.archive, listing.output, listing.errors, number);
+    if (!DumpSceneEventGroups(listing.archive->ReadOwner(), number, listing.errors))
+        listing.eventsValid = false;
     DumpSceneActors(listing.archive, listing.output, listing.errors, number);
     printf("\t\t)\n");
 }
@@ -651,30 +644,30 @@ bool MovieDecompiler::FDecompileMovie(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pm
     const bool sources = DumpMovieTable(reader, movie, MM_MOVIE_LIST_SOURCES, pmsnkError);
     const bool rollcall = DumpMovieTable(reader, movie, MM_MOVIE_LIST_ROLLCALL, pmsnkError);
 
-    SceneListingOutput listing = {pcflSrc, pmsnk, pmsnkError};
+    SceneListingOutput listing = {pcflSrc, pmsnk, pmsnkError, true};
     printf("\tscenes = [\n");
     const bool scenes = mm_movie_list_scenes(reader, movie, DumpListedScene, &listing) == MM_MOVIE_OK;
     printf("\t]\n)\n");
     if (!scenes)
         pmsnkError->ReportLine(PszLit("Couldn't read scene header"));
-    return sources && rollcall && scenes;
+    return sources && rollcall && scenes && listing.eventsValid;
 }
 
 namespace {
 
+struct MovieBodyOutput
+{
+    PChunkyFile archive;
+    PMSNK errors;
+};
+
 MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
 {
-    auto archive = static_cast<PChunkyFile>(context);
+    const auto &body = *static_cast<const MovieBodyOutput *>(context);
+    auto archive = body.archive;
     DataBlock blck;
     const auto ctg = entry->type;
     const auto load = [&] { return archive->FFind(ctg, entry->number, &blck); };
-
-    short bo;
-    PGeneralGroup pggsevFrm;
-    long isevFrm;
-    SceneEvent sev;
-    PGeneralGroup pggsevStart;
-    long isevStart;
 
     switch (ctg)
     {
@@ -769,138 +762,15 @@ MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
     }
 
     case kctgFrmGg:
-        if (!load() || pvNil == (pggsevFrm = GeneralGroup::PggRead(&blck, &bo)))
-        {
-            printf("fail\n");
-            return MM_CHUNKY_BODY_STOP;
-        }
-
-        printf("// length: %d\n", pggsevFrm->IvMac());
-        for (isevFrm = 0; isevFrm < pggsevFrm->IvMac(); isevFrm++)
-        {
-            // pggsevFrm->Get(isevFrm, &sev);
-            sev = *(PSEV)pggsevFrm->QvFixedGet(isevFrm);
-
-            printf("\tFrameEvent(\n");
-            printf("\t\tnfrm=%d,\n", sev.nfrm);
-            printf("\t\tsevt=%d,\n", sev.sevt);
-
-            switch (sev.sevt)
-            {
-            case sevtPlaySnd: {
-                // PSceneSoundEvent psse;
-
-                // printf("sevtPlaySnd\n");
-
-                // psse = SceneSoundEvent::PsseDupFromGg(pggsevFrm, isevFrm);
-                // if (pvNil == psse)
-                // {
-                //     return MM_CHUNKY_BODY_STOP;
-                // }
-                printf("sevtPlaySnd\n");
-                break;
-            }
-
-            case sevtChngCamera: {
-                // long iangle;
-                // iangle = *(*long)pggsevFrm->QvGet(isevFrm);
-                printf("sevtChngCamera\n");
-                break;
-            }
-
-            case sevtPause: {
-                // SceneEventPause sevp;
-                // sevp = *(*SceneEventPause)pggsevFrm->QvGet(isevFrm);
-                printf("sevtPause\n");
-                break;
-            }
-
-            case sevtAddActr:
-            case sevtSetBkgd:
-            case sevtAddTbox:
-            default:
-                Assert(0, "Bad event in frame event list");
-                break;
-            }
-
-            printf("\t)\n");
-            // printf("\t// %d\n", irdp);
-            // printf("\tRouteDistancePoint(\n");
-            // printf("\t\t{x=%d, y=%d, z=%d}\n", rdp.xyz.dxr, rdp.xyz.dyr, rdp.xyz.dzr);
-            // printf("\t\tdwr=%d;\n", rdp.dwr);
-            // printf("\t)\n");
-        }
-
-        ReleasePpo(&pggsevFrm);
-        return MM_CHUNKY_BODY_WRITTEN;
-
-    case kctgStartGg:
-        if (!load() || pvNil == (pggsevStart = GeneralGroup::PggRead(&blck, &bo)))
-        {
-            printf("fail\n");
-            return MM_CHUNKY_BODY_STOP;
-        }
-
-        printf("// length: %d\n", pggsevStart->IvMac());
-        for (isevStart = 0; isevStart < pggsevStart->IvMac(); isevStart++)
-        {
-            // pggsevFrm->Get(isevStart, &sev);
-            sev = *(PSEV)pggsevStart->QvFixedGet(isevStart);
-            printf("\tSceneEvent(\n");
-            printf("\t\tnfrm=%d,\n", sev.nfrm);
-
-            switch (sev.sevt) {
-                case sevtAddActr:
-                    printf("\t\tsevt=sevtAddActr,\n");
-                    break;
-
-                case sevtSetBkgd: {
-                    printf("\t\tsevt=sevtSetBkgd,\n");
-                    TAG tag;
-                    tag = *(PTAG)pggsevStart->QvGet(isevStart);
-                    printf("\t\tTAG(\n");
-                    printf("\t\t\tcno=%u,\n", tag.cno);
-
-                    String background_tag;
-                    background_tag.FFormatSz(PszLit("%f"), tag.ctg);
-                    printf("\t\t\tctg='%s',\n", background_tag.Psz());
-
-                    printf("\t\t\tpcrf=%p,\n", static_cast<void *>(tag.cache));
-                    printf("\t\t\tsig=%lu\n", tag.sid);
-                    printf("\t\t)\n");
-
-                    break;
-                }
-
-                case sevtChngCamera: {
-                    int32_t iangle;
-                    iangle = *(int32_t*)pggsevStart->QvGet(isevStart);
-                    printf("\t\tsevt=sevtChngCamera,\n");
-                    printf("\t\tiangle=%d\n", iangle);
-                    break;
-                }
-
-                case sevtAddTbox:
-                    printf("\t\tsevt=sevtAddTbox\n");
-                    break;
-
-                case sevtPause:
-                case sevtPlaySnd:
-                default:
-                    Assert(0, "Bad event in frame event list");
-                    break;
-            }
-
-            printf("\t)\n");
-        //     // printf("\t// %d\n", irdp);
-        //     // printf("\tRouteDistancePoint(\n");
-        //     // printf("\t\t{x=%d, y=%d, z=%d}\n", rdp.xyz.dxr, rdp.xyz.dyr, rdp.xyz.dzr);
-        //     // printf("\t\tdwr=%d;\n", rdp.dwr);
-        //     // printf("\t)\n");
-        }
-
-        ReleasePpo(&pggsevStart);
-        return MM_CHUNKY_BODY_WRITTEN;
+    case kctgStartGg: {
+        const bool start = ctg == kctgStartGg;
+        EventListingOutput output = {false, false};
+        const MMMovieEventListing listing = {&output, DumpEventGroupLength, start ? DumpStartEvent : DumpFrameEvent};
+        if (mm_movie_list_event_chunk(archive->ReadOwner(), entry->number, start, &listing) == MM_MOVIE_OK)
+            return MM_CHUNKY_BODY_WRITTEN;
+        ReportEventGroupError(body.errors, start);
+        return MM_CHUNKY_BODY_ERROR;
+    }
 
     case kctgTmpl:
         printf("4 char tag %d\n", ctg);
@@ -915,7 +785,8 @@ bool MovieDecompiler::FDecompile(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pmsnkEr
 {
     AssertThis(0);
     AssertPo(pcflSrc, 0);
-    const MMChunkyDecompileHooks hooks = {pcflSrc, DumpMovieBody};
+    MovieBodyOutput body = {pcflSrc, pmsnkError};
+    const MMChunkyDecompileHooks hooks = {&body, DumpMovieBody};
     _chse.Init(pmsnk, pmsnkError);
     _fError = !_chse.FDumpArchive(pcflSrc->ReadOwner(), &hooks, false);
     _chse.Uninit();

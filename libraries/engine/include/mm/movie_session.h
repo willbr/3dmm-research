@@ -134,7 +134,9 @@ typedef struct MMMovieSceneReader
  * event indices below the returned count. Payloads may be normalized by the
  * consumer and live until close. */
 MMMovieSceneReader mm_movie_scene_reader(MMMovieSceneSource *);
-/* A detached frame group uses the same event and close operations as a scene group. */
+/* A detached start or frame group uses the same event and close operations
+ * and validation as an attached scene group. */
+int mm_movie_scene_event_chunk(const MMMovieSessionGraph *, MMU32 group, int start, MMMovieSceneGroup *);
 int mm_movie_scene_frame_chunk(const MMMovieSessionGraph *, MMU32 group, MMMovieSceneGroup *);
 /* Tag collection checks the group layout and row bounds. Its consumer decides
  * which event kinds and payloads matter, and can diagnose unknown kinds. */

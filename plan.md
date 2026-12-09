@@ -4914,8 +4914,15 @@ decoder used by the movie session and Scene. It preserves the existing
 first-gap rule and decodes the frame and transition fields in authored byte
 order. The specialized chunky listing also uses the shared scene reader.
 
-Next, move Movie Chomp's scene start and frame event reads onto the shared
-C89 event readers and verify the structured event output.
+Movie Chomp now resolves and validates scene start and frame event groups
+through the shared C89 graph and row reader. Both listing entry points use
+the same decoded fields for packed and opposite-endian groups. The structured
+listing includes the authored slot-one start group and retains its existing
+frame-group order and first-gap rule. Malformed event rows report a listing
+failure.
+
+Next, resolve Movie Chomp's actor routes and event groups through the shared
+C89 actor graph, where a child chunk number can differ from its actor number.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

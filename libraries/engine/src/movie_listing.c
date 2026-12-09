@@ -1,5 +1,4 @@
 #include "mm/movie_listing.h"
-#include "mm/movie_session.h"
 #include "mm/rollcall_storage.h"
 #include "mm/wide.h"
 #include <string.h>
@@ -112,5 +111,64 @@ int mm_movie_list_scenes(MMChunkOwnerRead *reader, MMU32 movie,
         if (status != MM_MOVIE_OK)
             return status;
         scene(context, number, &header);
+    }
+}
+
+static int list_event_chunk(MMMovieSceneSource *source, MMU32 number, int start, const MMMovieEventListing *listing)
+{
+    const MMMovieSceneReader reader = mm_movie_scene_reader(source);
+    MMMovieSceneGroup group;
+    MMU32 index;
+    int status = mm_movie_scene_event_chunk(&source->graph, number, start, &group);
+    if (status != MM_MOVIE_OK)
+        return status;
+    if (listing->group)
+        listing->group(listing->context, group.count);
+    for (index = 0; index < group.count; ++index)
+    {
+        MMMovieSceneEvent event;
+        reader.event(reader.context, &group, index, &event);
+        listing->event(listing->context, &event);
+    }
+    reader.close(reader.context, &group);
+    return MM_MOVIE_OK;
+}
+
+int mm_movie_list_event_chunk(MMChunkOwnerRead *reader, MMU32 group, int start, const MMMovieEventListing *listing)
+{
+    MMMovieSceneSource source = {0};
+    if (!reader || !listing || !listing->event)
+        return MM_MOVIE_BAD_FILE;
+    source.graph = mm_movie_owner_graph(reader);
+    return list_event_chunk(&source, group, start, listing);
+}
+
+int mm_movie_list_scene_events(MMChunkOwnerRead *reader, MMU32 scene, int start, const MMMovieEventListing *listing)
+{
+    MMMovieSceneSource source = {0};
+    MMChunkAccess access;
+    MMChunkChild child;
+    MMU32 slot, position;
+    MMU32 type = start ? MM_SCENE_START_GROUP : MM_SCENE_FRAME_GROUP;
+    int status;
+    if (!reader || !listing || !listing->event)
+        return MM_MOVIE_BAD_FILE;
+    source.graph = mm_movie_owner_graph(reader);
+    source.graph.access(source.graph.context, &access);
+    status = mm_chunk_find(&access, MM_SCENE_CHUNK, scene, &position);
+    if (status != MM_CHUNK_OK)
+        return status == MM_CHUNK_NOT_FOUND ? MM_MOVIE_SCENE_NOT_FOUND : MM_MOVIE_BAD_FILE;
+    for (slot = 0; ; ++slot)
+    {
+        status = mm_chunk_child_exact(&access, position, slot, type, &child);
+        if (status == MM_CHUNK_NOT_FOUND && start && slot == 0)
+            continue;
+        if (status == MM_CHUNK_NOT_FOUND)
+            return MM_MOVIE_OK;
+        if (status != MM_CHUNK_OK)
+            return MM_MOVIE_BAD_FILE;
+        status = list_event_chunk(&source, child.number, start, listing);
+        if (status != MM_MOVIE_OK)
+            return status;
     }
 }

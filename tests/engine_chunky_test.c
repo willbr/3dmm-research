@@ -1217,6 +1217,17 @@ static void check_scene_reader(MMMovieSceneSource *source, int big, MMU32 backgr
     reader.event(reader.context, &group, 1, &event);
     CHECK(event.frame == 5 && event.kind == MM_SCENE_CHANGE_CAMERA && mm_movie_scene_event_word(&event, 0) == 1);
     reader.close(reader.context, &group);
+    if (source->graph.payload)
+    {
+        CHECK(mm_movie_scene_event_chunk(&source->graph, 14, 1, &group) == MM_MOVIE_OK && group.count == 1);
+        reader.event(reader.context, &group, 0, &event);
+        CHECK(event.kind == MM_SCENE_SET_BACKGROUND && mm_movie_scene_event_word(&event, 0) == background_source);
+        reader.close(reader.context, &group);
+        CHECK(mm_movie_scene_frame_chunk(&source->graph, 13, &group) == MM_MOVIE_OK && group.count == 3);
+        reader.close(reader.context, &group);
+        CHECK(mm_movie_scene_event_chunk(&source->graph, 13, 1, &group) == MM_MOVIE_BAD_FILE &&
+              !group.handle && !group.count);
+    }
 }
 
 static void scene_tag_reader(void)

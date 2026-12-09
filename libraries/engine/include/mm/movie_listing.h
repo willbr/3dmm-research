@@ -3,6 +3,7 @@
 
 #include "chunk_owner.h"
 #include "movie_data.h"
+#include "movie_session.h"
 #include "scene_data.h"
 
 #ifdef __cplusplus
@@ -41,6 +42,20 @@ int mm_movie_list_scene_header(MMChunkOwnerRead *, MMU32 scene, MMSceneHeader *)
  * the call and must preserve the graph being traversed. */
 int mm_movie_list_scenes(MMChunkOwnerRead *, MMU32 movie,
                          void (*scene)(void *, MMU32 number, const MMSceneHeader *), void *context);
+
+typedef struct MMMovieEventListing
+{
+    void *context;
+    void (*group)(void *, MMU32 count);
+    void (*event)(void *, const MMMovieSceneEvent *);
+} MMMovieEventListing;
+
+/* Visit decoded, validated rows in a group. Each group callback precedes its
+ * rows, whose data is borrowed only during the event callback. Returns movie
+ * statuses. The scene traversal preserves the first-gap rule, with slot one
+ * accepted as the first start group when slot zero has no start group. */
+int mm_movie_list_event_chunk(MMChunkOwnerRead *, MMU32 group, int start, const MMMovieEventListing *);
+int mm_movie_list_scene_events(MMChunkOwnerRead *, MMU32 scene, int start, const MMMovieEventListing *);
 
 #ifdef __cplusplus
 }

@@ -9853,6 +9853,14 @@ Scene state decoder. The reader reports the stored scene byte order and system
 and interprets frame ranges and transitions in that order. Both Movie Chomp
 listing paths can decode a packed scene header.
 
+`mm_movie_list_scene_events` resolves each group link and visits validated
+scene event rows. A scene start listing also accepts the authored slot-one
+group when slot zero is empty. The specialized listing uses
+`mm_movie_list_event_chunk` for detached groups. Both call the same group
+loader and row decoder as the movie session. Movie Chomp formats startup
+tags, child IDs, and camera indices from decoded fields and reports invalid
+group layouts or event payloads as failures.
+
 `mm_chunky_compile_file` opens the registered source and runs the shared
 file-text translator before destination creation. It releases a short file
 after snapshotting its translated bytes. At the streaming threshold it keeps

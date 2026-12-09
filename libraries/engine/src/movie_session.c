@@ -997,17 +997,11 @@ static int tag_rows_valid(const MMMovieGroup *group)
     return 1;
 }
 
-static int load_scene_group(const MMMovieArchive *archive, MMU32 scene, int start, int for_tags, MMMovieGroup *group)
+static int read_event_group(const MMMovieArchive *archive, const MMChunkEntry *entry, int start, int for_tags,
+                            MMMovieGroup *group)
 {
     const MMSceneGroupServices groups = {event_width, event_count, event_fixed, event_size, event_data};
-    MMChunkEntry entry;
-    MMU32 position;
-    int status;
-    status = mm_session_child(&archive->access, scene, start ? 1 : 0, start ? MM_SCENE_START_GROUP : MM_SCENE_FRAME_GROUP,
-                              &entry, &position);
-    if (status != MM_CHUNK_OK)
-        return status == MM_CHUNK_NOT_FOUND ? MM_MOVIE_ASSET_NOT_FOUND : MM_MOVIE_BAD_FILE;
-    status = mm_session_group(archive, &entry, group);
+    int status = mm_session_group(archive, entry, group);
     if (status != MM_MOVIE_OK)
         return status;
     if (for_tags ? !tag_rows_valid(group) : !mm_scene_valid_events(group, group->header.big_endian, start, &groups))
@@ -1016,6 +1010,17 @@ static int load_scene_group(const MMMovieArchive *archive, MMU32 scene, int star
         return MM_MOVIE_BAD_FILE;
     }
     return MM_MOVIE_OK;
+}
+
+static int load_scene_group(const MMMovieArchive *archive, MMU32 scene, int start, int for_tags, MMMovieGroup *group)
+{
+    MMChunkEntry entry;
+    MMU32 position;
+    int status = mm_session_child(&archive->access, scene, start ? 1 : 0,
+                                  start ? MM_SCENE_START_GROUP : MM_SCENE_FRAME_GROUP, &entry, &position);
+    if (status != MM_CHUNK_OK)
+        return status == MM_CHUNK_NOT_FOUND ? MM_MOVIE_ASSET_NOT_FOUND : MM_MOVIE_BAD_FILE;
+    return read_event_group(archive, &entry, start, for_tags, group);
 }
 
 int mm_session_scene_group(const MMMovieArchive *archive, MMU32 scene, int start, MMMovieGroup *group)
@@ -1098,28 +1103,24 @@ static int scene_reader_group(void *context, MMU32 number, int start, MMMovieSce
     return scene_reader_open_group(context, number, start, 0, out);
 }
 
-int mm_movie_scene_frame_chunk(const MMMovieSessionGraph *graph, MMU32 number, MMMovieSceneGroup *out)
+int mm_movie_scene_event_chunk(const MMMovieSessionGraph *graph, MMU32 number, int start, MMMovieSceneGroup *out)
 {
-    const MMSceneGroupServices groups = {event_width, event_count, event_fixed, event_size, event_data};
     MMMovieArchive archive = {0};
     MMChunkEntry entry;
     MMMovieGroup *group;
     MMU32 position;
     int status;
+    if (!graph || !graph->access || !graph->payload || !out)
+        return MM_MOVIE_BAD_FILE;
     archive.graph = *graph;
     graph->access(graph->context, &archive.access);
-    if (mm_chunk_find(&archive.access, MM_SCENE_FRAME_GROUP, number, &position) != MM_CHUNK_OK ||
-        !archive.access.entry(archive.access.context, position, &entry))
+    if (mm_chunk_find(&archive.access, start ? MM_SCENE_START_GROUP : MM_SCENE_FRAME_GROUP, number, &position) !=
+            MM_CHUNK_OK || mm_chunk_at(&archive.access, position, &entry) != MM_CHUNK_OK)
         return MM_MOVIE_BAD_FILE;
     group = malloc(sizeof(*group));
     if (!group)
         return MM_MOVIE_MEMORY;
-    status = mm_session_group(&archive, &entry, group);
-    if (status == MM_MOVIE_OK && !mm_scene_valid_events(group, group->header.big_endian, 0, &groups))
-    {
-        free(group->bytes);
-        status = MM_MOVIE_BAD_FILE;
-    }
+    status = read_event_group(&archive, &entry, start, 0, group);
     if (status != MM_MOVIE_OK)
     {
         free(group);
@@ -1128,6 +1129,11 @@ int mm_movie_scene_frame_chunk(const MMMovieSessionGraph *graph, MMU32 number, M
     out->handle = group;
     out->count = group->header.count;
     return MM_MOVIE_OK;
+}
+
+int mm_movie_scene_frame_chunk(const MMMovieSessionGraph *graph, MMU32 number, MMMovieSceneGroup *out)
+{
+    return mm_movie_scene_event_chunk(graph, number, 0, out);
 }
 
 static int scene_tag_group(void *context, MMU32 number, int start, MMMovieSceneGroup *out)
