@@ -45451,3 +45451,30 @@ Studio matched both retail MIDI requests. All 36 comparison verdicts repeated,
 including the existing timing, pixel and mixed PCM differences.
 
 Evidence is in `tmp/c89-scene-playback-entry-points`.
+
+## C89 caption playback runtime (9 December 2026)
+
+Scene startup, playback scrolling and stop cleanup now use the C89 caption
+runtime throughout. The scene-control fixture covers scroll reset for visible
+story captions and captions starting on the current frame, missing-view
+diagnostics and early termination on caption errors. The scrolling fixture
+covers ordered steps, query short-circuiting and a failure after an earlier
+caption has already scrolled.
+
+The 48 focused x64 checks, 19 standalone x86 checks, eight Classic x86 checks
+and four additional native x64 checks passed. The 31,048-byte scene-content
+traces on x64 and Classic x86 matched the preceding build, as did the native
+world, scene, actor and Classic sound traces. Studio and Marcus rebuilt, and
+Marcus relaunched.
+
+Live Studio reproduced the opening, mid-scene and rewind frame and MIDI
+traces. In movie-only playback, Escape stopped on the held frame and restored
+the window during a user pause and authored click and timed waits.
+
+Suite `20261209T201638Z-85eddfb3` completed twelve scrolling-text and
+background MIDI runs against recorded retail references. Each port reproduced
+its 78 seek images and 78 playback frame positions from the preceding build.
+Studio matched both retail MIDI requests. All 36 comparison verdicts repeated,
+including the existing timing, pixel and mixed PCM differences.
+
+Evidence is in `tmp/c89-caption-playback-runtime`.

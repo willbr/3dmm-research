@@ -18,7 +18,7 @@
     } while (0)
 typedef struct Object
 {
-    int id, story, visible, valid, view, cached;
+    int id, visible, valid, view, cached;
     MMI32 first, last;
     struct Host *host;
     MMTextBoxState caption;
@@ -298,42 +298,16 @@ static void test_swaps(void)
             }
         }
 }
-static int lifetime(void *p, int text_kind, void *o, MMI32 *first, MMI32 *last)
+static int lifetime(void *p, void *o, MMI32 *first, MMI32 *last)
 {
     Host *h = (Host *)p;
     Object *v = (Object *)o;
-    event(h, (text_kind ? 40 : 30) + v->id);
+    event(h, 30 + v->id);
     if (!v->valid)
         return 0;
     *first = v->first;
     *last = v->last;
     return 1;
-}
-static int story(void *p, void *o)
-{
-    Object *v = (Object *)o;
-    event((Host *)p, 50 + v->id);
-    return v->story;
-}
-static int visible(void *p, void *o)
-{
-    Object *v = (Object *)o;
-    event((Host *)p, 60 + v->id);
-    return v->visible;
-}
-static void *view(void *p, void *o)
-{
-    Object *v = (Object *)o;
-    event((Host *)p, 70 + v->id);
-    return v->view ? o : NULL;
-}
-static void scroll(void *p, void *o)
-{
-    event((Host *)p, 80 + ((Object *)o)->id);
-}
-static void missing(void *p)
-{
-    event((Host *)p, 90);
 }
 static int playing(void *p)
 {
@@ -380,25 +354,6 @@ static void bind_runtime(void *p, MMSceneRuntimeServices *out)
     s.snapshot = snapshot;
     *out = s;
 }
-static void clean(void *p, void *o)
-{
-    event((Host *)p, 100 + ((Object *)o)->id);
-}
-static MMScenePlaybackServices playback(Host *h)
-{
-    MMScenePlaybackServices s = {0};
-    s.context = h;
-    s.owner = &h->owner;
-    s.lifetime = lifetime;
-    s.story = story;
-    s.visible = visible;
-    s.view = view;
-    s.scroll = scroll;
-    s.missing_view = missing;
-    s.bind_runtime = bind_runtime;
-    s.clean_text = clean;
-    return s;
-}
 static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *q)
 {
     Object *o = p;
@@ -444,6 +399,17 @@ static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
     return apply(context, &o->caption, &o->box, &runtime);
 }
 
+static MMScenePlaybackServices playback(Host *h)
+{
+    MMScenePlaybackServices s = {0};
+    s.context = h;
+    s.owner = &h->owner;
+    s.lifetime = lifetime;
+    s.with_caption = with_caption;
+    s.bind_runtime = bind_runtime;
+    return s;
+}
+
 static void test_playback_caption_runtime(void)
 {
     static const int startup[] = {36, 70, 80, 42, 72, 82, 75, 90, 91, 93};
@@ -455,11 +421,6 @@ static void test_playback_caption_runtime(void)
     init_scene_members(&h.owner, &h.members);
     h.owner.data.firstFrame = 0;
     s = playback(&h);
-    s.with_caption = with_caption;
-    s.story = s.visible = NULL;
-    s.view = NULL;
-    s.scroll = s.clean_text = NULL;
-    s.missing_view = NULL;
     CHECK(mm_scene_member_append(&h.owner, MM_SCENE_ACTORS, &h.objects[6]));
     for (i = 0; i < 6; ++i)
     {
@@ -506,27 +467,17 @@ static void test_playback(void)
         expect(&h, e, 2);
     }
     h.objects[1].valid = 1;
-    for (i = 0; i < 6; ++i)
-        CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, &h.objects[i]));
-    h.objects[0].story = h.objects[0].visible = 1;
-    h.objects[1].story = 1;
-    h.objects[2].first = 1;
-    h.objects[3].first = 0;
-    h.objects[4].valid = 0;
-    h.objects[5].view = 0;
     CHECK(mm_scene_start_playing(&s));
     {
-        const int e[] = {30, 31, 32, 50, 60, 70, 80, 51, 61, 51, 52, 52, 42, 72,
-                         82, 53, 53, 43, 54, 54, 44, 55, 55, 45, 75, 90, 91, 93};
-        expect(&h, e, 28);
+        const int e[] = {30, 31, 32, 91, 93};
+        expect(&h, e, 5);
     }
     mm_scene_stop_playing(&s);
     {
-        const int e[] = {92, 100, 101, 102, 103, 104, 105};
-        expect(&h, e, 7);
+        const int e[] = {92};
+        expect(&h, e, 1);
     }
     mm_scene_member_clear(&h.owner, MM_SCENE_ACTORS);
-    mm_scene_member_clear(&h.owner, MM_SCENE_TEXTS);
     CHECK(mm_scene_start_playing(&s));
     {
         const int e[] = {91};
@@ -584,7 +535,7 @@ static int startup_replay_actor(void *p, void *object, MMU32 enabled)
 static void test_prepare_playback(void)
 {
     static const int trace[] = {120, 122, 123, 124, 125, 124, 126, 127, 128,
-                                130, 132, 30, 32, 51, 61, 71, 81, 91, 93};
+                                130, 132, 30, 32, 71, 81, 91, 93};
     int fail;
     for (fail = 0; fail < 3; ++fail)
     {
@@ -602,7 +553,9 @@ static void test_prepare_playback(void)
         h.sounds.duration = MM_FRAME_SOUND_SHORT;
         h.owner.runtime.disabled = MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_TEXTS;
         h.objects[2].valid = fail != 2;
-        h.objects[1].story = h.objects[1].visible = 1;
+        h.objects[1].caption.story = 1;
+        h.objects[1].caption.first = h.objects[1].caption.current = h.owner.data.currentFrame;
+        h.objects[1].caption.end = h.owner.data.currentFrame + 1;
         CHECK(mm_scene_member_append(&h.owner, MM_SCENE_ACTORS, &h.objects[0]));
         CHECK(mm_scene_member_append(&h.owner, MM_SCENE_ACTORS, &h.objects[2]));
         CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, &h.objects[1]));
@@ -632,7 +585,7 @@ static void test_prepare_playback(void)
         runtime.replay_actor = startup_replay_actor;
         play = playback(&h);
         CHECK(mm_scene_prepare_playback(&h.sounds, &selection, &runtime, &play) == !fail);
-        expect(&h, trace, fail == 1 ? 10 : (fail == 2 ? 13 : 19));
+        expect(&h, trace, fail == 1 ? 10 : (fail == 2 ? 13 : 17));
         mm_scene_track_dispose(track);
     }
 }

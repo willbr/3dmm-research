@@ -553,33 +553,25 @@ static int with_caption(void *context, void *caption, MMTextBoxRuntimeApply appl
     return apply(operation_context, &probe->captions[index], &probe->boxes[index], &runtime);
 }
 
-static void scans_and_steps_captions(int use_runtime)
+static void scans_and_steps_captions(void)
 {
     Fixture f = {0};
     CaptionScrollProbe probe = {0};
-    MMSceneCaptionScrollServices services = {NULL, caption_needs_scroll, caption_scroll, NULL};
+    MMSceneCaptionScrollServices services = {NULL, with_caption};
     services.context = &probe;
-    if (use_runtime)
-    {
-        services.with_caption = with_caption;
-        services.needs_scroll = services.scroll = NULL;
-    }
     init(&f);
     add_members(&f, MM_SCENE_ACTORS, 1);
     CHECK(!mm_scene_playback_scroll(&f.owner, NULL, &services));
     add_members(&f, MM_SCENE_TEXTS, 2);
     probe.remaining[0] = 1;
     probe.remaining[1] = 2;
-    if (use_runtime)
-    {
-        probe.captions[0].story = 1;
-        probe.captions[1].first = 3;
-        probe.captions[1].current = 4;
-        CHECK(!mm_scene_playback_scroll(&f.owner, &probe.scrolling, &services));
-        CHECK(!probe.queries[0] && !probe.queries[1] && !probe.scrolling);
-        probe.captions[0].story = 0;
-        probe.captions[1].current = 3;
-    }
+    probe.captions[0].story = 1;
+    probe.captions[1].first = 3;
+    probe.captions[1].current = 4;
+    CHECK(!mm_scene_playback_scroll(&f.owner, &probe.scrolling, &services));
+    CHECK(!probe.queries[0] && !probe.queries[1] && !probe.scrolling);
+    probe.captions[0].story = 0;
+    probe.captions[1].current = 3;
 
     CHECK(mm_scene_playback_scroll(&f.owner, NULL, &services) == 1);
     CHECK(probe.queries[0] == 1 && probe.queries[1] == 0);
@@ -1040,8 +1032,7 @@ int main(void)
 {
     seeks();
     prepares_playback_frame();
-    scans_and_steps_captions(0);
-    scans_and_steps_captions(1);
+    scans_and_steps_captions();
     replays_playback_scene();
     actor_owner_playback();
     actor_owner_lifetimes(-4);

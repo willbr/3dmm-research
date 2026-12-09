@@ -2391,11 +2391,12 @@ publication, including partial write failures. Native adapters supply typed
 String/enum/file conversions and common undo/navigation/list effects.
 
 Playback startup refreshes actor lifetimes in list order and stops at the first
-failure. Captions scroll when they are visible story text or nonstory text whose
-lifetime starts at the current frame, then startup forces prerendering. Missing
-caption views diagnose/skip instead of dereferencing null. Shutdown ends
-prerendering before cleaning caption views. Typed services retain actor/caption
-internals, view scrolling/cleanup and the existing C prerender entry points.
+unplaced actor or a failed alternate lifetime query. It resets scroll for
+visible story text and nonstory text whose lifetime starts at the current frame,
+then starts prerendering. An eligible caption without a view emits a diagnostic
+and startup continues. Playback scroll queries and steps use the same C89
+caption runtime. Stop restores the world and cached actors before restoring
+caption view bounds. The native host supplies caption state and view services.
 
 The native trace covers explicit name/transition payload swaps, public edits,
 transition-file round trips and playback lifecycle calls with real actors.

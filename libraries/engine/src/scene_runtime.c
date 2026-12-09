@@ -295,18 +295,7 @@ int mm_scene_playback_scroll(const MMSceneOwner *owner, int *scrolling, const MM
     int status, stepped = 0;
     for (i = 0; (caption = mm_scene_member_at(owner, MM_SCENE_TEXTS, i)) != NULL; ++i)
     {
-        if (s->with_caption)
-            status = s->with_caption(s->context, caption, scroll_caption, scrolling);
-        else
-        {
-            status = s->needs_scroll(s->context, caption);
-            if (status > 0 && scrolling)
-            {
-                int step = s->scroll(s->context, caption);
-                if (step < 0)
-                    return step;
-            }
-        }
+        status = s->with_caption(s->context, caption, scroll_caption, scrolling);
         if (status < 0)
             return status;
         if (!status)

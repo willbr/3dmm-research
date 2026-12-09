@@ -67,9 +67,7 @@ extern "C"
     typedef struct MMSceneCaptionScrollServices
     {
         void *context;
-        int (*needs_scroll)(void *, void *caption);
-        int (*scroll)(void *, void *caption);
-        /* Optional guarded scope for the live C89 caption and its services. */
+        /* Guarded scope for the live C89 caption and its services. */
         int (*with_caption)(void *, void *caption, MMTextBoxRuntimeApply, void *);
     } MMSceneCaptionScrollServices;
     /* Query stops on the first eligible caption. A stepping pass visits all

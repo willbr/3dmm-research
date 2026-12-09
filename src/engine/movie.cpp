@@ -1880,7 +1880,7 @@ Movie::RenderHost::RenderHost(PMovie movie)
 {
     AlarmHost *host = this;
     captions = {
-        host, nullptr, nullptr,
+        host,
         [](void *context, void *caption, MMTextBoxRuntimeApply operation, void *operationContext) {
             return static_cast<AlarmHost *>(context)->Guard([&] {
                 return TextBox::_WithRuntime(caption, operation, operationContext);
@@ -1894,7 +1894,6 @@ Movie::RenderHost::RenderHost(PMovie movie)
                 return 1;
             });
         },
-        nullptr,
         [](void *context, MMMovieSceneOperation run, void *request) {
             auto &h = *static_cast<AlarmHost *>(context);
             return h.Guard([&] {

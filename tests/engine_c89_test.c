@@ -1712,10 +1712,10 @@ static void play_runtime_selection(void *p, MMSceneSelectionServices *selection)
     s.invalidate = s.action_menu = s.text_notice = play_runtime_selection_notice;
     *selection = s;
 }
-static int play_runtime_lifetime(void *p, int text, void *actor, MMI32 *first, MMI32 *last)
+static int play_runtime_lifetime(void *p, void *actor, MMI32 *first, MMI32 *last)
 {
     PlayRuntimeFixture *f = p;
-    CHECK(!text && actor == &f->scene && f->playback.playing);
+    CHECK(actor == &f->scene && f->playback.playing);
     *first = f->scene.data.firstFrame;
     *last = f->scene.data.lastFrame;
     output_record(&f->output, 'J');
@@ -2053,16 +2053,6 @@ static int render_bind_view(void *context, void *view)
     return f->scenario == R_BIND_VIEW_FAIL ? -27 : 1;
 }
 
-static int render_scroll(void *context, int *scrolling)
-{
-    RenderRuntimeFixture *f = context;
-    CHECK((scrolling != NULL) == (f->scenario == R_SCROLL));
-    if (scrolling)
-        CHECK(scrolling == &f->playback.scrolling && !*scrolling);
-    output_record(&f->output, scrolling ? 'q' : 'Q');
-    return 0;
-}
-
 static int render_caption_call(void *context, MMTextBoxOperation operation, MMTextBoxRequest *request)
 {
     RenderRuntimeFixture *f = context;
@@ -2347,7 +2337,7 @@ static int render_world_scope(void *context, MMWorldAccess access, MMWorldApply 
     return apply(request, &world);
 }
 
-static void check_render_runtime(int use_caption_scope)
+static void check_render_runtime(void)
 {
     static const char *const expected[] = {"TvFPwdDQTfAW", "TvFPwdDQTsSICKRW", "TvFPwdDQT", "TvFPwdDQTfA!",
                                            "TvFPwdDQTsSIOCK!", "TvFPwdDQTsSICKR!", "TvFPwdDQTf", "TvFqBTfAW",
@@ -2361,12 +2351,13 @@ static void check_render_runtime(int use_caption_scope)
         MMMovieWorldServices world = {NULL, NULL, NULL, render_scene_owner, render_world_scope};
         MMMovieViewRefreshServices refresh = {NULL, render_display_refresh, NULL, NULL};
         MMMovieFrameDisplayServices display = {NULL, render_display_effect, NULL, NULL};
-        MMMovieRenderServices services = {NULL, NULL, NULL, NULL, render_scroll,
+        MMMovieRenderServices services = {NULL, NULL, NULL, NULL,
                                           render_movie_scene_scope, render_scene_scope, render_effect, NULL, NULL,
                                           render_bind_view};
-        MMSceneCaptionScrollServices captions = {NULL, NULL, NULL, render_caption};
+        MMSceneCaptionScrollServices captions = {NULL, render_caption};
         void *member = &f;
         MMSceneMemberList *actors = &f.outgoing.members[MM_SCENE_ACTORS];
+        MMSceneMemberList *roster = &f.outgoing.members[MM_SCENE_TEXTS];
         int switches = i == R_SWITCH || i == R_SWITCH_FAIL || i == R_REPLAY_FAIL || i == R_SWITCH_SCOPE_FAIL;
         int result = i == R_ABORT ? -11 : i == R_SCOPE_FAIL ? -13 : i == R_SWITCH_SCOPE_FAIL ? -17 :
                      i == R_WORLD_SCOPE_FAIL ? -19 : i == R_DISPLAY_SCOPE_FAIL ? -23 : i == R_BIND_VIEW_FAIL ? -27 : 1;
@@ -2374,11 +2365,14 @@ static void check_render_runtime(int use_caption_scope)
         actors->storage.buffers[0].data = (unsigned char *)&member;
         f.incoming.members[MM_SCENE_ACTORS] = *actors;
         f.restored.members[MM_SCENE_ACTORS] = *actors;
+        roster->count = 1;
+        roster->storage.buffers[0].data = (unsigned char *)&member;
         f.outgoing.movie = f.incoming.movie = f.restored.movie = &f;
         f.scenario = i;
-        services.context = alarm.context = &f;
+        services.context = alarm.context = captions.context = &f;
         services.alarm = &alarm;
         services.world = &world;
+        services.caption_scroll = &captions;
         services.display = &display;
         world.context = refresh.context = display.context = &f;
         world.movie = &f.movie;
@@ -2404,15 +2398,6 @@ static void check_render_runtime(int use_caption_scope)
         f.restored.data.firstFrame = -3;
         f.incoming.data.lastFrame = f.restored.data.lastFrame = 5;
         f.incoming.data.currentFrame = f.restored.data.currentFrame = 2;
-        if (use_caption_scope)
-        {
-            MMSceneMemberList *roster = &f.outgoing.members[MM_SCENE_TEXTS];
-            roster->count = 1;
-            roster->storage.buffers[0].data = (unsigned char *)&member;
-            captions.context = &f;
-            services.caption_scroll = &captions;
-            services.scroll = NULL;
-        }
         mm_playback_state_init(&f.playback);
         f.playback.playing = f.playback.unpaced = 1;
         f.playback.scrolling = i == R_SCROLL;
@@ -2533,8 +2518,7 @@ int main(void)
     check_startup_failure();
     check_play_runtime();
     check_display_frame();
-    check_render_runtime(0);
-    check_render_runtime(1);
+    check_render_runtime();
     check_caption_render();
     check_caption_owner();
     check_timing_input();

@@ -54,11 +54,7 @@ extern "C"
     {
         void *context;
         MMSceneOwner *owner;
-        int (*lifetime)(void *, int text, void *, MMI32 *first, MMI32 *last);
-        int (*story)(void *, void *), (*visible)(void *, void *);
-        void *(*view)(void *, void *);
-        void (*scroll)(void *, void *view), (*missing_view)(void *);
-        void (*clean_text)(void *, void *);
+        int (*lifetime)(void *, void *actor, MMI32 *first, MMI32 *last);
         MMTextBoxRuntimeScope with_caption;
         void (*bind_actor_playback)(void *actor, struct MMActorPlaybackServices *);
         void (*bind_runtime)(void *context, struct MMSceneRuntimeServices *);
@@ -74,9 +70,9 @@ extern "C"
      * lifetime can still play. Visible story text and nonstory text starting
      * at the current frame scroll. Missing views diagnose and skip. Then
      * bind the scene runtime and force prerender startup. Stop binds the
-     * runtime and ends prerender before cleaning caption views. When supplied,
-     * the caption runtime scope provides these effects and a negative result
-     * stops the current operation.
+     * runtime and ends prerender before restoring caption view bounds.
+     * The caption runtime scope is required for scenes with captions. Its
+     * negative result stops the current operation.
      * Lists are borrowed, dynamically counted each iteration and cannot be
      * reentered/mutated by callbacks. */
     int mm_scene_start_playing(const MMScenePlaybackServices *);

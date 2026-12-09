@@ -5388,8 +5388,13 @@ The native scene-content fixture now calls C89 startup and stop directly.
 Studio and the fixture bind the same live actor, caption and scene services.
 The legacy Scene startup and stop methods have been removed.
 
-Next, use the caption runtime for all scene startup and cleanup calls.
-Migrate the remaining C fixtures and remove the alternate caption callbacks.
+Playback startup, scrolling and stop cleanup now bind the same C89 caption
+runtime. Startup resets eligible captions before prerendering. Stop restores
+caption view bounds after restoring the world. The C fixtures exercise the
+live caption runtime, and the alternate callbacks are gone.
+
+Next, use the C89 actor owner for all startup lifetime refreshes.
+Move the remaining fixtures off the alternate actor lifetime callback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

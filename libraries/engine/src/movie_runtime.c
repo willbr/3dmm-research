@@ -429,9 +429,7 @@ int mm_movie_render_world(const MMMovieWorldServices *s)
 
 static int scroll_captions(int *scrolling, const MMMovieRenderServices *s)
 {
-    if (s->caption_scroll)
-        return mm_scene_playback_scroll(s->world->scene_owner(s->world->scenes->open), scrolling, s->caption_scroll);
-    return s->scroll(s->context, scrolling);
+    return mm_scene_playback_scroll(s->world->scene_owner(s->world->scenes->open), scrolling, s->caption_scroll);
 }
 
 static int render_scene_frame(void *context, const MMSceneRuntimeServices *scene)

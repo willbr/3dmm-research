@@ -124,11 +124,10 @@ extern "C"
         const MMMovieWorldServices *world;
         const MMAlarmPlaybackServices *alarm;
         int (*read_volume)(void *, MMI32 *volume);
-        int (*scroll)(void *, int *scrolling);
         MMMovieSceneScope with_movie_scenes;
         MMSceneRuntimeScope with_scene;
         int (*effect)(void *, MMMovieRenderEffect, MMI32 value);
-        /* Optional caption runtime for queries and steps on the open scene. */
+        /* Caption runtime for queries and steps on the open scene. */
         const struct MMSceneCaptionScrollServices *caption_scroll;
         const MMMovieFrameDisplayServices *display;
         int (*bind_view)(void *, void *view);
