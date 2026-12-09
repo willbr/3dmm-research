@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_runtime.h"
 #include "mm/actor_owner.h"
+#include "mm/actor_sound_edit.h"
 #include "mm/body_runtime.h"
 
 static int seek_live_actor(void *actor, MMI32 frame, int *sound, const MMSceneRuntimeServices *s)
@@ -260,6 +261,34 @@ int mm_scene_goto(MMI32 target, const MMSceneRuntimeServices *s)
 int mm_scene_apply_seek(void *frame, const MMSceneRuntimeServices *s)
 {
     return mm_scene_goto(*(const MMI32 *)frame, s);
+}
+
+int mm_scene_frame_has_sound(const MMSceneEventServices *s)
+{
+    const MMSceneOwner *scene = s->owner;
+    const MMSceneTrack *track = &scene->tracks[MM_SCENE_FRAMES];
+    const MMActorMotionServices motion = mm_actor_track_motion_services();
+    MMSceneTrackEvent event;
+    MMI32 i;
+    for (i = scene->runtime.next_event - 1; i >= 0; --i)
+    {
+        if (!mm_scene_track_get(track, i, &event) || event.frame != scene->data.currentFrame)
+            break;
+        if (event.kind == MM_SCENE_PLAY_SOUND)
+            return 1;
+    }
+    for (i = 0; i < mm_scene_member_count(scene, MM_SCENE_ACTORS); ++i)
+    {
+        const MMActorOwner *actor = s->actor_owner(s->context, mm_scene_member_at(scene, MM_SCENE_ACTORS, i));
+        if (mm_actor_sound_in_frame(&actor->runtime.state, actor->track.events, scene->data.currentFrame, &motion))
+            return 1;
+    }
+    return 0;
+}
+
+void mm_scene_refresh_sound_indicator(const MMSceneRuntimeServices *s)
+{
+    s->notice(s->context, MM_SCENE_SOUND_INDICATOR, mm_scene_frame_has_sound(&s->events));
 }
 
 int mm_scene_prepare_playback_frame(const MMSceneRuntimeServices *s)

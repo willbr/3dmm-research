@@ -28,7 +28,6 @@ extern "C"
         MMSceneSound *sound;
         MMI32 style;
     } MMSceneSoundUndo;
-    struct MMActorOwner;
     typedef struct MMSceneSoundEditServices
     {
         void *context;
@@ -39,8 +38,6 @@ extern "C"
         MMMovieSoundServices (*movie_sound)(void *);
         MMU32 (*unused_child)(void *);
         void *(*fetch_input)(void *, const MMTag *);
-        /* Borrow the core owner of an actor in the live scene roster. */
-        const struct MMActorOwner *(*actor_owner)(void *, void *actor);
         void (*dirty)(void *), (*sound_frame)(void *, int value);
         void *(*new_undo)(void *);
         MMSceneSoundUndo *(*undo_state)(void *, void *undo);
@@ -82,7 +79,6 @@ extern "C"
     void mm_scene_sound_volume(MMI32 style, MMI32 volume, const MMSceneSoundEditServices *);
     /* Validate all distinct on-frame styles before applying allocation-free edits. */
     int mm_scene_sound_apply_levels(const MMSoundLevelEdit *, MMU32 count, const MMSceneSoundEditServices *);
-    void mm_scene_sound_update_indicator(const MMSceneSoundEditServices *);
     int mm_scene_sound_add_undo(int loop, int queue, MMI32 volume, MMI32 style, MMTag *tag,
                                       const MMSceneSoundEditServices *);
     int mm_scene_sound_remove_undo(MMI32 style, const MMSceneSoundEditServices *);

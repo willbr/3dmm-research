@@ -189,6 +189,11 @@ static void indicator(void *p, int value)
     e->indicator = value;
     ++e->indicators;
 }
+static void indicator_notice(void *p, int notice, int value)
+{
+    CHECK(notice == MM_SCENE_SOUND_INDICATOR);
+    indicator(p, value);
+}
 static void diagnostic(void *p, int issue)
 {
     Editor *e = (Editor *)p;
@@ -359,7 +364,6 @@ static void editor_init(Editor *e)
     s->movie_sound = movie_sound;
     s->unused_child = unused_child;
     s->fetch_input = fetch_input;
-    s->actor_owner = actor_owner;
     s->dirty = dirty;
     s->sound_frame = indicator;
     s->new_undo = new_undo;
@@ -371,6 +375,7 @@ static void editor_init(Editor *e)
     v = &s->events;
     v->context = e;
     v->owner = &e->owner;
+    v->actor_owner = actor_owner;
     v->duplicate_sound = event_duplicate;
     v->play_sound = event_play;
     v->diagnostic = playback_issue;
@@ -562,12 +567,16 @@ static void indicators_and_restore(void)
 {
     Editor e;
     MMActorOwner actors[3];
+    MMSceneRuntimeServices runtime = {0};
     MMActorEvent sound_event = {0};
     MMActorEvent freeze_event = {0};
     MMActorSound sound = {0};
     const MMI32 frozen = 1;
     int i, missing;
     editor_init(&e);
+    runtime.context = &e;
+    runtime.events = e.s.events;
+    runtime.notice = indicator_notice;
     memset(actors, 0, sizeof(actors));
     for (i = 0; i < 3; ++i)
         CHECK(mm_scene_member_append(&e.owner, MM_SCENE_ACTORS, &actors[i]));
@@ -587,11 +596,11 @@ static void indicators_and_restore(void)
     actors[1].runtime.state.frame = 1;
     actors[1].runtime.state.nextEvent = 2;
     e.owner.runtime.disabled = 65535;
-    mm_scene_sound_update_indicator(&e.s);
+    mm_scene_refresh_sound_indicator(&runtime);
     CHECK(e.indicator && e.actor_calls == 2 && e.last_actor == &actors[1]);
     seed(&e, 4);
     e.actor_calls = 0;
-    mm_scene_sound_update_indicator(&e.s);
+    mm_scene_refresh_sound_indicator(&runtime);
     CHECK(e.indicator && !e.actor_calls);
     mm_scene_sound_volume(4, 45, &e.s);
     CHECK(frame_packet(&e, 0)->vlm == 45 &&
@@ -601,12 +610,12 @@ static void indicators_and_restore(void)
           e.owner.runtime.background_frame == 1);
     e.actor_calls = 0;
     actors[1].runtime.state.nextEvent = 1;
-    mm_scene_sound_update_indicator(&e.s);
+    mm_scene_refresh_sound_indicator(&runtime);
     CHECK(!e.indicator && e.actor_calls == 3 && e.last_actor == &actors[2]);
     e.actor_calls = 0;
     actors[1].runtime.state.nextEvent = 2;
     mm_scene_member_move(&e.owner, MM_SCENE_ACTORS, 1, 0);
-    mm_scene_sound_update_indicator(&e.s);
+    mm_scene_refresh_sound_indicator(&runtime);
     CHECK(e.indicator && e.actor_calls == 1 && e.last_actor == &actors[1]);
     mm_scene_member_clear(&e.owner, MM_SCENE_ACTORS);
     mm_storage_dispose(&e.owner.members[MM_SCENE_ACTORS].storage);

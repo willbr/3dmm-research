@@ -562,11 +562,6 @@ MMActorSubrouteEditServices Actor::_SubrouteEditServices()
     s.bind_scene_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
         Scene::BindRuntime(static_cast<Actor *>(p)->_Scene(), runtime);
     };
-    s.refresh_scene = [](void *p) {
-        auto scene = static_cast<PScene>(p);
-        scene->UpdateSndFrame();
-        scene->Pmvie()->InvalViewsAndScb();
-    };
     s.diagnostic=[](void *,int fault) {
         switch (fault) {
         case MM_SUBROUTE_BAD_LIFETIME: PushErc(ercSocBadFrameSlider); break;

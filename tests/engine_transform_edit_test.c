@@ -1,6 +1,7 @@
 #include "engine_subroute_edit_fixture.h"
 #include "mm/actor_owner.h"
 #include "mm/actor_transform_edit.h"
+#include "mm/frame_sound.h"
 #include "mm/scene_runtime.h"
 #include <limits.h>
 typedef struct TransformFixture
@@ -12,8 +13,9 @@ typedef struct TransformFixture
     MMI32 scene_frame,target;
     MMActorOwner actor;
     MMSceneOwner scene;
+    MMFrameSoundQueue sounds;
     void *caption;
-    int restoring, refreshed;
+    int restoring, refreshed, indicator, discarded;
 } TransformFixture;
 static int trans_reserve(void *p,MMU32 count,MMU32 bytes)
 {
@@ -176,7 +178,24 @@ static MMActorTransformEditServices time_init(TransformFixture *f)
     return s;
 }
 static int idle(void *p) { (void)p; return 0; }
-static void notice(void *p,int kind,int value) { (void)p; (void)kind; (void)value; }
+static void notice(void *p, int kind, int value)
+{
+    TransformFixture *f = p;
+    if (f->restoring && kind == MM_SCENE_SOUND_INDICATOR)
+    {
+        CHECK(value == 0 && f->discarded == 1 && !f->sounds.count && !f->refreshed);
+        CHECK(f->scene.data.currentFrame == 11 && f->scene.data.lastFrame == 19);
+        CHECK(f->scene.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
+        ++f->indicator;
+    }
+    if (kind == MM_SCENE_INVALIDATE_VIEWS_AND_SCROLLBARS)
+    {
+        CHECK(f->restoring && f->indicator == 1);
+        ++f->refreshed;
+    }
+}
+static void retain_sound(void *p) { (void)p; }
+static void discard_sound(void *p) { ++((TransformFixture *)p)->discarded; }
 static int seek_caption(void *p, MMTextBoxRuntimeApply apply, void *request)
 {
     TransformFixture *f = p;
@@ -199,23 +218,18 @@ static void bind_scene(void *p, MMSceneRuntimeServices *out)
     MMSceneRuntimeServices scene = {0};
     scene.context = f;
     scene.events.owner = &f->scene;
+    scene.events.sound_playback.queue = &f->sounds;
     scene.events.with_caption = seek_caption;
     scene.playing = scene.recording = idle;
     scene.notice = notice;
     *out = scene;
-}
-static void refresh_scene(void *p)
-{
-    TransformFixture *f = p;
-    CHECK(f->restoring && f->scene.data.currentFrame == 11 && f->scene.data.lastFrame == 19);
-    CHECK(f->scene.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
-    ++f->refreshed;
 }
 static void live_time_test(void)
 {
     TransformFixture f;
     MMActorTransformEditServices s;
     MMSceneMemberList *captions;
+    MMFrameSoundRequest request = {0};
     int failure;
     for (failure = 0; failure < 2; ++failure)
     {
@@ -231,14 +245,19 @@ static void live_time_test(void)
         s.seek_scene = NULL;
         s.subroute.live = &f.actor;
         s.subroute.bind_scene_runtime = bind_scene;
-        s.subroute.refresh_scene = refresh_scene;
         CHECK(mm_actor_transform_time(&f.sub.base.state,&f,&f,9,&tables,&s) == !failure);
         CHECK(f.scene.data.currentFrame == 20 && f.scene.data.lastFrame == 20);
         CHECK(f.sub.base.state.frame == 20 && f.sub.base.state.cel == 99 && f.bars == !failure);
         CHECK(f.scene.runtime.publication.phase == (failure ? MM_MOVIE_FRAME_PARTIAL : MM_MOVIE_FRAME_COMMITTED));
+        CHECK(mm_frame_sound_queue_init(&f.sounds, NULL, retain_sound, discard_sound, 0));
+        f.sounds.duration = MM_FRAME_SOUND_SHORT;
+        request.sound = &f;
+        request.queued = 1;
+        CHECK(mm_frame_sound_queue_enqueue(&f.sounds, &request, 0) && f.sounds.count == 1);
         f.restoring = f.fail_scene = 1;
         mm_actor_edit_restore_scene(11, 19, &s.subroute);
-        CHECK(f.refreshed == 1 && f.scene.data.lastFrame == 19);
+        CHECK(f.indicator == 1 && f.refreshed == 1 && f.scene.data.lastFrame == 19);
+        mm_frame_sound_queue_dispose(&f.sounds);
         done(&f.sub);
     }
 }

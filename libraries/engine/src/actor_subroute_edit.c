@@ -48,7 +48,8 @@ void mm_actor_edit_restore_scene(MMI32 frame, MMI32 last, const MMActorSubrouteE
     scene.events.owner->data.lastFrame = last;
     if (scene.events.sound_playback.queue)
         mm_frame_sound_queue_clear(scene.events.sound_playback.queue);
-    s->refresh_scene(scene.context);
+    mm_scene_refresh_sound_indicator(&scene);
+    scene.notice(scene.context, MM_SCENE_INVALIDATE_VIEWS_AND_SCROLLBARS, 0);
 }
 
 unsigned short mm_actor_edit_average_angle(unsigned short a,unsigned short b,MMI32 weight)

@@ -26,6 +26,7 @@ extern "C"
     };
     struct MMPlaybackState;
     struct MMActorPlaybackServices;
+    struct MMActorOwner;
     typedef struct MMSceneEventServices
     {
         void *context;
@@ -48,6 +49,8 @@ extern "C"
         /* Bind a live actor after its scene is attached. The same binding is
          * used for authored startup, frame seeks and cue replay. */
         void (*bind_actor_playback)(void *actor, struct MMActorPlaybackServices *);
+        /* Borrow an actor's state and tracks when checking the sound marker. */
+        const struct MMActorOwner *(*actor_owner)(void *, void *actor);
     } MMSceneEventServices;
     /* Valid native-order event payloads and initialized state/services required.
      * Synchronous callbacks must not reenter dispatch. Sound playback by row

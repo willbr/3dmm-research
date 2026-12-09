@@ -1836,6 +1836,12 @@ static int play_runtime_body_attached(void *p, void *actors)
     CHECK(!actors);
     return 0;
 }
+static const MMActorOwner *borrow_runtime_actor(void *p, void *actor)
+{
+    (void)p;
+    return actor;
+}
+
 static void play_runtime_actor_services(void *p, MMActorPlaybackServices *out)
 {
     MMActorOwner *actor = p;
@@ -1858,6 +1864,7 @@ static void play_runtime_bind_scene(void *p, MMSceneRuntimeServices *runtime)
     s.events.owner = &f->scene;
     s.events.play_sound = play_runtime_background;
     s.events.bind_actor_playback = play_runtime_actor_services;
+    s.events.actor_owner = borrow_runtime_actor;
     s.notice = play_runtime_seek_notice;
     s.playing = play_runtime_playing;
     s.with_world = play_runtime_world;
@@ -2295,6 +2302,7 @@ static void render_bind_runtime(void *scene, MMSceneRuntimeServices *services)
     runtime.movie = f->movie.session;
     runtime.events.owner = owner;
     runtime.events.bind_actor_playback = render_bind_actor;
+    runtime.events.actor_owner = borrow_runtime_actor;
     runtime.events.with_caption = render_seek_caption;
     runtime.playing = runtime.recording = render_scene_idle;
     runtime.notice = render_scene_notice;

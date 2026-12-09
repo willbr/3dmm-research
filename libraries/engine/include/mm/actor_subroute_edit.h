@@ -30,7 +30,6 @@ typedef struct MMActorSubrouteEditServices
     /* Live scene access. The context is the actor; the bound runtime owns
      * borrowed scene services for the duration of the seek. */
     void (*bind_scene_runtime)(void *, struct MMSceneRuntimeServices *);
-    void (*refresh_scene)(void *scene_context);
     /* Rollback for callers that supply their own scene evaluator. */
     void (*restore_scene)(void *, MMI32 frame, MMI32 last);
 } MMActorSubrouteEditServices;

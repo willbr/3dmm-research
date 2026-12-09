@@ -811,9 +811,6 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
         AssertPo(scene, 0);
         return &scene->_owner;
     };
-    s.bind_sound = [](void *p, MMSceneSoundEditServices *sound) {
-        *sound = static_cast<PScene>(p)->_SoundEditServices();
-    };
     s.retain = [](void *p) { static_cast<PScene>(p)->AddRef(); };
     s.release = [](void *p) { auto scene = static_cast<PScene>(p); ReleasePpo(&scene); };
     s.scene_change = [](void *p) { static_cast<PMovie>(p)->Pmcc()->SceneChange(); };

@@ -463,6 +463,9 @@ MMSceneRuntimeServices Scene::_RuntimeServices()
         case MM_SCENE_INVALIDATE:
             scene->Pmvie()->InvalViews();
             break;
+        case MM_SCENE_INVALIDATE_VIEWS_AND_SCROLLBARS:
+            scene->Pmvie()->InvalViewsAndScb();
+            break;
         case MM_SCENE_SOUND_INDICATOR:
             scene->Pmvie()->Pmcc()->SetSndFrame(value != 0);
             break;
@@ -555,6 +558,11 @@ MMSceneEventServices Scene::_EventServices()
     s.bind_actor = [](void *p, void *actor) { static_cast<PActor>(actor)->SetPscen(static_cast<PScene>(p)); };
     s.with_caption = s.owners.with_caption;
     s.bind_actor_playback = Actor::_BindPlayback;
+    s.actor_owner = [](void *, void *p) -> const MMActorOwner * {
+        auto actor = static_cast<PActor>(p);
+        AssertPo(actor, 0);
+        return &actor->_owner;
+    };
     s.pause_type = [](void *p, int reason) {
         static_cast<PScene>(p)->Pmvie()->Pmcc()->PauseType(static_cast<WaitReason>(reason));
     };
@@ -602,11 +610,6 @@ MMSceneSoundEditServices Scene::_SoundEditServices()
         ChildChunkID value = 0;
         TrashVar(&value);
         return value;
-    };
-    s.actor_owner = [](void *, void *p) -> const MMActorOwner * {
-        auto actor = static_cast<PActor>(p);
-        AssertPo(actor, 0);
-        return &actor->_owner;
     };
     s.dirty = [](void *p) { static_cast<PScene>(p)->_MarkMovieDirty(); };
     s.sound_frame = [](void *p, int value) { static_cast<PScene>(p)->Pmvie()->Pmcc()->SetSndFrame(value != 0); };
@@ -793,8 +796,8 @@ void Scene::SetSndVlmCore(long sty, long vlmNew)
 ************************************************************ PETED ***********/
 void Scene::UpdateSndFrame(void)
 {
-    auto services = _SoundEditServices();
-    mm_scene_sound_update_indicator(&services);
+    const auto runtime = _RuntimeServices();
+    mm_scene_refresh_sound_indicator(&runtime);
 }
 
 /****************************************************

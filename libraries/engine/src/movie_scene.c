@@ -3,7 +3,7 @@
 #include "mm/movie_scene.h"
 #include "mm/movie_save.h"
 #include "mm/scene_content.h"
-#include "mm/scene_sound_edit.h"
+#include "mm/scene_runtime.h"
 
 int mm_movie_scene_cursor_select(MMI32 scene, size_t count, unsigned flags, const MMMovieSceneCursorServices *s)
 {
@@ -252,11 +252,11 @@ static MMI32 scene_frame(void *scene, const MMMovieSceneServices *s)
 
 static void update_scene_sound_indicator(void *scene, const MMMovieSceneServices *s)
 {
-    MMSceneSoundEditServices sound;
-    if (s->bind_sound)
+    MMSceneRuntimeServices runtime;
+    if (s->bind_runtime)
     {
-        s->bind_sound(scene, &sound);
-        mm_scene_sound_update_indicator(&sound);
+        s->bind_runtime(scene, &runtime);
+        mm_scene_refresh_sound_indicator(&runtime);
     }
     else
         s->sound_frame(scene);

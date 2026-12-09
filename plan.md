@@ -5496,9 +5496,14 @@ When there is no scene cue, it walks the C89 actor roster and checks the live
 actor track cursors for the current frame. Studio supplies the actor owner
 binding and publishes the result to the frame thumb.
 
-Next, move indicator refresh into the C89 scene runtime so scene switching
-and actor edit rollback can refresh it directly. Retire the movie scene sound
-edit binding used only for this refresh.
+The shared C89 scene runtime now owns the sound indicator query and refresh.
+Scene switching refreshes after the opening seek and before invalidating the
+views. Actor edit rollback restores the closing frame, flushes queued sound,
+refreshes the indicator and invalidates the views and scrollbars. The movie's
+scene switch no longer binds a sound editor for indicator refresh.
+
+Next, move dirty and sound indicator updates after single and group actor
+track undo into the C89 controller.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

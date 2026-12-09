@@ -25,7 +25,8 @@ extern "C"
         MM_SCENE_INVALIDATE,
         MM_SCENE_SOUND_INDICATOR,
         MM_SCENE_GOTO_FAILURE,
-        MM_SCENE_PRERENDER_ASSERT
+        MM_SCENE_PRERENDER_ASSERT,
+        MM_SCENE_INVALIDATE_VIEWS_AND_SCROLLBARS
     };
     /* Synchronous, borrowed services. Event groups must not be mutated/reentered
      * during play/unplay; changing their length invalidates the event cursor too.
@@ -53,6 +54,9 @@ extern "C"
     int mm_scene_goto(MMI32 target, const MMSceneRuntimeServices *);
     /* MMSceneRuntimeApply adapter for a borrowed MMI32 target frame. */
     int mm_scene_apply_seek(void *frame, const MMSceneRuntimeServices *);
+    /* Check authored cues already reached at the current scene frame. */
+    int mm_scene_frame_has_sound(const MMSceneEventServices *);
+    void mm_scene_refresh_sound_indicator(const MMSceneRuntimeServices *);
     /* A publication belongs to the current frame when it has any published phase. */
     const MMMovieLiveFrame *mm_scene_playback_position(const MMSceneOwner *);
     /* Refresh the current frame's captions with actor evaluation disabled.

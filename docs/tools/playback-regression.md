@@ -46016,3 +46016,31 @@ capture has no sound request observer. The actor-audio case reproduced its
 requests and the same 18 retail comparison verdicts.
 
 Evidence is in `tmp/c89-scene-sound-indicator`.
+
+## C89 scene sound indicator refresh (9 December 2026)
+
+The shared scene runtime now supplies the current-frame sound query and
+publishes the indicator refresh. Scene switching refreshes after its opening
+seek and before invalidating the views. Sound removal uses the same query.
+The actor rollback fixture verifies that even a partial seek restores the
+closing frame and flushes queued sound before the marker refresh and the
+view and scrollbar invalidation.
+
+Live Studio reproduced the frame marker images and identical movie bytes.
+Undo and redo returned from the second scene to frame three, where actor
+cues continued to mark the frame. The reopened cue and quiet frames also
+matched the preceding build.
+
+All 63 SDL x64 and 38 standalone x86 checks passed, including strict C89 and
+the Marcus C89 check. Native save/reopen passed on x64 and Classic x86. The
+scene, actor, caption, sound and world traces matched the recorded baselines.
+Studio and Marcus rebuilt, and Marcus relaunched.
+
+Suite `20261209T231911Z-f1ff46b6` completed all six runs. The ports
+reproduced all 16 seek images and all 16 playback positions from the preceding
+suite. Both matched 14 retail seek images, and the other two retained the
+one- and two-pixel differences. Studio reproduced the four retail sound
+requests. Mixed audio still differed from retail in both ports, and the
+Marcus capture has no sound request observer.
+
+Evidence is in `tmp/c89-scene-runtime-sound-indicator`.

@@ -47,7 +47,6 @@ extern "C"
     struct MMMovieSaveServices;
     struct MMSceneRuntimeServices;
     struct MMSceneContentServices;
-    struct MMSceneSoundEditServices;
     typedef struct MMMovieSceneServices
     {
         void *context;
@@ -66,7 +65,7 @@ extern "C"
         MMI32 (*current_frame)(void *scene);
         int (*seek_frame)(void *scene, MMI32 frame);
         void (*close)(void *scene), (*retain)(void *scene), (*release)(void *scene);
-        void (*sound_frame)(void *scene);
+        void (*sound_frame)(void *scene); /* Used when no scene runtime is bound. */
         void (*scene_change)(void *), (*invalidate)(void *);
         MMChunkEdit (*edit)(void *resources);
         int (*write)(void *, void *scene, MMU32 *number);
@@ -92,8 +91,6 @@ extern "C"
         void (*bind_content)(void *scene, struct MMSceneContentServices *);
         /* Owner creation and state services replace create and close when supplied. */
         MMSceneOwnerServices owners;
-        /* When present, this replaces sound_frame. */
-        void (*bind_sound)(void *scene, struct MMSceneSoundEditServices *);
         /* When present, the native cache loader replaces read. */
         MMSceneLoadScope with_scene_load;
     } MMMovieSceneServices;

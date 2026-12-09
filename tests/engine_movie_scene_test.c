@@ -5,7 +5,6 @@
 #include "mm/movie_scene_journal.h"
 #include "mm/material_resource.h"
 #include "mm/scene_runtime.h"
-#include "mm/scene_sound_edit.h"
 #include "movie_scene_session_fixture.h"
 #include "scene_snapshot_fixture.h"
 #include <stdio.h>
@@ -62,6 +61,7 @@ struct Test
     MMI32 invalidated_frame;
     MMSceneOwner runtime_owner;
     int runtime_starts, runtime_seeks, hidden_actors, scene_loaded;
+    int runtime_marker_count, runtime_markers[4];
     int change_index[8], change_open[8];
     int saves, deletes, adds, removes;
     int dirty, rollcall, errors, enabled, played, flushed, cleared, missing;
@@ -540,33 +540,24 @@ static void runtime_pause(void *p, int reason)
 static void runtime_notice(void *p, int notice, int value)
 {
     Test *t = p;
-    (void)value;
     if (notice == MM_SCENE_INVALIDATE)
     {
         if (!t->state.open || t->state.index != 0)
             abort();
         ++t->runtime_seeks;
     }
+    if (notice == MM_SCENE_SOUND_INDICATOR)
+    {
+        if (!t->state.open || t->state.index != 0 || t->runtime_marker_count >= 4 ||
+            (t->runtime_marker_count < 2 && t->invalidates))
+            abort();
+        t->runtime_markers[t->runtime_marker_count++] = value;
+    }
 }
 static int runtime_idle(void *p)
 {
     (void)p;
     return 0;
-}
-static void publish_sound_indicator(void *p, int has_sound)
-{
-    Test *t = p;
-    if (!has_sound || !t->state.open || t->state.index != 0 || t->invalidates)
-        abort();
-    ++t->sound;
-}
-static void bind_sound(void *p, MMSceneSoundEditServices *services)
-{
-    Test *t = ((Scene *)p)->test;
-    memset(services, 0, sizeof(*services));
-    services->context = t;
-    services->events.owner = &t->runtime_owner;
-    services->sound_frame = publish_sound_indicator;
 }
 static void bind_runtime(void *p, MMSceneRuntimeServices *runtime)
 {
@@ -590,7 +581,6 @@ static int typed_runtime(void)
     const MMSceneSound sound = {0};
     init(&t, 1, -1);
     t.s.bind_runtime = bind_runtime;
-    t.s.bind_sound = bind_sound;
     t.s.start = NULL;
     t.s.seek_first = NULL;
     t.s.sound_frame = NULL;
@@ -603,10 +593,12 @@ static int typed_runtime(void)
     CHECK(mm_scene_track_init(starts, NULL, 0) && mm_scene_track_init(frames, NULL, 0));
     CHECK(mm_scene_track_insert(starts, 0, sizeof(pause), pause, &start_event));
     CHECK(mm_scene_track_insert(frames, 0, sizeof(sound), &sound, &sound_event));
-    CHECK(mm_movie_scene_switch(0, &t.s) && t.runtime_starts == 1 && t.runtime_seeks == 1 && t.sound == 1);
+    CHECK(mm_movie_scene_switch(0, &t.s) && t.runtime_starts == 1 && t.runtime_seeks == 1 && !t.sound);
+    CHECK(t.runtime_marker_count == 2 && t.runtime_markers[0] == 1 && t.runtime_markers[1] == 1);
     CHECK(t.change_index[0] == -1 && t.change_open[0] && t.runtime_owner.data.currentFrame == -3);
     CHECK(mm_movie_scene_set_position(0, 7, &t.s) && t.runtime_owner.data.currentFrame == 7);
     CHECK(mm_movie_scene_rewind(&t.s) && t.runtime_owner.data.currentFrame == -3);
+    CHECK(t.runtime_marker_count == 4 && !t.runtime_markers[2] && t.runtime_markers[3] == 1);
     CHECK(t.runtime_starts == 1 && t.runtime_seeks == 3 && t.reads == 1 && t.invalidates == 2 && clean(&t));
     mm_scene_track_dispose(starts);
     mm_scene_track_dispose(frames);

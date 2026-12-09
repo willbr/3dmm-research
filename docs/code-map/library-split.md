@@ -2059,13 +2059,15 @@ behavior and resource cleanup. Full gates and retail comparison limits are in
 ### Scene sound editing and undo
 
 `scene_sound_edit.c` owns current-frame sound search, insert/replace/queue/remove,
-query, volume, preview, background offsets/playback and sound-frame indicators.
+query, volume, preview and background offsets/playback.
 It uses the C89 movie sound controller to allocate local child slots and resolve
 the input tags for preview playback. Studio supplies the bound movie.
-The indicator first checks the current-frame scene sound rows. If they have no
-cue, it visits the live C89 actor roster in order and checks the cursor span of
-each actor evaluated at the current scene frame. The first matching actor cue
-sets the indicator. Studio lends the actor owner and publishes the marker.
+`scene_runtime.c` checks the current-frame scene sound rows first. If they have
+no cue, it visits the live actor roster in order and checks the cursor span of
+each actor evaluated at the current scene frame. Scene switching, sound removal
+and actor edit rollback use this query. Rollback refreshes the marker after
+flushing queued sound and before invalidating the views and scrollbars. Studio
+lends the actor owner and publishes the marker.
 It also owns sound-undo packet/style state and swap control. The native
 `SceneUndoSound` facade is declared in `inc/scene_sound_undo.h`; common MovieUndo
 targets/navigation, undo-list/object lifetime, typed groups and resource/queue
