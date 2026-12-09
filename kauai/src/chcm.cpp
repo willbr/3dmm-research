@@ -9,8 +9,9 @@
     Chunky file compiler and decompiler class implementations.
 
 ***************************************************************************/
-#include "kidframe.h" //because we need scrcomg
+#include "kidframe.h"
 #include "handle_services.h"
+#include "script_resource_host.h"
 #include "mm/chunk_forest.h"
 #include "mm/chunky_assembly.h"
 #include "mm/chunky_collection.h"
@@ -744,19 +745,18 @@ void Compiler::_ParseBodyCollection(bool fPack, int kind, ChunkTagOrType ctg, Ch
 void Compiler::_ParseBodyScript(bool fPack, bool fInfix, ChunkTagOrType ctg, ChunkNumber cno)
 {
     AssertThis(0);
-    GraphicsObjectCompiler sccg;
-    PScript pscpt;
-
-    if (pvNil == (pscpt = sccg.PscptCompileLex(_pchlx, fInfix, _pmsnkError, ttEndChunk)))
+    ScriptLexerSource source{_pchlx, _pmsnkError, {}};
+    const auto input = source.Input(MM_SCRIPT_KIDSPACE);
+    const MMScriptCompileOptions options{ScriptCompiler::kswCurSccg, ScriptCompiler::kswBackSccg, fInfix,
+                                         ttEndChunk, ScriptLexerSource::Report, &source};
+    const auto writer = mm_chunk_owner_writer(_pcfl->ReadOwner());
+    LegacyLong format = cfmtNil;
+    switch (mm_script_compile_archive(&ScriptHost(), &input, &options, &writer, ctg, cno,
+                                      fPack ? KauaiPackBlockHandle : nullptr, &format))
     {
-        _Error(ertScript);
-        return;
+    case MM_SCRIPT_ARCHIVE_COMPILE_FAILED: _Error(ertScript); break;
+    case MM_SCRIPT_ARCHIVE_SAVE_FAILED: _Error(ertOom); break;
     }
-
-    if (!ScriptInterpreter::SaveScript(pscpt, _pcfl, ctg, cno, fPack))
-        _Error(ertOom);
-
-    ScriptInterpreter::ReleaseScript(&pscpt);
 }
 
 bool Compiler::_FWriteSubfile(PChunkyFile parent, bool fPack, ChunkTagOrType ctg, ChunkNumber cno)

@@ -1932,8 +1932,8 @@ static void compile_postfix(void)
     MMScriptInput input;
     CompilerTokenSource source;
     CompileTrace trace;
+    MMScriptCompileOptions options = {10, 10, 0, ttNil, compile_diagnostic, NULL};
     Host host;
-    MMScriptEmitter *emitter;
     MMCompiledScript *script;
     MMScriptVM vm;
 
@@ -1944,11 +1944,8 @@ static void compile_postfix(void)
     input.context = &source;
     input.next = compiler_token;
     input.dialect = MM_SCRIPT_BASE;
-    emitter = mm_script_emitter_create(&host.host, 10, 10, compile_diagnostic, &trace);
-    CHECK(emitter);
-    mm_script_compile_postfix(emitter, &input);
-    script = mm_script_emitter_finish(emitter);
-    mm_script_emitter_destroy(emitter);
+    options.diagnostic_context = &trace;
+    script = mm_script_compile_source(&host.host, &input, &options);
     CHECK(script && !trace.count && source.next == sizeof(tokens) / sizeof(*tokens));
     CHECK(mm_script_vm_init(&vm, NULL, 1, NULL, NULL, NULL) == MM_STORAGE_OK);
     CHECK(mm_script_vm_attach(&vm, script, 10, 10, NULL, 0));
@@ -1984,7 +1981,7 @@ static void compile_infix(void)
     CompilerTokenSource source;
     MMScriptInput input;
     CompileTrace trace;
-    MMScriptEmitter *emitter;
+    MMScriptCompileOptions options = {10, 10, 1, ttNil, compile_diagnostic, NULL};
     MMCompiledScript *script;
     MMScriptVM vm;
     Host host;
@@ -1996,11 +1993,8 @@ static void compile_infix(void)
     input.context = &source;
     input.next = compiler_token;
     input.dialect = MM_SCRIPT_BASE;
-    emitter = mm_script_emitter_create(&host.host, 10, 10, compile_diagnostic, &trace);
-    CHECK(emitter);
-    mm_script_compile_infix(emitter, &input);
-    script = mm_script_emitter_finish(emitter);
-    mm_script_emitter_destroy(emitter);
+    options.diagnostic_context = &trace;
+    script = mm_script_compile_source(&host.host, &input, &options);
     CHECK(script && !trace.count && source.next == sizeof(program) / sizeof(*program));
     CHECK(mm_script_vm_init(&vm, NULL, 1, NULL, NULL, NULL) == MM_STORAGE_OK);
     CHECK(mm_script_vm_attach(&vm, script, 10, 10, NULL, 0));
@@ -2010,12 +2004,41 @@ static void compile_infix(void)
 
     source.tokens = overflow;
     source.next = 0;
-    emitter = mm_script_emitter_create(&host.host, 10, 10, compile_diagnostic, &trace);
-    CHECK(emitter);
-    mm_script_compile_infix(emitter, &input);
-    CHECK(!mm_script_emitter_finish(emitter) && trace.count == 1);
+    CHECK(!mm_script_compile_source(&host.host, &input, &options) && trace.count == 1);
     CHECK(trace.errors[0] == MM_SCRIPT_COMPILE_DIVISION_OVERFLOW);
-    mm_script_emitter_destroy(emitter);
+    CHECK(!host.collections_live);
+}
+
+static void compile_source_end(void)
+{
+    static const MMScriptToken tokens[] = {
+        TOKEN(ttDollar), IDENTIFIER("missing"), IDENTIFIER("Go"), TOKEN(ttEndChunk), NUMBER(73), TOKEN(ttNil)
+    };
+    Host host;
+    CompileTrace trace = {{0}, 0};
+    CompilerTokenSource source = {tokens, 0};
+    MMScriptInput input = {NULL, compiler_token, MM_SCRIPT_KIDSPACE};
+    MMScriptCompileOptions options = {10, 9, 0, ttEndChunk, compile_diagnostic, NULL};
+    FixtureAllocator failure = {1, 0, 0};
+    MMStorageAllocator allocator = {NULL, fixture_resize, fixture_release};
+    MMScriptToken token;
+
+    init(&host);
+    input.context = &source;
+    options.diagnostic_context = &trace;
+    CHECK(!mm_script_compile_source(&host.host, &input, &options));
+    CHECK(trace.count == 1 && trace.errors[0] == MM_SCRIPT_COMPILE_UNDEFINED_LABEL);
+    CHECK(compiler_token(&source, &token) && token.kind == ttLong && token.value == 73);
+    CHECK(!host.collections_live);
+
+    allocator.context = &failure;
+    host.host.objects = &allocator;
+    source.next = 0;
+    trace.count = 0;
+    options.infix = 1;
+    CHECK(!mm_script_compile_source(&host.host, &input, &options));
+    CHECK(trace.count == 1 && trace.errors[0] == MM_SCRIPT_COMPILE_MEMORY);
+    CHECK(compiler_token(&source, &token) && token.kind == ttLong && token.value == 73);
     CHECK(!host.collections_live);
 }
 #undef IDENTIFIER
@@ -3129,6 +3152,7 @@ int main(void)
     emit_script();
     compile_postfix();
     compile_infix();
+    compile_source_end();
     disassemble_script();
     lexer_tokens();
     chunky_tokens();

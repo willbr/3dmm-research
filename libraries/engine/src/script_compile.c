@@ -73,13 +73,10 @@ MMScriptEmitter *mm_script_emitter_create(const MMScriptHost *host, unsigned ver
     return emitter;
 }
 
-void mm_script_emitter_abort(MMScriptEmitter *emitter)
+static void abort_script(MMScriptEmitter *emitter)
 {
-    if (emitter)
-    {
-        mm_script_release(emitter->script);
-        emitter->script = NULL;
-    }
+    mm_script_release(emitter->script);
+    emitter->script = NULL;
 }
 
 void mm_script_emitter_destroy(MMScriptEmitter *emitter)
@@ -88,28 +85,13 @@ void mm_script_emitter_destroy(MMScriptEmitter *emitter)
     if (!emitter)
         return;
     allocator = emitter->host->objects;
-    mm_script_emitter_abort(emitter);
+    abort_script(emitter);
     mm_storage_dispose(&emitter->labels.storage);
     mm_storage_dispose(&emitter->references.storage);
     if (allocator)
         allocator->release(allocator->context, emitter, sizeof(*emitter));
     else
         free(emitter);
-}
-
-void mm_script_emitter_mark_memory(const MMScriptEmitter *emitter)
-{
-    void (*mark)(void *);
-    if (!emitter || !emitter->host->mark_memory)
-        return;
-    mark = emitter->host->mark_memory;
-    mark((void *)emitter);
-    mark(emitter->labels.strings.strings);
-    mark(emitter->labels.strings.entries);
-    mark(emitter->references.strings.strings);
-    mark(emitter->references.strings.entries);
-    if (emitter->script)
-        mm_script_object_services()->mark_memory(emitter->script);
 }
 
 const MMScriptHost *mm_script_emitter_host(MMScriptEmitter *emitter)
@@ -119,7 +101,7 @@ const MMScriptHost *mm_script_emitter_host(MMScriptEmitter *emitter)
 
 void mm_script_emitter_error(MMScriptEmitter *emitter, int error)
 {
-    mm_script_emitter_abort(emitter);
+    abort_script(emitter);
     if (emitter->diagnostic)
         emitter->diagnostic(emitter->context, error);
 }
@@ -301,15 +283,13 @@ static int postfix_variable(MMScriptEmitter *emitter, const MMScriptInput *input
     return 1;
 }
 
-void mm_script_compile_postfix(MMScriptEmitter *emitter, const MMScriptInput *input)
+static void compile_postfix(MMScriptEmitter *emitter, const MMScriptInput *input)
 {
     MMScriptToken token;
     MMU32 opcode;
     int kind;
     while (input->next(input->context, &token))
     {
-        if (!emitter)
-            continue;
         switch (token.kind)
         {
         case ttLong:
@@ -360,4 +340,71 @@ void mm_script_compile_postfix(MMScriptEmitter *emitter, const MMScriptInput *in
             break;
         }
     }
+}
+
+typedef struct ScriptSourceCursor
+{
+    const MMScriptInput *source;
+    int end_kind, finished;
+} ScriptSourceCursor;
+
+static int script_source_next(void *context, MMScriptToken *token)
+{
+    ScriptSourceCursor *cursor = context;
+    if (cursor->finished || !cursor->source->next(cursor->source->context, token) || token->kind == cursor->end_kind)
+    {
+        cursor->finished = 1;
+        return 0;
+    }
+    return 1;
+}
+
+MMCompiledScript *mm_script_compile_source(const MMScriptHost *host, const MMScriptInput *input,
+                                           const MMScriptCompileOptions *options)
+{
+    ScriptSourceCursor cursor;
+    MMScriptInput source;
+    MMScriptEmitter *emitter;
+    MMCompiledScript *script;
+    MMScriptToken token;
+    if (!input || !input->next || !options)
+        return NULL;
+
+    cursor.source = input;
+    cursor.end_kind = options->end_kind;
+    cursor.finished = 0;
+    source.context = &cursor;
+    source.next = script_source_next;
+    source.dialect = input->dialect;
+    emitter = mm_script_emitter_create(host, options->version, options->compatible,
+                                       options->diagnostic, options->diagnostic_context);
+    if (!emitter)
+    {
+        if (options->diagnostic)
+            options->diagnostic(options->diagnostic_context, MM_SCRIPT_COMPILE_MEMORY);
+        while (script_source_next(&cursor, &token))
+            ;
+        return NULL;
+    }
+
+    if (options->infix)
+        mm_script_compile_infix(emitter, &source);
+    else
+        compile_postfix(emitter, &source);
+    script = mm_script_emitter_finish(emitter);
+    mm_script_emitter_destroy(emitter);
+    return script;
+}
+
+int mm_script_compile_archive(const MMScriptHost *host, const MMScriptInput *input,
+                              const MMScriptCompileOptions *options, const MMArchiveWriter *archive,
+                              MMU32 type, MMU32 number, MMBlockTransform pack, void *pack_context)
+{
+    MMCompiledScript *script = mm_script_compile_source(host, input, options);
+    int result;
+    if (!script)
+        return MM_SCRIPT_ARCHIVE_COMPILE_FAILED;
+    result = mm_script_save_archive(script, archive, type, number, pack, pack_context);
+    mm_script_release(script);
+    return result == MM_CHUNK_OK ? MM_SCRIPT_ARCHIVE_SAVED : MM_SCRIPT_ARCHIVE_SAVE_FAILED;
 }

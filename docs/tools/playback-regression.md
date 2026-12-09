@@ -42188,3 +42188,39 @@ matched, including 45 differences and 40 inconclusive comparisons.
 After checking the ISO manifests and hashes, 576 identical installation
 files in 12 older retail test packages share disk storage. Evidence is in
 `tmp/c89-script-archive-write`.
+
+## C89 script compilation (9 December 2026)
+
+Chomp now streams source into the C89 compiler and saves through its archive
+entry point. The editor's compiler calls the same source function. C owns the
+emitter and consumes the chunk terminator. The C fixtures check undefined-label
+and allocation errors, verify the next token stays available, and distinguish
+compilation failure from a rejected archive write without changing the old
+script. A successful write reopens with the expected version and literal.
+
+Seven successful Chomp fixtures produced byte-identical archives and four
+rejected fixtures emitted byte-identical diagnostics across SDL x64, SDL x86
+and classic x86. The fixtures include packed scripts, literals, ordinary
+chunks following both script dialects, and a missing operand before
+`ENDCHUNK`. All eight generated Studio resource archives, the 40,411,649-byte
+Studio archive listing and the 1,594-byte native forest snapshot matched.
+
+The Chomp pipeline, 212 focused tests and 30 C89 syntax checks passed.
+The changed C files also compiled with strict C89 on Windows x86 and x64
+and Linux x64. Native SDL x64 and classic x86 movie round trips retained their
+movie bytes and 18 fingerprints each. Studio rebuilt and Marcus relaunched.
+The optional graphical editor sources reproduced the baseline compile errors
+in SDL x64 and classic x86, including native dialog and scrollbar declarations.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs
+and nine workflow images matched. Studio rejected the malformed VMM and
+restored its previous mounts, actor state and viewport. Retail reopened all
+three saved movies with matching actor state in suite `20261209T013934Z-38da1164`.
+
+Suite `20261209T014556Z-3c8a92b9` completed 48 runs. It used 16 retained
+retail captures, 11 completed host captures from the interrupted first run
+and 21 host captures from the retry. Compared with `20261209T012123Z-1ebd69af`,
+all 251 seek images per player, eight Marcus frame and presentation sequences,
+two audible PCM captures and eight SDL frame, presentation and sound-event
+sequences matched. All 144 retail verdicts matched, including 45 differences
+and 40 inconclusive comparisons. Evidence is in `tmp/c89-script-compilation`.

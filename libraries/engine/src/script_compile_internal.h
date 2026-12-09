@@ -4,6 +4,7 @@
 
 const MMScriptHost *mm_script_emitter_host(MMScriptEmitter *);
 void mm_script_emitter_error(MMScriptEmitter *, int error);
+void mm_script_compile_infix(MMScriptEmitter *, const MMScriptInput *);
 
 typedef struct MMScriptFunction
 {

@@ -9720,6 +9720,14 @@ links. Failure discards the staged root and literal. Replacing a script without
 literals drops its old slot-zero link and keeps any literal still used by
 another parent.
 
+`script_compile.c` owns the source cursor and emitter for both Chomp and the
+editor compiler. The cursor consumes the requested terminator before it
+reports end of input to either grammar. It also drains through the terminator
+after an emitter allocation failure. Chomp's entry point publishes through
+the C archive writer only after compilation succeeds and releases the script
+after the save attempt. The native lexer adapter supplies token text, source
+positions and the diagnostic sink.
+
 Input uses one full-size SPEED allocation above 512 bytes, with a 512-byte
 stack fallback. The old fallback used a 1024-byte read limit for that 512-byte
 buffer; the C fallback is bounded to the actual buffer. Output keeps its

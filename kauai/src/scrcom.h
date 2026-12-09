@@ -53,33 +53,14 @@ typedef class CompilerBase *PCompilerBase;
 class CompilerBase : public CompilerBase_PAR
 {
     RTCLASS_DEC
-    ASSERT
-    MARKMEM
 
   protected:
-    PLexerBase _plexb;       // the lexer
-    MMScriptEmitter *_emitter;
-    bool _fHitEnd : 1;  // we've exhausted our input stream
-    LegacyLong _ttEnd;        // stop compiling when we see this
-    PMSNK _pmsnk;       // the message sink - for error reporting when compiling
-
-    bool _FInit(PLexerBase plexb, PMSNK pmsnk);
-    void _Free(void);
-    void _Compile(bool infix);
-
-    virtual void _ReportError(PZString psz);
     virtual short _SwCur(void);
     virtual short _SwBack(void);
     virtual short _SwMin(void);
-
-    virtual bool _FGetTok(PToken ptok);
-
     virtual int _Dialect(void);
 
   public:
-    CompilerBase(void);
-    ~CompilerBase(void);
-
     virtual PScript PscptCompileLex(PLexerBase plexb, bool fInFix, PMSNK pmsnk, LegacyLong ttEnd = ttNil);
     virtual PScript PscptCompileFil(PFileObject pfil, bool fInFix, PMSNK pmsnk);
     virtual PScript PscptCompileFni(Filename *pfni, bool fInFix, PMSNK pmsnk);

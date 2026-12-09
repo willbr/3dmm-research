@@ -5,7 +5,8 @@
 #include "mm/file_ops.h"
 #include "mm/movie_session.h"
 #include "mm/private_archive_cache.h"
-#include "mm/script_resource.h"
+#include "mm/chunky_lexer.h"
+#include "mm/script_compile.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1342,10 +1343,29 @@ static int reject_script_child(void *context, MMU32 parent, MMU32 position, cons
     return 0;
 }
 
+static int next_script_token(void *context, MMScriptToken *token)
+{
+    const MMScriptToken **next = context;
+    *token = **next;
+    if (token->kind == ttNil)
+        return 0;
+    ++*next;
+    return 1;
+}
+
 static void script_archive_cases(void)
 {
     const MMU32 type = 0x474c4f50UL, literal_type = 0x47535458UL, keeper = 0x54455354UL;
     const unsigned char title[] = {3, 3, 4, 'n', 'a', 'm', 'e', 0};
+    static const MMScriptToken code[] = {
+        {ttString, 0, "literal", 7}, {ttName, 0, "Return", 6}, {ttEndChunk, 0, NULL, 0}, {ttNil, 0, NULL, 0}
+    };
+    static const MMScriptToken invalid[] = {
+        {ttName, 0, "UnknownOpcode", 13}, {ttEndChunk, 0, NULL, 0}, {ttNil, 0, NULL, 0}
+    };
+    const MMScriptToken *next;
+    MMScriptInput input = {NULL, next_script_token, MM_SCRIPT_KIDSPACE};
+    const MMScriptCompileOptions options = {0x101d, 0x101d, 0, ttEndChunk, NULL, NULL};
     unsigned char literal[96], saved_title[32];
     ConstructionHost host;
     MMChunkConstruction construction = construction_setup(&host);
@@ -1374,7 +1394,8 @@ static void script_archive_cases(void)
     CHECK(mm_script_save_archive(original, &writer, type, 9, NULL, NULL) == MM_CHUNK_OK);
     CHECK(mm_chunk_owner_title_write(reader, type, 9, title, sizeof(title)));
     chunks = mm_chunk_owner_access(reader->storage);
-    CHECK(chunks.count == 2 && mm_chunk_link_number(&chunks, type, 9, 0, literal_type, &old_child) == MM_CHUNK_OK);
+    CHECK(chunks.count == 2);
+    CHECK(mm_chunk_link_number(&chunks, type, 9, 0, literal_type, &old_child) == MM_CHUNK_OK);
 
     CHECK(mm_chunk_put_bytes(&writer.edit, &host.blocks, keeper, 1, NULL, 0) == MM_CHUNK_OK);
     link.type = type;
@@ -1436,6 +1457,26 @@ static void script_archive_cases(void)
     CHECK(chunks.count == 3 && mm_chunk_find(&chunks, literal_type, new_child, &pos) == MM_CHUNK_NOT_FOUND);
     CHECK(mm_chunk_find(&chunks, literal_type, old_child, &pos) == MM_CHUNK_OK &&
           mm_chunk_link_number(&chunks, type, 9, 0, literal_type, &pos) == MM_CHUNK_NOT_FOUND);
+    mm_script_release(reopened);
+
+    input.context = &next;
+    next = invalid;
+    CHECK(mm_script_compile_archive(&script_host, &input, &options, &writer, type, 9, NULL, NULL) ==
+          MM_SCRIPT_ARCHIVE_COMPILE_FAILED && next == invalid + 2);
+    next = code;
+    CHECK(mm_script_compile_archive(&script_host, &input, &options, &rejected, type, 9, NULL, NULL) ==
+          MM_SCRIPT_ARCHIVE_SAVE_FAILED && next == code + 3);
+    chunks = mm_chunk_owner_access(reader->storage);
+    reopened = mm_script_resource_archive(&chunks, &reader->payloads, reader, type, 9, &script_host);
+    CHECK(chunks.count == 3 && reopened && mm_script_word_count(reopened) == 1 && mm_script_word(reopened, 0) == 3);
+    mm_script_release(reopened);
+    next = code;
+    CHECK(mm_script_compile_archive(&script_host, &input, &options, &writer, type, 9, NULL, NULL) ==
+          MM_SCRIPT_ARCHIVE_SAVED && next == code + 3);
+    chunks = mm_chunk_owner_access(reader->storage);
+    reopened = mm_script_resource_archive(&chunks, &reader->payloads, reader, type, 9, &script_host);
+    CHECK(reopened && mm_script_word(reopened, 0) == 0x101d101dUL &&
+          mm_script_literal(reopened, 0, &text, &length) && length == 7 && !memcmp(text, "literal", 7));
     mm_script_release(reopened);
     mm_script_release(replacement);
     mm_script_release(original);

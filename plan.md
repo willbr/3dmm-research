@@ -4774,8 +4774,15 @@ adopts their literal sections, and discards failed writes. The bytecode and
 literals have independent block state and pack separately. Replacements keep
 their root key, title and existing parent links.
 
-Next, move Chomp's script compilation and emitter lifetime into the shared
-C89 compiler. Keep the native lexer and message sink as adapters.
+Chomp and the editor compiler now call the same C89 source compiler. It owns
+the emitter, latches end of input and consumes the script terminator without
+advancing into the next chunk. Chomp gives it the archive writer so C can
+release the compiled script after publication. The native adapters supply
+tokens, source positions and message output.
+
+Next, feed Chomp's C89 chunky lexer tokens directly into the shared script and
+assembly parsers. Preserve source locations and the editor lexer interface for
+callers that supply custom number tokens.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

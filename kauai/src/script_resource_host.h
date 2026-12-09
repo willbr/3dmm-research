@@ -1,7 +1,18 @@
 #ifndef KAUAI_SCRIPT_RESOURCE_HOST_H
 #define KAUAI_SCRIPT_RESOURCE_HOST_H
+#include "mm/script_compile.h"
 #include "mm/script_resource.h"
 #include "handle_services.h"
+
+struct ScriptLexerSource
+{
+    PLexerBase lexer;
+    PMSNK sink;
+    Token token;
+
+    MMScriptInput Input(int dialect);
+    static void Report(void *context, int reason);
+};
 
 static inline const MMScriptHost &ScriptHost()
 {

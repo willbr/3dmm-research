@@ -1544,12 +1544,6 @@ void mm_script_compile_infix(MMScriptEmitter *emitter, const MMScriptInput *inpu
     Expression sentinel;
     ControlFrame frame;
     MMScriptToken token;
-    if (!emitter)
-    {
-        while (input->next(input->context, &token))
-            ;
-        return;
-    }
 
     host = mm_script_emitter_host(emitter);
     memset(&compiler, 0, sizeof(compiler));

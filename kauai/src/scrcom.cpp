@@ -97,133 +97,68 @@
 #include "script_resource_host.h"
 ASSERTNAME
 
+MMScriptInput ScriptLexerSource::Input(int dialect)
+{
+    return {this,
+        [](void *context, MMScriptToken *out) -> int {
+            auto source = static_cast<ScriptLexerSource *>(context);
+            auto &token = source->token;
+            if (!source->lexer->FGetTok(&token))
+                return 0;
+            out->kind = token.tt;
+            out->value = token.tt == ttLong ? token.lw : 0;
+            out->text = token.stn.Prgch();
+            out->length = token.stn.Cch();
+            return 1;
+        },
+        dialect
+    };
+}
+
+void ScriptLexerSource::Report(void *context, int reason)
+{
+    static const PZString messages[] = {
+        PszLit("Out of memory"), PszLit("Syntax error"), PszLit("Unknown name"), PszLit("Variable expected"),
+        PszLit("duplicate label"), PszLit("Undefined label"), PszLit("Script label out of range"),
+        PszLit("divide by zero"), PszLit("division overflow"), PszLit("unknown function"),
+        PszLit("Wrong number of parameters"), PszLit("Using void return value"),
+        PszLit("Using keyword as variable"), PszLit("unexpected Elif"), PszLit("unexpected Else"),
+        PszLit("unexpected End"), PszLit("unexpected Continue"), PszLit("unexpected Break"),
+        PszLit("unexpected end of source")
+    };
+    static_assert(sizeof(messages) / sizeof(*messages) == MM_SCRIPT_COMPILE_UNEXPECTED_EOF + 1,
+                  "script compiler diagnostics");
+    auto source = static_cast<ScriptLexerSource *>(context);
+    String line;
+    String file;
+    source->lexer->GetStnFile(&file);
+    line.FFormatSz(PszLit("%s(%d:%d) : error : %z"), &file, source->lexer->LwLine(),
+                   source->lexer->IchLine() + 1, messages[reason]);
+    source->sink->ReportLine(line.Psz());
+}
+
 namespace ScriptCompiler {
 
 RTCLASS(CompilerBase)
 
-// common error messages
-PZString _pszOom = PszLit("Out of memory");
-PZString _pszSyntax = PszLit("Syntax error");
-
 /***************************************************************************
-    Constructor for a script compiler.
-***************************************************************************/
-CompilerBase::CompilerBase(void)
-{
-    AssertBaseThis(0);
-    _plexb = pvNil;
-    _emitter = nullptr;
-    _pmsnk = pvNil;
-    AssertThis(0);
-}
-
-/***************************************************************************
-    Destructor for a script compiler.
-***************************************************************************/
-CompilerBase::~CompilerBase(void)
-{
-    AssertThis(0);
-    _Free();
-}
-
-#ifdef DEBUG
-/***************************************************************************
-    Assert the validity of a CompilerBase.
-***************************************************************************/
-void CompilerBase::AssertValid(LegacyUlong grf)
-{
-    CompilerBase_PAR::AssertValid(0);
-    AssertNilOrPo(_plexb, 0);
-    AssertNilOrPo(_pmsnk, 0);
-}
-
-/***************************************************************************
-    Mark memory for the CompilerBase.
-***************************************************************************/
-void CompilerBase::MarkMem(void)
-{
-    AssertValid(0);
-
-    CompilerBase_PAR::MarkMem();
-    MarkMemObj(_plexb);
-    mm_script_emitter_mark_memory(_emitter);
-    MarkMemObj(_pmsnk);
-}
-#endif // DEBUG
-
-/***************************************************************************
-    Initializes the script compiler to compile the stream from the given
-    lexer object.  pmsnk is a message sink for error reporting.
-***************************************************************************/
-bool CompilerBase::_FInit(PLexerBase plexb, PMSNK pmsnk)
-{
-    AssertThis(0);
-    AssertPo(plexb, 0);
-    AssertPo(pmsnk, 0);
-
-    _Free();
-    _fHitEnd = fFalse;
-    _plexb = plexb;
-    _plexb->AddRef();
-    _pmsnk = pmsnk;
-    _pmsnk->AddRef();
-
-    _emitter = mm_script_emitter_create(&ScriptHost(), _SwCur(), _SwBack(),
-        [](void *context, int reason) {
-            static const PZString messages[] = {
-                _pszOom, _pszSyntax, PszLit("Unknown name"), PszLit("Variable expected"),
-                PszLit("duplicate label"), PszLit("Undefined label"), PszLit("Script label out of range"),
-                PszLit("divide by zero"), PszLit("division overflow"), PszLit("unknown function"),
-                PszLit("Wrong number of parameters"), PszLit("Using void return value"),
-                PszLit("Using keyword as variable"), PszLit("unexpected Elif"), PszLit("unexpected Else"),
-                PszLit("unexpected End"), PszLit("unexpected Continue"), PszLit("unexpected Break"),
-                PszLit("unexpected end of source")
-            };
-            static_assert(sizeof(messages) / sizeof(*messages) == MM_SCRIPT_COMPILE_UNEXPECTED_EOF + 1,
-                          "script compiler diagnostics");
-            static_cast<PCompilerBase>(context)->_ReportError(messages[reason]);
-        }, this);
-    if (!_emitter)
-        _ReportError(_pszOom);
-
-    AssertThis(0);
-    return fTrue;
-}
-
-/***************************************************************************
-    Free all memory hanging off this CompilerBase.
-***************************************************************************/
-void CompilerBase::_Free(void)
-{
-    AssertThis(0);
-    mm_script_emitter_destroy(_emitter);
-    _emitter = nullptr;
-    ReleasePpo(&_plexb);
-    ReleasePpo(&_pmsnk);
-}
-
-/***************************************************************************
-    Compile a script given a lexer object.  Compilation is terminated when
-    the lexer's stream is exhausted or token ttEnd is encountered.  ttEnd
-    allows scripts to be embedded in source for other tools (such as
-    chomp.exe).
+    Compile a script from a lexer, stopping at the end of input or at ttEnd.
 ***************************************************************************/
 PScript CompilerBase::PscptCompileLex(PLexerBase plexb, bool fInFix, PMSNK pmsnk, LegacyLong ttEnd)
 {
     AssertThis(0);
     AssertPo(plexb, 0);
     AssertPo(pmsnk, 0);
-    PScript pscpt;
-
-    if (!_FInit(plexb, pmsnk))
-        return pvNil;
-    _ttEnd = ttEnd;
-
-    _Compile(fInFix);
-
-    pscpt = mm_script_emitter_finish(_emitter);
-    _Free();
-    return pscpt;
+    plexb->AddRef();
+    pmsnk->AddRef();
+    ScriptLexerSource source{plexb, pmsnk, {}};
+    const auto input = source.Input(_Dialect());
+    const MMScriptCompileOptions options{static_cast<unsigned>(_SwCur()), static_cast<unsigned>(_SwBack()),
+                                         fInFix, static_cast<int>(ttEnd), ScriptLexerSource::Report, &source};
+    auto script = mm_script_compile_source(&ScriptHost(), &input, &options);
+    ReleasePpo(&plexb);
+    ReleasePpo(&pmsnk);
+    return script;
 }
 
 /***************************************************************************
@@ -263,21 +198,6 @@ PScript CompilerBase::PscptCompileFni(Filename *pfni, bool fInFix, PMSNK pmsnk)
 }
 
 /***************************************************************************
-    Get the next token.  Returns false if the token is a _ttEnd.
-***************************************************************************/
-bool CompilerBase::_FGetTok(PToken ptok)
-{
-    AssertBaseThis(0);
-    AssertPo(_plexb, 0);
-    if (_fHitEnd || !_plexb->FGetTok(ptok) || ptok->tt == _ttEnd)
-    {
-        _fHitEnd = fTrue;
-        return fFalse;
-    }
-    return fTrue;
-}
-
-/***************************************************************************
     Return the current version number of the script compiler.  This is
     a virtual method so subclasses of CompilerBase can provide their own
     version numbers.
@@ -308,54 +228,9 @@ short CompilerBase::_SwMin(void)
     return kswMinSccb;
 }
 
-/***************************************************************************
-    An error occured.  Report it to the message sink.
-***************************************************************************/
-void CompilerBase::_ReportError(PZString psz)
-{
-    AssertThis(0);
-    AssertPo(_plexb, 0);
-    AssertPo(_pmsnk, 0);
-    String stn;
-    String stnFile;
-
-    mm_script_emitter_abort(_emitter);
-    _plexb->GetStnFile(&stnFile);
-    stn.FFormatSz(PszLit("%s(%d:%d) : error : %z"), &stnFile, _plexb->LwLine(), _plexb->IchLine() + 1, psz);
-    _pmsnk->ReportLine(stn.Psz());
-}
-
 int CompilerBase::_Dialect(void)
 {
     return MM_SCRIPT_BASE;
-}
-
-void CompilerBase::_Compile(bool infix)
-{
-    struct Source
-    {
-        PCompilerBase compiler;
-        Token token;
-    } source{this, {}};
-    const MMScriptInput input = {
-        &source,
-        [](void *context, MMScriptToken *out) -> int {
-            auto source = static_cast<Source *>(context);
-            auto &token = source->token;
-            if (!source->compiler->_FGetTok(&token))
-                return 0;
-            out->kind = token.tt;
-            out->value = token.tt == ttLong ? token.lw : 0;
-            out->text = token.stn.Prgch();
-            out->length = token.stn.Cch();
-            return 1;
-        },
-        _Dialect()
-    };
-    if (infix)
-        mm_script_compile_infix(_emitter, &input);
-    else
-        mm_script_compile_postfix(_emitter, &input);
 }
 
 /***************************************************************************

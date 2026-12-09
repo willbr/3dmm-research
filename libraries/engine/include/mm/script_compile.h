@@ -33,12 +33,10 @@ extern "C"
 
     typedef void (*MMScriptCompileDiagnostic)(void *, int error);
     /* The host and diagnostic context are borrowed. Errors discard the code
-     * while retaining label diagnostics. The callback may abort the emitter. */
+     * while retaining label diagnostics. */
     MMScriptEmitter *mm_script_emitter_create(const MMScriptHost *, unsigned version, unsigned compatible,
                                              MMScriptCompileDiagnostic, void *);
-    void mm_script_emitter_abort(MMScriptEmitter *);
     void mm_script_emitter_destroy(MMScriptEmitter *);
-    void mm_script_emitter_mark_memory(const MMScriptEmitter *);
 
     /* Text is counted in the host's native character units and copied. */
     void mm_script_emit_opcode(MMScriptEmitter *, MMU32 opcode);
@@ -72,8 +70,32 @@ extern "C"
         int dialect;
     } MMScriptInput;
 
-    void mm_script_compile_postfix(MMScriptEmitter *, const MMScriptInput *);
-    void mm_script_compile_infix(MMScriptEmitter *, const MMScriptInput *);
+    typedef struct MMScriptCompileOptions
+    {
+        unsigned version, compatible;
+        int infix;
+        int end_kind; /* A matching token is consumed and ends the script. */
+        MMScriptCompileDiagnostic diagnostic;
+        void *diagnostic_context;
+    } MMScriptCompileOptions;
+
+    /* Compile one script, keeping ownership of all intermediate state. The
+     * caller owns the result and keeps the host alive for its lifetime. */
+    MMCompiledScript *mm_script_compile_source(const MMScriptHost *, const MMScriptInput *,
+                                               const MMScriptCompileOptions *);
+
+    enum MMScriptArchiveCompileResult
+    {
+        MM_SCRIPT_ARCHIVE_SAVED,
+        MM_SCRIPT_ARCHIVE_COMPILE_FAILED,
+        MM_SCRIPT_ARCHIVE_SAVE_FAILED
+    };
+
+    /* Publish only after successful compilation. The script is released
+     * after the save attempt. Packing is best effort per archive section. */
+    int mm_script_compile_archive(const MMScriptHost *, const MMScriptInput *, const MMScriptCompileOptions *,
+                                  const MMArchiveWriter *, MMU32 type, MMU32 number,
+                                  MMBlockTransform pack, void *pack_context);
 
     enum MMScriptDisassembleResult
     {
