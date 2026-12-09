@@ -318,14 +318,16 @@ int mm_preview_caption_body(const MMTextBoxState *box, const MMRichTextState *bo
 
 typedef struct CaptionGroup
 {
-    MMMoviePayload payload;
+    unsigned char *records;
     MMCollectionHeader header;
+    int present;
 } CaptionGroup;
 
 typedef struct StoredCaption
 {
     int (*load_font)(void *, const MMReadStream *, MMU32 offset);
-    MMMovieArchive archive;
+    const MMMovieSessionGraph *graph;
+    MMChunkAccess chunks;
     MMPreviewCaptionServices services;
     MMTextBoxState box;
     MMRichTextDefaults defaults;
@@ -354,24 +356,56 @@ static int read_root(void *context, const MMReadStream *stream)
     return MM_MOVIE_OK;
 }
 
+typedef struct CaptionGroupRead
+{
+    CaptionGroup *group;
+    int allocated;
+} CaptionGroupRead;
+
+static int receive_group(void *context, const MMReadStream *stream)
+{
+    const CaptionGroupRead *read = context;
+    CaptionGroup *group = read->group;
+    MMCollectionHeader header;
+    const int kind = read->allocated ? MM_COLLECTION_GROUP : MM_COLLECTION_ARRAY;
+    size_t bytes;
+    int status;
+    if (group->present || group->records || stream->length >= MM_STORAGE_LIMIT ||
+        (size_t)stream->length != stream->length)
+        return MM_MOVIE_BAD_FILE;
+    status = mm_collection_header_read(stream, kind, read->allocated, &header);
+    if (status != MM_STORAGE_OK || header.width != (read->allocated ? 4U : 8U))
+        return status == MM_STORAGE_IO ? MM_MOVIE_IO : MM_MOVIE_BAD_FILE;
+    bytes = (size_t)(header.first_bytes + header.second_bytes);
+    if (bytes)
+    {
+        group->records = (unsigned char *)malloc(bytes);
+        if (!group->records)
+            return MM_MOVIE_MEMORY;
+        if (!mm_read_exact(stream, header.header_bytes, group->records, bytes))
+            return MM_MOVIE_IO;
+    }
+    group->header = header;
+    group->present = 1;
+    return MM_MOVIE_OK;
+}
+
 static int read_group(StoredCaption *caption, MMU32 type, int allocated, CaptionGroup *group)
 {
+    const MMMovieSessionGraph *graph = caption->graph;
+    CaptionGroupRead read;
     MMChunkEntry entry;
     MMU32 position;
     int status;
-    status = mm_session_child(&caption->archive.access, caption->root, 0, type, &entry, &position);
+    status = mm_session_child(&caption->chunks, caption->root, 0, type, &entry, &position);
     if (status == MM_CHUNK_NOT_FOUND && allocated)
         return MM_MOVIE_OK;
     if (status != MM_CHUNK_OK)
         return MM_MOVIE_BAD_FILE;
-    status = mm_session_payload(&caption->archive, &entry, 0, &group->payload);
-    if (status != MM_MOVIE_OK)
-        return status;
-    if (mm_collection_header_read(group->payload.stream, allocated ? MM_COLLECTION_GROUP : MM_COLLECTION_ARRAY,
-                                  allocated, &group->header) != MM_STORAGE_OK ||
-        group->header.width != (allocated ? 4U : 8U))
-        return MM_MOVIE_BAD_FILE;
-    return MM_MOVIE_OK;
+    read.group = group;
+    read.allocated = allocated;
+    status = graph->payload(graph->context, &entry, receive_group, &read);
+    return status == MM_MOVIE_OK && !group->present ? MM_MOVIE_BAD_FILE : status;
 }
 
 static void describe_caption(const StoredCaption *caption, MMPreviewCaptionData *out)
@@ -391,7 +425,7 @@ static void describe_caption(const StoredCaption *caption, MMPreviewCaptionData 
     out->background = caption->defaults.background;
     out->properties = caption->properties.header.count;
     out->property_swap = caption->properties.header.big_endian != (*(const unsigned char *)&one == 0);
-    out->has_arguments = caption->arguments.payload.stream != NULL;
+    out->has_arguments = caption->arguments.present;
     out->arguments = caption->arguments.header.count;
 }
 static int stored_read_text(void *context, void *owner, void *out, MMU32 count)
@@ -403,16 +437,15 @@ static void stored_property(void *context, void *owner, MMU32 i, MMU32 out[2])
 {
     const CaptionGroup *group = &((const StoredCaption *)owner)->properties;
     (void)context;
-    memcpy(out, group->payload.decoded + group->header.header_bytes + i * 8, 8);
+    memcpy(out, group->records + i * 8, 8);
 }
 static const unsigned char *stored_argument_row(const StoredCaption *caption, MMU32 i, MMI32 *bytes)
 {
     const CaptionGroup *group = &caption->arguments;
-    const unsigned char *records = group->payload.decoded + group->header.header_bytes;
     MMU32 offset;
-    if (!mm_collection_group_row(&group->header, records, i, &offset, bytes))
+    if (!group->records || !mm_collection_group_row(&group->header, group->records, i, &offset, bytes))
         return NULL;
-    return records + offset + group->header.width;
+    return group->records + offset + group->header.width;
 }
 static void stored_argument_info(void *context, void *owner, MMU32 i, MMI32 *bytes, int *free_entry)
 {
@@ -466,15 +499,15 @@ static int read_caption_graph(const MMMovieSessionGraph *graph, MMU32 number,
     caption.services.property = stored_property;
     caption.services.argument_info = stored_argument_info;
     caption.services.argument = stored_argument;
-    caption.archive.graph = *graph;
-    graph->access(graph->context, &caption.archive.access);
-    if (mm_chunk_find(&caption.archive.access, MM_TEXT_BOX, number, &box) != MM_CHUNK_OK ||
-        mm_chunk_at(&caption.archive.access, box, &entry) != MM_CHUNK_OK)
+    caption.graph = graph;
+    graph->access(graph->context, &caption.chunks);
+    if (mm_chunk_find(&caption.chunks, MM_TEXT_BOX, number, &box) != MM_CHUNK_OK ||
+        mm_chunk_at(&caption.chunks, box, &entry) != MM_CHUNK_OK)
         return 0;
     status = graph->payload(graph->context, &entry, read_box, &caption.box);
     if (status != MM_MOVIE_OK)
         return preview_read_failure(status);
-    if (mm_session_child(&caption.archive.access, box, caption.box.child, MM_TEXT_ROOT, &entry, &caption.root) !=
+    if (mm_session_child(&caption.chunks, box, caption.box.child, MM_TEXT_ROOT, &entry, &caption.root) !=
         MM_CHUNK_OK)
         return 0;
     status = graph->payload(graph->context, &entry, read_root, &caption);
@@ -482,12 +515,12 @@ static int read_caption_graph(const MMMovieSessionGraph *graph, MMU32 number,
         return preview_read_failure(status);
     if (caption.result <= 0)
         return caption.result;
-    if (mm_session_child(&caption.archive.access, caption.root, 0, MM_TEXT_BYTES, &entry, &position) != MM_CHUNK_OK)
+    if (mm_session_child(&caption.chunks, caption.root, 0, MM_TEXT_BYTES, &entry, &position) != MM_CHUNK_OK)
         return 0;
     caption.result = 0;
     status = graph->stored(graph->context, &entry, read_stored_text, &caption);
-    free(caption.properties.payload.decoded);
-    free(caption.arguments.payload.decoded);
+    free(caption.properties.records);
+    free(caption.arguments.records);
     return status == MM_MOVIE_OK ? caption.result : preview_read_failure(status);
 }
 

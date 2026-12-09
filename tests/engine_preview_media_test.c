@@ -2,6 +2,7 @@
 #include "mm/caption_edit.h"
 #include "mm/collections.h"
 #include "mm/text.h"
+#include "chunk_seed_fixture.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -246,6 +247,145 @@ static void caption_wire_word(unsigned char *p, MMU32 n, int big)
     unsigned i;
     for (i = 0; i < 4; ++i)
         p[big ? 3 - i : i] = (unsigned char)(n >> (8 * i));
+}
+
+typedef struct CaptionGraph
+{
+    ChunkIndexFixture index;
+    unsigned char box[MM_TEXT_BOX_HEADER_BYTES], root[21], properties[28], arguments[44];
+    unsigned char decoded[64];
+    int omit_properties, fail_arguments;
+} CaptionGraph;
+
+static void caption_graph_access(void *context, MMChunkAccess *out)
+{
+    CaptionGraph *fixture = context;
+    *out = fixture_chunk_access(&fixture->index);
+}
+
+static int caption_graph_payload(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
+{
+    CaptionGraph *fixture = context;
+    MMMemoryStream stream;
+    const unsigned char *bytes;
+    size_t length;
+    int status;
+    switch (entry->type)
+    {
+    case MM_TEXT_BOX:
+        bytes = fixture->box;
+        length = sizeof(fixture->box);
+        break;
+    case MM_TEXT_ROOT:
+        bytes = fixture->root;
+        length = sizeof(fixture->root);
+        break;
+    case MM_TEXT_PROPERTIES:
+        assert(entry->flags & MM_CHUNK_PACKED);
+        if (fixture->omit_properties)
+            return MM_MOVIE_OK;
+        bytes = fixture->properties;
+        length = sizeof(fixture->properties);
+        break;
+    default:
+        assert(entry->type == MM_TEXT_ARGUMENTS && (entry->flags & MM_CHUNK_PACKED));
+        if (fixture->fail_arguments == 1)
+            return MM_MOVIE_MEMORY;
+        bytes = fixture->arguments;
+        length = sizeof(fixture->arguments) - (fixture->fail_arguments == 2);
+        break;
+    }
+    memcpy(fixture->decoded, bytes, length);
+    assert(mm_memory_stream_init(&stream, fixture->decoded, length));
+    status = receive(out, &stream.stream);
+    memset(fixture->decoded, 0xff, length);
+    return status;
+}
+
+static int caption_graph_stored(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
+{
+    static const unsigned char bytes[] = {3, 3, 'A', 'B', 'C', 'D'};
+    MMMemoryStream stream;
+    (void)context;
+    assert(entry->type == MM_TEXT_BYTES && (entry->flags & MM_CHUNK_PACKED));
+    assert(mm_memory_stream_init(&stream, bytes, sizeof(bytes)));
+    return receive(out, &stream.stream);
+}
+
+static void stored_caption_groups(void)
+{
+    const MMChunkChild args = {MM_TEXT_ARGUMENTS, 1, 0};
+    const MMRichTextDefaults defaults = {1, MM_TEXT_WINDOWS, 160, 20, 0};
+    const unsigned char font[] = {3, 3, 1, 'F', 0}, arg_font[] = {3, 3, 1, 'G', 0};
+    const unsigned short one = 1;
+    const int swapped = *(const unsigned char *)&one ? MM_TEXT_UTF16_BE : MM_TEXT_UTF16_LE;
+    CaptionGraph fixture;
+    MMMovieSessionGraph graph = {NULL, caption_graph_access, NULL, caption_graph_payload, NULL, caption_graph_stored};
+    MMPreviewCaptionText text = {0};
+    MMPreviewCaptionCodec codec = mm_preview_caption_text_codec(&text, 1, MM_TEXT_WINDOWS, swapped, NULL);
+    MMPreviewOwnedCaption caption = {0};
+    MMTextBoxState box = {0};
+    MMChunkEdit edit;
+    int big;
+    graph.context = &fixture;
+    box.right = 160;
+    box.bottom = 80;
+    for (big = 0; big <= 1; ++big)
+    {
+        MMCollectionHeader table = {0};
+        memset(&fixture, 0, sizeof(fixture));
+        fixture_chunk_seed_link(&fixture.index, MM_TEXT_BOX, 1, MM_TEXT_ROOT, 1, 0);
+        fixture_chunk_seed_link(&fixture.index, MM_TEXT_ROOT, 1, MM_TEXT_BYTES, 1, 0);
+        fixture_chunk_seed_link(&fixture.index, MM_TEXT_ROOT, 1, MM_TEXT_PROPERTIES, 1, 0);
+        fixture_chunk_seed_link(&fixture.index, MM_TEXT_ROOT, 1, args.type, args.number, args.slot);
+        edit = fixture_chunk_edit(&fixture.index);
+        assert(mm_chunk_set_flag(&edit, MM_TEXT_BYTES, 1, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
+        assert(mm_chunk_set_flag(&edit, MM_TEXT_PROPERTIES, 1, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
+        assert(mm_chunk_set_flag(&edit, args.type, args.number, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
+        assert(mm_text_box_encode(&box, MM_TEXT_WINDOWS, big, fixture.box));
+        assert(mm_rich_text_encode(&defaults, big, fixture.root));
+        memcpy(fixture.root + 16, font, sizeof(font));
+        table.kind = MM_COLLECTION_ARRAY;
+        table.width = 8;
+        table.count = 2;
+        table.big_endian = big;
+        table.system = MM_TEXT_WINDOWS;
+        assert(mm_collection_header_write(&table, fixture.properties, sizeof(fixture.properties)) == MM_STORAGE_OK);
+        caption_wire_word(fixture.properties + 12, 0x01000001U, big);
+        caption_wire_word(fixture.properties + 16, 3, big);
+        caption_wire_word(fixture.properties + 20, 0x02000002U, big);
+        caption_wire_word(fixture.properties + 24, 1, big);
+        table.kind = MM_COLLECTION_GROUP;
+        table.width = 4;
+        table.count = 1;
+        table.bytes = 16;
+        assert(mm_collection_header_write(&table, fixture.arguments, sizeof(fixture.arguments)) == MM_STORAGE_OK);
+        caption_wire_word(fixture.arguments + 20, 0x02000001U, big);
+        memcpy(fixture.arguments + 30, arg_font, sizeof(arg_font));
+        caption_wire_word(fixture.arguments + 40, 15, big);
+
+        assert(mm_preview_caption_graph_owned(&graph, 1, &codec, &caption) == 1);
+        assert(caption.length == 4 && caption.text[0] == 'A' && caption.text[3] == 'D');
+        assert(caption.data.has_arguments && caption.property_count == 2 && caption.properties[0].value == 3);
+        assert(caption.properties[1].position == 2 && caption.properties[1].kind == 2 &&
+               caption.properties[1].font.length == 1 && caption.properties[1].font.name[0] == 'G');
+        mm_preview_owned_caption_dispose(&caption);
+
+        fixture.fail_arguments = 1;
+        assert(mm_preview_caption_graph_owned(&graph, 1, &codec, &caption) == -1);
+        mm_preview_owned_caption_dispose(&caption);
+        fixture.fail_arguments = 2;
+        assert(mm_preview_caption_graph_owned(&graph, 1, &codec, &caption) == 0);
+        mm_preview_owned_caption_dispose(&caption);
+        assert(mm_chunk_unlink(&edit, MM_TEXT_ROOT, 1, &args) == MM_CHUNK_OK);
+        caption_wire_word(fixture.properties + 20, 0x01000002U, big);
+        assert(mm_preview_caption_graph_owned(&graph, 1, &codec, &caption) == 1);
+        assert(!caption.data.has_arguments && caption.property_count == 2);
+        mm_preview_owned_caption_dispose(&caption);
+        fixture.omit_properties = 1;
+        assert(mm_preview_caption_graph_owned(&graph, 1, &codec, &caption) == 0);
+        mm_preview_owned_caption_dispose(&caption);
+    }
 }
 
 static int edited_font(void *p, void *owner)
@@ -935,6 +1075,7 @@ int main(void)
 {
     caption_text_codec();
     caption_tests();
+    stored_caption_groups();
     edited_caption_collections();
     audio_tests();
     owned_audio_test();

@@ -44176,3 +44176,33 @@ six seek images per port, ordered playback frames and images, SDL sound
 requests, and two audible Marcus captures after trimming silence from
 `20261209T130513Z-bf83760f`. All 36 retail verdicts reproduced the previous
 results, including 17 existing differences and eight inconclusive results.
+
+## Scoped Preview caption group reads (9 December 2026)
+
+Preview now reads the decoded property and argument groups through the
+graph callbacks and retains their record bytes for caption conversion.
+The fixture invalidates the graph's decoded buffer after each callback
+and checks both group byte orders, packed entries, an absent argument
+group, truncated data, and a decoder failure.
+
+Studio and Marcus rebuilt, and Marcus relaunched. All 95 focused x64 checks
+and 19 standalone x86 checks passed, including Preview session and media
+tests. Studio's authored movie, nine Marcus movies, two ordinary VMMs,
+and the scene and composition traces matched their previous bytes. Three
+storyboard bundles reproduced four scene ranges and seven sampled images
+and camera slots.
+
+Seek suite `20261209T131915Z-2a169184` used fresh Studio and Marcus
+captures and retained retail captures. It reproduced all 11 seek images
+per player for the authored caption movie against
+`20261209T131255Z-42d83143` and all 60 per player for the scrolling-text
+movie against `20261209T082458Z-1f97d5c4`. All 12 seek verdicts matched
+those baselines, including eight existing differences.
+Evidence is in `tmp/c89-preview-caption-groups`.
+
+Caption and sound suite `20261209T131936Z-7f919c6b` combined eight fresh
+Studio and Marcus runs with four retained retail runs. It reproduced the
+six seek images per port, ordered playback frames and images, SDL sound
+requests, and two audible Marcus captures after trimming silence from
+`20261209T131301Z-240a8946`. All 36 retail verdicts reproduced the previous
+results, including 17 existing differences and eight inconclusive results.

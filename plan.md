@@ -5128,10 +5128,14 @@ the backing file and uses the authored encoding marker, even when the
 TEXT chunk carries the packed flag. Marcus private caption archives use
 the same binding.
 
-Next, move Preview's caption property and argument reads to scoped graph
-callbacks. Preserve the optional argument group, the stored group byte
-order, and the playback renderer's caption output while removing the
-remaining direct payload reads from that path.
+Preview now reads caption properties and arguments inside their graph
+callbacks. C retains the decoded record bytes and their byte order for
+layout and font lookup. The TEXT stream stays borrowed during conversion,
+and an absent argument group retains its existing behavior.
+
+Next, move the movie session's scene start and frame group reads into
+scoped graph callbacks. Use the same record handling for playback and
+scene readers while preserving slot lookup and malformed-event diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

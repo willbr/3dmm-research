@@ -10991,6 +10991,12 @@ document and interprets the stored encoding marker. Studio can request the
 matching token from its native file provider. The TEXT extent stays in its
 stored form when its chunk is flagged packed.
 
+Preview reads caption properties and arguments through the active graph
+inside their decoded stream callbacks. The renderer consumes owned record
+bytes in their original order. The TEXT stream stays borrowed through
+caption conversion, with argument-group absence and decoded size checks
+handled before layout.
+
 The scene sorter installs sound links on the cloned scenes before publishing
 them. C89 visits actor and frame cues and uses the live editor to attach a
 missing scene slot to the matching slot in the cloned movie's sound bank.
