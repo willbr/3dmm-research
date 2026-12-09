@@ -77,7 +77,6 @@ bool DrawMaskedBitmap8(PMaskedBitmapMBMP, const KauaiPixels::Surface8 &, const R
 bool FReadBitmap(Filename *pfni, byte **pprgb, PDynamicArray *ppglclr, LegacyLong *pdxp, LegacyLong *pdyp, bool *pfUpsideDown,
                  byte bTransparent = 0);
 const MMBitmapImportHost *KauaiBitmapImportHost();
-MMBitmapImportDiagnostics KauaiBitmapImportDiagnostics();
 
 // writes a bitmap file
 bool FWriteBitmap(Filename *pfni, byte *prgb, PDynamicArray pglclr, LegacyLong dxp, LegacyLong dyp, bool fUpsideDown = fTrue);

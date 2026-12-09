@@ -43630,3 +43630,31 @@ consecutive duplicates. SDL sound requests and both audible Marcus PCM
 captures after trimming surrounding silence matched. All 54 retail verdicts
 matched the prior suite, including 23 differences and 13 inconclusive
 results. Evidence is in `tmp/c89-chomp-native-driver`.
+
+## Standalone Chomp commands link as C (9 December 2026)
+
+Chomp and Movie Chomp own their registry, temporary naming state, compile
+and listing profiles, and diagnostics in C89. The link commands contain
+only C objects, native engine libraries, and system libraries. Classic
+Windows shares the C GDI metafile provider with the editor. The standalone
+tools no longer link Kauai or its C++ runtime.
+
+On SDL x64, SDL x86, and classic x86, each tool matched 44 accepted and 44
+rejected source fixtures, five same-name compiles, 35 command lines, and
+18 import paths. The checks compared diagnostics after accounting for the
+moved source locations. Both tools reported closed stdout as a write
+failure. Movie Chomp matched 60 listings per build. The Studio rebuild
+reproduced eight generated resource archives byte-for-byte, and Chomp
+reproduced the 40,411,649-byte Studio listing. All 52 focused x64 checks and
+10 checks per x86 profile passed. Strict C89 compilation covered Windows
+x86 with GDI, Windows x64 with wide text, and Linux x64.
+
+Playback suite `20261209T102539Z-db888a88` completed 12 runs for the caption
+draft save and edited actor and scene sounds. It used four retained retail
+captures and eight new SDL Studio and Marcus captures. Compared with the
+same cases in `20261209T101139Z-1956421b`, both players matched all six seek
+images, authored playback frames, and ordered playback images after
+collapsing consecutive duplicates. SDL sound requests and both audible
+Marcus PCM captures after trimming silence matched. All 36 retail verdicts
+matched, including the 17 existing differences and eight inconclusive
+results. Evidence is in `tmp/c89-chomp-native-command`.

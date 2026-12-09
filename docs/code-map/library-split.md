@@ -9873,8 +9873,8 @@ Movie Chomp opens its input with `mm_chunk_archive_open_named` and closes it
 after listing. The structured and specialized listings both borrow its
 `MMChunkOwnerRead`. The structured listing gets the selected MVIE's name
 through `mm_chunk_title_read` and the native text codec. The compile command
-uses the native C89 compiler entry point shared with Chomp. Movie Chomp
-still links Kauai for its file registry, naming and diagnostic callbacks.
+uses the native C89 compiler entry point shared with Chomp. Both commands
+link the C89 engine and native file, text, and runtime services.
 
 `mm_movie_write_summary` and `mm_movie_write_chunks` format the decoded
 movie records through a shared callback. The specialized path passes its
@@ -9885,10 +9885,12 @@ to standard output or an `MMFileSink` and checks writes before closing it.
 
 `mm_chunky_command` is the common standalone driver. It resolves path
 arguments as they appear, applies the last compile or decompile option, and
-owns the named archive and listing output. The Kauai launcher binds native
-filename workspaces and the C-owned compiler entry point. Chomp supplies
-its chunky listing callback and Movie Chomp supplies its movie summary
-callback. Both report write failures through the command diagnostics.
+owns the named archive and listing output. `src/tools/chunky_tool.c` binds
+the command's private C file registry, temporary naming state, native
+archive profile, and diagnostics. Chomp selects the chunky listing and
+Movie Chomp selects the movie summary. Both report write failures through
+the command diagnostics. Classic Windows builds link `mm-picture-gdi`,
+the C metafile provider also used by the editor.
 
 The command driver owns both filename records and converts ANSI arguments
 with the native text provider before path resolution. The standalone
@@ -9911,10 +9913,10 @@ through `mm_chunky_compile` with a prepared stream.
 resolver, diagnostic source name, wire constants, and native script and
 text profiles. It calls `mm_chunky_compile_archive_file` for the same
 source preparation and assembly used by the editor. The C heap supplies
-translation scratch,
-lexer variables, piece-table and collection storage, subfile and loner
-lists, graph traversal, cursor imports, and payload copy buffers. The piece
-table keeps the registered file operations and read-error reporting.
+translation scratch, lexer variables, piece-table and collection storage,
+subfile and loner lists, graph traversal, cursor imports, and payload copy
+buffers. The piece table keeps the registered file operations and
+read-error reporting.
 Translation retains the 512-byte fallback when its speculative input
 allocation fails. Standalone compile and listing use the native archive
 profile with C heap storage for indexes, maps, runtime data, transfers,

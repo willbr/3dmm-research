@@ -283,19 +283,6 @@ static MMChunkArchiveProfile KauaiChunkArchiveProfile()
     return {expandedRecords, KauaiCopyAllocator(), io, KauaiChunkPayloadServices(), kcbMaxDataStn, index, write};
 }
 
-MMChunkArchiveProfile KauaiStandaloneChunkArchiveProfile()
-{
-    static const MMChunkPayloadServices payloads = {
-        mm_chunk_handle_services(), KauaiWorkingFileServices(), nullptr, nullptr,
-        [](void *, void **handle) -> int {
-            return mm_codec_builtin_handle(mm_chunk_handle_services(), handle, 0, KauaiReportCodecIssue);
-        }
-    };
-    auto profile = mm_native_chunk_archive_profile(&payloads, koskCur, expandedRecords, DebugShip(1, 0));
-    profile.io.issue = ReportChunkStorageIssue;
-    return profile;
-}
-
 MMChunkLink *ChunkyFile::_NewArchiveLink(void *)
 {
     const auto profile = KauaiChunkArchiveProfile();

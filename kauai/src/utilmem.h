@@ -21,7 +21,6 @@
 const byte kbGarbage = 0xA3;    // new blocks are filled with this
 const LegacyLong kcbMax = MM_FIXED_MEMORY_LIMIT;
 // Observe size and allocation failures for C-owned scratch memory.
-MMMemoryHost KauaiScratchMemoryDiagnostics();
 const short kswMagicMem = (short)0xA253;
 const LegacyLong klwMagicMem = (LegacyLong)0xA253A253;
 

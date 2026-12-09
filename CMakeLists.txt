@@ -493,26 +493,31 @@ if (MSVC)
   target_compile_options(bren-rasterizer-test PRIVATE /Zp4 /wd4244)
 endif()
 
-add_executable(chomp EXCLUDE_FROM_ALL)
+add_executable(chomp EXCLUDE_FROM_ALL src/tools/chunky_tool.c)
+add_executable(movie-chomp EXCLUDE_FROM_ALL src/tools/chunky_tool.c)
+target_compile_definitions(movie-chomp PRIVATE MM_MOVIE_CHOMP)
+if(STUDIO_NATIVE_WINDOWS)
+  add_library(mm-picture-gdi STATIC kauai/src/picture_gdi.c)
+  set_target_properties(mm-picture-gdi PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+  target_include_directories(mm-picture-gdi PUBLIC "${PROJECT_SOURCE_DIR}/kauai/src")
+  target_compile_definitions(mm-picture-gdi PRIVATE STRICT)
+  target_link_libraries(mm-picture-gdi PUBLIC mm-engine-c89 PRIVATE gdi32 user32)
+endif()
+foreach(tool chomp movie-chomp)
+  set_target_properties(${tool} PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+  target_include_directories(${tool} PRIVATE "${PROJECT_SOURCE_DIR}/kauai/src")
+  target_compile_definitions(${tool} PRIVATE $<$<CONFIG:Debug>:DEBUG>)
+  target_link_libraries(${tool} PRIVATE mm-native-archive-file mm-native-runtime mm-native-text)
+  if(STUDIO_NATIVE_WINDOWS)
+    target_compile_definitions(${tool} PRIVATE MM_CHOMP_GDI)
+    target_link_libraries(${tool} PRIVATE mm-picture-gdi)
+  endif()
+endforeach()
 if(NOT WIN32)
   # The generated-source directory is also named chomp; POSIX executables
   # have no .exe suffix to keep the two names distinct.
   set_target_properties(chomp PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tools")
 endif()
-target_sources(chomp PRIVATE "${PROJECT_SOURCE_DIR}/kauai/tools/chomp.cpp")
-target_include_directories(chomp PRIVATE $<TARGET_PROPERTY:kauai,INCLUDE_DIRECTORIES>)
-target_link_libraries(chomp PRIVATE $<TARGET_NAME_IF_EXISTS:kauai>)
-
-
-add_executable(movie-chomp EXCLUDE_FROM_ALL)
-target_sources(movie-chomp PRIVATE
-  "${PROJECT_SOURCE_DIR}/src/tools/movie_chomp.cpp"
-  "${PROJECT_SOURCE_DIR}/libraries/archive/src/legacy_diagnostics.cpp")
-target_link_libraries(movie-chomp PRIVATE kauai)
-
-target_link_options(movie-chomp
-  BEFORE PRIVATE
-    $<$<AND:$<LINK_LANG_AND_ID:CXX,MSVC>,$<CONFIG:DEBUG>>:/NODEFAULTLIB:libcmt.lib>)
 
 # Pulls a single BMDL chunk's unpacked bytes out of a 3DMM chunky file,
 # so the bren-rasterizer-test prop scene can render real game models
@@ -1216,7 +1221,6 @@ target_sources(kauai
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/graphics_gdi_shape.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/graphics_gdi_transfer.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/palette_gdi.c>
-    $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/picture_gdi.c>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/picwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/regionwin.cpp>
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:${PROJECT_SOURCE_DIR}/kauai/src/region_native_win.cpp>
@@ -1238,7 +1242,7 @@ target_link_libraries(kauai
     $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:mpr>)
 if(STUDIO_NATIVE_WINDOWS)
   set_target_properties(kauai PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-  target_link_libraries(kauai PRIVATE gdi32)
+  target_link_libraries(kauai PRIVATE gdi32 mm-picture-gdi)
 endif()
 if(NOT STUDIO_SDL3)
   target_sources(kauai PRIVATE "${PROJECT_SOURCE_DIR}/kauai/src/sndam.cpp")
@@ -1262,6 +1266,12 @@ set_target_properties(mm-brender-resources PROPERTIES C_STANDARD 90 C_STANDARD_R
 target_include_directories(mm-brender-resources PUBLIC "${PROJECT_SOURCE_DIR}/bren/inc")
 target_link_libraries(mm-brender-resources PUBLIC mm-engine-c89 PRIVATE BRender::Libraries)
 if(BUILD_TESTING AND ENGINE_C89_COMPILER)
+  add_test(NAME chunky-tool-c89-syntax
+    COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
+      -DDEBUG "-I${PROJECT_SOURCE_DIR}/libraries/engine/include" "-I${PROJECT_SOURCE_DIR}/kauai/src"
+      $<$<BOOL:${STUDIO_NATIVE_WINDOWS}>:-DMM_CHOMP_GDI>
+      -fsyntax-only "${PROJECT_SOURCE_DIR}/src/tools/chunky_tool.c"
+    COMMAND_EXPAND_LISTS)
   add_test(NAME brender-defaults-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement
       -DDEBUG -D_CRT_SECURE_NO_WARNINGS -isystem "${PROJECT_SOURCE_DIR}/bren/inc"

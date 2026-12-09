@@ -5015,9 +5015,14 @@ source diagnostics, script versions, and native text directly to the C89
 compiler. The editor's path and stream entry points still create tracked
 live archives through `Chunky::Compiler`.
 
-Next, give both standalone commands a native C89 file registry and naming
-state. Move the remaining command diagnostics and listing configuration
-across that boundary so Chomp and Movie Chomp can link without Kauai.
+Chomp and Movie Chomp now link as C executables. Each command owns the
+native file registry, temporary naming state, archive profile, and
+diagnostics. The classic Windows targets use the same C GDI metafile
+provider as the editor.
+
+Continue the shared live session cutover. Use the standalone C89 open and
+seek path to identify the resource ownership and renderer bindings Studio
+still needs before it can use the same session as Marcus.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

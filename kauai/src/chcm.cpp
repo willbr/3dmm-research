@@ -14,12 +14,8 @@
 #include "private_archive_host.h"
 #include "script_resource_host.h"
 #include "mm/chunky_assembly.h"
-#include "mm/native_chunky_compile.h"
 #include "mm/native_chunky_import.h"
 #include "mm/native_file_text.h"
-#ifdef WIN
-#include "picture_gdi.h"
-#endif
 ASSERTNAME
 
 namespace Chunky {
@@ -67,35 +63,6 @@ void ReportCompilerSaveFailure(void *, int missingMain)
     KauaiReportChunkSaveFailure(missingMain);
 }
 
-}
-
-int KauaiCompileChunkyFile(const MMChunkArchiveProfile &profile, const MMFilenamePathHost &paths,
-                          MMFilenameValue *source, MMFilenameValue *destination, PMSNK errors)
-{
-    const MMChunkyArchiveOutput output = {&profile, &paths, KauaiReportChunkConstructionIssue, KauaiReportCodecIssue};
-    const auto bitmap = KauaiBitmapImportDiagnostics();
-    MMNativeChunkyCompileHost host{};
-    host.output = &output;
-    host.context = errors;
-    host.write_line = ReportCompilerLine;
-    host.setup_error = ReportCompilerSetupError;
-    host.read_failed = ReportCompilerReadFailure;
-    host.save_error = ReportCompilerSaveFailure;
-    host.bitmap = &bitmap;
-#ifdef WIN
-    const auto picture = mm_gdi_metafile_import_host(profile.payloads->files);
-    host.picture = &picture;
-    host.include_search = 1;
-#else
-    host.picture = &KauaiPictureImportHost();
-#ifdef MAC
-    Filename filename;
-    auto import = filename.CoreValue();
-    host.import_workspace = &import;
-    host.resolve_import = ResolveMacImportFilename;
-#endif
-#endif
-    return mm_native_chunky_compile(source, destination, &host);
 }
 
 RTCLASS(Compiler)

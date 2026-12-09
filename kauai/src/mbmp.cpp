@@ -304,13 +304,6 @@ const MMBitmapImportHost *KauaiBitmapImportHost()
 #endif
 }
 
-MMBitmapImportDiagnostics KauaiBitmapImportDiagnostics()
-{
-    static const auto memory = KauaiScratchMemoryDiagnostics();
-    const auto input = BitmapServices(nullptr);
-    return {nullptr, input.warning, input.bad_bitmap, MaskedHost().bitmap.diagnostic, &memory};
-}
-
 /***************************************************************************
     Writes a given bitmap to a given file.
 

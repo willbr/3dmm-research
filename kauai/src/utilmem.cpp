@@ -174,14 +174,6 @@ MMMemoryHost MemoryHost(NativeMemoryRequest *request)
 }
 }
 
-MMMemoryHost KauaiScratchMemoryDiagnostics()
-{
-    MMMemoryHost host{};
-    host.too_large = TooLarge;
-    host.failed = MemoryFailed;
-    return host;
-}
-
 #ifdef DEBUG
 bool DebugMemoryAllocatorGlobals::FFail(void)
 {

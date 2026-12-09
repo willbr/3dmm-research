@@ -18,6 +18,7 @@
 ***************************************************************************/
 #ifndef FRAMEDEF_H
 #define FRAMEDEF_H
+#include "error_codes.h"
 
 #ifdef MAC
 #define MacWin(mac, win) mac
@@ -309,33 +310,11 @@
 // 00000 - 00099: low-memory errors
 #define ercNil 0xFFFFFFFF
 #define ercOomHq 0
-#define ercOomPv 1
-#define ercOomNew 2
-
-// 00100 - 00199: file errors
-#define ercFileGeneral 100   // enum files and check el's
-#define ercFilePerm 101      // can't set write permissions
-#define ercFileOpen 102      // can't open a file
-#define ercFileCreate 103    // can't create a file
-#define ercFileSwapNames 104 // FSwapNames failed
-#define ercFileRename 105    // FRename failed
-#define ercStnRead 106       // reading a string failed
-
-// 00200 - 00299: fni errors
-#define ercFniGeneral 200   // couldn't build an fni
-#define ercFniDelete 201    // delete failed
-#define ercFniRename 202    // rename failed
-#define ercFniMismatch 203  // requested dir is a file or file is dir
-#define ercFniHidden 204    // requested file/dir is hidden or alias
-#define ercFniDirCreate 205 // can't create directory
 
 // 00300 - 00399: fne errors
 #define ercFneGeneral 300
 
 // 00400 - 00499: chunk errors
-#define ercCflOpen 400
-#define ercCflCreate 401
-#define ercCflSave 402
 #define ercCflSaveCopy 403
 
 // 00500 - 00599: crf errors
@@ -355,7 +334,6 @@
 #define ercOomGdi 10000
 
 // 10100 - 10199: gfx errors
-#define ercGfxCantDraw 10100
 #define ercGfxCantSetFont 10101
 #define ercGfxNoFontList 10102
 #define ercGfxCantSetPalette 10103
@@ -373,7 +351,6 @@
 
 // 11000 - 11999: misc errors
 #define ercCantOpenVideo 11000
-#define ercMbmpCantOpenBitmap 11001
 #define ercSpellNoDll 11002
 #define ercSpellNoDict 11003
 #define ercSpellNoUserDict 11004
