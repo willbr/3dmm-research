@@ -63,12 +63,11 @@ static int create_document(void *context, MMTextBoxLoadTarget *target)
 }
 
 static int materialize_document(void *context, void *object, const MMMovieArchiveEditor *archive,
-                                struct MMChunkOwnerRead *reader, const MMTextChunk *chunk)
+                                const MMTextChunk *chunk)
 {
     int result = box_step(context, BOX_TEST_MATERIALIZE);
     (void)object;
     (void)archive;
-    (void)reader;
     return result <= 0 ? result : chunk->type == MM_TEXT_ROOT && chunk->number == 7;
 }
 
@@ -95,7 +94,7 @@ static int read_document(BoxTestHost *h)
     archive.edit.count = box_count;
     archive.edit.entry = box_entry;
     archive.edit.child = box_child;
-    return mm_text_box_read_document(&h->objects[6], 1, &archive, NULL, &load, &h->published);
+    return mm_text_box_read_document(&h->objects[6], 1, &archive, &load, &h->published);
 }
 
 static int invoke(int kind, BoxTestHost *h, const MMTextBoxEditServices *p)

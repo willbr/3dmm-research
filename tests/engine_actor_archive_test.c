@@ -349,7 +349,7 @@ static void rename_rollcall(void)
     RollEdit edit;
     MMMovieSessionGraph graph = {NULL, edit_graph_access, NULL, roll_payload, NULL, NULL};
     MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
-                                   add_roll, NULL, NULL, NULL, NULL, {0}, NULL};
+                                   add_roll, NULL, NULL, NULL, NULL, {0}, NULL, NULL, NULL};
     MMActorArchiveName name = {{4, 1, 0, 2, MM_TMPL, 19}, "edited", 6, 1};
     MMMovieActor original = {4, 3, 5, 0, MM_TMPL, 1}, other = {6, 2, 5, 1, MM_TMPL, 2}, actor;
     MMCollectionHeader header = {0};
@@ -473,7 +473,7 @@ static void placement_transaction(void)
     float delta[] = {1.25f, 0, 0};
     PlacementEdit edit;
     MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, placement_visit,
-                                   placement_add, placement_put, NULL, NULL, NULL, {0}, NULL};
+                                   placement_add, placement_put, NULL, NULL, NULL, {0}, NULL, NULL, NULL};
     MMActorArchivePose pose = {20, 5, NULL, identity, scale, NULL, placement_appearance};
     MMChunkAccess chunks;
     MMU32 actor;
@@ -695,7 +695,7 @@ static void reframe_transaction(void)
     ReframeEdit edit;
     MMMovieSessionGraph graph = {NULL, edit_graph_access, NULL, reframe_payload, NULL, NULL};
     MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
-                                   reframe_add, reframe_put, NULL, NULL, NULL, {0}, NULL};
+                                   reframe_add, reframe_put, NULL, NULL, NULL, {0}, NULL, NULL, NULL};
     MMSceneReframeHost host = {NULL, reframe_pose, reframe_from_euler, reframe_to_euler};
     MMSceneReframeCamera work = {identity, 70.0f, 1.0f}, camera = {identity, 70.0f, 2.0f};
     MMMemoryStream output;
@@ -903,7 +903,7 @@ static void insertion_transaction(void)
     AuthorEdit f = {0};
     MMMovieSessionGraph graph = {NULL, edit_graph_access, NULL, author_payload, NULL, NULL};
     MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
-                                   author_add, author_put, NULL, NULL, author_patch, {0}, NULL};
+                                   author_add, author_put, NULL, NULL, author_patch, {0}, NULL, NULL, NULL};
     MMActorAuthorHost host = {NULL, NULL, NULL, NULL, author_copy};
     MMActorInsert insert = {AUTHOR_SCENE, AUTHOR_ACTOR, 7, 12, 3, 5, NULL, "Text", 4, 1};
     const MMActorArchivePlacement placement = {AUTHOR_SCENE, AUTHOR_ACTOR, 3, 1};
@@ -1065,7 +1065,7 @@ static void edit_actor_sound(void)
     const MMMovieSoundArchiveCue cue = {10, 0, 6, 2, 3, 2, 888, 0, 1};
     MMMovieSoundArchiveEdit edit = {NULL, NULL, 10, 22000, 2, 1, 1, 0};
     MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, source_visit,
-                                   add_sound_copy, put, NULL, NULL, NULL, {0}, NULL};
+                                   add_sound_copy, put, NULL, NULL, NULL, {0}, NULL, NULL, NULL};
     MMChunkAccess chunks;
     MMU32 actor;
     editor.context = &f;
@@ -1390,10 +1390,10 @@ int main(void)
     const MMActorArchiveRequest forward = {1, 1, 3, 7, 9, 12};
     MMActorArchiveHost host = {0};
     MMMovieArchiveEditor source_editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, source_visit,
-                                          NULL, NULL, NULL, NULL, NULL, {0}, NULL};
+                                          NULL, NULL, NULL, NULL, NULL, {0}, NULL, NULL, NULL};
     MMMovieSessionGraph destination_graph = {NULL, transfer_graph_access, NULL, transfer_graph_payload, NULL, NULL};
     MMMovieArchiveEditor destination_editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
-                                               NULL, put, NULL, replace_event_payload, NULL, {0}, NULL};
+                                               NULL, put, NULL, replace_event_payload, NULL, {0}, NULL, NULL, NULL};
     MMU32 actor, i;
     MMActorHeader header;
     unsigned char descriptor[MM_ACTOR_ARCHIVE_TEXT_BYTES];

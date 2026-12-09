@@ -10985,6 +10985,12 @@ binding. Composition supplies its graph when binding the destination file.
 Standalone file providers can supply lookup and decoding through the
 writer's payload services.
 
+Caption and rich-text materialization get the stored TEXT file extent from
+that same editor. The rich-text reader retains the file for the loaded
+document and interprets the stored encoding marker. Studio can request the
+matching token from its native file provider. The TEXT extent stays in its
+stored form when its chunk is flagged packed.
+
 The scene sorter installs sound links on the cloned scenes before publishing
 them. C89 visits actor and frame cues and uses the live editor to attach a
 missing scene slot to the matching slot in the cloned movie's sound bank.

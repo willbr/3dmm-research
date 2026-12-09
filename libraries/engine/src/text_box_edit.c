@@ -67,7 +67,7 @@ int mm_text_box_create(void *scene, int story, const MMTextBoxEditServices *p)
     return result > 0 ? publish(box, p) : result;
 }
 int mm_text_box_read_document(void *scene, MMU32 number, const MMMovieArchiveEditor *archive,
-                              struct MMChunkOwnerRead *reader, const MMTextBoxLoadServices *services, void **output)
+                              const MMTextBoxLoadServices *services, void **output)
 {
     MMTextBoxLoadTarget target = {0};
     MMTextBoxState metadata;
@@ -83,7 +83,7 @@ int mm_text_box_read_document(void *scene, MMU32 number, const MMMovieArchiveEdi
     }
     result = services->create(services->context, &target);
     if (result > 0)
-        result = services->materialize(services->context, target.document, archive, reader, &chunk);
+        result = services->materialize(services->context, target.document, archive, &chunk);
     if (result <= 0)
     {
         if (target.document)
@@ -106,7 +106,7 @@ int mm_text_box_read_cache(void *scene, MMU32 number, MMResourceCache *cache, co
     if (!mm_movie_archive_cache_init(&file, cache, &text->titles))
         return 0;
     editor = mm_movie_archive_file_editor(&file, text->unit, text->convert);
-    result = mm_text_box_read_document(scene, number, &editor, mm_resource_cache_reader(cache), services, output);
+    result = mm_text_box_read_document(scene, number, &editor, services, output);
     mm_movie_archive_file_clear(&file);
     return result;
 }

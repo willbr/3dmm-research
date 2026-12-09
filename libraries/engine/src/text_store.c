@@ -1,5 +1,4 @@
 #include "mm/text_store.h"
-#include "mm/chunk_owner.h"
 #include "mm/file_ops.h"
 #include "mm/text_properties.h"
 #include "mm/movie_archive_edit.h"
@@ -365,14 +364,13 @@ int mm_rich_text_write(const MMRichTextState *state, MMTextChunk *written, int b
 
 int mm_rich_text_file_location(const MMRichTextArchive *archive, MMU32 number, MMTextLocation *out)
 {
-    MMChunkOwnerRead *owner = archive->owner;
+    const MMMovieArchiveEditor *editor = archive->editor;
     MMBlockFile extent;
-    int packed;
-    if (!owner || !archive->files || !owner->payloads.locate(owner, MM_TEXT_BYTES, number, &extent, &packed) ||
-        !extent.file ||
+    if (!editor || !editor->stored_files || !editor->stored_extent || !archive->files ||
+        !editor->stored_extent(editor->context, MM_TEXT_BYTES, number, &extent) || !extent.file ||
         extent.length > 0x7fffffffUL || extent.offset > 0x7fffffffUL - extent.length)
         return 0;
-    extent.file = mm_registered_block_file_peer(owner->payloads.files, archive->files, extent.file);
+    extent.file = mm_registered_block_file_peer(editor->stored_files, archive->files, extent.file);
     if (!extent.file)
         return 0;
     out->file = extent.file;
@@ -394,13 +392,12 @@ int mm_rich_text_file_read(const MMRichTextArchive *archive, const MMTextLocatio
     return files->read(files->context, text->file, text->offset + offset, out, bytes);
 }
 
-MMRichTextArchive mm_rich_text_file_archive(MMChunkOwnerRead *owner, const MMBlockFileServices *fallback_files,
-                                           const MMMovieArchiveEditor *editor, int swapped_unicode_encoding)
+MMRichTextArchive mm_rich_text_file_archive(const MMMovieArchiveEditor *editor, const MMBlockFileServices *files,
+                                           int swapped_unicode_encoding)
 {
     MMRichTextArchive archive = {0};
     archive.editor = editor;
-    archive.owner = owner;
-    archive.files = owner ? owner->payloads.files : fallback_files;
+    archive.files = files ? files : (editor ? editor->stored_files : NULL);
     archive.swapped_unicode_encoding = swapped_unicode_encoding;
     archive.location = mm_rich_text_file_location;
     archive.read_at = mm_rich_text_file_read;

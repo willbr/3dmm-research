@@ -141,13 +141,11 @@ typedef struct MMTextBoxLoadTarget
     MMTextBoxState *state;
     MMTextBoxRuntime *runtime;
 } MMTextBoxLoadTarget;
-struct MMChunkOwnerRead;
 typedef struct MMTextBoxLoadServices
 {
     void *context;
     int (*create)(void *, MMTextBoxLoadTarget *);
-    int (*materialize)(void *, void *, const struct MMMovieArchiveEditor *, struct MMChunkOwnerRead *,
-                       const MMTextChunk *);
+    int (*materialize)(void *, void *, const struct MMMovieArchiveEditor *, const MMTextChunk *);
     void (*release)(void *, void *);
     void (*bad_file)(void *);
 } MMTextBoxLoadServices;
@@ -155,7 +153,7 @@ typedef struct MMTextBoxLoadServices
  * transfer the attached document on success. Otherwise leave output null,
  * release a partial document and preserve a negative host status. */
 int mm_text_box_read_document(void *scene, MMU32 number, const struct MMMovieArchiveEditor *,
-                              struct MMChunkOwnerRead *, const MMTextBoxLoadServices *, void **output);
+                              const MMTextBoxLoadServices *, void **output);
 struct MMResourceCache;
 struct MMMovieArchiveText;
 int mm_text_box_read_cache(void *scene, MMU32 number, struct MMResourceCache *, const struct MMMovieArchiveText *,

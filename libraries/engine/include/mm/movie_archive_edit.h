@@ -37,6 +37,10 @@ typedef struct MMMovieArchiveEditor
     int (*patch)(void *, MMU32 type, MMU32 number, MMU32 offset, const void *bytes, MMU32 size);
     MMChunkEdit edit; /* Borrowed writable index for archive transactions. */
     const MMMovieSessionGraph *graph; /* Optional graph for synchronous decoded reads. */
+    /* Borrow a physical extent and its file provider. Retain the file when
+     * keeping the extent across archive edits or release. */
+    const MMBlockFileServices *stored_files;
+    int (*stored_extent)(void *, MMU32 type, MMU32 number, MMBlockFile *);
 } MMMovieArchiveEditor;
 
 /* Read the current index through the bound graph or the writable archive. */

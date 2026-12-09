@@ -307,8 +307,7 @@ class RichTextDocument : public RichTextDocument_PAR
     bool _FInit(PFilename pfni = pvNil, ChunkTagOrType ctg = kctgRichText);
     virtual bool _FReadChunk(PChunkyFile pcfl, ChunkTagOrType ctg, ChunkNumber cno, bool fCopyText);
     // TEXT extents must use the document's native file provider.
-    bool _FReadArchive(const struct MMMovieArchiveEditor &, MMChunkOwnerRead *,
-                       ChunkTagOrType, ChunkNumber, bool copyText);
+    bool _FReadArchive(const struct MMMovieArchiveEditor &, ChunkTagOrType, ChunkNumber, bool copyText);
     void _BindLiveSave(struct MMRichTextLiveSource *);
     bool _WithSnapshotCopy(const MMTextCopySnapshot &, MMU32 flags, MMTextCopySnapshotApply);
     bool _WithSnapshotRestore(const MMTextCopySnapshot &, MMTextCopySnapshotRestore);

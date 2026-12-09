@@ -190,11 +190,9 @@ struct TextDocument::HelpHost : RichTextDocument::PropertyHost
             auto &h = *static_cast<HelpHost *>(v);
             return h.Guard([&] {
                 const auto cache = static_cast<MMResourceCache *>(f);
-                const auto reader = mm_resource_cache_reader(cache);
-                if (!reader)
-                    return false;
                 MovieArchiveHost archive(cache);
-                return h.help->_FReadArchive(archive.Editor(), reader, p->type, p->number, copy != 0);
+                const auto editor = archive.Editor();
+                return editor.stored_extent && h.help->_FReadArchive(editor, p->type, p->number, copy != 0);
             });
         };
         s.internal = [](void *v) -> int {

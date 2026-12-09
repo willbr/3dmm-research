@@ -1463,10 +1463,10 @@ MMTextBoxLoadServices TextBox::_SceneLoadServices(void *exception)
         catch (...) { *static_cast<std::exception_ptr *>(context) = std::current_exception(); return -2; }
     };
     services.materialize = [](void *context, void *document, const MMMovieArchiveEditor *editor,
-                              MMChunkOwnerRead *reader, const MMTextChunk *chunk) -> int {
+                              const MMTextChunk *chunk) -> int {
         try
         {
-            return static_cast<PTBOX>(document)->_FReadArchive(*editor, reader, chunk->type, chunk->number, true);
+            return static_cast<PTBOX>(document)->_FReadArchive(*editor, chunk->type, chunk->number, true);
         }
         catch (const std::bad_alloc &) { *static_cast<std::exception_ptr *>(context) = std::current_exception(); return -1; }
         catch (...) { *static_cast<std::exception_ptr *>(context) = std::current_exception(); return -2; }

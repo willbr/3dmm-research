@@ -845,7 +845,7 @@ static void edit_archived_frames(void)
     ArchivedFrames archive;
     MMMovieSessionGraph graph = {NULL, scene_edit_access, NULL, frame_payload, NULL, NULL};
     MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
-                                   add_frames, put_range, NULL, NULL, NULL, {0}, NULL};
+                                   add_frames, put_range, NULL, NULL, NULL, {0}, NULL, NULL, NULL};
     MMSceneState scene;
     MMMemoryStream stream;
     unsigned char value[4];
@@ -929,7 +929,7 @@ static void edit_archived_sounds(void)
     ArchivedFrames archive;
     MMMovieSessionGraph graph = {NULL, scene_edit_access, NULL, frame_payload, NULL, NULL};
     MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
-                                   add_frames, put_range, NULL, NULL, NULL, {0}, NULL};
+                                   add_frames, put_range, NULL, NULL, NULL, {0}, NULL, NULL, NULL};
     MMMovieSoundArchiveCue cue = {1, 4, 0, 2, -1, 3, 8, 0, 0};
     MMMovieSoundArchiveEdit edit = {NULL, NULL, 5, 12000, 1, 1, 0, 0};
     MMU32 offset, added = 9;
@@ -1108,7 +1108,7 @@ static void edit_archived_text(void)
     ArchivedText f;
     MMMovieSessionGraph graph = {NULL, scene_edit_access, NULL, text_payload, NULL, NULL};
     MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
-                                   text_add, NULL, NULL, NULL, NULL, {0}, NULL};
+                                   text_add, NULL, NULL, NULL, NULL, {0}, NULL, NULL, NULL};
     MMSceneArchiveTextEdit add = {5, -2, NULL, NULL, text_box};
     MMSceneArchiveTextEdit change = {5, 0, NULL, NULL, text_box};
     MMSceneArchiveTextEdit remove = {5, 0, NULL, NULL, NULL};

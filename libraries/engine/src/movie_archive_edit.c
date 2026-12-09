@@ -71,6 +71,13 @@ static int visit_payload(void *p, MMU32 type, MMU32 number, MMReadReceiver recei
            MM_CHUNK_OK ? result : 0;
 }
 
+static int stored_extent(void *p, MMU32 type, MMU32 number, MMBlockFile *out)
+{
+    const MMMovieArchiveFile *binding = p;
+    int packed;
+    return binding->archive.payloads->locate(binding->file, type, number, out, &packed);
+}
+
 static int add_payload(void *p, MMU32 type, MMU32 bytes, MMU32 *number, MMStorageWriter *writer)
 {
     MMMovieArchiveFile *binding = p;
@@ -132,6 +139,11 @@ MMMovieArchiveEditor mm_movie_archive_file_editor(MMMovieArchiveFile *binding, u
     editor.patch = patch_payload;
     editor.edit = binding->archive.edit;
     editor.graph = binding->graph.payload ? &binding->graph : NULL;
+    if (binding->archive.payloads && binding->archive.payloads->locate)
+    {
+        editor.stored_files = binding->archive.payloads->files;
+        editor.stored_extent = stored_extent;
+    }
     return editor;
 }
 

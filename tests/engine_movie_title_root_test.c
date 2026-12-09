@@ -438,7 +438,7 @@ static void archived_scenes(void)
     };
     ArchiveHost host;
     MMMovieArchiveEditor editor = {NULL, 2, MM_TEXT_UTF16_LE, 1, NULL, NULL, archive_add,
-                                   archive_put, archive_title, NULL, NULL, {0}, NULL};
+                                   archive_put, archive_title, NULL, NULL, {0}, NULL, NULL, NULL};
     MMMovieArchiveRoot root = {999, 0};
     MMMovieHeader header;
     MMCollectionHeader rollcall;

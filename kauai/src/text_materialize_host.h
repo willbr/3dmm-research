@@ -5,8 +5,8 @@
 struct RichTextDocument::MaterializeHost : DocumentHost
 {
     RichTextStoreHost::Host stored;
-    MaterializeHost(RichTextDocument *p, const MMMovieArchiveEditor &editor, MMChunkOwnerRead *reader)
-        : DocumentHost(p), stored{editor, reader}
+    MaterializeHost(RichTextDocument *p, const MMMovieArchiveEditor &editor)
+        : DocumentHost(p), stored{editor}
     {
     }
     void Rethrow()

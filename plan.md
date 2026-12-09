@@ -5121,10 +5121,17 @@ materialization, and Marcus private archives receive that graph from the
 same binding. Composition supplies its destination graph at initialization.
 Standalone file providers can still use their own payload services.
 
-Next, use the shared archive binding to locate the stored TEXT extent for
-caption and rich-text materialization. Remove the separate chunk-owner
-argument from the native rich-text host path while preserving the retained
-file extent and the original TEXT byte order.
+Caption and rich-text materialization now locate the stored TEXT extent
+through the shared archive editor. Studio caption and help-text loaders
+pass only the editor to materialization. The rich-text reader still retains
+the backing file and uses the authored encoding marker, even when the
+TEXT chunk carries the packed flag. Marcus private caption archives use
+the same binding.
+
+Next, move Preview's caption property and argument reads to scoped graph
+callbacks. Preserve the optional argument group, the stored group byte
+order, and the playback renderer's caption output while removing the
+remaining direct payload reads from that path.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

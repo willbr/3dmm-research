@@ -130,12 +130,10 @@ extern "C"
         int trash_unused;
         int swapped_payload; /* Order for new collections. Reads take the stored order. */
     } MMTextCollectionConfig;
-    struct MMChunkOwnerRead;
     struct MMBlockFileServices;
     typedef struct MMRichTextArchive
     {
         const struct MMMovieArchiveEditor *editor;
-        struct MMChunkOwnerRead *owner;
         const struct MMBlockFileServices *files;
         void *context;
         int swapped_unicode_encoding;
@@ -144,14 +142,12 @@ extern "C"
         int (*read_at)(const struct MMRichTextArchive *, const MMTextLocation *, MMU32 offset, void *, size_t);
         MMTextCollectionConfig collection_config;
     } MMRichTextArchive;
-    /* The owner supplies the stored TEXT extent, including when flagged packed.
-     * Files may be rebound to a peer provider of the same registered file before use.
-     * It can be NULL for writing an existing extent or drafting encoded text.
-     * Without an owner, fallback files serve the state's existing file tokens.
-     * Omit both only when no file references or reads are needed. */
-    MMRichTextArchive mm_rich_text_file_archive(struct MMChunkOwnerRead *,
-                                               const struct MMBlockFileServices *fallback_files,
-                                               const struct MMMovieArchiveEditor *, int swapped_unicode_encoding);
+    /* The editor supplies the stored TEXT extent, including when flagged packed.
+     * An explicit file provider serves the text document's existing file tokens.
+     * When omitted, the editor's provider is used. The extent borrows a peer
+     * token if the two providers address the same registered file. */
+    MMRichTextArchive mm_rich_text_file_archive(const struct MMMovieArchiveEditor *,
+                                               const struct MMBlockFileServices *, int swapped_unicode_encoding);
     int mm_rich_text_file_location(const MMRichTextArchive *, MMU32 number, MMTextLocation *borrowed);
     int mm_rich_text_file_read(const MMRichTextArchive *, const MMTextLocation *, MMU32 offset, void *, size_t);
     typedef struct MMRichTextArchiveReader

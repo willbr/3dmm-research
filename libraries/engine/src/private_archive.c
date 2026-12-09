@@ -448,8 +448,7 @@ MMMovieArchiveEditor mm_private_archive_editor(MMPrivateArchive *archive)
 
 MMRichTextArchive mm_private_archive_rich_text(MMPrivateArchive *archive, const MMMovieArchiveEditor *editor)
 {
-    MMChunkOwnerRead *owner = archive ? mm_private_archive_reader(archive) : NULL;
-    return mm_rich_text_file_archive(owner, NULL, editor,
+    return mm_rich_text_file_archive(editor, NULL,
                                      archive ? archive->profile.swapped_unicode_encoding : 0);
 }
 

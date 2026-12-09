@@ -44147,3 +44147,32 @@ six seek images per port, ordered playback frames and images, SDL sound
 requests, and two audible Marcus captures after trimming silence from
 `20261209T125719Z-2c28ddb1`. The 36 retail verdicts reproduced the previous
 results, including 17 existing differences and eight inconclusive results.
+
+## Stored TEXT through the C89 archive editor (9 December 2026)
+
+The archive editor now supplies the physical TEXT extent for Studio
+caption and help-text materialization and Marcus caption editing. The
+chunk-owner fixture verifies that the private and cache bindings locate
+the same backing file and byte range and return the original bytes even
+when the TEXT chunk carries the packed flag.
+
+Studio and Marcus rebuilt, and Marcus relaunched. All 94 focused x64
+checks and 17 standalone x86 checks passed. Studio's live authoring workflow
+reopened its saved caption with the expected range, content, alignment, and
+font size. The authored Studio save, nine native Marcus movies, two ordinary
+VMMs, and the scene and composition traces matched their previous bytes.
+Three storyboard bundles reproduced four scene ranges and seven sampled
+images and camera slots.
+
+Seek suite `20261209T131255Z-42d83143` reopened the authored Studio movie
+with fresh Studio and Marcus captures and a retained retail capture. It
+reproduced all 11 seek images per player and all six verdicts from
+`20261209T130634Z-6832d516`, including four existing differences.
+Evidence is in `tmp/c89-stored-text-binding`.
+
+Caption and sound suite `20261209T131301Z-240a8946` combined eight fresh
+Studio and Marcus runs with four retained retail runs. It reproduced the
+six seek images per port, ordered playback frames and images, SDL sound
+requests, and two audible Marcus captures after trimming silence from
+`20261209T130513Z-bf83760f`. All 36 retail verdicts reproduced the previous
+results, including 17 existing differences and eight inconclusive results.

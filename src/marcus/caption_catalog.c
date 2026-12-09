@@ -320,7 +320,7 @@ static int prepare_caption_draft(const MarcusCaptionList *list, int index, const
         editor.text_unit = host->archive.profile->unit;
         editor.system = host->archive.profile->encoding;
         editor.big_endian = *(const unsigned char *)&order == 0;
-        archive = mm_rich_text_file_archive(NULL, NULL, &editor, host->archive.profile->swapped_unicode_encoding);
+        archive = mm_rich_text_file_archive(&editor, NULL, host->archive.profile->swapped_unicode_encoding);
     }
     source.archive = &archive;
     source.encoding = host->encoding;

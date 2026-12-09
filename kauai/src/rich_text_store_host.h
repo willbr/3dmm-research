@@ -67,12 +67,9 @@ inline void Publish(RichTextData &v, const MMRichTextState &s)
     v.argumentBo = static_cast<short>(s.argument_order);
     v.argumentOsk = static_cast<short>(s.argument_system);
 }
-inline MMRichTextArchive FileArchive(const MMMovieArchiveEditor *editor = nullptr, MMChunkOwnerRead *owner = nullptr)
+inline MMRichTextArchive FileArchive(const MMMovieArchiveEditor *editor = nullptr)
 {
-    const auto files = KauaiWorkingFileServices();
-    auto archive = mm_rich_text_file_archive(owner, files, editor, MacWin(koskUniWin, koskUniMac));
-    archive.files = files;
-    return archive;
+    return mm_rich_text_file_archive(editor, KauaiWorkingFileServices(), MacWin(koskUniWin, koskUniMac));
 }
 struct Host
 {
@@ -81,8 +78,7 @@ struct Host
     MMRichTextArchiveWriter writer;
     std::exception_ptr exception;
 
-    explicit Host(const MMMovieArchiveEditor &editor, MMChunkOwnerRead *owner = nullptr)
-        : archive(FileArchive(&editor, owner))
+    explicit Host(const MMMovieArchiveEditor &editor) : archive(FileArchive(&editor))
     {
         archive.context = this;
         archive.collection_config = LiveCollectionConfig();

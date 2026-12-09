@@ -44,7 +44,7 @@ bool RichTextData::FRead(PChunkyFile file, ChunkTagOrType type, ChunkNumber numb
 {
     MovieArchiveHost movie{file};
     const auto editor = movie.Editor();
-    RichTextStoreHost::Host host{editor, file->ReadOwner()};
+    RichTextStoreHost::Host host{editor};
     auto state = RichTextStoreHost::State(*this);
     const MMTextChunk chunk = {type, number};
     const int result = mm_rich_text_archive_read(&state, &chunk, &host.archive);

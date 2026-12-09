@@ -1690,9 +1690,10 @@ static void private_archive_cases(void)
     MMChunkOwnerRead *borrowed = NULL;
     MMOwnedBlock payload;
     MMBlockIO block;
-    MMMovieArchiveEditor editor;
+    MMMovieArchiveEditor editor, cached;
+    MMMovieArchiveFile binding;
     MMRichTextArchive rich;
-    MMTextLocation text;
+    MMTextLocation text, cache_text;
     MMRichTextStream stream;
     MMMovieSessionGraph graph;
     MMChunkAccess access;
@@ -1893,10 +1894,16 @@ static void private_archive_cases(void)
     CHECK(editor.put(editor.context, MM_TEXT_BYTES, number, "text", sizeof(value)));
     CHECK(mm_chunk_set_flag(&editor.edit, MM_TEXT_BYTES, number, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
     CHECK(rich.location(&rich, number, &text) && text.file == &host.extra && text.bytes == sizeof(value));
-    mm_rich_text_archive_stream(&stream, &rich, &text);
+    CHECK(mm_movie_archive_cache_init(&binding, sibling, &titles));
+    cached = mm_movie_archive_file_editor(&binding, profile.unit, NULL);
+    rich = mm_rich_text_file_archive(&cached, NULL, profile.swapped_unicode_encoding);
+    CHECK(rich.location(&rich, number, &cache_text) && cache_text.file == text.file &&
+          cache_text.offset == text.offset && cache_text.bytes == text.bytes);
+    mm_rich_text_archive_stream(&stream, &rich, &cache_text);
     CHECK(mm_read_exact(&stream.stream, 1, value, 2) && !memcmp(value, "ex", 2));
     CHECK(!rich.read_at(&rich, &text, 3, value, 2) && !memcmp(value, "ex", 2));
     CHECK(rich.read_at(&rich, &text, sizeof(value), NULL, 0));
+    mm_movie_archive_file_clear(&binding);
     mm_resource_cache_release(cache);
     mm_private_archive_close(archive);
     CHECK(mm_private_archive_find(&registry, &host.main) != NULL);

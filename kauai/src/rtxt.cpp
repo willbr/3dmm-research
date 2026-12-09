@@ -943,13 +943,13 @@ bool RichTextDocument::_FReadChunk(PChunkyFile pcfl, ChunkTagOrType ctg, ChunkNu
 {
     AssertPo(pcfl, 0);
     MovieArchiveHost movie{pcfl};
-    return _FReadArchive(movie.Editor(), pcfl->ReadOwner(), ctg, cno, fCopyText);
+    return _FReadArchive(movie.Editor(), ctg, cno, fCopyText);
 }
 
-bool RichTextDocument::_FReadArchive(const MMMovieArchiveEditor &editor, MMChunkOwnerRead *reader,
-                                     ChunkTagOrType ctg, ChunkNumber cno, bool fCopyText)
+bool RichTextDocument::_FReadArchive(const MMMovieArchiveEditor &editor, ChunkTagOrType ctg, ChunkNumber cno,
+                                     bool fCopyText)
 {
-    MaterializeHost host(this, editor, reader);
+    MaterializeHost host(this, editor);
     auto config = host.Config();
     auto services = host.Read();
     int result = mm_text_materialize(&config, ctg, cno, fCopyText, &services);

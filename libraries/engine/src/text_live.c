@@ -85,7 +85,7 @@ int mm_rich_text_save_archive(const MMRichTextLiveSource *source, MMTextLiveOutp
                               const MMMovieArchiveEditor *editor, const MMArchiveWriter *archive)
 {
     const unsigned short one = 1;
-    const MMRichTextArchive binding = mm_rich_text_file_archive(NULL, archive->payloads->files, editor,
+    const MMRichTextArchive binding = mm_rich_text_file_archive(editor, archive->payloads->files,
                                                               source->swapped_unicode_encoding);
     MMRichTextArchiveWriter writer;
     MMRichTextLiveServices services;
