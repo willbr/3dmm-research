@@ -54,11 +54,15 @@ int mm_scene_title_swap(MMSceneTitleUndo *p, const MMScenePropertyUndoServices *
     s->flush(s->context);
     return 1;
 }
-int mm_scene_transition_swap(MMSceneTransitionUndo *p, const MMScenePropertyUndoServices *s)
+int mm_scene_transition_swap(MMSceneTransitionUndo *p, MMI32 frame, const MMScenePropertyUndoServices *s)
 {
+    MMSceneRuntimeServices runtime;
     MMSceneState *data;
     MMI32 old;
-    if (!s->switch_scene(s->context) || !s->seek(s->context))
+    if (!s->switch_scene(s->context))
+        return failed(s);
+    s->bind_runtime(s->context, &runtime);
+    if (!mm_scene_goto(frame, &runtime))
         return failed(s);
     data = s->scene(s->context);
     old = data->transition;

@@ -1161,10 +1161,14 @@ int main()
     recording = false;
     {
         const auto old = scene->Trans();
+        Access::ChopSetup(scene);
+        CHECK(scene->FGotoFrm(5));
         scene->SetTransitionCore(transFadeToWhite);
         CHECK(scene->FSetTransition(transBlack));
-        CHECK(movie->FUndo() && scene->Trans() == transFadeToWhite);
-        CHECK(movie->FRedo() && scene->Trans() == transBlack);
+        CHECK(scene->FGotoFrm(2));
+        CHECK(movie->FUndo() && scene->Nfrm() == 5 && scene->Trans() == transFadeToWhite);
+        CHECK(scene->FGotoFrm(7));
+        CHECK(movie->FRedo() && scene->Nfrm() == 5 && scene->Trans() == transBlack);
         movie->ClearUndo();
         scene->SetTransitionCore(old);
     }

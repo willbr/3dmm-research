@@ -37,8 +37,8 @@ typedef struct Undo
 } Undo;
 typedef struct Host
 {
-    MMSceneState data, other;
-    MMSceneOwner owner;
+    MMSceneState data;
+    MMSceneOwner owner, other, *open;
     SceneMemberMemory members;
     MMFrameSoundQueue sounds;
     MMPlaybackState playback_state;
@@ -46,8 +46,10 @@ typedef struct Host
     MMBodyRuntimeServices body_services;
     MMActorPath empty_route;
     Undo *undo;
+    void *undo_caption;
     Object objects[8];
     int trace[128], traces, fail, allocations, releases, dead;
+    int seek_commits, replace_on_seek;
     unsigned char header[16];
     MMMemoryStream memory;
     unsigned char name_wire[32];
@@ -76,11 +78,14 @@ static void init(Host *h, unsigned unit)
     int i;
     memset(h, 0, sizeof(*h));
     CHECK(mm_scene_init(&h->data, unit));
-    CHECK(mm_scene_init(&h->other, unit));
+    CHECK(mm_scene_owner_init(&h->other, NULL, unit, NULL));
     text(&h->data.name, "old");
-    text(&h->other.name, "other");
+    text(&h->other.data.name, "other");
     h->data.transition = 2;
-    h->other.transition = 4;
+    h->other.data.transition = 4;
+    h->other.data.firstFrame = h->other.data.currentFrame = 1;
+    h->other.data.lastFrame = 8;
+    h->open = &h->owner;
     h->body_services = prerender_body_services();
     for (i = 0; i < 8; ++i)
     {
@@ -156,21 +161,53 @@ static int switch_scene(void *p)
     Host *h = (Host *)p;
     CHECK(!h->dead);
     event(h, 20);
-    return h->fail != 1;
+    if (h->fail == 1)
+        return 0;
+    h->open = &h->other;
+    return 1;
 }
-static int seek(void *p)
+static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context);
+static int undo_idle(void *p)
 {
     Host *h = (Host *)p;
     CHECK(!h->dead);
+    return 0;
+}
+static void undo_seek_notice(void *p, int kind, int value)
+{
+    Host *h = p;
+    (void)value;
+    CHECK(!h->dead && h->other.data.transition == 4);
+    if (kind == MM_SCENE_INVALIDATE)
+    {
+        CHECK(h->other.runtime.publication.phase == MM_MOVIE_FRAME_COMMITTED &&
+              h->other.runtime.publication.frame == h->other.data.currentFrame);
+        ++h->seek_commits;
+        if (h->replace_on_seek)
+            h->open = &h->owner;
+    }
+    else
+        CHECK(kind == MM_SCENE_RESET_PAUSE || kind == MM_SCENE_SOUND_INDICATOR);
+}
+static void bind_undo_runtime(void *p, MMSceneRuntimeServices *out)
+{
+    Host *h = p;
+    MMSceneRuntimeServices runtime = {0};
+    CHECK(!h->dead && h->open == &h->other);
     event(h, 21);
-    return h->fail != 2;
+    runtime.context = h;
+    runtime.events.owner = h->open;
+    runtime.events.with_caption = with_caption;
+    runtime.recording = runtime.playing = undo_idle;
+    runtime.notice = undo_seek_notice;
+    *out = runtime;
 }
 static MMSceneState *scene(void *p)
 {
     Host *h = (Host *)p;
     CHECK(!h->dead);
     event(h, 22);
-    return &h->other;
+    return &h->open->data;
 }
 static void flush(void *p)
 {
@@ -189,9 +226,15 @@ static void clear(void *p)
 static MMScenePropertyUndoServices navigation(Host *h)
 {
     MMScenePropertyUndoServices s;
+    MMSceneMemberList *captions = &h->other.members[MM_SCENE_TEXTS];
+    h->owner.data.transition = 9;
+    h->undo_caption = &h->objects[0];
+    h->objects[0].caption.current = h->other.data.currentFrame;
+    captions->count = 1;
+    captions->storage.buffers[0].data = (unsigned char *)&h->undo_caption;
     s.context = h;
     s.switch_scene = switch_scene;
-    s.seek = seek;
+    s.bind_runtime = bind_undo_runtime;
     s.scene = scene;
     s.flush = flush;
     s.clear = clear;
@@ -241,10 +284,10 @@ static void test_properties(void)
         CHECK(h.undo);
         CHECK(mm_movie_title_init(&h.undo->title.name, unit));
         CHECK(mm_scene_title_swap(&h.undo->title, &n));
-        CHECK(h.other.name.count == 0 && h.undo->title.name.count == 5);
+        CHECK(h.other.data.name.count == 0 && h.undo->title.name.count == 5);
         h.traces = 0;
         CHECK(mm_scene_title_swap(&h.undo->title, &n));
-        CHECK(h.other.name.count == 5 && h.undo->title.name.count == 0);
+        CHECK(h.other.data.name.count == 5 && h.undo->title.name.count == 0);
         CHECK(mm_movie_title_init(&name, unit));
         for (i = 0; i < 255; ++i)
             if (unit == 2)
@@ -252,7 +295,7 @@ static void test_properties(void)
             else
                 ((unsigned char *)name.text)[i] = (unsigned char)(128 + i % 128);
         name.count = 255;
-        h.other.name = name;
+        h.other.data.name = name;
         h.traces = 0;
         CHECK(mm_scene_title_swap(&h.undo->title, &n));
         CHECK(h.undo->title.name.count == 255 && !memcmp(h.undo->title.name.text, name.text, 255 * unit));
@@ -265,47 +308,55 @@ static void test_swaps(void)
     MMScenePropertyUndoServices s;
     int kind, fail;
     for (kind = 0; kind < 2; ++kind)
-        for (fail = 0; fail < 3; ++fail)
+        for (fail = 0; fail < (kind ? 3 : 4); ++fail)
         {
             int ok;
             init(&h, 1);
             s = navigation(&h);
-            h.fail = fail;
+            h.replace_on_seek = fail == 3;
+            h.fail = h.replace_on_seek ? 0 : fail;
             h.undo = (Undo *)calloc(1, sizeof(Undo));
             CHECK(h.undo);
             h.undo->title.name = h.data.name;
             h.undo->transition.transition = 2;
             ok = kind ? mm_scene_title_swap(&h.undo->title, &s)
-                      : mm_scene_transition_swap(&h.undo->transition, &s);
-            CHECK(ok == (fail == 0 || (kind && fail == 2)));
+                      : mm_scene_transition_swap(&h.undo->transition, 6, &s);
+            CHECK(ok == (!h.fail || (kind && h.fail == 2)));
             if (ok)
             {
                 if (kind)
                 {
                     const int e[] = {20, 22, 23};
                     expect(&h, e, 3);
-                    CHECK(h.other.name.count == 3 && h.undo->title.name.count == 5);
+                    CHECK(h.other.data.name.count == 3 && h.undo->title.name.count == 5 && !h.seek_commits);
+                    CHECK(h.other.data.currentFrame == 1 && !h.other.runtime.publication.phase);
                 }
                 else
                 {
                     const int e[] = {20, 21, 22, 23};
                     expect(&h, e, 4);
-                    CHECK(h.other.transition == 2 && h.undo->transition.transition == 4);
+                    CHECK(h.open->data.transition == 2 && h.undo->transition.transition == (h.replace_on_seek ? 9 : 4));
+                    CHECK(h.other.data.transition == (h.replace_on_seek ? 4 : 2));
+                    CHECK(h.other.data.currentFrame == 6 && h.objects[0].caption.current == 6 && h.seek_commits == 1);
                 }
                 free(h.undo);
             }
             else
             {
-                CHECK(!h.undo && h.dead && h.other.name.count == 5 && h.other.transition == 4);
+                CHECK(!h.undo && h.dead && h.other.data.name.count == 5 && h.other.data.transition == 4 &&
+                      !h.seek_commits);
                 if (fail == 1)
                 {
                     const int e[] = {20, 23, 24};
                     expect(&h, e, 3);
+                    CHECK(h.open == &h.owner && !h.other.runtime.publication.phase);
                 }
                 else
                 {
                     const int e[] = {20, 21, 23, 24};
                     expect(&h, e, 4);
+                    CHECK(h.open == &h.other && h.other.data.currentFrame == 6 && h.objects[0].caption.current == 1);
+                    CHECK(h.other.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
                 }
             }
         }
@@ -363,6 +414,11 @@ static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *q)
     Host *h = o->host;
     switch (op)
     {
+    case MM_TBOX_VIEW_COUNT:
+        if (h->fail == 2)
+            return -2;
+        q->value = 0;
+        break;
     case MM_TBOX_SCENE_LAST:
         event(h, 40 + o->id);
         if (h->fail == 1)
@@ -713,7 +769,7 @@ static void test_files(void)
                 io.archive = &archive;
                 io.titles.encoding = unit == 1 ? MM_TEXT_WINDOWS :
                     (*(const unsigned char *)&one ? MM_TEXT_UTF16_LE : MM_TEXT_UTF16_BE);
-                CHECK(mm_chunk_title_write(&h.other.name, &h, MM_SCENE_CHUNK, 7, &io.titles));
+                CHECK(mm_chunk_title_write(&h.other.data.name, &h, MM_SCENE_CHUNK, 7, &io.titles));
                 h.traces = 0;
                 value = 99;
                 h.fail = fail;

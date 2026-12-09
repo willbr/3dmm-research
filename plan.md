@@ -5439,8 +5439,14 @@ disabled. A failed opening seek keeps the old thumbnail, while a failed
 restore keeps the newly published thumbnail and the partial frame state.
 The native frame-seek adapter has been removed.
 
-Next, route scene transition undo through the live scene runtime for its
-post-switch seek.
+Scene transition undo and redo bind the live scene runtime after switching
+scenes and seek to the saved frame in C89. The controller reads the active
+scene again before swapping the transition. A failed seek keeps the partial
+frame state and flushes sound before clearing undo. Scene name undo still
+switches without a frame seek.
+
+Next, route scene pause and camera undo through the live runtime for their
+post-switch seeks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

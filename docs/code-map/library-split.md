@@ -2410,6 +2410,10 @@ final C-only integration remain conversion work.
 
 ### Scene property editing and playback lifecycle
 
+Transition undo and redo seek through the live C89 scene runtime after the
+scene switch. They resolve the active scene again before publishing the
+transition. Scene name undo performs a switch without a frame seek.
+
 `scene_control.c` owns Scene name/transition undo transactions and persistent C
 title/transition undo payloads. The old value is captured before committing undo;
 the local undo reference releases before publishing new metadata. Both name and

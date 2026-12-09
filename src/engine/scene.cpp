@@ -2228,7 +2228,7 @@ SceneUndoTitle::~SceneUndoTitle(void)
  *
  ****************************************************/
 namespace {
-struct ScenePropertyUndoHost { PMovie movie; long index, frame; };
+struct ScenePropertyUndoHost { PMovie movie; long index; };
 MMScenePropertyUndoServices ScenePropertyUndoServices(ScenePropertyUndoHost *host)
 {
     MMScenePropertyUndoServices s = {};
@@ -2236,10 +2236,6 @@ MMScenePropertyUndoServices ScenePropertyUndoServices(ScenePropertyUndoHost *hos
     s.switch_scene = [](void *p) {
         auto h = static_cast<ScenePropertyUndoHost *>(p);
         return int(h->movie->FSwitchScen(h->index));
-    };
-    s.seek = [](void *p) {
-        auto h = static_cast<ScenePropertyUndoHost *>(p);
-        return int(h->movie->Pscen()->FGotoFrm(h->frame));
     };
     s.flush = [](void *p) { mm_frame_sound_queue_clear(static_cast<ScenePropertyUndoHost *>(p)->movie->SoundQueue()); };
     s.clear = [](void *p) { static_cast<ScenePropertyUndoHost *>(p)->movie->ClearUndo(); };
@@ -2250,7 +2246,7 @@ MMScenePropertyUndoServices ScenePropertyUndoServices(ScenePropertyUndoHost *hos
 bool SceneUndoTitle::FDo(PDocumentBase pdocb)
 {
     AssertThis(0);
-    ScenePropertyUndoHost host = {Pmvie(), Iscen(), Nfrm()};
+    ScenePropertyUndoHost host = {Pmvie(), Iscen()};
     auto s = ScenePropertyUndoServices(&host);
     s.scene = [](void *p) -> MMSceneState * {
         return &static_cast<ScenePropertyUndoHost *>(p)->movie->Pscen()->_owner.data;
@@ -2647,12 +2643,15 @@ SceneUndoTransition::~SceneUndoTransition(void)
 bool SceneUndoTransition::FDo(PDocumentBase pdocb)
 {
     AssertThis(0);
-    ScenePropertyUndoHost host = {Pmvie(), Iscen(), Nfrm()};
+    ScenePropertyUndoHost host = {Pmvie(), Iscen()};
     auto s = ScenePropertyUndoServices(&host);
+    s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
+        Scene::_BindRuntime(static_cast<ScenePropertyUndoHost *>(p)->movie->Pscen(), runtime);
+    };
     s.scene = [](void *p) -> MMSceneState * {
         return &static_cast<ScenePropertyUndoHost *>(p)->movie->Pscen()->_owner.data;
     };
-    return mm_scene_transition_swap(&_transition, &s) != 0;
+    return mm_scene_transition_swap(&_transition, Nfrm(), &s) != 0;
 }
 
 /****************************************************

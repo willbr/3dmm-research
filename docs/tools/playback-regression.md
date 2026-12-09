@@ -45731,3 +45731,34 @@ five retail seek images. SDL Studio differed from retail in the timing
 of two frame presentations.
 
 Evidence is in `tmp/c89-thumbnail-scene-runtime`.
+
+## C89 transition undo frame seek (9 December 2026)
+
+Transition undo and redo bind the scene runtime after switching scenes and
+seek to the frame stored in the undo record. The controller looks up the
+active scene after the seek before swapping the transition. The C fixture
+checks a scene change during frame publication and verifies that a failed
+seek retains its partial frame state, skips the swap and flushes sound
+before clearing undo. The title fixture verifies that name undo still
+switches without a seek.
+
+Native x64 and Classic x86 tests edited the transition at frame five,
+undid from frame two and redid from frame seven. Both operations returned
+to frame five and restored the expected transition. The two 31,048-byte
+scene-content traces matched the preceding build.
+
+All 58 focused x64 checks, 28 standalone x86 checks, nine Classic x86
+checks and five additional native x64 checks passed. The native scene
+events, scene runtime, world, actor and Classic sound traces matched.
+Studio and Marcus rebuilt, and Marcus relaunched.
+
+Live Studio reproduced ten actor seeks, 120 stepped playback frames and
+twelve actor-audio requests. Two ordinary stops each in dissolve and
+scrolling-text restored the actor and caption state of the stopped frame.
+
+Suite `20261209T215030Z-82d6b44b` completed all six dissolve runs. SDL Studio
+and Marcus reproduced their previous 60 seek images and 60 playback frame
+positions. All 18 retail comparison verdicts repeated, including the
+existing differences.
+
+Evidence is in `tmp/c89-transition-undo-runtime`.

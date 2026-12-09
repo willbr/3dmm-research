@@ -36,20 +36,22 @@ extern "C"
      * setters intentionally add no dirty/menu/client effects beyond common undo. */
     int mm_scene_name_edit(const MMMovieTitle *, const MMScenePropertyServices *);
     int mm_scene_transition_edit(MMI32, const MMScenePropertyServices *);
+    struct MMSceneRuntimeServices;
     typedef struct MMScenePropertyUndoServices
     {
         void *context;
-        int (*switch_scene)(void *), (*seek)(void *);
+        int (*switch_scene)(void *);
+        void (*bind_runtime)(void *, struct MMSceneRuntimeServices *);
         MMSceneState *(*scene)(void *);
         void (*flush)(void *), (*clear)(void *);
     } MMScenePropertyUndoServices;
-    /* Name undo switches without seeking; transition undo switches then seeks.
-     * Scene access follows navigation. Both swap C payloads and flush; failure
+    /* Name undo switches without seeking. Transition undo binds the scene
+     * after switching and seeks to the saved frame. Both look up the scene
+     * after navigation, swap C payloads and flush. Failure
      * flushes before clear, which may destroy the payload. No access follows clear. */
     int mm_scene_title_swap(MMSceneTitleUndo *, const MMScenePropertyUndoServices *);
-    int mm_scene_transition_swap(MMSceneTransitionUndo *, const MMScenePropertyUndoServices *);
+    int mm_scene_transition_swap(MMSceneTransitionUndo *, MMI32 frame, const MMScenePropertyUndoServices *);
     struct MMActorPlaybackServices;
-    struct MMSceneRuntimeServices;
     typedef struct MMScenePlaybackServices
     {
         void *context;
