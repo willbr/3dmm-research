@@ -936,7 +936,6 @@ MMMovieSoundServices Movie::SoundServices(const MMMovieSaveServices *save)
     s.working_save = save;
     s.tags = &TagManager::CoreServices();
     s.invalidate_number = [](MMU32 *number) { (void)number; TrashVar(number); };
-    s.bind_import = EngineSoundImportHost::Bind;
     s.bad_import = [](void *) { PushErc(ercSocBadSoundFile); };
     s.has_bad_sound_error=[](void *) { return int(vpers->FIn(ercSocBadSoundFile)); };
     s.mark_gc=[](void *p) { static_cast<PMovie>(p)->_fGCSndsOnClose=true; };
@@ -1024,16 +1023,16 @@ bool Movie::FChidFromUserSndCno(ChunkNumber cno, ChildChunkID *pchid)
  *  fFalse if there was a failure, else fTrue.
  *
  ****************************************************/
-bool Movie::FCopySndFileToMvie(PFileObject pfilSrc, long sty, ChunkNumber *pcno, PString pstn)
+bool Movie::FCopySndFileToMvie(PFileObject pfilSrc, long sty, ChunkNumber *pcno, const MMStringValue *title)
 {
-    AssertThis(0); AssertVarMem(pfilSrc); AssertVarMem(pcno); AssertNilOrPo(pstn,0); Assert(_data.resources,"Bad working file.");
+    AssertThis(0); AssertVarMem(pfilSrc); AssertVarMem(pcno); Assert(_data.resources,"Bad working file.");
     SaveHost host(this);
     const auto save = _SaveServices(&host);
     const auto services = SoundServices(&save);
-    EngineSoundImportHost input(pfilSrc);
+    const auto input = EngineSoundFileImport(pfilSrc, title, MM_SOUND_FILE_AUTO);
     MMU32 number;
     std::memcpy(&number, pcno, sizeof(number));
-    const bool ok = mm_movie_sound_import(&input, sty, &number, pstn, &services) != 0;
+    const bool ok = mm_movie_sound_import(&input, sty, &number, &services) != 0;
     std::memcpy(pcno, &number, sizeof(number));
     return ok;
 }

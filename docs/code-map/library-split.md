@@ -8719,6 +8719,15 @@ work.
 
 ### Sound payloads, MIDI parsing and WAVE import
 
+`mm_sound_import_file` reads the registered file's path into a C89 filename
+value and uses its stored type to select MIDI or WAVE. A missing title uses
+the filename leaf. An explicit empty title leaves the sound unnamed. The
+shared chunk-name encoder preserves the native counted format. SDL borrows
+the file stream, and classic AudioMan receives the filename's native
+terminated path. The movie transaction makes its captured destination
+temporary before reading the source and retains the existing adoption, save
+and cleanup sequence.
+
 `midi.c` owns the persistent `MMMidiParser`, variable-length timing,
 running status, peeks, meta/SysEx handling and SMF import. C-owned scratch
 buffers hold track parsers/events and the merged millisecond stream. Formats

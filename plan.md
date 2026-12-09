@@ -5217,8 +5217,15 @@ sound tags to the shared resource loader. Embedded sounds keep their owning
 cache, mounted sounds resolve by source ID, and the authored sound edit
 traces match their previous bytes.
 
-Next, pass C89 paths and counted names into Studio's sound import service.
-Keep the WAVE import target, archive name, and rollback behavior.
+Studio's sound importer now reads C89 filename values and counted titles.
+C89 selects MIDI or WAVE, derives the default archive title from the file
+leaf, and writes the counted title using the original encoding. The native
+WAVE provider opens the same path. The movie import transaction retains its
+preparation, adoption, save, and cleanup behavior.
+
+Next, pass counted sound names from the C89 resource and archive into
+Studio's Listener and sound browser. Keep the authored spelling and empty
+labels.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

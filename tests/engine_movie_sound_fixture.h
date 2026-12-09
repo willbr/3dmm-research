@@ -55,7 +55,8 @@ static bool TestPrivateSoundRoundTrip(PMovie parent, PFileObject input, long sty
     if (ok && havePath)
     {
         auto resources = static_cast<MMResourceCache *>(MovieSoundFixtureAccess::Data(source)->resources);
-        ok = source->FCopySndFileToMvie(input, style, &imported, name) &&
+        const auto title = name ? EngineSound::ImportTitle(*name) : MMStringValue{};
+        ok = source->FCopySndFileToMvie(input, style, &imported, name ? &title : nullptr) &&
              movie->FCopyMsndFromCrf(resources, imported, &copied);
         if (ok)
         {
@@ -203,7 +204,8 @@ static bool TestMovieSoundIntegration(PMovie parent)
         ChunkNumber output=0x12341234; String name; name.SetSzs(PszLit("Imported fixture"));
         if (ok)
         {
-            const bool beforeGc=movie->FQueryGCSndsOnClose(); bool imported=movie->FCopySndFileToMvie(input,stySfx,&output,&name);
+            const auto title = EngineSound::ImportTitle(name);
+            const bool beforeGc=movie->FQueryGCSndsOnClose(); bool imported=movie->FCopySndFileToMvie(input,stySfx,&output,&title);
             bool valid=false,unused=movie->FUnusedSndsUser(&valid);
             LegacyLong row[]={100+mode,imported,beforeGc,movie->FQueryGCSndsOnClose(),static_cast<LegacyLong>(output),unused,valid};
             bool expected=mode<2;

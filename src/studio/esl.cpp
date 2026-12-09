@@ -1389,7 +1389,8 @@ struct EaselRecord::RecordingFileHost
         case MM_STUDIO_RECORDING_IMPORT_WAVE:
         {
             ChunkNumber cno;
-            if (!easel._pmvie->FCopySndFileToMvie(file, style, &cno, &name))
+            const auto title = EngineSound::ImportTitle(name);
+            if (!easel._pmvie->FCopySndFileToMvie(file, style, &cno, &title))
                 return 0;
             *chunk = cno;
             return 1;

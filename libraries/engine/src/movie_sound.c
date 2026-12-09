@@ -277,30 +277,22 @@ int mm_movie_sound_copy(void *source_cache, MMU32 number, MMU32 *output, const M
     }
     return finish_copy(state.cache, *output, s);
 }
-int mm_movie_sound_import(void *source,MMI32 style,MMU32 *output,void *name,const MMMovieSoundServices *s)
+int mm_movie_sound_import(const MMSoundFileImport *source, MMI32 style, MMU32 *output,
+                          const MMMovieSoundServices *s)
 {
     MMMovieSoundState state;
+    MMArchiveWriter writer;
     int ok;
     read_sound_state(s, &state);
     if (!(s->working_save ? mm_movie_save_temporary(s->working_save) : s->use_temp(s->context)))
         return 0;
-    if (s->bind_import)
+    writer = s->import_writer ? s->import_writer(state.cache) : mm_resource_cache_writer(state.cache);
+    ok = mm_sound_import_file(source, style, output, &writer);
+    if (ok < 0)
     {
-        MMSoundImportSource input;
-        MMArchiveWriter writer;
-        s->bind_import(source, name, &input);
-        writer = mm_resource_cache_writer(state.cache);
-        ok = mm_sound_import(&input, style, output, &writer);
-        if (ok < 0)
-        {
-            s->bad_import(s->context);
-            ok = 0;
-        }
+        s->bad_import(s->context);
+        ok = 0;
     }
-    else if (s->is_midi(source))
-        ok = s->copy_midi(source, state.cache, output, name);
-    else
-        ok = s->copy_wave(source, state.cache, style, output, name);
     if (!ok)
     {
         if (!s->has_bad_sound_error(s->context)) s->diagnostic(s->context,MM_SOUND_CANNOT_COPY);

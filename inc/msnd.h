@@ -61,6 +61,7 @@ PMovieSoundMSND Fetch(const MMTag &);
 PMovieSoundMSND Fetch(MMResourceCache *, ChunkTagOrType, ChunkNumber);
 bool Info(PChunkyFile, ChunkTagOrType, ChunkNumber, bool *invalid = nullptr, long *style = nullptr,
           long *volume = nullptr);
+inline MMStringValue ImportTitle(String &title) { return {title.Pstz(), sizeof(achar), nullptr, nullptr}; }
 bool CopyMidi(PFileObject, PChunkyFile, ChunkNumber *, PString name = nullptr);
 bool WriteMidi(PChunkyFile, PMidiStream, PString, ChunkNumber *);
 bool CopyWave(PFileObject, PChunkyFile, long style, ChunkNumber *, PString name = nullptr);

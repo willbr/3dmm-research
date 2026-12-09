@@ -44549,3 +44549,22 @@ authored playback frames and ordered images. Studio's sound requests and
 both audible Marcus PCM captures also matched after trimming silence from
 the PCM. The retail comparisons repeated 11 matches, 17 differences and
 eight inconclusive results. Evidence is in `tmp/c89-typed-sound-tags`.
+
+## C89 sound import paths and names (9 December 2026)
+
+The movie sound fixture checks the registered filename, counted leaf and
+explicit titles, empty titles, MIDI diagnostic, temporary preparation,
+destination retention, adoption cleanup and save failure. The actor, movie
+and scene sound edit traces match their previous bytes. The live Studio
+authoring save also matches, and the Listener auditions each imported cue.
+
+Studio and Marcus rebuilt and Marcus relaunched. All 125 x64 and eight
+standalone x86 checks passed, including strict C89 syntax. The classic
+Windows x86 movie save/load test also passed.
+
+Sound and caption suite `20261209T153752Z-74488a92` completed 12 runs with
+fresh Studio and Marcus captures and cached retail. It reproduced the six
+seek images per player, authored playback frames and ordered images,
+Studio sound requests and both audible Marcus PCM captures with silence
+trimmed. The retail comparisons retained 11 matches, 17 differences and
+eight inconclusive results. Evidence is in `tmp/c89-sound-import-names`.

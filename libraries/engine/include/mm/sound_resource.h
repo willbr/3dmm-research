@@ -5,6 +5,7 @@
 #include "chunky_file.h"
 #include "chunk_storage.h"
 #include "collection_storage.h"
+#include "filename_value.h"
 #include "resource_cache.h"
 #include "string_value.h"
 #include <stddef.h>
@@ -110,6 +111,23 @@ typedef struct MMSoundImportSource
  * and sampled audio provider are borrowed. A negative result is a codec error.
  * A provider may instead report its own diagnostic and return zero. */
 int mm_sound_import(const MMSoundImportSource *, MMI32 style, MMU32 *number, const MMArchiveWriter *);
+
+enum { MM_SOUND_FILE_AUTO, MM_SOUND_FILE_MIDI, MM_SOUND_FILE_WAVE };
+typedef struct MMSoundFileImport
+{
+    void *file;
+    MMReadStream (*read)(void *file, MMFilenameValue *filename);
+    const MMFilenameValueHost *filenames;
+    const MMStringValue *title;
+    unsigned path_unit;
+    int encoding, kind;
+    MMI32 midi_type;
+    MMSoundWaveImport wave;
+} MMSoundFileImport;
+/* Read a filename and stream from the same file. A null title uses its leaf;
+ * a supplied empty title removes the name. The WAVE provider borrows the
+ * filename view as its context for the duration of the call. */
+int mm_sound_import_file(const MMSoundFileImport *, MMI32 style, MMU32 *number, const MMArchiveWriter *);
 int mm_sound_invalidate(MMSoundState *,const MMResourceObject *,const MMChunkEdit *,const MMSoundResourceServices *);
 int mm_sound_owner_invalidate(MMSoundOwner *);
 MMI32 mm_sound_class(MMI32 style,int loop);

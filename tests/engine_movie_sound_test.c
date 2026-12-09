@@ -1,6 +1,7 @@
 #include "mm/movie_sound.h"
 #include "mm/sound_resource.h"
 #include "mm/studio_sound_browser.h"
+#include "mm/text.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,10 +17,11 @@ typedef struct File { TagCopyFile archive; Fixture *f; int refs,midi; } File;
 struct Fixture
 {
     File a,b,source,*current,*last_destination; MMMovieSoundServices s; MMTagServices tags; MMTag *original;
-    int reads,views,enums,scene_rows,adopts,opens,closes,source_bindings,ensures,temps,copies,waves,midis,deleted,flushed,gc,kinds;
+    int reads,views,enums,scene_rows,adopts,opens,closes,source_bindings,ensures,temps,copies,waves,deleted,flushed,gc,kinds;
     int fail_entry,fail_enum,fail_scene,fail_adopt,fail_tag,fail_ensure,fail_copy,fail_temp,fail_save,bad_sound,move_cache;
     int missing_copy;
     MMU32 fault_parent;
+    const char *expected_title;
     MMU32 last_slot,deleted_number; MMI32 style; int diagnostic[MM_SOUND_DELETE_FAILED + 1];
 };
 static void edge(File *file, MMU32 type, MMU32 number, MMU32 child_type, MMU32 child, MMU32 slot)
@@ -111,19 +113,6 @@ static int ensure(void *p)
 { Fixture *f=(Fixture *)p; ++f->ensures; if (f->fail_ensure) return 0; if (f->move_cache) f->current=&f->b; return 1; }
 static int temp(void *p)
 { Fixture *f=(Fixture *)p; ++f->temps; if (f->fail_temp) return 0; if (f->move_cache) f->current=&f->b; return 1; }
-static int import_sound(void *source, void *destination, MMU32 *out)
-{
-    Fixture *f = ((File *)source)->f;
-    File *file = destination;
-    CHECK(source == &f->source);
-    ++f->copies;
-    f->last_destination = file;
-    *out = 400;
-    if (f->fail_copy)
-        return 0;
-    fixture_chunk_add(&file->archive.index, A, *out);
-    return 1;
-}
 static void erase_chunk(void *p, const MMChunkEntry *entry)
 {
     Fixture *f = ((File *)p)->f;
@@ -133,11 +122,65 @@ static void erase_chunk(void *p, const MMChunkEntry *entry)
 }
 static int save_file(void *p,MMU32 creator)
 { Fixture *f=((File *)p)->f; CHECK(creator==MM_SOUND_CREATOR && f->adopts==1); ++f->flushed; return !f->fail_save; }
-static int is_midi(void *p) { File *v=(File *)p; ++v->f->kinds; return v->midi; }
-static int copy_midi(void *source,void *destination,MMU32 *out,void *name)
-{ Fixture *f=((File *)source)->f; CHECK(name==f); ++f->midis; return import_sound(source,destination,out); }
-static int copy_wave(void *source,void *destination,MMI32 style,MMU32 *out,void *name)
-{ Fixture *f=((File *)source)->f; CHECK(name==f); ++f->waves; f->style=style; return import_sound(source,destination,out); }
+static int path_separator(void *context, unsigned c)
+{
+    (void)context;
+    return c == '/';
+}
+static MMReadStream read_import(void *p, MMFilenameValue *filename)
+{
+    File *file = p;
+    Fixture *f = file->f;
+    const char *path = file->midi ? "dir/theme.mid" : "dir/voice.wav";
+    MMReadStream stream = {0};
+    CHECK(file == &f->source && f->temps == 1);
+    ++f->kinds;
+    filename->state->type = file->midi ? 1 : 2;
+    mm_string_value_set(&filename->path, path, (MMI32)strlen(path));
+    return stream;
+}
+static MMArchiveWriter import_writer(void *p)
+{
+    File *file = p;
+    MMArchiveWriter writer = {0};
+    writer.edit.context = &file->archive.index;
+    writer.big_endian = 1;
+    return writer;
+}
+static int import_wave(void *p, const MMReadStream *stream, MMI32 style, const MMChunkNameValue *name,
+                       MMU32 *out, const MMArchiveWriter *writer)
+{
+    const MMFilenameValue *filename = p;
+    ChunkIndexFixture *index = writer->edit.context;
+    File *file = index->observer;
+    Fixture *f = file->f;
+    const size_t count = strlen(f->expected_title);
+    CHECK(filename->state->type == 2 && mm_string_value_equal(&filename->path, "dir/voice.wav", 13));
+    CHECK(!writer->big_endian && !stream->length && name->characters == count);
+    if (count)
+        CHECK(name->bytes == count + 4 && !memcmp((const unsigned char *)name->wire + 3, f->expected_title, count + 1));
+    else
+        CHECK(!name->bytes && !name->wire);
+    ++f->waves;
+    ++f->copies;
+    f->style = style;
+    f->last_destination = file;
+    *out = 400;
+    if (f->fail_copy)
+        return 0;
+    fixture_chunk_add(index, A, *out);
+    return 1;
+}
+static void bad_import(void *p) { ((Fixture *)p)->bad_sound = 1; }
+static int import_file(Fixture *f, MMU32 *out, const MMStringValue *title)
+{
+    static const MMFilenameValueHost paths = {NULL, NULL, path_separator, NULL, NULL, NULL};
+    MMSoundFileImport source = {NULL, read_import, &paths, NULL, 1, MM_TEXT_WINDOWS,
+                                MM_SOUND_FILE_AUTO, 1, import_wave};
+    source.file = &f->source;
+    source.title = title;
+    return mm_movie_sound_import(&source, 34, out, &f->s);
+}
 static int has_bad(void *p) { return ((Fixture *)p)->bad_sound; }
 static void mark_gc(void *p) { Fixture *f=(Fixture *)p; CHECK(f->flushed==1 && !f->fail_save); ++f->gc; }
 static void diagnostic(void *p,int which) { Fixture *f=(Fixture *)p; CHECK(which>=0 && which<=MM_SOUND_DELETE_FAILED); ++f->diagnostic[which]; }
@@ -161,7 +204,8 @@ static void init(Fixture *f)
     s=&f->s; s->context=f; s->read=read_state; s->tags=&f->tags; s->edit=edit_index;
     s->ensure_autosave=ensure; s->use_temp=temp;
     s->invalidate_number=invalidate_number; s->save_cache=save_file;
-    s->is_midi=is_midi; s->copy_midi=copy_midi; s->copy_wave=copy_wave; s->has_bad_sound_error=has_bad; s->mark_gc=mark_gc;
+    s->import_writer=import_writer; s->bad_import=bad_import; s->has_bad_sound_error=has_bad; s->mark_gc=mark_gc;
+    f->expected_title = "voice.wav";
     s->diagnostic=diagnostic;
 }
 typedef struct SoundBrowserProbe
@@ -496,24 +540,37 @@ int main(void)
     init(&f); out=777; f.move_cache=1; fixture_chunk_add(&f.b.archive.index,A,123);
     CHECK(mm_movie_sound_copy(&f.source,123,&out,&f.s) && out==0 && f.last_destination==&f.b && f.last_slot==2 && !f.gc && f.source_bindings==1);
     init(&f); out=777; f.fail_scene=2; CHECK(mm_movie_sound_copy(&f.source,123,&out,&f.s) && f.diagnostic[MM_SOUND_NO_CURRENT_SCENE]==1);
-    for (mode=0;mode<2;++mode)
+    for (mode = 0; mode < 3; ++mode)
     {
-        init(&f); f.source.midi=mode; out=777;
-        CHECK(mm_movie_sound_import(&f.source,34,&out,&f,&f.s));
-        CHECK(out==400 && f.gc==1 && f.midis==mode && f.waves==!mode && (mode || f.style==34));
-        CHECK(!f.ensures && f.temps==1 && f.kinds==1 && !f.source_bindings);
+        unsigned char counted[257];
+        MMStringValue title = {NULL, 1, NULL, NULL};
+        title.buffer = counted;
+        init(&f);
+        if (mode)
+        {
+            f.expected_title = mode == 1 ? "Named sound" : "";
+            mm_string_value_set(&title, f.expected_title, (MMI32)strlen(f.expected_title));
+        }
+        out = 777;
+        CHECK(import_file(&f, &out, mode ? &title : NULL));
+        CHECK(out == 400 && f.gc == 1 && f.waves == 1 && f.style == 34);
+        CHECK(!f.ensures && f.temps == 1 && f.kinds == 1 && !f.source_bindings);
     }
-    init(&f); f.fail_temp=1; out=777; CHECK(!mm_movie_sound_import(&f.source,34,&out,&f,&f.s) && out==777 && !f.copies && !f.kinds);
+    init(&f); f.source.midi=1; out=777;
+    CHECK(!import_file(&f,&out,NULL) && out==777 && f.kinds==1 && f.bad_sound && !f.waves);
+    CHECK(!f.diagnostic[MM_SOUND_CANNOT_COPY] && !f.adopts && !f.gc);
+    init(&f); f.fail_temp=1; out=777;
+    CHECK(!import_file(&f,&out,NULL) && out==777 && !f.copies && !f.kinds);
     for (mode=0;mode<2;++mode)
     {
         init(&f); f.fail_copy=1; f.bad_sound=mode; out=777;
-        CHECK(!mm_movie_sound_import(&f.source,34,&out,&f,&f.s));
+        CHECK(!import_file(&f,&out,NULL));
         CHECK(out==400 && f.diagnostic[MM_SOUND_CANNOT_COPY]==!mode && !f.adopts && !f.gc);
     }
-    init(&f); f.move_cache=1; out=777; CHECK(mm_movie_sound_import(&f.source,34,&out,&f,&f.s));
+    init(&f); f.move_cache=1; out=777; CHECK(import_file(&f,&out,NULL));
     CHECK(f.last_destination==&f.a && f.current==&f.b && f.last_slot==2); /* Captured destination, refreshed slot source. */
-    init(&f); f.fail_adopt=1; out=777; CHECK(!mm_movie_sound_import(&f.source,34,&out,&f,&f.s) && f.deleted==1 && !f.gc);
-    init(&f); f.fail_save=1; out=777; CHECK(!mm_movie_sound_import(&f.source,34,&out,&f,&f.s) && f.flushed==1 && !f.deleted && !f.gc);
+    init(&f); f.fail_adopt=1; out=777; CHECK(!import_file(&f,&out,NULL) && f.deleted==1 && !f.gc);
+    init(&f); f.fail_save=1; out=777; CHECK(!import_file(&f,&out,NULL) && f.flushed==1 && !f.deleted && !f.gc);
     init(&f); valid=1; CHECK(mm_movie_sound_unused(&valid,&f.s) && !valid && mm_movie_sound_unused(NULL,&f.s));
     edge(&f.a,A,102,99,500,0); CHECK(mm_movie_sound_unused(&valid,&f.s) && valid);
     init(&f); f.fail_entry=1; valid=1;

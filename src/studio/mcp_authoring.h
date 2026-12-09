@@ -707,8 +707,9 @@ static JVal Tool_ImportSound(const JVal &args)
     ChunkNumber number = cnoNil;
     String name;
     name.SetSzs(PszLit("Opening dialogue"));
+    const auto title = EngineSound::ImportTitle(name);
     const bool copied = movie->FAutoSave() && movie->FEnsureAutosave(&resources) &&
-                        movie->FCopySndFileToMvie(file, stySpeech, &number, &name);
+                        movie->FCopySndFileToMvie(file, stySpeech, &number, &title);
     ReleasePpo(&file);
     if (!copied)
         return ContentError("Cannot import the sound file");

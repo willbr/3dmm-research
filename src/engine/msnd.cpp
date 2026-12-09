@@ -112,31 +112,15 @@ bool EngineSound::WriteWave(PFileObject pfilSrc, PChunkyFile pcflDest, long sty,
     The *pcno is returned
 
 ***************************************************************************/
-MMSoundImportSource EngineSoundImportHost::Input(PString name)
-{
-    AssertPo(file, 0);
-    AssertNilOrPo(name, 0);
-    file->GetFni(&filename);
-    String leaf;
-    if (!name)
-    {
-        filename.GetLeaf(&leaf);
-        name = &leaf;
-    }
-    return {EngineReadStream::FromFile(*file), ChunkyFile::EncodeName(name, wire),
-            filename.Ftg() == kftgMidi, this, Wave};
-}
-
-static bool CopySoundFile(PFileObject file, PChunkyFile destination, bool midi, MMI32 style,
+static bool CopySoundFile(PFileObject file, PChunkyFile destination, int kind, MMI32 style,
                           ChunkNumber *number, PString name)
 {
     AssertPo(destination, 0);
     AssertVarMem(number);
-    EngineSoundImportHost host(file);
-    auto source = host.Input(name);
-    source.midi = midi;
+    const auto title = name ? EngineSound::ImportTitle(*name) : MMStringValue{};
+    const auto source = EngineSoundFileImport(file, name ? &title : nullptr, kind);
     const auto writer = destination->WriteIndex();
-    const int result = mm_sound_import(&source, style, number, &writer);
+    const int result = mm_sound_import_file(&source, style, number, &writer);
     if (result < 0)
         PushErc(ercSocBadSoundFile);
     return result > 0;
@@ -144,25 +128,26 @@ static bool CopySoundFile(PFileObject file, PChunkyFile destination, bool midi, 
 
 bool EngineSound::CopyMidi(PFileObject pfilSrc, PChunkyFile pcflDest, ChunkNumber *pcno, PString pstn)
 {
-    return CopySoundFile(pfilSrc, pcflDest, true, styMidi, pcno, pstn);
+    return CopySoundFile(pfilSrc, pcflDest, MM_SOUND_FILE_MIDI, styMidi, pcno, pstn);
 }
 
 bool EngineSound::CopyWave(PFileObject pfilSrc, PChunkyFile pcflDest, long sty, ChunkNumber *pcno, PString pstn)
 {
-    return CopySoundFile(pfilSrc, pcflDest, false, sty, pcno, pstn);
+    return CopySoundFile(pfilSrc, pcflDest, MM_SOUND_FILE_WAVE, sty, pcno, pstn);
 }
 
-int EngineSoundImportHost::Wave(void *host, const MMReadStream *source, MMI32 sty,
-                               const MMChunkNameValue *name, MMU32 *pcno, const MMArchiveWriter *writer)
+static int ImportWave(void *filename, const MMReadStream *source, MMI32 sty,
+                      const MMChunkNameValue *name, MMU32 *pcno, const MMArchiveWriter *writer)
 {
     AssertIn(sty, 0, styLim);
     Assert(sty != styMidi, "Illegal sty argument");
 #ifdef KAUAI_SDL3
-    return mm_sdl_wave_import(host, source, sty, name, pcno, writer);
+    (void)filename;
+    return mm_sdl_wave_import(nullptr, source, sty, name, pcno, writer);
 #else
     struct Context
     {
-        String path;
+        const MMNativePathChar *path;
         WAVEFORMATEX format = {};
         LPSOUND sound = nullptr;
         WAVEFORMATEX *encodedFormat = nullptr;
@@ -183,12 +168,12 @@ int EngineSoundImportHost::Wave(void *host, const MMReadStream *source, MMI32 st
             return 1;
         }
     } context;
-    static_cast<EngineSoundImportHost *>(host)->filename.GetStnPath(&context.path);
+    context.path = mm_native_filename_path(static_cast<const MMFilenameValue *>(filename));
     MMNativeWaveServices s = {};
     s.context = &context;
     s.open_file = [](void *p, MMNativeWaveFormat *format) -> int {
         auto &c = *static_cast<Context *>(p);
-        return c.ReadFormat(AllocSoundFromFile(&c.sound, c.path.Psz(), 0, TRUE, nullptr), format);
+        return c.ReadFormat(AllocSoundFromFile(&c.sound, const_cast<char *>(c.path), 0, TRUE, nullptr), format);
     };
     s.open_memory = [](void *p, unsigned char *data, MMU32 bytes, MMNativeWaveFormat *format) -> int {
         auto &c = *static_cast<Context *>(p);
@@ -279,6 +264,19 @@ int EngineSoundImportHost::Wave(void *host, const MMReadStream *source, MMI32 st
     };
     return mm_wave_native_import(source, sty, name, pcno, &s, writer);
 #endif
+}
+
+MMSoundFileImport EngineSoundFileImport(PFileObject file, const MMStringValue *title, int kind)
+{
+    AssertPo(file, 0);
+    static const auto filenames = mm_native_filename_path_host();
+    return {file, [](void *source, MMFilenameValue *filename) {
+                auto file = static_cast<PFileObject>(source);
+                const auto ops = FileObject::CoreFileOps();
+                mm_file_ops_copy_name(&ops, FileObject::CoreFileRegistration(file), filename);
+                return file->ReadStream();
+            },
+            &filenames.value, title, sizeof(achar), koskCur, kind, kftgMidi, ImportWave};
 }
 
 /***************************************************************************

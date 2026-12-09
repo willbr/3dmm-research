@@ -2,6 +2,7 @@
 #include "mm/sound_resource.h"
 #include "mm/actor_sound.h"
 #include "mm/block_io.h"
+#include "mm/filename_owned.h"
 #include "mm/midi.h"
 #include "mm/movie_session.h"
 #include "mm/string_wire.h"
@@ -376,6 +377,42 @@ int mm_sound_import(const MMSoundImportSource *source, MMI32 style, MMU32 *numbe
     if (source->midi)
         return mm_sound_import_midi(&source->stream, &source->name, number, &archive);
     return source->wave(source->context, &source->stream, style, &source->name, number, &archive);
+}
+
+int mm_sound_import_file(const MMSoundFileImport *file, MMI32 style, MMU32 *number, const MMArchiveWriter *writer)
+{
+    union
+    {
+        MMFilenameOwned8 narrow;
+        MMFilenameOwned16 wide;
+    } storage;
+    unsigned short leaf_storage[MM_STRING_MAX + 2];
+    unsigned char wire[2 + (MM_STRING_MAX + 2) * 2];
+    MMStringValue leaf = {0};
+    const MMStringValue *title = file->title;
+    MMFilenameValue filename;
+    MMSoundImportSource input = {0};
+    if (file->path_unit == 1)
+        filename = mm_filename_owned8_view(&storage.narrow, NULL);
+    else if (file->path_unit == 2)
+        filename = mm_filename_owned16_view(&storage.wide, NULL);
+    else
+        return 0;
+    input.stream = file->read(file->file, &filename);
+    if (!title)
+    {
+        leaf.buffer = leaf_storage;
+        leaf.unit = filename.path.unit;
+        mm_filename_get_leaf(&filename, file->filenames, &leaf);
+        title = &leaf;
+    }
+    if (!mm_chunk_name_encode(title, file->encoding, wire, sizeof(wire), &input.name))
+        return 0;
+    input.midi = file->kind == MM_SOUND_FILE_MIDI ||
+                 (file->kind == MM_SOUND_FILE_AUTO && filename.state->type == file->midi_type);
+    input.context = &filename;
+    input.wave = file->wave;
+    return mm_sound_import(&input, style, number, writer);
 }
 
 int mm_sound_invalidate(MMSoundState *state, const MMResourceObject *binding, const MMChunkEdit *edit,

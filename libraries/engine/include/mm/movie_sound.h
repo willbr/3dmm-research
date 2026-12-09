@@ -4,6 +4,7 @@
 #define MM_ENGINE_MOVIE_SOUND_H
 #include "tag.h"
 #include "chunk_edit.h"
+#include "chunk_storage.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -22,7 +23,7 @@ typedef struct MMMovieSoundState
     void *cache;
     MMU32 movie,scene;
 } MMMovieSoundState;
-struct MMSoundImportSource;
+struct MMSoundFileImport;
 typedef struct MMMovieSoundServices
 {
     void *context;
@@ -36,13 +37,10 @@ typedef struct MMMovieSoundServices
     int (*use_temp)(void *);
     void (*invalidate_number)(MMU32 *); /* Optional native failed-copy output poisoning. */
     int (*save_cache)(void *cache,MMU32 creator);
-    int (*is_midi)(void *source_file);
-    int (*copy_midi)(void *source_file,void *destination,MMU32 *,void *name);
-    int (*copy_wave)(void *source_file,void *destination,MMI32 style,MMU32 *,void *name);
+    MMArchiveWriter (*import_writer)(void *cache);
     int (*has_bad_sound_error)(void *);
     void (*mark_gc)(void *);
     void (*diagnostic)(void *,int);
-    void (*bind_import)(void *source_file, void *name, struct MMSoundImportSource *);
     void (*bad_import)(void *);
 } MMMovieSoundServices;
 /* Locate the first unused sound slot. Other chunk types can use the same
@@ -79,12 +77,13 @@ int mm_movie_sound_child(MMU32 number,MMU32 *child,const MMMovieSoundServices *)
 /* Copy/import publish factory outputs without rollback. Failed root adoption
  * deletes the copied root but leaves the output number; failed save retains the
  * adoption. Missing scene diagnoses and continues (its result was unused).
- * File import binds borrowed stream and title data after the working cache is
- * temporary. A bound import uses bad_import for negative codec results.
- * Alternate hosts may use the is_midi and copy callbacks. Only a successful
- * file import marks close-time sound GC. */
+ * File import binds the stream, filename and title after the working cache is
+ * temporary. A null import_writer uses the cache's archive writer. Negative
+ * codec results call bad_import. Only a successful file import marks
+ * close-time sound GC. */
 int mm_movie_sound_copy(void *source_cache,MMU32 number,MMU32 *output,const MMMovieSoundServices *);
-int mm_movie_sound_import(void *source,MMI32 style,MMU32 *output,void *name,const MMMovieSoundServices *);
+int mm_movie_sound_import(const struct MMSoundFileImport *, MMI32 style, MMU32 *output,
+                          const MMMovieSoundServices *);
 /* Scan every sound, including roots not linked to the movie. Fewer than two
  * parent links means unused; with valid output requested, continue until an
  * unused chunk has any child at slot zero. An unreadable index entry returns
