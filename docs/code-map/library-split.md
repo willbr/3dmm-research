@@ -8950,6 +8950,14 @@ name first. A failed descent leaves the candidate available for the fallback.
 Drive enumeration, media-error suppression, and UI prompts remain native
 services.
 
+Studio's source providers receive native-width counted names directly from
+the C source-name table. The installed-pack and V3dmm providers publish
+directories and indexed archive paths through borrowed C89 filename views.
+Their host code converts between native counts and the UTF-8 pack store.
+Availability uses a scratch filename initialized in C storage, so it still
+checks path construction. The indexed resolver preserves VFS order and
+keeps the separate presence query for a mounted archive set.
+
 `engine-source-names-test` covers one/two-byte names, duplicate IDs, ambiguous
 lookup precedence, embedded zeros, merge failure, swapped IDs, provider mutation,
 failed wire writes, native-width directory construction, provider result

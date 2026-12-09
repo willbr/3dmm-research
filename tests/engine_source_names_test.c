@@ -65,16 +65,19 @@ static int write_at(void *c, MMU32 offset, const void *data, size_t size)
     memcpy(o->bytes + offset, data, size);
     return 1;
 }
-static int provider(void *c, const void *long_name, MMU32 lc, const void *short_name, MMU32 sc, void *path)
+static int provider(void *c, const void *long_name, MMU32 lc, const void *short_name, MMU32 sc,
+                    const MMFilenameValue *path)
 {
     MMSourceNames *n = (MMSourceNames *)c;
     int i;
     char large[255];
-    CHECK(lc == 4 && sc == 5 && path == n);
+    CHECK(lc == 4 && sc == 5 && path && path->state->type == MM_FILENAME_NIL);
     memset(large, 'x', sizeof(large));
     for (i = 10; i < 100; ++i)
         CHECK(mm_source_names_add(n, i, large, 255));
     CHECK(memcmp(long_name, "Long", 4) == 0 && memcmp(short_name, "SHORT", 5) == 0);
+    mm_filename_owned_set_path(path, "/Long/", 6, NULL);
+    path->state->type = MM_FILENAME_DIRECTORY;
     return MM_SOURCE_AVAILABLE;
 }
 typedef struct Input
@@ -117,6 +120,8 @@ static void names(void)
     unsigned short word[] = {'A', '/', 'B', 0, 'C'};
     Input input;
     MMSourceNameInput merge;
+    MMFilenameOwned8 path_storage;
+    const MMFilenameValue path = mm_filename_owned8_view(&path_storage, NULL);
     allocator.context = &m;
     CHECK(mm_source_names_init(&n, 1, 1, 1, &allocator) == MM_STORAGE_OK);
     text = (void *)1;
@@ -169,7 +174,9 @@ static void names(void)
     merge.invalid_sid = diagnostic;
     CHECK(mm_source_names_merge(&n, &merge, 1) && mm_source_names_find_id(&n, 3, NULL));
     CHECK(mm_source_names_resolve(&n, 99, NULL, provider, &n) == MM_SOURCE_LEGACY);
-    CHECK(mm_source_names_resolve(&n, 1, &n, provider, &n) == MM_SOURCE_AVAILABLE);
+    mm_filename_owned_init(&path, NULL);
+    CHECK(mm_source_names_resolve(&n, 1, &path, provider, &n) == MM_SOURCE_AVAILABLE);
+    CHECK(path.state->type == MM_FILENAME_DIRECTORY && mm_string_value_equal(&path.path, "/Long/", 6));
     CHECK(mm_source_names_dispose(&n) == MM_STORAGE_OK && m.live == 0);
     CHECK(mm_source_names_init(&n, 1, 1, 0, &allocator) == MM_STORAGE_OK);
     input.swapped = 0;

@@ -212,8 +212,8 @@ int mm_source_names_merged(MMSourceNames *n, MMI32 sid, const void **text, MMU32
     }
     return 0;
 }
-int mm_source_names_resolve(MMSourceNames *n, MMI32 sid, void *path, MMSourceNameProvider provider,
-                                  void *context)
+int mm_source_names_resolve(MMSourceNames *n, MMI32 sid, const MMFilenameValue *path,
+                            MMSourceNameProvider provider, void *context)
 {
     const void *text;
     MMU32 count;

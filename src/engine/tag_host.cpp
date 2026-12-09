@@ -71,24 +71,13 @@ struct NativeDiscoveryHost
     MMU32 mediaToken = 0;
 };
 
-void CopyToFilename(Filename &file, const MMFilenameValue *path)
-{
-    const auto value = file.CoreValue();
-    mm_filename_owned_copy(&value, path, 1, nullptr);
-}
-
-void CopyFromFilename(const MMFilenameValue *path, Filename &file)
-{
-    const auto value = file.CoreValue();
-    mm_filename_owned_copy(path, &value, 1, nullptr);
-}
-
 #ifdef DEBUG
 void AssertSourceDirectory(MMSourcePath &path)
 {
     const auto value = mm_source_path_view(&path, sizeof(achar));
     Filename file;
-    CopyToFilename(file, &value);
+    const auto name = file.CoreValue();
+    mm_filename_owned_copy(&name, &value, 1, nullptr);
     AssertPo(&file, ffniDir | ffniEmpty);
 }
 #endif
@@ -104,14 +93,7 @@ MMSourceServices TagManager::_SourceServices(void *context)
     MMSourceServices s = {};
     s.context = context;
     s.access = [](void *c, MMI32 sid, const MMFilenameValue *path) -> int {
-        auto h = static_cast<NativeSourceHost *>(c);
-        if (!path)
-            return static_cast<int>(h->manager->SourceDirectory(sid));
-        Filename directory;
-        CopyToFilename(directory, path);
-        const auto access = h->manager->SourceDirectory(sid, &directory);
-        CopyFromFilename(path, directory);
-        return static_cast<int>(access);
+        return static_cast<int>(static_cast<NativeSourceHost *>(c)->manager->SourceDirectory(sid, path));
     };
     s.build_local = [](void *c, MMI32 sid, const MMFilenameValue *path, int *exists) -> int {
         auto manager = static_cast<NativeSourceHost *>(c)->manager;
@@ -145,12 +127,7 @@ MMSourceDiscovery TagManager::_DiscoveryServices(void *context)
 {
     return {context, &static_cast<NativeDiscoveryHost *>(context)->paths,
             [](void *c, MMI32 sid, const MMFilenameValue *output) -> int {
-                auto h = static_cast<NativeDiscoveryHost *>(c);
-                Filename directory;
-                CopyToFilename(directory, output);
-                const auto access = h->manager->SourceDirectory(sid, &directory);
-                CopyFromFilename(output, directory);
-                return static_cast<int>(access);
+                return static_cast<int>(static_cast<NativeDiscoveryHost *>(c)->manager->SourceDirectory(sid, output));
             },
             [](void *c) -> int { return static_cast<NativeDiscoveryHost *>(c)->drives.FInit(nullptr, nullptr, 0); },
             [](void *c, const MMFilenameValue *output, int *floppy) -> int {
@@ -159,7 +136,8 @@ MMSourceDiscovery TagManager::_DiscoveryServices(void *context)
                 if (!h->drives.FNextFni(&drive))
                     return 0;
                 *floppy = (drive.Grfvk() & fvkFloppy) != 0;
-                CopyFromFilename(output, drive);
+                const auto name = drive.CoreValue();
+                mm_filename_owned_copy(output, &name, 1, nullptr);
                 return 1;
             },
             [](void *c, int suppress) {
@@ -349,19 +327,23 @@ bool TagManager::_FGetStnSplitOfSid(LegacyLong sid, PString pstnLong, PString ps
     return fTrue;
 }
 
-TagSourceAccess TagManager::SourceDirectory(LegacyLong sid, PFilename path)
+TagSourceAccess TagManager::SourceDirectory(LegacyLong sid, const MMFilenameValue *path)
 {
+    if (!_sourceResolver)
+        return TagSourceAccess::Legacy;
     const auto provider = [](void *c, const void *longText, MMU32 longCount, const void *shortText,
-                             MMU32 shortCount, void *path) -> int {
-        String longName, shortName;
-        Filename unused;
-        longName.SetRgch(const_cast<achar *>(static_cast<const achar *>(longText)), longCount);
-        shortName.SetRgch(const_cast<achar *>(static_cast<const achar *>(shortText)), shortCount);
+                             MMU32 shortCount, const MMFilenameValue *path) -> int {
         return static_cast<int>(static_cast<PTagManager>(c)->_sourceResolver(
-            &longName, &shortName, path ? static_cast<PFilename>(path) : &unused));
+            longText, longCount, shortText, shortCount, path));
     };
-    return static_cast<TagSourceAccess>(mm_source_names_resolve(
-        &_names, sid, path, _sourceResolver ? +provider : nullptr, this));
+    MMSourcePath scratch;
+    const auto unused = mm_source_path_view(&scratch, sizeof(achar));
+    if (!path)
+    {
+        mm_filename_owned_init(&unused, nullptr);
+        path = &unused;
+    }
+    return static_cast<TagSourceAccess>(mm_source_names_resolve(&_names, sid, path, provider, this));
 }
 
 /***************************************************************************
@@ -401,13 +383,7 @@ MMResourceManager *TagManager::_GetSourceManager(LegacyLong sid, bool localOnly,
     const MMSourceBuildServices build = {
         KauaiResourceObjectAllocator(), KauaiCopyAllocator(), _cbCache, kftgContent, &files,
         [](void *c, MMI32 sid, MMI32 type, MMU32 i, const MMFilenameValue *name) -> int {
-            auto h = static_cast<NativeSourceHost *>(c);
-            Filename archive;
-            CopyToFilename(archive, name);
-            if (!h->manager->SourceArchive(sid, type, i, &archive))
-                return 0;
-            CopyFromFilename(name, archive);
-            return 1;
+            return static_cast<NativeSourceHost *>(c)->manager->SourceArchive(sid, type, i, name);
         },
         [](void *, MMFilenameValue *name, MMI32 budget, int media) {
             return mm_native_archive_open_cache(KauaiSourceArchiveCacheProfile(), name, media, budget);

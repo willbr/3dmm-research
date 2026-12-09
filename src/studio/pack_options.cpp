@@ -3,6 +3,7 @@
 #include "studio_vxp_store.h"
 #include "studio_iso.h"
 #include "utestres.h"
+#include "handle_services.h"
 #include "platform_text.h"
 #include "text_utf8.h"
 #include "sdl_host.h"
@@ -18,67 +19,96 @@
 #undef size
 namespace StudioPacks
 {
-std::string UTF8(PString text)
+std::string UTF8(const void *text, std::size_t characters)
 {
+    if (!characters)
+        return {};
 #if !defined(_WIN32) && !defined(UNICODE)
-    return {text->Psz(), static_cast<std::size_t>(text->Cch())};
+    return {static_cast<const char *>(text), characters};
 #else
 #ifdef UNICODE
     const auto encoding = BigLittle(KauaiText::Encoding::Utf16BE, KauaiText::Encoding::Utf16LE);
 #else
     const auto encoding = KauaiText::Encoding::WindowsAnsi;
 #endif
-    auto bytes = text->Cch() * sizeof(achar);
-    auto count = KauaiText::ToUtf16(text->Psz(), bytes, encoding, nullptr, 0);
+    const auto bytes = characters * sizeof(achar);
+    const auto count = KauaiText::ToUtf16(text, bytes, encoding, nullptr, 0);
     std::vector<std::uint16_t> units(count);
     std::string result;
-    if ((!bytes || count) && (!count || KauaiText::ToUtf16(text->Psz(), bytes, encoding, units.data(), count)))
+    if (count && KauaiText::ToUtf16(text, bytes, encoding, units.data(), count))
         KauaiText::EncodeUtf8(units, result);
     return result;
 #endif
 }
-bool SetText(PString text, const std::string &utf8)
+std::string UTF8(PString text)
+{
+    return UTF8(text->Psz(), text->Cch());
+}
+namespace
+{
+bool ReadUTF8(const std::string &utf8, ZString &text, std::size_t &count)
 {
 #if !defined(_WIN32) && !defined(UNICODE)
-    if (utf8.size() > 255 || utf8.find('\0') != std::string::npos)
+    if (utf8.size() > kcchMaxStn || utf8.find('\0') != std::string::npos)
         return false;
-    text->SetSz(const_cast<char *>(utf8.c_str()));
-    return true;
+    count = utf8.size();
+    std::copy(utf8.begin(), utf8.end(), text);
 #else
     std::vector<std::uint16_t> units;
     if (!KauaiText::DecodeUtf8(utf8, units))
         return false;
 #ifdef UNICODE
-    if (units.size() > 255)
+    if (units.size() > kcchMaxStn)
         return false;
-    units.push_back(0);
-    text->SetSz(units.data());
+    count = units.size();
+    std::copy(units.begin(), units.end(), text);
 #else
-    auto encoding = BigLittle(KauaiText::Encoding::Utf16BE, KauaiText::Encoding::Utf16LE);
-    auto count = KauaiText::ToAnsi(units.data(), units.size() * 2, encoding, nullptr, 0);
-    if (count > 255 || (!units.empty() && !count))
+    const auto encoding = BigLittle(KauaiText::Encoding::Utf16BE, KauaiText::Encoding::Utf16LE);
+    count = KauaiText::ToAnsi(units.data(), units.size() * sizeof(units[0]), encoding, nullptr, 0);
+    if (count > kcchMaxStn || (!units.empty() && !count))
         return false;
-    std::vector<char> bytes(count + 1, 0);
-    if (count && !KauaiText::ToAnsi(units.data(), units.size() * 2, encoding, bytes.data(), count))
+    if (count && !KauaiText::ToAnsi(units.data(), units.size() * sizeof(units[0]), encoding, text, count))
         return false;
-    text->SetSz(bytes.data());
 #endif
-    return UTF8(text) == utf8;
 #endif
+    text[count] = 0;
+    return true;
 }
-TagSourceAccess ResolveSource(PString longName, PString shortName, PFilename path)
+}
+bool SetText(PString text, const std::string &utf8)
 {
-    if (UTF8(shortName) == "v3dmm" || UTF8(longName) == "Virtual3dmm")
-        return StudioV3dmm::Resolve(longName, shortName, path) ? TagSourceAccess::Available : TagSourceAccess::Missing;
+    ZString native;
+    std::size_t count;
+    if (!ReadUTF8(utf8, native, count))
+        return false;
+    text->SetSz(native);
+    return UTF8(text) == utf8;
+}
+bool SetFilename(const MMFilenameValue *path, const std::string &utf8, FileType type)
+{
+    ZString native;
+    std::size_t count;
+    if (utf8.find('\0') != std::string::npos || !ReadUTF8(utf8, native, count) || UTF8(native, count) != utf8)
+        return false;
+    MMSourcePath storage;
+    const auto input = mm_source_path_view(&storage, sizeof(achar));
+    mm_string_value_set(&input.path, native, static_cast<MMI32>(count));
+    const auto host = KauaiFilenamePathHost();
+    return mm_filename_build(path, &host, &input.path, type) != 0;
+}
+TagSourceAccess ResolveSource(const void *longText, MMU32 longCount, const void *shortText, MMU32 shortCount,
+                              const MMFilenameValue *path)
+{
+    const auto longName = UTF8(longText, longCount);
+    const auto shortName = UTF8(shortText, shortCount);
+    if (shortName == "v3dmm" || longName == "Virtual3dmm")
+        return StudioV3dmm::SourceRoot(path) ? TagSourceAccess::Available : TagSourceAccess::Missing;
     std::string directory;
-    auto access = Resolve(UTF8(longName), UTF8(shortName), directory);
+    auto access = Resolve(longName, shortName, directory);
     switch (access)
     {
-    case Access::Available: {
-        String native;
-        return SetText(&native, directory) && path->FBuildFromPath(&native, kftgDir) ? TagSourceAccess::Available
-                                                                                     : TagSourceAccess::Missing;
-    }
+    case Access::Available:
+        return SetFilename(path, directory, kftgDir) ? TagSourceAccess::Available : TagSourceAccess::Missing;
     case Access::Disabled:
         return TagSourceAccess::Disabled;
     case Access::Missing:

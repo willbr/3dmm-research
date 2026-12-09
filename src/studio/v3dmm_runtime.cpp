@@ -30,15 +30,7 @@ std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> pa
     nullptr, mm_movie_package_state_close};
 fs::path Path(const MMFilenameValue *filename)
 {
-    String text;
-    text.SetRgch(const_cast<MMNativePathChar *>(mm_native_filename_path(filename)),
-                 mm_string_value_count(&filename->path));
-    return fs::u8path(StudioPacks::UTF8(&text));
-}
-bool FilenameOf(const fs::path &path, PFilename result, FileType type = ftgNil)
-{
-    String text;
-    return StudioPacks::SetText(&text, path.u8string()) && result->FBuildFromPath(&text, type);
+    return fs::u8path(StudioPacks::UTF8(mm_native_filename_path(filename), mm_string_value_count(&filename->path)));
 }
 void Report(const std::exception &error)
 {
@@ -58,8 +50,10 @@ int MountSelection(void *context, const MMMoviePackageSelection *selection, MMVf
     {
         MountMoviePackages(StudioPacks::Filesystem(), *selection,
             [](const fs::path &path) {
-                Filename name;
-                if (!FilenameOf(path, &name))
+                MMNativeFilename storage;
+                const auto name = mm_native_filename_view(&storage);
+                mm_filename_owned_init(&name, nullptr);
+                if (!StudioPacks::SetFilename(&name, path.u8string()))
                     throw std::runtime_error("VXP content path cannot be represented by the movie engine");
             }, previous);
         return 1;
@@ -284,17 +278,13 @@ std::string Display(const std::string &bytes)
         KauaiText::EncodeUtf8(units, text);
     return text;
 }
-bool Resolve(PString longName, PString shortName, PFilename path)
+bool SourceRoot(const MMFilenameValue *path)
 {
-    auto title = V::Fold(StudioPacks::UTF8(longName));
-    auto folder = V::Fold(StudioPacks::UTF8(shortName));
-    if (title != "virtual3dmm" && folder != "v3dmm")
-        return false;
     if (!mm_movie_package_active_count(packageState.get()))
         return false;
-    return FilenameOf(store->Root(), path, kftgDir);
+    return StudioPacks::SetFilename(path, store->Root().u8string(), kftgDir);
 }
-bool Archive(LegacyLong sid, FileType type, LegacyLong index, PFilename path)
+bool Archive(LegacyLong sid, FileType type, LegacyLong index, const MMFilenameValue *path)
 {
     std::string source;
     if (sid == 6)
@@ -309,6 +299,6 @@ bool Archive(LegacyLong sid, FileType type, LegacyLong index, PFilename path)
     if (index < 0)
         return true;
     const auto files = vfs.Files(source, type == kftgContent ? ".3cn" : ".3th");
-    return std::size_t(index) < files.size() && FilenameOf(files[index], path);
+    return std::size_t(index) < files.size() && StudioPacks::SetFilename(path, files[index].u8string());
 }
 } // namespace StudioV3dmm

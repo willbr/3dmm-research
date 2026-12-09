@@ -5183,9 +5183,16 @@ type through local and media fallback. Both filename widths retain the
 prepared or attempted path when a directory lookup fails and clear it after
 two leaf misses.
 
-Next, pass counted source names and filename views through Studio's installed
-pack source and archive resolvers. Preserve provider override rules and the
-order of explicit archive sets.
+Studio's installed-pack source resolver now receives the C89 catalogue's
+counted names and builds its directory in the caller's filename view. The
+archive resolver publishes the same views for installed and V3dmm mounts.
+Availability still checks that the provider's path can be built. The
+catalogue keeps provider override rules and the order of explicit archive sets.
+
+Next, give Studio's thumbnail archive browser C89 filename and enumeration
+state for the product directory, legacy siblings and managed sources. Keep
+the current scan order and preserve the different handling of unreadable
+archives in ordinary browsers and the roll call.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

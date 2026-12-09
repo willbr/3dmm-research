@@ -44414,3 +44414,34 @@ playback image sequences from `20261209T141627Z-69abbfc8` after collapsing
 duplicate image samples. SDL reproduced both sound requests. The 36 retail
 verdicts matched the previous suite, including seven existing differences
 and nine inconclusive results. Evidence is in `tmp/c89-source-leaf-lookup`.
+
+## C89 installed-pack resolver paths (9 December 2026)
+
+Studio's installed-pack and V3dmm callbacks now consume counted source names
+and publish paths through C89 filename views. The source-name fixture writes
+a directory through that view while mutating the catalogue. The native core
+fixture checks the counted names and retains the disabled-source override
+and available-directory lookup.
+
+All 111 focused x64 checks and 29 standalone x86 checks passed. Studio and
+Marcus rebuilt, and Marcus relaunched. The movie-content, scene, and
+composition traces, nine Marcus movies, and two ordinary VMMs reproduced the
+previous bytes. Three storyboard VMMs reproduced four scene ranges and
+seven sampled images and camera slots. Studio passed all nine V3dmm workflow
+checks, reproduced six VMMs byte for byte, and reproduced the live Studio
+authoring save.
+
+The three-expansion install workflow stopped on a staging write error with
+low disk space. A follow-up used the real staged Nickelodeon content and
+private settings. Four fresh Studio launches verified the uninstalled,
+enabled, disabled, and re-enabled states. The enabled launches found the
+same five thumbnail archives in order under the managed pack directory.
+The existing movie state matched across all four launches.
+
+Costume suite `20261209T143557Z-cd630dae` completed 12 runs. Both ports
+matched retail on all 15 seek images. They reproduced the authored frame
+and playback image sequences from `20261209T142329Z-dce084df` after
+collapsing duplicate image samples. SDL reproduced both sound requests.
+All 36 retail verdicts matched the previous suite, including seven
+existing differences and nine inconclusive results. Evidence is in
+`tmp/c89-source-resolver-views`.

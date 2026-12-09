@@ -3,6 +3,7 @@
 #ifndef MM_ENGINE_SOURCE_NAMES_H
 #define MM_ENGINE_SOURCE_NAMES_H
 #include "collections.h"
+#include "filename_value.h"
 #include "string_table.h"
 #ifdef __cplusplus
 extern "C"
@@ -21,7 +22,7 @@ extern "C"
     } MMSourceNameParts;
     typedef int (*MMSourceNameEqual)(void *, const void *, MMU32, const void *, MMU32);
     typedef int (*MMSourceNameProvider)(void *, const void *long_name, MMU32, const void *short_name,
-                                             MMU32, void *path);
+                                        MMU32, const MMFilenameValue *path);
     typedef struct MMSourceNameInput
     {
         void *context;
@@ -56,8 +57,8 @@ extern "C"
     int mm_source_names_merged(MMSourceNames *, MMI32 sid, const void **text, MMU32 *count);
     /* Missing provider/name returns LEGACY (0). Provider sees a stable stack copy,
      * allowing it to add names without invalidating the borrowed query spans. */
-    int mm_source_names_resolve(MMSourceNames *, MMI32 sid, void *path, MMSourceNameProvider,
-                                      void *);
+    int mm_source_names_resolve(MMSourceNames *, MMI32 sid, const MMFilenameValue *path,
+                                MMSourceNameProvider, void *);
     MMU32 mm_source_names_wire_size(const MMSourceNames *);
     /* Native text/SID payload; only header/offset words follow requested byte order.
      * Restores offsets on every failure; exact writer length required. */

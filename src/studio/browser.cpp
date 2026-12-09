@@ -1107,7 +1107,10 @@ struct ThumbnailArchiveHost : DocumentStorageHost
                 return 1;
             }
             case MM_BROWSER_THUMBNAIL_MANAGED_ACCESS:
-                return static_cast<int>(vptagm->SourceDirectory(request->sid, &host.directory));
+            {
+                const auto directory = host.directory.CoreValue();
+                return static_cast<int>(vptagm->SourceDirectory(request->sid, &directory));
+            }
             case MM_BROWSER_THUMBNAIL_HAS_ARCHIVES:
                 return vptagm->HasArchiveSource(request->sid);
             case MM_BROWSER_THUMBNAIL_BEGIN_FILES:
@@ -1117,9 +1120,12 @@ struct ThumbnailArchiveHost : DocumentStorageHost
                     return 0;
                 break;
             case MM_BROWSER_THUMBNAIL_NEXT_ARCHIVE:
-                if (!vptagm->SourceArchive(request->sid, kftgThumbDesc, request->index, &host.selected))
+            {
+                const auto selected = host.selected.CoreValue();
+                if (!vptagm->SourceArchive(request->sid, kftgThumbDesc, request->index, &selected))
                     return 0;
                 break;
+            }
             default:
                 return -1;
             }

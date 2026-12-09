@@ -5096,7 +5096,15 @@ static void TestEngineServices()
     manager->ClearCache();
     // Host policy is checked before cached resource managers and path/CD
     // lookup. Movie source-table merges cannot bypass this resolver.
-    manager->SetSourceResolver([](PString, PString, PFilename) { return TagSourceAccess::Disabled; });
+    manager->SetSourceResolver([](const void *longName, MMU32 longCount, const void *shortName, MMU32 shortCount,
+                                  const MMFilenameValue *path) {
+        const auto expected = PszLit("3dmm-test-missing-source-5316");
+        Check(longCount == 29 && shortCount == longCount &&
+              std::memcmp(longName, expected, longCount * sizeof(achar)) == 0 &&
+              std::memcmp(shortName, expected, shortCount * sizeof(achar)) == 0);
+        Check(path && path->path.unit == sizeof(achar));
+        return TagSourceAccess::Disabled;
+    });
     disabledSourcePrompt = true;
     Check(manager->SourceDirectory(42) == TagSourceAccess::Disabled);
     auto merged = StringTable_GST::PgstNew(sizeof(LegacyLong));
@@ -5112,8 +5120,9 @@ static void TestEngineServices()
     Check(request.FBuildFromPath(&leaf));
     Check(!manager->FFindFile(42, &leaf, &denied, false) && denied.FEqual(&request));
     disabledSourcePrompt = false;
-    manager->SetSourceResolver([](PString, PString, PFilename path) {
-        *path = *retrySourceDirectory;
+    manager->SetSourceResolver([](const void *, MMU32, const void *, MMU32, const MMFilenameValue *path) {
+        const auto directory = retrySourceDirectory->CoreValue();
+        mm_filename_owned_copy(path, &directory, 1, nullptr);
         return TagSourceAccess::Available;
     });
     Check(manager->FFindFile(42, &leaf, &denied, false) && denied.FEqual(&retryFile));

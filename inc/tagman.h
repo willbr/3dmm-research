@@ -133,9 +133,10 @@ enum class TagSourceAccess
     Disabled,
     Missing
 };
-using TagSourceResolver = TagSourceAccess (*)(PString, PString, PFilename);
+// Names are counted in native achar units. Spans and filename views are borrowed.
+using TagSourceResolver = TagSourceAccess (*)(const void *, MMU32, const void *, MMU32, const MMFilenameValue *);
 // index -1 queries whether a source supplies an explicit, ordered archive set.
-using TagArchiveResolver = bool (*)(LegacyLong, FileType, LegacyLong, PFilename);
+using TagArchiveResolver = bool (*)(LegacyLong, FileType, LegacyLong, const MMFilenameValue *);
 
 enum
 {
@@ -195,7 +196,7 @@ class TagManager : public TagManager_PAR
     {
         _sourceResolver = resolver;
     }
-    TagSourceAccess SourceDirectory(LegacyLong sid, PFilename path = nullptr);
+    TagSourceAccess SourceDirectory(LegacyLong sid, const MMFilenameValue *path = nullptr);
     void SetArchiveResolver(TagArchiveResolver resolver)
     {
         _archiveResolver = resolver;
@@ -204,7 +205,7 @@ class TagManager : public TagManager_PAR
     {
         return _archiveResolver && _archiveResolver(sid, 0, -1, nullptr);
     }
-    bool SourceArchive(LegacyLong sid, FileType type, LegacyLong index, PFilename path) const
+    bool SourceArchive(LegacyLong sid, FileType type, LegacyLong index, const MMFilenameValue *path) const
     {
         return _archiveResolver && _archiveResolver(sid, type, index, path);
     }

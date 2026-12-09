@@ -201,7 +201,9 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
         return path && static_cast<const MMFilenameValue *>(path)->state->type == MM_SAVE_BUNDLE;
     };
     s.source_archive = [](void *, MMI32 source) -> int {
-        Filename path;
+        MMSourcePath storage;
+        const auto path = mm_source_path_view(&storage, sizeof(achar));
+        mm_filename_owned_init(&path, nullptr);
         return vptagm && vptagm->SourceArchive(source, kftgContent, 0, &path);
     };
     s.actor_tag_issue = [](void *, int issue) {
