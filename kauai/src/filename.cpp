@@ -152,6 +152,21 @@ MMFilenamePathHost KauaiFilenamePathHost()
     return host;
 }
 
+MMFilenameEnumHost KauaiFilenameEnumHost()
+{
+    auto host = mm_native_filename_enum_host();
+    host.path = KauaiFilenamePathHost();
+    host.name_length = [](void *, const void *name) -> MMI32 { return CchSz(const_cast<achar *>(static_cast<const achar *>(name))); };
+    host.issue = [](void *) { PushErc(ercFneGeneral); };
+#ifdef DEBUG
+    host.assertion = [](void *, int code) {
+        if (code == MM_FILENAME_ENUM_UNINITIALIZED) { Bug("must initialize the FileNameEnumerator before using it!"); }
+        else { Assert(fFalse,0); }
+    };
+#endif
+    return host;
+}
+
 MMFilenameValue Filename::_StorageView()
 {
     static_assert(sizeof(MMFilenameState) == sizeof(FileType), "native filename type profile");
@@ -509,7 +524,7 @@ MMFilenameEnumHost FileNameEnumerator::_EnumHost()
     static_assert(ffneRecurse == MM_FILENAME_ENUM_RECURSE && ffnePre == MM_FILENAME_ENUM_PRE &&
                   ffnePost == MM_FILENAME_ENUM_POST && ffneSkipDir == MM_FILENAME_ENUM_SKIP, "native enum flags");
     static_assert(sizeof(LegacyUlong) == sizeof(MMU32), "native enum flag width");
-    MMFilenameEnumHost host{}; host.path = FilenamePathHost(); host.context = this;
+    auto host = KauaiFilenameEnumHost(); host.context = this;
     host.path.context=this;host.path.value.context=this;
     host.path.copy_name=[](void *context,const MMFilenameValue *out,const MMFilenameValue *in){
         auto *enumerator=static_cast<FileNameEnumerator *>(context);
@@ -525,40 +540,10 @@ MMFilenameEnumHost FileNameEnumerator::_EnumHost()
 #endif
     };
 #endif
-    host.first = [](void *, const void *pattern, void **iterator, void *name, MMI32 capacity, MMFilenameEnumInfo *out) -> int {
-        Assert(capacity == MM_FILENAME_CASE_NAME_CAPACITY, "enumeration entry capacity");
-        KauaiFiles::DirectoryEntry entry;
-        const auto status = KauaiFiles::First(static_cast<const achar *>(pattern),iterator,&entry);
-        if (status == KauaiFiles::Iteration::Entry) {
-            CopyPb(entry.name,name,sizeof(entry.name));
-            *out = {entry.info.directory,entry.info.hidden,entry.info.system,entry.info.link};
-        }
-        return static_cast<int>(status);
-    };
-    host.next = [](void *, void *iterator, void *name, MMI32 capacity, MMFilenameEnumInfo *out) -> int {
-        Assert(capacity == MM_FILENAME_CASE_NAME_CAPACITY, "enumeration entry capacity");
-        KauaiFiles::DirectoryEntry entry; const auto status = KauaiFiles::Next(iterator,&entry);
-        if (status == KauaiFiles::Iteration::Entry) {
-            CopyPb(entry.name,name,sizeof(entry.name));
-            *out = {entry.info.directory,entry.info.hidden,entry.info.system,entry.info.link};
-        }
-        return static_cast<int>(status);
-    };
-    host.close = [](void *, void *iterator) { KauaiFiles::CloseDirectory(iterator); };
-    host.roots = [](void *) -> MMU32 { return KauaiFiles::RootMask(); };
-    host.root_path = [](void *, unsigned index, void *name, MMI32 capacity) -> int {
-        return KauaiFiles::RootPath(index,static_cast<achar *>(name),capacity);
-    };
-    host.name_length = [](void *, const void *name) -> MMI32 { return CchSz(const_cast<achar *>(static_cast<const achar *>(name))); };
-    host.issue = [](void *) { PushErc(ercFneGeneral); };
 #ifdef DEBUG
     host.validate = [](void *context, int base) {
         auto *owner = static_cast<FileNameEnumerator *>(context);
         if (base) { AssertBasePo(owner,0); } else { AssertPo(owner,0); }
-    };
-    host.assertion = [](void *, int code) {
-        if (code == MM_FILENAME_ENUM_UNINITIALIZED) { Bug("must initialize the FileNameEnumerator before using it!"); }
-        else { Assert(fFalse,0); }
     };
 #endif
     return host;

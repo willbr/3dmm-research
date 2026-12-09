@@ -5171,9 +5171,15 @@ The shared filename services walk each candidate and check known media paths.
 Native callbacks enumerate drives and bracket each removable-media probe with
 the existing error-stack and operating-system suppression.
 
-Next, move Studio's source archive enumeration and current archive filename
-onto C89 storage and filename enumeration. Preserve directory order,
-explicit archive sets, and the cache budget used for each archive.
+Studio now probes and enumerates source directories with the C89 filename
+enumerator. The catalogue owns the current archive name and opens caches
+in directory order or in the explicit provider's order. Native directory
+adapters are shared with the existing filename enumerator. The catalogue
+continues to pass the source cache budget and media flag for each open.
+
+Next, move source file leaf lookup onto the C89 filename build and case
+resolution services. Preserve the local and media fallback rules and
+the filename published on each failure path.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

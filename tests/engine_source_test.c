@@ -26,6 +26,7 @@ typedef struct Host
     int paths, managers, allocations, probes, builds, retries, outputs, output, leaf_calls, leaf_at, prepare,
         cleared, issues;
     int create_fail, begin_fail, open_failure_at, add_fail, file_count, next_calls, begins, archive_count, expect_media;
+    int iterators, closes, filtered;
     MMStorageAllocator manager_allocator;
     BuildCache files[2];
     char log[256];
@@ -150,7 +151,19 @@ static int build_local(void *p, MMI32 sid, const MMFilenameValue *path, int *exi
         return 0;
     *exists = h->exists;
     if (*exists)
+    {
         set_directory(path, 0);
+        if (h->begin_fail)
+        {
+            unsigned char narrow[250];
+            unsigned short wide[250];
+            int i;
+            for (i = 0; i < 250; ++i)
+                narrow[i] = wide[i] = (unsigned short)(i == 249 ? '\\' : 'x');
+            CHECK(mm_string_value_append(&path->path, path_unit == 1 ? (const void *)narrow : (const void *)wide,
+                                         250));
+        }
+    }
     return 1;
 }
 static int archives(void *p, MMI32 sid)
@@ -163,7 +176,7 @@ static int archives(void *p, MMI32 sid)
 static int content(void *p, const MMFilenameValue *path, int *exists)
 {
     Host *h = (Host *)p;
-    CHECK(directory_id(path) == 10);
+    CHECK(h->begin_fail ? mm_string_value_count(&path->path) == 255 : directory_id(path) == 10);
     ++h->probes;
     event(h, 'C');
     *exists = h->content;
@@ -254,7 +267,7 @@ static MMSourceServices init(Host *h)
 static void finish(Host *h)
 {
     CHECK(mm_source_dispose(&h->catalogue) == MM_STORAGE_OK);
-    CHECK(!h->paths && !h->managers && !h->allocations && !h->file_count && !h->catalogue.count);
+    CHECK(!h->paths && !h->managers && !h->allocations && !h->file_count && !h->catalogue.count && !h->iterators);
     CHECK(mm_source_dispose(&h->catalogue) == MM_STORAGE_OK);
 }
 static MMResourceManager *lookup(Host *, MMI32, int, const MMSourceServices *);
@@ -385,21 +398,128 @@ static void *allocate_rows(void *p, void *old, MMU32 before, MMU32 bytes, int pr
     event(h, 'A');
     return h->add_fail ? NULL : resize(p, old, before, bytes, priority);
 }
-static int begin(void *p, const MMFilenameValue *directory, int media)
+enum { ARCHIVE_TYPE = 0x33434eL };
+
+static unsigned character(const void *path, size_t index)
 {
-    Host *h = (Host *)p;
-    CHECK(media == h->expect_media && directory_id(directory) == (media ? 20 : 10));
-    ++h->begins;
-    event(h, media ? 'M' : 'L');
-    return !h->begin_fail;
+    return path_unit == 1 ? ((const unsigned char *)path)[index] : ((const unsigned short *)path)[index];
 }
-static int next(void *p, MMI32 sid, MMU32 index, int archive)
+
+static const char *archive_leaf(unsigned index)
 {
-    Host *h = (Host *)p;
-    CHECK(sid >= 0 && archive == h->archive);
+    CHECK(index < 2);
+    return index == 0 ? "Z.3CN" : "A.3CN";
+}
+
+static void raw_leaf(void *out, const char *leaf)
+{
+    size_t i, count = strlen(leaf) + 1;
+    if (path_unit == 1)
+        memcpy(out, leaf, count);
+    else
+        for (i = 0; i < count; ++i)
+            ((unsigned short *)out)[i] = (unsigned char)leaf[i];
+}
+
+static int next_file(void *p, void *iterator, void *name, MMI32 capacity, MMFilenameEnumInfo *info)
+{
+    Host *h = p;
+    unsigned index = h->next_calls;
+    CHECK(iterator == h && h->iterators == 1 && capacity >= 6);
+    info->directory = info->hidden = info->system = info->link = 0;
+    if (h->filtered == 1)
+    {
+        h->filtered = 2;
+        raw_leaf(name, "D.TXT");
+        return MM_FILENAME_CASE_ENTRY;
+    }
     ++h->next_calls;
     event(h, 'Q');
-    return index < (MMU32)h->archive_count;
+    if (index >= (unsigned)h->archive_count)
+        return MM_FILENAME_CASE_END;
+    raw_leaf(name, archive_leaf(index));
+    return MM_FILENAME_CASE_ENTRY;
+}
+
+static int first_file(void *p, const void *pattern, void **iterator, void *name, MMI32 capacity,
+                       MMFilenameEnumInfo *info)
+{
+    Host *h = p;
+    CHECK(character(pattern, 0) == (h->expect_media ? 'M' : 'L') && character(pattern, 1) == ':' &&
+          character(pattern, 2) == '\\' && character(pattern, 3) == (path_unit == 1 ? 0xe9U : 0x03a9U) &&
+          character(pattern, 4) == '\\' && character(pattern, 5) == '*' && !character(pattern, 6));
+    CHECK(!h->iterators);
+    ++h->iterators;
+    ++h->begins;
+    event(h, h->expect_media ? 'M' : 'L');
+    *iterator = h;
+    return next_file(p, h, name, capacity, info);
+}
+
+static void close_files(void *p, void *iterator)
+{
+    Host *h = p;
+    CHECK(iterator == h && h->iterators == 1);
+    --h->iterators;
+    ++h->closes;
+}
+
+static unsigned upper(void *context, unsigned ch)
+{
+    (void)context;
+    return ch >= 'a' && ch <= 'z' ? ch - 'a' + 'A' : ch;
+}
+
+static int separator(void *context, unsigned ch)
+{
+    (void)context;
+    return ch == '\\';
+}
+
+static MMFilenameEnumHost file_services(Host *h)
+{
+    MMFilenameEnumHost files = {0};
+    files.path.value.upper = upper;
+    files.path.value.separator = separator;
+    files.context = h;
+    files.first = first_file;
+    files.next = next_file;
+    files.close = close_files;
+    return files;
+}
+
+static void probe_cases(void)
+{
+    Host h;
+    MMSourcePath storage;
+    MMFilenameValue directory = mm_source_path_view(&storage, path_unit);
+    MMFilenameEnumHost files = file_services(&h);
+    int exists;
+    memset(&h, 0, sizeof(h));
+    set_directory(&directory, 0);
+    h.filtered = 1;
+    h.archive_count = 2;
+    CHECK(mm_source_probe_archives(&directory, &files, ARCHIVE_TYPE, &exists) && exists);
+    CHECK(h.filtered == 2 && h.next_calls == 1 && h.closes == 1 && !h.iterators);
+    memset(&h, 0, sizeof(h));
+    CHECK(mm_source_probe_archives(&directory, &files, ARCHIVE_TYPE, &exists) && !exists);
+    CHECK(h.begins == 1 && h.closes == 1 && !h.iterators);
+}
+
+static int explicit_archive(void *p, MMI32 sid, MMI32 type, MMU32 index, const MMFilenameValue *name)
+{
+    Host *h = p;
+    union { char narrow[6]; unsigned short wide[6]; } leaf;
+    CHECK(sid >= 0 && type == ARCHIVE_TYPE && h->archive && !h->begins);
+    ++h->next_calls;
+    event(h, 'Q');
+    if (index >= (MMU32)h->archive_count)
+        return 0;
+    set_directory(name, h->expect_media);
+    raw_leaf(&leaf, archive_leaf(index));
+    CHECK(mm_string_value_append(&name->path, &leaf, 5));
+    name->state->type = ARCHIVE_TYPE;
+    return 1;
 }
 static void release_file(void *p)
 {
@@ -409,11 +529,18 @@ static void release_file(void *p)
     --h->file_count;
     event(h, 'f');
 }
-static MMResourceCache *open_file(void *p, MMI32 budget, int media)
+static MMResourceCache *open_file(void *p, MMFilenameValue *name, MMI32 budget, int media)
 {
     Host *h = (Host *)p;
     BuildCache *file;
+    const char *leaf;
+    size_t i;
     CHECK(budget == 128 && media == h->expect_media);
+    CHECK(name->state->type == ARCHIVE_TYPE && mm_string_value_count(&name->path) == 10);
+    CHECK(character(name->path.buffer, 1) == (media ? 'M' : 'L'));
+    leaf = archive_leaf(h->next_calls - 1);
+    for (i = 0; i < 5; ++i)
+        CHECK(character(name->path.buffer, 6 + i) == (unsigned char)leaf[i]);
     event(h, 'O');
     if (h->open_failure_at == h->next_calls)
         return NULL;
@@ -430,10 +557,12 @@ static MMResourceCache *open_file(void *p, MMI32 budget, int media)
 static MMResourceManager *lookup(Host *h, MMI32 sid, int local_only, const MMSourceServices *s)
 {
     MMStorageAllocator rows = {NULL, allocate_rows, release_memory};
-    MMSourceBuildServices build = {NULL, NULL, 128, begin, next, open_file};
+    MMFilenameEnumHost files = file_services(h);
+    MMSourceBuildServices build = {NULL, NULL, 128, ARCHIVE_TYPE, NULL, explicit_archive, open_file};
     rows.context = h;
     build.owner = &h->manager_allocator;
     build.storage = &rows;
+    build.files = &files;
     return mm_source_manager(&h->catalogue, sid, local_only, s, &build);
 }
 static void build_cases(void)
@@ -454,6 +583,7 @@ static void build_cases(void)
         h.open_failure_at = mode == 3 ? 1 : mode == 6 ? 2 : 0;
         h.add_fail = mode == 4;
         h.archive = mode == 5;
+        h.filtered = mode == 0;
         manager = lookup(&h, 42, !h.media, &s);
         CHECK((manager != NULL) == (mode == 0 || mode == 5 || mode == 7));
         CHECK(mm_source_at(&h.catalogue, 0, &record) == MM_STORAGE_OK && record.manager == manager);
@@ -465,6 +595,7 @@ static void build_cases(void)
         }
         else
             CHECK(!h.managers && !h.file_count);
+        CHECK(h.closes == h.begins && !h.iterators);
         if (mode == 4)
             CHECK(!strcmp(h.log, "ABHCNHLQOAAfm"));
         if (mode == 6)
@@ -535,6 +666,7 @@ int main(void)
     {
         lookup_cases();
         paths_cases();
+        probe_cases();
         build_cases();
     }
     generated_sources();

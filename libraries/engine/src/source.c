@@ -1,6 +1,7 @@
 /* Source catalogue policy converted from engine tagman.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/source.h"
+#include "mm/filename_frame.h"
 #include <string.h>
 static MMArray view(MMSourceCatalogue *c)
 {
@@ -207,6 +208,59 @@ static int local(MMSourceCatalogue *c, MMSourceRecord *r, MMU32 i, const MMSourc
     }
     return 1;
 }
+typedef struct SourceArchiveScan
+{
+    union
+    {
+        MMFilenameFrame8 narrow;
+        MMFilenameFrame16 wide;
+    } storage;
+    MMFilenameEnumState enumeration;
+    MMFilenameEnumFrame frame;
+} SourceArchiveScan;
+
+static int begin_archive_scan(SourceArchiveScan *scan, const MMFilenameValue *directory,
+                              const MMFilenameEnumHost *files, MMI32 type)
+{
+    MMU32 frame_bytes;
+    if (directory->path.unit == 1)
+    {
+        mm_filename_frame8_init(&scan->storage.narrow);
+        scan->frame = mm_filename_frame8_view(&scan->storage.narrow);
+        frame_bytes = sizeof(scan->storage.narrow);
+    }
+    else
+    {
+        mm_filename_frame16_init(&scan->storage.wide);
+        scan->frame = mm_filename_frame16_view(&scan->storage.wide);
+        frame_bytes = sizeof(scan->storage.wide);
+    }
+    return mm_filename_enum_construct(&scan->enumeration, frame_bytes, NULL, NULL, 0) &&
+           mm_filename_enum_init(&scan->enumeration, files, &scan->frame, directory, &type, 1, 0);
+}
+
+static int next_archive(SourceArchiveScan *scan, const MMFilenameEnumHost *files, const MMFilenameValue *name)
+{
+    MMSourcePath storage;
+    MMFilenameValue scratch = mm_source_path_view(&storage, name->path.unit);
+    mm_filename_owned_init(&scratch, NULL);
+    return mm_filename_enum_next(&scan->enumeration, files, &scan->frame, name, NULL, 0, &scratch);
+}
+
+int mm_source_probe_archives(const MMFilenameValue *directory, const MMFilenameEnumHost *files, MMI32 type,
+                             int *exists)
+{
+    SourceArchiveScan scan;
+    MMSourcePath storage;
+    MMFilenameValue name = mm_source_path_view(&storage, directory->path.unit);
+    if (!begin_archive_scan(&scan, directory, files, type))
+        return 0;
+    mm_filename_owned_init(&name, NULL);
+    *exists = next_archive(&scan, files, &name);
+    mm_filename_enum_free(&scan.enumeration, files, &scan.frame);
+    return 1;
+}
+
 static MMResourceManager *build_manager(const MMSourceCatalogue *c, const MMSourceRecord *source,
                                         int media, const MMSourceServices *s,
                                         const MMSourceBuildServices *build)
@@ -214,25 +268,39 @@ static MMResourceManager *build_manager(const MMSourceCatalogue *c, const MMSour
     MMResourceManager *manager = mm_resource_manager_create(build->owner, build->storage);
     MMFilenameValue directory = mm_source_path_view(media ? &source->paths->media : &source->paths->local,
                                                     c->path_unit);
+    SourceArchiveScan scan;
+    MMSourcePath storage;
+    MMFilenameValue name = mm_source_path_view(&storage, c->path_unit);
     MMResourceCache *cache;
     MMU32 index;
-    int archive, status;
+    int archive, status, failed = 0;
     if (!manager)
         return NULL;
     archive = s->archive_source(s->context, source->sid);
-    if (!archive && !build->begin(s->context, &directory, media))
+    if (!archive && !begin_archive_scan(&scan, &directory, build->files, build->type))
         goto fail;
-    for (index = 0; build->next(s->context, source->sid, index, archive); ++index)
+    mm_filename_owned_init(&name, NULL);
+    for (index = 0; archive ? build->explicit_archive(s->context, source->sid, build->type, index, &name) :
+                              next_archive(&scan, build->files, &name); ++index)
     {
-        cache = build->open(s->context, build->budget, media);
+        cache = build->open(s->context, &name, build->budget, media);
         if (!cache)
-            goto fail;
+        {
+            failed = 1;
+            break;
+        }
         status = mm_resource_manager_add_cache(manager, cache, NULL);
         mm_resource_cache_release(cache);
         if (status != MM_STORAGE_OK)
-            goto fail;
+        {
+            failed = 1;
+            break;
+        }
     }
-    return manager;
+    if (!archive)
+        mm_filename_enum_free(&scan.enumeration, build->files, &scan.frame);
+    if (!failed)
+        return manager;
 fail:
     mm_resource_manager_destroy(manager);
     return NULL;

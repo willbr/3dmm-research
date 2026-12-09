@@ -3,6 +3,7 @@
 #ifndef MM_ENGINE_SOURCE_H
 #define MM_ENGINE_SOURCE_H
 #include "collections.h"
+#include "filename_enum.h"
 #include "filename_owned.h"
 #include "resource_cache.h"
 #ifdef __cplusplus
@@ -42,12 +43,12 @@ extern "C"
     typedef struct MMSourceBuildServices
     {
         const MMStorageAllocator *owner, *storage;
-        MMI32 budget;
-        /* Explicit archive sets skip directory enumeration. False next ends the scan. */
-        int (*begin)(void *, const MMFilenameValue *directory, int media);
-        int (*next)(void *, MMI32 sid, MMU32 index, int archive);
-        /* Open transfers one cache reference to the catalogue. */
-        MMResourceCache *(*open)(void *, MMI32 budget, int media);
+        MMI32 budget, type;
+        const MMFilenameEnumHost *files;
+        /* Explicit archive sets skip directory enumeration. False ends the set. */
+        int (*explicit_archive)(void *, MMI32 sid, MMI32 type, MMU32 index, const MMFilenameValue *name);
+        /* The filename is borrowed during the call. Open transfers one reference. */
+        MMResourceCache *(*open)(void *, MMFilenameValue *name, MMI32 budget, int media);
     } MMSourceBuildServices;
     typedef struct MMSourceServices
     {
@@ -81,6 +82,10 @@ extern "C"
     int mm_source_mount_cache(MMSourceCatalogue *, MMI32 sid, MMResourceCache *);
     MMResourceManager *mm_source_registered_manager(const MMSourceCatalogue *, MMI32 sid);
     int mm_source_invalidate(MMSourceCatalogue *, MMI32 sid);
+    /* Probe the same ordered, type-filtered directory used for manager builds.
+     * Enumeration exhaustion retains the legacy distinction from setup failure. */
+    int mm_source_probe_archives(const MMFilenameValue *directory, const MMFilenameEnumHost *, MMI32 type,
+                                 int *exists);
     MMResourceManager *mm_source_manager(MMSourceCatalogue *, MMI32 sid, int local_only,
                                          const MMSourceServices *, const MMSourceBuildServices *);
     int mm_source_local_content(MMSourceCatalogue *, MMI32 sid, int *exists,

@@ -56,12 +56,6 @@ RTCLASS(TagManager)
 
 namespace
 {
-struct NativeSourceArchives
-{
-    Filename current;
-    FileNameEnumerator files;
-    FileType type = kftgContent;
-};
 struct NativeSourceHost
 {
     PTagManager manager;
@@ -69,7 +63,6 @@ struct NativeSourceHost
     PString leaf;
     const TAG *asset;
     FileType type = ftgNil;
-    NativeSourceArchives *archives = nullptr;
 };
 struct NativeDiscoveryHost
 {
@@ -127,13 +120,9 @@ MMSourceServices TagManager::_SourceServices(void *context)
     s.archive_source = [](void *c, MMI32 sid) -> int {
         return static_cast<NativeSourceHost *>(c)->manager->HasArchiveSource(sid);
     };
-    s.content = [](void *c, const MMFilenameValue *path, int *exists) -> int {
-        Filename directory;
-        bool v = false;
-        CopyToFilename(directory, path);
-        const bool ok = static_cast<NativeSourceHost *>(c)->manager->_FDetermineIfContentOnFni(&directory, &v);
-        *exists = v;
-        return ok;
+    s.content = [](void *, const MMFilenameValue *path, int *exists) -> int {
+        const auto files = KauaiFilenameEnumHost();
+        return mm_source_probe_archives(path, &files, kftgContent, exists);
     };
     s.find_media = [](void *c, MMI32 sid, const MMFilenameValue *path, int *changed) -> int {
         auto manager = static_cast<NativeSourceHost *>(c)->manager;
@@ -388,28 +377,6 @@ TagSourceAccess TagManager::SourceDirectory(LegacyLong sid, PFilename path)
 }
 
 /***************************************************************************
-    See if there are any content files in the directory specified by pfni
-***************************************************************************/
-bool TagManager::_FDetermineIfContentOnFni(PFilename pfni, bool *pfContentOnFni)
-{
-    AssertThis(0);
-    AssertPo(pfni, ffniDir);
-    AssertVarMem(pfContentOnFni);
-
-    FileNameEnumerator fne;
-    FileType ftgContent = kftgContent;
-    Filename fni;
-
-    if (!fne.FInit(pfni, &ftgContent, 1))
-        return fFalse;
-    if (fne.FNextFni(&fni))
-        *pfContentOnFni = fTrue;
-    else
-        *pfContentOnFni = fFalse;
-    return fTrue;
-}
-
-/***************************************************************************
     Calls the client-supplied callback, which should tell the user that
     the source named stn cannot be found.  Returns fTrue if the user wants
     to retry, else fFalse.
@@ -440,28 +407,22 @@ MMResourceManager *TagManager::_GetSourceManager(LegacyLong sid, bool localOnly,
 {
     AssertThis(0);
     Assert(sid >= 0, "Invalid sid");
-    NativeSourceArchives archives;
     NativeSourceHost host = {this, nullptr, nullptr, asset};
-    host.archives = &archives;
     const auto services = _SourceServices(&host);
+    const auto files = KauaiFilenameEnumHost();
     const MMSourceBuildServices build = {
-        KauaiResourceObjectAllocator(), KauaiCopyAllocator(), _cbCache,
-        [](void *c, const MMFilenameValue *path, int) -> int {
-            auto a = static_cast<NativeSourceHost *>(c)->archives;
-            Filename directory;
-            CopyToFilename(directory, path);
-            AssertPo(&directory, ffniDir);
-            return a->files.FInit(&directory, &a->type, 1);
-        },
-        [](void *c, MMI32 sid, MMU32 i, int archive) -> int {
+        KauaiResourceObjectAllocator(), KauaiCopyAllocator(), _cbCache, kftgContent, &files,
+        [](void *c, MMI32 sid, MMI32 type, MMU32 i, const MMFilenameValue *name) -> int {
             auto h = static_cast<NativeSourceHost *>(c);
-            auto a = h->archives;
-            return archive ? h->manager->SourceArchive(sid, a->type, i, &a->current) : a->files.FNextFni(&a->current);
+            Filename archive;
+            CopyToFilename(archive, name);
+            if (!h->manager->SourceArchive(sid, type, i, &archive))
+                return 0;
+            CopyFromFilename(name, archive);
+            return 1;
         },
-        [](void *c, MMI32 budget, int media) {
-            auto a = static_cast<NativeSourceHost *>(c)->archives;
-            auto name = a->current.CoreValue();
-            return mm_native_archive_open_cache(KauaiSourceArchiveCacheProfile(), &name, media, budget);
+        [](void *, MMFilenameValue *name, MMI32 budget, int media) {
+            return mm_native_archive_open_cache(KauaiSourceArchiveCacheProfile(), name, media, budget);
         }};
     return mm_source_manager(&_sources, sid, localOnly, &services, &build);
 }

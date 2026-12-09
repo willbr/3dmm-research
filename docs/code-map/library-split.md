@@ -1538,8 +1538,11 @@ already-open media managers can be reused locally. Media-enabled lookups verify
 media before returning cached managers. Retry after a local installation resets
 the cached local miss when no manager is open; existing managers retain their
 path. Explicit archive sets bypass content-directory probes and directory file
-enumeration. Ordered manager construction releases the current file and partial
-manager on any open/add/init failure.
+enumeration. The catalogue owns the C89 enumerator and current filename,
+and the native host supplies directory entries or an explicit archive name.
+The content probe uses the same extension filter. Each cache opens in provider
+order with the configured budget and media flag. Setup and cache failures
+close the iterator and release any partially constructed manager.
 
 C also owns local/media path retrieval and file-search sequencing, preserving
 legacy output quirks: an AVAILABLE media-provider shortcut leaves the existing
@@ -1557,7 +1560,8 @@ probe/manager failures, path/array allocation failure, relocating storage,
 invalidation, locked-owner guards, output quirks and forward cleanup order.
 It exercises narrow and wide filenames with non-ASCII components, cached
 local misses, and a moved media path with an existing manager.
-Builder checks cover archive/directory selection and create/init/open/add failure.
+Builder checks cover archive and directory order, extension filtering, iterator
+closure, and create/init/open/add failure.
 MSVC AddressSanitizer passes. All 60 native prompt-trace bytes match, as do the
 previous eleven snapshots and 51 CLI baselines. Twenty-nine standalone and
 forty-two focused native checks pass. No Marcus UI tests were added.

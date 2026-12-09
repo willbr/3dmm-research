@@ -95,29 +95,66 @@ typedef char NativeCaseStatusesMatch[
     (int)MM_NATIVE_ENTRY == (int)MM_FILENAME_CASE_ENTRY && (int)MM_NATIVE_END == (int)MM_FILENAME_CASE_END &&
     (int)MM_NATIVE_ITERATION_ERROR == (int)MM_FILENAME_CASE_ERROR ? 1 : -1];
 
-static int case_first(void *context, const void *pattern, void **iterator, void *name, MMI32 capacity)
+static int enum_entry(int status, const MMNativePathInfo *info, MMFilenameEnumInfo *out)
+{
+    if (status == MM_NATIVE_ENTRY && out)
+    {
+        out->directory = info->directory;
+        out->hidden = info->hidden;
+        out->system = info->system;
+        out->link = info->link;
+    }
+    return status;
+}
+
+static int enum_first(void *context, const void *pattern, void **iterator, void *name, MMI32 capacity,
+                       MMFilenameEnumInfo *out)
 {
     MMNativePathInfo info;
     (void)context;
     if (capacity < MM_FILENAME_CASE_NAME_CAPACITY)
         return MM_FILENAME_CASE_ERROR;
-    return mm_native_directory_first(pattern, iterator, name, &info);
+    return enum_entry(mm_native_directory_first(pattern, iterator, name, &info), &info, out);
 }
 
-static int case_next(void *context, void *iterator, void *name, MMI32 capacity)
+static int enum_next(void *context, void *iterator, void *name, MMI32 capacity, MMFilenameEnumInfo *out)
 {
     MMNativePathInfo info;
     (void)context;
     if (capacity < MM_FILENAME_CASE_NAME_CAPACITY)
         return MM_FILENAME_CASE_ERROR;
-    return mm_native_directory_next(iterator, name, &info);
+    return enum_entry(mm_native_directory_next(iterator, name, &info), &info, out);
 }
 
-static void case_close(void *context, void *iterator)
+static void enum_close(void *context, void *iterator)
 {
     (void)context;
     mm_native_directory_close(iterator);
 }
+
+static MMU32 enum_roots(void *context)
+{ (void)context; return mm_native_root_mask(); }
+
+static int enum_root_path(void *context, unsigned index, void *path, MMI32 capacity)
+{ (void)context; return mm_native_root_path(index, path, (size_t)capacity); }
+
+MMFilenameEnumHost mm_native_filename_enum_host(void)
+{
+    MMFilenameEnumHost host = {0};
+    host.path = mm_native_filename_path_host();
+    host.first = enum_first;
+    host.next = enum_next;
+    host.close = enum_close;
+    host.roots = enum_roots;
+    host.root_path = enum_root_path;
+    return host;
+}
+
+static int case_first(void *context, const void *pattern, void **iterator, void *name, MMI32 capacity)
+{ return enum_first(context, pattern, iterator, name, capacity, NULL); }
+
+static int case_next(void *context, void *iterator, void *name, MMI32 capacity)
+{ return enum_next(context, iterator, name, capacity, NULL); }
 
 MMFilenameCaseHost mm_native_filename_case_host(void)
 {
@@ -128,7 +165,7 @@ MMFilenameCaseHost mm_native_filename_case_host(void)
 #endif
     host.first = case_first;
     host.next = case_next;
-    host.close = case_close;
+    host.close = enum_close;
     return host;
 }
 

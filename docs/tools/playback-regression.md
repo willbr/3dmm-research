@@ -44366,3 +44366,26 @@ collapsing duplicate samples. SDL reproduced both sound requests. All 36
 retail verdicts reproduced the earlier suite, including seven existing
 differences and nine inconclusive results. Evidence is in
 `tmp/c89-source-discovery-paths`.
+
+## C89 source archive enumeration (9 December 2026)
+
+Studio content probing and source manager construction now use the C89
+filename enumerator. The catalogue owns the scan and the current archive
+filename. The source fixture checks both filename widths, extension filtering,
+directory and explicit-provider ordering, cache budgets, and iterator cleanup
+after probe completion and cache failure.
+
+All 107 focused x64 checks and 28 standalone x86 checks passed, including
+native enumeration and resource cache tests. Studio and Marcus rebuilt, and
+Marcus relaunched. The movie-content, scene, and composition traces, nine
+Marcus movies, and two ordinary VMMs reproduced the previous bytes. Three
+storyboard VMMs reproduced four scene ranges and seven sampled images and
+camera slots. Studio's V3dmm workflow passed all nine checks and reproduced
+six VMMs byte for byte. The live Studio authoring save also matched.
+
+The costume suite `20261209T141627Z-69abbfc8` completed 12 runs. Both ports
+matched retail on all 15 seek images and reproduced the authored frame and
+playback image sequences from `20261209T140740Z-ef8bacf4` after collapsing
+duplicate image samples. SDL reproduced both sound requests. All 36 retail
+verdicts reproduced the prior suite, including seven existing differences
+and nine inconclusive results. Evidence is in `tmp/c89-source-archive-enum`.

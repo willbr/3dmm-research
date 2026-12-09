@@ -17,9 +17,9 @@ class MovieContentTagAccess : public TagManager
         };
         services.archive_source = [](void *, MMI32) -> int { return 1; };
         const MMSourceBuildServices build = {
-            KauaiResourceObjectAllocator(), KauaiCopyAllocator(), 1024 * 1024, nullptr,
-            [](void *, MMI32, MMU32 index, int) -> int { return index == 0; },
-            [](void *context, MMI32 budget, int) {
+            KauaiResourceObjectAllocator(), KauaiCopyAllocator(), 1024 * 1024, kftgContent, nullptr,
+            [](void *, MMI32, MMI32, MMU32 index, const MMFilenameValue *) -> int { return index == 0; },
+            [](void *context, MMFilenameValue *, MMI32 budget, int) {
                 return mm_resource_cache_typed_sibling(static_cast<MMResourceCache *>(context), budget);
             }};
         return mm_source_manager(&sources, 123, 1, &services, &build) != nullptr;
