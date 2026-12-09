@@ -13,9 +13,7 @@
 #ifndef CHOMP_H
 #define CHOMP_H
 
-#include <stdio.h>
-#include "frame.h"
-#include "mssio.h"
+#include "chunky_command_host.h"
 
 using namespace Chunky;
 

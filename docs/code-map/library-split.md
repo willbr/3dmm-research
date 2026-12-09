@@ -9883,6 +9883,13 @@ for other chunks. C89 uses the native text profile for display conversion
 and reports errors separately from listing text. The CLI binds the callback
 to standard output or an `MMFileSink` and checks writes before closing it.
 
+`mm_chunky_command` is the common standalone driver. It resolves path
+arguments as they appear, applies the last compile or decompile option, and
+owns the named archive and listing output. The Kauai launcher binds native
+filename workspaces and the C-owned compiler entry point. Chomp supplies
+its chunky listing callback and Movie Chomp supplies its movie summary
+callback. Both report write failures through the command diagnostics.
+
 `mm_chunky_compile_file` opens the registered source and runs the shared
 file-text translator before destination creation. It releases a short file
 after snapshotting its translated bytes. At the streaming threshold it keeps

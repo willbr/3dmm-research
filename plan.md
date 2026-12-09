@@ -4936,8 +4936,13 @@ Movie Chomp now formats the structured movie summary and the specialized
 chunky listing in C89. The CLI writes the same listing bytes to standard
 output or a registered destination file and reports output failures.
 
-Next, share the standalone Chomp and Movie Chomp command driver in C89,
-including option handling and registered file dispatch.
+Standalone Chomp and Movie Chomp now share a C89 command driver. It applies
+options in argument order, dispatches compilation, and owns the registered
+archive and optional output file during listing. Each launcher supplies its
+native filename binding and listing callbacks.
+
+Next, pass C-owned filename values through the standalone compiler and keep
+the legacy filename bindings at the editor and native import boundaries.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

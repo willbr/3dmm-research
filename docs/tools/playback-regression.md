@@ -43197,3 +43197,28 @@ x64. Playback suite `20261209T074115Z-5be07677` reused all 48 captures for the
 unchanged SDL Studio, Marcus and retail inputs. The 251 seek images per
 player, playback traces and 144 retail comparison verdicts matched suite
 `20261209T071507Z-57604ad4`. Evidence is in `tmp/c89-movie-chomp-output`.
+
+## Shared C89 Chomp command driver (9 December 2026)
+
+Chomp and Movie Chomp share C89 option parsing, path dispatch, and the
+registered archive and output lifetime. Both commands return failure and
+report a diagnostic when stdout is closed before listing.
+
+SDL x64, SDL x86 and classic x86 each matched 35 command lines per tool
+against the previous binaries, including status, diagnostics, stdout and
+output file contents. The cases cover interleaved and repeated options,
+slash switches, the Movie Chomp `-m` flag, missing and invalid paths, and
+attempts to write the listing over its source. The Movie Chomp CLI test
+passed on all three builds, as did the 60 movie summary comparisons for
+stdout and file output on each build.
+
+Each tool matched 88 compile fixtures and five same-name compile cases.
+Chomp also matched ten graph cases, eight metafile cases, eight Studio
+resource archives, and the 40,411,649-byte resource listing. The 40 SDL x64
+checks and five standalone x86 engine checks passed. Strict C89 compilation
+passed on Windows x86, Windows x64, and Linux x64.
+
+Playback suite `20261209T075220Z-0f6e73f5` reused all 48 retail, SDL Studio
+and Marcus captures. The seek images, playback traces and 144 retail
+comparison verdicts matched suite `20261209T071507Z-57604ad4`. Evidence is
+in `tmp/c89-chunky-command`.

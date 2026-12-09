@@ -26,6 +26,16 @@ def test(executable, folder):
     assert b'\tname="Archive title",' in listed.stdout.splitlines(), listed
     assert archive.read_bytes() == original
 
+    reordered = run('-c', archive.name, '-M', '-D')
+    assert (reordered.returncode, reordered.stdout, reordered.stderr) == (0, listed.stdout, b''), reordered
+    for option in ('-', '-dd'):
+        rejected = run('-d', archive.name, option)
+        assert rejected.returncode == 1 and not rejected.stdout, rejected
+        assert b'Bad command line option' in rejected.stderr, rejected
+    excess = run('-d', archive.name, 'listing.txt', 'extra.txt')
+    assert excess.returncode == 1 and not excess.stdout, excess
+    assert b'Too many files specified' in excess.stderr, excess
+
     output = folder / 'movie listing.txt'
     output.write_bytes(b'x' * (len(listed.stdout) + 100))
     redirected = run('-d', archive.name, output.name)
