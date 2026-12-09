@@ -45,6 +45,66 @@ static void factories(void)
     drop(&f, p);
     clean(&f);
 }
+static void *typed_allocate(void *p, void *old, MMU32 old_bytes, MMU32 bytes, int priority)
+{
+    CHECK(!old && !old_bytes && priority == MM_STORAGE_NORMAL);
+    return allocate(p, (MMI32)bytes);
+}
+static void typed_free(void *p, void *data, MMU32 bytes)
+{
+    CHECK(bytes >= MM_SCENE_SOUND_HEADER_BYTES || !bytes);
+    raw_free(p, data);
+}
+static void typed_retain(void *cache) { ++*(int *)cache; }
+static void typed_release(void *cache)
+{
+    CHECK(*(int *)cache > 0);
+    --*(int *)cache;
+}
+static void typed_packet_memory(void)
+{
+    Fixture f;
+    MMStorageAllocator allocator = {NULL, typed_allocate, typed_free};
+    MMTagServices tags = {0};
+    MMSceneSoundMemory memory = {0};
+    MMSceneSoundPacketServices packets = {0};
+    MMSceneSound *sound, *copy, *added;
+    MMSceneSoundTag tag;
+    MMI32 wire_bytes;
+    unsigned char *wire;
+    int local = 0, mounted = 0;
+    init(&f);
+    allocator.context = &f;
+    tags.retain = typed_retain;
+    tags.release = typed_release;
+    memory.allocator = &allocator;
+    memory.tags = &tags;
+    packets.memory = &memory;
+    f.input[0].tag.cache = &local;
+    f.input[1].tag.cache = &mounted;
+    sound = mm_scene_sound_make(80, 4, 1, 2, f.input, &packets);
+    CHECK(sound && local == 1 && !mounted && f.live == 1);
+    f.fail = 1;
+    CHECK(!mm_scene_sound_duplicate(sound, &packets) && local == 1 && f.live == 1);
+    f.fail = 0;
+    copy = mm_scene_sound_duplicate(sound, &packets);
+    CHECK(copy && local == 2 && !mounted);
+    CHECK(mm_scene_sound_dispose(copy, &memory) && local == 1);
+    added = mm_scene_sound_append(sound, &f.input[0], &packets);
+    CHECK(added && added->ctagc == 3 && local == 2 && !mounted);
+    mm_scene_sound_buffer_free(sound, mm_scene_sound_size(sound->ctagc), &memory);
+    wire = mm_scene_sound_encode(added, &wire_bytes, &packets);
+    CHECK(wire && wire_bytes == mm_scene_sound_wire_size(3));
+    copy = mm_scene_sound_decode(wire, wire_bytes, 0, &packets);
+    CHECK(copy && local == 2);
+    mm_scene_sound_get_tag(copy, 0, &tag);
+    CHECK(!tag.tag.cache && !tag.tag.sid);
+    CHECK(mm_scene_sound_dispose(copy, &memory) && local == 2);
+    mm_scene_sound_buffer_free(wire, wire_bytes, &memory);
+    CHECK(mm_scene_sound_dispose(added, &memory) && !local && !mounted);
+    clean(&f);
+}
+
 static void groups(void)
 {
     Fixture f;
@@ -275,6 +335,7 @@ static void four_byte_aligned_record(void)
 int main(void)
 {
     factories();
+    typed_packet_memory();
     groups();
     codecs();
     playback();

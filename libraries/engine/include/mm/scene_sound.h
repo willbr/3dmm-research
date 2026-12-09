@@ -10,7 +10,9 @@ extern "C"
     enum
     {
         MM_SCENE_SOUND_HEADER_BYTES = 16,
-        MM_SCENE_SOUND_WIRE_TAG_BYTES = 20
+        MM_SCENE_SOUND_WIRE_TAG_BYTES = 20,
+        MM_SCENE_SOUND_STYLE_LIMIT = 5,
+        MM_SCENE_SOUND_COUNT_LIMIT = 1000
     };
     typedef struct MMSceneSound
     {
@@ -32,6 +34,19 @@ extern "C"
      * are below header.ctagc, and decoded tags have no cache reference. */
     int mm_scene_sound_wire(const void *, MMI32 bytes, int big_endian, MMSceneSoundWire *);
     void mm_scene_sound_wire_tag(const MMSceneSoundWire *, MMI32 index, MMU32 *child, MMTag *);
+    typedef struct MMSceneSoundMemory
+    {
+        /* NULL uses the C heap. Release accepts zero bytes for damaged packets. */
+        const MMStorageAllocator *allocator;
+        const MMTagServices *tags; /* Required for embedded tags with an open cache. */
+    } MMSceneSoundMemory;
+    void *mm_scene_sound_buffer_allocate(MMI32 bytes, int clear, const MMSceneSoundMemory *);
+    void mm_scene_sound_buffer_free(void *, MMI32 bytes, const MMSceneSoundMemory *);
+    void mm_scene_sound_tag_close(MMSceneSoundTag *, const MMSceneSoundMemory *);
+    /* Frees an owned packet and releases its embedded tags. Reports invalid
+     * count/style via its return value, while freeing the allocation. */
+    int mm_scene_sound_dispose(MMSceneSound *, const MMSceneSoundMemory *);
+
     typedef struct MMSceneSoundPacketServices
     {
         void *context;
@@ -45,6 +60,7 @@ extern "C"
         void (*enqueue)(void *, void *sound, int loop, int queue, MMI32 volume, MMI32 priority,
                         MMU32 start);
         void (*release)(void *, void *sound);
+        const MMSceneSoundMemory *memory; /* Preferred to allocate/retain when provided. */
     } MMSceneSoundPacketServices;
     /* Packet header followed by MMSceneSoundTag records. Live group rows can
      * place records at a four-byte boundary. Get/put copy through aligned values

@@ -84,7 +84,14 @@ int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
     case MM_SCENE_PLAY_SOUND:
         if (((const MMSceneSound *)payload)->sty == MM_SCENE_EVENT_MIDI)
         {
-            copy = s->duplicate_sound(c, payload);
+            if (s->owners.sound.memory)
+            {
+                MMSceneSoundPacketServices packets = {0};
+                packets.memory = s->owners.sound.memory;
+                copy = mm_scene_sound_duplicate((const MMSceneSound *)payload, &packets);
+            }
+            else
+                copy = s->duplicate_sound(c, payload);
             if (!copy)
                 return 0;
             mm_scene_owner_drop(s->owner, MM_SCENE_BACKGROUND_SOUND, &s->owners);

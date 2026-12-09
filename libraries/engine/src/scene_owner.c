@@ -86,9 +86,16 @@ void mm_scene_sound_release(void **sound, const MMSceneSoundServices *s)
     MMI32 i, count, style;
     if (!p)
         return;
+    if (s->memory)
+    {
+        if (!mm_scene_sound_dispose(p, s->memory))
+            s->diagnostic(s->context, MM_SCENE_BAD_SOUND);
+        *sound = NULL;
+        return;
+    }
     count = p->ctagc;
     style = p->sty;
-    if (count < 0 || count >= 1000 || style < 0 || style >= 5)
+    if (count < 0 || count >= MM_SCENE_SOUND_COUNT_LIMIT || style < 0 || style >= MM_SCENE_SOUND_STYLE_LIMIT)
         s->diagnostic(s->context, MM_SCENE_BAD_SOUND);
     else
         for (i = 0; i < count; ++i)
@@ -177,7 +184,10 @@ static void close_frame_sound(const MMSceneTrack *track, MMI32 index, int exact,
     {
         sound = (MMSceneSound *)mm_scene_track_payload(track, index, NULL);
         mm_scene_sound_get_tag(sound, i, &tag);
-        s->sound.close(s->sound.context, &tag);
+        if (s->sound.memory)
+            mm_scene_sound_tag_close(&tag, s->sound.memory);
+        else
+            s->sound.close(s->sound.context, &tag);
         sound = (MMSceneSound *)mm_scene_track_payload(track, index, NULL);
         mm_scene_sound_put_tag(sound, i, &tag);
     }

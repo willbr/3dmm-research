@@ -1098,18 +1098,9 @@ int mm_scene_caption_copy(MMPrivateArchive *source, MMU32 source_scene,
     return status;
 }
 
-static void *allocate_packet(void *context, MMI32 bytes)
-{
-    (void)context;
-    return malloc((size_t)bytes);
-}
-static void retain_packet_tag(void *context, const MMSceneSoundTag *tag)
-{
-    (void)context;
-    (void)tag; /* Archive tags have no runtime cache owner. */
-}
+static const MMSceneSoundMemory archive_sound_memory = {0};
 static const MMSceneSoundPacketServices archive_packets = {
-    NULL, allocate_packet, retain_packet_tag, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &archive_sound_memory};
 
 typedef struct FrameSoundChange
 {

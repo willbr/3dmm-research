@@ -21,7 +21,9 @@ extern "C"
         void *context;
         MMSceneSoundPacketServices packets;
         void (*release)(void *, MMSceneSound *);
+        void (*diagnostic)(void *, int issue);
     } MMSceneSoundValueServices;
+    void mm_scene_sound_value_release(MMSceneSound *, const MMSceneSoundValueServices *);
     typedef struct MMSceneSoundUndo
     {
         MMSceneSound *sound;

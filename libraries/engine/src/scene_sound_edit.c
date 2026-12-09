@@ -3,6 +3,23 @@
 #include "mm/scene_sound_edit.h"
 #include "mm/sound_resource.h"
 #include "mm/wide.h"
+void mm_scene_sound_value_release(MMSceneSound *packet, const MMSceneSoundValueServices *s)
+{
+    if (s->packets.memory)
+    {
+        if (!mm_scene_sound_dispose(packet, s->packets.memory) && s->diagnostic)
+            s->diagnostic(s->context, MM_SCENE_BAD_SOUND);
+    }
+    else
+        s->release(s->context, packet);
+}
+static void free_edit_buffer(void *data, MMI32 bytes, const MMSceneSoundEditServices *s)
+{
+    if (s->values.packets.memory)
+        mm_scene_sound_buffer_free(data, bytes, s->values.packets.memory);
+    else
+        s->free_raw(s->context, data);
+}
 static MMSceneTrack *frames(const MMSceneSoundEditServices *s)
 {
     return &s->events.owner->tracks[MM_SCENE_FRAMES];
@@ -55,7 +72,7 @@ static int install(MMSceneSound *p, MMI32 old, MMI32 frame, const MMSceneSoundEd
 {
     if (!mm_scene_edit_insert(frame, MM_SCENE_PLAY_SOUND, mm_scene_sound_size(p->ctagc), p, s))
     {
-        s->values.release(s->values.context, p);
+        mm_scene_sound_value_release(p, &s->values);
         return 0;
     }
     if (old >= 0)
@@ -64,9 +81,10 @@ static int install(MMSceneSound *p, MMI32 old, MMI32 frame, const MMSceneSoundEd
 }
 static void finish(MMSceneSound *p, MMI32 frame, MMU32 mask, const MMSceneSoundEditServices *s)
 {
+    const MMI32 bytes = mm_scene_sound_size(p->ctagc);
     /* Cache/play failure has always been non-fatal after event insertion. */
     mm_scene_play_event(frame, MM_SCENE_PLAY_SOUND, p, mask, &s->events);
-    s->free_raw(s->context, p);
+    free_edit_buffer(p, bytes, s);
     s->dirty(s->context);
     s->sound_frame(s->context, 1);
 }
@@ -91,7 +109,8 @@ int mm_scene_sound_add(int loop, int queue, MMI32 volume, MMI32 style, MMI32 cou
         bytes = mm_scene_sound_size(count);
         if (count <= 0 || !bytes)
             return 0;
-        records = s->allocate_records(c, bytes - MM_SCENE_SOUND_HEADER_BYTES);
+        bytes -= MM_SCENE_SOUND_HEADER_BYTES;
+        records = v->memory ? mm_scene_sound_buffer_allocate(bytes, 1, v->memory) : s->allocate_records(c, bytes);
         if (!records)
             return 0;
         for (i = 0; i < count; ++i)
@@ -103,7 +122,7 @@ int mm_scene_sound_add(int loop, int queue, MMI32 volume, MMI32 style, MMI32 cou
                 child = 0;
                 if (!mm_movie_sound_child(tag.number, &child, &movie))
                 {
-                    s->free_raw(c, records);
+                    free_edit_buffer(records, bytes, s);
                     return 0;
                 }
             }
@@ -114,7 +133,7 @@ int mm_scene_sound_add(int loop, int queue, MMI32 volume, MMI32 style, MMI32 cou
         }
         base = 0;
         p = mm_scene_sound_make(volume, style, loop, count, records, v);
-        s->free_raw(c, records);
+        free_edit_buffer(records, bytes, s);
         if (!p || !install(p, old, frame, s))
             return 0;
     }
@@ -130,7 +149,7 @@ int mm_scene_sound_add(int loop, int queue, MMI32 volume, MMI32 style, MMI32 cou
             child = 0;
             if (!mm_movie_sound_child(entry.tag.number, &child, &movie))
             {
-                s->values.release(s->values.context, previous);
+                mm_scene_sound_value_release(previous, &s->values);
                 return 0;
             }
         }
@@ -141,17 +160,17 @@ int mm_scene_sound_add(int loop, int queue, MMI32 volume, MMI32 style, MMI32 cou
         p = mm_scene_sound_append(previous, &entry, v);
         if (!p)
         {
-            s->values.release(s->values.context, previous);
+            mm_scene_sound_value_release(previous, &s->values);
             return 0;
         }
         if (!mm_scene_track_put(frames(s), old, mm_scene_sound_size(p->ctagc), p))
         {
             /* append transferred previous's prefix to p: dispose that prefix once. */
-            s->free_raw(c, previous);
-            s->values.release(s->values.context, p);
+            free_edit_buffer(previous, mm_scene_sound_size(previous->ctagc), s);
+            mm_scene_sound_value_release(p, &s->values);
             return 0;
         }
-        s->values.release(s->values.context, previous);
+        mm_scene_sound_value_release(previous, &s->values);
     }
     for (i = 0; i < count; ++i)
     {
@@ -271,7 +290,7 @@ int mm_scene_sound_query(MMI32 style, MMSoundQuery *out, const MMSceneSoundEditS
     }
     else
         mm_sound_tags_dispose(&out->tags);
-    s->values.release(s->values.context, packet);
+    mm_scene_sound_value_release(packet, &s->values);
     return ok;
 }
 void mm_scene_sound_volume(MMI32 style, MMI32 volume, const MMSceneSoundEditServices *s)
@@ -348,7 +367,7 @@ void mm_scene_sound_undo_dispose(MMSceneSoundUndo *p, const MMSceneSoundValueSer
 {
     if (p->sound)
     {
-        v->release(v->context, p->sound);
+        mm_scene_sound_value_release(p->sound, v);
         p->sound = NULL;
     }
 }
@@ -386,11 +405,11 @@ int mm_scene_sound_add_undo(int loop, int queue, MMI32 volume, MMI32 style, MMTa
     {
         if (!mm_scene_sound_undo_set(state, p, &s->values))
         {
-            s->values.release(s->values.context, p);
+            mm_scene_sound_value_release(p, &s->values);
             s->release_undo(s->context, undo);
             return 0;
         }
-        s->values.release(s->values.context, p);
+        mm_scene_sound_value_release(p, &s->values);
     }
     if (!s->commit_undo(s->context, undo))
     {
@@ -425,11 +444,11 @@ int mm_scene_sound_remove_undo(MMI32 style, const MMSceneSoundEditServices *s)
     }
     if (!mm_scene_sound_undo_set(s->undo_state(s->context, undo), p, &s->values))
     {
-        s->values.release(s->values.context, p);
+        mm_scene_sound_value_release(p, &s->values);
         s->release_undo(s->context, undo);
         return 0;
     }
-    s->values.release(s->values.context, p);
+    mm_scene_sound_value_release(p, &s->values);
     if (!s->commit_undo(s->context, undo))
     {
         s->release_undo(s->context, undo);
@@ -461,7 +480,7 @@ int mm_scene_sound_undo_swap(MMSceneSoundUndo *state, const MMSceneSoundUndoServ
         if (!s->restore(s->context, state->sound))
         {
             if (current)
-                s->values.release(s->values.context, current);
+                mm_scene_sound_value_release(current, &s->values);
             s->clear(s->context);
             return 0;
         }
@@ -481,11 +500,11 @@ int mm_scene_sound_undo_swap(MMSceneSoundUndo *state, const MMSceneSoundUndoServ
         }
         if (!mm_scene_sound_undo_set(state, current, &s->values))
         {
-            s->values.release(s->values.context, current);
+            mm_scene_sound_value_release(current, &s->values);
             s->clear(s->context);
             return 0;
         }
-        s->values.release(s->values.context, current);
+        mm_scene_sound_value_release(current, &s->values);
         s->remove(s->context, state->style);
     }
     s->play(s->context);

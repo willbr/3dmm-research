@@ -44618,3 +44618,25 @@ seek images, authored frame order, playback image sequence, Studio's
 sound requests and two audible Marcus PCM captures matched the prior
 results. The retail comparisons repeated 11 matches, 17 differences and
 eight inconclusive results. Evidence is in `tmp/c89-listener-cue-lists`.
+
+## C89 scene sound packet ownership (9 December 2026)
+
+The typed allocator fixture checks embedded cache references through copy,
+append, and disposal. It also checks allocation failure and verifies that
+wire decoding leaves cache references unopened. Studio's 8,232-byte scene
+sound trace matched the recorded 14 November x64 baseline. The actor,
+scene, and movie sound edit traces matched their previous bytes.
+
+Studio and Marcus rebuilt and Marcus relaunched. All 128 x64 checks, nine
+standalone x86 checks, and three classic Windows x86 checks passed. The
+classic sound resource trace matched its prior bytes. Studio reproduced
+the authoring save and both Listener label images, and played each cue on
+two successive auditions.
+
+Sound and caption suite `20261209T160312Z-30eb5c98` completed 12 runs
+with fresh Studio and Marcus captures and cached retail. It reproduced
+each player's six sampled seek images, authored frame order, playback
+image sequence, Studio sound requests, and both audible Marcus PCM
+captures with silence trimmed. The retail comparisons repeated 11
+matches, 17 differences, and eight inconclusive results. Evidence is in
+`tmp/c89-scene-sound-ownership`.

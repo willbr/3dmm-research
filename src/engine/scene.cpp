@@ -48,6 +48,7 @@
 #include "soc.h"
 #include "movie_archive_host.h"
 #include "engine_movie_graph.h"
+#include "handle_services.h"
 #include "scene_sound.h"
 #include "scene_sound_undo.h"
 #include "scene_edit_undo.h"
@@ -84,18 +85,19 @@ static_assert(kctgActr == MM_SCENE_ACTOR_CHUNK, "Scene actor link type");
 // Scene event
 //
 
+static void SceneOwnerDiagnostic(void *, int issue);
+
+static const MMSceneSoundMemory *SceneSoundMemory()
+{
+    static const MMSceneSoundMemory memory{KauaiCopyAllocator(), mm_tag_local_cache_services()};
+    return &memory;
+}
+
 MMSceneSoundPacketServices ScenePacketServices(PMovie movie)
 {
     MMSceneSoundPacketServices s = {};
     s.context = movie;
-    s.allocate = [](void *, MMI32 bytes) -> void * {
-        void *p = nullptr;
-        return FAllocPv(&p, bytes, fmemNil, mprNormal) ? p : nullptr;
-    };
-    s.retain = [](void *, const MMSceneSoundTag *record) {
-        Assert(record->tag.sid >= 0, "Invalid sid");
-        mm_tag_dup(&record->tag, &TagManager::CoreServices());
-    };
+    s.memory = SceneSoundMemory();
     s.resolve = [](void *p, MMSceneSoundTag *record) -> int {
         return static_cast<PMovie>(p)->FResolveSndTag(record->tag, record->child);
     };
@@ -120,7 +122,7 @@ static MMSceneSoundValueServices SceneSoundValues(PMovie movie = nullptr)
 {
     MMSceneSoundValueServices v = {};
     v.packets = ScenePacketServices(movie);
-    v.release = [](void *, MMSceneSound *sound) { ReleasePpsse(&sound); };
+    v.diagnostic = SceneOwnerDiagnostic;
     return v;
 }
 
@@ -187,13 +189,9 @@ static void SceneOwnerDiagnostic(void *, int issue)
 }
 static MMSceneSoundServices SceneSoundServices()
 {
-    static_assert(int(styNil) == 0 && int(styLim) == 5, "Scene sound style bounds");
+    static_assert(int(styNil) == 0 && int(styLim) == MM_SCENE_SOUND_STYLE_LIMIT, "Scene sound style bounds");
     MMSceneSoundServices s = {};
-    s.close = [](void *, MMSceneSoundTag *record) {
-        Assert(record->tag.sid == ksidInvalid || record->tag.sid >= 0, "Invalid sid");
-        mm_tag_close(&record->tag, &TagManager::CoreServices());
-    };
-    s.free = [](void *, void *p) { FreePpv(&p); };
+    s.memory = SceneSoundMemory();
     s.diagnostic = SceneOwnerDiagnostic;
     return s;
 }
@@ -662,10 +660,6 @@ MMSceneEventServices Scene::_EventServices()
     s.context = this;
     s.owner = &_owner;
     s.owners = _OwnerServices();
-    s.duplicate_sound = [](void *, void *payload) -> void * {
-        auto services = ScenePacketServices();
-        return mm_scene_sound_duplicate(static_cast<MMSceneSound *>(payload), &services);
-    };
     s.play_sound = [](void *p, void *payload) {
         auto services = ScenePacketServices(static_cast<PScene>(p)->Pmvie());
         mm_scene_sound_play(static_cast<MMSceneSound *>(payload), 0, &services);
@@ -744,11 +738,6 @@ MMSceneSoundEditServices Scene::_SoundEditServices()
     s.context = this;
     s.events = _EventServices();
     s.values = SceneSoundValues(Pmvie());
-    s.allocate_records = [](void *, MMI32 bytes) -> void * {
-        void *p = nullptr;
-        return FAllocPv(&p, bytes, fmemClear, mprNormal) ? p : nullptr;
-    };
-    s.free_raw = [](void *, void *p) { FreePpv(&p); };
     s.movie_sound = BindSceneMovieSound;
     s.unused_child = [](void *) -> MMU32 {
         ChildChunkID value = 0;
@@ -1926,7 +1915,6 @@ MMSceneStoreServices Scene::_StoreServices(void *context)
     s.context = context;
     s.owner = &_owner;
     s.values = SceneSoundValues();
-    s.free_sound_bytes = [](void *, void *p) { FreePpv(&p); };
     s.bind_actor = [](void *object, MMSceneStoreActor *out) { static_cast<PActor>(object)->_BindSceneStore(out); };
     s.bind_text = [](void *object, MMTextBoxLiveStore *out) { static_cast<PTBOX>(object)->_BindSceneStore(out); };
     s.write_object = [](const MMSceneStoreServices *services, void *object, int kind, MMU32 n, MMU32 scene) -> int {

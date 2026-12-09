@@ -289,8 +289,13 @@ static int store_sound(MMSceneTrack *frames, MMI32 index, const MMSceneTrackEven
     ok = mm_scene_track_insert(frames, index, bytes, wire, event);
 done:
     if (wire)
-        s->free_sound_bytes(s->context, wire);
-    s->values.release(s->values.context, sound);
+    {
+        if (v->memory)
+            mm_scene_sound_buffer_free(wire, bytes, v->memory);
+        else
+            s->free_sound_bytes(s->context, wire);
+    }
+    mm_scene_sound_value_release(sound, &s->values);
     return ok;
 }
 

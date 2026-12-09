@@ -1848,11 +1848,10 @@ validation and retail comparison limits.
 
 `scene_sound.c` owns sound-packet allocation/construction, full and group
 duplication, tag append ownership, byte-count validation, wire decoding/encoding
-and per-tag playback. `SceneSoundEvent` inherits the 16-byte C metadata record
-without duplicate fields. Its native tag/child tail is an adapter view, 32 bytes
-per entry on x64; wire records stay 20 bytes. The temporary native facade is in
-`inc/scene_sound.h`; the portable C API header is
-`libraries/engine/include/mm/scene_sound.h`.
+and per-tag playback. The C packet has a 16-byte header and a native
+child/tag tail with 32 bytes per entry on x64. Wire records use 20 bytes per
+entry. Studio's binding is declared in `inc/scene_sound.h` and the C API is
+in `libraries/engine/include/mm/scene_sound.h`.
 
 Construction and full duplication retain every tag. Group duplication retains
 only cache-source tags or clears all cache pointers, reacquiring group data
@@ -1867,12 +1866,18 @@ full four-byte loop value and zeros the reserved wire cache word. Trailing bytes
 remain accepted. The unused native runtime-tag byte-swap method was removed;
 active byte swapping uses the fixed wire layout instead of native pointer size.
 
+Studio uses `MMSceneSoundMemory` for allocation, cache retention and packet
+disposal. C uses the same binding for loaded rows, background sound copies,
+edit scratch, undo packets, and wire buffers created during save. Native
+Studio supplies the tracked allocator and resource-cache reference services.
+The standalone archive edit path uses the same memory API with the C heap.
+
 Playback resolves cache-source tags, skips resolution failures, stops on a failed
 fetch, ignores enqueue failure and releases every fetched reference. Queue and
 start offset use the original index even after skipped tags. Tool selection is
-captured on entry; the other header fields remain live. Typed adapters provide
-allocation, tag copy/reference/resolve/fetch, group access, priority and queue
-primitives. `Movie::FResolveSndTag` already delegates resolution policy to
+captured on entry and the other header fields remain live. Playback services
+supply tag resolution, resource lookup, priority and queue operations.
+`Movie::FResolveSndTag` delegates resolution policy to
 `mm_movie_sound_resolve`; its native facade remains an integration dependency.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final

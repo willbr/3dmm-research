@@ -3,6 +3,7 @@
 #include "mm/scene_sound.h"
 #include "mm/scene_track.h"
 #include "mm/wide.h"
+#include <stdlib.h>
 #include <string.h>
 typedef char scene_sound_header_must_be_16_bytes[sizeof(MMSceneSound) == 16 ? 1 : -1];
 static MMI32 packet_size(MMI32 count, MMU32 stride)
@@ -43,10 +44,72 @@ void mm_scene_sound_put_tag(MMSceneSound *p, MMI32 i, const MMSceneSoundTag *tag
 {
     memcpy((unsigned char *)p + record_offset(i), tag, sizeof(*tag));
 }
+void *mm_scene_sound_buffer_allocate(MMI32 bytes, int clear, const MMSceneSoundMemory *memory)
+{
+    const MMStorageAllocator *allocator = memory->allocator;
+    void *data;
+    if (bytes <= 0 || (size_t)bytes != (MMU32)bytes)
+        return NULL;
+    data = allocator ? allocator->resize(allocator->context, NULL, 0, (MMU32)bytes, MM_STORAGE_NORMAL)
+                     : malloc((size_t)bytes);
+    if (data && clear)
+        memset(data, 0, (size_t)bytes);
+    return data;
+}
+void mm_scene_sound_buffer_free(void *data, MMI32 bytes, const MMSceneSoundMemory *memory)
+{
+    const MMStorageAllocator *allocator = memory->allocator;
+    if (!data)
+        return;
+    if (allocator)
+        allocator->release(allocator->context, data, (MMU32)bytes);
+    else
+        free(data);
+}
+void mm_scene_sound_tag_close(MMSceneSoundTag *tag, const MMSceneSoundMemory *memory)
+{
+    if (!tag->tag.sid && tag->tag.cache)
+        mm_tag_close(&tag->tag, memory->tags);
+}
+int mm_scene_sound_dispose(MMSceneSound *p, const MMSceneSoundMemory *memory)
+{
+    MMSceneSoundTag tag;
+    MMI32 i, count;
+    int valid;
+    if (!p)
+        return 1;
+    count = p->ctagc;
+    valid = count >= 0 && count < MM_SCENE_SOUND_COUNT_LIMIT &&
+            p->sty >= 0 && p->sty < MM_SCENE_SOUND_STYLE_LIMIT;
+    if (valid)
+        for (i = 0; i < count; ++i)
+        {
+            mm_scene_sound_get_tag(p, i, &tag);
+            mm_scene_sound_tag_close(&tag, memory);
+            mm_scene_sound_put_tag(p, i, &tag);
+        }
+    mm_scene_sound_buffer_free(p, mm_scene_sound_size(count), memory);
+    return valid;
+}
+static void *allocate_packet(MMI32 bytes, const MMSceneSoundPacketServices *s)
+{
+    return s->memory ? mm_scene_sound_buffer_allocate(bytes, 0, s->memory) : s->allocate(s->context, bytes);
+}
+static void retain_tag(const MMSceneSoundTag *tag, const MMSceneSoundPacketServices *s)
+{
+    if (s->memory)
+    {
+        if (!tag->tag.sid && tag->tag.cache)
+            mm_tag_dup(&tag->tag, s->memory->tags);
+    }
+    else
+        s->retain(s->context, tag);
+}
+
 MMSceneSound *mm_scene_sound_allocate(MMI32 count, const MMSceneSoundPacketServices *s)
 {
     MMI32 bytes = mm_scene_sound_size(count);
-    return bytes ? (MMSceneSound *)s->allocate(s->context, bytes) : NULL;
+    return bytes ? (MMSceneSound *)allocate_packet(bytes, s) : NULL;
 }
 MMSceneSound *mm_scene_sound_make(MMI32 volume, MMI32 style, int loop, MMI32 count,
                                   const MMSceneSoundTag *records, const MMSceneSoundPacketServices *s)
@@ -62,7 +125,7 @@ MMSceneSound *mm_scene_sound_make(MMI32 volume, MMI32 style, int loop, MMI32 cou
     for (i = 0; i < count; ++i)
     {
         mm_scene_sound_put_tag(p, i, records + i);
-        s->retain(s->context, records + i);
+        retain_tag(records + i, s);
     }
     return p;
 }
@@ -74,14 +137,14 @@ MMSceneSound *mm_scene_sound_duplicate(const MMSceneSound *source,
     MMSceneSoundTag tag;
     if (!bytes)
         return NULL;
-    p = (MMSceneSound *)s->allocate(s->context, bytes);
+    p = (MMSceneSound *)allocate_packet(bytes, s);
     if (!p)
         return NULL;
     memcpy(p, source, (size_t)bytes);
     for (i = 0; i < p->ctagc; ++i)
     {
         mm_scene_sound_get_tag(p, i, &tag);
-        s->retain(s->context, &tag);
+        retain_tag(&tag, s);
     }
     return p;
 }
@@ -100,7 +163,7 @@ static void copy_group_sound(MMSceneSound *p, const void *source, MMI32 bytes, i
             mm_scene_sound_put_tag(p, i, &tag);
         }
         else if (!tag.tag.sid)
-            s->retain(s->context, &tag);
+            retain_tag(&tag, s);
     }
 }
 MMSceneSound *mm_scene_sound_group(void *group, MMI32 index, int retain_tags,
@@ -115,7 +178,7 @@ MMSceneSound *mm_scene_sound_group(void *group, MMI32 index, int retain_tags,
     bytes = mm_scene_sound_span(source, size);
     if (bytes <= MM_SCENE_SOUND_HEADER_BYTES)
         return NULL;
-    p = (MMSceneSound *)s->allocate(s->context, bytes);
+    p = (MMSceneSound *)allocate_packet(bytes, s);
     if (p)
         copy_group_sound(p, s->group_data(s->context, group, index), bytes, retain_tags, s);
     return p;
@@ -129,7 +192,7 @@ MMSceneSound *mm_scene_sound_track(const MMSceneTrack *track, MMI32 index,
     bytes = mm_scene_sound_span(source, size);
     if (bytes <= MM_SCENE_SOUND_HEADER_BYTES)
         return NULL;
-    p = (MMSceneSound *)s->allocate(s->context, bytes);
+    p = (MMSceneSound *)allocate_packet(bytes, s);
     if (p)
         copy_group_sound(p, mm_scene_track_payload(track, index, NULL), bytes, 1, s);
     return p;
@@ -147,7 +210,7 @@ MMSceneSound *mm_scene_sound_append(const MMSceneSound *source, const MMSceneSou
     memcpy(p, source, (size_t)bytes);
     mm_scene_sound_put_tag(p, p->ctagc, tag);
     ++p->ctagc;
-    s->retain(s->context, tag);
+    retain_tag(tag, s);
     return p;
 }
 static MMU32 reverse(MMU32 n)
@@ -239,7 +302,7 @@ void *mm_scene_sound_encode(const MMSceneSound *p, MMI32 *size,
     *size = 0;
     if (!width || !mm_scene_sound_size(p->ctagc))
         return NULL;
-    b = (unsigned char *)s->allocate(s->context, width);
+    b = (unsigned char *)allocate_packet(width, s);
     if (!b)
         return NULL;
     memcpy(b, p, 16);

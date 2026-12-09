@@ -71,6 +71,7 @@ extern "C"
         void (*close)(void *, MMSceneSoundTag *);
         void (*free)(void *, void *);
         void (*diagnostic)(void *, int issue);
+        const MMSceneSoundMemory *memory; /* Preferred to close/free when provided. */
     } MMSceneSoundServices;
     typedef struct MMSceneOwnerServices
     {

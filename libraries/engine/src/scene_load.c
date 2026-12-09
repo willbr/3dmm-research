@@ -90,7 +90,10 @@ static int load_group(void *scene, MMSceneOwner *owner, MMU32 number, int start,
                     mm_tag_close(&sound_tag.tag, s->tags);
                     mm_scene_sound_put_tag(sound, j, &sound_tag);
                 }
-            o->sound.free(o->sound.context, sound);
+            if (v->memory)
+                mm_scene_sound_buffer_free(sound, mm_scene_sound_size(sound->ctagc), v->memory);
+            else
+                o->sound.free(o->sound.context, sound);
             if (!ok)
                 goto fail;
         }

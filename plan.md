@@ -5234,8 +5234,14 @@ embedded tags in the owned list, and scene queries retain tags before
 releasing the temporary sound packet. Duplicates remain in authored order
 and the list keeps each embedded cache alive through repeated auditions.
 
-Next, move native scene sound packet allocation and cache ownership into
-the C89 scene sound services used for playback, editing, and undo.
+Studio's scene sound packet services now supply the native allocator and
+cache reference table to C89. C allocates, copies and disposes packets for
+loading, playback, editing, undo, and saving. The wire format and the
+transfer of embedded references into live rows stay the same.
+
+Next, move Studio's scene sound resolve and queue binding into the shared
+C89 playback path. Preserve embedded cue rebinding, authored order, and
+background MIDI offsets.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
