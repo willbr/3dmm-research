@@ -43545,3 +43545,33 @@ images after collapsing consecutive duplicates matched suite
 `20261209T093354Z-a6b07c08`. SDL sound requests, both audible Marcus PCM
 captures after trimming surrounding silence, and all 54 retail verdicts
 also matched. Evidence is in `tmp/c89-chomp-native-codec`.
+
+## C89 standalone scripts (9 December 2026)
+
+Standalone script compilation and Chomp listing use C heap storage and
+the native archive text profile. Chomp binds title, collection, and
+script text in C and sends native text to the existing output sinks.
+The editor keeps its tracked script objects. The native C test checks the
+script host's allocator and converter bindings for all four wire encodings.
+
+Chomp and Movie Chomp matched five compiled script archives and two
+rejected sources each on SDL x64, SDL x86, and classic x86. Editor
+compilation matched those seven cases on SDL x64 and classic x86. Chomp
+matched stdout and named-file listings for packed scripts, embedded zeros,
+foreign Mac and UTF-16 literal tables, and an incompatible script version.
+Both tools matched 88 broader compile fixtures each and five same-name
+cases. They also matched 35 command-line cases per profile and reported
+closed stdout as a write failure. Movie Chomp matched 60 listings per
+profile. Chomp matched eight Studio archives and the 40,411,649-byte
+Studio listing. All 51 SDL x64
+checks, nine focused checks on each x86 tool build, and nine standalone x86
+checks passed. Strict C89 compilation passed on Windows x86, Windows x64,
+and Linux x64.
+
+Playback suite `20261209T094939Z-ddcc78d3` completed 18 runs using fresh SDL
+Studio and Marcus regression builds and six retained retail captures.
+Compared with suite `20261209T094052Z-fccaa2b2`, all 66 seek images per
+player, authored playback frames, and ordered playback images after
+collapsing consecutive duplicates matched. SDL sound requests, both
+audible Marcus PCM captures after trimming surrounding silence, and all
+54 retail verdicts also matched. Evidence is in `tmp/c89-chomp-native-script`.

@@ -9921,6 +9921,11 @@ with KCD2 on each compile. The built-in C codecs share the handle transform
 between compilation and listing and preserve stored bytes on a declined
 pack. The editor still supplies its codec manager. C preserves the legacy
 debug padding in the index independently of the allocator.
+Standalone script compilation and Chomp listing build a script host from
+the native archive text profile. The C heap owns bytecode, literal tables,
+and compiler scratch. Chomp's C listing uses the same profile for titles,
+collections, and script literals, with shared Kidspace version limits.
+The command host forwards native text to stdout or a named file.
 The compile driver releases a failed root before removing the output.
 Debug marking visits registered files and the editor's tracked archive
 and lexer buffers. The editor factory returns its live archive after

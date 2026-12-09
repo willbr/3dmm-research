@@ -7,6 +7,7 @@
 #include "mm/native_runtime.h"
 #include "mm/native_text.h"
 #include "mm/private_archive_cache.h"
+#include "mm/script_opcodes.h"
 #include "mm/string_ops.h"
 #include <stdlib.h>
 #include <string.h>
@@ -706,6 +707,138 @@ MMChunkTitleIO mm_native_archive_title_codec(const MMPrivateArchiveProfile *prof
     if (profile->convert)
         codec.convert = convert_archive_title;
     return codec;
+}
+
+MMScriptHost mm_native_archive_script_host(const MMPrivateArchiveProfile *profile)
+{
+    MMScriptHost host = {0};
+    host.encoding = profile->encoding;
+    host.unit_bytes = profile->unit;
+    host.convert = profile->convert;
+    return host;
+}
+
+typedef struct ChunkyListing
+{
+    const MMPrivateArchiveProfile *profile;
+    const MMNativeChunkyListing *output;
+} ChunkyListing;
+
+static void listing_text(const ChunkyListing *listing, const void *text, size_t count,
+                          unsigned unit, int end_line, int diagnostic)
+{
+    const MMNativeChunkyListing *output = listing->output;
+    const unsigned native_unit = listing->profile->unit;
+    unsigned short line[MM_CHUNKY_LISTING_LINE_LIMIT + 1];
+    size_t i;
+    if (count > MM_CHUNKY_LISTING_LINE_LIMIT)
+        count = MM_CHUNKY_LISTING_LINE_LIMIT;
+    if (unit == native_unit)
+    {
+        if (count)
+            memcpy(line, text, count * unit);
+    }
+    else
+        for (i = 0; i < count; ++i)
+            line[i] = ((const unsigned char *)text)[i];
+    memset((unsigned char *)line + count * native_unit, 0, native_unit);
+    if (diagnostic)
+    {
+        if (output->diagnostic)
+            output->diagnostic(output->context, line);
+    }
+    else
+        output->write(output->context, line, end_line);
+}
+
+static void listing_line(void *context, const void *text, size_t count, unsigned unit)
+{
+    listing_text(context, text, count, unit, 1, 0);
+}
+
+static void listing_script(void *context, const void *text, MMU32 count, int end_line)
+{
+    const ChunkyListing *listing = context;
+    listing_text(listing, text, count, listing->profile->unit, end_line, 0);
+}
+
+static void listing_error(const ChunkyListing *listing, const char *message)
+{
+    if (message)
+        listing_text(listing, message, strlen(message), 1, 1, 1);
+}
+
+static void listing_script_error(void *context, const char *message)
+{
+    listing_error(context, message);
+    listing_error(context, "Dumping script failed");
+}
+
+static void listing_issue(void *context, MMChunkyDecompileIssue issue)
+{
+    const ChunkyListing *listing = context;
+    if (issue == MM_CHUNKY_DECOMPILE_PAYLOAD)
+        listing_error(listing, "Dumping chunk failed");
+    else if (listing->output->issue)
+        listing->output->issue(listing->output->context, issue);
+}
+
+static void listing_bad_name(void *context)
+{
+    listing_issue(context, MM_CHUNKY_DECOMPILE_NAME);
+}
+
+static size_t listing_convert(void *context, const void *input, size_t bytes, int encoding,
+                               void *output, size_t capacity)
+{
+    const ChunkyListing *listing = context;
+    return listing->profile->convert(NULL, input, bytes, encoding, output, capacity);
+}
+
+static MMI32 listing_name_convert(void *context, const void *input, MMU32 bytes, int encoding,
+                                   void *output, MMU32 capacity)
+{
+    return (MMI32)listing_convert(context, input, bytes, encoding, output, capacity);
+}
+
+int mm_native_archive_list_chunky(MMChunkOwnerRead *reader, const MMPrivateArchiveProfile *profile,
+                                  const MMNativeChunkyListing *output)
+{
+    ChunkyListing binding;
+    MMScriptHost script;
+    MMChunkyScriptListing scripts = {
+        NULL, MM_SCRIPT_KIDSPACE_CURRENT, MM_SCRIPT_KIDSPACE_MINIMUM, listing_script, listing_script_error
+    };
+    MMChunkyCollectionListing collections;
+    MMChunkTitleIO names;
+    MMChunkyDecompile source = {0};
+    if (!reader || !profile || !profile->convert || (profile->unit != 1 && profile->unit != 2) ||
+        !output || !output->write)
+        return 0;
+    binding.profile = profile;
+    binding.output = output;
+    script = mm_native_archive_script_host(profile);
+    scripts.host = &script;
+    collections.context = &binding;
+    collections.write_line = listing_line;
+    collections.convert_string = listing_convert;
+    collections.native_unit = profile->unit;
+    collections.native_system = profile->encoding;
+    collections.windows_system = profile->unit == 2 ? MM_TEXT_UTF16_LE : MM_TEXT_WINDOWS;
+    collections.windows_is_native = profile->encoding == collections.windows_system;
+    names = mm_native_archive_title_codec(profile);
+    names.context = &binding;
+    names.convert = listing_name_convert;
+    names.read = mm_chunk_owner_title_read;
+    names.bad_string = listing_bad_name;
+    source.chunks = mm_chunk_owner_access(reader->storage);
+    source.archive = reader;
+    source.payloads = &reader->payloads;
+    source.names = &names;
+    source.listing = &collections;
+    source.scripts = &scripts;
+    source.issue = listing_issue;
+    return mm_chunky_decompile(&source);
 }
 
 static MMPrivateArchive *open_private(const void *path, int utf8, int mode, const MMPrivateArchiveProfile *profile)

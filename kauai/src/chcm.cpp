@@ -172,7 +172,6 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
 #ifdef DEBUG
     host.trash_unused = 1;
 #endif
-    host.script_host = &ScriptHost();
     host.script_options.version = ScriptCompiler::kswCurSccg;
     host.script_options.compatible = ScriptCompiler::kswBackSccg;
     host.save_error = [](void *, int missing_main) {
@@ -189,6 +188,7 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
         const auto allocator = Group::CollectionAllocator();
         host.allocator = &allocator;
         host.subfile_io = KauaiChunkOwnerFileIO();
+        host.script_host = &ScriptHost();
         host.pack_format = [](void *, MMI32 format) -> int {
             if (!vpcodmUtil->FCanDo(format, fTrue))
                 return 0;
@@ -215,6 +215,9 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
         mm_filename_owned_init(&import_path.filename, nullptr);
 #endif
         const auto profile = KauaiStandaloneChunkArchiveProfile();
+        const auto text = KauaiPrivateArchiveProfile();
+        const auto script = mm_native_archive_script_host(&text);
+        host.script_host = &script;
         const auto paths = KauaiFilenamePathHost();
         const auto bitmap_diagnostics = KauaiBitmapImportDiagnostics();
         host.bitmap_diagnostics = &bitmap_diagnostics;

@@ -16,8 +16,6 @@
 #ifndef CHSE_H
 #define CHSE_H
 
-struct MMChunkOwnerRead;
-struct MMChunkyDecompileHooks;
 struct MMStringTable;
 
 namespace Chunky {
@@ -62,7 +60,6 @@ class SourceEmitter : public SourceEmitter_PAR
     void DumpList(PVirtualArray pglb);
     void DumpGroup(PVirtualGroup pggb);
     void DumpStringTable(const MMStringTable &table);
-    bool FDumpArchive(MMChunkOwnerRead *, const MMChunkyDecompileHooks *, bool listScripts);
     void DumpBlck(PDataBlock pblck);
 
     // General sz emitting routines

@@ -11,7 +11,14 @@ namespace ScriptCompiler {
     script.  They don't necessarily map directly to the compiler's notion of
     an operator.
 ***************************************************************************/
-/* If this enum changes, update the script versions in scrcom.h and scrcomg.h. */
+enum
+{
+    MM_SCRIPT_KIDSPACE_CURRENT = 0x101d,
+    MM_SCRIPT_KIDSPACE_COMPATIBLE = 0x101d,
+    MM_SCRIPT_KIDSPACE_MINIMUM = 0x1015
+};
+
+/* If the opcodes change, update the Kidspace versions and the base versions in scrcom.h. */
 enum MMScriptOpcode
 {
     opNil,

@@ -673,10 +673,15 @@ static int check_archive_profiles(void)
         const unsigned unit = i < 2 ? 1 : 2;
         const int mac = i % 2 == 0;
         const MMPrivateArchiveProfile profile = mm_native_archive_platform_profile(mac, unit == 2, 1, 1);
+        const MMScriptHost script = mm_native_archive_script_host(&profile);
         const MMChunkArchiveProfile compact = mm_native_chunk_archive_profile(&payloads, encoding, 0, 0);
         const MMChunkArchiveProfile expanded = mm_native_chunk_archive_profile(&payloads, encoding, 1, 1);
         const MMChunkTitleIO codec = mm_native_archive_title_codec(&profile);
         MMMovieTitle title;
+        if (script.objects || script.storage || script.mark_memory || script.encoding != encoding ||
+            script.unit_bytes != unit || script.convert != profile.convert ||
+            script.convert(NULL, utf16, sizeof(utf16), MM_TEXT_UTF16_LE, converted, 3) != 3)
+            return 0;
         if (compact.payloads != &payloads || compact.expanded || compact.allocator || compact.io.copy_allocator ||
             compact.index.table_allocator || compact.index.legacy_name != profile.legacy_name ||
             compact.index.trash_unused || compact.write.scan_all_references || compact.write.invalidate_number ||

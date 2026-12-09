@@ -4999,9 +4999,14 @@ listing call the built-in C codecs with C heap scratch. The command and
 editor still report the legacy diagnostics, and the editor retains its
 configurable codec manager.
 
-Next, move standalone script compilation and listing off the Kauai script
-allocator and text adapter. Preserve compiled bytecode, literal tables,
-and diagnostics, including the editor's tracked script objects.
+Standalone compilation now uses the C heap for script objects, bytecode,
+and literal tables. Chomp formats chunk and script listings in C using the
+native wire text profile and the shared Kidspace versions. The editor
+still supplies its tracked script objects and retains its diagnostic sink.
+
+Next, bind standalone listing output and Movie Chomp's remaining text
+conversion to the native file and text services. Preserve named output,
+stdout, and write failure reporting as the command hosts move to C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -19,9 +19,9 @@
 
 namespace ScriptCompiler {
 
-const short kswCurSccg = 0x101D;  // this version
-const short kswBackSccg = 0x101D; // we can be read back to this version
-const short kswMinSccg = 0x1015;  // we can read back to this version
+const short kswCurSccg = MM_SCRIPT_KIDSPACE_CURRENT;
+const short kswBackSccg = MM_SCRIPT_KIDSPACE_COMPATIBLE;
+const short kswMinSccg = MM_SCRIPT_KIDSPACE_MINIMUM;
 
 /****************************************
     Gob based script compiler

@@ -11,9 +11,7 @@
 
 ***************************************************************************/
 #include "util.h"
-#include "mm/chunky_decompile.h"
-#include "script_resource_host.h"
-#include "scrcomg.h"
+#include "mm/chunky_listing.h"
 #include <cstring>
 ASSERTNAME
 
@@ -40,14 +38,6 @@ void WriteListingLine(void *context, const void *text, size_t length, unsigned u
 size_t TranslateListingString(void *, const void *input, size_t bytes, int system, void *output, size_t capacity)
 {
     return CchTranslateRgb(const_cast<void *>(input), bytes, system, static_cast<achar *>(output), capacity);
-}
-
-void ReportListingIssue(void *context, MMChunkyDecompileIssue issue)
-{
-    if (issue == MM_CHUNKY_DECOMPILE_COLLECTION)
-        Warn("file corrupt or not the requested collection");
-    else
-        static_cast<SourceEmitter *>(context)->Error(PszLit("Dumping chunk failed"));
 }
 
 } // namespace
@@ -175,31 +165,6 @@ void SourceEmitter::DumpRgb(const void *prgb, LegacyLong cb, LegacyLong cactTab)
             !mm_chunky_list_bytes(&memory.stream, cactTab, WriteListingLine, this))
             Error(PszLit("Dumping bytes failed"));
     }
-}
-
-bool SourceEmitter::FDumpArchive(MMChunkOwnerRead *reader, const MMChunkyDecompileHooks *hooks, bool listScripts)
-{
-    AssertThis(fchseDump);
-    const auto names = KauaiChunkOwnerTitleIO();
-    const MMChunkyCollectionListing listing = {
-        this, WriteListingLine, TranslateListingString, sizeof(achar), koskCur, koskWin, MacWin(0, 1)
-    };
-    const MMChunkyScriptListing scripts = {
-        listScripts ? &ScriptHost() : nullptr, ScriptCompiler::kswCurSccg, ScriptCompiler::kswMinSccg,
-        [](void *context, const void *text, MMU32 length, int endLine) {
-            WriteScriptListing(static_cast<SourceEmitter *>(context)->_pmsnkDump, text, length, endLine);
-        },
-        [](void *context, const char *message) {
-            auto emitter = static_cast<SourceEmitter *>(context);
-            ReportScriptListingError(emitter->_pmsnkError, message);
-            emitter->Error(PszLit("Dumping script failed"));
-        }
-    };
-    const MMChunkyDecompile source = {
-        mm_chunk_owner_access(reader->storage), reader, &reader->payloads, &names, &listing, hooks,
-        listScripts ? &scripts : nullptr, ReportListingIssue
-    };
-    return mm_chunky_decompile(&source) != 0;
 }
 
 /***************************************************************************

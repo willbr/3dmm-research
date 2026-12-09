@@ -37,7 +37,8 @@ typedef struct MMChunkyScriptListing
 typedef enum MMChunkyDecompileIssue
 {
     MM_CHUNKY_DECOMPILE_COLLECTION,
-    MM_CHUNKY_DECOMPILE_PAYLOAD
+    MM_CHUNKY_DECOMPILE_PAYLOAD,
+    MM_CHUNKY_DECOMPILE_NAME
 } MMChunkyDecompileIssue;
 
 typedef struct MMChunkyDecompile

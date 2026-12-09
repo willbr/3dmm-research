@@ -2,6 +2,7 @@
 #define MM_NATIVE_ARCHIVE_FILE_H
 #include "native_files.h"
 #include "archive_reader.h"
+#include "chunky_decompile.h"
 #include "private_archive.h"
 #include "resource_cache.h"
 
@@ -152,6 +153,21 @@ MMChunkArchiveProfile mm_native_chunk_archive_profile(const MMChunkPayloadServic
 /* Build a wire-title decoder that borrows the profile. For reading chunk
  * names through an archive reader or directly from counted wire bytes. */
 MMChunkTitleIO mm_native_archive_title_codec(const MMPrivateArchiveProfile *);
+/* Scripts own their compiler, bytecode and literal storage on the C heap. */
+MMScriptHost mm_native_archive_script_host(const MMPrivateArchiveProfile *);
+
+typedef struct MMNativeChunkyListing
+{
+    void *context;
+    /* Borrow a terminated native string until the callback returns. */
+    void (*write)(void *, const void *text, int end_line);
+    void (*diagnostic)(void *, const void *text);
+    void (*issue)(void *, MMChunkyDecompileIssue);
+} MMNativeChunkyListing;
+
+/* List chunk data and Kidspace scripts with the selected wire text profile. */
+int mm_native_archive_list_chunky(MMChunkOwnerRead *, const MMPrivateArchiveProfile *,
+                                  const MMNativeChunkyListing *);
 /* Open a read-only, editable or fresh private archive using the same file provider. */
 MMPrivateArchive *mm_native_private_archive_open(const MMNativePathChar *, int mode,
                                                  const MMPrivateArchiveProfile *);
