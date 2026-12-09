@@ -10965,6 +10965,13 @@ resource cache for local background tags. Dependency collection reads external
 background children for precaching and leaves local child resolution to the
 loaded scene.
 
+Native insertion reads the source TMPL header through the archive graph.
+Insertion, text replacement, and clipboard copy resolve the TDT link and
+read its descriptor through the destination graph. Font retargeting
+preserves the descriptor's byte order and untouched bytes. A stock font
+source change patches an unpacked descriptor in place. Rewriting a packed
+descriptor clears its packed flag after publishing the plain bytes.
+
 The scene sorter installs sound links on the cloned scenes before publishing
 them. C89 visits actor and frame cues and uses the live editor to attach a
 missing scene slot to the matching slot in the cloned movie's sound bank.

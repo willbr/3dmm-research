@@ -136,14 +136,17 @@ static int insert_actor(const MMActorAuthorHost *host, const MMActorInsert *inse
     return publish_actor(editor, root.number, &placement, &header, flags, insert->name, insert->characters, detail);
 }
 
+static int read_template_header(void *out, const MMReadStream *stream)
+{
+    return mm_read_exact(stream, 0, out, MM_TEMPLATE_HEADER_BYTES);
+}
+
 int mm_actor_archive_insert(const MMActorAuthorHost *host, const MMActorInsert *insert, int *detail)
 {
     const MMMovieArchiveEditor *source = host->source;
-    MMReadStream stream;
     MMTemplateState tmpl;
     unsigned char bytes[MM_TEMPLATE_HEADER_BYTES];
-    if (!source->read(source->context, MM_TMPL, insert->template_number, &stream) ||
-        !mm_read_exact(&stream, 0, bytes, sizeof(bytes)))
+    if (mm_movie_archive_visit_payload(source, MM_TMPL, insert->template_number, read_template_header, bytes) <= 0)
         return MM_ACTOR_AUTHOR_READ_TEMPLATE;
     if (!mm_template_decode_header(bytes, source->big_endian, &tmpl))
         return MM_ACTOR_AUTHOR_TEMPLATE;
@@ -349,7 +352,7 @@ int mm_actor_archive_replace_text(const MMActorAuthorHost *host, const MMActorTe
         return MM_ACTOR_AUTHOR_READ_ACTOR;
     if (request->retain_actor_font)
     {
-        const MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+        const MMChunkAccess chunks = mm_movie_archive_chunks(editor);
         MMU32 previous;
         if (mm_actor_template_link(&chunks, request->actor, 0, 0, &previous) != MM_CHUNK_OK ||
             !mm_actor_archive_keep_text_font(editor, previous, number))

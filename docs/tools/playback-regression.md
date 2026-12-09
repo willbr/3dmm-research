@@ -44061,3 +44061,34 @@ ordered playback frames and images, SDL sound requests, and two audible
 Marcus captures from `20261209T122726Z-d829ab11` after trimming silence.
 All 36 retail verdicts matched, including 17 existing differences and eight
 inconclusive results. Evidence is in `tmp/c89-source-edit-graph`.
+
+## Actor templates and 3D text fonts through the C89 movie graph (9 December 2026)
+
+Native insertion now reads the source TMPL header through the bound graph.
+Insertion, text replacement, and clipboard copy use the destination graph
+for TDT descriptors. The actor archive test covers packed entries supplied
+by the graph, truncated templates, invalid order markers, a local font
+retained across byte orders, and a failed descriptor write leaving the
+packed flag in place. It checks that a successful rewrite clears that flag.
+
+All 89 focused x64 checks and seven standalone x86 checks passed, including
+the native movie save/load test on x64. Seven Marcus movies covering actor
+insertion, stock and local fonts, clipboard paste, materials, and animation
+matched their previous bytes. The native scene and composition traces also
+matched their previous bytes.
+
+Seek suite `20261209T124624Z-9478207d` reopened the newly saved insertion,
+retail font edit, and clipboard text movies. It used two fresh retail
+captures and one retained retail capture, with fresh Studio and Marcus
+captures for all three movies. Each player reproduced five seek images
+exactly against suites `20261209T123827Z-0cbece97` and
+`20261209T082458Z-1f97d5c4`. The 18 seek verdicts reproduced the previous
+results, including eight existing differences. Evidence is in
+`tmp/c89-actor-template-graph`.
+
+Caption and sound suite `20261209T124753Z-34d4402f` completed 12 runs,
+including eight fresh Studio and Marcus captures. It reproduced the six
+seek images per port, ordered playback frames and images, SDL sound
+requests, and two audible Marcus captures after trimming silence from
+`20261209T123724Z-7b05c00f`. All 36 retail verdicts reproduced the prior
+results, including 17 existing differences and eight inconclusive results.

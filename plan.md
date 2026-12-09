@@ -5103,9 +5103,15 @@ through the bound movie graph. Registration owns the decoded rows before
 matching and updating the table. Portable export preserves the existing
 counted strings and byte order while validating or adding source ID 6.
 
-Next, route actor template headers and 3D text font descriptor reads used
-by native insertion through the graph. Preserve their wire byte order and
-the local font reference updates.
+Native insertion now reads actor template headers and 3D text descriptors
+through the bound movie graph. Font retention and clipboard remapping use
+the same descriptor reader. The writer preserves the descriptor's byte
+order and local font links, patches unpacked source IDs in place, and clears
+the packed flag after publishing a decoded replacement.
+
+Next, move the actor header, event-group, and route fallback reads to scoped
+payload callbacks. Remove the borrowed input block from the archive editor
+once all its callers consume streams within the callback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

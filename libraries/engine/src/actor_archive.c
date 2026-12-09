@@ -1,4 +1,5 @@
 #include "actor_archive_internal.h"
+#include "movie_session_internal.h"
 #include "mm/actor_motion.h"
 #include "mm/collections.h"
 #include "mm/movie_sound.h"
@@ -70,8 +71,7 @@ static int retarget(const MMActorArchiveHost *host, MMU32 owner_type, MMU32 owne
     return map_source(host, &tag->sid);
 }
 
-/* Only rewrite the source and chunk number, preserving the original byte order
- * and the rest of the text descriptor. */
+/* Rewrite font references in the descriptor's original byte order. */
 static MMU32 text_word(const unsigned char *bytes, int big)
 {
     MMU32 value;
@@ -92,12 +92,15 @@ static void put_text_word(unsigned char *bytes, MMU32 value, int big)
     }
 }
 
+static int receive_text_descriptor(void *out, const MMReadStream *stream)
+{
+    return stream->length == MM_ACTOR_ARCHIVE_TEXT_BYTES && mm_read_exact(stream, 0, out, stream->length);
+}
+
 static int read_text_descriptor(const MMMovieArchiveEditor *editor, MMU32 text,
                                 unsigned char bytes[MM_ACTOR_ARCHIVE_TEXT_BYTES], int *big)
 {
-    MMReadStream stream;
-    if (!editor->read(editor->context, MM_TDT, text, &stream) || stream.length != MM_ACTOR_ARCHIVE_TEXT_BYTES ||
-        !mm_read_exact(&stream, 0, bytes, MM_ACTOR_ARCHIVE_TEXT_BYTES))
+    if (mm_movie_archive_visit_payload(editor, MM_TDT, text, receive_text_descriptor, bytes) <= 0)
         return MM_ACTOR_ARCHIVE_READ_TEXT;
     *big = bytes[0] == 0 && bytes[1] == 1;
     if (!*big && (bytes[0] != 1 || bytes[1] != 0))
@@ -105,23 +108,33 @@ static int read_text_descriptor(const MMMovieArchiveEditor *editor, MMU32 text,
     return MM_ACTOR_ARCHIVE_OK;
 }
 
+static int write_text_descriptor(const MMMovieArchiveEditor *editor, MMU32 text,
+                                 const unsigned char bytes[MM_ACTOR_ARCHIVE_TEXT_BYTES])
+{
+    return editor->put(editor->context, MM_TDT, text, bytes, MM_ACTOR_ARCHIVE_TEXT_BYTES) &&
+           mm_chunk_set_flag(&editor->edit, MM_TDT, text, MM_CHUNK_PACKED, 0) == MM_CHUNK_OK;
+}
+
 int mm_actor_archive_set_font_source(const MMMovieArchiveEditor *editor, MMU32 text_template, MMI32 source)
 {
-    MMChunkAccess chunks;
-    MMU32 text;
+    const MMChunkAccess chunks = mm_movie_archive_chunks(editor);
+    MMChunkEntry text;
+    MMU32 parent, position;
     unsigned char bytes[MM_ACTOR_ARCHIVE_TEXT_BYTES];
     int big;
-    chunks = mm_chunk_edit_access(&editor->edit);
-    if (mm_chunk_link_number(&chunks, MM_TMPL, text_template, 0, MM_TDT, &text) != MM_CHUNK_OK ||
-        read_text_descriptor(editor, text, bytes, &big) != MM_ACTOR_ARCHIVE_OK)
+    if (mm_chunk_find(&chunks, MM_TMPL, text_template, &parent) != MM_CHUNK_OK ||
+        mm_session_child(&chunks, parent, 0, MM_TDT, &text, &position) != MM_CHUNK_OK ||
+        read_text_descriptor(editor, text.number, bytes, &big) != MM_ACTOR_ARCHIVE_OK)
         return 0;
     put_text_word(bytes + 8, (MMU32)source, big);
-    return editor->patch(editor->context, MM_TDT, text, 8, bytes + 8, 4);
+    if (text.flags & MM_CHUNK_PACKED)
+        return write_text_descriptor(editor, text.number, bytes);
+    return editor->patch(editor->context, MM_TDT, text.number, 8, bytes + 8, 4);
 }
 
 int mm_actor_archive_keep_text_font(const MMMovieArchiveEditor *editor, MMU32 previous, MMU32 replacement)
 {
-    MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    const MMChunkAccess chunks = mm_movie_archive_chunks(editor);
     MMChunkChild font;
     unsigned char before[MM_ACTOR_ARCHIVE_TEXT_BYTES], after[MM_ACTOR_ARCHIVE_TEXT_BYTES];
     MMU32 old_text, new_text, source;
@@ -141,7 +154,7 @@ int mm_actor_archive_keep_text_font(const MMMovieArchiveEditor *editor, MMU32 pr
     put_text_word(after + 8, source, new_big);
     put_text_word(after + 16, font.type, new_big);
     put_text_word(after + 20, font.number, new_big);
-    return editor->put(editor->context, MM_TDT, new_text, after, sizeof(after));
+    return write_text_descriptor(editor, new_text, after);
 }
 
 static int retarget_template(const MMActorArchiveHost *host, MMU32 copied, MMActorHeader *header)
@@ -154,7 +167,7 @@ static int retarget_template(const MMActorArchiveHost *host, MMU32 copied, MMAct
     int big, result;
     if (header->source_id != 0)
         return map_source(host, &header->source_id);
-    chunks = mm_chunk_edit_access(&editor->edit);
+    chunks = mm_movie_archive_chunks(editor);
     if (mm_actor_template_link(&chunks, copied, 0, 0, &header->template_number) != MM_CHUNK_OK)
         return MM_ACTOR_ARCHIVE_TEMPLATE;
     if (mm_chunk_link_number(&chunks, MM_TMPL, header->template_number, 0, MM_TDT, &text) != MM_CHUNK_OK)
@@ -171,7 +184,7 @@ static int retarget_template(const MMActorArchiveHost *host, MMU32 copied, MMAct
         return result;
     put_text_word(bytes + 8, (MMU32)font.sid, big);
     put_text_word(bytes + 20, font.number, big);
-    if (!editor->put(editor->context, MM_TDT, text, bytes, sizeof(bytes)))
+    if (!write_text_descriptor(editor, text, bytes))
         return MM_ACTOR_ARCHIVE_WRITE_TEXT;
     return MM_ACTOR_ARCHIVE_OK;
 }

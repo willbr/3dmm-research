@@ -40,7 +40,7 @@ typedef struct Fixture
     MMActorHeader input, written;
     MMActorEvent events[TRANSFER_ROWS];
     Payload payloads[TRANSFER_ROWS];
-    MMMemoryStream source_stream, destination_stream;
+    MMMemoryStream source_stream;
     unsigned char source_events[TRANSFER_WIRE_BYTES], destination_events[TRANSFER_WIRE_BYTES];
     unsigned char descriptor[MM_ACTOR_ARCHIVE_TEXT_BYTES];
     MMU32 copies, writes;
@@ -146,13 +146,18 @@ static int source_read(void *context, MMU32 type, MMU32 number, MMReadStream *st
     *stream = f->source_stream.stream;
     return 1;
 }
-static int destination_read(void *context, MMU32 type, MMU32 number, MMReadStream *stream)
+static void transfer_graph_access(void *context, MMChunkAccess *out)
 {
-    Fixture *f = (Fixture *)context;
-    CHECK(type == MM_TDT && number == 5);
-    CHECK(mm_memory_stream_init(&f->destination_stream, f->descriptor, sizeof(f->descriptor)));
-    *stream = f->destination_stream.stream;
-    return 1;
+    Fixture *f = context;
+    *out = fixture_chunk_access(&f->destination);
+}
+static int transfer_graph_payload(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
+{
+    Fixture *f = context;
+    MMMemoryStream stream;
+    CHECK(entry->type == MM_TDT && entry->number == 5);
+    CHECK(mm_memory_stream_init(&stream, f->descriptor, sizeof(f->descriptor)));
+    return receive(out, &stream.stream);
 }
 static int put(void *context, MMU32 type, MMU32 number, const void *bytes, MMU32 size)
 {
@@ -748,28 +753,14 @@ enum { AUTHOR_SCENE = 5, AUTHOR_ACTOR = 42, AUTHOR_TEMPLATE = 8 };
 typedef struct AuthorEdit
 {
     ChunkIndexFixture graph;
-    MMMemoryStream input;
     MMActorHeader header;
-    unsigned char scene[16], start[MM_SCENE_BACKGROUND_GROUP_BYTES], tmpl[16], text[24];
+    unsigned char scene[16], start[MM_SCENE_BACKGROUND_GROUP_BYTES], tmpl[17], text[24], previous_text[24];
     unsigned char route[28], events[136], other[128];
     unsigned char *output;
     MMU32 length;
-    int tables, copied, linked, dropped, start_reads, reject_start;
+    int tables, copied, linked, dropped, start_reads, reject_start, reject_template, reject_text_write;
 } AuthorEdit;
 
-static int author_read(void *context, MMU32 type, MMU32 number, MMReadStream *stream)
-{
-    AuthorEdit *f = (AuthorEdit *)context;
-    if (type == MM_TMPL)
-        CHECK(number == 7 && mm_memory_stream_init(&f->input, f->tmpl, sizeof(f->tmpl)));
-    else
-    {
-        CHECK(type == MM_TDT);
-        CHECK(number == 6 && f->copied && mm_memory_stream_init(&f->input, f->text, sizeof(f->text)));
-    }
-    *stream = f->input.stream;
-    return 1;
-}
 static int author_write(void *context, MMU32 offset, const void *data, size_t bytes)
 {
     AuthorEdit *f = (AuthorEdit *)context;
@@ -805,6 +796,14 @@ static int author_add(void *context, MMU32 type, MMU32 length, MMU32 *number, MM
 static int author_put(void *context, MMU32 type, MMU32 number, const void *data, MMU32 bytes)
 {
     AuthorEdit *f = (AuthorEdit *)context;
+    if (type == MM_TDT)
+    {
+        CHECK(number == 6 && bytes == sizeof(f->text));
+        if (f->reject_text_write)
+            return 0;
+        memcpy(f->text, data, bytes);
+        return 1;
+    }
     CHECK(type == ACTOR && number == 9 && bytes == sizeof(f->header));
     memcpy(&f->header, data, bytes);
     return 1;
@@ -855,10 +854,11 @@ static void author_seed_index(AuthorEdit *f)
     memset(&f->graph, 0, sizeof(f->graph));
     fixture_chunk_add(&f->graph, MOVIE, 1);
     fixture_chunk_add(&f->graph, SCENE, AUTHOR_SCENE);
+    fixture_chunk_add(&f->graph, MM_TMPL, 7)->entry.flags |= MM_CHUNK_PACKED;
     fixture_chunk_add(&f->graph, MM_TMPL, AUTHOR_TEMPLATE);
     fixture_chunk_add(&f->graph, thumb.type, thumb.number);
     fixture_chunk_add(&f->graph, start.type, start.number);
-    fixture_chunk_add(&f->graph, text.type, text.number);
+    fixture_chunk_add(&f->graph, text.type, text.number)->entry.flags |= MM_CHUNK_PACKED;
     CHECK(mm_chunk_adopt(&edit, SCENE, AUTHOR_SCENE, &thumb, 1) == MM_CHUNK_OK);
     CHECK(mm_chunk_adopt(&edit, SCENE, AUTHOR_SCENE, &start, 1) == MM_CHUNK_OK);
     CHECK(mm_chunk_adopt(&edit, MM_TMPL, AUTHOR_TEMPLATE, &text, 1) == MM_CHUNK_OK);
@@ -871,6 +871,21 @@ static int author_payload(void *context, const MMChunkEntry *entry, MMReadReceiv
 {
     AuthorEdit *f = context;
     MMMemoryStream stream;
+    if (entry->type == MM_TMPL)
+    {
+        CHECK(entry->number == 7 && (entry->flags & MM_CHUNK_PACKED));
+        if (f->reject_template == 1)
+            return MM_MOVIE_BAD_FILE;
+        CHECK(mm_memory_stream_init(&stream, f->tmpl, f->reject_template ? 15 : sizeof(f->tmpl)));
+        return receive(out, &stream.stream);
+    }
+    if (entry->type == MM_TDT)
+    {
+        const unsigned char *bytes = entry->number == 6 ? f->text : f->previous_text;
+        CHECK(entry->number == 6 || entry->number == 7);
+        CHECK(mm_memory_stream_init(&stream, bytes, sizeof(f->text)));
+        return receive(out, &stream.stream);
+    }
     if (entry->type == SCENE)
     {
         CHECK(entry->number == AUTHOR_SCENE && mm_memory_stream_init(&stream, f->scene, sizeof(f->scene)));
@@ -889,7 +904,7 @@ static void insertion_transaction(void)
     const float point[3] = {1.25f, -2.0f, 0.0f};
     AuthorEdit f = {0};
     MMMovieSessionGraph graph = {NULL, edit_graph_access, NULL, author_payload, NULL, NULL};
-    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, author_read,
+    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
                                    author_add, author_put, NULL, NULL, author_patch, {0}, NULL};
     MMActorAuthorHost host = {NULL, NULL, NULL, NULL, author_copy};
     MMActorInsert insert = {AUTHOR_SCENE, AUTHOR_ACTOR, 7, 12, 3, 5, NULL, "Text", 4, 1};
@@ -901,6 +916,8 @@ static void insertion_transaction(void)
     MMMemoryStream stream;
     MMRollCallTable listing;
     MMMovieActor listed;
+    MMChunkAccess chunks;
+    MMChunkEntry text;
     unsigned char row[MM_MOVIE_ACTOR_BYTES];
     MMU32 offset;
     MMI32 bytes;
@@ -922,6 +939,13 @@ static void insertion_transaction(void)
     CHECK(mm_actor_archive_register(&editor, 1, &placement, NULL) == MM_ACTOR_REGISTER_SCENE_DATA && !f.linked);
     CHECK(f.start_reads == 2 && !f.length && !f.dropped);
     f.reject_start = 0;
+    f.reject_template = 1;
+    CHECK(mm_actor_archive_insert(&host, &insert, &detail) == MM_ACTOR_AUTHOR_READ_TEMPLATE);
+    f.reject_template = 2;
+    CHECK(mm_actor_archive_insert(&host, &insert, &detail) == MM_ACTOR_AUTHOR_READ_TEMPLATE);
+    f.reject_template = 0;
+    CHECK(mm_actor_archive_insert(&host, &insert, &detail) == MM_ACTOR_AUTHOR_TEMPLATE);
+    CHECK(!f.linked && !f.copied && !f.tables);
     f.tmpl[1] = f.text[1] = 1; /* Foreign byte order. */
     f.tmpl[4] = 0x12; f.tmpl[5] = 0x34; f.tmpl[15] = MM_TEMPLATE_TEXT;
     f.text[7] = 4; f.text[23] = 19;
@@ -933,6 +957,9 @@ static void insertion_transaction(void)
     CHECK(f.header.actor_id == 12 && f.header.template_number == AUTHOR_TEMPLATE && !f.header.source_id &&
           f.header.translation[0] == 81920 && f.header.translation[1] == (MMU32)-131072);
     CHECK(f.text[7] == 4 && f.text[8] == 0 && f.text[11] == 2 && f.text[23] == 19);
+    chunks = fixture_chunk_access(&f.graph);
+    CHECK(mm_chunk_find(&chunks, MM_TDT, 6, &offset) == MM_CHUNK_OK &&
+          mm_chunk_at(&chunks, offset, &text) == MM_CHUNK_OK && !(text.flags & MM_CHUNK_PACKED));
     CHECK(mm_memory_stream_init(&stream, f.route, sizeof(f.route)));
     CHECK(mm_collection_header_read(&stream.stream, MM_COLLECTION_ARRAY, 0, &group) == MM_STORAGE_OK &&
           group.width == MM_ACTOR_ROUTE_BYTES && group.count == 1);
@@ -959,6 +986,33 @@ static void insertion_transaction(void)
     CHECK(mm_movie_read_actor(&stream.stream, big, &listed, NULL) == MM_MOVIE_OK &&
           listed.actor_id == 12 && listed.source_id == 2 && listed.template_number == 7 && listed.browser_flags == 1);
     CHECK(mm_rollcall_table_dispose(&listing) == MM_STORAGE_OK);
+
+    f.graph.before_insert = NULL;
+    fixture_chunk_seed_link(&f.graph, MM_TMPL, 7, MM_TDT, 7, 0);
+    fixture_chunk_seed_link(&f.graph, MM_TMPL, 7, FONT, 19, 0);
+    f.previous_text[0] = 1;
+    f.previous_text[16] = 'T'; f.previous_text[17] = 'N';
+    f.previous_text[18] = 'O'; f.previous_text[19] = 'F';
+    f.previous_text[20] = 19;
+    f.reject_text_write = 1;
+    CHECK(!mm_actor_archive_keep_text_font(&editor, 7, AUTHOR_TEMPLATE));
+    chunks = fixture_chunk_access(&f.graph);
+    CHECK(mm_chunk_find(&chunks, MM_TDT, 6, &offset) == MM_CHUNK_OK &&
+          mm_chunk_at(&chunks, offset, &text) == MM_CHUNK_OK && (text.flags & MM_CHUNK_PACKED));
+    CHECK(f.text[11] == 2);
+    /* Restart the private transaction after the failed write. */
+    author_seed_index(&f);
+    f.graph.before_insert = NULL;
+    fixture_chunk_seed_link(&f.graph, MM_TMPL, 7, MM_TDT, 7, 0);
+    fixture_chunk_seed_link(&f.graph, MM_TMPL, 7, FONT, 19, 0);
+    f.reject_text_write = 0;
+    CHECK(mm_actor_archive_keep_text_font(&editor, 7, AUTHOR_TEMPLATE));
+    CHECK(f.text[1] == 1 && f.text[7] == 4 && f.text[11] == 0 &&
+          !memcmp(f.text + 16, "FONT", 4) && f.text[23] == 19);
+    chunks = fixture_chunk_access(&f.graph);
+    CHECK(mm_chunk_find(&chunks, MM_TDT, 6, &offset) == MM_CHUNK_OK &&
+          mm_chunk_at(&chunks, offset, &text) == MM_CHUNK_OK && !(text.flags & MM_CHUNK_PACKED));
+    CHECK(mm_chunk_link_number(&chunks, MM_TMPL, AUTHOR_TEMPLATE, 0, FONT, &offset) == MM_CHUNK_OK && offset == 19);
 }
 
 static int add_sound_copy(void *context, MMU32 type, MMU32 size, MMU32 *number, MMStorageWriter *writer)
@@ -1343,15 +1397,17 @@ int main(void)
     MMActorArchiveHost host = {0};
     MMMovieArchiveEditor source_editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, source_read,
                                           NULL, NULL, NULL, NULL, NULL, {0}, NULL};
-    MMMovieArchiveEditor destination_editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, destination_read,
+    MMMovieSessionGraph destination_graph = {NULL, transfer_graph_access, NULL, transfer_graph_payload, NULL, NULL};
+    MMMovieArchiveEditor destination_editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,
                                                NULL, put, NULL, replace_event_payload, NULL, {0}, NULL};
     MMU32 actor, i;
     MMActorHeader header;
     unsigned char descriptor[MM_ACTOR_ARCHIVE_TEXT_BYTES];
     int big;
-    host.context = host.source_map = source_editor.context = destination_editor.context = &f;
+    host.context = host.source_map = source_editor.context = destination_editor.context = destination_graph.context = &f;
     source_editor.edit = fixture_chunk_edit(&f.source);
     destination_editor.edit = fixture_chunk_edit(&f.destination);
+    destination_editor.graph = &destination_graph;
     host.source = &source_editor;
     host.destination = &destination_editor;
     host.clone_actor = clone_actor;
@@ -1359,7 +1415,11 @@ int main(void)
     host.map_source = map_source;
     for (big = 0; big <= 1; ++big)
     {
+        MMChunkAccess chunks;
+        MMChunkEntry text;
+        MMU32 position;
         init(&f, big);
+        CHECK(mm_chunk_set_flag(&destination_editor.edit, MM_TDT, 5, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
         memcpy(descriptor, f.descriptor, sizeof(descriptor));
         descriptor[big ? 23 : 20] = 109;
         actor = 777;
@@ -1370,6 +1430,9 @@ int main(void)
               header.last_frame == INVALID_FRAME && header.template_number == 4);
         CHECK(f.written.actor_id == 7 && f.writes == 1 && f.copies == 4);
         CHECK(!memcmp(f.descriptor, descriptor, sizeof(descriptor)));
+        chunks = fixture_chunk_access(&f.destination);
+        CHECK(mm_chunk_find(&chunks, MM_TDT, 5, &position) == MM_CHUNK_OK &&
+              mm_chunk_at(&chunks, position, &text) == MM_CHUNK_OK && !(text.flags & MM_CHUNK_PACKED));
         read_output_events(&f);
         for (i = 0; i < TRANSFER_ROWS; ++i)
             CHECK(f.events[i].nfrm == (i == 5 ? INVALID_FRAME : 7 + (MMI32)i) && f.events[i].rtel.irpt == 15);
