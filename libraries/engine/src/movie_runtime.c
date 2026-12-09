@@ -355,6 +355,22 @@ static int scroll_captions(int *scrolling, const MMMovieRenderServices *s)
     return s->scroll(s->context, scrolling);
 }
 
+static int render_scene_frame(void *context, const MMSceneRuntimeServices *scene)
+{
+    const MMPlaybackCommand *command = context;
+    switch (command->kind)
+    {
+    case MM_PLAYBACK_PRESENT_FRAME:
+        return mm_scene_prepare_playback_frame(scene);
+    case MM_PLAYBACK_REPLAY_SCENE:
+        return mm_scene_replay_playback(scene);
+    case MM_PLAYBACK_ADVANCE_FRAME:
+        return mm_scene_goto(command->value, scene);
+    default:
+        return 0;
+    }
+}
+
 int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, MMPlaybackU32 started,
                             const MMMovieRenderServices *s)
 {
@@ -387,10 +403,6 @@ int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, 
             reply.value = status > 0;
             if (status >= 0 && playback->unpaced)
                 status = s->effect(c, MM_MOVIE_RENDER_BATCH_SCROLL, 0);
-            break;
-        case MM_PLAYBACK_PRESENT_FRAME:
-            status = s->prepare_frame(c, s->scenes->open);
-            reply.success = status > 0;
             break;
         case MM_PLAYBACK_DISPLAY_FRAME:
             status = s->effect(c, MM_MOVIE_RENDER_DISPLAY, 0);
@@ -428,15 +440,13 @@ int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, 
                 status = s->switch_scene(c, command.value);
             reply.success = status > 0;
             break;
+        case MM_PLAYBACK_PRESENT_FRAME:
         case MM_PLAYBACK_REPLAY_SCENE:
-            status = s->replay_scene(c, s->scenes->open);
-            reply.success = status > 0;
-            break;
         case MM_PLAYBACK_ADVANCE_FRAME:
-            if (playback->unpaced)
+            if (command.kind == MM_PLAYBACK_ADVANCE_FRAME && playback->unpaced)
                 status = s->effect(c, MM_MOVIE_RENDER_BATCH_FRAME, command.value);
             if (status >= 0)
-                status = s->advance_frame(c, s->scenes->open, command.value);
+                status = s->with_scene(c, s->scenes->open, render_scene_frame, &command);
             reply.success = status > 0;
             break;
         case MM_PLAYBACK_RENDER_WORLD:

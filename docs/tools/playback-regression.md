@@ -44952,3 +44952,33 @@ preceding Studio capture `20261209T174753Z-36747da4` reproduced the
 same sound requests and non-silent PCM samples as the rebuilt Studio,
 with one 480-frame difference in inter-cue silence. Evidence is in
 `tmp/c89-background-midi-playback`.
+
+## C89 movie render scene runtime (9 December 2026)
+
+The render fixture runs the C89 frame operations through the runtime
+scope. It checks caption-only preparation, advance from a negative
+frame, partial publication on a failed actor seek, replay after a
+scene switch, and immediate exit on a fatal host status.
+
+All 132 x64 checks, 18 standalone x86 checks and four Classic x86
+checks passed, including strict C89 compilation. Studio and Marcus
+rebuilt, Marcus relaunched, and all ten native traces matched their
+previous bytes.
+
+Stepped Studio playback matched the preceding build on all 180
+canvases and frame observer entries across sampled audio, scrolling
+captions and a dissolve. All four sampled-audio requests and 268
+caption scroll commands matched. In live MIDI playback, starts at
+frames 1 and 3 reproduced the same frame order, resume offset and
+sound requests through the scene change.
+
+Suite `20261209T175553Z-6815ef59` completed all 18 retail, Studio and
+Marcus runs for the dissolve, scrolling-caption and MIDI movies.
+Both ports matched their previous 138 seek images each and the full
+playback frame order. Studio reproduced its sound requests. All 54
+retail comparison verdicts repeated, including the existing pixel,
+timing and MIDI PCM differences. The capture run reused completed
+observations after reaching its initial disk-space threshold.
+
+Evidence is in `tmp/c89-movie-render-scene-runtime`, including
+`stepped/frame-captures.zip` with both builds' verified canvas PNGs.

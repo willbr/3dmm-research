@@ -1933,6 +1933,10 @@ retained background MIDI packet. The C89 controller computes its offset
 from the authored frame at six frames per second and queues it after
 replaying the incoming scene. Sound lookup and queue ownership use the
 same bindings as ordinary frame cues.
+The render controller prepares captions, replays the scene and
+advances its authored frame through one C89 scene runtime scope. It
+binds the scene again after a switch and uses the scene's live movie
+session to publish frame changes.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

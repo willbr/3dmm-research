@@ -50,6 +50,9 @@ extern "C"
         void (*snapshot)(void *, int begin);
         void (*notice)(void *, int notice, int value);
     } MMSceneRuntimeServices;
+    /* Lend the active scene runtime for one guarded, synchronous operation. */
+    typedef int (*MMSceneRuntimeApply)(void *, const MMSceneRuntimeServices *);
+    typedef int (*MMSceneRuntimeScope)(void *, void *scene, MMSceneRuntimeApply, void *request);
     int mm_scene_goto(MMI32 target, const MMSceneRuntimeServices *);
     /* Refresh the current frame's captions with actor evaluation disabled.
      * Enable actor evaluation again even if the refresh fails. */

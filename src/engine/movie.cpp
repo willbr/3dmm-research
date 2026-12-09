@@ -803,7 +803,6 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
         auto scene = static_cast<PScene>(p);
         AssertPo(scene, 0);
         *runtime = scene->_RuntimeServices();
-        runtime->movie = scene->Pmvie()->MovieSession();
     };
     s.bind_content = [](void *p, MMSceneContentServices *content) {
         auto scene = static_cast<PScene>(p);
@@ -1901,25 +1900,17 @@ bool Movie::FCmdRender(PCommand pcmd)
             });
         },
         nullptr,
-        [](void *context, void *scene) {
-            return static_cast<RenderHost *>(context)->Guard([&] {
-                return static_cast<PScene>(scene)->_FPreparePlaybackFrame();
-            });
-        },
         [](void *context, MMI32 index) {
             auto &h = *static_cast<RenderHost *>(context);
             return h.Guard([&] { return h.movie->FSwitchScen(index); });
         },
-        [](void *context, void *scene) {
+        [](void *context, void *scene, MMSceneRuntimeApply apply, void *request) {
             return static_cast<RenderHost *>(context)->Guard([&] {
                 auto opened = static_cast<PScene>(scene);
                 AssertPo(opened, 0);
                 const auto runtime = opened->_RuntimeServices();
-                return mm_scene_replay_playback(&runtime);
+                return apply(request, &runtime);
             });
-        },
-        [](void *context, void *scene, MMI32 frame) {
-            return static_cast<RenderHost *>(context)->Guard([&] { return static_cast<PScene>(scene)->FGotoFrm(frame); });
         },
         [](void *context, MMMovieRenderEffect effect, MMI32 value) {
             auto &h = *static_cast<RenderHost *>(context);

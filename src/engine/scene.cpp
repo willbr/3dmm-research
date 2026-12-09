@@ -435,6 +435,8 @@ MMSceneRuntimeServices Scene::_RuntimeServices()
                   "Scene effect flags");
     MMSceneRuntimeServices s = {};
     s.context = this;
+    if (const auto movie = Pmvie())
+        s.movie = movie->MovieSession();
     s.events = _EventServices();
     s.seek = [](void *, int, void *object, MMI32 frame, int *sound) -> int {
         bool value = sound ? *sound != 0 : false;
@@ -528,17 +530,8 @@ MMSceneRuntimeServices Scene::_RuntimeServices()
 bool Scene::FGotoFrm(long nfrm)
 {
     AssertThis(0);
-    auto services = _RuntimeServices();
-    services.movie = Pmvie()->MovieSession();
+    const auto services = _RuntimeServices();
     return mm_scene_goto(nfrm, &services) != 0;
-}
-
-bool Scene::_FPreparePlaybackFrame()
-{
-    AssertThis(0);
-    auto services = _RuntimeServices();
-    services.movie = Pmvie()->MovieSession();
-    return mm_scene_prepare_playback_frame(&services) != 0;
 }
 
 /****************************************************

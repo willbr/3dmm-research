@@ -5303,8 +5303,13 @@ through the C89 scene event services. C computes the offset from its
 authored start and queues the packet after replaying the scene's
 frame events and actors. The native playback wrapper is gone.
 
-Next, bind the movie render controller directly to the C89 scene
-runtime for frame preparation, replay and frame advance.
+The movie render controller now uses one guarded C89 scene runtime
+binding for frame preparation, replay and advance. Each operation
+borrows the scene that is open when it executes. Frame preparation
+and advance publish through the scene's live movie session.
+
+Next, bind render-time scene switching directly to the C89 movie
+scene transaction and retire the render host's switch callback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

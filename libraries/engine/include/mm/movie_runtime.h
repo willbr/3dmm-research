@@ -4,6 +4,7 @@
 #define MM_ENGINE_MOVIE_RUNTIME_H
 #include "movie_save.h"
 #include "frame_sound.h"
+#include "scene_runtime.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -59,7 +60,6 @@ extern "C"
      * the saved sound setting. */
     void mm_movie_runtime_playback_start_failed(MMPlaybackState *, MMFrameSoundQueue *, int deferred,
                                                const MMAlarmPlaybackServices *);
-    struct MMSceneEventServices;
     typedef struct MMMoviePlayServices
     {
         void *context;
@@ -103,7 +103,6 @@ extern "C"
         MM_MOVIE_RENDER_WORLD,
         MM_MOVIE_RENDER_BATCH_FAILURE
     } MMMovieRenderEffect;
-    struct MMSceneCaptionScrollServices;
     typedef struct MMMovieRenderServices
     {
         void *context;
@@ -113,10 +112,8 @@ extern "C"
         MMSceneOwner *(*scene_owner)(void *scene);
         int (*read_volume)(void *, MMI32 *volume);
         int (*scroll)(void *, int *scrolling);
-        int (*prepare_frame)(void *, void *scene);
         int (*switch_scene)(void *, MMI32 index);
-        int (*replay_scene)(void *, void *scene);
-        int (*advance_frame)(void *, void *scene, MMI32 frame);
+        MMSceneRuntimeScope with_scene;
         int (*effect)(void *, MMMovieRenderEffect, MMI32 value);
         /* Optional caption runtime for queries and steps on the open scene. */
         const struct MMSceneCaptionScrollServices *caption_scroll;

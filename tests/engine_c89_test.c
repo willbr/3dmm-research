@@ -1706,7 +1706,11 @@ static void check_display_frame(void)
     }
 }
 
-enum RenderScenario { R_ADVANCE, R_SWITCH, R_LAST, R_ADVANCE_FAIL, R_SWITCH_FAIL, R_REPLAY_FAIL, R_ABORT, R_SCROLL };
+enum RenderScenario
+{
+    R_ADVANCE, R_SWITCH, R_LAST, R_ADVANCE_FAIL, R_SWITCH_FAIL, R_REPLAY_FAIL,
+    R_ABORT, R_SCROLL, R_SCOPE_FAIL
+};
 
 typedef struct RenderRuntimeFixture
 {
@@ -1733,14 +1737,6 @@ static MMPlaybackU32 render_time(void *context)
     RenderRuntimeFixture *f = context;
     output_record(&f->output, 'T');
     return 1000;
-}
-
-static int render_prepare(void *context, void *scene)
-{
-    RenderRuntimeFixture *f = context;
-    CHECK(scene == &f->outgoing && !f->outgoing.runtime.disabled);
-    output_record(&f->output, 'P');
-    return 1;
 }
 
 static int render_scroll(void *context, int *scrolling)
@@ -1795,20 +1791,63 @@ static int render_switch(void *context, MMI32 index)
     return 1;
 }
 
-static int render_replay(void *context, void *scene)
+static int render_replay_actor(void *context, void *actor, MMU32 enabled)
 {
     RenderRuntimeFixture *f = context;
-    CHECK(scene == &f->incoming);
+    CHECK(actor == f && f->scenes.open == &f->incoming);
+    CHECK(enabled == (MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_ACTORS));
+    CHECK(f->incoming.runtime.disabled == MM_SCENE_EFFECT_TEXTS);
     output_record(&f->output, 'R');
     return f->scenario != R_REPLAY_FAIL;
 }
 
-static int render_advance(void *context, void *scene, MMI32 frame)
+static int render_seek(void *context, int text, void *object, MMI32 frame, int *sound)
 {
     RenderRuntimeFixture *f = context;
-    CHECK(scene == &f->outgoing && frame == -2 && f->outgoing.runtime.disabled == MM_SCENE_EFFECT_TEXTS);
+    CHECK(object == f && f->scenes.open == &f->outgoing);
+    if (text)
+    {
+        CHECK(frame == -3 && !sound && f->outgoing.runtime.disabled == MM_SCENE_EFFECT_ACTORS);
+        CHECK(f->outgoing.runtime.publication.phase == MM_MOVIE_FRAME_PREPARED);
+        return 1;
+    }
+    CHECK(frame == -2 && sound && f->outgoing.runtime.disabled == MM_SCENE_EFFECT_TEXTS);
+    CHECK(f->outgoing.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
     output_record(&f->output, 'A');
     return f->scenario != R_ADVANCE_FAIL;
+}
+
+static int render_scene_idle(void *context)
+{
+    (void)context;
+    return 0;
+}
+
+static void render_scene_notice(void *context, int kind, int value)
+{
+    RenderRuntimeFixture *f = context;
+    (void)value;
+    if (kind == MM_SCENE_INVALIDATE && f->outgoing.runtime.disabled == MM_SCENE_EFFECT_ACTORS)
+        output_record(&f->output, 'P');
+}
+
+static int render_scene_scope(void *context, void *scene, MMSceneRuntimeApply apply, void *request)
+{
+    RenderRuntimeFixture *f = context;
+    MMSceneRuntimeServices runtime = {0};
+    CHECK(scene == f->scenes.open);
+    if (f->scenario == R_SCOPE_FAIL && f->outgoing.runtime.disabled == MM_SCENE_EFFECT_TEXTS)
+    {
+        output_record(&f->output, 'A');
+        return -13;
+    }
+    runtime.context = f;
+    runtime.events.owner = scene;
+    runtime.seek = render_seek;
+    runtime.replay_actor = render_replay_actor;
+    runtime.playing = runtime.recording = render_scene_idle;
+    runtime.notice = render_scene_notice;
+    return apply(request, &runtime);
 }
 
 static int render_effect(void *context, MMMovieRenderEffect effect, MMI32 value)
@@ -1833,18 +1872,22 @@ static int render_effect(void *context, MMMovieRenderEffect effect, MMI32 value)
 static void check_render_runtime(int use_caption_scope)
 {
     static const char *const expected[] = {"FPDQTfAW", "FPDQTsSRW", "FPDQT", "FPDQTfA!",
-                                           "FPDQTsS!", "FPDQTsSR!", "FPDQTf", "FqBTfAW"};
+                                           "FPDQTsS!", "FPDQTsSR!", "FPDQTf", "FqBTfAW", "FPDQTfA"};
     enum RenderScenario i;
-    for (i = R_ADVANCE; i <= R_SCROLL; ++i)
+    for (i = R_ADVANCE; i <= R_SCOPE_FAIL; ++i)
     {
         RenderRuntimeFixture f = {0};
         MMAlarmPlaybackServices alarm = {0};
         MMMovieRenderServices services = {NULL, NULL, NULL, NULL, render_scene_owner, NULL, render_scroll,
-                                          render_prepare, render_switch, render_replay, render_advance, render_effect,
-                                          NULL};
+                                          render_switch, render_scene_scope, render_effect, NULL};
         MMSceneCaptionScrollServices captions = {NULL, NULL, NULL, render_caption};
-        void *caption = &f;
+        void *member = &f;
+        MMSceneMemberList *actors = &f.outgoing.members[MM_SCENE_ACTORS];
         int switches = i == R_SWITCH || i == R_SWITCH_FAIL || i == R_REPLAY_FAIL;
+        int result = i == R_ABORT ? -11 : i == R_SCOPE_FAIL ? -13 : 1;
+        actors->count = 1;
+        actors->storage.buffers[0].data = (unsigned char *)&member;
+        f.incoming.members[MM_SCENE_ACTORS] = *actors;
         f.scenario = i;
         services.context = alarm.context = &f;
         services.alarm = &alarm;
@@ -1861,7 +1904,7 @@ static void check_render_runtime(int use_caption_scope)
         {
             MMSceneMemberList *roster = &f.outgoing.members[MM_SCENE_TEXTS];
             roster->count = 1;
-            roster->storage.buffers[0].data = (unsigned char *)&caption;
+            roster->storage.buffers[0].data = (unsigned char *)&member;
             captions.context = &f;
             services.caption_scroll = &captions;
             services.scroll = NULL;
@@ -1869,8 +1912,14 @@ static void check_render_runtime(int use_caption_scope)
         mm_playback_state_init(&f.playback);
         f.playback.playing = f.playback.unpaced = 1;
         f.playback.scrolling = i == R_SCROLL;
-        CHECK(mm_movie_runtime_render(&f.runtime, &f.playback, 1000, &services) == (i == R_ABORT ? -11 : 1));
+        CHECK(mm_movie_runtime_render(&f.runtime, &f.playback, 1000, &services) == result);
         output_expect(&f.output, expected[i]);
+        if (i == R_ADVANCE || i == R_SCROLL || i == R_ADVANCE_FAIL)
+        {
+            CHECK(f.outgoing.data.currentFrame == -2 && f.outgoing.runtime.publication.frame == -2);
+            CHECK(f.outgoing.runtime.publication.phase ==
+                  (i == R_ADVANCE_FAIL ? MM_MOVIE_FRAME_PARTIAL : MM_MOVIE_FRAME_COMMITTED));
+        }
         CHECK(f.outgoing.runtime.disabled == MM_SCENE_EFFECT_TEXTS && !f.playback.scrolling);
         CHECK(f.playback.transition == (switches ? 9 : -1));
         CHECK(f.playback.stopRequested ==
