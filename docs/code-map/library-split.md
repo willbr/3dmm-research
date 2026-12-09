@@ -1941,6 +1941,10 @@ C89 render dispatch calls the C89 movie scene switch transaction directly.
 Studio lends the live scene and archive services and working-save scratch
 for that call. Once the transaction publishes the new scene and seeks its
 first frame, render dispatch borrows that scene for replay.
+Movie startup binds the open scene's selection, frame runtime and
+playback services. C89 clears selection, replays the current frame,
+starts scene prerendering and resumes MIDI from that scene's live
+runtime. Preparation failure still requests the ordinary alarm stop.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

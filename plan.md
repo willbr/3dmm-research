@@ -5314,8 +5314,14 @@ scene, reads and publishes the incoming scene, and seeks its first frame
 before the render controller replays its cues. A failed incoming scene
 read restores the outgoing scene through the same archive services.
 
-Next, bind movie startup directly to the C89 scene playback preparation
-operation and retire the native scene preparation wrapper.
+The C89 movie startup controller now prepares the open scene directly.
+It borrows the scene's selection, frame runtime and playback services
+to clear selection, replay the current frame and start prerendering.
+Background MIDI uses the same live scene runtime binding. The native
+scene preparation wrapper is gone.
+
+Next, bind scene frame seek and replay directly to the C89 actor owner
+and playback services to retire the native actor callbacks on that path.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -60,6 +60,7 @@ extern "C"
      * the saved sound setting. */
     void mm_movie_runtime_playback_start_failed(MMPlaybackState *, MMFrameSoundQueue *, int deferred,
                                                const MMAlarmPlaybackServices *);
+    struct MMSceneSelectionServices;
     typedef struct MMMoviePlayServices
     {
         void *context;
@@ -67,13 +68,13 @@ extern "C"
         const MMAlarmPlaybackServices *alarm;
         const MMSceneState *(*scene_state)(void *scene);
         double (*fps)(void *);
-        int (*prepare_scene)(void *scene);
+        void (*scene_selection)(void *scene, struct MMSceneSelectionServices *);
         void (*render_stop)(void *), (*disable_accelerators)(void *), (*update_marked)(void *);
-        struct MMSceneEventServices (*scene_events)(void *scene);
     } MMMoviePlayServices;
     /* Callbacks run synchronously and the runtime and services outlive the
-     * dispatch. View and scene state are read at the point each command uses
-     * them. Returns zero only if the evaluator protocol fails. */
+     * dispatch. Scene runtime, playback and selection services bind the open
+     * scene at the point each command uses them. Returns zero only if the
+     * evaluator protocol fails. */
     int mm_movie_runtime_play(MMMovieRuntime *, MMPlaybackState *, const MMMoviePlayServices *);
     typedef enum MMMovieFrameDisplayEffect
     {

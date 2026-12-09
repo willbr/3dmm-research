@@ -3,6 +3,7 @@
 #include "mm/movie_runtime.h"
 #include "mm/scene_control.h"
 #include "mm/scene_runtime.h"
+#include "mm/scene_selection.h"
 
 void mm_movie_runtime_set_ref(void **slot, void *value, void (*retain)(void *), void (*release)(void *))
 {
@@ -288,8 +289,17 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
             reply.success = mm_alarm_playback_start(&runtime->transport, playback, s->fps(s->context), alarm);
             break;
         case MM_PLAY_PREPARE_SCENE:
-            reply.success = s->prepare_scene(scenes->open);
+        {
+            void *open = scenes->open;
+            MMSceneSelectionServices selection;
+            MMSceneRuntimeServices frame;
+            MMScenePlaybackServices scene_playback;
+            s->scene_selection(open, &selection);
+            s->scenes->bind_runtime(open, &frame);
+            alarm->scene_playback(open, &scene_playback);
+            reply.success = mm_scene_prepare_playback(sounds, &selection, &frame, &scene_playback);
             break;
+        }
         case MM_PLAY_NOTIFY_STOPPED:
             alarm->effect(alarm->context, MM_ALARM_NOTIFY_STOPPED, 0);
             break;
@@ -312,8 +322,9 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
             break;
         case MM_PLAY_BACKGROUND_SOUND:
         {
-            const MMSceneEventServices events = s->scene_events(scenes->open);
-            mm_scene_sound_background_play(&events);
+            MMSceneRuntimeServices frame;
+            s->scenes->bind_runtime(scenes->open, &frame);
+            mm_scene_sound_background_play(&frame.events);
             break;
         }
         case MM_PLAY_DISPATCH_SOUNDS:

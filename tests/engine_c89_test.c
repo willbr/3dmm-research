@@ -11,6 +11,7 @@
 #include "mm/scene_control.h"
 #include "mm/scene_data.h"
 #include "mm/scene_runtime.h"
+#include "mm/scene_selection.h"
 #include "movie_scene_session_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -1499,7 +1500,7 @@ typedef struct PlayRuntimeFixture
     MMSceneOwner scene;
     MMSceneSound background;
     SoundOutputFixture output;
-    int alarm_ok, prepare_ok, mute, display_fail;
+    int alarm_ok, replay_ok, lifetime_ok, mute, display_fail;
 } PlayRuntimeFixture;
 static void play_runtime_init_queue(PlayRuntimeFixture *f)
 {
@@ -1527,12 +1528,23 @@ static const MMSceneState *play_runtime_scene(void *p)
     output_record(&f->output, 'Q');
     return &f->scene.data;
 }
-static int play_runtime_rewind(void *p)
+static int play_runtime_seek(void *p, int text, void *actor, MMI32 frame, int *sound)
 {
     PlayRuntimeFixture *f = p;
+    CHECK(!text && actor == &f->scene && sound && frame == f->scene.data.firstFrame);
+    CHECK(!f->playback.playing && f->scene.data.currentFrame == frame);
     output_record(&f->output, 'W');
-    f->scene.data.currentFrame = f->scene.data.firstFrame;
     return 1;
+}
+static int play_runtime_playing(void *p)
+{
+    return ((PlayRuntimeFixture *)p)->playback.playing;
+}
+static void play_runtime_seek_notice(void *p, int kind, int value)
+{
+    (void)p;
+    CHECK(!value && (kind == MM_SCENE_RESET_PAUSE || kind == MM_SCENE_INVALIDATE ||
+                     kind == MM_SCENE_SOUND_INDICATOR));
 }
 static double play_runtime_fps(void *p)
 {
@@ -1571,12 +1583,67 @@ static void play_runtime_effect(void *p, MMAlarmPlaybackEffect effect, int value
     }
     output_record(&f->output, event);
 }
-static int play_runtime_prepare(void *p)
+static int play_runtime_replay_actor(void *p, void *actor, MMU32 enabled)
 {
     PlayRuntimeFixture *f = p;
+    CHECK(actor == &f->scene && !f->scene.selected_actor);
+    CHECK(enabled == (MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_ACTORS));
+    CHECK(f->scene.runtime.disabled == MM_SCENE_EFFECT_TEXTS && f->runtime.sounds.duration == MM_FRAME_SOUND_LONG);
     output_record(&f->output, 'P');
     CHECK(f->playback.playing && f->playback.soundsEnabled && play_runtime_queue(f));
-    return f->prepare_ok;
+    return f->replay_ok;
+}
+static int play_runtime_view(void *p)
+{
+    PlayRuntimeFixture *f = p;
+    CHECK(f->runtime.sounds.duration == MM_FRAME_SOUND_LONG);
+    return 0;
+}
+static void play_runtime_hilite(void *p, void *actor, int selected)
+{
+    PlayRuntimeFixture *f = p;
+    CHECK(actor == f->scene.selected_actor && !selected);
+    output_record(&f->output, 'X');
+}
+static void play_runtime_selection_notice(void *p)
+{
+    (void)p;
+}
+static void play_runtime_selection(void *p, MMSceneSelectionServices *selection)
+{
+    PlayRuntimeFixture *f = p;
+    MMSceneSelectionServices s = {0};
+    s.context = f;
+    s.owner = &f->scene;
+    s.view_mode = play_runtime_view;
+    s.hilite = play_runtime_hilite;
+    s.invalidate = s.action_menu = s.text_notice = play_runtime_selection_notice;
+    *selection = s;
+}
+static int play_runtime_lifetime(void *p, int text, void *actor, MMI32 *first, MMI32 *last)
+{
+    PlayRuntimeFixture *f = p;
+    CHECK(!text && actor == &f->scene && f->playback.playing);
+    *first = f->scene.data.firstFrame;
+    *last = f->scene.data.lastFrame;
+    output_record(&f->output, 'J');
+    return f->lifetime_ok;
+}
+static void play_runtime_prerender(void *p, int start)
+{
+    PlayRuntimeFixture *f = p;
+    CHECK(start && f->runtime.sounds.count == 1);
+    output_record(&f->output, 'K');
+}
+static void play_runtime_bind_playback(void *p, MMScenePlaybackServices *playback)
+{
+    PlayRuntimeFixture *f = p;
+    MMScenePlaybackServices s = {0};
+    s.context = f;
+    s.owner = &f->scene;
+    s.lifetime = play_runtime_lifetime;
+    s.prerender = play_runtime_prerender;
+    *playback = s;
 }
 static void play_runtime_render_stop(void *p)
 {
@@ -1597,21 +1664,25 @@ static void play_runtime_background(void *p, MMSceneSound *packet, MMU32 start)
         f->playback.soundsEnabled = 0;
     output_record(&f->output, 'G');
 }
-static MMSceneEventServices play_runtime_events(void *p)
+static void play_runtime_bind_scene(void *p, MMSceneRuntimeServices *runtime)
 {
     PlayRuntimeFixture *f = p;
-    MMSceneEventServices events = {0};
-    events.context = f;
-    events.owner = &f->scene;
-    events.play_sound = play_runtime_background;
-    return events;
+    MMSceneRuntimeServices s = {0};
+    s.context = s.events.context = f;
+    s.events.owner = &f->scene;
+    s.events.play_sound = play_runtime_background;
+    s.seek = play_runtime_seek;
+    s.notice = play_runtime_seek_notice;
+    s.playing = play_runtime_playing;
+    s.replay_actor = play_runtime_replay_actor;
+    *runtime = s;
 }
 static void check_play_runtime(void)
 {
-    enum { EMPTY, REWIND, MID_SCENE, CLOCK_FAILURE, PREPARE_FAILURE, FROZEN, CLICK_WAIT };
+    enum { EMPTY, REWIND, MID_SCENE, CLOCK_FAILURE, REPLAY_FAILURE, LIFETIME_FAILURE, FROZEN, CLICK_WAIT };
     static const char *const expected[] = {
-        "N", "012rQWTFSLAPDQVUGBirE", "012rQTFSLAPDQGr",
-        "012rQTFSLANC", "012rQTFSLAPNBirE", "H", "Hr"
+        "N", "012rQWTFSLAXPJKDQVUGBirE", "012rQTFSLAXPJKDQGr",
+        "012rQTFSLANC", "012rQTFSLAXPNBirE", "012rQTFSLAXPJNBirE", "H", "Hr"
     };
     int scenario;
     for (scenario = EMPTY; scenario <= CLICK_WAIT; ++scenario)
@@ -1620,19 +1691,21 @@ static void check_play_runtime(void)
         MMMovieSceneServices scenes = {0};
         MMAlarmPlaybackServices alarm = {0};
         MMMoviePlayServices s = {NULL, NULL, NULL, play_runtime_scene, play_runtime_fps,
-            play_runtime_prepare, play_runtime_render_stop, play_runtime_disable, play_runtime_update,
-            play_runtime_events};
+            play_runtime_selection, play_runtime_render_stop, play_runtime_disable, play_runtime_update};
         MMFrameSoundQueue *queue = &f.runtime.sounds;
+        void *actor = &f.scene;
+        int prepare_failed = scenario == REPLAY_FAILURE || scenario == LIFETIME_FAILURE;
         s.context = alarm.context = &f;
         s.scenes = &scenes;
         s.alarm = &alarm;
         scenes.state = &f.scenes;
         scenes.movie = &f.movie;
-        scenes.seek_first = play_runtime_rewind;
+        scenes.bind_runtime = play_runtime_bind_scene;
         alarm.wall_time = play_runtime_time;
         alarm.start_clock = play_runtime_clock;
         alarm.set_alarm = play_runtime_alarm;
         alarm.effect = play_runtime_effect;
+        alarm.scene_playback = play_runtime_bind_playback;
         mm_playback_state_init(&f.playback);
         mm_alarm_playback_init(&f.runtime.transport);
         f.movie.sceneCount = 1;
@@ -1640,23 +1713,29 @@ static void check_play_runtime(void)
         f.scene.data.firstFrame = -2;
         f.scene.data.lastFrame = 9;
         f.scene.data.currentFrame = scenario == REWIND ? 9 : 2;
+        f.scene.runtime.disabled = MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_TEXTS;
+        f.scene.selected_actor = actor;
+        f.scene.members[MM_SCENE_ACTORS].count = 1;
+        f.scene.members[MM_SCENE_ACTORS].storage.buffers[0].data = (unsigned char *)&actor;
         f.background.sty = MM_SCENE_EVENT_MIDI;
         f.scene.owned[MM_SCENE_BACKGROUND_SOUND] = &f.background;
         f.scene.runtime.background_frame = f.scene.data.firstFrame;
         f.alarm_ok = scenario != CLOCK_FAILURE;
-        f.prepare_ok = scenario != PREPARE_FAILURE;
+        f.replay_ok = scenario != REPLAY_FAILURE;
+        f.lifetime_ok = scenario != LIFETIME_FAILURE;
         f.mute = scenario == MID_SCENE;
         f.playback.playing = scenario >= FROZEN;
         f.runtime.transport.paused = scenario == FROZEN;
         f.playback.pausing = scenario == CLICK_WAIT;
         play_runtime_init_queue(&f);
+        queue->duration = MM_FRAME_SOUND_SHORT;
         CHECK(play_runtime_queue(&f));
 
         CHECK(mm_movie_runtime_play(&f.runtime, &f.playback, &s));
         output_expect(&f.output, expected[scenario]);
-        CHECK(f.playback.playing == (scenario == REWIND || scenario == MID_SCENE || scenario == PREPARE_FAILURE));
-        CHECK(f.playback.stopRequested == (scenario == PREPARE_FAILURE));
-        CHECK(f.runtime.transport.pacer.fps == (scenario >= REWIND && scenario <= PREPARE_FAILURE ? 24 : -1));
+        CHECK(f.playback.playing == (scenario == REWIND || scenario == MID_SCENE || prepare_failed));
+        CHECK(f.playback.stopRequested == prepare_failed);
+        CHECK(f.runtime.transport.pacer.fps == (scenario >= REWIND && scenario <= LIFETIME_FAILURE ? 24 : -1));
         CHECK(f.scene.data.currentFrame == (scenario == REWIND ? -2 : 2));
         CHECK(queue->count == (unsigned)(scenario == EMPTY || scenario == FROZEN));
         mm_frame_sound_queue_dispose(queue);

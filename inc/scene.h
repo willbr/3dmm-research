@@ -139,7 +139,6 @@ class Scene : public Scene_PAR
     MMSceneChopServices _ChopServices();
     MMScenePropertyServices _PropertyServices();
     MMScenePlaybackServices _PlaybackServices();
-    bool _FPreparePlayback();
     MMSceneThumbnailServices _ThumbnailServices(void *graphics);
 
     //

@@ -1794,11 +1794,12 @@ void Movie::Play()
         this, &scenes.scenes, &alarm,
         [](void *scene) -> const MMSceneState * { return &static_cast<PScene>(scene)->_owner.data; },
         [](void *) { return CurrentStudioPreferences().PlaybackFps(); },
-        [](void *scene) -> int { return static_cast<PScene>(scene)->_FPreparePlayback(); },
+        [](void *scene, MMSceneSelectionServices *selection) {
+            *selection = static_cast<PScene>(scene)->_SelectionServices();
+        },
         [](void *p) { static_cast<PMovie>(p)->FCmdRender(nullptr); },
         [](void *p) { static_cast<PMovie>(p)->Pmcc()->DisableAccel(); },
-        [](void *) { vpappb->UpdateMarked(); },
-        [](void *scene) { return static_cast<PScene>(scene)->_EventServices(); }};
+        [](void *) { vpappb->UpdateMarked(); }};
     AssertDo(mm_movie_runtime_play(&_runtime, &_playback, &services), "Invalid play command sequence");
 }
 

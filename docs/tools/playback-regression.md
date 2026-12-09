@@ -45014,3 +45014,37 @@ differences.
 
 Evidence is in `tmp/c89-render-scene-switch`, including the 180 verified
 canvas PNGs in `stepped/frame-captures.zip`.
+
+## C89 movie startup scene preparation (9 December 2026)
+
+The movie startup fixture drives the C89 scene preparation transaction
+through the selection, frame runtime and playback bindings. It checks
+that rewind seeks before the clock starts and that selection clears
+before actor replay, lifetime refresh and prerendering. Replay and
+lifetime failures each request an ordinary stop, skip prerendering and
+dispatch pending sounds before restoring the sound preference.
+
+All 133 x64 checks, 19 standalone x86 checks and four Classic x86 checks
+passed across the main runs and isolated retries. Both native
+`movie-save-load` runs initially failed on template construction after
+their playback checks and passed when rerun individually. Studio and
+Marcus rebuilt, Marcus relaunched, and all nine compared native traces
+matched their previous bytes.
+
+Live Studio playback matched the reference cue requests and all 60
+observed frames across starts at the first frame, frame 3, the second
+scene and the final movie frame. Starting on the final frame rewound to
+the opening scene. The frame 3 start resumed MIDI at 333 ms, and the
+next scene played its cue at zero. Stepped Studio playback also matched
+all 180 canvases, four sampled-audio requests and 268 caption scroll
+commands across the sampled-audio, scrolling-caption and dissolve movies.
+
+Suite `20261209T181812Z-ab8c50df` completed all 18 retail, Studio and
+Marcus runs for the dissolve, scrolling-caption and MIDI movies. It
+reused completed captures after reaching the initial disk-space
+threshold. Both ports reproduced their previous 138 seek images each
+and the full playback frame order. Studio reproduced its sound requests.
+All 54 retail comparison verdicts repeated, including the existing
+pixel, timing and PCM differences.
+
+Evidence is in `tmp/c89-movie-start-scene`.
