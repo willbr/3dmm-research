@@ -238,7 +238,12 @@ int mm_actor_transform_time(MMActorState *state,void *route,void *events,MMI32 s
     e->get_range(e->context,&range); m->event(events,0,&event); range.first=event.nfrm;
     m->event(events,m->event_count(events)-1,&event); range.last=event.nfrm; e->publish_range(e->context,&range);
     state->frame=mm_fixed_add(state->frame,shift); publish(state,s); e->invalidate_range(e->context);
-    e->scene_frame(e->context,&frame); ok=s->seek_scene(e->context,state,mm_fixed_add(frame,shift));
+    e->scene_frame(e->context,&frame);
+    frame = mm_fixed_add(frame, shift);
+    if (s->subroute.bind_scene_runtime)
+        ok = mm_actor_edit_seek_scene(state, NULL, frame, &s->subroute);
+    else
+        ok = s->seek_scene(e->context, state, frame);
     if (ok) s->scrollbars(e->context); return ok;
 }
 

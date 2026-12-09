@@ -5479,8 +5479,14 @@ live C89 scene runtime before resolving the caption by roster index. An
 ordinary seek failure retains its partial frame state and flushes sound before
 clearing undo. Native exceptions still propagate through the undo host guard.
 
-Next, route actor transform and recording frame seeks through the live C89
-scene runtime.
+Actor retiming, recording advancement and edit rollback now use the live
+C89 scene seek. Retiming and recording read back the live actor state after
+the seek. Recording also reads back the live recording state. Rollback
+restores the closing frame and refreshes the sound indicator and views
+after the seek, including when it leaves a partial frame.
+
+Next, route Studio's frame scrollbar and theater seeks through the C89 scene
+runtime and retire the remaining production calls to the native seek facade.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

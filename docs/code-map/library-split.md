@@ -6432,10 +6432,12 @@ moves/merges other events and applies action fill. Replace/static-tail paths kee
 their distinct freeze/step ordering. Failures restore before clearing mode/rejoin
 flags. Restoration can replace table handles; C never reads those handles again.
 
-Native services retain primitive BRender distance queries and scene seeks.
-`_RestoreFromUndo` now delegates its ownership transaction to `actor_owner.c`,
-described below. The underlying scene/body/resource implementations remain
-temporary native dependencies. Recording decisions execute in the C-only library.
+Native services supply primitive BRender distance queries and bind the current
+scene runtime. C89 seeks the scene and copies back the live actor and recording
+state. Gesture cancellation restores the original track before seeking. C89
+restores the closing frame and flushes queued sound even when the seek leaves a
+partial frame. Studio then refreshes the sound indicator, views and scrollbars.
+`_RestoreFromUndo` delegates its ownership transaction to `actor_owner.c`.
 
 Studio's record gesture also uses `actor_record.c`. C reapplies the current
 action and cel through the actor edit transaction, keeps the rollback snapshot,
@@ -6555,6 +6557,10 @@ scenarios and matches exactly, including all transformed matrices, event payload
 origin caches, frame/range values and results. C actor-owner and movie-edit tests
 cover retiming revision ownership, allocation and registration failure order,
 relative stepping at the signed-frame boundaries, and absent scene/selection.
+Live retiming seeks the bound C89 scene after publishing the shifted actor state
+and refreshes scrollbars after a successful seek. The C test checks live state
+readback for committed and partial frame publications, plus closing-frame
+restoration and refresh after a partial rollback seek.
 All 12 actor traces, the Scene-content trace and the 61,552-byte native Movie
 edit trace matched the previous build. All eight Studio group-transform
 workflows also matched after sharing the snapshot capture.

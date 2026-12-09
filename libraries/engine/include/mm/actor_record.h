@@ -45,6 +45,7 @@ typedef struct MMActorRecordServices
     void (*publish_record)(void *context, const MMActorRecording *);
     /* Optional rollback for callers with borrowed evaluator tables. */
     void (*restore)(void *context, void *undo, MMActorState *, MMActorRecording *);
+    /* For callers without a bound live scene runtime. */
     int (*seek_scene)(void *context, MMActorState *, MMActorRecording *, MMI32 frame);
     void (*diagnostic)(void *context, int fault);
     /* Optional authored step for templates whose current cel has zero stride. */

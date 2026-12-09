@@ -11,6 +11,8 @@ extern "C" {
 #endif
 enum { MM_SUBROUTE_BAD_LIFETIME, MM_SUBROUTE_BAD_HOLD, MM_SUBROUTE_OFFSTAGE_EVENT };
 struct MMActorOwner;
+struct MMActorRecording;
+struct MMSceneRuntimeServices;
 typedef struct MMActorSubrouteEditServices
 {
     MMActorRouteEditServices route;
@@ -25,6 +27,11 @@ typedef struct MMActorSubrouteEditServices
     int (*seek)(void *,MMActorState *,MMI32 frame);
     void (*diagnostic)(void *,int);
     const MMI32 *scene_last;
+    /* Live scene access. The context is the actor; the bound runtime owns
+     * borrowed scene services for the duration of the seek. */
+    void (*bind_scene_runtime)(void *, struct MMSceneRuntimeServices *);
+    void (*refresh_scene)(void *scene_context);
+    /* Rollback for callers that supply their own scene evaluator. */
     void (*restore_scene)(void *, MMI32 frame, MMI32 last);
 } MMActorSubrouteEditServices;
 unsigned short mm_actor_edit_average_angle(unsigned short,unsigned short,MMI32 weight);
@@ -41,6 +48,12 @@ void mm_actor_subroute_position_body(MMActorState *,void *route,void *events,con
 /* Publishes the working state to a live owner before seeking. Copies back
  * the resulting state on success and failure. */
 int mm_actor_subroute_seek(MMActorState *,MMI32 frame,const MMActorSubrouteEditServices *);
+/* Read the live actor back after the scene publishes, including on failure. */
+int mm_actor_edit_seek_scene(MMActorState *, struct MMActorRecording *, MMI32 frame,
+                            const MMActorSubrouteEditServices *);
+/* Attempt the seek, then restore the range and refresh the scene even when
+ * the seek leaves a partial frame. */
+void mm_actor_edit_restore_scene(MMI32 frame, MMI32 last, const MMActorSubrouteEditServices *);
 /* Retain BUG1870/BUG1866 ordering, including the second offset subtraction after
  * a matching held-frame location. Lifetime failure reports diagnostics but editing
  * continues. Optional alive is published before reset/lifetime/invalidation. */

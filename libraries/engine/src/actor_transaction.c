@@ -158,7 +158,7 @@ static int transform_edit(void *actor, const MMActorTransformRequest *request, M
         owner->runtime.state = state;
     }
     if (edit.subroute.scene_last && *edit.subroute.scene_last != last)
-        edit.subroute.restore_scene(edit.subroute.route.edits.context, previous.frame, last);
+        mm_actor_edit_restore_scene(previous.frame, last, &edit.subroute);
     else if (s->actors.invalidate_views)
         s->actors.invalidate_views(s->actors.context, owner->runtime.scene);
     return MM_ACTOR_TRANSFORM_FAILED;
@@ -365,7 +365,7 @@ int mm_actor_transaction_costume_batch(void *actor, const MMActorCostumeBatch *b
             name->apply(name->context, name->before, name->before_count);
         restore_event_edit(&pending, owner, touched ? replay : NULL);
         if (touched && replay->scene_last)
-            replay->restore_scene(replay->route.edits.context, pending.frame, *replay->scene_last);
+            mm_actor_edit_restore_scene(pending.frame, *replay->scene_last, replay);
         else if (touched && s->actors.invalidate_views)
             s->actors.invalidate_views(s->actors.context, owner->runtime.scene);
     }
@@ -408,7 +408,7 @@ int mm_actor_track_edit_restore(MMActorTrackEdit *edit, MMActorOwner *owner, con
     int restored = mm_actor_owner_restore_track(owner, &edit->before, edit->frame, s);
     mm_actor_track_revision_dispose(&edit->before);
     if (s->scene_last)
-        s->restore_scene(s->route.edits.context, edit->frame, edit->last);
+        mm_actor_edit_restore_scene(edit->frame, edit->last, s);
     else if (actors->invalidate_views)
         actors->invalidate_views(actors->context, owner->runtime.scene);
     return restored;

@@ -1,5 +1,7 @@
 #include "engine_subroute_edit_fixture.h"
+#include "mm/actor_owner.h"
 #include "mm/actor_transform_edit.h"
+#include "mm/scene_runtime.h"
 #include <limits.h>
 typedef struct TransformFixture
 {
@@ -8,6 +10,10 @@ typedef struct TransformFixture
     MMU32 reserve_count,reserve_bytes;
     int locks,present,normalises,distances,origins,seeks,bars,fail_scene,event_inserts,fail_event,outputs,output_value,require_output;
     MMI32 scene_frame,target;
+    MMActorOwner actor;
+    MMSceneOwner scene;
+    void *caption;
+    int restoring, refreshed;
 } TransformFixture;
 static int trans_reserve(void *p,MMU32 count,MMU32 bytes)
 {
@@ -169,6 +175,73 @@ static MMActorTransformEditServices time_init(TransformFixture *f)
     f->sub.base.state.location.irpt=1; f->sub.base.state.location.dnfrm=1; f->sub.base.range.first=5; f->sub.base.range.last=19;
     return s;
 }
+static int idle(void *p) { (void)p; return 0; }
+static void notice(void *p,int kind,int value) { (void)p; (void)kind; (void)value; }
+static int seek_caption(void *p, MMTextBoxRuntimeApply apply, void *request)
+{
+    TransformFixture *f = p;
+    MMI32 frame = *(const MMI32 *)request;
+    (void)apply;
+    CHECK(frame == f->scene.data.currentFrame && f->scene.runtime.publication.phase == MM_MOVIE_FRAME_PREPARED);
+    if (!f->restoring)
+    {
+        CHECK(f->sub.base.invalidated == 1 && f->sub.base.view.frame == frame);
+        ++f->seeks;
+    }
+    f->actor.runtime.state.frame = frame;
+    f->actor.runtime.state.cel = 99;
+    f->actor.runtime.recording.timestamp = 123;
+    return !f->fail_scene;
+}
+static void bind_scene(void *p, MMSceneRuntimeServices *out)
+{
+    TransformFixture *f = p;
+    MMSceneRuntimeServices scene = {0};
+    scene.context = f;
+    scene.events.owner = &f->scene;
+    scene.events.with_caption = seek_caption;
+    scene.playing = scene.recording = idle;
+    scene.notice = notice;
+    *out = scene;
+}
+static void refresh_scene(void *p)
+{
+    TransformFixture *f = p;
+    CHECK(f->restoring && f->scene.data.currentFrame == 11 && f->scene.data.lastFrame == 19);
+    CHECK(f->scene.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
+    ++f->refreshed;
+}
+static void live_time_test(void)
+{
+    TransformFixture f;
+    MMActorTransformEditServices s;
+    MMSceneMemberList *captions;
+    int failure;
+    for (failure = 0; failure < 2; ++failure)
+    {
+        s = time_init(&f);
+        f.fail_scene = failure;
+        f.scene.data.firstFrame = 5;
+        f.scene.data.currentFrame = 11;
+        f.scene.data.lastFrame = 19;
+        f.caption = &f;
+        captions = &f.scene.members[MM_SCENE_TEXTS];
+        captions->count = 1;
+        captions->storage.buffers[0].data = (unsigned char *)&f.caption;
+        s.seek_scene = NULL;
+        s.subroute.live = &f.actor;
+        s.subroute.bind_scene_runtime = bind_scene;
+        s.subroute.refresh_scene = refresh_scene;
+        CHECK(mm_actor_transform_time(&f.sub.base.state,&f,&f,9,&tables,&s) == !failure);
+        CHECK(f.scene.data.currentFrame == 20 && f.scene.data.lastFrame == 20);
+        CHECK(f.sub.base.state.frame == 20 && f.sub.base.state.cel == 99 && f.bars == !failure);
+        CHECK(f.scene.runtime.publication.phase == (failure ? MM_MOVIE_FRAME_PARTIAL : MM_MOVIE_FRAME_COMMITTED));
+        f.restoring = f.fail_scene = 1;
+        mm_actor_edit_restore_scene(11, 19, &s.subroute);
+        CHECK(f.refreshed == 1 && f.scene.data.lastFrame == 19);
+        done(&f.sub);
+    }
+}
 static void time_test(void)
 {
     TransformFixture f; MMActorTransformEditServices s; int failure;
@@ -193,4 +266,4 @@ static void time_test(void)
     CHECK(mm_actor_transform_time(&f.sub.base.state,&f,&f,1,&tables,&s) && f.sub.diagnostic_count==1 && f.sub.resolves==1 && f.seeks==1); done(&f.sub);
 }
 int main(void)
-{ scale_test(); rotate_normalize_test(); movement_test(); time_test(); puts("actor transform/time editing checks passed"); return 0; }
+{ scale_test(); rotate_normalize_test(); movement_test(); time_test(); live_time_test(); puts("actor transform/time editing checks passed"); return 0; }

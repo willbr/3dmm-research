@@ -559,14 +559,13 @@ MMActorSubrouteEditServices Actor::_SubrouteEditServices()
     s.playback = _PlaybackEffects();
     if (const auto scene = _Scene())
         s.scene_last = &scene->_owner.data.lastFrame;
-    s.restore_scene = [](void *p, MMI32 frame, MMI32 last) {
-        auto scene = static_cast<Actor *>(p)->_Scene();
-        auto movie = scene->Pmvie();
-        scene->FGotoFrm(frame);
-        scene->_owner.data.lastFrame = last;
-        mm_frame_sound_queue_clear(movie->SoundQueue());
+    s.bind_scene_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
+        Scene::_BindRuntime(static_cast<Actor *>(p)->_Scene(), runtime);
+    };
+    s.refresh_scene = [](void *p) {
+        auto scene = static_cast<PScene>(p);
         scene->UpdateSndFrame();
-        movie->InvalViewsAndScb();
+        scene->Pmvie()->InvalViewsAndScb();
     };
     s.diagnostic=[](void *,int fault) {
         switch (fault) {
@@ -926,10 +925,6 @@ MMActorTransformEditServices Actor::_TransformEditServices()
     };
     s.distance=[](void *,const MMActorPoint *point) { return MMI32(BR_LENGTH3(point->dxr,point->dyr,point->dzr)); };
     s.publish_origin=[](void *p,const MMActorPoint *origin) { std::memcpy(&static_cast<Actor *>(p)->_owner.runtime.origin,origin,sizeof(*origin)); };
-    s.seek_scene=[](void *p,MMActorState *state,MMI32 frame) {
-        auto actor=static_cast<Actor *>(p); bool ok=actor->_Scene()->FGotoFrm(frame);
-        *state=actor->_owner.runtime.state; return int(ok);
-    };
     s.scrollbars=[](void *p) { static_cast<Actor *>(p)->_Scene()->Pmvie()->Pmcc()->UpdateScrollbars(); };
     s.diagnostic=[](void *,int fault) {
         switch (fault) {
@@ -1350,10 +1345,6 @@ MMActorRecordServices Actor::_RecordServices()
     MMActorRecordServices s{}; s.subroute=_SubrouteEditServices();
     s.live_actor=this;
     s.distance=[](void *,const MMActorPoint *point) { return MMI32(BR_LENGTH3(point->dxr,point->dyr,point->dzr)); };
-    s.seek_scene=[](void *p,MMActorState *state,MMActorRecording *record,MMI32 frame) {
-        auto actor=static_cast<Actor *>(p); bool ok=actor->_Scene()->FGotoFrm(frame);
-        *state=actor->_owner.runtime.state; *record=actor->_owner.runtime.recording; return int(ok);
-    };
     s.diagnostic=[](void *,int fault) {
         switch (fault) {
         case MM_RECORD_BAD_LIFETIME: PushErc(ercSocBadFrameSlider); break;

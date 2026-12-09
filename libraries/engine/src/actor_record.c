@@ -55,6 +55,8 @@ static int advance_scene(MMActorState *state,MMActorRecording *record,const MMAc
         if (frame>s->draft->header.last_frame) s->draft->header.last_frame=frame;
         return mm_preview_actor_seek(s->draft,frame,s->draft_playback)>0 && s->draft->state.onStage;
     }
+    if (s->subroute.bind_scene_runtime)
+        return mm_actor_edit_seek_scene(state, record, frame, &s->subroute);
     return s->seek_scene(e->context,state,record,frame);
 }
 int mm_actor_record_valid(const MMActorRecording *record,const MMActorPoint *delta,MMU32 now,
@@ -317,7 +319,7 @@ void mm_actor_record_gesture_cancel(MMActorRecordGesture *gesture, const MMActor
         MMActorOwner *owner = record->subroute.live;
         owner->runtime.recording = gesture->previous_recording;
         mm_actor_owner_restore_track(owner, &gesture->previous, gesture->frame, &record->subroute);
-        record->subroute.restore_scene(record->subroute.route.edits.context, gesture->frame, gesture->scene_last);
+        mm_actor_edit_restore_scene(gesture->frame, gesture->scene_last, &record->subroute);
     }
     mm_actor_record_gesture_discard(gesture);
 }

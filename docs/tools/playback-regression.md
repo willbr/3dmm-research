@@ -45927,3 +45927,30 @@ scrolling-text case reproduced its 60 seek images and 60 playback positions
 per port, with the same 18 retail comparison verdicts.
 
 Evidence is in `tmp/c89-caption-undo-runtime`.
+
+## C89 actor retiming and recording seeks (9 December 2026)
+
+Actor retiming and recording advancement seek through the bound C89 scene
+runtime. The actor edit controller reads back the published actor state and
+recording data, including on a partial seek. Edit rollback seeks after
+restoring the track, then restores the closing frame, flushes sound and
+refreshes the scene. The C transform fixture exercises committed and partial
+seeks, including a partial rollback seek.
+
+The native save/reopen checks passed on x64 and Classic x86. The 1,152-case
+transform, 640-case recording and subroute traces matched the preceding build
+byte for byte on both configurations. The actor-owner trace also matched after
+accounting for the native sound tag layout on x86. The standalone x86 checks
+and the x64 strict C89 and Marcus C89 checks passed.
+
+Live Studio moved a recorded actor earlier and later, undid and redid from
+other frames, and reopened both edited movies. The pose observations and
+saved movies matched the preceding build byte for byte. Suite
+`20261209T225521Z-014b3261` completed all 18 runs. Both ports matched all
+29 retail seek images across the two retimed movies and the recorded route,
+and all players presented the authored frames in order. SDL frame timing
+differed from retail. Marcus timing remained inconclusive because the capture
+markers have different semantics. The two retimed movies reproduced the
+previous playback comparison verdicts.
+
+Evidence is in `tmp/c89-actor-edit-scene-runtime`.

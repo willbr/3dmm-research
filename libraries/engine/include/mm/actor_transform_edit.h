@@ -17,6 +17,7 @@ typedef struct MMActorTransformEditServices
     void (*normalise)(void *,MMActorMatrix *);
     MMI32 (*distance)(void *,const MMActorPoint *);
     void (*publish_origin)(void *,const MMActorPoint *);
+    /* For callers without a bound live scene runtime. */
     int (*seek_scene)(void *,MMActorState *,MMI32 frame);
     void (*scrollbars)(void *);
     void (*diagnostic)(void *,int fault);
@@ -31,7 +32,7 @@ typedef struct MMActorMoveResult
 /* Borrow valid runtime tables and onstage state. Normalisation/distance are
  * BRender primitives. C owns matrix ordering, clipping/bounds, filling, event
  * sequencing and cache decisions. Callbacks cannot reenter/mutate the edit;
- * seek_scene is an explicit state transaction and may publish partial failure.
+ * Scene seek is an explicit state transaction and may publish partial failure.
  * Scale/stretch upper bounds are exclusive. Rotation/revert retain native
  * diagnostic-and-continue behavior after a supposedly reserved insertion fails
  * unless the caller can roll back the whole edit. */

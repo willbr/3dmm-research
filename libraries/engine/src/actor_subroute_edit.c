@@ -4,6 +4,8 @@
 #include "mm/actor_effect.h"
 #include "mm/actor_owner.h"
 #include "mm/body_runtime.h"
+#include "mm/frame_sound.h"
+#include "mm/scene_runtime.h"
 #include <string.h>
 #define FLAG(kind) ((MMU32)1 << (kind))
 static void publish(const MMActorState *state,const MMActorSubrouteEditServices *s)
@@ -20,6 +22,35 @@ int mm_actor_subroute_seek(MMActorState *state,MMI32 frame,const MMActorSubroute
     *state=s->live->runtime.state;
     return result>0;
 }
+int mm_actor_edit_seek_scene(MMActorState *state, MMActorRecording *record, MMI32 frame,
+                            const MMActorSubrouteEditServices *s)
+{
+    MMSceneRuntimeServices scene;
+    int result;
+    s->bind_scene_runtime(s->route.edits.context, &scene);
+    result = mm_scene_goto(frame, &scene);
+    *state = s->live->runtime.state;
+    if (record)
+        *record = s->live->runtime.recording;
+    return result;
+}
+
+void mm_actor_edit_restore_scene(MMI32 frame, MMI32 last, const MMActorSubrouteEditServices *s)
+{
+    MMSceneRuntimeServices scene;
+    if (!s->bind_scene_runtime)
+    {
+        s->restore_scene(s->route.edits.context, frame, last);
+        return;
+    }
+    s->bind_scene_runtime(s->route.edits.context, &scene);
+    mm_scene_goto(frame, &scene);
+    scene.events.owner->data.lastFrame = last;
+    if (scene.events.sound_playback.queue)
+        mm_frame_sound_queue_clear(scene.events.sound_playback.queue);
+    s->refresh_scene(scene.context);
+}
+
 unsigned short mm_actor_edit_average_angle(unsigned short a,unsigned short b,MMI32 weight)
 {
     MMI32 result=0,other=mm_fixed_sub(65536L,weight),difference=(MMI32)a-(MMI32)b;
