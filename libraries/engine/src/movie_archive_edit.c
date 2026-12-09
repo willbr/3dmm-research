@@ -5,6 +5,7 @@
 #include "mm/collections.h"
 #include "mm/material_resource.h"
 #include "mm/movie_root.h"
+#include "mm/movie_session.h"
 #include "mm/movie_sound.h"
 #include "mm/scene_data.h"
 #include <stdio.h>
@@ -125,6 +126,20 @@ MMMovieArchiveEditor mm_movie_archive_file_editor(MMMovieArchiveFile *binding, u
     editor.patch = patch_payload;
     editor.edit = binding->archive.edit;
     return editor;
+}
+
+int mm_movie_archive_visit_payload(const MMMovieArchiveEditor *editor, MMU32 type, MMU32 number,
+                                    MMReadReceiver receive, void *out)
+{
+    MMReadStream stream;
+    int status, result;
+    if (editor->graph)
+    {
+        status = mm_movie_graph_chunk_payload(editor->graph, type, number, receive, out, &result);
+        return status == MM_CHUNK_OK ? result : 0;
+    }
+    status = editor->read(editor->context, type, number, &stream);
+    return status > 0 ? receive(out, &stream) : status;
 }
 
 static int add_record(const MMMovieArchiveEditor *editor, MMU32 type, const void *bytes, MMU32 size, MMU32 *number)

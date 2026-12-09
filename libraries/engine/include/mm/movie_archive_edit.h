@@ -14,6 +14,8 @@
 extern "C" {
 #endif
 
+struct MMMovieSessionGraph;
+
 /* Operations on a private archive. The host discards it if an edit fails.
  * A read stream and writer borrow storage through the next read and add.
  * A NULL writer reserves a chunk without a payload write. */
@@ -32,7 +34,11 @@ typedef struct MMMovieArchiveEditor
     /* Update a byte range in an existing payload without changing its length. */
     int (*patch)(void *, MMU32 type, MMU32 number, MMU32 offset, const void *bytes, MMU32 size);
     MMChunkEdit edit; /* Borrowed writable index for archive transactions. */
+    const struct MMMovieSessionGraph *graph; /* Optional live graph for synchronous decoded reads. */
 } MMMovieArchiveEditor;
+
+/* Read through the live graph when bound and return the receiver's status. */
+int mm_movie_archive_visit_payload(const MMMovieArchiveEditor *, MMU32 type, MMU32 number, MMReadReceiver, void *);
 
 /* Owns the current input and any streamed new chunk's output. Keep this binding
  * at a stable address and clear it before releasing the borrowed archive. */

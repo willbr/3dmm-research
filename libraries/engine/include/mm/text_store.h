@@ -68,8 +68,8 @@ extern "C"
     {
         void *context;
         MMRichTextObjects objects;
-        int (*root)(void *, MMU32 type, MMU32 number, MMReadStream *);
-        int (*font)(void *, MMMovieTitle *);
+        /* An unreadable optional font leaves the initialized name empty. */
+        int (*header)(void *, MMU32 type, MMU32 number, MMRichTextDefaults *, MMMovieTitle *);
         int (*child)(void *, MMU32 type, MMU32 number, MMU32 kind, MMU32 *);
         int (*location)(void *, MMU32 type, MMU32 number, MMTextLocation *borrowed);
         int (*read_text)(void *, const MMTextLocation *, void *, MMU32 bytes);
@@ -157,7 +157,6 @@ extern "C"
     typedef struct MMRichTextArchiveReader
     {
         const MMRichTextArchive *archive;
-        MMReadStream root;
     } MMRichTextArchiveReader;
     typedef struct MMRichTextArchiveWriter
     {

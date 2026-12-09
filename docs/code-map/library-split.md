@@ -1386,6 +1386,11 @@ bitmap bytes and palette tables. The bitmap owns its decoded bytes before
 palette lookup begins. The existing size limits and missing-extent status
 remain in effect.
 
+Studio's live caption reader resolves the TBOX and RTXT links and reads
+caption headers, GLMP and AGPA through the cache graph. It decodes the RTXT
+defaults and font name while the payload is borrowed. TEXT still supplies
+the owning file registration and stored byte extent for the caption.
+
 ### Owning file-piece tables
 
 `mm/piece_table.h` and `piece_table.c` own FileByteStream's piece storage

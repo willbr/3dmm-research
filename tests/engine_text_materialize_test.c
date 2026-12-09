@@ -88,24 +88,24 @@ static int header_read(void *v, MMU32 off, void *p, size_t n)
     memcpy(p, h->header, n);
     return 1;
 }
-static int root(void *v, MMU32 type, MMU32 number, MMReadStream *out)
+static int read_header(void *v, MMU32 type, MMU32 number, MMRichTextDefaults *defaults, MMMovieTitle *font)
 {
     Host *h = (Host *)v;
+    MMReadStream stream;
+    unsigned short name[2] = {'A', 0};
     int r = step(h, 'R');
     CHECK(type == MM_TEXT_ROOT && number == 9);
-    out->context = h;
-    out->length = 16;
-    out->read_at = header_read;
-    return r;
-}
-static int font_read(void *v, MMMovieTitle *out)
-{
-    Host *h = (Host *)v;
-    unsigned short name[2] = {'A', 0};
-    int r = step(h, 'F');
+    if (r <= 0)
+        return r;
+    stream.context = h;
+    stream.length = 16;
+    stream.read_at = header_read;
+    if (!mm_rich_text_decode(&stream, defaults))
+        return 0;
+    r = step(h, 'F');
     if (r > 0)
-        CHECK(mm_movie_title_set(out, out->unit == 1 ? (const void *)"A" : (const void *)name, 1));
-    return r;
+        CHECK(mm_movie_title_set(font, font->unit == 1 ? (const void *)"A" : (const void *)name, 1));
+    return r < 0 ? r : 1;
 }
 static int child(void *v, MMU32 type, MMU32 number, MMU32 kind, MMU32 *out)
 {
@@ -308,8 +308,7 @@ static void init(Host *h, unsigned unit, int big, int foreign)
     s->read.objects.context = h;
     s->read.objects.retain_file = retain_file;
     s->read.objects.release_file = drop_file;
-    s->read.root = root;
-    s->read.font = font_read;
+    s->read.header = read_header;
     s->read.child = child;
     s->read.location = location;
     s->read.read_text = read_text;

@@ -102,7 +102,6 @@ static MMTextCollection *make_rows(Host *h, TrackedRows *rows, char label, MMU32
         CHECK(mm_text_collection_add_argument(collection, NULL, 0, 1, NULL));
     return collection;
 }
-static int root_read(void *v, MMU32 type, MMU32 number, MMReadStream *out);
 static int root_bytes(void *v, MMU32 offset, void *out, size_t n)
 {
     Host *h = (Host *)v;
@@ -111,19 +110,6 @@ static int root_bytes(void *v, MMU32 offset, void *out, size_t n)
     if (r > 0)
         memcpy(out, h->header, n);
     return r > 0;
-}
-static int root_read(void *v, MMU32 type, MMU32 number, MMReadStream *out)
-{
-    Host *h = (Host *)v;
-    int r = step(h, 'R');
-    CHECK(type == MM_TEXT_ROOT && number == 9);
-    if (r > 0)
-    {
-        out->context = h;
-        out->length = h->length;
-        out->read_at = root_bytes;
-    }
-    return r;
 }
 static int font_read(void *v, MMMovieTitle *font)
 {
@@ -140,6 +126,22 @@ static int font_read(void *v, MMMovieTitle *font)
         }
     }
     return r;
+}
+static int header_read(void *v, MMU32 type, MMU32 number, MMRichTextDefaults *defaults, MMMovieTitle *font)
+{
+    Host *h = v;
+    MMReadStream stream;
+    int r = step(h, 'R');
+    CHECK(type == MM_TEXT_ROOT && number == 9);
+    if (r <= 0)
+        return r;
+    stream.context = h;
+    stream.length = h->length;
+    stream.read_at = root_bytes;
+    if (!mm_rich_text_decode(&stream, defaults))
+        return 0;
+    r = font_read(v, font);
+    return r < 0 ? r : 1;
 }
 static int child(void *v, MMU32 type, MMU32 number, MMU32 kind, MMU32 *out)
 {
@@ -304,8 +306,7 @@ static void setup(Host *h, MMRichTextState *s, unsigned unit, int big)
     objects.release_file = release;
     h->read.context = h;
     h->read.objects = objects;
-    h->read.root = root_read;
-    h->read.font = font_read;
+    h->read.header = header_read;
     h->read.child = child;
     h->read.location = location;
     h->read.read_text = text_read;

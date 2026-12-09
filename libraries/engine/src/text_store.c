@@ -3,6 +3,7 @@
 #include "mm/file_ops.h"
 #include "mm/text_properties.h"
 #include "mm/movie_archive_edit.h"
+#include "mm/movie_session.h"
 #include <stdlib.h>
 #include "mm/wide.h"
 #include <string.h>
@@ -67,20 +68,30 @@ int mm_text_box_encode(const MMTextBoxState *s, int system, int big, unsigned ch
     b[32] = (unsigned char)(s->story != 0);
     return 1;
 }
+static int receive_box_header(void *context, const MMReadStream *stream)
+{
+    return mm_text_box_decode(stream, context);
+}
+
+static MMChunkAccess caption_chunks(const MMMovieArchiveEditor *editor)
+{
+    MMChunkAccess chunks;
+    if (!editor->graph)
+        return mm_chunk_edit_access(&editor->edit);
+    editor->graph->access(editor->graph->context, &chunks);
+    return chunks;
+}
+
 int mm_text_box_read(MMTextBoxState *state, MMU32 number, MMTextChunk *child, const MMMovieArchiveEditor *s)
 {
-    MMReadStream stream;
     MMTextBoxState loaded;
     MMTextChunk found;
-    int r;
-    r = s->read(s->context, MM_TEXT_BOX, number, &stream);
+    int r = mm_movie_archive_visit_payload(s, MM_TEXT_BOX, number, receive_box_header, &loaded);
     if (r <= 0)
         return r;
-    if (!mm_text_box_decode(&stream, &loaded))
-        return 0;
     if (child)
     {
-        MMChunkAccess chunks = mm_chunk_edit_access(&s->edit);
+        const MMChunkAccess chunks = caption_chunks(s);
         found.type = MM_TEXT_ROOT;
         if (mm_chunk_link_number(&chunks, MM_TEXT_BOX, number, loaded.child, found.type, &found.number) != MM_CHUNK_OK)
             return 0;
@@ -162,28 +173,19 @@ int mm_rich_text_read(MMRichTextState *state, MMU32 type, MMU32 number, int syst
                       const MMRichTextReadServices *s)
 {
     MMRichTextState loaded;
-    MMReadStream stream;
     MMTextLocation text;
     unsigned char marker[2];
     MMU32 child;
     int r, result = 0;
     const MMRichTextObjects *o = &s->objects;
     mm_rich_text_init(&loaded, state->font.unit, system);
-    r = s->root(s->context, type, number, &stream);
+    r = s->header(s->context, type, number, &loaded.defaults, &loaded.font);
     if (r <= 0)
     {
         result = r;
         goto done;
     }
-    if (!mm_rich_text_decode(&stream, &loaded.defaults))
-        goto done;
-    r = s->font(s->context, &loaded.font);
-    if (r < 0)
-    {
-        result = r;
-        goto done;
-    }
-    if (!r || !loaded.font.count)
+    if (!loaded.font.count)
     {
         loaded.defaults.font_system = system;
         mm_movie_title_init(&loaded.font, state->font.unit);
@@ -478,31 +480,41 @@ static MMStringWire archive_font_wire(const MMRichTextArchive *archive, const MM
     return wire;
 }
 
-static int archive_rich_root(void *p, MMU32 type, MMU32 number, MMReadStream *out)
+typedef struct ArchiveRichHeaderRead
 {
-    MMRichTextArchiveReader *read = p;
-    const MMMovieArchiveEditor *editor = read->archive->editor;
-    int result = editor->read(editor->context, type, number, &read->root);
-    if (result > 0)
-        *out = read->root;
-    return result;
-}
+    const MMRichTextArchive *archive;
+    MMRichTextDefaults *defaults;
+    MMMovieTitle *font;
+} ArchiveRichHeaderRead;
 
-static int archive_rich_read_font(void *p, MMMovieTitle *font)
+static int receive_rich_header(void *p, const MMReadStream *stream)
 {
-    const MMRichTextArchiveReader *read = p;
+    const ArchiveRichHeaderRead *read = p;
+    MMMovieTitle *font = read->font;
     unsigned short counted[MM_STRING_MAX + 2];
     const unsigned char *raw = (const unsigned char *)counted;
     const MMStringWire wire = archive_font_wire(read->archive, font, counted);
-    if (!mm_string_wire_read(&wire, &read->root, 16, NULL))
+    if (!mm_rich_text_decode(stream, read->defaults))
         return 0;
-    return mm_movie_title_set(font, raw + font->unit, font->unit == 1 ? raw[0] : counted[0]);
+    if (mm_string_wire_read(&wire, stream, 16, NULL))
+        mm_movie_title_set(font, raw + font->unit, font->unit == 1 ? raw[0] : counted[0]);
+    return 1;
+}
+
+static int archive_rich_header(void *p, MMU32 type, MMU32 number, MMRichTextDefaults *defaults, MMMovieTitle *font)
+{
+    const MMRichTextArchiveReader *reader = p;
+    ArchiveRichHeaderRead read;
+    read.archive = reader->archive;
+    read.defaults = defaults;
+    read.font = font;
+    return mm_movie_archive_visit_payload(read.archive->editor, type, number, receive_rich_header, &read);
 }
 
 static int archive_rich_child(void *p, MMU32 type, MMU32 number, MMU32 kind, MMU32 *out)
 {
     const MMMovieArchiveEditor *editor = ((const MMRichTextArchiveReader *)p)->archive->editor;
-    const MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    const MMChunkAccess chunks = caption_chunks(editor);
     return mm_chunk_link_number(&chunks, type, number, 0, kind, out) == MM_CHUNK_OK;
 }
 
@@ -518,15 +530,30 @@ static int archive_rich_read_text(void *p, const MMTextLocation *location, void 
     return archive->read_at(archive, location, 0, out, bytes);
 }
 
+typedef struct ArchiveRichGroupRead
+{
+    const MMTextCollectionConfig *config;
+    MMU32 kind;
+    MMTextCollection **out;
+    int *order, *system;
+} ArchiveRichGroupRead;
+
+static int receive_rich_group(void *p, const MMReadStream *stream)
+{
+    const ArchiveRichGroupRead *read = p;
+    return mm_text_collection_read(read->kind, stream, read->out, read->order, read->system, read->config);
+}
+
 static int archive_rich_read_group(void *p, MMU32 kind, MMU32 number, MMTextCollection **out, int *order, int *system)
 {
     const MMRichTextArchive *archive = ((const MMRichTextArchiveReader *)p)->archive;
-    const MMMovieArchiveEditor *editor = archive->editor;
-    MMReadStream stream;
-    int result = editor->read(editor->context, kind, number, &stream);
-    if (result <= 0)
-        return result;
-    return mm_text_collection_read(kind, &stream, out, order, system, &archive->collection_config);
+    ArchiveRichGroupRead read;
+    read.config = &archive->collection_config;
+    read.kind = kind;
+    read.out = out;
+    read.order = order;
+    read.system = system;
+    return mm_movie_archive_visit_payload(archive->editor, kind, number, receive_rich_group, &read);
 }
 
 void mm_rich_text_archive_reader(MMRichTextArchiveReader *read, const MMRichTextArchive *archive,
@@ -536,8 +563,7 @@ void mm_rich_text_archive_reader(MMRichTextArchiveReader *read, const MMRichText
     memset(services, 0, sizeof(*services));
     services->context = read;
     services->objects = archive_objects(archive);
-    services->root = archive_rich_root;
-    services->font = archive_rich_read_font;
+    services->header = archive_rich_header;
     services->child = archive_rich_child;
     services->location = archive_rich_location;
     services->read_text = archive_rich_read_text;

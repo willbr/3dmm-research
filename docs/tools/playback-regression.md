@@ -43874,3 +43874,30 @@ SDL sound requests and the two audible Marcus PCM captures matched after
 trimming silence. All 36 retail verdicts matched, including 17 existing
 differences and eight inconclusive results. Evidence is in
 `tmp/c89-thumbnail-graph`.
+
+## Studio captions through the live C89 movie graph (9 December 2026)
+
+Studio now decodes the TBOX and RTXT headers, the default font name, and the
+GLMP and AGPA groups within the live cache graph's read callbacks. The native
+caption persistence test uses a registered codec to decode all four packed
+records. It releases the cache before reading the caption's stored TEXT bytes,
+which the fixture marks as packed to exercise the stored-extent rule. The
+existing native text and scene tests and the C89 checks exercise the same
+reader and its failure cleanup.
+
+Studio's authoring workflow wrote a two-scene `.3MM` and reopened it. It
+checked the caption's text, frame 4–6 lifetime, center alignment, and font
+size. Retail reopened the authored movie and visited all 11 frames in seek
+suite `20261209T115827Z-0aaa05cc`. Studio and Marcus reproduced all 11 of
+their respective images from the retained builds in suite
+`20261209T120038Z-00a0c16d`. Both ports matched eight retail images and
+reproduced their previous pixel differences on the three caption frames.
+
+Playback suite `20261209T115715Z-fb7dd569` completed 12 runs on the caption
+draft save and actor and scene sound edit movies. Compared with suite
+`20261209T114418Z-62a6a62c`, both players matched six seek images each and
+reproduced the authored playback frames and ordered images after collapsing
+duplicates. SDL sound requests and both audible Marcus PCM captures matched
+after trimming silence. All 36 retail verdicts matched the baseline,
+including 17 differences and eight inconclusive results. Evidence is in
+`tmp/c89-caption-cache-graph`.

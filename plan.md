@@ -5069,9 +5069,15 @@ and palettes. The archive reader enforces its original payload limits and
 distinguishes missing extents from decode failures. Palette lookup runs
 after the bitmap owns its decoded bytes.
 
-Route Studio's archived caption records through the live movie graph.
-Preserve the stored TEXT view, font and tag resolution, and caption
-ownership when opening or replacing a scene.
+Studio now reads archived caption headers, the default font name, and the
+property and argument groups through the live movie graph. The rich-text
+reader consumes each decoded stream within its graph callback and holds the
+original TEXT file extent for the live caption. Scene replacement and save
+and reopen use the same caption reader.
+
+Next, route the scene start and frame groups used by live archive edits
+through the bound graph. Preserve the existing staging and rollback rules
+for background and sound rebinding.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

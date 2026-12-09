@@ -2471,6 +2471,100 @@ done:
     return ok;
 }
 
+class CaptionCodecProbe : public KauaiCodec
+{
+  public:
+    unsigned reads = 0;
+
+    bool FConvert(bool encode, LegacyLong format, void *input, LegacyLong bytes, void *output,
+                  LegacyLong capacity, LegacyLong *written) override
+    {
+        if (!encode)
+            ++reads;
+        return KauaiCodec::FConvert(encode, format, input, bytes, output, capacity, written);
+    }
+};
+
+static bool PackCaptionRecord(PChunkyFile file, ChunkIdentification id)
+{
+    DataBlock block;
+    byte decoded[128], packed[512] = {'K', 'C', 'D', '2'};
+    MMI32 written;
+    if (!file->FFind(id.ctg, id.cno, &block) || block.Cb() > static_cast<LegacyLong>(sizeof(decoded)) ||
+        !block.FReadRgb(decoded, block.Cb(), 0) ||
+        mm_codec_encode(MM_CODEC_KCD2, decoded, block.Cb(), packed + 8, sizeof(packed) - 8, &written, nullptr) != MM_DATA_OK)
+        return false;
+    packed[7] = static_cast<byte>(block.Cb());
+    if (!file->FPutPv(packed, written + 8, id.ctg, id.cno))
+        return false;
+    file->SetPacked(id.ctg, id.cno, true);
+    return true;
+}
+
+static bool WritePackedCaption(PChunkyFile file, ChunkNumber *box)
+{
+    RichTextData content;
+    const byte bytes[] = {'H', 'e', 'l', 'l', 'o'};
+    ChunkIdentification rich;
+    MMTextBoxState metadata = {};
+    metadata.first = 1;
+    metadata.end = klwMax;
+    metadata.story = true;
+    TextBoxArchiveFixture::SetBounds(metadata, 10, 20, 180, 100);
+    content.properties = mm_text_collection_new(MM_TEXT_PROPERTIES, nullptr);
+    content.fontName.SetSzs(PszLit("Arial"));
+    if (!content.properties || !content.FSetTextBytes(bytes, sizeof(bytes)) ||
+        !TextBoxArchiveFixture::AddLittleEndianFont(content) || !content.FWrite(file, &rich) ||
+        !file->FAdd(0, kctgTbox, box) || !TextBoxArchiveFixture::Write(file, *box, metadata) ||
+        !file->FAdoptChild(kctgTbox, *box, rich.ctg, rich.cno, 0))
+        return false;
+
+    ChildChunkIdentification properties, arguments, text;
+    if (!file->FGetKidChidCtg(rich.ctg, rich.cno, 0, MM_TEXT_PROPERTIES, &properties) ||
+        !file->FGetKidChidCtg(rich.ctg, rich.cno, 0, MM_TEXT_ARGUMENTS, &arguments) ||
+        !file->FGetKidChidCtg(rich.ctg, rich.cno, 0, MM_TEXT_BYTES, &text) ||
+        !PackCaptionRecord(file, {kctgTbox, *box}) || !PackCaptionRecord(file, rich) ||
+        !PackCaptionRecord(file, properties.cki) || !PackCaptionRecord(file, arguments.cki))
+        return false;
+    // TEXT is a stored file extent even if the packed flag is set.
+    file->SetPacked(text.cki.ctg, text.cki.cno, true);
+    return true;
+}
+
+static bool TestPackedCaption(PScene scene)
+{
+    Filename path;
+    if (!path.FGetTemp())
+        return false;
+    PChunkyFile file = ChunkyFile::PcflCreateTemp();
+    ChunkNumber box;
+    const bool saved = file && WritePackedCaption(file, &box) && file->FSaveACopy(kctgSoc, &path);
+    ReleasePpo(&file);
+    if (!saved)
+        return false;
+
+    MMResourceCache *cache = Chunky::OpenWorkingResourceCache(&path, false);
+    CaptionCodecProbe codec;
+    CodecManager configured(&codec, kcfmtKauai2);
+    const auto previous = vpcodmUtil;
+    vpcodmUtil = &configured;
+    PTBOX caption = cache ? TextBox::PtboxRead(cache, box, scene) : nullptr;
+    vpcodmUtil = previous;
+    if (cache)
+        mm_resource_cache_release(cache);
+    achar textBytes[5];
+    bool ok = caption && codec.reads == 4 && caption->CpMac() == 6;
+    if (ok)
+    {
+        caption->FetchRgch(0, 5, textBytes);
+        ok = std::memcmp(textBytes, PszLit("Hello"), sizeof(textBytes)) == 0;
+    }
+    ReleasePpo(&caption);
+    if (!ok)
+        std::fprintf(stderr, "[caption] packed metadata read failed after %u codec calls\n", codec.reads);
+    return path.FDelete() && ok;
+}
+
 static bool TestCaptionPersistence(PScene scene)
 {
     PChunkyFile file = pvNil;
@@ -2561,7 +2655,7 @@ static bool TestCaptionPersistence(PScene scene)
         goto done;
     if (!TestTextBoxEdit(scene, file))
         goto done;
-    ok = true;
+    ok = TestPackedCaption(scene);
 done:
     ReleasePpo(&caption);
     ReleasePpo(&resources);
