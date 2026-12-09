@@ -1,4 +1,5 @@
 #include "mm/scene_edit.h"
+#include "mm/scene_runtime.h"
 #include "scene_sound_fixture.h"
 typedef struct Undo
 {
@@ -20,10 +21,12 @@ typedef struct Edit
     Undo *active;
     MMScenePauseUndo cleared_pause;
     MMSceneBackgroundUndo cleared_back;
+    MMTextBoxState caption;
+    void *caption_member;
     int dirty, insert_fail, fetches, fetch_fail, fetch_fail_all;
     int camera_calls, camera_fail, camera_fail_all, changes, loaded, available, diag[2], event_diag, lights, closes;
     int undo_live, new_fail, commit_fail, commits, clears, not_undoable, switched, seeks, switch_fail, seek_fail,
-        flushes, pause_type;
+        flushes, pause_type, edit_binds;
     int publications, first, publish_check, temp_refs, temp_closed, child_fail, cache_fail, cache_calls;
     MMI32 published_camera;
     int camera_output_check, expected_camera_output;
@@ -270,15 +273,55 @@ static int switch_scene(void *p)
     ++e->switched;
     return !e->switch_fail;
 }
-static int seek(void *p)
+static int caption_view_count(void *p, MMTextBoxOperation operation, MMTextBoxRequest *request)
 {
     Edit *e = (Edit *)p;
+    CHECK(operation == MM_TBOX_VIEW_COUNT);
+    CHECK(e->owner.runtime.publication.phase == MM_MOVIE_FRAME_PREPARED);
+    request->value = 0;
+    return e->seek_fail ? -2 : 1;
+}
+static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
+{
+    Edit *e = (Edit *)p;
+    MMTextBoxRuntime box = {0};
+    MMTextBoxRuntimeServices services;
+    services.context = p;
+    services.call = caption_view_count;
+    return apply(context, &e->caption, &box, &services);
+}
+static int idle(void *p)
+{
+    (void)p;
+    return 0;
+}
+static void seek_notice(void *p, int notice, int value)
+{
+    (void)p;
+    (void)notice;
+    (void)value;
+}
+static void bind_undo_runtime(void *p, MMSceneRuntimeServices *out)
+{
+    Edit *e = (Edit *)p;
+    MMSceneRuntimeServices runtime = {0};
+    CHECK(e->switched == e->seeks + 1 && !e->switch_fail);
     ++e->seeks;
-    return !e->seek_fail;
+    runtime.context = e;
+    runtime.events = e->s.sound.events;
+    runtime.events.with_caption = with_caption;
+    runtime.playing = runtime.recording = idle;
+    runtime.notice = seek_notice;
+    *out = runtime;
 }
 static MMSceneEditServices bind_scene_edit(void *p)
 {
-    return ((Edit *)p)->s;
+    Edit *e = (Edit *)p;
+    if (e->seeks)
+        CHECK(e->owner.runtime.publication.phase == MM_MOVIE_FRAME_COMMITTED &&
+              e->caption.current == e->owner.data.currentFrame);
+    ++e->edit_binds;
+    return e->s;
 }
 static void pause_type(void *p, int reason)
 {
@@ -357,7 +400,7 @@ static void init_edit(Edit *e)
     }
     e->us.context = e;
     e->us.switch_scene = switch_scene;
-    e->us.seek_frame = seek;
+    e->us.bind_runtime = bind_undo_runtime;
     e->us.scene_edit = bind_scene_edit;
     e->us.flush = flush;
     e->us.clear = clear;
@@ -629,33 +672,46 @@ static void test_public(void)
           e.active->back.background);
     clean_edit(&e);
 }
+static void prepare_undo_seek(Edit *e)
+{
+    e->owner.data.lastFrame = 8;
+    e->caption.current = e->owner.data.currentFrame;
+    e->caption_member = e;
+    e->owner.members[MM_SCENE_TEXTS].count = 1;
+    e->owner.members[MM_SCENE_TEXTS].storage.buffers[0].data = (unsigned char *)&e->caption_member;
+}
 static void test_undo(void)
 {
     Edit e;
     Undo *u;
-    MMI32 reason, delay;
+    const MMI32 pause[2] = {3, 71};
     int fail;
     init_edit(&e);
-    reason = 3;
-    delay = 71;
-    CHECK(mm_scene_pause_edit(&reason, &delay, &e.s));
+    prepare_undo_seek(&e);
+    CHECK(insert_into(e.frames, 0, 5, MM_SCENE_PAUSE, sizeof(pause), pause));
     u = (Undo *)new_undo(&e, 0);
     e.active = u;
-    CHECK(mm_scene_pause_undo(&u->pause, &e.us) && u->pause.reason == 3 && u->pause.delay == 71 &&
-          e.pause_type == 0 && e.flushes == 1);
-    CHECK(mm_scene_pause_undo(&u->pause, &e.us) && u->pause.reason == 0 && e.pause_type == 3);
+    CHECK(mm_scene_pause_undo(&u->pause, 5, &e.us) && u->pause.reason == 3 && u->pause.delay == 71 &&
+          e.pause_type == 0 && e.flushes == 1 && e.owner.data.currentFrame == 5 && !e.frames->rows.count);
+    e.owner.data.currentFrame = 8;
+    CHECK(mm_scene_pause_undo(&u->pause, 5, &e.us) && u->pause.reason == 0 && e.pause_type == 3 &&
+          e.owner.data.currentFrame == 5 && e.frames->rows.count == 1 && e.edit_binds == 2);
     clean_edit(&e);
     for (fail = 0; fail < 3; ++fail)
     {
         init_edit(&e);
+        prepare_undo_seek(&e);
         u = (Undo *)new_undo(&e, 0);
         e.active = u;
         u->pause.reason = 3;
         e.switch_fail = fail == 0;
         e.seek_fail = fail == 1;
         e.insert_fail = fail == 2;
-        CHECK(!mm_scene_pause_undo(&u->pause, &e.us) && !e.active && !e.undo_live && e.flushes == 1 &&
-              e.clears == 1);
+        CHECK(!mm_scene_pause_undo(&u->pause, 5, &e.us) && !e.active && !e.undo_live && e.flushes == 1 &&
+              e.clears == 1 && e.edit_binds == (fail == 2) && e.seeks == (fail != 0));
+        CHECK(e.owner.data.currentFrame == (fail == 0 ? 1 : 5) && e.caption.current == (fail == 2 ? 5 : 1));
+        if (fail == 1)
+            CHECK(e.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL && e.cleared_pause.reason == 3);
         CHECK(e.log[e.used - 2] == 42 && e.log[e.used - 1] == 40);
         clean_edit(&e);
     }
@@ -667,8 +723,8 @@ static void test_undo(void)
     u->back.background = 1;
     u->back.tag = tag(1);
     u->back.camera = 3;
-    CHECK(mm_scene_background_undo(&u->back, &e.us) && u->back.tag.number == 0 && u->back.camera == 2 &&
-          !e.seeks && mm_background_owner_camera(e.backgrounds[1])->current == 3);
+    CHECK(mm_scene_background_undo(&u->back, 5, &e.us) && u->back.tag.number == 0 && u->back.camera == 2 &&
+          !e.seeks && e.owner.data.currentFrame == 1 && mm_background_owner_camera(e.backgrounds[1])->current == 3);
     clean_edit(&e);
     init_edit(&e);
     existing_background(&e, 0);
@@ -678,18 +734,33 @@ static void test_undo(void)
     u->back.tag = tag(1);
     u->back.camera = 3;
     e.camera_fail = 2;
-    CHECK(!mm_scene_background_undo(&u->back, &e.us) && !e.active && !e.undo_live &&
+    CHECK(!mm_scene_background_undo(&u->back, 5, &e.us) && !e.active && !e.undo_live && !e.seeks &&
           e.cleared_back.tag.number == 1 && e.cleared_back.camera == 3 &&
           e.owner.background == e.backgrounds[1]);
     clean_edit(&e);
-    init_edit(&e);
-    existing_background(&e, 0);
-    u = (Undo *)new_undo(&e, 1);
-    e.active = u;
-    u->back.camera = 2;
-    CHECK(mm_scene_background_undo(&u->back, &e.us) && e.seeks == 1 && u->back.camera == 0 &&
-          mm_background_owner_camera(e.backgrounds[0])->current == 2);
-    clean_edit(&e);
+    for (fail = 0; fail <= 1; ++fail)
+    {
+        init_edit(&e);
+        prepare_undo_seek(&e);
+        existing_background(&e, 0);
+        mm_background_owner_camera(e.backgrounds[0])->current = 0;
+        u = (Undo *)new_undo(&e, 1);
+        e.active = u;
+        u->back.camera = 2;
+        e.seek_fail = fail;
+        CHECK(mm_scene_background_undo(&u->back, 5, &e.us) == !fail);
+        CHECK(e.owner.data.currentFrame == 5 && e.seeks == 1 && e.flushes == 1 && e.edit_binds == !fail);
+        if (fail)
+        {
+            CHECK(e.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL && e.cleared_back.camera == 2 &&
+                  !e.active && !e.undo_live && e.clears == 1 && !e.camera_calls);
+            CHECK(e.log[e.used - 2] == 42 && e.log[e.used - 1] == 40);
+        }
+        else
+            CHECK(u->back.camera == 0);
+        CHECK(mm_background_owner_camera(e.backgrounds[0])->current == (fail ? 0 : 2));
+        clean_edit(&e);
+    }
 }
 typedef struct CameraFixture
 {

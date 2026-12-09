@@ -33,6 +33,7 @@ class Client : public MovieClientCallbacks
   public:
     void SceneChange() override;
     void PauseType(WaitReason) override;
+    WaitReason pause = witNil;
     Client() : MovieClientCallbacks(32, 24, 0)
     {
     }
@@ -86,6 +87,7 @@ void Client::SceneChange()
 }
 void Client::PauseType(WaitReason w)
 {
+    pause = w;
     Value(702);
     Value(w);
 }
@@ -513,6 +515,23 @@ int main()
 #endif
     movie->ClearUndo();
     recording = false;
+    Access::Reset(scene);
+    CHECK(scene->FSetBkgdCore(&tags[0], &old));
+    CHECK(scene->FGotoFrm(8) && scene->FGotoFrm(5));
+    CHECK(scene->FPause(witForTime, 66));
+    CHECK(scene->FGotoFrm(2));
+    CHECK(movie->FUndo() && scene->Nfrm() == 5 && client->pause == witNil);
+    CHECK(scene->FGotoFrm(7));
+    CHECK(movie->FRedo() && scene->Nfrm() == 5 && client->pause == witForTime);
+    movie->ClearUndo();
+
+    CHECK(scene->FChangeCam(2));
+    CHECK(scene->FGotoFrm(2));
+    CHECK(movie->FUndo() && scene->Nfrm() == 5 && mm_background_owner_camera(scene->Pbkgd())->current == 0);
+    CHECK(scene->FGotoFrm(7));
+    CHECK(movie->FRedo() && scene->Nfrm() == 5 && mm_background_owner_camera(scene->Pbkgd())->current == 2);
+    movie->ClearUndo();
+
     CheckChopSnapshot(movie, tags[0]);
     vpcex->FlushCid(cidSceneLoaded);
     recording = true;

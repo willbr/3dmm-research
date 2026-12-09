@@ -5445,8 +5445,16 @@ scene again before swapping the transition. A failed seek keeps the partial
 frame state and flushes sound before clearing undo. Scene name undo still
 switches without a frame seek.
 
-Next, route scene pause and camera undo through the live runtime for their
-post-switch seeks.
+Scene pause and camera undo and redo now seek to the saved frame through the
+live C89 runtime after switching scenes. They bind edit services after frame
+publication. Background replacement still switches without seeking. A failed
+seek retains its partial frame state and flushes sound before clearing undo.
+
+The pause/camera undo fixture exposed an existing Marcus playback difference.
+Retail and SDL Studio schedule authored pause delays in 60 Hz ticks, while
+Marcus reads the stored duration as milliseconds. Match the retail delay in
+Marcus playback and timing calculations, then route scene sound undo through
+the live runtime for its post-switch seek.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -2209,8 +2209,10 @@ tags now close after caching and before editing. Native supplemental reference
 checks and C-only ownership tests cover both corrections outside the frozen
 behavior trace. Undo flushes before clearing on failure, and no state is accessed
 after clear, which may destroy the undo object. Background undo switches scenes
-without seeking; camera/pause undo seek their saved frame. Saved tags remain
-borrowed, as in the original undo objects.
+without seeking. Camera and pause undo bind the live C89 runtime after switching,
+seek to the saved frame, then bind edit services on the active scene. A failed
+seek retains its partial frame state. Saved tags remain borrowed, as in the
+original undo objects.
 
 The native trace uses real background/light/camera/RGB/depth resources, pause and
 camera edits, public background edits, repeated undo swaps and allocation faults.

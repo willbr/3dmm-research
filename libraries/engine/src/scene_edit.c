@@ -1,6 +1,7 @@
 /* Scene pause/camera/background editing converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_edit.h"
+#include "mm/scene_runtime.h"
 #include "mm/wide.h"
 #include <string.h>
 static MMI32 camera_at(const MMSceneTrack *frames, MMI32 i)
@@ -402,11 +403,17 @@ static int undo_failed(const MMSceneEditUndoServices *s)
     s->clear(s->context);
     return 0;
 }
-int mm_scene_pause_undo(MMScenePauseUndo *p, const MMSceneEditUndoServices *s)
+static int seek_saved_frame(MMI32 frame, const MMSceneEditUndoServices *s)
+{
+    MMSceneRuntimeServices runtime;
+    s->bind_runtime(s->context, &runtime);
+    return mm_scene_goto(frame, &runtime);
+}
+int mm_scene_pause_undo(MMScenePauseUndo *p, MMI32 frame, const MMSceneEditUndoServices *s)
 {
     const MMI32 reason = p->reason;
     MMSceneEditServices edit;
-    if (!s->switch_scene(s->context) || !s->seek_frame(s->context))
+    if (!s->switch_scene(s->context) || !seek_saved_frame(frame, s))
         return undo_failed(s);
     edit = s->scene_edit(s->context);
     if (!mm_scene_pause_edit(&p->reason, &p->delay, &edit))
@@ -415,12 +422,12 @@ int mm_scene_pause_undo(MMScenePauseUndo *p, const MMSceneEditUndoServices *s)
     s->flush(s->context);
     return 1;
 }
-int mm_scene_background_undo(MMSceneBackgroundUndo *p, const MMSceneEditUndoServices *s)
+int mm_scene_background_undo(MMSceneBackgroundUndo *p, MMI32 frame, const MMSceneEditUndoServices *s)
 {
     MMSceneEditServices edit;
     MMTag old;
     MMI32 camera, previous;
-    if (!s->switch_scene(s->context) || (!p->background && !s->seek_frame(s->context)))
+    if (!s->switch_scene(s->context) || (!p->background && !seek_saved_frame(frame, s)))
         return undo_failed(s);
     edit = s->scene_edit(s->context);
     if (p->background)

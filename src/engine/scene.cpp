@@ -2739,7 +2739,7 @@ SceneUndoPause::~SceneUndoPause(void)
 struct SceneEditUndoHost
 {
     PMovie movie;
-    long scene, frame;
+    long scene;
 
     MMSceneEditUndoServices Services();
 };
@@ -2752,9 +2752,9 @@ MMSceneEditUndoServices SceneEditUndoHost::Services()
         auto h = static_cast<SceneEditUndoHost *>(p);
         return h->movie->FSwitchScen(h->scene);
     };
-    s.seek_frame = [](void *p) -> int {
+    s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
         auto h = static_cast<SceneEditUndoHost *>(p);
-        return h->movie->Pscen()->FGotoFrm(h->frame);
+        Scene::_BindRuntime(h->movie->Pscen(), runtime);
     };
     s.scene_edit = [](void *p) -> MMSceneEditServices {
         return static_cast<SceneEditUndoHost *>(p)->movie->Pscen()->_EditServices();
@@ -2766,9 +2766,9 @@ MMSceneEditUndoServices SceneEditUndoHost::Services()
 bool SceneUndoPause::FDo(PDocumentBase pdocb)
 {
     AssertThis(0);
-    SceneEditUndoHost host = {Pmvie(), Iscen(), Nfrm()};
+    SceneEditUndoHost host = {Pmvie(), Iscen()};
     auto s = host.Services();
-    return mm_scene_pause_undo(&_edit, &s) != 0;
+    return mm_scene_pause_undo(&_edit, Nfrm(), &s) != 0;
 }
 
 /****************************************************
@@ -2855,9 +2855,9 @@ SceneUndoBackground::~SceneUndoBackground(void)
 bool SceneUndoBackground::FDo(PDocumentBase pdocb)
 {
     AssertThis(0);
-    SceneEditUndoHost host = {Pmvie(), Iscen(), Nfrm()};
+    SceneEditUndoHost host = {Pmvie(), Iscen()};
     auto s = host.Services();
-    return mm_scene_background_undo(&_edit, &s) != 0;
+    return mm_scene_background_undo(&_edit, Nfrm(), &s) != 0;
 }
 
 /****************************************************

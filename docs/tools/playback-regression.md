@@ -45762,3 +45762,34 @@ positions. All 18 retail comparison verdicts repeated, including the
 existing differences.
 
 Evidence is in `tmp/c89-transition-undo-runtime`.
+
+## C89 pause and camera undo frame seeks (9 December 2026)
+
+Pause and camera undo use the live C89 scene seek after switching scenes.
+The C fixture forces a caption seek failure and checks that undo retains the
+partial frame, skips the edit and flushes sound before clearing the payload.
+It also verifies that background replacement keeps the current frame.
+
+Native x64, Classic x86 and live SDL Studio undid from frame two and redid
+from frame seven. Both edits returned to frame five. The two native scene-edit
+traces matched their prior builds byte for byte. All 102 focused checks passed,
+including strict C89 and Marcus's C89 source check. Scene content, scene events,
+scene runtime, world, actor and Classic sound traces matched. Studio and Marcus
+rebuilt, and Marcus relaunched.
+
+Live Studio saved the eight-frame movie twice with identical bytes. On reopen,
+the camera cut was still at frame five. Suite `20261209T220133Z-18fc450e`
+completed twelve runs. Both ports matched all eight retail seek images of the
+saved movie, and all three players presented the eight frames in order. The
+dissolve case reproduced 60 seek images and 60 playback positions per port and
+all 18 prior retail verdicts.
+
+The recorded time between frames five and six was 8.507 seconds in retail,
+8.506 seconds in SDL Studio and 0.668 seconds in Marcus. The older Marcus build
+held the same frame for 0.670 seconds in `20261209T220348Z-59168cc9`. The stored
+delay is 500, which retail and Studio schedule as 60 Hz ticks. Marcus currently
+uses milliseconds. The general timing comparator reported SDL Studio timing as
+different and Marcus timing as inconclusive. The durations above come directly
+from the captured frame timestamps.
+
+Evidence is in `tmp/c89-pause-camera-undo-runtime`.

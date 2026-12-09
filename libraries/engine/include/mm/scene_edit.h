@@ -105,10 +105,12 @@ extern "C"
     int mm_scene_pause_undo_edit(MMI32 reason, MMI32 delay, const MMSceneEditServices *);
     int mm_scene_camera_undo_edit(MMI32 camera, const MMSceneEditServices *);
     int mm_scene_background_undo_edit(MMTag *, const MMSceneEditServices *);
+    struct MMSceneRuntimeServices;
     typedef struct MMSceneEditUndoServices
     {
         void *context;
-        int (*switch_scene)(void *), (*seek_frame)(void *);
+        int (*switch_scene)(void *);
+        void (*bind_runtime)(void *, struct MMSceneRuntimeServices *);
         /* Bind the selected scene after any required seek. */
         MMSceneEditServices (*scene_edit)(void *);
         void (*flush)(void *), (*clear)(void *);
@@ -118,8 +120,8 @@ extern "C"
      * failures retain completed scene mutations and leave saved background/camera
      * state unchanged. Pause fields swap directly through core. Flush precedes clear
      * on failure; clear may destroy the undo object, so no state is accessed afterward. */
-    int mm_scene_pause_undo(MMScenePauseUndo *, const MMSceneEditUndoServices *);
-    int mm_scene_background_undo(MMSceneBackgroundUndo *, const MMSceneEditUndoServices *);
+    int mm_scene_pause_undo(MMScenePauseUndo *, MMI32 frame, const MMSceneEditUndoServices *);
+    int mm_scene_background_undo(MMSceneBackgroundUndo *, MMI32 frame, const MMSceneEditUndoServices *);
 #ifdef __cplusplus
 }
 #endif
