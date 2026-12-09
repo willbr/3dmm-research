@@ -6647,6 +6647,11 @@ Single-actor and group track undo share the C89 scene preparation. It binds
 the selected scene runtime, seeks, flushes sound and resolves the active scene
 again. A failed seek clears undo with its partial frame state, then returns
 without touching an owner that clearing can destroy.
+After a successful track exchange, single-actor undo marks the movie dirty and
+refreshes the sound indicator through the scene runtime before updating
+selection and the range. Group track undo commits every exchange and updates
+selection before publishing the dirty state and marker once. An unsuccessful
+group exchange restores the previous tracks without these completion effects.
 It retains the outgoing actor before removal/replacement, publishes changed IDs
 before insertion, retains name/ID mutations on insertion failure, and releases
 the incoming snapshot before clearing its pointer. Range invalidation precedes

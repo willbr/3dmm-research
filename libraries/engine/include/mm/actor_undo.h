@@ -57,7 +57,6 @@ typedef struct MMActorUndoServices
     /* Swap a prepared revision and evaluate. Even on failure, it holds the
      * displaced live track so the group can restore it without cloning. */
     int (*restore_track)(void *, void *actor, MMActorTrackRevision *, MMI32 frame);
-    void (*tracks_changed)(void *, void *scene);
     void (*thaw_actor)(void *, void *actor);
     int (*exchange_text)(void *, void *movie, void *actor, MMActorTextRevision *, MMMovieTitle *, MMI32 frame);
     void (*release_template)(void *, void *template_object);
@@ -70,6 +69,8 @@ int mm_actor_undo_set_name(MMActorUndoState *, const void *, MMU32 count);
 /* Switch, seek and flush, then return the active scene. A failed seek clears
  * undo. Pass a copy of the saved movie/scene/frame context. */
 void *mm_actor_undo_prepare_scene(const MMMovieUndoContext *, const MMActorUndoServices *);
+/* Publish a committed track edit before extending the scene range. */
+void mm_actor_undo_tracks_changed(void *scene, const MMActorUndoServices *);
 /* Valid initialized movie/scene/actor handles are required. Callbacks cannot
  * reenter this controller except invoke_undo (virtual dispatch for redo).
  * find_name borrows native units until the next roll-call mutation. The

@@ -24,7 +24,7 @@ typedef struct Fixture
     MMActorUndoState history[2];
     MMActorTrackRevision tracks[2];
     MMSceneOwner scene;
-    int restored, selected, changed, flushed;
+    int restored, selected, dirtied, indicators, invalidated, flushed;
     Child *retained_at_resize;
 } Fixture;
 
@@ -217,7 +217,21 @@ static MMActorUndoState *child_state(void *p, void *item)
 static int switch_track_scene(void *p, void *movie, MMI32 scene) { return p == movie && scene == 7; }
 static void *track_movie(void *p, void *movie) { CHECK(p == movie); return p; }
 static int idle(void *p) { (void)p; return 0; }
-static void notice(void *p, int kind, int value) { (void)p; (void)kind; (void)value; }
+static void notice(void *p, int kind, int value)
+{
+    Fixture *f = p;
+    if (kind == MM_SCENE_DIRTY)
+    {
+        CHECK(f->restored == 2 * f->selected && f->selected == f->dirtied + 1 &&
+              f->invalidated == f->dirtied && f->flushed == 2 * f->dirtied + 1);
+        ++f->dirtied;
+    }
+    if (kind == MM_SCENE_SOUND_INDICATOR && f->dirtied > f->indicators)
+    {
+        CHECK(!value && f->dirtied == f->invalidated + 1);
+        ++f->indicators;
+    }
+}
 static void bind_track_runtime(void *p, void *scene, MMSceneRuntimeServices *out)
 {
     Fixture *f = p;
@@ -270,7 +284,12 @@ static void select_track_actor(void *p, void *scene, void *actor)
     ++f->selected;
 }
 
-static void tracks_changed(void *p, void *scene) { CHECK(p == scene); ++((Fixture *)p)->changed; }
+static void invalidate_range(void *p, void *scene)
+{
+    Fixture *f = p;
+    CHECK(p == scene && f->dirtied == f->indicators && f->indicators == f->invalidated + 1);
+    ++f->invalidated;
+}
 
 static void test_track_moves(void)
 {
@@ -288,8 +307,7 @@ static void test_track_moves(void)
     s.view = track_movie;
     s.text_mode = actor_view;
     s.select_actor = select_track_actor;
-    s.tracks_changed = tracks_changed;
-    s.invalidate_range = tracks_changed;
+    s.invalidate_range = invalidate_range;
     for (failure = 0; failure < 4; ++failure)
     {
         init_moves(&f);
@@ -312,7 +330,7 @@ static void test_track_moves(void)
         f.fail_child = failure == 3 ? 2 : 0;
         CHECK(mm_actor_move_group_toggle_tracks(f.moves, &f.move_services, &s) == !failure);
         CHECK(f.restored == (failure == 3 ? 4 : failure ? 0 : 2));
-        CHECK(f.selected == !failure && f.changed == (failure ? 0 : 2));
+        CHECK(f.selected == !failure && f.dirtied == !failure && f.indicators == !failure && f.invalidated == !failure);
         CHECK(f.flushed == (failure == 1 ? 1 : 2));
         for (i = 0; i < 2; ++i)
         {
@@ -325,6 +343,7 @@ static void test_track_moves(void)
         {
             f.scene.data.currentFrame = 17;
             CHECK(mm_actor_move_group_toggle_tracks(f.moves, &f.move_services, &s));
+            CHECK(f.dirtied == 2 && f.indicators == 2 && f.invalidated == 2);
             for (i = 0; i < 2; ++i)
                 CHECK(f.tracks[i].origin.dxr == 5 + i);
         }

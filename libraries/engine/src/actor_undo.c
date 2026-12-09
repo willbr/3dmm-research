@@ -64,6 +64,14 @@ void *mm_actor_undo_prepare_scene(const MMMovieUndoContext *base, const MMActorU
     s->flush(s->context, base->movie);
     return s->current_scene(s->context, base->movie);
 }
+
+void mm_actor_undo_tracks_changed(void *scene, const MMActorUndoServices *s)
+{
+    MMSceneRuntimeServices runtime;
+    s->bind_runtime(s->context, scene, &runtime);
+    runtime.notice(runtime.context, MM_SCENE_DIRTY, 0);
+    mm_scene_refresh_sound_indicator(&runtime);
+}
 int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
 {
     MMMovieUndoContext base = *state->base;
@@ -94,6 +102,7 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
         if (applied)
         {
             int actor_view = state->sound || state->select_in_actor_view;
+            mm_actor_undo_tracks_changed(scene, s);
             if (state->sooner_later && s->thaw_actor)
                 s->thaw_actor(s->context, old);
             view = actor_view ? s->view(s->context, base.movie) : NULL;

@@ -46044,3 +46044,33 @@ requests. Mixed audio still differed from retail in both ports, and the
 Marcus capture has no sound request observer.
 
 Evidence is in `tmp/c89-scene-runtime-sound-indicator`.
+
+## C89 actor track undo completion effects (9 December 2026)
+
+Single-actor track undo now marks the movie dirty and updates the sound
+indicator through the C89 scene runtime immediately after a successful
+exchange. Group undo does this once, after every revision has committed
+and selection has updated. The C fixtures check both orders, clear and set
+the indicator from the exchanged actor cue, and check that a failed
+exchange leaves the original tracks without these completion effects.
+
+The SDL x64 and standalone x86 checks passed, including strict C89 and the
+Marcus C89 check. Native tests replayed a grouped resize and move from
+another frame and checked both poses. The group undo, actor and scene
+traces matched their baselines. Studio and Marcus rebuilt, and Marcus
+relaunched.
+
+Live Studio restored a transform from the second scene and undid and redid
+motion and queued actor cues. The motion cue's marker disappeared on undo
+and reappeared on redo. Poses, marker images, and saved movies matched the
+preceding build, and reopen reproduced the edited state.
+
+Suite `20261209T232420Z-81837e08` completed all twelve runs. Studio, Marcus
+and retail presented all 24 authored positions in order. Each port matched
+18 retail seek images and reproduced the earlier images on the other six
+positions. Studio also matched all three retail sound requests. The actor
+sound fixture's mixed audio still differed in both ports. Studio timing
+differed on both fixtures. Marcus timing was inconclusive with the available
+capture markers.
+
+Evidence is in `tmp/c89-actor-undo-scene-refresh`.

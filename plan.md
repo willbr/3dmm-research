@@ -5502,8 +5502,14 @@ views. Actor edit rollback restores the closing frame, flushes queued sound,
 refreshes the indicator and invalidates the views and scrollbars. The movie's
 scene switch no longer binds a sound editor for indicator refresh.
 
-Next, move dirty and sound indicator updates after single and group actor
-track undo into the C89 controller.
+Single and group actor track undo now mark the movie dirty and refresh the
+sound indicator through the C89 scene runtime. Single undo refreshes
+immediately after a successful exchange. Group undo refreshes once after all
+revisions commit and selection updates. Both refresh before recalculating the
+scene range, and failed exchanges skip these effects.
+
+Next, bind the live actor track services in C89 undo and retire the native
+track exchange and restore callbacks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

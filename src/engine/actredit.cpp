@@ -496,11 +496,7 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
     s.exchange_track=[](void *, void *p, MMActorTrackRevision *revision, MMI32 frame) -> int {
         auto actor = static_cast<PActor>(p);
         const auto edit = actor->_SubrouteEditServices();
-        if (!mm_actor_owner_exchange_track(&actor->_owner, revision, frame, &edit))
-            return 0;
-        actor->_Scene()->MarkDirty();
-        actor->_Scene()->UpdateSndFrame();
-        return 1;
+        return mm_actor_owner_exchange_track(&actor->_owner, revision, frame, &edit);
     };
     s.restore_track = [](void *, void *p, MMActorTrackRevision *revision, MMI32 frame) {
         auto actor = static_cast<PActor>(p);
@@ -513,11 +509,6 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
         return mm_movie_exchange_text(actor, revision, name, frame, &edit);
     };
     s.release_template = [](void *, void *owner) { mm_template_owner_release(static_cast<PTemplate>(owner)); };
-    s.tracks_changed = [](void *, void *p) {
-        auto scene = static_cast<PScene>(p);
-        scene->MarkDirty();
-        scene->UpdateSndFrame();
-    };
     s.thaw_actor = [](void *, void *p) {
         mm_actor_owner_freeze_time(&static_cast<PActor>(p)->_owner, 0);
     };
