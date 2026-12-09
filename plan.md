@@ -4780,9 +4780,15 @@ advancing into the next chunk. Chomp gives it the archive writer so C can
 release the compiled script after publication. The native adapters supply
 tokens, source positions and message output.
 
-Next, feed Chomp's C89 chunky lexer tokens directly into the shared script and
-assembly parsers. Preserve source locations and the editor lexer interface for
-callers that supply custom number tokens.
+Chomp now uses one C89 cursor for assembly, collections and script compilation.
+C owns the `SET` table and passes counted tokens straight from the lexer. Clean
+archive reads apply separators, signs and format modes in C. Scripts read raw
+tokens from the same cursor, and source positions continue to come from the
+base lexer. The editor lexer still supports custom number readers.
+
+Next, move Chomp's chunk payload preparation and publication into the C archive
+writer. Share its block ownership, packing and error reporting across ordinary
+chunks, collections and imported resources.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

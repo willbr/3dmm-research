@@ -38,7 +38,6 @@ bool AppendCompilerInput(FileByteStream &stream, const MMBlockFile &input)
 }
 
 RTCLASS(Compiler)
-RTCLASS(CompilerLexer)
 RTCLASS(Decompiler)
 
 PZString _mpertpsz[] = {
@@ -107,6 +106,7 @@ Compiler::Compiler(void)
 Compiler::~Compiler(void)
 {
     ReleasePpo(&_pcfl);
+    mm_chunky_input_dispose(&_input);
     ReleasePpo(&_pchlx);
 }
 
@@ -134,6 +134,8 @@ void Compiler::MarkMem(void)
     MarkMemObj(_pcfl);
     MarkMemObj(&_bsf);
     MarkMemObj(_pchlx);
+    MarkPv(_input.lexer.storage.buffers[0].data);
+    MarkPv(_input.lexer.storage.buffers[1].data);
 }
 #endif // DEBUG
 
@@ -165,27 +167,15 @@ void Compiler::_Error(LegacyLong ert, PZString pszMessage)
     _pmsnkError->ReportLine(stn.Psz());
 }
 
-MMChunkySourceToken Compiler::_SourceToken(PToken ptok)
-{
-    const bool text = ptok->tt == ttString;
-    return {static_cast<int>(ptok->tt), ptok->tt == ttLong ? static_cast<MMI32>(ptok->lw) : 0,
-            text ? ptok->stn.Prgch() : nullptr, text ? static_cast<MMU32>(ptok->stn.Cch()) : 0};
-}
-
-MMChunkySource Compiler::_ChunkySource(SourceCursor *cursor)
+MMChunkySource Compiler::_ChunkySource()
 {
     MMChunkySource source{};
-    source.context = cursor;
+    source.context = this;
     source.next = [](void *context, MMChunkySourceToken *out, int mode) -> int {
-        auto input = static_cast<SourceCursor *>(context);
-        const bool found = mode == MM_CHUNKY_READ_RAW ? input->compiler->_pchlx->FGetTok(input->token)
-            : input->compiler->_FGetCleanTok(input->token, mode == MM_CHUNKY_READ_CLEAN_EOF);
-        if (found)
-            *out = _SourceToken(input->token);
-        return found;
+        return mm_chunky_input_next(&static_cast<Compiler *>(context)->_input, out, mode);
     };
     source.report = [](void *context, int error) {
-        auto compiler = static_cast<SourceCursor *>(context)->compiler;
+        auto compiler = static_cast<Compiler *>(context);
         if (error == ertBodyAlignRange)
         {
             String format;
@@ -197,49 +187,20 @@ MMChunkySource Compiler::_ChunkySource(SourceCursor *cursor)
             compiler->_Error(error);
     };
     source.append = [](void *context, const void *bytes, MMU32 size) -> int {
-        auto compiler = static_cast<SourceCursor *>(context)->compiler;
+        auto compiler = static_cast<Compiler *>(context);
         return compiler->FError() || compiler->_bsf.FReplace(const_cast<void *>(bytes), size, compiler->_bsf.IbMac(), 0);
     };
     source.size = [](void *context) -> MMU32 {
-        return static_cast<SourceCursor *>(context)->compiler->_bsf.IbMac();
+        return static_cast<Compiler *>(context)->_bsf.IbMac();
     };
     source.import_file = [](void *context) {
-        static_cast<SourceCursor *>(context)->compiler->_ParseBodyFile();
+        static_cast<Compiler *>(context)->_ParseBodyFile();
     };
-    source.format = &_format;
+    source.format = &_input.format;
     source.unit_bytes = sizeof(achar);
     source.native_encoding = koskCur;
     source.native_order = kboCur;
     return source;
-}
-
-/***************************************************************************
-    Get a token, automatically handling mode change commands and negatives.
-    Return true iff *ptok is valid, not whether an error occurred.
-***************************************************************************/
-bool Compiler::_FGetCleanTok(Token *ptok, bool fEofOk)
-{
-    AssertThis(0);
-    AssertVarMem(ptok);
-
-    static const MMChunkyFormats formats{MacWin(kboCur, kboOther), MacWin(kboOther, kboCur), koskMac, koskWin};
-    int sign = 0;
-    while (_pchlx->FGetTokSkipSemi(ptok))
-    {
-        MMI32 value = ptok->tt == ttLong ? ptok->lw : 0;
-        if (!mm_chunky_clean_token(&_format, &formats, ptok->tt, &value, &sign))
-            continue;
-        if (ptok->tt == ttLong)
-            ptok->lw = value;
-        if (sign)
-            _Error(ertSyntax);
-        return fTrue;
-    }
-    if (sign)
-        _Error(ertSyntax);
-    if (!fEofOk)
-        _Error(ertEof);
-    return fFalse;
 }
 
 /***************************************************************************
@@ -248,9 +209,9 @@ bool Compiler::_FGetCleanTok(Token *ptok, bool fEofOk)
 void Compiler::_SkipPastTok(LegacyLong tt)
 {
     AssertThis(0);
-    Token tok;
+    MMChunkySourceToken tok;
 
-    while (_FGetCleanTok(&tok) && tt != tok.tt)
+    while (mm_chunky_input_next(&_input, &tok, MM_CHUNKY_READ_CLEAN) && tt != tok.kind)
         ;
 }
 
@@ -264,9 +225,7 @@ bool Compiler::_FParseParenHeader(PHP *prgphp, LegacyLong cphpMax, LegacyLong *p
     AssertPvCb(prgphp, LwMul(cphpMax, size(PHP)));
     AssertVarMem(pcphp);
 
-    Token token;
-    SourceCursor cursor{this, &token};
-    const auto source = _ChunkySource(&cursor);
+    const auto source = _ChunkySource();
     const MMI32 count = mm_chunky_parse_header(&source, prgphp, cphpMax);
     if (count < 0)
     {
@@ -287,7 +246,7 @@ void Compiler::_ParseBodyFile(void)
     MMBlockFile input;
     const auto files = KauaiWorkingFileServices();
 
-    if (!_pchlx->FGetPath(&fni))
+    if (!_FGetPath(&fni))
     {
         _Error(ertBodyFile);
         _SkipPastTok(ttEndChunk);
@@ -354,9 +313,9 @@ void Compiler::_ParseBodyMeta(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
     Filename fni;
     DataBlock blck;
     PPicture ppic;
-    Token tok;
+    MMChunkySourceToken tok;
 
-    if (!_pchlx->FGetPath(&fni))
+    if (!_FGetPath(&fni))
     {
         _Error(ertBodyFile);
         _SkipPastTok(ttEndChunk);
@@ -379,7 +338,7 @@ void Compiler::_ParseBodyMeta(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
     }
     ReleasePpo(&ppic);
 
-    if (_FGetCleanTok(&tok) && ttEndChunk != tok.tt)
+    if (mm_chunky_input_next(&_input, &tok, MM_CHUNKY_READ_CLEAN) && ttEndChunk != tok.kind)
     {
         _Error(ertNeedEndChunk);
         _SkipPastTok(ttEndChunk);
@@ -394,7 +353,7 @@ void Compiler::_ParseBodyBitmap(bool fPack, bool fMask, ChunkTagOrType ctg, Chun
     AssertThis(0);
     Filename fni;
     DataBlock blck;
-    Token tok;
+    MMChunkySourceToken tok;
     PHP rgphp[3];
     LegacyLong cphp;
     PMaskedBitmapMBMP pmbmp = pvNil;
@@ -406,7 +365,7 @@ void Compiler::_ParseBodyBitmap(bool fPack, bool fMask, ChunkTagOrType ctg, Chun
         return;
     }
 
-    if (!_pchlx->FGetPath(&fni))
+    if (!_FGetPath(&fni))
     {
         _Error(ertBodyFile);
         goto LFail;
@@ -431,7 +390,7 @@ void Compiler::_ParseBodyBitmap(bool fPack, bool fMask, ChunkTagOrType ctg, Chun
     }
     ReleaseMaskedBitmap(&pmbmp);
 
-    if (_FGetCleanTok(&tok) && ttEndChunk != tok.tt)
+    if (mm_chunky_input_next(&_input, &tok, MM_CHUNKY_READ_CLEAN) && ttEndChunk != tok.kind)
     {
         _Error(ertNeedEndChunk);
     LFail:
@@ -447,10 +406,10 @@ void Compiler::_ParseBodyPalette(bool fPack, ChunkTagOrType ctg, ChunkNumber cno
     AssertThis(0);
     Filename fni;
     DataBlock blck;
-    Token tok;
+    MMChunkySourceToken tok;
     PDynamicArray pglclr;
 
-    if (!_pchlx->FGetPath(&fni))
+    if (!_FGetPath(&fni))
     {
         _Error(ertBodyFile);
         goto LFail;
@@ -472,7 +431,7 @@ void Compiler::_ParseBodyPalette(bool fPack, ChunkTagOrType ctg, ChunkNumber cno
     }
     ReleasePpo(&pglclr);
 
-    if (_FGetCleanTok(&tok) && ttEndChunk != tok.tt)
+    if (mm_chunky_input_next(&_input, &tok, MM_CHUNKY_READ_CLEAN) && ttEndChunk != tok.kind)
     {
         _Error(ertNeedEndChunk);
     LFail:
@@ -488,10 +447,10 @@ void Compiler::_ParseBodyMidi(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
     AssertThis(0);
     Filename fni;
     DataBlock blck;
-    Token tok;
+    MMChunkySourceToken tok;
     PMidiStream pmids;
 
-    if (!_pchlx->FGetPath(&fni))
+    if (!_FGetPath(&fni))
     {
         _Error(ertBodyFile);
         goto LFail;
@@ -513,7 +472,7 @@ void Compiler::_ParseBodyMidi(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
     }
     ReleasePpo(&pmids);
 
-    if (_FGetCleanTok(&tok) && ttEndChunk != tok.tt)
+    if (mm_chunky_input_next(&_input, &tok, MM_CHUNKY_READ_CLEAN) && ttEndChunk != tok.kind)
     {
         _Error(ertNeedEndChunk);
     LFail:
@@ -561,7 +520,7 @@ void Compiler::_ParseBodyCursor(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
     DataBlock blck;
     MMBlockFile input = {};
     const auto files = KauaiWorkingFileServices();
-    Token tok;
+    MMChunkySourceToken tok;
     LegacyLong ccurdir, cbBits, cbSrc;
     CursorOnFile curf;
     short rgsw[3];
@@ -571,7 +530,7 @@ void Compiler::_ParseBodyCursor(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
     PGeneralGroup pggcurf = pvNil;
     HQ hq = hqNil;
 
-    if (!_pchlx->FGetPath(&fni))
+    if (!_FGetPath(&fni))
     {
         _Error(ertBodyFile);
         _SkipPastTok(ttEndChunk);
@@ -687,7 +646,7 @@ LFail:
     }
     ReleasePpo(&pggcurf);
 
-    if (_FGetCleanTok(&tok) && ttEndChunk != tok.tt)
+    if (mm_chunky_input_next(&_input, &tok, MM_CHUNKY_READ_CLEAN) && ttEndChunk != tok.kind)
     {
         _Error(ertNeedEndChunk);
         _SkipPastTok(ttEndChunk);
@@ -705,9 +664,7 @@ void Compiler::_ParseBodyCollection(bool fPack, int kind, ChunkTagOrType ctg, Ch
         ChunkNumber number;
     } target{this, fPack, ctg, cno};
 
-    Token token;
-    SourceCursor cursor{this, &token};
-    const auto source = _ChunkySource(&cursor);
+    const auto source = _ChunkySource();
     const auto allocator = Group::CollectionAllocator();
     MMChunkyCollectionHost host{};
     host.context = &target;
@@ -745,10 +702,12 @@ void Compiler::_ParseBodyCollection(bool fPack, int kind, ChunkTagOrType ctg, Ch
 void Compiler::_ParseBodyScript(bool fPack, bool fInfix, ChunkTagOrType ctg, ChunkNumber cno)
 {
     AssertThis(0);
-    ScriptLexerSource source{_pchlx, _pmsnkError, {}};
-    const auto input = source.Input(MM_SCRIPT_KIDSPACE);
-    const MMScriptCompileOptions options{ScriptCompiler::kswCurSccg, ScriptCompiler::kswBackSccg, fInfix,
-                                         ttEndChunk, ScriptLexerSource::Report, &source};
+    const MMScriptInput input{&_input, mm_chunky_input_script, MM_SCRIPT_KIDSPACE};
+    const MMScriptCompileOptions options{ScriptCompiler::kswCurSccg, ScriptCompiler::kswBackSccg, fInfix, ttEndChunk,
+        [](void *context, int reason) {
+            auto compiler = static_cast<Compiler *>(context);
+            ReportScriptCompileError(compiler->_pchlx, compiler->_pmsnkError, reason);
+        }, this};
     const auto writer = mm_chunk_owner_writer(_pcfl->ReadOwner());
     LegacyLong format = cfmtNil;
     switch (mm_script_compile_archive(&ScriptHost(), &input, &options, &writer, ctg, cno,
@@ -861,9 +820,7 @@ void Compiler::_ParseSpecialBody(int kind, bool fPack, ChunkTagOrType ctg, Chunk
 
 void Compiler::_Assemble(void)
 {
-    Token token;
-    SourceCursor cursor{this, &token};
-    const auto source = _ChunkySource(&cursor);
+    const auto source = _ChunkySource();
     const auto allocator = Group::CollectionAllocator();
     MMChunkyAssemblyHost host{};
     host.context = this;
@@ -986,8 +943,10 @@ PChunkyFile Compiler::PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFi
     AssertPo(pmsnk, 0);
     PChunkyFile pcfl;
 
-    if (pvNil == (_pchlx = NewObj CompilerLexer(pbsfSrc, pstnFile)))
+    _pchlx = NewObj LexerBase(pbsfSrc, pstnFile);
+    if (!_pchlx || !mm_chunky_input_init(&_input, _pchlx->CoreLexer(), KauaiCopyAllocator()))
     {
+        ReleasePpo(&_pchlx);
         pmsnk->ReportLine(PszLit("Memory failure"));
         return pvNil;
     }
@@ -995,15 +954,16 @@ PChunkyFile Compiler::PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFi
     if (pvNil == (_pcfl = ChunkyFile::PcflCreate(pfniDst, fcflWriteEnable)))
     {
         pmsnk->ReportLine(PszLit("Couldn't create destination file"));
+        mm_chunky_input_dispose(&_input);
         ReleasePpo(&_pchlx);
         return pvNil;
     }
 
     _pmsnkError = pmsnk;
-    _format.string_mode = smStz;
-    _format.number_bytes = size(LegacyLong);
-    _format.byte_order = kboCur;
-    _format.os_kind = koskCur;
+    _input.format = {smStz, size(LegacyLong), kboCur, koskCur};
+    _input.codes = {MacWin(kboCur, kboOther), MacWin(kboOther, kboCur), koskMac, koskWin};
+    _input.context = this;
+    _input.report = [](void *context, int error) { static_cast<Compiler *>(context)->_Error(error); };
 
     _Assemble();
 
@@ -1012,6 +972,7 @@ PChunkyFile Compiler::PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFi
         ReleasePpo(&_pcfl);
         pfniDst->FDelete();
     }
+    mm_chunky_input_dispose(&_input);
     ReleasePpo(&_pchlx);
 
     pcfl = _pcfl;
@@ -1020,50 +981,16 @@ PChunkyFile Compiler::PcflCompile(PFileByteStream pbsfSrc, PString pstnFile, PFi
     return pcfl;
 }
 
-CompilerLexer::CompilerLexer(PFileByteStream pbsf, PString pstnFile) : CompilerLexer_PAR(pbsf, pstnFile)
-{
-    mm_chunky_lexer_init(&_chunky, sizeof(achar), KauaiCopyAllocator());
-    AssertThis(0);
-}
-
-CompilerLexer::~CompilerLexer(void)
-{
-    mm_chunky_lexer_dispose(&_chunky);
-}
-
-bool CompilerLexer::FGetTok(PToken ptok)
-{
-    return _FReadToken(ptok, &_chunky);
-}
-
-/***************************************************************************
-    Reads in the next token.  Skips semicolons and commas.
-***************************************************************************/
-bool CompilerLexer::FGetTokSkipSemi(PToken ptok)
-{
-    AssertThis(0);
-    AssertVarMem(ptok);
-
-    // skip comma and semicolon separators
-    while (FGetTok(ptok))
-    {
-        if (ttComma != ptok->tt && ttSemi != ptok->tt)
-            return fTrue;
-    }
-
-    return fFalse;
-}
-
 /***************************************************************************
     Reads a path and builds an Filename.
 ***************************************************************************/
-bool CompilerLexer::FGetPath(Filename *pfni)
+bool Compiler::_FGetPath(Filename *pfni)
 {
     AssertThis(0);
     AssertPo(pfni, 0);
     String stn;
 
-    if (!_FReadPath(&stn))
+    if (!_pchlx->FReadPath(&stn))
         return fFalse;
 
 #ifdef WIN
@@ -1090,28 +1017,6 @@ bool CompilerLexer::FGetPath(Filename *pfni)
     return pfni->FBuildFromPath(&stn) && pfni->FResolveCase();
 #endif
 }
-
-#ifdef DEBUG
-/***************************************************************************
-    Assert that the CompilerLexer is a valid object.
-***************************************************************************/
-void CompilerLexer::AssertValid(LegacyUlong grf)
-{
-    CompilerLexer_PAR::AssertValid(grf);
-    Assert(_chunky.variables.unit_bytes == sizeof(achar), "bad Chunky lexer text width");
-}
-
-/***************************************************************************
-    Mark memory for the CompilerLexer object.
-***************************************************************************/
-void CompilerLexer::MarkMem(void)
-{
-    AssertValid(0);
-    CompilerLexer_PAR::MarkMem();
-    MarkPv(_chunky.storage.buffers[0].data);
-    MarkPv(_chunky.storage.buffers[1].data);
-}
-#endif
 
 #ifdef DEBUG
 void Decompiler::AssertValid(LegacyUlong grf)

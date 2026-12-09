@@ -18,8 +18,6 @@
 #include "mm/lexer.h"
 #include "mm/wide.h"
 
-struct MMChunkyLexer;
-
 struct Token
 {
     LegacyLong tt;
@@ -55,7 +53,6 @@ class LexerBase : public LexerBase_PAR
 
   protected:
     PFileObject _pfil; // exactly one of _pfil, _pbsf should be non-nil
-    bool _FReadToken(PToken ptok, MMChunkyLexer *chunky);
     bool _FFetchRgch(achar *pch);
     void _Advance()
     {
@@ -65,8 +62,6 @@ class LexerBase : public LexerBase_PAR
     {
         ptok->lw = mm_lexer_number(&_lexer, static_cast<uchar>(ch), lwBase, cchMax);
     }
-    bool _FReadPath(PString path);
-
   public:
     LexerBase(PFileObject pfil, bool fUnionStrings = fTrue);
     LexerBase(PFileByteStream pbsf, PString pstnFile, bool fUnionStrings = fTrue);
@@ -76,6 +71,8 @@ class LexerBase : public LexerBase_PAR
     virtual LegacyLong CbExtra(void);
     virtual void GetExtra(void *pv);
 
+    MMLexer *CoreLexer() { return &_lexer; }
+    bool FReadPath(PString path);
     void GetStnFile(PString pstn);
     LegacyLong LwLine(void)
     {

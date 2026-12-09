@@ -2,7 +2,6 @@
    Licensed under the MIT License. */
 
 #include "util.h"
-#include "mm/chunky_lexer.h"
 #include <cstring>
 ASSERTNAME
 
@@ -100,7 +99,7 @@ bool LexerBase::_FFetchRgch(achar *pch)
     return true;
 }
 
-bool LexerBase::_FReadPath(PString path)
+bool LexerBase::FReadPath(PString path)
 {
     MMLexText text;
     if (!mm_lexer_path(&_lexer, &text))
@@ -121,18 +120,12 @@ void LexerBase::_ReadNumberToken(void *context, MMLexToken *token, unsigned firs
 
 bool LexerBase::FGetTok(PToken ptok)
 {
-    return _FReadToken(ptok, nullptr);
-}
-
-bool LexerBase::_FReadToken(PToken ptok, MMChunkyLexer *chunky)
-{
     AssertThis(0);
     AssertVarMem(ptok);
     NumberContext input{this, ptok};
     MMLexToken token;
     ptok->stn.SetNil();
-    const bool found = chunky ? mm_chunky_lexer_next(chunky, &_lexer, &token, _ReadNumberToken, &input) != 0
-                              : mm_lexer_next(&_lexer, &token, _ReadNumberToken, &input) != 0;
+    const bool found = mm_lexer_next(&_lexer, &token, _ReadNumberToken, &input) != 0;
     ptok->tt = token.kind;
     if (token.kind == ttLong)
         ptok->lw = token.number;

@@ -10,8 +10,7 @@
     Reviewed:
     Copyright (c) Microsoft Corporation
 
-    Header file for the Compiler class - the chunky compiler class, and
-    CompilerLexer - its lexer.
+    Header file for the chunky compiler and decompiler.
 
 ***************************************************************************/
 #ifndef CHCM_H
@@ -20,36 +19,11 @@
 
 namespace Chunky {
 
-// lookup table for keywords
+// Lookup table for keywords used by the SoftImage importer.
 struct LexerKeywordEntry
 {
     PZString pszKeyword;
     LegacyLong tt;
-};
-
-/***************************************************************************
-    Chunky Compiler lexer class.
-***************************************************************************/
-typedef class CompilerLexer *PCompilerLexer;
-#define CompilerLexer_PAR LexerBase
-#define kclsCompilerLexer 'CHLX'
-class CompilerLexer : public CompilerLexer_PAR
-{
-    RTCLASS_DEC
-    ASSERT
-    MARKMEM
-    NOCOPY(CompilerLexer)
-
-  private:
-    MMChunkyLexer _chunky;
-
-  public:
-    CompilerLexer(PFileByteStream pbsf, PString pstnFile);
-    ~CompilerLexer(void);
-
-    bool FGetTok(PToken ptok) override;
-    virtual bool FGetTokSkipSemi(PToken ptok); // also skip ';' & ','
-    virtual bool FGetPath(Filename *pfni);        // read a path
 };
 
 /***************************************************************************
@@ -69,25 +43,18 @@ class Compiler : public Compiler_PAR
     PChunkyFile _pcfl;       // current sub file
 
     FileByteStream _bsf;     // temporary buffer for the chunk data
-    PCompilerLexer _pchlx; // lexer for compiling
-    MMChunkyFormat _format;
+    PLexerBase _pchlx;
+    MMChunkyInput _input{};
     PMSNK _pmsnkError; // error message sink
     LegacyLong _cactError;   // how many errors we've encountered
 
   protected:
     using PHP = MMChunkyHeaderField;
 
-    struct SourceCursor
-    {
-        Compiler *compiler;
-        PToken token;
-    };
-
-    static MMChunkySourceToken _SourceToken(PToken ptok);
-    MMChunkySource _ChunkySource(SourceCursor *cursor);
+    MMChunkySource _ChunkySource();
     void _Error(LegacyLong ert, PZString pszMessage = pvNil);
     bool _FParseParenHeader(PHP *prgphp, LegacyLong cphpMax, LegacyLong *pcphp);
-    bool _FGetCleanTok(Token *ptok, bool fEofOk = fFalse);
+    bool _FGetPath(Filename *pfni);
     void _SkipPastTok(LegacyLong tt);
     void _ParseBodyFile(void);
 

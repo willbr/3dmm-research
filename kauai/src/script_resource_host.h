@@ -14,6 +14,8 @@ struct ScriptLexerSource
     static void Report(void *context, int reason);
 };
 
+void ReportScriptCompileError(PLexerBase lexer, PMSNK sink, int reason);
+
 static inline const MMScriptHost &ScriptHost()
 {
     static const MMScriptHost host = {

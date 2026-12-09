@@ -81,6 +81,27 @@ typedef struct MMChunkySourceToken
     MMU32 length;
 } MMChunkySourceToken;
 
+typedef struct MMChunkyInput
+{
+    MMLexer *base;
+    MMChunkyLexer lexer;
+    MMLexToken token;
+    MMChunkyFormat format;
+    MMChunkyFormats codes;
+    void *context;
+    void (*report)(void *, int error);
+} MMChunkyInput;
+
+/* Owns the source's SET table and borrows the base lexer. Keep the input in
+ * place after initialization and supply format codes before a cleaned read. */
+int mm_chunky_input_init(MMChunkyInput *, MMLexer *, const MMStorageAllocator *);
+void mm_chunky_input_dispose(MMChunkyInput *);
+/* Both adapters borrow text from this input until its next read. Scripts
+ * use raw tokens so the grammar receives separators, signs and names. */
+int mm_chunky_input_next(void *, MMChunkySourceToken *, int mode);
+struct MMScriptToken;
+int mm_chunky_input_script(void *, struct MMScriptToken *);
+
 typedef struct MMChunkyHeaderField
 {
     MMI32 number;

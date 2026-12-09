@@ -1,10 +1,82 @@
 /* Chunky source parsing converted from Kauai chcm.cpp by ShonK.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/chunky_source.h"
+#include "mm/script_compile.h"
 #include "mm/string_ops.h"
 #include "mm/string_wire.h"
 #include "mm/wide.h"
 #include <string.h>
+
+int mm_chunky_input_init(MMChunkyInput *input, MMLexer *base, const MMStorageAllocator *allocator)
+{
+    memset(input, 0, sizeof(*input));
+    if (!base || !mm_chunky_lexer_init(&input->lexer, base->unit_bytes, allocator))
+        return 0;
+    input->base = base;
+    return 1;
+}
+
+void mm_chunky_input_dispose(MMChunkyInput *input)
+{
+    if (!input->base)
+        return;
+    mm_chunky_lexer_dispose(&input->lexer);
+    input->base = NULL;
+}
+
+static int input_raw(MMChunkyInput *input)
+{
+    return mm_chunky_lexer_next(&input->lexer, input->base, &input->token, NULL, NULL);
+}
+
+static int input_clean(MMChunkyInput *input, int accept_eof)
+{
+    MMLexToken *token = &input->token;
+    int sign = 0;
+    while (input_raw(input))
+    {
+        if (token->kind == ttComma || token->kind == ttSemi ||
+            !mm_chunky_clean_token(&input->format, &input->codes, token->kind, &token->number, &sign))
+            continue;
+        if (sign && input->report)
+            input->report(input->context, ertSyntax);
+        return 1;
+    }
+    if (input->report)
+    {
+        if (sign)
+            input->report(input->context, ertSyntax);
+        if (!accept_eof)
+            input->report(input->context, ertEof);
+    }
+    return 0;
+}
+
+int mm_chunky_input_next(void *context, MMChunkySourceToken *out, int mode)
+{
+    MMChunkyInput *input = context;
+    const MMLexToken *token = &input->token;
+    if (!(mode == MM_CHUNKY_READ_RAW ? input_raw(input) : input_clean(input, mode == MM_CHUNKY_READ_CLEAN_EOF)))
+        return 0;
+    out->kind = token->kind;
+    out->number = token->kind == ttLong ? token->number : 0;
+    out->text = token->kind == ttString ? &token->text.units : NULL;
+    out->length = token->kind == ttString ? token->text.length : 0;
+    return 1;
+}
+
+int mm_chunky_input_script(void *context, MMScriptToken *out)
+{
+    MMChunkyInput *input = context;
+    const MMLexToken *token = &input->token;
+    if (!input_raw(input))
+        return 0;
+    out->kind = token->kind;
+    out->value = token->kind == ttLong ? token->number : 0;
+    out->text = &token->text.units;
+    out->length = token->text.length;
+    return 1;
+}
 
 int mm_chunky_copy_text(MMLexText *text, const MMChunkySourceToken *token, unsigned unit)
 {

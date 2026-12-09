@@ -2339,6 +2339,66 @@ static void source_report(void *context, int error)
     trace->errors[trace->error_count++] = error;
 }
 
+static void chunky_input(void)
+{
+    static const char program[] =
+        "; SET V = 7 SHORT MACBO -, V SCRIPT Return(V + 2); ENDCHUNK \"after\" \"script\" -";
+    const MMChunkyFormats codes = {1, 2, 3, 4};
+    const MMChunkyFormat format = {smStz, 4, 2, 4};
+    const MMScriptCompileOptions options = {10, 10, 1, ttEndChunk, NULL, NULL};
+    unsigned short wide[sizeof(program) - 1];
+    unsigned i, width;
+
+    for (i = 0; i < sizeof(wide) / sizeof(*wide); ++i)
+        wide[i] = (unsigned char)program[i];
+    for (width = 1; width <= 2; ++width)
+    {
+        Host host;
+        MMMemoryStream stream;
+        MMLexer lexer;
+        MMChunkyInput input;
+        MMScriptInput source = {NULL, mm_chunky_input_script, MM_SCRIPT_KIDSPACE};
+        MMChunkySourceToken token;
+        ChunkySourceTrace trace;
+        MMLexText text;
+        MMCompiledScript *script;
+        MMScriptVM vm;
+
+        init(&host);
+        host.host.unit_bytes = width;
+        memset(&trace, 0, sizeof(trace));
+        CHECK(mm_memory_stream_init(&stream, width == 1 ? (const void *)program : (const void *)wide,
+                                    (sizeof(program) - 1) * width));
+        CHECK(mm_lexer_init(&lexer, &stream.stream, width, 1));
+        CHECK(mm_chunky_input_init(&input, &lexer, NULL));
+        input.format = format;
+        input.codes = codes;
+        input.context = &trace;
+        input.report = source_report;
+        CHECK(mm_chunky_input_next(&input, &token, MM_CHUNKY_READ_RAW) && token.kind == ttSemi);
+        CHECK(mm_chunky_input_next(&input, &token, MM_CHUNKY_READ_CLEAN) && token.kind == ttLong && token.number == -7);
+        CHECK(input.format.number_bytes == 2 && input.format.byte_order == 1 && !trace.error_count);
+        CHECK(mm_chunky_input_next(&input, &token, MM_CHUNKY_READ_CLEAN) && token.kind == ttScript);
+
+        source.context = &input;
+        script = mm_script_compile_source(&host.host, &source, &options);
+        CHECK(script && mm_script_vm_init(&vm, NULL, width, NULL, NULL, NULL) == MM_STORAGE_OK);
+        CHECK(mm_script_vm_attach(&vm, script, 10, 10, NULL, 0));
+        mm_script_release(script);
+        CHECK(mm_script_vm_resume(&vm) && vm.result == 9);
+        mm_script_vm_dispose(&vm);
+
+        CHECK(mm_chunky_input_next(&input, &token, MM_CHUNKY_READ_CLEAN) && mm_chunky_copy_text(&text, &token, width));
+        check_lex_text(&text, width, "afterscript");
+        CHECK(!mm_chunky_input_next(&input, &token, MM_CHUNKY_READ_CLEAN_EOF));
+        CHECK(trace.error_count == 1 && trace.errors[0] == ertSyntax);
+        CHECK(!mm_chunky_input_next(&input, &token, MM_CHUNKY_READ_CLEAN));
+        CHECK(trace.error_count == 2 && trace.errors[1] == ertEof);
+        mm_chunky_input_dispose(&input);
+        CHECK(!host.collections_live);
+    }
+}
+
 static int source_read(void *context, MMChunkySourceToken *out, int mode)
 {
     ChunkySourceTrace *trace = context;
@@ -3157,6 +3217,7 @@ int main(void)
     lexer_tokens();
     chunky_tokens();
     chunky_modes();
+    chunky_input();
     chunky_source_headers();
     chunky_source_payload();
     chunky_source_strings();

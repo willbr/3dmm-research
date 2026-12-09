@@ -9728,6 +9728,14 @@ the C archive writer only after compilation succeeds and releases the script
 after the save attempt. The native lexer adapter supplies token text, source
 positions and the diagnostic sink.
 
+The chunky input cursor owns the lexer variable table, active format and token
+storage in C. Chomp's assembly and collection parsers borrow counted strings
+from the cursor and share C handling of signs, separators and the required
+or optional EOF diagnostic. The script compiler reads raw tokens from the same
+cursor, with `SET` lookup and source remapping applied by the lexer. Native
+filename resolution still reads paths from that base lexer. The editor's virtual
+number reader remains available at the native `LexerBase` boundary.
+
 Input uses one full-size SPEED allocation above 512 bytes, with a 512-byte
 stack fallback. The old fallback used a 1024-byte read limit for that 512-byte
 buffer; the C fallback is bounded to the actual buffer. Output keeps its
