@@ -1118,7 +1118,7 @@ struct EaselListen::ListenerHost : DocumentStorageHost
         });
     }
 
-    static int SetName(void *context, MMStudioListenerSlot slot, MMSoundOwner *sound)
+    static int SetName(void *context, MMStudioListenerSlot slot, const MMStringValue *name)
     {
         return static_cast<ListenerHost *>(context)->Guard([&] {
             const auto text = TextGraphicsObject::PtgobCreate(listenerControls[slot].name, idsListenFont, tavCenter);
@@ -1127,9 +1127,7 @@ struct EaselListen::ListenerHost : DocumentStorageHost
                 Warn("missing edit box");
                 return 0;
             }
-            String name;
-            EngineSound::GetName(sound, &name);
-            text->SetText(&name);
+            text->SetText(*name);
             return 1;
         });
     }

@@ -620,7 +620,7 @@ class BrowserMusic : public BrowserMusic_PAR
     virtual void _ApplySelection(long thumSelect, long sid);
     virtual bool _FUpdateLists(); // By all entries in pcrf of correct type
     void _ProcessSelection(void); // Sound Preview
-    bool _FAddThd(String *pstn, ChunkIdentification *pcki);
+    bool _FAddThd(const MMStringValue &name, const MMTag &tag);
 
   public:
     //

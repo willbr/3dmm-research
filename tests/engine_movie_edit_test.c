@@ -7793,7 +7793,8 @@ typedef struct ListenerTestRow
     MMSoundOwner *sounds[3];
     MMU32 count;
     int volume, loop, queries, releases;
-    MMSoundOwner *named;
+    char label[32];
+    int named;
     MMStudioListenerIcon icon;
     int shown_volume;
 } ListenerTestRow;
@@ -7847,10 +7848,14 @@ static int listener_fetch(void *context, void *tags, MMU32 index, MMSoundOwner *
     return 1;
 }
 
-static int listener_set_name(void *context, MMStudioListenerSlot slot, MMSoundOwner *sound)
+static int listener_set_name(void *context, MMStudioListenerSlot slot, const MMStringValue *name)
 {
     ListenerProbe *probe = context;
-    probe->rows[slot].named = sound;
+    ListenerTestRow *row = &probe->rows[slot];
+    const MMI32 count = mm_string_value_count(name);
+    CHECK(name->unit == 1 && count >= 0 && (size_t)count < sizeof(row->label));
+    memcpy(row->label, (const char *)name->buffer + 1, (size_t)count + 1);
+    ++row->named;
     return 1;
 }
 
@@ -7898,6 +7903,7 @@ static int studio_listener(void)
     ListenerTestRow *matched_effect = &probe.rows[MM_STUDIO_LISTENER_MOTION_EFFECT];
     ListenerTestRow *midi = &probe.rows[MM_STUDIO_LISTENER_MUSIC];
     const MMFrameSoundRequest *request = &probe.played[0];
+    MMStringValue name;
     MMStudioListenerServices services = {NULL, listener_query, listener_release_tags, listener_fetch, listener_set_name,
                                          listener_show_controls, listener_stop, listener_play, listener_apply};
 
@@ -7911,6 +7917,10 @@ static int studio_listener(void)
     mm_sound_owner_state(effect)->resource.style = MM_SOUND_STYLE_EFFECT;
     mm_sound_owner_state(music)->resource.style = MM_SOUND_STYLE_MUSIC;
     mm_sound_owner_state(deleted)->invalid = 1;
+    name = mm_sound_owner_name(deleted);
+    mm_string_value_set(&name, "Deleted", 7);
+    name = mm_sound_owner_name(speech);
+    mm_string_value_set(&name, "First Line", 10);
     services.context = &probe;
     spoken->sounds[0] = deleted;
     spoken->sounds[1] = speech;
@@ -7929,8 +7939,10 @@ static int studio_listener(void)
     CHECK(mm_studio_listener_init(&listener, 1, 42, &services) == 1);
     CHECK(spoken->queries == 1 && ordinary_effect->queries == 1 && matched_effect->queries == 1);
     CHECK(!matched_speech->queries && !midi->queries);
-    CHECK(spoken->named == speech && spoken->shown_volume == 80 && spoken->icon == MM_STUDIO_LISTENER_CHAIN);
-    CHECK(!ordinary_effect->named && matched_effect->named == effect && matched_effect->shown_volume == 120);
+    CHECK(spoken->named == 1 && !strcmp(spoken->label, "First Line") && spoken->shown_volume == 80 &&
+          spoken->icon == MM_STUDIO_LISTENER_CHAIN);
+    CHECK(!ordinary_effect->named && matched_effect->named == 1 && !matched_effect->label[0] &&
+          matched_effect->shown_volume == 120);
     CHECK(matched_effect->icon == MM_STUDIO_LISTENER_MATCH);
     CHECK(mm_studio_listener_accept(&listener, &services) == 1 && probe.applies == 1 && !probe.edit_count);
 
@@ -7964,7 +7976,7 @@ static int studio_listener(void)
     midi->volume = 140;
     CHECK(mm_studio_listener_init(&listener, 0, 42, &services) == 1);
     CHECK(spoken->icon == MM_STUDIO_LISTENER_SINGLE && midi->icon == MM_STUDIO_LISTENER_LOOP);
-    CHECK(!matched_speech->queries && !matched_effect->queries && midi->named == music);
+    CHECK(!matched_speech->queries && !matched_effect->queries && midi->named == 1 && !midi->label[0]);
     CHECK(mm_studio_listener_preview(&listener, MM_STUDIO_LISTENER_MUSIC, 1, &services) == 1);
     CHECK(probe.stops == 1 && probe.plays == 1 && request->sound == music && request->object == 0);
     CHECK(request->actor && request->loop && !request->queued && request->volume == 140);

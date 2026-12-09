@@ -73,7 +73,6 @@ inline tribool NoSound(PMovieSoundMSND sound) { return static_cast<tribool>(Stat
 inline long Style(PMovieSoundMSND sound) { return State(sound).resource.style; }
 inline long Volume(PMovieSoundMSND sound) { return State(sound).resource.volume; }
 
-void GetName(PMovieSoundMSND, PString);
 bool Invalidate(PMovieSoundMSND);
 long Priority(PMovieSoundMSND, long tool);
 void Play(PMovieSoundMSND, long object, bool loop, bool queue, long volume, long priority,

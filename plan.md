@@ -5223,9 +5223,14 @@ leaf, and writes the counted title using the original encoding. The native
 WAVE provider opens the same path. The movie import transaction retains its
 preparation, adoption, save, and cleanup behavior.
 
-Next, pass counted sound names from the C89 resource and archive into
-Studio's Listener and sound browser. Keep the authored spelling and empty
-labels.
+Studio's Listener and sound browsers now receive counted names from C89.
+The Listener displays the first valid cue's stored name, including an
+empty label. Browsers read archive names for stored entries and use the
+selected file's leaf for a new import. Unnamed archive entries keep the
+prior skip behavior.
+
+Next, move ownership of Studio's Listener tag lists into C89. Keep the
+authored cue order and embedded cache lifetimes through repeated audition.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

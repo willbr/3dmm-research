@@ -8689,6 +8689,13 @@ typed lists in authored order. Embedded sounds use their owning cache and
 mounted sounds use their source ID. Sound tools keep a typed snapshot of the
 selected tag through the edit callbacks.
 
+The Listener passes the first valid cue's borrowed counted name to the
+Studio text control. The sound browser and shared thumbnail catalogue
+read counted archive names before appending labels. An unnamed archive
+entry is skipped. A portfolio import uses the selected filename's leaf
+for its new row. The UI copies each name into its existing control or
+string table before the callback returns.
+
 The reader retains native foreign-header semantics: only the order/system
 markers swap; style and volume remain in native byte order because the original
 reader used the background mask. Direct failures retain already published state;

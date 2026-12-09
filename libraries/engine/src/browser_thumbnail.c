@@ -1,6 +1,7 @@
 /* Thumbnail archive handling converted from Studio browser.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/browser_thumbnail.h"
+#include "mm/string_wire.h"
 #include "mm/wide.h"
 
 #define GRAPHIC_TYPE 0x474f4b44UL
@@ -226,7 +227,13 @@ static int populate_thumbnail(void *context, MMU32 type, MMU32 number, MMU32 slo
     int status;
     if (list->add_label)
     {
-        status = list->add_label(list->context, population->cache, type, number);
+        unsigned short counted[MM_STRING_MAX + 2];
+        MMStringValue name = {0};
+        name.buffer = counted;
+        name.unit = list->name_unit;
+        if (!mm_resource_cache_name_value(population->cache, type, number, &name))
+            return 0;
+        status = list->add_label(list->context, &name);
         if (status <= 0)
             return status;
     }

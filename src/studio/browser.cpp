@@ -78,6 +78,7 @@
 #include "studio.h"
 #include "handle_services.h"
 #include "mm/browser_thumbnail.h"
+#include "mm/native_named_file.h"
 #include "mm/private_archive_cache.h"
 #include "mm/source.h"
 #include "mm/studio_sound_browser.h"
@@ -1043,6 +1044,12 @@ void BrowserList::_ReleaseThumFrame(long ifrm)
 
 namespace {
 
+static bool AddCountedLabel(PStringTable_GST labels, const MMStringValue &name)
+{
+    Assert(name.unit == sizeof(achar), "Unexpected label character width");
+    return labels->FAddRgch(static_cast<achar *>(name.buffer) + 1, mm_string_value_count(&name));
+}
+
 struct ThumbnailArchiveHost : DocumentStorageHost
 {
     const MMFilenameEnumHost filesystem = KauaiFilenameEnumHost();
@@ -1102,12 +1109,11 @@ struct ThumbnailArchiveHost : DocumentStorageHost
         });
     }
 
-    static int AddLabel(void *context, MMResourceCache *cache, MMU32 type, MMU32 number)
+    static int AddLabel(void *context, const MMStringValue *name)
     {
         auto &host = *static_cast<ThumbnailArchiveHost *>(context);
         return host.Guard([&] {
-            String name;
-            return ReadResourceName(cache, type, number, &name) && host.labels->FAddStn(&name);
+            return AddCountedLabel(host.labels, *name);
         });
     }
 
@@ -1233,6 +1239,7 @@ bool BrowserContentList::_FInit(PChunkyResourceManager pcrm, ChunkIdentification
     if (labels)
     {
         list.add_label = ThumbnailArchiveHost::AddLabel;
+        list.name_unit = sizeof(achar);
         list.remove_label = ThumbnailArchiveHost::RemoveLabel;
     }
     return host.Populate(list);
@@ -1455,19 +1462,17 @@ PBrowserMusic BrowserMusic::PbrwmNew(PResourceCache prca, long kidGlass, long st
  * Extend the BrowserList lists
  *
  ****************************************************/
-bool BrowserMusic::_FAddThd(String *pstn, ChunkIdentification *pcki)
+bool BrowserMusic::_FAddThd(const MMStringValue &name, const MMTag &tag)
 {
     AssertBaseThis(0);
     ThumbnailDescriptor thd{};
 
-    if (!_pgst->FAddStn(pstn))
+    if (!AddCountedLabel(_pgst, name))
         return fFalse;
-    ;
 
+    thd.tag = tag;
     thd.tag.sid = ksidUseCrf;
     thd.tag.cache = _resources;
-    thd.tag.type = pcki->ctg;
-    thd.tag.number = pcki->cno;
     thd.graphic = cnoNil;       // unused
     thd.slot = chidNil; // unused
     thd.label_index = _pglthd->IvMac();
@@ -1486,7 +1491,7 @@ struct BrowserMusic::SoundBrowserHost : DocumentStorageHost
     Filename *file;
     PMovieView view = nullptr;
     PFileObject soundFile = nullptr;
-    const MMStudioSoundBrowserServices services{this, mm_tag_local_cache_services(), Call};
+    const MMStudioSoundBrowserServices services{this, mm_tag_local_cache_services(), Call, sizeof(achar)};
 
     explicit SoundBrowserHost(BrowserMusic &browser, Filename *file = nullptr)
         : DocumentStorageHost(nullptr), browser(browser), file(file) {}
@@ -1552,10 +1557,7 @@ struct BrowserMusic::SoundBrowserHost : DocumentStorageHost
                                                                                       &request->tag.number);
             case MM_STUDIO_SOUND_BROWSER_ADD_FILE_ENTRY:
             {
-                String name;
-                ChunkIdentification chunk{request->tag.type, request->tag.number};
-                host.file->GetLeaf(&name);
-                if (!browser._FAddThd(&name, &chunk))
+                if (!browser._FAddThd(*request->name, request->tag))
                     return 0;
                 Command command{};
                 command.rglw[0] = request->tag.number;
@@ -1599,12 +1601,7 @@ struct BrowserMusic::SoundBrowserHost : DocumentStorageHost
                 break;
             }
             case MM_STUDIO_SOUND_BROWSER_ADD_ARCHIVE_ENTRY:
-            {
-                String name;
-                ChunkIdentification chunk{request->tag.type, request->tag.number};
-                return ReadResourceName(static_cast<MMResourceCache *>(request->tag.cache), chunk.ctg, chunk.cno, &name) &&
-                       browser._FAddThd(&name, &chunk);
-            }
+                return browser._FAddThd(*request->name, request->tag);
             case MM_STUDIO_SOUND_BROWSER_CONFIRM_DELETE:
             {
                 String prompt, name;
@@ -1700,7 +1697,9 @@ bool BrowserMusic::FCmdFile(PCommand pcmd)
     const auto kind = type == kftgWave ? MM_STUDIO_SOUND_FILE_WAVE :
                       type == kftgMidi ? MM_STUDIO_SOUND_FILE_MIDI : MM_STUDIO_SOUND_FILE_MOVIE;
     SoundBrowserHost host(*this, &file);
-    mm_studio_sound_choose_file(_sty, kind, &host.services);
+    const auto path = file.CoreValue();
+    const auto filenames = mm_native_filename_path_host();
+    mm_studio_sound_choose_file(_sty, kind, &path, &filenames.value, &host.services);
     host.Rethrow();
     return fTrue;
 }

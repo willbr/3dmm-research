@@ -79,12 +79,12 @@ struct SoundResourceFixtureAccess
         auto record = [&](const void *p, size_t n) { return !out || std::fwrite(p, 1, n, out) == n; };
         const auto &state = EngineSound::State(sound);
         const auto &resource = state.resource;
-        String name;
-        EngineSound::GetName(sound, &name);
+        const auto name = mm_sound_owner_name(sound);
+        const auto count = mm_string_value_count(&name);
         LegacyLong values[] = {static_cast<LegacyLong>(resource.type), static_cast<LegacyLong>(resource.number),
                                resource.cache ? (cache && resource.cache == cache->CoreCache() ? 1 : 2) : 0,
-                               resource.style, resource.volume, state.silent, state.invalid, name.Cch()};
-        return record(values, sizeof(values)) && record(name.Psz(), name.Cch());
+                               resource.style, resource.volume, state.silent, state.invalid, count};
+        return record(values, sizeof(values)) && record(static_cast<const achar *>(name.buffer) + 1, count);
     }
 };
 class SoundResourceTestManager : public SoundManager
@@ -186,10 +186,8 @@ static bool TestIndexedSoundResource()
         }
     }
     auto sound = cache ? EngineSound::Fetch(cache->CoreCache(), kctgMsnd, number) : nullptr;
-    String storedName;
-    if (sound)
-        EngineSound::GetName(sound, &storedName);
-    ok = cache && !cache->Pcfl() && sound && storedName.FEqual(&name) &&
+    const auto storedName = sound ? mm_sound_owner_name(sound) : MMStringValue{};
+    ok = cache && !cache->Pcfl() && sound && mm_string_value_equal(&storedName, name.Prgch(), name.Cch()) &&
          EngineSound::Valid(sound) && EngineSound::NoSound(sound) == tNo && EngineSound::Style(sound) == stySpeech &&
          EngineSound::Volume(sound) == 0x12345 && !EngineSound::Invalidate(sound) && EngineSound::Valid(sound);
     mm_sound_owner_release(sound);

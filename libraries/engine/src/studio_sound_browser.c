@@ -1,6 +1,7 @@
 #include "mm/studio_sound_browser.h"
 #include "mm/movie_session.h"
 #include "mm/sound_resource.h"
+#include "mm/string_wire.h"
 
 #define SOUND_CALL(operation) s->effect(s->context, MM_STUDIO_SOUND_BROWSER_##operation, request)
 #define SOUND_TRY(operation) do { status = SOUND_CALL(operation); if (status < 0) return status; } while (0)
@@ -152,7 +153,8 @@ static int probe_import_movie(MMStudioSoundBrowserRequest *request, const MMStud
     return SOUND_CALL(NO_MATCHING_SOUNDS);
 }
 
-int mm_studio_sound_choose_file(MMI32 style, MMStudioSoundFileKind kind, const MMStudioSoundBrowserServices *s)
+int mm_studio_sound_choose_file(MMI32 style, MMStudioSoundFileKind kind, const MMFilenameValue *file,
+                               const MMFilenameValueHost *filenames, const MMStudioSoundBrowserServices *s)
 {
     MMStudioSoundBrowserRequest sound = {0};
     MMStudioSoundBrowserRequest *request = &sound;
@@ -177,7 +179,16 @@ int mm_studio_sound_choose_file(MMI32 style, MMStudioSoundFileKind kind, const M
         {
             status = SOUND_CALL(IMPORT_FILE);
             if (status > 0)
+            {
+                unsigned short counted[MM_STRING_MAX + 2];
+                MMStringValue name = {0};
+                name.buffer = counted;
+                name.unit = file->path.unit;
+                mm_filename_get_leaf(file, filenames, &name);
+                sound.name = &name;
                 status = SOUND_CALL(ADD_FILE_ENTRY);
+                sound.name = NULL;
+            }
         }
         else
             status = 0;
@@ -221,8 +232,18 @@ static int refresh_list_entry(long stock_count, int invalid, MMI32 style, MMStud
     }
     if (!invalid && style == request->style)
     {
-        /* A missing name or failed append skips this row. */
-        SOUND_TRY(ADD_ARCHIVE_ENTRY);
+        unsigned short counted[MM_STRING_MAX + 2];
+        MMStringValue name = {0};
+        name.buffer = counted;
+        name.unit = s->name_unit;
+        if (mm_resource_cache_name_value(request->tag.cache, request->tag.type, request->tag.number, &name))
+        {
+            request->name = &name;
+            status = SOUND_CALL(ADD_ARCHIVE_ENTRY);
+            request->name = NULL;
+            if (status < 0)
+                return status;
+        }
     }
     return 1;
 }

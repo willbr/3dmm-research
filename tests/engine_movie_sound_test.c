@@ -1,4 +1,5 @@
 #include "mm/movie_sound.h"
+#include "mm/filename_owned.h"
 #include "mm/sound_resource.h"
 #include "mm/studio_sound_browser.h"
 #include "mm/text.h"
@@ -270,6 +271,8 @@ static int sound_browser_effect(void *context, MMStudioSoundBrowserEffect effect
         request->tag.number = 789;
         return probe->copy_status;
     case MM_STUDIO_SOUND_BROWSER_ADD_FILE_ENTRY:
+        CHECK(request->name && request->name->unit == 1 &&
+              mm_string_value_equal(request->name, "My Song.MID", 11));
         CHECK(probe->busy == 1 && request->tag.number == 789 && !request->tag.sid && request->tag.type == MM_SOUND_TYPE);
         probe->style = request->style;
         break;
@@ -283,8 +286,12 @@ static void studio_sound_browser(void)
     Fixture fixture;
     SoundBrowserProbe probe = {0};
     const MMSoundResourceHost sound_host = {NULL, NULL, 0, 1, NULL, NULL};
-    MMStudioSoundBrowserServices services = {NULL, NULL, sound_browser_effect};
+    MMStudioSoundBrowserServices services = {NULL, NULL, sound_browser_effect, 1};
+    const MMFilenameValueHost filenames = {NULL, NULL, path_separator, NULL, NULL, NULL};
+    MMFilenameOwned8 storage;
+    const MMFilenameValue file = mm_filename_owned8_view(&storage, NULL);
     MMResourceCache *cache, *source;
+    const char *selected_path = "dir/My Song.MID";
     init(&fixture);
     probe.movie = &fixture;
     services.context = &probe;
@@ -332,10 +339,12 @@ static void studio_sound_browser(void)
     CHECK(!strcmp(probe.trace, "WCWI") && !probe.busy && probe.tag.number == 456 && probe.style == MM_SOUND_STYLE_SPEECH);
 
     probe.count = 0;
-    CHECK(mm_studio_sound_choose_file(MM_SOUND_STYLE_MUSIC, MM_STUDIO_SOUND_FILE_WAVE, &services) == 0);
+    file.state->type = 1;
+    mm_string_value_set(&file.path, selected_path, (MMI32)strlen(selected_path));
+    CHECK(mm_studio_sound_choose_file(MM_SOUND_STYLE_MUSIC, MM_STUDIO_SOUND_FILE_WAVE, &file, &filenames, &services) == 0);
     CHECK(!strcmp(probe.trace, "WW") && !probe.busy);
     probe.count = 0;
-    CHECK(mm_studio_sound_choose_file(MM_SOUND_STYLE_MUSIC, MM_STUDIO_SOUND_FILE_MIDI, &services) == 1);
+    CHECK(mm_studio_sound_choose_file(MM_SOUND_STYLE_MUSIC, MM_STUDIO_SOUND_FILE_MIDI, &file, &filenames, &services) == 1);
     CHECK(!strcmp(probe.trace, "WXAW") && !probe.busy && probe.style == MM_SOUND_STYLE_MUSIC);
 }
 
@@ -363,6 +372,26 @@ static MMChunkAccess sound_list_access(void *context)
     MMChunkAccess unavailable = {0};
     unavailable.count = 1;
     return probe->fail_refresh ? unavailable : fixture_chunk_access(&probe->index);
+}
+
+static int sound_list_name(void *context, MMU32 type, MMU32 number, void *wire, MMU32 capacity, MMU32 *bytes)
+{
+    static const unsigned char first[] = {3, 3, 3, 'A', 0xe9, 'z', 0};
+    static const unsigned char last[] = {3, 3, 5, 'M', 'i', 'X', 'e', 'D', 0};
+    static const unsigned char empty[] = {3, 3, 0, 0};
+    const unsigned char *title;
+    (void)context;
+    CHECK(type == A);
+    switch (number)
+    {
+    case 101: title = first; *bytes = sizeof(first); break;
+    case 105: title = empty; *bytes = sizeof(empty); break;
+    case 106: title = last; *bytes = sizeof(last); break;
+    default: return 0;
+    }
+    CHECK(capacity >= *bytes);
+    memcpy(wire, title, *bytes);
+    return 1;
 }
 
 static int sound_list_effect(void *context, MMStudioSoundBrowserEffect effect, MMStudioSoundBrowserRequest *request)
@@ -400,9 +429,11 @@ static int sound_list_effect(void *context, MMStudioSoundBrowserEffect effect, M
         probe->rows[index].name_index = request->name_index;
         break;
     case MM_STUDIO_SOUND_BROWSER_ADD_ARCHIVE_ENTRY:
-        CHECK(probe->count < 8);
-        if (request->tag.number == 105)
-            return 0;
+        CHECK(probe->count < 8 && request->name && request->name->unit == 1);
+        if (request->tag.number == 101)
+            CHECK(mm_string_value_equal(request->name, "A\xe9z", 3));
+        else
+            CHECK(request->tag.number == 106 && mm_string_value_equal(request->name, "MiXeD", 5));
         probe->rows[probe->count].number = request->tag.number;
         probe->rows[probe->count].name_index = probe->count;
         ++probe->count;
@@ -436,11 +467,16 @@ static void studio_sound_browser_lists(void)
 {
     SoundListProbe probe = {0};
     const MMSoundResourceHost sound_host = {NULL, NULL, 0, 1, NULL, NULL};
-    MMStudioSoundBrowserServices services = {NULL, NULL, sound_list_effect};
+    MMStudioSoundBrowserServices services = {NULL, NULL, sound_list_effect, 1};
+    MMResourceCopyServices codec = {0};
     long first = 3, selected = 0, i;
     services.context = &probe;
     probe.cache.file = &probe;
     probe.cache.services.live_chunks = sound_list_access;
+    probe.cache.services.live_name = sound_list_name;
+    codec.text_unit = 1;
+    codec.titles.encoding = MM_TEXT_WINDOWS;
+    probe.cache.services.copy = &codec;
     probe.sound = mm_sound_owner_create(&sound_host);
     CHECK(probe.sound);
     /* The stock row shares the same chunk number as a new local sound. */

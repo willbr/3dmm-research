@@ -1,6 +1,7 @@
 #ifndef MM_ENGINE_STUDIO_SOUND_BROWSER_H
 #define MM_ENGINE_STUDIO_SOUND_BROWSER_H
 
+#include "filename_value.h"
 #include "frame_sound.h"
 #include "tag.h"
 
@@ -40,6 +41,7 @@ typedef struct MMStudioSoundBrowserRequest
     int value;
     long index, name_index;
     MMU32 row_number;
+    const MMStringValue *name; /* Borrowed during ADD_FILE_ENTRY and ADD_ARCHIVE_ENTRY. */
 } MMStudioSoundBrowserRequest;
 
 typedef struct MMStudioSoundBrowserServices
@@ -47,6 +49,7 @@ typedef struct MMStudioSoundBrowserServices
     void *context;
     const MMTagServices *tags;
     int (*effect)(void *, MMStudioSoundBrowserEffect, MMStudioSoundBrowserRequest *);
+    unsigned name_unit;
 } MMStudioSoundBrowserServices;
 
 /* FETCH and OPEN_MOVIE transfer their published references to the caller.
@@ -57,7 +60,8 @@ int mm_studio_sound_choose(MMI32 style, MMI32 source, MMU32 number, MMResourceCa
                            const MMStudioSoundBrowserServices *);
 int mm_studio_sound_copy_choice(MMI32 style, MMI32 source, MMU32 number, MMResourceCache *,
                                 const MMStudioSoundBrowserServices *);
-int mm_studio_sound_choose_file(MMI32 style, MMStudioSoundFileKind, const MMStudioSoundBrowserServices *);
+int mm_studio_sound_choose_file(MMI32 style, MMStudioSoundFileKind, const MMFilenameValue *,
+                               const MMFilenameValueHost *, const MMStudioSoundBrowserServices *);
 
 /* LIST_COUNT publishes the total row count in index. READ_ROW publishes
  * row_number and name_index for that index. REMOVE_ROW removes the row and

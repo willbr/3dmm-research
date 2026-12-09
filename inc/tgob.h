@@ -59,6 +59,7 @@ class TextGraphicsObject : public TextGraphicsObject_PAR
         _stn = *pstn;
         InvalRc(pvNil, kginMark);
     }
+    void SetText(const MMStringValue &text);
     void SetAcrFore(AbstractColor acrFore)
     {
         AssertThis(0);

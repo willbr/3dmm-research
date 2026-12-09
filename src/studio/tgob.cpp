@@ -30,6 +30,15 @@ TextGraphicsObject::TextGraphicsObject(GraphicsObjectBlock *pgcb)
     : GraphicsObject(pgcb), _onn(onnNil), _dypFont(0), _tah(tahCenter), _tav(tavTop),
       _acrFore(kacrBlack), _acrBack(kacrClear) {}
 
+void TextGraphicsObject::SetText(const MMStringValue &text)
+{
+    AssertThis(0);
+    Assert(text.unit == sizeof(achar), "Unexpected label character width");
+    const MMStringValue storage{_stn.Pstz(), sizeof(achar), nullptr, nullptr};
+    mm_string_value_copy(&storage, text.buffer);
+    InvalRc(pvNil, kginMark);
+}
+
 namespace
 {
 struct TextControlDrawHost : DocumentStorageHost

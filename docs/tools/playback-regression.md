@@ -44568,3 +44568,27 @@ seek images per player, authored playback frames and ordered images,
 Studio sound requests and both audible Marcus PCM captures with silence
 trimmed. The retail comparisons retained 11 matches, 17 differences and
 eight inconclusive results. Evidence is in `tmp/c89-sound-import-names`.
+
+## C89 sound display names (9 December 2026)
+
+The native sound browser fixture checks a portfolio filename leaf,
+mixed-case and accented archive labels, and an unnamed row that is skipped.
+The Listener fixture checks the first valid cue's name and empty labels.
+All 126 x64 and five standalone x86 checks passed, including strict C89
+syntax. The classic Windows x86 save/load test passed and its 99,001-byte
+sound resource trace matched the pre-change trace. Studio and Marcus
+rebuilt and Marcus relaunched.
+
+Studio's live browser workflow imported and copied a speech cue, opened a
+MIDI movie for import and placed a prop. All five captured images and
+both saved movies matched the pre-change outputs. The Listener
+reproduced both sampled images and auditioned each cue once. Studio's
+authoring save and the movie, actor and scene sound edit traces also
+matched their prior bytes.
+
+Sound and caption suite `20261209T154451Z-cfd572c7` ran fresh Studio and
+Marcus captures with cached retail. The 12 runs reproduced each player's
+six sampled seek images, authored frame order, ordered playback images,
+Studio sound requests and both audible Marcus PCM captures with silence
+trimmed. The retail comparison repeated 11 matches, 17 differences and
+eight inconclusive results. Evidence is in `tmp/c89-sound-display-names`.

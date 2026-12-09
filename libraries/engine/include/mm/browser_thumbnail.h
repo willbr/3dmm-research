@@ -98,7 +98,8 @@ typedef struct MMBrowserThumbnailList
     MMI32 budget;
     void *context;
     int (*add_row)(void *, const MMBrowserThumbnailRow *);
-    int (*add_label)(void *, MMResourceCache *, MMU32 type, MMU32 number);
+    int (*add_label)(void *, const MMStringValue *); /* The name is borrowed during this call. */
+    unsigned name_unit;
     int (*remove_label)(void *);
     int (*add_actor_graphic)(void *, MMU32 template_number, MMU32 graphic);
     void (*missing_actor_graphic)(void *);

@@ -65,12 +65,6 @@ bool EngineSound::Info(PChunkyFile file, ChunkTagOrType type, ChunkNumber number
     return mm_sound_info(file, type, number, invalid, style, volume, &Host()) != 0;
 }
 
-void EngineSound::GetName(PMovieSoundMSND sound, PString name)
-{
-    const auto value = mm_sound_owner_name(sound);
-    name->SetSt(static_cast<achar *>(value.buffer));
-}
-
 /***************************************************************************
 
     Write an MovieSoundMSND MIDI chunk to file *pcfl

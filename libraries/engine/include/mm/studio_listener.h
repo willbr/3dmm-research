@@ -42,7 +42,8 @@ typedef struct MMStudioListenerServices
     int (*query)(void *, MMI32 style, int motion_match, MMStudioListenerRow *);
     int (*release_tags)(void *, void *tags);
     int (*fetch)(void *, void *tags, MMU32 index, MMSoundOwner **);
-    int (*set_name)(void *, MMStudioListenerSlot, MMSoundOwner *);
+    /* The sound name is borrowed until set_name returns. */
+    int (*set_name)(void *, MMStudioListenerSlot, const MMStringValue *);
     int (*show_controls)(void *, MMStudioListenerSlot, MMI32 volume, MMStudioListenerIcon);
     int (*stop)(void *);
     int (*play)(void *, const MMFrameSoundRequest *);

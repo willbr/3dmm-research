@@ -42,7 +42,8 @@ static int init_row(MMStudioListenerRow *row, MMStudioListenerSlot slot, const M
         }
         if (!mm_sound_owner_state(sound)->invalid)
         {
-            status = s->set_name(s->context, slot, sound);
+            const MMStringValue name = mm_sound_owner_name(sound);
+            status = s->set_name(s->context, slot, &name);
             mm_sound_owner_release(sound);
             if (status > 0)
                 status = s->show_controls(s->context, slot, row->volume, row_icon(slot, row));
