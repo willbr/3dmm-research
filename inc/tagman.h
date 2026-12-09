@@ -117,13 +117,7 @@ inline void TagFromOnFile(TAG *ptag, const TAGOnFile &tof, MMResourceCache *cach
 // asset are borrowed for the callback so the frontend can explain the failure.
 // The function should return fTrue if the user wants to retry searching
 // for the chunk, or fFalse to cancel.
-struct MissingSourceRequest
-{
-    LegacyLong sid;
-    PString title, folder, contentRoot; // Borrowed for the duration of the callback.
-    const TAG *asset = nullptr;         // Null when the request was for a file/source directory.
-    bool disabled = false;
-};
+using MissingSourceRequest = MMMissingSourceRequest;
 typedef bool FNINSCD(const MissingSourceRequest &request);
 typedef FNINSCD *PFNINSCD;
 enum class TagSourceAccess
@@ -181,11 +175,9 @@ class TagManager : public TagManager_PAR
     static MMTagServices _Services(void *);
     static MMSourceServices _SourceServices(void *);
     static MMSourceDiscovery _DiscoveryServices(void *);
-    bool _FGetStnMergedOfSid(LegacyLong sid, PString pstn);
-    bool _FGetStnSplitOfSid(LegacyLong sid, PString pstnLong, PString pstnShort);
-    bool _FRetry(LegacyLong sid, const TAG *asset = nullptr);
+    bool _FRetry(LegacyLong sid, const MMTag *asset);
 
-    MMResourceManager *_GetSourceManager(LegacyLong sid, bool fDontHitCD = fFalse, const TAG *asset = nullptr);
+    MMResourceManager *_GetSourceManager(LegacyLong sid, bool fDontHitCD = fFalse, const MMTag *asset = nullptr);
 
   public:
     static const MMTagServices &CoreServices();

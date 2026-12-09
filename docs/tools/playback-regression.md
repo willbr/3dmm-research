@@ -44484,3 +44484,21 @@ playback images after duplicate samples were collapsed, and SDL's two sound
 requests matched `20261209T143557Z-cd630dae`. The 18 comparison verdicts
 also matched, including five existing differences and four inconclusive
 results. Evidence is in `tmp/c89-tag-content-root`.
+
+## C89 missing-content request (9 December 2026)
+
+The source-name fixture checks counted narrow and wide aliases after the
+access provider grows the catalogue. It covers unknown IDs, optional
+assets, and the retry and disabled-source results. The native core fixture
+passed cancellation, a retry after a local installation, and disabled-source
+handling with the original requesting tag. Five x64 and three x86 checks
+passed, including strict C89 syntax in both builds. Studio and Marcus
+rebuilt and Marcus relaunched.
+
+Studio's authoring workflow passed and reproduced the previous saved movie
+bytes. Retail seek suite `20261209T150712Z-ba6e0bc9` completed three runs.
+Studio and Marcus matched all five retail seek images. Opening a movie
+with unmounted package content exited with code 4 in batch mode and
+reported its source-6 template. The interactive dialog and the separate
+`BATCH_MISSING_SOURCE` output remain unverified by live capture. Evidence
+is in `tmp/c89-missing-source-input`.

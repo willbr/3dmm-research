@@ -5201,9 +5201,15 @@ discovery uses the shared C89 filename cursor for removable-drive roots,
 skips floppy volumes, and keeps each path probe inside its existing
 native error scope.
 
-Next, pass the missing-content prompt counted source aliases and a
-filename view. Preserve the retry, disabled-pack, and batch messages as
-the Studio dialog consumes these values.
+C89 now prepares the missing-content prompt from a stable snapshot of the
+source aliases. The prompt receives the counted names, filename view,
+typed asset, and disabled state. Studio converts these values for its
+dialog and batch output. Source lookup continues to honor the prompt's
+retry or cancel result.
+
+Next, use typed tags directly in Studio's cached tag-list traversal and
+child lookups. Preserve publication on failure and the asset identity
+reported by the missing-content prompt.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

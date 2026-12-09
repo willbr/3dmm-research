@@ -29,6 +29,25 @@ extern "C"
                                  const MMFilenameValue *output, const MMSourceDiscovery *, int *exists);
     int mm_source_discover_media(MMSourceNames *, MMI32 sid, const MMFilenameValue *output,
                                  const MMSourceDiscovery *, int *changed);
+
+    struct MMTag;
+    typedef struct MMMissingSourceRequest
+    {
+        MMI32 sid;
+        const void *title, *folder;
+        MMU32 title_count, folder_count;
+        const MMFilenameValue *content_root;
+        const struct MMTag *asset;
+        int disabled;
+    } MMMissingSourceRequest;
+    enum { MM_SOURCE_PROMPT_NO_NAME, MM_SOURCE_PROMPT_CANCEL, MM_SOURCE_PROMPT_RETRY };
+    /* Query access only for a named source. The prompt borrows a stable
+     * snapshot of both aliases in native units and may update the catalogue.
+     * Root and optional asset are borrowed for the prompt. Nonzero requests
+     * a retry. The caller owns any invalid-SID diagnostic. */
+    int mm_source_prompt(MMSourceNames *, MMI32 sid, const MMFilenameValue *content_root, const struct MMTag *asset,
+                         int (*access)(void *, MMI32), int (*prompt)(void *, const MMMissingSourceRequest *),
+                         void *context);
 #ifdef __cplusplus
 }
 #endif

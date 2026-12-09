@@ -54,6 +54,8 @@
 #include "document_storage_host.h"
 #include "mm/studio_text_control.h"
 #include "mm/graphics_transition.h"
+#include "mm/native_text.h"
+#include "mm/string_ops.h"
 #include "mm/studio_navigation.h"
 #ifdef KAUAI_SDL3
 #include "studio_pack_options.h"
@@ -4334,38 +4336,42 @@ tribool Application::TModal(PResourceCache prca, long tpc, PString pstnBackup, l
 }
 
 /***************************************************************************
-    Static function to prompt the user to insert the CD named pstnTitle
+    Static function to prompt the user for the missing content source
 ***************************************************************************/
 bool Application::FInsertCD(const MissingSourceRequest &request)
 {
-    auto pstnTitle = request.title;
-    AssertPo(pstnTitle, 0);
     if (BatchPlaybackTest())
     {
-        char title[kcchMaxStz];
-        pstnTitle->GetSzs(title);
+        STZ counted;
+        SZS title;
+        const MMStringValue value = {counted, sizeof(achar), nullptr, nullptr};
+        mm_string_value_set(&value, request.title, request.title_count);
+        mm_string_to_ansi(&value, mm_native_text_host(), title);
         std::fprintf(stderr, "BATCH_MISSING_SOURCE %s\n", title);
         BatchPlaybackExit(4);
     }
 
     bool tRet = false;
 #ifdef KAUAI_SDL3
-    const auto utf8 = [](PString text) {
-        const auto bytes = text->Cch() * sizeof(achar);
+    const auto utf8 = [](const void *text, std::size_t count) {
+        const auto bytes = count * sizeof(achar);
 #ifdef UNICODE
         const auto encoding = BigLittle(KauaiText::Encoding::Utf16BE, KauaiText::Encoding::Utf16LE);
 #else
         const auto encoding = KauaiText::Encoding::WindowsAnsi;
 #endif
-        const auto count = KauaiText::ToUtf16(text->Psz(), bytes, encoding, nullptr, 0);
-        std::vector<std::uint16_t> units(count);
+        const auto length = KauaiText::ToUtf16(text, bytes, encoding, nullptr, 0);
+        std::vector<std::uint16_t> units(length);
         std::string result;
-        if ((!bytes || count) && (!count || KauaiText::ToUtf16(text->Psz(), bytes, encoding, units.data(), count)))
+        if (length && KauaiText::ToUtf16(text, bytes, encoding, units.data(), length))
             KauaiText::EncodeUtf8(units, result);
         return result;
     };
-    StudioContent::MissingContent content{utf8(request.title), utf8(request.folder), utf8(request.contentRoot),
-                                          request.sid};
+    const auto &root = request.content_root->path;
+    const auto *rootText = static_cast<const unsigned char *>(root.buffer) + root.unit;
+    StudioContent::MissingContent content{utf8(request.title, request.title_count),
+                                          utf8(request.folder, request.folder_count),
+                                          utf8(rootText, mm_string_value_count(&root)), request.sid};
     if (request.disabled)
     {
         KauaiDialogs::Session disabled;
@@ -4378,8 +4384,8 @@ bool Application::FInsertCD(const MissingSourceRequest &request)
     if (request.asset)
     {
         content.hasAsset = true;
-        content.assetType = request.asset->ctg;
-        content.assetNumber = request.asset->cno;
+        content.assetType = request.asset->type;
+        content.assetNumber = request.asset->number;
     }
     KauaiDialogs::Session session;
     if (session.InitAlert(StudioContent::MissingContentText(content), "Missing movie content",
@@ -4412,10 +4418,11 @@ bool Application::FInsertCD(const MissingSourceRequest &request)
         host.Present(true);
     }
 #else
-    String stnBackup;
+    String stnBackup, stnTitle;
 
+    stnTitle.SetRgch(const_cast<achar *>(static_cast<const achar *>(request.title)), request.title_count);
     stnBackup = PszLit("I can't find the CD '%s'  Please insert it.  Should I look again?");
-    tRet = vpapp->TModal(vpapp->PcrmAll(), ktpcQueryCD, &stnBackup, bkYesNo, kstidQueryCD, pstnTitle);
+    tRet = vpapp->TModal(vpapp->PcrmAll(), ktpcQueryCD, &stnBackup, bkYesNo, kstidQueryCD, &stnTitle);
 #endif
 
     /* Don't tell the user that they told us not to try again; they know

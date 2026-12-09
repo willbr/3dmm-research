@@ -59,7 +59,7 @@ namespace
 struct NativeSourceHost
 {
     PTagManager manager;
-    const TAG *asset;
+    const MMTag *asset;
 };
 struct NativeDiscoveryHost
 {
@@ -288,36 +288,6 @@ bool TagManager::FGetSid(const void *name, MMU32 count, MMI32 *sid)
     return mm_source_names_find_name(&_names, name, count, equal, nullptr, sid) != 0;
 }
 
-/***************************************************************************
-    Find the string of the source with the given sid
-***************************************************************************/
-bool TagManager::_FGetStnMergedOfSid(LegacyLong sid, PString pstn)
-{
-    const void *text = nullptr;
-    MMU32 count = 0;
-    const bool found = mm_source_names_merged(&_names, sid, &text, &count) != 0;
-    if (text)
-        pstn->SetRgch(const_cast<achar *>(static_cast<const achar *>(text)), count);
-    return found;
-}
-
-/***************************************************************************
-    Find the string of the source with the given sid
-***************************************************************************/
-bool TagManager::_FGetStnSplitOfSid(LegacyLong sid, PString pstnLong, PString pstnShort)
-{
-    AssertThis(0);
-    AssertVarMem(pstnLong);
-    AssertVarMem(pstnShort);
-
-    String stnMerged;
-
-    if (!_FGetStnMergedOfSid(sid, &stnMerged))
-        return fFalse;
-    SplitString(&stnMerged, pstnLong, pstnShort);
-    return fTrue;
-}
-
 TagSourceAccess TagManager::SourceDirectory(LegacyLong sid, const MMFilenameValue *path)
 {
     if (!_sourceResolver)
@@ -342,31 +312,29 @@ TagSourceAccess TagManager::SourceDirectory(LegacyLong sid, const MMFilenameValu
     the source named stn cannot be found.  Returns fTrue if the user wants
     to retry, else fFalse.
 ***************************************************************************/
-bool TagManager::_FRetry(LegacyLong sid, const TAG *asset)
+bool TagManager::_FRetry(LegacyLong sid, const MMTag *asset)
 {
     AssertThis(0);
     Assert(sid >= 0, "Invalid sid");
 
-    String stnLong;
-    String stnShort;
-
-    if (!_FGetStnSplitOfSid(sid, &stnLong, &stnShort))
-    {
+    const auto root = mm_source_path_view(&_contentRoot, sizeof(achar));
+    const auto status = mm_source_prompt(&_names, sid, &root, asset,
+        [](void *context, MMI32 source) -> int {
+            return static_cast<int>(static_cast<PTagManager>(context)->SourceDirectory(source));
+        },
+        [](void *context, const MMMissingSourceRequest *request) -> int {
+            return static_cast<PTagManager>(context)->_pfninscd(*request);
+        }, this);
+    if (status == MM_SOURCE_PROMPT_NO_NAME)
         Bug("the source-name table has no string for this sid!");
-        return fFalse;
-    }
-    String root;
-    const auto filename = mm_source_path_view(&_contentRoot, sizeof(achar));
-    const MMStringValue path = {root.Pst(), sizeof(achar), nullptr, nullptr};
-    mm_filename_owned_export(&filename, &path, nullptr);
-    return _pfninscd({sid, &stnLong, &stnShort, &root, asset, SourceDirectory(sid) == TagSourceAccess::Disabled});
+    return status == MM_SOURCE_PROMPT_RETRY;
 }
 
 /***************************************************************************
     Looks up or builds the resource manager for a source. Unless localOnly
     is set, lookups may access removable media.
 ***************************************************************************/
-MMResourceManager *TagManager::_GetSourceManager(LegacyLong sid, bool localOnly, const TAG *asset)
+MMResourceManager *TagManager::_GetSourceManager(LegacyLong sid, bool localOnly, const MMTag *asset)
 {
     AssertThis(0);
     Assert(sid >= 0, "Invalid sid");
@@ -432,9 +400,12 @@ MMTagServices TagManager::_Services(void *context)
 {
     auto s = CoreServices();
     s.context = context;
-    s.source = [](void *c, MMI32 sid, int local, const MMTag *) -> MMResourceManager * {
+    s.source = [](void *c, MMI32 sid, int local, const MMTag *asset) -> MMResourceManager * {
         auto h = static_cast<NativeTagHost *>(c);
-        return h->manager->_GetSourceManager(sid, local != 0, h->asset);
+        if (!h->asset)
+            return h->manager->_GetSourceManager(sid, local != 0, asset);
+        const auto requested = TagToCore(*h->asset);
+        return h->manager->_GetSourceManager(sid, local != 0, &requested);
     };
     s.missing = [](void *c, const MMTag *) {
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)

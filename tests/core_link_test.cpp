@@ -1948,18 +1948,30 @@ static bool disabledSourcePrompt = false;
 static PFilename retrySourceDirectory = nullptr, retrySourceFile = nullptr;
 static bool MissingSource(const MissingSourceRequest &request)
 {
+    const auto expected = PszLit("3dmm-test-missing-source-5316");
     Check(request.disabled == disabledSourcePrompt);
-    Check(request.sid == 42 && request.title && request.folder && request.contentRoot);
-    Check(request.asset && request.asset->sid == 42 && request.asset->ctg == kctgTmpl && request.asset->cno == 1);
+    Check(request.sid == 42 && request.title_count == 29 && request.folder_count == request.title_count &&
+          request.content_root && request.content_root->state->type == MM_FILENAME_DIRECTORY);
+    Check(std::memcmp(request.title, expected, request.title_count * sizeof(achar)) == 0 &&
+          std::memcmp(request.folder, expected, request.folder_count * sizeof(achar)) == 0);
+    Check(request.asset && request.asset->sid == 42 && request.asset->type == kctgTmpl && request.asset->number == 1);
     ++missingSourcePrompts;
-    if(sourceSnapshot){uint32_t row[]={static_cast<uint32_t>(request.sid),request.disabled,request.asset->ctg,request.asset->cno,retrySourceDirectory!=nullptr};Check(std::fwrite(row,sizeof(row),1,sourceSnapshot)==1);}
+    if (sourceSnapshot)
+    {
+        const uint32_t row[] = {static_cast<uint32_t>(request.sid), static_cast<uint32_t>(request.disabled),
+                                request.asset->type, request.asset->number, retrySourceDirectory != nullptr};
+        Check(std::fwrite(row, sizeof(row), 1, sourceSnapshot) == 1);
+    }
 
     if (request.disabled)
         return false;
     if (retrySourceDirectory && missingSourcePrompts == 1)
     {
-        Check(retrySourceDirectory->FBuildFromPath(request.contentRoot, kftgDir));
-        Check(retrySourceDirectory->FDownDir(request.folder, ffniCreateDir | ffniMoveToDir));
+        const auto directory = retrySourceDirectory->CoreValue();
+        mm_filename_owned_copy(&directory, request.content_root, 1, nullptr);
+        String folder;
+        folder.SetRgch(const_cast<achar *>(static_cast<const achar *>(request.folder)), request.folder_count);
+        Check(retrySourceDirectory->FDownDir(&folder, ffniCreateDir | ffniMoveToDir));
         String path;
         retrySourceDirectory->GetStnPath(&path);
         Check(path.FAppendSz(PszLit("retry.3cn")) && retrySourceFile->FBuildFromPath(&path));

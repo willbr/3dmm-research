@@ -8963,6 +8963,13 @@ Availability uses a scratch filename initialized in C storage, so it still
 checks path construction. The indexed resolver preserves VFS order and
 keeps the separate presence query for a mounted archive set.
 
+C89 also prepares the retry prompt. It snapshots both counted source
+aliases before calling the access provider so provider registration leaves
+the names valid. Studio receives the filename view, typed requesting tag,
+and disabled flag. The SDL dialog consumes counted text and the batch
+message uses the existing native ANSI conversion. Classic Studio adapts
+the title at its Kidspace modal.
+
 `engine-source-names-test` covers one/two-byte names, duplicate IDs, ambiguous
 lookup precedence, embedded zeros, merge failure, swapped IDs, provider mutation,
 failed wire writes, native-width directory construction, provider result

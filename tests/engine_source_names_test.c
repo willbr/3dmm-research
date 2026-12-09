@@ -1,6 +1,7 @@
 #include "mm/source_names.h"
 #include "mm/source_discovery.h"
 #include "mm/movie_session.h"
+#include "mm/tag.h"
 #include "mm/text.h"
 #include "chunk_edit_fixture.h"
 #include <stdio.h>
@@ -589,12 +590,86 @@ static void discovery(unsigned unit)
     CHECK(!mm_source_discover_media(&names, 1, &output, &s, &result) && !result && !strcmp(h.log, "ab"));
     CHECK(mm_source_names_dispose(&names) == MM_STORAGE_OK);
 }
+
+typedef struct PromptFixture
+{
+    MMSourceNames *names;
+    const MMFilenameValue *root;
+    const MMTag *asset;
+    int queries, prompts, disabled;
+} PromptFixture;
+
+static int prompt_access(void *context, MMI32 sid)
+{
+    PromptFixture *fixture = context;
+    unsigned short large[255] = {0};
+    MMI32 i;
+    CHECK(sid == 1);
+    ++fixture->queries;
+    /* Access providers can register sources and relocate the alias table. */
+    for (i = 10; i < 100; ++i)
+        CHECK(mm_source_names_add(fixture->names, i, large, 255));
+    return fixture->disabled ? MM_SOURCE_DISABLED : MM_SOURCE_MISSING;
+}
+
+static int verify_prompt(void *context, const MMMissingSourceRequest *request)
+{
+    PromptFixture *fixture = context;
+    unsigned unit = fixture->names->unit;
+    char text[32];
+    unsigned short title[5], folder[6];
+    unsigned i;
+    static const char expected_title[] = "Long";
+    static const char expected_folder[] = "Short";
+    CHECK(request->sid == 1 && request->asset == fixture->asset &&
+          request->content_root == fixture->root && request->disabled == fixture->disabled);
+    CHECK(request->title_count == 4 && request->folder_count == 5 && fixture->queries == fixture->prompts + 1);
+    for (i = 0; i < 4; ++i)
+        title[i] = (unsigned char)expected_title[i];
+    for (i = 0; i < 5; ++i)
+        folder[i] = (unsigned char)expected_folder[i];
+    CHECK(!memcmp(request->title, unit == 1 ? (const void *)expected_title : (const void *)title, 4 * unit));
+    CHECK(!memcmp(request->folder, unit == 1 ? (const void *)expected_folder : (const void *)folder, 5 * unit));
+    native_path(text, (const unsigned char *)request->content_root->path.buffer + unit, unit);
+    CHECK(!strcmp(text, "L:\\"));
+    ++fixture->prompts;
+    return !request->disabled;
+}
+
+static void prompt(unsigned unit)
+{
+    static const char narrow[] = "Long/Short";
+    static const unsigned short wide[] = {'L','o','n','g','/','S','h','o','r','t'};
+    MMSourceNames names;
+    MMSourcePath storage;
+    const MMFilenameValue root = mm_source_path_view(&storage, unit);
+    const MMTag asset = {1, NULL, 0x544d504cUL, 17};
+    PromptFixture fixture = {0};
+    fixture.names = &names;
+    fixture.root = &root;
+    fixture.asset = &asset;
+    directory(&root, "L:\\");
+    CHECK(mm_source_names_init(&names, unit, unit == 1 ? MM_TEXT_WINDOWS : MM_TEXT_UTF16_LE, 0, NULL) ==
+          MM_STORAGE_OK);
+    CHECK(mm_source_names_add(&names, 1, unit == 1 ? (const void *)narrow : (const void *)wide, 10));
+    CHECK(mm_source_prompt(&names, 2, &root, &asset, prompt_access, verify_prompt, &fixture) ==
+          MM_SOURCE_PROMPT_NO_NAME);
+    CHECK(!fixture.queries && !fixture.prompts);
+    CHECK(mm_source_prompt(&names, 1, &root, &asset, prompt_access, verify_prompt, &fixture) == MM_SOURCE_PROMPT_RETRY);
+    fixture.asset = NULL;
+    fixture.disabled = 1;
+    CHECK(mm_source_prompt(&names, 1, &root, NULL, prompt_access, verify_prompt, &fixture) == MM_SOURCE_PROMPT_CANCEL);
+    CHECK(fixture.queries == 2 && fixture.prompts == 2 && mm_source_names_dispose(&names) == MM_STORAGE_OK);
+}
+
 int main(void)
 {
     names();
     movie_names();
     discovery(1);
     discovery(2);
+    prompt(1);
+    prompt(2);
     puts("source names/discovery passed");
     return 0;
 }

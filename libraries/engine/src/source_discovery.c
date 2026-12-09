@@ -113,3 +113,40 @@ int mm_source_discover_media(MMSourceNames *names, MMI32 sid, const MMFilenameVa
     mm_filename_scan_close(&drives, filesystem);
     return *changed;
 }
+
+typedef struct SourcePrompt
+{
+    void *context;
+    MMI32 sid;
+    const struct MMTag *asset;
+    int (*access)(void *, MMI32);
+    int (*prompt)(void *, const MMMissingSourceRequest *);
+} SourcePrompt;
+
+static int prompt_source(void *context, const void *title, MMU32 title_count, const void *folder, MMU32 folder_count,
+                         const MMFilenameValue *root)
+{
+    SourcePrompt *source = (SourcePrompt *)context;
+    MMMissingSourceRequest request;
+    request.sid = source->sid;
+    request.title = title;
+    request.folder = folder;
+    request.title_count = title_count;
+    request.folder_count = folder_count;
+    request.content_root = root;
+    request.asset = source->asset;
+    request.disabled = source->access(source->context, request.sid) == MM_SOURCE_DISABLED;
+    return source->prompt(source->context, &request) ? MM_SOURCE_PROMPT_RETRY : MM_SOURCE_PROMPT_CANCEL;
+}
+
+int mm_source_prompt(MMSourceNames *names, MMI32 sid, const MMFilenameValue *content_root, const struct MMTag *asset,
+                     int (*access)(void *, MMI32), int (*prompt)(void *, const MMMissingSourceRequest *), void *context)
+{
+    SourcePrompt source;
+    source.context = context;
+    source.sid = sid;
+    source.asset = asset;
+    source.access = access;
+    source.prompt = prompt;
+    return mm_source_names_resolve(names, sid, content_root, prompt_source, &source);
+}
