@@ -5276,8 +5276,14 @@ transactions. Studio supplies the selected file, movie save scope and
 UI effects. C uses the destination chunk number for the new browser
 row or selection after saving.
 
-Next, bind the Recorder and Studio authoring to the same C89 import
-transaction and retire the remaining movie sound file import method.
+The Recorder and Studio authoring use the same C89 file import transaction
+as the browser. C closes the Recorder's temporary WAVE after importing
+and selects the published cue on success. Studio authoring requests an
+autosave and the working cache before importing and uses that cache to
+place the cue. The old Movie file import method has been removed.
+
+Next, route stage tools and authoring directly through the typed C89 movie
+sound edit services and remove the Movie sound placement wrappers.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -135,6 +135,8 @@ int mm_studio_recorder_alarm(MMStudioRecorder *recorder, const MMStudioRecorderS
 
 static int import_recording(MMI32 style, const MMStudioRecordingFileServices *file)
 {
+    MMSoundFileImport input = {0};
+    MMMovieSoundImportRequest import = {0};
     MMU32 chunk = 0;
     int status, cleanup;
 #define FILE_EFFECT(action) file->effect(file->context, MM_STUDIO_RECORDING_##action, style, &chunk)
@@ -144,10 +146,13 @@ static int import_recording(MMI32 style, const MMStudioRecordingFileServices *fi
 
     status = FILE_EFFECT(WRITE_WAVE);
     if (status > 0)
-        status = FILE_EFFECT(OPEN_WAVE);
+        status = file->open_wave(file->context, &input);
     if (status > 0)
     {
-        status = FILE_EFFECT(IMPORT_WAVE);
+        import.file = &input;
+        import.style = style;
+        import.output = &chunk;
+        status = file->with_sound_save(file->context, mm_movie_sound_import_scoped, &import);
         if (status > 0)
             status = FILE_EFFECT(SELECT_SOUND);
         cleanup = FILE_EFFECT(CLOSE_WAVE);

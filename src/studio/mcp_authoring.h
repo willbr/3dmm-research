@@ -704,12 +704,13 @@ static JVal Tool_ImportSound(const JVal &args)
     if (!file)
         return ContentError("Cannot open the sound file");
     MMResourceCache *resources = nullptr;
-    ChunkNumber number = cnoNil;
+    MMU32 number = cnoNil;
     String name;
     name.SetSzs(PszLit("Opening dialogue"));
     const auto title = EngineSound::ImportTitle(name);
-    const bool copied = movie->FAutoSave() && movie->FEnsureAutosave(&resources) &&
-                        movie->FCopySndFileToMvie(file, stySpeech, &number, &title);
+    const auto input = EngineSoundFileImport(file, &title, MM_SOUND_FILE_AUTO);
+    MMMovieSoundImportRequest request{&input, stySpeech, &number, &resources};
+    const bool copied = movie->WithSoundSave(mm_movie_sound_import_scoped, &request) > 0;
     ReleasePpo(&file);
     if (!copied)
         return ContentError("Cannot import the sound file");

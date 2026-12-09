@@ -1,6 +1,7 @@
 #ifndef ENGINE_MOVIE_SOUND_FIXTURE_H
 #define ENGINE_MOVIE_SOUND_FIXTURE_H
 #include "movie_state_fixture.h"
+#include "engine_sound_writer.h"
 #ifdef MM_TEST_NATIVE_AUDIOMAN
 #include "audioman.h"
 #include "sndampri.h"
@@ -46,6 +47,14 @@ static bool CopyFixtureSound(PMovie movie, MMResourceCache *source, MMU32 number
         return mm_movie_sound_copy(copy.source, copy.number, copy.output, services);
     }, &request) != 0;
 }
+static bool ImportFixtureSound(PMovie movie, PFileObject file, MMI32 style, MMU32 *output,
+                               const MMStringValue *title)
+{
+    const auto input = EngineSoundFileImport(file, title, MM_SOUND_FILE_AUTO);
+    MMMovieSoundImportRequest request{&input, style, output, nullptr};
+    return movie->WithSoundSave(mm_movie_sound_import_scoped, &request) > 0;
+}
+
 static bool TestPrivateSoundRoundTrip(PMovie parent, PFileObject input, long style, PString name)
 {
     auto source = Movie::PmvieNew(false, parent->Pmcc());
@@ -68,7 +77,7 @@ static bool TestPrivateSoundRoundTrip(PMovie parent, PFileObject input, long sty
     {
         auto resources = static_cast<MMResourceCache *>(MovieSoundFixtureAccess::Data(source)->resources);
         const auto title = name ? EngineSound::ImportTitle(*name) : MMStringValue{};
-        ok = source->FCopySndFileToMvie(input, style, &imported, name ? &title : nullptr) &&
+        ok = ImportFixtureSound(source, input, style, &imported, name ? &title : nullptr) &&
              CopyFixtureSound(movie, resources, imported, &copied);
         if (ok)
         {
@@ -220,7 +229,7 @@ static bool TestMovieSoundIntegration(PMovie parent)
         if (ok)
         {
             const auto title = EngineSound::ImportTitle(name);
-            const bool beforeGc=movie->FQueryGCSndsOnClose(); bool imported=movie->FCopySndFileToMvie(input,stySfx,&output,&title);
+            const bool beforeGc=movie->FQueryGCSndsOnClose(); bool imported=ImportFixtureSound(movie,input,stySfx,&output,&title);
             bool valid=false,unused=movie->FUnusedSndsUser(&valid);
             LegacyLong row[]={100+mode,imported,beforeGc,movie->FQueryGCSndsOnClose(),static_cast<LegacyLong>(output),unused,valid};
             bool expected=mode<2;

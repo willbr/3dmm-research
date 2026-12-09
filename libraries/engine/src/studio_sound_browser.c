@@ -160,19 +160,6 @@ static int probe_import_movie(MMStudioSoundBrowserRequest *request, const MMStud
     return SOUND_CALL(NO_MATCHING_SOUNDS);
 }
 
-typedef struct BrowserSoundImport
-{
-    MMStudioSoundBrowserRequest *request;
-    MMSoundFileImport file;
-} BrowserSoundImport;
-
-static int import_sound(void *context, const MMMovieSoundServices *movie)
-{
-    BrowserSoundImport *input = context;
-    MMStudioSoundBrowserRequest *request = input->request;
-    return mm_movie_sound_import(&input->file, request->style, &request->tag.number, movie);
-}
-
 int mm_studio_sound_choose_file(MMI32 style, MMStudioSoundFileKind kind, const MMFilenameValue *file,
                                const MMFilenameValueHost *filenames, const MMStudioSoundBrowserServices *s)
 {
@@ -197,11 +184,14 @@ int mm_studio_sound_choose_file(MMI32 style, MMStudioSoundFileKind kind, const M
     {
         if ((kind == MM_STUDIO_SOUND_FILE_MIDI) == (style == MM_SOUND_STYLE_MUSIC))
         {
-            BrowserSoundImport input = {0};
-            input.request = request;
-            status = s->open_sound_file(s->context, &input.file);
+            MMSoundFileImport input = {0};
+            MMMovieSoundImportRequest import = {0};
+            import.file = &input;
+            import.style = style;
+            import.output = &sound.tag.number;
+            status = s->open_sound_file(s->context, &input);
             if (status > 0)
-                status = s->with_sound_save(s->context, import_sound, &input);
+                status = s->with_sound_save(s->context, mm_movie_sound_import_scoped, &import);
             if (status > 0)
             {
                 unsigned short counted[MM_STRING_MAX + 2];

@@ -8062,7 +8062,7 @@ typedef struct RecorderProbe
     size_t length;
     int failure, recording, playing, have_sound, named;
     MMU32 now, duration, selected_chunk;
-    MMI32 rate, channels, sample_bytes, meter, interval, record_button, style;
+    MMI32 rate, channels, sample_bytes, meter, interval, record_button, style, imported_style;
 } RecorderProbe;
 
 static int recorder_event(RecorderProbe *probe, char action)
@@ -8129,13 +8129,12 @@ static int recorder_ui(void *context, MMStudioRecorderEffect effect, MMI32 value
 static int recorder_file(void *context, MMStudioRecordingFileEffect effect, MMI32 style, MMU32 *chunk)
 {
     RecorderProbe *probe = context;
-    int status = recorder_event(probe, "nfwoibcd"[effect]);
+    int status = recorder_event(probe, "nfwbcd"[effect]);
     if (status <= 0)
         return status;
     switch (effect)
     {
     case MM_STUDIO_RECORDING_READ_NAME: return probe->named;
-    case MM_STUDIO_RECORDING_IMPORT_WAVE: *chunk = 91; break;
     case MM_STUDIO_RECORDING_SELECT_SOUND:
         probe->selected_chunk = *chunk;
         probe->style = style;
@@ -8145,12 +8144,33 @@ static int recorder_file(void *context, MMStudioRecordingFileEffect effect, MMI3
     return 1;
 }
 
+static int recorder_open_wave(void *context, MMSoundFileImport *file)
+{
+    file->file = context;
+    return recorder_event(context, 'o');
+}
+
+static int recorder_sound_save(void *context, MMMovieSoundOperation run, void *argument)
+{
+    RecorderProbe *probe = context;
+    const MMMovieSoundImportRequest *request = argument;
+    int status = recorder_event(probe, 'i');
+    if (run != mm_movie_sound_import_scoped || request->file->file != probe || request->working_cache)
+        return -3;
+    if (status > 0)
+    {
+        *request->output = 91;
+        probe->imported_style = request->style;
+    }
+    return status;
+}
+
 static int studio_recorder(void)
 {
     MMStudioRecorder recorder = {0};
     RecorderProbe probe = {0};
     MMStudioRecorderServices sound = {NULL, recorder_open, recorder_device, recorder_time, recorder_ui};
-    MMStudioRecordingFileServices output = {NULL, recorder_file};
+    MMStudioRecordingFileServices output = {NULL, recorder_file, recorder_open_wave, recorder_sound_save};
     int dismiss;
     sound.context = output.context = &probe;
 
@@ -8216,7 +8236,7 @@ static int studio_recorder(void)
     dismiss = 1;
     CHECK(mm_studio_recorder_accept(&recorder, &dismiss, &sound, &output) == 1);
     CHECK(dismiss && !strcmp(probe.log, "ryhnfwoibcd"));
-    CHECK(probe.selected_chunk == 91 && probe.style == MM_SOUND_STYLE_SPEECH);
+    CHECK(probe.selected_chunk == 91 && probe.style == MM_SOUND_STYLE_SPEECH && probe.imported_style == probe.style);
 
     recorder_clear_log(&probe);
     probe.fail = 'w';
@@ -8235,7 +8255,7 @@ static int studio_recorder(void)
     recorder_clear_log(&probe);
     CHECK(mm_studio_recorder_init(&recorder, 0, &sound) == 1);
     CHECK(mm_studio_recorder_accept(&recorder, &dismiss, &sound, &output) == 1);
-    CHECK(probe.style == MM_SOUND_STYLE_EFFECT);
+    CHECK(probe.style == MM_SOUND_STYLE_EFFECT && probe.imported_style == probe.style);
     return 0;
 }
 

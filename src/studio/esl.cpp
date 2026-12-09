@@ -20,6 +20,7 @@
 #include "studio.h"
 #include <exception>
 #include "document_storage_host.h"
+#include "engine_sound_writer.h"
 #include "handle_services.h"
 #include "movie_sound.h"
 ASSERTNAME
@@ -1332,10 +1333,33 @@ struct EaselRecord::RecordingFileHost
     RecorderHost &host;
     Filename temporary;
     String name;
+    MMStringValue title = {};
     PFileObject file = nullptr;
-    const MMStudioRecordingFileServices services = {this, Effect};
+    const MMStudioRecordingFileServices services = {this, Effect, OpenWave, WithSoundSave};
 
     explicit RecordingFileHost(RecorderHost &host) : host(host) {}
+
+    static int OpenWave(void *context, MMSoundFileImport *input)
+    {
+        auto &output = *static_cast<RecordingFileHost *>(context);
+        const int status = output.host.Guard([&] {
+            output.file = FileObject::PfilOpen(&output.temporary, ffilNil);
+            if (!output.file)
+                return 0;
+            output.title = EngineSound::ImportTitle(output.name);
+            *input = EngineSoundFileImport(output.file, &output.title, MM_SOUND_FILE_AUTO);
+            return 1;
+        });
+        if (status < 0 && output.file)
+            Effect(context, MM_STUDIO_RECORDING_CLOSE_WAVE, 0, nullptr);
+        return status;
+    }
+
+    static int WithSoundSave(void *context, MMMovieSoundOperation operation, void *request)
+    {
+        auto &host = static_cast<RecordingFileHost *>(context)->host;
+        return host.Guard([&] { return host.easel._pmvie->WithSoundSave(operation, request); });
+    }
 
     static int Effect(void *context, MMStudioRecordingFileEffect effect, MMI32 style, MMU32 *chunk)
     {
@@ -1358,18 +1382,6 @@ struct EaselRecord::RecordingFileHost
             return name.Cch() > 0;
         case MM_STUDIO_RECORDING_TEMP_PATH: return temporary.FGetTemp();
         case MM_STUDIO_RECORDING_WRITE_WAVE: return easel._psrec->FSave(&temporary);
-        case MM_STUDIO_RECORDING_OPEN_WAVE:
-            file = FileObject::PfilOpen(&temporary, ffilNil);
-            return file != nullptr;
-        case MM_STUDIO_RECORDING_IMPORT_WAVE:
-        {
-            ChunkNumber cno;
-            const auto title = EngineSound::ImportTitle(name);
-            if (!easel._pmvie->FCopySndFileToMvie(file, style, &cno, &title))
-                return 0;
-            *chunk = cno;
-            return 1;
-        }
         case MM_STUDIO_RECORDING_SELECT_SOUND:
         {
             const long kid = style == MM_SOUND_STYLE_SPEECH ? kidSpeechGlass : kidFXGlass;

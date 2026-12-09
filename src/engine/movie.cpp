@@ -43,7 +43,6 @@ Actors, Text boxes, etc.
 #include "mm/native_stage.h"
 #include "mm/private_archive_cache.h"
 #include "mm/pixel_raster.h"
-#include "engine_sound_writer.h"
 ASSERTNAME
 
 static_assert(kdtsSecond / kfps == MM_RECORD_FRAME_TICKS && ivNil == -1, "Actor recording gesture ABI");
@@ -981,34 +980,6 @@ bool Movie::FChidFromUserSndCno(ChunkNumber cno, ChildChunkID *pchid)
     AssertThis(0); AssertVarMem(pchid); const auto services=SoundServices();
     MMU32 child; std::memcpy(&child,pchid,sizeof(child)); bool ok=mm_movie_sound_child(cno,&child,&services)!=0;
     std::memcpy(pchid,&child,sizeof(child)); return ok;
-}
-
-/****************************************************
- *
- * Copies a sound file to the movie. (Importing snd)
- * Sounds are written as MovieSoundMSND children of the current
- * scene chunk
- *
- * Parameters:
- *	pfilSrc, sty
- *
- * Returns:
- *  *pcno = cno of chunk written
- *  fFalse if there was a failure, else fTrue.
- *
- ****************************************************/
-bool Movie::FCopySndFileToMvie(PFileObject pfilSrc, long sty, ChunkNumber *pcno, const MMStringValue *title)
-{
-    AssertThis(0); AssertVarMem(pfilSrc); AssertVarMem(pcno); Assert(_data.resources,"Bad working file.");
-    SaveHost host(this);
-    const auto save = _SaveServices(&host);
-    const auto services = SoundServices(&save);
-    const auto input = EngineSoundFileImport(pfilSrc, title, MM_SOUND_FILE_AUTO);
-    MMU32 number;
-    std::memcpy(&number, pcno, sizeof(number));
-    const bool ok = mm_movie_sound_import(&input, sty, &number, &services) != 0;
-    std::memcpy(pcno, &number, sizeof(number));
-    return ok;
 }
 
 int Movie::WithSoundSave(MMMovieSoundOperation operation, void *context)

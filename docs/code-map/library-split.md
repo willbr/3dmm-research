@@ -1908,6 +1908,11 @@ The sound browser runs import and cross-movie copy inside a native
 movie save scope. C prepares the working archive, adopts and saves the
 sound, and publishes the new chunk number to the browser. Studio opens
 the selected file and applies the resulting list selection.
+The Recorder and Studio authoring call the same scoped file import.
+The Recorder lends the temporary WAVE and the entered title to the import.
+C selects a successful take by its chunk number and orders cleanup of the
+temporary file. The authoring request autosaves and retrieves the working
+cache in the same scope. The authoring host uses it to place the cue.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

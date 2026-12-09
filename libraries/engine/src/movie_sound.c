@@ -356,6 +356,17 @@ int mm_movie_sound_import(const MMSoundFileImport *source, MMI32 style, MMU32 *o
     if (!finish_copy(state.cache,*output,s)) return 0;
     s->mark_gc(s->context); return 1;
 }
+
+int mm_movie_sound_import_scoped(void *context, const MMMovieSoundServices *s)
+{
+    const MMMovieSoundImportRequest *request = context;
+    if (request->working_cache &&
+        (!mm_movie_autosave(NULL, 0, s->working_save) ||
+         !mm_movie_save_ensure(request->working_cache, s->working_save)))
+        return 0;
+    return mm_movie_sound_import(request->file, request->style, request->output, s);
+}
+
 int mm_movie_sound_scan_unused(const MMChunkAccess *chunks, int *unused, int *valid)
 {
     MMChunkEntry sound;

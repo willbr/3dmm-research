@@ -78,6 +78,7 @@
 #endif // _WIN32
 
 #include "studio.h"
+#include "engine_sound_writer.h"
 #include "mcpserv.h"
 #include "studio_iso.h"
 #ifdef KAUAI_SDL3

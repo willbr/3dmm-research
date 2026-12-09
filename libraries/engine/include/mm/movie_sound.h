@@ -69,6 +69,16 @@ typedef struct MMMovieSoundServices
  * The operation may borrow the services until it returns. */
 typedef int (*MMMovieSoundOperation)(void *, const MMMovieSoundServices *);
 typedef int (*MMMovieSoundScope)(void *, MMMovieSoundOperation, void *);
+typedef struct MMMovieSoundImportRequest
+{
+    const struct MMSoundFileImport *file;
+    MMI32 style;
+    MMU32 *output;
+    /* Authoring can request an autosave and the resulting working cache.
+     * Browser and Recorder callers already have a working movie. */
+    MMResourceCache **working_cache;
+} MMMovieSoundImportRequest;
+int mm_movie_sound_import_scoped(void *request, const MMMovieSoundServices *);
 /* Locate the first unused sound slot. Other chunk types can use the same
  * slot. Returns a chunk status and publishes the slot only on success. */
 int mm_movie_sound_free_slot(const MMChunkAccess *, MMU32 parent_type, MMU32 parent, MMU32 *slot);

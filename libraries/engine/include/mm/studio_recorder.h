@@ -2,6 +2,7 @@
 #define MM_ENGINE_STUDIO_RECORDER_H
 
 #include "clock.h"
+#include "movie_sound.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -23,8 +24,7 @@ typedef enum MMStudioRecorderEffect
 typedef enum MMStudioRecordingFileEffect
 {
     MM_STUDIO_RECORDING_READ_NAME, MM_STUDIO_RECORDING_TEMP_PATH, MM_STUDIO_RECORDING_WRITE_WAVE,
-    MM_STUDIO_RECORDING_OPEN_WAVE, MM_STUDIO_RECORDING_IMPORT_WAVE, MM_STUDIO_RECORDING_SELECT_SOUND,
-    MM_STUDIO_RECORDING_CLOSE_WAVE, MM_STUDIO_RECORDING_DELETE_WAVE
+    MM_STUDIO_RECORDING_SELECT_SOUND, MM_STUDIO_RECORDING_CLOSE_WAVE, MM_STUDIO_RECORDING_DELETE_WAVE
 } MMStudioRecordingFileEffect;
 
 typedef struct MMStudioRecorder
@@ -47,12 +47,15 @@ typedef struct MMStudioRecordingFileServices
 {
     void *context;
     int (*effect)(void *, MMStudioRecordingFileEffect, MMI32 style, MMU32 *chunk);
+    int (*open_wave)(void *, struct MMSoundFileImport *);
+    MMMovieSoundScope with_sound_save;
 } MMStudioRecordingFileServices;
 
 /* Services return positive on success or true, zero on refusal or false,
  * and negative on fatal error. READ_NAME returns whether a name was entered.
- * After obtaining a temporary path, the importer closes any opened reader
- * and deletes any WAVE created there on every exit.
+ * A successful open_wave lends its input until CLOSE_WAVE. On failure it
+ * releases any reader itself. After obtaining a temporary path, the importer
+ * deletes any WAVE created there on every exit.
  * An empty name reports an error and clears dismiss so the take can be retried. */
 int mm_studio_recorder_init(MMStudioRecorder *, int speech, const MMStudioRecorderServices *);
 int mm_studio_recorder_record(MMStudioRecorder *, const MMStudioRecorderServices *);

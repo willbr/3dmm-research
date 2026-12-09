@@ -44806,3 +44806,34 @@ sampled seek images, playback order, playback images, Studio sound
 requests and two audible Marcus PCM captures matched the previous
 results. Retail comparisons repeated 11 matches, 17 differences and
 eight inconclusive results. Evidence is in `tmp/c89-studio-sound-transfer`.
+
+## C89 Studio Recorder and authoring sound import (9 December 2026)
+
+The Recorder fixture checks the file and speech or effect style supplied to
+the shared import, the returned selection, and cleanup after failures to
+write, open, or import the take. All 130 focused x64 tests, 14 standalone x86
+tests and four Classic x86 tests passed, including the strict C89 checks.
+Studio and Marcus rebuilt, Marcus relaunched, and the native traces matched
+their previous bytes.
+
+Live Studio recorded and previewed 110,250 samples using SDL's disk input.
+The scene reopened with the named take and played it through the Listener.
+The new movie matched the previous fixture byte for byte. Studio authoring
+saved the same imported speech cue as the previous build. The browser also
+imported WAVE and MIDI files and copied a cue between movies. The cues
+auditioned after reopening.
+
+Fresh retail, Studio and Marcus captures of the newly recorded movie
+completed in suite `20261209T171415Z-d699088e`. Both ports matched all 18
+retail seek images and the playback frame sequence. Studio matched the
+retail sound request. Marcus's trimmed PCM matched its 7 December
+capture. Studio's trimmed PCM matched its earlier samples and included
+480 additional frames at 48 kHz. Both ports still played a shorter audio
+tail than retail. The established timing and continuous image comparison
+limits apply.
+
+The two existing sound and caption cases also completed 12 runs in
+suite `20261209T171515Z-68ba880a`. Studio and Marcus matched the
+previous images, frame sequences, observed sound requests and Marcus
+PCM. The full Studio authoring workflow saved the same movie bytes as
+the previous build. Evidence is in `tmp/c89-studio-recording-import`.

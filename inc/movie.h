@@ -735,7 +735,6 @@ class Movie : public Movie_PAR
     bool FAutoSave(PFilename pfni = pvNil, bool fCleanRollCall = fFalse); // Save movie in temp file
     MMMovieSoundServices SoundServices(const MMMovieSaveServices * = nullptr);
     int WithSoundSave(MMMovieSoundOperation, void *);
-    bool FCopySndFileToMvie(PFileObject pfil, long sty, ChunkNumber *pcno, const MMStringValue *title = nullptr);
     bool FEnsureAutosave(MMResourceCache **pcrf = pvNil);
     bool FChidFromUserSndCno(ChunkNumber cno, ChildChunkID *pchid);
     void SetDocClosing(bool fClose)
