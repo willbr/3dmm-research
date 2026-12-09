@@ -965,29 +965,6 @@ bool Movie::_FAdoptMsndInMvie(MMResourceCache *resources, ChunkNumber cnoScen)
 
 /****************************************************
  *
- * Resolves a sound tag & chid to be a current tag
- *
- * Note: Msnds are children of the current scene.
- * Due to sound import, the cno can change.
- *
- * Parameters
- * tag (with tag.number possibly out of date)
- * chid (valid only for user snd)
- * cnoScen (if cnoNil, use current scene's cno
- *
- *	Returns:
- * Updated tag
- *
- ****************************************************/
-bool Movie::FResolveSndTag(MMTag &tag, ChildChunkID chid, ChunkNumber cnoScen, MMResourceCache *pcrf)
-{
-    AssertThis(0);
-    AssertNilOrVarMem(pcrf);
-    const auto services = SoundServices();
-    return mm_movie_sound_resolve(&tag, chid, cnoScen, pcrf, &services) != 0;
-}
-/****************************************************
- *
  * Finds the chid (child of the current scene) for a
  * given sound tag.  Adopt it if not found.
  * Meaningful for user sounds only

@@ -44731,3 +44731,28 @@ Studio sound requests and two audible Marcus PCM captures matched the
 previous results. Retail comparisons repeated 11 matches, 17 differences
 and eight inconclusive results. Evidence is in
 `tmp/c89-actor-movie-sound-lookup`.
+
+## C89 embedded actor sound resolution (9 December 2026)
+
+The actor and Listener fixtures use the real movie graph resolver. They
+check cache transfer after a successful ordinary event rebind and cache
+release on failure. The motion fixture relocates and poisons its old
+storage during resolution, lookup and queue growth. The next cue stays in
+order, and the authored tags keep their original cache references. The
+Listener fixture relocates a result list and checks the ownership of
+both resolved cues and cleanup of a failed query.
+
+Studio and Marcus rebuilt and Marcus relaunched. All 130 focused x64
+checks, 14 standalone x86 checks and four classic Windows x86 checks
+passed. The first x64 save/load run failed the template construction
+count and the same binary passed on retry. Sound edit traces, Studio's
+authoring save and the scene Listener label images matched their
+previous bytes. The actor Listener played both Alexander's speech cue
+and his motion effect on two successive auditions of each.
+
+Suite `20261209T164445Z-0832a95b` completed 12 sound and caption runs with
+fresh Studio and Marcus captures and retained retail captures. Sampled
+seek images, frame order, playback images, Studio sound requests and
+both audible Marcus PCM captures matched the previous results. Retail
+comparisons repeated 11 matches, 17 differences and eight inconclusive
+results. Evidence is in `tmp/c89-actor-sound-resolver`.

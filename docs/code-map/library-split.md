@@ -1894,8 +1894,11 @@ queue identity and the authored volume. Motion matches keep lower queue
 precedence, continue after a missing resource, and stop after a failed
 resolve or enqueue. Actor and movie editing read defaults from the same
 sound owner. Marcus animation drafts supply metadata from their archive
-graph. Actor playback still calls `Movie::FResolveSndTag` for embedded
-resolution.
+graph. Actor playback and Listener queries use the C89 embedded resolver.
+Ordinary playback publishes the rebound tag before releasing the prior
+event reference. Motion rows borrow authored tags, so playback resolves
+an owned copy and reacquires the next row after allocating effects.
+Listener queries resolve owned copies before adding them to the result.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

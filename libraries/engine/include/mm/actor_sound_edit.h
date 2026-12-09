@@ -16,7 +16,6 @@ typedef struct MMActorSoundEditServices
     MMActorSoundServices runtime;
     MMActorEditServices edits;
     void (*dirty)(void *);
-    MMMovieSoundServices (*movie_sound)(void *);
     /* Optional graph-only metadata provider for draft editing. Otherwise
      * the runtime catalogue supplies a retained sound owner. */
     int (*read_sound_info)(void *, const MMTag *, MMActorSoundInfo *);

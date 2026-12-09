@@ -112,24 +112,11 @@ int mm_actor_sounds_clone(MMActorSounds *destination, const MMActorSounds *sourc
     return 1;
 }
 enum { EMIT_OK, EMIT_MISSING, EMIT_FAILED };
-static int emit(MMActorSound *sound, MMActorEventTable *events, MMI32 index, const MMActorSoundServices *s)
+static int enqueue_sound(const MMActorSound *sound, int motion, const MMActorSoundServices *s)
 {
     MMSoundOwner *resource;
     MMFrameSoundRequest request = {0};
-    int kind, success, motion = events == NULL;
-    if (s->cues_only)
-        return s->cue(s->context, sound) ? EMIT_OK : EMIT_FAILED;
-    if (!sound->tag.sid)
-    {
-        if (!s->resolve(s->context, &sound->tag, sound->child))
-        {
-            if (s->resolution_failed)
-                s->resolution_failed(s->context);
-            return EMIT_FAILED;
-        }
-        if (events && !mm_actor_events_set_payload(events, index, sound))
-            return EMIT_FAILED;
-    }
+    int kind, success;
     resource = mm_sound_lookup(&sound->tag, &s->lookup);
     if (!resource)
         return EMIT_MISSING;
@@ -148,6 +135,42 @@ static int emit(MMActorSound *sound, MMActorEventTable *events, MMI32 index, con
     success = mm_frame_sound_queue_enqueue(s->queue, &request, motion);
     mm_sound_owner_release(resource);
     return success ? EMIT_OK : EMIT_FAILED;
+}
+static int emit(MMActorSound *sound, MMActorEventTable *events, MMI32 index, const MMActorSoundServices *s)
+{
+    MMMovieSoundServices movie;
+    MMTag original;
+    int result;
+    if (s->cues_only)
+        return s->cue(s->context, sound) ? EMIT_OK : EMIT_FAILED;
+    if (sound->tag.sid)
+        return enqueue_sound(sound, events == NULL, s);
+
+    movie = s->movie_sound(s->context);
+    original = sound->tag;
+    if (original.cache)
+        mm_tag_dup(&sound->tag, movie.tags);
+    if (!mm_movie_sound_resolve(&sound->tag, sound->child, MM_SOUND_NO_SCENE, NULL, &movie))
+    {
+        mm_tag_close(&sound->tag, movie.tags);
+        if (s->resolution_failed)
+            s->resolution_failed(s->context);
+        return EMIT_FAILED;
+    }
+    if (events)
+    {
+        if (!mm_actor_events_set_payload(events, (MMU32)index, sound))
+        {
+            mm_tag_close(&sound->tag, movie.tags);
+            return EMIT_FAILED;
+        }
+        mm_tag_close(&original, movie.tags);
+        return enqueue_sound(sound, 0, s);
+    }
+
+    result = enqueue_sound(sound, 1, s);
+    mm_tag_close(&sound->tag, movie.tags);
+    return result;
 }
 int mm_actor_sound_event(MMActorSounds *list, MMActorEventTable *events, MMI32 index,
                          const MMActorSoundServices *s)
@@ -171,15 +194,14 @@ int mm_actor_sound_motion(MMActorSounds *list, MMI32 action, MMI32 cel,
 {
     MMI32 count = 0, frame;
     MMU32 i;
-    MMActorMotionSound *records;
+    MMActorMotionSound record;
     int result, success = 1;
     if (!s->cel_count(s->context, action, &count) || !mm_actor_sound_cel(cel, count, &frame))
         return 0;
-    records = (MMActorMotionSound *)list->storage.buffers[0].data;
     for (i = 0; i < list->count; ++i)
-        if (records[i].sound.cel == frame)
+        if (mm_actor_sounds_get(list, i, &record) && record.sound.cel == frame)
         {
-            result = emit(&records[i].sound, NULL, -1, s);
+            result = emit(&record.sound, NULL, -1, s);
             if (result == EMIT_FAILED)
                 return 0;
             if (result == EMIT_MISSING)

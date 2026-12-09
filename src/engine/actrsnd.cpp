@@ -32,9 +32,6 @@ MMActorSoundEditServices Actor::_SoundEditServices()
     s.edits = _EventEditServices();
     s.frame_queue = s.runtime.queue;
     s.dirty = [](void *p) { static_cast<Actor *>(p)->_Scene()->MarkDirty(); };
-    s.movie_sound = [](void *p) {
-        return static_cast<Actor *>(p)->_Scene()->Pmvie()->SoundServices();
-    };
     s.sounds_suppressed = [](void *p) { return int((static_cast<Actor *>(p)->_Scene()->GrfScen() & fscenSounds) != 0); };
     s.set_sound_frame = [](void *p) { static_cast<Actor *>(p)->Pscen()->Pmvie()->Pmcc()->SetSndFrame(fTrue); };
     s.midi_error = [](void *) { PushErc(ercSocNoActrMidi); };
@@ -74,8 +71,8 @@ MMActorSoundServices Actor::_SoundServices()
     services.cel_count = [](void *context, MMI32 action, MMI32 *out) {
         return mm_brender_template_cel_count(static_cast<Actor *>(context)->_Template(), action, out);
     };
-    services.resolve = [](void *context, MMTag *value, MMU32 child) {
-        return int(static_cast<Actor *>(context)->_Scene()->Pmvie()->FResolveSndTag(*value, child));
+    services.movie_sound = [](void *context) {
+        return static_cast<Actor *>(context)->_Scene()->Pmvie()->SoundServices();
     };
     services.resolution_failed = [](void *) { Bug("Actrsnd: Expected to resolve snd tag"); };
     services.bad_style = [](void *, MMI32 style, int motion) {

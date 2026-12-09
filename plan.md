@@ -5260,9 +5260,14 @@ C89 sound lookup. C builds actor queue requests, assigns motion priority
 and reads authored sound defaults. Marcus animation drafts read the
 same style, volume and silence fields through their archive graph.
 
-Next, bind the movie's C89 resolver to actor playback and Listener
-queries. Reacquire motion rows by index after allocating lookups and
-verify ownership when an embedded cue changes cache or chunk number.
+Actor playback and Listener queries now call the C89 movie resolver
+directly. Ordinary playback transfers the resolved tag to the authored
+event. Motion playback reacquires rows by index and holds a temporary
+cache reference through enqueue. Listener queries own their resolved
+copies independently of the actor rows.
+
+Next, bind the Listener and sound browser directly to the C89 sound
+lookup so their native sound-fetch wrappers can be removed.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

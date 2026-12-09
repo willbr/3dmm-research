@@ -737,8 +737,6 @@ class Movie : public Movie_PAR
     bool FCopySndFileToMvie(PFileObject pfil, long sty, ChunkNumber *pcno, const MMStringValue *title = nullptr);
     bool FEnsureAutosave(MMResourceCache **pcrf = pvNil);
     bool FCopyMsndFromCrf(MMResourceCache *source, ChunkNumber cnoSrc, ChunkNumber *pcnoDest);
-    bool FResolveSndTag(MMTag &tag, ChildChunkID chid, ChunkNumber cnoScen = cnoNil,
-                        MMResourceCache *pcrf = pvNil);
     bool FChidFromUserSndCno(ChunkNumber cno, ChildChunkID *pchid);
     void SetDocClosing(bool fClose)
     {

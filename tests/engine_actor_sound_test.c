@@ -1,6 +1,7 @@
 #include "mm/actor_sound.h"
 #include "mm/frame_sound.h"
 #include "engine_sound_lookup_fixture.h"
+#include "chunk_seed_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,14 +12,21 @@ static void check(int ok, int line)
 #define CHECK(x) check((x), __LINE__)
 enum { COUNT = 1, RESOLVE, FETCH, DIAGNOSTIC, CUE };
 typedef struct Allocator { int fail, live; } Allocator;
+typedef struct CacheProbe { struct Host *host; int references; } CacheProbe;
 typedef struct Host
 {
     int log[128], calls, count, bad_count, missing, bad_resolve, bad_cue;
     SoundLookupFixture resources;
+    ChunkIndexFixture archive;
+    CacheProbe old, current;
+    MMTagServices tags;
     MMFrameSoundQueue queue;
     MMStorageAllocator queue_memory;
     Allocator allocation;
     MMActorEventTable *events;
+    MMActorSounds *moving_list;
+    void *stale[4];
+    int moves, move_resolve, move_lookup, move_queue;
     MMActorSound saved;
 } Host;
 static void log_call(Host *h, int op) { CHECK(h->calls < 128); h->log[h->calls++] = op; }
@@ -27,26 +35,69 @@ static int cel_count(void *p, MMI32 action, MMI32 *count)
     Host *h = (Host *)p;
     CHECK(action == 4); log_call(h, COUNT); *count = h->count; return !h->bad_count;
 }
-static int resolve(void *p, MMTag *tag, MMU32 child)
+static void move_motion(Host *h)
 {
-    Host *h = (Host *)p;
-    int failed = (int)tag->number == h->bad_resolve;
-    CHECK(child == 89 && tag->sid == 0); log_call(h, RESOLVE);
-    tag->number += 1000; tag->sid = 7;
-    return !failed;
+    MMCollectionStorage *storage = &h->moving_list->storage;
+    CHECK(mm_storage_resize_exact(storage, 0, storage->buffers[0].capacity + 32,
+                                  MM_STORAGE_NORMAL) == MM_STORAGE_OK);
+}
+static void read_movie(void *p, MMMovieSoundState *state)
+{
+    Host *h = p;
+    log_call(h, RESOLVE);
+    if (h->move_resolve)
+    {
+        h->move_resolve = 0;
+        move_motion(h);
+    }
+    state->cache = &h->current;
+    state->movie = 10;
+    state->scene = h->bad_resolve ? 1 : 0;
+}
+static MMChunkEdit edit_movie(void *p)
+{
+    return fixture_chunk_edit(&((CacheProbe *)p)->host->archive);
+}
+static void retain_cache(void *p) { ++((CacheProbe *)p)->references; }
+static void release_cache(void *p) { CHECK(--((CacheProbe *)p)->references >= 0); }
+static MMMovieSoundServices movie_sound(void *p)
+{
+    Host *h = p;
+    MMMovieSoundServices s = {0};
+    s.context = p;
+    s.read = read_movie;
+    s.edit = edit_movie;
+    s.tags = &h->tags;
+    return s;
+}
+static MMResourceCache *resource_cache(void *p)
+{
+    CacheProbe *probe = p;
+    CHECK(probe == &probe->host->current && probe->references == 1);
+    return probe->host->resources.cache;
 }
 static void diagnostic(void *p) { log_call((Host *)p, DIAGNOSTIC); }
 static int fetch(void *p, const MMTag *tag)
 {
-    Host *h = (Host *)p;
+    (void)p;
+    return tag->sid == 2;
+}
+static int locate(void *p, MMU32 type, MMU32 number, MMBlockFile *extent, int *packed)
+{
+    Host *h = ((SoundLookupFixture *)p)->context;
     MMActorSound stored;
     if (h->events)
     {
         CHECK(mm_actor_events_get_payload(h->events, 1, &stored));
-        CHECK(stored.tag.sid == tag->sid && stored.tag.number == tag->number);
+        CHECK(stored.tag.number == number && (stored.tag.sid || stored.tag.cache == &h->current));
     }
     log_call(h, FETCH);
-    return (int)tag->number != h->missing;
+    if (h->move_lookup)
+    {
+        h->move_lookup = 0;
+        move_motion(h);
+    }
+    return (int)number != h->missing && lookup_sound_locate(p, type, number, extent, packed);
 }
 static void describe(void *p, MMU32 number, MMSoundState *state)
 {
@@ -61,8 +112,14 @@ static int cue(void *p, const MMActorSound *sound)
 static MMActorSoundServices services(Host *h)
 {
     MMActorSoundServices s;
-    memset(h, 0, sizeof(*h)); h->count = 4; h->missing = h->bad_resolve = h->bad_cue = -1;
-    memset(&s, 0, sizeof(s)); s.context = h; s.cel_count = cel_count; s.resolve = resolve;
+    memset(h, 0, sizeof(*h)); h->count = 4; h->missing = h->bad_cue = -1;
+    h->current.host = h->old.host = h;
+    h->tags.retain = retain_cache;
+    h->tags.release = release_cache;
+    fixture_chunk_seed_link(&h->archive, MM_SOUND_MOVIE, 10, MM_SOUND_SCENE, 20, 0);
+    fixture_chunk_seed_link(&h->archive, MM_SOUND_SCENE, 20, MM_SOUND_CHUNK, 1021, 89);
+    fixture_chunk_seed_link(&h->archive, MM_SOUND_SCENE, 20, MM_SOUND_CHUNK, 1022, 90);
+    memset(&s, 0, sizeof(s)); s.context = h; s.cel_count = cel_count; s.movie_sound = movie_sound;
     s.resolution_failed = diagnostic; s.cue = cue;
     return s;
 }
@@ -94,11 +151,25 @@ static void free_block(void *context, void *p, MMU32 bytes)
 }
 static void retain_sound(void *p) { mm_sound_owner_retain(p); }
 static void release_sound(void *p) { mm_sound_owner_release(p); }
+static void *resize_queue(void *p, void *old, MMU32 old_bytes, MMU32 bytes, int priority)
+{
+    Host *h = p;
+    if (h->move_queue)
+    {
+        h->move_queue = 0;
+        move_motion(h);
+    }
+    return resize(&h->allocation, old, old_bytes, bytes, priority);
+}
+static void release_queue(void *p, void *data, MMU32 bytes)
+{
+    free_block(&((Host *)p)->allocation, data, bytes);
+}
 static void start_playback(Host *h, MMActorSoundServices *s, int block_enqueue)
 {
-    h->queue_memory.context = &h->allocation;
-    h->queue_memory.resize = resize;
-    h->queue_memory.release = free_block;
+    h->queue_memory.context = h;
+    h->queue_memory.resize = resize_queue;
+    h->queue_memory.release = release_queue;
     mm_frame_sound_queue_prepare(&h->queue);
     CHECK(mm_frame_sound_queue_init(&h->queue, &h->queue_memory, retain_sound, release_sound, 0));
     if (block_enqueue)
@@ -109,6 +180,8 @@ static void start_playback(Host *h, MMActorSoundServices *s, int block_enqueue)
     s->queue = &h->queue;
     s->actor = 97;
     s->lookup = lookup_sound_open(&h->resources, h, fetch, describe);
+    s->lookup.tags.cache = resource_cache;
+    h->resources.cache->services.locate = locate;
 }
 static void stop_playback(Host *h, int destroyed)
 {
@@ -198,9 +271,14 @@ static void ordinary_tests(void)
             for (failure = 0; failure < 4; ++failure)
             {
                 callbacks = services(&h); s = sound(-1, 1, 21); s.loop = loop; s.tag.sid = imported ? 0 : 2;
+                if (imported)
+                {
+                    s.tag.cache = &h.old;
+                    h.old.references = 1;
+                }
                 h.events = events;
                 CHECK(mm_actor_events_set_payload(events, 1, &s));
-                if (failure == 1) h.bad_resolve = 21;
+                if (failure == 1) h.bad_resolve = 1;
                 if (failure == 2) h.missing = imported ? 1021 : 21;
                 start_playback(&h, &callbacks, failure == 3);
                 ok = mm_actor_sound_event(&list, events, 1, &callbacks);
@@ -213,12 +291,20 @@ static void ordinary_tests(void)
                 stop_playback(&h, ok || failure == 3);
                 CHECK(mm_actor_events_get_payload(events, 1, &stored));
                 if (imported && failure != 1)
-                    CHECK(stored.tag.sid == 7 && stored.tag.number == 1021);
+                {
+                    CHECK(!stored.tag.sid && stored.tag.number == 1021 && stored.tag.cache == &h.current);
+                    CHECK(!h.old.references && h.current.references == 1);
+                }
                 else
+                {
                     CHECK(stored.tag.sid == s.tag.sid && stored.tag.number == s.tag.number);
+                    CHECK(stored.tag.cache == s.tag.cache && h.old.references == imported && !h.current.references);
+                }
+                mm_tag_close(&stored.tag, &h.tags);
+                CHECK(!h.old.references && !h.current.references);
             }
     callbacks = services(&h); callbacks.cues_only = 1;
-    callbacks.resolve = NULL;
+    callbacks.movie_sound = NULL;
     s = sound(-1, 1, 21); s.tag.sid = 0;
     CHECK(mm_actor_events_set_payload(events, 1, &s));
     CHECK(mm_actor_sound_event(&list, events, 1, &callbacks) && h.calls == 1 && h.log[0] == CUE && h.saved.tag.sid == 0);
@@ -245,31 +331,39 @@ static void motion_tests(void)
         {
             CHECK(mm_actor_sounds_init(&list, NULL)); callbacks = services(&h);
             s = sound(2, 1, 21); s.tag.sid = imported ? 0 : 2;
+            if (imported)
+            {
+                s.tag.cache = &h.old;
+                h.old.references = 1;
+            }
             CHECK(mm_actor_events_set_payload(events, 0, &s));
             CHECK(mm_actor_sound_event(&list, events, 0, &callbacks));
-            s.style = 2; s.tag.number = 22;
+            s.style = 2; s.tag.number = 22; s.child = 90;
             CHECK(mm_actor_events_set_payload(events, 0, &s));
             CHECK(mm_actor_sound_event(&list, events, 0, &callbacks) && h.calls == 0 && list.count == 2);
             if (failure == 1) h.missing = imported ? 1021 : 21;
-            if (failure == 2) h.bad_resolve = 21;
+            if (failure == 2) h.bad_resolve = 1;
             start_playback(&h, &callbacks, failure == 3);
             ok = mm_actor_sound_motion(&list, 4, 10, &callbacks);
             CHECK(ok == (failure == 0 || (failure == 2 && !imported)));
             if (failure == 2 && imported)
             {
                 const int failed[] = {COUNT, RESOLVE, DIAGNOSTIC}; expect(&h, failed, 3);
-                CHECK(mm_actor_sounds_get(&list, 0, &record) && record.sound.tag.sid == 7 && record.sound.tag.number == 1021);
             }
             else if (failure == 3) expect(&h, imported ? resolving : success, imported ? 3 : 2);
             else expect(&h, imported ? resolving : success, imported ? 5 : 3);
             CHECK(mm_actor_events_get_payload(events, 0, &stored));
             CHECK(stored.tag.sid == s.tag.sid && stored.tag.number == s.tag.number);
+            CHECK(mm_actor_sounds_get(&list, 0, &record) && record.sound.tag.sid == s.tag.sid &&
+                  record.sound.tag.number == 21 && record.sound.tag.cache == s.tag.cache);
+            CHECK(h.old.references == imported && !h.current.references);
             CHECK(h.queue.count == (MMU32)(ok ? 2 : failure == 1 ? 1 : 0));
             if (ok)
                 check_request(&h, 0, imported ? 1021 : 21, 0, 1, 6);
             if (ok || failure == 1)
                 check_request(&h, ok ? 1 : 0, imported ? 1022 : 22, 0, 1, 5);
             stop_playback(&h, ok ? 2 : failure == 1 || failure == 3);
+            mm_tag_close(&stored.tag, &h.tags);
             mm_actor_sounds_dispose(&list);
         }
     CHECK(mm_actor_sounds_init(&list, NULL)); callbacks = services(&h);
@@ -299,8 +393,76 @@ static void motion_tests(void)
     mm_actor_sounds_dispose(&list);
     mm_actor_events_release(events);
 }
+
+static void *resize_motion(void *p, void *old, MMU32 before, MMU32 bytes, int priority)
+{
+    Host *h = p;
+    void *data = malloc(bytes);
+    (void)priority;
+    CHECK(data != NULL);
+    if (old)
+    {
+        CHECK(before < bytes && h->moves < 4);
+        memcpy(data, old, before);
+        memset(old, 0xa5, before);
+        h->stale[h->moves++] = old;
+    }
+    return data;
+}
+static void release_motion(void *p, void *data, MMU32 bytes)
+{
+    (void)p;
+    (void)bytes;
+    free(data);
+}
+static void moving_motion_rows(void)
+{
+    Host h;
+    MMActorSounds list;
+    MMActorSoundServices s = services(&h);
+    MMActorEventTable *events = mm_actor_events_create(NULL, 0, 0);
+    MMActorSound cue = sound(2, 1, 21), stored;
+    MMActorEvent e = event();
+    MMActorMotionSound row;
+    MMStorageAllocator allocator = {NULL, resize_motion, release_motion};
+    int i;
+    allocator.context = &h;
+    CHECK(events && mm_actor_sounds_init(&list, &allocator));
+    cue.tag.sid = 0;
+    cue.tag.cache = &h.old;
+    h.old.references = 2;
+    CHECK(mm_actor_events_insert(events, 0, sizeof(cue), &cue, &e));
+    CHECK(mm_actor_sound_event(&list, events, 0, &s));
+    cue.style = 2;
+    cue.child = 90;
+    cue.tag.number = 22;
+    CHECK(mm_actor_events_insert(events, 1, sizeof(cue), &cue, &e));
+    CHECK(mm_actor_sound_event(&list, events, 1, &s));
+    start_playback(&h, &s, 0);
+    CHECK(mm_storage_resize_exact(&h.queue.storage, 0, 0, MM_STORAGE_NORMAL) == MM_STORAGE_OK);
+    h.moving_list = &list;
+    h.move_resolve = h.move_lookup = h.move_queue = 1;
+    CHECK(mm_actor_sound_motion(&list, 4, 10, &s));
+    CHECK(h.moves == 3 && h.queue.count == 2 && h.old.references == 2 && h.current.references == 0);
+    check_request(&h, 0, 1021, 0, 1, 6);
+    check_request(&h, 1, 1022, 0, 1, 5);
+    stop_playback(&h, 2);
+    for (i = 0; i < 2; ++i)
+    {
+        CHECK(mm_actor_events_get_payload(events, (MMU32)i, &stored));
+        CHECK(mm_actor_sounds_get(&list, (MMU32)i, &row));
+        CHECK(stored.tag.cache == &h.old && stored.tag.number == (MMU32)(21 + i));
+        CHECK(row.sound.tag.cache == stored.tag.cache && row.sound.tag.number == stored.tag.number);
+        mm_tag_close(&stored.tag, &h.tags);
+    }
+    CHECK(!h.old.references);
+    mm_actor_sounds_dispose(&list);
+    mm_actor_events_release(events);
+    for (i = 0; i < h.moves; ++i)
+        free(h.stale[i]);
+}
 int main(void)
 {
-    storage_tests(); ordinary_tests(); motion_tests();
+    storage_tests(); ordinary_tests(); motion_tests(); moving_motion_rows();
     puts("actor sound storage and policy passed"); return 0;
 }

@@ -155,8 +155,9 @@ static bool TestMovieSoundIntegration(PMovie parent)
         {
             const auto services = movie->SoundServices();
             mm_tag_dup(&tag, services.tags);
-            resolved=movie->FResolveSndTag(tag,child,(mode&2)?scene:cnoNil,(mode&1)?resource:nullptr);
-            missing=movie->FResolveSndTag(tag,999999,scene,resource);
+            resolved=mm_movie_sound_resolve(&tag,child,(mode&2)?scene:MM_SOUND_NO_SCENE,
+                                            (mode&1)?resource:nullptr,&services)!=0;
+            missing=mm_movie_sound_resolve(&tag,999999,scene,resource,&services)!=0;
             ok=resolved && missing==((mode&32)!=0);
             adopted=movie->_FAdoptMsndInMvie(resource,scene); ok=ok && adopted;
             MMTag transfer={ksidUseCrf,external->CoreCache(),kctgMsnd,foreign[0]};

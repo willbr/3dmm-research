@@ -4,6 +4,7 @@
 #define MM_ENGINE_ACTOR_SOUND_H
 #include "actor_events.h"
 #include "actor_motion.h"
+#include "movie_sound.h"
 #include "sound_resource.h"
 #ifdef __cplusplus
 extern "C"
@@ -50,7 +51,7 @@ extern "C"
         void *context;
         int cues_only;
         int (*cel_count)(void *, MMI32 action, MMI32 *);
-        int (*resolve)(void *, MMTag *, MMU32 child);
+        MMMovieSoundServices (*movie_sound)(void *);
         void (*resolution_failed)(void *);
         void (*bad_style)(void *, MMI32 style, int motion);
         MMSoundLookup lookup;
@@ -58,18 +59,19 @@ extern "C"
         MMI32 actor;
         int (*cue)(void *, const MMActorSound *);
     } MMActorSoundServices;
-    /* Callbacks cannot mutate/re-enter the list or event table. Runtime mode resolves imported
-     * sid-0 tags, writes ordinary events after successful resolution, then fetches,
-     * enqueues and releases. Cues-only mode emits borrowed cues without fetching.
+    /* Callbacks may relocate storage while preserving row contents and order.
+     * They cannot reenter playback. Runtime mode resolves imported sid-0 tags,
+     * writes ordinary events after successful resolution, then fetches, enqueues
+     * and releases. Cues-only mode emits borrowed cues without fetching.
      * Motion bindings are stored without playing on the binding event. */
     int mm_actor_sound_event(MMActorSounds *, MMActorEventTable *, MMI32 event_index,
                              const MMActorSoundServices *);
     /* Always queries cel count, even for an empty list. Positive count required.
      * Negative cels use the original signed remainder without normalization.
      * Missing resources mark failure but allow later matches. Resolution/enqueue
-     * failures stop. Failed motion resolution retains resolver writes in the list;
-     * failed ordinary resolution does not publish an event. Fetched references
-     * are released on both successful and failed enqueue. */
+     * failures stop. Motion rows borrow their authored tags; each resolution
+     * owns its temporary tag through enqueue. Fetched references are released
+     * on both successful and failed enqueue. */
     int mm_actor_sound_motion(MMActorSounds *, MMI32 action, MMI32 cel,
                                     const MMActorSoundServices *);
 #ifdef __cplusplus

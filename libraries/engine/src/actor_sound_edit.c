@@ -84,8 +84,20 @@ int mm_actor_sound_volume(MMActorState *state, MMActorSounds *list, void *events
 }
 static int append(const MMActorSound *sound, MMSoundQuery *out, const MMActorSoundEditServices *s)
 {
-    MMTag *tag = mm_sound_tags_add(&out->tags, &sound->tag);
-    if (!tag || (!tag->sid && !s->runtime.resolve(s->runtime.context, tag, sound->child)))
+    MMTag tag = sound->tag;
+    int added;
+    if (!tag.sid)
+    {
+        const MMMovieSoundServices movie = s->runtime.movie_sound(s->runtime.context);
+        if (tag.cache)
+            mm_tag_dup(&tag, movie.tags);
+        added = mm_movie_sound_resolve(&tag, sound->child, MM_SOUND_NO_SCENE, NULL, &movie) &&
+                mm_sound_tags_add(&out->tags, &tag) != NULL;
+        mm_tag_close(&tag, movie.tags);
+    }
+    else
+        added = mm_sound_tags_add(&out->tags, &tag) != NULL;
+    if (!added)
         return 0;
     out->volume = sound->volume;
     out->loop = sound->loop != 0;
@@ -195,7 +207,7 @@ int mm_actor_sound_resolve_all(void *events, MMU32 scene, const MMActorMotionSer
         if (event.aet != MM_ACTOR_SOUND) continue;
         m->payload(events, i, &sound);
         if (sound.tag.sid) continue;
-        movie = s->movie_sound(s->context);
+        movie = s->runtime.movie_sound(s->runtime.context);
         if (!mm_movie_sound_resolve(&sound.tag, sound.child, scene, NULL, &movie)) { success = 0; continue; }
         tables->write_payload(tables->context, i, &sound);
     }
@@ -239,7 +251,7 @@ int mm_actor_sound_set(MMActorState *state, MMActorSounds *list, void *events, M
     sound.child = external_child;
     if (!tag->sid)
     {
-        const MMMovieSoundServices movie = s->movie_sound(s->context);
+        const MMMovieSoundServices movie = s->runtime.movie_sound(s->runtime.context);
         if (!mm_movie_sound_child(tag->number, &sound.child, &movie))
             goto fail;
     }
