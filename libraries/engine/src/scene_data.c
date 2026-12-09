@@ -8,6 +8,7 @@
 #include "mm/collections.h"
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_data.h"
+#include "mm/movie_session.h"
 #include "mm/movie_sound.h"
 #include "mm/private_archive.h"
 #include "mm/scene_edit.h"
@@ -96,6 +97,12 @@ static int read_scene_file(const MMSceneIO *io, MMU32 number, MMReadReceiver rec
     return mm_chunk_read_payload(io->archive->payloads, io->context, MM_SCENE_CHUNK, number,
                                  receive, out, &result) == MM_CHUNK_OK && result;
 }
+static int read_scene_graph(const MMSceneIO *io, MMU32 number, MMReadReceiver receive, void *out)
+{
+    int result;
+    return mm_movie_graph_chunk_payload(io->graph, MM_SCENE_CHUNK, number,
+                                        receive, out, &result) == MM_CHUNK_OK && result;
+}
 MMSceneIO mm_scene_file_io(void *file, const MMArchiveWriter *archive, const MMChunkTitleIO *titles)
 {
     MMSceneIO io;
@@ -103,6 +110,18 @@ MMSceneIO mm_scene_file_io(void *file, const MMArchiveWriter *archive, const MMC
     io.read = read_scene_file;
     io.archive = archive;
     io.titles = *titles;
+    io.graph = NULL;
+    return io;
+}
+MMSceneIO mm_scene_graph_io(void *file, const MMArchiveWriter *archive, const MMChunkTitleIO *titles,
+                            const MMMovieSessionGraph *graph)
+{
+    MMSceneIO io = mm_scene_file_io(file, archive, titles);
+    if (graph && graph->access && graph->payload)
+    {
+        io.graph = graph;
+        io.read = read_scene_graph;
+    }
     return io;
 }
 int mm_scene_read(MMSceneState *s, MMU32 number, const MMSceneIO *io)
@@ -145,6 +164,7 @@ int mm_scene_transition_read_cache(const MMResourceCache *cache, MMU32 number, u
                                    const MMChunkTitleIO *titles)
 {
     struct MMChunkOwnerRead *reader = mm_resource_cache_reader(cache);
+    const MMMovieSessionGraph graph = mm_movie_cache_graph(cache);
     MMArchiveWriter writer;
     MMSceneIO io;
     if (!reader)
@@ -152,7 +172,7 @@ int mm_scene_transition_read_cache(const MMResourceCache *cache, MMU32 number, u
     writer = mm_resource_cache_writer(cache);
     if (!writer.payloads)
         return 0;
-    io = mm_scene_file_io(reader, &writer, titles);
+    io = mm_scene_graph_io(reader, &writer, titles, &graph);
     return mm_scene_transition_read(number, unit, out, &io);
 }
 
@@ -160,6 +180,7 @@ int mm_scene_transition_write_cache(const MMResourceCache *cache, MMU32 number, 
                                     const MMChunkTitleIO *titles)
 {
     struct MMChunkOwnerRead *reader = mm_resource_cache_reader(cache);
+    const MMMovieSessionGraph graph = mm_movie_cache_graph(cache);
     MMArchiveWriter writer;
     MMSceneIO io;
     if (!reader)
@@ -167,7 +188,7 @@ int mm_scene_transition_write_cache(const MMResourceCache *cache, MMU32 number, 
     writer = mm_resource_cache_writer(cache);
     if (!writer.payloads)
         return 0;
-    io = mm_scene_file_io(reader, &writer, titles);
+    io = mm_scene_graph_io(reader, &writer, titles, &graph);
     return mm_scene_transition_write(number, unit, transition, &io);
 }
 static int valid_event(MMI32 type, MMI32 bytes, int big, int start, const unsigned char *data)

@@ -393,7 +393,7 @@ static int write_scene_header(void *p, void *file, MMU32 offset, const void *byt
 }
 static MMSceneIO scene_io(Host *h, unsigned unit)
 {
-    MMSceneIO io = {NULL, read_scene, NULL, {NULL, MM_TEXT_WINDOWS, 0, NULL, load_name, set_name, NULL}};
+    MMSceneIO io = {NULL, read_scene, NULL, {NULL, MM_TEXT_WINDOWS, 0, NULL, load_name, set_name, NULL}, NULL};
     const unsigned short one = 1;
     io.context = h;
     if (unit == 2)

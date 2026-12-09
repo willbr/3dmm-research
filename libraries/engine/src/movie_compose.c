@@ -125,12 +125,16 @@ static int receive_thumbnail(void *context, const MMReadStream *stream)
     return thumbnail->bitmap != NULL;
 }
 
-static void *read_thumbnail(void *file, MMU32 scene, const MMArchiveWriter *archive, const MMMovieComposeServices *s)
+static void *read_thumbnail(MMU32 scene, const MMSceneIO *io, const MMMovieComposeServices *s)
 {
-    const MMChunkAccess chunks = mm_chunk_edit_access(&archive->edit);
+    MMChunkAccess chunks;
     ComposeThumbnail thumbnail;
     MMU32 number;
     int decoded;
+    if (io->graph)
+        io->graph->access(io->graph->context, &chunks);
+    else
+        chunks = mm_chunk_edit_access(&io->archive->edit);
     if (mm_scene_thumbnail_link(&chunks, scene, &number) != MM_CHUNK_OK)
     {
         s->diagnostic(s->context, MM_COMPOSE_MISSING_THUMBNAIL);
@@ -138,8 +142,12 @@ static void *read_thumbnail(void *file, MMU32 scene, const MMArchiveWriter *arch
     }
     thumbnail.services = s;
     thumbnail.bitmap = NULL;
-    mm_chunk_read_payload(archive->payloads, file, MM_SCENE_THUMBNAIL_TYPE, number,
-                          receive_thumbnail, &thumbnail, &decoded);
+    if (io->graph)
+        mm_movie_graph_chunk_payload(io->graph, MM_SCENE_THUMBNAIL_TYPE, number,
+                                     receive_thumbnail, &thumbnail, &decoded);
+    else
+        mm_chunk_read_payload(io->archive->payloads, io->context, MM_SCENE_THUMBNAIL_TYPE, number,
+                              receive_thumbnail, &thumbnail, &decoded);
     return thumbnail.bitmap;
 }
 
@@ -153,8 +161,8 @@ int mm_movie_compose_add(MMCompositeMovie *state, MMI32 *insertion,
     MMComposeMovie movie;
     MMChunkEdit edit;
     MMArchiveWriter archive;
+    MMMovieSessionGraph graph;
     MMSceneIO io;
-    void *file;
     if (count < 0 || *insertion < 0 || (MMU32)*insertion > state->scene_count ||
         (MMU32)count > (MM_STORAGE_LIMIT - 1) / sizeof(scene) - state->scene_count ||
         state->movie_count >= (MM_STORAGE_LIMIT - 1) / sizeof(movie))
@@ -172,10 +180,10 @@ int mm_movie_compose_add(MMCompositeMovie *state, MMI32 *insertion,
     movie.actor_limit = s->data->actorIdLimit;
     if (count)
     {
-        file = compose_reader(movie.resources, s);
         edit = mm_movie_scene_editor(movie.resources, &s->scene_control);
         archive = compose_writer(movie.resources, s);
-        io = mm_scene_file_io(file, &archive, &s->titles);
+        mm_movie_bound_graph(movie.resources, &graph, &s->scene_control.session);
+        io = mm_scene_graph_io(compose_reader(movie.resources, s), &archive, &s->titles, &graph);
     }
     position = (MMU32)*insertion;
     scene.movie = (MMI32)state->movie_count;
@@ -191,7 +199,7 @@ int mm_movie_compose_add(MMCompositeMovie *state, MMI32 *insertion,
         {
             if (!mm_scene_transition_read(scene.number, s->data->title.unit, &scene.transition, &io))
                 goto fail;
-            scene.thumbnail = read_thumbnail(file, scene.number, &archive, s);
+            scene.thumbnail = read_thumbnail(scene.number, &io, s);
             if (!scene.thumbnail)
                 goto fail;
         }
@@ -456,6 +464,7 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
     const MMMovieSceneServices *scenes = &s->scene_control;
     MMChunkEdit edit;
     MMArchiveWriter archive;
+    MMMovieSessionGraph graph;
     MMSceneIO io;
     MMCollectionStorage cloned;
     MMI32 old = s->scenes->index, offset = 0, open_slot = -1;
@@ -470,7 +479,8 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
     file = compose_reader(resources, s);
     edit = mm_movie_scene_editor(resources, scenes);
     archive = compose_writer(resources, s);
-    io = mm_scene_file_io(file, &archive, &s->titles);
+    mm_movie_bound_graph(resources, &graph, &scenes->session);
+    io = mm_scene_graph_io(file, &archive, &s->titles, &graph);
     for (i = 0; i < state->scene_count; ++i)
     {
         mm_composite_scene(state, i, &descriptor);
@@ -493,7 +503,6 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
             const MMArchiveWriter source_archive = compose_writer(movie.resources, s);
             MMChunkFileCopy source_binding, destination_binding;
             ComposeAssets imports;
-            MMMovieSessionGraph graph;
             imports.source = mm_chunk_file_copy_endpoint(&source_binding, source, &source_archive,
                                                          &s->titles, s->data->title.unit, 1);
             imports.destination = mm_chunk_file_copy_endpoint(&destination_binding, file, &archive,
@@ -505,7 +514,6 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
                     s->diagnostic(s->context, MM_COMPOSE_MISSING_COPY_ROOT);
                 goto done;
             }
-            mm_movie_bound_graph(resources, &graph, &scenes->session);
             if (!mm_movie_archive_link_imported_sounds(&graph, movie.number, &edit) ||
                 !merge(movie.number, offset, &imports, s))
             {

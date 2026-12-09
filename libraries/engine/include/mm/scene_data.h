@@ -59,6 +59,7 @@ extern "C"
     int mm_scene_archive_write(const struct MMMovieArchiveEditor *, MMU32 scene, const MMSceneState *);
     int mm_scene_encode_header(const MMSceneState *, int system, int big_endian, unsigned char bytes[16]);
     struct MMArchiveWriter;
+    struct MMMovieSessionGraph;
     typedef struct MMSceneIO
     {
         void *context;
@@ -66,9 +67,14 @@ extern "C"
         int (*read)(const struct MMSceneIO *, MMU32 number, MMReadReceiver, void *out);
         const struct MMArchiveWriter *archive;
         MMChunkTitleIO titles;
+        const struct MMMovieSessionGraph *graph;
     } MMSceneIO;
     /* Borrows the file and archive for synchronous scene I/O. */
     MMSceneIO mm_scene_file_io(void *file, const struct MMArchiveWriter *, const MMChunkTitleIO *);
+    /* Use the live graph for decoded reads when available. Writes and names
+     * use the supplied file and archive. */
+    MMSceneIO mm_scene_graph_io(void *file, const struct MMArchiveWriter *, const MMChunkTitleIO *,
+                                const struct MMMovieSessionGraph *);
     /* Read commits name and metadata together; failure preserves the old state.
      * Header validation retains legacy frame/transition rules. Writing publishes
      * header before name and does not roll it back if setting the name fails. */

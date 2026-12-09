@@ -90,6 +90,7 @@ struct Test
     int diagnostic[MM_COMPOSE_MISSING_COPY_ROOT + 1], withSounds, copiedName;
     int memoryCalls, allocFailAt, blocks, openTransition;
     int readingSource, fileRefs, actorBlocks, closedTags[2], tagCloses;
+    int decoded_sorter_records;
     ResourceTestBlock block;
     MMHandleServices handles;
     MMChunkPayloadServices payloads;
@@ -241,6 +242,14 @@ static int graph_payload(void *file, const MMChunkEntry *entry, MMMovieReceiveBy
 {
     Test *t = ((Object *)file)->test;
     MMMemoryStream payload;
+    if (entry->type == MM_SCENE_CHUNK || entry->type == MM_SCENE_THUMBNAIL_TYPE)
+    {
+        MMChunkPayloadServices services = t->payloads;
+        int result;
+        services.handles = t->cache.services.handles;
+        return mm_chunk_read_payload(&services, file, entry->type, entry->number, read, context, &result) == MM_CHUNK_OK
+                   ? result : MM_MOVIE_BAD_FILE;
+    }
     if (entry->type != MM_ACTOR_CHUNK || entry->offset > t->size || entry->bytes > t->size - entry->offset)
         return MM_MOVIE_BAD_FILE;
     mm_memory_stream_init(&payload, t->bytes + entry->offset, entry->bytes);
@@ -283,7 +292,20 @@ static int decode_payload(void *c, void **handle)
 {
     (void)c;
     (void)handle;
-    return 0; /* No packed extents in this fixture. */
+    return 0;
+}
+
+static int decode_sorter_record(void *context, void **handle)
+{
+    Test *t = context;
+    MMU32 size = resource_handle_size(NULL, *handle);
+    unsigned char *bytes = resource_handle_lock(NULL, *handle);
+    if (size <= 8 || memcmp(bytes, "TEST", 4) || bytes[7] != size - 8)
+        fixture_failure(__LINE__);
+    memmove(bytes, bytes + 8, size - 8);
+    resource_handle_unlock(NULL, *handle);
+    ++t->decoded_sorter_records;
+    return resource_handle_resize(NULL, handle, size - 8);
 }
 
 static void seed_rollcall(void *file, MMU32 movie)
@@ -944,6 +966,50 @@ static int adding(void)
     CHECK(!t.badRef && !t.blocks && t.resources[0].refs == 1);
     return 0;
 }
+
+static int pack_sorter_record(const MMArchiveWriter *archive, const Test *t, MMU32 type, MMU32 number)
+{
+    const MMChunkAccess chunks = mm_chunk_edit_access(&archive->edit);
+    unsigned char bytes[8 + MM_SCENE_HEADER_BYTES] = {'T', 'E', 'S', 'T'};
+    MMChunkEntry entry;
+    MMU32 position;
+    if (mm_chunk_find(&chunks, type, number, &position) != MM_CHUNK_OK ||
+        mm_chunk_at(&chunks, position, &entry) != MM_CHUNK_OK || entry.bytes > sizeof(bytes) - 8)
+        return 0;
+    bytes[7] = (unsigned char)entry.bytes;
+    memcpy(bytes + 8, t->bytes + entry.offset, entry.bytes);
+    return mm_chunk_put_bytes(&archive->edit, archive->payloads->files, type, number, bytes, 8 + entry.bytes) ==
+               MM_CHUNK_OK && mm_chunk_set_flag(&archive->edit, type, number, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK;
+}
+
+static int packed_sorter(void)
+{
+    Test t;
+    MMHandleServices handles;
+    MMArchiveWriter writer;
+    MMChunkAccess chunks;
+    MMU32 thumbnail;
+    MMI32 insertion = 0;
+    MMComposeScene scene;
+    init(&t);
+    handles = *t.cache.services.handles;
+    handles.context = &t;
+    handles.decode = decode_sorter_record;
+    t.cache.services.handles = &handles;
+    writer = compose_archive(&t.resources[0]);
+    chunks = mm_chunk_edit_access(&writer.edit);
+    CHECK(mm_scene_thumbnail_link(&chunks, 100, &thumbnail) == MM_CHUNK_OK &&
+          pack_sorter_record(&writer, &t, MM_SCENE_CHUNK, 100) &&
+          pack_sorter_record(&writer, &t, MM_SCENE_THUMBNAIL_TYPE, thumbnail));
+    CHECK(mm_movie_compose_add(&t.composite, &insertion, &t.s) && insertion == 2);
+    CHECK(t.decoded_sorter_records == 2);
+    CHECK(mm_composite_scene(&t.composite, 0, &scene) && scene.thumbnail == &t.thumbs[0] && scene.transition == 3);
+    CHECK(mm_composite_set_transition(&t.composite, 0, 2) && mm_movie_compose_apply(&t.composite, &t.s));
+    CHECK(t.decoded_sorter_records == 3 && stored_transition(&t.resources[0], 100) == 2);
+    mm_composite_empty(&t.composite, release, release);
+    CHECK(!t.fileRefs && !t.blocks && t.resources[0].refs == 1 && !t.thumbs[0].refs && t.thumbs[1].refs == 1);
+    return 0;
+}
 static int merge_fixture(Test *t, MMI32 offset)
 {
     seed_rollcall(&t->resources[0], t->data.movieNumber);
@@ -1469,7 +1535,7 @@ static int studio_sorter(void)
 
 int main(void)
 {
-    if (adding() || merging() || applying() || typed_scene_actors() || emptying() || studio_sorter())
+    if (adding() || packed_sorter() || merging() || applying() || typed_scene_actors() || emptying() || studio_sorter())
         return 1;
     puts("Movie composition, ownership, rollback and shared actor remapping passed");
     return 0;

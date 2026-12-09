@@ -443,48 +443,10 @@ fail:
     mm_storage_dispose(&lights);
     return 0;
 }
-typedef struct GraphRead
-{
-    MMReadReceiver receive;
-    void *context;
-    int called, result;
-} GraphRead;
-
-static int receive_graph_chunk(void *context, const MMReadStream *stream)
-{
-    GraphRead *read = (GraphRead *)context;
-    if (read->called)
-        return MM_MOVIE_BAD_FILE;
-    read->called = 1;
-    read->result = read->receive(read->context, stream);
-    return MM_MOVIE_OK;
-}
-
 int mm_background_graph_payload(const MMMovieSessionGraph *graph, MMU32 type, MMU32 number, MMReadReceiver receive,
                                 void *out, int *result)
 {
-    MMChunkAccess chunks;
-    MMChunkEntry entry;
-    MMU32 position;
-    GraphRead read;
-    int status;
-    graph->access(graph->context, &chunks);
-    status = mm_chunk_find(&chunks, type, number, &position);
-    if (status != MM_CHUNK_OK)
-        return status;
-    status = mm_chunk_at(&chunks, position, &entry);
-    if (status != MM_CHUNK_OK)
-        return status;
-    read.receive = receive;
-    read.context = out;
-    read.called = 0;
-    status = graph->payload(graph->context, &entry, receive_graph_chunk, &read);
-    if (status == MM_MOVIE_MEMORY)
-        return MM_CHUNK_MEMORY;
-    if (status != MM_MOVIE_OK || !read.called)
-        return MM_CHUNK_BAD_FILE;
-    *result = read.result;
-    return MM_CHUNK_OK;
+    return mm_movie_graph_chunk_payload(graph, type, number, receive, out, result);
 }
 
 static int graph_payload(void *context, MMU32 type, MMU32 number, MMReadReceiver receive, void *out, int *result)

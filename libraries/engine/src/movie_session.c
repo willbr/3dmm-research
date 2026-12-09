@@ -154,6 +154,52 @@ MMMovieSessionGraph mm_movie_cache_graph(const MMResourceCache *cache)
     return graph;
 }
 
+typedef struct GraphChunkRead
+{
+    MMReadReceiver receive;
+    void *context;
+    int called, result;
+} GraphChunkRead;
+
+static int receive_graph_chunk(void *context, const MMReadStream *stream)
+{
+    GraphChunkRead *read = context;
+    if (read->called)
+        return MM_MOVIE_BAD_FILE;
+    read->called = 1;
+    read->result = read->receive(read->context, stream);
+    return MM_MOVIE_OK;
+}
+
+int mm_movie_graph_chunk_payload(const MMMovieSessionGraph *graph, MMU32 type, MMU32 number,
+                                 MMReadReceiver receive, void *out, int *result)
+{
+    MMChunkAccess chunks;
+    MMChunkEntry entry;
+    MMU32 position;
+    GraphChunkRead read;
+    int status;
+    if (!graph || !graph->access || !graph->payload || !receive || !result)
+        return MM_CHUNK_BAD_FILE;
+    graph->access(graph->context, &chunks);
+    status = mm_chunk_find(&chunks, type, number, &position);
+    if (status != MM_CHUNK_OK)
+        return status;
+    status = mm_chunk_at(&chunks, position, &entry);
+    if (status != MM_CHUNK_OK)
+        return status;
+    read.receive = receive;
+    read.context = out;
+    read.called = 0;
+    status = graph->payload(graph->context, &entry, receive_graph_chunk, &read);
+    if (status == MM_MOVIE_MEMORY)
+        return MM_CHUNK_MEMORY;
+    if (status != MM_MOVIE_OK || !read.called)
+        return MM_CHUNK_BAD_FILE;
+    *result = read.result;
+    return MM_CHUNK_OK;
+}
+
 static int movie_chunk_status(int status)
 {
     switch (status)

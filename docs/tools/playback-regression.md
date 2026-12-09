@@ -43825,3 +43825,30 @@ the retry completed the suite. The sorter comparison found 11 matches,
 two differences in SDL playback timing and fidelity, and five inconclusive
 results. Evidence is in `tmp/c89-compose-rollcall-graph` and
 `tmp/c89-studio-scene-sorter-live/compose-rollcall-graph`.
+
+## Scene sorter reads through the live cache graph (9 December 2026)
+
+The sorter reads closed-scene transitions and thumbnails through the movie
+graph. Applying a transition also reads the existing header through that
+graph and writes the header and counted name through the archive writer.
+The C89 composition test supplies a separate cache decoder for packed SCEN
+and THUM records, verifies both reads, and verifies the transition rewrite
+and thumbnail reference release. All 65 focused x64 checks, the native
+x64 save/load test, and seven standalone x86 checks passed. The native
+Preview session retained fingerprint `34267E40`, and the 19,044-byte native
+composition trace matched the baseline.
+
+The live Studio sorter reimported, reordered, saved, and reopened the same
+eight scenes. Its `.3MM` and scene report matched the preceding fixture
+byte for byte. Seek suite `20261209T113548Z-7e49017a` reproduced all 53
+retail images in both SDL Studio and Marcus, with the same images as suite
+`20261209T112645Z-df720c94` for each player.
+
+Playback suite `20261209T113437Z-b003dcb8` completed 12 runs across the caption
+draft save and actor and scene sound edit movies. Compared with
+`20261209T112103Z-10b1dec3`, both players matched all six seek images and the
+ordered playback frames and images. SDL sound requests and the two audible
+Marcus PCM captures matched after trimming silence. All 36 retail verdicts
+matched, including 17 existing differences and eight inconclusive results.
+Evidence is in `tmp/c89-sorter-cache-graph` and
+`tmp/c89-studio-scene-sorter-live/sorter-cache-graph`.

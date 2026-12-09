@@ -649,7 +649,7 @@ static void test_files(void)
     Host h;
     ChunkWriterFixture fixture;
     MMArchiveWriter archive;
-    MMSceneIO io = {NULL, read, NULL, {NULL, MM_TEXT_WINDOWS, 0, NULL, load_name, set_name, NULL}};
+    MMSceneIO io = {NULL, read, NULL, {NULL, MM_TEXT_WINDOWS, 0, NULL, load_name, set_name, NULL}, NULL};
     MMSceneState decoded;
     MMI32 value;
     unsigned unit;

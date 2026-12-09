@@ -5057,9 +5057,15 @@ iterator. Composition selects the first slot-zero table on the cloned
 source root in the working cache. Local actor tags retain that cache, and
 the merge still remaps the actor IDs after reading the table.
 
-Read scene sorter thumbnails and stored transitions through the live movie
-graph. Use the cache's codec for packed records and keep the existing
-missing-thumbnail diagnostic, thumbnail ownership, and transition writes.
+Scene sorter thumbnails and stored transitions now read through the live
+movie graph, including the header read before a transition edit. The graph
+uses the cache's decoder. Transition writes and names still use the archive
+writer, and the sorter retains its thumbnail ownership and missing-link
+diagnostic.
+
+Use the shared graph payload reader for Studio scene-open thumbnails and
+Marcus archived scene thumbnails. Preserve the archived reader's payload
+budgets, dimension checks and palette lookup for thumbnails and posters.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -5471,8 +5471,10 @@ shared links within the clone. C links root-level imported sounds to their
 scenes and uses the same graph iterator as movie open to load the first
 slot-zero actor table from each cloned root. Local actor tags retain the
 working cache. Composition then remaps actor IDs, adopts, renumbers or
-deletes scenes, and writes transitions. C reads and writes
-the stored transition and scene name through the same file binding. Imported
+deletes scenes, and writes transitions. Closed-scene transitions and
+thumbnails read through the live graph and its cache decoder. A transition
+write reads the header through the graph and publishes the header and
+counted scene name through the existing archive writer. Imported
 actor-start and registration errors remain diagnostic and non-fatal. Tool
 notifications and scene release still occur. C adopts each imported scene's
 user sounds into the movie at the first free sound slots and skips sounds

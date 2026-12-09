@@ -78,6 +78,10 @@ MMMovieSessionGraph mm_movie_owner_graph(struct MMChunkOwnerRead *);
 /* Borrow the live resource cache and its handle decoder, or the stored reader
  * with its admission limits. Unsupported caches return an empty graph. */
 MMMovieSessionGraph mm_movie_cache_graph(const struct MMResourceCache *);
+/* Visit a decoded chunk by key. Returns MM_CHUNK status and publishes the
+ * receiver's result only after the graph read succeeds. */
+int mm_movie_graph_chunk_payload(const MMMovieSessionGraph *, MMU32 type, MMU32 number,
+                                 MMReadReceiver, void *, int *result);
 
 /* Read an ACTR and the PATH/GGAE children at slot zero from their owning
  * graph. Header storage follows mm_actor_read_header. Track outputs transfer
