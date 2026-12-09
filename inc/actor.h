@@ -142,6 +142,7 @@ class Actor : public Actor_PAR
     void _BindSceneStore(struct MMSceneStoreActor *);
     static struct MMActorLoadServices _SceneLoadServices(const MMStorageAllocator *, void *exception);
     MMActorPlaybackEffects _PlaybackEffects();
+    MMActorEffectHooks _EventEffectHooks();
     static void _BindPlayback(void *actor, MMActorPlaybackServices *);
     bool _FGetDwrRecord(BRS *pdwr); // Step size if recording
     bool _FDoAevCur(void);

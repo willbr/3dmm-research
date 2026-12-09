@@ -631,7 +631,9 @@ typedef struct RuntimeActor
 static int actor_cue(void *p, MMI32 index)
 {
     RuntimeActor *actor = p;
+    MMActorEvent event;
     CHECK(index == 0 && actor->owner.runtime.state.frame == 2);
+    CHECK(mm_actor_events_get_fixed(actor->owner.track.events, (MMU32)index, &event) && event.nfrm == 2);
     ++actor->cues;
     return !actor->reject_cue;
 }
@@ -682,7 +684,8 @@ static void bind_actor_playback(void *object, MMActorPlaybackServices *playback)
     CHECK(actor->owner.runtime.scene);
     ++actor->binds;
     effects.context = actor;
-    effects.apply_event = actor_cue;
+    effects.event_hooks.context = actor;
+    effects.event_hooks.enqueue_sound = actor_cue;
     effects.motion_sounds = actor_motion;
     effects.position_body = actor_position;
     effects.select_cel = actor_cel;
@@ -700,6 +703,7 @@ static void actor_owner_playback(void)
     MMActorRoutePoint point = {0};
     MMActorEvent event = {0};
     MMActorSound sound = {0};
+    MMI32 freeze = 1;
     int i;
     init(&scene);
     scene.services.seek = NULL;
@@ -724,14 +728,21 @@ static void actor_owner_playback(void)
     }
     actors[0].owner.runtime.state.onStage = 1;
     event.aet = MM_ACTOR_SOUND;
-    event.nfrm = 2;
+    event.nfrm = -1;
     event.rtel.dnfrm = 1;
     CHECK(mm_actor_events_insert(actors[0].owner.track.events, 0, sizeof(sound), &sound, &event));
+    event.aet = MM_ACTOR_FREEZE;
+    CHECK(mm_actor_events_insert(actors[0].owner.track.events, 1, sizeof(freeze), &freeze, &event));
     CHECK(mm_scene_goto(2, &scene.services));
     CHECK(actors[0].owner.runtime.state.frame == 2 && actors[1].owner.runtime.state.frame == 2);
+    CHECK(actors[0].owner.runtime.state.frozen);
+    CHECK(mm_actor_events_get_fixed(actors[0].owner.track.events, 1, &event) && event.nfrm == 2);
     CHECK(scene.sound && actors[0].cues == 1 && actors[0].motions == 1 && actors[0].poses == 1);
     CHECK(mm_scene_replay(MM_SCENE_EFFECT_ACTORS, &scene.services));
     CHECK(actors[0].binds == 3 && actors[0].cues == 1);
+    CHECK(mm_actor_events_get_fixed(actors[0].owner.track.events, 0, &event));
+    event.nfrm = -2;
+    CHECK(mm_actor_events_set_fixed(actors[0].owner.track.events, 0, &event));
     actors[0].reject_cue = 1;
     CHECK(!mm_scene_replay(MM_SCENE_EFFECT_ACTORS | MM_SCENE_EFFECT_SOUNDS, &scene.services));
     CHECK(actors[0].cues == 2 && actors[0].motions == 1 && actors[1].binds == 3);

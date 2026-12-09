@@ -204,13 +204,21 @@ static int playback_fault(void *context)
     return e->fault ? e->fault(e->context) : 0;
 }
 
+static int playback_apply_event(void *context, MMI32 index)
+{
+    const ActorPlayback *p = context;
+    const MMActorPlaybackEffects *e = p->effects;
+    if (e->apply_event)
+        return e->apply_event(e->context, index);
+    return p->owner ? mm_actor_owner_apply_event(p->owner, index, &e->renderer, &e->event_hooks) : 0;
+}
+
 static int playback_event(void *context, const MMActorFrameCommand *command, MMActorState *state)
 {
     const ActorPlayback *p = (const ActorPlayback *)context;
-    const MMActorPlaybackEffects *e = p->effects;
     MMActorEvent event;
     if (command->kind != MM_ACTOR_CHECK_ENTRANCE)
-        return e->apply_event(e->context, command->eventIndex);
+        return playback_apply_event(context, command->eventIndex);
     if (p->owner)
     {
         const MMActorLifetime life = mm_actor_owner_lifetime(p->owner);
@@ -419,9 +427,12 @@ int mm_actor_replay_frame_sounds(const MMActorState *state, void *events, int en
     return motion_sounds(context);
 }
 
-int mm_actor_owner_replay_sounds(const MMActorOwner *owner, const MMActorPlaybackEffects *effects)
+int mm_actor_owner_replay_sounds(MMActorOwner *owner, const MMActorPlaybackEffects *effects)
 {
     const MMActorMotionServices motion = mm_actor_track_motion_services();
+    ActorPlayback playback = {0};
+    playback.owner = owner;
+    playback.effects = effects;
     return mm_actor_replay_frame_sounds(&owner->runtime.state, owner->track.events, 1,
-                                        &motion, effects->context, effects->apply_event, effects->motion_sounds);
+                                        &motion, &playback, playback_apply_event, playback_motion_sounds);
 }

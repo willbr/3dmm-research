@@ -1,6 +1,7 @@
 /* Actor event effects converted from engine actor.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_effect.h"
+#include "mm/actor_owner.h"
 #include "mm/actor_sound.h"
 #include "mm/actor_track.h"
 #include "mm/body_runtime.h"
@@ -324,4 +325,12 @@ int mm_actor_runtime_effect(MMActorState *state, const MMActorTrack *track, MMI3
     if (!metadata_only)
         mm_body_costume_clear(&runtime.saved, renderer->body);
     return result;
+}
+
+int mm_actor_owner_apply_event(MMActorOwner *owner, MMI32 index, const MMActorEffectRenderer *renderer,
+                               const MMActorEffectHooks *hooks)
+{
+    MMActorRuntime *runtime = &owner->runtime;
+    return mm_actor_runtime_effect(&runtime->state, &owner->track, index, &runtime->origin,
+                                  runtime->template_object, runtime->body, &owner->sounds, 0, renderer, hooks);
 }

@@ -1951,6 +1951,11 @@ actor is bound to its scene. C89 checks its body before that seek,
 accumulates the frame sound indicator during scene seeks, and replays
 authored frame and motion sounds through the owner. Studio hover uses
 the same owner replay operation.
+Actor owner playback applies authored rows through the same C89 effect
+driver used by Preview. That driver updates each row's cached frame and
+applies the effect to the live owner. Studio supplies primitive material,
+visibility and sound operations, and editing calls the same owner entry
+point for immediate event effects.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

@@ -5325,8 +5325,13 @@ scene startup, seek and replay. Actor replacement and paste use the same
 attached-actor seek, preserving the body check. Frame replay and hover
 audition call the C89 owner sound operation through the same binding.
 
-Next, let C89 actor playback apply the owner's authored events directly
-through the existing effect services and retire its native event callback.
+The C89 actor owner now applies authored rows directly during seek and
+sound replay. It uses the live track, pose state and motion sounds with the
+shared actor effect driver. Studio supplies material, visibility and sound
+services. Native editing also calls the C89 owner operation.
+
+Next, bind actor sound services directly to C89 playback for authored
+cue queuing and motion-matched sound playback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

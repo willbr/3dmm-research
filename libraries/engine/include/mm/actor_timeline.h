@@ -133,6 +133,7 @@ extern "C"
         int (*reset_costume)(void *);
         /* Optional frame settings and preparation before resolving the step. */
         void (*prepare)(void *, MMActorFrameInputs *);
+        /* Required for detached playback. Live owners can use event_hooks and renderer. */
         int (*apply_event)(void *, MMI32 index);
         int (*suppress_sounds)(void *);
         int (*motion_sounds)(void *);
@@ -144,6 +145,7 @@ extern "C"
         void (*seek_failed)(void *, MMI32 target);
         /* An owner seek can supply typed renderer services for body effects. */
         MMActorEffectRenderer renderer;
+        MMActorEffectHooks event_hooks;
     } MMActorPlaybackEffects;
     /* Seek and display the live actor using the given frame profile. Studio
      * accumulates position dirtiness across frames and considers motion sound

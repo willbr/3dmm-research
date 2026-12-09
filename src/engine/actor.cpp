@@ -321,7 +321,7 @@ MMActorPlaybackEffects Actor::_PlaybackEffects()
     MMActorPlaybackEffects effects = {};
     effects.context = this;
     mm_brender_actor_effect_renderer(&effects.renderer);
-    effects.apply_event = [](void *p, MMI32 index) -> int { return static_cast<Actor *>(p)->_FDoAevCore(index); };
+    effects.event_hooks = _EventEffectHooks();
     effects.suppress_sounds = [](void *p) -> int {
         return FPure(static_cast<Actor *>(p)->_Scene()->GrfScen() & fscenSounds);
     };
@@ -452,6 +452,12 @@ bool Actor::_FDoAevCore(long iaev)
     AssertIn(iaev, 0, mm_actor_events_count(_owner.track.events));
     MMActorEffectRenderer renderer;
     mm_brender_actor_effect_renderer(&renderer);
+    const auto hooks = _EventEffectHooks();
+    return mm_actor_owner_apply_event(&_owner, iaev, &renderer, &hooks) != 0;
+}
+
+MMActorEffectHooks Actor::_EventEffectHooks()
+{
     MMActorEffectHooks hooks = {};
     hooks.context = this;
     hooks.visibility = [](void *p, int shown) {
@@ -468,8 +474,7 @@ bool Actor::_FDoAevCore(long iaev)
     hooks.enqueue_sound = [](void *p, MMI32 index) -> int {
         return static_cast<Actor *>(p)->_FEnqueueSnd(index);
     };
-    return mm_actor_runtime_effect(&_owner.runtime.state, &_owner.track, iaev, &_owner.runtime.origin,
-                                   _Template(), _Body(), &_owner.sounds, 0, &renderer, &hooks) != 0;
+    return hooks;
 }
 
 /***************************************************************************

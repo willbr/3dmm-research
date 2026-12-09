@@ -83,8 +83,12 @@ void mm_actor_owner_evaluate_pose(const MMActorOwner *, MMActorState *, const MM
  * Typed renderer services handle live body effects. The host supplies sound and diagnostics. */
 int mm_actor_owner_seek(MMActorOwner *, MMI32 target, int *sound, const MMActorTimelineServices *,
                         const MMActorPlaybackEffects *);
-/* Replay uses the live owner's current event span and its native track reader. */
-int mm_actor_owner_replay_sounds(const MMActorOwner *, const MMActorPlaybackEffects *);
+/* Apply an authored row to the live owner. The shared effect driver can update
+ * its cached frame before publishing an effect or returning failure. */
+int mm_actor_owner_apply_event(MMActorOwner *, MMI32 index, const MMActorEffectRenderer *,
+                               const MMActorEffectHooks *);
+/* Replay uses the live owner's event span and may refresh cached event frames. */
+int mm_actor_owner_replay_sounds(MMActorOwner *, const MMActorPlaybackEffects *);
 /* Borrowed owner and services for synchronous playback operations. */
 typedef struct MMActorPlaybackServices
 {

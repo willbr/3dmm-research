@@ -45081,3 +45081,32 @@ requests. The 36 comparison verdicts repeated, including the existing
 pixel, timing and mixed PCM differences.
 
 Evidence is in `tmp/c89-scene-actor-playback`.
+
+## C89 authored actor playback events (9 December 2026)
+
+The scene playback fixture now applies real sound and freeze rows through
+the C89 actor owner. It checks that seek and replay refresh stale cached
+frames before cue dispatch. It also checks that a rejected cue prevents
+motion playback and that mute skips new cue requests.
+
+All 44 focused x64 checks, 17 standalone x86 checks and four Classic x86
+checks passed, including strict C89 for the engine and Marcus. The x64
+save-load check initially failed during template construction after
+completing its actor fixtures.
+It passed on isolated retry. All eleven native actor traces matched
+the preceding build byte for byte, including authored event, costume,
+transform and sound edits. The two Classic sound traces also matched.
+Studio and Marcus rebuilt and Marcus relaunched.
+
+Live Studio reproduced ten direct, backward and repeated seek
+observations on the actor-events movie and all 120 playback frames,
+canvases and actor states across actor-audio and dissolve. All twelve
+actor and motion sound requests matched the preceding Studio build.
+
+Suite `20261209T183617Z-d5e335bf` completed all six retail, Studio and
+Marcus actor-audio runs. Both ports reproduced their previous 60 seek
+images each and the full playback frame order. Studio matched all
+twelve retail sound requests. The 18 comparison verdicts repeated,
+including the existing pixel, timing and mixed PCM differences.
+
+Evidence is in `tmp/c89-owner-actor-events`.
