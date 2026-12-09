@@ -1334,6 +1334,141 @@ static int script_pack(void *context, void **handle)
     return mm_handle_code(mm_chunk_handle_services(), handle, NULL, script_encode, NULL) == MM_DATA_OK;
 }
 
+typedef struct PayloadWrite
+{
+    unsigned char bytes[96];
+    int refuse;
+} PayloadWrite;
+
+static int write_payload(void *context, const MMStorageWriter *writer)
+{
+    const PayloadWrite *payload = context;
+    return writer->length == sizeof(payload->bytes) &&
+           writer->write_at(writer->context, 0, payload->bytes, sizeof(payload->bytes)) && !payload->refuse;
+}
+
+static int decline_payload_pack(void *context, void **handle)
+{
+    (void)context;
+    (void)handle;
+    return 0;
+}
+
+static void archive_payload_cases(void)
+{
+    const MMChunkRecordKey key = {0x44415441UL, 3}, absent = {0x44415441UL, 4};
+    const MMU32 parent = 0x5041524eUL;
+    ConstructionHost host;
+    MMChunkConstruction construction = construction_setup(&host);
+    MMArchiveWriter writer;
+    MMArchivePayloadOptions options = {NULL, NULL, MM_CHUNK_PACKED};
+    MMChunkChild child = {0x44415441UL, 3, 1};
+    ScriptPackAttempt pack = {NULL, 0, 0};
+    MMChunkAccess chunks;
+    PayloadWrite payload;
+    MMBlockFile extent;
+    MMU32 position, number;
+    unsigned char signature[4];
+    int packed, name = 41;
+
+    CHECK(mm_chunk_construct(&construction, &name, 0, 1) == &host);
+    writer = mm_chunk_owner_writer(host.link.reader);
+    memset(&payload, 0, sizeof(payload));
+    memset(payload.bytes, 'a', sizeof(payload.bytes));
+    CHECK(mm_archive_write_payload(&writer, key, sizeof(payload.bytes), &options, write_payload, &payload) ==
+          MM_CHUNK_OK);
+    CHECK(mm_chunk_put_bytes(&writer.edit, &host.blocks, parent, 1, NULL, 0) == MM_CHUNK_OK);
+    CHECK(mm_chunk_adopt(&writer.edit, parent, 1, &child, 1) == MM_CHUNK_OK);
+
+    memset(payload.bytes, 'b', sizeof(payload.bytes));
+    payload.refuse = 1;
+    CHECK(mm_archive_write_payload(&writer, key, sizeof(payload.bytes), NULL, write_payload, &payload) == MM_CHUNK_IO);
+    CHECK(mm_archive_write_payload(&writer, absent, sizeof(payload.bytes), NULL, write_payload, &payload) ==
+          MM_CHUNK_IO);
+    chunks = mm_chunk_owner_access(host.link.reader->storage);
+    CHECK(mm_chunk_find(&chunks, absent.ctg, absent.cno, &position) == MM_CHUNK_NOT_FOUND);
+    pack.storage = &host.storage;
+    options.pack = script_pack;
+    options.pack_context = &pack;
+    options.flags = 0;
+    CHECK(mm_archive_write_payload(&writer, key, sizeof(payload.bytes), &options, write_payload, &payload) ==
+          MM_CHUNK_IO && !pack.calls);
+    payload.refuse = 0;
+    pack.fail_write = 1;
+    CHECK(mm_archive_write_payload(&writer, key, sizeof(payload.bytes), &options, write_payload, &payload) ==
+          MM_CHUNK_IO && pack.calls == 1);
+    host.storage.copy_fails = 0;
+    CHECK(mm_chunk_owner_locate(host.link.reader->storage, key.ctg, key.cno, &extent, &packed));
+    CHECK(packed && extent.length == sizeof(payload.bytes) && ((TestFile *)extent.file)->bytes[extent.offset] == 'a');
+
+    CHECK(mm_archive_write_payload(&writer, key, sizeof(payload.bytes), &options, write_payload, &payload) ==
+          MM_CHUNK_OK && pack.calls == 2);
+    CHECK(mm_chunk_owner_locate(host.link.reader->storage, key.ctg, key.cno, &extent, &packed));
+    CHECK(packed && extent.length < sizeof(payload.bytes) && extent.length >= 8);
+    CHECK(mm_chunk_read_stored(writer.payloads, host.link.reader, key.ctg, key.cno, signature, sizeof(signature)) &&
+          !memcmp(signature, "KCD2", sizeof(signature)));
+
+    options.pack = decline_payload_pack;
+    CHECK(mm_archive_write_payload(&writer, key, sizeof(payload.bytes), &options, write_payload, &payload) ==
+          MM_CHUNK_OK);
+    CHECK(mm_chunk_owner_locate(host.link.reader->storage, key.ctg, key.cno, &extent, &packed));
+    CHECK(!packed && extent.length == sizeof(payload.bytes) &&
+          !memcmp(((TestFile *)extent.file)->bytes + extent.offset, payload.bytes, extent.length));
+    chunks = mm_chunk_owner_access(host.link.reader->storage);
+    CHECK(mm_chunk_link_number(&chunks, parent, 1, 1, key.ctg, &number) == MM_CHUNK_OK && number == key.cno);
+    mm_chunk_link_release(&host.link);
+    check_construction_closed(&host);
+}
+
+static void archive_subfile_cases(void)
+{
+    const MMChunkRecordKey key = {0x53554246UL, 3};
+    const MMU32 leaf = 0x4c454146UL;
+    ConstructionHost source, target;
+    MMChunkConstruction from = construction_setup(&source), to = construction_setup(&target);
+    MMChunkOwnerRead *child, *parent;
+    MMArchiveWriter writer;
+    MMChunkAccess chunks;
+    MMChunkEntry entry;
+    MMBlockFile extent;
+    ScriptPackAttempt pack = {NULL, 0, 0};
+    unsigned char data[64], saved[88];
+    MMU32 position;
+    int packed, source_name = 41, target_name = 42;
+
+    CHECK(mm_chunk_construct(&from, &source_name, 0, 1) == &source);
+    CHECK(mm_chunk_construct(&to, &target_name, 0, 1) == &target);
+    child = source.link.reader;
+    parent = target.link.reader;
+    memset(data, 'x', sizeof(data));
+    writer = mm_chunk_owner_writer(child);
+    CHECK(mm_chunk_put_bytes(&writer.edit, &source.blocks, leaf, 1, data, sizeof(data)) == MM_CHUNK_OK);
+    CHECK(mm_chunk_reader_write_subfile(child, parent, key, NULL, NULL) == MM_CHUNK_OK);
+    writer = mm_chunk_owner_writer(parent);
+    CHECK(mm_chunk_read_stored(writer.payloads, parent, key.ctg, key.cno, saved, sizeof(saved)));
+    CHECK(!memcmp(saved + 24, data, sizeof(data)));
+    CHECK(mm_chunk_reader_write_subfile(parent, parent, key, NULL, NULL) == MM_CHUNK_BAD_FILE);
+
+    target.storage.copy_fails = 1;
+    CHECK(mm_chunk_reader_write_subfile(child, parent, key, NULL, NULL) == MM_CHUNK_IO);
+    target.storage.copy_fails = 0;
+    CHECK(mm_chunk_owner_locate(parent->storage, key.ctg, key.cno, &extent, &packed));
+    CHECK(!packed && extent.length == sizeof(saved) &&
+          !memcmp(((TestFile *)extent.file)->bytes + extent.offset, saved, sizeof(saved)));
+
+    pack.storage = &target.storage;
+    CHECK(mm_chunk_reader_write_subfile(child, parent, key, script_pack, &pack) == MM_CHUNK_OK && pack.calls == 1);
+    CHECK(mm_chunk_owner_locate(parent->storage, key.ctg, key.cno, &extent, &packed));
+    CHECK(packed && extent.length < sizeof(saved));
+    chunks = mm_chunk_owner_access(parent->storage);
+    CHECK(mm_chunk_find(&chunks, key.ctg, key.cno, &position) == MM_CHUNK_OK);
+    CHECK(mm_chunk_at(&chunks, position, &entry) == MM_CHUNK_OK && (entry.flags & MM_CHUNK_FOREST));
+    mm_chunk_link_release(&target.link);
+    mm_chunk_link_release(&source.link);
+    check_construction_closed(&target);
+    check_construction_closed(&source);
+}
+
 static int reject_script_child(void *context, MMU32 parent, MMU32 position, const MMChunkChild *child)
 {
     (void)context;
@@ -1820,6 +1955,8 @@ int main(void)
     archive_construction_cases();
     attached_cache_lifetime();
     packed_forest_cases();
+    archive_payload_cases();
+    archive_subfile_cases();
     script_archive_cases();
     private_archive_cases();
     private_forest_cases();

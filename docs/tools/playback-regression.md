@@ -42260,3 +42260,38 @@ matched. All 144 retail verdicts matched, including 45 differences and 40
 inconclusive comparisons. Hash-verified duplicates of 7,195 completed capture
 images in older suites now share storage, freeing 1.5 GiB. Evidence is in
 `tmp/c89-chunky-lexer-input`.
+
+## C89 Chomp payload publication (9 December 2026)
+
+Chomp uses the shared C archive writer for ordinary chunks, native imports,
+collections and subfiles. The C fixtures check a declined pack, already encoded
+bytes, failed writes to new and existing chunks, retained child links, and
+plain and packed subfiles written between separate archive providers. A failed
+subfile write preserves the previous payload and its flags.
+
+Across SDL x64, SDL x86 and classic x86, 20 successful fixtures produced
+byte-identical archives and 10 rejected fixtures reproduced their diagnostics
+without writing an archive. The cases cover both script dialects, packed and
+prepacked file imports, a switch from KCDC to KCD2, an 8 MiB file-backed pack,
+ANSI and UTF-16 nested subfiles, a packed collection, and bitmap, palette,
+cursor and MIDI imports. All eight generated Studio archives, the 40,411,649-byte
+Studio listing and the 1,594-byte native forest snapshot matched the preceding build.
+
+The Chomp pipeline, 212 focused tests and 30 C89 syntax checks passed. The
+changed C files also compiled with strict C89 on Windows x86 and x64 and Linux
+x64. Native SDL x64 and classic x86 movie round trips retained their movie bytes
+and 18 fingerprints each. Studio rebuilt and Marcus relaunched.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs
+and nine workflow images matched. Studio rejected the malformed VMM and restored
+its previous mounts, actor state and viewport. Retail reopened all three saved
+movies with matching actor state in suite `20261209T021909Z-fedc9472`.
+
+Suite `20261209T021940Z-3c365007` completed 48 runs with 32 fresh host captures
+and 16 retained retail captures. Compared with `20261209T015832Z-7cfced9f`, all
+251 seek images per player, eight Marcus frame and presentation sequences, two
+audible PCM captures and eight SDL frame, presentation and sound-event sequences
+matched. All 144 retail verdicts matched, including 45 differences and 40
+inconclusive comparisons. Sharing storage for 6,935 hash-verified duplicate
+images from older completed suites freed 1,247 MiB. Evidence is in
+`tmp/c89-chunky-payload-writer`.

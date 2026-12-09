@@ -4786,9 +4786,15 @@ archive reads apply separators, signs and format modes in C. Scripts read raw
 tokens from the same cursor, and source positions continue to come from the
 base lexer. The editor lexer still supports custom number readers.
 
-Next, move Chomp's chunk payload preparation and publication into the C archive
-writer. Share its block ownership, packing and error reporting across ordinary
-chunks, collections and imported resources.
+Chomp now writes ordinary chunks, collections, native resource imports and
+subfiles through the C archive writer. C owns the output extent or temporary
+block, tries packing, and publishes the payload and flags after the write.
+Subfile export measures and writes each unreferenced tree through that same
+writer. Native resource serializers borrow a block for one call.
+
+Next, move ownership of Chomp's current payload buffer into C. Have the
+assembler append registered file extents to the shared piece table and use it
+for `PACKEDFILE` inspection and collection staging.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

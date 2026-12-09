@@ -9736,6 +9736,14 @@ cursor, with `SET` lookup and source remapping applied by the lexer. Native
 filename resolution still reads paths from that base lexer. The editor's virtual
 number reader remains available at the native `LexerBase` boundary.
 
+The C archive writer owns the output extent for plain Chomp payloads and the
+temporary block for packing. It updates packed and forest flags after a
+successful write, keeps the previous payload when the write fails, and uses
+the written bytes when compression declines. Chomp's resource serializers
+borrow the C block through a `DataBlock` view. Collections write through the
+same C storage writer. Subfile export measures the unreferenced tree roots and
+writes them into the destination extent or a registered packing file.
+
 Input uses one full-size SPEED allocation above 512 bytes, with a 512-byte
 stack fallback. The old fallback used a 1024-byte read limit for that 512-byte
 buffer; the C fallback is bounded to the actual buffer. Output keeps its

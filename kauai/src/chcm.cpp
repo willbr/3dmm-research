@@ -12,7 +12,6 @@
 #include "kidframe.h"
 #include "handle_services.h"
 #include "script_resource_host.h"
-#include "mm/chunk_forest.h"
 #include "mm/chunky_assembly.h"
 #include "mm/chunky_collection.h"
 #include "mm/chunky_decompile.h"
@@ -34,6 +33,12 @@ bool AppendCompilerInput(FileByteStream &stream, const MMBlockFile &input)
 {
     const MMFilePiece piece = {input.file, input.offset, input.length};
     return mm_piece_table_replace_file(stream.CorePieces(), stream.IbMac(), 0, &piece, 0) == MM_DATA_OK;
+}
+
+int PackChunkBlock(void *, void **handle)
+{
+    LegacyLong format = cfmtNil;
+    return KauaiPackBlockHandle(&format, handle);
 }
 }
 
@@ -265,43 +270,24 @@ void Compiler::_ParseBodyFile(void)
         _Error(ertOom);
 }
 
-/***************************************************************************
-    Start a write operation. If fPack is true, allocate a temporary block.
-    Otherwise, get the block on the ChunkyFile. The caller should write its data
-    into the pblck, then call _FEndWrite to complete the operation.
-***************************************************************************/
-bool Compiler::_FPrepWrite(bool fPack, LegacyLong cb, ChunkTagOrType ctg, ChunkNumber cno, PDataBlock pblck)
+bool Compiler::_FWriteResource(bool pack, MMU32 bytes, MMChunkRecordKey key, void *resource,
+                                bool (*write)(void *, PDataBlock))
 {
     AssertThis(0);
-    AssertPo(pblck, 0);
-
-    if (fPack)
+    DataBlock block;
+    struct ResourceWrite
     {
-        pblck->Free();
-        Assert(!pblck->FPacked(), "why is block packed?");
-        return pblck->FSetTemp(cb);
-    }
-
-    return _pcfl->FPut(cb, ctg, cno, pblck);
-}
-
-/***************************************************************************
-    Balances a call to _FPrepWrite.
-***************************************************************************/
-bool Compiler::_FEndWrite(bool fPack, ChunkTagOrType ctg, ChunkNumber cno, PDataBlock pblck)
-{
-    AssertThis(0);
-    AssertPo(pblck, fblckUnpacked);
-
-    if (fPack)
-    {
-        // we don't fail if we can't compress it
-        pblck->FPackData();
-        return _pcfl->FPutBlck(pblck, ctg, cno);
-    }
-
-    AssertPo(pblck, fblckFile);
-    return fTrue;
+        PDataBlock block;
+        void *resource;
+        bool (*write)(void *, PDataBlock);
+    } transfer{&block, resource, write};
+    const auto archive = _pcfl->WriteOwnerIndex();
+    const MMArchivePayloadOptions options{pack ? PackChunkBlock : nullptr, nullptr, 0};
+    return mm_archive_write_block(&archive, key, bytes, &options, block.CoreBlock(),
+        [](void *context, MMOwnedBlock *) -> int {
+            auto output = static_cast<ResourceWrite *>(context);
+            return output->write(output->resource, output->block);
+        }, &transfer) == MM_CHUNK_OK;
 }
 
 /***************************************************************************
@@ -311,7 +297,6 @@ void Compiler::_ParseBodyMeta(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
 {
     AssertThis(0);
     Filename fni;
-    DataBlock blck;
     PPicture ppic;
     MMChunkySourceToken tok;
 
@@ -330,8 +315,8 @@ void Compiler::_ParseBodyMeta(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
 
     if (!FError())
     {
-        if (!_FPrepWrite(fPack, ppic->CbOnFile(), ctg, cno, &blck) || !ppic->FWrite(&blck) ||
-            !_FEndWrite(fPack, ctg, cno, &blck))
+        if (!_FWriteResource(fPack, ppic->CbOnFile(), {ctg, cno}, ppic,
+            [](void *value, PDataBlock block) { return static_cast<PPicture>(value)->FWrite(block); }))
         {
             _Error(ertOom);
         }
@@ -352,7 +337,6 @@ void Compiler::_ParseBodyBitmap(bool fPack, bool fMask, ChunkTagOrType ctg, Chun
 {
     AssertThis(0);
     Filename fni;
-    DataBlock blck;
     MMChunkySourceToken tok;
     PHP rgphp[3];
     LegacyLong cphp;
@@ -382,8 +366,8 @@ void Compiler::_ParseBodyBitmap(bool fPack, bool fMask, ChunkTagOrType ctg, Chun
 
     if (!FError())
     {
-        if (!_FPrepWrite(fPack, MaskedBitmapSize(pmbmp), ctg, cno, &blck) || !WriteMaskedBitmap(pmbmp, &blck) ||
-            !_FEndWrite(fPack, ctg, cno, &blck))
+        if (!_FWriteResource(fPack, MaskedBitmapSize(pmbmp), {ctg, cno}, pmbmp,
+            [](void *value, PDataBlock block) { return WriteMaskedBitmap(static_cast<PMaskedBitmapMBMP>(value), block); }))
         {
             _Error(ertOom);
         }
@@ -405,7 +389,6 @@ void Compiler::_ParseBodyPalette(bool fPack, ChunkTagOrType ctg, ChunkNumber cno
 {
     AssertThis(0);
     Filename fni;
-    DataBlock blck;
     MMChunkySourceToken tok;
     PDynamicArray pglclr;
 
@@ -423,8 +406,8 @@ void Compiler::_ParseBodyPalette(bool fPack, ChunkTagOrType ctg, ChunkNumber cno
 
     if (!FError())
     {
-        if (!_FPrepWrite(fPack, pglclr->CbOnFile(), ctg, cno, &blck) || !pglclr->FWrite(&blck) ||
-            !_FEndWrite(fPack, ctg, cno, &blck))
+        if (!_FWriteResource(fPack, pglclr->CbOnFile(), {ctg, cno}, pglclr,
+            [](void *value, PDataBlock block) { return static_cast<PDynamicArray>(value)->FWrite(block); }))
         {
             _Error(ertOom);
         }
@@ -446,7 +429,6 @@ void Compiler::_ParseBodyMidi(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
 {
     AssertThis(0);
     Filename fni;
-    DataBlock blck;
     MMChunkySourceToken tok;
     PMidiStream pmids;
 
@@ -464,8 +446,8 @@ void Compiler::_ParseBodyMidi(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
 
     if (!FError())
     {
-        if (!_FPrepWrite(fPack, pmids->CbOnFile(), ctg, cno, &blck) || !pmids->FWrite(&blck) ||
-            !_FEndWrite(fPack, ctg, cno, &blck))
+        if (!_FWriteResource(fPack, pmids->CbOnFile(), {ctg, cno}, pmids,
+            [](void *value, PDataBlock block) { return static_cast<PMidiStream>(value)->FWrite(block); }))
         {
             _Error(ertOom);
         }
@@ -517,7 +499,6 @@ void Compiler::_ParseBodyCursor(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
 
     AssertThis(0);
     Filename fni;
-    DataBlock blck;
     MMBlockFile input = {};
     const auto files = KauaiWorkingFileServices();
     MMChunkySourceToken tok;
@@ -638,8 +619,8 @@ LFail:
 
     if (!FError())
     {
-        if (!_FPrepWrite(fPack, pggcurf->CbOnFile(), ctg, cno, &blck) || !pggcurf->FWrite(&blck) ||
-            !_FEndWrite(fPack, ctg, cno, &blck))
+        if (!_FWriteResource(fPack, pggcurf->CbOnFile(), {ctg, cno}, pggcurf,
+            [](void *value, PDataBlock block) { return static_cast<PGeneralGroup>(value)->FWrite(block); }))
         {
             _Error(ertOom);
         }
@@ -684,14 +665,10 @@ void Compiler::_ParseBodyCollection(bool fPack, int kind, ChunkTagOrType ctg, Ch
     };
     host.save = [](void *context, MMU32 bytes, MMChunkyCollectionWrite write, void *collection) -> int {
         auto out = static_cast<Target *>(context);
-        DataBlock block;
-        if (!out->compiler->_FPrepWrite(out->pack, bytes, out->tag, out->number, &block))
-            return 0;
-        const MMStorageWriter writer{&block, bytes,
-            [](void *target, MMU32 offset, const void *data, size_t count) -> int {
-                return static_cast<PDataBlock>(target)->FWriteRgb(const_cast<void *>(data), count, offset);
-            }};
-        return write(collection, &writer) && out->compiler->_FEndWrite(out->pack, out->tag, out->number, &block);
+        const auto archive = out->compiler->_pcfl->WriteOwnerIndex();
+        const MMArchivePayloadOptions options{out->pack ? PackChunkBlock : nullptr, nullptr, 0};
+        return mm_archive_write_payload(&archive, {out->tag, out->number}, bytes, &options, write, collection) ==
+               MM_CHUNK_OK;
     };
     mm_chunky_parse_collection(&source, &host, kind);
 }
@@ -708,10 +685,9 @@ void Compiler::_ParseBodyScript(bool fPack, bool fInfix, ChunkTagOrType ctg, Chu
             auto compiler = static_cast<Compiler *>(context);
             ReportScriptCompileError(compiler->_pchlx, compiler->_pmsnkError, reason);
         }, this};
-    const auto writer = mm_chunk_owner_writer(_pcfl->ReadOwner());
-    LegacyLong format = cfmtNil;
+    const auto writer = _pcfl->WriteOwnerIndex();
     switch (mm_script_compile_archive(&ScriptHost(), &input, &options, &writer, ctg, cno,
-                                      fPack ? KauaiPackBlockHandle : nullptr, &format))
+                                      fPack ? PackChunkBlock : nullptr, nullptr))
     {
     case MM_SCRIPT_ARCHIVE_COMPILE_FAILED: _Error(ertScript); break;
     case MM_SCRIPT_ARCHIVE_SAVE_FAILED: _Error(ertOom); break;
@@ -720,80 +696,20 @@ void Compiler::_ParseBodyScript(bool fPack, bool fInfix, ChunkTagOrType ctg, Chu
 
 bool Compiler::_FWriteSubfile(PChunkyFile parent, bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
 {
-    const auto reader = _pcfl->ReadOwner();
-    const auto files = KauaiWorkingFileServices();
-    struct Transfer
-    {
-        const MMChunkOwnerRead *reader;
-        MMChunkAccess chunks;
-        void *destination;
-    } transfer{reader, mm_chunk_owner_access(reader->storage), nullptr};
-    const MMChunkyForestHost forest{&transfer,
-        [](void *context, MMU32 index, MMChunkRecordKey *key, MMU32 *references) -> int {
-            const auto move = static_cast<Transfer *>(context);
-            MMChunkEntry entry;
-            if (mm_chunk_at(&move->chunks, index, &entry) != MM_CHUNK_OK)
-                return 0;
-            *key = {entry.type, entry.number};
-            *references = entry.parent_count;
-            return 1;
-        },
-        [](void *context, MMChunkRecordKey key, MMU32 offset, MMU32 *bytes) -> int {
-            const auto move = static_cast<Transfer *>(context);
-            return mm_chunk_reader_export_forest(move->reader, move->destination, key.ctg, key.cno,
-                                                 offset, bytes) == MM_CHUNK_OK;
-        }
-    };
-
-    MMU32 extent, written;
-    if (!mm_chunky_write_roots(&forest, 0, &extent))
-        return false;
-
-    MMU32 start = 0;
-    if (fPack)
-    {
-        transfer.destination = files->create_temp(files->context);
-        if (!transfer.destination)
-            return false;
-    }
-    else
-    {
-        MMBlockFile output;
-        int packed;
-        if (!parent->FPut(extent, ctg, cno) || !parent->FFindBlockFile(ctg, cno, &output, &packed) || !output.file)
-            return false;
-        transfer.destination = output.file;
-        files->retain(files->context, output.file);
-        start = output.offset;
-    }
-
-    bool ok = mm_chunky_write_roots(&forest, start, &written) && written == extent;
-    if (ok && fPack)
-    {
-        const MMBlockFile output = {transfer.destination, 0, written};
-        DataBlock block;
-        ok = mm_owned_block_bind_file(block.CoreBlock(), files, &output, 0) == MM_DATA_OK;
-        if (ok)
-        {
-            block.FPackData();
-            ok = parent->FPutBlck(&block, ctg, cno);
-        }
-    }
-    if (ok)
-        parent->SetForest(ctg, cno, fTrue);
-    files->release(files->context, transfer.destination);
-    return ok;
+    return mm_chunk_reader_write_subfile(_pcfl->ReadOwner(), parent->ReadOwner(), {ctg, cno},
+                                         fPack ? PackChunkBlock : nullptr, nullptr) == MM_CHUNK_OK;
 }
 
 bool Compiler::_FFinishChunkData(bool fPack, bool fPrePacked, ChunkTagOrType ctg, ChunkNumber cno)
 {
-    DataBlock block;
-    if (!_FPrepWrite(fPack, _bsf.IbMac(), ctg, cno, &block) || !_bsf.FWriteRgb(&block) ||
-        !_FEndWrite(fPack, ctg, cno, &block))
-        return false;
-    if (fPrePacked)
-        _pcfl->SetPacked(ctg, cno, fTrue);
-    return true;
+    const auto archive = _pcfl->WriteOwnerIndex();
+    const MMArchivePayloadOptions options{fPack ? PackChunkBlock : nullptr, nullptr,
+                                          fPrePacked ? static_cast<MMU32>(MM_CHUNK_PACKED) : 0};
+    return mm_archive_write_block(&archive, {ctg, cno}, _bsf.IbMac(), &options, nullptr,
+        [](void *context, MMOwnedBlock *block) -> int {
+            return mm_piece_table_write(static_cast<MMPieceTable *>(context), 0, block, KauaiCopyAllocator()) ==
+                   MM_DATA_OK;
+        }, _bsf.CorePieces()) == MM_CHUNK_OK;
 }
 
 void Compiler::_ParseSpecialBody(int kind, bool fPack, ChunkTagOrType ctg, ChunkNumber cno)

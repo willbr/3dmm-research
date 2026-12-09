@@ -1,6 +1,7 @@
 /* Embedded forests converted from Kauai chunk.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/chunk_forest.h"
+#include "mm/chunky_assembly.h"
 #include "chunk_owner_file.h"
 #include <string.h>
 #define FOREST_LIMIT 0x7fffffffUL
@@ -250,6 +251,7 @@ int mm_chunk_reader_import_forest(const MMChunkOwnerRead *reader, const MMBlockF
 typedef struct ForestArchiveExport
 {
     MMChunkOwnerStorage *storage;
+    const MMChunkOwnerStorage *destination;
     MMBlockFileView file;
     MMStorageWriter writer;
 } ForestArchiveExport;
@@ -274,13 +276,14 @@ static int export_payload(void *context, MMU32 type, MMU32 number, MMU32 offset,
     const ForestArchiveExport *archive = context;
     MMBlockFile extent;
     int packed;
-    return mm_chunk_owner_locate(archive->storage, type, number, &extent, &packed) && extent.length == bytes &&
-           (!bytes || mm_chunk_owner_file_copy(archive->storage, extent.file, extent.offset, archive->storage,
+    return mm_range_contains(archive->file.extent.length, offset, bytes) &&
+           mm_chunk_owner_locate(archive->storage, type, number, &extent, &packed) && extent.length == bytes &&
+           (!bytes || mm_chunk_owner_file_copy(archive->storage, extent.file, extent.offset, archive->destination,
                                                archive->file.extent.file, offset, bytes));
 }
 
-int mm_chunk_reader_export_forest(const MMChunkOwnerRead *reader, void *destination, MMU32 type,
-                                  MMU32 number, MMU32 offset, MMU32 *bytes)
+static int export_forest(const MMChunkOwnerRead *reader, const MMChunkOwnerStorage *storage, void *destination,
+                         MMU32 type, MMU32 number, MMU32 offset, MMU32 limit, MMU32 *bytes)
 {
     const unsigned short order = 1;
     const MMChunkEdit edit = mm_chunk_owner_editor(reader->storage, reader->write.max_references,
@@ -288,6 +291,7 @@ int mm_chunk_reader_export_forest(const MMChunkOwnerRead *reader, void *destinat
     ForestArchiveExport archive;
     MMForestExport output = {0};
     archive.storage = reader->storage;
+    archive.destination = storage;
     output.context = &archive;
     output.graph = mm_chunk_edit_graph(&edit);
     output.entry = export_chunk;
@@ -295,10 +299,10 @@ int mm_chunk_reader_export_forest(const MMChunkOwnerRead *reader, void *destinat
     output.system = reader->write.system;
     if (destination)
     {
-        archive.file.files = archive.storage->block_files;
+        archive.file.files = storage->block_files;
         archive.file.extent.file = destination;
         archive.file.extent.offset = 0;
-        archive.file.extent.length = FOREST_LIMIT;
+        archive.file.extent.length = limit;
         if (!archive.file.files || !archive.file.files->read ||
             mm_block_file_writer(&archive.file, &archive.writer) != MM_DATA_OK)
             return MM_CHUNK_BAD_FILE;
@@ -306,4 +310,77 @@ int mm_chunk_reader_export_forest(const MMChunkOwnerRead *reader, void *destinat
         output.copy = export_payload;
     }
     return mm_forest_write(&output, reader->storage->allocator, type, number, offset, bytes);
+}
+
+int mm_chunk_reader_export_forest(const MMChunkOwnerRead *reader, void *destination, MMU32 type,
+                                  MMU32 number, MMU32 offset, MMU32 *bytes)
+{
+    return export_forest(reader, reader->storage, destination, type, number, offset, FOREST_LIMIT, bytes);
+}
+
+typedef struct SubfileWrite
+{
+    const MMChunkOwnerRead *source;
+    const MMChunkOwnerStorage *destination;
+    MMChunkAccess chunks;
+    MMChunkyForestHost roots;
+    void *file;
+    MMU32 limit;
+} SubfileWrite;
+
+static int subfile_entry(void *context, MMU32 index, MMChunkRecordKey *key, MMU32 *references)
+{
+    const SubfileWrite *subfile = context;
+    MMChunkEntry entry;
+    if (mm_chunk_at(&subfile->chunks, index, &entry) != MM_CHUNK_OK)
+        return 0;
+    key->ctg = entry.type;
+    key->cno = entry.number;
+    *references = entry.parent_count;
+    return 1;
+}
+
+static int subfile_tree(void *context, MMChunkRecordKey key, MMU32 offset, MMU32 *bytes)
+{
+    const SubfileWrite *subfile = context;
+    return export_forest(subfile->source, subfile->destination, subfile->file, key.ctg, key.cno,
+                         offset, subfile->limit, bytes) == MM_CHUNK_OK;
+}
+
+static int write_subfile(void *context, MMOwnedBlock *block)
+{
+    SubfileWrite *subfile = context;
+    MMU32 written;
+    if (block->view.kind != MM_BLOCK_FILE || block->view.start > FOREST_LIMIT ||
+        block->view.length > FOREST_LIMIT - block->view.start)
+        return 0;
+    subfile->file = block->file;
+    subfile->limit = block->view.start + block->view.length;
+    return mm_chunky_write_roots(&subfile->roots, block->view.start, &written) && written == block->view.length;
+}
+
+int mm_chunk_reader_write_subfile(const MMChunkOwnerRead *child, const MMChunkOwnerRead *parent,
+                                  MMChunkRecordKey key, MMBlockTransform pack, void *pack_context)
+{
+    SubfileWrite subfile;
+    MMArchiveWriter writer;
+    MMArchivePayloadOptions options;
+    MMU32 bytes;
+    if (!child || !child->storage || !parent || !parent->storage || child->storage->owner == parent->storage->owner)
+        return MM_CHUNK_BAD_FILE;
+    subfile.source = child;
+    subfile.destination = parent->storage;
+    subfile.chunks = mm_chunk_owner_access(child->storage);
+    subfile.file = NULL;
+    subfile.limit = FOREST_LIMIT;
+    subfile.roots.context = &subfile;
+    subfile.roots.entry = subfile_entry;
+    subfile.roots.tree = subfile_tree;
+    if (!mm_chunky_write_roots(&subfile.roots, 0, &bytes))
+        return MM_CHUNK_IO;
+    writer = mm_chunk_owner_writer(parent);
+    options.pack = pack;
+    options.pack_context = pack_context;
+    options.flags = MM_CHUNK_FOREST;
+    return mm_archive_write_block(&writer, key, bytes, &options, NULL, write_subfile, &subfile);
 }

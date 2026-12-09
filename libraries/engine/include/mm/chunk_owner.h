@@ -129,6 +129,10 @@ extern "C"
     int mm_chunk_owner_title_read(void *, MMU32 type, MMU32 number, void *wire, MMU32 capacity, MMU32 *written);
     int mm_chunk_owner_title_write(void *, MMU32 type, MMU32 number, const void *wire, MMU32 bytes);
     MMArchiveWriter mm_chunk_owner_writer(const MMChunkOwnerRead *);
+    /* Write an archive's unreferenced trees into a chunk in a separate archive.
+     * The writer owns the extent and marks the parent chunk as a forest on success. */
+    int mm_chunk_reader_write_subfile(const MMChunkOwnerRead *child, const MMChunkOwnerRead *parent,
+                                     MMChunkRecordKey, MMBlockTransform pack, void *pack_context);
 
     typedef struct MMChunkArchive MMChunkArchive;
     /* Allocate an empty owner and stable views. The caller attaches its file

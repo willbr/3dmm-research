@@ -71,8 +71,7 @@ class Compiler : public Compiler_PAR
     void _ParseBodyCollection(bool fPack, int kind, ChunkTagOrType ctg, ChunkNumber cno);
     void _ParseBodyScript(bool fPack, bool fInfix, ChunkTagOrType ctg, ChunkNumber cno);
 
-    bool _FPrepWrite(bool fPack, LegacyLong cb, ChunkTagOrType ctg, ChunkNumber cno, PDataBlock pblck);
-    bool _FEndWrite(bool fPack, ChunkTagOrType ctg, ChunkNumber cno, PDataBlock pblck);
+    bool _FWriteResource(bool pack, MMU32 bytes, MMChunkRecordKey, void *resource, bool (*write)(void *, PDataBlock));
 
   public:
     Compiler(void);

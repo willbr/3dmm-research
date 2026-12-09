@@ -229,55 +229,121 @@ int mm_chunk_add_child_block(const MMChunkEdit *edit, MMU32 parent_type, MMU32 p
     return MM_CHUNK_OK;
 }
 
-typedef struct ChunkPayloadWrite
+typedef struct ArchiveBlockWrite
 {
-    const MMChunkPayloadServices *services;
-    MMChunkWritePayload write;
+    MMOwnedBlock *block;
+    const MMBlockFileServices *files;
+    MMChunkWriteBlock write;
     void *context;
     MMU32 bytes;
-} ChunkPayloadWrite;
+} ArchiveBlockWrite;
 
-static int write_chunk_payload(void *p, const MMChunkLocation *location, int added)
+static int write_archive_extent(void *p, const MMChunkLocation *location, int added)
 {
-    const ChunkPayloadWrite *payload = p;
-    MMOwnedBlock block;
+    const ArchiveBlockWrite *payload = p;
     MMBlockFile file;
-    MMBlockIO io;
-    MMStorageWriter writer;
     int ok;
     (void)added;
-    if (location->bytes != payload->bytes ||
-        mm_owned_block_init(&block, payload->services->handles, payload->services->files) != MM_DATA_OK)
+    if (location->bytes != payload->bytes)
         return 0;
     file.file = location->file;
     file.offset = location->offset;
     file.length = location->bytes;
     ok = ((!file.file && !file.offset && !file.length) ||
-          mm_owned_block_set_file(&block, &file, 0) == MM_DATA_OK) &&
-         mm_owned_block_io(&block, &io) == MM_DATA_OK && mm_block_io_writer(&io, &writer) == MM_DATA_OK &&
-         payload->write(payload->context, &writer);
-    mm_owned_block_clear(&block);
+          mm_owned_block_bind_file(payload->block, payload->files, &file, 0) == MM_DATA_OK) &&
+         payload->write(payload->context, payload->block);
+    mm_owned_block_clear(payload->block);
     return ok;
+}
+
+int mm_archive_write_block(const MMArchiveWriter *archive, MMChunkRecordKey key, MMU32 bytes,
+                           const MMArchivePayloadOptions *options, MMOwnedBlock *workspace,
+                           MMChunkWriteBlock write, void *context)
+{
+    MMOwnedBlock temporary, *block = workspace ? workspace : &temporary;
+    const MMBlockFileServices *files, *original_files;
+    const MMU32 flags = options ? options->flags : 0;
+    MMChunkEdit edit;
+    ArchiveBlockWrite payload;
+    int status;
+    if (!archive || !archive->payloads || !write || (flags & ~(MMU32)(MM_CHUNK_PACKED | MM_CHUNK_FOREST)))
+        return MM_CHUNK_BAD_FILE;
+    files = archive->payloads->files;
+    if (workspace ? (mm_owned_block_check(block) != MM_DATA_OK || block->view.kind != MM_BLOCK_EMPTY)
+                  : mm_owned_block_init(block, archive->payloads->handles, files) != MM_DATA_OK)
+        return MM_CHUNK_BAD_FILE;
+    original_files = block->files;
+
+    if (options && options->pack)
+    {
+        status = mm_owned_block_set_temp_with_files(block, files, bytes, (flags & MM_CHUNK_FOREST) != 0);
+        if (status != MM_DATA_OK)
+            status = status == MM_DATA_MEMORY ? MM_CHUNK_MEMORY : MM_CHUNK_BAD_FILE;
+        else if (!write(context, block))
+            status = MM_CHUNK_IO;
+        else
+        {
+            mm_owned_block_code(block, 1, options->pack_context, options->pack, NULL);
+            if (flags & MM_CHUNK_PACKED)
+                block->view.packed = 1;
+            status = mm_chunk_put_block(&archive->edit, files, archive->transfer_allocator, key.ctg, key.cno, block);
+        }
+        mm_owned_block_clear(block);
+    }
+    else
+    {
+        edit = archive->edit;
+        payload.block = block;
+        payload.files = files;
+        payload.write = write;
+        payload.context = context;
+        payload.bytes = bytes;
+        edit.payload_context = &payload;
+        edit.output = NULL;
+        edit.write = write_archive_extent;
+        status = mm_chunk_put(&edit, key.ctg, key.cno, bytes);
+        if (status == MM_CHUNK_OK)
+            status = mm_chunk_set_flag(&edit, key.ctg, key.cno, MM_CHUNK_PACKED, (flags & MM_CHUNK_PACKED) != 0);
+    }
+    block->files = original_files;
+    if (status == MM_CHUNK_OK && (flags & MM_CHUNK_FOREST))
+        status = mm_chunk_set_flag(&archive->edit, key.ctg, key.cno, MM_CHUNK_FOREST, 1);
+    return status;
+}
+
+typedef struct ArchivePayloadWrite
+{
+    MMChunkWritePayload write;
+    void *context;
+} ArchivePayloadWrite;
+
+static int write_archive_payload(void *context, MMOwnedBlock *block)
+{
+    const ArchivePayloadWrite *payload = context;
+    MMBlockIO io;
+    MMStorageWriter writer;
+    return mm_owned_block_io(block, &io) == MM_DATA_OK && mm_block_io_writer(&io, &writer) == MM_DATA_OK &&
+           payload->write(payload->context, &writer);
+}
+
+int mm_archive_write_payload(const MMArchiveWriter *archive, MMChunkRecordKey key, MMU32 bytes,
+                             const MMArchivePayloadOptions *options, MMChunkWritePayload write, void *context)
+{
+    ArchivePayloadWrite payload;
+    if (!write)
+        return MM_CHUNK_BAD_FILE;
+    payload.write = write;
+    payload.context = context;
+    return mm_archive_write_block(archive, key, bytes, options, NULL, write_archive_payload, &payload);
 }
 
 int mm_chunk_put_payload(const MMArchiveWriter *archive, MMU32 type, MMU32 number, MMU32 bytes,
                          MMChunkWritePayload write, void *context)
 {
-    MMChunkEdit edit;
-    ChunkPayloadWrite payload;
-    int status;
-    if (!archive || !archive->payloads || !write)
-        return MM_CHUNK_BAD_FILE;
-    edit = archive->edit;
-    payload.services = archive->payloads;
-    payload.write = write;
-    payload.context = context;
-    payload.bytes = bytes;
-    edit.payload_context = &payload;
-    edit.output = NULL;
-    edit.write = write_chunk_payload;
-    status = mm_chunk_put(&edit, type, number, bytes);
-    return status == MM_CHUNK_OK ? mm_chunk_set_flag(&edit, type, number, MM_CHUNK_PACKED, 0) : status;
+    MMChunkRecordKey key;
+    key.ctg = type;
+    key.cno = number;
+    return mm_archive_write_payload(archive, key, bytes, NULL, write, context);
 }
 
 int mm_chunk_payload_bind_block(const MMChunkPayloadServices *s, void *archive, MMU32 type,

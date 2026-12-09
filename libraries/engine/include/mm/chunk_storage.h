@@ -5,6 +5,7 @@
 #include "block_owner.h"
 #include "chunk_edit.h"
 #include "chunk_metadata.h"
+#include "chunk_table.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -103,6 +104,24 @@ extern "C"
      * allocation. On failure the archive may invalidate that output. */
     int mm_archive_add_block(const MMArchiveWriter *, MMU32 type, MMU32 bytes, MMU32 *number, MMOwnedBlock *);
     typedef int (*MMChunkWritePayload)(void *, const MMStorageWriter *);
+    typedef int (*MMChunkWriteBlock)(void *, MMOwnedBlock *);
+    typedef struct MMArchivePayloadOptions
+    {
+        MMBlockTransform pack;
+        void *pack_context;
+        /* PACKED marks already encoded bytes; FOREST requests file staging for packing. */
+        MMU32 flags;
+    } MMArchivePayloadOptions;
+
+    /* Write to an uncommitted archive extent, or to a temporary block when
+     * packing is requested. A declined pack keeps the bytes as written.
+     * Publish only after a successful write, preserving the chunk's links.
+     * The callback borrows the workspace and cannot edit the index. The
+     * optional initialized workspace stays empty outside the call. */
+    int mm_archive_write_block(const MMArchiveWriter *, MMChunkRecordKey, MMU32 bytes,
+                               const MMArchivePayloadOptions *, MMOwnedBlock *workspace, MMChunkWriteBlock, void *);
+    int mm_archive_write_payload(const MMArchiveWriter *, MMChunkRecordKey, MMU32 bytes,
+                                 const MMArchivePayloadOptions *, MMChunkWritePayload, void *);
     /* Write unpacked bytes to a staged extent. Publish it at the given key on
      * success and clear the packed flag. The synchronous callback borrows the
      * writer and cannot edit the index. Existing links are preserved. */
