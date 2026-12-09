@@ -724,7 +724,6 @@ class Movie : public Movie_PAR
     // Updates roll call for an imported movie
 
     int WithEdit(MMMovieEditApply, const void *);
-    bool FApplyListenerEdits(PScene scene, PActor actor, const MMSoundLevelEdit *changes, MMU32 count);
 
     //
     // Auto save stuff

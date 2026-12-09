@@ -3103,11 +3103,36 @@ static int transform_actor(void *actor, int kind, const MMMovieEditRequest *inpu
     }
 }
 
-int mm_movie_edit_listener(void *scene, void *actor, const MMSoundLevelEdit *changes, MMU32 count,
-                           const MMMovieEditServices *s, const MMMovieUndoServices *undo)
+int mm_movie_edit_query_sound(const void *context, const MMMovieEditServices *s)
 {
+    const MMMovieSoundQueryRequest *request = context;
+    const MMMovieSoundTarget *target = request->target;
+    if (!target->scene)
+        return 0;
+    if (target->actor)
+    {
+        const MMActorOwner *owner = s->actors.owner(s->actors.context, target->actor);
+        const MMActorState state = owner->runtime.state;
+        const MMActorMotionServices motion = mm_actor_track_motion_services();
+        const MMActorSoundEditServices edit = s->actor_sound(target->actor);
+        return mm_actor_sound_query(&state, &owner->sounds, owner->track.events, request->style,
+                                    request->motion_match, request->output, &motion, &edit);
+    }
+    else
+    {
+        const MMSceneEditServices edit = s->scene_edit(target->scene);
+        return mm_scene_sound_query(request->style, request->output, &edit.sound);
+    }
+}
+
+int mm_movie_edit_listener(const void *context, const MMMovieEditServices *s)
+{
+    const MMMovieSoundLevelRequest *request = context;
+    const MMSoundLevelEdit *changes = request->changes;
+    const MMU32 count = request->count;
+    void *scene = request->target->scene, *actor = request->target->actor;
     MMU32 i;
-    if (!scene || (count && !changes))
+    if (!scene || !s->undo || (count && !changes))
         return 0;
     for (i = 0; i < count; ++i)
     {
@@ -3130,7 +3155,7 @@ int mm_movie_edit_listener(void *scene, void *actor, const MMSoundLevelEdit *cha
         if (!mm_scene_sound_apply_levels(changes, count, &edit.sound))
             return 0;
     }
-    mm_movie_undo_clear(undo);
+    mm_movie_undo_clear(s->undo);
     return 1;
 }
 

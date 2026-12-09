@@ -84,6 +84,7 @@ extern "C"
         void (*dirty)(void *), (*invalidate)(void *, int scrollbars), (*actor_nuked)(void *),
             (*diagnostic)(void *, int);
         const struct MMSceneContentServices *paste_scene;
+        const MMMovieUndoServices *undo; /* Borrowed by edits that update movie history. */
     } MMMovieEditServices;
 
     /* Bind the live movie services for a synchronous edit. Fatal host errors
@@ -100,6 +101,27 @@ extern "C"
     } MMMovieSoundPlacement;
     /* Place a sound on the selected actor or in the open scene. */
     int mm_movie_edit_place_sound(const void *placement, const MMMovieEditServices *);
+
+    typedef struct MMMovieSoundTarget
+    {
+        void *scene, *actor;
+    } MMMovieSoundTarget;
+    typedef struct MMMovieSoundQueryRequest
+    {
+        const MMMovieSoundTarget *target;
+        MMI32 style;
+        int motion_match;
+        MMSoundQuery *output;
+    } MMMovieSoundQueryRequest;
+    typedef struct MMMovieSoundLevelRequest
+    {
+        const MMMovieSoundTarget *target;
+        const MMSoundLevelEdit *changes;
+        MMU32 count;
+    } MMMovieSoundLevelRequest;
+    int mm_movie_edit_query_sound(const void *request, const MMMovieEditServices *);
+    /* Accepted Listener edits clear undo history, including an empty batch. */
+    int mm_movie_edit_listener(const void *request, const MMMovieEditServices *);
 
     enum
     {
@@ -1107,8 +1129,6 @@ extern "C"
     int mm_movie_edit_actor(int kind, const MMMovieEditRequest *, const MMMovieEditServices *);
     /* A successful Listener acceptance clears the movie history, including
      * when the user accepts without editing any sound. */
-    int mm_movie_edit_listener(void *scene, void *actor, const MMSoundLevelEdit *, MMU32 count,
-                               const MMMovieEditServices *, const MMMovieUndoServices *);
     int mm_movie_step_actor_time(MMI32 frames, const MMMovieEditServices *);
     int mm_movie_edit_scene(int kind, const MMMovieEditRequest *, const MMMovieEditServices *);
     int mm_movie_paste_actor(void *actor, const MMMovieEditServices *);

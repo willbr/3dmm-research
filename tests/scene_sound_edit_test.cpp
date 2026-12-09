@@ -190,7 +190,9 @@ static void Query(PScene scene, int style)
     CHECK(mm_sound_tags_init(&cues.tags, nullptr, mm_tag_local_cache_services()));
     cues.volume = -17;
     cues.loop = 1;
-    Value(scene->FQuerySnd(style, &cues));
+    const MMMovieSoundTarget target{scene, nullptr};
+    const MMMovieSoundQueryRequest query{&target, style, 0, &cues};
+    Value(scene->Pmvie()->WithEdit(mm_movie_edit_query_sound, &query) > 0);
     Value(cues.tags.count != 0);
     Value(cues.volume);
     Value(cues.loop);

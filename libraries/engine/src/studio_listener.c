@@ -23,14 +23,20 @@ static MMStudioListenerIcon row_icon(MMStudioListenerSlot slot, const MMStudioLi
     return row->cues.loop ? MM_STUDIO_LISTENER_LOOP : MM_STUDIO_LISTENER_SINGLE;
 }
 
-static int init_row(MMStudioListenerRow *row, MMStudioListenerSlot slot, const MMStudioListenerServices *s)
+static int init_row(MMStudioListener *listener, MMStudioListenerSlot slot, const MMStudioListenerServices *s)
 {
+    MMStudioListenerRow *row = &listener->rows[slot];
+    MMMovieSoundQueryRequest query = {0};
     MMSoundOwner *sound;
     MMU32 index;
     int status;
     if (!mm_sound_tags_init(&row->cues.tags, s->allocator, s->tags))
         return 0;
-    status = s->query(s->context, styles[slot], is_motion(slot), &row->cues);
+    query.target = &listener->target;
+    query.style = styles[slot];
+    query.motion_match = is_motion(slot);
+    query.output = &row->cues;
+    status = s->with_edit(s->context, mm_movie_edit_query_sound, &query);
     if (status <= 0)
         return status;
     row->volume = row->cues.volume;
@@ -60,22 +66,25 @@ void mm_studio_listener_dispose(MMStudioListener *listener)
         mm_sound_tags_dispose(&listener->rows[index].cues.tags);
 }
 
-int mm_studio_listener_init(MMStudioListener *listener, int actor, MMI32 object, const MMStudioListenerServices *s)
+int mm_studio_listener_init(MMStudioListener *listener, const MMMovieSoundTarget *target, MMI32 object,
+                            const MMStudioListenerServices *s)
 {
     int speech, effect, status;
+    const int actor = target->actor != NULL;
+    listener->target = *target;
     listener->object = actor ? object : 0;
-    speech = init_row(&listener->rows[MM_STUDIO_LISTENER_SPEECH], MM_STUDIO_LISTENER_SPEECH, s);
+    speech = init_row(listener, MM_STUDIO_LISTENER_SPEECH, s);
     status = speech;
     if (status > 0)
     {
-        effect = init_row(&listener->rows[MM_STUDIO_LISTENER_EFFECT], MM_STUDIO_LISTENER_EFFECT, s);
+        effect = init_row(listener, MM_STUDIO_LISTENER_EFFECT, s);
         status = effect;
         if (status > 0 && !actor)
-            status = init_row(&listener->rows[MM_STUDIO_LISTENER_MUSIC], MM_STUDIO_LISTENER_MUSIC, s);
+            status = init_row(listener, MM_STUDIO_LISTENER_MUSIC, s);
         if (status > 0 && actor && speech == ROW_EMPTY)
-            status = init_row(&listener->rows[MM_STUDIO_LISTENER_MOTION_SPEECH], MM_STUDIO_LISTENER_MOTION_SPEECH, s);
+            status = init_row(listener, MM_STUDIO_LISTENER_MOTION_SPEECH, s);
         if (status > 0 && actor && effect == ROW_EMPTY)
-            status = init_row(&listener->rows[MM_STUDIO_LISTENER_MOTION_EFFECT], MM_STUDIO_LISTENER_MOTION_EFFECT, s);
+            status = init_row(listener, MM_STUDIO_LISTENER_MOTION_EFFECT, s);
     }
     if (status > 0)
         return 1;
@@ -134,19 +143,21 @@ int mm_studio_listener_preview(const MMStudioListener *listener, MMI32 slot, int
 int mm_studio_listener_accept(const MMStudioListener *listener, const MMStudioListenerServices *s)
 {
     MMSoundLevelEdit edits[MM_STUDIO_LISTENER_SLOTS];
-    MMU32 count = 0;
+    MMMovieSoundLevelRequest request = {0};
     int index;
+    request.target = &listener->target;
+    request.changes = edits;
     for (index = 0; index < MM_STUDIO_LISTENER_SLOTS; ++index)
     {
         const MMStudioListenerRow *row = &listener->rows[index];
         if (row->cues.tags.count && row->volume != row->cues.volume)
         {
+            const MMU32 count = request.count++;
             edits[count].style = styles[index];
             edits[count].volume = row->volume;
             edits[count].motion_match = is_motion((MMStudioListenerSlot)index);
             edits[count].remove = row->volume < 0;
-            ++count;
         }
     }
-    return s->apply(s->context, edits, count);
+    return s->with_edit(s->context, mm_movie_edit_listener, &request);
 }

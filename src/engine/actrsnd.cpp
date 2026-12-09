@@ -153,21 +153,6 @@ bool Actor::FSetVlmSnd(long sty, bool fMotionMatch, long vlm)
 
 /***************************************************************************
 
-    Query actor for current frame sounds
-
-***************************************************************************/
-bool Actor::FQuerySnd(long sty, bool fMotionMatch, MMSoundQuery *out)
-{
-    AssertThis(0); AssertIn(sty, 0, styLim); AssertVarMem(out);
-    const auto state = _owner.runtime.state;
-    const auto tables = mm_actor_track_motion_services();
-    const auto services = _SoundEditServices();
-    return mm_actor_sound_query(&state, &_owner.sounds, _owner.track.events, sty, fMotionMatch,
-                                out, &tables, &services) != 0;
-}
-
-/***************************************************************************
-
     Delete a sound in this frame
 
 ***************************************************************************/

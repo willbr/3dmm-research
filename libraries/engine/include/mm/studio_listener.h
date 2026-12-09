@@ -2,6 +2,7 @@
 #define MM_ENGINE_STUDIO_LISTENER_H
 
 #include "frame_sound.h"
+#include "movie_edit.h"
 #include "movie_sound.h"
 #include "sound_resource.h"
 
@@ -31,28 +32,30 @@ typedef struct MMStudioListenerRow
 typedef struct MMStudioListener
 {
     MMStudioListenerRow rows[MM_STUDIO_LISTENER_SLOTS];
+    MMMovieSoundTarget target;
     MMI32 object;
 } MMStudioListener;
 
 typedef struct MMStudioListenerServices
 {
     void *context;
-    int (*query)(void *, MMI32 style, int motion_match, MMSoundQuery *);
+    MMMovieEditScope with_edit;
     /* The sound name is borrowed until set_name returns. */
     int (*set_name)(void *, MMStudioListenerSlot, const MMStringValue *);
     int (*show_controls)(void *, MMStudioListenerSlot, MMI32 volume, MMStudioListenerIcon);
     int (*stop)(void *);
     int (*play)(void *, const MMFrameSoundRequest *);
-    int (*apply)(void *, const MMSoundLevelEdit *, MMU32 count);
     const MMStorageAllocator *allocator;
     const MMTagServices *tags;
     MMSoundLookup lookup;
 } MMStudioListenerServices;
 
-/* Start with zeroed state. Query populates a Listener-owned tag list.
+/* Start with zeroed state. The scene and optional actor are borrowed
+ * for the easel's lifetime. Queries populate a Listener-owned tag list.
  * Callbacks return positive on success, zero for absence or refusal, and
  * negative for fatal errors. Failed initialization releases every list it acquired. */
-int mm_studio_listener_init(MMStudioListener *, int actor, MMI32 object, const MMStudioListenerServices *);
+int mm_studio_listener_init(MMStudioListener *, const MMMovieSoundTarget *, MMI32 object,
+                            const MMStudioListenerServices *);
 void mm_studio_listener_dispose(MMStudioListener *);
 int mm_studio_listener_volume(MMStudioListener *, MMI32 slot, MMI32 volume);
 int mm_studio_listener_preview(const MMStudioListener *, MMI32 slot, int play, const MMStudioListenerServices *);

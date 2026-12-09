@@ -394,7 +394,6 @@ class Actor : public Actor_PAR
     // ActrSnd Routines
     bool FSetSnd(MMTag tag, tribool fLoop, tribool fQueue, tribool fActnCel, long vlm, long sty);
     bool FSetVlmSnd(long sty, bool fMotionMatch, long vlm); // Set the volume of a sound
-    bool FQuerySnd(long sty, bool fMotionMatch, MMSoundQuery *out);
     bool FDeleteSndCore(long sty, bool fMotionMatch);
     bool FSoundInFrm(void);
     bool FResolveAllSndTags(ChunkNumber cnoScen);

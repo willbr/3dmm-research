@@ -930,26 +930,6 @@ void Scene::PlayBkgdSnd(void)
 
 /****************************************************
  *
- * This routine queries what sounds are attched to the
- * scene at the current frame
- *
- * Parameters:
- *  sty - the sound type to query
- *
- * Returns:
- *  fFalse if an error occurs
- *
- ****************************************************/
-bool Scene::FQuerySnd(long sty, MMSoundQuery *out)
-{
-    AssertThis(0);
-    AssertVarMem(out);
-    const auto services = _SoundEditServices();
-    return mm_scene_sound_query(sty, out, &services) != 0;
-}
-
-/****************************************************
- *
  * This routine changes the volume of the sound of
  * type sty at the current frame to vlmNew
  *

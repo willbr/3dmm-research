@@ -1599,8 +1599,13 @@ class TrackTestActor : public Actor
         if (mode == 10 || mode == 11 || mode == 12) (TrackTestTemplate::From(_Template()))->FailNextFetch();
         switch (mode)
         {
-        case 0: ok=FQuerySnd(2,false,&cues); break;
-        case 1: case 10: ok=FQuerySnd(2,true,&cues); break;
+        case 0: case 1: case 10:
+        {
+            const MMMovieSoundTarget target{_Scene(), this};
+            const MMMovieSoundQueryRequest query{&target, MM_SOUND_STYLE_EFFECT, mode != 0, &cues};
+            ok = _Scene()->Pmvie()->WithEdit(mm_movie_edit_query_sound, &query) > 0;
+            break;
+        }
         case 2: case 11: ok=FSetVlmSnd(2,false,333); break;
         case 3: ok=FSetVlmSnd(2,true,333); break;
         case 4: case 12: ok=FDeleteSndCore(2,false); break;

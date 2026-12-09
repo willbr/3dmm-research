@@ -44898,3 +44898,31 @@ frame order and audible playback in both movies. Retail and SDL observed
 the same three sound requests with or without the unused cue. Both files
 produced the same 18 retail comparison verdicts, including the existing
 image and audio differences. Evidence is in `tmp/c89-studio-sound-close`.
+
+## C89 Studio Listener queries and edits (9 December 2026)
+
+The Listener fixture verifies that query and edit requests reach the
+same captured scene or actor, including motion matching, changing a
+scene MIDI level, and accepting an unchanged pane. Native actor and
+scene query fixtures exercise the same C89 entry point as the easel.
+The actor edit fixture verifies rollback when a later row in a batch
+fails.
+
+All 130 focused x64 checks, 15 standalone x86 checks and four Classic
+x86 checks passed, including strict C89 compilation. The x64
+`movie-save-load` check passed on isolated retry after its movie save
+control fixture failed in the parallel run. Studio and Marcus rebuilt,
+Marcus relaunched, and all ten compared native traces matched.
+
+Live Studio auditioned and edited motion-matched volumes, removed an
+actor sound chain and scene speech, and reopened the result. A second
+workflow changed the remaining scene effect's level in the same batch
+as a removal. Both saved movies and sampled actor states matched their
+reference runs byte for byte.
+
+Six fresh runs in suite `20261209T173704Z-14b758d5` reproduced the
+port seek images, nine-frame playback order and two SDL sound requests
+from suite `20261203T231540Z-f4b79552`. The retail comparison repeated
+all 18 verdicts, including three changed pixels across two seek images
+and the existing mixed PCM differences. Evidence is in
+`tmp/c89-studio-listener-edits`.

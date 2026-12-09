@@ -325,7 +325,6 @@ class Scene : public Scene_PAR
     bool FRemSnd(long sty);                             // Removes the sound from current frame, and undo
     bool FGetSnd(long sty, bool *pfFound, PSceneSoundEvent *ppsse); // Allows for retrieval of sounds.
     void PlayBkgdSnd(void);
-    bool FQuerySnd(long sty, MMSoundQuery *out);
     void SetSndVlmCore(long sty, long vlmNew);
     void UpdateSndFrame(void);
     bool FResolveAllSndTags(ChunkNumber cnoScen);

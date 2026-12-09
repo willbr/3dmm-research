@@ -1073,20 +1073,16 @@ struct EaselListen::ListenerHost : DocumentStorageHost
 {
     EaselListen &easel;
     const MMStudioListenerServices services = {
-        this, Query, SetName, ShowControls, Stop, Play, Apply,
+        this, WithEdit, SetName, ShowControls, Stop, Play,
         KauaiCopyAllocator(), mm_tag_local_cache_services(),
         EngineSound::Lookup(static_cast<DocumentStorageHost *>(this), GuardOperation)};
 
     explicit ListenerHost(EaselListen &easel) : DocumentStorageHost(nullptr), easel(easel) {}
 
-    static int Query(void *context, MMI32 style, int motionMatch, MMSoundQuery *out)
+    static int WithEdit(void *context, MMMovieEditApply apply, const void *request)
     {
         auto &host = *static_cast<ListenerHost *>(context);
-        return host.Guard([&] {
-            auto &easel = host.easel;
-            return int(easel._pactr ? easel._pactr->FQuerySnd(style, motionMatch != 0, out)
-                                   : easel._pscen->FQuerySnd(style, out));
-        });
+        return host.Guard([&] { return host.easel._pmvie->WithEdit(apply, request); });
     }
 
     static int SetName(void *context, MMStudioListenerSlot slot, const MMStringValue *name)
@@ -1132,15 +1128,6 @@ struct EaselListen::ListenerHost : DocumentStorageHost
             return 1;
         });
     }
-
-    static int Apply(void *context, const MMSoundLevelEdit *edits, MMU32 count)
-    {
-        auto &host = *static_cast<ListenerHost *>(context);
-        return host.Guard([&] {
-            auto &easel = host.easel;
-            return int(easel._pmvie->FApplyListenerEdits(easel._pscen, easel._pactr, edits, count));
-        });
-    }
 };
 
 bool EaselListen::_FInit(PResourceCache prca, long kidEasel, PMovie pmvie, PActor pactr)
@@ -1153,11 +1140,9 @@ bool EaselListen::_FInit(PResourceCache prca, long kidEasel, PMovie pmvie, PActo
     if (!EaselListen_PAR::_FInit(prca, kidEasel))
         return fFalse;
     _pmvie = pmvie;
-    _pscen = pmvie->Pscen();
-    _pactr = pactr;
-
+    const MMMovieSoundTarget target{pmvie->Pscen(), pactr};
     ListenerHost host(*this);
-    const int status = mm_studio_listener_init(&_listener, pactr != nullptr, pactr ? pactr->Arid() : 0, &host.services);
+    const int status = mm_studio_listener_init(&_listener, &target, pactr ? pactr->Arid() : 0, &host.services);
     host.Rethrow();
     return status > 0;
 }
@@ -1182,7 +1167,6 @@ bool EaselListen::FCmdVlm(PCommand pcmd)
 bool EaselListen::FCmdPlay(PCommand pcmd)
 {
     AssertVarMem(pcmd);
-    AssertNilOrPo(_pactr, 0);
 
     const auto slot = ListenerSlotForControl(pcmd->rglw[0], &ListenerControls::name);
     ListenerHost host(*this);

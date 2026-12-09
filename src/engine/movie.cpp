@@ -1676,15 +1676,10 @@ bool Movie::FScaleActr(BRS brs)
 int Movie::WithEdit(MMMovieEditApply apply, const void *request)
 {
     AssertBaseThis(0);
-    const auto services = _EditServices();
-    return apply(request, &services);
-}
-
-bool Movie::FApplyListenerEdits(PScene scene, PActor actor, const MMSoundLevelEdit *changes, MMU32 count)
-{
-    const auto services = _EditServices();
     const auto undo = _UndoServices();
-    return mm_movie_edit_listener(scene, actor, changes, count, &services, &undo) != 0;
+    auto services = _EditServices();
+    services.undo = &undo;
+    return apply(request, &services);
 }
 
 /***************************************************************************

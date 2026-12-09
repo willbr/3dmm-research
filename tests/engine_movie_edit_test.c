@@ -948,6 +948,7 @@ static void init(Test *t)
     t->undo_services.commit = commit;
     t->undo_services.clear = clear;
     t->undo_services.notify = notify;
+    t->s.undo = &t->undo_services;
     s->selected_actor = selected;
     s->actor_from_id = lookup;
     s->select_actor = select_actor;
@@ -1104,12 +1105,19 @@ static int seed_edit_track(Test *t)
 static int listener_actor_edits(void)
 {
     const MMSoundLevelEdit edits[] = {{2, 16384, 0, 0}, {3, -1, 1, 1}};
+    MMMovieSoundTarget target = {0};
+    MMMovieSoundLevelRequest request = {0};
     Test t;
     MMActorOwner *owner = &t.actor.stage.owner;
     int failure;
     init(&t);
-    CHECK(mm_movie_edit_listener(&t, &t.actor, NULL, 0, &t.s, &t.undo_services));
+    target.scene = &t;
+    target.actor = &t.actor;
+    request.target = &target;
+    CHECK(mm_movie_edit_listener(&request, &t.s));
     CHECK(t.clears == 1 && !t.actorBindings && !t.sceneBindings && !t.dirty);
+    request.changes = edits;
+    request.count = 2;
     for (failure = 0; failure <= 1; ++failure)
     {
         MMActorSound regular = {0}, motion = {0}, changed;
@@ -1131,7 +1139,7 @@ static int listener_actor_edits(void)
         CHECK(mm_actor_events_insert(owner->track.events, 2, sizeof(motion), &motion, &event));
         CHECK(mm_actor_sounds_insert(&owner->sounds, &event, &motion));
         t.failActorCel = failure ? 3 : 0;
-        CHECK(mm_movie_edit_listener(&t, &t.actor, edits, 2, &t.s, &t.undo_services) == !failure);
+        CHECK(mm_movie_edit_listener(&request, &t.s) == !failure);
         CHECK(t.actorBindings == 1 && !t.sceneBindings && t.clears == !failure && !t.commits);
         CHECK(t.dirty == !failure && t.actorSoundFrames == !failure && !t.invalidates);
         CHECK(owner->track.route == original.route && (owner->track.events == original.events) == failure);
@@ -7863,6 +7871,7 @@ typedef struct ListenerProbe
     SoundLookupFixture resources;
     MMFrameSoundRequest played[3];
     MMU32 played_numbers[3];
+    MMMovieSoundTarget edit_target;
     MMSoundLevelEdit edits[MM_STUDIO_LISTENER_SLOTS];
     MMU32 plays, edit_count;
     int stops, applies, lookup_failure;
@@ -7996,13 +8005,27 @@ static int listener_play(void *context, const MMFrameSoundRequest *request)
     return 1;
 }
 
-static int listener_apply(void *context, const MMSoundLevelEdit *edits, MMU32 count)
+static int listener_edit(void *context, MMMovieEditApply apply, const void *request)
 {
     ListenerProbe *probe = context;
-    ++probe->applies;
-    probe->edit_count = count;
-    memcpy(probe->edits, edits, count * sizeof(*edits));
-    return 1;
+    if (apply == mm_movie_edit_query_sound)
+    {
+        const MMMovieSoundQueryRequest *query = request;
+        CHECK(query->target->scene == probe &&
+              (!query->target->actor || query->target->actor == &probe->rows[0]));
+        return listener_query(probe, query->style, query->motion_match, query->output);
+    }
+    if (apply == mm_movie_edit_listener)
+    {
+        const MMMovieSoundLevelRequest *edit = request;
+        CHECK(edit->count <= MM_STUDIO_LISTENER_SLOTS);
+        ++probe->applies;
+        probe->edit_target = *edit->target;
+        probe->edit_count = edit->count;
+        memcpy(probe->edits, edit->changes, edit->count * sizeof(*edit->changes));
+        return 1;
+    }
+    return -2;
 }
 
 static int studio_listener(void)
@@ -8020,9 +8043,12 @@ static int studio_listener(void)
     ListenerTestRow *midi = &probe.rows[MM_STUDIO_LISTENER_MUSIC];
     const MMFrameSoundRequest *request = &probe.played[0];
     MMTagServices tags = {0};
-    MMStudioListenerServices services = {NULL, listener_query, listener_set_name,
-                                         listener_show_controls, listener_stop, listener_play, listener_apply,
+    MMMovieSoundTarget target = {0};
+    MMStudioListenerServices services = {NULL, listener_edit, listener_set_name,
+                                         listener_show_controls, listener_stop, listener_play,
                                          NULL, NULL, {0}};
+    target.scene = &probe;
+    target.actor = spoken;
     tags.retain = listener_retain;
     tags.release = listener_release;
     services.tags = &tags;
@@ -8042,7 +8068,7 @@ static int studio_listener(void)
     matched_effect->count = 1;
     matched_effect->volume = 120;
 
-    CHECK(mm_studio_listener_init(&listener, 1, 42, &services) == 1);
+    CHECK(mm_studio_listener_init(&listener, &target, 42, &services) == 1);
     CHECK(spoken->queries == 1 && ordinary_effect->queries == 1 && matched_effect->queries == 1);
     CHECK(!matched_speech->queries && !midi->queries);
     CHECK(spoken->named == 1 && !strcmp(spoken->label, "First Line") && spoken->shown_volume == 80 &&
@@ -8071,6 +8097,7 @@ static int studio_listener(void)
     CHECK(mm_studio_listener_preview(&listener, -1, 0, &services) == 1 && probe.stops == 3 && !probe.plays);
     CHECK(!mm_studio_listener_volume(&listener, -1, 0));
     CHECK(mm_studio_listener_accept(&listener, &services) == 1 && probe.applies == 2 && probe.edit_count == 2);
+    CHECK(probe.edit_target.scene == target.scene && probe.edit_target.actor == target.actor);
     CHECK(probe.edits[0].style == MM_SOUND_STYLE_SPEECH && probe.edits[0].volume == 25);
     CHECK(!probe.edits[0].motion_match && !probe.edits[0].remove);
     CHECK(probe.edits[1].style == MM_SOUND_STYLE_EFFECT && probe.edits[1].motion_match && probe.edits[1].remove);
@@ -8079,6 +8106,7 @@ static int studio_listener(void)
     lookup_sound_close(&probe.resources);
 
     memset(&probe, 0, sizeof(probe));
+    target.actor = NULL;
     services.lookup = listener_lookup(&probe);
     spoken->sounds[0] = &speech;
     spoken->count = 1;
@@ -8086,23 +8114,27 @@ static int studio_listener(void)
     midi->count = 1;
     midi->loop = 1;
     midi->volume = 140;
-    CHECK(mm_studio_listener_init(&listener, 0, 42, &services) == 1);
+    CHECK(mm_studio_listener_init(&listener, &target, 42, &services) == 1);
     CHECK(spoken->icon == MM_STUDIO_LISTENER_SINGLE && midi->icon == MM_STUDIO_LISTENER_LOOP);
     CHECK(!matched_speech->queries && !matched_effect->queries && midi->named == 1 && !midi->label[0]);
     CHECK(mm_studio_listener_preview(&listener, MM_STUDIO_LISTENER_MUSIC, 1, &services) == 1);
     CHECK(probe.stops == 1 && probe.plays == 1 && probe.played_numbers[0] == MM_STUDIO_LISTENER_MUSIC * 3 &&
           request->object == 0);
     CHECK(request->actor && request->loop && !request->queued && request->volume == 140);
+    CHECK(mm_studio_listener_volume(&listener, MM_STUDIO_LISTENER_MUSIC, 90));
+    CHECK(mm_studio_listener_accept(&listener, &services) == 1 && probe.edit_count == 1);
+    CHECK(probe.edit_target.scene == target.scene && !probe.edit_target.actor &&
+          probe.edits[0].style == MM_SOUND_STYLE_MUSIC && probe.edits[0].volume == 90);
     mm_studio_listener_dispose(&listener);
     CHECK(!spoken->cache_refs && !midi->cache_refs);
 
     midi->sounds[0] = NULL;
-    CHECK(mm_studio_listener_init(&listener, 0, 0, &services) == 0);
+    CHECK(mm_studio_listener_init(&listener, &target, 0, &services) == 0);
     CHECK(!spoken->cache_refs && !ordinary_effect->cache_refs && !midi->cache_refs);
     mm_studio_listener_dispose(&listener);
     CHECK(!midi->cache_refs);
     probe.lookup_failure = -2;
-    CHECK(mm_studio_listener_init(&listener, 0, 0, &services) == -2 && !spoken->cache_refs);
+    CHECK(mm_studio_listener_init(&listener, &target, 0, &services) == -2 && !spoken->cache_refs);
     lookup_sound_close(&probe.resources);
     return 0;
 }

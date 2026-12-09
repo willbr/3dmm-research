@@ -5293,8 +5293,13 @@ before deciding whether to save a clean named movie. C89 save-time
 cleanup uses the same index scan and retains sounds shared with a scene.
 The native scan, adoption and garbage-collection wrappers are gone.
 
-Next, bind Listener volume edits and removals directly to the C89
-movie edit and undo services.
+The Listener captures the actor or scene when it opens and uses a single
+C89 movie edit scope for cue queries, volume edits and removals. C89
+applies changed rows as a batch and clears movie undo after a
+successful acceptance. The native query and edit wrappers are gone.
+
+Next, bind background MIDI playback at movie start and scene replay
+directly to the C89 scene sound services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

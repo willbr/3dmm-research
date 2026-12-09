@@ -190,8 +190,6 @@ class EaselListen : public EaselListen_PAR
 
   protected:
     PMovie _pmvie = nullptr;
-    PScene _pscen = nullptr;
-    PActor _pactr = nullptr;
     MMStudioListener _listener{};
     struct ListenerHost;
 

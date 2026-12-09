@@ -25,7 +25,9 @@ static bool TestActorSoundTransaction(PMovie parent)
         MMSoundQuery cues{};
         const auto refs = resource->references->count;
         const bool initialized = mm_sound_tags_init(&cues.tags, nullptr, mm_tag_local_cache_services()) != 0;
-        ok = ok && initialized && actor->FQuerySnd(stySfx, false, &cues) &&
+        const MMMovieSoundTarget target{scene, actor};
+        const MMMovieSoundQueryRequest query{&target, MM_SOUND_STYLE_EFFECT, 0, &cues};
+        ok = ok && initialized && movie->WithEdit(mm_movie_edit_query_sound, &query) > 0 &&
              cues.tags.count == 1 && cues.volume == 24576 && cues.loop &&
              resource->references->count == refs + 1;
         if (ok)
