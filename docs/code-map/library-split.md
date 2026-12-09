@@ -5468,8 +5468,10 @@ composition of local scenes needs no clone table. C binds live archive copy
 endpoints and clones the external movie graphs with the chunk copier. It
 preserves stored payloads, normalizes names to the host encoding, and keeps
 shared links within the clone. C links root-level imported sounds to their
-scenes and reads each cloned roll call from the working resource cache before adopting,
-renumbering or deleting scenes and writing transitions. C reads and writes
+scenes and uses the same graph iterator as movie open to load the first
+slot-zero actor table from each cloned root. Local actor tags retain the
+working cache. Composition then remaps actor IDs, adopts, renumbers or
+deletes scenes, and writes transitions. C reads and writes
 the stored transition and scene name through the same file binding. Imported
 actor-start and registration errors remain diagnostic and non-fatal. Tool
 notifications and scene release still occur. C adopts each imported scene's

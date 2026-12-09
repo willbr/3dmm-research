@@ -43791,3 +43791,37 @@ consecutive duplicates. SDL sound requests and the two audible Marcus PCM
 captures matched after trimming silence. All 36 retail verdicts matched,
 including 17 existing differences and eight inconclusive results. Evidence
 is in `tmp/c89-retained-cache-graph`.
+
+## Shared roll-call lookup for movie composition (9 December 2026)
+
+Movie composition reads the cloned root's first slot-zero actor table using
+the same graph iterator as movie open. The standalone owner fixture covers
+multiple slot-zero tables, a missing root or extent, and a rejected packed
+read. The native composition trace matched all 19,044 baseline bytes. The
+live Studio scene sorter imported two scenes, reordered and removed scenes,
+saved, and reopened the eight-scene result with the original and imported
+prop names intact. Its saved `.3MM` and reopened scene report were byte for
+byte identical to the prior reference.
+
+Five standalone x86 checks and 64 focused x64 checks passed. The x64 native
+save/load check passed on an isolated retry after its intermittent template
+construction failure. The native Preview session retained fingerprint
+`34267E40`.
+
+Playback suite `20261209T112103Z-10b1dec3` completed 12 runs across the
+caption draft save and actor and scene sound edit movies, with four retained
+retail captures and eight fresh Studio and Marcus runs. Compared with
+`20261209T111636Z-98f41909`, both players matched all six seek images,
+authored playback frames, and ordered playback images after collapsing
+consecutive duplicates. SDL sound requests and the two audible Marcus PCM
+captures matched after trimming silence. All 36 retail verdicts matched,
+including 17 existing differences and eight inconclusive results.
+
+Sorter import suite `20261209T112645Z-df720c94` reopened the exact saved
+file. Retail, SDL Studio, and Marcus visited all 53 authored frames in seek
+and playback across the eight scenes. The initial Marcus playback capture
+failed while disk space was low. After compressing generated build artifacts,
+the retry completed the suite. The sorter comparison found 11 matches,
+two differences in SDL playback timing and fidelity, and five inconclusive
+results. Evidence is in `tmp/c89-compose-rollcall-graph` and
+`tmp/c89-studio-scene-sorter-live/compose-rollcall-graph`.

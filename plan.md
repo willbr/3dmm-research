@@ -5052,9 +5052,14 @@ through its live resource cache. Movie open reads the roll-call payload from
 that graph and distinguishes missing extents from rejected payloads. Stored
 archive graphs still use the archive reader's admission checks.
 
-Share roll-call graph lookup with movie composition. Resolve the table from
-the composition source archive and retain its local actor tag references
-and ID remapping through merge, undo and save.
+Movie composition and retained movie open now share the roll-call graph
+iterator. Composition selects the first slot-zero table on the cloned
+source root in the working cache. Local actor tags retain that cache, and
+the merge still remaps the actor IDs after reading the table.
+
+Read scene sorter thumbnails and stored transitions through the live movie
+graph. Use the cache's codec for packed records and keep the existing
+missing-thumbnail diagnostic, thumbnail ownership, and transition writes.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

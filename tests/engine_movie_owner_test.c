@@ -668,6 +668,7 @@ static void load_rollcall(Host *h, Resource *r, MMRollCallTable *actors, MMI32 *
     const MMArchiveWriter archive = chunk_writer_fixture(&h->archive, h, rollcall_extent, rollcall_write_file);
     MMHandleServices handles = *archive.payloads->handles;
     const MMChunkChild selected = {MM_ROLLCALL_CHUNK, 4, MM_ROLLCALL_SLOT};
+    const MMChunkChild later = {MM_ROLLCALL_CHUNK, 5, MM_ROLLCALL_SLOT};
     const MMChunkChild source = {MM_ROLLCALL_CHUNK, 3, 1};
     h->archive.block.files.read = rollcall_read_file;
     cache.file = h;
@@ -680,9 +681,12 @@ static void load_rollcall(Host *h, Resource *r, MMRollCallTable *actors, MMI32 *
     fixture_chunk_add(&h->archive.index, MM_MOVIE_CHUNK, 7);
     fixture_chunk_add(&h->archive.index, source.type, source.number);
     fixture_chunk_add(&h->archive.index, selected.type, selected.number);
+    fixture_chunk_add(&h->archive.index, later.type, later.number);
     CHECK(mm_chunk_adopt(&archive.edit, MM_MOVIE_CHUNK, 7, &source, 1) == MM_CHUNK_OK);
     CHECK(mm_movie_load_rollcall(&cache, 7, r, actors, limit, reader) == MM_CHUNK_NOT_FOUND);
     CHECK(mm_chunk_adopt(&archive.edit, MM_MOVIE_CHUNK, 7, &selected, 1) == MM_CHUNK_OK);
+    CHECK(mm_chunk_adopt(&archive.edit, MM_MOVIE_CHUNK, 7, &later, 1) == MM_CHUNK_OK);
+    CHECK(mm_movie_load_rollcall(&cache, 0xffffffffUL, r, actors, limit, reader) == MM_CHUNK_NOT_FOUND);
     h->missing_extent = 1;
     CHECK(mm_movie_load_rollcall(&cache, 7, r, actors, limit, reader) == MM_CHUNK_NOT_FOUND);
     h->missing_extent = 0;

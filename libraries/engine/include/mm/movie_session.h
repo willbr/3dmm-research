@@ -299,13 +299,15 @@ int mm_movie_session_next_scene(const MMMovieSession *, void *request, MMU32 *cu
                                 MMMovieSessionScene *, MMU32 *slot);
 int mm_movie_session_source_table(const MMMovieSession *, MMChunkEntry *, MMU32 *position);
 typedef int (*MMMovieRollCallRead)(void *, MMU32 position, const MMChunkEntry *, MMMovieReceiveBytes);
-/* Visit one slot-zero GST payload in the retained root's child order. Start
+/* Visit one slot-zero GST payload in a movie root's child order. Start
  * the cursor at zero. A custom reader supplies a decoded stream to receive
- * with the same context. NULL uses the session's graph provider. Both calls
+ * with the same context. NULL uses the graph's payload provider. Both calls
  * are synchronous and return movie statuses. The cursor advances only on
  * success. MM_MOVIE_ASSET_NOT_FOUND ends the traversal. For graph reads,
  * MM_MOVIE_ROLLCALL_NOT_FOUND includes a missing extent, and MM_MOVIE_IO
  * includes a rejected payload. */
+int mm_movie_graph_visit_rollcall(const MMMovieSessionGraph *, MMU32 root, MMU32 *cursor, void *context,
+                                  MMMovieRollCallRead, MMMovieReceiveBytes receive);
 int mm_movie_session_visit_rollcall(const MMMovieSession *, MMU32 *cursor, void *context,
                                     MMMovieRollCallRead, MMMovieReceiveBytes receive);
 

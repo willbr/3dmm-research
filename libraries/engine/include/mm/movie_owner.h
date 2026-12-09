@@ -98,9 +98,9 @@ extern "C"
      * tag before closing earlier rows. Successful rows own their opened tags. */
     int mm_movie_read_rollcall(const MMReadStream *, void *resources, MMRollCallTable *actors, MMI32 *limit,
                                      const MMRollCallReader *);
-    /* Resolve the movie's roll-call child in the cache's current graph, then
-     * decode its payload through the cache's handle provider. A missing link or
-     * extent returns MM_CHUNK_NOT_FOUND. Tags borrow the host resource owner. */
+    /* Read the first slot-zero actor table from the cache's current movie graph.
+     * A missing link or extent returns MM_CHUNK_NOT_FOUND. Tags borrow the host
+     * resource owner. */
     int mm_movie_load_rollcall(MMResourceCache *, MMU32 movie, void *resources, MMRollCallTable *, MMI32 *limit,
                                const MMRollCallReader *);
     /* Open through a borrowed cache binding. Missing links and extents report
