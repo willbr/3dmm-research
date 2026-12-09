@@ -362,10 +362,15 @@ static int resolve_bound(MMSceneSoundTag *tag, const MMSceneSoundPlayback *s)
     const MMMovieSoundServices movie = s->movie(s->context);
     return mm_movie_sound_resolve(&tag->tag, tag->child, MM_SOUND_NO_SCENE, NULL, &movie);
 }
-static void play_packet(MMSceneSound *p, MMU32 start, const MMSceneSoundPacketServices *s,
-                        const MMSceneSoundPlayback *bound)
+static MMSceneSound *playback_payload(const MMSceneTrack *track, MMI32 row, MMSceneSound *packet)
+{
+    return track ? mm_scene_track_payload(track, row, NULL) : packet;
+}
+static void play_packet(MMSceneSound *packet, const MMSceneTrack *track, MMI32 row, MMU32 start,
+                        const MMSceneSoundPacketServices *s, const MMSceneSoundPlayback *bound)
 {
     MMI32 i, priority;
+    MMSceneSound *p = playback_payload(track, row, packet);
     int tool = p->fLoop != 0;
     void *sound;
     MMSceneSoundTag tag;
@@ -375,6 +380,7 @@ static void play_packet(MMSceneSound *p, MMU32 start, const MMSceneSoundPacketSe
         if (!tag.tag.sid)
         {
             int ready = bound ? resolve_bound(&tag, bound) : s->resolve(s->context, &tag);
+            p = playback_payload(track, row, packet);
             mm_scene_sound_put_tag(p, i, &tag);
             if (!ready)
                 continue;
@@ -384,6 +390,7 @@ static void play_packet(MMSceneSound *p, MMU32 start, const MMSceneSoundPacketSe
             return;
         if (bound)
         {
+            p = playback_payload(track, row, packet);
             enqueue_bound(bound->queue, sound, p->fLoop != 0, i != 0, p->vlm, tool, i == 0 ? start : 0);
             mm_sound_owner_release(sound);
         }
@@ -393,13 +400,18 @@ static void play_packet(MMSceneSound *p, MMU32 start, const MMSceneSoundPacketSe
             s->enqueue(s->context, sound, p->fLoop != 0, i != 0, p->vlm, priority, i == 0 ? start : 0);
             s->release(s->context, sound);
         }
+        p = playback_payload(track, row, packet);
     }
 }
 void mm_scene_sound_play(MMSceneSound *p, MMU32 start, const MMSceneSoundPacketServices *s)
 {
-    play_packet(p, start, s, NULL);
+    play_packet(p, NULL, 0, start, s, NULL);
 }
 void mm_scene_sound_play_bound(MMSceneSound *p, MMU32 start, const MMSceneSoundPlayback *s)
 {
-    play_packet(p, start, NULL, s);
+    play_packet(p, NULL, 0, start, NULL, s);
+}
+void mm_scene_sound_play_track(const MMSceneTrack *track, MMI32 row, MMU32 start, const MMSceneSoundPlayback *s)
+{
+    play_packet(NULL, track, row, start, NULL, s);
 }

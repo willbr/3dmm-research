@@ -62,6 +62,11 @@ extern "C"
     /* The queue is initialized and fetch transfers an owned sound. Both
      * bindings are borrowed for the call. The packet owns its embedded tags. */
     void mm_scene_sound_play_bound(MMSceneSound *, MMU32 start, const MMSceneSoundPlayback *);
+    struct MMSceneTrack;
+    /* Resolve and play a valid sound row by index. Callbacks may relocate track
+     * storage. The row's identity and payload extent must stay stable. */
+    void mm_scene_sound_play_track(const struct MMSceneTrack *, MMI32 row, MMU32 start,
+                                   const MMSceneSoundPlayback *);
     /* Audition an already resolved edit input. Missing sounds are ignored. */
     void mm_scene_sound_audition_tag(const MMTag *, int loop, int queued, MMI32 volume,
                                     const MMSceneSoundPlayback *);
@@ -115,7 +120,6 @@ extern "C"
                                                       const MMSceneSoundPacketServices *);
     MMSceneSound *mm_scene_sound_group(void *group, MMI32 index, int retain_tags,
                                                   const MMSceneSoundPacketServices *);
-    struct MMSceneTrack;
     MMSceneSound *mm_scene_sound_track(const struct MMSceneTrack *, MMI32 index,
                                       const MMSceneSoundPacketServices *);
     MMSceneSound *mm_scene_sound_append(const MMSceneSound *, const MMSceneSoundTag *,

@@ -5245,9 +5245,13 @@ queue requests, and releases fetched sounds after the queue retains its
 own references. Restore-time playback retains its temporary tag
 references separately from the installed frame row.
 
-Next, make scene sound dispatch use a C89 track row binding across
-allocating playback operations so a relocated frame payload is
-reacquired before use.
+Scene sound dispatch now follows C89 track indices for frame playback
+and rewind. C reacquires the row after allocation, tag resolution and
+resource lookup. MIDI snapshots own independent references, while tag
+rebinding updates the live row.
+
+Next, bind Studio's C89 tag resource catalogue directly to scene sound
+fetch and retire the per-cue C++ resource lookup callback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

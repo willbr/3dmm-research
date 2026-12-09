@@ -1880,6 +1880,11 @@ start offset use the original index after skipped cues. Tool selection
 is captured on entry and the other header fields remain live. Edit
 audition uses the same queue builder, and restore-time playback owns
 its temporary tag references separately from the frame row.
+Frame playback and rewind use a track index to reacquire the live sound
+row. MIDI saves its background packet from the current row after
+allocation. Embedded resolution writes back to the current row, and
+playback reads volume and loop state after fetching the resource. The
+next cue reacquires its row after queue allocations.
 Actor playback still calls the native `Movie::FResolveSndTag` facade.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final

@@ -44661,3 +44661,26 @@ sampled seek images, authored frame order, playback image sequence,
 Studio sound requests and both audible Marcus PCM captures with silence
 trimmed. The retail comparisons repeated 11 matches, 17 differences and
 eight inconclusive results. Evidence is in `tmp/c89-scene-sound-playback`.
+
+## C89 scene sound row binding (9 December 2026)
+
+The typed scene sound fixture forces the live row to move during MIDI
+snapshot allocation, embedded tag resolution, resource lookup and queue
+growth. Frame playback keeps cue order, reads volume and loop state from
+the current row, and writes the rebound tag to that row. Rewind refreshes
+the independent MIDI snapshot without queueing playback.
+
+Studio and Marcus rebuilt and Marcus relaunched. All 128 focused x64 and
+nine standalone x86 checks passed, including strict C89 syntax. Classic
+Windows x86 scene sound and scene sound editing passed. The first classic
+save/load run failed its template construction check and the same binary
+passed on retry. The sound traces, Studio authoring save and Listener
+label images matched their previous bytes. Both imported cues played on
+two successive Listener auditions.
+
+Sound and caption suite `20261209T161739Z-e2874979` completed 12 runs. It
+reproduced the previous seek images, authored frame order, playback image
+sequence, Studio sound requests and both audible Marcus PCM captures
+after trimming silence. Retail comparisons again gave 11 matches, 17
+differences and eight inconclusive results. Evidence is in
+`tmp/c89-scene-sound-row-binding`.

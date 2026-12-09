@@ -71,10 +71,53 @@ int mm_scene_caption_lifetime(void *caption, MMI32 *first, MMI32 *last, const MM
     *last = life.last;
     return 1;
 }
+static int play_sound_event(MMI32 frame, MMSceneSound *packet, const MMSceneTrack *track,
+                            MMI32 row, MMU32 disabled, const MMSceneEventServices *s)
+{
+    void *copy;
+    if (track)
+    {
+        MMI32 bytes = 0;
+        packet = mm_scene_track_payload(track, row, &bytes);
+        if (!mm_scene_sound_span(packet, bytes))
+            return 0;
+    }
+    if (packet->sty == MM_SCENE_EVENT_MIDI)
+    {
+        if (s->owners.sound.memory)
+        {
+            MMSceneSoundPacketServices packets = {0};
+            packets.memory = s->owners.sound.memory;
+            copy = track ? mm_scene_sound_track(track, row, &packets)
+                         : mm_scene_sound_duplicate(packet, &packets);
+        }
+        else
+            copy = s->duplicate_sound(s->context, packet);
+        if (!copy)
+            return 0;
+        mm_scene_owner_drop(s->owner, MM_SCENE_BACKGROUND_SOUND, &s->owners);
+        adopt(MM_SCENE_BACKGROUND_SOUND, copy, s);
+        s->owner->runtime.background_frame = frame;
+    }
+    if (!(disabled & MM_SCENE_EFFECT_SOUNDS))
+    {
+        if (s->sound_playback.queue)
+        {
+            if (track)
+                mm_scene_sound_play_track(track, row, 0, &s->sound_playback);
+            else
+                mm_scene_sound_play_bound(packet, 0, &s->sound_playback);
+        }
+        else if (s->play_sound)
+            s->play_sound(s->context, track ? mm_scene_track_payload(track, row, NULL) : packet);
+    }
+    return 1;
+}
+
 int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
                               const MMSceneEventServices *s)
 {
-    void *object, *copy, *c = s->context;
+    void *object, *c = s->context;
     MMBackgroundOwner *background;
     MMTag tag;
     MMI32 value, delay;
@@ -82,30 +125,7 @@ int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
     switch (kind)
     {
     case MM_SCENE_PLAY_SOUND:
-        if (((const MMSceneSound *)payload)->sty == MM_SCENE_EVENT_MIDI)
-        {
-            if (s->owners.sound.memory)
-            {
-                MMSceneSoundPacketServices packets = {0};
-                packets.memory = s->owners.sound.memory;
-                copy = mm_scene_sound_duplicate((const MMSceneSound *)payload, &packets);
-            }
-            else
-                copy = s->duplicate_sound(c, payload);
-            if (!copy)
-                return 0;
-            mm_scene_owner_drop(s->owner, MM_SCENE_BACKGROUND_SOUND, &s->owners);
-            adopt(MM_SCENE_BACKGROUND_SOUND, copy, s);
-            s->owner->runtime.background_frame = frame;
-        }
-        if (!(disabled & MM_SCENE_EFFECT_SOUNDS))
-        {
-            if (s->sound_playback.queue)
-                mm_scene_sound_play_bound((MMSceneSound *)payload, 0, &s->sound_playback);
-            else if (s->play_sound)
-                s->play_sound(c, payload);
-        }
-        break;
+        return play_sound_event(frame, payload, NULL, 0, disabled, s);
     case MM_SCENE_SET_BACKGROUND:
         memcpy(&tag, payload, sizeof(tag));
         background = s->fetch_background(c, &tag);
@@ -165,6 +185,8 @@ int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
 static int play_row(const MMSceneTrack *track, MMI32 index, const MMSceneTrackEvent *event,
                     MMU32 disabled, const MMSceneEventServices *s)
 {
+    if (event->kind == MM_SCENE_PLAY_SOUND)
+        return play_sound_event(event->frame, NULL, track, index, disabled, s);
     return mm_scene_play_event(event->frame, event->kind,
                                mm_scene_track_payload(track, index, NULL), disabled, s);
 }
@@ -190,8 +212,11 @@ int mm_scene_unplay_event(int kind, const MMSceneEventServices *s)
     i = mm_movie_view_last_event(&view, kind, s->owner->data.currentFrame, 0, &frame);
     if (i >= 0)
     {
-        result = mm_scene_play_event(frame, kind, mm_scene_track_payload(track, i, NULL),
-                    s->owner->runtime.disabled | (kind == MM_SCENE_PLAY_SOUND ? MM_SCENE_EFFECT_SOUNDS : 0), s);
+        MMSceneTrackEvent event;
+        event.frame = frame;
+        event.kind = kind;
+        result = play_row(track, i, &event,
+                          s->owner->runtime.disabled | (kind == MM_SCENE_PLAY_SOUND ? MM_SCENE_EFFECT_SOUNDS : 0), s);
         if (kind == MM_SCENE_CHANGE_CAMERA && !result)
             s->diagnostic(c, MM_SCENE_EVENT_RESTORE_FAILED);
         return 1;

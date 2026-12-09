@@ -46,7 +46,9 @@ extern "C"
         MMTextBoxRuntimeScope with_caption;
     } MMSceneEventServices;
     /* Valid native-order event payloads and initialized state/services required.
-     * Synchronous callbacks must not reenter dispatch or mutate the event groups.
+     * Synchronous callbacks must not reenter dispatch. Sound playback by row
+     * tolerates storage relocation while the row order and payload sizes stay
+     * fixed. Other payload arguments must stay valid across callbacks.
      * Groups/payloads and roll-call objects are borrowed; start events own objects.
      * Native payloads hold an MMSceneSound packet, MMTag, object pointer,
      * camera number, or a pause reason and delay. Camera and pause values

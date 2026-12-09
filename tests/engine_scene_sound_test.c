@@ -347,13 +347,73 @@ typedef struct BoundSoundFixture
     MMTagServices tags;
     MMSoundOwner *music, *speech;
     MMU32 fetched[4];
+    MMSceneTrack *track;
+    void *stale[8];
+    int moves, move_copy, move_resolve, move_fetch, move_queue;
     int count, miss;
 } BoundSoundFixture;
+static void *moving_track_resize(void *p, void *old, MMU32 old_bytes, MMU32 bytes, int priority)
+{
+    BoundSoundFixture *f = p;
+    void *next = malloc((size_t)bytes);
+    (void)priority;
+    CHECK(next);
+    if (old)
+    {
+        CHECK(f->moves < (int)(sizeof(f->stale) / sizeof(f->stale[0])));
+        memcpy(next, old, (size_t)(old_bytes < bytes ? old_bytes : bytes));
+        memset(old, 0, (size_t)old_bytes);
+        f->stale[f->moves++] = old;
+    }
+    return next;
+}
+static void move_frame_payload(BoundSoundFixture *f)
+{
+    MMCollectionStorage *storage = &f->track->storage;
+    CHECK(mm_storage_resize_exact(storage, 0, storage->buffers[0].capacity + 32,
+                                  MM_STORAGE_NORMAL) == MM_STORAGE_OK);
+}
+static void *moving_packet_resize(void *p, void *old, MMU32 old_bytes, MMU32 bytes, int priority)
+{
+    BoundSoundFixture *f = p;
+    (void)old_bytes;
+    (void)priority;
+    if (f->move_copy)
+    {
+        f->move_copy = 0;
+        move_frame_payload(f);
+    }
+    return realloc(old, (size_t)bytes);
+}
+static void *moving_queue_resize(void *p, void *old, MMU32 old_bytes, MMU32 bytes, int priority)
+{
+    BoundSoundFixture *f = p;
+    (void)old_bytes;
+    (void)priority;
+    if (f->move_queue)
+    {
+        f->move_queue = 0;
+        move_frame_payload(f);
+    }
+    return realloc(old, (size_t)bytes);
+}
+static void moving_release(void *p, void *data, MMU32 bytes)
+{
+    (void)p;
+    (void)bytes;
+    free(data);
+}
+
 static void bound_retain_cache(void *p) { ++((BoundCache *)p)->references; }
 static void bound_release_cache(void *p) { CHECK(--((BoundCache *)p)->references >= 0); }
 static void bound_read_movie(void *p, MMMovieSoundState *state)
 {
     BoundSoundFixture *f = p;
+    if (f->move_resolve)
+    {
+        f->move_resolve = 0;
+        move_frame_payload(f);
+    }
     state->cache = &f->current;
     state->movie = 10;
     state->scene = 0;
@@ -378,6 +438,16 @@ static MMSoundOwner *bound_fetch(void *p, const MMTag *tag)
     MMSoundOwner *sound;
     CHECK(f->count < 4);
     f->fetched[f->count++] = tag->number;
+    if (f->move_fetch)
+    {
+        MMSceneSound *row;
+        f->move_fetch = 0;
+        move_frame_payload(f);
+        row = mm_scene_track_payload(f->track, 0, NULL);
+        CHECK(row);
+        row->vlm = 77;
+        row->fLoop = 0;
+    }
     if (!tag->sid)
     {
         CHECK(tag->cache == &f->current && tag->number == 201);
@@ -413,6 +483,12 @@ static void bound_playback(void)
     MMFrameSoundRequest played;
     const MMFrameSoundRequest *request;
     MMSceneSound *sound;
+    const MMSceneTrackEvent event = {31, MM_SCENE_PLAY_SOUND};
+    MMStorageAllocator track_allocator = {NULL, moving_track_resize, moving_release};
+    MMStorageAllocator packet_allocator = {NULL, moving_packet_resize, moving_release};
+    MMStorageAllocator queue_allocator = {NULL, moving_queue_resize, moving_release};
+    int move, moves_before;
+    track_allocator.context = packet_allocator.context = queue_allocator.context = &f;
 
     f.tags.retain = bound_retain_cache;
     f.tags.release = bound_release_cache;
@@ -476,7 +552,7 @@ static void bound_playback(void)
     mm_frame_sound_queue_clear(&queue);
     CHECK(mm_scene_sound_dispose(sound, &memory) && !old.references && !f.current.references);
 
-    CHECK(mm_scene_owner_init(&owner, NULL, 1, NULL));
+    CHECK(mm_scene_owner_init(&owner, NULL, 1, &track_allocator));
     owner.runtime.disabled = 0;
     edit.events.owners.sound.memory = &memory;
     edit.values.packets = packets;
@@ -492,7 +568,55 @@ static void bound_playback(void)
     mm_scene_owner_drop(&owner, MM_SCENE_BACKGROUND_SOUND, &edit.events.owners);
     CHECK(mm_scene_owner_erase_frame(&owner, 0, &edit.events.owners));
     CHECK(!old.references && !f.current.references);
+
+    /* Each effect moves the track independently and poisons its old bytes. */
+    mm_frame_sound_queue_dispose(&queue);
+    mm_frame_sound_queue_prepare(&queue);
+    CHECK(mm_frame_sound_queue_init(&queue, &queue_allocator, bound_retain_sound, bound_release_sound, 0));
+    /* Force the first enqueue to allocate instead of using the initial reserve. */
+    CHECK(mm_storage_resize_exact(&queue.storage, 0, 0, MM_STORAGE_NORMAL) == MM_STORAGE_OK);
+    queue.duration = MM_FRAME_SOUND_LONG;
+    memory.allocator = &packet_allocator;
+    f.track = &owner.tracks[MM_SCENE_FRAMES];
+    sound = mm_scene_sound_make(80, MM_SOUND_STYLE_MUSIC, 1, 3, records, &packets);
+    CHECK(sound && mm_scene_track_insert(f.track, 0, mm_scene_sound_size(3), sound, &event));
+    mm_scene_sound_buffer_free(sound, mm_scene_sound_size(3), &memory);
+    owner.runtime.next_event = 1;
+    owner.data.currentFrame = event.frame;
+    f.count = 0;
+    moves_before = f.moves;
+    f.move_copy = f.move_resolve = f.move_fetch = f.move_queue = 1;
+    CHECK(mm_scene_play_frame_event(0, 0, &edit.events));
+    CHECK(f.moves == moves_before + 4 && f.count == 2 && f.fetched[0] == 201 && f.fetched[1] == 300);
+    CHECK(owner.runtime.background_frame == event.frame && old.references == 3 && f.current.references == 1);
+    sound = owner.owned[MM_SCENE_BACKGROUND_SOUND];
+    CHECK(sound && sound->vlm == 80 && sound->fLoop && sound->ctagc == 3);
+    mm_scene_sound_get_tag(sound, 0, &rebound);
+    CHECK(rebound.tag.cache == &old && rebound.tag.number == 100);
+    sound = mm_scene_track_payload(f.track, 0, NULL);
+    mm_scene_sound_get_tag(sound, 0, &rebound);
+    CHECK(rebound.tag.cache == &f.current && rebound.tag.number == 201);
+    CHECK(mm_frame_sound_queue_dequeue(&queue, &played));
+    CHECK(played.sound == f.music && !played.queued && !played.loop && played.volume == 77);
+    mm_sound_owner_release(played.sound);
+    CHECK(mm_frame_sound_queue_dequeue(&queue, &played));
+    CHECK(played.sound == f.speech && played.queued && !played.loop && played.volume == 77 && played.priority == 3);
+    mm_sound_owner_release(played.sound);
+
+    f.move_copy = 1;
+    ++owner.data.currentFrame;
+    CHECK(mm_scene_unplay_event(MM_SCENE_PLAY_SOUND, &edit.events));
+    CHECK(f.moves == moves_before + 5 && f.count == 2 && !queue.count && owner.runtime.background_frame == event.frame);
+    sound = owner.owned[MM_SCENE_BACKGROUND_SOUND];
+    CHECK(sound && sound->vlm == 77 && !sound->fLoop);
+    mm_scene_sound_get_tag(sound, 0, &rebound);
+    CHECK(rebound.tag.cache == &f.current && rebound.tag.number == 201);
+    CHECK(old.references == 2 && f.current.references == 2);
     mm_scene_owner_dispose(&owner, &edit.events.owners);
+    CHECK(!old.references && !f.current.references);
+    for (move = 0; move < f.moves; ++move)
+        free(f.stale[move]);
+
     mm_frame_sound_queue_dispose(&queue);
     CHECK(mm_sound_owner_references(f.music) == 1 && mm_sound_owner_references(f.speech) == 1);
     mm_sound_owner_release(f.music);
