@@ -365,16 +365,19 @@ bool ChunkyFile::FReopen(void)
 /***************************************************************************
     Native object lifetime and diagnostics for shared archive construction.
 ***************************************************************************/
+void KauaiReportChunkConstructionIssue(void *, int issue)
+{
+    if (issue == MM_CONTAINER_ALREADY_OPEN) Bug("trying to create an open file");
+    else if (issue == MM_CONTAINER_INITIAL_OPTIONS) Bug("initial container options failed");
+    else PushErc(issue == MM_CONTAINER_OPEN_FAILED ? ercCflOpen : ercCflCreate);
+}
+
 MMChunkConstruction ChunkyFile::_ConstructionServices()
 {
     static_assert(ffilWriteEnable == 1 && ffilDenyWrite == 2 && ffilDenyRead == 4 && ffilTemp == 16, "file flag encoding");
     return {nullptr, KauaiWorkingFileServices(), &_context, _NewArchiveLink,
         DiagnoseExtraFile,
-        [](void *, int issue) {
-            if (issue == MM_CONTAINER_ALREADY_OPEN) Bug("trying to create an open file");
-            else if (issue == MM_CONTAINER_INITIAL_OPTIONS) Bug("initial container options failed");
-            else PushErc(issue == MM_CONTAINER_OPEN_FAILED ? ercCflOpen : ercCflCreate);
-        },
+        KauaiReportChunkConstructionIssue,
         [](void *, void *owner, int create) {
             AssertPo(static_cast<PChunkyFile>(owner), fcflFull | (create ? fcflGraph : 0));
         }};

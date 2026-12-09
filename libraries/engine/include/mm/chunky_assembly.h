@@ -26,14 +26,12 @@ typedef struct MMChunkyAssemblyHost
     const MMPieceBlockFiles *payload_files;
     int trash_unused;
     MMU32 creator;
-    void *save_scratch; /* Borrowed filename workspace for the archive's file provider. */
+    void *archive_path_scratch; /* Borrowed filename workspace for the archive's file provider. */
+    MMChunkOwnerFileIO subfile_io;
 
     MMU32 (*error_count)(void *);
     void (*error_detail)(void *, int error, const char *ascii);
     void (*error_limit)(void *);
-
-    /* Borrow the given archive's owner and live services until release. */
-    const MMChunkOwnerRead *(*archive_reader)(void *archive);
 
     int (*pack_format)(void *, MMI32);
     MMBlockTransform pack;
@@ -51,14 +49,13 @@ typedef struct MMChunkyAssemblyHost
     const MMPictureImportHost *picture_host;
     void (*save_error)(void *, int missing_main);
 
-    /* Create returns an owned child archive. */
-    void *(*create_subfile)(void *);
-    void (*release)(void *, void *archive);
+    void (*subfile_issue)(void *, int issue);
 } MMChunkyAssemblyHost;
 
-/* Synchronous compiler session. The caller owns the root on entry and return.
+/* Synchronous compiler session. The caller owns the root and its live reader.
+ * Child archives use the parent's format, codec and named file services.
  * The payload, child archives and scratch lists are released on every exit. */
-void mm_chunky_assemble(const MMChunkySource *, const MMChunkyAssemblyHost *, void *root);
+void mm_chunky_assemble(const MMChunkySource *, const MMChunkyAssemblyHost *, const MMChunkOwnerRead *root);
 
 typedef struct MMChunkyForestHost
 {

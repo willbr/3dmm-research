@@ -2868,7 +2868,7 @@ static void chunky_collections(void)
 typedef struct AssemblyFile
 {
     unsigned char bytes[4096];
-    MMU32 length;
+    MMU32 length, flags;
     int refs;
 } AssemblyFile;
 
@@ -2881,8 +2881,8 @@ typedef struct ChunkyAssemblyArchive
 typedef struct ChunkyAssemblyTrace
 {
     ChunkySourceTrace source;
-    ChunkyAssemblyArchive archives[3];
-    AssemblyFile temp;
+    ChunkyAssemblyArchive root;
+    AssemblyFile temp, subfiles[2];
     MMBlockFileServices files;
     const MMScriptHost *script_host;
     const MMBitmapImportHost *bitmap_host;
@@ -2890,7 +2890,9 @@ typedef struct ChunkyAssemblyTrace
     int script_errors, script_error;
     int import_refs, path_errors;
     int reject_picture, picture_opens, picture_live, picture_reads;
-    int children, released, pack_calls, save_errors, fail_create, fail_save;
+    int subfile_name, name_requests, subfile_issues;
+    int children, released, release_order[2], pack_calls, save_errors;
+    int fail_name, fail_open, fail_resize_child, fail_save;
 } ChunkyAssemblyTrace;
 
 static MMU32 assembly_errors(void *context)
@@ -2908,10 +2910,14 @@ static void assembly_retain(void *context, void *file)
 
 static void assembly_release_file(void *context, void *file)
 {
+    ChunkyAssemblyTrace *trace = context;
     AssemblyFile *f = file;
-    (void)context;
     CHECK(f->refs > 0);
-    --f->refs;
+    if (!--f->refs && f != &trace->root.file && f != &trace->temp)
+    {
+        CHECK((f == &trace->subfiles[0] || f == &trace->subfiles[1]) && trace->released < trace->children);
+        trace->release_order[trace->released++] = (int)(f - trace->subfiles);
+    }
 }
 
 static void *assembly_temp_file(void *context)
@@ -2939,9 +2945,9 @@ static int assembly_write(void *context, void *file, MMU32 offset, const void *b
     const ChunkyAssemblyTrace *trace = context;
     AssemblyFile *f = file;
     CHECK(f->refs > 0 && offset <= sizeof(f->bytes) && count <= sizeof(f->bytes) - offset);
-    if (trace->import_refs >= 0 && f == &trace->archives[0].file && offset == MM_CHUNK_PREFIX_BYTES)
+    if (trace->import_refs >= 0 && f == &trace->root.file && offset == MM_CHUNK_PREFIX_BYTES)
         CHECK(trace->source.file_refs == trace->import_refs);
-    if (trace->fail_save && f == &trace->archives[0].file && !offset)
+    if (trace->fail_save && f == &trace->root.file && !offset)
         return 0;
     memcpy(f->bytes + offset, bytes, count);
     if (offset + count > f->length)
@@ -2960,18 +2966,30 @@ static int assembly_size(void *context, void *file, MMU32 *bytes)
 
 static int assembly_resize(void *context, void *file, MMU32 bytes)
 {
+    const ChunkyAssemblyTrace *trace = context;
     AssemblyFile *f = file;
-    (void)context;
     CHECK(f->refs > 0 && bytes <= sizeof(f->bytes));
+    if (trace->fail_resize_child && f == &trace->subfiles[trace->fail_resize_child - 1] &&
+        bytes == MM_CHUNK_PREFIX_BYTES)
+        return 0;
     if (bytes > f->length)
         memset(f->bytes + f->length, 0, bytes - f->length);
     f->length = bytes;
     return 1;
 }
 
-static const MMChunkOwnerRead *assembly_reader(void *archive)
+static int assembly_flags(void *context, void *file, MMU32 *flags)
 {
-    return mm_chunk_archive_reader(((ChunkyAssemblyArchive *)archive)->owner);
+    const AssemblyFile *f = file;
+    (void)context;
+    CHECK(f->refs > 0);
+    *flags = f->flags;
+    return 1;
+}
+
+static const MMChunkOwnerRead *assembly_reader(const ChunkyAssemblyArchive *archive)
+{
+    return mm_chunk_archive_reader(archive->owner);
 }
 
 static void assembly_open(ChunkyAssemblyTrace *trace, ChunkyAssemblyArchive *archive)
@@ -2987,6 +3005,7 @@ static void assembly_open(ChunkyAssemblyTrace *trace, ChunkyAssemblyArchive *arc
     state = &assembly_reader(archive)->storage->owner->files;
     state->main_file = &archive->file;
     state->main_end = archive->file.length = MM_CHUNK_PREFIX_BYTES;
+    archive->file.flags = MM_FILE_WRITE | MM_FILE_DENY_READ | MM_FILE_DENY_WRITE;
     archive->file.refs = 1;
     CHECK(mm_chunk_reader_create_index(assembly_reader(archive)) == MM_CHUNK_OK);
 }
@@ -3054,27 +3073,43 @@ static const MMBitmapImportHost *assembly_bitmap_host(void *context)
     return ((ChunkyAssemblyTrace *)context)->bitmap_host;
 }
 
-static void *assembly_make_subfile(void *context)
+static int assembly_subfile_name(void *context, void *basis, void *scratch)
 {
     ChunkyAssemblyTrace *trace = context;
-    if (trace->fail_create)
-        return NULL;
-    CHECK(trace->children < 2);
-    ++trace->children;
-    assembly_open(trace, &trace->archives[trace->children]);
-    return &trace->archives[trace->children];
+    CHECK(!basis && scratch == &trace->subfile_name);
+    ++trace->name_requests;
+    trace->subfile_name = trace->children;
+    return !trace->fail_name;
 }
 
-static void assembly_release(void *context, void *archive)
+static void *assembly_create_subfile(void *context, void *path, MMU32 flags, int create)
 {
     ChunkyAssemblyTrace *trace = context;
-    int index = trace->children - trace->released++;
-    CHECK(index > 0 && archive == &trace->archives[index] && trace->archives[index - 1].owner);
-    assembly_close(archive);
+    AssemblyFile *file;
+    CHECK(path == &trace->subfile_name && trace->subfile_name == trace->children && create &&
+          flags == (MM_FILE_WRITE | MM_FILE_DENY_READ | MM_FILE_DENY_WRITE | MM_FILE_TEMP));
+    if (trace->fail_open)
+        return NULL;
+    CHECK(trace->children < 2);
+    file = &trace->subfiles[trace->children++];
+    CHECK(!file->refs && !file->length);
+    file->flags = flags;
+    file->refs = 1;
+    return file;
+}
+
+static void assembly_subfile_issue(void *context, int issue)
+{
+    ChunkyAssemblyTrace *trace = context;
+    CHECK(issue == MM_CONTAINER_CREATE_FAILED);
+    ++trace->subfile_issues;
 }
 
 static void init_assembly_trace(ChunkyAssemblyTrace *trace)
 {
+    static const MMBlockFileNames names = {
+        NULL, NULL, NULL, NULL, NULL, assembly_create_subfile, assembly_subfile_name, NULL, NULL, NULL
+    };
     memset(trace, 0, sizeof(*trace));
     trace->import_refs = -1;
     trace->files.context = trace;
@@ -3085,7 +3120,9 @@ static void init_assembly_trace(ChunkyAssemblyTrace *trace)
     trace->files.write = assembly_write;
     trace->files.size = assembly_size;
     trace->files.resize = assembly_resize;
-    assembly_open(trace, &trace->archives[0]);
+    trace->files.get_flags = assembly_flags;
+    trace->files.names = &names;
+    assembly_open(trace, &trace->root);
 }
 
 #define TEST_ASSEMBLY_CREATOR 0x41534d42UL
@@ -3097,9 +3134,9 @@ static void compile_assembly(const MMChunkySource *source, ChunkyAssemblyTrace *
     host.context = trace;
     host.payload_files = &trace->source.payload_files;
     host.creator = TEST_ASSEMBLY_CREATOR;
+    host.archive_path_scratch = &trace->subfile_name;
     host.error_count = assembly_errors;
     host.error_detail = assembly_payload_error;
-    host.archive_reader = assembly_reader;
     host.pack = assembly_pack;
     host.script_host = trace->script_host;
     host.script_input.context = trace->source.input;
@@ -3113,9 +3150,8 @@ static void compile_assembly(const MMChunkySource *source, ChunkyAssemblyTrace *
     host.bitmap_host = assembly_bitmap_host;
     host.picture_host = trace->picture_host;
     host.save_error = assembly_save_error;
-    host.create_subfile = assembly_make_subfile;
-    host.release = assembly_release;
-    mm_chunky_assemble(source, &host, &trace->archives[0]);
+    host.subfile_issue = assembly_subfile_issue;
+    mm_chunky_assemble(source, &host, assembly_reader(&trace->root));
     CHECK(trace->children == trace->released && !trace->source.file_refs && !trace->temp.refs && !trace->picture_live);
 }
 
@@ -3152,7 +3188,7 @@ static void chunky_assembly(void)
     static const unsigned char packed_bytes[2048] = {'k', 'a', 'p', 'a', 'x'};
     ChunkyAssemblyTrace trace;
     MMChunkySource source;
-    ChunkyAssemblyArchive *root = &trace.archives[0];
+    ChunkyAssemblyArchive *root = &trace.root;
     MMChunkOwnerStorage *storage;
     MMChunkAccess access;
     MMChunkEdit edit;
@@ -3167,7 +3203,8 @@ static void chunky_assembly(void)
     source_init(&source, &trace.source, complete, SOURCE_COUNT(complete));
     compile_assembly(&source, &trace);
     CHECK(!trace.source.error_count && !trace.save_errors && trace.pack_calls == 1);
-    CHECK(trace.children == 2 && trace.released == 2);
+    CHECK(trace.name_requests == 2 && !trace.subfile_issues && trace.children == 2 && trace.released == 2 &&
+          trace.release_order[0] == 1 && trace.release_order[1] == 0);
     check_assembly_saved(&root->file);
     access = mm_chunk_owner_access(storage);
     CHECK(access.count == 4 && mm_chunk_owner_read_name(storage, TEST_CHUNK_TAG, 1, 32, name, sizeof(name), &length) &&
@@ -3189,15 +3226,33 @@ static void chunky_assembly(void)
     source_init(&source, &trace.source, complete, 14);
     compile_assembly(&source, &trace);
     CHECK(trace.source.error_count == 1 && trace.source.errors[0] == ertNoEndSubFile);
-    CHECK(trace.children == 2 && trace.released == 2 && !trace.pack_calls && !root->file.bytes[0]);
+    CHECK(trace.children == 2 && trace.released == 2 && trace.release_order[0] == 1 && trace.release_order[1] == 0 &&
+          !trace.pack_calls && !root->file.bytes[0]);
     assembly_close(root);
 
     init_assembly_trace(&trace);
     source_init(&source, &trace.source, complete, 8);
-    trace.fail_create = 1;
+    trace.fail_name = 1;
     compile_assembly(&source, &trace);
     CHECK(trace.source.error_count == 1 && trace.source.errors[0] == ertOom);
-    CHECK(!trace.children && !trace.released && !root->file.bytes[0]);
+    CHECK(trace.name_requests == 1 && trace.subfile_issues == 1 && !trace.children && !root->file.bytes[0]);
+    assembly_close(root);
+
+    init_assembly_trace(&trace);
+    source_init(&source, &trace.source, complete, 8);
+    trace.fail_open = 1;
+    compile_assembly(&source, &trace);
+    CHECK(trace.source.error_count == 1 && trace.source.errors[0] == ertOom);
+    CHECK(trace.name_requests == 1 && trace.subfile_issues == 1 && !trace.children && !root->file.bytes[0]);
+    assembly_close(root);
+
+    init_assembly_trace(&trace);
+    source_init(&source, &trace.source, complete, 14);
+    trace.fail_resize_child = 2;
+    compile_assembly(&source, &trace);
+    CHECK(trace.source.error_count == 2 && trace.source.errors[0] == ertOom && trace.source.errors[1] == ertNoEndSubFile);
+    CHECK(trace.name_requests == 2 && trace.subfile_issues == 1 && trace.children == 2 && trace.released == 2 &&
+          trace.release_order[0] == 1 && trace.release_order[1] == 0 && !root->file.bytes[0]);
     assembly_close(root);
 
     init_assembly_trace(&trace);
@@ -3256,7 +3311,7 @@ static void chunky_stream_imports(void)
         40, 0, 0, 0, 16, 0, 0, 0, 32, 0, 0, 0, 1, 0, 1, 0
     };
     ChunkyAssemblyTrace trace;
-    ChunkyAssemblyArchive *root = &trace.archives[0];
+    ChunkyAssemblyArchive *root = &trace.root;
     MMChunkySource source;
     MMChunkAccess access;
     MMChunkEntry entry;
@@ -3345,7 +3400,7 @@ static void chunky_bitmap_imports(void)
         11, 22, 33
     };
     ChunkyAssemblyTrace trace;
-    ChunkyAssemblyArchive *root = &trace.archives[0];
+    ChunkyAssemblyArchive *root = &trace.root;
     MMChunkySource source;
     MMBlockFileNames names = {0};
     MMBitmapServices bitmap = {0};
@@ -3442,7 +3497,7 @@ static void chunky_metafile_imports(void)
         TEST_CHUNK(2), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttMeta), SOURCE_KIND(ttEndChunk)
     };
     ChunkyAssemblyTrace trace;
-    ChunkyAssemblyArchive *root = &trace.archives[0];
+    ChunkyAssemblyArchive *root = &trace.root;
     MMChunkySource source;
     MMPictureImportHost picture = {NULL, 0, assembly_open_picture, assembly_release_picture, assembly_picture_bits};
     MMChunkAccess access;
@@ -3524,7 +3579,7 @@ static void chunky_body_publishing(void)
                                      "CHUNK('DATA', 2) DynamicArray(1) ITEM BYTE 7 ENDCHUNK\n";
     const MMU32 data_type = 0x44415441UL, script_type = 0x474c4f50UL;
     ChunkyAssemblyTrace trace;
-    ChunkyAssemblyArchive *root = &trace.archives[0];
+    ChunkyAssemblyArchive *root = &trace.root;
     const MMChunkOwnerRead *reader;
     MMChunkAccess access;
     MMChunkEntry entry;

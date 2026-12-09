@@ -4866,9 +4866,15 @@ earlier error. Native hosts supply the picture acquisition, bounds and byte
 export. The assembler owns the subfile stack without mirroring its active
 archive in the C++ compiler.
 
-Next, give the assembler direct C89 ownership of temporary subfile archives.
-Reuse the registered file and codec services and keep the root archive
-compatible with legacy callers of the compiler.
+Chomp now passes a typed root reader to the C89 assembler. C89 creates each
+temporary subfile archive using the parent's wire format and codec and the
+registered file provider. It reserves the file header, publishes completed
+subfiles into their parent, and closes all temporary archives on error or EOF.
+Legacy callers still receive the outer `ChunkyFile`.
+
+Next, move the compiler's lexer and destination transaction into one C89
+entry point shared by the file and editor inputs. Keep legacy root creation
+and error formatting behind the host interface.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

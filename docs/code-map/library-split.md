@@ -9798,9 +9798,12 @@ read reports the metafile diagnostic and leaves the next token to the outer
 parser. Windows Picture saves share the capture routine, and WMF imports
 open through the registered file services.
 
-Chomp's assembler borrows the live archive owner for the active root or
-subfile. It uses the C chunk index for duplicate checks, empty chunk creation,
-native counted names, reachability, child adoption and deferred loner flags.
+Chomp's assembler borrows a typed reader for the root archive and owns the
+temporary subfile archives in C. It creates each child with the parent's
+format, index and codec options, opens its registered temporary file, and
+reserves the header. It uses the C chunk index for duplicate checks, empty
+chunk creation, native counted names, reachability, child adoption and
+deferred loner flags.
 The reachability check uses the target's stored parent count and treats an
 incomplete traversal as a potential cycle. The assembler writes ordinary and
 prepacked data from its piece table, publishes nested forests before releasing
@@ -9810,9 +9813,9 @@ selects the Kidspace script syntax, consumes the script terminator on the
 shared lexer, and publishes bytecode and literals. MIDI and cursor directives
 use the same registered input service as `FILE`. The assembler handles their
 diagnostics, terminator recovery, and archive writes. The assembler tracks the
-active subfile through its own stack. The native host supplies archive
-creation and release, bitmap and picture services, the codec, script
-versions, and diagnostics.
+active subfile and closes the owned child archives in stack order. The native
+host supplies the root archive, registered file operations, bitmap and
+picture services, the codec, script versions, and diagnostics.
 
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned

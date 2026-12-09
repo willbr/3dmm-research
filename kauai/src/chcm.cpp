@@ -11,6 +11,7 @@
 ***************************************************************************/
 #include "kidframe.h"
 #include "handle_services.h"
+#include "private_archive_host.h"
 #include "script_resource_host.h"
 #include "mm/chunky_assembly.h"
 #include "mm/chunky_decompile.h"
@@ -220,7 +221,8 @@ void Compiler::_Assemble(void)
     host.allocator = &allocator;
     host.payload_files = &files;
     host.creator = kctgChkCmp;
-    host.save_scratch = &scratch;
+    host.archive_path_scratch = &scratch;
+    host.subfile_io = KauaiChunkOwnerFileIO();
 #ifdef DEBUG
     host.trash_unused = 1;
 #endif
@@ -234,9 +236,6 @@ void Compiler::_Assemble(void)
     };
     host.error_limit = [](void *context) {
         static_cast<Compiler *>(context)->_pmsnkError->ReportLine(PszLit("Too many errors - compilation aborted"));
-    };
-    host.archive_reader = [](void *archive) -> const MMChunkOwnerRead * {
-        return static_cast<PChunkyFile>(archive)->ReadOwner();
     };
     host.pack_format = [](void *, MMI32 format) -> int {
         if (!vpcodmUtil->FCanDo(format, fTrue))
@@ -276,13 +275,8 @@ void Compiler::_Assemble(void)
     host.save_error = [](void *, int missing_main) {
         KauaiReportChunkSaveFailure(missing_main);
     };
-    host.create_subfile = [](void *) -> void * {
-        return ChunkyFile::PcflCreateTemp();
-    };
-    host.release = [](void *, void *file) {
-        static_cast<PChunkyFile>(file)->Release();
-    };
-    mm_chunky_assemble(&source, &host, _pcfl);
+    host.subfile_issue = KauaiReportChunkConstructionIssue;
+    mm_chunky_assemble(&source, &host, _pcfl->ReadOwner());
 }
 
 /***************************************************************************

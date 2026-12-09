@@ -42741,3 +42741,43 @@ and sound-event sequences matched. All 144 retail comparison verdicts matched,
 including 45 differences and 40 inconclusive comparisons. Sharing storage for
 1,251 hash-verified PPM images from earlier completed runs freed 314.4 MiB.
 Evidence is in `tmp/c89-chomp-metafile-body`.
+
+## C89 Chomp temporary subfile ownership (9 December 2026)
+
+Chomp's assembler now borrows a typed root reader and owns its temporary
+subfile archives directly. It uses the parent's format and codec and opens
+registered temporary files with the existing write and sharing flags. The
+standalone assembly test checks closure order after publication and at EOF.
+It also injects failures during temporary naming, file creation and prefix
+reservation and checks that the root stays unpublished and owned files close.
+
+Seven new Chomp fixtures matched on SDL x64, SDL x86 and classic x86. They
+cover packed siblings, repeated keys in three nested subfiles, empty subfiles,
+cleanup after syntax and link errors, and an unavailable temporary directory.
+The fixture checked that each temporary directory was empty after compilation.
+Moving the shared construction warning changed its internal `chunk.cpp` line
+number from 376 to 372 in the temporary-directory and same-name threshold
+cases. The warning code, Chomp source location and remaining output matched.
+The 88 shared sources, ten graph cases, 15 metafile cases, six bitmap body
+cases and five same-name compiles matched, including eight generated Studio
+archives and the 40,411,649-byte Studio listing.
+
+The Chomp pipeline, 212 focused tests, Marcus C89 check and 30 C89 syntax
+checks passed. Both changed C files compiled in strict C89 on Windows x86
+and x64 and Linux x64. The SDL x64 and classic x86 native movie round trips
+matched the previous bytes and 18 fingerprints each. Studio rebuilt and
+Marcus relaunched.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM
+outputs, and nine workflow images matched. Studio rejected the malformed
+VMM and restored the prior mounts, actor state, and viewport. Retail
+reopened all three saved movies with matching actor state in suite
+`20261209T053307Z-08ef84af`.
+
+Playback suite `20261209T053039Z-1ded4234` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Against `20261209T051836Z-40935890`,
+all 251 seek images per player, all eight Marcus frame and presentation
+sequences, both audible PCM captures, and all eight SDL frame, presentation,
+and sound-event sequences matched. All 144 retail comparison verdicts matched,
+including 45 differences and 40 inconclusive comparisons.
+Evidence is in `tmp/c89-chomp-subfile-owners`.

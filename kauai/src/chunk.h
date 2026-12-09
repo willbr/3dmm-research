@@ -57,6 +57,7 @@ MMChunkTitleIO KauaiChunkOwnerTitleIO();
 MMPrivateArchive *KauaiWorkingArchive(Filename *, bool create);
 bool KauaiSaveChunkOwner(MMChunkOwnerStorage *, ChunkTagOrType creator, Filename *);
 void KauaiReportChunkSaveFailure(int missing_main);
+void KauaiReportChunkConstructionIssue(void *context, int issue);
 bool KauaiSetChunkOwnerOptions(MMChunkOwnerStorage *, LegacyUlong flags, LegacyUlong mask);
 
 enum
