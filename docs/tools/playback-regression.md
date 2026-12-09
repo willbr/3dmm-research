@@ -45110,3 +45110,29 @@ twelve retail sound requests. The 18 comparison verdicts repeated,
 including the existing pixel, timing and mixed PCM differences.
 
 Evidence is in `tmp/c89-owner-actor-events`.
+
+## C89 actor playback sound binding (9 December 2026)
+
+The scene fixture binds sound services for authored and motion-matched
+rows. It checks that forward seek queues the authored cue before motion
+playback, quick backward seek plays the matching motion cue, and muting
+or rejecting an authored cue skips motion dispatch during replay.
+
+All 45 focused x64 checks, 17 standalone x86 checks and four Classic x86
+checks passed, including strict C89 for the engine and Marcus. The x64
+save-load test passed on retry after its template construction fixture
+failed. Eleven native actor traces and two Classic sound traces matched
+the preceding build. Studio and Marcus rebuilt and Marcus relaunched.
+
+Live Studio reproduced ten direct, backward and repeated seek observations
+on actor-events and all 120 playback frames, canvases and actor states
+across actor-audio and dissolve. All twelve actor and motion sound
+requests matched the preceding build.
+
+Suite `20261209T184212Z-46634508` completed all six actor-audio runs across
+retail, Studio and Marcus. Both ports reproduced their preceding 60 seek
+images each and the full playback frame order. Studio matched all twelve
+retail sound requests. All 18 comparison verdicts repeated, including
+the existing pixel, timing and mixed PCM differences.
+
+Evidence is in `tmp/c89-actor-playback-sound`.

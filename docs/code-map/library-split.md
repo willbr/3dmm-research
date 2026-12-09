@@ -1956,6 +1956,11 @@ driver used by Preview. That driver updates each row's cached frame and
 applies the effect to the live owner. Studio supplies primitive material,
 visibility and sound operations, and editing calls the same owner entry
 point for immediate event effects.
+Studio and Preview lend typed sound services for authored cue dispatch.
+The shared effect driver plays ordinary cues and records motion-matched
+rows in the live motion table. Studio playback uses the same binding
+to evaluate motion sounds against the owner's current action and cel
+on frame display, quick backward seek and replay.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

@@ -202,6 +202,7 @@ typedef struct RuntimeEffect
     MMTemplateOwner *tmpl;
     MMBodyOwner *body;
     MMActorSounds *sounds;
+    MMActorEventTable *events;
     const MMActorEffectRenderer *renderer;
     const MMActorEffectHooks *hooks;
     MMBodyCostume saved;
@@ -282,8 +283,11 @@ static void runtime_clear(void *p)
 }
 static int runtime_sound(void *p, MMI32 index)
 {
-    const MMActorEffectHooks *h = ((RuntimeEffect *)p)->hooks;
-    return h->enqueue_sound(h->context, index);
+    const RuntimeEffect *r = p;
+    const MMActorEffectHooks *h = r->hooks;
+    MMActorSoundServices sound;
+    h->bind_sound(h->context, &sound);
+    return mm_actor_sound_event(r->sounds, r->events, index, &sound);
 }
 
 int mm_actor_runtime_effect(MMActorState *state, const MMActorTrack *track, MMI32 index, const MMActorPoint *origin,
@@ -297,6 +301,7 @@ int mm_actor_runtime_effect(MMActorState *state, const MMActorTrack *track, MMI3
     runtime.tmpl = tmpl;
     runtime.body = body;
     runtime.sounds = sounds;
+    runtime.events = track->events;
     runtime.renderer = renderer;
     runtime.hooks = hooks;
     mm_body_costume_init(&runtime.saved);
@@ -318,7 +323,7 @@ int mm_actor_runtime_effect(MMActorState *state, const MMActorTrack *track, MMI3
         s.apply_material = runtime_material;
         s.release_resource = runtime_release;
         s.clear_sounds = sounds ? runtime_clear : NULL;
-        s.enqueue_sound = hooks && hooks->enqueue_sound ? runtime_sound : NULL;
+        s.enqueue_sound = hooks && hooks->bind_sound ? runtime_sound : NULL;
     }
     result = mm_actor_effect_apply(state, track->route, track->events, index, origin, body != NULL,
                                   metadata_only, &motion, &s);

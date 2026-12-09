@@ -234,7 +234,16 @@ static int playback_event(void *context, const MMActorFrameCommand *command, MMA
 
 static int playback_motion_sounds(void *context)
 {
-    const MMActorPlaybackEffects *effects = ((const ActorPlayback *)context)->effects;
+    const ActorPlayback *p = context;
+    const MMActorPlaybackEffects *effects = p->effects;
+    const MMActorEffectHooks *hooks = &effects->event_hooks;
+    if (p->owner && hooks->bind_sound)
+    {
+        const MMActorState *state = &p->owner->runtime.state;
+        MMActorSoundServices sound;
+        hooks->bind_sound(hooks->context, &sound);
+        return mm_actor_sound_motion(&p->owner->sounds, state->action, state->cel, &sound);
+    }
     return effects->motion_sounds(effects->context);
 }
 
@@ -317,7 +326,7 @@ static int playback_quick(ActorPlayback *p, const MMActorState *state)
     const MMActorPlaybackEffects *e = p->effects;
     if (p->profile == MM_ACTOR_FRAME_STUDIO && (!e->suppress_sounds || !e->suppress_sounds(e->context)) &&
         state->frame <= playback_last(p) && state->onStage)
-        e->motion_sounds(e->context);
+        playback_motion_sounds(p);
     playback_position(p);
     return state->onStage ? playback_cel(p) : 1;
 }

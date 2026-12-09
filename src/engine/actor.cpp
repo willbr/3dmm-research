@@ -325,7 +325,6 @@ MMActorPlaybackEffects Actor::_PlaybackEffects()
     effects.suppress_sounds = [](void *p) -> int {
         return FPure(static_cast<Actor *>(p)->_Scene()->GrfScen() & fscenSounds);
     };
-    effects.motion_sounds = [](void *p) -> int { return static_cast<Actor *>(p)->_FEnqueueSmmInMsq(); };
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
     effects.seek_failed = [](void *p, MMI32 frame) {
         const auto batch = std::getenv("THREEDMM_BATCH_TEST");
@@ -471,8 +470,10 @@ MMActorEffectHooks Actor::_EventEffectHooks()
         return static_cast<MMMaterialOwner *>(
             vptagm->FetchResource(*value, mm_brender_material_read, mm_material_owner_services()));
     };
-    hooks.enqueue_sound = [](void *p, MMI32 index) -> int {
-        return static_cast<Actor *>(p)->_FEnqueueSnd(index);
+    hooks.bind_sound = [](void *p, MMActorSoundServices *services) {
+        auto actor = static_cast<Actor *>(p);
+        AssertPo(actor, 0);
+        *services = actor->_SoundServices();
     };
     return hooks;
 }

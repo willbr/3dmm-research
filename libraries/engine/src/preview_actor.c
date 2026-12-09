@@ -23,7 +23,6 @@ typedef struct PreviewEvent
 {
     MMPreviewActor *actor;
     const MMPreviewActorServices *services;
-    MMActorEventTable *events;
     int cue_failed;
 } PreviewEvent;
 
@@ -54,14 +53,13 @@ static int event_cue(void *context, const MMActorSound *sound)
     const PreviewEvent *event = context;
     return !event->actor->sound_display || publish_sound(context, sound);
 }
-static int event_sound(void *context, MMI32 index)
+static void bind_event_sound(void *context, MMActorSoundServices *services)
 {
-    const PreviewEvent *event = context;
     MMActorSoundServices sound = {0};
     sound.context = context;
     sound.cues_only = 1;
     sound.cue = event_cue;
-    return mm_actor_sound_event(&event->actor->motion, event->events, index, &sound);
+    *services = sound;
 }
 static void event_visibility(void *context, int shown)
 {
@@ -78,11 +76,10 @@ int mm_preview_actor_event(MMPreviewActor *p, MMActorState *state, const MMActor
 {
     PreviewEvent event;
     MMActorPoint origin;
-    MMActorEffectHooks hooks = {NULL, event_material, event_visibility, event_sound, 1};
+    MMActorEffectHooks hooks = {NULL, event_material, event_visibility, bind_event_sound, 1};
     int result, fault;
     event.actor = p;
     event.services = s;
-    event.events = track->events;
     event.cue_failed = 0;
     hooks.context = &event;
     origin.dxr = mm_signed_word(p->header.translation[0]);
@@ -945,7 +942,6 @@ static int frame_motion_sounds(void *context)
         return s->motion_cues(s->context);
     event.actor = host->actor;
     event.services = s;
-    event.events = NULL;
     event.cue_failed = 0;
     sound.context = &event;
     sound.cues_only = 1;

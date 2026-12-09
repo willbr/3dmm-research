@@ -170,8 +170,6 @@ class Actor : public Actor_PAR
     MMActorPasteServices _PasteServices();
     MMActorRoutePasteServices _RoutePasteServices();
     MMActorSoundEditServices _SoundEditServices();
-    bool _FEnqueueSnd(long iaev);
-    bool _FEnqueueSmmInMsq(void);
     bool _FRemoveAevMm(long anid);
     bool _FAddAevDefMm(long anid);
 

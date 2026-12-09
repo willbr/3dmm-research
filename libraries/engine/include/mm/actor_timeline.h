@@ -136,6 +136,8 @@ extern "C"
         /* Required for detached playback. Live owners can use event_hooks and renderer. */
         int (*apply_event)(void *, MMI32 index);
         int (*suppress_sounds)(void *);
+        /* Detached callers can supply motion output. Live owners with a sound
+         * binding in event_hooks use their own motion rows and pose instead. */
         int (*motion_sounds)(void *);
         void (*position_body)(void *);
         int (*select_cel)(void *);

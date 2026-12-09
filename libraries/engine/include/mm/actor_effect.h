@@ -61,6 +61,7 @@ extern "C"
                                     const MMActorMotionServices *, const MMActorEffectServices *);
     struct MMActorTrack;
     struct MMActorSounds;
+    struct MMActorSoundServices;
     struct MMBodyOwner;
     struct MMBodyRuntimeServices;
     struct MMTemplateOwner;
@@ -80,11 +81,12 @@ extern "C"
         void *context;
         struct MMMaterialOwner *(*fetch_material)(void *, const MMTag *);
         void (*visibility)(void *, int shown);
-        int (*enqueue_sound)(void *, MMI32 event);
+        void (*bind_sound)(void *, struct MMActorSoundServices *);
         int check_actions;
     } MMActorEffectHooks;
     /* The shared renderer binding uses owned tracks and a scoped costume
-     * snapshot. Hosts supply synchronous material, visibility and sound hooks.
+     * snapshot. Hosts supply synchronous material and visibility effects,
+     * and may bind sound services when applying an authored cue.
      * Metadata replay supplies only the template and renderer queries. */
     int mm_actor_runtime_effect(MMActorState *, const struct MMActorTrack *, MMI32 index, const MMActorPoint *origin,
                                 struct MMTemplateOwner *, struct MMBodyOwner *, struct MMActorSounds *,

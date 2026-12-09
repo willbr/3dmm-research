@@ -624,26 +624,45 @@ static void replays_playback_scene(void)
 typedef struct RuntimeActor
 {
     MMActorOwner owner;
-    int cues, motions, poses, binds, seek_failures;
+    int cues, motions, motion_queries, poses, binds, seek_failures;
     int reject_cue, fail_seek;
 } RuntimeActor;
 
-static int actor_cue(void *p, MMI32 index)
+enum { ACTOR_FRAME_CUE = 41, ACTOR_MOTION_CUE = 42 };
+
+static int actor_cue(void *p, const MMActorSound *sound)
 {
     RuntimeActor *actor = p;
     MMActorEvent event;
-    CHECK(index == 0 && actor->owner.runtime.state.frame == 2);
-    CHECK(mm_actor_events_get_fixed(actor->owner.track.events, (MMU32)index, &event) && event.nfrm == 2);
+    if (sound->tag.number == ACTOR_MOTION_CUE)
+    {
+        CHECK(sound->cel == 0 && actor->cues > 0 && actor->motion_queries == actor->motions + 1);
+        ++actor->motions;
+        return 1;
+    }
+    CHECK(sound->tag.number == ACTOR_FRAME_CUE && sound->cel == -1 && actor->owner.runtime.state.frame == 2);
+    CHECK(mm_actor_events_get_fixed(actor->owner.track.events, 0, &event) && event.nfrm == 2);
     ++actor->cues;
     return !actor->reject_cue;
 }
 
-static int actor_motion(void *p)
+static int actor_sound_cels(void *p, MMI32 action, MMI32 *count)
 {
     RuntimeActor *actor = p;
-    CHECK(actor->cues > actor->motions);
-    ++actor->motions;
+    CHECK(action == actor->owner.runtime.state.action);
+    *count = 1;
+    ++actor->motion_queries;
     return 1;
+}
+
+static void bind_actor_sound(void *p, MMActorSoundServices *sound)
+{
+    MMActorSoundServices s = {0};
+    s.context = p;
+    s.cues_only = 1;
+    s.cel_count = actor_sound_cels;
+    s.cue = actor_cue;
+    *sound = s;
 }
 
 static void actor_position(void *p)
@@ -685,8 +704,7 @@ static void bind_actor_playback(void *object, MMActorPlaybackServices *playback)
     ++actor->binds;
     effects.context = actor;
     effects.event_hooks.context = actor;
-    effects.event_hooks.enqueue_sound = actor_cue;
-    effects.motion_sounds = actor_motion;
+    effects.event_hooks.bind_sound = bind_actor_sound;
     effects.position_body = actor_position;
     effects.select_cel = actor_cel;
     effects.fault = actor_fault;
@@ -700,6 +718,7 @@ static void actor_owner_playback(void)
 {
     Fixture scene = {0};
     RuntimeActor actors[2] = {0};
+    MMActorPlaybackServices playback;
     MMActorRoutePoint point = {0};
     MMActorEvent event = {0};
     MMActorSound sound = {0};
@@ -730,13 +749,18 @@ static void actor_owner_playback(void)
     event.aet = MM_ACTOR_SOUND;
     event.nfrm = -1;
     event.rtel.dnfrm = 1;
+    sound.tag.number = ACTOR_FRAME_CUE;
+    sound.cel = -1;
     CHECK(mm_actor_events_insert(actors[0].owner.track.events, 0, sizeof(sound), &sound, &event));
+    sound.tag.number = ACTOR_MOTION_CUE;
+    sound.cel = 0;
+    CHECK(mm_actor_events_insert(actors[0].owner.track.events, 1, sizeof(sound), &sound, &event));
     event.aet = MM_ACTOR_FREEZE;
-    CHECK(mm_actor_events_insert(actors[0].owner.track.events, 1, sizeof(freeze), &freeze, &event));
+    CHECK(mm_actor_events_insert(actors[0].owner.track.events, 2, sizeof(freeze), &freeze, &event));
     CHECK(mm_scene_goto(2, &scene.services));
     CHECK(actors[0].owner.runtime.state.frame == 2 && actors[1].owner.runtime.state.frame == 2);
     CHECK(actors[0].owner.runtime.state.frozen);
-    CHECK(mm_actor_events_get_fixed(actors[0].owner.track.events, 1, &event) && event.nfrm == 2);
+    CHECK(mm_actor_events_get_fixed(actors[0].owner.track.events, 2, &event) && event.nfrm == 2);
     CHECK(scene.sound && actors[0].cues == 1 && actors[0].motions == 1 && actors[0].poses == 1);
     CHECK(mm_scene_replay(MM_SCENE_EFFECT_ACTORS, &scene.services));
     CHECK(actors[0].binds == 3 && actors[0].cues == 1);
@@ -745,10 +769,14 @@ static void actor_owner_playback(void)
     CHECK(mm_actor_events_set_fixed(actors[0].owner.track.events, 0, &event));
     actors[0].reject_cue = 1;
     CHECK(!mm_scene_replay(MM_SCENE_EFFECT_ACTORS | MM_SCENE_EFFECT_SOUNDS, &scene.services));
-    CHECK(actors[0].cues == 2 && actors[0].motions == 1 && actors[1].binds == 3);
+    CHECK(actors[0].cues == 2 && actors[0].motion_queries == 1 && actors[0].motions == 1 && actors[1].binds == 3);
     actors[0].reject_cue = 0;
     CHECK(mm_scene_replay(MM_SCENE_EFFECT_ACTORS | MM_SCENE_EFFECT_SOUNDS, &scene.services));
     CHECK(actors[0].cues == 3 && actors[0].motions == 2 && !actors[1].motions);
+    bind_actor_playback(&actors[0], &playback);
+    CHECK(mm_actor_owner_seek(playback.owner, 4, NULL, &playback.timeline, &playback.effects) > 0);
+    CHECK(mm_actor_owner_seek(playback.owner, 3, NULL, &playback.timeline, &playback.effects) > 0);
+    CHECK(actors[0].owner.runtime.state.frame == 3 && actors[0].motions == 4 && actors[0].poses == 2);
     actors[1].fail_seek = 1;
     actors[0].owner.runtime.state.onStage = 0;
     CHECK(!mm_scene_goto(3, &scene.services));
@@ -756,7 +784,10 @@ static void actor_owner_playback(void)
     CHECK(scene.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
     CHECK(scene.notices[MM_SCENE_INVALIDATE] == 1);
     for (i = 0; i < 2; ++i)
+    {
         mm_actor_track_dispose(&actors[i].owner.track, NULL);
+        mm_actor_sounds_dispose(&actors[i].owner.sounds);
+    }
     mm_scene_track_dispose(scene.frames);
     mm_scene_owner_remove_background(&scene.owner);
 }

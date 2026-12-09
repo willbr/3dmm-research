@@ -86,20 +86,6 @@ MMActorSoundServices Actor::_SoundServices()
         services.queue = movie->SoundQueue();
     return services;
 }
-bool Actor::_FEnqueueSnd(long iaev)
-{
-    AssertThis(0);
-    AssertIn(iaev, 0, mm_actor_events_count(_owner.track.events));
-    const auto services = _SoundServices();
-    return mm_actor_sound_event(&_owner.sounds, _owner.track.events, iaev, &services) != 0;
-}
-bool Actor::_FEnqueueSmmInMsq(void)
-{
-    AssertThis(0);
-    const auto services = _SoundServices();
-    return mm_actor_sound_motion(&_owner.sounds, _owner.runtime.state.action, _owner.runtime.state.cel, &services) != 0;
-}
-
 /***************************************************************************
 
     Delete old motion sounds in event list
