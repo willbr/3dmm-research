@@ -37,12 +37,6 @@ void WriteListingLine(void *context, const void *text, size_t length, unsigned u
     static_cast<SourceEmitter *>(context)->DumpSz(line);
 }
 
-int ReadByteLocation(void *context, MMU32 offset, void *data, size_t length)
-{
-    return static_cast<FileLocation *>(context)->FReadRgb(data, static_cast<LegacyLong>(length),
-                                                         static_cast<FilePosition>(offset));
-}
-
 size_t TranslateListingString(void *, const void *input, size_t bytes, int system, void *output, size_t capacity)
 {
     return CchTranslateRgb(const_cast<void *>(input), bytes, system, static_cast<achar *>(output), capacity);
@@ -154,19 +148,13 @@ void SourceEmitter::DumpBlck(PDataBlock pblck)
     AssertThis(fchseDump);
     AssertPo(pblck, 0);
 
-    FileLocation flo;
+    MMBlockIO io;
+    MMReadStream stream;
 
     if (pblck->FPacked())
         DumpSz(PszLit("PREPACKED"));
-    if (!pblck->FGetFlo(&flo, fTrue))
-    {
-        Error(PszLit("Dumping chunk failed"));
-        return;
-    }
-    const MMReadStream stream = {&flo, static_cast<MMU32>(flo.cb), ReadByteLocation};
-    const bool dumped = mm_chunky_list_bytes(&stream, 1, WriteListingLine, this) != 0;
-    ReleasePpo(&flo.pfil);
-    if (!dumped)
+    if (mm_owned_block_stored_stream(pblck->CoreBlock(), &io, &stream) != MM_DATA_OK ||
+        !mm_chunky_list_bytes(&stream, 1, WriteListingLine, this))
         Error(PszLit("Dumping chunk failed"));
 }
 

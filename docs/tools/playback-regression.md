@@ -42026,3 +42026,43 @@ matched, including 45 differences and 40 inconclusive comparisons. After
 checking their ISO manifests and hashes, 288 identical product files in six
 older retail test packages share disk storage. Evidence is in
 `tmp/c89-file-message-sink`.
+
+## C89 stored-byte listings and embedded archive extents (9 December 2026)
+
+Chomp and the help exporter now borrow stored bytes directly from C-owned
+blocks. Studio and private archive imports read forest descriptors through
+bounded registered file extents. They validate nonempty ranges against
+physical EOF and resolve payload offsets back to the source file. Empty
+extents keep the existing import behavior.
+
+The C fixtures cover an empty stored stream, packed memory and file slices,
+read errors, and a borrowed payload truncated at physical EOF. Chomp generated
+the same 34,286-byte listing and archive on x64, SDL x86 and classic x86 as
+the preceding build, including a nested, a packed and an empty forest. The
+help exporter's 1,712-byte listing of raw, packed and empty child chunks also
+matched. Native forest import and export retained all 1,594 snapshot bytes
+across copied and borrowed reads at nonzero offsets.
+
+The eight generated Studio resource archives matched. The Chomp pipeline,
+77 focused x64 tests, 70 focused SDL x86 tests, 36 standalone x86 tests and
+10 classic x86 tests passed. The changed C sources and fixtures compiled under
+strict C89 on Windows x86 and x64 and Linux x64. The native x64 and classic
+x86 round trips matched the preceding movie bytes and 18 fingerprints each.
+Studio rebuilt and Marcus was relaunched.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs
+and nine workflow images matched. Studio rejected a malformed VMM and restored
+the prior mounts, actor state and viewport. Retail reopened all three saved
+movies with matching actor state in suite `20261209T003004Z-0eff80a2`. The
+first attempt used the wrong profile-directory path in the test package and
+failed before movie state was available. The retry used the same movie bytes.
+
+Suite `20261209T003057Z-6883aa62` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. It matched suite
+`20261209T001013Z-7fddc6ce` on all 251 seek images per player, eight Marcus
+frame and presentation sequences, two audible PCM captures, and eight SDL
+frame, presentation and sound-event sequences. All 144 retail verdicts
+matched, including 45 differences and 40 inconclusive comparisons.
+After verification against the ISO manifest and content hashes, 192 identical
+installation files in four older retail test packages share disk storage.
+Evidence is in `tmp/c89-decompiler-block-streams`.

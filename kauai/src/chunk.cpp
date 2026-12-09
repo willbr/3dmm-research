@@ -462,9 +462,9 @@ PChunkyFile ChunkyFile::PcflReadForestFromFlo(PFileLocation pflo, bool fCopyData
 {
     AssertVarMem(pflo);
     AssertPo(pflo->pfil, 0);
-    return static_cast<PChunkyFile>(
-        mm_chunk_construct_forest(&_ForestServices(), FileObject::CoreFileRegistration(pflo->pfil),
-                                  pflo->fp, pflo->cb, fCopyData));
+    const MMBlockFile extent = {FileObject::CoreFileRegistration(pflo->pfil), static_cast<MMU32>(pflo->fp),
+                                static_cast<MMU32>(pflo->cb)};
+    return static_cast<PChunkyFile>(mm_chunk_construct_forest(&_ForestServices(), &extent, fCopyData));
 }
 /***************************************************************************
     Return whether the chunk contains a forest of subchunks.

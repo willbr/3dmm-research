@@ -131,6 +131,9 @@ extern "C"
      * Release any prior file through its provider only after selection succeeds. */
     int mm_owned_block_set_temp_with_files(MMOwnedBlock *, const MMBlockFileServices *, MMU32 bytes, int force_file);
     int mm_owned_block_io(MMOwnedBlock *, MMBlockIO *);
+    /* Borrow the owner's stored bytes, including packed bytes. Keep the owner
+     * and the caller's I/O descriptor live and unchanged while reading. */
+    int mm_owned_block_stored_stream(MMOwnedBlock *, MMBlockIO *, MMReadStream *);
     /* Publish one owned file reference on success. Memory materialization does not
      * redirect/consume its block. Empty/zero-memory blocks return a NULL file;
      * zero-length file blocks retain their existing file. Failure leaves out intact. */

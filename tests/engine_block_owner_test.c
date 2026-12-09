@@ -508,6 +508,45 @@ typedef struct PayloadArchive
     MMU32 packed_bytes;
 } PayloadArchive;
 
+static void stored_streams(void)
+{
+    Host host = {0};
+    MMHandleServices handles = {0};
+    MMBlockFileServices files = {0};
+    MMOwnedBlock block;
+    MMBlockFile extent;
+    MMBlockIO io;
+    MMReadStream stream;
+    void *handle;
+    unsigned char data[3];
+
+    services(&host, &handles, &files);
+    CHECK(mm_owned_block_init(&block, &handles, &files) == MM_DATA_OK);
+    CHECK(mm_owned_block_stored_stream(&block, &io, &stream) == MM_DATA_OK && !stream.length);
+
+    CHECK(allocate(&host, sizeof(data), &handle));
+    memcpy(((Handle *)handle)->bytes, "abc", sizeof(data));
+    CHECK(mm_owned_block_set_handle(&block, &handle, 1) == MM_DATA_OK);
+    CHECK(mm_owned_block_stored_stream(&block, &io, &stream) == MM_DATA_OK && stream.length == sizeof(data));
+    CHECK(mm_read_exact(&stream, 0, data, sizeof(data)) && !memcmp(data, "abc", sizeof(data)));
+    CHECK(block.view.packed && host.temps == 0 && host.codes == 0 && host.locks == 0);
+
+    extent.file = create_temp(&host);
+    extent.offset = 2;
+    extent.length = sizeof(data);
+    CHECK(write_file(&host, extent.file, 0, "01xyz9", 6));
+    CHECK(mm_owned_block_set_file(&block, &extent, 1) == MM_DATA_OK);
+    CHECK(mm_owned_block_stored_stream(&block, &io, &stream) == MM_DATA_OK && stream.length == sizeof(data));
+    CHECK(mm_read_exact(&stream, 0, data, sizeof(data)) && !memcmp(data, "xyz", sizeof(data)));
+    CHECK(!mm_read_exact(&stream, 1, data, sizeof(data)));
+    host.read_fail = 1;
+    CHECK(!mm_read_exact(&stream, 0, data, sizeof(data)));
+    CHECK(block.view.packed && ((File *)extent.file)->refs == 2 && host.temps == 1 && host.codes == 0);
+    CHECK(mm_owned_block_clear(&block) == MM_DATA_OK);
+    release_file(&host, extent.file);
+    CHECK(!host.files && !host.handles);
+}
+
 static int locate_payload(void *context, MMU32 type, MMU32 number, MMBlockFile *out, int *packed)
 {
     PayloadArchive *archive = (PayloadArchive *)context;
@@ -1210,6 +1249,7 @@ int main(void)
     replace_temp_provider();
     coding();
     builtin_decoding();
+    stored_streams();
     payloads();
     payload_cache();
     archive_directory();

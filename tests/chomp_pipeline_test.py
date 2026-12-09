@@ -26,12 +26,19 @@ SUBFILE
 CHUNK('TEXT', 4)
 BYTE 70 81 92
 ENDCHUNK
+CHUNK('NEST', 8)
+PARENT('TEXT', 4, 2)
+SUBFILE
+CHUNK('LEAF', 1)
+BYTE 12 23 34
+ENDCHUNK
+ENDCHUNK
 ENDCHUNK
 CHUNK('SUBF', 4)
 PACK
 SUBFILE
 CHUNK('TEXT', 5)
-BYTE 90 90 90
+FILE "packed.bin"
 ENDCHUNK
 ENDCHUNK
 CHUNK('SUBF', 6)
@@ -39,6 +46,7 @@ SUBFILE
 ENDCHUNK
 '''
     source = source.replace("\n", "\r\n")
+    (root / "packed.bin").write_bytes(b"packed forest data\0" * 256)
     archives = []
     for name, content in [
         ("ansi", source.encode("ascii")),
@@ -67,7 +75,10 @@ def decompiler_named_output(chomp, root):
     command = [chomp, "-d", "ansi.chk", listing.name]
     subprocess.run(command, cwd=root, check=True, capture_output=True)
     expected = listing.read_bytes()
-    assert expected
+    plain = expected.split(b"CHUNK('SUBF', 3,", 1)[1].split(b"ENDCHUNK", 1)[0]
+    packed = expected.split(b"CHUNK('SUBF', 4,", 1)[1].split(b"ENDCHUNK", 1)[0]
+    assert b"PREPACKED" not in plain and b"PREPACKED" in packed
+    assert b"0x0C 0x17 0x22" in plain, "The uncompressed listing lost the nested leaf bytes"
     listing.write_bytes(expected + b"\xff" * 1024)
     subprocess.run(command, cwd=root, check=True, capture_output=True)
     assert listing.read_bytes() == expected, "The decompiler did not truncate the previous listing"

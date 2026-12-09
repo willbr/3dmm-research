@@ -1,8 +1,8 @@
 #include "mm/private_archive_cache.h"
-#include "chunk_owner_file.h"
 #include "mm/chunk_table.h"
 #include "mm/chunk_copy.h"
 #include "mm/chunk_forest.h"
+#include "mm/chunk_owner.h"
 #include "mm/file_ops.h"
 #include "mm/file_owner.h"
 #include "mm/reference.h"
@@ -232,8 +232,6 @@ MMPrivateArchive *mm_private_archive_open_forest(const MMBlockFile *extent, cons
     MMPrivateArchive *archive;
     MMChunkOwnerRead *reader;
     MMChunkOwnerStorage *storage;
-    MMBlockFileView view;
-    MMReadStream stream;
     if (!extent)
         return NULL;
     archive = allocate_archive(extent->file, io, blocks, profile);
@@ -241,12 +239,10 @@ MMPrivateArchive *mm_private_archive_open_forest(const MMBlockFile *extent, cons
         return NULL;
     reader = mm_private_archive_reader(archive);
     storage = reader->storage;
-    stream = mm_chunk_owner_file_stream(storage, extent->file, &view);
     if (mm_chunk_reader_create_index(reader) == MM_CHUNK_OK)
     {
         storage->owner->files.invalid_main = 1;
-        if (mm_chunk_reader_import_forest(reader, &stream, extent->file, extent->offset, extent->length, 0) ==
-                MM_CHUNK_OK &&
+        if (mm_chunk_reader_import_forest(reader, extent, 0) == MM_CHUNK_OK &&
             mm_chunk_reader_validate_index(reader) == MM_CHUNK_OK && bind_editor(archive))
         {
             storage->owner->files.main_end = extent->offset + extent->length;

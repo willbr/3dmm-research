@@ -4752,8 +4752,15 @@ status in C. Chomp and the help exporter create registered output directly.
 The editor handoff takes a registration, and the existing FileObject return
 attaches a wrapper when requested.
 
-Next, carry decompiler payload extents through the registered block reader
-for raw data and nested forest listings.
+Chomp and the help exporter now list raw bytes through the same C block
+reader. It borrows the stored file extent or memory slice and preserves the
+packed flag and encoded bytes. Studio and private archive forest imports use
+bounded registered extents, including decoded temporary files for packed
+forests. C checks the physical file size and records borrowed payloads at the
+correct file offsets.
+
+Next, move the help exporter's typed child readers onto the shared C
+collection readers, including the property argument group and string table.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

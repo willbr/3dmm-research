@@ -172,22 +172,18 @@ typedef struct ForestArchiveImport
 {
     const MMChunkOwnerRead *reader;
     MMChunkEdit edit;
-    void *source;
+    MMBlockFileView source;
 } ForestArchiveImport;
 
-static int import_copied_chunk(const ForestArchiveImport *import, MMU32 type, MMU32 offset, MMU32 bytes,
+static int import_copied_chunk(const ForestArchiveImport *import, MMU32 type, const MMBlockFile *extent,
                                MMU32 flags, MMU32 *number)
 {
     const MMChunkOwnerRead *reader = import->reader;
-    MMBlockFile extent;
     MMOwnedBlock block;
     int ok;
     if (mm_owned_block_init(&block, reader->payloads.handles, reader->payloads.files) != MM_DATA_OK)
         return 0;
-    extent.file = import->source;
-    extent.offset = offset;
-    extent.length = bytes;
-    ok = mm_owned_block_set_file(&block, &extent, (flags & MM_CHUNK_PACKED) != 0) == MM_DATA_OK &&
+    ok = mm_owned_block_bind_file(&block, import->source.files, extent, (flags & MM_CHUNK_PACKED) != 0) == MM_DATA_OK &&
          mm_chunk_add_block_copy(&import->edit, reader->payloads.files, reader->storage->allocator, type,
                                  &block, number) == MM_CHUNK_OK;
     mm_owned_block_clear(&block);
@@ -200,13 +196,16 @@ static int import_chunk(void *context, MMU32 type, MMU32 offset, MMU32 bytes, MM
     const ForestArchiveImport *import = context;
     const MMChunkEdit *edit = &import->edit;
     MMChunkEntry entry = {0};
+    MMBlockFile extent = import->source.extent;
     MMU32 position;
+    extent.offset += offset;
+    extent.length = bytes;
     if (copy)
-        return import_copied_chunk(import, type, offset, bytes, flags, number);
+        return import_copied_chunk(import, type, &extent, flags, number);
     if (mm_chunk_unique(edit, type, &position, &entry.number) != MM_CHUNK_OK || !edit->insert(edit->context, position))
         return 0;
     entry.type = type;
-    entry.offset = bytes ? offset : 0;
+    entry.offset = bytes ? extent.offset : 0;
     entry.bytes = bytes;
     entry.flags = MM_CHUNK_LONER | flags;
     edit->store(edit->context, position, &entry, 1);
@@ -224,17 +223,28 @@ static int adopt_chunk(void *context, MMU32 parent, MMU32 number, MMU32 type, MM
     return mm_chunk_adopt(&import->edit, parent, number, &link, 1) == MM_CHUNK_OK;
 }
 
-int mm_chunk_reader_import_forest(const MMChunkOwnerRead *reader, const MMReadStream *stream,
-                                  void *source, MMU32 offset, MMU32 bytes, int copy)
+int mm_chunk_reader_import_forest(const MMChunkOwnerRead *reader, const MMBlockFile *extent, int copy)
 {
     ForestArchiveImport import;
     MMForestImport services = {NULL, import_chunk, adopt_chunk};
+    MMReadStream stream = {0};
+    MMU32 size;
+    if (!extent || !extent->file || !mm_range_contains(FOREST_LIMIT, extent->offset, extent->length))
+        return MM_CHUNK_BAD_FILE;
+    import.source.files = reader->storage->block_files;
+    import.source.extent = *extent;
+    /* Borrowed payloads may be skipped during the parse. Check the physical
+     * end before importing, while still allowing empty extents beyond EOF. */
+    if (extent->length &&
+        (!mm_block_file_size(import.source.files, extent->file, &size) ||
+         !mm_range_contains(size, extent->offset, extent->length) ||
+         mm_block_file_reader(&import.source, &stream) != MM_DATA_OK))
+        return MM_CHUNK_BAD_FILE;
     import.reader = reader;
     import.edit = mm_chunk_owner_editor(reader->storage, reader->write.max_references,
                                         reader->write.scan_all_references);
-    import.source = source;
     services.context = &import;
-    return mm_forest_read(stream, offset, bytes, &services, reader->storage->allocator, copy);
+    return mm_forest_read(&stream, 0, extent->length, &services, reader->storage->allocator, copy);
 }
 
 typedef struct ForestArchiveExport

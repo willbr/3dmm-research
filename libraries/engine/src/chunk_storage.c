@@ -366,17 +366,11 @@ static int visit_payload(const MMChunkPayloadServices *s, void *archive, MMU32 t
     if (opened == MM_CHUNK_PAYLOAD_MISSING)
         return MM_CHUNK_NOT_FOUND;
     if (opened == MM_CHUNK_PAYLOAD_OK &&
-        (!decode_payload || mm_owned_block_code(&block, 0, s->decode_context, s->decode, NULL) == MM_DATA_OK) &&
-        mm_owned_block_io(&block, &io) == MM_DATA_OK)
+        (decode_payload ? mm_owned_block_decoded_stream(&block, s->decode_context, s->decode, &io, &stream)
+                        : mm_owned_block_stored_stream(&block, &io, &stream)) == MM_DATA_OK)
     {
-        /* The local view exposes wire bytes without changing the block's flag. */
-        if (!decode_payload)
-            io.view.packed = 0;
-        if (mm_block_io_stream(&io, &stream) == MM_DATA_OK)
-        {
-            *result = receive(context, &stream);
-            status = MM_CHUNK_OK;
-        }
+        *result = receive(context, &stream);
+        status = MM_CHUNK_OK;
     }
     mm_owned_block_clear(&block);
     return status;

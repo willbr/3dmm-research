@@ -30,7 +30,7 @@ extern "C"
         int (*adopt)(void *, MMU32 parent_type, MMU32 parent_number, MMU32 type, MMU32 number,
                      MMU32 slot);
     } MMForestImport;
-    /* Stream contains absolute source offsets. C owns the parse/parent stack and
+    /* Payload offsets are relative to the supplied stream. C owns the parse/parent stack and
      * sequencing; host owns destination creation/disposal and physical payload I/O.
      * Failed calls may leave partial destination nodes for host disposal. The wire
      * OSK is opaque, negative child counts are leaves, root slots are ignored, and
@@ -41,10 +41,11 @@ extern "C"
                              const MMForestImport *, const MMStorageAllocator *, int copy);
 
     struct MMChunkOwnerRead;
-    /* Import into an initialized table. Copied data is allocated in the archive.
-     * Borrowed rows point into its main file. On failure dispose the partial archive. */
-    int mm_chunk_reader_import_forest(const struct MMChunkOwnerRead *, const MMReadStream *,
-                                      void *source, MMU32 offset, MMU32 bytes, int copy);
+    struct MMBlockFile;
+    /* Import a registered extent into an initialized table. For a borrowed
+     * import, the source registration is the archive's main file. On failure
+     * dispose the partial archive. */
+    int mm_chunk_reader_import_forest(const struct MMChunkOwnerRead *, const struct MMBlockFile *, int copy);
     /* A NULL destination measures the output. File and graph are borrowed. */
     int mm_chunk_reader_export_forest(const struct MMChunkOwnerRead *, void *destination,
                                       MMU32 type, MMU32 number, MMU32 offset, MMU32 *bytes);

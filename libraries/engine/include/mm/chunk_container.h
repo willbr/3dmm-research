@@ -17,6 +17,7 @@ extern "C"
     struct MMChunkContext;
     struct MMChunkLink;
     struct MMChunkOwnerRead;
+    struct MMBlockFile;
     struct MMBlockFileServices;
     typedef struct MMChunkConstruction
     {
@@ -50,8 +51,7 @@ extern "C"
      * imports retain source, publish offset+bytes as end, and mark invalid-main /
      * add-to-extra before reading. Failure releases the owner, including partial
      * imports. Input source is borrowed. Calls are synchronous and may not re-enter. */
-    void *mm_chunk_construct_forest(const MMForestConstruction *, void *source, MMU32 offset,
-                                          MMU32 bytes, int copy);
+    void *mm_chunk_construct_forest(const MMForestConstruction *, const struct MMBlockFile *, int copy);
     /* Unpack packed chunks into a temporary file and import by borrowing it. */
     void *mm_chunk_construct_forest_from_chunk(const MMForestConstruction *, const struct MMChunkOwnerRead *,
                                                MMU32 type, MMU32 number, int copy);

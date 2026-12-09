@@ -308,6 +308,17 @@ int mm_owned_block_io(MMOwnedBlock *b, MMBlockIO *out)
     *out = io;
     return OK;
 }
+int mm_owned_block_stored_stream(MMOwnedBlock *b, MMBlockIO *io, MMReadStream *stream)
+{
+    int result;
+    if (!stream)
+        return BAD;
+    result = mm_owned_block_io(b, io);
+    if (result != OK)
+        return result;
+    io->view.packed = 0;
+    return mm_block_io_stream(io, stream);
+}
 int mm_owned_block_materialize(MMOwnedBlock *b, int packed_ok, MMBlockFile *out)
 {
     MMBlockFile file;

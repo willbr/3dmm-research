@@ -1229,15 +1229,21 @@ static void archive_construction_cases(void)
         {
             const MMU32 offset = 60;
             const MMU32 bytes = sizeof(forest_data) - (fail == FACTORY_READ);
+            MMBlockFile extent;
             construction_setup(&h);
             h.fail = fail;
             h.storage.create_fails = fail == FACTORY_OPEN;
             h.storage.extra.resize_fails = fail == FACTORY_RESIZE;
             h.storage.main.length = offset + bytes;
             memcpy(h.storage.main.bytes + offset, forest_data, bytes);
-            CHECK(!mm_chunk_construct_forest(&forest, &h.storage.main, 0x7fffffffUL, 1, copy));
+            extent.file = &h.storage.main;
+            extent.offset = 0x7fffffffUL;
+            extent.length = 1;
+            CHECK(!mm_chunk_construct_forest(&forest, &extent, copy));
+            extent.offset = offset;
+            extent.length = bytes;
             created = !fail || (!copy && (fail == FACTORY_OPEN || fail == FACTORY_RESIZE));
-            CHECK((mm_chunk_construct_forest(&forest, &h.storage.main, offset, bytes, copy) != NULL) == created);
+            CHECK((mm_chunk_construct_forest(&forest, &extent, copy) != NULL) == created);
             if (created)
             {
                 MMChunkOwner *owner = h.link.reader->storage->owner;
@@ -1254,6 +1260,20 @@ static void archive_construction_cases(void)
             CHECK(h.storage.extra.releases == h.storage.extra.retains + (copy && (!fail || fail >= FACTORY_RESIZE)));
             check_construction_closed(&h);
         }
+
+    /* An intact descriptor can advertise a borrowed payload beyond physical EOF. */
+    {
+        MMBlockFile extent;
+        construction_setup(&h);
+        extent.file = &h.storage.main;
+        extent.offset = 60;
+        extent.length = sizeof(forest_data);
+        memcpy(h.storage.main.bytes + extent.offset, forest_data, extent.length);
+        h.storage.main.length = extent.offset + extent.length - 1;
+        CHECK(!mm_chunk_construct_forest(&forest, &extent, 0));
+        CHECK(h.storage.main.retains == h.storage.main.releases);
+        check_construction_closed(&h);
+    }
 }
 
 static void packed_forest_cases(void)

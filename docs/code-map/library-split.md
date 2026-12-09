@@ -1448,6 +1448,11 @@ The native DataBlock exposes this state and uses the registered file provider
 by default. Legacy file-location results attach a FileObject adapter on
 demand.
 
+The C stored-byte stream borrows the block's file extent or memory slice and
+preserves the packed flag on the owner. Chomp's raw listings and the help
+exporter's raw child chunks use this stream. Their listings retain
+`PREPACKED` and the original compressed bytes where applicable.
+
 C owns clear, borrowed-file retention, independent-handle adoption, state
 replacement, temporary selection and file materialization. Temporary selection
 retains the strict below-8-MiB memory attempt, then file fallback; failure keeps
@@ -9382,8 +9387,12 @@ opaque/ignored; negative child counts remain leaves, while incomplete positive
 counts fail. Empty forests succeed even at an offset beyond physical EOF,
 matching native behavior. Copy imports preserve PACKED. Borrowed-data imports
 preserve PACKED and FOREST. Studio and private archives share the C reader's
-visitor for index insertion, payload copy, and child adoption. Export uses that
-reader's live graph and bound file services for size and write operations.
+visitor for index insertion, payload copy, and child adoption. It reads
+descriptors through a stream bounded to the registered extent and adds the
+extent's file offset when recording or copying a payload. It validates nonempty
+extents against the physical file size before parsing, including borrowed
+payloads skipped during the parse. Export uses the live graph and bound file
+services for size and write operations.
 Packed Studio forests decode through the reader's handle provider, then import
 from a retained temporary extent. C releases the staging reference after import,
 including on failure. Partial imports are disposed with the destination archive.
