@@ -125,6 +125,7 @@ class Scene : public Scene_PAR
     static MMSceneOwnerServices _OwnerServices();
 
     MMSceneRuntimeServices _RuntimeServices();
+    static void _BindRuntime(void *scene, MMSceneRuntimeServices *);
     MMSceneEventServices _EventServices();
     MMSceneSoundEditServices _SoundEditServices();
     MMSceneEditServices _EditServices();
@@ -161,8 +162,6 @@ class Scene : public Scene_PAR
     // Dirtying stuff
     //
     void _MarkMovieDirty(void);
-    void _DoPrerenderingWork(bool fStartNow); // Does any prerendering for _owner.data.currentFrame
-    void _EndPrerendering(void);              // Stops prerendering
 
     //
     // Make actors go to a specific frame

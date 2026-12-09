@@ -135,6 +135,7 @@ static int refresh_actor_lifetime(void *actor, const MMScenePlaybackServices *s)
 int mm_scene_start_playing(const MMScenePlaybackServices *s)
 {
     const MMSceneOwner *owner = s->owner;
+    MMSceneRuntimeServices runtime;
     MMI32 i, first, last;
     void *object, *view;
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++i)
@@ -159,14 +160,17 @@ int mm_scene_start_playing(const MMScenePlaybackServices *s)
                 s->missing_view(s->context);
         }
     }
-    s->prerender(s->context, 1);
+    s->bind_runtime(s->context, &runtime);
+    mm_scene_prerender(1, &runtime);
     return 1;
 }
 void mm_scene_stop_playing(const MMScenePlaybackServices *s)
 {
     const MMSceneOwner *owner = s->owner;
+    MMSceneRuntimeServices runtime;
     MMI32 i;
-    s->prerender(s->context, 0);
+    s->bind_runtime(s->context, &runtime);
+    mm_scene_end_prerender(&runtime);
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_TEXTS); ++i)
     {
         void *object = mm_scene_member_at(owner, MM_SCENE_TEXTS, i);

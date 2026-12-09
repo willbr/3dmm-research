@@ -482,6 +482,13 @@ MMSceneRuntimeServices Scene::_RuntimeServices()
     return s;
 }
 
+void Scene::_BindRuntime(void *p, MMSceneRuntimeServices *runtime)
+{
+    auto scene = static_cast<PScene>(p);
+    AssertPo(scene, 0);
+    *runtime = scene->_RuntimeServices();
+}
+
 /****************************************************
  *
  * This routine jumps to an arbitrary frame, updating actors, and adding
@@ -501,58 +508,6 @@ bool Scene::FGotoFrm(long nfrm)
     AssertThis(0);
     const auto services = _RuntimeServices();
     return mm_scene_goto(nfrm, &services) != 0;
-}
-
-/****************************************************
- *
- * This function is an optimization which could be completely
- * skipped if desired.  The idea is to not render actors frame
- * after frame if they're not moving or changing at all.  So
- * when we hit a camera change, we look ahead to see if any
- * actors are unchanging before the next camera change.  If
- * there are, we hide the changing actors (so only the unchanging
- * ones are visible), then "take a snapshot" of the world with
- * the unchanging actors (via World::Prerender()), and use the
- * snapshot as the background RGB and Z buffer until the next
- * camera view change.  We only prerender if the movie is
- * playing.
- *
- * Parameters:
- *	fStartNow - if fTrue, start prerendering even if there's no
- *              camera change in this frame.  If fFalse, only
- *              start prerendering if there is a camera view
- *              change in this frame, or if this is the first
- *              frame of the scene.
- *
- * Returns:
- *  none
- *
- ****************************************************/
-void Scene::_DoPrerenderingWork(bool fStartNow)
-{
-    AssertThis(0);
-    auto services = _RuntimeServices();
-    mm_scene_prerender(fStartNow, &services);
-}
-
-/****************************************************
- *
- * 	Ends any current prerendering by restoring the background
- *  RGB and Z buffers of the World, showing all previously
- *  hidden actors, and marking all actors as not prerendered.
- *
- * Parameters:
- *	none
- *
- * Returns:
- *  none
- *
- ****************************************************/
-void Scene::_EndPrerendering(void)
-{
-    AssertThis(0);
-    auto services = _RuntimeServices();
-    mm_scene_end_prerender(&services);
 }
 
 /****************************************************
@@ -2269,13 +2224,7 @@ MMScenePlaybackServices Scene::_PlaybackServices()
     s.owner = &_owner;
     s.bind_actor_playback = Actor::_BindPlayback;
     s.with_caption = TextBox::_WithRuntime;
-    s.prerender = [](void *p, int start) {
-        auto scene = static_cast<Scene *>(p);
-        if (start)
-            scene->_DoPrerenderingWork(fTrue);
-        else
-            scene->_EndPrerendering();
-    };
+    s.bind_runtime = _BindRuntime;
     return s;
 }
 

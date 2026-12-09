@@ -1970,6 +1970,11 @@ Scene prerender reads the actor's live timeline and owns the cached
 visibility flag. It uses the body renderer services to hide moving
 actors before the world snapshot and restore them to the live render
 afterward. Incomplete lifetime caches also keep their actors live.
+The C89 playback controller now calls scene prerender after a successful
+caption reset pass and ends prerender before restoring caption view bounds.
+It binds the scene runtime at the point of use. The movie stop controller
+still resolves the open scene after its view refresh, so cleanup uses the
+scene active at that point. Studio supplies the world snapshot operation.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

@@ -49,6 +49,7 @@ extern "C"
     int mm_scene_title_swap(MMSceneTitleUndo *, const MMScenePropertyUndoServices *);
     int mm_scene_transition_swap(MMSceneTransitionUndo *, const MMScenePropertyUndoServices *);
     struct MMActorPlaybackServices;
+    struct MMSceneRuntimeServices;
     typedef struct MMScenePlaybackServices
     {
         void *context;
@@ -57,13 +58,13 @@ extern "C"
         int (*story)(void *, void *), (*visible)(void *, void *);
         void *(*view)(void *, void *);
         void (*scroll)(void *, void *view), (*missing_view)(void *);
-        void (*prerender)(void *, int start), (*clean_text)(void *, void *);
+        void (*clean_text)(void *, void *);
         MMTextBoxRuntimeScope with_caption;
         void (*bind_actor_playback)(void *actor, struct MMActorPlaybackServices *);
+        void (*bind_runtime)(void *context, struct MMSceneRuntimeServices *);
     } MMScenePlaybackServices;
     struct MMFrameSoundQueue;
     struct MMSceneSelectionServices;
-    struct MMSceneRuntimeServices;
     /* All three services refer to the same scene. Frame replay follows
      * selection clearing and must succeed before prerender startup. */
     int mm_scene_prepare_playback(struct MMFrameSoundQueue *, const struct MMSceneSelectionServices *,
@@ -72,9 +73,10 @@ extern "C"
      * or failed alternate lifetime query. A placed owner with a partial
      * lifetime can still play. Visible story text and nonstory text starting
      * at the current frame scroll. Missing views diagnose and skip. Then
-     * force prerender startup. Stop ends prerender
-     * before cleaning caption views. When supplied, the caption runtime scope
-     * provides these effects and a negative result stops the current operation.
+     * bind the scene runtime and force prerender startup. Stop binds the
+     * runtime and ends prerender before cleaning caption views. When supplied,
+     * the caption runtime scope provides these effects and a negative result
+     * stops the current operation.
      * Lists are borrowed, dynamically counted each iteration and cannot be
      * reentered/mutated by callbacks. */
     int mm_scene_start_playing(const MMScenePlaybackServices *);

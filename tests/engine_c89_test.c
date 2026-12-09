@@ -1141,12 +1141,20 @@ static void alarm_volume(void *p, MMPlaybackI32 volume)
     alarm_record(f, ALARM_VOLUME);
     f->volume = volume;
 }
-static void alarm_prerender(void *p, int start)
+static void alarm_snapshot(void *p, int start)
 {
     MMSceneOwner *scene = p;
     AlarmFixture *f = scene->movie;
     CHECK(!start && f->scenes.open == scene);
     alarm_record(f, ALARM_END_PRERENDER);
+}
+static void alarm_bind_runtime(void *p, MMSceneRuntimeServices *out)
+{
+    MMSceneRuntimeServices s = {0};
+    s.context = p;
+    s.events.owner = p;
+    s.snapshot = alarm_snapshot;
+    *out = s;
 }
 static void alarm_scene_playback(void *p, MMScenePlaybackServices *s)
 {
@@ -1157,7 +1165,7 @@ static void alarm_scene_playback(void *p, MMScenePlaybackServices *s)
     memset(s, 0, sizeof(*s));
     s->context = scene;
     s->owner = scene;
-    s->prerender = alarm_prerender;
+    s->bind_runtime = alarm_bind_runtime;
     alarm_record(f, ALARM_BIND_SCENE);
 }
 static void alarm_invalid_scene(void *p) { alarm_record(p, ALARM_BAD_SCENE); }
@@ -1629,12 +1637,13 @@ static int play_runtime_lifetime(void *p, int text, void *actor, MMI32 *first, M
     output_record(&f->output, 'J');
     return f->lifetime_ok;
 }
-static void play_runtime_prerender(void *p, int start)
+static void play_runtime_snapshot(void *p, int start)
 {
     PlayRuntimeFixture *f = p;
     CHECK(start && f->runtime.sounds.count == 1);
     output_record(&f->output, 'K');
 }
+static void play_runtime_bind_scene(void *p, MMSceneRuntimeServices *runtime);
 static void play_runtime_bind_playback(void *p, MMScenePlaybackServices *playback)
 {
     PlayRuntimeFixture *f = p;
@@ -1642,7 +1651,7 @@ static void play_runtime_bind_playback(void *p, MMScenePlaybackServices *playbac
     s.context = f;
     s.owner = &f->scene;
     s.lifetime = play_runtime_lifetime;
-    s.prerender = play_runtime_prerender;
+    s.bind_runtime = play_runtime_bind_scene;
     *playback = s;
 }
 static void play_runtime_render_stop(void *p)
@@ -1664,6 +1673,25 @@ static void play_runtime_background(void *p, MMSceneSound *packet, MMU32 start)
         f->playback.soundsEnabled = 0;
     output_record(&f->output, 'G');
 }
+static int play_runtime_must_render(void *p, void *actor, MMI32 until)
+{
+    PlayRuntimeFixture *f = p;
+    CHECK(actor == &f->scene && until == f->scene.data.lastFrame);
+    return 0;
+}
+static int play_runtime_cached(void *p, void *actor)
+{
+    CHECK(actor == &((PlayRuntimeFixture *)p)->scene);
+    return 0;
+}
+static void play_runtime_show_actor(void *p, void *actor, int visible)
+{
+    CHECK(actor == &((PlayRuntimeFixture *)p)->scene && !visible);
+}
+static void play_runtime_cache_actor(void *p, void *actor, int cached)
+{
+    CHECK(actor == &((PlayRuntimeFixture *)p)->scene && cached);
+}
 static void play_runtime_bind_scene(void *p, MMSceneRuntimeServices *runtime)
 {
     PlayRuntimeFixture *f = p;
@@ -1675,6 +1703,11 @@ static void play_runtime_bind_scene(void *p, MMSceneRuntimeServices *runtime)
     s.notice = play_runtime_seek_notice;
     s.playing = play_runtime_playing;
     s.replay_actor = play_runtime_replay_actor;
+    s.must_render = play_runtime_must_render;
+    s.prerendered = play_runtime_cached;
+    s.show = play_runtime_show_actor;
+    s.set_prerendered = play_runtime_cache_actor;
+    s.snapshot = play_runtime_snapshot;
     *runtime = s;
 }
 static void check_play_runtime(void)

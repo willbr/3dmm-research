@@ -45191,3 +45191,31 @@ images each and the full playback frame order. The 18 retail comparison
 verdicts repeated, including the existing pixel and timing differences.
 
 Evidence is in `tmp/c89-scene-owner-prerender`.
+
+## C89 scene prerender at playback startup and stop (9 December 2026)
+
+The scene control fixture starts mid-scene and checks that visible captions
+reset before the world snapshot. A failed caption lifetime query skips prerender.
+Stop restores the snapshot and cached actor visibility before restoring
+caption bounds. The alarm fixture checks that stop uses the scene open
+after refreshing the views, including when that refresh replaces the scene.
+
+All 45 focused x64 checks, 17 standalone x86 checks and four Classic x86
+checks passed. The native x64 movie save/load test passed on retry after
+the template construction fixture failed. Eleven native actor traces and
+two Classic sound traces matched the preceding build. Studio and Marcus
+rebuilt, and the rebuilt Marcus relaunched.
+
+Studio reproduced ten seek observations, all 120 stepped playback canvases
+and actor states, and all twelve sound requests across the paired fixtures.
+The dissolve step run passed when retried after a file enumeration error.
+Two ordinary stops each in dissolve and scrolling-text restored the actor
+and caption state of the stopped frame. The dissolve canvases also matched
+the canvases from seeking directly to those frames.
+
+Suite `20261209T190045Z-bf3b7af4` completed all six dissolve runs across
+retail, Studio and Marcus. Both ports matched their previous 60 seek
+images and 60 playback frame positions. All 18 retail comparison verdicts
+repeated, including the existing pixel and timing differences.
+
+Evidence is in `tmp/c89-scene-playback-prerender`.

@@ -5345,8 +5345,13 @@ visibility flag. It hides and restores the actor's body through the
 renderer services. Actors with incomplete lifetime caches stay in
 the live render. The host supplies the world snapshot operation.
 
-Next, call the C89 scene prerender runtime directly during playback
-startup and stop.
+Playback startup and stop now bind the active scene runtime and call C89
+prerender directly. Startup resets captions before asking for the snapshot.
+Stop restores the world and cached actors before cleaning caption views.
+Studio lends the same runtime services used by seek and frame advance.
+
+Next, bind the C89 world render and buffer services to scene prerender so
+the scene runtime can save and restore the world snapshot directly.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
