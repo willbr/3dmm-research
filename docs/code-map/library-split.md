@@ -9869,6 +9869,13 @@ the decoded route and event table during the callback. The specialized
 listing uses the same typed readers for standalone PATH and GGAE chunks and
 the shared graph for ACTR and MVIE headers.
 
+Movie Chomp opens its input with `mm_chunk_archive_open_named` and closes it
+after listing. The structured and specialized listings both borrow its
+`MMChunkOwnerRead`. The structured listing gets the selected MVIE's name
+through `mm_chunk_title_read` and the native text codec. The compile command
+uses the C-owned root driver shared with Chomp. Movie Chomp links Kauai for
+the compiler and native services and calls the C89 movie graph directly.
+
 `mm_chunky_compile_file` opens the registered source and runs the shared
 file-text translator before destination creation. It releases a short file
 after snapshotting its translated bytes. At the streaming threshold it keeps

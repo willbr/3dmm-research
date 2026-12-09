@@ -1,7 +1,4 @@
-#include <stdio.h>
-#include "frame.h"
-#include "mssio.h"
-#include "soc.h"
+#include "kauai_core.h"
 
 /* Copyright (c) Microsoft Corporation.
    Licensed under the MIT License. */
@@ -37,13 +34,13 @@ class MovieDecompiler : public MovieDecompiler_PAR
 
   protected:
     bool _fError = false;
-    SourceEmitter _chse;
+    Chunky::SourceEmitter _chse;
 
   public:
     bool FError(void) const { return _fError; }
 
-    bool FDecompile(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pmsnkError);
-    bool FDecompileMovie(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pmsnkError);
+    bool FDecompile(MMChunkOwnerRead *reader, PMSNK pmsnk, PMSNK pmsnkError);
+    bool FDecompileMovie(MMChunkOwnerRead *reader, PMSNK pmsnkError);
 };
 
 // #endif // CHCM_H

@@ -43141,3 +43141,35 @@ and presentation sequences, two audible PCM captures, and eight SDL frame,
 presentation and sound-event sequences matched. All 144 retail comparison
 verdicts matched, including 45 differences and 40 inconclusive comparisons.
 Evidence is in `tmp/c89-movie-chomp-actors`.
+
+## C89 Movie Chomp archive ownership (9 December 2026)
+
+Movie Chomp opens and closes its own registered C89 archive. Both listing
+paths borrow the same reader. The structured listing reads the selected MVIE
+title through the shared chunk title decoder. The compile command uses the
+C-owned output driver shared with Chomp, and Movie Chomp no longer links
+the C++ engine target.
+
+SDL x64, SDL x86 and classic x86 matched the previous output, diagnostics
+and exit status for 53 existing movie listings apiece. Each build also
+passed seven title cases and six archive input cases. The title cases cover
+Windows and Mac single-byte names, both UTF-16 byte orders, empty and absent
+names, and malformed title bytes. Invalid archive inputs now give a console
+error in Debug builds. Malformed names fall back to an empty title. The
+`movie-chomp-archive` test covers a named movie with a nonzero root and checks
+that empty and missing inputs produce a diagnostic and exit status 1. It
+passed on all three builds. Eight specialized listings also matched on SDL
+x64 and classic x86. The 39 SDL x64 pipeline, syntax and focused checks and
+six standalone x86 engine checks passed.
+
+The 44 successful, 44 rejected and five same-name compiler cases agreed
+with the previous Movie Chomp results on all three builds wherever the
+previous command completed. Where the old Debug command reached the
+debugger, the C-owned driver agreed with standalone Chomp on the result
+and any emitted archive bytes.
+
+Playback suite `20261209T072458Z-46a7eedf` reused all 48 captures for the
+unchanged SDL Studio, Marcus and retail playback inputs. It matched all 251
+seek images per player, the SDL and Marcus playback traces, and all 144
+retail comparison verdicts from
+`20261209T071507Z-57604ad4`. Evidence is in `tmp/c89-movie-chomp-input`.

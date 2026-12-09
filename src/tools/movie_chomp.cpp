@@ -1,13 +1,20 @@
 #include "movie_chomp.h"
+#include "chcm.h"
+#include "mssio.h"
 #include "movie_archive_host.h"
+#include "private_archive_host.h"
 #include "mm/actor_motion.h"
 #include "mm/chunky_decompile.h"
 #include "mm/movie_listing.h"
 #include "mm/movie_session.h"
+#include "mm/movie_title.h"
+#include "mm/template_create.h"
 #include "mm/wide.h"
+#include <stdio.h>
 #include <cstring>
 
 ASSERTNAME
+using namespace Chunky;
 
 /*
 
@@ -20,10 +27,6 @@ SCEN
     |-- GGAE ActorEvents
 
 */
-
-void __cdecl FrameMain(void) {
-    return;
-}
 
 #ifdef DEBUG
 
@@ -52,7 +55,6 @@ void MovieDecompiler::MarkMem(void)
 int __cdecl main(int cpszs, char *prgpszs[])
 {
     Filename fniSrc, fniDst;
-    PChunkyFile pcfl;
     String stn;
     char *pszs;
     MessageSinkIO mssioError(stderr);
@@ -135,43 +137,32 @@ int __cdecl main(int cpszs, char *prgpszs[])
             fprintf(stderr, "Missing destination file name\n\n");
             goto LUsage;
         }
-        pcfl = chcm.PcflCompile(&fniSrc, &fniDst, &mssioError);
-        const bool compiled = pcfl != nullptr;
-        ReleasePpo(&pcfl);
+        const bool compiled = chcm.FCompileFile(&fniSrc, &fniDst, &mssioError);
         FileObject::ShutDown();
         return !compiled;
     }
     else
     {
-        bool fRet;
-        MovieDecompiler chdc;
-
-        if (pvNil == (pcfl = ChunkyFile::PcflOpen(&fniSrc, fcflNil)))
+        const auto profile = KauaiChunkArchiveProfile();
+        auto source = fniSrc.CoreValue();
+        auto archive = mm_chunk_archive_open_named(&profile, &source, 0, nullptr, KauaiReportChunkConstructionIssue);
+        if (!archive)
         {
             fprintf(stderr, "Couldn't open source file as a chunky file\n\n");
             goto LUsage;
         }
 
-        if (fniDst.Ftg() == ftgNil)
-        {
-            MessageSinkIO mssioDump(stdout);
-            fRet = chdc.FDecompileMovie(pcfl, &mssioDump, &mssioError);
-        }
-        else
-        {
-            MessageSinkFile msfilDump;
-            if (!msfilDump.FCreate(&fniDst))
-            {
-                fprintf(stderr, "Couldn't create destination file\n\n");
-                fRet = false;
-            }
-            else
-                fRet = chdc.FDecompileMovie(pcfl, &msfilDump, &mssioError);
-        }
+        MovieDecompiler chdc;
+        MessageSinkFile destination;
+        const bool ready = fniDst.Ftg() == ftgNil || destination.FCreate(&fniDst);
+        if (!ready)
+            fprintf(stderr, "Couldn't create destination file\n\n");
+        const bool listed = ready && chdc.FDecompileMovie(mm_chunk_archive_reader(archive), &mssioError);
+        destination.SetFile(nullptr);
 
-        ReleasePpo(&pcfl);
+        const bool closed = mm_chunk_archive_close(archive) == MM_CHUNK_OK;
         FileObject::ShutDown();
-        return !fRet;
+        return !(listed && closed);
     }
 
     // print usage
@@ -184,9 +175,6 @@ LUsage:
     FileObject::ShutDown();
     return 1;
 }
-
-// Movie/scene wire definitions come from the shared core headers.
-const auto kbomLong = 0xC0000000;
 
 RTCLASS(MovieDecompiler)
 
@@ -503,9 +491,8 @@ static void DumpListedScene(void *context, MMU32 number, const MMSceneHeader *he
     printf("\t\t)\n");
 }
 
-bool MovieDecompiler::FDecompileMovie(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pmsnkError)
+bool MovieDecompiler::FDecompileMovie(MMChunkOwnerRead *reader, PMSNK pmsnkError)
 {
-    auto reader = pcflSrc->ReadOwner();
     const auto graph = mm_movie_owner_graph(reader);
     MMU32 movie = 0xffffffffUL;
     MMMovieHeader header;
@@ -515,11 +502,17 @@ bool MovieDecompiler::FDecompileMovie(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pm
         return false;
     }
 
-    String movie_name;
-    pcflSrc->FGetName(kctgMvie, movie, &movie_name);
+    MMMovieTitle title;
+    const auto titles = KauaiChunkOwnerTitleIO();
+    mm_movie_title_init(&title, sizeof(achar));
+    mm_chunk_title_read(&title, reader, MM_MOVIE_CHUNK, movie, &titles);
+    String movieName;
+    movieName.SetRgch(static_cast<achar *>(static_cast<void *>(title.text)), title.count);
+    char text[kcchTotSz];
+    movieName.GetSzs(text);
 
     printf("Movie(\n");
-    printf("\tname=\"%s\",\n", movie_name.Psz());
+    printf("\tname=\"%s\",\n", text);
     printf("\tbo=%d,\n", AuthoredByteOrder(header.big_endian));
     printf("\tosk=%d,\n", header.system);
     printf("\tdver={swCur=%d, swBack=%d}\n", header.current_version, header.backward_version);
@@ -540,24 +533,24 @@ namespace {
 
 struct MovieBodyOutput
 {
-    PChunkyFile archive;
+    MMChunkOwnerRead *reader;
     PMSNK errors;
 };
 
 MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
 {
     const auto &body = *static_cast<const MovieBodyOutput *>(context);
-    auto reader = body.archive->ReadOwner();
+    auto reader = body.reader;
     const auto graph = mm_movie_owner_graph(reader);
     const auto ctg = entry->type;
 
     switch (ctg)
     {
-    case kctgThumbMbmp:
+    case MM_SCENE_THUMBNAIL_CHUNK:
         printf("PACK BITMAP( 0, 0, 0 ) \"thumbnail.mbmp\"\n");
         return MM_CHUNKY_BODY_WRITTEN;
 
-    case kctgScen: {
+    case MM_SCENE_CHUNK: {
         MMSceneHeader header;
         if (mm_movie_list_scene_header(reader, entry->number, &header) != MM_MOVIE_OK)
             return MM_CHUNKY_BODY_STOP;
@@ -571,7 +564,7 @@ MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
         return MM_CHUNKY_BODY_WRITTEN;
     }
 
-    case kctgPath: {
+    case MM_ACTOR_ROUTE_CHUNK: {
         bool detached = true;
         if (mm_movie_list_actor_path(reader, entry->number, 1, DumpActorRoute, &detached) == MM_MOVIE_OK)
             return MM_CHUNKY_BODY_WRITTEN;
@@ -579,13 +572,13 @@ MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
         return MM_CHUNKY_BODY_ERROR;
     }
 
-    case kctgGgae:
+    case MM_ACTOR_EVENTS_CHUNK:
         if (mm_movie_list_actor_event_chunk(reader, entry->number, DumpActorEventGroup, nullptr) == MM_MOVIE_OK)
             return MM_CHUNKY_BODY_WRITTEN;
         ReportActorTrackError(body.errors, false);
         return MM_CHUNKY_BODY_ERROR;
 
-    case kctgActr: {
+    case MM_ACTOR_CHUNK: {
         MMActorHeader actf;
         if (mm_movie_actor_header(&graph, entry->number, &actf) != MM_MOVIE_OK)
             return MM_CHUNKY_BODY_ERROR;
@@ -619,7 +612,7 @@ MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
         return MM_CHUNKY_BODY_WRITTEN;
     }
 
-    case kctgMvie: {
+    case MM_MOVIE_CHUNK: {
         MMMovieHeader header;
         MMU32 number = entry->number;
         if (mm_movie_graph_root(&graph, nullptr, &number, &header) != MM_MOVIE_OK)
@@ -632,9 +625,9 @@ MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
         return MM_CHUNKY_BODY_WRITTEN;
     }
 
-    case kctgFrmGg:
-    case kctgStartGg: {
-        const bool start = ctg == kctgStartGg;
+    case MM_SCENE_FRAME_GROUP:
+    case MM_SCENE_START_GROUP: {
+        const bool start = ctg == MM_SCENE_START_GROUP;
         EventListingOutput output = {false, false};
         const MMMovieEventListing listing = {&output, DumpEventGroupLength, start ? DumpStartEvent : DumpFrameEvent};
         if (mm_movie_list_event_chunk(reader, entry->number, start, &listing) == MM_MOVIE_OK)
@@ -643,7 +636,7 @@ MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
         return MM_CHUNKY_BODY_ERROR;
     }
 
-    case kctgTmpl:
+    case MM_TMPL:
         printf("4 char tag %d\n", ctg);
         return MM_CHUNKY_BODY_FALLBACK;
     }
@@ -652,14 +645,13 @@ MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
 
 } // namespace
 
-bool MovieDecompiler::FDecompile(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pmsnkError)
+bool MovieDecompiler::FDecompile(MMChunkOwnerRead *reader, PMSNK pmsnk, PMSNK pmsnkError)
 {
     AssertThis(0);
-    AssertPo(pcflSrc, 0);
-    MovieBodyOutput body = {pcflSrc, pmsnkError};
+    MovieBodyOutput body = {reader, pmsnkError};
     const MMChunkyDecompileHooks hooks = {&body, DumpMovieBody};
     _chse.Init(pmsnk, pmsnkError);
-    _fError = !_chse.FDumpArchive(pcflSrc->ReadOwner(), &hooks, false);
+    _fError = !_chse.FDumpArchive(reader, &hooks, false);
     _chse.Uninit();
     return !_fError;
 }

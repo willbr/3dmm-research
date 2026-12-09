@@ -505,13 +505,10 @@ target_link_libraries(chomp PRIVATE $<TARGET_NAME_IF_EXISTS:kauai>)
 
 
 add_executable(movie-chomp EXCLUDE_FROM_ALL)
-target_sources(movie-chomp PRIVATE "${PROJECT_SOURCE_DIR}/src/tools/movie_chomp.cpp")
-
-target_include_directories(movie-chomp
-  PUBLIC $<TARGET_PROPERTY:engine,INCLUDE_DIRECTORIES>
-  "${PROJECT_SOURCE_DIR}/src")
-
-target_link_libraries(movie-chomp PRIVATE engine)
+target_sources(movie-chomp PRIVATE
+  "${PROJECT_SOURCE_DIR}/src/tools/movie_chomp.cpp"
+  "${PROJECT_SOURCE_DIR}/libraries/archive/src/legacy_diagnostics.cpp")
+target_link_libraries(movie-chomp PRIVATE kauai)
 
 target_link_options(movie-chomp
   BEFORE PRIVATE
@@ -2078,6 +2075,12 @@ if(BUILD_TESTING)
           "${PROJECT_BINARY_DIR}/chomp-pipeline-test" "--msvc=${MSVC}")
         set_tests_properties(chomp-pipeline PROPERTIES TIMEOUT 60)
       endif()
+    endif()
+    if(NOT CMAKE_CROSSCOMPILING)
+      add_dependencies(core-checks movie-chomp)
+      add_test(NAME movie-chomp-archive COMMAND "${Python3_EXECUTABLE}" -B
+        "${PROJECT_SOURCE_DIR}/tests/movie_chomp_archive_test.py" "$<TARGET_FILE:movie-chomp>")
+      set_tests_properties(movie-chomp-archive PROPERTIES TIMEOUT 30)
     endif()
   endif()
   if(TARGET window-services-sdl-test)
