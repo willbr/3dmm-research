@@ -5036,9 +5036,15 @@ cache decoder and opens the actor tags from that stream. Marcus uses the
 same operation with its archive budgets and publishes actor names and ID
 limits after validation.
 
-Continue moving Studio's packed archive reads onto the C89 codec registry.
-Preserve the configured codec selection, handle ownership, and diagnostics
-as the legacy `CodecManager` callbacks are retired.
+Studio's packed archive transforms now use the C89 registry handle driver.
+It sizes and converts the data, replaces the handle on success, and reports
+codec and handle failures through the host diagnostics. Studio supplies its
+active registry and tracked handle services. The standalone archive tools
+use the same driver with the built-in codecs.
+
+Use the live resource cache's bound decoder for Studio roll-call reads.
+Remove the redundant decoder argument from Studio's movie owner binding
+while preserving missing-table diagnostics and packed-read failures.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

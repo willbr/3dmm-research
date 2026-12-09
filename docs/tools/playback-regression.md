@@ -43731,3 +43731,23 @@ consecutive duplicates. SDL sound requests and the two audible Marcus PCM
 captures after trimming silence matched. All 36 retail verdicts matched,
 including 17 existing differences and eight inconclusive results. Evidence
 is in `tmp/c89-session-rollcall-payload`.
+
+## Studio packed handles through the C89 codec registry (9 December 2026)
+
+Studio's active registry now uses the same C89 handle conversion and
+diagnostic dispatch as the standalone archive tools. The core link test
+substitutes a registry with a registered codec, then verifies its selected
+default format and a byte-identical DataBlock round trip. Existing tests
+also cover rejected decodes and handle allocation failure.
+
+All 62 focused x64 checks and four standalone x86 checks passed. The native
+Preview session trace retained fingerprint `34267E40`. Playback suite
+`20261209T110259Z-8662f913` completed 12 runs across the caption draft save
+and actor and scene sound edit movies. It used four retained retail
+captures and eight SDL Studio and Marcus runs acquired across the initial
+capture and retry. Compared with `20261209T105446Z-d72a4222`, both players
+matched all six seek images, authored playback frames, and ordered playback
+images after collapsing consecutive duplicates. SDL sound requests and the
+two audible Marcus PCM captures matched after trimming silence. All 36
+retail verdicts matched, including 17 existing differences and eight
+inconclusive results. Evidence is in `tmp/c89-studio-registry-handles`.

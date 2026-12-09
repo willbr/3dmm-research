@@ -58,8 +58,11 @@ extern "C"
     };
     typedef void (*MMCodecIssue)(int issue);
     struct MMHandleServices;
-    /* Use the built-in codec with the caller's handles and C heap scratch.
+    /* Code a handle with the registry and the caller's handle services.
+     * A NULL registry selects the built-in codecs and C heap scratch.
      * Format zero decodes. A declined transform preserves the input handle. */
+    int mm_codec_registry_handle(const MMCodecRegistry *, const struct MMHandleServices *, void **owned,
+                                 MMI32 format, MMCodecIssue);
     int mm_codec_builtin_handle(const struct MMHandleServices *, void **owned, MMI32 format, MMCodecIssue);
 #ifdef __cplusplus
 }

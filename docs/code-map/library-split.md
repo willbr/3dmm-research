@@ -1353,9 +1353,12 @@ architecture.
 input-size-minus-one estimate and minimum-saving policy. It retains
 pre-conversion failure counts and publishes callback counts on conversion
 failure. The C registry selects KCDC/KCD2 directly for Studio's default
-manager and stored previews. Kauai supplies tracked HQ services, scratch
-allocation, diagnostics, and any registered extension callbacks. The HQ
-conversion transaction uses the same C89 implementation for both handle providers.
+manager and stored previews. The C89 registry handle driver sizes and converts
+packed data and publishes the replacement handle. It also reports codec,
+size and shrink failures to the host. Studio selects the active manager's
+registry, which supplies its scratch allocator and any registered extension
+codecs. Kauai supplies the tracked HQ services and messages. The standalone
+archive tools use the same driver with their native handles and built-in codecs.
 
 `engine-codec-test` checks a frozen native hash covering 768 capacity/format/input
 cases and decoded results, independent wire fixtures for each offset tier,
@@ -1363,7 +1366,8 @@ scratch-allocation failures, envelope queries/errors and 12,000 malformed inputs
 The same checks pass under MSVC AddressSanitizer. `codec-test --snapshot PATH`
 also records exact native output for before/after binary comparison; its
 existing thirteen round trips remain intact. Core link tests exercise real
-allocator failure hooks and both formats through DataBlock pack/unpack.
+allocator failure hooks, both formats, and a substituted registry's default
+format and extension conversion through DataBlock pack/unpack.
 
 ### Owning file-piece tables
 

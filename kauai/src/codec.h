@@ -52,8 +52,6 @@ class CodecManager : public CodecManager_PAR
     MARKMEM
 
   protected:
-    struct HandleCodeContext { CodecManager *manager; LegacyLong format; };
-    static int _CodeHandleBytes(void *, const void *, MMU32, void *, MMU32, MMI32 *);
     MMCodecRegistry _registry;
 
     virtual bool _FCodePhq(LegacyLong cfmt, HQ *phq);

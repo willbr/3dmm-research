@@ -1088,6 +1088,20 @@ class MemoryStreamProbe : public MemoryByteStream
     MMU32 Capacity() const { return _buffer.storage.buffers[0].capacity; }
 };
 
+class RegisteredHandleCodec : public KauaiCodec
+{
+  public:
+    unsigned conversions = 0;
+
+    bool FConvert(bool encode, LegacyLong format, void *input, LegacyLong bytes, void *output,
+                  LegacyLong capacity, LegacyLong *written) override
+    {
+        Check(*written == (encode ? 0 : capacity));
+        ++conversions;
+        return KauaiCodec::FConvert(encode, format, input, bytes, output, capacity, written);
+    }
+};
+
 static void TestDataStreams()
 {
     byte source[4096], actual[4100];
@@ -1114,6 +1128,19 @@ static void TestDataStreams()
         Check(registeredCount == standardCount && !std::memcmp(packed, actual, standardCount));
         Check(registered.FDecompress(packed, registeredCount, actual, sizeof(actual), &decodedCount));
         Check(decodedCount == sizeof(source) && !std::memcmp(actual, source, sizeof(source)));
+    }
+    {
+        RegisteredHandleCodec codec;
+        CodecManager configured(nullptr, kcfmtKauai);
+        Check(configured.FRegisterCodec(&codec));
+        const auto saved = vpcodmUtil;
+        vpcodmUtil = &configured;
+        LegacyLong packedFormat;
+        Check(block.FSetTemp(sizeof(source)) && block.FWrite(source));
+        Check(block.FPackData() && block.FPacked(&packedFormat) && packedFormat == kcfmtKauai);
+        Check(block.FUnpackData() && !block.FPacked() && block.Cb() == sizeof(source));
+        vpcodmUtil = saved;
+        Check(codec.conversions == 2 && block.FRead(actual) && !std::memcmp(actual, source, sizeof(source)));
     }
 #ifdef DEBUG
     for (int failure = 0; failure < 2; ++failure)

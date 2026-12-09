@@ -87,12 +87,6 @@ PFileObject KauaiFileObjectForBlock(const MMBlockFileServices *files, void *toke
         return FileObject::FromRegistration(static_cast<MMRegisteredFile *>(token));
     return files == KauaiBlockFileServices() ? static_cast<PFileObject>(token) : nullptr;
 }
-int KauaiDecodeBlockHandle(void *, void **handle) { return vpcodmUtil->FDecompressPhq(handle); }
-int KauaiPackBlockHandle(void *format, void **handle)
-{
-    return vpcodmUtil->FCompressPhq(handle, *static_cast<LegacyLong *>(format));
-}
-
 FileType FileObject::vftgCreator = '____';
 
 RTCLASS(FileObject)

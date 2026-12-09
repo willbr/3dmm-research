@@ -137,27 +137,22 @@ bool CodecManager::FGetCfmtFromBlck(PDataBlock pblck, LegacyLong *pcfmt)
     Compress or decompress an hq of data. Note that the value of *phq
     may change. cfmt should be cfmtNil to decompress.
 ***************************************************************************/
-int CodecManager::_CodeHandleBytes(void *context, const void *input, MMU32 bytes, void *output,
-                                  MMU32 capacity, MMI32 *written)
-{
-    const auto call = static_cast<HandleCodeContext *>(context);
-    LegacyLong count = *written;
-    const bool ok = call->manager->_FCode(call->format, const_cast<void *>(input), bytes, output, capacity, &count);
-    *written = count;
-    return ok;
-}
 bool CodecManager::_FCodePhq(LegacyLong cfmt, HQ *phq)
 {
     AssertThis(0);
     AssertVarMem(phq);
     AssertHq(*phq);
+    return mm_codec_registry_handle(&_registry, KauaiHandleServices(), phq, cfmt, KauaiReportCodecIssue) != 0;
+}
 
-    HandleCodeContext context = {this, cfmt};
-    int shrinkFailed = 0;
-    const int result = mm_handle_code(KauaiHandleServices(), phq, &context, _CodeHandleBytes, &shrinkFailed);
-    if (shrinkFailed) KauaiReportCodecIssue(MM_CODEC_HANDLE_SHRINK);
-    if (result == MM_DATA_WRONG_SIZE) KauaiReportCodecIssue(MM_CODEC_HANDLE_WRONG_SIZE);
-    return result == MM_DATA_OK;
+int KauaiDecodeBlockHandle(void *, void **handle)
+{
+    return vpcodmUtil->FDecompressPhq(handle);
+}
+
+int KauaiPackBlockHandle(void *format, void **handle)
+{
+    return vpcodmUtil->FCompressPhq(handle, *static_cast<LegacyLong *>(format));
 }
 
 /***************************************************************************
