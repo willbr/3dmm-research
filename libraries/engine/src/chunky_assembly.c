@@ -1,6 +1,7 @@
 /* Chunky archive assembly converted from Kauai chcm.cpp by ShonK.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/chunky_assembly.h"
+#include "mm/string_wire.h"
 #include <string.h>
 
 typedef struct Subfile
@@ -50,12 +51,32 @@ static MMChunkRecordKey read_key(const MMChunkyHeaderField *fields)
     return key;
 }
 
+static int set_chunk_name(const MMArchiveWriter *archive, const MMChunkySource *source,
+                          MMChunkRecordKey key, const MMLexText *name)
+{
+    union
+    {
+        unsigned char narrow[MM_STRING_MAX + 2];
+        unsigned short wide[MM_STRING_MAX + 2];
+    } counted;
+    unsigned char wire[2 + (MM_STRING_MAX + 2) * 2];
+    MMStringValue value = {0};
+    MMChunkNameValue encoded;
+    value.buffer = &counted;
+    value.unit = source->unit_bytes;
+    mm_string_value_set(&value, &name->units, (MMI32)name->length);
+    return mm_chunk_name_encode(&value, source->native_encoding, wire, sizeof(wire), &encoded) &&
+           mm_chunk_name_set_key(&archive->edit, &archive->names, key.ctg, key.cno, &encoded) == MM_CHUNK_OK;
+}
+
 static MMChunkRecordKey chunk_header(const Assembly *a)
 {
-    const MMChunkyAssemblyHost *host = a->host;
     MMChunkyHeaderField fields[3] = {{0, NULL}, {0, NULL}, {0, NULL}};
     MMLexText name;
     MMChunkRecordKey key = {0, 0};
+    MMArchiveWriter archive;
+    MMChunkAccess access;
+    MMU32 position;
     name.length = 0;
     fields[2].text = &name;
     if (mm_chunky_parse_header(a->source, fields, 3) < 2)
@@ -65,15 +86,17 @@ static MMChunkRecordKey chunk_header(const Assembly *a)
         return key;
     }
     key = read_key(fields);
-    if (host->exists(host->context, key))
+    a->host->bind_writer(a->current, &archive);
+    access = mm_chunk_edit_access(&archive.edit);
+    if (mm_chunk_find(&access, key.ctg, key.cno, &position) == MM_CHUNK_OK)
     {
         report(a, ertDupChunk);
         skip_end(a);
         key.ctg = key.cno = 0;
         return key;
     }
-    if (!host->create(host->context, key) ||
-        (name.length && !failed(a) && !host->set_name(host->context, key, &name)))
+    if (mm_chunk_put_bytes(&archive.edit, NULL, key.ctg, key.cno, NULL, 0) != MM_CHUNK_OK ||
+        (name.length && !failed(a) && !set_chunk_name(&archive, a->source, key, &name)))
         report(a, ertOom);
     return key;
 }
@@ -83,7 +106,13 @@ static void link_chunks(const Assembly *a, int kind, MMChunkRecordKey key)
     const MMChunkyAssemblyHost *host = a->host;
     MMChunkyHeaderField fields[5];
     MMChunkRecordKey parent, child;
-    MMU32 slot;
+    MMArchiveWriter archive;
+    MMChunkAccess access;
+    MMChunkGraph graph;
+    MMChunkEntry parent_entry;
+    MMChunkChild link;
+    MMU32 slot, position, references = 0;
+    int parent_found;
     int error;
     memset(fields, 0, sizeof(fields));
     if (kind == ttAdopt)
@@ -110,13 +139,30 @@ static void link_chunks(const Assembly *a, int kind, MMChunkRecordKey key)
         slot = (MMU32)fields[2].number;
     }
 
-    if (kind != ttChild && !host->exists(host->context, parent))
+    host->bind_writer(a->current, &archive);
+    access = mm_chunk_edit_access(&archive.edit);
+    parent_found = mm_chunk_find(&access, parent.ctg, parent.cno, &position) == MM_CHUNK_OK;
+    if (kind != ttChild && !parent_found)
+    {
         report(a, ertParentMissing);
-    else if (kind != ttParent && !host->exists(host->context, child))
+        return;
+    }
+    if (parent_found && mm_chunk_at(&access, position, &parent_entry) == MM_CHUNK_OK)
+        references = parent_entry.parent_count;
+    if (kind != ttParent && mm_chunk_find(&access, child.ctg, child.cno, &position) != MM_CHUNK_OK)
+    {
         report(a, ertChildMissing);
-    else if (host->reaches(host->context, child, parent))
+        return;
+    }
+    graph = mm_chunk_edit_graph(&archive.edit);
+    /* The native check rejected an uncertain traversal as a potential cycle. */
+    link.type = child.ctg;
+    link.number = child.cno;
+    link.slot = slot;
+    if (mm_chunk_reaches(&graph, host->payload_files->copy_allocator, child.ctg, child.cno,
+                         parent.ctg, parent.cno, references))
         report(a, ertCycle);
-    else if (!failed(a) && !host->adopt(host->context, parent, child, slot))
+    else if (!failed(a) && mm_chunk_adopt(&archive.edit, parent.ctg, parent.cno, &link, 1) != MM_CHUNK_OK)
         report(a, ertOom);
 }
 
@@ -365,8 +411,10 @@ void mm_chunky_assemble(const MMChunkySource *source, const MMChunkyAssemblyHost
         end_subfile(&a, 0);
     if (!failed(&a))
     {
+        MMArchiveWriter archive;
+        host->bind_writer(a.current, &archive);
         while (a.loners.count && mm_array_pop(&a.loners, &key) == MM_STORAGE_OK)
-            host->set_loner(host->context, key);
+            mm_chunk_set_flag(&archive.edit, key.ctg, key.cno, MM_CHUNK_LONER, 1);
         if (!host->finish_archive(host->context))
             report(&a, ertOom);
     }

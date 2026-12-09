@@ -4831,9 +4831,14 @@ EMF and WMF through GDI, with registered file input for WMF. The legacy Windows
 Picture writer shares the same capture routine. Chomp no longer needs the
 generic C++ resource-write callback.
 
-Next, bind Chomp's assembler directly to the C archive graph for chunk
-creation, naming, reachability, child adoption and loner flags. Preserve
-chunk order, subfile behavior and the diagnostics for rejected links.
+Chomp's assembler now borrows the live C archive writer for each root or
+nested archive. It creates and names chunks, checks reachability, adopts
+children and applies deferred root loner flags in C89. Names use the native
+counted-string format. Graph traversal retains the reference-count shortcut
+and treats an uncertain result as a potential cycle.
+
+Next, give the assembler the archive owner and codec bindings it needs to
+publish ordinary and nested payloads and finalize the output archive directly.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

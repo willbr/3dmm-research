@@ -3,7 +3,7 @@
 #ifndef MM_ENGINE_CHUNKY_ASSEMBLY_H
 #define MM_ENGINE_CHUNKY_ASSEMBLY_H
 
-#include "chunk_table.h"
+#include "chunk_storage.h"
 #include "chunky_source.h"
 
 #ifdef __cplusplus
@@ -21,13 +21,8 @@ typedef struct MMChunkyAssemblyHost
     void (*error_detail)(void *, int error, const char *ascii);
     void (*error_limit)(void *);
 
-    int (*exists)(void *, MMChunkRecordKey);
-    int (*create)(void *, MMChunkRecordKey);
-    int (*set_name)(void *, MMChunkRecordKey, const MMLexText *);
-    /* Report potential reachability after a traversal failure, as well as a match. */
-    int (*reaches)(void *, MMChunkRecordKey child, MMChunkRecordKey parent);
-    int (*adopt)(void *, MMChunkRecordKey parent, MMChunkRecordKey child, MMU32 slot);
-    void (*set_loner)(void *, MMChunkRecordKey);
+    /* Borrow the given archive's live index and names for immediate use. */
+    void (*bind_writer)(void *archive, MMArchiveWriter *);
 
     int (*pack_format)(void *, MMI32);
     int (*finish_data)(void *, MMChunkRecordKey, int pack, int prepacked, MMPieceTable *payload);
@@ -36,7 +31,7 @@ typedef struct MMChunkyAssemblyHost
     int (*finish_archive)(void *);
 
     /* Create returns an owned archive without changing the active archive.
-     * Activate selects the archive used by all callbacks above. */
+     * Activate selects the archive used by the body and save callbacks. */
     void *(*create_subfile)(void *);
     void (*activate)(void *, void *archive);
     void (*release)(void *, void *archive);

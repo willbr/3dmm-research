@@ -42515,3 +42515,40 @@ presentation and sound-event sequences. All 144 retail comparison verdicts
 matched, including 45 differences and 40 inconclusive comparisons. Sharing
 storage for 4,212 hash-verified duplicate images from older suites freed
 626 MiB. Evidence is in `tmp/c89-chomp-metafile-import`.
+
+## C89 Chomp archive graph assembly (9 December 2026)
+
+Chomp binds the live C archive writer for the active root or subfile. Its C89
+assembler creates empty chunks, writes native counted names, checks target
+reachability, adopts child links, and applies root loner flags after assembly.
+The resource unit checks link order, parent counts, loner restoration, and
+reuse of a root key inside an independent nested archive.
+
+All 88 shared Chomp fixtures, ten graph cases, eight metafile cases, and five
+same-name compiles matched their previous archive bytes or diagnostics on
+SDL x64, SDL x86, and classic x86. The graph cases cover packed nested
+subfiles, signed-boundary chunk numbers and slots, named and repeated links,
+missing endpoints, duplicate chunks, and cycle diagnostics. The legacy
+reference-count shortcut still accepts the first self-link on a fresh chunk.
+Names at the 255-unit limit and empty names matched for ANSI, UTF-16LE and
+UTF-16BE source files with Mac byte-order and encoding directives. All eight
+generated Studio archives and the 40,411,649-byte listing matched.
+
+The Chomp pipeline, 212 focused tests, and 30 C89 syntax checks passed. Both
+changed C files compiled in strict C89 on Windows x86 and x64 and Linux x64.
+SDL x64 and classic x86 native movie round trips matched the previous bytes
+and 18 fingerprints each. Studio rebuilt and Marcus relaunched.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs
+and nine workflow images matched. Studio rejected the malformed VMM and
+restored its previous mounts, actor state and viewport. Retail reopened all
+three saved movies with matching actor state in suite
+`20261209T041336Z-dfd6a348`.
+
+Playback suite `20261209T041035Z-6fb4cd0f` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Against `20261209T035711Z-c480171d`,
+all 251 seek images per player matched. All eight Marcus frame and presentation
+sequences and both audible PCM captures matched, as did all eight SDL frame,
+presentation and sound-event sequences. All 144 retail comparison verdicts
+matched, including 45 differences and 40 inconclusive comparisons. Evidence is
+in `tmp/c89-chomp-assembly-graph`.

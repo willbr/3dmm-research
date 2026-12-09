@@ -12,7 +12,7 @@
 #include "mm/script_vm.h"
 #include "mm/text.h"
 #include "mm/wide.h"
-#include "engine_resource_block_fixture.h"
+#include "chunk_writer_fixture.h"
 #include <stdio.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "script resource check failed at %d\n", __LINE__); exit(1); } } while (0)
@@ -2857,13 +2857,18 @@ static void chunky_collections(void)
     CHECK(trace.files == 1 && !trace.saves && trace.error_count == 1 && trace.errors[0] == ertOpenFile);
 }
 
+typedef struct ChunkyAssemblyArchive
+{
+    ChunkWriterFixture fixture;
+    MMArchiveWriter writer;
+} ChunkyAssemblyArchive;
+
 typedef struct ChunkyAssemblyTrace
 {
     ChunkySourceTrace source;
     void *active;
-    unsigned char archives[3];
-    int children, released, finished, finalize, writes, names, fail_create;
-    MMU32 loners[2], loner_count;
+    ChunkyAssemblyArchive archives[3];
+    int children, released, finished, finalize, writes, fail_create;
 } ChunkyAssemblyTrace;
 
 static MMU32 assembly_errors(void *context)
@@ -2871,27 +2876,27 @@ static MMU32 assembly_errors(void *context)
     return ((ChunkyAssemblyTrace *)context)->source.error_count;
 }
 
-static int assembly_exists(void *context, MMChunkRecordKey key)
+static int assembly_allocate(void *context, MMU32 bytes, MMChunkLocation *extent)
 {
     (void)context;
-    (void)key;
+    CHECK(!bytes);
+    memset(extent, 0, sizeof(*extent));
+    return 1;
+}
+
+static int assembly_write(void *context, void *file, MMU32 offset, const void *bytes, size_t count)
+{
+    (void)context;
+    (void)file;
+    (void)offset;
+    (void)bytes;
+    (void)count;
     return 0;
 }
 
-static int assembly_create(void *context, MMChunkRecordKey key)
+static void assembly_bind_writer(void *archive, MMArchiveWriter *writer)
 {
-    ChunkyAssemblyTrace *trace = context;
-    CHECK(trace->active && key.ctg == 0x54455354UL && key.cno > 0);
-    return 1;
-}
-
-static int assembly_name(void *context, MMChunkRecordKey key, const MMLexText *name)
-{
-    ChunkyAssemblyTrace *trace = context;
-    CHECK(trace->active == &trace->archives[0] && key.cno == 1);
-    check_lex_text(name, 1, "outer");
-    ++trace->names;
-    return 1;
+    *writer = ((ChunkyAssemblyArchive *)archive)->writer;
 }
 
 static void assembly_payload_error(void *context, int error, const char *detail)
@@ -2899,13 +2904,6 @@ static void assembly_payload_error(void *context, int error, const char *detail)
     ChunkyAssemblyTrace *trace = context;
     CHECK(error == ertPackedFile && !strcmp(detail, "bad packed file"));
     source_report(&trace->source, error);
-}
-
-static void assembly_loner(void *context, MMChunkRecordKey key)
-{
-    ChunkyAssemblyTrace *trace = context;
-    CHECK(trace->active == &trace->archives[0] && trace->loner_count < 2);
-    trace->loners[trace->loner_count++] = key.cno;
 }
 
 static int assembly_finish_data(void *context, MMChunkRecordKey key, int pack, int prepacked, MMPieceTable *payload)
@@ -2964,6 +2962,17 @@ static int assembly_finish_subfile(void *context, void *parent, MMChunkRecordKey
     return 1;
 }
 
+static void init_assembly_trace(ChunkyAssemblyTrace *trace)
+{
+    unsigned i;
+    memset(trace, 0, sizeof(*trace));
+    for (i = 0; i < sizeof(trace->archives) / sizeof(trace->archives[0]); ++i)
+    {
+        ChunkyAssemblyArchive *archive = &trace->archives[i];
+        archive->writer = chunk_writer_fixture(&archive->fixture, trace, assembly_allocate, assembly_write);
+    }
+}
+
 static void compile_assembly(const MMChunkySource *source, ChunkyAssemblyTrace *trace)
 {
     MMChunkyAssemblyHost host;
@@ -2972,10 +2981,7 @@ static void compile_assembly(const MMChunkySource *source, ChunkyAssemblyTrace *
     host.payload_files = &trace->source.payload_files;
     host.error_count = assembly_errors;
     host.error_detail = assembly_payload_error;
-    host.exists = assembly_exists;
-    host.create = assembly_create;
-    host.set_name = assembly_name;
-    host.set_loner = assembly_loner;
+    host.bind_writer = assembly_bind_writer;
     host.finish_data = assembly_finish_data;
     host.finish_archive = assembly_finish_archive;
     host.create_subfile = assembly_make_subfile;
@@ -2987,7 +2993,9 @@ static void compile_assembly(const MMChunkySource *source, ChunkyAssemblyTrace *
     CHECK(trace->active == &trace->archives[0] && !trace->source.file_refs);
 }
 
-#define TEST_CHUNK(number) SOURCE_KIND(ttChunk), SOURCE_KIND(ttOpenParen), SOURCE_NUMBER(0x54455354UL), SOURCE_NUMBER(number)
+#define TEST_CHUNK_TAG 0x54455354UL
+#define TEST_KEY(number) SOURCE_NUMBER(TEST_CHUNK_TAG), SOURCE_NUMBER(number)
+#define TEST_CHUNK(number) SOURCE_KIND(ttChunk), SOURCE_KIND(ttOpenParen), TEST_KEY(number)
 
 static void chunky_assembly(void)
 {
@@ -2997,7 +3005,11 @@ static void chunky_assembly(void)
         TEST_CHUNK(3), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttModeByte), SOURCE_NUMBER(7),
         SOURCE_KIND(ttEndChunk), SOURCE_KIND(ttEndChunk), SOURCE_KIND(ttEndChunk),
         TEST_CHUNK(4), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttLoner), SOURCE_KIND(ttEndChunk),
-        TEST_CHUNK(5), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttLoner), SOURCE_KIND(ttEndChunk)
+        TEST_CHUNK(5), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttEndChunk),
+        SOURCE_KIND(ttAdopt), SOURCE_KIND(ttOpenParen), TEST_KEY(1), TEST_KEY(4), SOURCE_NUMBER(9),
+        SOURCE_KIND(ttCloseParen),
+        SOURCE_KIND(ttAdopt), SOURCE_KIND(ttOpenParen), TEST_KEY(1), TEST_KEY(5), SOURCE_NUMBER(7),
+        SOURCE_KIND(ttCloseParen)
     };
     static const MMChunkySourceToken packed[] = {
         TEST_CHUNK(6), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttPackedFile), SOURCE_KIND(ttEndChunk)
@@ -3005,34 +3017,46 @@ static void chunky_assembly(void)
     static const unsigned char packed_bytes[2048] = {'k', 'a', 'p', 'a', 'x'};
     ChunkyAssemblyTrace trace;
     MMChunkySource source;
-    memset(&trace, 0, sizeof(trace));
+    const ChunkWriterFixture *root = &trace.archives[0].fixture;
+    init_assembly_trace(&trace);
+    fixture_chunk_add(&trace.archives[0].fixture.index, TEST_CHUNK_TAG, 3)->entry.bytes = 2;
     source_init(&source, &trace.source, complete, SOURCE_COUNT(complete));
     compile_assembly(&source, &trace);
-    CHECK(!trace.source.error_count && trace.names == 1 && trace.writes == 3);
+    CHECK(!trace.source.error_count && trace.writes == 3);
     CHECK(trace.children == 2 && trace.released == 2 && trace.finished == 2 && trace.finalize == 1);
-    CHECK(trace.loner_count == 2 && trace.loners[0] == 5 && trace.loners[1] == 4);
+    CHECK(root->index.count == 4 && !memcmp(root->name, "\003\003\005outer", 9));
+    CHECK(root->index.rows[0].entry.number == 1 && root->index.rows[0].entry.child_count == 2);
+    CHECK(root->index.rows[0].children[0].number == 5 && root->index.rows[0].children[0].slot == 7);
+    CHECK(root->index.rows[0].children[1].number == 4 && root->index.rows[0].children[1].slot == 9);
+    CHECK(root->index.rows[1].entry.number == 3 && root->index.rows[1].entry.bytes == 2);
+    CHECK(root->index.rows[2].entry.number == 4 && root->index.rows[2].entry.parent_count == 1 &&
+          (root->index.rows[2].entry.flags & MM_CHUNK_LONER));
+    CHECK(root->index.rows[3].entry.number == 5 && root->index.rows[3].entry.parent_count == 1 &&
+          !(root->index.rows[3].entry.flags & MM_CHUNK_LONER));
+    CHECK(trace.archives[1].fixture.index.count == 1 && trace.archives[1].fixture.index.rows[0].entry.number == 2);
+    CHECK(trace.archives[2].fixture.index.count == 1 && trace.archives[2].fixture.index.rows[0].entry.number == 3);
 
-    memset(&trace, 0, sizeof(trace));
+    init_assembly_trace(&trace);
     source_init(&source, &trace.source, complete, 14);
     compile_assembly(&source, &trace);
     CHECK(trace.source.error_count == 1 && trace.source.errors[0] == ertNoEndSubFile);
     CHECK(trace.children == 2 && trace.released == 2 && !trace.finished && !trace.finalize);
 
-    memset(&trace, 0, sizeof(trace));
+    init_assembly_trace(&trace);
     source_init(&source, &trace.source, complete, 8);
     trace.fail_create = 1;
     compile_assembly(&source, &trace);
     CHECK(trace.source.error_count == 1 && trace.source.errors[0] == ertOom);
     CHECK(!trace.children && !trace.released && !trace.finished && !trace.finalize);
 
-    memset(&trace, 0, sizeof(trace));
+    init_assembly_trace(&trace);
     source_init(&source, &trace.source, packed, SOURCE_COUNT(packed));
     trace.source.file_bytes = packed_bytes;
     trace.source.file_length = sizeof(packed_bytes);
     compile_assembly(&source, &trace);
     CHECK(trace.source.files == 1 && !trace.source.error_count && trace.writes == 1 && trace.finalize == 1);
 
-    memset(&trace, 0, sizeof(trace));
+    init_assembly_trace(&trace);
     source_init(&source, &trace.source, packed, SOURCE_COUNT(packed));
     trace.source.file_bytes = packed_bytes;
     trace.source.file_length = sizeof(packed_bytes);
@@ -3043,6 +3067,8 @@ static void chunky_assembly(void)
 }
 
 #undef TEST_CHUNK
+#undef TEST_KEY
+#undef TEST_CHUNK_TAG
 
 static int forest_entry(void *context, MMU32 index, MMChunkRecordKey *key, MMU32 *references)
 {

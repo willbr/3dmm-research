@@ -18,7 +18,6 @@
 #include "mm/file_ops.h"
 #include "mm/sound_payload.h"
 #include "mm/studio_resource.h"
-#include <cstring>
 ASSERTNAME
 
 namespace Chunky {
@@ -519,28 +518,8 @@ void Compiler::_Assemble(void)
     host.error_limit = [](void *context) {
         static_cast<Compiler *>(context)->_pmsnkError->ReportLine(PszLit("Too many errors - compilation aborted"));
     };
-    host.exists = [](void *context, MMChunkRecordKey key) -> int {
-        return static_cast<Compiler *>(context)->_pcfl->FFind(key.ctg, key.cno);
-    };
-    host.create = [](void *context, MMChunkRecordKey key) -> int {
-        return static_cast<Compiler *>(context)->_pcfl->FPutPv(pvNil, 0, key.ctg, key.cno);
-    };
-    host.set_name = [](void *context, MMChunkRecordKey key, const MMLexText *text) -> int {
-        auto compiler = static_cast<Compiler *>(context);
-        achar chars[MM_LEX_TEXT_CAPACITY];
-        std::memcpy(chars, &text->units, text->length * sizeof(achar));
-        String name;
-        name.SetRgch(chars, text->length);
-        return compiler->_pcfl->FSetName(key.ctg, key.cno, &name);
-    };
-    host.reaches = [](void *context, MMChunkRecordKey child, MMChunkRecordKey parent) -> int {
-        return static_cast<Compiler *>(context)->_pcfl->TIsDescendent(child.ctg, child.cno, parent.ctg, parent.cno) != tNo;
-    };
-    host.adopt = [](void *context, MMChunkRecordKey parent, MMChunkRecordKey child, MMU32 slot) -> int {
-        return static_cast<Compiler *>(context)->_pcfl->FAdoptChild(parent.ctg, parent.cno, child.ctg, child.cno, slot, fTrue);
-    };
-    host.set_loner = [](void *context, MMChunkRecordKey key) {
-        static_cast<Compiler *>(context)->_pcfl->SetLoner(key.ctg, key.cno, fTrue);
+    host.bind_writer = [](void *archive, MMArchiveWriter *writer) {
+        *writer = static_cast<PChunkyFile>(archive)->WriteOwnerIndex();
     };
     host.pack_format = [](void *, MMI32 format) -> int {
         if (!vpcodmUtil->FCanDo(format, fTrue))
