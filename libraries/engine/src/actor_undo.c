@@ -1,6 +1,7 @@
 /* Actor undo converted from engine actredit.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_undo.h"
+#include "mm/actor_transform_edit.h"
 #include "mm/scene_runtime.h"
 #include <stddef.h>
 #include <string.h>
@@ -72,6 +73,19 @@ void mm_actor_undo_tracks_changed(void *scene, const MMActorUndoServices *s)
     runtime.notice(runtime.context, MM_SCENE_DIRTY, 0);
     mm_scene_refresh_sound_indicator(&runtime);
 }
+
+void mm_actor_undo_update_range(void *scene, const MMI32 *closing, const MMActorUndoServices *s)
+{
+    MMSceneRuntimeServices runtime;
+    s->bind_runtime(s->context, scene, &runtime);
+    mm_scene_extend_range(&runtime);
+    if (closing)
+    {
+        runtime.events.owner->data.lastFrame = *closing;
+        runtime.notice(runtime.context, MM_SCENE_INVALIDATE_VIEWS_AND_SCROLLBARS, 0);
+    }
+}
+
 int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
 {
     MMMovieUndoContext base = *state->base;
@@ -89,19 +103,26 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
             view = s->view(s->context, base.movie);
             if (view && !s->text_mode(s->context, view))
                 s->select_actor(s->context, scene, old);
-            s->invalidate_range(s->context, scene);
+            mm_actor_undo_update_range(scene, NULL, s);
         }
         s->flush(s->context, base.movie);
         return applied;
     }
     if (state->track.track.events)
     {
-        MMI32 current_last = state->has_scene_last ? s->scene_last(s->context, scene) : 0;
-        int named = old && swap_name(state, base.movie, state->actor_id, s, 1);
+        MMActorSubrouteEditServices edit;
+        MMI32 current_last = 0;
+        int named;
         int applied = 0;
+        if (state->has_scene_last)
+        {
+            MMSceneRuntimeServices runtime;
+            s->bind_runtime(s->context, scene, &runtime);
+            current_last = runtime.events.owner->data.lastFrame;
+        }
+        named = old && swap_name(state, base.movie, state->actor_id, s, 1);
         if (named)
         {
-            MMActorSubrouteEditServices edit;
             s->bind_track_edit(s->context, old, &edit);
             applied = mm_actor_owner_exchange_track(edit.live, &state->track, base.frame, &edit);
         }
@@ -109,17 +130,14 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
         {
             int actor_view = state->sound || state->select_in_actor_view;
             mm_actor_undo_tracks_changed(scene, s);
-            if (state->sooner_later && s->thaw_actor)
-                s->thaw_actor(s->context, old);
+            if (state->sooner_later)
+                mm_actor_owner_freeze_time(edit.live, 0);
             view = actor_view ? s->view(s->context, base.movie) : NULL;
             if (!actor_view || (view && !s->text_mode(s->context, view)))
                 s->select_actor(s->context, scene, old);
-            s->invalidate_range(s->context, scene);
+            mm_actor_undo_update_range(scene, state->has_scene_last ? &state->scene_last : NULL, s);
             if (state->has_scene_last)
-            {
-                s->set_scene_last(s->context, scene, state->scene_last);
                 state->scene_last = current_last;
-            }
         }
         else if (named)
             swap_name(state, base.movie, state->actor_id, s, 1);
@@ -146,7 +164,7 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
         { scene=s->current_scene(s->context,base.movie); s->select_actor(s->context,scene,state->actor); }
         s->release(s->context,state->actor); state->actor=NULL;
     }
-    scene=s->current_scene(s->context,base.movie); s->invalidate_range(s->context,scene);
+    scene=s->current_scene(s->context,base.movie); mm_actor_undo_update_range(scene, NULL, s);
     state->actor=old;
     if (old) s->reset_actor(s->context,old);
     if (state->sound) s->play(s->context,base.movie); else s->flush(s->context,base.movie);

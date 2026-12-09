@@ -46098,3 +46098,33 @@ timing comparisons retained their previous retail differences. Marcus timing
 remained inconclusive with the available capture markers.
 
 Evidence is in `tmp/c89-actor-undo-live-track`.
+
+## C89 actor undo scene range (9 December 2026)
+
+Actor undo extends the live scene range through the C89 runtime. The C
+fixtures check that group undo extends the range after selection and marker
+refresh, and that a failed exchange skips the range update. Single-track
+undo restores the saved closing frame before refreshing the views and
+scrollbars. The fixtures also check that Sooner/Later thaw occurs after the
+marker refresh and before selection.
+
+All 63 selected SDL x64 checks and 38 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. Native SDL x64 and Classic x86 save/load
+fixtures matched all 15 traces per build. Studio and Marcus rebuilt, and
+Marcus relaunched.
+
+Live Studio route recording extended the closing frame from 1 to 7. Undo
+restored 1 and redo restored 7. Reopen reproduced the frame range and sampled
+poses, and the recorded movie matched the existing retail fixture byte for
+byte. Sooner/Later traces and saved movies matched their reference, as did
+the live transform and actor sound workflows.
+
+Suite `20261209T233852Z-6d0aafec` completed all 18 seek and playback runs.
+Studio, Marcus and retail presented all 31 authored positions in order. Both
+ports matched all seven retail seek images for the recorded route and 18 of
+24 for the transform and sound fixtures. The six other seek images and all
+three Studio sound requests matched the previous captures. The existing
+mixed-audio and Studio timing differences persisted. Marcus timing remained
+inconclusive with the available capture markers.
+
+Evidence is in `tmp/c89-actor-undo-range`.

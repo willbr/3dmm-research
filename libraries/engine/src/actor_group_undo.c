@@ -155,7 +155,7 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
     if (view && !s->text_mode(s->context, view))
         s->select_actor(s->context, scene, moves[count - 1].actor);
     mm_actor_undo_tracks_changed(scene, s);
-    s->invalidate_range(s->context, scene);
+    mm_actor_undo_update_range(scene, NULL, s);
     applied = 1;
 done:
     while (prepared)

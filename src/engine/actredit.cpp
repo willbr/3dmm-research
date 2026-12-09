@@ -491,7 +491,6 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
     s.view=[](void *,void *p)->void * { return static_cast<PMovie>(p)->PddgGet(0); };
     s.text_mode=[](void *,void *p) { return int(static_cast<PMovieView>(p)->FTextMode()); };
     s.select_actor=[](void *,void *p,void *actor) { static_cast<PScene>(p)->SelectActr(static_cast<PActor>(actor)); };
-    s.invalidate_range=[](void *,void *p) { static_cast<PScene>(p)->InvalFrmRange(); };
     s.reset_actor=[](void *,void *p) { static_cast<PActor>(p)->Reset(); };
     s.bind_track_edit = [](void *, void *p, MMActorSubrouteEditServices *edit) {
         *edit = static_cast<PActor>(p)->_SubrouteEditServices();
@@ -502,15 +501,6 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
         return mm_movie_exchange_text(actor, revision, name, frame, &edit);
     };
     s.release_template = [](void *, void *owner) { mm_template_owner_release(static_cast<PTemplate>(owner)); };
-    s.thaw_actor = [](void *, void *p) {
-        mm_actor_owner_freeze_time(&static_cast<PActor>(p)->_owner, 0);
-    };
-    s.scene_last = [](void *, void *p) -> MMI32 { return static_cast<PScene>(p)->NfrmLast(); };
-    s.set_scene_last = [](void *, void *p, MMI32 last) {
-        auto scene = static_cast<PScene>(p);
-        scene->_owner.data.lastFrame = last;
-        scene->Pmvie()->InvalViewsAndScb();
-    };
     return s;
 }
 

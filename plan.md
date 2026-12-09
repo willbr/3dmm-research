@@ -5515,8 +5515,16 @@ all revisions before modifying any actor and restores the failed actor and
 the applied prefix in reverse order. Studio supplies the actor services for
 each group evaluation, including rollback.
 
-Next, use the bound C89 scene runtime to extend the frame range and restore
-the saved closing frame during actor undo.
+Actor undo now extends the scene range directly through the C89 scene
+runtime after membership, text, single-track and group-track changes.
+Track undo reads the live closing frame before the exchange and restores
+the saved closing frame after extending the range. It then invalidates the
+views and scrollbars before playing or flushing sound. Sooner/Later undo
+thaws the live actor in C89 after the sound indicator refresh and before
+selection.
+
+Next, bind the scene content and actor ownership services so membership
+undo can add, remove and reset actors through the C89 owners.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

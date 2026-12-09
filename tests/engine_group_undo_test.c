@@ -24,7 +24,8 @@ typedef struct Fixture
     MMActorUndoState history[2];
     MMActorOwner actors[2];
     MMSceneOwner scene;
-    int restored, selected, dirtied, indicators, invalidated, flushed;
+    void *scene_actors[2];
+    int restored, selected, dirtied, indicators, range_queries, flushed;
     int restore_order[4];
     Child *retained_at_resize;
 } Fixture;
@@ -224,22 +225,44 @@ static void notice(void *p, int kind, int value)
     if (kind == MM_SCENE_DIRTY)
     {
         CHECK(f->restored == 2 * f->selected && f->selected == f->dirtied + 1 &&
-              f->invalidated == f->dirtied && f->flushed == 2 * f->dirtied + 1);
+              f->range_queries == 2 * f->dirtied && f->flushed == 2 * f->dirtied + 1);
         ++f->dirtied;
     }
     if (kind == MM_SCENE_SOUND_INDICATOR && f->dirtied > f->indicators)
     {
-        CHECK(!value && f->dirtied == f->invalidated + 1);
+        CHECK(!value && f->range_queries == 2 * f->indicators);
         ++f->indicators;
     }
 }
+static const MMActorOwner *track_actor_owner(void *p, void *actor)
+{
+    CHECK(((MMActorOwner *)actor)->runtime.scene == p);
+    return actor;
+}
+
+static void bind_range_actor(void *p, MMActorPlaybackServices *out)
+{
+    MMActorOwner *actor = p;
+    Fixture *f = actor->runtime.scene;
+    MMActorPlaybackServices playback = {0};
+    CHECK(actor == &f->actors[f->range_queries % 2] && f->selected == f->dirtied &&
+          f->indicators == f->dirtied && f->range_queries / 2 + 1 == f->dirtied);
+    ++f->range_queries;
+    playback.owner = actor;
+    playback.timeline.motion = mm_actor_track_motion_services();
+    *out = playback;
+}
+
 static void bind_track_runtime(void *p, void *scene, MMSceneRuntimeServices *out)
 {
     Fixture *f = p;
     MMSceneRuntimeServices runtime = {0};
     CHECK(p == scene);
     runtime.context = f;
+    runtime.events.context = f;
     runtime.events.owner = &f->scene;
+    runtime.events.actor_owner = track_actor_owner;
+    runtime.events.bind_actor_playback = bind_range_actor;
     runtime.playing = runtime.recording = idle;
     runtime.notice = notice;
     *out = runtime;
@@ -294,13 +317,6 @@ static void select_track_actor(void *p, void *scene, void *actor)
     ++f->selected;
 }
 
-static void invalidate_range(void *p, void *scene)
-{
-    Fixture *f = p;
-    CHECK(p == scene && f->dirtied == f->indicators && f->indicators == f->invalidated + 1);
-    ++f->invalidated;
-}
-
 static void test_track_moves(void)
 {
     Fixture f;
@@ -317,11 +333,14 @@ static void test_track_moves(void)
     s.view = track_movie;
     s.text_mode = actor_view;
     s.select_actor = select_track_actor;
-    s.invalidate_range = invalidate_range;
     for (failure = 0; failure < 4; ++failure)
     {
         init_moves(&f);
+        f.scene.data.firstFrame = 13;
         f.scene.data.lastFrame = 20;
+        f.scene.runtime.disabled |= MM_SCENE_EFFECT_ACTORS;
+        f.scene.members[MM_SCENE_ACTORS].count = 2;
+        f.scene.members[MM_SCENE_ACTORS].storage.buffers[0].data = (unsigned char *)f.scene_actors;
         f.move_services.child_state = child_state;
         for (i = 0; i < 2; ++i)
         {
@@ -330,8 +349,10 @@ static void test_track_moves(void)
             live[i] = f.actors[i].track.events = mm_actor_events_create(NULL, 0, 0);
             saved[i] = f.history[i].track.track.events = mm_actor_events_create(NULL, 0, 0);
             CHECK(live[i] && saved[i]);
+            f.scene_actors[i] = &f.actors[i];
             f.actors[i].runtime.scene = &f;
-            f.actors[i].runtime.first = f.history[i].track.first = 13;
+            f.actors[i].runtime.first = 13;
+            f.history[i].track.first = 25 + i;
             f.history[i].track.has_origin = 1;
             f.actors[i].runtime.origin.dxr = 5 + i;
             f.history[i].track.origin.dxr = 10 + i;
@@ -346,7 +367,8 @@ static void test_track_moves(void)
             CHECK(f.restore_order[0] == 0 && f.restore_order[1] == 1);
         if (failure == 3)
             CHECK(f.restore_order[2] == 1 && f.restore_order[3] == 0);
-        CHECK(f.selected == !failure && f.dirtied == !failure && f.indicators == !failure && f.invalidated == !failure);
+        CHECK(f.selected == !failure && f.dirtied == !failure && f.indicators == !failure);
+        CHECK(f.range_queries == 2 * !failure && f.scene.data.lastFrame == (failure ? 20 : 26));
         CHECK(f.flushed == (failure == 1 ? 1 : 2));
         for (i = 0; i < 2; ++i)
         {
@@ -359,7 +381,7 @@ static void test_track_moves(void)
         {
             f.scene.data.currentFrame = 17;
             CHECK(mm_actor_move_group_toggle_tracks(f.moves, &f.move_services, &s));
-            CHECK(f.dirtied == 2 && f.indicators == 2 && f.invalidated == 2);
+            CHECK(f.dirtied == 2 && f.indicators == 2 && f.range_queries == 4 && f.scene.data.lastFrame == 26);
             for (i = 0; i < 2; ++i)
                 CHECK(f.actors[i].runtime.origin.dxr == 5 + i);
         }

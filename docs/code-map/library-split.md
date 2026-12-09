@@ -6658,9 +6658,16 @@ refreshes the sound indicator through the scene runtime before updating
 selection and the range. Group track undo commits every exchange and updates
 selection before publishing the dirty state and marker once. An unsuccessful
 group exchange restores the previous tracks without these completion effects.
-It retains the outgoing actor before removal/replacement, publishes changed IDs
-before insertion, retains name/ID mutations on insertion failure, and releases
-the incoming snapshot before clearing its pointer. Range invalidation precedes
+Sooner/Later track undo thaws the live actor after the marker refresh and
+before selection. Single, group, text and membership undo extend the frame
+range through the bound C89 scene runtime. Single-track history can also
+carry a closing frame. It captures the live end before exchanging tracks,
+extends the range after selection, restores the saved end, and publishes a
+view and scrollbar refresh before exchanging the history value.
+Membership undo retains the outgoing actor before removal or replacement,
+publishes changed IDs before insertion, retains name and ID mutations on
+insertion failure, and releases
+the incoming snapshot before clearing its pointer. Range extension precedes
 transferring/resetting the outgoing actor. Sound undo plays the queue; other undo
 flushes it. Redo preserves virtual undo dispatch and restores its temporary frame
 even on failure, without overwriting snapshot/ID changes made during the toggle.
