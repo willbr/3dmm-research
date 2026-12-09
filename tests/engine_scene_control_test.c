@@ -18,6 +18,8 @@
             exit(1);                                                                                                   \
         }                                                                                                              \
     } while (0)
+#include "scene_world_fixture.h"
+
 typedef struct Object
 {
     int id, view;
@@ -40,6 +42,7 @@ typedef struct Host
     SceneMemberMemory members;
     MMFrameSoundQueue sounds;
     MMPlaybackState playback_state;
+    SceneWorldFixture world;
     MMBodyRuntimeServices body_services;
     MMActorPath empty_route;
     Undo *undo;
@@ -329,9 +332,19 @@ static void bind_prerender_actor(void *p, MMActorPlaybackServices *out)
     services.effects.renderer.body = &object->host->body_services;
     *out = services;
 }
-static void snapshot(void *p, int begin)
+static void world_rendered(void *p, const MMRenderFrame *frame)
 {
-    event(p, begin ? 93 : 92);
+    (void)frame;
+    event(p, 93);
+}
+static void world_restored(void *p)
+{
+    event(p, 92);
+}
+static int scene_world_scope(void *p, MMWorldAccess access, MMWorldApply apply, const void *request)
+{
+    Host *h = p;
+    return with_scene_world(&h->world, access, apply, request);
 }
 static void bind_runtime(void *p, MMSceneRuntimeServices *out)
 {
@@ -341,7 +354,7 @@ static void bind_runtime(void *p, MMSceneRuntimeServices *out)
     s.events.owner = &h->owner;
     s.playing = playing;
     s.events.bind_actor_playback = bind_prerender_actor;
-    s.snapshot = snapshot;
+    s.with_world = scene_world_scope;
     *out = s;
 }
 static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *q)
@@ -409,6 +422,7 @@ static void test_playback_caption_runtime(void)
     int i;
     init(&h, 1);
     init_scene_members(&h.owner, &h.members);
+    init_scene_world(&h.world, &h, world_rendered, world_restored);
     h.owner.data.firstFrame = 0;
     s = playback(&h);
     CHECK(mm_scene_member_append(&h.owner, MM_SCENE_ACTORS, &h.objects[6]));
@@ -439,6 +453,7 @@ static void test_playback_caption_runtime(void)
     h.fail = 2;
     mm_scene_stop_playing(&s);
     expect(&h, stopped, 7);
+    dispose_scene_world(&h.world);
 }
 static void test_playback(void)
 {
@@ -447,6 +462,7 @@ static void test_playback(void)
     int i;
     init(&h, 1);
     init_scene_members(&h.owner, &h.members);
+    init_scene_world(&h.world, &h, world_rendered, world_restored);
     s = playback(&h);
     for (i = 0; i < 3; ++i)
         CHECK(mm_scene_member_append(&h.owner, MM_SCENE_ACTORS, &h.objects[i]));
@@ -478,6 +494,7 @@ static void test_playback(void)
         const int e[] = {92};
         expect(&h, e, 1);
     }
+    dispose_scene_world(&h.world);
 }
 static int startup_view_mode(void *p)
 {
@@ -566,6 +583,7 @@ static void test_prepare_playback(void)
         int i;
         init(&h, 1);
         init_scene_members(&h.owner, &h.members);
+        init_scene_world(&h.world, &h, world_rendered, world_restored);
         h.fail = fail;
         h.sounds.duration = MM_FRAME_SOUND_SHORT;
         h.owner.runtime.disabled = MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_TEXTS;
@@ -613,6 +631,7 @@ static void test_prepare_playback(void)
         CHECK(mm_scene_prepare_playback(&h.sounds, &selection, &runtime, &play) == !fail);
         expect(&h, trace, fail == 1 ? 10 : (fail == 2 ? 13 : 17));
         mm_scene_track_dispose(track);
+        dispose_scene_world(&h.world);
     }
 }
 static int read(const MMSceneIO *io, MMU32 number, MMReadReceiver receive, void *out)

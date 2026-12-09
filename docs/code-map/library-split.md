@@ -1811,6 +1811,11 @@ the actor's lifetime and timeline to decide what belongs in the snapshot.
 The body runtime maintains balanced visibility counts when the scene captures
 or restores the snapshot.
 
+Capture and restore borrow the world through the same scoped binding used
+by live rendering. Capture copies the working colour and depth buffers.
+Playback stop reloads the retained background before restoring actor
+visibility and caption bounds.
+
 `scene_runtime.c` owns persistent event-cursor/effect-mask/background-sound-frame
 state, forward/backward frame sequencing, same-frame replay, actor/text forcing,
 range extension and two-pass actor prerender decisions. The native Scene stores

@@ -43,8 +43,8 @@ extern "C"
         MMSceneEventServices events;
         int (*playing)(void *);
         int (*recording)(void *);
-        void (*snapshot)(void *, int begin); /* Alternate host without world services. */
         void (*notice)(void *, int notice, int value);
+        /* Lend the live world for prerender capture and background restore. */
         MMWorldScope with_world;
     } MMSceneRuntimeServices;
     /* Lend the active scene runtime for one guarded, synchronous operation. */

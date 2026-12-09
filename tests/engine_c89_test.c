@@ -32,6 +32,8 @@ static void check(int condition, int line)
 }
 #define CHECK(condition) check((condition), __LINE__)
 
+#include "scene_world_fixture.h"
+
 typedef struct PolledHost
 {
     MMPolledFrameWait wait;
@@ -1088,6 +1090,7 @@ typedef struct AlarmFixture
     MMAlarmPlayback clock;
     MMMovieScenes scenes;
     MMSceneOwner scene, replacement;
+    SceneWorldFixture world, replacement_world;
     MMFrameSoundQueue sounds;
     MMPlaybackU32 now, clock_start;
     MMPlaybackI32 delay, volume;
@@ -1147,19 +1150,27 @@ static void alarm_volume(void *p, MMPlaybackI32 volume)
     alarm_record(f, ALARM_VOLUME);
     f->volume = volume;
 }
-static void alarm_snapshot(void *p, int start)
+static void alarm_world_restored(void *p)
 {
     MMSceneOwner *scene = p;
     AlarmFixture *f = scene->movie;
-    CHECK(!start && f->scenes.open == scene);
+    CHECK(f->scenes.open == scene);
     alarm_record(f, ALARM_END_PRERENDER);
+}
+static int alarm_world_scope(void *p, MMWorldAccess access, MMWorldApply apply, const void *request)
+{
+    MMSceneOwner *scene = p;
+    AlarmFixture *f = scene->movie;
+    SceneWorldFixture *world = scene == &f->replacement ? &f->replacement_world : &f->world;
+    CHECK(access == MM_WORLD_BIND_BACKGROUND && f->scenes.open == scene);
+    return with_scene_world(world, access, apply, request);
 }
 static void alarm_bind_runtime(void *p, MMSceneRuntimeServices *out)
 {
     MMSceneRuntimeServices s = {0};
     s.context = p;
     s.events.owner = p;
-    s.snapshot = alarm_snapshot;
+    s.with_world = alarm_world_scope;
     *out = s;
 }
 static MMSceneOwner *alarm_scene_owner(void *p)
@@ -1268,6 +1279,8 @@ static void check_alarm_playback(void)
     views.count = views.ready = 1;
     views.storage.buffers[0].data = (unsigned char *)&view;
     f.scene.movie = f.replacement.movie = &f;
+    init_scene_world(&f.world, &f.scene, NULL, alarm_world_restored);
+    init_scene_world(&f.replacement_world, &f.replacement, NULL, alarm_world_restored);
     f.scenes.open = &f.scene;
     f.alarm_ok = 1;
     mm_playback_state_init(&f.state);
@@ -1355,6 +1368,8 @@ static void check_alarm_playback(void)
     CHECK(mm_alarm_playback_set_paused(&f.clock, &f.state, 1, &s) == -32);
     CHECK(f.clock.paused);
     ALARM_EXPECT(&f, pause);
+    dispose_scene_world(&f.replacement_world);
+    dispose_scene_world(&f.world);
 }
 
 static void check_click_resume(void)
@@ -1567,6 +1582,7 @@ typedef struct PlayRuntimeFixture
     MMMovieScenes scenes;
     MMMovieState movie;
     MMSceneOwner scene;
+    SceneWorldFixture world;
     MMActorOwner actor;
     MMActorMotionSound replay_cue;
     MMBodyState body;
@@ -1743,11 +1759,26 @@ static void play_runtime_bind_actor(void *object, MMActorPlaybackServices *out)
     services.owner = actor;
     *out = services;
 }
-static void play_runtime_snapshot(void *p, int start)
+static void play_runtime_rendered(void *p, const MMRenderFrame *frame)
 {
     PlayRuntimeFixture *f = p;
-    CHECK(f->playback.playing == start && f->runtime.sounds.count == 1);
-    output_record(&f->output, start ? 'K' : 'H');
+    const MMMovieLiveFrame *position = mm_scene_playback_position(&f->scene);
+    CHECK(f->playback.playing && f->runtime.sounds.count == 1);
+    CHECK(frame->scene->position.phase == (position ? position->phase : 0));
+    if (position)
+        CHECK(frame->scene->position.frame == position->frame);
+    output_record(&f->output, 'K');
+}
+static void play_runtime_restored(void *p)
+{
+    PlayRuntimeFixture *f = p;
+    CHECK(!f->playback.playing && f->runtime.sounds.count == 1);
+    output_record(&f->output, 'H');
+}
+static int play_runtime_world(void *p, MMWorldAccess access, MMWorldApply apply, const void *request)
+{
+    PlayRuntimeFixture *f = p;
+    return with_scene_world(&f->world, access, apply, request);
 }
 static void play_runtime_bind_scene(void *p, MMSceneRuntimeServices *runtime);
 static void play_runtime_bind_playback(void *p, MMScenePlaybackServices *playback)
@@ -1826,7 +1857,7 @@ static void play_runtime_bind_scene(void *p, MMSceneRuntimeServices *runtime)
     s.events.bind_actor_playback = play_runtime_actor_services;
     s.notice = play_runtime_seek_notice;
     s.playing = play_runtime_playing;
-    s.snapshot = play_runtime_snapshot;
+    s.with_world = play_runtime_world;
     *runtime = s;
 }
 static void check_play_runtime(void)
@@ -1912,6 +1943,7 @@ static void check_play_runtime(void)
         f.playback.pausing = scenario == CLICK_WAIT || scenario == SOUND_WAIT || scenario == STOP_REFRESH_FAILURE;
         f.playback.wait = scenario == SOUND_WAIT ? MM_PLAYBACK_WAIT_SOUND : MM_PLAYBACK_WAIT_NONE;
         f.playback.oldSoundsEnabled = scenario == SOUND_WAIT;
+        init_scene_world(&f.world, &f, play_runtime_rendered, play_runtime_restored);
         play_runtime_init_queue(&f);
         if (scenario == SOUND_WAIT)
         {
@@ -1936,6 +1968,7 @@ static void check_play_runtime(void)
             CHECK(f.output.interval == MM_FRAME_SOUND_SHORT);
         mm_frame_sound_queue_dispose(queue);
         CHECK(f.output.refs == 1);
+        dispose_scene_world(&f.world);
     }
 }
 

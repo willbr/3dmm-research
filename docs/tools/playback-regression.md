@@ -45674,3 +45674,31 @@ recorded retail captures. Both ports reproduced their 60 seek images and
 verdicts repeated, including the existing differences.
 
 Evidence is in `tmp/c89-prerender-typed-actors`.
+
+## Scoped C89 world capture and restore (9 December 2026)
+
+Scene prerender and playback stop now bind the world directly. The C
+controller fixtures use a retained background and real colour and depth
+buffers. They verify the copied pixels and detached depth on capture, and
+the reloaded pixels and retained depth on restore. The render check verifies
+the current frame publication and ignores a stale one. The alarm fixture
+restores the world belonging to the scene open after view refresh, including
+when that refresh switches scenes.
+
+All 57 focused x64 checks, 27 standalone x86 checks, nine Classic x86
+checks and five additional native x64 checks passed. The native world,
+scene runtime, scene content, scene event, actor and Classic sound traces
+matched their references. Studio and Marcus rebuilt, and Marcus relaunched.
+
+Live Studio reproduced ten actor seeks and 120 stepped frames across
+actor-audio and dissolve, with the same twelve actor-audio requests.
+Two ordinary stops each in dissolve and scrolling-text restored the actor
+and caption state of the stopped frame. The dissolve canvases matched
+direct seeks to those frames.
+
+Suite `20261209T213240Z-6ae171da` completed all six dissolve runs using the
+recorded retail captures. SDL Studio and Marcus each reproduced their
+60 seek images and 60 playback frame positions from the previous suite.
+All 18 retail verdicts repeated, including the existing differences.
+
+Evidence is in `tmp/c89-scene-world-binding`.

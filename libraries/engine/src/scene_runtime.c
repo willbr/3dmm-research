@@ -427,12 +427,7 @@ void mm_scene_prerender(int start_now, const MMSceneRuntimeServices *s)
         }
     }
     if (count > 0)
-    {
-        if (s->with_world)
-            s->with_world(c, MM_WORLD_BIND_RENDER, capture_world_snapshot, s);
-        else
-            s->snapshot(c, 1);
-    }
+        s->with_world(c, MM_WORLD_BIND_RENDER, capture_world_snapshot, s);
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++i)
     {
         MMActorRuntime *runtime;
@@ -457,10 +452,7 @@ void mm_scene_end_prerender(const MMSceneRuntimeServices *s)
     const MMSceneOwner *owner = s->events.owner;
     MMI32 i;
     MMActorPlaybackServices actor;
-    if (s->with_world)
-        s->with_world(s->context, MM_WORLD_BIND_BACKGROUND, restore_world_snapshot, NULL);
-    else
-        s->snapshot(s->context, 0);
+    s->with_world(s->context, MM_WORLD_BIND_BACKGROUND, restore_world_snapshot, NULL);
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++i)
     {
         bind_prerender_actor(&actor, i, s);

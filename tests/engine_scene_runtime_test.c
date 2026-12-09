@@ -18,6 +18,8 @@
             exit(1);                                                                                                   \
         }                                                                                                              \
     } while (0)
+#include "scene_world_fixture.h"
+
 typedef struct Object
 {
     int id, fail, seek_started;
@@ -223,15 +225,6 @@ static int recording(void *p)
 {
     return ((Fixture *)p)->recording;
 }
-static void snapshot(void *p, int begin)
-{
-    Fixture *f = (Fixture *)p;
-    if (begin)
-        ++f->snapshots;
-    else
-        ++f->ends;
-    log_op(f, begin ? 100 : 101);
-}
 static void notice(void *p, int kind, int value)
 {
     Fixture *f = (Fixture *)p;
@@ -284,7 +277,6 @@ static void init(Fixture *f)
     s->events.with_caption = with_seek_caption;
     s->playing = playing;
     s->recording = recording;
-    s->snapshot = snapshot;
     s->notice = notice;
 }
 static void append(Fixture *f, MMI32 frame, int kind, MMI32 bytes, const void *payload)
@@ -931,10 +923,35 @@ static void actor_owner_lifetimes(MMI32 partial_first)
 typedef struct PrerenderActors
 {
     Fixture scene;
+    SceneWorldFixture world;
     MMBodyRuntimeServices body_services;
     RuntimeActor actors[3];
     PrerenderBody bodies[3];
 } PrerenderActors;
+
+static void prerender_rendered(void *p, const MMRenderFrame *frame)
+{
+    PrerenderActors *f = p;
+    const MMMovieLiveFrame *position = mm_scene_playback_position(&f->scene.owner);
+    CHECK(frame->scene->position.phase == (position ? position->phase : 0));
+    if (position)
+        CHECK(frame->scene->position.frame == position->frame);
+    ++f->scene.snapshots;
+    log_op(&f->scene, 100);
+}
+
+static void prerender_restored(void *p)
+{
+    PrerenderActors *f = p;
+    ++f->scene.ends;
+    log_op(&f->scene, 101);
+}
+
+static int prerender_world(void *p, MMWorldAccess access, MMWorldApply apply, const void *request)
+{
+    PrerenderActors *f = p;
+    return with_scene_world(&f->world, access, apply, request);
+}
 
 static void init_prerender_actors(PrerenderActors *f, int count)
 {
@@ -944,6 +961,8 @@ static void init_prerender_actors(PrerenderActors *f, int count)
     init(scene);
     scene->playing = 1;
     scene->services.events.bind_actor_playback = bind_actor_playback;
+    scene->services.with_world = prerender_world;
+    init_scene_world(&f->world, f, prerender_rendered, prerender_restored);
     f->body_services = prerender_body_services();
     for (i = 0; i < count; ++i)
     {
@@ -974,6 +993,7 @@ static void dispose_prerender_actors(PrerenderActors *f)
     }
     mm_scene_track_dispose(f->scene.frames);
     mm_scene_owner_remove_background(&f->scene.owner);
+    dispose_scene_world(&f->world);
 }
 
 static void prerender_frame_boundaries(void)
@@ -1004,6 +1024,8 @@ static void prerender_frame_boundaries(void)
             scene->owner.runtime.next_event = 3;
             scene->owner.data.currentFrame = actor->state.frame = 4;
         }
+        scene->owner.runtime.publication.phase = MM_MOVIE_FRAME_COMMITTED;
+        scene->owner.runtime.publication.frame = scenario == EXPLICIT_START ? 3 : scene->owner.data.currentFrame;
         mm_scene_prerender(scenario == IDLE || scenario == EXPLICIT_START, &scene->services);
         CHECK(scene->snapshots == cached && actor->prerendered == cached && body->state.shape.hidden == cached);
         CHECK(body->attached == !cached);
@@ -1016,22 +1038,21 @@ static void prerender_frame_boundaries(void)
     }
 }
 
-static void prerender_owner_snapshot(void *p, int begin)
+static void prerender_owner_rendered(void *p, const MMRenderFrame *frame)
 {
     PrerenderActors *f = p;
-    if (begin)
-    {
-        CHECK(f->bodies[0].attached && !f->actors[0].owner.runtime.prerendered);
-        CHECK(!f->bodies[1].attached && !f->bodies[2].attached);
-        CHECK(f->bodies[1].state.shape.hidden == (f->scene.snapshots ? 1 : 2));
-        CHECK(f->bodies[2].state.shape.hidden == 1 && f->actors[2].owner.runtime.life_dirty);
-        ++f->scene.snapshots;
-    }
-    else
-    {
-        CHECK(!f->bodies[0].attached && f->actors[0].owner.runtime.prerendered);
-        ++f->scene.ends;
-    }
+    CHECK(f->bodies[0].attached && !f->actors[0].owner.runtime.prerendered);
+    CHECK(!f->bodies[1].attached && !f->bodies[2].attached);
+    CHECK(f->bodies[1].state.shape.hidden == (f->scene.snapshots ? 1 : 2));
+    CHECK(f->bodies[2].state.shape.hidden == 1 && f->actors[2].owner.runtime.life_dirty);
+    prerender_rendered(p, frame);
+}
+
+static void prerender_owner_restored(void *p)
+{
+    PrerenderActors *f = p;
+    CHECK(!f->bodies[0].attached && f->actors[0].owner.runtime.prerendered);
+    prerender_restored(p);
 }
 
 static void actor_owner_prerender(void)
@@ -1043,7 +1064,8 @@ static void actor_owner_prerender(void)
     MMI32 camera = 2, freeze = 0;
     int i;
     init_prerender_actors(&f, 3);
-    scene->services.snapshot = prerender_owner_snapshot;
+    f.world.rendered = prerender_owner_rendered;
+    f.world.restored = prerender_owner_restored;
     playback.context = scene;
     playback.owner = &scene->owner;
     playback.bind_runtime = bind_runtime;

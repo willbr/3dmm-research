@@ -5428,8 +5428,14 @@ body bindings. The runtime reads the actor's timeline and cached visibility
 flag directly, and changes visibility through the shared body runtime. The
 alternate actor callbacks have been removed.
 
-Next, move the remaining scene runtime fixtures onto the C89 world binding
-and remove the alternate snapshot hook.
+Prerender capture and playback stop now use the C89 world binding exclusively.
+The controller fixtures copy working RGB and depth into the background and
+reload the retained background before restoring actors and captions. The
+alternate snapshot hook has been removed.
+
+Next, bind the live scene runtime for thumbnail capture so the C89 controller
+can seek to the opening frame and restore the playhead without the native
+frame-seek adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
