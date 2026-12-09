@@ -1,16 +1,13 @@
 #include "movie_chomp.h"
-#include "handle_services.h"
 #include "movie_archive_host.h"
-#include "mm/actor_persistence.h"
+#include "mm/actor_motion.h"
 #include "mm/chunky_decompile.h"
 #include "mm/movie_listing.h"
 #include "mm/movie_session.h"
 #include "mm/wide.h"
-#include "actor.h"
+#include <cstring>
 
 ASSERTNAME
-
-using namespace ActorEvent;
 
 /*
 
@@ -357,238 +354,125 @@ static bool DumpSceneEventGroups(MMChunkOwnerRead *reader, MMU32 number, PMSNK e
     return startOk && frameOk;
 }
 
-void DumpActorEvent(PChunkyFile pcfl, PMSNK pmsnk, PMSNK pmsnkError, PGeneralGroup pggaev, long iaev)
+static void DumpActorEvent(const MMActorEventTable *events, MMU32 index)
 {
-    // long iaev;
-    // PGeneralGroup pggaev = pvNil;
-    Base aev;
-    long indent = 48;
+    MMActorEvent event;
+    mm_actor_events_get_fixed(events, index, &event);
+    const int indent = 48;
+    const int detail = indent + 8;
+    printf("%*sActorEvent(\n", indent, "");
+    printf("%*s\tnfrm=%d,\n", indent, "", static_cast<int>(event.nfrm));
+    printf("%*s\trtel.irpt=%d,\n", indent, "", static_cast<int>(event.rtel.irpt));
+    printf("%*s\trtel.dwrOffset=%ld,\n", indent, "", static_cast<long>(event.rtel.dwrOffset));
+    printf("%*s\trtel.dnfrm=%d,\n", indent, "", static_cast<int>(event.rtel.dnfrm));
 
-    pggaev->GetFixed(iaev, &aev);
-
-    printf("%*.sActorEvent(\n", indent, "");
-    printf("%*.s\tnfrm=%d,\n", indent, "", aev.nfrm);
-    printf("%*.s\trtel.irpt=%d,\n", indent, "", aev.rtel.irpt);
-    printf("%*.s\trtel.dwrOffset=%ld,\n", indent, "", aev.rtel.dwrOffset);
-    printf("%*.s\trtel.dnfrm=%d,\n", indent, "", aev.rtel.dnfrm);
-
-    indent += 8;
-
-    switch (aev.aet)
+    switch (event.aet)
     {
-    case aetActn:
-        Action aevactn;
-        ulong grfactn;
-        pggaev->Get(iaev, &aevactn);
-        printf("%*.sAction(\n", indent, "");
-        printf("%*.s\tanid=%d,\n", indent, "", aevactn.anid);
-        printf("%*.s\tceln=%d\n", indent, "", aevactn.celn);
-        printf("%*.s)\n", indent, "");
-        break;
-
-    case aetAdd:
-        Add aevadd;
-        RouteDistancePoint rpt;
-
-        // Set the translation for the subroute
-        pggaev->Get(iaev, &aevadd);
-        printf("%*.sAdd(\n", indent, "");
-        printf("%*.s\tdxr=%ld,\n", indent, "", aevadd.dxr);
-        printf("%*.s\tdyr=%ld,\n", indent, "", aevadd.dyr);
-        printf("%*.s\tdzr=%ld\n", indent, "", aevadd.dzr);
-        printf("%*.s)\n", indent, "");
-        break;
-
-    case aetRem:
-        printf("%*.sRemove()\n", indent, "");
-        break;
-
-    case aetCost:
-        Costume aevcost;
-        pggaev->Get(iaev, &aevcost);
-        printf("%*.sCostume()\n", indent, "");
-        break;
-
-    case aetRotF: {
-        BMAT34 bmat34fwd;
-        // Actors are xformed in _FDoFrm, Rotate or Scale
-        pggaev->Get(iaev, &bmat34fwd);
-        printf("%*.sRotF(bmat34fwd)\n", indent, "");
+    case MM_ACTOR_ACTION: {
+        MMI32 action[2];
+        mm_actor_events_get_payload(events, index, action);
+        printf("%*sAction(\n", detail, "");
+        printf("%*s\tanid=%d,\n", detail, "", static_cast<int>(action[0]));
+        printf("%*s\tceln=%d\n", detail, "", static_cast<int>(action[1]));
+        printf("%*s)\n", detail, "");
         break;
     }
-
-    case aetRotH: {
-        BMAT34 bmat34fwd;
-        // Actors are xformed in _FDoFrm, Rotate or Scale
-        pggaev->Get(iaev, &bmat34fwd);
-        printf("%*.sRotH(bmat34fwd)\n", indent, "");
+    case MM_ACTOR_ADD:
+    case MM_ACTOR_MOVE: {
+        const bool add = event.aet == MM_ACTOR_ADD;
+        MMI32 translation[3];
+        std::memcpy(translation, mm_actor_events_payload(events, index, nullptr), sizeof(translation));
+        printf("%*s%s(\n", detail, "", add ? "Add" : "Move");
+        printf("%*s\t%s=%ld%s\n", detail, "", add ? "dxr" : "dxyz.dxr", static_cast<long>(translation[0]), add ? "," : "");
+        printf("%*s\t%s=%ld%s\n", detail, "", add ? "dyr" : "dxyz.dxr", static_cast<long>(translation[1]), add ? "," : "");
+        printf("%*s\t%s=%ld\n", detail, "", add ? "dzr" : "dxyz.dxr", static_cast<long>(translation[2]));
+        printf("%*s)\n", detail, "");
         break;
     }
-
-    case aetPull: {
-        // Actors are xformed in _FDoFrm, Rotate or Scale
-        Stretch stretch;
-        pggaev->Get(iaev, &stretch);
-        printf("%*.sPull()\n", indent, "");
-        break;
+    case MM_ACTOR_REMOVE: printf("%*sRemove()\n", detail, ""); break;
+    case MM_ACTOR_COSTUME: printf("%*sCostume()\n", detail, ""); break;
+    case MM_ACTOR_ROTATE_FORWARD: printf("%*sRotF(bmat34fwd)\n", detail, ""); break;
+    case MM_ACTOR_ROTATE_HERE: printf("%*sRotH(bmat34fwd)\n", detail, ""); break;
+    case MM_ACTOR_STRETCH: printf("%*sPull()\n", detail, ""); break;
+    case MM_ACTOR_SIZE: printf("%*sSize()\n", detail, ""); break;
+    case MM_ACTOR_STEP: printf("%*sStep()\n", detail, ""); break;
+    case MM_ACTOR_FREEZE: printf("%*sFreeze()\n", detail, ""); break;
+    case MM_ACTOR_TWEAK: printf("%*sTweak()\n", detail, ""); break;
+    case MM_ACTOR_SOUND: printf("%*sSound()\n", detail, ""); break;
     }
-
-    case aetSize: {
-        // Actors are xformed in _FDoFrm, Rotate or Scale
-        BRS scale;
-        pggaev->Get(iaev, &scale);
-        printf("%*.sSize()\n", indent, "");
-        break;
-    }
-
-    case aetStep: { // Exists for timing control (eg walk in place)
-        BRS dwrStep;
-        pggaev->Get(iaev, &dwrStep);
-        // Force the location to the step event
-        // Avoids incorrect event ordering on static segments
-        if (rZero == dwrStep)
-        {
-            // _rtelCur = aev.rtel;
-            // _GetXyzFromRtel(&_rtelCur, &_xyzCur);
-        }
-        printf("%*.sStep()\n", indent, "");
-        break;
-    }
-
-    case aetFreeze: {
-        int32_t fFrozen; //_fFrozen is a bit
-        pggaev->Get(iaev, &fFrozen);
-        // _fFrozen = FPure(fFrozen);
-        printf("%*.sFreeze()\n", indent, "");
-        break;
-    }
-
-    case aetTweak: {
-        RoutePoint xyzCur;
-        pggaev->Get(iaev, &xyzCur);
-        // The actual locating of the actor is done in _FDoFrm or FTweakRoute
-        printf("%*.sTweak()\n", indent, "");
-        break;
-    }
-
-    case aetSnd:
-        printf("%*.sSound()\n", indent, "");
-        break;
-
-    
-
-    case aetMove: {
-        RoutePoint dxyz;
-        pggaev->Get(iaev, &dxyz);
-        printf("%*.sMove(\n", indent, "");
-        printf("%*.s\tdxyz.dxr=%ld\n", indent, "", dxyz.dxr);
-        printf("%*.s\tdxyz.dxr=%ld\n", indent, "", dxyz.dyr);
-        printf("%*.s\tdxyz.dxr=%ld\n", indent, "", dxyz.dzr);
-        printf("%*.s)\n", indent, "");
-        break;
-    }
-
-
-    default:
-        printf("%*.sUnknown ActorEventType\n", indent, "");
-    }
-
-    indent -= 8;
-
-    printf("%*.s)\n", indent, "");
-
+    printf("%*s)\n", indent, "");
 }
 
-void DumpActorEvents(PChunkyFile pcfl, PMSNK pmsnk, PMSNK pmsnkError, ChunkNumber cno)
+static void DumpActorEventGroup(void *, const MMActorEventTable *events)
 {
-    ChildChunkIdentification kid;
-    printf("\t\t\t\t\tactor_events = [\n");
-
-    //
-    // Count the number of scenes in the movie
-    //
-    ChildChunkID chid;
-    for (chid = 0; pcfl->FGetKidChidCtg(kctgActr, cno, chid, kctgGgae, &kid); chid++)
-    {
-        PGeneralGroup pggaev = pvNil;
-        DataBlock data_block; 
-
-        pcfl->FFind(kctgGgae, kid.cki.cno, &data_block);
-        short bo;
-
-        pggaev = GeneralGroup::PggRead(&data_block, &bo);
-
-        long iaev;
-        Base aev;
-
-        printf("%*.s// length: %d\n", 48, "", pggaev->IvMac());
-
-        for (iaev = 0; iaev < pggaev->IvMac(); iaev++)
-        {
-            
-
-            DumpActorEvent(pcfl, pmsnk, pmsnkError, pggaev, iaev);
-        }
-    }
-    printf("\t\t\t\t\t]\n");
+    const MMI32 count = mm_actor_events_count(events);
+    printf("%*s// length: %d\n", 48, "", static_cast<int>(count));
+    for (MMI32 index = 0; index < count; ++index)
+        DumpActorEvent(events, index);
 }
 
-static MMActorPath *ReadActorPath(DataBlock &block)
+static void DumpActorRoute(void *context, const MMActorPath *path)
 {
-    const auto allocator = CollectionAllocator();
-    const MMActorPathFactory factory = {&allocator, DebugShip(1, 0)};
-    return mm_actor_block_path(block.CoreBlock(), nullptr, KauaiDecodeBlockHandle, &factory);
-}
-
-void DumpActorsPath(PChunkyFile pcfl, PMSNK pmsnk, PMSNK pmsnkError, PDataBlock pdata_block)
-{
-    int indent = 40;
-
-    printf("%*.s" "path = [\n", indent, "");
-    MMActorPath *path = ReadActorPath(*pdata_block);
-    if (!path)
-        return;
+    const bool detached = *static_cast<const bool *>(context);
+    const char *indent = detached ? "\t" : "                                                ";
     const MMI32 count = mm_actor_path_count(path);
-    printf("%*.s" "\t//length of path: %d\n", indent, "", count);
-
-    indent += 8;
-    for (MMI32 irdp = 0; irdp < count; ++irdp)
+    if (!detached)
+        printf("%*s\t//length of path: %d\n", 40, "", static_cast<int>(count));
+    for (MMI32 index = 0; index < count; ++index)
     {
-        MMActorRoutePoint rdp;
-        mm_actor_path_get(path, irdp, &rdp);
-        printf("%*.s" "RouteDistancePoint(\n", indent, "");
-        printf("%*.s" "\t{x=%d, y=%d, z=%d},\n", indent, "", rdp.xyz.dxr, rdp.xyz.dyr, rdp.xyz.dzr);
-        printf("%*.s" "\tdwr=%d\n", indent, "", rdp.dwr);
-        printf("%*.s" ")\n", indent, "");
+        MMActorRoutePoint point;
+        mm_actor_path_get(path, index, &point);
+        if (detached)
+            printf("\t// %d\n", static_cast<int>(index));
+        printf("%sRouteDistancePoint(\n", indent);
+        printf("%s\t{x=%d, y=%d, z=%d},\n", indent,
+               static_cast<int>(point.xyz.dxr), static_cast<int>(point.xyz.dyr), static_cast<int>(point.xyz.dzr));
+        printf("%s\tdwr=%d\n", indent, static_cast<int>(point.dwr));
+        printf("%s)\n", indent);
     }
-    mm_actor_path_release(path);
-    indent -= 8;
-    
-    printf("%*.s" "]\n", indent, "");
 }
 
-void DumpSceneActors(PChunkyFile pcfl, PMSNK pmsnk, PMSNK pmsnkError, ChunkNumber cno)
+static void ReportActorTrackError(PMSNK errors, bool path)
 {
-    ChildChunkIdentification kid;
-    printf("\t\t\tactors = [\n");
-
-    //
-    // Count the number of scenes in the movie
-    //
-    ChildChunkID chid;
-    for (chid = 0; pcfl->FGetKidChidCtg(kctgScen, cno, chid, kctgActr, &kid); chid++)
-    {
-        printf("\t\t\t\tActor(\n");
-        DataBlock data_block; 
-        pcfl->FFind(kctgPath, kid.cki.cno, &data_block);
-
-        DumpActorsPath(pcfl, pmsnk, pmsnkError, &data_block);
-        DumpActorEvents(pcfl, pmsnk, pmsnkError, kid.cki.cno);
-        printf("\t\t\t\t)\n");
-    }
-    printf("\t\t\t]\n");
+    if (errors)
+        errors->ReportLine(path ? PszLit("Couldn't read actor route") : PszLit("Couldn't read actor events"));
 }
 
+struct ActorListingOutput
+{
+    MMChunkOwnerRead *reader;
+    PMSNK errors;
+    bool valid;
+};
+
+static void DumpListedActor(void *context, MMU32 number)
+{
+    auto &output = *static_cast<ActorListingOutput *>(context);
+    printf("\t\t\t\tActor(\n");
+    printf("%*spath = [\n", 40, "");
+    bool detached = false;
+    const bool path = mm_movie_list_actor_path(output.reader, number, 0, DumpActorRoute, &detached) == MM_MOVIE_OK;
+    printf("%*s]\n", 40, "");
+    printf("\t\t\t\t\tactor_events = [\n");
+    const bool events = mm_movie_list_actor_events(output.reader, number, DumpActorEventGroup, nullptr) == MM_MOVIE_OK;
+    printf("\t\t\t\t\t]\n\t\t\t\t)\n");
+    if (!path)
+        ReportActorTrackError(output.errors, true);
+    if (!events)
+        ReportActorTrackError(output.errors, false);
+    output.valid = output.valid && path && events;
+}
+
+static bool DumpSceneActors(MMChunkOwnerRead *reader, MMU32 scene, PMSNK errors)
+{
+    ActorListingOutput output = {reader, errors, true};
+    printf("\t\t\tactors = [\n");
+    const bool actors = mm_movie_list_scene_actors(reader, scene, DumpListedActor, &output) == MM_MOVIE_OK;
+    printf("\t\t\t]\n");
+    if (!actors)
+        errors->ReportLine(PszLit("Couldn't read scene actors"));
+    return actors && output.valid;
+}
 
 static int AuthoredByteOrder(int bigEndian)
 {
@@ -599,10 +483,9 @@ static int AuthoredByteOrder(int bigEndian)
 
 struct SceneListingOutput
 {
-    PChunkyFile archive;
-    PMSNK output;
+    MMChunkOwnerRead *reader;
     PMSNK errors;
-    bool eventsValid;
+    bool contentsValid;
 };
 
 static void DumpListedScene(void *context, MMU32 number, const MMSceneHeader *header)
@@ -614,9 +497,9 @@ static void DumpListedScene(void *context, MMU32 number, const MMSceneHeader *he
     printf("\t\t\tnfrmFirst=%d,\n", static_cast<int>(header->first_frame));
     printf("\t\t\tnfrmLast=%d,\n", static_cast<int>(header->last_frame));
     printf("\t\t\ttrans=%d\n", static_cast<int>(header->transition));
-    if (!DumpSceneEventGroups(listing.archive->ReadOwner(), number, listing.errors))
-        listing.eventsValid = false;
-    DumpSceneActors(listing.archive, listing.output, listing.errors, number);
+    const bool events = DumpSceneEventGroups(listing.reader, number, listing.errors);
+    const bool actors = DumpSceneActors(listing.reader, number, listing.errors);
+    listing.contentsValid = listing.contentsValid && events && actors;
     printf("\t\t)\n");
 }
 
@@ -644,13 +527,13 @@ bool MovieDecompiler::FDecompileMovie(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pm
     const bool sources = DumpMovieTable(reader, movie, MM_MOVIE_LIST_SOURCES, pmsnkError);
     const bool rollcall = DumpMovieTable(reader, movie, MM_MOVIE_LIST_ROLLCALL, pmsnkError);
 
-    SceneListingOutput listing = {pcflSrc, pmsnk, pmsnkError, true};
+    SceneListingOutput listing = {reader, pmsnkError, true};
     printf("\tscenes = [\n");
     const bool scenes = mm_movie_list_scenes(reader, movie, DumpListedScene, &listing) == MM_MOVIE_OK;
     printf("\t]\n)\n");
     if (!scenes)
         pmsnkError->ReportLine(PszLit("Couldn't read scene header"));
-    return sources && rollcall && scenes && listing.eventsValid;
+    return sources && rollcall && scenes && listing.contentsValid;
 }
 
 namespace {
@@ -664,10 +547,9 @@ struct MovieBodyOutput
 MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
 {
     const auto &body = *static_cast<const MovieBodyOutput *>(context);
-    auto archive = body.archive;
-    DataBlock blck;
+    auto reader = body.archive->ReadOwner();
+    const auto graph = mm_movie_owner_graph(reader);
     const auto ctg = entry->type;
-    const auto load = [&] { return archive->FFind(ctg, entry->number, &blck); };
 
     switch (ctg)
     {
@@ -677,7 +559,7 @@ MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
 
     case kctgScen: {
         MMSceneHeader header;
-        if (mm_movie_list_scene_header(archive->ReadOwner(), entry->number, &header) != MM_MOVIE_OK)
+        if (mm_movie_list_scene_header(reader, entry->number, &header) != MM_MOVIE_OK)
             return MM_CHUNKY_BODY_STOP;
         printf("\tScene(\n");
         printf("\t\tbo=%d,\n", kboCur);
@@ -690,33 +572,22 @@ MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
     }
 
     case kctgPath: {
-        if (!load())
-            return MM_CHUNKY_BODY_ERROR;
-        MMActorPath *path = ReadActorPath(blck);
-        if (!path)
-            return MM_CHUNKY_BODY_ERROR;
-        const MMI32 count = mm_actor_path_count(path);
-        for (MMI32 irdp = 0; irdp < count; ++irdp)
-        {
-            MMActorRoutePoint rdp;
-            mm_actor_path_get(path, irdp, &rdp);
-            printf("\t// %d\n", irdp);
-            printf("\tRouteDistancePoint(\n");
-            printf("\t\t{x=%d, y=%d, z=%d},\n", rdp.xyz.dxr, rdp.xyz.dyr, rdp.xyz.dzr);
-            printf("\t\tdwr=%d\n", rdp.dwr);
-            printf("\t)\n");
-        }
-        mm_actor_path_release(path);
-        return MM_CHUNKY_BODY_WRITTEN;
+        bool detached = true;
+        if (mm_movie_list_actor_path(reader, entry->number, 1, DumpActorRoute, &detached) == MM_MOVIE_OK)
+            return MM_CHUNKY_BODY_WRITTEN;
+        ReportActorTrackError(body.errors, true);
+        return MM_CHUNKY_BODY_ERROR;
     }
 
     case kctgGgae:
-        Bug("TODO");
-        return MM_CHUNKY_BODY_WRITTEN;
+        if (mm_movie_list_actor_event_chunk(reader, entry->number, DumpActorEventGroup, nullptr) == MM_MOVIE_OK)
+            return MM_CHUNKY_BODY_WRITTEN;
+        ReportActorTrackError(body.errors, false);
+        return MM_CHUNKY_BODY_ERROR;
 
     case kctgActr: {
         MMActorHeader actf;
-        if (!load() || !mm_actor_block_header(blck.CoreBlock(), nullptr, KauaiDecodeBlockHandle, &actf))
+        if (mm_movie_actor_header(&graph, entry->number, &actf) != MM_MOVIE_OK)
             return MM_CHUNKY_BODY_ERROR;
 
         printf("\tActor(\n");
@@ -749,14 +620,14 @@ MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
     }
 
     case kctgMvie: {
-        MovieFilePrefix mfp;
-        if (!load())
+        MMMovieHeader header;
+        MMU32 number = entry->number;
+        if (mm_movie_graph_root(&graph, nullptr, &number, &header) != MM_MOVIE_OK)
             return MM_CHUNKY_BODY_ERROR;
-        blck.FReadRgb(&mfp, size(MovieFilePrefix), 0);
         printf("\tMovie(\n");
-        printf("\t\tbo=%d,\n", mfp.bo);
-        printf("\t\tosk=%d,\n", mfp.osk);
-        printf("\t\tdver={swCur=%d, swBack=%d}\n", mfp.dver._swCur, mfp.dver._swBack);
+        printf("\t\tbo=%d,\n", AuthoredByteOrder(header.big_endian));
+        printf("\t\tosk=%d,\n", header.system);
+        printf("\t\tdver={swCur=%d, swBack=%d}\n", header.current_version, header.backward_version);
         printf("\t)\n");
         return MM_CHUNKY_BODY_WRITTEN;
     }
@@ -766,7 +637,7 @@ MMChunkyBodyResult DumpMovieBody(void *context, const MMChunkEntry *entry)
         const bool start = ctg == kctgStartGg;
         EventListingOutput output = {false, false};
         const MMMovieEventListing listing = {&output, DumpEventGroupLength, start ? DumpStartEvent : DumpFrameEvent};
-        if (mm_movie_list_event_chunk(archive->ReadOwner(), entry->number, start, &listing) == MM_MOVIE_OK)
+        if (mm_movie_list_event_chunk(reader, entry->number, start, &listing) == MM_MOVIE_OK)
             return MM_CHUNKY_BODY_WRITTEN;
         ReportEventGroupError(body.errors, start);
         return MM_CHUNKY_BODY_ERROR;

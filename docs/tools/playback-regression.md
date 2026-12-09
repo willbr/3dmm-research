@@ -43102,3 +43102,42 @@ and presentation sequences, two audible PCM captures, and eight SDL frame,
 presentation and sound-event sequences matched. All 144 retail comparison
 verdicts matched, including 45 differences and 40 inconclusive comparisons.
 Evidence is in `tmp/c89-movie-chomp-events`.
+
+## C89 Movie Chomp actor tracks (9 December 2026)
+
+Movie Chomp follows each actor's authored PATH link and visits consecutive
+GGAE groups through the shared movie graph. Both listing paths read typed
+C89 route and event records. Missing or malformed routes and malformed
+event groups report a listing failure.
+
+SDL x64, SDL x86 and classic x86 each passed 12 synthetic actor track cases.
+They cover a route with an independent chunk number, an unlinked route with
+the actor's number, packed and opposite-endian tracks, missing and malformed
+chunks, multiple event groups and gaps. Five real movie listings matched
+their previous output byte for byte on all three builds. The specialized
+listing passed four packed, opposite-endian and invalid-track cases on SDL
+x64 and classic x86.
+
+The 212 focused tests, 30 C89 syntax checks, Marcus C89 check and Chomp
+pipeline passed, as did the movie data, chunky, roll-call and scene-data
+tests. Strict C89 checks covered Windows x86, Windows x64 and Linux x64.
+SDL x64 and classic x86 round trips matched the saved bytes and 18
+fingerprints each. Marcus relaunched after the rebuild.
+
+The 88 shared compiler fixtures, ten graph cases, eight metafile cases,
+five same-name cases, eight generated Studio archives and the
+40,411,649-byte Studio listing matched. Studio's saved movies and six VMM
+outputs matched. Its rollback restored the mounts, actor state and viewport.
+Eight workflow screenshots matched the preceding run. A pre-reopen sidebar
+thumbnail in the read-only Save As workflow varied by 448 pixels on two
+runs and matched an earlier capture from the same workflow. The reopened
+view matched the preceding run on both attempts. Retail opened all three
+saved movies with matching actor state in suite `20261209T072103Z-5a10f293`.
+
+Playback suite `20261209T071507Z-57604ad4` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Compared with
+`20261209T070458Z-2c5aab0d`, all 251 seek images per player, eight Marcus frame
+and presentation sequences, two audible PCM captures, and eight SDL frame,
+presentation and sound-event sequences matched. All 144 retail comparison
+verdicts matched, including 45 differences and 40 inconclusive comparisons.
+Evidence is in `tmp/c89-movie-chomp-actors`.

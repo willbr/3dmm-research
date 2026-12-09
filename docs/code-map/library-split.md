@@ -9861,6 +9861,14 @@ loader and row decoder as the movie session. Movie Chomp formats startup
 tags, child IDs, and camera indices from decoded fields and reports invalid
 group layouts or event payloads as failures.
 
+`mm_movie_list_scene_actors` follows consecutive ACTR links in scene slot
+order. `mm_movie_list_actor_path` resolves the actor's slot-zero PATH through
+the shared movie graph. `mm_movie_list_actor_events` resolves consecutive
+GGAE links in actor slot order. Both sequences stop at the first gap. C owns
+the decoded route and event table during the callback. The specialized
+listing uses the same typed readers for standalone PATH and GGAE chunks and
+the shared graph for ACTR and MVIE headers.
+
 `mm_chunky_compile_file` opens the registered source and runs the shared
 file-text translator before destination creation. It releases a short file
 after snapshotting its translated bytes. At the streaming threshold it keeps

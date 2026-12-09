@@ -1,6 +1,8 @@
 #ifndef MM_ENGINE_MOVIE_LISTING_H
 #define MM_ENGINE_MOVIE_LISTING_H
 
+#include "actor_events.h"
+#include "actor_path.h"
 #include "chunk_owner.h"
 #include "movie_data.h"
 #include "movie_session.h"
@@ -56,6 +58,22 @@ typedef struct MMMovieEventListing
  * accepted as the first start group when slot zero has no start group. */
 int mm_movie_list_event_chunk(MMChunkOwnerRead *, MMU32 group, int start, const MMMovieEventListing *);
 int mm_movie_list_scene_events(MMChunkOwnerRead *, MMU32 scene, int start, const MMMovieEventListing *);
+
+/* Visit actors in consecutive authored scene slots until the first gap. */
+int mm_movie_list_scene_actors(MMChunkOwnerRead *, MMU32 scene, void (*actor)(void *, MMU32), void *context);
+
+/* Read the PATH linked at ACTR slot zero, or the given PATH itself when
+ * detached. The callback borrows the decoded path for the call only. */
+int mm_movie_list_actor_path(MMChunkOwnerRead *, MMU32 number, int detached,
+                             void (*path)(void *, const MMActorPath *), void *context);
+
+/* Visit GGAE groups in consecutive authored ACTR slots until the first gap.
+ * A detached read visits one GGAE. Decoded rows are borrowed during each
+ * group callback. All three actor readers return movie statuses. */
+int mm_movie_list_actor_events(MMChunkOwnerRead *, MMU32 actor,
+                               void (*events)(void *, const MMActorEventTable *), void *context);
+int mm_movie_list_actor_event_chunk(MMChunkOwnerRead *, MMU32 group,
+                                    void (*events)(void *, const MMActorEventTable *), void *context);
 
 #ifdef __cplusplus
 }

@@ -4921,8 +4921,14 @@ listing includes the authored slot-one start group and retains its existing
 frame-group order and first-gap rule. Malformed event rows report a listing
 failure.
 
-Next, resolve Movie Chomp's actor routes and event groups through the shared
-C89 actor graph, where a child chunk number can differ from its actor number.
+Movie Chomp now follows authored actor slots, resolves each actor's PATH
+child, and reads consecutive GGAE groups through the shared C89 movie graph.
+The listing uses typed C89 route and event storage for packed and
+opposite-endian inputs. Its specialized chunky listing shares the same
+decoders for standalone PATH and GGAE chunks.
+
+Next, open Movie Chomp's listing input through the registered C89 archive
+reader and read the movie title from that archive.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

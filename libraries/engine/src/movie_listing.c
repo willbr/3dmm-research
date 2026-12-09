@@ -172,3 +172,99 @@ int mm_movie_list_scene_events(MMChunkOwnerRead *reader, MMU32 scene, int start,
             return status;
     }
 }
+
+int mm_movie_list_scene_actors(MMChunkOwnerRead *reader, MMU32 scene, void (*actor)(void *, MMU32), void *context)
+{
+    MMChunkAccess access;
+    MMChunkChild child;
+    MMU32 slot, position;
+    int status;
+    if (!reader || !actor)
+        return MM_MOVIE_BAD_FILE;
+    access = mm_chunk_owner_access(reader->storage);
+    status = mm_chunk_find(&access, MM_SCENE_CHUNK, scene, &position);
+    if (status != MM_CHUNK_OK)
+        return status == MM_CHUNK_NOT_FOUND ? MM_MOVIE_SCENE_NOT_FOUND : MM_MOVIE_BAD_FILE;
+    for (slot = 0; ; ++slot)
+    {
+        status = mm_chunk_child_exact(&access, position, slot, MM_ACTOR_CHUNK, &child);
+        if (status == MM_CHUNK_NOT_FOUND)
+            return MM_MOVIE_OK;
+        if (status != MM_CHUNK_OK)
+            return MM_MOVIE_BAD_FILE;
+        actor(context, child.number);
+    }
+}
+
+int mm_movie_list_actor_path(MMChunkOwnerRead *reader, MMU32 number, int detached,
+                             void (*path)(void *, const MMActorPath *), void *context)
+{
+    const MMActorPathFactory factory = {0};
+    const MMActorRouteReader route = mm_actor_path_reader(&factory);
+    MMMovieSessionGraph graph;
+    void *rows;
+    int status;
+    if (!reader || !path)
+        return MM_MOVIE_BAD_FILE;
+    graph = mm_movie_owner_graph(reader);
+    status = detached ? mm_movie_actor_route_chunk(&graph, number, &route, &rows)
+                      : mm_movie_actor_route(&graph, number, &route, &rows);
+    if (status == MM_MOVIE_OK)
+    {
+        path(context, rows);
+        route.release(rows);
+    }
+    return status;
+}
+
+static int list_actor_event_chunk(const MMMovieSessionGraph *graph, MMU32 number,
+                                  void (*events)(void *, const MMActorEventTable *), void *context)
+{
+    const MMActorEventServices services = mm_actor_events_services(NULL);
+    void *group;
+    int status = mm_movie_actor_event_chunk(graph, number, &services, &group);
+    if (status == MM_MOVIE_OK)
+    {
+        events(context, group);
+        services.release(group);
+    }
+    return status;
+}
+
+int mm_movie_list_actor_event_chunk(MMChunkOwnerRead *reader, MMU32 group,
+                                    void (*events)(void *, const MMActorEventTable *), void *context)
+{
+    MMMovieSessionGraph graph;
+    if (!reader || !events)
+        return MM_MOVIE_BAD_FILE;
+    graph = mm_movie_owner_graph(reader);
+    return list_actor_event_chunk(&graph, group, events, context);
+}
+
+int mm_movie_list_actor_events(MMChunkOwnerRead *reader, MMU32 actor,
+                               void (*events)(void *, const MMActorEventTable *), void *context)
+{
+    MMMovieSessionGraph graph;
+    MMChunkAccess access;
+    MMChunkChild child;
+    MMU32 slot, position;
+    int status;
+    if (!reader || !events)
+        return MM_MOVIE_BAD_FILE;
+    graph = mm_movie_owner_graph(reader);
+    graph.access(graph.context, &access);
+    status = mm_chunk_find(&access, MM_ACTOR_CHUNK, actor, &position);
+    if (status != MM_CHUNK_OK)
+        return status == MM_CHUNK_NOT_FOUND ? MM_MOVIE_ACTOR_NOT_FOUND : MM_MOVIE_BAD_FILE;
+    for (slot = 0; ; ++slot)
+    {
+        status = mm_chunk_child_exact(&access, position, slot, MM_ACTOR_EVENTS_CHUNK, &child);
+        if (status == MM_CHUNK_NOT_FOUND)
+            return MM_MOVIE_OK;
+        if (status != MM_CHUNK_OK)
+            return MM_MOVIE_BAD_FILE;
+        status = list_actor_event_chunk(&graph, child.number, events, context);
+        if (status != MM_MOVIE_OK)
+            return status;
+    }
+}
