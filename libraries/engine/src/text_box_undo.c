@@ -9,6 +9,10 @@ static int failed(const MMTextBoxEditServices *p)
     TRY(CALL(MM_BOX_FLUSH)); TRY(CALL(MM_BOX_CLEAR_UNDO));
     return 0; /* clear may have destroyed the undo record */
 }
+static int seek_scene(void *request, const MMSceneRuntimeServices *runtime)
+{
+    return mm_scene_goto(*(const MMI32 *)request, runtime);
+}
 static int find_caption(MMI32 index, void **text, const MMTextBoxEditServices *p)
 {
     MMTextBoxEditRequest q;
@@ -76,7 +80,9 @@ int mm_text_box_undo_replay(MMTextBoxUndo *u, int undo, const MMTextBoxEditServi
     void *text;
     TRY(CALL(MM_BOX_UNDO_SCENE)); result = CALL(MM_BOX_SWITCH_SCENE); TRY(result);
     if (!result) return failed(p);
-    TRY(CALL(MM_BOX_UNDO_FRAME)); result = CALL(MM_BOX_SEEK_SCENE); TRY(result);
+    TRY(CALL(MM_BOX_UNDO_FRAME));
+    result = p->with_scene_runtime(p->context, seek_scene, &q.value);
+    TRY(result);
     if (!result) return failed(p);
     TRY(find_caption(u->index, &text, p));
     if (!text) return failed(p);

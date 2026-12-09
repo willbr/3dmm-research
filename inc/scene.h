@@ -117,6 +117,7 @@ class Scene : public Scene_PAR
     friend struct SceneEditUndoHost;
     friend struct SceneContentUndoHost;
     friend struct TextBoxEditHost;
+    friend struct TextBoxUndoHost;
     RTCLASS_DEC
     MARKMEM
     ASSERT

@@ -266,6 +266,14 @@ struct TextBoxUndoHost : TextBoxEditHost
             auto &host = *static_cast<TextBoxUndoHost *>(context);
             return host.WithSelection(host.owner->Pmvie()->Pscen(), caption, apply);
         };
+        services.with_scene_runtime = [](void *context, MMSceneRuntimeApply apply, void *request) {
+            auto &host = *static_cast<TextBoxUndoHost *>(context);
+            return host.Guard([&] {
+                MMSceneRuntimeServices runtime;
+                Scene::_BindRuntime(host.owner->Pmvie()->Pscen(), &runtime);
+                return apply(request, &runtime);
+            });
+        };
         return services;
     }
     static int Call(void *context, MMTextBoxEditOperation op, MMTextBoxEditRequest *q)
@@ -279,7 +287,6 @@ struct TextBoxUndoHost : TextBoxEditHost
             case MM_BOX_UNDO_FRAME: q->value = h.owner->Nfrm(); break;
             case MM_BOX_CURRENT_SCENE: q->value = h.owner->Pmvie()->Iscen(); break;
             case MM_BOX_SWITCH_SCENE: return h.owner->Pmvie()->FSwitchScen(q->value);
-            case MM_BOX_SEEK_SCENE: return h.owner->Pmvie()->Pscen()->FGotoFrm(q->value);
             case MM_BOX_FLUSH: mm_frame_sound_queue_clear(h.owner->Pmvie()->SoundQueue()); break;
             case MM_BOX_CLEAR_UNDO: h.owner->Pmvie()->ClearUndo(); break;
             case MM_BOX_POSITION_VIEW:

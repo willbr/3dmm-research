@@ -81,16 +81,21 @@ static bool TestTextBoxEdit(PScene scene, PChunkyFile file)
     box->HideCore(); box->SetStartFrame(scene->Nfrm() + 10);
     if (!TextBoxEditScene::Register(scene, box)) { ReleasePpo(&resources); ReleasePpo(&box); return false; }
     auto movie = scene->Pmvie();
+    const auto editFrame = scene->Nfrm();
+    auto replay = [&](bool undo) {
+        return scene->FGotoFrm(editFrame + (undo ? 2 : 4)) && (undo ? movie->FUndo() : movie->FRedo()) &&
+               scene->Nfrm() == editFrame;
+    };
     movie->ClearUndo();
     ok = ok && snapshot(box) && box->FSetType(false) && snapshot(box);
-    ok = ok && movie->FUndo() && snapshot(box) && movie->FRedo() && snapshot(box);
+    ok = ok && replay(true) && snapshot(box) && replay(false) && snapshot(box);
     movie->ClearUndo();
     ok = ok && box->FSetAcrBack(kacrRed) && snapshot(box);
-    ok = ok && movie->FUndo() && snapshot(box) && movie->FRedo() && snapshot(box);
+    ok = ok && replay(true) && snapshot(box) && replay(false) && snapshot(box);
     movie->ClearUndo();
     achar inserted = 'Z';
     ok = ok && box->FReplaceRgch(&inserted, 1, 0, 0) && snapshot(box);
-    ok = ok && movie->FUndo() && snapshot(box) && movie->FRedo() && snapshot(box);
+    ok = ok && replay(true) && snapshot(box) && replay(false) && snapshot(box);
     TextBoxEditScene::Unregister(scene, box);
     ReleasePpo(&box); ReleasePpo(&resources);
     std::printf("Text-box edit trace: bytes=%u fingerprint=%08X\n", trace.bytes, trace.hash);

@@ -5474,8 +5474,13 @@ the C89 scene seek. Both controllers resolve the active scene after frame
 publication and the initial sound flush. A failed seek clears undo with its
 partial frame state. Batched renames operate directly on the movie's roll call.
 
-Next, route caption property and rich-text undo's saved-frame seek through
-the live C89 scene runtime.
+Caption property and rich-text undo now seek to the saved frame through the
+live C89 scene runtime before resolving the caption by roster index. An
+ordinary seek failure retains its partial frame state and flushes sound before
+clearing undo. Native exceptions still propagate through the undo host guard.
+
+Next, route actor transform and recording frame seeks through the live C89
+scene runtime.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -45898,3 +45898,32 @@ seek images and 60 playback positions per port, all twelve SDL sound requests
 and the same 18 retail comparison verdicts.
 
 Evidence is in `tmp/c89-actor-undo-runtime`.
+
+## C89 caption property and rich-text undo seeks (9 December 2026)
+
+The C89 undo controller borrows the active scene runtime and seeks to the
+saved frame before finding the caption. The standalone fixture checks that an
+ordinary failure keeps the partial frame and flushes sound before clearing
+undo. Guarded host errors propagate through the native exception path. Native
+tests jump away before undo and redo of caption type, background colour and
+rich-text edits, then verify the saved frame. The caption edit, runtime and
+rich-text undo traces matched the preceding x64 build on x64 and Classic x86.
+
+The 63 x64 checks and 33 standalone x86 checks passed, including strict C89
+and the Marcus C89 check. Native save/reopen passed on both architectures
+after retries of the intermittent template construction fixture. The native
+actor, scene, world and sound traces matched. Studio and Marcus rebuilt, and
+Marcus relaunched.
+
+Live Studio returned to frame five when undoing and redoing typed text and
+whole-caption Cut from other frames. The saved movie and reopened caption
+report matched the preceding build byte for byte. Suite
+`20261209T224653Z-a3c1ea97` completed all twelve runs. All three players
+presented the eight authored frames in order. SDL Studio matched all eight
+retail seek images. Marcus matched the four frames without a visible caption
+and differed by 611 pixels on each caption frame. The preceding port builds
+reproduced all eight seek images in `20261209T225003Z-cb62fa1f`. The
+scrolling-text case reproduced its 60 seek images and 60 playback positions
+per port, with the same 18 retail comparison verdicts.
+
+Evidence is in `tmp/c89-caption-undo-runtime`.

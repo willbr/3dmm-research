@@ -35,6 +35,8 @@ typedef struct BoxTestHost
     MMU32 snapshotFlags;
     const MMTextCollection *snapshotProperties, *snapshotArguments;
     MMTextBoxUndo *activeUndo;
+    MMSceneOwner undo_scene;
+    void *seek_failure_member;
     MMTextBoxBounds input, positioned;
     void *published;
     MMU32 mask, flags;

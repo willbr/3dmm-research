@@ -5359,9 +5359,12 @@ The C89 revision transaction owns the copied default font name, encoding,
 document width and frame lifetime. It publishes a revision after capture
 succeeds and restores its layout metadata before returning the detached
 caption. The native host supplies the rich-text fields.
-`text_box_undo.c` owns replay and wrapped-record
-disposal. The five native undo classes store their saved type, rectangle,
-lifetime, background or wrapped document record in `MMTextBoxUndo`.
+`text_box_undo.c` owns replay and wrapped-record disposal. The five native
+undo classes store their saved type, rectangle, lifetime, background or
+wrapped document record in `MMTextBoxUndo`. Replay switches scenes and borrows
+the active C89 scene runtime to seek to the saved frame before looking up the
+caption by roster index. The native guard spans the seek. An ordinary failure
+flushes sound before clearing undo and leaves the partial frame published.
 
 The text-box clipboard view controller in `text_box_edit.c` chooses inline
 versus whole-box operations, determines paste availability, and forwards full
