@@ -3,6 +3,7 @@
 #include "mm/scene_runtime.h"
 #include "mm/playback.h"
 #include "mm/scene_sound.h"
+#include "mm/wide.h"
 #include <stddef.h>
 #include <string.h>
 void *mm_scene_pick_actor(MMI32 x, MMI32 y, const MMScenePickServices *s)
@@ -71,6 +72,39 @@ int mm_scene_caption_lifetime(void *caption, MMI32 *first, MMI32 *last, const MM
     *last = life.last;
     return 1;
 }
+static void play_sound_packet(MMSceneSound *packet, MMU32 start, const MMSceneEventServices *s)
+{
+    if (s->sound_playback.queue)
+        mm_scene_sound_play_bound(packet, start, &s->sound_playback);
+    else if (s->play_sound)
+        s->play_sound(s->context, packet, start);
+}
+
+MMU32 mm_scene_sound_background_offset(MMI32 frame, MMI32 first, int *overflow)
+{
+    MMI32 signed_frames = mm_signed_word((MMU32)frame - (MMU32)first);
+    MMU32 magnitude = signed_frames < 0 ? 0U - (MMU32)signed_frames : (MMU32)signed_frames;
+    MMU32 q = magnitude / 6U, r = (magnitude % 6U) * 1000U / 6U,
+               limit = signed_frames < 0 ? 2147483648UL : 2147483647UL;
+    *overflow = q > limit / 1000U || (q == limit / 1000U && r > limit % 1000U);
+    q = q * 1000U + r;
+    return signed_frames < 0 ? 0U - q : q;
+}
+
+void mm_scene_sound_background_play(const MMSceneEventServices *s)
+{
+    MMSceneSound *packet = s->owner->owned[MM_SCENE_BACKGROUND_SOUND];
+    MMU32 start;
+    int overflow;
+    if (!packet)
+        return;
+    start = mm_scene_sound_background_offset(s->owner->data.currentFrame, s->owner->runtime.background_frame,
+                                             &overflow);
+    if (overflow)
+        s->diagnostic(s->context, MM_SCENE_EVENT_SOUND_OFFSET_OVERFLOW);
+    play_sound_packet(packet, start, s);
+}
+
 static int play_sound_event(MMI32 frame, MMSceneSound *packet, const MMSceneTrack *track,
                             MMI32 row, MMU32 disabled, const MMSceneEventServices *s)
 {
@@ -101,15 +135,10 @@ static int play_sound_event(MMI32 frame, MMSceneSound *packet, const MMSceneTrac
     }
     if (!(disabled & MM_SCENE_EFFECT_SOUNDS))
     {
-        if (s->sound_playback.queue)
-        {
-            if (track)
-                mm_scene_sound_play_track(track, row, 0, &s->sound_playback);
-            else
-                mm_scene_sound_play_bound(packet, 0, &s->sound_playback);
-        }
-        else if (s->play_sound)
-            s->play_sound(s->context, track ? mm_scene_track_payload(track, row, NULL) : packet);
+        if (track && s->sound_playback.queue)
+            mm_scene_sound_play_track(track, row, 0, &s->sound_playback);
+        else
+            play_sound_packet(track ? mm_scene_track_payload(track, row, NULL) : packet, 0, s);
     }
     return 1;
 }

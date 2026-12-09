@@ -515,12 +515,12 @@ static void startup_select_text(void *p, void *object, int selected)
 static void startup_invalidate(void *p) { event(p, 124); }
 static void startup_menu(void *p) { event(p, 125); }
 static void startup_text_notice(void *p) { event(p, 126); }
-static void startup_sound(void *p, void *payload)
+static void startup_sound(void *p, MMSceneSound *packet, MMU32 start)
 {
     Host *h = p;
     CHECK(!h->owner.selected_actor && !h->owner.selected_text);
     CHECK(!mm_scene_member_count(&h->owner, MM_SCENE_SELECTION));
-    CHECK(((MMSceneSound *)payload)->sty == 2);
+    CHECK(packet->sty == 2 && start == 0);
     event(h, 127);
 }
 static void startup_pause_type(void *p, int reason)

@@ -120,10 +120,10 @@ static void *duplicate(void *p, void *packet)
     ++f->live;
     return copy;
 }
-static void play(void *p, void *packet)
+static void play(void *p, MMSceneSound *packet, MMU32 start)
 {
     Fixture *f = (Fixture *)p;
-    CHECK(packet);
+    CHECK(packet && start == 0);
     ++f->sounds;
     log_op(f, PLAY);
 }

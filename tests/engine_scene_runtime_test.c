@@ -44,10 +44,16 @@ static void pause_type(void *p, int reason)
     f->wait_before_notice = f->playback.wait;
     log_op(f, 9 + reason);
 }
-static void play_sound(void *p, void *payload)
+static void play_sound(void *p, MMSceneSound *packet, MMU32 start)
 {
     Fixture *f = (Fixture *)p;
-    CHECK(((MMSceneSound *)payload)->sty == 2);
+    if (packet->sty == MM_SCENE_EVENT_MIDI)
+    {
+        CHECK(packet == f->owner.owned[MM_SCENE_BACKGROUND_SOUND] && start == 333);
+        log_op(f, 68);
+        return;
+    }
+    CHECK(packet->sty == 2 && start == 0);
     ++f->sound_plays;
     f->sound_cursor = f->owner.runtime.next_event;
     log_op(f, 11);
@@ -584,14 +590,10 @@ static void scans_and_steps_captions(int use_runtime)
     mm_scene_owner_remove_background(&f.owner);
 }
 
-static void playback_background(void *p)
-{
-    log_op(p, 68);
-}
-
 static void replays_playback_scene(void)
 {
     Fixture f = {0};
+    MMSceneSound background = {65536, MM_SCENE_EVENT_MIDI, 1, 0};
     int fail;
     for (fail = 0; fail < 2; ++fail)
     {
@@ -600,10 +602,12 @@ static void replays_playback_scene(void)
         add_members(&f, MM_SCENE_ACTORS, 1);
         add_members(&f, MM_SCENE_TEXTS, 1);
         f.owner.data.currentFrame = 3;
+        f.owner.runtime.background_frame = 1;
+        f.owner.owned[MM_SCENE_BACKGROUND_SOUND] = &background;
         f.owner.runtime.next_event = 3;
         f.owner.runtime.disabled = MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS;
         f.fail_replay = fail;
-        CHECK(mm_scene_replay_playback(&f.services, playback_background) == !fail);
+        CHECK(mm_scene_replay_playback(&f.services) == !fail);
         CHECK(f.owner.runtime.disabled == (MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_TEXTS));
         CHECK(f.owner.data.currentFrame == 3 && f.owner.runtime.next_event == 3);
         CHECK(f.used == (fail ? 3 : 4));

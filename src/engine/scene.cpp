@@ -632,6 +632,7 @@ void Scene::InvalFrmRange(void)
 
 MMSceneEventServices Scene::_EventServices()
 {
+    static_assert(kdtsSecond == 1000 && kfps == 6, "Scene background clock");
     static_assert(styMidi == MM_SCENE_EVENT_MIDI && transNil == MM_SCENE_EVENT_NIL_TRANSITION &&
                       transCut == MM_SCENE_EVENT_CUT_TRANSITION,
                   "Scene event constants");
@@ -686,6 +687,9 @@ MMSceneEventServices Scene::_EventServices()
             break;
         case MM_SCENE_EVENT_OWNER_OCCUPIED:
             Assert(false, "Scene owner slot must be empty");
+            break;
+        case MM_SCENE_EVENT_SOUND_OFFSET_OVERFLOW:
+            Assert(false, "overflow in background sound offset");
             break;
         }
     };
@@ -757,9 +761,6 @@ MMSceneSoundEditServices Scene::_SoundEditServices()
             break;
         case MM_SCENE_SOUND_QUEUE_RESTORE:
             Bug("Should never queue when undoing");
-            break;
-        case MM_SCENE_SOUND_OFFSET_OVERFLOW:
-            Assert(false, "overflow in background sound offset");
             break;
         }
     };
@@ -904,28 +905,6 @@ bool Scene::FGetSnd(long sty, bool *pfFound, PSceneSoundEvent *ppsse)
         *ppsse = sound;
     *pfFound = found != 0;
     return ok;
-}
-
-/****************************************************
- *
- * This routine plays the background sound, if any.
- * If the sound really started at an earlier frame,
- * this function tries to resume the sound at the
- * appropriate offset into the sound (dtsStart).
- *
- * Parameters:
- *  none
- *
- * Returns:
- *  none
- *
- ****************************************************/
-void Scene::PlayBkgdSnd(void)
-{
-    AssertThis(0);
-    static_assert(kdtsSecond == 1000 && kfps == 6, "Scene background clock");
-    auto services = _SoundEditServices();
-    mm_scene_sound_background_play(&services);
 }
 
 /****************************************************

@@ -20,7 +20,8 @@ typedef struct Editor
     Undo *active;
     int alloc_calls, fail_at, grow_attempts, fail_grow, grow_failures, relocate_at, relocations;
     int fail_child, fail_new_undo, fail_commit;
-    int undo_live, commits, clears, issues[MM_SCENE_SOUND_OFFSET_OVERFLOW + 1], event_plays, child_changes_frame;
+    int undo_live, commits, clears, issues[MM_SCENE_SOUND_QUEUE_RESTORE + 1], event_plays, child_changes_frame;
+    int background_overflows;
     int input_resolve_fail, input_fetch_fail, input_mutate, packet_fetch_fail, closes, releases;
     int input_graph_changed, input_refs;
     MMSoundQuery *query_during_packet_release;
@@ -254,12 +255,18 @@ static void *event_duplicate(void *p, void *value)
     Editor *e = (Editor *)p;
     return mm_scene_sound_duplicate((MMSceneSound *)value, &e->base.s);
 }
-static void event_play(void *p, void *value)
+static void event_play(void *p, MMSceneSound *packet, MMU32 start)
 {
     Editor *e = (Editor *)p;
     ++e->event_plays;
-    e->base.packet = (MMSceneSound *)value;
-    mm_scene_sound_play(e->base.packet, 0, &e->base.s);
+    e->base.packet = packet;
+    mm_scene_sound_play(packet, start, &e->base.s);
+}
+static void playback_issue(void *p, int issue)
+{
+    Editor *e = p;
+    CHECK(issue == MM_SCENE_EVENT_SOUND_OFFSET_OVERFLOW);
+    ++e->background_overflows;
 }
 static int switch_scene(void *p)
 {
@@ -353,6 +360,7 @@ static void editor_init(Editor *e)
     v->owner = &e->owner;
     v->duplicate_sound = event_duplicate;
     v->play_sound = event_play;
+    v->diagnostic = playback_issue;
     v->owners.context = e;
     v->owners.sound.context = e;
     v->owners.sound.close = close_tag;
@@ -719,11 +727,11 @@ static void background(void)
     int overflow;
     MMU32 offset;
     editor_init(&e);
-    mm_scene_sound_background_play(&e.s);
+    mm_scene_sound_background_play(&e.s.events);
     CHECK(!e.base.plays);
     seed(&e, 4);
     e.owner.data.currentFrame = 3;
-    mm_scene_sound_background_play(&e.s);
+    mm_scene_sound_background_play(&e.s.events);
     CHECK(e.base.starts[1] == 333);
     CHECK(mm_scene_sound_background_offset(2, 1, &overflow) == 166 && !overflow);
     CHECK(mm_scene_sound_background_offset(1, 2, &overflow) == (MMU32)(0U - 166U) && !overflow);
@@ -732,8 +740,8 @@ static void background(void)
     CHECK(mm_scene_sound_background_offset((-2147483647 - 1), 2147483647, &overflow) == 166 && !overflow);
     e.owner.data.currentFrame = 2147483647;
     e.owner.runtime.background_frame = 0;
-    mm_scene_sound_background_play(&e.s);
-    CHECK(e.issues[MM_SCENE_SOUND_OFFSET_OVERFLOW] == 1 && e.base.starts[1] == offset);
+    mm_scene_sound_background_play(&e.s.events);
+    CHECK(e.background_overflows == 1 && e.base.starts[1] == offset);
     editor_clean(&e);
 }
 int main(void)

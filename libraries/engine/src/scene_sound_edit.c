@@ -2,7 +2,6 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_sound_edit.h"
 #include "mm/sound_resource.h"
-#include "mm/wide.h"
 void mm_scene_sound_value_release(MMSceneSound *packet, const MMSceneSoundValueServices *s)
 {
     if (s->packets.memory)
@@ -349,32 +348,6 @@ int mm_scene_sound_apply_levels(const MMSoundLevelEdit *changes, MMU32 count, co
     return 1;
 }
 
-MMU32 mm_scene_sound_background_offset(MMI32 frame, MMI32 first, int *overflow)
-{
-    MMI32 signed_frames = mm_signed_word((MMU32)frame - (MMU32)first);
-    MMU32 magnitude = signed_frames < 0 ? 0U - (MMU32)signed_frames : (MMU32)signed_frames;
-    MMU32 q = magnitude / 6U, r = (magnitude % 6U) * 1000U / 6U,
-               limit = signed_frames < 0 ? 2147483648UL : 2147483647UL;
-    *overflow = q > limit / 1000U || (q == limit / 1000U && r > limit % 1000U);
-    q = q * 1000U + r;
-    return signed_frames < 0 ? 0U - q : q;
-}
-void mm_scene_sound_background_play(const MMSceneSoundEditServices *s)
-{
-    MMSceneSound *p = (MMSceneSound *)s->events.owner->owned[MM_SCENE_BACKGROUND_SOUND];
-    MMU32 start;
-    int overflow;
-    if (!p)
-        return;
-    start = mm_scene_sound_background_offset(s->events.owner->data.currentFrame, s->events.owner->runtime.background_frame,
-                                                   &overflow);
-    if (overflow)
-        s->diagnostic(s->context, MM_SCENE_SOUND_OFFSET_OVERFLOW);
-    if (s->events.sound_playback.queue)
-        mm_scene_sound_play_bound(p, start, &s->events.sound_playback);
-    else
-        mm_scene_sound_play(p, start, &s->values.packets);
-}
 void mm_scene_sound_undo_init(MMSceneSoundUndo *p)
 {
     p->sound = NULL;

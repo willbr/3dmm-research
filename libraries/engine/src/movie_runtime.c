@@ -311,8 +311,11 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
             s->update_marked(s->context);
             break;
         case MM_PLAY_BACKGROUND_SOUND:
-            s->background_sound(scenes->open);
+        {
+            const MMSceneEventServices events = s->scene_events(scenes->open);
+            mm_scene_sound_background_play(&events);
             break;
+        }
         case MM_PLAY_DISPATCH_SOUNDS:
             dispatch_frame_sounds(sounds, command.flag);
             break;

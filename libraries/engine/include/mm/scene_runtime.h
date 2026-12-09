@@ -70,7 +70,7 @@ extern "C"
     int mm_scene_replay(MMU32 enabled, const MMSceneRuntimeServices *);
     /* Prepare the newly opened scene for its first playback frame and start
      * background sound only after its frame events and actors replay. */
-    int mm_scene_replay_playback(const MMSceneRuntimeServices *, void (*background_sound)(void *));
+    int mm_scene_replay_playback(const MMSceneRuntimeServices *);
     int mm_scene_force(MMI32 frame, int text, int *sound, const MMSceneRuntimeServices *);
     void mm_scene_move_first(MMSceneOwner *, MMI32 target);
     typedef void (*MMSceneMoveCamera)(void *context, void *group, MMI32 index, MMI32 frame);

@@ -15,7 +15,8 @@ extern "C"
         MM_SCENE_EVENT_UNKNOWN,
         MM_SCENE_EVENT_RESTORE_FAILED,
         MM_SCENE_EVENT_FIRST_CAMERA_FAILED,
-        MM_SCENE_EVENT_OWNER_OCCUPIED
+        MM_SCENE_EVENT_OWNER_OCCUPIED,
+        MM_SCENE_EVENT_SOUND_OFFSET_OVERFLOW
     };
     enum
     {
@@ -31,7 +32,7 @@ extern "C"
         MMSceneOwnerServices owners;
         MMSceneSoundPlayback sound_playback;
         void *(*duplicate_sound)(void *, void *payload);
-        void (*play_sound)(void *, void *payload);
+        void (*play_sound)(void *, MMSceneSound *, MMU32 start); /* When no queue is bound. */
         MMBackgroundOwner *(*fetch_background)(void *, MMTag *);
         int (*set_camera)(void *, MMBackgroundOwner *, MMI32 camera);
         int (*transition)(void *);
@@ -65,6 +66,9 @@ extern "C"
     int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
                                   const MMSceneEventServices *);
     int mm_scene_play_frame_event(MMI32 index, MMU32 disabled, const MMSceneEventServices *);
+    MMU32 mm_scene_sound_background_offset(MMI32 frame, MMI32 first, int *overflow);
+    /* Queue the retained MIDI packet at the current authored frame's offset. */
+    void mm_scene_sound_background_play(const MMSceneEventServices *);
     int mm_scene_unplay_event(int kind, const MMSceneEventServices *);
     int mm_scene_start_events(int actors_only, const MMSceneEventServices *);
     int mm_scene_caption_seek(void *caption, MMI32 frame, const MMSceneEventServices *);

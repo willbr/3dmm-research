@@ -44926,3 +44926,29 @@ from suite `20261203T231540Z-f4b79552`. The retail comparison repeated
 all 18 verdicts, including three changed pixels across two seek images
 and the existing mixed PCM differences. Evidence is in
 `tmp/c89-studio-listener-edits`.
+
+## C89 background MIDI startup and replay (9 December 2026)
+
+The movie startup fixture checks zero and nonzero MIDI offsets. The
+scene replay fixture checks that MIDI queues after successful replay
+and skips a failed replay. The typed packet fixture still verifies a
+2,500 ms offset, later cues starting at zero and release of fetched
+sound references. All 132 focused x64 checks, 18 standalone x86 checks
+and four Classic x86 checks passed, including strict C89 compilation.
+Studio and Marcus rebuilt, Marcus relaunched, and all ten compared
+native traces matched.
+
+Live Studio saved a two-scene movie with a distinct MIDI cue in each
+scene. The rebuilt and preceding Studio versions produced identical
+frame and sound-request traces. Playback from frame 1 requested both
+cues at zero. Playback from frame 3 resumed the first at 333 ms and
+requested the second at zero when the scene changed.
+
+Fresh retail, Studio and Marcus captures in suite
+`20261209T174650Z-18d0851e` matched all 18 seek images and the playback
+frame order. Studio matched both retail MIDI requests. Both ports
+produced audible output and differed from retail in mixed PCM. The
+preceding Studio capture `20261209T174753Z-36747da4` reproduced the
+same sound requests and non-silent PCM samples as the rebuilt Studio,
+with one 480-frame difference in inter-cue silence. Evidence is in
+`tmp/c89-background-midi-playback`.

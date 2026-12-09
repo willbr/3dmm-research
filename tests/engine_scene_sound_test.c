@@ -598,7 +598,7 @@ static void bound_playback(void)
     edit.events.sound_playback.lookup.tags = f.tags;
     edit.events.sound_playback.lookup.read = bound_read_sound;
     edit.events.sound_playback.queue = &queue;
-    mm_scene_sound_background_play(&edit);
+    mm_scene_sound_background_play(&edit.events);
     CHECK(f.count == 2 && f.fetched[0] == 201 && f.fetched[1] == 300 && queue.count == 2);
     CHECK(old.references == 1 && f.current.references == 1);
     mm_scene_sound_get_tag(sound, 0, &rebound);
@@ -614,7 +614,7 @@ static void bound_playback(void)
 
     f.count = 0;
     f.miss = 1;
-    mm_scene_sound_background_play(&edit);
+    mm_scene_sound_background_play(&edit.events);
     CHECK(f.count == 1 && f.missing == 1 && !queue.count);
     mm_scene_sound_audition_tag(&records[2].tag, 0, 1, 29, &edit.events.sound_playback);
     CHECK(f.count == 2 && queue.count == 1);

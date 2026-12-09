@@ -5298,8 +5298,13 @@ C89 movie edit scope for cue queries, volume edits and removals. C89
 applies changed rows as a batch and clears movie undo after a
 successful acceptance. The native query and edit wrappers are gone.
 
-Next, bind background MIDI playback at movie start and scene replay
-directly to the C89 scene sound services.
+Movie startup and scene replay now resume the cached MIDI packet
+through the C89 scene event services. C computes the offset from its
+authored start and queues the packet after replaying the scene's
+frame events and actors. The native playback wrapper is gone.
+
+Next, bind the movie render controller directly to the C89 scene
+runtime for frame preparation, replay and frame advance.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

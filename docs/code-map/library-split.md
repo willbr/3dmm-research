@@ -1928,6 +1928,11 @@ Its read and write requests use the same live movie edit scope. C89
 queries the matching actor track or scene sound packet, then applies
 accepted rows through the corresponding transaction and clears undo
 after success. The native host supplies the services and easel controls.
+Movie startup and scene replay use the scene event services to play the
+retained background MIDI packet. The C89 controller computes its offset
+from the authored frame at six frames per second and queues it after
+replaying the incoming scene. Sound lookup and queue ownership use the
+same bindings as ordinary frame cues.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

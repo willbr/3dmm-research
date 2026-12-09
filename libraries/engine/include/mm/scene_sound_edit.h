@@ -13,8 +13,7 @@ extern "C"
     {
         MM_SCENE_SOUND_STYLE_MISSING,
         MM_SCENE_SOUND_MISSING,
-        MM_SCENE_SOUND_QUEUE_RESTORE,
-        MM_SCENE_SOUND_OFFSET_OVERFLOW
+        MM_SCENE_SOUND_QUEUE_RESTORE
     };
     typedef struct MMSceneSoundValueServices
     {
@@ -84,8 +83,6 @@ extern "C"
     /* Validate all distinct on-frame styles before applying allocation-free edits. */
     int mm_scene_sound_apply_levels(const MMSoundLevelEdit *, MMU32 count, const MMSceneSoundEditServices *);
     void mm_scene_sound_update_indicator(const MMSceneSoundEditServices *);
-    MMU32 mm_scene_sound_background_offset(MMI32 frame, MMI32 first, int *overflow);
-    void mm_scene_sound_background_play(const MMSceneSoundEditServices *);
     int mm_scene_sound_add_undo(int loop, int queue, MMI32 volume, MMI32 style, MMTag *tag,
                                       const MMSceneSoundEditServices *);
     int mm_scene_sound_remove_undo(MMI32 style, const MMSceneSoundEditServices *);

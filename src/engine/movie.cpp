@@ -1799,7 +1799,7 @@ void Movie::Play()
         [](void *p) { static_cast<PMovie>(p)->FCmdRender(nullptr); },
         [](void *p) { static_cast<PMovie>(p)->Pmcc()->DisableAccel(); },
         [](void *) { vpappb->UpdateMarked(); },
-        [](void *scene) { static_cast<PScene>(scene)->PlayBkgdSnd(); }};
+        [](void *scene) { return static_cast<PScene>(scene)->_EventServices(); }};
     AssertDo(mm_movie_runtime_play(&_runtime, &_playback, &services), "Invalid play command sequence");
 }
 
@@ -1915,7 +1915,7 @@ bool Movie::FCmdRender(PCommand pcmd)
                 auto opened = static_cast<PScene>(scene);
                 AssertPo(opened, 0);
                 const auto runtime = opened->_RuntimeServices();
-                return mm_scene_replay_playback(&runtime, [](void *p) { static_cast<PScene>(p)->PlayBkgdSnd(); });
+                return mm_scene_replay_playback(&runtime);
             });
         },
         [](void *context, void *scene, MMI32 frame) {
