@@ -9925,7 +9925,10 @@ Standalone script compilation and Chomp listing build a script host from
 the native archive text profile. The C heap owns bytecode, literal tables,
 and compiler scratch. Chomp's C listing uses the same profile for titles,
 collections, and script literals, with shared Kidspace version limits.
-The command host forwards native text to stdout or a named file.
+The shared native listing host writes to stdout or the registered file
+sink. Chomp preserves its native unit width and the named file prefix.
+Movie Chomp uses the same native profiles for titles and table rows and
+keeps its ANSI output. Write errors reach the shared command driver.
 The compile driver releases a failed root before removing the output.
 Debug marking visits registered files and the editor's tracked archive
 and lexer buffers. The editor factory returns its live archive after

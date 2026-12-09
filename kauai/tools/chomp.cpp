@@ -8,67 +8,22 @@
 
 ***************************************************************************/
 #include "chomp.h"
+#include "mm/native_chunky_listing.h"
 ASSERTNAME
 
-class CommandListingFile : public MessageSink
+static void ReportListingIssue(MMChunkyDecompileIssue issue)
 {
-    MMFileSink &_output;
+    if (issue == MM_CHUNKY_DECOMPILE_COLLECTION)
+        Warn("file corrupt or not the requested collection");
+    else if (issue == MM_CHUNKY_DECOMPILE_NAME)
+        KauaiChunkOwnerTitleIO().bad_string(nullptr);
+}
 
-  public:
-    explicit CommandListingFile(MMFileSink &output) : _output(output) {}
-
-    void Report(PZString text) override
-    {
-        if (!_output.failed)
-            mm_file_sink_write(&_output, text, static_cast<MMU32>(CchSz(text)) * sizeof(achar));
-    }
-
-    void ReportLine(PZString text) override
-    {
-        const achar end[] = {kchReturn, kchLineFeed};
-        Report(text);
-        if (!_output.failed)
-            mm_file_sink_write(&_output, end, MacWin(sizeof(achar), sizeof(end)));
-    }
-
-    bool FError() override { return _output.failed != 0; }
-};
-
-static int ListArchive(void *context, MMChunkOwnerRead *reader, MMFileSink *sink)
+static int ListArchive(void *, MMChunkOwnerRead *reader, MMFileSink *sink)
 {
-    struct ListingSinks
-    {
-        PMSNK output, errors;
-    };
-    MessageSinkIO stdoutSink(stdout);
-    CommandListingFile namedSink(*sink);
-    ListingSinks sinks = {sink->file ? static_cast<PMSNK>(&namedSink) : &stdoutSink, static_cast<PMSNK>(context)};
-    const MMNativeChunkyListing output = {
-        &sinks,
-        [](void *context, const void *text, int endLine) {
-            const auto destination = static_cast<ListingSinks *>(context)->output;
-            const auto line = const_cast<PZString>(static_cast<const achar *>(text));
-            if (endLine)
-                destination->ReportLine(line);
-            else
-                destination->Report(line);
-        },
-        [](void *context, const void *text) {
-            static_cast<ListingSinks *>(context)->errors->ReportLine(
-                const_cast<PZString>(static_cast<const achar *>(text)));
-        },
-        [](void *, MMChunkyDecompileIssue issue) {
-            if (issue == MM_CHUNKY_DECOMPILE_COLLECTION)
-                Warn("file corrupt or not the requested collection");
-            else if (issue == MM_CHUNKY_DECOMPILE_NAME)
-                KauaiChunkOwnerTitleIO().bad_string(nullptr);
-        }
-    };
     const auto profile = KauaiPrivateArchiveProfile();
-    const bool listed = mm_native_archive_list_chunky(reader, &profile, &output) != 0;
-    if (!sink->file && (std::fflush(stdout) != 0 || stdoutSink.FError()))
-        sink->failed = 1;
-    return listed;
+    const MMNativeListingOutput output = {sink, stdout, stderr, ReportListingIssue};
+    return mm_native_chunky_list(reader, &profile, &output);
 }
 
 /***************************************************************************

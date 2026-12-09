@@ -4,6 +4,7 @@
 #include "mm/movie_content_resolver.h"
 #include "mm/native_archive_file.h"
 #include "mm/native_chunky_import.h"
+#include "mm/native_chunky_listing.h"
 #include "mm/native_diagnostics.h"
 #include "mm/native_file_text.h"
 #include "mm/native_files.h"
@@ -720,6 +721,42 @@ static int check_archive_profiles(void)
     return 1;
 }
 
+static int reject_listing_write(void *context, void *file, MMU32 offset, const void *bytes, size_t count)
+{
+    (void)context;
+    (void)file;
+    (void)offset;
+    (void)bytes;
+    (void)count;
+    return 0;
+}
+
+static int check_wide_chunky_listing(MMChunkOwnerRead *reader)
+{
+    static const unsigned short expected[] = {0xfeff, 'B', 'Y', 'T', 'E', '\r', '\n', '\r', '\n'};
+    const MMPrivateArchiveProfile profile = mm_native_archive_platform_profile(0, 1, 0, 0);
+    const MMBlockFileServices *blocks = mm_native_archive_file_blocks();
+    MMBlockFileServices failing = *blocks;
+    void *file = blocks->create_temp(blocks->context);
+    unsigned short copy[sizeof(expected) / sizeof(*expected)];
+    MMFileSink sink;
+    MMNativeListingOutput output = {0};
+    int ok;
+    if (!file)
+        return 0;
+    mm_file_sink_init(&sink, blocks, expected, sizeof(*expected));
+    mm_file_sink_set_file(&sink, file);
+    output.file = &sink;
+    ok = mm_native_chunky_list(reader, &profile, &output) && sink.position == sizeof(expected) &&
+         blocks->read(blocks->context, file, 0, copy, sizeof(copy)) && !memcmp(copy, expected, sizeof(copy));
+    failing.write = reject_listing_write;
+    sink.files = &failing;
+    ok = ok && !mm_native_chunky_list(reader, &profile, &output) && sink.failed && sink.position == sizeof(expected);
+    mm_file_sink_set_file(&sink, NULL);
+    blocks->release(blocks->context, file);
+    return ok;
+}
+
 static int check_temporary_archive(void)
 {
     const MMU32 type = 0x54455354UL;
@@ -744,7 +781,8 @@ static int check_temporary_archive(void)
         mm_private_archive_close(archive);
         return 0;
     }
-    ok = mm_block_file_get_flags(reader->payloads.files, reader->storage->owner->files.main_file, &flags) &&
+    ok = check_wide_chunky_listing(reader) &&
+         mm_block_file_get_flags(reader->payloads.files, reader->storage->owner->files.main_file, &flags) &&
          (flags & (MM_FILE_WRITE | MM_FILE_TEMP)) == (MM_FILE_WRITE | MM_FILE_TEMP) &&
          mm_private_archive_reopen(archive) == MM_CHUNK_BAD_FILE &&
          mm_chunk_add_bytes(&writer.edit, writer.payloads->files, type, payload, sizeof(payload), &number) ==

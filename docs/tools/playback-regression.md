@@ -43575,3 +43575,30 @@ player, authored playback frames, and ordered playback images after
 collapsing consecutive duplicates matched. SDL sound requests, both
 audible Marcus PCM captures after trimming surrounding silence, and all
 54 retail verdicts also matched. Evidence is in `tmp/c89-chomp-native-script`.
+
+## C89 standalone listing output (9 December 2026)
+
+Chomp and Movie Chomp now write through the C standard streams and native
+file sink. The C test checks the UTF-16 named-file prefix and CRLF bytes,
+then verifies that a rejected write latches failure and leaves the output
+position at the last successful write. Movie Chomp uses the native archive
+text profile for title and table conversion.
+
+Both tools matched 35 command-line cases on SDL x64, SDL x86, and classic
+x86, including named destination creation and errors. Both reported a write
+failure when stdout was closed. Movie Chomp matched 60 stdout and named-file
+listings per build. Chomp reproduced its script listings and diagnostics
+for packed scripts and foreign literal tables. Both tools matched 88 source
+fixtures each and five same-name cases. Chomp matched eight generated
+Studio archives and the 40,411,649-byte Studio listing. All 51 SDL x64
+checks, nine focused checks on each x86 build, and nine C-only x86 checks
+passed. The listing host compiled as strict C89 on Windows x86, Windows
+x64, and Linux x64.
+
+Playback suite `20261209T095959Z-3f7027e5` completed 18 runs with fresh SDL
+Studio and Marcus regression builds and six retained retail captures.
+All 66 seek images per player, authored playback frames, and ordered
+playback images after collapsing consecutive duplicates matched suite
+`20261209T094939Z-ddcc78d3`. SDL sound requests, both audible Marcus PCM
+captures after trimming surrounding silence, and all 54 retail verdicts
+also matched. Evidence is in `tmp/c89-chomp-native-listing`.

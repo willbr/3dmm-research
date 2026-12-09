@@ -5004,9 +5004,15 @@ and literal tables. Chomp formats chunk and script listings in C using the
 native wire text profile and the shared Kidspace versions. The editor
 still supplies its tracked script objects and retains its diagnostic sink.
 
-Next, bind standalone listing output and Movie Chomp's remaining text
-conversion to the native file and text services. Preserve named output,
-stdout, and write failure reporting as the command hosts move to C89.
+Standalone Chomp and Movie Chomp now write listings through the native C
+file sink and standard streams. The shared writer preserves the named
+file's encoding, line endings, and prefix, and reports stdout and file
+write failures. Movie Chomp uses the native archive text profile for
+titles and collection rows.
+
+Next, move standalone compile setup out of `Chunky::Compiler`. Bind the
+registered files, filename resolution, and diagnostics directly to the
+shared C89 compiler while preserving the editor compile entry points.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
