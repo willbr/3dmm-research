@@ -21,9 +21,6 @@ struct MMStringTable;
 
 namespace Chunky {
 
-using ScriptInterpreter::PScript;
-using ScriptCompiler::PCompilerBase;
-
 /***************************************************************************
     Chunky source emitter class
 ***************************************************************************/
@@ -64,10 +61,8 @@ class SourceEmitter : public SourceEmitter_PAR
     void DumpList(PVirtualArray pglb);
     void DumpGroup(PVirtualGroup pggb);
     void DumpStringTable(const MMStringTable &table);
-    bool FDumpArchive(PChunkyFile, const MMChunkyDecompileHooks *);
-    void DumpPack(LegacyLong format);
+    bool FDumpArchive(PChunkyFile, const MMChunkyDecompileHooks *, bool listScripts);
     void DumpBlck(PDataBlock pblck);
-    bool FDumpScript(PScript pscpt, PCompilerBase psccb);
 
     // General sz emitting routines
     void DumpSz(PZString psz)

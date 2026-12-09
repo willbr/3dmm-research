@@ -1113,36 +1113,6 @@ void CompilerLexer::MarkMem(void)
 }
 #endif
 
-namespace {
-
-struct ScriptListing
-{
-    PChunkyFile archive;
-    SourceEmitter *sink;
-};
-
-int DumpArchiveScript(void *context, const MMChunkEntry *entry)
-{
-    auto listing = static_cast<ScriptListing *>(context);
-    DataBlock block;
-    LegacyLong format;
-    if (!listing->archive->FFind(entry->type, entry->number, &block))
-        return 0;
-    const bool packed = block.FPacked(&format);
-    auto script = ScriptInterpreter::ReadScript(listing->archive, entry->type, entry->number);
-    if (!script)
-        return 0;
-    if (packed)
-        listing->sink->DumpPack(format);
-
-    GraphicsObjectCompiler compiler;
-    const bool written = listing->sink->FDumpScript(script, &compiler);
-    ScriptInterpreter::ReleaseScript(&script);
-    return written;
-}
-
-} // namespace
-
 #ifdef DEBUG
 void Decompiler::AssertValid(LegacyUlong grf)
 {
@@ -1162,10 +1132,8 @@ bool Decompiler::FDecompile(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pmsnkError)
 {
     AssertThis(0);
     AssertPo(pcflSrc, 0);
-    ScriptListing script = {pcflSrc, &_chse};
-    const MMChunkyDecompileHooks hooks = {&script, nullptr, DumpArchiveScript};
     _chse.Init(pmsnk, pmsnkError);
-    _fError = !_chse.FDumpArchive(pcflSrc, &hooks);
+    _fError = !_chse.FDumpArchive(pcflSrc, nullptr, true);
     _chse.Uninit();
     return !_fError;
 }

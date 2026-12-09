@@ -2960,6 +2960,8 @@ static int decompile_entry(void *context, MMU32 position, MMChunkEntry *entry)
     entry->type = types[position];
     entry->number = numbers[position];
     entry->child_count = position == 0 ? 2 : position == 1 ? 1 : 0;
+    if (!position && host->packed)
+        entry->flags |= MM_CHUNK_PACKED;
     return !(host->missing && position == 2);
 }
 
@@ -2974,9 +2976,28 @@ static int decompile_child(void *context, MMU32 parent, MMU32 position, MMChunkC
 
 static int decompile_locate(void *context, MMU32 type, MMU32 number, MMBlockFile *out, int *packed)
 {
-    CHECK(type == 0x54455354UL && number == 0x80000000UL);
-    out->file = context;
-    out->offset = out->length = 0;
+    Host *host = context;
+    if (type == 0x474c4f50UL && number == 7)
+    {
+        out->file = host;
+        out->offset = host->packed ? 48 : 0;
+        out->length = host->packed ? 15 : host->decoded_bytes;
+        *packed = host->packed;
+        ++host->root_lookups;
+        return 1;
+    }
+    if (type == 0x54455354UL && number == 0x80000000UL)
+    {
+        out->file = host;
+        out->offset = out->length = 0;
+        *packed = 0;
+        return 1;
+    }
+    CHECK(type == GSTX && number == 3);
+    ++host->child_lookups;
+    out->file = host;
+    out->offset = LITERAL_START;
+    out->length = host->literal_bytes;
     *packed = 0;
     return 1;
 }
@@ -2993,28 +3014,52 @@ static int decompile_name(void *context, MMU32 type, MMU32 number, void *wire, M
     return 1;
 }
 
-static int decompile_script(void *context, const MMChunkEntry *entry)
+typedef struct ArchiveListingTrace
 {
-    CHECK(entry->type == 0x474c4f50UL && entry->number == 7);
-    check_byte_line(context, "SCRIPTPF", 8, 1);
-    return 1;
+    ListingTrace text;
+    const char *error;
+} ArchiveListingTrace;
+
+static void decompile_line(void *context, const void *text, size_t length, unsigned unit)
+{
+    ArchiveListingTrace *trace = context;
+    CHECK(unit == 1);
+    listing_text(&trace->text, text, (MMU32)length, 1);
+}
+
+static void decompile_fragment(void *context, const void *text, MMU32 length, int end_line)
+{
+    ArchiveListingTrace *trace = context;
+    listing_text(&trace->text, text, length, end_line);
+}
+
+static void decompile_error(void *context, const char *message)
+{
+    ArchiveListingTrace *trace = context;
+    CHECK(!trace->error && message);
+    trace->error = message;
 }
 
 static void chunky_archive_listing(void)
 {
-    static const char *const expected[] = {
-        "BYTE", "", "CHUNK('GLOP', 7, \"\\t\\\"\\\\\")", "SCRIPTPF", "ENDCHUNK", "",
-        "CHUNK('TEST', -2147483648, \"\")", "\tBYTE", "ENDCHUNK", "",
-        "ADOPT('GLOP', 7, 'TEST', -2147483648, -1)", "ADOPT('GSTX', 3, 'TEST', -2147483648, 0)"
-    };
+    static const char head[] = "BYTE\n\nCHUNK('GLOP', 7, \"\\t\\\"\\\\\")\n";
+    static const char body[] = "SCRIPTPF\n@L_0001 \"text\" \n@L_0003 \nENDCHUNK\n\n";
+    static const char tail[] = "CHUNK('TEST', -2147483648, \"\")\n\tBYTE\nENDCHUNK\n\n"
+                               "ADOPT('GLOP', 7, 'TEST', -2147483648, -1)\n"
+                               "ADOPT('GSTX', 3, 'TEST', -2147483648, 0)\n";
     const MMChunkTitleIO names = {NULL, MM_TEXT_WINDOWS, MM_TEXT_UTF16_BE, NULL, decompile_name, NULL, NULL};
-    ChunkyByteListing output = {expected, sizeof(expected) / sizeof(*expected), 0};
-    MMChunkyCollectionListing listing = {NULL, check_byte_line, NULL, 1, MM_TEXT_WINDOWS, MM_TEXT_WINDOWS, 1};
-    MMChunkyDecompileHooks hooks = {NULL, NULL, decompile_script};
+    ArchiveListingTrace trace = {0};
+    MMChunkyCollectionListing listing = {NULL, decompile_line, NULL, 1, MM_TEXT_WINDOWS, MM_TEXT_WINDOWS, 1};
+    MMChunkyScriptListing scripts = {NULL, 0x101d, 0x1015, decompile_fragment, decompile_error};
     MMChunkyDecompile source;
     Host host;
+    char expected[512];
 
     init(&host);
+    script_wire(&host, 0, 0, 0);
+    word(host.file + 12, 0x101d101dUL, 0);
+    word(host.file + 16, ((MMU32)kopPushLocVar << 24) | VM_IMMEDIATES(1), 0);
+    word(host.file + 20, 0, 0);
     host.payloads.locate = decompile_locate;
     memset(&source, 0, sizeof(source));
     source.chunks.context = source.archive = &host;
@@ -3023,14 +3068,43 @@ static void chunky_archive_listing(void)
     source.chunks.child = decompile_child;
     source.payloads = &host.payloads;
     source.names = &names;
-    listing.context = hooks.context = &output;
+    listing.context = &trace;
     source.listing = &listing;
-    source.hooks = &hooks;
+    scripts.host = &host.host;
+    source.scripts = &scripts;
+    trace.text.unit = 1;
 
-    CHECK(mm_chunky_decompile(&source) && output.count == output.expected_count);
-    output.count = 0;
+    sprintf(expected, "%s%s%s", head, body, tail);
+    CHECK(mm_chunky_decompile(&source) && !strcmp(trace.text.text, expected) && !trace.error);
+    CHECK(host.root_lookups == 1 && host.child_lookups == 1 && !host.collections_live);
+
+    trace.text.length = 0;
+    host.packed = 1;
+    memcpy(host.file + 48, "KCD1", 4);
+    word(host.file + 52, host.decoded_bytes, 1);
+    sprintf(expected, "%sPACKFMT (0x4B434431) PACK\n%s%s", head, body, tail);
+    CHECK(mm_chunky_decompile(&source) && !strcmp(trace.text.text, expected) && !trace.error);
+    CHECK(host.root_lookups == 3 && host.child_lookups == 2 && host.decodes == 1 && !host.collections_live);
+
+    trace.text.length = 0;
+    host.packed = 0;
+    source.scripts = NULL;
+    CHECK(mm_chunky_decompile(&source) && strstr(trace.text.text, "\tGL(4)\n") &&
+          !strstr(trace.text.text, "SCRIPTPF") && !trace.error);
+    CHECK(host.child_lookups == 2 && !host.collections_live);
+
+    trace.text.length = 0;
+    source.scripts = &scripts;
+    word(host.file + 16, 0x7f, 0);
+    CHECK(mm_chunky_decompile(&source) && strstr(trace.text.text, "SCRIPTPF\n@L_0001 \tGL(4)\n"));
+    CHECK(trace.error && !strcmp(trace.error, "bad op in script") && !host.collections_live);
+
+    trace.text.length = 0;
+    trace.error = NULL;
+    word(host.file + 16, ((MMU32)kopPushLocVar << 24) | VM_IMMEDIATES(1), 0);
     host.missing = 1;
-    CHECK(!mm_chunky_decompile(&source) && output.count == 6);
+    sprintf(expected, "%s%s", head, body);
+    CHECK(!mm_chunky_decompile(&source) && !strcmp(trace.text.text, expected) && !trace.error);
 }
 
 #undef SOURCE_KIND

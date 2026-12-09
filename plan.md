@@ -4764,8 +4764,15 @@ string tables through C. Chomp and the help exporter share the string-table
 loader and formatter. The exporter retains the five-row symbol-table fallback
 and the legacy byte-order rules for help topics.
 
-Next, route the chunky decompiler's GLOP script listings directly through
-the C script resource reader and disassembler.
+Chomp now lists GLOP bytecode through the C script resource reader and
+disassembler. The reader follows the registered archive's GSTX literal
+link. The sink preserves the script listing, diagnostics and any partial
+output before falling back to the generic collection or stored bytes.
+
+Next, move the script compiler's root and literal writes, child adoption
+and rollback into the shared C89 writer. Use fresh block state for each
+section so a packed root cannot carry its packed flag into the literal
+section's writer.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

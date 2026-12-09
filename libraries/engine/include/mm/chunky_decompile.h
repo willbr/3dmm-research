@@ -3,6 +3,7 @@
 #include "chunk_storage.h"
 #include "chunky_listing.h"
 #include "movie_title.h"
+#include "script_compile.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -21,9 +22,17 @@ typedef struct MMChunkyDecompileHooks
     void *context;
     /* Optional specialized bodies run before the generic tag rules. */
     MMChunkyBodyResult (*special)(void *, const MMChunkEntry *);
-    /* Called for GLOP only. A zero result requests the standard fallback. */
-    int (*script)(void *, const MMChunkEntry *);
 } MMChunkyDecompileHooks;
+
+/* Optional Kidspace script listing. The callbacks use the collection listing's
+ * context and receive native-unit fragments or an ASCII diagnostic. */
+typedef struct MMChunkyScriptListing
+{
+    const MMScriptHost *host;
+    unsigned current, minimum;
+    MMScriptTextWrite write;
+    void (*error)(void *, const char *);
+} MMChunkyScriptListing;
 
 typedef enum MMChunkyDecompileIssue
 {
@@ -39,6 +48,7 @@ typedef struct MMChunkyDecompile
     const MMChunkTitleIO *names;
     const MMChunkyCollectionListing *listing;
     const MMChunkyDecompileHooks *hooks;
+    const MMChunkyScriptListing *scripts;
     void (*issue)(void *listing_context, MMChunkyDecompileIssue);
 } MMChunkyDecompile;
 

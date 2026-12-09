@@ -94,6 +94,8 @@ extern "C"
     typedef void (*MMScriptTextWrite)(void *, const void *text, MMU32 length, int end_line);
     int mm_script_disassemble(const MMCompiledScript *, int dialect, unsigned current, unsigned minimum,
                               MMScriptTextWrite, void *);
+    /* Return the legacy diagnostic for a failed disassembly status. */
+    const char *mm_script_disassembly_error(int status);
 #ifdef __cplusplus
 }
 #endif

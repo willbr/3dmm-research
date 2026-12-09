@@ -32,6 +32,36 @@ static int read_format(void *context, const MMReadStream *stream)
     return mm_packed_format(stream, format) == MM_DATA_OK;
 }
 
+static MMU32 stored_format(const MMChunkyDecompile *source, const MMChunkEntry *entry)
+{
+    MMI32 format = 0;
+    int present;
+    mm_chunk_visit_stored(source->payloads, source->archive, entry->type, entry->number,
+                          read_format, &format, &present);
+    return (MMU32)format;
+}
+
+static int dump_script(const MMChunkyDecompile *source, const MMChunkEntry *entry)
+{
+    const MMChunkyScriptListing *scripts = source->scripts;
+    const MMChunkyCollectionListing *listing = source->listing;
+    MMCompiledScript *script;
+    int status;
+    script = mm_script_resource_archive(&source->chunks, source->payloads, source->archive,
+                                         entry->type, entry->number, scripts->host);
+    if (!script)
+        return 0;
+    if (entry->flags & MM_CHUNK_PACKED)
+        mm_chunky_list_pack(stored_format(source, entry), listing->write_line, listing->context);
+    line(source, "SCRIPTPF");
+    status = mm_script_disassemble(script, MM_SCRIPT_KIDSPACE, scripts->current, scripts->minimum,
+                                   scripts->write, listing->context);
+    mm_script_release(script);
+    if (status != MM_SCRIPT_DISASSEMBLED && scripts->error)
+        scripts->error(listing->context, mm_script_disassembly_error(status));
+    return status == MM_SCRIPT_DISASSEMBLED;
+}
+
 static int dump_collection(void *context, const MMReadStream *stream)
 {
     const CollectionBody *body = context;
@@ -47,11 +77,9 @@ static int dump_stored(void *context, const MMReadStream *stream)
 static void standard_body(const MMChunkyDecompile *source, const MMChunkEntry *entry, MMChunkyCollectionMode *mode)
 {
     CollectionBody body;
-    MMI32 format = 0;
     int status, result = 0;
 
-    if (entry->type == GLOP && source->hooks && source->hooks->script &&
-        source->hooks->script(source->hooks->context, entry))
+    if (entry->type == GLOP && source->scripts && dump_script(source, entry))
         return;
 
     body.kind = mm_chunky_list_kind(entry->type);
@@ -60,10 +88,7 @@ static void standard_body(const MMChunkyDecompile *source, const MMChunkEntry *e
     {
         body.listing = source->listing;
         body.mode = mode;
-        if (body.packed)
-            mm_chunk_visit_stored(source->payloads, source->archive, entry->type, entry->number,
-                                  read_format, &format, &result);
-        body.format = (MMU32)format;
+        body.format = body.packed ? stored_format(source, entry) : 0;
         status = mm_chunk_read_payload(source->payloads, source->archive, entry->type, entry->number,
                                        dump_collection, &body, &result);
         if (status == MM_CHUNK_OK)
@@ -92,7 +117,9 @@ int mm_chunky_decompile(const MMChunkyDecompile *source)
     const MMChunkyCollectionListing *listing;
 
     if (!source || !source->payloads || !source->archive || !source->names || !source->names->read ||
-        !(listing = source->listing) || !listing->write_line || !mm_movie_title_init(&name, listing->native_unit))
+        !(listing = source->listing) || !listing->write_line || !mm_movie_title_init(&name, listing->native_unit) ||
+        (source->scripts && (!source->scripts->host || !source->scripts->write ||
+                             source->scripts->host->unit_bytes != listing->native_unit)))
         return 0;
     mode.foreign_order = 0;
     mode.system = listing->native_system;

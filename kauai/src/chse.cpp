@@ -12,12 +12,12 @@
 ***************************************************************************/
 #include "util.h"
 #include "mm/chunky_decompile.h"
+#include "script_resource_host.h"
+#include "scrcomg.h"
 #include <cstring>
 ASSERTNAME
 
 namespace Chunky {
-
-using ScriptCompiler::PCompilerBase;
 
 RTCLASS(SourceEmitter)
 
@@ -177,7 +177,7 @@ void SourceEmitter::DumpRgb(const void *prgb, LegacyLong cb, LegacyLong cactTab)
     }
 }
 
-bool SourceEmitter::FDumpArchive(PChunkyFile file, const MMChunkyDecompileHooks *hooks)
+bool SourceEmitter::FDumpArchive(PChunkyFile file, const MMChunkyDecompileHooks *hooks, bool listScripts)
 {
     AssertThis(fchseDump);
     const auto names = KauaiChunkOwnerTitleIO();
@@ -185,16 +185,22 @@ bool SourceEmitter::FDumpArchive(PChunkyFile file, const MMChunkyDecompileHooks 
     const MMChunkyCollectionListing listing = {
         this, WriteListingLine, TranslateListingString, sizeof(achar), koskCur, koskWin, MacWin(0, 1)
     };
+    const MMChunkyScriptListing scripts = {
+        listScripts ? &ScriptHost() : nullptr, ScriptCompiler::kswCurSccg, ScriptCompiler::kswMinSccg,
+        [](void *context, const void *text, MMU32 length, int endLine) {
+            WriteScriptListing(static_cast<SourceEmitter *>(context)->_pmsnkDump, text, length, endLine);
+        },
+        [](void *context, const char *message) {
+            auto emitter = static_cast<SourceEmitter *>(context);
+            ReportScriptListingError(emitter->_pmsnkError, message);
+            emitter->Error(PszLit("Dumping script failed"));
+        }
+    };
     const MMChunkyDecompile source = {
-        file->ReadChunkAccess(), reader, &reader->payloads, &names, &listing, hooks, ReportListingIssue
+        file->ReadChunkAccess(), reader, &reader->payloads, &names, &listing, hooks,
+        listScripts ? &scripts : nullptr, ReportListingIssue
     };
     return mm_chunky_decompile(&source) != 0;
-}
-
-void SourceEmitter::DumpPack(LegacyLong format)
-{
-    static_assert(cfmtNil == 0, "Chunky default codec marker");
-    mm_chunky_list_pack(format, WriteListingLine, this);
 }
 
 /***************************************************************************
@@ -239,25 +245,6 @@ void SourceEmitter::DumpFileCmd(PString pstnFile, bool fPacked)
     else
         stn.FFormatSz(PszLit("FILE \"%s\""), pstnFile);
     DumpSz(stn.Psz());
-}
-
-/******************************************************************************
-    Disassembles a script (pscpt) using the given script compiler (psccb)
-    and dumps the result (including a "SCRIPTPF" directive).
-******************************************************************************/
-bool SourceEmitter::FDumpScript(PScript pscpt, PCompilerBase psccb)
-{
-    AssertThis(fchseDump);
-    Assert(pscpt, "nil script");
-    AssertPo(psccb, 0);
-
-    DumpSz(PszLit("SCRIPTPF"));
-    if (!psccb->FDisassemble(pscpt, _pmsnkDump, _pmsnkError))
-    {
-        Error(PszLit("Dumping script failed"));
-        return fFalse;
-    }
-    return fTrue;
 }
 
 /******************************************************************************

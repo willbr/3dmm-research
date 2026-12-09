@@ -1042,9 +1042,9 @@ bool MovieDecompiler::FDecompile(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pmsnkEr
 {
     AssertThis(0);
     AssertPo(pcflSrc, 0);
-    const MMChunkyDecompileHooks hooks = {pcflSrc, DumpMovieBody, nullptr};
+    const MMChunkyDecompileHooks hooks = {pcflSrc, DumpMovieBody};
     _chse.Init(pmsnk, pmsnkError);
-    _fError = !_chse.FDumpArchive(pcflSrc, &hooks);
+    _fError = !_chse.FDumpArchive(pcflSrc, &hooks, false);
     _chse.Uninit();
     return !_fError;
 }

@@ -185,3 +185,16 @@ int mm_script_disassemble(const MMCompiledScript *script, int dialect, unsigned 
     write_ascii(&out, "", 1);
     return MM_SCRIPT_DISASSEMBLED;
 }
+
+const char *mm_script_disassembly_error(int status)
+{
+    static const char *const messages[] = {
+        "No version numbers on script",
+        "Script version doesn't match script compiler version",
+        "bad instruction", "bad var instruction", "bad variable",
+        "bad internal variable", "bad var op", "bad op in script"
+    };
+    if (status <= MM_SCRIPT_DISASSEMBLED || (size_t)status > sizeof(messages) / sizeof(messages[0]))
+        return NULL;
+    return messages[status - 1];
+}

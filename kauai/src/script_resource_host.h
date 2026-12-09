@@ -19,4 +19,27 @@ static inline const MMScriptHost &ScriptHost()
     };
     return host;
 }
+
+static inline void WriteScriptListing(PMSNK sink, const void *text, MMU32 length, int endLine)
+{
+    String fragment;
+    if (length)
+        fragment.SetRgch(const_cast<achar *>(static_cast<const achar *>(text)), length);
+    if (endLine)
+        sink->ReportLine(fragment.Psz());
+    else
+        sink->Report(fragment.Psz());
+}
+
+static inline void ReportScriptListingError(PMSNK sink, const char *message)
+{
+    if (!sink || !message)
+        return;
+    ZString line;
+    size_t i = 0;
+    for (; i < kcchMaxStn && message[i]; ++i)
+        line[i] = static_cast<achar>(message[i]);
+    line[i] = 0;
+    sink->ReportLine(line);
+}
 #endif

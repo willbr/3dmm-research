@@ -9705,6 +9705,13 @@ the cursor after successful writes. The adapter supplies native text and
 line endings. Chomp and the help exporter open registered output by path,
 and the editor can take the registration for its temporary text document.
 
+Chomp's decompiler resolves GLOP bytecode and its slot-zero GSTX literals
+through the shared registered archive reader. The C disassembler emits
+native-unit fragments into the message sink and reports the legacy
+diagnostics. A readable but invalid script keeps the emitted prefix before
+the standard collection or stored-byte fallback. The movie tool's
+specialized listing keeps its own body hook and generic script display.
+
 Input uses one full-size SPEED allocation above 512 bytes, with a 512-byte
 stack fallback. The old fallback used a 1024-byte read limit for that 512-byte
 buffer; the C fallback is bounded to the actual buffer. Output keeps its

@@ -368,29 +368,11 @@ bool CompilerBase::FDisassemble(PScript pscpt, PMSNK pmsnk, PMSNK pmsnkError)
     AssertNilOrPo(pmsnkError, 0);
     const int result = mm_script_disassemble(pscpt, _Dialect(), _SwCur(), _SwMin(),
         [](void *context, const void *text, MMU32 length, int endLine) {
-            auto sink = static_cast<PMSNK>(context);
-            String fragment;
-            if (length)
-                fragment.SetRgch(const_cast<achar *>(static_cast<const achar *>(text)), length);
-            if (endLine)
-                sink->ReportLine(fragment.Psz());
-            else
-                sink->Report(fragment.Psz());
+            WriteScriptListing(static_cast<PMSNK>(context), text, length, endLine);
         }, pmsnk);
     if (result == MM_SCRIPT_DISASSEMBLED)
         return true;
-    if (pmsnkError)
-    {
-        static const PZString messages[] = {
-            PszLit("No version numbers on script"),
-            PszLit("Script version doesn't match script compiler version"),
-            PszLit("bad instruction"), PszLit("bad var instruction"), PszLit("bad variable"),
-            PszLit("bad internal variable"), PszLit("bad var op"), PszLit("bad op in script")
-        };
-        static_assert(sizeof(messages) / sizeof(*messages) == MM_SCRIPT_DISASSEMBLE_OPCODE,
-                      "script listing diagnostics");
-        pmsnkError->ReportLine(messages[result - 1]);
-    }
+    ReportScriptListingError(pmsnkError, mm_script_disassembly_error(result));
     return false;
 }
 

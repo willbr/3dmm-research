@@ -42107,3 +42107,44 @@ frame and presentation sequences, two audible PCM captures, and eight SDL
 frame, presentation and sound-event sequences. All 144 retail verdicts
 matched, including 45 differences and 40 inconclusive comparisons. Evidence
 is in `tmp/c89-help-export-collections`.
+
+## C89 chunky script listings (9 December 2026)
+
+Chomp's decompiler now loads GLOP bytecode and slot-zero GSTX literals
+through the registered C89 archive reader. The C disassembler emits through
+the existing message sink and supplies the legacy diagnostics. Invalid
+bytecode retains its partial script text and uses the normal collection or
+stored-byte fallback.
+
+The 8,092-byte script fixture and 443-byte invalid-version and opcode fixture
+matched in named-file and stdout modes on SDL x64, SDL x86 and classic x86.
+Their diagnostics and compiled archives also matched. A fixture with both
+packed bytecode and packed literals produced the same 1,125-byte listing.
+Chomp's 40,411,649-byte Studio listing matched across all 279 scripts.
+The auxiliary movie tool produced the same 15,122-byte diagnostic listing on
+SDL x64 and classic x86 from its built-in sample path.
+
+The Chomp pipeline and 212 focused tests passed across SDL x64, SDL x86,
+standalone x86 and classic x86. The C archive fixture covers registered
+literal lookup, packed format directives, partial output before bad-opcode
+fallback, and generic output when script listing is disabled. The changed
+C files compiled in strict C89 mode on Windows x86 and x64 and Linux x64.
+The eight generated Studio archives and 1,594-byte native forest snapshot
+matched. The x64 and classic x86 movie round trips matched their movie bytes
+and 18 fingerprints each. Studio rebuilt and Marcus was relaunched.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs
+and nine workflow images matched. A malformed VMM was rejected and Studio
+restored the previous mounts, actor state and viewport. Retail reopened all
+three saved movies with matching actor state in suite
+`20261209T010600Z-01487d8e`.
+
+Suite `20261209T010631Z-6a74e42c` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. It matched suite
+`20261209T004947Z-561f0653` on all 251 seek images per player, eight Marcus
+frame and presentation sequences, two audible PCM captures, and eight SDL
+frame, presentation and sound-event sequences. All 144 retail verdicts
+matched, including 45 differences and 40 inconclusive comparisons.
+After checking the ISO manifests and hashes, 672 identical installation
+files in 14 older retail test packages share disk storage. Evidence is in
+`tmp/c89-chomp-script-listings`.
