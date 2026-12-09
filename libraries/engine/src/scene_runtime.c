@@ -77,15 +77,11 @@ void mm_scene_move_first(MMSceneOwner *owner, MMI32 target)
 static int member_range(void *object, int text, MMI32 *first, MMI32 *last, const MMSceneRuntimeServices *s)
 {
     MMActorPlaybackServices playback;
-    int ready;
-    if (!text && s->events.bind_actor_playback)
-    {
-        s->events.bind_actor_playback(object, &playback);
-        return mm_actor_owner_frame_range(playback.owner, first, last, &playback.timeline);
-    }
-    ready = text && s->events.with_caption ? mm_scene_caption_lifetime(object, first, last, &s->events)
-                                          : s->lifetime(s->context, text, object, first, last);
-    return ready ? MM_ACTOR_RANGE_READY : MM_ACTOR_RANGE_UNPLACED;
+    if (text)
+        return mm_scene_caption_lifetime(object, first, last, &s->events)
+                   ? MM_ACTOR_RANGE_READY : MM_ACTOR_RANGE_UNPLACED;
+    s->events.bind_actor_playback(object, &playback);
+    return mm_actor_owner_frame_range(playback.owner, first, last, &playback.timeline);
 }
 
 void mm_scene_extend_range(const MMSceneRuntimeServices *s)

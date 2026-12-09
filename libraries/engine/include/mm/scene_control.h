@@ -54,7 +54,6 @@ extern "C"
     {
         void *context;
         MMSceneOwner *owner;
-        int (*lifetime)(void *, void *actor, MMI32 *first, MMI32 *last);
         MMTextBoxRuntimeScope with_caption;
         void (*bind_actor_playback)(void *actor, struct MMActorPlaybackServices *);
         void (*bind_runtime)(void *context, struct MMSceneRuntimeServices *);
@@ -65,10 +64,10 @@ extern "C"
      * selection clearing and must succeed before prerender startup. */
     int mm_scene_prepare_playback(struct MMFrameSoundQueue *, const struct MMSceneSelectionServices *,
                                   const struct MMSceneRuntimeServices *, const MMScenePlaybackServices *);
-    /* Refresh all actor lifetimes first, stopping at the first unplaced actor
-     * or failed alternate lifetime query. A placed owner with a partial
-     * lifetime can still play. Visible story text and nonstory text starting
-     * at the current frame scroll. Missing views diagnose and skip. Then
+    /* Refresh actor lifetimes first, stopping at the first unplaced actor.
+     * A placed owner with a partial lifetime can still play. Reset scroll for
+     * visible story text and nonstory text starting at the current frame.
+     * Missing views diagnose and skip. Then
      * bind the scene runtime and force prerender startup. Stop binds the
      * runtime and ends prerender before restoring caption view bounds.
      * The caption runtime scope is required for scenes with captions. Its

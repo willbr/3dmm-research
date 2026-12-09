@@ -2390,8 +2390,11 @@ read/modify/write, preserving full metadata/name loading and header-before-name
 publication, including partial write failures. Native adapters supply typed
 String/enum/file conversions and common undo/navigation/list effects.
 
-Playback startup refreshes actor lifetimes in list order and stops at the first
-unplaced actor or a failed alternate lifetime query. It resets scroll for
+Playback startup refreshes C89 actor lifetimes in list order and stops at the
+first unplaced actor. A placed actor with a partial lifetime can still play.
+Scene range extension reads the same actor owner and the caption runtime.
+An incomplete actor lifetime can extend the opening frame. A complete range
+is required to extend the closing frame. Startup resets scroll for
 visible story text and nonstory text whose lifetime starts at the current frame,
 then starts prerendering. An eligible caption without a view emits a diagnostic
 and startup continues. Playback scroll queries and steps use the same C89

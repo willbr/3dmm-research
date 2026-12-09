@@ -5393,8 +5393,13 @@ runtime. Startup resets eligible captions before prerendering. Stop restores
 caption view bounds after restoring the world. The C fixtures exercise the
 live caption runtime, and the alternate callbacks are gone.
 
-Next, use the C89 actor owner for all startup lifetime refreshes.
-Move the remaining fixtures off the alternate actor lifetime callback.
+Scene startup now refreshes lifetimes exclusively through the C89 actor
+owner. Scene range extension uses the actor owner and caption runtime
+directly. Partial actor lifetimes can extend the opening frame and keep the
+existing closing frame. The alternate lifetime callbacks are gone.
+
+Next, retire the unused native frame-force and opening-frame wrappers.
+Move the remaining callers of the frame replay wrapper onto C89 services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

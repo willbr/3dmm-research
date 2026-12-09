@@ -19,8 +19,7 @@
     } while (0)
 typedef struct Object
 {
-    int id, fail, has_lifetime, rendered, visible, queries, must[2], shows, hides;
-    MMI32 first, last;
+    int id, fail, rendered, visible, queries, must[2], shows, hides;
 } Object;
 typedef struct Fixture
 {
@@ -108,15 +107,6 @@ static int seek(void *p, int text, void *o, MMI32 frame, int *sound)
     if (f->grow && a->id == 0)
         add_members(f, MM_SCENE_ACTORS, 3);
     return !a->fail;
-}
-static int lifetime(void *p, int text, void *o, MMI32 *first, MMI32 *last)
-{
-    Object *a = (Object *)o;
-    (void)text;
-    log_op((Fixture *)p, 50 + a->id);
-    *first = a->first;
-    *last = a->last;
-    return a->has_lifetime;
 }
 static int replay_actor(void *p, void *o, MMU32 enabled)
 {
@@ -214,7 +204,6 @@ static void init(Fixture *f)
     s->events.set_camera = set_camera;
     s->events.diagnostic = event_diagnostic;
     s->seek = seek;
-    s->lifetime = lifetime;
     s->replay_actor = replay_actor;
     s->playing = playing;
     s->recording = recording;
@@ -352,9 +341,23 @@ static void seeks(void)
     mm_scene_track_dispose(f.frames);
     mm_scene_owner_remove_background(&f.owner);
 }
+static void bind_range_actor(void *object, MMActorPlaybackServices *out)
+{
+    MMActorPlaybackServices services = {0};
+    services.owner = object;
+    *out = services;
+}
+static int range_caption(void *caption, MMTextBoxRuntimeApply apply, void *context)
+{
+    MMTextBoxRuntime box = {0};
+    MMTextBoxRuntimeServices services = {0};
+    return apply(context, caption, &box, &services);
+}
 static void ranges(void)
 {
     Fixture f = {0};
+    MMActorOwner actors[2] = {0};
+    MMTextBoxState caption = {0};
     MMSceneTrackEvent row;
     MMI32 first_camera = 1, last_camera = 2, pause[2] = {1, 10}, camera;
     int i;
@@ -362,16 +365,17 @@ static void ranges(void)
     append(&f, 1, MM_SCENE_CHANGE_CAMERA, sizeof(first_camera), &first_camera);
     append(&f, 1, MM_SCENE_PAUSE, sizeof(pause), pause);
     append(&f, 1, MM_SCENE_CHANGE_CAMERA, sizeof(last_camera), &last_camera);
-    add_members(&f, MM_SCENE_ACTORS, 2);
-    add_members(&f, MM_SCENE_TEXTS, 1);
-    f.actors[0].has_lifetime = 1;
-    f.actors[0].first = -2;
-    f.actors[0].last = 12;
-    f.actors[1].first = -100;
-    f.actors[1].last = 100;
-    f.texts[0].has_lifetime = 1;
-    f.texts[0].first = -4;
-    f.texts[0].last = 11;
+    f.services.events.bind_actor_playback = bind_range_actor;
+    f.services.events.with_caption = range_caption;
+    actors[0].runtime.first = -2;
+    actors[0].runtime.last = 12;
+    actors[1].runtime.first = MM_ACTOR_FRAME_UNPLACED;
+    actors[1].runtime.last = 100;
+    caption.first = -4;
+    caption.end = 12;
+    CHECK(mm_scene_member_append(&f.owner, MM_SCENE_ACTORS, &actors[0]));
+    CHECK(mm_scene_member_append(&f.owner, MM_SCENE_ACTORS, &actors[1]));
+    CHECK(mm_scene_member_append(&f.owner, MM_SCENE_TEXTS, &caption));
     mm_scene_extend_range(&f.services);
     CHECK(f.owner.data.firstFrame == -4 && f.owner.data.lastFrame == 12);
     for (i = 0; i < 2; ++i)
@@ -833,7 +837,6 @@ static void actor_owner_lifetimes(MMI32 partial_first)
     MMI32 step = -65536L, camera = 2;
     int i;
     init(&scene);
-    scene.services.lifetime = NULL;
     scene.services.events.bind_actor_playback = bind_actor_playback;
     playback.context = &scene;
     playback.owner = &scene.owner;

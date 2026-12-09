@@ -45478,3 +45478,28 @@ Studio matched both retail MIDI requests. All 36 comparison verdicts repeated,
 including the existing timing, pixel and mixed PCM differences.
 
 Evidence is in `tmp/c89-caption-playback-runtime`.
+
+## C89 scene actor and caption ranges (9 December 2026)
+
+Scene startup uses the C89 actor owner for lifetime refresh. Range extension
+uses typed actor and caption bindings. The fixtures check unplaced actors,
+partially refreshed lifetimes, and caption bounds that move the opening
+frame while preserving opening camera order.
+
+The 49 focused x64 checks, 19 standalone x86 checks, eight Classic x86 checks
+and four additional native x64 checks passed. Both scene-content traces
+matched the preceding 31,048-byte trace. The world, scene, actor and Classic
+sound traces also matched. Studio and Marcus rebuilt, and Marcus relaunched.
+
+Live Studio reproduced ten actor-event seek observations and all 120 stepped
+canvases and actor states across actor-audio and dissolve. The twelve
+actor-audio sound requests also matched the earlier Studio trace.
+
+Suite `20261209T202340Z-1338a812` completed twelve actor-audio and
+scrolling-text runs against recorded retail references. Both ports
+reproduced their 120 seek images and 120 playback frame positions from
+the earlier run of the same cases. Studio matched all twelve retail actor
+sound requests. All 36 comparison verdicts repeated, including the existing
+timing, pixel and mixed PCM differences.
+
+Evidence is in `tmp/c89-scene-actor-range-binding`.

@@ -122,24 +122,19 @@ static int restore_caption_view(void *context, MMTextBoxState *state, MMTextBoxR
     return view.object ? runtime->call(runtime->context, MM_TBOX_RESTORE_VIEW_BOUNDS, &view) : 1;
 }
 
-static int refresh_actor_lifetime(void *actor, const MMScenePlaybackServices *s)
-{
-    MMActorPlaybackServices playback;
-    MMI32 first, last;
-    if (!s->bind_actor_playback)
-        return s->lifetime(s->context, actor, &first, &last);
-    s->bind_actor_playback(actor, &playback);
-    return mm_actor_owner_frame_range(playback.owner, NULL, &last, &playback.timeline) != MM_ACTOR_RANGE_UNPLACED;
-}
-
 int mm_scene_start_playing(const MMScenePlaybackServices *s)
 {
     const MMSceneOwner *owner = s->owner;
     MMSceneRuntimeServices runtime;
     MMI32 i;
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++i)
-        if (!refresh_actor_lifetime(mm_scene_member_at(owner, MM_SCENE_ACTORS, i), s))
+    {
+        MMActorPlaybackServices actor;
+        MMI32 last;
+        s->bind_actor_playback(mm_scene_member_at(owner, MM_SCENE_ACTORS, i), &actor);
+        if (mm_actor_owner_frame_range(actor.owner, NULL, &last, &actor.timeline) == MM_ACTOR_RANGE_UNPLACED)
             return 0;
+    }
     for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_TEXTS); ++i)
     {
         void *caption = mm_scene_member_at(owner, MM_SCENE_TEXTS, i);

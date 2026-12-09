@@ -33,8 +33,8 @@ extern "C"
      * A seek's optional sound pointer is in/out, including on failure.
      * Frame metadata and runtime state are live throughout callbacks; failures
      * preserve completed prefixes rather than rolling back a seek.
-     * The event services' actor binding supplies seek, replay and lifetime
-     * queries when present.
+     * The event services' actor binding supplies seek and replay when present.
+     * Range extension uses the actor and caption bindings in the event services.
      * For the alternate seek callback, text=0 selects actors and text=1 captions. */
     typedef struct MMSceneRuntimeServices
     {
@@ -42,7 +42,6 @@ extern "C"
         struct MMMovieSession *movie;
         MMSceneEventServices events;
         int (*seek)(void *, int text, void *object, MMI32 frame, int *sound);
-        int (*lifetime)(void *, int text, void *object, MMI32 *first, MMI32 *last);
         int (*replay_actor)(void *, void *actor, MMU32 enabled);
         int (*playing)(void *);
         int (*recording)(void *);
