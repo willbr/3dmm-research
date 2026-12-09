@@ -185,11 +185,26 @@ static int payload_decode(void *p, void **handle)
 static int serialize_payload(void *p, const MMStorageWriter *writer)
 {
     PayloadFixture *f = p;
-    CHECK(f->archive.file_refs == (f->archive.index.rows[0].entry.flags & MM_CHUNK_PACKED ? 1 : 2) &&
-          writer->length == 8);
+    CHECK(f->archive.file_refs == 1 && writer->length == 8);
     return writer->write_at(writer->context, 0, "ABCD", 4) &&
            writer->write_at(writer->context, 4, "EFGH", 4);
 }
+typedef struct PayloadVisit
+{
+    PayloadFixture *fixture;
+    int result, calls;
+} PayloadVisit;
+
+static int receive_payload(void *p, const MMReadStream *input)
+{
+    PayloadVisit *visit = p;
+    char bytes[8];
+    ++visit->calls;
+    CHECK(visit->fixture->archive.file_refs == 1);
+    CHECK(mm_read_exact(input, 0, bytes, sizeof(bytes)) && !memcmp(bytes, "abcdefgh", sizeof(bytes)));
+    return visit->result;
+}
+
 static void archive_payloads(void)
 {
     const MMU32 type = 22, number = 4, initial = 16;
@@ -198,11 +213,11 @@ static void archive_payloads(void)
     MMArchiveWriter archive;
     MMChunkTitleIO titles = {0};
     MMMovieArchiveEditor editor;
-    MMReadStream input;
+    PayloadVisit visit;
     MMChunkEntry *row;
     MMChunkChild child = {23, 1, 0};
-    char bytes[8];
     int mode;
+    visit.fixture = &f;
     for (mode = 0; mode < 8; ++mode)
     {
         memset(&f, 0, sizeof(f));
@@ -226,18 +241,24 @@ static void archive_payloads(void)
         CHECK(fixture_chunk_set_runtime(&f.archive.index, type, number, 75));
         CHECK(mm_movie_archive_file_init(&binding, &f.archive, &archive, &titles));
         editor = mm_movie_archive_file_editor(&binding, 1, NULL);
+        visit.calls = 0;
         if (mode == 0)
         {
-            CHECK(editor.read(editor.context, type, number, &input) &&
-                  mm_read_exact(&input, 0, bytes, sizeof(bytes)) && !memcmp(bytes, "abcdefgh", 8));
-            CHECK(f.archive.file_refs == 1);
+            visit.result = 7;
+            CHECK(mm_movie_archive_visit_payload(&editor, type, number, receive_payload, &visit) == 7);
+            CHECK(!f.archive.file_refs && visit.calls == 1);
+            visit.result = -2;
+            CHECK(mm_movie_archive_visit_payload(&editor, type, number, receive_payload, &visit) == -2);
+            CHECK(!f.archive.file_refs && visit.calls == 2);
+            CHECK(!mm_movie_archive_visit_payload(&editor, type, number + 1, receive_payload, &visit));
+            CHECK(!f.archive.file_refs && visit.calls == 2);
             CHECK(editor.patch(editor.context, type, number, 3, "XY", 2) && !f.decode_calls);
             CHECK(!editor.patch(editor.context, type, number, 7, "XY", 2));
             CHECK(row->offset == initial && row->bytes == 8 && !memcmp(f.file + initial, "abcXYfgh", 8));
             f.fail_write = f.writes + 2;
             CHECK(!editor.replace(editor.context, type, number, 8, serialize_payload, &f));
             CHECK(row->offset == initial && f.freed_offset == 64 && row->child_count == 1 &&
-                  fixture_chunk_runtime(&f.archive.index, type, number) == 75 && f.archive.file_refs == 1);
+                  fixture_chunk_runtime(&f.archive.index, type, number) == 75 && !f.archive.file_refs);
             f.fail_write = 0;
             CHECK(editor.replace(editor.context, type, number, 8, serialize_payload, &f));
             CHECK(row->offset == 72 && row->bytes == 8 && row->flags == MM_CHUNK_LONER &&
@@ -246,6 +267,12 @@ static void archive_payloads(void)
         else if (mode <= 5)
         {
             f.fail_decode = mode == 1;
+            if (f.fail_decode)
+            {
+                CHECK(!mm_movie_archive_visit_payload(&editor, type, number, receive_payload, &visit));
+                CHECK(f.decode_calls == 1 && !visit.calls && !f.archive.file_refs);
+                f.decode_calls = 0;
+            }
             f.fail_allocate = mode == 2;
             f.fail_write = mode == 3 ? 1 : 0;
             CHECK(editor.patch(editor.context, type, number, mode == 4 ? 7 : 3, "XY", 2) == (mode == 5));

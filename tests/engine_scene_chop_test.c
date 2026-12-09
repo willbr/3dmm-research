@@ -835,13 +835,31 @@ static void put_snapshot_actor(const MMMovieArchiveEditor *editor, MMU32 number,
     CHECK(mm_chunk_set_flag(&editor->edit, MM_ACTOR_CHUNK, number, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
 }
 
-static int reject_archive_read(void *p, MMU32 type, MMU32 number, MMReadStream *stream)
+static int reject_archive_visit(void *p, MMU32 type, MMU32 number, MMReadReceiver receive, void *out)
 {
     (void)p;
     (void)type;
     (void)number;
-    (void)stream;
+    (void)receive;
+    (void)out;
     return 0;
+}
+
+typedef struct SnapshotPayload
+{
+    MMMovieArchiveEditor editor;
+    MMU32 actor;
+} SnapshotPayload;
+
+static int read_snapshot_payload(void *out, const MMReadStream *stream)
+{
+    const SnapshotPayload *read = out;
+    MMActorHeader header;
+    MMActorEventTable *events = mm_actor_archive_read_event_group(&read->editor, read->actor, NULL);
+    CHECK(events && mm_actor_events_count(events) == 2);
+    mm_actor_events_release(events);
+    CHECK(mm_actor_read_header(stream, &header) && header.last_frame == 2147483647L && header.template_number == 31);
+    return 7;
 }
 
 static void test_snapshot_copy(void)
@@ -856,6 +874,7 @@ static void test_snapshot_copy(void)
     MMChunkFileCopy binding;
     MMChunkEndpoint endpoint;
     MMMovieArchiveEditor before, after;
+    SnapshotPayload read;
     MMChunkAccess chunks;
     MMChunkEntry entry;
     MMActorHeader header = {0};
@@ -881,7 +900,7 @@ static void test_snapshot_copy(void)
     before = mm_private_archive_editor(snapshot.archive);
     after = mm_private_archive_editor(target);
     /* Exercise the bound archive graph throughout the snapshot transaction. */
-    after.read = reject_archive_read;
+    after.visit = reject_archive_visit;
     put_snapshot(snapshot.archive, snapshot.number);
     put_snapshot(target, snapshot.number);
     for (i = 0; i < sizeof(links) / sizeof(*links); ++i)
@@ -912,6 +931,11 @@ static void test_snapshot_copy(void)
     CHECK(mm_actor_events_insert(events, 1, sizeof(sound), &sound, &event));
     CHECK(mm_actor_archive_write_event_group(&before, events, &number, &actor));
     mm_actor_events_release(events);
+    /* Read another extent while the packed actor's decoded stream is live. */
+    read.editor = before;
+    read.editor.graph = NULL;
+    read.actor = actor;
+    CHECK(mm_movie_archive_visit_payload(&read.editor, MM_ACTOR_CHUNK, actor, read_snapshot_payload, &read) == 7);
     CHECK(mm_scene_track_init(&frames, NULL, 0) && mm_scene_track_init(&starts, NULL, 0));
     CHECK(mm_scene_track_insert(&frames, 0, sizeof(cue), cue, &frame));
     CHECK(mm_scene_track_insert(&starts, 0, sizeof(background), background, &start));

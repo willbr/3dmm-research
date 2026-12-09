@@ -777,7 +777,6 @@ static void caption_edit(void)
 typedef struct CaptionFlow
 {
     ChunkIndexFixture graph;
-    MMMemoryStream box_stream;
     char steps[16], fail;
     int calls, rewrite;
 } CaptionFlow;
@@ -873,15 +872,15 @@ static int caption_read_body(void *p, const MMTextChunk *body)
     CHECK(body->type == MM_TEXT_ROOT && body->number == 9);
     return caption_step(p, 'r');
 }
-static int caption_read_box(void *p, MMU32 type, MMU32 number, MMReadStream *out)
+static int caption_visit_box(void *p, MMU32 type, MMU32 number, MMReadReceiver receive, void *out)
 {
     static const unsigned char wire[36] = {1, 0, 3, 3, 1, 0, 0, 0, 3, 0, 0, 0,
         0, 0, 0, 0, 120, 0, 0, 0, 0, 0, 0, 0, 40, 0, 0, 0, 3, 0, 0, 0, 1};
-    CaptionFlow *h = p;
+    MMMemoryStream stream;
+    (void)p;
     CHECK(type == MM_TEXT_BOX && number == 11);
-    CHECK(mm_memory_stream_init(&h->box_stream, wire, sizeof(wire)));
-    *out = h->box_stream.stream;
-    return 1;
+    CHECK(mm_memory_stream_init(&stream, wire, sizeof(wire)));
+    return receive(out, &stream.stream);
 }
 static int caption_apply_box(void *p, int *changed)
 {
@@ -938,7 +937,7 @@ static void caption_archive_flow(void)
     MMU32 number = 99, body;
     editor.context = &h;
     editor.system = MM_TEXT_WINDOWS;
-    editor.read = caption_read_box;
+    editor.visit = caption_visit_box;
     editor.put = caption_write_box;
     editor.edit = fixture_chunk_edit(&h.graph);
     host.context = &h;

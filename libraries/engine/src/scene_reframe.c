@@ -1,6 +1,5 @@
 #include "mm/scene_reframe.h"
 #include "mm/actor_path.h"
-#include "mm/actor_persistence.h"
 #include "actor_archive_internal.h"
 #include "mm/wide.h"
 #include <float.h>
@@ -409,20 +408,25 @@ static int reframe_subroute(Track *track, MMU32 start, MMU32 *end_out)
     return MM_SCENE_REFRAME_OK;
 }
 
-static MMActorPath *read_route(const MMMovieArchiveEditor *editor, MMU32 actor)
+static int receive_route(void *out, const MMReadStream *stream)
 {
     const MMActorPathFactory factory = {NULL, 0};
-    MMChunkAccess chunks;
-    MMActorPath *path;
-    MMReadStream stream;
+    MMActorPath **path = out;
+    *path = mm_actor_path_read(stream, &factory);
+    return *path != NULL;
+}
+
+static MMActorPath *read_route(const MMMovieArchiveEditor *editor, MMU32 actor)
+{
+    const MMChunkAccess chunks = mm_movie_archive_chunks(editor);
+    MMActorPath *path = NULL;
     MMU32 number;
-    if (editor->graph)
-        return mm_actor_movie_path(editor->graph, actor, &factory, &path) == MM_MOVIE_OK ? path : NULL;
-    chunks = mm_chunk_edit_access(&editor->edit);
-    if (mm_chunk_link_number(&chunks, ACTOR_TYPE, actor, 0, ROUTE_TYPE, &number) != MM_CHUNK_OK ||
-        !editor->read(editor->context, ROUTE_TYPE, number, &stream))
-        return NULL;
-    return mm_actor_path_read(&stream, &factory);
+    if (mm_chunk_link_number(&chunks, ACTOR_TYPE, actor, 0, ROUTE_TYPE, &number) == MM_CHUNK_OK &&
+        mm_movie_archive_visit_payload(editor, ROUTE_TYPE, number, receive_route, &path) > 0)
+        return path;
+    if (path)
+        mm_actor_path_release(path);
+    return NULL;
 }
 
 int mm_scene_reframe_track(MMActorTrack *draft, MMI32 frame, const MMSceneReframeTransform *change,

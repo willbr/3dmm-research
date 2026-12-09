@@ -10972,6 +10972,12 @@ preserves the descriptor's byte order and untouched bytes. A stock font
 source change patches an unpacked descriptor in place. Rewriting a packed
 descriptor clears its packed flag after publishing the plain bytes.
 
+Archive-editor payload receivers now borrow decoded data only during the
+callback. Actor headers, event groups, and paths use the same readers for a
+bound graph or standalone archive. The file binding owns only the streamed
+output block. Marcus storyboard export uses the graph for the retail
+palette, camera and insertion points, and the stock background sound tag.
+
 The scene sorter installs sound links on the cloned scenes before publishing
 them. C89 visits actor and frame cues and uses the live editor to attach a
 missing scene slot to the matching slot in the cloned movie's sound bank.

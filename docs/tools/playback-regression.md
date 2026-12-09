@@ -44092,3 +44092,27 @@ seek images per port, ordered playback frames and images, SDL sound
 requests, and two audible Marcus captures after trimming silence from
 `20261209T123724Z-7b05c00f`. All 36 retail verdicts reproduced the prior
 results, including 17 existing differences and eight inconclusive results.
+
+## Scoped archive editor payloads (9 December 2026)
+
+Actor headers, event groups, paths, and storyboard reference assets now
+consume decoded streams inside their read callbacks. The storage tests check
+that successful, rejected, missing, and undecodable reads release their
+file references. The scene snapshot fixture opens an event group while the
+outer callback still holds a decoded legacy actor header and reads the
+header afterward.
+
+Studio and Marcus rebuilt, and Marcus relaunched from the workspace.
+All 91 focused x64 checks and 12 standalone x86 checks passed, including
+native save/load and the storyboard export and reopen workflow. Nine
+native Marcus movies, two ordinary VMM bundles, and the Studio scene and
+composition traces matched their previous bytes. The three generated
+storyboard bundles reproduced four scene ranges and seven sampled images
+and camera slots. Evidence is in `tmp/c89-scoped-archive-reads`.
+
+Caption and sound suite `20261209T125719Z-2c28ddb1` combined eight fresh
+Studio and Marcus runs with four retained retail runs. It reproduced the
+six seek images per port, ordered playback frames and images, SDL sound
+requests, and two audible Marcus captures after trimming silence from
+`20261209T124753Z-34d4402f`. The 36 retail verdicts reproduced the previous
+results, including 17 existing differences and eight inconclusive results.

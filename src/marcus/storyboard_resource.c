@@ -140,42 +140,63 @@ static int add_child(const MMMovieArchiveEditor *editor, MMU32 parent_type, MMU3
     return mm_chunk_adopt(&editor->edit, parent_type, parent, &child, 1) == MM_CHUNK_OK;
 }
 
-static int read_reference(const MMMovieArchiveEditor *retail, MMU32 type, MMReadStream *stream)
+static int visit_reference(const MMMovieArchiveEditor *retail, MMU32 type, MMReadReceiver receive, void *out)
 {
-    MMChunkAccess chunks = mm_chunk_edit_access(&retail->edit);
+    const MMChunkAccess chunks = mm_movie_archive_chunks(retail);
     MMU32 number;
     return mm_chunk_link_number(&chunks, MM_BACKGROUND, BLACK_BACKGROUND, 0, type, &number) == MM_CHUNK_OK &&
-           retail->read(retail->context, type, number, stream);
+           mm_movie_archive_visit_payload(retail, type, number, receive, out) > 0;
+}
+
+static int receive_palette_header(void *out, const MMReadStream *stream)
+{
+    MMCollectionHeader *table = out;
+    return mm_collection_header_read(stream, MM_COLLECTION_ARRAY, 0, table) == MM_STORAGE_OK &&
+           table->width == COLOUR_BYTES;
+}
+
+static int receive_reference_background(void *out, const MMReadStream *stream)
+{
+    MMBackgroundHeader black;
+    (void)out;
+    return mm_background_header_read(stream, &black) && black.palette_base == PALETTE_BASE;
+}
+
+typedef struct ReferencePalette
+{
+    MMCollectionHeader table;
+    unsigned char *colours;
+} ReferencePalette;
+
+static int receive_reference_palette(void *out, const MMReadStream *stream)
+{
+    ReferencePalette *read = out;
+    return receive_palette_header(&read->table, stream) && read->table.count == PALETTE_COUNT &&
+           mm_read_exact(stream, ARRAY_HEADER, read->colours, read->table.first_bytes);
 }
 
 static int make_palette(const MMMovieArchiveEditor *resources, const MMMovieArchiveEditor *retail,
                         const MMMovieArchiveEditor *target, unsigned char *bytes, unsigned palette[256])
 {
-    MMReadStream stream;
-    MMCollectionHeader table;
-    MMBackgroundHeader black;
+    ReferencePalette read;
     unsigned i;
-    if (!resources->read(resources->context, MM_BACKGROUND_COLORS, 0, &stream) ||
-        mm_collection_header_read(&stream, MM_COLLECTION_ARRAY, 0, &table) != MM_STORAGE_OK ||
-        table.width != COLOUR_BYTES || table.count < 256)
+    read.colours = bytes + ARRAY_HEADER;
+    if (mm_movie_archive_visit_payload(resources, MM_BACKGROUND_COLORS, 0, receive_palette_header, &read.table) <= 0 ||
+        read.table.count < 256)
         return 0;
     /* The UI palette is required by the app. The authored range comes from the
      * black scene's shared actor/background palette. */
-    if (!retail->read(retail->context, MM_BACKGROUND, BLACK_BACKGROUND, &stream) ||
-        !mm_background_header_read(&stream, &black) || black.palette_base != PALETTE_BASE ||
-        !read_reference(retail, MM_BACKGROUND_COLORS, &stream) ||
-        mm_collection_header_read(&stream, MM_COLLECTION_ARRAY, 0, &table) != MM_STORAGE_OK ||
-        table.width != COLOUR_BYTES || table.count != PALETTE_COUNT ||
-        !mm_read_exact(&stream, ARRAY_HEADER, bytes + ARRAY_HEADER, table.first_bytes))
+    if (mm_movie_archive_visit_payload(retail, MM_BACKGROUND, BLACK_BACKGROUND, receive_reference_background, NULL) <= 0 ||
+        !visit_reference(retail, MM_BACKGROUND_COLORS, receive_reference_palette, &read))
         return 0;
     for (i = 0; i < PALETTE_COUNT; ++i)
     {
         const unsigned char *colour = bytes + ARRAY_HEADER + COLOUR_BYTES * i;
         palette[PALETTE_BASE + i] = ((unsigned)colour[2] << 16) | ((unsigned)colour[1] << 8) | colour[0];
     }
-    table.system = target->system;
-    table.big_endian = target->big_endian;
-    return mm_collection_header_write(&table, bytes, ARRAY_HEADER) == MM_STORAGE_OK;
+    read.table.system = target->system;
+    read.table.big_endian = target->big_endian;
+    return mm_collection_header_write(&read.table, bytes, ARRAY_HEADER) == MM_STORAGE_OK;
 }
 
 static int write_lights(const MMMovieArchiveEditor *target, MMU32 background,
@@ -291,44 +312,69 @@ static void make_camera(const MMMovieArchiveEditor *target, const MarcusBoardPos
     }
 }
 
+typedef struct ReferenceCamera
+{
+    MMBackgroundCameraData camera;
+    MMActorPoint *points;
+    MMU32 bytes;
+    const char *error;
+} ReferenceCamera;
+
+static int receive_reference_camera(void *out, const MMReadStream *stream)
+{
+    ReferenceCamera *read = out;
+    MMBackgroundCameraData *camera = &read->camera;
+    MMActorMatrix inverse;
+    MMI32 i;
+    if (!mm_background_camera_decode(stream, camera))
+        return 0;
+    read->error = "Invalid black scene camera transform.";
+    if (!mm_brender_matrix_inverse(&inverse, &camera->matrix))
+        return 0;
+    read->error = "Cannot allocate storyboard camera and painting.";
+    read->points = (MMActorPoint *)malloc((size_t)(camera->point_count + 1) * sizeof(*read->points));
+    if (!read->points)
+        return 0;
+    for (i = 0; i <= camera->point_count; ++i)
+    {
+        MMActorPoint place = camera->place;
+        read->error = "Cannot read an extra black scene insertion point.";
+        if (i && !mm_background_point_decode(stream, camera, i - 1, &place))
+            return 0;
+        read->error = "Invalid black scene insertion depth.";
+        mm_brender_matrix_apply_point(&read->points[i], &place, &inverse);
+        if (read->points[i].dzr >= 0)
+            return 0;
+    }
+    read->bytes = stream->length;
+    read->error = NULL;
+    return 1;
+}
+
 static const char *write_cameras(const MarcusBoardWire *board, const MMMovieArchiveEditor *retail,
                                  const MMMovieArchiveEditor *target, const MarcusBoardInk *inks,
                                  MMU32 background, MMU32 depth)
 {
-    MMReadStream stream;
-    MMBackgroundCameraData camera;
-    MMActorMatrix inverse;
-    MMActorPoint *points = NULL;
+    ReferenceCamera read = {0};
     unsigned char *bytes = NULL, *paint = NULL;
     const char *error;
     MMI32 i;
-    if (!read_reference(retail, MM_BACKGROUND_CAMERA, &stream) || !mm_background_camera_decode(&stream, &camera))
-        return "Cannot read the black scene's insertion camera.";
-    if (!mm_brender_matrix_inverse(&inverse, &camera.matrix))
-        return "Invalid black scene camera transform.";
-    error = "Cannot allocate storyboard camera and painting.";
-    points = (MMActorPoint *)malloc((size_t)(camera.point_count + 1) * sizeof(*points));
-    bytes = (unsigned char *)malloc(stream.length);
-    paint = (unsigned char *)malloc(MARCUS_BOARD_PIXELS);
-    if (!points || !bytes || !paint)
-        goto done;
-    for (i = 0; i <= camera.point_count; ++i)
+    if (!visit_reference(retail, MM_BACKGROUND_CAMERA, receive_reference_camera, &read))
     {
-        MMActorPoint place = camera.place;
-        error = "Cannot read an extra black scene insertion point.";
-        if (i && !mm_background_point_decode(&stream, &camera, i - 1, &place))
-            goto done;
-        error = "Invalid black scene insertion depth.";
-        mm_brender_matrix_apply_point(&points[i], &place, &inverse);
-        if (points[i].dzr >= 0)
-            goto done;
+        error = read.error ? read.error : "Cannot read the black scene's insertion camera.";
+        goto done;
     }
+    error = "Cannot allocate storyboard camera and painting.";
+    bytes = (unsigned char *)malloc(read.bytes);
+    paint = (unsigned char *)malloc(MARCUS_BOARD_PIXELS);
+    if (!bytes || !paint)
+        goto done;
     for (i = 0; i < board->values.angle_count; ++i)
     {
         MMU32 number;
-        make_camera(target, &board->values.angles[i], camera.fov, points, camera.point_count + 1, bytes);
+        make_camera(target, &board->values.angles[i], read.camera.fov, read.points, read.camera.point_count + 1, bytes);
         error = "Cannot write storyboard camera.";
-        if (!add_child(target, MM_BACKGROUND, background, MM_BACKGROUND_CAMERA, (MMU32)i, bytes, stream.length, &number))
+        if (!add_child(target, MM_BACKGROUND, background, MM_BACKGROUND_CAMERA, (MMU32)i, bytes, read.bytes, &number))
             goto done;
         error = "Cannot write storyboard painting.";
         if (!write_paint(target, number, depth, board->pixels[i], inks, paint))
@@ -336,10 +382,15 @@ static const char *write_cameras(const MarcusBoardWire *board, const MMMovieArch
     }
     error = NULL;
 done:
-    free(points);
+    free(read.points);
     free(bytes);
     free(paint);
     return error;
+}
+
+static int receive_reference_sound(void *out, const MMReadStream *stream)
+{
+    return mm_read_exact(stream, 0, out, SOUND_BYTES);
 }
 
 const char *marcus_board_write_resources(const MarcusBoardWire *board, const MMMovieArchiveEditor *resources,
@@ -347,7 +398,6 @@ const char *marcus_board_write_resources(const MarcusBoardWire *board, const MMM
                                          MMU32 *background)
 {
     static const unsigned short wide_name[] = {'S', 't', 'o', 'r', 'y', 'b', 'o', 'a', 'r', 'd'};
-    MMReadStream stream;
     MMMovieTitle title;
     unsigned char header[8] = {0}, sound[SOUND_BYTES], colours[ARRAY_HEADER + COLOUR_BYTES * PALETTE_COUNT];
     unsigned palette[256] = {0};
@@ -380,7 +430,7 @@ const char *marcus_board_write_resources(const MarcusBoardWire *board, const MMM
         return error;
     /* Retail and v3dmm collect this child as a tag. Keep the base-content sound
      * reference muted and outside the timeline. */
-    if (!read_reference(retail, MM_BACKGROUND_SOUND, &stream) || !mm_read_exact(&stream, 0, sound, sizeof(sound)))
+    if (!visit_reference(retail, MM_BACKGROUND_SOUND, receive_reference_sound, sound))
         return "Cannot read the black scene's default sound.";
     memset(sound + 4, 0, 8); /* Volume and loop flag. */
     if (!add_child(target, MM_BACKGROUND, number, MM_BACKGROUND_SOUND, 0, sound, sizeof(sound), &child))

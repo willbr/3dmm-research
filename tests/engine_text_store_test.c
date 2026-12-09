@@ -565,15 +565,16 @@ static int box_bytes(void *v, MMU32 offset, void *out, size_t n)
         memcpy(out, h->bytes, n);
     return r > 0;
 }
-static int box_read(void *v, MMU32 type, MMU32 number, MMReadStream *out)
+static int box_visit(void *v, MMU32 type, MMU32 number, MMReadReceiver receive, void *out)
 {
     Box *h = (Box *)v;
+    MMReadStream stream;
     int r = box_step(h);
     CHECK(type == MM_TEXT_BOX && number == 9);
-    out->context = h;
-    out->length = h->length;
-    out->read_at = box_bytes;
-    return r;
+    stream.context = h;
+    stream.length = h->length;
+    stream.read_at = box_bytes;
+    return r <= 0 ? r : receive(out, &stream);
 }
 static int box_entry(void *v, MMU32 row, MMChunkEntry *out)
 {
@@ -618,7 +619,7 @@ static void codecs(void)
     int big, i, f;
     memset(&h, 0, sizeof(h));
     h.services.context = &h;
-    h.services.read = box_read;
+    h.services.visit = box_visit;
     h.services.edit.context = &h;
     h.services.edit.count = box_count;
     h.services.edit.entry = box_entry;

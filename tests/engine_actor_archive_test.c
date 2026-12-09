@@ -40,7 +40,6 @@ typedef struct Fixture
     MMActorHeader input, written;
     MMActorEvent events[TRANSFER_ROWS];
     Payload payloads[TRANSFER_ROWS];
-    MMMemoryStream source_stream;
     unsigned char source_events[TRANSFER_WIRE_BYTES], destination_events[TRANSFER_WIRE_BYTES];
     unsigned char descriptor[MM_ACTOR_ARCHIVE_TEXT_BYTES];
     MMU32 copies, writes;
@@ -130,21 +129,21 @@ static void encode_transfer_events(Fixture *f)
             memcpy(data + i, &word, 4);
         }
 }
-static int source_read(void *context, MMU32 type, MMU32 number, MMReadStream *stream)
+static int source_visit(void *context, MMU32 type, MMU32 number, MMReadReceiver receive, void *out)
 {
     Fixture *f = (Fixture *)context;
+    MMMemoryStream stream;
     if (type == ACTOR)
     {
-        CHECK(number == 1 && mm_memory_stream_init(&f->source_stream, &f->input, sizeof(f->input)));
+        CHECK(number == 1 && mm_memory_stream_init(&stream, &f->input, sizeof(f->input)));
     }
     else
     {
         CHECK(type == EVENTS && number == 10);
         encode_transfer_events(f);
-        CHECK(mm_memory_stream_init(&f->source_stream, f->source_events, sizeof(f->source_events)));
+        CHECK(mm_memory_stream_init(&stream, f->source_events, sizeof(f->source_events)));
     }
-    *stream = f->source_stream.stream;
-    return 1;
+    return receive(out, &stream.stream);
 }
 static void transfer_graph_access(void *context, MMChunkAccess *out)
 {
@@ -412,16 +411,16 @@ typedef struct PlacementEdit
 {
     ChunkIndexFixture graph;
     MMActorHeader original;
-    MMMemoryStream stream;
     int added, step, fail_appearance;
 } PlacementEdit;
 
-static int placement_read(void *context, MMU32 type, MMU32 number, MMReadStream *stream)
+static int placement_visit(void *context, MMU32 type, MMU32 number, MMReadReceiver receive, void *out)
 {
     PlacementEdit *edit = (PlacementEdit *)context;
+    MMMemoryStream stream;
     CHECK(type == ACTOR && number == 5 && !edit->added);
-    *stream = edit->stream.stream;
-    return 1;
+    CHECK(mm_memory_stream_init(&stream, &edit->original, sizeof(edit->original)));
+    return receive(out, &stream.stream);
 }
 static int placement_add(void *context, MMU32 type, MMU32 bytes, MMU32 *number, MMStorageWriter *writer)
 {
@@ -473,7 +472,7 @@ static void placement_transaction(void)
     static const float scale[] = {1, 1, 1};
     float delta[] = {1.25f, 0, 0};
     PlacementEdit edit;
-    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, placement_read,
+    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, placement_visit,
                                    placement_add, placement_put, NULL, NULL, NULL, {0}, NULL};
     MMActorArchivePose pose = {20, 5, NULL, identity, scale, NULL, placement_appearance};
     MMChunkAccess chunks;
@@ -495,7 +494,6 @@ static void placement_transaction(void)
         edit.graph.observer = &edit;
         edit.graph.before_insert = placement_adopt;
         edit.graph.before_unlink = placement_unlink;
-        CHECK(mm_memory_stream_init(&edit.stream, &edit.original, sizeof(edit.original)));
         delta[0] = 32700.0f;
         CHECK(mm_actor_archive_place(&editor, &pose) == MM_ACTOR_EDIT_ARCHIVE_RANGE && !edit.added);
         delta[0] = 1.25f;
@@ -1066,7 +1064,7 @@ static void edit_actor_sound(void)
     Fixture f;
     const MMMovieSoundArchiveCue cue = {10, 0, 6, 2, 3, 2, 888, 0, 1};
     MMMovieSoundArchiveEdit edit = {NULL, NULL, 10, 22000, 2, 1, 1, 0};
-    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, source_read,
+    MMMovieArchiveEditor editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, source_visit,
                                    add_sound_copy, put, NULL, NULL, NULL, {0}, NULL};
     MMChunkAccess chunks;
     MMU32 actor;
@@ -1136,10 +1134,10 @@ static void edit_duplicate_actor_sound(void)
     mm_actor_events_release(rows);
 }
 
-static int read_cloned_events(void *context, MMU32 type, MMU32 number, MMReadStream *stream)
+static int visit_cloned_events(void *context, MMU32 type, MMU32 number, MMReadReceiver receive, void *out)
 {
     CHECK(type == EVENTS && number == 20);
-    return source_read(context, type, 10, stream);
+    return source_visit(context, type, 10, receive, out);
 }
 
 static int add_rebound_events(void *context, MMU32 type, MMU32 size, MMU32 *number, MMStorageWriter *writer)
@@ -1218,7 +1216,7 @@ static void rebind_materials(void)
     materials.copy_reference = copy_cloned_material;
     materials.edit = fixture_chunk_edit(&f.embedded);
     editor.system = MM_TEXT_WINDOWS;
-    editor.read = read_cloned_events;
+    editor.visit = visit_cloned_events;
     editor.add = add_rebound_events;
     editor.edit = materials.edit;
     init_rebound_materials(&f, 1);
@@ -1261,7 +1259,6 @@ static void import_sound_access(void *p, MMChunkAccess *out)
 static int import_sound_payload(void *p, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
 {
     ImportedSounds *f = (ImportedSounds *)p;
-    MMReadStream stream;
     MMMemoryStream memory;
     MMCollectionHeader header = {0};
     unsigned char group[132] = {0};
@@ -1274,10 +1271,7 @@ static int import_sound_payload(void *p, const MMChunkEntry *entry, MMMovieRecei
         7, 0, 0, MM_SOUND_CHUNK, 5};
     MMU32 row[26] = {3, MM_SCENE_ADD_ACTOR, 0};
     if (entry->type == EVENTS)
-    {
-        source_read(&f->wire, EVENTS, 10, &stream);
-        return receive(out, &stream);
-    }
+        return source_visit(&f->wire, EVENTS, 10, receive, out);
     if (entry->type == MM_SCENE_FRAME_GROUP)
     {
         row[1] = MM_SCENE_PLAY_SOUND;
@@ -1395,7 +1389,7 @@ int main(void)
     const MMActorArchiveRequest request = {1, 1, 3, 7, 12, 9};
     const MMActorArchiveRequest forward = {1, 1, 3, 7, 9, 12};
     MMActorArchiveHost host = {0};
-    MMMovieArchiveEditor source_editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, source_read,
+    MMMovieArchiveEditor source_editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, source_visit,
                                           NULL, NULL, NULL, NULL, NULL, {0}, NULL};
     MMMovieSessionGraph destination_graph = {NULL, transfer_graph_access, NULL, transfer_graph_payload, NULL, NULL};
     MMMovieArchiveEditor destination_editor = {NULL, 1, MM_TEXT_WINDOWS, 0, NULL, NULL,

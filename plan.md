@@ -5109,9 +5109,16 @@ the same descriptor reader. The writer preserves the descriptor's byte
 order and local font links, patches unpacked source IDs in place, and clears
 the packed flag after publishing a decoded replacement.
 
-Next, move the actor header, event-group, and route fallback reads to scoped
-payload callbacks. Remove the borrowed input block from the archive editor
-once all its callers consume streams within the callback.
+Archive-editor reads now consume decoded data inside a callback, including
+actor headers, event groups, routes, and Marcus storyboard reference assets.
+Standalone editors release the file or decoded block after each callback.
+Actor reads retain parsed records, and storyboard export retains its palette,
+camera anchors, and muted sound tag before writing the new background.
+
+Next, centralize archive graph selection when initializing a file or
+live-cache editor. Apply that binding to Studio scene saving, snapshot
+restoration, and rich-text materialization so they use the decoder belonging
+to the archive they edit.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

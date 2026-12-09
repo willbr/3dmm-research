@@ -27,8 +27,7 @@ int mm_movie_archive_file_init(MMMovieArchiveFile *binding, void *file, const MM
     if (!binding || !file || !archive || !archive->payloads || !titles)
         return 0;
     payloads = archive->payloads;
-    if (mm_owned_block_init(&binding->input, payloads->handles, payloads->files) != MM_DATA_OK ||
-        mm_owned_block_init(&binding->output, payloads->handles, payloads->files) != MM_DATA_OK)
+    if (mm_owned_block_init(&binding->output, payloads->handles, payloads->files) != MM_DATA_OK)
         return 0;
     binding->file = file;
     binding->archive = *archive;
@@ -49,20 +48,15 @@ int mm_movie_archive_cache_init(MMMovieArchiveFile *binding, const MMResourceCac
 
 void mm_movie_archive_file_clear(MMMovieArchiveFile *binding)
 {
-    mm_owned_block_clear(&binding->input);
     mm_owned_block_clear(&binding->output);
 }
 
-static int read_payload(void *p, MMU32 type, MMU32 number, MMReadStream *stream)
+static int visit_payload(void *p, MMU32 type, MMU32 number, MMReadReceiver receive, void *out)
 {
-    MMMovieArchiveFile *binding = p;
-    const MMChunkPayloadServices *services = binding->archive.payloads;
-    MMOwnedBlock *block = &binding->input;
-    mm_owned_block_clear(block);
-    return mm_chunk_payload_bind_block(services, binding->file, type, number, block) == MM_CHUNK_PAYLOAD_OK &&
-           mm_owned_block_code(block, 0, services->decode_context, services->decode, NULL) == MM_DATA_OK &&
-           mm_owned_block_io(block, &binding->input_io) == MM_DATA_OK &&
-           mm_block_io_stream(&binding->input_io, stream) == MM_DATA_OK;
+    const MMMovieArchiveFile *binding = p;
+    int result;
+    return mm_chunk_read_payload(binding->archive.payloads, binding->file, type, number, receive, out, &result) ==
+           MM_CHUNK_OK ? result : 0;
 }
 
 static int add_payload(void *p, MMU32 type, MMU32 bytes, MMU32 *number, MMStorageWriter *writer)
@@ -118,7 +112,7 @@ MMMovieArchiveEditor mm_movie_archive_file_editor(MMMovieArchiveFile *binding, u
     editor.system = (int)binding->archive.system;
     editor.big_endian = binding->archive.big_endian;
     editor.convert_text = convert;
-    editor.read = read_payload;
+    editor.visit = visit_payload;
     editor.add = add_payload;
     editor.put = put_payload;
     editor.set_title = set_title;
@@ -140,15 +134,13 @@ MMChunkAccess mm_movie_archive_chunks(const MMMovieArchiveEditor *editor)
 int mm_movie_archive_visit_payload(const MMMovieArchiveEditor *editor, MMU32 type, MMU32 number,
                                     MMReadReceiver receive, void *out)
 {
-    MMReadStream stream;
     int status, result;
     if (editor->graph)
     {
         status = mm_movie_graph_chunk_payload(editor->graph, type, number, receive, out, &result);
         return status == MM_CHUNK_OK ? result : 0;
     }
-    status = editor->read(editor->context, type, number, &stream);
-    return status > 0 ? receive(out, &stream) : status;
+    return editor->visit ? editor->visit(editor->context, type, number, receive, out) : 0;
 }
 
 static int add_record(const MMMovieArchiveEditor *editor, MMU32 type, const void *bytes, MMU32 size, MMU32 *number)

@@ -17,15 +17,18 @@ extern "C" {
 struct MMMovieSessionGraph;
 
 /* Operations on a private archive. The host discards it if an edit fails.
- * A read stream and writer borrow storage through the next read and add.
- * A NULL writer reserves a chunk without a payload write. */
+ * The receiver borrows its decoded stream only during the call. A writer
+ * borrows storage through the next add. A NULL writer reserves a chunk
+ * without a payload write. */
 typedef struct MMMovieArchiveEditor
 {
     void *context;
     unsigned text_unit;
     int system, big_endian;
     MMStringConvert convert_text;
-    int (*read)(void *, MMU32 type, MMU32 number, MMReadStream *);
+    /* Deliver once and return the receiver's result. An undelivered read
+     * returns zero or a negative host error. */
+    int (*visit)(void *, MMU32 type, MMU32 number, MMReadReceiver, void *context);
     int (*add)(void *, MMU32 type, MMU32 bytes, MMU32 *number, MMStorageWriter *);
     int (*put)(void *, MMU32 type, MMU32 number, const void *bytes, MMU32 size);
     int (*set_title)(void *, MMU32 type, MMU32 number, const MMMovieTitle *);
@@ -43,15 +46,15 @@ MMChunkAccess mm_movie_archive_chunks(const MMMovieArchiveEditor *);
 /* Read through the live graph when bound and return the receiver's status. */
 int mm_movie_archive_visit_payload(const MMMovieArchiveEditor *, MMU32 type, MMU32 number, MMReadReceiver, void *);
 
-/* Owns the current input and any streamed new chunk's output. Keep this binding
- * at a stable address and clear it before releasing the borrowed archive. */
+/* Owns a streamed new chunk's output. Keep this binding at a stable address
+ * and clear it before releasing the borrowed archive. */
 typedef struct MMMovieArchiveFile
 {
     void *file;
     MMArchiveWriter archive;
     MMChunkTitleIO titles;
-    MMOwnedBlock input, output;
-    MMBlockIO input_io, output_io;
+    MMOwnedBlock output;
+    MMBlockIO output_io;
 } MMMovieArchiveFile;
 
 typedef struct MMMovieArchiveText

@@ -18,15 +18,19 @@
 #define THUMB_TYPE 0x5448554dUL
 #define MATERIAL_TYPE 0x4d54524cUL
 
+static int receive_event_group(void *out, const MMReadStream *stream)
+{
+    const MMActorEventServices services = mm_actor_events_services(NULL);
+    return mm_actor_read_events_stream(stream, &services, out) == MM_MOVIE_OK;
+}
+
 static MMActorEventTable *read_event_group(const MMMovieArchiveEditor *editor, MMU32 number)
 {
-    MMReadStream stream;
-    void *group;
-    const MMActorEventServices services = mm_actor_events_services(NULL);
-    if (editor->graph)
-        return mm_movie_actor_event_chunk(editor->graph, number, &services, &group) == MM_MOVIE_OK ? group : NULL;
-    return editor->read(editor->context, EVENTS_TYPE, number, &stream) &&
-           mm_actor_read_events_stream(&stream, &services, &group) == MM_MOVIE_OK ? group : NULL;
+    void *group = NULL;
+    if (mm_movie_archive_visit_payload(editor, EVENTS_TYPE, number, receive_event_group, &group) > 0)
+        return group;
+    mm_actor_events_release(group);
+    return NULL;
 }
 
 MMActorEventTable *mm_actor_archive_read_event_draft(const MMMovieArchiveEditor *editor)
@@ -461,12 +465,18 @@ int mm_actor_archive_find(const MMMovieArchiveEditor *editor, MMU32 scene, MMI32
     return 1;
 }
 
+static int receive_actor_header(void *out, const MMReadStream *stream)
+{
+    return mm_actor_read_header(stream, out);
+}
+
 int mm_actor_archive_read_actor(const MMMovieArchiveEditor *editor, MMU32 actor, MMActorHeader *header)
 {
-    MMReadStream stream;
-    if (editor->graph)
-        return mm_movie_actor_header(editor->graph, actor, header) == MM_MOVIE_OK;
-    return editor->read(editor->context, ACTOR_TYPE, actor, &stream) && mm_actor_read_header(&stream, header);
+    MMActorHeader decoded;
+    if (mm_movie_archive_visit_payload(editor, ACTOR_TYPE, actor, receive_actor_header, &decoded) <= 0)
+        return 0;
+    *header = decoded;
+    return 1;
 }
 
 int mm_actor_archive_update_header(const MMMovieArchiveEditor *editor, MMU32 actor, const MMActorHeader *header)

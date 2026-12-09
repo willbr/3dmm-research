@@ -6,25 +6,19 @@
 #include "scene_member_fixture.h"
 
 enum { BOX_TEST_READ_HEADER = -2, BOX_TEST_MATERIALIZE = -3, BOX_TEST_ADMIT_REFUSED = -4 };
-typedef struct BoxInput
+static int visit_header(void *context, MMU32 type, MMU32 number, MMReadReceiver receive, void *out)
 {
-    BoxTestHost *host;
+    BoxTestHost *host = context;
     MMMemoryStream stream;
     unsigned char bytes[MM_TEXT_BOX_HEADER_BYTES];
-} BoxInput;
-
-static int read_header(void *context, MMU32 type, MMU32 number, MMReadStream *out)
-{
-    BoxInput *input = context;
-    int status = box_step(input->host, BOX_TEST_READ_HEADER);
+    int status = box_step(host, BOX_TEST_READ_HEADER);
     if (status <= 0)
         return status;
     if (type != MM_TEXT_BOX || number != 1 ||
-        !mm_text_box_encode(&input->host->objects[0].state, 0x0303, 0, input->bytes))
+        !mm_text_box_encode(&host->objects[0].state, 0x0303, 0, bytes) ||
+        !mm_memory_stream_init(&stream, bytes, sizeof(bytes)))
         return 0;
-    mm_memory_stream_init(&input->stream, input->bytes, sizeof(input->bytes));
-    *out = input->stream.stream;
-    return 1;
+    return receive(out, &stream.stream);
 }
 
 static MMU32 box_count(void *context)
@@ -93,13 +87,11 @@ static void bad_document(void *context)
 
 static int read_document(BoxTestHost *h)
 {
-    BoxInput input;
     MMMovieArchiveEditor archive = {0};
     MMTextBoxLoadServices load = {NULL, create_document, materialize_document, release_document, bad_document};
-    input.host = h;
     load.context = h;
-    archive.context = &input;
-    archive.read = read_header;
+    archive.context = h;
+    archive.visit = visit_header;
     archive.edit.count = box_count;
     archive.edit.entry = box_entry;
     archive.edit.child = box_child;
