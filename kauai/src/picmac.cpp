@@ -189,10 +189,9 @@ static MMU32 ReadNativePictBits(void *native, void *destination, MMU32 capacity)
     return count;
 }
 
-int KauaiImportPictureArchive(PFilename filename, const MMArchiveWriter *archive, MMChunkRecordKey key,
-                              const MMArchivePayloadOptions &options)
+const MMPictureImportHost &KauaiPictureImportHost()
 {
-    const MMPictureImportHost host{KauaiHandleServices(), 1, OpenNativePict,
-                                   [](void *picture) { KillPicture((HPIC)picture); }, ReadNativePictBits};
-    return mm_picture_import_archive(&host, filename, archive, key, &options);
+    static const MMPictureImportHost host{KauaiHandleServices(), 1, OpenNativePict,
+                                          [](void *picture) { KillPicture((HPIC)picture); }, ReadNativePictBits};
+    return host;
 }

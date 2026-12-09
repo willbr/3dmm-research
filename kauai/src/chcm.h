@@ -40,7 +40,7 @@ class Compiler : public Compiler_PAR
     NOCOPY(Compiler)
 
   protected:
-    PChunkyFile _pcfl;       // current sub file
+    PChunkyFile _pcfl; // root archive
 
     const MMBlockFileView *_fileSource = nullptr;
     PFileByteStream _editorSource = pvNil;
@@ -54,11 +54,7 @@ class Compiler : public Compiler_PAR
     PChunkyFile _CompileSource(const MMReadStream &, String &, PFilename, PMSNK);
     void _Error(LegacyLong ert, PZString pszMessage = pvNil);
     bool _FGetPath(Filename *pfni);
-    void _SkipPastTok(LegacyLong tt);
-
     void _Assemble(void);
-    void _ParseBodyMeta(bool pack, MMChunkRecordKey key);
-
 
   public:
     Compiler(void);

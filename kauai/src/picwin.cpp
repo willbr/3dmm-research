@@ -149,10 +149,9 @@ PPicture Picture::PpicReadNative(Filename *pfni)
     return result;
 }
 
-int KauaiImportPictureArchive(PFilename filename, const MMArchiveWriter *archive, MMChunkRecordKey key,
-                              const MMArchivePayloadOptions &options)
+const MMPictureImportHost &KauaiPictureImportHost()
 {
-    const MMPictureImportHost host{KauaiHandleServices(), 0, OpenNativeMetafile, mm_gdi_metafile_release,
-                                   mm_gdi_metafile_bits};
-    return mm_picture_import_archive(&host, filename, archive, key, &options);
+    static const MMPictureImportHost host{KauaiHandleServices(), 0, OpenNativeMetafile, mm_gdi_metafile_release,
+                                          mm_gdi_metafile_bits};
+    return host;
 }

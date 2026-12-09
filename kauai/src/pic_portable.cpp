@@ -46,8 +46,11 @@ PPicture Picture::PpicReadNative(Filename *)
     ReportUnsupportedPictureImport();
     return nullptr;
 }
-int KauaiImportPictureArchive(PFilename, const MMArchiveWriter *, MMChunkRecordKey, const MMArchivePayloadOptions &)
+const MMPictureImportHost &KauaiPictureImportHost()
 {
-    ReportUnsupportedPictureImport();
-    return MM_PICTURE_IMPORT_INPUT;
+    static const MMPictureImportHost host{nullptr, 0, [](void *, MMPixelRect *) -> void * {
+        ReportUnsupportedPictureImport();
+        return nullptr;
+    }, nullptr, nullptr};
+    return host;
 }

@@ -233,7 +233,6 @@ static void begin_subfile(Assembly *a, MMChunkRecordKey key, int pack)
         return;
     }
     a->current = child;
-    host->activate(host->context, child);
 }
 
 static void end_subfile(Assembly *a, int finish)
@@ -255,7 +254,6 @@ static void end_subfile(Assembly *a, int finish)
             report(a, ertOom);
     }
     a->current = parent.parent;
-    host->activate(host->context, a->current);
     host->release(host->context, child);
 }
 
@@ -416,6 +414,38 @@ static void stream_import_body(const Assembly *a, MMChunkRecordKey key, int kind
     finish_import_body(a);
 }
 
+static void metafile_import_body(const Assembly *a, MMChunkRecordKey key, int pack)
+{
+    const MMChunkyAssemblyHost *host = a->host;
+    MMChunkyImportPath path;
+    MMArchiveWriter archive;
+    MMArchivePayloadOptions options;
+    int status;
+
+    path = host->resolve_import_path(host->context, host->import_path_workspace);
+    if (!path.picture)
+    {
+        report(a, ertBodyFile);
+        skip_end(a);
+        return;
+    }
+
+    archive = mm_chunk_owner_writer(host->archive_reader(a->current));
+    options.pack = pack ? host->pack : NULL;
+    options.pack_context = host->context;
+    options.flags = 0;
+    status = mm_picture_import_archive(host->picture_host, path.picture, failed(a) ? NULL : &archive, key, &options);
+    if (status == MM_PICTURE_IMPORT_INPUT)
+    {
+        /* The outer parser handles the next token after a failed native read. */
+        report(a, ertReadMeta);
+        return;
+    }
+    if (status == MM_PICTURE_IMPORT_OUTPUT)
+        report(a, ertOom);
+    finish_import_body(a);
+}
+
 static void bitmap_import_body(const Assembly *a, MMChunkRecordKey key, int kind, int pack)
 {
     const MMChunkyAssemblyHost *host = a->host;
@@ -423,7 +453,7 @@ static void bitmap_import_body(const Assembly *a, MMChunkRecordKey key, int kind
     MMArchiveWriter archive;
     MMArchivePayloadOptions options;
     const MMBitmapImportHost *decoder;
-    void *path;
+    MMChunkyImportPath path;
     int status;
 
     if (kind != ttPalette)
@@ -440,7 +470,7 @@ static void bitmap_import_body(const Assembly *a, MMChunkRecordKey key, int kind
         bitmap.y = fields[2].number;
     }
     path = host->resolve_import_path(host->context, host->import_path_workspace);
-    if (!path)
+    if (!path.file)
     {
         report(a, ertBodyFile);
         skip_end(a);
@@ -452,7 +482,7 @@ static void bitmap_import_body(const Assembly *a, MMChunkRecordKey key, int kind
     options.pack_context = host->context;
     options.flags = 0;
     decoder = host->bitmap_host(host->context);
-    status = decoder ? mm_bitmap_import_archive(decoder, path, &bitmap, failed(a) ? NULL : &archive, key, &options)
+    status = decoder ? mm_bitmap_import_archive(decoder, path.file, &bitmap, failed(a) ? NULL : &archive, key, &options)
                      : MM_BITMAP_IMPORT_INPUT;
     if (status == MM_BITMAP_IMPORT_INPUT)
     {
@@ -509,7 +539,7 @@ static void chunk_body(Assembly *a, MMChunkRecordKey key)
             case ttBitmap:
             case ttMask:
             case ttPalette: bitmap_import_body(a, key, token.kind, pack); break;
-            case ttMeta: host->metafile_body(host->context, key, pack); break;
+            case ttMeta: metafile_import_body(a, key, pack); break;
             }
             return;
         }

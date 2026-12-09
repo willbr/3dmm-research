@@ -2881,14 +2881,15 @@ typedef struct ChunkyAssemblyArchive
 typedef struct ChunkyAssemblyTrace
 {
     ChunkySourceTrace source;
-    void *active;
     ChunkyAssemblyArchive archives[3];
     AssemblyFile temp;
     MMBlockFileServices files;
     const MMScriptHost *script_host;
     const MMBitmapImportHost *bitmap_host;
+    const MMPictureImportHost *picture_host;
     int script_errors, script_error;
     int import_refs, path_errors;
+    int reject_picture, picture_opens, picture_live, picture_reads;
     int children, released, pack_calls, save_errors, fail_create, fail_save;
 } ChunkyAssemblyTrace;
 
@@ -3007,7 +3008,7 @@ static void assembly_payload_error(void *context, int error, const char *detail)
 static int assembly_pack(void *context, void **handle)
 {
     ChunkyAssemblyTrace *trace = context;
-    CHECK(trace->active == &trace->archives[1] && *handle);
+    CHECK(*handle && !trace->picture_live);
     ++trace->pack_calls;
     return 0;
 }
@@ -3015,7 +3016,7 @@ static int assembly_pack(void *context, void **handle)
 static void assembly_save_error(void *context, int missing_main)
 {
     ChunkyAssemblyTrace *trace = context;
-    CHECK(trace->active == &trace->archives[0] && !missing_main);
+    CHECK(trace->children == trace->released && !missing_main);
     ++trace->save_errors;
 }
 
@@ -3026,12 +3027,18 @@ static void assembly_script_error(void *context, int reason)
     trace->script_error = reason;
 }
 
-static void *assembly_resolve_path(void *context, void *workspace)
+static MMChunkyImportPath assembly_resolve_path(void *context, void *workspace)
 {
     ChunkyAssemblyTrace *trace = context;
+    MMChunkyImportPath path = {0};
     CHECK(workspace == &trace->source);
     ++trace->source.files;
-    return trace->source.open_status == MM_CHUNKY_FILE_BAD_PATH ? NULL : workspace;
+    if (trace->source.open_status != MM_CHUNKY_FILE_BAD_PATH)
+    {
+        path.file = workspace;
+        path.picture = trace;
+    }
+    return path;
 }
 
 static void assembly_path_error(void *context, int error, void *workspace)
@@ -3058,16 +3065,11 @@ static void *assembly_make_subfile(void *context)
     return &trace->archives[trace->children];
 }
 
-static void assembly_activate(void *context, void *archive)
-{
-    ((ChunkyAssemblyTrace *)context)->active = archive;
-}
-
 static void assembly_release(void *context, void *archive)
 {
     ChunkyAssemblyTrace *trace = context;
     int index = trace->children - trace->released++;
-    CHECK(index > 0 && archive == &trace->archives[index] && trace->active == &trace->archives[index - 1]);
+    CHECK(index > 0 && archive == &trace->archives[index] && trace->archives[index - 1].owner);
     assembly_close(archive);
 }
 
@@ -3109,13 +3111,12 @@ static void compile_assembly(const MMChunkySource *source, ChunkyAssemblyTrace *
     host.resolve_import_path = assembly_resolve_path;
     host.import_path_error = assembly_path_error;
     host.bitmap_host = assembly_bitmap_host;
+    host.picture_host = trace->picture_host;
     host.save_error = assembly_save_error;
     host.create_subfile = assembly_make_subfile;
-    host.activate = assembly_activate;
     host.release = assembly_release;
-    trace->active = &trace->archives[0];
-    mm_chunky_assemble(source, &host, trace->active);
-    CHECK(trace->active == &trace->archives[0] && !trace->source.file_refs && !trace->temp.refs);
+    mm_chunky_assemble(source, &host, &trace->archives[0]);
+    CHECK(trace->children == trace->released && !trace->source.file_refs && !trace->temp.refs && !trace->picture_live);
 }
 
 static void check_assembly_saved(const AssemblyFile *file)
@@ -3391,6 +3392,99 @@ static void chunky_bitmap_imports(void)
           trace.source.errors[0] == ertReadBitmap && trace.source.errors[1] == ertReadBitmap);
     access = mm_chunk_owner_access(assembly_reader(root)->storage);
     CHECK(access.count == 3 && !root->file.bytes[0]);
+    assembly_close(root);
+}
+
+static void *assembly_open_picture(void *context, MMPixelRect *bounds)
+{
+    ChunkyAssemblyTrace *trace = context;
+    const MMPixelRect rect = {-6, 2, 20, 34};
+    CHECK(!trace->picture_live);
+    ++trace->picture_opens;
+    if (trace->reject_picture)
+    {
+        trace->reject_picture = 0;
+        return NULL;
+    }
+    trace->picture_live = 1;
+    *bounds = rect;
+    return trace;
+}
+
+static void assembly_release_picture(void *picture)
+{
+    ChunkyAssemblyTrace *trace = picture;
+    CHECK(trace->picture_live == 1);
+    trace->picture_live = 0;
+}
+
+static MMU32 assembly_picture_bits(void *picture, void *bytes, MMU32 capacity)
+{
+    ChunkyAssemblyTrace *trace = picture;
+    CHECK(trace->picture_live == 1);
+    ++trace->picture_reads;
+    if (!bytes)
+        return 4;
+    CHECK(capacity == 4);
+    memcpy(bytes, "META", 4);
+    return trace->source.fail_read ? 3 : 4;
+}
+
+static void chunky_metafile_imports(void)
+{
+    static const MMChunkySourceToken nested[] = {
+        TEST_CHUNK(1), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttSubFile),
+        TEST_CHUNK(2), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttPack), SOURCE_KIND(ttMeta), SOURCE_KIND(ttEndChunk),
+        SOURCE_KIND(ttEndChunk)
+    };
+    static const MMChunkySourceToken root_imports[] = {
+        TEST_CHUNK(1), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttMeta), SOURCE_KIND(ttEndChunk),
+        TEST_CHUNK(2), SOURCE_KIND(ttCloseParen), SOURCE_KIND(ttMeta), SOURCE_KIND(ttEndChunk)
+    };
+    ChunkyAssemblyTrace trace;
+    ChunkyAssemblyArchive *root = &trace.archives[0];
+    MMChunkySource source;
+    MMPictureImportHost picture = {NULL, 0, assembly_open_picture, assembly_release_picture, assembly_picture_bits};
+    MMChunkAccess access;
+    MMChunkEntry entry;
+    const unsigned char *record;
+    MMPixelRect bounds;
+    MMU32 record_bytes = MM_PICTURE_HEADER_BYTES + 4;
+
+    picture.handles = mm_chunk_handle_services();
+    init_assembly_trace(&trace);
+    source_init(&source, &trace.source, nested, SOURCE_COUNT(nested));
+    trace.picture_host = &picture;
+    compile_assembly(&source, &trace);
+    CHECK(!trace.source.error_count && trace.source.files == 1 && trace.picture_opens == 1 &&
+          trace.picture_reads == 2 && trace.pack_calls == 1 && trace.released == 1);
+    check_assembly_saved(&root->file);
+    access = mm_chunk_owner_access(assembly_reader(root)->storage);
+    CHECK(access.count == 1 && mm_chunk_at(&access, 0, &entry) == MM_CHUNK_OK && entry.number == 1 &&
+          (entry.flags & MM_CHUNK_FOREST) && entry.bytes > record_bytes);
+    record = root->file.bytes + entry.offset + entry.bytes - record_bytes;
+    CHECK(mm_picture_header_decode(record, record_bytes, 0, &bounds) &&
+          bounds.left == -6 && bounds.top == 2 && bounds.right == 20 && bounds.bottom == 34 &&
+          !memcmp(record + MM_PICTURE_HEADER_BYTES, "META", 4));
+    assembly_close(root);
+
+    init_assembly_trace(&trace);
+    source_init(&source, &trace.source, root_imports, SOURCE_COUNT(root_imports));
+    trace.picture_host = &picture;
+    trace.reject_picture = 1;
+    compile_assembly(&source, &trace);
+    CHECK(trace.source.error_count == 2 && trace.source.errors[0] == ertReadMeta &&
+          trace.source.errors[1] == ertSyntax && trace.picture_opens == 2 && !trace.picture_reads &&
+          !root->file.bytes[0]);
+    assembly_close(root);
+
+    init_assembly_trace(&trace);
+    source_init(&source, &trace.source, root_imports, SOURCE_COUNT(root_imports));
+    trace.picture_host = &picture;
+    trace.source.fail_read = 1;
+    compile_assembly(&source, &trace);
+    CHECK(trace.source.error_count == 1 && trace.source.errors[0] == ertOom && trace.picture_opens == 2 &&
+          trace.picture_reads == 2 && !root->file.bytes[0]);
     assembly_close(root);
 }
 
@@ -3821,6 +3915,7 @@ int main(void)
     chunky_assembly();
     chunky_stream_imports();
     chunky_bitmap_imports();
+    chunky_metafile_imports();
     chunky_body_publishing();
     chunky_forest_roots();
     chunky_byte_listing();

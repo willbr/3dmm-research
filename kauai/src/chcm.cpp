@@ -202,51 +202,6 @@ MMChunkySource Compiler::_ChunkySource()
     return source;
 }
 
-/***************************************************************************
-    Skip tokens until we encounter the given token type.
-***************************************************************************/
-void Compiler::_SkipPastTok(LegacyLong tt)
-{
-    AssertThis(0);
-    MMChunkySourceToken tok;
-
-    while (mm_chunky_input_next(&_input, &tok, MM_CHUNKY_READ_CLEAN) && tt != tok.kind)
-        ;
-}
-
-/***************************************************************************
-    Parse a metafile import command from the source file.
-***************************************************************************/
-void Compiler::_ParseBodyMeta(bool pack, MMChunkRecordKey key)
-{
-    AssertThis(0);
-    Filename name;
-    if (!_FGetPath(&name))
-    {
-        _Error(ertBodyFile);
-        _SkipPastTok(ttEndChunk);
-        return;
-    }
-
-    const auto archive = _pcfl->WriteOwnerIndex();
-    const MMArchivePayloadOptions options{pack ? PackChunkBlock : nullptr, nullptr, 0};
-    const int status = KauaiImportPictureArchive(&name, FError() ? nullptr : &archive, key, options);
-    if (status == MM_PICTURE_IMPORT_INPUT)
-    {
-        _Error(ertReadMeta);
-        return;
-    }
-    if (status == MM_PICTURE_IMPORT_OUTPUT)
-        _Error(ertOom);
-
-    MMChunkySourceToken token;
-    if (mm_chunky_input_next(&_input, &token, MM_CHUNKY_READ_CLEAN) && token.kind != ttEndChunk)
-    {
-        _Error(ertNeedEndChunk);
-        _SkipPastTok(ttEndChunk);
-    }
-}
-
 void Compiler::_Assemble(void)
 {
     const auto source = _ChunkySource();
@@ -304,12 +259,12 @@ void Compiler::_Assemble(void)
         ReportScriptCompileError(&file, mm_signed_word(lexer.line), lexer.column, compiler->_pmsnkError, reason);
     };
     host.import_path_workspace = &import_path;
-    host.resolve_import_path = [](void *context, void *workspace) -> void * {
+    host.resolve_import_path = [](void *context, void *workspace) -> MMChunkyImportPath {
         auto path = static_cast<ImportPath *>(workspace);
         if (!static_cast<Compiler *>(context)->_FGetPath(&path->name))
-            return nullptr;
+            return {};
         path->value = path->name.CoreValue();
-        return &path->value;
+        return {&path->value, &path->name};
     };
     host.import_path_error = [](void *context, int error, void *workspace) {
         String path;
@@ -317,17 +272,12 @@ void Compiler::_Assemble(void)
         static_cast<Compiler *>(context)->_Error(error, path.Psz());
     };
     host.bitmap_host = [](void *) { return KauaiBitmapImportHost(); };
-    host.metafile_body = [](void *context, MMChunkRecordKey key, int pack) {
-        static_cast<Compiler *>(context)->_ParseBodyMeta(pack != 0, key);
-    };
+    host.picture_host = &KauaiPictureImportHost();
     host.save_error = [](void *, int missing_main) {
         KauaiReportChunkSaveFailure(missing_main);
     };
     host.create_subfile = [](void *) -> void * {
         return ChunkyFile::PcflCreateTemp();
-    };
-    host.activate = [](void *context, void *file) {
-        static_cast<Compiler *>(context)->_pcfl = static_cast<PChunkyFile>(file);
     };
     host.release = [](void *, void *file) {
         static_cast<PChunkyFile>(file)->Release();

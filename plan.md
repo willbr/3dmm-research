@@ -4859,8 +4859,16 @@ archive writer. The native path provider supplies the resolved filename for
 bitmap and mask diagnostics. Palette reads can succeed when pixel data is
 unreadable.
 
-Next, move metafile directive parsing and archive publication into the C89
-assembler. Bind native picture acquisition and export as host services.
+The C89 assembler now parses metafile directives and publishes the captured
+picture to the active archive. It preserves the legacy recovery after a
+failed native read and validates the input without capturing bytes after an
+earlier error. Native hosts supply the picture acquisition, bounds and byte
+export. The assembler owns the subfile stack without mirroring its active
+archive in the C++ compiler.
+
+Next, give the assembler direct C89 ownership of temporary subfile archives.
+Reuse the registered file and codec services and keep the root archive
+compatible with legacy callers of the compiler.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

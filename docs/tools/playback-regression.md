@@ -42700,3 +42700,44 @@ and sound-event sequences matched. All 144 retail comparison verdicts matched,
 including 45 differences and 40 inconclusive comparisons. Sharing storage for
 2,384 hash-verified PPM images from earlier completed runs freed 559.7 MiB.
 Evidence is in `tmp/c89-chomp-bitmap-bodies`.
+
+## C89 Chomp metafile bodies (9 December 2026)
+
+The C89 assembler now handles the `META` path, picture capture, packing,
+archive publication, and terminator recovery. The native host supplies the
+picture handle, bounds and byte export. The standalone assembly test checks
+a nested picture import using `PACK`, verifies release before packing, and
+checks recovery after a rejected read and after a short export. It also
+verifies native open validation after an earlier error, when the assembler
+skips capture and publication.
+
+Seven new fixtures matched archive bytes or diagnostics on SDL x64, SDL x86,
+and classic x86. They cover nested packed and unpacked imports, all three
+classic Windows metafile variants, buffered data, invalid or missing paths
+and pictures, a stray token before the terminator, and recovery inside a
+subfile. The eight earlier metafile cases, six bitmap body cases, 88 shared
+Chomp fixtures, ten graph cases, five same-name compiles, eight generated
+Studio archives, and 40,411,649-byte listing matched. The legacy Mac PICT
+adapter retains its existing native callbacks. Runtime validation covered
+the Windows classic and SDL builds.
+
+The Chomp pipeline, 212 focused tests, Marcus C89 check and 30 C89 syntax
+checks passed. Both changed C files compiled in strict C89 on Windows x86
+and x64 and Linux x64. The SDL x64 and classic x86 native movie round trips
+matched the previous bytes and 18 fingerprints each. Studio rebuilt and
+Marcus relaunched.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM
+outputs, and nine workflow images matched. Studio rejected the malformed
+VMM and restored the prior mounts, actor state, and viewport. Retail
+reopened all three saved movies with matching actor state in suite
+`20261209T052113Z-f0014994`.
+
+Playback suite `20261209T051836Z-40935890` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Against `20261209T050324Z-c97dd102`,
+all 251 seek images per player, all eight Marcus frame and presentation
+sequences, both audible PCM captures, and all eight SDL frame, presentation,
+and sound-event sequences matched. All 144 retail comparison verdicts matched,
+including 45 differences and 40 inconclusive comparisons. Sharing storage for
+1,251 hash-verified PPM images from earlier completed runs freed 314.4 MiB.
+Evidence is in `tmp/c89-chomp-metafile-body`.

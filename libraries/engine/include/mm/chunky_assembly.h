@@ -6,11 +6,18 @@
 #include "bitmap_file.h"
 #include "chunk_owner.h"
 #include "chunky_source.h"
+#include "picture_data.h"
 #include "script_compile.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+typedef struct MMChunkyImportPath
+{
+    void *file;    /* Registered file-provider value. */
+    void *picture; /* Filename for the native picture host. */
+} MMChunkyImportPath;
 
 typedef struct MMChunkyAssemblyHost
 {
@@ -35,20 +42,17 @@ typedef struct MMChunkyAssemblyHost
     const MMScriptHost *script_host;
     MMScriptInput script_input;
     MMScriptCompileOptions script_options;
-    /* Read the next path into host workspace and return its registered file
-     * provider value, borrowed until the next path resolution. */
+    /* Read the next path into host workspace. The returned views are borrowed
+     * until the next path resolution and are null for an invalid path. */
     void *import_path_workspace;
-    void *(*resolve_import_path)(void *, void *workspace);
+    MMChunkyImportPath (*resolve_import_path)(void *, void *workspace);
     void (*import_path_error)(void *, int error, void *workspace);
     const MMBitmapImportHost *(*bitmap_host)(void *);
-    /* The native metafile handler consumes its own body tokens. */
-    void (*metafile_body)(void *, MMChunkRecordKey, int pack);
+    const MMPictureImportHost *picture_host;
     void (*save_error)(void *, int missing_main);
 
-    /* Create returns an owned archive without changing the active archive.
-     * Activate selects the archive used by the native metafile callback. */
+    /* Create returns an owned child archive. */
     void *(*create_subfile)(void *);
-    void (*activate)(void *, void *archive);
     void (*release)(void *, void *archive);
 } MMChunkyAssemblyHost;
 
