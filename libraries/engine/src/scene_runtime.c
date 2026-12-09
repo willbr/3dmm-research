@@ -7,8 +7,6 @@
 static int seek_live_actor(void *actor, MMI32 frame, int *sound, const MMSceneRuntimeServices *s)
 {
     MMActorPlaybackServices playback;
-    if (!s->events.bind_actor_playback)
-        return s->seek(s->context, 0, actor, frame, sound);
     s->events.bind_actor_playback(actor, &playback);
     return mm_actor_owner_seek(playback.owner, frame, sound, &playback.timeline, &playback.effects) > 0;
 }
@@ -30,8 +28,7 @@ int mm_scene_force(MMI32 frame, int text, int *sound, const MMSceneRuntimeServic
         void *object = mm_scene_member_at(owner, list, i);
         int result;
         if (text)
-            result = s->events.with_caption ? mm_scene_caption_seek(object, frame, &s->events)
-                                            : s->seek(s->context, text, object, frame, sound);
+            result = s->events.with_caption(object, mm_text_box_apply_goto, &frame) > 0;
         else
             result = seek_live_actor(object, frame, sound, s);
         if (!result)

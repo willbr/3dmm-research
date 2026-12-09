@@ -1801,6 +1801,11 @@ records.
 
 ### Scene frame movement, replay and prerendering
 
+Frame seeks bind each live C89 actor owner and caption runtime directly.
+Actor evaluation keeps the sound indicator accumulated by earlier scene
+events and actors. Caption evaluation runs on the prepared frame. A failure
+preserves the completed seek prefix and skips the committed-frame notification.
+
 `scene_runtime.c` owns persistent event-cursor/effect-mask/background-sound-frame
 state, forward/backward frame sequencing, same-frame replay, actor/text forcing,
 range extension and two-pass actor prerender decisions. The native Scene stores

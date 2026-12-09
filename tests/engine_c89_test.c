@@ -2215,12 +2215,24 @@ static void render_bind_actor(void *p, MMActorPlaybackServices *out)
     *out = playback;
 }
 
-static int render_seek_caption(void *context, int text, void *caption, MMI32 frame, int *sound)
+static int render_caption_view_count(void *context, MMTextBoxOperation operation, MMTextBoxRequest *request)
 {
     RenderRuntimeFixture *f = context;
-    CHECK(text && caption == f && f->scenes.open == &f->outgoing);
-    CHECK(frame == -3 && !sound && f->outgoing.runtime.disabled == MM_SCENE_EFFECT_ACTORS);
+    CHECK(operation == MM_TBOX_VIEW_COUNT && f->scenes.open == &f->outgoing);
+    CHECK(f->outgoing.data.currentFrame == -3 && f->outgoing.runtime.disabled == MM_SCENE_EFFECT_ACTORS);
     CHECK(f->outgoing.runtime.publication.phase == MM_MOVIE_FRAME_PREPARED);
+    request->value = 0;
+    return 1;
+}
+
+static int render_seek_caption(void *caption, MMTextBoxRuntimeApply apply, void *context)
+{
+    MMTextBoxState state = {0};
+    MMTextBoxRuntime box = {0};
+    MMTextBoxRuntimeServices services;
+    services.context = caption;
+    services.call = render_caption_view_count;
+    CHECK(apply(context, &state, &box, &services) > 0 && state.current == -3);
     return 1;
 }
 
@@ -2247,7 +2259,7 @@ static void render_bind_runtime(void *scene, MMSceneRuntimeServices *services)
     runtime.movie = f->movie.session;
     runtime.events.owner = owner;
     runtime.events.bind_actor_playback = render_bind_actor;
-    runtime.seek = render_seek_caption;
+    runtime.events.with_caption = render_seek_caption;
     runtime.playing = runtime.recording = render_scene_idle;
     runtime.notice = render_scene_notice;
     *services = runtime;

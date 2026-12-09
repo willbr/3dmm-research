@@ -5412,8 +5412,15 @@ Scene replay uses the C89 actor binding when both actor and sound effects
 are enabled. The controller fixtures now supply live actor owners and
 motion sound rows. The alternate scene replay callback has been removed.
 
-Next, move the remaining frame-seek fixtures onto the actor and caption
-bindings and retire the scene runtime's alternate seek callback.
+Scene frame seeks now use only the C89 actor and caption bindings. The
+controller fixtures use live actor tracks and caption state. They check
+that a seek visits actors added during traversal, keeps sound detected by
+earlier actors on failure and commits the frame only after captions succeed.
+The scene runtime's alternate seek callback has been removed.
+
+Next, move the remaining scene event admission and edit fixtures onto the
+same bindings and remove the separate alternate object seek callback from
+scene event services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

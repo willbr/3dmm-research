@@ -45589,3 +45589,32 @@ Studio matched all twelve retail actor sound requests. All 36 comparison
 verdicts repeated, including the existing timing, pixel and mixed PCM differences.
 
 Evidence is in `tmp/c89-scene-actor-replay-binding`.
+
+## C89 actor and caption frame seeks (9 December 2026)
+
+Scene frame seek and frame preparation now bind live C89 actors and
+captions directly. The controller fixtures exercise forward, repeated and
+backward seeks, actor roster growth during evaluation, and authored actor
+sound rows that set the shared sound indicator. A later actor failure keeps
+the earlier actor and sound results. A caption failure keeps the earlier
+caption's cursor and leaves the frame partially published. The render
+fixture checks that captions run on the prepared frame with actors disabled.
+
+The 54 focused x64 checks, 24 standalone x86 checks, nine Classic x86 checks
+and five additional native x64 checks passed. The scene-content, world,
+actor and Classic sound traces matched the preceding build. Both native
+scene-events traces matched the historical 6,928-byte reference. Studio and
+Marcus rebuilt, and Marcus relaunched.
+
+Live Studio matched the ten actor-event seeks and all 120 stepped frames
+across actor-audio and dissolve, including the twelve actor-audio sound requests.
+
+Suite `20261209T210555Z-dfb321a0` completed all twelve actor-audio and
+scrolling-text comparisons. The Studio actor-audio seek completed on retry
+after a startup file-enumeration error. The suite reused the other captures
+from the same build and the recorded retail references. Each port reproduced
+its 120 seek images and 120 playback frame positions from the preceding build.
+Studio matched all twelve retail actor sound requests. All 36 verdicts repeated,
+including the existing timing, pixel and mixed PCM differences.
+
+Evidence is in `tmp/c89-scene-frame-seek-binding`.

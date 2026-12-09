@@ -19,10 +19,11 @@
     } while (0)
 typedef struct Object
 {
-    int id, fail, rendered, visible, queries, must[2], shows, hides;
+    int id, fail, rendered, visible, queries, must[2], shows, hides, seek_started;
     struct Fixture *scene;
     MMActorOwner actor;
     MMActorMotionSound replay_cue;
+    MMTextBoxState caption;
 } Object;
 typedef struct Fixture
 {
@@ -91,25 +92,81 @@ static void add_members(Fixture *f, int list, int count)
     for (i = mm_scene_member_count(&f->owner, list); i < count; ++i)
         CHECK(mm_scene_member_append(&f->owner, list, &objects[i]));
 }
-static int seek(void *p, int text, void *o, MMI32 frame, int *sound)
+static int seek_fault(void *p)
 {
-    Fixture *f = (Fixture *)p;
-    Object *a = (Object *)o;
-    CHECK(frame == f->owner.data.currentFrame);
-    log_op(f, 40 + a->id);
-    if (text)
-        CHECK(!sound);
-    else if (sound)
+    Object *actor = p;
+    Fixture *f = actor->scene;
+    if (!actor->seek_started)
     {
-        if (a->id == 0)
-            CHECK(*sound == f->sound);
-        else
-            CHECK(*sound);
-        *sound = 1;
+        actor->seek_started = 1;
+        log_op(f, 40 + actor->id);
+        if (f->grow && actor->id == 0)
+            add_members(f, MM_SCENE_ACTORS, 3);
     }
-    if (f->grow && a->id == 0)
-        add_members(f, MM_SCENE_ACTORS, 3);
-    return !a->fail;
+    return actor->fail ? -3 : 0;
+}
+static int seek_noop(void *p)
+{
+    (void)p;
+    return 1;
+}
+static void bind_seek_actor(void *p, MMActorPlaybackServices *out)
+{
+    Object *actor = p;
+    MMActorPlaybackServices playback = {0};
+    actor->seek_started = 0;
+    playback.owner = &actor->actor;
+    playback.timeline = mm_actor_track_timeline_services();
+    playback.effects.context = actor;
+    playback.effects.fault = seek_fault;
+    playback.effects.reset_costume = seek_noop;
+    playback.effects.suppress_sounds = seek_noop;
+    *out = playback;
+}
+static void add_seek_actors(Fixture *f, int count)
+{
+    MMActorRoutePoint point = {0};
+    int i;
+    f->services.events.bind_actor_playback = bind_seek_actor;
+    for (i = 0; i < 3; ++i)
+    {
+        MMActorOwner *actor = &f->actors[i].actor;
+        mm_actor_owner_init(actor);
+        actor->runtime.first = actor->runtime.state.frame = 1;
+        actor->runtime.last = 10;
+        CHECK(mm_actor_track_create(&actor->track, NULL, 0, NULL));
+        CHECK(mm_actor_path_insert(actor->track.route, 0, &point));
+    }
+    add_members(f, MM_SCENE_ACTORS, count);
+}
+static void add_opening_cue(MMActorOwner *actor)
+{
+    MMActorEvent event = {0};
+    MMActorSound sound = {0};
+    event.nfrm = 1;
+    event.aet = MM_ACTOR_SOUND;
+    sound.cel = -1;
+    CHECK(mm_actor_events_insert(actor->track.events, 0, sizeof(sound), &sound, &event));
+}
+static int seek_caption_view_count(void *p, MMTextBoxOperation operation, MMTextBoxRequest *request)
+{
+    Object *caption = p;
+    Fixture *f = caption->scene;
+    CHECK(operation == MM_TBOX_VIEW_COUNT);
+    CHECK(f->owner.runtime.publication.phase == MM_MOVIE_FRAME_PREPARED);
+    log_op(f, 40 + caption->id);
+    request->value = 0;
+    return caption->fail ? -3 : 1;
+}
+static int with_seek_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
+{
+    Object *caption = p;
+    MMTextBoxRuntime box = {0};
+    MMTextBoxRuntimeServices services;
+    CHECK(*(const MMI32 *)context == caption->scene->owner.data.currentFrame);
+    services.context = caption;
+    services.call = seek_caption_view_count;
+    return apply(context, &caption->caption, &box, &services);
 }
 static int replay_cel_count(void *p, MMI32 action, MMI32 *count)
 {
@@ -150,7 +207,6 @@ static void add_replay_actors(Fixture *scene, int count)
     for (i = 0; i < count; ++i)
     {
         Object *actor = &scene->actors[i];
-        actor->scene = scene;
         actor->actor.runtime.state.onStage = 1;
         actor->replay_cue.sound.tag.number = actor->id;
         actor->actor.sounds.count = 1;
@@ -222,6 +278,8 @@ static void init(Fixture *f)
     MMSceneRuntimeServices *s;
     if (f->frames)
         mm_scene_track_dispose(f->frames);
+    for (i = 0; i < 3; ++i)
+        mm_actor_track_dispose(&f->actors[i].actor.track, NULL);
     mm_scene_owner_remove_background(&f->owner);
     memset(f, 0, sizeof(*f));
     init_scene_members(&f->owner, &f->members);
@@ -232,9 +290,15 @@ static void init(Fixture *f)
     f->owner.data.firstFrame = f->owner.data.currentFrame = 1;
     f->owner.data.lastFrame = 10;
     for (i = 0; i < 3; ++i)
+    {
         f->actors[i].id = i;
+        f->actors[i].scene = f;
+    }
     for (i = 0; i < 2; ++i)
+    {
         f->texts[i].id = i + 3;
+        f->texts[i].scene = f;
+    }
     s = &f->services;
     s->context = f;
     s->events.context = f;
@@ -245,7 +309,7 @@ static void init(Fixture *f)
     s->events.duplicate_sound = duplicate_sound;
     s->events.set_camera = set_camera;
     s->events.diagnostic = event_diagnostic;
-    s->seek = seek;
+    s->events.with_caption = with_seek_caption;
     s->playing = playing;
     s->recording = recording;
     s->must_render = must_render;
@@ -281,11 +345,13 @@ static void seeks(void)
     init(&f);
     events(&f);
     f.recording = 1;
-    add_members(&f, MM_SCENE_ACTORS, 1);
+    add_seek_actors(&f, 1);
     add_members(&f, MM_SCENE_TEXTS, 1);
-    f.sound = 1;
+    add_opening_cue(&f.actors[0].actor);
+    f.actors[0].actor.runtime.state.nextEvent = 1;
     CHECK(mm_scene_goto(3, &f.services));
     CHECK(f.owner.runtime.next_event == 3 && f.owner.data.currentFrame == 3);
+    CHECK(f.actors[0].actor.runtime.state.frame == 3 && f.texts[0].caption.current == 3);
     CHECK(f.sound_plays == 1 && f.sound_cursor == 1 && f.pause_cursor[1] == 0 && f.pause_cursor[3] == 2);
     CHECK(!f.playback.wait && !f.playback.pauseTicks);
     CHECK(f.used == 9 && f.ops[0] == 111 && f.ops[1] == 110 && f.ops[2] == 10 && f.ops[3] == 11 &&
@@ -304,12 +370,14 @@ static void seeks(void)
     CHECK(mm_scene_replay((MMU32) ~(MMU32)0, &f.services));
     CHECK(f.used == 3 && f.ops[0] == 12 && f.ops[1] == 11 && f.ops[2] == 60);
     CHECK(!f.wait_before_notice && f.playback.wait == MM_PLAYBACK_WAIT_TIME && f.playback.pauseTicks == 30);
-    f.services.events.bind_actor_playback = NULL;
+    f.services.events.bind_actor_playback = bind_seek_actor;
+    f.actors[0].actor.runtime.state.onStage = 0;
     f.used = 0;
     f.sound = 0;
     CHECK(mm_scene_goto(1, &f.services));
     CHECK(f.ops[0] == 110 && f.ops[1] == 10);
     CHECK(f.owner.runtime.next_event == 1 && f.sound == 1);
+    CHECK(f.actors[0].actor.runtime.state.frame == 1 && f.texts[0].caption.current == 1);
     init(&f);
     events(&f);
     CHECK(mm_scene_track_put(f.frames, 1, sizeof(midi), &midi));
@@ -342,15 +410,20 @@ static void seeks(void)
     f.owner.data.currentFrame = 7;
     CHECK(mm_scene_replay((MMU32) ~(MMU32)0, &f.services) && !f.camera_calls);
     init(&f);
-    add_members(&f, MM_SCENE_ACTORS, 2);
+    add_seek_actors(&f, 2);
+    add_members(&f, MM_SCENE_TEXTS, 1);
     f.actors[1].fail = 1;
     CHECK(!mm_scene_goto(2, &f.services));
     CHECK(!f.notices[MM_SCENE_GOTO_FAILURE] && !f.notices[MM_SCENE_INVALIDATE]);
+    CHECK(f.actors[0].actor.runtime.state.frame == 2 && f.texts[0].caption.current == 0);
+    CHECK(f.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
     init(&f);
     add_members(&f, MM_SCENE_TEXTS, 2);
     f.texts[1].fail = 1;
     CHECK(!mm_scene_goto(2, &f.services));
     CHECK(!f.notices[MM_SCENE_GOTO_FAILURE] && !f.notices[MM_SCENE_INVALIDATE]);
+    CHECK(f.texts[0].caption.current == 2 && f.texts[1].caption.current == 0);
+    CHECK(f.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
     init(&f);
     add_replay_actors(&f, 3);
     f.fail_replay = 2;
@@ -364,15 +437,20 @@ static void seeks(void)
     CHECK(mm_scene_goto(2, &f.services));
     CHECK(f.used == 3);
     init(&f);
-    add_members(&f, MM_SCENE_ACTORS, 1);
+    add_seek_actors(&f, 1);
+    add_opening_cue(&f.actors[0].actor);
+    f.actors[0].actor.runtime.state.frame = 0;
     f.grow = 1;
     sound = 0;
     CHECK(mm_scene_force(1, 0, &sound, &f.services));
     CHECK(sound == 1 && f.used == 3 && f.ops[2] == 42);
+    CHECK(f.actors[0].actor.runtime.state.frame == 1 && mm_scene_member_count(&f.owner, MM_SCENE_ACTORS) == 3);
     f.used = 0;
     f.grow = 0;
+    f.actors[0].actor.runtime.state.frame = f.actors[0].actor.runtime.state.nextEvent = 0;
     CHECK(mm_scene_force(1, 0, 0, &f.services));
     f.actors[1].fail = 1;
+    f.actors[0].actor.runtime.state.frame = f.actors[0].actor.runtime.state.nextEvent = 0;
     f.used = 0;
     sound = 0;
     CHECK(!mm_scene_force(1, 0, &sound, &f.services) && sound && f.used == 2);
@@ -526,6 +604,7 @@ static void prepares_playback_frame(void)
         CHECK(f.owner.data.currentFrame == 4 && f.owner.runtime.disabled == other_effects);
         CHECK(!f.snapshots && f.used == (fail ? 2 : 3) && f.ops[0] == 43 && f.ops[1] == 44);
         CHECK(f.notices[MM_SCENE_INVALIDATE] == !fail);
+        CHECK(f.texts[0].caption.current == 4 && f.texts[1].caption.current == (fail ? 0 : 4));
     }
     mm_scene_track_dispose(f.frames);
     mm_scene_owner_remove_background(&f.owner);
@@ -795,7 +874,6 @@ static void actor_owner_playback(void)
     MMI32 freeze = 1;
     int i;
     init(&scene);
-    scene.services.seek = NULL;
     scene.services.events.bind_actor = attach_actor;
     scene.services.events.bind_actor_playback = bind_actor_playback;
     point.xyz.dxr = 65536;
