@@ -45645,3 +45645,32 @@ seeks and 120 stepped frames from the preceding build, including the twelve
 actor-audio requests. Studio and Marcus rebuilt, and Marcus relaunched.
 
 Evidence is in `tmp/c89-scene-event-seek-binding`.
+
+## C89 actor and body prerender services (9 December 2026)
+
+Scene prerender and stop now use the C89 actor and body bindings for both
+prerender passes and for restoring cached bodies. The controller fixtures
+check snapshot eligibility at scene start and camera cuts, explicit startup
+in the middle of a scene, visibility when every actor needs live rendering,
+and restoration when an actor was already cached. The native world fixture
+checks the C89 body's hidden count and depth-buffer restoration.
+
+All 57 focused x64 checks, 27 standalone x86 checks, nine Classic x86
+checks and five additional native x64 checks passed. The native world
+render, buffer, scene-runtime, scene-content, actor and Classic sound
+traces matched their references. The two native scene-events traces
+matched the historical reference. Studio and Marcus rebuilt, and Marcus
+relaunched.
+
+Studio reproduced ten actor seeks, 120 stepped playback frames and all
+twelve actor-audio requests from the preceding build. Two ordinary stops
+each in dissolve and scrolling-text restored the actor and caption state
+of the stopped frame. For dissolve the stopped canvases also matched
+canvases from seeking to the same frames.
+
+Suite `20261209T212434Z-dd38fd22` completed all six dissolve runs using the
+recorded retail captures. Both ports reproduced their 60 seek images and
+60 playback frame positions from the preceding comparison. All 18 retail
+verdicts repeated, including the existing differences.
+
+Evidence is in `tmp/c89-prerender-typed-actors`.

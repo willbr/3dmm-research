@@ -1806,6 +1806,11 @@ Actor evaluation keeps the sound indicator accumulated by earlier scene
 events and actors. Caption evaluation runs on the prepared frame. A failure
 preserves the completed seek prefix and skips the committed-frame notification.
 
+Both prerender passes borrow the C89 actor and body bindings. The scene reads
+the actor's lifetime and timeline to decide what belongs in the snapshot.
+The body runtime maintains balanced visibility counts when the scene captures
+or restores the snapshot.
+
 `scene_runtime.c` owns persistent event-cursor/effect-mask/background-sound-frame
 state, forward/backward frame sequencing, same-frame replay, actor/text forcing,
 range extension and two-pass actor prerender decisions. The native Scene stores

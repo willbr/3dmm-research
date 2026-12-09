@@ -2,8 +2,10 @@
 #include <cstdlib>
 #include <cstring>
 #include "bren.h"
+#include "mm/actor_owner.h"
 #include "mm/scene_runtime.h"
 #include "scene_member_fixture.h"
+#include "scene_prerender_fixture.h"
 #undef size
 using namespace BRender;
 ASSERTNAME
@@ -108,7 +110,9 @@ struct Access : World
 };
 struct PrerenderActor
 {
-    int cached = 0, visible = 1;
+    MMActorOwner owner = {};
+    PrerenderBody body = {};
+    MMActorPath empty_route = {};
 };
 
 static MMSceneRuntimeServices SceneRenderServices(PWorld world, MMSceneOwner *scene)
@@ -117,10 +121,14 @@ static MMSceneRuntimeServices SceneRenderServices(PWorld world, MMSceneOwner *sc
     s.context = world;
     s.events.owner = scene;
     s.playing = [](void *) { return 1; };
-    s.must_render = [](void *, void *, MMI32) { return 0; };
-    s.prerendered = [](void *, void *p) { return static_cast<PrerenderActor *>(p)->cached; };
-    s.set_prerendered = [](void *, void *p, int cached) { static_cast<PrerenderActor *>(p)->cached = cached; };
-    s.show = [](void *, void *p, int visible) { static_cast<PrerenderActor *>(p)->visible = visible; };
+    s.events.bind_actor_playback = [](void *p, MMActorPlaybackServices *out) {
+        static const auto body = prerender_body_services();
+        MMActorPlaybackServices services = {};
+        services.owner = &static_cast<PrerenderActor *>(p)->owner;
+        services.timeline = mm_actor_track_timeline_services();
+        services.effects.renderer.body = &body;
+        *out = services;
+    };
     s.with_world = [](void *p, MMWorldAccess access, MMWorldApply apply, const void *request) {
         return static_cast<PWorld>(p)->WithServices(access, apply, request);
     };
@@ -245,15 +253,22 @@ int main()
         SceneMemberMemory scene_memory = {};
         PrerenderActor cached_actor;
         init_scene_members(&scene, &scene_memory);
+        scene.data.lastFrame = 5;
+        init_prerender_body(&cached_actor.body, 0);
+        cached_actor.owner.runtime.body = &cached_actor.body;
+        cached_actor.owner.track.route = &cached_actor.empty_route;
+        cached_actor.owner.runtime.last = scene.data.lastFrame;
         CHECK(mm_scene_member_append(&scene, MM_SCENE_ACTORS, &cached_actor));
         const auto scene_render = SceneRenderServices(w, &scene);
         CHECK(Access::DepthAttached(w) == (mode == 0));
         mm_scene_prerender(1, &scene_render);
-        CHECK(cached_actor.cached && !cached_actor.visible);
+        CHECK(cached_actor.owner.runtime.prerendered && cached_actor.body.detaches == 1 &&
+              cached_actor.body.state.shape.hidden == 1 && !cached_actor.body.attached);
         CHECK(!Access::DepthAttached(w));
         Access::State(w);
         mm_scene_end_prerender(&scene_render);
-        CHECK(!cached_actor.cached && cached_actor.visible);
+        CHECK(!cached_actor.owner.runtime.prerendered && cached_actor.body.attaches == 1 &&
+              !cached_actor.body.state.shape.hidden && cached_actor.body.attached);
         CHECK(Access::DepthAttached(w) == (mode == 0));
         const MMSceneOwnerServices scene_owner = {};
         mm_scene_owner_dispose(&scene, &scene_owner);

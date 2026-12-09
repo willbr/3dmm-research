@@ -4,6 +4,7 @@
 #include "mm/scene_runtime.h"
 #include "mm/scene_selection.h"
 #include "scene_member_fixture.h"
+#include "scene_prerender_fixture.h"
 #include "chunk_writer_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,8 +20,9 @@
     } while (0)
 typedef struct Object
 {
-    int id, visible, view, cached;
+    int id, view;
     MMActorOwner actor;
+    PrerenderBody body;
     MMActorMotionSound replay_cue;
     struct Host *host;
     MMTextBoxState caption;
@@ -38,6 +40,8 @@ typedef struct Host
     SceneMemberMemory members;
     MMFrameSoundQueue sounds;
     MMPlaybackState playback_state;
+    MMBodyRuntimeServices body_services;
+    MMActorPath empty_route;
     Undo *undo;
     Object objects[8];
     int trace[128], traces, fail, allocations, releases, dead;
@@ -74,11 +78,15 @@ static void init(Host *h, unsigned unit)
     text(&h->other.name, "other");
     h->data.transition = 2;
     h->other.transition = 4;
+    h->body_services = prerender_body_services();
     for (i = 0; i < 8; ++i)
     {
         h->objects[i].id = i;
         h->objects[i].host = h;
         h->objects[i].view = 1;
+        init_prerender_body(&h->objects[i].body, 0);
+        h->objects[i].actor.runtime.body = &h->objects[i].body;
+        h->objects[i].actor.track.route = &h->empty_route;
         h->objects[i].actor.runtime.first = 1;
         h->objects[i].actor.runtime.last = 20;
     }
@@ -312,27 +320,14 @@ static int playing(void *p)
     event(p, 91);
     return 1;
 }
-static int must_render(void *p, void *o, MMI32 until)
+static void bind_prerender_actor(void *p, MMActorPlaybackServices *out)
 {
-    Host *h = p;
-    (void)o;
-    CHECK(until == h->owner.data.lastFrame);
-    return 0;
-}
-static int cached(void *p, void *o)
-{
-    (void)p;
-    return ((Object *)o)->cached;
-}
-static void set_cached(void *p, void *o, int value)
-{
-    (void)p;
-    ((Object *)o)->cached = value;
-}
-static void show_actor(void *p, void *o, int visible)
-{
-    (void)p;
-    ((Object *)o)->visible = visible;
+    Object *object = p;
+    MMActorPlaybackServices services = {0};
+    services.owner = &object->actor;
+    services.timeline = mm_actor_track_timeline_services();
+    services.effects.renderer.body = &object->host->body_services;
+    *out = services;
 }
 static void snapshot(void *p, int begin)
 {
@@ -345,10 +340,7 @@ static void bind_runtime(void *p, MMSceneRuntimeServices *out)
     s.context = h;
     s.events.owner = &h->owner;
     s.playing = playing;
-    s.must_render = must_render;
-    s.prerendered = cached;
-    s.set_prerendered = set_cached;
-    s.show = show_actor;
+    s.events.bind_actor_playback = bind_prerender_actor;
     s.snapshot = snapshot;
     *out = s;
 }
@@ -436,10 +428,10 @@ static void test_playback_caption_runtime(void)
 
     CHECK(mm_scene_start_playing(&s));
     expect(&h, startup, sizeof(startup) / sizeof(*startup));
-    CHECK(h.objects[6].cached && !h.objects[6].visible);
+    CHECK(h.objects[6].actor.runtime.prerendered && !h.objects[6].body.attached && h.objects[6].body.state.shape.hidden == 1);
     mm_scene_stop_playing(&s);
     expect(&h, stopped, sizeof(stopped) / sizeof(*stopped));
-    CHECK(!h.objects[6].cached && h.objects[6].visible);
+    CHECK(!h.objects[6].actor.runtime.prerendered && h.objects[6].body.attached && !h.objects[6].body.state.shape.hidden);
 
     h.fail = 1;
     CHECK(!mm_scene_start_playing(&s));

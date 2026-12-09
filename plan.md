@@ -5423,8 +5423,13 @@ actor and caption bindings for object seeks. Caption attachment, lifetime
 queries and chop use the live caption runtime. The separate alternate object
 seek callback and the caption adapters that depended on it have been removed.
 
-Next, move the remaining prerender fixtures onto C89 actor and body bindings
-and remove the runtime's alternate actor callbacks.
+Both scene prerender passes and playback stop now require the C89 actor and
+body bindings. The runtime reads the actor's timeline and cached visibility
+flag directly, and changes visibility through the shared body runtime. The
+alternate actor callbacks have been removed.
+
+Next, move the remaining scene runtime fixtures onto the C89 world binding
+and remove the alternate snapshot hook.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -34,7 +34,8 @@ extern "C"
      * Frame metadata and runtime state are live throughout callbacks; failures
      * preserve completed prefixes rather than rolling back a seek.
      * Actor sound replay uses the event services' actor binding.
-     * Seek and range extension use the event services' actor and caption bindings. */
+     * Seek and range extension use the event services' actor and caption bindings.
+     * Prerendering also requires the bound actors' body renderer services. */
     typedef struct MMSceneRuntimeServices
     {
         void *context;
@@ -42,11 +43,6 @@ extern "C"
         MMSceneEventServices events;
         int (*playing)(void *);
         int (*recording)(void *);
-        /* Opaque actor services for callers without an actor owner binding. */
-        int (*must_render)(void *, void *actor, MMI32 until);
-        int (*prerendered)(void *, void *actor);
-        void (*show)(void *, void *actor, int visible);
-        void (*set_prerendered)(void *, void *actor, int value);
         void (*snapshot)(void *, int begin); /* Alternate host without world services. */
         void (*notice)(void *, int notice, int value);
         MMWorldScope with_world;
