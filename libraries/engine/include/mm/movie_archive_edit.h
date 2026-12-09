@@ -37,6 +37,9 @@ typedef struct MMMovieArchiveEditor
     const struct MMMovieSessionGraph *graph; /* Optional live graph for synchronous decoded reads. */
 } MMMovieArchiveEditor;
 
+/* Read the current index through the bound graph or the writable archive. */
+MMChunkAccess mm_movie_archive_chunks(const MMMovieArchiveEditor *);
+
 /* Read through the live graph when bound and return the receiver's status. */
 int mm_movie_archive_visit_payload(const MMMovieArchiveEditor *, MMU32 type, MMU32 number, MMReadReceiver, void *);
 

@@ -90,7 +90,7 @@ struct Test
     int diagnostic[MM_COMPOSE_MISSING_COPY_ROOT + 1], withSounds, copiedName;
     int memoryCalls, allocFailAt, blocks, openTransition;
     int readingSource, fileRefs, actorBlocks, closedTags[2], tagCloses;
-    int decoded_sorter_records;
+    int pack_start_group, decoded_graph_records;
     ResourceTestBlock block;
     MMHandleServices handles;
     MMChunkPayloadServices payloads;
@@ -242,7 +242,7 @@ static int graph_payload(void *file, const MMChunkEntry *entry, MMMovieReceiveBy
 {
     Test *t = ((Object *)file)->test;
     MMMemoryStream payload;
-    if (entry->type == MM_SCENE_CHUNK || entry->type == MM_SCENE_THUMBNAIL_TYPE)
+    if (entry->type == MM_SCENE_CHUNK || entry->type == MM_SCENE_THUMBNAIL_TYPE || entry->type == MM_SCENE_START_GROUP)
     {
         MMChunkPayloadServices services = t->payloads;
         int result;
@@ -295,7 +295,7 @@ static int decode_payload(void *c, void **handle)
     return 0;
 }
 
-static int decode_sorter_record(void *context, void **handle)
+static int decode_graph_record(void *context, void **handle)
 {
     Test *t = context;
     MMU32 size = resource_handle_size(NULL, *handle);
@@ -304,7 +304,7 @@ static int decode_sorter_record(void *context, void **handle)
         fixture_failure(__LINE__);
     memmove(bytes, bytes + 8, size - 8);
     resource_handle_unlock(NULL, *handle);
-    ++t->decoded_sorter_records;
+    ++t->decoded_graph_records;
     return resource_handle_resize(NULL, handle, size - 8);
 }
 
@@ -488,6 +488,21 @@ static MMU32 seed_material_track(const MMMovieArchiveEditor *editor, MMU32 mater
     mm_actor_events_release(runtime);
     return track;
 }
+static int pack_fixture_record(const MMArchiveWriter *archive, const Test *t, MMU32 type, MMU32 number)
+{
+    const MMChunkAccess chunks = mm_chunk_edit_access(&archive->edit);
+    unsigned char bytes[8 + MM_SCENE_BACKGROUND_GROUP_BYTES] = {'T', 'E', 'S', 'T'};
+    MMChunkEntry entry;
+    MMU32 position;
+    if (mm_chunk_find(&chunks, type, number, &position) != MM_CHUNK_OK ||
+        mm_chunk_at(&chunks, position, &entry) != MM_CHUNK_OK || entry.bytes > sizeof(bytes) - 8)
+        return 0;
+    bytes[7] = (unsigned char)entry.bytes;
+    memcpy(bytes + 8, t->bytes + entry.offset, entry.bytes);
+    return mm_chunk_put_bytes(&archive->edit, archive->payloads->files, type, number, bytes, 8 + entry.bytes) ==
+               MM_CHUNK_OK && mm_chunk_set_flag(&archive->edit, type, number, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK;
+}
+
 static void seed_embedded_assets(Test *t, void *source, MMU32 scene)
 {
     const MMArchiveWriter output = compose_archive(source);
@@ -504,6 +519,14 @@ static void seed_embedded_assets(Test *t, void *source, MMU32 scene)
     editor = mm_movie_archive_file_editor(&binding, 1, NULL);
     if (!mm_scene_archive_opening_background(&editor, scene, 1, 0, SOURCE_BACKGROUND))
         fixture_failure(__LINE__);
+    if (t->pack_start_group)
+    {
+        const MMChunkAccess chunks = mm_chunk_edit_access(&output.edit);
+        MMU32 group;
+        if (mm_chunk_link_number(&chunks, MM_SCENE_CHUNK, scene, 1, MM_SCENE_START_GROUP, &group) != MM_CHUNK_OK ||
+            !pack_fixture_record(&output, t, MM_SCENE_START_GROUP, group))
+            fixture_failure(__LINE__);
+    }
     track.number = seed_material_track(&editor, SOURCE_MATERIAL);
     if (mm_chunk_adopt(&output.edit, MM_ACTOR_CHUNK, 100, &track, 1) != MM_CHUNK_OK)
         fixture_failure(__LINE__);
@@ -967,21 +990,6 @@ static int adding(void)
     return 0;
 }
 
-static int pack_sorter_record(const MMArchiveWriter *archive, const Test *t, MMU32 type, MMU32 number)
-{
-    const MMChunkAccess chunks = mm_chunk_edit_access(&archive->edit);
-    unsigned char bytes[8 + MM_SCENE_HEADER_BYTES] = {'T', 'E', 'S', 'T'};
-    MMChunkEntry entry;
-    MMU32 position;
-    if (mm_chunk_find(&chunks, type, number, &position) != MM_CHUNK_OK ||
-        mm_chunk_at(&chunks, position, &entry) != MM_CHUNK_OK || entry.bytes > sizeof(bytes) - 8)
-        return 0;
-    bytes[7] = (unsigned char)entry.bytes;
-    memcpy(bytes + 8, t->bytes + entry.offset, entry.bytes);
-    return mm_chunk_put_bytes(&archive->edit, archive->payloads->files, type, number, bytes, 8 + entry.bytes) ==
-               MM_CHUNK_OK && mm_chunk_set_flag(&archive->edit, type, number, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK;
-}
-
 static int packed_sorter(void)
 {
     Test t;
@@ -994,18 +1002,18 @@ static int packed_sorter(void)
     init(&t);
     handles = *t.cache.services.handles;
     handles.context = &t;
-    handles.decode = decode_sorter_record;
+    handles.decode = decode_graph_record;
     t.cache.services.handles = &handles;
     writer = compose_archive(&t.resources[0]);
     chunks = mm_chunk_edit_access(&writer.edit);
     CHECK(mm_scene_thumbnail_link(&chunks, 100, &thumbnail) == MM_CHUNK_OK &&
-          pack_sorter_record(&writer, &t, MM_SCENE_CHUNK, 100) &&
-          pack_sorter_record(&writer, &t, MM_SCENE_THUMBNAIL_TYPE, thumbnail));
+          pack_fixture_record(&writer, &t, MM_SCENE_CHUNK, 100) &&
+          pack_fixture_record(&writer, &t, MM_SCENE_THUMBNAIL_TYPE, thumbnail));
     CHECK(mm_movie_compose_add(&t.composite, &insertion, &t.s) && insertion == 2);
-    CHECK(t.decoded_sorter_records == 2);
+    CHECK(t.decoded_graph_records == 2);
     CHECK(mm_composite_scene(&t.composite, 0, &scene) && scene.thumbnail == &t.thumbs[0] && scene.transition == 3);
     CHECK(mm_composite_set_transition(&t.composite, 0, 2) && mm_movie_compose_apply(&t.composite, &t.s));
-    CHECK(t.decoded_sorter_records == 3 && stored_transition(&t.resources[0], 100) == 2);
+    CHECK(t.decoded_graph_records == 3 && stored_transition(&t.resources[0], 100) == 2);
     mm_composite_empty(&t.composite, release, release);
     CHECK(!t.fileRefs && !t.blocks && t.resources[0].refs == 1 && !t.thumbs[0].refs && t.thumbs[1].refs == 1);
     return 0;
@@ -1210,6 +1218,7 @@ static int typed_scene_actors(void)
 static int applying(void)
 {
     Test t;
+    MMHandleServices handles;
     const MMChunkChild background = {0x424b4744UL, 2, 0};
     const MMChunkChild extra_scene = {MM_SCENE_CHUNK, 999, 1};
     MMChunkEdit edit;
@@ -1277,9 +1286,15 @@ static int applying(void)
         init(&t);
         CHECK(apply_setup(&t, 1, 0) && seed_destination(&t));
         t.withActors = 1;
+        t.pack_start_group = 1;
+        handles = t.handles;
+        handles.context = &t;
+        handles.decode = decode_graph_record;
+        t.cache.services.handles = &handles;
         t.fail = i == 1 ? REBIND_MATERIALS : i == 2 ? REBIND_BACKGROUND : 0;
         t.failAt = i == 1 ? 2 : 1;
         CHECK(apply_fixture(&t) == !i);
+        CHECK(t.decoded_graph_records == 1);
         mm_composite_empty(&t.composite, release, release);
         CHECK(t.calls[REBIND_BACKGROUND] == 1 && t.calls[REBIND_MATERIALS] == (i == 2 ? 0 : i + 1) &&
               !t.adjustCount && t.deletedCount == 1 && t.deleted[0] == 20);

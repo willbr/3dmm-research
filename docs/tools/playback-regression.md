@@ -43901,3 +43901,33 @@ duplicates. SDL sound requests and both audible Marcus PCM captures matched
 after trimming silence. All 36 retail verdicts matched the baseline,
 including 17 differences and eight inconclusive results. Evidence is in
 `tmp/c89-caption-cache-graph`.
+
+## Scene group edits through the C89 movie graph (9 December 2026)
+
+Studio composition and scene snapshot restoration now decode the start and
+frame groups from the destination graph. The composition fixture imports a
+packed start group through a codec configured on the cache and checks the
+new background reference and cleanup after injected failures. Snapshot tests
+check remapped background and sound references and rollback when rebinding
+fails. The standalone archive graph supplies these reads to private archive
+editors, including storyboard background retargeting.
+
+All 78 focused x64 checks, five standalone x86 checks, native movie save/load,
+and the existing Marcus storyboard export test passed. Studio's scene sorter
+saved and reopened the same eight scenes, with a byte-for-byte movie and
+scene report match to the preceding sorter run. The native composition trace
+matched all 19,044 bytes.
+
+Studio's forward and backward chop workflows exercised undo, redo, save, and
+reopen. Both saved `.3MM` files and the state report matched the prior results
+byte for byte. Suite `20261209T120730Z-b4618a83` reopened both files in retail,
+SDL Studio, and Marcus. Both ports matched all 11 retail seek images and
+frame sequences.
+
+The caption draft and actor and scene sound playback suite
+`20261209T120625Z-2aac9921` completed 12 runs. Both players reproduced all six
+seek images each and the ordered playback frames and images from suite
+`20261209T115715Z-fb7dd569` after collapsing duplicates. SDL's sound requests,
+both audible Marcus captures after trimming silence, and all 36 retail
+verdicts matched the baseline, including 17 existing differences and eight
+inconclusive results. Evidence is in `tmp/c89-scene-group-graph`.

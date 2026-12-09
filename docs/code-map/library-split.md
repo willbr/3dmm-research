@@ -2193,6 +2193,12 @@ failed final switch/seek remain nonfatal. Close and release stay distinct typed
 operations. Failure flushes before clearing undo and ends the long operation
 through copied Movie context without accessing the possibly destroyed record.
 
+Snapshot restoration reads the copied scene start and frame groups through
+the destination cache graph. Composition uses that graph for background
+rebinding, and private archive editors use their archive owner graph for
+the same operations and background retargeting. The write transaction stages
+and adopts the replacement group before unlinking the previous child.
+
 Native evidence covers real actor trims, camera pruning, public transactions and
 repeated actual empty-Scene snapshot save/swap. The synthetic embedded-background
 replay and visible-caption paths need more than the headless fixture; C-only

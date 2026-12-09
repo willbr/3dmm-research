@@ -128,6 +128,15 @@ MMMovieArchiveEditor mm_movie_archive_file_editor(MMMovieArchiveFile *binding, u
     return editor;
 }
 
+MMChunkAccess mm_movie_archive_chunks(const MMMovieArchiveEditor *editor)
+{
+    MMChunkAccess chunks;
+    if (!editor->graph)
+        return mm_chunk_edit_access(&editor->edit);
+    editor->graph->access(editor->graph->context, &chunks);
+    return chunks;
+}
+
 int mm_movie_archive_visit_payload(const MMMovieArchiveEditor *editor, MMU32 type, MMU32 number,
                                     MMReadReceiver receive, void *out)
 {
@@ -177,38 +186,63 @@ int mm_movie_archive_replace_child(const MMMovieArchiveEditor *editor, MMU32 par
     return 1;
 }
 
-typedef struct BackgroundReplacement
+typedef struct SceneGroupReplacement
 {
     const MMMovieArchiveEditor *editor;
     MMChunkChild previous;
     MMU32 scene;
-} BackgroundReplacement;
+} SceneGroupReplacement;
 
-static int receive_background(void *context, const unsigned char *data, MMU32 bytes)
+static int find_scene_group(SceneGroupReplacement *replacement, const MMMovieArchiveEditor *editor,
+                            MMU32 scene, MMU32 slot, MMU32 type)
 {
-    const BackgroundReplacement *replacement = (const BackgroundReplacement *)context;
+    const MMChunkAccess chunks = mm_movie_archive_chunks(editor);
+    replacement->editor = editor;
+    replacement->scene = scene;
+    replacement->previous.type = type;
+    replacement->previous.slot = slot;
+    return mm_chunk_link_number(&chunks, SCENE_TYPE, scene, slot, type, &replacement->previous.number);
+}
+
+static int visit_scene_group(const SceneGroupReplacement *replacement, MMReadReceiver receive, void *context)
+{
+    return mm_movie_archive_visit_payload(replacement->editor, replacement->previous.type,
+                                          replacement->previous.number, receive, context) > 0;
+}
+
+static int replace_scene_group(void *context, const unsigned char *data, MMU32 bytes)
+{
+    const SceneGroupReplacement *replacement = context;
     return mm_movie_archive_replace_child(replacement->editor, SCENE_TYPE, replacement->scene,
                                           &replacement->previous, 1, data, bytes);
 }
 
+typedef struct BackgroundRetarget
+{
+    SceneGroupReplacement replacement;
+    MMI32 source;
+    MMU32 background;
+} BackgroundRetarget;
+
+static int retarget_background(void *context, const MMReadStream *stream)
+{
+    BackgroundRetarget *retarget = context;
+    return mm_scene_retarget_start_background(stream, retarget->source, retarget->background,
+                                               replace_scene_group, &retarget->replacement);
+}
+
 int mm_movie_archive_retarget_background(const MMMovieArchiveEditor *editor, MMU32 scene, MMI32 source, MMU32 background)
 {
-    MMChunkAccess chunks;
-    MMReadStream stream;
-    BackgroundReplacement replacement;
-    chunks = mm_chunk_edit_access(&editor->edit);
-    replacement.editor = editor;
-    replacement.scene = scene;
-    replacement.previous.type = START_GROUP_TYPE;
-    replacement.previous.slot = 1;
-    return mm_chunk_link_number(&chunks, SCENE_TYPE, scene, 1, START_GROUP_TYPE, &replacement.previous.number) == MM_CHUNK_OK &&
-        editor->read(editor->context, START_GROUP_TYPE, replacement.previous.number, &stream) &&
-        mm_scene_retarget_start_background(&stream, source, background, receive_background, &replacement);
+    BackgroundRetarget retarget;
+    retarget.source = source;
+    retarget.background = background;
+    return find_scene_group(&retarget.replacement, editor, scene, 1, START_GROUP_TYPE) == MM_CHUNK_OK &&
+           visit_scene_group(&retarget.replacement, retarget_background, &retarget);
 }
 
 typedef struct BackgroundRebind
 {
-    BackgroundReplacement replacement;
+    SceneGroupReplacement replacement;
     const MMMovieEmbeddedArchive *assets;
 } BackgroundRebind;
 
@@ -227,28 +261,24 @@ static int copy_background(void *context, MMU32 number, MMU32 *mapped)
 static int receive_rebound_backgrounds(void *context, const unsigned char *data, MMU32 bytes)
 {
     BackgroundRebind *rebind = (BackgroundRebind *)context;
-    return receive_background(&rebind->replacement, data, bytes);
+    return replace_scene_group(&rebind->replacement, data, bytes);
+}
+
+static int rebind_backgrounds(void *context, const MMReadStream *stream)
+{
+    return mm_scene_rebind_start_backgrounds(stream, copy_background, receive_rebound_backgrounds, context);
 }
 
 int mm_movie_archive_rebind_backgrounds(const MMMovieArchiveEditor *editor, const MMMovieEmbeddedArchive *assets,
                                          MMU32 scene)
 {
     BackgroundRebind rebind;
-    MMChunkAccess chunks;
-    MMReadStream stream;
     int status;
-    chunks = mm_chunk_edit_access(&editor->edit);
-    rebind.replacement.editor = editor;
-    rebind.replacement.scene = scene;
-    rebind.replacement.previous.type = START_GROUP_TYPE;
-    rebind.replacement.previous.slot = 1;
     rebind.assets = assets;
-    status = mm_chunk_link_number(&chunks, SCENE_TYPE, scene, 1, START_GROUP_TYPE, &rebind.replacement.previous.number);
+    status = find_scene_group(&rebind.replacement, editor, scene, 1, START_GROUP_TYPE);
     if (status == MM_CHUNK_NOT_FOUND)
         return 1; /* Legacy scenes may omit the start group. */
-    return status == MM_CHUNK_OK &&
-        editor->read(editor->context, START_GROUP_TYPE, rebind.replacement.previous.number, &stream) &&
-        mm_scene_rebind_start_backgrounds(&stream, copy_background, receive_rebound_backgrounds, &rebind);
+    return status == MM_CHUNK_OK && visit_scene_group(&rebind.replacement, rebind_backgrounds, &rebind);
 }
 
 int mm_movie_archive_sound_number(const MMChunkEdit *edit, MMU32 scene, MMU32 slot, MMU32 *number)
@@ -260,24 +290,21 @@ int mm_movie_archive_sound_number(const MMChunkEdit *edit, MMU32 scene, MMU32 sl
 
 static int map_frame_sound(void *p, MMU32 slot, MMU32 *number)
 {
-    const BackgroundReplacement *replacement = p;
+    const SceneGroupReplacement *replacement = p;
     return mm_movie_archive_sound_number(&replacement->editor->edit, replacement->scene, slot, number);
+}
+
+static int rebind_scene_sounds(void *context, const MMReadStream *stream)
+{
+    return mm_scene_rebind_frame_sounds(stream, map_frame_sound, replace_scene_group, context);
 }
 
 int mm_movie_archive_rebind_scene_sounds(const MMMovieArchiveEditor *editor, MMU32 scene)
 {
-    const MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
-    BackgroundReplacement replacement;
-    MMReadStream stream;
-    int status;
-    replacement.editor = editor;
-    replacement.scene = scene;
-    replacement.previous.type = MM_SCENE_FRAME_GROUP;
-    replacement.previous.slot = 0;
-    status = mm_chunk_link_number(&chunks, SCENE_TYPE, scene, 0, MM_SCENE_FRAME_GROUP, &replacement.previous.number);
+    SceneGroupReplacement replacement;
+    const int status = find_scene_group(&replacement, editor, scene, 0, MM_SCENE_FRAME_GROUP);
     return status == MM_CHUNK_NOT_FOUND || (status == MM_CHUNK_OK &&
-        editor->read(editor->context, MM_SCENE_FRAME_GROUP, replacement.previous.number, &stream) &&
-        mm_scene_rebind_frame_sounds(&stream, map_frame_sound, receive_background, &replacement));
+        visit_scene_group(&replacement, rebind_scene_sounds, &replacement));
 }
 
 static void unlink_scene_child(const MMMovieArchiveEditor *editor, MMU32 scene, MMU32 type)

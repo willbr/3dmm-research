@@ -5075,9 +5075,15 @@ reader consumes each decoded stream within its graph callback and holds the
 original TEXT file extent for the live caption. Scene replacement and save
 and reopen use the same caption reader.
 
-Next, route the scene start and frame groups used by live archive edits
-through the bound graph. Preserve the existing staging and rollback rules
-for background and sound rebinding.
+Studio composition and scene snapshot restoration now resolve and decode
+the scene start and frame groups through their destination movie graph.
+Private archive editors use the same graph operations over their own archive,
+including storyboard export's background retargeting. The existing writer
+stages replacement groups and keeps the rollback behavior of the caller.
+
+Next, route the actor headers and event groups used by composition and scene
+snapshot restoration through the same bound graph. Keep actor ID changes,
+costume and sound reference remapping, and rollback in the existing editors.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

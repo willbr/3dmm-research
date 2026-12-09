@@ -151,11 +151,14 @@ int mm_scene_snapshot_copy_cache(const MMSceneSnapshot *snapshot, MMResourceCach
     MMChunkFileCopy binding;
     MMChunkEndpoint destination;
     MMMovieArchiveEditor editor;
+    const MMMovieSessionGraph graph = mm_movie_cache_graph(cache);
     int ok;
     if (!mm_movie_archive_cache_init(&file, cache, &text->titles))
         return 0;
     destination = mm_resource_cache_live_copy_target(cache, &binding);
     editor = mm_movie_archive_file_editor(&file, text->unit, text->convert);
+    if (graph.access && graph.payload)
+        editor.graph = &graph;
     ok = mm_scene_snapshot_copy(snapshot, &destination, &editor, number);
     mm_movie_archive_file_clear(&file);
     return ok;

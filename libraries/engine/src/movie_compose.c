@@ -256,7 +256,8 @@ static int copy_reference(void *context, const MMTag *tag, MMU32 *copied, int *c
 }
 
 static int rebind(const MMChunkChild *node, const MMArchiveWriter *archive,
-                   const MMMovieEmbeddedArchive *assets, void *destination, const MMMovieComposeServices *s)
+                  const MMMovieEmbeddedArchive *assets, void *destination, const MMMovieSessionGraph *graph,
+                  const MMMovieComposeServices *s)
 {
     MMMovieArchiveFile file;
     MMMovieArchiveEditor editor;
@@ -264,6 +265,8 @@ static int rebind(const MMChunkChild *node, const MMArchiveWriter *archive,
     if (!mm_movie_archive_file_init(&file, destination, archive, &s->titles))
         return 0;
     editor = mm_movie_archive_file_editor(&file, s->data->title.unit, s->rollcall.reader.convert);
+    if (graph->access && graph->payload)
+        editor.graph = graph;
     ok = node->type == MM_SCENE_CHUNK ? mm_movie_archive_rebind_backgrounds(&editor, assets, node->number)
                                      : mm_actor_archive_rebind_materials(&editor, node->number, assets);
     mm_movie_archive_file_clear(&file);
@@ -289,7 +292,7 @@ static int remap(MMU32 movie, MMI32 offset, ComposeAssets *imports, const MMMovi
     assets.context = imports;
     assets.copy_reference = copy_reference;
     assets.edit = archive.edit;
-    if (offset > 0)
+    if (imports || offset > 0)
         mm_movie_bound_graph(resources, &reader, &s->scene_control.session);
     if (mm_storage_init(&visited, compose_allocator(s)) != MM_STORAGE_OK)
         return 0;
@@ -321,7 +324,7 @@ static int remap(MMU32 movie, MMI32 offset, ComposeAssets *imports, const MMMovi
         reference.number = node.number;
         if (mm_array_add(&ids, &reference, 0) != MM_STORAGE_OK ||
             (actor && offset > 0 && !mm_actor_adjust_id(node.number, offset, &reader, &archive)) ||
-            (imports && !rebind(&node, &archive, &assets, destination, s)))
+            (imports && !rebind(&node, &archive, &assets, destination, &reader, s)))
             goto done;
     }
     ok = 1;

@@ -3,7 +3,6 @@
 #include "mm/file_ops.h"
 #include "mm/text_properties.h"
 #include "mm/movie_archive_edit.h"
-#include "mm/movie_session.h"
 #include <stdlib.h>
 #include "mm/wide.h"
 #include <string.h>
@@ -73,15 +72,6 @@ static int receive_box_header(void *context, const MMReadStream *stream)
     return mm_text_box_decode(stream, context);
 }
 
-static MMChunkAccess caption_chunks(const MMMovieArchiveEditor *editor)
-{
-    MMChunkAccess chunks;
-    if (!editor->graph)
-        return mm_chunk_edit_access(&editor->edit);
-    editor->graph->access(editor->graph->context, &chunks);
-    return chunks;
-}
-
 int mm_text_box_read(MMTextBoxState *state, MMU32 number, MMTextChunk *child, const MMMovieArchiveEditor *s)
 {
     MMTextBoxState loaded;
@@ -91,7 +81,7 @@ int mm_text_box_read(MMTextBoxState *state, MMU32 number, MMTextChunk *child, co
         return r;
     if (child)
     {
-        const MMChunkAccess chunks = caption_chunks(s);
+        const MMChunkAccess chunks = mm_movie_archive_chunks(s);
         found.type = MM_TEXT_ROOT;
         if (mm_chunk_link_number(&chunks, MM_TEXT_BOX, number, loaded.child, found.type, &found.number) != MM_CHUNK_OK)
             return 0;
@@ -514,7 +504,7 @@ static int archive_rich_header(void *p, MMU32 type, MMU32 number, MMRichTextDefa
 static int archive_rich_child(void *p, MMU32 type, MMU32 number, MMU32 kind, MMU32 *out)
 {
     const MMMovieArchiveEditor *editor = ((const MMRichTextArchiveReader *)p)->archive->editor;
-    const MMChunkAccess chunks = caption_chunks(editor);
+    const MMChunkAccess chunks = mm_movie_archive_chunks(editor);
     return mm_chunk_link_number(&chunks, type, number, 0, kind, out) == MM_CHUNK_OK;
 }
 
