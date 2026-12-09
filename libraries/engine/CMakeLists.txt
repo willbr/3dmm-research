@@ -236,6 +236,7 @@ target_link_libraries(engine-file-ops-test PRIVATE mm-engine-c89)
 set_target_properties(engine-file-ops-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 add_test(NAME engine-file-ops COMMAND engine-file-ops-test)
 target_sources(mm-engine-c89 PRIVATE src/file_owner.c)
+target_sources(mm-engine-c89 PRIVATE src/file_sink.c)
 get_filename_component(engine_file_owner_test_source "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/engine_file_owner_test.c" ABSOLUTE)
 add_executable(engine-file-owner-test EXCLUDE_FROM_ALL "${engine_file_owner_test_source}")
 target_link_libraries(engine-file-owner-test PRIVATE mm-engine-c89)
@@ -1717,6 +1718,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/block_io.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/block_owner.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/file_text.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/file_sink.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/chunk_save.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/chunk_heap.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/chunk_edit.c"

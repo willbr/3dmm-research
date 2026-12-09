@@ -18,6 +18,7 @@
 #include "mm/data_stream.h"
 #include "mm/block_io.h"
 #include "mm/block_owner.h"
+#include "mm/file_sink.h"
 #include "mm/native_named_file.h"
 
 /****************************************
@@ -311,13 +312,11 @@ typedef class MessageSinkFile *PMessageSinkFile;
 class MessageSinkFile : public MessageSinkFile_PAR
 {
     ASSERT
+    MARKMEM
     RTCLASS_DEC
 
   protected:
-    bool _fError;
-    PFileObject _pfil;
-    FilePosition _fpCur;
-    void _EnsureFile(void);
+    MMFileSink _sink;
 
   public:
     MessageSinkFile(PFileObject pfil = pvNil);
@@ -327,7 +326,10 @@ class MessageSinkFile : public MessageSinkFile_PAR
     virtual void Report(PZString psz);
     virtual bool FError(void);
 
+    bool FCreate(PFilename name);
     void SetFile(PFileObject pfil);
+    void SetTemp();
+    MMRegisteredFile *ReleaseFile();
     PFileObject PfilRelease(void);
 };
 

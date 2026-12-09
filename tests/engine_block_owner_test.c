@@ -2,6 +2,7 @@
 #include "mm/block_owner.h"
 #include "mm/codec.h"
 #include "mm/file_owner.h"
+#include "mm/file_sink.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_session.h"
 #include "mm/scene_data.h"
@@ -197,6 +198,61 @@ static void open_file_extents(void)
     CHECK(!mm_block_file_open_extent(&files, NULL, MM_FILE_DENY_WRITE, &extent) && file->refs == 1);
     release_file(&h, file);
     CHECK(!h.files);
+}
+static int truncate_sink_file(void *context, void *file, MMU32 bytes)
+{
+    (void)context;
+    CHECK(!bytes);
+    ((File *)file)->size = bytes;
+    return 1;
+}
+static void *create_sink_file(void *context, void *path, MMU32 flags, int create)
+{
+    const Host *h = context;
+    CHECK(create && flags == (MM_FILE_WRITE | MM_FILE_DENY_WRITE));
+    if (h->temp_fail)
+        return NULL;
+    retain_file(context, path);
+    return path;
+}
+static void file_sinks(void)
+{
+    Host h = {0};
+    MMBlockFileNames names = {0};
+    MMHandleServices handles = {0};
+    MMBlockFileServices files = {0};
+    MMFileSink sink;
+    File *file;
+    services(&h, &handles, &files);
+    names.open = create_sink_file;
+    files.names = &names;
+    files.resize = truncate_sink_file;
+    mm_file_sink_init(&sink, &files, "AB", 2);
+    h.temp_fail = 1;
+    mm_file_sink_write(&sink, "C", 1);
+    CHECK(!sink.file && !sink.position && sink.failed && !h.files);
+    h.temp_fail = 0;
+    mm_file_sink_write(&sink, "C", 1);
+    file = mm_file_sink_take_file(&sink);
+    CHECK(file && !sink.file && file->refs == 1 && file->size == 3 && !memcmp(file->bytes, "ABC", 3));
+    CHECK(!sink.failed && mm_file_sink_create(&sink, file, MM_FILE_WRITE | MM_FILE_DENY_WRITE));
+    CHECK(sink.file == file && file->refs == 2 && file->size == 2 && sink.position == 2);
+    release_file(&h, file);
+    h.write_fail = 1;
+    mm_file_sink_write(&sink, "D", 1);
+    CHECK(sink.failed && sink.position == 2 && file->size == 2);
+    h.write_fail = 0;
+    mm_file_sink_write(&sink, "E", 1);
+    CHECK(sink.failed && sink.position == 3 && file->size == 3 && !memcmp(file->bytes, "ABE", 3));
+    h.temp_fail = 1;
+    CHECK(!mm_file_sink_create(&sink, file, MM_FILE_WRITE | MM_FILE_DENY_WRITE));
+    CHECK(sink.file == file && sink.failed && sink.position == 3 && file->refs == 1);
+    mm_file_sink_set_file(&sink, file);
+    CHECK(sink.file == file && !sink.failed && sink.position == 2 && file->size == 2 && file->refs == 1);
+    mm_file_sink_write(&sink, "F", 0x7fffffffUL);
+    CHECK(sink.failed && sink.position == 2 && file->size == 2);
+    mm_file_sink_set_file(&sink, NULL);
+    CHECK(!h.files && !sink.file && !sink.failed && !sink.position);
 }
 static MMU32 hash = 2166136261UL;
 static void hash_byte(unsigned char n)
@@ -1148,6 +1204,7 @@ static void edit_id_floors(void)
 int main(void)
 {
     open_file_extents();
+    file_sinks();
     golden();
     failures();
     replace_temp_provider();

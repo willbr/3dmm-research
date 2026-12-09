@@ -105,8 +105,6 @@ int main(int cpszs, char *prgpszs[])
     else
     {
         bool fRet;
-        MessageSinkIO mssioDump(stdout);
-        MessageSinkFile msfilDump;
         Decompiler chdc;
 
         if (pvNil == (pcfl = ChunkyFile::PcflOpen(&fniSrc, fcflNil)))
@@ -115,20 +113,23 @@ int main(int cpszs, char *prgpszs[])
             goto LUsage;
         }
 
-        if (fniDst.Ftg() != ftgNil)
+        if (fniDst.Ftg() == ftgNil)
         {
-            PFileObject pfil;
-
-            if (pvNil == (pfil = FileObject::PfilCreate(&fniDst)))
+            MessageSinkIO mssioDump(stdout);
+            fRet = chdc.FDecompile(pcfl, &mssioDump, &mssioError);
+        }
+        else
+        {
+            MessageSinkFile msfilDump;
+            if (!msfilDump.FCreate(&fniDst))
             {
                 fprintf(stderr, "Couldn't create destination file\n\n");
-                FileObject::ShutDown();
-                return 1;
+                fRet = false;
             }
-            msfilDump.SetFile(pfil);
+            else
+                fRet = chdc.FDecompile(pcfl, &msfilDump, &mssioError);
         }
 
-        fRet = chdc.FDecompile(pcfl, fniDst.Ftg() == ftgNil ? (PMSNK)&mssioDump : (PMSNK)&msfilDump, &mssioError);
         ReleasePpo(&pcfl);
         FileObject::ShutDown();
         return !fRet;

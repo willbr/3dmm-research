@@ -62,6 +62,19 @@ ENDCHUNK
         assert result.returncode != 0 and not archive.exists(), result.stderr
 
 
+def decompiler_named_output(chomp, root):
+    listing = root / "listing.cht"
+    command = [chomp, "-d", "ansi.chk", listing.name]
+    subprocess.run(command, cwd=root, check=True, capture_output=True)
+    expected = listing.read_bytes()
+    assert expected
+    listing.write_bytes(expected + b"\xff" * 1024)
+    subprocess.run(command, cwd=root, check=True, capture_output=True)
+    assert listing.read_bytes() == expected, "The decompiler did not truncate the previous listing"
+    result = subprocess.run([chomp, "-d", "ansi.chk", "missing-dir/listing.cht"], cwd=root, capture_output=True)
+    assert result.returncode != 0, "The decompiler accepted an unavailable destination"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cmake")
@@ -115,9 +128,12 @@ target_chomp_sources(resources "${{CMAKE_CURRENT_SOURCE_DIR}}/fixture.cht")
     source.write_text("THIS_IS_NOT_A_CHUNK\n", encoding="utf-8")
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     assert result.returncode != 0, "A failed chunky compilation reported success"
-    compiler_file_inputs(chomp, args.artifacts.resolve() / "compiler file inputs")
+    file_inputs = args.artifacts.resolve() / "compiler file inputs"
+    compiler_file_inputs(chomp, file_inputs)
+    decompiler_named_output(chomp, file_inputs)
     print("Chomp pipeline: target definitions, paths with spaces, no-op build, nested includes and failure propagation passed")
     print("Chomp file input: matching ANSI and UTF-16 archives, binary and cursor imports, and subfile output")
+    print("Chomp file output: same listing after truncation, unavailable destination rejected")
 
 
 if __name__ == "__main__":

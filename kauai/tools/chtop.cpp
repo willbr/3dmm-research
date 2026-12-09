@@ -209,7 +209,6 @@ bool HEDO::FExportText(void)
 {
     AssertThis(0);
     Filename fni;
-    PFileObject pfil;
     MessageSinkFile msfil;
 
     if (!FGetFniSaveMacro(&fni, 'TEXT',
@@ -220,23 +219,19 @@ bool HEDO::FExportText(void)
         return fFalse;
     }
 
-    if (pvNil == (pfil = FileObject::PfilCreate(&fni)))
+    if (!msfil.FCreate(&fni))
     {
         vpappb->TGiveAlertSz(PszLit("Can't create destination file!"), bkOk, cokExclamation);
         return fFalse;
     }
 
-    msfil.SetFile(pfil);
-
     if (!FExportHelpText(_pcfl, &msfil))
     {
         vpappb->TGiveAlertSz(PszLit("Exporting file failed"), bkOk, cokExclamation);
-        pfil->SetTemp();
-        ReleasePpo(&pfil);
+        msfil.SetTemp();
         return fFalse;
     }
 
-    ReleasePpo(&pfil);
     return fTrue;
 }
 

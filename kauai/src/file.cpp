@@ -918,10 +918,12 @@ void DataBlock::MarkMem(void)
 MessageSinkFile::MessageSinkFile(PFileObject pfil)
 {
     AssertNilOrPo(pfil, 0);
-
-    _fError = fFalse;
-    _pfil = pvNil;
-    _fpCur = 0;
+#ifdef UNICODE
+    static const wchar prefix = kchwUnicode;
+    mm_file_sink_init(&_sink, KauaiWorkingFileServices(), &prefix, sizeof(prefix));
+#else
+    mm_file_sink_init(&_sink, KauaiWorkingFileServices(), nullptr, 0);
+#endif
     if (pvNil != pfil)
         SetFile(pfil);
 }
@@ -932,7 +934,7 @@ MessageSinkFile::MessageSinkFile(PFileObject pfil)
 MessageSinkFile::~MessageSinkFile(void)
 {
     AssertThis(0);
-    ReleasePpo(&_pfil);
+    mm_file_sink_set_file(&_sink, nullptr);
 }
 
 #ifdef DEBUG
@@ -942,10 +944,30 @@ MessageSinkFile::~MessageSinkFile(void)
 void MessageSinkFile::AssertValid(LegacyUlong grf)
 {
     MessageSinkFile_PAR::AssertValid(0);
-    AssertNilOrPo(_pfil, 0);
-    Assert(_fError || pvNil == _pfil || _fpCur == _pfil->FpMac() || _pfil->ElError() != elNil, "bad _fpCur");
+    if (_sink.file && !_sink.failed)
+    {
+        MMU32 bytes = 0;
+        const auto measured = mm_block_file_size(_sink.files, _sink.file, &bytes);
+        Assert((measured && bytes == _sink.position) ||
+                   mm_block_file_error(_sink.files, _sink.file) != MM_FILE_ERROR_NONE, "bad sink position");
+    }
+}
+
+void MessageSinkFile::MarkMem(void)
+{
+    AssertThis(0);
+    MessageSinkFile_PAR::MarkMem();
+    KauaiMarkBlockFile(_sink.files, _sink.file);
 }
 #endif // DEBUG
+
+bool MessageSinkFile::FCreate(PFilename name)
+{
+    AssertThis(0);
+    AssertPo(name, ffniFile);
+    auto path = name->CoreValue();
+    return mm_file_sink_create(&_sink, &path, MM_FILE_WRITE | MM_FILE_DENY_WRITE) != 0;
+}
 
 /***************************************************************************
     Set the current file to use for the MessageSinkFile.
@@ -954,21 +976,19 @@ void MessageSinkFile::SetFile(PFileObject pfil)
 {
     AssertThis(0);
     AssertNilOrPo(pfil, 0);
+    mm_file_sink_set_file(&_sink, FileObject::CoreFileRegistration(pfil));
+}
 
-    _fError = fFalse;
-    if (pfil != pvNil)
-        pfil->AddRef();
-    ReleasePpo(&_pfil);
-    _pfil = pfil;
-    _fpCur = 0;
-    if (pvNil != _pfil)
-    {
-        _fError |= !_pfil->FSetFpMac(0);
-#ifdef UNICODE
-        wchar chw = kchwUnicode;
-        _fError |= !_pfil->FWriteRgbSeq(&chw, size(wchar), &_fpCur);
-#endif // UNICODE
-    }
+void MessageSinkFile::SetTemp()
+{
+    AssertThis(0);
+    mm_block_file_set_temp(_sink.files, _sink.file, 1);
+}
+
+MMRegisteredFile *MessageSinkFile::ReleaseFile()
+{
+    AssertThis(0);
+    return static_cast<MMRegisteredFile *>(mm_file_sink_take_file(&_sink));
 }
 
 /***************************************************************************
@@ -977,8 +997,9 @@ void MessageSinkFile::SetFile(PFileObject pfil)
 PFileObject MessageSinkFile::PfilRelease(void)
 {
     AssertThis(0);
-    PFileObject pfil = _pfil;
-    _pfil = pvNil;
+    auto pfil = FileObject::FromRegistration(static_cast<MMRegisteredFile *>(_sink.file));
+    if (pfil)
+        ReleaseFile();
     return pfil;
 }
 
@@ -988,14 +1009,10 @@ PFileObject MessageSinkFile::PfilRelease(void)
 void MessageSinkFile::ReportLine(PZString psz)
 {
     AssertThis(0);
-    AssertNilOrPo(_pfil, 0);
-    achar rgch[2] = {kchReturn, kchLineFeed};
-
+    const achar rgch[2] = {kchReturn, kchLineFeed};
     Report(psz);
-    if (pvNil != _pfil)
-    {
-        _fError |= !_pfil->FWriteRgbSeq(rgch, MacWin(size(achar), 2 * size(achar)), &_fpCur);
-    }
+    if (_sink.file)
+        mm_file_sink_write(&_sink, rgch, MacWin(sizeof(achar), sizeof(rgch)));
 }
 
 /***************************************************************************
@@ -1004,19 +1021,7 @@ void MessageSinkFile::ReportLine(PZString psz)
 void MessageSinkFile::Report(PZString psz)
 {
     AssertThis(0);
-    AssertNilOrPo(_pfil, 0);
-
-    if (pvNil == _pfil)
-    {
-        SetFile(FileObject::PfilCreateTemp());
-        if (pvNil == _pfil)
-        {
-            _fError = fTrue;
-            return;
-        }
-    }
-
-    _fError |= !_pfil->FWriteRgbSeq(psz, CchSz(psz) * size(achar), &_fpCur);
+    mm_file_sink_write(&_sink, psz, static_cast<MMU32>(CchSz(psz)) * sizeof(achar));
 }
 
 /***************************************************************************
@@ -1025,5 +1030,5 @@ void MessageSinkFile::Report(PZString psz)
 bool MessageSinkFile::FError(void)
 {
     AssertThis(0);
-    return _fError;
+    return _sink.failed != 0;
 }

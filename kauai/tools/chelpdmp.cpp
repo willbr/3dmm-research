@@ -24,7 +24,7 @@ int __cdecl main(int cpszs, char *prgpszs[])
     schar chs;
     String stn;
     Filename fni;
-    PFileObject pfil = pvNil;
+    PMessageSinkFile pmsfil = pvNil;
     PMSNK pmsnk = pvNil;
     PChunkyFile pcflSrc = pvNil;
 
@@ -84,12 +84,13 @@ int __cdecl main(int cpszs, char *prgpszs[])
         pmsnk = NewObj MessageSinkIO(stdout);
     else
     {
-        if (pvNil == (pfil = FileObject::PfilCreate(&fni)))
+        pmsfil = NewObj MessageSinkFile;
+        pmsnk = pmsfil;
+        if (pmsfil && !pmsfil->FCreate(&fni))
         {
             fprintf(stderr, "Couldn't create destination file");
             goto LFail;
         }
-        pmsnk = NewObj MessageSinkFile(pfil);
     }
 
     if (pvNil == pmsnk)
@@ -105,6 +106,7 @@ int __cdecl main(int cpszs, char *prgpszs[])
         goto LFail;
     }
 
+    ReleasePpo(&pmsnk);
     FileObject::ShutDown();
     return 0;
 
@@ -113,8 +115,9 @@ LUsage:
     fprintf(stderr, "%s", "Usage:  chelpdmp <srcFile> [<dstFile>]\n\n");
 
 LFail:
-    if (pvNil != pfil)
-        pfil->SetTemp();
+    if (pmsfil)
+        pmsfil->SetTemp();
+    ReleasePpo(&pmsnk);
     FileObject::ShutDown();
     return 1;
 }

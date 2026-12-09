@@ -7,6 +7,7 @@
 
 ***************************************************************************/
 #include "ched.h"
+#include "handle_services.h"
 ASSERTNAME
 
 /***************************************************************************
@@ -174,22 +175,24 @@ bool CHTDD::FCmdCompileScript(PCommand pcmd)
 void OpenSinkDoc(PMessageSinkFile pmsfil)
 {
     PDocumentBase pdocb;
-    PFileObject pfil;
     Filename fni;
-    bool fTemp;
+    int temporary = 0;
+    MMU32 bytes;
 
-    if (pvNil == (pfil = pmsfil->PfilRelease()))
+    const auto file = pmsfil->ReleaseFile();
+    if (!file)
         return;
-    if (pfil->FpMac() == 0)
+    const auto files = KauaiWorkingFileServices();
+    if (!mm_block_file_size(files, file, &bytes) || !bytes)
     {
-        ReleasePpo(&pfil);
+        files->release(files->context, file);
         return;
     }
-    pfil->GetFni(&fni);
-    fTemp = pfil->FTemp();
+    KauaiCopyBlockFilename(files, file, fni);
+    mm_block_file_is_temp(files, file, &temporary);
     pdocb = (PDocumentBase)CHTXD::PchtxdNew(&fni);
-    pfil->SetTemp(fTemp);
-    ReleasePpo(&pfil);
+    mm_block_file_set_temp(files, file, temporary);
+    files->release(files->context, file);
     if (pvNil != pdocb)
     {
         pdocb->PdmdNew();

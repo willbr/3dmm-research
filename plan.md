@@ -4747,8 +4747,13 @@ and passes its extent into the C piece table. Subfile compilation writes
 trees through the C forest exporter into either a registered temporary or
 the registered destination chunk.
 
-Next, move file-backed message sinks to registered files so the decompiler
-can write and return its output through the C file provider.
+File-backed message sinks now keep the file reference, cursor and write
+status in C. Chomp and the help exporter create registered output directly.
+The editor handoff takes a registration, and the existing FileObject return
+attaches a wrapper when requested.
+
+Next, carry decompiler payload extents through the registered block reader
+for raw data and nested forest listings.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

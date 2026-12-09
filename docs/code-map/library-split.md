@@ -9683,6 +9683,12 @@ source and raw file imports into the registered piece table. Subfiles export
 through the C forest writer into the parent extent or a registered temporary
 for packing.
 
+The file message sink owns its output registration through `file_sink.c`.
+C truncates replacements, writes the optional byte-order marker, and advances
+the cursor after successful writes. The adapter supplies native text and
+line endings. Chomp and the help exporter open registered output by path,
+and the editor can take the registration for its temporary text document.
+
 Input uses one full-size SPEED allocation above 512 bytes, with a 512-byte
 stack fallback. The old fallback used a 1024-byte read limit for that 512-byte
 buffer; the C fallback is bounded to the actual buffer. Output keeps its

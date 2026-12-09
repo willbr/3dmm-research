@@ -41984,3 +41984,45 @@ matched, including 45 differences and 40 inconclusive comparisons. After
 checking their ISO manifests and hashes, 96 identical product files in two
 older retail test packages share disk storage. Evidence is in
 `tmp/c89-chunky-compiler-files`.
+
+## C89 registered files for message sinks (9 December 2026)
+
+The C sink owns the registration, truncates replacement output, emits the
+optional byte-order marker, and records write errors and the last successful
+position. The native interface supplies text and line endings. Chomp and the
+help exporter create registered output by name. The editor handoff can take
+the registration, and the legacy FileObject handoff attaches an adapter.
+
+The C fixture checks temporary-creation and write failures, same-file reset,
+named replacement and reference transfer. The native fixture checks bytes,
+both handoffs and deletion after the final reference is released. Chomp's
+33,672-byte listing matched the previous compiler on x64, SDL x86 and classic
+x86, including overwriting a longer file. The help exporter matched stdout
+on a synthetic topic and deleted partial output after an archive error.
+
+The auxiliary `movie-chomp` and `chelpdmp` targets built. The movie tool's
+diagnostic listing goes to stdout in both destination modes. Classic
+`ched` and `chelp` builds encounter the baseline `_scvVert` and
+`_scvHorz` errors, so their GUI paths could not be exercised.
+
+The eight generated Studio resource archives matched. The Chomp pipeline,
+77 focused x64 tests, 70 focused SDL x86 tests, 36 standalone x86 tests and
+seven classic x86 tests passed. The changed C source and fixture compiled in
+strict C89 mode on Windows x86 and x64 and Linux x64. The native x64 and
+classic x86 round trips matched the previous movie bytes and 18 fingerprints
+each. Studio rebuilt and Marcus was relaunched.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs
+and nine workflow images matched. Studio rejected a malformed VMM and restored
+the previous mounts, actor state and viewport. Retail reopened all three
+saved movies with matching actor state in suite `20261209T000919Z-11373423`.
+
+Suite `20261209T001013Z-7fddc6ce` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. It matched suite
+`20261208T235026Z-4ea7b4e7` on all 251 seek images per player, eight Marcus
+frame and presentation sequences, two audible PCM captures, and eight SDL
+frame, presentation and sound-event sequences. All 144 retail verdicts
+matched, including 45 differences and 40 inconclusive comparisons. After
+checking their ISO manifests and hashes, 288 identical product files in six
+older retail test packages share disk storage. Evidence is in
+`tmp/c89-file-message-sink`.

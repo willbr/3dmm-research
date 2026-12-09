@@ -1464,6 +1464,45 @@ static void TestFilePolicies()
     if (snapshot) Check(std::fclose(snapshot) == 0);
 }
 
+static void TestFileMessageSink()
+{
+    const achar expected[] = {
+#ifdef UNICODE
+        kchwUnicode,
+#endif
+        'a', 'b', kchReturn,
+#ifndef MAC
+        kchLineFeed,
+#endif
+    };
+    MessageSinkFile sink;
+    Check(!sink.ReleaseFile());
+    sink.Report(PszLit("a"));
+    sink.ReportLine(PszLit("b"));
+    auto file = sink.ReleaseFile();
+    Check(file && !sink.FError() && !FileObject::ExistingAdapter(file));
+    const auto files = KauaiWorkingFileServices();
+    MMU32 bytes;
+    achar actual[sizeof(expected) / sizeof(achar)];
+    Check(mm_block_file_size(files, file, &bytes) && bytes == sizeof(expected));
+    Check(files->read(files->context, file, 0, actual, sizeof(actual)) &&
+          !std::memcmp(actual, expected, sizeof(expected)));
+    Filename name;
+    KauaiCopyBlockFilename(files, file, name);
+    Check(name.TExists() == tYes);
+    files->release(files->context, file);
+    Check(name.TExists() == tNo);
+
+    sink.Report(PszLit("a"));
+    sink.ReportLine(PszLit("b"));
+    auto adapter = sink.PfilRelease();
+    Check(adapter && !sink.ReleaseFile() && adapter->FTemp() && adapter->FpMac() == sizeof(expected) &&
+          adapter->FReadRgb(actual, sizeof(actual), 0) && !std::memcmp(actual, expected, sizeof(expected)));
+    adapter->GetFni(&name);
+    ReleasePpo(&adapter);
+    Check(name.TExists() == tNo);
+}
+
 static void TestPieceEdits()
 {
     byte fileBytes[8192], model[30000], actual[30000], insert[16];
@@ -5164,6 +5203,7 @@ int main()
     TestBlockCopies();
     TestBlockMaterialization();
     TestFilePolicies();
+    TestFileMessageSink();
     TestChunkPersistence();
     TestStringWire();
     TestForestTransfer();
