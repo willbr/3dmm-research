@@ -392,6 +392,27 @@ const MMTagServices &TagManager::CoreServices()
     return services;
 }
 
+#if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
+void TagManager::_ReportMissingTag(const MMTag *asset)
+{
+    if (_missingTagTest)
+        _missingTagTest(asset);
+}
+#endif
+
+MMTagServices TagManager::ResourceServices()
+{
+    auto s = CoreServices();
+    s.context = this;
+    s.source = [](void *c, MMI32 sid, int local, const MMTag *asset) {
+        return static_cast<PTagManager>(c)->_GetSourceManager(sid, local != 0, asset);
+    };
+#if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
+    s.missing = [](void *c, const MMTag *asset) { static_cast<PTagManager>(c)->_ReportMissingTag(asset); };
+#endif
+    return s;
+}
+
 MMTagServices TagManager::_Services(void *context)
 {
     auto s = CoreServices();
@@ -403,8 +424,7 @@ MMTagServices TagManager::_Services(void *context)
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
     s.missing = [](void *c, const MMTag *asset) {
         auto h = static_cast<NativeTagHost *>(c);
-        if (h->manager->_missingTagTest)
-            h->manager->_missingTagTest(h->asset ? h->asset : asset);
+        h->manager->_ReportMissingTag(h->asset ? h->asset : asset);
     };
 #endif
     s.publish = [](void *c, const MMTag *value) {
@@ -474,7 +494,7 @@ void *TagManager::FetchResource(const MMTag &value, ResourceReader reader, const
     Assert(value.sid >= 0, "Invalid sid");
     Assert(reader != nullptr, "bad rpo");
     NativeTagHost host = {this, nullptr, asset};
-    const auto services = _Services(&host);
+    const auto services = asset ? _Services(&host) : ResourceServices();
     return mm_tag_fetch_owned(&value, reader, objects, useMedia, &services);
 }
 PTemplate TagManager::FetchTemplate(const MMTag &value, const MMTag *asset)

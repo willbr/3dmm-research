@@ -5250,8 +5250,13 @@ and rewind. C reacquires the row after allocation, tag resolution and
 resource lookup. MIDI snapshots own independent references, while tag
 rebinding updates the live row.
 
-Next, bind Studio's C89 tag resource catalogue directly to scene sound
-fetch and retire the per-cue C++ resource lookup callback.
+Studio scene sounds now use the C89 resource catalogue directly for
+frame playback, background MIDI and edit audition. Embedded tags use
+their movie cache, and external tags keep the local-only source policy.
+Studio supplies the native sound reader and source discovery services.
+
+Next, use the same catalogue binding for actor sound playback and movie
+sound editing so those callers can retire their native fetch callbacks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

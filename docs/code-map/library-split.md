@@ -1873,8 +1873,11 @@ Studio supplies the tracked allocator and resource-cache reference services.
 The standalone archive edit path uses the same memory API with the C heap.
 
 Studio's scene playback binding uses `mm_movie_sound_resolve` for embedded
-tags and passes typed tags to the native resource lookup. C builds the
-`MMFrameSoundRequest` and releases its fetched sound after enqueue.
+tags and `mm_tag_fetch_owned` to fetch sound owners. The tag catalogue uses
+the embedded movie cache or the external source's ordered archives with
+local-only discovery. Studio supplies the native reader and source host.
+C builds the `MMFrameSoundRequest` and releases its fetched sound after
+enqueue. Edit audition and background MIDI share the same lookup.
 Playback skips failed resolutions and stops on a failed fetch. Queue and
 start offset use the original index after skipped cues. Tool selection
 is captured on entry and the other header fields remain live. Edit

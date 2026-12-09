@@ -1,5 +1,6 @@
 #include "scene_sound_fixture.h"
 #include "chunk_seed_fixture.h"
+#include "engine_resource_block_fixture.h"
 #include "mm/frame_sound.h"
 #include "mm/scene_sound_edit.h"
 #include "mm/sound_resource.h"
@@ -339,18 +340,20 @@ static void four_byte_aligned_record(void)
 typedef struct BoundCache
 {
     ChunkIndexFixture index;
+    MMResourceCache *resource;
     int references;
 } BoundCache;
 typedef struct BoundSoundFixture
 {
     BoundCache current;
+    MMResourceManager external;
     MMTagServices tags;
     MMSoundOwner *music, *speech;
     MMU32 fetched[4];
     MMSceneTrack *track;
     void *stale[8];
     int moves, move_copy, move_resolve, move_fetch, move_queue;
-    int count, miss;
+    int count, miss, missing, reads;
 } BoundSoundFixture;
 static void *moving_track_resize(void *p, void *old, MMU32 old_bytes, MMU32 bytes, int priority)
 {
@@ -432,12 +435,13 @@ static MMMovieSoundServices bound_movie(void *p)
     s.tags = &f->tags;
     return s;
 }
-static MMSoundOwner *bound_fetch(void *p, const MMTag *tag)
+static MMResourceCache *bound_resource(void *p)
 {
-    BoundSoundFixture *f = p;
-    MMSoundOwner *sound;
+    BoundCache *cache = p;
+    BoundSoundFixture *f = cache->resource->services.context;
+    CHECK(cache == &f->current);
     CHECK(f->count < 4);
-    f->fetched[f->count++] = tag->number;
+    f->fetched[f->count++] = 201;
     if (f->move_fetch)
     {
         MMSceneSound *row;
@@ -448,20 +452,65 @@ static MMSoundOwner *bound_fetch(void *p, const MMTag *tag)
         row->vlm = 77;
         row->fLoop = 0;
     }
-    if (!tag->sid)
-    {
-        CHECK(tag->cache == &f->current && tag->number == 201);
-        if (f->miss)
-            return NULL;
-        sound = f->music;
-    }
-    else
-    {
-        CHECK(tag->sid == 3 && tag->number == 300);
-        sound = f->speech;
-    }
+    return f->miss ? NULL : cache->resource;
+}
+static MMResourceManager *bound_source(void *p, MMI32 sid, int local_only, const MMTag *tag)
+{
+    BoundSoundFixture *f = p;
+    CHECK(sid == 3 && local_only && tag->type == MM_SOUND_CHUNK && tag->number == 300 && f->count < 4);
+    f->fetched[f->count++] = tag->number;
+    return &f->external;
+}
+static void bound_missing(void *p, const MMTag *tag)
+{
+    BoundSoundFixture *f = p;
+    CHECK(!tag->sid && tag->cache == &f->current && tag->type == MM_SOUND_CHUNK && tag->number == 201);
+    ++f->missing;
+}
+static int bound_contains(void *p, MMU32 type, MMU32 number)
+{
+    (void)p;
+    return type == MM_SOUND_CHUNK && (number == 201 || number == 300);
+}
+static int bound_locate(void *p, MMU32 type, MMU32 number, MMBlockFile *file, int *packed)
+{
+    if (!bound_contains(p, type, number))
+        return 0;
+    file->file = p;
+    file->offset = 0;
+    file->length = 1;
+    *packed = 0;
+    return 1;
+}
+static void bound_file_ref(void *p) { CHECK(p); }
+static int bound_block_read(void *context, void *file, MMU32 offset, void *out, size_t bytes)
+{
+    CHECK(context == file && offset == 0 && bytes == 1);
+    *(unsigned char *)out = 42;
+    return 1;
+}
+static int bound_block_write(void *context, void *file, MMU32 offset, const void *data, size_t bytes)
+{
+    (void)context;
+    (void)file;
+    (void)offset;
+    (void)data;
+    (void)bytes;
+    return 0;
+}
+static int bound_read_sound(MMResourceCache *cache, MMU32 type, MMU32 number, MMOwnedBlock *block,
+                            void **out, MMI32 *bytes)
+{
+    BoundSoundFixture *f = cache->services.context;
+    const int embedded = cache == f->current.resource;
+    MMSoundOwner *sound = embedded ? f->music : f->speech;
+    CHECK(out && block->file == f && type == MM_SOUND_CHUNK && number == (embedded ? 201 : 300));
+    CHECK(embedded || cache == mm_resource_manager_at(&f->external, 0));
+    ++f->reads;
     mm_sound_owner_retain(sound);
-    return sound;
+    *out = sound;
+    *bytes = 1;
+    return 1;
 }
 static void bound_retain_sound(void *p) { mm_sound_owner_retain(p); }
 static void bound_release_sound(void *p) { mm_sound_owner_release(p); }
@@ -473,6 +522,10 @@ static void bound_playback(void)
     BoundSoundFixture f = {0};
     BoundCache old = {0};
     MMSoundResourceHost host = {0};
+    ResourceTestBlock block = {0};
+    MMResourceServices resources = {0};
+    MMResourceSource source = {0};
+    MMResourceCache *external_cache;
     MMSceneSoundMemory memory = {0};
     MMSceneSoundPacketServices packets = {0};
     MMSceneSoundEditServices edit = {0};
@@ -492,6 +545,10 @@ static void bound_playback(void)
 
     f.tags.retain = bound_retain_cache;
     f.tags.release = bound_release_cache;
+    f.tags.context = &f;
+    f.tags.cache = bound_resource;
+    f.tags.source = bound_source;
+    f.tags.missing = bound_missing;
     memory.tags = &f.tags;
     packets.memory = &memory;
     fixture_chunk_seed_link(&f.current.index, MM_SOUND_MOVIE, 10, MM_SOUND_SCENE, 20, 0);
@@ -502,6 +559,20 @@ static void bound_playback(void)
     CHECK(f.music && f.speech);
     mm_sound_owner_state(f.music)->resource.style = MM_SOUND_STYLE_MUSIC;
     mm_sound_owner_state(f.speech)->resource.style = MM_SOUND_STYLE_SPEECH;
+    resource_block_init(&block, &f, bound_block_read, bound_block_write);
+    resources.context = &f;
+    resources.handles = block.owner.handles;
+    resources.block_files = &block.files;
+    resources.contains = bound_contains;
+    resources.locate = bound_locate;
+    resources.retain_file = resources.release_file = bound_file_ref;
+    source.live = &f;
+    f.current.resource = mm_resource_cache_create(&source, 64, &resources, NULL, NULL);
+    external_cache = mm_resource_cache_create(&source, 64, &resources, NULL, NULL);
+    CHECK(f.current.resource && external_cache);
+    CHECK(mm_resource_manager_init(&f.external, NULL, NULL) == MM_STORAGE_OK);
+    CHECK(mm_resource_manager_add_cache(&f.external, external_cache, NULL) == MM_STORAGE_OK);
+    mm_resource_cache_release(external_cache);
     mm_frame_sound_queue_prepare(&queue);
     CHECK(mm_frame_sound_queue_init(&queue, NULL, bound_retain_sound, bound_release_sound, 0));
     queue.duration = MM_FRAME_SOUND_LONG;
@@ -524,7 +595,8 @@ static void bound_playback(void)
     edit.events.owner = &owner;
     edit.events.sound_playback.context = &f;
     edit.events.sound_playback.movie = bound_movie;
-    edit.events.sound_playback.fetch = bound_fetch;
+    edit.events.sound_playback.tags = f.tags;
+    edit.events.sound_playback.read_sound = bound_read_sound;
     edit.events.sound_playback.queue = &queue;
     mm_scene_sound_background_play(&edit);
     CHECK(f.count == 2 && f.fetched[0] == 201 && f.fetched[1] == 300 && queue.count == 2);
@@ -543,7 +615,7 @@ static void bound_playback(void)
     f.count = 0;
     f.miss = 1;
     mm_scene_sound_background_play(&edit);
-    CHECK(f.count == 1 && !queue.count);
+    CHECK(f.count == 1 && f.missing == 1 && !queue.count);
     mm_scene_sound_audition_tag(&records[2].tag, 0, 1, 29, &edit.events.sound_playback);
     CHECK(f.count == 2 && queue.count == 1);
     request = mm_frame_sound_queue_at(&queue, 0);
@@ -619,8 +691,11 @@ static void bound_playback(void)
 
     mm_frame_sound_queue_dispose(&queue);
     CHECK(mm_sound_owner_references(f.music) == 1 && mm_sound_owner_references(f.speech) == 1);
+    CHECK(f.reads == 2 && f.missing == 1);
     mm_sound_owner_release(f.music);
     mm_sound_owner_release(f.speech);
+    mm_resource_cache_release(f.current.resource);
+    CHECK(mm_resource_manager_dispose(&f.external) == MM_STORAGE_OK);
 }
 
 int main(void)

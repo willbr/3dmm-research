@@ -350,7 +350,7 @@ static void enqueue_bound(MMFrameSoundQueue *queue, MMSoundOwner *sound, int loo
 void mm_scene_sound_audition_tag(const MMTag *tag, int loop, int queued, MMI32 volume,
                                  const MMSceneSoundPlayback *s)
 {
-    MMSoundOwner *sound = s->fetch(s->context, tag);
+    MMSoundOwner *sound = mm_tag_fetch_owned(tag, s->read_sound, mm_sound_owner_services(), 0, &s->tags);
     if (sound)
     {
         enqueue_bound(s->queue, sound, loop, queued, volume, loop, 0);
@@ -385,7 +385,8 @@ static void play_packet(MMSceneSound *packet, const MMSceneTrack *track, MMI32 r
             if (!ready)
                 continue;
         }
-        sound = bound ? bound->fetch(bound->context, &tag.tag) : s->fetch(s->context, &tag);
+        sound = bound ? mm_tag_fetch_owned(&tag.tag, bound->read_sound, mm_sound_owner_services(), 0, &bound->tags)
+                      : s->fetch(s->context, &tag);
         if (!sound)
             return;
         if (bound)

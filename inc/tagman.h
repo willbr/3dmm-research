@@ -178,9 +178,13 @@ class TagManager : public TagManager_PAR
     bool _FRetry(LegacyLong sid, const MMTag *asset);
 
     MMResourceManager *_GetSourceManager(LegacyLong sid, bool fDontHitCD = fFalse, const MMTag *asset = nullptr);
+#if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
+    void _ReportMissingTag(const MMTag *asset);
+#endif
 
   public:
     static const MMTagServices &CoreServices();
+    MMTagServices ResourceServices(); // Borrows this manager for synchronous tag lookup.
     static const MMTemplateFontProvider &TextFontProvider();
     static PTagManager PtagmNew(PFilename pfniHDRoot, PFNINSCD pfninscd, LegacyLong cbCache);
     ~TagManager(void);

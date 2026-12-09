@@ -51,16 +51,17 @@ extern "C"
 
     struct MMMovieSoundServices;
     struct MMFrameSoundQueue;
-    struct MMSoundOwner;
     typedef struct MMSceneSoundPlayback
     {
         void *context;
         struct MMMovieSoundServices (*movie)(void *);
-        struct MMSoundOwner *(*fetch)(void *, const MMTag *);
+        MMTagServices tags;
+        MMResourceBlockReader read_sound;
         struct MMFrameSoundQueue *queue;
     } MMSceneSoundPlayback;
-    /* The queue is initialized and fetch transfers an owned sound. Both
-     * bindings are borrowed for the call. The packet owns its embedded tags. */
+    /* Uses the tag catalogue's local lookup policy and the reader's sound
+     * owner type. The queue is initialized and the bindings are borrowed for
+     * the call. The packet owns its embedded tags. */
     void mm_scene_sound_play_bound(MMSceneSound *, MMU32 start, const MMSceneSoundPlayback *);
     struct MMSceneTrack;
     /* Resolve and play a valid sound row by index. Callbacks may relocate track

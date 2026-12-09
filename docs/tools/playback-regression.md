@@ -44684,3 +44684,26 @@ sequence, Studio sound requests and both audible Marcus PCM captures
 after trimming silence. Retail comparisons again gave 11 matches, 17
 differences and eight inconclusive results. Evidence is in
 `tmp/c89-scene-sound-row-binding`.
+
+## C89 scene sound resource lookup (9 December 2026)
+
+Scene playback and audition fetch typed sound owners through the C89 tag
+catalogue with the native sound reader. The relocation fixture now uses
+live resource caches and an ordered source manager. It checks reuse of
+both loaded sounds, local-only external lookup, and the missing embedded
+cue diagnostic and early stop. It also checks the independent queue and
+cache references through playback, rewind and edit audition.
+
+Studio and Marcus rebuilt and Marcus relaunched. All 128 focused x64
+checks, nine standalone x86 checks and three classic Windows x86 checks
+passed. Sound edit and classic resource traces, Listener label images
+and the Studio authoring save matched the previous bytes. Both Listener
+cues played on two successive auditions.
+
+Suite `20261209T162725Z-32ebc074` completed 12 sound and caption runs with
+fresh Studio and Marcus captures and retained retail captures. The new
+results reproduced the previous sampled seek images, authored frame
+order, playback image sequence, Studio sound requests and two audible
+Marcus PCM captures after trimming silence. Retail comparisons gave 11
+matches, 17 differences and eight inconclusive results. Evidence is in
+`tmp/c89-scene-sound-tag-lookup`.
