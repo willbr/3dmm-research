@@ -10997,6 +10997,12 @@ bytes in their original order. The TEXT stream stays borrowed through
 caption conversion, with argument-group absence and decoded size checks
 handled before layout.
 
+The movie session also reads scene start and frame groups through scoped
+graph callbacks. Scene readers and playback keep the event records after
+the callback releases the decoded chunk. Start and frame slot selection
+stay unchanged. Tag collection keeps its separate validation of row
+locations, including rows with unknown event kinds.
+
 The scene sorter installs sound links on the cloned scenes before publishing
 them. C89 visits actor and frame cues and uses the live editor to attach a
 missing scene slot to the matching slot in the cloned movie's sound bank.

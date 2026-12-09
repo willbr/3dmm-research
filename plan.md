@@ -5133,9 +5133,15 @@ callbacks. C retains the decoded record bytes and their byte order for
 layout and font lookup. The TEXT stream stays borrowed during conversion,
 and an absent argument group retains its existing behavior.
 
-Next, move the movie session's scene start and frame group reads into
-scoped graph callbacks. Use the same record handling for playback and
-scene readers while preserving slot lookup and malformed-event diagnostics.
+The movie session now loads scene start and frame groups inside scoped
+graph callbacks. Retained files and live archives share the group reader
+and keep only their event records and decoded header for later use. Playback
+still validates event kinds, and tag collection keeps its original row
+validation and tolerates unknown kinds.
+
+Next, move the movie session's template parent, part-set, and costume table
+reads into scoped graph callbacks. Preserve table ownership and the
+distinction between missing optional costumes and malformed costume data.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

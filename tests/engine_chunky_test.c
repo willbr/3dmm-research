@@ -1,6 +1,7 @@
 #include "mm/archive_reader.h"
 #include "mm/chunky_file.h"
 #include "mm/codec.h"
+#include "mm/collections.h"
 #include "mm/data_stream.h"
 #include "mm/movie_session.h"
 #include "mm/movie_content_resolver.h"
@@ -1230,6 +1231,78 @@ static void check_scene_reader(MMMovieSceneSource *source, int big, MMU32 backgr
     }
 }
 
+enum { SCENE_GROUP_OK, SCENE_GROUP_OMIT, SCENE_GROUP_REJECT, SCENE_GROUP_EMPTY, SCENE_GROUP_OVERSIZE };
+
+typedef struct ScopedSceneGroups
+{
+    const MMMovieChunkView *view;
+    unsigned char decoded[FIXTURE_RECORD_BYTES];
+    int mode;
+} ScopedSceneGroups;
+
+static void scoped_scene_access(void *context, MMChunkAccess *out)
+{
+    const ScopedSceneGroups *fixture = context;
+    *out = fixture->view->chunks;
+}
+
+static int scoped_scene_payload(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
+{
+    ScopedSceneGroups *fixture = context;
+    MMMemoryStream stream;
+    MMU32 bytes = entry->bytes;
+    int status;
+    CHECK(entry->type == MM_SCENE_FRAME_GROUP && entry->number == 13 && bytes <= sizeof(fixture->decoded));
+    if (fixture->mode == SCENE_GROUP_OMIT)
+        return MM_MOVIE_OK;
+    if (fixture->mode == SCENE_GROUP_EMPTY)
+    {
+        MMCollectionHeader header = {0};
+        header.kind = MM_COLLECTION_GROUP;
+        header.system = 0x0303;
+        header.width = MM_SCENE_EVENT_BYTES;
+        header.free_count = -1;
+        CHECK(mm_collection_header_write(&header, fixture->decoded, sizeof(fixture->decoded)) == MM_STORAGE_OK);
+        bytes = 20;
+    }
+    else
+        CHECK(mm_read_exact(fixture->view->context, entry->offset, fixture->decoded, bytes));
+    CHECK(mm_memory_stream_init(&stream, fixture->decoded, bytes));
+    if (fixture->mode == SCENE_GROUP_OVERSIZE)
+        stream.stream.length = MM_STORAGE_LIMIT;
+    status = receive(out, &stream.stream);
+    memset(fixture->decoded, 0xff, bytes);
+    return fixture->mode == SCENE_GROUP_REJECT && status == MM_MOVIE_OK ? MM_MOVIE_MEMORY : status;
+}
+
+static void check_scoped_scene_groups(const MMMovieChunkView *view)
+{
+    ScopedSceneGroups fixture;
+    MMMovieSceneSource source = {0};
+    const MMMovieSceneReader reader = mm_movie_scene_reader(&source);
+    MMMovieSceneGroup group = {NULL, 123};
+    MMMovieSceneEvent event;
+    fixture.view = view;
+    source.graph.context = &fixture;
+    source.graph.access = scoped_scene_access;
+    source.graph.payload = scoped_scene_payload;
+
+    fixture.mode = SCENE_GROUP_OMIT;
+    CHECK(reader.group(reader.context, 36, 0, &group) == MM_MOVIE_BAD_FILE && !group.handle && group.count == 123);
+    fixture.mode = SCENE_GROUP_REJECT;
+    CHECK(reader.group(reader.context, 36, 0, &group) == MM_MOVIE_MEMORY && !group.handle && group.count == 123);
+    fixture.mode = SCENE_GROUP_OVERSIZE;
+    CHECK(reader.group(reader.context, 36, 0, &group) == MM_MOVIE_BAD_FILE && !group.handle && group.count == 123);
+    fixture.mode = SCENE_GROUP_OK;
+    CHECK(reader.group(reader.context, 36, 0, &group) == MM_MOVIE_OK && group.count == 3);
+    reader.event(reader.context, &group, 1, &event);
+    CHECK(event.frame == 5 && event.kind == MM_SCENE_CHANGE_CAMERA && mm_movie_scene_event_word(&event, 0) == 1);
+    reader.close(reader.context, &group);
+    fixture.mode = SCENE_GROUP_EMPTY;
+    CHECK(reader.group(reader.context, 36, 0, &group) == MM_MOVIE_OK && !group.count);
+    reader.close(reader.context, &group);
+}
+
 static void scene_tag_reader(void)
 {
     const MMChunkPolicy policy = {0, 0, 516};
@@ -1335,6 +1408,7 @@ static void movie_camera(void)
     view.chunks = mm_chunk_index_access(index);
     view.context = &input.stream;
     view.read = view_record;
+    check_scoped_scene_groups(&view);
     graph.context = &view;
     graph.access = graph_access;
     graph.read = graph_record;

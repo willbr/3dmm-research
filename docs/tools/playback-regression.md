@@ -44206,3 +44206,34 @@ six seek images per port, ordered playback frames and images, SDL sound
 requests, and two audible Marcus captures after trimming silence from
 `20261209T131301Z-240a8946`. All 36 retail verdicts reproduced the previous
 results, including 17 existing differences and eight inconclusive results.
+
+## Scoped scene event group reads (9 December 2026)
+
+Movie-session readers now keep the scene event records from scoped graph
+callbacks. The fixture overwrites the decoded buffer after the callback
+and checks empty groups, omitted callbacks, oversized decoded payloads,
+and provider rejection after delivery. Existing packed archive tests
+continue to check malformed locations and the handling of unknown event
+kinds by playback and tag collection.
+
+Studio and Marcus rebuilt, and Marcus relaunched. All 95 focused x64
+checks and 20 standalone x86 checks passed. The live Studio authoring
+and sorter workflows passed. The authored movie, reordered movie and
+sorter report, nine Marcus movies, two ordinary VMMs, and scene and
+composition traces matched their previous bytes. Three storyboard VMMs
+reproduced four scene ranges and seven sampled images and camera slots.
+
+Both current ports reproduced ten camera-cut, scene-entry, and scene-end
+samples from the movie in suite `20261209T122804Z-88ae9286`. Pixels matched
+the previous ports and retained retail frames, and the selected camera
+slots matched each port's prior state. The first Studio attempt could not
+write a private ISO cache. The successful replay used the existing shared
+cache.
+
+Caption and sound suite `20261209T132624Z-3a297339` completed 12 runs,
+including eight fresh Studio and Marcus runs. It reproduced six seek
+images per port, ordered playback frames and images, SDL sound requests,
+and two audible Marcus captures after trimming silence from
+`20261209T131936Z-7f919c6b`. All 36 retail verdicts reproduced the prior
+results, including 17 existing differences and eight inconclusive results.
+Evidence is in `tmp/c89-session-scene-groups`.

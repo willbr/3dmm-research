@@ -570,13 +570,13 @@ static int evaluate(const MMMovieSession *movie, MMU32 scene_slot, MMI32 frame, 
     while (next_actor_start(&starts, &cursor, &slot))
         if (ordinal-- == 0)
         {
-            free(starts.bytes);
+            free(starts.records);
             input.stream = source;
             input.graph = NULL;
             input.context = context;
             return evaluate_slot(movie, &archive, position, slot, frame, &input, out, body);
         }
-    free(starts.bytes);
+    free(starts.records);
     return MM_MOVIE_ACTOR_NOT_FOUND;
 }
 
@@ -688,7 +688,7 @@ static int seek_frame(const MMMovieSession *movie, MMU32 scene_slot, MMI32 frame
     services.position = &input.result->frame;
     services.published = NULL;
     status = mm_movie_seek_frame(frame, &services);
-    free(input.starts.bytes);
+    free(input.starts.records);
     if (status == MM_MOVIE_OK)
         *out = input.result;
     else

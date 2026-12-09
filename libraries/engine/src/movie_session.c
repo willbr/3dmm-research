@@ -1037,33 +1037,39 @@ static const void *event_data(void *p, MMU32 i)
     return row ? row + MM_SCENE_EVENT_BYTES : NULL;
 }
 
-int mm_session_group(const MMMovieArchive *archive, const MMChunkEntry *entry, MMMovieGroup *group)
+typedef struct SceneGroupRead
 {
-    MMMoviePayload payload;
-    unsigned char *bytes;
-    int status = mm_session_payload(archive, entry, 0, &payload);
-    if (status != MM_MOVIE_OK)
-        return status;
-    status = mm_collection_header_read(payload.stream, MM_COLLECTION_GROUP, 0, &group->header);
-    if (status != MM_STORAGE_OK || (size_t)payload.stream->length != payload.stream->length)
-    {
-        free(payload.decoded);
+    MMMovieGroup group;
+    int limit_decoded;
+} SceneGroupRead;
+
+static int receive_scene_group(void *context, const MMReadStream *stream)
+{
+    SceneGroupRead *read = context;
+    MMCollectionHeader header;
+    unsigned char *records = NULL;
+    size_t bytes;
+    int status;
+    if (read->group.header.header_bytes || (read->limit_decoded && stream->length >= MM_STORAGE_LIMIT) ||
+        (size_t)stream->length != stream->length)
+        return MM_MOVIE_BAD_FILE;
+    status = mm_collection_header_read(stream, MM_COLLECTION_GROUP, 0, &header);
+    if (status != MM_STORAGE_OK)
         return status == MM_STORAGE_IO ? MM_MOVIE_IO : MM_MOVIE_BAD_FILE;
-    }
-    bytes = payload.decoded;
-    if (!bytes)
+    bytes = (size_t)(header.first_bytes + header.second_bytes);
+    if (bytes)
     {
-        bytes = (unsigned char *)malloc((size_t)payload.stream->length);
-        if (!bytes)
+        records = (unsigned char *)malloc(bytes);
+        if (!records)
             return MM_MOVIE_MEMORY;
-        if (!mm_read_exact(payload.stream, 0, bytes, (size_t)payload.stream->length))
+        if (!mm_read_exact(stream, header.header_bytes, records, bytes))
         {
-            free(bytes);
+            free(records);
             return MM_MOVIE_IO;
         }
     }
-    group->bytes = bytes;
-    group->records = bytes + group->header.header_bytes;
+    read->group.header = header;
+    read->group.records = records;
     return MM_MOVIE_OK;
 }
 
@@ -1145,15 +1151,22 @@ static int read_event_group(const MMMovieArchive *archive, const MMChunkEntry *e
                             MMMovieGroup *group)
 {
     const MMSceneGroupServices groups = {event_width, event_count, event_fixed, event_size, event_data};
-    int status = mm_session_group(archive, entry, group);
-    if (status != MM_MOVIE_OK)
-        return status;
-    if (for_tags ? !tag_rows_valid(group) : !mm_scene_valid_events(group, group->header.big_endian, start, &groups))
-    {
-        free(group->bytes);
+    const MMMovieSessionGraph *graph = &archive->graph;
+    SceneGroupRead read = {0};
+    int status;
+    if (!graph->payload)
         return MM_MOVIE_BAD_FILE;
-    }
-    return MM_MOVIE_OK;
+    read.limit_decoded = !archive->index;
+    status = graph->payload(graph->context, entry, receive_scene_group, &read);
+    if (status == MM_MOVIE_OK && (!read.group.header.header_bytes ||
+        (for_tags ? !tag_rows_valid(&read.group)
+                  : !mm_scene_valid_events(&read.group, read.group.header.big_endian, start, &groups))))
+        status = MM_MOVIE_BAD_FILE;
+    if (status == MM_MOVIE_OK)
+        *group = read.group;
+    else
+        free(read.group.records);
+    return status;
 }
 
 static int load_scene_group(const MMMovieArchive *archive, MMU32 scene, int start, int for_tags, MMMovieGroup *group)
@@ -1295,7 +1308,7 @@ static void scene_reader_close(void *context, MMMovieSceneGroup *group)
 {
     MMMovieGroup *events = (MMMovieGroup *)group->handle;
     (void)context;
-    free(events->bytes);
+    free(events->records);
     free(events);
     group->handle = NULL;
     group->count = 0;
@@ -1493,7 +1506,7 @@ int mm_session_camera_at(const MMMovieSession *movie, const MMMovieArchive *arch
     if (status != MM_MOVIE_OK)
         return status;
     scan_camera_events(&frames, 0, frame, &camera);
-    free(frames.bytes);
+    free(frames.records);
     if (camera.background.type != MM_BACKGROUND || camera.background.source < 0)
         return MM_MOVIE_ASSET_NOT_FOUND;
     if (!camera.background.source)
@@ -1537,6 +1550,6 @@ int mm_movie_session_camera(const MMMovieSession *movie, MMU32 scene_slot, MMI32
     input.graph = NULL;
     input.context = context;
     status = mm_session_camera_at(movie, &archive, position, &starts, frame, &input, out);
-    free(starts.bytes);
+    free(starts.records);
     return status;
 }
