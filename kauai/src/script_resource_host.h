@@ -14,7 +14,6 @@ struct ScriptLexerSource
     static void Report(void *context, int reason);
 };
 
-void ReportScriptCompileError(PString file, LegacyLong line, LegacyLong column, PMSNK sink, int reason);
 
 static inline const MMScriptHost &ScriptHost()
 {

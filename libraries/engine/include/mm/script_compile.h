@@ -2,6 +2,7 @@
 #ifndef MM_ENGINE_SCRIPT_COMPILE_H
 #define MM_ENGINE_SCRIPT_COMPILE_H
 #include "script_resource.h"
+#include "string_value.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -32,6 +33,9 @@ extern "C"
     };
 
     typedef void (*MMScriptCompileDiagnostic)(void *, int error);
+    /* Format a script error in native units, displaying column + 1. */
+    void mm_script_compile_diagnostic(const MMStringValue *output, const void *file, MMI32 file_length,
+                                      MMU32 line, MMU32 column, int reason);
     /* The host and diagnostic context are borrowed. Errors discard the code
      * while retaining label diagnostics. */
     MMScriptEmitter *mm_script_emitter_create(const MMScriptHost *, unsigned version, unsigned compatible,

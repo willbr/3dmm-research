@@ -18,7 +18,8 @@ extern "C" {
 typedef struct MMChunkyImportPath
 {
     void *file;   /* Registered file-provider value. */
-    void *native; /* Filename for picture acquisition and native diagnostics. */
+    void *native; /* Filename for picture acquisition. */
+    const MMStringValue *display_path; /* Optional import error path in compiler units. */
 } MMChunkyImportPath;
 
 typedef struct MMChunkyAssemblyHost
@@ -38,7 +39,8 @@ typedef struct MMChunkyAssemblyHost
     int (*pack_format)(void *, MMI32);
     MMBlockTransform pack;
     /* The script cursor shares the source position. The assembler selects the
-     * dialect, syntax and terminator. The host supplies versions and diagnostics. */
+     * dialect, syntax and terminator. The host supplies versions and can
+     * receive raw script errors when calling the assembler directly. */
     const MMScriptHost *script_host;
     MMScriptInput script_input;
     MMScriptCompileOptions script_options;
@@ -81,6 +83,15 @@ typedef struct MMChunkyCompileWorkspace
     const MMBlockFileView *source_file; /* Borrowed during a file compile. */
 } MMChunkyCompileWorkspace;
 
+typedef struct MMChunkyCompileDiagnostics
+{
+    MMStringValue source_name; /* Borrowed native counted name for diagnostics before #line. */
+    MMU32 *error_count; /* Caller-initialized and retained across compile calls. */
+    void *context;
+    /* The terminated line uses the compiler's native width and lasts for this call. */
+    void (*write_line)(void *, const void *);
+} MMChunkyCompileDiagnostics;
+
 typedef struct MMChunkyCompileHost
 {
     MMChunkyAssemblyHost assembly;
@@ -99,11 +110,15 @@ typedef struct MMChunkyCompileHost
     MMChunkyDestination (*create_destination)(void *, void *path);
     void (*release_destination)(void *, void *owner);
     void (*delete_destination)(void *, void *path);
+    /* Optional C89 diagnostics replace report and the assembly diagnostic
+     * callbacks. setup_error still receives unexpected translation sizes. */
+    const MMChunkyCompileDiagnostics *diagnostics;
 } MMChunkyCompileHost;
 
 /* Compile a prepared stream synchronously. The workspace exposes the lexer,
- * root and reader as borrowed views during callbacks. The diagnostic and
- * destination callbacks use assembly.context. Callbacks may not re-enter.
+ * root and reader as borrowed views during callbacks. The line sink uses
+ * diagnostics->context. Destination and legacy diagnostic callbacks use
+ * assembly.context. Callbacks may not re-enter.
  * Return the owned destination on success. On assembly failure release it
  * before deleting the output. A setup or create failure does not delete it. */
 void *mm_chunky_compile(MMChunkyCompileWorkspace *, const MMReadStream *, void *path, const MMChunkyCompileHost *);

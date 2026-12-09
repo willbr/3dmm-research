@@ -9911,6 +9911,14 @@ before removing the output. The native compiler can borrow the live reader
 for debug memory tracking. The generic editor entry points use the host
 factory and return its live archive after compilation.
 
+The compile driver formats located diagnostics from the active C89 lexer.
+It falls back to the file or editor buffer name until a `#line` directive
+supplies a name. The caller's count survives compiler reuse, and the driver
+increments it for chunky errors and stops after the existing error limit.
+Nested script errors use the same formatter as the script editor, including
+its column adjustment. Only the enclosing chunky error counts toward the
+limit. The host supplies the message sink.
+
 The compile driver reads all import paths on its C89 cursor. Paths use the
 raw quoted grammar and the portable profile maps authored backslashes to
 the native separator. The filename provider supplies the registered path

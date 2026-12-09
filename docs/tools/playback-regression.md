@@ -43279,3 +43279,34 @@ Playback suite `20261209T081316Z-db470e64` reused all 48 retail, SDL Studio
 and Marcus captures. The seek images, playback traces and 144 retail
 comparison verdicts matched suite `20261209T071507Z-57604ad4`. Evidence is
 in `tmp/c89-chunky-root-owner`.
+
+## C89 compiler diagnostics (9 December 2026)
+
+The C89 driver now counts chunky errors, formats the active source location
+and reports through the caller's message sink. The common script formatter
+preserves the script editor's column adjustment. The C-only compiler test
+checks one- and two-byte output, the alignment detail, the 101st error, and
+close-before-delete cleanup. Movie Chomp also checks both lines of a script
+failure after an authored `#line`.
+
+Chomp and Movie Chomp each matched 42 diagnostic cases on SDL x64, SDL x86,
+and classic x86. The comparison includes source and destination failures,
+authored and empty names, truncation at the native string limit, bitmap and
+packed-file details, nested script errors, and the error limit. The source
+fixtures exercise ANSI and UTF-16 input. Both editor compiler entry points
+matched the standalone archive. On SDL x64 and classic x86, each editor entry
+point also matched five failure diagnostics and deleted the failed output.
+
+The same three builds matched the 35 CLI cases, 88 compile fixtures, five
+same-name compile cases and 60 Movie Chomp listings. The Chomp comparison
+also matched ten graph cases, eight metafile cases, eight Studio resource
+archives and the 40,411,649-byte Studio listing. The updated C sources passed
+strict C89 on Windows x86, Windows x64 and Linux x64. All 41 SDL x64 checks
+and six standalone x86 engine checks passed.
+
+Playback suite `20261209T082819Z-e7a2580d` ran fresh SDL Studio and Marcus
+regression builds on three movies and reused six retail captures. All 18
+runs completed. Each player matched 66 seek images from suite
+`20261209T071507Z-57604ad4`. Both ports matched the earlier playback traces,
+Marcus matched both audible PCM captures, and all 54 retail comparison
+verdicts matched. Evidence is in `tmp/c89-chunky-diagnostics`.

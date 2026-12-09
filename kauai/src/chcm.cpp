@@ -49,56 +49,6 @@ int PackChunkBlock(void *, void **handle)
 
 RTCLASS(Compiler)
 
-PZString _mpertpsz[] = {
-    PszLit("no error"),
-    PszLit("Internal allocation error"),                      // ertOom
-    PszLit("Can't open the given file"),                      // ertOpenFile
-    PszLit("Can't read the given metafile"),                  // ertReadMeta
-    PszLit("Number not in range for BYTE"),                   // ertRangeByte
-    PszLit("Number not in range for SHORT"),                  // ertRangeShort
-    PszLit("Invalid data before atomic chunk"),               // ertBufData
-    PszLit("Open parenthesis '(' expected"),                  // ertParenOpen
-    PszLit("Unexpected end of file"),                         // ertEof
-    PszLit("String expected"),                                // ertNeedString
-    PszLit("Numeric value expected"),                         // ertNeedNumber
-    PszLit("Unexpected Token"),                               // ertBadToken
-    PszLit("Close parenthesis ')' expected"),                 // ertParenClose
-    PszLit("Invalid CHUNK declaration"),                      // ertChunkHead
-    PszLit("Duplicate CHUNK declaration"),                    // ertDupChunk
-    PszLit("Invalid CHILD declaration"),                      // ertBodyChildHead
-    PszLit("Child chunk doesn't exist"),                      // ertChildMissing
-    PszLit("A cycle would be created by this adoption"),      // ertCycle
-    PszLit("Invalid PARENT declaration"),                     // ertBodyParentHead
-    PszLit("Parent chunk doesn't exist"),                     // ertParentMissing
-    PszLit("Alignment parameter out of range"),               // ertBodyAlignRange
-    PszLit("File name expected"),                             // ertBodyFile
-    PszLit("ENDCHUNK expected"),                              // ertNeedEndChunk
-    PszLit("Invalid DynamicArray or AllocatedArray declaration"),                   // ertListHead
-    PszLit("Invalid size for list entries"),                  // ertListEntrySize
-    PszLit("Variable undefined"),                             // ertVarUndefined
-    PszLit("Too much data for item"),                         // ertItemOverflow
-    PszLit("Can't have a free item in a general collection"), // ertBadFree
-    PszLit("Syntax error"),                                   // ertSyntax
-    PszLit("Invalid GeneralGroup or AllocatedGroup declaration"),                   // ertGroupHead
-    PszLit("Invalid size for fixed group data"),              // ertGroupEntrySize
-    PszLit("Invalid StringTable_GST or AllocatedStringTable declaration"),                 // ertGstHead
-    PszLit("Invalid size for extra string table data"),       // ertGstEntrySize
-    PszLit("Script compilation failed"),                      // ertScript
-    PszLit("Invalid ADOPT declaration"),                      // ertAdoptHead
-    PszLit("CHUNK declaration expected"),                     // ertNeedChunk
-    PszLit("Invalid BITMAP declaration"),                     // ertBodyBitmapHead
-    PszLit("Can't read the given bitmap file"),               // ertReadBitmap
-    PszLit("Disassembling the script failed"),                // ertBadScript
-    PszLit("Can't read the given cursor file"),               // ertReadCursor
-    PszLit("Can't read given file as a packed file"),         // ertPackedFile
-    PszLit("Can't read the given midi file"),                 // ertReadMidi
-    PszLit("Bad pack format"),                                // ertBadPackFmt
-    PszLit("Illegal LONER primitive in SUBFILE"),             // ertLonerInSub
-    PszLit("Unterminated SUBFILE"),                           // ertNoEndSubFile
-    PszLit("Can't read the source file"),                     // ertReadSource
-};
-static_assert(CvFromRgv(_mpertpsz) == ertLim, "chunky source diagnostics");
-
 /***************************************************************************
     Constructor for the Compiler class.
 ***************************************************************************/
@@ -150,36 +100,6 @@ void Compiler::MarkMem(void)
 }
 #endif // DEBUG
 
-/***************************************************************************
-    Registers an error, prints error message with filename and line number.
-    pszMessage may be nil.
-***************************************************************************/
-void Compiler::_Error(LegacyLong ert, PZString pszMessage)
-{
-    AssertThis(0);
-    AssertIn(ert, ertNil, ertLim);
-    const auto &lexer = *_compile->input.base;
-    const LegacyLong line = mm_signed_word(lexer.line);
-    const LegacyLong column = lexer.column;
-    String stnFile;
-    String stn;
-
-    KauaiLexerSourceName(lexer, _stnSource, &stnFile);
-    if (ertNil == ert)
-    {
-        stn.FFormatSz(pszMessage == pvNil ? PszLit("%s(%d:%d) : warning") : PszLit("%s(%d:%d) : warning : %z"),
-                      &stnFile, line, column, pszMessage);
-    }
-    else
-    {
-        _cactError++;
-        stn.FFormatSz(pszMessage == pvNil ? PszLit("%s(%d:%d) : error : %z") : PszLit("%s(%d:%d) : error : %z : %z"),
-                      &stnFile, line, column, _mpertpsz[ert], pszMessage);
-    }
-
-    _pmsnkError->ReportLine(stn.Psz());
-}
-
 bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file, String &name,
                               MMFilenameValue &destination, PMSNK pmsnk, PChunkyFile *editorArchive)
 {
@@ -188,35 +108,16 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
     compile.unit_bytes = sizeof(achar);
     compile.format = {smStz, size(LegacyLong), kboCur, koskCur};
     compile.codes = {MacWin(kboCur, kboOther), MacWin(kboOther, kboCur), koskMac, koskWin};
-    compile.report = [](void *context, int error) {
-        auto compiler = static_cast<Compiler *>(context);
-        if (error == ertBodyAlignRange)
-        {
-            String format;
-            format.FFormatSz(PszLit("legal range for alignment is (%d, %d)"),
-                             static_cast<LegacyLong>(MM_CHUNKY_ALIGN_MIN), static_cast<LegacyLong>(MM_CHUNKY_ALIGN_MAX));
-            compiler->_Error(error, format.Psz());
+    const MMChunkyCompileDiagnostics diagnostics = {
+        {name.Pst(), sizeof(achar), nullptr, nullptr}, &_cactError, pmsnk,
+        [](void *context, const void *line) {
+            static_cast<PMSNK>(context)->ReportLine(const_cast<PSTZ>(static_cast<const achar *>(line)));
         }
-        else
-            compiler->_Error(error);
     };
-    compile.setup_error = [](void *context, int issue) {
-        const auto sink = static_cast<Compiler *>(context)->_pmsnkError;
-        switch (issue)
-        {
-        case MM_CHUNKY_COMPILE_SOURCE_SETUP:
-            sink->ReportLine(PszLit("Memory failure"));
-            break;
-        case MM_CHUNKY_COMPILE_DESTINATION_CREATE:
-            sink->ReportLine(PszLit("Couldn't create destination file"));
-            break;
-        case MM_CHUNKY_COMPILE_SOURCE_OPEN:
-            sink->ReportLine(PszLit("opening source file failed"));
-            break;
-        case MM_CHUNKY_COMPILE_SOURCE_TRANSLATION_SIZE:
+    compile.diagnostics = &diagnostics;
+    compile.setup_error = [](void *, int issue) {
+        if (issue == MM_CHUNKY_COMPILE_SOURCE_TRANSLATION_SIZE)
             Bug("why did CchTranslateRgb fail?");
-            break;
-        }
     };
     if (editorArchive)
     {
@@ -255,17 +156,6 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
 #ifdef DEBUG
     host.trash_unused = 1;
 #endif
-    host.error_count = [](void *context) -> MMU32 {
-        return static_cast<Compiler *>(context)->_cactError;
-    };
-    host.error_detail = [](void *context, int error, const char *ascii) {
-        String detail;
-        detail.SetSzs(reinterpret_cast<PSZS>(const_cast<char *>(ascii)));
-        static_cast<Compiler *>(context)->_Error(error, detail.Psz());
-    };
-    host.error_limit = [](void *context) {
-        static_cast<Compiler *>(context)->_pmsnkError->ReportLine(PszLit("Too many errors - compilation aborted"));
-    };
     host.pack_format = [](void *, MMI32 format) -> int {
         if (!vpcodmUtil->FCanDo(format, fTrue))
             return 0;
@@ -276,14 +166,6 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
     host.script_host = &ScriptHost();
     host.script_options.version = ScriptCompiler::kswCurSccg;
     host.script_options.compatible = ScriptCompiler::kswBackSccg;
-    host.script_options.diagnostic_context = this;
-    host.script_options.diagnostic = [](void *context, int reason) {
-        auto compiler = static_cast<Compiler *>(context);
-        const auto &lexer = *compiler->_compile->input.base;
-        String file;
-        KauaiLexerSourceName(lexer, compiler->_stnSource, &file);
-        ReportScriptCompileError(&file, mm_signed_word(lexer.line), lexer.column, compiler->_pmsnkError, reason);
-    };
 #if !defined(WIN) && !defined(MAC)
     // Portable builds accept the separators used by authored Windows paths.
     compile.import_separator = KauaiFiles::Separator();
@@ -294,12 +176,7 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
         if (!ResolveImportFilename(*text, &path->name))
             return {};
         path->value = path->name.CoreValue();
-        return {&path->value, &path->name};
-    };
-    host.import_path_error = [](void *context, int error, void *filename) {
-        String path;
-        static_cast<PFilename>(filename)->GetStnPath(&path);
-        static_cast<Compiler *>(context)->_Error(error, path.Psz());
+        return {&path->value, &path->name, &path->value.path};
     };
     host.bitmap_host = [](void *) { return KauaiBitmapImportHost(); };
     host.picture_host = &KauaiPictureImportHost();
@@ -310,7 +187,6 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
 
     MMChunkyCompileWorkspace workspace{};
     _compile = &workspace;
-    _stnSource = name;
     _pmsnkError = pmsnk;
     bool compiled;
     if (editorArchive)

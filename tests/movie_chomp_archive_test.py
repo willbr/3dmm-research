@@ -36,9 +36,16 @@ def test(executable, folder):
     assert sentinel.read_bytes() == b'existing contents'
 
     invalid_source = folder / 'invalid source.cht'
-    invalid_source.write_text("CHUNK('TEST', 1) BYTE 999 ENDCHUNK\n", encoding='ascii')
+    invalid_source.write_bytes(
+        b'#line 99 "script.cht"\r\n'
+        b"CHUNK('GLOP', 1) SCRIPT Return(1/0); ENDCHUNK\r\n"
+    )
     failed_compile = run('-c', invalid_source.name, destination.name)
     assert failed_compile.returncode == 1 and not destination.exists(), failed_compile
+    assert failed_compile.stderr.splitlines() == [
+        b'script.cht(99:36) : error : divide by zero',
+        b'script.cht(99:45) : error : Script compilation failed',
+    ], failed_compile
 
     alias = folder / 'alias.chk'
     alias.write_bytes(b'previous archive')

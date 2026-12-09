@@ -3429,6 +3429,75 @@ static void chunky_compile_transaction(void)
           trace.destination_releases == 1 && trace.destination_deletes == 1);
 }
 
+typedef struct CompileDiagnosticLines
+{
+    unsigned width, count;
+    const char *const *expected;
+    unsigned expected_count;
+} CompileDiagnosticLines;
+
+static void compile_diagnostic_line(void *context, const void *text)
+{
+    CompileDiagnosticLines *lines = context;
+    const char *expected;
+    size_t index, length;
+    CHECK(lines->count < lines->expected_count);
+    expected = lines->expected[lines->count++];
+    length = strlen(expected);
+    for (index = 0; index <= length; ++index)
+    {
+        const unsigned actual = lines->width == 1 ? ((const unsigned char *)text)[index]
+                                                   : ((const unsigned short *)text)[index];
+        CHECK(actual == (unsigned char)expected[index]);
+    }
+}
+
+static void chunky_compile_diagnostics(void)
+{
+    static const char input[] = "CHUNK('DATA', 1) ALIGN 1 ENDCHUNK\r\n";
+    static const char *const expected[] = {
+        "scratch.cht(1:24) : error : Alignment parameter out of range : legal range for alignment is (2, 1024)",
+        "Too many errors - compilation aborted"
+    };
+    unsigned char name[] = "\013scratch.cht";
+    unsigned short wide_input[sizeof(input) - 1], wide_name[sizeof(name)];
+    unsigned width, index;
+    for (index = 0; index < sizeof(input) - 1; ++index)
+        wide_input[index] = (unsigned char)input[index];
+    for (index = 0; index < sizeof(name); ++index)
+        wide_name[index] = name[index];
+
+    for (width = 1; width <= 2; ++width)
+    {
+        ChunkyAssemblyTrace trace;
+        CompileDiagnosticLines lines = {0};
+        MMChunkyCompileDiagnostics diagnostics = {0};
+        MMChunkyCompileHost host;
+        MMChunkyCompileWorkspace workspace;
+        MMMemoryStream stream;
+        MMU32 count = 100;
+        init_assembly_files(&trace);
+        host = compile_fixture_host(&trace, width);
+        host.report = NULL;
+        host.assembly.error_count = NULL;
+        host.assembly.error_limit = NULL;
+        lines.width = width;
+        lines.expected = expected;
+        lines.expected_count = sizeof(expected) / sizeof(*expected);
+        diagnostics.source_name.buffer = width == 1 ? (void *)name : (void *)wide_name;
+        diagnostics.source_name.unit = width;
+        diagnostics.error_count = &count;
+        diagnostics.context = &lines;
+        diagnostics.write_line = compile_diagnostic_line;
+        host.diagnostics = &diagnostics;
+        CHECK(mm_memory_stream_init(&stream, width == 1 ? (const void *)input : (const void *)wide_input,
+                                    (sizeof(input) - 1) * width));
+        CHECK(!mm_chunky_compile(&workspace, &stream.stream, &trace.root, &host));
+        CHECK(count == 101 && lines.count == lines.expected_count && trace.source.error_count == 0);
+        CHECK(trace.destination_releases == 1 && trace.destination_deletes == 1);
+    }
+}
+
 static MMI32 compile_translate_input(void *context, const void *data, MMU32 bytes,
                                      int encoding, void *output, MMU32 capacity)
 {
@@ -4432,6 +4501,7 @@ int main(void)
     chunky_collections();
     chunky_named_archive();
     chunky_compile_transaction();
+    chunky_compile_diagnostics();
     chunky_compile_file_transaction();
     chunky_compile_archive_transaction();
     chunky_assembly();

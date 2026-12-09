@@ -686,7 +686,7 @@ target_sources(mm-engine-c89 PRIVATE src/font_resource.c)
 target_sources(mm-engine-c89 PRIVATE src/script_resource.c src/script_runtime.c src/script_strings.c src/script_vm.c
                                      src/script_kidspace.c src/script_compile.c src/script_infix.c
                                      src/script_dialect.c src/script_disassemble.c src/lexer.c src/chunky_lexer.c
-                                     src/chunky_source.c src/chunky_collection.c src/chunky_assembly.c
+                                     src/chunky_source.c src/chunky_collection.c src/chunky_assembly.c src/chunky_diagnostics.c
                                      src/chunky_listing.c src/chunky_decompile.c src/chunky_command.c)
 target_sources(mm-engine-c89 PRIVATE src/studio_resource.c src/kidspace_fill.c src/kidspace_bitmap.c src/kidspace_tile.c
                                      src/kidspace_placement.c
@@ -1682,6 +1682,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/chunky_source.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/chunky_collection.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/chunky_assembly.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/chunky_diagnostics.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/chunky_command.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/chunky_listing.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/chunky_decompile.c"

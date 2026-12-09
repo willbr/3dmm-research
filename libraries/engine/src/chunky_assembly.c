@@ -6,6 +6,7 @@
 #include "mm/sound_payload.h"
 #include "mm/studio_resource.h"
 #include "mm/string_wire.h"
+#include "chunky_diagnostics.h"
 #include <string.h>
 
 typedef struct Subfile
@@ -20,6 +21,7 @@ typedef struct Assembly
 {
     const MMChunkySource *source;
     const MMChunkyAssemblyHost *host;
+    const MMChunkyDiagnosticSource *diagnostics;
     const MMChunkOwnerRead *current;
     MMPieceTable payload;
     MMCollectionStorage subfile_storage, loner_storage;
@@ -31,9 +33,22 @@ static void report(const Assembly *a, int error)
     a->source->report(a->source->context, error);
 }
 
+static void report_detail(const Assembly *a, int error, const char *detail)
+{
+    if (a->diagnostics)
+        mm_chunky_diagnostic_report(a->diagnostics, error, detail, NULL);
+    else
+        a->host->error_detail(a->host->context, error, detail);
+}
+
+static MMU32 error_count(const MMChunkyAssemblyHost *host, const MMChunkyDiagnosticSource *diagnostics)
+{
+    return diagnostics ? *diagnostics->sink->error_count : host->error_count(host->context);
+}
+
 static int failed(const Assembly *a)
 {
-    return a->host->error_count(a->host->context) != 0;
+    return error_count(a->host, a->diagnostics) != 0;
 }
 
 static int next(const Assembly *a, MMChunkySourceToken *token, int mode)
@@ -184,7 +199,6 @@ static void pack_format(const Assembly *a)
 static void packed_file(Assembly *a, int *prepacked)
 {
     const MMChunkySource *source = a->source;
-    const MMChunkyAssemblyHost *host = a->host;
     MMChunkySourceToken token;
     unsigned char prefix[4];
     const char *error = NULL;
@@ -200,7 +214,7 @@ static void packed_file(Assembly *a, int *prepacked)
         error = "not a packed file";
     if (error)
     {
-        host->error_detail(host->context, ertPackedFile, error);
+        report_detail(a, ertPackedFile, error);
         skip_end(a);
         return;
     }
@@ -509,7 +523,9 @@ static void bitmap_import_body(const Assembly *a, MMChunkRecordKey key, int kind
                      : MM_BITMAP_IMPORT_INPUT;
     if (status == MM_BITMAP_IMPORT_INPUT)
     {
-        if (kind != ttPalette && path.native && host->import_path_error)
+        if (kind != ttPalette && a->diagnostics && path.display_path)
+            mm_chunky_diagnostic_report(a->diagnostics, ertReadBitmap, NULL, path.display_path);
+        else if (kind != ttPalette && !a->diagnostics && path.native && host->import_path_error)
             host->import_path_error(host->context, ertReadBitmap, path.native);
         else
             report(a, ertReadBitmap);
@@ -523,7 +539,6 @@ static void bitmap_import_body(const Assembly *a, MMChunkRecordKey key, int kind
 
 static void chunk_body(Assembly *a, MMChunkRecordKey key)
 {
-    const MMChunkyAssemblyHost *host = a->host;
     const MMChunkySource *source = a->source;
     MMChunkySourceToken token;
     const char *label;
@@ -539,7 +554,7 @@ static void chunk_body(Assembly *a, MMChunkRecordKey key)
         {
             if (a->payload.length)
             {
-                host->error_detail(host->context, ertBufData, label);
+                report_detail(a, ertBufData, label);
                 mm_chunky_clear_payload(source, &a->payload);
             }
             switch (token.kind)
@@ -604,7 +619,8 @@ static void init_array(MMArray *array, MMCollectionStorage *storage, MMU32 width
     storage->min_grow[0] = width * 8;
 }
 
-void mm_chunky_assemble(const MMChunkySource *source, const MMChunkyAssemblyHost *host, const MMChunkOwnerRead *root)
+static void assemble(const MMChunkySource *source, const MMChunkyAssemblyHost *host, const MMChunkOwnerRead *root,
+                     const MMChunkyDiagnosticSource *diagnostics)
 {
     Assembly a;
     MMChunkySourceToken token;
@@ -613,6 +629,7 @@ void mm_chunky_assemble(const MMChunkySource *source, const MMChunkyAssemblyHost
     memset(&a, 0, sizeof(a));
     a.source = source;
     a.host = host;
+    a.diagnostics = diagnostics;
     a.current = root;
     if (mm_piece_table_init_block_files(&a.payload, host->allocator, host->payload_files, host->trash_unused) !=
         MM_DATA_OK)
@@ -649,9 +666,12 @@ void mm_chunky_assemble(const MMChunkySource *source, const MMChunkyAssemblyHost
             report_bad = 0;
             break;
         }
-        if (host->error_count(host->context) > 100)
+        if (error_count(host, diagnostics) > 100)
         {
-            host->error_limit(host->context);
+            if (diagnostics)
+                mm_chunky_diagnostic_limit(diagnostics);
+            else
+                host->error_limit(host->context);
             break;
         }
     }
@@ -679,10 +699,16 @@ void mm_chunky_assemble(const MMChunkySource *source, const MMChunkyAssemblyHost
     mm_piece_table_dispose(&a.payload);
 }
 
+void mm_chunky_assemble(const MMChunkySource *source, const MMChunkyAssemblyHost *host, const MMChunkOwnerRead *root)
+{
+    assemble(source, host, root, NULL);
+}
+
 typedef struct CompileSource
 {
     MMChunkyInput *input;
     const MMChunkyCompileHost *host;
+    const MMChunkyDiagnosticSource *diagnostics;
 } CompileSource;
 
 static int compile_next(void *context, MMChunkySourceToken *token, int mode)
@@ -694,14 +720,16 @@ static int compile_next(void *context, MMChunkySourceToken *token, int mode)
 static void compile_report(void *context, int error)
 {
     const CompileSource *source = context;
-    source->host->report(source->host->assembly.context, error);
+    if (source->diagnostics)
+        mm_chunky_diagnostic_report(source->diagnostics, error, NULL, NULL);
+    else
+        source->host->report(source->host->assembly.context, error);
 }
 
 static int compile_has_error(void *context)
 {
     const CompileSource *source = context;
-    const MMChunkyAssemblyHost *host = &source->host->assembly;
-    return host->error_count(host->context) != 0;
+    return error_count(&source->host->assembly, source->diagnostics) != 0;
 }
 
 static MMChunkyImportPath compile_resolve_path(void *context)
@@ -733,13 +761,14 @@ static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStr
     MMChunkyInput *input = &workspace->input;
     MMChunkyAssemblyHost assembly = host->assembly;
     CompileSource binding;
+    MMChunkyDiagnosticSource diagnostics;
     MMChunkySource source;
     MMChunkyDestination destination;
 
     if (!mm_lexer_init(&lexer, stream, host->unit_bytes, 1) ||
         !mm_chunky_input_init(input, &lexer, host->lexer_allocator))
     {
-        host->setup_error(assembly.context, MM_CHUNKY_COMPILE_SOURCE_SETUP);
+        mm_chunky_diagnostic_setup(host, MM_CHUNKY_COMPILE_SOURCE_SETUP);
         return NULL;
     }
 
@@ -756,11 +785,14 @@ static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStr
         workspace->reader = destination.reader;
         input->format = host->format;
         input->codes = host->codes;
-        input->context = assembly.context;
-        input->report = host->report;
+        input->context = &binding;
+        input->report = host->diagnostics || host->report ? compile_report : NULL;
 
+        diagnostics.sink = host->diagnostics;
+        diagnostics.lexer = &lexer;
         binding.input = input;
         binding.host = host;
+        binding.diagnostics = host->diagnostics ? &diagnostics : NULL;
         source.context = &binding;
         source.next = compile_next;
         source.report = compile_report;
@@ -772,10 +804,15 @@ static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStr
         source.native_order = host->format.byte_order;
         assembly.script_input.context = input;
         assembly.script_input.next = mm_chunky_input_script;
+        if (binding.diagnostics)
+        {
+            assembly.script_options.diagnostic = mm_chunky_diagnostic_script;
+            assembly.script_options.diagnostic_context = &diagnostics;
+        }
         assembly.import_path_context = &binding;
         assembly.resolve_import_path = compile_resolve_path;
-        mm_chunky_assemble(&source, &assembly, destination.reader);
-        if (assembly.error_count(assembly.context))
+        assemble(&source, &assembly, destination.reader, binding.diagnostics);
+        if (compile_has_error(&binding))
         {
             if (output)
                 mm_chunk_archive_close(destination.owner);
@@ -790,7 +827,7 @@ static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStr
         }
     }
     else
-        host->setup_error(assembly.context, MM_CHUNKY_COMPILE_DESTINATION_CREATE);
+        mm_chunky_diagnostic_setup(host, MM_CHUNKY_COMPILE_DESTINATION_CREATE);
 
     mm_chunky_input_dispose(input);
     workspace->root = NULL;
@@ -819,13 +856,13 @@ static void *compile_file(MMChunkyCompileWorkspace *workspace, void *source_path
     input.view.files = provider->files;
     if (!mm_block_file_open_extent(input.view.files, source_path, MM_FILE_DENY_WRITE, &input.view.extent))
     {
-        host->setup_error(host->assembly.context, MM_CHUNKY_COMPILE_SOURCE_OPEN);
+        mm_chunky_diagnostic_setup(host, MM_CHUNKY_COMPILE_SOURCE_OPEN);
         return NULL;
     }
     workspace->source_file = &input.view;
     translated = mm_file_text_translate(&input.view.extent, input.view.files, converter, provider->copy_allocator, 0);
     if (translated == MM_DATA_WRONG_SIZE)
-        host->setup_error(host->assembly.context, MM_CHUNKY_COMPILE_SOURCE_TRANSLATION_SIZE);
+        mm_chunky_diagnostic_setup(host, MM_CHUNKY_COMPILE_SOURCE_TRANSLATION_SIZE);
     if (translated == MM_DATA_OK && mm_chunky_file_stream(&input, &stream) == MM_DATA_OK)
         archive = compile_stream(workspace, &stream, destination_path, host, output);
     mm_chunky_file_dispose(&input);

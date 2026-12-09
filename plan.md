@@ -4951,8 +4951,14 @@ The C89 standalone compiler driver now creates and closes the root archive
 and closes failed output before removing it. It shares source preparation
 and assembly with the editor, whose factory returns the live `ChunkyFile`.
 
-Next, move standalone compiler diagnostic tracking and source-location
-formatting into C89, with the host supplying the diagnostic sink.
+Chomp and the editor compiler now count and format diagnostics in C89. The
+driver reads the active lexer location, applies the existing error limit,
+and sends native text to the host sink. Nested script diagnostics retain
+their column adjustment and share their formatter with the script editor.
+
+Next, bind standalone bitmap and palette imports directly to the registered
+C89 file and memory services. Keep the editor's bitmap objects at its host
+boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

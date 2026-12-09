@@ -120,25 +120,11 @@ void ScriptLexerSource::Report(void *context, int reason)
     auto source = static_cast<ScriptLexerSource *>(context);
     String file;
     source->lexer->GetStnFile(&file);
-    ReportScriptCompileError(&file, source->lexer->LwLine(), source->lexer->IchLine(), source->sink, reason);
-}
-
-void ReportScriptCompileError(PString file, LegacyLong line, LegacyLong column, PMSNK sink, int reason)
-{
-    static const PZString messages[] = {
-        PszLit("Out of memory"), PszLit("Syntax error"), PszLit("Unknown name"), PszLit("Variable expected"),
-        PszLit("duplicate label"), PszLit("Undefined label"), PszLit("Script label out of range"),
-        PszLit("divide by zero"), PszLit("division overflow"), PszLit("unknown function"),
-        PszLit("Wrong number of parameters"), PszLit("Using void return value"),
-        PszLit("Using keyword as variable"), PszLit("unexpected Elif"), PszLit("unexpected Else"),
-        PszLit("unexpected End"), PszLit("unexpected Continue"), PszLit("unexpected Break"),
-        PszLit("unexpected end of source")
-    };
-    static_assert(sizeof(messages) / sizeof(*messages) == MM_SCRIPT_COMPILE_UNEXPECTED_EOF + 1,
-                  "script compiler diagnostics");
     String message;
-    message.FFormatSz(PszLit("%s(%d:%d) : error : %z"), file, line, column + 1, messages[reason]);
-    sink->ReportLine(message.Psz());
+    const MMStringValue output = {message.Pst(), sizeof(achar), nullptr, nullptr};
+    mm_script_compile_diagnostic(&output, file.Prgch(), file.Cch(), source->lexer->LwLine(),
+                                  source->lexer->IchLine(), reason);
+    source->sink->ReportLine(message.Psz());
 }
 
 namespace ScriptCompiler {
