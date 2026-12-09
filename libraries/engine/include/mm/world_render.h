@@ -74,6 +74,17 @@ extern "C"
         void (*draw)(void *, const MMPixelSurface *source, const MMI32 destination[4]);
         MMWorldMaterialServices materials;
     } MMWorldRenderServices;
+    typedef struct MMWorldSnapshotServices
+    {
+        MMWorldBuffers *buffers;
+        MMWorldRender *render;
+        const MMWorldRenderServices *render_services;
+        const MMWorldBufferServices *buffer_services;
+    } MMWorldSnapshotServices;
+    /* A snapshot scope lends the buffers and the services for its requested
+     * phase. The render state and render services are supplied for capture,
+     * and the buffer services are supplied for restoration. */
+    typedef void (*MMWorldSnapshotApply)(const void *, const MMWorldSnapshotServices *);
     /* Unique state; begin registration must stay callable during its pass.
      * Rectangle registration may change and callbacks may mark dirty. Callbacks
      * must not reenter rendering or replace/dispose the world resources. */

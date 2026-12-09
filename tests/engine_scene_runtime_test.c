@@ -441,6 +441,22 @@ static void prerenders(void)
     mm_scene_track_dispose(f.frames);
     mm_scene_owner_remove_background(&f.owner);
 }
+static void playback_position(void)
+{
+    MMSceneOwner owner = {0};
+    MMMovieLiveFrame *position = &owner.runtime.publication;
+    int phase;
+    owner.data.currentFrame = 4;
+    position->frame = 4;
+    CHECK(!mm_scene_playback_position(&owner));
+    for (phase = MM_MOVIE_FRAME_PARTIAL; phase <= MM_MOVIE_FRAME_COMMITTED; ++phase)
+    {
+        position->phase = phase;
+        CHECK(mm_scene_playback_position(&owner) == position);
+    }
+    owner.data.currentFrame = 5;
+    CHECK(!mm_scene_playback_position(&owner));
+}
 static void prepares_playback_frame(void)
 {
     Fixture f = {0};
@@ -1031,6 +1047,7 @@ int main(void)
     actor_owner_lifetimes(-4);
     actor_owner_lifetimes(20);
     actor_owner_prerender();
+    playback_position();
     ranges();
     prerenders();
     puts("C89 Scene frame/replay, caption scrolling, partial failures, range and prerender policy passed.");

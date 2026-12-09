@@ -5350,8 +5350,13 @@ prerender directly. Startup resets captions before asking for the snapshot.
 Stop restores the world and cached actors before cleaning caption views.
 Studio lends the same runtime services used by seek and frame advance.
 
-Next, bind the C89 world render and buffer services to scene prerender so
-the scene runtime can save and restore the world snapshot directly.
+Scene prerender now captures and restores the world snapshot through the
+C89 render and buffer services. Studio lends the world buffers and the
+services for the requested phase. The scene runtime selects the current
+frame publication for both snapshot capture and Studio's ordinary render.
+
+Next, bind the world renderer directly to the C89 movie render controller
+and reuse that binding when refreshing movie views outside playback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

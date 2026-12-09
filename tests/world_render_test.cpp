@@ -2,6 +2,8 @@
 #include <cstdlib>
 #include <cstring>
 #include "bren.h"
+#include "mm/scene_runtime.h"
+#include "scene_member_fixture.h"
 #undef size
 using namespace BRender;
 ASSERTNAME
@@ -104,6 +106,27 @@ struct Access : World
         Materials();
     }
 };
+struct PrerenderActor
+{
+    int cached = 0, visible = 1;
+};
+
+static MMSceneRuntimeServices SceneRenderServices(PWorld world, MMSceneOwner *scene)
+{
+    MMSceneRuntimeServices s = {};
+    s.context = world;
+    s.events.owner = scene;
+    s.playing = [](void *) { return 1; };
+    s.must_render = [](void *, void *, MMI32) { return 0; };
+    s.prerendered = [](void *, void *p) { return static_cast<PrerenderActor *>(p)->cached; };
+    s.set_prerendered = [](void *, void *p, int cached) { static_cast<PrerenderActor *>(p)->cached = cached; };
+    s.show = [](void *, void *p, int visible) { static_cast<PrerenderActor *>(p)->visible = visible; };
+    s.with_world_snapshot = [](void *p, int begin, MMWorldSnapshotApply apply, const void *request) {
+        static_cast<PWorld>(p)->WithSnapshot(begin, apply, request);
+    };
+    return s;
+}
+
 int main()
 {
     auto app = NewObj TestApp;
@@ -218,12 +241,22 @@ int main()
             Value(rects);
             Value(rendered);
         }
+        MMSceneOwner scene = {};
+        SceneMemberMemory scene_memory = {};
+        PrerenderActor cached_actor;
+        init_scene_members(&scene, &scene_memory);
+        CHECK(mm_scene_member_append(&scene, MM_SCENE_ACTORS, &cached_actor));
+        const auto scene_render = SceneRenderServices(w, &scene);
         CHECK(Access::DepthAttached(w) == (mode == 0));
-        w->Prerender();
+        mm_scene_prerender(1, &scene_render);
+        CHECK(cached_actor.cached && !cached_actor.visible);
         CHECK(!Access::DepthAttached(w));
         Access::State(w);
-        w->Unprerender();
+        mm_scene_end_prerender(&scene_render);
+        CHECK(!cached_actor.cached && cached_actor.visible);
         CHECK(Access::DepthAttached(w) == (mode == 0));
+        const MMSceneOwnerServices scene_owner = {};
+        mm_scene_owner_dispose(&scene, &scene_owner);
         w->Render();
         Access::State(w);
         auto target = GraphicsPort::PgptNewOffscreen(&view, 8);

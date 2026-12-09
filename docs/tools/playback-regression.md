@@ -45219,3 +45219,33 @@ images and 60 playback frame positions. All 18 retail comparison verdicts
 repeated, including the existing pixel and timing differences.
 
 Evidence is in `tmp/c89-scene-playback-prerender`.
+
+## C89 world snapshot binding for scene prerender (9 December 2026)
+
+The native world fixture now captures and restores its background through
+the C89 scene runtime. The world render and buffer traces match byte for
+byte across the resolution modes. The C scene fixture checks that a
+publication is borrowed for the current frame and skipped when unpublished
+or stale. The native scene seek fixture now uses a one-cue MIDI row in
+place of a zero-cue row. Its 5,664-byte trace differs from the retained
+reference only in the 80 recorded cue counts, all of which changed from
+zero to one.
+
+All 47 focused x64 checks, 19 standalone x86 checks and seven Classic x86
+checks passed. The three native scene and world checks and the native
+movie save/load check also passed. Eleven native actor traces and two
+Classic sound traces matched the preceding build. Studio and Marcus
+rebuilt, and rebuilt Marcus relaunched.
+
+Studio reproduced ten seek observations, 120 stepped playback canvases
+and actor states, and twelve sound requests. Ordinary stop restored the
+same actor and caption state as seeking directly to the stopped frame in
+dissolve and scrolling-text. The two dissolve stop canvases also matched.
+
+Suite `20261209T190842Z-bdbae948` completed all six dissolve runs across
+retail, Studio and Marcus. The capture resumed from cached results after
+the initial disk-space check stopped it. Both ports reproduced their 60
+seek images and 60 playback frame positions. All 18 retail comparison
+verdicts repeated, including the existing pixel and timing differences.
+
+Evidence is in `tmp/c89-scene-world-snapshot`.

@@ -4,6 +4,7 @@
 #define MM_ENGINE_SCENE_RUNTIME_H
 #include "scene_events.h"
 #include "movie_session.h"
+#include "world_render.h"
 #ifdef __cplusplus
 extern "C"
 {
@@ -50,13 +51,16 @@ extern "C"
         int (*prerendered)(void *, void *actor);
         void (*show)(void *, void *actor, int visible);
         void (*set_prerendered)(void *, void *actor, int value);
-        void (*snapshot)(void *, int begin);
+        void (*snapshot)(void *, int begin); /* Alternate host without world services. */
         void (*notice)(void *, int notice, int value);
+        void (*with_world_snapshot)(void *, int begin, MMWorldSnapshotApply, const void *);
     } MMSceneRuntimeServices;
     /* Lend the active scene runtime for one guarded, synchronous operation. */
     typedef int (*MMSceneRuntimeApply)(void *, const MMSceneRuntimeServices *);
     typedef int (*MMSceneRuntimeScope)(void *, void *scene, MMSceneRuntimeApply, void *request);
     int mm_scene_goto(MMI32 target, const MMSceneRuntimeServices *);
+    /* A publication belongs to the current frame when it has any published phase. */
+    const MMMovieLiveFrame *mm_scene_playback_position(const MMSceneOwner *);
     /* Refresh the current frame's captions with actor evaluation disabled.
      * Enable actor evaluation again even if the refresh fails. */
     int mm_scene_prepare_playback_frame(const MMSceneRuntimeServices *);

@@ -271,28 +271,26 @@ void World::Render(MMMovieSession *movie, const MMMovieLiveFrame *position)
     mm_world_render(&_world.render, &_world.buffers, &services);
 }
 
-/***************************************************************************
-    "Prerender" the world.  That is, render the world, then copy it into
-    the background buffers
-***************************************************************************/
-void World::Prerender(MMMovieSession *movie, const MMMovieLiveFrame *position)
+void World::WithSnapshot(int begin, MMWorldSnapshotApply apply, const void *request)
 {
     AssertThis(0);
-    WorldRenderContext context;
-    auto services = _RenderServices(&context, movie, position);
-    mm_world_prerender(&_world.render, &_world.buffers, &services);
-}
-
-/***************************************************************************
-    "Un-Prerender" the world.  That is, restore the background bitmaps to
-    the way they were before prerendering any actors
-***************************************************************************/
-void World::Unprerender(void)
-{
-    AssertThis(0);
-    AssertVarMem(_world.buffers.cache);
-    const auto buffers = _BufferServices();
-    mm_world_buffers_restore_background(&_world.buffers, &buffers);
+    MMWorldSnapshotServices services = {};
+    services.buffers = &_world.buffers;
+    if (begin)
+    {
+        WorldRenderContext context;
+        const auto render = _RenderServices(&context);
+        services.render = &_world.render;
+        services.render_services = &render;
+        apply(request, &services);
+    }
+    else
+    {
+        AssertVarMem(_world.buffers.cache);
+        const auto buffers = _BufferServices();
+        services.buffer_services = &buffers;
+        apply(request, &services);
+    }
 }
 
 void World::SetBeginRenderCallback(PFNBEGINREND callback)

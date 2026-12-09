@@ -67,9 +67,10 @@ class Client : public MovieClientCallbacks
     }
 };
 
-struct Header
+struct SoundRow
 {
-    int32_t volume, style, loop, count;
+    MMSceneSound header;
+    MMSceneSoundTag cue;
 };
 struct Access : Scene
 {
@@ -80,9 +81,10 @@ struct Access : Scene
         for (int i = 0; i < 6; ++i)
         {
             SceneEvent event = {times[i], i == 1 || i == 3 || i == 5 ? sevtPlaySnd : sevtPause};
-            Header sound = {100 - i * 5, i == 5 ? stySfx : styMidi, 0, 0};
+            // Use one unresolved local cue so MIDI replay can retain a valid packet.
+            SoundRow sound = {{100 - i * 5, i == 5 ? stySfx : styMidi, 0, 1}, {0, {0, nullptr, kctgMsnd, 0}}};
             int32_t pause[2] = {i == 2 ? witUntilClick : witForTime, i + 1};
-            CHECK(SceneArchiveFixture::InsertTrackEvent(frames, frames->rows.count, event.sevt == sevtPlaySnd ? sizeof(sound) : sizeof(pause),
+            CHECK(SceneArchiveFixture::InsertTrackEvent(frames, frames->rows.count, event.sevt == sevtPlaySnd ? mm_scene_sound_size(1) : sizeof(pause),
                                   event.sevt == sevtPlaySnd ? static_cast<void *>(&sound) : pause, event));
         }
     }
@@ -105,7 +107,7 @@ struct Access : Scene
         auto sound = static_cast<PSceneSoundEvent>((s->*&Access::_owner).owned[MM_SCENE_BACKGROUND_SOUND]);
         Value(sound != nullptr);
         if (sound)
-            Record(sound, sizeof(Header));
+            Record(sound, sizeof(MMSceneSound));
     }
 };
 static bool Missing(const MissingSourceRequest &)
@@ -187,5 +189,5 @@ int main()
     std::printf("Scene runtime: bytes=%u fingerprint=%08X\n", recorded, hash);
     const unsigned short one = 1;
     if (*reinterpret_cast<const byte *>(&one))
-        CHECK(recorded == 5664 && hash == 0x3434DECDU);
+        CHECK(recorded == 5664 && hash == 0xA1F0712DU);
 }

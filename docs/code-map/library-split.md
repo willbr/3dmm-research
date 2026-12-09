@@ -1974,7 +1974,11 @@ The C89 playback controller now calls scene prerender after a successful
 caption reset pass and ends prerender before restoring caption view bounds.
 It binds the scene runtime at the point of use. The movie stop controller
 still resolves the open scene after its view refresh, so cleanup uses the
-scene active at that point. Studio supplies the world snapshot operation.
+scene active at that point. The scene runtime calls the C89 world renderer
+to capture RGB and depth and calls the C89 buffer owner to restore the
+authored background. Studio lends those services for each synchronous
+operation. Both snapshot capture and ordinary Studio rendering borrow the
+same current-frame publication from the scene owner.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

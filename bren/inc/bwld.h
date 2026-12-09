@@ -146,8 +146,7 @@ class World : public World_PAR
         return _world.buffers.half_y != 0;
     }
     void Render(MMMovieSession *movie = nullptr, const MMMovieLiveFrame *position = nullptr);
-    void Prerender(MMMovieSession *movie = nullptr, const MMMovieLiveFrame *position = nullptr);
-    void Unprerender(void);
+    void WithSnapshot(int begin, MMWorldSnapshotApply, const void *request);
     void Draw(PGraphicsEnvironment pgnv, RC *prcClip, long dxp, long dyp);
 
 #ifdef DEBUG

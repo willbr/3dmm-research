@@ -195,8 +195,7 @@ class Scene : public Scene_PAR
     bool FGotoFrm(long nfrm);                         // Jumps to an arbitrary frame.
     const MMMovieLiveFrame *PlaybackFrame() const
     {
-        const auto &frame = _owner.runtime.publication;
-        return frame.phase && frame.frame == _owner.data.currentFrame ? &frame : nullptr;
+        return mm_scene_playback_position(&_owner);
     }
     long Nfrm(void)                                   // Returns the current frame number
     {

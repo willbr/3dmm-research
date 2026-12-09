@@ -443,14 +443,9 @@ MMSceneRuntimeServices Scene::_RuntimeServices()
         auto view = static_cast<PMovieView>(static_cast<PScene>(p)->Pmvie()->PddgGet(0));
         return view && view->Tool() == toolRecordSameAction;
     };
-    s.snapshot = [](void *p, int begin) {
-        auto scene = static_cast<PScene>(p);
-        auto movie = scene->Pmvie();
-        auto world = movie->Pbwld();
-        if (begin)
-            world->Prerender(movie->MovieSession(), scene->PlaybackFrame());
-        else
-            world->Unprerender();
+    s.with_world_snapshot = [](void *p, int begin, MMWorldSnapshotApply apply, const void *request) {
+        auto world = static_cast<PScene>(p)->Pmvie()->Pbwld();
+        world->WithSnapshot(begin, apply, request);
     };
     s.notice = [](void *p, int notice, int value) {
         auto scene = static_cast<PScene>(p);
