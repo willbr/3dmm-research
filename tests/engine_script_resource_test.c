@@ -2893,6 +2893,7 @@ typedef struct ChunkyAssemblyTrace
     int subfile_name, name_requests, subfile_issues;
     int children, released, release_order[2], pack_calls, save_errors;
     int fail_name, fail_open, fail_resize_child, fail_save;
+    int destination_creates, destination_releases, destination_deletes, setup_issue, fail_destination;
 } ChunkyAssemblyTrace;
 
 static MMU32 assembly_errors(void *context)
@@ -3105,13 +3106,14 @@ static void assembly_subfile_issue(void *context, int issue)
     ++trace->subfile_issues;
 }
 
-static void init_assembly_trace(ChunkyAssemblyTrace *trace)
+static void init_assembly_files(ChunkyAssemblyTrace *trace)
 {
     static const MMBlockFileNames names = {
         NULL, NULL, NULL, NULL, NULL, assembly_create_subfile, assembly_subfile_name, NULL, NULL, NULL
     };
     memset(trace, 0, sizeof(*trace));
     trace->import_refs = -1;
+    trace->setup_issue = -1;
     trace->files.context = trace;
     trace->files.retain = assembly_retain;
     trace->files.release = assembly_release_file;
@@ -3122,12 +3124,17 @@ static void init_assembly_trace(ChunkyAssemblyTrace *trace)
     trace->files.resize = assembly_resize;
     trace->files.get_flags = assembly_flags;
     trace->files.names = &names;
+}
+
+static void init_assembly_trace(ChunkyAssemblyTrace *trace)
+{
+    init_assembly_files(trace);
     assembly_open(trace, &trace->root);
 }
 
 #define TEST_ASSEMBLY_CREATOR 0x41534d42UL
 
-static void compile_assembly(const MMChunkySource *source, ChunkyAssemblyTrace *trace)
+static MMChunkyAssemblyHost assembly_host(ChunkyAssemblyTrace *trace)
 {
     MMChunkyAssemblyHost host;
     memset(&host, 0, sizeof(host));
@@ -3151,6 +3158,12 @@ static void compile_assembly(const MMChunkySource *source, ChunkyAssemblyTrace *
     host.picture_host = trace->picture_host;
     host.save_error = assembly_save_error;
     host.subfile_issue = assembly_subfile_issue;
+    return host;
+}
+
+static void compile_assembly(const MMChunkySource *source, ChunkyAssemblyTrace *trace)
+{
+    const MMChunkyAssemblyHost host = assembly_host(trace);
     mm_chunky_assemble(source, &host, assembly_reader(&trace->root));
     CHECK(trace->children == trace->released && !trace->source.file_refs && !trace->temp.refs && !trace->picture_live);
 }
@@ -3162,6 +3175,130 @@ static void check_assembly_saved(const AssemblyFile *file)
     CHECK(mm_memory_stream_init(&view, file->bytes, file->length));
     CHECK(mm_chunk_read_header(&view.stream, &header) == MM_CHUNK_OK &&
           header.creator == TEST_ASSEMBLY_CREATOR && header.system == MM_TEXT_WINDOWS);
+}
+
+static void compile_source_error(void *context, int error)
+{
+    ChunkyAssemblyTrace *trace = context;
+    source_report(&trace->source, error);
+}
+
+static void compile_setup_issue(void *context, int issue)
+{
+    ChunkyAssemblyTrace *trace = context;
+    CHECK(trace->setup_issue == -1 && !trace->root.owner);
+    trace->setup_issue = issue;
+}
+
+static MMChunkyDestination compile_create_destination(void *context, void *path)
+{
+    ChunkyAssemblyTrace *trace = context;
+    MMChunkyDestination destination = {0};
+    CHECK(path == &trace->root && !trace->root.owner);
+    ++trace->destination_creates;
+    if (!trace->fail_destination)
+    {
+        assembly_open(trace, &trace->root);
+        destination.owner = &trace->root;
+        destination.reader = assembly_reader(&trace->root);
+    }
+    return destination;
+}
+
+static void compile_release_destination(void *context, void *owner)
+{
+    ChunkyAssemblyTrace *trace = context;
+    CHECK(owner == &trace->root && trace->root.owner && !trace->destination_deletes);
+    ++trace->destination_releases;
+    assembly_close(&trace->root);
+}
+
+static void compile_delete_destination(void *context, void *path)
+{
+    ChunkyAssemblyTrace *trace = context;
+    CHECK(path == &trace->root && !trace->root.owner && !trace->root.file.refs && trace->destination_releases == 1);
+    ++trace->destination_deletes;
+}
+
+static void *compile_transaction(ChunkyAssemblyTrace *trace, const char *text, unsigned width)
+{
+    MMChunkyCompileHost host = {0};
+    MMChunkyCompileWorkspace workspace;
+    MMMemoryStream stream;
+    MMChunkySource source;
+    void *result;
+    source_init(&source, &trace->source, NULL, 0);
+    CHECK(mm_memory_stream_init(&stream, text, strlen(text)));
+    host.assembly = assembly_host(trace);
+    host.lexer_allocator = &trace->source.payload_allocator;
+    host.unit_bytes = width;
+    host.format = trace->source.format;
+    host.codes = trace->source.codes;
+    host.report = compile_source_error;
+    host.setup_error = compile_setup_issue;
+    host.create_destination = compile_create_destination;
+    host.release_destination = compile_release_destination;
+    host.delete_destination = compile_delete_destination;
+    result = mm_chunky_compile(&workspace, &stream.stream, &trace->root, &host);
+    CHECK(!workspace.root && !workspace.input.base);
+    return result;
+}
+
+static void chunky_compile_transaction(void)
+{
+    static const char valid[] = "SET V = 9 CHUNK('DATA', 1) BYTE V ENDCHUNK\n"
+                                "CHUNK('GLOP', 1) SCRIPT Return(V + 2); ENDCHUNK\n";
+    static const char invalid[] = "SET V = 9 CHUNK('DATA', 1) BYTE 300 ENDCHUNK\n";
+    ChunkyAssemblyTrace trace;
+    Host scripts;
+    MMChunkAccess access;
+    MMChunkEntry data;
+    MMScriptVM vm;
+    MMCompiledScript *script;
+    const MMChunkOwnerRead *reader;
+
+    init(&scripts);
+    init_assembly_files(&trace);
+    trace.script_host = &scripts.host;
+    CHECK(compile_transaction(&trace, valid, 1) == &trace.root);
+    CHECK(trace.destination_creates == 1 && !trace.destination_releases && !trace.destination_deletes &&
+          !trace.source.error_count && trace.setup_issue == -1 && trace.source.payload_allocation.releases == 2);
+    check_assembly_saved(&trace.root.file);
+    reader = assembly_reader(&trace.root);
+    access = mm_chunk_owner_access(reader->storage);
+    CHECK(access.count == 2 && mm_chunk_at(&access, 0, &data) == MM_CHUNK_OK &&
+          data.type == 0x44415441UL && data.bytes == 1 && trace.root.file.bytes[data.offset] == 9);
+    script = mm_script_resource_archive(&access, &reader->payloads, (void *)reader, 0x474c4f50UL, 1, &scripts.host);
+    CHECK(script && mm_script_vm_init(&vm, NULL, 1, NULL, NULL, NULL) == MM_STORAGE_OK);
+    CHECK(mm_script_vm_attach(&vm, script, 10, 10, NULL, 0));
+    mm_script_release(script);
+    CHECK(mm_script_vm_resume(&vm) && vm.result == 11);
+    mm_script_vm_dispose(&vm);
+    assembly_close(&trace.root);
+    CHECK(!scripts.collections_live);
+
+    init_assembly_files(&trace);
+    CHECK(!compile_transaction(&trace, valid, 3));
+    CHECK(!trace.destination_creates && !trace.destination_releases && !trace.destination_deletes &&
+          trace.setup_issue == MM_CHUNKY_COMPILE_SOURCE_SETUP);
+
+    init_assembly_files(&trace);
+    trace.fail_destination = 1;
+    CHECK(!compile_transaction(&trace, valid, 1));
+    CHECK(trace.destination_creates == 1 && !trace.destination_releases && !trace.destination_deletes &&
+          trace.setup_issue == MM_CHUNKY_COMPILE_DESTINATION_CREATE);
+
+    init_assembly_files(&trace);
+    CHECK(!compile_transaction(&trace, invalid, 1));
+    CHECK(trace.source.error_count == 1 && trace.source.errors[0] == ertRangeByte &&
+          trace.source.payload_allocation.releases == 2 && trace.destination_creates == 1 &&
+          trace.destination_releases == 1 && trace.destination_deletes == 1);
+
+    init_assembly_files(&trace);
+    trace.fail_save = 1;
+    CHECK(!compile_transaction(&trace, "", 1));
+    CHECK(trace.save_errors == 1 && trace.source.error_count == 1 && trace.source.errors[0] == ertOom &&
+          trace.destination_releases == 1 && trace.destination_deletes == 1);
 }
 
 #define TEST_CHUNK_TAG 0x54455354UL
@@ -3967,6 +4104,7 @@ int main(void)
     chunky_source_payload();
     chunky_source_strings();
     chunky_collections();
+    chunky_compile_transaction();
     chunky_assembly();
     chunky_stream_imports();
     chunky_bitmap_imports();

@@ -57,6 +57,46 @@ typedef struct MMChunkyAssemblyHost
  * The payload, child archives and scratch lists are released on every exit. */
 void mm_chunky_assemble(const MMChunkySource *, const MMChunkyAssemblyHost *, const MMChunkOwnerRead *root);
 
+enum MMChunkyCompileIssue
+{
+    MM_CHUNKY_COMPILE_SOURCE_SETUP,
+    MM_CHUNKY_COMPILE_DESTINATION_CREATE
+};
+
+typedef struct MMChunkyDestination
+{
+    void *owner; /* One owned reference, or null on create failure. */
+    const MMChunkOwnerRead *reader; /* Borrowed from the owner. */
+} MMChunkyDestination;
+
+typedef struct MMChunkyCompileWorkspace
+{
+    MMChunkyInput input;
+    void *root;
+} MMChunkyCompileWorkspace;
+
+typedef struct MMChunkyCompileHost
+{
+    MMChunkyAssemblyHost assembly;
+    const MMStorageAllocator *lexer_allocator;
+    unsigned unit_bytes;
+    MMChunkyFormat format;
+    MMChunkyFormats codes;
+    void (*report)(void *, int error);
+    int (*open_file)(void *, MMBlockFile *);
+    void (*setup_error)(void *, int issue);
+    MMChunkyDestination (*create_destination)(void *, void *path);
+    void (*release_destination)(void *, void *owner);
+    void (*delete_destination)(void *, void *path);
+} MMChunkyCompileHost;
+
+/* Compile a prepared stream synchronously. The workspace exposes the lexer
+ * and root as borrowed views during callbacks. Source and destination
+ * callbacks use assembly.context and may not re-enter the operation.
+ * Return the owned destination on success. On assembly failure release it
+ * before deleting the output. A setup or create failure does not delete it. */
+void *mm_chunky_compile(MMChunkyCompileWorkspace *, const MMReadStream *, void *path, const MMChunkyCompileHost *);
+
 typedef struct MMChunkyForestHost
 {
     void *context;

@@ -4872,9 +4872,16 @@ registered file provider. It reserves the file header, publishes completed
 subfiles into their parent, and closes all temporary archives on error or EOF.
 Legacy callers still receive the outer `ChunkyFile`.
 
-Next, move the compiler's lexer and destination transaction into one C89
-entry point shared by the file and editor inputs. Keep legacy root creation
-and error formatting behind the host interface.
+File and editor inputs now compile through one C89 entry point. C89
+initializes and disposes the lexer and its SET table, binds the shared script
+cursor, creates the output through the legacy root factory, and releases
+the root before deleting a failed compilation. Successful callers receive
+the same owned root reference. The host formats diagnostics and supplies
+native file operations.
+
+Next, move import path parsing and authored path normalization into the C89
+source driver. Keep native filename resolution and platform include search
+behind the file provider.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

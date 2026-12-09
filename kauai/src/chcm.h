@@ -17,6 +17,8 @@
 #define CHCM_H
 #include "mm/chunky_source.h"
 
+struct MMChunkyCompileWorkspace;
+
 namespace Chunky {
 
 // Lookup table for keywords used by the SoftImage importer.
@@ -40,25 +42,20 @@ class Compiler : public Compiler_PAR
     NOCOPY(Compiler)
 
   protected:
-    PChunkyFile _pcfl; // root archive
-
     const MMBlockFileView *_fileSource = nullptr;
     PFileByteStream _editorSource = pvNil;
     String _stnSource;
-    MMChunkyInput _input{};
+    MMChunkyCompileWorkspace *_compile = nullptr;
     PMSNK _pmsnkError; // error message sink
     LegacyLong _cactError;   // how many errors we've encountered
 
   protected:
-    MMChunkySource _ChunkySource();
     PChunkyFile _CompileSource(const MMReadStream &, String &, PFilename, PMSNK);
     void _Error(LegacyLong ert, PZString pszMessage = pvNil);
     bool _FGetPath(Filename *pfni);
-    void _Assemble(void);
 
   public:
     Compiler(void);
-    ~Compiler(void);
 
     bool FError(void)
     {

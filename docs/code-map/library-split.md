@@ -9817,6 +9817,13 @@ active subfile and closes the owned child archives in stack order. The native
 host supplies the root archive, registered file operations, bitmap and
 picture services, the codec, script versions, and diagnostics.
 
+`mm_chunky_compile` owns the lexer and SET table for a prepared stream.
+The file and editor entry points both call it. It gives archive and script
+parsing the same cursor and opens the destination through the host after
+lexer setup. Assembly failure releases the root before deleting the output.
+On success the caller receives the owned root. The legacy adapter supplies
+the `ChunkyFile` factory, native file operations and formatted diagnostics.
+
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned
 locks, restoration, partial-I/O errors, overshoot rejection, temporary/read/write/

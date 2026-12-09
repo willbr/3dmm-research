@@ -691,6 +691,93 @@ void mm_chunky_assemble(const MMChunkySource *source, const MMChunkyAssemblyHost
     mm_piece_table_dispose(&a.payload);
 }
 
+typedef struct CompileSource
+{
+    MMChunkyInput *input;
+    const MMChunkyCompileHost *host;
+} CompileSource;
+
+static int compile_next(void *context, MMChunkySourceToken *token, int mode)
+{
+    const CompileSource *source = context;
+    return mm_chunky_input_next(source->input, token, mode);
+}
+
+static void compile_report(void *context, int error)
+{
+    const CompileSource *source = context;
+    source->host->report(source->host->assembly.context, error);
+}
+
+static int compile_has_error(void *context)
+{
+    const CompileSource *source = context;
+    const MMChunkyAssemblyHost *host = &source->host->assembly;
+    return host->error_count(host->context) != 0;
+}
+
+static int compile_open_file(void *context, MMBlockFile *extent)
+{
+    const CompileSource *source = context;
+    return source->host->open_file(source->host->assembly.context, extent);
+}
+
+void *mm_chunky_compile(MMChunkyCompileWorkspace *workspace, const MMReadStream *stream, void *path,
+                        const MMChunkyCompileHost *host)
+{
+    MMLexer lexer;
+    MMChunkyInput *input = &workspace->input;
+    MMChunkyAssemblyHost assembly = host->assembly;
+    CompileSource binding;
+    MMChunkySource source;
+    MMChunkyDestination destination;
+
+    memset(workspace, 0, sizeof(*workspace));
+    if (!mm_lexer_init(&lexer, stream, host->unit_bytes, 1) ||
+        !mm_chunky_input_init(input, &lexer, host->lexer_allocator))
+    {
+        host->setup_error(assembly.context, MM_CHUNKY_COMPILE_SOURCE_SETUP);
+        return NULL;
+    }
+
+    destination = host->create_destination(assembly.context, path);
+    if (destination.owner)
+    {
+        workspace->root = destination.owner;
+        input->format = host->format;
+        input->codes = host->codes;
+        input->context = assembly.context;
+        input->report = host->report;
+
+        binding.input = input;
+        binding.host = host;
+        source.context = &binding;
+        source.next = compile_next;
+        source.report = compile_report;
+        source.has_error = compile_has_error;
+        source.open_file = compile_open_file;
+        source.format = &input->format;
+        source.unit_bytes = host->unit_bytes;
+        source.native_encoding = host->format.os_kind;
+        source.native_order = host->format.byte_order;
+        assembly.script_input.context = input;
+        assembly.script_input.next = mm_chunky_input_script;
+        mm_chunky_assemble(&source, &assembly, destination.reader);
+        if (assembly.error_count(assembly.context))
+        {
+            host->release_destination(assembly.context, destination.owner);
+            workspace->root = destination.owner = NULL;
+            host->delete_destination(assembly.context, path);
+        }
+    }
+    else
+        host->setup_error(assembly.context, MM_CHUNKY_COMPILE_DESTINATION_CREATE);
+
+    mm_chunky_input_dispose(input);
+    workspace->root = NULL;
+    return destination.owner;
+}
+
 int mm_chunky_write_roots(const MMChunkyForestHost *host, MMU32 offset, MMU32 *bytes)
 {
     MMU32 index, references, tree_bytes, end = offset;
