@@ -1,4 +1,5 @@
 #include "mm/scene_runtime.h"
+#include "mm/actor_owner.h"
 #include "mm/playback.h"
 #include "mm/scene_sound.h"
 #include "scene_member_fixture.h"
@@ -620,6 +621,135 @@ static void replays_playback_scene(void)
     mm_scene_owner_remove_background(&f.owner);
 }
 
+typedef struct RuntimeActor
+{
+    MMActorOwner owner;
+    int cues, motions, poses, binds, seek_failures;
+    int reject_cue, fail_seek;
+} RuntimeActor;
+
+static int actor_cue(void *p, MMI32 index)
+{
+    RuntimeActor *actor = p;
+    CHECK(index == 0 && actor->owner.runtime.state.frame == 2);
+    ++actor->cues;
+    return !actor->reject_cue;
+}
+
+static int actor_motion(void *p)
+{
+    RuntimeActor *actor = p;
+    CHECK(actor->cues > actor->motions);
+    ++actor->motions;
+    return 1;
+}
+
+static void actor_position(void *p)
+{
+    RuntimeActor *actor = p;
+    CHECK(actor->owner.runtime.state.position.dxr == 65536);
+    ++actor->poses;
+}
+
+static int actor_cel(void *p)
+{
+    return ((RuntimeActor *)p)->poses > 0;
+}
+
+static int actor_fault(void *p)
+{
+    return ((RuntimeActor *)p)->fail_seek ? -3 : 0;
+}
+
+static void actor_seek_failed(void *p, MMI32 frame)
+{
+    RuntimeActor *actor = p;
+    CHECK(frame == 3);
+    ++actor->seek_failures;
+}
+
+static void attach_actor(void *p, void *object)
+{
+    Fixture *scene = p;
+    RuntimeActor *actor = object;
+    actor->owner.runtime.scene = &scene->owner;
+}
+
+static void bind_actor_playback(void *object, MMActorPlaybackServices *playback)
+{
+    RuntimeActor *actor = object;
+    MMActorPlaybackEffects effects = {0};
+    CHECK(actor->owner.runtime.scene);
+    ++actor->binds;
+    effects.context = actor;
+    effects.apply_event = actor_cue;
+    effects.motion_sounds = actor_motion;
+    effects.position_body = actor_position;
+    effects.select_cel = actor_cel;
+    effects.fault = actor_fault;
+    effects.seek_failed = actor_seek_failed;
+    playback->owner = &actor->owner;
+    playback->timeline = mm_actor_track_timeline_services();
+    playback->effects = effects;
+}
+
+static void actor_owner_playback(void)
+{
+    Fixture scene = {0};
+    RuntimeActor actors[2] = {0};
+    MMActorRoutePoint point = {0};
+    MMActorEvent event = {0};
+    MMActorSound sound = {0};
+    int i;
+    init(&scene);
+    scene.services.seek = NULL;
+    scene.services.replay_actor = NULL;
+    scene.services.events.bind_actor = attach_actor;
+    scene.services.events.bind_actor_playback = bind_actor_playback;
+    point.xyz.dxr = 65536;
+    for (i = 0; i < 2; ++i)
+    {
+        RuntimeActor *actor = &actors[i];
+        void *object = actor;
+        mm_actor_owner_init(&actor->owner);
+        actor->owner.runtime.first = actor->owner.runtime.state.frame = 1;
+        actor->owner.runtime.last = 5;
+        actor->owner.runtime.state.step = 0;
+        CHECK(mm_actor_track_create(&actor->owner.track, NULL, 0, NULL));
+        CHECK(mm_actor_path_insert(actor->owner.track.route, 0, &point));
+        CHECK(!mm_scene_play_event(1, MM_SCENE_ADD_ACTOR, &object, 0, &scene.services.events));
+        CHECK(actor->owner.runtime.scene == &scene.owner && mm_scene_member_count(&scene.owner, MM_SCENE_ACTORS) == i);
+        actor->owner.runtime.body = object;
+        CHECK(mm_scene_play_event(1, MM_SCENE_ADD_ACTOR, &object, 0, &scene.services.events));
+    }
+    actors[0].owner.runtime.state.onStage = 1;
+    event.aet = MM_ACTOR_SOUND;
+    event.nfrm = 2;
+    event.rtel.dnfrm = 1;
+    CHECK(mm_actor_events_insert(actors[0].owner.track.events, 0, sizeof(sound), &sound, &event));
+    CHECK(mm_scene_goto(2, &scene.services));
+    CHECK(actors[0].owner.runtime.state.frame == 2 && actors[1].owner.runtime.state.frame == 2);
+    CHECK(scene.sound && actors[0].cues == 1 && actors[0].motions == 1 && actors[0].poses == 1);
+    CHECK(mm_scene_replay(MM_SCENE_EFFECT_ACTORS, &scene.services));
+    CHECK(actors[0].binds == 3 && actors[0].cues == 1);
+    actors[0].reject_cue = 1;
+    CHECK(!mm_scene_replay(MM_SCENE_EFFECT_ACTORS | MM_SCENE_EFFECT_SOUNDS, &scene.services));
+    CHECK(actors[0].cues == 2 && actors[0].motions == 1 && actors[1].binds == 3);
+    actors[0].reject_cue = 0;
+    CHECK(mm_scene_replay(MM_SCENE_EFFECT_ACTORS | MM_SCENE_EFFECT_SOUNDS, &scene.services));
+    CHECK(actors[0].cues == 3 && actors[0].motions == 2 && !actors[1].motions);
+    actors[1].fail_seek = 1;
+    actors[0].owner.runtime.state.onStage = 0;
+    CHECK(!mm_scene_goto(3, &scene.services));
+    CHECK(actors[0].owner.runtime.state.frame == 3 && actors[0].seek_failures == 0 && actors[1].seek_failures == 1);
+    CHECK(scene.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
+    CHECK(scene.notices[MM_SCENE_INVALIDATE] == 1);
+    for (i = 0; i < 2; ++i)
+        mm_actor_track_dispose(&actors[i].owner.track, NULL);
+    mm_scene_track_dispose(scene.frames);
+    mm_scene_owner_remove_background(&scene.owner);
+}
+
 int main(void)
 {
     seeks();
@@ -627,6 +757,7 @@ int main(void)
     scans_and_steps_captions(0);
     scans_and_steps_captions(1);
     replays_playback_scene();
+    actor_owner_playback();
     ranges();
     prerenders();
     puts("C89 Scene frame/replay, caption scrolling, partial failures, range and prerender policy passed.");

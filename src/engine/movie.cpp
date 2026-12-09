@@ -3461,7 +3461,11 @@ struct MovieView::HoverHost : DocumentStorageHost
                 mm_frame_sound_queue_stop(movie->SoundQueue());
                 break;
             case MM_MOVIE_HOVER_REPLAY_ACTOR:
-                return int(static_cast<PActor>(request->actor)->FReplayFrame(fscenSounds));
+            {
+                MMActorPlaybackServices actor;
+                Actor::_BindPlayback(request->actor, &actor);
+                return int(mm_actor_owner_replay_sounds(actor.owner, &actor.effects) > 0);
+            }
             case MM_MOVIE_HOVER_REPLAY_SCENE:
                 return int(movie->Pscen()->FReplayFrm(fscenSounds));
             case MM_MOVIE_HOVER_PLAY_SOUND:

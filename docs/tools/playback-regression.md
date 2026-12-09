@@ -45048,3 +45048,36 @@ All 54 retail comparison verdicts repeated, including the existing
 pixel, timing and PCM differences.
 
 Evidence is in `tmp/c89-movie-start-scene`.
+
+## C89 actor owner binding for scene playback (9 December 2026)
+
+The scene runtime fixture binds real C89 actor owners and tracks. It
+checks startup rejection and membership cleanup for a missing body,
+frame sound publication across two actors, muted replay, sound effect
+failure before motion replay, and partial frame publication on a failed
+actor seek. Actor replacement and paste now seek through the same
+attached-actor operation as startup.
+
+Native save-load and scene-content checks caught two scene-editing
+callers that still used the old callback. Both were moved to the C89
+binding. The post-fix x64 run passed all twelve focused native and C89
+checks and all 32 strict C89 checks, including Marcus. The standalone
+x86 run passed all 19 checks and the Classic x86 run passed all four.
+Studio and Marcus rebuilt, Marcus relaunched, and all nine native
+traces matched the preceding build.
+
+Paired Studio runs matched ten direct, backward and repeated seek
+observations on the actor-events movie. The actor-audio and dissolve
+movies matched on all 120 playback frames, rendered canvases and actor
+states. Both builds requested the same twelve actor and motion sounds
+on the actor-audio movie, six in each scene. The final Studio build
+reproduced those observations after the scene-editing fix.
+
+Final suite `20261209T183005Z-6e81ff5a` completed all twelve retail,
+Studio and Marcus runs for actor-audio and dissolve. Both ports
+reproduced their previous 120 seek images each and the complete
+playback frame order. Studio matched all twelve retail actor-audio
+requests. The 36 comparison verdicts repeated, including the existing
+pixel, timing and mixed PCM differences.
+
+Evidence is in `tmp/c89-scene-actor-playback`.

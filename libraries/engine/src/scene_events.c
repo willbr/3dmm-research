@@ -1,6 +1,7 @@
 /* Scene event dispatch converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_runtime.h"
+#include "mm/actor_owner.h"
 #include "mm/playback.h"
 #include "mm/scene_sound.h"
 #include "mm/wide.h"
@@ -143,6 +144,17 @@ static int play_sound_event(MMI32 frame, MMSceneSound *packet, const MMSceneTrac
     return 1;
 }
 
+int mm_scene_actor_seek(void *actor, const MMSceneEventServices *s)
+{
+    MMActorPlaybackServices playback;
+    MMI32 frame = s->owner->data.currentFrame;
+    if (!s->bind_actor_playback)
+        return s->seek(s->context, 0, actor, frame);
+    s->bind_actor_playback(actor, &playback);
+    return playback.owner->runtime.body &&
+           mm_actor_owner_seek(playback.owner, frame, NULL, &playback.timeline, &playback.effects) > 0;
+}
+
 int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
                               const MMSceneEventServices *s)
 {
@@ -181,8 +193,7 @@ int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
             return 0;
         if (!text)
             s->bind_actor(c, object);
-        if (!(text ? mm_scene_caption_seek(object, s->owner->data.currentFrame, s)
-                   : s->seek(c, 0, object, s->owner->data.currentFrame)))
+        if (!(text ? mm_scene_caption_seek(object, s->owner->data.currentFrame, s) : mm_scene_actor_seek(object, s)))
         {
             mm_scene_member_remove(s->owner, list, mm_scene_member_count(s->owner, list) - 1);
             return 0;

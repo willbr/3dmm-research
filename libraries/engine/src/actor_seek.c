@@ -418,3 +418,10 @@ int mm_actor_replay_frame_sounds(const MMActorState *state, void *events, int en
     }
     return motion_sounds(context);
 }
+
+int mm_actor_owner_replay_sounds(const MMActorOwner *owner, const MMActorPlaybackEffects *effects)
+{
+    const MMActorMotionServices motion = mm_actor_track_motion_services();
+    return mm_actor_replay_frame_sounds(&owner->runtime.state, owner->track.events, 1,
+                                        &motion, effects->context, effects->apply_event, effects->motion_sounds);
+}

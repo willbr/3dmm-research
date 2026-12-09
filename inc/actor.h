@@ -142,6 +142,7 @@ class Actor : public Actor_PAR
     void _BindSceneStore(struct MMSceneStoreActor *);
     static struct MMActorLoadServices _SceneLoadServices(const MMStorageAllocator *, void *exception);
     MMActorPlaybackEffects _PlaybackEffects();
+    static void _BindPlayback(void *actor, MMActorPlaybackServices *);
     bool _FGetDwrRecord(BRS *pdwr); // Step size if recording
     bool _FDoAevCur(void);
     bool _FDoAevCore(long iaev);
@@ -357,7 +358,6 @@ class Actor : public Actor_PAR
 
     // Animation
     bool FGotoFrame(long nfrm, bool *pfSoundInFrame = pvNil); // Prepare for display at frame nfrm
-    bool FReplayFrame(long grfscen);                          // Replay a frame.
 
     // Event Editing
     bool FSetCostumeCore(long ibsetClicked, TAG *ptag, long cmid, tribool fCustom);

@@ -1,6 +1,28 @@
 /* Scene frame/replay and prerender policy converted from engine scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_runtime.h"
+#include "mm/actor_owner.h"
+
+static int seek_live_actor(void *actor, MMI32 frame, int *sound, const MMSceneRuntimeServices *s)
+{
+    MMActorPlaybackServices playback;
+    if (!s->events.bind_actor_playback)
+        return s->seek(s->context, 0, actor, frame, sound);
+    s->events.bind_actor_playback(actor, &playback);
+    return mm_actor_owner_seek(playback.owner, frame, sound, &playback.timeline, &playback.effects) > 0;
+}
+
+static int replay_live_actor(void *actor, MMU32 enabled, const MMSceneRuntimeServices *s)
+{
+    MMActorPlaybackServices playback;
+    if (!s->events.bind_actor_playback)
+        return s->replay_actor(s->context, actor, enabled);
+    if (!(enabled & MM_SCENE_EFFECT_SOUNDS))
+        return 1;
+    s->events.bind_actor_playback(actor, &playback);
+    return mm_actor_owner_replay_sounds(playback.owner, &playback.effects) > 0;
+}
+
 int mm_scene_force(MMI32 frame, int text, int *sound, const MMSceneRuntimeServices *s)
 {
     const MMSceneOwner *owner = s->events.owner;
@@ -9,8 +31,13 @@ int mm_scene_force(MMI32 frame, int text, int *sound, const MMSceneRuntimeServic
     for (i = 0; i < mm_scene_member_count(owner, list); ++i)
     {
         void *object = mm_scene_member_at(owner, list, i);
-        if (!(text && s->events.with_caption ? mm_scene_caption_seek(object, frame, &s->events)
-                                             : s->seek(s->context, text, object, frame, sound)))
+        int result;
+        if (text)
+            result = s->events.with_caption ? mm_scene_caption_seek(object, frame, &s->events)
+                                            : s->seek(s->context, text, object, frame, sound);
+        else
+            result = seek_live_actor(object, frame, sound, s);
+        if (!result)
             return 0;
     }
     return 1;
@@ -185,7 +212,7 @@ static int seek_actor(void *context, MMU32 ordinal, MMI32 target)
     SceneSeek *seek = (SceneSeek *)context;
     const MMSceneRuntimeServices *s = seek->services;
     void *actor = mm_scene_member_at(s->events.owner, MM_SCENE_ACTORS, (MMI32)ordinal);
-    return s->seek(s->context, 0, actor, target, &seek->sound) ? MM_MOVIE_OK : MM_MOVIE_BAD_FILE;
+    return seek_live_actor(actor, target, &seek->sound, s) ? MM_MOVIE_OK : MM_MOVIE_BAD_FILE;
 }
 
 static int finish_seek(void *context, MMI32 target)
@@ -296,7 +323,7 @@ int mm_scene_replay(MMU32 enabled, const MMSceneRuntimeServices *s)
     }
     if (enabled & MM_SCENE_EFFECT_ACTORS)
         for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++i)
-            if (!s->replay_actor(c, mm_scene_member_at(owner, MM_SCENE_ACTORS, i), enabled))
+            if (!replay_live_actor(mm_scene_member_at(owner, MM_SCENE_ACTORS, i), enabled, s))
                 return 0;
     return 1;
 }

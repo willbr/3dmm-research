@@ -343,20 +343,13 @@ MMActorPlaybackEffects Actor::_PlaybackEffects()
     return effects;
 }
 
-/***************************************************************************
-
-    FReplayFrame : Replays the sound for the current frame
-        -> Re-enqueues sounds for the current frame
-    grfscen - Things that are supposed to be played right now.
-
-***************************************************************************/
-bool Actor::FReplayFrame(long grfscen)
+void Actor::_BindPlayback(void *object, MMActorPlaybackServices *services)
 {
-    AssertThis(0);
-    const auto motion = mm_actor_track_motion_services();
-    return mm_actor_replay_frame_sounds(&_owner.runtime.state, _owner.track.events, (grfscen & fscenSounds) != 0, &motion, this,
-                                        [](void *p, MMI32 index) -> int { return static_cast<Actor *>(p)->_FDoAevCore(index); },
-                                        [](void *p) -> int { return static_cast<Actor *>(p)->_FEnqueueSmmInMsq(); }) > 0;
+    auto actor = static_cast<PActor>(object);
+    AssertPo(actor, 0);
+    services->owner = &actor->_owner;
+    services->effects = actor->_PlaybackEffects();
+    services->timeline = actor->_TimelineServices();
 }
 
 /***************************************************************************

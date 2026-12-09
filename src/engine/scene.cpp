@@ -438,13 +438,6 @@ MMSceneRuntimeServices Scene::_RuntimeServices()
     if (const auto movie = Pmvie())
         s.movie = movie->MovieSession();
     s.events = _EventServices();
-    s.seek = [](void *, int, void *object, MMI32 frame, int *sound) -> int {
-        bool value = sound ? *sound != 0 : false;
-        bool result = static_cast<PActor>(object)->FGotoFrame(frame, sound ? &value : nullptr);
-        if (sound)
-            *sound = value;
-        return result;
-    };
     s.lifetime = [](void *, int, void *object, MMI32 *first, MMI32 *last) -> int {
         long begin, end;
         bool result = static_cast<PActor>(object)->FGetLifetime(&begin, &end);
@@ -454,9 +447,6 @@ MMSceneRuntimeServices Scene::_RuntimeServices()
             *last = end;
         }
         return result;
-    };
-    s.replay_actor = [](void *, void *actor, MMU32 enabled) -> int {
-        return static_cast<PActor>(actor)->FReplayFrame(enabled);
     };
     s.playing = [](void *p) -> int { return static_cast<PScene>(p)->Pmvie()->FPlaying(); };
     s.recording = [](void *p) -> int {
@@ -654,10 +644,7 @@ MMSceneEventServices Scene::_EventServices()
     s.set_transition = [](void *p, int value) { static_cast<PScene>(p)->Pmvie()->SetTrans(static_cast<TRANS>(value)); };
     s.bind_actor = [](void *p, void *actor) { static_cast<PActor>(actor)->SetPscen(static_cast<PScene>(p)); };
     s.with_caption = s.owners.with_caption;
-    s.seek = [](void *, int, void *object, MMI32 frame) -> int {
-        auto actor = static_cast<PActor>(object);
-        return actor->Pbody() && actor->FGotoFrame(frame);
-    };
+    s.bind_actor_playback = Actor::_BindPlayback;
     s.pause_type = [](void *p, int reason) {
         static_cast<PScene>(p)->Pmvie()->Pmcc()->PauseType(static_cast<WaitReason>(reason));
     };

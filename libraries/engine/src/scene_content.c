@@ -64,7 +64,7 @@ int mm_scene_actor_add(void *actor, const MMSceneContentServices *s)
                 continue;
             s->retain(s->context, actor);
             s->events.bind_actor(s->events.context, actor);
-            if (!s->events.seek(s->events.context, 0, actor, s->events.owner->data.currentFrame) ||
+            if (!mm_scene_actor_seek(actor, &s->events) ||
                 !s->actor_ready(s->context, actor) ||
                 !mm_scene_track_put(track, i, sizeof(actor), &actor))
             {
@@ -250,7 +250,7 @@ int mm_scene_actor_paste(void *actor, const MMSceneContentServices *s)
         !mm_scene_actor_add(actor, s))
         return 0;
     s->invalidate(s->context);
-    if (!s->events.seek(s->events.context, 0, actor, s->events.owner->data.currentFrame))
+    if (!mm_scene_actor_seek(actor, &s->events))
     {
         mm_scene_actor_remove(s->actor_id(s->context, actor), s);
         return 0;

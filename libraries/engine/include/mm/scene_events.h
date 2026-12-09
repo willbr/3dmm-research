@@ -25,6 +25,7 @@ extern "C"
         MM_SCENE_EVENT_CUT_TRANSITION = 0
     };
     struct MMPlaybackState;
+    struct MMActorPlaybackServices;
     typedef struct MMSceneEventServices
     {
         void *context;
@@ -45,6 +46,9 @@ extern "C"
         /* Synchronously borrow caption state and its runtime services. When
          * provided, caption seeks use this scope instead of the host seek. */
         MMTextBoxRuntimeScope with_caption;
+        /* Bind a live actor after its scene is attached. The same binding is
+         * used for authored startup, frame seeks and cue replay. */
+        void (*bind_actor_playback)(void *actor, struct MMActorPlaybackServices *);
     } MMSceneEventServices;
     /* Valid native-order event payloads and initialized state/services required.
      * Synchronous callbacks must not reenter dispatch. Sound playback by row
@@ -71,6 +75,9 @@ extern "C"
     void mm_scene_sound_background_play(const MMSceneEventServices *);
     int mm_scene_unplay_event(int kind, const MMSceneEventServices *);
     int mm_scene_start_events(int actors_only, const MMSceneEventServices *);
+    /* Seek an attached actor to the scene's current frame. The owner path
+     * requires a body, as in the native scene's content binding. */
+    int mm_scene_actor_seek(void *actor, const MMSceneEventServices *);
     int mm_scene_caption_seek(void *caption, MMI32 frame, const MMSceneEventServices *);
     /* Requires a caption runtime scope. Publish both frames only on success. */
     int mm_scene_caption_lifetime(void *caption, MMI32 *first, MMI32 *last, const MMSceneEventServices *);

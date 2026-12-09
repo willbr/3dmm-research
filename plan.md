@@ -5320,8 +5320,13 @@ to clear selection, replay the current frame and start prerendering.
 Background MIDI uses the same live scene runtime binding. The native
 scene preparation wrapper is gone.
 
-Next, bind scene frame seek and replay directly to the C89 actor owner
-and playback services to retire the native actor callbacks on that path.
+Studio now lends each actor's C89 owner, timeline and playback effects to
+scene startup, seek and replay. Actor replacement and paste use the same
+attached-actor seek, preserving the body check. Frame replay and hover
+audition call the C89 owner sound operation through the same binding.
+
+Next, let C89 actor playback apply the owner's authored events directly
+through the existing effect services and retire its native event callback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

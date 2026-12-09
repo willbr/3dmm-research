@@ -32,7 +32,8 @@ extern "C"
      * A seek's optional sound pointer is in/out, including on failure.
      * Frame metadata and runtime state are live throughout callbacks; failures
      * preserve completed prefixes rather than rolling back a seek.
-     * text=0 selects actors, text=1 selects captions. */
+     * The event services' actor binding supplies seek and replay when present.
+     * For the alternate seek callback, text=0 selects actors and text=1 captions. */
     typedef struct MMSceneRuntimeServices
     {
         void *context;

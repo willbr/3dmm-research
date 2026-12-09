@@ -1945,6 +1945,12 @@ Movie startup binds the open scene's selection, frame runtime and
 playback services. C89 clears selection, replays the current frame,
 starts scene prerendering and resumes MIDI from that scene's live
 runtime. Preparation failure still requests the ordinary alarm stop.
+Scene startup, frame seek and cue replay bind the live C89 actor owner.
+The attached-actor seek also handles replacement and paste after the
+actor is bound to its scene. C89 checks its body before that seek,
+accumulates the frame sound indicator during scene seeks, and replays
+authored frame and motion sounds through the owner. Studio hover uses
+the same owner replay operation.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.
