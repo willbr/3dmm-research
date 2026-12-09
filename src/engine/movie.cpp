@@ -1896,6 +1896,8 @@ bool Movie::FCmdRender(PCommand pcmd)
         RenderHost(PMovie movie, PMovieView view) : WorldHost(movie), view(view) {}
     } host(this, view);
     const auto world = _WorldServices(&host);
+    const auto refresh = _ViewRefreshServices(&host, &world);
+    const auto display = _FrameDisplayServices(&host, &refresh);
     const MMSceneCaptionScrollServices captions{
         &host, nullptr, nullptr,
         [](void *context, void *caption, MMTextBoxRuntimeApply operation, void *operationContext) {
@@ -1942,9 +1944,6 @@ bool Movie::FCmdRender(PCommand pcmd)
                     ++movie->_playbackTest.scrollSteps;
 #endif
                     break;
-                case MM_MOVIE_RENDER_DISPLAY:
-                    movie->_DisplayPlaybackFrame();
-                    break;
                 case MM_MOVIE_RENDER_CLICK_PAUSE:
                     h.view->PauseUntilClick(value != 0);
                     break;
@@ -1965,29 +1964,21 @@ bool Movie::FCmdRender(PCommand pcmd)
                 return 1;
             });
         },
-        &captions};
+        &captions, &display};
     const int result = mm_movie_runtime_render(&_runtime, &_playback, started, &services);
     host.Rethrow();
     Assert(result > 0, "Invalid render command sequence");
     return result > 0;
 }
 
-void Movie::_DisplayPlaybackFrame()
+MMMovieFrameDisplayServices Movie::_FrameDisplayServices(WorldHost *host, const MMMovieViewRefreshServices *refresh)
 {
-    struct DisplayHost : DocumentStorageHost
-    {
-        PMovie movie;
-        explicit DisplayHost(PMovie movie) : DocumentStorageHost(nullptr), movie(movie) {}
-    } host(this);
-    const MMMovieFrameDisplayServices services{&host, [](void *context, MMMovieFrameDisplayEffect effect) {
-        auto &h = *static_cast<DisplayHost *>(context);
+    return {host, [](void *context, MMMovieFrameDisplayEffect effect) {
+        auto &h = *static_cast<WorldHost *>(context);
         auto movie = h.movie;
         return h.Guard([&] {
             switch (effect)
             {
-            case MM_MOVIE_FRAME_RENDER_VIEWS:
-                movie->MarkViews();
-                break;
             case MM_MOVIE_FRAME_OBSERVE:
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
                 if (movie->_playbackFrameObserver)
@@ -2009,9 +2000,7 @@ void Movie::_DisplayPlaybackFrame()
             }
             return 1;
         });
-    }};
-    mm_movie_runtime_display_frame(&_runtime, &_playback, &services);
-    host.Rethrow();
+    }, &host->movie->_viewList, refresh};
 }
 
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
@@ -2442,14 +2431,9 @@ void Movie::MarkViews(void)
     _RefreshViews(MM_MOVIE_REFRESH_RENDERED);
 }
 
-void Movie::_RefreshViews(MMMovieViewRefresh refresh)
+MMMovieViewRefreshServices Movie::_ViewRefreshServices(WorldHost *host, const MMMovieWorldServices *world)
 {
-    AssertThis(0);
-
-    WorldHost host(this);
-    const auto world = _WorldServices(&host);
-    const MMMovieViewRefreshServices services{&host, [](void *context, MMMovieViewRefreshEffect effect,
-                                                      MMMovieViewRefreshRequest *request) {
+    return {host, [](void *context, MMMovieViewRefreshEffect effect, MMMovieViewRefreshRequest *request) {
         auto &h = *static_cast<WorldHost *>(context);
         return h.Guard([&] {
             auto view = static_cast<PDocumentDisplayGraphicsObject>(request->view);
@@ -2481,9 +2465,17 @@ void Movie::_RefreshViews(MMMovieViewRefresh refresh)
             }
             return 1;
         });
-    }, &world, [](void *view) -> void * {
+    }, world, [](void *view) -> void * {
         return static_cast<PGraphicsObject>(static_cast<PDocumentDisplayGraphicsObject>(view));
     }};
+}
+
+void Movie::_RefreshViews(MMMovieViewRefresh refresh)
+{
+    AssertThis(0);
+    WorldHost host(this);
+    const auto world = _WorldServices(&host);
+    const auto services = _ViewRefreshServices(&host, &world);
     mm_movie_refresh_views(&_viewList, refresh, &services);
     host.Rethrow();
 }

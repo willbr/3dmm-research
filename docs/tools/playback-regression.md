@@ -45306,3 +45306,33 @@ and 120 playback frame positions. All 36 retail comparison verdicts
 repeated, including the existing pixel and timing differences.
 
 Evidence is in `tmp/c89-movie-world-presentation`.
+
+## C89 view refresh from playback frame display (9 December 2026)
+
+The render alarm now calls the C89 frame display controller, which uses
+the same C89 view refresh used outside playback. The fixtures check
+world rendering, debug capture, region marking, frame observation,
+scrollbars, queued sound, presentation and frame recording in order.
+Refresh errors stop before observation or sound dispatch. The render
+alarm fixture also verifies that a failed display refresh leaves the
+scene at the prepared frame and skips the next-frame advance.
+
+All 48 focused x64 checks, 19 standalone x86 checks and seven Classic x86
+checks passed. The three native world and scene checks and the movie
+save/load check also passed. The native world, scene, actor and Classic
+sound traces matched the preceding build. Studio and Marcus rebuilt,
+and Marcus relaunched.
+
+Studio reproduced ten seek observations and all 120 stepped canvases and
+actor states across actor-audio and dissolve, including twelve actor sound
+requests. Scrolling-text also reproduced 60 canvases, 60 frame observer
+entries and 268 caption scroll commands.
+
+Suite `20261209T193314Z-db031463` completed all twelve actor-audio and
+scrolling-text runs using recorded retail references and fresh Studio and
+Marcus captures. Both ports reproduced the preceding 120 seek images and
+120 playback positions each. Studio matched all twelve retail actor sound
+requests. All 36 retail comparison verdicts repeated, including the
+existing pixel, timing and mixed PCM differences.
+
+Evidence is in `tmp/c89-playback-frame-view-refresh`.

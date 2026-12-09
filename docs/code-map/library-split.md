@@ -1984,6 +1984,10 @@ owner. C89 view refresh marks the scaled render damage before clearing it.
 C89 view drawing copies the world's working surface before drawing text
 and pose overlays. Studio binds the screen view and graphics destination
 and supplies the mark and pixel-copy primitives.
+C89 also runs frame display directly from the render alarm. It refreshes
+the rendered views before the frame observer, updates scrollbars, reads
+the live sound setting and dispatches frame sound before presentation and
+recording. A negative refresh status stops dispatch at that step.
 Read/open and tag-collection/save transactions now use the C layers below.
 Weak background tag state, native tag representation and final
 facade removal remain conversion work.

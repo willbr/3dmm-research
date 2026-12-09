@@ -5364,8 +5364,13 @@ through the presentation services. Movie view drawing copies the working
 surface through the same binding. The graphics host provides the screen
 view, pixel copy and destination clip.
 
-Next, call the C89 view refresh directly from the playback frame display
-controller before observing and presenting the frame.
+The C89 render alarm now runs the frame display controller directly.
+Frame display calls C89 view refresh before observing the frame, updating
+scrollbars, dispatching sound and presenting and recording the frame.
+Studio supplies the shared view services and the native presentation hooks.
+
+Next, call C89 view invalidation directly from the playback opening and
+stop controllers while keeping the scene refresh and cleanup order.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

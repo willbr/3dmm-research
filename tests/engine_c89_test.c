@@ -5,6 +5,8 @@
 #include "mm/movie_timing_snapshot.h"
 #include "mm/movie_sound_schedule.h"
 #include "mm/movie_runtime.h"
+#include "mm/movie_edit.h"
+#include "mm/document_views.h"
 #include "mm/graphics_transition.h"
 #include "mm/preview_playback.h"
 #include "mm/preview_scene_sound.h"
@@ -1778,7 +1780,7 @@ static void check_play_runtime(void)
 
 static int display_frame(void *p, MMMovieFrameDisplayEffect effect)
 {
-    static const char trace[] = "ROSPT";
+    static const char trace[] = "OSPT";
     PlayRuntimeFixture *f = p;
     CHECK((unsigned)effect < sizeof(trace) - 1);
     output_record(&f->output, trace[effect]);
@@ -1786,8 +1788,64 @@ static int display_frame(void *p, MMMovieFrameDisplayEffect effect)
         f->playback.soundsEnabled = !f->mute;
     if (effect == MM_MOVIE_FRAME_PRESENT)
         CHECK(!f->runtime.sounds.count && f->output.refs == 1);
-    return (int)effect + 1 == f->display_fail ? -19 : 1;
+    return (int)effect + 2 == f->display_fail ? -19 : 1;
 }
+
+static void *display_target(void *view)
+{
+    return view;
+}
+
+static void display_mark(void *p, void *view, const MMRegion *region)
+{
+    PlayRuntimeFixture *f = p;
+    CHECK(view == f && region->bounds.left == 1 && region->bounds.top == 2 &&
+          region->bounds.right == 3 && region->bounds.bottom == 4);
+    output_record(&f->output, 'M');
+}
+
+static int display_world(void *p, MMWorldAccess access, MMWorldApply apply, const void *request)
+{
+    PlayRuntimeFixture *f = p;
+    MMWorldRender render = {0};
+    MMWorldBuffers buffers = {0};
+    MMWorldRenderServices rendering = {0};
+    MMWorldPresentationServices presentation = {NULL, display_mark, NULL};
+    MMWorldBinding world = {0};
+    const MMPixelRect damage = {1, 2, 3, 4};
+    world.buffers = &buffers;
+    if (access == MM_WORLD_BIND_RENDER)
+    {
+        output_record(&f->output, 'R');
+        if (f->display_fail == 1)
+            return -19;
+        world.render = &render;
+        world.render_services = &rendering;
+    }
+    else
+    {
+        CHECK(access == MM_WORLD_BIND_PRESENTATION);
+        if (f->display_fail == 7)
+        {
+            output_record(&f->output, 'M');
+            return -19;
+        }
+        buffers.scale = 1;
+        mm_region_set_rect(&buffers.dirty_screen, &damage);
+        presentation.context = f;
+        world.presentation = &presentation;
+    }
+    return apply(request, &world);
+}
+
+static int display_refresh(void *p, MMMovieViewRefreshEffect effect, MMMovieViewRefreshRequest *request)
+{
+    PlayRuntimeFixture *f = p;
+    CHECK(effect == MM_MOVIE_REFRESH_CAPTURE_DEBUG && !request->view);
+    output_record(&f->output, 'C');
+    return f->display_fail == 6 ? -19 : 1;
+}
+
 static void check_display_frame(void)
 {
     static const struct DisplayCase
@@ -1795,17 +1853,29 @@ static void check_display_frame(void)
         int fail, mute;
         const char *trace;
     } cases[] = {
-        {0, 0, "ROSBirEPT"}, {0, 1, "ROSrPT"},
-        {1, 0, "R"}, {2, 0, "RO"}, {3, 0, "ROS"},
-        {4, 0, "ROSBirEP"}, {5, 0, "ROSBirEPT"}
+        {0, 0, "RCMOSBirEPT"}, {0, 1, "RCMOSrPT"},
+        {1, 0, "R"}, {2, 0, "RCMO"}, {3, 0, "RCMOS"},
+        {4, 0, "RCMOSBirEP"}, {5, 0, "RCMOSBirEPT"},
+        {6, 0, "RC"}, {7, 0, "RCM"}
     };
     unsigned i;
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
     {
         const struct DisplayCase *test = &cases[i];
         PlayRuntimeFixture f = {0};
-        MMMovieFrameDisplayServices s = {NULL, display_frame};
-        s.context = &f;
+        MMDocumentViews views = {0};
+        MMMovieWorldServices world = {NULL, NULL, NULL, NULL, display_world};
+        MMMovieViewRefreshServices refresh = {NULL, display_refresh, NULL, display_target};
+        MMMovieFrameDisplayServices s = {NULL, display_frame, NULL, NULL};
+        void *view = &f;
+        views.ready = views.count = 1;
+        views.storage.buffers[0].data = (unsigned char *)&view;
+        world.context = refresh.context = s.context = &f;
+        world.movie = &f.movie;
+        world.scenes = &f.scenes;
+        refresh.world = &world;
+        s.views = &views;
+        s.refresh = &refresh;
         f.display_fail = test->fail;
         f.mute = test->mute;
         f.playback.soundsEnabled = test->mute;
@@ -1813,7 +1883,7 @@ static void check_display_frame(void)
         CHECK(play_runtime_queue(&f));
         CHECK(mm_movie_runtime_display_frame(&f.runtime, &f.playback, &s) == (test->fail ? -19 : 1));
         output_expect(&f.output, test->trace);
-        CHECK(f.runtime.sounds.count == (unsigned)(test->fail >= 1 && test->fail <= 3));
+        CHECK(f.runtime.sounds.count == (unsigned)(test->fail != 0 && test->fail != 4 && test->fail != 5));
         mm_frame_sound_queue_dispose(&f.runtime.sounds);
         CHECK(f.output.refs == 1);
     }
@@ -1822,7 +1892,7 @@ static void check_display_frame(void)
 enum RenderScenario
 {
     R_ADVANCE, R_SWITCH, R_LAST, R_ADVANCE_FAIL, R_SWITCH_FAIL, R_REPLAY_FAIL,
-    R_ABORT, R_SCROLL, R_SCOPE_FAIL, R_SWITCH_SCOPE_FAIL, R_WORLD_SCOPE_FAIL
+    R_ABORT, R_SCROLL, R_SCOPE_FAIL, R_SWITCH_SCOPE_FAIL, R_WORLD_SCOPE_FAIL, R_DISPLAY_SCOPE_FAIL
 };
 
 typedef struct RenderRuntimeFixture
@@ -2036,7 +2106,7 @@ static int render_movie_scene_scope(void *context, MMMovieSceneOperation run, vo
 
 static int render_effect(void *context, MMMovieRenderEffect effect, MMI32 value)
 {
-    static const char events[] = "vBDcsf!";
+    static const char events[] = "vBcsf!";
     RenderRuntimeFixture *f = context;
     CHECK((unsigned)effect < sizeof(events) - 1);
     output_record(&f->output, events[effect]);
@@ -2051,6 +2121,22 @@ static int render_effect(void *context, MMMovieRenderEffect effect, MMI32 value)
                         f->scenario == R_SWITCH_FAIL ? MM_PLAYBACK_SWITCH_SCENE : MM_PLAYBACK_REPLAY_SCENE));
     }
     return effect == MM_MOVIE_RENDER_BATCH_FRAME && f->scenario == R_ABORT ? -11 : 1;
+}
+
+static int render_display_effect(void *context, MMMovieFrameDisplayEffect effect)
+{
+    RenderRuntimeFixture *f = context;
+    if (effect == MM_MOVIE_FRAME_OBSERVE)
+        output_record(&f->output, 'D');
+    return 1;
+}
+
+static int render_display_refresh(void *context, MMMovieViewRefreshEffect effect, MMMovieViewRefreshRequest *request)
+{
+    RenderRuntimeFixture *f = context;
+    CHECK(effect == MM_MOVIE_REFRESH_CAPTURE_DEBUG && !request->view);
+    output_record(&f->output, 'd');
+    return 1;
 }
 
 static void *render_world_child(void *context, void *actor)
@@ -2078,6 +2164,13 @@ static void render_world_frame(void *context, const MMRenderFrame *frame)
     RenderRuntimeFixture *f = context;
     const MMSceneOwner *active = f->scenario == R_SWITCH ? &f->incoming : &f->outgoing;
     const MMMovieLiveFrame *position = &frame->scene->position;
+    if (f->scenes.open == &f->outgoing && f->outgoing.data.currentFrame == -3)
+    {
+        CHECK(frame->scene->session == f->movie.session);
+        CHECK(position->phase == MM_MOVIE_FRAME_COMMITTED && position->frame == -3);
+        output_record(&f->output, 'w');
+        return;
+    }
     CHECK(f->scenes.open == active && frame->scene->session == f->movie.session);
     CHECK(position->phase == MM_MOVIE_FRAME_COMMITTED && position->frame == active->data.currentFrame);
     output_record(&f->output, 'W');
@@ -2091,7 +2184,12 @@ static int render_world_scope(void *context, MMWorldAccess access, MMWorldApply 
     MMWorldRenderServices services = {0};
     MMWorldBinding world = {0};
     CHECK(access == MM_WORLD_BIND_RENDER);
-    if (f->scenario == R_WORLD_SCOPE_FAIL)
+    if (f->scenario == R_DISPLAY_SCOPE_FAIL)
+    {
+        output_record(&f->output, 'w');
+        return -23;
+    }
+    if (f->scenario == R_WORLD_SCOPE_FAIL && f->outgoing.data.currentFrame == -2)
     {
         output_record(&f->output, 'W');
         return -19;
@@ -2109,23 +2207,26 @@ static int render_world_scope(void *context, MMWorldAccess access, MMWorldApply 
 
 static void check_render_runtime(int use_caption_scope)
 {
-    static const char *const expected[] = {"FPDQTfAW", "FPDQTsSICKRW", "FPDQT", "FPDQTfA!",
-                                           "FPDQTsSIOCK!", "FPDQTsSICKR!", "FPDQTf", "FqBTfAW", "FPDQTfA",
-                                           "FPDQTsS", "FPDQTfAW"};
+    static const char *const expected[] = {"FPwdDQTfAW", "FPwdDQTsSICKRW", "FPwdDQT", "FPwdDQTfA!",
+                                           "FPwdDQTsSIOCK!", "FPwdDQTsSICKR!", "FPwdDQTf", "FqBTfAW", "FPwdDQTfA",
+                                           "FPwdDQTsS", "FPwdDQTfAW", "FPw"};
     enum RenderScenario i;
-    for (i = R_ADVANCE; i <= R_WORLD_SCOPE_FAIL; ++i)
+    for (i = R_ADVANCE; i <= R_DISPLAY_SCOPE_FAIL; ++i)
     {
         RenderRuntimeFixture f = {0};
         MMAlarmPlaybackServices alarm = {0};
+        MMDocumentViews views = {0};
         MMMovieWorldServices world = {NULL, NULL, NULL, render_scene_owner, render_world_scope};
+        MMMovieViewRefreshServices refresh = {NULL, render_display_refresh, NULL, NULL};
+        MMMovieFrameDisplayServices display = {NULL, render_display_effect, NULL, NULL};
         MMMovieRenderServices services = {NULL, NULL, NULL, NULL, render_scroll,
-                                          render_movie_scene_scope, render_scene_scope, render_effect, NULL};
+                                          render_movie_scene_scope, render_scene_scope, render_effect, NULL, NULL};
         MMSceneCaptionScrollServices captions = {NULL, NULL, NULL, render_caption};
         void *member = &f;
         MMSceneMemberList *actors = &f.outgoing.members[MM_SCENE_ACTORS];
         int switches = i == R_SWITCH || i == R_SWITCH_FAIL || i == R_REPLAY_FAIL || i == R_SWITCH_SCOPE_FAIL;
         int result = i == R_ABORT ? -11 : i == R_SCOPE_FAIL ? -13 : i == R_SWITCH_SCOPE_FAIL ? -17 :
-                     i == R_WORLD_SCOPE_FAIL ? -19 : 1;
+                     i == R_WORLD_SCOPE_FAIL ? -19 : i == R_DISPLAY_SCOPE_FAIL ? -23 : 1;
         actors->count = 1;
         actors->storage.buffers[0].data = (unsigned char *)&member;
         f.incoming.members[MM_SCENE_ACTORS] = *actors;
@@ -2135,9 +2236,13 @@ static void check_render_runtime(int use_caption_scope)
         services.context = alarm.context = &f;
         services.alarm = &alarm;
         services.world = &world;
-        world.context = &f;
+        services.display = &display;
+        world.context = refresh.context = display.context = &f;
         world.movie = &f.movie;
         world.scenes = &f.scenes;
+        refresh.world = &world;
+        display.views = &views;
+        display.refresh = &refresh;
         alarm.audio_fades_disabled = render_fades;
         alarm.wall_time = render_time;
         f.movie.sceneCount = i == R_LAST ? 1 : 2;
@@ -2178,7 +2283,8 @@ static void check_render_runtime(int use_caption_scope)
             CHECK(f.scenes.index == 0 && f.scenes.open == &f.restored && f.restored.data.currentFrame == -3);
         if (i == R_SWITCH_SCOPE_FAIL)
             CHECK(f.scenes.index == 0 && f.scenes.open == &f.outgoing && !f.movie.session);
-        CHECK(f.outgoing.runtime.disabled == MM_SCENE_EFFECT_TEXTS && !f.playback.scrolling);
+        CHECK(f.outgoing.runtime.disabled == (i == R_DISPLAY_SCOPE_FAIL ? 0U : MM_SCENE_EFFECT_TEXTS));
+        CHECK(!f.playback.scrolling);
         CHECK(f.playback.transition == (switches ? 9 : -1));
         CHECK(f.playback.stopRequested ==
               (i == R_LAST || i == R_ADVANCE_FAIL || i == R_SWITCH_FAIL || i == R_REPLAY_FAIL));

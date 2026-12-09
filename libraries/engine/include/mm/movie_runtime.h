@@ -76,9 +76,10 @@ extern "C"
      * scene at the point each command uses them. Returns zero only if the
      * evaluator protocol fails. */
     int mm_movie_runtime_play(MMMovieRuntime *, MMPlaybackState *, const MMMoviePlayServices *);
+    struct MMDocumentViews;
+    struct MMMovieViewRefreshServices;
     typedef enum MMMovieFrameDisplayEffect
     {
-        MM_MOVIE_FRAME_RENDER_VIEWS,
         MM_MOVIE_FRAME_OBSERVE,
         MM_MOVIE_FRAME_UPDATE_SCROLLBARS,
         MM_MOVIE_FRAME_PRESENT,
@@ -88,10 +89,13 @@ extern "C"
     {
         void *context;
         int (*effect)(void *, MMMovieFrameDisplayEffect);
+        const struct MMDocumentViews *views;
+        const struct MMMovieViewRefreshServices *refresh;
     } MMMovieFrameDisplayServices;
-    /* Observe the rendered frame before updating the UI. Read the live sound
-     * setting after the scrollbar update, then present and record the frame.
-     * Negative effect status stops dispatch without undoing completed effects. */
+    /* Refresh the views before observing the rendered frame and updating the
+     * scrollbars. Read the live sound setting after the scrollbar update,
+     * then present and record the frame. Negative status stops dispatch
+     * without undoing completed effects. */
     int mm_movie_runtime_display_frame(MMMovieRuntime *, const MMPlaybackState *, const MMMovieFrameDisplayServices *);
     typedef struct MMMovieWorldServices
     {
@@ -109,7 +113,6 @@ extern "C"
     {
         MM_MOVIE_RENDER_VOLUME,
         MM_MOVIE_RENDER_BATCH_SCROLL,
-        MM_MOVIE_RENDER_DISPLAY,
         MM_MOVIE_RENDER_CLICK_PAUSE,
         MM_MOVIE_RENDER_BATCH_SCENE,
         MM_MOVIE_RENDER_BATCH_FRAME,
@@ -127,6 +130,7 @@ extern "C"
         int (*effect)(void *, MMMovieRenderEffect, MMI32 value);
         /* Optional caption runtime for queries and steps on the open scene. */
         const struct MMSceneCaptionScrollServices *caption_scroll;
+        const MMMovieFrameDisplayServices *display;
     } MMMovieRenderServices;
     /* Drive one render alarm after the host checks whether it is deferred.
      * Scene and playback state are live across synchronous callbacks.

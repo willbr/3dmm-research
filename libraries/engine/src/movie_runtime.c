@@ -1,6 +1,7 @@
 /* Live movie lifecycle converted from engine/movie.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/movie_runtime.h"
+#include "mm/movie_edit.h"
 #include "mm/scene_control.h"
 #include "mm/scene_runtime.h"
 #include "mm/scene_selection.h"
@@ -347,8 +348,9 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
 int mm_movie_runtime_display_frame(MMMovieRuntime *runtime, const MMPlaybackState *playback,
                                    const MMMovieFrameDisplayServices *s)
 {
-    int status;
-    FRAME_DISPLAY_TRY(RENDER_VIEWS);
+    int status = mm_movie_refresh_views(s->views, MM_MOVIE_REFRESH_RENDERED, s->refresh);
+    if (status < 0)
+        return status;
     FRAME_DISPLAY_TRY(OBSERVE);
     FRAME_DISPLAY_TRY(UPDATE_SCROLLBARS);
     dispatch_frame_sounds(&runtime->sounds, playback->soundsEnabled);
@@ -438,7 +440,7 @@ int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, 
                 status = s->effect(c, MM_MOVIE_RENDER_BATCH_SCROLL, 0);
             break;
         case MM_PLAYBACK_DISPLAY_FRAME:
-            status = s->effect(c, MM_MOVIE_RENDER_DISPLAY, 0);
+            status = mm_movie_runtime_display_frame(runtime, playback, s->display);
             break;
         case MM_PLAYBACK_QUERY_SCROLLING:
             status = scroll_captions(NULL, s);

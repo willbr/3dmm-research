@@ -572,6 +572,8 @@ class Movie : public Movie_PAR
     static MMAlarmPlaybackServices _AlarmServices(AlarmHost *);
     struct WorldHost;
     static MMMovieWorldServices _WorldServices(WorldHost *);
+    static MMMovieViewRefreshServices _ViewRefreshServices(WorldHost *, const MMMovieWorldServices *);
+    static MMMovieFrameDisplayServices _FrameDisplayServices(WorldHost *, const MMMovieViewRefreshServices *);
     bool _FCloseCurrentScene(void);               // Closes and releases current scene, if any
     bool _FRewind(void);
     MMMovieSceneServices _SceneServices(const MMMovieSaveServices *);
@@ -579,7 +581,6 @@ class Movie : public Movie_PAR
     MMMovieUndoServices _UndoServices();
     MMMovieEditServices _EditServices();
     void _RefreshViews(MMMovieViewRefresh refresh);
-    void _DisplayPlaybackFrame();
     bool _FPasteActorClipboard(const struct MMActorClipboard &);
     MMMovieContentServices _ContentServices(const MMMovieSaveServices * = nullptr,
                                             const struct MMSceneContentServices * = nullptr);
