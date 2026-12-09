@@ -48,9 +48,9 @@ PPicture Picture::PpicReadNative(Filename *)
 }
 const MMPictureImportHost &KauaiPictureImportHost()
 {
-    static const MMPictureImportHost host{nullptr, 0, [](void *, MMPixelRect *) -> void * {
+    static const MMPictureImportHost host{nullptr, 0, [](void *, void *, MMPixelRect *) -> void * {
         ReportUnsupportedPictureImport();
         return nullptr;
-    }, nullptr, nullptr};
+    }, nullptr, nullptr, nullptr};
     return host;
 }

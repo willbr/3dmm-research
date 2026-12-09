@@ -29,7 +29,7 @@ static void CheckNativeCapture(PChunkyFile file, bool big)
         bool reject = false, shortRead = false;
     } native;
     const MMPictureImportHost host{KauaiHandleServices(), big,
-        [](void *context, MMPixelRect *bounds) -> void * {
+        [](void *, void *context, MMPixelRect *bounds) -> void * {
             auto source = static_cast<NativePicture *>(context);
             Check(!source->references);
             if (source->reject)
@@ -56,7 +56,7 @@ static void CheckNativeCapture(PChunkyFile file, bool big)
             ++source->reads;
             std::memset(bytes, source->shortRead ? 0x11 : 0x87, capacity);
             return source->shortRead ? 3 : capacity;
-        }};
+        }, nullptr};
     ChunkNumber number;
     Check(file->FAdd(0, 'META', &number));
     const auto archive = file->WriteOwnerIndex();

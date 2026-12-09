@@ -43339,3 +43339,33 @@ All 18 runs completed. The suite matched 66 seek images per player, the
 SDL and Marcus playback traces, both audible Marcus PCM captures, and all
 54 retail verdicts from suite `20261209T071507Z-57604ad4`. Evidence is in
 `tmp/c89-chomp-native-bitmap`.
+
+## C89 standalone metafile imports (9 December 2026)
+
+Standalone Chomp and Movie Chomp pass registered filenames to the C picture
+host. Classic Windows reads WMF from the registered file and opens EMF
+through GDI. The classic editor shares the loader with its tracked allocator.
+The portable profiles preserve their native metafile rejection diagnostic.
+
+Both tools matched 12 metafile cases on SDL x64, SDL x86, and classic x86.
+Cases include enhanced, standard, and placeable metafiles, packed and
+nested chunks, uppercase extensions, malformed input, and an earlier source
+error. Both editor compiler entry points matched on SDL x64 and classic
+x86. A C-only Windows probe opened ANSI EMF and a UTF-16 path with a
+non-ASCII filename, then verified registered file release for accepted
+and truncated WMF. The classic GDI test matched bytes and logical bounds
+through the editor and registered picture host.
+
+The three builds also matched 88 compile fixtures per tool, five same-name
+cases, 35 CLI cases, and 60 Movie Chomp listings. Chomp matched ten graph
+cases, eight generated Studio archives, and the 40,411,649-byte Studio
+listing. All 44 SDL x64 checks, five focused checks on each x86 tool build,
+and seven standalone x86 engine checks passed. The changed engine sources
+passed strict C89 compilation on Windows x86, Windows x64, and Linux x64.
+The native GDI source passed the same check on both Windows targets.
+
+Playback suite `20261209T084552Z-163f2885` ran fresh SDL Studio and Marcus
+regression builds on three movies and reused six retail captures. All 18
+runs completed. The 66 seek images per player, playback traces, two
+audible Marcus PCM captures, and all 54 retail verdicts matched suite
+`20261209T071507Z-57604ad4`. Evidence is in `tmp/c89-chomp-native-metafile`.

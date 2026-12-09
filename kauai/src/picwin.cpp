@@ -13,7 +13,6 @@
 #include "frame.h"
 #include "handle_services.h"
 #include "picture_gdi.h"
-#include "mm/file_owner.h"
 ASSERTNAME
 
 /***************************************************************************
@@ -99,38 +98,10 @@ static void *OpenNativeMetafile(void *filename, MMPixelRect *bounds)
 {
     auto pfni = static_cast<PFilename>(filename);
     AssertPo(pfni, ffniFile);
-    void *picture = nullptr;
-    switch (pfni->Ftg())
-    {
-    case kftgMeta:
-    {
-        auto path = pfni->CoreValue();
-        MMBlockFileView file{KauaiWorkingFileServices(), {}};
-        if (!mm_block_file_open_extent(file.files, &path, MM_FILE_DENY_WRITE, &file.extent))
-            return nullptr;
-        MMReadStream stream;
-        if (mm_block_file_reader(&file, &stream) == MM_DATA_OK)
-            picture = mm_gdi_metafile_open_wmf(&stream, KauaiCopyAllocator());
-        file.files->release(file.files->context, file.extent.file);
-        break;
-    }
-    case kftgEnhMeta:
-    {
-        String path;
-        pfni->GetStnPath(&path);
-        picture = mm_gdi_metafile_open_emf(path.Psz(), sizeof(achar));
-        break;
-    }
-    default:
-        return nullptr;
-    }
-
-    if (picture && !mm_gdi_metafile_bounds(picture, bounds))
-    {
-        mm_gdi_metafile_release(picture);
-        return nullptr;
-    }
-    return picture;
+    static_assert(kftgMeta == MM_GDI_METAFILE_WMF && kftgEnhMeta == MM_GDI_METAFILE_EMF,
+                  "GDI metafile filename types");
+    auto path = pfni->CoreValue();
+    return mm_gdi_metafile_open_file(&path, KauaiWorkingFileServices(), KauaiCopyAllocator(), bounds);
 }
 
 /***************************************************************************
@@ -151,7 +122,9 @@ PPicture Picture::PpicReadNative(Filename *pfni)
 
 const MMPictureImportHost &KauaiPictureImportHost()
 {
-    static const MMPictureImportHost host{KauaiHandleServices(), 0, OpenNativeMetafile, mm_gdi_metafile_release,
-                                          mm_gdi_metafile_bits};
+    static const MMPictureImportHost host{
+        KauaiHandleServices(), 0,
+        [](void *, void *filename, MMPixelRect *bounds) { return OpenNativeMetafile(filename, bounds); },
+        mm_gdi_metafile_release, mm_gdi_metafile_bits, nullptr};
     return host;
 }

@@ -15,6 +15,9 @@
 #include "script_resource_host.h"
 #include "mm/chunky_assembly.h"
 #include "mm/chunky_decompile.h"
+#ifdef WIN
+#include "picture_gdi.h"
+#endif
 ASSERTNAME
 
 namespace Chunky {
@@ -179,8 +182,10 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
         return {&path->value, &path->name, &path->value.path};
     };
     if (editorArchive)
+    {
         host.bitmap_host = [](void *) { return KauaiBitmapImportHost(); };
-    host.picture_host = &KauaiPictureImportHost();
+        host.picture_host = &KauaiPictureImportHost();
+    }
     host.save_error = [](void *, int missing_main) {
         KauaiReportChunkSaveFailure(missing_main);
     };
@@ -203,6 +208,14 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
         const auto paths = KauaiFilenamePathHost();
         const auto bitmap_diagnostics = KauaiBitmapImportDiagnostics();
         host.bitmap_diagnostics = &bitmap_diagnostics;
+#ifdef WIN
+        const auto pictures = mm_gdi_metafile_import_host(files.files);
+        host.registered_picture_host = &pictures;
+#elif defined(MAC)
+        host.picture_host = &KauaiPictureImportHost();
+#else
+        host.registered_picture_host = &KauaiPictureImportHost();
+#endif
         const MMChunkyArchiveOutput output = {&profile, &paths, KauaiReportChunkConstructionIssue};
         compiled = mm_chunky_compile_archive_file(&workspace, file, &destination, KauaiFileTextConverter(), &compile,
                                                   &output) != 0;

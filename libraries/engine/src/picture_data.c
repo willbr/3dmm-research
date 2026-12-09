@@ -189,7 +189,7 @@ int mm_picture_import_archive(const MMPictureImportHost *host, void *filename, c
 {
     MMPictureData data = {0};
     MMPixelRect bounds;
-    void *native = host->open(filename, &bounds);
+    void *native = host->open(host->context, filename, &bounds);
     int result = MM_PICTURE_IMPORT_OK;
     if (!native)
         return MM_PICTURE_IMPORT_INPUT;

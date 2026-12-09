@@ -1,8 +1,8 @@
 /* Licensed under the MIT License. */
 #ifndef KAUAI_PICTURE_GDI_H
 #define KAUAI_PICTURE_GDI_H
-#include "mm/collection_storage.h"
-#include "mm/pixel_raster.h"
+#include "mm/filename_value.h"
+#include "mm/picture_data.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -19,6 +19,13 @@ void mm_gdi_metafile_release(void *picture);
  * two-byte UTF-16 units. WMF conversion borrows the stream and allocator. */
 void *mm_gdi_metafile_open_emf(const void *path, unsigned path_unit);
 void *mm_gdi_metafile_open_wmf(const MMReadStream *, const MMStorageAllocator *);
+enum { MM_GDI_METAFILE_WMF = 0x574d46, MM_GDI_METAFILE_EMF = 0x454d46 };
+/* Open by registered filename type. The caller owns a returned picture. */
+void *mm_gdi_metafile_open_file(MMFilenameValue *, const MMBlockFileServices *,
+                                const MMStorageAllocator *, MMPixelRect *bounds);
+/* This import host accepts MMFilenameValue paths and borrows the file
+ * provider. C owns the WMF staging buffer and the captured payload. */
+MMPictureImportHost mm_gdi_metafile_import_host(const MMBlockFileServices *);
 void *mm_gdi_metafile_from_bits(const void *bytes, MMU32 length);
 /* Pass a null buffer and zero capacity to query the native payload size. */
 MMU32 mm_gdi_metafile_bits(void *picture, void *bytes, MMU32 capacity);

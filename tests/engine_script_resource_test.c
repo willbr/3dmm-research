@@ -3981,10 +3981,11 @@ static void chunky_bitmap_imports(void)
     assembly_close(root);
 }
 
-static void *assembly_open_picture(void *context, MMPixelRect *bounds)
+static void *assembly_open_picture(void *context, void *filename, MMPixelRect *bounds)
 {
-    ChunkyAssemblyTrace *trace = context;
+    ChunkyAssemblyTrace *trace = filename;
     const MMPixelRect rect = {-6, 2, 20, 34};
+    CHECK(context == trace);
     CHECK(!trace->picture_live);
     ++trace->picture_opens;
     if (trace->reject_picture)
@@ -4030,7 +4031,7 @@ static void chunky_metafile_imports(void)
     ChunkyAssemblyTrace trace;
     ChunkyAssemblyArchive *root = &trace.root;
     MMChunkySource source;
-    MMPictureImportHost picture = {NULL, 0, assembly_open_picture, assembly_release_picture, assembly_picture_bits};
+    MMPictureImportHost picture = {0};
     MMChunkAccess access;
     MMChunkEntry entry;
     const unsigned char *record;
@@ -4038,6 +4039,10 @@ static void chunky_metafile_imports(void)
     MMU32 record_bytes = MM_PICTURE_HEADER_BYTES + 4;
 
     picture.handles = mm_chunk_handle_services();
+    picture.open = assembly_open_picture;
+    picture.release = assembly_release_picture;
+    picture.bits = assembly_picture_bits;
+    picture.context = &trace;
     init_assembly_trace(&trace);
     source_init(&source, &trace.source, nested, SOURCE_COUNT(nested));
     trace.picture_host = &picture;

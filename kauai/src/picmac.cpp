@@ -191,7 +191,9 @@ static MMU32 ReadNativePictBits(void *native, void *destination, MMU32 capacity)
 
 const MMPictureImportHost &KauaiPictureImportHost()
 {
-    static const MMPictureImportHost host{KauaiHandleServices(), 1, OpenNativePict,
-                                          [](void *picture) { KillPicture((HPIC)picture); }, ReadNativePictBits};
+    static const MMPictureImportHost host{
+        KauaiHandleServices(), 1,
+        [](void *, void *filename, MMPixelRect *bounds) { return OpenNativePict(filename, bounds); },
+        [](void *picture) { KillPicture((HPIC)picture); }, ReadNativePictBits, nullptr};
     return host;
 }

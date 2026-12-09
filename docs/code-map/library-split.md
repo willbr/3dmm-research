@@ -9928,8 +9928,15 @@ standalone bitmap, mask and palette imports. The standalone decoder uses
 the shared C89 fixed-memory allocator for temporary pixels and masks, with
 the legacy per-allocation limit and native payload encoding. Its host
 supplies diagnostics. The editor retains its own allocation binding for the
-shared decoder. Metafile acquisition uses the resolved native filename
-object.
+shared decoder.
+
+The standalone metafile host takes the registered filename directly.
+The classic Windows C loader reads WMF from the registered stream, skipping
+the optional placeable header before GDI conversion. EMF opens through GDI
+using the native-width path from the same filename view. Standalone capture
+uses C-owned handles and shares the loader with the classic editor, which
+supplies its tracked allocator. Portable builds report the existing
+unsupported-import diagnostic.
 
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned

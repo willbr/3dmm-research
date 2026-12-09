@@ -4962,9 +4962,14 @@ storage, enforces the legacy allocation limit, and writes the payloads.
 The editor uses the same decoder and keeps its allocation tracking and
 bitmap objects at the host boundary.
 
-Next, bind standalone metafile imports to the registered filename and
-native C picture services. Preserve the supported input formats of each
-build profile.
+Standalone metafile imports now pass the registered filename to the C89
+picture host. Classic Windows opens WMF through registered reads and EMF
+through GDI using the native-width path. The editor shares that loader
+with its tracked allocator, and the portable profiles retain their
+existing rejection of native metafile imports.
+
+Next, resolve standalone import paths into C89 native filename storage.
+Preserve Windows include search and portable case lookup.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

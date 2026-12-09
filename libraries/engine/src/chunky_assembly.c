@@ -455,13 +455,15 @@ static void stream_import_body(const Assembly *a, MMChunkRecordKey key, int kind
 static void metafile_import_body(const Assembly *a, MMChunkRecordKey key, int pack)
 {
     const MMChunkyAssemblyHost *host = a->host;
-    MMChunkyImportPath path;
+    const int registered = a->standalone && host->registered_picture_host != NULL;
+    const MMPictureImportHost *pictures = registered ? host->registered_picture_host : host->picture_host;
+    const MMChunkyImportPath path = host->resolve_import_path(host->import_path_context);
+    void *filename = registered ? path.file : path.native;
     MMArchiveWriter archive;
     MMArchivePayloadOptions options;
     int status;
 
-    path = host->resolve_import_path(host->import_path_context);
-    if (!path.native)
+    if (!filename)
     {
         report(a, ertBodyFile);
         skip_end(a);
@@ -472,7 +474,8 @@ static void metafile_import_body(const Assembly *a, MMChunkRecordKey key, int pa
     options.pack = pack ? host->pack : NULL;
     options.pack_context = host->context;
     options.flags = 0;
-    status = mm_picture_import_archive(host->picture_host, path.native, failed(a) ? NULL : &archive, key, &options);
+    status = pictures ? mm_picture_import_archive(pictures, filename, failed(a) ? NULL : &archive, key, &options)
+                      : MM_PICTURE_IMPORT_INPUT;
     if (status == MM_PICTURE_IMPORT_INPUT)
     {
         /* The outer parser handles the next token after a failed native read. */

@@ -1,6 +1,7 @@
 /* Metafile operations moved from Kauai gfxwin.cpp and picwin.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "picture_gdi.h"
+#include "mm/file_owner.h"
 #include "mm/wide.h"
 #include <string.h>
 #include <windows.h>
@@ -96,6 +97,59 @@ void *mm_gdi_metafile_open_wmf(const MMReadStream *stream, const MMStorageAlloca
         picture = SetWinMetaFileBits(bytes, payload, NULL, NULL);
     mm_storage_dispose(&storage);
     return picture;
+}
+
+void *mm_gdi_metafile_open_file(MMFilenameValue *name, const MMBlockFileServices *files,
+                                const MMStorageAllocator *allocator, MMPixelRect *bounds)
+{
+    void *picture = NULL;
+    if (!name || !name->state || !bounds)
+        return NULL;
+    switch (name->state->type)
+    {
+    case MM_GDI_METAFILE_WMF:
+    {
+        MMBlockFileView file;
+        MMReadStream stream;
+        file.files = files;
+        if (!mm_block_file_open_extent(files, name, MM_FILE_DENY_WRITE, &file.extent))
+            return NULL;
+        if (mm_block_file_reader(&file, &stream) == MM_DATA_OK)
+            picture = mm_gdi_metafile_open_wmf(&stream, allocator);
+        files->release(files->context, file.extent.file);
+        break;
+    }
+    case MM_GDI_METAFILE_EMF:
+        if (name->path.buffer)
+            picture = mm_gdi_metafile_open_emf((const unsigned char *)name->path.buffer + name->path.unit,
+                                               name->path.unit);
+        break;
+    default:
+        return NULL;
+    }
+    if (picture && !mm_gdi_metafile_bounds(picture, bounds))
+    {
+        mm_gdi_metafile_release(picture);
+        return NULL;
+    }
+    return picture;
+}
+
+static void *open_registered_metafile(void *context, void *name, MMPixelRect *bounds)
+{
+    return mm_gdi_metafile_open_file(name, context, NULL, bounds);
+}
+
+MMPictureImportHost mm_gdi_metafile_import_host(const MMBlockFileServices *files)
+{
+    MMPictureImportHost host;
+    host.handles = mm_chunk_handle_services();
+    host.big_endian = 0;
+    host.open = open_registered_metafile;
+    host.release = mm_gdi_metafile_release;
+    host.bits = mm_gdi_metafile_bits;
+    host.context = (void *)files;
+    return host;
 }
 
 void *mm_gdi_metafile_from_bits(const void *bytes, MMU32 length)

@@ -18,7 +18,7 @@ extern "C" {
 typedef struct MMChunkyImportPath
 {
     void *file;   /* Registered file-provider value. */
-    void *native; /* Filename for picture acquisition. */
+    void *native; /* Filename for legacy picture acquisition. */
     const MMStringValue *display_path; /* Optional import error path in compiler units. */
 } MMChunkyImportPath;
 
@@ -52,6 +52,7 @@ typedef struct MMChunkyAssemblyHost
     const MMBitmapImportHost *(*bitmap_host)(void *);
     const MMBitmapImportDiagnostics *bitmap_diagnostics; /* Standalone compiler only. */
     const MMPictureImportHost *picture_host;
+    const MMPictureImportHost *registered_picture_host; /* Optional standalone binding using path.file. */
     void (*save_error)(void *, int missing_main);
 
     void (*subfile_issue)(void *, int issue);

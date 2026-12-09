@@ -48,9 +48,10 @@ typedef struct MMPictureImportHost
     const MMHandleServices *handles;
     int big_endian;
     /* Return one owned native picture and its logical bounds on success. */
-    void *(*open)(void *filename, MMPixelRect *);
+    void *(*open)(void *context, void *filename, MMPixelRect *);
     void (*release)(void *picture);
     MMPictureReadBits bits;
+    void *context;
 } MMPictureImportHost;
 /* Capture once into C-owned storage and write the complete picture payload.
  * A null archive checks that the host can open the picture without capturing it. */

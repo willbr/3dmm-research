@@ -6,6 +6,8 @@
 #include <vector>
 #include "graphics_gdi_fill.h"
 #include "graphics_gdi_shape.h"
+#include "handle_services.h"
+#include "picture_gdi.h"
 #include "frame.h"
 #undef size
 ASSERTNAME
@@ -299,10 +301,15 @@ static void CheckMetafileImport(std::vector<byte> &wire, FileType type, HENHMETA
     auto file = FileObject::PfilCreate(&path);
     Check(file && file->FWriteRgb(wire.data(), static_cast<LegacyLong>(wire.size()), 0));
     ReleasePpo(&file);
+    auto registered = path.CoreValue();
+    registered.owner = nullptr;
+    const auto host = mm_gdi_metafile_import_host(KauaiWorkingFileServices());
+    MMPixelRect registeredBounds;
+    auto native = static_cast<HENHMETAFILE>(host.open(host.context, &registered, &registeredBounds));
     auto picture = Picture::PpicReadNative(&path);
     if (!expected)
     {
-        Check(!picture && path.FDelete());
+        Check(!native && !picture && path.FDelete());
         return;
     }
 
@@ -312,7 +319,12 @@ static void CheckMetafileImport(std::vector<byte> &wire, FileType type, HENHMETA
     picture->GetRc(&bounds);
     RC points(LwMulDiv(header.rclFrame.left, 72, 2540), LwMulDiv(header.rclFrame.top, 72, 2540),
               LwMulDiv(header.rclFrame.right, 72, 2540), LwMulDiv(header.rclFrame.bottom, 72, 2540));
-    Check(bounds == points && NativeMetafileBits(picture->Hpic()) == NativeMetafileBits(expected));
+    const auto expectedBits = NativeMetafileBits(expected);
+    Check(bounds == points && NativeMetafileBits(picture->Hpic()) == expectedBits);
+    Check(native && NativeMetafileBits(native) == expectedBits && registeredBounds.left == points.xpLeft &&
+          registeredBounds.top == points.ypTop && registeredBounds.right == points.xpRight &&
+          registeredBounds.bottom == points.ypBottom);
+    host.release(native);
     ReleasePpo(&picture);
     Check(path.FDelete());
 }
