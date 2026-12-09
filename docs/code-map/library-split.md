@@ -9712,6 +9712,14 @@ diagnostics. A readable but invalid script keeps the emitted prefix before
 the standard collection or stored-byte fallback. The movie tool's
 specialized listing keeps its own body hook and generic script display.
 
+The script writer stages GLOP bytecode and its optional GSTX literals in
+separate C-owned blocks and tries packing each section independently. It
+publishes a replacement through the C chunk-data and child swaps after both
+writes and child adoption succeed. The root keeps its key, title and incoming
+links. Failure discards the staged root and literal. Replacing a script without
+literals drops its old slot-zero link and keeps any literal still used by
+another parent.
+
 Input uses one full-size SPEED allocation above 512 bytes, with a 512-byte
 stack fallback. The old fallback used a 1024-byte read limit for that 512-byte
 buffer; the C fallback is bounded to the actual buffer. Output keeps its

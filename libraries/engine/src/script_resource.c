@@ -1,6 +1,7 @@
 /* Script resource loading converted from Kauai screxe.cpp and screxeg.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/script_resource.h"
+#include "mm/chunk_ops.h"
 #include "mm/script_strings.h"
 #include <stdlib.h>
 #include <string.h>
@@ -505,4 +506,84 @@ int mm_script_write_section(MMCompiledScript *script, int literals, const MMStor
            mm_collection_header_write(&header, bytes, sizeof(bytes)) == MM_STORAGE_OK &&
            mm_storage_write(&table->storage, writer, bytes, header.header_bytes, header.first_bytes,
                             header.second_bytes) == MM_STORAGE_OK;
+}
+
+static int save_section(MMCompiledScript *script, int literals, const MMArchiveWriter *archive,
+                        MMU32 type, MMU32 *number, int add, MMBlockTransform pack, void *pack_context)
+{
+    const MMBlockFileServices *files = archive->payloads->files;
+    const MMStorageAllocator *transfer = archive->transfer_allocator;
+    MMOwnedBlock block;
+    MMBlockIO io;
+    MMStorageWriter writer;
+    MMU32 bytes = mm_script_section_size(script, literals);
+    int status;
+
+    if (!bytes || mm_owned_block_init(&block, archive->payloads->handles, files) != MM_DATA_OK)
+        return MM_CHUNK_BAD_FILE;
+    status = mm_owned_block_set_temp(&block, bytes, 0);
+    if (status != MM_DATA_OK)
+        status = status == MM_DATA_MEMORY ? MM_CHUNK_MEMORY : MM_CHUNK_BAD_FILE;
+    else if (mm_owned_block_io(&block, &io) != MM_DATA_OK ||
+             mm_block_io_writer(&io, &writer) != MM_DATA_OK || !mm_script_write_section(script, literals, &writer))
+        status = MM_CHUNK_IO;
+    else
+    {
+        if (pack)
+            mm_owned_block_code(&block, 1, pack_context, pack, NULL);
+        status = add ? mm_chunk_add_block_copy(&archive->edit, files, transfer, type, &block, number)
+                     : mm_chunk_put_block(&archive->edit, files, transfer, type, *number, &block);
+    }
+    mm_owned_block_clear(&block);
+    return status;
+}
+
+int mm_script_save_archive(MMCompiledScript *script, const MMArchiveWriter *archive, MMU32 type, MMU32 number,
+                           MMBlockTransform pack, void *pack_context)
+{
+    MMChunkAccess access;
+    MMChunkChild literals = {GSTX, 0, 0};
+    const MMChunkEdit *edit;
+    MMU32 root = number, position;
+    int status, replace;
+
+    if (!script || !archive || !archive->payloads)
+        return MM_CHUNK_BAD_FILE;
+    edit = &archive->edit;
+    access = mm_chunk_edit_access(edit);
+    status = mm_chunk_find(&access, type, number, &position);
+    if (status != MM_CHUNK_OK && status != MM_CHUNK_NOT_FOUND)
+        return status;
+    replace = status == MM_CHUNK_OK;
+    if (replace && !edit->move_bytes)
+        return MM_CHUNK_BAD_FILE;
+    status = save_section(script, 0, archive, type, &root, replace, pack, pack_context);
+    if (status != MM_CHUNK_OK)
+        return status;
+    if (mm_script_has_literals(script))
+    {
+        status = save_section(script, 1, archive, GSTX, &literals.number, 1, pack, pack_context);
+        if (status != MM_CHUNK_OK)
+            goto discard;
+        status = mm_chunk_adopt(edit, type, root, &literals, 1);
+        if (status != MM_CHUNK_OK)
+        {
+            mm_chunk_delete(edit, GSTX, literals.number);
+            goto discard;
+        }
+    }
+    if (!replace)
+        return MM_CHUNK_OK;
+
+    status = mm_chunk_swap_data(edit, type, number, type, root);
+    if (status == MM_CHUNK_OK)
+    {
+        status = mm_chunk_swap_children(edit, type, number, type, root);
+        if (status == MM_CHUNK_OK)
+            return mm_chunk_delete(edit, type, root);
+        mm_chunk_swap_data(edit, type, number, type, root);
+    }
+discard:
+    mm_chunk_delete(edit, type, root);
+    return status;
 }

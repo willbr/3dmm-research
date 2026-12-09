@@ -16,6 +16,7 @@ int KauaiTranslateFileText(MMBlockFile *, const MMBlockFileServices *, short enc
 void KauaiMarkBlockFile(const MMBlockFileServices *, void *);
 #endif
 int KauaiDecodeBlockHandle(void *, void **handle);
+int KauaiPackBlockHandle(void *format, void **handle);
 const MMStorageAllocator *KauaiCopyAllocator();
 const MMStorageAllocator *KauaiResourceObjectAllocator();
 #endif

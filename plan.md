@@ -4769,10 +4769,13 @@ disassembler. The reader follows the registered archive's GSTX literal
 link. The sink preserves the script listing, diagnostics and any partial
 output before falling back to the generic collection or stored bytes.
 
-Next, move the script compiler's root and literal writes, child adoption
-and rollback into the shared C89 writer. Use fresh block state for each
-section so a packed root cannot carry its packed flag into the literal
-section's writer.
+The shared C89 writer now stages and publishes compiled scripts, writes and
+adopts their literal sections, and discards failed writes. The bytecode and
+literals have independent block state and pack separately. Replacements keep
+their root key, title and existing parent links.
+
+Next, move Chomp's script compilation and emitter lifetime into the shared
+C89 compiler. Keep the native lexer and message sink as adapters.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

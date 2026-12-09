@@ -50,6 +50,12 @@ extern "C"
      * has size zero, while an empty present section has its usual header. */
     MMU32 mm_script_section_size(const MMCompiledScript *, int literals);
     int mm_script_write_section(MMCompiledScript *, int literals, const MMStorageWriter *);
+    /* Save the bytecode and its optional GSTX child through a mutable archive.
+     * Replacements keep the root key, title and incoming links. Section writes
+     * and adoption complete on a temporary root before replacement. Failed
+     * staging is discarded. A supplied packer is best effort per section. */
+    int mm_script_save_archive(MMCompiledScript *, const MMArchiveWriter *, MMU32 type, MMU32 number,
+                               MMBlockTransform pack, void *pack_context);
 
     typedef struct MMScriptCollection MMScriptCollection;
     /* The owner borrows the host. Size probes report stored bytes. Real loads

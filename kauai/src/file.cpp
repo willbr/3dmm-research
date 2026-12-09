@@ -43,7 +43,6 @@ void *AllocateResourceObject(void *, void *, MMU32, MMU32 bytes, int)
 }
 void ReleaseResourceObject(void *, void *memory, MMU32) { FreePpvDebug(&memory, &vdmglob.dmaglBase); }
 const MMStorageAllocator resourceObjects = {nullptr, AllocateResourceObject, ReleaseResourceObject};
-int PackHandle(void *context, void **handle) { return vpcodmUtil->FCompressPhq(handle, *static_cast<LegacyLong *>(context)); }
 MMI32 ConvertFileText(void *, const void *input, MMU32 bytes, int source, void *output, MMU32 capacity)
 {
     return CchTranslateRgb(const_cast<void *>(input), bytes, static_cast<short>(source), static_cast<achar *>(output), capacity);
@@ -93,6 +92,10 @@ PFileObject KauaiFileObjectForBlock(const MMBlockFileServices *files, void *toke
     return files == KauaiBlockFileServices() ? static_cast<PFileObject>(token) : nullptr;
 }
 int KauaiDecodeBlockHandle(void *, void **handle) { return vpcodmUtil->FDecompressPhq(handle); }
+int KauaiPackBlockHandle(void *format, void **handle)
+{
+    return vpcodmUtil->FCompressPhq(handle, *static_cast<LegacyLong *>(format));
+}
 
 FileType FileObject::vftgCreator = '____';
 
@@ -837,7 +840,7 @@ bool DataBlock::FPackData(LegacyLong cfmt)
 {
     AssertThis(0);
     int shrinkFailed = 0;
-    const int result = mm_owned_block_code(&_state, 1, &cfmt, PackHandle, &shrinkFailed);
+    const int result = mm_owned_block_code(&_state, 1, &cfmt, KauaiPackBlockHandle, &shrinkFailed);
     Assert(!shrinkFailed, "HQ shrink failed");
     AssertThis(0);
     return result == MM_DATA_OK;

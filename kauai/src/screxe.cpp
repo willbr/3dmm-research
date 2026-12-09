@@ -376,16 +376,6 @@ bool ReadScriptLiteral(PScript script, MMU32 index, PString out)
     return true;
 }
 
-static bool WriteScriptSection(PScript script, bool literals, DataBlock &block)
-{
-    MMBlockIO io;
-    MMStorageWriter writer;
-    return block.FSetTemp(mm_script_section_size(script, literals)) &&
-           mm_owned_block_io(block.CoreBlock(), &io) == MM_DATA_OK &&
-           mm_block_io_writer(&io, &writer) == MM_DATA_OK &&
-           mm_script_write_section(script, literals, &writer);
-}
-
 /***************************************************************************
     Save the script to the given chunky file.
 ***************************************************************************/
@@ -393,57 +383,10 @@ bool SaveScript(PScript script, PChunkyFile pcfl, ChunkTagOrType ctg, ChunkNumbe
 {
     Assert(script, "nil script");
     AssertPo(pcfl, 0);
-    DataBlock blck;
-    ChunkNumber cnoT, cnoStrs;
-
-    // write the script chunk
-    if (!WriteScriptSection(script, false, blck))
-        return fFalse;
-    if (fPack)
-        blck.FPackData();
-
-    if (!pcfl->FFind(ctg, cno))
-    {
-        // chunk doesn't exist, just write it
-        if (!pcfl->FPutBlck(&blck, ctg, cnoT = cno))
-            return fFalse;
-    }
-    else
-    {
-        // chunk already exists - add a new temporary one
-        if (!pcfl->FAddBlck(&blck, ctg, &cnoT))
-            return fFalse;
-    }
-
-    // write the string table if there is one.  The cno for this is allocated
-    // via FAdd.
-    if (mm_script_has_literals(script))
-    {
-        if (!WriteScriptSection(script, true, blck))
-            goto LFail;
-        if (fPack)
-            blck.FPackData();
-
-        if (!pcfl->FAddBlck(&blck, kctgScriptStrs, &cnoStrs))
-            goto LFail;
-        if (!pcfl->FAdoptChild(ctg, cnoT, kctgScriptStrs, cnoStrs))
-        {
-            pcfl->Delete(kctgScriptStrs, cnoStrs);
-        LFail:
-            pcfl->Delete(ctg, cnoT);
-            return fFalse;
-        }
-    }
-
-    // swap the data and children of the temporary chunk and the destination
-    if (cno != cnoT)
-    {
-        pcfl->SwapData(ctg, cno, ctg, cnoT);
-        pcfl->SwapChildren(ctg, cno, ctg, cnoT);
-        pcfl->Delete(ctg, cnoT);
-    }
-
-    return fTrue;
+    const auto writer = mm_chunk_owner_writer(pcfl->ReadOwner());
+    LegacyLong format = cfmtNil;
+    return mm_script_save_archive(script, &writer, ctg, cno, fPack ? KauaiPackBlockHandle : nullptr, &format) ==
+           MM_CHUNK_OK;
 }
 
 StringRegistry::StringRegistry(void)

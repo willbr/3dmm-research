@@ -42148,3 +42148,43 @@ matched, including 45 differences and 40 inconclusive comparisons.
 After checking the ISO manifests and hashes, 672 identical installation
 files in 14 older retail test packages share disk storage. Evidence is in
 `tmp/c89-chomp-script-listings`.
+
+## C89 script archive writes (9 December 2026)
+
+The C writer owns the bytecode and literal writes, optional per-section
+compression, literal adoption and replacement through the chunk graph. The
+C fixture injects failed writes and child adoption, verifies the old root
+after each failure, and checks the root title, incoming links and a shared
+old literal after replacement. It also verifies that replacing a script with
+no literals removes the unshared literal.
+
+Chomp's packed script with literals had failed with an allocation diagnostic.
+That input now saves both the GLOP and GSTX as packed chunks and reopens
+with the original literal. A smaller case saves a packed GLOP and an
+uncompressed GSTX. The fixed cases produced identical 338- and 316-byte
+archives on SDL x64, SDL x86 and classic x86. Three previously successful
+script fixtures remained byte-identical across all three builds. The eight
+generated Studio resource archives and 1,594-byte native forest snapshot
+matched the preceding build.
+
+The Chomp pipeline and 212 focused tests passed across SDL x64, SDL x86,
+standalone x86 and classic x86. The changed C source and fixture passed
+strict C89 compilation on Windows x86 and x64 and Linux x64. Native x64
+and classic x86 movie round trips retained their movie bytes and 18
+fingerprints each. Studio rebuilt and Marcus was relaunched.
+
+Studio's ordinary and read-only saves, recovered locked save, six VMM outputs
+and nine workflow images matched. Studio rejected the malformed VMM and
+restored its previous mounts, actor state and viewport. Retail reopened all
+three saved movies with matching actor state in suite
+`20261209T012051Z-8951bde0`.
+
+Suite `20261209T012123Z-1ebd69af` completed 48 runs with 32 fresh host
+captures and 16 retained retail captures. It matched suite
+`20261209T010631Z-6a74e42c` on all 251 seek images per player, eight Marcus
+frame and presentation sequences, two audible PCM captures, and eight SDL
+frame, presentation and sound-event sequences. All 144 retail verdicts
+matched, including 45 differences and 40 inconclusive comparisons.
+After checking the ISO manifests and hashes, 576 identical installation
+files in 12 older retail test packages share disk storage. Evidence is in
+`tmp/c89-script-archive-write`.
