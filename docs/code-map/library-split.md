@@ -9824,6 +9824,13 @@ lexer setup. Assembly failure releases the root before deleting the output.
 On success the caller receives the owned root. The legacy adapter supplies
 the `ChunkyFile` factory, native file operations and formatted diagnostics.
 
+Standalone Chomp creates and closes its root through
+`mm_chunk_archive_create_named`. Its permanent destination shares the
+registered backing-file and header initialization used by temporary
+subfiles and the legacy `ChunkyFile` factory. The native host supplies the
+same wire format, codec, allocator and debug marking for both root types.
+Editor and movie-tool callers retain the legacy archive result.
+
 `mm_chunky_compile_file` opens the registered source and runs the shared
 file-text translator before destination creation. It releases a short file
 after snapshotting its translated bytes. At the streaming threshold it keeps

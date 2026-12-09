@@ -4891,9 +4891,13 @@ before an output can reuse the source name. Larger sources retain their
 original or translated extent through compilation. The editor supplies a
 prepared stream to the same compiler.
 
-Next, give standalone Chomp a C-owned destination archive backed by the
-registered file provider. Preserve the legacy `ChunkyFile` result for
-editor and movie-tool callers.
+Standalone Chomp now compiles into a C-owned destination archive and closes
+it before returning. The permanent output, temporary subfiles and legacy
+archive factory use the same registered file and header initialization.
+Editor and movie-tool callers still receive their owned `ChunkyFile` result.
+
+Next, let standalone Chomp list an archive through a C-owned registered
+reader. Keep the legacy archive entry points for movie tools.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

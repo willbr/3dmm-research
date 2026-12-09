@@ -98,9 +98,9 @@ int main(int cpszs, char *prgpszs[])
             fprintf(stderr, "Missing destination file name\n\n");
             goto LUsage;
         }
-        pcfl = chcm.PcflCompile(&fniSrc, &fniDst, &mssioError);
+        const bool compiled = chcm.FCompileFile(&fniSrc, &fniDst, &mssioError);
         FileObject::ShutDown();
-        return pvNil == pcfl;
+        return !compiled;
     }
     else
     {

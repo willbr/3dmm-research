@@ -42902,3 +42902,44 @@ sequences, both audible PCM captures, and all eight SDL frame, presentation,
 and sound-event sequences matched. All 144 retail comparison verdicts matched,
 including 45 differences and 40 inconclusive comparisons.
 Evidence is in `tmp/c89-chomp-file-source`.
+
+## C89 Chomp destination ownership (9 December 2026)
+
+Standalone Chomp now creates and closes the registered output archive with a
+C89 owner. C89 shares the backing-file and header setup with temporary
+subfiles and the legacy archive factory. The editor still receives a
+`ChunkyFile`. The standalone owner test covers permanent-file options, header
+reservation and publication, and release after create and resize failures.
+
+Six destination cases covered packed nested data, immediate listing,
+overwriting an existing output, cleanup after assembly failure, an exclusively
+locked destination, and short and streaming inputs that alias the destination.
+The 88 shared Chomp fixtures, ten graph cases, 15 metafile cases, six bitmap
+cases, seven subfile cases, 13 file-source cases, eight import-path cases, and
+five same-name cases matched. The failed-create diagnostics retained their
+text and error codes. The internal debug source line moved from 372 to 378.
+Eight Studio resource archives and the 40,411,649-byte listing matched.
+Native editor probes exercised the compiled-stream path. SDL x64 and classic
+x86 movie-tool probes matched the packed archive bytes using scratch builds
+with the existing forced-decompile override removed.
+
+The Chomp pipeline, 212 focused tests, Marcus C89 check and 30 C89 syntax
+checks passed. The changed C sources and fixture passed strict C89 checks on
+Windows x86 and x64 and Linux x64. SDL x64 and classic x86 native movie round
+trips matched the previous movie bytes and 18 fingerprints apiece. Marcus
+relaunched after the rebuild.
+
+Studio matched the prior save, recovered locked save and six VMM outputs.
+It rolled back the malformed VMM, preserving mounts, actor state and the
+viewport. Eight of nine workflow screenshots matched exactly. The live
+pre-reopen image had a 278-pixel difference in one sidebar thumbnail. The
+reopened image and saved movie bytes matched. Retail reopened all three
+saved movies with matching actor state in suite `20261209T062203Z-677a7584`.
+
+Playback suite `20261209T061741Z-4cb9cd85` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Compared with
+`20261209T060453Z-20d57402`, all 251 seek images per player, eight Marcus
+frame and presentation sequences, two audible PCM captures, and eight SDL
+frame, presentation and sound-event sequences matched. All 144 retail
+comparison verdicts matched, including 45 differences and 40 inconclusive
+comparisons. Evidence is in `tmp/c89-chomp-owned-destination`.

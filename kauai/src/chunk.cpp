@@ -256,7 +256,7 @@ MMPrivateArchive *KauaiWorkingArchive(Filename *name, bool create)
     return mm_private_archive_open_named(KauaiWorkingResourceServices()->archives, &value, create);
 }
 
-MMChunkLink *ChunkyFile::_NewArchiveLink(void *)
+MMChunkArchiveProfile KauaiChunkArchiveProfile()
 {
     static_assert(kcvnCur == MM_CHUNK_CURRENT_VERSION && kcvnBack == MM_CHUNK_BACKWARD_VERSION &&
                   kcvnMin == 1 && sizeof(ChunkyFilePrefix) == MM_CHUNK_PREFIX_BYTES &&
@@ -280,8 +280,14 @@ MMChunkLink *ChunkyFile::_NewArchiveLink(void *)
     const auto io = KauaiChunkOwnerFileIO();
     const MMChunkWriteOptions write = {kckidMax, koskCur, DebugShip(1, 0),
         [](MMU32 *number) { (void)number; TrashVar(number); }};
-    auto archive = mm_chunk_archive_new(expandedRecords, KauaiCopyAllocator(), &io, KauaiChunkPayloadServices(),
-                                        kcbMaxDataStn, &index, &write);
+    return {expandedRecords, KauaiCopyAllocator(), io, KauaiChunkPayloadServices(), kcbMaxDataStn, index, write};
+}
+
+MMChunkLink *ChunkyFile::_NewArchiveLink(void *)
+{
+    const auto profile = KauaiChunkArchiveProfile();
+    auto archive = mm_chunk_archive_new(profile.expanded, profile.allocator, &profile.io, profile.payloads,
+                                        profile.max_name_bytes, &profile.index, &profile.write);
     if (!archive)
         return nullptr;
     auto file = NewObj ChunkyFile(archive);
@@ -789,12 +795,30 @@ void ChunkyFile::MarkMem(void)
 {
     AssertThis(0);
     ChunkyFile_PAR::MarkMem();
-    MarkPv(_Index()); MarkPv(_Index()->storage.buffers[0].data); MarkPv(_Index()->storage.buffers[1].data);
-    if (_owner.files.main_map) { MarkPv(_owner.files.main_map); MarkPv(_owner.files.main_map->storage.buffers[0].data); }
-    if (_owner.files.extra_map) { MarkPv(_owner.files.extra_map); MarkPv(_owner.files.extra_map->storage.buffers[0].data); }
-#ifndef CHUNK_BIG_INDEX
-    MarkPv(_owner.runtime.storage.buffers[0].data);
-#endif //! CHUNK_BIG_INDEX
+    KauaiMarkChunkOwner(_reader);
+}
+
+void KauaiMarkChunkOwner(const MMChunkOwnerRead &reader)
+{
+    const auto &owner = *reader.storage->owner;
+    if (auto index = static_cast<MMChunkTable *>(owner.files.index))
+    {
+        MarkPv(index);
+        MarkPv(index->storage.buffers[0].data);
+        MarkPv(index->storage.buffers[1].data);
+    }
+    if (auto map = owner.files.main_map)
+    {
+        MarkPv(map);
+        MarkPv(map->storage.buffers[0].data);
+    }
+    if (auto map = owner.files.extra_map)
+    {
+        MarkPv(map);
+        MarkPv(map->storage.buffers[0].data);
+    }
+    if (!owner.expanded_runtime)
+        MarkPv(owner.runtime.storage.buffers[0].data);
 }
 #endif // DEBUG
 

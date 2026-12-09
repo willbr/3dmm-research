@@ -2926,6 +2926,7 @@ typedef struct ChunkyAssemblyTrace
     int destination_creates, destination_releases, destination_deletes, setup_issue, fail_destination;
     int input_refs_at_create, temp_refs_at_create;
     int fail_input_open, fail_input_read, short_translation;
+    int fail_destination_resize;
 } ChunkyAssemblyTrace;
 
 static MMU32 assembly_errors(void *context)
@@ -3006,6 +3007,8 @@ static int assembly_resize(void *context, void *file, MMU32 bytes)
     CHECK(f->refs > 0 && bytes <= sizeof(f->bytes));
     if (trace->fail_resize_child && f == &trace->subfiles[trace->fail_resize_child - 1] &&
         bytes == MM_CHUNK_PREFIX_BYTES)
+        return 0;
+    if (trace->fail_destination_resize && f == &trace->root.file && bytes == MM_CHUNK_PREFIX_BYTES)
         return 0;
     if (bytes > f->length)
         memset(f->bytes + f->length, 0, bytes - f->length);
@@ -3128,12 +3131,19 @@ static void *assembly_open_file(void *context, void *path, MMU32 flags, int crea
         trace->input_file.refs = 1;
         return &trace->input_file;
     }
-    CHECK(path == &trace->subfile_name && trace->subfile_name == trace->children &&
-          flags == (MM_FILE_WRITE | MM_FILE_DENY_READ | MM_FILE_DENY_WRITE | MM_FILE_TEMP));
     if (trace->fail_open)
         return NULL;
-    CHECK(trace->children < 2);
-    file = &trace->subfiles[trace->children++];
+    if (path == &trace->root)
+    {
+        CHECK(flags == (MM_FILE_WRITE | MM_FILE_DENY_READ | MM_FILE_DENY_WRITE));
+        file = &trace->root.file;
+    }
+    else
+    {
+        CHECK(path == &trace->subfile_name && trace->subfile_name == trace->children && trace->children < 2 &&
+              flags == (MM_FILE_WRITE | MM_FILE_DENY_READ | MM_FILE_DENY_WRITE | MM_FILE_TEMP));
+        file = &trace->subfiles[trace->children++];
+    }
     CHECK(!file->refs && !file->length);
     file->flags = flags;
     file->refs = 1;
@@ -3216,6 +3226,39 @@ static void check_assembly_saved(const AssemblyFile *file)
     CHECK(mm_memory_stream_init(&view, file->bytes, file->length));
     CHECK(mm_chunk_read_header(&view.stream, &header) == MM_CHUNK_OK &&
           header.creator == TEST_ASSEMBLY_CREATOR && header.system == MM_TEXT_WINDOWS);
+}
+
+static void chunky_named_destination(void)
+{
+    ChunkyAssemblyTrace trace;
+    MMChunkPayloadServices payloads = {0};
+    MMChunkArchiveProfile profile = {0};
+    MMChunkySource source;
+    payloads.files = &trace.files;
+    payloads.handles = mm_chunk_handle_services();
+    profile.payloads = &payloads;
+    profile.max_name_bytes = 32;
+    profile.write.max_references = 65535;
+    profile.write.system = MM_TEXT_WINDOWS;
+
+    init_assembly_files(&trace);
+    trace.root.owner = mm_chunk_archive_create_named(&profile, &trace.root, 0, &trace, assembly_subfile_issue);
+    CHECK(trace.root.owner && trace.root.file.length == MM_CHUNK_PREFIX_BYTES && trace.root.file.refs == 1);
+    source_init(&source, &trace.source, NULL, 0);
+    compile_assembly(&source, &trace);
+    CHECK(!trace.source.error_count && !trace.subfile_issues);
+    check_assembly_saved(&trace.root.file);
+    assembly_close(&trace.root);
+
+    init_assembly_files(&trace);
+    trace.fail_open = 1;
+    CHECK(!mm_chunk_archive_create_named(&profile, &trace.root, 0, &trace, assembly_subfile_issue));
+    CHECK(trace.subfile_issues == 1 && !trace.root.file.refs);
+
+    init_assembly_files(&trace);
+    trace.fail_destination_resize = 1;
+    CHECK(!mm_chunk_archive_create_named(&profile, &trace.root, 0, &trace, assembly_subfile_issue));
+    CHECK(trace.subfile_issues == 1 && !trace.root.file.refs);
 }
 
 static void compile_source_error(void *context, int error)
@@ -4259,6 +4302,7 @@ int main(void)
     chunky_source_payload();
     chunky_source_strings();
     chunky_collections();
+    chunky_named_destination();
     chunky_compile_transaction();
     chunky_compile_file_transaction();
     chunky_assembly();

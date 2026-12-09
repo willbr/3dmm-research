@@ -220,38 +220,27 @@ static MMChunkArchive *open_subfile(const Assembly *a)
     const MMChunkOwnerRead *parent = a->current;
     const MMChunkOwnerStorage *storage = parent->storage;
     const MMBlockFileServices *files = storage->block_files;
-    const MMU32 options = MM_CHUNK_WRITE | MM_CHUNK_TEMP;
     void *scratch = host->archive_path_scratch;
-    MMChunkArchive *child;
-    MMChunkOwnerRead *reader;
-    MMChunkReopenState *state;
+    MMChunkArchiveProfile profile;
 
     if (!mm_block_file_temp_name(files, NULL, scratch))
+    {
+        if (host->subfile_issue)
+            host->subfile_issue(host->context, MM_CONTAINER_CREATE_FAILED);
         return NULL;
-    child = mm_chunk_archive_new(storage->owner->expanded_runtime, storage->allocator, &host->subfile_io,
-                                 &parent->payloads, parent->max_name_bytes, &parent->index, &parent->write);
-    if (!child)
-        return NULL;
-    reader = mm_chunk_archive_reader(child);
-    if (mm_chunk_reader_create_index(reader) != MM_CHUNK_OK)
-        goto fail;
-    state = &reader->storage->owner->files;
-    state->main_file = mm_block_file_open(files, scratch, mm_chunk_file_flags(options), 1);
-    if (!mm_block_file_resize(files, state->main_file, MM_CHUNK_PREFIX_BYTES))
-        goto fail;
-    state->main_end = MM_CHUNK_PREFIX_BYTES;
-    if (mm_chunk_owner_set_options(reader->storage, options, 0xffffffffUL) != MM_CHUNK_OK && host->subfile_issue)
-        host->subfile_issue(host->context, MM_CONTAINER_INITIAL_OPTIONS);
-    return child;
-
-fail:
-    mm_chunk_archive_close(child);
-    return NULL;
+    }
+    profile.expanded = storage->owner->expanded_runtime;
+    profile.allocator = storage->allocator;
+    profile.io = host->subfile_io;
+    profile.payloads = &parent->payloads;
+    profile.max_name_bytes = parent->max_name_bytes;
+    profile.index = parent->index;
+    profile.write = parent->write;
+    return mm_chunk_archive_create_named(&profile, scratch, MM_CHUNK_TEMP, host->context, host->subfile_issue);
 }
 
 static void begin_subfile(Assembly *a, MMChunkRecordKey key, int pack)
 {
-    const MMChunkyAssemblyHost *host = a->host;
     Subfile subfile = {0};
     Subfile *entry;
     MMU32 position;
@@ -268,8 +257,6 @@ static void begin_subfile(Assembly *a, MMChunkRecordKey key, int pack)
     if (!entry->archive)
     {
         mm_array_pop(&a->subfiles, NULL);
-        if (host->subfile_issue)
-            host->subfile_issue(host->context, MM_CONTAINER_CREATE_FAILED);
         report(a, ertOom);
         return;
     }

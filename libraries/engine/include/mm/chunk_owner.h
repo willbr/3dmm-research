@@ -119,6 +119,9 @@ extern "C"
     } MMChunkOwnerRead;
     MMChunkOwnerRead mm_chunk_owner_reader(MMChunkOwnerStorage *, const MMChunkPayloadServices *, MMU32 max_name_bytes);
     int mm_chunk_reader_create_index(const MMChunkOwnerRead *);
+    /* Create the index and registered backing file on a fresh owner. The
+     * caller owns partial state on failure and applies the archive options. */
+    int mm_chunk_reader_create_named(const MMChunkOwnerRead *, void *name, MMU32 options);
     int mm_chunk_reader_read_index(const MMChunkOwnerRead *);
     int mm_chunk_reader_validate_index(const MMChunkOwnerRead *);
     /* Reload an attached archive, consulting physical write state if available.
@@ -135,12 +138,26 @@ extern "C"
                                      MMChunkRecordKey, MMBlockTransform pack, void *pack_context);
 
     typedef struct MMChunkArchive MMChunkArchive;
+    typedef struct MMChunkArchiveProfile
+    {
+        int expanded;
+        const MMStorageAllocator *allocator;
+        MMChunkOwnerFileIO io;
+        const MMChunkPayloadServices *payloads;
+        MMU32 max_name_bytes;
+        MMChunkIndexOptions index;
+        MMChunkWriteOptions write;
+    } MMChunkArchiveProfile;
     /* Allocate an empty owner and stable views. The caller attaches its file
      * and table using the owner services. The archive copies its options and
      * borrows their services. It releases its file and table on close. */
     MMChunkArchive *mm_chunk_archive_new(int expanded, const MMStorageAllocator *, const MMChunkOwnerFileIO *,
                                          const MMChunkPayloadServices *, MMU32 max_name_bytes,
                                          const MMChunkIndexOptions *, const MMChunkWriteOptions *);
+    /* Create a writable registered file and return its C-owned archive.
+     * Report MM_CONTAINER_* issues through the optional callback. */
+    MMChunkArchive *mm_chunk_archive_create_named(const MMChunkArchiveProfile *, void *name, MMU32 options,
+                                                  void *context, void (*issue)(void *, int));
     MMChunkOwnerRead *mm_chunk_archive_reader(MMChunkArchive *);
     int mm_chunk_archive_close(MMChunkArchive *);
 
