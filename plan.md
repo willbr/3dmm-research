@@ -4968,8 +4968,14 @@ through GDI using the native-width path. The editor shares that loader
 with its tracked allocator, and the portable profiles retain their
 existing rejection of native metafile imports.
 
-Next, resolve standalone import paths into C89 native filename storage.
-Preserve Windows include search and portable case lookup.
+Standalone Chomp now resolves imported paths directly into C89 native
+filename storage. The editor uses the same resolver with its existing
+filename binding. Classic Windows retains INCLUDE order and direct-path
+fallback. Portable builds retain separator mapping and case lookup.
+
+Next, bind standalone source text translation directly to the native C
+text services while preserving the compiler's encoding detection and
+legacy byte conversion.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

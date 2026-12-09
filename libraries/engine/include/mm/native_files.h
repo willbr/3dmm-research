@@ -96,6 +96,13 @@ int mm_native_is_separator(MMNativePathChar);
 MMNativePathChar mm_native_separator(void);
 size_t mm_native_full_path(const MMNativePathChar *, MMNativePathChar *, size_t, MMNativePathChar **);
 size_t mm_native_find_path(const MMNativePathChar *, const MMNativePathChar *, MMNativePathChar *, size_t);
+#ifdef _WIN32
+/* Chomp's include search keeps the first nonempty INCLUDE list for the process.
+ * An unavailable or oversized list uses an empty search list. Return zero on
+ * miss, the path length on success, or the required capacity if it cannot fit.
+ * Serialize calls and process environment changes as for the native cwd. */
+size_t mm_native_find_include_path(const MMNativePathChar *, MMNativePathChar *, size_t);
+#endif
 size_t mm_native_temp_path(MMNativePathChar *, size_t);
 size_t mm_native_current_directory(MMNativePathChar *, size_t);
 int mm_native_change_directory(const MMNativePathChar *, MMU32 *);

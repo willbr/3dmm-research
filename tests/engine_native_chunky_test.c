@@ -3,6 +3,7 @@
 #include "mm/file_owner.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/native_archive_file.h"
+#include "mm/native_chunky_import.h"
 #include "mm/native_diagnostics.h"
 #include "mm/native_files.h"
 #include "mm/native_named_file.h"
@@ -848,6 +849,9 @@ static int check_named_stream(const MMNativePathChar *path, void *reference)
     MMNativeFilename input, path_copy, cached_directory;
     MMFilenameValue name = mm_native_filename_view(&input), query = mm_native_filename_view(&path_copy);
     const MMFilenameValue directory = mm_native_filename_view(&cached_directory);
+    MMNativeChunkyImport import = {0};
+    MMLexText spelling;
+    MMChunkyImportPath resolved;
     MMReadStream expected, stream;
     char header[MM_CHUNK_PREFIX_BYTES], copy[MM_CHUNK_PREFIX_BYTES];
     int ok, count = 0;
@@ -862,15 +866,20 @@ static int check_named_stream(const MMNativePathChar *path, void *reference)
     names.temp_type = named_file_temporary_type;
     mm_filename_owned_init(&directory, NULL);
     mm_filename_owned_init(&name, NULL);
-    mm_filename_owned_set_path(&name, path, count, NULL);
-    mm_filename_derive_type(&name, &names.naming.path.value);
+    spelling.length = (unsigned)count;
+    memcpy(&spelling.units, path, (size_t)count * sizeof(*path));
+    import.filename = name;
+    import.lookup = mm_native_filename_case_host();
+    resolved = mm_native_chunky_resolve_import(&import, &spelling);
+    if (resolved.file != &import.filename || resolved.native || resolved.display_path != &import.filename.path)
+        return 0;
     mm_filename_owned_copy(&query, &name, 0, NULL);
     if (!mm_native_file_registry_init(&registry, NULL))
         return 0;
     ops.registry = &registry;
     mm_native_file_bind_names(&ops, &names);
     blocks = mm_native_file_service_init(&service, &ops, NULL, NULL);
-    record = mm_block_file_open(blocks, &name, MM_FILE_DENY_WRITE, 0);
+    record = mm_block_file_open(blocks, resolved.file, MM_FILE_DENY_WRITE, 0);
     if (!record)
     {
         mm_native_file_registry_dispose(&registry);

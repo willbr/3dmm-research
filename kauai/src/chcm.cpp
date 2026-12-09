@@ -15,6 +15,7 @@
 #include "script_resource_host.h"
 #include "mm/chunky_assembly.h"
 #include "mm/chunky_decompile.h"
+#include "mm/native_chunky_import.h"
 #ifdef WIN
 #include "picture_gdi.h"
 #endif
@@ -24,24 +25,19 @@ namespace Chunky {
 
 namespace
 {
-bool ResolveImportFilename(const MMLexText &text, PFilename filename)
+#ifdef MAC
+MMChunkyImportPath ResolveMacImportFilename(void *workspace, const MMLexText *text)
 {
+    auto view = static_cast<MMFilenameValue *>(workspace);
+    auto filename = static_cast<PFilename>(view->owner);
     String path;
-    KauaiCopyLexText(text, &path);
-#ifdef WIN
-    static achar include[1024];
-    ZString found;
-    if (include[0] == 0)
-        GetEnvironmentVariable(PszLit("include"), include, CvFromRgv(include) - 1);
-    if (SearchPath(include, path.Psz(), pvNil, kcchMaxSz, found, pvNil) != 0)
-        path = found;
-    return filename->FBuildFromPath(&path);
-#elif defined(MAC)
-    return filename->FBuild(0, 0, &path, kftgText);
-#else
-    return filename->FBuildFromPath(&path) && filename->FResolveCase();
-#endif
+    KauaiCopyLexText(*text, &path);
+    if (!filename->FBuild(0, 0, &path, kftgText))
+        return {};
+    *view = filename->CoreValue();
+    return {view, filename, &view->path};
 }
+#endif
 
 int PackChunkBlock(void *, void **handle)
 {
@@ -144,11 +140,24 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
     MMNativeFilename temporary;
     auto scratch = mm_native_filename_view(&temporary);
     mm_filename_owned_init(&scratch, nullptr);
-    struct ImportPath
-    {
-        Filename name;
-        MMFilenameValue value;
-    } import_path{};
+#ifdef MAC
+    Filename mac_import;
+    auto import_path = mac_import.CoreValue();
+    compile.import_filename_workspace = &import_path;
+    compile.resolve_import_filename = ResolveMacImportFilename;
+#else
+    static_assert(sizeof(achar) == sizeof(MMNativePathChar), "native compiler path width");
+    MMNativeChunkyImport import_path{};
+    import_path.lookup = mm_native_filename_case_host();
+    import_path.lookup.path = KauaiFilenamePathHost();
+#ifdef WIN
+    import_path.include_search = 1;
+#else
+    compile.import_separator = mm_native_separator();
+#endif
+    compile.import_filename_workspace = &import_path;
+    compile.resolve_import_filename = mm_native_chunky_resolve_import;
+#endif
     auto &host = compile.assembly;
     host.context = this;
     host.allocator = &allocator;
@@ -169,23 +178,6 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
     host.script_host = &ScriptHost();
     host.script_options.version = ScriptCompiler::kswCurSccg;
     host.script_options.compatible = ScriptCompiler::kswBackSccg;
-#if !defined(WIN) && !defined(MAC)
-    // Portable builds accept the separators used by authored Windows paths.
-    compile.import_separator = KauaiFiles::Separator();
-#endif
-    compile.import_filename_workspace = &import_path;
-    compile.resolve_import_filename = [](void *workspace, const MMLexText *text) -> MMChunkyImportPath {
-        auto path = static_cast<ImportPath *>(workspace);
-        if (!ResolveImportFilename(*text, &path->name))
-            return {};
-        path->value = path->name.CoreValue();
-        return {&path->value, &path->name, &path->value.path};
-    };
-    if (editorArchive)
-    {
-        host.bitmap_host = [](void *) { return KauaiBitmapImportHost(); };
-        host.picture_host = &KauaiPictureImportHost();
-    }
     host.save_error = [](void *, int missing_main) {
         KauaiReportChunkSaveFailure(missing_main);
     };
@@ -197,6 +189,12 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
     bool compiled;
     if (editorArchive)
     {
+#ifndef MAC
+        Filename filename;
+        import_path.filename = filename.CoreValue();
+#endif
+        host.bitmap_host = [](void *) { return KauaiBitmapImportHost(); };
+        host.picture_host = &KauaiPictureImportHost();
         void *archive = file ? mm_chunky_compile_file(&workspace, file, &destination, KauaiFileTextConverter(), &compile)
                              : mm_chunky_compile(&workspace, stream, &destination, &compile);
         *editorArchive = static_cast<PChunkyFile>(archive);
@@ -204,6 +202,11 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
     }
     else
     {
+#ifndef MAC
+        MMNativeFilename filename;
+        import_path.filename = mm_native_filename_view(&filename);
+        mm_filename_owned_init(&import_path.filename, nullptr);
+#endif
         const auto profile = KauaiChunkArchiveProfile();
         const auto paths = KauaiFilenamePathHost();
         const auto bitmap_diagnostics = KauaiBitmapImportDiagnostics();

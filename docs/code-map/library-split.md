@@ -9921,8 +9921,12 @@ limit. The host supplies the message sink.
 
 The compile driver reads all import paths on its C89 cursor. Paths use the
 raw quoted grammar and the portable profile maps authored backslashes to
-the native separator. The filename provider supplies the registered path
-and native object after platform include or case lookup. The C driver
+the native separator. C89 resolves the authored name into owned native
+filename storage for standalone tools. The editor uses the same resolver
+with its live filename binding. Classic Windows searches the cached
+INCLUDE list before building the path and rejects results that exceed the
+legacy search buffer. Portable builds resolve the path's case through the
+shared native directory binding. The C driver
 opens registered extents for `FILE`, `PACKEDFILE`, MIDI, cursors, and
 standalone bitmap, mask and palette imports. The standalone decoder uses
 the shared C89 fixed-memory allocator for temporary pixels and masks, with

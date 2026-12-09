@@ -43369,3 +43369,36 @@ regression builds on three movies and reused six retail captures. All 18
 runs completed. The 66 seek images per player, playback traces, two
 audible Marcus PCM captures, and all 54 retail verdicts matched suite
 `20261209T071507Z-57604ad4`. Evidence is in `tmp/c89-chomp-native-metafile`.
+
+## C89 compiler import paths (9 December 2026)
+
+The compiler resolves imported paths into native C filename storage. The
+editor shares the resolver through its live filename binding. Classic
+Windows searches the cached INCLUDE list in order and then builds the
+authored path when the search misses. An oversized search result reports
+the existing file-name diagnostic directly. Portable builds retain
+separator mapping and native case lookup.
+
+Chomp and Movie Chomp each matched 18 import path cases on SDL x64, SDL
+x86, and classic x86. The cases include include-order precedence, direct
+paths, case and separator variations, packed files, missing names, and
+search results of 254, 255, and 256 characters. The comparison excluded the
+legacy debug assertion for the oversized results. Both editor entry
+points matched the same cases on SDL x64 and classic x86. C probes checked
+the process-local INCLUDE cache with ANSI and UTF-16 paths. The C-only
+archive test opened a file through the resolved ownerless filename view.
+
+The three builds matched 88 compile fixtures per tool, five same-name
+cases, 35 CLI cases, and 60 Movie Chomp listings. Chomp matched ten graph
+cases, eight metafile cases, eight Studio resource archives, and the
+40,411,649-byte Studio listing. All 47 SDL x64 checks, eight focused checks
+on each x86 tool build, and seven standalone x86 engine checks passed.
+Strict C89 compilation passed for Windows x86 and x64 in ANSI and UTF-16
+profiles and for Linux x64.
+
+Playback suite `20261209T085624Z-238dbf03` used fresh SDL Studio and Marcus
+regression builds with six retained retail captures across three movies.
+All 18 runs completed. The 66 seek images per player, both ports' playback
+traces, two audible Marcus PCM captures, and all 54 retail verdicts matched
+suite `20261209T071507Z-57604ad4`. Evidence is in
+`tmp/c89-chomp-native-path`.

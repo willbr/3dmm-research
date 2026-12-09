@@ -91,6 +91,47 @@ MMFilenamePathHost mm_native_filename_path_host(void)
     return host;
 }
 
+typedef char NativeCaseStatusesMatch[
+    (int)MM_NATIVE_ENTRY == (int)MM_FILENAME_CASE_ENTRY && (int)MM_NATIVE_END == (int)MM_FILENAME_CASE_END &&
+    (int)MM_NATIVE_ITERATION_ERROR == (int)MM_FILENAME_CASE_ERROR ? 1 : -1];
+
+static int case_first(void *context, const void *pattern, void **iterator, void *name, MMI32 capacity)
+{
+    MMNativePathInfo info;
+    (void)context;
+    if (capacity < MM_FILENAME_CASE_NAME_CAPACITY)
+        return MM_FILENAME_CASE_ERROR;
+    return mm_native_directory_first(pattern, iterator, name, &info);
+}
+
+static int case_next(void *context, void *iterator, void *name, MMI32 capacity)
+{
+    MMNativePathInfo info;
+    (void)context;
+    if (capacity < MM_FILENAME_CASE_NAME_CAPACITY)
+        return MM_FILENAME_CASE_ERROR;
+    return mm_native_directory_next(iterator, name, &info);
+}
+
+static void case_close(void *context, void *iterator)
+{
+    (void)context;
+    mm_native_directory_close(iterator);
+}
+
+MMFilenameCaseHost mm_native_filename_case_host(void)
+{
+    MMFilenameCaseHost host = {0};
+    host.path = mm_native_filename_path_host();
+#ifndef _WIN32
+    host.sensitive = 1;
+#endif
+    host.first = case_first;
+    host.next = case_next;
+    host.close = case_close;
+    return host;
+}
+
 static int equal_names(void *p, void *a, void *b)
 {
     const MMNativeFileNames *names = p;

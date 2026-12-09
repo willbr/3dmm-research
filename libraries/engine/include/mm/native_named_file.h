@@ -2,6 +2,7 @@
 #define MM_NATIVE_NAMED_FILE_H
 
 #include "file_ops.h"
+#include "filename_case.h"
 #include "filename_naming.h"
 #include "filename_owned.h"
 #include "native_files.h"
@@ -30,6 +31,7 @@ MMFilenameValue mm_native_filename_view(MMNativeFilename *);
 const MMNativePathChar *mm_native_filename_path(const MMFilenameValue *);
 int mm_native_filename_build(const MMFilenameValue *, const MMNativePathChar *, MMI32 default_type);
 MMFilenamePathHost mm_native_filename_path_host(void);
+MMFilenameCaseHost mm_native_filename_case_host(void);
 
 typedef struct MMNativeFileNames
 {

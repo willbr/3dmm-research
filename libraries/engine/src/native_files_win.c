@@ -344,10 +344,27 @@ size_t mm_native_full_path(const MMNativePathChar *input, MMNativePathChar *outp
     if (leaf) *leaf = (MMNativePathChar *)native_leaf;
     return length;
 }
+static size_t search_path_length(const MMNativePathChar *input, const MMNativePathChar *search,
+                                 MMNativePathChar *output, size_t capacity)
+{
+    return SearchPath(native(search),native(input),NULL,(DWORD)capacity,native_out(output),NULL);
+}
 size_t mm_native_find_path(const MMNativePathChar *input, const MMNativePathChar *search, MMNativePathChar *output, size_t capacity)
 {
-    DWORD length = SearchPath(native(search),native(input),NULL,(DWORD)capacity,native_out(output),NULL);
-    return !length || length >= capacity ? 0 : length;
+    const size_t length = search_path_length(input, search, output, capacity);
+    return length < capacity ? length : 0;
+}
+size_t mm_native_find_include_path(const MMNativePathChar *input, MMNativePathChar *output, size_t capacity)
+{
+    static MMNativePathChar include_paths[1024];
+    if (!include_paths[0])
+    {
+        const DWORD limit = sizeof(include_paths) / sizeof(*include_paths) - 1;
+        const DWORD length = GetEnvironmentVariable(TEXT("include"), native_out(include_paths), limit);
+        if (!length || length >= limit)
+            include_paths[0] = 0;
+    }
+    return search_path_length(input, include_paths, output, capacity);
 }
 size_t mm_native_temp_path(MMNativePathChar *output, size_t capacity)
 {

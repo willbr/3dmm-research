@@ -144,37 +144,6 @@ MMFilenameNamingHost FilenameNamingHost()
     };
     return host;
 }
-MMFilenameCaseHost FilenameCaseHost()
-{
-    static_assert(static_cast<int>(KauaiFiles::Iteration::Entry) == MM_FILENAME_CASE_ENTRY &&
-                  static_cast<int>(KauaiFiles::Iteration::End) == MM_FILENAME_CASE_END &&
-                  static_cast<int>(KauaiFiles::Iteration::Error) == MM_FILENAME_CASE_ERROR, "native case iteration contract");
-    static_assert(sizeof(KauaiFiles::DirectoryEntry{}.name) == MM_FILENAME_CASE_NAME_CAPACITY * sizeof(achar),
-                  "native case entry profile");
-    MMFilenameCaseHost host{}; host.path = FilenamePathHost();
-#ifndef _WIN32
-    host.sensitive = 1;
-#endif
-    host.first = [](void *, const void *pattern, void **directory, void *name, MMI32 capacity) -> int {
-        Assert(capacity == MM_FILENAME_CASE_NAME_CAPACITY, "case entry capacity");
-        KauaiFiles::DirectoryEntry entry;
-        const auto status = KauaiFiles::First(static_cast<const achar *>(pattern), directory, &entry);
-        if (status == KauaiFiles::Iteration::Entry) CopyPb(entry.name, name, sizeof(entry.name));
-        return static_cast<int>(status);
-    };
-    host.next = [](void *, void *directory, void *name, MMI32 capacity) -> int {
-        Assert(capacity == MM_FILENAME_CASE_NAME_CAPACITY, "case entry capacity");
-        KauaiFiles::DirectoryEntry entry;
-        const auto status = KauaiFiles::Next(directory, &entry);
-        if (status == KauaiFiles::Iteration::Entry) CopyPb(entry.name, name, sizeof(entry.name));
-        return static_cast<int>(status);
-    };
-    host.close = [](void *, void *directory) { KauaiFiles::CloseDirectory(directory); };
-    host.name_length = [](void *, const void *name) -> MMI32 {
-        return CchSz(const_cast<achar *>(static_cast<const achar *>(name)));
-    };
-    return host;
-}
 }
 MMFilenamePathHost KauaiFilenamePathHost()
 {
@@ -210,7 +179,9 @@ FileType vftgTemp = kftgTemp;
 
 bool Filename::FResolveCase(void)
 {
-    const auto value = _ValueView(); const auto host = FilenameCaseHost();
+    const auto value = _ValueView();
+    auto host = mm_native_filename_case_host();
+    host.path = FilenamePathHost();
     return mm_filename_resolve_case(&value, &host) != 0;
 }
 
