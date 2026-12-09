@@ -140,9 +140,9 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
         };
     }
 
-    const auto allocator = Group::CollectionAllocator();
-    static const MMPieceBlockFiles files = {
-        KauaiWorkingFileServices(), KauaiCopyAllocator(), [] { Warn("read failed in fetch"); }};
+    const MMPieceBlockFiles files = {
+        KauaiWorkingFileServices(), editorArchive ? KauaiCopyAllocator() : nullptr,
+        [] { Warn("read failed in fetch"); }};
     MMNativeFilename temporary;
     auto scratch = mm_native_filename_view(&temporary);
     mm_filename_owned_init(&scratch, nullptr);
@@ -166,7 +166,6 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
 #endif
     auto &host = compile.assembly;
     host.context = this;
-    host.allocator = &allocator;
     host.payload_files = &files;
     host.creator = kctgChkCmp;
     host.archive_path_scratch = &scratch;
@@ -195,6 +194,8 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
     bool compiled;
     if (editorArchive)
     {
+        const auto allocator = Group::CollectionAllocator();
+        host.allocator = &allocator;
 #ifndef MAC
         Filename filename;
         import_path.filename = filename.CoreValue();

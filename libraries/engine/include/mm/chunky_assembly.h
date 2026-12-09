@@ -140,9 +140,10 @@ typedef struct MMChunkyArchiveOutput
 } MMChunkyArchiveOutput;
 
 /* Compile a registered source into a C-owned archive using native paths.
- * Translation and lexer scratch use the C heap. The driver creates, closes
- * and removes failed output through the supplied archive and filename
- * providers. Callbacks can inspect workspace->reader during assembly.
+ * Translation, lexer and assembly scratch use the C heap. Payloads use the
+ * registered file services. The driver creates, closes and removes failed
+ * output through the supplied archive and filename providers. Callbacks can
+ * inspect workspace->reader during assembly.
  * Success requires both compilation and closing the output. */
 int mm_chunky_compile_archive_file(MMChunkyCompileWorkspace *, MMFilenameValue *source, MMFilenameValue *destination,
                                   const MMFileTextConverter *, const MMChunkyCompileHost *,

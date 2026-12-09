@@ -4981,9 +4981,14 @@ Standalone source translation and lexer variables now use the C heap.
 The file translator retains its bounded fallback, and the editor's
 compiler continues to mark its tracked lexer buffers.
 
-Next, move standalone assembly's temporary collections and payload
-copy buffers to the C heap. Preserve the editor's allocation tracking
-and the registered file behavior for imported payloads.
+Standalone assembly now uses the C heap for the payload piece table,
+temporary collections, subfile and loner lists, graph walks, cursor
+imports, and file-backed payload copies. Imported extents still use the
+registered file provider. Editor assembly keeps its tracked allocators.
+
+Next, give standalone root and subfile archives C-owned storage. Preserve
+registered file ownership, the legacy wire format, and editor debug
+tracking while replacing the named compiler's Kauai archive profile.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

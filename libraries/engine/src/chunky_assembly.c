@@ -772,6 +772,7 @@ static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStr
     MMLexer lexer;
     MMChunkyInput *input = &workspace->input;
     MMChunkyAssemblyHost assembly = host->assembly;
+    MMPieceBlockFiles payload_files;
     CompileSource binding;
     MMChunkyDiagnosticSource diagnostics;
     MMChunkySource source;
@@ -786,6 +787,10 @@ static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStr
 
     if (output)
     {
+        payload_files = *assembly.payload_files;
+        payload_files.copy_allocator = NULL;
+        assembly.payload_files = &payload_files;
+        assembly.allocator = NULL;
         destination.owner = mm_chunk_archive_create_named(output->profile, path, 0, assembly.context, output->issue);
         destination.reader = destination.owner ? mm_chunk_archive_reader(destination.owner) : NULL;
     }

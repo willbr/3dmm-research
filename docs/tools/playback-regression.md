@@ -43458,3 +43458,32 @@ Studio and Marcus regression builds and six retained retail captures. Each
 player's 66 seek images and playback traces matched suite
 `20261209T071507Z-57604ad4`, along with two Marcus PCM captures and all 54
 retail comparison verdicts. Evidence is in `tmp/c89-chomp-native-scratch`.
+
+## C89 standalone assembly scratch (9 December 2026)
+
+Named compilation uses the C heap for assembly collections, file pieces,
+graph traversal, cursor input, and file-backed payload copies. The C-only
+compile fixture disables the caller's scratch allocators and exercises list
+rows, a nested archive, deferred loner flags, and linked chunks. Editor
+compilation continues to use its tracked allocators. Live debug probes
+passed on SDL x64 and classic x86.
+
+Chomp and Movie Chomp each matched six successful and three rejected cases
+on SDL x64, SDL x86, and classic x86. Editor compilation matched the same
+cases on SDL x64 and classic x86. The cases exercised nested archive and
+collection growth, registered file imports around 2,048 bytes, large raw
+and packed payloads, cycle rejection, and cleanup after an error. The
+broader comparison matched 88 source fixtures per tool and five same-name
+cases. Chomp also matched ten graph cases, eight metafile cases, eight
+Studio archives, and the 40,411,649-byte Studio listing. All 50 SDL x64
+checks, nine focused checks on each x86 tool build, and eight standalone x86
+checks passed. Strict C89 compilation passed on Windows x86, Windows x64,
+and Linux x64.
+
+Playback suite `20261209T092351Z-34efee26` completed 18 runs with fresh SDL
+Studio and Marcus regression builds and six retained retail captures.
+Compared with suite `20261209T091048Z-22b05905`, each player matched all 66
+seek images, the authored playback frame sequence, and the ordered playback
+images after collapsing consecutive duplicates. SDL sound events, both
+audible Marcus PCM captures after trimming surrounding silence, and all 54
+retail verdicts also matched. Evidence is in `tmp/c89-chomp-assembly-scratch`.
