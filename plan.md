@@ -4805,11 +4805,15 @@ same-file overwrite behavior. The lexer reports a failed refill before the
 assembler can publish the archive. Paths and diagnostics still use the active
 source cursor and honor `#line` filenames.
 
-Next, move Chomp's Windows cursor import parser and row decoding into C89 over
-the registered file extent. Keep platform path resolution and the cursor
-resource adapter at the host boundary. Compare packed and unpacked output for
-16- and 32-pixel monochrome cursors, including directory entries that share an
-image offset.
+Chomp now imports Windows monochrome cursors from a registered extent in C89.
+C validates the directory and DIB headers, converts the AND and XOR planes,
+and stages the cursor group before publishing it through the archive writer.
+The mutable input snapshot preserves the original result when two directory
+entries share an image offset. Native code supplies paths and diagnostics.
+
+Next, route Chomp's MIDI file imports from registered input extents through
+the C MIDI parser and directly into the archive writer. Reuse that file
+adapter for native MIDI callers that still build a `MidiStream`.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -7,6 +7,7 @@
 #include "groups.h"
 #include "cursor_format.h"
 #include "handle_services.h"
+#include "mm/collections.h"
 #include "mm/studio_resource.h"
 #undef size
 ASSERTNAME
@@ -35,10 +36,73 @@ static bool Read(DataBlock &block, int width, int height, MMStudioCursor &image)
            mm_block_io_stream(&io, &stream) == MM_DATA_OK && mm_studio_cursor_read(&stream, width, height, &image);
 }
 
+static int CheckImport(PChunkyFile file)
+{
+    constexpr ChunkTagOrType tag = 'CRSR';
+    // Both directory rows address the same 16-pixel image.
+    constexpr byte header[] = {0, 0, 2, 0, 2, 0};
+    constexpr byte entry[] = {16, 16, 0, 0, 3, 1, 4, 1, 176, 0, 0, 0, 38, 0, 0, 0};
+    constexpr byte dib[] = {40, 0, 0, 0, 16, 0, 0, 0, 32, 0, 0, 0, 1, 0, 1, 0};
+    byte source[38 + 48 + 128]{};
+    memcpy(source, header, sizeof(header));
+    memcpy(source + 6, entry, sizeof(entry));
+    memcpy(source + 22, entry, sizeof(entry));
+    memcpy(source + 38, dib, sizeof(dib));
+    for (unsigned i = 0; i < 128; ++i)
+        source[86 + i] = static_cast<byte>(i * 13);
+
+    ChunkNumber number;
+    CHECK(file->FAdd(0, tag, &number));
+    const MMChunkRecordKey key{tag, number};
+    const auto archive = file->WriteOwnerIndex();
+    MMMemoryStream input;
+    CHECK(mm_memory_stream_init(&input, source, sizeof(source)));
+    CHECK(mm_studio_cursor_import(&input.stream, nullptr, &archive, key, nullptr) == MM_CURSOR_IMPORT_OK);
+
+    DataBlock block;
+    MMStudioCursor image;
+    CHECK(file->FFind(tag, number, &block) && Read(block, 32, 32, image));
+    CHECK(image.width == 16 && image.hot_x == 3 && image.hot_y == 4);
+    for (unsigned i = 0; i < 64; ++i)
+    {
+        const byte expected = static_cast<byte>((4 * (31 - i / 2) + i % 2) * 13);
+        CHECK((i < 32 ? image.and_bits[i] : image.xor_bits[i - 32]) == expected);
+    }
+
+    MMBlockIO io;
+    MMReadStream stored;
+    MMCollectionHeader group;
+    MMU32 offset;
+    MMI32 bytes;
+    CHECK(mm_owned_block_io(block.CoreBlock(), &io) == MM_DATA_OK && mm_block_io_stream(&io, &stored) == MM_DATA_OK);
+    CHECK(mm_collection_header_read(&stored, MM_COLLECTION_GROUP, 0, &group) == MM_STORAGE_OK && group.count == 2);
+    CHECK(mm_collection_group_read_row(&stored, &group, 1, &offset, &bytes) == MM_STORAGE_OK && bytes == 64);
+    byte second[64];
+    CHECK(mm_read_exact(&stored, group.header_bytes + offset + group.width, second, sizeof(second)));
+    // The second row sees the first row's in-place compaction in the shared image.
+    const byte expectedSecond[] = {0x00, 0x0d, 0x34, 0x41, 0x68, 0x75, 0x9c, 0xa9};
+    CHECK(!memcmp(second, expectedSecond, sizeof(expectedSecond)) && second[62] == 0x4c && second[63] == 0x59);
+
+    std::vector<byte> saved(stored.length), remaining(stored.length);
+    CHECK(mm_read_exact(&stored, 0, saved.data(), saved.size()));
+    const MMReadStream unreadable{&input.stream, input.stream.length,
+        [](void *context, MMU32 offset, void *out, std::size_t count) -> int {
+            return offset == 0 && mm_read_exact(static_cast<MMReadStream *>(context), offset, out, count);
+        }};
+    CHECK(mm_studio_cursor_import(&unreadable, nullptr, &archive, key, nullptr) == MM_CURSOR_IMPORT_STORAGE);
+    source[24] = 1;
+    CHECK(mm_studio_cursor_import(&input.stream, nullptr, &archive, key, nullptr) == MM_CURSOR_IMPORT_INVALID);
+    CHECK(file->FFind(tag, number, &block) && mm_owned_block_io(block.CoreBlock(), &io) == MM_DATA_OK &&
+          mm_block_io_stream(&io, &stored) == MM_DATA_OK && stored.length == saved.size());
+    CHECK(mm_read_exact(&stored, 0, remaining.data(), remaining.size()) && remaining == saved);
+    return 0;
+}
+
 int main()
 {
     auto file = ChunkyFile::PcflCreateTemp();
     CHECK(file);
+    CHECK(CheckImport(file) == 0);
     for (short order : {kboCur, kboOther})
         for (int invalid = 0; invalid < 5; ++invalid)
         {

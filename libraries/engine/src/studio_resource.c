@@ -1,4 +1,4 @@
-/* Converted from Kauai kidspace_descriptor.cpp, kidspace.cpp and cursor_data.cpp.
+/* Converted from Kauai kidspace_descriptor.cpp, kidspace.cpp, cursor_data.cpp and chcm.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/studio_resource.h"
 #include "mm/collections.h"
@@ -371,4 +371,143 @@ int mm_studio_cursor_read(const MMReadStream *stream, int width, int height, MMS
         return 0;
     *out = best;
     return 1;
+}
+
+enum { CUR_FILE_HEADER = 6, CUR_DIRECTORY_ENTRY = 16, CUR_DIB = 40, CUR_PALETTE = 8, CUR_ROW = 4 };
+
+static void cursor_planes(unsigned char *bits, MMU32 bytes, unsigned width)
+{
+    MMU32 low, high, row;
+    unsigned char swap[CUR_ROW];
+    for (low = 0, high = bytes - CUR_ROW; low < high; low += CUR_ROW, high -= CUR_ROW)
+    {
+        memcpy(swap, bits + low, CUR_ROW);
+        memcpy(bits + low, bits + high, CUR_ROW);
+        memcpy(bits + high, swap, CUR_ROW);
+    }
+    if (width == 16)
+        for (row = 0; row < bytes / CUR_ROW; ++row)
+        {
+            bits[row * 2] = bits[row * CUR_ROW];
+            bits[row * 2 + 1] = bits[row * CUR_ROW + 1];
+        }
+}
+
+static int cursor_import_row(MMGroup *group, unsigned char *body, MMU32 bytes, MMU32 directory_bytes,
+                             const unsigned char *entry)
+{
+    unsigned width = entry[0];
+    MMU32 offset, image_bytes, bits_bytes, field;
+    unsigned char *dib;
+    unsigned char fixed[CURSOR_RECORD] = {0};
+
+    if ((width != 16 && width != 32) || width != entry[1] || entry[2] || entry[3])
+        return MM_CURSOR_IMPORT_INVALID;
+    bits_bytes = 2 * width * CUR_ROW;
+    image_bytes = CUR_DIB + CUR_PALETTE + bits_bytes;
+    offset = word(entry + 12, 0);
+    if (word(entry + 8, 0) != image_bytes || offset < CUR_FILE_HEADER)
+        return MM_CURSOR_IMPORT_INVALID;
+    offset -= CUR_FILE_HEADER;
+    if (offset < directory_bytes || offset % CUR_ROW || !mm_range_contains(bytes, offset, image_bytes))
+        return MM_CURSOR_IMPORT_INVALID;
+
+    dib = body + offset;
+    if (word(dib, 0) != CUR_DIB || word(dib + 4, 0) != width || word(dib + 8, 0) != width * 2 ||
+        word(dib + 12, 0) != 0x00010001UL || word(dib + 16, 0) ||
+        (word(dib + 20, 0) && word(dib + 20, 0) != bits_bytes))
+        return MM_CURSOR_IMPORT_INVALID;
+    for (field = 24; field < CUR_DIB; field += 4)
+        if (word(dib + field, 0))
+            return MM_CURSOR_IMPORT_INVALID;
+
+    fixed[4] = entry[4];
+    fixed[5] = entry[6];
+    fixed[6] = entry[0];
+    fixed[7] = entry[1];
+    dib += CUR_DIB + CUR_PALETTE;
+    /* Preserve the original in-place row transform when entries share image data. */
+    cursor_planes(dib, bits_bytes, width);
+    if (mm_group_add(group, width * width / 4, dib, fixed, NULL) != MM_STORAGE_OK)
+        return MM_CURSOR_IMPORT_STORAGE;
+    return MM_CURSOR_IMPORT_OK;
+}
+
+typedef struct CursorImport
+{
+    MMCollectionStorage storage;
+    MMCollectionHeader wire;
+} CursorImport;
+
+static int write_cursor_group(void *context, const MMStorageWriter *writer)
+{
+    CursorImport *cursor = context;
+    const MMCollectionHeader *wire = &cursor->wire;
+    unsigned char header[20];
+    return mm_collection_header_write(wire, header, sizeof(header)) == MM_STORAGE_OK &&
+           mm_storage_write(&cursor->storage, writer, header, wire->header_bytes,
+                            wire->first_bytes, wire->second_bytes) == MM_STORAGE_OK;
+}
+
+int mm_studio_cursor_import(const MMReadStream *stream, const MMStorageAllocator *allocator,
+                            const MMArchiveWriter *archive, MMChunkRecordKey key,
+                            const MMArchivePayloadOptions *options)
+{
+    const unsigned short order = 1;
+    unsigned char header[CUR_FILE_HEADER];
+    CursorImport cursor = {0};
+    MMCollectionStorage source = {0};
+    MMGroup group = {0};
+    MMU32 entries, bytes, offset, directory_bytes;
+    unsigned char *body;
+    int status = MM_CURSOR_IMPORT_STORAGE;
+
+    if (!stream || stream->length < CUR_FILE_HEADER + CUR_DIRECTORY_ENTRY + CUR_DIB + CUR_PALETTE + 32 * CUR_ROW ||
+        !mm_read_exact(stream, 0, header, sizeof(header)) || word(header, 0) != 0x00020000UL)
+        return MM_CURSOR_IMPORT_INVALID;
+    entries = header[4] | ((MMU32)header[5] << 8);
+    bytes = stream->length - CUR_FILE_HEADER;
+    if (!entries || entries > 0x7fffUL || entries > bytes / CUR_DIRECTORY_ENTRY)
+        return MM_CURSOR_IMPORT_INVALID;
+    directory_bytes = entries * CUR_DIRECTORY_ENTRY;
+    if (mm_storage_init(&source, allocator) != MM_STORAGE_OK ||
+        mm_storage_read(&source, stream, CUR_FILE_HEADER, bytes, 0) != MM_STORAGE_OK ||
+        mm_storage_init(&cursor.storage, allocator) != MM_STORAGE_OK)
+        goto done;
+    group.storage = &cursor.storage;
+    group.fixed_bytes = CURSOR_RECORD;
+    group.free_count = -1;
+    cursor.storage.min_grow[0] = 16 * CURSOR_RECORD;
+    cursor.storage.min_grow[1] = 16 * 8;
+    if (mm_group_reserve(&group, entries, 0, 0) != MM_STORAGE_OK)
+        goto done;
+    body = source.buffers[0].data;
+    for (offset = 0; offset < directory_bytes; offset += CUR_DIRECTORY_ENTRY)
+    {
+        status = cursor_import_row(&group, body, bytes, directory_bytes, body + offset);
+        if (status != MM_CURSOR_IMPORT_OK)
+            goto done;
+    }
+    mm_storage_dispose(&source);
+    if (archive)
+    {
+        MMCollectionHeader *wire = &cursor.wire;
+        wire->kind = MM_COLLECTION_GROUP;
+        wire->big_endian = archive->big_endian;
+        wire->system = archive->system;
+        wire->width = group.fixed_bytes;
+        wire->count = group.count;
+        wire->bytes = group.bytes;
+        wire->free_count = group.free_count;
+        if ((wire->big_endian != 0) != (*(const unsigned char *)&order == 0))
+            mm_group_swap_locations(&group);
+        if (mm_collection_layout(wire) != MM_STORAGE_OK ||
+            mm_archive_write_payload(archive, key, wire->header_bytes + wire->first_bytes + wire->second_bytes,
+                                     options, write_cursor_group, &cursor) != MM_CHUNK_OK)
+            status = MM_CURSOR_IMPORT_STORAGE;
+    }
+done:
+    mm_storage_dispose(&cursor.storage);
+    mm_storage_dispose(&source);
+    return status;
 }

@@ -9767,6 +9767,13 @@ supplies an exact reader over its existing piece table. Both entry points use
 the C cursor for paths, tokens and source positions. A failed refill is
 reported once by the C source reader and stops archive publication.
 
+The Windows cursor importer validates and decodes monochrome DIB rows in C.
+It keeps the mutable body snapshot until the last directory entry so shared
+image offsets see the same in-place transforms as the original importer.
+C writes the cursor group's fixed records, planes and row locations through
+the archive writer, with optional packing. A failed input or invalid row
+stops publication. Kauai resolves paths and supplies file and error services.
+
 `engine-file-policy-test` checks the frozen native snapshot hash for 240 text
 cases and 16 supported memory/file write windows (117,346 bytes), plus pinned
 locks, restoration, partial-I/O errors, overshoot rejection, temporary/read/write/

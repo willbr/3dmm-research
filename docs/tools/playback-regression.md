@@ -42363,3 +42363,41 @@ sequences and both audible PCM captures matched, as did all eight SDL frame,
 presentation and sound-event sequences. All 144 retail comparison verdicts
 matched, including 45 differences and 40 inconclusive comparisons. Evidence
 is in `tmp/c89-chomp-source-stream`.
+
+## C89 Chomp Windows cursor import (9 December 2026)
+
+Chomp reads the Windows cursor directory and monochrome DIB rows from a
+registered file extent. C stages the complete cursor group and writes it
+through the archive writer. The cursor fixture checks original row bytes when
+two directory entries share an image, and confirms that a failed body read or
+invalid later row leaves a previously written chunk intact.
+
+SDL x64, SDL x86 and classic x86 each matched their preceding Chomp build on
+30 successful archives and 26 rejected inputs. The cursor fixtures include
+packed and unpacked 16-pixel, 32-pixel, mixed-size and shared-image groups,
+along with invalid alignment, color count, bit depth and truncation. Cursor
+source diagnostics also matched for missing paths, missing terminators and
+cursor imports after an earlier error. The five same-name source compile
+cases, eight generated Studio archives and the 40,411,649-byte resource
+listing matched.
+
+The cursor tests passed on all three native builds. The Chomp pipeline, 212
+focused tests and 30 C89 syntax checks passed. The changed C source compiled
+in strict C89 on Windows x86 and x64 and Linux x64. Studio rebuilt and Marcus
+relaunched. SDL x64 and classic x86 native round trips matched the previous
+movie bytes and 18 fingerprints each.
+
+Studio's saves, six VMM outputs and rollback state matched the preceding
+build. The first read-only save run showed a different red outline around a
+prop thumbnail in one full-window image. The viewport and saved bytes matched
+on that run. The isolated repeat matched both full-window images, and the
+other seven workflow images matched on the first run. Retail reopened all
+three saved movies with matching actor state in suite `20261209T031243Z-a555780c`.
+
+Playback suite `20261209T031311Z-89ba1d64` completed 48 runs with 16 retained
+retail captures and 32 fresh host captures. Against `20261209T025758Z-2f5f451c`,
+all 251 seek images per player matched. All eight Marcus frame and presentation
+sequences and both audible PCM captures matched, as did all eight SDL frame,
+presentation and sound-event sequences. All 144 retail comparison verdicts
+matched, including 45 differences and 40 inconclusive comparisons. Evidence
+is in `tmp/c89-chomp-cursor-import`.

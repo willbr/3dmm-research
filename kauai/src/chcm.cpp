@@ -16,6 +16,7 @@
 #include "mm/chunky_collection.h"
 #include "mm/chunky_decompile.h"
 #include "mm/file_ops.h"
+#include "mm/studio_resource.h"
 #include <cstring>
 ASSERTNAME
 
@@ -432,169 +433,37 @@ void Compiler::_ParseBodyMidi(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
 /***************************************************************************
     Parse a cursor import command from the source file.
 ***************************************************************************/
-void Compiler::_ParseBodyCursor(bool fPack, ChunkTagOrType ctg, ChunkNumber cno)
+void Compiler::_ParseBodyCursor(bool pack, MMChunkRecordKey key)
 {
-    // These are for parsing a Windows cursor file
-    struct CURDIR
-    {
-        byte dxp;
-        byte dyp;
-        byte bZero1;
-        byte bZero2;
-        short xp;
-        short yp;
-        LegacyLong cb;
-        LegacyLong bv;
-    };
-
-    struct CURH
-    {
-        LegacyLong cbCurh;
-        LegacyLong dxp;
-        LegacyLong dyp;
-        short swOne1;
-        short swOne2;
-        LegacyLong lwZero1;
-        LegacyLong lwZero2;
-        LegacyLong lwZero3;
-        LegacyLong lwZero4;
-        LegacyLong lwZero5;
-        LegacyLong lwZero6;
-        LegacyLong lw1;
-        LegacyLong lw2;
-    };
-
     AssertThis(0);
-    Filename fni;
-    MMBlockFile input = {};
-    const auto files = KauaiWorkingFileServices();
-    MMChunkySourceToken tok;
-    LegacyLong ccurdir, cbBits, cbSrc;
-    CursorOnFile curf;
-    short rgsw[3];
-    byte *prgb;
-    CURDIR *pcurdir;
-    CURH *pcurh;
-    PGeneralGroup pggcurf = pvNil;
-    HQ hq = hqNil;
-
-    if (!_FGetPath(&fni))
+    Filename name;
+    if (!_FGetPath(&name))
     {
         _Error(ertBodyFile);
         _SkipPastTok(ttEndChunk);
         return;
     }
 
-    if (!OpenCompilerInput(fni, files, input))
+    const auto files = KauaiWorkingFileServices();
+    MMBlockFileView input{files, {}};
+    int status = MM_CURSOR_IMPORT_INVALID;
+    if (OpenCompilerInput(name, files, input.extent))
     {
-        _Error(ertReadCursor);
-        goto LFail;
-    }
-
-    cbSrc = static_cast<LegacyLong>(input.length);
-    if (cbSrc < size(rgsw) + size(CURDIR) + size(CURH) + 128 ||
-        !files->read(files->context, input.file, 0, rgsw, sizeof(rgsw)) ||
-        rgsw[0] != 0 || rgsw[1] != 2 || !FIn(ccurdir = rgsw[2], 1, (cbSrc - size(rgsw)) / size(CURDIR)))
-    {
-        _Error(ertReadCursor);
-        goto LFail;
-    }
-
-    cbSrc -= size(rgsw);
-    {
-        auto io = mm_registered_file_block(static_cast<MMRegisteredFile *>(input.file), sizeof(rgsw), cbSrc);
-        io.handles = KauaiHandleServices();
-        if (mm_block_read_handle(&io, 0, cbSrc, true, &hq) != MM_DATA_OK)
+        MMReadStream stream;
+        if (mm_block_file_reader(&input, &stream) == MM_DATA_OK)
         {
-            _Error(ertOom);
-            goto LFail;
+            const auto allocator = Group::CollectionAllocator();
+            const auto archive = _pcfl->WriteOwnerIndex();
+            const MMArchivePayloadOptions options{pack ? PackChunkBlock : nullptr, nullptr, 0};
+            status = mm_studio_cursor_import(&stream, &allocator, FError() ? nullptr : &archive, key, &options);
         }
+        files->release(files->context, input.extent.file);
     }
-    files->release(files->context, input.file);
-    input.file = nullptr;
+    if (status != MM_CURSOR_IMPORT_OK)
+        _Error(status == MM_CURSOR_IMPORT_INVALID ? ertReadCursor : ertOom);
 
-    prgb = (byte *)PvLockHq(hq);
-    pcurdir = (CURDIR *)prgb;
-    if (pvNil == (pggcurf = GeneralGroup::PggNew(size(CursorOnFile), ccurdir)))
-    {
-        _Error(ertOom);
-        goto LFail;
-    }
-    while (ccurdir-- > 0)
-    {
-        cbBits = pcurdir->dxp == 32 ? 256 : 128;
-        if (pcurdir->dxp != pcurdir->dyp || pcurdir->dxp != 16 && pcurdir->dxp != 32 || pcurdir->bZero1 != 0 ||
-            pcurdir->bZero2 != 0 || pcurdir->cb != size(CURH) + cbBits ||
-            !FIn(pcurdir->bv -= size(rgsw), LwMul(rgsw[2], size(CURDIR)), cbSrc - pcurdir->cb + 1) ||
-            CbRoundToLong(pcurdir->bv) != pcurdir->bv)
-        {
-            _Error(ertReadCursor);
-            goto LFail;
-        }
-        curf.curt = curtMonochrome;
-        curf.xp = (byte)pcurdir->xp;
-        curf.yp = (byte)pcurdir->yp;
-        curf.dxp = pcurdir->dxp;
-        curf.dyp = pcurdir->dyp;
-
-        pcurh = (CURH *)PvAddBv(prgb, pcurdir->bv);
-        if (pcurh->cbCurh != size(CURH) - 2 * size(LegacyLong) || pcurh->dxp != pcurdir->dxp ||
-            pcurh->dyp != 2 * pcurdir->dyp || pcurh->swOne1 != 1 || pcurh->swOne2 != 1 || pcurh->lwZero1 != 0 ||
-            (pcurh->lwZero2 != 0 && pcurh->lwZero2 != pcurdir->cb - size(CURH)) || pcurh->lwZero3 != 0 ||
-            pcurh->lwZero4 != 0 || pcurh->lwZero5 != 0 || pcurh->lwZero6 != 0)
-        {
-            _Error(ertReadCursor);
-            goto LFail;
-        }
-
-        // The bits are stored in upside down DIB order!
-        ReversePb(pcurh + 1, pcurdir->cb - size(CURH));
-        SwapBytesRglw(pcurh + 1, (pcurdir->cb - size(CURH)) / size(int32_t));
-
-        if (pcurdir->dxp == 16)
-        {
-            // need to consolidate the bits, because they are stored 4 bytes per
-            // row (2 bytes wasted) instead of 2 bytes per row.
-            LegacyLong csw = 32;
-            short *pswSrc, *pswDst;
-
-            pswSrc = pswDst = (short *)(pcurh + 1);
-            while (csw-- != 0)
-            {
-                *pswDst++ = *pswSrc++;
-                pswSrc++;
-            }
-        }
-
-        if (!pggcurf->FInsert(pggcurf->IvMac(), (LegacyLong)curf.dxp * curf.dyp / 4, pcurh + 1, &curf))
-        {
-            _Error(ertOom);
-            goto LFail;
-        }
-        pcurdir++;
-    }
-
-LFail:
-    // success comes through here also
-    if (input.file)
-        files->release(files->context, input.file);
-    if (hqNil != hq)
-    {
-        UnlockHq(hq);
-        FreePhq(&hq);
-    }
-
-    if (!FError())
-    {
-        if (!_FWriteResource(fPack, pggcurf->CbOnFile(), {ctg, cno}, pggcurf,
-            [](void *value, PDataBlock block) { return static_cast<PGeneralGroup>(value)->FWrite(block); }))
-        {
-            _Error(ertOom);
-        }
-    }
-    ReleasePpo(&pggcurf);
-
-    if (mm_chunky_input_next(&_input, &tok, MM_CHUNKY_READ_CLEAN) && ttEndChunk != tok.kind)
+    MMChunkySourceToken token;
+    if (mm_chunky_input_next(&_input, &token, MM_CHUNKY_READ_CLEAN) && token.kind != ttEndChunk)
     {
         _Error(ertNeedEndChunk);
         _SkipPastTok(ttEndChunk);
@@ -677,7 +546,7 @@ void Compiler::_ParseSpecialBody(int kind, bool pack, MMChunkRecordKey key, cons
     case ttMask: _ParseBodyBitmap(pack, kind == ttMask, key.ctg, key.cno); break;
     case ttPalette: _ParseBodyPalette(pack, key.ctg, key.cno); break;
     case ttMidi: _ParseBodyMidi(pack, key.ctg, key.cno); break;
-    case ttCursor: _ParseBodyCursor(pack, key.ctg, key.cno); break;
+    case ttCursor: _ParseBodyCursor(pack, key); break;
     case ttAl:
     case ttGl:
     case ttAg:

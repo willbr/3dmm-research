@@ -1,6 +1,7 @@
 /* Studio Kidspace descriptors, representations and monochrome cursors. */
 #ifndef MM_ENGINE_STUDIO_RESOURCE_H
 #define MM_ENGINE_STUDIO_RESOURCE_H
+#include "chunk_storage.h"
 #include "collection_storage.h"
 #include "pixel_raster.h"
 #include "resource_cache.h"
@@ -125,6 +126,19 @@ extern "C"
     /* Pick the first largest supported monochrome image that fits. Bounds and
      * hotspots use pixels. Output is unchanged on failure. */
     int mm_studio_cursor_read(const MMReadStream *, int width, int height, MMStudioCursor *);
+
+    enum MMStudioCursorImportResult
+    {
+        MM_CURSOR_IMPORT_OK,
+        MM_CURSOR_IMPORT_INVALID,
+        MM_CURSOR_IMPORT_STORAGE
+    };
+    /* Import 16- or 32-pixel Windows monochrome cursor rows in directory order.
+     * All rows are staged before archive publication. A null archive validates
+     * and stages the same rows without writing. Storage errors include failure
+     * to read the body after the directory header has been validated. */
+    int mm_studio_cursor_import(const MMReadStream *, const MMStorageAllocator *, const MMArchiveWriter *,
+                                MMChunkRecordKey, const MMArchivePayloadOptions *);
 #ifdef __cplusplus
 }
 #endif
