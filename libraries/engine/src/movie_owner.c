@@ -81,7 +81,7 @@ static int open_session(void *resources, MMU32 *number, MMMovieSession **out, co
     return status == MM_MOVIE_OK;
 }
 
-static int load_session_rollcall(MMMovieState *, const MMRollCallBinding *);
+static int load_session_rollcall(MMMovieState *, const MMMovieOwnerServices *);
 
 static MMArchiveWriter movie_archive(void *resources, const MMMovieOwnerServices *s)
 {
@@ -117,7 +117,7 @@ int mm_movie_load(MMMovieState *m, void *path, MMU32 number, const MMMovieOwnerS
     loaded.movieNumber = number;
     if (!open_session(loaded.resources, &loaded.movieNumber, &loaded.session, &s->session) ||
         !mm_movie_init_actors(&loaded, s) ||
-        !load_session_rollcall(&loaded, &s->rollcall))
+        !load_session_rollcall(&loaded, s))
     {
         mm_movie_state_dispose(&loaded, s);
         return 0;
@@ -270,8 +270,10 @@ static int read_session_rollcall(void *context, MMU32 position, const MMChunkEnt
     return status == MM_CHUNK_OK ? MM_MOVIE_OK : MM_MOVIE_IO;
 }
 
-static int load_session_rollcall(MMMovieState *movie, const MMRollCallBinding *binding)
+static int load_session_rollcall(MMMovieState *movie, const MMMovieOwnerServices *services)
 {
+    const MMRollCallBinding *binding = &services->rollcall;
+    MMMovieRollCallRead read = services->session.graph || binding->cache ? read_session_rollcall : NULL;
     RollCallLoad load;
     MMU32 cursor = 0;
     int status;
@@ -280,7 +282,7 @@ static int load_session_rollcall(MMMovieState *movie, const MMRollCallBinding *b
     load.actors = &movie->actors;
     load.limit = &movie->actorIdLimit;
     load.reader = &binding->reader;
-    status = mm_movie_session_visit_rollcall(movie->session, &cursor, &load, read_session_rollcall, read_rollcall_payload);
+    status = mm_movie_session_visit_rollcall(movie->session, &cursor, &load, read, read_rollcall_payload);
     if (status == MM_MOVIE_OK)
         return 1;
     return rollcall_result(status == MM_MOVIE_IO ? MM_CHUNK_BAD_FILE : MM_CHUNK_NOT_FOUND, binding);

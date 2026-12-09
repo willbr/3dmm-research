@@ -98,13 +98,60 @@ MMMovieSessionGraph mm_movie_owner_graph(MMChunkOwnerRead *reader)
     return graph;
 }
 
+static void cache_access(void *context, MMChunkAccess *out)
+{
+    *out = mm_resource_cache_chunks(context);
+}
+
+static int cache_payload(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
+{
+    const MMResourceCache *cache = context;
+    MMChunkOwnerRead *reader = mm_resource_cache_reader(cache);
+    const MMHandleServices *handles = cache->services.handles;
+    int result, status;
+    if (!entry)
+        return MM_MOVIE_BAD_FILE;
+    /* Preserve an archive's explicit decoder when the cache did not bind a new one. */
+    if (!handles || !handles->decode || (handles == reader->payloads.handles && reader->payloads.decode))
+        status = mm_chunk_read_payload(&reader->payloads, reader, entry->type, entry->number, receive, out, &result);
+    else
+        status = mm_resource_cache_visit_payload(context, entry->type, entry->number, NULL, NULL, receive, out, &result);
+    return status == MM_CHUNK_OK ? result :
+           status == MM_CHUNK_NOT_FOUND ? MM_MOVIE_ASSET_NOT_FOUND : MM_MOVIE_BAD_FILE;
+}
+
+static int cache_read(void *context, void *request, MMU32 position, const MMChunkEntry *entry, void *bytes, MMU32 size)
+{
+    MovieBlockRead read;
+    int status;
+    (void)request;
+    (void)position;
+    read.bytes = bytes;
+    read.size = size;
+    status = cache_payload(context, entry, read_exact_payload, &read);
+    return status == MM_MOVIE_ASSET_NOT_FOUND ? MM_MOVIE_BAD_FILE : status;
+}
+
+static int cache_name(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
+{
+    return owner_name(mm_resource_cache_reader(context), entry, receive, out);
+}
+
+static int cache_stored(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
+{
+    return owner_stored(mm_resource_cache_reader(context), entry, receive, out);
+}
+
 MMMovieSessionGraph mm_movie_cache_graph(const MMResourceCache *cache)
 {
     MMMovieSessionGraph empty = {0};
-    MMChunkOwnerRead *reader = mm_resource_cache_reader(cache);
+    MMMovieSessionGraph graph = {NULL, cache_access, cache_read, cache_payload, cache_name, cache_stored};
     if (cache && cache->wire_reader)
         return mm_archive_reader_graph(cache->wire_reader);
-    return reader ? mm_movie_owner_graph(reader) : empty;
+    if (!mm_resource_cache_reader(cache))
+        return empty;
+    graph.context = (void *)cache;
+    return graph;
 }
 
 static int movie_chunk_status(int status)
@@ -750,8 +797,16 @@ int mm_movie_session_visit_rollcall(const MMMovieSession *movie, MMU32 *cursor, 
         if (mm_chunk_find(&access, child.type, child.number, &position) != MM_CHUNK_OK ||
             mm_chunk_at(&access, position, &entry) != MM_CHUNK_OK)
             return MM_MOVIE_ROLLCALL_NOT_FOUND;
-        status = read ? read(context, position, &entry, receive)
-                      : movie->graph.payload(movie->graph.context, &entry, receive, context);
+        if (read)
+            status = read(context, position, &entry, receive);
+        else
+        {
+            status = movie->graph.payload(movie->graph.context, &entry, receive, context);
+            if (status == MM_MOVIE_ASSET_NOT_FOUND)
+                status = MM_MOVIE_ROLLCALL_NOT_FOUND;
+            else if (status == MM_MOVIE_BAD_FILE)
+                status = MM_MOVIE_IO;
+        }
         if (status == MM_MOVIE_OK)
             *cursor = i + 1;
         return status;

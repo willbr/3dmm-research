@@ -75,8 +75,8 @@ struct MMChunkOwnerRead;
 /* Borrow the owner reader for the graph's lifetime. Each operation resolves
  * the current table or extent through the storage binding. */
 MMMovieSessionGraph mm_movie_owner_graph(struct MMChunkOwnerRead *);
-/* Borrow the live owner or the stored reader retained by the cache.
- * Unsupported caches return an empty graph. */
+/* Borrow the live resource cache and its handle decoder, or the stored reader
+ * with its admission limits. Unsupported caches return an empty graph. */
 MMMovieSessionGraph mm_movie_cache_graph(const struct MMResourceCache *);
 
 /* Read an ACTR and the PATH/GGAE children at slot zero from their owning
@@ -303,8 +303,9 @@ typedef int (*MMMovieRollCallRead)(void *, MMU32 position, const MMChunkEntry *,
  * the cursor at zero. A custom reader supplies a decoded stream to receive
  * with the same context. NULL uses the session's graph provider. Both calls
  * are synchronous and return movie statuses. The cursor advances only on
- * success. MM_MOVIE_ASSET_NOT_FOUND ends the traversal, and
- * MM_MOVIE_ROLLCALL_NOT_FOUND means the link's target is missing. */
+ * success. MM_MOVIE_ASSET_NOT_FOUND ends the traversal. For graph reads,
+ * MM_MOVIE_ROLLCALL_NOT_FOUND includes a missing extent, and MM_MOVIE_IO
+ * includes a rejected payload. */
 int mm_movie_session_visit_rollcall(const MMMovieSession *, MMU32 *cursor, void *context,
                                     MMMovieRollCallRead, MMMovieReceiveBytes receive);
 

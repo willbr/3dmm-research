@@ -43771,3 +43771,23 @@ consecutive duplicates. SDL sound requests and the two audible Marcus PCM
 captures matched after trimming silence. All 36 retail verdicts matched,
 including 17 existing differences and eight inconclusive results. Evidence
 is in `tmp/c89-rollcall-cache-decoder`.
+
+## Retained movie graph uses the live cache decoder (9 December 2026)
+
+Studio's retained graph reads fixed records and decoded streams through the
+live cache, including the actor roll call on movie open. The core link test
+saves and reopens a movie with a packed MVIE header and packed actor table
+and verifies that both use the configured codec. The standalone archive
+reader continues to enforce its budgets for stored movies. All 64 focused
+x64 checks and five standalone x86 checks passed. The native Preview session
+retained fingerprint `34267E40`.
+
+Playback suite `20261209T111636Z-98f41909` completed 12 runs across the
+caption draft save and actor and scene sound edit movies, with four retained
+retail captures and eight fresh Studio and Marcus runs. Compared with
+`20261209T110848Z-8efbe0cc`, both players matched all six seek images,
+authored playback frames, and ordered playback images after collapsing
+consecutive duplicates. SDL sound requests and the two audible Marcus PCM
+captures matched after trimming silence. All 36 retail verdicts matched,
+including 17 existing differences and eight inconclusive results. Evidence
+is in `tmp/c89-retained-cache-graph`.

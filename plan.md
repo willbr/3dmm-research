@@ -5047,11 +5047,14 @@ cache's bound handle decoder. The movie owner supplies tag and text services
 and reports missing links and extents. A rejected packed decode preserves
 the previous movie and its actor references.
 
-Route retained Studio movie graph reads through the live resource cache's
-payload provider. The private archive graph currently uses the native
-built-in decoder, while the cache can select Studio's registered codecs.
-Use the same decoder across the graph and roll-call reads while preserving
-missing-extent diagnostics and the standalone archive reader's budgets.
+Studio's retained movie graph now reads fixed records and decoded streams
+through its live resource cache. Movie open reads the roll-call payload from
+that graph and distinguishes missing extents from rejected payloads. Stored
+archive graphs still use the archive reader's admission checks.
+
+Share roll-call graph lookup with movie composition. Resolve the table from
+the composition source archive and retain its local actor tag references
+and ID remapping through merge, undo and save.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

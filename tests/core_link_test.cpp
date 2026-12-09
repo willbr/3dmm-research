@@ -2175,8 +2175,26 @@ static void TestRollCallStorageBaseline()
     vpcodmUtil = &configured;
     Check(file->FPackData(kctgGst, number) && file->FPacked(kctgGst, number));
     Check(resources && mm_movie_init_actors(&loaded, &services) && mm_movie_load_bound_rollcall(resources->CoreCache(), root, &loaded.actors, &limit, &rollCall));
+
+    // Force a packed MVIE header to exercise the retained graph's fixed read.
+    // The normal packer declines envelopes larger than the eight-byte header.
+    byte header[MM_MOVIE_PREFIX_BYTES];
+    byte packed[64] = {'K', 'C', 'D', '2', 0, 0, 0, sizeof(header)};
+    MMI32 packedBytes;
+    Check(file->FFind(kctgMvie, root, &block) && block.FReadRgb(header, sizeof(header), 0));
+    Check(mm_codec_encode(MM_CODEC_KCD2, header, sizeof(header), packed + 8, sizeof(packed) - 8,
+                          &packedBytes, nullptr) == MM_DATA_OK);
+    Check(file->FPutPv(packed, packedBytes + 8, kctgMvie, root));
+    file->SetPacked(kctgMvie, root, true);
+    Filename savedMovie;
+    Check(savedMovie.FGetTemp() && file->FSaveACopy(kctgSoc, &savedMovie));
+    {
+        MovieStateFixture reopened;
+        Check(reopened.Load(savedMovie, root, services) && reopened.actors.count == loaded.actors.count &&
+              reopened.actorIdLimit == limit);
+    }
     vpcodmUtil = saved;
-    Check(codec.conversions == 2 && loaded.actors.count == table->count);
+    Check(savedMovie.FDelete() && codec.conversions == 4 && loaded.actors.count == table->count);
     for (MMU32 i = 0; i < loaded.actors.count; ++i)
     {
         const void *characters;

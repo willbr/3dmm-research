@@ -1374,6 +1374,12 @@ the handle decoder already bound to the live resource cache. The cache
 selects the active registry for packed GST data. The roll-call binding
 supplies text and tag services and the missing-table diagnostic.
 
+Live movie graphs now use the cache's decoder for fixed records and decoded
+streams. Movie open reads the actor table from this graph, with distinct
+statuses for missing extents and rejected payloads. Names and stored bytes
+still come from the owning archive. Stored archive graphs use the bounded
+archive reader, including its admission reports.
+
 ### Owning file-piece tables
 
 `mm/piece_table.h` and `piece_table.c` own FileByteStream's piece storage
