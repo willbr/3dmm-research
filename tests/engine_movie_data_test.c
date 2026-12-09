@@ -120,6 +120,7 @@ static void actors(void)
     unsigned char bytes[28];
     MMMemoryStream memory;
     MMMovieActor actor;
+    MMU32 reserved;
     MMI32 limit;
     int big, index, bad_source, result;
     for (big = 0; big <= 1; ++big)
@@ -133,6 +134,9 @@ static void actors(void)
                 put32(bytes + 16, 0xdeadbeefUL, big);
                 put32(bytes + 20, 0x544d504cUL, big);
                 put32(bytes + 24, 0x12345678UL, big);
+                mm_movie_actor_fields(bytes, big, &actor, &reserved);
+                CHECK(actor.actor_id == ids[index] && actor.source_id == (bad_source ? -1 : 0) &&
+                      actor.reference_count == -3 && reserved == 0xdeadbeefUL);
                 CHECK(mm_memory_stream_init(&memory, bytes, sizeof(bytes)));
                 actor.actor_id = 123;
                 limit = 7;

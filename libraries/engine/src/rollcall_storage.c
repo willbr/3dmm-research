@@ -74,8 +74,12 @@ int mm_rollcall_table_extra(const MMRollCallTable *t, MMU32 i, void *out)
     if (i >= t->count || (!out && t->stride > 4))
         return 0;
     if (t->stride > 4)
-        memcpy(out, t->storage.buffers[1].data + i * t->stride + 4, t->stride - 4);
+        memcpy(out, mm_rollcall_table_extra_bytes(t, i), t->stride - 4);
     return 1;
+}
+const unsigned char *mm_rollcall_table_extra_bytes(const MMRollCallTable *t, MMU32 i)
+{
+    return i < t->count && t->stride > 4 ? t->storage.buffers[1].data + i * t->stride + 4 : NULL;
 }
 int mm_rollcall_table_set_extra(MMRollCallTable *t, MMU32 i, const void *extra)
 {

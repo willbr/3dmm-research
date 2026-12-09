@@ -44,6 +44,10 @@ extern "C"
     int mm_movie_read_header(const MMReadStream *stream, MMMovieHeader *header);
     int mm_movie_read_actor(const MMReadStream *stream, int big_endian, MMMovieActor *actor,
                                   MMI32 *actor_id_limit);
+    /* Decode a complete row for inspection without validating IDs or opening
+     * its tag. The optional reserved field is the raw disk pointer slot. */
+    void mm_movie_actor_fields(const unsigned char bytes[MM_MOVIE_ACTOR_BYTES], int big_endian,
+                                MMMovieActor *, MMU32 *reserved);
     void mm_movie_write_actor(const MMMovieActor *, unsigned char bytes[28], int big_endian);
 
     /* Strict, dense general string-table layout validation. max_bytes is the

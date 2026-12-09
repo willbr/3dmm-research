@@ -4901,8 +4901,14 @@ registered reader. Chomp and the legacy archive factory share the read-open
 path. The source emitter borrows the typed reader for listing. Movie Chomp
 supplies that reader from its existing archive and retains its movie hooks.
 
-Next, migrate Movie Chomp's source-list and roll-call decoding to the shared
-C89 movie readers and verify its movie-specific listing against real files.
+Movie Chomp now follows the authored source-list and roll-call links through
+the typed C89 archive reader, decodes the GST payloads, and visits their rows
+through the shared dense string-table storage. The roll-call listing shares
+field decoding with movie loading and preserves its raw reserved field.
+The command now uses the supplied movie path.
+
+Next, move Movie Chomp's scene directory and scene header reads onto the
+shared C89 movie graph and verify the structured scene output.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

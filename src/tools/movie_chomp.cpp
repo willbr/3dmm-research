@@ -1,7 +1,9 @@
 #include "movie_chomp.h"
 #include "handle_services.h"
+#include "movie_archive_host.h"
 #include "mm/actor_persistence.h"
 #include "mm/chunky_decompile.h"
+#include "mm/movie_table_listing.h"
 #include "mm/wide.h"
 #include "actor.h"
 
@@ -21,7 +23,6 @@ SCEN
 
 */
 
-const ChildChunkID kchidGstSource = 1;
 const ChunkNumber movie_chunk_number = 0;
 
 void __cdecl FrameMain(void) {
@@ -123,10 +124,6 @@ int __cdecl main(int cpszs, char *prgpszs[])
         }
     }
 
-    fCompile = fFalse;
-    stn = PszLit("C:/Users/wjbr/src/lib3dmm/walk.3mm");
-    AssertDo(fniSrc.FBuildFromPath(&stn), 0);
-
     if (fniSrc.Ftg() == ftgNil)
     {
         fprintf(stderr, "Missing source file name\n\n");
@@ -143,8 +140,10 @@ int __cdecl main(int cpszs, char *prgpszs[])
             goto LUsage;
         }
         pcfl = chcm.PcflCompile(&fniSrc, &fniDst, &mssioError);
+        const bool compiled = pcfl != nullptr;
+        ReleasePpo(&pcfl);
         FileObject::ShutDown();
-        return pvNil == pcfl;
+        return !compiled;
     }
     else
     {
@@ -196,165 +195,64 @@ const auto kbomLong = 0xC0000000;
 
 RTCLASS(MovieDecompiler)
 
-void DumpSourceList(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pmsnkError)
+static void DumpMovieTableName(const MMMovieListingRow &row)
 {
-    short bo =  1;
-    short osk=771;
-    DataBlock data_block;
-
-    ChildChunkIdentification kid;
-    PStringTable_GST pgstSource;
-
-    printf("\tsource_list = {\n");
-
-    if (pcflSrc->FGetKidChidCtg(kctgMvie, movie_chunk_number, kchidGstSource, kctgGst, &kid) &&
-        pcflSrc->FFind(kid.cki.ctg, kid.cki.cno, &data_block))
-    {
-        pgstSource = StringTable_GST::PgstRead(&data_block, &bo, &osk);
-        if (pvNil != pgstSource)
-        {
-            String stn1;
-            String stn2;  
-            long iv, ivMac;
-            long cbExtra;
-            void *pvExtra = pvNil;
-
-            cbExtra = pgstSource->CbExtra();
-            AssertIn(cbExtra, 0, kcbMax);
-            ivMac = pgstSource->IvMac();
-
-            if (cbExtra > 0 && !FAllocPv(&pvExtra, cbExtra, fmemNil, mprNormal))
-                return;
-
-            for (iv = 0; iv < ivMac; iv++)
-            {
-                if (pgstSource->FFree(iv))
-                {
-                    puts(PszLit("\tFREE"));
-                    continue;
-                }
-                printf(PszLit("\t\tITEM("));
-
-                pgstSource->GetStn(iv, &stn2);
-                stn2.FExpandControls();
-                stn1.FFormatSz(PszLit("%s"), &stn2);
-                printf("\"%s\"", stn1.Psz());
-
-                if (cbExtra > 0)
-                {
-                    long extra;
-                    pgstSource->GetExtra(iv, pvExtra);
-                    // printf("%zu\n", cbExtra);
-                    // printf("%zu\n", sizeof(long));
-
-                    extra = *(long*)pvExtra;
-                    printf(", %ld", extra);
-
-                    // _bsf.FReplace(pvExtra, cbExtra, 0, _bsf.IbMac());
-                    // _DumpBsf(2);
-                }
-                puts(")");
-            }
-
-            FreePpv(&pvExtra);
-        }
-    }
-
-    printf("\t}\n");
+    String name;
+    name.SetRgch(const_cast<achar *>(static_cast<const achar *>(row.name)), row.units);
+    name.FExpandControls();
+    char text[kcchTotSz];
+    name.GetSzs(text);
+    printf("\t\tITEM(\"%s\"", text);
 }
 
-void DumpRollcall(PChunkyFile pcfl, PMSNK pmsnk, PMSNK pmsnkError)
+static void DumpSourceRow(void *, const MMMovieListingRow *row)
 {
-    DataBlock data_block;
-    ChildChunkIdentification kid;
-    short bo =  1;
-    short osk=771;
-    PStringTable_GST ppgst;
+    DumpMovieTableName(*row);
+    if (row->has_extra)
+        printf(", %ld", static_cast<long>(row->source_id));
+    puts(")");
+}
 
-    puts("\trollcall = {");
-
-    if (!pcfl->FGetKidChidCtg(kctgMvie, movie_chunk_number, 0, kctgGst, &kid) ||
-        !pcfl->FFind(kid.cki.ctg, kid.cki.cno, &data_block))
+static void DumpRollcallRow(void *, const MMMovieListingRow *row)
+{
+    DumpMovieTableName(*row);
+    if (row->has_extra)
     {
-        Bug("failed to read rollcall");
-        goto LFail;
+        const auto &actor = row->actor;
+        String templateTag;
+        templateTag.FFormatSz(PszLit("%f"), static_cast<LegacyUlong>(actor.template_type));
+        char tag[kcchTotSz];
+        templateTag.GetSzs(tag);
+        printf(", {\n");
+        printf("\t\t\tarid=%d,\n", static_cast<int>(actor.actor_id));
+        printf("\t\t\tcactRef=%d,\n", static_cast<int>(actor.reference_count));
+        printf("\t\t\tgrfbrws=%u,\n", static_cast<unsigned>(actor.browser_flags));
+        printf("\t\t\tTAG(\n");
+        printf("\t\t\t\ttagTmpl.cno=%d,\n", static_cast<int>(mm_signed_word(actor.template_number)));
+        printf("\t\t\t\ttagTmpl='%s',\n", tag);
+        printf("\t\t\t\ttagTmpl._pcrfPad=%u,\n", static_cast<unsigned>(row->reserved));
+        printf("\t\t\t\ttagTmpl.sid=%d\n", static_cast<int>(actor.source_id));
+        printf("\t\t\t)}\n");
     }
+    puts("\t\t)");
+}
 
-    ppgst = StringTable_GST::PgstRead(&data_block, &bo);
-    if (pvNil != ppgst)
-    {
-        String stn1;
-        String stn2;  
-        long iv, ivMac;
-        long cbExtra;
-        void *pvExtra = pvNil;
-
-        cbExtra = ppgst->CbExtra();
-        AssertIn(cbExtra, 0, kcbMax);
-        ivMac = ppgst->IvMac();
-
-        if (cbExtra > 0 && !FAllocPv(&pvExtra, cbExtra, fmemNil, mprNormal))
-            return;
-
-        for (iv = 0; iv < ivMac; iv++)
-        {
-            if (ppgst->FFree(iv))
-            {
-                puts(PszLit("\tFREE"));
-                continue;
-            }
-            printf(PszLit("\t\tITEM("));
-
-            ppgst->GetStn(iv, &stn2);
-            stn2.FExpandControls();
-            stn1.FFormatSz(PszLit("%s"), &stn2);
-            printf("\"%s\"", stn1.Psz());
-
-            if (cbExtra > 0)
-            {
-                RollCallActorEntryOnFile mactr;
-                ppgst->GetExtra(iv, &mactr);
-                // printf("%zu\n", cbExtra);
-                // printf("%zu\n", sizeof(long));
-
-                // extra = *(long*)pvExtra;
-                // printf(", %ld", extra);
-
-                // _bsf.FReplace(pvExtra, cbExtra, 0, _bsf.IbMac());
-                // _DumpBsf(2);
-
-                printf(", {\n");
-                printf("\t\t\tarid=%d,\n", mactr.arid);
-                printf("\t\t\tcactRef=%d,\n", mactr.cactRef);
-                printf("\t\t\tgrfbrws=%u,\n", mactr.grfbrws);
-
-                {
-                    printf("\t\t\tTAG(\n");
-                    printf("\t\t\t\ttagTmpl.cno=%d,\n", mactr.tagTmpl.cno);
-
-                    String template_tag;
-                    template_tag.FFormatSz(PszLit("%f"), mactr.tagTmpl.ctg);
-                    printf("\t\t\t\ttagTmpl='%s',\n", template_tag.Psz());
-
-                    printf("\t\t\t\ttagTmpl._pcrfPad=%u,\n", mactr.tagTmpl._pcrfPad);
-                    printf("\t\t\t\ttagTmpl.sid=%d\n", mactr.tagTmpl.sid);
-                    printf("\t\t\t)");
-                }
-
-
-                printf("}\n");
-            }
-            puts("\t\t)");
-        }
-
-        FreePpv(&pvExtra);
-    }
-
-
-LFail:
+static bool DumpMovieTable(MMChunkOwnerRead *reader, MMMovieListingTable kind, PMSNK errors)
+{
+    const MMStringReadProfile text = {sizeof(achar), koskCur, KauaiArchiveConvertText, nullptr};
+    const bool sources = kind == MM_MOVIE_LIST_SOURCES;
+    puts(sources ? "\tsource_list = {" : "\trollcall = {");
+    const int result = mm_movie_list_table(reader, movie_chunk_number, kind, &text,
+                                          sources ? DumpSourceRow : DumpRollcallRow, nullptr);
     puts("\t}");
+    if (result == MM_CHUNK_OK || (sources && result == MM_CHUNK_NOT_FOUND))
+        return true;
+    if (result == MM_CHUNK_NOT_FOUND)
+        errors->ReportLine(PszLit("Couldn't read movie roll call"));
+    else
+        errors->ReportLine(PszLit("File corrupt or not the requested collection"));
+    return false;
 }
-
 
 void DumpSceneEvents(PChunkyFile pcfl, PMSNK pmsnk, PMSNK pmsnkError, ChunkNumber cno)
 {
@@ -745,30 +643,33 @@ LFail:
 ***************************************************************************/
 bool MovieDecompiler::FDecompileMovie(PChunkyFile pcflSrc, PMSNK pmsnk, PMSNK pmsnkError)
 {
+    DataBlock data_block;
+    MovieFilePrefix mfp;
+    if (!pcflSrc->FFind(kctgMvie, movie_chunk_number, &data_block) ||
+        !data_block.FUnpackData() || data_block.Cb() < sizeof(mfp) ||
+        !data_block.FReadRgb(&mfp, sizeof(mfp), 0))
+    {
+        pmsnkError->ReportLine(PszLit("Couldn't read movie header"));
+        return false;
+    }
+
     String movie_name;
     pcflSrc->FGetName(kctgMvie, movie_chunk_number, &movie_name);
-    
-    DataBlock data_block; 
-    pcflSrc->FFind(kctgMvie, movie_chunk_number, &data_block);
 
     printf("Movie(\n");
-
-    MovieFilePrefix mfp;
-    data_block.FReadRgb(&mfp, size(MovieFilePrefix), 0);
-
     printf("\tname=\"%s\",\n", movie_name.Psz());
     printf("\tbo=%d,\n", mfp.bo);
     printf("\tosk=%d,\n", mfp.osk);
     printf("\tdver={swCur=%d, swBack=%d}\n", mfp.dver._swCur, mfp.dver._swBack);
 
-    DumpSourceList(pcflSrc, pmsnk, pmsnkError);
-    DumpRollcall(pcflSrc, pmsnk, pmsnkError);
+    const bool sources = DumpMovieTable(pcflSrc->ReadOwner(), MM_MOVIE_LIST_SOURCES, pmsnkError);
+    const bool rollcall = DumpMovieTable(pcflSrc->ReadOwner(), MM_MOVIE_LIST_ROLLCALL, pmsnkError);
 
     DumpScenes(pcflSrc, pmsnk, pmsnkError);
 
     printf(")\n");
 
-    return fTrue;
+    return sources && rollcall;
 }
 
 namespace {

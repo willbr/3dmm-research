@@ -44,6 +44,19 @@ int mm_movie_read_header(const MMReadStream *stream, MMMovieHeader *header)
     *header = result;
     return MM_MOVIE_OK;
 }
+void mm_movie_actor_fields(const unsigned char bytes[MM_MOVIE_ACTOR_BYTES], int big_endian,
+                            MMMovieActor *actor, MMU32 *reserved)
+{
+    actor->actor_id = signed32(word32(bytes, big_endian));
+    actor->reference_count = signed32(word32(bytes + 4, big_endian));
+    actor->browser_flags = word32(bytes + 8, big_endian);
+    actor->source_id = signed32(word32(bytes + 12, big_endian));
+    if (reserved)
+        *reserved = word32(bytes + 16, big_endian);
+    actor->template_type = word32(bytes + 20, big_endian);
+    actor->template_number = word32(bytes + 24, big_endian);
+}
+
 int mm_movie_read_actor(const MMReadStream *stream, int big_endian, MMMovieActor *actor,
                               MMI32 *actor_id_limit)
 {
@@ -53,12 +66,7 @@ int mm_movie_read_actor(const MMReadStream *stream, int big_endian, MMMovieActor
         return MM_MOVIE_BAD_FILE;
     if (!mm_read_exact(stream, 0, bytes, sizeof(bytes)))
         return MM_MOVIE_IO;
-    result.actor_id = signed32(word32(bytes, big_endian));
-    result.reference_count = signed32(word32(bytes + 4, big_endian));
-    result.browser_flags = word32(bytes + 8, big_endian);
-    result.source_id = signed32(word32(bytes + 12, big_endian));
-    result.template_type = word32(bytes + 20, big_endian);
-    result.template_number = word32(bytes + 24, big_endian);
+    mm_movie_actor_fields(bytes, big_endian, &result, NULL);
     if (result.actor_id == -1 || result.actor_id == 0x7fffffffL || result.source_id < 0)
         return MM_MOVIE_BAD_FILE;
     *actor = result;

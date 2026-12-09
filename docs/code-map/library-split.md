@@ -9838,6 +9838,14 @@ routine. The source emitter uses the typed owner for index, name and payload
 access. Movie Chomp borrows the same view from its legacy archive and supplies
 its existing movie-specific body hooks.
 
+Movie Chomp reads source-list and roll-call rows through
+`mm_movie_list_table`. C selects the authored `MVIE` child and visits the
+decoded GST with the shared dense table reader. The movie actor field decoder
+also serves structured listing. Listing keeps the raw reserved tag word and
+legacy host-order interpretation of GST extras. Movie loading still validates
+the decoded IDs before accepting an actor. The tool supplies name conversion,
+printing, and diagnostics.
+
 `mm_chunky_compile_file` opens the registered source and runs the shared
 file-text translator before destination creation. It releases a short file
 after snapshotting its translated bytes. At the streaming threshold it keeps

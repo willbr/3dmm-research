@@ -1,0 +1,77 @@
+#include "mm/movie_table_listing.h"
+#include "mm/rollcall_storage.h"
+#include "mm/wide.h"
+#include <string.h>
+
+typedef struct MovieListing
+{
+    MMMovieListingTable kind;
+    const MMStringReadProfile *text;
+    void (*row)(void *, const MMMovieListingRow *);
+    void *context;
+} MovieListing;
+
+static int list_rows(const MovieListing *listing, const MMRollCallTable *table)
+{
+    const unsigned short native_order = 1;
+    const int native_big = *(const unsigned char *)&native_order == 0;
+    const MMU32 extra_bytes = table->stride - 4;
+    MMU32 index;
+    if (extra_bytes && (extra_bytes < 4 ||
+        (listing->kind == MM_MOVIE_LIST_ROLLCALL && extra_bytes != MM_MOVIE_ACTOR_BYTES)))
+        return MM_CHUNK_BAD_FILE;
+    for (index = 0; index < table->count; ++index)
+    {
+        MMMovieListingRow row = {0};
+        const unsigned char *extra = mm_rollcall_table_extra_bytes(table, index);
+        if (!mm_rollcall_table_name(table, index, &row.name, &row.units))
+            return MM_CHUNK_BAD_FILE;
+        row.has_extra = extra != NULL;
+        if (extra && listing->kind == MM_MOVIE_LIST_ROLLCALL)
+            mm_movie_actor_fields(extra, native_big, &row.actor, &row.reserved);
+        else if (extra)
+        {
+            MMU32 id;
+            memcpy(&id, extra, sizeof(id));
+            row.source_id = mm_signed_word(id);
+        }
+        listing->row(listing->context, &row);
+    }
+    return MM_CHUNK_OK;
+}
+
+static int read_table(void *context, const MMReadStream *stream)
+{
+    const MovieListing *listing = context;
+    const MMStringReadProfile *text = listing->text;
+    MMRollCallTable table;
+    int result = MM_CHUNK_BAD_FILE;
+    if (mm_rollcall_table_init(&table, 0, text->unit, text->system, 0, NULL) != MM_STORAGE_OK)
+        return result;
+    if (mm_rollcall_table_read(&table, stream, text->convert, text->context, NULL) == MM_STORAGE_OK)
+        result = list_rows(listing, &table);
+    mm_rollcall_table_dispose(&table);
+    return result;
+}
+
+int mm_movie_list_table(MMChunkOwnerRead *reader, MMU32 movie, MMMovieListingTable kind,
+                        const MMStringReadProfile *text, void (*row)(void *, const MMMovieListingRow *), void *context)
+{
+    enum { GST = 0x47535420 };
+    MovieListing listing;
+    MMChunkAccess chunks;
+    MMU32 number;
+    int status, result;
+    if (!reader || !text || !row || (kind != MM_MOVIE_LIST_SOURCES && kind != MM_MOVIE_LIST_ROLLCALL))
+        return MM_CHUNK_BAD_FILE;
+    chunks = mm_chunk_owner_access(reader->storage);
+    status = mm_chunk_link_number(&chunks, MM_MOVIE_CHUNK, movie, kind == MM_MOVIE_LIST_SOURCES ? 1 : 0, GST, &number);
+    if (status != MM_CHUNK_OK)
+        return status;
+    listing.kind = kind;
+    listing.text = text;
+    listing.row = row;
+    listing.context = context;
+    status = mm_chunk_read_payload(&reader->payloads, reader, GST, number, read_table, &listing, &result);
+    return status == MM_CHUNK_OK ? result : status;
+}
