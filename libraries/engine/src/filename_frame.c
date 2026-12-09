@@ -56,7 +56,8 @@ int mm_filename_scan_init(MMFilenameScan *scan, unsigned unit)
 int mm_filename_scan_begin(MMFilenameScan *scan, const MMFilenameEnumHost *host,
                            const MMFilenameValue *directory, MMI32 type)
 {
-    return mm_filename_enum_init(&scan->enumeration, host, &scan->frame, directory, &type, 1, 0);
+    return mm_filename_enum_init(&scan->enumeration, host, &scan->frame, directory,
+                                  directory ? &type : NULL, directory ? 1 : 0, 0);
 }
 
 int mm_filename_scan_next(MMFilenameScan *scan, const MMFilenameEnumHost *host, const MMFilenameValue *output)

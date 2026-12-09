@@ -44466,3 +44466,21 @@ frames per player and the comparison verdicts from
 `20261206T221802Z-176bb6fc`. For each port, the actor cast frame still
 differs from retail by two pixels, and three camera-cut frames differ by
 one pixel each. Evidence is in `tmp/c89-browser-archive-cursors`.
+
+## C89 content root and drive discovery (9 December 2026)
+
+The source-name fixture exercises native-width root paths in both the
+narrow and wide profiles. It covers noncontiguous drive masks, floppy
+exclusion, a failed drive path query, and balanced error suppression around
+each path probe. The native core test passed its missing-source prompt,
+retry, local archive fetch, and cache checks. All six focused x64 and four
+x86 checks passed, including strict C89 syntax on both builds.
+
+Studio and Marcus rebuilt and Marcus relaunched. Studio's authoring workflow
+passed save and reopen and reproduced the previous movie bytes. Retail suite
+`20261209T145821Z-905fd3bb` completed six costume and sound runs. Both
+ports matched all five retail seek images. The authored frame sequences,
+playback images after duplicate samples were collapsed, and SDL's two sound
+requests matched `20261209T143557Z-cd630dae`. The 18 comparison verdicts
+also matched, including five existing differences and four inconclusive
+results. Evidence is in `tmp/c89-tag-content-root`.

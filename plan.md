@@ -5196,9 +5196,14 @@ from filename views. The scan keeps product, sibling, and managed archive
 order. Ordinary browsers skip unreadable archives, and the roll call stops
 when a required archive cannot be read.
 
-Next, move the tag host's content-root filename and removable-drive cursor
-onto C89 storage. Preserve drive order, floppy exclusion, and the error
-scope around removable-media probes.
+The tag host now keeps the content-root filename in C89 storage. Source
+discovery uses the shared C89 filename cursor for removable-drive roots,
+skips floppy volumes, and keeps each path probe inside its existing
+native error scope.
+
+Next, pass the missing-content prompt counted source aliases and a
+filename view. Preserve the retry, disabled-pack, and batch messages as
+the Studio dialog consumes these values.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

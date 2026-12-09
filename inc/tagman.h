@@ -163,7 +163,7 @@ class TagManager : public TagManager_PAR
     ASSERT
 
   protected:
-    Filename _fniHDRoot;     // Root HD directory to search for content
+    MMSourcePath _contentRoot; // Root HD directory to search for content
     LegacyLong _cbCache;      // Size of RAM Cache on files in ChunkyResourceManager for each source
     MMSourceCatalogue _sources;
     MMSourceNames _names; // C-owned source descriptions

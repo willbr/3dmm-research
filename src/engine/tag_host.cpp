@@ -64,8 +64,7 @@ struct NativeSourceHost
 struct NativeDiscoveryHost
 {
     PTagManager manager;
-    FileNameEnumerator drives;
-    const MMFilenamePathHost paths = KauaiFilenamePathHost();
+    const MMFilenameEnumHost filesystem = KauaiFilenameEnumHost();
     ErrorStack mediaErrors;
     ErrorStack *priorErrors = nullptr;
     MMU32 mediaToken = 0;
@@ -75,10 +74,8 @@ struct NativeDiscoveryHost
 void AssertSourceDirectory(MMSourcePath &path)
 {
     const auto value = mm_source_path_view(&path, sizeof(achar));
-    Filename file;
-    const auto name = file.CoreValue();
-    mm_filename_owned_copy(&name, &value, 1, nullptr);
-    AssertPo(&file, ffniDir | ffniEmpty);
+    const auto host = KauaiFilenamePathHost();
+    host.value.validate(host.value.context, &value, MM_FILENAME_DIR | MM_FILENAME_EMPTY);
 }
 #endif
 } // namespace
@@ -99,7 +96,7 @@ MMSourceServices TagManager::_SourceServices(void *context)
         auto manager = static_cast<NativeSourceHost *>(c)->manager;
         NativeDiscoveryHost host = {manager};
         const auto discovery = _DiscoveryServices(&host);
-        const auto root = manager->_fniHDRoot.CoreValue();
+        const auto root = mm_source_path_view(&manager->_contentRoot, sizeof(achar));
         return mm_source_discover_local(&manager->_names, sid, &root, path, &discovery, exists);
     };
     s.archive_source = [](void *c, MMI32 sid) -> int {
@@ -125,20 +122,9 @@ MMSourceServices TagManager::_SourceServices(void *context)
 
 MMSourceDiscovery TagManager::_DiscoveryServices(void *context)
 {
-    return {context, &static_cast<NativeDiscoveryHost *>(context)->paths,
+    return {context, &static_cast<NativeDiscoveryHost *>(context)->filesystem, MM_NATIVE_VOLUME_FLOPPY,
             [](void *c, MMI32 sid, const MMFilenameValue *output) -> int {
                 return static_cast<int>(static_cast<NativeDiscoveryHost *>(c)->manager->SourceDirectory(sid, output));
-            },
-            [](void *c) -> int { return static_cast<NativeDiscoveryHost *>(c)->drives.FInit(nullptr, nullptr, 0); },
-            [](void *c, const MMFilenameValue *output, int *floppy) -> int {
-                auto h = static_cast<NativeDiscoveryHost *>(c);
-                Filename drive;
-                if (!h->drives.FNextFni(&drive))
-                    return 0;
-                *floppy = (drive.Grfvk() & fvkFloppy) != 0;
-                const auto name = drive.CoreValue();
-                mm_filename_owned_copy(output, &name, 1, nullptr);
-                return 1;
             },
             [](void *c, int suppress) {
                 auto h = static_cast<NativeDiscoveryHost *>(c);
@@ -172,7 +158,11 @@ PTagManager TagManager::PtagmNew(PFilename pfniHDRoot, PFNINSCD pfninscd, Legacy
     if (pvNil == ptagm)
         goto LFail;
 
-    ptagm->_fniHDRoot = *pfniHDRoot;
+    {
+        const auto input = pfniHDRoot->CoreValue();
+        const auto root = mm_source_path_view(&ptagm->_contentRoot, sizeof(achar));
+        mm_filename_owned_copy(&root, &input, 0, nullptr);
+    }
     ptagm->_cbCache = cbCache;
     ptagm->_pfninscd = pfninscd;
 
@@ -366,7 +356,9 @@ bool TagManager::_FRetry(LegacyLong sid, const TAG *asset)
         return fFalse;
     }
     String root;
-    _fniHDRoot.GetStnPath(&root);
+    const auto filename = mm_source_path_view(&_contentRoot, sizeof(achar));
+    const MMStringValue path = {root.Pst(), sizeof(achar), nullptr, nullptr};
+    mm_filename_owned_export(&filename, &path, nullptr);
     return _pfninscd({sid, &stnLong, &stnShort, &root, asset, SourceDirectory(sid) == TagSourceAccess::Disabled});
 }
 

@@ -8950,8 +8950,10 @@ directory walks through the shared filename services. Providers can supply a
 path directly. Local lookup tries the long name first. Media lookup checks a
 known path in place, skips floppy drives during discovery, and tries the short
 name first. A failed descent leaves the candidate available for the fallback.
-Drive enumeration, media-error suppression, and UI prompts remain native
-services.
+The tag host stores the content root in C89, and media discovery uses the
+shared C89 filename cursor to walk the drive mask and skip floppy volumes.
+The native host supplies the drive mask, root paths, volume flags, error
+suppression, and the missing-source prompt.
 
 Studio's source providers receive native-width counted names directly from
 the C source-name table. The installed-pack and V3dmm providers publish

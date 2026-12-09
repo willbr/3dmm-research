@@ -63,9 +63,11 @@ typedef struct MMFilenameScan
     MMFilenameEnumFrame frame;
 } MMFilenameScan;
 
-/* One nonrecursive, typed directory cursor. Initialize at its final address,
+/* One nonrecursive filename cursor. Initialize at its final address,
  * use the same host for begin, next, and close, and close on early exit.
- * Begin replaces the previous directory. All names use the chosen unit. */
+ * Begin replaces the previous scan. A null directory enumerates roots in
+ * native drive order. A directory uses one type filter. All names use the
+ * chosen unit. */
 int mm_filename_scan_init(MMFilenameScan *, unsigned unit);
 int mm_filename_scan_begin(MMFilenameScan *, const MMFilenameEnumHost *, const MMFilenameValue *directory, MMI32 type);
 int mm_filename_scan_next(MMFilenameScan *, const MMFilenameEnumHost *, const MMFilenameValue *output);

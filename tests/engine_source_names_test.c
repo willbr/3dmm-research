@@ -339,8 +339,12 @@ typedef struct Discovery
 {
     char log[128];
     unsigned unit;
-    int used, access, supplied, ensure, begin, drives, drive, floppy, long_ok, short_ok, media, suppressed;
+    MMU32 drives;
+    char drive, floppy, unreadable_drive;
+    int used, access, supplied, ensure, long_ok, short_ok, media, suppressed;
 } Discovery;
+
+#define FLOPPY_KIND 4UL
 
 static void event(Discovery *h, char c)
 {
@@ -419,7 +423,7 @@ static int directory_info(void *context, const void *path, MMFilenameInfo *out)
         event(h, 'e');
         return h->ensure ? MM_FILENAME_FOUND : MM_FILENAME_INFO_ERROR;
     }
-    CHECK(text[2] == '\\' && text[0] == (h->media ? 'A' + h->drive - 1 : 'L'));
+    CHECK(text[2] == '\\' && text[0] == (h->media ? h->drive : 'L'));
     if (!strcmp(text + 3, "Short"))
     {
         event(h, 's');
@@ -430,25 +434,50 @@ static int directory_info(void *context, const void *path, MMFilenameInfo *out)
     return h->long_ok ? MM_FILENAME_FOUND : MM_FILENAME_MISSING;
 }
 
-static int begin_drives(void *context)
+static MMU32 available_drives(void *context)
 {
     Discovery *h = context;
+    CHECK(!h->suppressed);
     event(h, 'b');
-    return h->begin;
+    return h->drives;
 }
 
-static int next_drive(void *context, const MMFilenameValue *path, int *floppy)
+static int drive_path(void *context, unsigned index, void *output, MMI32 capacity)
 {
     Discovery *h = context;
     char root[] = "A:\\";
-    CHECK(!h->suppressed);
+    unsigned short wide[4];
+    unsigned i;
+    CHECK(!h->suppressed && index < 26 && capacity >= 4);
+    h->drive = root[0] = (char)('A' + index);
     event(h, 'd');
-    if (++h->drive > h->drives)
+    if (h->drive == h->unreadable_drive)
         return 0;
-    *floppy = h->drive == h->floppy;
-    root[0] = (char)('A' + h->drive - 1);
-    directory(path, root);
+    for (i = 0; i < 4; ++i)
+        wide[i] = (unsigned char)root[i];
+    memcpy(output, h->unit == 1 ? (const void *)root : (const void *)wide, 4 * h->unit);
     return 1;
+}
+
+static MMI32 drive_full_path(void *context, const void *input, void *output, MMI32 capacity)
+{
+    Discovery *h = context;
+    char text[32];
+    native_path(text, input, h->unit);
+    CHECK(!h->suppressed && capacity >= 4 && text[0] == h->drive && !strcmp(text + 1, ":\\"));
+    event(h, 'f');
+    memcpy(output, input, 4 * h->unit);
+    return 3;
+}
+
+static MMU32 drive_volume(void *context, const void *path)
+{
+    Discovery *h = context;
+    char text[32];
+    native_path(text, path, h->unit);
+    CHECK(!h->suppressed && text[0] == h->drive && !strcmp(text + 1, ":\\"));
+    event(h, 'v');
+    return h->drive == h->floppy ? FLOPPY_KIND : 0;
 }
 
 static void media_errors(void *context, int suppress)
@@ -475,15 +504,19 @@ static void discovery(unsigned unit)
     MMSourcePath path_buffer, root_buffer;
     MMFilenameValue output = mm_source_path_view(&path_buffer, unit);
     MMFilenameValue root = mm_source_path_view(&root_buffer, unit);
-    MMFilenamePathHost paths = {0};
-    MMSourceDiscovery s = {NULL, NULL, access_source, begin_drives, next_drive, media_errors};
+    MMFilenameEnumHost filesystem = {0};
+    MMSourceDiscovery s = {NULL, NULL, FLOPPY_KIND, access_source, media_errors};
     int result;
 
-    s.context = paths.context = &h;
-    s.paths = &paths;
-    paths.value.separator = is_separator;
-    paths.separator = separator;
-    paths.info = directory_info;
+    s.context = filesystem.context = filesystem.path.context = &h;
+    s.filesystem = &filesystem;
+    filesystem.roots = available_drives;
+    filesystem.root_path = drive_path;
+    filesystem.path.value.separator = is_separator;
+    filesystem.path.separator = separator;
+    filesystem.path.info = directory_info;
+    filesystem.path.full_path = drive_full_path;
+    filesystem.path.volume_kinds = drive_volume;
     mm_filename_owned_init(&output, NULL);
     mm_filename_owned_init(&root, NULL);
     directory(&root, "L:\\");
@@ -521,7 +554,7 @@ static void discovery(unsigned unit)
 
     directory(&output, "K:\\");
     reset_discovery(&h, unit, 1);
-    h.begin = h.drives = h.short_ok = 1;
+    h.drives = h.short_ok = 1;
     CHECK(!mm_source_discover_media(&names, 1, &output, &s, &result) && !result && !strcmp(h.log, "a(e)") &&
           !h.suppressed);
     check_directory(&output, "K:\\");
@@ -533,19 +566,23 @@ static void discovery(unsigned unit)
 
     mm_filename_owned_init(&output, NULL);
     reset_discovery(&h, unit, 1);
-    h.begin = h.long_ok = 1;
-    h.drives = 2;
-    h.floppy = 1;
-    CHECK(mm_source_discover_media(&names, 1, &output, &s, &result) && result && !strcmp(h.log, "abdd(s)(l)") &&
+    h.long_ok = 1;
+    h.drives = 5; /* A and C. */
+    h.floppy = 'A';
+    CHECK(mm_source_discover_media(&names, 1, &output, &s, &result) && result && !strcmp(h.log, "abdfvdfv(s)(l)") &&
           !h.suppressed);
-    check_directory(&output, "B:\\Long\\");
+    check_directory(&output, "C:\\Long\\");
     mm_filename_owned_init(&output, NULL);
     reset_discovery(&h, unit, 1);
-    h.begin = 1;
-    h.drives = 2;
+    h.drives = 18; /* B and E. */
     CHECK(!mm_source_discover_media(&names, 1, &output, &s, &result) && !result &&
-          !strcmp(h.log, "abd(s)(l)d(s)(l)d") && !h.suppressed);
+          !strcmp(h.log, "abdfv(s)(l)dfv(s)(l)") && !h.suppressed && h.drive == 'E');
     CHECK(output.state->type == MM_FILENAME_NIL);
+    reset_discovery(&h, unit, 1);
+    h.drives = 5;
+    h.unreadable_drive = 'A';
+    CHECK(!mm_source_discover_media(&names, 1, &output, &s, &result) && !result && !strcmp(h.log, "abd"));
+    CHECK(output.state->type == MM_FILENAME_NIL && !h.suppressed);
     reset_discovery(&h, unit, 1);
     CHECK(!mm_source_discover_media(&names, 2, &output, &s, &result) && !result && !strcmp(h.log, "a"));
     reset_discovery(&h, unit, 1);
