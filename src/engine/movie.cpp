@@ -298,7 +298,7 @@ MMMovieRuntimeServices Movie::_RuntimeServices(RuntimeHost *host)
     s.release = ReleaseRuntimeRef;
     s.discard_document = [](void *p) { static_cast<RuntimeHost *>(p)->sceneHost.paths.movie->Release(); };
     s.missing_saved_file = [](void *) { Bug("Hey, we just opened this file!"); };
-    s.merge_sources = [](void *p, MMU32 root) { vptagm->FMergeMovieSources(static_cast<MMResourceCache *>(p), root); };
+    s.merge_sources = [](void *, const MMMovieSession *movie) { vptagm->FMergeMovieSources(movie); };
     s.cache_tags = [](void *, MMTagList *tags) -> int { return vptagm->FCacheTagList(tags); };
     s.resume_audio = [](void *) { if (vpsndm) vpsndm->ResumeAll(); };
     s.stop_playback = [](void *p) {

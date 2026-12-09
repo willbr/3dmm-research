@@ -878,10 +878,11 @@ static void discard_document(void *context)
 }
 static void missing_saved(void *p) { event(&((RuntimeCase *)p)->archive, '!'); }
 static void bad_file(void *p) { event(&((RuntimeCase *)p)->archive, 'b'); }
-static void merge_sources(void *p, MMU32 root)
+static void merge_sources(void *p, const MMMovieSession *movie)
 {
-    CHECK(root == 7);
-    event(((Resource *)p)->host, 'm');
+    RuntimeCase *t = p;
+    CHECK(movie && movie == t->movie.session && mm_movie_session_root(movie)->number == 7);
+    event(&t->archive, 'm');
 }
 static MMMovieSessionGraph runtime_graph(void *p)
 {

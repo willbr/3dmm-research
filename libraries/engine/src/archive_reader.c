@@ -656,14 +656,28 @@ static int default_source(MMArchiveReader *reader, const MMArchiveDirectorySink 
     return directory_source(reader, sink, &row);
 }
 
+typedef struct DirectorySources
+{
+    MMArchiveReader *reader;
+    const MMArchiveDirectorySink *sink;
+    int status;
+} DirectorySources;
+
+static int visit_directory_source(void *context, const MMMovieSourceName *row)
+{
+    DirectorySources *sources = context;
+    sources->status = directory_source(sources->reader, sources->sink, row);
+    return sources->status == MM_ARCHIVE_DIRECTORY_OK ? MM_MOVIE_OK : MM_MOVIE_IO;
+}
+
 static int directory_sources(MMArchiveReader *reader, const MMMovieSession *movie, const MMArchiveDirectorySink *sink,
                               MMArchiveDirectoryError *error)
 {
+    DirectorySources sources;
     MMMovieSourceTable table;
-    MMMovieSourceName row = {0};
     MMChunkEntry entry;
     MMReadStream stream;
-    MMU32 position, i;
+    MMU32 position;
     int status = mm_movie_session_source_table(movie, &entry, &position);
     if (status == MM_MOVIE_ASSET_NOT_FOUND)
         return default_source(reader, sink, MM_MOVIE_RETAIL_SOURCE_ID);
@@ -680,15 +694,13 @@ static int directory_sources(MMArchiveReader *reader, const MMMovieSession *movi
         return MM_ARCHIVE_DIRECTORY_MEMORY;
     if (status != MM_MOVIE_OK)
         return MM_ARCHIVE_DIRECTORY_SOURCE_TABLE;
-    for (i = 0; i < table.count; ++i)
-    {
-        if (mm_movie_source_table_at(&table, i, &row) != MM_MOVIE_OK)
-            return MM_ARCHIVE_DIRECTORY_SOURCE_ROW;
-        status = directory_source(reader, sink, &row);
-        if (status != MM_ARCHIVE_DIRECTORY_OK)
-            return status;
-    }
-    return MM_ARCHIVE_DIRECTORY_OK;
+    sources.reader = reader;
+    sources.sink = sink;
+    sources.status = MM_ARCHIVE_DIRECTORY_OK;
+    status = mm_movie_source_table_visit(&table, &sources, visit_directory_source);
+    if (status != MM_MOVIE_OK && sources.status == MM_ARCHIVE_DIRECTORY_OK)
+        return MM_ARCHIVE_DIRECTORY_SOURCE_ROW;
+    return sources.status;
 }
 
 static int directory_scene(MMArchiveReader *reader, const MMArchiveDirectorySink *sink, MMMovieSceneOrder *order,

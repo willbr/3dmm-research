@@ -90,6 +90,57 @@ int mm_movie_source_table_at(const MMMovieSourceTable *table, MMU32 row, MMMovie
     return status == MM_MOVIE_OK ? read_name(table, offset, sid, out) : status;
 }
 
+int mm_movie_source_table_visit(const MMMovieSourceTable *table, void *context, MMMovieSourceVisitor visit)
+{
+    MMMovieSourceName row;
+    MMU32 i;
+    int status = MM_MOVIE_OK;
+    if (!table || !visit)
+        return MM_MOVIE_BAD_FILE;
+    for (i = 0; status == MM_MOVIE_OK && i < table->count; ++i)
+    {
+        status = mm_movie_source_table_at(table, i, &row);
+        if (status == MM_MOVIE_OK)
+            status = visit(context, &row);
+    }
+    return status;
+}
+
+typedef struct VisitSources
+{
+    MMU32 max_bytes;
+    void *context;
+    MMMovieSourceVisitor visit;
+} VisitSources;
+
+static int visit_source_payload(void *context, const MMReadStream *stream)
+{
+    const VisitSources *sources = context;
+    MMMovieSourceTable table;
+    int status = mm_movie_source_table_open(stream, sources->max_bytes, &table);
+    return status == MM_MOVIE_OK ? mm_movie_source_table_visit(&table, sources->context, sources->visit) : status;
+}
+
+int mm_movie_session_visit_sources(const MMMovieSession *movie, MMU32 max_bytes, void *context,
+                                   MMMovieSourceVisitor visit)
+{
+    VisitSources sources;
+    MMChunkEntry entry;
+    MMU32 position;
+    int status;
+    if (!movie || !visit)
+        return MM_MOVIE_BAD_FILE;
+    status = mm_movie_session_source_table(movie, &entry, &position);
+    if (status != MM_MOVIE_OK)
+        return status;
+    if (!movie->graph.payload)
+        return MM_MOVIE_BAD_FILE;
+    sources.max_bytes = max_bytes;
+    sources.context = context;
+    sources.visit = visit;
+    return movie->graph.payload(movie->graph.context, &entry, visit_source_payload, &sources);
+}
+
 int mm_movie_source_name_utf8(const MMMovieSourceName *row, char out[MM_MOVIE_SOURCE_NAME_BYTES])
 {
     unsigned short units[255];
@@ -128,8 +179,15 @@ MMU32 mm_movie_source_name_text(const MMMovieSourceName *row, int encoding, unsi
     return count <= capacity ? (MMU32)count : 0;
 }
 
-static int find_source(const MMReadStream *stream, MMI32 sid, char *out)
+typedef struct FindSource
 {
+    MMI32 id;
+    char *name;
+} FindSource;
+
+static int find_source(void *context, const MMReadStream *stream)
+{
+    const FindSource *source = context;
     MMMovieSourceTable table;
     MMMovieSourceName row;
     MMU32 offset, i;
@@ -142,28 +200,24 @@ static int find_source(const MMReadStream *stream, MMI32 sid, char *out)
         status = row_header(&table, i, &offset, &id);
         if (status != MM_MOVIE_OK)
             return status;
-        if (id != sid)
+        if (id != source->id)
             continue;
         status = read_name(&table, offset, id, &row);
         if (status != MM_MOVIE_OK)
             return status;
-        return mm_movie_source_name_utf8(&row, out);
+        return mm_movie_source_name_utf8(&row, source->name);
     }
     return MM_MOVIE_ASSET_NOT_FOUND;
 }
 
 int mm_movie_session_source_name(const MMMovieSession *movie, MMI32 source, char *name)
 {
-    MMMovieArchive archive;
     MMChunkEntry entry;
-    MMMoviePayload payload;
     MMU32 position;
+    FindSource lookup;
     int status;
-    if (!movie || !name || source <= 0)
+    if (!movie || !movie->graph.payload || !name || source <= 0)
         return MM_MOVIE_BAD_FILE;
-    status = mm_session_archive(movie, NULL, NULL, &archive);
-    if (status != MM_MOVIE_OK)
-        return status;
     status = mm_movie_session_source_table(movie, &entry, &position);
     if (status == MM_MOVIE_ASSET_NOT_FOUND)
     {
@@ -174,10 +228,7 @@ int mm_movie_session_source_name(const MMMovieSession *movie, MMI32 source, char
     }
     if (status != MM_MOVIE_OK)
         return status;
-    status = mm_session_payload(&archive, &entry, 0, &payload);
-    if (status != MM_MOVIE_OK)
-        return status;
-    status = find_source(payload.stream, source, name);
-    free(payload.decoded);
-    return status;
+    lookup.id = source;
+    lookup.name = name;
+    return movie->graph.payload(movie->graph.context, &entry, find_source, &lookup);
 }

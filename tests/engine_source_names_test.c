@@ -194,6 +194,17 @@ static void source_access(void *p, MMChunkAccess *access)
     *access = fixture_chunk_access(&((SourceMovie *)p)->index);
 }
 
+static int source_root(void *p, void *request, MMU32 position, const MMChunkEntry *entry, void *out, MMU32 bytes)
+{
+    static const unsigned char header[] = {1, 0, 3, 3, 2, 0, 2, 0};
+    (void)p;
+    (void)request;
+    (void)position;
+    CHECK(entry->type == MM_MOVIE_CHUNK && entry->number == 7 && bytes == sizeof(header));
+    memcpy(out, header, sizeof(header));
+    return MM_MOVIE_OK;
+}
+
 static int source_payload(void *p, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
 {
     SourceMovie *movie = p;
@@ -230,11 +241,13 @@ static void movie_names(void)
     const unsigned short wide[] = {'C', 'a', 'f', 0xe9};
     const unsigned short one = 1;
     SourceMovie movie;
-    MMMovieSessionGraph graph = {NULL, source_access, NULL, source_payload, NULL, NULL};
+    MMMovieSessionGraph graph = {NULL, source_access, source_root, source_payload, NULL, NULL};
+    MMMovieSession *session;
     MMChunkEdit edit;
     MMChunkChild link = {0x47535420UL, 0, 0};
     MMSourceNames wire, names;
     MMStorageWriter writer = {NULL, 0, write_at};
+    char resolved[MM_MOVIE_SOURCE_NAME_BYTES];
     const void *text;
     MMU32 count;
     MMI32 sid;
@@ -246,7 +259,10 @@ static void movie_names(void)
     fixture_chunk_add(&movie.index, link.type, 4);
     CHECK(mm_chunk_adopt(&edit, MM_MOVIE_CHUNK, 7, &link, 1) == MM_CHUNK_OK);
     CHECK(mm_source_names_init(&names, 1, MM_TEXT_WINDOWS, 0, NULL) == MM_STORAGE_OK);
-    CHECK(mm_source_names_merge_movie(&names, &graph, 7, NULL, &movie, invalid_movie_sid) && !movie.reads);
+    CHECK(mm_movie_session_open_graph(&graph, NULL, NULL, &session) == MM_MOVIE_OK);
+    CHECK(mm_movie_session_source_name(session, MM_MOVIE_RETAIL_SOURCE_ID, resolved) == MM_MOVIE_OK &&
+          !strcmp(resolved, MM_MOVIE_RETAIL_SOURCE_NAME));
+    CHECK(mm_source_names_merge_movie(&names, session, NULL, &movie, invalid_movie_sid) && !movie.reads);
 
     CHECK(mm_source_names_init(&wire, 1, MM_TEXT_MAC, 0, NULL) == MM_STORAGE_OK);
     CHECK(mm_source_names_add(&wire, 2, "Later", 5) && mm_source_names_add(&wire, 9, accent, 4) &&
@@ -260,9 +276,9 @@ static void movie_names(void)
     CHECK(mm_chunk_adopt(&edit, MM_MOVIE_CHUNK, 7, &link, 1) == MM_CHUNK_OK);
     CHECK(mm_source_names_add(&names, 2, "First", 5));
     movie.truncated = 1;
-    CHECK(!mm_source_names_merge_movie(&names, &graph, 7, NULL, &movie, invalid_movie_sid) && names.count == 1);
+    CHECK(!mm_source_names_merge_movie(&names, session, NULL, &movie, invalid_movie_sid) && names.count == 1);
     movie.truncated = 0;
-    CHECK(mm_source_names_merge_movie(&names, &graph, 7, NULL, &movie, invalid_movie_sid));
+    CHECK(mm_source_names_merge_movie(&names, session, NULL, &movie, invalid_movie_sid));
     CHECK(names.count == 3 && movie.reads == 2 && movie.diagnostics == 1 && !movie.conversions);
     CHECK(mm_source_names_at(&names, 0, &text, &count, &sid) && sid == 2 && count == 5 && !memcmp(text, "First", 5));
     CHECK(mm_source_names_at(&names, 1, &text, &count, &sid) && sid == 9 && count == 4 && !memcmp(text, ansi, 4));
@@ -270,10 +286,15 @@ static void movie_names(void)
     CHECK(mm_source_names_dispose(&names) == MM_STORAGE_OK);
 
     CHECK(mm_source_names_init(&names, 2, MM_TEXT_UTF16_LE, 0, NULL) == MM_STORAGE_OK);
-    CHECK(mm_source_names_merge_movie(&names, &graph, 7, widen_name, &movie, invalid_movie_sid));
+    CHECK(mm_source_names_merge_movie(&names, session, widen_name, &movie, invalid_movie_sid));
     CHECK(movie.conversions == 3 && movie.diagnostics == 2);
     CHECK(mm_source_names_at(&names, 1, &text, &count, &sid) && sid == 9 && count == 4 && !memcmp(text, wide, sizeof(wide)));
     CHECK(mm_source_names_dispose(&names) == MM_STORAGE_OK);
+    CHECK(mm_movie_session_source_name(session, 9, resolved) == MM_MOVIE_OK && !strcmp(resolved, "Caf\xc3\xa9"));
+    CHECK(mm_movie_session_source_name(session, MM_MOVIE_RETAIL_SOURCE_ID, resolved) == MM_MOVIE_OK &&
+          !strcmp(resolved, "Later"));
+    CHECK(mm_movie_session_source_name(session, 1234, resolved) == MM_MOVIE_ASSET_NOT_FOUND && !strcmp(resolved, "Later"));
+    mm_movie_session_close(session);
 }
 typedef struct Discovery
 {

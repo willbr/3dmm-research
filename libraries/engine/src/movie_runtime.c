@@ -66,7 +66,7 @@ int mm_movie_runtime_open(MMMovieRuntime *runtime, void *client, void *path, MMU
         s->missing_saved_file(s->context);
         goto done;
     }
-    s->merge_sources(movie->resources, movie->movieNumber);
+    s->merge_sources(s->context, movie->session);
     if (!mm_movie_save_tags(&tags, save))
         goto done;
     ok = s->cache_tags(s->context, &tags);

@@ -316,10 +316,9 @@ bool TagManager::FMergeGstSource(PStringTable_GST pgst, short bo, short osk)
     return mm_source_names_merge(&_names, &input, bo == kboOther) != 0;
 }
 
-bool TagManager::FMergeMovieSources(MMResourceCache *resources, ChunkNumber movie)
+bool TagManager::FMergeMovieSources(const MMMovieSession *movie)
 {
-    const auto graph = mm_movie_cache_graph(resources);
-    return mm_source_names_merge_movie(&_names, &graph, movie, EngineMovieSource::ConvertWidth, nullptr,
+    return mm_source_names_merge_movie(&_names, movie, EngineMovieSource::ConvertWidth, nullptr,
                                        [](void *, MMI32) { Bug("Invalid sid"); }) != 0;
 }
 

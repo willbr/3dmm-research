@@ -322,6 +322,14 @@ typedef struct MMMovieSourceName
  * The table and row outputs are unchanged on failure. */
 int mm_movie_source_table_open(const MMReadStream *, MMU32 max_bytes, MMMovieSourceTable *);
 int mm_movie_source_table_at(const MMMovieSourceTable *, MMU32 row, MMMovieSourceName *);
+typedef int (*MMMovieSourceVisitor)(void *, const MMMovieSourceName *);
+/* Visit the authored rows in order. A visitor result other than MM_MOVIE_OK
+ * ends the visit and is returned to the caller. Each row is borrowed for the
+ * duration of the callback. The session version borrows the decoded payload
+ * from the retained graph and returns MM_MOVIE_ASSET_NOT_FOUND for an absent
+ * source table. It does not synthesize a default source. */
+int mm_movie_source_table_visit(const MMMovieSourceTable *, void *, MMMovieSourceVisitor);
+int mm_movie_session_visit_sources(const MMMovieSession *, MMU32 max_bytes, void *, MMMovieSourceVisitor);
 int mm_movie_source_name_utf8(const MMMovieSourceName *, char name[MM_MOVIE_SOURCE_NAME_BYTES]);
 /* Return the number of native counted units written. Same-width translation
  * uses the legacy character maps; convert supplies cross-width conversion. */

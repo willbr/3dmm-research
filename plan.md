@@ -5020,9 +5020,14 @@ native file registry, temporary naming state, archive profile, and
 diagnostics. The classic Windows targets use the same C GDI metafile
 provider as the editor.
 
-Continue the shared live session cutover. Use the standalone C89 open and
-seek path to identify the resource ownership and renderer bindings Studio
-still needs before it can use the same session as Marcus.
+Studio now loads the movie's source GST through its retained C89 session.
+Marcus's archive startup and Studio's source catalogue visit the same
+validated source rows. The standalone resolver borrows the decoded stream
+from the same session graph for named source lookup.
+
+Continue the shared live session cutover with the movie roll call. Read it
+through the retained session while preserving Studio's live tag ownership
+and Marcus's actor name and ID collection.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

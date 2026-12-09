@@ -43658,3 +43658,27 @@ collapsing consecutive duplicates. SDL sound requests and both audible
 Marcus PCM captures after trimming silence matched. All 36 retail verdicts
 matched, including the 17 existing differences and eight inconclusive
 results. Evidence is in `tmp/c89-chomp-native-command`.
+
+## Movie source names through the retained C89 session (9 December 2026)
+
+Studio's movie open passes its retained session to the source catalogue.
+The C89 session resolves the source GST and visits its decoded rows in
+authored order. Marcus's archive startup uses the same row traversal with
+its existing archive budget and diagnostics. The standalone resolver borrows
+the decoded stream for source-name lookup. The source tests cover a missing
+GST, a malformed table, duplicate IDs, Mac text conversion, and lookup of
+authored names and missing IDs. All 57 focused SDL x64 checks and three
+standalone x86 checks passed. The native Preview session fixture also passed.
+
+Playback suite `20261209T103345Z-034efaaf` completed 12 runs for the caption
+draft save and the edited actor and scene sounds. Both input movies have
+authored source GST links. The standalone x86 C session, using the same movie
+hashes and retail content directory, matched all six retail seek camera slots
+and the ID, visibility, action, cel and event cursor of all five observed
+actors. Compared with suite `20261209T102539Z-db888a88`, SDL Studio and Marcus
+each matched all six seek images and authored playback frames, and matched
+ordered playback images after collapsing consecutive duplicates. SDL sound
+requests and two audible Marcus PCM captures after trimming silence matched.
+All 36 retail verdicts reproduced the prior suite, including the 17 existing
+differences and eight inconclusive results. Evidence is in
+`tmp/c89-session-movie-sources`.

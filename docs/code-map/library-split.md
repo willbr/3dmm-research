@@ -122,11 +122,12 @@ opening remains a platform service. `engine-native-chunky-test FILE --seek
 SCENE FRAME RETAIL_CONTENT_DIRECTORY` mounts the retail directory and prints
 the complete frame snapshot.
 SDL Studio and Marcus use the same GST link lookup and C89 source-table reader
-for movie-authored sources. Both host adapters preserve the legacy text
-conversion. Studio merges names into the existing tag manager and Marcus
-passes the ordered rows to its content mounts. Archive enumeration by filename
-extension uses the C89 VFS in both the host VFS adapter and the standalone
-content resolver.
+for movie-authored sources. Studio borrows the payload from its retained
+movie session. Studio's tag manager and Marcus's archive directory visit the
+same validated rows in authored order. Both host adapters preserve the legacy
+text conversion. Marcus passes the ordered rows to its content mounts. Archive
+enumeration by filename extension uses the C89 VFS in both the host VFS adapter
+and the standalone content resolver.
 `mm/resource_lookup.h` supplies the ordered archive search for the standalone
 resolver, SDL Studio's resource-manager fetch and file lookup, and Marcus
 preview's asset selection. A miss advances to the next eligible archive and
@@ -8857,9 +8858,11 @@ copy so adding source names during a callback cannot invalidate the query.
 
 Movie saving borrows this C table and writes it into the archive's source GST.
 Studio's managed-source enumerator uses count/SID queries. Movie loading uses
-the shared graph reader to decode the source GST and merge its rows directly
-into the catalogue. Studio and Archive share native counted-text conversion.
-The host supplies platform conversion for differing character widths.
+`mm_movie_session_visit_sources` to merge authored rows into the catalogue.
+Archive uses the same row traversal with its own decoded-payload budget and
+diagnostics. The standalone resolver reads source names directly from the
+session's decoded payload stream. Studio and Archive share native counted-text
+conversion. The host supplies platform conversion for differing character widths.
 
 `source_discovery.c` owns provider short circuits, local long-before-short search,
 media short-before-long search, skipping floppies, and verifying previously opened
