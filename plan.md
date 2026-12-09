@@ -5081,9 +5081,14 @@ Private archive editors use the same graph operations over their own archive,
 including storyboard export's background retargeting. The existing writer
 stages replacement groups and keeps the rollback behavior of the caller.
 
-Next, route the actor headers and event groups used by composition and scene
-snapshot restoration through the same bound graph. Keep actor ID changes,
-costume and sound reference remapping, and rollback in the existing editors.
+Actor edits now read headers and event groups through the bound graph.
+Composition and scene snapshot restoration use the same actor decoders
+for costume and sound remapping. When an editor rewrites a header as plain
+bytes it clears the previous packed flag after the write succeeds.
+
+Next, use the graph for actor routes when reframing a scene and for the
+start group read when registering an actor. Preserve route byte order,
+child slots, and the scene and roll-call transaction results.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

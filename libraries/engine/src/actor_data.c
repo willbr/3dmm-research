@@ -126,7 +126,8 @@ int mm_actor_adjust_header_id(void *header, MMI32 delta)
 int mm_actor_write_header(MMU32 number, const void *header, const MMArchiveWriter *archive)
 {
     return mm_chunk_put_bytes(&archive->edit, archive->payloads->files, MM_ACTOR_CHUNK,
-                              number, header, MM_ACTOR_HEADER_BYTES) == MM_CHUNK_OK;
+                              number, header, MM_ACTOR_HEADER_BYTES) == MM_CHUNK_OK &&
+           mm_chunk_set_flag(&archive->edit, MM_ACTOR_CHUNK, number, MM_CHUNK_PACKED, 0) == MM_CHUNK_OK;
 }
 int mm_actor_adjust_id(MMU32 number, MMI32 delta, const MMMovieSessionGraph *graph,
                        const MMArchiveWriter *archive)

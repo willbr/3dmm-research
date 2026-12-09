@@ -10931,6 +10931,12 @@ actor. The adapter exposes the destination's live C89 editor and supplies
 source archive and payload access. If writing or linking a replacement track
 fails, C89 deletes the staged track and leaves the old track linked.
 
+Composition and scene snapshot restoration now read actor event groups
+through the destination movie graph. Snapshot restoration uses the shared
+actor header decoder for both header lengths. Rewriting a header to update
+its actor ID, local template, or track bounds clears the packed flag after
+the plain bytes are written successfully.
+
 That traversal also resolves document-owned background tags in cloned scenes.
 The source archive supplies the background subtree, including standalone
 backgrounds outside the cloned movie graph. C89 attaches the subtree to the

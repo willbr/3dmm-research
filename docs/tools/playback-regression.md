@@ -43931,3 +43931,32 @@ seek images each and the ordered playback frames and images from suite
 both audible Marcus captures after trimming silence, and all 36 retail
 verdicts matched the baseline, including 17 existing differences and eight
 inconclusive results. Evidence is in `tmp/c89-scene-group-graph`.
+
+## Actor archive edits through the C89 movie graph (9 December 2026)
+
+Composition and snapshot restoration now use the bound movie graph for
+actor headers and event groups. The composition fixture uses a decoder
+configured on the cache for the packed actor events and checks rollback
+on failed asset mapping. The snapshot fixture restores a packed 40-byte
+actor header and checks the new local template, costume, and sound references.
+The header writers clear the packed flag after publishing plain bytes. The
+actor-ID fixture verifies that a failed payload write preserves the previous
+flag and location.
+
+All 81 focused x64 checks and five standalone x86 checks passed, including
+the Marcus costume and sound edit tests and both C89 syntax gates. Native
+movie save/load passed. The native scene and composition traces, the
+eight-scene sorter save and report, and both chop saves and undo/redo states
+matched the corresponding baseline bytes. Seek suite
+`20261209T121413Z-4f1e2f49` used the retail captures for the identical chop
+files. Both ports reproduced their previous seek results and matched all
+11 retail images.
+
+The caption draft save and actor and scene sound edit playback suite
+`20261209T121307Z-b2b82147` completed 12 runs. Compared with
+`20261209T120625Z-2aac9921`, both ports reproduced six seek images each,
+the authored playback frames, and the ordered playback images after
+collapsing duplicates. SDL's sound requests and both audible Marcus PCM
+captures matched after trimming silence. All 36 retail verdicts matched,
+including 17 existing differences and eight inconclusive results. Evidence
+is in `tmp/c89-actor-edit-graph`.

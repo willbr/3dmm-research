@@ -359,7 +359,7 @@ int mm_actor_archive_replace_text(const MMActorAuthorHost *host, const MMActorTe
     header.wire_pointer_pad = 0;
     header.template_type = MM_TMPL;
     header.template_number = number;
-    if (!editor->put(editor->context, ACTOR_TYPE, request->actor, &header, sizeof(header)))
+    if (!mm_actor_archive_update_header(editor, request->actor, &header))
         return MM_ACTOR_AUTHOR_WRITE_ACTOR;
     if (!replace_child(editor, request->actor, MM_TMPL, number))
         return MM_ACTOR_AUTHOR_LINK_TEMPLATE;

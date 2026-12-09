@@ -90,7 +90,7 @@ struct Test
     int diagnostic[MM_COMPOSE_MISSING_COPY_ROOT + 1], withSounds, copiedName;
     int memoryCalls, allocFailAt, blocks, openTransition;
     int readingSource, fileRefs, actorBlocks, closedTags[2], tagCloses;
-    int pack_start_group, decoded_graph_records;
+    int pack_import_groups, decoded_graph_records;
     ResourceTestBlock block;
     MMHandleServices handles;
     MMChunkPayloadServices payloads;
@@ -242,7 +242,8 @@ static int graph_payload(void *file, const MMChunkEntry *entry, MMMovieReceiveBy
 {
     Test *t = ((Object *)file)->test;
     MMMemoryStream payload;
-    if (entry->type == MM_SCENE_CHUNK || entry->type == MM_SCENE_THUMBNAIL_TYPE || entry->type == MM_SCENE_START_GROUP)
+    if (entry->type == MM_SCENE_CHUNK || entry->type == MM_SCENE_THUMBNAIL_TYPE ||
+        entry->type == MM_SCENE_START_GROUP || entry->type == MM_ACTOR_EVENTS_CHUNK)
     {
         MMChunkPayloadServices services = t->payloads;
         int result;
@@ -491,7 +492,7 @@ static MMU32 seed_material_track(const MMMovieArchiveEditor *editor, MMU32 mater
 static int pack_fixture_record(const MMArchiveWriter *archive, const Test *t, MMU32 type, MMU32 number)
 {
     const MMChunkAccess chunks = mm_chunk_edit_access(&archive->edit);
-    unsigned char bytes[8 + MM_SCENE_BACKGROUND_GROUP_BYTES] = {'T', 'E', 'S', 'T'};
+    unsigned char bytes[8 + 128] = {'T', 'E', 'S', 'T'};
     MMChunkEntry entry;
     MMU32 position;
     if (mm_chunk_find(&chunks, type, number, &position) != MM_CHUNK_OK ||
@@ -519,7 +520,7 @@ static void seed_embedded_assets(Test *t, void *source, MMU32 scene)
     editor = mm_movie_archive_file_editor(&binding, 1, NULL);
     if (!mm_scene_archive_opening_background(&editor, scene, 1, 0, SOURCE_BACKGROUND))
         fixture_failure(__LINE__);
-    if (t->pack_start_group)
+    if (t->pack_import_groups)
     {
         const MMChunkAccess chunks = mm_chunk_edit_access(&output.edit);
         MMU32 group;
@@ -528,12 +529,16 @@ static void seed_embedded_assets(Test *t, void *source, MMU32 scene)
             fixture_failure(__LINE__);
     }
     track.number = seed_material_track(&editor, SOURCE_MATERIAL);
+    if (t->pack_import_groups && !pack_fixture_record(&output, t, track.type, track.number))
+        fixture_failure(__LINE__);
     if (mm_chunk_adopt(&output.edit, MM_ACTOR_CHUNK, 100, &track, 1) != MM_CHUNK_OK)
         fixture_failure(__LINE__);
     if (t->fail == REBIND_MATERIALS)
     {
         fixture_chunk_add(archive(source), TEST_MATERIAL, SOURCE_MATERIAL + 1);
         track.number = seed_material_track(&editor, SOURCE_MATERIAL + 1);
+        if (t->pack_import_groups && !pack_fixture_record(&output, t, track.type, track.number))
+            fixture_failure(__LINE__);
     }
     if (mm_chunk_adopt(&output.edit, MM_ACTOR_CHUNK, 101, &track, 1) != MM_CHUNK_OK)
         fixture_failure(__LINE__);
@@ -1286,7 +1291,7 @@ static int applying(void)
         init(&t);
         CHECK(apply_setup(&t, 1, 0) && seed_destination(&t));
         t.withActors = 1;
-        t.pack_start_group = 1;
+        t.pack_import_groups = 1;
         handles = t.handles;
         handles.context = &t;
         handles.decode = decode_graph_record;
@@ -1294,7 +1299,7 @@ static int applying(void)
         t.fail = i == 1 ? REBIND_MATERIALS : i == 2 ? REBIND_BACKGROUND : 0;
         t.failAt = i == 1 ? 2 : 1;
         CHECK(apply_fixture(&t) == !i);
-        CHECK(t.decoded_graph_records == 1);
+        CHECK(t.decoded_graph_records == (i == 2 ? 1 : 3));
         mm_composite_empty(&t.composite, release, release);
         CHECK(t.calls[REBIND_BACKGROUND] == 1 && t.calls[REBIND_MATERIALS] == (i == 2 ? 0 : i + 1) &&
               !t.adjustCount && t.deletedCount == 1 && t.deleted[0] == 20);

@@ -4,6 +4,7 @@
 #include "mm/actor_effect.h"
 #include "mm/actor_math.h"
 #include "mm/collections.h"
+#include "mm/movie_session.h"
 #include "mm/private_archive.h"
 #include "mm/scene_data.h"
 #include "mm/wide.h"
@@ -21,7 +22,9 @@ static MMActorEventTable *read_event_group(const MMMovieArchiveEditor *editor, M
 {
     MMReadStream stream;
     void *group;
-    MMActorEventServices services = mm_actor_events_services(NULL);
+    const MMActorEventServices services = mm_actor_events_services(NULL);
+    if (editor->graph)
+        return mm_movie_actor_event_chunk(editor->graph, number, &services, &group) == MM_MOVIE_OK ? group : NULL;
     return editor->read(editor->context, EVENTS_TYPE, number, &stream) &&
            mm_actor_read_events_stream(&stream, &services, &group) == MM_MOVIE_OK ? group : NULL;
 }
@@ -33,7 +36,7 @@ MMActorEventTable *mm_actor_archive_read_event_draft(const MMMovieArchiveEditor 
 
 MMActorEventTable *mm_actor_archive_read_event_group(const MMMovieArchiveEditor *editor, MMU32 actor, MMU32 *number)
 {
-    const MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    const MMChunkAccess chunks = mm_movie_archive_chunks(editor);
     MMActorEventTable *group;
     MMU32 source;
     if (mm_chunk_link_number(&chunks, ACTOR_TYPE, actor, 0, EVENTS_TYPE, &source) != MM_CHUNK_OK)
@@ -211,10 +214,9 @@ int mm_actor_archive_rebind_snapshot(const MMMovieArchiveEditor *editor, MMU32 s
                                      const MMMovieEmbeddedArchive *materials)
 {
     MMActorHeader header;
-    MMReadStream stream;
-    const MMChunkAccess chunks = mm_chunk_edit_access(&editor->edit);
+    const MMChunkAccess chunks = mm_movie_archive_chunks(editor);
     MMU32 number;
-    if (!editor->read(editor->context, MM_ACTOR_CHUNK, actor, &stream) || !mm_actor_read_header(&stream, &header))
+    if (!mm_actor_archive_read_actor(editor, actor, &header))
         return 0;
     if (header.source_id == 0)
     {
@@ -222,7 +224,7 @@ int mm_actor_archive_rebind_snapshot(const MMMovieArchiveEditor *editor, MMU32 s
         if (mm_actor_template_link(&chunks, actor, 0, 1, &header.template_number) != MM_CHUNK_OK)
             return 0;
         if (number != header.template_number &&
-            !editor->put(editor->context, MM_ACTOR_CHUNK, actor, &header, sizeof(header)))
+            !mm_actor_archive_update_header(editor, actor, &header))
             return 0;
     }
     return rebind_events(editor, actor, materials, &scene);
@@ -427,7 +429,7 @@ static int find_actor_link(const MMMovieArchiveEditor *editor, MMU32 scene, MMI3
     MMChunkAccess chunks;
     MMChunkChild child;
     MMU32 position, i;
-    chunks = mm_chunk_edit_access(&editor->edit);
+    chunks = mm_movie_archive_chunks(editor);
     if (mm_chunk_find(&chunks, SCENE_TYPE, scene, &position) != MM_CHUNK_OK)
         return MM_CHUNK_NOT_FOUND;
     for (i = 0; mm_chunk_child_at(&chunks, position, i, &child) == MM_CHUNK_OK; ++i)
@@ -462,7 +464,15 @@ int mm_actor_archive_find(const MMMovieArchiveEditor *editor, MMU32 scene, MMI32
 int mm_actor_archive_read_actor(const MMMovieArchiveEditor *editor, MMU32 actor, MMActorHeader *header)
 {
     MMReadStream stream;
+    if (editor->graph)
+        return mm_movie_actor_header(editor->graph, actor, header) == MM_MOVIE_OK;
     return editor->read(editor->context, ACTOR_TYPE, actor, &stream) && mm_actor_read_header(&stream, header);
+}
+
+int mm_actor_archive_update_header(const MMMovieArchiveEditor *editor, MMU32 actor, const MMActorHeader *header)
+{
+    return editor->put(editor->context, ACTOR_TYPE, actor, header, sizeof(*header)) &&
+           mm_chunk_set_flag(&editor->edit, ACTOR_TYPE, actor, MM_CHUNK_PACKED, 0) == MM_CHUNK_OK;
 }
 
 static int copy_actor(const MMMovieArchiveEditor *editor, MMU32 actor, const MMActorHeader *header,
@@ -637,7 +647,7 @@ int mm_actor_archive_import_route(MMPrivateArchive *candidate, MMU32 actor, MMPr
     route.number = replacement;
     header.last_frame = last;
     return mm_chunk_adopt(&editor.edit, ACTOR_TYPE, actor, &route, 1) == MM_CHUNK_OK &&
-           editor.put(editor.context, ACTOR_TYPE, actor, &header, sizeof(header)) ?
+           mm_actor_archive_update_header(&editor, actor, &header) ?
            MM_ACTOR_EDIT_ARCHIVE_OK : MM_ACTOR_EDIT_ARCHIVE_CHILD;
 }
 
@@ -656,7 +666,7 @@ int mm_actor_archive_install_track(const MMMovieArchiveEditor *editor, MMU32 act
     header.last_frame = last;
     return mm_actor_archive_write_route(editor, actor, track->route->storage.buffers[0].data, track->route->rows.count) &&
         link_events(editor, actor, events) == MM_ACTOR_EDIT_ARCHIVE_OK &&
-        editor->put(editor->context, ACTOR_TYPE, actor, &header, sizeof(header));
+        mm_actor_archive_update_header(editor, actor, &header);
 }
 
 MMI32 mm_actor_archive_animation_last(MMI32 scene_last, MMI32 previous_actor_last, MMI32 actor_last, MMI32 edited_last)

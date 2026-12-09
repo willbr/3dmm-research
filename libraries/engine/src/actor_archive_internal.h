@@ -9,6 +9,7 @@ int mm_actor_archive_write_event_group(const MMMovieArchiveEditor *, MMActorEven
                                        const MMU32 *attach_to_actor);
 int mm_actor_archive_replace_event_group(const MMMovieArchiveEditor *, MMU32 actor, MMActorEventTable *);
 int mm_actor_archive_read_actor(const MMMovieArchiveEditor *, MMU32 actor, MMActorHeader *);
+int mm_actor_archive_update_header(const MMMovieArchiveEditor *, MMU32 actor, const MMActorHeader *);
 int mm_actor_archive_write_route(const MMMovieArchiveEditor *, MMU32 actor, const void *points, MMU32 count);
 int mm_actor_archive_write_stationary(const MMMovieArchiveEditor *, MMU32 actor, MMI32 frame,
                                       const unsigned short angles[3]);

@@ -179,7 +179,9 @@ static void headers(void)
     h.length = 44;
     memcpy(h.bytes, &original, 44);
     h.writes = 0;
+    fixture.index.rows[0].entry.flags |= MM_CHUNK_PACKED;
     CHECK(mm_actor_adjust_id(7, 3, &graph, &writer) && h.writes == 1);
+    CHECK(!(fixture.index.rows[0].entry.flags & MM_CHUNK_PACKED));
     memcpy(&id, h.bytes + 16, 4);
     CHECK(id == 20);
     out = original;
@@ -191,7 +193,9 @@ static void headers(void)
     CHECK(!mm_actor_adjust_id(7, 0, &graph, &writer) && !h.writes);
     h.fail_find = 0;
     h.fail_write = 1;
+    fixture.index.rows[0].entry.flags |= MM_CHUNK_PACKED;
     CHECK(!mm_actor_write_header(7, &original, &writer) && h.writes == 1);
+    CHECK(fixture.index.rows[0].entry.flags & MM_CHUNK_PACKED);
     CHECK(fixture.index.rows[0].entry.offset == 64 && !memcmp(h.bytes, &out, sizeof(out)));
 }
 typedef struct Route

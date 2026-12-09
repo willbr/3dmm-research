@@ -2,6 +2,7 @@
 #include "mm/scene_sound.h"
 #include "mm/background_resource.h"
 #include "mm/chunk_copy.h"
+#include "mm/codec.h"
 #include "mm/material_resource.h"
 #include "mm/movie_sound.h"
 #include "mm/template_create.h"
@@ -9,6 +10,7 @@
 #include "scene_member_fixture.h"
 #include "scene_snapshot_fixture.h"
 #include "movie_scene_session_fixture.h"
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -818,6 +820,30 @@ static void test_snapshot(void)
         CHECK(!h.file.refs);
     }
 }
+static void put_snapshot_actor(const MMMovieArchiveEditor *editor, MMU32 number, const MMActorHeader *header)
+{
+    unsigned char old_header[sizeof(*header) - sizeof(header->last_frame)];
+    unsigned char packed[128] = {'K', 'C', 'D', '2'};
+    const size_t prefix = offsetof(MMActorHeader, last_frame);
+    MMI32 bytes;
+    memcpy(old_header, header, prefix);
+    memcpy(old_header + prefix, &header->source_id, sizeof(old_header) - prefix);
+    CHECK(mm_codec_encode(MM_CODEC_KCD2, old_header, sizeof(old_header), packed + 8, sizeof(packed) - 8,
+                          &bytes, NULL) == MM_DATA_OK);
+    packed[7] = sizeof(old_header);
+    CHECK(editor->put(editor->context, MM_ACTOR_CHUNK, number, packed, (MMU32)bytes + 8));
+    CHECK(mm_chunk_set_flag(&editor->edit, MM_ACTOR_CHUNK, number, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
+}
+
+static int reject_archive_read(void *p, MMU32 type, MMU32 number, MMReadStream *stream)
+{
+    (void)p;
+    (void)type;
+    (void)number;
+    (void)stream;
+    return 0;
+}
+
 static void test_snapshot_copy(void)
 {
     static const MMChunkChild links[] = {
@@ -854,6 +880,8 @@ static void test_snapshot_copy(void)
     CHECK(snapshot.archive && target);
     before = mm_private_archive_editor(snapshot.archive);
     after = mm_private_archive_editor(target);
+    /* Exercise the bound archive graph throughout the snapshot transaction. */
+    after.read = reject_archive_read;
     put_snapshot(snapshot.archive, snapshot.number);
     put_snapshot(target, snapshot.number);
     for (i = 0; i < sizeof(links) / sizeof(*links); ++i)
@@ -867,7 +895,7 @@ static void test_snapshot_copy(void)
     header.template_type = MM_TMPL;
     header.template_number = links[3].number;
     actor = links[0].number;
-    CHECK(before.put(before.context, MM_ACTOR_CHUNK, actor, &header, sizeof(header)));
+    put_snapshot_actor(&before, actor, &header);
     for (i = 0; i < sizeof(links) / sizeof(*links); ++i)
         CHECK(mm_chunk_adopt(&before.edit, i < 3 ? MM_SCENE_CHUNK : MM_ACTOR_CHUNK,
                              i < 3 ? snapshot.number : actor, &links[i], 1) == MM_CHUNK_OK);
@@ -904,7 +932,8 @@ static void test_snapshot_copy(void)
           tmpl != links[3].number);
     CHECK(mm_chunk_link_number(&chunks, MM_ACTOR_CHUNK, actor, links[4].slot, MM_MATERIAL_CHUNK, &mtrl) == MM_CHUNK_OK &&
           mtrl != links[4].number);
-    CHECK(mm_actor_archive_read_actor(&after, actor, &header) && header.template_number == tmpl);
+    CHECK(mm_actor_archive_read_actor(&after, actor, &header) && header.template_number == tmpl &&
+          header.last_frame == 2147483647L);
     events = mm_actor_archive_read_event_group(&after, actor, NULL);
     CHECK(events && mm_actor_events_count(events) == 2);
     CHECK(mm_actor_events_get_payload(events, 0, &costume) && costume.tag.number == mtrl);
