@@ -12,16 +12,15 @@ static MMArray view(MMSourceCatalogue *c)
     a.free_count = -1;
     return a;
 }
-int mm_source_init(MMSourceCatalogue *c, const MMSourceOwners *owners,
+int mm_source_init(MMSourceCatalogue *c, unsigned path_unit,
                          const MMStorageAllocator *allocator)
 {
-    if (!c || (owners && (!owners->new_paths || !owners->copy_paths || !owners->release_paths)))
+    if (!c || path_unit > 2)
         return MM_STORAGE_ARGUMENT;
     memset(c, 0, sizeof(*c));
     if (mm_storage_init(&c->storage, allocator) != MM_STORAGE_OK)
         return MM_STORAGE_ARGUMENT;
-    if (owners)
-        c->owners = *owners;
+    c->path_unit = path_unit;
     c->storage.min_grow[0] = 128;
     return MM_STORAGE_OK;
 }
@@ -64,7 +63,7 @@ int mm_source_mount_cache(MMSourceCatalogue *c, MMI32 sid, MMResourceCache *cach
     MMSourceRecord record = {0};
     MMResourceManager *manager;
     int status;
-    if (!c || c->owners.new_paths || sid <= 0 || !cache)
+    if (!c || c->path_unit || sid <= 0 || !cache)
         return MM_STORAGE_ARGUMENT;
     manager = mm_source_registered_manager(c, sid);
     if (manager)
@@ -81,6 +80,12 @@ int mm_source_mount_cache(MMSourceCatalogue *c, MMI32 sid, MMResourceCache *cach
         mm_resource_manager_destroy(record.manager);
     return status;
 }
+static void release_paths(MMSourceCatalogue *c, MMSourcePaths *paths)
+{
+    if (paths)
+        c->storage.allocator.release(c->storage.allocator.context, paths, sizeof(*paths));
+}
+
 int mm_source_dispose(MMSourceCatalogue *c)
 {
     MMU32 i;
@@ -92,12 +97,11 @@ int mm_source_dispose(MMSourceCatalogue *c)
         mm_source_at(c, i, &record);
         mm_resource_manager_destroy(record.manager);
     }
-    if (c->owners.release_paths)
-        for (i = 0; i < c->count; ++i)
-        {
-            mm_source_at(c, i, &record);
-            c->owners.release_paths(record.paths);
-        }
+    for (i = 0; i < c->count; ++i)
+    {
+        mm_source_at(c, i, &record);
+        release_paths(c, record.paths);
+    }
     c->count = 0;
     return mm_storage_dispose(&c->storage);
 }
@@ -114,37 +118,57 @@ int mm_source_invalidate(MMSourceCatalogue *c, MMI32 sid)
         if (record.sid != sid)
             continue;
         mm_resource_manager_destroy(record.manager);
-        if (c->owners.release_paths)
-            c->owners.release_paths(record.paths);
+        release_paths(c, record.paths);
         a = view(c);
         mm_array_delete(&a, i, 1);
         c->count = a.count;
     }
     return MM_STORAGE_OK;
 }
-static int acquire(MMSourceCatalogue *c, MMI32 sid, void *paths, MMSourceRecord *work,
+static MMFilenameValue path_value(const MMSourceCatalogue *c, MMSourcePath *path)
+{
+    return c->path_unit == 1 ? mm_filename_owned8_view(&path->narrow, NULL) :
+                               mm_filename_owned16_view(&path->wide, NULL);
+}
+
+static MMSourcePaths *new_paths(MMSourceCatalogue *c)
+{
+    MMSourcePaths *paths = c->storage.allocator.resize(c->storage.allocator.context, NULL, 0, sizeof(*paths),
+                                                      MM_STORAGE_NORMAL);
+    if (paths)
+    {
+        MMFilenameValue local = path_value(c, &paths->local);
+        MMFilenameValue media = path_value(c, &paths->media);
+        memset(paths, 0, sizeof(*paths));
+        mm_filename_owned_init(&local, NULL);
+        mm_filename_owned_init(&media, NULL);
+    }
+    return paths;
+}
+
+static int acquire(MMSourceCatalogue *c, MMI32 sid, MMSourcePaths *paths, MMSourceRecord *work,
                    MMU32 *position)
 {
     MMSourceRecord record;
     MMU32 i = find(c, sid, &record);
-    if (!c->owners.new_paths)
+    if (!c->path_unit)
         return 0;
     if (i == c->count)
     {
         memset(&record, 0, sizeof(record));
         record.sid = sid;
         record.local_content = 2;
-        record.paths = c->owners.new_paths(c->owners.context);
+        record.paths = new_paths(c);
         if (!record.paths)
             return 0;
         if (append(c, &record, &i) != MM_STORAGE_OK)
         {
-            c->owners.release_paths(record.paths);
+            release_paths(c, record.paths);
             return 0;
         }
     }
     *work = record;
-    c->owners.copy_paths(paths, record.paths);
+    *paths = *record.paths;
     work->paths = paths;
     *position = i;
     return 1;
@@ -153,19 +177,20 @@ static void publish(MMSourceCatalogue *c, MMU32 i, const MMSourceRecord *work)
 {
     MMSourceRecord record;
     mm_source_at(c, i, &record);
-    c->owners.copy_paths(record.paths, work->paths);
+    *record.paths = *work->paths;
     record.local_content = work->local_content;
     record.manager = work->manager;
     put(c, i, &record);
 }
 static int local(MMSourceCatalogue *c, MMSourceRecord *r, MMU32 i, const MMSourceServices *s)
 {
+    MMFilenameValue directory = path_value(c, &r->paths->local);
     int exists;
     if (r->local_content == 2)
     {
-        if (s->path_empty(r->paths, 0))
+        if (directory.state->type == MM_FILENAME_NIL)
         {
-            if (!s->build_local(s->context, r->sid, r->paths, &exists))
+            if (!s->build_local(s->context, r->sid, &directory, &exists))
                 return 0;
             if (!exists)
                 r->local_content = 0;
@@ -175,7 +200,7 @@ static int local(MMSourceCatalogue *c, MMSourceRecord *r, MMU32 i, const MMSourc
         {
             if (s->archive_source(s->context, r->sid))
                 exists = 1;
-            else if (!s->content(s->context, r->paths, &exists))
+            else if (!s->content(s->context, &directory, &exists))
                 return 0;
             r->local_content = exists != 0;
             publish(c, i, r);
@@ -183,17 +208,19 @@ static int local(MMSourceCatalogue *c, MMSourceRecord *r, MMU32 i, const MMSourc
     }
     return 1;
 }
-static MMResourceManager *build_manager(const MMSourceRecord *source, int media, const MMSourceServices *s,
+static MMResourceManager *build_manager(const MMSourceCatalogue *c, const MMSourceRecord *source,
+                                        int media, const MMSourceServices *s,
                                         const MMSourceBuildServices *build)
 {
     MMResourceManager *manager = mm_resource_manager_create(build->owner, build->storage);
+    MMFilenameValue directory = path_value(c, media ? &source->paths->media : &source->paths->local);
     MMResourceCache *cache;
     MMU32 index;
     int archive, status;
     if (!manager)
         return NULL;
     archive = s->archive_source(s->context, source->sid);
-    if (!archive && !build->begin(s->context, source->paths, media))
+    if (!archive && !build->begin(s->context, &directory, media))
         goto fail;
     for (index = 0; build->next(s->context, source->sid, index, archive); ++index)
     {
@@ -211,19 +238,21 @@ fail:
     return NULL;
 }
 
-MMResourceManager *mm_source_manager(MMSourceCatalogue *c, MMI32 sid, int local_only, void *paths,
+MMResourceManager *mm_source_manager(MMSourceCatalogue *c, MMI32 sid, int local_only,
                                        const MMSourceServices *s, const MMSourceBuildServices *build)
 {
+    MMSourcePaths paths;
     MMSourceRecord r;
+    MMFilenameValue directory;
     MMU32 i;
-    int changed, access = s->access(s->context, sid, NULL, 0);
+    int changed, access = s->access(s->context, sid, 0);
     if (access == MM_SOURCE_DISABLED || access == MM_SOURCE_MISSING)
     {
         if (!local_only)
             s->retry(s->context, sid);
         return NULL;
     }
-    if (!acquire(c, sid, paths, &r, &i))
+    if (!acquire(c, sid, &paths, &r, &i))
         return NULL;
 setup:
     if (!local(c, &r, i, s))
@@ -232,7 +261,7 @@ setup:
     {
         if (!r.manager)
         {
-            r.manager = build_manager(&r, 0, s, build);
+            r.manager = build_manager(c, &r, 0, s, build);
             if (!r.manager)
                 return NULL;
             publish(c, i, &r);
@@ -241,14 +270,16 @@ setup:
     }
     if (!local_only)
     {
-        while (!s->find_media(s->context, sid, paths, &changed))
+        directory = path_value(c, &paths.media);
+        while (!s->find_media(s->context, sid, &directory, &changed))
         {
             if (!s->retry(s->context, sid))
                 return NULL;
             if (!r.manager)
             {
                 r.local_content = 2;
-                s->clear_local(paths);
+                directory = path_value(c, &paths.local);
+                mm_filename_owned_init(&directory, NULL);
                 goto setup;
             }
         }
@@ -263,70 +294,77 @@ setup:
     {
         if (local_only)
             return NULL;
-        r.manager = build_manager(&r, 1, s, build);
+        r.manager = build_manager(c, &r, 1, s, build);
         if (!r.manager)
             return NULL;
         publish(c, i, &r);
     }
     return r.manager;
 }
-int mm_source_local_content(MMSourceCatalogue *c, MMI32 sid, void *paths, int *exists,
+int mm_source_local_content(MMSourceCatalogue *c, MMI32 sid, int *exists,
                                   const MMSourceServices *s)
 {
+    MMSourcePaths paths;
     MMSourceRecord r;
     MMU32 i;
-    if (!acquire(c, sid, paths, &r, &i) || !local(c, &r, i, s))
+    if (!acquire(c, sid, &paths, &r, &i) || !local(c, &r, i, s))
         return 0;
     *exists = r.local_content == 1;
     return 1;
 }
-int mm_source_local_path(MMSourceCatalogue *c, MMI32 sid, void *paths, const MMSourceServices *s)
+int mm_source_local_path(MMSourceCatalogue *c, MMI32 sid, const MMSourceServices *s)
 {
+    MMSourcePaths paths;
     MMSourceRecord r;
+    MMFilenameValue directory;
     MMU32 i;
-    int exists, access = s->access(s->context, sid, paths, 1);
+    int exists, access = s->access(s->context, sid, 1);
     if (access != MM_SOURCE_LEGACY)
         return access == MM_SOURCE_AVAILABLE;
-    if (!acquire(c, sid, paths, &r, &i))
+    if (!acquire(c, sid, &paths, &r, &i))
         return 0;
-    if (s->path_empty(paths, 0) && (!s->build_local(s->context, sid, paths, &exists) || !exists))
+    directory = path_value(c, &paths.local);
+    if (directory.state->type == MM_FILENAME_NIL && (!s->build_local(s->context, sid, &directory, &exists) || !exists))
         return 0;
     publish(c, i, &r);
-    s->output(s->context, paths, 0);
+    s->output(s->context, &directory);
     return 1;
 }
-int mm_source_media_path(MMSourceCatalogue *c, MMI32 sid, int ask, void *paths,
+int mm_source_media_path(MMSourceCatalogue *c, MMI32 sid, int ask,
                                const MMSourceServices *s)
 {
+    MMSourcePaths paths;
     MMSourceRecord r;
+    MMFilenameValue directory;
     MMU32 i;
-    int changed, access = s->access(s->context, sid, NULL, 0);
+    int changed, access = s->access(s->context, sid, 0);
     if (access != MM_SOURCE_LEGACY)
     {
         if (access != MM_SOURCE_AVAILABLE && ask)
             s->retry(s->context, sid);
         return access == MM_SOURCE_AVAILABLE;
     }
-    if (!acquire(c, sid, paths, &r, &i))
+    if (!acquire(c, sid, &paths, &r, &i))
         return 0;
-    while (!s->find_media(s->context, sid, paths, &changed))
+    directory = path_value(c, &paths.media);
+    while (!s->find_media(s->context, sid, &directory, &changed))
     {
         if (!ask || !s->retry(s->context, sid))
             return 0;
     }
     if (changed)
         publish(c, i, &r);
-    s->output(s->context, paths, 1);
+    s->output(s->context, &directory);
     return 1;
 }
-int mm_source_find_file(MMSourceCatalogue *c, MMI32 sid, int ask, void *paths,
+int mm_source_find_file(MMSourceCatalogue *c, MMI32 sid, int ask,
                               const MMSourceServices *s)
 {
-    if (!s->prepare_file(s->context) || !mm_source_local_path(c, sid, paths, s))
+    if (!s->prepare_file(s->context) || !mm_source_local_path(c, sid, s))
         return 0;
     if (s->find_leaf(s->context))
         return 1;
-    if (!mm_source_media_path(c, sid, ask, paths, s))
+    if (!mm_source_media_path(c, sid, ask, s))
         return 0;
     if (s->find_leaf(s->context))
         return 1;

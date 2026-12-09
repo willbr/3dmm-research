@@ -5159,9 +5159,16 @@ provider rejects a delivery. Indexed cameras use the same scoped payload
 reader. The movie session no longer needs the helper that copied whole
 decoded graph extents into temporary storage.
 
-Next, move Studio's source catalogue path ownership from the native
-`TagManager` path objects onto the C89 filename values. Preserve local and
-removable media lookup, archive ordering, and cache lifetime.
+Studio's C89 source catalogue now owns the local and removable-media
+filenames in its native narrow or wide profile. It copies those values into
+scratch for each lookup and publishes them at the existing mutation points.
+Native filesystem callbacks borrow typed filename views. Archive ordering,
+manager lifetime, and the Preview catalogue's explicit mounts share the
+existing C89 source policy.
+
+Next, move the remaining discovery candidate and drive paths into C89
+filename storage. Use the existing filename services for directory walks
+and keep media-error suppression and drive enumeration in native callbacks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

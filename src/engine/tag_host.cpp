@@ -56,11 +56,6 @@ RTCLASS(TagManager)
 
 namespace
 {
-class NativeSourcePaths : public BASE
-{
-  public:
-    Filename local, media;
-};
 struct NativeSourceArchives
 {
     Filename current;
@@ -87,18 +82,30 @@ struct NativeDiscoveryHost
     FileNameEnumerator drives;
 };
 
-} // namespace
-MMSourceOwners TagManager::_SourceOwners()
+void CopyToFilename(Filename &file, const MMFilenameValue *path)
 {
-    return {this, [](void *) -> void * { return NewObj NativeSourcePaths(); },
-            [](void *d, const void *s) {
-                auto to = static_cast<NativeSourcePaths *>(d);
-                auto from = const_cast<NativeSourcePaths *>(static_cast<const NativeSourcePaths *>(s));
-                to->local = from->local;
-                to->media = from->media;
-            },
-            [](void *p) { static_cast<NativeSourcePaths *>(p)->Release(); }};
+    const auto value = file.CoreValue();
+    mm_filename_owned_copy(&value, path, 1, nullptr);
 }
+
+void CopyFromFilename(const MMFilenameValue *path, Filename &file)
+{
+    const auto value = file.CoreValue();
+    mm_filename_owned_copy(path, &value, 1, nullptr);
+}
+
+#ifdef DEBUG
+void AssertSourceDirectory(MMSourcePath &path)
+{
+    const auto value = sizeof(achar) == 1 ? mm_filename_owned8_view(&path.narrow, nullptr) :
+                                          mm_filename_owned16_view(&path.wide, nullptr);
+    Filename file;
+    CopyToFilename(file, &value);
+    AssertPo(&file, ffniDir | ffniEmpty);
+}
+#endif
+} // namespace
+
 MMSourceServices TagManager::_SourceServices(void *context)
 {
     static_assert(static_cast<int>(TagSourceAccess::Legacy) == MM_SOURCE_LEGACY &&
@@ -108,36 +115,37 @@ MMSourceServices TagManager::_SourceServices(void *context)
                   "source access encoding");
     MMSourceServices s = {};
     s.context = context;
-    s.access = [](void *c, MMI32 sid, void *, int kind) -> int {
+    s.access = [](void *c, MMI32 sid, int kind) -> int {
         auto h = static_cast<NativeSourceHost *>(c);
         return static_cast<int>(h->manager->SourceDirectory(sid, kind ? h->output : nullptr));
     };
-    s.path_empty = [](void *p, int media) -> int {
-        auto paths = static_cast<NativeSourcePaths *>(p);
-        return (media ? paths->media : paths->local).Ftg() == ftgNil;
-    };
-    s.clear_local = [](void *p) { static_cast<NativeSourcePaths *>(p)->local.SetNil(); };
-    s.build_local = [](void *c, MMI32 sid, void *p, int *exists) -> int {
+    s.build_local = [](void *c, MMI32 sid, const MMFilenameValue *path, int *exists) -> int {
+        Filename directory;
         bool v = false;
-        const bool ok = static_cast<NativeSourceHost *>(c)->manager->_FBuildFniHD(
-            sid, &static_cast<NativeSourcePaths *>(p)->local, &v);
+        const bool ok = static_cast<NativeSourceHost *>(c)->manager->_FBuildFniHD(sid, &directory, &v);
+        if (ok)
+            CopyFromFilename(path, directory);
         *exists = v;
         return ok;
     };
     s.archive_source = [](void *c, MMI32 sid) -> int {
         return static_cast<NativeSourceHost *>(c)->manager->HasArchiveSource(sid);
     };
-    s.content = [](void *c, void *p, int *exists) -> int {
+    s.content = [](void *c, const MMFilenameValue *path, int *exists) -> int {
+        Filename directory;
         bool v = false;
-        const bool ok = static_cast<NativeSourceHost *>(c)->manager->_FDetermineIfContentOnFni(
-            &static_cast<NativeSourcePaths *>(p)->local, &v);
+        CopyToFilename(directory, path);
+        const bool ok = static_cast<NativeSourceHost *>(c)->manager->_FDetermineIfContentOnFni(&directory, &v);
         *exists = v;
         return ok;
     };
-    s.find_media = [](void *c, MMI32 sid, void *p, int *changed) -> int {
+    s.find_media = [](void *c, MMI32 sid, const MMFilenameValue *path, int *changed) -> int {
+        Filename directory;
         bool v = false;
-        const bool ok = static_cast<NativeSourceHost *>(c)->manager->_FFindFniCD(
-            sid, &static_cast<NativeSourcePaths *>(p)->media, &v);
+        CopyToFilename(directory, path);
+        const bool ok = static_cast<NativeSourceHost *>(c)->manager->_FFindFniCD(sid, &directory, &v);
+        if (ok && v)
+            CopyFromFilename(path, directory);
         *changed = v;
         return ok;
     };
@@ -145,9 +153,8 @@ MMSourceServices TagManager::_SourceServices(void *context)
         auto h = static_cast<NativeSourceHost *>(c);
         return h->manager->_FRetry(sid, h->asset);
     };
-    s.output = [](void *c, void *p, int media) {
-        auto paths = static_cast<NativeSourcePaths *>(p);
-        *static_cast<NativeSourceHost *>(c)->output = media ? paths->media : paths->local;
+    s.output = [](void *c, const MMFilenameValue *path) {
+        CopyToFilename(*static_cast<NativeSourceHost *>(c)->output, path);
     };
     s.moved_open_source = [](void *) { Bug("fniCD can't change once pcrm is opened!"); };
     s.prepare_file = [](void *c) -> int {
@@ -227,9 +234,8 @@ PTagManager TagManager::PtagmNew(PFilename pfniHDRoot, PFNINSCD pfninscd, Legacy
     ptagm->_pfninscd = pfninscd;
 
     {
-        const auto owners = ptagm->_SourceOwners();
         const auto allocator = CollectionAllocator();
-        if (mm_source_init(&ptagm->_sources, &owners, &allocator) != MM_STORAGE_OK)
+        if (mm_source_init(&ptagm->_sources, sizeof(achar), &allocator) != MM_STORAGE_OK)
             goto LFail;
     }
 
@@ -516,16 +522,15 @@ MMResourceManager *TagManager::_GetSourceManager(LegacyLong sid, bool localOnly,
     NativeSourceArchives archives;
     NativeSourceHost host = {this, nullptr, nullptr, asset};
     host.archives = &archives;
-    NativeSourcePaths paths;
     const auto services = _SourceServices(&host);
     const MMSourceBuildServices build = {
         KauaiResourceObjectAllocator(), KauaiCopyAllocator(), _cbCache,
-        [](void *c, void *p, int media) -> int {
+        [](void *c, const MMFilenameValue *path, int) -> int {
             auto a = static_cast<NativeSourceHost *>(c)->archives;
-            auto paths = static_cast<NativeSourcePaths *>(p);
-            auto directory = media ? &paths->media : &paths->local;
-            AssertPo(directory, ffniDir);
-            return a->files.FInit(directory, &a->type, 1);
+            Filename directory;
+            CopyToFilename(directory, path);
+            AssertPo(&directory, ffniDir);
+            return a->files.FInit(&directory, &a->type, 1);
         },
         [](void *c, MMI32 sid, MMU32 i, int archive) -> int {
             auto h = static_cast<NativeSourceHost *>(c);
@@ -537,7 +542,7 @@ MMResourceManager *TagManager::_GetSourceManager(LegacyLong sid, bool localOnly,
             auto name = a->current.CoreValue();
             return mm_native_archive_open_cache(KauaiSourceArchiveCacheProfile(), &name, media, budget);
         }};
-    return mm_source_manager(&_sources, sid, localOnly, &paths, &services, &build);
+    return mm_source_manager(&_sources, sid, localOnly, &services, &build);
 }
 
 /***************************************************************************
@@ -550,9 +555,8 @@ bool TagManager::FFindFile(LegacyLong sid, PString leaf, PFilename output, bool 
     AssertPo(leaf, 0);
     AssertVarMem(output);
     NativeSourceHost host = {this, output, leaf, nullptr};
-    NativeSourcePaths paths;
     const auto services = _SourceServices(&host);
-    return mm_source_find_file(&_sources, sid, ask, &paths, &services) != 0;
+    return mm_source_find_file(&_sources, sid, ask, &services) != 0;
 }
 
 /***************************************************************************
@@ -763,9 +767,9 @@ void TagManager::AssertValid(LegacyUlong flags)
     {
         MMSourceRecord r;
         AssertDo(mm_source_at(&_sources, i, &r) == MM_STORAGE_OK, "bad source index");
-        auto paths = static_cast<NativeSourcePaths *>(r.paths);
-        AssertPo(&paths->local, ffniDir | ffniEmpty);
-        AssertPo(&paths->media, ffniDir | ffniEmpty);
+        AssertVarMem(r.paths);
+        AssertSourceDirectory(r.paths->local);
+        AssertSourceDirectory(r.paths->media);
         const auto manager = r.manager;
         AssertNilOrVarMem(manager);
         Assert(!manager || manager->count <= manager->storage.buffers[0].capacity / sizeof(MMResourceCache *),
@@ -787,7 +791,7 @@ void TagManager::MarkMem(void)
     {
         MMSourceRecord r;
         AssertDo(mm_source_at(&_sources, i, &r) == MM_STORAGE_OK, "bad source index");
-        MarkMemObj(static_cast<NativeSourcePaths *>(r.paths));
+        MarkPv(r.paths);
         if (const auto manager = r.manager)
         {
             MarkPv(manager);

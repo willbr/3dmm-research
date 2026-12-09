@@ -44316,3 +44316,28 @@ animated-actor frames also reproduced both ports' previous images and SDL's
 actor state. Each port matched one of those six retail images exactly,
 with the same five differences as before. Evidence is in
 `tmp/c89-visual-resource-graph`.
+
+## C89 source catalogue filenames (9 December 2026)
+
+Studio's source catalogue now owns its local and removable-media filename
+pairs in C. The source fixture exercises narrow and wide non-ASCII paths,
+retry after a cached local miss, a moved media path with a retained manager,
+allocation failure, archive ordering, and cache release. Removable-media
+retry and path changes use fixture callbacks.
+
+All 103 focused x64 checks and 26 standalone x86 checks passed. Studio and
+Marcus rebuilt, and Marcus relaunched. Both native actor-render cases and
+the movie save/load fixture passed. Studio's V3dmm workflow passed all nine
+checks and reproduced six VMMs byte for byte, including the package-apply
+and removal saves. Its live authoring save, nine Marcus movies, two ordinary
+VMMs, and the scene and composition traces reproduced their previous bytes.
+Three Marcus storyboard VMMs reproduced four scene ranges and seven sampled
+images and camera slots.
+
+The costume suite `20261209T135908Z-d36c1fdd` completed 12 runs, with eight
+fresh Studio and Marcus captures and four retained retail captures. Each
+port matched all 15 retail seek images. The authored frame and image sequences
+reproduced `20261209T134919Z-75b66092` after collapsing duplicate image samples,
+and SDL reproduced both sound requests. All 36 retail verdicts reproduced the
+prior suite, including seven existing differences and nine inconclusive
+results. Evidence is in `tmp/c89-source-filename-owner`.

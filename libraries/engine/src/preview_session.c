@@ -109,7 +109,7 @@ int mm_preview_session_init(MMPreviewSession *p, const MMStorageAllocator *a)
     mm_preview_orbit_reset(&p->orbit);
     p->playback.selected = -1;
     mm_preview_playback_init(&p->playback.presentation, mm_playback_fps(0, 0));
-    return mm_source_init(&p->sources, NULL, a) == MM_STORAGE_OK &&
+    return mm_source_init(&p->sources, 0, a) == MM_STORAGE_OK &&
            mm_storage_init(&p->mounts, a) == MM_STORAGE_OK &&
            mm_movie_scene_order_init(&p->playback.directory, a) &&
            mm_preview_scene_sound_init(&p->playback.sound, a) && mm_preview_live_init(&p->live, a) &&

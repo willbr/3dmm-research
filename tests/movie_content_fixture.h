@@ -8,25 +8,21 @@ class MovieContentTagAccess : public TagManager
     {
         auto member = &MovieContentTagAccess::_sources;
         auto &sources = vptagm->*member;
-        auto manager = mm_resource_manager_create(KauaiResourceObjectAllocator(), KauaiCopyAllocator());
-        auto paths = sources.owners.new_paths(sources.owners.context);
-        auto sibling = mm_resource_cache_typed_sibling(resources, 1024 * 1024);
-        const bool added = manager && sibling &&
-                           mm_resource_manager_add_cache(manager, sibling, nullptr) == MM_STORAGE_OK;
-        if (sibling)
-            mm_resource_cache_release(sibling);
-        if (!added || !paths ||
-            mm_storage_ensure(&sources.storage, (sources.count + 1) * sizeof(MMSourceRecord), 0, 0))
-        {
-            mm_resource_manager_destroy(manager);
-            if (paths)
-                sources.owners.release_paths(paths);
-            return false;
-        }
-        MMSourceRecord row = {123, 1, manager, paths};
-        std::memcpy(sources.storage.buffers[0].data + sources.count * sizeof(row), &row, sizeof(row));
-        ++sources.count;
-        return true;
+        MMSourceServices services = {};
+        services.context = resources;
+        services.access = [](void *, MMI32, int) -> int { return MM_SOURCE_AVAILABLE; };
+        services.build_local = [](void *, MMI32, const MMFilenameValue *, int *exists) -> int {
+            *exists = 1;
+            return 1;
+        };
+        services.archive_source = [](void *, MMI32) -> int { return 1; };
+        const MMSourceBuildServices build = {
+            KauaiResourceObjectAllocator(), KauaiCopyAllocator(), 1024 * 1024, nullptr,
+            [](void *, MMI32, MMU32 index, int) -> int { return index == 0; },
+            [](void *context, MMI32 budget, int) {
+                return mm_resource_cache_typed_sibling(static_cast<MMResourceCache *>(context), budget);
+            }};
+        return mm_source_manager(&sources, 123, 1, &services, &build) != nullptr;
     }
 };
 class MovieContentSceneAccess : public Scene

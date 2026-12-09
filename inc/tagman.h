@@ -178,7 +178,6 @@ class TagManager : public TagManager_PAR
     {
     }
     static MMTagServices _Services(void *);
-    MMSourceOwners _SourceOwners();
     static MMSourceServices _SourceServices(void *);
     static MMSourceDiscovery _DiscoveryServices(void *);
     bool _FGetStnMergedOfSid(LegacyLong sid, PString pstn);

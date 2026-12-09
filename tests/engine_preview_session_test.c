@@ -645,7 +645,7 @@ static void source_tests(const char *path, const char *other)
     assert(mm_storage_dispose(&session->mounts) == MM_STORAGE_OK);
     assert(mm_storage_init(&session->mounts, NULL) == MM_STORAGE_OK);
     assert(mm_source_dispose(&session->sources) == MM_STORAGE_OK);
-    assert(mm_source_init(&session->sources, NULL, &a) == MM_STORAGE_OK);
+    assert(mm_source_init(&session->sources, 0, &a) == MM_STORAGE_OK);
     assert(mount(&h, 5, path) == MM_PREVIEW_SESSION_MEMORY && !session->mount_count && !session->sources.count);
     assert(!mm_preview_session_resolve_cache(session, 5, background.type, background.number));
     h.fail_alloc = 0;

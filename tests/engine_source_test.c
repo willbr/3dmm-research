@@ -12,10 +12,6 @@ static void check(int ok, int line)
     }
 }
 #define CHECK(x) check((x), __LINE__)
-typedef struct Paths
-{
-    int local, media;
-} Paths;
 struct Host;
 typedef struct BuildCache
 {
@@ -35,7 +31,7 @@ typedef struct Host
     char log[256];
     int used;
 } Host;
-static Host *active;
+static unsigned path_unit;
 static void event(Host *h, char c)
 {
     CHECK(h->used < 255);
@@ -47,33 +43,45 @@ static void reset(Host *h)
     h->used = 0;
     h->log[0] = 0;
 }
-static void *new_paths(void *p)
+static int directory_id(const MMFilenameValue *path)
 {
-    Host *h = (Host *)p;
-    Paths *v;
-    if (h->fail_path)
-        return NULL;
-    v = (Paths *)calloc(1, sizeof(*v));
-    CHECK(v != NULL);
-    ++h->paths;
-    return v;
+    unsigned letter;
+    CHECK(path->path.unit == path_unit);
+    if (path->state->type == MM_FILENAME_NIL)
+        return 0;
+    CHECK(path->state->type == MM_FILENAME_DIRECTORY && mm_string_value_count(&path->path) == 5);
+    if (path_unit == 1)
+    {
+        const unsigned char *text = path->path.buffer;
+        CHECK(text[2] == ':' && text[3] == '\\' && text[4] == 0xe9 && text[5] == '\\');
+        letter = text[1];
+    }
+    else
+    {
+        const unsigned short *text = path->path.buffer;
+        CHECK(text[2] == ':' && text[3] == '\\' && text[4] == 0x03a9 && text[5] == '\\');
+        letter = text[1];
+    }
+    CHECK(letter == 'L' || letter == 'M' || letter == 'N');
+    return letter == 'L' ? 10 : 20 + (letter == 'N');
 }
-static void copy_paths(void *d, const void *s)
+
+static void set_directory(const MMFilenameValue *path, int media)
 {
-    *(Paths *)d = *(const Paths *)s;
-}
-static void release_paths(void *p)
-{
-    --active->paths;
-    event(active, 'p');
-    free(p);
+    unsigned char narrow[] = {'L', ':', '\\', 0xe9, '\\'};
+    unsigned short wide[] = {'L', ':', '\\', 0x03a9, '\\'};
+    if (media)
+        narrow[0] = wide[0] = media == 1 ? 'M' : 'N';
+    path->state->type = MM_FILENAME_DIRECTORY;
+    mm_filename_owned_set_path(path, path->path.unit == 1 ? (const void *)narrow : (const void *)wide, 5, NULL);
 }
 static void *resize(void *p, void *old, MMU32 before, MMU32 bytes, int priority)
 {
     Host *h = (Host *)p;
     void *v;
+    int paths = bytes == sizeof(MMSourcePaths) && !old;
     (void)priority;
-    if (h->fail_alloc)
+    if (paths ? h->fail_path : h->fail_alloc)
         return NULL;
     v = malloc(bytes);
     CHECK(v != NULL);
@@ -84,12 +92,18 @@ static void *resize(void *p, void *old, MMU32 before, MMU32 bytes, int priority)
     }
     else
         ++h->allocations;
+    if (paths)
+        ++h->paths;
     return v;
 }
 static void release_memory(void *p, void *v, MMU32 bytes)
 {
     Host *h = (Host *)p;
-    (void)bytes;
+    if (bytes == sizeof(MMSourcePaths))
+    {
+        --h->paths;
+        event(h, 'p');
+    }
     --h->allocations;
     free(v);
 }
@@ -113,10 +127,9 @@ static void free_manager(void *p, void *data, MMU32 bytes)
     event(h, 'm');
     release_memory(p, data, bytes);
 }
-static int access_source(void *p, MMI32 sid, void *paths, int kind)
+static int access_source(void *p, MMI32 sid, int kind)
 {
     Host *h = (Host *)p;
-    (void)paths;
     CHECK(sid >= 0);
     event(h, 'A');
     if (kind && h->access == 1)
@@ -126,26 +139,18 @@ static int access_source(void *p, MMI32 sid, void *paths, int kind)
     }
     return h->access;
 }
-static int empty(void *p, int media)
-{
-    return !(media ? ((Paths *)p)->media : ((Paths *)p)->local);
-}
-static void clear_local(void *p)
-{
-    ((Paths *)p)->local = 0;
-    event(active, 'X');
-}
-static int build_local(void *p, MMI32 sid, void *paths, int *exists)
+static int build_local(void *p, MMI32 sid, const MMFilenameValue *path, int *exists)
 {
     Host *h = (Host *)p;
     (void)sid;
     ++h->builds;
     event(h, 'B');
+    CHECK(!directory_id(path));
     if (h->fail_build)
         return 0;
     *exists = h->exists;
     if (*exists)
-        ((Paths *)paths)->local = 10;
+        set_directory(path, 0);
     return 1;
 }
 static int archives(void *p, MMI32 sid)
@@ -155,24 +160,24 @@ static int archives(void *p, MMI32 sid)
     event(h, 'H');
     return h->archive;
 }
-static int content(void *p, void *paths, int *exists)
+static int content(void *p, const MMFilenameValue *path, int *exists)
 {
     Host *h = (Host *)p;
-    CHECK(((Paths *)paths)->local == 10);
+    CHECK(directory_id(path) == 10);
     ++h->probes;
     event(h, 'C');
     *exists = h->content;
     return !h->fail_probe;
 }
-static int find_media(void *p, MMI32 sid, void *paths, int *changed)
+static int find_media(void *p, MMI32 sid, const MMFilenameValue *path, int *changed)
 {
     Host *h = (Host *)p;
     (void)sid;
     event(h, 'D');
     if (!h->media)
         return 0;
-    *changed = !((Paths *)paths)->media;
-    ((Paths *)paths)->media = 20;
+    *changed = directory_id(path) != 19 + h->media;
+    set_directory(path, h->media);
     return 1;
 }
 static int retry(void *p, MMI32 sid)
@@ -188,10 +193,10 @@ static int retry(void *p, MMI32 sid)
     }
     return h->retry;
 }
-static void output(void *p, void *paths, int media)
+static void output(void *p, const MMFilenameValue *path)
 {
     Host *h = (Host *)p;
-    h->output = media ? ((Paths *)paths)->media : ((Paths *)paths)->local;
+    h->output = directory_id(path);
     ++h->outputs;
     event(h, 'O');
 }
@@ -220,28 +225,20 @@ static void clear_output(void *p)
 }
 static MMSourceServices init(Host *h)
 {
-    MMSourceOwners owners;
     MMStorageAllocator a;
     MMSourceServices s;
     memset(h, 0, sizeof(*h));
-    active = h;
     h->prepare = 1;
     h->manager_allocator.context = h;
     h->manager_allocator.resize = allocate_manager;
     h->manager_allocator.release = free_manager;
-    owners.context = h;
-    owners.new_paths = new_paths;
-    owners.copy_paths = copy_paths;
-    owners.release_paths = release_paths;
     a.context = h;
     a.resize = resize;
     a.release = release_memory;
-    CHECK(mm_source_init(&h->catalogue, &owners, &a) == MM_STORAGE_OK);
+    CHECK(mm_source_init(&h->catalogue, path_unit, &a) == MM_STORAGE_OK);
     memset(&s, 0, sizeof(s));
     s.context = h;
     s.access = access_source;
-    s.path_empty = empty;
-    s.clear_local = clear_local;
     s.build_local = build_local;
     s.archive_source = archives;
     s.content = content;
@@ -260,115 +257,117 @@ static void finish(Host *h)
     CHECK(!h->paths && !h->managers && !h->allocations && !h->file_count && !h->catalogue.count);
     CHECK(mm_source_dispose(&h->catalogue) == MM_STORAGE_OK);
 }
-static MMResourceManager *lookup(Host *, MMI32, int, Paths *, const MMSourceServices *);
+static MMResourceManager *lookup(Host *, MMI32, int, const MMSourceServices *);
 
 static void lookup_cases(void)
 {
     Host h;
     MMSourceServices s;
-    Paths work;
     MMSourceRecord record;
     MMResourceManager *manager;
     int exists;
     s = init(&h);
     h.access = MM_SOURCE_DISABLED;
     h.retry = 1;
-    CHECK(!lookup(&h, 42, 1, &work, &s) && !h.catalogue.count && !h.retries);
-    CHECK(!lookup(&h, 42, 0, &work, &s) && !h.catalogue.count && h.retries == 1);
+    CHECK(!lookup(&h, 42, 1, &s) && !h.catalogue.count && !h.retries);
+    CHECK(!lookup(&h, 42, 0, &s) && !h.catalogue.count && h.retries == 1);
     finish(&h);
     s = init(&h);
-    CHECK(!lookup(&h, 42, 1, &work, &s) && h.catalogue.count == 1 && !h.retries &&
+    h.exists = 1;
+    CHECK(!lookup(&h, 42, 1, &s) && h.catalogue.count == 1 && !h.retries &&
           h.builds == 1);
-    CHECK(!lookup(&h, 42, 1, &work, &s) && h.builds == 1);
+    CHECK(!lookup(&h, 42, 1, &s) && h.builds == 1);
     h.install = 1;
     reset(&h);
-    manager = lookup(&h, 42, 0, &work, &s);
+    manager = lookup(&h, 42, 0, &s);
     CHECK(manager && h.retries == 1 && h.builds == 2 && h.managers == 1);
-    CHECK(!strcmp(h.log, "ADRXBHCNHLQ"));
+    CHECK(!strcmp(h.log, "ADRBHCNHLQ"));
     reset(&h);
-    CHECK(lookup(&h, 42, 1, &work, &s) == manager && !strcmp(h.log, "A"));
+    CHECK(lookup(&h, 42, 1, &s) == manager && !strcmp(h.log, "A"));
     h.access = MM_SOURCE_MISSING;
     reset(&h);
-    CHECK(!lookup(&h, 42, 1, &work, &s) && !strcmp(h.log, "A"));
+    CHECK(!lookup(&h, 42, 1, &s) && !strcmp(h.log, "A"));
     CHECK(h.managers == 1);
     CHECK(mm_source_invalidate(&h.catalogue, 42) == MM_STORAGE_OK && !h.paths && !h.managers &&
           !h.catalogue.count);
     finish(&h);
     s = init(&h);
     h.media = h.expect_media = 1;
-    manager = lookup(&h, 42, 0, &work, &s);
+    manager = lookup(&h, 42, 0, &s);
     CHECK(manager && !strcmp(h.log, "ABDNHMQ"));
     reset(&h);
-    CHECK(lookup(&h, 42, 1, &work, &s) == manager && !strcmp(h.log, "A"));
+    CHECK(lookup(&h, 42, 1, &s) == manager && !strcmp(h.log, "A"));
+    h.media = 2;
+    reset(&h);
+    CHECK(lookup(&h, 42, 0, &s) == manager && !strcmp(h.log, "AD") && h.issues == 1);
+    CHECK(mm_source_media_path(&h.catalogue, 42, 0, &s) && h.output == 21);
     h.media = 0;
     reset(&h);
-    CHECK(!lookup(&h, 42, 0, &work, &s) && !strcmp(h.log, "ADR") && h.managers == 1);
+    CHECK(!lookup(&h, 42, 0, &s) && !strcmp(h.log, "ADR") && h.managers == 1);
     finish(&h);
     s = init(&h);
     h.exists = 1;
     h.archive = 1;
     h.fail_probe = 1;
-    CHECK(lookup(&h, 42, 1, &work, &s) && !h.probes && !strcmp(h.log, "ABHNHQ"));
+    CHECK(lookup(&h, 42, 1, &s) && !h.probes && !strcmp(h.log, "ABHNHQ"));
     finish(&h);
     s = init(&h);
     h.exists = 1;
     h.fail_probe = 1;
     exists = 99;
-    CHECK(!mm_source_local_content(&h.catalogue, 42, &work, &exists, &s) && exists == 99);
-    CHECK(mm_source_at(&h.catalogue, 0, &record) == MM_STORAGE_OK && record.local_content == 2 &&
-          ((Paths *)record.paths)->local == 10);
+    CHECK(!mm_source_local_content(&h.catalogue, 42, &exists, &s) && exists == 99);
+    CHECK(mm_source_at(&h.catalogue, 0, &record) == MM_STORAGE_OK && record.local_content == 2);
     h.fail_probe = 0;
     h.content = 1;
-    CHECK(mm_source_local_content(&h.catalogue, 42, &work, &exists, &s) && exists == 1 && h.builds == 1);
+    CHECK(mm_source_local_content(&h.catalogue, 42, &exists, &s) && exists == 1 && h.builds == 1);
     finish(&h);
     s = init(&h);
     h.fail_path = 1;
-    CHECK(!lookup(&h, 42, 1, &work, &s) && !h.paths && !h.catalogue.count);
+    CHECK(!lookup(&h, 42, 1, &s) && !h.paths && !h.catalogue.count);
     h.fail_path = 0;
     h.fail_alloc = 1;
-    CHECK(!lookup(&h, 42, 1, &work, &s) && !h.paths && !h.catalogue.count);
+    CHECK(!lookup(&h, 42, 1, &s) && !h.paths && !h.catalogue.count);
     h.fail_alloc = 0;
     h.exists = h.content = 1;
     h.create_fail = 1;
-    CHECK(!lookup(&h, 42, 1, &work, &s) && h.catalogue.count == 1 && !h.managers);
+    CHECK(!lookup(&h, 42, 1, &s) && h.catalogue.count == 1 && !h.managers);
     h.create_fail = 0;
-    CHECK(lookup(&h, 42, 1, &work, &s) && h.builds == 1);
+    CHECK(lookup(&h, 42, 1, &s) && h.builds == 1);
     finish(&h);
 }
 static void paths_cases(void)
 {
     Host h;
     MMSourceServices s;
-    Paths work;
     int i;
     s = init(&h);
     h.access = MM_SOURCE_AVAILABLE;
     h.output = 99;
-    CHECK(mm_source_media_path(&h.catalogue, 42, 1, &work, &s) && h.output == 99 && !h.outputs &&
+    CHECK(mm_source_media_path(&h.catalogue, 42, 1, &s) && h.output == 99 && !h.outputs &&
           !h.catalogue.count);
-    CHECK(mm_source_local_path(&h.catalogue, 42, &work, &s) && h.output == 77 && h.outputs == 1 &&
+    CHECK(mm_source_local_path(&h.catalogue, 42, &s) && h.output == 77 && h.outputs == 1 &&
           !h.catalogue.count);
     finish(&h);
     s = init(&h);
     h.exists = 1;
     h.media = 1;
     h.leaf_at = 2;
-    CHECK(mm_source_find_file(&h.catalogue, 42, 0, &work, &s) && h.output == 20 && h.leaf_calls == 2 &&
+    CHECK(mm_source_find_file(&h.catalogue, 42, 0, &s) && h.output == 20 && h.leaf_calls == 2 &&
           !h.cleared);
     finish(&h);
     s = init(&h);
     h.media = 1;
-    CHECK(!mm_source_find_file(&h.catalogue, 42, 1, &work, &s) && !h.leaf_calls && !h.retries);
+    CHECK(!mm_source_find_file(&h.catalogue, 42, 1, &s) && !h.leaf_calls && !h.retries);
     finish(&h);
     s = init(&h);
     h.exists = h.media = 1;
-    CHECK(!mm_source_find_file(&h.catalogue, 42, 0, &work, &s) && h.cleared == 1 && h.output == 0 &&
+    CHECK(!mm_source_find_file(&h.catalogue, 42, 0, &s) && h.cleared == 1 && h.output == 0 &&
           h.leaf_calls == 2);
     finish(&h);
     s = init(&h);
     h.exists = h.content = 1;
     for (i = 0; i < 8; ++i)
-        CHECK(lookup(&h, i + 1, 1, &work, &s) != NULL);
+        CHECK(lookup(&h, i + 1, 1, &s) != NULL);
     CHECK(h.managers == 8 && h.catalogue.count == 8);
     CHECK(mm_source_invalidate(&h.catalogue, 3) == MM_STORAGE_OK && h.catalogue.count == 7 &&
           h.managers == 7);
@@ -386,11 +385,10 @@ static void *allocate_rows(void *p, void *old, MMU32 before, MMU32 bytes, int pr
     event(h, 'A');
     return h->add_fail ? NULL : resize(p, old, before, bytes, priority);
 }
-static int begin(void *p, void *paths, int media)
+static int begin(void *p, const MMFilenameValue *directory, int media)
 {
     Host *h = (Host *)p;
-    const Paths *source = paths;
-    CHECK(media == h->expect_media && (media ? source->media == 20 : source->local == 10));
+    CHECK(media == h->expect_media && directory_id(directory) == (media ? 20 : 10));
     ++h->begins;
     event(h, media ? 'M' : 'L');
     return !h->begin_fail;
@@ -429,19 +427,18 @@ static MMResourceCache *open_file(void *p, MMI32 budget, int media)
     ++h->file_count;
     return &file->cache;
 }
-static MMResourceManager *lookup(Host *h, MMI32 sid, int local_only, Paths *paths, const MMSourceServices *s)
+static MMResourceManager *lookup(Host *h, MMI32 sid, int local_only, const MMSourceServices *s)
 {
     MMStorageAllocator rows = {NULL, allocate_rows, release_memory};
     MMSourceBuildServices build = {NULL, NULL, 128, begin, next, open_file};
     rows.context = h;
     build.owner = &h->manager_allocator;
     build.storage = &rows;
-    return mm_source_manager(&h->catalogue, sid, local_only, paths, s, &build);
+    return mm_source_manager(&h->catalogue, sid, local_only, s, &build);
 }
 static void build_cases(void)
 {
     Host h;
-    Paths paths;
     MMSourceServices s;
     MMSourceRecord record;
     MMResourceManager *manager;
@@ -457,7 +454,7 @@ static void build_cases(void)
         h.open_failure_at = mode == 3 ? 1 : mode == 6 ? 2 : 0;
         h.add_fail = mode == 4;
         h.archive = mode == 5;
-        manager = lookup(&h, 42, !h.media, &paths, &s);
+        manager = lookup(&h, 42, !h.media, &s);
         CHECK((manager != NULL) == (mode == 0 || mode == 5 || mode == 7));
         CHECK(mm_source_at(&h.catalogue, 0, &record) == MM_STORAGE_OK && record.manager == manager);
         if (manager)
@@ -474,7 +471,7 @@ static void build_cases(void)
         {
             CHECK(!strcmp(h.log, "ABHCNHLQOAQOfm"));
             h.open_failure_at = h.next_calls = 0;
-            manager = lookup(&h, 42, 1, &paths, &s);
+            manager = lookup(&h, 42, 1, &s);
             CHECK(manager && manager->count == 2 && h.builds == 1);
             CHECK(mm_source_invalidate(&h.catalogue, 42) == MM_STORAGE_OK && !h.file_count && !h.managers);
         }
@@ -534,9 +531,12 @@ static void generated_sources(void)
 
 int main(void)
 {
-    lookup_cases();
-    paths_cases();
-    build_cases();
+    for (path_unit = 1; path_unit <= 2; ++path_unit)
+    {
+        lookup_cases();
+        paths_cases();
+        build_cases();
+    }
     generated_sources();
     puts("source C89 checks passed");
     return 0;

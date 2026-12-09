@@ -1523,13 +1523,14 @@ and exercise the real failed-memory-to-file fallback.
 
 ### Source catalogue, lookup and manager construction
 
-`source.c` owns source records and catalogue storage, persistent opaque path
-handles and resource-manager references. It replaces TagManager's DynamicArray
-of native SourceFileStructure values. Work paths are caller-owned scratch copied
-from persistent paths; C publishes at the same mutation points as before. Failed
-path creation or array growth releases partial owners. Invalidation scans in
-reverse; disposal releases managers forward, then path handles and storage.
-Catalogue records/managers returned to callers are borrowed.
+`source.c` owns source records, local and media filename pairs, and
+resource-manager references. It uses the Studio filename profile for the
+owned paths and copies them into C scratch for each lookup. Callbacks borrow
+typed filename views, and C publishes path changes at the legacy mutation
+points. Failed path allocation or array growth releases partial owners.
+Invalidation scans in reverse. Disposal releases managers in forward order,
+then frees the path pairs and array storage. Catalogue records and managers
+returned to callers are borrowed.
 
 C owns local-content caching and local/media source selection. Provider denial
 precedes cached-manager access. Local-only misses never prompt or open media;
@@ -1544,17 +1545,18 @@ C also owns local/media path retrieval and file-search sequencing, preserving
 legacy output quirks: an AVAILABLE media-provider shortcut leaves the existing
 output unchanged; failure obtaining a local directory ends file search without
 trying media. Final output is cleared only after both leaf searches fail.
-Native callbacks provide path values, source availability, physical directory
-and drive operations, file I/O and UI prompts. Source-name storage and discovery
-policy now use C as described below; the full engine migration is incomplete.
-Path handles currently wrap native Filename pairs, without native
-source-policy fields. Callbacks may append other sources but cannot invalidate
-the active acquired record; disposal callbacks cannot re-enter.
+Native callbacks provide source availability, physical directory and drive
+operations, file I/O, and UI prompts. Preview's explicitly mounted archives
+use the same catalogue with no discovered path records. Callbacks may append
+other sources while the acquired record stays valid. Disposal callbacks
+cannot re-enter.
 
 `engine-source-test` checks provider denial before cached access, local-only
 misses, retry installation, archive sources, cached misses and media managers,
 probe/manager failures, path/array allocation failure, relocating storage,
 invalidation, locked-owner guards, output quirks and forward cleanup order.
+It exercises narrow and wide filenames with non-ASCII components, cached
+local misses, and a moved media path with an existing manager.
 Builder checks cover archive/directory selection and create/init/open/add failure.
 MSVC AddressSanitizer passes. All 60 native prompt-trace bytes match, as do the
 previous eleven snapshots and 51 CLI baselines. Twenty-nine standalone and
