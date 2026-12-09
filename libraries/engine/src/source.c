@@ -208,56 +208,17 @@ static int local(MMSourceCatalogue *c, MMSourceRecord *r, MMU32 i, const MMSourc
     }
     return 1;
 }
-typedef struct SourceArchiveScan
-{
-    union
-    {
-        MMFilenameFrame8 narrow;
-        MMFilenameFrame16 wide;
-    } storage;
-    MMFilenameEnumState enumeration;
-    MMFilenameEnumFrame frame;
-} SourceArchiveScan;
-
-static int begin_archive_scan(SourceArchiveScan *scan, const MMFilenameValue *directory,
-                              const MMFilenameEnumHost *files, MMI32 type)
-{
-    MMU32 frame_bytes;
-    if (directory->path.unit == 1)
-    {
-        mm_filename_frame8_init(&scan->storage.narrow);
-        scan->frame = mm_filename_frame8_view(&scan->storage.narrow);
-        frame_bytes = sizeof(scan->storage.narrow);
-    }
-    else
-    {
-        mm_filename_frame16_init(&scan->storage.wide);
-        scan->frame = mm_filename_frame16_view(&scan->storage.wide);
-        frame_bytes = sizeof(scan->storage.wide);
-    }
-    return mm_filename_enum_construct(&scan->enumeration, frame_bytes, NULL, NULL, 0) &&
-           mm_filename_enum_init(&scan->enumeration, files, &scan->frame, directory, &type, 1, 0);
-}
-
-static int next_archive(SourceArchiveScan *scan, const MMFilenameEnumHost *files, const MMFilenameValue *name)
-{
-    MMSourcePath storage;
-    MMFilenameValue scratch = mm_source_path_view(&storage, name->path.unit);
-    mm_filename_owned_init(&scratch, NULL);
-    return mm_filename_enum_next(&scan->enumeration, files, &scan->frame, name, NULL, 0, &scratch);
-}
-
 int mm_source_probe_archives(const MMFilenameValue *directory, const MMFilenameEnumHost *files, MMI32 type,
                              int *exists)
 {
-    SourceArchiveScan scan;
+    MMFilenameScan scan;
     MMSourcePath storage;
     MMFilenameValue name = mm_source_path_view(&storage, directory->path.unit);
-    if (!begin_archive_scan(&scan, directory, files, type))
+    if (!mm_filename_scan_init(&scan, directory->path.unit) || !mm_filename_scan_begin(&scan, files, directory, type))
         return 0;
     mm_filename_owned_init(&name, NULL);
-    *exists = next_archive(&scan, files, &name);
-    mm_filename_enum_free(&scan.enumeration, files, &scan.frame);
+    *exists = mm_filename_scan_next(&scan, files, &name);
+    mm_filename_scan_close(&scan, files);
     return 1;
 }
 
@@ -268,7 +229,7 @@ static MMResourceManager *build_manager(const MMSourceCatalogue *c, const MMSour
     MMResourceManager *manager = mm_resource_manager_create(build->owner, build->storage);
     MMFilenameValue directory = mm_source_path_view(media ? &source->paths->media : &source->paths->local,
                                                     c->path_unit);
-    SourceArchiveScan scan;
+    MMFilenameScan scan;
     MMSourcePath storage;
     MMFilenameValue name = mm_source_path_view(&storage, c->path_unit);
     MMResourceCache *cache;
@@ -277,11 +238,12 @@ static MMResourceManager *build_manager(const MMSourceCatalogue *c, const MMSour
     if (!manager)
         return NULL;
     archive = s->archive_source(s->context, source->sid);
-    if (!archive && !begin_archive_scan(&scan, &directory, build->files, build->type))
+    if (!archive && (!mm_filename_scan_init(&scan, c->path_unit) ||
+                     !mm_filename_scan_begin(&scan, build->files, &directory, build->type)))
         goto fail;
     mm_filename_owned_init(&name, NULL);
     for (index = 0; archive ? build->explicit_archive(s->context, source->sid, build->type, index, &name) :
-                              next_archive(&scan, build->files, &name); ++index)
+                              mm_filename_scan_next(&scan, build->files, &name); ++index)
     {
         cache = build->open(s->context, &name, build->budget, media);
         if (!cache)
@@ -298,7 +260,7 @@ static MMResourceManager *build_manager(const MMSourceCatalogue *c, const MMSour
         }
     }
     if (!archive)
-        mm_filename_enum_free(&scan.enumeration, build->files, &scan.frame);
+        mm_filename_scan_close(&scan, build->files);
     if (!failed)
         return manager;
 fail:

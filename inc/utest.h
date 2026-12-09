@@ -338,9 +338,9 @@ class Application : public Application_PAR
     {
         *pfni = _fniExe;
     }
-    void GetFniProduct(PFilename pfni)
+    MMFilenameValue ProductDirectory()
     {
-        *pfni = _fniProductDir;
+        return _fniProductDir.CoreValue();
     }
     void GetFniUsers(PFilename pfni)
     {

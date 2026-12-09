@@ -1,6 +1,8 @@
 #ifndef MM_BROWSER_THUMBNAIL_H
 #define MM_BROWSER_THUMBNAIL_H
 #include "collections.h"
+#include "filename_frame.h"
+#include "source.h"
 #include "string_table.h"
 #include "tag.h"
 
@@ -55,41 +57,38 @@ int mm_browser_thumbnail_decode(const MMReadStream *, MMBrowserThumbnail *);
 int mm_browser_thumbnail_read(MMResourceCache *, MMU32 type, MMU32 number, MMBlockTransform,
                               MMBrowserThumbnail *);
 
-typedef enum MMBrowserThumbnailFileAction
-{
-    MM_BROWSER_THUMBNAIL_DIRECTORY_SOURCE,
-    MM_BROWSER_THUMBNAIL_BEGIN_LEGACY,
-    MM_BROWSER_THUMBNAIL_NEXT_LEGACY,
-    MM_BROWSER_THUMBNAIL_LEGACY_ACCESS,
-    MM_BROWSER_THUMBNAIL_SOURCE_AT,
-    MM_BROWSER_THUMBNAIL_MANAGED_ACCESS,
-    MM_BROWSER_THUMBNAIL_HAS_ARCHIVES,
-    MM_BROWSER_THUMBNAIL_BEGIN_FILES,
-    MM_BROWSER_THUMBNAIL_NEXT_FILE,
-    MM_BROWSER_THUMBNAIL_NEXT_ARCHIVE
-} MMBrowserThumbnailFileAction;
-
-typedef struct MMBrowserThumbnailFile
-{
-    MMI32 sid;
-    MMU32 index;
-    int is_product, is_thumbnail;
-} MMBrowserThumbnailFile;
-
 typedef struct MMBrowserThumbnailFiles
 {
     void *context;
-    /* Filesystem cursors and selected path belong to the host. The product
-     * directory stream is open on entry. Negative results abort and access
-     * uses MM_SOURCE_*.
-     * A successful open transfers a cache reference to the caller. */
-    int (*file)(void *, MMBrowserThumbnailFileAction, MMBrowserThumbnailFile *);
-    int (*open)(void *, MMI32 budget, MMResourceCache **);
+    const MMFilenameEnumHost *filesystem;
+    MMI32 archive_type;
+    /* Negative results abort. access uses MM_SOURCE_*; a null output queries
+     * availability. Names and filename views are borrowed during each call.
+     * A successful open transfers one cache reference. */
+    int (*source_for_name)(void *, const void *name, MMU32 count, MMI32 *sid);
+    int (*source_at)(void *, MMU32 index, MMI32 *sid);
+    int (*access)(void *, MMI32 sid, const MMFilenameValue *output);
+    int (*has_archives)(void *, MMI32 sid);
+    int (*archive_at)(void *, MMI32 sid, MMU32 index, const MMFilenameValue *output);
+    int (*open)(void *, MMFilenameValue *name, MMI32 budget, MMResourceCache **);
 } MMBrowserThumbnailFiles;
 
-/* Visit the selected file in the host's cursor. Returning zero stops discovery. */
-typedef int (*MMBrowserThumbnailFileVisit)(void *, const MMBrowserThumbnailFile *);
-int mm_browser_thumbnail_discover(const MMBrowserThumbnailFiles *, int resolve_product_source,
+typedef struct MMBrowserThumbnailScan
+{
+    const MMBrowserThumbnailFiles *files;
+    unsigned unit;
+    MMFilenameScan siblings, archives;
+    MMSourcePath product, parent, directory, selected;
+} MMBrowserThumbnailScan;
+
+/* Begin prepares the product directory at a stable scan address. Run discovery
+ * or population once and close on every exit, including an aborted visit.
+ * Services outlive the scan. The supplied product view is copied by begin. */
+int mm_browser_thumbnail_begin(MMBrowserThumbnailScan *, const MMBrowserThumbnailFiles *, const MMFilenameValue *);
+void mm_browser_thumbnail_close(MMBrowserThumbnailScan *);
+/* The selected name is borrowed for the callback. Zero stops discovery. */
+typedef int (*MMBrowserThumbnailFileVisit)(void *, MMFilenameValue *name, MMI32 sid);
+int mm_browser_thumbnail_discover(MMBrowserThumbnailScan *, int resolve_product_source,
                                  MMBrowserThumbnailFileVisit, void *);
 
 typedef struct MMBrowserThumbnailList
@@ -110,7 +109,7 @@ typedef struct MMBrowserThumbnailList
  * roots. The roll call uses add_actor_graphic, requires readable files, and
  * attaches each cache regardless of its roots. A rejected child is skipped.
  * A rejected root or negative callback aborts. Earlier rows remain published. */
-int mm_browser_thumbnail_populate(const MMBrowserThumbnailFiles *, const MMBrowserThumbnailList *);
+int mm_browser_thumbnail_populate(MMBrowserThumbnailScan *, const MMBrowserThumbnailList *);
 
 #ifdef __cplusplus
 }

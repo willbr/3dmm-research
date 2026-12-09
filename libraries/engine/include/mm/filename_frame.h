@@ -51,6 +51,25 @@ MMFilenameMetadataView mm_filename_frame_metadata(MMFilenameFrameMetadata *);
 void mm_filename_frame_copy_name(const MMFilenameValue *, const MMFilenameMetadataView *,
                                  const MMFilenameValue *, const MMFilenameMetadataView *,
                                  const MMFilenameOwnedHost *);
+
+typedef struct MMFilenameScan
+{
+    union
+    {
+        MMFilenameFrame8 narrow;
+        MMFilenameFrame16 wide;
+    } storage;
+    MMFilenameEnumState enumeration;
+    MMFilenameEnumFrame frame;
+} MMFilenameScan;
+
+/* One nonrecursive, typed directory cursor. Initialize at its final address,
+ * use the same host for begin, next, and close, and close on early exit.
+ * Begin replaces the previous directory. All names use the chosen unit. */
+int mm_filename_scan_init(MMFilenameScan *, unsigned unit);
+int mm_filename_scan_begin(MMFilenameScan *, const MMFilenameEnumHost *, const MMFilenameValue *directory, MMI32 type);
+int mm_filename_scan_next(MMFilenameScan *, const MMFilenameEnumHost *, const MMFilenameValue *output);
+void mm_filename_scan_close(MMFilenameScan *, const MMFilenameEnumHost *);
 #ifdef __cplusplus
 }
 #endif

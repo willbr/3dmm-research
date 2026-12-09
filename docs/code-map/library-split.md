@@ -7231,8 +7231,11 @@ their registered order. The same scan feeds Studio's content diagnostics,
 ordinary and named asset browsers, and roll call. The C89 code opens and
 releases each cache, attaches caches with matching roots for asset browsers,
 and attaches all readable caches for the roll call. It keeps named rows and
-labels aligned after failed inserts. The native bridge supplies filename
-enumeration, cache opening, string storage, and the Studio actor graphic map.
+labels aligned after failed inserts. The browser owns its filenames and two
+nonrecursive directory cursors in C89. The source archive catalogue uses
+the same typed filename cursor. The native bridge supplies filesystem
+operations, counted source lookup, working-cache services, string storage,
+and the Studio actor graphic map.
 
 The movie-view clipboard controller in `movie_edit.c` routes Edit menu
 commands, toolbar tools and pointer clicks. It chooses inline text forwarding,

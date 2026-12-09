@@ -1,7 +1,6 @@
 /* Thumbnail archive handling converted from Studio browser.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/browser_thumbnail.h"
-#include "mm/source.h"
 #include "mm/wide.h"
 
 #define GRAPHIC_TYPE 0x474f4b44UL
@@ -263,7 +262,7 @@ static int attach_thumbnail_cache(const ThumbnailPopulation *population)
     return !manager || mm_resource_manager_add_cache(manager, population->cache, NULL) == MM_STORAGE_OK;
 }
 
-static int populate_archive(void *context, const MMBrowserThumbnailFile *file)
+static int populate_archive(void *context, MMFilenameValue *name, MMI32 sid)
 {
     ThumbnailPopulation *population = (ThumbnailPopulation *)context;
     const MMBrowserThumbnailFiles *files = population->files;
@@ -271,10 +270,10 @@ static int populate_archive(void *context, const MMBrowserThumbnailFile *file)
     MMChunkAccess chunks;
     MMU32 first;
     int ok, status;
-    if (!file->is_thumbnail)
+    if (name->state->type != files->archive_type)
         return 1;
-    population->sid = file->sid;
-    status = files->open(files->context, list->budget, &population->cache);
+    population->sid = sid;
+    status = files->open(files->context, name, list->budget, &population->cache);
     if (status <= 0)
         return status == 0 && !list->add_actor_graphic;
 
@@ -291,97 +290,148 @@ static int populate_archive(void *context, const MMBrowserThumbnailFile *file)
     return ok;
 }
 
-static int discover_files(const MMBrowserThumbnailFiles *files, MMI32 sid, int mounted,
+int mm_browser_thumbnail_begin(MMBrowserThumbnailScan *scan, const MMBrowserThumbnailFiles *files,
+                               const MMFilenameValue *product)
+{
+    unsigned unit = product->path.unit;
+    const MMFilenameEnumHost *host = files->filesystem;
+    MMFilenameValue root = mm_source_path_view(&scan->product, unit);
+    MMFilenameValue parent = mm_source_path_view(&scan->parent, unit);
+    MMFilenameValue directory = mm_source_path_view(&scan->directory, unit);
+    MMFilenameValue selected = mm_source_path_view(&scan->selected, unit);
+    scan->files = NULL;
+    if (!mm_filename_scan_init(&scan->siblings, unit))
+        return 0;
+    if (!mm_filename_scan_init(&scan->archives, unit))
+    {
+        mm_filename_scan_close(&scan->siblings, host);
+        return 0;
+    }
+    scan->files = files;
+    scan->unit = unit;
+    mm_filename_owned_copy(&root, product, 1, NULL);
+    mm_filename_owned_copy(&parent, product, 1, NULL);
+    mm_filename_owned_copy(&directory, product, 1, NULL);
+    mm_filename_owned_init(&selected, NULL);
+    if (mm_filename_up(&parent, &host->path, NULL, MM_FILENAME_MOVE_TO_DIR) &&
+        mm_filename_scan_begin(&scan->archives, host, &directory, files->archive_type))
+        return 1;
+    mm_browser_thumbnail_close(scan);
+    return 0;
+}
+
+void mm_browser_thumbnail_close(MMBrowserThumbnailScan *scan)
+{
+    if (scan->files)
+    {
+        const MMFilenameEnumHost *host = scan->files->filesystem;
+        mm_filename_scan_close(&scan->archives, host);
+        mm_filename_scan_close(&scan->siblings, host);
+        scan->files = NULL;
+    }
+}
+
+static int directory_source(const MMBrowserThumbnailFiles *files, const MMFilenameValue *directory, MMI32 *sid)
+{
+    MMSourcePath storage;
+    MMFilenameValue leaf = mm_source_path_view(&storage, directory->path.unit);
+    if (!mm_filename_up(directory, &files->filesystem->path, &leaf.path, 0))
+        return 0;
+    return files->source_for_name(files->context, (const unsigned char *)leaf.path.buffer + leaf.path.unit,
+                                  mm_string_value_count(&leaf.path), sid);
+}
+
+static int discover_files(MMBrowserThumbnailScan *scan, MMI32 sid, int mounted,
                           MMBrowserThumbnailFileVisit visit, void *context)
 {
-    MMBrowserThumbnailFile file = {0};
+    const MMBrowserThumbnailFiles *files = scan->files;
+    MMFilenameValue name = mm_source_path_view(&scan->selected, scan->unit);
+    MMU32 index = 0;
     int status;
-    file.sid = sid;
-    while ((status = files->file(files->context, mounted ? MM_BROWSER_THUMBNAIL_NEXT_ARCHIVE :
-                                                          MM_BROWSER_THUMBNAIL_NEXT_FILE, &file)) > 0)
+    while ((status = mounted ? files->archive_at(files->context, sid, index, &name) :
+                              mm_filename_scan_next(&scan->archives, files->filesystem, &name)) > 0)
     {
-        if (!visit(context, &file))
+        if (!visit(context, &name, sid))
             return 0;
-        ++file.index;
+        ++index;
     }
     return status == 0;
 }
 
-int mm_browser_thumbnail_discover(const MMBrowserThumbnailFiles *files, int resolve_product_source,
+int mm_browser_thumbnail_discover(MMBrowserThumbnailScan *scan, int resolve_product_source,
                                  MMBrowserThumbnailFileVisit visit, void *context)
 {
-    MMBrowserThumbnailFile file = {0};
+    const MMBrowserThumbnailFiles *files = scan->files;
+    const MMFilenameEnumHost *host = files->filesystem;
+    MMFilenameValue product = mm_source_path_view(&scan->product, scan->unit);
+    MMFilenameValue parent = mm_source_path_view(&scan->parent, scan->unit);
+    MMFilenameValue directory = mm_source_path_view(&scan->directory, scan->unit);
     MMU32 source;
+    MMI32 sid = 0;
     int status, mounted;
     status = !resolve_product_source ? 1 :
-        files->file(files->context, MM_BROWSER_THUMBNAIL_DIRECTORY_SOURCE, &file);
-    if (status < 0 || (status > 0 && !discover_files(files, file.sid, 0, visit, context)))
+        directory_source(files, &directory, &sid);
+    if (status < 0 || (status > 0 && !discover_files(scan, sid, 0, visit, context)))
         return 0;
 
-    status = files->file(files->context, MM_BROWSER_THUMBNAIL_BEGIN_LEGACY, &file);
-    if (status <= 0)
-        return status == 0;
-    while ((status = files->file(files->context, MM_BROWSER_THUMBNAIL_NEXT_LEGACY, &file)) > 0)
+    if (!mm_filename_scan_begin(&scan->siblings, host, &parent, MM_FILENAME_DIRECTORY))
+        return 1;
+    while (mm_filename_scan_next(&scan->siblings, host, &directory))
     {
-        if (file.is_product)
+        if (mm_filename_equal(&directory, &host->path, &product))
             continue;
-        status = files->file(files->context, MM_BROWSER_THUMBNAIL_DIRECTORY_SOURCE, &file);
+        status = directory_source(files, &directory, &sid);
         if (status < 0)
             return 0;
         if (status == 0)
             continue;
-        status = files->file(files->context, MM_BROWSER_THUMBNAIL_LEGACY_ACCESS, &file);
+        status = files->access(files->context, sid, NULL);
         if (status < 0)
             return 0;
         if (status != MM_SOURCE_LEGACY)
             continue;
-        status = files->file(files->context, MM_BROWSER_THUMBNAIL_BEGIN_FILES, &file);
-        if (status <= 0)
-            return status == 0;
-        if (!discover_files(files, file.sid, 0, visit, context))
+        if (!mm_filename_scan_begin(&scan->archives, host, &directory, files->archive_type))
+            return 1;
+        if (!discover_files(scan, sid, 0, visit, context))
             return 0;
     }
-    if (status < 0)
-        return 0;
 
     for (source = 0; ; ++source)
     {
-        file.index = source;
-        status = files->file(files->context, MM_BROWSER_THUMBNAIL_SOURCE_AT, &file);
+        status = files->source_at(files->context, source, &sid);
         if (status <= 0)
             return status == 0;
-        status = files->file(files->context, MM_BROWSER_THUMBNAIL_MANAGED_ACCESS, &file);
+        status = files->access(files->context, sid, &directory);
         if (status < 0)
             return 0;
         if (status != MM_SOURCE_AVAILABLE)
             continue;
-        mounted = file.sid ? files->file(files->context, MM_BROWSER_THUMBNAIL_HAS_ARCHIVES, &file) : 0;
+        mounted = sid ? files->has_archives(files->context, sid) : 0;
         if (mounted < 0)
             return 0;
         if (!mounted)
         {
-            status = files->file(files->context, MM_BROWSER_THUMBNAIL_BEGIN_FILES, &file);
-            if (status <= 0)
-                return status == 0;
-            if (!file.sid && resolve_product_source)
+            if (!mm_filename_scan_begin(&scan->archives, host, &directory, files->archive_type))
+                return 1;
+            if (!sid && resolve_product_source)
             {
-                status = files->file(files->context, MM_BROWSER_THUMBNAIL_DIRECTORY_SOURCE, &file);
+                status = directory_source(files, &directory, &sid);
                 if (status < 0)
                     return 0;
                 if (status == 0)
                     continue;
             }
         }
-        if (!discover_files(files, file.sid, mounted, visit, context))
+        if (!discover_files(scan, sid, mounted, visit, context))
             return 0;
     }
 }
 
-int mm_browser_thumbnail_populate(const MMBrowserThumbnailFiles *files, const MMBrowserThumbnailList *list)
+int mm_browser_thumbnail_populate(MMBrowserThumbnailScan *scan, const MMBrowserThumbnailList *list)
 {
     ThumbnailPopulation population = {0};
-    population.files = files;
+    population.files = scan->files;
     population.list = list;
     population.next_row = list->first_row;
-    return mm_browser_thumbnail_discover(files, !list->add_actor_graphic, populate_archive, &population);
+    return mm_browser_thumbnail_discover(scan, !list->add_actor_graphic, populate_archive, &population);
 }

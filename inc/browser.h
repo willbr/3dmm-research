@@ -225,7 +225,7 @@ const long kglthdGrow = 10;
 using ThumbnailDescriptor = MMBrowserThumbnailRow;
 
 // Visit the discovered archive paths for Studio's content diagnostics.
-void VisitStudioThumbnailFiles(void *context, void (*visit)(void *, Filename *, LegacyLong sid));
+void VisitStudioThumbnailFiles(void *context, void (*visit)(void *, const MMFilenameValue *, MMI32 sid));
 
 /* Browser Content List Base --  create one of these when you want a list of a
     specific kind of content and you don't care about the names. */

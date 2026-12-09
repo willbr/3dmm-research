@@ -32,3 +32,47 @@ void mm_filename_frame_copy_name(const MMFilenameValue *out, const MMFilenameMet
     }
     mm_filename_owned_copy(out,in,1,h);
 }
+
+int mm_filename_scan_init(MMFilenameScan *scan, unsigned unit)
+{
+    MMU32 bytes;
+    if (unit == 1)
+    {
+        mm_filename_frame8_init(&scan->storage.narrow);
+        scan->frame = mm_filename_frame8_view(&scan->storage.narrow);
+        bytes = sizeof(scan->storage.narrow);
+    }
+    else if (unit == 2)
+    {
+        mm_filename_frame16_init(&scan->storage.wide);
+        scan->frame = mm_filename_frame16_view(&scan->storage.wide);
+        bytes = sizeof(scan->storage.wide);
+    }
+    else
+        return 0;
+    return mm_filename_enum_construct(&scan->enumeration, bytes, NULL, NULL, 0);
+}
+
+int mm_filename_scan_begin(MMFilenameScan *scan, const MMFilenameEnumHost *host,
+                           const MMFilenameValue *directory, MMI32 type)
+{
+    return mm_filename_enum_init(&scan->enumeration, host, &scan->frame, directory, &type, 1, 0);
+}
+
+int mm_filename_scan_next(MMFilenameScan *scan, const MMFilenameEnumHost *host, const MMFilenameValue *output)
+{
+    union
+    {
+        MMFilenameOwned8 narrow;
+        MMFilenameOwned16 wide;
+    } storage;
+    MMFilenameValue scratch = output->path.unit == 1 ? mm_filename_owned8_view(&storage.narrow, NULL) :
+                                                       mm_filename_owned16_view(&storage.wide, NULL);
+    mm_filename_owned_init(&scratch, NULL);
+    return mm_filename_enum_next(&scan->enumeration, host, &scan->frame, output, NULL, 0, &scratch);
+}
+
+void mm_filename_scan_close(MMFilenameScan *scan, const MMFilenameEnumHost *host)
+{
+    mm_filename_enum_free(&scan->enumeration, host, &scan->frame);
+}

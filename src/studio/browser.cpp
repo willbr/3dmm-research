@@ -78,6 +78,7 @@
 #include "studio.h"
 #include "handle_services.h"
 #include "mm/browser_thumbnail.h"
+#include "mm/private_archive_cache.h"
 #include "mm/source.h"
 #include "mm/studio_sound_browser.h"
 #include "mm/wide.h"
@@ -1044,101 +1045,50 @@ namespace {
 
 struct ThumbnailArchiveHost : DocumentStorageHost
 {
-    Filename product, parent, directory, selected;
-    FileNameEnumerator directories, files;
+    const MMFilenameEnumHost filesystem = KauaiFilenameEnumHost();
+    MMBrowserThumbnailScan scan{};
     PDynamicArray rows = nullptr;
     PStringTable_GST labels = nullptr;
     PStudio studio = nullptr;
-    const MMBrowserThumbnailFiles discovery{this, File, Open};
+    const MMBrowserThumbnailFiles discovery{
+        this, &filesystem, kftgThumbDesc,
+        [](void *context, const void *name, MMU32 count, MMI32 *sid) {
+            return static_cast<ThumbnailArchiveHost *>(context)->Guard([&] {
+                return vptagm->FGetSid(name, count, sid);
+            });
+        },
+        [](void *, MMU32 index, MMI32 *sid) -> int { return vptagm->FGetSourceSid(index, sid); },
+        [](void *context, MMI32 sid, const MMFilenameValue *directory) {
+            return static_cast<ThumbnailArchiveHost *>(context)->Guard([&] {
+                return static_cast<int>(vptagm->SourceDirectory(sid, directory));
+            });
+        },
+        [](void *context, MMI32 sid) {
+            return static_cast<ThumbnailArchiveHost *>(context)->Guard([&] {
+                return vptagm->HasArchiveSource(sid);
+            });
+        },
+        [](void *context, MMI32 sid, MMU32 index, const MMFilenameValue *name) {
+            return static_cast<ThumbnailArchiveHost *>(context)->Guard([&] {
+                return vptagm->SourceArchive(sid, kftgThumbDesc, index, name);
+            });
+        },
+        Open};
 
     ThumbnailArchiveHost() : DocumentStorageHost(nullptr) {}
-
-    bool BeginFiles()
-    {
-        FileType type = kftgThumbDesc;
-        return files.FInit(&directory, &type, 1);
-    }
+    ~ThumbnailArchiveHost() { mm_browser_thumbnail_close(&scan); }
 
     bool BeginProduct()
     {
-        vapp.GetFniProduct(&product);
-        directory = parent = product;
-        return parent.FUpDir(nullptr, ffniMoveToDir) && BeginFiles();
+        const auto product = vapp.ProductDirectory();
+        return mm_browser_thumbnail_begin(&scan, &discovery, &product) != 0;
     }
 
-    static int File(void *context, MMBrowserThumbnailFileAction action, MMBrowserThumbnailFile *request)
-    {
-        static_assert(static_cast<int>(TagSourceAccess::Legacy) == MM_SOURCE_LEGACY &&
-                          static_cast<int>(TagSourceAccess::Available) == MM_SOURCE_AVAILABLE &&
-                          static_cast<int>(TagSourceAccess::Disabled) == MM_SOURCE_DISABLED &&
-                          static_cast<int>(TagSourceAccess::Missing) == MM_SOURCE_MISSING,
-                      "Thumbnail discovery shares source access results");
-        auto &host = *static_cast<ThumbnailArchiveHost *>(context);
-        return host.Guard([&]() -> int {
-            switch (action)
-            {
-            case MM_BROWSER_THUMBNAIL_DIRECTORY_SOURCE:
-            {
-                String name;
-                LegacyLong sid;
-                if (!host.directory.FUpDir(&name, ffniNil) || !vptagm->FGetSid(&name, &sid))
-                    return 0;
-                request->sid = sid;
-                return 1;
-            }
-            case MM_BROWSER_THUMBNAIL_BEGIN_LEGACY:
-            {
-                FileType type = kftgDir;
-                return host.directories.FInit(&host.parent, &type, 1);
-            }
-            case MM_BROWSER_THUMBNAIL_NEXT_LEGACY:
-                if (!host.directories.FNextFni(&host.directory))
-                    return 0;
-                request->is_product = host.directory.FSameDir(&host.product);
-                return 1;
-            case MM_BROWSER_THUMBNAIL_LEGACY_ACCESS:
-                return static_cast<int>(vptagm->SourceDirectory(request->sid));
-            case MM_BROWSER_THUMBNAIL_SOURCE_AT:
-            {
-                LegacyLong sid;
-                if (!vptagm->FGetSourceSid(request->index, &sid))
-                    return 0;
-                request->sid = sid;
-                return 1;
-            }
-            case MM_BROWSER_THUMBNAIL_MANAGED_ACCESS:
-            {
-                const auto directory = host.directory.CoreValue();
-                return static_cast<int>(vptagm->SourceDirectory(request->sid, &directory));
-            }
-            case MM_BROWSER_THUMBNAIL_HAS_ARCHIVES:
-                return vptagm->HasArchiveSource(request->sid);
-            case MM_BROWSER_THUMBNAIL_BEGIN_FILES:
-                return host.BeginFiles();
-            case MM_BROWSER_THUMBNAIL_NEXT_FILE:
-                if (!host.files.FNextFni(&host.selected))
-                    return 0;
-                break;
-            case MM_BROWSER_THUMBNAIL_NEXT_ARCHIVE:
-            {
-                const auto selected = host.selected.CoreValue();
-                if (!vptagm->SourceArchive(request->sid, kftgThumbDesc, request->index, &selected))
-                    return 0;
-                break;
-            }
-            default:
-                return -1;
-            }
-            request->is_thumbnail = host.selected.Ftg() == kftgThumbDesc;
-            return 1;
-        });
-    }
-
-    static int Open(void *context, MMI32 budget, MMResourceCache **cache)
+    static int Open(void *context, MMFilenameValue *name, MMI32 budget, MMResourceCache **cache)
     {
         auto &host = *static_cast<ThumbnailArchiveHost *>(context);
         return host.Guard([&] {
-            *cache = OpenWorkingResourceCache(&host.selected, false, budget);
+            *cache = mm_private_archive_open_named_cache(KauaiWorkingResourceServices(), name, false, budget);
             return *cache != nullptr;
         });
     }
@@ -1178,7 +1128,7 @@ struct ThumbnailArchiveHost : DocumentStorageHost
 
     bool Populate(const MMBrowserThumbnailList &list)
     {
-        const bool ok = mm_browser_thumbnail_populate(&discovery, &list) != 0;
+        const bool ok = mm_browser_thumbnail_populate(&scan, &list) != 0;
         Rethrow();
         return ok;
     }
@@ -1186,7 +1136,7 @@ struct ThumbnailArchiveHost : DocumentStorageHost
 
 } // namespace
 
-void VisitStudioThumbnailFiles(void *context, void (*visit)(void *, Filename *, LegacyLong))
+void VisitStudioThumbnailFiles(void *context, void (*visit)(void *, const MMFilenameValue *, MMI32))
 {
     ThumbnailArchiveHost host;
     if (!host.BeginProduct())
@@ -1195,12 +1145,12 @@ void VisitStudioThumbnailFiles(void *context, void (*visit)(void *, Filename *, 
     {
         ThumbnailArchiveHost &host;
         void *context;
-        void (*visit)(void *, Filename *, LegacyLong);
+        void (*visit)(void *, const MMFilenameValue *, MMI32);
     } binding{host, context, visit};
-    mm_browser_thumbnail_discover(&host.discovery, true, [](void *context, const MMBrowserThumbnailFile *file) -> int {
+    mm_browser_thumbnail_discover(&host.scan, true, [](void *context, MMFilenameValue *name, MMI32 sid) -> int {
         auto &binding = *static_cast<FileVisit *>(context);
         return binding.host.Guard([&] {
-            binding.visit(binding.context, &binding.host.selected, file->sid);
+            binding.visit(binding.context, name, sid);
             return 1;
         }) > 0;
     }, &binding);

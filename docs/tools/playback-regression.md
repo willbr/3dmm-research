@@ -44445,3 +44445,24 @@ collapsing duplicate image samples. SDL reproduced both sound requests.
 All 36 retail verdicts matched the previous suite, including seven
 existing differences and nine inconclusive results. Evidence is in
 `tmp/c89-source-resolver-views`.
+
+## C89 thumbnail archive cursors (9 December 2026)
+
+The Studio thumbnail scan owns its filenames and directory cursors in C89.
+The fixture checks product and sibling directory traversal, managed paths,
+mounted archive order, filename filtering, and iterator closure on an early
+roll-call failure. Seven focused x64 and four x86 checks passed, including
+the strict C89 syntax gate in both builds. Studio and Marcus rebuilt, and
+Marcus relaunched.
+
+Fresh Studio launches with real Nickelodeon, Doraemon, and Frankie archives
+matched all 23 archive entries and all 446 asset entries, including their
+order, names, source IDs, and chunk IDs. The disabled launch omitted source
+3. The opened movie state matched across the uninstalled, enabled, and
+disabled launches.
+
+Retail seek suite `20261209T145105Z-7a8e3058` reproduced all five sampled
+frames per player and the comparison verdicts from
+`20261206T221802Z-176bb6fc`. For each port, the actor cast frame still
+differs from retail by two pixels, and three camera-cut frames differ by
+one pixel each. Evidence is in `tmp/c89-browser-archive-cursors`.

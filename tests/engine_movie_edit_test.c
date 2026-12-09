@@ -4972,76 +4972,230 @@ static int studio_theater(void)
     return 0;
 }
 
+typedef struct ThumbnailIterator
+{
+    const char *const *entries;
+    unsigned count, position;
+    int directories;
+} ThumbnailIterator;
+
 typedef struct ThumbnailDiscoveryFixture
 {
-    MMI32 directory;
-    MMU32 sibling;
-    int unavailable_directory, visits, opened;
+    ThumbnailIterator siblings, archives;
+    unsigned visits;
+    int unavailable_directory, opened, sibling_scans, live_iterators;
     MMI32 visited_sources[6];
-    MMU32 visited_indices[6];
+    char visited_names[6][64];
 } ThumbnailDiscoveryFixture;
 
-static int thumbnail_file(void *context, MMBrowserThumbnailFileAction action, MMBrowserThumbnailFile *file)
+#define THUMBNAIL_FILE_TYPE 0x00335448L
+
+static unsigned thumbnail_upper(void *context, unsigned ch)
 {
-    ThumbnailDiscoveryFixture *fixture = context;
-    const MMI32 siblings[] = {2, 0, 7, 8};
-    const MMI32 sources[] = {7, 8, 13, 11, 12};
-    switch (action)
-    {
-    case MM_BROWSER_THUMBNAIL_DIRECTORY_SOURCE:
-        file->sid = fixture->directory;
-        return file->sid != 0;
-    case MM_BROWSER_THUMBNAIL_BEGIN_LEGACY:
-        return 1;
-    case MM_BROWSER_THUMBNAIL_NEXT_LEGACY:
-        if (fixture->sibling == sizeof(siblings) / sizeof(siblings[0]))
-            return 0;
-        fixture->directory = siblings[fixture->sibling++];
-        file->is_product = fixture->directory == 2;
-        return 1;
-    case MM_BROWSER_THUMBNAIL_SOURCE_AT:
-        if (file->index == sizeof(sources) / sizeof(sources[0]))
-            return 0;
-        file->sid = sources[file->index];
-        return 1;
-    case MM_BROWSER_THUMBNAIL_LEGACY_ACCESS:
-    case MM_BROWSER_THUMBNAIL_MANAGED_ACCESS:
-        fixture->directory = file->sid;
-        if (file->sid == 7)
-            return MM_SOURCE_DISABLED;
-        if (file->sid == 8)
-            return MM_SOURCE_LEGACY;
-        if (file->sid == 13)
-            return MM_SOURCE_MISSING;
-        return MM_SOURCE_AVAILABLE;
-    case MM_BROWSER_THUMBNAIL_HAS_ARCHIVES:
-        return file->sid == 12;
-    case MM_BROWSER_THUMBNAIL_BEGIN_FILES:
-        return fixture->directory != fixture->unavailable_directory;
-    case MM_BROWSER_THUMBNAIL_NEXT_FILE:
-        file->is_thumbnail = fixture->directory != 2 || file->index == 1;
-        return file->index < (fixture->directory == 2 ? 2U : 1U);
-    case MM_BROWSER_THUMBNAIL_NEXT_ARCHIVE:
-        file->is_thumbnail = 1;
-        return file->sid == 12 && file->index < 2U;
-    }
-    return -1;
+    (void)context;
+    return ch >= 'a' && ch <= 'z' ? ch - 'a' + 'A' : ch;
 }
 
-static int remember_thumbnail_file(void *context, const MMBrowserThumbnailFile *file)
+static int thumbnail_separator(void *context, unsigned ch)
+{
+    (void)context;
+    return ch == '/';
+}
+
+static unsigned thumbnail_slash(void *context)
+{
+    (void)context;
+    return '/';
+}
+
+static MMI32 thumbnail_full_path(void *context, const void *input, void *output, MMI32 capacity)
+{
+    const char *path = input, *end = path + strlen(path) - 3;
+    MMI32 count;
+    (void)context;
+    CHECK(strcmp(end, "/..") == 0);
+    while (end > path && end[-1] != '/')
+        --end;
+    count = (MMI32)(end - path);
+    CHECK(count > 0 && count < capacity);
+    memcpy(output, path, count);
+    ((char *)output)[count] = 0;
+    return count;
+}
+
+static int thumbnail_equal(void *context, const void *a, const void *b)
+{
+    (void)context;
+    return !strcmp(a, b);
+}
+
+static int thumbnail_directory_info(void *context, const void *name, MMFilenameInfo *info)
+{
+    (void)context;
+    CHECK(!strncmp(name, "/Root/", 6));
+    info->directory = 1;
+    info->hidden = info->system = 0;
+    return MM_FILENAME_FOUND;
+}
+
+static int next_thumbnail_entry(void *context, void *iterator, void *output, MMI32 capacity, MMFilenameEnumInfo *info)
+{
+    ThumbnailIterator *cursor = iterator;
+    const char *name;
+    size_t length;
+    (void)context;
+    if (cursor->position == cursor->count)
+        return MM_FILENAME_CASE_END;
+    name = cursor->entries[cursor->position++];
+    length = strlen(name);
+    CHECK(length < (size_t)capacity);
+    memcpy(output, name, length + 1);
+    info->directory = cursor->directories;
+    info->hidden = info->system = info->link = 0;
+    return MM_FILENAME_CASE_ENTRY;
+}
+
+static int first_thumbnail_entry(void *context, const void *pattern, void **iterator, void *output, MMI32 capacity,
+                                 MMFilenameEnumInfo *info)
+{
+    static const char *const siblings[] = {"Product", "Unregistered", "Disabled", "Legacy"};
+    static const char *const product[] = {"notes.txt", "base.3th"};
+    static const char *const legacy[] = {"legacy.3th"};
+    static const char *const managed[] = {"managed.3th"};
+    ThumbnailDiscoveryFixture *fixture = context;
+    ThumbnailIterator *cursor;
+    if (!strcmp(pattern, "/Root/*"))
+    {
+        cursor = &fixture->siblings;
+        cursor->entries = siblings;
+        cursor->count = sizeof(siblings) / sizeof(siblings[0]);
+        cursor->directories = 1;
+        ++fixture->sibling_scans;
+    }
+    else
+    {
+        cursor = &fixture->archives;
+        cursor->directories = 0;
+        if (!strcmp(pattern, "/Root/Product/*"))
+        {
+            cursor->entries = product;
+            cursor->count = sizeof(product) / sizeof(product[0]);
+        }
+        else if (!strcmp(pattern, "/Root/Legacy/*"))
+        {
+            cursor->entries = legacy;
+            cursor->count = sizeof(legacy) / sizeof(legacy[0]);
+        }
+        else
+        {
+            CHECK(!strcmp(pattern, "/Managed/*"));
+            cursor->entries = managed;
+            cursor->count = sizeof(managed) / sizeof(managed[0]);
+        }
+    }
+    cursor->position = 0;
+    ++fixture->live_iterators;
+    *iterator = cursor;
+    return next_thumbnail_entry(context, cursor, output, capacity, info);
+}
+
+static void close_thumbnail_iterator(void *context, void *iterator)
 {
     ThumbnailDiscoveryFixture *fixture = context;
-    if (fixture->visits == sizeof(fixture->visited_sources) / sizeof(fixture->visited_sources[0]))
+    if ((iterator != &fixture->siblings && iterator != &fixture->archives) || fixture->live_iterators <= 0)
+        abort();
+    --fixture->live_iterators;
+}
+
+static void set_thumbnail_path(const MMFilenameValue *name, const char *path, MMI32 type)
+{
+    mm_filename_owned_set_path(name, path, (MMI32)strlen(path), NULL);
+    name->state->type = type;
+}
+
+static int thumbnail_source_for_name(void *context, const void *name, MMU32 count, MMI32 *sid)
+{
+    (void)context;
+    if (count == 7 && !memcmp(name, "Product", count))
+        *sid = 2;
+    else if (count == 8 && !memcmp(name, "Disabled", count))
+        *sid = 7;
+    else if (count == 6 && !memcmp(name, "Legacy", count))
+        *sid = 8;
+    else
+    {
+        CHECK(count == 12 && !memcmp(name, "Unregistered", count));
         return 0;
-    fixture->visited_sources[fixture->visits] = file->sid;
-    fixture->visited_indices[fixture->visits++] = file->index;
+    }
     return 1;
 }
 
-static int unavailable_thumbnail_file(void *context, MMI32 budget, MMResourceCache **cache)
+static int thumbnail_source_at(void *context, MMU32 index, MMI32 *sid)
+{
+    const MMI32 sources[] = {7, 8, 13, 11, 12};
+    (void)context;
+    if (index >= sizeof(sources) / sizeof(sources[0]))
+        return 0;
+    *sid = sources[index];
+    return 1;
+}
+
+static int thumbnail_access(void *context, MMI32 sid, const MMFilenameValue *directory)
+{
+    ThumbnailDiscoveryFixture *fixture = context;
+    char full[256];
+    if (sid == 7)
+        return MM_SOURCE_DISABLED;
+    if (sid == 8)
+        return MM_SOURCE_LEGACY;
+    if (sid == 13)
+        return MM_SOURCE_MISSING;
+    CHECK((sid == 11 || sid == 12) && directory);
+    if (sid == 11 && fixture->unavailable_directory)
+    {
+        memset(full, 'a', sizeof(full));
+        full[0] = full[254] = '/';
+        full[255] = 0;
+        set_thumbnail_path(directory, full, MM_FILENAME_DIRECTORY);
+    }
+    else
+        set_thumbnail_path(directory, "/Managed/", MM_FILENAME_DIRECTORY);
+    return MM_SOURCE_AVAILABLE;
+}
+
+static int thumbnail_has_archives(void *context, MMI32 sid)
+{
+    (void)context;
+    return sid == 12;
+}
+
+static int thumbnail_archive_at(void *context, MMI32 sid, MMU32 index, const MMFilenameValue *name)
+{
+    static const char *const paths[] = {"/Pack/second.3th", "/Pack/first.3th", "/Pack/notes.txt"};
+    (void)context;
+    CHECK(sid == 12);
+    if (index >= sizeof(paths) / sizeof(paths[0]))
+        return 0;
+    set_thumbnail_path(name, paths[index], index == 2 ? 0x00545854L : THUMBNAIL_FILE_TYPE);
+    return 1;
+}
+
+static int remember_thumbnail_file(void *context, MMFilenameValue *name, MMI32 sid)
+{
+    ThumbnailDiscoveryFixture *fixture = context;
+    const size_t length = mm_string_value_count(&name->path);
+    CHECK(fixture->visits < sizeof(fixture->visited_sources) / sizeof(fixture->visited_sources[0]));
+    CHECK(length < sizeof(fixture->visited_names[0]));
+    fixture->visited_sources[fixture->visits] = sid;
+    memcpy(fixture->visited_names[fixture->visits++], (const char *)name->path.buffer + 1, length + 1);
+    return 1;
+}
+
+static int unavailable_thumbnail_file(void *context, MMFilenameValue *name, MMI32 budget, MMResourceCache **cache)
 {
     ThumbnailDiscoveryFixture *fixture = context;
     (void)budget;
+    CHECK(name->state->type == THUMBNAIL_FILE_TYPE);
     ++fixture->opened;
     *cache = NULL;
     return 0;
@@ -5058,36 +5212,62 @@ static int unexpected_actor_graphic(void *context, MMU32 number, MMU32 graphic)
 static int studio_browser_thumbnail_discovery(void)
 {
     ThumbnailDiscoveryFixture fixture = {0};
-    const MMI32 sources[] = {2, 2, 8, 11, 12, 12};
-    const MMU32 indices[] = {0, 1, 0, 0, 0, 1};
-    MMBrowserThumbnailFiles files;
+    const MMI32 sources[] = {2, 8, 11, 12, 12, 12};
+    const char *const paths[] = {"/Root/Product/base.3th", "/Root/Legacy/legacy.3th", "/Managed/managed.3th",
+                                 "/Pack/second.3th", "/Pack/first.3th", "/Pack/notes.txt"};
+    MMFilenameEnumHost filesystem = {0};
+    MMBrowserThumbnailFiles files = {NULL, NULL, THUMBNAIL_FILE_TYPE, thumbnail_source_for_name,
+                                     thumbnail_source_at, thumbnail_access, thumbnail_has_archives,
+                                     thumbnail_archive_at, unavailable_thumbnail_file};
+    MMBrowserThumbnailScan scan;
+    MMFilenameOwned8 storage;
+    const MMFilenameValue product = mm_filename_owned8_view(&storage, NULL);
     MMBrowserThumbnailList list = {0};
+    unsigned i;
 
     files.context = &fixture;
-    files.file = thumbnail_file;
-    files.open = unavailable_thumbnail_file;
-    fixture.directory = 2;
-    CHECK(mm_browser_thumbnail_discover(&files, 1, remember_thumbnail_file, &fixture));
-    CHECK(fixture.visits == 6 && !memcmp(fixture.visited_sources, sources, sizeof(sources)) &&
-          !memcmp(fixture.visited_indices, indices, sizeof(indices)));
+    files.filesystem = &filesystem;
+    filesystem.context = &fixture;
+    filesystem.path.value.upper = thumbnail_upper;
+    filesystem.path.value.separator = thumbnail_separator;
+    filesystem.path.separator = thumbnail_slash;
+    filesystem.path.full_path = thumbnail_full_path;
+    filesystem.path.equal = thumbnail_equal;
+    filesystem.path.info = thumbnail_directory_info;
+    filesystem.first = first_thumbnail_entry;
+    filesystem.next = next_thumbnail_entry;
+    filesystem.close = close_thumbnail_iterator;
+    set_thumbnail_path(&product, "/Root/Product/", MM_FILENAME_DIRECTORY);
 
-    fixture.directory = 2;
-    fixture.sibling = 0;
+    CHECK(mm_browser_thumbnail_begin(&scan, &files, &product));
+    CHECK(mm_browser_thumbnail_discover(&scan, 1, remember_thumbnail_file, &fixture));
+    mm_browser_thumbnail_close(&scan);
+    CHECK(!fixture.live_iterators && fixture.visits == 6 &&
+          !memcmp(fixture.visited_sources, sources, sizeof(sources)));
+    for (i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i)
+        CHECK(!strcmp(fixture.visited_names[i], paths[i]));
+
     fixture.visits = 0;
-    fixture.unavailable_directory = 11;
-    CHECK(mm_browser_thumbnail_discover(&files, 1, remember_thumbnail_file, &fixture));
-    CHECK(fixture.visits == 3 && !memcmp(fixture.visited_sources, sources, 3 * sizeof(sources[0])));
+    fixture.unavailable_directory = 1;
+    CHECK(mm_browser_thumbnail_begin(&scan, &files, &product));
+    CHECK(mm_browser_thumbnail_discover(&scan, 1, remember_thumbnail_file, &fixture));
+    mm_browser_thumbnail_close(&scan);
+    CHECK(!fixture.live_iterators && fixture.visits == 2 &&
+          !memcmp(fixture.visited_sources, sources, 2 * sizeof(sources[0])));
 
-    fixture.directory = 2;
-    fixture.sibling = 0;
     fixture.unavailable_directory = 0;
-    CHECK(mm_browser_thumbnail_populate(&files, &list) && fixture.opened == 5);
+    CHECK(mm_browser_thumbnail_begin(&scan, &files, &product));
+    CHECK(mm_browser_thumbnail_populate(&scan, &list) && fixture.opened == 5);
+    mm_browser_thumbnail_close(&scan);
+    CHECK(!fixture.live_iterators);
 
-    fixture.directory = 2;
-    fixture.sibling = 0;
     fixture.opened = 0;
+    fixture.sibling_scans = 0;
     list.add_actor_graphic = unexpected_actor_graphic;
-    CHECK(!mm_browser_thumbnail_populate(&files, &list) && fixture.opened == 1 && fixture.sibling == 0);
+    CHECK(mm_browser_thumbnail_begin(&scan, &files, &product));
+    CHECK(!mm_browser_thumbnail_populate(&scan, &list) && fixture.opened == 1 && !fixture.sibling_scans);
+    mm_browser_thumbnail_close(&scan);
+    CHECK(!fixture.live_iterators);
     return 0;
 }
 

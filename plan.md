@@ -5189,10 +5189,16 @@ archive resolver publishes the same views for installed and V3dmm mounts.
 Availability still checks that the provider's path can be built. The
 catalogue keeps provider override rules and the order of explicit archive sets.
 
-Next, give Studio's thumbnail archive browser C89 filename and enumeration
-state for the product directory, legacy siblings and managed sources. Keep
-the current scan order and preserve the different handling of unreadable
-archives in ordinary browsers and the roll call.
+Studio's thumbnail archive browser now owns its product, sibling, and
+selected filenames and both directory cursors in C89. It looks up counted
+directory names in the source catalogue and opens working archive caches
+from filename views. The scan keeps product, sibling, and managed archive
+order. Ordinary browsers skip unreadable archives, and the roll call stops
+when a required archive cannot be read.
+
+Next, move the tag host's content-root filename and removable-drive cursor
+onto C89 storage. Preserve drive order, floppy exclusion, and the error
+scope around removable-media probes.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

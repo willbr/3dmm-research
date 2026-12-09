@@ -82,6 +82,7 @@
 #include "studio_iso.h"
 #ifdef KAUAI_SDL3
 #include "studio_pack_options.h"
+#include "mm/native_named_file.h"
 #include "studio_v3dmm.h"
 #endif
 
@@ -1435,12 +1436,11 @@ static JVal Tool_GetState(const JVal &args)
     }
     o.Set("v3dmm_packages", std::move(vxps));
     JVal thumbnails = JVal::MkArr();
-    VisitStudioThumbnailFiles(&thumbnails, [](void *context, Filename *thumbnail, LegacyLong sid) {
-        String path;
-        thumbnail->GetStnPath(&path);
+    VisitStudioThumbnailFiles(&thumbnails, [](void *context, const MMFilenameValue *thumbnail, MMI32 sid) {
         JVal item = JVal::MkObj();
         item.Set("source_id", JVal::MkInt(sid));
-        item.Set("path", JVal::MkStr(StudioPacks::UTF8(&path)));
+        item.Set("path", JVal::MkStr(StudioPacks::UTF8(mm_native_filename_path(thumbnail),
+                                                    mm_string_value_count(&thumbnail->path))));
         static_cast<JVal *>(context)->a->push_back(std::move(item));
     });
     o.Set("thumbnail_files", std::move(thumbnails));

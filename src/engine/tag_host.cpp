@@ -223,15 +223,11 @@ void TagManager::SplitString(PString pstnMerged, PString pstnLong, PString pstnS
     pstnShort->SetRgch(pstnMerged->Prgch() + parts.short_offset, parts.short_count);
 }
 
-bool TagManager::FGetSourceSid(LegacyLong index, LegacyLong *sid)
+bool TagManager::FGetSourceSid(MMU32 index, MMI32 *sid)
 {
     const void *text;
     MMU32 count;
-    MMI32 value;
-    if (!mm_source_names_at(&_names, index, &text, &count, &value))
-        return false;
-    *sid = value;
-    return true;
+    return mm_source_names_at(&_names, index, &text, &count, sid) != 0;
 }
 
 void TagManager::InvalidateSource(LegacyLong sid)
@@ -287,14 +283,19 @@ bool TagManager::FAddStnSource(PString pstn, LegacyLong sid)
 bool TagManager::FGetSid(PString pstn, LegacyLong *psid)
 {
     MMI32 value;
+    if (!FGetSid(pstn->Prgch(), pstn->Cch(), &value))
+        return false;
+    *psid = value;
+    return true;
+}
+
+bool TagManager::FGetSid(const void *name, MMU32 count, MMI32 *sid)
+{
     const auto equal = [](void *, const void *a, MMU32 ac, const void *b, MMU32 bc) -> int {
         return ::FEqualUserRgch(const_cast<achar *>(static_cast<const achar *>(a)), ac,
                                 const_cast<achar *>(static_cast<const achar *>(b)), bc, fstnIgnoreCase);
     };
-    if (!mm_source_names_find_name(&_names, pstn->Prgch(), pstn->Cch(), equal, nullptr, &value))
-        return false;
-    *psid = value;
-    return true;
+    return mm_source_names_find_name(&_names, name, count, equal, nullptr, sid) != 0;
 }
 
 /***************************************************************************
