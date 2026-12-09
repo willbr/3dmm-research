@@ -9876,6 +9876,13 @@ through `mm_chunk_title_read` and the native text codec. The compile command
 uses the C-owned root driver shared with Chomp. Movie Chomp links Kauai for
 the compiler and native services and calls the C89 movie graph directly.
 
+`mm_movie_write_summary` and `mm_movie_write_chunks` format the decoded
+movie records through a shared callback. The specialized path passes its
+movie bodies to the C89 chunky source emitter and uses the generic listing
+for other chunks. C89 uses the native text profile for display conversion
+and reports errors separately from listing text. The CLI binds the callback
+to standard output or an `MMFileSink` and checks writes before closing it.
+
 `mm_chunky_compile_file` opens the registered source and runs the shared
 file-text translator before destination creation. It releases a short file
 after snapshotting its translated bytes. At the streaming threshold it keeps

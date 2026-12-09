@@ -26,6 +26,17 @@ def test(executable, folder):
     assert b'\tname="Archive title",' in listed.stdout.splitlines(), listed
     assert archive.read_bytes() == original
 
+    output = folder / 'movie listing.txt'
+    output.write_bytes(b'x' * (len(listed.stdout) + 100))
+    redirected = run('-d', archive.name, output.name)
+    assert redirected.returncode == 0 and not redirected.stdout and not redirected.stderr, redirected
+    assert output.read_bytes() == listed.stdout
+
+    same_file = run('-d', archive.name, archive.name)
+    assert same_file.returncode == 1 and not same_file.stdout, same_file
+    assert b"Couldn't create destination file" in same_file.stderr, same_file
+    assert archive.read_bytes() == original
+
     (folder / 'empty.3mm').touch()
     for invalid in ('empty.3mm', 'missing.3mm'):
         rejected = run('-d', invalid)

@@ -4932,8 +4932,12 @@ reader and reads the movie title through the shared chunk title decoder.
 Both listing paths borrow the C reader. Compilation also uses a C-owned
 destination, so the command can link without the C++ engine runtime.
 
-Next, move Movie Chomp's listing output through a shared writer that honors
-the selected output destination.
+Movie Chomp now formats the structured movie summary and the specialized
+chunky listing in C89. The CLI writes the same listing bytes to standard
+output or a registered destination file and reports output failures.
+
+Next, share the standalone Chomp and Movie Chomp command driver in C89,
+including option handling and registered file dispatch.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

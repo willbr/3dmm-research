@@ -43173,3 +43173,27 @@ unchanged SDL Studio, Marcus and retail playback inputs. It matched all 251
 seek images per player, the SDL and Marcus playback traces, and all 144
 retail comparison verdicts from
 `20261209T071507Z-57604ad4`. Evidence is in `tmp/c89-movie-chomp-input`.
+
+## C89 Movie Chomp listing output (9 December 2026)
+
+Movie Chomp formats structured movie summaries and specialized chunky
+listings through the shared C89 writer. The CLI emits the listing to stdout
+or the requested registered file, with the same text and line endings. A
+write failure returns failure. The registered source remains read-only.
+
+SDL x64, SDL x86 and classic x86 each matched the previous stdout bytes,
+diagnostics and status for 60 summary inputs, including 15 rejected inputs.
+The selected file also matched the previous stdout for each input, including
+partial output from a malformed movie. The CLI test passed on all three
+builds and covers replacing an existing listing and rejecting the source
+itself as the destination. Ten specialized listings matched in both output
+modes on SDL x64 and classic x86. A standalone C-only probe matched both
+listing formats and returned failure when its callback rejected a fragment.
+
+The 88 compiler fixtures, five same-name compile cases, 40 SDL x64
+pipeline, syntax and focused checks, and five standalone x86 engine checks
+passed. Strict C89 compilation passed on Windows x86, Windows x64 and Linux
+x64. Playback suite `20261209T074115Z-5be07677` reused all 48 captures for the
+unchanged SDL Studio, Marcus and retail inputs. The 251 seek images per
+player, playback traces and 144 retail comparison verdicts matched suite
+`20261209T071507Z-57604ad4`. Evidence is in `tmp/c89-movie-chomp-output`.

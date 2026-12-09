@@ -6,7 +6,9 @@
 #include "chunk_owner.h"
 #include "movie_data.h"
 #include "movie_session.h"
+#include "movie_title.h"
 #include "scene_data.h"
+#include <stdarg.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -74,6 +76,24 @@ int mm_movie_list_actor_events(MMChunkOwnerRead *, MMU32 actor,
                                void (*events)(void *, const MMActorEventTable *), void *context);
 int mm_movie_list_actor_event_chunk(MMChunkOwnerRead *, MMU32 group,
                                     void (*events)(void *, const MMActorEventTable *), void *context);
+
+typedef struct MMMovieListingWriter
+{
+    void *context;
+    /* Write one fragment with standard printf formats and LF line endings.
+     * Return zero on failure. The callback borrows the arguments. */
+    int (*format)(void *, const char *, va_list);
+    void (*diagnostic)(void *, const char *);
+    const MMChunkTitleIO *titles;
+    MMStringReadProfile text;
+    const MMTextHost *native_text;
+    int windows_is_native;
+} MMMovieListingWriter;
+
+/* Borrow the same writer for the movie summary and the specialized chunky
+ * listing. A read or write failure can leave partial output. */
+int mm_movie_write_summary(MMChunkOwnerRead *, const MMMovieListingWriter *);
+int mm_movie_write_chunks(MMChunkOwnerRead *, const MMMovieListingWriter *);
 
 #ifdef __cplusplus
 }
