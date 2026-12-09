@@ -46,10 +46,6 @@ int PackChunkBlock(void *, void **handle)
     return KauaiPackBlockHandle(&format, handle);
 }
 
-int PackStandaloneChunkBlock(void *, void **handle)
-{
-    return vpcodmUtil->FCodeHandle(vpcodmUtil->CfmtDefault(), handle, mm_chunk_handle_services());
-}
 }
 
 RTCLASS(Compiler)
@@ -176,13 +172,6 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
 #ifdef DEBUG
     host.trash_unused = 1;
 #endif
-    host.pack_format = [](void *, MMI32 format) -> int {
-        if (!vpcodmUtil->FCanDo(format, fTrue))
-            return 0;
-        vpcodmUtil->SetCfmtDefault(format);
-        return 1;
-    };
-    host.pack = PackChunkBlock;
     host.script_host = &ScriptHost();
     host.script_options.version = ScriptCompiler::kswCurSccg;
     host.script_options.compatible = ScriptCompiler::kswBackSccg;
@@ -200,6 +189,13 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
         const auto allocator = Group::CollectionAllocator();
         host.allocator = &allocator;
         host.subfile_io = KauaiChunkOwnerFileIO();
+        host.pack_format = [](void *, MMI32 format) -> int {
+            if (!vpcodmUtil->FCanDo(format, fTrue))
+                return 0;
+            vpcodmUtil->SetCfmtDefault(format);
+            return 1;
+        };
+        host.pack = PackChunkBlock;
 #ifndef MAC
         Filename filename;
         import_path.filename = filename.CoreValue();
@@ -219,7 +215,6 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
         mm_filename_owned_init(&import_path.filename, nullptr);
 #endif
         const auto profile = KauaiStandaloneChunkArchiveProfile();
-        host.pack = PackStandaloneChunkBlock;
         const auto paths = KauaiFilenamePathHost();
         const auto bitmap_diagnostics = KauaiBitmapImportDiagnostics();
         host.bitmap_diagnostics = &bitmap_diagnostics;
@@ -231,7 +226,7 @@ bool Compiler::_CompileSource(const MMReadStream *stream, MMFilenameValue *file,
 #else
         host.registered_picture_host = &KauaiPictureImportHost();
 #endif
-        const MMChunkyArchiveOutput output = {&profile, &paths, KauaiReportChunkConstructionIssue};
+        const MMChunkyArchiveOutput output = {&profile, &paths, KauaiReportChunkConstructionIssue, KauaiReportCodecIssue};
         compiled = mm_chunky_compile_archive_file(&workspace, file, &destination, &converter, &compile,
                                                   &output) != 0;
     }

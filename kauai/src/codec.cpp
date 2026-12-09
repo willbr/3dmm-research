@@ -17,6 +17,18 @@ ASSERTNAME
 RTCLASS(CodecManager)
 RTCLASS(Codec)
 
+void KauaiReportCodecIssue(int issue)
+{
+    switch (issue)
+    {
+    case MM_CODEC_BAD_COMPRESSED_DATA: Bug("bad compressed data"); break;
+    case MM_CODEC_LINK_MEMORY: Warn("failed to allocate memory for links"); break;
+    case MM_CODEC_WRONG_SIZE: Bug("codec produced wrong size"); break;
+    case MM_CODEC_HANDLE_WRONG_SIZE: Bug("why is the final size larger?"); break;
+    case MM_CODEC_HANDLE_SHRINK: Assert(false, "HQ shrink failed"); break;
+    }
+}
+
 /***************************************************************************
     Constructor for the compression manager. pcodc is an optional default
     codec. cfmt is the default compression format.
@@ -139,16 +151,12 @@ bool CodecManager::_FCodePhq(LegacyLong cfmt, HQ *phq)
     AssertThis(0);
     AssertVarMem(phq);
     AssertHq(*phq);
-    return FCodeHandle(cfmt, phq, KauaiHandleServices());
-}
 
-bool CodecManager::FCodeHandle(LegacyLong format, void **handle, const MMHandleServices *services)
-{
-    HandleCodeContext context = {this, format};
+    HandleCodeContext context = {this, cfmt};
     int shrinkFailed = 0;
-    const int result = mm_handle_code(services, handle, &context, _CodeHandleBytes, &shrinkFailed);
-    Assert(!shrinkFailed, "HQ shrink failed");
-    if (result == MM_DATA_WRONG_SIZE) Bug("why is the final size larger?");
+    const int result = mm_handle_code(KauaiHandleServices(), phq, &context, _CodeHandleBytes, &shrinkFailed);
+    if (shrinkFailed) KauaiReportCodecIssue(MM_CODEC_HANDLE_SHRINK);
+    if (result == MM_DATA_WRONG_SIZE) KauaiReportCodecIssue(MM_CODEC_HANDLE_WRONG_SIZE);
     return result == MM_DATA_OK;
 }
 
@@ -171,10 +179,10 @@ bool CodecManager::_FCode(LegacyLong cfmt, void *pvSrc, LegacyLong cbSrc, void *
     if (builtinStatus != MM_DATA_OK)
     {
         TrashVar(&count);
-        if (cfmt == cfmtNil) Bug("bad compressed data");
-        else if (builtinStatus == MM_DATA_MEMORY) Warn("failed to allocate memory for links");
+        if (cfmt == cfmtNil) KauaiReportCodecIssue(MM_CODEC_BAD_COMPRESSED_DATA);
+        else if (builtinStatus == MM_DATA_MEMORY) KauaiReportCodecIssue(MM_CODEC_LINK_MEMORY);
     }
     if (result != MM_DATA_ARGUMENT && result != MM_DATA_NOT_ENCODED) *pcbDst = count;
-    if (result == MM_DATA_WRONG_SIZE) Bug("codec produced wrong size");
+    if (result == MM_DATA_WRONG_SIZE) KauaiReportCodecIssue(MM_CODEC_WRONG_SIZE);
     return result == MM_DATA_OK;
 }

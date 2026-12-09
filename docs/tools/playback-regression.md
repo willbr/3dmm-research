@@ -43516,3 +43516,32 @@ images after collapsing consecutive duplicates matched suite
 `20261209T092351Z-34efee26`. SDL sound requests, both audible Marcus PCM
 captures after trimming surrounding silence, and all 54 retail verdicts
 also matched. Evidence is in `tmp/c89-chomp-archive-storage`.
+
+## C89 standalone packing and codecs (9 December 2026)
+
+Standalone compilation starts with KCD2, accepts both built-in formats,
+and carries the selected format across nested chunks within one compile.
+C89 owns the handle transform and scratch buffers for packing and listing.
+The compiled archive test checks KCDC output, the default format on a
+second compile in the same process, and cleanup after an unsupported
+format. The editor still uses the Kauai codec manager.
+
+Chomp and Movie Chomp matched six focused cases across SDL x64, SDL x86,
+and classic x86. They covered both formats, selection within a chunk and
+inside a subfile, raw fallback, invalid directives, and listing output.
+Chomp also reproduced the fallback listing and diagnostic for truncated
+KCDC and KCD2 payloads, with the assertion line updated to its shared
+reporter. Both tools matched 88 source fixtures each and five same-name
+cases. Movie Chomp matched 60 listings per profile. Chomp matched eight
+Studio archives and the 40,411,649-byte Studio listing. All 51 SDL x64
+checks, nine focused checks on each x86 tool build, and nine standalone x86
+checks passed. Strict C89 compilation passed on Windows x86, Windows x64,
+and Linux x64.
+
+Playback suite `20261209T094052Z-fccaa2b2` completed 18 runs using fresh SDL
+Studio and Marcus regression builds and six retained retail captures. All
+66 seek images per player, authored playback frames, and ordered playback
+images after collapsing consecutive duplicates matched suite
+`20261209T093354Z-a6b07c08`. SDL sound requests, both audible Marcus PCM
+captures after trimming surrounding silence, and all 54 retail verdicts
+also matched. Evidence is in `tmp/c89-chomp-native-codec`.

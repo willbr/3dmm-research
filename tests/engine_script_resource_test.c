@@ -3642,7 +3642,7 @@ static int compile_archive_transaction(ChunkyAssemblyTrace *trace, const char *t
     MMChunkPayloadServices payloads = {0};
     MMChunkArchiveProfile profile = {0};
     MMFilenamePathHost paths = {0};
-    MMChunkyArchiveOutput output;
+    MMChunkyArchiveOutput output = {0};
     int result;
 
     mm_filename_owned_init(&src, NULL);
@@ -3691,6 +3691,11 @@ static void chunky_compile_archive_transaction(void)
         "CHUNK('DATA', 4) LONER ENDCHUNK\n"
         "ADOPT('DATA', 1, 'LIST', 2, 0) ADOPT('LIST', 2, 'DATA', 4, 0)\n";
     static const char invalid[] = "CHUNK('DATA', 1) BYTE 300 ENDCHUNK\n";
+    static const char unsupported[] = "PACKFMT('NONE')\n";
+    static const char packed[] =
+        "PACKFMT('KCDC')\n"
+        "CHUNK('DATA', 1) PACK ZString \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" ENDCHUNK\n";
     ChunkyAssemblyTrace trace;
     char padded[900];
 
@@ -3714,6 +3719,17 @@ static void chunky_compile_archive_transaction(void)
     CHECK(!compile_archive_transaction(&trace, invalid));
     CHECK(trace.setup_issue == -1 && trace.destination_deletes == 1 && !trace.root.file.length);
     CHECK(trace.source.error_count == 1 && trace.source.errors[0] == ertRangeByte);
+
+    init_assembly_files(&trace);
+    CHECK(compile_archive_transaction(&trace, packed));
+    CHECK(!trace.pack_calls && !memcmp(trace.root.file.bytes + MM_CHUNK_PREFIX_BYTES, "KCDC", 4));
+    init_assembly_files(&trace);
+    CHECK(compile_archive_transaction(&trace, strchr(packed, '\n') + 1));
+    CHECK(!trace.pack_calls && !memcmp(trace.root.file.bytes + MM_CHUNK_PREFIX_BYTES, "KCD2", 4));
+
+    init_assembly_files(&trace);
+    CHECK(!compile_archive_transaction(&trace, unsupported));
+    CHECK(trace.source.error_count == 1 && trace.source.errors[0] == ertBadPackFmt && trace.destination_deletes == 1);
 
     init_assembly_files(&trace);
     trace.fail_open = 1;

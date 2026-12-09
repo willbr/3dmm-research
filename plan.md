@@ -4992,9 +4992,16 @@ standalone listing path uses the same archive profile and name codec.
 Registered files keep their existing ownership rules. C applies the legacy
 debug index padding, and the editor retains its tracked archive profile.
 
-Next, give the standalone driver its own C89 pack-format state and codec
-binding. Keep the editor's configurable codec manager and preserve the
-existing packed bytes and diagnostics.
+Standalone compilation now keeps format selection in C89 for the duration
+of a compile. It starts with KCD2, accepts KCDC and KCD2 through `PACKFMT`,
+and shares the selected format with nested bodies. Standalone compile and
+listing call the built-in C codecs with C heap scratch. The command and
+editor still report the legacy diagnostics, and the editor retains its
+configurable codec manager.
+
+Next, move standalone script compilation and listing off the Kauai script
+allocator and text adapter. Preserve compiled bytecode, literal tables,
+and diagnostics, including the editor's tracked script objects.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

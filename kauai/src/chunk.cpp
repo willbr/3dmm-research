@@ -288,7 +288,7 @@ MMChunkArchiveProfile KauaiStandaloneChunkArchiveProfile()
     static const MMChunkPayloadServices payloads = {
         mm_chunk_handle_services(), KauaiWorkingFileServices(), nullptr, nullptr,
         [](void *, void **handle) -> int {
-            return vpcodmUtil->FCodeHandle(cfmtNil, handle, mm_chunk_handle_services());
+            return mm_codec_builtin_handle(mm_chunk_handle_services(), handle, 0, KauaiReportCodecIssue);
         }
     };
     auto profile = mm_native_chunk_archive_profile(&payloads, koskCur, expandedRecords, DebugShip(1, 0));

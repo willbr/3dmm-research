@@ -9915,9 +9915,12 @@ table keeps the registered file operations and read-error reporting.
 Translation retains the 512-byte fallback when its speculative input
 allocation fails. Standalone compile and listing use the native archive
 profile with C heap storage for indexes, maps, runtime data, transfers,
-and payload handles. Subfiles inherit the parent profile. The codec
-manager still supplies byte conversion for packed payloads. C preserves
-the legacy debug padding in the index independently of the allocator.
+and payload handles. Subfiles inherit the parent profile. Standalone
+compilation keeps its pack format in the C assembly session and starts
+with KCD2 on each compile. The built-in C codecs share the handle transform
+between compilation and listing and preserve stored bytes on a declined
+pack. The editor still supplies its codec manager. C preserves the legacy
+debug padding in the index independently of the allocator.
 The compile driver releases a failed root before removing the output.
 Debug marking visits registered files and the editor's tracked archive
 and lexer buffers. The editor factory returns its live archive after

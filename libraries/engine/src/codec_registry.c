@@ -1,6 +1,7 @@
 /* Codec registration converted from Kauai codec.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/codec_registry.h"
+#include "mm/block_io.h"
 #include "mm/codec.h"
 #include <string.h>
 int mm_codec_registry_init(MMCodecRegistry *registry, const MMCodecServices *services,
@@ -162,4 +163,46 @@ int mm_codec_registry_code(const MMCodecRegistry *registry, MMI32 format, const 
     if (builtin_status)
         *builtin_status = call.builtin_status;
     return result;
+}
+
+typedef struct MMBuiltinHandleCodec
+{
+    MMI32 format;
+    MMCodecIssue issue;
+} MMBuiltinHandleCodec;
+
+static int code_builtin_handle_bytes(void *context, const void *input, MMU32 bytes,
+                                     void *output, MMU32 capacity, MMI32 *written)
+{
+    const MMBuiltinHandleCodec *codec = context;
+    int builtin_status;
+    const int result = mm_codec_registry_code(NULL, codec->format, input, bytes, output, capacity, written,
+                                              &builtin_status);
+    if (codec->issue)
+    {
+        if (!codec->format && builtin_status != MM_DATA_OK)
+            codec->issue(MM_CODEC_BAD_COMPRESSED_DATA);
+        else if (codec->format && builtin_status == MM_DATA_MEMORY)
+            codec->issue(MM_CODEC_LINK_MEMORY);
+        if (result == MM_DATA_WRONG_SIZE)
+            codec->issue(MM_CODEC_WRONG_SIZE);
+    }
+    return result == MM_DATA_OK;
+}
+
+int mm_codec_builtin_handle(const MMHandleServices *handles, void **owned, MMI32 format, MMCodecIssue issue)
+{
+    MMBuiltinHandleCodec codec;
+    int shrink_failed, result;
+    codec.format = format;
+    codec.issue = issue;
+    result = mm_handle_code(handles, owned, &codec, code_builtin_handle_bytes, &shrink_failed);
+    if (issue)
+    {
+        if (shrink_failed)
+            issue(MM_CODEC_HANDLE_SHRINK);
+        if (result == MM_DATA_WRONG_SIZE)
+            issue(MM_CODEC_HANDLE_WRONG_SIZE);
+    }
+    return result == MM_DATA_OK;
 }

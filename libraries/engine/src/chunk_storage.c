@@ -594,16 +594,10 @@ static int resize_handle(void *context, void **handle, MMU32 bytes)
     return mm_handle_resize(&handle_layout, NULL, handle, bytes, 0, 0);
 }
 
-static int decode_handle_bytes(void *context, const void *input, MMU32 bytes, void *out, MMU32 capacity, MMI32 *written)
-{
-    (void)context;
-    return mm_chunk_packed_decode(input, bytes, out, capacity, written) == MM_DATA_OK;
-}
-
 static int decode_handle(void *context, void **owned)
 {
     (void)context;
-    return mm_handle_code(mm_chunk_handle_services(), owned, NULL, decode_handle_bytes, NULL) == MM_DATA_OK;
+    return mm_codec_builtin_handle(mm_chunk_handle_services(), owned, 0, NULL);
 }
 
 const MMHandleServices *mm_chunk_handle_services(void)

@@ -6,6 +6,7 @@
 #include "bitmap_file.h"
 #include "chunk_owner.h"
 #include "chunky_source.h"
+#include "codec_registry.h"
 #include "file_text.h"
 #include "filename_path.h"
 #include "picture_data.h"
@@ -137,11 +138,13 @@ typedef struct MMChunkyArchiveOutput
     const MMChunkArchiveProfile *profile;
     const MMFilenamePathHost *paths;
     void (*issue)(void *, int);
+    MMCodecIssue codec_issue;
 } MMChunkyArchiveOutput;
 
 /* Compile a registered source into a C-owned archive using native paths.
  * Translation, lexer and assembly scratch use the C heap. Payloads use the
- * registered file services. The driver creates, closes and removes failed
+ * registered file services. Each compile starts with KCD2 and accepts the
+ * built-in formats. The driver creates, closes and removes failed
  * output through the supplied archive and filename providers. Callbacks can
  * inspect workspace->reader during assembly.
  * Success requires both compilation and closing the output. */

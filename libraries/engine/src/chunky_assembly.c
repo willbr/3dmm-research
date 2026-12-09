@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/chunky_assembly.h"
 #include "mm/chunky_collection.h"
+#include "mm/codec.h"
 #include "mm/file_owner.h"
 #include "mm/sound_payload.h"
 #include "mm/studio_resource.h"
@@ -23,6 +24,8 @@ typedef struct Assembly
     const MMChunkyAssemblyHost *host;
     const MMChunkyDiagnosticSource *diagnostics;
     int standalone;
+    MMI32 pack_format;
+    MMCodecIssue codec_issue;
     const MMChunkOwnerRead *current;
     MMPieceTable payload;
     MMCollectionStorage subfile_storage, loner_storage;
@@ -187,12 +190,34 @@ static void link_chunks(const Assembly *a, int kind, MMChunkRecordKey key)
         report(a, ertOom);
 }
 
-static void pack_format(const Assembly *a)
+static int pack_builtin(void *context, void **handle)
+{
+    const Assembly *a = context;
+    return mm_codec_builtin_handle(a->current->payloads.handles, handle, a->pack_format, a->codec_issue);
+}
+
+static MMArchivePayloadOptions payload_options(const Assembly *a, int pack, MMU32 flags)
+{
+    MMArchivePayloadOptions options;
+    options.pack = pack ? (a->standalone ? pack_builtin : a->host->pack) : NULL;
+    options.pack_context = a->standalone ? (void *)a : a->host->context;
+    options.flags = flags;
+    return options;
+}
+
+static void pack_format(Assembly *a)
 {
     const MMChunkyAssemblyHost *host = a->host;
     MMChunkyHeaderField field = {0, NULL};
     if (mm_chunky_parse_header(a->source, &field, 1) != 1)
         report(a, ertSyntax);
+    else if (a->standalone)
+    {
+        if (mm_codec_registry_can_code(NULL, 1, field.number))
+            a->pack_format = field.number;
+        else
+            report(a, ertBadPackFmt);
+    }
     else if (!host->pack_format(host->context, field.number))
         report(a, ertBadPackFmt);
 }
@@ -280,17 +305,19 @@ static void begin_subfile(Assembly *a, MMChunkRecordKey key, int pack)
 
 static void end_subfile(Assembly *a, int finish)
 {
-    const MMChunkyAssemblyHost *host = a->host;
     Subfile subfile;
     if (mm_array_pop(&a->subfiles, &subfile) != MM_STORAGE_OK)
     {
         report(a, ertSyntax);
         return;
     }
-    if (finish && !failed(a) &&
-        mm_chunk_reader_write_subfile(a->current, subfile.parent, subfile.key,
-                                      subfile.pack ? host->pack : NULL, host->context) != MM_CHUNK_OK)
-        report(a, ertOom);
+    if (finish && !failed(a))
+    {
+        const MMArchivePayloadOptions options = payload_options(a, subfile.pack, 0);
+        if (mm_chunk_reader_write_subfile(a->current, subfile.parent, subfile.key, options.pack,
+                                         options.pack_context) != MM_CHUNK_OK)
+            report(a, ertOom);
+    }
     a->current = subfile.parent;
     mm_chunk_archive_close(subfile.archive);
 }
@@ -329,12 +356,8 @@ static void finish_data(Assembly *a, MMChunkRecordKey key, int pack, int prepack
 {
     if (!failed(a))
     {
-        const MMChunkyAssemblyHost *host = a->host;
         const MMArchiveWriter archive = mm_chunk_owner_writer(a->current);
-        MMArchivePayloadOptions options;
-        options.pack = pack ? host->pack : NULL;
-        options.pack_context = host->context;
-        options.flags = prepacked ? MM_CHUNK_PACKED : 0;
+        const MMArchivePayloadOptions options = payload_options(a, pack, prepacked ? MM_CHUNK_PACKED : 0);
         if (mm_archive_write_block(&archive, key, a->payload.length, &options, NULL, write_payload, &a->payload) !=
             MM_CHUNK_OK)
             report(a, ertOom);
@@ -363,9 +386,7 @@ static void collection_body(Assembly *a, MMChunkRecordKey key, int kind, int pac
     MMChunkyCollectionHost collection = {0};
     target.archive = mm_chunk_owner_writer(a->current);
     target.key = key;
-    target.options.pack = pack ? host->pack : NULL;
-    target.options.pack_context = host->context;
-    target.options.flags = 0;
+    target.options = payload_options(a, pack, 0);
     collection.context = &target;
     collection.allocator = host->allocator;
     collection.trash_unused = host->trash_unused;
@@ -377,13 +398,14 @@ static void script_body(const Assembly *a, MMChunkRecordKey key, int infix, int 
 {
     const MMChunkyAssemblyHost *host = a->host;
     const MMArchiveWriter archive = mm_chunk_owner_writer(a->current);
+    const MMArchivePayloadOptions payload = payload_options(a, pack, 0);
     MMScriptInput input = host->script_input;
     MMScriptCompileOptions options = host->script_options;
     input.dialect = MM_SCRIPT_KIDSPACE;
     options.infix = infix;
     options.end_kind = ttEndChunk;
     switch (mm_script_compile_archive(host->script_host, &input, &options, &archive, key.ctg, key.cno,
-                                      pack ? host->pack : NULL, host->context))
+                                      payload.pack, payload.pack_context))
     {
     case MM_SCRIPT_ARCHIVE_COMPILE_FAILED: report(a, ertScript); break;
     case MM_SCRIPT_ARCHIVE_SAVE_FAILED: report(a, ertOom); break;
@@ -407,7 +429,7 @@ static void stream_import_body(const Assembly *a, MMChunkRecordKey key, int kind
     MMBlockFileView input = {0};
     MMArchiveWriter archive;
     const MMArchiveWriter *output;
-    MMArchivePayloadOptions options;
+    const MMArchivePayloadOptions options = payload_options(a, pack, 0);
     int opened, status;
 
     input.files = host->payload_files->files;
@@ -421,9 +443,6 @@ static void stream_import_body(const Assembly *a, MMChunkRecordKey key, int kind
     opened = status == MM_CHUNKY_FILE_OPENED && input.extent.file;
     archive = mm_chunk_owner_writer(a->current);
     output = failed(a) ? NULL : &archive;
-    options.pack = pack ? host->pack : NULL;
-    options.pack_context = host->context;
-    options.flags = 0;
     if (kind == ttMidi)
     {
         status = opened ? mm_midi_import_archive(&input, output, key, &options) : MM_MIDI_IMPORT_FILE;
@@ -460,7 +479,7 @@ static void metafile_import_body(const Assembly *a, MMChunkRecordKey key, int pa
     const MMChunkyImportPath path = host->resolve_import_path(host->import_path_context);
     void *filename = registered ? path.file : path.native;
     MMArchiveWriter archive;
-    MMArchivePayloadOptions options;
+    const MMArchivePayloadOptions options = payload_options(a, pack, 0);
     int status;
 
     if (!filename)
@@ -471,9 +490,6 @@ static void metafile_import_body(const Assembly *a, MMChunkRecordKey key, int pa
     }
 
     archive = mm_chunk_owner_writer(a->current);
-    options.pack = pack ? host->pack : NULL;
-    options.pack_context = host->context;
-    options.flags = 0;
     status = pictures ? mm_picture_import_archive(pictures, filename, failed(a) ? NULL : &archive, key, &options)
                       : MM_PICTURE_IMPORT_INPUT;
     if (status == MM_PICTURE_IMPORT_INPUT)
@@ -492,7 +508,7 @@ static void bitmap_import_body(const Assembly *a, MMChunkRecordKey key, int kind
     const MMChunkyAssemblyHost *host = a->host;
     MMBitmapImportOptions bitmap = {MM_BITMAP_IMPORT_PALETTE, 0, 0, 0};
     MMArchiveWriter archive;
-    MMArchivePayloadOptions options;
+    const MMArchivePayloadOptions options = payload_options(a, pack, 0);
     const MMArchiveWriter *target;
     MMChunkyImportPath path;
     int status;
@@ -519,9 +535,6 @@ static void bitmap_import_body(const Assembly *a, MMChunkRecordKey key, int kind
     }
 
     archive = mm_chunk_owner_writer(a->current);
-    options.pack = pack ? host->pack : NULL;
-    options.pack_context = host->context;
-    options.flags = 0;
     target = failed(a) ? NULL : &archive;
     if (a->standalone)
         status = mm_bitmap_import_registered(host->payload_files->files, a->source->native_encoding,
@@ -631,7 +644,7 @@ static void init_array(MMArray *array, MMCollectionStorage *storage, MMU32 width
 }
 
 static void assemble(const MMChunkySource *source, const MMChunkyAssemblyHost *host, const MMChunkOwnerRead *root,
-                     const MMChunkyDiagnosticSource *diagnostics, int standalone)
+                     const MMChunkyDiagnosticSource *diagnostics, const MMChunkyArchiveOutput *output)
 {
     Assembly a;
     MMChunkySourceToken token;
@@ -641,7 +654,9 @@ static void assemble(const MMChunkySource *source, const MMChunkyAssemblyHost *h
     a.source = source;
     a.host = host;
     a.diagnostics = diagnostics;
-    a.standalone = standalone;
+    a.standalone = output != NULL;
+    a.pack_format = MM_CODEC_KCD2;
+    a.codec_issue = output ? output->codec_issue : NULL;
     a.current = root;
     if (mm_piece_table_init_block_files(&a.payload, host->allocator, host->payload_files, host->trash_unused) !=
         MM_DATA_OK)
@@ -713,7 +728,7 @@ static void assemble(const MMChunkySource *source, const MMChunkyAssemblyHost *h
 
 void mm_chunky_assemble(const MMChunkySource *source, const MMChunkyAssemblyHost *host, const MMChunkOwnerRead *root)
 {
-    assemble(source, host, root, NULL, 0);
+    assemble(source, host, root, NULL, NULL);
 }
 
 typedef struct CompileSource
@@ -828,7 +843,7 @@ static void *compile_stream(MMChunkyCompileWorkspace *workspace, const MMReadStr
         }
         assembly.import_path_context = &binding;
         assembly.resolve_import_path = compile_resolve_path;
-        assemble(&source, &assembly, destination.reader, binding.diagnostics, output != NULL);
+        assemble(&source, &assembly, destination.reader, binding.diagnostics, output);
         if (compile_has_error(&binding))
         {
             if (output)
