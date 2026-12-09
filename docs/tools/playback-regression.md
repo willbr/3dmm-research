@@ -44237,3 +44237,27 @@ and two audible Marcus captures after trimming silence from
 `20261209T131936Z-7f919c6b`. All 36 retail verdicts reproduced the prior
 results, including 17 existing differences and eight inconclusive results.
 Evidence is in `tmp/c89-session-scene-groups`.
+
+## Scoped movie-session template table reads (9 December 2026)
+
+The C89 movie session now parses parent indices, part-set indices, and
+costume tables inside scoped archive reads. The template owns the parsed
+records after the provider releases its stream. The chunky fixture covers
+both byte orders, packed indexed payloads, a missing costume link, a
+malformed linked table, and provider rejection after delivery.
+
+All 95 focused x64 checks and 20 standalone x86 checks passed, including
+the engine and Marcus C89 syntax gates. Studio and Marcus rebuilt, and Marcus
+relaunched. Studio's live authoring workflow passed with the same saved
+movie bytes. Nine Marcus movies, two ordinary VMMs, and scene and composition
+traces were byte-identical. Three storyboard VMMs reproduced four scene
+ranges and seven sampled images and camera slots.
+
+The actor and prop costume movies in suite `20261209T133632Z-e9740b4d`
+completed 12 runs with eight fresh port captures and four retained retail
+captures. Both ports matched retail on all 15 seek images. Both ports
+reproduced their ordered playback images after collapsing duplicate samples
+and their authored frame sequences from `20261207T104757Z-633cbe38`. SDL
+reproduced both sound requests. All 36 retail verdicts reproduced that
+baseline, including seven existing differences and nine inconclusive
+results. Evidence is in `tmp/c89-template-table-graph`.

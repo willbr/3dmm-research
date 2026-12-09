@@ -5139,9 +5139,16 @@ and keep only their event records and decoded header for later use. Playback
 still validates event kinds, and tag collection keeps its original row
 validation and tolerates unknown kinds.
 
-Next, move the movie session's template parent, part-set, and costume table
-reads into scoped graph callbacks. Preserve table ownership and the
-distinction between missing optional costumes and malformed costume data.
+The movie session now reads template parents, part sets, and costume rows
+inside scoped payload callbacks. The template keeps the parsed tables after
+the provider releases its extent. Standalone external content uses the same
+decoders on bounded indexed streams, including packed tables. A missing
+optional costume link still falls back to discovery. A malformed linked
+table still propagates its error.
+
+Next, move template and action headers and the owned cel and matrix tables
+onto the scoped archive reader. Preserve action ownership and the existing
+lazy matrix load for snapshots.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

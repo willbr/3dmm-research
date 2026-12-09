@@ -222,6 +222,59 @@ static int stream_payload(const MMReadStream *stream, const MMChunkIndex *index,
                                                      exact_size, MM_STORAGE_LIMIT, payload));
 }
 
+static int visit_stream_payload(const MMReadStream *stream, const MMChunkIndex *index, const MMChunkEntry *entry,
+                                MMMovieReceiveBytes receive, void *out)
+{
+    MMMoviePayload payload;
+    int status = stream_payload(stream, index, entry, 0, &payload);
+    if (status == MM_MOVIE_OK)
+    {
+        status = receive(out, payload.stream);
+        free(payload.decoded);
+    }
+    return status;
+}
+
+typedef struct ArchivePayloadRead
+{
+    MMMovieReceiveBytes receive;
+    void *out;
+    int limit_decoded, called, result;
+} ArchivePayloadRead;
+
+static int receive_archive_payload(void *context, const MMReadStream *stream)
+{
+    ArchivePayloadRead *read = context;
+    if (read->called || (read->limit_decoded && stream->length >= MM_STORAGE_LIMIT) ||
+        (size_t)stream->length != stream->length)
+    {
+        read->result = MM_MOVIE_BAD_FILE;
+        return read->result;
+    }
+    read->called = 1;
+    read->result = read->receive(read->out, stream);
+    return read->result;
+}
+
+static int visit_archive_payload(const MMMovieArchive *archive, const MMChunkEntry *entry,
+                                 MMMovieReceiveBytes receive, void *out)
+{
+    ArchivePayloadRead read;
+    int status;
+    read.receive = receive;
+    read.out = out;
+    read.limit_decoded = !archive->index;
+    read.called = 0;
+    read.result = MM_MOVIE_BAD_FILE;
+    if (archive->graph.payload)
+        status = archive->graph.payload(archive->graph.context, entry, receive_archive_payload, &read);
+    else if (archive->index)
+        status = visit_stream_payload(&archive->stream, archive->index, entry, receive_archive_payload, &read);
+    else
+        return MM_MOVIE_BAD_FILE;
+    return status == MM_MOVIE_OK ? read.result : status;
+}
+
 typedef struct GraphPayload
 {
     MMMoviePayload *out;
@@ -415,14 +468,7 @@ static int read_record(void *context, void *request, MMU32 position, const MMChu
 static int read_movie_payload(void *context, const MMChunkEntry *entry, MMMovieReceiveBytes consume, void *out)
 {
     const MMMovieSession *movie = (const MMMovieSession *)context;
-    MMMoviePayload payload;
-    int status = stream_payload(&movie->stream, movie->index, entry, 0, &payload);
-    if (status == MM_MOVIE_OK)
-    {
-        status = consume(out, payload.stream);
-        free(payload.decoded);
-    }
-    return status;
+    return visit_stream_payload(&movie->stream, movie->index, entry, consume, out);
 }
 
 typedef struct GraphRead
@@ -1037,22 +1083,13 @@ static const void *event_data(void *p, MMU32 i)
     return row ? row + MM_SCENE_EVENT_BYTES : NULL;
 }
 
-typedef struct SceneGroupRead
-{
-    MMMovieGroup group;
-    int limit_decoded;
-} SceneGroupRead;
-
 static int receive_scene_group(void *context, const MMReadStream *stream)
 {
-    SceneGroupRead *read = context;
+    MMMovieGroup *group = context;
     MMCollectionHeader header;
     unsigned char *records = NULL;
     size_t bytes;
     int status;
-    if (read->group.header.header_bytes || (read->limit_decoded && stream->length >= MM_STORAGE_LIMIT) ||
-        (size_t)stream->length != stream->length)
-        return MM_MOVIE_BAD_FILE;
     status = mm_collection_header_read(stream, MM_COLLECTION_GROUP, 0, &header);
     if (status != MM_STORAGE_OK)
         return status == MM_STORAGE_IO ? MM_MOVIE_IO : MM_MOVIE_BAD_FILE;
@@ -1068,28 +1105,29 @@ static int receive_scene_group(void *context, const MMReadStream *stream)
             return MM_MOVIE_IO;
         }
     }
-    read->group.header = header;
-    read->group.records = records;
+    group->header = header;
+    group->records = records;
     return MM_MOVIE_OK;
+}
+
+static int receive_template_indices(void *context, const MMReadStream *stream)
+{
+    return mm_part_indices_read(context, stream);
 }
 
 static int read_template_table(void *context, int kind, MMPartIndexList **out)
 {
     MMMovieTemplate *tmpl = (MMMovieTemplate *)context;
     MMPartIndexList *list = kind == MM_TEMPLATE_PARENTS ? &tmpl->parents : &tmpl->sets;
-    MMMoviePayload payload;
     MMChunkEntry entry;
     MMU32 position;
     int status = mm_session_child(&tmpl->archive.access, tmpl->position, 0, mm_template_table_type(kind),
                                   &entry, &position);
     if (status != MM_CHUNK_OK)
         return status == MM_CHUNK_NOT_FOUND ? MM_MOVIE_ASSET_NOT_FOUND : MM_MOVIE_BAD_FILE;
-    status = mm_session_payload(&tmpl->archive, &entry, 0, &payload);
-    if (status != MM_MOVIE_OK)
-        return status;
-    mm_part_indices_init(list, NULL);
-    status = mm_part_indices_read(list, payload.stream);
-    free(payload.decoded);
+    if (!mm_part_indices_init(list, NULL))
+        return MM_MOVIE_MEMORY;
+    status = visit_archive_payload(&tmpl->archive, &entry, receive_template_indices, list);
     if (status == MM_MOVIE_OK)
         *out = list;
     else
@@ -1097,26 +1135,36 @@ static int read_template_table(void *context, int kind, MMPartIndexList **out)
     return status;
 }
 
+typedef struct TemplateCostumeRead
+{
+    MMTemplateCostumeTable *table;
+    MMI32 expected;
+} TemplateCostumeRead;
+
+static int receive_template_costumes(void *context, const MMReadStream *stream)
+{
+    const TemplateCostumeRead *read = context;
+    return mm_template_costumes_read(read->table, stream, read->expected);
+}
+
 static int read_template_costumes(void *context, MMI32 expected, MMTemplateCostumeTable **out)
 {
     MMMovieTemplate *tmpl = (MMMovieTemplate *)context;
-    MMMoviePayload payload;
+    TemplateCostumeRead read;
     MMChunkEntry entry;
     MMU32 position;
-    int status;
-    status = mm_session_child(&tmpl->archive.access, tmpl->position, 0, MM_GGCM, &entry, &position);
+    int status = mm_session_child(&tmpl->archive.access, tmpl->position, 0, MM_GGCM, &entry, &position);
     if (status != MM_CHUNK_OK)
         return status == MM_CHUNK_NOT_FOUND ? MM_TEMPLATE_COSTUMES_ABSENT : MM_MOVIE_BAD_FILE;
-    status = mm_session_payload(&tmpl->archive, &entry, 0, &payload);
-    if (status != MM_MOVIE_OK)
-        return status;
-    mm_template_costumes_init(&tmpl->costumes, NULL);
-    status = mm_template_costumes_read(&tmpl->costumes, payload.stream, expected);
-    free(payload.decoded);
+    read.table = &tmpl->costumes;
+    read.expected = expected;
+    if (!mm_template_costumes_init(read.table, NULL))
+        return MM_MOVIE_MEMORY;
+    status = visit_archive_payload(&tmpl->archive, &entry, receive_template_costumes, &read);
     if (status == MM_MOVIE_OK)
-        *out = &tmpl->costumes;
+        *out = read.table;
     else
-        mm_template_costumes_dispose(&tmpl->costumes);
+        mm_template_costumes_dispose(read.table);
     return status;
 }
 
@@ -1151,21 +1199,15 @@ static int read_event_group(const MMMovieArchive *archive, const MMChunkEntry *e
                             MMMovieGroup *group)
 {
     const MMSceneGroupServices groups = {event_width, event_count, event_fixed, event_size, event_data};
-    const MMMovieSessionGraph *graph = &archive->graph;
-    SceneGroupRead read = {0};
-    int status;
-    if (!graph->payload)
-        return MM_MOVIE_BAD_FILE;
-    read.limit_decoded = !archive->index;
-    status = graph->payload(graph->context, entry, receive_scene_group, &read);
-    if (status == MM_MOVIE_OK && (!read.group.header.header_bytes ||
-        (for_tags ? !tag_rows_valid(&read.group)
-                  : !mm_scene_valid_events(&read.group, read.group.header.big_endian, start, &groups))))
+    MMMovieGroup loaded = {0};
+    int status = visit_archive_payload(archive, entry, receive_scene_group, &loaded);
+    if (status == MM_MOVIE_OK && (for_tags ? !tag_rows_valid(&loaded)
+        : !mm_scene_valid_events(&loaded, loaded.header.big_endian, start, &groups)))
         status = MM_MOVIE_BAD_FILE;
     if (status == MM_MOVIE_OK)
-        *group = read.group;
+        *group = loaded;
     else
-        free(read.group.records);
+        free(loaded.records);
     return status;
 }
 

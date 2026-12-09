@@ -8,6 +8,7 @@
 #include "mm/movie_portable.h"
 #include "mm/render_frame.h"
 #include "mm/scene_data.h"
+#include "../libraries/engine/src/movie_session_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -396,6 +397,108 @@ static MMU32 write_fixture(unsigned char *out, size_t capacity, int big, MMU32 c
         row = link;
     }
     return end;
+}
+
+enum { TEMPLATE_COSTUMES, TEMPLATE_SETS, TEMPLATE_PARENTS, TEMPLATE_ROOT, TEMPLATE_RECORDS };
+
+static const MMU32 template_lengths[] = {36, 16, 16, MM_TEMPLATE_HEADER_BYTES};
+
+typedef struct ScopedTemplatePayload
+{
+    unsigned char raw[TEMPLATE_RECORDS][FIXTURE_RECORD_BYTES];
+    int reject, result;
+} ScopedTemplatePayload;
+
+static int scoped_template_payload(void *context, const MMChunkEntry *entry,
+                                   MMMovieReceiveBytes receive, void *out)
+{
+    ScopedTemplatePayload *fixture = context;
+    unsigned char decoded[FIXTURE_RECORD_BYTES];
+    MMMemoryStream stream;
+    MMU32 bytes;
+    CHECK(entry->number < TEMPLATE_ROOT);
+    bytes = template_lengths[entry->number];
+    memcpy(decoded, fixture->raw[entry->number], bytes);
+    CHECK(mm_memory_stream_init(&stream, decoded, bytes));
+    fixture->result = receive(out, &stream.stream);
+    memset(decoded, 0xff, bytes);
+    return fixture->reject && fixture->result == MM_MOVIE_OK ? MM_MOVIE_MEMORY : fixture->result;
+}
+
+static void check_template_tables(int big, int graph)
+{
+    static const MMChunkPolicy policy = {0, 0, 516};
+    static const MMU32 types[] = {MM_GGCM, MM_GLBS, MM_GLPI, MM_TMPL};
+    static const MMU32 numbers[] = {TEMPLATE_COSTUMES, TEMPLATE_SETS, TEMPLATE_PARENTS, TEMPLATE_ROOT};
+    static const MMU32 links[][3] = {{TEMPLATE_ROOT, TEMPLATE_COSTUMES, 0},
+                                    {TEMPLATE_ROOT, TEMPLATE_SETS, 0}, {TEMPLATE_ROOT, TEMPLATE_PARENTS, 0}};
+    static const MMI32 codecs[] = {MM_CODEC_KCDC, 0, MM_CODEC_KCD2, 0};
+    unsigned char bytes[1024];
+    ScopedTemplatePayload fixture = {0};
+    MMMemoryStream stream;
+    MMMovieTemplate tmpl = {0};
+    MMTemplateRead reader = mm_session_template_reader(&tmpl);
+    MMI32 id;
+    int i, missing;
+
+    for (i = 0; i < TEMPLATE_ROOT; ++i)
+        put16(fixture.raw[i], 1, big);
+    put32(fixture.raw[TEMPLATE_COSTUMES] + 4, 1, big);
+    put32(fixture.raw[TEMPLATE_COSTUMES] + 8, 8, big);
+    put32(fixture.raw[TEMPLATE_COSTUMES] + 12, 0xffffffffUL, big);
+    put32(fixture.raw[TEMPLATE_COSTUMES] + 16, MM_TEMPLATE_COSTUME_WORD_BYTES, big);
+    put32(fixture.raw[TEMPLATE_COSTUMES] + 20, 1, big);
+    put32(fixture.raw[TEMPLATE_COSTUMES] + 24, 42, big);
+    put32(fixture.raw[TEMPLATE_COSTUMES] + 32, 8, big);
+    for (i = TEMPLATE_SETS; i <= TEMPLATE_PARENTS; ++i)
+    {
+        put32(fixture.raw[i] + 4, MM_PART_INDEX_BYTES, big);
+        put32(fixture.raw[i] + 8, 2, big);
+    }
+    put16(fixture.raw[TEMPLATE_PARENTS] + 12, 0xffffU, big);
+    for (missing = 0; missing <= 1; ++missing)
+    {
+        memset(&tmpl, 0, sizeof(tmpl));
+        CHECK(mm_memory_stream_init(&stream, bytes, write_fixture(bytes, sizeof(bytes), big, TEMPLATE_RECORDS,
+              types, numbers, template_lengths, codecs, fixture.raw, links + missing, 3 - missing)));
+        CHECK(mm_chunk_index_open(&stream.stream, &policy, &tmpl.archive.owned_index) == MM_CHUNK_OK);
+        tmpl.archive.access = mm_chunk_index_access(tmpl.archive.owned_index);
+        tmpl.position = TEMPLATE_ROOT;
+        if (graph)
+        {
+            tmpl.archive.graph.context = &fixture;
+            tmpl.archive.graph.payload = scoped_template_payload;
+        }
+        else
+        {
+            tmpl.archive.stream = stream.stream;
+            tmpl.archive.index = tmpl.archive.owned_index;
+        }
+        CHECK(mm_template_read_shape(&tmpl.state, &reader) == MM_MOVIE_OK);
+        CHECK(mm_part_index_get(&tmpl.state.parents->view, 0) == -1 && tmpl.state.sets->view.count == 2);
+        tmpl.state.set_count = 1;
+        if (missing)
+            CHECK(mm_template_read_costumes(&tmpl.state, &reader) == MM_TEMPLATE_COSTUMES_ABSENT &&
+                  !tmpl.state.costumes);
+        else
+        {
+            if (graph)
+            {
+                fixture.reject = 1;
+                CHECK(mm_template_read_costumes(&tmpl.state, &reader) == MM_MOVIE_MEMORY &&
+                      !tmpl.state.costumes && !tmpl.costumes.storage.buffers[0].data);
+                fixture.reject = 0;
+                put32(fixture.raw[TEMPLATE_COSTUMES] + 20, 2, big);
+                CHECK(mm_template_read_costumes(&tmpl.state, &reader) == MM_MOVIE_BAD_FILE &&
+                      fixture.result == MM_MOVIE_BAD_FILE && !tmpl.state.costumes &&
+                      !tmpl.costumes.storage.buffers[0].data);
+                put32(fixture.raw[TEMPLATE_COSTUMES] + 20, 1, big);
+            }
+            CHECK(mm_template_read_costumes(&tmpl.state, &reader) == MM_MOVIE_OK);
+            CHECK(mm_template_costumes_id(tmpl.state.costumes, 0, 0, &id) && id == 42);
+        }
+        mm_session_template_dispose(&tmpl);
+    }
 }
 
 enum { CAMERA_ROWS_NORMAL, CAMERA_ROWS_BAD_LOCATION, CAMERA_ROWS_UNKNOWN_KIND, CAMERA_ROWS_BAD_WIDTH };
@@ -2202,6 +2305,10 @@ int main(void)
     wire_indexes();
     unpadded_wire_indexes();
     movie_sessions();
+    check_template_tables(0, 0);
+    check_template_tables(1, 0);
+    check_template_tables(0, 1);
+    check_template_tables(1, 1);
     movie_camera();
     scene_tag_reader();
     movie_actor_tags();

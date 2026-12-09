@@ -88,6 +88,11 @@ seek. A missing link triggers legacy discovery. A failed read of a linked
 table propagates the error. The live cache appends discovered choices and
 3D text's generated default directly to the C collection. Its native adapter
 supplies the allocator and debug memory tracking.
+The standalone session parses `GLPI`, `GLBS`, and `GGCM` while the archive
+provider holds the decoded extent. The template owns the parsed tables after
+the callback. Local, live, and indexed external archives use the same
+scoped reader, and the session releases a table when its provider rejects
+the delivery.
 Studio, Marcus and the standalone evaluator use `mm_actor_template_link`
 to recover the embedded template number when a movie edit or import changed
 it. An external source keeps its authored template number and uses the
