@@ -49248,3 +49248,27 @@ C89 mode for Windows x86 and Linux x64. Both hosts reproduced the prior
 VMM seek images and matched all 32 frame positions in the retained retail
 scene-cut trace. Studio matched all four retail sound requests. Marcus
 was relaunched. Evidence is in `tmp/c89-nick-fixup-apply`.
+
+### Sequence staged Nickelodeon reconstruction in C89 (10 December 2026)
+
+A C-only fixture checked source staging, conversion, streamed state,
+image verification and catalogue-ordered publication. It stopped before
+publication on baseline or final state mismatches, an unexpected image
+identity, and a changed reopened-image digest. A failed archive move
+stopped further publication.
+
+The Studio synthetic pack import reproduced the reference decoded images
+and non-image data on x86 and x64. It rejected a changed non-image digest
+with the existing conversion diagnostic and rejected a manifest entry for
+an image absent from the reconstructed pack. Both cases left the import
+and pending areas empty. The command-line tool retained canonical state
+file output for the independent synthetic workflow.
+
+Twenty-three selected x64 tests, eighteen x86 tests and nine Studio
+package workflow checks passed. Five VMM exports kept the same dependency
+names, order and archive hashes. The eight imported Doraemon archives
+matched the disc bytes. The coordinator compiled in strict C89 mode for
+Windows x86 and Linux x64. Both hosts reproduced the prior VMM seek images
+and matched all 32 frame positions in the retained retail scene-cut trace.
+Studio matched all four retail sound requests. Marcus was relaunched.
+Evidence is in `tmp/c89-nick-import`.

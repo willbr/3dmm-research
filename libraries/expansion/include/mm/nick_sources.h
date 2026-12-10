@@ -36,6 +36,8 @@ extern "C"
     /* Static names for an index below MM_NICK_INPUT_COUNT. Disc inputs precede
      * the base game input. key is the name stored in the fixup manifest. */
     MMNickInput mm_nick_input(size_t index);
+    /* Static output name for an index below MM_NICK_ARCHIVE_COUNT. */
+    const char *mm_nick_output_name(size_t index);
 
     /* Borrowed source bytes in catalogue order and manifest rows in any order.
      * Requires one exact key and one lowercase SHA-256 digest for every source. */

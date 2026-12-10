@@ -34,6 +34,11 @@ MMNickInput mm_nick_input(size_t index)
     return input;
 }
 
+const char *mm_nick_output_name(size_t index)
+{
+    return mm_nick_archives[index].expansion;
+}
+
 static size_t input_index(const char *key, size_t length)
 {
     size_t index;

@@ -3,8 +3,7 @@
 #include "pack_hash.h"
 #include "iso_cache.h"
 #include "mm/nick_expansion.h"
-#include "mm/nick_fixup_apply.h"
-#include "mm/nick_sources.h"
+#include "mm/nick_import.h"
 #include <array>
 #include <cstring>
 #include <exception>
@@ -119,28 +118,6 @@ void Require(bool result, const std::string &error)
     if (!result)
         throw std::runtime_error(error);
 }
-bool ExportMatches(const fs::path &source, const fs::path &destination, const MMNickFixupPlan *plan)
-{
-    fs::create_directory(destination);
-    std::string error;
-    Require(MM::ExportNickImages(source.string(), destination.string(), error), error);
-    std::size_t count = 0;
-    for (const auto &entry : fs::directory_iterator(destination))
-    {
-        if (!mm_nick_fixup_has_image(plan, entry.path().filename().string().c_str()))
-            return false;
-        ++count;
-    }
-    return count == mm_nick_fixup_image_count(plan);
-}
-std::string State(const fs::path &source, const fs::path &destination)
-{
-    std::string error;
-    Require(MM::WriteNickNonImageState(source.string(), destination.string(), error), error);
-    auto hash = HashFile(destination);
-    fs::remove(destination);
-    return hash;
-}
 template <class Host, class Callback> int WithHost(void *context, Callback callback)
 {
     auto &host = *static_cast<Host *>(context);
@@ -228,19 +205,82 @@ struct ManifestReader
     }
 };
 
-struct FixupFiles
+struct NickImportFiles
 {
-    const fs::path &root;
+    const fs::path &root, &output;
     Zip &zip;
     Bytes predictor, residual;
     std::exception_ptr failure;
 
+    fs::path Path(MMNickImportArea area) const
+    {
+        static constexpr const char *directories[] = {"source", "baseline", "corrections", "final", "images", "saved"};
+        return root / directories[area];
+    }
+
+    fs::path BasePath() const
+    {
+        return root / "base.chk";
+    }
+
+    static int MakeDirectory(void *context, MMNickImportArea area)
+    {
+        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
+            fs::create_directory(files.Path(area));
+            return true;
+        });
+    }
+
+    static int StageSource(void *context, std::size_t index, const MMNickSourceBytes *source)
+    {
+        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
+            const auto path = index == MM_NICK_BASE_INPUT ? files.BasePath() :
+                                                          files.Path(MM_NICK_IMPORT_SOURCE) / mm_nick_input(index).leaf;
+            Write(path, source->data, source->size);
+            return true;
+        });
+    }
+
+    static int Convert(void *context)
+    {
+        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
+            MM::NickConversionStats stats;
+            std::string error;
+            Require(MM::ConvertNickExpansion(files.Path(MM_NICK_IMPORT_SOURCE).string(), files.BasePath().string(),
+                                             files.Path(MM_NICK_IMPORT_BASELINE).string(), stats, error), error);
+            return true;
+        });
+    }
+
+    static int StreamState(void *context, MMNickImportArea pack, MMNickStateSink write, void *sink)
+    {
+        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
+            std::string error;
+            Require(MM::StreamNickNonImageState(files.Path(pack).string(), write, sink, error), error);
+            return true;
+        });
+    }
+
+    static int ExportImages(void *context, MMNickImportArea pack, MMNickImportArea images,
+                            MMNickImageVisitor visit, void *visitor)
+    {
+        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
+            const auto destination = files.Path(images);
+            std::string error;
+            Require(MM::ExportNickImages(files.Path(pack).string(), destination.string(), error), error);
+            for (const auto &entry : fs::directory_iterator(destination))
+                if (!visit(visitor, entry.path().filename().string().c_str()))
+                    return false;
+            return true;
+        });
+    }
+
     static int ReadImage(void *context, const char *name, MMNickFixupBuffer *out)
     {
-        return WithHost<FixupFiles>(context, [&](FixupFiles &files) {
+        return WithHost<NickImportFiles>(context, [&](NickImportFiles &files) {
             files.predictor = Bytes{};
             files.residual = Bytes{};
-            files.predictor = Read(files.root / "images" / name);
+            files.predictor = Read(files.Path(MM_NICK_IMPORT_PREDICTORS) / name);
             *out = {files.predictor.data(), files.predictor.size()};
             return true;
         });
@@ -248,7 +288,7 @@ struct FixupFiles
 
     static int ReadResidual(void *context, const char *member, MMU32 size, MMNickFixupBuffer *out)
     {
-        return WithHost<FixupFiles>(context, [&](FixupFiles &files) {
+        return WithHost<NickImportFiles>(context, [&](NickImportFiles &files) {
             files.residual = files.zip.Get(member, size);
             *out = {files.residual.data(), files.residual.size()};
             return true;
@@ -257,22 +297,43 @@ struct FixupFiles
 
     static int WriteImage(void *context, const char *name, const MMNickFixupBuffer *image)
     {
-        return WithHost<FixupFiles>(context, [&](const FixupFiles &files) {
-            Write(files.root / "corrections" / name, image->data, image->size);
+        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
+            Write(files.Path(MM_NICK_IMPORT_CORRECTIONS) / name, image->data, image->size);
+            return true;
+        });
+    }
+
+    static int ReplaceImages(void *context)
+    {
+        return WithHost<NickImportFiles>(context, [&](NickImportFiles &files) {
+            files.predictor = Bytes{};
+            files.residual = Bytes{};
+            std::string error;
+            Require(MM::ReplaceNickImages(files.Path(MM_NICK_IMPORT_BASELINE).string(),
+                                          files.Path(MM_NICK_IMPORT_CORRECTIONS).string(),
+                                          files.Path(MM_NICK_IMPORT_FINAL).string(), error), error);
             return true;
         });
     }
 
     static int SavedDigest(void *context, const char *name, char *out)
     {
-        return WithHost<FixupFiles>(context, [&](const FixupFiles &files) {
-            const auto digest = HashFile(files.root / "saved" / name);
+        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
+            const auto digest = HashFile(files.Path(MM_NICK_IMPORT_SAVED) / name);
             std::memcpy(out, digest.c_str(), MM_SHA256_TEXT_BYTES);
             return true;
         });
     }
 
-    void Check(MMNickFixupApplyResult result) const
+    static int PublishArchive(void *context, const char *name)
+    {
+        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
+            fs::rename(files.Path(MM_NICK_IMPORT_FINAL) / name, files.output / name);
+            return true;
+        });
+    }
+
+    void CheckFixup(MMNickFixupApplyResult result) const
     {
         switch (result)
         {
@@ -290,9 +351,33 @@ struct FixupFiles
             throw std::runtime_error("Saved image verification failed");
         }
     }
+
+    void Import(const MMNickFixupPlan *plan, const MMNickSourceBytes *sources)
+    {
+        const MMNickImportServices host{this, MakeDirectory, StageSource, Convert, StreamState, ExportImages,
+                                       {this, ReadImage, ReadResidual, WriteImage}, ReplaceImages, SavedDigest,
+                                       PublishArchive};
+        MMNickFixupApplyResult fixup = MM_NICK_APPLY_OK;
+        switch (mm_nick_import(plan, sources, &host, &fixup))
+        {
+        case MM_NICK_IMPORT_OK:
+            return;
+        case MM_NICK_IMPORT_IO:
+            std::rethrow_exception(failure);
+        case MM_NICK_IMPORT_BASELINE_STATE:
+            throw std::runtime_error("Chunk conversion changed non-image data or metadata");
+        case MM_NICK_IMPORT_BASELINE_IMAGES:
+            throw std::runtime_error("Image identities differ from the fixup package");
+        case MM_NICK_IMPORT_FINAL_STATE_OR_IMAGES:
+            throw std::runtime_error("Saving changed pack data or identities");
+        case MM_NICK_IMPORT_FIXUP_ERROR:
+            CheckFixup(fixup);
+            return;
+        }
+    }
 };
 
-bool MatchesInputs(const Json &inputs, const std::map<std::string, Bytes> &disc, const Bytes &base)
+bool MatchesInputs(const Json &inputs, const MMNickSourceBytes *sources)
 {
     std::array<MMNickSourceDigest, MM_NICK_INPUT_COUNT> manifest;
     if (!inputs.is_object() || inputs.size() > manifest.size())
@@ -306,14 +391,7 @@ bool MatchesInputs(const Json &inputs, const std::map<std::string, Bytes> &disc,
         const auto &digest = item.value().get_ref<const std::string &>();
         manifest[count++] = {key.data(), digest.data(), key.size(), digest.size()};
     }
-    std::array<MMNickSourceBytes, MM_NICK_INPUT_COUNT> sources;
-    for (std::size_t index = 0; index < MM_NICK_BASE_INPUT; ++index)
-    {
-        const auto &file = disc.at(mm_nick_input(index).leaf);
-        sources[index] = {file.data(), file.size()};
-    }
-    sources[MM_NICK_BASE_INPUT] = {base.data(), base.size()};
-    return mm_nick_verify_sources(sources.data(), manifest.data(), count) != 0;
+    return mm_nick_verify_sources(sources, manifest.data(), count) != 0;
 }
 } // namespace
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
@@ -346,41 +424,18 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
     MMNickFixupPlan *decoded = nullptr;
     reader.Check(mm_nick_fixup_plan_open(&fields, &decoded));
     const std::unique_ptr<MMNickFixupPlan, decltype(&mm_nick_fixup_plan_destroy)> plan(decoded, mm_nick_fixup_plan_destroy);
-    if (!MatchesInputs(manifest.at("inputs"), source, base))
+    std::array<MMNickSourceBytes, MM_NICK_INPUT_COUNT> inputs;
+    for (std::size_t index = 0; index < MM_NICK_BASE_INPUT; ++index)
+    {
+        const auto &file = source.at(mm_nick_input(index).leaf);
+        inputs[index] = {file.data(), file.size()};
+    }
+    inputs[MM_NICK_BASE_INPUT] = {base.data(), base.size()};
+    if (!MatchesInputs(manifest.at("inputs"), inputs.data()))
         throw std::runtime_error("The selected discs do not match these image fixups");
     reader.Check(mm_nick_fixup_plan_read(plan.get(), &fields, zip.entries.size(), Zip::Contains, &zip));
     Workspace workspace(output);
-    auto root = workspace.path;
-    fs::create_directory(root / "source");
-    fs::create_directory(root / "baseline");
-    fs::create_directory(root / "corrections");
-    fs::create_directory(root / "final");
-    for (const auto &file : source)
-        Write(root / "source" / file.first, file.second);
-    Write(root / "base.chk", base);
-    std::string error;
-    MM::NickConversionStats stats;
-    Require(MM::ConvertNickExpansion((root / "source").string(), (root / "base.chk").string(),
-                                          (root / "baseline").string(), stats, error),
-            error);
-    const auto stateDigest = mm_nick_fixup_state_digest(plan.get());
-    if (State(root / "baseline", root / "baseline.state") != stateDigest)
-        throw std::runtime_error("Chunk conversion changed non-image data or metadata");
-    if (!ExportMatches(root / "baseline", root / "images", plan.get()))
-        throw std::runtime_error("Image identities differ from the fixup package");
-    {
-        FixupFiles files{root, zip, {}, {}, {}};
-        const MMNickFixupIO io{&files, FixupFiles::ReadImage, FixupFiles::ReadResidual, FixupFiles::WriteImage};
-        files.Check(mm_nick_fixup_apply(plan.get(), &io));
-    }
-    Require(MM::ReplaceNickImages((root / "baseline").string(), (root / "corrections").string(),
-                                       (root / "final").string(), error),
-            error);
-    if (State(root / "final", root / "final.state") != stateDigest || !ExportMatches(root / "final", root / "saved", plan.get()))
-        throw std::runtime_error("Saving changed pack data or identities");
-    FixupFiles saved{root, zip, {}, {}, {}};
-    saved.Check(mm_nick_fixup_verify_saved(plan.get(), FixupFiles::SavedDigest, &saved));
-    for (const auto &name : Definitions()[0].files)
-        fs::rename(root / "final" / name, output / name);
+    NickImportFiles files{workspace.path, output, zip, {}, {}, {}};
+    files.Import(plan.get(), inputs.data());
 }
 } // namespace StudioPacks

@@ -546,6 +546,10 @@ exported and reopened archive contents against the same plan.
 `nick_fixup_apply.c` verifies predictors and residuals, applies the
 correction in the residual buffer, and checks corrected and reopened
 image digests. Studio and Marcus share this path through the pack store.
+`nick_import.c` sequences the staged conversion. It hashes the canonical
+non-image state as the archive reader emits it, checks the exported image
+sets before and after correction, and publishes in archive catalogue order
+after the reopened images pass verification.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

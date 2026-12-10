@@ -2,6 +2,7 @@
 #include "studio_packs.h"
 #include "pack_archive.h"
 #include "pack_hash.h"
+#include "mm/nick_sources.h"
 #include "mm/stock_content.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -111,6 +112,14 @@ unsigned Cleanup(const fs::path &directory, Id id)
         fs::remove(directory);
     return kept;
 }
+std::vector<std::string> NickOutputFiles()
+{
+    std::vector<std::string> files;
+    files.reserve(MM_NICK_ARCHIVE_COUNT);
+    for (std::size_t index = 0; index < MM_NICK_ARCHIVE_COUNT; ++index)
+        files.emplace_back(mm_nick_output_name(index));
+    return files;
+}
 } // namespace
 const std::array<Definition, 3> &Definitions()
 {
@@ -121,8 +130,7 @@ const std::array<Definition, 3> &Definitions()
           "N3DMM EXPANSION",
           "N3DMMExp",
           3,
-          {"NICKACTOR.3TH", "NICKBKGDS.3CN", "NICKBKGDS.3TH", "NICKMTRL.3TH", "NICKMTRLS.3CN", "NICKPROP.3TH",
-           "NICKSNDS.3CN", "NICKSOUND.3TH", "NICKTDFS.3CN", "NICKTMPLS.3CN"}},
+          NickOutputFiles()},
          {Id::Doraemon,
           "doraemon",
           "Doraemon",

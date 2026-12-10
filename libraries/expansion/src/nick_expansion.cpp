@@ -295,6 +295,26 @@ bool ReplaceNickImages(const std::string &source, const std::string &images, con
     }
 }
 
+bool StreamNickNonImageState(const std::string &source, int (*write)(void *, const void *, std::size_t),
+                             void *context, std::string &error)
+{
+    error.clear();
+    try
+    {
+        ArchivePaths paths{source, {}, {}, {}};
+        const auto host = paths.Host();
+        const auto profile = ArchiveProfile();
+        MMNickReconstructionError issue;
+        paths.Check(mm_nick_write_state(&host, &profile, write, context, &issue), issue);
+        return true;
+    }
+    catch (const std::exception &failure)
+    {
+        error = failure.what();
+        return false;
+    }
+}
+
 bool WriteNickNonImageState(const std::string &source, const std::string &output, std::string &error)
 {
     error.clear();
@@ -307,12 +327,7 @@ bool WriteNickNonImageState(const std::string &source, const std::string &output
             auto &file = *static_cast<std::ofstream *>(context);
             return bool(file.write(static_cast<const char *>(bytes), length));
         };
-        ArchivePaths paths{source, {}, {}, {}};
-        const auto host = paths.Host();
-        const auto profile = ArchiveProfile();
-        MMNickReconstructionError issue;
-        paths.Check(mm_nick_write_state(&host, &profile, write, &stream, &issue), issue);
-        return true;
+        return StreamNickNonImageState(source, write, &stream, error);
     }
     catch (const std::exception &failure)
     {

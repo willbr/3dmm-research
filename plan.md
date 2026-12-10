@@ -6182,8 +6182,15 @@ addition over the shared byte range, and uses the residual tail when
 the predictor needs zero padding. It verifies the corrected image before
 staging it and checks each saved image after reopening the archives.
 
-Next, move the staged reconstruction sequence and non-image state checks
-into C89. Keep native path and archive I/O services at the host boundary.
+C89 now sequences the Nickelodeon staged import. It streams canonical
+non-image state into SHA-256 before and after applying corrections,
+checks each image set, verifies the reopened images, and publishes the
+verified archives in catalogue order. The host supplies the private
+workspace, path access and archive services.
+
+Next, use the shared C89 ZIP reader for image fixup packages. Preserve
+duplicate-member, encryption and exact extraction checks and their
+diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -250,6 +250,16 @@ class ReconstructionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-image"):
             self.convert()
         self.assertFalse(self.output.exists())
+        if STUDIO_PACKS:
+            self.studio_rejects("Chunk conversion changed non-image data or metadata")
+
+    def test_studio_checks_reconstructed_image_set(self):
+        if not STUDIO_PACKS:
+            self.skipTest("Studio pack importer unavailable")
+        self.build()
+        self.modify_manifest(lambda manifest: manifest["images"].append(
+            dict(name="9-544d4150-ffffffff.bin", size=1, sha256="0" * 64)))
+        self.studio_rejects("Image identities differ from the fixup package")
 
     def test_paths_and_non_image_chunk_types_are_refused(self):
         self.build()

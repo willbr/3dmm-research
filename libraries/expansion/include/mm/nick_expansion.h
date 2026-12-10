@@ -36,6 +36,8 @@ bool ReplaceNickImages(const std::string &source, const std::string &images, con
                        std::string &error);
 // Canonical metadata and non-image payload stream for a host SHA-256 digest.
 // Excludes image payloads and physical storage/compression details.
+bool StreamNickNonImageState(const std::string &source, int (*write)(void *, const void *, std::size_t),
+                             void *context, std::string &error);
 bool WriteNickNonImageState(const std::string &source, const std::string &output, std::string &error);
 } // namespace MM
 #endif
