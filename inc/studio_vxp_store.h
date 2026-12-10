@@ -9,12 +9,14 @@
 struct MMVxpInstalledCatalog;
 struct MMVxpInstalledMembers;
 struct MMMoviePackageSelection;
+struct MMMovieSaveState;
 
 namespace StudioV3dmm
 {
 using InstalledCatalog = std::unique_ptr<MMVxpInstalledCatalog, void (*)(MMVxpInstalledCatalog *)>;
 using InstalledMembers = std::unique_ptr<MMVxpInstalledMembers, void (*)(void *)>;
 using MovieSelection = std::unique_ptr<MMMoviePackageSelection, void (*)(MMMoviePackageSelection *)>;
+struct PackageFileAccess;
 InstalledCatalog OpenInstalledCatalog(const std::filesystem::path &root);
 MMVxpInstalledMembers *ResolveInstalledMembers(MMVxpInstalledCatalog &, const char *id);
 
@@ -63,6 +65,8 @@ class Store
     static MovieSelection ResolveMoviePackages(const MMVmmDependencyList &,
         const std::function<bool(const char *)> &libraryAvailable, const std::function<Store *()> &openCatalog,
         MMVmmDependencyList *libraries);
+    MovieSelection DefaultMoviePackages();
+    void ApplyMoviePackages(MMMovieSaveState *, const char *const *ids, std::size_t count, PackageFileAccess &);
     void SetEnabled(const std::string &hash, bool enabled);
 };
 } // namespace StudioV3dmm

@@ -2,7 +2,6 @@
 #include "studio_vmm_content.h"
 #include "mm/movie_package.h"
 #include "mm/vmm_dependencies.h"
-#include "mm/vxp_installed.h"
 #include "studio_pack_runtime.h"
 #include "studio_settings.h"
 #include "sdl_dialog.h"
@@ -52,36 +51,6 @@ void ValidatePackagePath(const char *path)
     mm_filename_owned_init(&name, nullptr);
     if (!StudioPacks::SetFilename(&name, path))
         throw std::runtime_error("VXP content path cannot be represented by the movie engine");
-}
-int ResolvePackageId(void *context, const char *id, MMMoviePackageEntry *result) noexcept
-{
-    try
-    {
-        if (mm_vmm_package_catalog_find(store->CatalogSnapshot(), id) == MM_VMM_NO_CATALOG_ENTRY)
-            return 0;
-        auto package = store->ResolveMembers(id);
-        mm_vxp_installed_movie_entry(package.release(), result);
-        return 1;
-    }
-    catch (...)
-    {
-        static_cast<PackageFileAccess *>(context)->error = std::current_exception();
-        return -1;
-    }
-}
-void CheckActivation(MMMoviePackageResult status, const PackageFileAccess &files, int mountError)
-{
-    files.CheckMount(mountError);
-    if (status == MM_MOVIE_PACKAGE_MEMORY)
-        throw std::bad_alloc();
-    if (status == MM_MOVIE_PACKAGE_INVALID_ID)
-        throw std::runtime_error("An applied package is missing or selected more than once.");
-    if (status == MM_MOVIE_PACKAGE_RESOLVE_FAILED)
-        throw std::runtime_error("Cannot resolve an applied VXP package.");
-    if (status == MM_MOVIE_PACKAGE_MOUNT_FAILED)
-        throw std::runtime_error("Cannot activate the movie's portable packages");
-    if (status == MM_MOVIE_PACKAGE_NO_DOCUMENT)
-        throw std::runtime_error("Open a movie before applying packages.");
 }
 bool LibraryAvailable(MMVmmLibrary library)
 {
@@ -134,7 +103,7 @@ int WithPackageSaveFiles(void *working, void *output, MMMoviePackageWrite *write
 }
 
 const MMMoviePackageHost packageHost = {
-    PackageFileAccess::Services(true), ResolvePackageId, mm_vxp_installed_members_close, WithPackageSaveFiles,
+    PackageFileAccess::Services(true), WithPackageSaveFiles,
     [] {
         if (vptagm)
             vptagm->InvalidateSource(6);
@@ -211,7 +180,7 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
         }
         else
         {
-            host.selection = DefaultMoviePackages(store.get());
+            host.selection = store->DefaultMoviePackages();
             host.libraries = StockLibraries();
         }
         PackageFileAccess files{ValidatePackagePath, {}};
@@ -240,7 +209,7 @@ void Initialize()
     packageState.reset(mm_movie_package_state_create(StudioPacks::Filesystem().Handle(), &packageHost));
     if (!packageState)
         throw std::bad_alloc();
-    auto selection = DefaultMoviePackages(store.get());
+    auto selection = store->DefaultMoviePackages();
     PackageFileAccess files{ValidatePackagePath, {}};
     int mountError = MM_VFS_OK;
     const auto status = mm_movie_package_defaults(packageState.get(), selection.get(), &files, &mountError);
@@ -281,9 +250,7 @@ void SetAppliedPackages(PMovie movie, const std::vector<std::string> &hashes)
         ids.push_back(hash.c_str());
     }
     PackageFileAccess files{ValidatePackagePath, {}};
-    int mountError = MM_VFS_OK;
-    const auto status = mm_movie_package_apply(save, ids.data(), ids.size(), &files, &mountError);
-    CheckActivation(status, files, mountError);
+    store->ApplyMoviePackages(save, ids.data(), ids.size(), files);
 }
 std::string Display(const std::string &bytes)
 {

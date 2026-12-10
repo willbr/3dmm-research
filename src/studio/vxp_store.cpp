@@ -1,6 +1,6 @@
 // Licensed under the MIT License.
 #include "studio_vmm_content.h"
-#include "mm/vxp_installed.h"
+#include "mm/vxp_selection.h"
 #include <exception>
 #include <stdexcept>
 namespace StudioV3dmm
@@ -172,6 +172,32 @@ struct CatalogView
     }
 };
 
+struct SelectionAccess
+{
+    InstallAccess diagnostics;
+    CatalogView view;
+    MMVxpInstallServices install;
+    MMVxpCatalogView visitor;
+    std::vector<Installation> *output;
+
+    SelectionAccess(const fs::path &root, std::vector<Installation> *entries)
+        : diagnostics(root), view{root, {}, {}}, install(diagnostics.Services()), visitor(view.Services()), output(entries) {}
+
+    MMVxpSelectionServices Services()
+    {
+        return {&install, &visitor, this, [](void *context) noexcept {
+            auto &self = *static_cast<SelectionAccess *>(context);
+            self.view.PublishRows(*self.output);
+        }};
+    }
+
+    void Check(const MMVxpCatalogResult &result) const
+    {
+        if (view.error) std::rethrow_exception(view.error);
+        CheckInstall(result.status, result.install, &result.database, diagnostics);
+    }
+};
+
 InstalledCatalog OpenCatalog(const fs::path &root, std::vector<Installation> *entries)
 {
     const auto path = CatalogPath(root);
@@ -318,19 +344,15 @@ MovieSelection Store::ResolveMoviePackages(const MMVmmDependencyList &dependenci
     MMVmmDependencyList *libraries)
 {
     fs::path root;
-    InstallAccess access(root);
-    const auto install = access.Services();
-    CatalogView view{root, {}, {}};
-    const auto visitor = view.Services();
+    SelectionAccess access(root, nullptr);
     struct Host
     {
         const std::function<bool(const char *)> &libraryAvailable;
         const std::function<Store *()> &openCatalog;
         fs::path &root;
-        CatalogView &view;
-        Store *store = nullptr;
+        SelectionAccess &access;
         std::exception_ptr error;
-    } host{libraryAvailable, openCatalog, root, view, nullptr, {}};
+    } host{libraryAvailable, openCatalog, root, access, {}};
     const MMVxpWritableSelectionServices services{&host,
         [](void *context, const char *name) noexcept -> int {
             auto &self = *static_cast<Host *>(context);
@@ -341,27 +363,50 @@ MovieSelection Store::ResolveMoviePackages(const MMVmmDependencyList &dependenci
             auto &self = *static_cast<Host *>(context);
             try
             {
-                self.store = self.openCatalog();
-                if (!self.store) throw std::runtime_error("Cannot open the VXP catalog");
-                self.root = self.store->Root();
-                *catalog = self.store->catalog.get();
+                auto *store = self.openCatalog();
+                if (!store) throw std::runtime_error("Cannot open the VXP catalog");
+                self.root = store->Root();
+                self.access.output = &store->entries;
+                *catalog = store->catalog.get();
                 return 1;
             }
             catch (...) { self.error = std::current_exception(); return 0; }
-        }, &install, &visitor,
-        [](void *context) noexcept {
-            auto &self = *static_cast<Host *>(context);
-            self.view.PublishRows(self.store->entries);
-        }};
+        }, access.Services()};
     MMVxpWritableSelectionResult result;
     MMMoviePackageSelection *resolved = nullptr;
     const auto status = mm_vxp_installed_select_bundle(&dependencies, &services, libraries, &resolved, &result);
     MovieSelection selection(resolved, mm_movie_package_selection_close);
     if (host.error) std::rethrow_exception(host.error);
-    if (view.error) std::rethrow_exception(view.error);
-    CheckInstall(result.package.status, result.package.install, &result.package.database, access);
-    CheckDependencies(status, dependencies, result.failed, access.checks, result.opened, false);
+    access.Check(result.package);
+    CheckDependencies(status, dependencies, result.failed, access.diagnostics.checks, result.opened, false);
     return selection;
+}
+
+MovieSelection Store::DefaultMoviePackages()
+{
+    SelectionAccess access(root, &entries);
+    const auto services = access.Services();
+    MMVxpCatalogResult result;
+    MMMoviePackageSelection *selected = nullptr;
+    const auto status = mm_vxp_installed_select_defaults(catalog.get(), &services, &selected, &result);
+    MovieSelection selection(selected, mm_movie_package_selection_close);
+    access.Check(result);
+    if (status == MM_MOVIE_PACKAGE_MEMORY) throw std::bad_alloc();
+    if (status != MM_MOVIE_PACKAGE_CHANGED) throw std::runtime_error("Cannot resolve the default VXP packages");
+    return selection;
+}
+
+void Store::ApplyMoviePackages(MMMovieSaveState *save, const char *const *ids, std::size_t count,
+                               PackageFileAccess &files)
+{
+    SelectionAccess access(root, &entries);
+    const auto services = access.Services();
+    MMVxpCatalogResult result;
+    int mountError = MM_VFS_OK;
+    const auto status = mm_vxp_installed_apply_packages(catalog.get(), &services, save, ids, count, &files,
+                                                        &mountError, &result);
+    access.Check(result);
+    CheckActivation(status, files, mountError);
 }
 
 void Store::SetEnabled(const std::string &hash, bool enabled)

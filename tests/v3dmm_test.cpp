@@ -349,7 +349,7 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
         std::exception_ptr error;
     } files{root / "fixture.3mm", {}};
     const MMMoviePackageHost host{
-        StudioV3dmm::PackageFileAccess::Services(true), nullptr, mm_vxp_installed_members_close,
+        StudioV3dmm::PackageFileAccess::Services(true),
         [](void *working, void *destination, MMMoviePackageWrite *write, void *context) -> int {
             auto &input = *static_cast<SaveFile *>(working);
             try
@@ -369,7 +369,8 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
         mm_movie_package_state_create(vfs.get(), &host), mm_movie_package_state_close);
     Check(bool(vfs) && bool(state));
     MMMovieWorkingArchive working{};
-    MMMovieContainer container{};
+    MMMovieSaveState saveState{};
+    auto &container = saveState.container;
     StudioV3dmm::PackageFileAccess invalidPath{[](const char *) { throw std::runtime_error("Path rejected"); }, {}};
     int mountError = MM_VFS_OK;
     Check(mm_movie_package_open(state.get(), &working, 0, selection.get(), libraries.get(), &invalidPath,
@@ -473,6 +474,25 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     Check(Read(movedMovie) == movieBytes);
     for (const auto &entry : fs::directory_iterator(root))
         Check(entry.path().filename().u8string().find(".3dmm-save-") != 0);
+
+    StudioV3dmm::Store applyStore(root / "movie-store");
+    const auto *previous = mm_movie_package_selection(&saveState);
+    const std::string kept = mm_movie_package_selection_at(previous, 0)->id;
+    const char *const ids[] = {kept.c_str(), "missing-id"};
+    Reject([&] { applyStore.ApplyMoviePackages(&saveState, ids, 2, access); },
+           "An applied package is missing or selected more than once.");
+    invalidPath.error = {};
+    Reject([&] { applyStore.ApplyMoviePackages(&saveState, ids, 1, invalidPath); }, "Path rejected");
+    const auto *retainedMount = mm_vfs_resolve(vfs.get(), "v3dmm", "fixture.3cn");
+    Check(mm_movie_package_selection(&saveState) == previous && !saveState.autosaveDirty && retainedMount &&
+          fs::u8path(retainedMount).parent_path() == installedArchive.parent_path());
+    applyStore.ApplyMoviePackages(&saveState, ids, 1, access);
+    Check(saveState.autosaveDirty && mm_movie_package_selection_count(mm_movie_package_selection(&saveState)) == 1);
+    saveState.autosaveDirty = 0;
+    applyStore.ApplyMoviePackages(&saveState, ids, 1, access);
+    Check(!saveState.autosaveDirty);
+    applyStore.ApplyMoviePackages(&saveState, nullptr, 0, access);
+    Check(saveState.autosaveDirty && !mm_vfs_mounted(vfs.get(), "v3dmm"));
 }
 
 void NativeMountTest(const fs::path &root, const fs::path &wide)
@@ -769,7 +789,7 @@ void CatalogTests(const fs::path &root)
         Check(migrated.Entries()[1].hash == one.hash && migrated.Entries()[1].shortName == "fixture");
         const auto *first = mm_vmm_package_catalog_at(migrated.CatalogSnapshot(), 0);
         Check(first && first->id == two.hash && !first->enabled);
-        const auto defaults = StudioV3dmm::DefaultMoviePackages(&migrated);
+        const auto defaults = migrated.DefaultMoviePackages();
         Check(mm_movie_package_selection_count(defaults.get()) == 1 &&
               mm_movie_package_selection_at(defaults.get(), 0)->id == one.hash);
         Check(migrated.Resolve(one.hash).MemberCount() == 2);

@@ -73,11 +73,6 @@ typedef int MMMoviePackageWrite(void *, const MMMoviePackageSaveFiles *, MMMovie
 typedef struct MMMoviePackageHost
 {
     MMMoviePackageFiles files;
-    /* Resolve one exact catalog ID. Return one with an owned installation,
-     * zero for a missing ID, or a negative result for a provider failure.
-     * The returned ID and display name stay valid until release. */
-    int (*resolve)(void *context, const char *id, MMMoviePackageEntry *);
-    void (*release_installation)(void *);
     /* Validate the host names and lend UTF-8 paths and file services to one
      * synchronous write. Report the returned diagnostics before returning. */
     int (*with_save_files)(void *working, void *destination, MMMoviePackageWrite *, void *);
@@ -96,7 +91,9 @@ typedef struct MMMoviePackageCatalog
 {
     void *context;
     const MMVmmPackageCatalog *entries;
-    /* On success transfer an installation, including its borrowed ID and name. */
+    /* Resolve one exact catalog ID. Return one with an owned installation,
+     * zero for a missing ID, or a negative result for a provider failure.
+     * The returned ID and display name stay valid until release. */
     int (*resolve)(void *, const char *id, MMMoviePackageEntry *);
     void (*release_installation)(void *);
 } MMMoviePackageCatalog;
@@ -118,12 +115,14 @@ MMMoviePackageResult mm_movie_package_defaults(MMMoviePackageState *, MMMoviePac
 size_t mm_movie_package_active_count(const MMMoviePackageState *);
 MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *, MMMovieWorkingArchive *, int bundled,
     MMMoviePackageSelection *, MMVmmDependencyList *libraries, void *context, MMMovieContainer *, int *mount_error);
-/* Resolve and mount the requested IDs in order for the attached movie. A
- * change invalidates source data, marks the movie for autosave and refreshes
- * the browser in that order. An unchanged selection or failure keeps the
- * current mounts, document and save flags. */
-MMMoviePackageResult mm_movie_package_apply(MMMovieSaveState *, const char *const *ids, size_t count,
-                                            void *context, int *mount_error);
+/* Resolve and mount the requested IDs in order for the attached movie.
+ * The catalogue supplies its own context for resolution. The mount context
+ * is passed to the host file services. A change invalidates source data,
+ * marks the movie for autosave and refreshes the browser in that order.
+ * An unchanged selection or failure keeps the current mounts, document
+ * and save flags. */
+MMMoviePackageResult mm_movie_package_apply(MMMovieSaveState *, const MMMoviePackageCatalog *,
+    const char *const *ids, size_t count, void *mount_context, int *mount_error);
 /* NULL when there is no package document. The selection is borrowed until the
  * next successful apply or movie close. */
 const MMMoviePackageSelection *mm_movie_package_selection(const MMMovieSaveState *);

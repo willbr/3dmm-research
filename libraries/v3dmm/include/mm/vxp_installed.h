@@ -62,16 +62,22 @@ void mm_vxp_installed_catalog_install(MMVxpInstalledCatalog *, const MMVmmRetain
 void mm_vxp_installed_catalog_set_enabled(MMVxpInstalledCatalog *, const char *id, int enabled,
     const MMVxpCatalogView *, MMVxpCatalogResult *);
 
+typedef struct MMVxpSelectionServices
+{
+    const MMVxpInstallServices *install;
+    const MMVxpCatalogView *view;
+    void *view_context;
+    /* Publish the optional staged view after each successful refresh. */
+    void (*publish_view)(void *);
+} MMVxpSelectionServices;
+
 typedef struct MMVxpWritableSelectionServices
 {
     void *context;
     int (*library_available)(void *, const char *name);
     /* Borrow an open catalogue after the stock library preflight. */
     int (*open)(void *, MMVxpInstalledCatalog **);
-    const MMVxpInstallServices *install;
-    const MMVxpCatalogView *view;
-    /* Publish the optional staged view after each successful refresh. */
-    void (*publish_view)(void *);
+    MMVxpSelectionServices selection;
 } MMVxpWritableSelectionServices;
 
 typedef struct MMVxpWritableSelectionResult

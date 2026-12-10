@@ -6080,9 +6080,15 @@ and discards a partial selection and its external declarations on failure.
 Completed imports remain installed. Studio supplies stock availability,
 catalogue display rows, and diagnostics.
 
-Next, share the native default-package selector with Studio and use the
-catalogue service to resolve explicit package changes. Keep Studio's path
-validation, display refresh, and movie invalidation at the host boundary.
+Studio and Marcus use one C89 selector for enabled default packages. Studio
+also resolves explicit package changes through the native catalogue. The
+engine resolves each requested ID before publishing the mounted selection,
+and passes mount validation a separate host context. Studio supplies path
+validation, display rows, and movie notifications.
+
+Next, let Marcus's private VMM resolver read installed entries directly
+from the native catalogue. Keep the lazy catalogue open and diagnostics at
+the host boundary while moving installed selection and release into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

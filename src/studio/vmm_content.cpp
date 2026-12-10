@@ -132,30 +132,19 @@ void WriteMoviePackage(const std::filesystem::path &movie, const std::filesystem
     checks.CheckPublished(result.publish, result.write);
 }
 
-MovieSelection DefaultMoviePackages(Store *catalog)
+void CheckActivation(MMMoviePackageResult status, const PackageFileAccess &files, int mountError)
 {
-    struct Selection
-    {
-        Store *catalog;
-        std::exception_ptr error;
-    } selection{catalog, {}};
-    const MMMoviePackageCatalog host{&selection, catalog ? catalog->CatalogSnapshot() : nullptr,
-        [](void *p, const char *id, MMMoviePackageEntry *entry) noexcept -> int {
-            auto &state = *static_cast<Selection *>(p);
-            try
-            {
-                auto package = state.catalog->ResolveMembers(id);
-                mm_vxp_installed_movie_entry(package.release(), entry);
-                return 1;
-            }
-            catch (...) { state.error = std::current_exception(); return 0; }
-        }, mm_vxp_installed_members_close};
-    MMMoviePackageSelection *prepared = nullptr;
-    const auto result = mm_movie_package_select_defaults(&host, &prepared);
-    if (selection.error) std::rethrow_exception(selection.error);
-    if (result == MM_MOVIE_PACKAGE_MEMORY) throw std::bad_alloc();
-    if (result != MM_MOVIE_PACKAGE_CHANGED) throw std::runtime_error("Cannot resolve the default VXP packages");
-    return {prepared, mm_movie_package_selection_close};
+    files.CheckMount(mountError);
+    if (status == MM_MOVIE_PACKAGE_MEMORY)
+        throw std::bad_alloc();
+    if (status == MM_MOVIE_PACKAGE_INVALID_ID)
+        throw std::runtime_error("An applied package is missing or selected more than once.");
+    if (status == MM_MOVIE_PACKAGE_RESOLVE_FAILED)
+        throw std::runtime_error("Cannot resolve an applied VXP package.");
+    if (status == MM_MOVIE_PACKAGE_MOUNT_FAILED)
+        throw std::runtime_error("Cannot activate the movie's portable packages");
+    if (status == MM_MOVIE_PACKAGE_NO_DOCUMENT)
+        throw std::runtime_error("Open a movie before applying packages.");
 }
 
 void MountPrivateMoviePackages(MM::Content::Vfs &filesystem, const MMVmmDependencyList &dependencies, MMVmmWork &work,

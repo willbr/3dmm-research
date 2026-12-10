@@ -16,7 +16,6 @@ void WriteMoviePackage(const std::filesystem::path &movie, const std::filesystem
 void CheckDependencies(MMVmmDependencyResult, const MMVmmDependencyList &, std::size_t failed,
                        const MM::V3dmm::PublicationChecks &, MMVmmResult opened, bool privateContent);
 
-MovieSelection DefaultMoviePackages(Store *);
 void MountInstalledDefaults(MM::Content::Vfs &, MMVxpInstalledCatalog *, MMVmmDependencyList &);
 void MountPrivateMoviePackages(MM::Content::Vfs &, const MMVmmDependencyList &, MMVmmWork &,
                                const std::function<MMVxpInstalledCatalog *()> &openCatalog);
@@ -29,5 +28,7 @@ struct PackageFileAccess
     static MMMoviePackageFiles Services(bool archivesFirst);
     void CheckMount(int status) const;
 };
+
+void CheckActivation(MMMoviePackageResult, const PackageFileAccess &, int mountError);
 } // namespace StudioV3dmm
 #endif

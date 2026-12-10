@@ -1,7 +1,6 @@
 /* Licensed under the MIT License. */
-#include "mm/vxp_installed.h"
+#include "mm/vxp_selection.h"
 #include "mm/vxp_mount.h"
-#include "mm/movie_package.h"
 #include "mm/native_path.h"
 #include "mm/native_stage.h"
 #include "vxp_json.h"
@@ -830,17 +829,26 @@ static int open_writable_catalog(void *context, const MMVmmPackageCatalog **snap
     return 1;
 }
 
-static void publish_writable_view(const WritableSelection *writable)
+static void publish_selection_view(const MMVxpSelectionServices *services, const MMVxpCatalogResult *result)
 {
-    if (writable->package->refreshed && writable->host->publish_view)
-        writable->host->publish_view(writable->host->context);
+    if (result->refreshed && services->publish_view)
+        services->publish_view(services->view_context);
+}
+
+static MMVxpInstalledMembers *resolve_selection_member(MMVxpInstalledCatalog *catalog, const char *id,
+    const MMVxpSelectionServices *services, MMVxpCatalogResult *result)
+{
+    MMVxpInstalledMembers *members = mm_vxp_installed_catalog_resolve(catalog, id, 0, services->install,
+                                                                      services->view, result);
+    publish_selection_view(services, result);
+    return members;
 }
 
 static int select_writable_package(void *context, size_t slot, const char *id, MMVmmPackage *embedded,
                                    const char **name)
 {
     WritableSelection *writable = context;
-    const MMVxpWritableSelectionServices *host = writable->host;
+    const MMVxpSelectionServices *services = &writable->host->selection;
     MMVxpCatalogResult *result = writable->package;
     char imported[MM_SHA256_TEXT_BYTES];
     MMMoviePackageEntry row;
@@ -850,15 +858,14 @@ static int select_writable_package(void *context, size_t slot, const char *id, M
     if (!id)
     {
         const MMVmmRetainedDependency *source = mm_vmm_dependency_list_at(writable->dependencies, slot);
-        mm_vxp_installed_catalog_install(writable->catalog, source, host->install, host->view, result);
-        publish_writable_view(writable);
+        mm_vxp_installed_catalog_install(writable->catalog, source, services->install, services->view, result);
+        publish_selection_view(services, result);
         if (result->status != MM_VXP_INSTALL_OK && result->status != MM_VXP_INSTALL_EXISTING)
             return 0;
         memcpy(imported, result->install.hash, sizeof(imported));
         id = imported;
     }
-    writable->pending = mm_vxp_installed_catalog_resolve(writable->catalog, id, 0, host->install, host->view, result);
-    publish_writable_view(writable);
+    writable->pending = resolve_selection_member(writable->catalog, id, services, result);
     if (!writable->pending)
         return 0;
     mm_vxp_installed_movie_entry(writable->pending, &row);
@@ -890,7 +897,7 @@ MMVmmDependencyResult mm_vxp_installed_select_bundle(const MMVmmDependencyList *
     const MMVxpWritableSelectionServices *host, MMVmmDependencyList *external,
     MMMoviePackageSelection **output, MMVxpWritableSelectionResult *result)
 {
-    const MMVmmWriteHooks *hooks = host->install->package_errors;
+    const MMVmmWriteHooks *hooks = host->selection.install->package_errors;
     WritableSelection writable = {0};
     MMVmmDependencyServices services = {NULL, writable_library, open_writable_catalog,
         select_writable_package, writable_kept_name, keep_writable_package};
@@ -916,25 +923,63 @@ MMVmmDependencyResult mm_vxp_installed_select_bundle(const MMVmmDependencyList *
     return status;
 }
 
-typedef struct DefaultMount
+typedef struct InstalledSelection
 {
     MMVxpInstalledCatalog *catalog;
-    const MMVxpInstallServices *services;
+    const MMVxpSelectionServices *services;
+    MMVxpCatalogResult *result;
+} InstalledSelection;
+
+static int resolve_catalog_entry(void *context, const char *id, MMMoviePackageEntry *entry)
+{
+    const InstalledSelection *selection = context;
+    const MMVmmPackageCatalog *entries = mm_vxp_installed_catalog_entries(selection->catalog);
+    MMVxpInstalledMembers *members;
+    if (mm_vmm_package_catalog_find(entries, id) == MM_VMM_NO_CATALOG_ENTRY)
+        return 0;
+    members = resolve_selection_member(selection->catalog, id, selection->services, selection->result);
+    if (!members)
+        return -1;
+    mm_vxp_installed_movie_entry(members, entry);
+    return 1;
+}
+
+static MMMoviePackageCatalog selection_catalog(InstalledSelection *selection, MMVxpInstalledCatalog *catalog,
+    const MMVxpSelectionServices *services, MMVxpCatalogResult *result)
+{
+    MMMoviePackageCatalog provider = {NULL, NULL, resolve_catalog_entry, mm_vxp_installed_members_close};
+    memset(result, 0, sizeof(*result));
+    selection->catalog = catalog;
+    selection->services = services;
+    selection->result = result;
+    provider.context = selection;
+    provider.entries = mm_vxp_installed_catalog_entries(catalog);
+    return provider;
+}
+
+MMMoviePackageResult mm_vxp_installed_select_defaults(MMVxpInstalledCatalog *catalog,
+    const MMVxpSelectionServices *services, MMMoviePackageSelection **selected, MMVxpCatalogResult *result)
+{
+    InstalledSelection selection;
+    const MMMoviePackageCatalog provider = selection_catalog(&selection, catalog, services, result);
+    return mm_movie_package_select_defaults(&provider, selected);
+}
+
+MMMoviePackageResult mm_vxp_installed_apply_packages(MMVxpInstalledCatalog *catalog,
+    const MMVxpSelectionServices *services, MMMovieSaveState *save, const char *const *ids, size_t count,
+    void *mount_context, int *mount_error, MMVxpCatalogResult *result)
+{
+    InstalledSelection selection;
+    const MMMoviePackageCatalog provider = selection_catalog(&selection, catalog, services, result);
+    return mm_movie_package_apply(save, &provider, ids, count, mount_context, mount_error);
+}
+
+typedef struct DefaultMount
+{
     MMVxpMountFileError *file_error;
     void *context;
     MMVxpDefaultMountResult *result;
 } DefaultMount;
-
-static int resolve_default(void *context, const char *id, MMMoviePackageEntry *entry)
-{
-    DefaultMount *mount = context;
-    MMVxpCatalogResult *result = &mount->result->package;
-    MMVxpInstalledMembers *members = mm_vxp_installed_catalog_resolve(mount->catalog, id, 0, mount->services, NULL, result);
-    if (!members)
-        return 0;
-    mm_vxp_installed_movie_entry(members, entry);
-    return 1;
-}
 
 int mm_vxp_installed_movie_mounts(void *context, const MMMoviePackageEntry *entry, MMVfsVisit *visit, void *reader)
 {
@@ -966,21 +1011,18 @@ MMVmmDependencyResult mm_vxp_installed_mount_defaults(MMVxpInstalledCatalog *cat
     void *context, MMVxpDefaultMountResult *result)
 {
     const MMMoviePackageFiles files = {mm_vxp_installed_movie_mounts, default_file_size, 0};
-    MMMoviePackageCatalog selection = {NULL, NULL, resolve_default, mm_vxp_installed_members_close};
+    MMVxpSelectionServices selection = {0};
     DefaultMount mount = {0};
     MMMoviePackageSelection *selected;
     MMMoviePackageResult prepared;
     MMVmmDependencyResult status;
     memset(result, 0, sizeof(*result));
     result->mount = MM_VFS_OK;
-    mount.catalog = catalog;
-    mount.services = services;
+    selection.install = services;
     mount.file_error = file_error;
     mount.context = context;
     mount.result = result;
-    selection.context = &mount;
-    selection.entries = mm_vxp_installed_catalog_entries(catalog);
-    prepared = mm_movie_package_select_defaults(&selection, &selected);
+    prepared = mm_vxp_installed_select_defaults(catalog, &selection, &selected, &result->package);
     if (prepared != MM_MOVIE_PACKAGE_CHANGED)
         return prepared == MM_MOVIE_PACKAGE_MEMORY ? MM_VMM_DEPENDENCIES_MEMORY : MM_VMM_DEPENDENCY_IO;
     status = mm_movie_package_mount_defaults(vfs, selected, dependencies, &files, retain_default, &mount, &result->mount);

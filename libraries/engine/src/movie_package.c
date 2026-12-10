@@ -374,8 +374,8 @@ MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *state, MMMovieWo
     return document->changed ? MM_MOVIE_PACKAGE_CHANGED : MM_MOVIE_PACKAGE_UNCHANGED;
 }
 
-static MMMoviePackageResult resolve_selection(const MMMoviePackageHost *host, MMMoviePackageSelection *selection,
-                                             const char *const *ids, size_t count, void *context)
+static MMMoviePackageResult resolve_selection(const MMMoviePackageCatalog *catalog, MMMoviePackageSelection *selection,
+                                             const char *const *ids, size_t count)
 {
     size_t i, j;
     for (i = 0; i < count; ++i)
@@ -385,12 +385,12 @@ static MMMoviePackageResult resolve_selection(const MMMoviePackageHost *host, MM
         for (j = 0; j < i; ++j)
             if (!strcmp(ids[j], ids[i]))
                 return MM_MOVIE_PACKAGE_INVALID_ID;
-        found = host->resolve(context, ids[i], &row);
+        found = catalog->resolve(catalog->context, ids[i], &row);
         if (found <= 0)
             return found ? MM_MOVIE_PACKAGE_RESOLVE_FAILED : MM_MOVIE_PACKAGE_INVALID_ID;
         if (!mm_movie_package_selection_append(selection, &row))
         {
-            host->release_installation(row.installation);
+            catalog->release_installation(row.installation);
             return MM_MOVIE_PACKAGE_MEMORY;
         }
     }
@@ -415,8 +415,8 @@ static MMMoviePackageResult apply_selection(MMMoviePackageDocument *document, MM
     return MM_MOVIE_PACKAGE_CHANGED;
 }
 
-MMMoviePackageResult mm_movie_package_apply(MMMovieSaveState *save, const char *const *ids, size_t count,
-                                           void *context, int *mount_error)
+MMMoviePackageResult mm_movie_package_apply(MMMovieSaveState *save, const MMMoviePackageCatalog *catalog,
+    const char *const *ids, size_t count, void *mount_context, int *mount_error)
 {
     MMMoviePackageDocument *document = package_document(save);
     const MMMoviePackageHost *host;
@@ -425,12 +425,12 @@ MMMoviePackageResult mm_movie_package_apply(MMMovieSaveState *save, const char *
     if (!document)
         return MM_MOVIE_PACKAGE_NO_DOCUMENT;
     host = &document->state->host;
-    selection = mm_movie_package_selection_create(host->release_installation);
+    selection = mm_movie_package_selection_create(catalog->release_installation);
     if (!selection)
         return MM_MOVIE_PACKAGE_MEMORY;
-    result = resolve_selection(host, selection, ids, count, context);
+    result = resolve_selection(catalog, selection, ids, count);
     if (result == MM_MOVIE_PACKAGE_CHANGED)
-        result = apply_selection(document, selection, context, mount_error);
+        result = apply_selection(document, selection, mount_context, mount_error);
     if (result == MM_MOVIE_PACKAGE_CHANGED)
     {
         mm_movie_save_mark_edit(save, 1);

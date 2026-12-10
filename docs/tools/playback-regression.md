@@ -48864,3 +48864,24 @@ matched their previous VMM seek images pixel for pixel and all 32 frame
 positions in the retained retail scene-cut trace. Studio matched all four
 retail sound requests. Marcus was relaunched. Evidence is in
 `tmp/c89-vxp-writable-selection`.
+
+### Share C89 default and explicit VXP selection (10 December 2026)
+
+Studio and Marcus now select enabled defaults through one native catalogue
+provider. Studio also uses it for explicit package IDs. The movie engine
+resolves and mounts those IDs with separate catalogue and host contexts.
+
+The package fixture checks an unknown ID and a rejected mount against a live
+selection, then applies an installed package, reapplies it, and removes it.
+The failed requests leave the old mount and save flags intact. A repeated
+selection does not mark an edit. The engine test also checks catalogue and
+mount context separation and notification order.
+
+Thirteen selected x64 tests and seven x86 tests passed. The changed C
+sources and engine fixture also compiled in strict C89 mode for Linux x64.
+The nine Studio package workflow checks passed, and its five VMM exports
+matched the prior workflow's dependency names, order, and archive hashes.
+Both rebuilt hosts matched their previous VMM seek images pixel for pixel
+and all 32 frame positions in the retained retail scene-cut trace. Studio
+matched all four retail sound requests. Marcus was relaunched. Evidence
+is in `tmp/c89-vxp-default-apply`.
