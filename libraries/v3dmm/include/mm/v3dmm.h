@@ -114,9 +114,6 @@ class PublicationChecks
 };
 void PublishBundle(const std::filesystem::path &movie, const MMVmmDependencyList &dependencies,
                    const std::filesystem::path &destination);
-void WriteStoryboardCandidate(const std::filesystem::path &movie, const MMVmmDependencyList &dependencies,
-                              const Dependency &replacement, const std::filesystem::path &candidate,
-                              const std::filesystem::path &destination);
 // Atomically replace destination with a completed adjacent candidate.
 void Publish(const std::filesystem::path &candidate, const std::filesystem::path &destination);
 // The writer receives an unused path inside an exclusively reserved adjacent

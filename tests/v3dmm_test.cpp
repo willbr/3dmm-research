@@ -178,6 +178,11 @@ void FailedBundleOutputTests(const fs::path &root)
     Check(mm_vmm_work_stage_movie(second.get(), &reader, &staged) == MM_VMM_CREATE_FAILED &&
           staged == untouched && calls == 0);
     MMVmmResult status;
+    const auto *stagedArchive = mm_vmm_work_reserve_file(second.get(), "backgrounds.vxp", &status);
+    Check(stagedArchive && status == MM_VMM_OK);
+    Write(fs::u8path(stagedArchive), "export artifact");
+    Check(!mm_vmm_work_reserve_file(second.get(), "backgrounds.vxp", &status) && status == MM_VMM_CREATE_FAILED);
+    Check(!mm_vmm_work_reserve_file(second.get(), "../backgrounds.vxp", &status) && status == MM_VMM_CREATE_FAILED);
     const auto *packagePath = mm_vmm_work_package(second.get(), 29, &status);
     Check(packagePath && status == MM_VMM_OK && !mm_vmm_work_record_member(second.get(), "../neighbor.3cn"));
     const auto member = fs::u8path(packagePath) / "owned.3cn";

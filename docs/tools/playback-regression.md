@@ -46909,3 +46909,34 @@ alignment for both ports and Marcus timing and sound-request
 observation remained inconclusive.
 
 Evidence is in `tmp/c89-vmm-atomic-publish`.
+
+## C89 storyboard package preparation (10 December 2026)
+
+Marcus copies and rekeys storyboard backgrounds, updates the inner
+movie links, and creates the replacement VXP in C89. The export
+workspace owns all three package files through publication. The host
+supplies rendered board archives and random words for package and
+chunk identities. The format fixture rejects duplicate staging names
+and verifies that workspace release removes the reserved file.
+
+All 38 selected SDL x64 and 32 standalone x86 checks passed, including
+strict Marcus C89. Native save/load traces matched on SDL x64 and
+Classic x86. Classic V3dmm format and C89 checks passed, and the new
+export source compiled as x86 C. The Marcus
+storyboard test passed with the 32-bit ASM renderer unavailable and
+released all package workspaces. Marcus relaunched after the rebuild.
+
+Three regenerated storyboard VMMs matched the pre-change exports across
+four scene ranges, seven seek images and the ordered dependency entries,
+with generated package names normalized. Studio Save and Save Copy
+matched the previous build byte for byte. All four outputs reopened
+on repeat after the first batch run reported file I/O error 300.
+
+Suite `20261210T082538Z-5f6395c2` refreshed eight Studio and Marcus
+runs and reused four retail runs. Both ports matched all eight retail
+seek images, playback positions and silent PCM. Studio repeated the
+prior timing difference on the normal-save movie. Continuous image
+alignment for both ports and Marcus timing and sound-request
+observation remained inconclusive.
+
+Evidence is in `tmp/c89-storyboard-export`.

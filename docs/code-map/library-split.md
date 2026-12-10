@@ -3439,7 +3439,11 @@ copy or creation, write and atomic replacement. Studio's VMM publisher uses
 the same native transaction. Marcus's VMM writer receives the staged inner
 archive for authored scenes and the original inner archive for pristine
 copies. The storyboard packager retargets its staged inner archive before
-the complete bundle is published.
+the complete bundle is published. C89 reserves and releases the package
+workspace, copies rendered board backgrounds, rekeys chunks against
+portable indexes, updates the inner movie links, and writes the VXP.
+The host lends each generated board archive and supplies random words
+for chunk and package identities.
 
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
@@ -3963,8 +3967,9 @@ writer inspects embedded VXPs for storyboard replacement and opens the
 selected C-owned ranges before creating its output. It retains authored
 dependency order and reports a failed ZIP member to the host. Both hosts
 use the native atomic save with path comparisons against the final
-destination. Marcus supplies authored storyboard content before writing
-the reserved candidate. For opening a VMM, `vmm_work.c` can reuse a
+destination. Marcus supplies rendered board archives to the C89
+storyboard packager before writing the reserved candidate. For opening
+a VMM, `vmm_work.c` can reuse a
 workspace holding extracted packages or reserve a directory and publish
 its owner after staging succeeds. Marcus
 poster staging uses the same native output functions with its cancellation

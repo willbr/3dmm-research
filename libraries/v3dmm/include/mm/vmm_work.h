@@ -13,6 +13,9 @@ typedef struct MMVmmWork MMVmmWork;
  * parent. Paths returned by this owner last until close. */
 MMVmmWork *mm_vmm_work_create(const char *parent, const char *prefix, MMVmmResult *);
 void mm_vmm_work_close(MMVmmWork *);
+/* Reserve a unique, flat filename in the exclusive workspace root.
+ * The owner removes the file on close, including a partial write. */
+const char *mm_vmm_work_reserve_file(MMVmmWork *, const char *leaf, MMVmmResult *);
 /* Create one working movie from an exact retained range. On failure
  * the result path is untouched and a partially copied file is removed.
  * Close removes the successfully staged movie. */

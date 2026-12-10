@@ -442,15 +442,4 @@ void WriteStoryboardBundle(const Range &movie, const MMVmmDependencyList &depend
     WriteRetained(movie, dependencies, &storyboard, output);
 }
 
-void WriteStoryboardCandidate(const fs::path &movie, const MMVmmDependencyList &dependencies,
-                              const Dependency &replacement, const fs::path &candidate,
-                              const fs::path &destination)
-{
-    const auto source = RangeInput::RetainArchive(replacement.archive);
-    const auto storyboard = RetainedRow(replacement.name, replacement.archive, source.get());
-    PublicationChecks checks;
-    const auto hooks = checks.Hooks();
-    checks.Check(mm_vmm_write_movie_candidate(movie.u8string().c_str(), candidate.u8string().c_str(),
-                 destination.u8string().c_str(), &dependencies, &storyboard, &hooks));
-}
 } // namespace MM::V3dmm

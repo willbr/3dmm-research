@@ -109,6 +109,35 @@ void mm_vmm_work_close(MMVmmWork *work)
     }
 }
 
+static int flat_leaf(const char *leaf)
+{
+    return leaf && *leaf && !strpbrk(leaf, "/\\:") && strcmp(leaf, ".") && strcmp(leaf, "..");
+}
+
+const char *mm_vmm_work_reserve_file(MMVmmWork *work, const char *leaf, MMVmmResult *status)
+{
+    WorkPath *entry, *previous;
+    const char *path;
+    *status = MM_VMM_CREATE_FAILED;
+    if (!flat_leaf(leaf))
+        return NULL;
+    entry = new_path(mm_native_stage_directory(work->root), leaf, 0);
+    if (!entry)
+    {
+        *status = MM_VMM_NO_MEMORY;
+        return NULL;
+    }
+    path = (const char *)(entry + 1);
+    for (previous = work->last; previous; previous = previous->previous)
+        if (!strcmp((const char *)(previous + 1), path))
+        {
+            free(entry);
+            return NULL;
+        }
+    *status = MM_VMM_OK;
+    return remember(work, entry);
+}
+
 MMVmmResult mm_vmm_work_stage_movie(MMVmmWork *work, const MMVmmReader *input, const char **path)
 {
     WorkPath *entry;
@@ -159,7 +188,7 @@ const char *mm_vmm_work_package(MMVmmWork *work, MMU32 index, MMVmmResult *statu
 int mm_vmm_work_record_member(MMVmmWork *work, const char *leaf)
 {
     WorkPath *entry;
-    if (!work->package || !leaf || !*leaf || strpbrk(leaf, "/\\:") || !strcmp(leaf, ".") || !strcmp(leaf, ".."))
+    if (!work->package || !flat_leaf(leaf))
         return 0;
     entry = new_path(work->package, leaf, 0);
     if (!entry)

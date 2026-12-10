@@ -5657,9 +5657,15 @@ transaction. Marcus prepares storyboard content in its existing editor
 callback and uses the same writer for the completed bundle. Path checks
 compare inputs with the final destination before any replacement.
 
-Next, move storyboard package preparation into C89. Preserve the
-authored background rekeying and archive links while leaving rendered
-board content available through the host callback.
+Marcus storyboard export now stages and writes its package in C89. C
+copies the rendered backgrounds, rekeys their chunks against the
+existing portable archives, and retargets the private movie before
+writing the replacement VXP. The host supplies rendered board archives
+and random words.
+
+Next, move the storyboard rendering archive preparation into C89.
+Reuse native working-file ownership and the existing board resource
+writer so preview and export can borrow the generated archives directly.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
