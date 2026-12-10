@@ -4165,7 +4165,12 @@ SQLite owner. The owner retains the ordered identity snapshot and repair
 flags and publishes a refreshed snapshot at the same address after repair.
 Resolved member files and their directory have independent lifetimes.
 Default content uses the same resolver and retains the enabled packages'
-archive ranges in the shared mount transaction.
+archive ranges in the shared mount transaction. Studio uses that C89
+catalogue owner for imports, enable changes, and member verification.
+The optional listing visitor receives rows from the same database read
+that prepares the native identity snapshot. Studio publishes its display
+rows only after that read succeeds and takes ownership of verified member
+rows when resolving an installation.
 `vxp_install.c` also supplies mount rows to Studio and Marcus. It visits
 portable files in catalogue order and builds absolute paths from the flat
 stored filenames. The native file layer reports the full size to the

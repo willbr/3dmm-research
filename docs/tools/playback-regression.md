@@ -48796,3 +48796,26 @@ reproduced their prior storyboard VMM seek images pixel for pixel and matched
 all 32 frame positions in the retained retail scene-cut trace. Studio matched
 all four retail sound requests. Marcus was relaunched. Evidence is in
 `tmp/c89-vxp-installed`.
+
+### Share the C89 installed VXP catalogue with Studio (10 December 2026)
+
+Studio and Marcus now use one installed catalogue owner. The owner manages
+the SQLite connection, stable identity snapshot, and verification state.
+Studio's listing visitor receives the rows from the same transaction that
+refreshes the identities, and Studio publishes the display rows once that
+refresh succeeds. Verified file rows transfer directly to its installation
+view. The resolver still supports forced verification.
+
+The package fixture rejects a listing refresh after an import and after
+an enable change. Both failures preserve the previous snapshot. It then
+retries each write and verifies the stored result and the stable snapshot
+address. Existing fixtures cover repair, forced verification, and order.
+
+Twelve selected x64 checks and six selected x86 checks passed. The changed
+C source also passed strict C89 compilation for Linux x64. Opening the
+storyboard VMM in Studio populated a fresh database with the same package
+and three file records as the previous build, and the saved files matched
+the recorded hashes and sizes. Both hosts reproduced their prior VMM seek
+images pixel for pixel and matched all 32 frame positions in the retained
+retail scene-cut trace. Studio matched all four retail sound requests.
+Marcus was relaunched. Evidence is in `tmp/c89-vxp-writable`.

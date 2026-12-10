@@ -57,10 +57,11 @@ static void test_installed_catalog(void)
     MMVxpCatalogResult result;
     MMVxpInstalledCatalog *catalog;
     assert(directory && status == MM_NATIVE_STAGE_OK);
-    catalog = mm_vxp_installed_catalog_open(mm_native_stage_directory(directory), ":memory:", &services, NULL, &result);
+    catalog = mm_vxp_installed_catalog_open(mm_native_stage_directory(directory), ":memory:", &services, NULL, NULL,
+                                            &result);
     assert(catalog && result.status == MM_VXP_INSTALL_OK);
     assert(!mm_vmm_package_catalog_count(mm_vxp_installed_catalog_entries(catalog)));
-    assert(!mm_vxp_installed_catalog_resolve(catalog, first_id, &services, &result) &&
+    assert(!mm_vxp_installed_catalog_resolve(catalog, first_id, 0, &services, NULL, &result) &&
            result.status == MM_VXP_INSTALL_INVALID_ID);
     mm_vxp_installed_catalog_close(catalog);
     mm_native_stage_close(directory);

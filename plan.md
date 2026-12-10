@@ -6058,9 +6058,16 @@ keeps its catalogue order and enabled flag. Repair refreshes the snapshot
 at the same address. Each resolved view owns its directory and file rows
 independently of that snapshot.
 
-Next, route Studio's installed catalogue refresh and resolved package data
-through the same C89 owner. Preserve its writable imports, enable changes,
-and republished catalogue address while keeping its UI records as views.
+Studio uses the same C89 installed catalogue owner as Marcus. Its imports,
+enable changes, and verification use the native SQLite connection and
+retained identity snapshot. Studio builds its listing from the same read
+transaction and publishes it after the C89 refresh succeeds. A failed view
+refresh preserves the preceding snapshot, and retry can publish a write
+that was already committed. Resolved member rows transfer to Studio's view.
+
+Next, use native installed member views for Studio's active movie selection
+and saved VMM dependencies. Keep the legacy filename validation at Studio's
+mount boundary and preserve catalogue order and archive retention on save.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

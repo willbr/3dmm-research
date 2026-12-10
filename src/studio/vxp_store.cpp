@@ -26,12 +26,6 @@ bool HashIdentity(const std::string &hash)
     throw std::runtime_error(error.message);
 }
 
-void CheckCatalog(const MMVxpDatabase &catalog, bool ok)
-{
-    if (!ok)
-        ThrowCatalogError(*mm_vxp_db_error(&catalog));
-}
-
 struct InstallAccess
 {
     const fs::path &root;
@@ -141,21 +135,61 @@ fs::path CatalogPath(const fs::path &root)
     return path;
 }
 
+struct CatalogView
+{
+    const fs::path &root;
+    std::vector<Installation> entries;
+    std::exception_ptr error;
+
+    MMVxpCatalogView Services()
+    {
+        return {this, [](void *context, const MMVxpInstallation *row, MMVxpFiles *members) noexcept -> int {
+            auto &view = *static_cast<CatalogView *>(context);
+            try
+            {
+                PackageFiles files(members, mm_vxp_files_close);
+                auto directory = view.root / row->hash;
+                view.entries.push_back({row->name, row->author, row->hash, row->enabled != 0, directory / "package.vxp",
+                                        std::move(files), row->short_name, row->error, std::move(directory)});
+                return 1;
+            }
+            catch (...) { view.error = std::current_exception(); return 0; }
+        }};
+    }
+
+    void Publish(const MMVxpCatalogResult &result, const InstallAccess &access, std::vector<Installation> &output)
+    {
+        if (error) std::rethrow_exception(error);
+        CheckInstall(result.status, result.install, &result.database, access);
+        if (result.refreshed)
+            output.swap(entries);
+    }
+};
+
+InstalledCatalog OpenCatalog(const fs::path &root, std::vector<Installation> *entries)
+{
+    const auto path = CatalogPath(root);
+    InstallAccess access(root);
+    const auto services = access.Services();
+    CatalogView view{root, {}, {}};
+    const auto visitor = view.Services();
+    MMVxpCatalogResult result;
+    InstalledCatalog catalog(mm_vxp_installed_catalog_open(root.u8string().c_str(), path.u8string().c_str(),
+        &services, DescribeLegacyFailure, entries ? &visitor : nullptr, &result), mm_vxp_installed_catalog_close);
+    if (entries)
+        view.Publish(result, access, *entries);
+    else
+        CheckInstall(result.status, result.install, &result.database, access);
+    return catalog;
+}
+
 } // namespace
 
 InstalledCatalog OpenInstalledCatalog(const fs::path &directory)
 {
     if (!fs::exists(directory / "catalog.sqlite3") && !fs::exists(directory / "catalog.json"))
         return {nullptr, mm_vxp_installed_catalog_close};
-    const auto root = fs::canonical(directory);
-    const auto path = CatalogPath(root);
-    InstallAccess access(root);
-    const auto services = access.Services();
-    MMVxpCatalogResult result;
-    InstalledCatalog catalog(mm_vxp_installed_catalog_open(root.u8string().c_str(), path.u8string().c_str(),
-        &services, DescribeLegacyFailure, &result), mm_vxp_installed_catalog_close);
-    CheckInstall(result.status, result.install, &result.database, access);
-    return catalog;
+    return OpenCatalog(fs::canonical(directory), nullptr);
 }
 
 MMVxpInstalledMembers *ResolveInstalledMembers(MMVxpInstalledCatalog &catalog, const char *id)
@@ -165,7 +199,7 @@ MMVxpInstalledMembers *ResolveInstalledMembers(MMVxpInstalledCatalog &catalog, c
     const auto services = access.Services();
     MMVxpCatalogResult result;
     std::unique_ptr<MMVxpInstalledMembers, decltype(&mm_vxp_installed_members_close)> members(
-        mm_vxp_installed_catalog_resolve(&catalog, id, &services, &result), mm_vxp_installed_members_close);
+        mm_vxp_installed_catalog_resolve(&catalog, id, false, &services, nullptr, &result), mm_vxp_installed_members_close);
     CheckInstall(result.status, result.install, &result.database, access);
     return members.release();
 }
@@ -206,82 +240,40 @@ fs::path Installation::MemberPath(const std::string &name) const
     return memberDirectory / fs::u8path(file->filename);
 }
 
-Store::Store(std::filesystem::path directory) : root(fs::absolute(std::move(directory)))
+Store::Store(std::filesystem::path directory)
+    : root(fs::absolute(std::move(directory))), catalog(nullptr, mm_vxp_installed_catalog_close)
 {
     fs::create_directories(root);
     root = fs::canonical(root);
-    const auto path = CatalogPath(root);
-    MMVxpDbError error;
-    catalog.reset(mm_vxp_db_open(path.u8string().c_str(), &error));
-    if (!catalog)
-        ThrowCatalogError(error);
-
-    InstallAccess access(root);
-    const auto services = access.Services();
-    MMVxpInstallResult result;
-    const auto status = mm_vxp_migrate_legacy_catalog(catalog.get(), root.u8string().c_str(), &services,
-                                                     DescribeLegacyFailure, &result);
-    CheckInstall(status, result, mm_vxp_db_error(catalog.get()), access);
-    ReloadCatalog();
+    catalog = OpenCatalog(root, &entries);
 }
 Store::~Store() = default;
 
-void Store::ReloadCatalog()
+const MMVmmPackageCatalog *Store::CatalogSnapshot() const
 {
-    decltype(identities) snapshot(mm_vmm_package_catalog_create(), mm_vmm_package_catalog_close);
-    if (!snapshot)
-        throw std::bad_alloc();
-    struct CatalogView
-    {
-        const fs::path &root;
-        std::vector<Installation> entries;
-        std::exception_ptr error;
-    } view{root, {}, {}};
-    const auto visit = [](void *context, const MMVxpInstallation *row, MMVxpFiles *members) noexcept -> int {
-        auto &state = *static_cast<CatalogView *>(context);
-        try
-        {
-            PackageFiles files(members, mm_vxp_files_close);
-            auto directory = state.root / row->hash;
-            state.entries.push_back({row->name, row->author, row->hash, row->enabled != 0, directory / "package.vxp",
-                                     std::move(files), row->short_name, row->error, std::move(directory)});
-            return 1;
-        }
-        catch (...) { state.error = std::current_exception(); return 0; }
-    };
-    const int loaded = mm_vxp_db_read(catalog.get(), snapshot.get(), visit, &view);
-    if (view.error)
-        std::rethrow_exception(view.error);
-    CheckCatalog(*catalog, loaded);
-    if (identities)
-        mm_vmm_package_catalog_replace(identities.get(), snapshot.release());
-    else
-        identities = std::move(snapshot);
-    entries.swap(view.entries);
+    return mm_vxp_installed_catalog_entries(catalog.get());
 }
 
 Installation Store::Resolve(std::string hash, bool forceValidation)
 {
     Require(HashIdentity(hash), "VXP is not installed");
-    auto slot = mm_vmm_package_catalog_find(identities.get(), hash.c_str());
-    Require(slot != MM_VMM_NO_CATALOG_ENTRY, "VXP is not installed");
-    const bool retryable = !entries[slot].error.empty();
+    Require(mm_vmm_package_catalog_find(CatalogSnapshot(), hash.c_str()) != MM_VMM_NO_CATALOG_ENTRY,
+            "VXP is not installed");
     InstallAccess access(root);
     const auto services = access.Services();
-    MMVxpInstallResult outcome;
-    MMVxpFiles *records = nullptr;
-    const auto status = mm_vxp_resolve_installation(catalog.get(), root.u8string().c_str(), hash.c_str(),
-                                                   retryable, forceValidation, &services, &records, &outcome);
-    CheckInstall(status, outcome, mm_vxp_db_error(catalog.get()), access);
-    PackageFiles files(records, mm_vxp_files_close);
-    if (retryable)
-    {
-        ReloadCatalog();
-        slot = mm_vmm_package_catalog_find(identities.get(), hash.c_str());
-        Require(slot != MM_VMM_NO_CATALOG_ENTRY, "VXP is not installed");
-    }
+    CatalogView view{root, {}, {}};
+    const auto visitor = view.Services();
+    MMVxpCatalogResult outcome;
+    std::unique_ptr<MMVxpInstalledMembers, decltype(&mm_vxp_installed_members_close)> members(
+        mm_vxp_installed_catalog_resolve(catalog.get(), hash.c_str(), forceValidation, &services, &visitor, &outcome),
+        mm_vxp_installed_members_close);
+    view.Publish(outcome, access, entries);
+    const auto slot = mm_vmm_package_catalog_find(CatalogSnapshot(), hash.c_str());
+    Require(slot != MM_VMM_NO_CATALOG_ENTRY, "VXP is not installed");
     auto result = entries[slot];
-    result.files = std::move(files);
+    result.memberDirectory = fs::u8path(mm_vxp_installed_members_directory(members.get()));
+    result.archive = result.memberDirectory / "package.vxp";
+    result.files = PackageFiles(mm_vxp_installed_members_take_files(members.get()), mm_vxp_files_close);
     return result;
 }
 Installation Store::Install(const MM::V3dmm::Range &source)
@@ -290,19 +282,21 @@ Installation Store::Install(const MM::V3dmm::Range &source)
     V::AppendDependency(*input, "VXP", source);
     InstallAccess access(root);
     const auto services = access.Services();
-    MMVxpInstallResult result;
-    const auto status = mm_vxp_install(catalog.get(), root.u8string().c_str(), identities.get(),
-                                       mm_vmm_dependency_list_at(input.get(), 0), &services, &result);
-    CheckInstall(status, result, mm_vxp_db_error(catalog.get()), access);
-    if (status == MM_VXP_INSTALL_OK ||
-        mm_vmm_package_catalog_find(identities.get(), result.hash) == MM_VMM_NO_CATALOG_ENTRY)
-        ReloadCatalog();
-    return Resolve(result.hash);
+    CatalogView view{root, {}, {}};
+    const auto visitor = view.Services();
+    MMVxpCatalogResult result;
+    mm_vxp_installed_catalog_install(catalog.get(), mm_vmm_dependency_list_at(input.get(), 0), &services, &visitor, &result);
+    view.Publish(result, access, entries);
+    return Resolve(result.install.hash);
 }
 void Store::SetEnabled(const std::string &hash, bool enabled)
 {
     Require(HashIdentity(hash), "VXP is not installed");
-    CheckCatalog(*catalog, mm_vxp_db_set_enabled(catalog.get(), hash.c_str(), enabled));
-    ReloadCatalog();
+    InstallAccess access(root);
+    CatalogView view{root, {}, {}};
+    const auto visitor = view.Services();
+    MMVxpCatalogResult result;
+    mm_vxp_installed_catalog_set_enabled(catalog.get(), hash.c_str(), enabled, &visitor, &result);
+    view.Publish(result, access, entries);
 }
 } // namespace StudioV3dmm

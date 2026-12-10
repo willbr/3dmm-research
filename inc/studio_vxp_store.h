@@ -32,10 +32,7 @@ class Store
 {
     std::filesystem::path root;
     std::vector<Installation> entries;
-    std::unique_ptr<MMVmmPackageCatalog, decltype(&mm_vmm_package_catalog_close)> identities{
-        nullptr, mm_vmm_package_catalog_close};
-    std::unique_ptr<MMVxpDatabase, decltype(&mm_vxp_db_close)> catalog{nullptr, mm_vxp_db_close};
-    void ReloadCatalog();
+    InstalledCatalog catalog;
 
   public:
     explicit Store(std::filesystem::path directory);
@@ -46,7 +43,7 @@ class Store
     {
         return entries;
     }
-    const MMVmmPackageCatalog *CatalogSnapshot() const { return identities.get(); }
+    const MMVmmPackageCatalog *CatalogSnapshot() const;
     const std::filesystem::path &Root() const
     {
         return root;

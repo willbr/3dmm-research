@@ -646,6 +646,36 @@ void CatalogTests(const fs::path &root)
     Check(mm_vmm_package_catalog_at(catalog, 0)->id == one.hash &&
           mm_vmm_package_catalog_at(catalog, 1)->id == two.hash);
     Check(fs::exists(store.Root() / "catalog.sqlite3") && !fs::exists(store.Root() / "catalog.json"));
+
+    // A failed view refresh leaves the previous snapshot live. Retrying the
+    // already committed import can publish the view from the same catalogue.
+    const auto viewRoot = root / "view-retry";
+    StudioV3dmm::Store viewStore(viewRoot);
+    const auto nativeWrite = StudioV3dmm::OpenInstalledCatalog(viewRoot);
+    const auto *viewSnapshot = mm_vxp_installed_catalog_entries(nativeWrite.get());
+    const MMVxpCatalogView rejectedView{nullptr, [](void *, const MMVxpInstallation *, MMVxpFiles *files) -> int {
+        mm_vxp_files_close(files);
+        return 0;
+    }};
+    auto input = V::CreateDependencies();
+    V::AppendDependency(*input, one.name, V::WholeFile(root / "one.vxp"));
+    const auto *selected = mm_vmm_dependency_list_at(input.get(), 0);
+    const MMVxpInstallServices install{};
+    MMVxpCatalogResult update;
+    mm_vxp_installed_catalog_install(nativeWrite.get(), selected, &install, &rejectedView, &update);
+    Check(update.status == MM_VXP_INSTALL_DATABASE && !update.refreshed && !mm_vmm_package_catalog_count(viewSnapshot));
+    Check(StudioV3dmm::Store(viewRoot).Entries().size() == 1);
+    mm_vxp_installed_catalog_install(nativeWrite.get(), selected, &install, nullptr, &update);
+    Check(update.status == MM_VXP_INSTALL_EXISTING && update.refreshed &&
+          viewSnapshot == mm_vxp_installed_catalog_entries(nativeWrite.get()) &&
+          mm_vmm_package_catalog_at(viewSnapshot, 0)->id == one.hash);
+    mm_vxp_installed_catalog_set_enabled(nativeWrite.get(), one.hash.c_str(), false, &rejectedView, &update);
+    Check(update.status == MM_VXP_INSTALL_DATABASE && !update.refreshed && mm_vmm_package_catalog_at(viewSnapshot, 0)->enabled);
+    mm_vxp_installed_catalog_set_enabled(nativeWrite.get(), one.hash.c_str(), false, nullptr, &update);
+    Check(update.status == MM_VXP_INSTALL_OK && update.refreshed &&
+          viewSnapshot == mm_vxp_installed_catalog_entries(nativeWrite.get()) &&
+          !mm_vmm_package_catalog_at(viewSnapshot, 0)->enabled);
+
     // Migrate an old catalog without changing its order, enable flags or files.
     const auto legacy = root / "legacy";
     fs::create_directory(legacy);

@@ -16,24 +16,44 @@ typedef struct MMVxpCatalogResult
     MMVxpInstallStatus status;
     MMVxpInstallResult install;
     MMVxpDbError database;
+    int refreshed;
 } MMVxpCatalogResult;
+
+/* Optional view of the same read transaction that prepares the identities.
+ * The visitor owns the listed member files. Keep its rows private until
+ * refreshed is set on success. */
+typedef struct MMVxpCatalogView
+{
+    void *context;
+    MMVxpDbVisit *visit;
+} MMVxpCatalogView;
 
 /* Borrow a canonical root and checked SQLite path. Open and migrate using
  * the supplied diagnostic services, then retain the ordered identities.
  * Package files are verified only when a selected entry is resolved. */
 MMVxpInstalledCatalog *mm_vxp_installed_catalog_open(const char *root, const char *database,
-    const MMVxpInstallServices *, MMVxpLegacyDiagnostic *, MMVxpCatalogResult *);
+    const MMVxpInstallServices *, MMVxpLegacyDiagnostic *, const MMVxpCatalogView *, MMVxpCatalogResult *);
 void mm_vxp_installed_catalog_close(MMVxpInstalledCatalog *);
 const char *mm_vxp_installed_catalog_root(const MMVxpInstalledCatalog *);
-/* The snapshot address stays valid through repairs. Its rows are replaced. */
+/* The snapshot address stays valid through writes and repairs. Its rows are replaced. */
 const MMVmmPackageCatalog *mm_vxp_installed_catalog_entries(const MMVxpInstalledCatalog *);
 
-MMVxpInstalledMembers *mm_vxp_installed_catalog_resolve(MMVxpInstalledCatalog *, const char *id,
-    const MMVxpInstallServices *, MMVxpCatalogResult *);
+MMVxpInstalledMembers *mm_vxp_installed_catalog_resolve(MMVxpInstalledCatalog *, const char *id, int force,
+    const MMVxpInstallServices *, const MMVxpCatalogView *, MMVxpCatalogResult *);
 /* The returned views remain valid until the member owner is closed. */
 const MMVxpFiles *mm_vxp_installed_members_files(const MMVxpInstalledMembers *);
 const char *mm_vxp_installed_members_directory(const MMVxpInstalledMembers *);
+/* Transfer the verified files and leave the directory owned by members. */
+MMVxpFiles *mm_vxp_installed_members_take_files(MMVxpInstalledMembers *);
 void mm_vxp_installed_members_close(void *);
+
+/* Publish the durable install or enable update before refreshing identities
+ * and the optional host view. If refresh fails, callers can retry the write
+ * with the previous snapshot and keep its rows until refresh succeeds. */
+void mm_vxp_installed_catalog_install(MMVxpInstalledCatalog *, const MMVmmRetainedDependency *,
+    const MMVxpInstallServices *, const MMVxpCatalogView *, MMVxpCatalogResult *);
+void mm_vxp_installed_catalog_set_enabled(MMVxpInstalledCatalog *, const char *id, int enabled,
+    const MMVxpCatalogView *, MMVxpCatalogResult *);
 
 typedef void MMVxpMountFileError(void *, const char *location);
 typedef struct MMVxpDefaultMountResult
