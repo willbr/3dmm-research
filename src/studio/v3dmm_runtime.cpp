@@ -122,10 +122,8 @@ struct NativeDocument
         {
             if (!movie || !destination || destination->state->type != MM_SAVE_BUNDLE)
                 throw std::runtime_error("This movie uses V3DMM content. Save it with a .vmm filename.");
-            V::SaveAtomically(Path(destination), [&](const fs::path &candidate) {
-                const auto dependencies = ActiveMovieDependencies(libraries, selection);
-                V::WriteBundle(V::WholeFile(Path(movie)), *dependencies, candidate);
-            });
+            const auto dependencies = ActiveMovieDependencies(libraries, selection);
+            V::PublishBundle(Path(movie), *dependencies, Path(destination));
             return true;
         }
         catch (const std::exception &error)

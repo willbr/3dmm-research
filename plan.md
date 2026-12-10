@@ -5652,9 +5652,14 @@ directly. It also inspects VXP contents for storyboard replacement, keeps
 authored dependency order, and opens every selected input before creating
 the output. The host supplies canonical path checks and presents errors.
 
-Next, bind that writer to the native atomic publish transaction for Studio
-and Marcus. Carry the final destination through the path checks and
-preserve replacement order, output cleanup and diagnostics.
+Studio and Marcus now write ordinary VMMs inside the native atomic save
+transaction. Marcus prepares storyboard content in its existing editor
+callback and uses the same writer for the completed bundle. Path checks
+compare inputs with the final destination before any replacement.
+
+Next, move storyboard package preparation into C89. Preserve the
+authored background rekeying and archive links while leaving rendered
+board content available through the host callback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

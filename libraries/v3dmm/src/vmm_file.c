@@ -1,7 +1,9 @@
 /* Licensed under the MIT License. */
 #include "mm/vmm_file.h"
 #include "mm/native_files.h"
+#include "mm/native_movie_publish.h"
 #include <stdlib.h>
+#include <string.h>
 
 static MMVmmResult retain_archive(void *source, MMWide offset, MMWide length, void **archive)
 {
@@ -172,8 +174,15 @@ static int inspect_storyboard(void *context, size_t slot, int *storyboard)
     return inspection->result == MM_VMM_OK;
 }
 
-static MMVmmResult prepare_retained(const MMVmmDependencyList *dependencies, const MMVmmRetainedDependency *replacement,
-                                    const MMVmmWriteHooks *hooks, const size_t *slots, size_t count,
+static int same_destination(const char *source, const char *destination, const MMVmmWriteHooks *hooks)
+{
+    return !strcmp(source, destination) || (hooks && hooks->same_file &&
+                                            hooks->same_file(hooks->context, source, destination));
+}
+
+static MMVmmResult prepare_retained(const char *destination, const MMVmmDependencyList *dependencies,
+                                    const MMVmmRetainedDependency *replacement, const MMVmmWriteHooks *hooks,
+                                    const size_t *slots, size_t count,
                                     MMVmmEntry *entries, MMVmmReader *readers, MMVmmSourceRange *ranges)
 {
     size_t i;
@@ -190,8 +199,7 @@ static MMVmmResult prepare_retained(const MMVmmDependencyList *dependencies, con
         entries[i].archive_length = row->archive_length.low;
         if (entries[i].archive_length)
         {
-            if (row->archive && hooks && hooks->allow_archive &&
-                !hooks->allow_archive(hooks->context, mm_vmm_source_path(row->archive)))
+            if (row->archive && same_destination(mm_vmm_source_path(row->archive), destination, hooks))
                 return MM_VMM_ARCHIVE_DESTINATION;
             result = open_archive(row, ranges + i);
             if (result != MM_VMM_OK)
@@ -202,9 +210,9 @@ static MMVmmResult prepare_retained(const MMVmmDependencyList *dependencies, con
     return MM_VMM_OK;
 }
 
-MMVmmResult mm_vmm_write_retained_file(const char *path, const MMVmmReader *movie,
-                                      const MMVmmDependencyList *dependencies, const MMVmmRetainedDependency *replacement,
-                                      const MMVmmWriteHooks *hooks)
+static MMVmmResult write_retained(const char *path, const char *destination, const MMVmmReader *movie,
+                                  const MMVmmDependencyList *dependencies, const MMVmmRetainedDependency *replacement,
+                                  const MMVmmWriteHooks *hooks)
 {
     const size_t authored = mm_vmm_dependency_list_count(dependencies);
     size_t count = authored, i;
@@ -249,7 +257,7 @@ MMVmmResult mm_vmm_write_retained_file(const char *path, const MMVmmReader *movi
     ranges = calloc(count, sizeof(*ranges));
     if (!entries || !readers || !ranges)
         goto done;
-    result = prepare_retained(dependencies, replacement, hooks, slots, count, entries, readers, ranges);
+    result = prepare_retained(destination, dependencies, replacement, hooks, slots, count, entries, readers, ranges);
     if (result == MM_VMM_OK)
         result = mm_vmm_write_file(path, movie, entries, readers, count);
 done:
@@ -260,5 +268,72 @@ done:
     free(readers);
     free(entries);
     free(slots);
+    return result;
+}
+
+MMVmmResult mm_vmm_write_retained_file(const char *path, const MMVmmReader *movie,
+                                      const MMVmmDependencyList *dependencies, const MMVmmRetainedDependency *replacement,
+                                      const MMVmmWriteHooks *hooks)
+{
+    return write_retained(path, path, movie, dependencies, replacement, hooks);
+}
+
+MMVmmResult mm_vmm_write_movie_candidate(const char *movie, const char *candidate, const char *destination,
+                                         const MMVmmDependencyList *dependencies,
+                                         const MMVmmRetainedDependency *replacement, const MMVmmWriteHooks *hooks)
+{
+    const MMWide start = {0, 0};
+    MMVmmSource *source;
+    MMVmmSourceRange range;
+    MMVmmResult result;
+    if (same_destination(movie, destination, hooks))
+        return MM_VMM_MOVIE_DESTINATION;
+    result = mm_vmm_source_open(movie, &source);
+    if (result != MM_VMM_OK)
+        return result == MM_VMM_OPEN_FAILED ? MM_VMM_MOVIE_OPEN : result;
+    result = mm_vmm_source_open_range(source, start, mm_vmm_source_length(source), &range);
+    if (result == MM_VMM_OK)
+    {
+        const MMVmmReader reader = mm_vmm_source_range_reader(&range);
+        result = write_retained(candidate, destination, &reader, dependencies, replacement, hooks);
+        mm_vmm_source_range_close(&range);
+    }
+    mm_vmm_source_close(source);
+    return result;
+}
+
+typedef struct BundlePublish
+{
+    const char *movie, *destination;
+    const MMVmmDependencyList *dependencies;
+    const MMVmmRetainedDependency *replacement;
+    const MMVmmWriteHooks *hooks;
+    MMVmmResult write_result;
+} BundlePublish;
+
+static int write_bundle_candidate(void *context, const char *candidate, const char *inner_movie)
+{
+    BundlePublish *publish = context;
+    (void)inner_movie;
+    publish->write_result = mm_vmm_write_movie_candidate(publish->movie, candidate, publish->destination,
+                                                         publish->dependencies, publish->replacement, publish->hooks);
+    return publish->write_result == MM_VMM_OK;
+}
+
+MMMoviePublishResult mm_vmm_publish_movie(const char *movie, const char *destination,
+                                           const MMVmmDependencyList *dependencies,
+                                           const MMVmmRetainedDependency *replacement, const MMVmmWriteHooks *hooks,
+                                           MMVmmResult *write_result)
+{
+    BundlePublish publish;
+    MMMoviePublishResult result;
+    publish.movie = movie;
+    publish.destination = destination;
+    publish.dependencies = dependencies;
+    publish.replacement = replacement;
+    publish.hooks = hooks;
+    publish.write_result = MM_VMM_OK;
+    result = mm_native_movie_publish_utf8(destination, &publish, write_bundle_candidate);
+    *write_result = publish.write_result;
     return result;
 }

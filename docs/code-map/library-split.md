@@ -3961,11 +3961,12 @@ VMM bundle writing and working copies use `vmm_file.c` to transfer byte
 ranges into exclusively created files and remove partial output. The
 writer inspects embedded VXPs for storyboard replacement and opens the
 selected C-owned ranges before creating its output. It retains authored
-dependency order and reports a failed ZIP member to the host. The host
-supplies canonical path checks. Both hosts stage the inner movie through
-`vmm_work.c`. The provider can reuse
-a workspace holding extracted packages or reserve a new directory and
-publish its owner after staging succeeds. Marcus
+dependency order and reports a failed ZIP member to the host. Both hosts
+use the native atomic save with path comparisons against the final
+destination. Marcus supplies authored storyboard content before writing
+the reserved candidate. For opening a VMM, `vmm_work.c` can reuse a
+workspace holding extracted packages or reserve a directory and publish
+its owner after staging succeeds. Marcus
 poster staging uses the same native output functions with its cancellation
 callback and lease. `vxp_zip.c` materializes only the selected chunky
 members and removes the files from a failed extraction. Studio's package

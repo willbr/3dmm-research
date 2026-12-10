@@ -229,6 +229,8 @@ const char *mm_vmm_error(MMVmmResult status)
     case MM_VMM_OPEN_FAILED: return "Cannot open VMM input";
     case MM_VMM_WORK_DIRECTORY: return "Cannot create a private movie content directory";
     case MM_VMM_ARCHIVE_DESTINATION: return "Cannot overwrite an expansion archive";
+    case MM_VMM_MOVIE_DESTINATION: return "Cannot overwrite working movie";
+    case MM_VMM_MOVIE_OPEN: return "Cannot open v3dmm input";
     default: return "Cannot write v3dmm data";
     }
 }

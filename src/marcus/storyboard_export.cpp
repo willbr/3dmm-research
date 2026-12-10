@@ -102,7 +102,7 @@ void RekeyBackgrounds(const fs::path &contentPath, const std::vector<fs::path> &
 
 void MarcusWriteStoryboardBundle(const fs::path &innerPath, const MarcusBoardStore &boards,
     const std::string &resources, const std::string &content, const MMVmmDependencyList &dependencies,
-    const std::vector<fs::path> &portableContent, const fs::path &destination)
+    const std::vector<fs::path> &portableContent, const fs::path &candidate, const fs::path &destination)
 {
     Staging work;
     const auto contentPath = work.Path("backgrounds.3cn"), thumbnailsPath = work.Path("backgrounds.3th");
@@ -140,5 +140,5 @@ void MarcusWriteStoryboardBundle(const fs::path &innerPath, const MarcusBoardSto
     const auto status = mm_vxp_zip_write_storyboard(archivePath.u8string().c_str(), contentPath.u8string().c_str(),
         thumbnailsPath.u8string().c_str(), nonce, sequence, name);
     Require(status == MM_VXP_OK, mm_vxp_error(status));
-    V::WriteStoryboardBundle(V::WholeFile(innerPath), dependencies, {name, V::WholeFile(archivePath)}, destination);
+    V::WriteStoryboardCandidate(innerPath, dependencies, {name, V::WholeFile(archivePath)}, candidate, destination);
 }

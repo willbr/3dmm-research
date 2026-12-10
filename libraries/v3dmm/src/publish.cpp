@@ -2,6 +2,7 @@
 #include "mm/v3dmm.h"
 #include "mm/native_files.h"
 #include "mm/native_movie_publish.h"
+#include "mm/vmm_file.h"
 #include <exception>
 #include <stdexcept>
 
@@ -42,6 +43,20 @@ void SaveAtomically(const std::filesystem::path &destination,
     if (result == MM_MOVIE_PUBLISH_REPLACE_FAILED)
         throw std::runtime_error("Cannot publish v3dmm file");
     if (result != MM_MOVIE_PUBLISH_OK)
+        throw std::runtime_error("Cannot reserve movie save staging");
+}
+
+void PublishBundle(const fs::path &movie, const MMVmmDependencyList &dependencies, const fs::path &destination)
+{
+    PublicationChecks checks;
+    const auto hooks = checks.Hooks();
+    MMVmmResult written;
+    const auto status = mm_vmm_publish_movie(fs::absolute(movie).u8string().c_str(),
+        fs::absolute(destination).u8string().c_str(), &dependencies, nullptr, &hooks, &written);
+    checks.Check(written);
+    if (status == MM_MOVIE_PUBLISH_REPLACE_FAILED)
+        throw std::runtime_error("Cannot publish v3dmm file");
+    if (status != MM_MOVIE_PUBLISH_OK)
         throw std::runtime_error("Cannot reserve movie save staging");
 }
 } // namespace MM::V3dmm

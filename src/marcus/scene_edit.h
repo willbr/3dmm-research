@@ -19,6 +19,6 @@ std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::filesystem::path &pa
                                               const std::shared_ptr<MarcusMovieFile> &source);
 void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesystem::path &destination,
     MMMovieCopyFormat, const MarcusArchiveMovieEdits &,
-    const std::filesystem::path &templates,
-    const std::function<void(const std::filesystem::path &movie, const std::filesystem::path &candidate)> &bundle);
+    const std::filesystem::path &templates, const MMVmmDependencyList *,
+    const std::function<void(const std::filesystem::path &movie, const std::filesystem::path &candidate)> &storyboard);
 #endif

@@ -3,6 +3,7 @@
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_publish.h"
 #include "mm/native_archive_file.h"
+#include "mm/vmm_file.h"
 #include "movie_stage.h"
 #ifdef __cplusplus
 extern "C" {
@@ -138,6 +139,7 @@ enum
 typedef struct MarcusArchiveMovieResult
 {
     int archive_status, edit_result, status, detail;
+    MMVmmResult vmm_status;
     const char *board_error;
     MarcusArchiveActorResult actor;
     MarcusClipboardError paste;
@@ -151,13 +153,16 @@ typedef struct MarcusArchiveMovieSave
     const MMPrivateArchiveProfile *profile;
     MMU32 creator;
     MMMovieCopyFormat format;
+    const MMVmmDependencyList *dependencies;
+    const MMVmmWriteHooks *bundle_checks;
     void *context;
-    int (*bundle)(void *, const char *inner_movie, const char *candidate);
+    int (*storyboard)(void *, const char *inner_movie, const char *candidate);
 } MarcusArchiveMovieSave;
 
 /* The source is the native archive inside any input container, or an empty
- * string for an untitled movie. The bundle writer receives a private editable
- * inner movie when edits were applied. A pristine inner movie is read-only. */
+ * string for an untitled movie. The optional storyboard writer receives a
+ * private editable inner movie when edits were applied. A pristine inner
+ * movie is read-only. Other bundles use the native VMM writer directly. */
 MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *, MarcusArchiveMovieResult *);
 
 #ifdef __cplusplus

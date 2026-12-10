@@ -965,6 +965,7 @@ static int write_movie_copy(void *context, const char *candidate, const char *in
     const MovieSave *movie = context;
     const MarcusArchiveMovieSave *save = movie->save;
     const int bundle = save->format == MM_MOVIE_COPY_BUNDLE;
+    const char *bundle_movie = movie->edited ? inner : save->source;
     if (movie->edited || !bundle)
     {
         movie->out->archive_status = mm_native_archive_write_copy_utf8(save->source, bundle ? inner : candidate,
@@ -972,7 +973,13 @@ static int write_movie_copy(void *context, const char *candidate, const char *in
         if (movie->out->archive_status != MM_NATIVE_ARCHIVE_SAVE_OK)
             return 0;
     }
-    return !bundle || (save->bundle && save->bundle(save->context, movie->edited ? inner : save->source, candidate));
+    if (!bundle)
+        return 1;
+    if (save->storyboard)
+        return save->storyboard(save->context, bundle_movie, candidate);
+    movie->out->vmm_status = mm_vmm_write_movie_candidate(bundle_movie, candidate, save->destination,
+                                                         save->dependencies, NULL, save->bundle_checks);
+    return movie->out->vmm_status == MM_VMM_OK;
 }
 
 MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *save, MarcusArchiveMovieResult *out)

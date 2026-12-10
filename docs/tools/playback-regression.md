@@ -46877,3 +46877,35 @@ alignment for both ports and Marcus timing and sound-request
 observation remained inconclusive.
 
 Evidence is in `tmp/c89-vmm-native-publication`.
+
+## Atomic C89 VMM saves (10 December 2026)
+
+Studio and ordinary Marcus VMM saves write through the native C89
+publisher. Marcus storyboard saves still prepare the edited inner movie
+and package through their editor callback, then use the same writer in
+the existing stage. The writer checks the final destination against its
+inputs. The format fixture verifies equivalent path and hard-link
+rejection, preservation of an existing destination on write or replace
+failure, and removal of the staging directory.
+
+All 38 selected SDL x64 and 32 standalone x86 checks passed. Native
+save/load traces matched on SDL x64 and Classic x86. The Classic format
+and C89 checks passed. C-only probes on both architectures replaced
+existing ordinary and storyboard VMM outputs byte for byte and rejected
+an attempt to replace the working movie. Marcus rebuilt and relaunched.
+
+Studio Save and Save Copy produced the same `.3MM` and `.VMM` bytes as
+the previous build. The verified repeat reopened all four outputs after
+the first batch run exited on file I/O diagnostic 300 during VMM reopen.
+Marcus matched its prior VMM seek images and passed the storyboard test,
+which also verifies ordinary copies and repeated dependencies. The
+32-bit ASM renderer was unavailable.
+
+Suite `20261210T081701Z-eb8531bf` refreshed eight Studio and Marcus runs
+and reused four retail runs. Both ports matched all eight retail seek
+images, playback positions and silent PCM. Studio repeated its prior
+frame-timing difference on the normal-save movie. Continuous image
+alignment for both ports and Marcus timing and sound-request
+observation remained inconclusive.
+
+Evidence is in `tmp/c89-vmm-atomic-publish`.

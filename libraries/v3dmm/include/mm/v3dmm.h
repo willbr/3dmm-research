@@ -5,6 +5,7 @@
 #include "mm/vmm_work.h"
 #include "mm/vxp_package.h"
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -13,6 +14,8 @@
 #include <string>
 #include <vector>
 struct MMVmmSource;
+struct MMVmmWriteHooks;
+struct MMZip;
 
 namespace MM::V3dmm
 {
@@ -98,6 +101,22 @@ void WriteStoryboardBundle(const Range &movie, const std::vector<Dependency> &de
                            const std::filesystem::path &output);
 void WriteStoryboardBundle(const Range &movie, const MMVmmDependencyList &dependencies, const Dependency &replacement,
                            const std::filesystem::path &output);
+class PublicationChecks
+{
+  public:
+    MMVmmWriteHooks Hooks() noexcept;
+    void Check(MMVmmResult status) const;
+
+  private:
+    static int SameFile(void *, const char *source, const char *destination) noexcept;
+    static void PackageError(void *, MMVxpResult, MMZip *, MMU32) noexcept;
+    std::exception_ptr error;
+};
+void PublishBundle(const std::filesystem::path &movie, const MMVmmDependencyList &dependencies,
+                   const std::filesystem::path &destination);
+void WriteStoryboardCandidate(const std::filesystem::path &movie, const MMVmmDependencyList &dependencies,
+                              const Dependency &replacement, const std::filesystem::path &candidate,
+                              const std::filesystem::path &destination);
 // Atomically replace destination with a completed adjacent candidate.
 void Publish(const std::filesystem::path &candidate, const std::filesystem::path &destination);
 // The writer receives an unused path inside an exclusively reserved adjacent

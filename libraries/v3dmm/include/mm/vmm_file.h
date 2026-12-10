@@ -4,6 +4,7 @@
 #include "mm/vmm_dependencies.h"
 #include "mm/vmm_source.h"
 #include "mm/vxp_zip.h"
+#include "mm/movie_publish.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,9 +34,10 @@ MMVmmResult mm_vmm_write_file(const char *path, const MMVmmReader *movie, const 
 typedef struct MMVmmWriteHooks
 {
     void *context;
-    /* Optional filesystem check for each embedded archive selected for
-     * writing. Return zero to reject its source as the destination. */
-    int (*allow_archive)(void *, const char *source_path);
+    /* Optional filesystem identity check for the movie and each selected
+     * embedded archive against the final destination. A nonzero result
+     * prevents the write. Exact path matches are always rejected. */
+    int (*same_file)(void *, const char *source, const char *destination);
     /* Optional storyboard inspection diagnostic. The ZIP, when present,
      * is borrowed for the callback. A failed slot may have no name. */
     void (*package_error)(void *, MMVxpResult, MMZip *, MMU32 failed_slot);
@@ -47,6 +49,20 @@ typedef struct MMVmmWriteHooks
 MMVmmResult mm_vmm_write_retained_file(const char *path, const MMVmmReader *movie,
                                       const MMVmmDependencyList *, const MMVmmRetainedDependency *replacement,
                                       const MMVmmWriteHooks *);
+
+/* Write the native movie and retained dependencies into a reserved candidate
+ * while checking aliases against the final destination. The caller owns the
+ * staging location and publishes only after this returns MM_VMM_OK. */
+MMVmmResult mm_vmm_write_movie_candidate(const char *movie, const char *candidate, const char *destination,
+                                         const MMVmmDependencyList *, const MMVmmRetainedDependency *replacement,
+                                         const MMVmmWriteHooks *);
+
+/* Reserve, write and replace the destination in one native transaction.
+ * write_result receives the candidate writer's result, or MM_VMM_OK if
+ * staging stopped before the writer ran. */
+MMMoviePublishResult mm_vmm_publish_movie(const char *movie, const char *destination, const MMVmmDependencyList *,
+                                           const MMVmmRetainedDependency *replacement, const MMVmmWriteHooks *,
+                                           MMVmmResult *write_result);
 
 #ifdef __cplusplus
 }

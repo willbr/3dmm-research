@@ -68,7 +68,8 @@ std::shared_ptr<MarcusMovieFile> MarcusPrepareTextPreview(MarcusPlayer *player, 
 bool MarcusGetStoryboardColours(MarcusPlayer *player, MarcusBoardPaintColours &colours);
 void MarcusWriteStoryboardBundle(const std::filesystem::path &innerMovie, const MarcusBoardStore &boards,
     const std::string &resources, const std::string &content, const MMVmmDependencyList &dependencies,
-    const std::vector<std::filesystem::path> &portableContent, const std::filesystem::path &destination);
+    const std::vector<std::filesystem::path> &portableContent, const std::filesystem::path &candidate,
+    const std::filesystem::path &destination);
 // Drawing uses integer stamps and interpolation, with no smoothing or alpha blending.
 void MarcusBoardStroke(MarcusBoardAngle &angle, int x0, int y0, int x1, int y1, int size, unsigned char colour);
 // Clipped ground-grid segments in normalized image coordinates, shared by the guide and baking.

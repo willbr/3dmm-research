@@ -156,39 +156,6 @@ struct PackageContents
     PackageContents &operator=(const PackageContents &) = delete;
 };
 
-struct WriteChecks
-{
-    const fs::path &destination;
-    std::exception_ptr error;
-
-    static int AllowArchive(void *context, const char *source) noexcept
-    {
-        auto &self = *static_cast<WriteChecks *>(context);
-        try
-        {
-            return fs::weakly_canonical(fs::u8path(source)) != self.destination;
-        }
-        catch (...)
-        {
-            self.error = std::current_exception();
-            return 0;
-        }
-    }
-
-    static void PackageError(void *context, MMVxpResult status, MMZip *zip, MMU32 failed) noexcept
-    {
-        auto &self = *static_cast<WriteChecks *>(context);
-        try
-        {
-            throw std::runtime_error(PackageDiagnostic(status, zip, failed));
-        }
-        catch (...)
-        {
-            self.error = std::current_exception();
-        }
-    }
-};
-
 MMVmmRetainedDependency RetainedRow(const std::string &name, const Range &range, MMVmmSource *archive)
 {
     return {name.data(), name.size(), Wide(range.offset), Wide(range.length), archive};
@@ -205,18 +172,58 @@ DependencyList RetainDependencies(const std::vector<Dependency> &source)
 void WriteRetained(const Range &movie, const MMVmmDependencyList &dependencies, const MMVmmRetainedDependency *storyboard,
                    const fs::path &output)
 {
-    const auto canonical = fs::weakly_canonical(output);
-    Require(fs::weakly_canonical(movie.file) != canonical, "Cannot overwrite working movie");
-    WriteChecks host{canonical, {}};
-    const MMVmmWriteHooks hooks{&host, WriteChecks::AllowArchive, WriteChecks::PackageError};
+    PublicationChecks checks;
+    const auto hooks = checks.Hooks();
+    const auto outputPath = output.u8string();
+    if (hooks.same_file(hooks.context, movie.file.u8string().c_str(), outputPath.c_str()))
+        checks.Check(MM_VMM_MOVIE_DESTINATION);
     RangeInput input(movie);
     const auto reader = input.VmmReader();
-    const auto status = mm_vmm_write_retained_file(output.u8string().c_str(), &reader, &dependencies, storyboard, &hooks);
-    if (host.error)
-        std::rethrow_exception(host.error);
-    Require(status == MM_VMM_OK, mm_vmm_error(status));
+    checks.Check(mm_vmm_write_retained_file(outputPath.c_str(), &reader, &dependencies, storyboard, &hooks));
 }
 } // namespace
+
+MMVmmWriteHooks PublicationChecks::Hooks() noexcept
+{
+    return {this, SameFile, PackageError};
+}
+
+void PublicationChecks::Check(MMVmmResult status) const
+{
+    if (error)
+        std::rethrow_exception(error);
+    Require(status == MM_VMM_OK, mm_vmm_error(status));
+}
+
+int PublicationChecks::SameFile(void *context, const char *source, const char *destination) noexcept
+{
+    auto &checks = *static_cast<PublicationChecks *>(context);
+    try
+    {
+        const auto from = fs::weakly_canonical(fs::u8path(source));
+        const auto to = fs::weakly_canonical(fs::u8path(destination));
+        std::error_code ignored;
+        return from == to || fs::equivalent(from, to, ignored);
+    }
+    catch (...)
+    {
+        checks.error = std::current_exception();
+        return 1;
+    }
+}
+
+void PublicationChecks::PackageError(void *context, MMVxpResult status, MMZip *zip, MMU32 failed) noexcept
+{
+    auto &checks = *static_cast<PublicationChecks *>(context);
+    try
+    {
+        throw std::runtime_error(PackageDiagnostic(status, zip, failed));
+    }
+    catch (...)
+    {
+        checks.error = std::current_exception();
+    }
+}
 
 DependencyList CreateDependencies()
 {
@@ -433,5 +440,17 @@ void WriteStoryboardBundle(const Range &movie, const MMVmmDependencyList &depend
     const auto source = RangeInput::RetainArchive(archive);
     const auto storyboard = RetainedRow(replacement.name, archive, source.get());
     WriteRetained(movie, dependencies, &storyboard, output);
+}
+
+void WriteStoryboardCandidate(const fs::path &movie, const MMVmmDependencyList &dependencies,
+                              const Dependency &replacement, const fs::path &candidate,
+                              const fs::path &destination)
+{
+    const auto source = RangeInput::RetainArchive(replacement.archive);
+    const auto storyboard = RetainedRow(replacement.name, replacement.archive, source.get());
+    PublicationChecks checks;
+    const auto hooks = checks.Hooks();
+    checks.Check(mm_vmm_write_movie_candidate(movie.u8string().c_str(), candidate.u8string().c_str(),
+                 destination.u8string().c_str(), &dependencies, &storyboard, &hooks));
 }
 } // namespace MM::V3dmm

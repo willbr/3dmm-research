@@ -15,6 +15,7 @@
 #include "mm/text.h"
 #include "mm/text_resource.h"
 #include "mm/scene_reframe.h"
+#include "mm/v3dmm.h"
 
 namespace
 {
@@ -289,30 +290,33 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActor
 
 void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesystem::path &destination,
     MMMovieCopyFormat format, const MarcusArchiveMovieEdits &pending,
-    const std::filesystem::path &templates,
-    const std::function<void(const std::filesystem::path &, const std::filesystem::path &)> &bundle)
+    const std::filesystem::path &templates, const MMVmmDependencyList *dependencies,
+    const std::function<void(const std::filesystem::path &, const std::filesystem::path &)> &storyboard)
 {
     const auto profile = marcus_archive_profile();
     const auto sourcePath = source.u8string(), destinationPath = destination.u8string();
     const auto templatePath = pending.members->additions ? templates.u8string() : std::string{};
     ArchiveDraftHost host;
     const auto drafts = host.Services();
-    struct Bundle
+    MM::V3dmm::PublicationChecks checks;
+    const auto hooks = checks.Hooks();
+    struct Storyboard
     {
         const std::function<void(const std::filesystem::path &, const std::filesystem::path &)> &write;
         std::exception_ptr failure;
-    } packaging{bundle, {}};
+    } packaging{storyboard, {}};
     const MarcusArchiveMovieSave save{sourcePath.c_str(), destinationPath.c_str(), templatePath.c_str(), &pending,
-        &drafts, &profile, MM_MOVIE_CREATOR, format, &packaging,
-        [](void *p, const char *movie, const char *candidate) noexcept -> int {
-            auto &host = *static_cast<Bundle *>(p);
+        &drafts, &profile, MM_MOVIE_CREATOR, format, dependencies, &hooks, &packaging,
+        storyboard ? +[](void *p, const char *movie, const char *candidate) noexcept -> int {
+            auto &host = *static_cast<Storyboard *>(p);
             try { host.write(std::filesystem::u8path(movie), std::filesystem::u8path(candidate)); return 1; }
             catch (...) { host.failure = std::current_exception(); return 0; }
-        }};
+        } : nullptr};
     MarcusArchiveMovieResult edit;
     const auto status = marcus_archive_save_movie(&save, &edit);
     host.Check();
     if (packaging.failure) std::rethrow_exception(packaging.failure);
+    checks.Check(edit.vmm_status);
     switch (edit.edit_result)
     {
     case MARCUS_MATERIALIZE_OK: break;

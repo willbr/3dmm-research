@@ -2607,24 +2607,24 @@ extern "C"
             const MarcusArchiveMovieEdits pending{&scenes.definitions, &scenes.order, player->boards.get(),
                 player->frameRanges.get(), player->members.get(), player->poses.get(), player->texts.get(),
                 player->tracks.get(), player->cameras.get(), player->sounds.get(), player->captions.get()};
+            MM::V3dmm::DependencyList fallback(nullptr, mm_vmm_dependency_list_close);
+            const auto *dependencies = player->content ? &player->content->Dependencies() : nullptr;
+            if (format == MM_MOVIE_COPY_BUNDLE && !dependencies)
+            {
+                fallback = MM::V3dmm::CreateDependencies();
+                MM::V3dmm::AppendDependency(*fallback, mm_vmm_library_name(MM_VMM_BASE_LIBRARY), {});
+                dependencies = fallback.get();
+            }
+            std::function<void(const std::filesystem::path &, const std::filesystem::path &)> storyboard;
+            if (player->boards.get()->count)
+                storyboard = [&](const std::filesystem::path &movie, const std::filesystem::path &candidate) {
+                    MarcusWriteStoryboardBundle(movie, *player->boards, player->timingResources, player->timingContent,
+                        *dependencies, player->content ? player->content->files.Files("v3dmm", ".3cn")
+                                                        : std::vector<std::filesystem::path>{},
+                        candidate, destination);
+                };
             MarcusSaveMovieCopy(source, destination, format, pending,
-                std::filesystem::u8path(player->timingContent) / "tmpls.3cn",
-                [&](const std::filesystem::path &movie, const std::filesystem::path &candidate) {
-                    MM::V3dmm::DependencyList fallback(nullptr, mm_vmm_dependency_list_close);
-                    if (!player->content)
-                    {
-                        fallback = MM::V3dmm::CreateDependencies();
-                        MM::V3dmm::AppendDependency(*fallback, mm_vmm_library_name(MM_VMM_BASE_LIBRARY), {});
-                    }
-                    const auto &dependencies = player->content ? player->content->Dependencies() : *fallback;
-                    if (!player->boards.get()->count)
-                        MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(movie), dependencies, candidate);
-                    else
-                        MarcusWriteStoryboardBundle(movie, *player->boards, player->timingResources, player->timingContent,
-                            dependencies,
-                            player->content ? player->content->files.Files("v3dmm", ".3cn") : std::vector<std::filesystem::path>{},
-                            candidate);
-                });
+                std::filesystem::u8path(player->timingContent) / "tmpls.3cn", dependencies, storyboard);
             return true;
         });
     }
