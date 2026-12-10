@@ -80,6 +80,8 @@ void CheckActivation(MMMoviePackageResult status, const PackageFileAccess &files
         throw std::runtime_error("Cannot resolve an applied VXP package.");
     if (status == MM_MOVIE_PACKAGE_MOUNT_FAILED)
         throw std::runtime_error("Cannot activate the movie's portable packages");
+    if (status == MM_MOVIE_PACKAGE_NO_DOCUMENT)
+        throw std::runtime_error("Open a movie before applying packages.");
 }
 bool LibraryAvailable(MMVmmLibrary library)
 {
@@ -137,13 +139,11 @@ const MMMoviePackageHost packageHost = {
     [] {
         if (vptagm)
             vptagm->InvalidateSource(6);
+    },
+    [] {
+        if (auto studio = vpapp->Pstdio())
+            studio->ReleaseBrcn();
     }};
-
-MMMoviePackageDocument *PackageDocument(PMovie movie)
-{
-    return movie ? static_cast<MMMoviePackageDocument *>(movie->ContainerDocument(mm_movie_package_container_services()))
-                 : nullptr;
-}
 
 struct StudioMovieAdmission
 {
@@ -256,11 +256,10 @@ Store &Packages()
 }
 std::vector<std::string> AppliedPackages(PMovie movie)
 {
-    auto document = PackageDocument(movie);
+    const auto *selection = mm_movie_package_selection(movie ? movie->SaveState() : nullptr);
     std::vector<std::string> result;
-    if (document)
+    if (selection)
     {
-        const auto *selection = mm_movie_package_selection(document);
         const auto count = mm_movie_package_selection_count(selection);
         result.reserve(count);
         for (std::size_t i = 0; i < count; ++i)
@@ -270,8 +269,8 @@ std::vector<std::string> AppliedPackages(PMovie movie)
 }
 void SetAppliedPackages(PMovie movie, const std::vector<std::string> &hashes)
 {
-    auto document = PackageDocument(movie);
-    if (!document)
+    auto *save = movie ? movie->SaveState() : nullptr;
+    if (!mm_movie_package_selection(save))
         throw std::runtime_error("Open a movie before applying packages.");
     if (movie->FPlaying())
         throw std::runtime_error("Stop playback before changing the movie's packages.");
@@ -285,13 +284,8 @@ void SetAppliedPackages(PMovie movie, const std::vector<std::string> &hashes)
     }
     PackageFileAccess files{ValidatePackagePath, {}};
     int mountError = MM_VFS_OK;
-    const auto status = mm_movie_package_apply(document, ids.data(), ids.size(), &files, &mountError);
+    const auto status = mm_movie_package_apply(save, ids.data(), ids.size(), &files, &mountError);
     CheckActivation(status, files, mountError);
-    if (status == MM_MOVIE_PACKAGE_UNCHANGED)
-        return;
-    movie->SetDirty();
-    if (auto studio = vpapp->Pstdio())
-        studio->ReleaseBrcn();
 }
 std::string Display(const std::string &bytes)
 {

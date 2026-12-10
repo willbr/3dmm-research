@@ -328,7 +328,7 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
                 *static_cast<std::exception_ptr *>(native) = std::current_exception();
                 return 0;
             }
-        }, [] {}};
+        }, [] {}, nullptr};
     const std::unique_ptr<MMVfs, decltype(&mm_vfs_destroy)> vfs(mm_vfs_create(nullptr), mm_vfs_destroy);
     const std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> state(
         mm_movie_package_state_create(vfs.get(), &host), mm_movie_package_state_close);

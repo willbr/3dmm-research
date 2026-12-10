@@ -3531,6 +3531,11 @@ The file bindings supply member paths and sizes. The native owners publish
 selections and dependency additions only after a successful mount, and
 return the VFS failure to the caller for diagnostics.
 
+Studio applies packages through the movie's native save state. C89 checks the
+attached container, publishes changed selections and invalidates the source
+before marking autosave pending and refreshing browser content. Unchanged
+selections and failed replacements leave save flags and caches intact.
+
 Studio's native movie document owns its working movie workspace and external
 library declarations. The dependency resolver appends authored declarations
 to the native stock list and rolls back those additions on failure. The
@@ -7285,6 +7290,11 @@ edit scope before notifying the view. Studio's asynchronous easel launch
 queues the editor. The eventual acceptance uses the native actor edit path.
 Studio supplies operations for actor selection, cursor sampling, and client
 panels.
+
+The Studio test driver publishes authoring updates through the C89 movie edit
+binding. C89 marks the save and render states before invalidating views and
+updating scrollbars. Transform batches keep those updates for each accepted
+edit and defer screen presentation until the batch finishes.
 
 C89 routes movie-view drag samples after the playback, minimized, scene,
 and deferred selection checks. It owns the pointer anchor and axes,

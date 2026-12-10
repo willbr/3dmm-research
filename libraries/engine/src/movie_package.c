@@ -21,7 +21,7 @@ struct MMMoviePackageState
     size_t references;
 };
 
-struct MMMoviePackageDocument
+typedef struct MMMoviePackageDocument
 {
     MMMoviePackageState *state;
     void *native;
@@ -30,7 +30,7 @@ struct MMMoviePackageDocument
     MMVfsPortableMounts *previous_mounts;
     MMWide activated;
     int bundled, changed, explicit_selection;
-};
+} MMMoviePackageDocument;
 
 MMMoviePackageSelection *mm_movie_package_selection_create(void (*release_installation)(void *))
 {
@@ -302,9 +302,9 @@ static int commit(void *opaque)
 
 static const MMMovieContainerServices services = {release_document, bundled, package, commit};
 
-const MMMovieContainerServices *mm_movie_package_container_services(void)
+static MMMoviePackageDocument *package_document(const MMMovieSaveState *save)
 {
-    return &services;
+    return save && save->container.services == &services ? save->container.document : NULL;
 }
 
 MMMoviePackageState *mm_movie_package_state_create(MMVfs *vfs, const MMMoviePackageHost *host)
@@ -415,25 +415,37 @@ static MMMoviePackageResult apply_selection(MMMoviePackageDocument *document, MM
     return MM_MOVIE_PACKAGE_CHANGED;
 }
 
-MMMoviePackageResult mm_movie_package_apply(MMMoviePackageDocument *document, const char *const *ids, size_t count,
+MMMoviePackageResult mm_movie_package_apply(MMMovieSaveState *save, const char *const *ids, size_t count,
                                            void *context, int *mount_error)
 {
-    const MMMoviePackageHost *host = &document->state->host;
-    MMMoviePackageSelection *selection = mm_movie_package_selection_create(host->release_installation);
+    MMMoviePackageDocument *document = package_document(save);
+    const MMMoviePackageHost *host;
+    MMMoviePackageSelection *selection;
     MMMoviePackageResult result;
+    if (!document)
+        return MM_MOVIE_PACKAGE_NO_DOCUMENT;
+    host = &document->state->host;
+    selection = mm_movie_package_selection_create(host->release_installation);
     if (!selection)
         return MM_MOVIE_PACKAGE_MEMORY;
     result = resolve_selection(host, selection, ids, count, context);
     if (result == MM_MOVIE_PACKAGE_CHANGED)
         result = apply_selection(document, selection, context, mount_error);
-    if (result != MM_MOVIE_PACKAGE_CHANGED)
+    if (result == MM_MOVIE_PACKAGE_CHANGED)
+    {
+        mm_movie_save_mark_edit(save, 1);
+        if (host->refresh_browser)
+            host->refresh_browser();
+    }
+    else
         mm_movie_package_selection_close(selection);
     return result;
 }
 
-const MMMoviePackageSelection *mm_movie_package_selection(const MMMoviePackageDocument *document)
+const MMMoviePackageSelection *mm_movie_package_selection(const MMMovieSaveState *save)
 {
-    return document->selection;
+    const MMMoviePackageDocument *document = package_document(save);
+    return document ? document->selection : NULL;
 }
 
 MMVmmDependencyResult mm_movie_package_mount_defaults(MMVfs *vfs, const MMMoviePackageSelection *selection,

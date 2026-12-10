@@ -605,7 +605,8 @@ typedef struct PackageDocument
     int released, saved, allow_save;
 } PackageDocument;
 
-static unsigned package_invalidations;
+static unsigned package_invalidations, package_refreshes;
+static const MMMovieSaveState *package_save_observer;
 
 static MMMoviePackageEntry package_row(PackageChoice *choice)
 {
@@ -649,7 +650,19 @@ static int package_resolve(void *context, const char *id, MMMoviePackageEntry *o
 
 static void package_release_choice(void *selection) { ++((PackageChoice *)selection)->released; }
 static void package_release_document(void *document) { ++((PackageDocument *)document)->released; }
-static void package_invalidate(void) { ++package_invalidations; }
+static void package_invalidate(void)
+{
+    if (package_save_observer)
+        assert(!package_save_observer->autosaveDirty && package_invalidations == package_refreshes + 3);
+    ++package_invalidations;
+}
+
+static void package_refresh_browser(void)
+{
+    assert(package_save_observer && package_save_observer->autosaveDirty);
+    assert(package_invalidations == package_refreshes + 4);
+    ++package_refreshes;
+}
 
 static MMMoviePublishResult package_publish(const char *working, const char *destination,
     const MMVmmDependencyList *dependencies, const MMVmmRetainedDependency *replacement,
@@ -692,10 +705,12 @@ static void package_activation(void)
 {
     static const MMMoviePackageHost host = {
         {package_members, package_size, 1}, package_resolve, package_release_choice, package_release_document,
-        package_save, package_invalidate};
+        package_save, package_invalidate, package_refresh_browser};
     MMVfs *vfs = mm_vfs_create(NULL);
     MMMoviePackageState *state = mm_movie_package_state_create(vfs, &host);
-    MMMovieContainer candidate = {0}, current = {0}, stale = {0}, newer = {0};
+    MMMovieContainer candidate = {0}, stale = {0}, newer = {0};
+    MMMovieSaveState save = {0};
+    MMMovieContainer *current = &save.container;
     PackageChoice defaults = {"stock", "Default", "default", 0}, first = {"a", "First", "first", 0};
     PackageChoice missing = {"missing", "Missing", "missing", 0};
     PackageChoice same = {"stock", "Renamed", "other", 0};
@@ -717,6 +732,10 @@ static void package_activation(void)
     catalog.entries = available;
     catalog.count = sizeof(available) / sizeof(*available);
     package_invalidations = 0;
+    package_refreshes = 0;
+    assert(!mm_movie_package_selection(&save));
+    assert(mm_movie_package_apply(&save, NULL, 0, &catalog, NULL) == MM_MOVIE_PACKAGE_NO_DOCUMENT);
+    assert(!mm_movie_save_dirty(&save) && !package_refreshes);
     assert(mm_movie_package_defaults(state, package_selection(&defaults), &catalog, &mount_error) == MM_MOVIE_PACKAGE_CHANGED);
     assert(mount_error == MM_VFS_OK);
     assert(mm_movie_package_defaults(state, failed_selection, &catalog, &mount_error) == MM_MOVIE_PACKAGE_MOUNT_FAILED);
@@ -739,44 +758,54 @@ static void package_activation(void)
     assert(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "prop.3cn"), "default"));
     assert(!strcmp(mm_vfs_resolve(vfs, "retail", "stock.3cn"), "stock"));
 
-    assert(mm_movie_package_open(state, &edited, 0, package_selection(&same), libraries, &catalog, &current, NULL) ==
+    assert(mm_movie_package_open(state, &edited, 0, package_selection(&same), libraries, &catalog, current, NULL) ==
            MM_MOVIE_PACKAGE_UNCHANGED);
-    assert(!current.services->bundled(current.document) && !current.services->commit(current.document));
-    saved = mm_movie_package_selection(current.document);
+    assert(!current->services->bundled(current->document) && !current->services->commit(current->document));
+    saved = mm_movie_package_selection(&save);
+    package_save_observer = &save;
     ids[0] = "stock";
-    assert(mm_movie_package_apply(current.document, ids, 1, &catalog, NULL) == MM_MOVIE_PACKAGE_UNCHANGED);
-    assert(!defaults.released && available[0].released == 1 && mm_movie_package_selection(current.document) == saved);
+    assert(mm_movie_package_apply(&save, ids, 1, &catalog, NULL) == MM_MOVIE_PACKAGE_UNCHANGED);
+    assert(!defaults.released && available[0].released == 1 && mm_movie_package_selection(&save) == saved);
+    assert(!mm_movie_save_dirty(&save) && !package_refreshes);
     ids[0] = "missing";
     mount_error = MM_VFS_OK;
-    assert(mm_movie_package_apply(current.document, ids, 1, &catalog, &mount_error) == MM_MOVIE_PACKAGE_MOUNT_FAILED);
+    assert(mm_movie_package_apply(&save, ids, 1, &catalog, &mount_error) == MM_MOVIE_PACKAGE_MOUNT_FAILED);
     assert(mount_error == MM_VFS_IO);
-    assert(available[1].released == 1 && mm_movie_package_selection(current.document) == saved);
+    assert(available[1].released == 1 && mm_movie_package_selection(&save) == saved);
     ids[0] = "a";
     ids[1] = "A";
-    assert(mm_movie_package_apply(current.document, ids, 2, &catalog, NULL) == MM_MOVIE_PACKAGE_INVALID_ID);
+    assert(mm_movie_package_apply(&save, ids, 2, &catalog, NULL) == MM_MOVIE_PACKAGE_INVALID_ID);
     ids[1] = "a";
-    assert(mm_movie_package_apply(current.document, ids, 2, &catalog, NULL) == MM_MOVIE_PACKAGE_INVALID_ID);
-    assert(available[3].released == 2 && mm_movie_package_selection(current.document) == saved);
+    assert(mm_movie_package_apply(&save, ids, 2, &catalog, NULL) == MM_MOVIE_PACKAGE_INVALID_ID);
+    assert(available[3].released == 2 && mm_movie_package_selection(&save) == saved);
+    assert(!mm_movie_save_dirty(&save) && package_invalidations == 3 && !package_refreshes);
     ids[1] = "b";
-    assert(mm_movie_package_apply(current.document, ids, 2, &catalog, NULL) == MM_MOVIE_PACKAGE_CHANGED);
-    assert(current.services->bundled(current.document) && mm_movie_package_active_count(state) == 2);
+    assert(mm_movie_package_apply(&save, ids, 2, &catalog, NULL) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(save.autosaveDirty && !save.documentDirty && package_refreshes == 1);
+    assert(current->services->bundled(current->document) && mm_movie_package_active_count(state) == 2);
     assert(defaults.released == 1 && same.released == 1 && !strcmp(mm_vfs_resolve(vfs, "v3dmm", "prop.3cn"), "first"));
+    save.autosaveDirty = 0;
+    save.documentDirty = 1;
     ids[0] = "b";
     ids[1] = "a";
-    assert(mm_movie_package_apply(current.document, ids, 2, &catalog, NULL) == MM_MOVIE_PACKAGE_CHANGED);
-    saved = mm_movie_package_selection(current.document);
+    assert(mm_movie_package_apply(&save, ids, 2, &catalog, NULL) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(save.autosaveDirty && save.documentDirty && package_refreshes == 2);
+    saved = mm_movie_package_selection(&save);
     assert(!strcmp(mm_movie_package_selection_at(saved, 0)->id, "b") &&
            !strcmp(mm_movie_package_selection_at(saved, 1)->id, "a") &&
            !strcmp(mm_vfs_resolve(vfs, "v3dmm", "prop.3cn"), "second"));
-    assert(mm_movie_package_apply(current.document, NULL, 0, &catalog, NULL) == MM_MOVIE_PACKAGE_CHANGED);
-    assert(!current.services->bundled(current.document) && !mm_movie_package_active_count(state));
+    save.autosaveDirty = 0;
+    assert(mm_movie_package_apply(&save, NULL, 0, &catalog, NULL) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(save.autosaveDirty && save.documentDirty && package_refreshes == 3);
+    assert(!current->services->bundled(current->document) && !mm_movie_package_active_count(state));
     assert(available[2].released == 2 && available[3].released == 4);
-    assert(!current.services->package(current.document, &edited, &current));
-    assert(!current.services->bundled(current.document));
+    package_save_observer = NULL;
+    assert(!current->services->package(current->document, &edited, current));
+    assert(!current->services->bundled(current->document));
     edited.allow_save = 1;
-    assert(current.services->package(current.document, &edited, &current));
-    assert(current.services->bundled(current.document) && edited.saved == 2);
-    current.services->release(current.document);
+    assert(current->services->package(current->document, &edited, current));
+    assert(current->services->bundled(current->document) && edited.saved == 2);
+    current->services->release(current->document);
     assert(edited.released == 1 && !mm_vfs_mounted(vfs, "v3dmm"));
 
     assert(mm_movie_package_open(state, &old, 1, package_selection(&obsolete), NULL, &catalog, &stale, NULL) ==

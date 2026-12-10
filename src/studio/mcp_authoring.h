@@ -109,12 +109,12 @@ static JVal AuthorActorInfo(PActor actor)
 static int authorDeferredRefresh = 0;
 static void AuthorRefresh(PMovie movie)
 {
-    movie->SetDirty();
-    movie->Pbwld()->MarkDirty();
-    movie->InvalViewsAndScb();
-    movie->Pmcc()->UpdateScrollbars();
-    if (!authorDeferredRefresh)
-        vpappb->UpdateMarked();
+    const MMMovieAuthoringRefreshServices services{
+        movie,
+        [](void *context) { static_cast<PMovie>(context)->InvalViewsAndScb(); },
+        [](void *context) { static_cast<PMovie>(context)->Pmcc()->UpdateScrollbars(); },
+        [](void *) { vpappb->UpdateMarked(); }};
+    mm_movie_edit_publish_authoring(movie->SaveState(), movie->Pbwld()->RenderState(), authorDeferredRefresh, &services);
 }
 
 static JVal Tool_ListAssets(const JVal &args)

@@ -80,6 +80,17 @@ extern "C"
     typedef int (*MMMovieEditApply)(const void *, const MMMovieEditServices *);
     typedef int (*MMMovieEditScope)(void *, MMMovieEditApply, const void *);
 
+    struct MMWorldRender;
+    typedef struct MMMovieAuthoringRefreshServices
+    {
+        void *context;
+        void (*invalidate_views)(void *), (*update_scrollbars)(void *), (*present)(void *);
+    } MMMovieAuthoringRefreshServices;
+    /* Publish an authoring refresh in order. A batch can defer presentation
+     * while still marking the document, world and views for each accepted edit. */
+    void mm_movie_edit_publish_authoring(struct MMMovieSaveState *, struct MMWorldRender *, int defer_present,
+                                         const MMMovieAuthoringRefreshServices *);
+
     enum { MM_MOVIE_SOUND_DEFAULT_VOLUME = -1, MM_MOVIE_SOUND_DEFAULT_STYLE = 0 };
     typedef struct MMMovieSoundPlacement
     {

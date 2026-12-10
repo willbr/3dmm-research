@@ -23,7 +23,19 @@
 #include "mm/template_create.h"
 #include "mm/text_resource.h"
 #include "mm/wide.h"
+#include "mm/world_render.h"
 #include <string.h>
+
+void mm_movie_edit_publish_authoring(MMMovieSaveState *save, MMWorldRender *world, int defer_present,
+                                     const MMMovieAuthoringRefreshServices *s)
+{
+    mm_movie_save_mark_edit(save, 1);
+    mm_world_render_dirty(world);
+    s->invalidate_views(s->context);
+    s->update_scrollbars(s->context);
+    if (!defer_present)
+        s->present(s->context);
+}
 
 void mm_movie_view_init(MMMovieViewState *view, long width, long height)
 {

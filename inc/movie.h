@@ -766,10 +766,7 @@ class Movie : public Movie_PAR
     // The Studio container host receives native MMFilenameValue views.
     static void SetContainerPrepare(MMMovieContainerPrepare);
     bool CommitContainer() { return mm_movie_container_commit(&_document.save.container) != 0; }
-    void *ContainerDocument(const MMMovieContainerServices *services) const
-    {
-        return services == _document.save.container.services ? _document.save.container.document : nullptr;
-    }
+    MMMovieSaveState *SaveState() { return &_document.save; }
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
     void ObservePlaybackFrames(void (*observer)(Movie *))
     {

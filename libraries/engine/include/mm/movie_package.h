@@ -11,7 +11,6 @@ extern "C" {
 #endif
 
 typedef struct MMMoviePackageState MMMoviePackageState;
-typedef struct MMMoviePackageDocument MMMoviePackageDocument;
 typedef struct MMMoviePackageSelection MMMoviePackageSelection;
 struct MMVmmWriteHooks;
 
@@ -83,12 +82,14 @@ typedef struct MMMoviePackageHost
      * synchronous write. Report the returned diagnostics before returning. */
     int (*with_save_files)(void *document, void *working, void *destination, MMMoviePackageWrite *, void *);
     void (*invalidate)(void);
+    /* Optional browser refresh after applying a new selection and marking the movie. */
+    void (*refresh_browser)(void);
 } MMMoviePackageHost;
 
 typedef enum MMMoviePackageResult
 {
     MM_MOVIE_PACKAGE_CHANGED, MM_MOVIE_PACKAGE_UNCHANGED, MM_MOVIE_PACKAGE_MEMORY, MM_MOVIE_PACKAGE_MOUNT_FAILED,
-    MM_MOVIE_PACKAGE_INVALID_ID, MM_MOVIE_PACKAGE_RESOLVE_FAILED
+    MM_MOVIE_PACKAGE_INVALID_ID, MM_MOVIE_PACKAGE_RESOLVE_FAILED, MM_MOVIE_PACKAGE_NO_DOCUMENT
 } MMMoviePackageResult;
 
 typedef struct MMMoviePackageCatalog
@@ -117,12 +118,15 @@ MMMoviePackageResult mm_movie_package_defaults(MMMoviePackageState *, MMMoviePac
 size_t mm_movie_package_active_count(const MMMoviePackageState *);
 MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *, void *document, int bundled,
     MMMoviePackageSelection *, MMVmmDependencyList *libraries, void *context, MMMovieContainer *, int *mount_error);
-/* Resolve and mount the requested IDs in order. Reject missing or duplicate IDs
- * and leave the document and mounts intact on error. */
-MMMoviePackageResult mm_movie_package_apply(MMMoviePackageDocument *, const char *const *ids, size_t count,
+/* Resolve and mount the requested IDs in order for the attached movie. A
+ * change invalidates source data, marks the movie for autosave and refreshes
+ * the browser in that order. An unchanged selection or failure keeps the
+ * current mounts, document and save flags. */
+MMMoviePackageResult mm_movie_package_apply(MMMovieSaveState *, const char *const *ids, size_t count,
                                             void *context, int *mount_error);
-const MMMoviePackageSelection *mm_movie_package_selection(const MMMoviePackageDocument *);
-const MMMovieContainerServices *mm_movie_package_container_services(void);
+/* NULL when there is no package document. The selection is borrowed until the
+ * next successful apply or movie close. */
+const MMMoviePackageSelection *mm_movie_package_selection(const MMMovieSaveState *);
 
 /* The host appends a retained archive to the supplied list. */
 typedef int MMMoviePackageRetainArchive(void *, const MMMoviePackageEntry *, MMVmmDependencyList *);

@@ -71,6 +71,7 @@ class World : public World_PAR
     {
         mm_world_render_dirty(&_world.render);
     }
+    MMWorldRender *RenderState() { return &_world.render; }
     void MarkRenderedRegn(PGraphicsObject pgob, long dxp, long dyp);
 
     // Background stuff

@@ -5833,9 +5833,15 @@ history handling. The movie-view easel acceptance path marks the document
 and clears undo within the existing edit scope before notifying the view.
 The legacy scene dirty method and the view press callbacks have been removed.
 
-Next, publish VMM package application and Studio authoring commands through
-native document transactions. Preserve view and resource cache updates as
-those callers move to the common Studio and Marcus document and archive paths.
+Studio now applies package selections through the attached C89 document save
+state. C89 commits the selection, invalidates the content source, marks the
+movie for autosave and refreshes the browser in that order. Studio's test
+driver authoring commands publish save, render and view updates through C89.
+Transform batches defer the final redraw while preserving completed edits.
+
+Next, consolidate live document and archive bindings in Studio and Marcus.
+Use the shared working archive and retained session to establish ownership
+when opening, replacing and closing a movie, including VMM workspaces.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

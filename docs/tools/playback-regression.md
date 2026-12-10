@@ -47729,3 +47729,41 @@ costume-movie seek images. The group-tag movie retained its existing retail
 pixel differences at all seven sampled frames in both ports.
 
 Evidence is in `tmp/c89-native-view-save-state`.
+
+## C89 document publication for Studio package and authoring commands (10 December 2026)
+
+Studio applies VXP selections through the C89 movie save state. C89 mounts
+and publishes changed selections, invalidates the source, marks autosave
+pending, then refreshes the browser. The portable-movie fixture checks that
+unchanged selections, unresolved IDs and mount failures preserve save flags.
+The authoring fixture checks that the save and render marks precede view and
+scrollbar updates, including when a batch defers screen presentation.
+
+The x64 build passed 39 of 40 selected CTest checks, including the Marcus
+C89 check, the syntax checks and the portable-movie and V3DMM fixtures. All
+five selected x86 checks passed. Both changed C sources compiled in strict
+C89 for Linux. Marcus rebuilt and relaunched. The x64 save/load fixture
+reported 611 template loads and 483 bodies when run from the build directory,
+including on the isolated `355356b8` baseline. Both builds passed the full
+fixture when run from the workspace root with template traces enabled. The
+306,720-byte template traces matched byte for byte.
+
+The full Studio authoring workflow preserved transforms, captions, pauses
+and playback after a fresh reopen. A second run exercised a batch that
+preserved its first edit after rejecting the next actor. Both `.3MM` files
+matched the previous build byte for byte. All nine Studio VMM workflow
+checks passed. The six VMM files, stock `.3MM` and three viewport captures
+also matched the previous build byte for byte.
+
+The retail corpus `20261210T140536Z-676af0c0` completed all 18 runs, with
+fresh Studio and Marcus captures. All 136 seek results and 54 comparison
+statuses matched the pre-change Studio suite `20261210T141003Z-5b7f78a2`
+using the same retail observations. The keyframe suite
+`20261210T140918Z-83ac56bb` completed six fresh runs. All 24 seek results
+and 18 comparison statuses matched `20261210T140954Z-26f54b95`. Marcus
+matched all 12 retail seek images and Studio matched eight. Playback of
+the full authoring workflow's click-wait movie was exercised by Studio's
+test driver. The unattended retail capture stopped at the wait, so the
+before-and-after playback comparison uses the keyframe movie.
+
+Evidence is in `tmp/c89-document-publication`.

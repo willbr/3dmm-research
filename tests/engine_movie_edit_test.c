@@ -36,6 +36,7 @@
 #include "mm/text_generation.h"
 #include "mm/text_resource.h"
 #include "mm/wide.h"
+#include "mm/world_render.h"
 #include "actor_stage_owner_fixture.h"
 #include "chunk_seed_fixture.h"
 #include "movie_scene_session_fixture.h"
@@ -6414,6 +6415,47 @@ static int movie_view_refresh(void)
     return 0;
 }
 
+typedef struct AuthoringRefreshProbe
+{
+    MMMovieSaveState save;
+    MMWorldRender world;
+    int effects;
+} AuthoringRefreshProbe;
+
+static void authoring_invalidate(void *context)
+{
+    AuthoringRefreshProbe *probe = context;
+    probe->effects = probe->effects * 10 + (probe->save.autosaveDirty && probe->world.changed ? 1 : 0);
+}
+
+static void authoring_scrollbars(void *context)
+{
+    AuthoringRefreshProbe *probe = context;
+    probe->effects = probe->effects * 10 + 2;
+}
+
+static void authoring_present(void *context)
+{
+    AuthoringRefreshProbe *probe = context;
+    probe->effects = probe->effects * 10 + 3;
+}
+
+static int authoring_refresh(void)
+{
+    AuthoringRefreshProbe probe = {0};
+    MMMovieAuthoringRefreshServices services = {NULL, authoring_invalidate, authoring_scrollbars, authoring_present};
+    services.context = &probe;
+    mm_movie_edit_publish_authoring(&probe.save, &probe.world, 1, &services);
+    CHECK(probe.effects == 12 && probe.save.autosaveDirty && !probe.save.documentDirty && probe.world.changed);
+    probe.effects = 0;
+    probe.save.autosaveDirty = 0;
+    probe.save.documentDirty = 1;
+    mm_world_render_init(&probe.world);
+    mm_movie_edit_publish_authoring(&probe.save, &probe.world, 0, &services);
+    CHECK(probe.effects == 123 && probe.save.autosaveDirty && probe.save.documentDirty && probe.world.changed);
+    return 0;
+}
+
 static int view_tool_tag(void)
 {
     MMMovieViewState view = {0};
@@ -9447,7 +9489,8 @@ int main(void)
         studio_camera_and_action_choices() || studio_action_preview() ||
         studio_text_format_commands() || studio_tool_sounds() ||
         studio_scroll_commands() || studio_scroll_refresh() || studio_scroll_setup() ||
-        studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || view_tool_switch() || hover_cursors() ||
+        studio_presentation_damage() || studio_transition_copy() || movie_view_refresh() || authoring_refresh() ||
+        view_tool_switch() || hover_cursors() ||
         hover_clipboard() || hover_listener() || movie_object_queries() || view_key_repeat() ||
         view_track_mouse() || view_placement() || view_mouse_down() || view_mouse_drag() || view_mouse_up() ||
         view_undo_commands() || registration() || choosing() || actor_edits() ||
