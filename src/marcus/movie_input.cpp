@@ -1,6 +1,5 @@
 #include "movie_input.h"
 #include "movie_fonts.h"
-#include "archive_file.h"
 #include <exception>
 #include <algorithm>
 #include <cstdio>
@@ -35,39 +34,6 @@ struct Cancellation
         catch (...) { operation.error = std::current_exception(); return 1; }
     }
 };
-struct WorkingFiles
-{
-    MarcusMovieFile &file;
-    const fs::path &source;
-    std::exception_ptr error;
-
-    static MMMovieStageResult Reserve(void *context, const char *directory, const char *leaf) noexcept
-    {
-        auto &files = *static_cast<WorkingFiles *>(context);
-        try
-        {
-            auto path = fs::temp_directory_path() / directory;
-            auto candidate = path / leaf;
-            if (!fs::create_directory(path)) return MM_MOVIE_STAGE_COLLISION;
-            files.file.directory = std::move(path);
-            files.file.path = std::move(candidate);
-            return MM_MOVIE_STAGE_OK;
-        }
-        catch (...) { files.error = std::current_exception(); return MM_MOVIE_STAGE_ERROR; }
-    }
-
-    static int CopyWritable(void *context) noexcept
-    {
-        auto &files = *static_cast<WorkingFiles *>(context);
-        try
-        {
-            fs::copy_file(files.source, files.file.path);
-            fs::permissions(files.file.path, fs::perms::owner_write, fs::perm_options::add);
-            return 1;
-        }
-        catch (...) { files.error = std::current_exception(); return 0; }
-    }
-};
 } // namespace
 
 struct MarcusMovieInput::Impl
@@ -83,19 +49,8 @@ struct MarcusMovieInput::Impl
 MarcusMovieFile::~MarcusMovieFile()
 {
     mm_movie_generated_sources_clear(&actorSources);
-    if (zipStage.directory)
-    {
-        fonts.reset();
-        marcus_zip_stage_close(&zipStage);
-    }
-    else if (!directory.empty())
-    {
-        std::error_code ignored;
-        fonts.reset();
-        if (!fontDirectory.empty() && fontDirectory.parent_path() == directory) fs::remove(fontDirectory, ignored);
-        fs::remove(path, ignored);
-        fs::remove(directory, ignored);
-    }
+    fonts.reset();
+    marcus_zip_stage_close(&zipStage);
 }
 
 void MarcusMovieFile::LoadFonts(const fs::path &directory)
@@ -118,16 +73,18 @@ void MarcusMovieFile::LoadFonts(const fs::path &directory)
     fontDirectory = directory;
     fonts = std::move(retained);
 }
-std::shared_ptr<MarcusMovieFile> MarcusCreateWorkingFile(int kind, const fs::path &source)
+std::shared_ptr<MarcusMovieFile> MarcusCreateWorkingFile(int kind, const fs::path &source, const char *leaf)
 {
-    auto file = std::make_shared<MarcusMovieFile>(fs::path{});
-    WorkingFiles state{*file, source, {}};
-    const MarcusWorkingFiles services{&state, WorkingFiles::Reserve, WorkingFiles::CopyWritable};
-    const bool staged = marcus_archive_stage_working_file(kind, nullptr, !source.empty(), &services);
-    if (state.error) std::rethrow_exception(state.error);
-    if (!staged)
-        throw std::runtime_error(kind == MARCUS_WORKING_BOARD ? "Cannot create storyboard working directory."
-                                                            : "Cannot reserve a new movie working file.");
+    const auto parent = fs::temp_directory_path().u8string();
+    const auto input = source.u8string();
+    MarcusWorkingFile staged;
+    const auto status = marcus_stage_open(kind, parent.c_str(), leaf, input.empty() ? nullptr : input.c_str(), &staged);
+    if (status == MM_VMM_NO_MEMORY) throw std::bad_alloc();
+    if (status == MM_VMM_OPEN_FAILED) throw std::runtime_error("Cannot open the source movie for a working copy.");
+    if (status != MM_VMM_OK) throw std::runtime_error("Cannot prepare a new movie working file.");
+    MM::V3dmm::WorkingFiles work(staged.work, mm_vmm_work_close);
+    auto file = std::make_shared<MarcusMovieFile>(fs::u8path(staged.path), std::move(work));
+    file->directory = file->path.parent_path();
     return file;
 }
 

@@ -1,6 +1,6 @@
 // Narrow C bridge to the shared Studio microphone recorder and private files.
 #include "sound_recording.h"
-#include "scene_edit.h"
+#include "movie_input.h"
 #include "sdl_recording.h"
 #include "sdl_wave.h"
 #include "waveform_core.h"
@@ -29,7 +29,7 @@ int Finish(MarcusSoundRecording *r)
     { r->recorder.reset(); return Fail(r, "No audio was captured. Record for longer and check your microphone."); }
     try
     {
-        auto file = MarcusCreateEventFile(); file->path = file->directory / "Recording.wav";
+        auto file = MarcusCreateWorkingFile(MARCUS_WORKING_RECORDING);
         const auto path = file->path.u8string();
         if (!SDL_SaveFile(path.c_str(), wave, bytes))
         { r->recorder.reset(); return Fail(r, SDL_GetError()); }

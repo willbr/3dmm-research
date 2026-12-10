@@ -3,6 +3,7 @@
 #include "movie_browser_worker.h"
 #include "movie_browser_host.h"
 #include "content.h"
+#include "scene_edit.h"
 #include "mm/v3dmm.h"
 #include "font_freetype.h"
 #include <SDL3/SDL.h>
@@ -298,6 +299,25 @@ void BundledFontFiles(const fs::path &root, const fs::path &font)
 void Tests(const fs::path &root, const fs::path &font)
 {
     const auto originalDirectories = TemporaryMovies();
+    {
+        const auto staging = root / "copy-stage";
+        fs::create_directory(staging);
+        const auto parent = staging.u8string();
+        const auto missing = (staging / "missing.3mm").u8string();
+        MarcusWorkingFile output{nullptr, "unchanged"};
+        CHECK(marcus_stage_open(MARCUS_WORKING_MOVIE, parent.c_str(), nullptr, missing.c_str(), &output) ==
+              MM_VMM_OPEN_FAILED);
+        CHECK(!output.work && std::string(output.path) == "unchanged" && fs::is_empty(staging));
+
+        const auto source = staging / fs::u8path(u8"source-\u6f22.3mm");
+        Write(source, "original movie");
+        fs::permissions(source, fs::perms::owner_read, fs::perm_options::replace);
+        const auto copy = MarcusCreateWorkingFile(MARCUS_WORKING_MOVIE, source);
+        CHECK(copy->path != source && Read(copy->path) == Read(source));
+        Write(copy->path, "working movie");
+        CHECK(Read(copy->path) == "working movie" && Read(source) == "original movie");
+        fs::permissions(source, fs::perms::owner_write, fs::perm_options::add);
+    }
     Zip(root / "one.zip",
         {{"readme.txt", "leave this alone"}, {"sub folder/Movie.3MM", "CHN2one"}, {"pack.vxp", "not extracted"}});
     BrowserJobs(root / "one.zip");
@@ -369,8 +389,17 @@ void Tests(const fs::path &root, const fs::path &font)
             CHECK(Read(held->fontDirectory / "font-1.ttf") == fontBytes);
         }
         CHECK(fs::exists(held->fontDirectory)); // Font cache shares the selected movie lease.
+        auto first = MarcusCopyMovie(held);
+        const auto firstDirectory = first->directory;
+        auto edited = MarcusCopyMovie(first);
+        const auto editedDirectory = edited->directory;
+        CHECK(Read(edited->path) == Read(held->path) && edited->contentOrigin == held->path &&
+              edited->fontDirectory == held->fontDirectory && edited->fonts == held->fonts);
+        first.reset();
         held.reset();
-        CHECK(!fs::exists(directory) && Read(root / "fonts.zip") == before);
+        CHECK(!fs::exists(firstDirectory) && fs::exists(edited->fontDirectory / "font-1.ttf"));
+        edited.reset();
+        CHECK(!fs::exists(directory) && !fs::exists(editedDirectory) && Read(root / "fonts.zip") == before);
     }
     // Background preparation can be cancelled partway through decompression.
     // Partial files disappear, the source stays intact, and retry still works.

@@ -1,6 +1,7 @@
 #ifndef MARCUS_MOVIE_INPUT_H
 #define MARCUS_MOVIE_INPUT_H
 #include "player.h"
+#include "movie_stage.h"
 #include "movie_zip.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/v3dmm.h"
@@ -40,7 +41,8 @@ struct MarcusMovieFile
     MM::V3dmm::WorkingFiles work;
     friend struct MarcusMovieInput;
 };
-std::shared_ptr<MarcusMovieFile> MarcusCreateWorkingFile(int kind, const std::filesystem::path &source = {});
+std::shared_ptr<MarcusMovieFile> MarcusCreateWorkingFile(int kind, const std::filesystem::path &source = {},
+                                                        const char *leaf = nullptr);
 
 struct MarcusMovieInput
 {

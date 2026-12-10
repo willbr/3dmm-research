@@ -12,6 +12,7 @@ typedef struct MMVmmWork MMVmmWork;
 /* Reserve an exclusive working directory inside the supplied UTF-8
  * parent. Paths returned by this owner last until close. */
 MMVmmWork *mm_vmm_work_create(const char *parent, const char *prefix, MMVmmResult *);
+const char *mm_vmm_work_directory(const MMVmmWork *);
 void mm_vmm_work_close(MMVmmWork *);
 /* Reserve a unique, flat filename in the exclusive workspace root.
  * The owner removes the file on close, including a partial write. */

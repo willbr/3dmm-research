@@ -5663,10 +5663,15 @@ chunks against the existing portable archives, and retargets the private
 movie before writing the replacement VXP and publishing the bundle.
 The host opens retained draft leases and supplies random words.
 
-Next, move Marcus movie and edit working-file reservations and writable
-copies to the native workspace owner. Preserve the original content and
-font leases for edited copies and keep their files alive through undo,
-asynchronous preview, and save.
+Marcus uses the same C89 workspace owner to reserve and copy movie and
+edit files, stage ZIP movies and posters, and prepare preview, recording,
+and timing files. Edited copies keep the original content and font
+leases through undo, asynchronous preview and save.
+
+Next, move staging and path lookup for Marcus actor, caption and sound
+drafts into the native file leases used by the C journals. Share those
+leases across replay, workers and save so the C edit code can open its
+own drafts.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

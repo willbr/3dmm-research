@@ -202,41 +202,9 @@ void marcus_zip_stage_close(MarcusZipStage *stage)
     SDL_free(stage->fonts);
     if (stage->font_directory)
         mm_native_directory_remove_utf8(stage->font_directory);
-    if (stage->movie_written)
-        mm_native_path_delete_utf8(stage->movie);
-    if (stage->directory)
-        mm_native_directory_remove_utf8(stage->directory);
     SDL_free(stage->font_directory);
-    SDL_free(stage->movie);
-    SDL_free(stage->directory);
+    mm_vmm_work_close(stage->work);
     memset(stage, 0, sizeof(*stage));
-}
-
-typedef struct ZipStageHost
-{
-    const char *temporary;
-    MarcusZipStage *stage;
-} ZipStageHost;
-
-static MMMovieStageResult reserve_stage(void *context, const char *directory, const char *leaf)
-{
-    ZipStageHost *host = context;
-    char *root = join_path(host->temporary, directory);
-    char *movie;
-    int status;
-    if (!root)
-        return MM_MOVIE_STAGE_ERROR;
-    movie = join_path(root, leaf);
-    status = movie ? mm_native_directory_create_exclusive_utf8(root) : MM_NATIVE_DIRECTORY_ERROR;
-    if (status == MM_NATIVE_DIRECTORY_CREATED)
-    {
-        host->stage->directory = root;
-        host->stage->movie = movie;
-        return MM_MOVIE_STAGE_OK;
-    }
-    SDL_free(movie);
-    SDL_free(root);
-    return status == MM_NATIVE_DIRECTORY_EXISTS ? MM_MOVIE_STAGE_COLLISION : MM_MOVIE_STAGE_ERROR;
 }
 
 static const char *stage_error(MarcusZipExtractResult result, const MarcusZipEntry *font, const char **failed_member)
@@ -318,7 +286,7 @@ const char *marcus_zip_stage_movie(MarcusZipFile *file, const char *archive, MMU
     const MarcusZipList *movies = &file->catalog.movies;
     const MarcusZipEntry *movie;
     MarcusZipStage stage = {0};
-    ZipStageHost host;
+    MarcusWorkingFile working;
     char leaf[sizeof("movie.vmm")];
     const char *error;
     int length;
@@ -329,19 +297,17 @@ const char *marcus_zip_stage_movie(MarcusZipFile *file, const char *archive, MMU
     error = marcus_zip_check_movie(movie);
     if (error)
         return error;
-    host.temporary = temporary;
-    host.stage = &stage;
     length = SDL_snprintf(leaf, sizeof(leaf), "movie%s", movie->extension);
-    if (!temporary || !*temporary || length < 0 || (size_t)length >= sizeof(leaf) ||
-        !marcus_stage_reserve(MARCUS_WORKING_POSTER, NULL, leaf, reserve_stage, &host))
+    if (length < 0 || (size_t)length >= sizeof(leaf) ||
+        marcus_stage_open(MARCUS_WORKING_POSTER, temporary, leaf, NULL, &working) != MM_VMM_OK)
         return "Cannot create a private ZIP movie directory.";
+    stage.work = working.work;
+    stage.directory = mm_vmm_work_directory(stage.work);
+    stage.movie = working.path;
     error = stage_error(marcus_zip_extract_file(file, archive, movies, movie, stage.movie, check, context),
                         NULL, failed_member);
     if (!error)
-    {
-        stage.movie_written = 1;
         error = stage_fonts(file, archive, check, context, &stage, failed_member);
-    }
     if (error)
         marcus_zip_stage_close(&stage);
     else

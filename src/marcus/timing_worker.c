@@ -1,5 +1,5 @@
 #include "timing_worker.h"
-#include "archive_file.h"
+#include "movie_stage.h"
 #include "preview_process.h"
 #include "timing_snapshot.h"
 #include <stdlib.h>
@@ -8,7 +8,6 @@ struct MarcusTimingWorker
 {
     MarcusTimingInput input;
     MarcusFileLease *movie_file, *content_files;
-    MarcusTimingFiles files;
     MMMovieSceneOrder order;
     MarcusTimingRequest request;
     MarcusTimingJournals journals;
@@ -18,14 +17,8 @@ struct MarcusTimingWorker
     SDL_Thread *thread;
     SDL_AtomicInt cancelled, done;
     char *executable;
-    const char *output, *request_path, *failure;
+    const char *failure;
 };
-
-static MMMovieStageResult reserve_output(void *p, const char *directory, const char *leaf)
-{
-    MarcusTimingWorker *job = p;
-    return job->files.reserve(job->files.context, directory, leaf, &job->output, &job->request_path);
-}
 
 typedef struct TimingSnapshot
 {
@@ -57,13 +50,13 @@ static int snapshot_range(void *p, size_t row, MMMovieTimingRange *out)
     return 1;
 }
 
-static const char *read_output(MarcusTimingWorker *job)
+static const char *read_output(MarcusTimingWorker *job, const char *path)
 {
     TimingSnapshot snapshot;
     MMMovieSoundSnapshotInput input = {NULL, snapshot_read, snapshot_end, snapshot_range};
     Sint64 bytes;
     const char *failure = NULL;
-    snapshot.file = SDL_IOFromFile(job->output, "rb");
+    snapshot.file = SDL_IOFromFile(path, "rb");
     if (!snapshot.file)
         return "Cannot read movie timing output.";
     bytes = SDL_GetIOSize(snapshot.file);
@@ -83,7 +76,7 @@ static const char *read_output(MarcusTimingWorker *job)
     return failure;
 }
 
-static const char *run_helper(MarcusTimingWorker *job)
+static const char *run_helper(MarcusTimingWorker *job, const char *request, const char *output)
 {
     const MarcusTimingInput *input = &job->input;
     const char *args[10];
@@ -98,8 +91,8 @@ static const char *run_helper(MarcusTimingWorker *job)
     args[1] = input->movie;
     args[2] = input->resources;
     args[3] = "--timing-snapshot";
-    args[4] = job->request_path;
-    args[5] = job->output;
+    args[4] = request;
+    args[5] = output;
     args[6] = rate;
     args[7] = modifier;
     args[8] = input->fonts;
@@ -120,34 +113,32 @@ static const char *run_helper(MarcusTimingWorker *job)
     marcus_preview_process_close(process);
     if (failure)
         return failure;
-    return status ? "Movie timing analysis failed." : read_output(job);
+    return status ? "Movie timing analysis failed." : read_output(job, output);
 }
 
 static int SDLCALL timing_thread(void *p)
 {
     MarcusTimingWorker *job = p;
-    MarcusWorkingFiles stage = {NULL, reserve_output, NULL};
-    char stamp[32];
-    stage.context = job;
+    MarcusWorkingFile output;
     if (SDL_GetAtomicInt(&job->cancelled))
         job->failure = "Movie timing cancelled or timed out.";
     else if (!job->executable)
         job->failure = "Cannot locate the timing helper.";
+    else if (marcus_stage_open(MARCUS_WORKING_TIMING, job->input.temporary_parent, NULL, NULL, &output) != MM_VMM_OK)
+        job->failure = "Cannot reserve timing output.";
     else
     {
-        SDL_snprintf(stamp, sizeof(stamp), "%" SDL_PRIu64, SDL_GetPerformanceCounter());
-        if (!marcus_archive_stage_working_file(MARCUS_WORKING_TIMING, stamp, 0, &stage))
+        MMVmmResult status;
+        const char *request = mm_vmm_work_reserve_file(output.work, "request.bin", &status);
+        if (!request)
             job->failure = "Cannot reserve timing output.";
+        else if (!marcus_timing_request_write(request, &job->request))
+            job->failure = "Cannot write movie timing request.";
+        else if (SDL_GetAtomicInt(&job->cancelled))
+            job->failure = "Movie timing cancelled or timed out.";
         else
-        {
-            if (!marcus_timing_request_write(job->request_path, &job->request))
-                job->failure = "Cannot write movie timing request.";
-            else if (SDL_GetAtomicInt(&job->cancelled))
-                job->failure = "Movie timing cancelled or timed out.";
-            else
-                job->failure = run_helper(job);
-            job->files.discard(job->files.context);
-        }
+            job->failure = run_helper(job, request, output.path);
+        mm_vmm_work_close(output.work);
     }
     SDL_SetAtomicInt(&job->done, 1);
     return 0;
@@ -156,7 +147,6 @@ static int SDLCALL timing_thread(void *p)
 MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, const MMMovieSceneOrder *base_order,
                                                const MarcusTimingJournals *journals,
                                                const struct MarcusPreviewMountSnapshot *mounts,
-                                               const MarcusTimingFiles *files,
                                                const char **failure)
 {
     MarcusTimingWorker *job;
@@ -204,7 +194,6 @@ MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, c
     job->movie_file = marcus_file_lease_pin(input->movie_file);
     job->content_files = marcus_file_lease_pin(input->content_files);
     job->count = count;
-    job->files = *files;
     job->ranges = malloc(count * sizeof(*job->ranges));
     if (!job->ranges)
     {

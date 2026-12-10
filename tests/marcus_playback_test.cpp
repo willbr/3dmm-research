@@ -173,10 +173,8 @@ void PreviewMountSnapshot(const char *resources, const char *contentDirectory)
 {
     namespace fs = std::filesystem;
     const auto background = fs::u8path(contentDirectory) / "bkgds.3cn";
-    auto file = MarcusCreateWorkingFile(MARCUS_WORKING_BOARD);
-    file->path = file->directory / fs::u8path(u8"mounted-\u6f22.3cn");
+    auto file = MarcusCreateWorkingFile(MARCUS_WORKING_BOARD, background, u8"mounted-\u6f22.3cn");
     const auto path = file->path;
-    CHECK(fs::copy_file(background, path));
     MM::Preview preview(true);
     MM::Error error;
     CHECK(preview.OpenEmpty(resources, error));

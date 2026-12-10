@@ -2,6 +2,7 @@
 #ifndef MARCUS_MOVIE_ZIP_H
 #define MARCUS_MOVIE_ZIP_H
 
+#include "mm/vmm_work.h"
 #include "mm/zip.h"
 
 #ifdef __cplusplus
@@ -72,10 +73,11 @@ MarcusZipExtractResult marcus_zip_extract_file(MarcusZipFile *, const char *arch
 
 typedef struct MarcusZipStage
 {
-    char *directory, *movie, *font_directory;
+    MMVmmWork *work;
+    const char *directory, *movie;
+    char *font_directory;
     char **fonts;
     MMU32 font_count;
-    int movie_written;
 } MarcusZipStage;
 
 /* Stage a selected movie and its fonts in a newly reserved directory under

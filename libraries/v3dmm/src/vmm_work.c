@@ -88,6 +88,11 @@ MMVmmWork *mm_vmm_work_create(const char *parent, const char *prefix, MMVmmResul
     return NULL;
 }
 
+const char *mm_vmm_work_directory(const MMVmmWork *work)
+{
+    return mm_native_stage_directory(work->root);
+}
+
 void mm_vmm_work_close(MMVmmWork *work)
 {
     if (work)
@@ -121,7 +126,7 @@ const char *mm_vmm_work_reserve_file(MMVmmWork *work, const char *leaf, MMVmmRes
     *status = MM_VMM_CREATE_FAILED;
     if (!flat_leaf(leaf))
         return NULL;
-    entry = new_path(mm_native_stage_directory(work->root), leaf, 0);
+    entry = new_path(mm_vmm_work_directory(work), leaf, 0);
     if (!entry)
     {
         *status = MM_VMM_NO_MEMORY;

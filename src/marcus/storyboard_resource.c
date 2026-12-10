@@ -1,5 +1,6 @@
 #include "storyboard_resource.h"
 #include "archive_file.h"
+#include "movie_stage.h"
 #include "scene_renderer.h"
 #include "mm/background_resource.h"
 #include "mm/collections.h"
@@ -445,20 +446,21 @@ const char *marcus_board_stage(const MarcusBoardWire *board, const char *resourc
                                const char *temporary_parent, MarcusBoardStage *out)
 {
     const MMPrivateArchiveProfile profile = marcus_archive_profile();
-    const char *error = "Cannot create storyboard working directory.";
+    const char *error;
     MMVmmResult status;
+    MarcusWorkingFile file;
     MarcusBoardStage stage;
     MMMovieArchiveEditor palette_editor, retail_editor, output_editor;
     MMPrivateArchive *target = NULL, *palette = NULL, *retail = NULL;
     char *backgrounds = NULL;
 
-    stage.work = mm_vmm_work_create(temporary_parent, "marcus-board-", &status);
-    if (!stage.work)
-        return error;
+    status = marcus_stage_open(MARCUS_WORKING_BOARD, temporary_parent, NULL, NULL, &file);
+    if (status != MM_VMM_OK)
+        return status == MM_VMM_WORK_DIRECTORY ? "Cannot create storyboard working directory." :
+                                               "Cannot create storyboard working file.";
+    stage.work = file.work;
+    stage.path = file.path;
     error = "Cannot create storyboard working file.";
-    stage.path = mm_vmm_work_reserve_file(stage.work, "background.3cn", &status);
-    if (!stage.path)
-        goto done;
     target = mm_native_private_archive_open_utf8(stage.path, MM_PRIVATE_ARCHIVE_CREATE, &profile);
     if (!target)
         goto done;

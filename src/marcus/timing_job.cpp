@@ -3,7 +3,6 @@
 #include "content.h"
 #include "live_edits.h"
 #include "preview_mounts.h"
-#include <exception>
 #include <stdexcept>
 #include <utility>
 
@@ -11,9 +10,7 @@ struct MarcusTimingJob::Impl
 {
     MarcusPreviewMounts mounts;
     std::string resources, input, fonts;
-    std::filesystem::path root, staging, candidate, requestFile;
-    std::string output, requestPath;
-    std::exception_ptr stageFailure;
+    const std::string temporary = std::filesystem::temp_directory_path().u8string();
     // Join before destroying the paths and mount rows borrowed by the worker.
     std::unique_ptr<MarcusTimingWorker, decltype(&marcus_timing_worker_close)> worker{nullptr, marcus_timing_worker_close};
 
@@ -29,55 +26,15 @@ struct MarcusTimingJob::Impl
         }
         mounts.Capture(session, ids);
         const auto contentFiles = MarcusEditFile::Hold(content);
-        const MarcusTimingInput job{input.c_str(), this->resources.c_str(), fonts.c_str(), rate, modifier,
+        const MarcusTimingInput job{input.c_str(), this->resources.c_str(), fonts.c_str(), temporary.c_str(), rate, modifier,
             file, contentFiles.get()};
-        const MarcusTimingFiles files{this, Reserve, Discard};
         const char *failure;
-        worker.reset(marcus_timing_worker_start(&job, &baseOrder, &journals, &mounts.View(), &files, &failure));
+        worker.reset(marcus_timing_worker_start(&job, &baseOrder, &journals, &mounts.View(), &failure));
         if (!worker)
         {
             if (failure) throw std::runtime_error(failure);
             throw std::bad_alloc();
         }
-    }
-
-    static MMMovieStageResult Reserve(void *p, const char *directory, const char *leaf, const char **output,
-                                      const char **request)
-    {
-        auto &host = *static_cast<Impl *>(p);
-        try
-        {
-            if (host.root.empty()) host.root = std::filesystem::temp_directory_path();
-            auto staging = host.root / directory;
-            auto candidate = staging / leaf;
-            auto requestFile = staging / "request.bin";
-            auto outputPath = candidate.u8string();
-            auto requestPath = requestFile.u8string();
-            if (!std::filesystem::create_directory(staging))
-                return MM_MOVIE_STAGE_COLLISION;
-            host.staging = std::move(staging);
-            host.candidate = std::move(candidate);
-            host.requestFile = std::move(requestFile);
-            host.output = std::move(outputPath);
-            host.requestPath = std::move(requestPath);
-            *output = host.output.c_str();
-            *request = host.requestPath.c_str();
-            return MM_MOVIE_STAGE_OK;
-        }
-        catch (...)
-        {
-            host.stageFailure = std::current_exception();
-            return MM_MOVIE_STAGE_ERROR;
-        }
-    }
-
-    static void Discard(void *p)
-    {
-        const auto &host = *static_cast<const Impl *>(p);
-        std::error_code ignored;
-        std::filesystem::remove(host.requestFile, ignored);
-        std::filesystem::remove(host.candidate, ignored);
-        std::filesystem::remove(host.staging, ignored);
     }
 };
 
@@ -101,12 +58,6 @@ bool MarcusTimingJob::Take(MMMovieSoundSchedule *&result, std::string &error)
     std::unique_ptr<MMMovieSoundSchedule, decltype(&mm_movie_sound_schedule_destroy)>
         initial(schedule, mm_movie_sound_schedule_destroy);
     error = failure ? failure : "";
-    if (impl->stageFailure)
-    {
-        try { std::rethrow_exception(impl->stageFailure); }
-        catch (const std::exception &exception) { error = exception.what(); }
-        catch (...) { }
-    }
     result = initial.release();
     return true;
 }

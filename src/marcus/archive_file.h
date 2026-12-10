@@ -4,22 +4,9 @@
 #include "mm/movie_publish.h"
 #include "mm/native_archive_file.h"
 #include "mm/vmm_file.h"
-#include "movie_stage.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-typedef struct MarcusWorkingFiles
-{
-    void *context;
-    /* Only OK transfers ownership of the new directory and the candidate path. */
-    MarcusStageReserve *reserve;
-    int (*copy_writable)(void *);
-} MarcusWorkingFiles;
-
-/* The caller's file lease owns the candidate after reservation, even if copying fails.
- * A null stamp uses the platform clock. */
-int marcus_archive_stage_working_file(int kind, const char *stamp, int copy_source, const MarcusWorkingFiles *);
 
 struct MMTextHost;
 MMPrivateArchiveProfile marcus_archive_profile(void);

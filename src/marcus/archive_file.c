@@ -44,12 +44,6 @@ MMPrivateArchiveProfile marcus_archive_profile(void)
     return mm_native_archive_platform_profile(mac, wide, expanded, trash_unused);
 }
 
-int marcus_archive_stage_working_file(int kind, const char *stamp, int copy_source, const MarcusWorkingFiles *files)
-{
-    return marcus_stage_reserve(kind, stamp, NULL, files->reserve, files->context) &&
-           (!copy_source || files->copy_writable(files->context));
-}
-
 static MMArchiveReaderOptions archive_options(const MMPrivateArchiveProfile *profile)
 {
     MMArchiveReaderOptions options = {0};

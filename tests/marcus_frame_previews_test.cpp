@@ -24,8 +24,8 @@ void BrowserMedia(MarcusPlayer *player, const char *movie, const char *resources
 {
     const auto poster = RunPreviewWorker(movie, resources, [] { return false; });
     check(poster.error.empty() && !poster.details.empty(), "Read a reference movie poster");
-    const auto staging = MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW);
-    const auto bundle = staging->directory / "preview.vmm";
+    const auto staging = MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW, {}, "preview.vmm");
+    const auto &bundle = staging->path;
     MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(std::filesystem::u8path(movie)), {{"Uninstalled preview library", {}}}, bundle);
     std::unique_ptr<MarcusBrowserWorker, decltype(&marcus_browser_worker_destroy)> worker(
         marcus_browser_worker_create(), marcus_browser_worker_destroy);

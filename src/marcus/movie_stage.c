@@ -1,50 +1,53 @@
 /* Licensed under the MIT License. */
 #include "movie_stage.h"
-#include <SDL3/SDL.h>
+#include "mm/vmm_file.h"
 
-int marcus_stage_reserve(int kind, const char *stamp, const char *leaf_override, MarcusStageReserve *reserve,
-                         void *context)
+static MMVmmResult copy_file(const char *source, const char *path)
 {
-    const char *prefix = "marcus-edit-", *leaf = "movie.3mm";
-    char directory[64], clock_stamp[32];
-    int attempt, length;
-    MMMovieStageResult result;
+    const MMWide start = {0, 0};
+    MMNativeInput input = {0};
+    MMNativeInputRange range;
+    MMVmmReader reader;
+    MMVmmResult result = MM_VMM_INVALID_RANGE;
+    if (!mm_native_input_open(&input, source))
+        return MM_VMM_OPEN_FAILED;
+    if (mm_native_input_range(&input, start, input.length, &range))
+    {
+        reader.length = range.length;
+        reader.context = &range;
+        reader.read_at = mm_native_input_read_at;
+        result = mm_vmm_copy_file(path, &reader);
+    }
+    mm_native_input_close(&input);
+    return result;
+}
 
-    if (kind == MARCUS_WORKING_BOARD)
+MMVmmResult marcus_stage_open(int kind, const char *parent, const char *leaf, const char *source, MarcusWorkingFile *out)
+{
+    static const struct
     {
-        prefix = "marcus-board-";
-        leaf = "background.3cn";
-    }
-    else if (kind == MARCUS_WORKING_TIMING)
-    {
-        prefix = "marcus-timing-";
-        leaf = "timing.bin";
-    }
-    else if (kind == MARCUS_WORKING_PREVIEW)
-    {
-        prefix = "marcus-preview-";
-        leaf = "scene.bin";
-    }
-    else if (kind == MARCUS_WORKING_POSTER)
-        prefix = "marcus-movie-";
-
-    if (!stamp)
-    {
-        length = SDL_snprintf(clock_stamp, sizeof(clock_stamp), "%" SDL_PRIu64, SDL_GetPerformanceCounter());
-        if (length < 0 || (size_t)length >= sizeof(clock_stamp))
-            return 0;
-        stamp = clock_stamp;
-    }
-    if (leaf_override)
-        leaf = leaf_override;
-    for (attempt = 0; attempt < 100; ++attempt)
-    {
-        length = SDL_snprintf(directory, sizeof(directory), "%s%s-%d", prefix, stamp, attempt);
-        if (length < 0 || (size_t)length >= sizeof(directory))
-            return 0;
-        result = reserve(context, directory, leaf);
-        if (result != MM_MOVIE_STAGE_COLLISION)
-            return result == MM_MOVIE_STAGE_OK;
-    }
-    return 0;
+        const char *prefix, *leaf;
+    } names[] = {
+        {"marcus-edit-", "movie.3mm"},
+        {"marcus-board-", "background.3cn"},
+        {"marcus-timing-", "timing.bin"},
+        {"marcus-preview-", "scene.bin"},
+        {"marcus-movie-", "movie.3mm"},
+        {"marcus-edit-", "Recording.wav"}
+    };
+    MarcusWorkingFile staged;
+    MMVmmResult result;
+    if (kind < 0 || (size_t)kind >= sizeof(names) / sizeof(names[0]))
+        return MM_VMM_WORK_DIRECTORY;
+    staged.work = mm_vmm_work_create(parent, names[kind].prefix, &result);
+    if (!staged.work)
+        return result == MM_VMM_NO_MEMORY ? result : MM_VMM_WORK_DIRECTORY;
+    staged.path = mm_vmm_work_reserve_file(staged.work, leaf ? leaf : names[kind].leaf, &result);
+    if (staged.path && source)
+        result = copy_file(source, staged.path);
+    if (result == MM_VMM_OK)
+        *out = staged;
+    else
+        mm_vmm_work_close(staged.work);
+    return result;
 }

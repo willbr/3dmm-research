@@ -46969,3 +46969,35 @@ normal-save movie. Continuous image alignment for both ports and
 Marcus timing and sound request checks remained inconclusive.
 
 Evidence is in `tmp/c89-board-render-archive`.
+
+## C89 Marcus working files (10 December 2026)
+
+The native workspace now owns edit copies, ZIP movie paths, poster files,
+frame requests, microphone recordings, and the timing worker's request
+and output. The headless checks covered a failed source open, a writable
+copy of a read-only movie with a UTF-8 name, and preservation of the ZIP
+movie and bundled fonts after an intermediate edit copy was released.
+The isolated temporary directories were empty after the checks.
+
+All 36 selected SDL x64 checks, 32 standalone x86 checks, two Classic
+x86 format checks, strict Marcus C89, and seven Marcus headless checks
+passed. The changed Marcus staging and worker sources compiled as x86 C.
+Native save and scene traces matched on SDL x64 and Classic x86. Six
+ordinary Marcus sound-edit saves matched the previous build byte for byte.
+Marcus relaunched after rebuilding.
+
+Three regenerated storyboard VMMs matched 48 background payloads and
+their child links, seven seek images, four scene ranges, and dependency
+order. The 32-bit ASM worker was unavailable.
+
+In suite `20261210T084706Z-81d2a7e6`, both ports matched all eight
+retail seek images, playback frame sequences, and silent PCM for two
+ordinary saved movies. Studio repeated the known normal-save timing
+difference. The sampled-audio suite `20261210T084808Z-bdfca5fd` reproduced
+each port's 60 seek hashes and playback verdicts from
+`20261207T094405Z-b66c4fef`. Both ports matched 59 retail seek images,
+with the same difference at the fourth frame of the first scene.
+Mixed PCM still differed from retail. Marcus timing and sound requests
+and continuous image alignment for both ports remained inconclusive.
+
+Evidence is in `tmp/c89-marcus-working-files`.

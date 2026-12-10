@@ -3447,6 +3447,12 @@ chunks against portable indexes, updates the inner movie links, and
 writes the replacement VXP. The host opens retained draft leases and
 supplies random words for chunk and package identities.
 
+Marcus now reserves movie edits, frame requests, posters, recording
+outputs, and the selected ZIP movie through the same C89 workspace
+owner. A working copy reads the exact source extent into a new writable
+file. The edited document retains the original content and fonts, so
+undo and preview can keep using them after interim copies are released.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and
@@ -3886,7 +3892,9 @@ order and range edits can reframe the schedule from cached inputs. The archive
 adapter notifies the session after successful edits.
 The isolated Marcus timing helper opens a file-backed Preview session and
 mounts its sources in C89. It applies the request's actor, sound and caption
-journals and writes the C schedule snapshot. A font host supplies the same
+journals and writes the C schedule snapshot. The parent worker's native
+workspace owns the request and snapshot paths through helper exit and
+cancellation. A font host supplies the same
 bundled-font catalog and installed-font fallback as the live player.
 The Marcus frame, camera and x86 assembly helpers also own native Preview
 sessions. Their scene snapshots carry the copied mount table and apply the effective
