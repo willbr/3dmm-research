@@ -95,7 +95,7 @@ static int read_archive(NickArchive *archive, const MMNickReconstructionHost *ho
         return fail(error, "Cannot read chunky archive: ", path, name);
     memset(&options, 0, sizeof(options));
     options.max_packed_bytes = MM_NICK_MAX_PAYLOAD;
-    if (mm_archive_reader_open_owner(mm_private_archive_reader(archive->file), &options, &archive->reader) !=
+    if (mm_archive_reader_open_owner(mm_private_archive_reader(archive->file), &options, NULL, &archive->reader) !=
         MM_ARCHIVE_READ_OK)
         return fail(error, "Cannot read chunky archive index: ", path, name);
     archive->access = mm_archive_reader_access(archive->reader);

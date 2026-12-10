@@ -734,6 +734,28 @@ typedef struct SessionAdmissionProbe
     int calls, reject;
 } SessionAdmissionProbe;
 
+typedef struct SessionBackingProbe
+{
+    int references, acquired, released;
+} SessionBackingProbe;
+
+static void retain_session_backing(void *context, void *owner)
+{
+    SessionBackingProbe *backing = owner;
+    (void)context;
+    ++backing->acquired;
+    ++backing->references;
+}
+
+static void release_session_backing(void *context, void *owner)
+{
+    SessionBackingProbe *backing = owner;
+    (void)context;
+    CHECK(backing->references > 0);
+    --backing->references;
+    ++backing->released;
+}
+
 static int admit_session(void *context, const MMMovieSession *candidate)
 {
     SessionAdmissionProbe *probe = context;
@@ -762,7 +784,8 @@ static void movie_directory(void)
     MMMovieSessionGraph graph;
     MMMovieSession *session = NULL, *original;
     SessionAdmissionProbe probe = {0};
-    MMMovieSessionAdmission admission = {NULL, admit_session, 0};
+    SessionBackingProbe first_backing = {0}, next_backing = {0};
+    MMMovieSessionAdmission admission = {NULL, NULL, 0, {NULL, NULL, retain_session_backing, release_session_backing}};
     MMMovieHeader header;
     MMMovieSessionScene scene;
     MMU32 size, cursor, slot, root, number, i;
@@ -819,7 +842,9 @@ static void movie_directory(void)
     graph.stored = NULL;
     memory.stream.length = size;
     root = 7;
-    CHECK(mm_movie_session_open_graph(&graph, &reads, &root, &session) == MM_MOVIE_OK && reads == 1);
+    admission.backing.owner = &first_backing;
+    CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, &root, &admission) == MM_MOVIE_OK && reads == 1);
+    CHECK(first_backing.references == 1 && first_backing.acquired == 1);
     CHECK(mm_movie_session_root(session)->number == 7 && mm_movie_session_root(session)->header.current_version == 2);
     mm_chunk_index_close(index);
     size = write_fixture(bytes, sizeof(bytes), 1, COUNT - 1, types + 1, numbers + 1, lengths + 1,
@@ -839,28 +864,39 @@ static void movie_directory(void)
           root == 2 && session == original && reads == 3 && mm_movie_session_root(session)->number == 7);
 
     admission.context = &probe;
+    admission.prepare = admit_session;
     probe.slot = &session;
     probe.previous = original;
     probe.root = root = 7;
     CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, &root, &admission) == MM_MOVIE_OK &&
           session == original && reads == 3 && probe.calls == 1);
+    CHECK(first_backing.references == 1 && first_backing.acquired == 1);
     root = 2;
     CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, &root, &admission) == MM_MOVIE_IO &&
           session == original && reads == 4 && probe.calls == 1);
+    CHECK(first_backing.references == 1 && first_backing.acquired == 2 && first_backing.released == 1);
     memory.stream.length = size;
     probe.root = 2;
     probe.reject = 1;
     CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, &root, &admission) == MM_MOVIE_SESSION_REJECTED &&
           session == original && reads == 5 && probe.calls == 2);
+    CHECK(first_backing.references == 1 && first_backing.acquired == 3 && first_backing.released == 2);
     probe.reject = 0;
     CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, &root, &admission) == MM_MOVIE_OK &&
           mm_movie_session_root(session)->number == 2 && reads == 6 && probe.calls == 3);
+    CHECK(first_backing.references == 1);
+
+    admission.backing.owner = &next_backing;
+    probe.previous = session;
+    CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, NULL, &admission) == MM_MOVIE_OK &&
+          mm_movie_session_root(session)->number == 2 && reads == 7 && probe.calls == 4);
+    CHECK(!first_backing.references && first_backing.acquired == first_backing.released && next_backing.references == 1);
 
     replacement_view = view;
     graph.context = &replacement_view;
     probe.previous = session;
     CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, NULL, &admission) == MM_MOVIE_OK &&
-          mm_movie_session_root(session)->number == 2 && reads == 7 && probe.calls == 4);
+          mm_movie_session_root(session)->number == 2 && reads == 8 && probe.calls == 5);
 
     /* A rootless replacement may publish only after its directory is admitted. */
     size = write_fixture(rootless_bytes, sizeof(rootless_bytes), 1, 3, types + SCENE_A, numbers + SCENE_A,
@@ -875,9 +911,10 @@ static void movie_directory(void)
     admission.allow_rootless = 1;
     root = 2;
     CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, &root, &admission) == MM_MOVIE_ROOT_NOT_FOUND &&
-          session == probe.previous && probe.calls == 4);
+          session == probe.previous && probe.calls == 5 && next_backing.references == 1);
     CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, NULL, &admission) == MM_MOVIE_OK &&
-          !session && reads == 7 && probe.calls == 5);
+          !session && reads == 8 && probe.calls == 6);
+    CHECK(!next_backing.references && next_backing.acquired == next_backing.released);
     mm_movie_session_unbind(&session);
     CHECK(!session);
     mm_chunk_index_close(rootless_index);

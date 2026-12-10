@@ -8,6 +8,8 @@
 #include "mm/private_archive_cache.h"
 #include <string.h>
 
+enum { MOVIE_DOCUMENT_RESOURCES, MOVIE_SESSION_RESOURCES, MOVIE_HOST_RESOURCES };
+
 void mm_movie_working_archive_close(MMMovieWorkingArchive *archive)
 {
     const MMMovieWorkingArchive previous = *archive;
@@ -62,14 +64,17 @@ void mm_movie_clear_actors(MMMovieState *m, const MMMovieOwnerServices *s)
 }
 void mm_movie_release_resources(MMMovieState *m, const MMMovieOwnerServices *s)
 {
+    void *resources = m->resources;
+    const int session_owns_resources = m->resource_owner == MOVIE_SESSION_RESOURCES;
+    m->resources = NULL;
+    m->resource_owner = MOVIE_DOCUMENT_RESOURCES;
     mm_movie_session_unbind(&m->session);
-    if (m->resources)
+    if (resources && !session_owns_resources)
     {
         if (s->release_resources)
-            s->release_resources(m->resources);
+            s->release_resources(resources);
         else
-            mm_resource_cache_release(m->resources);
-        m->resources = NULL;
+            mm_resource_cache_release(resources);
     }
 }
 void mm_movie_state_dispose(MMMovieState *m, const MMMovieOwnerServices *s)
@@ -94,9 +99,19 @@ static int bind_session(MMMovieState *m, MMU32 *number, const MMMovieSessionBind
                         const MMMovieSessionAdmission *admission)
 {
     MMMovieSessionGraph graph;
+    MMMovieSessionAdmission request = {0};
     int status;
+    if (admission)
+        request = *admission;
     mm_movie_bound_graph(m->resources, &graph, s);
-    status = mm_movie_session_bind_graph(&m->session, &graph, NULL, number, admission);
+    if (m->resource_owner == MOVIE_SESSION_RESOURCES || (!s->graph && m->resource_owner != MOVIE_HOST_RESOURCES))
+        request.backing = mm_archive_backing_cache(m->resources);
+    status = mm_movie_session_bind_graph(&m->session, &graph, NULL, number, &request);
+    if (status == MM_MOVIE_OK && request.backing.owner && m->resource_owner == MOVIE_DOCUMENT_RESOURCES)
+    {
+        m->resource_owner = MOVIE_SESSION_RESOURCES;
+        mm_resource_cache_release(m->resources);
+    }
     if (status != MM_MOVIE_OK && status != MM_MOVIE_SESSION_REJECTED && s->open_failed)
         s->open_failed(m->resources, status);
     return status == MM_MOVIE_OK;
@@ -127,6 +142,8 @@ int mm_movie_init_empty(MMMovieState *m, const MMMovieOwnerServices *s)
     MMMovieState fresh;
     MMArchiveWriter archive;
     mm_movie_state_init(&fresh, m->title.unit);
+    if (s->release_resources)
+        fresh.resource_owner = MOVIE_HOST_RESOURCES;
     fresh.resources = s->create_resources(s->context);
     if (!fresh.resources || !mm_movie_init_actors(&fresh, s))
         goto fail;
@@ -143,9 +160,11 @@ int mm_movie_load(MMMovieState *m, void *path, MMU32 number, const MMMovieOwnerS
 {
     MMMovieState loaded;
     MovieLoad load;
-    MMMovieSessionAdmission admission = {NULL, prepare_movie, 0};
+    MMMovieSessionAdmission admission = {NULL, prepare_movie, 0, {0}};
     MMU32 scene_number;
     mm_movie_state_init(&loaded, m->title.unit);
+    if (s->release_resources)
+        loaded.resource_owner = MOVIE_HOST_RESOURCES;
     loaded.resources = s->working_cache ? mm_private_archive_open_named_cache(s->working_cache, path, 0, 0)
                                         : s->open_resources(s->context, path);
     if (!loaded.resources)

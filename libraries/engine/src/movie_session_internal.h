@@ -9,6 +9,7 @@
 struct MMMovieSession
 {
     MMMovieSessionGraph graph;
+    MMArchiveBacking backing;
     MMReadStream stream;
     MMChunkIndex *index;
     MMChunkPolicy policy;

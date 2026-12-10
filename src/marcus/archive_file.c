@@ -302,7 +302,7 @@ static const char *read_clipboard_sources(MarcusArchiveClipboard *clipboard, MMP
     MMArchiveDirectorySink sink = {NULL, NULL, NULL, clipboard_source, NULL, NULL};
     MMArchiveDirectoryError detail;
     MMArchiveReader *reader;
-    int status = mm_archive_reader_open_owner(mm_private_archive_reader(archive), &options, &reader);
+    int status = mm_archive_reader_open_owner(mm_private_archive_reader(archive), &options, NULL, &reader);
     if (status != MM_ARCHIVE_READ_OK)
         return status == MM_ARCHIVE_MEMORY ? "Insufficient memory to open archive." : "Cannot read the chunk index.";
     input.clipboard = clipboard;

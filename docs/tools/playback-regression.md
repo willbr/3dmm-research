@@ -47830,3 +47830,32 @@ Previously recorded retail differences and inconclusive comparisons
 repeated in both suites.
 
 Evidence is in `tmp/c89-working-archive-owner`.
+
+## Shared C89 backing for opened movie archives (10 December 2026)
+
+Studio's accepted session takes over the document's existing cache reference.
+Live Archive readers retain the working cache and stored readers retain the
+file that supplied the index. The native fixtures verify rejection and
+replacement, and read both live and stored payloads after closing their
+original input owners. The headless Studio trace caught an extra cache
+reference in the first implementation. The handoff now preserves the
+previous reference counts.
+
+All 46 selected x64 checks and all seven selected x86 checks passed. The
+isolated Studio save/load fixture passed in both builds. Its saved movie,
+61,552-byte movie edit trace, 306,720-byte template trace and all 18
+reported trace fingerprints matched. The changed C sources compiled in
+strict C89 for Linux. Marcus rebuilt and relaunched. Its source-6 and
+storyboard VMM seeks matched pre-change state and pixels at five sampled
+and repeated positions. Both builds removed the private workspaces on
+close. Studio passed all nine VMM checks with six byte-identical saves.
+The Preview media fixture exercised live and stored archives and preserved
+the working template archive on disk. The standalone C archive probe opened
+the two-scene Studio round trip and resolved the camera and actors at frame six.
+
+Retail suite `20261210T144330Z-e3001cfb` completed all 24 runs with fresh
+Studio and Marcus captures. All 256 seek results and 72 comparison
+statuses matched the pre-change suite `20261210T144213Z-f65e9b02`.
+Existing retail differences and inconclusive comparisons repeated.
+
+Evidence is in `tmp/c89-archive-file-binding`.

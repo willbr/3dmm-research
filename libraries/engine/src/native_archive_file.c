@@ -304,8 +304,15 @@ int mm_native_archive_source_open(MMNativeArchiveSource *source, const MMNativeP
 int mm_native_archive_source_reader(const MMNativeArchiveSource *source, const MMArchiveReaderOptions *options,
                                     MMArchiveReader **out)
 {
-    return source ? mm_archive_reader_open_wire(source->index, &source->stream, options, out) :
-                    MM_ARCHIVE_INVALID_PAYLOAD;
+    const MMBlockFileServices *files = mm_native_archive_file_blocks();
+    MMArchiveBacking backing;
+    if (!source)
+        return MM_ARCHIVE_INVALID_PAYLOAD;
+    backing.context = files->context;
+    backing.owner = source->file;
+    backing.retain = files->retain;
+    backing.release = files->release;
+    return mm_archive_reader_open_wire(source->index, &source->stream, options, &backing, out);
 }
 
 static MMResourceCache *source_cache(const MMNativeArchiveSource *source, MMArchiveReader *reader,
@@ -422,10 +429,11 @@ static int open_stored_input(MMNativeArchiveInput *next, const char *path, int e
 static int open_live_input(MMNativeArchiveInput *input, const MMNativeArchiveOpenOptions *options,
                            MMChunkEntry *failed_parent)
 {
+    const MMArchiveBacking backing = mm_archive_backing_cache(input->live);
     int status;
     if (!input->live)
         return MM_ARCHIVE_INVALID_PAYLOAD;
-    status = mm_archive_reader_open_owner(input->live_reader, options->reader, &input->reader);
+    status = mm_archive_reader_open_owner(input->live_reader, options->reader, &backing, &input->reader);
     if (status == MM_ARCHIVE_INVALID_PAYLOAD)
         return MM_ARCHIVE_INVALID_LIVE_INDEX;
     if (status != MM_ARCHIVE_READ_OK || !options->check_live_links)

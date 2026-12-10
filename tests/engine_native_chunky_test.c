@@ -822,7 +822,7 @@ static void release_source_cache(void *context, void *memory, MMU32 bytes)
 }
 
 static int check_registered_counted_input(const MMSharedArchiveCacheServices *live, const MMFilenameValue *name,
-                                          MMChunkOwnerRead *expected)
+                                          MMChunkOwnerRead *expected, MMArchiveReader **reader)
 {
     char utf8[MM_STRING_UTF8_MAX];
     size_t count = mm_string_value_count(&name->path);
@@ -843,8 +843,21 @@ static int check_registered_counted_input(const MMSharedArchiveCacheServices *li
     host.live = live;
     ok = mm_native_archive_input_open_path(&input, utf8, count, &options, &host, NULL) == MM_ARCHIVE_READ_OK &&
          input.live_reader == expected && (expected ? input.live != NULL : input.stored.index != NULL);
+    if (ok)
+        *reader = mm_archive_reader_retain(input.reader);
     mm_native_archive_input_close(&input);
-    return ok;
+    return ok && *reader != NULL;
+}
+
+static int archive_kept_payload(MMArchiveReader *reader, MMU32 type, MMU32 number,
+                                char *copy, size_t size, const char *expected)
+{
+    MMReadStream stream;
+    MMU32 position;
+    const MMChunkAccess chunks = mm_archive_reader_access(reader);
+    return mm_chunk_find(&chunks, type, number, &position) == MM_CHUNK_OK &&
+           mm_archive_reader_payload(reader, position, &stream) == MM_ARCHIVE_READ_OK &&
+           stream.length == size && mm_read_exact(&stream, 0, copy, size) && !memcmp(copy, expected, size);
 }
 
 static int check_working_archive(const MMBlockFileServices *blocks)
@@ -864,6 +877,7 @@ static int check_working_archive(const MMBlockFileServices *blocks)
     MMResourceCache *cache, *alias;
     MMPrivateArchive *archive;
     MMChunkOwnerRead *reader;
+    MMArchiveReader *held = NULL;
     MMArchiveWriter writer;
     MMOwnedBlock block;
     MMBlockIO io;
@@ -915,10 +929,15 @@ static int check_working_archive(const MMBlockFileServices *blocks)
     cache = mm_native_archive_open_cache(&sources, &name, 1, 128);
     reader = cache ? mm_resource_cache_reader(cache) : NULL;
     ok = ok && reader && reader->storage->owner->add_to_extra &&
-         mm_resource_cache_contains(cache, type, number, 0) && check_registered_counted_input(&live, &name, reader);
+         mm_resource_cache_contains(cache, type, number, 0) && check_registered_counted_input(&live, &name, reader, &held);
     if (cache)
         mm_resource_cache_release(cache);
-    ok = ok && check_registered_counted_input(&live, &name, NULL);
+    ok = ok && mm_block_file_find(blocks, &name) && archive_kept_payload(held, type, number, copy, sizeof(copy), payload);
+    mm_archive_reader_close(held);
+    held = NULL;
+    ok = ok && !mm_block_file_find(blocks, &name) && check_registered_counted_input(&live, &name, NULL, &held) &&
+         archive_kept_payload(held, type, number, copy, sizeof(copy), payload);
+    mm_archive_reader_close(held);
 
     reject.context = &rejected;
     rejecting.owner_allocator = &reject;

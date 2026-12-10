@@ -275,15 +275,16 @@ typedef struct MMMovieSessionAdmission
     void *context;
     int (*prepare)(void *, const MMMovieSession *);
     int allow_rootless;
+    MMArchiveBacking backing;
 } MMMovieSessionAdmission;
 /* Retain the existing session for the same graph and root, or stage a new
  * one. A null number permits reuse of any current root on the same graph.
  * An explicit nil number selects the first root. Report the decoded root
- * number as in open_graph. The optional prepare callback borrows the
+ * number as in open_graph. When supplied, the opened archive backing is
+ * retained from root validation through session close. The prepare callback borrows the
  * candidate, including NULL for allowed rootless archives, and returns
- * nonzero to publish it. The slot is unchanged on failure. Keep both graph
- * contexts alive through the transaction and clear the slot before letting
- * its graph go. The callback may not change the slot. */
+ * nonzero to publish it. The slot is unchanged on failure. A borrowed graph
+ * must outlive its session. The callback may not change the slot. */
 int mm_movie_session_bind_graph(MMMovieSession **slot, const MMMovieSessionGraph *, void *request, MMU32 *number,
                                 const MMMovieSessionAdmission *);
 void mm_movie_session_unbind(MMMovieSession **slot);

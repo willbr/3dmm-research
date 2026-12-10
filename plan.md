@@ -5851,10 +5851,15 @@ the previous workspace and dependencies. A successful replacement releases
 them after publication, with Marcus retaining the workspace while a worker
 still holds its archive lease. Both hosts keep their content setup policies.
 
-Next, bring the opened working file into the shared session binding. Studio
-opens its named working cache and Marcus uses the retained archive reader.
-Unify their native file ownership while preserving writable and read-only
-access and each host's archive admission rules.
+Studio's native session now takes the document's working-cache reference
+after admission. Archive readers retain their opened backing through the
+same C89 ownership contract. Live readers hold the working cache, while
+stored readers hold the physical file with its validated index. Replacing
+a session keeps its prior backing until the candidate is ready.
+
+Next, consolidate writable and stored archive admission around these
+retained bindings. Use the opened archive throughout document loading and
+save preparation while keeping each host's access and validation rules.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -74,22 +74,25 @@ typedef struct MMArchiveRecord
  * of another chunk or close. Outputs are published only on success. */
 int mm_archive_reader_open(const MMChunkAccess *, void *archive, const MMChunkPayloadServices *,
                            const MMArchiveReaderOptions *, MMArchiveReader **);
-/* Bind the index, payload services and names of a borrowed live owner. */
-int mm_archive_reader_open_owner(struct MMChunkOwnerRead *, const MMArchiveReaderOptions *, MMArchiveReader **);
+/* Bind the index, payload services and names of a live owner. An optional
+ * backing retains the object that owns the live reader. */
+int mm_archive_reader_open_owner(struct MMChunkOwnerRead *, const MMArchiveReaderOptions *,
+                                 const MMArchiveBacking *, MMArchiveReader **);
 /* Open an owned, sorted index with retail graph validation. */
 int mm_archive_read_index(const MMReadStream *, const MMChunkPolicy *, MMChunkIndex **);
 /* Own an immutable index and decoded cache over borrowed physical bytes. The
  * caller keeps the stream context and file contents valid until close. */
 int mm_archive_reader_open_stream(const MMReadStream *, const MMChunkPolicy *,
                                   const MMArchiveReaderOptions *, MMArchiveReader **);
-/* Retain a previously validated index. The stream must be the same one used
- * to validate the index and its bytes must remain available until close. */
+/* Retain a previously validated index and an optional backing for the stream.
+ * Use the same stream that validated the index and keep its bytes available
+ * until close. When no backing is supplied the caller keeps the stream alive. */
 int mm_archive_reader_open_wire(const MMChunkIndex *, const MMReadStream *,
-                                const MMArchiveReaderOptions *, MMArchiveReader **);
+                                const MMArchiveReaderOptions *, const MMArchiveBacking *, MMArchiveReader **);
 /* Borrow the validated wire index until close. Live readers have no wire index. */
 const MMChunkIndex *mm_archive_reader_wire_index(const MMArchiveReader *);
 /* Share a reader without changing its backing or options. Each owner must
- * keep the backing valid and use the reader on the same thread. */
+ * keep any borrowed storage valid and use the reader on the same thread. */
 MMArchiveReader *mm_archive_reader_retain(MMArchiveReader *);
 void mm_archive_reader_close(MMArchiveReader *);
 MMChunkAccess mm_archive_reader_access(const MMArchiveReader *);

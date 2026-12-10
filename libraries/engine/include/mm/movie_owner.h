@@ -44,6 +44,7 @@ extern "C"
     {
         void *resources;
         struct MMMovieSession *session;
+        int resource_owner;
         MMU32 movieNumber;
         MMI32 actorIdLimit, sceneCount;
         MMMovieTitle title;
@@ -68,9 +69,10 @@ extern "C"
         /* When present, open through the named cache instead of open_resources. */
         const struct MMNamedArchiveCacheServices *working_cache;
     } MMMovieOwnerServices;
-    /* Unique owning state. The session borrows its graph through the resource
-     * reference and is closed before it. The actor table lives in the state and
-     * owns its opened tags. Title and actor names use the same native unit width.
+    /* Unique owning state. A native session takes the document's resource
+     * reference after validation. Custom graph bindings borrow from the
+     * document. The actor table lives in the state and owns its opened tags.
+     * Title and actor names use the same native unit width.
      * The factories transfer one resource reference. The graph, archive and
      * cache bindings borrow that reference.
      * The session failure diagnostic is optional. A zero

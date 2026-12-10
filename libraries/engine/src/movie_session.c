@@ -154,6 +154,42 @@ MMMovieSessionGraph mm_movie_cache_graph(const MMResourceCache *cache)
     return graph;
 }
 
+static void retain_graph_cache(void *context, void *cache)
+{
+    (void)context;
+    mm_resource_cache_retain(cache);
+}
+
+static void release_graph_cache(void *context, void *cache)
+{
+    (void)context;
+    mm_resource_cache_release(cache);
+}
+
+MMArchiveBacking mm_archive_backing_cache(MMResourceCache *cache)
+{
+    MMArchiveBacking backing = {NULL, NULL, retain_graph_cache, release_graph_cache};
+    backing.owner = cache;
+    return backing;
+}
+
+MMArchiveBacking mm_archive_backing_retain(const MMArchiveBacking *backing)
+{
+    MMArchiveBacking empty = {0};
+    if (!backing || !backing->owner)
+        return empty;
+    backing->retain(backing->context, backing->owner);
+    return *backing;
+}
+
+void mm_archive_backing_release(MMArchiveBacking *backing)
+{
+    const MMArchiveBacking previous = *backing;
+    memset(backing, 0, sizeof(*backing));
+    if (previous.owner)
+        previous.release(previous.context, previous.owner);
+}
+
 typedef struct GraphChunkRead
 {
     MMReadReceiver receive;
@@ -521,8 +557,8 @@ int mm_movie_session_open(const MMReadStream *stream, const MMChunkPolicy *polic
     return MM_MOVIE_OK;
 }
 
-int mm_movie_session_open_graph(const MMMovieSessionGraph *graph, void *request, MMU32 *number,
-                                MMMovieSession **out)
+static int open_session_graph(const MMMovieSessionGraph *graph, void *request, MMU32 *number,
+                              const MMArchiveBacking *backing, MMMovieSession **out)
 {
     MMMovieSession *movie;
     int status;
@@ -532,6 +568,7 @@ int mm_movie_session_open_graph(const MMMovieSessionGraph *graph, void *request,
     if (!movie)
         return MM_MOVIE_MEMORY;
     movie->graph = *graph;
+    movie->backing = mm_archive_backing_retain(backing);
     status = load_root(movie, request, number);
     if (status != MM_MOVIE_OK)
     {
@@ -542,12 +579,19 @@ int mm_movie_session_open_graph(const MMMovieSessionGraph *graph, void *request,
     return MM_MOVIE_OK;
 }
 
+int mm_movie_session_open_graph(const MMMovieSessionGraph *graph, void *request, MMU32 *number,
+                                MMMovieSession **out)
+{
+    return open_session_graph(graph, request, number, NULL, out);
+}
+
 void mm_movie_session_close(MMMovieSession *movie)
 {
     if (movie)
     {
         mm_chunk_index_close(movie->index);
         free(movie->render_bodies.data);
+        mm_archive_backing_release(&movie->backing);
         free(movie);
     }
 }
@@ -558,20 +602,29 @@ static int same_graph(const MMMovieSessionGraph *a, const MMMovieSessionGraph *b
            a->payload == b->payload && a->name == b->name && a->stored == b->stored;
 }
 
+static int same_backing(const MMArchiveBacking *a, const MMArchiveBacking *b)
+{
+    if (!b || !b->owner)
+        return !a->owner;
+    return a->owner == b->owner && a->context == b->context && a->retain == b->retain && a->release == b->release;
+}
+
 int mm_movie_session_bind_graph(MMMovieSession **slot, const MMMovieSessionGraph *graph, void *request, MMU32 *number,
                                 const MMMovieSessionAdmission *admission)
 {
+    const MMArchiveBacking *backing = admission ? &admission->backing : NULL;
     MMMovieSession *previous, *candidate;
     int status;
     if (!slot || !graph)
         return MM_MOVIE_BAD_FILE;
     previous = *slot;
     candidate = previous;
-    if (!previous || (number && previous->root.number != *number) || !same_graph(&previous->graph, graph))
+    if (!previous || (number && previous->root.number != *number) || !same_graph(&previous->graph, graph) ||
+        !same_backing(&previous->backing, backing))
     {
         const int allow_rootless = admission && admission->allow_rootless && (!number || *number == 0xffffffffUL);
         candidate = NULL;
-        status = mm_movie_session_open_graph(graph, request, number, &candidate);
+        status = open_session_graph(graph, request, number, backing, &candidate);
         if (status != MM_MOVIE_OK && !(status == MM_MOVIE_ROOT_NOT_FOUND && allow_rootless))
             return status;
     }

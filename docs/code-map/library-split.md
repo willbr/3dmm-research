@@ -10718,6 +10718,13 @@ actor limits. The same root on the same graph can reuse the session. Archive
 keeps its rootless fixture handling and detailed payload diagnostics. The
 holders clear the session before releasing the cache or reader it borrows.
 
+Opened archive backing now uses one C89 retain and release contract. Studio
+hands its existing document reference to the native session after admission.
+A live Archive reader holds its working cache. A stored reader holds the
+physical file that supplied its validated index. Both readers can retain
+access after the input that opened them is closed. A nested movie session
+borrows its reader's backing until disposal.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

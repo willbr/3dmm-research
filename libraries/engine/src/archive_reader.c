@@ -20,6 +20,7 @@
 struct MMArchiveReader
 {
     MMU32 references;
+    MMArchiveBacking backing;
     void *archive;
     MMChunkAccess chunks;
     MMArchiveReaderOptions options;
@@ -81,16 +82,21 @@ int mm_archive_reader_open(const MMChunkAccess *chunks, void *archive, const MMC
     return MM_ARCHIVE_READ_OK;
 }
 
-int mm_archive_reader_open_owner(MMChunkOwnerRead *owner, const MMArchiveReaderOptions *options, MMArchiveReader **out)
+int mm_archive_reader_open_owner(MMChunkOwnerRead *owner, const MMArchiveReaderOptions *options,
+                                 const MMArchiveBacking *backing, MMArchiveReader **out)
 {
     MMArchiveReaderOptions bound;
     MMChunkAccess access;
+    int status;
     if (!owner || !owner->storage || !options)
         return MM_ARCHIVE_INVALID_PAYLOAD;
     access = mm_chunk_owner_access(owner->storage);
     bound = *options;
     bound.name = mm_movie_owner_graph(owner).name;
-    return mm_archive_reader_open(&access, owner, &owner->payloads, &bound, out);
+    status = mm_archive_reader_open(&access, owner, &owner->payloads, &bound, out);
+    if (status == MM_ARCHIVE_READ_OK)
+        (*out)->backing = mm_archive_backing_retain(backing);
+    return status;
 }
 
 int mm_archive_read_index(const MMReadStream *stream, const MMChunkPolicy *policy, MMChunkIndex **out)
@@ -126,13 +132,14 @@ int mm_archive_reader_open_stream(const MMReadStream *stream, const MMChunkPolic
     status = mm_archive_read_index(stream, policy, &index);
     if (status != MM_ARCHIVE_READ_OK)
         return status;
-    status = mm_archive_reader_open_wire(index, stream, options, out);
+    status = mm_archive_reader_open_wire(index, stream, options, NULL, out);
     mm_chunk_index_close(index);
     return status;
 }
 
 int mm_archive_reader_open_wire(const MMChunkIndex *index, const MMReadStream *stream,
-                                const MMArchiveReaderOptions *options, MMArchiveReader **out)
+                                const MMArchiveReaderOptions *options, const MMArchiveBacking *backing,
+                                MMArchiveReader **out)
 {
     MMArchiveReader *reader;
     if (!index || !stream || !stream->read_at || !options || !out)
@@ -148,6 +155,7 @@ int mm_archive_reader_open_wire(const MMChunkIndex *index, const MMReadStream *s
     }
     reader->wire = *stream;
     reader->chunks = mm_chunk_index_access(reader->index);
+    reader->backing = mm_archive_backing_retain(backing);
     *out = reader;
     return MM_ARCHIVE_READ_OK;
 }
@@ -178,6 +186,7 @@ void mm_archive_reader_close(MMArchiveReader *reader)
         }
         else
             mm_chunk_payload_cache_clear(&reader->payload);
+        mm_archive_backing_release(&reader->backing);
         free(reader);
     }
 }
@@ -1017,7 +1026,7 @@ static int read_directory(MMArchiveReader *reader, const MMArchiveDirectorySink 
 {
     const MMMovieSessionGraph graph = mm_archive_reader_graph(reader);
     DirectoryAdmission directory = {0};
-    MMMovieSessionAdmission admission = {NULL, prepare_directory, 1};
+    MMMovieSessionAdmission admission = {NULL, prepare_directory, 1, {0}};
     int status;
     directory.reader = reader;
     directory.sink = sink;
@@ -1028,6 +1037,7 @@ static int read_directory(MMArchiveReader *reader, const MMArchiveDirectorySink 
     admission.context = &directory;
     error->root = error->position = 0xffffffffUL;
     error->payload_status = MM_ARCHIVE_READ_OK;
+    /* The reader owns the backing and the session borrows it from the reader. */
     status = mm_movie_session_bind_graph(&reader->movie, &graph, error, reader->movie ? NULL : &error->root, &admission);
     switch (status)
     {
