@@ -667,17 +667,23 @@ const MMMovieSessionRoot *mm_movie_session_root(const MMMovieSession *movie)
     return movie ? &movie->root : NULL;
 }
 
+static int linked_chunk(const MMChunkAccess *access, const MMChunkChild *child, MMChunkEntry *entry,
+                        MMU32 *position)
+{
+    if (mm_chunk_find(access, child->type, child->number, position) != MM_CHUNK_OK)
+        return MM_CHUNK_BAD_FILE;
+    return mm_chunk_at(access, *position, entry);
+}
+
 /* Return the first exact-type child and its existing target. */
 int mm_session_child(const MMChunkAccess *access, MMU32 parent, MMU32 slot, MMU32 type,
                        MMChunkEntry *entry, MMU32 *position)
 {
     MMChunkChild child;
-    int status = mm_chunk_child_exact(access, parent, slot, type, &child);
-    if (status == MM_CHUNK_NOT_FOUND)
-        return MM_CHUNK_NOT_FOUND;
-    if (status != MM_CHUNK_OK || mm_chunk_find(access, type, child.number, position) != MM_CHUNK_OK)
-        return MM_CHUNK_BAD_FILE;
-    return mm_chunk_at(access, *position, entry);
+    const int status = mm_chunk_child_exact(access, parent, slot, type, &child);
+    if (status == MM_CHUNK_OK)
+        return linked_chunk(access, &child, entry, position);
+    return status == MM_CHUNK_NOT_FOUND ? status : MM_CHUNK_BAD_FILE;
 }
 
 typedef struct ActorRead
@@ -936,6 +942,20 @@ int mm_movie_session_scene_number(const MMMovieSession *movie, MMU32 slot, MMU32
     return mm_movie_view_scene_number(&access, movie->root.number, slot, number);
 }
 
+MMU32 mm_movie_session_contiguous_scenes(const MMMovieSession *movie)
+{
+    MMChunkAccess access;
+    MMChunkEntry entry;
+    MMU32 parent, position, count = 0;
+    if (!movie)
+        return 0;
+    movie->graph.access(movie->graph.context, &access);
+    if (root_entry(&access, movie->root.number, &entry, &parent) == MM_MOVIE_OK)
+        while (scene_at_slot(&access, parent, count, &entry, &position) == MM_MOVIE_OK)
+            ++count;
+    return count;
+}
+
 int mm_movie_session_source_table(const MMMovieSession *movie, MMChunkEntry *entry, MMU32 *position)
 {
     MMChunkAccess access;
@@ -1033,8 +1053,7 @@ int mm_movie_view_next_scene(const MMMovieChunkView *view, MMU32 root, MMU32 *cu
             return MM_MOVIE_BAD_FILE;
         if (child.type != MM_SCENE_CHUNK)
             continue;
-        if (mm_chunk_find(&view->chunks, child.type, child.number, &position) != MM_CHUNK_OK ||
-            mm_chunk_at(&view->chunks, position, &entry) != MM_CHUNK_OK)
+        if (linked_chunk(&view->chunks, &child, &entry, &position) != MM_CHUNK_OK)
             return MM_MOVIE_BAD_FILE;
         status = read_scene(view, &entry, position, out);
         if (status == MM_MOVIE_OK)

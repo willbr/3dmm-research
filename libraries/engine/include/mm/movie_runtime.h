@@ -33,7 +33,8 @@ extern "C"
         void (*retain)(void *), (*release)(void *);
         void (*discard_document)(void *);
         void (*missing_saved_file)(void *);
-        void (*merge_sources)(void *context, const struct MMMovieSession *);
+        MMStringConvert source_name_convert;
+        void (*invalid_source_id)(void *, MMI32);
         int (*cache_tags)(void *, MMTagList *);
         void (*resume_audio)(void *), (*stop_playback)(void *client);
         int (*audio_fades_disabled)(void *);

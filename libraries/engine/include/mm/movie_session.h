@@ -293,6 +293,9 @@ int mm_movie_session_bind_graph(MMMovieSession **slot, const MMMovieSessionGraph
 void mm_movie_session_unbind(MMMovieSession **slot);
 const MMMovieSessionRoot *mm_movie_session_root(const MMMovieSession *);
 int mm_movie_session_scene_number(const MMMovieSession *, MMU32 slot, MMU32 *number);
+/* Count the initial valid scene links from authored slot zero in one graph
+ * view. Stop at the first gap or broken link without reading scene payloads. */
+MMU32 mm_movie_session_contiguous_scenes(const MMMovieSession *);
 int mm_movie_session_next_scene(const MMMovieSession *, void *request, MMU32 *cursor,
                                 MMMovieSessionScene *, MMU32 *slot);
 int mm_movie_session_source_table(const MMMovieSession *, MMChunkEntry *, MMU32 *position);

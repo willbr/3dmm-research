@@ -83,7 +83,9 @@ static int open_in_scope(void *context, const MMMovieSceneServices *scenes)
         s->missing_saved_file(s->context);
         goto done;
     }
-    s->merge_sources(s->context, movie->session);
+    if (save->source_names)
+        mm_source_names_merge_movie(save->source_names, movie->session, s->source_name_convert, s->context,
+                                    s->invalid_source_id);
     if (!mm_movie_save_tags(&tags, save))
         goto done;
     ok = s->cache_tags(s->context, &tags);

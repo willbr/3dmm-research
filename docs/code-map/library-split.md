@@ -10740,6 +10740,12 @@ retail source when the link is absent. The Studio tag scan used by open,
 autosave, and package preparation borrows the admitted graph once a
 session is attached and queries the current graph for tags.
 
+The C89 Studio document open merges source names after it binds the working
+file and before it caches the tag list. The C++ host supplies name conversion
+and the invalid-ID diagnostic. Studio counts the contiguous slot prefix in
+one graph view. Its exact-slot scene lookup and the Archive directory's
+authored-order walk share the same child target resolution.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

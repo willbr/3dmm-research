@@ -137,19 +137,23 @@ static void graph_access(void *context, MMChunkAccess *access)
     access->entry = graph_entry;
     access->child = graph_child;
 }
-static int graph_read(void *context, void *request, MMU32 position, const MMChunkEntry *entry, void *bytes, MMU32 size)
+static int fixture_root_header(Host *h, const MMChunkEntry *entry, void *bytes, MMU32 size)
 {
-    Host *h = context;
     unsigned char header[] = {1, 0, 3, 3, 2, 0, 2, 0};
-    MMU32 rollcall;
-    (void)request;
-    CHECK(position == (MMU32)graph_rollcall_link(h, &rollcall) && entry->type == MM_MOVIE_CHUNK &&
-          size == sizeof(header));
+    CHECK(entry->type == MM_MOVIE_CHUNK && entry->number == h->root_number && size == sizeof(header));
     event(h, 'v');
     if (h->fail == FAIL_VERIFY)
         header[6] = MM_MOVIE_CURRENT_VERSION + 1;
     memcpy(bytes, header, size);
     return MM_MOVIE_OK;
+}
+static int graph_read(void *context, void *request, MMU32 position, const MMChunkEntry *entry, void *bytes, MMU32 size)
+{
+    Host *h = context;
+    MMU32 rollcall;
+    (void)request;
+    CHECK(position == (MMU32)graph_rollcall_link(h, &rollcall));
+    return fixture_root_header(h, entry, bytes, size);
 }
 static void session_graph(void *resources, MMMovieSessionGraph *out)
 {
@@ -466,7 +470,7 @@ static void ownership(void)
     reset(&h);
     h.owner_handles.decode = decode_rollcall;
     CHECK(mm_movie_load(&m, &h, 0xffffffffUL, &s) && m.movieNumber == 7 && m.actorIdLimit == 1 && m.sceneCount == 2);
-    CHECK(!strcmp(h.log, "orsvsihnsssRCR") && h.resources == 1 && h.buffers == 2);
+    CHECK(!strcmp(h.log, "orsvsihnsRCR") && h.resources == 1 && h.buffers == 2);
     h.packed = 0;
     saved = owner_rollcall(&h);
     reset(&h);
@@ -939,11 +943,39 @@ static void discard_document(void *context)
 }
 static void missing_saved(void *p) { event(&((RuntimeCase *)p)->archive, '!'); }
 static void bad_file(void *p) { event(&((RuntimeCase *)p)->archive, 'b'); }
-static void merge_sources(void *p, const MMMovieSession *movie)
+static void runtime_source_access(void *p, MMChunkAccess *out)
 {
-    RuntimeCase *t = p;
-    CHECK(movie && movie == t->movie.session && mm_movie_session_root(movie)->number == 7);
-    event(&t->archive, 'm');
+    *out = rollcall_graph(p);
+}
+static int runtime_source_root(void *p, void *request, MMU32 position, const MMChunkEntry *entry,
+                               void *bytes, MMU32 size)
+{
+    const MMChunkAccess chunks = rollcall_graph(p);
+    MMU32 row;
+    (void)request;
+    CHECK(mm_chunk_find(&chunks, MM_MOVIE_CHUNK, entry->number, &row) == MM_CHUNK_OK && position == row);
+    return fixture_root_header(p, entry, bytes, size);
+}
+static int runtime_source_payload(void *p, const MMChunkEntry *entry, MMMovieReceiveBytes receive, void *out)
+{
+    const unsigned char table[] = {
+        1, 0, 3, 3, 8, 0, 0, 0, 1, 0, 0, 0, 5, 0, 0, 0, 255, 255, 255, 255,
+        4, 'P', 'a', 'c', 'k', 0, 0, 0, 0, 6, 0, 0, 0
+    };
+    MMMemoryStream stream;
+    CHECK(entry->type == MM_ROLLCALL_CHUNK && entry->number == 9);
+    CHECK(mm_memory_stream_init(&stream, table, sizeof(table)));
+    event(p, 'm');
+    return receive(out, &stream.stream);
+}
+static void runtime_source_graph(void *p, MMMovieSessionGraph *out)
+{
+    MMMovieSessionGraph graph = {0};
+    graph.context = ((Resource *)p)->host;
+    graph.access = runtime_source_access;
+    graph.read = runtime_source_root;
+    graph.payload = runtime_source_payload;
+    *out = graph;
 }
 static MMMovieSessionGraph runtime_graph(void *p)
 {
@@ -955,6 +987,14 @@ static int cache_tags(void *context, MMTagList *tags)
 {
     RuntimeCase *t = context;
     CHECK(t->busy && t->saved.nameValid && tags->count == 0);
+    if (t->saves.source_names)
+    {
+        const void *text;
+        MMU32 count;
+        MMI32 sid;
+        CHECK(mm_source_names_at(t->saves.source_names, 0, &text, &count, &sid) &&
+              sid == 6 && count == 4 && !memcmp(text, "Pack", 4));
+    }
     event(&t->archive, 'K');
     return t->fail != CACHE_FAILED;
 }
@@ -1121,7 +1161,6 @@ static void runtime_init(RuntimeCase *t)
     t->services.release = release_runtime;
     t->services.discard_document = discard_document;
     t->services.missing_saved_file = missing_saved;
-    t->services.merge_sources = merge_sources;
     t->services.cache_tags = cache_tags;
     t->services.resume_audio = audio_resume;
     t->services.stop_playback = playback_stopped;
@@ -1132,9 +1171,10 @@ static void runtime_init(RuntimeCase *t)
 static void runtime_lifecycle(void)
 {
     RuntimeCase t;
+    MMSourceNames names;
     unsigned i;
     const char *failure_order[] = {
-        "kD", "kuDJ", "kuwDJ", "kuwqDWJ", "kuwq+[orsvsihnsg!DRjRA-WQJ]", "kuwq+[orsvsihnsgGymsKDRFjRA-WQJ]"};
+        "kD", "kuDJ", "kuwDJ", "kuwqDWJ", "kuwq+[orsvsihnsg!DRjRA-WQJ]", "kuwq+[orsvsihnsgGysKDRFjRA-WQJ]"};
     for (i = PREPARE_FAILED; i <= CACHE_FAILED; ++i)
     {
         runtime_init(&t);
@@ -1173,6 +1213,15 @@ static void runtime_lifecycle(void)
     mm_movie_runtime_dispose(&t.runtime, &t.playback, &t.services);
 
     runtime_init(&t);
+    t.owners.session.graph = runtime_source_graph;
+    CHECK(mm_source_names_init(&names, 1, MM_TEXT_WINDOWS, 0, NULL) == MM_STORAGE_OK);
+    t.saves.source_names = &names;
+    CHECK(mm_movie_runtime_open(&t.runtime, &t.client, &t.working, 7, 1, &t.services));
+    CHECK(strstr(t.archive.log, "ym") && strstr(t.archive.log, "msK") && names.count == 1);
+    mm_movie_runtime_dispose(&t.runtime, &t.playback, &t.services);
+    CHECK(mm_source_names_dispose(&names) == MM_STORAGE_OK);
+
+    runtime_init(&t);
     CHECK(mm_movie_runtime_open(&t.runtime, &t.client, NULL, 99, 1, &t.services));
     CHECK(!strcmp(t.archive.log, "kuwq+") && !t.busy && !t.title_path && !t.movie.resources && t.movie.actors.stride);
     CHECK(mm_movie_container_commit(&t.saved.container) && !mm_movie_container_commit(&t.saved.container));
@@ -1182,7 +1231,7 @@ static void runtime_lifecycle(void)
     runtime_init(&t);
     CHECK(mm_movie_runtime_open(&t.runtime, &t.client, &t.disguised_bundle, 7, 1, &t.services));
     CHECK(t.saved.containerNamed && t.container_name == t.disguised_bundle && t.title_path == &t.container_name);
-    CHECK(!strcmp(t.archive.log, "kuwq+[orsvsihnsgGymsKTy]"));
+    CHECK(!strcmp(t.archive.log, "kuwq+[orsvsihnsgGysKTy]"));
     mm_movie_runtime_dispose(&t.runtime, &t.playback, &t.services);
 
     for (i = 0; i < 3; ++i)
@@ -1191,7 +1240,7 @@ static void runtime_lifecycle(void)
         CHECK(mm_movie_runtime_open(&t.runtime, &t.client, &t.bundle, 7, 1, &t.services));
         CHECK(t.movie.movieNumber == 7 && t.saved.containerNamed && t.saved.nameValid && !t.saved.readOnly &&
               t.container_name == t.bundle && t.title_path == &t.container_name && !t.busy && !t.discarded);
-        CHECK(!strcmp(t.archive.log, "kuwq+[orsvsihnsgGymsKTy]"));
+        CHECK(!strcmp(t.archive.log, "kuwq+[orsvsihnsgGysKTy]"));
         reset(&t.archive);
         mm_movie_runtime_set_ref(&t.runtime.thumbnail_palette, &t.palette, retain_runtime, release_runtime);
         mm_movie_runtime_set_ref(&t.runtime.thumbnail_palette, &t.palette, retain_runtime, release_runtime);

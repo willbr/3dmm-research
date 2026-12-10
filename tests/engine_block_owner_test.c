@@ -983,7 +983,8 @@ static void archive_directory(void)
     fixture.sources = 0;
     CHECK(mm_archive_reader_directory(reader, &sink, &error) == MM_ARCHIVE_DIRECTORY_OK && fixture.sources == 2);
     retained = mm_archive_reader_movie(reader);
-    CHECK(retained && mm_movie_session_scene(retained, 4, &selected) == MM_MOVIE_OK && selected.number == 12);
+    CHECK(retained && mm_movie_session_contiguous_scenes(retained) == 0 &&
+          mm_movie_session_scene(retained, 4, &selected) == MM_MOVIE_OK && selected.number == 12);
     CHECK(mm_movie_session_source_name(retained, 9, name) == MM_MOVIE_OK && !strcmp(name, "X"));
     fixture.cancel = 1;
     CHECK(mm_archive_reader_directory(reader, &sink, &error) == MM_ARCHIVE_DIRECTORY_CANCELLED &&

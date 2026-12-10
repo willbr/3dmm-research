@@ -5870,9 +5870,16 @@ and diagnostics. Studio's open and save tag scan borrows the admitted graph
 and resolves the current movie root. New documents can scan their working
 cache before a session is attached.
 
-Next, move Studio source-name installation into the C89 document open and
-consolidate how both hosts select scene links for their first seek. Preserve
-Studio's contiguous slot rules and Archive's authored scene order.
+Studio's C89 document open installs source names from the admitted session
+after binding the working file and before caching asset tags. The host
+supplies native text conversion and the invalid-ID diagnostic. Studio's
+initial scene count uses one live graph view and stops at the first missing
+or broken slot. The exact-slot lookup and Archive's authored-order walk
+resolve their targets through the same C89 link reader.
+
+Next, share preparation of the selected scene and its initial authored
+frame. Keep Studio's prior-scene recovery and Marcus's staged publication
+when load or seek fails.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

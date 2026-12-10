@@ -161,7 +161,6 @@ int mm_movie_load(MMMovieState *m, void *path, MMU32 number, const MMMovieOwnerS
     MMMovieState loaded;
     MovieLoad load;
     MMMovieSessionAdmission admission = {NULL, prepare_movie, 0, {0}};
-    MMU32 scene_number;
     mm_movie_state_init(&loaded, m->title.unit);
     if (s->release_resources)
         loaded.resource_owner = MOVIE_HOST_RESOURCES;
@@ -179,8 +178,7 @@ int mm_movie_load(MMMovieState *m, void *path, MMU32 number, const MMMovieOwnerS
         return 0;
     }
     mm_chunk_title_read(&loaded.title, loaded.resources, MM_MOVIE_CHUNK, loaded.movieNumber, &s->titles);
-    while (mm_movie_session_scene_number(loaded.session, (MMU32)loaded.sceneCount, &scene_number) == MM_MOVIE_OK)
-        ++loaded.sceneCount;
+    loaded.sceneCount = (MMI32)mm_movie_session_contiguous_scenes(loaded.session);
     replace(m, &loaded, s);
     return 1;
 }

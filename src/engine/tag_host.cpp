@@ -28,7 +28,6 @@
 
 ***************************************************************************/
 #include "soc_core.h"
-#include "engine_movie_source.h"
 #include "mm/movie_session.h"
 #include "resource_archive_host.h"
 #include "mm/native_archive_file.h"
@@ -249,12 +248,6 @@ bool TagManager::FMergeGstSource(PStringTable_GST pgst, short bo, short osk)
         },
         [](void *, MMI32) { Bug("Invalid sid"); }};
     return mm_source_names_merge(&_names, &input, bo == kboOther) != 0;
-}
-
-bool TagManager::FMergeMovieSources(const MMMovieSession *movie)
-{
-    return mm_source_names_merge_movie(&_names, movie, EngineMovieSource::ConvertWidth, nullptr,
-                                       [](void *, MMI32) { Bug("Invalid sid"); }) != 0;
 }
 
 /***************************************************************************

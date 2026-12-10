@@ -259,7 +259,8 @@ MMMovieRuntimeServices Movie::_RuntimeServices(RuntimeHost *host)
     s.release = ReleaseRuntimeRef;
     s.discard_document = [](void *p) { static_cast<RuntimeHost *>(p)->movie->Release(); };
     s.missing_saved_file = [](void *) { Bug("Hey, we just opened this file!"); };
-    s.merge_sources = [](void *, const MMMovieSession *movie) { vptagm->FMergeMovieSources(movie); };
+    s.source_name_convert = KauaiArchiveConvertText;
+    s.invalid_source_id = [](void *, MMI32) { Bug("Invalid sid"); };
     s.cache_tags = [](void *, MMTagList *tags) -> int { return vptagm->FCacheTagList(tags); };
     s.resume_audio = [](void *) { if (vpsndm) vpsndm->ResumeAll(); };
     s.stop_playback = [](void *p) {

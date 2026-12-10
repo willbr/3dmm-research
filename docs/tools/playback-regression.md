@@ -47916,3 +47916,32 @@ All 256 seek comparisons and 72 comparison statuses matched
 inconclusive comparisons repeated.
 
 Evidence is in `tmp/c89-movie-source-admission`.
+
+## Studio source-name installation and shared scene-link resolution (10 December 2026)
+
+Studio's C89 open installs authored source names from the admitted session
+between save-file binding and tag caching. The C++ host still supplies text
+conversion and the invalid-ID diagnostic. The headless runtime fixture reads
+and installs a source from the opened archive and verifies that tag caching
+sees it. Studio counts contiguous slots from one graph view. The exact-slot
+lookup shares its child target resolver with the Archive authored-order
+walk. The sparse-scene fixture verifies that Studio's contiguous count stops
+at the gap and Archive can still resolve the later authored slot.
+
+All 50 selected x64 checks and 11 selected x86 checks passed. The changed C
+sources compiled under strict C89 for Linux. The Studio round-trip movie,
+61,552-byte edit trace, 306,720-byte template trace, and all 18 fingerprints
+matched the baseline. The Preview media fixture passed and preserved the
+working template archive on disk. Marcus rebuilt and relaunched. The
+source-6 and storyboard VMM fixtures matched five sampled and repeated
+seeks and removed their private workspaces on close.
+
+All nine Studio VMM workflow checks passed. Six VMM saves, the stock
+movie, and three captures matched the previous build byte for byte.
+Retail suite `20261210T151719Z-52e2498c` completed all 24 runs, with
+eight cached retail observations and 16 fresh Studio and Marcus runs.
+All 256 seek comparisons and 72 comparison statuses matched
+`20261210T150838Z-7a98f9f4`. The existing 15 differences and 21
+inconclusive comparisons repeated.
+
+Evidence is in `tmp/c89-document-source-names`.
