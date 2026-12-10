@@ -335,6 +335,71 @@ int mm_vfs_mount(MMVfs *vfs, const char *source, const MMVfsMount *files, size_t
 {
     return mount(vfs, source, files, count, replace, NULL, NULL);
 }
+
+typedef struct DirectoryMounts
+{
+    MMVfsMount *files;
+    size_t count, capacity;
+    int status;
+} DirectoryMounts;
+
+static int stage_directory_file(void *context, const MMVfsMount *file)
+{
+    DirectoryMounts *directory = context;
+    char *name, *location;
+    MMVfsMount *next;
+    if (!file->name || !file->location || !*file->location)
+    {
+        directory->status = MM_VFS_NAME;
+        return 0;
+    }
+    if (strrchr(file->name, '.') == file->name || !mm_vfs_is_portable_member(file->name))
+        return 1;
+    if (directory->count == directory->capacity)
+    {
+        const size_t limit = (size_t)-1 / sizeof(*next);
+        const size_t capacity = directory->capacity ? directory->capacity * 2 : 8;
+        if (capacity > limit || !(next = realloc(directory->files, capacity * sizeof(*next))))
+        {
+            directory->status = MM_VFS_MEMORY;
+            return 0;
+        }
+        directory->files = next;
+        directory->capacity = capacity;
+    }
+    name = copy(file->name);
+    location = copy(file->location);
+    if (!name || !location)
+    {
+        free(name);
+        free(location);
+        directory->status = MM_VFS_MEMORY;
+        return 0;
+    }
+    next = directory->files + directory->count++;
+    next->name = name;
+    next->location = location;
+    return 1;
+}
+
+int mm_vfs_mount_directory(MMVfs *vfs, const char *source, const char *directory, MMVfsDirectoryRead *read, void *context)
+{
+    DirectoryMounts staged = {0};
+    size_t i;
+    int status = read(context, directory, stage_directory_file, &staged);
+    if (staged.status != MM_VFS_OK)
+        status = staged.status;
+    if (status == MM_VFS_OK)
+        status = mm_vfs_mount(vfs, source, staged.files, staged.count, 0);
+    for (i = 0; i < staged.count; ++i)
+    {
+        free((void *)staged.files[i].name);
+        free((void *)staged.files[i].location);
+    }
+    free(staged.files);
+    return status;
+}
+
 int mm_vfs_replace_portable(MMVfs *vfs, const MMVfsMount *files, size_t count, const MMVfsPortableCheck *check)
 {
     return mm_vfs_stage_portable(vfs, files, count, check, NULL);

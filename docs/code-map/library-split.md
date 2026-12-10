@@ -3491,6 +3491,13 @@ weak references so completed previews can remove their workspaces.
 The same lease owns the bundled font catalogue. Preview helpers bind
 an explicit origin or font directory by retaining the selected input.
 
+Marcus's C89 stock mount step detects retail media, reads the Studio
+preferences snapshot and applies the shared stock precedence rules.
+Studio and Marcus both stage regular `.3cn` and `.3th` directory members
+through the C89 VFS. A scan or filename collision aborts the directory
+mount before publishing any entries. Host callbacks supply filesystem
+metadata, decoded preferences and managed manifest validation.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

@@ -206,7 +206,7 @@ void DeferredDependencies()
 void StockMounts(const fs::path &root, const fs::path &privateSettings)
 {
     const auto &nick = StudioPacks::Definitions()[0];
-    const auto disc = root / "disc";
+    const auto disc = root / fs::u8path(u8"disc-\u6f22");
     const auto base = disc / "3D Movie Maker";
     const auto shortName = base / nick.sourceFolder, title = base / nick.sourceTitle, sibling = disc / nick.sourceTitle;
     for (const auto &directory : {shortName, title, sibling})
@@ -220,9 +220,15 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
         Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, "stock.3cn"), sibling / "stock.3cn"));
     }
     fs::copy_file(root / "second.3cn", shortName / "stock.3cn");
+    fs::copy_file(root / "first.3cn", shortName / "cover.3TH");
+    Write(shortName / ".3cn", "not a mounted content leaf");
+    fs::create_directory(shortName / "nested.3cn");
+    Write(shortName / "readme.txt", "ignored");
     {
         MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
         Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, "stock.3cn"), shortName / "stock.3cn"));
+        Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, "cover.3th"), shortName / "cover.3TH"));
+        Check(content.files.Entries(nick.sourceFolder).size() == 2);
     }
     const std::string malformed = "[User]\nExpansionPacks=\"{}\"\n";
     if (!privateSettings.empty())
@@ -238,6 +244,35 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
             Check(!content.files.Mounted(nick.sourceFolder));
         }
         Check(Read(privateSettings) == disabled);
+
+        const auto packFiles = root / "managed-source";
+        fs::create_directory(packFiles);
+        for (const auto &name : nick.files)
+            fs::copy_file(root / "first.3cn", packFiles / name);
+        StudioPacks::Store store(root / "packs");
+        auto stage = store.StageFolder(nick.id, packFiles);
+        const auto generation = stage.generation;
+        store.Publish(stage);
+        const auto installed = store.Inspect(nick.id, {generation});
+        Check(installed.valid);
+        const auto managedSettings =
+            "[User]\nExpansionPacks=\"{\\\"nickelodeon\\\":{\\\"enabled\\\":true,"
+            "\\\"remove\\\":false,\\\"source\\\":3,\\\"generation\\\":\\\"" + generation +
+            "\\\"}}\"\n[user.types]\nExpansionPacks=string\n";
+        Write(privateSettings, managedSettings);
+        {
+            MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
+            Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, nick.files.front()),
+                                 fs::u8path(installed.path) / nick.files.front()));
+            Check(content.files.Entries(nick.sourceFolder).size() == nick.files.size());
+        }
+        Check(fs::remove(fs::u8path(installed.path) / nick.files.front()));
+        {
+            MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
+            Check(!content.files.Mounted(nick.sourceFolder));
+        }
+        Check(Read(privateSettings) == managedSettings);
+
         Write(privateSettings, malformed);
         bool rejected = false;
         try { MarcusContent content((root / "movie.3mm").u8string(), base.u8string()); }

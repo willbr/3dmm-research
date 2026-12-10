@@ -23,6 +23,8 @@ extern "C"
     {
         const char *name, *location;
     } MMVfsMount;
+    typedef int MMVfsVisit(void *, const MMVfsMount *);
+    typedef int MMVfsDirectoryRead(void *, const char *directory, MMVfsVisit *, void *);
     enum MMVfsError
     {
         MM_VFS_OK,
@@ -47,6 +49,10 @@ extern "C"
      * casing and path traversal names are rejected. replace clears this source. */
     int mm_vfs_mount(MMVfs *vfs, const char *source, const MMVfsMount *files, size_t count,
                            int replace);
+    /* The reader visits immediate regular files with borrowed names and
+     * physical locations. It stops on a rejected visit and returns an
+     * MM_VFS status. Stage .3cn and .3th files, then publish them together. */
+    int mm_vfs_mount_directory(MMVfs *, const char *source, const char *directory, MMVfsDirectoryRead *, void *);
     typedef struct MMVfsPortableCheck
     {
         void *context;
@@ -78,7 +84,6 @@ extern "C"
                               size_t *cursor, MMVfsMount *);
     /* Normalize the source once before visiting any members. Visitors borrow
      * entries and must leave the VFS unchanged. Zero stops with MM_VFS_IO. */
-    typedef int MMVfsVisit(void *, const MMVfsMount *);
     int mm_vfs_visit_extension(const MMVfs *, const char *source, const char *extension, MMVfsVisit *, void *);
     const char *mm_vfs_resolve(const MMVfs *vfs, const char *source, const char *name);
     MMVfsFile *mm_vfs_open(const MMVfs *vfs, const char *source, const char *name);

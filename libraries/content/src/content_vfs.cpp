@@ -11,13 +11,6 @@ namespace MM::Content
 {
 namespace
 {
-std::string Fold(std::string value)
-{
-    for (auto &ch : value)
-        if (ch >= 'A' && ch <= 'Z')
-            ch += 'a' - 'A';
-    return value;
-}
 void *OpenFile(void *, const char *location)
 {
     try
@@ -133,16 +126,31 @@ int Vfs::ReplacePortable(const std::vector<File> &files, const MMVfsPortableChec
         return mm_vfs_stage_portable(vfs, mounts, count, &check, previous);
     });
 }
-void Vfs::MountDirectory(const std::string &source, const std::filesystem::path &directory)
+int ReadDirectory(const std::filesystem::path &directory, MMVfsVisit *visit, void *context)
 {
-    std::vector<File> files;
     for (const auto &entry : std::filesystem::directory_iterator(directory))
     {
-        const auto extension = Fold(entry.path().extension().u8string());
-        if (entry.is_regular_file() && (extension == ".3cn" || extension == ".3th"))
-            files.push_back({entry.path().filename().u8string(), entry.path()});
+        if (!entry.is_regular_file())
+            continue;
+        const auto name = entry.path().filename().u8string();
+        const auto physical = std::filesystem::absolute(entry.path()).lexically_normal().u8string();
+        const MMVfsMount file{name.c_str(), physical.c_str()};
+        if (!visit(context, &file))
+            return MM_VFS_IO;
     }
-    Mount(source, files);
+    return MM_VFS_OK;
+}
+void Vfs::MountDirectory(const std::string &source, const std::filesystem::path &directory)
+{
+    std::exception_ptr failure;
+    const auto read = [](void *p, const char *path, MMVfsVisit *visit, void *context) noexcept -> int {
+        try { return ReadDirectory(std::filesystem::u8path(path), visit, context); }
+        catch (...) { *static_cast<std::exception_ptr *>(p) = std::current_exception(); return MM_VFS_IO; }
+    };
+    const auto path = directory.u8string();
+    const auto status = mm_vfs_mount_directory(vfs, source.c_str(), path.c_str(), read, &failure);
+    if (failure) std::rethrow_exception(failure);
+    if (status != MM_VFS_OK) throw std::runtime_error(std::string(mm_vfs_error(status)) + " in " + source);
 }
 void Vfs::MountRetail(const std::filesystem::path &directory, MMStockRetailLayout layout)
 {

@@ -1,14 +1,15 @@
 #include "content.h"
 #include "movie_input.h"
 #include "movie_open.h"
+#include "stock_mounts.h"
 #include "studio_packs.h"
 #include "studio_settings_reader.h"
 #include "studio_vmm_content.h"
 #include "mm/movie_content_resolver.h"
-#include "mm/stock_content.h"
 #include "mm/vmm_dependencies.h"
 #include <cstdlib>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 
 namespace fs = std::filesystem;
@@ -16,44 +17,71 @@ namespace V = MM::V3dmm;
 namespace C = MM::Content;
 namespace
 {
-struct StockMountHost
+struct StockStoreHost
 {
-    C::Vfs &files;
-    const fs::path &base, &parent;
-    const StudioPacks::Store &store;
-    const StudioPacks::Definition &definition;
-    const StudioPacks::Preference &preference;
-    StudioPacks::Info managed;
-    std::exception_ptr error;
+    fs::path &root;
+    std::optional<StudioPacks::Store> store;
+    StudioPacks::Preferences preferences;
+    std::array<MarcusStockPreference, std::tuple_size_v<StudioPacks::Preferences>> rows;
+    StudioPacks::Info installation;
+    std::exception_ptr failure;
 
-    const fs::path &Root(MMStockLocation location) const { return location == MM_STOCK_ADJACENT ? parent : base; }
-    static MMStockStatus Probe(void *context, MMStockLocation location, const char *child)
+    template<class Result, class Operation> static Result Run(void *context, Result failed, Operation operation) noexcept
     {
-        auto &host = *static_cast<StockMountHost *>(context);
-        try
-        {
-            if (location == MM_STOCK_MANAGED)
-            {
-                host.managed = host.store.Inspect(host.definition.id, host.preference);
-                if (!host.managed.installed)
-                    return MM_STOCK_MISSING;
-                return host.managed.valid ? MM_STOCK_READY : MM_STOCK_INVALID;
-            }
-            const auto &root = host.Root(location);
-            return !root.empty() && fs::is_directory(root / child) ? MM_STOCK_READY : MM_STOCK_MISSING;
-        }
-        catch (...) { host.error = std::current_exception(); return MM_STOCK_ERROR; }
+        auto &host = *static_cast<StockStoreHost *>(context);
+        try { return operation(host); }
+        catch (...) { host.failure = std::current_exception(); return failed; }
     }
-    static int Mount(void *context, MMStockLocation location, const char *child, const char *source)
+    static int Probe(void *context, const char *path, int regularFile)
     {
-        auto &host = *static_cast<StockMountHost *>(context);
-        try
-        {
-            const auto path = location == MM_STOCK_MANAGED ? fs::u8path(host.managed.path) : host.Root(location) / child;
-            host.files.MountDirectory(source, path);
-            return host.files.Mounted(source);
-        }
-        catch (...) { host.error = std::current_exception(); return -1; }
+        return Run(context, -1, [&](auto &) {
+            const auto status = fs::status(fs::u8path(path));
+            return regularFile ? fs::is_regular_file(status) : fs::is_directory(status);
+        });
+    }
+    static int ReadDirectory(void *context, const char *path, MMVfsVisit *visit, void *data)
+    {
+        return Run(context, int(MM_VFS_IO), [&](auto &) { return C::ReadDirectory(fs::u8path(path), visit, data); });
+    }
+    static int OpenStore(void *context)
+    {
+        return Run(context, 0, [](auto &host) {
+            const auto settings = fs::u8path(studio_settings_ini_path());
+            const auto overridePath = std::getenv("THREEDMM_PACK_DIR");
+            host.root = overridePath && *overridePath ? fs::u8path(overridePath) : settings.parent_path() / "content/packs";
+            if (!host.root.is_absolute())
+                throw std::runtime_error("THREEDMM_PACK_DIR must be absolute");
+            host.store.emplace(host.root);
+            return 1;
+        });
+    }
+    static int Preferences(void *context, const char *text, size_t bytes, const MarcusStockPreference **rows, size_t *count)
+    {
+        return Run(context, 0, [&](auto &host) {
+            host.preferences = StudioPacks::Parse(std::string(text, bytes));
+            const auto &definitions = StudioPacks::Definitions();
+            for (std::size_t i = 0; i < host.rows.size(); ++i)
+            {
+                const auto &definition = definitions[i];
+                const auto &preference = host.preferences[i];
+                host.rows[i] = {definition.sourceTitle, definition.sourceFolder, preference.enabled, preference.remove};
+            }
+            *rows = host.rows.data();
+            *count = host.rows.size();
+            return 1;
+        });
+    }
+    static MMStockStatus Managed(void *context, size_t pack, const char **path)
+    {
+        return Run(context, MM_STOCK_ERROR, [&](auto &host) {
+            host.installation = host.store->Inspect(StudioPacks::Definitions()[pack].id, host.preferences[pack]);
+            if (!host.installation.installed)
+                return MM_STOCK_MISSING;
+            if (!host.installation.valid)
+                return MM_STOCK_INVALID;
+            *path = host.installation.path.c_str();
+            return MM_STOCK_READY;
+        });
     }
 };
 }
@@ -99,39 +127,20 @@ MarcusContent::MarcusContent(const std::string &input, const std::string &baseDi
 MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &baseDirectory) : impl(new Impl)
 {
     const auto base = baseDirectory.empty() ? fs::path{} : fs::absolute(fs::u8path(baseDirectory));
-    const bool media = !base.empty() && fs::is_regular_file(base / ".marcus-media");
-    files.MountRetail(base, MM_STOCK_RETAIL_DIRECT);
-    auto settings = fs::u8path(studio_settings_ini_path());
-    const auto overridePath = std::getenv("THREEDMM_PACK_DIR");
-    impl->root = overridePath && *overridePath ? fs::u8path(overridePath) : settings.parent_path() / "content/packs";
-    if (!impl->root.is_absolute())
-        throw std::runtime_error("THREEDMM_PACK_DIR must be absolute");
-    std::string preferenceText;
-    if (!media)
+    const auto directory = base.u8string(), adjacent = base.parent_path().u8string();
+    StockStoreHost stock{impl->root, {}, {}, {}, {}, {}};
+    const MarcusStockServices stockServices{&stock, StockStoreHost::Probe, StockStoreHost::ReadDirectory,
+        StockStoreHost::OpenStore, StockStoreHost::Preferences, StockStoreHost::Managed};
+    MarcusStockMountError mountError{};
+    const auto stockResult = marcus_mount_stock(files.Handle(), directory.c_str(), adjacent.c_str(), &stockServices, &mountError);
+    if (stock.failure) std::rethrow_exception(stock.failure);
+    if (stockResult == MARCUS_STOCK_SETTINGS)
+        throw std::runtime_error("Cannot read Studio's expansion preferences");
+    if (stockResult != MARCUS_STOCK_OK)
     {
-        char *text;
-        std::size_t length;
-        const auto result = studio_settings_read_string("User", "ExpansionPacks", &text, &length);
-        if (result == MM_INI_ERROR)
-            throw std::runtime_error("Cannot read Studio's expansion preferences");
-        if (result == MM_INI_FOUND)
-        {
-            const std::unique_ptr<char, decltype(&std::free)> owned(text, std::free);
-            preferenceText.assign(owned.get(), length);
-        }
-    }
-    const auto preferences = StudioPacks::Parse(preferenceText);
-    StudioPacks::Store libraries(impl->root);
-    const auto parent = base.parent_path();
-    for (std::size_t i = 0; i < preferences.size(); ++i)
-    {
-        const auto &preference = preferences[i];
-        const auto &definition = StudioPacks::Definitions()[i];
-        StockMountHost host{files, base, parent, libraries, definition, preference, {}, {}};
-        const MMStockMount services{&host, StockMountHost::Probe, StockMountHost::Mount};
-        if (!mm_stock_mount_expansion(media ? MM_STOCK_MEDIA : MM_STOCK_LOOSE, preference.enabled, preference.remove,
-                                      definition.sourceTitle, definition.sourceFolder, &services))
-            std::rethrow_exception(host.error);
+        if (mountError.vfs_status == MM_VFS_MEMORY) throw std::bad_alloc();
+        if (mountError.source) throw std::runtime_error(std::string(mm_vfs_error(mountError.vfs_status)) + " in " + mountError.source);
+        throw std::runtime_error("Cannot mount stock movie content.");
     }
     struct InputHost
     {

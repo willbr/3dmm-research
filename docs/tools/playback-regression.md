@@ -47150,3 +47150,32 @@ matched suite `20261210T094525Z-63ff596e`. The prior sampled-audio and
 timing differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-marcus-native-input`.
+
+## C89 Marcus stock mounts (10 December 2026)
+
+Marcus's C89 stock preparation detects the retail media layout, reads
+the Studio preference snapshot and applies the shared expansion
+precedence rules. The content checks covered an empty short-name
+folder, adjacent media content, disabled preferences, a valid managed
+pack and an invalid managed pack that suppresses loose fallback. The
+fixtures exercised a non-ASCII content root.
+
+Studio and Marcus use the same C89 directory mount transaction. The
+VFS check confirmed `.3cn` and `.3th` filtering, rejection of a case
+collision, and rollback when a directory scan fails after returning
+entries.
+
+All 42 selected SDL x64 checks passed, including strict C89, Studio
+pack tests and the C Preview playback check. The VFS and Marcus content
+checks also passed on x86. Eight Marcus headless checks passed with the
+rebuilt x86 ASM helper. Storyboard and sound authoring ran from a
+non-ASCII temporary directory. Six sound saves, 48 storyboard payloads
+and child links, seven seek images, four scene ranges, and dependency
+order matched the preceding build. Marcus relaunched after rebuilding.
+
+Suite `20261210T101743Z-fa477c31` completed all 18 runs, including 12
+fresh Studio and Marcus runs. The 136 seek hashes and 54 comparison
+results matched suite `20261210T100329Z-b3b81c90`. The prior sampled-audio
+and timing differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-marcus-stock-content`.

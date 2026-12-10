@@ -5699,10 +5699,16 @@ extraction by entry slot. Listing, cancellation and an expired selection
 leave no private files behind. A browser open result retains its verified
 selection until the player takes it.
 
-Next, move the remaining content preparation in Marcus's C++ host into
-C89. Start with stock expansion selection and directory mounting, then
-bind portable package defaults and the package catalogue through the
-shared movie content resolver.
+C89 now prepares Marcus's retail and stock mounts before movie admission.
+It detects the media layout, reads the Studio preference snapshot, and
+chooses managed or loose directories in the existing order. Studio and
+Marcus share the C89 directory transaction for `.3cn` and `.3th` files.
+The filesystem and managed manifest readers supply directory entries and
+installation status to the transaction.
+
+Next, bind portable package defaults and the package catalogue through
+the shared C89 movie content resolver. Keep catalogue order and roll back
+dependency declarations when package mounting fails.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

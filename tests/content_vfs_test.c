@@ -104,6 +104,42 @@ static int portable_mounts(MMVfs *vfs)
     CHECK(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "Z.3cn"), "archive"));
     return 0;
 }
+
+static int scan_directory(void *context, const char *directory, MMVfsVisit *visit, void *mounts)
+{
+    const MMVfsMount files[] = {{"P.3CN", "pack"}, {"cover.3TH", "cover"}, {".3cn", "hidden"},
+                                {"readme.txt", "readme"}};
+    const MMVfsMount collision = {"p.3cn", "other"};
+    const int mode = *(const int *)context;
+    size_t i;
+    if (strcmp(directory, "fixture"))
+        return MM_VFS_IO;
+    for (i = 0; i < sizeof(files) / sizeof(files[0]); ++i)
+        if (!visit(mounts, files + i))
+            return MM_VFS_IO;
+    if (mode == 1)
+        return MM_VFS_IO;
+    if (mode == 2 && !visit(mounts, &collision))
+        return MM_VFS_IO;
+    return MM_VFS_OK;
+}
+
+static int directory_mounts(MMVfs *vfs)
+{
+    int mode = 1;
+    CHECK(mm_vfs_mount_directory(vfs, "pack", "fixture", scan_directory, &mode) == MM_VFS_IO);
+    CHECK(!mm_vfs_mounted(vfs, "pack"));
+    mode = 2;
+    CHECK(mm_vfs_mount_directory(vfs, "pack", "fixture", scan_directory, &mode) == MM_VFS_CASE);
+    CHECK(!mm_vfs_mounted(vfs, "pack"));
+    mode = 0;
+    CHECK(mm_vfs_mount_directory(vfs, "pack", "fixture", scan_directory, &mode) == MM_VFS_OK);
+    CHECK(!strcmp(mm_vfs_resolve(vfs, "pack", "p.3cn"), "pack"));
+    CHECK(!strcmp(mm_vfs_resolve(vfs, "pack", "cover.3th"), "cover"));
+    CHECK(!mm_vfs_resolve(vfs, "pack", ".3cn") && !mm_vfs_resolve(vfs, "pack", "readme.txt"));
+    return 0;
+}
+
 typedef struct StockCase
 {
     MMStockStatus managed, external, root_short, root_title, parent_short, parent_title;
@@ -325,6 +361,7 @@ int main(void)
     position = mm_vfs_tell(file);
     CHECK(position.high == 1 && position.low == 2 && memory.last.high == 0);
     CHECK(portable_mounts(vfs) == 0);
+    CHECK(directory_mounts(vfs) == 0);
     CHECK(mm_vfs_mount(vfs, "v3dmm", NULL, 0, 1) == MM_VFS_OK);
     CHECK(!mm_vfs_mounted(vfs, "v3dmm") && mm_vfs_mounted(vfs, "3dmovie"));
     mm_vfs_destroy(vfs);
