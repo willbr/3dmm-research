@@ -184,17 +184,14 @@ extern "C"
         MM_MOVIE_SCENE_CLEAR_VIEW,
         MM_MOVIE_SCENE_STOP_PLAYBACK,
         MM_MOVIE_SCENE_LOAD,
-        MM_MOVIE_SCENE_SET_FRAME,
         MM_MOVIE_SCENE_RESET_FRAMING,
         MM_MOVIE_SCENE_SET_PLAYBACK,
         MM_MOVIE_SCENE_SYNC_OBJECTS,
-        MM_MOVIE_SCENE_READ_SOUNDS,
-        MM_MOVIE_SCENE_CANCEL_PREVIEWS,
-        MM_MOVIE_SCENE_SEEK_PLAYBACK
+        MM_MOVIE_SCENE_READ_SOUNDS
     } MMMovieSceneCursorEffect;
     typedef struct MMMovieSceneCursorRequest
     {
-        MMI32 scene, frame;
+        MMI32 scene;
         int keep_framing, keep_audio;
     } MMMovieSceneCursorRequest;
     typedef struct MMMovieSceneCursorServices
@@ -210,10 +207,8 @@ extern "C"
      * Admission supplies the scene's range, camera, background and actor edits.
      * A switch clears the old selection first and publishes the new index
      * only after playback, objects and sounds are ready. A failed switch
-     * retains the effects already applied. Seek cancels temporary previews
-     * before validation and resets playback after successful frame evaluation. */
+     * retains the effects already applied. */
     int mm_movie_scene_cursor_select(MMI32 scene, size_t count, unsigned flags, const MMMovieSceneCursorServices *);
-    int mm_movie_scene_cursor_seek(long frame, const MMMovieSceneCursorServices *);
 
     typedef struct MMMovieRangeEdit
     {

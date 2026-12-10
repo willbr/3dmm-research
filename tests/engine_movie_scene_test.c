@@ -1078,14 +1078,14 @@ static int undo_insertion_ownership(void)
 typedef struct Cursor
 {
     MMPolledMovie playback;
-    MMI32 selected, frame;
+    MMI32 selected;
     int keep_audio, keep_framing, count, fail, failure;
     char trace[24];
 } Cursor;
 
 static int cursor_effect(void *p, MMMovieSceneCursorEffect effect, MMMovieSceneCursorRequest *request)
 {
-    static const char steps[] = "CSLFIVOWXH";
+    static const char steps[] = "CSLIVOW";
     Cursor *c = (Cursor *)p;
     if (c->count >= (int)sizeof(c->trace) - 1)
         return -99;
@@ -1098,9 +1098,6 @@ static int cursor_effect(void *p, MMMovieSceneCursorEffect effect, MMMovieSceneC
     case MM_MOVIE_SCENE_LOAD:
         c->keep_framing = request->keep_framing;
         c->keep_audio = request->keep_audio;
-        break;
-    case MM_MOVIE_SCENE_SET_FRAME:
-        c->frame = request->frame;
         break;
     default:
         break;
@@ -1145,17 +1142,6 @@ static int cursor_operations(void)
     c.fail = MM_MOVIE_SCENE_LOAD;
     c.failure = -7;
     CHECK(mm_movie_scene_cursor_select(0, 2, keep, &services) == -7 && !strcmp(c.trace, "CL"));
-    cursor_clear_trace(&c);
-    CHECK(!mm_movie_scene_cursor_seek(4, &services) && !strcmp(c.trace, "X"));
-    c.selected = 0;
-    c.fail = MM_MOVIE_SCENE_SET_FRAME;
-    c.failure = 0;
-    cursor_clear_trace(&c);
-    CHECK(!mm_movie_scene_cursor_seek(4, &services) && !strcmp(c.trace, "XF") && c.playback.finished);
-    c.fail = -1;
-    cursor_clear_trace(&c);
-    CHECK(mm_movie_scene_cursor_seek(-2, &services) == 1 && !strcmp(c.trace, "XFHO"));
-    CHECK(c.frame == -2 && c.selected == 0 && c.playback.restore_audio && !c.playback.finished);
     return 0;
 }
 

@@ -437,16 +437,24 @@ int mm_preview_frame_stage_range(MMPreviewSession *session, MMI32 first, MMI32 l
     return mm_preview_live_range(&session->live, first, last);
 }
 
-static void begin_range_seek(void *context)
+static void begin_navigation_seek(void *context)
 {
     (void)context;
     mm_preview_actor_diagnostics()->begin(NULL);
 }
 
+int mm_preview_frame_seek_cursor(MMPreviewSession *session, long frame, const MMPreviewCursorSeek *cursor, int *detail)
+{
+    MMPreviewLiveServices services = file_seek_services(session);
+    services.begin_seek = begin_navigation_seek;
+    return mm_preview_session_seek_cursor(session, frame,
+        session->live.actor_view == mm_preview_frame_file_actor_view ? &services : NULL, cursor, detail);
+}
+
 int mm_preview_frame_extend_range(MMPreviewSession *session, int direction, const MMPreviewRangeExtension *edit)
 {
     MMPreviewLiveServices services = file_seek_services(session);
-    services.begin_seek = begin_range_seek;
+    services.begin_seek = begin_navigation_seek;
     return mm_preview_session_extend_range(session, direction,
         session->live.actor_view == mm_preview_frame_file_actor_view ? &services : NULL, edit);
 }

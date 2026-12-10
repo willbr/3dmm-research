@@ -48313,3 +48313,42 @@ and Marcus. All four fresh runs completed and matched all 62 seek images,
 their frame sequences, and seek fidelity.
 
 Evidence is in `tmp/c89-view-replay`.
+
+## C89 manual and undo playhead seeks (10 December 2026)
+
+The preview session now runs direct frame seeks, time-based seeks, and
+undo's final frame seek. The headless fixture checks cancellation before
+selection and frame validation, an evaluation rejection, and capture
+failure after evaluation and playback reset. It retries at a negative
+frame and verifies the captured object row belongs to the new frame.
+
+The changed C sources and headless fixtures compiled under strict C89
+for Linux. All 36 selected x86 checks and 78 of 79 selected x64 checks
+passed, including engine undo, Marcus player and time navigation,
+Preview frame, and storyboard. The legacy x64 `scene-content` check
+reproduced fingerprint `BB3465F6` against the expected `471C3FEA`
+with a byte-identical 31,048-byte trace. The successful 9,900-byte Studio
+camera and scene edit trace also matched the previous build.
+
+The Studio round-trip movie, edit and template traces, and all 18
+fingerprints matched the previous build. Preview media preserved the
+working templates. Marcus rebuilt and relaunched. Source-6 and storyboard
+VMM checks matched all five sampled and repeated seeks and released
+their temporary workspaces.
+
+All nine Studio VMM workflow checks passed on both builds. Six VMM
+saves, the stock movie, and three captures matched byte for byte. Both
+builds removed their private workspaces.
+
+Retail suite `20261210T172533Z-5553ccaf` completed 24 runs with eight
+retained retail observations and 16 fresh Studio and Marcus captures.
+It matched all 256 seek results and 72 comparison statuses in suite
+`20261210T171509Z-d845e75a`, including 15 existing differences and 21
+inconclusive comparisons.
+
+The Marcus camera and range saves matched the previous build byte for
+byte. Focused suite `20261210T172715Z-3a7d1ed8` reopened both saves in
+retail and Marcus. All four fresh runs completed and matched all 62
+seek images, frame sequences, and seek fidelity.
+
+Evidence is in `tmp/c89-playhead-seek`.

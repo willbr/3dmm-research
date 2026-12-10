@@ -225,6 +225,26 @@ extern "C"
                                                   const MMMovieActorTrackJournal *, MMI32 *selection,
                                                   const MMPreviewSceneHost *);
     int mm_preview_session_seek_frame(MMPreviewSession *, MMI32 frame, const MMPreviewLiveServices *);
+    struct MMPreviewObjectRows;
+    typedef struct MMPreviewCursorSeek
+    {
+        void *context;
+        int (*cancel_previews)(void *);
+        struct MMPreviewObjectRows *objects;
+    } MMPreviewCursorSeek;
+    typedef enum MMPreviewCursorSeekResult
+    {
+        MM_PREVIEW_CURSOR_SEEK_REJECTED,
+        MM_PREVIEW_CURSOR_SEEK_EVALUATION,
+        MM_PREVIEW_CURSOR_SEEK_CAPTURE,
+        MM_PREVIEW_CURSOR_SEEK_OK
+    } MMPreviewCursorSeekResult;
+    /* Cancel previews before validating the selection and frame. Evaluate
+     * the frame, reset playback, then capture the visible object rows.
+     * On capture failure the evaluated frame and reset playback remain
+     * live. Detail receives the MM_PREVIEW_LIVE or MM_STORAGE failure. */
+    MMPreviewCursorSeekResult mm_preview_session_seek_cursor(MMPreviewSession *, long frame,
+        const MMPreviewLiveServices *, const MMPreviewCursorSeek *, int *detail);
     int mm_preview_session_apply_camera_edits(MMPreviewSession *, const MMPreviewLiveCameraEdits *,
                                               const MMPreviewLiveServices *, const MMPreviewLiveServices *recovery);
     /* Restore bounds and camera cuts for the attached scene as one view.

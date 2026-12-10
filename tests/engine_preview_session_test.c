@@ -3,10 +3,12 @@
 #include "mm/native_named_file.h"
 #include "mm/native_text.h"
 #include "mm/preview_admission.h"
+#include "mm/preview_objects.h"
 #include "mm/private_archive_cache.h"
 #include "mm/scene_data.h"
 #include "mm/scene_edit.h"
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -686,6 +688,109 @@ static void record_stop(void *context)
     ++*(int *)context;
 }
 
+typedef struct CursorSeekFixture
+{
+    MMPreviewSession *session;
+    MMPreviewObjectRows *objects;
+    MMI32 evaluated_frame;
+    int cancellations, evaluations, clears, reject_cancel;
+} CursorSeekFixture;
+
+static int cancel_cursor_preview(void *context)
+{
+    CursorSeekFixture *fixture = context;
+    ++fixture->cancellations;
+    return !fixture->reject_cancel;
+}
+
+static const MMPreviewActor *cursor_actor_view(const void *actor)
+{
+    return actor;
+}
+
+static int evaluate_cursor_actor(void *context, void *object, MMI32 frame)
+{
+    CursorSeekFixture *fixture = context;
+    MMPreviewActor *actor = object;
+    assert(fixture->cancellations > fixture->evaluations);
+    fixture->evaluated_frame = frame;
+    actor->number = (MMU32)(frame + 20);
+    ++fixture->evaluations;
+    return 1;
+}
+
+static void clear_cursor_audio(void *context)
+{
+    CursorSeekFixture *fixture = context;
+    assert(fixture->session->live.status.frame == fixture->evaluated_frame);
+    assert(fixture->session->playback.presentation.cursor.finished && !fixture->objects->count);
+    ++fixture->clears;
+}
+
+static void dispose_cursor_actor(void *context, void *actor)
+{
+    (void)context;
+    (void)actor;
+}
+
+static void cursor_seek_tests(void)
+{
+    MMPreviewSession p;
+    MMPreviewSessionServices dispose = {0};
+    MMPreviewLiveServices seek = {0};
+    MMPreviewObjectRows objects;
+    MMPreviewActor actor = {0};
+    CursorSeekFixture fixture = {0};
+    MMPreviewCursorSeek cursor = {NULL, cancel_cursor_preview, NULL};
+    Host storage = {0};
+    MMStorageAllocator allocator = {NULL, resize, release_storage};
+    int detail = 99;
+    allocator.context = &storage;
+    assert(mm_preview_session_init(&p, NULL) && mm_preview_object_rows_init(&objects, &allocator));
+    dispose.actor_release = dispose_cursor_actor;
+    fixture.session = &p;
+    fixture.objects = cursor.objects = &objects;
+    seek.context = cursor.context = p.playback.audio.context = &fixture;
+    seek.actor_seek = evaluate_cursor_actor;
+    p.playback.audio.clear = clear_cursor_audio;
+    p.live.actor_view = cursor_actor_view;
+    assert(mm_preview_live_adopt(&p.live, &actor) == MM_PREVIEW_LIVE_OK);
+    p.live.status.ready = p.live.status.scene = p.live.status.timeline = 1;
+    p.live.status.first = -3;
+    p.live.status.last = 5;
+    p.live.status.frame = p.live.publication.frame = 1;
+    p.playback.presentation.cursor.finished = 1;
+
+    p.playback.selected = 0;
+    fixture.reject_cancel = 1;
+    assert(mm_preview_session_seek_cursor(&p, -2, &seek, &cursor, &detail) == MM_PREVIEW_CURSOR_SEEK_REJECTED);
+    fixture.reject_cancel = 0;
+    p.playback.selected = -1;
+    assert(mm_preview_session_seek_cursor(&p, -2, &seek, &cursor, &detail) == MM_PREVIEW_CURSOR_SEEK_REJECTED);
+    assert(fixture.cancellations == 2 && !fixture.evaluations && detail == 99);
+    p.playback.selected = 0;
+#if LONG_MAX > 2147483647L
+    assert(mm_preview_session_seek_cursor(&p, 2147483648L, &seek, &cursor, &detail) == MM_PREVIEW_CURSOR_SEEK_REJECTED);
+    assert(fixture.cancellations == 3 && detail == 99);
+#endif
+    assert(mm_preview_session_seek_cursor(&p, 6, &seek, &cursor, &detail) == MM_PREVIEW_CURSOR_SEEK_EVALUATION);
+    assert(detail == MM_PREVIEW_LIVE_FRAME && !fixture.evaluations && !fixture.clears);
+    assert(p.live.status.frame == 1 && p.playback.presentation.cursor.finished);
+
+    storage.fail_alloc = 1;
+    assert(mm_preview_session_seek_cursor(&p, -2, &seek, &cursor, &detail) == MM_PREVIEW_CURSOR_SEEK_CAPTURE);
+    assert(detail == MM_STORAGE_MEMORY && !objects.count && fixture.evaluations == 1 && fixture.clears == 1);
+    assert(p.live.publication.frame == -2 && !p.playback.presentation.cursor.finished &&
+           p.playback.presentation.cursor.restore_audio);
+    storage.fail_alloc = 0;
+    p.playback.presentation.cursor.finished = 1;
+    assert(mm_preview_session_seek_cursor(&p, -1, &seek, &cursor, &detail) == MM_PREVIEW_CURSOR_SEEK_OK);
+    assert(fixture.evaluations == 2 && fixture.clears == 2 && p.live.status.frame == -1);
+    assert(objects.count == 1 && mm_preview_object_rows_data(&objects)->number == 19);
+    mm_preview_object_rows_dispose(&objects);
+    mm_preview_session_dispose(&p, &dispose);
+}
+
 static void camera_edit_tests(void)
 {
     MMPreviewSession p = {0};
@@ -1328,6 +1433,7 @@ int main(int argc, char **argv)
     open_tests(argv[1]);
     open_file_tests(argv[1]);
     source_tests(argv[1], argv[2]);
+    cursor_seek_tests();
     camera_edit_tests();
     restore_scene_view_tests();
     range_extension_tests();

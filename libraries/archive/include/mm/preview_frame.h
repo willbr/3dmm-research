@@ -22,6 +22,7 @@ struct MMSceneReframeTransform;
 struct MMPreviewSession;
 struct MMPreviewSessionPresentationHost;
 struct MMPreviewSessionServices;
+struct MMPreviewCursorSeek;
 struct MMPreviewLiveDefinitions;
 struct MMPreviewLiveStatus;
 struct MMMovieCameraJournal;
@@ -118,6 +119,9 @@ int mm_preview_frame_edit_movie_actors(struct MMPreviewSession *, MMU32 scene, c
  * Both return an MM_PREVIEW_LIVE status. */
 int mm_preview_frame_evaluate(struct MMPreviewSession *, MMI32 frame);
 int mm_preview_frame_seek(struct MMPreviewSession *, MMI32 frame);
+/* Seek an attached playback scene. Returns an MM_PREVIEW_CURSOR_SEEK result
+ * and writes the native evaluation or capture status on failure. */
+int mm_preview_frame_seek_cursor(struct MMPreviewSession *, long frame, const struct MMPreviewCursorSeek *, int *detail);
 /* Stage the live range and move the opening camera key with its first frame.
  * The caller evaluates the target frame and commits or restores the range. */
 int mm_preview_frame_stage_range(struct MMPreviewSession *, MMI32 first, MMI32 last);

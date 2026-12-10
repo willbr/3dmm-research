@@ -16,7 +16,6 @@ int mm_movie_scene_cursor_select(MMI32 scene, size_t count, unsigned flags, cons
     if (scene < 0 || (size_t)scene >= count)
         return 0;
     request.scene = scene;
-    request.frame = 0;
     request.keep_framing = (flags & MM_MOVIE_SCENE_KEEP_FRAMING) != 0;
     request.keep_audio = !initial && (flags & MM_MOVIE_SCENE_KEEP_AUDIO);
 
@@ -62,25 +61,6 @@ failed_load:
         return status < 0 ? status : 0;
     }
     return status;
-}
-
-int mm_movie_scene_cursor_seek(long frame, const MMMovieSceneCursorServices *s)
-{
-    MMMovieSceneCursorRequest request = {0};
-    int status = s->effect(s->context, MM_MOVIE_SCENE_CANCEL_PREVIEWS, &request);
-    if (status <= 0)
-        return status;
-    if (*s->selected < 0 || frame < (-2147483647L - 1) || frame > 2147483647L)
-        return 0;
-    request.scene = *s->selected;
-    request.frame = (MMI32)frame;
-    status = s->effect(s->context, MM_MOVIE_SCENE_SET_FRAME, &request);
-    if (status > 0)
-        status = s->effect(s->context, MM_MOVIE_SCENE_SEEK_PLAYBACK, &request);
-    if (status <= 0)
-        return status;
-    mm_polled_movie_reset(s->playback, 0);
-    return s->effect(s->context, MM_MOVIE_SCENE_SYNC_OBJECTS, &request);
 }
 
 void mm_movie_scene_recover_range(const MMMovieRangeEdit *before, const MMMovieRangeRecoveryServices *s)

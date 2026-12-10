@@ -5950,9 +5950,15 @@ within the restored bounds and recovers the previous view if evaluation
 fails. The undo transaction still installs the sound state and seeks the
 saved playhead in their existing order.
 
-Next, bind the undo transaction's final playhead seek to the C89 session
-and use that path for ordinary Marcus navigation. Preserve the order
-of preview cancellation, evaluation, playback reset, and object capture.
+Marcus frame and time navigation and the final undo seek now use the
+same C89 session operation. It cancels temporary previews, validates the
+selected frame, evaluates the live scene, resets playback, and captures
+the object rows. A failed capture leaves the committed frame and reset
+playback available to the caller.
+
+Next, bring the scene-selection effects into the document session.
+Preserve the opening frame, inspection framing, and continuing audio
+when a playback transition selects another scene.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

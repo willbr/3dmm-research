@@ -20,14 +20,6 @@ int marcus_playback_scene_timing_range(const MarcusScene *scene, MMMovieTimingRa
     return 1;
 }
 
-int marcus_playback_evaluate_frame(MMPreviewSession *session, MMI32 frame,
-                                    const MMPreviewFrameActorDiagnostics *diagnostics)
-{
-    if (diagnostics && diagnostics->begin)
-        diagnostics->begin(NULL);
-    return mm_preview_frame_evaluate(session, frame);
-}
-
 static int prepare_schedule(const MarcusPlaybackSceneView *view, MMI32 scene, MarcusExtendSoundSchedule *extend,
                             void *context)
 {
@@ -131,9 +123,12 @@ static int poll_seek_frame(void *context, MMI32 frame)
     const MarcusPlaybackPoll *poll = context;
     MMPreviewSession *session = poll->view->session;
     const MarcusPlaybackPollHost *host = poll->host;
-    const int status = marcus_playback_evaluate_frame(session, frame, host->diagnostics);
-    const int objects = status == MM_PREVIEW_LIVE_OK ? mm_preview_object_rows_capture(host->objects, &session->live)
-                                                     : MM_STORAGE_OK;
+    int status, objects = MM_STORAGE_OK;
+    if (host->diagnostics && host->diagnostics->begin)
+        host->diagnostics->begin(NULL);
+    status = mm_preview_frame_evaluate(session, frame);
+    if (status == MM_PREVIEW_LIVE_OK)
+        objects = mm_preview_object_rows_capture(host->objects, &session->live);
     return host->frame_result(host->context, status, objects);
 }
 

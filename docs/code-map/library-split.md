@@ -10823,6 +10823,13 @@ Rejected evaluation can recover the previous bounds, camera track, and
 frame. The snapshot transaction still updates sounds before seeking the
 saved playhead.
 
+Marcus uses the C89 session for direct frame seeks, time-based seeks,
+and the final seek of an undo transaction. The session runs preview
+cancellation before checking selection or frame width. It evaluates the
+target, resets playback and captions, and then captures the object rows.
+Separate evaluation and capture results preserve the timing and view
+already published when capture fails.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

@@ -17,10 +17,6 @@ int marcus_playback_scene_timing_range(const MarcusScene *, MMMovieTimingRange *
 struct MMPreviewFrameActorDiagnostics;
 struct MMPreviewObjectRows;
 
-/* Evaluate a frame while the caller controls transport and sound reset. */
-int marcus_playback_evaluate_frame(struct MMPreviewSession *, MMI32 frame,
-                                    const struct MMPreviewFrameActorDiagnostics *);
-
 typedef struct MarcusPlaybackSceneView
 {
     struct MMPreviewSession *session;

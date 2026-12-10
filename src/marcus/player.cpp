@@ -993,11 +993,35 @@ bool CancelPropPreviews(MarcusPlayer *player, MM::Error &error)
     return CheckPlacement(marcus_actor_placement_cancel(&live), error);
 }
 
-bool EvaluateFrame(MMPreviewSession &session, MMI32 frame, MM::Error &error)
+bool SeekPlayhead(MarcusPlayer &movie, long frame, MM::Error &error)
 {
+    struct Host
+    {
+        MarcusPlayer &movie;
+        MM::Error &error;
+        std::exception_ptr failure;
+    } host{movie, error, {}};
+    const MMPreviewCursorSeek cursor{&host,
+        [](void *p) noexcept -> int {
+            auto &h = *static_cast<Host *>(p);
+            try { return CancelPropPreviews(&h.movie, h.error); }
+            catch (...) { h.failure = std::current_exception(); return 0; }
+        },
+        &movie.objects};
+    auto &session = movie.Session();
+    int detail = 0;
     error = {};
-    const int status = marcus_playback_evaluate_frame(&session, frame, mm_preview_actor_diagnostics());
-    return MM::PreviewDiagnostics::CheckFrameEvaluation(session, status, error);
+    const int status = mm_preview_frame_seek_cursor(&session, frame, &cursor, &detail);
+    if (host.failure)
+        std::rethrow_exception(host.failure);
+    if (status == MM_PREVIEW_CURSOR_SEEK_REJECTED)
+        return false;
+    error = {};
+    if (status == MM_PREVIEW_CURSOR_SEEK_EVALUATION)
+        return MM::PreviewDiagnostics::CheckFrameEvaluation(session, detail, error);
+    if (status == MM_PREVIEW_CURSOR_SEEK_CAPTURE)
+        MarcusObjects::CheckCapture(detail);
+    return status == MM_PREVIEW_CURSOR_SEEK_OK;
 }
 
 struct RangeEditHost
@@ -1125,8 +1149,6 @@ struct SceneCursorHost
                 break;
             case MM_MOVIE_SCENE_LOAD:
                 return host.Load(request->scene, request->keep_framing);
-            case MM_MOVIE_SCENE_SET_FRAME:
-                return EvaluateFrame(movie.Session(), request->frame, host.error);
             case MM_MOVIE_SCENE_RESET_FRAMING:
                 movie.inspection_lens.matched = 0;
                 movie.asmResetOrbit = true;
@@ -1140,11 +1162,6 @@ struct SceneCursorHost
                 break;
             case MM_MOVIE_SCENE_READ_SOUNDS:
                 return ReadSoundSheet(&movie, request->scene, host.error);
-            case MM_MOVIE_SCENE_CANCEL_PREVIEWS:
-                return CancelPropPreviews(&movie, host.error);
-            case MM_MOVIE_SCENE_SEEK_PLAYBACK:
-                mm_preview_session_seek_playback(&movie.Session());
-                break;
             }
             return 1;
         }
@@ -1161,12 +1178,6 @@ struct SceneCursorHost
     {
         const auto services = Services();
         return Result(mm_movie_scene_cursor_select(scene, movie.SceneOrder()->count, flags, &services));
-    }
-
-    bool Seek(long frame)
-    {
-        const auto services = Services();
-        return Result(mm_movie_scene_cursor_seek(frame, &services));
     }
 
     bool Result(int status)
@@ -1220,8 +1231,17 @@ int SelectScene(MarcusPlayer *player, int index, bool preserveFraming, bool pres
 MarcusPlaybackTimeHost PlaybackTimeServices(SoundSheetHost &host)
 {
     return {&host, SoundSheetHost::Extend,
-        [](void *p, MMI32 scene) { return SelectScene(&static_cast<SoundSheetHost *>(p)->movie, scene, true); },
-        [](void *p, MMI32 frame) { return marcus_seek(&static_cast<SoundSheetHost *>(p)->movie, frame); }};
+        [](void *p, MMI32 scene) {
+            return SoundSheetHost::Run(p, [=](auto &h) {
+                if (SelectScene(&h.movie, scene, true))
+                    return true;
+                h.error.message = h.movie.error;
+                return false;
+            });
+        },
+        [](void *p, MMI32 frame) {
+            return SoundSheetHost::Run(p, [=](auto &h) { return SeekPlayhead(h.movie, frame, h.error); });
+        }};
 }
 
 struct MovieOpening
@@ -1519,12 +1539,7 @@ struct SnapshotEffectHost
                 return Run(p, [=](auto &h) { return ReadSoundSheet(&h.movie, scene, h.error); });
             },
             [](void *p, MMI32 frame) {
-                return Run(p, [=](auto &h) {
-                    if (marcus_seek(&h.movie, frame))
-                        return true;
-                    h.error.message = h.movie.error;
-                    return false;
-                });
+                return Run(p, [=](auto &h) { return SeekPlayhead(h.movie, frame, h.error); });
             }};
     }
 };
@@ -3191,10 +3206,7 @@ extern "C"
             SoundSheetHost host{*player, error, {}};
             const auto view = host.TimeView();
             const auto services = PlaybackTimeServices(host);
-            const int status = marcus_playback_seek_time(&view, seconds, &services);
-            if (status == MARCUS_PLAYBACK_TIME_SEEK_FAILED)
-                error.message = player->error;
-            return host.Result(status);
+            return host.Result(marcus_playback_seek_time(&view, seconds, &services));
         });
     }
     int marcus_sound_track(const MarcusPlayer *player, int index, MarcusSoundTrack *track)
@@ -3420,9 +3432,7 @@ extern "C"
     }
     int marcus_seek(MarcusPlayer *player, long frame)
     {
-        return Guard(player, [&](MM::Error &error) {
-            return SceneCursorHost{*player, error, {}}.Seek(frame);
-        });
+        return Guard(player, [&](MM::Error &error) { return SeekPlayhead(*player, frame, error); });
     }
     void marcus_stop(MarcusPlayer *player)
     {

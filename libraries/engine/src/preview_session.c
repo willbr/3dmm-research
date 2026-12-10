@@ -9,6 +9,7 @@
 #include "mm/native_text.h"
 #include "mm/preview_actor.h"
 #include "mm/preview_admission.h"
+#include "mm/preview_objects.h"
 #include "mm/scene_data.h"
 #include "mm/scene_edit.h"
 #include "mm/sound_resource.h"
@@ -348,6 +349,12 @@ void mm_preview_session_seek_playback(MMPreviewSession *p)
     mm_preview_playback_reset(&playback->presentation, &p->captions, playback->presentation.clock.was_playing);
     mm_caption_presentation_observe(&p->captions.presentation, p->live.publication.frame);
     mm_graphics_movie_frames_invalidate(&playback->presentation.frames);
+}
+
+static void reset_playback_after_seek(MMPreviewSession *p)
+{
+    mm_preview_session_seek_playback(p);
+    mm_polled_movie_reset(&p->playback.presentation.cursor, 0);
 }
 
 static void select_audio(MMPreviewSession *p, int continuing)
@@ -701,6 +708,20 @@ int mm_preview_session_seek_frame(MMPreviewSession *p, MMI32 frame, const MMPrev
     return mm_preview_live_seek(&p->live, frame, &seek);
 }
 
+MMPreviewCursorSeekResult mm_preview_session_seek_cursor(MMPreviewSession *p, long frame,
+    const MMPreviewLiveServices *services, const MMPreviewCursorSeek *cursor, int *detail)
+{
+    if (cursor->cancel_previews(cursor->context) <= 0 ||
+        p->playback.selected < 0 || frame < (-2147483647L - 1) || frame > 2147483647L)
+        return MM_PREVIEW_CURSOR_SEEK_REJECTED;
+    *detail = services ? mm_preview_session_seek_frame(p, (MMI32)frame, services) : MM_PREVIEW_LIVE_FRAME;
+    if (*detail != MM_PREVIEW_LIVE_OK)
+        return MM_PREVIEW_CURSOR_SEEK_EVALUATION;
+    reset_playback_after_seek(p);
+    *detail = mm_preview_object_rows_capture(cursor->objects, &p->live);
+    return *detail == MM_STORAGE_OK ? MM_PREVIEW_CURSOR_SEEK_OK : MM_PREVIEW_CURSOR_SEEK_CAPTURE;
+}
+
 typedef struct RangeExtension
 {
     MMPreviewSession *session;
@@ -778,8 +799,7 @@ int mm_preview_session_extend_range(MMPreviewSession *p, int direction, const MM
         mm_movie_scene_recover_range(&before, &recovery);
         return 0;
     }
-    mm_preview_session_seek_playback(p);
-    mm_polled_movie_reset(&p->playback.presentation.cursor, 0);
+    reset_playback_after_seek(p);
     edit->publish(edit->context);
     return 1;
 }
@@ -2082,8 +2102,7 @@ static int playback_effect(void *context, MMPolledMovieEffect effect, MMI32 valu
     case MM_POLLED_MOVIE_REWIND:
         if (!host->seek_frame(host->context, value))
             return 0;
-        mm_preview_session_seek_playback(p);
-        mm_polled_movie_reset(&playback->presentation.cursor, 0);
+        reset_playback_after_seek(p);
         break;
     case MM_POLLED_MOVIE_SELECT_SCENE:
         return select_playback_scene(p, value, 1, update->order, host->context, host->select_scene) == MM_PREVIEW_ADMIT_OK;
