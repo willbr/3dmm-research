@@ -5629,9 +5629,14 @@ Failed open enters a fresh scope for cleanup and ends the long operation
 after releasing the partial document. Disposal releases the working
 archive before stopping playback and closing the scene.
 
-Next, route Studio save, autosave, flush, file reassociation and Save Copy
-through the same scope. Preserve the distinction between saving the
-working archive, committing a VMM and writing a copy.
+Studio save, autosave, flush, filename lookup and Save Copy now use the
+same working-save scope. Sound imports also borrow that provider. Save
+Copy retains the original destination for the next normal Save.
+
+Next, move native save path staging and the container filename binding
+into C. Preserve the temporary working path across a named VMM save and
+its independent retry path. Keep portfolio dialogs and client notifications
+in the Studio host.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

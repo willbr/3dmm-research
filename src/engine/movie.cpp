@@ -358,16 +358,12 @@ PMovie Movie::PmvieNew(bool fHalfMode, PMovieClientCallbacks pmcc, Filename *pfn
 ************************************************************ PETED ***********/
 void Movie::Flush(void)
 {
-    SaveHost host(this);
-    auto services = _SaveServices(&host);
-    mm_movie_save_flush(&services);
+    mm_movie_save_dispatch(this, _WithScenes, MM_MOVIE_SAVE_FLUSH, nullptr, 0);
 }
 
 void Movie::ForceSaveAs(void)
 {
-    SaveHost host(this);
-    auto services = _SaveServices(&host);
-    mm_movie_save_release(1, &services);
+    mm_movie_save_dispatch(this, _WithScenes, MM_MOVIE_SAVE_FORGET_NAME, nullptr, 0);
 }
 
 /****************************************************
@@ -926,10 +922,17 @@ MMMovieSoundServices Movie::SoundServices(const MMMovieSaveServices *save)
 int Movie::WithSoundSave(MMMovieSoundOperation operation, void *context)
 {
     AssertBaseThis(0);
-    SaveHost host(this);
-    const auto save = _SaveServices(&host);
-    const auto services = SoundServices(&save);
-    return operation(context, &services);
+    struct Request
+    {
+        MMMovieSoundOperation operation;
+        void *context;
+    } request{operation, context};
+    return _WithScenes(this, [](void *p, const MMMovieSceneServices *scenes) {
+        auto &request = *static_cast<Request *>(p);
+        auto movie = static_cast<PMovie>(scenes->context);
+        const auto sound = movie->SoundServices(scenes->working_save);
+        return request.operation(request.context, &sound);
+    }, &request);
 }
 
 /****************************************************
@@ -1058,9 +1061,7 @@ bool Movie::FInsertMtrl(PMaterial_MTRL pmtrl, PTAG ptag)
 bool Movie::FEnsureAutosave(MMResourceCache **ppcrf)
 {
     AssertThis(0);
-    SaveHost host(this);
-    auto services = _SaveServices(&host);
-    return mm_movie_save_ensure(ppcrf, &services) != 0;
+    return mm_movie_save_dispatch(this, _WithScenes, MM_MOVIE_SAVE_ENSURE_AUTOSAVE, ppcrf, 0) > 0;
 }
 
 /****************************************************
@@ -1145,10 +1146,8 @@ bool Movie::FAutoSave(PFilename pfni, bool fCleanRollCall)
     AssertThis(0);
     AssertNilOrVarMem(static_cast<MMResourceCache *>(_data.resources));
     AssertNilOrPo(pfni, ffniFile);
-    SaveHost host(this);
-    auto services = _SaveServices(&host);
     auto name = pfni ? pfni->CoreValue() : MMFilenameValue{};
-    return mm_movie_autosave(pfni ? &name : nullptr, fCleanRollCall, &services) != 0;
+    return mm_movie_save_dispatch(this, _WithScenes, MM_MOVIE_SAVE_AUTOSAVE, pfni ? &name : nullptr, fCleanRollCall) > 0;
 }
 
 /****************************************************
@@ -1167,10 +1166,8 @@ bool Movie::FGetFni(Filename *pfni)
 {
     AssertThis(0);
     AssertPo(pfni, 0);
-    SaveHost host(this);
-    auto services = _SaveServices(&host);
     auto name = pfni->CoreValue();
-    return mm_movie_save_name(&name, &services) != 0;
+    return mm_movie_save_dispatch(this, _WithScenes, MM_MOVIE_SAVE_GET_NAME, &name, 0) > 0;
 }
 
 /***************************************************************************
@@ -1206,10 +1203,8 @@ bool Movie::FSaveToFni(Filename *pfni, bool fSetFni)
 {
     AssertThis(0);
     AssertNilOrPo(pfni, ffniFile);
-    SaveHost host(this);
-    auto services = _SaveServices(&host);
     auto name = pfni ? pfni->CoreValue() : MMFilenameValue{};
-    return mm_movie_save_to(pfni ? &name : nullptr, fSetFni, &services) != 0;
+    return mm_movie_save_dispatch(this, _WithScenes, MM_MOVIE_SAVE_WRITE, pfni ? &name : nullptr, fSetFni) > 0;
 }
 
 /***************************************************************************
@@ -1240,9 +1235,7 @@ bool Movie::FGetFniSave(Filename *pfni)
 
 bool Movie::_FNeedsContainer()
 {
-    SaveHost host(this);
-    auto services = _SaveServices(&host);
-    return mm_movie_needs_container(&services) != 0;
+    return mm_movie_save_dispatch(this, _WithScenes, MM_MOVIE_SAVE_NEEDS_CONTAINER, nullptr, 0) > 0;
 }
 
 /****************************************************

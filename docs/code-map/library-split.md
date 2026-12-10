@@ -1628,6 +1628,10 @@ shared movie scene scope. The scope supplies the movie owner and working save.
 Failed open can enter a nested scope for disposal. The outer scope keeps the
 long-operation callback alive through document release. Caption edits use the
 same binding for their explicit destination scene.
+`movie_save.c` dispatches Studio's public save operations against the scoped
+working save. Flush and name queries use the saved-file provider retained
+by the movie. Autosave, Save and Save Copy keep their existing stage and
+destination rules. The sound import adapter borrows the same working save.
 `engine-movie-owner-test` covers transactional failure, reference lifetime, cleanup
 order, failed row insertion, both byte orders, invalid rows/extra widths and partial
 save publication. Native persistence checks exercise real files, embedded tags,

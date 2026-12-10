@@ -13,6 +13,50 @@
 #include <string.h>
 #define NIL_NUMBER ((MMU32)0xffffffffUL)
 
+typedef struct MovieSaveRequest
+{
+    MMMovieSaveCommand command;
+    void *value;
+    int flag;
+} MovieSaveRequest;
+
+static int save_in_scope(void *context, const MMMovieSceneServices *scene)
+{
+    const MovieSaveRequest *request = context;
+    const MMMovieSaveServices *save = scene->working_save;
+    if (!save)
+        return 0;
+    switch (request->command)
+    {
+    case MM_MOVIE_SAVE_FLUSH:
+        mm_movie_save_flush(save);
+        return 1;
+    case MM_MOVIE_SAVE_FORGET_NAME:
+        mm_movie_save_release(1, save);
+        return 1;
+    case MM_MOVIE_SAVE_ENSURE_AUTOSAVE:
+        return mm_movie_save_ensure(request->value, save);
+    case MM_MOVIE_SAVE_AUTOSAVE:
+        return mm_movie_autosave(request->value, request->flag, save);
+    case MM_MOVIE_SAVE_GET_NAME:
+        return mm_movie_save_name(request->value, save);
+    case MM_MOVIE_SAVE_WRITE:
+        return mm_movie_save_to(request->value, request->flag, save);
+    case MM_MOVIE_SAVE_NEEDS_CONTAINER:
+        return mm_movie_needs_container(save);
+    }
+    return 0;
+}
+
+int mm_movie_save_dispatch(void *movie, MMMovieSceneScope with_scenes, MMMovieSaveCommand command, void *value, int flag)
+{
+    MovieSaveRequest request;
+    request.command = command;
+    request.value = value;
+    request.flag = flag;
+    return with_scenes(movie, save_in_scope, &request);
+}
+
 void mm_movie_save_init(MMMovieSaveState *state)
 {
     memset(state, 0, sizeof(*state));

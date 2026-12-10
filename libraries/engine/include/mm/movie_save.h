@@ -119,6 +119,21 @@ extern "C"
         MMSceneStoreScope with_scene_store;
         MMMovieArchiveText scene_text;
     } MMMovieSaveServices;
+    typedef enum MMMovieSaveCommand
+    {
+        MM_MOVIE_SAVE_FLUSH,
+        MM_MOVIE_SAVE_FORGET_NAME,
+        MM_MOVIE_SAVE_ENSURE_AUTOSAVE,
+        MM_MOVIE_SAVE_AUTOSAVE,
+        MM_MOVIE_SAVE_GET_NAME,
+        MM_MOVIE_SAVE_WRITE,
+        MM_MOVIE_SAVE_NEEDS_CONTAINER
+    } MMMovieSaveCommand;
+    /* Use one scene scope for a public save operation. ENSURE_AUTOSAVE takes
+     * an optional cache output. AUTOSAVE takes a destination and clean-roll-call
+     * flag. GET_NAME takes a name output. WRITE takes a destination and remember
+     * flag. Path and output values are borrowed until the operation returns. */
+    int mm_movie_save_dispatch(void *movie, MMMovieSceneScope, MMMovieSaveCommand, void *value, int flag);
     /* State owns the saved-file reference; resources remain owned by MovieState.
      * States must be initialized and invoked callbacks present. Temporary-file,
      * tag and asset collection operations require existing working resources.

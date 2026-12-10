@@ -46716,3 +46716,40 @@ ports' mixed PCM differences. Marcus timing and sound-request observation
 and both ports' continuous image alignment remained inconclusive.
 
 Evidence is in `tmp/c89-movie-lifecycle-scope`.
+
+## C89 scoped movie save commands (10 December 2026)
+
+Studio's save, autosave, flush, filename lookup, and container-format
+query use the movie's scoped working-save provider. The sound import
+adapter borrows the same provider. The save fixture checks that scoped
+name lookup and flush keep using the retained saved-file provider and
+that forcing Save As releases the reference and clears the remembered
+name.
+
+All 33 selected SDL x64 and 30 standalone x86 checks passed, including
+strict C89, Marcus C89 and V3dmm. Native SDL x64 and Classic x86
+movie save/load passed. The 29,440-byte save state trace, scene and
+composition traces, and actor and caption traces matched the previous
+build. Studio and Marcus rebuilt, and Marcus relaunched.
+
+Live Studio saved a copy of a `.3MM` and a `.VMM`, leaving each original
+file intact. After extending each movie again, normal Save wrote to the
+original destination and left the copy intact. Separate launches
+reopened all four files and reached the expected last frames. The
+applied expansion, canvas hashes and saved bytes matched the pre-change
+build.
+
+The broader live V3dmm workflow produced identical stock, bundled and
+portable movie files and identical reopened canvases on both builds.
+Both runs stopped at the existing assertion about whether an installed
+expansion stays unapplied when Studio opens a separate stock movie.
+
+Retail, Studio, and Marcus completed all 12 seek and playback runs in
+suite `20261210T073338Z-085e5f85`. Both ports matched all eight retail seek
+images, the eight playback positions in order, and silent PCM. Studio
+matched the absence of sound requests. The normal-save movie repeated
+Studio's frame-timing difference in the pre-change suite
+`20261210T073505Z-16c3ca2c`. Continuous image alignment for both ports and
+Marcus timing and sound-request observation remained inconclusive.
+
+Evidence is in `tmp/c89-movie-persistence-scope`.

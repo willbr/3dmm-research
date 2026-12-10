@@ -1356,6 +1356,17 @@ static int stage_after_publication(void *p, const MMBlockFileServices *files, vo
     assert(t->published == t->data.resources);
     return stage_path(p, files, destination, out);
 }
+static int save_scope(void *movie, MMMovieSceneOperation operation, void *request)
+{
+    Test *t = movie;
+    const MMMovieSaveServices save = t->s;
+    MMMovieSceneServices scenes = {0};
+    scenes.movie = &t->data;
+    scenes.state = &t->scenes;
+    scenes.working_save = &save;
+    return operation(request, &scenes);
+}
+
 static int ownership(void)
 {
     Test t;
@@ -1412,8 +1423,8 @@ static int ownership(void)
     CHECK(mm_movie_save_bind(&t.named, &t.s) && t.saved[0].refs.count == 2 && t.state.nameValid && t.state.readOnly);
     CHECK(t.state.file == &t.saved[0] && t.state.file_provider == &t.archive_files);
     t.s.files = NULL;
-    CHECK(mm_movie_save_name(&output, &t.s) && output.id == 1);
-    mm_movie_save_flush(&t.s);
+    CHECK(mm_movie_save_dispatch(&t, save_scope, MM_MOVIE_SAVE_GET_NAME, &output, 0) && output.id == 1);
+    CHECK(mm_movie_save_dispatch(&t, save_scope, MM_MOVIE_SAVE_FLUSH, NULL, 0));
     CHECK(t.events[t.eventCount - 1] == 200);
     t.s.files = &t.archive_files;
     t.fail = FIND;
@@ -1421,9 +1432,9 @@ static int ownership(void)
     CHECK(!mm_movie_save_bind(&t.named, &t.s) && !t.state.file && !t.state.file_provider &&
           t.saved[0].refs.count == 1 && t.state.nameValid && t.state.readOnly);
     fault = t.eventCount;
-    mm_movie_save_flush(&t.s);
+    CHECK(mm_movie_save_dispatch(&t, save_scope, MM_MOVIE_SAVE_FLUSH, NULL, 0));
     CHECK(t.eventCount == fault);
-    mm_movie_save_release(1, &t.s);
+    CHECK(mm_movie_save_dispatch(&t, save_scope, MM_MOVIE_SAVE_FORGET_NAME, NULL, 0));
     CHECK(!t.state.nameValid);
     output.id = 77;
     CHECK(!mm_movie_save_name(&output, &t.s) && output.id == 77);
