@@ -201,7 +201,7 @@ static int caption_view_count(void *p, MMTextBoxOperation op, MMTextBoxRequest *
 static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
 {
     Object *o = p;
-    MMTextBoxRuntimeServices runtime;
+    MMTextBoxRuntimeServices runtime = {0};
     runtime.context = o;
     runtime.call = caption_view_count;
     return apply(context, &o->caption, &o->box, &runtime);

@@ -83,7 +83,7 @@ static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *reques
 static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
 {
     Object *caption = p;
-    MMTextBoxRuntimeServices services;
+    MMTextBoxRuntimeServices services = {0};
     services.context = caption;
     services.call = caption_call;
     return apply(context, NULL, &caption->caption, &services);

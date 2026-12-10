@@ -1,4 +1,5 @@
 #include "mm/scene_edit.h"
+#include "mm/movie_save.h"
 #include "mm/frame_sound.h"
 #include "mm/movie_undo.h"
 #include "mm/scene_runtime.h"
@@ -19,6 +20,7 @@ typedef struct Edit
     MMFrameSoundQueue sounds;
     MMFrameSoundRequest pending;
     MMSceneOwner owner;
+    MMMovieSaveState save_state;
     MMSceneTrack *frames, *starts;
     MMBackgroundOwner *backgrounds[3];
     MMBackgroundOwnerHost background_host;
@@ -29,7 +31,7 @@ typedef struct Edit
     MMSceneBackgroundUndo cleared_back;
     MMTextBoxState caption;
     void *caption_member;
-    int dirty, insert_fail, fetches, fetch_fail, fetch_fail_all;
+    int insert_fail, fetches, fetch_fail, fetch_fail_all;
     int camera_calls, camera_fail, camera_fail_all, changes, loaded, available, diag[2], event_diag, lights, closes;
     int undo_live, new_fail, commit_fail, commits, clears, not_undoable, switched, seeks, switch_fail, seek_fail,
         flushes, pause_type, edit_binds, history_notices;
@@ -62,12 +64,6 @@ static int insert_into(MMSceneTrack *track, MMI32 i, MMI32 frame, int kind, MMI3
     row.frame = frame;
     row.kind = kind;
     return mm_scene_track_insert(track, i, bytes, value, &row);
-}
-static void dirty(void *p)
-{
-    Edit *e = (Edit *)p;
-    ++e->dirty;
-    note(e, 21);
 }
 static void lights_off(void *p, MMBackgroundResource *background, MMI32 index)
 {
@@ -291,7 +287,7 @@ static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
 {
     Edit *e = (Edit *)p;
     MMTextBoxRuntime box = {0};
-    MMTextBoxRuntimeServices services;
+    MMTextBoxRuntimeServices services = {0};
     services.context = p;
     services.call = caption_view_count;
     return apply(context, &e->caption, &box, &services);
@@ -384,6 +380,7 @@ static void init_edit(Edit *e)
     init(&e->packets);
     allocator.context = e;
     CHECK(mm_scene_owner_init(&e->owner, NULL, 1, &allocator));
+    mm_scene_owner_set_movie(&e->owner, e, &e->save_state);
     e->frames = &e->owner.tracks[MM_SCENE_FRAMES];
     e->starts = &e->owner.tracks[MM_SCENE_STARTS];
     e->frames->storage.min_grow[0] = e->frames->storage.min_grow[1] = 0;
@@ -392,7 +389,6 @@ static void init_edit(Edit *e)
     s->sound.context = e;
     s->sound.events.context = e;
     s->sound.events.owner = &e->owner;
-    s->sound.dirty = dirty;
     s->scene_change = scene_change;
     s->can_notify = available;
     s->loaded = loaded;
@@ -503,14 +499,14 @@ static void test_pause(void)
     MMI32 reason = 0, delay = 0;
     init_edit(&e);
     CHECK(mm_scene_pause_edit(&reason, &delay, &e.s) && e.frames->rows.count == 1 && e.owner.runtime.next_event == 1 &&
-          e.dirty == 1);
+          e.save_state.autosaveDirty);
     reason = 3;
     delay = 13;
-    CHECK(mm_scene_pause_edit(&reason, &delay, &e.s) && reason == 0 && delay == 0 && e.dirty == 1);
+    CHECK(mm_scene_pause_edit(&reason, &delay, &e.s) && reason == 0 && delay == 0 && e.save_state.autosaveDirty);
     reason = 0;
     delay = 0;
     CHECK(mm_scene_pause_edit(&reason, &delay, &e.s) && reason == 3 && delay == 13 && !e.frames->rows.count &&
-          !e.owner.runtime.next_event && e.dirty == 1);
+          !e.owner.runtime.next_event && e.save_state.autosaveDirty);
     add_camera(&e, 1, 1);
     e.owner.runtime.next_event = 1;
     e.owner.data.currentFrame = 3;
@@ -530,7 +526,7 @@ static void test_camera(void)
     MMI32 old;
     init_edit(&e);
     existing_background(&e, 0);
-    CHECK(mm_scene_camera_edit(0, &old, &e.s) && old == 0 && !e.dirty && !e.frames->rows.count);
+    CHECK(mm_scene_camera_edit(0, &old, &e.s) && old == 0 && !e.save_state.autosaveDirty && !e.frames->rows.count);
     CHECK(mm_scene_camera_edit(1, &old, &e.s) && old == 0 && e.owner.runtime.next_event == 1 &&
           mm_background_owner_camera(e.backgrounds[0])->current == 1);
     e.camera_output_check = 1;
@@ -554,12 +550,12 @@ static void test_camera(void)
     e.owner.runtime.next_event = 1;
     e.camera_fail = 1;
     CHECK(!mm_scene_camera_edit(2, &old, &e.s) && old == 1 && camera_value(e.frames, 0) == 2 &&
-          e.dirty == 1);
+          e.save_state.autosaveDirty);
     clean_edit(&e);
     init_edit(&e);
     existing_background(&e, 0);
     e.camera_fail = 1;
-    CHECK(!mm_scene_camera_edit(1, &old, &e.s) && !e.frames->rows.count && !e.owner.runtime.next_event && e.dirty == 1);
+    CHECK(!mm_scene_camera_edit(1, &old, &e.s) && !e.frames->rows.count && !e.owner.runtime.next_event && e.save_state.autosaveDirty);
     clean_edit(&e);
     init_edit(&e);
     existing_background(&e, 0);
@@ -567,7 +563,7 @@ static void test_camera(void)
     e.owner.runtime.next_event = 1;
     e.camera_fail = 1;
     CHECK(!mm_scene_camera_edit(0, &old, &e.s) && e.frames->rows.count == 1 && e.owner.runtime.next_event == 1 &&
-          !e.dirty);
+          !e.save_state.autosaveDirty);
     clean_edit(&e);
     init_edit(&e);
     existing_background(&e, 0);
@@ -619,7 +615,7 @@ static void test_background(void)
             e.fetch_fail_all = 1;
         CHECK(mm_scene_background_edit(&value, &old, &e.s) == (j == 0));
         CHECK(old.number == 0 && e.publications == 1 && !e.first && e.lights == 1);
-        CHECK(e.dirty == 1);
+        CHECK(e.save_state.autosaveDirty);
         if (j == 0)
             CHECK(!e.frames->rows.count && !strcmp(mm_movie_title_text(&e.owner.data.name), "B"));
         else
@@ -634,11 +630,11 @@ static void test_background(void)
     }
     init_edit(&e);
     e.insert_fail = 1;
-    CHECK(!mm_scene_background_edit(&value, &old, &e.s) && e.first && !e.dirty && !e.fetches);
+    CHECK(!mm_scene_background_edit(&value, &old, &e.s) && e.first && !e.save_state.autosaveDirty && !e.fetches);
     clean_edit(&e);
     init_edit(&e);
     e.fetch_fail = 1;
-    CHECK(!mm_scene_background_edit(&value, &old, &e.s) && !e.starts->rows.count && !e.dirty);
+    CHECK(!mm_scene_background_edit(&value, &old, &e.s) && !e.starts->rows.count && !e.save_state.autosaveDirty);
     clean_edit(&e);
     init_edit(&e);
     e.owner.background = e.backgrounds[0];

@@ -143,7 +143,7 @@ struct Test
     int view, inScene, fail, selectionCalls, frame, actorBindings, sceneBindings, sceneScopes, contentBindings;
     int actorSeeks, actorSoundFrames, actorCelReads, failActorCel;
     MMI32 actorSeekFrame;
-    int sceneDirty, sceneSoundFrames, movieSoundBindings, camera, cameraCloses;
+    int sceneSoundFrames, movieSoundBindings, camera, cameraCloses;
     MMU32 sceneInputNumber;
     int actorSoundDirty, invalidates, bars, nuked, error, diagnostics, entire, restore, placeCalls, undoCount;
     int lastUndoCalls, notify, commits, clears, rowChanges;
@@ -448,6 +448,7 @@ static void *read_background_scene(void *p, void *resources, MMU32 number, const
     mm_scene_owner_dispose(&t->scene_owner, &owners);
     if (!mm_scene_owner_init(&t->scene_owner, t, 1, NULL))
         return NULL;
+    mm_scene_owner_set_movie(&t->scene_owner, t, &t->save_state);
     t->scene_owner.data.transition = 1;
     return t;
 }
@@ -668,7 +669,6 @@ static void *scene_sound_fetch(void *p, const MMTag *tag)
     ((Test *)p)->sceneInputNumber = tag->number;
     return NULL;
 }
-static void scene_edit_dirty(void *p) { ++((Test *)p)->sceneDirty; }
 static void scene_sound_frame(void *p, int value) { ((Test *)p)->sceneSoundFrames += value; }
 static void *new_scene_edit_undo(void *p, int kind) { (void)kind; return new_undo(p); }
 static MMSceneBackgroundUndo *scene_background_undo(void *p, void *u) { (void)p; return &((Undo *)u)->background; }
@@ -722,7 +722,6 @@ static void bind_scene_edit(void *p, MMSceneEditServices *out)
     s.sound.movie_sound = scene_sound_movie;
     s.sound.unused_child = scene_sound_unused;
     s.sound.fetch_input = scene_sound_fetch;
-    s.sound.dirty = scene_edit_dirty;
     s.sound.sound_frame = scene_sound_frame;
     s.sound.new_undo = new_undo;
     s.sound.undo_state = scene_sound_undo;
@@ -1519,6 +1518,7 @@ static int seed_scene(Test *t)
 {
     if (!mm_scene_owner_init(&t->scene_owner, t, 1, NULL))
         return 0;
+    mm_scene_owner_set_movie(&t->scene_owner, t, &t->save_state);
     t->scene_owner.background = mm_background_owner_create(&background_host);
     t->scene_owner.data.transition = 1;
     return t->scene_owner.background != NULL;
@@ -1583,12 +1583,12 @@ static int scene_edits(void)
             if (kind == MM_MOVIE_EDIT_CAMERA)
             {
                 CHECK(t.camera == (fail ? 0 : 2) && t.cameraCloses == 1);
-                CHECK(fail || (t.undo.background.camera == 0 && t.sceneDirty == 1 &&
+                CHECK(fail || (t.undo.background.camera == 0 && t.save_state.autosaveDirty == 1 &&
                                mm_scene_track_get(track, 0, &event) && event.kind == MM_SCENE_CHANGE_CAMERA));
             }
             if (kind == MM_MOVIE_EDIT_PAUSE)
             {
-                CHECK(t.sceneDirty == 1 && t.undo.pause.reason == 0 && t.undo.pause.delay == 0);
+                CHECK(t.save_state.autosaveDirty == 1 && t.undo.pause.reason == 0 && t.undo.pause.delay == 0);
                 if (!fail)
                 {
                     MMI32 values[2];
@@ -1631,7 +1631,7 @@ static int scene_edits(void)
         CHECK(mm_movie_edit_scene(MM_MOVIE_EDIT_BACKGROUND_SOUND, &q, &t.s));
         packet = mm_scene_track_payload(track, 0, NULL);
         CHECK(packet->vlm == ((missing & 1) ? 83 : 101) && packet->sty == ((missing & 2) ? 4 : 3));
-        CHECK(!t.sound_cache.live && t.sound_cache.destroyed == !!missing && !t.save_state.autosaveDirty);
+        CHECK(!t.sound_cache.live && t.sound_cache.destroyed == !!missing && t.save_state.autosaveDirty);
         CHECK(q.volume == ((missing & 1) ? -1 : 101) && q.style == ((missing & 2) ? 0 : 3));
         if (missing)
             CHECK(t.events[0] == SOUND_FETCH && t.events[1] == SOUND_RELEASE && t.events[2] == APPLY);
@@ -2163,7 +2163,7 @@ static int backgrounds(void)
             CHECK(t.newScene == (fault != 1) && t.removeScene == (fault >= 3));
             CHECK(t.data.sceneCount == (fault ? 3 : 4) && t.scenes.index == (fault ? 2 : 3));
             CHECK(t.played == (enabled && !fault) && t.flushed == ((!enabled && !fault) || fault >= 3));
-            CHECK(t.sceneDirty == !fault && t.archiveSaves == !fault && t.selectedFrame == (fault ? 9 : 1));
+            CHECK(t.archiveSaves == !fault && t.selectedFrame == (fault ? 9 : 1));
             CHECK(fixture_scene_slot(&t.archive, 100) == 0 && fixture_scene_slot(&t.archive, 101) == 1 &&
                   fixture_scene_slot(&t.archive, 102) == 2 && fixture_scene_slot(&t.archive, 123) == (fault ? -1 : 3));
             CHECK(t.undo.refs == !fault && !t.clears);
@@ -2197,8 +2197,9 @@ static int backgrounds(void)
         mm_background_owner_camera(t.scene_owner.background)->current = t.camera = 2;
         t.fail = fault == 1 ? FAIL_BACKGROUND : fault == 2 ? FAIL_NEW_UNDO : fault == 3 ? FAIL_COMMIT : 0;
         CHECK(mm_movie_add_background(&tag, &t.s) == !fault && t.sceneScopes == 1);
-        CHECK(!t.newScene && !t.removeScene && !t.played && t.save_state.autosaveDirty == !fault &&
-              t.undo.refs == !fault);
+        CHECK(!t.newScene && !t.removeScene && !t.played && t.undo.refs == !fault);
+        /* Replacing an existing background marks the movie before loading its resources. */
+        CHECK(t.save_state.autosaveDirty);
         CHECK(t.scene_owner.tracks[MM_SCENE_STARTS].rows.count == 1);
         CHECK(t.scene_owner.background_tag.number == (fault ? 11 : tag.number));
         if (fault)

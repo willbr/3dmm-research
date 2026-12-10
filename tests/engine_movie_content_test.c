@@ -849,7 +849,6 @@ static void bind_undo_scene_content(void *scene, MMSceneContentServices *out)
     content.actor_id = undo_actor_id;
     content.selection.view_mode = undo_view_mode;
     content.invalidate = undo_scene_effect;
-    content.dirty = undo_scene_effect;
     content.end_placement = undo_scene_effect;
     content.indicator = text_replayed;
     *out = content;

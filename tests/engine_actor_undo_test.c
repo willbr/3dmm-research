@@ -1,4 +1,5 @@
 #include "mm/actor_undo.h"
+#include "mm/movie_save.h"
 #include "mm/frame_sound.h"
 #include "mm/movie_rollcall.h"
 #include "mm/scene_content.h"
@@ -28,6 +29,7 @@ struct Fixture
     MMActorUndoServices services;
     MMMovieScenes scenes;
     MMSceneOwner scene;
+    MMMovieSaveState save_state;
     void *caption;
     SceneMemberMemory member_memory;
     MMActorEventTable empty_events;
@@ -42,7 +44,7 @@ struct Fixture
     int assigned,selected,range_queries,cleared,flushes,plays,retained;
     int switch_refused, history_notices, cue_played, in_scene_scope;
     int create_refs,registered,created,reset;
-    int dirtied, indicators, fail_replay;
+    int indicators, fail_replay;
 };
 static void mark(Fixture *f,char c) { CHECK(!f->dead && f->count<126); f->trace[f->count++]=c; f->trace[f->count]=0; }
 static Actor *live_actor(const Fixture *f)
@@ -83,17 +85,12 @@ static int idle(void *p) { (void)p; return 0; }
 static void notice(void *p, int kind, int value)
 {
     Fixture *f = p;
-    if (kind == MM_SCENE_DIRTY)
+    if (kind == MM_SCENE_SOUND_INDICATOR && f->count >= 2 && f->trace[f->count - 2] == 'T')
     {
-        CHECK(f->count >= 2 && f->trace[f->count - 2] == 'T' && f->indicators == f->dirtied);
+        CHECK(f->save_state.autosaveDirty && value == !!f->old.owner.runtime.state.nextEvent);
         if (f->state.sooner_later)
             CHECK(f->old.owner.runtime.time_frozen);
         mark(f, 'M');
-        ++f->dirtied;
-    }
-    if (kind == MM_SCENE_SOUND_INDICATOR && f->dirtied > f->indicators)
-    {
-        CHECK(f->trace[f->count - 1] == 'M' && value == !!f->old.owner.runtime.state.nextEvent);
         mark(f, 'K');
         ++f->indicators;
     }
@@ -117,7 +114,7 @@ static void bind_range_actor(void *p, MMActorPlaybackServices *out)
     MMActorPlaybackServices playback = {0};
     CHECK(actor == live_actor(f) && !f->state.actor);
     if (f->state.track.track.events)
-        CHECK(f->dirtied == f->indicators && f->indicators == f->range_queries + 1);
+        CHECK(f->save_state.autosaveDirty && f->indicators == f->range_queries + 1);
     mark(f, 'I');
     ++f->range_queries;
     playback.owner = &actor->owner;
@@ -325,7 +322,7 @@ static void bind_content(void *scene, MMSceneContentServices *out)
     content.hide_actor = hide_actor;
     content.add_roll = add_roll;
     content.remove_roll = remove_roll;
-    content.end_placement = content.dirty = content.indicator = content.invalidate = ignore_effect;
+    content.end_placement = content.indicator = content.invalidate = ignore_effect;
     *out = content;
 }
 static void *resize_rollcall(void *p, void *data, MMU32 previous, MMU32 size, int priority)
@@ -492,6 +489,7 @@ static void init(Fixture *f)
     f->sounds.output.begin = f->sounds.output.end = ignore_effect;
     f->sounds.output.play = play_cue;
     init_scene_members(&f->scene, &f->member_memory);
+    mm_scene_owner_set_movie(&f->scene, f, &f->save_state);
     starts = &f->scene.tracks[MM_SCENE_STARTS];
     starts->storage.min_grow[0] = starts->storage.min_grow[1] = 0;
     CHECK(mm_scene_track_insert(starts, 0, sizeof(actor), &actor, &start));
@@ -614,17 +612,18 @@ int main(void)
     CHECK(mm_actor_undo_toggle(&f.state, &f.services));
     CHECK(!strcmp(f.trace, "SGFGTGMKQGIBF") && live_actor(&f) == &f.old &&
           f.scene.data.lastFrame == 13 && f.state.scene_last == 27);
-    CHECK(f.dirtied == 1 && f.indicators == 1 && f.old.owner.runtime.state.nextEvent == 1);
+    CHECK(f.save_state.autosaveDirty && f.indicators == 1 && f.old.owner.runtime.state.nextEvent == 1);
     live_events = f.old.owner.track.events;
     saved_events = f.state.track.track.events;
+    mm_movie_save_mark_edit(&f.save_state, 0);
     f.fail = 5;
     CHECK(!mm_actor_undo_redo(&f.state, &f.services) && f.scene.data.lastFrame == 13 && f.state.scene_last == 27);
-    CHECK(f.dirtied == 1 && f.indicators == 1 && f.range_queries == 1);
+    CHECK(!f.save_state.autosaveDirty && f.indicators == 1 && f.range_queries == 1);
     CHECK(f.old.owner.track.events == live_events && f.state.track.track.events == saved_events);
     CHECK(f.old.owner.runtime.state.frame == 11 && f.old.owner.runtime.state.nextEvent == 1);
     f.fail = 0;
     CHECK(mm_actor_undo_redo(&f.state, &f.services) && f.scene.data.lastFrame == 27 && f.state.scene_last == 13);
-    CHECK(f.dirtied == 2 && f.indicators == 2 && !f.old.owner.runtime.state.nextEvent);
+    CHECK(f.save_state.autosaveDirty && f.indicators == 2 && !f.old.owner.runtime.state.nextEvent);
     dispose_tracks(&f);
     init(&f);
     init_tracks(&f);
@@ -651,7 +650,7 @@ int main(void)
         CHECK(mm_actor_undo_toggle(&f.state, &f.services) == (mode != 3));
         CHECK(f.selected == (mode == 0) && f.plays == (mode != 3) && f.flushes == 1 + (mode == 3));
         CHECK(f.scene.selected_actor == (mode == 0 ? &f.old : NULL));
-        CHECK(f.dirtied == (mode != 3) && f.indicators == (mode != 3));
+        CHECK(f.save_state.autosaveDirty == (mode != 3) && f.indicators == (mode != 3));
         CHECK(live_actor(&f) == &f.old);
         CHECK(mm_actor_undo_redo(&f.state, &f.services) == (mode != 3));
         CHECK(f.plays == (mode == 3 ? 0 : 2));
@@ -667,7 +666,7 @@ int main(void)
     f.state.actor_id = 9;
     saved_events = f.state.track.track.events;
     CHECK(!mm_actor_undo_toggle(&f.state, &f.services) && f.state.track.track.events == saved_events);
-    CHECK(!strcmp(f.trace, "SGFF") && !f.scene.selected_actor && !f.dirtied);
+    CHECK(!strcmp(f.trace, "SGFF") && !f.scene.selected_actor && !f.save_state.autosaveDirty);
     dispose_tracks(&f);
     init(&f);
     init_tracks(&f);

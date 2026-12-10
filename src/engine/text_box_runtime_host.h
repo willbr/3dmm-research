@@ -15,7 +15,8 @@ struct TextBoxRuntimeHost
     }
     MMTextBoxRuntimeServices Services()
     {
-        MMTextBoxRuntimeServices services = {this, Call};
+        const auto scene = box->Pscen();
+        MMTextBoxRuntimeServices services = {this, Call, scene ? &scene->_owner : nullptr};
         return services;
     }
     static int Call(void *context, MMTextBoxOperation op, MMTextBoxRequest *q)
@@ -47,8 +48,7 @@ struct TextBoxRuntimeHost
                 ReleasePpo(&border);
                 break;
             }
-            case MM_TBOX_DIRTY:
-                h.box->Pscen()->MarkDirty(q->value != 0);
+            case MM_TBOX_EDIT_NOTICE:
                 // SetRc reads the caller's rectangle after dirty notification.
                 if (h.nativeBounds)
                     *h.liveBounds = {h.nativeBounds->xpLeft, h.nativeBounds->ypTop,

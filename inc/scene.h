@@ -112,6 +112,7 @@ class Scene : public Scene_PAR
     friend class MovieView;
     friend class SceneUndoText;
     friend struct TextBoxEditHost;
+    friend struct TextBoxRuntimeHost;
     RTCLASS_DEC
     MARKMEM
     ASSERT
@@ -156,7 +157,6 @@ class Scene : public Scene_PAR
     //
     // Dirtying stuff
     //
-    void _MarkMovieDirty(void);
 
     //
     // Thumbnail routines

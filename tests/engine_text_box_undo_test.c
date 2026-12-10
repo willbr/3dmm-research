@@ -153,7 +153,7 @@ static int caption_runtime(void *context, MMTextBoxOperation op, MMTextBoxReques
         break;
     case MM_TBOX_RELEASE_VIEW: h->hasView = 0; break;
     case MM_TBOX_IS_SELECTED: case MM_TBOX_PLAYING: q->value = 0; break;
-    case MM_TBOX_DIRTY: case MM_TBOX_INVALIDATE: break;
+    case MM_TBOX_EDIT_NOTICE: case MM_TBOX_INVALIDATE: break;
     default: return -74;
     }
     return 1;
@@ -161,7 +161,7 @@ static int caption_runtime(void *context, MMTextBoxOperation op, MMTextBoxReques
 
 static int with_runtime(void *context, void *caption, MMTextBoxRuntimeApply apply, void *data)
 {
-    MMTextBoxRuntimeServices services;
+    MMTextBoxRuntimeServices services = {0};
     services.context = context;
     services.call = caption_runtime;
     return apply(data, box_state(context, caption), box_runtime(context, caption), &services);
@@ -273,14 +273,14 @@ static int test_runtime_type_and_size(void)
     CHECK(state->left == 3 && state->top == 4 && state->right == 100 && state->bottom == 90);
     CHECK(h.positioned.left == 3 && h.positioned.top == 4 && h.positioned.right == 100 && h.positioned.bottom == 90);
     CHECK(undo->bounds.left == 10 && undo->bounds.top == 20 && undo->bounds.right == 190 && undo->bounds.bottom == 100);
-    CHECK(h.events[h.calls - 4].op == RUNTIME_EVENT + MM_TBOX_DIRTY);
+    CHECK(h.events[h.calls - 4].op == RUNTIME_EVENT + MM_TBOX_EDIT_NOTICE);
     CHECK(h.events[h.calls - 3].op == MM_BOX_POSITION_VIEW && h.events[h.calls - 2].op == SELECT_EVENT);
     CHECK(h.events[h.calls - 2].savedLeft == 3);
     start = h.calls;
     CHECK(replay(undo, 0, &services) == 1);
     CHECK(state->left == 10 && state->top == 20 && state->right == 190 && state->bottom == 100);
     CHECK(h.positioned.left == 10 && undo->bounds.left == 3);
-    CHECK(h.events[start + 3].op == RUNTIME_EVENT + MM_TBOX_DIRTY);
+    CHECK(h.events[start + 3].op == RUNTIME_EVENT + MM_TBOX_EDIT_NOTICE);
 
     /* A failed dirty notification leaves bounds alone. Later failures retain
      * the completed geometry prefix and leave the saved rectangle intact. */

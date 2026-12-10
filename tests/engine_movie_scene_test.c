@@ -923,7 +923,6 @@ static void bind_scene_edit(void *p, MMSceneEditServices *out)
     s.sound.events.fetch_background = fetch_background;
     s.sound.events.set_camera = set_camera;
     s.sound.events.transition = transition;
-    s.sound.dirty = ignore_change;
     s.scene_change = ignore_change;
     s.can_notify = cannot_notify;
     *out = s;

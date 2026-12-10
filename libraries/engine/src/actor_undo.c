@@ -103,7 +103,7 @@ void mm_actor_undo_tracks_changed(void *scene, const MMMovieSceneServices *scene
 {
     MMSceneRuntimeServices runtime;
     scenes->bind_runtime(scene, &runtime);
-    runtime.notice(runtime.context, MM_SCENE_DIRTY, 0);
+    mm_scene_owner_mark_edit(runtime.events.owner);
     mm_scene_refresh_sound_indicator(&runtime);
 }
 

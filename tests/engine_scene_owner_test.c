@@ -192,7 +192,7 @@ static int caption_call(void *p, MMTextBoxOperation operation, MMTextBoxRequest 
 static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
 {
     Object *o = p;
-    MMTextBoxRuntimeServices runtime;
+    MMTextBoxRuntimeServices runtime = {0};
     runtime.context = o;
     runtime.call = caption_call;
     return apply(context, &o->caption, &o->caption_runtime, &runtime);

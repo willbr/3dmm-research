@@ -132,7 +132,7 @@ int mm_scene_chop(int back, const MMSceneChopServices *s)
         if (d->lastFrame != d->currentFrame)
         {
             d->lastFrame = d->currentFrame;
-            s->dirty(s->context);
+            mm_scene_owner_mark_edit(owner);
         }
     }
     else
@@ -158,7 +158,7 @@ int mm_scene_chop(int back, const MMSceneChopServices *s)
         if (d->firstFrame != d->currentFrame)
         {
             d->firstFrame = d->currentFrame;
-            s->dirty(s->context);
+            mm_scene_owner_mark_edit(owner);
         }
         if (owner->owned[MM_SCENE_BACKGROUND_SOUND] && r->background_frame < d->firstFrame)
         {

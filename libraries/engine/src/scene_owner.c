@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_runtime.h"
 #include "mm/collections.h"
+#include "mm/movie_save.h"
 #include "mm/scene_sound.h"
 #include <string.h>
 int mm_scene_owner_init(MMSceneOwner *w, void *movie, unsigned unit, const MMStorageAllocator *allocator)
@@ -17,6 +18,16 @@ int mm_scene_owner_init(MMSceneOwner *w, void *movie, unsigned unit, const MMSto
     for (i = 0; i < MM_SCENE_TRACKS; ++i)
         mm_scene_track_init(&w->tracks[i], allocator, 0);
     return 1;
+}
+void mm_scene_owner_set_movie(MMSceneOwner *owner, void *movie, MMMovieSaveState *save_state)
+{
+    owner->movie = movie;
+    owner->save_state = movie ? save_state : NULL;
+}
+void mm_scene_owner_mark_edit(const MMSceneOwner *owner)
+{
+    if (owner && owner->save_state)
+        mm_movie_save_mark_edit(owner->save_state, 1);
 }
 MMI32 mm_scene_member_count(const MMSceneOwner *w, int list)
 {

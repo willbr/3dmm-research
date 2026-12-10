@@ -3,6 +3,7 @@
 #include "mm/frame_sound.h"
 #include "mm/movie_undo.h"
 #include "mm/scene_sound_edit.h"
+#include "mm/movie_save.h"
 #include "chunk_seed_fixture.h"
 typedef struct Undo
 {
@@ -13,6 +14,7 @@ typedef struct Editor
 {
     Fixture base; /* Packet fixture context is the initial member. */
     MMSceneOwner owner;
+    MMMovieSaveState save_state;
     MMSceneSoundEditServices s;
     MMMovieUndoRuntimeServices us;
     MMMovieUndoContext undo_position;
@@ -22,7 +24,7 @@ typedef struct Editor
     MMSceneTrack *frames;
     ChunkIndexFixture archive;
     MMTagServices movie_tags;
-    int dirty, indicator, indicators, actor_calls;
+    int indicator, indicators, actor_calls;
     const MMActorOwner *last_actor;
     MMTag tags[3];
     Undo *active;
@@ -138,7 +140,7 @@ static void read_movie(void *p, MMMovieSoundState *state)
     if (e->child_changes_frame)
         e->owner.data.currentFrame = 7;
     /* Exercise a changed or removed link after packet installation. */
-    if (e->dirty && !e->input_graph_changed && (e->input_resolve_fail || e->input_mutate))
+    if (e->save_state.autosaveDirty && !e->input_graph_changed && (e->input_resolve_fail || e->input_mutate))
     {
         const MMChunkEdit edit = fixture_chunk_edit(&e->archive);
         const MMChunkChild link = {MM_SOUND_CHUNK, 1, 1};
@@ -184,10 +186,6 @@ static const MMActorOwner *actor_owner(void *p, void *actor)
     ++e->actor_calls;
     e->last_actor = actor;
     return e->last_actor;
-}
-static void dirty(void *p)
-{
-    ++((Editor *)p)->dirty;
 }
 static void indicator(void *p, int value)
 {
@@ -412,6 +410,7 @@ static void editor_init(Editor *e)
     e->base.s.fetch = packet_fetch;
     allocator.context = e;
     CHECK(mm_scene_owner_init(&e->owner, NULL, 1, &allocator));
+    mm_scene_owner_set_movie(&e->owner, e, &e->save_state);
     e->frames = &e->owner.tracks[MM_SCENE_FRAMES];
     e->frames->storage.min_grow[0] = e->frames->storage.min_grow[1] = 0;
     e->owner.data.firstFrame = e->owner.data.currentFrame = 1;
@@ -436,7 +435,6 @@ static void editor_init(Editor *e)
     s->movie_sound = movie_sound;
     s->unused_child = unused_child;
     s->fetch_input = fetch_input;
-    s->dirty = dirty;
     s->sound_frame = indicator;
     s->new_undo = new_undo;
     s->undo_state = undo_state;
@@ -524,7 +522,7 @@ static void additions(void)
     editor_init(&e);
     CHECK(mm_scene_sound_add(0, 0, 83, 2, 3, e.tags, &e.s));
     p = frame_packet(&e, 0);
-    CHECK(p->ctagc == 3 && p->vlm == 83 && e.base.plays == 3 && e.dirty == 2 && e.owner.runtime.next_event == 1);
+    CHECK(p->ctagc == 3 && p->vlm == 83 && e.base.plays == 3 && e.save_state.autosaveDirty && e.owner.runtime.next_event == 1);
     CHECK(e.base.refs[1] == 1 && e.base.refs[3] == 1 && !e.base.starts[1] && !e.base.queues[1] && e.base.queues[2]);
     e.relocate_at = e.alloc_calls + 1;
     CHECK(mm_scene_sound_add(0, 1, 29, 2, 1, e.tags, &e.s));
@@ -541,13 +539,13 @@ static void additions(void)
         seed(&e, 2);
         e.fail_at = failure;
         CHECK(!mm_scene_sound_add(0, 0, 70, 2, 1, e.tags, &e.s));
-        CHECK(e.frames->rows.count == 1 && e.base.refs[1] == 1 && !e.dirty);
+        CHECK(e.frames->rows.count == 1 && e.base.refs[1] == 1 && !e.save_state.autosaveDirty);
         editor_clean(&e);
         editor_init(&e);
         seed(&e, 2);
         e.fail_at = failure;
         CHECK(!mm_scene_sound_add(0, 1, 70, 2, 1, e.tags, &e.s));
-        CHECK(e.frames->rows.count == 1 && e.base.refs[1] == 1 && !e.dirty);
+        CHECK(e.frames->rows.count == 1 && e.base.refs[1] == 1 && !e.save_state.autosaveDirty);
         editor_clean(&e);
     }
     editor_init(&e);
@@ -562,7 +560,7 @@ static void additions(void)
         seed(&e, 2);
         e.fail_grow = e.grow_attempts + failure;
         CHECK(!mm_scene_sound_add(0, 0, 70, 2, 1, e.tags, &e.s));
-        CHECK(e.grow_failures == 1 && e.dirty == 1 && e.base.refs[1] == 1 && e.owner.runtime.next_event == 1);
+        CHECK(e.grow_failures == 1 && e.save_state.autosaveDirty && e.base.refs[1] == 1 && e.owner.runtime.next_event == 1);
         CHECK(e.frames->rows.count == 1 && frame_packet(&e, 0)->vlm == 80);
         editor_clean(&e);
     }
@@ -570,7 +568,7 @@ static void additions(void)
     seed(&e, 2);
     e.fail_child = 1;
     CHECK(!mm_scene_sound_add(0, 0, 70, 2, 1, e.tags, &e.s));
-    CHECK(!e.dirty && e.base.refs[1] == 1);
+    CHECK(!e.save_state.autosaveDirty && e.base.refs[1] == 1);
     CHECK(!mm_scene_sound_add(0, 1, 70, 2, 1, e.tags, &e.s));
     CHECK(e.base.refs[1] == 1 && !e.base.live);
     editor_clean(&e);
@@ -729,11 +727,11 @@ static void listener_levels(void)
     seed(&e, 2);
     CHECK(!mm_scene_sound_apply_levels(edits, 2, &e.s));
     CHECK(!mm_scene_sound_apply_levels(repeated, 2, &e.s));
-    CHECK(e.frames->rows.count == 1 && frame_packet(&e, 0)->vlm == 80 && !e.dirty && !e.indicators);
+    CHECK(e.frames->rows.count == 1 && frame_packet(&e, 0)->vlm == 80 && !e.save_state.autosaveDirty && !e.indicators);
     seed(&e, 4);
     CHECK(mm_scene_sound_apply_levels(edits, 2, &e.s));
     CHECK(e.frames->rows.count == 1 && e.owner.runtime.next_event == 1 && frame_packet(&e, 0)->vlm == 24576);
-    CHECK(!e.owner.owned[MM_SCENE_BACKGROUND_SOUND] && e.dirty == 2 && e.indicators == 1 && e.indicator);
+    CHECK(!e.owner.owned[MM_SCENE_BACKGROUND_SOUND] && e.save_state.autosaveDirty && e.indicators == 1 && e.indicator);
     CHECK(!e.alloc_calls);
     editor_clean(&e);
 }

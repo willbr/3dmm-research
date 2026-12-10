@@ -2173,7 +2173,7 @@ static int render_caption(void *context, void *caption, MMTextBoxRuntimeApply ap
     RenderRuntimeFixture *f = context;
     MMTextBoxState state = {0};
     MMTextBoxRuntime box = {0};
-    MMTextBoxRuntimeServices runtime;
+    MMTextBoxRuntimeServices runtime = {0};
     CHECK(caption == f && (operation_context != NULL) == (f->scenario == R_SCROLL));
     if (operation_context)
         CHECK(operation_context == &f->playback.scrolling && !f->playback.scrolling);
@@ -2288,7 +2288,7 @@ static int render_seek_caption(void *caption, MMTextBoxRuntimeApply apply, void 
 {
     MMTextBoxState state = {0};
     MMTextBoxRuntime box = {0};
-    MMTextBoxRuntimeServices services;
+    MMTextBoxRuntimeServices services = {0};
     services.context = caption;
     services.call = render_caption_view_count;
     CHECK(apply(context, &state, &box, &services) > 0 && state.current == -3);

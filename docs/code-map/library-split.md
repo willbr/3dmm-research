@@ -2517,7 +2517,8 @@ child. The browser tries palette GLCR 0x20001 before GLCR 0 and keeps the movie
 details available without pixels when neither supplies a usable palette.
 The helper retains its existing subprocess protocol and host code-page binding.
 
-`scene_thumbnail.c` owns thumbnail update/cache access and dirty propagation.
+`scene_thumbnail.c` owns thumbnail update and cache access. It reads both
+movie dirty flags through the attached C89 scene owner.
 It captures selected primary objects and sound time, mutes sound, checks for
 background/view/dirty state, creates indexed source/thumbnail ports, sets the
 thumbnail palette and disables sound/pause effects. It seeks to the first frame,
@@ -2537,9 +2538,13 @@ All exits restore sound at the saved time. Initial-seek failure releases ports
 and restores masks while retaining the failed seek's partial frame change. After
 rendering, a saved frame restores only in `(first,last]`; restoration failure is
 nonfatal. Selection mode is queried separately for deselect and restore, keeping
-native primary-only restoration and existing extra-selection effects. Dirty
-propagation ignores false and detached Movie owners; attached Movies use the
-existing SetDirty primitive.
+native primary-only restoration and existing extra-selection effects.
+Attaching a scene also binds its movie save state. The native scene owner
+marks that state during frame extension, chop, sound or property edits,
+scene membership changes, caption bounds and visibility edits, and track
+undo or redo. Detached scenes have no movie save state. The caption edit
+notice still lets the host refresh live rectangle input before the C89
+bounds write.
 
 Native/SDL traces include two actual rendered/decoded thumbnail images, reference
 counts across replacement, clean-cache reuse, frame/effect-mask restoration and

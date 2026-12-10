@@ -47628,3 +47628,37 @@ existing audio and timing differences.
 The initial build filled the volume. Three generated test PDBs were
 removed and other generated debug symbols compressed to finish verification.
 Evidence is in `tmp/c89-live-scene-dirty`.
+
+## C89 scene and caption save publication (10 December 2026)
+
+Attached Studio scene owners now borrow the document's native save state.
+Scene membership, frame extension and chop, scene sounds and properties,
+caption bounds and visibility, and actor track replay mark it in C89.
+Thumbnail refresh reads the two native dirty flags. Tests cover detaching
+a scene, rebinding it to another movie, and refreshing a thumbnail for
+autosaved changes awaiting a named save. Failure checks retain the original
+edit effects.
+
+The x64 run passed 55 checks, including 34 engine and Marcus C89 syntax
+checks. The x86 run passed 22 checks. The nine changed C files also
+compiled in strict C89 for Linux. Studio and Marcus rebuilt, and Marcus
+relaunched.
+
+Live Studio repeated single and overlapping caption cut, undo, redo,
+save and reopen. All four caption movies and the reopened state matched
+the preceding Studio build. The two-scene speech edit also saved identical
+bytes and reopened with the same 15 playback frames and speech request
+on scene one, frame five. Nine VMM workflow checks passed and six
+output VMM files matched byte for byte.
+
+Retail suite `20261210T132747Z-ecd4a8ad` completed 12 fresh runs on the
+authored caption and speech movies. Its 46 seek results and 36 comparison
+statuses matched the pre-change Studio suite `20261210T132851Z-08058eea`.
+Each port matched 15 speech-movie seek images and one of eight caption-movie
+seek images, consistent with the earlier runs on these same movie bytes.
+Existing caption rendering, timing and mixed-audio differences remained.
+The general corpus `20261210T132609Z-60e6a1a4` completed 18 runs with
+fresh Studio and Marcus captures. All 136 seek results and 54 comparison
+statuses matched `20261210T131515Z-6a47a976`.
+
+Evidence is in `tmp/c89-native-scene-save-state`.

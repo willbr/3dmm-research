@@ -2,6 +2,7 @@
 #include "mm/text_box_border.h"
 #include "mm/text_box_edit.h"
 #include "mm/movie_content.h"
+#include "mm/movie_save.h"
 #include "mm/scene_content.h"
 #include "mm/document_scroll.h"
 #include "mm/graphics_tree.h"
@@ -19,6 +20,8 @@ typedef struct Host
 {
     MMTextBoxState state, *live;
     MMTextBoxRuntime runtime;
+    MMSceneOwner scene_owner;
+    MMMovieSaveState save_state;
     MMTextBoxBounds bounds;
     Event events[32];
     int calls, failAt, error, views, playing, create, selected, mutate, freeOnRelease;
@@ -54,7 +57,9 @@ static int provide(void *context, MMTextBoxOperation op, MMTextBoxRequest *q)
         h->views = 0;
         break;
     case MM_TBOX_DEACTIVATE: if (q->object != &h->border) return -83; break;
-    case MM_TBOX_DIRTY:
+    case MM_TBOX_EDIT_NOTICE:
+        if (q->value && !h->save_state.autosaveDirty)
+            return -84;
         if (h->mutate) { h->live->current = 12; h->bounds.left = -9; }
         break;
     default: break;
@@ -63,13 +68,15 @@ static int provide(void *context, MMTextBoxOperation op, MMTextBoxRequest *q)
 }
 static MMTextBoxRuntimeServices setup(Host *h)
 {
-    MMTextBoxRuntimeServices p;
+    MMTextBoxRuntimeServices p = {0};
     memset(h, 0, sizeof(*h));
     h->live = &h->state; h->state.first = 1; h->state.end = 10; h->state.current = 3;
     h->runtime.scene = &h->sceneA; h->create = h->playing = h->selected = 1;
     h->bounds.left = 7; h->bounds.top = 8; h->bounds.right = 100; h->bounds.bottom = 90;
     h->frame = 5; h->error = -73;
+    mm_scene_owner_set_movie(&h->scene_owner, h, &h->save_state);
     p.context = h; p.call = provide;
+    p.scene_owner = &h->scene_owner;
     return p;
 }
 static int invoke(int kind, Host *h, const MMTextBoxRuntimeServices *p)
@@ -391,7 +398,7 @@ static int border_view(void)
 static int border_runtime_call(void *context, MMTextBoxOperation op, MMTextBoxRequest *q)
 {
     BorderFixture *test = context;
-    if (op != MM_TBOX_DIRTY || q->value != 1 || !test->count ||
+    if (op != MM_TBOX_EDIT_NOTICE || q->value != 1 || !test->count ||
         test->calls[test->count - 1] != MM_BOX_BORDER_POSITION_VIEW)
         return -56;
     ++test->dirtied;
@@ -401,7 +408,7 @@ static int border_runtime_call(void *context, MMTextBoxOperation op, MMTextBoxRe
 static int with_border_runtime(void *context, MMTextBoxRuntimeApply apply, void *data)
 {
     BorderFixture *test = context;
-    MMTextBoxRuntimeServices runtime;
+    MMTextBoxRuntimeServices runtime = {0};
     runtime.context = test;
     runtime.call = border_runtime_call;
     return apply(data, &test->caption, &test->runtime, &runtime);
@@ -757,7 +764,7 @@ int main(void)
 {
     const MMI32 values[] = {(-2147483647L - 1), -3, 0, 1, 3, 2147483647L};
     Host h, reference;
-    MMTextBoxRuntimeServices p;
+    MMTextBoxRuntimeServices p = {0};
     MMTextBoxLifetime life;
     unsigned a, b, c;
     int views, playing, create, visible, expected, n, kind, failure, error, result;
@@ -818,7 +825,12 @@ int main(void)
     h.state.end = 2; CHECK(!mm_text_box_lifetime(&h.state, &life, &p) && !life.published);
     p = setup(&h); h.state.end = h.state.current;
     CHECK(mm_text_box_show(&h.state, &p) == 1 && h.state.end == 3 && !mm_text_box_visible(&h.state));
-    CHECK(h.calls == 2 && h.events[0].op == MM_TBOX_DIRTY && h.events[1].op == MM_TBOX_VIEW_COUNT);
+    CHECK(h.save_state.autosaveDirty && !h.save_state.documentDirty);
+    CHECK(h.calls == 2 && h.events[0].op == MM_TBOX_EDIT_NOTICE && h.events[1].op == MM_TBOX_VIEW_COUNT);
+    CHECK(mm_text_box_dirty(&h.runtime, 0, &p) == 1 && h.save_state.autosaveDirty);
+    mm_movie_save_mark_edit(&h.save_state, 0);
+    h.runtime.scene = NULL;
+    CHECK(mm_text_box_dirty(&h.runtime, 1, &p) == 1 && !mm_movie_save_dirty(&h.save_state) && h.calls == 3);
     p = setup(&h); h.mutate = 1; h.state.end = 8;
     CHECK(mm_text_box_show(&h.state, &p) == 1 && h.state.end == 12);
     /* DIRTY changed current to 12, so show first extended to 13; create then

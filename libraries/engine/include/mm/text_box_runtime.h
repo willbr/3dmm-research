@@ -23,7 +23,7 @@ typedef struct MMTextBoxLifetime
 typedef enum MMTextBoxOperation
 {
     MM_TBOX_VIEW_COUNT, MM_TBOX_VIEW, MM_TBOX_CREATE_VIEW, MM_TBOX_PLAYING,
-    MM_TBOX_DEACTIVATE, MM_TBOX_RELEASE_VIEW, MM_TBOX_DIRTY, MM_TBOX_SCENE_FRAME,
+    MM_TBOX_DEACTIVATE, MM_TBOX_RELEASE_VIEW, MM_TBOX_EDIT_NOTICE, MM_TBOX_SCENE_FRAME,
     MM_TBOX_SCENE_LAST, MM_TBOX_IS_SELECTED, MM_TBOX_DESELECT, MM_TBOX_INVALIDATE,
     MM_TBOX_ACTIVATE, MM_TBOX_ATTACH_MOUSE, MM_TBOX_NEEDS_SCROLL, MM_TBOX_SCROLL,
     MM_TBOX_TEXT_SELECTED, MM_TBOX_DIAGNOSTIC, MM_TBOX_RESET_SCROLL, MM_TBOX_RESTORE_VIEW_BOUNDS
@@ -34,6 +34,7 @@ enum
     MM_TBOX_MISSING_PLAYBACK_VIEW
 };
 typedef struct MMTextBoxRequest { void *object; MMI32 value; } MMTextBoxRequest;
+struct MMSceneOwner;
 typedef struct MMTextBoxRuntimeServices
 {
     void *context;
@@ -42,11 +43,12 @@ typedef struct MMTextBoxRuntimeServices
      * result in value (count/playing/frame/last/selection/scroll/text-selection).
      * VIEW returns a borrowed view in object; CREATE_VIEW returns a tree-owned
      * border in object, or null on ordinary failure. View operations receive
-     * object. DIRTY/ACTIVATE receive value; SCENE_FRAME receives the new scene
+     * object. EDIT_NOTICE/ACTIVATE receive value; SCENE_FRAME receives the new scene
      * in object, while other scene operations use the live runtime scene.
      * DIAGNOSTIC receives a diagnostic enum in value. Other fields are unchanged.
      * Callbacks may mutate state; policy reads live values at the native stages. */
     int (*call)(void *, MMTextBoxOperation, MMTextBoxRequest *);
+    const struct MMSceneOwner *scene_owner; /* Borrowed for edit publication. */
 } MMTextBoxRuntimeServices;
 typedef int (*MMTextBoxRuntimeApply)(void *, MMTextBoxState *, MMTextBoxRuntime *, const MMTextBoxRuntimeServices *);
 typedef int (*MMTextBoxRuntimeScope)(void *caption, MMTextBoxRuntimeApply, void *);

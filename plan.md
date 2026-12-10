@@ -5815,10 +5815,15 @@ mark it directly in C89, as do movie-level actor, camera, pause,
 transition and 3D Words edits. The host still handles view and roll-call
 notifications.
 
-Next, move movie dirty publication for scene content, frame, sound and
-caption edits into the same native state. Preserve thumbnail refresh,
-view invalidation and the timing of notifications during undo and
-staged edits.
+Studio scene owners now carry the document's save state through attachment
+and rebinding. Native scene membership, frame extension and chop, sound
+and property edits, caption bounds and visibility, and actor track replay
+mark it at their existing publication points. Thumbnail refresh reads
+both native dirty flags.
+
+Next, connect actor-specific route, sound, costume and clipboard edits to
+the scene owner's save state. Keep commit and rollback ordering for staged
+actor edits, including the costume batch used by 3D Words.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

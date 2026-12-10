@@ -47,12 +47,6 @@ extern "C"
      * cannot be read as an array. A missing palette succeeds without an image.
      * The decoded thumbnail and palette limits are 1 MiB and 8 KiB. */
     int mm_scene_thumbnail_poster(MMU32 number, const MMSceneThumbnailPreview *);
-    typedef struct MMSceneDirtyServices
-    {
-        void *context;
-        void (*mark)(void *, void *movie);
-    } MMSceneDirtyServices;
-    void mm_scene_mark_dirty(const MMSceneOwner *, int dirty, const MMSceneDirtyServices *);
     typedef struct MMSceneThumbnailServices
     {
         void *context;
@@ -62,7 +56,6 @@ extern "C"
         MMI32 (*sound_time)(void *);
         void (*mute)(void *), (*resume)(void *, MMI32 time);
         void *(*view)(void *);
-        int (*dirty)(void *);
         void (*dimensions)(void *, MMI32 *width, MMI32 *height);
         void *(*new_port)(void *, const MMMaskedRect *);
         void (*palette)(void *, void *port), (*release_port)(void *, void *port);

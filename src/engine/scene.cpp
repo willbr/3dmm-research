@@ -219,6 +219,7 @@ Scene::Scene(PMovie pmvie)
     AssertNilOrPo(pmvie, 0);
     const auto allocator = CollectionAllocator();
     AssertDo(mm_scene_owner_init(&_owner, pmvie, sizeof(achar), &allocator), "invalid scene title width");
+    mm_scene_owner_set_movie(&_owner, pmvie, pmvie ? &pmvie->_document.save : nullptr);
 #ifdef DEBUG
     for (auto &track : _owner.tracks)
         track.rows.trash_unused = 1;
@@ -457,9 +458,6 @@ MMSceneRuntimeServices Scene::_RuntimeServices()
         case MM_SCENE_RECORD_SOUND:
             scene->Pmvie()->Pmcc()->PlayUISound(toolRecordSameAction);
             break;
-        case MM_SCENE_DIRTY:
-            scene->_MarkMovieDirty();
-            break;
         case MM_SCENE_INVALIDATE:
             scene->Pmvie()->InvalViews();
             break;
@@ -611,7 +609,6 @@ MMSceneSoundEditServices Scene::_SoundEditServices()
         TrashVar(&value);
         return value;
     };
-    s.dirty = [](void *p) { static_cast<PScene>(p)->_MarkMovieDirty(); };
     s.sound_frame = [](void *p, int value) { static_cast<PScene>(p)->Pmvie()->Pmcc()->SetSndFrame(value != 0); };
     s.new_undo = [](void *) -> void * { return SceneUndoSound::PsunsNew(); };
     s.undo_state = [](void *, void *undo) { return static_cast<PSceneUndoSound>(undo)->CoreState(); };
@@ -1155,7 +1152,6 @@ MMSceneContentServices Scene::_ContentServices()
     s.remove_roll = [](void *p, void *a, int only) {
         static_cast<PScene>(p)->Pmvie()->RemFromRollCall(static_cast<PActor>(a), only != 0);
     };
-    s.dirty = [](void *p) { static_cast<PScene>(p)->_MarkMovieDirty(); };
     s.invalidate = [](void *p) { static_cast<PScene>(p)->InvalFrmRange(); };
     s.indicator = [](void *p) { static_cast<PScene>(p)->UpdateSndFrame(); };
     s.update_roll = [](void *p) { static_cast<PScene>(p)->Pmvie()->Pmcc()->UpdateRollCall(); };
@@ -1757,10 +1753,6 @@ RC ThumbnailRect(const MMMaskedRect &r)
 {
     return RC(r.left, r.top, r.right, r.bottom);
 }
-MMSceneDirtyServices SceneDirtyServices()
-{
-    return {nullptr, [](void *, void *movie) { static_cast<PMovie>(movie)->SetDirty(); }};
-}
 } // namespace
 MMSceneThumbnailServices Scene::_ThumbnailServices(void *graphics)
 {
@@ -1773,7 +1765,6 @@ MMSceneThumbnailServices Scene::_ThumbnailServices(void *graphics)
     s.mute = [](void *p) { static_cast<Scene *>(p)->Pmvie()->SoundQueue()->duration = MM_FRAME_SOUND_OFF; };
     s.resume = [](void *p, MMI32 time) { static_cast<Scene *>(p)->Pmvie()->SoundQueue()->duration = time; };
     s.view = [](void *p) -> void * { return static_cast<Scene *>(p)->Pmvie()->PddgGet(0); };
-    s.dirty = [](void *p) { return int(static_cast<Scene *>(p)->Pmvie()->FDirty()); };
     s.dimensions = [](void *p, MMI32 *width, MMI32 *height) {
         auto client = static_cast<Scene *>(p)->Pmvie()->Pmcc();
         *width = client->Dxp();
@@ -1862,8 +1853,8 @@ void Scene::_UpdateThumbnail(void)
 void Scene::MarkDirty(bool fDirty)
 {
     AssertThis(0);
-    auto s = SceneDirtyServices();
-    mm_scene_mark_dirty(&_owner, fDirty, &s);
+    if (fDirty)
+        mm_scene_owner_mark_edit(&_owner);
 }
 
 /****************************************************
@@ -1920,24 +1911,6 @@ void Scene::ShowActors(void)
 
 /****************************************************
  *
- * This routine marks the movie dirty.
- *
- * Parameters:
- *  None
- *
- * Returns:
- *  None.
- *
- ****************************************************/
-void Scene::_MarkMovieDirty()
-{
-    AssertThis(0);
-    auto s = SceneDirtyServices();
-    mm_scene_mark_dirty(&_owner, 1, &s);
-}
-
-/****************************************************
- *
  * This routine sets the scene to the given movie
  *
  * Parameters:
@@ -1950,7 +1923,7 @@ void Scene::_MarkMovieDirty()
 void Scene::SetMvie(PMovie movie)
 {
     AssertThis(0);
-    _owner.movie = movie;
+    mm_scene_owner_set_movie(&_owner, movie, movie ? &movie->_document.save : nullptr);
 }
 
 /****************************************************
@@ -1994,7 +1967,6 @@ MMSceneChopServices Scene::_ChopServices()
         AssertPo(actor, 0);
         return actor->_SubrouteEditServices();
     };
-    s.dirty = [](void *p) { static_cast<Scene *>(p)->Pmvie()->SetDirty(); };
     s.discard_background_frame = [](void *p) { TrashVar(&static_cast<Scene *>(p)->_owner.runtime.background_frame); };
     s.bad_lifetime = [](void *) { Bug("Bad caption lifetime while chopping Scene"); };
     s.new_undo = [](void *) -> void * { return SceneUndoChop::PsuncNew(); };

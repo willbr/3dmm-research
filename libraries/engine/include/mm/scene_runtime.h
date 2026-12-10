@@ -21,7 +21,6 @@ extern "C"
     {
         MM_SCENE_RESET_PAUSE,
         MM_SCENE_RECORD_SOUND,
-        MM_SCENE_DIRTY,
         MM_SCENE_INVALIDATE,
         MM_SCENE_SOUND_INDICATOR,
         MM_SCENE_GOTO_FAILURE,

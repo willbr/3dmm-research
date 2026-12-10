@@ -1,6 +1,7 @@
 /* Scene thumbnails/dirty propagation converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_thumbnail.h"
+#include "mm/movie_save.h"
 #include "mm/indexed_display.h"
 #include "mm/movie_data.h"
 #include <stdlib.h>
@@ -161,11 +162,6 @@ int mm_scene_thumbnail_poster(MMU32 number, const MMSceneThumbnailPreview *previ
     return thumbnail_chunk(number, preview, 1);
 }
 
-void mm_scene_mark_dirty(const MMSceneOwner *owner, int dirty, const MMSceneDirtyServices *s)
-{
-    if (dirty && owner->movie)
-        s->mark(s->context, owner->movie);
-}
 static void select_for_view(void *view, void *actor, void *text, const MMSceneThumbnailServices *s)
 {
     if (s->text_mode(s->context, view))
@@ -194,7 +190,7 @@ void mm_scene_update_thumbnail(const MMSceneThumbnailServices *s)
     time = s->sound_time(s->context);
     s->mute(s->context);
     view = s->view(s->context);
-    if (!owner->background || !view || !s->dirty(s->context))
+    if (!owner->background || !view || !owner->save_state || !mm_movie_save_dirty(owner->save_state))
         goto resume;
     s->dimensions(s->context, &full.right, &full.bottom);
     source = s->new_port(s->context, &full);

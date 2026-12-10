@@ -378,7 +378,7 @@ static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *q)
 static int with_caption(void *p, MMTextBoxRuntimeApply operation, void *context)
 {
     Obj *o = p;
-    MMTextBoxRuntimeServices runtime;
+    MMTextBoxRuntimeServices runtime = {0};
     runtime.context = o;
     runtime.call = caption_call;
     return operation(context, &o->caption, &o->caption_runtime, &runtime);
@@ -578,6 +578,7 @@ static void init(Test *t)
     MMStorageAllocator allocator = {NULL, resize_starts, release_starts};
     memset(t, 0, sizeof(*t));
     init_scene_members(&t->owner, &t->members);
+    mm_scene_owner_set_movie(&t->owner, t, &t->save_state);
     allocator.context = t;
     t->starts = &t->owner.tracks[MM_SCENE_STARTS];
     CHECK(mm_scene_track_init(t->starts, &allocator, 0));
@@ -624,7 +625,6 @@ static void init(Test *t)
     s->end_placement = end_place;
     s->add_roll = add_roll;
     s->remove_roll = remove_roll;
-    s->dirty = dirty;
     s->invalidate = invalidate;
     s->indicator = indicator;
     s->update_roll = update;
@@ -1086,7 +1086,7 @@ static void test_actor(void)
             CHECK(t.paste_diagnostics == 1 && !t.dirty && !t.starts->rows.count);
         else
         {
-            CHECK(t.updated == 1 && t.invalid == 2 && t.indicator == 2 && t.dirty == 3);
+            CHECK(t.updated == 1 && t.invalid == 2 && t.indicator == 2 && t.dirty == 1 && t.save_state.autosaveDirty);
             CHECK(mm_actor_events_get_fixed(a->stage.owner.track.events, 0, &event) && event.nfrm == 1);
         }
         release(&t, a);

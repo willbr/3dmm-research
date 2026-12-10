@@ -2,6 +2,7 @@
 #include "mm/text_box_runtime.h"
 #include "mm/document_scroll.h"
 #include "mm/graphics_tree.h"
+#include "mm/scene_owner.h"
 #include "mm/wide.h"
 #define TRY(e) do { int status_ = (e); if (status_ < 0) return status_; } while (0)
 static int call(const MMTextBoxRuntimeServices *s, MMTextBoxOperation op, MMTextBoxRequest *q)
@@ -30,15 +31,18 @@ int mm_text_box_attach(MMTextBoxState *s, MMTextBoxRuntime *r, void *scene, cons
     s->end = 2147483647L; r->scene = scene;
     return 1;
 }
-int mm_text_box_dirty(MMTextBoxRuntime *r, int dirty, const MMTextBoxRuntimeServices *p)
+static int note_edit(int dirty, const MMTextBoxRuntimeServices *p)
 {
     MMTextBoxRequest q;
-    if (r->scene)
-    {
-        q.value = dirty != 0;
-        TRY(call(p, MM_TBOX_DIRTY, &q));
-    }
+    q.value = dirty != 0;
+    if (q.value)
+        mm_scene_owner_mark_edit(p->scene_owner);
+    TRY(call(p, MM_TBOX_EDIT_NOTICE, &q));
     return 1;
+}
+int mm_text_box_dirty(MMTextBoxRuntime *r, int dirty, const MMTextBoxRuntimeServices *p)
+{
+    return r->scene ? note_edit(dirty, p) : 1;
 }
 int mm_text_box_set_type(MMTextBoxState *s, int story, const MMTextBoxRuntimeServices *p)
 {
@@ -146,8 +150,7 @@ int mm_text_box_apply_goto(void *context, MMTextBoxState *state, MMTextBoxRuntim
 int mm_text_box_show(MMTextBoxState *s, const MMTextBoxRuntimeServices *p)
 {
     MMTextBoxRequest q;
-    q.value = 1;
-    TRY(call(p, MM_TBOX_DIRTY, &q));
+    TRY(note_edit(1, p));
     if (s->end < s->current)
     {
         if (s->current >= 2147483647L)
@@ -165,8 +168,7 @@ int mm_text_box_hide(MMTextBoxState *s, const MMTextBoxRuntimeServices *p)
     MMTextBoxRequest q;
     int result;
     s->end = s->current;
-    q.value = 1;
-    TRY(call(p, MM_TBOX_DIRTY, &q));
+    TRY(note_edit(1, p));
     result = mm_text_box_goto(s, s->current, p);
     TRY(result);
     if (!result)

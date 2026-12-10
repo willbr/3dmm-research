@@ -53,9 +53,11 @@ extern "C"
         MMU32 disabled;
         MMMovieLiveFrame publication;
     } MMSceneRuntime;
+    struct MMMovieSaveState;
     typedef struct MMSceneOwner
     {
         void *movie; /* Borrowed; no reference cycle. */
+        struct MMMovieSaveState *save_state; /* Borrowed from the attached movie. */
         MMSceneState data;
         MMSceneRuntime runtime;
         MMBackgroundOwner *background; /* Owns one live reference. */
@@ -98,6 +100,9 @@ extern "C"
      * with the owner and start empty. Initialization accepts 1- or 2-byte title
      * units and starts at frame one with pause effects disabled. */
     int mm_scene_owner_init(MMSceneOwner *, void *movie, unsigned text_unit, const MMStorageAllocator *);
+    void mm_scene_owner_set_movie(MMSceneOwner *, void *movie, struct MMMovieSaveState *);
+    /* Detached scenes can be edited without publishing a movie change. */
+    void mm_scene_owner_mark_edit(const MMSceneOwner *);
     /* Disable the old lighting and release the live background before replacing it. */
     void mm_scene_owner_remove_background(MMSceneOwner *);
     void mm_scene_owner_drop(MMSceneOwner *, int slot, const MMSceneOwnerServices *);

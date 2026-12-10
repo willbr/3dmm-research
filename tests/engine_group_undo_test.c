@@ -2,6 +2,7 @@
 #include "mm/actor_undo.h"
 #include "mm/frame_sound.h"
 #include "mm/movie_rollcall.h"
+#include "mm/movie_save.h"
 #include "mm/movie_title.h"
 #include "mm/scene_content.h"
 #include <stdio.h>
@@ -27,10 +28,11 @@ typedef struct Fixture
     MMActorOwner actors[2];
     MMMovieScenes scenes;
     MMSceneOwner scene;
+    MMMovieSaveState save_state;
     MMFrameSoundQueue sounds;
     MMFrameSoundRequest pending_sound;
     void *scene_actors[2];
-    int view_mode, restored, selected, dirtied, indicators, range_queries, flushed;
+    int view_mode, restored, selected, indicators, range_queries, flushed;
     int restore_order[4];
     Child *retained_at_resize;
 } Fixture;
@@ -220,16 +222,11 @@ static int idle(void *p) { (void)p; return 0; }
 static void notice(void *p, int kind, int value)
 {
     Fixture *f = p;
-    if (kind == MM_SCENE_DIRTY)
+    if (kind == MM_SCENE_SOUND_INDICATOR && f->restored == 2 * (f->indicators + 1))
     {
-        CHECK(f->restored == 2 * (f->dirtied + 1) &&
-              f->range_queries == 2 * f->dirtied && f->flushed == 2 * f->dirtied + 1);
-        CHECK(f->selected == (f->view_mode == 0 ? f->dirtied + 1 : 0));
-        ++f->dirtied;
-    }
-    if (kind == MM_SCENE_SOUND_INDICATOR && f->dirtied > f->indicators)
-    {
-        CHECK(!value && f->range_queries == 2 * f->indicators);
+        CHECK(f->save_state.autosaveDirty && !value &&
+              f->range_queries == 2 * f->indicators && f->flushed == 2 * f->indicators + 1);
+        CHECK(f->selected == (f->view_mode == 0 ? f->indicators + 1 : 0));
         ++f->indicators;
     }
 }
@@ -245,7 +242,7 @@ static void bind_range_actor(void *p, MMActorPlaybackServices *out)
     Fixture *f = actor->runtime.scene;
     MMActorPlaybackServices playback = {0};
     CHECK(actor == &f->actors[f->range_queries % 2] &&
-          f->indicators == f->dirtied && f->range_queries / 2 + 1 == f->dirtied);
+          f->save_state.autosaveDirty && f->range_queries / 2 + 1 == f->indicators);
     ++f->range_queries;
     playback.owner = actor;
     playback.timeline.motion = mm_actor_track_motion_services();
@@ -358,6 +355,7 @@ static void test_track_moves(void)
         int selects_actor = test_case == 0;
         init_moves(&f);
         f.scenes.open = &f;
+        mm_scene_owner_set_movie(&f.scene, &f, &f.save_state);
         f.scenes.index = f.base.scene;
         mm_frame_sound_queue_prepare(&f.sounds);
         f.pending_sound.sound = &f;
@@ -398,7 +396,7 @@ static void test_track_moves(void)
         if (failure == 3)
             CHECK(f.restore_order[2] == 1 && f.restore_order[3] == 0);
         CHECK(f.selected == selects_actor && f.scene.selected_actor == &f.actors[selects_actor]);
-        CHECK(f.dirtied == !failure && f.indicators == !failure);
+        CHECK(f.save_state.autosaveDirty == !failure && f.indicators == !failure);
         CHECK(f.range_queries == 2 * !failure && f.scene.data.lastFrame == (failure ? 20 : 26));
         CHECK(f.flushed == (failure == 1 ? 1 : 2));
         for (i = 0; i < 2; ++i)
@@ -411,8 +409,9 @@ static void test_track_moves(void)
         if (!failure)
         {
             f.scene.data.currentFrame = 17;
+            mm_movie_save_mark_edit(&f.save_state, 0);
             CHECK(mm_actor_move_group_toggle_tracks(f.moves, &f.move_services, &s));
-            CHECK(f.dirtied == 2 && f.indicators == 2 && f.range_queries == 4 && f.scene.data.lastFrame == 26);
+            CHECK(f.save_state.autosaveDirty && f.indicators == 2 && f.range_queries == 4 && f.scene.data.lastFrame == 26);
             CHECK(f.selected == 2 * selects_actor && f.scene.selected_actor == &f.actors[selects_actor]);
             for (i = 0; i < 2; ++i)
                 CHECK(f.actors[i].runtime.origin.dxr == 5 + i);

@@ -16,7 +16,7 @@ extern "C"
         int (*trim_actor)(void *, void *, int back);
         void (*remove_actor)(void *, void *);
         int (*remove_text)(void *, void *);
-        void (*dirty)(void *), (*discard_background_frame)(void *), (*bad_lifetime)(void *);
+        void (*discard_background_frame)(void *), (*bad_lifetime)(void *);
         void *(*new_undo)(void *);
         MMSceneSnapshot *(*undo_snapshot)(void *undo);
         MMSceneSnapshotServices snapshot;

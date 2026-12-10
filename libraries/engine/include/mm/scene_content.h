@@ -51,7 +51,7 @@ extern "C"
         void (*end_placement)(void *);
         int (*add_roll)(void *, void *actor, int template_name);
         void (*remove_roll)(void *, void *actor, int delete_if_only);
-        void (*dirty)(void *), (*invalidate)(void *), (*indicator)(void *), (*update_roll)(void *);
+        void (*invalidate)(void *), (*indicator)(void *), (*update_roll)(void *);
         MMTextBoxState *(*caption_data)(void *, void *text);
         int (*with_caption_capture)(void *, void *text, MMTextBoxRevision *, MMTextBoxRevisionCapture);
         int (*with_caption_rebuild)(void *, const MMTextBoxRevision *, void **text, MMTextBoxRevisionRebuild);

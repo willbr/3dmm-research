@@ -526,7 +526,6 @@ static int bound_read_sound(MMResourceCache *cache, MMU32 type, MMU32 number, MM
 }
 static void bound_retain_sound(void *p) { mm_sound_owner_retain(p); }
 static void bound_release_sound(void *p) { mm_sound_owner_release(p); }
-static void bound_dirty(void *p) { (void)p; }
 static void bound_indicator(void *p, int value) { (void)p; CHECK(value == 1); }
 
 static void bound_playback(void)
@@ -642,7 +641,6 @@ static void bound_playback(void)
     owner.runtime.disabled = 0;
     edit.events.owners.sound.memory = &memory;
     edit.values.packets = packets;
-    edit.dirty = bound_dirty;
     edit.sound_frame = bound_indicator;
     f.count = f.miss = 0;
     CHECK(mm_scene_sound_restore(1, 0, 80, MM_SOUND_STYLE_MUSIC, 1, records, &edit));

@@ -1,4 +1,5 @@
 #include "mm/scene_runtime.h"
+#include "mm/movie_save.h"
 #include "mm/actor_owner.h"
 #include "mm/body_runtime.h"
 #include "mm/playback.h"
@@ -32,6 +33,7 @@ typedef struct Fixture
 {
     MMSceneRuntimeServices services;
     MMSceneOwner owner;
+    MMMovieSaveState save_state;
     MMPlaybackState playback;
     SceneMemberMemory members;
     MMSceneTrack *frames;
@@ -165,7 +167,7 @@ static int with_seek_caption(void *p, MMTextBoxRuntimeApply apply, void *context
 {
     Object *caption = p;
     MMTextBoxRuntime box = {0};
-    MMTextBoxRuntimeServices services;
+    MMTextBoxRuntimeServices services = {0};
     CHECK(*(const MMI32 *)context == caption->scene->owner.data.currentFrame);
     services.context = caption;
     services.call = seek_caption_view_count;
@@ -248,6 +250,7 @@ static void init(Fixture *f)
     mm_scene_owner_remove_background(&f->owner);
     memset(f, 0, sizeof(*f));
     init_scene_members(&f->owner, &f->members);
+    mm_scene_owner_set_movie(&f->owner, f, &f->save_state);
     f->frames = &f->owner.tracks[MM_SCENE_FRAMES];
     CHECK(mm_scene_track_init(f->frames, NULL, 0));
     f->owner.background = mm_background_owner_create(&background_host);
@@ -315,12 +318,12 @@ static void seeks(void)
     CHECK(f.sound_plays == 1 && f.sound_cursor == 1 && f.pause_cursor[1] == 0 && f.pause_cursor[3] == 2);
     CHECK(!f.playback.wait && !f.playback.pauseTicks);
     CHECK(f.used == 9 && f.ops[0] == 111 && f.ops[1] == 110 && f.ops[2] == 10 && f.ops[3] == 11 &&
-          f.ops[4] == 12 && f.ops[5] == 40 && f.ops[6] == 43 && f.ops[7] == 113 && f.ops[8] == 114 && f.sound);
+          f.ops[4] == 12 && f.ops[5] == 40 && f.ops[6] == 43 && f.ops[7] == 110 + MM_SCENE_INVALIDATE && f.ops[8] == 110 + MM_SCENE_SOUND_INDICATOR && f.sound);
     f.used = 0;
     f.sound_plays = 0;
     f.sound = 0;
     CHECK(mm_scene_goto(3, &f.services));
-    CHECK(!f.sound_plays && f.used == 3 && f.ops[0] == 40 && f.ops[1] == 43 && f.ops[2] == 113);
+    CHECK(!f.sound_plays && f.used == 3 && f.ops[0] == 40 && f.ops[1] == 43 && f.ops[2] == 110 + MM_SCENE_INVALIDATE);
     f.used = 0;
     CHECK(mm_scene_replay(0, &f.services));
     CHECK(f.used == 1 && f.ops[0] == 12 && !f.sound_plays);
@@ -343,7 +346,7 @@ static void seeks(void)
     CHECK(mm_scene_track_put(f.frames, 1, sizeof(midi), &midi));
     CHECK(!mm_scene_goto(11, &f.services));
     CHECK(f.duplicates == 1 && !f.sound_plays && f.owner.runtime.next_event == 1);
-    CHECK(f.owner.data.currentFrame == 11 && f.owner.data.lastFrame == 11 && f.notices[MM_SCENE_DIRTY] == 1);
+    CHECK(f.owner.data.currentFrame == 11 && f.owner.data.lastFrame == 11 && f.save_state.autosaveDirty);
     CHECK(f.notices[MM_SCENE_GOTO_FAILURE] == 1 && !f.notices[MM_SCENE_INVALIDATE]);
     init(&f);
     events(&f);
@@ -467,7 +470,7 @@ static void ranges(void)
         CHECK(camera == i + 1);
     }
     CHECK(mm_scene_track_get(f.frames, 2, &row) && row.frame == 1 && row.kind == MM_SCENE_PAUSE);
-    CHECK(!f.notices[MM_SCENE_DIRTY]);
+    CHECK(!f.save_state.autosaveDirty);
     mm_scene_track_dispose(f.frames);
     mm_scene_owner_remove_background(&f.owner);
 }
@@ -574,7 +577,7 @@ static int with_caption(void *context, void *caption, MMTextBoxRuntimeApply appl
 {
     CaptionScrollProbe *probe = context;
     CaptionScrollHost host;
-    MMTextBoxRuntimeServices runtime;
+    MMTextBoxRuntimeServices runtime = {0};
     int index = ((Object *)caption)->id - 3;
     CHECK(index >= 0 && index < 2);
     host.probe = probe;

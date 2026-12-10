@@ -148,7 +148,7 @@ static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *reques
     case MM_TBOX_PLAYING:
         request->value = 0;
         break;
-    case MM_TBOX_DIRTY:
+    case MM_TBOX_EDIT_NOTICE:
         CHECK(request->value == 1);
         ++caption->dirty;
         break;
@@ -165,14 +165,10 @@ static int caption_call(void *p, MMTextBoxOperation op, MMTextBoxRequest *reques
 static int with_caption(void *p, MMTextBoxRuntimeApply operation, void *context)
 {
     CaptionFixture *caption = (CaptionFixture *)p;
-    MMTextBoxRuntimeServices runtime;
+    MMTextBoxRuntimeServices runtime = {0};
     runtime.context = caption;
     runtime.call = caption_call;
     return operation(context, &caption->state, &caption->box, &runtime);
-}
-static void dirty(void *p)
-{
-    event((Host *)p, 142);
 }
 static void discard(void *p)
 {
@@ -236,6 +232,7 @@ static MMSceneChopServices init(Host *h)
     int i;
     memset(h, 0, sizeof(*h));
     init_scene_members(&h->owner, &h->members);
+    mm_scene_owner_set_movie(&h->owner, h, &h->save_state);
     memset(&s, 0, sizeof(s));
     h->owner.data.firstFrame = 1;
     h->owner.data.lastFrame = 10;
@@ -256,7 +253,6 @@ static MMSceneChopServices init(Host *h)
     s.trim_actor = trim;
     s.remove_actor = remove_actor;
     s.remove_text = remove_text;
-    s.dirty = dirty;
     s.discard_background_frame = discard;
     s.bad_lifetime = bad_lifetime;
     s.new_undo = new_undo;
@@ -357,7 +353,7 @@ static void test_core(void)
     MMSceneTrackEvent row;
     MMI32 camera;
     CaptionFixture captions[3];
-    const int forward[] = {100, 120, 101, 102, 120, 121, 80, 81, 142};
+    const int forward[] = {100, 120, 101, 102, 120, 121, 80, 81};
     for (i = 0; i < 3; ++i)
         CHECK(mm_scene_member_append(&h.owner, MM_SCENE_ACTORS, h.objects + i));
     h.objects[1].alive = 1;
@@ -370,7 +366,7 @@ static void test_core(void)
     append_frame(&h, 1, MM_SCENE_CHANGE_CAMERA, 0);
     append_frame(&h, 6, MM_SCENE_PLAY_SOUND, 2);
     append_frame(&h, 7, MM_SCENE_PAUSE, 0);
-    CHECK(mm_scene_chop(0, &s));
+    CHECK(mm_scene_chop(0, &s) && h.save_state.autosaveDirty);
     expect(&h, forward, sizeof(forward) / sizeof(*forward));
     CHECK(mm_scene_member_count(&h.owner, MM_SCENE_ACTORS) == 1 &&
           mm_scene_member_at(&h.owner, MM_SCENE_ACTORS, 0) == h.objects + 1 &&
@@ -391,8 +387,8 @@ static void test_core(void)
     CHECK(mm_scene_member_append(&h.owner, MM_SCENE_TEXTS, captions));
     CHECK(mm_scene_chop(0, &s));
     {
-        const int e[] = {144, 142};
-        expect(&h, e, 2);
+        const int e[] = {144};
+        expect(&h, e, 1);
     }
     s = init(&h);
     init_caption(&captions[0], 1, 5);
@@ -408,9 +404,9 @@ static void test_core(void)
     append_frame(&h, 7, MM_SCENE_PAUSE, 0);
     h.owner.owned[MM_SCENE_BACKGROUND_SOUND] = &h.background_sound;
     h.owner.runtime.background_frame = 2;
-    CHECK(mm_scene_chop(1, &s));
+    CHECK(mm_scene_chop(1, &s) && h.save_state.autosaveDirty);
     {
-        const int e[] = {121, 80, 142, 23, 143};
+        const int e[] = {121, 80, 23, 143};
         expect(&h, e, sizeof(e) / sizeof(*e));
     }
     CHECK(h.owner.data.firstFrame == 5 && h.owner.runtime.next_event == 3 && h.frames->rows.count == 4);
@@ -424,7 +420,7 @@ static void test_core(void)
     s = init(&h);
     h.owner.owned[MM_SCENE_BACKGROUND_SOUND] = &h.background_sound;
     h.owner.runtime.background_frame = 5;
-    CHECK(mm_scene_chop(1, &s) && h.owner.owned[MM_SCENE_BACKGROUND_SOUND] && h.traces == 1);
+    CHECK(mm_scene_chop(1, &s) && h.owner.owned[MM_SCENE_BACKGROUND_SOUND] && !h.traces && h.save_state.autosaveDirty);
 }
 static void test_transaction(void)
 {
@@ -437,11 +433,11 @@ static void test_transaction(void)
         h.fail = i;
         CHECK(mm_scene_chop_edit(0, &s) == !i);
         CHECK(!h.edit_undo.archive && !h.file.refs);
-        CHECK(h.owner.data.lastFrame == (i ? 10 : 5));
+        CHECK(h.owner.data.lastFrame == (i ? 10 : 5) && h.save_state.autosaveDirty == !i);
         if (i == 0)
         {
-            const int e[] = {150, 151, 152, 153, 142};
-            expect(&h, e, 5);
+            const int e[] = {150, 151, 152, 153};
+            expect(&h, e, 4);
         }
         if (i == 1)
         {

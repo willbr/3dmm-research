@@ -78,7 +78,7 @@ int mm_scene_actor_add(void *actor, const MMSceneContentServices *s)
             s->hide_actor(s->context, old);
             release(old, s);
             s->invalidate(s->context);
-            s->dirty(s->context);
+            mm_scene_owner_mark_edit(s->events.owner);
             s->indicator(s->context);
             return 1;
         }
@@ -108,7 +108,7 @@ int mm_scene_actor_add(void *actor, const MMSceneContentServices *s)
         return 0;
     }
     s->invalidate(s->context);
-    s->dirty(s->context);
+    mm_scene_owner_mark_edit(s->events.owner);
     s->indicator(s->context);
     return 1;
 }
@@ -169,7 +169,7 @@ static int remove_actor(MMI32 id, const ActorRemoval *removal, const MMSceneCont
     s->remove_roll(s->context, actor, 0);
     s->hide_actor(s->context, actor);
     release(actor, s);
-    s->dirty(s->context);
+    mm_scene_owner_mark_edit(owner);
     s->indicator(s->context);
     return 1;
 }
@@ -202,7 +202,7 @@ void mm_scene_actor_replayed(void *actor, const MMSceneContentServices *s)
     }
     remove_extras(id, s);
     s->invalidate(s->context);
-    s->dirty(s->context);
+    mm_scene_owner_mark_edit(owner);
     s->indicator(s->context);
 }
 
@@ -256,7 +256,7 @@ int mm_scene_actor_paste(void *actor, const MMSceneContentServices *s)
         mm_scene_actor_remove(s->actor_id(s->context, actor), s);
         return 0;
     }
-    s->dirty(s->context);
+    mm_scene_owner_mark_edit(s->events.owner);
     s->update_roll(s->context);
     s->indicator(s->context);
     return 1;
@@ -323,7 +323,7 @@ static int insert_caption(void *text, const MMSceneTextUndo *restore, const MMSc
     /* Event dispatch appends to the roster. Older edits still address the saved slot. */
     if (restore)
         mm_scene_member_move(owner, MM_SCENE_TEXTS, count, restore->index);
-    s->dirty(s->context);
+    mm_scene_owner_mark_edit(owner);
     return 1;
 }
 int mm_scene_text_add(void *text, const MMSceneContentServices *s)
@@ -359,7 +359,7 @@ int mm_scene_text_remove(void *text, const MMSceneContentServices *s)
                     !mm_scene_caption_seek(text, mm_signed_word((MMU32)first - 1U), &s->events))
                     s->diagnostic(s->context, MM_SCENE_CONTENT_TEXT_HIDE_FAILED);
                 release(text, s);
-                s->dirty(s->context);
+                mm_scene_owner_mark_edit(owner);
                 return 1;
             }
         s->diagnostic(s->context, MM_SCENE_CONTENT_TEXT_ROLL_MISSING);

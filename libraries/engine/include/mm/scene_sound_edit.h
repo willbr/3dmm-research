@@ -39,7 +39,7 @@ extern "C"
         MMMovieSoundServices (*movie_sound)(void *);
         MMU32 (*unused_child)(void *);
         void *(*fetch_input)(void *, const MMTag *);
-        void (*dirty)(void *), (*sound_frame)(void *, int value);
+        void (*sound_frame)(void *, int value);
         void *(*new_undo)(void *);
         MMSceneSoundUndo *(*undo_state)(void *, void *undo);
         int (*commit_undo)(void *, void *undo);

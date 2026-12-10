@@ -60,7 +60,7 @@ int mm_scene_edit_insert(MMI32 frame, int kind, MMI32 bytes, const void *p,
     MMSceneTrackEvent event;
     MMI32 index;
     int ok;
-    s->dirty(s->context);
+    mm_scene_owner_mark_edit(s->events.owner);
     index = s->events.owner->runtime.next_event++;
     event.frame = frame;
     event.kind = kind;
@@ -95,7 +95,7 @@ static void finish(MMSceneSound *p, MMI32 frame, MMU32 mask, const MMSceneSoundE
         mm_scene_sound_value_release(p, &s->values);
     else
         free_edit_buffer(p, bytes, s);
-    s->dirty(s->context);
+    mm_scene_owner_mark_edit(s->events.owner);
     s->sound_frame(s->context, 1);
 }
 int mm_scene_sound_add(int loop, int queue, MMI32 volume, MMI32 style, MMI32 count, MMTag *tags,
@@ -255,7 +255,7 @@ void mm_scene_sound_remove(MMI32 style, const MMSceneSoundEditServices *s)
     if (style == MM_SCENE_EVENT_MIDI)
         mm_scene_owner_drop(s->events.owner, MM_SCENE_BACKGROUND_SOUND, &s->events.owners);
     s->sound_frame(s->context, mm_scene_frame_has_sound(&s->events));
-    s->dirty(s->context);
+    mm_scene_owner_mark_edit(s->events.owner);
 }
 int mm_scene_sound_query(MMI32 style, MMSoundQuery *out, const MMSceneSoundEditServices *s)
 {
@@ -291,7 +291,7 @@ void mm_scene_sound_volume(MMI32 style, MMI32 volume, const MMSceneSoundEditServ
     if (i >= 0)
     {
         payload(i, s)->vlm = volume;
-        s->dirty(s->context);
+        mm_scene_owner_mark_edit(s->events.owner);
         return;
     }
     if (boundary)

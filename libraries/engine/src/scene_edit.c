@@ -57,7 +57,7 @@ static int play_camera(MMI32 frame, MMI32 *camera, const MMSceneEditServices *s)
 }
 static void dirty(const MMSceneEditServices *s)
 {
-    s->sound.dirty(s->sound.context);
+    mm_scene_owner_mark_edit(s->sound.events.owner);
 }
 static void old_camera(MMI32 *out, MMI32 value, const MMSceneEditServices *s)
 {

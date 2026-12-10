@@ -149,7 +149,7 @@ static int begin_seek(void *context, MMI32 target)
         if (target < d->firstFrame)
         {
             mm_scene_move_first(owner, target);
-            s->notice(c, MM_SCENE_DIRTY, 0);
+            mm_scene_owner_mark_edit(owner);
         }
         d->currentFrame = target;
         for (; r->next_event > 0; --r->next_event)
@@ -182,7 +182,7 @@ static int begin_seek(void *context, MMI32 target)
         if (d->currentFrame > d->lastFrame)
         {
             d->lastFrame = d->currentFrame;
-            s->notice(c, MM_SCENE_DIRTY, 0);
+            mm_scene_owner_mark_edit(owner);
         }
         for (; (MMU32)r->next_event < track->rows.count; ++r->next_event)
         {

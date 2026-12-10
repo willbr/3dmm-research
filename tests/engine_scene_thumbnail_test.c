@@ -1,4 +1,5 @@
 #include "mm/scene_thumbnail.h"
+#include "mm/movie_save.h"
 #include "mm/chunk_storage.h"
 #include "mm/codec.h"
 #include "mm/collections.h"
@@ -24,14 +25,15 @@ typedef struct Port
 typedef struct Host
 {
     MMSceneOwner owner;
+    MMMovieSaveState save_state;
     MMTextBoxState caption;
     MMPlaybackState playback;
     void *caption_member;
     int movie, view, actor, text, old_bitmap, new_bitmap, pixels;
     Port ports[2];
-    int trace[128], traces, has_view, dirty, muted, mode, mode_changes, fail_port, port_calls, fail_seek, seek_calls,
+    int trace[128], traces, has_view, muted, mode, mode_changes, fail_port, port_calls, fail_seek, seek_calls,
         fail_bitmap;
-    int old_refs, new_refs, copy_live, mark_calls, actor_hilited, text_selected;
+    int old_refs, new_refs, copy_live, actor_hilited, text_selected;
     int published, pauses, sounds;
     MMI32 camera, drawn_camera;
     MMU32 initial_mask;
@@ -71,12 +73,6 @@ static void *view(void *p)
     CHECK(h->muted);
     event(h, 6);
     return h->has_view ? &h->view : NULL;
-}
-static int dirty(void *p)
-{
-    Host *h = (Host *)p;
-    event(h, 7);
-    return h->dirty;
 }
 static void dimensions(void *p, MMI32 *w, MMI32 *h)
 {
@@ -125,7 +121,7 @@ static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
 {
     Host *h = p;
     MMTextBoxRuntime box = {0};
-    MMTextBoxRuntimeServices services;
+    MMTextBoxRuntimeServices services = {0};
     MMI32 frame = *(const MMI32 *)context;
     CHECK(frame == h->owner.data.currentFrame && h->owner.runtime.publication.phase == MM_MOVIE_FRAME_PREPARED);
     event(h, frame == h->owner.data.firstFrame ? 14 : 15);
@@ -311,12 +307,6 @@ static void unlock(void *p, void *port)
     h->ports[1].locked = 0;
     event(h, 30);
 }
-static void mark(void *p, void *movie)
-{
-    Host *h = (Host *)p;
-    CHECK(movie == &h->movie);
-    ++h->mark_calls;
-}
 static MMBackgroundOwner *background;
 static MMSceneThumbnailServices init(Host *h)
 {
@@ -324,6 +314,7 @@ static MMSceneThumbnailServices init(Host *h)
     memset(h, 0, sizeof(*h));
     memset(&s, 0, sizeof(s));
     CHECK(mm_scene_owner_init(&h->owner, &h->movie, 1, NULL));
+    mm_scene_owner_set_movie(&h->owner, &h->movie, &h->save_state);
     h->owner.data.currentFrame = 5;
     h->owner.data.lastFrame = 9;
     h->caption.current = h->owner.data.currentFrame;
@@ -332,7 +323,8 @@ static MMSceneThumbnailServices init(Host *h)
     h->owner.members[MM_SCENE_TEXTS].storage.buffers[0].data = (unsigned char *)&h->caption_member;
     mm_playback_state_init(&h->playback);
     h->initial_mask = h->owner.runtime.disabled = 128;
-    h->has_view = h->dirty = h->old_refs = 1;
+    h->has_view = h->old_refs = 1;
+    mm_movie_save_mark_edit(&h->save_state, 1);
     h->owner.background = background;
     h->owner.owned[MM_SCENE_THUMBNAIL] = &h->old_bitmap;
     h->owner.selected_actor = &h->actor;
@@ -355,7 +347,6 @@ static MMSceneThumbnailServices init(Host *h)
     s.mute = mute;
     s.resume = resume;
     s.view = view;
-    s.dirty = dirty;
     s.dimensions = dimensions;
     s.new_port = new_port;
     s.palette = palette;
@@ -385,7 +376,7 @@ static void test_gates(void)
         if (i == 1)
             h.has_view = 0;
         if (i == 2)
-            h.dirty = 0;
+            mm_movie_save_mark_edit(&h.save_state, 0);
         if (i == 3)
             h.fail_port = 1;
         if (i == 4)
@@ -393,25 +384,20 @@ static void test_gates(void)
         CHECK(mm_scene_thumbnail(&s) == &h.old_bitmap && h.old_refs == 1);
         CHECK(h.owner.data.currentFrame == 5 && !h.new_refs && !h.muted);
         CHECK(h.owner.selected_actor == &h.actor && h.owner.selected_text == &h.text);
-        if (i < 2)
+        if (i < 3)
         {
             const int e[] = {3, 4, 6, 5};
-            expect(&h, e, 4);
-        }
-        if (i == 2)
-        {
-            const int e[] = {3, 4, 6, 7, 5};
-            expect(&h, e, 5);
+            expect(&h, e, sizeof(e) / sizeof(*e));
         }
         if (i == 3)
         {
-            const int e[] = {3, 4, 6, 7, 8, 9, 5};
-            expect(&h, e, 7);
+            const int e[] = {3,  4,  6,  8, 9, 5};
+            expect(&h, e, sizeof(e) / sizeof(*e));
         }
         if (i == 4)
         {
-            const int e[] = {3, 4, 6, 7, 8, 9, 10, 12, 5};
-            expect(&h, e, 9);
+            const int e[] = {3,  4,  6,  8, 9, 10, 12, 5};
+            expect(&h, e, sizeof(e) / sizeof(*e));
         }
     }
 }
@@ -444,6 +430,11 @@ static void test_render(void)
     for (i = 0; i < 3; ++i)
     {
         s = init(&h);
+        if (i == 2)
+        {
+            mm_movie_save_mark_edit(&h.save_state, 0);
+            h.save_state.documentDirty = 1;
+        }
         h.mode = i == 1;
         h.mode_changes = i == 2;
         if (!i)
@@ -452,12 +443,12 @@ static void test_render(void)
         CHECK(h.owner.data.currentFrame == 5 && h.caption.current == 5 && h.seek_calls == 2 && h.published == 2 &&
               !h.muted);
         {
-            int e[] = {3,  4,  6,  7,  8,  9,  10, 11, 14, 16, 17, 21, 16,
+            int e[] = {3,  4,  6,  8,  9,  10, 11, 14, 16, 17, 21, 16,
                        19, 22, 24, 27, 28, 29, 30, 12, 13, 15, 23, 5};
             if (i == 1)
-                e[10] = 18;
+                e[9] = 18;
             if (i > 0)
-                e[13] = 20;
+                e[12] = 20;
             expect(&h, e, sizeof(e) / sizeof(*e));
         }
         if (!i)
@@ -472,8 +463,8 @@ static void test_render(void)
     CHECK(mm_scene_thumbnail(&s) == &h.old_bitmap && h.old_refs == 1 && h.owner.data.currentFrame == 1);
     CHECK(h.caption.current == 5 && !h.published && h.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
     {
-        const int e[] = {3, 4, 6, 7, 8, 9, 10, 11, 14, 12, 13, 5};
-        expect(&h, e, 12);
+        const int e[] = {3,  4,  6,  8, 9, 10, 11, 14, 12, 13, 5};
+        expect(&h, e, sizeof(e) / sizeof(*e));
     }
     s = init(&h);
     h.fail_bitmap = 1;
@@ -496,20 +487,22 @@ static void test_render(void)
     h.owner.data.currentFrame = 9;
     CHECK(mm_scene_thumbnail(&s) == &h.new_bitmap && h.owner.data.currentFrame == 9 && h.seek_calls == 2);
 }
-static void test_dirty(void)
+static void test_edit_publication(void)
 {
     Host h;
+    MMMovieSaveState other = {0};
     MMSceneThumbnailServices t = init(&h);
-    MMSceneDirtyServices s;
-    s.context = &h;
-    s.mark = mark;
-    mm_scene_mark_dirty(t.owner, 0, &s);
-    CHECK(!h.mark_calls);
-    mm_scene_mark_dirty(t.owner, 1, &s);
-    CHECK(h.mark_calls == 1);
-    h.owner.movie = NULL;
-    mm_scene_mark_dirty(t.owner, 1, &s);
-    CHECK(h.mark_calls == 1);
+    mm_movie_save_mark_edit(&h.save_state, 0);
+    mm_scene_owner_mark_edit(t.owner);
+    CHECK(h.save_state.autosaveDirty && !h.save_state.documentDirty);
+    mm_movie_save_mark_edit(&h.save_state, 0);
+    mm_scene_owner_set_movie(t.owner, NULL, NULL);
+    mm_scene_owner_mark_edit(t.owner);
+    CHECK(!mm_movie_save_dirty(&h.save_state) && !t.owner->movie);
+    mm_scene_owner_set_movie(t.owner, &other, &other);
+    other.documentDirty = 1;
+    mm_scene_owner_mark_edit(t.owner);
+    CHECK(other.autosaveDirty && other.documentDirty && !mm_movie_save_dirty(&h.save_state));
 }
 typedef struct ThumbnailArchive
 {
@@ -668,7 +661,7 @@ int main(void)
     CHECK(background);
     test_gates();
     test_render();
-    test_dirty();
+    test_edit_publication();
     test_archived_thumbnail();
     mm_background_owner_release(background);
     puts("Scene thumbnail policy passed");
