@@ -2983,34 +2983,28 @@ static void changed(int bars, const MMMovieEditServices *s)
     s->dirty(s->context);
     s->invalidate(s->context, bars);
 }
-MMI32 mm_movie_selected_actor(const MMMovieEditServices *s)
+static int choose_actor(MMI32 id, const MMSceneContentServices *scene, const MMMovieEditServices *s)
 {
-    void *actor;
-    if (!s->scenes->open || !(actor = s->selected_actor(s->scenes->open)))
-        return -1;
-    return s->rollcall.actor_id(actor);
-}
-int mm_movie_choose_actor(MMI32 id, const MMMovieEditServices *s)
-{
+    const MMActorOwnerServices *actors = &scene->actors;
     void *actor, *view = s->first_view(s->context);
     MMRollCallActor row;
     MMTag tag;
     if (!view)
         return 0;
-    actor = s->actor_from_id(s->scenes->open, id);
+    actor = mm_scene_actor_find(id, scene);
     if (actor)
     {
         if (!s->actor_visible(actor))
         {
-            MMActorOwner *owner = s->actors.owner(s->actors.context, actor);
-            const MMActorStageEditServices stage = s->stage(actor);
+            MMActorOwner *owner = actors->owner(actors->context, actor);
+            const MMActorStageEditServices stage = scene->stage(actor);
             MMActorTrackEdit entrance;
-            if (!mm_actor_stage_track_begin(owner, 1, &stage, &s->actors, &entrance))
+            if (!mm_actor_stage_track_begin(owner, 1, &stage, actors, &entrance))
                 return 0;
-            s->select_actor(s->scenes->open, actor);
+            mm_scene_select_actor(actor, &scene->selection);
             s->place_actor(view, 0, &entrance);
         }
-        s->select_actor(s->scenes->open, actor);
+        mm_scene_select_actor(actor, &scene->selection);
         s->invalidate(s->context, 0);
         return 1;
     }
@@ -3020,14 +3014,14 @@ int mm_movie_choose_actor(MMI32 id, const MMMovieEditServices *s)
     actor = s->new_actor(s->context, &tag);
     if (!actor)
         return 0;
-    s->rollcall.set_actor_id(actor, id);
-    if (!s->add_actor(s->scenes->open, actor))
+    scene->set_actor_id(scene->context, actor, id);
+    if (!mm_scene_actor_add_onstage(actor, scene))
     {
-        s->actors.release(s->actors.context, actor);
+        actors->release(actors->context, actor);
         return 0;
     }
     s->place_actor(view, 0, NULL);
-    s->actors.release(s->actors.context, actor);
+    actors->release(actors->context, actor);
     return 1;
 }
 static int cache(const MMTag *tag, int background, const MMMovieEditServices *s)
@@ -3038,20 +3032,21 @@ static int cache(const MMTag *tag, int background, const MMMovieEditServices *s)
     s->long_op(s->context, 0);
     return result;
 }
-int mm_movie_insert_actor(const MMTag *tag, const MMMovieEditServices *s)
+static int insert_actor(const MMTag *tag, const MMSceneContentServices *scene, const MMMovieEditServices *s)
 {
+    const MMActorOwnerServices *actors = &scene->actors;
     void *actor;
     if (!cache(tag, 0, s))
         return 0;
     actor = s->new_actor(s->context, tag);
     if (!actor)
         return 0;
-    if (!s->add_actor(s->scenes->open, actor))
+    if (!mm_scene_actor_add_onstage(actor, scene))
     {
-        s->actors.release(s->actors.context, actor);
+        actors->release(actors->context, actor);
         return 0;
     }
-    s->actors.release(s->actors.context, actor);
+    actors->release(actors->context, actor);
     changed(1, s);
     return 1;
 }
@@ -3062,30 +3057,89 @@ static MMActorTransactionServices actor_transaction(void *actor, const MMMovieEd
     transaction.undo = s->actor_undo(actor);
     return transaction;
 }
-int mm_movie_onstage(MMI32 id, const MMMovieEditServices *s)
+static int stage_actor(MMI32 id, const MMSceneContentServices *scene, const MMMovieEditServices *s)
 {
     void *actor;
     MMActorStageEditServices stage;
     MMActorTransactionServices transaction;
     if (id == -1)
-        actor = s->selected_actor(s->scenes->open);
+        actor = scene->selection.owner->selected_actor;
     else
     {
-        actor = s->actor_from_id(s->scenes->open, id);
-        s->select_actor(s->scenes->open, actor);
+        actor = mm_scene_actor_find(id, scene);
+        mm_scene_select_actor(actor, &scene->selection);
     }
     if (!actor)
     {
         s->diagnostic(s->context, MM_MOVIE_EDIT_NO_ACTOR);
         return 0;
     }
-    stage = s->stage(actor);
-    transaction = actor_transaction(actor, s);
+    stage = scene->stage(actor);
+    transaction.actors = scene->actors;
+    transaction.undo = s->actor_undo(actor);
     if (!mm_actor_transaction_stage(actor, 1, &stage, &transaction))
         return 0;
     changed(0, s);
     return 1;
 }
+
+MMI32 mm_movie_actor_command_in_scene(const MMMovieActorRequest *request, const MMSceneContentServices *scene,
+                                     const MMMovieEditServices *s)
+{
+    void *actor = scene->selection.owner->selected_actor;
+    switch (request->command)
+    {
+    case MM_MOVIE_ACTOR_SELECTED:
+        return actor ? scene->actor_id(scene->context, actor) : -1;
+    case MM_MOVIE_ACTOR_CHOOSE:
+        return choose_actor(request->id, scene, s);
+    case MM_MOVIE_ACTOR_INSERT:
+        return insert_actor(request->tag, scene, s);
+    case MM_MOVIE_ACTOR_STAGE:
+        return stage_actor(request->id, scene, s);
+    case MM_MOVIE_ACTOR_REMOVE:
+        if (!actor || !mm_scene_actor_remove_undo(scene->actor_id(scene->context, actor), scene))
+            return 0;
+        changed(1, s);
+        s->actor_nuked(s->context);
+        return 1;
+    }
+    return 0;
+}
+
+typedef struct MovieActorEdit
+{
+    const MMMovieActorRequest *request;
+    const MMMovieEditServices *services;
+    MMI32 result;
+} MovieActorEdit;
+
+static int actor_command_in_scene(void *p, const MMMovieSceneServices *scenes)
+{
+    MovieActorEdit *edit = p;
+    MMSceneContentServices content;
+    void *scene = scenes->state->open;
+    if (!scene)
+        return 0;
+    scenes->bind_content(scene, &content);
+    edit->result = mm_movie_actor_command_in_scene(edit->request, &content, edit->services);
+    return 1;
+}
+
+MMI32 mm_movie_actor_command(const MMMovieActorRequest *request, const MMMovieEditServices *s)
+{
+    MovieActorEdit edit;
+    int status;
+    edit.request = request;
+    edit.services = s;
+    status = s->with_scenes(s->context, actor_command_in_scene, &edit);
+    if (status > 0)
+        return edit.result;
+    if (status < 0)
+        return status;
+    return request->command == MM_MOVIE_ACTOR_SELECTED ? -1 : 0;
+}
+
 static int edit_time(MMI32 target, int relative, const MMMovieEditServices *s)
 {
     void *scene = s->scenes->open;
@@ -3231,16 +3285,10 @@ int mm_movie_edit_actor(int kind, const MMMovieEditRequest *input, const MMMovie
                                           input->volume, input->style, s->sound_external_child,
                                           &edit, &transaction);
     }
-    case MM_MOVIE_EDIT_REMOVE:
-        if (!s->remove_actor(s->scenes->open, s->rollcall.actor_id(actor)))
-            return 0;
-        break;
     default:
         return 0;
     }
-    changed(kind == MM_MOVIE_EDIT_SCALE || kind == MM_MOVIE_EDIT_REMOVE, s);
-    if (kind == MM_MOVIE_EDIT_REMOVE)
-        s->actor_nuked(s->context);
+    changed(kind == MM_MOVIE_EDIT_SCALE, s);
     return 1;
 }
 

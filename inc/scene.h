@@ -253,7 +253,6 @@ class Scene : public Scene_PAR
     //
     bool FAddActrCore(Actor *pactr); // Adds an actor to the scene at current frame.
     bool FRecordActrAdd(Actor *actor);
-    bool FAddActr(Actor *pactr);     // Adds an actor to the scene at current frame, and undo
     void RemActrCore(long arid);    // Removes an actor from the scene.
     bool FRemActr(long arid);       // Removes an actor from the scene, and undo
     PActor PactrSelected(void)       // Returns selected actor

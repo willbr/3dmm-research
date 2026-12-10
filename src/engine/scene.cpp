@@ -1219,26 +1219,6 @@ bool Scene::FRecordActrAdd(Actor *actor)
 
 /****************************************************
  *
- * This routine adds an actor to the scene at the current frame.
- * This auto magically selects the actor and places them on stage.
- *
- * Parameters:
- *  pactr - Pointer to the actr to add.
- *
- *
- * Returns:
- *	fTrue, if successful, else fFalse.
- *
- ****************************************************/
-bool Scene::FAddActr(Actor *actor)
-{
-    AssertThis(0);
-    auto s = _ContentServices();
-    return mm_scene_actor_add_onstage(actor, &s) != 0;
-}
-
-/****************************************************
- *
  * This routine removes an actor from the scene.
  *
  * Parameters:

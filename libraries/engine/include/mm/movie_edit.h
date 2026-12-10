@@ -31,7 +31,6 @@ extern "C"
         MM_MOVIE_EDIT_SCALE,
         MM_MOVIE_EDIT_COSTUME,
         MM_MOVIE_EDIT_ACTOR_SOUND,
-        MM_MOVIE_EDIT_REMOVE,
         MM_MOVIE_EDIT_CAMERA,
         MM_MOVIE_EDIT_PAUSE,
         MM_MOVIE_EDIT_TRANSITION,
@@ -56,11 +55,10 @@ extern "C"
         MMMovieState *data;
         MMMovieScenes *scenes;
         MMMovieRollCallServices rollcall;
-        void *(*selected_actor)(void *scene), *(*actor_from_id)(void *scene, MMI32);
-        void (*select_actor)(void *scene, void *actor);
+        MMMovieSceneScope with_scenes;
+        void *(*selected_actor)(void *scene);
         void *(*first_view)(void *), *(*new_actor)(void *, const MMTag *);
         int (*actor_visible)(void *actor);
-        MMActorStageBind stage;
         MMActorOwnerServices actors;
         MMActorUndoCreateServices (*actor_undo)(void *actor);
         MMActorTransformEditServices (*transform)(void *actor);
@@ -68,7 +66,6 @@ extern "C"
         MMActorCostumeEditServices (*costume)(void *actor);
         MMActorSoundEditServices (*actor_sound)(void *actor);
         MMU32 sound_external_child; /* Unused child field for external sound sources. */
-        int (*add_actor)(void *scene, void *actor), (*remove_actor)(void *scene, MMI32 id);
         MMSceneEditServices (*scene_edit)(void *scene);
         MMScenePropertyServices (*scene_properties)(void *scene);
         MMI32 (*frame)(void *scene);
@@ -1132,10 +1129,22 @@ extern "C"
      * (volume -1, style 0). Scene creation removes its new scene after background/
      * undo failure, but preserves preceding title, sound and mutation prefixes.
      * Common undo publishes movie/scene/frame before committing and notifying. */
-    MMI32 mm_movie_selected_actor(const MMMovieEditServices *);
-    int mm_movie_choose_actor(MMI32 id, const MMMovieEditServices *);
-    int mm_movie_insert_actor(const MMTag *, const MMMovieEditServices *);
-    int mm_movie_onstage(MMI32 id, const MMMovieEditServices *);
+    typedef enum MMMovieActorCommand
+    {
+        MM_MOVIE_ACTOR_SELECTED, MM_MOVIE_ACTOR_CHOOSE, MM_MOVIE_ACTOR_INSERT,
+        MM_MOVIE_ACTOR_STAGE, MM_MOVIE_ACTOR_REMOVE
+    } MMMovieActorCommand;
+    typedef struct MMMovieActorRequest
+    {
+        MMMovieActorCommand command;
+        MMI32 id;
+        const MMTag *tag;
+    } MMMovieActorRequest;
+    /* SELECTED returns the bound scene's primary actor ID or -1. Other
+     * commands return success. STAGE uses the primary selection for ID -1. */
+    MMI32 mm_movie_actor_command(const MMMovieActorRequest *, const MMMovieEditServices *);
+    MMI32 mm_movie_actor_command_in_scene(const MMMovieActorRequest *, const struct MMSceneContentServices *,
+                                         const MMMovieEditServices *);
     int mm_movie_edit_actor(int kind, const MMMovieEditRequest *, const MMMovieEditServices *);
     /* A successful Listener acceptance clears the movie history, including
      * when the user accepts without editing any sound. */

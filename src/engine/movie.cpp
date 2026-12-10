@@ -538,13 +538,11 @@ MMMovieEditServices Movie::_EditServices()
     MMMovieEditServices s = {};
     s.context = this; s.data = &_data; s.scenes = &_scenes;
     s.rollcall = _RollCallServices();
+    s.with_scenes = _WithScenes;
     s.selected_actor = [](void *p) -> void * { return static_cast<PScene>(p)->PactrSelected(); };
-    s.actor_from_id = [](void *p, MMI32 id) -> void * { return static_cast<PScene>(p)->PactrFromArid(id); };
-    s.select_actor = [](void *p, void *actor) { static_cast<PScene>(p)->SelectActr(static_cast<PActor>(actor)); };
     s.first_view = [](void *p) -> void * { return static_cast<PMovieView>(static_cast<PMovie>(p)->PddgGet(0)); };
     s.new_actor = [](void *, const MMTag *value) -> void * { TAG tag; TagFromCore(&tag, *value); return Actor::PactrNew(&tag); };
     s.actor_visible = [](void *p) -> int { return static_cast<PActor>(p)->FIsInView(); };
-    s.stage = Actor::_BindStageEdit;
     s.actors = Actor::_OwnerServices();
     s.actor_undo = [](void *p) { return static_cast<PActor>(p)->_UndoCreateServices(); };
     s.transform = [](void *p) { return static_cast<PActor>(p)->_TransformEditServices(); };
@@ -552,8 +550,6 @@ MMMovieEditServices Movie::_EditServices()
     s.costume = [](void *p) { return static_cast<PActor>(p)->_CostumeEditServices(); };
     s.actor_sound = [](void *p) { return static_cast<PActor>(p)->_SoundEditServices(); };
     TrashVar(&s.sound_external_child);
-    s.add_actor = [](void *p, void *actor) -> int { return static_cast<PScene>(p)->FAddActr(static_cast<PActor>(actor)); };
-    s.remove_actor = [](void *p, MMI32 id) -> int { return static_cast<PScene>(p)->FRemActr(id); };
     s.scene_edit = [](void *p) { return static_cast<PScene>(p)->_EditServices(); };
     s.scene_properties = [](void *p) { return static_cast<PScene>(p)->_PropertyServices(); };
     s.frame = [](void *p) -> MMI32 { return static_cast<PScene>(p)->Nfrm(); };
@@ -627,7 +623,8 @@ bool Movie::FChooseArid(long arid)
 {
     AssertThis(0); AssertPo(Pscen(), 0);
     const auto services = _EditServices();
-    return mm_movie_choose_actor(arid, &services) != 0;
+    const MMMovieActorRequest request = {MM_MOVIE_ACTOR_CHOOSE, static_cast<MMI32>(arid)};
+    return mm_movie_actor_command(&request, &services) != 0;
 }
 
 /****************************************************
@@ -645,7 +642,8 @@ long Movie::AridSelected(void)
 {
     AssertThis(0);
     const auto services = _EditServices();
-    return mm_movie_selected_actor(&services);
+    const MMMovieActorRequest request = {MM_MOVIE_ACTOR_SELECTED};
+    return mm_movie_actor_command(&request, &services);
 }
 
 /****************************************************
@@ -1000,7 +998,6 @@ MMMovieContentServices Movie::_ContentServices()
 {
     MMMovieContentServices s = {};
     s.edit = _EditServices();
-    s.with_scenes = _WithScenes;
     s.text_host = mm_kauai_template_host();
     mm_brender_text_generation_services(&s.text_generation);
     s.tags = &TagManager::CoreServices();
@@ -1553,7 +1550,8 @@ bool Movie::FInsActr(PTAG ptag)
     AssertThis(0); AssertPvCb(ptag, size(TAG)); AssertPo(Pscen(), 0);
     const auto services = _EditServices();
     const auto tag = TagToCore(*ptag);
-    return mm_movie_insert_actor(&tag, &services) != 0;
+    const MMMovieActorRequest request = {MM_MOVIE_ACTOR_INSERT, 0, &tag};
+    return mm_movie_actor_command(&request, &services) != 0;
 }
 
 /***************************************************************************
@@ -1572,7 +1570,8 @@ bool Movie::FAddOnstage(long arid)
 {
     AssertThis(0); AssertPo(Pscen(), 0);
     const auto services = _EditServices();
-    return mm_movie_onstage(arid, &services) != 0;
+    const MMMovieActorRequest request = {MM_MOVIE_ACTOR_STAGE, static_cast<MMI32>(arid)};
+    return mm_movie_actor_command(&request, &services) != 0;
 }
 
 /***************************************************************************
@@ -1590,9 +1589,8 @@ bool Movie::FRemActr()
 {
     AssertThis(0); AssertPo(Pscen(), 0);
     const auto services = _EditServices();
-    MMMovieEditRequest q = {};
-
-    return mm_movie_edit_actor(MM_MOVIE_EDIT_REMOVE, &q, &services) != 0;
+    const MMMovieActorRequest request = {MM_MOVIE_ACTOR_REMOVE};
+    return mm_movie_actor_command(&request, &services) != 0;
 }
 
 /***************************************************************************

@@ -13,7 +13,6 @@ extern "C"
     typedef struct MMMovieContentServices
     {
         MMMovieEditServices edit;
-        MMMovieSceneScope with_scenes;
         const MMTemplateOwnerHost *text_host;
         MMTextGenerationServices text_generation;
         const MMTagServices *tags;

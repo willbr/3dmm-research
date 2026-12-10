@@ -54,6 +54,7 @@ struct Test
     int caption_frame_reads, caption_attach_fail, caption_place_fail;
     int movie_edit_scope, movie_edit_binds, clipboard_view_missing, clipboard_save_attempts, paste_text;
     int caption_create_fail, caption_missing;
+    int actor_cache_ops, actor_nuked;
     const MMMovieSaveServices *clipboard_save;
     int log[512], used;
 };
@@ -720,6 +721,105 @@ static int with_movie_edit_scene(void *p, MMMovieSceneOperation operation, void 
     result = operation(request, &services);
     t->movie_edit_scope = 0;
     return result;
+}
+
+static void *make_movie_actor(void *p, const MMTag *tag)
+{
+    Test *t = p;
+    Obj *actor = new_obj(t, 0);
+    CHECK(t->movie_edit_scope && tag->sid == 2);
+    CHECK(stage_fixture_init(&actor->stage, t->owner.data.currentFrame));
+    return actor;
+}
+static void movie_actor_long_op(void *p, int begin)
+{
+    Test *t = p;
+    CHECK(t->movie_edit_scope && begin == !(t->actor_cache_ops % 2));
+    ++t->actor_cache_ops;
+}
+static int cache_movie_actor(void *p, const MMTag *tag, int background)
+{
+    Test *t = p;
+    CHECK(t->movie_edit_scope && t->actor_cache_ops % 2 == 1 && !background && tag->sid == 2);
+    return 1;
+}
+static void place_movie_actor(void *p, int entire, MMActorTrackEdit *entrance)
+{
+    Test *t = p;
+    CHECK(t->movie_edit_scope && !entire && !entrance && t->owner.selected_actor);
+    ++t->placement;
+}
+static void movie_actor_nuked(void *p)
+{
+    Test *t = p;
+    CHECK(t->movie_edit_scope && !t->owner.selected_actor);
+    ++t->actor_nuked;
+}
+static void test_movie_actor_membership(void)
+{
+    static const MMTag tag = {2, NULL, MM_TMPL, 11};
+    const MMMovieActorRequest insert = {MM_MOVIE_ACTOR_INSERT, 0, &tag};
+    const MMMovieActorRequest choose = {MM_MOVIE_ACTOR_CHOOSE, 140, NULL};
+    const MMMovieActorRequest remove = {MM_MOVIE_ACTOR_REMOVE, 0, NULL};
+    Test t;
+    MMMovieState movie = {0};
+    MMMovieEditServices edit = {0};
+    MMMovieContentServices text = {0};
+    unsigned char empty_name[2] = {0, 0};
+    MMStringValue name = {0};
+    MMRollCallActor row = {0};
+    Obj *first, *second;
+    void *event;
+    init(&t);
+    edit.context = &t;
+    edit.with_scenes = with_movie_edit_scene;
+    edit.new_actor = make_movie_actor;
+    edit.first_view = clipboard_view;
+    edit.place_actor = place_movie_actor;
+    edit.long_op = movie_actor_long_op;
+    edit.cache_tag = cache_movie_actor;
+    edit.dirty = dirty;
+    edit.invalidate = clipboard_invalidate;
+    edit.actor_nuked = movie_actor_nuked;
+    edit.rollcall.data = &movie;
+    CHECK(mm_rollcall_table_init(&movie.actors, sizeof(row), 1, 0x0303, 0, NULL) == MM_STORAGE_OK);
+    row.data.actor_id = choose.id;
+    row.data.source_id = tag.sid;
+    row.data.template_type = tag.type;
+    row.data.template_number = tag.number;
+    CHECK(mm_rollcall_table_add(&movie.actors, "Neighbor", 8, &row));
+    t.roll_fail = 1;
+    CHECK(!mm_movie_actor_command(&insert, &edit) && !t.live && !t.starts->rows.count && !t.owner.selected_actor);
+    CHECK(!t.dirty && !t.invalid && t.actor_cache_ops == 2);
+    t.roll_fail = 0;
+    CHECK(mm_movie_actor_command(&insert, &edit) && t.live == 1 && t.actor_cache_ops == 4);
+    first = t.owner.selected_actor;
+    CHECK(first && first->refs == 1 && first->stage.owner.runtime.state.onStage);
+    CHECK(mm_movie_actor_command(&choose, &edit) && t.live == 2 && t.placement == 1);
+    second = t.owner.selected_actor;
+    CHECK(second && second->id == 140 && second->refs == 1 && second->stage.owner.runtime.state.onStage);
+    CHECK(mm_scene_member_at(&t.owner, MM_SCENE_ACTORS, 0) == first &&
+          mm_scene_member_at(&t.owner, MM_SCENE_ACTORS, 1) == second &&
+          mm_scene_track_get_object(t.starts, 0, &event) && event == second);
+    t.commit_fail = 1;
+    CHECK(!mm_movie_actor_command(&remove, &edit) && t.owner.selected_actor == second && !t.active && !t.actor_nuked);
+    t.commit_fail = 0;
+    text.edit = edit;
+    name.buffer = empty_name;
+    name.unit = 1;
+    CHECK(mm_movie_change_text(second, &name, 0, NULL, NULL, &text) && t.live == 1 &&
+          !t.owner.selected_actor && t.actor_nuked == 1);
+    CHECK(t.active && t.active->actor.actor_id == 140 && t.active->actor.membership == MM_ACTOR_MEMBERSHIP_REMOVED);
+    CHECK(!mm_movie_actor_command(&remove, &edit) && t.actor_nuked == 1);
+    CHECK(mm_scene_actor_undo(&t.active->actor, 0, &t.us));
+    CHECK(mm_scene_actor_find(140, &t.s) && mm_scene_actor_undo(&t.active->actor, 1, &t.us));
+    CHECK(mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) == 1 &&
+          mm_scene_member_at(&t.owner, MM_SCENE_ACTORS, 0) == first && !mm_scene_actor_find(140, &t.s));
+    clear(&t);
+    t.owner.selected_actor = first;
+    CHECK(mm_movie_actor_command(&remove, &edit) && !t.live && t.actor_nuked == 2);
+    CHECK(mm_rollcall_table_dispose(&movie.actors) == MM_STORAGE_OK);
+    clean(&t);
 }
 static int refuse_clipboard_save(void *p, const MMBlockFileServices *files, void *destination, MMMovieSavePath *path)
 {
@@ -1529,6 +1629,7 @@ int main(void)
 {
     test_actor();
     test_actor_clipboard();
+    test_movie_actor_membership();
     test_movie_caption();
     test_text();
     test_public();

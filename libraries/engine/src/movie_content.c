@@ -73,15 +73,16 @@ static int author(const MMStringValue *name, MMI32 shape, const MMTag *font, MMT
 }
 
 static int insert_text(const MMStringValue *name, MMI32 shape, const MMTag *font,
-                       const MMMovieSceneServices *scenes, const MMMovieContentServices *s)
+                       const MMMovieSceneServices *scenes, const MMSceneContentServices *scene,
+                       const MMMovieContentServices *s)
 {
-    MMMovieEditServices edit = s->edit;
+    MMMovieActorRequest request = {MM_MOVIE_ACTOR_INSERT, 0, NULL};
     MMTag tag;
     int ok;
     if (!author(name, shape, font, &tag, scenes, s))
         return 0;
-    edit.scenes = scenes->state;
-    ok = mm_movie_insert_actor(&tag, &edit);
+    request.tag = &tag;
+    ok = mm_movie_actor_command_in_scene(&request, scene, &s->edit);
     mm_tag_close(&tag, s->tags);
     return ok;
 }
@@ -192,7 +193,7 @@ static int stage_text_costumes(void *actor, MMActorOwner *owner, const MMActorCo
 
 static int change_text(void *actor, const MMStringValue *name, MMI32 shape, const MMTag *font,
                        const MMActorCostumeBatch *costumes, const MMMovieSceneServices *scenes,
-                       const MMMovieContentServices *s)
+                       const MMSceneContentServices *scene, const MMMovieContentServices *s)
 {
     MMU32 i, character, count;
     MMTag tag;
@@ -212,10 +213,8 @@ static int change_text(void *actor, const MMStringValue *name, MMI32 shape, cons
     }
     if (i == count)
     {
-        MMMovieEditRequest request = {0};
-        MMMovieEditServices edit = s->edit;
-        edit.scenes = scenes->state;
-        return mm_movie_edit_actor(MM_MOVIE_EDIT_REMOVE, &request, &edit);
+        const MMMovieActorRequest request = {MM_MOVIE_ACTOR_REMOVE, 0, NULL};
+        return mm_movie_actor_command_in_scene(&request, scene, &s->edit);
     }
     if (!author(name, shape, font, &tag, scenes, s))
         return 0;
@@ -270,13 +269,15 @@ static int edit_text_in_scene(void *context, const MMMovieSceneServices *scenes)
     const MovieTextEdit *edit = context;
     const MMMovieContentServices *s = edit->services;
     void *scene = scenes->state->open;
+    MMSceneContentServices content;
     if (!scene)
         return 0;
+    scenes->bind_content(scene, &content);
     if (!edit->actor)
-        return insert_text(edit->name, edit->shape, edit->font, scenes, s);
-    if (s->edit.selected_actor(scene) != edit->actor)
+        return insert_text(edit->name, edit->shape, edit->font, scenes, &content, s);
+    if (content.selection.owner->selected_actor != edit->actor)
         return 0;
-    return change_text(edit->actor, edit->name, edit->shape, edit->font, edit->costumes, scenes, s);
+    return change_text(edit->actor, edit->name, edit->shape, edit->font, edit->costumes, scenes, &content, s);
 }
 
 static int edit_text(void *actor, const MMStringValue *name, MMI32 shape, const MMTag *font,
@@ -289,7 +290,7 @@ static int edit_text(void *actor, const MMStringValue *name, MMI32 shape, const 
     edit.costumes = costumes;
     edit.actor = actor;
     edit.shape = shape;
-    return s->with_scenes(s->edit.context, edit_text_in_scene, &edit);
+    return s->edit.with_scenes(s->edit.context, edit_text_in_scene, &edit);
 }
 
 int mm_movie_insert_text(const MMStringValue *name, MMI32 shape, const MMTag *font,

@@ -56,7 +56,6 @@ enum
 {
     FAIL_CACHE = 1,
     FAIL_NEW_ACTOR,
-    FAIL_ADD,
     FAIL_DUP,
     FAIL_STAGE,
     FAIL_APPLY,
@@ -72,7 +71,6 @@ enum
 enum
 {
     VIEW = 100,
-    LOOKUP,
     SELECT,
     DUP,
     RELEASE,
@@ -138,6 +136,7 @@ struct Test
     MMSceneOwner scene_owner;
     Actor actor, fresh, copy;
     Actor *selected;
+    void *actor_member;
     MMActorTrackEdit placement;
     Undo undo;
     int view, inScene, fail, selectedCalls, selectionCalls, frame, actorBindings, sceneBindings;
@@ -167,16 +166,10 @@ static void *selected(void *p)
     event(t, SELECT);
     return t->selected;
 }
-static void *lookup(void *p, MMI32 id)
+static void scene_selection_changed(void *p)
 {
     Test *t = p;
-    event(t, LOOKUP);
-    return t->inScene && id == t->actor.id ? &t->actor : 0;
-}
-static void select_actor(void *p, void *a)
-{
-    Test *t = p;
-    t->selected = a;
+    t->selected = t->scene_owner.selected_actor;
     ++t->selectionCalls;
     event(t, SELECT);
 }
@@ -215,24 +208,6 @@ static void release(void *p)
     if (!--a->refs)
         stage_fixture_dispose(&a->stage);
     event(a->test, RELEASE);
-}
-static int add_actor(void *p, void *a)
-{
-    Test *t = p;
-    if (t->fail == FAIL_ADD)
-        return 0;
-    ++((Actor *)a)->refs;
-    t->inScene = 1;
-    return 1;
-}
-static int remove_actor(void *p, MMI32 id)
-{
-    Test *t = p;
-    if (id != t->actor.id)
-        return 0;
-    t->selected = 0;
-    t->inScene = 0;
-    return t->fail != FAIL_APPLY;
 }
 static Test *actor_test(void *p)
 {
@@ -947,12 +922,9 @@ static void init(Test *t)
     t->undo_services.notify = notify;
     t->s.undo = &t->undo_services;
     s->selected_actor = selected;
-    s->actor_from_id = lookup;
-    s->select_actor = select_actor;
     s->first_view = view;
     s->new_actor = new_actor;
     s->actor_visible = visible;
-    s->stage = bind_stage;
     s->actors.context = t;
     s->actors.owner = actor_owner;
     s->actors.create = new_actor_snapshot;
@@ -968,8 +940,6 @@ static void init(Test *t)
     s->costume = bind_costume;
     s->actor_sound = bind_actor_sound;
     s->sound_external_child = 42;
-    s->add_actor = add_actor;
-    s->remove_actor = remove_actor;
     s->scene_edit = bind_scene_edit;
     s->scene_properties = bind_scene_properties;
     s->frame = frame;
@@ -1010,6 +980,51 @@ static int registration(void)
         }
     return 0;
 }
+static MMI32 scene_actor_id(void *context, void *actor)
+{
+    (void)context;
+    return actor_id(actor);
+}
+static int actor_scene_view(void *p) { (void)p; return -1; }
+static void actor_scene_view_changed(void *p) { (void)p; }
+static void bind_actor_scene(void *p, MMSceneContentServices *out)
+{
+    Test *t = p;
+    MMSceneContentServices content = {0};
+    content.context = t;
+    content.events.owner = &t->scene_owner;
+    content.actors = t->s.actors;
+    content.actor_id = scene_actor_id;
+    content.stage = bind_stage;
+    content.selection.context = t;
+    content.selection.owner = &t->scene_owner;
+    content.selection.view_mode = actor_scene_view;
+    content.selection.invalidate = actor_scene_view_changed;
+    content.selection.action_menu = scene_selection_changed;
+    *out = content;
+}
+static int with_actor_scene(void *p, MMMovieSceneOperation apply, void *request)
+{
+    Test *t = p;
+    MMMovieSceneServices scenes = {0};
+    t->scene_owner.selected_actor = t->selected;
+    t->actor_member = &t->actor;
+    t->scene_owner.members[MM_SCENE_ACTORS].count = t->inScene;
+    t->scene_owner.members[MM_SCENE_ACTORS].storage.buffers[0].data = (unsigned char *)&t->actor_member;
+    t->scene_owner.members[MM_SCENE_ACTORS].storage.buffers[0].capacity = sizeof(t->actor_member);
+    scenes.state = &t->scenes;
+    scenes.bind_content = bind_actor_scene;
+    return apply(request, &scenes);
+}
+static MMI32 actor_command(Test *t, MMMovieActorCommand command, MMI32 id, const MMTag *tag)
+{
+    MMMovieActorRequest request;
+    request.command = command;
+    request.id = id;
+    request.tag = tag;
+    t->s.with_scenes = with_actor_scene;
+    return mm_movie_actor_command(&request, &t->s);
+}
 static int choosing(void)
 {
     Test t;
@@ -1017,18 +1032,18 @@ static int choosing(void)
     int fault;
     init(&t);
     t.scenes.open = 0;
-    CHECK(mm_movie_selected_actor(&t.s) == -1 && !t.selectedCalls);
+    CHECK(actor_command(&t, MM_MOVIE_ACTOR_SELECTED, 0, NULL) == -1 && !t.selectedCalls);
     init(&t);
     t.selected = 0;
-    CHECK(mm_movie_selected_actor(&t.s) == -1);
+    CHECK(actor_command(&t, MM_MOVIE_ACTOR_SELECTED, 0, NULL) == -1);
     init(&t);
-    CHECK(mm_movie_selected_actor(&t.s) == 5);
+    CHECK(actor_command(&t, MM_MOVIE_ACTOR_SELECTED, 0, NULL) == 5 && !t.selectedCalls);
     init(&t);
     t.view = 0;
-    CHECK(!mm_movie_choose_actor(5, &t.s) && t.eventCount == 1 && t.events[0] == VIEW);
+    CHECK(!actor_command(&t, MM_MOVIE_ACTOR_CHOOSE, 5, NULL) && t.eventCount == 1 && t.events[0] == VIEW);
     init(&t);
     t.actor.visible = 1;
-    CHECK(mm_movie_choose_actor(5, &t.s) && t.selectionCalls == 1 && t.invalidates == 1 && !t.placeCalls &&
+    CHECK(actor_command(&t, MM_MOVIE_ACTOR_CHOOSE, 5, NULL) && t.selectionCalls == 1 && t.invalidates == 1 && !t.placeCalls &&
           !t.dirty);
     for (fault = 0; fault <= 2; ++fault)
     {
@@ -1036,7 +1051,7 @@ static int choosing(void)
         CHECK(seed_rollcall(&t));
         CHECK(stage_fixture_init(&t.actor.stage, t.frame));
         t.fail = fault == 1 ? FAIL_DUP : fault == 2 ? FAIL_STAGE : 0;
-        CHECK(mm_movie_choose_actor(5, &t.s) == (fault != 2));
+        CHECK(actor_command(&t, MM_MOVIE_ACTOR_CHOOSE, 5, NULL) == (fault != 2));
         CHECK(!t.dirty);
         if (fault == 2)
             CHECK(!t.selectionCalls && !t.placeCalls && !t.invalidates && t.restore == 1);
@@ -1055,26 +1070,12 @@ static int choosing(void)
         stage_fixture_dispose(&t.actor.stage);
         CHECK(mm_rollcall_table_dispose(&t.data.actors) == MM_STORAGE_OK);
     }
-    for (fault = 0; fault <= 2; ++fault)
-    {
-        init(&t);
-        CHECK(seed_rollcall(&t));
-        t.inScene = 0;
-        t.fail = fault == 1 ? FAIL_NEW_ACTOR : fault == 2 ? FAIL_ADD : 0;
-        CHECK(mm_movie_choose_actor(5, &t.s) == !fault);
-        CHECK(t.fresh.refs == !fault && !t.dirty && !t.invalidates && t.placeCalls == !fault);
-        if (!fault)
-        {
-            CHECK(t.fresh.id == 5);
-            release(&t.fresh);
-            CHECK(!t.fresh.refs);
-        }
-        CHECK(mm_rollcall_table_dispose(&t.data.actors) == MM_STORAGE_OK);
-    }
     init(&t);
     CHECK(seed_rollcall(&t));
     t.inScene = 0;
-    CHECK(!mm_movie_choose_actor(6, &t.s) && !t.fresh.refs && !t.placeCalls);
+    CHECK(!actor_command(&t, MM_MOVIE_ACTOR_CHOOSE, 6, NULL) && !t.fresh.refs && !t.placeCalls);
+    t.fail = FAIL_NEW_ACTOR;
+    CHECK(!actor_command(&t, MM_MOVIE_ACTOR_CHOOSE, 5, NULL) && !t.fresh.refs && !t.placeCalls);
     CHECK(mm_rollcall_table_dispose(&t.data.actors) == MM_STORAGE_OK);
     return 0;
 }
@@ -1234,7 +1235,7 @@ static int actor_edits(void)
     sound.loop = sound.queue = sound.cel = 2;
     sound.volume = MM_MOVIE_SOUND_DEFAULT_VOLUME;
     sound.style = MM_MOVIE_SOUND_DEFAULT_STYLE;
-    for (kind = MM_MOVIE_EDIT_ROTATE; kind <= MM_MOVIE_EDIT_REMOVE; ++kind)
+    for (kind = MM_MOVIE_EDIT_ROTATE; kind <= MM_MOVIE_EDIT_ACTOR_SOUND; ++kind)
         for (fail = 0; fail <= 1; ++fail)
         {
             MMActorEvent event;
@@ -1258,9 +1259,9 @@ static int actor_edits(void)
             else
                 CHECK(mm_movie_edit_actor(kind, &q, &t.s) == !fail);
             CHECK(t.dirty == (!fail && kind != MM_MOVIE_EDIT_ACTOR_SOUND));
-            CHECK(t.invalidates == t.dirty && t.nuked == (!fail && kind == MM_MOVIE_EDIT_REMOVE));
+            CHECK(t.invalidates == t.dirty && !t.nuked);
             if (t.invalidates)
-                CHECK(t.bars == (kind == MM_MOVIE_EDIT_SCALE || kind == MM_MOVIE_EDIT_REMOVE));
+                CHECK(t.bars == (kind == MM_MOVIE_EDIT_SCALE));
             CHECK(t.restore == (has_undo && fail) && t.commits == (has_undo && !fail));
             CHECK(owner->runtime.state.cel == 6);
             if (kind == MM_MOVIE_EDIT_TIME)
@@ -1269,7 +1270,7 @@ static int actor_edits(void)
                 CHECK(t.actorSeeks == 1 && t.actorSeekFrame == 17 && owner->runtime.state.frame == 17);
                 CHECK(mm_actor_events_get_fixed(owner->track.events, 0, &event) && event.nfrm == 17);
             }
-            else if (fail || kind == MM_MOVIE_EDIT_REMOVE)
+            else if (fail)
                 CHECK(mm_actor_events_count(owner->track.events) == 1);
             else
             {
@@ -1351,16 +1352,17 @@ static int actor_edits(void)
     CHECK(!mm_movie_step_actor_time(-1, &t.s) && t.eventCount == 2);
     init(&t);
     t.selected = 0;
-    CHECK(!mm_movie_onstage(-1, &t.s) && t.error == MM_MOVIE_EDIT_NO_ACTOR && !t.selectionCalls);
+    CHECK(!actor_command(&t, MM_MOVIE_ACTOR_STAGE, -1, NULL) && t.error == MM_MOVIE_EDIT_NO_ACTOR && !t.selectionCalls);
     init(&t);
-    CHECK(!mm_movie_onstage(99, &t.s) && !t.selected && t.selectionCalls == 1 &&
+    CHECK(!actor_command(&t, MM_MOVIE_ACTOR_STAGE, 99, NULL) && !t.selected && t.selectionCalls == 1 &&
           t.error == MM_MOVIE_EDIT_NO_ACTOR);
     for (type = 0; type < 3; ++type)
     {
         init(&t);
         CHECK(stage_fixture_init(&t.actor.stage, t.frame));
         t.fail = type == 1 ? FAIL_STAGE : type == 2 ? FAIL_COMMIT : 0;
-        CHECK(mm_movie_onstage(5, &t.s) == !type && t.selectionCalls == 1 && t.actor.stage.entrances == 1);
+        CHECK(actor_command(&t, MM_MOVIE_ACTOR_STAGE, 5, NULL) == !type && t.selectionCalls == 1 &&
+              t.actor.stage.entrances == 1);
         CHECK(t.dirty == !type && t.invalidates == !type && !t.bars && t.commits == (type != 1));
         CHECK(t.actor.stage.owner.runtime.state.onStage == !type);
         CHECK(mm_actor_events_count(t.actor.stage.owner.track.events) == (type ? 0 : 4));
@@ -1968,16 +1970,14 @@ static int insertion(void)
     MMTag tag;
     int fault;
     memset(&tag, 0, sizeof(tag));
-    for (fault = 0; fault <= 3; ++fault)
+    for (fault = 0; fault <= 1; ++fault)
     {
         init(&t);
-        t.fail = fault == 1 ? FAIL_CACHE : fault == 2 ? FAIL_NEW_ACTOR : fault == 3 ? FAIL_ADD : 0;
-        CHECK(mm_movie_insert_actor(&tag, &t.s) == !fault);
+        t.fail = fault == 0 ? FAIL_CACHE : FAIL_NEW_ACTOR;
+        CHECK(!actor_command(&t, MM_MOVIE_ACTOR_INSERT, 0, &tag));
         CHECK(t.begin == 1 && t.end == 1 && t.events[0] == BEGIN && t.events[1] == CACHE && t.events[2] == END &&
               !t.cacheBackground);
-        CHECK(t.fresh.refs == !fault && t.dirty == !fault && t.invalidates == !fault);
-        if (!fault)
-            release(&t.fresh);
+        CHECK(!t.fresh.refs && !t.dirty && !t.invalidates);
     }
     return 0;
 }

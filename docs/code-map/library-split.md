@@ -5667,6 +5667,14 @@ selection. It reuses `movie_edit.c` for actor insertion and removal,
 handoff. Native services marshal strings, tags and caption bounds and provide C-backed resource/template/
 Actor/Scene primitives, the client default font and interactive mouse attachment.
 
+The movie's actor commands borrow the active scene for insertion, Roll Call
+choice, staging and removal. C reads the primary selection and finds actors in
+the bound roster. A new actor enters through the scene's onstage operation.
+Choosing an offstage actor already in the scene stages a track snapshot for
+the placement tool. Removal records membership undo before releasing the
+actor and notifying Studio. 3-D text commands reuse the scene binding they
+already hold when inserting an actor or removing it after the text is cleared.
+
 Material insertion publishes its tag only after writing succeeds, including the
 failed-open prefix. Earlier failure leaves the C output unchanged; native wrappers
 retain their debug poisoning. Material and 3-D text share the working-save

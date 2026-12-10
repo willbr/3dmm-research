@@ -46503,3 +46503,35 @@ issued zero sound requests. Studio timing differed. Marcus timing and
 continuous image comparison remained inconclusive.
 
 Evidence is in `tmp/c89-movie-text-save-scope`.
+
+## C89 movie actor scene commands (10 December 2026)
+
+Studio's primary actor query, Roll Call choice, insertion, staging and removal
+use the active movie scene binding. 3D text insertion and blank-text removal
+reuse their existing scene scope. The C fixtures exercise the real roster and
+startup-event tables, admission refusal, offstage placement, selection,
+membership registration failure, removal and undo/redo.
+
+All 28 selected SDL x64 and 26 standalone x86 checks passed, including strict
+C89 and the Marcus C89 check. The 61,552-byte native movie-edit trace, scene
+content and movie content traces, and all 15 actor and caption traces matched
+on x64 and Classic x86. Studio and Marcus rebuilt, and Marcus relaunched.
+The x64 verification executables were linked without debug symbols to limit
+disk use. The original linker settings were restored afterward.
+
+Live Studio reproduced actor insertion and removal, route restoration, and
+Roll Call placement of an earlier entrance followed by an exit cut. Both
+later action and costume cues survived undo, redo and reopening. The 3D text
+easel also reopened with the same actor and appearance. Five saved movies,
+the route and staging observations, and seven easel images matched the
+baseline byte for byte.
+
+Both ports reproduced all 31 prior seek images and matched 24 retail images.
+The four Roll Call entrance and three exit differences repeated. Suite
+`20261210T015639Z-9a1c90db` completed 12 playback runs across four movies.
+All three players presented the same 31 authored positions in order, and
+Studio and retail issued zero sound requests. All prior comparison verdicts
+repeated. Studio timing differed, and Marcus timing and continuous image
+comparison remained inconclusive.
+
+Evidence is in `tmp/c89-movie-actor-scene-scope`.

@@ -5597,8 +5597,13 @@ provider from the movie's scoped scene services. The controller writes through
 the captured archive and opens the result against the active resources. 3D text
 undo reorders the actor through the same scene binding used for replay.
 
-Next, move generic actor insertion, staging and removal onto the movie's
-scoped scene services. Verify selection, roster order and membership undo.
+Actor insertion, Roll Call choice, primary selection, staging and removal now
+use the movie's scoped scene services. The same membership operations handle
+3D text insertion and removal when its text is cleared. Existing placement and
+undo ordering continues through the C89 scene roster and actor owner.
+
+Next, move selected-actor transforms, retiming, costume and sound edits onto
+the same scene binding. Verify target selection and history after scene changes.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
