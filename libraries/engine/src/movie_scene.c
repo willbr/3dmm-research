@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/movie_scene.h"
 #include "mm/frame_sound.h"
+#include "mm/movie_frame.h"
 #include "mm/movie_save.h"
 #include "mm/movie_undo.h"
 #include "mm/scene_content.h"
@@ -264,10 +265,47 @@ static void update_scene_sound_indicator(void *scene, const MMMovieSceneServices
         s->sound_frame(scene);
 }
 
+typedef struct MovieSceneEntry
+{
+    const MMMovieSceneServices *services;
+    MMSceneRuntimeServices runtime;
+    void *scene;
+    MMI32 index;
+} MovieSceneEntry;
+
+static int prepare_scene_entry(void *context)
+{
+    const MovieSceneEntry *entry = context;
+    const MMMovieSceneServices *s = entry->services;
+    return entry->scene && (s->bind_runtime ? mm_movie_scene_start_events(entry->scene, 0, s) :
+                                              s->start(entry->scene));
+}
+
+static MMI32 publish_scene_entry(void *context)
+{
+    MovieSceneEntry *entry = context;
+    const MMMovieSceneServices *s = entry->services;
+    s->state->open = entry->scene;
+    s->scene_change(s->context);
+    s->state->index = entry->index;
+    if (!s->bind_runtime)
+        return 0;
+    s->bind_runtime(entry->scene, &entry->runtime);
+    return entry->runtime.events.owner->data.firstFrame;
+}
+
+static int seek_scene_entry(void *context, MMI32 frame)
+{
+    const MovieSceneEntry *entry = context;
+    const MMMovieSceneServices *s = entry->services;
+    return s->bind_runtime ? mm_scene_goto(frame, &entry->runtime) : s->seek_first(entry->scene) != 0;
+}
+
 int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
 {
+    MovieSceneEntry entry;
+    MMMovieOpeningFrameServices opening = {0};
     MMI32 old;
-    void *scene;
     int result = 1;
     if (index == s->state->index)
         return 1;
@@ -278,45 +316,36 @@ int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
     s->memory_cleanup(s->context);
     if (index == -1)
         return 1;
+    entry.services = s;
+    entry.index = index;
+    opening.context = &entry;
+    opening.prepare = prepare_scene_entry;
+    opening.publish = publish_scene_entry;
+    opening.seek = seek_scene_entry;
     for (;;)
     {
-        scene = read_scene(index, s);
-        if (!scene || !(s->bind_runtime ? mm_movie_scene_start_events(scene, 0, s) : s->start(scene)))
+        MMMovieOpeningFrameResult attempt;
+        entry.scene = read_scene(entry.index, s);
+        attempt = mm_movie_opening_frame(0, &opening);
+        if (attempt.status > 0)
         {
-            s->state->open = 0;
-            s->state->index = -1;
-            if (scene)
-                mm_movie_scene_close_instance(scene, s);
-            if (old != -1)
-            {
-                index = old;
-                old = -1;
-                result = 0;
-                continue;
-            }
-            s->scene_change(s->context);
+            update_scene_sound_indicator(entry.scene, s);
+            s->invalidate(s->context);
+            return result;
+        }
+        s->state->open = 0;
+        s->state->index = -1;
+        if (entry.scene)
+            mm_movie_scene_close_instance(entry.scene, s);
+        if (old == -1)
+        {
+            if (!attempt.seek_attempted)
+                s->scene_change(s->context);
             return 0;
         }
-        s->state->open = scene;
-        s->scene_change(s->context);
-        s->state->index = index;
-        if (!seek_scene(scene, 0, 1, s))
-        {
-            s->state->open = 0;
-            s->state->index = -1;
-            mm_movie_scene_close_instance(scene, s);
-            if (old != -1)
-            {
-                index = old;
-                old = -1;
-                result = 0;
-                continue;
-            }
-            return 0;
-        }
-        update_scene_sound_indicator(scene, s);
-        s->invalidate(s->context);
-        return result;
+        entry.index = old;
+        old = -1;
+        result = 0;
     }
 }
 int mm_movie_scene_rewind(const MMMovieSceneServices *s)

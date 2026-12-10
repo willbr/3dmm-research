@@ -10753,6 +10753,13 @@ the same exact child lookup. Studio builds its writable tracks and
 Preview prepares its background, actors, and presentation data in their
 respective load order.
 
+The C89 opening-frame driver runs the remaining preparation, publishes
+the seekable scene, and enters the effective first frame. For a virtual
+Preview scene it uses the already published frame. Its result records
+whether a seek was attempted. Studio uses that distinction for its
+prior-scene recovery, and Preview uses it for its preparation and
+dependency diagnostics.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

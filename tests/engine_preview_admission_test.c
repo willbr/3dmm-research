@@ -333,9 +333,17 @@ static int sync_actors(void *v)
     ++h->syncs;
     return step(h);
 }
+static int sync_opening_range(void *v)
+{
+    Host *h = v;
+    assert(!h->live.status.ready);
+    h->live.status.first = 7;
+    return sync_actors(v);
+}
 static int seek(void *v, MMI32 f)
 {
     Host *h = (Host *)v;
+    assert(h->live.status.ready);
     ++h->seeks;
     h->live.status.frame = f;
     return step(h);
@@ -529,6 +537,11 @@ static void admission_tests(void)
     assert(mm_preview_admit(&p, 0, &s) == MM_PREVIEW_ADMIT_UNSUPPORTED);
     p.cache = 0;
     assert(mm_preview_admit(&p, 0, &s) == MM_PREVIEW_ADMIT_CACHE);
+    dispose(&h);
+    setup(&h, &p, &s, &a, MM_SCENE_CHUNK);
+    s.sync = sync_opening_range;
+    assert(mm_preview_admit(&p, 0, &s) == MM_PREVIEW_ADMIT_OK && h.live.status.frame == 7 &&
+           h.syncs == 1 && h.seeks == 1);
     dispose(&h);
     setup(&h, &p, &s, &a, MM_SCENE_CHUNK);
     assert(mm_preview_admit(&p, 0, &s) == MM_PREVIEW_ADMIT_OK);

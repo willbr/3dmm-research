@@ -47975,3 +47975,41 @@ All nine Studio VMM workflow checks passed. Six VMM saves, the stock movie,
 and three captures reproduced the previous build byte for byte.
 
 Evidence is in `tmp/c89-scene-opening`.
+
+## Shared opening-frame handoff (10 December 2026)
+
+Studio and Marcus Preview now enter the opening frame through the same C89
+driver. It runs preparation, publishes the seekable state, and seeks once
+to its effective first frame. The Preview fixture changes the first frame
+during preparation and checks that the seek uses it. The Studio fixture
+distinguishes failure before publication from a rejected first seek, and
+checks the close and prior-scene recovery paths. Virtual Preview scenes
+continue to enter their already published frame.
+
+All 54 selected x64 checks and 15 selected x86 checks passed. The changed C
+sources compiled under strict C89 for Linux. The Studio round-trip movie,
+61,552-byte edit trace, 306,720-byte template trace, and 18 fingerprints
+matched the baseline. The Preview media fixture passed and preserved the
+working template archive. Marcus rebuilt and relaunched. The source-6
+and storyboard VMM fixtures matched five sampled and repeated seeks
+and released their private workspaces on close.
+
+All nine Studio VMM workflow checks passed. Six VMM saves, the stock movie,
+and three captures reproduced the previous build byte for byte.
+
+Retail suite `20261210T154104Z-568f5003` completed all 24 runs. All 256 seek
+comparisons matched `20261210T153111Z-4e0931c8`. One of five recorded Studio
+playback frames in the remembered-save case crossed the 25 ms tolerance,
+with a maximum difference of 26.92 ms from the retained retail trace. The
+frame timing and aggregate playback fidelity verdicts changed. All other
+comparison statuses matched.
+
+Four fresh captures of the case per build, in alternating order, all fit
+within 25 ms against the same retail trace. The per-run maxima ranged from
+15.80 to 23.22 ms before the change and 13.87 to 17.50 ms after it. Every
+captured image had the same pixels across those eight runs. Follow-up
+suite `20261210T154521Z-d6dd3a99` integrated the new capture with the
+remaining cached comparisons. All 256 seek results and 72 comparison
+statuses matched the pre-change suite.
+
+Evidence is in `tmp/c89-opening-frame`.

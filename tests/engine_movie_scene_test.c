@@ -488,6 +488,11 @@ static int switching(void)
     t.fail = READ;
     t.failures = 1;
     CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_SWITCH, 1, 0) && t.reads == 1 && t.changes == 1 && clean(&t));
+    init(&t, 3, -1);
+    t.fail = SEEK;
+    t.failures = 1;
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_SWITCH, 1, 0) && t.reads == 1 && t.seeks == 1 &&
+          t.changes == 1 && t.change_open[0] && t.state.index == -1 && !t.state.open && clean(&t));
     return 0;
 }
 static int seek_rewind_frame(void *p)

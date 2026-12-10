@@ -2,6 +2,7 @@
 #include "mm/archive_reader.h"
 #include "mm/actor_data.h"
 #include "mm/background_resource.h"
+#include "mm/movie_frame.h"
 #include "mm/scene_data.h"
 #include "mm/template_create.h"
 #include "mm/template_runtime.h"
@@ -192,6 +193,56 @@ static int read_scene_events(SceneAdmissionTrack *track, int start)
     return start ? MM_PREVIEW_ADMIT_START_READ : MM_PREVIEW_ADMIT_FRAME_READ;
 }
 
+typedef struct PreviewSceneEntry
+{
+    MMPreviewAdmission *admission;
+    const MMPreviewAdmissionServices *services;
+} PreviewSceneEntry;
+
+static int prepare_scene_entry(void *context)
+{
+    const PreviewSceneEntry *entry = context;
+    return entry->services->sync(entry->services->context);
+}
+
+static MMI32 publish_scene_entry(void *context)
+{
+    const PreviewSceneEntry *entry = context;
+    MMPreviewLive *live = entry->admission->live;
+    live->status.timeline = 1;
+    live->status.reported_actors = live->actors.count;
+    live->status.ready = 1;
+    publish(entry->admission, entry->services);
+    return live->status.first;
+}
+
+static int seek_scene_entry(void *context, MMI32 frame)
+{
+    const PreviewSceneEntry *entry = context;
+    return entry->services->seek(entry->services->context, frame);
+}
+
+static int enter_scene(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s, int virtual_scene)
+{
+    PreviewSceneEntry entry;
+    MMMovieOpeningFrameServices opening = {0};
+    MMMovieOpeningFrameResult result;
+    entry.admission = p;
+    entry.services = s;
+    opening.context = &entry;
+    if (s->sync && (virtual_scene || p->type == MM_SCENE_CHUNK))
+        opening.prepare = prepare_scene_entry;
+    if (!virtual_scene)
+        opening.publish = publish_scene_entry;
+    opening.seek = seek_scene_entry;
+    result = mm_movie_opening_frame(1, &opening);
+    if (result.status > 0)
+        return MM_PREVIEW_ADMIT_OK;
+    if (result.status < 0)
+        return effect(result.status);
+    return result.seek_attempted && !virtual_scene ? MM_PREVIEW_ADMIT_DEPENDENCIES : MM_PREVIEW_ADMIT_EXTERNAL;
+}
+
 static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s)
 {
     MMCollectionStorage storage;
@@ -295,24 +346,7 @@ static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s
         goto done;
     }
     publish(p, s);
-    if (p->type == MM_SCENE_CHUNK && s->sync)
-    {
-        r = s->sync(s->context);
-        if (r <= 0)
-        {
-            result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_EXTERNAL;
-            goto done;
-        }
-    }
-    live->status.timeline = 1;
-    live->status.reported_actors = live->actors.count;
-    live->status.ready = 1;
-    publish(p, s);
-    r = s->seek(s->context, live->status.first);
-    if (r < 0)
-        result = effect(r);
-    else if (!r)
-        result = MM_PREVIEW_ADMIT_DEPENDENCIES;
+    result = enter_scene(p, s, 0);
 done:
     if (actor)
         s->actor_release(s->context, actor);
@@ -348,14 +382,9 @@ int mm_preview_admit(MMPreviewAdmission *p, int preserve, const MMPreviewAdmissi
         p->live->original_first = p->live->original_last = 1;
         p->live->virtual_scene = p->live->status.ready = 1;
         publish(p, s);
-        r = s->sync ? s->sync(s->context) : 1;
-        if (r > 0)
-            r = s->seek(s->context, 1);
-        if (r <= 0)
-        {
-            result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_EXTERNAL;
+        result = enter_scene(p, s, 1);
+        if (result != MM_PREVIEW_ADMIT_OK)
             goto done;
-        }
         mm_preview_live_refresh_geometry(p->live);
         if (s->stats)
             s->stats(s->context);

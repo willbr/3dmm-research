@@ -1569,6 +1569,21 @@ static int seek_frame(MMMovieLiveFrame *live, MMI32 frame, const MMMovieFrameSer
     return MM_MOVIE_OK;
 }
 
+MMMovieOpeningFrameResult mm_movie_opening_frame(MMI32 first_frame, const MMMovieOpeningFrameServices *s)
+{
+    MMMovieOpeningFrameResult result;
+    result.status = s->prepare ? s->prepare(s->context) : 1;
+    result.seek_attempted = 0;
+    if (result.status > 0)
+    {
+        if (s->publish)
+            first_frame = s->publish(s->context);
+        result.seek_attempted = 1;
+        result.status = s->seek(s->context, first_frame);
+    }
+    return result;
+}
+
 int mm_movie_seek_frame(MMI32 frame, const MMMovieFrameServices *services)
 {
     return seek_frame(NULL, frame, services);

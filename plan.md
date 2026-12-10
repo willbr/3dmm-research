@@ -5884,9 +5884,17 @@ and releases the group after a successful or rejected visit. Studio reads
 the frame track first when loading its writable scene. Preview reads the
 start track first to prepare its background and actors for the entry seek.
 
-Next, share the handoff from prepared scene tracks to the opening frame.
-Keep Studio's prior-scene recovery and Marcus's staged publication when
-load or seek fails.
+Studio and Marcus Preview now share the C89 handoff from prepared scene
+tracks to the opening frame. C runs scene preparation, publishes the
+seekable state, then seeks once to the first frame supplied by that state.
+Virtual Preview scenes can enter their already published first frame.
+The result distinguishes a preparation failure from a failed seek. Studio
+uses it when restoring the prior scene, and Preview keeps its staged
+publication and dependency diagnostics.
+
+Next, share the opening scene's live resource and event setup beneath
+this handoff. Move startup policy that still goes through host callbacks
+into the scene runtime while preserving authored order and failure cleanup.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

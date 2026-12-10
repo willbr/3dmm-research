@@ -8,6 +8,27 @@ extern "C" {
 
 struct MMMovieSession;
 
+typedef struct MMMovieOpeningFrameServices
+{
+    void *context;
+    int (*prepare)(void *);
+    MMI32 (*publish)(void *);
+    int (*seek)(void *, MMI32 frame);
+} MMMovieOpeningFrameServices;
+
+typedef struct MMMovieOpeningFrameResult
+{
+    int status, seek_attempted;
+} MMMovieOpeningFrameResult;
+
+/* Prepare an open scene, publish its seekable state, and seek once. The
+ * optional publisher returns the effective first frame after preparation.
+ * An already published scene uses first_frame. Prepare and seek return
+ * positive success, zero rejection, or a negative host error. On rejection
+ * the caller can use seek_attempted to distinguish a failed seek from a
+ * preparation failure, and owns any scene cleanup. */
+MMMovieOpeningFrameResult mm_movie_opening_frame(MMI32 first_frame, const MMMovieOpeningFrameServices *);
+
 enum
 {
     MM_MOVIE_FRAME_UNPUBLISHED,
