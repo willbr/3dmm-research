@@ -3,6 +3,7 @@
 #include "mm/actor_group_undo.h"
 #include "mm/actor_owner.h"
 #include "mm/actor_undo.h"
+#include "mm/movie_rollcall.h"
 #include "mm/movie_title.h"
 #include "mm/scene_content.h"
 #include <string.h>
@@ -300,14 +301,11 @@ void mm_actor_drag_undo_discard(MMActorDragUndo *drag, const MMActorDragUndoServ
     release_pending(&drag->group, s);
 }
 
-int mm_actor_rename_group_init(MMActorRenameGroup *group, MMMovieUndoContext *base, unsigned unit,
+int mm_actor_rename_group_init(MMActorRenameGroup *group, unsigned unit,
                              int encoding, const MMStorageAllocator *allocator, int trash_unused)
 {
-    if (mm_rollcall_table_init(&group->names, sizeof(MMI32), unit, encoding, trash_unused,
-                               allocator) != MM_STORAGE_OK)
-        return 0;
-    group->base = base;
-    return 1;
+    return mm_rollcall_table_init(&group->names, sizeof(MMI32), unit, encoding, trash_unused,
+                                  allocator) == MM_STORAGE_OK;
 }
 
 int mm_actor_rename_group_add(MMActorRenameGroup *group, MMI32 actor, const void *text, MMU32 count)
@@ -320,9 +318,8 @@ void mm_actor_rename_group_dispose(MMActorRenameGroup *group)
     mm_rollcall_table_dispose(&group->names);
 }
 
-int mm_actor_rename_group_toggle(MMActorRenameGroup *group, const MMActorRenameGroupServices *s)
+int mm_actor_rename_group_toggle(MMActorRenameGroup *group, const MMMovieRollCallServices *s)
 {
-    void *movie = group->base->movie;
     MMRollCallTable *names = &group->names;
     MMU32 i, count = names->count;
     MMMovieTitle current;
@@ -335,10 +332,10 @@ int mm_actor_rename_group_toggle(MMActorRenameGroup *group, const MMActorRenameG
         if (!mm_rollcall_table_extra(names, i, &actor) ||
             !mm_rollcall_table_name(names, i, &stored, &stored_count))
             return 0;
-        if (!s->find_name(s->context, movie, actor, &text, &text_count))
+        if (!mm_movie_rollcall_name(&s->data->actors, actor, &text, &text_count))
             continue;
         if (!mm_movie_title_set(&current, text, text_count) ||
-            !s->rename(s->context, movie, actor, stored, stored_count))
+            !mm_movie_rollcall_rename(actor, stored, stored_count, s))
             return 0;
         mm_rollcall_table_rename(names, i, mm_movie_title_text(&current), current.count);
     }

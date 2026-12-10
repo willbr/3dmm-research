@@ -166,7 +166,6 @@ static void named(Object *o, const char *text)
 typedef struct TagEdit
 {
     Host *host;
-    MMMovieUndoContext base;
     MMActorRenameGroup undo;
     int fail_create, fail_rename, fail_commit;
     char order[16];
@@ -187,8 +186,7 @@ static MMActorRenameGroup *create_tag_undo(void *p, void **handle)
     if (edit->fail_create)
         return NULL;
     *handle = &edit->undo;
-    mm_movie_undo_context_init(&edit->base);
-    CHECK(mm_actor_rename_group_init(&edit->undo, &edit->base, 2, 0, NULL, 0));
+    CHECK(mm_actor_rename_group_init(&edit->undo, 2, 0, NULL, 0));
     return &edit->undo;
 }
 

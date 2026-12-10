@@ -10,6 +10,7 @@ extern "C" {
 #endif
 struct MMActorUndoState;
 struct MMActorUndoServices;
+struct MMMovieRollCallServices;
 
 typedef struct MMActorMoveGroup
 {
@@ -31,19 +32,11 @@ typedef struct MMActorMoveGroupServices
 
 typedef struct MMActorRenameGroup
 {
-    MMMovieUndoContext *base;
     MMRollCallTable names;
 } MMActorRenameGroup;
 
-typedef struct MMActorRenameGroupServices
-{
-    void *context;
-    int (*find_name)(void *, void *movie, MMI32 actor, const void **text, MMU32 *count);
-    int (*rename)(void *, void *movie, MMI32 actor, const void *text, MMU32 count);
-} MMActorRenameGroupServices;
-
-/* The groups own their buffers and borrow the initialized base context. Init
- * does not allocate. Move groups also own one reference per non-NULL child.
+/* Move groups own their buffers, borrow the initialized base context and
+ * own one reference per non-NULL child. Init does not allocate.
  * Storage callbacks and reference callbacks cannot reenter group operations. */
 int mm_actor_move_group_init(MMActorMoveGroup *, MMMovieUndoContext *,
                             const MMStorageAllocator *, int trash_unused);
@@ -95,14 +88,14 @@ void mm_actor_drag_undo_discard(MMActorDragUndo *, const MMActorDragUndoServices
 void mm_actor_time_undo_begin(void *actor, MMI32 frame, const struct MMActorOwnerServices *,
                              const MMActorDragUndoServices *);
 
-int mm_actor_rename_group_init(MMActorRenameGroup *, MMMovieUndoContext *, unsigned unit,
+int mm_actor_rename_group_init(MMActorRenameGroup *, unsigned unit,
                               int encoding, const MMStorageAllocator *, int trash_unused);
 int mm_actor_rename_group_add(MMActorRenameGroup *, MMI32 actor, const void *text, MMU32 count);
 void mm_actor_rename_group_dispose(MMActorRenameGroup *);
 /* Borrowed roll-call names expire on mutation. Copy the current name before
  * renaming. Skip absent actors, stop on failed rename and preserve the old
  * entry when saving the exchanged name runs out of memory. */
-int mm_actor_rename_group_toggle(MMActorRenameGroup *, const MMActorRenameGroupServices *);
+int mm_actor_rename_group_toggle(MMActorRenameGroup *, const struct MMMovieRollCallServices *);
 #ifdef __cplusplus
 }
 #endif

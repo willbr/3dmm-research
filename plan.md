@@ -5536,8 +5536,15 @@ every actor before exchanging any tracks. Text, membership, sound and
 Sooner/Later undo keep their actor-view selection rules. Ordinary track undo
 sets the selected actor even without an actor view.
 
-Next, bind the movie content services for 3D text undo and route the actor
-undo name swaps through the C89 roll call.
+Actor undo now exchanges 3D text revisions directly through C89 movie
+content services. Single and group name swaps use the C89 roll call and
+copy the current counted name before editing the table. Track undo requires
+a successful rename before swapping the track. Membership undo retains
+its original failed-rename behavior, and a batch rename stops at the first
+failed edit after retaining its completed changes.
+
+Next, route actor undo scene switching and frame sound queue handling
+directly through the C89 movie services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

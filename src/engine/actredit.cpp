@@ -480,19 +480,14 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
     s.flush=[](void *,void *p) { mm_frame_sound_queue_clear(static_cast<PMovie>(p)->SoundQueue()); };
     s.play=[](void *,void *p) { mm_frame_sound_queue_play(static_cast<PMovie>(p)->SoundQueue()); };
     s.actors = Actor::_OwnerServices();
-    s.find_name=[](void *,void *movie,MMI32 id,const void **text,MMU32 *count) {
-        return int(static_cast<PMovie>(movie)->FGetName(id,text,count));
-    };
-    s.rename=[](void *,void *movie,MMI32 id,const void *text,MMU32 count) -> int {
-        return static_cast<PMovie>(movie)->FNameActr(id,static_cast<const achar *>(text),count);
+    s.bind_rollcall = [](void *, void *movie, MMMovieRollCallServices *out) {
+        *out = static_cast<PMovie>(movie)->_RollCallServices();
     };
     s.bind_track_edit = [](void *, void *p, MMActorSubrouteEditServices *edit) {
         *edit = static_cast<PActor>(p)->_SubrouteEditServices();
     };
-    s.exchange_text = [](void *, void *movie, void *actor, MMActorTextRevision *revision, MMMovieTitle *name,
-                         MMI32 frame) {
-        const auto edit = static_cast<PMovie>(movie)->_ContentServices();
-        return mm_movie_exchange_text(actor, revision, name, frame, &edit);
+    s.bind_movie_content = [](void *, void *movie, MMMovieContentServices *out) {
+        *out = static_cast<PMovie>(movie)->_ContentServices();
     };
     return s;
 }
@@ -779,7 +774,7 @@ RTCLASS(ActorRenameGroupUndo)
 ActorRenameGroupUndo::ActorRenameGroupUndo()
 {
     const auto allocator = Group::CollectionAllocator();
-    AssertDo(mm_actor_rename_group_init(&_group, &_undoContext, sizeof(achar), koskCur, &allocator,
+    AssertDo(mm_actor_rename_group_init(&_group, sizeof(achar), koskCur, &allocator,
                                        kTrashGroupPadding),
              "invalid rename undo storage");
 }
@@ -812,13 +807,7 @@ bool ActorRenameGroupUndo::FUndo(PDocumentBase pdocb)
     AssertThis(0);
     AssertPo(pdocb, 0);
     AssertPo(Pmvie(), 0);
-    MMActorRenameGroupServices services{};
-    services.find_name = [](void *, void *movie, MMI32 actor, const void **text, MMU32 *count) {
-        return int(static_cast<PMovie>(movie)->FGetName(actor, text, count));
-    };
-    services.rename = [](void *, void *movie, MMI32 actor, const void *text, MMU32 count) {
-        return int(static_cast<PMovie>(movie)->FNameActr(actor, static_cast<const achar *>(text), count));
-    };
+    const auto services = Pmvie()->_RollCallServices();
     return mm_actor_rename_group_toggle(&_group, &services) != 0;
 }
 

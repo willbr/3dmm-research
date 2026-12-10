@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_undo.h"
 #include "mm/actor_transform_edit.h"
+#include "mm/movie_content.h"
 #include "mm/scene_content.h"
 #include "mm/scene_runtime.h"
 #include <stddef.h>
@@ -39,19 +40,21 @@ void mm_actor_undo_dispose(MMActorUndoState *state,const MMActorUndoServices *s)
 }
 static int swap_name(MMActorUndoState *state, void *movie, MMI32 id, const MMActorUndoServices *s, int checked)
 {
+    MMMovieRollCallServices rollcall;
     MMMovieTitle current;
     const void *text;
     MMU32 count;
     if (!state->name.count)
         return 1;
-    if (!s->find_name(s->context, movie, state->actor_id, &text, &count))
+    s->bind_rollcall(s->context, movie, &rollcall);
+    if (!mm_movie_rollcall_name(&rollcall.data->actors, state->actor_id, &text, &count))
         return 0;
     /* Renaming can invalidate the borrowed text even when the actor ID stays
      * the same. Copy the old name before writing to the roll call. */
     mm_movie_title_init(&current,state->name.unit);
     if (!mm_movie_title_set(&current,text,count))
         return 0;
-    if (!s->rename(s->context, movie, id, mm_movie_title_text(&state->name), state->name.count) && checked)
+    if (!mm_movie_rollcall_rename(id, mm_movie_title_text(&state->name), state->name.count, &rollcall) && checked)
         return 0;
     state->name=current;
     return 1;
@@ -164,7 +167,13 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
     if (state->text.template_object)
     {
         MMI32 id = state->text.actor;
-        int applied = old && s->exchange_text(s->context, base.movie, old, &state->text, &state->name, base.frame);
+        int applied = 0;
+        if (old)
+        {
+            MMMovieContentServices movie;
+            s->bind_movie_content(s->context, base.movie, &movie);
+            applied = mm_movie_exchange_text(old, &state->text, &state->name, base.frame, &movie);
+        }
         if (applied)
         {
             state->actor_id = id;

@@ -46184,3 +46184,32 @@ four intervening positions in each scene. Both ports matched all 12 sampled
 retail images. The follow-up verified absolute seeks.
 
 Evidence is in `tmp/c89-actor-undo-selection`.
+
+## C89 actor undo movie content and roll call (10 December 2026)
+
+The C actor undo controller calls the movie's 3D text exchange directly. The
+text fixture exercises that controller through body allocation and replay
+failures, successful exchange, and restoration of a pruned Roll Call row.
+Single and batch actor name undo use the live C89 roll call. The fixtures
+check allocation failure, embedded zeros, 255-unit UTF-16 names, and the
+completed prefix of a failed batch rename.
+
+All 65 selected SDL x64 checks and 40 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. Native x64 and Classic x86 save/load
+fixtures matched all 15 traces per build. Studio and Marcus rebuilt, and
+Marcus relaunched. Live Studio reproduced the 3D text and batch-rename undo
+and redo workflows, saved identical movies, and reopened both successfully.
+
+Both ports matched all 231 retail seek images for the saved 3D text history.
+The check reused the retail images retained from suite
+`20261209T235304Z-a9724346` for the same movie hash and removed each temporary
+port screenshot after comparing it. This check covered absolute seeks.
+
+The saved batch-rename movie completed all six seek and playback runs in
+suite `20261210T000508Z-4c7bcf45`. All players presented its single authored
+frame and the ports reproduced retail's silence. Marcus matched the retail
+seek image. Studio differed by 31 pixels and matched the earlier Studio
+build pixel for pixel in `20261210T000621Z-9733dd12`. Continuous image
+comparison and Marcus timing were inconclusive.
+
+Evidence is in `tmp/c89-actor-undo-movie`.

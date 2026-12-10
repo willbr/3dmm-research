@@ -1,5 +1,6 @@
 #include "mm/actor_group_undo.h"
 #include "mm/actor_undo.h"
+#include "mm/movie_rollcall.h"
 #include "mm/movie_title.h"
 #include "mm/scene_content.h"
 #include <stdio.h>
@@ -15,11 +16,11 @@ typedef struct Fixture
     MMActorMoveGroup *moves;
     MMActorRenameGroup names;
     MMActorMoveGroupServices move_services;
-    MMActorRenameGroupServices rename_services;
+    MMMovieRollCallServices rename_services;
     Child children[3];
-    MMMovieTitle live[4];
+    MMMovieState movie;
     int fail_child, contexts, calls, order[3], mutate_context, append_during_undo;
-    int missing, fail_rename, captures, renames;
+    int renames;
     int allocations, resize_attempts, fail_resize_from;
     MMActorUndoState history[2];
     MMActorOwner actors[2];
@@ -101,26 +102,10 @@ static int undo(void *p, void *item, void *document)
     return 1;
 }
 
-static int find_name(void *p, void *movie, MMI32 actor, const void **text, MMU32 *count)
+static void rollcall_changed(void *p)
 {
     Fixture *f = (Fixture *)p;
-    CHECK(movie == f && actor > 0 && actor < 4);
-    ++f->captures;
-    if (actor == f->missing)
-        return 0;
-    *text = mm_movie_title_text(&f->live[actor]);
-    *count = f->live[actor].count;
-    return 1;
-}
-
-static int rename_actor(void *p, void *movie, MMI32 actor, const void *text, MMU32 count)
-{
-    Fixture *f = (Fixture *)p;
-    CHECK(movie == f && actor > 0 && actor < 4);
     ++f->renames;
-    if (actor == f->fail_rename)
-        return 0;
-    return mm_movie_title_set(&f->live[actor], text, count);
 }
 
 static void init(Fixture *f)
@@ -137,8 +122,8 @@ static void init(Fixture *f)
     f->move_services.child_context = child_context;
     f->move_services.undo_child = undo;
     f->rename_services.context = f;
-    f->rename_services.find_name = find_name;
-    f->rename_services.rename = rename_actor;
+    f->rename_services.data = &f->movie;
+    f->rename_services.changed = rollcall_changed;
     for (i = 0; i < 3; ++i)
     {
         f->children[i].id = i + 1;
@@ -421,21 +406,27 @@ static void test_track_moves(void)
 static void init_names(Fixture *f, unsigned unit)
 {
     MMStorageAllocator allocator;
-    int i;
     allocator.context = f;
     allocator.resize = resize_buffer;
     allocator.release = free_buffer;
     init(f);
-    CHECK(mm_actor_rename_group_init(&f->names, &f->base, unit, 0, &allocator, 1));
+    CHECK(mm_actor_rename_group_init(&f->names, unit, 0, &allocator, 1));
+    CHECK(mm_rollcall_table_init(&f->movie.actors, sizeof(MMRollCallActor), unit, 0, 0, &allocator) == MM_STORAGE_OK);
     CHECK(!f->resize_attempts && !f->names.names.count);
-    for (i = 1; i < 4; ++i)
-        CHECK(mm_movie_title_init(&f->live[i], unit));
 }
 
 static void dispose_names(Fixture *f)
 {
     mm_actor_rename_group_dispose(&f->names);
+    CHECK(mm_rollcall_table_dispose(&f->movie.actors) == MM_STORAGE_OK);
     CHECK(!f->allocations && !f->names.names.count && !f->names.names.bytes);
+}
+
+static void add_live_name(Fixture *f, MMI32 actor, const void *text, MMU32 count)
+{
+    MMRollCallActor row = {0};
+    row.data.actor_id = actor;
+    CHECK(mm_rollcall_table_add(&f->movie.actors, text, count, &row));
 }
 
 static void check_saved(Fixture *f, MMU32 index, MMI32 actor, const void *text, MMU32 count)
@@ -450,8 +441,10 @@ static void check_saved(Fixture *f, MMU32 index, MMI32 actor, const void *text, 
 
 static int is_live(const Fixture *f, int actor, const void *text, MMU32 count)
 {
-    const MMMovieTitle *title = &f->live[actor];
-    return title->count == count && !memcmp(mm_movie_title_text(title), text, count * title->unit);
+    const void *name;
+    MMU32 length;
+    return mm_movie_rollcall_name(&f->movie.actors, actor, &name, &length) && length == count &&
+           (!count || !memcmp(name, text, count * f->movie.actors.unit));
 }
 
 static void test_names(void)
@@ -460,28 +453,34 @@ static void test_names(void)
     int i, fail;
     char current[] = {'a', 0, 't'};
     const char saved[] = {'b', 0, 'f'};
+    char long_name[180];
     unsigned short wide[255];
+    memset(long_name, 'r', sizeof(long_name));
     for (fail = 0; fail < 3; ++fail)
     {
         init_names(&f, 1);
         for (i = 1; i < 4; ++i)
         {
             current[0] = (char)('a' + i);
-            CHECK(mm_movie_title_set(&f.live[i], current, sizeof(current)));
-            CHECK(mm_actor_rename_group_add(&f.names, i, saved, sizeof(saved)));
+            if (fail != 1 || i != 2)
+                add_live_name(&f, i, current, sizeof(current));
+            CHECK(mm_actor_rename_group_add(&f.names, i, fail == 2 && i == 2 ? long_name : saved,
+                                          fail == 2 && i == 2 ? sizeof(long_name) : sizeof(saved)));
         }
-        if (fail == 1)
-            f.missing = 2;
         if (fail == 2)
-            f.fail_rename = 2;
+            f.fail_resize_from = f.resize_attempts + 1;
         CHECK(mm_actor_rename_group_toggle(&f.names, &f.rename_services) == (fail != 2));
-        CHECK(f.captures == (fail == 2 ? 2 : 3) && f.renames == (fail == 0 ? 3 : 2));
+        CHECK(f.renames == 3 - fail && f.movie.actors.count == (fail == 1 ? 2 : 3));
         for (i = 1; i < 4; ++i)
         {
             int processed = !fail || i == 1 || (fail == 1 && i == 3);
             current[0] = (char)('a' + i);
-            CHECK(is_live(&f, i, processed ? saved : current, sizeof(current)));
-            check_saved(&f, (MMU32)(i - 1), i, processed ? current : saved, sizeof(saved));
+            if (fail != 1 || i != 2)
+                CHECK(is_live(&f, i, processed ? saved : current, sizeof(current)));
+            if (fail == 2 && i == 2)
+                check_saved(&f, (MMU32)(i - 1), i, long_name, sizeof(long_name));
+            else
+                check_saved(&f, (MMU32)(i - 1), i, processed ? current : saved, sizeof(saved));
         }
         if (!fail)
         {
@@ -504,7 +503,7 @@ static void test_names(void)
     f.fail_resize_from = 0;
     CHECK(mm_actor_rename_group_add(&f.names, 1, saved, sizeof(saved)));
     CHECK(mm_actor_rename_group_add(&f.names, 1, "x", 1));
-    CHECK(mm_movie_title_set(&f.live[1], current, sizeof(current)));
+    add_live_name(&f, 1, current, sizeof(current));
     CHECK(mm_actor_rename_group_toggle(&f.names, &f.rename_services));
     CHECK(is_live(&f, 1, "x", 1));
     check_saved(&f, 0, 1, current, sizeof(current));
@@ -516,7 +515,8 @@ static void test_names(void)
     for (fail = 0; fail < 2; ++fail)
     {
         init_names(&f, 2);
-        CHECK(mm_movie_title_set(&f.live[1], wide, 255));
+        add_live_name(&f, 1, wide, 255);
+        add_live_name(&f, 2, wide, 0);
         CHECK(mm_actor_rename_group_add(&f.names, 1, wide + 2, 5));
         CHECK(mm_actor_rename_group_add(&f.names, 2, wide + 10, 1));
         if (fail)

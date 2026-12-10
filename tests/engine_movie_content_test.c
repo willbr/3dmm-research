@@ -1,6 +1,7 @@
 /* Movie content transaction ownership, failure prefixes and caption selection. */
 #include "mm/movie_content.h"
 #include "mm/material_resource.h"
+#include "mm/scene_content.h"
 #include "mm/string_wire.h"
 #include "template_writer_fixture.h"
 #include <stdio.h>
@@ -98,6 +99,7 @@ struct Test
     Body body, staged_body, replay_body;
     MMMovieUndoContext undo_base;
     MMActorUndoState undo;
+    MMSceneOwner undo_scene;
     int registered, replayed;
     int template_refs, costume_attempts, roll_changes;
     Caption captions[3], *selected;
@@ -885,6 +887,55 @@ static int changing(void)
     CHECK(mm_rollcall_table_dispose(&t.data.actors) == MM_STORAGE_OK);
     return 0;
 }
+static int switch_undo_scene(void *p, void *movie, MMI32 scene)
+{
+    return p == movie && scene == 0;
+}
+static void *current_undo_scene(void *p, void *movie)
+{
+    Test *t = p;
+    assert(p == movie);
+    return &t->undo_scene;
+}
+static void undo_notice(void *p, int notice, int value)
+{
+    (void)p;
+    (void)value;
+    assert(notice == MM_SCENE_INVALIDATE);
+}
+static void bind_undo_actor_playback(void *actor, MMActorPlaybackServices *out)
+{
+    MMActorPlaybackServices playback = {0};
+    playback.owner = &((Actor *)actor)->owner;
+    playback.timeline.motion = mm_actor_track_motion_services();
+    *out = playback;
+}
+static void bind_undo_runtime(void *p, void *scene, MMSceneRuntimeServices *out)
+{
+    MMSceneRuntimeServices runtime = {0};
+    runtime.context = p;
+    runtime.events.owner = scene;
+    runtime.events.bind_actor_playback = bind_undo_actor_playback;
+    runtime.notice = undo_notice;
+    *out = runtime;
+}
+static MMI32 undo_actor_id(void *p, void *actor) { (void)p; return actor_id(actor); }
+static int undo_view_mode(void *p) { (void)p; return -1; }
+static void bind_undo_scene_content(void *p, void *scene, MMSceneContentServices *out)
+{
+    MMSceneContentServices content = {0};
+    content.context = p;
+    content.events.owner = scene;
+    content.actor_id = undo_actor_id;
+    content.selection.view_mode = undo_view_mode;
+    *out = content;
+}
+static void bind_undo_movie_content(void *p, void *movie, MMMovieContentServices *out)
+{
+    assert(p == movie);
+    *out = ((Test *)p)->s;
+}
+static void flush_undo(void *p, void *movie) { assert(p == movie); }
 static int text_history(void)
 {
     Test t;
@@ -895,6 +946,7 @@ static int text_history(void)
     MMActorTrack original;
     MMActorRuntime live;
     MMActorEventTable *events;
+    void *member;
     MMRollCallActor row;
     MMTag prune;
     const void *name;
@@ -903,11 +955,27 @@ static int text_history(void)
     int i;
     const int faults[] = {FAIL_BODY, FAIL_REPLAY};
     init(&t);
+    undo_services.context = &t;
+    undo_services.switch_scene = switch_undo_scene;
+    undo_services.current_scene = current_undo_scene;
+    undo_services.bind_runtime = bind_undo_runtime;
+    undo_services.bind_content = bind_undo_scene_content;
+    undo_services.bind_movie_content = bind_undo_movie_content;
+    undo_services.flush = flush_undo;
+    undo_services.actors = t.s.edit.actors;
+    member = &t.actor;
+    t.undo_scene.members[MM_SCENE_ACTORS].count = 1;
+    t.undo_scene.members[MM_SCENE_ACTORS].storage.buffers[0].data = (unsigned char *)&member;
+    t.undo_scene.data.firstFrame = t.undo_scene.data.currentFrame = t.undo_scene.data.lastFrame = frame;
+    t.undo_scene.runtime.disabled = MM_SCENE_EFFECT_ACTORS;
     actor = &t.actor.owner;
     CHECK(seed_rollcall(&t));
     CHECK(mm_actor_track_create(&actor->track, NULL, 0, NULL));
     original = actor->track;
     CHECK(mm_movie_change_text(&t.actor, &t.name, 4, &font, &preview, &t.s));
+    t.undo_base.movie = &t;
+    t.undo_base.scene = 0;
+    t.undo_base.frame = frame;
     CHECK(t.registered && !t.undo.actor && t.undo.actor_id == 10 && t.undo.text.actor == 7 &&
           t.undo.text.events.track.events == original.events && !t.undo.text.events.track.route);
     CHECK(actor->track.route == original.route && actor->track.events != original.events &&
@@ -917,7 +985,7 @@ static int text_history(void)
     for (i = 0; i < (int)(sizeof(faults) / sizeof(*faults)); ++i)
     {
         t.fail = faults[i];
-        CHECK(!mm_movie_exchange_text(&t.actor, &t.undo.text, &t.undo.name, frame, &t.s));
+        CHECK(!mm_actor_undo_toggle(&t.undo, &undo_services) && t.undo.actor_id == 10);
         CHECK(actor->runtime.body == live.body && actor->runtime.actor == live.actor &&
               actor->runtime.state.cel == live.state.cel && actor->track.events == events &&
               t.undo.text.events.track.events == original.events && t.undo.text.actor == 7 &&
@@ -926,7 +994,7 @@ static int text_history(void)
         CHECK(mm_movie_rollcall_find(&t.data.actors, 10, &row) == 1 && row.data.reference_count == 1);
     }
     t.fail = 0;
-    CHECK(mm_movie_exchange_text(&t.actor, &t.undo.text, &t.undo.name, frame, &t.s));
+    CHECK(mm_actor_undo_toggle(&t.undo, &undo_services) && t.undo.actor_id == 7);
     CHECK(t.replayed == 1 && actor->runtime.actor == 7 && t.undo.text.actor == 10 &&
           actor->runtime.state.frame == frame && actor->track.route == original.route &&
           mm_actor_events_count(actor->track.events) == 0 && t.undo.text.events.track.events == events);
@@ -935,15 +1003,13 @@ static int text_history(void)
     prune = mm_movie_rollcall_tag(&row);
     mm_tag_close(&prune, &t.tags);
     CHECK(mm_rollcall_table_delete(&t.data.actors, 1));
-    CHECK(mm_movie_exchange_text(&t.actor, &t.undo.text, &t.undo.name, frame, &t.s));
+    CHECK(mm_actor_undo_toggle(&t.undo, &undo_services) && t.undo.actor_id == 10);
     CHECK(t.replayed == 2 && actor->runtime.actor == 10 && t.undo.text.actor == 7 &&
           actor->runtime.state.frame == frame && actor->track.route == original.route &&
           mm_actor_events_count(actor->track.events) == 1 && t.data.actorIdLimit == 11);
     CHECK(mm_movie_rollcall_find(&t.data.actors, 7, &row) == 0 && row.data.reference_count == 1);
     CHECK(mm_movie_rollcall_find(&t.data.actors, 10, &row) == 1 && row.data.reference_count == 1);
     CHECK(mm_movie_rollcall_name(&t.data.actors, 10, &name, &count) && count == 2 && !memcmp(name, " A", count));
-    undo_services.actors.context = &t;
-    undo_services.actors.release_template = release_template;
     mm_actor_undo_dispose(&t.undo, &undo_services);
     CHECK(t.template_refs == 1 && !t.undo.text.template_object && !t.undo.text.events.track.events);
     prune = mm_movie_rollcall_tag(&row);

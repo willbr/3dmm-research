@@ -29,6 +29,8 @@ typedef struct MMActorUndoState
 } MMActorUndoState;
 struct MMSceneRuntimeServices;
 struct MMSceneContentServices;
+struct MMMovieRollCallServices;
+struct MMMovieContentServices;
 typedef struct MMActorUndoServices
 {
     void *context;
@@ -41,10 +43,9 @@ typedef struct MMActorUndoServices
     void (*flush)(void *,void *movie);
     void (*play)(void *,void *movie);
     MMActorOwnerServices actors;
-    int (*find_name)(void *,void *movie,MMI32 id,const void **text,MMU32 *count);
-    int (*rename)(void *,void *movie,MMI32 id,const void *text,MMU32 count);
+    void (*bind_rollcall)(void *, void *movie, struct MMMovieRollCallServices *);
     void (*bind_track_edit)(void *, void *actor, MMActorSubrouteEditServices *);
-    int (*exchange_text)(void *, void *movie, void *actor, MMActorTextRevision *, MMMovieTitle *, MMI32 frame);
+    void (*bind_movie_content)(void *, void *movie, struct MMMovieContentServices *);
 } MMActorUndoServices;
 /* Initialize a unique owning actor record over its stable borrowed base context.
  * Native counted names retain one/two-byte units, including embedded zeroes.
@@ -62,8 +63,8 @@ void mm_actor_undo_update_range(void *scene, const MMI32 *closing, const MMActor
 void mm_actor_undo_select_actor(void *actor, int actor_view_only, const struct MMSceneContentServices *);
 /* Valid initialized movie/scene/actor handles are required. Callbacks cannot
  * reenter this controller except invoke_undo (virtual dispatch for redo).
- * find_name borrows native units until the next roll-call mutation. The
- * controller copies them before renaming. Track history checks the rename before
+ * Roll-call names are borrowed until the next mutation. The controller copies
+ * them before renaming. Track history checks the rename before
  * exchanging the events. Legacy actor history keeps its original name handling.
  * Failed seek may destroy the owner via clear_undo; toggle returns immediately
  * without accessing that owner again. Redo requires a retained owner through

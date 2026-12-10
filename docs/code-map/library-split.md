@@ -6638,10 +6638,12 @@ and redo frame switching. `MMActorUndoState` persistently holds a shared base
 context pointer, snapshot handle, identifier, last frame, flags and counted name.
 The factory returns the initialized C record alongside its native registration
 handle. C retains the snapshot and populates its ID, sound flag and optional name
-before registration. The native object supplies primitive movie/scene operations
-and exposes the roll-call name as borrowed counted units. C copies the name
-before renaming, then stores the captured value even when rename fails. The C
-scratch value preserves native code units, including embedded zeros.
+before registration. The C controller queries the bound roll call, copies
+the counted name before renaming, and preserves embedded zeros and native
+code units. Track undo keeps the saved name when a rename fails. Membership
+undo keeps the original rule of storing the captured name after a failed
+rename. The batch rename controller uses the same roll-call operations and
+stops on failure with its completed changes in place.
 
 Single-actor and group track undo share the C89 scene preparation. It binds
 the selected scene runtime, seeks, flushes sound and resolves the active scene
@@ -6652,6 +6654,8 @@ select through the shared C89 scene selection services. Text and membership
 undo and group track history request selection in actor view. Single track
 history uses that restriction for sound and Sooner/Later. A missing group
 member aborts before any live track changes.
+3D text undo calls the C89 movie exchange directly. It publishes the new
+history actor ID after the body, event table and roll-call changes commit.
 Studio binds the live actor and its replay services. Single-actor undo calls
 the C89 owner exchange directly. It evaluates a clone of the saved revision
 and, on failure, restores the live track and reevaluates the previous actor
@@ -6713,10 +6717,11 @@ the outgoing name preserves the already-applied rename and the original entry.
 Duplicate actor rows replay in insertion order. Both redo adapters delegate to
 virtual undo.
 
-Native callbacks supply child reference lifetime and virtual dispatch, roll-call
-lookup and rename, and Kauai buffer allocation. The C tests cover append failures,
-an undo that destroys its group, appended children during traversal, embedded
-zeros, two-byte names, duplicate IDs and partial rename or storage failure.
+Native callbacks supply child reference lifetime, virtual dispatch and Kauai
+buffer allocation. The rename group binds the live C89 roll call. The C tests
+cover append failures, an undo that destroys its group, appended children during
+traversal, embedded zeros, two-byte names, duplicate IDs and partial rename or
+storage failure.
 Eleven of the twelve native actor traces matched byte for byte. The 2,100-byte
 composite trace changed in the two debug factory cases that targeted the removed
 table-object allocations. Its 16 child-dispatch scenarios and eight movie rename

@@ -1,4 +1,5 @@
 #include "mm/actor_undo.h"
+#include "mm/movie_rollcall.h"
 #include "mm/scene_content.h"
 #include "scene_member_fixture.h"
 #include <stdio.h>
@@ -12,6 +13,11 @@ typedef struct Actor
     MMActorOwner owner;
     int refs, reset;
 } Actor;
+typedef union RollCallBuffer
+{
+    void *alignment;
+    unsigned char bytes[1024];
+} RollCallBuffer;
 static const char before[] = {'b',0,'f'};
 static const char after[] = {'a',0,'t'};
 struct Fixture
@@ -26,7 +32,9 @@ struct Fixture
     MMActorOwner create_snapshot;
     Actor old,incoming;
     char trace[128]; int count,fail,text,no_view,rename_failure,dead;
-    MMMovieTitle rollcall;
+    MMMovieState movie;
+    RollCallBuffer roll_buffers[2];
+    unsigned roll_allocations;
     int assigned,selected,range_queries,cleared,flushes,plays,retained;
     int create_refs,registered,created,reset;
     int dirtied, indicators, fail_replay;
@@ -258,23 +266,58 @@ static void bind_content(void *p, void *scene, MMSceneContentServices *out)
     content.end_placement = content.dirty = content.indicator = content.invalidate = ignore_effect;
     *out = content;
 }
-static int find_name(void *p,void *movie,MMI32 actor,const void **text,MMU32 *count)
+static void *resize_rollcall(void *p, void *data, MMU32 previous, MMU32 size, int priority)
 {
-    Fixture *f=(Fixture *)p; CHECK(movie==f && actor==f->state.actor_id); mark(f,'N');
-    if (f->fail==4) return 0;
-    *text=mm_movie_title_text(&f->rollcall); *count=f->rollcall.count;
-    return 1;
+    Fixture *f = p;
+    (void)previous;
+    (void)priority;
+    if (f->rename_failure || size > sizeof(f->roll_buffers[0].bytes))
+        return NULL;
+    if (data)
+        return data;
+    CHECK(f->roll_allocations < 2);
+    return f->roll_buffers[f->roll_allocations++].bytes;
 }
-static int rename_actor(void *p,void *movie,MMI32 actor,const void *text,MMU32 count)
+static void release_rollcall(void *p, void *data, MMU32 size)
 {
-    Fixture *f=(Fixture *)p; CHECK(movie==f && actor==actor_id(p, f->state.actor ? f->state.actor : &f->old)); mark(f,'W');
-    CHECK(matches(&f->state.name,text,count));
-    if (!f->rename_failure)
-    {
-        CHECK(mm_movie_title_set(&f->rollcall,text,count));
-        ++f->assigned;
-    }
-    return !f->rename_failure;
+    (void)p;
+    (void)data;
+    (void)size;
+}
+static void seed_rollcall(Fixture *f, unsigned unit, const void *name, MMU32 count)
+{
+    MMStorageAllocator allocator = {NULL, resize_rollcall, release_rollcall};
+    MMRollCallActor row = {0};
+    allocator.context = f;
+    f->roll_allocations = 0;
+    CHECK(mm_rollcall_table_init(&f->movie.actors, sizeof(row), unit, 0, 0, &allocator) == MM_STORAGE_OK);
+    row.data.actor_id = 7;
+    CHECK(mm_rollcall_table_add(&f->movie.actors, name, count, &row));
+    row.data.actor_id = 9;
+    CHECK(mm_rollcall_table_add(&f->movie.actors, name, count, &row));
+}
+static int rollcall_matches(const Fixture *f, MMI32 id, const void *text, MMU32 count)
+{
+    const void *name;
+    MMU32 length;
+    return mm_movie_rollcall_name(&f->movie.actors, id, &name, &length) && length == count &&
+           (!count || !memcmp(name, text, count * f->movie.actors.unit));
+}
+static void rollcall_changed(void *p)
+{
+    Fixture *f = p;
+    mark(f, 'W');
+    ++f->assigned;
+}
+static void bind_rollcall(void *p, void *movie, MMMovieRollCallServices *out)
+{
+    Fixture *f = p;
+    MMMovieRollCallServices rollcall = {0};
+    CHECK(movie == f);
+    rollcall.context = f;
+    rollcall.data = &f->movie;
+    rollcall.changed = rollcall_changed;
+    *out = rollcall;
 }
 static void release_body(void *p, void *body)
 {
@@ -359,10 +402,10 @@ static void init(Fixture *f)
     s->actors.release = release;
     s->actors.release_body = release_body;
     s->actors.route_services = bind_reset_route;
-    s->find_name=find_name; s->rename=rename_actor;
+    s->bind_rollcall = bind_rollcall;
     s->bind_track_edit = bind_track_edit;
     mm_movie_undo_context_init(&f->base); CHECK(mm_actor_undo_init(&f->state,&f->base,1));
-    CHECK(mm_movie_title_init(&f->rollcall,1) && mm_movie_title_set(&f->rollcall,after,sizeof(after)));
+    seed_rollcall(f, 1, after, sizeof(after));
     f->old.fixture = f->incoming.fixture = f;
     f->old.refs = f->incoming.refs = 1;
     mm_actor_owner_init(&f->old.owner);
@@ -471,6 +514,9 @@ int main(void)
     unsigned unit,i;
     unsigned short text_units[255];
     unsigned char text_bytes[255];
+    char long_name[180];
+    memset(long_name, 'r', sizeof(long_name));
+    long_name[2] = 0;
     init(&f);
     f.old.owner.runtime.recording.recording = 1;
     CHECK(mm_actor_undo_toggle(&f.state,&f.services));
@@ -553,25 +599,27 @@ int main(void)
     dispose_tracks(&f);
     init(&f);
     init_tracks(&f);
-    CHECK(mm_actor_undo_set_name(&f.state, before, sizeof(before)));
+    CHECK(mm_actor_undo_set_name(&f.state, long_name, sizeof(long_name)));
     f.rename_failure = 1;
-    CHECK(!mm_actor_undo_toggle(&f.state, &f.services) && !strcmp(f.trace, "SGFNWF"));
-    CHECK(matches(&f.state.name, before, sizeof(before)) && matches(&f.rollcall, after, sizeof(after)));
+    CHECK(!mm_actor_undo_toggle(&f.state, &f.services) && !strcmp(f.trace, "SGFF"));
+    CHECK(matches(&f.state.name, long_name, sizeof(long_name)) && rollcall_matches(&f, 7, after, sizeof(after)));
     f.rename_failure = 0;
     f.fail = 5;
     CHECK(!mm_actor_undo_toggle(&f.state, &f.services));
-    CHECK(matches(&f.state.name, before, sizeof(before)) && matches(&f.rollcall, after, sizeof(after)));
+    CHECK(matches(&f.state.name, long_name, sizeof(long_name)) && rollcall_matches(&f, 7, after, sizeof(after)));
     f.fail = 0;
     CHECK(mm_actor_undo_toggle(&f.state, &f.services));
-    CHECK(matches(&f.state.name, after, sizeof(after)) && matches(&f.rollcall, before, sizeof(before)));
+    CHECK(matches(&f.state.name, after, sizeof(after)) && rollcall_matches(&f, 7, long_name, sizeof(long_name)));
     CHECK(mm_actor_undo_redo(&f.state, &f.services));
-    CHECK(matches(&f.state.name, before, sizeof(before)) && matches(&f.rollcall, after, sizeof(after)));
+    CHECK(matches(&f.state.name, long_name, sizeof(long_name)) && rollcall_matches(&f, 7, after, sizeof(after)));
     dispose_tracks(&f);
     for (mode=0;mode<64;++mode)
     {
         init(&f); f.state.sound=(mode&2)!=0;
-        if (mode&1) CHECK(mm_actor_undo_set_name(&f.state,before,sizeof(before)));
         f.text=(mode&4)!=0; f.no_view=(mode&8)!=0; f.rename_failure=(mode&16)!=0;
+        if (mode&1)
+            CHECK(mm_actor_undo_set_name(&f.state, f.rename_failure ? long_name : before,
+                                         f.rename_failure ? sizeof(long_name) : sizeof(before)));
         if (mode&32) f.incoming.owner.runtime.actor=9;
         CHECK(mm_actor_undo_toggle(&f.state,&f.services));
         CHECK(f.state.actor==&f.old && f.old.reset==1 && live_actor(&f)==&f.incoming);
@@ -579,11 +627,13 @@ int main(void)
         CHECK(f.selected==(!(mode&32) + (!f.text && !f.no_view)) && f.plays==f.state.sound && f.flushes==2-f.state.sound);
         CHECK(matches(&f.state.name,after,(mode&1)?sizeof(after):0));
         CHECK(f.assigned==((mode&1) && !f.rename_failure));
-        CHECK(matches(&f.rollcall,f.assigned?before:after,sizeof(after)));
+        CHECK(rollcall_matches(&f, f.state.actor_id, f.assigned ? before : after, sizeof(after)));
     }
     for (fail=1;fail<=4;++fail)
     {
         init(&f); f.fail=fail; f.incoming.owner.runtime.actor=9;
+        if (fail == 4)
+            CHECK(mm_rollcall_table_delete(&f.movie.actors, 0));
         CHECK(mm_actor_undo_set_name(&f.state,before,sizeof(before)));
         result=mm_actor_undo_toggle(&f.state,&f.services); CHECK(result==(fail==4));
         if (fail==1) CHECK(!strcmp(f.trace,"S") && !f.cleared);
@@ -592,7 +642,7 @@ int main(void)
         {
             CHECK(f.state.actor == &f.incoming && f.state.actor_id == 9 && f.incoming.refs == 1 && !f.old.refs);
             CHECK(!live_actor(&f) && !f.scene.tracks[MM_SCENE_STARTS].rows.count && !f.range_queries && !f.old.reset);
-            CHECK(matches(&f.state.name,after,sizeof(after)) && matches(&f.rollcall,before,sizeof(before)));
+            CHECK(matches(&f.state.name,after,sizeof(after)) && rollcall_matches(&f, 9, before, sizeof(before)));
         }
         if (fail==4) CHECK(matches(&f.state.name,before,sizeof(before)) && !f.assigned && !f.cleared);
     }
@@ -647,13 +697,14 @@ int main(void)
         CHECK(!mm_actor_undo_init(&f.state,&f.base,4) && f.state.name.count==255);
     }
     init(&f);
-    CHECK(mm_actor_undo_init(&f.state,&f.base,2) && mm_movie_title_init(&f.rollcall,2));
+    CHECK(mm_actor_undo_init(&f.state,&f.base,2) && mm_rollcall_table_dispose(&f.movie.actors) == MM_STORAGE_OK);
+    seed_rollcall(&f, 2, text_units + 2, 5);
     f.state.actor=&f.incoming; f.state.actor_id=f.incoming.owner.runtime.actor;
-    CHECK(mm_actor_undo_set_name(&f.state,text_units,255) && mm_movie_title_set(&f.rollcall,text_units+2,5));
+    CHECK(mm_actor_undo_set_name(&f.state,text_units,255));
     CHECK(mm_actor_undo_toggle(&f.state,&f.services));
-    CHECK(matches(&f.state.name,text_units+2,5) && matches(&f.rollcall,text_units,255));
+    CHECK(matches(&f.state.name,text_units+2,5) && rollcall_matches(&f, 7, text_units, 255));
     CHECK(mm_actor_undo_redo(&f.state,&f.services));
-    CHECK(matches(&f.state.name,text_units,255) && matches(&f.rollcall,text_units+2,5));
+    CHECK(matches(&f.state.name,text_units,255) && rollcall_matches(&f, 7, text_units + 2, 5));
     init(&f); f.state.sooner_later=1;
     CHECK(mm_actor_undo_set_name(&f.state,before,sizeof(before)));
     CHECK(mm_actor_undo_redo(&f.state,&f.services) && f.base.frame == 11 && f.scene.data.currentFrame == 22);
