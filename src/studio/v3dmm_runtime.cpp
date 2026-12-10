@@ -8,7 +8,7 @@
 #include "platform_text.h"
 #include "text_utf8.h"
 #include "mm/content_vfs.hpp"
-#include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -52,35 +52,27 @@ void ValidatePackagePath(const char *path)
     if (!StudioPacks::SetFilename(&name, path))
         throw std::runtime_error("VXP content path cannot be represented by the movie engine");
 }
-bool LibraryAvailable(MMVmmLibrary library)
+MMVmmStockLibraries AvailableStock()
 {
-    if (library == MM_VMM_BASE_LIBRARY)
-        return true;
-    if (library == MM_VMM_UNKNOWN_LIBRARY)
-        return false;
-    const auto index = library - MM_VMM_NICKELODEON;
-    auto products = StudioPacks::Products();
-    auto source = std::to_string(StudioPacks::ActivePreferences()[index].sourceId);
-    return std::any_of(products.entries.begin(), products.entries.end(), [&](const StudioContent::Product &product) {
-        return std::string(product.sourceId.begin(), product.sourceId.end()) == source;
-    });
+    const auto &preferences = StudioPacks::ActivePreferences();
+    std::array<MMI32, MM_VMM_LIBRARY_COUNT - MM_VMM_NICKELODEON> sources;
+    static_assert(std::tuple_size<decltype(sources)>::value == std::tuple_size<StudioPacks::Preferences>::value);
+    for (std::size_t i = 0; i < sources.size(); ++i)
+        sources[i] = preferences[i].sourceId;
+    MMVmmStockLibraries stock = 0;
+    for (const auto &product : StudioPacks::Products().entries)
+    {
+        const std::string id(product.sourceId.begin(), product.sourceId.end());
+        stock |= mm_vmm_stock_product_libraries(sources.data(), id.data(), id.size());
+    }
+    return stock;
 }
 
-V::DependencyList StockLibraries()
+V::DependencyList StockLibraries(MMVmmStockLibraries stock)
 {
     auto libraries = V::CreateDependencies();
-    std::exception_ptr error;
-    const auto available = [](void *context, MMVmmLibrary library) noexcept -> int {
-        try { return LibraryAvailable(library); }
-        catch (...)
-        {
-            *static_cast<std::exception_ptr *>(context) = std::current_exception();
-            return -1;
-        }
-    };
-    const auto status = mm_vmm_append_available_stock(libraries.get(), available, &error);
-    if (error) std::rethrow_exception(error);
-    if (status != MM_VMM_DEPENDENCIES_OK) throw std::bad_alloc();
+    if (mm_vmm_append_available_stock(libraries.get(), stock) != MM_VMM_DEPENDENCIES_OK)
+        throw std::bad_alloc();
     return libraries;
 }
 
@@ -143,12 +135,12 @@ struct StudioMovieAdmission
         try
         {
             // Include installed stock libraries even when this movie uses none of their assets.
-            host.libraries = StockLibraries();
+            const auto stock = AvailableStock();
+            host.libraries = StockLibraries(stock);
             if (!host.working)
                 throw std::runtime_error("VMM working path is unavailable");
-            host.selection = Store::ResolveMoviePackages(*authored,
-                [](const char *name) { return LibraryAvailable(mm_vmm_library_id(name)); },
-                [] { return store.get(); }, host.libraries.get());
+            host.selection = Store::ResolveMoviePackages(*authored, stock, [] { return store.get(); },
+                                                         host.libraries.get());
             return MM_VMM_OK;
         }
         catch (...) { host.error = std::current_exception(); return MM_VMM_READ_FAILED; }
@@ -181,7 +173,7 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
         else
         {
             host.selection = store->DefaultMoviePackages();
-            host.libraries = StockLibraries();
+            host.libraries = StockLibraries(AvailableStock());
         }
         PackageFileAccess files{ValidatePackagePath, {}};
         int mountError = MM_VFS_OK;

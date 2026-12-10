@@ -371,26 +371,20 @@ InstalledMembers Store::InstallMembers(const MMVmmRetainedDependency &source)
     return ResolveMembers(result.install.hash);
 }
 
-MovieSelection Store::ResolveMoviePackages(const MMVmmDependencyList &dependencies,
-    const std::function<bool(const char *)> &libraryAvailable, const std::function<Store *()> &openCatalog,
+MovieSelection Store::ResolveMoviePackages(const MMVmmDependencyList &dependencies, MMVmmStockLibraries stock,
+    const std::function<Store *()> &openCatalog,
     MMVmmDependencyList *libraries)
 {
     fs::path root;
     SelectionAccess access(root, nullptr);
     struct Host
     {
-        const std::function<bool(const char *)> &libraryAvailable;
         const std::function<Store *()> &openCatalog;
         fs::path &root;
         SelectionAccess &access;
         std::exception_ptr error;
-    } host{libraryAvailable, openCatalog, root, access, {}};
-    const MMVxpWritableSelectionServices services{&host,
-        [](void *context, const char *name) noexcept -> int {
-            auto &self = *static_cast<Host *>(context);
-            try { return self.libraryAvailable(name); }
-            catch (...) { self.error = std::current_exception(); return 0; }
-        },
+    } host{openCatalog, root, access, {}};
+    const MMVxpWritableSelectionServices services{&host, stock,
         [](void *context, MMVxpInstalledCatalog **catalog) noexcept -> int {
             auto &self = *static_cast<Host *>(context);
             try

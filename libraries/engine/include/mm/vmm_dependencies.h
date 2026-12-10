@@ -114,11 +114,16 @@ typedef enum MMVmmLibrary
 
 const char *mm_vmm_library_name(MMVmmLibrary);
 MMVmmLibrary mm_vmm_library_id(const char *);
-/* Append available stock expansion declarations in library order. The
- * availability callback returns one, zero or a negative status on failure.
- * The base library is emitted separately by the save planner. */
-typedef int MMVmmStockAvailable(void *, MMVmmLibrary);
-MMVmmDependencyResult mm_vmm_append_available_stock(MMVmmDependencyList *, MMVmmStockAvailable *, void *);
+
+/* A bit per available expansion. Combine matches from the published products.
+ * Configured source IDs start at Nickelodeon in library order. A product ID
+ * must match the exact decimal spelling of a configured ID. */
+typedef unsigned MMVmmStockLibraries;
+MMVmmStockLibraries mm_vmm_stock_product_libraries(const MMI32 *sources, const char *id, size_t length);
+int mm_vmm_stock_library_available(MMVmmStockLibraries, MMVmmLibrary);
+/* Append available expansions in library order. The save planner emits the
+ * base library separately. A failed append leaves the list untouched. */
+MMVmmDependencyResult mm_vmm_append_available_stock(MMVmmDependencyList *, MMVmmStockLibraries);
 
 /* Keep authored order and repetitions. Append copies the counted name and
  * takes the archive handle on success. Embedded ranges require a handle.

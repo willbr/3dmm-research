@@ -6092,9 +6092,14 @@ views until the VFS has copied their paths. The host supplies the lazy
 catalogue open and formats the diagnostic. A failed installed verification
 releases newly staged packages and preserves the previous mounts.
 
-Next, move Studio's stock-library availability lookup for VMM open and
-save into C89. Use the configured source IDs and published product rows
-while preserving the authored stock names and existing availability rules.
+Studio now computes stock-library availability in C89 from the configured
+source IDs and published product rows. VMM open checks authored libraries
+against that snapshot and save emits the available expansions in library
+order. Studio supplies the product rows and translates errors.
+
+Next, move Studio's mounted archive lookup into C89. Reuse the product
+source ID rules and ordered VFS enumeration, with the legacy filename
+conversion at the host boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

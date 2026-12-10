@@ -817,7 +817,7 @@ static int writable_library(void *context, size_t slot)
 {
     const WritableSelection *writable = context;
     const MMVmmRetainedDependency *row = mm_vmm_dependency_list_at(writable->dependencies, slot);
-    return writable->host->library_available(writable->host->context, row->name);
+    return mm_vmm_stock_library_available(writable->host->stock, mm_vmm_library_id(row->name));
 }
 
 static int open_writable_catalog(void *context, const MMVmmPackageCatalog **snapshot)

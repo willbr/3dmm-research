@@ -48906,3 +48906,25 @@ matched their previous storyboard VMM seek images pixel for pixel and
 all 32 frame positions in the retained retail scene-cut trace. Studio
 matched all four retail sound requests. Marcus was relaunched. Evidence
 is in `tmp/c89-vxp-private-catalog`.
+
+### Resolve Studio VMM stock libraries from product IDs in C89 (10 December 2026)
+
+Studio passes its published product IDs and configured stock source IDs to
+the C89 VMM policy. The same availability set checks authored VMM libraries
+and emits available stock libraries in save order. The dependency fixture
+checks exact decimal spelling, shared source IDs and the stock order.
+
+In Studio, an isolated content tree loaded the eight Doraemon expansion
+archives at configured source ID 23. A VMM declaring `dOrAeMoN` opened with
+the pack enabled and saved one canonical `Doraemon` declaration between
+the base library and embedded VXP. Studio rejected the same input with
+the expansion disabled.
+
+Thirteen selected x64 tests, seven x86 tests and nine Studio package
+workflow checks passed. Five VMM exports retained their dependency names,
+order and archive hashes. The changed C code and dependency fixture
+compiled in strict C89 mode for Windows x86 and Linux x64. Both rebuilt
+hosts matched their previous storyboard VMM seek images pixel for pixel
+and all 32 frame positions in the retained retail scene-cut trace.
+Studio matched all four retail sound requests. Marcus was relaunched.
+Evidence is in `tmp/c89-vmm-stock`.

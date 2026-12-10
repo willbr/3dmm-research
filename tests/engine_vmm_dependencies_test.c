@@ -32,15 +32,6 @@ static int library_available(void *context, size_t index)
     return f->available;
 }
 
-static int stock_available(void *context, MMVmmLibrary library)
-{
-    const MMVmmLibrary unavailable = *(const MMVmmLibrary *)context;
-    assert(library != MM_VMM_BASE_LIBRARY);
-    if (library == unavailable)
-        return -1;
-    return library != MM_VMM_DORAEMON;
-}
-
 static int open_catalog(void *context, const MMVmmPackageCatalog **catalog)
 {
     Fixture *f = (Fixture *)context;
@@ -165,6 +156,36 @@ static int inspect_storyboard(void *context, size_t slot, int *storyboard)
     if (slot == f->fail_slot) return 0;
     *storyboard = slot == 2 || slot == 4;
     return 1;
+}
+
+static MMVmmDependencyList *test_available_stock(void)
+{
+    static const MMI32 sources[] = {17, 23, -2147483647L - 1L};
+    static const MMI32 shared[] = {0, 0, 2147483647L};
+    MMVmmDependencyList *libraries = mm_vmm_dependency_list_create(NULL);
+    MMVmmStockLibraries stock;
+    assert(libraries);
+    assert(mm_vmm_stock_library_available(0, MM_VMM_BASE_LIBRARY));
+    assert(!mm_vmm_stock_library_available(0, MM_VMM_UNKNOWN_LIBRARY));
+    assert(!mm_vmm_stock_product_libraries(sources, "017", 3));
+    assert(!mm_vmm_stock_product_libraries(sources, "+23", 3));
+    assert(!mm_vmm_stock_product_libraries(sources, "23 ", 3));
+    assert(!mm_vmm_stock_product_libraries(sources, "23\0", 3));
+    stock = mm_vmm_stock_product_libraries(shared, "0", 1);
+    assert(mm_vmm_stock_library_available(stock, MM_VMM_NICKELODEON));
+    assert(mm_vmm_stock_library_available(stock, MM_VMM_DORAEMON));
+    assert(!mm_vmm_stock_library_available(stock, MM_VMM_EXPANSION_PACK));
+    stock = mm_vmm_stock_product_libraries(shared, "2147483647", 10);
+    assert(mm_vmm_stock_library_available(stock, MM_VMM_EXPANSION_PACK));
+
+    stock = mm_vmm_stock_product_libraries(sources, "-2147483648", 11);
+    stock |= mm_vmm_stock_product_libraries(sources, "17", 2);
+    assert(!mm_vmm_stock_library_available(stock, MM_VMM_DORAEMON));
+    assert(mm_vmm_append_available_stock(libraries, stock) == MM_VMM_DEPENDENCIES_OK);
+    assert(mm_vmm_dependency_list_count(libraries) == 2 &&
+           !strcmp(mm_vmm_dependency_list_at(libraries, 0)->name, "Nickelodeon") &&
+           !strcmp(mm_vmm_dependency_list_at(libraries, 1)->name, "3DMM Expansion Pack"));
+    return libraries;
 }
 
 static void test_save(void)
@@ -364,20 +385,11 @@ int main(void)
     MMVmmReader reader = {NULL, {sizeof(bundle_bytes) - 1, 0}, read_bundle};
     MMVmmInputArchives archives = {NULL, retain_bundle_range, release_range};
     MMVmmRetainedBundle bundle = {0};
-    MMVmmDependencyList *libraries = mm_vmm_dependency_list_create(NULL);
+    MMVmmDependencyList *libraries = test_available_stock();
     MMVmmPackageCatalog *catalog = installed_catalog(1);
-    MMVmmLibrary unavailable = MM_VMM_EXPANSION_PACK;
     size_t failed;
     MMVmmDependencyServices io = {NULL, library_available, open_catalog, select_package, kept_name, keep};
     MMVmmDependencyPackages packages = {NULL, embedded, close_package};
-    assert(libraries);
-    assert(mm_vmm_append_available_stock(libraries, stock_available, &unavailable) == MM_VMM_DEPENDENCY_IO);
-    assert(!mm_vmm_dependency_list_count(libraries));
-    unavailable = MM_VMM_UNKNOWN_LIBRARY;
-    assert(mm_vmm_append_available_stock(libraries, stock_available, &unavailable) == MM_VMM_DEPENDENCIES_OK);
-    assert(mm_vmm_dependency_list_count(libraries) == 2 &&
-           !strcmp(mm_vmm_dependency_list_at(libraries, 0)->name, "Nickelodeon") &&
-           !strcmp(mm_vmm_dependency_list_at(libraries, 1)->name, "3DMM Expansion Pack"));
     reader.context = archives.context = &input;
     test_bundle_open(&reader, &archives);
     memset(&input, 0, sizeof(input));

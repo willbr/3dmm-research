@@ -74,7 +74,7 @@ typedef struct MMVxpSelectionServices
 typedef struct MMVxpWritableSelectionServices
 {
     void *context;
-    int (*library_available)(void *, const char *name);
+    MMVmmStockLibraries stock;
     /* Borrow an open catalogue after the stock library preflight. */
     int (*open)(void *, MMVxpInstalledCatalog **);
     MMVxpSelectionServices selection;

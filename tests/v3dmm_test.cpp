@@ -328,8 +328,8 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     StudioV3dmm::MovieSelection selection(nullptr, mm_movie_package_selection_close);
     {
         StudioV3dmm::Store installed(root / "movie-store"), duplicate(root / "duplicate-movie-store");
-        selection = StudioV3dmm::Store::ResolveMoviePackages(*authored, [](const char *) { return true; },
-            [&] { return &installed; }, libraries.get());
+        selection = StudioV3dmm::Store::ResolveMoviePackages(*authored, 0, [&] { return &installed; },
+                                                            libraries.get());
         Check(mm_movie_package_selection_count(selection.get()) == 1);
         const auto *row = mm_movie_package_selection_at(selection.get(), 0);
         installedArchive = fs::u8path(mm_vxp_installed_movie_archive(nullptr, row));
@@ -693,16 +693,16 @@ void CatalogTests(const fs::path &root)
         V::AppendDependency(*authored, "Wrong name", V::WholeFile(root / "one.vxp"));
         Check(mm_vmm_dependency_list_add_library(libraries.get(), "3dmm"));
         int opened = 0;
-        bool available = false;
+        const MMI32 sources[] = {17, 23, 29};
+        MMVmmStockLibraries stock = 0;
         const auto resolve = [&] {
-            return StudioV3dmm::Store::ResolveMoviePackages(*authored,
-                [&](const char *name) { return std::string(name) == "Nickelodeon" && available; },
-                [&] { ++opened; return &imports; }, libraries.get());
+            return StudioV3dmm::Store::ResolveMoviePackages(*authored, stock, [&] { ++opened; return &imports; },
+                                                            libraries.get());
         };
         Reject(resolve, "This VMM needs an external expansion that is not installed or enabled: "
                         "Nickelodeon. Use Options > Expansions.");
         Check(!opened && imports.Entries().empty() && mm_vmm_dependency_list_count(libraries.get()) == 1);
-        available = true;
+        stock = mm_vmm_stock_product_libraries(sources, "17", 2);
         Reject(resolve, "Embedded VXP name does not match its VMM dependency");
         Check(opened == 1 && imports.CatalogSnapshot() == snapshot && imports.Entries().size() == 1 &&
               imports.Entries()[0].hash == two.hash && mm_vmm_dependency_list_count(libraries.get()) == 1);

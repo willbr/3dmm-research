@@ -2,6 +2,7 @@
 #include "mm/vmm_dependencies.h"
 #include "mm/collections.h"
 #include "mm/vxp_package.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -428,25 +429,40 @@ MMVmmLibrary mm_vmm_library_id(const char *name)
     return MM_VMM_UNKNOWN_LIBRARY;
 }
 
-MMVmmDependencyResult mm_vmm_append_available_stock(MMVmmDependencyList *list, MMVmmStockAvailable *available, void *context)
+MMVmmStockLibraries mm_vmm_stock_product_libraries(const MMI32 *sources, const char *id, size_t length)
 {
-    const size_t before = list->count;
-    MMVmmDependencyResult result = MM_VMM_DEPENDENCIES_OK;
+    MMVmmStockLibraries stock = 0;
     int library;
     for (library = MM_VMM_NICKELODEON; library < MM_VMM_LIBRARY_COUNT; ++library)
     {
-        const int ready = available(context, (MMVmmLibrary)library);
-        if (ready < 0)
-            result = MM_VMM_DEPENDENCY_IO;
-        else if (ready && !mm_vmm_dependency_list_add_library(list, library_names[library]))
-            result = MM_VMM_DEPENDENCIES_MEMORY;
-        if (result != MM_VMM_DEPENDENCIES_OK)
+        char decimal[12]; /* Sign, ten digits and terminator for a 32-bit ID. */
+        const int count = sprintf(decimal, "%ld", (long)sources[library - MM_VMM_NICKELODEON]);
+        if (length == (size_t)count && !memcmp(id, decimal, length))
+            stock |= 1u << library;
+    }
+    return stock;
+}
+
+int mm_vmm_stock_library_available(MMVmmStockLibraries stock, MMVmmLibrary library)
+{
+    return library == MM_VMM_BASE_LIBRARY ||
+        (library >= MM_VMM_NICKELODEON && library < MM_VMM_LIBRARY_COUNT && (stock & (1u << library)));
+}
+
+MMVmmDependencyResult mm_vmm_append_available_stock(MMVmmDependencyList *list, MMVmmStockLibraries stock)
+{
+    const size_t before = list->count;
+    int library;
+    for (library = MM_VMM_NICKELODEON; library < MM_VMM_LIBRARY_COUNT; ++library)
+    {
+        if (mm_vmm_stock_library_available(stock, (MMVmmLibrary)library) &&
+            !mm_vmm_dependency_list_add_library(list, library_names[library]))
         {
             mm_vmm_dependency_list_truncate(list, before);
-            break;
+            return MM_VMM_DEPENDENCIES_MEMORY;
         }
     }
-    return result;
+    return MM_VMM_DEPENDENCIES_OK;
 }
 
 static int order_slots(const void *a, const void *b)

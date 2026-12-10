@@ -4181,6 +4181,10 @@ selection in C89. It checks stock libraries before opening the catalogue,
 publishes the display rows after each native refresh, and removes partial
 external declarations and selections when resolution fails. Committed
 imports remain in the catalogue for retry.
+`vmm_dependencies.c` matches published Studio product IDs against configured
+stock source IDs using exact decimal spelling. The same availability set
+checks authored libraries during writable VMM open and emits saved stock
+dependencies in library order. The save planner still emits the base entry.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue

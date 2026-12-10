@@ -61,8 +61,8 @@ class Store
     Installation Resolve(std::string hash, bool forceValidation = false);
     InstalledMembers ResolveMembers(std::string hash, bool forceValidation = false);
     // Open the catalogue lazily after checking the movie's stock libraries.
-    static MovieSelection ResolveMoviePackages(const MMVmmDependencyList &,
-        const std::function<bool(const char *)> &libraryAvailable, const std::function<Store *()> &openCatalog,
+    static MovieSelection ResolveMoviePackages(const MMVmmDependencyList &, MMVmmStockLibraries,
+        const std::function<Store *()> &openCatalog,
         MMVmmDependencyList *libraries);
     MovieSelection DefaultMoviePackages();
     void ApplyMoviePackages(MMMovieSaveState *, const char *const *ids, std::size_t count, PackageFileAccess &);
