@@ -5892,9 +5892,16 @@ The result distinguishes a preparation failure from a failed seek. Studio
 uses it when restoring the prior scene, and Preview keeps its staged
 publication and dependency diagnostics.
 
-Next, share the opening scene's live resource and event setup beneath
-this handoff. Move startup policy that still goes through host callbacks
-into the scene runtime while preserving authored order and failure cleanup.
+The C89 scene event runtime now fetches Studio's authored background through
+its resource tag and defaults an unset movie transition to cut after camera
+zero succeeds. Preview uses the same tag access policy to choose the live
+movie cache or an ordered registered source for the background graph.
+Studio supplies its source manager and BRender bindings. Preview supplies
+its mounted sources and keeps its graph diagnostics and staged publication.
+
+Next, move more of the opening scene's actor and caption attachment into
+the C89 runtime. Preserve the authored start order, writable Studio scene
+state, and Preview's staged admission and failure cleanup.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

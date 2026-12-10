@@ -112,11 +112,6 @@ static int set_camera(void *p, MMBackgroundOwner *background, MMI32 camera)
     mm_background_owner_resource(background)->enabled = 1;
     return 1;
 }
-static int transition(void *p)
-{
-    (void)p;
-    return 0;
-}
 static void event_issue(void *p, int issue)
 {
     Edit *e = (Edit *)p;
@@ -409,7 +404,6 @@ static void init_edit(Edit *e)
     v = &s->sound.events;
     v->fetch_background = fetch_back;
     v->set_camera = set_camera;
-    v->transition = transition;
     v->pause_type = pause_type;
     v->diagnostic = event_issue;
     o = &v->owners;

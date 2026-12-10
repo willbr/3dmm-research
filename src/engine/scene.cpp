@@ -542,17 +542,20 @@ MMSceneEventServices Scene::_EventServices()
     s.sound_playback.movie = BindSceneMovieSound;
     s.sound_playback.lookup = EngineSound::Lookup();
     if (const auto movie = Pmvie())
+    {
         s.sound_playback.queue = movie->SoundQueue();
-    s.fetch_background = [](void *, MMTag *value) -> PBackground {
-        return vptagm->FetchBackground(*value);
-    };
+        s.playback = &movie->_playback;
+    }
+    if (vptagm)
+    {
+        s.background_tags = vptagm->ResourceServices();
+        s.background_reader = mm_brender_background_read;
+    }
     s.set_camera = [](void *p, PBackground background, MMI32 camera) -> int {
         AssertIn(camera, 0, mm_background_owner_camera(background)->count);
         const auto world = static_cast<PScene>(p)->Pmvie()->Pbwld()->BackgroundServices();
         return mm_brender_background_select(background, camera, &world);
     };
-    s.transition = [](void *p) -> int { return static_cast<PScene>(p)->Pmvie()->Trans(); };
-    s.set_transition = [](void *p, int value) { static_cast<PScene>(p)->Pmvie()->SetTrans(static_cast<TRANS>(value)); };
     s.bind_actor = [](void *p, void *actor) { static_cast<PActor>(actor)->SetPscen(static_cast<PScene>(p)); };
     s.with_caption = s.owners.with_caption;
     s.bind_actor_playback = Actor::_BindPlayback;
@@ -564,8 +567,6 @@ MMSceneEventServices Scene::_EventServices()
     s.pause_type = [](void *p, int reason) {
         static_cast<PScene>(p)->Pmvie()->Pmcc()->PauseType(static_cast<WaitReason>(reason));
     };
-    auto movie = Pmvie();
-    s.playback = movie ? &movie->_playback : nullptr;
     s.diagnostic = [](void *, int issue) {
         switch (issue)
         {

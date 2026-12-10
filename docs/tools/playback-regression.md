@@ -48013,3 +48013,34 @@ remaining cached comparisons. All 256 seek results and 72 comparison
 statuses matched the pre-change suite.
 
 Evidence is in `tmp/c89-opening-frame`.
+
+## Opening-scene background resource lookup (10 December 2026)
+
+Studio's C89 scene dispatcher resolves the authored background tag for
+startup and replacement. It releases the new owner if camera zero fails.
+On success it defaults an unset live transition to cut and publishes the
+background. Preview uses the same tag access rules for the movie cache
+and registered sources, with graph loading and missing-resource reporting
+in the Preview session.
+
+All 58 selected x64 checks and 19 selected x86 checks passed, including the
+strict C89 checks. The two changed production C sources also compiled for
+Linux under strict C89. The round-trip movie, 61,552-byte movie edit trace,
+306,720-byte template trace, and 18 fingerprints matched the baseline.
+The Preview media test passed and left its working template archive byte
+identical. Marcus rebuilt and relaunched. Its source-6 and storyboard VMM
+fixtures matched all five sampled and repeated seeks and removed their
+private workspaces on close.
+
+All nine Studio VMM workflow checks passed on both builds. Six VMM saves,
+the stock movie, and three captures were byte identical. The first baseline
+attempt timed out on the reapplied-package save. A retry with a shorter
+output path completed the workflow.
+
+Retail suite `20261210T155824Z-25fa3fc6` completed all 24 runs, with eight
+retained retail observations and 16 fresh Studio and Marcus captures.
+All 256 seek results and 72 comparison statuses matched the preceding
+suite `20261210T154521Z-d6dd3a99`, including 15 existing differences and
+21 inconclusive comparisons.
+
+Evidence is in `tmp/c89-scene-live-resources`.

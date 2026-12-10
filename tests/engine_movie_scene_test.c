@@ -906,11 +906,6 @@ static int set_camera(void *p, MMBackgroundOwner *background, MMI32 camera)
     (void)p;
     return background && camera == 0;
 }
-static int transition(void *p)
-{
-    (void)p;
-    return MM_SCENE_EVENT_CUT_TRANSITION;
-}
 static void ignore_background(void *p, void *background)
 {
     (void)p;
@@ -927,7 +922,6 @@ static void bind_scene_edit(void *p, MMSceneEditServices *out)
     s.sound.events.owners.release = ignore_background;
     s.sound.events.fetch_background = fetch_background;
     s.sound.events.set_camera = set_camera;
-    s.sound.events.transition = transition;
     s.scene_change = ignore_change;
     s.can_notify = cannot_notify;
     *out = s;

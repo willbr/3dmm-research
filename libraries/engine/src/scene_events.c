@@ -165,7 +165,11 @@ int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
         return play_sound_event(frame, payload, NULL, 0, disabled, s);
     case MM_SCENE_SET_BACKGROUND:
         memcpy(&tag, payload, sizeof(tag));
-        background = s->fetch_background(c, &tag);
+        if (s->background_reader)
+            background = mm_tag_fetch_owned(&tag, s->background_reader, mm_background_owner_services(), 0,
+                                            &s->background_tags);
+        else
+            background = s->fetch_background ? s->fetch_background(c, &tag) : NULL;
         if (!background)
             return 0;
         if (!s->set_camera(c, background, 0))
@@ -173,8 +177,8 @@ int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
             mm_background_owner_release(background);
             return 0;
         }
-        if (s->transition(c) == MM_SCENE_EVENT_NIL_TRANSITION)
-            s->set_transition(c, MM_SCENE_EVENT_CUT_TRANSITION);
+        if (s->playback && s->playback->transition == MM_SCENE_EVENT_NIL_TRANSITION)
+            s->playback->transition = MM_SCENE_EVENT_CUT_TRANSITION;
         if (s->owner->background)
             s->diagnostic(c, MM_SCENE_EVENT_OWNER_OCCUPIED);
         s->owner->background = background;

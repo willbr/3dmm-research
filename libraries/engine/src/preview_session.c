@@ -2239,13 +2239,27 @@ static void missing_resource(MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 nu
     p->has_missing_resource = 1;
 }
 
+static MMResourceManager *registered_tag_source(void *context, MMI32 id, int local_only, const MMTag *tag)
+{
+    const MMPreviewSession *p = context;
+    (void)local_only;
+    (void)tag;
+    return mm_source_registered_manager(&p->sources, id);
+}
+
 static MMResourceCache *find_session_cache(const MMPreviewSession *p, MMI32 id, MMU32 type, MMU32 number)
 {
-    MMResourceManager *manager;
-    if (id == 0)
-        return p->cache && mm_resource_cache_contains(p->cache, type, number, 0) ? p->cache : NULL;
-    manager = mm_source_registered_manager(&p->sources, id);
-    return manager ? mm_resource_manager_find_file(manager, type, number, 0) : NULL;
+    MMTag tag;
+    MMTagServices tags = *mm_tag_local_cache_services();
+    MMResourceAccess access;
+    tag.sid = id;
+    tag.cache = p->cache;
+    tag.type = type;
+    tag.number = number;
+    tags.context = (void *)p;
+    tags.source = registered_tag_source;
+    access = mm_tag_resource_access(&tag, 0, &tags);
+    return mm_resource_access_find_cache(&access, type, number, 0);
 }
 
 MMResourceCache *mm_preview_session_resolve_cache(void *context, MMI32 id, MMU32 type, MMU32 number)

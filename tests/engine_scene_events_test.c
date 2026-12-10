@@ -22,8 +22,6 @@ enum
     PLAY,
     FETCH,
     CAMERA,
-    TRANS,
-    SET_TRANS,
     BIND,
     SEEK,
     PAUSE_TYPE,
@@ -65,7 +63,7 @@ typedef struct Fixture
     Object objects[4];
     Payload packet;
     int ops[128], used, issues[5], live, dup_fail, fetch_fail, camera_fail;
-    int seek_fail, transition, camera, releases, sounds, duplicate_volume;
+    int seek_fail, camera, releases, sounds, duplicate_volume;
     void *clicked;
     int hit_part, orphan_count;
 } Fixture;
@@ -149,18 +147,6 @@ static int camera(void *p, MMBackgroundOwner *background, MMI32 camera)
     log_op(f, CAMERA);
     return !f->camera_fail;
 }
-static int transition(void *p)
-{
-    Fixture *f = (Fixture *)p;
-    log_op(f, TRANS);
-    return f->transition;
-}
-static void set_transition(void *p, int value)
-{
-    Fixture *f = (Fixture *)p;
-    log_op(f, SET_TRANS);
-    f->transition = value;
-}
 static void bind(void *p, void *object)
 {
     Object *o = object;
@@ -239,7 +225,6 @@ static void init(Fixture *f)
     f->background_host.allocator = &f->background_allocator;
     init_scene_members(&f->owner, &f->members);
     f->owner.data.currentFrame = 3;
-    f->transition = -1;
     f->packet.sound.sty = MM_SCENE_EVENT_MIDI;
     f->packet.tag.sid = 3;
     f->packet.tag.cache = f;
@@ -268,8 +253,6 @@ static void init(Fixture *f)
     s->play_sound = play;
     s->fetch_background = fetch;
     s->set_camera = camera;
-    s->transition = transition;
-    s->set_transition = set_transition;
     s->bind_actor = bind;
     s->bind_actor_playback = bind_actor_playback;
     s->with_caption = with_caption;
@@ -342,32 +325,31 @@ static void backgrounds(void)
 {
     Fixture f;
     static const int no_fetch[] = {FETCH}, no_camera[] = {FETCH, CAMERA, RELEASE};
-    static const int loaded[] = {FETCH, CAMERA, TRANS, SET_TRANS};
-    static const int retained[] = {FETCH, CAMERA, TRANS};
+    static const int loaded[] = {FETCH, CAMERA};
     init(&f);
     f.owner.background_tag.number = 41;
     f.fetch_fail = 1;
     CHECK(!dispatch(&f, MM_SCENE_SET_BACKGROUND, 65535));
     expect(&f, no_fetch, sizeof(no_fetch) / sizeof(*no_fetch));
-    CHECK(!f.owner.background && f.owner.background_tag.number == 41 && f.transition == -1);
+    CHECK(!f.owner.background && f.owner.background_tag.number == 41 && f.playback.transition == -1);
     f.fetch_fail = 0;
     f.camera_fail = 1;
     CHECK(!dispatch(&f, MM_SCENE_SET_BACKGROUND, 0));
     expect(&f, no_camera, sizeof(no_camera) / sizeof(*no_camera));
     CHECK(f.releases == 1 && !f.owner.background && f.owner.background_tag.number == 41 &&
-          f.transition == -1);
+          f.playback.transition == -1);
     f.camera_fail = 0;
     CHECK(dispatch(&f, MM_SCENE_SET_BACKGROUND, 65535));
     expect(&f, loaded, sizeof(loaded) / sizeof(*loaded));
     CHECK(f.owner.background == f.background &&
           f.owner.background_tag.number == 17 && f.owner.background_tag.cache == &f &&
-          f.owner.background_tag.sid == 3 && f.transition == 0 && f.camera == 0);
+          f.owner.background_tag.sid == 3 && f.playback.transition == 0 && f.camera == 0);
     cleanup(&f);
     init(&f);
-    f.transition = 3;
+    f.playback.transition = 3;
     CHECK(dispatch(&f, MM_SCENE_SET_BACKGROUND, 0));
-    expect(&f, retained, sizeof(retained) / sizeof(*retained));
-    CHECK(f.transition == 3);
+    expect(&f, loaded, sizeof(loaded) / sizeof(*loaded));
+    CHECK(f.playback.transition == 3);
     cleanup(&f);
 }
 static void objects(void)
@@ -521,7 +503,7 @@ static void starts(void)
     add_start_object(&f, MM_SCENE_ADD_TEXT, &f.objects[1]);
     CHECK(mm_scene_start_events(1, &f.s));
     CHECK(mm_scene_member_at(&f.owner, MM_SCENE_ACTORS, 0) == &f.objects[0] &&
-          !mm_scene_member_count(&f.owner, MM_SCENE_TEXTS) && f.transition == -1);
+          !mm_scene_member_count(&f.owner, MM_SCENE_TEXTS) && f.playback.transition == -1);
     cleanup(&f);
     init(&f);
     for (i = 0; i < 3; ++i)
@@ -537,7 +519,7 @@ static void starts(void)
     add_start_object(&f, MM_SCENE_ADD_TEXT, &f.objects[1]);
     CHECK(mm_scene_start_events(0, &f.s));
     CHECK(mm_scene_member_count(&f.owner, MM_SCENE_ACTORS) == 1 &&
-          mm_scene_member_count(&f.owner, MM_SCENE_TEXTS) == 1 && f.transition == 0);
+          mm_scene_member_count(&f.owner, MM_SCENE_TEXTS) == 1 && f.playback.transition == 0);
     cleanup(&f);
 }
 static void background_query(void)

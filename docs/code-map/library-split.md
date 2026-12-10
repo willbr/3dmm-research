@@ -10760,6 +10760,15 @@ whether a seek was attempted. Studio uses that distinction for its
 prior-scene recovery, and Preview uses it for its preparation and
 dependency diagnostics.
 
+The C89 scene dispatcher resolves Studio's opening and replacement
+background tags with the supplied resource services. Studio binds the tag
+manager and the BRender reader and camera services. The dispatcher releases
+the new owner if camera zero fails, then defaults an unset live transition
+to cut and publishes the background on success. Preview resolves its
+background graph through the same tag access rules for the movie cache and
+registered sources. Its graph path reports missing resources before
+publishing the staged background.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

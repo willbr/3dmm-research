@@ -35,10 +35,11 @@ extern "C"
         MMSceneSoundPlayback sound_playback;
         void *(*duplicate_sound)(void *, void *payload);
         void (*play_sound)(void *, MMSceneSound *, MMU32 start); /* When no queue is bound. */
+        MMTagServices background_tags;
+        MMResourceBlockReader background_reader;
+        /* Adapter for callers that supply already instantiated backgrounds. */
         MMBackgroundOwner *(*fetch_background)(void *, MMTag *);
         int (*set_camera)(void *, MMBackgroundOwner *, MMI32 camera);
-        int (*transition)(void *);
-        void (*set_transition)(void *, int);
         void (*bind_actor)(void *, void *actor);
         void (*pause_type)(void *, int reason);
         struct MMPlaybackState *playback;
@@ -61,7 +62,9 @@ extern "C"
      * camera number, or a pause reason and delay. Camera and pause values
      * are host-order MMI32. Background fetch and duplicate_sound return
      * newly owned references.
-     * Set-background requires a vacant owner slot. Sound/pause/camera suppression
+     * Set-background requires a vacant owner slot. After selecting camera zero,
+     * it defaults an unset transition in the optional playback state to cut.
+     * Sound/pause/camera suppression
      * does not suppress MIDI caching, pause notifications or the background-required diagnostic.
      * An enabled pause writes to the optional live playback state after notification.
      * Failed actor seek removes the list entry but retains its scene binding.

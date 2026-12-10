@@ -625,7 +625,6 @@ static MMBackgroundOwner *fetch_background(void *p, MMTag *tag)
     ++t->backgroundAttempts;
     return t->fail == FAIL_BACKGROUND && tag->number == 5 ? NULL : mm_background_owner_create(&background_host);
 }
-static int scene_transition(void *p) { return ((Test *)p)->scene_owner.data.transition; }
 static int cannot_notify(void *p) { (void)p; return 0; }
 static void ignore_change(void *p) { (void)p; }
 static MMChunkEdit scene_sound_archive(void *p)
@@ -714,7 +713,6 @@ static void bind_scene_edit(void *p, MMSceneEditServices *out)
     s.sound.events.owners = scene_owners(t);
     s.sound.events.set_camera = set_scene_camera;
     s.sound.events.fetch_background = fetch_background;
-    s.sound.events.transition = scene_transition;
     s.sound.events.duplicate_sound = scene_duplicate_sound;
     s.sound.values = scene_sound_values(t);
     s.sound.allocate_records = scene_sound_allocate;
