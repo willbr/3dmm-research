@@ -5922,9 +5922,17 @@ A failed camera or range edit can seek back to its previous actor pose
 without advancing the caption stack. The native driver propagates the
 original edit failure to the caller.
 
-Next, bring more of the camera and range edit recovery into the shared
-scene runtime. Preserve Studio's authored cue order and undo behavior,
-and Preview's staged replacement and recovery of the previous view.
+The native range recovery driver restores the old authored state before
+replaying the old frame. Marcus range extension and Preview camera and
+range edits use it to decide whether to seek or abandon the view. Preview
+restores the camera rows and any staged actor replacement before replay,
+and preserves its original rejection status. Studio camera edits now look
+up the previous cue through the same event reader as Preview, with the
+Studio event cursor selecting the applied prefix and undo values.
+
+Next, share more of the range and camera edit staging with the document
+session. Preserve the authored cue order, Studio undo behavior, and the
+staged sound schedule and camera track used by Marcus.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

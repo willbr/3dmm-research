@@ -10792,6 +10792,14 @@ stack after camera validation, frame commit, and geometry and statistics
 publication. A recovery seek can restore Preview's actor pose and camera
 after a failed edit while keeping its prior caption stack.
 
+Marcus range extension and Preview staged camera and range edits run
+through the same C89 recovery sequence. It restores the prior authored
+range and camera state before replay of the prior frame, and abandons the
+view when restoration or replay fails. Preview can retain an invalidated
+view after restoring the previous records when its failure does not permit
+a replay. Studio camera editing reads the prior cue and undo value with
+the same C89 event lookup, bounded by the applied Studio event cursor.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

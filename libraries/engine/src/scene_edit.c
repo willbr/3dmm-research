@@ -70,22 +70,22 @@ int mm_scene_camera_edit(MMI32 camera, MMI32 *old, const MMSceneEditServices *s)
     MMSceneOwner *owner = s->sound.events.owner;
     MMSceneRuntime *r = &owner->runtime;
     MMSceneTrack *frames = &owner->tracks[MM_SCENE_FRAMES];
+    MMMovieEventView view = mm_scene_track_event_view(frames);
     MMSceneTrackEvent event;
     MMI32 i, j, frame;
     old_camera(old, 0, s);
-    for (i = r->next_event - 1; i >= 0; --i)
+    /* Studio's event cursor defines the applied prefix. Search its authored
+     * order even if an event in that prefix has a later frame number. */
+    view.count = r->next_event;
+    i = mm_movie_view_last_event(&view, MM_SCENE_CHANGE_CAMERA, 2147483647L, 1, &frame);
+    if (i >= 0)
     {
-        if (!mm_scene_track_get(frames, i, &event) || event.kind != MM_SCENE_CHANGE_CAMERA)
-            continue;
-        frame = event.frame;
         if (frame == owner->data.currentFrame)
         {
-            for (j = i - 1; j >= 0; --j)
-                if (mm_scene_track_get(frames, j, &event) && event.kind == MM_SCENE_CHANGE_CAMERA)
-                {
-                    old_camera(old, camera_at(frames, j), s);
-                    break;
-                }
+            view.count = i;
+            j = mm_movie_view_last_event(&view, MM_SCENE_CHANGE_CAMERA, 2147483647L, 1, NULL);
+            if (j >= 0)
+                old_camera(old, camera_at(frames, j), s);
             if (*old == camera)
             {
                 old_camera(old, camera_at(frames, i), s);
@@ -106,7 +106,6 @@ int mm_scene_camera_edit(MMI32 camera, MMI32 *old, const MMSceneEditServices *s)
             goto success;
         }
         old_camera(old, camera_at(frames, i), s);
-        break;
     }
     if (*old == camera)
         goto success;

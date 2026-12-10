@@ -48145,3 +48145,42 @@ retained retail observations and 16 fresh Studio and Marcus captures. All
 inconclusive comparisons.
 
 Evidence is in `tmp/c89-frame-publish`.
+
+## Camera and scene range recovery (10 December 2026)
+
+Marcus range extension and Preview camera and range edits use one C89
+recovery sequence. It restores authored state before replaying a previous
+frame and abandons the view when a required restoration or replay fails.
+Preview keeps the original evaluation error and can restore the authored
+records without a replay when the view is invalid. The headless fixtures
+cover range restoration failure, failed replay, and actor allocation
+failure after staging a new range. Studio camera edits use the shared
+event lookup over the event cursor's applied prefix. The fixture checks
+that this prefix can include a cue whose authored frame is later than the
+current frame.
+
+The changed C sources and headless fixtures compiled for Linux under
+strict C89. The legacy Studio camera and scene edit fixture passed on both
+builds and produced identical 9,900-byte traces with fingerprint `116589AF`.
+The round-trip movie, native edit and template traces, and all 18 native
+fingerprints matched the baseline. The Preview media test passed and
+preserved the working template archive. Marcus rebuilt and relaunched.
+Its source-6 and storyboard VMM fixtures matched all five sampled and
+repeated seeks and removed their private workspaces.
+
+All 35 selected x86 checks and 74 of 75 x64 checks passed. The legacy x64
+`scene-content` fixture reproduced fingerprint `BB3465F6` against its
+historical expectation of `471C3FEA`. Its 31,048-byte trace matched the
+preceding build byte for byte.
+
+All nine Studio VMM workflow checks passed on both builds. Six VMM saves,
+the stock movie, and three captures matched byte for byte. Both builds
+removed their private workspaces.
+
+Retail suite `20261210T164112Z-b9b0eb66` completed all 24 runs, with eight
+retained retail observations and 16 fresh Studio and Marcus captures. All
+256 seek results and 72 comparison statuses matched the preceding suite
+`20261210T163001Z-9ac4a772`, including 15 existing differences and 21
+inconclusive comparisons.
+
+Evidence is in `tmp/c89-range-recovery`.

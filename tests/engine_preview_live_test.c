@@ -24,6 +24,7 @@ typedef struct Host
     int attempts, fail_at, memory, created, released[64], releases, actor_live, clock;
     int new_fail, create_fail, create_error, creates, seek_fail, seek_error, seeks;
     int camera_result, camera_ready, cameras, published, stats, begins, health, unhealthy;
+    int view_rollbacks;
     MMU32 selected;
     MMI32 published_frame;
     size_t caption_during_stats;
@@ -434,6 +435,13 @@ static void caption_seek_tests(void)
     dispose(&h);
     mm_caption_presentation_dispose(&captions);
 }
+static void rollback_range_actors(void *context)
+{
+    Host *h = context;
+    assert(h->live.status.first == 10 && h->live.status.last == 20 && cues(h)[0].frame == 10);
+    assert(h->begins == 1);
+    ++h->view_rollbacks;
+}
 static void camera_tests(void)
 {
     Host h;
@@ -515,6 +523,16 @@ static void camera_tests(void)
     h.seek_error = -1;
     assert(mm_preview_live_cameras(&h.live, &input, &h.services, &h.services) == MM_PREVIEW_LIVE_SEEK_MEMORY);
     assert(h.begins == 1 && !h.live.status.ready && h.live.status.frame == 15 && !h.stats);
+    dispose(&h);
+    /* A changed range allows recovery from the actor OOM after restoring the
+     * bounds and camera rows and undoing the staged actor replacement. */
+    init(&h);
+    h.seek_fail = 2;
+    h.seek_error = -1;
+    assert(mm_preview_live_scene_edits_with_rollback(&h.live, 9, 20, 9, &input, &h.services, &h.services,
+                                                      &h, rollback_range_actors) == MM_PREVIEW_LIVE_SEEK_MEMORY);
+    assert(h.view_rollbacks == 1 && h.begins == 2 && h.stats == 1 && h.live.status.ready);
+    assert(h.live.status.frame == 15 && h.selected == 3 && h.forced_camera == 1);
     dispose(&h);
     /* Sealing publishes the original actor prefix before snapshot allocation. */
     init(&h);

@@ -219,6 +219,24 @@ extern "C"
     {
         MMI32 first, last, frame;
     } MMMovieRangeEdit;
+    typedef enum MMMovieRangeRestore
+    {
+        MM_MOVIE_RANGE_RESTORE_FAILED,
+        MM_MOVIE_RANGE_RESTORE_SEEK,
+        MM_MOVIE_RANGE_RESTORE_WITHOUT_SEEK
+    } MMMovieRangeRestore;
+    typedef struct MMMovieRangeRecoveryServices
+    {
+        const void *context;
+        MMMovieRangeRestore (*restore)(const void *, const MMMovieRangeEdit *);
+        int (*seek)(const void *, const MMMovieRangeEdit *);
+        void (*abandon)(const void *);
+    } MMMovieRangeRecoveryServices;
+    /* Restore authored state before replaying the prior frame. Hosts whose
+     * failed view cannot be evaluated can retain it after restoring the
+     * authored state. A rejected restoration or replay abandons the view. */
+    void mm_movie_scene_recover_range(const MMMovieRangeEdit *, const MMMovieRangeRecoveryServices *);
+
     typedef enum MMMovieRangeEffect
     {
         MM_MOVIE_RANGE_CANCEL_PREVIEWS,

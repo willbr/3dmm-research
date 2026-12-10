@@ -3,6 +3,7 @@
 #include "mm/body_create.h"
 #include "mm/caption_render.h"
 #include "mm/model_resource.h"
+#include "mm/movie_scene.h"
 #include "mm/movie_session.h"
 #include "mm/preview_actor.h"
 #include "mm/preview_camera.h"
@@ -737,18 +738,68 @@ static int insert_camera(void *v, MMI32 index, MMI32 frame, MMU32 camera)
     a->count = list.count;
     return status == MM_STORAGE_OK;
 }
+
+typedef struct PreviewRangeRecovery
+{
+    MMPreviewLive *live;
+    MMPreviewLiveArray *previous_cameras;
+    const MMPreviewLiveServices *services;
+    void *context;
+    void (*rollback)(void *);
+    MMU32 previous_camera;
+    int bounds_changed, camera_failed;
+} PreviewRangeRecovery;
+
+static MMMovieRangeRestore restore_preview_range(const void *context, const MMMovieRangeEdit *before)
+{
+    const PreviewRangeRecovery *recover = context;
+    MMPreviewLive *p = recover->live;
+    swap(recover->previous_cameras, &p->cameras);
+    p->status.first = before->first;
+    p->status.last = before->last;
+    if (recover->rollback)
+        recover->rollback(recover->context);
+    return p->status.ready || recover->camera_failed || recover->bounds_changed
+        ? MM_MOVIE_RANGE_RESTORE_SEEK : MM_MOVIE_RANGE_RESTORE_WITHOUT_SEEK;
+}
+
+static int replay_preview_range(const void *context, const MMMovieRangeEdit *before)
+{
+    const PreviewRangeRecovery *recover = context;
+    MMPreviewLive *p = recover->live;
+    MMPreviewLiveServices restore = *recover->services;
+    restore.captions = NULL;
+    p->status.ready = 1;
+    /* A camera read can replace part of the view before failing. */
+    if (p->status.background)
+        p->status.current_camera = p->status.camera_count;
+    return mm_preview_live_seek(p, before->frame, &restore) == MM_PREVIEW_LIVE_OK;
+}
+
+static void abandon_preview_range(const void *context)
+{
+    const PreviewRangeRecovery *recover = context;
+    MMPreviewLive *p = recover->live;
+    p->status.current_camera = recover->previous_camera;
+    p->status.ready = 0;
+    publish(p, recover->services);
+}
+
 int mm_preview_live_scene_edits_with_rollback(MMPreviewLive *p, MMI32 first, MMI32 last, MMI32 frame,
                                               const MMPreviewLiveCameraEdits *edits, const MMPreviewLiveServices *s,
                                               const MMPreviewLiveServices *recovery, void *context,
                                               void (*rollback)(void *))
 {
-    const MMI32 old_first = p->status.first, old_last = p->status.last, old_frame = p->status.frame;
     const MMU32 old_camera = p->status.current_camera;
+    MMMovieRangeEdit before;
     MMPreviewLiveCamera edit;
     MMPreviewLiveArray candidate;
     MMSceneCameraEvents events = {NULL, camera_count, camera_event, erase_camera, insert_camera};
     MMU32 i;
     int result = MM_PREVIEW_LIVE_MEMORY;
+    before.first = p->status.first;
+    before.last = p->status.last;
+    before.frame = p->status.frame;
     if (!p->status.ready || !p->status.scene)
         return MM_PREVIEW_LIVE_SCENE;
     if (!mm_scene_range_contains(p->original_first, p->original_last, first, last))
@@ -781,26 +832,19 @@ int mm_preview_live_scene_edits_with_rollback(MMPreviewLive *p, MMI32 first, MMI
     result = mm_preview_live_seek(p, frame, s);
     if (result != MM_PREVIEW_LIVE_OK)
     {
-        swap(&candidate, &p->cameras);
-        p->status.first = old_first;
-        p->status.last = old_last;
-        if (rollback)
-            rollback(context);
-        if (p->status.ready || result == MM_PREVIEW_LIVE_CAMERA || (first != old_first || last != old_last))
-        {
-            MMPreviewLiveServices restore = *recovery;
-            restore.captions = NULL;
-            p->status.ready = 1;
-            /* A camera read can replace part of the view before failing. */
-            if (p->status.background)
-                p->status.current_camera = p->status.camera_count;
-            if (mm_preview_live_seek(p, old_frame, &restore) != MM_PREVIEW_LIVE_OK)
-            {
-                p->status.current_camera = old_camera;
-                p->status.ready = 0;
-                publish(p, recovery);
-            }
-        }
+        PreviewRangeRecovery view;
+        MMMovieRangeRecoveryServices recover = {NULL, restore_preview_range, replay_preview_range,
+                                                abandon_preview_range};
+        view.live = p;
+        view.previous_cameras = &candidate;
+        view.services = recovery;
+        view.context = context;
+        view.rollback = rollback;
+        view.previous_camera = old_camera;
+        view.bounds_changed = first != before.first || last != before.last;
+        view.camera_failed = result == MM_PREVIEW_LIVE_CAMERA;
+        recover.context = &view;
+        mm_movie_scene_recover_range(&before, &recover);
     }
 done:
     mm_storage_dispose(&candidate.storage);

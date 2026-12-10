@@ -1186,7 +1186,7 @@ static int range_effect(void *p, MMMovieRangeEffect effect, const MMMovieRangeEd
     RangeTest *r = p;
     range_step(r, (restoring ? restore : forward)[effect]);
     if ((!restoring && (int)effect == r->fail) ||
-        (restoring && r->fail_restore && effect == MM_MOVIE_RANGE_SET_BOUNDS))
+        (restoring && (int)effect == r->fail_restore))
         return 0;
     if (effect == MM_MOVIE_RANGE_SET_BOUNDS)
     {
@@ -1243,6 +1243,7 @@ static int extending(void)
     edit.playback = &r.playback;
     r.live.first = r.live.last = r.live.frame = 1;
     r.playback.finished = 1;
+    r.fail_restore = -1;
     r.fail = MM_MOVIE_RANGE_PREPARE;
     CHECK(!mm_movie_scene_extend(-1, &edit) && !strcmp(r.trace, "CP"));
     CHECK(r.live.first == 1 && r.playback.finished);
@@ -1259,9 +1260,16 @@ static int extending(void)
     CHECK(mm_movie_scene_extend(1, &edit) == MM_MOVIE_RANGE_BOUNDARY && !strcmp(r.trace, "C"));
     r.steps = 0;
     r.fail = MM_MOVIE_RANGE_SET_FRAME;
-    r.fail_restore = 1;
+    r.fail_restore = MM_MOVIE_RANGE_SET_BOUNDS;
     CHECK(!mm_movie_scene_extend(-1, &edit) && !strcmp(r.trace, "CPBFbx") && r.selected == -1);
     CHECK(r.published.first == 0);
+    r.steps = 0;
+    r.selected = 0;
+    r.live = r.published;
+    r.fail = MM_MOVIE_RANGE_PREPARE_FRAME;
+    r.fail_restore = MM_MOVIE_RANGE_SET_FRAME;
+    CHECK(!mm_movie_scene_extend(-1, &edit) && !strcmp(r.trace, "CPBFRbfx") && r.selected == -1);
+    CHECK(r.live.first == r.published.first && r.live.frame == -1);
     r.steps = 0;
     r.stored.firstFrame = r.stored.lastFrame = r.camera = 1;
     CHECK(mm_scene_range_store(&r.stored, -2147483647L - 1L, 2, &store) == MM_SCENE_RANGE_INVALID);

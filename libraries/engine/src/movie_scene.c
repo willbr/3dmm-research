@@ -83,6 +83,35 @@ int mm_movie_scene_cursor_seek(long frame, const MMMovieSceneCursorServices *s)
     return s->effect(s->context, MM_MOVIE_SCENE_SYNC_OBJECTS, &request);
 }
 
+void mm_movie_scene_recover_range(const MMMovieRangeEdit *before, const MMMovieRangeRecoveryServices *s)
+{
+    const MMMovieRangeRestore result = s->restore(s->context, before);
+    if (result == MM_MOVIE_RANGE_RESTORE_FAILED ||
+        (result == MM_MOVIE_RANGE_RESTORE_SEEK && !s->seek(s->context, before)))
+        s->abandon(s->context);
+}
+
+static MMMovieRangeRestore restore_extended_bounds(const void *context, const MMMovieRangeEdit *before)
+{
+    const MMMovieRangeServices *s = context;
+    return s->effect(s->context, MM_MOVIE_RANGE_SET_BOUNDS, before, 1)
+        ? MM_MOVIE_RANGE_RESTORE_SEEK : MM_MOVIE_RANGE_RESTORE_FAILED;
+}
+
+static int replay_extended_frame(const void *context, const MMMovieRangeEdit *before)
+{
+    const MMMovieRangeServices *s = context;
+    return s->effect(s->context, MM_MOVIE_RANGE_SET_FRAME, before, 1);
+}
+
+static void abandon_extended_view(const void *context)
+{
+    const MMMovieRangeServices *s = context;
+    *s->selected = -1;
+    mm_polled_movie_reset(s->playback, 0);
+    s->effect(s->context, MM_MOVIE_RANGE_ABANDON, NULL, 1);
+}
+
 int mm_movie_scene_extend(int direction, const MMMovieRangeServices *s)
 {
     MMMovieRangeEdit before, after;
@@ -110,13 +139,10 @@ int mm_movie_scene_extend(int direction, const MMMovieRangeServices *s)
     if (!s->effect(s->context, MM_MOVIE_RANGE_SET_FRAME, &after, 0) ||
         !s->effect(s->context, MM_MOVIE_RANGE_PREPARE_FRAME, &after, 0))
     {
-        if (!s->effect(s->context, MM_MOVIE_RANGE_SET_BOUNDS, &before, 1) ||
-            !s->effect(s->context, MM_MOVIE_RANGE_SET_FRAME, &before, 1))
-        {
-            *s->selected = -1;
-            mm_polled_movie_reset(s->playback, 0);
-            s->effect(s->context, MM_MOVIE_RANGE_ABANDON, NULL, 1);
-        }
+        MMMovieRangeRecoveryServices recovery = {NULL, restore_extended_bounds, replay_extended_frame,
+                                                 abandon_extended_view};
+        recovery.context = s;
+        mm_movie_scene_recover_range(&before, &recovery);
         return 0;
     }
     mm_polled_movie_reset(s->playback, 0);

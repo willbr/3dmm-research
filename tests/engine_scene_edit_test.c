@@ -541,6 +541,14 @@ static void test_camera(void)
     init_edit(&e);
     existing_background(&e, 0);
     add_camera(&e, 1, 1);
+    add_camera(&e, 7, 2);
+    e.owner.data.currentFrame = 3;
+    e.owner.runtime.next_event = 2;
+    CHECK(mm_scene_camera_edit(2, &old, &e.s) && old == 2 && !e.camera_calls && e.frames->rows.count == 2);
+    clean_edit(&e);
+    init_edit(&e);
+    existing_background(&e, 0);
+    add_camera(&e, 1, 1);
     e.owner.runtime.next_event = 1;
     e.camera_fail = 1;
     CHECK(!mm_scene_camera_edit(2, &old, &e.s) && old == 1 && camera_value(e.frames, 0) == 2 &&
