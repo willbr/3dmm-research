@@ -547,10 +547,10 @@ add_library(mm-expansion STATIC EXCLUDE_FROM_ALL libraries/expansion/src/nick_ex
   libraries/expansion/src/nick_images.c libraries/expansion/src/nick_metadata.c
   libraries/expansion/src/nick_reconstruct.c libraries/expansion/src/nick_sources.c
   libraries/expansion/src/nick_fixup_manifest.c libraries/expansion/src/nick_fixup_apply.c
-  libraries/expansion/src/nick_import.c)
+  libraries/expansion/src/nick_import.c libraries/expansion/src/nick_fixup_zip.c)
 target_include_directories(mm-expansion PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
 target_compile_definitions(mm-expansion PRIVATE $<$<CONFIG:Debug>:DEBUG>)
-target_link_libraries(mm-expansion PUBLIC mm-engine-c89 PRIVATE mm-native-archive-file)
+target_link_libraries(mm-expansion PUBLIC mm-engine-c89 PRIVATE mm-native-archive-file mm-zip)
 target_compile_features(mm-expansion PUBLIC cxx_std_17)
 set_target_properties(mm-expansion PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 if(BUILD_TESTING AND ENGINE_C89_COMPILER)
@@ -558,13 +558,15 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
       -I "${PROJECT_SOURCE_DIR}/libraries/expansion/include"
+      -I "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include"
       -fsyntax-only "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_images.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_metadata.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_reconstruct.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_sources.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_fixup_manifest.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_fixup_apply.c"
-        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_import.c")
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_import.c"
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_fixup_zip.c")
 endif()
 add_executable(nick-expansion EXCLUDE_FROM_ALL src/tools/nick_expansion.cpp)
 target_link_libraries(nick-expansion PRIVATE mm-expansion)
@@ -580,14 +582,18 @@ add_library(mm-content STATIC libraries/content/src/content_vfs.cpp)
 target_link_libraries(mm-content PUBLIC mm-vfs)
 target_compile_features(mm-content PUBLIC cxx_std_17)
 target_include_directories(mm-content PUBLIC "${PROJECT_SOURCE_DIR}/libraries/content/include")
+add_library(mm-zip STATIC libraries/v3dmm/src/zip.c)
+set_target_properties(mm-zip PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
+target_include_directories(mm-zip PUBLIC "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include")
+target_link_libraries(mm-zip PUBLIC mm-engine-c89 PRIVATE miniz mm-native-input)
 add_library(mm-v3dmm-native STATIC
-  libraries/v3dmm/src/zip.c libraries/v3dmm/src/vxp_zip.c libraries/v3dmm/src/vmm_file.c
+  libraries/v3dmm/src/vxp_zip.c libraries/v3dmm/src/vmm_file.c
   libraries/v3dmm/src/vmm_source.c libraries/v3dmm/src/vmm_work.c libraries/v3dmm/src/vxp_database.c
   libraries/v3dmm/src/vxp_install.c libraries/v3dmm/src/vxp_json.c)
 set_target_properties(mm-v3dmm-native PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 target_include_directories(mm-v3dmm-native PUBLIC "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include")
 include(SQLiteDependency)
-target_link_libraries(mm-v3dmm-native PUBLIC mm-engine-c89
+target_link_libraries(mm-v3dmm-native PUBLIC mm-engine-c89 mm-zip
   PRIVATE miniz mm-native-movie-publish mm-native-input mm-native-runtime mm-movie-content package-sqlite)
 add_library(mm-v3dmm STATIC libraries/v3dmm/src/v3dmm.cpp libraries/v3dmm/src/publish.cpp)
 target_compile_features(mm-v3dmm PUBLIC cxx_std_17)
@@ -599,7 +605,7 @@ target_link_libraries(studio-pack-store PUBLIC mm-v3dmm)
 target_link_libraries(studio-pack-store PUBLIC mm-content)
 target_compile_features(studio-pack-store PUBLIC cxx_std_17)
 target_include_directories(studio-pack-store PUBLIC "${PROJECT_SOURCE_DIR}/inc" "${PROJECT_SOURCE_DIR}/src/studio")
-target_link_libraries(studio-pack-store PRIVATE mm-expansion studio-iso-cache miniz nlohmann_json::nlohmann_json mm-movie-content)
+target_link_libraries(studio-pack-store PRIVATE mm-expansion studio-iso-cache nlohmann_json::nlohmann_json mm-movie-content)
 add_executable(studio-packs-test EXCLUDE_FROM_ALL tests/studio_packs_test.cpp)
 target_link_libraries(studio-packs-test PRIVATE studio-pack-store mm-expansion engine-core studio-iso-cache)
 add_executable(v3dmm-test EXCLUDE_FROM_ALL tests/v3dmm_test.cpp)

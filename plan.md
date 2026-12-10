@@ -6188,9 +6188,15 @@ checks each image set, verifies the reopened images, and publishes the
 verified archives in catalogue order. The host supplies the private
 workspace, path access and archive services.
 
-Next, use the shared C89 ZIP reader for image fixup packages. Preserve
-duplicate-member, encryption and exact extraction checks and their
-diagnostics.
+Nickelodeon image fixup packages now use the shared C89 ZIP reader. C89
+indexes member names, rejects duplicates, directories and encrypted
+entries, and checks the declared length and CRC before returning each
+member to the importer. Studio and Marcus supply the archive bytes and
+destination buffers.
+
+Next, move image fixup JSON field decoding into C89. Reuse the bounded
+JSON services where they preserve the current key, type and numeric
+checks and importer diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

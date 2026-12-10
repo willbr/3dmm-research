@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+import warnings
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -306,6 +307,48 @@ class ReconstructionTests(unittest.TestCase):
         self.fixups.write_bytes(original)
         self.rewrite_fixups(oversized)
         self.studio_rejects("Unexpected or oversized image fixup members")
+
+    def test_studio_fixup_zip_diagnostics(self):
+        if not STUDIO_PACKS:
+            self.skipTest("Studio pack importer unavailable")
+        self.fixups.write_bytes(b"not a ZIP")
+        self.studio_rejects("Cannot read image fixups ZIP")
+
+        with zipfile.ZipFile(self.fixups, "w") as archive:
+            archive.writestr("other.json", b"{}")
+        self.studio_rejects("Missing image fixup member")
+
+        with zipfile.ZipFile(self.fixups, "w") as archive:
+            archive.writestr("manifest.json", b"{}")
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                archive.writestr("manifest.json", b"{}")
+        self.studio_rejects("Invalid or duplicate image fixup member")
+
+        with zipfile.ZipFile(self.fixups, "w") as archive:
+            archive.writestr("images/", b"")
+        self.studio_rejects("Invalid or duplicate image fixup member")
+
+        with zipfile.ZipFile(self.fixups, "w") as archive:
+            archive.writestr("manifest.json", b"{}")
+        data = bytearray(self.fixups.read_bytes())
+        central = data.index(zipfile.stringCentralDir)
+        struct.pack_into("<H", data, 6, 1)  # Local entry encrypted flag.
+        struct.pack_into("<H", data, central + 8, 1)
+        self.fixups.write_bytes(data)
+        self.studio_rejects("Invalid or duplicate image fixup member")
+
+        with zipfile.ZipFile(self.fixups, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("manifest.json", b" " * (8 * 1024 * 1024 + 1))
+        self.studio_rejects("Image fixup member is too large")
+
+        payload = b"synthetic manifest payload"
+        with zipfile.ZipFile(self.fixups, "w", compression=zipfile.ZIP_STORED) as archive:
+            archive.writestr("manifest.json", payload)
+        data = bytearray(self.fixups.read_bytes())
+        data[data.index(payload)] ^= 1
+        self.fixups.write_bytes(data)
+        self.studio_rejects("Damaged image fixup member")
 
     def test_existing_files_are_preserved(self):
         self.build()

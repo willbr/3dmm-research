@@ -3,12 +3,12 @@
 #include "pack_hash.h"
 #include "iso_cache.h"
 #include "mm/nick_expansion.h"
+#include "mm/nick_fixup_zip.h"
 #include "mm/nick_import.h"
 #include <array>
 #include <cstring>
 #include <exception>
 #include <nlohmann/json.hpp>
-#include <miniz.h>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -62,55 +62,74 @@ struct Workspace
             fs::remove_all(path, error);
     }
 };
-struct Zip
+struct FixupZip
 {
     Bytes bytes;
-    mz_zip_archive archive{};
-    std::map<std::string, mz_uint, std::less<>> entries;
-    explicit Zip(const fs::path &path) : bytes(Read(path))
+    std::unique_ptr<MMNickFixupZip, decltype(&mm_nick_fixup_zip_close)> archive{nullptr, mm_nick_fixup_zip_close};
+
+    explicit FixupZip(const fs::path &path) : bytes(Read(path, MM_NICK_FIXUP_MAX_ARCHIVE_BYTES))
     {
-        if (!mz_zip_reader_init_mem(&archive, bytes.data(), bytes.size(), 0))
-            throw std::runtime_error("Cannot read image fixups ZIP");
-        try
+        MMNickFixupZip *reader = nullptr;
+        Check(mm_nick_fixup_zip_open(bytes.data(), bytes.size(), &reader));
+        archive.reset(reader);
+    }
+
+    struct Buffer
+    {
+        Bytes bytes;
+        std::exception_ptr failure;
+
+        static int Allocate(void *context, std::size_t count, void **out)
         {
-            auto count = mz_zip_reader_get_num_files(&archive);
-            if (count > MM_NICK_FIXUP_MAX_IMAGES + 1)
-                throw std::runtime_error("Too many image fixup entries");
-            for (mz_uint i = 0; i < count; ++i)
+            auto &buffer = *static_cast<Buffer *>(context);
+            try
             {
-                mz_zip_archive_file_stat stat{};
-                if (!mz_zip_reader_file_stat(&archive, i, &stat) || stat.m_is_directory || stat.m_is_encrypted ||
-                    !entries.emplace(stat.m_filename, i).second)
-                    throw std::runtime_error("Invalid or duplicate image fixup member");
+                buffer.bytes.resize(count);
+                *out = buffer.bytes.data();
+                return 1;
+            }
+            catch (...)
+            {
+                buffer.failure = std::current_exception();
+                return 0;
             }
         }
-        catch (...)
+    };
+
+    static void Check(MMNickFixupZipResult status)
+    {
+        switch (status)
         {
-            mz_zip_reader_end(&archive);
-            throw;
+        case MM_NICK_ZIP_OK:
+            return;
+        case MM_NICK_ZIP_MEMORY:
+        case MM_NICK_ZIP_BUFFER:
+            throw std::bad_alloc();
+        case MM_NICK_ZIP_INPUT_LIMIT:
+            throw std::runtime_error("Pack input is too large");
+        case MM_NICK_ZIP_INVALID:
+            throw std::runtime_error("Cannot read image fixups ZIP");
+        case MM_NICK_ZIP_ENTRY_LIMIT:
+            throw std::runtime_error("Too many image fixup entries");
+        case MM_NICK_ZIP_BAD_ENTRY:
+            throw std::runtime_error("Invalid or duplicate image fixup member");
+        case MM_NICK_ZIP_MISSING:
+            throw std::runtime_error("Missing image fixup member");
+        case MM_NICK_ZIP_MEMBER_LIMIT:
+            throw std::runtime_error("Image fixup member is too large");
+        case MM_NICK_ZIP_DAMAGED:
+            throw std::runtime_error("Damaged image fixup member");
         }
     }
-    ~Zip()
+
+    Bytes Get(const char *name, MMU32 limit)
     {
-        mz_zip_reader_end(&archive);
-    }
-    static int Contains(void *context, const char *name)
-    {
-        const auto &entries = static_cast<const Zip *>(context)->entries;
-        return entries.find(name) != entries.end();
-    }
-    Bytes Get(const std::string &name, std::uint64_t limit)
-    {
-        auto found = entries.find(name);
-        if (found == entries.end())
-            throw std::runtime_error("Missing image fixup member");
-        mz_zip_archive_file_stat stat{};
-        if (!mz_zip_reader_file_stat(&archive, found->second, &stat) || stat.m_uncomp_size > limit)
-            throw std::runtime_error("Image fixup member is too large");
-        Bytes result(std::size_t(stat.m_uncomp_size));
-        if (!mz_zip_reader_extract_to_mem(&archive, found->second, result.data(), result.size(), 0))
-            throw std::runtime_error("Damaged image fixup member");
-        return result;
+        Buffer buffer;
+        const auto result = mm_nick_fixup_zip_read(archive.get(), name, limit, Buffer::Allocate, &buffer);
+        if (buffer.failure)
+            std::rethrow_exception(buffer.failure);
+        Check(result);
+        return std::move(buffer.bytes);
     }
 };
 void Require(bool result, const std::string &error)
@@ -208,7 +227,7 @@ struct ManifestReader
 struct NickImportFiles
 {
     const fs::path &root, &output;
-    Zip &zip;
+    FixupZip &zip;
     Bytes predictor, residual;
     std::exception_ptr failure;
 
@@ -416,7 +435,7 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
     auto source = StudioISO::ReadFiles(iso, mm_nick_input(0).directory, discNames);
     const auto baseInput = mm_nick_input(MM_NICK_BASE_INPUT);
     auto base = StudioISO::ReadFiles(baseISO, baseInput.directory, {baseInput.leaf}).at(baseInput.leaf);
-    Zip zip(fixups);
+    FixupZip zip(fixups);
     auto rawManifest = zip.Get("manifest.json", 8 * 1024 * 1024);
     auto manifest = Json::parse(rawManifest.begin(), rawManifest.end());
     ManifestReader reader{manifest, {}};
@@ -433,7 +452,8 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
     inputs[MM_NICK_BASE_INPUT] = {base.data(), base.size()};
     if (!MatchesInputs(manifest.at("inputs"), inputs.data()))
         throw std::runtime_error("The selected discs do not match these image fixups");
-    reader.Check(mm_nick_fixup_plan_read(plan.get(), &fields, zip.entries.size(), Zip::Contains, &zip));
+    reader.Check(mm_nick_fixup_plan_read(plan.get(), &fields, mm_nick_fixup_zip_count(zip.archive.get()),
+                                       mm_nick_fixup_zip_contains, zip.archive.get()));
     Workspace workspace(output);
     NickImportFiles files{workspace.path, output, zip, {}, {}, {}};
     files.Import(plan.get(), inputs.data());

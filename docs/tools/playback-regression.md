@@ -49272,3 +49272,24 @@ Windows x86 and Linux x64. Both hosts reproduced the prior VMM seek images
 and matched all 32 frame positions in the retained retail scene-cut trace.
 Studio matched all four retail sound requests. Marcus was relaunched.
 Evidence is in `tmp/c89-nick-import`.
+
+### Read Nickelodeon fixup ZIPs through the shared C89 reader (10 December 2026)
+
+The fixup importer now checks complete ZIP names and rejects embedded
+NUL bytes. It indexes the archive once and checks each member's byte count
+and CRC during extraction. A C-only reader matched the lengths and SHA-256
+digests of all 815 retail fixup members against Python's ZIP reader.
+
+The synthetic Studio import still matched the reference archives. It
+kept the existing diagnostics for invalid ZIPs, missing members,
+duplicate names, directories, encrypted entries, oversized members and
+CRC damage. These failures left the import and pending areas empty.
+
+Twenty-four selected x64 tests, eighteen x86 tests and nine Studio
+package workflow checks passed. Five VMM exports kept the same dependency
+names, order and archive hashes. The Marcus movie ZIP test also passed
+after relinking against the shared reader. The fixup reader compiled in
+strict C89 mode for Windows x86 and Linux x64. Both hosts reproduced the
+prior VMM seek images and matched all 32 frame positions in the retained
+retail scene-cut trace. Studio matched all four retail sound requests.
+Marcus was relaunched. Evidence is in `tmp/c89-nick-fixup-zip`.

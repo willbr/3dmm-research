@@ -550,6 +550,10 @@ image digests. Studio and Marcus share this path through the pack store.
 non-image state as the archive reader emits it, checks the exported image
 sets before and after correction, and publishes in archive catalogue order
 after the reopened images pass verification.
+`nick_fixup_zip.c` uses the shared `mm-zip` reader to index fixup members
+and verify exact byte counts and CRCs. The same reader serves VMM, VXP
+and Marcus movie ZIPs. The host retains the fixup archive bytes and
+allocates the destination buffers.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded
