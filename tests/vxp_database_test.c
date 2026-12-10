@@ -1,5 +1,6 @@
 /* Licensed under the MIT License. */
-#include "mm/vxp_database.h"
+#include "mm/native_stage.h"
+#include "mm/vxp_installed.h"
 #undef NDEBUG
 #include <assert.h>
 #include <stdio.h>
@@ -48,6 +49,23 @@ static int count_installation(void *context, const MMVxpInstallation *row, MMVxp
     return 1;
 }
 
+static void test_installed_catalog(void)
+{
+    int status;
+    MMNativeStage *directory = mm_native_stage_open(NULL, "vxp-catalog-test-", NULL, &status);
+    const MMVxpInstallServices services = {0};
+    MMVxpCatalogResult result;
+    MMVxpInstalledCatalog *catalog;
+    assert(directory && status == MM_NATIVE_STAGE_OK);
+    catalog = mm_vxp_installed_catalog_open(mm_native_stage_directory(directory), ":memory:", &services, NULL, &result);
+    assert(catalog && result.status == MM_VXP_INSTALL_OK);
+    assert(!mm_vmm_package_catalog_count(mm_vxp_installed_catalog_entries(catalog)));
+    assert(!mm_vxp_installed_catalog_resolve(catalog, first_id, &services, &result) &&
+           result.status == MM_VXP_INSTALL_INVALID_ID);
+    mm_vxp_installed_catalog_close(catalog);
+    mm_native_stage_close(directory);
+}
+
 int main(void)
 {
     MMVxpDbError error;
@@ -94,6 +112,7 @@ int main(void)
 
     mm_vxp_files_close(input.files);
     mm_vxp_db_close(db);
-    puts("VXP catalogue transactions, row order and fingerprint rollback passed.");
+    test_installed_catalog();
+    puts("VXP catalogue transactions, installed snapshots and fingerprint rollback passed.");
     return 0;
 }

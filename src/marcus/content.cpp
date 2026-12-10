@@ -7,6 +7,7 @@
 #include "studio_vmm_content.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/vmm_dependencies.h"
+#include "mm/vxp_installed.h"
 #include <cstdlib>
 #include <exception>
 #include <optional>
@@ -89,17 +90,18 @@ struct MarcusContent::Impl
 {
     MarcusMovieOpenInput input{};
     fs::path root;
-    std::unique_ptr<StudioV3dmm::Store> packages;
+    StudioV3dmm::InstalledCatalog packages{nullptr, mm_vxp_installed_catalog_close};
     bool catalogRead = false;
     int defaultsLoaded = 0;
     ~Impl() { marcus_movie_open_input_close(&input); }
-    void Catalog()
+    MMVxpInstalledCatalog *Catalog()
     {
-        if (catalogRead)
-            return;
-        if (fs::exists(root / "v3dmm/catalog.sqlite3") || fs::exists(root / "v3dmm/catalog.json"))
-            packages = std::make_unique<StudioV3dmm::Store>(root / "v3dmm");
-        catalogRead = true;
+        if (!catalogRead)
+        {
+            packages = StudioV3dmm::OpenInstalledCatalog(root / "v3dmm");
+            catalogRead = true;
+        }
+        return packages.get();
     }
 };
 MarcusContent::MarcusContent(const std::string &input, const std::string &baseDirectory)
@@ -137,7 +139,7 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
             try
             {
                 StudioV3dmm::MountPrivateMoviePackages(state.files, *dependencies, *work,
-                    [&] { state.content.Catalog(); return state.content.packages.get(); });
+                    [&] { return state.content.Catalog(); });
                 return MM_VMM_OK;
             }
             catch (...) { state.error = std::current_exception(); return MM_VMM_READ_FAILED; }
@@ -165,10 +167,7 @@ void MarcusContent::PrepareSource(std::string_view name)
         auto &state = *static_cast<SourcePreparation *>(p);
         try
         {
-            auto &impl = state.impl;
-            impl.Catalog();
-            const auto selection = StudioV3dmm::DefaultMoviePackages(impl.packages.get());
-            StudioV3dmm::MountMovieDefaults(state.files, *selection, *dependencies);
+            StudioV3dmm::MountInstalledDefaults(state.files, state.impl.Catalog(), *dependencies);
             return 1;
         }
         catch (...) { state.error = std::current_exception(); return 0; }

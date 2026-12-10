@@ -6051,10 +6051,16 @@ failed dependency or mount restores the workspace to its earlier set of
 files and preserves the previous VFS mounts. Marcus supplies its installed
 catalogue and user-facing diagnostics through the boundary.
 
-Next, give the C89 installed-package services ownership of the catalogue
-snapshot and resolved member views for Marcus. Use those views for VMM
-dependencies and default content while preserving lazy validation and
-the existing catalogue database.
+Marcus uses a C89 owner for the installed SQLite catalogue, ordered identity
+snapshot, and resolved member views. Bundled and default content use the
+same resolver and verify the selected packages. A legacy or repaired entry
+keeps its catalogue order and enabled flag. Repair refreshes the snapshot
+at the same address. Each resolved view owns its directory and file rows
+independently of that snapshot.
+
+Next, route Studio's installed catalogue refresh and resolved package data
+through the same C89 owner. Preserve its writable imports, enable changes,
+and republished catalogue address while keeping its UI records as views.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

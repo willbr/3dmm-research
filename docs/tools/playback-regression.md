@@ -48773,3 +48773,26 @@ reproduced their prior storyboard VMM seek images pixel for pixel and matched
 all 32 frame positions in the retained retail scene-cut trace. Studio matched
 all four retail sound requests. Marcus was relaunched. Evidence is in
 `tmp/c89-vxp-private`.
+
+### Own Marcus's installed VXP catalogue in C89 (10 December 2026)
+
+The C89 installed catalogue owns the SQLite connection, ordered identities,
+and repair flags. Marcus uses its member views for bundled VMMs and default
+content. Resolution verifies selected packages. Defaults retain the enabled
+packages' VXP archives in the same transaction that publishes the mounts.
+
+The package fixture migrates a legacy catalogue, verifies order and enable
+flags, and mounts only the enabled default. It also repairs a previously
+incomplete package, checks that the catalogue address stays stable and the
+stored enable flag survives, and reads the resolved member view after
+closing the catalogue. The Marcus content suite covers unused damaged
+packages, mixed installed and embedded precedence, and failed default mount
+rollback.
+
+Eleven selected x64 checks and six selected x86 checks passed. The C-only
+database test opens an installed snapshot on both architectures. The changed
+source also compiled in strict C89 mode for Linux x64. Both rebuilt hosts
+reproduced their prior storyboard VMM seek images pixel for pixel and matched
+all 32 frame positions in the retained retail scene-cut trace. Studio matched
+all four retail sound requests. Marcus was relaunched. Evidence is in
+`tmp/c89-vxp-installed`.

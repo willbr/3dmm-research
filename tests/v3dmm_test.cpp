@@ -3,6 +3,7 @@
 #include "mm/native_movie_publish.h"
 #include "mm/native_stage.h"
 #include "mm/vmm_file.h"
+#include "mm/vxp_installed.h"
 #include "mm/vxp_mount.h"
 #include "studio_vmm_content.h"
 #include "studio_vxp_store.h"
@@ -658,6 +659,17 @@ void CatalogTests(const fs::path &root)
         "[{\"hash\":\"" + two.hash + "\",\"enabled\":false},{\"hash\":\"" + one.hash + "\",\"enabled\":true}]";
     Write(legacy / "catalog.json", old);
     {
+        const auto native = StudioV3dmm::OpenInstalledCatalog(legacy);
+        const auto *entries = mm_vxp_installed_catalog_entries(native.get());
+        Check(mm_vmm_package_catalog_count(entries) == 2 && mm_vmm_package_catalog_at(entries, 0)->id == two.hash &&
+              !mm_vmm_package_catalog_at(entries, 0)->enabled);
+        auto dependencies = V::CreateDependencies();
+        MM::Content::Vfs files;
+        StudioV3dmm::MountInstalledDefaults(files, native.get(), *dependencies);
+        Check(mm_vmm_dependency_list_count(dependencies.get()) == 1);
+        const auto &mounted = *mm_vmm_dependency_list_at(dependencies.get(), 0);
+        Check(std::string(mounted.name) == "One" &&
+              Read(files.Resolve("v3dmm", "fixture.3cn")) == Read(one.MemberPath("fixture.3cn")));
         StudioV3dmm::Store migrated(legacy);
         Check(Read(legacy / "catalog.json") == old);
         Check(migrated.Entries().size() == 2 && migrated.Entries()[0].hash == two.hash &&
@@ -729,6 +741,9 @@ void CatalogTests(const fs::path &root)
             fs::copy_file(file.path(), repair / one.hash / file.path().filename());
     const auto absentRow = "{\"hash\":\"" + two.hash + "\",\"enabled\":false}";
     Write(repair / "catalog.json", "[" + absentRow + "," + row + "]");
+    auto nativeRepair = StudioV3dmm::OpenInstalledCatalog(repair);
+    const auto *nativeSnapshot = mm_vxp_installed_catalog_entries(nativeRepair.get());
+    Reject([&] { StudioV3dmm::ResolveInstalledMembers(*nativeRepair, one.hash.c_str()); });
     StudioV3dmm::Store incomplete(repair);
     const auto *repairCatalog = incomplete.CatalogSnapshot();
     Check(incomplete.Entries().size() == 2 && incomplete.Entries()[0].name == two.hash &&
@@ -748,6 +763,15 @@ void CatalogTests(const fs::path &root)
     Check(updated.Entries()[1].error == diagnostic && updated.Entries()[1].MemberCount() == 0);
     updated.SetEnabled(one.hash, false);
     Write(repairMember, originalRepairMember);
+    const std::unique_ptr<MMVxpInstalledMembers, decltype(&mm_vxp_installed_members_close)> nativeMembers(
+        StudioV3dmm::ResolveInstalledMembers(*nativeRepair, mm_vmm_package_catalog_at(nativeSnapshot, 1)->id),
+        mm_vxp_installed_members_close);
+    Check(nativeSnapshot == mm_vxp_installed_catalog_entries(nativeRepair.get()) &&
+          !mm_vmm_package_catalog_at(nativeSnapshot, 1)->enabled);
+    nativeRepair.reset();
+    const auto *nativeMember = mm_vxp_files_find(mm_vxp_installed_members_files(nativeMembers.get()), "fixture.3cn");
+    Check(nativeMember && Read(fs::u8path(mm_vxp_installed_members_directory(nativeMembers.get())) /
+                              fs::u8path(nativeMember->filename)) == originalRepairMember);
     const auto repaired = incomplete.Resolve(incomplete.Entries()[1].hash);
     Check(repaired.MemberCount() == 2 && repaired.author == one.author && !repaired.enabled &&
           incomplete.Entries()[0].hash == two.hash && incomplete.Entries()[1].error.empty());
@@ -970,7 +994,7 @@ void Tests(const fs::path &root)
         auto work = V::CreateWorkingFiles(root / "crc-extract", "resolve-test-");
         const auto workspace = fs::u8path(mm_vmm_work_directory(work.get()));
         MM::Content::Vfs filesystem;
-        const auto noCatalog = []() -> StudioV3dmm::Store * { return nullptr; };
+        const auto noCatalog = []() -> MMVxpInstalledCatalog * { return nullptr; };
         const auto resolve = [&](const char *name, const V::Range &source) {
             auto dependencies = V::CreateDependencies();
             V::AppendDependency(*dependencies, name, source);

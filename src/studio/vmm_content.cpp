@@ -1,6 +1,7 @@
 // Licensed under the MIT License.
 #include "studio_vmm_content.h"
 #include "mm/vmm_private.h"
+#include "mm/vxp_installed.h"
 #include "mm/vxp_mount.h"
 #include <exception>
 #include <stdexcept>
@@ -21,21 +22,6 @@ void CheckArchive(MMVmmResult status)
 {
     if (status == MM_VMM_NO_MEMORY) throw std::bad_alloc();
     if (status != MM_VMM_OK) throw std::runtime_error(mm_vmm_error(status));
-}
-
-int RetainPackageArchive(void *context, const MMMoviePackageEntry *entry, MMVmmDependencyList *dependencies) noexcept
-{
-    try
-    {
-        const auto path = ArchivePath(*entry);
-        CheckArchive(mm_vmm_retain_archive_file(dependencies, entry->name, path.c_str()));
-        return 1;
-    }
-    catch (...)
-    {
-        static_cast<PackageFileAccess *>(context)->error = std::current_exception();
-        return 0;
-    }
 }
 
 void CheckDependencies(MMVmmDependencyResult status, const MMVmmDependencyList &dependencies, std::size_t failed,
@@ -123,16 +109,10 @@ struct MoviePackageProvider
     }
 };
 
-struct InstalledMembers
-{
-    PackageFiles files;
-    std::string directory;
-};
-
 struct PrivateCatalogHost
 {
-    const std::function<Store *()> &openCatalog;
-    Store *catalog = nullptr;
+    const std::function<MMVxpInstalledCatalog *()> &openCatalog;
+    MMVxpInstalledCatalog *catalog = nullptr;
     std::exception_ptr error;
 
     static int Open(void *context, const MMVmmPackageCatalog **snapshot) noexcept
@@ -141,7 +121,7 @@ struct PrivateCatalogHost
         try
         {
             host.catalog = host.openCatalog();
-            *snapshot = host.catalog ? host.catalog->CatalogSnapshot() : nullptr;
+            *snapshot = mm_vxp_installed_catalog_entries(host.catalog);
             return 1;
         }
         catch (...) { host.error = std::current_exception(); return 0; }
@@ -152,11 +132,9 @@ struct PrivateCatalogHost
         auto &host = *static_cast<PrivateCatalogHost *>(context);
         try
         {
-            auto installed = host.catalog->Resolve(id);
-            auto members = std::make_unique<InstalledMembers>(
-                InstalledMembers{std::move(installed.files), installed.memberDirectory.u8string()});
-            *view = {members->directory.c_str(), members->files.get()};
-            *owner = members.release();
+            auto *members = ResolveInstalledMembers(*host.catalog, id);
+            *view = {mm_vxp_installed_members_directory(members), mm_vxp_installed_members_files(members)};
+            *owner = members;
             return 1;
         }
         catch (...) { host.error = std::current_exception(); return 0; }
@@ -303,24 +281,12 @@ MovieSelection DefaultMoviePackages(Store *catalog)
     return {prepared, mm_movie_package_selection_close};
 }
 
-void MountMovieDefaults(MM::Content::Vfs &filesystem, const MMMoviePackageSelection &selection,
-                         MMVmmDependencyList &dependencies)
-{
-    PackageFileAccess files;
-    const auto services = PackageFileAccess::Services(false);
-    int mountError = MM_VFS_OK;
-    const auto result = mm_movie_package_mount_defaults(filesystem.Handle(), &selection, &dependencies, &services,
-        RetainPackageArchive, &files, &mountError);
-    files.CheckMount(mountError);
-    if (result != MM_VMM_DEPENDENCIES_OK) throw std::runtime_error("Cannot mount the default VXP packages");
-}
-
 void MountPrivateMoviePackages(MM::Content::Vfs &filesystem, const MMVmmDependencyList &dependencies, MMVmmWork &work,
-                               const std::function<Store *()> &openCatalog)
+                               const std::function<MMVxpInstalledCatalog *()> &openCatalog)
 {
     PrivateCatalogHost host{openCatalog, nullptr, {}};
     const MMVmmPrivateCatalog catalog{&host, PrivateCatalogHost::Open, PrivateCatalogHost::Resolve,
-        [](void *owner) { delete static_cast<InstalledMembers *>(owner); }, PrivateCatalogHost::FileError};
+        mm_vxp_installed_members_close, PrivateCatalogHost::FileError};
     V::PublicationChecks checks;
     const auto hooks = checks.Hooks();
     MMVmmPrivateResult result;

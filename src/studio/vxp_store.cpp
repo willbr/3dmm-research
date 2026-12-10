@@ -1,6 +1,6 @@
 // Licensed under the MIT License.
-#include "studio_vxp_store.h"
-#include "mm/vxp_install.h"
+#include "studio_vmm_content.h"
+#include "mm/vxp_installed.h"
 #include <exception>
 #include <stdexcept>
 namespace StudioV3dmm
@@ -71,7 +71,7 @@ struct InstallAccess
     throw std::runtime_error(message + (root / result.hash).u8string() + "/" + result.failed_filename);
 }
 
-void CheckInstall(MMVxpInstallStatus status, const MMVxpInstallResult &result, const MMVxpDatabase *database,
+void CheckInstall(MMVxpInstallStatus status, const MMVxpInstallResult &result, const MMVxpDbError *databaseError,
                   const InstallAccess &access)
 {
     if (access.error)
@@ -104,8 +104,8 @@ void CheckInstall(MMVxpInstallStatus status, const MMVxpInstallResult &result, c
     case MM_VXP_INSTALL_DUPLICATE_ID: throw std::runtime_error("Duplicate VXP catalog identity");
     case MM_VXP_INSTALL_PUBLISH: throw std::runtime_error("Cannot publish VXP installation");
     case MM_VXP_INSTALL_DATABASE:
-        if (database)
-            ThrowCatalogError(*mm_vxp_db_error(database));
+        if (databaseError)
+            ThrowCatalogError(*databaseError);
         break;
     case MM_VXP_INSTALL_INVALID_ID: throw std::runtime_error("Invalid VXP installation identity");
     case MM_VXP_INSTALL_ARCHIVE: throw std::runtime_error("Cannot open installed VXP archive");
@@ -134,7 +134,61 @@ const char *DescribeLegacyFailure(void *context, MMVxpInstallStatus status, cons
     return nullptr;
 }
 
+fs::path CatalogPath(const fs::path &root)
+{
+    const auto path = root / "catalog.sqlite3";
+    Require(!fs::is_symlink(path), "VXP catalog is a symbolic link");
+    return path;
+}
+
 } // namespace
+
+InstalledCatalog OpenInstalledCatalog(const fs::path &directory)
+{
+    if (!fs::exists(directory / "catalog.sqlite3") && !fs::exists(directory / "catalog.json"))
+        return {nullptr, mm_vxp_installed_catalog_close};
+    const auto root = fs::canonical(directory);
+    const auto path = CatalogPath(root);
+    InstallAccess access(root);
+    const auto services = access.Services();
+    MMVxpCatalogResult result;
+    InstalledCatalog catalog(mm_vxp_installed_catalog_open(root.u8string().c_str(), path.u8string().c_str(),
+        &services, DescribeLegacyFailure, &result), mm_vxp_installed_catalog_close);
+    CheckInstall(result.status, result.install, &result.database, access);
+    return catalog;
+}
+
+MMVxpInstalledMembers *ResolveInstalledMembers(MMVxpInstalledCatalog &catalog, const char *id)
+{
+    const auto root = fs::u8path(mm_vxp_installed_catalog_root(&catalog));
+    InstallAccess access(root);
+    const auto services = access.Services();
+    MMVxpCatalogResult result;
+    std::unique_ptr<MMVxpInstalledMembers, decltype(&mm_vxp_installed_members_close)> members(
+        mm_vxp_installed_catalog_resolve(&catalog, id, &services, &result), mm_vxp_installed_members_close);
+    CheckInstall(result.status, result.install, &result.database, access);
+    return members.release();
+}
+
+void MountInstalledDefaults(MM::Content::Vfs &files, MMVxpInstalledCatalog *catalog, MMVmmDependencyList &dependencies)
+{
+    const auto root = catalog ? fs::u8path(mm_vxp_installed_catalog_root(catalog)) : fs::path{};
+    InstallAccess access(root);
+    const auto services = access.Services();
+    const auto fileError = [](void *context, const char *path) noexcept {
+        try { throw std::runtime_error(std::string("Cannot read size of VXP member: ") + path); }
+        catch (...) { static_cast<InstallAccess *>(context)->error = std::current_exception(); }
+    };
+    MMVxpDefaultMountResult result;
+    const auto status = mm_vxp_installed_mount_defaults(catalog, files.Handle(), &dependencies, &services, fileError,
+                                                       &access, &result);
+    CheckInstall(result.package.status, result.package.install, &result.package.database, access);
+    if (result.archive == MM_VMM_NO_MEMORY) throw std::bad_alloc();
+    if (result.archive != MM_VMM_OK) throw std::runtime_error(mm_vmm_error(result.archive));
+    PackageFileAccess{}.CheckMount(result.mount);
+    if (status == MM_VMM_DEPENDENCIES_MEMORY) throw std::bad_alloc();
+    if (status != MM_VMM_DEPENDENCIES_OK) throw std::runtime_error("Cannot resolve the default VXP packages");
+}
 
 PackageFiles CreatePackageFiles()
 {
@@ -156,8 +210,7 @@ Store::Store(std::filesystem::path directory) : root(fs::absolute(std::move(dire
 {
     fs::create_directories(root);
     root = fs::canonical(root);
-    const auto path = root / "catalog.sqlite3";
-    Require(!fs::is_symlink(path), "VXP catalog is a symbolic link");
+    const auto path = CatalogPath(root);
     MMVxpDbError error;
     catalog.reset(mm_vxp_db_open(path.u8string().c_str(), &error));
     if (!catalog)
@@ -168,7 +221,7 @@ Store::Store(std::filesystem::path directory) : root(fs::absolute(std::move(dire
     MMVxpInstallResult result;
     const auto status = mm_vxp_migrate_legacy_catalog(catalog.get(), root.u8string().c_str(), &services,
                                                      DescribeLegacyFailure, &result);
-    CheckInstall(status, result, catalog.get(), access);
+    CheckInstall(status, result, mm_vxp_db_error(catalog.get()), access);
     ReloadCatalog();
 }
 Store::~Store() = default;
@@ -219,7 +272,7 @@ Installation Store::Resolve(std::string hash, bool forceValidation)
     MMVxpFiles *records = nullptr;
     const auto status = mm_vxp_resolve_installation(catalog.get(), root.u8string().c_str(), hash.c_str(),
                                                    retryable, forceValidation, &services, &records, &outcome);
-    CheckInstall(status, outcome, catalog.get(), access);
+    CheckInstall(status, outcome, mm_vxp_db_error(catalog.get()), access);
     PackageFiles files(records, mm_vxp_files_close);
     if (retryable)
     {
@@ -240,7 +293,7 @@ Installation Store::Install(const MM::V3dmm::Range &source)
     MMVxpInstallResult result;
     const auto status = mm_vxp_install(catalog.get(), root.u8string().c_str(), identities.get(),
                                        mm_vmm_dependency_list_at(input.get(), 0), &services, &result);
-    CheckInstall(status, result, catalog.get(), access);
+    CheckInstall(status, result, mm_vxp_db_error(catalog.get()), access);
     if (status == MM_VXP_INSTALL_OK ||
         mm_vmm_package_catalog_find(identities.get(), result.hash) == MM_VMM_NO_CATALOG_ENTRY)
         ReloadCatalog();

@@ -25,9 +25,9 @@ MovieSelection ResolveMoviePackages(const MMVmmDependencyList &,
                                     MMVmmDependencyList *libraries);
 
 MovieSelection DefaultMoviePackages(Store *);
-void MountMovieDefaults(MM::Content::Vfs &, const MMMoviePackageSelection &, MMVmmDependencyList &);
+void MountInstalledDefaults(MM::Content::Vfs &, MMVxpInstalledCatalog *, MMVmmDependencyList &);
 void MountPrivateMoviePackages(MM::Content::Vfs &, const MMVmmDependencyList &, MMVmmWork &,
-                               const std::function<Store *()> &openCatalog);
+                               const std::function<MMVxpInstalledCatalog *()> &openCatalog);
 
 struct PackageFileAccess
 {

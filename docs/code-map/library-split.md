@@ -4159,8 +4159,13 @@ Marcus uses the C89 private resolver to verify external libraries and stage
 the selected packages in authored order. A native selection feeds the
 workspace's member catalogues and borrowed installed views into the same
 VFS mount transaction. Failed selection or mount drops newly staged files
-and preserves any previous mount. The host supplies installed views and
-formats diagnostics.
+and preserves any previous mount. The host formats diagnostics. Marcus's
+installed views come from the C89
+SQLite owner. The owner retains the ordered identity snapshot and repair
+flags and publishes a refreshed snapshot at the same address after repair.
+Resolved member files and their directory have independent lifetimes.
+Default content uses the same resolver and retains the enabled packages'
+archive ranges in the shared mount transaction.
 `vxp_install.c` also supplies mount rows to Studio and Marcus. It visits
 portable files in catalogue order and builds absolute paths from the flat
 stored filenames. The native file layer reports the full size to the

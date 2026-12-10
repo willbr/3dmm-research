@@ -4,8 +4,16 @@
 #include "mm/v3dmm.h"
 #include "mm/vxp_database.h"
 #include <memory>
+
+struct MMVxpInstalledCatalog;
+struct MMVxpInstalledMembers;
+
 namespace StudioV3dmm
 {
+using InstalledCatalog = std::unique_ptr<MMVxpInstalledCatalog, void (*)(MMVxpInstalledCatalog *)>;
+InstalledCatalog OpenInstalledCatalog(const std::filesystem::path &root);
+MMVxpInstalledMembers *ResolveInstalledMembers(MMVxpInstalledCatalog &, const char *id);
+
 using PackageFiles = std::shared_ptr<MMVxpFiles>;
 PackageFiles CreatePackageFiles();
 
