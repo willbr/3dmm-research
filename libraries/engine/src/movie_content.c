@@ -250,7 +250,7 @@ static int change_text(void *actor, const MMStringValue *name, MMI32 shape, cons
 done:
     mm_tag_close(&tag, s->tags);
     if (ok)
-        s->edit.dirty(s->edit.context);
+        mm_movie_save_mark_edit(s->edit.save_state, 1);
     return ok;
 }
 

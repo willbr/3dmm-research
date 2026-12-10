@@ -4,6 +4,7 @@
 #include "mm/chunk_copy.h"
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_rollcall.h"
+#include "mm/movie_save.h"
 #include "mm/movie_session.h"
 #include "mm/movie_sound_archive.h"
 #include "mm/movie_sound.h"
@@ -655,7 +656,7 @@ static int apply_in_scope(void *context, const MMMovieSceneServices *scenes)
         scenes->state->index = open_slot;
     data->sceneCount = mm_signed_word(slot);
     data->actorIdLimit = offset;
-    scenes->dirty(scenes->context);
+    mm_movie_save_mark_edit(scenes->save_state, 1);
     if (!data->sceneCount)
         s->scene_nuked(s->context);
     scenes->invalidate(scenes->context);

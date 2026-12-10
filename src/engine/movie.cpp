@@ -497,6 +497,7 @@ MMMovieEditServices Movie::_EditServices()
                   styNil == MM_MOVIE_SOUND_DEFAULT_STYLE && styMidi == 4, "Movie edit scalar/sound ABI");
     MMMovieEditServices s = {};
     s.context = this;
+    s.save_state = &_document.save;
     s.rollcall = _RollCallServices();
     s.with_scenes = _WithScenes;
     s.first_view = [](void *p) -> void * { return static_cast<PMovieView>(static_cast<PMovie>(p)->PddgGet(0)); };
@@ -527,7 +528,6 @@ MMMovieEditServices Movie::_EditServices()
     };
     s.default_title = [](void *p) { static_cast<PMovie>(p)->_SetTitle(); };
     s.sound_lookup = EngineSound::Lookup();
-    s.dirty = [](void *p) { static_cast<PMovie>(p)->SetDirty(); };
     s.invalidate = [](void *p, int bars) { if (bars) static_cast<PMovie>(p)->InvalViewsAndScb(); else static_cast<PMovie>(p)->InvalViews(); };
     s.actor_nuked = [](void *p) { static_cast<PMovie>(p)->Pmcc()->ActorNuked(); };
     s.diagnostic = [](void *, int issue) {
@@ -748,6 +748,7 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
     s.context = this;
     s.state = &_document.scenes;
     s.movie = &_document.movie;
+    s.save_state = &_document.save;
     s.working_save = save;
     s.stop_loops = [](void *) { vpsndm->StopAll(sqnNil, sclLoopWav); };
     s.memory_cleanup = [](void *) {
@@ -787,7 +788,6 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
     s.invalidate = [](void *p) { static_cast<PMovie>(p)->InvalViewsAndScb(); };
     s.archive_issue = MovieArchiveIssue;
     s.missing_link = [](void *) { Bug("Missing movie scene link"); };
-    s.dirty = [](void *p) { static_cast<PMovie>(p)->SetDirty(); };
     s.rollcall_changed = [](void *p) { static_cast<PMovie>(p)->Pmcc()->UpdateRollCall(); };
     s.switch_error = [](void *) { PushErc(ercSocSceneSwitch); };
     s.sounds_enabled = [](void *p) -> int { return static_cast<PMovie>(p)->FSoundsEnabled(); };

@@ -8,6 +8,7 @@
 #include "mm/graphics_transition.h"
 #include "mm/movie_rollcall.h"
 #include "mm/movie_root.h"
+#include "mm/movie_save.h"
 #include "mm/movie_session.h"
 #include "mm/movie_sound.h"
 #include "mm/scene_content.h"
@@ -57,7 +58,6 @@ enum
     DELETE_CHILD,
     WRITE_TRANS,
     WRITE_TITLE,
-    DIRTY,
     NUKED,
     INVALIDATE,
     ROLL_CHANGED,
@@ -81,6 +81,7 @@ struct Test
     MMMovieSceneServices scene_services;
     MMMovieState data;
     MMMovieScenes scenes;
+    MMMovieSaveState save_state;
     MMCompositeMovie composite;
     ChunkIndexFixture archives[2];
     Object resources[3], thumbs[3], open, read;
@@ -706,16 +707,16 @@ static void bad_archive_edit(void *p, int issue)
     fprintf(stderr, "unexpected archive issue %d\n", issue);
     fixture_failure(__LINE__);
 }
-static void dirty(void *p)
-{
-    fails(p, DIRTY);
-}
 static void nuked(void *p)
 {
+    if (!((Test *)p)->save_state.autosaveDirty)
+        fixture_failure(__LINE__);
     fails(p, NUKED);
 }
 static void invalidate(void *p)
 {
+    if (!((Test *)p)->save_state.autosaveDirty)
+        fixture_failure(__LINE__);
     fails(p, INVALIDATE);
 }
 static void changed(void *p)
@@ -863,6 +864,7 @@ static void init(Test *t)
     scenes->context = t;
     scenes->state = &t->scenes;
     scenes->movie = &t->data;
+    scenes->save_state = &t->save_state;
     scenes->use_temporary = temporary;
     scenes->autosave = save;
     scenes->retain = retain;
@@ -874,7 +876,6 @@ static void init(Test *t)
     scenes->owners.context = t;
     scenes->owners.state = compose_scene_owner;
     scenes->owners.release = close_scene;
-    scenes->dirty = dirty;
     scenes->invalidate = invalidate;
     scenes->rollcall_changed = changed;
     s->allocator.context = t;
@@ -1313,13 +1314,12 @@ static int applying(void)
                   mm_chunk_find(&index, MM_SCENE_THUMBNAIL_TYPE, thumbnail, &row) == MM_CHUNK_OK &&
                   mm_chunk_at(&index, row, &asset) == MM_CHUNK_OK && (asset.flags & MM_CHUNK_PACKED) &&
                   asset.bytes == sizeof(thumbnail_bytes) && !memcmp(t.bytes + asset.offset, thumbnail_bytes, asset.bytes));
-            CHECK(t.calls[ACTOR_TOOLS] == 1 && t.calls[TEXT_TOOLS] == 1 && t.calls[DIRTY] == 1 &&
+            CHECK(t.calls[ACTOR_TOOLS] == 1 && t.calls[TEXT_TOOLS] == 1 && t.save_state.autosaveDirty &&
                   t.calls[ROLL_CHANGED] == 1);
-            CHECK(position(&t, DIRTY) < position(&t, INVALIDATE) &&
-                  position(&t, INVALIDATE) < position(&t, ROLL_CHANGED));
+            CHECK(position(&t, INVALIDATE) < position(&t, ROLL_CHANGED));
         }
         else
-            CHECK(t.data.sceneCount == 2 && t.data.actorIdLimit == 10 && !t.calls[DIRTY]);
+            CHECK(t.data.sceneCount == 2 && t.data.actorIdLimit == 10 && !t.save_state.autosaveDirty);
         if (i >= 3 && i <= 5)
             CHECK(t.scene_owner.data.transition == 2);
         if (i == 5)

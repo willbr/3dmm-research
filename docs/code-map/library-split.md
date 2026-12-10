@@ -5684,7 +5684,9 @@ the scene-change callback; the index publishes afterward. Read/start exhaustion
 notifies with an empty owner, whereas first-frame exhaustion has already notified
 with the scene. Child IDs move backward for insertion and forward for removal.
 Successful insertion ignores archive-save and roll-call-add failures, updates
-dirty/client state, then plays or flushes preview sound.
+the document's native save state, refreshes the roll call, then plays or
+flushes preview sound. Scene removal, composition and scene undo and redo
+also mark edits directly on the same save state.
 
 Insertion reserves and applies the archive splice before increasing the scene
 count. Failure opening the inserted child rolls back the splice and restores the
@@ -7299,8 +7301,11 @@ actor-selection Command shortcuts go through the native base key handler,
 as do unrecognized keys.
 
 `movie_save.c` initializes Studio's native document state, including
-movie data, active-scene state and save state. An edit marks autosave
-pending. A successful autosave clears that flag and marks the working
+movie data, active-scene state and save state. Movie and scene editing
+services borrow the document's save state. Movie-level actor, camera,
+pause, transition and 3D Words edits mark autosave pending in C89.
+View invalidation and other client notifications use the host services.
+A successful autosave clears the pending flag and marks the working
 archive dirty for the next named save. A successful final save clears
 the archive flag. The same native state drives movie-view save and close.
 C89 checks for an empty movie, decides when a clean named movie needs an

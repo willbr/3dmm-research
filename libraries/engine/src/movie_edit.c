@@ -12,6 +12,7 @@
 #include "mm/graphics_damage.h"
 #include "mm/graphics_transition.h"
 #include "mm/movie_runtime.h"
+#include "mm/movie_save.h"
 #include "mm/pixel_raster.h"
 #include "mm/playback.h"
 #include "mm/random.h"
@@ -2980,7 +2981,7 @@ int mm_movie_view_key(const MMMovieViewState *view, MMI32 key, unsigned modifier
 
 static void changed(int bars, const MMMovieEditServices *s)
 {
-    s->dirty(s->context);
+    mm_movie_save_mark_edit(s->save_state, 1);
     s->invalidate(s->context, bars);
 }
 static int choose_actor(MMI32 id, const MMSceneContentServices *scene, const MMMovieEditServices *s)
@@ -3544,7 +3545,7 @@ static int scene_edit_in_scope(void *context, const MMMovieSceneServices *scenes
     default:
         return 0;
     }
-    s->dirty(s->context);
+    mm_movie_save_mark_edit(s->save_state, 1);
     if (kind == MM_MOVIE_EDIT_CAMERA)
         s->invalidate(s->context, 0);
     return 1;

@@ -1,4 +1,5 @@
 #include "mm/scene_chop.h"
+#include "mm/movie_save.h"
 #include "mm/scene_sound.h"
 #include "mm/background_resource.h"
 #include "mm/chunk_copy.h"
@@ -47,6 +48,7 @@ typedef struct Host
     SnapshotFile file;
     MMMovieScenes movie;
     MMMovieState data;
+    MMMovieSaveState save_state;
     ChunkIndexFixture archive;
     SnapshotScene old, initial, restored, neighbor;
     MMSceneSnapshot *record;
@@ -617,6 +619,7 @@ static MMMovieSceneServices scene_services(Host *h)
     s.context = h;
     s.state = &h->movie;
     s.movie = &h->data;
+    s.save_state = &h->save_state;
     s.autosave = succeed;
     s.make_resources = open_archive;
     s.use_temporary = temporary;
@@ -633,7 +636,7 @@ static MMMovieSceneServices scene_services(Host *h)
     s.sound_frame = s.scene_change = ignore;
     s.edit = edit_archive;
     s.copy_snapshot = copy_snapshot;
-    s.save = s.dirty = s.rollcall_changed = ignore;
+    s.save = s.rollcall_changed = ignore;
     s.remove_actors = s.add_actors = ignore;
     s.sounds_enabled = succeed;
     s.play_sound = ignore;
@@ -816,7 +819,8 @@ static void test_snapshot(void)
         {
             const int e[] = {3, 8, 9, 10, 11, 6, 5, 26, 15, 16, 17, 18, 4};
             expect(&h, e, 13);
-            CHECK(h.record->number == 42 && has_snapshot(h.record->archive, h.record->number));
+            CHECK(h.save_state.autosaveDirty && h.record->number == 42 &&
+                  has_snapshot(h.record->archive, h.record->number));
         }
         if (h.fail == 11)
         {

@@ -414,7 +414,7 @@ static int publish_scene(MMI32 index, MMU32 number, SceneSelection old, const Ne
         mm_movie_scene_roll_add(s->state->open, s);
     else
         s->add_actors(s->state->open);
-    s->dirty(s->context);
+    mm_movie_save_mark_edit(s->save_state, 1);
     s->rollcall_changed(s->context);
     if (background)
         mm_scene_background_commit(&background_edit);
@@ -549,7 +549,7 @@ int mm_movie_scene_remove(MMI32 index, const MMMovieSceneServices *s)
     if (movie->sceneCount == 0)
         return 1;
     mm_movie_scene_switch(index < movie->sceneCount ? index : index - 1, s);
-    s->dirty(s->context);
+    mm_movie_save_mark_edit(s->save_state, 1);
     if (!s->state->open)
         s->switch_error(s->context);
     return 1;

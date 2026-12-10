@@ -5809,8 +5809,16 @@ in the working archive that have yet to reach a named save. The native
 close path reads both flags before deciding whether to check for unused
 sounds or ask the host to close a dirty movie.
 
-Next, bind Studio's scene editing services to the same document so
-scene changes and undo can mark the native save state directly.
+Studio's scene and movie edit services now borrow the same native save
+state. Scene insertion, removal, composition and scene undo and redo
+mark it directly in C89, as do movie-level actor, camera, pause,
+transition and 3D Words edits. The host still handles view and roll-call
+notifications.
+
+Next, move movie dirty publication for scene content, frame, sound and
+caption edits into the same native state. Preserve thumbnail refresh,
+view invalidation and the timing of notifications during undo and
+staged edits.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

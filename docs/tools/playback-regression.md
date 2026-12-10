@@ -47593,3 +47593,38 @@ All 136 seek results and 54 comparison statuses matched suite
 differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-live-document-dirty`.
+
+## Native save state for Studio scene and movie edits (10 December 2026)
+
+Studio's scene and movie edit bindings now lend the document's save state
+to C89. Scene insertion, removal, composition and scene undo and redo use
+that state directly. Movie-level actor, camera, pause, transition and
+3D Words operations use it too. Native fixtures exercised successful edits,
+edits aborted before publication and insertions rolled back after failure.
+Ten focused tests passed on each of x64 and x86. All 34 strict engine and
+Marcus syntax checks passed on x64, and the four changed C sources compiled
+in strict C89 for Linux. Marcus was rebuilt and relaunched.
+
+Studio used Undo and Redo on both scene insertion and removal, used Save on
+the remembered file, then reopened the two results in fresh processes.
+The two-scene and one-scene archives matched the pre-conversion Studio
+files byte for byte. Three reopened scene and frame ranges and viewport
+captures matched. The existing Save Copy and remembered Save workflow also
+matched all four reopened observations. Its two freshly authored retail
+movies matched their reference bytes. All nine VMM workflow checks passed
+and six VMM outputs matched byte for byte.
+
+Retail suite `20261210T131542Z-9f6c8a4b` reopened both scene-edit saves and
+completed all 12 runs. Studio and Marcus matched all 14 retail seek image
+comparisons and the authored frame sequences. The 36 comparison statuses
+matched the suite using the pre-conversion Studio
+(`20261210T131603Z-80f90436`). The two-scene Studio playback timing
+difference and inconclusive continuous playback checks persisted.
+The existing corpus suite `20261210T131515Z-6a47a976` completed all 18
+runs using current Studio and Marcus builds. All 136 seek results and 54
+comparison statuses matched `20261210T125812Z-aeaa3771`, including the
+existing audio and timing differences.
+
+The initial build filled the volume. Three generated test PDBs were
+removed and other generated debug symbols compressed to finish verification.
+Evidence is in `tmp/c89-live-scene-dirty`.

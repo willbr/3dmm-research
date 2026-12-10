@@ -3,6 +3,7 @@
 #include "mm/frame_sound.h"
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_placement_batch.h"
+#include "mm/movie_save.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_undo.h"
 #include "mm/material_resource.h"
@@ -56,6 +57,7 @@ struct Test
     ChunkIndexFixture archive;
     MMStorageAllocator archive_allocator;
     MMMovieSceneServices s;
+    MMMovieSaveState save_state;
     Scene scenes[32];
     int used, fail, failures, skip;
     int autosaves, reads, starts, seeks, stops, memory, changes, sound, invalidates;
@@ -66,7 +68,7 @@ struct Test
     int runtime_marker_count, runtime_markers[4];
     int change_index[8], change_open[8];
     int saves, deletes, adds, removes;
-    int dirty, rollcall, errors, enabled, played, flushed, cleared, missing;
+    int rollcall, errors, enabled, played, flushed, cleared, missing;
     int undo_refs, tag_refs, snapshot_copies, snapshot_writes;
     MMMovieSceneUndoRecord undo;
     SnapshotFile snapshot_file;
@@ -262,10 +264,6 @@ static void add_actors(void *p)
 {
     ++((Scene *)p)->test->adds;
 }
-static void dirty(void *p)
-{
-    ++((Test *)p)->dirty;
-}
 static void rollcall(void *p)
 {
     ++((Test *)p)->rollcall;
@@ -368,6 +366,7 @@ static void init(Test *t, int count, int current)
     s->context = t;
     s->state = &t->state;
     s->movie = &t->data;
+    s->save_state = &t->save_state;
     s->autosave = autosave;
     s->make_resources = make;
     s->use_temporary = temporary;
@@ -391,7 +390,6 @@ static void init(Test *t, int count, int current)
     s->save = save;
     s->remove_actors = remove_actors;
     s->add_actors = add_actors;
-    s->dirty = dirty;
     s->rollcall_changed = rollcall;
     s->switch_error = error;
     s->sounds_enabled = enabled;
@@ -726,7 +724,7 @@ static int insertion(void)
         t.fail = fault;
         t.failures = 1;
         CHECK(!mm_movie_scene_insert(1, input, &t.s));
-        CHECK(input->refs == 1 && t.dirty == 0 && t.rollcall == 0 && t.adds == 0);
+        CHECK(input->refs == 1 && t.save_state.autosaveDirty == 0 && t.rollcall == 0 && t.adds == 0);
         CHECK(t.data.sceneCount == 3);
         CHECK(t.archive.count == 4 && t.archive.rows[0].entry.child_count == 3);
         CHECK(t.deletes == (fault >= READ));
@@ -747,7 +745,7 @@ static int insertion(void)
         CHECK(t.data.sceneCount == 4 && t.state.index == 1 && t.saves == 1);
         CHECK(fixture_scene_slot(&t.archive, 100) == 0 && fixture_scene_slot(&t.archive, 123) == 1 &&
               fixture_scene_slot(&t.archive, 101) == 2 && fixture_scene_slot(&t.archive, 102) == 3);
-        CHECK(t.dirty == 1 && t.rollcall == 1 && t.adds == 1 && t.played == !muted && t.flushed == muted);
+        CHECK(t.save_state.autosaveDirty == 1 && t.rollcall == 1 && t.adds == 1 && t.played == !muted && t.flushed == muted);
         CHECK(input->refs == 1 && input->closed == 1);
         release(input);
         CHECK(clean(&t));
@@ -761,7 +759,8 @@ static int insertion(void)
     init(&t, 3, 2);
     t.fail = ORDER_ALLOC;
     t.failures = 1;
-    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_NEW, 0, 0) && t.data.sceneCount == 3 && t.state.index == 2 && !t.saves && !t.dirty);
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_NEW, 0, 0) && t.data.sceneCount == 3 && t.state.index == 2 &&
+          !t.saves && !t.save_state.autosaveDirty);
     CHECK(t.archive.count == 4 && fixture_scene_slot(&t.archive, 100) == 0 &&
           fixture_scene_slot(&t.archive, 101) == 1 && fixture_scene_slot(&t.archive, 102) == 2 && clean(&t));
     init(&t, 3, 2);
@@ -790,14 +789,15 @@ static int removal(void)
         init(&t, 3, i);
         CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, i, 0));
         CHECK(t.data.sceneCount == 2 && t.state.index == (i < 2 ? i : 1));
-        CHECK(t.removes == 1 && t.deletes == 1 && t.saves == 1 && t.dirty == 1);
+        CHECK(t.removes == 1 && t.deletes == 1 && t.saves == 1 && t.save_state.autosaveDirty == 1);
         CHECK(t.archive.count == 3 && fixture_scene_slot(&t.archive, 100 + i) == -1);
         CHECK(fixture_scene_slot(&t.archive, i == 0 ? 101 : 100) == 0 &&
               fixture_scene_slot(&t.archive, i == 2 ? 101 : 102) == 1);
         CHECK(clean(&t));
     }
     init(&t, 1, 0);
-    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 0, 0) && t.data.sceneCount == 0 && !t.state.open && !t.dirty && clean(&t));
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 0, 0) && t.data.sceneCount == 0 && !t.state.open &&
+          !t.save_state.autosaveDirty && clean(&t));
     init(&t, 3, 0);
     t.fail = TEMP;
     t.failures = 1;
@@ -821,7 +821,7 @@ static int removal(void)
     t.failures = 1;
     t.skip = 1;
     CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 1, 0) && t.state.index == 0 && t.data.sceneCount == 3 && !t.removes &&
-          !t.deletes && !t.saves && !t.dirty && !t.failures);
+          !t.deletes && !t.saves && !t.save_state.autosaveDirty && !t.failures);
     index = chunks(&t);
     CHECK(mm_chunk_at(&index, 0, &asset) == MM_CHUNK_OK && asset.type == BKGD && !asset.flags &&
           asset.parent_count == 1 && fixture_scene_slot(&t.archive, 101) == 1);
@@ -834,8 +834,8 @@ static int removal(void)
     init(&t, 3, 0);
     t.fail = READ;
     t.failures = 1;
-    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 0, 0) && t.data.sceneCount == 2 && !t.state.open && t.errors == 1 && t.dirty == 1 &&
-          clean(&t));
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 0, 0) && t.data.sceneCount == 2 && !t.state.open &&
+          t.errors == 1 && t.save_state.autosaveDirty && clean(&t));
     for (i = 0; i < 2; ++i)
     {
         Scene *captured;
@@ -1040,6 +1040,7 @@ static int undoing(void)
                 }
                 CHECK(!u.sounds.count && u.movie.flushed == 1 && u.movie.cleared == !result &&
                       u.notify == result && u.history_notices == !result);
+                CHECK(u.movie.save_state.autosaveDirty == result && !u.movie.save_state.documentDirty);
                 if (result)
                     CHECK(u.removed == removed);
                 mm_scene_owner_dispose(&u.owner, &edit.sound.events.owners);

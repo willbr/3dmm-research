@@ -1,5 +1,6 @@
 /* Movie edit sequencing, placement ownership and undo failure contracts. */
 #include "mm/movie_edit.h"
+#include "mm/movie_save.h"
 #include "mm/actor_clipboard.h"
 #include "mm/actor_math.h"
 #include "mm/actor_undo.h"
@@ -77,7 +78,6 @@ enum
     PLACE,
     APPLY,
     FRAME,
-    DIRTY,
     INVALIDATE,
     NUKED,
     RESTORE,
@@ -127,6 +127,7 @@ typedef struct Undo
 } Undo;
 struct Test
 {
+    MMMovieSaveState save_state;
     MMMovieEditServices s;
     MMMovieUndoServices undo_services;
     MMMovieState data;
@@ -144,7 +145,7 @@ struct Test
     MMI32 actorSeekFrame;
     int sceneDirty, sceneSoundFrames, movieSoundBindings, camera, cameraCloses;
     MMU32 sceneInputNumber;
-    int dirty, invalidates, bars, nuked, error, diagnostics, entire, restore, placeCalls, undoCount;
+    int actorSoundDirty, invalidates, bars, nuked, error, diagnostics, entire, restore, placeCalls, undoCount;
     int lastUndoCalls, notify, commits, clears, rowChanges;
     int begin, end, cacheBackground, defaults, newScene, removeScene, removedIndex;
     int archiveSaves, backgroundAttempts, selectedFrame;
@@ -324,7 +325,7 @@ static void actor_sound_info(void *p, MMU32 number, MMSoundState *info)
     info->resource.volume = 73;
 }
 static void set_actor_sound_frame(void *p) { ++((Actor *)p)->test->actorSoundFrames; }
-static void actor_sound_dirty(void *p) { ++((Actor *)p)->test->dirty; }
+static void actor_sound_dirty(void *p) { ++((Actor *)p)->test->actorSoundDirty; }
 static void actor_sound_indicator(void *p) { ++actor_test(p)->actorSoundFrames; }
 static MMActorSoundEditServices bind_actor_sound(void *p)
 {
@@ -517,12 +518,6 @@ static void open_movie_sound(Test *t)
 {
     t->s.sound_lookup = lookup_sound_open(&t->sound_cache, t, fetch_movie_sound, movie_sound_info);
     t->sound_cache.destroy = release_sound;
-}
-static void dirty(void *p)
-{
-    Test *t = p;
-    ++t->dirty;
-    event(t, DIRTY);
 }
 static void invalidate(void *p, int bars)
 {
@@ -939,7 +934,7 @@ static void init(Test *t)
     s->long_op = long_op;
     s->cache_tag = cache;
     s->default_title = title;
-    s->dirty = dirty;
+    s->save_state = &t->save_state;
     s->invalidate = invalidate;
     s->actor_nuked = nuked;
     s->diagnostic = diagnostic;
@@ -1036,7 +1031,7 @@ static int choosing(void)
     init(&t);
     t.actor.visible = 1;
     CHECK(actor_command(&t, MM_MOVIE_ACTOR_CHOOSE, 5, NULL) && t.selectionCalls == 1 && t.invalidates == 1 && !t.placeCalls &&
-          !t.dirty);
+          !t.save_state.autosaveDirty);
     for (fault = 0; fault <= 2; ++fault)
     {
         init(&t);
@@ -1044,7 +1039,7 @@ static int choosing(void)
         CHECK(stage_fixture_init(&t.actor.stage, t.frame));
         t.fail = fault == 1 ? FAIL_DUP : fault == 2 ? FAIL_STAGE : 0;
         CHECK(actor_command(&t, MM_MOVIE_ACTOR_CHOOSE, 5, NULL) == (fault != 2));
-        CHECK(!t.dirty);
+        CHECK(!t.save_state.autosaveDirty);
         if (fault == 2)
             CHECK(!t.selectionCalls && !t.placeCalls && !t.invalidates && t.restore == 1);
         else
@@ -1105,7 +1100,7 @@ static int listener_actor_edits(void)
     target.actor = &t.actor;
     request.target = &target;
     CHECK(mm_movie_edit_listener(&request, &t.s));
-    CHECK(t.clears == 1 && !t.sceneScopes && !t.dirty);
+    CHECK(t.clears == 1 && !t.sceneScopes && !t.save_state.autosaveDirty);
     request.changes = edits;
     request.count = 2;
     for (failure = 0; failure <= 1; ++failure)
@@ -1147,7 +1142,7 @@ static int listener_actor_edits(void)
         CHECK(mm_movie_edit_listener(&request, &t.s) == !failure);
         CHECK(t.actorBindings == 2 && !t.sceneBindings && t.clears == !failure && !t.commits);
         CHECK(t.sceneScopes == 2 && t.contentBindings == 2 && !active.contentBindings && !active.actorBindings);
-        CHECK(t.dirty == !failure && t.actorSoundFrames == !failure && !t.invalidates);
+        CHECK(t.actorSoundDirty == !failure && t.actorSoundFrames == !failure && !t.invalidates);
         CHECK(owner->track.route == original.route && (owner->track.events == original.events) == failure);
         CHECK(owner->runtime.state.nextEvent == 2 + failure && mm_actor_events_count(owner->track.events) == 2 + failure);
         CHECK(mm_actor_events_get_payload(owner->track.events, 1, &changed));
@@ -1268,8 +1263,8 @@ static int actor_edits(void)
             else
                 CHECK(mm_movie_edit_actor(kind, &q, &t.s) == !fail);
             CHECK(t.sceneScopes == 1 && t.contentBindings == 1);
-            CHECK(t.dirty == (!fail && kind != MM_MOVIE_EDIT_ACTOR_SOUND));
-            CHECK(t.invalidates == t.dirty && !t.nuked);
+            CHECK(t.save_state.autosaveDirty == (!fail && kind != MM_MOVIE_EDIT_ACTOR_SOUND));
+            CHECK(t.invalidates == t.save_state.autosaveDirty && !t.nuked);
             if (t.invalidates)
                 CHECK(t.bars == (kind == MM_MOVIE_EDIT_SCALE));
             CHECK(t.restore == (has_undo && fail) && t.commits == (has_undo && !fail));
@@ -1330,7 +1325,7 @@ static int actor_edits(void)
         }
     init(&t);
     q.factor = 0;
-    CHECK(mm_movie_edit_actor(MM_MOVIE_EDIT_SQUASH, &q, &t.s) && !t.actorBindings && !t.dirty &&
+    CHECK(mm_movie_edit_actor(MM_MOVIE_EDIT_SQUASH, &q, &t.s) && !t.actorBindings && !t.save_state.autosaveDirty &&
           t.contentBindings == 1);
     for (type = 0; type < 8; ++type)
     {
@@ -1358,7 +1353,7 @@ static int actor_edits(void)
     init(&t);
     t.selected = NULL;
     CHECK(!mm_movie_step_actor_time(1, &t.s) && t.contentBindings == 1 && !t.actorBindings && !t.lastUndoCalls &&
-          !t.dirty);
+          !t.save_state.autosaveDirty);
     t.scenes.open = NULL;
     CHECK(!mm_movie_step_actor_time(-1, &t.s) && t.sceneScopes == 2 && t.contentBindings == 1 && !t.eventCount);
     init(&t);
@@ -1374,7 +1369,7 @@ static int actor_edits(void)
         t.fail = type == 1 ? FAIL_STAGE : type == 2 ? FAIL_COMMIT : 0;
         CHECK(actor_command(&t, MM_MOVIE_ACTOR_STAGE, 5, NULL) == !type && t.selectionCalls == 1 &&
               t.actor.stage.entrances == 1);
-        CHECK(t.dirty == !type && t.invalidates == !type && !t.bars && t.commits == (type != 1));
+        CHECK(t.save_state.autosaveDirty == !type && t.invalidates == !type && !t.bars && t.commits == (type != 1));
         CHECK(t.actor.stage.owner.runtime.state.onStage == !type);
         CHECK(mm_actor_events_count(t.actor.stage.owner.track.events) == (type ? 0 : 4));
         if (!type)
@@ -1417,7 +1412,7 @@ static void drag_release(void *p, void *handle) { (void)p; release_undo(handle);
 
 static int actor_drag(void)
 {
-    static const int rotate_steps[] = {APPLY, DIRTY, INVALIDATE, COMMIT, UNDO_RELEASE, WORLD_DIRTY, MARK_VIEWS, CURSOR};
+    static const int rotate_steps[] = {APPLY, INVALIDATE, COMMIT, UNDO_RELEASE, WORLD_DIRTY, MARK_VIEWS, CURSOR};
     static const int failure_steps[] = {APPLY, WORLD_DIRTY, MARK_VIEWS, CURSOR};
     Test t;
     MMActorDragUndoServices undo = {0};
@@ -1465,7 +1460,8 @@ static int actor_drag(void)
         CHECK(mm_actor_events_get_payload(t.actor.stage.owner.track.events, 1, &actual) &&
               !memcmp(&actual, &expected, sizeof(actual)));
         CHECK(!drag.undo.single && drag.undo.group == &t.copy && t.undo.refs == 1);
-        CHECK(!t.sceneScopes && t.eventCount == 8 && !memcmp(t.events, rotate_steps, sizeof(rotate_steps)));
+        CHECK(!t.sceneScopes && t.save_state.autosaveDirty && t.eventCount == 7 &&
+              !memcmp(t.events, rotate_steps, sizeof(rotate_steps)));
         stage_fixture_dispose(&t.actor.stage);
     }
 
@@ -1475,7 +1471,8 @@ static int actor_drag(void)
     drag.undo.single = &t.undo;
     t.fail = FAIL_APPLY;
     mm_movie_actor_drag_sample(&drag, &input, &services);
-    CHECK(drag.undo.single == &t.undo && t.eventCount == 4 && !memcmp(t.events, failure_steps, sizeof(failure_steps)));
+    CHECK(drag.undo.single == &t.undo && !t.save_state.autosaveDirty && t.eventCount == 4 &&
+          !memcmp(t.events, failure_steps, sizeof(failure_steps)));
     CHECK(mm_actor_events_count(t.actor.stage.owner.track.events) == 1);
     stage_fixture_dispose(&t.actor.stage);
 
@@ -1576,7 +1573,7 @@ static int scene_edits(void)
             else
                 CHECK(mm_movie_edit_scene(kind, &q, &movie.s) == !fail);
             CHECK(movie.sceneScopes == 1 && t.sceneBindings == 1 && !movie.sceneBindings && !t.sceneScopes);
-            CHECK(movie.dirty == (!fail && kind != MM_MOVIE_EDIT_BACKGROUND_SOUND));
+            CHECK(movie.save_state.autosaveDirty == (!fail && kind != MM_MOVIE_EDIT_BACKGROUND_SOUND));
             CHECK(movie.invalidates == (!fail && kind == MM_MOVIE_EDIT_CAMERA));
             CHECK(t.undo.refs == !fail && !movie.undo.refs);
             CHECK(track->rows.count == (MMU32)(!fail && kind != MM_MOVIE_EDIT_TRANSITION));
@@ -1634,7 +1631,7 @@ static int scene_edits(void)
         CHECK(mm_movie_edit_scene(MM_MOVIE_EDIT_BACKGROUND_SOUND, &q, &t.s));
         packet = mm_scene_track_payload(track, 0, NULL);
         CHECK(packet->vlm == ((missing & 1) ? 83 : 101) && packet->sty == ((missing & 2) ? 4 : 3));
-        CHECK(!t.sound_cache.live && t.sound_cache.destroyed == !!missing && !t.dirty);
+        CHECK(!t.sound_cache.live && t.sound_cache.destroyed == !!missing && !t.save_state.autosaveDirty);
         CHECK(q.volume == ((missing & 1) ? -1 : 101) && q.style == ((missing & 2) ? 0 : 3));
         if (missing)
             CHECK(t.events[0] == SOUND_FETCH && t.events[1] == SOUND_RELEASE && t.events[2] == APPLY);
@@ -1666,7 +1663,7 @@ static int scene_edits(void)
     open_movie_sound(&t);
     q.volume = -1;
     CHECK(!mm_movie_edit_scene(MM_MOVIE_EDIT_BACKGROUND_SOUND, &q, &t.s) && !t.sceneBindings && !t.sound_cache.live &&
-          !t.dirty);
+          !t.save_state.autosaveDirty);
     CHECK(t.eventCount == 1 && t.events[0] == SOUND_FETCH && !t.sound_cache.destroyed);
     lookup_sound_close(&t.sound_cache);
     return 0;
@@ -1735,7 +1732,7 @@ static int pasting(void)
         t.selected = &t.fresh;
         CHECK(paste_route(&t, t.fresh.stage.owner.track.route) == !fault);
         CHECK(t.clipboardScopes == 1 && t.clipboardBindings == 1 && !t.placeCalls);
-        CHECK(!t.copy.refs && t.undo.refs == !fault && t.dirty == !fault && t.invalidates == !fault);
+        CHECK(!t.copy.refs && t.undo.refs == !fault && t.save_state.autosaveDirty == !fault && t.invalidates == !fault);
         CHECK(mm_actor_path_count(t.actor.stage.owner.track.route) == (fault ? 1 : 2));
         CHECK(mm_actor_events_count(t.actor.stage.owner.track.events) == (fault ? 1 : 4));
         CHECK(mm_actor_path_count(t.fresh.stage.owner.track.route) == 2 &&
@@ -1766,7 +1763,7 @@ static int pasting(void)
     t.fresh.stage.owner.runtime.actor = 6;
     t.fresh.stage.owner.runtime.state.cel = 123;
     CHECK(!paste_route(&t, t.fresh.stage.owner.track.route) && !t.undoOnFresh && t.undo.actor_state.actor_id == 5 &&
-          t.scene_owner.selected_actor == &t.fresh && !t.copy.refs && !t.dirty);
+          t.scene_owner.selected_actor == &t.fresh && !t.copy.refs && !t.save_state.autosaveDirty);
     CHECK(mm_actor_path_count(t.actor.stage.owner.track.route) == 1 &&
           mm_actor_events_count(t.actor.stage.owner.track.events) == 1);
     CHECK(t.fresh.stage.owner.runtime.state.cel == 123 && mm_actor_path_count(t.fresh.stage.owner.track.route) == 2 &&
@@ -2021,7 +2018,7 @@ static int insertion(void)
         CHECK(!actor_command(&t, MM_MOVIE_ACTOR_INSERT, 0, &tag));
         CHECK(t.begin == 1 && t.end == 1 && t.events[0] == BEGIN && t.events[1] == CACHE && t.events[2] == END &&
               !t.cacheBackground);
-        CHECK(!t.fresh.refs && !t.dirty && !t.invalidates);
+        CHECK(!t.fresh.refs && !t.save_state.autosaveDirty && !t.invalidates);
     }
     return 0;
 }
@@ -2088,6 +2085,7 @@ static MMMovieSceneServices background_scenes(Test *t)
     s.context = t;
     s.state = &t->scenes;
     s.movie = &t->data;
+    s.save_state = &t->save_state;
     s.autosave = s.make_resources = s.use_temporary = allow;
     s.stop_loops = s.memory_cleanup = ignore_change;
     s.create = create_background_scene;
@@ -2103,7 +2101,7 @@ static MMMovieSceneServices background_scenes(Test *t)
     s.edit = edit_background_movie;
     s.write = write_background_scene;
     s.save = save_background_archive;
-    s.remove_actors = s.add_actors = s.dirty = s.rollcall_changed = ignore_change;
+    s.remove_actors = s.add_actors = s.rollcall_changed = ignore_change;
     s.sounds_enabled = sounds;
     s.play_sound = play;
     s.flush_sound = flush;
@@ -2160,7 +2158,8 @@ static int backgrounds(void)
                      : fault == 5 ? FAIL_COMMIT
                                   : 0;
             CHECK(mm_movie_add_background(&tag, &t.s) == !fault && t.sceneScopes == 1);
-            CHECK(t.begin == 1 && t.end == 1 && t.cacheBackground && t.dirty == !fault && t.invalidates == !fault);
+            CHECK(t.begin == 1 && t.end == 1 && t.cacheBackground && t.save_state.autosaveDirty == !fault &&
+                  t.invalidates == !fault);
             CHECK(t.newScene == (fault != 1) && t.removeScene == (fault >= 3));
             CHECK(t.data.sceneCount == (fault ? 3 : 4) && t.scenes.index == (fault ? 2 : 3));
             CHECK(t.played == (enabled && !fault) && t.flushed == ((!enabled && !fault) || fault >= 3));
@@ -2198,7 +2197,8 @@ static int backgrounds(void)
         mm_background_owner_camera(t.scene_owner.background)->current = t.camera = 2;
         t.fail = fault == 1 ? FAIL_BACKGROUND : fault == 2 ? FAIL_NEW_UNDO : fault == 3 ? FAIL_COMMIT : 0;
         CHECK(mm_movie_add_background(&tag, &t.s) == !fault && t.sceneScopes == 1);
-        CHECK(!t.newScene && !t.removeScene && !t.played && t.dirty == !fault && t.undo.refs == !fault);
+        CHECK(!t.newScene && !t.removeScene && !t.played && t.save_state.autosaveDirty == !fault &&
+              t.undo.refs == !fault);
         CHECK(t.scene_owner.tracks[MM_SCENE_STARTS].rows.count == 1);
         CHECK(t.scene_owner.background_tag.number == (fault ? 11 : tag.number));
         if (fault)

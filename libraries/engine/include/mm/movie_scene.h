@@ -46,6 +46,7 @@ extern "C"
         MMI32 index;
     } MMMovieScenes;
     struct MMMovieSaveServices;
+    struct MMMovieSaveState;
     struct MMSceneRuntimeServices;
     struct MMSceneContentServices;
     typedef struct MMMovieSceneServices
@@ -53,6 +54,7 @@ extern "C"
         void *context;
         MMMovieScenes *state;
         MMMovieState *movie;
+        struct MMMovieSaveState *save_state; /* The document's save state for scene mutations. */
         const struct MMMovieSaveServices *working_save;
         /* Alternate archive operations when a working save provider is absent. */
         int (*autosave)(void *), (*make_resources)(void *), (*use_temporary)(void *);
@@ -76,7 +78,7 @@ extern "C"
         void (*archive_issue)(void *, int issue);
         void (*missing_link)(void *);
         void (*remove_actors)(void *scene), (*add_actors)(void *scene);
-        void (*dirty)(void *), (*rollcall_changed)(void *), (*switch_error)(void *);
+        void (*rollcall_changed)(void *), (*switch_error)(void *);
         int (*sounds_enabled)(void *);
         void (*play_sound)(void *), (*flush_sound)(void *);
         void *(*new_undo)(void *, MMMovieSceneUndoRecord **record);

@@ -32,8 +32,7 @@ enum
     SET_ID,
     ROLL_CHANGED,
     ACTOR_RELEASE,
-    INSTALL_BODY,
-    DIRTY
+    INSTALL_BODY
 };
 enum
 {
@@ -70,6 +69,7 @@ typedef struct Body
 } Body;
 struct Test
 {
+    MMMovieSaveState save_state;
     MMMovieContentServices s;
     MMTagServices tags;
     MMMovieState data;
@@ -95,7 +95,7 @@ struct Test
     int registered, replayed;
     int template_refs, costume_attempts, roll_changes;
     int fail, events[128], n, refs, opened, closed, textRefs, writes;
-    int dirty, invalidates, bars, releases, installed, actor_factory_calls, cacheBegin, cacheEnd;
+    int invalidates, bars, releases, installed, actor_factory_calls, cacheBegin, cacheEnd;
     int scope_calls, in_scope, switch_cache;
     void *writtenResources, *openedResources;
 };
@@ -510,12 +510,6 @@ static void roll_changed(void *p)
     note(t, ROLL_CHANGED);
     ++t->roll_changes;
 }
-static void dirty(void *p)
-{
-    Test *t = p;
-    note(t, DIRTY);
-    ++t->dirty;
-}
 static void invalidate(void *p, int bars)
 {
     Test *t = p;
@@ -603,7 +597,7 @@ static void init(Test *t)
     e->actor_undo = bind_history;
     e->subroute = bind_text_replay;
     e->costume = bind_costume;
-    e->dirty = dirty;
+    e->save_state = &t->save_state;
     e->invalidate = invalidate;
     e->cache_tag = cache;
     e->long_op = long_op;
@@ -656,7 +650,8 @@ static int material(void)
         CHECK(mm_movie_insert_material(owner, &output, &written, &t, with_edit_scenes, &t.tags) == !fault);
         CHECK(t.scope_calls == 1 && !t.in_scope);
         CHECK(written == !fault);
-        CHECK(t.writes == (fault != 1) && t.archive.archive.index.count == (unsigned)!fault && !t.dirty && !t.invalidates);
+        CHECK(t.writes == (fault != 1) && t.archive.archive.index.count == (unsigned)!fault &&
+              !t.save_state.autosaveDirty && !t.invalidates);
         if (written)
         {
             CHECK(output.sid == 0 && output.type == MM_MATERIAL_CHUNK && output.number == 0);
@@ -692,7 +687,7 @@ static int inserting(void)
             t.data.resources = NULL;
         CHECK(!mm_movie_insert_text(&t.name, 4, &font, &t.s));
         CHECK(t.scope_calls == 1 && !t.in_scope);
-        CHECK(!t.textRefs && !t.refs && t.opened == t.closed && !t.dirty && !t.invalidates);
+        CHECK(!t.textRefs && !t.refs && t.opened == t.closed && !t.save_state.autosaveDirty && !t.invalidates);
         CHECK(t.actor_factory_calls == (t.fail == FAIL_ACTOR) && t.cacheBegin == t.cacheEnd);
         if (t.fail != FAIL_TEXT && t.fail != FAIL_RESOURCE_PATH && t.fail != FAIL_TEMP)
             CHECK(t.writtenResources == &t.before);
@@ -748,7 +743,7 @@ static int changing(void)
         if (t.fail == FAIL_COSTUME)
             costumes = &preview;
         CHECK(mm_movie_change_text(&t.actor, &t.name, 4, &font, costumes, &t.s) == !fault);
-        CHECK(!t.textRefs && t.refs == (fault ? 0 : 2) && t.dirty == !fault && !t.invalidates);
+        CHECK(!t.textRefs && t.refs == (fault ? 0 : 2) && t.save_state.autosaveDirty == !fault && !t.invalidates);
         CHECK(!t.releases && t.installed == !fault);
         CHECK(t.roll_changes == !fault);
         CHECK(t.actor.owner.runtime.body == &t.body && t.body.refs == 1 && !t.staged_body.refs && t.template_refs == 1);
@@ -758,11 +753,12 @@ static int changing(void)
                                       t.fail == FAIL_REGISTER ? 11 : 10));
         if (!fault)
         {
-            const int suffix[] = {SET_ID, OPEN, INSTALL_BODY, ROLL_CHANGED, CLOSE, DIRTY};
+            const int suffix[] = {SET_ID, OPEN, INSTALL_BODY, ROLL_CHANGED, CLOSE};
             CHECK(mm_rollcall_table_extra(&t.data.actors, 0, &row));
             CHECK(t.actor.owner.runtime.actor == 10 && t.actor.owner.runtime.state.cel == 99 &&
                   t.body.shape == 99 && row.data.reference_count == 1);
-            CHECK(t.n >= 6 && !memcmp(t.events + t.n - 6, suffix, sizeof(suffix)));
+            CHECK(t.n >= (int)(sizeof(suffix) / sizeof(*suffix)) &&
+                  !memcmp(t.events + t.n - sizeof(suffix) / sizeof(*suffix), suffix, sizeof(suffix)));
             CHECK(mm_rollcall_table_name(&t.data.actors, 1, &name, &length) && length == 2 && !memcmp(name, " A", length));
             CHECK(mm_rollcall_table_extra(&t.data.actors, 1, &row));
             font = mm_movie_rollcall_tag(&row);

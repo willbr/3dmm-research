@@ -52,6 +52,7 @@ extern "C"
     typedef struct MMMovieEditServices
     {
         void *context;
+        struct MMMovieSaveState *save_state; /* The document's save state for movie edits. */
         MMMovieRollCallServices rollcall;
         MMMovieSceneScope with_scenes;
         void *(*first_view)(void *), *(*new_actor)(void *, const MMTag *);
@@ -70,8 +71,7 @@ extern "C"
         int (*cache_tag)(void *, const MMTag *, int background);
         void (*default_title)(void *);
         MMSoundLookup sound_lookup;
-        void (*dirty)(void *), (*invalidate)(void *, int scrollbars), (*actor_nuked)(void *),
-            (*diagnostic)(void *, int);
+        void (*invalidate)(void *, int scrollbars), (*actor_nuked)(void *), (*diagnostic)(void *, int);
         const MMMovieUndoServices *undo; /* Borrowed by edits that update movie history. */
     } MMMovieEditServices;
 

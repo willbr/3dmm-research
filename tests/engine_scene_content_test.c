@@ -37,6 +37,7 @@ typedef struct Undo
 } Undo;
 struct Test
 {
+    MMMovieSaveState save_state;
     MMSceneContentServices s;
     MMSceneContentUndoServices us;
     MMMovieScenes scenes;
@@ -778,7 +779,7 @@ static void test_movie_actor_membership(void)
     edit.place_actor = place_movie_actor;
     edit.long_op = movie_actor_long_op;
     edit.cache_tag = cache_movie_actor;
-    edit.dirty = dirty;
+    edit.save_state = &t.save_state;
     edit.invalidate = clipboard_invalidate;
     edit.actor_nuked = movie_actor_nuked;
     edit.rollcall.data = &movie;
@@ -790,9 +791,10 @@ static void test_movie_actor_membership(void)
     CHECK(mm_rollcall_table_add(&movie.actors, "Neighbor", 8, &row));
     t.roll_fail = 1;
     CHECK(!mm_movie_actor_command(&insert, &edit) && !t.live && !t.starts->rows.count && !t.owner.selected_actor);
-    CHECK(!t.dirty && !t.invalid && t.actor_cache_ops == 2);
+    CHECK(!t.save_state.autosaveDirty && !t.dirty && !t.invalid && t.actor_cache_ops == 2);
     t.roll_fail = 0;
-    CHECK(mm_movie_actor_command(&insert, &edit) && t.live == 1 && t.actor_cache_ops == 4);
+    CHECK(mm_movie_actor_command(&insert, &edit) && t.live == 1 && t.actor_cache_ops == 4 &&
+          t.save_state.autosaveDirty);
     first = t.owner.selected_actor;
     CHECK(first && first->refs == 1 && first->stage.owner.runtime.state.onStage);
     CHECK(mm_movie_actor_command(&choose, &edit) && t.live == 2 && t.placement == 1);
@@ -871,7 +873,7 @@ static void test_actor_clipboard(void)
         edit.context = &t;
         edit.first_view = clipboard_view;
         edit.place_actor = clipboard_place;
-        edit.dirty = dirty;
+        edit.save_state = &t.save_state;
         edit.invalidate = clipboard_invalidate;
         edit.rollcall.context = &t;
         edit.rollcall.data = &movie;
@@ -890,6 +892,7 @@ static void test_actor_clipboard(void)
         CHECK(t.movie_edit_binds == 1 && t.clipboard_save_attempts == (outcome == SAVE_FAILED));
         CHECK(t.placement == (outcome == PASTE_OK ? 1 : outcome == RENAME_FAILED ? 2 : 0));
         CHECK(t.live == (outcome == PASTE_OK) && t.starts->rows.count == (outcome == PASTE_OK));
+        CHECK(t.save_state.autosaveDirty == (outcome == PASTE_OK || outcome == RENAME_FAILED));
         CHECK(mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) == (outcome == PASTE_OK));
         CHECK((t.owner.selected_actor != NULL) == (outcome == PASTE_OK));
         CHECK(mm_actor_events_count(clipboard.payload.track.events) == 1);
