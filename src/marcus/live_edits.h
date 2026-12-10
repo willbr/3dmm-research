@@ -1,5 +1,6 @@
 #ifndef MARCUS_LIVE_EDITS_H
 #define MARCUS_LIVE_EDITS_H
+#include "archive_file.h"
 #include "journal_ref.h"
 #include "live_document.h"
 #include "mm/movie_scene_journal.h"
@@ -10,11 +11,13 @@
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 struct MarcusEditFile
 {
     using Payload = std::shared_ptr<MarcusMovieFile>;
-    using Lease = std::unique_ptr<MarcusFileLease, decltype(&marcus_file_lease_release)>;
+    using Lease = MarcusFileRef;
 
     static const MMMovieEditFileServices *Services()
     {
@@ -24,9 +27,12 @@ struct MarcusEditFile
     {
         if (!file)
             return {nullptr, marcus_file_lease_release};
+        std::string path;
+        if constexpr (std::is_same_v<T, MarcusMovieFile>)
+            path = file->path.u8string();
         using Reference = std::shared_ptr<T>;
-        auto *lease = marcus_file_lease_create(new Reference(file),
-            [](void *p) noexcept { delete static_cast<Reference *>(p); });
+        auto *lease = marcus_file_lease_create_path(new Reference(file),
+            [](void *p) noexcept { delete static_cast<Reference *>(p); }, path.empty() ? nullptr : path.c_str());
         if (!lease)
             throw std::bad_alloc();
         return {lease, marcus_file_lease_release};
@@ -41,5 +47,23 @@ struct MarcusEditFile
     {
         return {static_cast<MarcusFileLease *>(marcus_file_lease_pin(lease)), marcus_file_lease_release};
     }
+};
+
+struct MarcusDraftStage
+{
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
+    const std::string temporary = [] {
+        std::error_code error;
+        return std::filesystem::temp_directory_path(error).u8string();
+    }();
+    MarcusFileLease *pending = nullptr;
+
+    MarcusDraftStage() = default;
+    MarcusDraftStage(const MarcusDraftStage &) = delete;
+    MarcusDraftStage &operator=(const MarcusDraftStage &) = delete;
+    ~MarcusDraftStage() { marcus_file_lease_release(pending); }
+
+    MarcusEventFiles Files() { return {&profile, temporary.c_str(), &pending}; }
+    MarcusFileLease *Take() { return std::exchange(pending, nullptr); }
 };
 #endif

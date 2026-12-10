@@ -1,4 +1,5 @@
 #include "object_clipboard.h"
+#include "journal_owner.h"
 #include "mm/archive_reader.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/movie_data.h"
@@ -45,11 +46,11 @@ int marcus_actor_clipboard_paste(const MarcusActorPasteRequest *request, const M
                                 int *object, const MarcusActorPasteHost *host, MarcusClipboardError *error)
 {
     const MarcusActorEditScene *scene = &request->scene;
-    const MMPrivateArchiveProfile profile = marcus_archive_profile();
     MMMovieActorMembership member = {0};
-    MarcusActorPasteArchive archive;
     MarcusActorEditDraft draft;
     ActorPasteSources sources;
+    void *file = NULL;
+    const char *candidate, *track;
 
     if (!clipboard || !marcus_actor_edit_scene(scene, &member.actor.scene))
         return MARCUS_ACTOR_CLIPBOARD_DESTINATION;
@@ -60,20 +61,22 @@ int marcus_actor_clipboard_paste(const MarcusActorPasteRequest *request, const M
     sources.retail = *request->retail_source;
     if (!mm_movie_source_ids_take(request->sources, sources.retail, &member.actor.source))
         return MARCUS_ACTOR_CLIPBOARD_SOURCES;
-    if (host->archive(host->context, &archive) <= 0)
+    track = marcus_file_lease_path(host->track);
+    candidate = track ? marcus_event_file_stage(host->files, NULL, &file) : NULL;
+    if (!candidate)
         return MARCUS_ACTOR_CLIPBOARD_FAILED;
 
-    sources.generated = archive.generated;
+    sources.generated = marcus_file_lease_generated(file);
     sources.ids = request->sources;
     sources.allocation_failure = 0;
-    if (!marcus_archive_prepare_paste(clipboard, archive.track, archive.candidate, &member, scene->frame,
-                                      sources.retail, &sources, assign_source, &profile, mm_native_text_host(),
+    if (!marcus_archive_prepare_paste(clipboard, track, candidate, &member, scene->frame,
+                                      sources.retail, &sources, assign_source, host->files->profile, mm_native_text_host(),
                                       MM_MOVIE_CREATOR, error))
         return sources.allocation_failure ? MARCUS_ACTOR_CLIPBOARD_MEMORY : MARCUS_ACTOR_CLIPBOARD_ARCHIVE;
     if (host->edit.begin(host->edit.context, 0, &draft) <= 0)
         return MARCUS_ACTOR_CLIPBOARD_FAILED;
     if (!mm_movie_membership_journal_add_paste(draft.members, &member.actor, member.draft.source.name,
-                                               member.draft.source.browser_flags, draft.file))
+                                               member.draft.source.browser_flags, file))
         return MARCUS_ACTOR_CLIPBOARD_MEMORY;
     return marcus_actor_edit_publish(request->ids, &member.actor, object, &host->edit)
         ? MARCUS_ACTOR_CLIPBOARD_OK : MARCUS_ACTOR_CLIPBOARD_FAILED;

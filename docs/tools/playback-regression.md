@@ -47001,3 +47001,32 @@ Mixed PCM still differed from retail. Marcus timing and sound requests
 and continuous image alignment for both ports remained inconclusive.
 
 Evidence is in `tmp/c89-marcus-working-files`.
+
+## C89 Marcus draft file leases (10 December 2026)
+
+Actor tracks, text templates, caption edits, sound edits, clipboard
+archives and storyboards now stage and open through C89 file leases.
+The checks exercised failed caption staging, retained files after a
+replacement draft, clipboard paste, and isolated text, frame and timing
+previews. The isolated workspace directories were empty after the tests.
+
+All 37 selected SDL x64 checks, 32 standalone x86 checks, two Classic
+x86 format checks, and seven Marcus headless checks passed. The x64
+checks included strict Marcus C89. All nine changed Marcus C sources
+compiled for x86. Native movie and scene traces matched on SDL x64
+and Classic x86, and six Marcus sound-edit saves matched the previous
+build byte for byte. Marcus relaunched after the rebuild.
+
+Three storyboard VMMs reproduced 48 background payloads and child
+links, seven seek images, four scene ranges, and dependency order.
+The 32-bit ASM worker was unavailable.
+
+Suite `20261210T090019Z-e7426921` completed 18 runs across Studio,
+Marcus and retail. Both ports matched all eight retail seek images
+on the ordinary saves and 59 of 60 on the sampled-audio movie. Both
+ports reproduced the previous seek hashes and playback verdicts.
+The sampled-audio image and PCM differences and Studio's existing
+timing differences persisted. Marcus timing and sound requests and
+continuous image alignment for both ports remained inconclusive.
+
+Evidence is in `tmp/c89-marcus-draft-leases`.

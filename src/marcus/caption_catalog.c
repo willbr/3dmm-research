@@ -308,7 +308,7 @@ static int prepare_caption_draft(const MarcusCaptionList *list, int index, const
     if (entry)
     {
         const char *path = marcus_scene_archive_path(archive_source, &host->archive);
-        file = path && *path ? mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, host->archive.profile) : NULL;
+        file = path && *path ? mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, host->archive.drafts.profile) : NULL;
         if (!file)
             return MARCUS_CAPTION_CATALOG_OPEN;
         editor = mm_private_archive_editor(file);
@@ -317,10 +317,10 @@ static int prepare_caption_draft(const MarcusCaptionList *list, int index, const
     }
     else
     {
-        editor.text_unit = host->archive.profile->unit;
-        editor.system = host->archive.profile->encoding;
+        editor.text_unit = host->archive.drafts.profile->unit;
+        editor.system = host->archive.drafts.profile->encoding;
         editor.big_endian = *(const unsigned char *)&order == 0;
-        archive = mm_rich_text_file_archive(&editor, NULL, host->archive.profile->swapped_unicode_encoding);
+        archive = mm_rich_text_file_archive(&editor, NULL, host->archive.drafts.profile->swapped_unicode_encoding);
     }
     source.archive = &archive;
     source.encoding = host->encoding;
@@ -358,7 +358,7 @@ static int caption_draft_scene(MMPrivateArchive *file, const MarcusSceneArchiveS
         return MARCUS_CAPTION_CATALOG_OPEN;
     if (!*path)
         return MARCUS_CAPTION_CATALOG_OK;
-    base = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, host->archive.profile);
+    base = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, host->archive.drafts.profile);
     if (!base)
         return MARCUS_CAPTION_CATALOG_OPEN;
     *detail = mm_scene_caption_copy(base, list->scene, file, *number);
@@ -611,11 +611,11 @@ static int load_live_catalog(MarcusCaptionList *list, const MarcusSceneArchiveSo
         return MARCUS_CAPTION_CATALOG_OPEN;
     if (!*path)
         return MARCUS_CAPTION_CATALOG_OK;
-    file = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, host->archive.profile);
+    file = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, host->archive.drafts.profile);
     if (!file)
         return MARCUS_CAPTION_CATALOG_OPEN;
     status = load_catalog(list, file, source->mounted ? source->mounted->chunk : list->scene,
-                          host->encoding, host->archive.profile->encoding,
+                          host->encoding, host->archive.drafts.profile->encoding,
                           session, detail);
     mm_private_archive_close(file);
     return status;

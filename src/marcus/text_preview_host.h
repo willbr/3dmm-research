@@ -23,5 +23,8 @@ int marcus_text_preview_prepare(MarcusPlayer *, int object, const MarcusText *, 
 
 #ifdef __cplusplus
 }
+#include "journal_owner.h"
+/* Transfer the prepared template lease to the isolated preview. */
+MarcusFileRef MarcusPrepareTextPreview(MarcusPlayer *, int object, const MarcusText &);
 #endif
 #endif

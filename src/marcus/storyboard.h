@@ -3,6 +3,7 @@
 #include "player.h"
 #include "storyboard_edit_data.h"
 #ifdef __cplusplus
+#include "journal_owner.h"
 #include "movie_input.h"
 #include "storyboard_store.h"
 #include "mm/archive_types.h"
@@ -45,7 +46,7 @@ struct MarcusStoryboard
 };
 struct MarcusBoardArchive
 {
-    std::shared_ptr<MarcusMovieFile> file;
+    MarcusFileRef file;
     MMU32 background;
 };
 bool MarcusBoardValid(const MarcusStoryboard &board);
@@ -63,8 +64,6 @@ unsigned MarcusBoardHSV(float hue, float saturation, float value);
 std::array<float, 3> MarcusBoardToHSV(unsigned rgb);
 int MarcusBoardAddColour(MarcusStoryboard &board, unsigned rgb);
 bool MarcusGetStoryboardPalette(MarcusPlayer *player, MarcusBoardPalette &palette);
-// Private, self-contained template for the isolated text-dialog preview.
-std::shared_ptr<MarcusMovieFile> MarcusPrepareTextPreview(MarcusPlayer *player, int object, const MarcusText &text);
 bool MarcusGetStoryboardColours(MarcusPlayer *player, MarcusBoardPaintColours &colours);
 // Drawing uses integer stamps and interpolation, with no smoothing or alpha blending.
 void MarcusBoardStroke(MarcusBoardAngle &angle, int x0, int y0, int x1, int y1, int size, unsigned char colour);

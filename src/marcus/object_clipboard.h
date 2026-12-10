@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-struct MMMovieGeneratedSources;
+struct MarcusFileLease;
 
 typedef struct MarcusActorCopyRequest
 {
@@ -35,18 +35,13 @@ typedef struct MarcusActorPasteRequest
     const MMI32 *retail_source;
 } MarcusActorPasteRequest;
 
-typedef struct MarcusActorPasteArchive
-{
-    const char *track, *candidate;
-    struct MMMovieGeneratedSources *generated;
-} MarcusActorPasteArchive;
-
 typedef struct MarcusActorPasteHost
 {
     MarcusActorEditHost edit;
     void *context;
     int (*cancel_previews)(void *);
-    int (*archive)(void *, MarcusActorPasteArchive *);
+    const struct MarcusEventFiles *files;
+    const struct MarcusFileLease *track;
 } MarcusActorPasteHost;
 
 enum

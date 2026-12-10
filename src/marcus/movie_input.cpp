@@ -48,7 +48,6 @@ struct MarcusMovieInput::Impl
 };
 MarcusMovieFile::~MarcusMovieFile()
 {
-    mm_movie_generated_sources_clear(&actorSources);
     fonts.reset();
     marcus_zip_stage_close(&zipStage);
 }

@@ -65,8 +65,7 @@ typedef struct MarcusSoundPreviewHost
     void *context;
     const char *directory;
     int (*mount_retail)(void *);
-    const char *(*stage_file)(void *, void **file);
-    const MMPrivateArchiveProfile *profile;
+    MarcusEventFiles drafts;
     int (*mount_file)(void *, MMI32 source, void *file);
     int (*play)(void *, const struct MMPreviewCue *);
 } MarcusSoundPreviewHost;

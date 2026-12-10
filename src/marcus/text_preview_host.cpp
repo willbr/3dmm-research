@@ -4,15 +4,6 @@
 #include <SDL3/SDL.h>
 #include <exception>
 
-namespace
-{
-struct TextDraftFile
-{
-    std::shared_ptr<MarcusMovieFile> file;
-    std::string path;
-};
-}
-
 extern "C" int marcus_text_preview_prepare(MarcusPlayer *player, int object, const MarcusText *text,
                                             MarcusTextPreviewDraft *draft, char *error, size_t capacity)
 try
@@ -23,11 +14,8 @@ try
         SDL_strlcpy(error, marcus_error(player), capacity);
         return 0;
     }
-    auto owner = std::make_unique<TextDraftFile>();
-    owner->path = file->path.u8string();
-    owner->file = std::move(file);
-    *draft = {owner->path.c_str(), owner.get(), [](void *p) { delete static_cast<TextDraftFile *>(p); }};
-    owner.release();
+    const auto path = marcus_file_lease_path(file.get());
+    *draft = {path, file.release(), marcus_file_lease_release};
     return 1;
 }
 catch (const std::exception &e) { SDL_strlcpy(error, e.what(), capacity); return -1; }

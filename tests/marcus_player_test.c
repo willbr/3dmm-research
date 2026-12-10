@@ -2049,21 +2049,6 @@ failed:
     return ok && probe.available == probe.released;
 }
 
-typedef struct CaptionStageProbe
-{
-    int calls;
-    const void *copy;
-} CaptionStageProbe;
-
-static const char *caption_unavailable_copy(void *p, const void *copy, void **file)
-{
-    CaptionStageProbe *stage = p;
-    ++stage->calls;
-    stage->copy = copy;
-    *file = stage;
-    return NULL;
-}
-
 static int cancel_caption_list(void *context)
 {
     int *calls = context;
@@ -2119,7 +2104,8 @@ static int check_caption_catalog(MarcusPlayer *player)
     MarcusCaptionArchiveHost host = {0};
     MarcusSceneArchiveSource source = {0};
     MMMovieSceneArchiveEdit mounted = {0};
-    CaptionStageProbe stage = {0};
+    MarcusFileLease *pending = NULL;
+    int released = 0;
     MMU32 draft = 77;
     void *draft_file = NULL;
     char text[] = "Original";
@@ -2145,27 +2131,31 @@ static int check_caption_catalog(MarcusPlayer *player)
     entry.text = text;
     active.entries = &entry;
     active.count = 1;
-    host.archive.context = &stage;
-    host.archive.stage = caption_unavailable_copy;
+    host.archive.drafts.temporary_parent = "";
+    host.archive.drafts.pending = &pending;
     CHECK(marcus_caption_catalog_save(&active, 0, &defaults, text, &source, &host, &draft, &draft_file, &detail) ==
           MARCUS_CAPTION_CATALOG_NO_CHANGE);
     CHECK(marcus_caption_catalog_save(&active, -1, &defaults, "", &source, &host, &draft, &draft_file, &detail) ==
           MARCUS_CAPTION_CATALOG_EDIT);
-    CHECK(detail == MM_CAPTION_EDIT_TEXT_LIMIT && !stage.calls);
+    CHECK(detail == MM_CAPTION_EDIT_TEXT_LIMIT && !pending);
     CHECK(marcus_caption_catalog_save(&active, -1, NULL, NULL, &source, &host, &draft, &draft_file, &detail) ==
           MARCUS_CAPTION_CATALOG_INPUT);
     memset(defaults.font, 'x', sizeof(defaults.font));
     CHECK(marcus_caption_catalog_save(&active, 0, &defaults, text, &source, &host, &draft, &draft_file, &detail) ==
           MARCUS_CAPTION_CATALOG_INPUT);
-    CHECK(!stage.calls && !marcus_caption_catalog_valid_edit(&active, 0, NULL, NULL, 0));
+    CHECK(!pending && !marcus_caption_catalog_valid_edit(&active, 0, NULL, NULL, 0));
     CHECK(marcus_caption_catalog_save(&active, 0, NULL, NULL, &source, &host, &draft, &draft_file, &detail) ==
-          MARCUS_CAPTION_CATALOG_OPEN && stage.calls == 1 && !stage.copy && draft == 77 && !draft_file);
-    mounted.file = &draft;
+          MARCUS_CAPTION_CATALOG_OPEN && !pending && draft == 77 && !draft_file);
+    mounted.file = marcus_file_lease_create_path(&released, count_edit_file_release, "staged-caption.3mm");
+    CHECK(mounted.file);
     source.mounted = &mounted;
+    CHECK(!strcmp(marcus_scene_archive_path(&source, &host.archive), "staged-caption.3mm"));
     CHECK(marcus_caption_catalog_save(&active, 0, NULL, NULL, &source, &host, &draft, &draft_file, &detail) ==
-          MARCUS_CAPTION_CATALOG_OPEN && stage.calls == 2 && stage.copy == mounted.file && draft == 77 && !draft_file);
+          MARCUS_CAPTION_CATALOG_OPEN && !pending && !released && draft == 77 && !draft_file);
     ok = 1;
 failed:
+    marcus_file_lease_release(pending);
+    marcus_file_lease_release(mounted.file);
     marcus_captions_destroy(list);
     return ok;
 }

@@ -18,6 +18,8 @@ typedef struct MarcusSceneArchiveOwner MarcusSceneArchiveOwner;
 typedef struct MarcusStoryboardOwner MarcusStoryboardOwner;
 typedef struct MarcusFileLease MarcusFileLease;
 struct MarcusBoardStore;
+struct MMVmmWork;
+struct MMMovieGeneratedSources;
 
 typedef struct MarcusSceneJournal
 {
@@ -58,7 +60,14 @@ MarcusSceneJournal *marcus_scene_owner_draft(MarcusSceneJournalOwner *);
 /* Take the native file payload, even on allocation failure. Release may run
  * on a worker. The payload stays valid while the caller holds a reference. */
 MarcusFileLease *marcus_file_lease_create(void *payload, void (*release)(void *));
+/* Copy a UTF-8 path into a lease that also owns a host payload. */
+MarcusFileLease *marcus_file_lease_create_path(void *payload, void (*release)(void *), const char *path);
+/* Take the workspace even on failure. Its reserved path is borrowed. */
+MarcusFileLease *marcus_file_lease_take_work(struct MMVmmWork *, const char *path);
+const char *marcus_file_lease_path(const void *lease);
 const void *marcus_file_lease_payload(const void *lease);
+/* Populate generated source bindings before publishing the lease. */
+struct MMMovieGeneratedSources *marcus_file_lease_generated(MarcusFileLease *);
 void *marcus_file_lease_pin(const void *lease);
 void marcus_file_lease_release(void *lease);
 const MMMovieEditFileServices *marcus_file_lease_services(void);
@@ -96,5 +105,7 @@ struct MarcusBoardStore *marcus_storyboard_owner_draft(MarcusStoryboardOwner *);
 
 #ifdef __cplusplus
 }
+#include <memory>
+using MarcusFileRef = std::unique_ptr<MarcusFileLease, decltype(&marcus_file_lease_release)>;
 #endif
 #endif

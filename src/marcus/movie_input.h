@@ -3,7 +3,6 @@
 #include "player.h"
 #include "movie_stage.h"
 #include "movie_zip.h"
-#include "mm/movie_content_resolver.h"
 #include "mm/v3dmm.h"
 #include <filesystem>
 #include <cstdint>
@@ -22,16 +21,13 @@ struct MarcusMovieFile
     std::filesystem::path fontDirectory;
     std::filesystem::path contentOrigin;
     std::shared_ptr<MarcusMovieFile> origin; // Retains ZIP/VMM dependencies and fonts for private edits.
-    MMMovieGeneratedSources actorSources;
     std::shared_ptr<MarcusBundledFonts> fonts;
     // Helpers borrow the same private font cache; they never install fonts.
     void LoadFonts(const std::filesystem::path &directory);
     explicit MarcusMovieFile(std::filesystem::path path,
         MM::V3dmm::WorkingFiles ownedWork = {nullptr, mm_vmm_work_close})
         : path(std::move(path)), work(std::move(ownedWork))
-    {
-        if (!mm_movie_generated_sources_init(&actorSources, nullptr)) throw std::bad_alloc();
-    }
+    {}
     MarcusMovieFile(const MarcusMovieFile &) = delete;
     MarcusMovieFile &operator=(const MarcusMovieFile &) = delete;
     ~MarcusMovieFile();

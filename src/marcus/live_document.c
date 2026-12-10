@@ -27,8 +27,8 @@ MarcusSceneArchiveSource marcus_scene_archive_source(const MMMovieSceneArchiveJo
 const char *marcus_scene_archive_path(const MarcusSceneArchiveSource *source, const MarcusSceneArchiveFiles *files)
 {
     if (source->mounted)
-        return files->path(files->context, source->mounted->file);
-    return source->authored ? files->path(files->context, NULL) : "";
+        return marcus_file_lease_path(source->mounted->file);
+    return source->authored ? files->authored_movie : "";
 }
 
 MMPrivateArchive *marcus_scene_archive_stage(const MarcusSceneArchiveSource *source, const MarcusSceneArchiveFiles *files,
@@ -38,11 +38,14 @@ MMPrivateArchive *marcus_scene_archive_stage(const MarcusSceneArchiveSource *sou
     const char *path;
     MMPrivateArchive *archive;
 
-    path = files->stage(files->context, source->mounted ? source->mounted->file : NULL, &staged);
+    const char *copy = source->mounted ? marcus_file_lease_path(source->mounted->file) : NULL;
+    if (source->mounted && !copy)
+        return NULL;
+    path = marcus_event_file_stage(&files->drafts, copy, &staged);
     if (!path || !staged)
         return NULL;
     archive = mm_native_private_archive_open_utf8(path,
-        source->mounted ? MM_PRIVATE_ARCHIVE_EDIT : MM_PRIVATE_ARCHIVE_CREATE, files->profile);
+        source->mounted ? MM_PRIVATE_ARCHIVE_EDIT : MM_PRIVATE_ARCHIVE_CREATE, files->drafts.profile);
     if (archive)
         *candidate = staged;
     return archive;

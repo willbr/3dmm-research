@@ -1,5 +1,6 @@
 /* Licensed under the MIT License. */
 #include "movie_stage.h"
+#include "journal_owner.h"
 #include "mm/vmm_file.h"
 
 static MMVmmResult copy_file(const char *source, const char *path)
@@ -50,4 +51,20 @@ MMVmmResult marcus_stage_open(int kind, const char *parent, const char *leaf, co
     else
         mm_vmm_work_close(staged.work);
     return result;
+}
+
+const char *marcus_event_file_stage(const MarcusEventFiles *files, const char *source, void **file)
+{
+    MarcusWorkingFile staged;
+    MarcusFileLease *lease;
+    if (marcus_stage_open(MARCUS_WORKING_MOVIE, files->temporary_parent, NULL, source, &staged) != MM_VMM_OK)
+        return NULL;
+    lease = marcus_file_lease_take_work(staged.work, staged.path);
+    if (!lease)
+        return NULL;
+    marcus_file_lease_release(*files->pending);
+    *files->pending = lease;
+    if (file)
+        *file = lease;
+    return marcus_file_lease_path(lease);
 }

@@ -7,7 +7,7 @@
 int marcus_stage_actor_track(const MarcusEventFiles *files, MMPreviewTrackDraftArchive *archive, void **file)
 {
     void *staged = NULL;
-    const char *path = files->stage(files->context, &staged);
+    const char *path = marcus_event_file_stage(files, NULL, &staged);
     if (!path || !staged)
         return 0;
     archive->path = path;

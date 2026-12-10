@@ -1,7 +1,10 @@
 #include "journal_owner.h"
 #include "storyboard_store.h"
+#include "mm/movie_content_resolver.h"
+#include "mm/vmm_work.h"
 #include <SDL3/SDL_atomic.h>
 #include <stdlib.h>
+#include <string.h>
 
 struct MarcusRangeJournalOwner
 {
@@ -32,6 +35,9 @@ struct MarcusFileLease
     SDL_AtomicInt references;
     void *payload;
     void (*release)(void *);
+    const char *path;
+    MMVmmWork *work;
+    MMMovieGeneratedSources generated;
 };
 
 struct MarcusMembershipJournalOwner
@@ -259,24 +265,73 @@ MarcusSceneJournal *marcus_scene_owner_draft(MarcusSceneJournalOwner *owner)
     return owner && SDL_GetAtomicInt(&owner->references) == 1 ? &owner->journal : NULL;
 }
 
-MarcusFileLease *marcus_file_lease_create(void *payload, void (*release)(void *))
+static MarcusFileLease *allocate_file_lease(size_t extra)
 {
-    MarcusFileLease *lease = calloc(1, sizeof(*lease));
+    MarcusFileLease *lease;
+    if (extra > (size_t)-1 - sizeof(*lease))
+        return NULL;
+    lease = calloc(1, sizeof(*lease) + extra);
     if (!lease)
+        return NULL;
+    if (!mm_movie_generated_sources_init(&lease->generated, NULL))
     {
-        release(payload);
+        free(lease);
         return NULL;
     }
     SDL_SetAtomicInt(&lease->references, 1);
+    return lease;
+}
+
+MarcusFileLease *marcus_file_lease_create_path(void *payload, void (*release)(void *), const char *path)
+{
+    const size_t bytes = path ? strlen(path) + 1 : 0;
+    MarcusFileLease *lease = allocate_file_lease(bytes);
+    if (!lease)
+    {
+        if (release)
+            release(payload);
+        return NULL;
+    }
     lease->payload = payload;
     lease->release = release;
+    if (bytes)
+        lease->path = memcpy(lease + 1, path, bytes);
     return lease;
+}
+
+MarcusFileLease *marcus_file_lease_create(void *payload, void (*release)(void *))
+{
+    return marcus_file_lease_create_path(payload, release, NULL);
+}
+
+MarcusFileLease *marcus_file_lease_take_work(MMVmmWork *work, const char *path)
+{
+    MarcusFileLease *lease = allocate_file_lease(0);
+    if (!lease)
+    {
+        mm_vmm_work_close(work);
+        return NULL;
+    }
+    lease->work = work;
+    lease->path = path;
+    return lease;
+}
+
+const char *marcus_file_lease_path(const void *value)
+{
+    const MarcusFileLease *lease = value;
+    return lease ? lease->path : NULL;
 }
 
 const void *marcus_file_lease_payload(const void *value)
 {
     const MarcusFileLease *lease = value;
     return lease ? lease->payload : NULL;
+}
+
+MMMovieGeneratedSources *marcus_file_lease_generated(MarcusFileLease *lease)
+{
+    return &lease->generated;
 }
 
 static void retain_file_lease(void *value)
@@ -298,7 +353,10 @@ void marcus_file_lease_release(void *value)
     MarcusFileLease *lease = value;
     if (lease && SDL_AtomicDecRef(&lease->references))
     {
-        lease->release(lease->payload);
+        mm_movie_generated_sources_clear(&lease->generated);
+        if (lease->release)
+            lease->release(lease->payload);
+        mm_vmm_work_close(lease->work);
         free(lease);
     }
 }

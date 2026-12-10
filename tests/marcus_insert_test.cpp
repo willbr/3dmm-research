@@ -10,6 +10,7 @@
 #include "preview_worker.h"
 #include "text_edit.h"
 #include "text_preview.h"
+#include "text_preview_host.h"
 #include <SDL3/SDL.h>
 #include <cstdio>
 #include <cstdlib>
@@ -397,14 +398,14 @@ int main(int argc, char **argv)
         const auto previewDocument = marcus_document(player.get());
         auto previewFile = MarcusPrepareTextPreview(player.get(), editIndex, settings);
         require(bool(previewFile) && marcus_document(player.get()) == previewDocument, "Prepare preview without changing the movie");
-        const auto previewPath = previewFile->path.u8string();
+        const std::string previewPath = marcus_file_lease_path(previewFile.get());
         const auto preview = RunPreviewWorker(previewPath, argv[1], [] { return false; }, "20 -10 1",
             false, {}, false, false, true);
         require(preview.error.empty() && preview.width == 480 && preview.height == 360 && !preview.rgba.empty(), "Text preview renders existing font and material independently");
         {
             const auto folder = std::filesystem::u8path(argv[3]).parent_path();
             const auto utf8Path = folder / std::filesystem::u8path("text preview - Caf\xc3\xa9.chk");
-            std::filesystem::copy_file(previewFile->path, utf8Path, std::filesystem::copy_options::overwrite_existing);
+            std::filesystem::copy_file(std::filesystem::u8path(previewPath), utf8Path, std::filesystem::copy_options::overwrite_existing);
             const std::unique_ptr<char, decltype(&SDL_free)> executable(marcus_preview_executable(), SDL_free);
             require(bool(executable), "Find the text preview helper");
             const char *args[]{executable.get(), previewPath.c_str(), argv[1], "--text-live", nullptr};
@@ -434,7 +435,7 @@ int main(int argc, char **argv)
             inherited.appearance.chunk = 0xffffffffUL;
             const auto draft = MarcusPrepareTextPreview(player.get(), editIndex, inherited);
             require(bool(draft), "Prepare the current object's material with the appearance override disabled");
-            const auto rendered = RunPreviewWorker(draft->path.u8string(), argv[1], [] { return false; },
+            const auto rendered = RunPreviewWorker(marcus_file_lease_path(draft.get()), argv[1], [] { return false; },
                 "20 -10 1", false, {}, false, false, true);
             require(rendered.error.empty() && rendered.width == preview.width && rendered.height == preview.height &&
                 rendered.rgba == preview.rgba && marcus_document(player.get()) == previewDocument,
@@ -530,7 +531,7 @@ int main(int argc, char **argv)
             if (kind == 0) { sample.font = otherFont.chunk; sample.font_source = -1; }
             auto sampleFile = MarcusPrepareTextPreview(player.get(), -1, sample);
             require(bool(sampleFile), "Prepare a private gallery sample");
-            const auto reference = RunPreviewWorker(sampleFile->path.u8string(), argv[1], [] { return false; },
+            const auto reference = RunPreviewWorker(marcus_file_lease_path(sampleFile.get()), argv[1], [] { return false; },
                 "20 -10 1", false, {}, false, false, true);
             require(reference.error.empty() && !reference.rgba.empty() &&
                 text_preview_start(textPreview.get(), player.get(), -1, &sample, argv[1], 20, -10, 1) &&
@@ -788,7 +789,7 @@ int main(int argc, char **argv)
         retailSample.font = retailFontNumber;
         const auto retailDraft = MarcusPrepareTextPreview(player.get(), editIndex, retailSample);
         require(bool(retailDraft), "Prepare the equivalent retail-font preview with the same material");
-        const auto retailImage = RunPreviewWorker(retailDraft->path.u8string(), argv[1], [] { return false; },
+        const auto retailImage = RunPreviewWorker(marcus_file_lease_path(retailDraft.get()), argv[1], [] { return false; },
             "20 -10 1", false, {}, false, false, true);
         require(retailImage.error.empty() && !retailImage.rgba.empty() &&
             text_preview_start(textPreview.get(), player.get(), editIndex, &localSample, argv[1], 20, -10, 1) &&

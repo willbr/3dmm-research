@@ -1,4 +1,5 @@
 #include "archive_file.h"
+#include "journal_owner.h"
 #include "player.h"
 #include "storyboard_export.h"
 #include "storyboard_store.h"
@@ -82,7 +83,7 @@ int marcus_archive_stage_text(const MarcusEventFiles *files, const MMTextAuthorN
                                const MMTextDescriptor *text, const char **path, void **lease)
 {
     void *staged = NULL;
-    const char *candidate = files->stage(files->context, lease ? &staged : NULL);
+    const char *candidate = marcus_event_file_stage(files, NULL, lease ? &staged : NULL);
     MMPrivateArchive *archive;
     int saved;
 
@@ -100,6 +101,12 @@ int marcus_archive_stage_text(const MarcusEventFiles *files, const MMTextAuthorN
             *lease = staged;
     }
     return saved;
+}
+
+MMPrivateArchive *marcus_archive_open_draft(const MarcusArchiveDrafts *drafts, const void *file)
+{
+    const char *path = marcus_file_lease_path(file);
+    return path ? mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, drafts->profile) : NULL;
 }
 
 typedef struct ArchiveName
@@ -465,7 +472,7 @@ static int replace_text(MMPrivateArchive *file, MMU32 actor, const MMMovieActorT
     unsigned short units[257];
     int status;
     *detail = 0;
-    archives.source = drafts->open(drafts->context, edit->file);
+    archives.source = marcus_archive_open_draft(drafts, edit->file);
     if (!archives.source)
         return MARCUS_ARCHIVE_TEXT_OPEN;
     archives.destination = file;
@@ -503,7 +510,7 @@ static int apply_appearance(void *p, MMU32 actor)
     if (appearance->track)
     {
         const MMMovieActorTrackEdit *edit = appearance->track;
-        MMPrivateArchive *track = drafts->open(drafts->context, edit->file);
+        MMPrivateArchive *track = marcus_archive_open_draft(drafts, edit->file);
         result->track = track ? mm_actor_archive_import_events(appearance->file, actor, track)
                               : MM_ACTOR_EDIT_ARCHIVE_COPY;
         if (result->track == MM_ACTOR_EDIT_ARCHIVE_OK && edit->with_route)
@@ -563,7 +570,7 @@ static const char *embed_boards(MMPrivateArchive *file, const MarcusBoardStore *
     MMU32 i;
     for (i = 0; i < boards->count; ++i)
     {
-        MMPrivateArchive *source = drafts->open(drafts->context, marcus_stored_board_file(rows + i));
+        MMPrivateArchive *source = marcus_archive_open_draft(drafts, marcus_stored_board_file(rows + i));
         const char *error = source ? marcus_board_embed(file, source, rows + i) : "Cannot embed storyboard resources.";
         mm_private_archive_close(source);
         if (error)
@@ -585,7 +592,7 @@ static MMPrivateArchive *open_actor_source(void *p, const void *file)
 {
     const ActorSources *sources = (const ActorSources *)p;
     if (file)
-        return sources->drafts->open(sources->drafts->context, file);
+        return marcus_archive_open_draft(sources->drafts, file);
     return mm_native_private_archive_open_utf8(sources->templates, MM_PRIVATE_ARCHIVE_READ, sources->profile);
 }
 
@@ -636,7 +643,7 @@ static int copy_archived_actor(MMPrivateArchive *file, const MarcusArchiveActorC
     MMActorHeader header;
     int result = 0;
     archives.destination = file;
-    archives.source = member ? drafts->open(drafts->context, member->draft.source.file) :
+    archives.source = member ? marcus_archive_open_draft(drafts, member->draft.source.file) :
                                mm_native_private_archive_open_utf8(copy->movie, MM_PRIVATE_ARCHIVE_READ, profile);
     if (!archives.source)
         return paste_error(error, "Cannot open the selected actor's archive.");
@@ -653,7 +660,7 @@ static int copy_archived_actor(MMPrivateArchive *file, const MarcusArchiveActorC
             goto done;
         }
     }
-    if (track && !(events = drafts->open(drafts->context, track->file)))
+    if (track && !(events = marcus_archive_open_draft(drafts, track->file)))
     {
         paste_error(error, "Cannot open the copied actor's edited events.");
         goto done;
@@ -672,7 +679,7 @@ static int copy_sourced_actor(MMPrivateArchive *file, const MarcusArchiveActorCo
     MarcusArchiveCopyResult *out)
 {
     const void *lease = actor->draft.source.file;
-    MMPrivateArchive *library = lease ? drafts->open(drafts->context, lease) :
+    MMPrivateArchive *library = lease ? marcus_archive_open_draft(drafts, lease) :
         mm_native_private_archive_open_utf8(copy->templates, MM_PRIVATE_ARCHIVE_READ, profile);
     if (!library)
         return paste_error(&out->transfer, "Cannot open the selected object's template library.");
@@ -845,7 +852,7 @@ static int store_scene_sounds(MMPrivateArchive *file, const MMMovieSceneArchiveJ
     for (i = 0; i < sounds->count; ++i)
         if (mm_movie_scene_order_has(order, rows[i].scene))
         {
-            MMPrivateArchive *draft = drafts->open(drafts->context, rows[i].file);
+            MMPrivateArchive *draft = marcus_archive_open_draft(drafts, rows[i].file);
             if (!draft)
                 return MM_SOUND_ARCHIVE_READ_FRAMES;
             status = mm_scene_sound_draft_store(file, rows[i].scene, draft, rows[i].source, rows[i].chunk);
@@ -864,7 +871,7 @@ static int store_scene_captions(MMPrivateArchive *file, const MMMovieSceneArchiv
     for (i = 0; i < captions->count; ++i)
         if (mm_movie_scene_order_has(order, rows[i].scene))
         {
-            MMPrivateArchive *draft = drafts->open(drafts->context, rows[i].file);
+            MMPrivateArchive *draft = marcus_archive_open_draft(drafts, rows[i].file);
             int status;
             if (!draft)
                 return MM_SCENE_ARCHIVE_TEXT_READ_START;

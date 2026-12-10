@@ -4,6 +4,7 @@
 #include "actor_names.h"
 #include "asset_catalog.h"
 #include "journal_owner.h"
+#include "movie_stage.h"
 #include "mm/movie_undo.h"
 #include "player.h"
 #include "storyboard_store.h"
@@ -99,24 +100,20 @@ struct MMPrivateArchive;
 struct MMPrivateArchiveProfile;
 typedef struct MarcusSceneArchiveFiles
 {
-    void *context;
-    /* A null file requests the authored movie. The host lends paths and
-     * retains each candidate lease until the edit is finished. */
-    const char *(*path)(void *, const void *file);
-    const char *(*stage)(void *, const void *copy, void **candidate);
-    const struct MMPrivateArchiveProfile *profile;
+    const char *authored_movie;
+    MarcusEventFiles drafts;
 } MarcusSceneArchiveFiles;
 
 MarcusSceneArchiveSource marcus_scene_archive_source(const MMMovieSceneArchiveJournal *,
     const MMMovieSceneDefinitions *, MMU32 scene);
-/* Empty means the scene has no archive. Null reports a host failure. */
+/* Empty means the scene has no archive. Null means its lease has no path. */
 const char *marcus_scene_archive_path(const MarcusSceneArchiveSource *, const MarcusSceneArchiveFiles *);
 /* Open a copy of a mounted edit or a fresh candidate. Return the borrowed
  * candidate token only once the archive opens. */
 struct MMPrivateArchive *marcus_scene_archive_stage(const MarcusSceneArchiveSource *,
     const MarcusSceneArchiveFiles *, void **candidate);
 
-/* The host retains the file and staged journal until the synchronous
+/* The draft scope retains the file and staged journal until the synchronous
  * snapshot transaction succeeds or the draft is discarded. */
 int marcus_publish_scene_archive(const MMMovieSceneArchiveEdit *, const MarcusSceneArchiveHost *);
 

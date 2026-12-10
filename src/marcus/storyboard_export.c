@@ -129,7 +129,7 @@ static const char *collect_backgrounds(const MarcusStoryboardExport *export, MMP
     for (i = 0; i < export->boards->count; ++i)
     {
         const MarcusStoredBoard *board = rows + i;
-        MMPrivateArchive *source = drafts->open(drafts->context, marcus_stored_board_file(board));
+        MMPrivateArchive *source = marcus_archive_open_draft(drafts, marcus_stored_board_file(board));
         int copied;
         if (!source)
             return "Cannot open storyboard export staging file.";

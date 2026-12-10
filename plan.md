@@ -5661,17 +5661,22 @@ native workspaces stay alive through the preview and journal file
 leases. The native save transaction borrows those archives, rekeys their
 chunks against the existing portable archives, and retargets the private
 movie before writing the replacement VXP and publishing the bundle.
-The host opens retained draft leases and supplies random words.
+The host supplies random words for the package and chunk identities.
 
 Marcus uses the same C89 workspace owner to reserve and copy movie and
 edit files, stage ZIP movies and posters, and prepare preview, recording,
 and timing files. Edited copies keep the original content and font
 leases through undo, asynchronous preview and save.
 
-Next, move staging and path lookup for Marcus actor, caption and sound
-drafts into the native file leases used by the C journals. Share those
-leases across replay, workers and save so the C edit code can open its
-own drafts.
+Marcus actor, caption, sound, clipboard, and storyboard drafts now
+retain their native workspaces and UTF-8 paths in the C89 file lease.
+The journal, live source registry, preview and timing workers, and
+movie save use the same retained files. Generated dependency bindings
+for pasted actors live in the lease that owns the generated archive.
+
+Next, give the base movie lease native access to the selected movie,
+content origin and bundled-font paths. Move those bindings into C89
+for live snapshot publication, frame preview and timing requests.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

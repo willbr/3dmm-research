@@ -526,8 +526,8 @@ sorting and user locale comparison remain distinct host comparison callbacks.
 Marcus selects its working archive profile in C89. The profile supplies the
 native character unit, opposite-endian UTF-16 marker, index layout, and debug
 free-space policy to movie opening, draft archives, storyboard exports, and
-clipboard operations. The C++ file adapter lends a UTF-8 path and retains the
-archive lease.
+clipboard operations. A native lease carries the archive's UTF-8 path
+and retains the working file.
 
 Nickelodeon reconstruction, Kauai's archive adapter, and Marcus use the
 same C platform profile to select the archive character unit and Unicode
@@ -3444,14 +3444,21 @@ number with the native workspace. Marcus retains that workspace through
 its preview and journal file leases. During save, the native transaction
 borrows the same generated backgrounds from the journal, rekeys their
 chunks against portable indexes, updates the inner movie links, and
-writes the replacement VXP. The host opens retained draft leases and
-supplies random words for chunk and package identities.
+writes the replacement VXP. The host supplies random words for chunk
+and package identities.
 
 Marcus now reserves movie edits, frame requests, posters, recording
 outputs, and the selected ZIP movie through the same C89 workspace
 owner. A working copy reads the exact source extent into a new writable
 file. The edited document retains the original content and fonts, so
 undo and preview can keep using them after interim copies are released.
+
+Actor, caption, sound, clipboard, and storyboard draft leases carry
+their UTF-8 paths and own their workspaces. C89 reserves new drafts,
+copies a previous scene draft for another edit, opens retained inputs
+for Save Copy, and releases temporary ownership when the edit returns.
+The source registry retains the same leases for mounted drafts and the
+preview workers, including the source bindings for pasted actors.
 
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,

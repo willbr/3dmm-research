@@ -27,20 +27,16 @@ void Require(bool value, const char *message)
     if (!value) throw std::runtime_error(message);
 }
 }
-static std::shared_ptr<MarcusMovieFile> WorkingCopy(const std::filesystem::path &source,
-    std::shared_ptr<MarcusMovieFile> origin)
+std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::shared_ptr<MarcusMovieFile> &origin)
 {
-    auto result = MarcusCreateWorkingFile(MARCUS_WORKING_MOVIE, source);
-    if (origin)
-    {
-        // Retain the original dependencies, rather than every superseded copy.
-        auto dependencies = origin;
-        while (dependencies->origin) dependencies = dependencies->origin;
-        result->origin = dependencies;
-        result->contentOrigin = origin->contentOrigin.empty() ? dependencies->path : origin->contentOrigin;
-        result->fonts = origin->fonts;
-        result->fontDirectory = origin->fontDirectory;
-    }
+    auto result = MarcusCreateWorkingFile(MARCUS_WORKING_MOVIE, origin->path);
+    // Retain the original dependencies, rather than every superseded copy.
+    auto dependencies = origin;
+    while (dependencies->origin) dependencies = dependencies->origin;
+    result->origin = dependencies;
+    result->contentOrigin = origin->contentOrigin.empty() ? dependencies->path : origin->contentOrigin;
+    result->fonts = origin->fonts;
+    result->fontDirectory = origin->fontDirectory;
     return result;
 }
 static void CheckMovieSource(int status)
@@ -177,13 +173,6 @@ void MarcusCheckTextName(int status)
     Require(status == MM_TEXT_NAME_OK, messages[status]);
 }
 
-std::shared_ptr<MarcusMovieFile> MarcusCreateEventFile() { return WorkingCopy({}, nullptr); }
-std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::shared_ptr<MarcusMovieFile> &source)
-{ return WorkingCopy(source->path, source); }
-std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::filesystem::path &path,
-    const std::shared_ptr<MarcusMovieFile> &source)
-{ return WorkingCopy(path, source); }
-
 void MarcusCheckClipboard(const MarcusClipboardError &error)
 {
     static const char *const messages[] = {
@@ -241,42 +230,16 @@ static void CheckAppearanceEdit(const MarcusArchiveActorResult &edit)
     CheckActorArchiveEdit(edit.track);
 }
 
-struct ArchiveDraftHost
-{
-    std::exception_ptr failure;
-
-    MarcusArchiveDrafts Services()
-    {
-        return {this, [](void *p, const void *file) -> MMPrivateArchive * {
-            try
-            {
-                return MarcusOpenArchive(MarcusEditFile::File(file)->path, MM_PRIVATE_ARCHIVE_READ).release();
-            }
-            catch (...)
-            {
-                static_cast<ArchiveDraftHost *>(p)->failure = std::current_exception();
-                return nullptr;
-            }
-        }, mm_native_text_host()};
-    }
-    void Check() const
-    {
-        if (failure)
-            std::rethrow_exception(failure);
-    }
-};
-
 std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActorCopy &copy)
 {
     auto result = std::make_unique<MarcusObjectClipboard>();
-    result->file = MarcusCreateEventFile();
-    const auto profile = marcus_archive_profile();
-    const auto track = result->file->path.u8string();
-    ArchiveDraftHost host;
-    const auto drafts = host.Services();
+    MarcusDraftStage stage;
+    const auto files = stage.Files();
+    const auto track = marcus_event_file_stage(&files, nullptr, nullptr);
+    Require(track, "Cannot prepare the actor clipboard file.");
+    const MarcusArchiveDrafts drafts{&stage.profile, mm_native_text_host()};
     MarcusArchiveCopyResult error;
-    result->track.reset(marcus_archive_copy_object(track.c_str(), &copy, &drafts, &profile, MM_MOVIE_CREATOR, &error));
-    host.Check();
+    result->track.reset(marcus_archive_copy_object(track, &copy, &drafts, &stage.profile, MM_MOVIE_CREATOR, &error));
     if (!result->track)
     {
         MarcusCheckClipboard(error.transfer);
@@ -288,6 +251,7 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActor
         CheckActorArchiveEdit(error.pose.status);
         throw std::runtime_error("Cannot copy the selected actor.");
     }
+    result->file.reset(stage.Take());
     return result;
 }
 
@@ -310,8 +274,7 @@ void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesys
     for (const auto &name : names)
         paths.push_back(name.c_str());
 
-    ArchiveDraftHost host;
-    const auto drafts = host.Services();
+    const MarcusArchiveDrafts drafts{&profile, mm_native_text_host()};
     MM::V3dmm::PublicationChecks checks;
     const auto hooks = checks.Hooks();
     struct Entropy
@@ -335,7 +298,6 @@ void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesys
         &drafts, &profile, MM_MOVIE_CREATOR, format, dependencies, &hooks, storyboard ? &package : nullptr};
     MarcusArchiveMovieResult edit;
     const auto status = marcus_archive_save_movie(&save, &edit);
-    host.Check();
     if (entropy.failure) std::rethrow_exception(entropy.failure);
     checks.Check(edit.vmm_status);
     switch (edit.edit_result)

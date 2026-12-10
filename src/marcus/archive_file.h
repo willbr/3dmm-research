@@ -4,6 +4,7 @@
 #include "mm/movie_publish.h"
 #include "mm/native_archive_file.h"
 #include "mm/vmm_file.h"
+#include "movie_stage.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -16,17 +17,8 @@ int marcus_archive_input_open_profile(MMNativeArchiveInput *, const char *path, 
 char *marcus_archive_child_path(const char *directory, const char *leaf);
 struct MMTextAuthorName;
 struct MMTextDescriptor;
-typedef struct MarcusEventFiles
-{
-    void *context;
-    const MMPrivateArchiveProfile *profile;
-    /* Lend the UTF-8 path and optional lease until the next stage call or
-     * disposal. A journal retains any lease it publishes. */
-    const char *(*stage)(void *, void **lease);
-} MarcusEventFiles;
-
-/* The host retains the staged file and lends the path and optional lease.
- * Publish both only after the native template is saved. */
+/* The draft scope retains the staged file. Publish the path and optional
+ * lease only after the native template is saved. */
 int marcus_archive_stage_text(const MarcusEventFiles *, const struct MMTextAuthorName *,
                                const struct MMTextDescriptor *, const char **path, void **lease);
 /* Read a counted archive name into a bounded UTF-8 buffer. Return the bytes
@@ -66,11 +58,12 @@ enum { MARCUS_ARCHIVE_TEXT_OPEN = -1 };
 
 typedef struct MarcusArchiveDrafts
 {
-    void *context;
-    /* Open a retained journal file for reading and transfer the archive reference. */
-    MMPrivateArchive *(*open)(void *, const void *file);
+    const MMPrivateArchiveProfile *profile;
     const struct MMTextHost *text;
 } MarcusArchiveDrafts;
+/* Open a retained journal file for reading. The caller holds the lease
+ * until the returned archive has closed. */
+MMPrivateArchive *marcus_archive_open_draft(const MarcusArchiveDrafts *, const void *file);
 
 typedef struct MarcusArchiveActorResult
 {

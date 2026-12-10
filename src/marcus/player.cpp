@@ -38,6 +38,7 @@
 #include "object_clipboard.h"
 #include "costume_edit.h"
 #include "text_edit.h"
+#include "text_preview_host.h"
 #include "gpu_renderer.h"
 #include "preview_frame_owner.h"
 #include "asm_renderer.h"
@@ -546,12 +547,14 @@ bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, void *lease, MM::Error
     MovieContentHost host{player, error, {}};
     const MMMovieGeneratedMount services{&host,
         [](const void *left, const void *right) -> int {
-            return MarcusEditFile::File(left)->path == MarcusEditFile::File(right)->path;
+            const auto a = marcus_file_lease_path(left), b = marcus_file_lease_path(right);
+            return a && b && std::filesystem::u8path(a) == std::filesystem::u8path(b);
         },
         MarcusEditFile::Services()->retain,
         [](void *p, MMI32 source, const void *file, int *added) {
             return MovieContentHost::Run(p, [&](auto &h) {
-                return h.MountPath(source, MarcusEditFile::File(file)->path.u8string().c_str(), added);
+                const auto path = marcus_file_lease_path(file);
+                return path && h.MountPath(source, path, added);
             });
         },
         [](void *p, const char *name, const MMVfs **vfs) {
@@ -567,7 +570,7 @@ bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, void *lease, MM::Error
             marcus_waveform_cache_clear(&static_cast<MovieContentHost *>(p)->movie.waveforms);
         }};
     const auto result = mm_movie_content_mount_generated(&player.sourceIds, id, lease,
-                                                         &MarcusEditFile::File(lease)->actorSources, &services);
+        marcus_file_lease_generated(static_cast<MarcusFileLease *>(lease)), &services);
     if (result == MM_MOVIE_MOUNT_COLLISION)
         error.message = "The generated content source ID already belongs to another archive.";
     return host.Check(result);
@@ -1324,8 +1327,7 @@ struct MovieOpening
                     if (!h.boards)
                         h.boards = MarcusStoryboardRef::Copy();
                     const auto resource = MarcusBoardContent(*board, h.movie.timingResources, h.movie.timingContent);
-                    const auto file = MarcusEditFile::Hold(resource.file);
-                    if (!marcus_board_store_set(h.boards.Edit(), scene, source, resource.background, file.get(), board))
+                    if (!marcus_board_store_set(h.boards.Edit(), scene, source, resource.background, resource.file.get(), board))
                         throw std::bad_alloc();
                 });
             },
@@ -1635,40 +1637,6 @@ bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, 
     return SnapshotHost{movie, error, {}}.Edit(history, journals);
 }
 
-struct EventFileStage
-{
-    MMPrivateArchiveProfile profile = marcus_archive_profile();
-    std::shared_ptr<MarcusMovieFile> file;
-    MarcusEditFile::Lease lease{nullptr, marcus_file_lease_release};
-    std::string path;
-    std::exception_ptr failure;
-
-    MarcusEventFiles Services()
-    {
-        return {this, &profile, [](void *p, void **lease) -> const char * {
-            auto &stage = *static_cast<EventFileStage *>(p);
-            try
-            {
-                stage.file = MarcusCreateEventFile();
-                stage.path = stage.file->path.u8string();
-                if (lease)
-                {
-                    stage.lease = MarcusEditFile::Hold(stage.file);
-                    *lease = stage.lease.get();
-                }
-                return stage.path.c_str();
-            }
-            catch (...) { stage.failure = std::current_exception(); return nullptr; }
-        }};
-    }
-
-    void Check() const
-    {
-        if (failure)
-            std::rethrow_exception(failure);
-    }
-};
-
 struct CameraReframeHost
 {
     MarcusPlayer &movie;
@@ -1773,9 +1741,8 @@ struct SceneArchiveEditHost
     bool caption;
     MarcusSceneArchiveRef draft;
     std::exception_ptr failure;
-    MMPrivateArchiveProfile profile{};
-    MarcusEditFile::Lease file{nullptr, marcus_file_lease_release};
-    std::string sourcePath, stagedPath;
+    MarcusDraftStage stage;
+    std::string sourcePath;
 
     SceneArchiveEditHost(MarcusPlayer &owner, MM::Error &diagnostic, bool captions)
         : movie(owner), error(diagnostic), caption(captions) {}
@@ -1789,28 +1756,8 @@ struct SceneArchiveEditHost
 
     MarcusSceneArchiveFiles Files()
     {
-        profile = marcus_archive_profile();
-        return {this,
-            [](void *p, const void *source) {
-                return Run(p, [&](auto &h) {
-                    if (source)
-                        h.sourcePath = MarcusEditFile::File(source)->path.u8string();
-                    else if (h.movie.content)
-                        h.sourcePath = h.movie.content->movie.u8string();
-                    else
-                        h.sourcePath.clear();
-                    return h.sourcePath.c_str();
-                });
-            },
-            [](void *p, const void *copy, void **file) {
-                return Run(p, [&](auto &h) {
-                    const auto staged = copy ? MarcusCopyMovie(MarcusEditFile::File(copy)->path, nullptr) : MarcusCreateEventFile();
-                    h.stagedPath = staged->path.u8string();
-                    h.file = MarcusEditFile::Hold(staged);
-                    *file = h.file.get();
-                    return h.stagedPath.c_str();
-                });
-            }, &profile};
+        sourcePath = movie.content ? movie.content->movie.u8string() : std::string{};
+        return {sourcePath.c_str(), stage.Files()};
     }
 
     MarcusSceneArchiveHost Services()
@@ -1966,8 +1913,8 @@ struct SceneEditHost
             },
             [](void *p, const MarcusBoardWire *wire, MMU32 *background, void **file) {
                 return Run(p, [&](auto &h) {
-                    const auto archive = MarcusBoardContent(*wire, h.movie.timingResources, h.movie.timingContent);
-                    h.file = MarcusEditFile::Hold(archive.file);
+                    auto archive = MarcusBoardContent(*wire, h.movie.timingResources, h.movie.timingContent);
+                    h.file = std::move(archive.file);
                     *background = archive.background;
                     *file = h.file.get();
                     return true;
@@ -2030,10 +1977,8 @@ struct SoundPreviewHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
-    MarcusEditFile::Lease lease{nullptr, marcus_file_lease_release};
+    MarcusDraftStage stage;
     std::exception_ptr failure;
-    MMPrivateArchiveProfile profile = marcus_archive_profile();
-    std::string candidatePath;
 
     SoundPreviewHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
 
@@ -2049,16 +1994,7 @@ struct SoundPreviewHost
         return {this,
             movie.timingContent.c_str(),
             [](void *p) { return Run(p, [](auto &h) -> int { return EnsureRetailContent(h.movie, h.error); }); },
-            [](void *p, void **file) {
-                return Run(p, [&](auto &h) {
-                    const auto candidate = MarcusCreateEventFile();
-                    h.candidatePath = candidate->path.u8string();
-                    h.lease = MarcusEditFile::Hold(candidate);
-                    *file = h.lease.get();
-                    return h.candidatePath.c_str();
-                });
-            },
-            &profile,
+            stage.Files(),
             [](void *p, MMI32 source, void *file) {
                 return Run(p, [&](auto &h) -> int { return MountGeneratedSource(h.movie, source, file, h.error); });
             },
@@ -2245,22 +2181,21 @@ struct TextMountHost
     }
 };
 
-std::shared_ptr<MarcusMovieFile> MarcusPrepareTextPreview(MarcusPlayer *player, int object, const MarcusText &text)
+MarcusFileRef MarcusPrepareTextPreview(MarcusPlayer *player, int object, const MarcusText &text)
 {
-    std::shared_ptr<MarcusMovieFile> result;
+    MarcusFileRef result{nullptr, marcus_file_lease_release};
     Guard(player, [&](MM::Error &error) {
         TextMountHost host(*player, error);
-        EventFileStage stage;
-        const auto files = stage.Services();
+        MarcusDraftStage stage;
+        const auto files = stage.Files();
         const auto mount = host.Mount();
         MarcusTextStatus detail;
         const int status = marcus_prepare_text_preview(&player->Session(), object, &text,
                                                         &player->retail_source, &mount, &files, &detail);
-        stage.Check();
         host.Check();
         if (!CheckTextDetails(detail, error) || !CheckTextEdit(status, detail.name, error))
             return false;
-        result = std::move(stage.file);
+        result.reset(stage.Take());
         return true;
     });
     return result;
@@ -2294,10 +2229,8 @@ struct ActorMembershipHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
-    std::shared_ptr<MarcusMovieFile> file;
     MarcusMembershipJournalRef members;
     MarcusTextJournalRef texts;
-    MarcusEditFile::Lease lease{nullptr, marcus_file_lease_release};
     std::exception_ptr failure;
 
     ActorMembershipHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
@@ -2319,10 +2252,9 @@ struct ActorMembershipHost
                 auto &h = *static_cast<ActorMembershipHost *>(p);
                 return h.Run([&] {
                     h.members = MarcusMembershipJournalRef::Copy(h.movie.members.get());
-                    h.lease = MarcusEditFile::Hold(h.file);
                     if (withText)
                         h.texts = MarcusTextJournalRef::Copy(h.movie.texts.get());
-                    *draft = {h.members.Edit(), h.texts.Edit(), h.lease.get()};
+                    *draft = {h.members.Edit(), h.texts.Edit(), nullptr};
                     return 1;
                 });
             },
@@ -2374,31 +2306,15 @@ struct ActorCopyHost
 struct ActorPasteHost
 {
     ActorMembershipHost edit;
-    const MarcusObjectClipboard *clipboard;
-    std::string trackPath, candidatePath;
 
-    ActorPasteHost(MarcusPlayer &movie, MM::Error &error, const MarcusObjectClipboard *clipboard)
-        : edit(movie, error), clipboard(clipboard) {}
-
-    MarcusActorPasteHost Services()
+    MarcusActorPasteHost Services(const MarcusEventFiles &files, const MarcusObjectClipboard *clipboard)
     {
         return {edit.Services(), this,
             [](void *p) {
                 auto &h = static_cast<ActorPasteHost *>(p)->edit;
                 return h.Run([&] { return CancelPropPreviews(&h.movie, h.error); });
             },
-            [](void *p, MarcusActorPasteArchive *archive) {
-                auto &h = *static_cast<ActorPasteHost *>(p);
-                return h.edit.Run([&] {
-                    h.edit.file = MarcusCreateEventFile();
-                    h.trackPath = h.clipboard->file->path.u8string();
-                    h.candidatePath = h.edit.file->path.u8string();
-                    archive->track = h.trackPath.c_str();
-                    archive->candidate = h.candidatePath.c_str();
-                    archive->generated = &h.edit.file->actorSources;
-                    return 1;
-                });
-            }};
+            &files, clipboard ? clipboard->file.get() : nullptr};
     }
 };
 
@@ -2462,7 +2378,7 @@ struct TextEditHost : TextMountHost
 {
     using TextMountHost::TextMountHost;
     MarcusTextJournalRef texts;
-    EventFileStage stage;
+    MarcusDraftStage stage;
     MarcusAssetCatalogAccess catalogue{marcus_archive_profile(), MM_ARCHIVE_READ_OK};
 
     MarcusTextEditHost Services(const MarcusEventFiles &files)
@@ -2763,8 +2679,10 @@ extern "C"
         Guard(player, [&](MM::Error &error) {
             const MarcusActorPasteRequest request{ActorEditScene(*player), &player->edit_ids,
                                                    &player->sourceIds, &player->retail_source};
-            ActorPasteHost host{*player, error, clipboard};
-            const auto services = host.Services();
+            ActorPasteHost host{{*player, error}};
+            MarcusDraftStage stage;
+            const auto files = stage.Files();
+            const auto services = host.Services(files, clipboard);
             MarcusClipboardError archiveError{};
             const int status = marcus_actor_clipboard_paste(&request, clipboard ? clipboard->track.get() : nullptr,
                                                             &object, &services, &archiveError);
@@ -2792,11 +2710,10 @@ extern "C"
                 player->sceneInfo.Data(), player->sceneInfo.size(), player->document,
                 frame.frame, player->retail_source, frame.current_camera};
             CameraReframeHost host{*player, error, {}, {}, {}};
-            EventFileStage stage;
-            const auto files = stage.Services();
+            MarcusDraftStage stage;
+            const auto files = stage.Files();
             const auto services = host.Services(files);
             const int status = marcus_reframe_scene(&request, work, &services);
-            stage.Check();
             if (host.failure)
                 std::rethrow_exception(host.failure);
             if (status >= 0)
@@ -2934,12 +2851,11 @@ extern "C"
             const MarcusCostumeEdit request{ActorEditScene(*player), &player->Session(),
                 &player->objects, player->tracks.get(), &player->sourceIds, player->retail_source};
             ActorTrackHost host(*player, error);
-            EventFileStage stage;
-            const auto files = stage.Services();
+            MarcusDraftStage stage;
+            const auto files = stage.Files();
             const auto services = host.Services(&files);
             int writeStatus;
             const int status = marcus_apply_costume_edit(&request, object, choices, count, &services, &writeStatus);
-            stage.Check();
             switch (status)
             {
             case MARCUS_TRACK_WRITE: return MM::PreviewDiagnostics::CheckActorCostumeDraft(writeStatus, error);
@@ -2997,12 +2913,11 @@ extern "C"
             const MarcusAnimationEdit request{ActorEditScene(*player), &player->Session(),
                                                &player->objects, &player->sourceIds, player->retail_source};
             ActorTrackHost host(*player, error);
-            EventFileStage stage;
-            const auto files = stage.Services();
+            MarcusDraftStage stage;
+            const auto files = stage.Files();
             const auto services = host.Services(&files);
             int writeStatus;
             const int status = marcus_apply_animation_edit(&request, object, edit, &services, &writeStatus);
-            stage.Check();
             if (status == MARCUS_TRACK_WRITE)
                 return MM::PreviewDiagnostics::CheckActorAnimationDraft(writeStatus, error);
             if (status == MARCUS_ANIMATION_SELECTION)
@@ -3018,12 +2933,11 @@ extern "C"
             ActorMembershipHost host(*player, error);
             const auto request = ActorInsertRequest(*player);
             MarcusAssetCatalogAccess catalogue{marcus_archive_profile(), MM_ARCHIVE_READ_OK};
-            EventFileStage stage;
-            const auto files = stage.Services();
+            MarcusDraftStage stage;
+            const auto files = stage.Files();
             const auto services = ActorInsertServices(host, catalogue, &files);
             int nameStatus = MM_TEXT_NAME_OK, draftStatus;
             const int status = marcus_actor_insert_text(&request, options, &result, &services, &nameStatus, &draftStatus);
-            stage.Check();
             host.Check();
             if (status == MARCUS_ACTOR_INSERT_TEXT_NAME)
                 MarcusCheckTextName(nameStatus);
@@ -3048,11 +2962,10 @@ extern "C"
                 &player->Session(), &player->sourceIds, &player->retail_source,
                 &player->assets[MARCUS_ASSET_FONT], player->timingContent.c_str()};
             TextEditHost host(*player, error);
-            const auto files = host.stage.Services();
+            const auto files = host.stage.Files();
             const auto services = host.Services(files);
             MarcusTextStatus detail;
             const int status = marcus_replace_live_text(&request, index, text, &services, &detail);
-            host.stage.Check();
             host.Check();
             return CheckAssetCatalogue(host.catalogue.status, error) && CheckTextDetails(detail, error) &&
                 CheckTextEdit(status, detail.name, error);

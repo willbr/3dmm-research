@@ -3,6 +3,7 @@
 #include "movie_browser_worker.h"
 #include "movie_browser_host.h"
 #include "content.h"
+#include "live_edits.h"
 #include "scene_edit.h"
 #include "mm/v3dmm.h"
 #include "font_freetype.h"
@@ -317,6 +318,23 @@ void Tests(const fs::path &root, const fs::path &font)
         Write(copy->path, "working movie");
         CHECK(Read(copy->path) == "working movie" && Read(source) == "original movie");
         fs::permissions(source, fs::perms::owner_write, fs::perm_options::add);
+
+        MarcusDraftStage drafts;
+        const auto files = drafts.Files();
+        const auto sourcePath = source.u8string();
+        const auto firstPath = marcus_event_file_stage(&files, sourcePath.c_str(), nullptr);
+        CHECK(firstPath && Read(fs::u8path(firstPath)) == "original movie");
+        const auto first = fs::u8path(firstPath);
+        auto retained = MarcusEditFile::Retain(drafts.pending);
+        CHECK(!marcus_event_file_stage(&files, missing.c_str(), nullptr) && drafts.pending == retained.get());
+        const auto nextPath = marcus_event_file_stage(&files, marcus_file_lease_path(retained.get()), nullptr);
+        CHECK(nextPath && Read(fs::u8path(nextPath)) == "original movie" && fs::exists(first));
+        const auto next = fs::u8path(nextPath);
+        MarcusFileRef last(drafts.Take(), marcus_file_lease_release);
+        retained.reset();
+        CHECK(!fs::exists(first.parent_path()) && fs::exists(next));
+        last.reset();
+        CHECK(!fs::exists(next.parent_path()));
     }
     Zip(root / "one.zip",
         {{"readme.txt", "leave this alone"}, {"sub folder/Movie.3MM", "CHN2one"}, {"pack.vxp", "not extracted"}});

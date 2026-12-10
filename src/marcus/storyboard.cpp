@@ -207,6 +207,7 @@ MarcusBoardArchive MarcusBoardContent(const MarcusBoardWire &board, const std::s
     const auto temporary = fs::temp_directory_path().u8string();
     const auto error = marcus_board_stage(&board, resources.c_str(), content.c_str(), temporary.c_str(), &stage);
     Require(!error, error);
-    MM::V3dmm::WorkingFiles work(stage.work, mm_vmm_work_close);
-    return {std::make_shared<MarcusMovieFile>(fs::u8path(stage.path), std::move(work)), stage.background};
+    MarcusFileRef file(marcus_file_lease_take_work(stage.work, stage.path), marcus_file_lease_release);
+    if (!file) throw std::bad_alloc();
+    return {std::move(file), stage.background};
 }

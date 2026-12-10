@@ -136,10 +136,10 @@ static int apply_actor_sound(const MarcusSoundEditLive *live, const MarcusSoundE
     int status;
 
     edit.cue = &plan->cue;
-    path = files->stage(files->context, NULL, &track.file);
+    path = marcus_event_file_stage(&files->drafts, NULL, &track.file);
     if (!path || !track.file)
         return MARCUS_SOUND_EDIT_FAILED;
-    status = mm_preview_store_actor_sound_draft(path, files->profile, 0x534f4320UL, live->session, plan->scene,
+    status = mm_preview_store_actor_sound_draft(path, files->drafts.profile, 0x534f4320UL, live->session, plan->scene,
                                                 &edit, &plan->selected_actor_sound, plan->occurrence, &draft);
     *message = marcus_sound_edit_error(status);
     if (*message)
@@ -248,7 +248,7 @@ int marcus_sound_asset_cue(MarcusSoundCatalog *catalog, int index, long volume, 
 
     if (!preview_volume_valid(volume))
         return MARCUS_SOUND_PREVIEW_FAILED;
-    status = marcus_sound_catalog_load(catalog, host->directory, host->profile);
+    status = marcus_sound_catalog_load(catalog, host->directory, host->drafts.profile);
     if (status != MARCUS_SOUND_CATALOG_OK)
         return status == MARCUS_SOUND_CATALOG_MEMORY ? MARCUS_SOUND_PREVIEW_CATALOG_MEMORY : MARCUS_SOUND_PREVIEW_CATALOG_OPEN;
     asset = marcus_sound_catalog_asset(catalog, index);
@@ -298,10 +298,10 @@ int marcus_sound_preview_file(const char *path, int style, long volume, MMMovieS
     *message = NULL;
     if (!path || !preview_volume_valid(volume))
         return MARCUS_SOUND_PREVIEW_FAILED;
-    candidate = host->stage_file(host->context, &file);
+    candidate = marcus_event_file_stage(&host->drafts, NULL, &file);
     if (!candidate || !file)
         return MARCUS_SOUND_PREVIEW_FAILED;
-    *message = write_sound_preview(candidate, host->profile, path, style);
+    *message = write_sound_preview(candidate, host->drafts.profile, path, style);
     if (*message)
         return MARCUS_SOUND_PREVIEW_FAILED;
     if (!mm_movie_source_ids_take(sources, retail_source, &source))
@@ -443,20 +443,20 @@ static const char *write_scene_sound(const MarcusSceneArchiveSource *source, con
     {
         const char *path = marcus_scene_archive_path(source, files);
         if (path && *path)
-            base = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, files->profile);
+            base = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, files->drafts.profile);
         if (!path || (*path && !base))
             error = "Cannot open the authored scene for editing.";
     }
     if (!error && change->asset)
     {
         const char *path = host->library_path;
-        MMPrivateArchive *library = path ? mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, files->profile) : NULL;
+        MMPrivateArchive *library = path ? mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, files->drafts.profile) : NULL;
         if (!library || !mm_private_archive_copy(library, file, MM_SOUND_TYPE, change->asset->chunk, 0, &added))
             error = "Cannot copy the selected built-in sound.";
         mm_private_archive_close(library);
     }
     else if (!error && change->path)
-        error = import_sound(file, change->path, files->profile, plan->values.style, &added);
+        error = import_sound(file, change->path, files->drafts.profile, plan->values.style, &added);
     if (!error)
     {
         MMMovieSoundArchiveEdit edit = plan->values;
