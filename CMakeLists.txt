@@ -571,17 +571,17 @@ target_compile_features(mm-content PUBLIC cxx_std_17)
 target_include_directories(mm-content PUBLIC "${PROJECT_SOURCE_DIR}/libraries/content/include")
 add_library(mm-v3dmm-native STATIC
   libraries/v3dmm/src/zip.c libraries/v3dmm/src/vxp_zip.c libraries/v3dmm/src/vmm_file.c
-  libraries/v3dmm/src/vmm_source.c libraries/v3dmm/src/vmm_work.c)
+  libraries/v3dmm/src/vmm_source.c libraries/v3dmm/src/vmm_work.c libraries/v3dmm/src/vxp_database.c)
 set_target_properties(mm-v3dmm-native PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 target_include_directories(mm-v3dmm-native PUBLIC "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include")
-target_link_libraries(mm-v3dmm-native PUBLIC mm-engine-c89 PRIVATE miniz mm-native-movie-publish mm-native-input mm-native-runtime)
+include(SQLiteDependency)
+target_link_libraries(mm-v3dmm-native PUBLIC mm-engine-c89
+  PRIVATE miniz mm-native-movie-publish mm-native-input mm-native-runtime package-sqlite)
 add_library(mm-v3dmm STATIC libraries/v3dmm/src/v3dmm.cpp libraries/v3dmm/src/publish.cpp)
 target_compile_features(mm-v3dmm PUBLIC cxx_std_17)
 target_link_libraries(mm-v3dmm PUBLIC mm-v3dmm-native PRIVATE mm-native-movie-publish)
 add_library(studio-pack-store STATIC src/studio/pack_store.cpp src/studio/pack_import.cpp src/studio/pack_hash.cpp
   src/studio/pack_archive.cpp)
-include(SQLiteDependency)
-target_link_libraries(studio-pack-store PRIVATE package-sqlite)
 target_sources(studio-pack-store PRIVATE src/studio/vxp_store.cpp src/studio/vmm_content.cpp)
 target_link_libraries(studio-pack-store PUBLIC mm-v3dmm)
 target_link_libraries(studio-pack-store PUBLIC mm-content)
@@ -592,6 +592,9 @@ add_executable(studio-packs-test EXCLUDE_FROM_ALL tests/studio_packs_test.cpp)
 target_link_libraries(studio-packs-test PRIVATE studio-pack-store mm-expansion engine-core studio-iso-cache)
 add_executable(v3dmm-test EXCLUDE_FROM_ALL tests/v3dmm_test.cpp)
 target_link_libraries(v3dmm-test PRIVATE studio-pack-store engine-core miniz)
+add_executable(vxp-database-test EXCLUDE_FROM_ALL tests/vxp_database_test.c)
+set_target_properties(vxp-database-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_link_libraries(vxp-database-test PRIVATE mm-v3dmm-native)
 
 # Read-only normalized archive dump, with bounded core record decoding.
 add_executable(mm EXCLUDE_FROM_ALL src/tools/mm.cpp)
@@ -2213,6 +2216,15 @@ if(BUILD_TESTING)
   add_test(NAME studio-packs COMMAND studio-packs-test "${PROJECT_SOURCE_DIR}/tmp/packs-unit")
   add_dependencies(core-checks studio-packs-test)
   add_test(NAME v3dmm COMMAND v3dmm-test "${PROJECT_SOURCE_DIR}/tmp/v3dmm-unit")
+  add_test(NAME vxp-database COMMAND vxp-database-test)
+  if(ENGINE_C89_COMPILER)
+    add_test(NAME vxp-database-c89-syntax COMMAND "${ENGINE_C89_COMPILER}"
+      -std=c89 -pedantic-errors -Werror=declaration-after-statement -fsyntax-only
+      -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
+      -I "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include" -isystem "${package_sqlite_SOURCE_DIR}"
+      "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src/vxp_database.c"
+      "${PROJECT_SOURCE_DIR}/tests/vxp_database_test.c")
+  endif()
   if(ENGINE_C89_COMPILER)
     get_target_property(vxp_miniz_source miniz SOURCE_DIR)
     get_target_property(vxp_miniz_binary miniz BINARY_DIR)

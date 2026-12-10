@@ -5766,11 +5766,17 @@ It reuses verified fingerprints when file size and the saved timestamp
 still match, and checks the timestamp again after hashing. A failed check
 leaves the previous fingerprints intact. Studio and Marcus mount from the
 verified native records, and privately extracted VMM packages use the same
-member representation. The host still supplies filesystem observations,
-hash reads and SQLite persistence.
+member representation. The host supplies filesystem observations and hash
+reads.
 
-Next, move the installed VXP SQLite catalogue and its transactions behind
-the C89 interface while preserving the existing schema.
+The C89 VXP database now owns schema checks, atomic migration, ordered
+catalogue reads, install and repair writes, enable changes, and fingerprint
+updates. It opens existing SQLite stores in place and supplies identities
+and member records from one read transaction. The host reads legacy JSON,
+binds paths and timestamps, and projects rows into the package manager.
+
+Next, move VXP install and recovery orchestration into C89, beginning with
+native staging and publication of the archive and its verified members.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

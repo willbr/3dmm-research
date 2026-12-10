@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 typedef struct MMVxpFiles MMVxpFiles;
+int mm_vxp_stored_name_valid(const char *);
 typedef struct MMVxpFile
 {
     const char *name, *filename, *hash, *stamp;

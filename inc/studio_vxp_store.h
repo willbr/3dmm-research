@@ -2,7 +2,7 @@
 #ifndef STUDIO_VXP_STORE_H
 #define STUDIO_VXP_STORE_H
 #include "mm/v3dmm.h"
-#include "mm/vxp_catalog.h"
+#include "mm/vxp_database.h"
 #include <memory>
 namespace StudioV3dmm
 {
@@ -27,8 +27,7 @@ class Store
     std::vector<Installation> entries;
     std::unique_ptr<MMVmmPackageCatalog, decltype(&mm_vmm_package_catalog_close)> identities{
         nullptr, mm_vmm_package_catalog_close};
-    struct Catalog;
-    std::unique_ptr<Catalog> catalog;
+    std::unique_ptr<MMVxpDatabase, decltype(&mm_vxp_db_close)> catalog{nullptr, mm_vxp_db_close};
     void ReloadCatalog();
 
   public:

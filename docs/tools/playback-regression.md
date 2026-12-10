@@ -47427,3 +47427,32 @@ statuses matched suite `20261210T112753Z-cd5cdf21`. The existing sampled-audio
 and timing differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-native-vxp-files`.
+
+## C89 VXP SQLite catalogue (10 December 2026)
+
+The native database now owns the version-one schema, read snapshots and
+write transactions. Its C-only test passed on x64 and x86 and under
+AddressSanitizer. It exercised aborted legacy migration and retry, ordered
+publication, duplicate install handling, enable state across repair, and
+rollback when a later fingerprint row no longer matched. The native
+database and test also cross-compiled in strict C89 for Linux.
+
+Both applications opened copies of the preceding build's SQLite store.
+Studio matched the installed package to the saved source-6 actor and
+preserved the schema and all six stored fingerprints. Marcus mounted the
+installed package and reproduced the preceding build's scene ranges and
+seek image.
+
+All 48 selected SDL x64 checks and eight headless Marcus checks passed.
+The x86 engine, strict C89, VXP database, Marcus content and VMM checks
+passed. Studio's nine workflow checks reproduced six VMM files byte for
+byte. The Marcus non-ASCII workspace checks reproduced six sound saves,
+48 storyboard payloads and child links, seven seek images, four scene
+ranges and dependency order. Marcus relaunched after the rebuild.
+
+Retail suite `20261210T115231Z-41168490` completed all 18 runs, including
+12 fresh Studio and Marcus captures. All 136 seek results and 54 comparison
+statuses matched suite `20261210T114023Z-0d589190`. The existing sampled-audio
+and timing differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-native-vxp-sqlite`.

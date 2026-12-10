@@ -115,12 +115,16 @@ const MMVxpFile *mm_vxp_files_find(const MMVxpFiles *files, const char *name)
     return NULL;
 }
 
+int mm_vxp_stored_name_valid(const char *name)
+{
+    return *name && strcmp(name, ".") && strcmp(name, "..") && !strpbrk(name, "/\\:");
+}
+
 static MMVxpFileResult verify_file(const MMVxpFile *row, int force, const MMVxpFileServices *services, char **stamp)
 {
     MMVxpFileObservation observation;
     char digest[MM_SHA256_TEXT_BYTES];
-    if (!*row->filename || !strcmp(row->filename, ".") || !strcmp(row->filename, "..") ||
-        strpbrk(row->filename, "/\\:") || !mm_sha256_text_valid(row->hash, strlen(row->hash)))
+    if (!mm_vxp_stored_name_valid(row->filename) || !mm_sha256_text_valid(row->hash, strlen(row->hash)))
         return MM_VXP_FILES_INVALID;
     if (!services->observe(services->context, row, &observation) || !observation.stamp ||
         mm_wide_compare(row->bytes, observation.bytes))

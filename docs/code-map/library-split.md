@@ -3557,10 +3557,17 @@ place after imports, repairs and preference changes.
 catalogue and by private VMM extraction. Verification checks size and the
 saved timestamp before reusing a SHA-256 digest. A forced check hashes every
 row. A file observed to change during hashing fails verification, and new
-fingerprints are published together after every row succeeds. The store
-binds those rows to the existing SQLite schema and filesystem timestamps.
-Studio and Marcus resolve mount paths from the same native rows that
-verification checked.
+fingerprints are published together after every row succeeds. Studio and
+Marcus resolve mount paths from the same native rows that verification
+checked.
+
+`vxp_database.c` owns the existing SQLite schema and all statement and
+transaction handling for installed VXP packages. A single read snapshot
+supplies the package manager, identity matching and ordered member lists.
+The database publishes legacy imports, new packages, repairs, enable flags
+and fingerprint changes atomically. Repair preserves catalogue position and
+the current enable flag. The host supplies native paths, file timestamps,
+and metadata from legacy JSON and staged archives.
 
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
