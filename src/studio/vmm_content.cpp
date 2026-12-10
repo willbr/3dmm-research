@@ -10,12 +10,24 @@ namespace
 {
 namespace V = MM::V3dmm;
 
+std::string ArchivePath(const MMMoviePackageEntry &entry)
+{
+    const auto &package = *static_cast<const Installation *>(entry.installation);
+    return std::filesystem::absolute(package.archive).u8string();
+}
+
+void CheckArchive(MMVmmResult status)
+{
+    if (status == MM_VMM_NO_MEMORY) throw std::bad_alloc();
+    if (status != MM_VMM_OK) throw std::runtime_error(mm_vmm_error(status));
+}
+
 int RetainPackageArchive(void *context, const MMMoviePackageEntry *entry, MMVmmDependencyList *dependencies) noexcept
 {
     try
     {
-        const auto &package = *static_cast<const Installation *>(entry->installation);
-        V::AppendDependency(*dependencies, entry->name, V::WholeFile(package.archive));
+        const auto path = ArchivePath(*entry);
+        CheckArchive(mm_vmm_retain_archive_file(dependencies, entry->name, path.c_str()));
         return 1;
     }
     catch (...)
@@ -203,17 +215,33 @@ void ReleaseMovieInstallation(void *installation)
     delete static_cast<Installation *>(installation);
 }
 
-V::DependencyList ActiveMovieDependencies(const MMVmmDependencyList *libraries,
-                                           const MMMoviePackageSelection &portable)
+void WriteMoviePackage(const std::filesystem::path &movie, const std::filesystem::path &destination,
+                       MMMoviePackageWrite *write, void *writer)
 {
-    auto output = V::CreateDependencies();
-    PackageFileAccess files;
-    const auto status = mm_movie_package_save_dependencies(&portable, libraries,
-        RetainPackageArchive, &files, output.get());
-    if (files.error) std::rethrow_exception(files.error);
-    if (status != MM_VMM_DEPENDENCIES_OK)
+    struct ArchiveAccess
+    {
+        std::string path;
+        std::exception_ptr error;
+    } archive;
+    const auto path = [](void *context, const MMMoviePackageEntry *entry) noexcept -> const char * {
+        auto &access = *static_cast<ArchiveAccess *>(context);
+        try { access.path = ArchivePath(*entry); return access.path.c_str(); }
+        catch (...) { access.error = std::current_exception(); return nullptr; }
+    };
+    const auto source = std::filesystem::absolute(movie).u8string();
+    const auto output = std::filesystem::absolute(destination).u8string();
+    V::PublicationChecks checks;
+    const auto hooks = checks.Hooks();
+    const MMMoviePackageSaveFiles files{source.c_str(), output.c_str(), &hooks, &archive, path,
+        mm_vmm_retain_archive_file, mm_vmm_source_close, mm_vmm_publish_movie};
+    MMMoviePackageSaveResult result{};
+    if (write(writer, &files, &result))
+        return;
+    if (archive.error) std::rethrow_exception(archive.error);
+    CheckArchive(result.archive);
+    if (result.plan != MM_VMM_DEPENDENCIES_OK)
         throw std::runtime_error("Cannot plan active VMM dependencies");
-    return output;
+    checks.CheckPublished(result.publish, result.write);
 }
 
 MovieSelection ResolveMoviePackages(const MMVmmDependencyList &dependencies,

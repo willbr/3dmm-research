@@ -651,16 +651,33 @@ static void package_release_choice(void *selection) { ++((PackageChoice *)select
 static void package_release_document(void *document) { ++((PackageDocument *)document)->released; }
 static void package_invalidate(void) { ++package_invalidations; }
 
-static int package_save(void *native, const MMVmmDependencyList *libraries, const MMMoviePackageSelection *selection,
-                        void *working, void *destination)
+static MMMoviePublishResult package_publish(const char *working, const char *destination,
+    const MMVmmDependencyList *dependencies, const MMVmmRetainedDependency *replacement,
+    const struct MMVmmWriteHooks *hooks, MMVmmResult *written)
+{
+    assert(!strcmp(working, "working.3mm") && !replacement && !hooks);
+    assert(mm_vmm_dependency_list_count(dependencies) == 3 &&
+           !strcmp(mm_vmm_dependency_list_at(dependencies, 0)->name, "3dmm") &&
+           !strcmp(mm_vmm_dependency_list_at(dependencies, 1)->name, "Doraemon") &&
+           !strcmp(mm_vmm_dependency_list_at(dependencies, 2)->name, "Nickelodeon"));
+    *written = MM_VMM_OK;
+    return !strcmp(destination, "allowed.vmm") ? MM_MOVIE_PUBLISH_OK : MM_MOVIE_PUBLISH_REPLACE_FAILED;
+}
+
+static int package_save(void *native, void *working, void *destination, MMMoviePackageWrite *write, void *context)
 {
     PackageDocument *document = native;
-    assert(!mm_movie_package_selection_count(selection) && working && destination);
-    assert(mm_vmm_dependency_list_count(libraries) == 2 &&
-           !strcmp(mm_vmm_dependency_list_at(libraries, 0)->name, "Doraemon") &&
-           !strcmp(mm_vmm_dependency_list_at(libraries, 1)->name, "Nickelodeon"));
+    MMMoviePackageSaveFiles files = {"working.3mm", "rejected.vmm", NULL, NULL, NULL, NULL, NULL, package_publish};
+    MMMoviePackageSaveResult result;
+    int ok;
+    assert(working && destination);
     ++document->saved;
-    return document->allow_save;
+    if (document->allow_save)
+        files.destination = "allowed.vmm";
+    ok = write(context, &files, &result);
+    assert(result.plan == MM_VMM_DEPENDENCIES_OK && result.archive == MM_VMM_OK && result.write == MM_VMM_OK);
+    assert(result.publish == (document->allow_save ? MM_MOVIE_PUBLISH_OK : MM_MOVIE_PUBLISH_REPLACE_FAILED));
+    return ok;
 }
 
 static MMMoviePackageSelection *package_selection(PackageChoice *choice)

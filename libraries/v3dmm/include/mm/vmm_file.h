@@ -23,6 +23,10 @@ typedef struct MMVmmFileBundle
  * untouched and closes the input. */
 MMVmmResult mm_vmm_open_retained_file(const char *path, MMU32 max_entries, int required, MMVmmFileBundle *);
 
+/* Retain the whole UTF-8 file as a dependency. The list must release native
+ * sources through mm_vmm_source_close. Failure leaves it unchanged. */
+MMVmmResult mm_vmm_retain_archive_file(MMVmmDependencyList *, const char *name, const char *path);
+
 typedef struct MMVmmPackage MMVmmPackage;
 /* The ZIP and its failed slot are borrowed for the diagnostic call. */
 typedef void (*MMVmmPackageError)(void *, MMVxpResult, MMZip *, MMU32 failed_slot);

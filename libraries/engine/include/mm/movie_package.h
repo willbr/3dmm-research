@@ -1,6 +1,7 @@
 /* Licensed under the MIT License. */
 #ifndef MM_ENGINE_MOVIE_PACKAGE_H
 #define MM_ENGINE_MOVIE_PACKAGE_H
+#include "movie_publish.h"
 #include "movie_save.h"
 #include "vmm_dependencies.h"
 #include "mm/content_vfs.h"
@@ -12,6 +13,7 @@ extern "C" {
 typedef struct MMMoviePackageState MMMoviePackageState;
 typedef struct MMMoviePackageDocument MMMoviePackageDocument;
 typedef struct MMMoviePackageSelection MMMoviePackageSelection;
+struct MMVmmWriteHooks;
 
 typedef struct MMMoviePackageEntry
 {
@@ -43,6 +45,31 @@ typedef struct MMMoviePackageFiles
 int mm_movie_package_mount(MMVfs *, const MMMoviePackageSelection *, const MMMoviePackageFiles *, void *context,
                            MMVfsPortableMounts **previous);
 
+typedef struct MMMoviePackageSaveFiles
+{
+    const char *movie, *destination;
+    const struct MMVmmWriteHooks *hooks;
+    void *context;
+    /* A UTF-8 path borrowed until the next lookup. Called for each winning
+     * archive in save order. NULL reports a lookup failure. */
+    const char *(*archive_path)(void *, const MMMoviePackageEntry *);
+    /* Append one owned archive handle on success. Each handle in the save
+     * plan is released by release_archive after publication or failure. */
+    MMVmmResult (*retain_archive)(MMVmmDependencyList *, const char *name, const char *path);
+    void (*release_archive)(void *);
+    MMMoviePublishResult (*publish)(const char *, const char *, const MMVmmDependencyList *,
+        const MMVmmRetainedDependency *, const struct MMVmmWriteHooks *, MMVmmResult *);
+} MMMoviePackageSaveFiles;
+
+typedef struct MMMoviePackageSaveResult
+{
+    MMVmmDependencyResult plan;
+    MMVmmResult archive, write;
+    MMMoviePublishResult publish;
+} MMMoviePackageSaveResult;
+
+typedef int MMMoviePackageWrite(void *, const MMMoviePackageSaveFiles *, MMMoviePackageSaveResult *);
+
 typedef struct MMMoviePackageHost
 {
     MMMoviePackageFiles files;
@@ -52,8 +79,9 @@ typedef struct MMMoviePackageHost
     int (*resolve)(void *context, const char *id, MMMoviePackageEntry *);
     void (*release_installation)(void *);
     void (*release_document)(void *);
-    int (*save)(void *document, const MMVmmDependencyList *libraries, const MMMoviePackageSelection *,
-                void *working, void *destination);
+    /* Validate the host names and lend UTF-8 paths and file services to one
+     * synchronous write. Report the returned diagnostics before returning. */
+    int (*with_save_files)(void *document, void *working, void *destination, MMMoviePackageWrite *, void *);
     void (*invalidate)(void);
 } MMMoviePackageHost;
 

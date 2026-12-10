@@ -239,10 +239,48 @@ static int bundled(void *opaque)
     return document->bundled || (document->explicit_selection && document->selection->count);
 }
 
+typedef struct PackageWriting
+{
+    const MMMoviePackageSaveFiles *files;
+    MMVmmResult archive;
+} PackageWriting;
+
+static int retain_save_archive(void *context, const MMMoviePackageEntry *entry, MMVmmDependencyList *dependencies)
+{
+    PackageWriting *writing = context;
+    const MMMoviePackageSaveFiles *files = writing->files;
+    const char *path = files->archive_path(files->context, entry);
+    writing->archive = path ? files->retain_archive(dependencies, entry->name, path) : MM_VMM_MOVIE_OPEN;
+    return writing->archive == MM_VMM_OK;
+}
+
+static int write_package(void *context, const MMMoviePackageSaveFiles *files, MMMoviePackageSaveResult *result)
+{
+    const MMMoviePackageDocument *document = context;
+    MMVmmDependencyList *dependencies = mm_vmm_dependency_list_create(files->release_archive);
+    PackageWriting writing;
+    memset(result, 0, sizeof(*result));
+    if (!dependencies)
+    {
+        result->plan = MM_VMM_DEPENDENCIES_MEMORY;
+        return 0;
+    }
+    writing.files = files;
+    writing.archive = MM_VMM_OK;
+    result->plan = mm_movie_package_save_dependencies(document->selection, document->libraries, retain_save_archive,
+                                                       &writing, dependencies);
+    result->archive = writing.archive;
+    if (result->plan == MM_VMM_DEPENDENCIES_OK)
+        result->publish = files->publish(files->movie, files->destination, dependencies, NULL, files->hooks,
+                                         &result->write);
+    mm_vmm_dependency_list_close(dependencies);
+    return result->plan == MM_VMM_DEPENDENCIES_OK && result->publish == MM_MOVIE_PUBLISH_OK && result->write == MM_VMM_OK;
+}
+
 static int package(void *opaque, void *working, void *destination)
 {
     MMMoviePackageDocument *document = opaque;
-    if (!document->state->host.save(document->native, document->libraries, document->selection, working, destination))
+    if (!document->state->host.with_save_files(document->native, working, destination, write_package, document))
         return 0;
     document->bundled = 1;
     return 1;

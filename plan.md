@@ -5737,8 +5737,14 @@ native rows directly, preserving base-first order and the first spelling
 of repeated names. Studio also hands the working movie workspace directly to
 the native document.
 
-Next, move Studio's active-package VMM save transaction into the native
-document and let its file binding supply archive paths and diagnostics.
+Studio's native document now runs the active-package VMM save transaction.
+It builds the ordered dependency plan, retains only the selected archives,
+calls the atomic publisher and releases the plan. It marks the document
+bundled only after publication succeeds. The host binds the legacy movie
+filenames to UTF-8 and presents diagnostics.
+
+Next, move the VMM input and destination identity checks into the native
+file services so both hosts use the same alias protection.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

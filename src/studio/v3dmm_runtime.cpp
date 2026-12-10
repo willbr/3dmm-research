@@ -116,8 +116,7 @@ V::DependencyList StockLibraries()
     return libraries;
 }
 
-int SavePackage(void *, const MMVmmDependencyList *libraries, const MMMoviePackageSelection *selection,
-                void *working, void *output)
+int WithPackageSaveFiles(void *, void *working, void *output, MMMoviePackageWrite *write, void *context)
 {
     try
     {
@@ -125,8 +124,7 @@ int SavePackage(void *, const MMVmmDependencyList *libraries, const MMMoviePacka
         const auto *destination = static_cast<const MMFilenameValue *>(output);
         if (!movie || !destination || destination->state->type != MM_SAVE_BUNDLE)
             throw std::runtime_error("This movie uses V3DMM content. Save it with a .vmm filename.");
-        const auto dependencies = ActiveMovieDependencies(libraries, *selection);
-        V::PublishBundle(Path(movie), *dependencies, Path(destination));
+        WriteMoviePackage(Path(movie), Path(destination), write, context);
         return 1;
     }
     catch (const std::exception &error)
@@ -138,7 +136,7 @@ int SavePackage(void *, const MMVmmDependencyList *libraries, const MMMoviePacka
 
 const MMMoviePackageHost packageHost = {
     PackageFileAccess::Services(true), ResolvePackageId, ReleaseMovieInstallation,
-    [](void *work) { mm_vmm_work_close(static_cast<MMVmmWork *>(work)); }, SavePackage,
+    [](void *work) { mm_vmm_work_close(static_cast<MMVmmWork *>(work)); }, WithPackageSaveFiles,
     [] {
         if (vptagm)
             vptagm->InvalidateSource(6);

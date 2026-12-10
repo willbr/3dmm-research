@@ -1,6 +1,7 @@
 // Licensed under the MIT License.
 #ifndef MM_V3DMM_H
 #define MM_V3DMM_H
+#include "mm/movie_publish.h"
 #include "mm/vmm_dependencies.h"
 #include "mm/vmm_work.h"
 #include "mm/vxp_package.h"
@@ -104,6 +105,7 @@ class PublicationChecks
   public:
     MMVmmWriteHooks Hooks() noexcept;
     void Check(MMVmmResult status) const;
+    void CheckPublished(MMMoviePublishResult, MMVmmResult written) const;
 
   private:
     static int SameFile(void *, const char *source, const char *destination) noexcept;

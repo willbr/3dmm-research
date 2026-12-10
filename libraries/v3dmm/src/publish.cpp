@@ -53,7 +53,12 @@ void PublishBundle(const fs::path &movie, const MMVmmDependencyList &dependencie
     MMVmmResult written;
     const auto status = mm_vmm_publish_movie(fs::absolute(movie).u8string().c_str(),
         fs::absolute(destination).u8string().c_str(), &dependencies, nullptr, &hooks, &written);
-    checks.Check(written);
+    checks.CheckPublished(status, written);
+}
+
+void PublicationChecks::CheckPublished(MMMoviePublishResult status, MMVmmResult written) const
+{
+    Check(written);
     if (status == MM_MOVIE_PUBLISH_REPLACE_FAILED)
         throw std::runtime_error("Cannot publish v3dmm file");
     if (status != MM_MOVIE_PUBLISH_OK)

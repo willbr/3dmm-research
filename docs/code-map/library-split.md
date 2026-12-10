@@ -3531,6 +3531,11 @@ to the native stock list and rolls back those additions on failure. The
 VMM save planner uses the retained names directly and preserves the first
 occurrence of each case-insensitive name after the base declaration.
 
+The native package document owns Studio's save from dependency planning
+through atomic VMM publication. The C file binding opens each selected
+archive once, and the document releases its save list on every outcome.
+Studio supplies paths and reports the planner, writer or replacement error.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

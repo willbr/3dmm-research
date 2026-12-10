@@ -37,6 +37,23 @@ MMVmmResult mm_vmm_open_retained_file(const char *path, MMU32 max_entries, int r
     return status;
 }
 
+MMVmmResult mm_vmm_retain_archive_file(MMVmmDependencyList *dependencies, const char *name, const char *path)
+{
+    MMVmmRetainedDependency row = {0};
+    MMVmmSource *source;
+    const MMVmmResult status = mm_vmm_source_open(path, &source);
+    if (status != MM_VMM_OK)
+        return status == MM_VMM_OPEN_FAILED ? MM_VMM_MOVIE_OPEN : status;
+    row.name = name;
+    row.name_length = strlen(name);
+    row.archive = source;
+    row.archive_length = mm_vmm_source_length(source);
+    if (mm_vmm_dependency_list_append(dependencies, &row))
+        return MM_VMM_OK;
+    mm_vmm_source_close(source);
+    return MM_VMM_NO_MEMORY;
+}
+
 static MMVmmResult transfer_file(const MMVmmReader *input, void *file)
 {
     const MMWide start = {0, 0};

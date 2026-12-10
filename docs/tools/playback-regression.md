@@ -47305,3 +47305,27 @@ results matched suite `20261210T104808Z-8f0c499c`. The existing sampled-audio
 and timing differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-studio-native-libraries`.
+
+## C89 Studio VMM save transaction (10 December 2026)
+
+Studio's native document now builds the active dependency plan, retains the
+winning archive files, calls the atomic publisher and releases the plan on
+every outcome. The VMM test exercised that document path for a missing
+archive followed by a retry, an input path alias, a hard link when supported,
+and a destination that could not be replaced. It checked that failures
+preserved the destination and left no save staging directory behind.
+
+All 44 selected SDL x64 checks and eight headless Marcus checks passed.
+The x86 package, dependency, strict C89, Marcus content and VMM checks also
+passed. Studio's nine workflow checks reproduced six VMM outputs byte for
+byte and left both working directories empty. The Marcus non-ASCII workspace
+check reproduced six sound saves, 48 storyboard payloads and child links,
+seven seek images, four scene ranges and dependency order. Marcus relaunched
+after rebuilding.
+
+Retail suite `20261210T110210Z-3c73e724` completed all 18 runs, including
+12 fresh Studio and Marcus captures. All 136 seek results and 54 comparison
+results matched suite `20261210T105519Z-7ba47dd6`. The existing sampled-audio
+and timing differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-studio-native-vmm-save`.

@@ -13,9 +13,9 @@ using MovieSelection = std::unique_ptr<MMMoviePackageSelection, decltype(&mm_mov
 
 void ReleaseMovieInstallation(void *);
 
-// Build the active-catalog VMM declarations and open only selected archives.
-MM::V3dmm::DependencyList ActiveMovieDependencies(const MMVmmDependencyList *libraries,
-                                                 const MMMoviePackageSelection &portable);
+// Bind native VMM file operations and translate the save diagnostics.
+void WriteMoviePackage(const std::filesystem::path &movie, const std::filesystem::path &destination,
+                       MMMoviePackageWrite *, void *context);
 
 // A private workspace leaves the installed catalog unchanged. The catalog
 // provider is called lazily when the movie has an embedded dependency. An

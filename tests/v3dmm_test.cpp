@@ -230,26 +230,75 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     duplicate.name = V::Fold(name);
     duplicate.hash = "duplicate-package";
     duplicate.archive = root / "missing.vxp";
-    const StudioV3dmm::MovieSelection selection(mm_movie_package_selection_create([](void *) {}),
-                                               mm_movie_package_selection_close);
+    StudioV3dmm::MovieSelection selection(mm_movie_package_selection_create([](void *) {}),
+                                         mm_movie_package_selection_close);
     const MMMoviePackageEntry rows[] = {{installed.hash.c_str(), installed.name.c_str(), &installed},
                                        {duplicate.hash.c_str(), duplicate.name.c_str(), &duplicate}};
     Check(bool(selection));
     for (const auto &row : rows)
         Check(mm_movie_package_selection_append(selection.get(), &row));
-    const auto libraries = V::CreateDependencies();
+    auto libraries = V::CreateDependencies();
     Check(mm_vmm_dependency_list_add_library(libraries.get(), "Doraemon") &&
           mm_vmm_dependency_list_add_library(libraries.get(), "doraemon") &&
           mm_vmm_dependency_list_add_library(libraries.get(), "3DMM") &&
           mm_vmm_dependency_list_add_library(libraries.get(), "Pack\xe9"));
-    auto dependencies = StudioV3dmm::ActiveMovieDependencies(libraries.get(), *selection);
-    const auto movie = V::WholeFile(root / "fixture.3mm");
+    const MMMoviePackageHost host{
+        {[](void *, const MMMoviePackageEntry *, MMVfsVisit *, void *) -> int { return MM_VFS_OK; },
+         [](void *, const char *, MMVfsPosition *) -> int { return 0; }, 0},
+        nullptr, [](void *) {}, [](void *) {},
+        [](void *native, void *working, void *destination, MMMoviePackageWrite *write, void *context) -> int {
+            try
+            {
+                StudioV3dmm::WriteMoviePackage(*static_cast<fs::path *>(working),
+                    *static_cast<fs::path *>(destination), write, context);
+                return 1;
+            }
+            catch (...)
+            {
+                *static_cast<std::exception_ptr *>(native) = std::current_exception();
+                return 0;
+            }
+        }, [] {}};
+    const std::unique_ptr<MMVfs, decltype(&mm_vfs_destroy)> vfs(mm_vfs_create(nullptr), mm_vfs_destroy);
+    const std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> state(
+        mm_movie_package_state_create(vfs.get(), &host), mm_movie_package_state_close);
+    Check(bool(vfs) && bool(state));
+    std::exception_ptr saveError;
+    MMMovieContainer container{};
+    Check(mm_movie_package_open(state.get(), &saveError, 0, selection.get(), libraries.get(), nullptr,
+                               &container, nullptr) == MM_MOVIE_PACKAGE_CHANGED);
+    selection.release();
+    libraries.release();
+    const std::unique_ptr<void, void (*)(void *)> document(container.document, container.services->release);
+    auto moviePath = root / "fixture.3mm";
+    const auto save = [&](fs::path output) {
+        saveError = {};
+        const bool ok = container.services->package(container.document, &moviePath, &output);
+        if (saveError) std::rethrow_exception(saveError);
+        Check(ok);
+    };
     const auto output = root / "studio-publication.vmm";
-    V::WriteBundle(movie, *dependencies, output);
+    Write(output, "before first save");
+    installed.archive = duplicate.archive;
+    Reject([&] { save(output); }, "Cannot open v3dmm input");
+    Check(Read(output) == "before first save" && !container.services->bundled(container.document));
+    installed.archive = archive.file;
+    save(output);
+    Check(container.services->bundled(container.document));
     const auto written = V::ReadBundle(output);
     Check(written.DependencyCount() == 4 && written.DependencyAt(0).name == "3dmm" &&
           written.DependencyAt(1).name == "Doraemon" && written.DependencyAt(2).name == "Pack\xe9" &&
           written.DependencyAt(3).name == name && V::ReadPackage(written.DependencyAt(3).archive).name == name);
+
+    auto dependencies = V::CreateDependencies();
+    Check(mm_vmm_dependency_list_add_library(dependencies.get(), "3dmm") &&
+          mm_vmm_dependency_list_add_library(dependencies.get(), "Doraemon") &&
+          mm_vmm_dependency_list_add_library(dependencies.get(), "Pack\xe9"));
+    V::AppendDependency(*dependencies, name, archive);
+    const auto movie = V::WholeFile(moviePath);
+    const auto reference = root / "studio-reference.vmm";
+    V::WriteBundle(movie, *dependencies, reference);
+    Check(Read(reference) == Read(output));
 
     const auto alias = root / "alias";
     fs::create_directory(alias);
@@ -262,11 +311,11 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
 
     const auto published = root / "studio-atomic-publication.vmm";
     Write(published, "previous bundle");
-    V::PublishBundle(movie.file, *dependencies, published);
+    save(published);
     Check(Read(published) == Read(output));
-    Reject([&] { V::PublishBundle(movie.file, *dependencies, alias / ".." / movie.file.filename()); },
+    Reject([&] { save(alias / ".." / movie.file.filename()); },
            "Cannot overwrite working movie");
-    Reject([&] { V::PublishBundle(movie.file, *dependencies, alias / ".." / archive.file.filename()); },
+    Reject([&] { save(alias / ".." / archive.file.filename()); },
            "Cannot overwrite an expansion archive");
     Check(Read(movie.file) == movieBytes && Read(archive.file) == archiveBytes);
     const auto hardlink = alias / "same-archive.vxp";
@@ -274,13 +323,13 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     fs::create_hard_link(archive.file, hardlink, linkError);
     if (!linkError)
     {
-        Reject([&] { V::PublishBundle(movie.file, *dependencies, hardlink); }, "Cannot overwrite an expansion archive");
+        Reject([&] { save(hardlink); }, "Cannot overwrite an expansion archive");
         Check(fs::equivalent(archive.file, hardlink) && Read(hardlink) == archiveBytes);
     }
     const auto occupied = root / "directory-destination.vmm";
     fs::create_directory(occupied);
     Write(occupied / "keep", "existing destination contents");
-    Reject([&] { V::PublishBundle(movie.file, *dependencies, occupied); }, "Cannot publish v3dmm file");
+    Reject([&] { save(occupied); }, "Cannot publish v3dmm file");
     Check(Read(occupied / "keep") == "existing destination contents");
 
     V::AppendDependency(*dependencies, "Bad range", {archive.file, archive.length, 1});
