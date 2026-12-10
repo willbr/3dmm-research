@@ -519,14 +519,14 @@ int main()
     Access::Reset(scene);
     CHECK(scene->FSetBkgdCore(&tags[0], &old));
     CHECK(scene->FGotoFrm(8) && scene->FGotoFrm(5));
-    CHECK(scene->FPause(witForTime, 66));
+    CHECK(movie->FPause(witForTime, 66));
     CHECK(scene->FGotoFrm(2));
     CHECK(movie->FUndo() && scene->Nfrm() == 5 && client->pause == witNil);
     CHECK(scene->FGotoFrm(7));
     CHECK(movie->FRedo() && scene->Nfrm() == 5 && client->pause == witForTime);
     movie->ClearUndo();
 
-    CHECK(scene->FChangeCam(2));
+    CHECK(movie->FChangeCam(2));
     CHECK(scene->FGotoFrm(2));
     CHECK(movie->FUndo() && scene->Nfrm() == 5 && mm_background_owner_camera(scene->Pbkgd())->current == 0);
     CHECK(scene->FGotoFrm(7));

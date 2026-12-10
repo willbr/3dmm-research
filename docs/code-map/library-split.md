@@ -2194,6 +2194,13 @@ lifetime, typed groups and background resources. C uses the shared movie undo
 binding for navigation, pending cues and history. Background play and camera
 effects reuse the C event dispatcher.
 
+Movie-level camera, pause, transition and background sound commands borrow
+the active scene through `MMMovieSceneServices`. The scope supplies edit
+services for camera, pause and sound, and property services for transitions.
+Sound placement resolves default volume and style before binding the
+scene's sound editor, and the scene owns undo and cue preview. Movie-level
+dirty and invalidation effects follow successful non-sound edits.
+
 Pause replacement/removal preserves the native dirty behavior. Nil without an
 existing pause still inserts an event. Camera edits publish the old value before
 put/play callbacks, retain destructive prefixes after failed replacement/play,

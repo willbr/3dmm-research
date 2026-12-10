@@ -581,7 +581,6 @@ static void init(Test *t)
     t->save_files.context = t;
     t->save_files.get_flags = working_file_flags;
     e->context = t;
-    e->data = &t->data;
     e->rollcall.context = t;
     e->rollcall.data = &t->data;
     e->rollcall.actor_id = actor_id;

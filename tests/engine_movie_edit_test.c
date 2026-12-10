@@ -709,7 +709,7 @@ static void note_scene_binding(Test *t)
     ++t->sceneBindings;
     event(t, APPLY);
 }
-static MMSceneEditServices bind_scene_edit(void *p)
+static void bind_scene_edit(void *p, MMSceneEditServices *out)
 {
     Test *t = p;
     MMSceneEditServices s = {0};
@@ -744,9 +744,9 @@ static MMSceneEditServices bind_scene_edit(void *p)
     s.close_tag = scene_close_camera;
     s.scene_change = ignore_change;
     s.can_notify = cannot_notify;
-    return s;
+    *out = s;
 }
-static MMScenePropertyServices bind_scene_properties(void *p)
+static void bind_scene_properties(void *p, MMScenePropertyServices *out)
 {
     Test *t = p;
     MMScenePropertyServices s = {0};
@@ -757,7 +757,7 @@ static MMScenePropertyServices bind_scene_properties(void *p)
     s.transition = scene_transition_undo;
     s.commit = commit;
     s.release = release_scene_edit_undo;
-    return s;
+    *out = s;
 }
 static void notify(void *p, int value)
 {
@@ -874,7 +874,7 @@ static void changed_row(void *p)
     ++t->rowChanges;
     event(t, ROLL_CHANGED);
 }
-static int with_actor_scene(void *p, MMMovieSceneOperation apply, void *request);
+static int with_edit_scenes(void *p, MMMovieSceneOperation apply, void *request);
 
 static void init(Test *t)
 {
@@ -898,8 +898,6 @@ static void init(Test *t)
     t->frame = 9;
     s = &t->s;
     s->context = t;
-    s->data = &t->data;
-    s->scenes = &t->scenes;
     s->rollcall.context = t;
     s->rollcall.data = &t->data;
     s->rollcall.actor_id = actor_id;
@@ -916,7 +914,7 @@ static void init(Test *t)
     t->undo_services.clear = clear;
     t->undo_services.notify = notify;
     t->s.undo = &t->undo_services;
-    s->with_scenes = with_actor_scene;
+    s->with_scenes = with_edit_scenes;
     s->first_view = view;
     s->new_actor = new_actor;
     s->actor_visible = visible;
@@ -935,17 +933,12 @@ static void init(Test *t)
     s->costume = bind_costume;
     s->actor_sound = bind_actor_sound;
     s->sound_external_child = 42;
-    s->scene_edit = bind_scene_edit;
-    s->scene_properties = bind_scene_properties;
     s->last_actor_undo = last_actor_undo;
     s->place_actor = place;
     s->route_paste = bind_route_paste;
     s->long_op = long_op;
     s->cache_tag = cache;
     s->default_title = title;
-    s->sounds_enabled = sounds;
-    s->play_sound = play;
-    s->flush_sound = flush;
     s->dirty = dirty;
     s->invalidate = invalidate;
     s->actor_nuked = nuked;
@@ -1004,18 +997,16 @@ static void bind_actor_scene(void *p, MMSceneContentServices *out)
     content.selection.action_menu = scene_selection_changed;
     *out = content;
 }
-static void bind_scoped_scene_edit(void *p, MMSceneEditServices *out)
-{
-    *out = bind_scene_edit(p);
-}
-static int with_actor_scene(void *p, MMMovieSceneOperation apply, void *request)
+static int with_edit_scenes(void *p, MMMovieSceneOperation apply, void *request)
 {
     Test *t = p;
     MMMovieSceneServices scenes = {0};
     ++t->sceneScopes;
     scenes.state = &t->scenes;
+    scenes.movie = &t->data;
     scenes.bind_content = bind_actor_scene;
-    scenes.bind_edit = bind_scoped_scene_edit;
+    scenes.bind_edit = bind_scene_edit;
+    scenes.bind_properties = bind_scene_properties;
     return apply(request, &scenes);
 }
 static MMI32 actor_command(Test *t, MMMovieActorCommand command, MMI32 id, const MMTag *tag)
@@ -1241,7 +1232,6 @@ static int costume_batch(void)
 static int actor_edits(void)
 {
     Test t;
-    MMMovieScenes previous = {0};
     MMMovieEditRequest q;
     MMMovieSoundPlacement sound = {0};
     int kind, fail, type;
@@ -1262,7 +1252,6 @@ static int actor_edits(void)
             MMActorTrack original;
             const int has_undo = kind == MM_MOVIE_EDIT_COSTUME || kind == MM_MOVIE_EDIT_ACTOR_SOUND;
             init(&t);
-            t.s.scenes = &previous;
             CHECK(seed_edit_track(&t));
             original = owner->track;
             if (kind == MM_MOVIE_EDIT_ACTOR_SOUND)
@@ -1546,7 +1535,7 @@ static void dispose_scene(Test *t)
 }
 static int scene_edits(void)
 {
-    Test t;
+    Test t, movie;
     MMMovieEditRequest q;
     MMTag tag = {2, NULL, MM_SOUND_TYPE, 5};
     MMTag external = {0};
@@ -1575,19 +1564,25 @@ static int scene_edits(void)
         {
             MMSceneTrackEvent event;
             init(&t);
+            init(&movie);
             CHECK(seed_scene(&t));
+            movie.scenes.open = &t;
+            t.scene_owner.data.currentFrame = 19;
             if (fail)
                 t.fail = kind == MM_MOVIE_EDIT_CAMERA ? FAIL_CACHE :
                          kind == MM_MOVIE_EDIT_BACKGROUND_SOUND ? FAIL_APPLY : FAIL_COMMIT;
             if (kind == MM_MOVIE_EDIT_BACKGROUND_SOUND)
-                CHECK(mm_movie_edit_place_sound(&sound, &t.s) == !fail);
+                CHECK(mm_movie_edit_place_sound(&sound, &movie.s) == !fail);
             else
-                CHECK(mm_movie_edit_scene(kind, &q, &t.s) == !fail);
-            CHECK(t.dirty == (!fail && kind != MM_MOVIE_EDIT_BACKGROUND_SOUND));
-            CHECK(t.invalidates == (!fail && kind == MM_MOVIE_EDIT_CAMERA));
-            CHECK(t.undo.refs == !fail);
+                CHECK(mm_movie_edit_scene(kind, &q, &movie.s) == !fail);
+            CHECK(movie.sceneScopes == 1 && t.sceneBindings == 1 && !movie.sceneBindings && !t.sceneScopes);
+            CHECK(movie.dirty == (!fail && kind != MM_MOVIE_EDIT_BACKGROUND_SOUND));
+            CHECK(movie.invalidates == (!fail && kind == MM_MOVIE_EDIT_CAMERA));
+            CHECK(t.undo.refs == !fail && !movie.undo.refs);
             CHECK(track->rows.count == (MMU32)(!fail && kind != MM_MOVIE_EDIT_TRANSITION));
             CHECK(t.scene_owner.runtime.next_event == (MMI32)track->rows.count);
+            if (track->rows.count)
+                CHECK(mm_scene_track_get(track, 0, &event) && event.frame == 19);
             if (kind == MM_MOVIE_EDIT_CAMERA)
             {
                 CHECK(t.camera == (fail ? 0 : 2) && t.cameraCloses == 1);
@@ -1621,6 +1616,12 @@ static int scene_edits(void)
             }
             dispose_scene(&t);
         }
+    init(&movie);
+    movie.scenes.open = NULL;
+    for (kind = MM_MOVIE_EDIT_CAMERA; kind <= MM_MOVIE_EDIT_BACKGROUND_SOUND; ++kind)
+        CHECK(!mm_movie_edit_scene(kind, &q, &movie.s));
+    CHECK(!mm_movie_edit_place_sound(&sound, &movie.s));
+    CHECK(movie.sceneScopes == 5 && !movie.eventCount);
     q.loop = 0;
     q.queue = 2;
     for (missing = 0; missing < 4; ++missing)
@@ -2096,7 +2097,7 @@ static MMMovieSceneServices background_scenes(Test *t)
     s.seek_first = background_first;
     s.current_frame = background_frame;
     s.seek_frame = background_seek;
-    s.bind_edit = bind_scoped_scene_edit;
+    s.bind_edit = bind_scene_edit;
     s.close = s.retain = s.release = ignore_change;
     s.sound_frame = s.scene_change = s.invalidate = ignore_change;
     s.edit = edit_background_movie;

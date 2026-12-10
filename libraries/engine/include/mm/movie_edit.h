@@ -52,8 +52,6 @@ extern "C"
     typedef struct MMMovieEditServices
     {
         void *context;
-        MMMovieState *data;
-        MMMovieScenes *scenes;
         MMMovieRollCallServices rollcall;
         MMMovieSceneScope with_scenes;
         void *(*first_view)(void *), *(*new_actor)(void *, const MMTag *);
@@ -65,16 +63,12 @@ extern "C"
         MMActorCostumeEditServices (*costume)(void *actor);
         MMActorSoundEditServices (*actor_sound)(void *actor);
         MMU32 sound_external_child; /* Unused child field for external sound sources. */
-        MMSceneEditServices (*scene_edit)(void *scene);
-        MMScenePropertyServices (*scene_properties)(void *scene);
         struct MMActorUndoState *(*last_actor_undo)(void *);
         void (*place_actor)(void *view, int entire_scene, MMActorTrackEdit *entrance);
         MMActorRoutePasteServices (*route_paste)(void *actor);
         void (*long_op)(void *, int begin);
         int (*cache_tag)(void *, const MMTag *, int background);
         void (*default_title)(void *);
-        int (*sounds_enabled)(void *);
-        void (*play_sound)(void *), (*flush_sound)(void *);
         MMSoundLookup sound_lookup;
         void (*dirty)(void *), (*invalidate)(void *, int scrollbars), (*actor_nuked)(void *),
             (*diagnostic)(void *, int);

@@ -46567,3 +46567,39 @@ movies still differed from retail. Marcus timing and sound request observation
 and both ports' continuous image alignment remained inconclusive.
 
 Evidence is in `tmp/c89-selected-actor-scene-scope`.
+
+## C89 movie scene edit binding (10 December 2026)
+
+Movie-level camera, pause, transition and background sound commands bind
+the currently open scene through the shared C89 scene services. C fixtures
+check that events and undo attach to the bound scene, that edits stop when
+the movie has no open scene, and that sound defaults resolve before the
+sound edit binds. Failed commands retain the existing rollback and history
+behavior.
+
+All 32 selected SDL x64 and 28 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. The native tests exercised camera and
+pause through the Movie API and checked the restored frame and values through
+undo and redo. Movie, scene and sound edit traces, movie and scene content,
+and all 15 actor and caption traces matched on SDL x64 and Classic x86.
+Studio and Marcus rebuilt, and Marcus relaunched. The x64 verification build
+linked without debug symbols to limit disk use. The original settings were
+restored afterward.
+
+Live Studio reproduced the pause and camera workflow and a speech edit
+undone and redone from a second scene. The reopened movies retained the
+camera cut and the single speech request. Both saved movies and the speech
+timeline trace matched the pre-change build byte for byte.
+
+Both ports reproduced all 83 previous seek images. Each matched 82 retail
+images, including all pause, camera and sound frames. The same dissolve
+image differed. Playback suite `20261210T064704Z-192d193d` completed nine
+runs across the three movies. All three players presented the same 83 authored
+positions, and SDL matched the single retail speech request. The timed pause
+between frames five and six lasted 8.503 seconds in retail, 8.495 in SDL and
+8.505 in Marcus. The previous comparison verdicts repeated. SDL's general
+timing verdict and the speech PCM in both ports differed from retail.
+Marcus request and timing comparisons and both ports' continuous image
+comparisons remained inconclusive.
+
+Evidence is in `tmp/c89-scene-edit-scope`.

@@ -6,6 +6,7 @@
 #include "movie_archive_edit.h"
 #include "movie_owner.h"
 #include "playback.h"
+#include "scene_control.h"
 #include "scene_edit.h"
 #include "scene_load.h"
 #include "scene_owner.h"
@@ -92,6 +93,7 @@ extern "C"
         void (*bind_content)(void *scene, struct MMSceneContentServices *);
         /* Bind editing on the live scene, including a provisional insertion. */
         void (*bind_edit)(void *scene, MMSceneEditServices *);
+        void (*bind_properties)(void *scene, MMScenePropertyServices *);
         /* Owner creation and state services replace create and close when supplied. */
         MMSceneOwnerServices owners;
         /* When present, the native cache loader replaces read. */

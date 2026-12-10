@@ -536,7 +536,7 @@ MMMovieEditServices Movie::_EditServices()
     static_assert(rOne == 65536 && vlmNil == MM_MOVIE_SOUND_DEFAULT_VOLUME &&
                   styNil == MM_MOVIE_SOUND_DEFAULT_STYLE && styMidi == 4, "Movie edit scalar/sound ABI");
     MMMovieEditServices s = {};
-    s.context = this; s.data = &_data; s.scenes = &_scenes;
+    s.context = this;
     s.rollcall = _RollCallServices();
     s.with_scenes = _WithScenes;
     s.first_view = [](void *p) -> void * { return static_cast<PMovieView>(static_cast<PMovie>(p)->PddgGet(0)); };
@@ -549,8 +549,6 @@ MMMovieEditServices Movie::_EditServices()
     s.costume = [](void *p) { return static_cast<PActor>(p)->_CostumeEditServices(); };
     s.actor_sound = [](void *p) { return static_cast<PActor>(p)->_SoundEditServices(); };
     TrashVar(&s.sound_external_child);
-    s.scene_edit = [](void *p) { return static_cast<PScene>(p)->_EditServices(); };
-    s.scene_properties = [](void *p) { return static_cast<PScene>(p)->_PropertyServices(); };
     s.last_actor_undo = [](void *p) -> MMActorUndoState * {
         auto movie = static_cast<PMovie>(p);
         if (movie->CundbUndo() <= 0)
@@ -568,9 +566,6 @@ MMMovieEditServices Movie::_EditServices()
         return background ? vptagm->FCacheBackground(*value) : mm_tag_cache_file(value, 1);
     };
     s.default_title = [](void *p) { static_cast<PMovie>(p)->_SetTitle(); };
-    s.sounds_enabled = [](void *p) -> int { return static_cast<PMovie>(p)->FSoundsEnabled(); };
-    s.play_sound = [](void *p) { mm_frame_sound_queue_play(static_cast<PMovie>(p)->SoundQueue()); };
-    s.flush_sound = [](void *p) { mm_frame_sound_queue_clear(static_cast<PMovie>(p)->SoundQueue()); };
     s.sound_lookup = EngineSound::Lookup();
     s.dirty = [](void *p) { static_cast<PMovie>(p)->SetDirty(); };
     s.invalidate = [](void *p, int bars) { if (bars) static_cast<PMovie>(p)->InvalViewsAndScb(); else static_cast<PMovie>(p)->InvalViews(); };
@@ -817,6 +812,9 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
         *content = scene->_ContentServices();
     };
     s.bind_edit = [](void *p, MMSceneEditServices *edit) { *edit = static_cast<PScene>(p)->_EditServices(); };
+    s.bind_properties = [](void *p, MMScenePropertyServices *properties) {
+        *properties = static_cast<PScene>(p)->_PropertyServices();
+    };
     s.owners = Scene::_OwnerServices();
     s.owners.state = [](void *, void *p) -> MMSceneOwner * {
         auto scene = static_cast<PScene>(p);

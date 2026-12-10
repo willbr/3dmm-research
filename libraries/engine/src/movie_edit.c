@@ -3458,7 +3458,7 @@ int mm_movie_edit_place_sound(const void *context, const MMMovieEditServices *s)
     const MMMovieSoundPlacement *sound = context;
     MMMovieEditRequest edit = {0};
     MMTag tag;
-    if (!sound->tag || (!sound->actor && !s->scenes->open))
+    if (!sound->tag)
         return 0;
     tag = *sound->tag;
     if (tag.sid != 0)
@@ -3473,14 +3473,15 @@ int mm_movie_edit_place_sound(const void *context, const MMMovieEditServices *s)
                         : mm_movie_edit_scene(MM_MOVIE_EDIT_BACKGROUND_SOUND, &edit, s);
 }
 
-static int add_background_sound(const MMMovieEditRequest *input, const MMMovieEditServices *s)
+static int add_background_sound(void *scene, const MMMovieEditRequest *input,
+                                const MMSoundLookup *lookup, const MMMovieSceneServices *scenes)
 {
     MMI32 volume = input->volume, style = input->style;
     MMTag tag;
     MMSceneEditServices edit;
     if (volume == MM_MOVIE_SOUND_DEFAULT_VOLUME || style == MM_MOVIE_SOUND_DEFAULT_STYLE)
     {
-        MMSoundOwner *sound = mm_sound_lookup(input->tag, &s->sound_lookup);
+        MMSoundOwner *sound = mm_sound_lookup(input->tag, lookup);
         const MMSoundResource *resource;
         if (!sound)
             return 0;
@@ -3492,33 +3493,50 @@ static int add_background_sound(const MMMovieEditRequest *input, const MMMovieEd
         mm_sound_owner_release(sound);
     }
     tag = *input->tag;
-    edit = s->scene_edit(s->scenes->open);
+    scenes->bind_edit(scene, &edit);
     return mm_scene_sound_add_undo(input->loop != 0, input->queue != 0, volume, style, &tag, &edit.sound);
 }
-int mm_movie_edit_scene(int kind, const MMMovieEditRequest *input, const MMMovieEditServices *s)
+
+typedef struct MovieSceneEdit
 {
-    void *scene = s->scenes->open;
+    const MMMovieEditServices *services;
+    const MMMovieEditRequest *input;
+    int kind;
+} MovieSceneEdit;
+
+static int scene_edit_in_scope(void *context, const MMMovieSceneServices *scenes)
+{
+    const MovieSceneEdit *request = context;
+    const MMMovieEditServices *s = request->services;
+    const MMMovieEditRequest *input = request->input;
+    const int kind = request->kind;
+    void *scene = scenes->state->open;
+    if (!scene)
+        return 0;
     switch (kind)
     {
     case MM_MOVIE_EDIT_BACKGROUND_SOUND:
-        return add_background_sound(input, s);
+        return add_background_sound(scene, input, &s->sound_lookup, scenes);
     case MM_MOVIE_EDIT_TRANSITION:
     {
-        const MMScenePropertyServices properties = s->scene_properties(scene);
+        MMScenePropertyServices properties;
+        scenes->bind_properties(scene, &properties);
         if (!mm_scene_transition_edit(input->transition, &properties))
             return 0;
         break;
     }
     case MM_MOVIE_EDIT_PAUSE:
     {
-        const MMSceneEditServices edit = s->scene_edit(scene);
+        MMSceneEditServices edit;
+        scenes->bind_edit(scene, &edit);
         if (!mm_scene_pause_undo_edit(input->reason, input->delay, &edit))
             return 0;
         break;
     }
     case MM_MOVIE_EDIT_CAMERA:
     {
-        const MMSceneEditServices edit = s->scene_edit(scene);
+        MMSceneEditServices edit;
+        scenes->bind_edit(scene, &edit);
         if (!mm_scene_camera_undo_edit(input->camera, &edit))
             return 0;
         break;
@@ -3531,6 +3549,16 @@ int mm_movie_edit_scene(int kind, const MMMovieEditRequest *input, const MMMovie
         s->invalidate(s->context, 0);
     return 1;
 }
+
+int mm_movie_edit_scene(int kind, const MMMovieEditRequest *input, const MMMovieEditServices *s)
+{
+    MovieSceneEdit request;
+    request.services = s;
+    request.input = input;
+    request.kind = kind;
+    return s->with_scenes(s->context, scene_edit_in_scope, &request);
+}
+
 static int paste_clipboard_route(const MMActorPath *route, const MMSceneContentServices *content,
                                   const MMMovieEditServices *s)
 {
@@ -3800,7 +3828,7 @@ int mm_movie_add_background(const MMTag *tag, const MMMovieEditServices *s, cons
     MMI32 index;
     if (!cache(tag, 1, s))
         return 0;
-    if (!scenes->state->open && s->data->title.count == 0)
+    if (!scenes->state->open && scenes->movie->title.count == 0)
         s->default_title(s->context);
     if (scenes->state->open)
     {

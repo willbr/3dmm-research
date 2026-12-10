@@ -5608,9 +5608,14 @@ the edit begins. Single-actor drags use the selection already bound for the
 gesture. The Listener queries and applies level changes to the scene and
 actor captured when it opened.
 
-Next, move camera, pause, transition and background sound placement onto
-the scoped scene services. Verify scene targets, sound preview and edit
-history, then remove the replaced movie edit callbacks.
+Movie-level camera, pause, transition and background sound placement now bind
+the active scene through the same scope. The scene provides the edit services
+and background audio effects. The duplicate movie scene state and edit
+callbacks have been removed.
+
+Next, move Studio scene creation and background replacement into the movie
+edit scope. Reuse it for the remaining scene composition entry points and
+verify insertion, replacement and history across scene changes.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
