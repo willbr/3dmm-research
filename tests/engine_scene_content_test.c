@@ -3,6 +3,7 @@
 #include "mm/actor_clipboard.h"
 #include "mm/movie_edit.h"
 #include "mm/movie_content.h"
+#include "mm/movie_save.h"
 #include "mm/text_box_border.h"
 #include "actor_stage_owner_fixture.h"
 #include "scene_member_fixture.h"
@@ -51,6 +52,8 @@ struct Test
     int paste_diagnostics, new_fail, commit_fail, clears, not_undoable, dup_fail, dups, switched, switch_fail,
         seek_calls, seek_fail, flushes, history_notices, capture_fail, rebuild_fail, issues[7];
     int caption_frame_reads, caption_attach_fail, caption_place_fail;
+    int clipboard_scope, clipboard_binds, clipboard_view_missing, clipboard_save_attempts, paste_text;
+    const MMMovieSaveServices *clipboard_save;
     int log[512], used;
 };
 static void note(Test *t, int n)
@@ -244,9 +247,8 @@ static MMActorStageEditServices stage(void *o)
 }
 static int paste_is_text(void *p, void *object)
 {
-    (void)p;
     (void)object;
-    return 0;
+    return ((Test *)p)->paste_text;
 }
 static void *paste_create_body(void *p, void *object)
 {
@@ -292,6 +294,7 @@ static MMActorPasteServices bind_paste(void *p)
     s.placement = paste_placement;
     s.dirty = paste_dirty;
     s.diagnostic = paste_diagnostic;
+    s.migrate_text = actor->test->paste_text;
     return s;
 }
 static void invalidate(void *p)
@@ -674,6 +677,7 @@ static void seed_actor_track(Obj *actor, int entrance)
 static int clipboard_add_roll(void *p, void *actor, int tmpl)
 {
     Obj *object = actor;
+    CHECK(((Test *)p)->clipboard_scope);
     if (!add_roll(p, actor, tmpl))
         return 0;
     object->stage.owner.runtime.actor = object->id;
@@ -681,42 +685,78 @@ static int clipboard_add_roll(void *p, void *actor, int tmpl)
 }
 static void *clipboard_view(void *p)
 {
-    return p;
-}
-static void clipboard_select(void *p, void *actor)
-{
     Test *t = p;
-    mm_scene_select_actor(actor, &t->s.selection);
+    CHECK(t->clipboard_scope);
+    return t->clipboard_view_missing ? NULL : p;
 }
 static void clipboard_place(void *p, int entire, MMActorTrackEdit *entrance)
 {
     Test *t = p;
-    CHECK(entire && !entrance && t->owner.selected_actor);
+    CHECK(t->clipboard_scope && entire && !entrance && t->owner.selected_actor);
     ++t->placement;
 }
 static void clipboard_invalidate(void *p, int bars)
 {
-    CHECK(bars);
+    CHECK(((Test *)p)->clipboard_scope && bars);
     invalidate(p);
+}
+static void bind_clipboard_content(void *p, MMSceneContentServices *out)
+{
+    Test *t = p;
+    CHECK(t->clipboard_scope);
+    ++t->clipboard_binds;
+    *out = t->s;
+}
+static int with_clipboard_scene(void *p, MMMovieSceneOperation operation, void *request)
+{
+    Test *t = p;
+    MMMovieSceneServices services = {0};
+    int result;
+    CHECK(!t->clipboard_scope);
+    t->clipboard_scope = 1;
+    services.state = &t->scenes;
+    services.bind_content = bind_clipboard_content;
+    services.working_save = t->clipboard_save;
+    result = operation(request, &services);
+    t->clipboard_scope = 0;
+    return result;
+}
+static int refuse_clipboard_save(void *p, const MMBlockFileServices *files, void *destination, MMMovieSavePath *path)
+{
+    Test *t = p;
+    CHECK(t->clipboard_scope && !files && !destination && !path->owner);
+    ++t->clipboard_save_attempts;
+    return 0;
+}
+static void retain_unopened_clipboard_tag(void *cache)
+{
+    CHECK(!cache);
 }
 static void test_actor_clipboard(void)
 {
     Test t;
     MMActorClipboard clipboard;
     MMMovieState movie;
-    MMMovieScenes scenes;
+    MMMovieSaveServices save = {0};
+    MMTagServices tags = {0};
     MMMovieEditServices edit;
-    MMActorClipboardServices services;
     MMRollCallActor row = {0};
     const void *name;
     MMU32 count;
     Obj *original;
-    int missing;
-    for (missing = 0; missing < 2; ++missing)
+    enum { PASTE_OK, RENAME_FAILED, NO_VIEW, ROLL_FAILED, SAVE_FAILED, REBUILD_FAILED } outcome;
+    for (outcome = PASTE_OK; outcome <= REBUILD_FAILED; ++outcome)
     {
         init(&t);
         original = new_obj(&t, 0);
         seed_actor_track(original, 1);
+        if (outcome == SAVE_FAILED)
+        {
+            original->stage.owner.runtime.template_object = &t.owner;
+            original->stage.owner.runtime.template_tag.sid = 0;
+            tags.retain = retain_unopened_clipboard_tag;
+            t.s.actors.tags = &tags;
+        }
         mm_actor_clipboard_init(&clipboard, 1);
         CHECK(mm_actor_revision_capture(&clipboard.payload, &original->stage.owner, &t.s.actors));
         release(&t, original);
@@ -725,30 +765,34 @@ static void test_actor_clipboard(void)
         memset(&movie, 0, sizeof(movie));
         CHECK(mm_rollcall_table_init(&movie.actors, sizeof(row), 1, 0x0303, 0, NULL) == MM_STORAGE_OK);
         row.data.actor_id = t.next_id;
-        if (!missing)
+        if (outcome != RENAME_FAILED)
             CHECK(mm_rollcall_table_add(&movie.actors, "Template", 8, &row));
-        memset(&scenes, 0, sizeof(scenes));
-        scenes.open = &t;
         memset(&edit, 0, sizeof(edit));
         edit.context = &t;
-        edit.scenes = &scenes;
         edit.first_view = clipboard_view;
-        edit.select_actor = clipboard_select;
         edit.place_actor = clipboard_place;
         edit.dirty = dirty;
         edit.invalidate = clipboard_invalidate;
-        edit.paste_scene = &t.s;
         edit.rollcall.context = &t;
         edit.rollcall.data = &movie;
         edit.rollcall.changed = update;
         t.s.add_roll = clipboard_add_roll;
-        memset(&services, 0, sizeof(services));
-        services.movie_edit = &edit;
-        CHECK(mm_actor_clipboard_paste(&clipboard, &t, &t.s.actors, &services) == !missing);
-        CHECK(t.placement == 1 + missing && t.live == !missing);
-        CHECK(t.starts->rows.count == !missing && mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) == !missing);
-        CHECK((t.owner.selected_actor != NULL) == !missing);
-        if (!missing)
+        t.clipboard_view_missing = outcome == NO_VIEW;
+        t.roll_fail = outcome == ROLL_FAILED;
+        t.dup_fail = outcome == REBUILD_FAILED;
+        save.context = &t;
+        save.data = &movie;
+        save.stage_path = refuse_clipboard_save;
+        t.clipboard_save = &save;
+        t.paste_text = outcome == SAVE_FAILED;
+        CHECK(mm_movie_paste_actor_clipboard(&clipboard, with_clipboard_scene, &edit) == (outcome == PASTE_OK));
+        CHECK(t.clipboard_binds == 1 && t.clipboard_save_attempts == (outcome == SAVE_FAILED));
+        CHECK(t.placement == (outcome == PASTE_OK ? 1 : outcome == RENAME_FAILED ? 2 : 0));
+        CHECK(t.live == (outcome == PASTE_OK) && t.starts->rows.count == (outcome == PASTE_OK));
+        CHECK(mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) == (outcome == PASTE_OK));
+        CHECK((t.owner.selected_actor != NULL) == (outcome == PASTE_OK));
+        CHECK(mm_actor_events_count(clipboard.payload.track.events) == 1);
+        if (outcome == PASTE_OK)
         {
             CHECK(mm_movie_rollcall_name(&movie.actors, row.data.actor_id, &name, &count));
             CHECK(count == 4 && !memcmp(name, "Copy", count));

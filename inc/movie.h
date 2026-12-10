@@ -587,6 +587,7 @@ class Movie : public Movie_PAR
     bool _FCloseCurrentScene(void);               // Closes and releases current scene, if any
     bool _FRewind(void);
     MMMovieSceneServices _SceneServices(const MMMovieSaveServices *);
+    static int _WithScenes(void *, MMMovieSceneOperation, void *);
     MMMovieRollCallServices _RollCallServices();
     MMMovieUndoServices _UndoServices();
     static MMMovieUndoRuntimeServices _UndoRuntimeServices();

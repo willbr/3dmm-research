@@ -1,5 +1,6 @@
 /* Movie edit sequencing, placement ownership and undo failure contracts. */
 #include "mm/movie_edit.h"
+#include "mm/actor_clipboard.h"
 #include "mm/actor_math.h"
 #include "mm/actor_undo.h"
 #include "mm/background_camera.h"
@@ -14,6 +15,7 @@
 #include "mm/movie_runtime.h"
 #include "mm/movie_sound.h"
 #include "mm/pixel_raster.h"
+#include "mm/scene_content.h"
 #include "mm/scene_selection.h"
 #include "mm/sound_resource.h"
 #include "mm/source.h"
@@ -149,7 +151,7 @@ struct Test
     int archiveSaves, backgroundAttempts, selectedFrame;
     int soundEnabled, played, flushed;
     SoundLookupFixture sound_cache;
-    int switchSelection, undoOnFresh;
+    int switchSelection, undoOnFresh, clipboardScopes, clipboardBindings;
     int costumeApplies, failCostumeAt, nameChanges;
     char editedName;
     int events[128], eventCount;
@@ -394,12 +396,6 @@ static void place(void *p, int entire, MMActorTrackEdit *entrance)
     }
     event(t, PLACE);
 }
-static int paste_actor(void *p, void *a)
-{
-    Test *t = p;
-    (void)a;
-    return t->fail != FAIL_PASTE;
-}
 static MMI32 route_paste_distance(void *p, const MMActorPoint *delta)
 {
     (void)p;
@@ -416,7 +412,7 @@ static int route_paste_flags(void *p, MMI32 action, MMU32 *flags)
     (void)action;
     *flags = 8;
     if (a->test->switchSelection)
-        a->test->selected = &a->test->fresh;
+        a->test->scene_owner.selected_actor = &a->test->fresh;
     return a->test->fail != FAIL_PASTE;
 }
 static int route_paste_playback_unavailable(void *p) { (void)p; return -1; }
@@ -979,7 +975,6 @@ static void init(Test *t)
     s->frame = frame;
     s->last_actor_undo = last_actor_undo;
     s->place_actor = place;
-    s->paste_actor = paste_actor;
     s->route_paste = bind_route_paste;
     s->long_op = long_op;
     s->cache_tag = cache;
@@ -1655,6 +1650,31 @@ static int seed_route(Actor *actor, MMI32 frame, int clipboard)
     event.nfrm = frame;
     return mm_actor_events_insert(owner->track.events, 0, sizeof(action), action, &event);
 }
+static void bind_clipboard_scene(void *p, MMSceneContentServices *out)
+{
+    Test *t = p;
+    MMSceneContentServices content = {0};
+    ++t->clipboardBindings;
+    content.selection.owner = &t->scene_owner;
+    content.actors = t->s.actors;
+    *out = content;
+}
+static int with_clipboard_scene(void *p, MMMovieSceneOperation operation, void *request)
+{
+    Test *t = p;
+    MMMovieSceneServices services = {0};
+    ++t->clipboardScopes;
+    services.state = &t->scenes;
+    services.bind_content = bind_clipboard_scene;
+    return operation(request, &services);
+}
+static int paste_route(Test *t, MMActorPath *route)
+{
+    MMActorClipboard clipboard = {0};
+    clipboard.route_only = 1;
+    clipboard.payload.track.route = route;
+    return mm_movie_paste_actor_clipboard(&clipboard, with_clipboard_scene, &t->s);
+}
 static int pasting(void)
 {
     Test t;
@@ -1665,7 +1685,10 @@ static int pasting(void)
         init(&t);
         CHECK(seed_route(&t.actor, t.frame, 0) && seed_route(&t.fresh, t.frame, 1));
         t.fail = failures[fault];
-        CHECK(mm_movie_paste_route(t.fresh.stage.owner.track.route, &t.s) == !fault);
+        t.scene_owner.selected_actor = &t.actor;
+        t.selected = &t.fresh;
+        CHECK(paste_route(&t, t.fresh.stage.owner.track.route) == !fault);
+        CHECK(t.clipboardScopes == 1 && t.clipboardBindings == 1 && !t.selectedCalls && !t.placeCalls);
         CHECK(!t.copy.refs && t.undo.refs == !fault && t.dirty == !fault && t.invalidates == !fault);
         CHECK(mm_actor_path_count(t.actor.stage.owner.track.route) == (fault ? 1 : 2));
         CHECK(mm_actor_events_count(t.actor.stage.owner.track.events) == (fault ? 1 : 4));
@@ -1685,25 +1708,19 @@ static int pasting(void)
         stage_fixture_dispose(&t.actor.stage);
     }
     init(&t);
-    t.selected = 0;
-    CHECK(!mm_movie_paste_route(NULL, &t.s) && t.error == MM_MOVIE_EDIT_NO_ACTOR);
-    init(&t);
-    t.view = 0;
-    CHECK(!mm_movie_paste_actor(&t.actor, &t.s) && !t.selectionCalls && !t.dirty);
-    init(&t);
-    t.fail = FAIL_PASTE;
-    CHECK(!mm_movie_paste_actor(&t.actor, &t.s) && !t.selectionCalls && !t.placeCalls);
-    init(&t);
-    CHECK(mm_movie_paste_actor(&t.actor, &t.s) && t.selectionCalls == 1 && t.entire && t.dirty && t.bars &&
-          t.actor.refs == 1);
+    CHECK(!paste_route(&t, NULL) && t.error == MM_MOVIE_EDIT_NO_ACTOR && t.clipboardBindings == 1);
+    t.scenes.open = NULL;
+    t.error = -1;
+    CHECK(!paste_route(&t, NULL) && t.error == -1 && t.clipboardScopes == 2 && t.clipboardBindings == 1);
     init(&t);
     t.switchSelection = 1;
+    t.scene_owner.selected_actor = &t.actor;
     t.fail = FAIL_COMMIT;
     CHECK(seed_route(&t.actor, t.frame, 0) && seed_route(&t.fresh, t.frame, 1));
     t.fresh.stage.owner.runtime.actor = 6;
     t.fresh.stage.owner.runtime.state.cel = 123;
-    CHECK(!mm_movie_paste_route(t.fresh.stage.owner.track.route, &t.s) && !t.undoOnFresh && t.undo.actor_state.actor_id == 5 &&
-          t.selectedCalls == 1 && !t.copy.refs && !t.dirty);
+    CHECK(!paste_route(&t, t.fresh.stage.owner.track.route) && !t.undoOnFresh && t.undo.actor_state.actor_id == 5 &&
+          t.scene_owner.selected_actor == &t.fresh && !t.selectedCalls && !t.copy.refs && !t.dirty);
     CHECK(mm_actor_path_count(t.actor.stage.owner.track.route) == 1 &&
           mm_actor_events_count(t.actor.stage.owner.track.events) == 1);
     CHECK(t.fresh.stage.owner.runtime.state.cel == 123 && mm_actor_path_count(t.fresh.stage.owner.track.route) == 2 &&

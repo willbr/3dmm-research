@@ -46400,3 +46400,39 @@ verdicts repeated, including the actor-sound mixed PCM differences. Continuous
 image comparison and Marcus timing remained inconclusive.
 
 Evidence is in `tmp/c89-actor-undo-shared-scene-binding`.
+
+## C89 actor clipboard scene binding (10 December 2026)
+
+Studio uses the movie's scoped scene services for route and full-actor paste.
+Route paste captures the selected actor before editing. Full paste borrows
+the scoped working save for local text templates and uses one scene binding
+for admission, placement and rename rollback. The C fixtures exercise a
+changed selection, missing view, failed admission, failed save staging,
+failed actor rebuild and missing Roll Call entry.
+
+All 34 selected SDL x64 checks and 32 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. Studio and Marcus rebuilt, and Marcus
+relaunched. The scene-content trace and all 15 native movie save and load
+traces matched on x64 and Classic x86. The x64 executables were linked without
+debug symbols after the linker exhausted local disk space.
+
+Live Studio reproduced the route paste, undo, redo, trim and removal, then
+reopened the saves. Full paste into a new movie preserved the copied 3D text,
+actor sounds and embedded WAVE data. Undo, redo and repeated paste preserved
+the actor samples. Eight saves matched the baseline byte for byte under the
+same filenames. The route range returned from nine to seven frames on undo
+and extended to nine again on redo.
+
+Studio and Marcus matched all 230 retained retail seek images, including
+201 for the 3D text paste. Both reproduced all of their earlier seek hashes.
+Suite `20261210T012626Z-86ba021b` completed nine continuous-playback runs.
+The three players presented the same 29 authored positions across the route,
+actor-sound and embedded-WAVE movies. Studio and retail issued the same six
+sound requests. The embedded-WAVE Studio timing verdict changed from matched
+to different. Studio timestamps stayed within 7.9 ms of its prior run, while
+the retail last frame arrived 106.2 ms earlier than in its prior run. The
+other comparison verdicts repeated, including the existing mixed PCM
+differences. Continuous image comparison and Marcus timing remained
+inconclusive.
+
+Evidence is in `tmp/c89-actor-clipboard-scene-scope`.

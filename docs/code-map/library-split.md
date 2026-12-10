@@ -6983,11 +6983,14 @@ and SDL matched the 12 retail sound events.
 ### Actor clipboard control
 
 `MMActorClipboard` owns the copied path, the native counted name, and
-the template and event table for a full actor copy. Route paste reads the
-path directly. Full paste builds a fresh scene actor from the stored
-revision and retimes it for the destination. Studio supplies the clipboard
-document, localized labels and movie/view hooks. The Roll Call accepts
-the stored name's counted units directly.
+the template and event table for a full actor copy. Both paste paths borrow
+the movie's scoped scene and working-save services. Route paste uses the
+scene's selected actor and reads the clipboard path directly. Full paste
+rebuilds and retimes a fresh actor, transfers local text templates through the
+working save, then admits, selects and places it. The Roll Call accepts
+the stored name's counted units directly. A failed rename removes the
+new actor through the same scene binding before releasing it. Studio
+supplies the clipboard document, localized labels and view hooks.
 
 The Studio movie view uses the common C89 document-view factory.
 `movie_edit.c` supplies the render dimensions, Compose tool, replacement

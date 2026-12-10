@@ -5582,8 +5582,13 @@ services. Actor replay retains the binding through navigation and mutation.
 The replay resolves actors from the scene published by the seek. Switch and
 seek failures retain their original cue and history effects.
 
-Next, use the movie's scoped scene and save services for route and full-actor
-clipboard paste. Verify actor placement, undo and redo, and save and reopen.
+Route and full-actor clipboard paste now use the movie's scoped scene services.
+The route transaction stays on the originally selected actor. Full paste uses
+the scoped working save for local text templates and the same scene binding
+for placement and removal if the Roll Call rename fails.
+
+Next, move caption insertion, selection, removal and visibility edits onto the
+movie's scoped scene services. Verify selection and undo through scene changes.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

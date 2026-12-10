@@ -516,13 +516,16 @@ MMMovieUndoServices Movie::_UndoServices()
     return s;
 }
 
+int Movie::_WithScenes(void *movie, MMMovieSceneOperation operation, void *request)
+{
+    SceneHost host(static_cast<PMovie>(movie));
+    return operation(request, &host.scenes);
+}
+
 MMMovieUndoRuntimeServices Movie::_UndoRuntimeServices()
 {
     MMMovieUndoRuntimeServices s = {};
-    s.with_scenes = [](void *movie, MMMovieSceneOperation operation, void *request) {
-        SceneHost host(static_cast<PMovie>(movie));
-        return operation(request, &host.scenes);
-    };
+    s.with_scenes = _WithScenes;
     s.bind_history = [](void *movie, MMMovieUndoServices *out) { *out = static_cast<PMovie>(movie)->_UndoServices(); };
     s.sound_queue = [](void *movie) { return static_cast<PMovie>(movie)->SoundQueue(); };
     return s;
@@ -2375,15 +2378,8 @@ bool Movie::_FPasteActorClipboard(const MMActorClipboard &clipboard)
 {
     AssertThis(0);
     AssertPo(Pscen(), 0);
-    SaveHost host(this);
-    const auto save = _SaveServices(&host);
-    auto scene = Pscen()->_ContentServices();
-    scene.working_save = &save;
-    auto edit = _EditServices();
-    edit.paste_scene = &scene;
-    MMActorClipboardServices services = {};
-    services.movie_edit = &edit;
-    return mm_actor_clipboard_paste(&clipboard, this, &edit.actors, &services) != 0;
+    const auto edit = _EditServices();
+    return mm_movie_paste_actor_clipboard(&clipboard, _WithScenes, &edit) != 0;
 }
 
 /***************************************************************************

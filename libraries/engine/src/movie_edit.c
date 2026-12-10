@@ -1,6 +1,7 @@
 /* Movie editing and common undo control converted from engine/movie.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/movie_edit.h"
+#include "mm/actor_clipboard.h"
 #include "mm/actor_motion.h"
 #include "mm/actor_transform_edit.h"
 #include "mm/actor_undo.h"
@@ -3407,21 +3408,10 @@ int mm_movie_edit_scene(int kind, const MMMovieEditRequest *input, const MMMovie
         s->invalidate(s->context, 0);
     return 1;
 }
-int mm_movie_paste_actor(void *actor, const MMMovieEditServices *s)
+static int paste_clipboard_route(const MMActorPath *route, const MMSceneContentServices *content,
+                                  const MMMovieEditServices *s)
 {
-    void *view = s->first_view(s->context);
-    if (!view)
-        return 0;
-    if (!(s->paste_scene ? mm_scene_actor_paste(actor, s->paste_scene) : s->paste_actor(s->scenes->open, actor)))
-        return 0;
-    s->select_actor(s->scenes->open, actor);
-    s->place_actor(view, 1, NULL);
-    changed(1, s);
-    return 1;
-}
-int mm_movie_paste_route(const MMActorPath *route, const MMMovieEditServices *s)
-{
-    void *actor = s->selected_actor(s->scenes->open);
+    void *actor = content->selection.owner->selected_actor;
     MMActorTransactionServices transaction;
     MMActorRoutePasteServices paste;
     if (!actor)
@@ -3429,12 +3419,70 @@ int mm_movie_paste_route(const MMActorPath *route, const MMMovieEditServices *s)
         s->diagnostic(s->context, MM_MOVIE_EDIT_NO_ACTOR);
         return 0;
     }
-    transaction = actor_transaction(actor, s);
+    transaction.actors = content->actors;
+    transaction.undo = s->actor_undo(actor);
     paste = s->route_paste(actor);
     if (!mm_actor_transaction_paste_track(actor, route, &paste, &transaction))
         return 0;
     changed(1, s);
     return 1;
+}
+
+static int paste_clipboard_actor(const MMActorClipboard *clipboard, const MMSceneContentServices *content,
+                                  const MMMovieEditServices *s)
+{
+    const MMActorOwnerServices *owners = &content->actors;
+    void *pasted = mm_actor_revision_rebuild(&clipboard->payload, owners);
+    void *view;
+    int ok = 0;
+    if (!pasted)
+        return 0;
+    view = s->first_view(s->context);
+    if (view && mm_scene_actor_paste(pasted, content))
+    {
+        const MMActorOwner *actor;
+        const void *name;
+        MMI32 count;
+        mm_scene_select_actor(pasted, &content->selection);
+        s->place_actor(view, 1, NULL);
+        changed(1, s);
+        actor = owners->owner(owners->context, pasted);
+        name = mm_actor_clipboard_name(clipboard, &count);
+        ok = mm_movie_rollcall_rename(actor->runtime.actor, name, count, &s->rollcall);
+        if (!ok)
+            mm_scene_actor_remove(actor->runtime.actor, content);
+    }
+    owners->release(owners->context, pasted);
+    return ok;
+}
+
+typedef struct ActorClipboardPaste
+{
+    const MMActorClipboard *clipboard;
+    const MMMovieEditServices *edit;
+} ActorClipboardPaste;
+
+static int paste_actor_in_scene(void *context, const MMMovieSceneServices *scenes)
+{
+    const ActorClipboardPaste *paste = context;
+    void *scene = scenes->state->open;
+    MMSceneContentServices content;
+    if (!scene)
+        return 0;
+    scenes->bind_content(scene, &content);
+    if (paste->clipboard->route_only)
+        return paste_clipboard_route(paste->clipboard->payload.track.route, &content, paste->edit);
+    content.working_save = scenes->working_save;
+    return paste_clipboard_actor(paste->clipboard, &content, paste->edit);
+}
+
+int mm_movie_paste_actor_clipboard(const MMActorClipboard *clipboard, MMMovieSceneScope with_scenes,
+                                   const MMMovieEditServices *s)
+{
+    ActorClipboardPaste paste;
+    paste.clipboard = clipboard;
+    paste.edit = s;
+    return with_scenes(s->context, paste_actor_in_scene, &paste);
 }
 
 static void clipboard_clear_selection(const MMMovieClipboardServices *s)

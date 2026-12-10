@@ -1,8 +1,6 @@
 /* Actor clipboard policy converted from engine actredit.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_clipboard.h"
-#include "mm/movie_edit.h"
-#include "mm/scene_content.h"
 #include <string.h>
 
 static MMI32 name_count(const void *buffer, unsigned unit)
@@ -97,38 +95,4 @@ void *mm_actor_clipboard_create(void *source, int route_only, int entire, int po
 void mm_actor_clipboard_dispose(MMActorClipboard *c, const MMActorOwnerServices *owner)
 {
     mm_actor_revision_dispose(&c->payload, owner);
-}
-
-int mm_actor_clipboard_paste(const MMActorClipboard *c, void *movie, const MMActorOwnerServices *owner,
-                             const MMActorClipboardServices *s)
-{
-    const MMMovieEditServices *edit = s->movie_edit;
-    void *pasted;
-    MMActorOwner *actor;
-    const void *name;
-    MMI32 count;
-    int ok;
-    if (c->route_only)
-        return edit ? mm_movie_paste_route(c->payload.track.route, edit)
-                    : s->paste_route(s->context, movie, c->payload.track.route);
-    pasted = mm_actor_revision_rebuild(&c->payload, owner);
-    if (!pasted)
-        return 0;
-    ok = edit ? mm_movie_paste_actor(pasted, edit) : s->paste_actor(s->context, movie, pasted);
-    if (ok)
-    {
-        actor = owner->owner(owner->context, pasted);
-        name = mm_actor_clipboard_name(c, &count);
-        ok = edit ? mm_movie_rollcall_rename(actor->runtime.actor, name, count, &edit->rollcall)
-                  : s->rename(s->context, movie, actor->runtime.actor, name, count);
-        if (!ok)
-        {
-            if (edit)
-                mm_scene_actor_remove(actor->runtime.actor, edit->paste_scene);
-            else
-                s->remove(s->context, movie, actor->runtime.actor);
-        }
-    }
-    owner->release(owner->context, pasted);
-    return ok != 0;
 }

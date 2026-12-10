@@ -74,7 +74,6 @@ extern "C"
         MMI32 (*frame)(void *scene);
         struct MMActorUndoState *(*last_actor_undo)(void *);
         void (*place_actor)(void *view, int entire_scene, MMActorTrackEdit *entrance);
-        int (*paste_actor)(void *scene, void *actor);
         MMActorRoutePasteServices (*route_paste)(void *actor);
         void (*long_op)(void *, int begin);
         int (*cache_tag)(void *, const MMTag *, int background);
@@ -84,7 +83,6 @@ extern "C"
         MMSoundLookup sound_lookup;
         void (*dirty)(void *), (*invalidate)(void *, int scrollbars), (*actor_nuked)(void *),
             (*diagnostic)(void *, int);
-        const struct MMSceneContentServices *paste_scene;
         const MMMovieUndoServices *undo; /* Borrowed by edits that update movie history. */
     } MMMovieEditServices;
 
@@ -1143,8 +1141,12 @@ extern "C"
      * when the user accepts without editing any sound. */
     int mm_movie_step_actor_time(MMI32 frames, const MMMovieEditServices *);
     int mm_movie_edit_scene(int kind, const MMMovieEditRequest *, const MMMovieEditServices *);
-    int mm_movie_paste_actor(void *actor, const MMMovieEditServices *);
-    int mm_movie_paste_route(const MMActorPath *, const MMMovieEditServices *);
+    struct MMActorClipboard;
+    /* Borrow the clipboard, live scene and save services through placement,
+     * counted rename and removal on rename failure. Route paste keeps the
+     * selected actor captured at entry as its transaction target. */
+    int mm_movie_paste_actor_clipboard(const struct MMActorClipboard *, MMMovieSceneScope,
+                                       const MMMovieEditServices *);
     int mm_movie_add_background(const MMTag *, const MMMovieEditServices *, const MMMovieSceneServices *);
 #ifdef __cplusplus
 }
