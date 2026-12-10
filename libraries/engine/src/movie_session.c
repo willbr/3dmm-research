@@ -173,6 +173,19 @@ MMArchiveBacking mm_archive_backing_cache(MMResourceCache *cache)
     return backing;
 }
 
+MMArchiveBacking mm_archive_backing_file(const MMBlockFileServices *files, void *file)
+{
+    MMArchiveBacking backing = {0};
+    if (file && files && files->release)
+    {
+        backing.context = files->context;
+        backing.owner = file;
+        backing.retain = files->retain;
+        backing.release = files->release;
+    }
+    return backing;
+}
+
 MMArchiveBacking mm_archive_backing_retain(const MMArchiveBacking *backing)
 {
     MMArchiveBacking empty = {0};

@@ -47859,3 +47859,32 @@ statuses matched the pre-change suite `20261210T144213Z-f65e9b02`.
 Existing retail differences and inconclusive comparisons repeated.
 
 Evidence is in `tmp/c89-archive-file-binding`.
+
+## Retain the admitted working file for Studio saves (10 December 2026)
+
+Studio's saved-file binding retains the current archive file directly when its
+name matches. A separate saved name still resolves through the registered
+file provider. The headless save test disables name acquisition to verify
+that the opened file can be retained directly. It then binds a different
+destination and checks that both references are released in order. Stored
+Archive readers use the same file backing record. Live Preview resolves its
+reader from the selected cache and keeps the existing index checks.
+
+All 47 selected x64 checks and eight selected x86 checks passed. The changed
+C sources compiled under strict C89 for Linux. The Studio save/load fixture
+reproduced the 480-byte movie, 61,552-byte edit trace, 306,720-byte template
+trace, and all 18 trace fingerprints. All nine Studio VMM checks passed. Six
+VMM saves, the stock movie, and three captures matched byte for byte. Marcus
+rebuilt and relaunched. Source-6 and storyboard VMMs reproduced five seeks
+and removed their private workspaces on close. The Preview media fixture
+passed with the working template archive unchanged on disk. The standalone
+C probe listed both scenes and resolved the camera and actors at frame six
+in the Studio session round trip.
+
+Retail suite `20261210T145747Z-75fcdd24` completed all 24 runs using the same
+eight retail observations and 16 fresh Studio and Marcus captures. All 256
+seek comparisons and 72 comparison statuses matched suite
+`20261210T144330Z-e3001cfb`. The 15 existing differences and 21 inconclusive
+comparisons repeated.
+
+Evidence is in `tmp/c89-opened-archive`.

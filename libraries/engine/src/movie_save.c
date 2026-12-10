@@ -145,22 +145,43 @@ int mm_movie_container_commit(const MMMovieContainer *container)
 }
 void mm_movie_save_release(int clear_name, const MMMovieSaveServices *s)
 {
-    void *file = s->state->file;
-    const MMBlockFileServices *provider = s->state->file_provider;
-    s->state->file = NULL;
     s->state->file_provider = NULL;
-    if (file)
-        provider->release(provider->context, file);
+    mm_archive_backing_release(&s->state->saved_file);
     if (clear_name)
         s->state->nameValid = 0;
 }
+
+static MMArchiveBacking retain_current_file(const MMMovieSaveServices *s, void *path,
+                                            const MMBlockFileServices **provider)
+{
+    const MMChunkOwnerStorage *storage = archive_storage(s->data->resources, s);
+    const MMChunkReopenState *opened = &storage->owner->files;
+    const MMBlockFileServices *files = storage->block_files;
+    MMArchiveBacking backing = {0};
+    int matches;
+    if (!opened->invalid_main && opened->main_file && files && files->retain && files->release &&
+        files->names && files->names->matches &&
+        files->names->matches(files->context, opened->main_file, path, &matches) && matches)
+    {
+        backing = mm_archive_backing_file(files, opened->main_file);
+        *provider = files;
+        return mm_archive_backing_retain(&backing);
+    }
+    return backing;
+}
+
 static int acquire_saved_file(void *path, const MMMovieSaveServices *s)
 {
-    void *file = mm_block_file_acquire(s->files, path);
-    if (!file)
+    const MMBlockFileServices *provider = s->files;
+    MMArchiveBacking backing = {0};
+    if (path && s->working_cache && s->data->resources)
+        backing = retain_current_file(s, path, &provider);
+    if (!backing.owner)
+        backing = mm_archive_backing_file(provider, mm_block_file_acquire(provider, path));
+    if (!backing.owner)
         return 0;
-    s->state->file = file;
-    s->state->file_provider = s->files;
+    s->state->saved_file = backing;
+    s->state->file_provider = provider;
     s->state->nameValid = 1;
     return 1;
 }
@@ -175,14 +196,14 @@ int mm_movie_save_bind(void *path, const MMMovieSaveServices *s)
 void mm_movie_save_flush(const MMMovieSaveServices *s)
 {
     if (s->state->nameValid)
-        mm_block_file_flush(s->state->file_provider, s->state->file);
+        mm_block_file_flush(s->state->file_provider, s->state->saved_file.owner);
 }
 int mm_movie_save_name(void *output, const MMMovieSaveServices *s)
 {
     if (s->state->containerNamed)
         s->copy_filename(s->context, output, s->container_name);
     else
-        mm_block_file_copy_name(s->state->file_provider, s->state->file, output);
+        mm_block_file_copy_name(s->state->file_provider, s->state->saved_file.owner, output);
     return s->state->nameValid;
 }
 MMI32 mm_movie_save_command(MMI32 command, MMI32 save, MMI32 save_as,
@@ -480,11 +501,12 @@ retry_save:
         unlink_child(edit, s->data->movieNumber, &old_sources, s);
     if (path)
     {
+        void *saved_file = s->state->saved_file.owner;
         int rebind = 0;
-        if ((!s->state->file || s->state->file_provider == s->files) &&
-            mm_block_file_find(s->files, path) == s->state->file)
+        if ((!saved_file || s->state->file_provider == s->files) &&
+            mm_block_file_find(s->files, path) == saved_file)
         {
-            rebind = s->state->file != NULL;
+            rebind = saved_file != NULL;
             mm_movie_save_release(1, s);
         }
         mm_movie_save_gc(file, s);

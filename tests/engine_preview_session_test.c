@@ -159,7 +159,6 @@ static int resource_fixture(void *v, void (*lookup)(MMNativeArchiveLookup *), MM
             assert(mm_chunk_set_flag(&writer.edit, 0x544d4150UL, number, MM_CHUNK_PACKED, 1) == MM_CHUNK_OK);
     }
     request->selected = 1;
-    request->reader = mm_private_archive_reader(archive);
     cache = mm_private_archive_cache_create(archive, 0, NULL, NULL, NULL);
     assert(cache);
     mm_private_archive_close(archive);

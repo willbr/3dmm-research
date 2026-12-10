@@ -40,7 +40,7 @@ class MovieSaveProbe
                             save.nameValid,
                             save.readOnly,
                             save.containerNamed,
-                            save.file != nullptr,
+                            save.saved_file.owner != nullptr,
                             named,
                             named ? LegacyLong(path.Ftg()) : 0,
                             LegacyLong(movie->Iscen()),

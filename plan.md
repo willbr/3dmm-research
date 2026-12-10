@@ -5857,9 +5857,15 @@ same C89 ownership contract. Live readers hold the working cache, while
 stored readers hold the physical file with its validated index. Replacing
 a session keeps its prior backing until the candidate is ready.
 
-Next, consolidate writable and stored archive admission around these
-retained bindings. Use the opened archive throughout document loading and
-save preparation while keeping each host's access and validation rules.
+Studio now retains the admitted working file for save preparation when it
+matches the saved name. It uses name lookup for a separately retained
+destination. Stored Archive readers and Studio's save state use the same
+file backing contract. A live Preview reader now gets its owner from the
+selected cache, with the same index and payload checks.
+
+Next, consolidate preparation of the opened archive and its movie graph
+before each host sets up content and scenes. Keep the admitted file, root,
+and resource binding together through the first seek and writable save.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

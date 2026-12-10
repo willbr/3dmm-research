@@ -847,7 +847,7 @@ enum { PREPARE_FAILED = 1, UNDO_FAILED, WORLD_FAILED, SOUNDS_FAILED, BIND_FAILED
 static void release_container(void *context)
 {
     RuntimeCase *t = context;
-    CHECK(!t->saved.container.document && !t->saved.file && !t->movie.resources && !t->runtime.world &&
+    CHECK(!t->saved.container.document && !t->saved.saved_file.owner && !t->movie.resources && !t->runtime.world &&
           !t->runtime.sounds.initialized && !t->runtime.thumbnail_palette);
     event(&t->archive, 'J');
 }
@@ -961,13 +961,13 @@ static int cache_tags(void *context, MMTagList *tags)
 static void audio_resume(void *p)
 {
     RuntimeCase *t = p;
-    CHECK(t->runtime.transport.paused && t->movie.resources && t->saved.file);
+    CHECK(t->runtime.transport.paused && t->movie.resources && t->saved.saved_file.owner);
     event(&t->archive, 'a');
 }
 static void playback_stopped(void *p)
 {
     RuntimeCase *t = ((RuntimeRef *)p)->test;
-    CHECK(!t->runtime.transport.paused && !t->movie.resources && !t->movie.session && !t->saved.file);
+    CHECK(!t->runtime.transport.paused && !t->movie.resources && !t->movie.session && !t->saved.saved_file.owner);
     event(&t->archive, 'p');
 }
 static int fades_disabled(void *p) { return ((RuntimeCase *)p)->disable_fades; }
@@ -1010,7 +1010,7 @@ static void retain_saved(void *context, void *p)
 static void destroy_saved(void *context, MMRegisteredFile *file)
 {
     RuntimeCase *t = context;
-    CHECK(file == &t->file && !t->file_refs.count && !t->saved.file);
+    CHECK(file == &t->file && !t->file_refs.count && !t->saved.saved_file.owner);
     mm_file_registry_detach(&t->file_registry, file);
     event(&t->archive, 'F');
 }

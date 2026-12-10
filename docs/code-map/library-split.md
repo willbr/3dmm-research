@@ -10725,6 +10725,13 @@ physical file that supplied its validated index. Both readers can retain
 access after the input that opened them is closed. A nested movie session
 borrows its reader's backing until disposal.
 
+Studio's save state retains the opened archive's main file when it matches
+the saved name. It holds that reference separately as the working archive
+can move to temporary storage. The saved name lookup also supports a file
+that differs from the working archive. Studio's saved file reference and
+the stored Archive reader use the same C89 file backing contract. A live
+input derives its chunk reader from the selected resource cache.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

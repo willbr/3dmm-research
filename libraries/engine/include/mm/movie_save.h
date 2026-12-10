@@ -38,7 +38,7 @@ extern "C"
     } MMMovieContainer;
     typedef struct MMMovieSaveState
     {
-        void *file;
+        MMArchiveBacking saved_file;
         /* The provider stays live until the saved file reference is released. */
         const MMBlockFileServices *file_provider;
         MMMovieContainer container;

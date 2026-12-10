@@ -26,10 +26,11 @@ typedef struct MMMovieSessionGraph
 
 struct MMChunkOwnerRead;
 struct MMResourceCache;
+struct MMBlockFileServices;
 
-/* A borrowed descriptor for one opened archive owner. A retained copy keeps
- * the provider alive until released. A non-null owner requires both callbacks
- * and their context to remain valid. A zero descriptor denotes a borrow. */
+/* A descriptor for one opened archive owner. Retaining a borrowed descriptor
+ * requires both callbacks. An already owned reference only requires release.
+ * The callback context must remain valid. A zero descriptor denotes a borrow. */
 typedef struct MMArchiveBacking
 {
     void *context, *owner;
@@ -37,6 +38,7 @@ typedef struct MMArchiveBacking
 } MMArchiveBacking;
 
 MMArchiveBacking mm_archive_backing_cache(struct MMResourceCache *);
+MMArchiveBacking mm_archive_backing_file(const struct MMBlockFileServices *, void *file);
 MMArchiveBacking mm_archive_backing_retain(const MMArchiveBacking *);
 void mm_archive_backing_release(MMArchiveBacking *);
 

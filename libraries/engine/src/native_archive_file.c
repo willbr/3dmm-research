@@ -304,14 +304,10 @@ int mm_native_archive_source_open(MMNativeArchiveSource *source, const MMNativeP
 int mm_native_archive_source_reader(const MMNativeArchiveSource *source, const MMArchiveReaderOptions *options,
                                     MMArchiveReader **out)
 {
-    const MMBlockFileServices *files = mm_native_archive_file_blocks();
     MMArchiveBacking backing;
     if (!source)
         return MM_ARCHIVE_INVALID_PAYLOAD;
-    backing.context = files->context;
-    backing.owner = source->file;
-    backing.retain = files->retain;
-    backing.release = files->release;
+    backing = mm_archive_backing_file(mm_native_archive_file_blocks(), source->file);
     return mm_archive_reader_open_wire(source->index, &source->stream, options, &backing, out);
 }
 
@@ -433,7 +429,8 @@ static int open_live_input(MMNativeArchiveInput *input, const MMNativeArchiveOpe
     int status;
     if (!input->live)
         return MM_ARCHIVE_INVALID_PAYLOAD;
-    status = mm_archive_reader_open_owner(input->live_reader, options->reader, &backing, &input->reader);
+    status = mm_archive_reader_open_owner(mm_resource_cache_reader(input->live), options->reader, &backing,
+                                         &input->reader);
     if (status == MM_ARCHIVE_INVALID_PAYLOAD)
         return MM_ARCHIVE_INVALID_LIVE_INDEX;
     if (status != MM_ARCHIVE_READ_OK || !options->check_live_links)
@@ -465,7 +462,7 @@ static void lookup_live_archive(MMNativeArchiveLookup *request)
 {
     if (request->services)
         request->cache = mm_shared_archive_cache_open(request->services, request->name, 0, 0,
-                                                     &request->selected, &request->reader);
+                                                     &request->selected, NULL);
 }
 
 static int lookup_counted_live(MMNativeArchiveInput *input, const char *path, size_t bytes,
@@ -489,7 +486,6 @@ static int lookup_counted_live(MMNativeArchiveInput *input, const char *path, si
         else
             lookup_live_archive(&request);
         input->live = request.cache;
-        input->live_reader = request.reader;
         *selected = request.selected;
     }
     if (status == MM_ARCHIVE_READ_OK && !*selected)
@@ -561,7 +557,8 @@ int mm_native_archive_preview_open_path(MMNativeArchiveInput *input, const char 
 
 MMMovieSessionGraph mm_native_archive_input_graph(const MMNativeArchiveInput *input)
 {
-    return input->live ? mm_movie_owner_graph(input->live_reader) : mm_archive_reader_graph(input->reader);
+    return input->live ? mm_movie_owner_graph(mm_resource_cache_reader(input->live)) :
+                         mm_archive_reader_graph(input->reader);
 }
 
 static const MMResourceCopyServices *preview_name_codec(void);

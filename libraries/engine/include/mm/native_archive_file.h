@@ -62,7 +62,6 @@ typedef struct MMNativeArchiveInput
 {
     MMNativeArchiveSource stored;
     MMResourceCache *live;
-    struct MMChunkOwnerRead *live_reader;
     MMArchiveReader *reader;
     int mode;
 } MMNativeArchiveInput;
@@ -92,7 +91,6 @@ typedef struct MMNativeArchiveLookup
     const struct MMSharedArchiveCacheServices *services;
     struct MMFilenameValue *name;
     MMResourceCache *cache;
-    struct MMChunkOwnerRead *reader;
     int selected;
 } MMNativeArchiveLookup;
 
@@ -103,7 +101,7 @@ typedef struct MMNativeArchivePathHost
     int ansi;
     const struct MMSharedArchiveCacheServices *live;
     /* Optional synchronous host scope for the C lookup. It may supply the
-     * live services lazily or provide a cache and its borrowed reader.
+     * live services lazily or transfer an already opened cache.
      * Return an MMArchiveReadResult. A selected failure is authoritative. */
     int (*invoke)(void *, void (*lookup)(MMNativeArchiveLookup *), MMNativeArchiveLookup *);
 } MMNativeArchivePathHost;

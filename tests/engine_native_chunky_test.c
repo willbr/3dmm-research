@@ -437,7 +437,6 @@ static int test_live_path(void *p, void (*lookup)(MMNativeArchiveLookup *), MMNa
     request->selected = test->select_live;
     if (test->archive)
     {
-        request->reader = mm_private_archive_reader(test->archive);
         request->cache = mm_private_archive_cache_create(test->archive, 0, NULL, NULL, NULL);
         if (!request->cache)
             return MM_ARCHIVE_MEMORY;
@@ -842,7 +841,8 @@ static int check_registered_counted_input(const MMSharedArchiveCacheServices *li
     options.reader = &reader_options;
     host.live = live;
     ok = mm_native_archive_input_open_path(&input, utf8, count, &options, &host, NULL) == MM_ARCHIVE_READ_OK &&
-         input.live_reader == expected && (expected ? input.live != NULL : input.stored.index != NULL);
+         mm_resource_cache_reader(input.live) == expected &&
+         (expected ? input.live != NULL : input.stored.index != NULL);
     if (ok)
         *reader = mm_archive_reader_retain(input.reader);
     mm_native_archive_input_close(&input);
