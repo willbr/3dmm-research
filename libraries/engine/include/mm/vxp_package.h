@@ -48,6 +48,10 @@ typedef struct MMVxpLimits
     MMVxpSize member_bytes, expanded_bytes;
 } MMVxpLimits;
 
+enum { MM_VXP_DEFAULT_MEMBERS = 10000 };
+#define MM_VXP_DEFAULT_MEMBER_BYTES 268435456UL
+#define MM_VXP_DEFAULT_EXPANDED_HIGH 1U
+
 typedef struct MMVxpMemberInfo
 {
     MMVxpSize bytes;

@@ -3,6 +3,7 @@
 #define MM_V3DMM_VMM_FILE_H
 #include "mm/vmm_dependencies.h"
 #include "mm/vmm_source.h"
+#include "mm/vxp_zip.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,22 +30,23 @@ MMVmmResult mm_vmm_copy_file(const char *path, const MMVmmReader *input);
 MMVmmResult mm_vmm_write_file(const char *path, const MMVmmReader *movie, const MMVmmEntry *entries,
                               const MMVmmReader *archives, size_t count);
 
-typedef struct MMVmmRetainedInputs
+typedef struct MMVmmWriteHooks
 {
     void *context;
-    /* On success return an exact reader for the retained range and its
-     * owned handle. On failure the callback cleans up any partial open. */
-    MMVmmResult (*open)(void *, const MMVmmRetainedDependency *, void **handle, MMVmmReader *);
-    void (*close)(void *, void *handle);
-    int (*is_storyboard)(void *, const MMVmmRetainedDependency *, int *);
-} MMVmmRetainedInputs;
+    /* Optional filesystem check for each embedded archive selected for
+     * writing. Return zero to reject its source as the destination. */
+    int (*allow_archive)(void *, const char *source_path);
+    /* Optional storyboard inspection diagnostic. The ZIP, when present,
+     * is borrowed for the callback. A failed slot may have no name. */
+    void (*package_error)(void *, MMVxpResult, MMZip *, MMU32 failed_slot);
+} MMVmmWriteHooks;
 
-/* Borrow the list and prepare every selected reader before creating the
- * output. A replacement, if supplied, filters old storyboard packages
- * and appends the new one. Close readers on success or failure. */
+/* Borrow the list of native sources and open every selected range before
+ * creating a new output. A replacement, if supplied, filters old
+ * storyboard packages and appends the new one. Hooks may be NULL. */
 MMVmmResult mm_vmm_write_retained_file(const char *path, const MMVmmReader *movie,
                                       const MMVmmDependencyList *, const MMVmmRetainedDependency *replacement,
-                                      const MMVmmRetainedInputs *);
+                                      const MMVmmWriteHooks *);
 
 #ifdef __cplusplus
 }

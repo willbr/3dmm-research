@@ -124,19 +124,57 @@ MMVmmResult mm_vmm_write_file(const char *path, const MMVmmReader *movie, const 
 typedef struct RetainedInspection
 {
     const MMVmmDependencyList *dependencies;
-    const MMVmmRetainedInputs *inputs;
+    const MMVmmWriteHooks *hooks;
+    MMVmmResult result;
 } RetainedInspection;
+
+static MMVmmResult open_archive(const MMVmmRetainedDependency *row, MMVmmSourceRange *range)
+{
+    MMVmmResult result;
+    if (!row->archive)
+        return MM_VMM_INVALID_RANGE;
+    result = mm_vmm_source_open_range(row->archive, row->archive_offset, row->archive_length, range);
+    return result == MM_VMM_OPEN_FAILED ? MM_VMM_INVALID_RANGE : result;
+}
 
 static int inspect_storyboard(void *context, size_t slot, int *storyboard)
 {
-    const RetainedInspection *inspection = context;
-    const MMVmmRetainedInputs *inputs = inspection->inputs;
-    return inputs->is_storyboard(inputs->context, mm_vmm_dependency_list_at(inspection->dependencies, slot), storyboard);
+    static const MMVxpLimits limits = {MM_VXP_DEFAULT_MEMBERS, {MM_VXP_DEFAULT_MEMBER_BYTES, 0},
+                                      {0, MM_VXP_DEFAULT_EXPANDED_HIGH}};
+    RetainedInspection *inspection = context;
+    const MMVmmWriteHooks *hooks = inspection->hooks;
+    const MMVmmRetainedDependency *row = mm_vmm_dependency_list_at(inspection->dependencies, slot);
+    MMVmmSourceRange range;
+    MMVxpPackage package = {0};
+    MMZip *zip = NULL;
+    MMU32 failed = (MMU32)-1;
+    MMZipResult zip_status;
+    MMVxpResult package_status;
+    inspection->result = open_archive(row, &range);
+    if (inspection->result != MM_VMM_OK)
+        return 0;
+    zip_status = mm_zip_open_range(&range.bytes, &zip);
+    if (zip_status == MM_ZIP_OK)
+        package_status = mm_vxp_zip_package(zip, &limits, &package, &failed);
+    else
+        package_status = zip_status == MM_ZIP_MEMORY ? MM_VXP_MEMORY : MM_VXP_ZIP_OPEN;
+    if (package_status == MM_VXP_OK)
+        *storyboard = mm_vxp_is_storyboard_package(&package);
+    else
+    {
+        inspection->result = MM_VMM_READ_FAILED;
+        if (hooks && hooks->package_error)
+            hooks->package_error(hooks->context, package_status, zip, failed);
+    }
+    mm_vxp_dispose(&package);
+    mm_zip_close(zip);
+    mm_vmm_source_range_close(&range);
+    return inspection->result == MM_VMM_OK;
 }
 
 static MMVmmResult prepare_retained(const MMVmmDependencyList *dependencies, const MMVmmRetainedDependency *replacement,
-                                    const MMVmmRetainedInputs *inputs, const size_t *slots, size_t count,
-                                    MMVmmEntry *entries, MMVmmReader *readers, void **handles)
+                                    const MMVmmWriteHooks *hooks, const size_t *slots, size_t count,
+                                    MMVmmEntry *entries, MMVmmReader *readers, MMVmmSourceRange *ranges)
 {
     size_t i;
     for (i = 0; i < count; ++i)
@@ -152,11 +190,13 @@ static MMVmmResult prepare_retained(const MMVmmDependencyList *dependencies, con
         entries[i].archive_length = row->archive_length.low;
         if (entries[i].archive_length)
         {
-            result = inputs->open(inputs->context, row, handles + i, readers + i);
+            if (row->archive && hooks && hooks->allow_archive &&
+                !hooks->allow_archive(hooks->context, mm_vmm_source_path(row->archive)))
+                return MM_VMM_ARCHIVE_DESTINATION;
+            result = open_archive(row, ranges + i);
             if (result != MM_VMM_OK)
                 return result;
-            if (!readers[i].read_at || readers[i].length.high || readers[i].length.low != entries[i].archive_length)
-                return MM_VMM_INVALID_RANGE;
+            readers[i] = mm_vmm_source_range_reader(ranges + i);
         }
     }
     return MM_VMM_OK;
@@ -164,13 +204,13 @@ static MMVmmResult prepare_retained(const MMVmmDependencyList *dependencies, con
 
 MMVmmResult mm_vmm_write_retained_file(const char *path, const MMVmmReader *movie,
                                       const MMVmmDependencyList *dependencies, const MMVmmRetainedDependency *replacement,
-                                      const MMVmmRetainedInputs *inputs)
+                                      const MMVmmWriteHooks *hooks)
 {
     const size_t authored = mm_vmm_dependency_list_count(dependencies);
     size_t count = authored, i;
     size_t *slots = NULL;
     MMVmmReader *readers = NULL;
-    void **handles = NULL;
+    MMVmmSourceRange *ranges = NULL;
     MMVmmEntry *entries = NULL;
     MMVmmResult result = MM_VMM_NO_MEMORY;
 
@@ -189,11 +229,12 @@ MMVmmResult mm_vmm_write_retained_file(const char *path, const MMVmmReader *movi
             entries[i].archive_length = length.low || length.high;
         }
         inspection.dependencies = dependencies;
-        inspection.inputs = inputs;
+        inspection.hooks = hooks;
+        inspection.result = MM_VMM_OK;
         if (mm_vmm_save_storyboard_dependencies(entries, authored, inspect_storyboard, &inspection,
                                                  slots, &count) != MM_VMM_DEPENDENCIES_OK)
         {
-            result = MM_VMM_READ_FAILED;
+            result = inspection.result;
             goto done;
         }
     }
@@ -205,18 +246,17 @@ MMVmmResult mm_vmm_write_retained_file(const char *path, const MMVmmReader *movi
     if (!entries)
         entries = calloc(count, sizeof(*entries));
     readers = calloc(count, sizeof(*readers));
-    handles = calloc(count, sizeof(*handles));
-    if (!entries || !readers || !handles)
+    ranges = calloc(count, sizeof(*ranges));
+    if (!entries || !readers || !ranges)
         goto done;
-    result = prepare_retained(dependencies, replacement, inputs, slots, count, entries, readers, handles);
+    result = prepare_retained(dependencies, replacement, hooks, slots, count, entries, readers, ranges);
     if (result == MM_VMM_OK)
         result = mm_vmm_write_file(path, movie, entries, readers, count);
 done:
-    if (handles)
+    if (ranges)
         for (i = count; i > 0; --i)
-            if (handles[i - 1])
-                inputs->close(inputs->context, handles[i - 1]);
-    free(handles);
+            mm_vmm_source_range_close(ranges + i - 1);
+    free(ranges);
     free(readers);
     free(entries);
     free(slots);

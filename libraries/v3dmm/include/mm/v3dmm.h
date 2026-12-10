@@ -3,6 +3,7 @@
 #define MM_V3DMM_H
 #include "mm/vmm_dependencies.h"
 #include "mm/vmm_work.h"
+#include "mm/vxp_package.h"
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -62,9 +63,9 @@ struct Package
 };
 struct Limits
 {
-    std::uint32_t dependencies = 10000, members = 10000;
-    std::uint64_t memberBytes = 256ull * 1024 * 1024;
-    std::uint64_t expandedBytes = 4ull * 1024 * 1024 * 1024;
+    std::uint32_t dependencies = 10000, members = MM_VXP_DEFAULT_MEMBERS;
+    std::uint64_t memberBytes = MM_VXP_DEFAULT_MEMBER_BYTES;
+    std::uint64_t expandedBytes = std::uint64_t{MM_VXP_DEFAULT_EXPANDED_HIGH} << 32;
 };
 std::string Fold(std::string text);
 std::string Extension(const std::string &name);

@@ -39,16 +39,17 @@ void Check(bool value)
     if (!value)
         throw std::runtime_error("V3DMM test failed");
 }
-template <class F> void Reject(F action)
+template <class F> void Reject(F action, const std::string &expected = {})
 {
     bool rejected = false;
     try
     {
         action();
     }
-    catch (const std::exception &)
+    catch (const std::exception &error)
     {
         rejected = true;
+        Check(expected.empty() || expected == error.what());
     }
     Check(rejected);
 }
@@ -205,9 +206,18 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
           written.DependencyAt(1).name == "Doraemon" && written.DependencyAt(2).name == name &&
           V::ReadPackage(written.DependencyAt(2).archive).name == name);
 
+    const auto alias = root / "alias";
+    fs::create_directory(alias);
+    const auto movieBytes = Read(movie.file), archiveBytes = Read(archive.file);
+    Reject([&] { V::WriteBundle(movie, *dependencies, alias / ".." / movie.file.filename()); },
+           "Cannot overwrite working movie");
+    Reject([&] { V::WriteBundle(movie, *dependencies, alias / ".." / archive.file.filename()); },
+           "Cannot overwrite an expansion archive");
+    Check(Read(movie.file) == movieBytes && Read(archive.file) == archiveBytes);
+
     V::AppendDependency(*dependencies, "Bad range", {archive.file, archive.length, 1});
     const auto rejected = root / "studio-bad-range.vmm";
-    Reject([&] { V::WriteBundle(movie, *dependencies, rejected); });
+    Reject([&] { V::WriteBundle(movie, *dependencies, rejected); }, "Invalid v3dmm file range");
     Check(!fs::exists(rejected));
 }
 
@@ -535,7 +545,14 @@ void Tests(const fs::path &root)
     small.memberBytes = 1;
     Reject([&] { V::ReadPackage(archive, small); });
     Zip(root / "unsafe.vxp", root / "fixture.3mm", "../escaped.3cn");
-    Reject([&] { V::ReadPackage(V::WholeFile(root / "unsafe.vxp")); });
+    const auto unsafe = V::WholeFile(root / "unsafe.vxp");
+    const auto badMember = std::string(mm_vxp_error(MM_VXP_UNSAFE_MEMBER)) + ": ../escaped.3cn";
+    Reject([&] { V::ReadPackage(unsafe); }, badMember);
+    const auto rejectedStoryboard = root / "rejected-storyboard.vmm";
+    const std::vector<V::Dependency> malformed{{"3dmm", {}}, {"Unsafe package", unsafe}};
+    Reject([&] { V::WriteStoryboardBundle(bundle.movie, malformed, {package.name, archive}, rejectedStoryboard); },
+           badMember);
+    Check(!fs::exists(rejectedStoryboard));
     Check(!fs::exists(root / "escaped.3cn"));
     Zip(root / "duplicate.vxp", root / "fixture.3mm", "FIXTURE.3CN");
     Reject([&] { V::ReadPackage(V::WholeFile(root / "duplicate.vxp")); });

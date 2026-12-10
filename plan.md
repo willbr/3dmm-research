@@ -5647,9 +5647,14 @@ inner movie each retain the original source, and an opened range carries
 its own reference. Inspection, extraction and republishing can keep
 reading the original bytes after the source path is replaced.
 
-Next, bind the native retained archive readers directly in the C VMM
-publication path. Preserve storyboard replacement, source and destination
-identity checks, and the existing save diagnostics.
+C89 publication now opens and releases the selected native archive ranges
+directly. It also inspects VXP contents for storyboard replacement, keeps
+authored dependency order, and opens every selected input before creating
+the output. The host supplies canonical path checks and presents errors.
+
+Next, bind that writer to the native atomic publish transaction for Studio
+and Marcus. Carry the final destination through the path checks and
+preserve replacement order, output cleanup and diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -3958,8 +3958,12 @@ list. Ranges with only a filename still defer opening until read. Windows
 atomic publication can replace a file whose active readers share delete
 access.
 VMM bundle writing and working copies use `vmm_file.c` to transfer byte
-ranges into exclusively created files and remove partial output. Both
-hosts stage the inner movie through `vmm_work.c`. The provider can reuse
+ranges into exclusively created files and remove partial output. The
+writer inspects embedded VXPs for storyboard replacement and opens the
+selected C-owned ranges before creating its output. It retains authored
+dependency order and reports a failed ZIP member to the host. The host
+supplies canonical path checks. Both hosts stage the inner movie through
+`vmm_work.c`. The provider can reuse
 a workspace holding extracted packages or reserve a new directory and
 publish its owner after staging succeeds. Marcus
 poster staging uses the same native output functions with its cancellation

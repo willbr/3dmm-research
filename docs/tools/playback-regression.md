@@ -46846,3 +46846,34 @@ for both ports and Marcus timing and sound-request observation remained
 inconclusive.
 
 Evidence is in `tmp/c89-vmm-range-owner`.
+
+## C89 retained readers for VMM publication (10 December 2026)
+
+The VMM writer opens the selected native archive ranges in C89 before
+creating output. C also inspects embedded VXPs to remove old storyboard
+packages before appending their replacement. The format fixture verifies
+that invalid ranges leave the destination absent, canonical aliases of
+the movie and expansion are rejected, and a failed storyboard inspection
+reports the same ZIP member as direct package inspection.
+
+All 38 selected SDL x64 and 32 standalone x86 checks passed. Native
+SDL x64 and Classic x86 save/load traces matched the previous build.
+Classic x86 format and strict C89 checks passed. The C-only x86 and
+x64 probes reproduced an ordinary VMM and a storyboard VMM byte for
+byte after replacing the source path, with two native readers using the
+retained archive during each write. Marcus relaunched after the rebuild.
+
+Live Studio Save and Save Copy reproduced the prior `.3MM` and `.VMM`
+files byte for byte and reopened all four outputs. Marcus reproduced
+the staged bytes and endpoint images of the extension, signature and
+storyboard inputs. Its storyboard edit and save/reopen test passed
+with the 32-bit ASM renderer unavailable.
+
+Suite `20261210T080842Z-c25a44da` refreshed eight Studio and Marcus runs
+and reused four retail runs. Both ports matched all eight retail seek
+images, playback positions and silent PCM. Studio repeated its prior
+frame-timing difference on the normal-save movie. Continuous image
+alignment for both ports and Marcus timing and sound-request
+observation remained inconclusive.
+
+Evidence is in `tmp/c89-vmm-native-publication`.

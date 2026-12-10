@@ -125,14 +125,20 @@ struct Zip
     Zip(const Zip &) = delete;
     Zip &operator=(const Zip &) = delete;
 
-    std::string MemberName(MMU32 index) const
-    {
-        const auto length = mm_zip_name(zip, index, nullptr, 0);
-        std::string name(length, '\0');
-        if (length && mm_zip_name(zip, index, name.data(), length) == length) name.pop_back();
-        return name;
-    }
 };
+
+std::string PackageDiagnostic(MMVxpResult status, MMZip *zip, MMU32 failed)
+{
+    std::string message = mm_vxp_error(status);
+    const auto length = zip ? mm_zip_name(zip, failed, nullptr, 0) : 0;
+    if (length > 1)
+    {
+        std::string name(length, '\0');
+        if (mm_zip_name(zip, failed, name.data(), length) == length)
+            message.append(": ").append(name.data(), length - 1);
+    }
+    return message;
+}
 
 struct PackageContents
 {
@@ -140,57 +146,45 @@ struct PackageContents
     PackageContents(Zip &zip, const Limits &limits)
     {
         const MMVxpLimits budget = {limits.members, PackageSize(limits.memberBytes), PackageSize(limits.expandedBytes)};
-        MMU32 failed;
+        MMU32 failed = static_cast<MMU32>(-1);
         const auto status = mm_vxp_zip_package(zip.zip, &budget, &value, &failed);
         if (status == MM_VXP_OK) return;
-        std::string message = mm_vxp_error(status);
-        const auto name = zip.MemberName(failed);
-        if (!name.empty()) message += ": " + name;
-        throw std::runtime_error(message);
+        throw std::runtime_error(PackageDiagnostic(status, zip.zip, failed));
     }
     ~PackageContents() { mm_vxp_dispose(&value); }
     PackageContents(const PackageContents &) = delete;
     PackageContents &operator=(const PackageContents &) = delete;
 };
 
-struct RetainedInputs
+struct WriteChecks
 {
     const fs::path &destination;
     std::exception_ptr error;
 
-    static MMVmmResult Open(void *context, const MMVmmRetainedDependency *row, void **handle, MMVmmReader *reader) noexcept
+    static int AllowArchive(void *context, const char *source) noexcept
     {
-        auto &self = *static_cast<RetainedInputs *>(context);
+        auto &self = *static_cast<WriteChecks *>(context);
         try
         {
-            auto archive = DependencyArchive(*row);
-            Require(fs::weakly_canonical(archive.file) != self.destination, "Cannot overwrite an expansion archive");
-            auto source = std::make_unique<RangeInput>(std::move(archive));
-            *reader = source->VmmReader();
-            *handle = source.release();
-            return MM_VMM_OK;
-        }
-        catch (...)
-        {
-            self.error = std::current_exception();
-            return MM_VMM_READ_FAILED;
-        }
-    }
-
-    static int Inspect(void *context, const MMVmmRetainedDependency *row, int *storyboard) noexcept
-    {
-        auto &self = *static_cast<RetainedInputs *>(context);
-        try
-        {
-            Zip zip(DependencyArchive(*row));
-            const PackageContents contents(zip, Limits{});
-            *storyboard = mm_vxp_is_storyboard_package(&contents.value);
-            return 1;
+            return fs::weakly_canonical(fs::u8path(source)) != self.destination;
         }
         catch (...)
         {
             self.error = std::current_exception();
             return 0;
+        }
+    }
+
+    static void PackageError(void *context, MMVxpResult status, MMZip *zip, MMU32 failed) noexcept
+    {
+        auto &self = *static_cast<WriteChecks *>(context);
+        try
+        {
+            throw std::runtime_error(PackageDiagnostic(status, zip, failed));
+        }
+        catch (...)
+        {
+            self.error = std::current_exception();
         }
     }
 };
@@ -213,12 +207,11 @@ void WriteRetained(const Range &movie, const MMVmmDependencyList &dependencies, 
 {
     const auto canonical = fs::weakly_canonical(output);
     Require(fs::weakly_canonical(movie.file) != canonical, "Cannot overwrite working movie");
-    RetainedInputs host{canonical, {}};
-    const MMVmmRetainedInputs sources{&host, RetainedInputs::Open,
-        [](void *, void *handle) { delete static_cast<RangeInput *>(handle); }, RetainedInputs::Inspect};
+    WriteChecks host{canonical, {}};
+    const MMVmmWriteHooks hooks{&host, WriteChecks::AllowArchive, WriteChecks::PackageError};
     RangeInput input(movie);
     const auto reader = input.VmmReader();
-    const auto status = mm_vmm_write_retained_file(output.u8string().c_str(), &reader, &dependencies, storyboard, &sources);
+    const auto status = mm_vmm_write_retained_file(output.u8string().c_str(), &reader, &dependencies, storyboard, &hooks);
     if (host.error)
         std::rethrow_exception(host.error);
     Require(status == MM_VMM_OK, mm_vmm_error(status));
