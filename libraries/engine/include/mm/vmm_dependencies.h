@@ -119,6 +119,7 @@ MMVmmLibrary mm_vmm_library_id(const char *);
  * Configured source IDs start at Nickelodeon in library order. A product ID
  * must match the exact decimal spelling of a configured ID. */
 typedef unsigned MMVmmStockLibraries;
+int mm_vmm_source_id_matches(MMI32 source, const char *id, size_t length);
 MMVmmStockLibraries mm_vmm_stock_product_libraries(const MMI32 *sources, const char *id, size_t length);
 int mm_vmm_stock_library_available(MMVmmStockLibraries, MMVmmLibrary);
 /* Append available expansions in library order. The save planner emits the

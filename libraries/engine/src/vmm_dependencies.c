@@ -429,17 +429,20 @@ MMVmmLibrary mm_vmm_library_id(const char *name)
     return MM_VMM_UNKNOWN_LIBRARY;
 }
 
+int mm_vmm_source_id_matches(MMI32 source, const char *id, size_t length)
+{
+    char decimal[12]; /* Sign, ten digits and terminator for a 32-bit ID. */
+    const int count = sprintf(decimal, "%ld", (long)source);
+    return length == (size_t)count && !memcmp(id, decimal, length);
+}
+
 MMVmmStockLibraries mm_vmm_stock_product_libraries(const MMI32 *sources, const char *id, size_t length)
 {
     MMVmmStockLibraries stock = 0;
     int library;
     for (library = MM_VMM_NICKELODEON; library < MM_VMM_LIBRARY_COUNT; ++library)
-    {
-        char decimal[12]; /* Sign, ten digits and terminator for a 32-bit ID. */
-        const int count = sprintf(decimal, "%ld", (long)sources[library - MM_VMM_NICKELODEON]);
-        if (length == (size_t)count && !memcmp(id, decimal, length))
+        if (mm_vmm_source_id_matches(sources[library - MM_VMM_NICKELODEON], id, length))
             stock |= 1u << library;
-    }
     return stock;
 }
 

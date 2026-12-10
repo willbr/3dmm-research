@@ -6097,9 +6097,14 @@ source IDs and published product rows. VMM open checks authored libraries
 against that snapshot and save emits the available expansions in library
 order. Studio supplies the product rows and translates errors.
 
-Next, move Studio's mounted archive lookup into C89. Reuse the product
-source ID rules and ordered VFS enumeration, with the legacy filename
-conversion at the host boundary.
+Studio now uses C89 to find mounted archives by source ID. Source 6 uses
+the portable mount directly. Other IDs use the last published product
+with the exact decimal spelling. The C VFS selects one archive in virtual
+filename order and lends its path to Studio for legacy filename conversion.
+
+Next, move Studio's published product list construction into C89. Preserve
+the merge of legacy rows and enabled expansion rows, duplicate source
+diagnostics, and the base and portable product fallbacks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -1010,6 +1010,60 @@ static void package_defaults(void)
     assert(defaults.plan.released == 5 && available[0].released == 2 && !available[1].released && available[2].released == 1);
 }
 
+typedef struct MountedProducts
+{
+    MMMovieContentProduct rows[3];
+    size_t reads;
+    int failed;
+} MountedProducts;
+
+static int mounted_product_at(void *context, size_t index, MMMovieContentProduct *output)
+{
+    MountedProducts *products = context;
+    ++products->reads;
+    if (products->failed)
+        return -1;
+    if (index >= sizeof(products->rows) / sizeof(products->rows[0]))
+        return 0;
+    *output = products->rows[index];
+    return 1;
+}
+
+static void mounted_archive_lookup(void)
+{
+    static const MMVfsMount stock[] = {{"Zulu.3CN", "first-path"}, {"Alpha.3cn", "last-path"},
+        {"Alpha.3TH", "thumbnail"}};
+    static const MMVfsMount older = {"Older.3cn", "older"};
+    static const MMVfsMount portable = {"Portable.3cn", "portable"};
+    MountedProducts products = {{{"023", "Older", 3}, {"23", "Localized title/DORAEMON", 2},
+        {"23", "Older", 2}}, 0, 0};
+    MMVfs *vfs = mm_vfs_create(NULL);
+    const char *location = NULL, *before;
+    assert(vfs && mm_vfs_mount(vfs, "Doraemon Character Kit", stock, 3, 0) == MM_VFS_OK);
+    assert(mm_vfs_mount(vfs, "Older", &older, 1, 0) == MM_VFS_OK);
+    assert(mm_vfs_mount(vfs, "Virtual3DMM", &portable, 1, 0) == MM_VFS_OK);
+    assert(mm_movie_content_find_archive(vfs, 6, NULL, -1, mounted_product_at, &products, &location) == 1 &&
+        !products.reads && !location);
+    assert(mm_movie_content_find_archive(vfs, 6, ".3cn", 0, mounted_product_at, &products, &location) == 1 &&
+        !products.reads && !strcmp(location, "portable"));
+    assert(mm_movie_content_find_archive(vfs, 23, ".3cn", 0, mounted_product_at, &products, &location) == 1 &&
+        products.reads == 2 && !strcmp(location, "last-path"));
+    assert(mm_movie_content_find_archive(vfs, 23, ".3CN", 1, mounted_product_at, &products, &location) == 1 &&
+        !strcmp(location, "first-path"));
+    assert(mm_movie_content_find_archive(vfs, 23, ".3th", 0, mounted_product_at, &products, &location) == 1 &&
+        !strcmp(location, "thumbnail"));
+    before = location;
+    assert(!mm_movie_content_find_archive(vfs, 23, ".3th", 1, mounted_product_at, &products, &location) &&
+        location == before);
+    products.rows[1].title = "Unavailable";
+    assert(!mm_movie_content_find_archive(vfs, 23, ".3cn", 0, mounted_product_at, &products, &location) &&
+        location == before);
+    products.failed = 1;
+    assert(mm_movie_content_find_archive(vfs, 23, ".3cn", 0, mounted_product_at, &products, &location) == -1 &&
+        location == before);
+    mm_vfs_destroy(vfs);
+}
+
 int main(void)
 {
     start_events(0);
@@ -1024,6 +1078,7 @@ int main(void)
     package_activation();
     package_publication();
     package_defaults();
+    mounted_archive_lookup();
     puts("Portable movie source and background wire edits and link replacement passed.");
     return 0;
 }

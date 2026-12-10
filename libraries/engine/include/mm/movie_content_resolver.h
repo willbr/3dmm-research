@@ -29,6 +29,23 @@ void mm_movie_content_close(MMMovieContent *);
  * exact asset in mounted .3cn files in VFS order. */
 int mm_movie_content_source(void *, const MMMovieAsset *, MMReadStream *);
 
+typedef struct MMMovieContentProduct
+{
+    const char *id, *title;
+    size_t id_length;
+} MMMovieContentProduct;
+/* Read from last to first in published order. Borrow the row until the
+ * next read. Return one for a row, zero at the end or a negative error. */
+typedef int MMMovieContentProductAt(void *, size_t reverse_index, MMMovieContentProduct *);
+
+/* Source 6 uses the portable VFS mount directly. Other IDs use the last
+ * matching published product, even if its archive is missing. An index
+ * below zero probes the mount. On indexed success, location borrows the
+ * VFS path. Misses, probes and errors leave location untouched. Allocation
+ * failure returns -1. A read error returns the provider's negative result. */
+int mm_movie_content_find_archive(const MMVfs *, MMI32 source, const char *extension, MMI32 index,
+    MMMovieContentProductAt *, void *, const char **location);
+
 typedef enum MMMovieMountResult
 {
     MM_MOVIE_MOUNT_EMPTY, MM_MOVIE_MOUNT_OK, MM_MOVIE_MOUNT_FAILED, MM_MOVIE_MOUNT_MEMORY, MM_MOVIE_MOUNT_COLLISION

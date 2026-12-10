@@ -531,6 +531,29 @@ int mm_vfs_next_extension(const MMVfs *vfs, const char *source, const char *exte
 {
     return extension && extension[0] == '.' && next_mount(vfs, source, extension, cursor, file);
 }
+
+int mm_vfs_at_extension(const MMVfs *vfs, const char *source, const char *extension, size_t index, MMVfsMount *file)
+{
+    char *key;
+    size_t cursor = 0;
+    MMVfsMount next;
+    int found = 0;
+    if (!vfs || !file || !extension || extension[0] != '.' || source_key(source, &key) != MM_VFS_OK)
+        return 0;
+    while (next_by_key(vfs, key, extension, &cursor, &next))
+    {
+        if (!index)
+        {
+            *file = next;
+            found = 1;
+            break;
+        }
+        --index;
+    }
+    free(key);
+    return found;
+}
+
 int mm_vfs_visit_extension(const MMVfs *vfs, const char *source, const char *extension, MMVfsVisit *visit, void *context)
 {
     char *key;

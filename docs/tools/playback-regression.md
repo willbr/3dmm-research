@@ -48928,3 +48928,27 @@ hosts matched their previous storyboard VMM seek images pixel for pixel
 and all 32 frame positions in the retained retail scene-cut trace.
 Studio matched all four retail sound requests. Marcus was relaunched.
 Evidence is in `tmp/c89-vmm-stock`.
+
+### Resolve Studio mounted archives by source ID in C89 (10 December 2026)
+
+Studio's archive callback now passes the published product rows to C89.
+The resolver matches exact decimal IDs, uses the last matching product
+and selects one VFS location in virtual filename order. Source 6 probes
+and reads the portable mount without reading products. Studio converts
+the selected UTF-8 path into its legacy filename representation.
+
+The portable movie fixture covers source 6, padded IDs, duplicate product
+rows, missing last matches, extension filtering and unchanged output on
+failure. Studio's before and after runs with Doraemon at source ID 23
+and a VXP matched all 12 thumbnail file positions and the order of all
+24 listed Doraemon and VXP assets. The VMM still saved the canonical
+Doraemon declaration and was rejected when the expansion was disabled.
+
+Fifteen selected x64 tests, nine x86 tests and nine Studio package
+workflow checks passed. Five VMM exports retained their dependency
+names, order and archive hashes. The changed C sources and fixture
+compiled in strict C89 mode for Windows x86 and Linux x64. Both rebuilt
+hosts matched their previous storyboard VMM seek images pixel for pixel
+and all 32 frame positions in the retained retail scene-cut trace.
+Studio matched all four retail sound requests. Marcus was relaunched.
+Evidence is in `tmp/c89-mounted-archive`.

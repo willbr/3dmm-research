@@ -56,6 +56,48 @@ void mm_movie_content_close(MMMovieContent *content)
     free(content);
 }
 
+int mm_movie_content_find_archive(const MMVfs *vfs, MMI32 source, const char *extension, MMI32 index,
+    MMMovieContentProductAt *product_at, void *context, const char **location)
+{
+    const char *source_key = "v3dmm";
+    char *product_key = NULL;
+    MMVfsMount file;
+    int found;
+    if (source != 6)
+    {
+        MMMovieContentProduct product;
+        size_t row = 0, length;
+        int status;
+        if (!product_at)
+            return 0;
+        do
+        {
+            status = product_at(context, row++, &product);
+            if (status <= 0)
+                return status;
+        } while (!mm_vmm_source_id_matches(source, product.id, product.id_length));
+        length = strlen(product.title);
+        if (length > (size_t)-1 - 32 || !(product_key = malloc(length + 32)))
+            return -1;
+        if (!mm_vfs_source_key(product.title, NULL, product_key, length + 32))
+        {
+            free(product_key);
+            return 0;
+        }
+        source_key = product_key;
+    }
+    if (index < 0)
+        found = mm_vfs_mounted(vfs, source_key);
+    else
+    {
+        found = mm_vfs_at_extension(vfs, source_key, extension, (size_t)index, &file);
+        if (found && location)
+            *location = file.location;
+    }
+    free(product_key);
+    return found;
+}
+
 static int open_archive(MMMovieContent *content, const char *location, Archive **out)
 {
     Archive *archive;

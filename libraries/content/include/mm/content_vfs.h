@@ -88,6 +88,10 @@ extern "C"
      * Include the leading dot in extension. */
     int mm_vfs_next_extension(const MMVfs *, const char *source, const char *extension,
                               size_t *cursor, MMVfsMount *);
+    /* Select a zero-based index from the same filtered order. Leave the output
+     * untouched if there is no such member. */
+    int mm_vfs_at_extension(const MMVfs *, const char *source, const char *extension,
+                            size_t index, MMVfsMount *);
     /* Normalize the source once before visiting any members. Visitors borrow
      * entries and must leave the VFS unchanged. Zero stops with MM_VFS_IO. */
     int mm_vfs_visit_extension(const MMVfs *, const char *source, const char *extension, MMVfsVisit *, void *);

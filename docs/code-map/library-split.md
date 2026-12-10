@@ -4185,6 +4185,11 @@ imports remain in the catalogue for retry.
 stock source IDs using exact decimal spelling. The same availability set
 checks authored libraries during writable VMM open and emits saved stock
 dependencies in library order. The save planner still emits the base entry.
+`movie_content_resolver.c` uses the same decimal ID comparison to find
+Studio's last matching published product for a mounted source. Source 6
+goes straight to the portable mount. The C VFS selects archive and
+thumbnail files in virtual filename order and lends the selected location to
+Studio's filename adapter.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue

@@ -1,5 +1,6 @@
 // Licensed under the MIT License.
 #include "studio_vmm_content.h"
+#include "mm/movie_content_resolver.h"
 #include "mm/movie_package.h"
 #include "mm/vmm_dependencies.h"
 #include "studio_pack_runtime.h"
@@ -13,6 +14,7 @@
 #include <cstdlib>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include "studio.h"
 #include "studio_pack_options.h"
@@ -261,19 +263,36 @@ bool SourceRoot(const MMFilenameValue *path)
 }
 bool Archive(LegacyLong sid, FileType type, LegacyLong index, const MMFilenameValue *path)
 {
-    std::string source;
-    if (sid == 6)
-        source = "v3dmm";
-    else
-        for (const auto &product : StudioPacks::Products().entries)
-            if (std::string(product.sourceId.begin(), product.sourceId.end()) == std::to_string(sid))
-                source = MM::Content::SourceKey(std::string(product.title.begin(), product.title.end()));
-    auto &vfs = StudioPacks::Filesystem();
-    if (source.empty() || !vfs.Mounted(source))
-        return false;
-    if (index < 0)
-        return true;
-    const auto files = vfs.Files(source, type == kftgContent ? ".3cn" : ".3th");
-    return std::size_t(index) < files.size() && StudioPacks::SetFilename(path, files[index].u8string());
+    struct ProductRows
+    {
+        std::optional<StudioContent::Products> products;
+        std::string id, title;
+        std::exception_ptr error;
+    } rows;
+    const auto productAt = [](void *context, std::size_t reverseIndex, MMMovieContentProduct *output) noexcept -> int {
+        auto &rows = *static_cast<ProductRows *>(context);
+        try
+        {
+            if (!rows.products)
+                rows.products.emplace(StudioPacks::Products());
+            const auto &entries = rows.products->entries;
+            if (reverseIndex >= entries.size())
+                return 0;
+            const auto &product = entries[entries.size() - 1 - reverseIndex];
+            rows.id.assign(product.sourceId.begin(), product.sourceId.end());
+            rows.title.assign(product.title.begin(), product.title.end());
+            *output = {rows.id.data(), rows.title.c_str(), rows.id.size()};
+            return 1;
+        }
+        catch (...) { rows.error = std::current_exception(); return -1; }
+    };
+    const char *location = nullptr;
+    const int found = mm_movie_content_find_archive(StudioPacks::Filesystem().Handle(), sid,
+        type == kftgContent ? ".3cn" : ".3th", index, productAt, &rows, &location);
+    if (rows.error)
+        std::rethrow_exception(rows.error);
+    if (found < 0)
+        throw std::bad_alloc();
+    return found && (!location || StudioPacks::SetFilename(path, location));
 }
 } // namespace StudioV3dmm
