@@ -446,8 +446,8 @@ static void init(Fixture *f)
     const MMSceneTrackEvent start = {0, MM_SCENE_ADD_ACTOR};
     void *actor = &f->old;
     memset(f,0,sizeof(*f)); s=&f->services; s->context=f;
-    s->invoke_undo=invoke; s->with_scenes=with_scenes;
-    s->bind_runtime=bind_runtime; s->bind_history=bind_history; s->sound_queue=sound_queue;
+    s->invoke_undo=invoke; s->runtime.with_scenes=with_scenes;
+    s->bind_runtime=bind_runtime; s->runtime.bind_history=bind_history; s->runtime.sound_queue=sound_queue;
     s->bind_content = bind_content;
     s->actors.context = f;
     s->actors.owner = owner;

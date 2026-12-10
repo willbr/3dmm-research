@@ -533,7 +533,9 @@ class Movie : public Movie_PAR
     friend class MovieSceneUndo;
     friend class MovieView;
     friend class Scene;
+    friend class SceneActorUndo;
     friend class SceneUndoChop;
+    friend class SceneUndoText;
     friend class TextBoxGobject;
     RTCLASS_DEC
     MARKMEM
@@ -581,6 +583,7 @@ class Movie : public Movie_PAR
     MMMovieSceneServices _SceneServices(const MMMovieSaveServices *);
     MMMovieRollCallServices _RollCallServices();
     MMMovieUndoServices _UndoServices();
+    static MMMovieUndoRuntimeServices _UndoRuntimeServices();
     MMMovieEditServices _EditServices();
     void _RefreshViews(MMMovieViewRefresh refresh);
     bool _FPasteActorClipboard(const struct MMActorClipboard &);

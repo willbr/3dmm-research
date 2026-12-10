@@ -516,6 +516,18 @@ MMMovieUndoServices Movie::_UndoServices()
     return s;
 }
 
+MMMovieUndoRuntimeServices Movie::_UndoRuntimeServices()
+{
+    MMMovieUndoRuntimeServices s = {};
+    s.with_scenes = [](void *movie, MMMovieSceneOperation operation, void *request) {
+        SceneHost host(static_cast<PMovie>(movie));
+        return operation(request, &host.scenes);
+    };
+    s.bind_history = [](void *movie, MMMovieUndoServices *out) { *out = static_cast<PMovie>(movie)->_UndoServices(); };
+    s.sound_queue = [](void *movie) { return static_cast<PMovie>(movie)->SoundQueue(); };
+    return s;
+}
+
 MMMovieEditServices Movie::_EditServices()
 {
     static_assert(rOne == 65536 && vlmNil == MM_MOVIE_SOUND_DEFAULT_VOLUME &&

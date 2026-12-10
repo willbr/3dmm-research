@@ -80,17 +80,15 @@ MMMovieScenes *mm_actor_undo_prepare_scene(const MMMovieUndoContext *base, const
     MMSceneRuntimeServices runtime;
     UndoSceneSwitch request = {0};
     request.index = base->scene;
-    if (!s->with_scenes(base->movie, switch_undo_scene, &request))
+    if (!s->runtime.with_scenes(base->movie, switch_undo_scene, &request))
         return NULL;
     s->bind_runtime(s->context, request.scenes->open, &runtime);
     if (!mm_scene_goto(base->frame, &runtime))
     {
-        MMMovieUndoServices history;
-        s->bind_history(base->movie, &history);
-        mm_movie_undo_clear(&history);
+        mm_movie_undo_clear_history(base->movie, &s->runtime);
         return NULL;
     }
-    mm_frame_sound_queue_clear(s->sound_queue(base->movie));
+    mm_frame_sound_queue_clear(s->runtime.sound_queue(base->movie));
     return request.scenes;
 }
 
@@ -123,7 +121,7 @@ void mm_actor_undo_select_actor(void *actor, int actor_view_only, const MMSceneC
 
 static void finish_sound(void *movie, int play, const MMActorUndoServices *s)
 {
-    MMFrameSoundQueue *queue = s->sound_queue(movie);
+    MMFrameSoundQueue *queue = s->runtime.sound_queue(movie);
     if (play)
         mm_frame_sound_queue_play(queue);
     else
@@ -200,7 +198,7 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
             mm_actor_undo_select_actor(old, 1, &content);
             mm_actor_undo_update_range(scene, NULL, s);
         }
-        mm_frame_sound_queue_clear(s->sound_queue(base.movie));
+        mm_frame_sound_queue_clear(s->runtime.sound_queue(base.movie));
         return applied;
     }
     if (state->track.track.events)

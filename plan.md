@@ -5549,8 +5549,16 @@ The C controller clears history after a failed seek and clears the frame
 sound queue after the authoring-frame seek. Successful sound undo plays
 the resulting cues. Other completed undo paths clear them.
 
-Next, bind the C89 movie scene, history and sound services for scene actor
-and caption membership undo.
+Scene actor and caption membership undo now use the same C89 movie scene,
+history and sound services. Actor replay seeks to the saved edit frame before
+changing the roster. Caption restoration seeks to the caption's opening frame
+and returns to the edit frame after selection. Failed replay clears pending
+sound before clearing undo history. Successful actor replay also refreshes the
+Roll Call.
+
+Next, move scene sound undo and scene property undo onto the shared C89 movie
+services. Preserve queued-sound playback after a sound edit and the individual
+pause, camera and transition history behavior.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

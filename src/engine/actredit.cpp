@@ -470,16 +470,11 @@ MMActorUndoServices ActorUndo::_UndoServices(UndoContext *context)
 {
     MMActorUndoServices s{}; s.context=context;
     s.invoke_undo=[](void *p) { auto c=static_cast<UndoContext *>(p); return int(c->owner->FUndo(c->document)); };
-    s.with_scenes = [](void *movie, MMMovieSceneOperation operation, void *request) {
-        Movie::SceneHost host(static_cast<PMovie>(movie));
-        return operation(request, &host.scenes);
-    };
+    s.runtime = Movie::_UndoRuntimeServices();
     s.bind_runtime = [](void *, void *p, MMSceneRuntimeServices *out) { Scene::BindRuntime(p, out); };
     s.bind_content = [](void *, void *p, MMSceneContentServices *out) {
         *out = static_cast<PScene>(p)->_ContentServices();
     };
-    s.bind_history = [](void *movie, MMMovieUndoServices *out) { *out = static_cast<PMovie>(movie)->_UndoServices(); };
-    s.sound_queue = [](void *movie) { return static_cast<PMovie>(movie)->SoundQueue(); };
     s.actors = Actor::_OwnerServices();
     s.bind_rollcall = [](void *, void *movie, MMMovieRollCallServices *out) {
         *out = static_cast<PMovie>(movie)->_RollCallServices();

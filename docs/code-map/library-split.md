@@ -2240,8 +2240,8 @@ C-only integration remain conversion work.
 transactions, actor lookup, caption indexing, bulk Movie roll-call traversal,
 movie rebinding and persistent actor/caption undo ownership/control. Start groups
 own object references; actor/caption and selection lists borrow them. Typed
-adapters supply group primitives, actor/caption internals, generic selection/UI
-effects and common MovieUndo navigation/list/object lifetime. New start events
+adapters supply group primitives, actor/caption internals, generic selection UI
+effects and common MovieUndo object lifetime. New start events
 write zero to their unused frame field.
 
 Actor replacement retains/binds/seeks before publishing both pointers, selects
@@ -2262,19 +2262,23 @@ before insertion and keeps an inserted caption if undo registration fails.
 Remove registers history before erasing the caption. Membership replay creates a
 detached caption from its C89 revision, then restores the startup event and
 caption roster positions. Existing size, style, lifetime and rich-edit history
-find the rebuilt caption by roster index. Actor and caption membership undo use
-the live C89 scene runtime to seek. Caption restoration seeks to the caption's
-opening frame, rebuilds and selects the caption, then seeks back to the edit
-frame. A redo-add insertion failure seeks back before clearing undo. A failed
-final seek after restoration keeps the caption and the partial frame state.
+find the rebuilt caption by roster index. Actor and caption membership undo
+share the movie's scene binding with actor track undo. C switches the scene and
+seeks through the live scene runtime before applying membership changes. Caption
+restoration seeks to the caption's opening frame, rebuilds and selects the
+caption, then seeks back to the edit frame. A redo-add insertion failure seeks
+back before clearing undo. A failed final seek after restoration keeps the
+caption and the partial frame state.
 
 Actor undo add records the ID assigned by roll-call insertion; replacement swaps
 an independently duplicated current actor and releases it if installation fails.
 Actor remove commit failure releases its undo record. Caption membership only
 owns C89 data. Before replay removes a live caption, it captures the live data
-and uses it for the next restore. Failure flushes before clearing the undo list,
-which may destroy the current record. Movie rebinding updates the authoritative C
-owner before publishing native views, fixing the previous stale-owner reversion.
+and uses it for the next restore. A failed replay clears the live C89 frame
+queue before clearing the history and publishing disabled undo. History clear
+may destroy the current record. A completed replay clears the queue, and actor
+membership then refreshes the Roll Call. Movie rebinding updates the authoritative
+C owner before publishing native views, fixing the previous stale-owner reversion.
 
 Native traces cover prepared real actor bodies/templates, replacement and add
 undo cycles, real hidden captions, reference counts and container fault settings.

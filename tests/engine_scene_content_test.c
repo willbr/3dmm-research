@@ -1,4 +1,5 @@
 #include "mm/scene_content.h"
+#include "mm/frame_sound.h"
 #include "mm/actor_clipboard.h"
 #include "mm/movie_edit.h"
 #include "mm/movie_content.h"
@@ -37,7 +38,10 @@ struct Test
 {
     MMSceneContentServices s;
     MMSceneContentUndoServices us;
+    MMMovieScenes scenes;
     MMSceneOwner owner;
+    MMFrameSoundQueue sounds;
+    MMFrameSoundRequest pending_sound;
     SceneMemberMemory members;
     MMSceneTrack *starts;
     Undo *active;
@@ -45,7 +49,7 @@ struct Test
     int live, undo_live, next_id, dirty, invalid, indicator, updated, placement, bind_fail, seek_actor_fail,
         seek_text_fail, insert_fail, roll_fail, roll_calls;
     int paste_diagnostics, new_fail, commit_fail, clears, not_undoable, dup_fail, dups, switched, switch_fail,
-        seek_calls, seek_fail, flushes, capture_fail, rebuild_fail, issues[7];
+        seek_calls, seek_fail, flushes, history_notices, capture_fail, rebuild_fail, issues[7];
     int caption_frame_reads, caption_attach_fail, caption_place_fail;
     int log[512], used;
 };
@@ -468,11 +472,11 @@ static void not_undoable(void *p)
 {
     ++((Test *)p)->not_undoable;
 }
-static int switch_scene(void *p)
+static int refuse_switch(void *p)
 {
-    Test *t = (Test *)p;
-    ++t->switched;
-    return !t->switch_fail;
+    Test *t = p;
+    CHECK(t->switch_fail && t->scenes.open == t && t->scenes.index != t->us.base.scene);
+    return 0;
 }
 static int undo_caption(void *p, MMTextBoxRuntimeApply operation, void *context)
 {
@@ -507,9 +511,23 @@ static void bind_undo_runtime(void *p, MMSceneRuntimeServices *out)
     runtime.notice = undo_notice;
     *out = runtime;
 }
-static MMSceneContentServices scene(void *p)
+static void bind_undo_content(void *p, MMSceneContentServices *out)
 {
-    return ((Test *)p)->s;
+    *out = ((Test *)p)->s;
+}
+static int with_undo_scenes(void *p, MMMovieSceneOperation operation, void *request)
+{
+    Test *t = p;
+    MMMovieSceneServices services = {0};
+    ++t->switched;
+    if (t->switch_fail)
+        t->scenes.index = 1;
+    services.context = t;
+    services.state = &t->scenes;
+    services.autosave = refuse_switch;
+    services.bind_runtime = bind_undo_runtime;
+    services.bind_content = bind_undo_content;
+    return operation(request, &services);
 }
 static void *new_actor_snapshot(void *p)
 {
@@ -518,11 +536,33 @@ static void *new_actor_snapshot(void *p)
         return NULL;
     return new_obj(t, 0);
 }
-static void flush(void *p)
+static void release_cue(void *p)
 {
     Test *t = (Test *)p;
+    CHECK(!t->sounds.count);
     ++t->flushes;
     note(t, 22);
+}
+static MMFrameSoundQueue *undo_queue(void *p)
+{
+    Test *t = p;
+    CHECK(!t->sounds.count);
+    t->sounds.count = 1;
+    return &t->sounds;
+}
+static void history_notice(void *p, int mode)
+{
+    Test *t = p;
+    CHECK(mode == MM_MOVIE_UNDO_DISABLED && !t->active && t->clears);
+    ++t->history_notices;
+}
+static void bind_history(void *p, MMMovieUndoServices *out)
+{
+    MMMovieUndoServices services = {0};
+    services.context = p;
+    services.clear = clear;
+    services.notify = history_notice;
+    *out = services;
 }
 static void init(Test *t)
 {
@@ -594,14 +634,17 @@ static void init(Test *t)
     s->clear_undo = clear;
     s->not_undoable = not_undoable;
     s->diagnostic = issue;
-    t->us.context = t;
-    t->us.switch_scene = switch_scene;
-    t->us.bind_runtime = bind_undo_runtime;
-    t->us.frame = 1;
-    t->us.scene = scene;
-    t->us.flush = flush;
-    t->us.clear = clear;
-    t->us.update_roll = update;
+    t->us.base.movie = t;
+    t->us.base.frame = 1;
+    t->us.runtime.with_scenes = with_undo_scenes;
+    t->us.runtime.sound_queue = undo_queue;
+    t->us.runtime.bind_history = bind_history;
+    t->scenes.open = t;
+    mm_frame_sound_queue_prepare(&t->sounds);
+    t->pending_sound.sound = t;
+    t->sounds.storage.buffers[0].data = (unsigned char *)&t->pending_sound;
+    t->sounds.storage.buffers[0].capacity = sizeof(t->pending_sound);
+    t->sounds.release = release_cue;
 }
 static void clean(Test *t)
 {
@@ -1046,7 +1089,7 @@ static void test_actor_undo(void)
           u->actor.actor.track.route != a->stage.owner.track.route);
     release(&t, a);
     t.active = u;
-    t.us.frame = 5;
+    t.us.base.frame = 5;
     CHECK(mm_scene_actor_undo(&u->actor, 1, &t.us) && u->actor.actor_id == 100 && t.live == 1);
     restored = mm_scene_member_at(&t.owner, MM_SCENE_ACTORS, 0);
     CHECK(restored && restored->id == 100 && restored->refs == 1 &&
@@ -1073,7 +1116,7 @@ static void test_actor_undo(void)
         if (fail == 1)
         {
             add_seek_caption(&t);
-            t.us.frame = 5;
+            t.us.base.frame = 5;
             t.seek_fail = 1;
         }
         t.insert_fail = fail == 2;
@@ -1081,6 +1124,7 @@ static void test_actor_undo(void)
         t.roll_fail = fail == 4 ? 1 : 0;
         t.seek_actor_fail = fail == 5;
         CHECK(!mm_scene_actor_undo(&u->actor, 1, &t.us) && !t.active && !t.undo_live && t.flushes == 1 &&
+              t.history_notices == 1 &&
               t.log[t.used - 2] == 22 && t.log[t.used - 1] == 20);
         CHECK(!mm_scene_member_count(&t.owner, MM_SCENE_ACTORS));
         CHECK(t.starts->rows.count == (MMU32)(fail == 1) && t.live == (fail == 1));
@@ -1146,7 +1190,7 @@ static void test_text_undo(void)
     u = t.active;
     t.owner.data.lastFrame = 12;
     t.owner.data.currentFrame = 2;
-    t.us.frame = 5;
+    t.us.base.frame = 5;
     CHECK(mm_scene_text_undo(&u->text, 0, &t.us));
     restored = mm_scene_text_at(0, &t.s);
     CHECK(restored && restored->id == 31 && restored->refs == 1 && restored->caption.first == 3 &&
@@ -1182,7 +1226,7 @@ static void test_text_undo(void)
         release(&t, a);
         u->text.add = 1;
         t.active = u;
-        t.us.frame = 5;
+        t.us.base.frame = 5;
         t.switch_fail = fail == 0;
         t.seek_fail = fail == 1 ? 1 : fail == 6 ? 2 : 0;
         t.rebuild_fail = fail == 2 ? -47 : fail == 7;
@@ -1220,7 +1264,7 @@ static void test_caption_runtime(void)
     init(&t);
     t.s.selection.with_caption = with_caption;
     t.s.selection.select_text = NULL;
-    t.owner.data.currentFrame = t.us.frame = 4;
+    t.owner.data.currentFrame = t.us.base.frame = 4;
     caption = new_obj(&t, 1);
     caption->id = 33;
     caption->caption.first = 2;

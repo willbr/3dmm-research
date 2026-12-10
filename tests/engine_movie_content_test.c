@@ -955,11 +955,11 @@ static int text_history(void)
     const int faults[] = {FAIL_BODY, FAIL_REPLAY};
     init(&t);
     undo_services.context = &t;
-    undo_services.with_scenes = with_undo_scenes;
+    undo_services.runtime.with_scenes = with_undo_scenes;
     undo_services.bind_runtime = bind_undo_runtime;
     undo_services.bind_content = bind_undo_scene_content;
     undo_services.bind_movie_content = bind_undo_movie_content;
-    undo_services.sound_queue = undo_queue;
+    undo_services.runtime.sound_queue = undo_queue;
     undo_services.actors = t.s.edit.actors;
     member = &t.actor;
     t.undo_scenes.open = &t.undo_scene;

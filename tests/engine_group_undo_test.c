@@ -347,9 +347,9 @@ static void test_track_moves(void)
     MMActorEventTable *live[2], *saved[2];
     int test_case, i;
     s.context = &f;
-    s.with_scenes = with_track_scenes;
+    s.runtime.with_scenes = with_track_scenes;
     s.bind_runtime = bind_track_runtime;
-    s.sound_queue = track_queue;
+    s.runtime.sound_queue = track_queue;
     s.bind_content = bind_track_content;
     s.bind_track_edit = bind_track_edit;
     for (test_case = 0; test_case < 6; ++test_case)

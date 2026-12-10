@@ -2,6 +2,7 @@
 #ifndef MM_ENGINE_MOVIE_UNDO_H
 #define MM_ENGINE_MOVIE_UNDO_H
 #include "document_undo.h"
+#include "movie_scene.h"
 #include "types.h"
 #ifdef __cplusplus
 extern "C" {
@@ -23,6 +24,14 @@ typedef struct MMMovieUndoServices
     int (*commit)(void *, void *undo);
     void (*clear)(void *), (*notify)(void *, int mode);
 } MMMovieUndoServices;
+struct MMFrameSoundQueue;
+typedef struct MMMovieUndoRuntimeServices
+{
+    /* Each binding takes the saved movie as its context. */
+    MMMovieSceneScope with_scenes;
+    void (*bind_history)(void *movie, MMMovieUndoServices *);
+    struct MMFrameSoundQueue *(*sound_queue)(void *movie);
+} MMMovieUndoRuntimeServices;
 void mm_movie_undo_context_init(MMMovieUndoContext *);
 /* State access is a nonthrowing borrowed view. Primitive callbacks do not unwind
  * across C. Publish movie, read/publish scene, validate, then query scene again
@@ -31,6 +40,7 @@ void mm_movie_undo_context_init(MMMovieUndoContext *);
  * Commit false disables undo; success announces ready. Clear disables afterward. */
 int mm_movie_undo_add(void *undo, const MMMovieUndoServices *);
 void mm_movie_undo_clear(const MMMovieUndoServices *);
+void mm_movie_undo_clear_history(void *movie, const MMMovieUndoRuntimeServices *);
 
 enum { MM_MOVIE_SNAPSHOT_LIMIT = 64 };
 typedef struct MMMovieSnapshotStack

@@ -7,6 +7,7 @@
 #include "actor_paste.h"
 #include "actor_stage_edit.h"
 #include "actor_membership.h"
+#include "movie_undo.h"
 #include "text_box_edit.h"
 #ifdef __cplusplus
 extern "C"
@@ -91,12 +92,8 @@ extern "C"
     void *mm_scene_text_at(MMI32 index, const MMSceneContentServices *);
     typedef struct MMSceneContentUndoServices
     {
-        void *context;
-        int (*switch_scene)(void *);
-        void (*bind_runtime)(void *, MMSceneRuntimeServices *);
-        MMI32 frame;
-        MMSceneContentServices (*scene)(void *);
-        void (*flush)(void *), (*clear)(void *), (*update_roll)(void *);
+        MMMovieUndoContext base;
+        MMMovieUndoRuntimeServices runtime;
     } MMSceneContentUndoServices;
     /* Caption membership history owns a text revision and restores both scene
      * positions so existing caption edits can find the rebuilt document. A final

@@ -32,6 +32,13 @@ void mm_movie_undo_clear(const MMMovieUndoServices *s)
     s->notify(s->context, MM_MOVIE_UNDO_DISABLED);
 }
 
+void mm_movie_undo_clear_history(void *movie, const MMMovieUndoRuntimeServices *s)
+{
+    MMMovieUndoServices history;
+    s->bind_history(movie, &history);
+    mm_movie_undo_clear(&history);
+}
+
 void mm_movie_snapshot_put(MMMovieSnapshotStack *stack, void *record, void (*release)(void *))
 {
     unsigned slot;

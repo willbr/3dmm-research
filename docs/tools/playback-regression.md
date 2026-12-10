@@ -46243,3 +46243,31 @@ movie's mixed audio still differed from retail, Studio timing differed,
 and Marcus timing remained inconclusive.
 
 Evidence is in `tmp/c89-actor-undo-movie-runtime`.
+
+## C89 scene membership undo movie services (10 December 2026)
+
+Scene actor and caption membership undo share the C89 movie scene, history
+and frame-sound bindings used by actor track undo. The C fixtures exercise
+scene-switch refusal, cue release before history clear, and the caption redo
+recovery seek. A caption remains inserted when its final seek fails.
+
+All 65 selected SDL x64 checks and 40 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. Studio and Marcus rebuilt, and Marcus
+relaunched. The x64 and Classic x86 scene-content traces and all 15 native
+save/load traces per build matched. Live Studio reproduced actor addition and
+removal, routed actor restoration and caption membership undo and redo. The
+three saves were byte-identical to their earlier versions and reopened with
+the same actor poses, caption visibility and authored edit frames.
+
+The rebuilt ports matched all 13 retail actor seek images retained from
+`20261209T234644Z-6120234f`. Both ports produced the same nine caption seek
+images. They matched five retail images, and Studio reproduced its four
+existing caption differences from `20261208T013606Z-8ec0ca48`.
+
+Playback suite `20261210T002622Z-3aab8425` completed all nine runs. All
+three players presented the same 22 authored positions in order. Retail and
+Studio emitted zero sound requests. Every available previous comparison
+verdict matched. Studio timing still differed in the routed actor and caption
+cases. Marcus timing and continuous image comparison remained inconclusive.
+
+Evidence is in `tmp/c89-scene-membership-undo-runtime`.

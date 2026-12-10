@@ -3,7 +3,6 @@
 #ifndef MM_ENGINE_ACTOR_UNDO_H
 #define MM_ENGINE_ACTOR_UNDO_H
 #include "actor_owner.h"
-#include "movie_scene.h"
 #include "movie_undo.h"
 #include "movie_title.h"
 #ifdef __cplusplus
@@ -32,17 +31,13 @@ struct MMSceneRuntimeServices;
 struct MMSceneContentServices;
 struct MMMovieRollCallServices;
 struct MMMovieContentServices;
-struct MMFrameSoundQueue;
 typedef struct MMActorUndoServices
 {
     void *context;
     int (*invoke_undo)(void *);
-    /* Bind scene services for a synchronous operation on the saved movie. */
-    MMMovieSceneScope with_scenes;
+    MMMovieUndoRuntimeServices runtime;
     void (*bind_runtime)(void *, void *scene, struct MMSceneRuntimeServices *);
     void (*bind_content)(void *, void *scene, struct MMSceneContentServices *);
-    void (*bind_history)(void *movie, MMMovieUndoServices *);
-    struct MMFrameSoundQueue *(*sound_queue)(void *movie);
     MMActorOwnerServices actors;
     void (*bind_rollcall)(void *, void *movie, struct MMMovieRollCallServices *);
     void (*bind_track_edit)(void *, void *actor, MMActorSubrouteEditServices *);

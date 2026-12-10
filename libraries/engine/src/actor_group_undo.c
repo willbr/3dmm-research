@@ -165,7 +165,7 @@ done:
     while (prepared)
         mm_actor_track_revision_dispose(&moves[--prepared].revision);
     mm_storage_dispose(&storage);
-    mm_frame_sound_queue_clear(s->sound_queue(base.movie));
+    mm_frame_sound_queue_clear(s->runtime.sound_queue(base.movie));
     return applied;
 }
 

@@ -1,6 +1,7 @@
 /* Scene actor/caption editing converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_content.h"
+#include "mm/frame_sound.h"
 #include "mm/wide.h"
 static int insert_start(MMSceneTrack *track, MMI32 index, int kind, void *object)
 {
@@ -461,18 +462,26 @@ void mm_scene_text_undo_dispose(MMSceneTextUndo *p)
 {
     mm_text_box_revision_dispose(&p->caption);
 }
-static int failed(const MMSceneContentUndoServices *s)
+typedef struct SceneMembershipUndo
 {
-    s->flush(s->context);
-    s->clear(s->context);
-    return 0;
-}
+    void *record;
+    const MMSceneContentUndoServices *services;
+    int redo;
+} SceneMembershipUndo;
 
-static int undo_seek(MMI32 frame, const MMSceneContentUndoServices *s)
+static int replay_membership(void *record, int redo, const MMSceneContentUndoServices *s,
+                             MMMovieSceneOperation replay)
 {
-    MMSceneRuntimeServices runtime;
-    s->bind_runtime(s->context, &runtime);
-    return mm_scene_goto(frame, &runtime);
+    SceneMembershipUndo request;
+    void *movie = s->base.movie;
+    request.record = record;
+    request.services = s;
+    request.redo = redo;
+    if (s->runtime.with_scenes(movie, replay, &request))
+        return 1;
+    mm_frame_sound_queue_clear(s->runtime.sound_queue(movie));
+    mm_movie_undo_clear_history(movie, &s->runtime);
+    return 0;
 }
 
 static int install_actor_revision(MMSceneActorUndo *record, const MMSceneContentServices *s)
@@ -492,29 +501,33 @@ static int install_actor_revision(MMSceneActorUndo *record, const MMSceneContent
     return installed;
 }
 
-int mm_scene_actor_undo(MMSceneActorUndo *p, int redo, const MMSceneContentUndoServices *u)
+static int replay_actor_membership(void *data, const MMMovieSceneServices *scenes)
 {
+    const SceneMembershipUndo *request = data;
+    MMSceneActorUndo *p = request->record;
+    const MMSceneContentUndoServices *u = request->services;
     MMSceneContentServices s;
     const MMActorMembership membership = p->membership;
-    const MMActorMembershipChange change = mm_actor_membership_change(redo ? NULL : &membership,
-                                                                       redo ? &membership : NULL);
-    if (!u->switch_scene(u->context) || !undo_seek(u->frame, u))
-        return failed(u);
-    s = u->scene(u->context);
+    const MMActorMembershipChange change = mm_actor_membership_change(request->redo ? NULL : &membership,
+                                                                       request->redo ? &membership : NULL);
+    if (!mm_movie_scene_switch(u->base.scene, scenes) ||
+        !mm_movie_scene_seek_frame(scenes->state->open, u->base.frame, scenes))
+        return 0;
+    scenes->bind_content(scenes->state->open, &s);
     if (!p->actor.track.events || membership == MM_ACTOR_MEMBERSHIP_DISCARDED)
     {
         s.diagnostic(s.context, MM_SCENE_CONTENT_BAD_UNDO);
-        return failed(u);
+        return 0;
     }
     if (change == MM_ACTOR_MEMBERSHIP_ERASE)
     {
         if (!mm_scene_actor_remove(p->actor_id, &s))
-            return failed(u);
+            return 0;
     }
     else if (change == MM_ACTOR_MEMBERSHIP_INSERT)
     {
         if (!install_actor_revision(p, &s))
-            return failed(u);
+            return 0;
     }
     else
     {
@@ -524,39 +537,42 @@ int mm_scene_actor_undo(MMSceneActorUndo *p, int redo, const MMSceneContentUndoS
         if (!actor)
         {
             s.diagnostic(s.context, MM_SCENE_CONTENT_ACTOR_MISSING);
-            return failed(u);
+            return 0;
         }
         if (!mm_actor_revision_capture(&outgoing, actors->owner(actors->context, actor), actors))
-            return failed(u);
+            return 0;
         if (!install_actor_revision(p, &s))
         {
             mm_actor_revision_dispose(&outgoing, actors);
-            return failed(u);
+            return 0;
         }
         mm_actor_revision_dispose(&p->actor, actors);
         p->actor = outgoing;
     }
-    u->flush(u->context);
-    u->update_roll(u->context);
+    mm_frame_sound_queue_clear(u->runtime.sound_queue(u->base.movie));
+    s.update_roll(s.context);
     return 1;
 }
-int mm_scene_text_undo(MMSceneTextUndo *p, int redo, const MMSceneContentUndoServices *u)
+static int replay_text_membership(void *data, const MMMovieSceneServices *scenes)
 {
+    const SceneMembershipUndo *request = data;
+    MMSceneTextUndo *p = request->record;
+    const MMSceneContentUndoServices *u = request->services;
     MMSceneContentServices s;
     void *text;
     int inserted;
-    if (!u->switch_scene(u->context))
-        return failed(u);
-    s = u->scene(u->context);
+    if (!mm_movie_scene_switch(u->base.scene, scenes))
+        return 0;
+    scenes->bind_content(scenes->state->open, &s);
     if (!p->caption.content.text.characters)
     {
         s.diagnostic(s.context, MM_SCENE_CONTENT_BAD_UNDO);
-        return failed(u);
+        return 0;
     }
-    if ((p->add && redo) || (!p->add && !redo))
+    if ((p->add && request->redo) || (!p->add && !request->redo))
     {
-        if (!undo_seek(p->caption.first, u))
-            return failed(u);
+        if (!mm_movie_scene_seek_frame(scenes->state->open, p->caption.first, scenes))
+            return 0;
         text = NULL;
         inserted = s.with_caption_rebuild(s.context, &p->caption, &text, mm_text_box_revision_rebuild) > 0 &&
                    text && insert_caption(text, p, &s);
@@ -564,32 +580,42 @@ int mm_scene_text_undo(MMSceneTextUndo *p, int redo, const MMSceneContentUndoSer
             release(text, &s);
         if (!inserted)
         {
-            if (redo)
-                undo_seek(u->frame, u);
-            return failed(u);
+            if (request->redo)
+                mm_movie_scene_seek_frame(scenes->state->open, u->base.frame, scenes);
+            return 0;
         }
         mm_scene_select_text(text, &s.selection);
-        undo_seek(u->frame, u);
+        mm_movie_scene_seek_frame(scenes->state->open, u->base.frame, scenes);
     }
     else
     {
         MMTextBoxRevision outgoing = {0};
         MMI32 index, event;
-        if (!undo_seek(u->frame, u))
-            return failed(u);
+        if (!mm_movie_scene_seek_frame(scenes->state->open, u->base.frame, scenes))
+            return 0;
         text = mm_scene_text_at(p->index, &s);
         if (!text || !caption_position(text, &index, &event, &s))
-            return failed(u);
+            return 0;
         if (capture_membership(text, &outgoing, &s) <= 0 || !mm_scene_text_remove(text, &s))
         {
             mm_text_box_revision_dispose(&outgoing);
-            return failed(u);
+            return 0;
         }
         mm_text_box_revision_dispose(&p->caption);
         p->caption = outgoing;
         p->index = index;
         p->event = event;
     }
-    u->flush(u->context);
+    mm_frame_sound_queue_clear(u->runtime.sound_queue(u->base.movie));
     return 1;
+}
+
+int mm_scene_actor_undo(MMSceneActorUndo *p, int redo, const MMSceneContentUndoServices *u)
+{
+    return replay_membership(p, redo, u, replay_actor_membership);
+}
+
+int mm_scene_text_undo(MMSceneTextUndo *p, int redo, const MMSceneContentUndoServices *u)
+{
+    return replay_membership(p, redo, u, replay_text_membership);
 }
