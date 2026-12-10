@@ -4,6 +4,7 @@
 #include "studio_vxp_store.h"
 #include "mm/content_vfs.hpp"
 #include "mm/movie_package.h"
+#include <exception>
 #include <functional>
 
 namespace StudioV3dmm
@@ -30,10 +31,15 @@ MoviePackages ResolveMoviePackages(const MMVmmDependencyList &,
 
 MovieSelection DefaultMoviePackages(Store *);
 void MountMovieDefaults(MM::Content::Vfs &, const MMMoviePackageSelection &, MMVmmDependencyList &);
+void MountMoviePackages(MM::Content::Vfs &, const MMMoviePackageSelection &);
 
-// Studio supplies its native filename check. Marcus uses filesystem paths.
-void MountMoviePackages(MM::Content::Vfs &, const MMMoviePackageSelection &,
-                        const std::function<void(const std::filesystem::path &)> &validatePath = {},
-                        MMVfsPortableMounts **previous = nullptr);
+struct PackageFileAccess
+{
+    void (*validatePath)(const std::filesystem::path &) = nullptr;
+    std::exception_ptr error;
+
+    static MMMoviePackageFiles Services(bool archivesFirst);
+    void CheckMount(int status) const;
+};
 } // namespace StudioV3dmm
 #endif

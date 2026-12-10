@@ -3518,6 +3518,13 @@ precedence, casing and physical file size checks succeed, and can retain
 the previous table for Studio's document rollback. The C++ bindings
 normalize paths and supply file checks.
 
+Studio's package state calls the VFS transaction directly when installing
+defaults, opening a movie or applying packages. Marcus's default resolver
+uses the same transaction after retaining the selected archive ranges.
+The file bindings supply member paths and sizes. The native owners publish
+selections and dependency additions only after a successful mount, and
+return the VFS failure to the caller for diagnostics.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

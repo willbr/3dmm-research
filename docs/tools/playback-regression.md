@@ -47255,3 +47255,28 @@ results matched suite `20261210T103527Z-10128e2a`. The existing sampled-audio
 and timing differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-portable-mount-stream`.
+
+## C89 movie package activation (10 December 2026)
+
+Studio's C89 package state now calls the VFS directly during startup, movie
+open and package edits. Marcus's defaults resolver retains the selected
+archives before it calls the same mount transaction. The native tests used
+the real VFS and checked failed startup, failed open, and a failed package
+edit. They also verified that a failed archive retain skipped mounting and
+that a file inspection failure kept the previous mounts and dependency
+prefix. A retry published the new mounts and dependency declarations.
+
+All 44 selected SDL x64 checks and eight headless Marcus checks passed.
+The x86 package, dependency, strict C89, Marcus content and VMM checks also
+passed. Studio's nine workflow checks passed and all six VMM outputs matched
+the preceding build byte for byte. The Marcus non-ASCII workspace check
+reproduced six sound saves, 48 storyboard payloads and child links, seven
+seek images, four scene ranges and dependency order. Marcus relaunched
+after rebuilding.
+
+Retail suite `20261210T104808Z-8f0c499c` completed all 18 runs, including
+12 fresh Studio and Marcus captures. All 136 seek results and 54 comparison
+results matched suite `20261210T104155Z-661db5f8`. The existing sampled-audio
+and timing differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-package-activation`.

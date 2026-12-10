@@ -5724,9 +5724,14 @@ into the VFS transaction. The VFS owns the staged entries, mount precedence,
 casing checks, disk budget and rollback snapshot. Studio and Marcus supply
 the host paths and file checks without assembling intermediate mount lists.
 
-Next, have the C89 package state and defaults resolver call that transaction
-directly so their callers can supply the file services at the activation
-boundary.
+The C89 package state now commits the VFS transaction for Studio startup,
+movie open and package edits. Marcus's defaults resolver runs the same
+transaction after retaining all selected archives. Failed activation keeps
+the existing mounts and reports the native VFS error. The host supplies
+package paths, sizes and Studio's filename validation.
+
+Next, store Studio's external library declarations in the native document
+and build its VMM save plan directly from the retained dependency rows.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

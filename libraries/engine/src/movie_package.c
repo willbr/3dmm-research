@@ -1,5 +1,6 @@
 /* Licensed under the MIT License. */
 #include "mm/movie_package.h"
+#include "mm/vxp_package.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -125,16 +126,31 @@ static int read_selected_mounts(void *context, MMVfsVisit *visit, void *receiver
     return MM_VFS_OK;
 }
 
-int mm_movie_package_mount(MMVfs *vfs, const MMMoviePackageSelection *selection, MMMoviePackageReadMembers *read,
-                           void *context, const MMVfsPortableCheck *check, MMVfsPortableMounts **previous)
+int mm_movie_package_mount(MMVfs *vfs, const MMMoviePackageSelection *selection, const MMMoviePackageFiles *files,
+                           void *context, MMVfsPortableMounts **previous)
 {
     SelectedMounts mounts;
-    if (!selection || !read)
+    MMVfsPortableCheck check;
+    if (!selection || !files || !files->read)
         return MM_VFS_NAME;
     mounts.selection = selection;
-    mounts.read = read;
+    mounts.read = files->read;
     mounts.context = context;
-    return mm_vfs_stage_portable_from(vfs, read_selected_mounts, &mounts, check, previous);
+    check.context = context;
+    check.file_size = files->file_size;
+    check.budget.high = MM_VXP_DEFAULT_EXPANDED_HIGH;
+    check.budget.low = 0;
+    check.archives_first = files->archives_first;
+    return mm_vfs_stage_portable_from(vfs, read_selected_mounts, &mounts, &check, previous);
+}
+
+static int activate(MMVfs *vfs, const MMMoviePackageSelection *selection, const MMMoviePackageFiles *files,
+                    void *context, MMVfsPortableMounts **previous, int *mount_error)
+{
+    const int status = mm_movie_package_mount(vfs, selection, files, context, previous);
+    if (status != MM_VFS_OK && mount_error)
+        *mount_error = status;
+    return status == MM_VFS_OK;
 }
 
 MMMoviePackageResult mm_movie_package_select_defaults(const MMMoviePackageCatalog *catalog, MMMoviePackageSelection **out)
@@ -265,9 +281,10 @@ void mm_movie_package_state_close(MMMoviePackageState *state)
     }
 }
 
-MMMoviePackageResult mm_movie_package_defaults(MMMoviePackageState *state, MMMoviePackageSelection *selection, void *context)
+MMMoviePackageResult mm_movie_package_defaults(MMMoviePackageState *state, MMMoviePackageSelection *selection,
+                                               void *context, int *mount_error)
 {
-    if (!state->host.mount(context, selection, NULL))
+    if (!activate(state->vfs, selection, &state->host.files, context, NULL, mount_error))
         return MM_MOVIE_PACKAGE_MOUNT_FAILED;
     mm_movie_package_selection_close(publish(state, selection));
     state->host.invalidate();
@@ -280,7 +297,8 @@ size_t mm_movie_package_active_count(const MMMoviePackageState *state)
 }
 
 MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *state, void *native, int is_bundled,
-                                           MMMoviePackageSelection *selection, void *context, MMMovieContainer *out)
+                                           MMMoviePackageSelection *selection, void *context, MMMovieContainer *out,
+                                           int *mount_error)
 {
     MMMoviePackageDocument *document = calloc(1, sizeof(*document));
     if (!document)
@@ -291,7 +309,7 @@ MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *state, void *nat
     document->bundled = is_bundled;
     if (!same_selection(state->active, selection))
     {
-        if (!state->host.mount(context, selection, &document->previous_mounts))
+        if (!activate(state->vfs, selection, &state->host.files, context, &document->previous_mounts, mount_error))
         {
             free(document);
             return MM_MOVIE_PACKAGE_MOUNT_FAILED;
@@ -332,12 +350,12 @@ static MMMoviePackageResult resolve_selection(const MMMoviePackageHost *host, MM
 }
 
 static MMMoviePackageResult apply_selection(MMMoviePackageDocument *document, MMMoviePackageSelection *selection,
-                                           void *context)
+                                           void *context, int *mount_error)
 {
     MMMoviePackageState *state = document->state;
     if (same_selection(document->selection, selection))
         return MM_MOVIE_PACKAGE_UNCHANGED;
-    if (!state->host.mount(context, selection, NULL))
+    if (!activate(state->vfs, selection, &state->host.files, context, NULL, mount_error))
         return MM_MOVIE_PACKAGE_MOUNT_FAILED;
     ++selection->references;
     mm_movie_package_selection_close(publish(state, selection));
@@ -350,7 +368,7 @@ static MMMoviePackageResult apply_selection(MMMoviePackageDocument *document, MM
 }
 
 MMMoviePackageResult mm_movie_package_apply(MMMoviePackageDocument *document, const char *const *ids, size_t count,
-                                           void *context)
+                                           void *context, int *mount_error)
 {
     const MMMoviePackageHost *host = &document->state->host;
     MMMoviePackageSelection *selection = mm_movie_package_selection_create(host->release_installation);
@@ -359,7 +377,7 @@ MMMoviePackageResult mm_movie_package_apply(MMMoviePackageDocument *document, co
         return MM_MOVIE_PACKAGE_MEMORY;
     result = resolve_selection(host, selection, ids, count, context);
     if (result == MM_MOVIE_PACKAGE_CHANGED)
-        result = apply_selection(document, selection, context);
+        result = apply_selection(document, selection, context, mount_error);
     if (result != MM_MOVIE_PACKAGE_CHANGED)
         mm_movie_package_selection_close(selection);
     return result;
@@ -370,15 +388,16 @@ const MMMoviePackageSelection *mm_movie_package_selection(const MMMoviePackageDo
     return document->selection;
 }
 
-MMVmmDependencyResult mm_movie_package_mount_defaults(const MMMoviePackageSelection *selection,
-    MMVmmDependencyList *dependencies, MMMoviePackageRetainArchive *retain, MMMoviePackageMountDefaults *mount, void *context)
+MMVmmDependencyResult mm_movie_package_mount_defaults(MMVfs *vfs, const MMMoviePackageSelection *selection,
+    MMVmmDependencyList *dependencies, const MMMoviePackageFiles *files, MMMoviePackageRetainArchive *retain,
+    void *context, int *mount_error)
 {
     const size_t before = mm_vmm_dependency_list_count(dependencies);
     size_t slot;
     for (slot = 0; slot < selection->count; ++slot)
         if (!retain(context, mm_movie_package_selection_at(selection, slot), dependencies))
             break;
-    if (slot == selection->count && mount(context, selection))
+    if (slot == selection->count && activate(vfs, selection, files, context, NULL, mount_error))
         return MM_VMM_DEPENDENCIES_OK;
     mm_vmm_dependency_list_truncate(dependencies, before);
     return MM_VMM_DEPENDENCY_IO;

@@ -29,18 +29,23 @@ size_t mm_movie_package_selection_count(const MMMoviePackageSelection *);
 const MMMoviePackageEntry *mm_movie_package_selection_at(const MMMoviePackageSelection *, size_t);
 
 typedef int MMMoviePackageReadMembers(void *, const MMMoviePackageEntry *, MMVfsVisit *, void *);
+typedef struct MMMoviePackageFiles
+{
+    MMMoviePackageReadMembers *read;
+    int (*file_size)(void *, const char *location, MMVfsPosition *);
+    int archives_first;
+} MMMoviePackageFiles;
+
 /* Read members from each selected installation in selection order. The reader
  * supplies borrowed UTF-8 name and location pairs, stops on a rejected visit
  * and returns an MM_VFS status. The VFS copies the effective rows and
  * publishes them with the optional rollback snapshot after validation. */
-int mm_movie_package_mount(MMVfs *, const MMMoviePackageSelection *, MMMoviePackageReadMembers *, void *,
-                           const MMVfsPortableCheck *, MMVfsPortableMounts **previous);
+int mm_movie_package_mount(MMVfs *, const MMMoviePackageSelection *, const MMMoviePackageFiles *, void *context,
+                           MMVfsPortableMounts **previous);
 
 typedef struct MMMoviePackageHost
 {
-    /* Replaces the portable mounts transactionally. When previous is non-null,
-     * save their previous state using mm_movie_package_mount. */
-    int (*mount)(void *context, const MMMoviePackageSelection *, MMVfsPortableMounts **previous);
+    MMMoviePackageFiles files;
     /* Resolve one exact catalog ID. Return one with an owned installation,
      * zero for a missing ID, or a negative result for a provider failure.
      * The returned ID and display name stay valid until release. */
@@ -74,31 +79,33 @@ MMMoviePackageResult mm_movie_package_select_defaults(const MMMoviePackageCatalo
 /* The VFS is borrowed. The state owns the active selection and is retained by
  * its documents. Defaults consumes a selection on CHANGED. Open consumes
  * a selection on CHANGED or UNCHANGED. Only a successful
- * open consumes the native document and publishes the movie container. */
+ * open consumes the native document and publishes the movie container.
+ * Optional mount_error receives the MM_VFS status only on MOUNT_FAILED. */
 MMMoviePackageState *mm_movie_package_state_create(MMVfs *, const MMMoviePackageHost *);
 void mm_movie_package_state_close(MMMoviePackageState *);
-MMMoviePackageResult mm_movie_package_defaults(MMMoviePackageState *, MMMoviePackageSelection *, void *context);
+MMMoviePackageResult mm_movie_package_defaults(MMMoviePackageState *, MMMoviePackageSelection *, void *context,
+                                               int *mount_error);
 size_t mm_movie_package_active_count(const MMMoviePackageState *);
 MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *, void *document, int bundled,
-                                           MMMoviePackageSelection *, void *context, MMMovieContainer *);
+                                           MMMoviePackageSelection *, void *context, MMMovieContainer *, int *mount_error);
 /* Resolve and mount the requested IDs in order. Reject missing or duplicate IDs
  * and leave the document and mounts intact on error. */
-MMMoviePackageResult mm_movie_package_apply(MMMoviePackageDocument *, const char *const *ids, size_t count, void *context);
+MMMoviePackageResult mm_movie_package_apply(MMMoviePackageDocument *, const char *const *ids, size_t count,
+                                            void *context, int *mount_error);
 const MMMoviePackageSelection *mm_movie_package_selection(const MMMoviePackageDocument *);
 const MMMovieContainerServices *mm_movie_package_container_services(void);
 
-/* Select base, libraries and packages by display name in VMM order. The host
- * appends each selected archive to the supplied list. A failed write plan
- * rolls back its appended entries. */
+/* The host appends a retained archive to the supplied list. */
 typedef int MMMoviePackageRetainArchive(void *, const MMMoviePackageEntry *, MMVmmDependencyList *);
-typedef int MMMoviePackageMountDefaults(void *, const MMMoviePackageSelection *);
 
 /* Append every default archive in selection order, then publish the VFS.
- * The mount callback publishes atomically. A failed retain or mount
- * removes this operation's appended declarations. */
-MMVmmDependencyResult mm_movie_package_mount_defaults(const MMMoviePackageSelection *, MMVmmDependencyList *,
-    MMMoviePackageRetainArchive *, MMMoviePackageMountDefaults *, void *);
+ * A failed retain or mount removes this operation's appended declarations.
+ * Optional mount_error is written only if the VFS rejects the selection. */
+MMVmmDependencyResult mm_movie_package_mount_defaults(MMVfs *, const MMMoviePackageSelection *, MMVmmDependencyList *,
+    const MMMoviePackageFiles *, MMMoviePackageRetainArchive *, void *context, int *mount_error);
 
+/* Select base, libraries and packages by display name in VMM order. A failed
+ * write plan rolls back its appended entries. */
 MMVmmDependencyResult mm_movie_package_save_dependencies(const MMMoviePackageSelection *,
     const char *const *libraries, size_t library_count, MMMoviePackageRetainArchive *, void *, MMVmmDependencyList *);
 

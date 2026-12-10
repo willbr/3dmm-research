@@ -596,7 +596,6 @@ typedef struct PackageChoice
 
 typedef struct PackageCatalog
 {
-    MMVfs *vfs;
     PackageChoice *entries;
     size_t count;
 } PackageCatalog;
@@ -635,13 +634,6 @@ static int package_members(void *context, const MMMoviePackageEntry *entry, MMVf
     return visit(receiver, &row) ? MM_VFS_OK : MM_VFS_IO;
 }
 
-static int package_mount(void *context, const MMMoviePackageSelection *selection, MMVfsPortableMounts **previous)
-{
-    const PackageCatalog *catalog = context;
-    const MMVfsPortableCheck check = {NULL, package_size, {0, 1}, 1};
-    return mm_movie_package_mount(catalog->vfs, selection, package_members, NULL, &check, previous) == MM_VFS_OK;
-}
-
 static int package_resolve(void *context, const char *id, MMMoviePackageEntry *out)
 {
     PackageCatalog *catalog = context;
@@ -678,7 +670,8 @@ static MMMoviePackageSelection *package_selection(PackageChoice *choice)
 static void package_activation(void)
 {
     static const MMMoviePackageHost host = {
-        package_mount, package_resolve, package_release_choice, package_release_document, package_save, package_invalidate};
+        {package_members, package_size, 1}, package_resolve, package_release_choice, package_release_document,
+        package_save, package_invalidate};
     MMVfs *vfs = mm_vfs_create(NULL);
     MMMoviePackageState *state = mm_movie_package_state_create(vfs, &host);
     MMMovieContainer candidate = {0}, current = {0}, stale = {0}, newer = {0};
@@ -695,19 +688,25 @@ static void package_activation(void)
     const char *ids[2];
     PackageDocument failed = {0}, rejected = {0}, edited = {0}, old = {0}, latest = {0};
     MMVfsMount other = {"stock.3cn", "stock"};
+    int mount_error = MM_VFS_OK;
     assert(vfs && state);
-    catalog.vfs = vfs;
     catalog.entries = available;
     catalog.count = sizeof(available) / sizeof(*available);
     package_invalidations = 0;
-    assert(mm_movie_package_defaults(state, package_selection(&defaults), &catalog) == MM_MOVIE_PACKAGE_CHANGED);
-    assert(mm_movie_package_open(state, &failed, 1, failed_selection, &catalog, &candidate) == MM_MOVIE_PACKAGE_MOUNT_FAILED);
-    assert(!candidate.document && !candidate.services && !missing.released && !failed.released);
+    assert(mm_movie_package_defaults(state, package_selection(&defaults), &catalog, &mount_error) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(mount_error == MM_VFS_OK);
+    assert(mm_movie_package_defaults(state, failed_selection, &catalog, &mount_error) == MM_MOVIE_PACKAGE_MOUNT_FAILED);
+    assert(mount_error == MM_VFS_IO && mm_movie_package_active_count(state) == 1 && !missing.released);
+    mount_error = MM_VFS_OK;
+    assert(mm_movie_package_open(state, &failed, 1, failed_selection, &catalog, &candidate, &mount_error) ==
+           MM_MOVIE_PACKAGE_MOUNT_FAILED);
+    assert(mount_error == MM_VFS_IO && !candidate.document && !candidate.services && !missing.released && !failed.released);
     mm_movie_package_selection_close(failed_selection);
     assert(missing.released == 1);
     assert(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "prop.3cn"), "default") && package_invalidations == 1);
 
-    assert(mm_movie_package_open(state, &rejected, 1, package_selection(&first), &catalog, &candidate) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(mm_movie_package_open(state, &rejected, 1, package_selection(&first), &catalog, &candidate, NULL) ==
+           MM_MOVIE_PACKAGE_CHANGED);
     assert(candidate.services->bundled(candidate.document) &&
            !strcmp(mm_vfs_resolve(vfs, "Virtual3DMM", "prop.3cn"), "first"));
     assert(mm_vfs_mount(vfs, "retail", &other, 1, 1) == MM_VFS_OK);
@@ -716,33 +715,36 @@ static void package_activation(void)
     assert(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "prop.3cn"), "default"));
     assert(!strcmp(mm_vfs_resolve(vfs, "retail", "stock.3cn"), "stock"));
 
-    assert(mm_movie_package_open(state, &edited, 0, package_selection(&same), &catalog, &current) == MM_MOVIE_PACKAGE_UNCHANGED);
+    assert(mm_movie_package_open(state, &edited, 0, package_selection(&same), &catalog, &current, NULL) ==
+           MM_MOVIE_PACKAGE_UNCHANGED);
     assert(!current.services->bundled(current.document) && !current.services->commit(current.document));
     saved = mm_movie_package_selection(current.document);
     ids[0] = "stock";
-    assert(mm_movie_package_apply(current.document, ids, 1, &catalog) == MM_MOVIE_PACKAGE_UNCHANGED);
+    assert(mm_movie_package_apply(current.document, ids, 1, &catalog, NULL) == MM_MOVIE_PACKAGE_UNCHANGED);
     assert(!defaults.released && available[0].released == 1 && mm_movie_package_selection(current.document) == saved);
     ids[0] = "missing";
-    assert(mm_movie_package_apply(current.document, ids, 1, &catalog) == MM_MOVIE_PACKAGE_MOUNT_FAILED);
+    mount_error = MM_VFS_OK;
+    assert(mm_movie_package_apply(current.document, ids, 1, &catalog, &mount_error) == MM_MOVIE_PACKAGE_MOUNT_FAILED);
+    assert(mount_error == MM_VFS_IO);
     assert(available[1].released == 1 && mm_movie_package_selection(current.document) == saved);
     ids[0] = "a";
     ids[1] = "A";
-    assert(mm_movie_package_apply(current.document, ids, 2, &catalog) == MM_MOVIE_PACKAGE_INVALID_ID);
+    assert(mm_movie_package_apply(current.document, ids, 2, &catalog, NULL) == MM_MOVIE_PACKAGE_INVALID_ID);
     ids[1] = "a";
-    assert(mm_movie_package_apply(current.document, ids, 2, &catalog) == MM_MOVIE_PACKAGE_INVALID_ID);
+    assert(mm_movie_package_apply(current.document, ids, 2, &catalog, NULL) == MM_MOVIE_PACKAGE_INVALID_ID);
     assert(available[3].released == 2 && mm_movie_package_selection(current.document) == saved);
     ids[1] = "b";
-    assert(mm_movie_package_apply(current.document, ids, 2, &catalog) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(mm_movie_package_apply(current.document, ids, 2, &catalog, NULL) == MM_MOVIE_PACKAGE_CHANGED);
     assert(current.services->bundled(current.document) && mm_movie_package_active_count(state) == 2);
     assert(defaults.released == 1 && same.released == 1 && !strcmp(mm_vfs_resolve(vfs, "v3dmm", "prop.3cn"), "first"));
     ids[0] = "b";
     ids[1] = "a";
-    assert(mm_movie_package_apply(current.document, ids, 2, &catalog) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(mm_movie_package_apply(current.document, ids, 2, &catalog, NULL) == MM_MOVIE_PACKAGE_CHANGED);
     saved = mm_movie_package_selection(current.document);
     assert(!strcmp(mm_movie_package_selection_at(saved, 0)->id, "b") &&
            !strcmp(mm_movie_package_selection_at(saved, 1)->id, "a") &&
            !strcmp(mm_vfs_resolve(vfs, "v3dmm", "prop.3cn"), "second"));
-    assert(mm_movie_package_apply(current.document, NULL, 0, &catalog) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(mm_movie_package_apply(current.document, NULL, 0, &catalog, NULL) == MM_MOVIE_PACKAGE_CHANGED);
     assert(!current.services->bundled(current.document) && !mm_movie_package_active_count(state));
     assert(available[2].released == 2 && available[3].released == 4);
     assert(!current.services->package(current.document, &edited, &current));
@@ -753,8 +755,10 @@ static void package_activation(void)
     current.services->release(current.document);
     assert(edited.released == 1 && !mm_vfs_mounted(vfs, "v3dmm"));
 
-    assert(mm_movie_package_open(state, &old, 1, package_selection(&obsolete), &catalog, &stale) == MM_MOVIE_PACKAGE_CHANGED);
-    assert(mm_movie_package_open(state, &latest, 1, package_selection(&last), &catalog, &newer) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(mm_movie_package_open(state, &old, 1, package_selection(&obsolete), &catalog, &stale, NULL) ==
+           MM_MOVIE_PACKAGE_CHANGED);
+    assert(mm_movie_package_open(state, &latest, 1, package_selection(&last), &catalog, &newer, NULL) ==
+           MM_MOVIE_PACKAGE_CHANGED);
     assert(newer.services->commit(newer.document));
     newer.services->release(newer.document);
     stale.services->release(stale.document);
@@ -827,7 +831,7 @@ typedef struct DefaultPackages
 {
     PackageChoice *choices;
     PackagePlan plan;
-    int fail_resolve, fail_mount, mounts;
+    int fail_resolve, fail_mount, reads, inspections;
 } DefaultPackages;
 
 static int default_enabled(void *context, size_t slot)
@@ -852,12 +856,24 @@ static int default_archive(void *context, const MMMoviePackageEntry *entry, MMVm
     return retain_package_archive(&defaults->plan, entry, dependencies);
 }
 
-static int default_mount(void *context, const MMMoviePackageSelection *selection)
+static int default_members(void *context, const MMMoviePackageEntry *entry, MMVfsVisit *visit, void *receiver)
 {
     DefaultPackages *defaults = context;
-    assert(defaults->plan.calls == 2 && mm_movie_package_selection_count(selection) == 2);
-    ++defaults->mounts;
-    return !defaults->fail_mount;
+    const PackageChoice *choice = entry->installation;
+    MMVfsMount row;
+    assert(defaults->plan.calls == 2);
+    ++defaults->reads;
+    row.name = !strcmp(choice->path, "first") ? "first.3cn" : "last.3cn";
+    row.location = choice->path;
+    return visit(receiver, &row) ? MM_VFS_OK : MM_VFS_IO;
+}
+
+static int default_size(void *context, const char *path, MMVfsPosition *size)
+{
+    DefaultPackages *defaults = context;
+    assert(defaults->plan.calls == 2);
+    ++defaults->inspections;
+    return !(defaults->fail_mount && !strcmp(path, "last")) && package_size(NULL, path, size);
 }
 
 static void package_defaults(void)
@@ -865,8 +881,12 @@ static void package_defaults(void)
     PackageChoice available[] = {{"a", "First", "first", 0}, {"b", "Disabled", "off", 0}, {"d", "Last", "last", 0}};
     DefaultPackages defaults = {0};
     MMMoviePackageCatalog catalog = {NULL, 3, default_enabled, default_resolve, package_release_choice};
+    const MMMoviePackageFiles files = {default_members, default_size, 0};
     MMMoviePackageSelection *selection = NULL;
     MMVmmDependencyList *dependencies = mm_vmm_dependency_list_create(release_package_archive);
+    MMVfs *vfs = mm_vfs_create(NULL);
+    const MMVfsMount old = {"stock.3cn", "old"};
+    int mount_error = MM_VFS_OK;
     defaults.choices = available;
     catalog.context = &defaults;
     defaults.fail_resolve = 1;
@@ -874,28 +894,36 @@ static void package_defaults(void)
     assert(!selection && available[0].released == 1 && !available[1].released && !available[2].released);
     defaults.fail_resolve = 0;
     assert(mm_movie_package_select_defaults(&catalog, &selection) == MM_MOVIE_PACKAGE_CHANGED);
-    assert(mm_movie_package_selection_count(selection) == 2 && dependencies);
+    assert(mm_movie_package_selection_count(selection) == 2 && dependencies && vfs);
     assert(mm_vmm_dependency_list_add_library(dependencies, "3dmm"));
+    assert(mm_vfs_mount(vfs, "v3dmm", &old, 1, 0) == MM_VFS_OK);
 
     defaults.plan.fail_last = 1;
-    assert(mm_movie_package_mount_defaults(selection, dependencies, default_archive, default_mount, &defaults) ==
+    assert(mm_movie_package_mount_defaults(vfs, selection, dependencies, &files, default_archive, &defaults, &mount_error) ==
            MM_VMM_DEPENDENCY_IO);
-    assert(!defaults.mounts && defaults.plan.released == 1 && mm_vmm_dependency_list_count(dependencies) == 1);
+    assert(mount_error == MM_VFS_OK && !defaults.reads && !defaults.inspections && defaults.plan.released == 1 &&
+           mm_vmm_dependency_list_count(dependencies) == 1 && mm_vfs_resolve(vfs, "v3dmm", "stock.3cn"));
     defaults.plan.calls = defaults.plan.fail_last = 0;
     defaults.fail_mount = 1;
-    assert(mm_movie_package_mount_defaults(selection, dependencies, default_archive, default_mount, &defaults) ==
+    assert(mm_movie_package_mount_defaults(vfs, selection, dependencies, &files, default_archive, &defaults, &mount_error) ==
            MM_VMM_DEPENDENCY_IO);
-    assert(defaults.mounts == 1 && defaults.plan.released == 3 && mm_vmm_dependency_list_count(dependencies) == 1);
+    assert(mount_error == MM_VFS_IO && defaults.reads == 2 && defaults.inspections == 2 && defaults.plan.released == 3 &&
+           mm_vmm_dependency_list_count(dependencies) == 1 && mm_vfs_resolve(vfs, "v3dmm", "stock.3cn") &&
+           !mm_vfs_resolve(vfs, "v3dmm", "first.3cn"));
 
     defaults.plan.calls = defaults.fail_mount = 0;
-    assert(mm_movie_package_mount_defaults(selection, dependencies, default_archive, default_mount, &defaults) ==
+    mount_error = MM_VFS_OK;
+    assert(mm_movie_package_mount_defaults(vfs, selection, dependencies, &files, default_archive, &defaults, &mount_error) ==
            MM_VMM_DEPENDENCIES_OK);
-    assert(defaults.mounts == 2 && mm_vmm_dependency_list_count(dependencies) == 3);
+    assert(mount_error == MM_VFS_OK && defaults.reads == 4 && defaults.inspections == 4 &&
+           mm_vmm_dependency_list_count(dependencies) == 3 && mm_vfs_resolve(vfs, "v3dmm", "first.3cn") &&
+           mm_vfs_resolve(vfs, "v3dmm", "last.3cn") && !mm_vfs_resolve(vfs, "v3dmm", "stock.3cn"));
     assert(!strcmp(mm_vmm_dependency_list_at(dependencies, 0)->name, "3dmm") &&
            !strcmp(mm_vmm_dependency_list_at(dependencies, 1)->name, "First") &&
            !strcmp(mm_vmm_dependency_list_at(dependencies, 2)->name, "Last"));
     mm_vmm_dependency_list_close(dependencies);
     mm_movie_package_selection_close(selection);
+    mm_vfs_destroy(vfs);
     assert(defaults.plan.released == 5 && available[0].released == 2 && !available[1].released && available[2].released == 1);
 }
 

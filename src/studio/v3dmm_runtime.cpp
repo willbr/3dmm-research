@@ -44,25 +44,13 @@ void Report(const std::exception &error)
     }
     PushErc(ercSocBadFile);
 }
-int MountSelection(void *context, const MMMoviePackageSelection *selection, MMVfsPortableMounts **previous) noexcept
+void ValidatePackagePath(const fs::path &path)
 {
-    try
-    {
-        MountMoviePackages(StudioPacks::Filesystem(), *selection,
-            [](const fs::path &path) {
-                MMNativeFilename storage;
-                const auto name = mm_native_filename_view(&storage);
-                mm_filename_owned_init(&name, nullptr);
-                if (!StudioPacks::SetFilename(&name, path.u8string()))
-                    throw std::runtime_error("VXP content path cannot be represented by the movie engine");
-            }, previous);
-        return 1;
-    }
-    catch (...)
-    {
-        *static_cast<std::exception_ptr *>(context) = std::current_exception();
-        return 0;
-    }
+    MMNativeFilename storage;
+    const auto name = mm_native_filename_view(&storage);
+    mm_filename_owned_init(&name, nullptr);
+    if (!StudioPacks::SetFilename(&name, path.u8string()))
+        throw std::runtime_error("VXP content path cannot be represented by the movie engine");
 }
 int ResolvePackageId(void *context, const char *id, MMMoviePackageEntry *result) noexcept
 {
@@ -80,14 +68,13 @@ int ResolvePackageId(void *context, const char *id, MMMoviePackageEntry *result)
     }
     catch (...)
     {
-        *static_cast<std::exception_ptr *>(context) = std::current_exception();
+        static_cast<PackageFileAccess *>(context)->error = std::current_exception();
         return -1;
     }
 }
-void CheckActivation(MMMoviePackageResult status, const std::exception_ptr &error)
+void CheckActivation(MMMoviePackageResult status, const PackageFileAccess &files, int mountError)
 {
-    if (error)
-        std::rethrow_exception(error);
+    files.CheckMount(mountError);
     if (status == MM_MOVIE_PACKAGE_MEMORY)
         throw std::bad_alloc();
     if (status == MM_MOVIE_PACKAGE_INVALID_ID)
@@ -135,7 +122,7 @@ struct NativeDocument
 };
 
 const MMMoviePackageHost packageHost = {
-    MountSelection, ResolvePackageId, ReleaseMovieInstallation,
+    PackageFileAccess::Services(true), ResolvePackageId, ReleaseMovieInstallation,
     [](void *document) { delete static_cast<NativeDocument *>(document); },
     [](void *document, const MMMoviePackageSelection *selection, void *working, void *destination) -> int {
         return static_cast<NativeDocument *>(document)->Save(*selection,
@@ -188,10 +175,11 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
                 !mm_native_filename_build(static_cast<MMFilenameValue *>(working), path.Psz(), MM_FILENAME_NIL))
                 throw std::runtime_error("VMM working path cannot be represented by the movie engine");
         }
-        std::exception_ptr error;
+        PackageFileAccess files{ValidatePackagePath, {}};
+        int mountError = MM_VFS_OK;
         const auto status = mm_movie_package_open(packageState.get(), document.get(), bundle.has_value(),
-                                                  selection.get(), &error, result);
-        CheckActivation(status, error);
+                                                  selection.get(), &files, result, &mountError);
+        CheckActivation(status, files, mountError);
         document.release();
         selection.release();
         *bundled = bundle.has_value();
@@ -214,9 +202,10 @@ void Initialize()
     if (!packageState)
         throw std::bad_alloc();
     auto selection = DefaultMoviePackages(store.get());
-    std::exception_ptr error;
-    const auto status = mm_movie_package_defaults(packageState.get(), selection.get(), &error);
-    CheckActivation(status, error);
+    PackageFileAccess files{ValidatePackagePath, {}};
+    int mountError = MM_VFS_OK;
+    const auto status = mm_movie_package_defaults(packageState.get(), selection.get(), &files, &mountError);
+    CheckActivation(status, files, mountError);
     selection.release();
     Movie::SetContainerPrepare(Prepare);
 }
@@ -250,12 +239,13 @@ void SetAppliedPackages(PMovie movie, const std::vector<std::string> &hashes)
     for (const auto &hash : hashes)
     {
         if (hash.find('\0') != std::string::npos)
-            CheckActivation(MM_MOVIE_PACKAGE_INVALID_ID, {});
+            CheckActivation(MM_MOVIE_PACKAGE_INVALID_ID, {}, MM_VFS_OK);
         ids.push_back(hash.c_str());
     }
-    std::exception_ptr error;
-    const auto status = mm_movie_package_apply(document, ids.data(), ids.size(), &error);
-    CheckActivation(status, error);
+    PackageFileAccess files{ValidatePackagePath, {}};
+    int mountError = MM_VFS_OK;
+    const auto status = mm_movie_package_apply(document, ids.data(), ids.size(), &files, &mountError);
+    CheckActivation(status, files, mountError);
     if (status == MM_MOVIE_PACKAGE_UNCHANGED)
         return;
     movie->SetDirty();
