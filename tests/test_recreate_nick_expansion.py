@@ -133,6 +133,30 @@ class ReconstructionTests(unittest.TestCase):
             members["manifest.json"] = json.dumps(manifest).encode()
         self.rewrite_fixups(update)
 
+    def force_residual_modes(self):
+        predictors = self.root / "predictors"
+        predictors.mkdir()
+        nick.run(CONVERTER, "export-images", self.root / "baseline", predictors)
+
+        def update(members):
+            manifest = json.loads(members["manifest.json"])
+            rows = [row for row in manifest["images"] if "mode" in row]
+            self.assertEqual(len(rows), 2)
+            modes = set()
+            for row in rows:
+                name = row["name"]
+                predictor = (predictors / name).read_bytes()
+                expected = (self.root / "images" / name).read_bytes()
+                self.assertNotEqual(len(predictor), len(expected))
+                mode = "xor" if len(predictor) > len(expected) else "add"
+                modes.add(mode)
+                delta = nick.residual(predictor, expected, mode)
+                row.update(mode=mode, delta_sha256=nick.digest(delta))
+                members["images/" + name] = delta
+            self.assertEqual(modes, {"xor", "add"})
+            members["manifest.json"] = json.dumps(manifest).encode()
+        self.rewrite_fixups(update)
+
     def test_historical_chunks_match_after_reopening(self):
         before_iso, before_base = self.iso.read_bytes(), self.base_iso.read_bytes()
         before_reference = {p.name: p.read_bytes() for p in self.reference.iterdir()}
@@ -140,6 +164,7 @@ class ReconstructionTests(unittest.TestCase):
         self.convert()
         subprocess.run([str(CONVERTER), "compare", str(self.output), str(self.reference)], check=True, capture_output=True)
         if STUDIO_PACKS:
+            self.force_residual_modes()
             studio = self.import_studio_pack()
             self.assertEqual(studio.returncode, 0, studio.stdout + studio.stderr)
         self.assertEqual(self.iso.read_bytes(), before_iso)
@@ -198,13 +223,26 @@ class ReconstructionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Damaged image correction"):
             self.convert()
         self.assertFalse(self.output.exists())
+        if STUDIO_PACKS:
+            self.studio_rejects("Damaged image residual")
+
+    def test_studio_checks_predictor_digest(self):
+        if not STUDIO_PACKS:
+            self.skipTest("Studio pack importer unavailable")
+        self.build()
+        self.modify_manifest(lambda manifest: next(row for row in manifest["images"] if "mode" in row)
+                             .update(source_sha256="0" * 64))
+        self.studio_rejects("Image predictor does not match the fixups")
 
     def test_historical_image_hash_is_required(self):
         self.build()
-        self.modify_manifest(lambda manifest: manifest["images"][0].update(sha256="0" * 64))
+        self.modify_manifest(lambda manifest: next(row for row in manifest["images"] if "mode" in row)
+                             .update(sha256="0" * 64))
         with self.assertRaisesRegex(ValueError, "Historical image verification"):
             self.convert()
         self.assertFalse(self.output.exists())
+        if STUDIO_PACKS:
+            self.studio_rejects("Historical image verification failed")
 
     def test_rules_and_metadata_digest_are_required(self):
         self.build()

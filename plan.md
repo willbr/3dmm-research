@@ -6176,9 +6176,14 @@ budgets, and verifies the expected ZIP member set before reconstruction.
 The plan retains the admitted image rows for both conversion passes.
 The host supplies parsed JSON fields and ZIP member access.
 
-Next, move predictor verification, residual application and corrected
-image digest checks into C89. Preserve the predictor padding and the
-byte arithmetic for XOR and modular-add residuals.
+The Nickelodeon importer now applies its fixup plan in C89. It checks
+predictor and residual digests before editing, applies XOR or modular
+addition over the shared byte range, and uses the residual tail when
+the predictor needs zero padding. It verifies the corrected image before
+staging it and checks each saved image after reopening the archives.
+
+Next, move the staged reconstruction sequence and non-image state checks
+into C89. Keep native path and archive I/O services at the host boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

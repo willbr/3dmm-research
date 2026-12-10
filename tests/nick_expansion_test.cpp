@@ -332,7 +332,11 @@ void Fixtures(const fs::path &root)
     file = ChunkyFile::PcflOpen(&actorName, fcflWriteEnable);
     Check(file != nullptr);
     auto bitmap = Read(file, 'MBMP', 77);
-    bitmap[34] = 91;
+    bitmap.erase(bitmap.begin() + 30, bitmap.begin() + 32); // Keep one row-length entry.
+    bitmap.resize(34);
+    Word(bitmap, 20, 1);
+    Word(bitmap, 24, 34);
+    bitmap[32] = 91;
     Put(file, 'MBMP', 77, bitmap);
     texture = Read(file, 'TMAP', 0x100);
     Word(texture, 14, 9, 2);

@@ -49226,3 +49226,25 @@ for Windows x86 and Linux x64. Both hosts reproduced the prior VMM seek
 images and matched all 32 frame positions in the retained retail scene-cut
 trace. Studio matched all four retail sound requests. Marcus was
 relaunched. Evidence is in `tmp/c89-nick-fixup-manifest`.
+
+### Apply and verify Nickelodeon image corrections in C89 (10 December 2026)
+
+A C-only fixture matched byte-for-byte expectations for a truncated XOR
+predictor and a zero-padded modular-add predictor, including an addition
+that wrapped at 256. It rejected changed predictors, damaged residuals
+and a changed digest from a reopened image. Predictor failure occurred
+before residual access, and invalid data did not reach the write callback.
+
+Studio's synthetic import forced XOR for a shorter bitmap and modular
+addition for a longer texture. It reproduced the reference images and
+metadata on x86 and x64 and kept the predictor, residual and historical
+image mismatch diagnostics. The focused reconstruction checks were
+rerun with the updated fixtures on both builds.
+
+Twenty-three selected x64 tests, eighteen x86 tests and nine Studio
+package workflow checks passed. Five VMM exports kept the same dependency
+names, order and archive hashes. The correction code compiled in strict
+C89 mode for Windows x86 and Linux x64. Both hosts reproduced the prior
+VMM seek images and matched all 32 frame positions in the retained retail
+scene-cut trace. Studio matched all four retail sound requests. Marcus
+was relaunched. Evidence is in `tmp/c89-nick-fixup-apply`.

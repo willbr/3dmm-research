@@ -3,10 +3,10 @@
 #include "pack_hash.h"
 #include "iso_cache.h"
 #include "mm/nick_expansion.h"
-#include "mm/nick_fixup_manifest.h"
+#include "mm/nick_fixup_apply.h"
 #include "mm/nick_sources.h"
-#include "mm/sha256.h"
 #include <array>
+#include <cstring>
 #include <exception>
 #include <nlohmann/json.hpp>
 #include <miniz.h>
@@ -33,11 +33,15 @@ Bytes Read(const fs::path &path, std::uintmax_t limit = 128 * 1024 * 1024)
         throw std::runtime_error("Cannot read pack input");
     return bytes;
 }
-void Write(const fs::path &path, const Bytes &bytes)
+void Write(const fs::path &path, const void *bytes, std::size_t size)
 {
     std::ofstream stream(path, std::ios::binary);
-    if (!stream.write(reinterpret_cast<const char *>(bytes.data()), bytes.size()))
+    if (!stream.write(static_cast<const char *>(bytes), size))
         throw std::runtime_error("Cannot write pack staging data");
+}
+void Write(const fs::path &path, const Bytes &bytes)
+{
+    Write(path, bytes.data(), bytes.size());
 }
 struct Workspace
 {
@@ -137,9 +141,18 @@ std::string State(const fs::path &source, const fs::path &destination)
     fs::remove(destination);
     return hash;
 }
-bool MatchesDigest(const Bytes &bytes, const char *digest)
+template <class Host, class Callback> int WithHost(void *context, Callback callback)
 {
-    return mm_sha256_matches(bytes.data(), bytes.size(), digest);
+    auto &host = *static_cast<Host *>(context);
+    try
+    {
+        return callback(host);
+    }
+    catch (...)
+    {
+        host.failure = std::current_exception();
+        return -1;
+    }
 }
 
 struct ManifestReader
@@ -147,25 +160,12 @@ struct ManifestReader
     const Json &manifest;
     std::exception_ptr failure;
 
-    template <class Callback> static int Read(void *context, Callback callback)
-    {
-        auto &reader = *static_cast<ManifestReader *>(context);
-        try
-        {
-            return callback(reader.manifest);
-        }
-        catch (...)
-        {
-            reader.failure = std::current_exception();
-            return -1;
-        }
-    }
-
     static int Text(void *context, std::size_t index, MMNickFixupField field, MMNickFixupText *out)
     {
-        return Read(context, [&](const Json &manifest) {
+        return WithHost<ManifestReader>(context, [&](const ManifestReader &reader) {
             static constexpr const char *keys[] = {"schema", "rules", "non_image_state_sha256", "name", "sha256",
                                                    "mode", "source_sha256", "delta_sha256"};
+            const auto &manifest = reader.manifest;
             const auto &parent = field <= MM_NICK_FIXUP_STATE_DIGEST ? manifest : manifest.at("images").at(index);
             if (field == MM_NICK_FIXUP_MODE && !parent.contains(keys[field]))
                 return 0;
@@ -185,8 +185,8 @@ struct ManifestReader
 
     static int Count(void *context, std::size_t *out)
     {
-        return Read(context, [&](const Json &manifest) {
-            const auto &images = manifest.at("images");
+        return WithHost<ManifestReader>(context, [&](const ManifestReader &reader) {
+            const auto &images = reader.manifest.at("images");
             if (!images.is_array())
                 return false;
             *out = images.size();
@@ -196,8 +196,8 @@ struct ManifestReader
 
     static int Size(void *context, std::size_t index, MMU32 *out)
     {
-        return Read(context, [&](const Json &manifest) {
-            const auto &size = manifest.at("images").at(index).at("size");
+        return WithHost<ManifestReader>(context, [&](const ManifestReader &reader) {
+            const auto &size = reader.manifest.at("images").at(index).at("size");
             if (!size.is_number_unsigned())
                 return false;
             const auto bytes = size.get<std::uint64_t>();
@@ -224,6 +224,70 @@ struct ManifestReader
             throw std::runtime_error("Invalid image residual");
         case MM_NICK_FIXUP_MEMBERS_ERROR:
             throw std::runtime_error("Unexpected or oversized image fixup members");
+        }
+    }
+};
+
+struct FixupFiles
+{
+    const fs::path &root;
+    Zip &zip;
+    Bytes predictor, residual;
+    std::exception_ptr failure;
+
+    static int ReadImage(void *context, const char *name, MMNickFixupBuffer *out)
+    {
+        return WithHost<FixupFiles>(context, [&](FixupFiles &files) {
+            files.predictor = Bytes{};
+            files.residual = Bytes{};
+            files.predictor = Read(files.root / "images" / name);
+            *out = {files.predictor.data(), files.predictor.size()};
+            return true;
+        });
+    }
+
+    static int ReadResidual(void *context, const char *member, MMU32 size, MMNickFixupBuffer *out)
+    {
+        return WithHost<FixupFiles>(context, [&](FixupFiles &files) {
+            files.residual = files.zip.Get(member, size);
+            *out = {files.residual.data(), files.residual.size()};
+            return true;
+        });
+    }
+
+    static int WriteImage(void *context, const char *name, const MMNickFixupBuffer *image)
+    {
+        return WithHost<FixupFiles>(context, [&](const FixupFiles &files) {
+            Write(files.root / "corrections" / name, image->data, image->size);
+            return true;
+        });
+    }
+
+    static int SavedDigest(void *context, const char *name, char *out)
+    {
+        return WithHost<FixupFiles>(context, [&](const FixupFiles &files) {
+            const auto digest = HashFile(files.root / "saved" / name);
+            std::memcpy(out, digest.c_str(), MM_SHA256_TEXT_BYTES);
+            return true;
+        });
+    }
+
+    void Check(MMNickFixupApplyResult result) const
+    {
+        switch (result)
+        {
+        case MM_NICK_APPLY_OK:
+            return;
+        case MM_NICK_APPLY_IO:
+            std::rethrow_exception(failure);
+        case MM_NICK_APPLY_PREDICTOR_ERROR:
+            throw std::runtime_error("Image predictor does not match the fixups");
+        case MM_NICK_APPLY_RESIDUAL_ERROR:
+            throw std::runtime_error("Damaged image residual");
+        case MM_NICK_APPLY_IMAGE_ERROR:
+            throw std::runtime_error("Historical image verification failed");
+        case MM_NICK_APPLY_SAVED_ERROR:
+            throw std::runtime_error("Saved image verification failed");
         }
     }
 };
@@ -304,38 +368,18 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
         throw std::runtime_error("Chunk conversion changed non-image data or metadata");
     if (!ExportMatches(root / "baseline", root / "images", plan.get()))
         throw std::runtime_error("Image identities differ from the fixup package");
-    for (std::size_t index = 0; index < mm_nick_fixup_image_count(plan.get()); ++index)
     {
-        const auto &row = *mm_nick_fixup_image_at(plan.get(), index);
-        auto image = Read(root / "images" / row.name);
-        if (row.mode != MM_NICK_FIXUP_NO_RESIDUAL)
-        {
-            if (!MatchesDigest(image, row.source_digest))
-                throw std::runtime_error("Image predictor does not match the fixups");
-            char member[MM_NICK_ZIP_NAME_BYTES];
-            mm_nick_fixup_member_name(&row, member);
-            auto delta = zip.Get(member, row.size);
-            if (delta.size() != row.size || !MatchesDigest(delta, row.delta_digest))
-                throw std::runtime_error("Damaged image residual");
-            image.resize(row.size, 0);
-            for (std::size_t i = 0; i < row.size; ++i)
-                image[i] = row.mode == MM_NICK_FIXUP_XOR ? image[i] ^ delta[i] : image[i] + delta[i];
-            Write(root / "corrections" / row.name, image);
-        }
-        if (image.size() != row.size || !MatchesDigest(image, row.digest))
-            throw std::runtime_error("Historical image verification failed");
+        FixupFiles files{root, zip, {}, {}, {}};
+        const MMNickFixupIO io{&files, FixupFiles::ReadImage, FixupFiles::ReadResidual, FixupFiles::WriteImage};
+        files.Check(mm_nick_fixup_apply(plan.get(), &io));
     }
     Require(MM::ReplaceNickImages((root / "baseline").string(), (root / "corrections").string(),
                                        (root / "final").string(), error),
             error);
     if (State(root / "final", root / "final.state") != stateDigest || !ExportMatches(root / "final", root / "saved", plan.get()))
         throw std::runtime_error("Saving changed pack data or identities");
-    for (std::size_t index = 0; index < mm_nick_fixup_image_count(plan.get()); ++index)
-    {
-        const auto &row = *mm_nick_fixup_image_at(plan.get(), index);
-        if (HashFile(root / "saved" / row.name) != row.digest)
-            throw std::runtime_error("Saved image verification failed");
-    }
+    FixupFiles saved{root, zip, {}, {}, {}};
+    saved.Check(mm_nick_fixup_verify_saved(plan.get(), FixupFiles::SavedDigest, &saved));
     for (const auto &name : Definitions()[0].files)
         fs::rename(root / "final" / name, output / name);
 }

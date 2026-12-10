@@ -543,6 +543,9 @@ service before the importer stages any conversion files.
 residual budget and ZIP membership. It retains typed rows in manifest
 order and indexes their image names so the importer can check the
 exported and reopened archive contents against the same plan.
+`nick_fixup_apply.c` verifies predictors and residuals, applies the
+correction in the residual buffer, and checks corrected and reopened
+image digests. Studio and Marcus share this path through the pack store.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded
