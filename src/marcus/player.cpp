@@ -1037,47 +1037,36 @@ struct RangeEditHost
         return ReadSoundSheet(&movie, movie.Selected(), *ranges, timeline.get(), sheet, error);
     }
 
-    static int Effect(void *context, MMMovieRangeEffect effect, const MMMovieRangeEdit *edit, int restoring)
+    template <class Operation> static int Run(void *context, Operation operation) noexcept
     {
         auto &h = *static_cast<RangeEditHost *>(context);
-        auto &movie = h.movie;
-        MM::Error ignored;
-        auto &error = restoring ? ignored : h.error;
-        auto &session = movie.Session();
-        try
-        {
-            switch (effect)
-            {
-            case MM_MOVIE_RANGE_CANCEL_PREVIEWS: return CancelPropPreviews(&movie, error);
-            case MM_MOVIE_RANGE_PREPARE: return h.Prepare(*edit);
-            case MM_MOVIE_RANGE_SET_BOUNDS: return ApplySceneRange(session, edit->first, edit->last, error);
-            case MM_MOVIE_RANGE_SET_FRAME: return EvaluateFrame(session, edit->frame, error);
-            case MM_MOVIE_RANGE_PREPARE_FRAME:
-                MarcusObjects::CheckCapture(marcus_scene_range_prepare_frame(&session, &h.objects));
-                break;
-            case MM_MOVIE_RANGE_ABANDON:
-                marcus_live_document_dismiss_scene(&session, &movie.objects, &movie.soundSheet, &movie.animations);
-                break;
-            }
-            return 1;
-        }
+        try { return operation(h); }
         catch (...)
         {
-            if (!restoring)
-                h.failure = std::current_exception();
+            h.failure = std::current_exception();
             return 0;
         }
     }
 
-    MMMovieRangeServices Services()
+    MMPreviewRangeExtension Services()
     {
-        auto &playback = movie.Session().playback;
-        return {this, &playback.selected, &playback.presentation.cursor,
-            [](void *p, MMMovieRangeEdit *out) {
-                const auto &status = static_cast<RangeEditHost *>(p)->movie.FrameStatus();
-                *out = {status.first, status.last, status.frame};
+        return {this,
+            [](void *p) { return Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); }); },
+            [](void *p, const MMMovieRangeEdit *edit) { return Run(p, [=](auto &h) { return h.Prepare(*edit); }); },
+            [](void *p, int status) {
+                return Run(p, [=](auto &h) {
+                    auto &session = h.movie.Session();
+                    h.error = {};
+                    if (!MM::PreviewDiagnostics::CheckFrameEvaluation(session, status, h.error))
+                        return false;
+                    h.objects.Capture(session);
+                    return true;
+                });
             },
-            Effect,
+            [](void *p) {
+                auto &movie = static_cast<RangeEditHost *>(p)->movie;
+                marcus_live_document_dismiss_scene(&movie.Session(), &movie.objects, &movie.soundSheet, &movie.animations);
+            },
             [](void *p) {
                 auto &h = *static_cast<RangeEditHost *>(p);
                 auto &movie = h.movie;
@@ -3038,13 +3027,15 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             RangeEditHost host{*player, error};
             auto services = host.Services();
-            const int result = mm_movie_scene_extend(direction, &services);
+            const int result = mm_preview_frame_extend_range(&player->Session(), direction, &services);
             if (host.failure)
                 std::rethrow_exception(host.failure);
-            if (result == MM_MOVIE_RANGE_DIRECTION)
+            if (result == MM_PREVIEW_RANGE_DIRECTION)
                 error.message = "Choose the beginning or end of a scene to add a frame.";
-            else if (result == MM_MOVIE_RANGE_BOUNDARY)
+            else if (result == MM_PREVIEW_RANGE_BOUNDARY)
                 error.message = "A frame can only be added at a valid scene boundary.";
+            else if (result == MM_PREVIEW_RANGE_BOUNDS)
+                return MM::PreviewDiagnostics::CheckSceneRange(MM_PREVIEW_LIVE_RANGE, error);
             return result == 1;
         });
     }

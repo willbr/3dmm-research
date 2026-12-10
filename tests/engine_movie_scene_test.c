@@ -1161,11 +1161,9 @@ static int cursor_operations(void)
 
 typedef struct RangeTest
 {
-    MMI32 selected, camera;
-    MMPolledMovie playback;
-    MMMovieRangeEdit live, published;
+    MMI32 camera;
     MMSceneState stored;
-    int fail, fail_restore, steps;
+    int fail, steps;
     char trace[20];
 } RangeTest;
 
@@ -1175,35 +1173,6 @@ static void range_step(RangeTest *r, char step)
     r->trace[r->steps] = 0;
 }
 
-static void range_position(void *p, MMMovieRangeEdit *edit)
-{
-    *edit = ((RangeTest *)p)->live;
-}
-
-static int range_effect(void *p, MMMovieRangeEffect effect, const MMMovieRangeEdit *edit, int restoring)
-{
-    static const char forward[] = "CPBFRX", restore[] = "cpbfrx";
-    RangeTest *r = p;
-    range_step(r, (restoring ? restore : forward)[effect]);
-    if ((!restoring && (int)effect == r->fail) ||
-        (restoring && (int)effect == r->fail_restore))
-        return 0;
-    if (effect == MM_MOVIE_RANGE_SET_BOUNDS)
-    {
-        r->live.first = edit->first;
-        r->live.last = edit->last;
-    }
-    if (effect == MM_MOVIE_RANGE_SET_FRAME)
-        r->live.frame = edit->frame;
-    return 1;
-}
-
-static void range_publish(void *p)
-{
-    RangeTest *r = p;
-    range_step(r, '!');
-    r->published = r->live;
-}
 static void camera_at(void *p, void *group, MMI32 index, MMI32 *frame, int *kind)
 {
     (void)group;
@@ -1231,46 +1200,13 @@ static int range_replace_events(void *p) { range_step(p, 'E'); return !((RangeTe
 static int range_drop_thumbnail(void *p) { range_step(p, 'T'); return 1; }
 static int range_write_scene(void *p) { range_step(p, 'W'); return 1; }
 
-static int extending(void)
+static int storing_range(void)
 {
     RangeTest r;
-    MMMovieRangeServices edit = {NULL, NULL, NULL, range_position, range_effect, range_publish};
     MMSceneRangeStoreServices store = {NULL, range_open_events, move_opening_camera, range_replace_events,
                                       range_drop_thumbnail, range_write_scene};
     memset(&r, 0, sizeof(r));
-    edit.context = store.context = &r;
-    edit.selected = &r.selected;
-    edit.playback = &r.playback;
-    r.live.first = r.live.last = r.live.frame = 1;
-    r.playback.finished = 1;
-    r.fail_restore = -1;
-    r.fail = MM_MOVIE_RANGE_PREPARE;
-    CHECK(!mm_movie_scene_extend(-1, &edit) && !strcmp(r.trace, "CP"));
-    CHECK(r.live.first == 1 && r.playback.finished);
-    r.steps = 0;
-    r.fail = MM_MOVIE_RANGE_PREPARE_FRAME;
-    CHECK(!mm_movie_scene_extend(-1, &edit) && !strcmp(r.trace, "CPBFRbf"));
-    CHECK(r.live.first == 1 && r.live.frame == 1 && r.playback.finished && r.selected == 0);
-    r.steps = 0;
-    r.fail = -1;
-    CHECK(mm_movie_scene_extend(-1, &edit) == 1 && !strcmp(r.trace, "CPBFR!"));
-    CHECK(r.published.first == 0 && r.published.frame == 0 && r.published.last == 1);
-    CHECK(!r.playback.finished && r.playback.restore_audio);
-    r.steps = 0;
-    CHECK(mm_movie_scene_extend(1, &edit) == MM_MOVIE_RANGE_BOUNDARY && !strcmp(r.trace, "C"));
-    r.steps = 0;
-    r.fail = MM_MOVIE_RANGE_SET_FRAME;
-    r.fail_restore = MM_MOVIE_RANGE_SET_BOUNDS;
-    CHECK(!mm_movie_scene_extend(-1, &edit) && !strcmp(r.trace, "CPBFbx") && r.selected == -1);
-    CHECK(r.published.first == 0);
-    r.steps = 0;
-    r.selected = 0;
-    r.live = r.published;
-    r.fail = MM_MOVIE_RANGE_PREPARE_FRAME;
-    r.fail_restore = MM_MOVIE_RANGE_SET_FRAME;
-    CHECK(!mm_movie_scene_extend(-1, &edit) && !strcmp(r.trace, "CPBFRbfx") && r.selected == -1);
-    CHECK(r.live.first == r.published.first && r.live.frame == -1);
-    r.steps = 0;
+    store.context = &r;
     r.stored.firstFrame = r.stored.lastFrame = r.camera = 1;
     CHECK(mm_scene_range_store(&r.stored, -2147483647L - 1L, 2, &store) == MM_SCENE_RANGE_INVALID);
     CHECK(!r.steps);
@@ -2136,7 +2072,7 @@ int main(void)
         remove_materials() || undoing() ||
         undo_insertion_ownership() ||
         cursor_operations() ||
-        extending() || journal() || scene_edit_history() || range_journal() || membership_journal() || track_journal() || pose_journal() ||
+        storing_range() || journal() || scene_edit_history() || range_journal() || membership_journal() || track_journal() || pose_journal() ||
         placement_drafts() || worker_placements() || replay_actor_edits() || text_journal())
         return 1;
     puts("Movie scene ownership, retry, rollback and undo passed");

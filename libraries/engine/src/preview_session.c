@@ -1,6 +1,7 @@
 #include "mm/preview_session.h"
 #include "mm/actor_persistence.h"
 #include "mm/background_preview.h"
+#include "mm/movie_scene.h"
 #include "mm/movie_sound_archive.h"
 #include "mm/movie_title.h"
 #include "mm/indexed_display.h"
@@ -698,6 +699,89 @@ int mm_preview_session_seek_frame(MMPreviewSession *p, MMI32 frame, const MMPrev
     MMPreviewLiveServices seek = *services;
     seek.captions = &p->captions.presentation;
     return mm_preview_live_seek(&p->live, frame, &seek);
+}
+
+typedef struct RangeExtension
+{
+    MMPreviewSession *session;
+    const MMPreviewLiveServices *seek;
+    const MMPreviewRangeExtension *edit;
+} RangeExtension;
+
+static int seek_extension(const RangeExtension *extension, MMI32 frame)
+{
+    return extension->seek ? mm_preview_session_seek_frame(extension->session, frame, extension->seek)
+                           : MM_PREVIEW_LIVE_FRAME;
+}
+
+static MMMovieRangeRestore restore_extension(const void *context, const MMMovieRangeEdit *before)
+{
+    const RangeExtension *extension = context;
+    return mm_preview_live_range(&extension->session->live, before->first, before->last) == MM_PREVIEW_LIVE_OK
+        ? MM_MOVIE_RANGE_RESTORE_SEEK : MM_MOVIE_RANGE_RESTORE_FAILED;
+}
+
+static int replay_extension(const void *context, const MMMovieRangeEdit *before)
+{
+    return seek_extension(context, before->frame) == MM_PREVIEW_LIVE_OK;
+}
+
+static void abandon_extension(const void *context)
+{
+    const RangeExtension *extension = context;
+    MMPreviewSessionPlayback *playback = &extension->session->playback;
+    playback->selected = -1;
+    mm_polled_movie_reset(&playback->presentation.cursor, 0);
+    extension->edit->abandon(extension->edit->context);
+}
+
+int mm_preview_session_extend_range(MMPreviewSession *p, int direction, const MMPreviewLiveServices *seek,
+                                    const MMPreviewRangeExtension *edit)
+{
+    const MMPreviewLiveStatus *live = &p->live.status;
+    RangeExtension extension;
+    MMMovieRangeEdit before, after;
+    int status, finished;
+    if (p->playback.selected < 0 || (direction != -1 && direction != 1))
+        return MM_PREVIEW_RANGE_DIRECTION;
+    if (!edit->cancel_previews(edit->context))
+        return 0;
+    before.first = live->first;
+    before.last = live->last;
+    before.frame = live->frame;
+    after = before;
+    if (direction < 0)
+    {
+        if (before.frame != before.first || before.first <= -2147483647L)
+            return MM_PREVIEW_RANGE_BOUNDARY;
+        after.frame = --after.first;
+    }
+    else
+    {
+        if (before.frame != before.last || before.last >= 2147483647L)
+            return MM_PREVIEW_RANGE_BOUNDARY;
+        after.frame = ++after.last;
+    }
+    if (!edit->prepare(edit->context, &after))
+        return 0;
+    if (mm_preview_live_range(&p->live, after.first, after.last) != MM_PREVIEW_LIVE_OK)
+        return MM_PREVIEW_RANGE_BOUNDS;
+    extension.session = p;
+    extension.seek = seek;
+    extension.edit = edit;
+    status = seek_extension(&extension, after.frame);
+    finished = edit->finish_frame(edit->context, status);
+    if (status != MM_PREVIEW_LIVE_OK || !finished)
+    {
+        MMMovieRangeRecoveryServices recovery = {NULL, restore_extension, replay_extension, abandon_extension};
+        recovery.context = &extension;
+        mm_movie_scene_recover_range(&before, &recovery);
+        return 0;
+    }
+    mm_preview_session_seek_playback(p);
+    mm_polled_movie_reset(&p->playback.presentation.cursor, 0);
+    edit->publish(edit->context);
+    return 1;
 }
 
 static int apply_scene_view(MMPreviewSession *p, MMI32 first, MMI32 last, MMI32 frame,

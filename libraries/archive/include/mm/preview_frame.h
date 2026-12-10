@@ -119,6 +119,9 @@ int mm_preview_frame_seek(struct MMPreviewSession *, MMI32 frame);
 /* Stage the live range and move the opening camera key with its first frame.
  * The caller evaluates the target frame and commits or restores the range. */
 int mm_preview_frame_stage_range(struct MMPreviewSession *, MMI32 first, MMI32 last);
+struct MMPreviewRangeExtension;
+/* Extend an attached file scene and evaluate its new boundary frame. */
+int mm_preview_frame_extend_range(struct MMPreviewSession *, int direction, const struct MMPreviewRangeExtension *);
 /* Change the displayed camera. A temporary selection retains placement state.
  * Returns an MM_PREVIEW_CAMERA status. */
 int mm_preview_frame_select_camera(struct MMPreviewSession *, MMU32 camera, int temporary);

@@ -48226,3 +48226,46 @@ seek images, with matching frame sequences and seek fidelity in both
 movies.
 
 Evidence is in `tmp/c89-edit-stage`.
+
+## C89 live range extension (10 December 2026)
+
+The preview session validates the extension boundary, moves the opening
+camera with the first frame, and seeks the new boundary with the attached
+file-scene services. A failed seek or object capture restores the previous
+bounds and replays the prior frame when possible. A successful capture is
+followed by playback reset and publication of the staged edit and sound
+schedule. The C fixture covers preparation and capture failures, rejected
+camera evaluation, failed recovery, and the order of audio clearing and
+publication.
+
+The changed C sources and fixtures compiled in strict C89 for Linux.
+All 35 selected x86 checks and 77 of 78 selected x64 checks passed,
+including Preview frame, Marcus camera and range edits, storyboard save
+and undo, and playback. The legacy x64 `scene-content` fixture reproduced
+fingerprint `BB3465F6` against the historical `471C3FEA` expectation.
+Its 31,048-byte trace and the successful 9,900-byte Studio edit trace
+matched the previous build.
+
+The round-trip movie, native edit and template traces, and all 18
+fingerprints matched the previous build. Preview media preserved the
+working template archive. Marcus rebuilt and relaunched. Its source-6
+and storyboard VMM fixtures matched all five sampled and repeated seeks
+and removed their temporary workspaces.
+
+All nine Studio VMM workflow checks passed on both builds. Six VMM saves,
+the stock movie, and three captures matched byte for byte. Both builds
+removed their private workspaces.
+
+Retail suite `20261210T170634Z-baa73916` completed 24 runs with eight
+retained retail observations and 16 fresh Studio and Marcus captures.
+Its 256 seek results and 72 comparison statuses matched suite
+`20261210T165341Z-c18b6b57`, including 15 existing differences and 21
+inconclusive comparisons.
+
+Focused suite `20261210T170816Z-44407fe0` reopened two native saves
+produced by the Marcus storyboard fixture after range extensions. The
+native reader reported frames 1–2 and 1–3, and both files matched earlier
+saves byte for byte. Retail and Marcus completed four fresh runs and
+matched all five seek images, frame sequences, and seek fidelity.
+
+Evidence is in `tmp/c89-live-range`.

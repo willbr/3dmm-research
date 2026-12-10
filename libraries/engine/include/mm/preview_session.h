@@ -289,6 +289,23 @@ extern "C"
      * Leave the output intact if the camera index is out of range. */
     int mm_preview_session_prepare_camera_edit(const MMPreviewSession *, MMU32 scene, unsigned long camera,
                                                 MMMovieCameraEdit *);
+    struct MMMovieRangeEdit;
+    typedef struct MMPreviewRangeExtension
+    {
+        void *context;
+        int (*cancel_previews)(void *);
+        int (*prepare)(void *, const struct MMMovieRangeEdit *);
+        int (*finish_frame)(void *, int seek_status);
+        void (*abandon)(void *);
+        void (*publish)(void *);
+    } MMPreviewRangeExtension;
+    enum { MM_PREVIEW_RANGE_DIRECTION = -1, MM_PREVIEW_RANGE_BOUNDARY = -2, MM_PREVIEW_RANGE_BOUNDS = -3 };
+    /* Reserve the document edit before changing live bounds. Finish receives
+     * the native seek status before recovery and captures the successful view.
+     * Rejection restores the prior bounds and frame or abandons the view.
+     * Callbacks are synchronous, return 1/0 where applicable, and never unwind. */
+    int mm_preview_session_extend_range(MMPreviewSession *, int direction, const MMPreviewLiveServices *,
+                                        const MMPreviewRangeExtension *);
     int mm_preview_session_update_seek_schedule(MMPreviewSession *, const MMMovieSceneOrder *, const MMMovieRangeJournal *);
     /* Select by playback index through a scene loader that returns an
      * MM_PREVIEW_ADMIT status. The session owns audio and cursor reset. */

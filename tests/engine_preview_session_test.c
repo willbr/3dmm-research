@@ -1,4 +1,5 @@
 #include "mm/preview_session.h"
+#include "mm/movie_scene.h"
 #include "mm/native_named_file.h"
 #include "mm/native_text.h"
 #include "mm/preview_admission.h"
@@ -701,6 +702,125 @@ static void camera_edit_tests(void)
     assert(edit.scene == 10 && edit.frame == -2 && edit.camera == 0);
 }
 
+typedef struct RangeExtensionFixture
+{
+    MMPreviewSession *session;
+    MMMovieRangeEdit prepared;
+    int cancelled, seeks, finished, cleared, published, abandoned, status;
+    int reject_prepare, reject_capture, camera_error;
+    MMI32 reject_first;
+} RangeExtensionFixture;
+
+static int cancel_range_previews(void *context)
+{
+    ++((RangeExtensionFixture *)context)->cancelled;
+    return 1;
+}
+
+static int prepare_range(void *context, const MMMovieRangeEdit *edit)
+{
+    RangeExtensionFixture *fixture = context;
+    fixture->prepared = *edit;
+    return !fixture->reject_prepare;
+}
+
+static int seek_range_camera(void *context, MMU32 camera)
+{
+    RangeExtensionFixture *fixture = context;
+    ++fixture->seeks;
+    assert(camera == 1);
+    return fixture->session->live.status.first == fixture->reject_first ? fixture->camera_error : 1;
+}
+
+static int finish_range(void *context, int status)
+{
+    RangeExtensionFixture *fixture = context;
+    ++fixture->finished;
+    fixture->status = status;
+    return status == MM_PREVIEW_LIVE_OK && !fixture->reject_capture;
+}
+
+static void publish_range(void *context)
+{
+    RangeExtensionFixture *fixture = context;
+    assert(fixture->session->live.status.frame == fixture->prepared.frame);
+    assert(!fixture->session->playback.presentation.cursor.finished && fixture->cleared == 1);
+    ++fixture->published;
+}
+
+static void clear_range_audio(void *context)
+{
+    RangeExtensionFixture *fixture = context;
+    assert(fixture->status == MM_PREVIEW_LIVE_OK && !fixture->reject_capture && !fixture->published);
+    ++fixture->cleared;
+}
+
+static void abandon_range(void *context)
+{
+    RangeExtensionFixture *fixture = context;
+    assert(fixture->session->playback.selected == -1);
+    ++fixture->abandoned;
+}
+
+static void range_extension_tests(void)
+{
+    MMPreviewSession p;
+    const MMPreviewSessionServices dispose = {0};
+    RangeExtensionFixture fixture = {0};
+    MMPreviewLiveServices seek = {0};
+    MMPreviewRangeExtension edit = {NULL, cancel_range_previews, prepare_range, finish_range, abandon_range, publish_range};
+    const MMPreviewLiveCamera *cameras;
+    assert(mm_preview_session_init(&p, NULL));
+    fixture.session = &p;
+    fixture.reject_first = 9;
+    seek.context = edit.context = &fixture;
+    seek.camera = seek_range_camera;
+    p.playback.audio.context = &fixture;
+    p.playback.audio.clear = clear_range_audio;
+    p.live.status.ready = p.live.status.scene = p.live.status.timeline = p.live.status.background = 1;
+    p.live.status.camera_count = 3;
+    p.live.original_first = p.live.status.first = p.live.status.frame = 1;
+    p.live.original_last = p.live.status.last = 3;
+    p.playback.selected = 0;
+    p.playback.presentation.cursor.finished = 1;
+    assert(mm_preview_live_camera_add(&p.live, 1, 1) == MM_PREVIEW_LIVE_OK);
+    assert(mm_preview_live_camera_add(&p.live, 3, 2) == MM_PREVIEW_LIVE_OK);
+    cameras = (const MMPreviewLiveCamera *)p.live.cameras.storage.buffers[0].data;
+
+    assert(mm_preview_session_extend_range(&p, 0, &seek, &edit) == MM_PREVIEW_RANGE_DIRECTION && !fixture.cancelled);
+    assert(mm_preview_session_extend_range(&p, 1, &seek, &edit) == MM_PREVIEW_RANGE_BOUNDARY && fixture.cancelled == 1);
+    fixture.reject_prepare = 1;
+    assert(!mm_preview_session_extend_range(&p, -1, &seek, &edit) && !fixture.seeks && !fixture.finished);
+    fixture.reject_prepare = 0;
+    fixture.reject_capture = 1;
+    assert(!mm_preview_session_extend_range(&p, -1, &seek, &edit) && fixture.seeks == 2);
+    assert(p.live.status.first == 1 && p.live.status.frame == 1 && p.live.status.current_camera == 1);
+    assert(cameras[0].frame == 1 && cameras[1].frame == 3 && p.playback.presentation.cursor.finished);
+    assert(fixture.finished == 1 && !fixture.cleared && !fixture.published && !fixture.abandoned);
+    fixture.reject_capture = 0;
+    fixture.reject_first = 0;
+    assert(!mm_preview_session_extend_range(&p, -1, &seek, &edit));
+    assert(fixture.status == MM_PREVIEW_LIVE_CAMERA && fixture.seeks == 4 && !fixture.abandoned);
+    assert(p.live.status.first == 1 && p.live.status.frame == 1);
+
+    fixture.reject_first = 9;
+    assert(mm_preview_session_extend_range(&p, -1, &seek, &edit) == 1 && fixture.published == 1);
+    assert(p.live.status.first == 0 && p.live.status.frame == 0 && p.live.status.last == 3);
+    assert(cameras[0].frame == 0 && cameras[1].frame == 3 && p.playback.presentation.cursor.restore_audio);
+    fixture.reject_capture = 1;
+    fixture.reject_first = 0;
+    assert(!mm_preview_session_extend_range(&p, -1, &seek, &edit));
+    assert(fixture.abandoned == 1 && fixture.published == 1 && p.live.status.first == 0);
+
+    p.playback.selected = 0;
+    p.live.status.frame = 0;
+    fixture.reject_first = -1;
+    fixture.camera_error = -1;
+    assert(!mm_preview_session_extend_range(&p, -1, &seek, &edit));
+    assert(fixture.status == MM_PREVIEW_LIVE_SEEK_MEMORY && fixture.abandoned == 2 && fixture.published == 1);
+    mm_preview_session_dispose(&p, &dispose);
+}
+
 static void seek_schedule_tests(void)
 {
     MMPreviewSession p;
@@ -1138,6 +1258,7 @@ int main(int argc, char **argv)
     open_file_tests(argv[1]);
     source_tests(argv[1], argv[2]);
     camera_edit_tests();
+    range_extension_tests();
     seek_schedule_tests();
     playback_poll_tests();
     playback_directory_tests(argv[1], argv[3]);

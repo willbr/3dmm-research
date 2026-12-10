@@ -321,14 +321,6 @@ void marcus_scene_range_publish(const MarcusSceneRangeView *live, const MarcusSc
     marcus_snapshot_commit(publication->undo, publication->movie, publication->undo_record);
 }
 
-int marcus_scene_range_prepare_frame(MMPreviewSession *session, MMPreviewObjectRows *objects)
-{
-    const int status = mm_preview_object_rows_capture(objects, &session->live);
-    if (status == MM_STORAGE_OK)
-        mm_preview_session_seek_playback(session);
-    return status;
-}
-
 void marcus_live_document_dismiss_scene(MMPreviewSession *session, MMPreviewObjectRows *objects,
                                         MarcusSoundSheet *sound_sheet, MarcusAnimationCache *animations)
 {

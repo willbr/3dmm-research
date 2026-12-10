@@ -1018,13 +1018,14 @@ static int check_scene_range_playback(MarcusPlayer *player)
     live.sound_sheet = &sheet;
     live.animations = &animations;
 
-    CHECK(marcus_scene_range_prepare_frame(&session, &objects) == MM_STORAGE_ARGUMENT);
+    CHECK(mm_preview_object_rows_capture(&objects, &session.live) == MM_STORAGE_ARGUMENT);
     session.live.actor_view = live_actor_view;
     storage.reject_allocations = 1;
-    CHECK(marcus_scene_range_prepare_frame(&session, &objects) == MM_STORAGE_MEMORY);
+    CHECK(mm_preview_object_rows_capture(&objects, &session.live) == MM_STORAGE_MEMORY);
     CHECK(!probe.clears && !probe.stops && !objects.count && session.playback.presentation.frames.presented_scene == 0);
     storage.reject_allocations = 0;
-    CHECK(marcus_scene_range_prepare_frame(&session, &objects) == MM_STORAGE_OK);
+    CHECK(mm_preview_object_rows_capture(&objects, &session.live) == MM_STORAGE_OK);
+    mm_preview_session_seek_playback(&session);
     CHECK(probe.clears == 1 && !probe.stops && probe.captured_on_clear &&
           session.playback.presentation.frames.presented_scene == -1 && session.playback.presentation.cursor.finished);
 

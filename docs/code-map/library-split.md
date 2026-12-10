@@ -10808,6 +10808,14 @@ stages Marcus range changes by copying the authored range journal and
 reframing the sound schedule against the prospective edit. The current
 schedule and the draft outputs survive a failed staging attempt.
 
+The preview session owns range extension from boundary validation through
+live range application and seek. Its file binding supplies actor and
+camera evaluation. Marcus supplies preview cancellation, edit staging,
+diagnostics, object capture, and publication. Session recovery restores
+the old range and seeks the prior frame when evaluation or capture fails.
+On success the session resets playback after capture and before installing
+the staged range and sound schedule.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

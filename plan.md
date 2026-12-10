@@ -5937,10 +5937,15 @@ identity from its own journal. Marcus uses the C89 session to stage a range
 journal and its prospective sound schedule together before applying the
 new bounds and capturing a frame.
 
-Next, share the live camera and range application with the document
-session. Preserve the attached scene's camera track, authored event
-order, and Studio undo behavior while retiring the remaining host
-orchestration.
+The C89 session now applies Marcus range extensions to the attached
+camera track and seeks the new boundary using the file-scene services.
+It restores the previous bounds and frame when capture or evaluation
+fails. After a successful capture it resets playback and publishes the
+staged edit. Marcus supplies its undo, sound sheet, and object capture.
+
+Next, bring camera and range replay from the host's undo path into the
+document session. Preserve authored event order, Studio undo behavior,
+and the camera track at the restored boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

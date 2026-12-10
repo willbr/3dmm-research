@@ -186,9 +186,6 @@ typedef struct MarcusSceneRangePublication
 void marcus_scene_range_publish(const MarcusSceneRangeView *live, const MarcusSceneRangeView *staged,
                                  struct MMMovieSoundSchedule *, const MarcusSceneRangePublication *);
 
-/* Capture the edited frame's object rows before resetting playback. Return
- * MM_STORAGE_* and preserve playback when capture fails. */
-int marcus_scene_range_prepare_frame(struct MMPreviewSession *, struct MMPreviewObjectRows *);
 /* Dismiss the live scene before stopping its audio. Range rollback supplies
  * the animation cache. Snapshot dismissal leaves it for the timing step. */
 void marcus_live_document_dismiss_scene(struct MMPreviewSession *, struct MMPreviewObjectRows *,

@@ -437,6 +437,20 @@ int mm_preview_frame_stage_range(MMPreviewSession *session, MMI32 first, MMI32 l
     return mm_preview_live_range(&session->live, first, last);
 }
 
+static void begin_range_seek(void *context)
+{
+    (void)context;
+    mm_preview_actor_diagnostics()->begin(NULL);
+}
+
+int mm_preview_frame_extend_range(MMPreviewSession *session, int direction, const MMPreviewRangeExtension *edit)
+{
+    MMPreviewLiveServices services = file_seek_services(session);
+    services.begin_seek = begin_range_seek;
+    return mm_preview_session_extend_range(session, direction,
+        session->live.actor_view == mm_preview_frame_file_actor_view ? &services : NULL, edit);
+}
+
 static void file_scene_clear(MMPreviewSession *session, int preserve);
 
 static int apply_file_order(MMPreviewSession *session, const MMMovieSceneJournal *journal)
