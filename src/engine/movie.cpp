@@ -996,12 +996,11 @@ bool Movie::FRemScen(long iscen)
  *  fTrue if success, fFalse if couldn't add the material
  *
  ****************************************************/
-MMMovieContentServices Movie::_ContentServices(const MMMovieSaveServices *save, const MMSceneContentServices *scene)
+MMMovieContentServices Movie::_ContentServices(const MMMovieSaveServices *save)
 {
     MMMovieContentServices s = {};
     s.edit = _EditServices();
     s.working_save = save;
-    s.caption_scene = scene;
     s.text_host = mm_kauai_template_host();
     mm_brender_text_generation_services(&s.text_generation);
     s.tags = &TagManager::CoreServices();
@@ -1033,14 +1032,23 @@ MMMovieContentServices Movie::_ContentServices(const MMMovieSaveServices *save, 
         const auto content = static_cast<PScene>(scene)->_ContentServices();
         mm_scene_actor_replayed(actor, &content);
     };
-    s.new_caption = [](void *scene, const void *bounds, int story) -> void * {
-        return TextBox::PtboxNew(static_cast<PScene>(scene), const_cast<RC *>(static_cast<const RC *>(bounds)), story != 0);
+    return s;
+}
+
+MMMovieCaptionServices Movie::_CaptionServices()
+{
+    MMMovieCaptionServices s = {};
+    s.context = this;
+    s.with_scenes = _WithScenes;
+    s.create = [](void *scene, const MMTextBoxBounds *bounds, int story) -> void * {
+        RC rect(bounds->left, bounds->top, bounds->right, bounds->bottom);
+        return TextBox::PtboxNew(static_cast<PScene>(scene), &rect, story != 0);
     };
-    s.default_font = [](void *p) -> MMI32 { return static_cast<PMovie>(p)->Pmcc()->DypTboxDef(); };
-    s.caption_font = [](void *p, MMI32 font) { static_cast<PTBOX>(p)->SetDypFontDef(font); };
-    s.release_caption = [](void *p) { auto caption = static_cast<PTBOX>(p); ReleasePpo(&caption); };
-    s.with_caption_edit = TextBox::_WithEdit;
-    s.missing_caption = [](void *) { PushErc(ercSocNoTboxSelected); };
+    s.default_height = [](void *p) -> MMI32 { return static_cast<PMovie>(p)->Pmcc()->DypTboxDef(); };
+    s.set_height = [](void *p, MMI32 height) { static_cast<PTBOX>(p)->SetDypFontDef(height); };
+    s.release = [](void *p) { auto caption = static_cast<PTBOX>(p); ReleasePpo(&caption); };
+    s.with_edit = TextBox::_WithEdit;
+    s.missing = [](void *) { PushErc(ercSocNoTboxSelected); };
     return s;
 }
 
@@ -1375,9 +1383,10 @@ bool Movie::FChangeCam(long icam)
 bool Movie::FInsTbox(RC *prc, bool fStory)
 {
     AssertThis(0); AssertPvCb(prc, size(RC)); AssertPo(Pscen(), 0);
-    const auto scene = Pscen()->_ContentServices();
-    const auto services = _ContentServices(nullptr, &scene);
-    return mm_movie_insert_caption(prc, fStory, &services) > 0;
+    const MMTextBoxBounds bounds = {prc->xpLeft, prc->ypTop, prc->xpRight, prc->ypBottom};
+    const MMMovieCaptionRequest request = {MM_MOVIE_CAPTION_INSERT, &bounds, fStory, 0};
+    const auto services = _CaptionServices();
+    return mm_movie_edit_caption(&request, &services) > 0;
 }
 
 /***************************************************************************
@@ -1394,17 +1403,17 @@ bool Movie::FInsTbox(RC *prc, bool fStory)
 bool Movie::FNukeTbox(void)
 {
     AssertThis(0); AssertPo(Pscen(), 0);
-    const auto scene = Pscen()->_ContentServices();
-    const auto services = _ContentServices(nullptr, &scene);
-    return mm_movie_remove_caption(0, &services) != 0;
+    const MMMovieCaptionRequest request = {MM_MOVIE_CAPTION_REMOVE};
+    const auto services = _CaptionServices();
+    return mm_movie_edit_caption(&request, &services) != 0;
 }
 
-int Movie::_WithCaptionContent(MMMovieContentApply apply)
+int Movie::_HideCaption()
 {
     AssertThis(0); AssertPo(Pscen(), 0);
-    const auto scene = Pscen()->_ContentServices();
-    const auto services = _ContentServices(nullptr, &scene);
-    return apply(&services);
+    const MMMovieCaptionRequest request = {MM_MOVIE_CAPTION_HIDE};
+    const auto services = _CaptionServices();
+    return mm_movie_edit_caption(&request, &services);
 }
 
 /***************************************************************************
@@ -1420,7 +1429,7 @@ int Movie::_WithCaptionContent(MMMovieContentApply apply)
  **************************************************************************/
 bool Movie::FHideTbox(void)
 {
-    return _WithCaptionContent(mm_movie_hide_caption) > 0;
+    return _HideCaption() > 0;
 }
 
 /***************************************************************************
@@ -1437,9 +1446,9 @@ bool Movie::FHideTbox(void)
 void Movie::SelectTbox(long itbox)
 {
     AssertThis(0); AssertPo(Pscen(), 0);
-    const auto scene = Pscen()->_ContentServices();
-    const auto services = _ContentServices(nullptr, &scene);
-    mm_movie_select_caption(itbox, &services);
+    const MMMovieCaptionRequest request = {MM_MOVIE_CAPTION_SELECT, nullptr, 0, static_cast<MMI32>(itbox)};
+    const auto services = _CaptionServices();
+    mm_movie_edit_caption(&request, &services);
 }
 
 /***************************************************************************

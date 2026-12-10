@@ -594,9 +594,9 @@ class Movie : public Movie_PAR
     MMMovieEditServices _EditServices();
     void _RefreshViews(MMMovieViewRefresh refresh);
     bool _FPasteActorClipboard(const struct MMActorClipboard &);
-    MMMovieContentServices _ContentServices(const MMMovieSaveServices * = nullptr,
-                                            const struct MMSceneContentServices * = nullptr);
-    int _WithCaptionContent(MMMovieContentApply);
+    MMMovieContentServices _ContentServices(const MMMovieSaveServices * = nullptr);
+    MMMovieCaptionServices _CaptionServices();
+    int _HideCaption();
     MMMovieComposeServices _ComposeServices(const MMMovieSceneServices &);
     struct SaveHost
     {

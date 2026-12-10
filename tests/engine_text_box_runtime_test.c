@@ -173,18 +173,6 @@ static int hide_border_caption(void *context)
     return test->hide_result;
 }
 
-static int with_border_movie(void *context, MMMovieContentApply apply)
-{
-    MMMovieContentServices movie = {0};
-    MMSceneContentServices scene = {0};
-    MMSceneOwner owner = {0};
-    owner.selected_text = context;
-    scene.events.owner = &owner;
-    movie.caption_scene = &scene;
-    movie.hide_caption = hide_border_caption;
-    return apply(&movie);
-}
-
 static int with_border_clipboard(void *context, MMTextBoxClipboardDispatch dispatch, int action, int inline_text)
 {
     BorderFixture *test = context;
@@ -192,7 +180,7 @@ static int with_border_clipboard(void *context, MMTextBoxClipboardDispatch dispa
     test->clipboard_at = test->count;
     services.context = test;
     services.call = border_clipboard_call;
-    services.with_movie = with_border_movie;
+    services.hide_caption = hide_border_caption;
     services.with_create = with_border_create;
     services.with_paste = NULL;
     return dispatch(action, inline_text, &services);

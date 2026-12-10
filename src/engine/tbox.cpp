@@ -1077,7 +1077,7 @@ struct TextBoxGobject::ClipboardHost
     {
     }
 
-    MMTextBoxClipboardServices Services() { return {this, Call, WithMovie, WithCreate, WithPaste}; }
+    MMTextBoxClipboardServices Services() { return {this, Call, HideCaption, WithCreate, WithPaste}; }
 
     int Check(int result)
     {
@@ -1100,10 +1100,10 @@ struct TextBoxGobject::ClipboardHost
         }
     }
 
-    static int WithMovie(void *context, MMMovieContentApply apply)
+    static int HideCaption(void *context)
     {
         auto &host = *static_cast<ClipboardHost *>(context);
-        return host.Guard([&] { return host.movie->_WithCaptionContent(apply); });
+        return host.Guard([&] { return host.movie->_HideCaption(); });
     }
 
     static int WithCreate(void *context, MMTextBoxCreateClipboardApply apply, void **document)

@@ -295,17 +295,6 @@ int mm_movie_exchange_text(void *actor, MMActorTextRevision *revision, MMMovieTi
     mm_actor_sounds_dispose(&sounds);
     return applied;
 }
-static void select_caption(void *caption, const MMMovieContentServices *s)
-{
-    if (s->caption_scene)
-        mm_scene_select_text(caption, &s->caption_scene->selection);
-    else
-        s->select_caption(s->edit.scenes->open, caption);
-}
-static MMTextBoxRuntimeScope caption_runtime(const MMMovieContentServices *s)
-{
-    return s->caption_scene ? s->caption_scene->events.with_caption : NULL;
-}
 static int caption_visible(void *context, MMTextBoxState *state, MMTextBoxRuntime *runtime,
                            const MMTextBoxRuntimeServices *services)
 {
@@ -314,73 +303,97 @@ static int caption_visible(void *context, MMTextBoxState *state, MMTextBoxRuntim
     (void)services;
     return mm_text_box_visible(state);
 }
-int mm_movie_insert_caption(const void *bounds, int story, const MMMovieContentServices *s)
+static int insert_caption(const MMMovieCaptionRequest *request, void *scene, const MMSceneContentServices *content,
+                           const MMMovieCaptionServices *s)
 {
-    MMTextBoxRuntimeScope runtime = caption_runtime(s);
-    int status = 1;
-    void *caption = s->new_caption(s->edit.scenes->open, bounds, story);
+    void *caption = s->create(scene, request->bounds, request->story);
+    int status;
     if (!caption)
         return 0;
-    s->caption_font(caption, s->default_font(s->edit.context));
-    if (!(s->caption_scene ? mm_scene_text_add_undo(caption, s->caption_scene)
-                           : s->add_caption(s->edit.scenes->open, caption)))
+    s->set_height(caption, s->default_height(s->context));
+    if (!mm_scene_text_add_undo(caption, content))
     {
-        s->release_caption(caption);
+        s->release(caption);
         return 0;
     }
-    select_caption(caption, s);
-    if (runtime)
-        status = runtime(caption, mm_text_box_apply_attach_mouse, NULL);
-    else
-        s->attach_caption(caption);
-    s->release_caption(caption);
+    mm_scene_select_text(caption, &content->selection);
+    status = content->events.with_caption(caption, mm_text_box_apply_attach_mouse, NULL);
+    s->release(caption);
     return status < 0 ? status : 1;
 }
 static int hide_caption_for_edit(void *caption, const MMTextBoxEditServices *services, void *context)
 {
-    (void)context;
-    return mm_text_box_hide_edit(caption, services);
+    return mm_text_box_hide_edit(caption, context, services);
 }
 
-int mm_movie_remove_caption(int hide, const MMMovieContentServices *s)
+static int remove_caption(int hide, MMSceneContentServices *content, const MMMovieCaptionServices *s)
 {
-    void *caption = s->caption_scene ? s->caption_scene->events.owner->selected_text
-                                    : s->selected_caption(s->edit.scenes->open);
+    void *caption = content->events.owner->selected_text;
     if (!caption)
     {
-        s->missing_caption(s->edit.context);
+        s->missing(s->context);
         return 0;
     }
     if (hide)
-        return s->with_caption_edit ? s->with_caption_edit(caption, hide_caption_for_edit, NULL)
-                                    : s->hide_caption(caption);
-    return s->caption_scene ? mm_scene_text_remove_undo(caption, s->caption_scene)
-                            : s->remove_caption(s->edit.scenes->open, caption);
+        return s->with_edit(caption, hide_caption_for_edit, content);
+    return mm_scene_text_remove_undo(caption, content);
 }
-int mm_movie_hide_caption(const MMMovieContentServices *s)
+
+static int select_caption(MMI32 index, const MMSceneContentServices *content)
 {
-    return mm_movie_remove_caption(1, s);
-}
-void mm_movie_select_caption(MMI32 index, const MMMovieContentServices *s)
-{
-    MMTextBoxRuntimeScope runtime = caption_runtime(s);
     MMI32 i = 0, visible = 0;
     int result;
     void *caption;
     if (index < 0)
-        return;
+        return 0;
     for (;; ++i)
     {
-        caption = s->caption_scene ? mm_scene_text_at(i, s->caption_scene) : s->caption_at(s->edit.scenes->open, i);
+        caption = mm_scene_text_at(i, content);
         if (!caption)
-            return;
-        result = runtime ? runtime(caption, caption_visible, NULL) : s->visible_caption(caption);
-        if (runtime && result < 0)
-            return;
+            return 0;
+        result = content->events.with_caption(caption, caption_visible, NULL);
+        if (result < 0)
+            return result;
         if (result && visible++ == index)
         {
-            select_caption(caption, s);
-            return;
+            mm_scene_select_text(caption, &content->selection);
+            return 1;
         }
     }
+}
+
+typedef struct MovieCaptionEdit
+{
+    const MMMovieCaptionRequest *request;
+    const MMMovieCaptionServices *services;
+} MovieCaptionEdit;
+
+static int edit_caption_in_scene(void *context, const MMMovieSceneServices *scenes)
+{
+    const MovieCaptionEdit *edit = context;
+    const MMMovieCaptionRequest *request = edit->request;
+    void *scene = scenes->state->open;
+    MMSceneContentServices content;
+    if (!scene)
+        return 0;
+    scenes->bind_content(scene, &content);
+    switch (request->operation)
+    {
+    case MM_MOVIE_CAPTION_INSERT:
+        return insert_caption(request, scene, &content, edit->services);
+    case MM_MOVIE_CAPTION_REMOVE:
+    case MM_MOVIE_CAPTION_HIDE:
+        return remove_caption(request->operation == MM_MOVIE_CAPTION_HIDE, &content, edit->services);
+    case MM_MOVIE_CAPTION_SELECT:
+        return select_caption(request->index, &content);
+    }
+    return 0;
+}
+
+int mm_movie_edit_caption(const MMMovieCaptionRequest *request, const MMMovieCaptionServices *s)
+{
+    MovieCaptionEdit edit;
+    edit.request = request;
+    edit.services = s;
+    return s->with_scenes(s->context, edit_caption_in_scene, &edit);
 }

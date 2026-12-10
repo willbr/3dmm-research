@@ -46436,3 +46436,39 @@ differences. Continuous image comparison and Marcus timing remained
 inconclusive.
 
 Evidence is in `tmp/c89-actor-clipboard-scene-scope`.
+
+## C89 movie caption scene binding (10 December 2026)
+
+Studio's movie caption commands borrow the same scene services for creation,
+visible-index selection, removal, and hiding. A cut at the caption's opening
+frame uses membership undo with the bound scene. A later cut records the
+prior lifetime before hiding. The standalone fixture checks allocation and
+registration refusals, invalid selection indexes, a negative placement result,
+and edits after the movie publishes a different scene.
+
+All 25 selected SDL x64 checks and 23 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. The scene-content trace and all 15
+native save and load traces matched on x64 and Classic x86. Studio and Marcus
+rebuilt, and Marcus relaunched. The x64 verification executables were linked
+without debug symbols to limit disk use. The original linker settings were
+restored afterward.
+
+Live Studio reproduced caption insertion, placement, deletion, a later cut
+with cross-scene undo and redo, and whole-caption cut and paste across movies.
+Five saves and their state traces matched the baseline byte for byte. The
+reopened movies reproduced each verified caption's lifetime and content.
+
+Each port reproduced its earlier seek images at all 39 positions. Studio
+matched 35 retail images and Marcus matched 24. Both ports matched all 13
+cross-scene images. The previous four membership differences per port and
+11 Marcus clipboard differences repeated.
+
+Suite `20261210T013728Z-9e31277d` completed all nine playback runs. Retail,
+Studio and Marcus presented the same 39 authored positions in order across
+the three movies. Retail and Studio issued zero sound requests. Declaring
+the clipboard fixture silent moved both ports' mixed PCM verdict from
+unverified silence to matched. The other verdicts repeated. Studio timing
+differed, and Marcus timing and continuous image comparison remained
+inconclusive.
+
+Evidence is in `tmp/c89-movie-caption-scene-scope`.

@@ -1,6 +1,5 @@
 #include "text_box_edit_test_host.h"
 #include "mm/movie_archive_edit.h"
-#include "mm/movie_content.h"
 #include "mm/scene_content.h"
 #include "mm/text.h"
 #include "scene_member_fixture.h"
@@ -108,7 +107,7 @@ static int invoke(int kind, BoxTestHost *h, const MMTextBoxEditServices *p)
     case 3: return mm_text_box_change(text, MM_BOX_UNDO_TYPE, 1, p);
     case 4: return mm_text_box_change(text, MM_BOX_UNDO_COLOR, 0x776655, p);
     case 5: return mm_text_box_show_edit(text, p);
-    case 6: return mm_text_box_hide_edit(text, p);
+    case 6: return mm_text_box_hide_edit(text, NULL, p);
     case 7: return mm_text_box_wrap_undo(&h->objects[5], p);
     case 8: return mm_text_box_add_edit_undo(text, &h->objects[5], p);
     case 9: return mm_text_box_clear_edit_undo(text, p);
@@ -196,28 +195,13 @@ static int with_view_create(void *context, MMTextBoxCreateClipboardApply apply, 
 static int clipboard_hide_caption(void *context)
 {
     ViewClipboardTest *test = context;
+    if (!test->has_caption)
+    {
+        ++test->missing_caption;
+        return 0;
+    }
     test->hide_at = test->count;
     return test->hide_status;
-}
-
-static void clipboard_missing_caption(void *context)
-{
-    ++((ViewClipboardTest *)context)->missing_caption;
-}
-
-static int with_clipboard_movie(void *context, MMMovieContentApply apply)
-{
-    ViewClipboardTest *test = context;
-    MMMovieContentServices movie = {0};
-    MMSceneContentServices scene = {0};
-    MMSceneOwner owner = {0};
-    owner.selected_text = test->has_caption ? test : NULL;
-    scene.events.owner = &owner;
-    movie.edit.context = test;
-    movie.caption_scene = &scene;
-    movie.hide_caption = clipboard_hide_caption;
-    movie.missing_caption = clipboard_missing_caption;
-    return apply(&movie);
 }
 
 static int with_view_paste(void *context, void *document, MMTextBoxPasteApply apply)
@@ -267,7 +251,7 @@ static int clipboard_view(void)
     MMTextBoxClipboardServices s;
     s.context = &t;
     s.call = clipboard_call;
-    s.with_movie = with_clipboard_movie;
+    s.hide_caption = clipboard_hide_caption;
     s.with_create = with_view_create;
     s.with_paste = with_view_paste;
 
@@ -652,7 +636,7 @@ static int with_tool_clipboard(void *context, MMTextBoxClipboardDispatch dispatc
     test->clipboard_action = action;
     services.context = &test->clipboard;
     services.call = clipboard_call;
-    services.with_movie = with_clipboard_movie;
+    services.hide_caption = clipboard_hide_caption;
     services.with_create = with_view_create;
     services.with_paste = with_view_paste;
     return dispatch(action, inline_text, &services);
@@ -897,8 +881,6 @@ int main(void)
     CHECK(invoke(3, &h, &p) == 1 && !h.calls);
     p = box_setup(&h); h.falseOp = MM_BOX_SHOW;
     CHECK(!invoke(5, &h, &p) && h.events[h.calls - 1].op == MM_BOX_SHOW);
-    p = box_setup(&h); h.objects[0].state.current = 1;
-    CHECK(invoke(6, &h, &p) == 1 && h.calls == 1 && h.events[0].op == MM_BOX_REMOVE);
     p = box_setup(&h); h.falseOp = MM_BOX_ADD_UNDO;
     CHECK(!invoke(8, &h, &p) && h.events[h.calls - 2].op == MM_BOX_CLEAR_UNDO && !h.objects[2].refs);
     p = box_setup(&h); h.falseOp = MM_BOX_PARENT_ADD_UNDO;

@@ -5587,8 +5587,14 @@ The route transaction stays on the originally selected actor. Full paste uses
 the scoped working save for local text templates and the same scene binding
 for placement and removal if the Roll Call rename fails.
 
-Next, move caption insertion, selection, removal and visibility edits onto the
-movie's scoped scene services. Verify selection and undo through scene changes.
+Caption insertion, visible-index selection, removal and hiding now use the
+movie's scoped scene services. A cut at the caption's first frame uses the
+bound scene's membership undo. A later cut records the previous lifetime.
+The caption tools and clipboard bind the scene that owns the edit.
+
+Next, use the movie's scoped save and scene services for material import and
+3D text insertion and replacement. Verify template and Roll Call changes
+through undo, redo, and save and reopen.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

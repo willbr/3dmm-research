@@ -47,7 +47,7 @@ typedef enum MMTextBoxEditOperation
     MM_BOX_PUBLISH, MM_BOX_DIAGNOSTIC,
     MM_BOX_SUSPEND_UNDO, MM_BOX_RESUME_UNDO, MM_BOX_CHARACTERS, MM_BOX_REPLACE,
     MM_BOX_SET_TYPE, MM_BOX_ALLOCATE_UNDO, MM_BOX_ADD_UNDO, MM_BOX_PARENT_ADD_UNDO,
-    MM_BOX_CLEAR_UNDO, MM_BOX_PARENT_CLEAR_UNDO, MM_BOX_SHOW, MM_BOX_HIDE, MM_BOX_REMOVE,
+    MM_BOX_CLEAR_UNDO, MM_BOX_PARENT_CLEAR_UNDO, MM_BOX_SHOW, MM_BOX_HIDE,
     MM_BOX_SCENE_BOX, MM_BOX_VIEW, MM_BOX_CHECK_TEXT_VIEW, MM_BOX_APPLY_CHARACTER,
     MM_BOX_ACTIVE_VIEW, MM_BOX_SELECTION, MM_BOX_FETCH_CHARACTER, MM_BOX_PUBLISH_CHARACTER,
     MM_BOX_PUBLISH_MASK, MM_BOX_WORKSPACE,
@@ -164,7 +164,7 @@ int mm_text_box_index(void *text, MMI32 *index, const MMTextBoxEditServices *);
  * show clears movie undo only on success, retaining the original behavior. */
 int mm_text_box_change(void *text, int kind, MMU32 value, const MMTextBoxEditServices *);
 int mm_text_box_show_edit(void *text, const MMTextBoxEditServices *);
-int mm_text_box_hide_edit(void *text, const MMTextBoxEditServices *);
+int mm_text_box_hide_edit(void *text, const struct MMSceneContentServices *, const MMTextBoxEditServices *);
 /* Apply changes without registering a second undo record. */
 int mm_text_box_set_type_for_edit(void *text, int story, const MMTextBoxEditServices *);
 int mm_text_box_set_background_for_edit(void *text, MMU32 color, MMU32 flags, const MMTextBoxEditServices *);
@@ -229,14 +229,12 @@ typedef struct MMTextBoxClipboardRequest
     void *object;
     int action, inline_text;
 } MMTextBoxClipboardRequest;
-struct MMMovieContentServices;
-typedef int (*MMMovieContentApply)(const struct MMMovieContentServices *);
 typedef struct MMTextBoxClipboardServices
 {
     void *context;
     int (*call)(void *, MMTextBoxClipboardOperation, MMTextBoxClipboardRequest *);
-    /* Borrow the current movie and scene after capturing a whole-caption cut. */
-    int (*with_movie)(void *, MMMovieContentApply);
+    /* Hide the selected caption in the current movie after capturing a cut. */
+    int (*hide_caption)(void *);
     /* Lend the source caption and its edit services to produce an owned document. */
     int (*with_create)(void *, MMTextBoxCreateClipboardApply, void **document);
     /* Lend the clipboard document and destination edit services synchronously. */

@@ -55,8 +55,11 @@ struct TextBoxEditHost
     {
         try
         {
-            const auto scene = (destination ? destination : caption->Pscen())->_ContentServices();
-            return apply(caption, &scene, data);
+            auto scene = destination ? destination : caption->Pscen();
+            Movie::SceneHost host(scene->Pmvie());
+            MMSceneContentServices content;
+            host.scenes.bind_content(scene, &content);
+            return apply(caption, &content, data);
         }
         catch (...)
         {
@@ -236,7 +239,6 @@ struct TextBoxEditHost
             case MM_BOX_PARENT_CLEAR_UNDO: static_cast<PTBOX>(q->object)->ParClearUndo(); break;
             case MM_BOX_CLEAR_UNDO:
                 (h.scene ? h.scene : h.box->Pscen())->Pmvie()->ClearUndo(); break;
-            case MM_BOX_REMOVE: return -1;
             case MM_BOX_VIEW:
                 q->object = h.editView && q->object == h.box
                                 ? h.editView

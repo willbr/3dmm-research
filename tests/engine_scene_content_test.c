@@ -23,7 +23,7 @@ typedef struct Test Test;
 typedef struct Obj
 {
     Test *test;
-    int refs, id, text, ready, bound, roll, hidden, selected;
+    int refs, id, text, ready, bound, roll, hidden, selected, height;
     MMTextBoxState caption;
     MMTextBoxRuntime caption_runtime;
     int caption_view;
@@ -52,7 +52,8 @@ struct Test
     int paste_diagnostics, new_fail, commit_fail, clears, not_undoable, dup_fail, dups, switched, switch_fail,
         seek_calls, seek_fail, flushes, history_notices, capture_fail, rebuild_fail, issues[7];
     int caption_frame_reads, caption_attach_fail, caption_place_fail;
-    int clipboard_scope, clipboard_binds, clipboard_view_missing, clipboard_save_attempts, paste_text;
+    int movie_edit_scope, movie_edit_binds, clipboard_view_missing, clipboard_save_attempts, paste_text;
+    int caption_create_fail, caption_missing;
     const MMMovieSaveServices *clipboard_save;
     int log[512], used;
 };
@@ -677,7 +678,7 @@ static void seed_actor_track(Obj *actor, int entrance)
 static int clipboard_add_roll(void *p, void *actor, int tmpl)
 {
     Obj *object = actor;
-    CHECK(((Test *)p)->clipboard_scope);
+    CHECK(((Test *)p)->movie_edit_scope);
     if (!add_roll(p, actor, tmpl))
         return 0;
     object->stage.owner.runtime.actor = object->id;
@@ -686,45 +687,44 @@ static int clipboard_add_roll(void *p, void *actor, int tmpl)
 static void *clipboard_view(void *p)
 {
     Test *t = p;
-    CHECK(t->clipboard_scope);
+    CHECK(t->movie_edit_scope);
     return t->clipboard_view_missing ? NULL : p;
 }
 static void clipboard_place(void *p, int entire, MMActorTrackEdit *entrance)
 {
     Test *t = p;
-    CHECK(t->clipboard_scope && entire && !entrance && t->owner.selected_actor);
+    CHECK(t->movie_edit_scope && entire && !entrance && t->owner.selected_actor);
     ++t->placement;
 }
 static void clipboard_invalidate(void *p, int bars)
 {
-    CHECK(((Test *)p)->clipboard_scope && bars);
+    CHECK(((Test *)p)->movie_edit_scope && bars);
     invalidate(p);
 }
-static void bind_clipboard_content(void *p, MMSceneContentServices *out)
+static void bind_edit_content(void *p, MMSceneContentServices *out)
 {
     Test *t = p;
-    CHECK(t->clipboard_scope);
-    ++t->clipboard_binds;
+    ++t->movie_edit_binds;
     *out = t->s;
 }
-static int with_clipboard_scene(void *p, MMMovieSceneOperation operation, void *request)
+static int with_movie_edit_scene(void *p, MMMovieSceneOperation operation, void *request)
 {
     Test *t = p;
     MMMovieSceneServices services = {0};
     int result;
-    CHECK(!t->clipboard_scope);
-    t->clipboard_scope = 1;
+    CHECK(!t->movie_edit_scope);
+    t->movie_edit_scope = 1;
     services.state = &t->scenes;
-    services.bind_content = bind_clipboard_content;
+    services.bind_content = bind_edit_content;
     services.working_save = t->clipboard_save;
     result = operation(request, &services);
-    t->clipboard_scope = 0;
+    t->movie_edit_scope = 0;
     return result;
 }
 static int refuse_clipboard_save(void *p, const MMBlockFileServices *files, void *destination, MMMovieSavePath *path)
 {
     Test *t = p;
-    CHECK(t->clipboard_scope && !files && !destination && !path->owner);
+    CHECK(t->movie_edit_scope && !files && !destination && !path->owner);
     ++t->clipboard_save_attempts;
     return 0;
 }
@@ -785,8 +785,8 @@ static void test_actor_clipboard(void)
         save.stage_path = refuse_clipboard_save;
         t.clipboard_save = &save;
         t.paste_text = outcome == SAVE_FAILED;
-        CHECK(mm_movie_paste_actor_clipboard(&clipboard, with_clipboard_scene, &edit) == (outcome == PASTE_OK));
-        CHECK(t.clipboard_binds == 1 && t.clipboard_save_attempts == (outcome == SAVE_FAILED));
+        CHECK(mm_movie_paste_actor_clipboard(&clipboard, with_movie_edit_scene, &edit) == (outcome == PASTE_OK));
+        CHECK(t.movie_edit_binds == 1 && t.clipboard_save_attempts == (outcome == SAVE_FAILED));
         CHECK(t.placement == (outcome == PASTE_OK ? 1 : outcome == RENAME_FAILED ? 2 : 0));
         CHECK(t.live == (outcome == PASTE_OK) && t.starts->rows.count == (outcome == PASTE_OK));
         CHECK(mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) == (outcome == PASTE_OK));
@@ -802,39 +802,32 @@ static void test_actor_clipboard(void)
         clean(&t);
     }
 }
-static void *new_caption(void *scene, const void *bounds, int story)
+static void *new_caption(void *scene, const MMTextBoxBounds *bounds, int story)
 {
-    CHECK(bounds && story);
-    return new_obj(scene, 1);
+    Test *t = scene;
+    CHECK(bounds->left == 8 && bounds->top == 9 && bounds->right == 120 && bounds->bottom == 72 && story);
+    return t->caption_create_fail ? NULL : new_obj(t, 1);
 }
 static MMI32 default_caption_font(void *p)
 {
-    CHECK(p);
+    CHECK(((Test *)p)->movie_edit_scope);
     return 20;
 }
 static void set_caption_font(void *p, MMI32 font)
 {
-    CHECK(((Obj *)p)->text && font == 20);
-}
-static void attach_caption(void *p)
-{
     Obj *object = p;
-    CHECK(object->test->owner.selected_text == object);
-    ++object->test->placement;
+    CHECK(object->text && font == 20);
+    object->height = font;
 }
 static void release_caption(void *p)
 {
     release(((Obj *)p)->test, p);
 }
-static int visible_caption(void *p)
-{
-    return !((Obj *)p)->hidden;
-}
-static int with_caption_edit_scene(void *p, void *caption, MMTextBoxSceneApply apply, void *data)
+static void missing_caption(void *p)
 {
     Test *t = p;
-    CHECK(caption == t->owner.selected_text);
-    return apply(caption, &t->s, data);
+    CHECK(t->movie_edit_scope);
+    ++t->caption_missing;
 }
 static int with_caption_edit(void *p, MMTextBoxEditApply operation, void *data)
 {
@@ -842,64 +835,69 @@ static int with_caption_edit(void *p, MMTextBoxEditApply operation, void *data)
     MMTextBoxEditServices services = {0};
     services.context = caption->test;
     services.state = caption_data;
-    services.with_scene = with_caption_edit_scene;
     return operation(caption, &services, data);
 }
-static void test_movie_caption(int typed)
+static void test_movie_caption(void)
 {
-    Test t;
-    MMMovieScenes scenes = {0};
-    MMMovieContentServices content = {0};
+    static const MMTextBoxBounds bounds = {8, 9, 120, 72};
+    const MMMovieCaptionRequest insert = {MM_MOVIE_CAPTION_INSERT, &bounds, 1, 0};
+    const MMMovieCaptionRequest remove = {MM_MOVIE_CAPTION_REMOVE, NULL, 0, 0};
+    const MMMovieCaptionRequest hide = {MM_MOVIE_CAPTION_HIDE, NULL, 0, 0};
+    MMMovieCaptionRequest select = {MM_MOVIE_CAPTION_SELECT, NULL, 0, 0};
+    Test t, other;
+    MMMovieCaptionServices services = {NULL, with_movie_edit_scene, new_caption, default_caption_font,
+                                       set_caption_font, release_caption, missing_caption, with_caption_edit};
     Obj *first, *second;
     init(&t);
-    scenes.open = &t;
-    content.edit.context = &t;
-    content.edit.scenes = &scenes;
-    content.caption_scene = &t.s;
-    content.new_caption = new_caption;
-    content.default_font = default_caption_font;
-    content.caption_font = set_caption_font;
-    content.attach_caption = attach_caption;
-    content.release_caption = release_caption;
-    content.visible_caption = visible_caption;
-    if (typed)
-    {
-        content.attach_caption = NULL;
-        content.visible_caption = NULL;
-        content.with_caption_edit = with_caption_edit;
-    }
-    CHECK(mm_movie_insert_caption(&t, 1, &content) && t.live == 1 && t.placement == 1);
+    services.context = &t;
+    CHECK(!mm_movie_edit_caption(&remove, &services) && t.caption_missing == 1);
+    CHECK(!mm_movie_edit_caption(&hide, &services) && t.caption_missing == 2);
+    t.caption_create_fail = 1;
+    CHECK(!mm_movie_edit_caption(&insert, &services) && !t.live && !t.owner.selected_text);
+    t.caption_create_fail = 0;
+    t.new_fail = 1;
+    CHECK(!mm_movie_edit_caption(&insert, &services) && !t.live && !t.owner.selected_text && !t.placement);
+    t.new_fail = 0;
+    CHECK(mm_movie_edit_caption(&insert, &services) == 1 && t.live == 1 && t.placement == 1);
     first = t.owner.selected_text;
-    first->hidden = 1;
+    CHECK(first->height == 20 && first->refs == 1 && t.movie_edit_binds == 5);
     first->caption.current = 0;
     clear(&t);
-    CHECK(mm_movie_insert_caption(&t, 1, &content) && t.live == 2 && t.placement == 2);
+    CHECK(mm_movie_edit_caption(&insert, &services) == 1 && t.live == 2 && t.placement == 2);
     second = t.owner.selected_text;
     CHECK(second != first);
     mm_scene_select_text(NULL, &t.s.selection);
-    mm_movie_select_caption(0, &content);
+    select.index = -1;
+    CHECK(!mm_movie_edit_caption(&select, &services) && !t.owner.selected_text);
+    select.index = 0;
+    CHECK(mm_movie_edit_caption(&select, &services) == 1);
     CHECK(t.owner.selected_text == second);
+    select.index = 1;
+    CHECK(!mm_movie_edit_caption(&select, &services) && t.owner.selected_text == second);
     clear(&t);
-    if (typed)
-    {
-        t.commit_fail = 1;
-        CHECK(!mm_movie_hide_caption(&content));
-        CHECK(t.owner.selected_text == second && mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) == 2 && !t.active);
-        t.commit_fail = 0;
-    }
-    CHECK(mm_movie_remove_caption(typed, &content));
+    t.commit_fail = 1;
+    CHECK(!mm_movie_edit_caption(&hide, &services));
+    CHECK(t.owner.selected_text == second && mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) == 2 && !t.active);
+    t.commit_fail = 0;
+    CHECK(mm_movie_edit_caption(&hide, &services) == 1);
     CHECK(!t.owner.selected_text && mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) == 1);
-    if (typed)
-    {
-        CHECK(t.active && !t.active->text.add && t.active->text.index == 1);
-        clear(&t);
-        t.caption_place_fail = 1;
-        CHECK(mm_movie_insert_caption(&t, 1, &content) == -21);
-        second = t.owner.selected_text;
-        CHECK(second && second->refs == 1 && t.live == 2 && t.placement == 2 &&
-              mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) == 2);
-        CHECK(t.active && t.active->text.add && t.active->text.index == 1);
-    }
+    CHECK(t.active && !t.active->text.add && t.active->text.index == 1);
+    clear(&t);
+    t.caption_place_fail = 1;
+    CHECK(mm_movie_edit_caption(&insert, &services) == -21);
+    second = t.owner.selected_text;
+    CHECK(second && second->refs == 1 && t.live == 2 && t.placement == 2 &&
+          mm_scene_member_count(&t.owner, MM_SCENE_TEXTS) == 2);
+    CHECK(t.active && t.active->text.add && t.active->text.index == 1);
+    init(&other);
+    t.scenes.open = &other;
+    CHECK(mm_movie_edit_caption(&insert, &services) == 1 && other.live == 1 && other.movie_edit_binds == 1);
+    clear(&other);
+    CHECK(mm_movie_edit_caption(&remove, &services) == 1 && !other.live && !other.owner.selected_text &&
+          t.owner.selected_text == second && t.live == 2);
+    t.scenes.open = NULL;
+    CHECK(!mm_movie_edit_caption(&insert, &services));
+    clean(&other);
     clean(&t);
 }
 static void test_actor(void)
@@ -1531,8 +1529,7 @@ int main(void)
 {
     test_actor();
     test_actor_clipboard();
-    test_movie_caption(0);
-    test_movie_caption(1);
+    test_movie_caption();
     test_text();
     test_public();
     test_actor_undo();

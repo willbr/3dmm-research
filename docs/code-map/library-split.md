@@ -5348,6 +5348,15 @@ in the scene. Deactivation delegates to the child.
 
 ### Text-box document transactions, undo and clipboard
 
+Studio's movie caption commands borrow one C89 scene binding for insertion,
+visible-index selection, removal and hiding. Insertion applies the default
+text height, commits scene membership and its undo, selects the caption and
+attaches it to the mouse. Placement failure releases the temporary reference
+and leaves the caption and history in the scene. An opening-frame cut uses
+membership undo in the bound scene. A later cut registers lifetime undo
+before shortening the visible range. Pointer and clipboard edits bind the
+caption's owning or destination scene through the same movie services.
+
 `text_box_edit.c` owns new/read factories, whole-document duplication, type/color
 and show/hide edit transactions, movie/parent undo registration and clearing,
 scene-index lookup, selection property application and formatting-mask queries.

@@ -25,21 +25,9 @@ extern "C"
         void *(*new_text_body)(void *template_object);
         void (*publish_text_body)(void *scene, void *previous, void *body);
         void (*text_replayed)(void *scene, void *actor);
-        void *(*new_caption)(void *scene, const void *bounds, int story);
-        MMI32 (*default_font)(void *);
-        void (*caption_font)(void *caption, MMI32);
-        int (*add_caption)(void *scene, void *caption), (*remove_caption)(void *scene, void *caption);
-        void (*select_caption)(void *scene, void *caption), (*attach_caption)(void *caption),
-            (*release_caption)(void *caption);
-        void *(*selected_caption)(void *scene), *(*caption_at)(void *scene, MMI32 index);
-        int (*hide_caption)(void *caption), (*visible_caption)(void *caption);
-        void (*missing_caption)(void *);
-        const struct MMSceneContentServices *caption_scene;
-        MMTextBoxEditScope with_caption_edit;
     } MMMovieContentServices;
     /* Initialized synchronous services and stable Movie/Scene owners are required.
-     * Counted names, caption bounds and font tags are borrowed. New captions
-     * return one owned reference. Scene add retains its own reference.
+     * Counted names and font tags are borrowed.
      * Authored local tags retain the active document cache. Material output is
      * defined once writing succeeds. Before that it is untouched and written=0
      * (native hosts may poison output).
@@ -52,14 +40,7 @@ extern "C"
      * Failed new roll-call insertion restores the actor but keeps the Movie ID
      * limit increment, so the consumed ID is not reused.
      * An easel supplies its costume batch to commit preview materials and
-     * register one undo entry with the template change.
-     * Caption scene edits and selection use the live scene binding when supplied.
-     * Caption placement and visibility use the scene's caption runtime scope.
-     * A negative placement status returns after releasing the movie's temporary
-     * reference. The inserted caption and its undo remain in the scene.
-     * Hiding uses the edit scope when supplied.
-     * Indexed caption selection scans visible captions in storage order and leaves
-     * selection unchanged for negative/out-of-range indexes. */
+     * register one undo entry with the template change. */
     int mm_movie_insert_material(MMMaterialOwner *material, MMTag *output, int *written,
                                        const MMMovieContentServices *);
     int mm_movie_insert_text(const MMStringValue *name, MMI32 shape, const MMTag *font,
@@ -70,10 +51,33 @@ extern "C"
      * revision retain their original ownership and Roll Call counts. */
     int mm_movie_exchange_text(void *actor, MMActorTextRevision *, MMMovieTitle *, MMI32 frame,
                                 const MMMovieContentServices *);
-    int mm_movie_insert_caption(const void *bounds, int story, const MMMovieContentServices *);
-    int mm_movie_remove_caption(int hide, const MMMovieContentServices *);
-    int mm_movie_hide_caption(const MMMovieContentServices *);
-    void mm_movie_select_caption(MMI32 index, const MMMovieContentServices *);
+    typedef enum MMMovieCaptionOperation
+    {
+        MM_MOVIE_CAPTION_INSERT, MM_MOVIE_CAPTION_REMOVE, MM_MOVIE_CAPTION_HIDE, MM_MOVIE_CAPTION_SELECT
+    } MMMovieCaptionOperation;
+    typedef struct MMMovieCaptionRequest
+    {
+        MMMovieCaptionOperation operation;
+        const MMTextBoxBounds *bounds;
+        int story;
+        MMI32 index;
+    } MMMovieCaptionRequest;
+    typedef struct MMMovieCaptionServices
+    {
+        void *context;
+        MMMovieSceneScope with_scenes;
+        void *(*create)(void *scene, const MMTextBoxBounds *, int story);
+        MMI32 (*default_height)(void *);
+        void (*set_height)(void *caption, MMI32);
+        void (*release)(void *caption);
+        void (*missing)(void *);
+        MMTextBoxEditScope with_edit;
+    } MMMovieCaptionServices;
+    /* New captions return one owned reference. Scene add retains its own.
+     * A negative placement status releases the temporary reference and keeps
+     * the inserted caption and its undo. Selection counts visible captions in
+     * roster order and leaves the selection unchanged on a missing index. */
+    int mm_movie_edit_caption(const MMMovieCaptionRequest *, const MMMovieCaptionServices *);
 #ifdef __cplusplus
 }
 #endif

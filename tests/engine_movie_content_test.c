@@ -1,4 +1,4 @@
-/* Movie content transaction ownership, failure prefixes and caption selection. */
+/* Movie material and 3D text transaction ownership and failure prefixes. */
 #include "mm/movie_content.h"
 #include "mm/frame_sound.h"
 #include "mm/material_resource.h"
@@ -32,14 +32,7 @@ enum
     ROLL_CHANGED,
     ACTOR_RELEASE,
     INSTALL_BODY,
-    DIRTY,
-    NEW_CAPTION,
-    DEFAULT_FONT,
-    FONT,
-    ADD_CAPTION,
-    SELECT_CAPTION,
-    ATTACH,
-    CAPTION_RELEASE
+    DIRTY
 };
 enum
 {
@@ -57,10 +50,7 @@ enum
     FAIL_APPEND,
     FAIL_HISTORY,
     FAIL_REGISTER,
-    FAIL_REPLAY,
-    FAIL_CAPTION,
-    FAIL_CAPTION_ADD,
-    FAIL_CAPTION_EDIT
+    FAIL_REPLAY
 };
 typedef struct Test Test;
 typedef struct Resource
@@ -74,11 +64,6 @@ typedef struct Actor
     int refs;
     MMActorOwner owner;
 } Actor;
-typedef struct Caption
-{
-    Test *test;
-    int refs, visible, font;
-} Caption;
 typedef struct Body
 {
     Test *test;
@@ -105,10 +90,8 @@ struct Test
     MMFrameSoundQueue undo_sounds;
     int registered, replayed;
     int template_refs, costume_attempts, roll_changes;
-    Caption captions[3], *selected;
     int fail, events[128], n, refs, opened, closed, textRefs, writes;
     int dirty, invalidates, bars, releases, installed, removeActor, nuked, cacheBegin, cacheEnd;
-    int captionCount, attached, missing, hidden, removed, queries, query[8];
     void *writtenResources, *openedResources;
 };
 static void note(Test *t, int e)
@@ -549,85 +532,6 @@ static void nuked(void *p)
 {
     ++((Test *)p)->nuked;
 }
-static void *new_caption(void *p, const void *bounds, int story)
-{
-    Test *t = p;
-    note(t, NEW_CAPTION);
-    if (bounds != t || story != 1 || t->fail == FAIL_CAPTION)
-        return 0;
-    t->captions[0].refs = 1;
-    return &t->captions[0];
-}
-static MMI32 default_font(void *p)
-{
-    note(p, DEFAULT_FONT);
-    return 23;
-}
-static void caption_font(void *p, MMI32 value)
-{
-    Caption *c = p;
-    note(c->test, FONT);
-    c->font = value;
-}
-static int add_caption(void *p, void *q)
-{
-    Test *t = p;
-    note(t, ADD_CAPTION);
-    ++t->captionCount;
-    if (t->fail == FAIL_CAPTION_ADD)
-        return 0;
-    ++((Caption *)q)->refs;
-    return 1;
-}
-static void select_caption(void *p, void *q)
-{
-    Test *t = p;
-    note(t, SELECT_CAPTION);
-    t->selected = q;
-}
-static void attach(void *p)
-{
-    Caption *c = p;
-    note(c->test, ATTACH);
-    ++c->test->attached;
-}
-static void release_caption(void *p)
-{
-    Caption *c = p;
-    note(c->test, CAPTION_RELEASE);
-    --c->refs;
-}
-static void *selected_caption(void *p)
-{
-    return ((Test *)p)->selected;
-}
-static int remove_caption(void *p, void *q)
-{
-    Test *t = p;
-    (void)q;
-    ++t->removed;
-    return t->fail != FAIL_CAPTION_EDIT;
-}
-static int hide_caption(void *p)
-{
-    Caption *c = p;
-    ++c->test->hidden;
-    return c->test->fail != FAIL_CAPTION_EDIT;
-}
-static int visible_caption(void *p)
-{
-    return ((Caption *)p)->visible;
-}
-static void *caption_at(void *p, MMI32 index)
-{
-    Test *t = p;
-    t->query[t->queries++] = index;
-    return index < 3 ? &t->captions[index] : 0;
-}
-static void missing(void *p)
-{
-    ++((Test *)p)->missing;
-}
 static void init(Test *t)
 {
     MMMovieContentServices *s = &t->s;
@@ -710,23 +614,6 @@ static void init(Test *t)
     s->new_text_body = new_text_body;
     s->publish_text_body = publish_text_body;
     s->text_replayed = text_replayed;
-    s->new_caption = new_caption;
-    s->default_font = default_font;
-    s->caption_font = caption_font;
-    s->add_caption = add_caption;
-    s->select_caption = select_caption;
-    s->attach_caption = attach;
-    s->release_caption = release_caption;
-    s->selected_caption = selected_caption;
-    s->caption_at = caption_at;
-    s->hide_caption = hide_caption;
-    s->remove_caption = remove_caption;
-    s->visible_caption = visible_caption;
-    s->missing_caption = missing;
-    t->captions[0].test = t;
-    t->captions[1].test = t;
-    t->captions[2].test = t;
-    t->captions[0].visible = t->captions[2].visible = 1;
 }
 static int material(void)
 {
@@ -1039,54 +926,10 @@ static int text_history(void)
     return 0;
 }
 
-static int captions(void)
-{
-    Test t;
-    int fault, hide;
-    for (fault = 0; fault < 3; ++fault)
-    {
-        init(&t);
-        t.fail = fault == 1 ? FAIL_CAPTION : fault == 2 ? FAIL_CAPTION_ADD : 0;
-        CHECK(mm_movie_insert_caption(&t, 1, &t.s) == !fault);
-        CHECK(t.captions[0].refs == !fault && t.attached == !fault && !t.dirty);
-        CHECK(t.captionCount == (fault != 1));
-        if (!fault)
-        {
-            const int events[] = {NEW_CAPTION,    DEFAULT_FONT, FONT,           ADD_CAPTION,
-                                  SELECT_CAPTION, ATTACH,       CAPTION_RELEASE};
-            CHECK(t.captions[0].font == 23 && t.selected == &t.captions[0] && t.n == 7 &&
-                  !memcmp(t.events, events, sizeof(events)));
-        }
-        else
-            CHECK(!t.selected);
-    }
-    for (hide = 0; hide < 2; ++hide)
-        for (fault = 0; fault < 3; ++fault)
-        {
-            init(&t);
-            if (fault != 1)
-                t.selected = &t.captions[2];
-            t.fail = fault == 2 ? FAIL_CAPTION_EDIT : 0;
-            CHECK(mm_movie_remove_caption(hide, &t.s) == !fault);
-            CHECK(t.missing == (fault == 1) && t.hidden == (hide && fault != 1) && t.removed == (!hide && fault != 1));
-        }
-    init(&t);
-    mm_movie_select_caption(-1, &t.s);
-    CHECK(!t.queries && !t.selected);
-    mm_movie_select_caption(1, &t.s);
-    CHECK(t.queries == 3 && t.query[0] == 0 && t.query[1] == 1 && t.query[2] == 2 && t.selected == &t.captions[2]);
-    t.queries = 0;
-    mm_movie_select_caption(2, &t.s);
-    CHECK(t.queries == 4 && t.query[3] == 3 && t.selected == &t.captions[2]);
-    t.queries = 0;
-    mm_movie_select_caption(0, &t.s);
-    CHECK(t.queries == 1 && t.selected == &t.captions[0]);
-    return 0;
-}
 int main(void)
 {
-    if (material() || inserting() || changing() || text_history() || captions())
+    if (material() || inserting() || changing() || text_history())
         return 1;
-    puts("Movie material/text/caption transactions and failure cleanup passed");
+    puts("Movie material and 3D text transactions and failure cleanup passed");
     return 0;
 }
