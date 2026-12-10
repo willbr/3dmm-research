@@ -139,7 +139,7 @@ struct Test
     void *actor_member;
     MMActorTrackEdit placement;
     Undo undo;
-    int view, inScene, fail, selectedCalls, selectionCalls, frame, actorBindings, sceneBindings;
+    int view, inScene, fail, selectionCalls, frame, actorBindings, sceneBindings, sceneScopes, contentBindings;
     int actorSeeks, actorSoundFrames, actorCelReads, failActorCel;
     MMI32 actorSeekFrame;
     int sceneDirty, sceneSoundFrames, movieSoundBindings, camera, cameraCloses;
@@ -158,13 +158,6 @@ struct Test
 static void event(Test *t, int e)
 {
     t->events[t->eventCount++] = e;
-}
-static void *selected(void *p)
-{
-    Test *t = p;
-    ++t->selectedCalls;
-    event(t, SELECT);
-    return t->selected;
 }
 static void scene_selection_changed(void *p)
 {
@@ -881,6 +874,8 @@ static void changed_row(void *p)
     ++t->rowChanges;
     event(t, ROLL_CHANGED);
 }
+static int with_actor_scene(void *p, MMMovieSceneOperation apply, void *request);
+
 static void init(Test *t)
 {
     MMMovieEditServices *s;
@@ -921,7 +916,7 @@ static void init(Test *t)
     t->undo_services.clear = clear;
     t->undo_services.notify = notify;
     t->s.undo = &t->undo_services;
-    s->selected_actor = selected;
+    s->with_scenes = with_actor_scene;
     s->first_view = view;
     s->new_actor = new_actor;
     s->actor_visible = visible;
@@ -942,7 +937,6 @@ static void init(Test *t)
     s->sound_external_child = 42;
     s->scene_edit = bind_scene_edit;
     s->scene_properties = bind_scene_properties;
-    s->frame = frame;
     s->last_actor_undo = last_actor_undo;
     s->place_actor = place;
     s->route_paste = bind_route_paste;
@@ -991,6 +985,13 @@ static void bind_actor_scene(void *p, MMSceneContentServices *out)
 {
     Test *t = p;
     MMSceneContentServices content = {0};
+    ++t->contentBindings;
+    t->scene_owner.selected_actor = t->selected;
+    t->scene_owner.data.currentFrame = t->frame;
+    t->actor_member = &t->actor;
+    t->scene_owner.members[MM_SCENE_ACTORS].count = t->inScene;
+    t->scene_owner.members[MM_SCENE_ACTORS].storage.buffers[0].data = (unsigned char *)&t->actor_member;
+    t->scene_owner.members[MM_SCENE_ACTORS].storage.buffers[0].capacity = sizeof(t->actor_member);
     content.context = t;
     content.events.owner = &t->scene_owner;
     content.actors = t->s.actors;
@@ -1003,17 +1004,18 @@ static void bind_actor_scene(void *p, MMSceneContentServices *out)
     content.selection.action_menu = scene_selection_changed;
     *out = content;
 }
+static void bind_scoped_scene_edit(void *p, MMSceneEditServices *out)
+{
+    *out = bind_scene_edit(p);
+}
 static int with_actor_scene(void *p, MMMovieSceneOperation apply, void *request)
 {
     Test *t = p;
     MMMovieSceneServices scenes = {0};
-    t->scene_owner.selected_actor = t->selected;
-    t->actor_member = &t->actor;
-    t->scene_owner.members[MM_SCENE_ACTORS].count = t->inScene;
-    t->scene_owner.members[MM_SCENE_ACTORS].storage.buffers[0].data = (unsigned char *)&t->actor_member;
-    t->scene_owner.members[MM_SCENE_ACTORS].storage.buffers[0].capacity = sizeof(t->actor_member);
+    ++t->sceneScopes;
     scenes.state = &t->scenes;
     scenes.bind_content = bind_actor_scene;
+    scenes.bind_edit = bind_scoped_scene_edit;
     return apply(request, &scenes);
 }
 static MMI32 actor_command(Test *t, MMMovieActorCommand command, MMI32 id, const MMTag *tag)
@@ -1022,7 +1024,6 @@ static MMI32 actor_command(Test *t, MMMovieActorCommand command, MMI32 id, const
     request.command = command;
     request.id = id;
     request.tag = tag;
-    t->s.with_scenes = with_actor_scene;
     return mm_movie_actor_command(&request, &t->s);
 }
 static int choosing(void)
@@ -1032,12 +1033,12 @@ static int choosing(void)
     int fault;
     init(&t);
     t.scenes.open = 0;
-    CHECK(actor_command(&t, MM_MOVIE_ACTOR_SELECTED, 0, NULL) == -1 && !t.selectedCalls);
+    CHECK(actor_command(&t, MM_MOVIE_ACTOR_SELECTED, 0, NULL) == -1 && t.sceneScopes == 1 && !t.contentBindings);
     init(&t);
     t.selected = 0;
-    CHECK(actor_command(&t, MM_MOVIE_ACTOR_SELECTED, 0, NULL) == -1);
+    CHECK(actor_command(&t, MM_MOVIE_ACTOR_SELECTED, 0, NULL) == -1 && t.contentBindings == 1);
     init(&t);
-    CHECK(actor_command(&t, MM_MOVIE_ACTOR_SELECTED, 0, NULL) == 5 && !t.selectedCalls);
+    CHECK(actor_command(&t, MM_MOVIE_ACTOR_SELECTED, 0, NULL) == 5 && t.contentBindings == 1);
     init(&t);
     t.view = 0;
     CHECK(!actor_command(&t, MM_MOVIE_ACTOR_CHOOSE, 5, NULL) && t.eventCount == 1 && t.events[0] == VIEW);
@@ -1102,9 +1103,10 @@ static int seed_edit_track(Test *t)
 static int listener_actor_edits(void)
 {
     const MMSoundLevelEdit edits[] = {{2, 16384, 0, 0}, {3, -1, 1, 1}};
+    static const MMTagServices tags = {0};
     MMMovieSoundTarget target = {0};
     MMMovieSoundLevelRequest request = {0};
-    Test t;
+    Test t, active;
     MMActorOwner *owner = &t.actor.stage.owner;
     int failure;
     init(&t);
@@ -1112,7 +1114,7 @@ static int listener_actor_edits(void)
     target.actor = &t.actor;
     request.target = &target;
     CHECK(mm_movie_edit_listener(&request, &t.s));
-    CHECK(t.clears == 1 && !t.actorBindings && !t.sceneBindings && !t.dirty);
+    CHECK(t.clears == 1 && !t.sceneScopes && !t.dirty);
     request.changes = edits;
     request.count = 2;
     for (failure = 0; failure <= 1; ++failure)
@@ -1121,7 +1123,12 @@ static int listener_actor_edits(void)
         MMActorEvent event = {MM_ACTOR_SOUND, 0, {0, 0, 0}};
         MMActorTrack original;
         MMActorMotionSound cached;
+        MMSoundQuery result = {0};
+        MMMovieSoundQueryRequest query;
         init(&t);
+        init(&active);
+        t.scenes.open = &active;
+        t.selected = &t.fresh;
         CHECK(seed_edit_track(&t));
         original = owner->track;
         owner->runtime.state.actionEvent = 0;
@@ -1129,15 +1136,26 @@ static int listener_actor_edits(void)
         event.nfrm = t.frame;
         regular.style = 2;
         regular.cel = -1;
+        regular.tag = t.actor.tag;
         regular.volume = motion.volume = 65536L;
         motion.style = 3;
         motion.cel = 2;
         CHECK(mm_actor_events_insert(owner->track.events, 1, sizeof(regular), &regular, &event));
         CHECK(mm_actor_events_insert(owner->track.events, 2, sizeof(motion), &motion, &event));
         CHECK(mm_actor_sounds_insert(&owner->sounds, &event, &motion));
+        query.target = &target;
+        query.style = regular.style;
+        query.motion_match = 0;
+        query.output = &result;
+        CHECK(mm_sound_tags_init(&result.tags, NULL, &tags));
+        CHECK(mm_movie_edit_query_sound(&query, &t.s));
+        CHECK(result.tags.count == 1 && result.volume == regular.volume &&
+              mm_sound_tags_at(&result.tags, 0)->number == regular.tag.number);
+        mm_sound_tags_dispose(&result.tags);
         t.failActorCel = failure ? 3 : 0;
         CHECK(mm_movie_edit_listener(&request, &t.s) == !failure);
-        CHECK(t.actorBindings == 1 && !t.sceneBindings && t.clears == !failure && !t.commits);
+        CHECK(t.actorBindings == 2 && !t.sceneBindings && t.clears == !failure && !t.commits);
+        CHECK(t.sceneScopes == 2 && t.contentBindings == 2 && !active.contentBindings && !active.actorBindings);
         CHECK(t.dirty == !failure && t.actorSoundFrames == !failure && !t.invalidates);
         CHECK(owner->track.route == original.route && (owner->track.events == original.events) == failure);
         CHECK(owner->runtime.state.nextEvent == 2 + failure && mm_actor_events_count(owner->track.events) == 2 + failure);
@@ -1223,6 +1241,7 @@ static int costume_batch(void)
 static int actor_edits(void)
 {
     Test t;
+    MMMovieScenes previous = {0};
     MMMovieEditRequest q;
     MMMovieSoundPlacement sound = {0};
     int kind, fail, type;
@@ -1243,6 +1262,7 @@ static int actor_edits(void)
             MMActorTrack original;
             const int has_undo = kind == MM_MOVIE_EDIT_COSTUME || kind == MM_MOVIE_EDIT_ACTOR_SOUND;
             init(&t);
+            t.s.scenes = &previous;
             CHECK(seed_edit_track(&t));
             original = owner->track;
             if (kind == MM_MOVIE_EDIT_ACTOR_SOUND)
@@ -1258,6 +1278,7 @@ static int actor_edits(void)
                 CHECK(mm_movie_edit_place_sound(&sound, &t.s) == !fail);
             else
                 CHECK(mm_movie_edit_actor(kind, &q, &t.s) == !fail);
+            CHECK(t.sceneScopes == 1 && t.contentBindings == 1);
             CHECK(t.dirty == (!fail && kind != MM_MOVIE_EDIT_ACTOR_SOUND));
             CHECK(t.invalidates == t.dirty && !t.nuked);
             if (t.invalidates)
@@ -1266,7 +1287,7 @@ static int actor_edits(void)
             CHECK(owner->runtime.state.cel == 6);
             if (kind == MM_MOVIE_EDIT_TIME)
             {
-                CHECK(t.events[0] == FRAME && t.events[1] == SELECT && t.lastUndoCalls == !fail);
+                CHECK(t.events[0] == APPLY && t.lastUndoCalls == !fail);
                 CHECK(t.actorSeeks == 1 && t.actorSeekFrame == 17 && owner->runtime.state.frame == 17);
                 CHECK(mm_actor_events_get_fixed(owner->track.events, 0, &event) && event.nfrm == 17);
             }
@@ -1321,7 +1342,7 @@ static int actor_edits(void)
     init(&t);
     q.factor = 0;
     CHECK(mm_movie_edit_actor(MM_MOVIE_EDIT_SQUASH, &q, &t.s) && !t.actorBindings && !t.dirty &&
-          t.selectedCalls == 1);
+          t.contentBindings == 1);
     for (type = 0; type < 8; ++type)
     {
         init(&t);
@@ -1347,9 +1368,10 @@ static int actor_edits(void)
     stage_fixture_dispose(&t.actor.stage);
     init(&t);
     t.selected = NULL;
-    CHECK(!mm_movie_step_actor_time(1, &t.s) && t.selectedCalls == 1 && !t.actorBindings && !t.lastUndoCalls && !t.dirty);
+    CHECK(!mm_movie_step_actor_time(1, &t.s) && t.contentBindings == 1 && !t.actorBindings && !t.lastUndoCalls &&
+          !t.dirty);
     t.scenes.open = NULL;
-    CHECK(!mm_movie_step_actor_time(-1, &t.s) && t.eventCount == 2);
+    CHECK(!mm_movie_step_actor_time(-1, &t.s) && t.sceneScopes == 2 && t.contentBindings == 1 && !t.eventCount);
     init(&t);
     t.selected = 0;
     CHECK(!actor_command(&t, MM_MOVIE_ACTOR_STAGE, -1, NULL) && t.error == MM_MOVIE_EDIT_NO_ACTOR && !t.selectionCalls);
@@ -1378,6 +1400,26 @@ static int actor_edits(void)
     }
     return 0;
 }
+static int retime_after_scene_change(void)
+{
+    Test movie, next;
+    init(&movie);
+    init(&next);
+    next.actor.id = 22;
+    next.frame = 43;
+    CHECK(seed_edit_track(&movie) && seed_edit_track(&next));
+    movie.undoCount = 1;
+    CHECK(mm_movie_step_actor_time(1, &movie.s));
+    CHECK(movie.actorSeekFrame == 10 && movie.undo.actor_state.last_frame == 10 && !next.actorSeeks);
+    movie.scenes.open = &next;
+    CHECK(mm_movie_step_actor_time(-2, &movie.s));
+    CHECK(next.actorSeekFrame == 41 && movie.undo.actor_state.last_frame == 41);
+    CHECK(movie.actorSeeks == 1 && next.actorSeeks == 1 && movie.contentBindings == 1 && next.contentBindings == 1);
+    CHECK(movie.actor.stage.owner.runtime.first == 10 && next.actor.stage.owner.runtime.first == 41);
+    stage_fixture_dispose(&movie.actor.stage);
+    stage_fixture_dispose(&next.actor.stage);
+    return 0;
+}
 static void cursor(void *p) { event(p, CURSOR); }
 static void size_sound(void *p, int alternate) { event(p, alternate ? SIZE_SOUND_ALTERNATE : SIZE_SOUND); }
 static void world_dirty(void *p) { event(p, WORLD_DIRTY); }
@@ -1386,8 +1428,8 @@ static void drag_release(void *p, void *handle) { (void)p; release_undo(handle);
 
 static int actor_drag(void)
 {
-    static const int rotate_steps[] = {SELECT, APPLY, DIRTY, INVALIDATE, COMMIT, UNDO_RELEASE, WORLD_DIRTY, MARK_VIEWS, CURSOR};
-    static const int failure_steps[] = {SELECT, APPLY, WORLD_DIRTY, MARK_VIEWS, CURSOR};
+    static const int rotate_steps[] = {APPLY, DIRTY, INVALIDATE, COMMIT, UNDO_RELEASE, WORLD_DIRTY, MARK_VIEWS, CURSOR};
+    static const int failure_steps[] = {APPLY, WORLD_DIRTY, MARK_VIEWS, CURSOR};
     Test t;
     MMActorDragUndoServices undo = {0};
     MMSceneSelectionServices selection = {0};
@@ -1416,6 +1458,7 @@ static int actor_drag(void)
         const unsigned short angle = axis == 1 ? 130 : 65406;
         const int axes[] = {MM_MATRIX_X, MM_MATRIX_Y, MM_MATRIX_Z};
         init(&t);
+        t.selected = &t.fresh;
         CHECK(seed_edit_track(&t));
         memset(&drag, 0, sizeof(drag));
         drag.undo.single = &t.undo;
@@ -1433,7 +1476,7 @@ static int actor_drag(void)
         CHECK(mm_actor_events_get_payload(t.actor.stage.owner.track.events, 1, &actual) &&
               !memcmp(&actual, &expected, sizeof(actual)));
         CHECK(!drag.undo.single && drag.undo.group == &t.copy && t.undo.refs == 1);
-        CHECK(t.eventCount == 9 && !memcmp(t.events, rotate_steps, sizeof(rotate_steps)));
+        CHECK(!t.sceneScopes && t.eventCount == 8 && !memcmp(t.events, rotate_steps, sizeof(rotate_steps)));
         stage_fixture_dispose(&t.actor.stage);
     }
 
@@ -1443,7 +1486,7 @@ static int actor_drag(void)
     drag.undo.single = &t.undo;
     t.fail = FAIL_APPLY;
     mm_movie_actor_drag_sample(&drag, &input, &services);
-    CHECK(drag.undo.single == &t.undo && t.eventCount == 5 && !memcmp(t.events, failure_steps, sizeof(failure_steps)));
+    CHECK(drag.undo.single == &t.undo && t.eventCount == 4 && !memcmp(t.events, failure_steps, sizeof(failure_steps)));
     CHECK(mm_actor_events_count(t.actor.stage.owner.track.events) == 1);
     stage_fixture_dispose(&t.actor.stage);
 
@@ -1467,7 +1510,7 @@ static int actor_drag(void)
             CHECK(mm_actor_events_get_fixed(t.actor.stage.owner.track.events, 1, &event) &&
                   event.aet == (squash ? MM_ACTOR_STRETCH : MM_ACTOR_SIZE) && t.bars == !squash);
             CHECK((squash ? state->transform.aevpull.rScaleX : state->transform.rScaleStep) == factor);
-            CHECK(t.events[0] == (tick == 0 ? SIZE_SOUND : tick == 3 ? SIZE_SOUND_ALTERNATE : SELECT));
+            CHECK(t.events[0] == (tick == 0 ? SIZE_SOUND : tick == 3 ? SIZE_SOUND_ALTERNATE : APPLY));
             CHECK(t.events[t.eventCount - 1] == CURSOR);
             stage_fixture_dispose(&t.actor.stage);
         }
@@ -1690,7 +1733,7 @@ static int pasting(void)
         t.scene_owner.selected_actor = &t.actor;
         t.selected = &t.fresh;
         CHECK(paste_route(&t, t.fresh.stage.owner.track.route) == !fault);
-        CHECK(t.clipboardScopes == 1 && t.clipboardBindings == 1 && !t.selectedCalls && !t.placeCalls);
+        CHECK(t.clipboardScopes == 1 && t.clipboardBindings == 1 && !t.placeCalls);
         CHECK(!t.copy.refs && t.undo.refs == !fault && t.dirty == !fault && t.invalidates == !fault);
         CHECK(mm_actor_path_count(t.actor.stage.owner.track.route) == (fault ? 1 : 2));
         CHECK(mm_actor_events_count(t.actor.stage.owner.track.events) == (fault ? 1 : 4));
@@ -1722,7 +1765,7 @@ static int pasting(void)
     t.fresh.stage.owner.runtime.actor = 6;
     t.fresh.stage.owner.runtime.state.cel = 123;
     CHECK(!paste_route(&t, t.fresh.stage.owner.track.route) && !t.undoOnFresh && t.undo.actor_state.actor_id == 5 &&
-          t.scene_owner.selected_actor == &t.fresh && !t.selectedCalls && !t.copy.refs && !t.dirty);
+          t.scene_owner.selected_actor == &t.fresh && !t.copy.refs && !t.dirty);
     CHECK(mm_actor_path_count(t.actor.stage.owner.track.route) == 1 &&
           mm_actor_events_count(t.actor.stage.owner.track.events) == 1);
     CHECK(t.fresh.stage.owner.runtime.state.cel == 123 && mm_actor_path_count(t.fresh.stage.owner.track.route) == 2 &&
@@ -2038,10 +2081,6 @@ static void save_background_archive(void *p)
 {
     ++((Test *)p)->archiveSaves;
 }
-static void bind_background_edit(void *p, MMSceneEditServices *out)
-{
-    *out = bind_scene_edit(p);
-}
 static MMMovieSceneServices background_scenes(Test *t)
 {
     MMMovieSceneServices s = {0};
@@ -2057,7 +2096,7 @@ static MMMovieSceneServices background_scenes(Test *t)
     s.seek_first = background_first;
     s.current_frame = background_frame;
     s.seek_frame = background_seek;
-    s.bind_edit = bind_background_edit;
+    s.bind_edit = bind_scoped_scene_edit;
     s.close = s.retain = s.release = ignore_change;
     s.sound_frame = s.scene_change = s.invalidate = ignore_change;
     s.edit = edit_background_movie;
@@ -9356,7 +9395,7 @@ int main(void)
         view_undo_commands() || registration() || choosing() || actor_edits() ||
         costume_batch() || studio_listener() || studio_recorder() || studio_text_easel() || studio_actor_easel() ||
         studio_easel_lifecycle() || studio_easel_launch() || studio_actor_preview_scene() || studio_actor_preview_camera() ||
-        listener_actor_edits() || actor_drag() ||
+        listener_actor_edits() || retime_after_scene_change() || actor_drag() ||
         scene_edits() || pasting() || clipboard() || insertion() || backgrounds())
         return 1;
     puts("Movie actor/scene edits, placement, sound defaults, clipboard and undo control passed");

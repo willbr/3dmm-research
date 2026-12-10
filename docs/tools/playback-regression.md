@@ -46535,3 +46535,35 @@ repeated. Studio timing differed, and Marcus timing and continuous image
 comparison remained inconclusive.
 
 Evidence is in `tmp/c89-movie-actor-scene-scope`.
+
+## C89 selected actor scene edits (10 December 2026)
+
+Studio binds the active scene for rotation, resize, squash, retiming, costume
+and actor sound placement. Drag samples reuse the gesture's bound selection.
+The Listener queries and changes sounds on its captured scene or actor.
+The C fixtures exercise a retime across two scenes with distinct current
+frames and actors, wrapped frame arithmetic, drag undo ordering, actor sound
+edits, and Listener queries and rollback with another scene active.
+
+All 28 selected SDL x64 and 26 standalone x86 checks passed, including strict
+C89 and the Marcus C89 check. The native movie edit, movie content, scene
+content, and 15 actor and caption traces matched on x64 and Classic x86.
+Studio and Marcus rebuilt, and Marcus relaunched. The x64 verification build
+linked executables without debug symbols to limit disk use. The original
+linker settings were restored afterward.
+
+Live Studio verified transform undo and redo from a second scene, repeated
+Sooner and Later commands, Costume Changer edits, motion and queued sounds,
+and Listener volume and removal for actor and scene sounds. It reopened all
+seven saved movies. Their bytes and the observed state matched the baseline.
+
+Both ports reproduced all 64 previous seek images. Each matched 54 retail
+images, with the same differences in the costume, sound, Listener and
+transform cases. Playback suite `20261210T020859Z-badbaa09` completed 18
+runs across six movies. Both ports presented the same 64 frame positions as
+retail, and SDL matched all five retail sound requests. Previous comparison
+verdicts repeated. SDL timing and both ports' mixed PCM in the two audible
+movies still differed from retail. Marcus timing and sound request observation
+and both ports' continuous image alignment remained inconclusive.
+
+Evidence is in `tmp/c89-selected-actor-scene-scope`.

@@ -539,7 +539,6 @@ MMMovieEditServices Movie::_EditServices()
     s.context = this; s.data = &_data; s.scenes = &_scenes;
     s.rollcall = _RollCallServices();
     s.with_scenes = _WithScenes;
-    s.selected_actor = [](void *p) -> void * { return static_cast<PScene>(p)->PactrSelected(); };
     s.first_view = [](void *p) -> void * { return static_cast<PMovieView>(static_cast<PMovie>(p)->PddgGet(0)); };
     s.new_actor = [](void *, const MMTag *value) -> void * { TAG tag; TagFromCore(&tag, *value); return Actor::PactrNew(&tag); };
     s.actor_visible = [](void *p) -> int { return static_cast<PActor>(p)->FIsInView(); };
@@ -552,7 +551,6 @@ MMMovieEditServices Movie::_EditServices()
     TrashVar(&s.sound_external_child);
     s.scene_edit = [](void *p) { return static_cast<PScene>(p)->_EditServices(); };
     s.scene_properties = [](void *p) { return static_cast<PScene>(p)->_PropertyServices(); };
-    s.frame = [](void *p) -> MMI32 { return static_cast<PScene>(p)->Nfrm(); };
     s.last_actor_undo = [](void *p) -> MMActorUndoState * {
         auto movie = static_cast<PMovie>(p);
         if (movie->CundbUndo() <= 0)

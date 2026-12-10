@@ -5602,8 +5602,15 @@ use the movie's scoped scene services. The same membership operations handle
 3D text insertion and removal when its text is cleared. Existing placement and
 undo ordering continues through the C89 scene roster and actor owner.
 
-Next, move selected-actor transforms, retiming, costume and sound edits onto
-the same scene binding. Verify target selection and history after scene changes.
+Selected-actor transforms, retiming, costume and sound placement use the
+movie's scoped scene binding. Retiming reads the bound scene's frame when
+the edit begins. Single-actor drags use the selection already bound for the
+gesture. The Listener queries and applies level changes to the scene and
+actor captured when it opened.
+
+Next, move camera, pause, transition and background sound placement onto
+the scoped scene services. Verify scene targets, sound preview and edit
+history, then remove the replaced movie edit callbacks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

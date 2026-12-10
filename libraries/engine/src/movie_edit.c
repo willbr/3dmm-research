@@ -3050,10 +3050,11 @@ static int insert_actor(const MMTag *tag, const MMSceneContentServices *scene, c
     changed(1, s);
     return 1;
 }
-static MMActorTransactionServices actor_transaction(void *actor, const MMMovieEditServices *s)
+static MMActorTransactionServices actor_transaction(void *actor, const MMActorOwnerServices *actors,
+                                                    const MMMovieEditServices *s)
 {
     MMActorTransactionServices transaction;
-    transaction.actors = s->actors;
+    transaction.actors = *actors;
     transaction.undo = s->actor_undo(actor);
     return transaction;
 }
@@ -3075,8 +3076,7 @@ static int stage_actor(MMI32 id, const MMSceneContentServices *scene, const MMMo
         return 0;
     }
     stage = scene->stage(actor);
-    transaction.actors = scene->actors;
-    transaction.undo = s->actor_undo(actor);
+    transaction = actor_transaction(actor, &scene->actors, s);
     if (!mm_actor_transaction_stage(actor, 1, &stage, &transaction))
         return 0;
     changed(0, s);
@@ -3140,23 +3140,15 @@ MMI32 mm_movie_actor_command(const MMMovieActorRequest *request, const MMMovieEd
     return request->command == MM_MOVIE_ACTOR_SELECTED ? -1 : 0;
 }
 
-static int edit_time(MMI32 target, int relative, const MMMovieEditServices *s)
+static int edit_time(void *actor, MMI32 current, MMI32 target, int relative,
+                     const MMActorOwnerServices *actors, const MMMovieEditServices *s)
 {
-    void *scene = s->scenes->open;
-    void *actor;
-    MMI32 current;
     MMActorUndoState *undo;
     MMActorTransformEditServices transform;
     MMActorOwner *owner;
-    if (!scene)
-        return 0;
-    current = s->frame(scene);
-    actor = s->selected_actor(scene);
-    if (!actor)
-        return 0;
     if (relative)
         target = mm_fixed_add(current, target);
-    owner = s->actors.owner(s->actors.context, actor);
+    owner = actors->owner(actors->context, actor);
     transform = s->transform(actor);
     if (!mm_actor_owner_shift_time(owner, mm_fixed_sub(target, current), &transform))
         return 0;
@@ -3167,48 +3159,102 @@ static int edit_time(MMI32 target, int relative, const MMMovieEditServices *s)
     return 1;
 }
 
-int mm_movie_step_actor_time(MMI32 frames, const MMMovieEditServices *s)
-{
-    return edit_time(frames, 1, s);
-}
-
-static int transform_actor(void *actor, int kind, const MMMovieEditRequest *input, const MMMovieEditServices *s)
+static int transform_actor(void *actor, int kind, const MMMovieEditRequest *input,
+                           const MMActorOwnerServices *actors, const MMMovieEditServices *s)
 {
     MMActorStretch stretch;
-    MMActorOwner *owner = s->actors.owner(s->actors.context, actor);
-    const MMActorTransformEditServices edit = s->transform(actor);
+    MMActorOwner *owner;
+    MMActorTransformEditServices edit;
+    int applied;
+    if (kind == MM_MOVIE_EDIT_SQUASH && input->factor == 0)
+        return 1;
+    if (!actor)
+        return 0;
+    owner = actors->owner(actors->context, actor);
+    edit = s->transform(actor);
     switch (kind)
     {
     case MM_MOVIE_EDIT_ROTATE:
-        return mm_actor_owner_rotate(owner, input->rotation, input->forward, 0, &edit);
+        applied = mm_actor_owner_rotate(owner, input->rotation, input->forward, 0, &edit);
+        break;
     case MM_MOVIE_EDIT_SQUASH:
         stretch.rScaleX = stretch.rScaleZ = input->factor;
         stretch.rScaleY = mm_fixed_div(65536L, input->factor);
-        return mm_actor_owner_pull(owner, &stretch, &edit);
+        applied = mm_actor_owner_pull(owner, &stretch, &edit);
+        break;
     default:
-        return mm_actor_owner_scale(owner, input->factor, &edit);
+        applied = mm_actor_owner_scale(owner, input->factor, &edit);
+        break;
+    }
+    if (applied)
+        changed(kind == MM_MOVIE_EDIT_SCALE, s);
+    return applied;
+}
+
+typedef struct MovieSoundAccess
+{
+    const void *request;
+    const MMMovieEditServices *services;
+} MovieSoundAccess;
+
+static int query_sound_in_scene(void *context, const MMMovieSceneServices *scenes)
+{
+    const MovieSoundAccess *access = context;
+    const MMMovieSoundQueryRequest *request = access->request;
+    const MMMovieSoundTarget *target = request->target;
+    if (target->actor)
+    {
+        MMSceneContentServices content;
+        const MMActorOwner *owner;
+        MMActorState state;
+        const MMActorMotionServices motion = mm_actor_track_motion_services();
+        MMActorSoundEditServices edit;
+        scenes->bind_content(target->scene, &content);
+        owner = content.actors.owner(content.actors.context, target->actor);
+        state = owner->runtime.state;
+        edit = access->services->actor_sound(target->actor);
+        return mm_actor_sound_query(&state, &owner->sounds, owner->track.events, request->style,
+                                    request->motion_match, request->output, &motion, &edit);
+    }
+    else
+    {
+        MMSceneEditServices edit;
+        scenes->bind_edit(target->scene, &edit);
+        return mm_scene_sound_query(request->style, request->output, &edit.sound);
     }
 }
 
 int mm_movie_edit_query_sound(const void *context, const MMMovieEditServices *s)
 {
     const MMMovieSoundQueryRequest *request = context;
-    const MMMovieSoundTarget *target = request->target;
-    if (!target->scene)
+    MovieSoundAccess access;
+    if (!request->target->scene)
         return 0;
+    access.request = request;
+    access.services = s;
+    return s->with_scenes(s->context, query_sound_in_scene, &access);
+}
+
+static int edit_listener_in_scene(void *context, const MMMovieSceneServices *scenes)
+{
+    const MovieSoundAccess *access = context;
+    const MMMovieSoundLevelRequest *request = access->request;
+    const MMMovieSoundTarget *target = request->target;
     if (target->actor)
     {
-        const MMActorOwner *owner = s->actors.owner(s->actors.context, target->actor);
-        const MMActorState state = owner->runtime.state;
-        const MMActorMotionServices motion = mm_actor_track_motion_services();
-        const MMActorSoundEditServices edit = s->actor_sound(target->actor);
-        return mm_actor_sound_query(&state, &owner->sounds, owner->track.events, request->style,
-                                    request->motion_match, request->output, &motion, &edit);
+        MMSceneContentServices content;
+        MMActorOwner *owner;
+        MMActorSoundEditServices edit;
+        scenes->bind_content(target->scene, &content);
+        owner = content.actors.owner(content.actors.context, target->actor);
+        edit = access->services->actor_sound(target->actor);
+        return mm_actor_transaction_sound_levels(owner, request->changes, request->count, &edit, content.actors.tags);
     }
     else
     {
-        const MMSceneEditServices edit = s->scene_edit(target->scene);
-        return mm_scene_sound_query(request->style, request->output, &edit.sound);
+        MMSceneEditServices edit;
+        scenes->bind_edit(target->scene, &edit);
+        return mm_scene_sound_apply_levels(request->changes, request->count, &edit.sound);
     }
 }
 
@@ -3217,54 +3263,62 @@ int mm_movie_edit_listener(const void *context, const MMMovieEditServices *s)
     const MMMovieSoundLevelRequest *request = context;
     const MMSoundLevelEdit *changes = request->changes;
     const MMU32 count = request->count;
-    void *scene = request->target->scene, *actor = request->target->actor;
+    MovieSoundAccess access;
     MMU32 i;
-    if (!scene || !s->undo || (count && !changes))
+    int applied;
+    if (!request->target->scene || !s->undo || (count && !changes))
         return 0;
     for (i = 0; i < count; ++i)
     {
         const MMSoundLevelEdit *change = &changes[i];
         if (!change->remove && (change->volume < 0 || change->volume > 65536L))
             return 0;
-        if (actor && change->style != MM_SOUND_STYLE_SPEECH && change->style != MM_SOUND_STYLE_EFFECT)
+        if (request->target->actor && change->style != MM_SOUND_STYLE_SPEECH && change->style != MM_SOUND_STYLE_EFFECT)
             return 0;
     }
-    if (count && actor)
+    if (count)
     {
-        const MMActorSoundEditServices edit = s->actor_sound(actor);
-        MMActorOwner *owner = s->actors.owner(s->actors.context, actor);
-        if (!mm_actor_transaction_sound_levels(owner, changes, count, &edit, s->actors.tags))
-            return 0;
-    }
-    else if (count)
-    {
-        const MMSceneEditServices edit = s->scene_edit(scene);
-        if (!mm_scene_sound_apply_levels(changes, count, &edit.sound))
-            return 0;
+        access.request = request;
+        access.services = s;
+        applied = s->with_scenes(s->context, edit_listener_in_scene, &access);
+        if (applied <= 0)
+            return applied;
     }
     mm_movie_undo_clear(s->undo);
     return 1;
 }
 
-int mm_movie_edit_actor(int kind, const MMMovieEditRequest *input, const MMMovieEditServices *s)
+typedef struct MovieSelectedActorEdit
 {
-    void *actor;
-    if (kind == MM_MOVIE_EDIT_TIME)
-        return edit_time(input->frame, 0, s);
-    actor = s->selected_actor(s->scenes->open);
+    const MMMovieEditServices *services;
+    const MMMovieEditRequest *input;
+    int kind, relative;
+} MovieSelectedActorEdit;
+
+static int selected_actor_edit_in_scene(void *context, const MMMovieSceneServices *scenes)
+{
+    const MovieSelectedActorEdit *request = context;
+    const MMMovieEditServices *s = request->services;
+    const MMMovieEditRequest *input = request->input;
+    const int kind = request->kind;
+    void *scene = scenes->state->open, *actor;
+    MMSceneContentServices content;
+    if (!scene)
+        return 0;
+    scenes->bind_content(scene, &content);
+    actor = content.selection.owner->selected_actor;
+    if (kind == MM_MOVIE_EDIT_ROTATE || kind == MM_MOVIE_EDIT_SCALE || kind == MM_MOVIE_EDIT_SQUASH)
+        return transform_actor(actor, kind, input, &content.actors, s);
+    if (!actor)
+        return 0;
     switch (kind)
     {
-    case MM_MOVIE_EDIT_ROTATE:
-    case MM_MOVIE_EDIT_SCALE:
-    case MM_MOVIE_EDIT_SQUASH:
-        if (kind == MM_MOVIE_EDIT_SQUASH && input->factor == 0)
-            return 1;
-        if (!transform_actor(actor, kind, input, s))
-            return 0;
-        break;
+    case MM_MOVIE_EDIT_TIME:
+        return edit_time(actor, content.events.owner->data.currentFrame, input->frame, request->relative,
+                         &content.actors, s);
     case MM_MOVIE_EDIT_COSTUME:
     {
-        const MMActorTransactionServices transaction = actor_transaction(actor, s);
+        const MMActorTransactionServices transaction = actor_transaction(actor, &content.actors, s);
         const MMActorCostumeEditServices edit = s->costume(actor);
         const MMActorSubrouteEditServices replay = s->subroute(actor);
         MMActorCostumeChange change = {0};
@@ -3275,11 +3329,12 @@ int mm_movie_edit_actor(int kind, const MMMovieEditRequest *input, const MMMovie
         change.custom = input->custom;
         if (!mm_actor_transaction_costume(actor, &change, &edit, &replay, &transaction))
             return 0;
-        break;
+        changed(0, s);
+        return 1;
     }
     case MM_MOVIE_EDIT_ACTOR_SOUND:
     {
-        const MMActorTransactionServices transaction = actor_transaction(actor, s);
+        const MMActorTransactionServices transaction = actor_transaction(actor, &content.actors, s);
         const MMActorSoundEditServices edit = s->actor_sound(actor);
         return mm_actor_transaction_sound(actor, input->tag, input->loop, input->queue, input->cel != 0,
                                           input->volume, input->style, s->sound_external_child,
@@ -3288,8 +3343,28 @@ int mm_movie_edit_actor(int kind, const MMMovieEditRequest *input, const MMMovie
     default:
         return 0;
     }
-    changed(kind == MM_MOVIE_EDIT_SCALE, s);
-    return 1;
+}
+
+int mm_movie_edit_actor(int kind, const MMMovieEditRequest *input, const MMMovieEditServices *s)
+{
+    MovieSelectedActorEdit request;
+    request.services = s;
+    request.input = input;
+    request.kind = kind;
+    request.relative = 0;
+    return s->with_scenes(s->context, selected_actor_edit_in_scene, &request);
+}
+
+int mm_movie_step_actor_time(MMI32 frames, const MMMovieEditServices *s)
+{
+    MMMovieEditRequest input = {0};
+    MovieSelectedActorEdit request;
+    input.frame = frames;
+    request.services = s;
+    request.input = &input;
+    request.kind = MM_MOVIE_EDIT_TIME;
+    request.relative = 1;
+    return s->with_scenes(s->context, selected_actor_edit_in_scene, &request);
 }
 
 static void drag_compose(MMMovieActorDrag *drag, const MMMovieActorDragInput *input,
@@ -3370,7 +3445,7 @@ void mm_movie_actor_drag_sample(MMMovieActorDrag *drag, const MMMovieActorDragIn
             changed(kind == MM_MOVIE_EDIT_SCALE, s->movie);
         }
     }
-    else if (mm_movie_edit_actor(kind, &request, s->movie))
+    else if (transform_actor(s->selection->owner->selected_actor, kind, &request, &s->movie->actors, s->movie))
         mm_actor_drag_undo_commit(&drag->undo, 1, s->undo);
 
     s->world_dirty(s->view);
@@ -3383,7 +3458,7 @@ int mm_movie_edit_place_sound(const void *context, const MMMovieEditServices *s)
     const MMMovieSoundPlacement *sound = context;
     MMMovieEditRequest edit = {0};
     MMTag tag;
-    if (!sound->tag || !s->scenes->open)
+    if (!sound->tag || (!sound->actor && !s->scenes->open))
         return 0;
     tag = *sound->tag;
     if (tag.sid != 0)

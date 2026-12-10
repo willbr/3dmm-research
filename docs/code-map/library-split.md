@@ -6409,6 +6409,20 @@ retail `actor-event-edit` capture. Each port's 60 seek image hashes matched
 its previous build (`20261120T020904Z-3802926f`), with camera indices matching
 retail. The 12 SDL playback sound events also matched retail.
 
+### Selected actor editing
+
+`movie_edit.c` binds the open scene's content services for actor transforms,
+retiming, costume changes and sound placement. The C scene owner supplies
+the primary actor and the frame at the start of a retime. Relative steps and
+the last Sooner or Later undo record use that frame even when the actor's
+seek publishes another frame. Single-actor transform drags use the selection
+already bound for the pointer sample before committing drag history.
+
+The Listener binds the scene and optional actor captured when the easel
+opened. Actor queries and level edits borrow that scene's actor services.
+Scene sound queries and level edits use its sound editing services. An
+accepted batch clears movie history after applying its changes.
+
 ### Actor stage entrance and removal
 
 `actor_stage_edit.c` owns `FAddOnStageCore`, `FRemFromStageCore` and

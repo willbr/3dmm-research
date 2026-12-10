@@ -56,7 +56,6 @@ extern "C"
         MMMovieScenes *scenes;
         MMMovieRollCallServices rollcall;
         MMMovieSceneScope with_scenes;
-        void *(*selected_actor)(void *scene);
         void *(*first_view)(void *), *(*new_actor)(void *, const MMTag *);
         int (*actor_visible)(void *actor);
         MMActorOwnerServices actors;
@@ -68,7 +67,6 @@ extern "C"
         MMU32 sound_external_child; /* Unused child field for external sound sources. */
         MMSceneEditServices (*scene_edit)(void *scene);
         MMScenePropertyServices (*scene_properties)(void *scene);
-        MMI32 (*frame)(void *scene);
         struct MMActorUndoState *(*last_actor_undo)(void *);
         void (*place_actor)(void *view, int entire_scene, MMActorTrackEdit *entrance);
         MMActorRoutePasteServices (*route_paste)(void *actor);
@@ -100,6 +98,7 @@ extern "C"
 
     typedef struct MMMovieSoundTarget
     {
+        /* Scene and actor captured when the Listener was opened. */
         void *scene, *actor;
     } MMMovieSoundTarget;
     typedef struct MMMovieSoundQueryRequest
