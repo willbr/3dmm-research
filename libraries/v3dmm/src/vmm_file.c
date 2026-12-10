@@ -198,6 +198,12 @@ const MMVxpPackage *mm_vmm_package_metadata(const MMVmmPackage *package)
     return &package->metadata;
 }
 
+void mm_vmm_package_take_metadata(MMVmmPackage *package, MMVxpPackage *output)
+{
+    *output = package->metadata;
+    memset(&package->metadata, 0, sizeof(package->metadata));
+}
+
 MMVxpResult mm_vmm_package_materialize(MMVmmPackage *package, const char *directory,
                                       MMVxpMaterializeMember report, void *context)
 {

@@ -97,6 +97,8 @@ MMNativeFileMatch mm_native_file_match_utf8(void *source_file, const char *sourc
 enum { MM_NATIVE_DIRECTORY_CREATED, MM_NATIVE_DIRECTORY_EXISTS, MM_NATIVE_DIRECTORY_ERROR };
 int mm_native_directory_create_exclusive_utf8(const char *);
 int mm_native_directory_remove_utf8(const char *);
+/* Move a complete staged directory to a new name on the same filesystem. */
+int mm_native_directory_publish_utf8(const char *source, const char *destination);
 int mm_native_make_directory(const MMNativePathChar *);
 int mm_native_make_directories(const MMNativePathChar *);
 int mm_native_delete_directory(const MMNativePathChar *);

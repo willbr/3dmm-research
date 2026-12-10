@@ -47456,3 +47456,31 @@ statuses matched suite `20261210T114023Z-0d589190`. The existing sampled-audio
 and timing differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-native-vxp-sqlite`.
+
+## C89 VXP staging and publication (10 December 2026)
+
+The native installer stages, validates and hashes the archive and its
+chunky members before publishing the directory and catalogue row. The
+format regression simulated an interruption after directory publication.
+A corrupt cached member prevented adoption and retained its bytes. After
+restoring the member, the installer adopted the directory and preserved
+an unrelated file stored alongside it. Neither attempt left a pending
+stage. The install and POSIX file sources cross-compiled in strict C89
+for Linux.
+
+All 49 selected SDL x64 checks and eight headless Marcus checks passed.
+The x86 engine, strict C89, VXP database, Marcus content and VMM checks
+also passed. Studio's nine workflows reproduced six VMM files and three
+installed VXP manifests byte for byte. The Marcus non-ASCII workspace
+checks reproduced six sound saves, 48 storyboard payloads and child
+links, seven seek images, four scene ranges and dependency order. Marcus
+relaunched after rebuilding.
+
+Older capture media was compressed in place and the run used a 220 MiB
+free-space guard. Retail suite `20261210T120725Z-9bc0696e` completed all 18
+runs, including 12 fresh Studio and Marcus captures. All 136 seek results
+and 54 comparison statuses matched suite `20261210T115231Z-41168490`.
+The existing sampled-audio and timing differences and inconclusive
+comparisons persisted.
+
+Evidence is in `tmp/c89-native-vxp-install`.

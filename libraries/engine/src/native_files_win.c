@@ -379,6 +379,11 @@ int mm_native_path_rename_utf8(const char *source, const char *destination)
     return result;
 }
 
+int mm_native_directory_publish_utf8(const char *source, const char *destination)
+{
+    return mm_native_path_rename_utf8(source, destination);
+}
+
 #ifdef FILE_RENAME_FLAG_POSIX_SEMANTICS
 static int replace_shared_file(const WCHAR *source, const WCHAR *destination)
 {

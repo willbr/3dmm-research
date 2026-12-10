@@ -37,6 +37,8 @@ typedef void (*MMVmmPackageError)(void *, MMVxpResult, MMZip *, MMU32 failed_slo
 MMVmmResult mm_vmm_package_open(const MMVmmRetainedDependency *, MMVmmPackage **,
                                MMVmmPackageError report, void *context);
 const MMVxpPackage *mm_vmm_package_metadata(const MMVmmPackage *);
+/* Transfer the metadata to an empty owner before releasing the ZIP. */
+void mm_vmm_package_take_metadata(MMVmmPackage *, MMVxpPackage *);
 MMVxpResult mm_vmm_package_materialize(MMVmmPackage *, const char *directory,
                                       MMVxpMaterializeMember, void *context);
 void mm_vmm_package_close(MMVmmPackage *);

@@ -571,7 +571,8 @@ target_compile_features(mm-content PUBLIC cxx_std_17)
 target_include_directories(mm-content PUBLIC "${PROJECT_SOURCE_DIR}/libraries/content/include")
 add_library(mm-v3dmm-native STATIC
   libraries/v3dmm/src/zip.c libraries/v3dmm/src/vxp_zip.c libraries/v3dmm/src/vmm_file.c
-  libraries/v3dmm/src/vmm_source.c libraries/v3dmm/src/vmm_work.c libraries/v3dmm/src/vxp_database.c)
+  libraries/v3dmm/src/vmm_source.c libraries/v3dmm/src/vmm_work.c libraries/v3dmm/src/vxp_database.c
+  libraries/v3dmm/src/vxp_install.c)
 set_target_properties(mm-v3dmm-native PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 target_include_directories(mm-v3dmm-native PUBLIC "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include")
 include(SQLiteDependency)
@@ -2224,6 +2225,11 @@ if(BUILD_TESTING)
       -I "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include" -isystem "${package_sqlite_SOURCE_DIR}"
       "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src/vxp_database.c"
       "${PROJECT_SOURCE_DIR}/tests/vxp_database_test.c")
+    add_test(NAME vxp-install-c89-syntax COMMAND "${ENGINE_C89_COMPILER}"
+      -std=c89 -pedantic-errors -Werror=declaration-after-statement -fsyntax-only
+      -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
+      -I "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include"
+      "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src/vxp_install.c")
   endif()
   if(ENGINE_C89_COMPILER)
     get_target_property(vxp_miniz_source miniz SOURCE_DIR)

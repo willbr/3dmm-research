@@ -1,0 +1,404 @@
+/* Licensed under the MIT License. */
+#include "mm/vxp_install.h"
+#include "mm/native_stage.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const MMWide start = {0, 0};
+static const char archive_leaf[] = "package.vxp";
+static const char manifest_leaf[] = "content.json";
+
+static int add_digest(void *context, const void *bytes, size_t count)
+{
+    mm_sha256_update(context, bytes, count);
+    return 1;
+}
+
+static int digest_input(const MMNativeInput *input, char digest[MM_SHA256_TEXT_BYTES])
+{
+    MMNativeInputRange range;
+    MMSha256 hash;
+    MMVmmReader reader = {NULL, {0, 0}, mm_native_input_read_at};
+    MMVmmTransfer transfer = {NULL, add_digest, NULL};
+    if (!mm_native_input_range(input, start, input->length, &range))
+        return 0;
+    mm_sha256_init(&hash);
+    reader.context = &range;
+    reader.length = range.length;
+    transfer.context = &hash;
+    if (mm_vmm_transfer(&reader, start, reader.length, &transfer) != MM_VMM_OK)
+        return 0;
+    mm_sha256_digest(&hash, digest);
+    return 1;
+}
+
+int mm_vxp_file_digest(const char *path, char digest[MM_SHA256_TEXT_BYTES])
+{
+    MMNativeInput input = {0};
+    int ok;
+    if (!mm_native_input_open_nofollow(&input, path))
+        return 0;
+    ok = digest_input(&input, digest);
+    mm_native_input_close(&input);
+    return ok;
+}
+
+static char *path_buffer(const char *directory, size_t leaf_capacity, char **leaf)
+{
+    const size_t length = strlen(directory);
+    char *path;
+    size_t prefix = length;
+    if (length > (size_t)-1 - leaf_capacity - 1)
+        return NULL;
+    path = malloc(length + leaf_capacity + 1);
+    if (!path)
+        return NULL;
+    memcpy(path, directory, length);
+    if (!length || !mm_native_is_separator(directory[length - 1]))
+        path[prefix++] = mm_native_separator();
+    *leaf = path + prefix;
+    return path;
+}
+
+typedef struct FileRecords
+{
+    const MMVxpInstallServices *services;
+    MMVxpInstallResult *result;
+    MMVxpFiles *files;
+    char *path, *leaf;
+    MMVxpInstallStatus failure;
+    int recovering;
+} FileRecords;
+
+static int read_chunky_at(void *context, MMU32 offset, void *bytes, size_t count)
+{
+    MMWide position;
+    position.low = offset;
+    position.high = 0;
+    return mm_native_input_read_at(context, position, bytes, count);
+}
+
+static MMVxpInstallStatus inspect_member(const char *path, const MMVxpMember *member,
+                                         MMVxpInstallResult *result, char digest[MM_SHA256_TEXT_BYTES])
+{
+    const unsigned short one = 1;
+    MMChunkPolicy policy = {0, 0, 516};
+    MMNativeInput input = {0};
+    MMNativeInputRange range;
+    MMReadStream stream;
+    MMVxpInstallStatus status = MM_VXP_INSTALL_CHUNKY;
+    policy.native_big_endian = *(const unsigned char *)&one == 0;
+    result->chunky = MM_CHUNK_ARCHIVE_INDEX;
+    if (!mm_native_input_open_nofollow(&input, path))
+        return status;
+    if (!input.length.high && input.length.low == member->bytes.low && !member->bytes.high &&
+        mm_native_input_range(&input, start, input.length, &range))
+    {
+        stream.context = &range;
+        stream.length = input.length.low;
+        stream.read_at = read_chunky_at;
+        result->chunky = mm_chunk_archive_validate(&stream, &policy, MM_VXP_DEFAULT_MEMBER_BYTES,
+                                                   member->kind == MM_VXP_THUMBNAILS);
+        if (result->chunky == MM_CHUNK_ARCHIVE_OK)
+            status = digest_input(&input, digest) ? MM_VXP_INSTALL_OK : MM_VXP_INSTALL_HASH;
+    }
+    mm_native_input_close(&input);
+    return status;
+}
+
+static int record_member(void *context, const MMVxpMember *member, const char *filename)
+{
+    FileRecords *records = context;
+    char digest[MM_SHA256_TEXT_BYTES];
+    MMVxpFile row;
+    if (records->recovering)
+    {
+        if (!records->services->expected_hash(records->services->context, filename, digest) ||
+            !mm_sha256_text_valid(digest, MM_SHA256_TEXT_BYTES - 1) || digest[MM_SHA256_TEXT_BYTES - 1])
+            records->failure = MM_VXP_INSTALL_MANIFEST;
+    }
+    else
+    {
+        strcpy(records->leaf, filename);
+        records->failure = inspect_member(records->path, member, records->result, digest);
+    }
+    if (records->failure != MM_VXP_INSTALL_OK)
+        return 0;
+    row.name = member->name;
+    row.filename = filename;
+    row.hash = digest;
+    row.stamp = "";
+    row.bytes.low = member->bytes.low;
+    row.bytes.high = (MMI32)member->bytes.high;
+    row.verified = 0;
+    if (!mm_vxp_files_append(records->files, &row))
+        records->failure = MM_VXP_INSTALL_MEMORY;
+    return records->failure == MM_VXP_INSTALL_OK;
+}
+
+static MMVxpFiles *archive_records(const char *hash, MMWide length)
+{
+    MMVxpFiles *files = mm_vxp_files_create();
+    MMVxpFile row = {"", archive_leaf, NULL, "", {0, 0}, 0};
+    row.hash = hash;
+    row.bytes = length;
+    if (files && !mm_vxp_files_append(files, &row))
+    {
+        mm_vxp_files_close(files);
+        files = NULL;
+    }
+    return files;
+}
+
+static int compare_leaves(const void *a, const void *b)
+{
+    const MMVxpFile *const *left = a, *const *right = b;
+    return strcmp((*left)->filename, (*right)->filename);
+}
+
+static MMVxpInstallStatus write_manifest(const char *path, const MMVxpFiles *files)
+{
+    const size_t count = mm_vxp_files_count(files) - 1;
+    const MMVxpFile **members = malloc(count * sizeof(*members));
+    char line[sizeof("  \"\": \"\",\n") + MM_VXP_CONTENT_FILENAME_CAPACITY + MM_SHA256_TEXT_BYTES];
+    void *file;
+    size_t i;
+    int ok;
+    if (!members)
+        return MM_VXP_INSTALL_MEMORY;
+    for (i = 0; i < count; ++i)
+        members[i] = mm_vxp_files_at(files, i + 1);
+    qsort(members, count, sizeof(*members), compare_leaves);
+    file = mm_native_file_create_output(path);
+    ok = file && mm_native_file_write_exact(file, "{\n", 2);
+    for (i = 0; ok && i < count; ++i)
+    {
+        const int bytes = sprintf(line, "  \"%s\": \"%s\"%s\n", members[i]->filename, members[i]->hash,
+                                  i + 1 < count ? "," : "");
+        ok = mm_native_file_write_exact(file, line, (size_t)bytes);
+    }
+    free(members);
+    if (file)
+    {
+        ok = ok && mm_native_file_write_exact(file, "}\n", 2);
+        if (!mm_native_file_close_checked(file) || !ok)
+        {
+            mm_native_path_delete_utf8(path);
+            ok = 0;
+        }
+    }
+    return ok ? MM_VXP_INSTALL_OK : MM_VXP_INSTALL_MANIFEST;
+}
+
+static MMVmmResult copy_archive(const MMVmmRetainedDependency *input, const char *path)
+{
+    MMVmmSourceRange range;
+    MMVmmResult status = mm_vmm_source_open_range(input->archive, input->archive_offset, input->archive_length, &range);
+    if (status == MM_VMM_OK)
+    {
+        const MMVmmReader reader = mm_vmm_source_range_reader(&range);
+        status = mm_vmm_copy_file(path, &reader);
+        mm_vmm_source_range_close(&range);
+    }
+    return status;
+}
+
+static MMVmmResult open_package(const MMVmmRetainedDependency *row, MMVmmPackage **package,
+                               const MMVmmWriteHooks *errors)
+{
+    return mm_vmm_package_open(row, package, errors ? errors->package_error : NULL, errors ? errors->context : NULL);
+}
+
+static MMVmmResult open_archive(const char *archive, MMVmmSource **staged, MMVmmPackage **package,
+                                const MMVmmWriteHooks *errors)
+{
+    MMVmmRetainedDependency row = {0};
+    MMVmmResult status = mm_vmm_source_open(archive, staged);
+    if (status != MM_VMM_OK)
+        return status;
+    row.archive = *staged;
+    row.archive_length = mm_vmm_source_length(*staged);
+    return open_package(&row, package, errors);
+}
+
+static MMVxpInstallStatus recover_records(const char *destination, const MMVxpPackage *package, FileRecords *records)
+{
+    char *leaf, *path = path_buffer(destination, sizeof(manifest_leaf), &leaf);
+    int ok;
+    if (!path)
+        return MM_VXP_INSTALL_MEMORY;
+    strcpy(leaf, manifest_leaf);
+    ok = records->services->read_manifest(records->services->context, path);
+    free(path);
+    if (!ok)
+        return MM_VXP_INSTALL_HOST;
+    records->recovering = 1;
+    ok = mm_vxp_materialize(package, record_member, records);
+    return ok ? MM_VXP_INSTALL_OK : records->failure;
+}
+
+static void clear_stage_files(FileRecords *records, int extracted, int manifest_written)
+{
+    size_t i;
+    if (extracted)
+        for (i = 1; i < mm_vxp_files_count(records->files); ++i)
+        {
+            strcpy(records->leaf, mm_vxp_files_at(records->files, i)->filename);
+            mm_native_path_delete_utf8(records->path);
+        }
+    if (manifest_written)
+    {
+        strcpy(records->leaf, manifest_leaf);
+        mm_native_path_delete_utf8(records->path);
+    }
+}
+
+MMVxpInstallStatus mm_vxp_install(MMVxpDatabase *db, const char *root, const MMVmmPackageCatalog *installed,
+                                  const MMVmmRetainedDependency *input, const MMVxpInstallServices *services,
+                                  MMVxpInstallResult *result)
+{
+    MMNativeStage *stage;
+    MMVmmSource *staged = NULL;
+    MMVmmPackage *package = NULL;
+    MMVxpPackage metadata = {0};
+    const MMVxpPackage *loaded;
+    const MMVmmCatalogEntry *existing;
+    FileRecords files = {0}, recovered = {0};
+    MMVxpInstallStatus status;
+    MMVxpInstallation entry;
+    MMVxpFiles *verified;
+    char *destination = NULL, *destination_leaf;
+    MMWide length;
+    int stage_status, archive_written = 0, extracted = 0, manifest_written = 0, published = 0, present, created;
+
+    memset(result, 0, sizeof(*result));
+    if (!input || !input->archive)
+    {
+        result->source = MM_VMM_INVALID_RANGE;
+        return MM_VXP_INSTALL_SOURCE;
+    }
+    result->source = open_package(input, &package, services->package_errors);
+    if (result->source != MM_VMM_OK)
+        return MM_VXP_INSTALL_SOURCE;
+    mm_vmm_package_close(package);
+    package = NULL;
+
+    stage = mm_native_stage_open(root, ".pending-", archive_leaf, &stage_status);
+    if (!stage)
+        return stage_status == MM_NATIVE_STAGE_MEMORY ? MM_VXP_INSTALL_MEMORY : MM_VXP_INSTALL_STAGE;
+    result->source = copy_archive(input, mm_native_stage_path(stage));
+    status = MM_VXP_INSTALL_SOURCE;
+    if (result->source != MM_VMM_OK)
+        goto done;
+    archive_written = 1;
+    result->source = open_archive(mm_native_stage_path(stage), &staged, &package, services->package_errors);
+    if (result->source != MM_VMM_OK)
+        goto done;
+    loaded = mm_vmm_package_metadata(package);
+    length = mm_vmm_source_length(staged);
+    status = MM_VXP_INSTALL_HASH;
+    if (!mm_vxp_file_digest(mm_native_stage_path(stage), result->hash))
+        goto done;
+    existing = mm_vmm_package_catalog_match(installed, loaded->name, NULL);
+    if (existing)
+    {
+        if (!strcmp(existing->id, result->hash))
+            status = MM_VXP_INSTALL_EXISTING;
+        else
+        {
+            services->name_conflict(services->context, loaded->name);
+            status = MM_VXP_INSTALL_HOST;
+        }
+        goto done;
+    }
+    present = services->location(services->context, result->hash);
+    status = MM_VXP_INSTALL_HOST;
+    if (present < 0)
+        goto done;
+    status = MM_VXP_INSTALL_MEMORY;
+    destination = path_buffer(root, sizeof(result->hash), &destination_leaf);
+    if (!destination)
+        goto done;
+    strcpy(destination_leaf, result->hash);
+
+    if (!present)
+    {
+        files.services = services;
+        files.result = result;
+        files.files = archive_records(result->hash, length);
+        files.path = path_buffer(mm_native_stage_directory(stage), MM_VXP_CONTENT_FILENAME_CAPACITY, &files.leaf);
+        if (!files.files || !files.path)
+            goto done;
+        result->extract = mm_vmm_package_materialize(package, mm_native_stage_directory(stage), record_member, &files);
+        status = files.failure ? files.failure : MM_VXP_INSTALL_EXTRACT;
+        if (result->extract != MM_VXP_OK)
+            goto done;
+        extracted = 1;
+        strcpy(files.leaf, manifest_leaf);
+        status = write_manifest(files.path, files.files);
+        if (status != MM_VXP_INSTALL_OK)
+            goto done;
+        manifest_written = 1;
+    }
+    mm_vmm_package_take_metadata(package, &metadata);
+    mm_vmm_package_close(package);
+    package = NULL;
+    mm_vmm_source_close(staged);
+    staged = NULL;
+
+    if (!present)
+    {
+        published = mm_native_directory_publish_utf8(mm_native_stage_directory(stage), destination);
+        if (!published)
+        {
+            present = services->location(services->context, result->hash);
+            status = present < 0 ? MM_VXP_INSTALL_HOST : MM_VXP_INSTALL_PUBLISH;
+            if (present <= 0)
+                goto done;
+        }
+    }
+    verified = files.files;
+    if (present)
+    {
+        recovered.services = services;
+        recovered.files = archive_records(result->hash, length);
+        status = MM_VXP_INSTALL_MEMORY;
+        if (!recovered.files)
+            goto done;
+        status = recover_records(destination, &metadata, &recovered);
+        if (status != MM_VXP_INSTALL_OK)
+            goto done;
+        verified = recovered.files;
+    }
+    status = MM_VXP_INSTALL_HOST;
+    mm_vxp_files_sort(verified);
+    if (!services->verify(services->context, result->hash, verified))
+        goto done;
+    entry.hash = result->hash;
+    entry.name = metadata.name;
+    entry.author = metadata.author;
+    entry.short_name = metadata.short_name;
+    entry.error = "";
+    entry.enabled = 1;
+    status = MM_VXP_INSTALL_DATABASE;
+    if (mm_vxp_db_install(db, &entry, verified, &created))
+        status = created ? MM_VXP_INSTALL_OK : MM_VXP_INSTALL_EXISTING;
+
+done:
+    mm_vmm_package_close(package);
+    mm_vmm_source_close(staged);
+    mm_vxp_dispose(&metadata);
+    if (!published)
+    {
+        clear_stage_files(&files, extracted, manifest_written);
+        if (archive_written)
+            mm_native_path_delete_utf8(mm_native_stage_path(stage));
+    }
+    mm_native_stage_close(stage);
+    mm_vxp_files_close(recovered.files);
+    mm_vxp_files_close(files.files);
+    free(files.path);
+    free(destination);
+    return status;
+}

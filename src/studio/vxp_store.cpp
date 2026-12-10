@@ -1,12 +1,10 @@
 // Licensed under the MIT License.
 #include "studio_vxp_store.h"
-#include "pack_archive.h"
-#include "pack_hash.h"
+#include "mm/vxp_install.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <exception>
 #include <fstream>
-#include <random>
 #include <stdexcept>
 #include <set>
 namespace StudioV3dmm
@@ -33,13 +31,6 @@ fs::path Checked(const fs::path &root, const std::string &hash)
     Require(!fs::is_symlink(path), "VXP installation is a symbolic link");
     Require(fs::weakly_canonical(path).parent_path() == fs::canonical(root), "VXP installation escaped its store");
     return path;
-}
-void Validate(const fs::path &path)
-{
-    const auto result = StudioPacks::CheckArchive(path, 256u * 1024 * 1024, path.extension() == ".3th");
-    Require(result != MM_CHUNK_ARCHIVE_GRAPH, "VXP content has an invalid child graph");
-    Require(result != MM_CHUNK_ARCHIVE_PAYLOAD, "Invalid VXP chunk payload");
-    Require(result == MM_CHUNK_ARCHIVE_OK, "Invalid VXP chunky content");
 }
 MMWide FileBytes(std::uintmax_t bytes)
 {
@@ -76,6 +67,22 @@ MMVxpInstallation DatabaseRow(const Installation &entry)
             entry.shortName.c_str(), entry.error.c_str(), entry.enabled};
 }
 
+Json ReadManifest(const fs::path &path)
+{
+    Require(!fs::is_symlink(path) && fs::file_size(path) <= 4 * 1024 * 1024, "Invalid VXP content manifest");
+    std::ifstream stream(path);
+    auto content = Json::parse(stream);
+    Require(content.is_object(), "Invalid VXP content hashes");
+    return content;
+}
+
+std::string ManifestHash(const Json &manifest, const std::string &leaf)
+{
+    const auto hash = manifest.at(leaf).get<std::string>();
+    Require(HashIdentity(hash), "Invalid installed VXP content hash");
+    return hash;
+}
+
 Installation ReadMetadata(const fs::path &root, const std::string &hash, bool enabled)
 {
     const auto directory = Checked(root, hash);
@@ -83,12 +90,7 @@ Installation ReadMetadata(const fs::path &root, const std::string &hash, bool en
     Require(!fs::is_symlink(archive), "Installed VXP archive is a symbolic link");
     const auto range = V::WholeFile(archive);
     const auto package = V::ReadPackage(range);
-    const auto manifestPath = directory / "content.json";
-    Require(!fs::is_symlink(manifestPath) && fs::file_size(manifestPath) <= 4 * 1024 * 1024,
-            "Invalid VXP content manifest");
-    std::ifstream stream(manifestPath);
-    const auto manifest = Json::parse(stream);
-    Require(manifest.is_object(), "Invalid VXP content hashes");
+    const auto manifest = ReadManifest(directory / "content.json");
     Installation result{package.name, package.author, hash, enabled, archive, CreatePackageFiles(),
                         package.shortName, {}, directory};
     AppendFile(*result.files, "", "package.vxp", hash, "", range.length, false);
@@ -98,8 +100,7 @@ Installation ReadMetadata(const fs::path &root, const std::string &hash, bool en
         if (extension != ".3cn" && extension != ".3th")
             continue;
         const auto filename = std::to_string(member.index) + extension;
-        const auto expected = manifest.at(filename).get<std::string>();
-        Require(HashIdentity(expected), "Invalid installed VXP content hash");
+        const auto expected = ManifestHash(manifest, filename);
         AppendFile(*result.files, member.name, filename, expected, "", member.bytes, false);
     }
     mm_vxp_files_sort(result.files.get());
@@ -182,9 +183,7 @@ bool VerifyFiles(const fs::path &root, const std::string &hash, MMVxpFiles *file
             auto &state = *static_cast<FileAccess *>(context);
             try
             {
-                const auto digest = StudioPacks::HashFile(state.path);
-                std::copy_n(digest.c_str(), MM_SHA256_TEXT_BYTES, output);
-                return 1;
+                return mm_vxp_file_digest(state.path.u8string().c_str(), output);
             }
             catch (...) { state.error = std::current_exception(); return 0; }
         }};
@@ -204,6 +203,83 @@ bool VerifyFiles(const fs::path &root, const std::string &hash, MMVxpFiles *file
     case MM_VXP_FILES_MEMORY: throw std::bad_alloc();
     }
     throw std::runtime_error("Cannot verify VXP files");
+}
+
+struct InstallAccess
+{
+    const fs::path &root;
+    Json manifest;
+    std::exception_ptr error;
+
+    template<class Operation> int Call(int failure, Operation operation) noexcept
+    {
+        try { return operation(); }
+        catch (...) { error = std::current_exception(); return failure; }
+    }
+
+    MMVxpInstallServices Services(const MMVmmWriteHooks &hooks)
+    {
+        return {this,
+            [](void *context, const char *hash) noexcept -> int {
+                auto &store = *static_cast<InstallAccess *>(context);
+                return store.Call(-1, [&] { return fs::exists(Checked(store.root, hash)); });
+            },
+            [](void *context, const char *path) noexcept -> int {
+                auto &store = *static_cast<InstallAccess *>(context);
+                return store.Call(0, [&] { store.manifest = ReadManifest(fs::u8path(path)); return 1; });
+            },
+            [](void *context, const char *leaf, char *output) noexcept -> int {
+                auto &store = *static_cast<InstallAccess *>(context);
+                return store.Call(0, [&] {
+                    const auto digest = ManifestHash(store.manifest, leaf);
+                    std::copy_n(digest.c_str(), MM_SHA256_TEXT_BYTES, output);
+                    return 1;
+                });
+            },
+            [](void *context, const char *hash, MMVxpFiles *files) noexcept -> int {
+                auto &store = *static_cast<InstallAccess *>(context);
+                return store.Call(0, [&] { VerifyFiles(store.root, hash, files, true); return 1; });
+            },
+            [](void *context, const char *name) noexcept {
+                auto &store = *static_cast<InstallAccess *>(context);
+                try { throw std::runtime_error(std::string("A different VXP with this name is already installed: ") + name); }
+                catch (...) { store.error = std::current_exception(); }
+            },
+            &hooks};
+    }
+};
+
+void CheckInstall(MMVxpInstallStatus status, const MMVxpInstallResult &result, const MMVxpDatabase &database,
+                  const V::PublicationChecks &checks)
+{
+    switch (status)
+    {
+    case MM_VXP_INSTALL_OK:
+    case MM_VXP_INSTALL_EXISTING: return;
+    case MM_VXP_INSTALL_MEMORY: throw std::bad_alloc();
+    case MM_VXP_INSTALL_STAGE: throw std::runtime_error("Cannot create VXP staging directory");
+    case MM_VXP_INSTALL_SOURCE:
+        if (result.source == MM_VMM_NO_MEMORY)
+            throw std::bad_alloc();
+        checks.Check(result.source);
+        break;
+    case MM_VXP_INSTALL_HASH: throw std::runtime_error("Cannot hash staged VXP content");
+    case MM_VXP_INSTALL_CHUNKY:
+        if (result.chunky == MM_CHUNK_ARCHIVE_GRAPH)
+            throw std::runtime_error("VXP content has an invalid child graph");
+        if (result.chunky == MM_CHUNK_ARCHIVE_PAYLOAD)
+            throw std::runtime_error("Invalid VXP chunk payload");
+        throw std::runtime_error("Invalid VXP chunky content");
+    case MM_VXP_INSTALL_EXTRACT:
+        if (result.extract == MM_VXP_MEMORY)
+            throw std::bad_alloc();
+        throw std::runtime_error(mm_vxp_error(result.extract));
+    case MM_VXP_INSTALL_MANIFEST: throw std::runtime_error("Cannot save or read VXP content hashes");
+    case MM_VXP_INSTALL_PUBLISH: throw std::runtime_error("Cannot publish VXP installation");
+    case MM_VXP_INSTALL_DATABASE: ThrowCatalogError(*mm_vxp_db_error(&database));
+    case MM_VXP_INSTALL_HOST: break;
+    }
+    throw std::runtime_error("Cannot install VXP package");
 }
 } // namespace
 
@@ -316,76 +392,22 @@ Installation Store::Resolve(const std::string &hash, bool forceValidation)
 }
 Installation Store::Install(const MM::V3dmm::Range &source)
 {
-    auto package = V::ReadPackage(source);
-    auto stage = root / (".pending-" + std::to_string(std::random_device{}()));
-    Require(fs::create_directory(stage), "Cannot create VXP staging directory");
-    std::vector<fs::path> owned;
-    try
-    {
-        auto archive = stage / "package.vxp";
-        owned.push_back(archive);
-        V::Copy(source, archive);
-        package = V::ReadPackage(V::WholeFile(archive));
-        auto hash = StudioPacks::HashFile(archive);
-        for (const auto &entry : entries)
-            if (V::Fold(entry.name) == V::Fold(package.name))
-            {
-                Require(entry.hash == hash, "A different VXP with this name is already installed: " + package.name);
-                fs::remove(archive);
-                fs::remove(stage);
-                return Resolve(entry.hash);
-            }
-        auto destination = Checked(root, hash);
-        if (!fs::exists(destination))
-        {
-            // Record every potential member before extraction, including partial writes.
-            for (const auto &member : package.members)
-            {
-                auto ext = V::Extension(member.name);
-                if (ext == ".3cn" || ext == ".3th")
-                    owned.push_back(stage / (std::to_string(member.index) + ext));
-            }
-            auto files = V::Materialize(V::WholeFile(archive), stage);
-            Json manifest = Json::object();
-            for (const auto &file : files)
-            {
-                Validate(file.second);
-                manifest[file.second.filename().u8string()] = StudioPacks::HashFile(file.second);
-            }
-            owned.push_back(stage / "content.json");
-            std::ofstream record(owned.back(), std::ios::binary);
-            record << manifest.dump(2) << '\n';
-            record.close();
-            Require(bool(record), "Cannot save VXP content hashes");
-            fs::rename(stage, destination);
-            owned.clear();
-        }
-        else
-        {
-            fs::remove(archive);
-            fs::remove(stage);
-        }
-        auto metadata = ReadMetadata(root, hash, true);
-        VerifyFiles(root, hash, metadata.files.get(), true);
-        const auto entry = DatabaseRow(metadata);
-        int created;
-        CheckCatalog(*catalog, mm_vxp_db_install(catalog.get(), &entry, metadata.files.get(), &created));
+    auto input = V::CreateDependencies();
+    V::AppendDependency(*input, "VXP", source);
+    V::PublicationChecks checks;
+    const auto hooks = checks.Hooks();
+    InstallAccess access{root, {}, {}};
+    const auto services = access.Services(hooks);
+    MMVxpInstallResult result;
+    const auto status = mm_vxp_install(catalog.get(), root.u8string().c_str(), identities.get(),
+                                       mm_vmm_dependency_list_at(input.get(), 0), &services, &result);
+    if (access.error)
+        std::rethrow_exception(access.error);
+    CheckInstall(status, result, *catalog, checks);
+    if (status == MM_VXP_INSTALL_OK ||
+        mm_vmm_package_catalog_find(identities.get(), result.hash) == MM_VMM_NO_CATALOG_ENTRY)
         ReloadCatalog();
-        return created ? metadata : Resolve(hash);
-    }
-    catch (...)
-    {
-        // No recursive deletion; preserve anything not created by this import.
-        for (const auto &path : owned)
-        {
-            std::error_code ignored;
-            fs::remove(path, ignored);
-        }
-        std::error_code ignored;
-        if (fs::is_directory(stage, ignored) && fs::is_empty(stage, ignored))
-            fs::remove(stage, ignored);
-        throw;
-    }
+    return Resolve(result.hash);
 }
 void Store::SetEnabled(const std::string &hash, bool enabled)
 {

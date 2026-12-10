@@ -650,6 +650,26 @@ void CatalogTests(const fs::path &root)
     Check(incomplete.Resolve(one.hash).MemberCount() == 2 && incomplete.Entries().front().error.empty());
     Check(repairCatalog == incomplete.CatalogSnapshot() &&
           mm_vmm_package_catalog_at(repairCatalog, 0)->short_name == one.shortName);
+
+    // Retry after publication stopped between the directory rename and the SQLite write.
+    const auto orphan = root / "orphan";
+    StudioV3dmm::Store interrupted(orphan);
+    const auto published = orphan / one.hash;
+    fs::copy(one.archive.parent_path(), published, fs::copy_options::recursive);
+    const auto cachedMember = published / one.MemberPath("fixture.3cn").filename();
+    const auto goodMember = Read(cachedMember);
+    auto invalidMember = goodMember;
+    invalidMember.back() ^= 1;
+    Write(cachedMember, invalidMember);
+    Write(published / "keep.txt", "unrelated");
+    Reject([&] { interrupted.Install(V::WholeFile(root / "one.vxp")); });
+    Check(interrupted.Entries().empty() && Read(cachedMember) == invalidMember);
+    Write(cachedMember, goodMember);
+    const auto adopted = interrupted.Install(V::WholeFile(root / "one.vxp"));
+    Check(adopted.hash == one.hash && adopted.archive == published / "package.vxp" &&
+          Read(adopted.MemberPath("fixture.3cn")) == goodMember && Read(published / "keep.txt") == "unrelated");
+    for (const auto &file : fs::directory_iterator(orphan))
+        Check(file.path().filename().u8string().find(".pending-") != 0);
 }
 void ArchiveTests(const fs::path &root)
 {

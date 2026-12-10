@@ -1,5 +1,8 @@
 /* Native file services converted from Kauai platform_files_posix.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #if !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -17,6 +20,9 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
@@ -407,6 +413,22 @@ int mm_native_directory_create_exclusive_utf8(const char *path)
 int mm_native_directory_remove_utf8(const char *path)
 {
     return rmdir(path) == 0;
+}
+
+int mm_native_directory_publish_utf8(const char *source, const char *destination)
+{
+    struct stat info;
+#if defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
+    if (syscall(SYS_renameat2, AT_FDCWD, source, AT_FDCWD, destination, RENAME_NOREPLACE) == 0)
+        return 1;
+    if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP)
+        return 0;
+#elif defined(__APPLE__) && defined(RENAME_EXCL)
+    return renamex_np(source, destination, RENAME_EXCL) == 0;
+#endif
+    /* Portable rename cannot replace a nonempty installation. Check for an
+     * occupied leaf first on platforms without an exclusive rename. */
+    return lstat(destination, &info) != 0 && errno == ENOENT && rename(source, destination) == 0;
 }
 int mm_native_make_directory(const char *p) { return mkdir(p, 0777) == 0; }
 int mm_native_delete_directory(const char *p) { return rmdir(p) == 0; }
