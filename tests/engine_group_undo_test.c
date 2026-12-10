@@ -205,11 +205,15 @@ static MMActorUndoState *child_state(void *p, void *item)
     return &f->history[((Child *)item)->id - 1];
 }
 
+static void bind_track_runtime(void *, MMSceneRuntimeServices *);
+static void bind_track_content(void *, MMSceneContentServices *);
 static int with_track_scenes(void *p, MMMovieSceneOperation operation, void *request)
 {
     Fixture *f = p;
     MMMovieSceneServices services = {0};
     services.state = &f->scenes;
+    services.bind_runtime = bind_track_runtime;
+    services.bind_content = bind_track_content;
     return operation(request, &services);
 }
 static int idle(void *p) { (void)p; return 0; }
@@ -248,11 +252,10 @@ static void bind_range_actor(void *p, MMActorPlaybackServices *out)
     *out = playback;
 }
 
-static void bind_track_runtime(void *p, void *scene, MMSceneRuntimeServices *out)
+static void bind_track_runtime(void *scene, MMSceneRuntimeServices *out)
 {
-    Fixture *f = p;
+    Fixture *f = scene;
     MMSceneRuntimeServices runtime = {0};
-    CHECK(p == scene);
     runtime.context = f;
     runtime.events.context = f;
     runtime.events.owner = &f->scene;
@@ -323,11 +326,10 @@ static void selection_notice(void *p)
     ++f->selected;
 }
 
-static void bind_track_content(void *p, void *scene, MMSceneContentServices *out)
+static void bind_track_content(void *scene, MMSceneContentServices *out)
 {
-    Fixture *f = p;
+    Fixture *f = scene;
     MMSceneContentServices content = {0};
-    CHECK(scene == f);
     content.context = f;
     content.events.owner = &f->scene;
     content.actor_id = track_actor_id;
@@ -348,9 +350,7 @@ static void test_track_moves(void)
     int test_case, i;
     s.context = &f;
     s.runtime.with_scenes = with_track_scenes;
-    s.bind_runtime = bind_track_runtime;
     s.runtime.sound_queue = track_queue;
-    s.bind_content = bind_track_content;
     s.bind_track_edit = bind_track_edit;
     for (test_case = 0; test_case < 6; ++test_case)
     {

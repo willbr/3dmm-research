@@ -469,7 +469,7 @@ typedef struct SceneMembershipUndo
     int redo;
 } SceneMembershipUndo;
 
-static int replay_membership(void *record, int redo, const MMSceneContentUndoServices *s,
+static int replay_membership(void *record, int redo, const MMSceneContentUndoServices *s, int seek,
                              MMMovieSceneOperation replay)
 {
     SceneMembershipUndo request;
@@ -477,7 +477,7 @@ static int replay_membership(void *record, int redo, const MMSceneContentUndoSer
     request.record = record;
     request.services = s;
     request.redo = redo;
-    if (s->runtime.with_scenes(movie, replay, &request))
+    if (mm_movie_undo_replay_scene(&s->base, &s->runtime, seek, replay, &request))
         return 1;
     mm_frame_sound_queue_clear(s->runtime.sound_queue(movie));
     mm_movie_undo_clear_history(movie, &s->runtime);
@@ -510,9 +510,6 @@ static int replay_actor_membership(void *data, const MMMovieSceneServices *scene
     const MMActorMembership membership = p->membership;
     const MMActorMembershipChange change = mm_actor_membership_change(request->redo ? NULL : &membership,
                                                                        request->redo ? &membership : NULL);
-    if (!mm_movie_scene_switch(u->base.scene, scenes) ||
-        !mm_movie_scene_seek_frame(scenes->state->open, u->base.frame, scenes))
-        return 0;
     scenes->bind_content(scenes->state->open, &s);
     if (!p->actor.track.events || membership == MM_ACTOR_MEMBERSHIP_DISCARDED)
     {
@@ -561,8 +558,6 @@ static int replay_text_membership(void *data, const MMMovieSceneServices *scenes
     MMSceneContentServices s;
     void *text;
     int inserted;
-    if (!mm_movie_scene_switch(u->base.scene, scenes))
-        return 0;
     scenes->bind_content(scenes->state->open, &s);
     if (!p->caption.content.text.characters)
     {
@@ -612,10 +607,10 @@ static int replay_text_membership(void *data, const MMMovieSceneServices *scenes
 
 int mm_scene_actor_undo(MMSceneActorUndo *p, int redo, const MMSceneContentUndoServices *u)
 {
-    return replay_membership(p, redo, u, replay_actor_membership);
+    return replay_membership(p, redo, u, 1, replay_actor_membership);
 }
 
 int mm_scene_text_undo(MMSceneTextUndo *p, int redo, const MMSceneContentUndoServices *u)
 {
-    return replay_membership(p, redo, u, replay_text_membership);
+    return replay_membership(p, redo, u, 0, replay_text_membership);
 }

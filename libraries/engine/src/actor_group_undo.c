@@ -95,24 +95,28 @@ static int restore_move(MoveRevision *move, MMI32 frame, const MMActorUndoServic
     return mm_actor_owner_restore_track(edit.live, &move->revision, frame, &edit);
 }
 
-int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMActorMoveGroupServices *children,
-                                      const MMActorUndoServices *s)
+typedef struct MoveGroupReplay
 {
-    const MMMovieUndoContext base = *group->base;
-    const MMU32 count = group->count;
-    MMMovieScenes *scenes;
+    const MMActorMoveGroup *group;
+    const MMActorMoveGroupServices *children;
+    const MMActorUndoServices *undo;
+    MMMovieUndoContext base;
+    MMU32 count;
+} MoveGroupReplay;
+
+static int replay_move_group(void *context, const MMMovieSceneServices *scenes)
+{
+    const MoveGroupReplay *replay = context;
+    const MMActorMoveGroup *group = replay->group;
+    const MMActorMoveGroupServices *children = replay->children;
+    const MMActorUndoServices *s = replay->undo;
+    const MMU32 count = replay->count;
     MMSceneContentServices content;
     MMCollectionStorage storage;
     MoveRevision *moves;
-    void *scene;
+    void *scene = scenes->state->open;
     MMU32 i, prepared = 0;
     int applied = 0;
-    if (!count)
-        return 1;
-    scenes = mm_actor_undo_prepare_scene(&base, s);
-    if (!scenes)
-        return 0;
-    scene = scenes->open;
     if (count > MM_STORAGE_LIMIT / sizeof(*moves) ||
         mm_storage_init(&storage, &group->storage.allocator) != MM_STORAGE_OK)
         return 0;
@@ -122,7 +126,7 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
         return 0;
     }
     moves = (MoveRevision *)storage.buffers[0].data;
-    s->bind_content(s->context, scene, &content);
+    scenes->bind_content(scene, &content);
     for (; prepared < count; ++prepared)
     {
         MoveRevision *move = &moves[prepared];
@@ -137,7 +141,7 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
     }
     for (i = 0; i < count; ++i)
     {
-        if (!restore_move(&moves[i], base.frame, s))
+        if (!restore_move(&moves[i], replay->base.frame, s))
         {
             /* A failed evaluation also swaps the tables. Restore it and the
              * applied prefix with the original revisions already in hand. */
@@ -145,7 +149,7 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
             while (i)
             {
                 --i;
-                restore_move(&moves[i], base.frame, s);
+                restore_move(&moves[i], replay->base.frame, s);
             }
             goto done;
         }
@@ -158,15 +162,29 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
         mm_actor_track_init(&move->revision.track);
     }
     mm_actor_undo_select_actor(moves[count - 1].actor, 1, &content);
-    mm_actor_undo_tracks_changed(scene, s);
-    mm_actor_undo_update_range(scene, NULL, s);
+    mm_actor_undo_tracks_changed(scene, scenes);
+    mm_actor_undo_update_range(scene, NULL, scenes);
     applied = 1;
 done:
     while (prepared)
         mm_actor_track_revision_dispose(&moves[--prepared].revision);
     mm_storage_dispose(&storage);
-    mm_frame_sound_queue_clear(s->runtime.sound_queue(base.movie));
+    mm_frame_sound_queue_clear(s->runtime.sound_queue(replay->base.movie));
     return applied;
+}
+
+int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMActorMoveGroupServices *children,
+                                      const MMActorUndoServices *s)
+{
+    MoveGroupReplay replay;
+    if (!group->count)
+        return 1;
+    replay.group = group;
+    replay.children = children;
+    replay.undo = s;
+    replay.base = *group->base;
+    replay.count = group->count;
+    return mm_actor_undo_replay_scene(&replay.base, &s->runtime, replay_move_group, &replay);
 }
 
 static MMActorUndoState *capture_events(void *actor, void **undo, int include_origin,

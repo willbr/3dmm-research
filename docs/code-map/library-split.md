@@ -2262,9 +2262,10 @@ Remove registers history before erasing the caption. Membership replay creates a
 detached caption from its C89 revision, then restores the startup event and
 caption roster positions. Existing size, style, lifetime and rich-edit history
 find the rebuilt caption by roster index. Actor and caption membership undo
-share the movie's scene binding with actor track undo. C switches the scene and
-seeks through the live scene runtime before applying membership changes. Caption
-restoration seeks to the caption's opening frame, rebuilds and selects the
+share the movie's scene binding with actor track undo. Actor membership replay
+switches and seeks through the live scene runtime. Caption membership replay
+switches scenes before its own frame sequence. Restoration seeks to the
+caption's opening frame, rebuilds and selects the
 caption, then seeks back to the edit frame. A redo-add insertion failure seeks
 back before clearing undo. A failed final seek after restoration keeps the
 caption and the partial frame state.
@@ -6655,13 +6656,14 @@ undo keeps the original rule of storing the captured name after a failed
 rename. The batch rename controller uses the same roll-call operations and
 stops on failure with its completed changes in place.
 
-Single-actor and group track undo share the C89 scene preparation. Studio
-supplies the scoped movie scene and save services. C switches through the
-movie scene controller, binds and seeks the active scene, and clears the
-movie's frame sound queue. Subsequent scene access reads the live movie
-scene state. A failed seek clears history through the C89 movie services
-with its partial frame state, then returns because clearing may destroy the
-undo owner.
+Single-actor and group track undo share one C89 movie scene binding for
+navigation, actor lookup and mutation. Studio supplies the scoped movie scene
+and save services. C switches through the movie scene controller, binds and
+seeks the active scene, and clears the movie's frame sound queue. Actor lookup,
+selection and range changes use the scene published by the seek. A refused
+switch preserves the queue and history. A failed seek preserves its partial
+frame state and clears history after releasing the scene scope, because
+clearing may destroy the undo owner.
 The undo controllers resolve saved actor IDs in the C89 scene roster and
 select through the shared C89 scene selection services. Text and membership
 undo and group track history request selection in actor view. Single track

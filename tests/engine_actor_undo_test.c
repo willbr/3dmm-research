@@ -40,7 +40,7 @@ struct Fixture
     MMFrameSoundQueue sounds;
     MMFrameSoundRequest pending_sound;
     int assigned,selected,range_queries,cleared,flushes,plays,retained;
-    int switch_refused, history_notices, cue_played;
+    int switch_refused, history_notices, cue_played, in_scene_scope;
     int create_refs,registered,created,reset;
     int dirtied, indicators, fail_replay;
 };
@@ -58,17 +58,26 @@ static int refuse_autosave(void *p)
     ++f->switch_refused;
     return 0;
 }
+static void bind_runtime(void *, MMSceneRuntimeServices *);
+static void bind_content(void *, MMSceneContentServices *);
 static int with_scenes(void *p, MMMovieSceneOperation operation, void *request)
 {
     Fixture *f = p;
     MMMovieSceneServices scenes = {0};
+    int result;
     mark(f, 'S');
     if (f->fail == 1)
         f->scenes.index = 2;
     scenes.context = f;
     scenes.state = &f->scenes;
     scenes.autosave = refuse_autosave;
-    return operation(request, &scenes);
+    scenes.bind_runtime = bind_runtime;
+    scenes.bind_content = bind_content;
+    CHECK(!f->in_scene_scope);
+    f->in_scene_scope = 1;
+    result = operation(request, &scenes);
+    f->in_scene_scope = 0;
+    return result;
 }
 static int idle(void *p) { (void)p; return 0; }
 static void notice(void *p, int kind, int value)
@@ -122,11 +131,11 @@ static int seek_caption(void *p, MMTextBoxRuntimeApply apply, void *context)
     CHECK(*(const MMI32 *)context == f->base.frame && f->scene.runtime.publication.phase == MM_MOVIE_FRAME_PREPARED);
     return -2;
 }
-static void bind_runtime(void *p, void *scene, MMSceneRuntimeServices *out)
+static void bind_runtime(void *scene, MMSceneRuntimeServices *out)
 {
-    Fixture *f = p;
+    Fixture *f = scene;
     MMSceneRuntimeServices runtime = {0};
-    CHECK(scene == f);
+    CHECK(f->in_scene_scope);
     mark(f, 'G');
     if (f->fail == 2)
     {
@@ -148,7 +157,7 @@ static void bind_runtime(void *p, void *scene, MMSceneRuntimeServices *out)
 static void clear(void *p)
 {
     Fixture *f = p;
-    CHECK(f->scene.data.currentFrame == f->base.frame &&
+    CHECK(!f->in_scene_scope && f->scene.data.currentFrame == f->base.frame &&
           f->scene.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL && !f->flushes);
     mark(f, 'C');
     ++f->cleared;
@@ -292,11 +301,11 @@ static void hide_actor(void *p, void *actor)
     CHECK(actor != live_actor(p));
     owner(p, actor)->runtime.state.onStage = 0;
 }
-static void bind_content(void *p, void *scene, MMSceneContentServices *out)
+static void bind_content(void *scene, MMSceneContentServices *out)
 {
-    Fixture *f = p;
+    Fixture *f = scene;
     MMSceneContentServices content = {0};
-    CHECK(scene == f);
+    CHECK(f->in_scene_scope);
     content.context = f;
     content.events.context = f;
     content.events.owner = &f->scene;
@@ -447,8 +456,7 @@ static void init(Fixture *f)
     void *actor = &f->old;
     memset(f,0,sizeof(*f)); s=&f->services; s->context=f;
     s->invoke_undo=invoke; s->runtime.with_scenes=with_scenes;
-    s->bind_runtime=bind_runtime; s->runtime.bind_history=bind_history; s->runtime.sound_queue=sound_queue;
-    s->bind_content = bind_content;
+    s->runtime.bind_history=bind_history; s->runtime.sound_queue=sound_queue;
     s->actors.context = f;
     s->actors.owner = owner;
     s->actors.retain = retain;

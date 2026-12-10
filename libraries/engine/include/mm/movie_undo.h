@@ -41,6 +41,14 @@ void mm_movie_undo_context_init(MMMovieUndoContext *);
 int mm_movie_undo_add(void *undo, const MMMovieUndoServices *);
 void mm_movie_undo_clear(const MMMovieUndoServices *);
 void mm_movie_undo_clear_history(void *movie, const MMMovieUndoRuntimeServices *);
+typedef enum MMMovieUndoScenePosition
+{
+    MM_MOVIE_UNDO_SWITCH_FAILED,
+    MM_MOVIE_UNDO_SEEK_FAILED,
+    MM_MOVIE_UNDO_SCENE_READY
+} MMMovieUndoScenePosition;
+/* Distinguish switch refusal from a failed seek when history policy differs. */
+MMMovieUndoScenePosition mm_movie_undo_navigate(const MMMovieUndoContext *, int seek, const MMMovieSceneServices *);
 /* Switch to the saved scene and optionally seek before replay. The operation
  * reads the active scene after navigation and can return a distinct failure. */
 int mm_movie_undo_replay_scene(const MMMovieUndoContext *, const MMMovieUndoRuntimeServices *,

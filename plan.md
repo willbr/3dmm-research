@@ -5577,9 +5577,13 @@ its private snapshot through the C writer and restores the saved frame after
 replacing the scene. Failed replay clears queued sound and undo history in the
 original order.
 
-Next, use the movie's existing scene and content bindings throughout actor
-undo and scene membership replay. Check lookup after a scene switch and the
-cue and history effects when a seek fails.
+Actor undo and scene membership replay now use the movie's scoped scene
+services. Actor replay retains the binding through navigation and mutation.
+The replay resolves actors from the scene published by the seek. Switch and
+seek failures retain their original cue and history effects.
+
+Next, use the movie's scoped scene and save services for route and full-actor
+clipboard paste. Verify actor placement, undo and redo, and save and reopen.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

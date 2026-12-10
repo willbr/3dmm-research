@@ -46371,3 +46371,32 @@ retail order, with silence. Studio repeated its earlier timing differences.
 Marcus timing and continuous image comparison remained inconclusive.
 
 Evidence is in `tmp/c89-scene-snapshot-undo-movie-runtime`.
+
+## C89 actor undo and membership scene binding (10 December 2026)
+
+Actor undo keeps the movie's scene binding open through navigation, lookup
+and mutation. The fixtures check actor lookup after a seek publishes a
+different scene. Switch refusal preserves sound and history. Failed seeks
+retain the partial frame and clear history after the binding returns.
+
+All 65 selected SDL x64 checks and 40 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. Studio and Marcus rebuilt, and Marcus
+relaunched. The native scene-content trace and all 15 native save and load
+traces matched on x64 and Classic x86. Six live Studio undo and redo workflows
+reproduced prior actor poses, caption state, sound samples and byte-identical
+saves, then reopened those saves.
+
+Both ports reproduced all 277 retained seek images per port, including all
+231 retail 3D text images. Each matched 267 of 277 retail seek images. Each
+repeated four actor-track, two sound and four caption differences.
+
+Suite `20261210T011358Z-b3c1eaee` completed all 15 playback runs. The three
+players presented the same 46 authored positions across five movies. Studio
+and retail issued the same three sound requests. The actor membership timing
+verdict changed from matched to different. Relative to the first frame,
+Studio timestamps stayed within 2.5 ms of its prior run. The retail last
+frame arrived 42.9 ms earlier than in its prior run. The other comparison
+verdicts repeated, including the actor-sound mixed PCM differences. Continuous
+image comparison and Marcus timing remained inconclusive.
+
+Evidence is in `tmp/c89-actor-undo-shared-scene-binding`.

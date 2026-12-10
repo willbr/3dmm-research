@@ -27,7 +27,6 @@ typedef struct MMActorUndoState
     MMI32 scene_last;
     int has_scene_last, select_in_actor_view;
 } MMActorUndoState;
-struct MMSceneRuntimeServices;
 struct MMSceneContentServices;
 struct MMMovieRollCallServices;
 struct MMMovieContentServices;
@@ -36,8 +35,6 @@ typedef struct MMActorUndoServices
     void *context;
     int (*invoke_undo)(void *);
     MMMovieUndoRuntimeServices runtime;
-    void (*bind_runtime)(void *, void *scene, struct MMSceneRuntimeServices *);
-    void (*bind_content)(void *, void *scene, struct MMSceneContentServices *);
     MMActorOwnerServices actors;
     void (*bind_rollcall)(void *, void *movie, struct MMMovieRollCallServices *);
     void (*bind_track_edit)(void *, void *actor, MMActorSubrouteEditServices *);
@@ -48,13 +45,15 @@ typedef struct MMActorUndoServices
  * Dispose releases the actor; scalar/name values remain. Do not copy owners. */
 int mm_actor_undo_init(MMActorUndoState *, MMMovieUndoContext *, unsigned unit);
 int mm_actor_undo_set_name(MMActorUndoState *, const void *, MMU32 count);
-/* Switch, seek and flush, then return the live movie scene state. A failed
- * seek clears undo. Pass a copy of the saved movie/scene/frame context. */
-MMMovieScenes *mm_actor_undo_prepare_scene(const MMMovieUndoContext *, const MMActorUndoServices *);
+/* Replay borrows the movie scene bindings through navigation and application.
+ * Flush only after a successful seek. Seek failure clears history. A refused
+ * switch leaves history and sound alone. Pass a copy of the saved context. */
+int mm_actor_undo_replay_scene(const MMMovieUndoContext *, const MMMovieUndoRuntimeServices *,
+                              MMMovieSceneOperation, void *record);
 /* Publish a committed track edit before extending the scene range. */
-void mm_actor_undo_tracks_changed(void *scene, const MMActorUndoServices *);
+void mm_actor_undo_tracks_changed(void *scene, const MMMovieSceneServices *);
 /* Extend the live range before restoring an optional saved closing frame. */
-void mm_actor_undo_update_range(void *scene, const MMI32 *closing, const MMActorUndoServices *);
+void mm_actor_undo_update_range(void *scene, const MMI32 *closing, const MMMovieSceneServices *);
 /* Actor-view-only undo leaves the current selection alone in text mode or without a view. */
 void mm_actor_undo_select_actor(void *actor, int actor_view_only, const struct MMSceneContentServices *);
 /* Valid initialized movie/scene/actor handles are required. Callbacks cannot

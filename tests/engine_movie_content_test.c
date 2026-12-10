@@ -101,7 +101,7 @@ struct Test
     MMMovieUndoContext undo_base;
     MMActorUndoState undo;
     MMMovieScenes undo_scenes;
-    MMSceneOwner undo_scene;
+    MMSceneOwner undo_scene, seek_scene;
     MMFrameSoundQueue undo_sounds;
     int registered, replayed;
     int template_refs, costume_attempts, roll_changes;
@@ -890,18 +890,29 @@ static int changing(void)
     CHECK(mm_rollcall_table_dispose(&t.data.actors) == MM_STORAGE_OK);
     return 0;
 }
+static void bind_undo_runtime(void *, MMSceneRuntimeServices *);
+static void bind_undo_scene_content(void *, MMSceneContentServices *);
 static int with_undo_scenes(void *p, MMMovieSceneOperation operation, void *request)
 {
     MMMovieSceneServices services = {0};
     services.state = &((Test *)p)->undo_scenes;
+    services.bind_runtime = bind_undo_runtime;
+    services.bind_content = bind_undo_scene_content;
     return operation(request, &services);
 }
 static void undo_notice(void *p, int notice, int value)
 {
-    (void)p;
+    Test *t = p;
     (void)value;
-    assert(notice == MM_SCENE_INVALIDATE);
+    if (notice == MM_SCENE_INVALIDATE)
+    {
+        /* Replay must use the scene published by the seek. */
+        t->undo_scenes.open = &t->undo_scene;
+    }
+    else
+        assert(notice == MM_SCENE_RESET_PAUSE || notice == MM_SCENE_SOUND_INDICATOR);
 }
+static int undo_idle(void *p) { (void)p; return 0; }
 static void bind_undo_actor_playback(void *actor, MMActorPlaybackServices *out)
 {
     MMActorPlaybackServices playback = {0};
@@ -909,22 +920,27 @@ static void bind_undo_actor_playback(void *actor, MMActorPlaybackServices *out)
     playback.timeline.motion = mm_actor_track_motion_services();
     *out = playback;
 }
-static void bind_undo_runtime(void *p, void *scene, MMSceneRuntimeServices *out)
+static void bind_undo_runtime(void *scene, MMSceneRuntimeServices *out)
 {
+    MMSceneOwner *owner = scene;
     MMSceneRuntimeServices runtime = {0};
-    runtime.context = p;
-    runtime.events.owner = scene;
+    runtime.context = owner->movie;
+    runtime.events.owner = owner;
     runtime.events.bind_actor_playback = bind_undo_actor_playback;
+    runtime.playing = runtime.recording = undo_idle;
     runtime.notice = undo_notice;
     *out = runtime;
 }
 static MMI32 undo_actor_id(void *p, void *actor) { (void)p; return actor_id(actor); }
 static int undo_view_mode(void *p) { (void)p; return -1; }
-static void bind_undo_scene_content(void *p, void *scene, MMSceneContentServices *out)
+static void bind_undo_scene_content(void *scene, MMSceneContentServices *out)
 {
+    MMSceneOwner *owner = scene;
+    Test *t = owner->movie;
     MMSceneContentServices content = {0};
-    content.context = p;
-    content.events.owner = scene;
+    assert(owner == &t->undo_scene);
+    content.context = t;
+    content.events.owner = owner;
     content.actor_id = undo_actor_id;
     content.selection.view_mode = undo_view_mode;
     *out = content;
@@ -956,17 +972,19 @@ static int text_history(void)
     init(&t);
     undo_services.context = &t;
     undo_services.runtime.with_scenes = with_undo_scenes;
-    undo_services.bind_runtime = bind_undo_runtime;
-    undo_services.bind_content = bind_undo_scene_content;
     undo_services.bind_movie_content = bind_undo_movie_content;
     undo_services.runtime.sound_queue = undo_queue;
     undo_services.actors = t.s.edit.actors;
     member = &t.actor;
-    t.undo_scenes.open = &t.undo_scene;
+    t.undo_scenes.open = &t.seek_scene;
+    t.undo_scene.movie = t.seek_scene.movie = &t;
     t.undo_scene.members[MM_SCENE_ACTORS].count = 1;
     t.undo_scene.members[MM_SCENE_ACTORS].storage.buffers[0].data = (unsigned char *)&member;
     t.undo_scene.data.firstFrame = t.undo_scene.data.currentFrame = t.undo_scene.data.lastFrame = frame;
     t.undo_scene.runtime.disabled = MM_SCENE_EFFECT_ACTORS;
+    t.seek_scene.data.firstFrame = t.seek_scene.data.currentFrame = 1;
+    t.seek_scene.data.lastFrame = frame;
+    t.seek_scene.runtime.disabled = MM_SCENE_EFFECT_ACTORS;
     actor = &t.actor.owner;
     CHECK(seed_rollcall(&t));
     CHECK(mm_actor_track_create(&actor->track, NULL, 0, NULL));
@@ -985,6 +1003,7 @@ static int text_history(void)
     {
         t.fail = faults[i];
         CHECK(!mm_actor_undo_toggle(&t.undo, &undo_services) && t.undo.actor_id == 10);
+        CHECK(t.undo_scenes.open == &t.undo_scene && t.seek_scene.data.currentFrame == frame);
         CHECK(actor->runtime.body == live.body && actor->runtime.actor == live.actor &&
               actor->runtime.state.cel == live.state.cel && actor->track.events == events &&
               t.undo.text.events.track.events == original.events && t.undo.text.actor == 7 &&
