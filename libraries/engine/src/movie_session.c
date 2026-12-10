@@ -552,6 +552,50 @@ void mm_movie_session_close(MMMovieSession *movie)
     }
 }
 
+static int same_graph(const MMMovieSessionGraph *a, const MMMovieSessionGraph *b)
+{
+    return a->context == b->context && a->access == b->access && a->read == b->read &&
+           a->payload == b->payload && a->name == b->name && a->stored == b->stored;
+}
+
+int mm_movie_session_bind_graph(MMMovieSession **slot, const MMMovieSessionGraph *graph, void *request, MMU32 *number,
+                                const MMMovieSessionAdmission *admission)
+{
+    MMMovieSession *previous, *candidate;
+    int status;
+    if (!slot || !graph)
+        return MM_MOVIE_BAD_FILE;
+    previous = *slot;
+    candidate = previous;
+    if (!previous || (number && previous->root.number != *number) || !same_graph(&previous->graph, graph))
+    {
+        const int allow_rootless = admission && admission->allow_rootless && (!number || *number == 0xffffffffUL);
+        candidate = NULL;
+        status = mm_movie_session_open_graph(graph, request, number, &candidate);
+        if (status != MM_MOVIE_OK && !(status == MM_MOVIE_ROOT_NOT_FOUND && allow_rootless))
+            return status;
+    }
+    if (admission && admission->prepare && !admission->prepare(admission->context, candidate))
+    {
+        if (candidate != previous)
+            mm_movie_session_close(candidate);
+        return MM_MOVIE_SESSION_REJECTED;
+    }
+    if (candidate != previous)
+    {
+        *slot = candidate;
+        mm_movie_session_close(previous);
+    }
+    return MM_MOVIE_OK;
+}
+
+void mm_movie_session_unbind(MMMovieSession **slot)
+{
+    MMMovieSession *movie = *slot;
+    *slot = NULL;
+    mm_movie_session_close(movie);
+}
+
 const MMMovieSessionRoot *mm_movie_session_root(const MMMovieSession *movie)
 {
     return movie ? &movie->root : NULL;

@@ -47767,3 +47767,37 @@ test driver. The unattended retail capture stopped at the wait, so the
 before-and-after playback comparison uses the keyframe movie.
 
 Evidence is in `tmp/c89-document-publication`.
+
+## Shared C89 movie-session binding for Studio and Marcus (10 December 2026)
+
+Studio's working movie and the Archive reader used by Marcus now stage and
+publish retained sessions with the same C89 binding. Studio loads its roll
+call while Archive prepares its scene directory, sources and actor limits.
+A failed admission keeps the previous session. The chunk fixture exercises
+same-root reuse, failed replacement, a different backing graph with the
+same root number, and an admitted rootless archive.
+
+All 41 selected x64 checks passed, including the live and stored Archive
+API tests, engine core linkage, native Preview admission and C89 syntax.
+All six selected x86 checks passed. The three production C sources compiled
+in strict C89 for Linux. Marcus rebuilt and relaunched, and its headless
+player and playback checks passed. The native save/load fixture passed in
+both builds with isolated temporary directories and explicit output paths.
+The save, the 306,720-byte template trace and all 18 reported trace
+fingerprints matched. Earlier attempts encountered the template allocation
+count failure and an open-filename assertion.
+
+Studio passed all 13 two-scene movie workflow checks. The input, saved copy
+and all 12 before-and-after viewport images matched byte for byte. Studio
+also passed all nine VMM workflow checks and reproduced all six saved VMM
+files. Marcus matched the scene directory, state and both captures at the
+sampled frame and repeat seek of the source-6 VMM.
+
+Retail suite `20261210T142044Z-16bed845` completed 24 runs with fresh Studio
+and Marcus captures. The pre-change suite `20261210T142314Z-5ff93d18` used
+the same retail observations. All 256 seek results and 72 comparison
+statuses matched. Each port matched 59 of 60 retail seek images on the
+two-scene round trip. The same retail pixel, timing and audio differences
+were observed on both builds.
+
+Evidence is in `tmp/c89-session-binding`.

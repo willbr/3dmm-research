@@ -726,6 +726,24 @@ static void movie_actor_tags(void)
         }
 }
 
+typedef struct SessionAdmissionProbe
+{
+    MMMovieSession **slot;
+    const MMMovieSession *previous;
+    MMU32 root;
+    int calls, reject;
+} SessionAdmissionProbe;
+
+static int admit_session(void *context, const MMMovieSession *candidate)
+{
+    SessionAdmissionProbe *probe = context;
+    const MMMovieSessionRoot *root = mm_movie_session_root(candidate);
+    CHECK(*probe->slot == probe->previous);
+    CHECK(probe->root == 0xffffffffUL ? !root : root && root->number == probe->root);
+    ++probe->calls;
+    return !probe->reject;
+}
+
 static void movie_directory(void)
 {
     enum { OTHER, MVIE_A, MVIE_B, SCENE_A, SCENE_B, SCENE_C, COUNT };
@@ -737,12 +755,14 @@ static void movie_directory(void)
     const MMU32 shifted_links[][3] = {{MVIE_A - 1, SCENE_B - 1, 2}, {MVIE_A - 1, SCENE_A - 1, 5},
                                      {MVIE_B - 1, SCENE_C - 1, 0}};
     const MMChunkPolicy policy = {0, 0, 516};
-    unsigned char raw[COUNT][FIXTURE_RECORD_BYTES], bytes[1024];
-    MMMemoryStream memory;
-    MMChunkIndex *index;
-    MMMovieChunkView view;
+    unsigned char raw[COUNT][FIXTURE_RECORD_BYTES], bytes[1024], rootless_bytes[1024];
+    MMMemoryStream memory, rootless_memory;
+    MMChunkIndex *index, *rootless_index;
+    MMMovieChunkView view, replacement_view;
     MMMovieSessionGraph graph;
     MMMovieSession *session = NULL, *original;
+    SessionAdmissionProbe probe = {0};
+    MMMovieSessionAdmission admission = {NULL, admit_session, 0};
     MMMovieHeader header;
     MMMovieSessionScene scene;
     MMU32 size, cursor, slot, root, number, i;
@@ -817,7 +837,50 @@ static void movie_directory(void)
     root = 0xffffffffUL;
     CHECK(mm_movie_session_open_graph(&graph, &reads, &root, &session) == MM_MOVIE_IO &&
           root == 2 && session == original && reads == 3 && mm_movie_session_root(session)->number == 7);
-    mm_movie_session_close(session);
+
+    admission.context = &probe;
+    probe.slot = &session;
+    probe.previous = original;
+    probe.root = root = 7;
+    CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, &root, &admission) == MM_MOVIE_OK &&
+          session == original && reads == 3 && probe.calls == 1);
+    root = 2;
+    CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, &root, &admission) == MM_MOVIE_IO &&
+          session == original && reads == 4 && probe.calls == 1);
+    memory.stream.length = size;
+    probe.root = 2;
+    probe.reject = 1;
+    CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, &root, &admission) == MM_MOVIE_SESSION_REJECTED &&
+          session == original && reads == 5 && probe.calls == 2);
+    probe.reject = 0;
+    CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, &root, &admission) == MM_MOVIE_OK &&
+          mm_movie_session_root(session)->number == 2 && reads == 6 && probe.calls == 3);
+
+    replacement_view = view;
+    graph.context = &replacement_view;
+    probe.previous = session;
+    CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, NULL, &admission) == MM_MOVIE_OK &&
+          mm_movie_session_root(session)->number == 2 && reads == 7 && probe.calls == 4);
+
+    /* A rootless replacement may publish only after its directory is admitted. */
+    size = write_fixture(rootless_bytes, sizeof(rootless_bytes), 1, 3, types + SCENE_A, numbers + SCENE_A,
+                         lengths + SCENE_A, codecs + SCENE_A, raw + SCENE_A, NULL, 0);
+    CHECK(mm_memory_stream_init(&rootless_memory, rootless_bytes, size));
+    CHECK(mm_chunk_index_open(&rootless_memory.stream, &policy, &rootless_index) == MM_CHUNK_OK);
+    view.context = &rootless_memory.stream;
+    view.chunks = mm_chunk_index_access(rootless_index);
+    graph.context = &view;
+    probe.previous = session;
+    probe.root = 0xffffffffUL;
+    admission.allow_rootless = 1;
+    root = 2;
+    CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, &root, &admission) == MM_MOVIE_ROOT_NOT_FOUND &&
+          session == probe.previous && probe.calls == 4);
+    CHECK(mm_movie_session_bind_graph(&session, &graph, &reads, NULL, &admission) == MM_MOVIE_OK &&
+          !session && reads == 7 && probe.calls == 5);
+    mm_movie_session_unbind(&session);
+    CHECK(!session);
+    mm_chunk_index_close(rootless_index);
     mm_chunk_index_close(index);
 }
 

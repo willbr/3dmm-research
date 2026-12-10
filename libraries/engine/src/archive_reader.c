@@ -169,7 +169,7 @@ void mm_archive_reader_close(MMArchiveReader *reader)
 {
     if (reader && !--reader->references)
     {
-        mm_movie_session_close(reader->movie);
+        mm_movie_session_unbind(&reader->movie);
         clear_strings(reader);
         if (reader->index)
         {
@@ -976,50 +976,72 @@ static int movie_ids(MMArchiveReader *reader, MMArchiveMovieIds *ids, MMArchiveD
     return MM_ARCHIVE_DIRECTORY_OK;
 }
 
+typedef struct DirectoryAdmission
+{
+    MMArchiveReader *reader;
+    const MMArchiveDirectorySink *sink;
+    const MMArchiveMovieOpenSink *open;
+    MMArchiveDirectoryError *error;
+    MMMovieSceneOrder *order;
+    MMArchiveMovieIds ids;
+    int allow_empty, status;
+} DirectoryAdmission;
+
+static int prepare_directory(void *context, const MMMovieSession *movie)
+{
+    DirectoryAdmission *directory = context;
+    MMArchiveReader *reader = directory->reader;
+    MMU32 scenes = 0;
+    int status;
+    if (movie)
+        status = directory_rows(reader, movie, directory->sink, directory->order, &scenes, directory->error);
+    else if (directory->open)
+        status = rootless_scenes(reader, directory->sink, directory->order, &scenes, directory->error);
+    else
+        status = directory->order ? MM_ARCHIVE_DIRECTORY_ROOT : MM_ARCHIVE_DIRECTORY_OK;
+    if (directory->open && status == MM_ARCHIVE_DIRECTORY_OK)
+    {
+        if (movie)
+            status = movie_rollcall(reader, movie, directory->open, &directory->ids, directory->error);
+        if (status == MM_ARCHIVE_DIRECTORY_OK)
+            status = (scenes || (directory->allow_empty && movie)) ? movie_ids(reader, &directory->ids, directory->error) :
+                                                                    MM_ARCHIVE_DIRECTORY_NO_SCENES;
+    }
+    directory->status = status;
+    return status == MM_ARCHIVE_DIRECTORY_OK;
+}
+
 static int read_directory(MMArchiveReader *reader, const MMArchiveDirectorySink *sink,
                           const MMArchiveMovieOpenSink *open, MMArchiveMovieIds *ids, MMArchiveDirectoryError *error,
                           int allow_empty, MMMovieSceneOrder *order)
 {
-    MMMovieSessionGraph graph;
-    MMMovieSession *movie = reader->movie;
-    MMArchiveMovieIds staged = {0};
-    MMU32 scenes = 0;
+    const MMMovieSessionGraph graph = mm_archive_reader_graph(reader);
+    DirectoryAdmission directory = {0};
+    MMMovieSessionAdmission admission = {NULL, prepare_directory, 1};
     int status;
+    directory.reader = reader;
+    directory.sink = sink;
+    directory.open = open;
+    directory.error = error;
+    directory.order = order;
+    directory.allow_empty = allow_empty;
+    admission.context = &directory;
     error->root = error->position = 0xffffffffUL;
     error->payload_status = MM_ARCHIVE_READ_OK;
-    if (!movie)
+    status = mm_movie_session_bind_graph(&reader->movie, &graph, error, reader->movie ? NULL : &error->root, &admission);
+    switch (status)
     {
-        graph = mm_archive_reader_graph(reader);
-        status = mm_movie_session_open_graph(&graph, error, &error->root, &movie);
-        if (status == MM_MOVIE_MEMORY)
-            return MM_ARCHIVE_DIRECTORY_MEMORY;
-        if (status != MM_MOVIE_OK && status != MM_MOVIE_ROOT_NOT_FOUND)
-            return error->payload_status == MM_ARCHIVE_READ_OK ? MM_ARCHIVE_DIRECTORY_ROOT :
-                                                                MM_ARCHIVE_DIRECTORY_PAYLOAD;
-    }
-    if (movie)
-        status = directory_rows(reader, movie, sink, order, &scenes, error);
-    else if (open)
-        status = rootless_scenes(reader, sink, order, &scenes, error);
-    else
-        status = order ? MM_ARCHIVE_DIRECTORY_ROOT : MM_ARCHIVE_DIRECTORY_OK;
-    if (open && status == MM_ARCHIVE_DIRECTORY_OK)
-    {
-        if (movie)
-            status = movie_rollcall(reader, movie, open, &staged, error);
-        if (status == MM_ARCHIVE_DIRECTORY_OK)
-            status = (scenes || (allow_empty && movie)) ? movie_ids(reader, &staged, error) :
-                                                           MM_ARCHIVE_DIRECTORY_NO_SCENES;
-    }
-    if (status == MM_ARCHIVE_DIRECTORY_OK)
-    {
+    case MM_MOVIE_OK:
         if (ids)
-            *ids = staged;
-        reader->movie = movie;
+            *ids = directory.ids;
+        return MM_ARCHIVE_DIRECTORY_OK;
+    case MM_MOVIE_SESSION_REJECTED:
+        return directory.status;
+    case MM_MOVIE_MEMORY:
+        return MM_ARCHIVE_DIRECTORY_MEMORY;
+    default:
+        return error->payload_status == MM_ARCHIVE_READ_OK ? MM_ARCHIVE_DIRECTORY_ROOT : MM_ARCHIVE_DIRECTORY_PAYLOAD;
     }
-    else if (movie != reader->movie)
-        mm_movie_session_close(movie);
-    return status;
 }
 
 int mm_archive_reader_directory(MMArchiveReader *reader, const MMArchiveDirectorySink *sink,

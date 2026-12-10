@@ -34,7 +34,8 @@ enum
     MM_MOVIE_ASSET_NOT_FOUND,
     MM_MOVIE_ACTOR_NOT_FOUND,
     MM_MOVIE_ROOT_NOT_FOUND,
-    MM_MOVIE_ROLLCALL_NOT_FOUND
+    MM_MOVIE_ROLLCALL_NOT_FOUND,
+    MM_MOVIE_SESSION_REJECTED
 };
 
 /* A borrowed view of the current chunk graph, including edits. The reader
@@ -269,6 +270,23 @@ int mm_movie_session_open(const MMReadStream *, const MMChunkPolicy *, MMMovieSe
  * the payload callback, and embedded 3D text also needs name. */
 int mm_movie_session_open_graph(const MMMovieSessionGraph *, void *request, MMU32 *number, MMMovieSession **);
 void mm_movie_session_close(MMMovieSession *);
+typedef struct MMMovieSessionAdmission
+{
+    void *context;
+    int (*prepare)(void *, const MMMovieSession *);
+    int allow_rootless;
+} MMMovieSessionAdmission;
+/* Retain the existing session for the same graph and root, or stage a new
+ * one. A null number permits reuse of any current root on the same graph.
+ * An explicit nil number selects the first root. Report the decoded root
+ * number as in open_graph. The optional prepare callback borrows the
+ * candidate, including NULL for allowed rootless archives, and returns
+ * nonzero to publish it. The slot is unchanged on failure. Keep both graph
+ * contexts alive through the transaction and clear the slot before letting
+ * its graph go. The callback may not change the slot. */
+int mm_movie_session_bind_graph(MMMovieSession **slot, const MMMovieSessionGraph *, void *request, MMU32 *number,
+                                const MMMovieSessionAdmission *);
+void mm_movie_session_unbind(MMMovieSession **slot);
 const MMMovieSessionRoot *mm_movie_session_root(const MMMovieSession *);
 int mm_movie_session_scene_number(const MMMovieSession *, MMU32 slot, MMU32 *number);
 int mm_movie_session_next_scene(const MMMovieSession *, void *request, MMU32 *cursor,

@@ -5839,9 +5839,15 @@ movie for autosave and refreshes the browser in that order. Studio's test
 driver authoring commands publish save, render and view updates through C89.
 Transform batches defer the final redraw while preserving completed edits.
 
-Next, consolidate live document and archive bindings in Studio and Marcus.
-Use the shared working archive and retained session to establish ownership
-when opening, replacing and closing a movie, including VMM workspaces.
+Studio and the Archive reader used by Marcus now bind retained movie sessions
+through the same C89 transaction. A changed root or graph is staged and the
+prior session stays live until the candidate passes admission. Studio's actor
+roll call and Marcus's scene directory and actor limits are checked before
+publication. Both callers clear the retained session before its backing graph.
+
+Next, consolidate ownership of the working archives that back these sessions.
+Bring Studio's package workspace and Marcus's movie file lease through one
+native path while retaining their writable and private content setup policies.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

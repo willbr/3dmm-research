@@ -10706,6 +10706,13 @@ cached graph. A rootless archive yields an empty directory. A movie with no
 source table gets the retail source, and a malformed table or an aborted
 visit leaves a previously retained session usable. Marcus hands the same
 reader to Preview, which borrows the session for scene and frame queries.
+Studio's working movie and the Archive reader share `mm_movie_session_bind_graph`.
+It keeps the old session during validation and publishes a new session after
+Studio has loaded the roll call or Archive has prepared its directory and
+actor limits. The same root on the same graph can reuse the session. Archive
+keeps its rootless fixture handling and detailed payload diagnostics. The
+holders clear the session before releasing the cache or reader it borrows.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

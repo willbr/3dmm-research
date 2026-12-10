@@ -41,8 +41,7 @@ void mm_movie_clear_actors(MMMovieState *m, const MMMovieOwnerServices *s)
 }
 void mm_movie_release_resources(MMMovieState *m, const MMMovieOwnerServices *s)
 {
-    mm_movie_session_close(m->session);
-    m->session = NULL;
+    mm_movie_session_unbind(&m->session);
     if (m->resources)
     {
         if (s->release_resources)
@@ -70,18 +69,32 @@ void mm_movie_bound_graph(void *resources, MMMovieSessionGraph *out, const MMMov
         *out = mm_movie_cache_graph(resources);
 }
 
-static int open_session(void *resources, MMU32 *number, MMMovieSession **out, const MMMovieSessionBinding *s)
+static int bind_session(MMMovieState *m, MMU32 *number, const MMMovieSessionBinding *s,
+                        const MMMovieSessionAdmission *admission)
 {
     MMMovieSessionGraph graph;
     int status;
-    mm_movie_bound_graph(resources, &graph, s);
-    status = mm_movie_session_open_graph(&graph, NULL, number, out);
-    if (status != MM_MOVIE_OK && s->open_failed)
-        s->open_failed(resources, status);
+    mm_movie_bound_graph(m->resources, &graph, s);
+    status = mm_movie_session_bind_graph(&m->session, &graph, NULL, number, admission);
+    if (status != MM_MOVIE_OK && status != MM_MOVIE_SESSION_REJECTED && s->open_failed)
+        s->open_failed(m->resources, status);
     return status == MM_MOVIE_OK;
 }
 
-static int load_session_rollcall(MMMovieState *, const MMMovieOwnerServices *);
+typedef struct MovieLoad
+{
+    MMMovieState *movie;
+    const MMMovieOwnerServices *services;
+} MovieLoad;
+
+static int load_session_rollcall(MMMovieState *, const MMMovieSession *, const MMMovieOwnerServices *);
+
+static int prepare_movie(void *context, const MMMovieSession *session)
+{
+    const MovieLoad *load = context;
+    return mm_movie_init_actors(load->movie, load->services) &&
+           load_session_rollcall(load->movie, session, load->services);
+}
 
 static MMArchiveWriter movie_archive(void *resources, const MMMovieOwnerServices *s)
 {
@@ -108,6 +121,8 @@ fail:
 int mm_movie_load(MMMovieState *m, void *path, MMU32 number, const MMMovieOwnerServices *s)
 {
     MMMovieState loaded;
+    MovieLoad load;
+    MMMovieSessionAdmission admission = {NULL, prepare_movie, 0};
     MMU32 scene_number;
     mm_movie_state_init(&loaded, m->title.unit);
     loaded.resources = s->working_cache ? mm_private_archive_open_named_cache(s->working_cache, path, 0, 0)
@@ -115,9 +130,10 @@ int mm_movie_load(MMMovieState *m, void *path, MMU32 number, const MMMovieOwnerS
     if (!loaded.resources)
         return 0;
     loaded.movieNumber = number;
-    if (!open_session(loaded.resources, &loaded.movieNumber, &loaded.session, &s->session) ||
-        !mm_movie_init_actors(&loaded, s) ||
-        !load_session_rollcall(&loaded, s))
+    load.movie = &loaded;
+    load.services = s;
+    admission.context = &load;
+    if (!bind_session(&loaded, &loaded.movieNumber, &s->session, &admission))
     {
         mm_movie_state_dispose(&loaded, s);
         return 0;
@@ -130,19 +146,10 @@ int mm_movie_load(MMMovieState *m, void *path, MMU32 number, const MMMovieOwnerS
 }
 int mm_movie_state_scene_number(MMMovieState *m, MMU32 slot, MMU32 *number, const MMMovieSessionBinding *binding)
 {
-    const MMMovieSessionRoot *root = mm_movie_session_root(m->session);
-    MMMovieSession *opened;
     MMU32 requested = m->movieNumber;
-    if (!m->resources)
+    if (!m->resources || !bind_session(m, &requested, binding, NULL))
         return 0;
-    if (!root || root->number != requested)
-    {
-        if (!open_session(m->resources, &requested, &opened, binding))
-            return 0;
-        mm_movie_session_close(m->session);
-        m->session = opened;
-        m->movieNumber = requested;
-    }
+    m->movieNumber = requested;
     return mm_movie_session_scene_number(m->session, slot, number) == MM_MOVIE_OK;
 }
 int mm_movie_save(MMMovieState *m, const MMMovieOwnerServices *s)
@@ -282,7 +289,7 @@ static int rollcall_result(int status, const MMRollCallBinding *binding)
     return status == MM_CHUNK_OK;
 }
 
-static int load_session_rollcall(MMMovieState *movie, const MMMovieOwnerServices *services)
+static int load_session_rollcall(MMMovieState *movie, const MMMovieSession *session, const MMMovieOwnerServices *services)
 {
     const MMRollCallBinding *binding = &services->rollcall;
     MMMovieRollCallRead read = services->session.graph || binding->cache ? read_cache_rollcall : NULL;
@@ -294,7 +301,7 @@ static int load_session_rollcall(MMMovieState *movie, const MMMovieOwnerServices
     load.actors = &movie->actors;
     load.limit = &movie->actorIdLimit;
     load.reader = &binding->reader;
-    status = mm_movie_session_visit_rollcall(movie->session, &cursor, &load, read, read_rollcall_payload);
+    status = mm_movie_session_visit_rollcall(session, &cursor, &load, read, read_rollcall_payload);
     return rollcall_result(rollcall_chunk_status(status), binding);
 }
 
