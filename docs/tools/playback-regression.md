@@ -49097,3 +49097,26 @@ Windows x86 and Linux x64. Both hosts reproduced their previous VMM seek
 images and all 32 frame positions from the retained retail scene-cut
 trace. Studio matched all four retail sound requests. Marcus was
 relaunched. Evidence is in `tmp/c89-iso-decode`.
+
+### Plan retail ISO extraction and write the cache manifest in C89 (10 December 2026)
+
+The ISO cache fixtures exercised product filename casing, executable
+filtering including a leading-dot filename, support-file selection,
+zero-length supplements, embedded NUL rejection and case-insensitive
+destination collisions. Both filename modes reused fixture caches
+written by the previous C++ implementation, including a repaired
+generation. A standalone C executable matched an independent v1 cache
+key and all sixteen manifest rows.
+
+Studio's explicit and automatic retail ISO startup reused existing cache
+directories and published the same source rows as the previous build.
+The shared cache adapter also reused Marcus's existing lowercase-product
+retail cache, including its 69 manifest rows.
+
+Twenty-one selected x64 tests, fifteen x86 tests and nine Studio package
+workflow checks passed. Five VMM exports kept the same dependency names,
+order and archive hashes. The planner compiled in strict C89 mode for
+Windows x86 and Linux x64. Both hosts reproduced their previous VMM seek
+images and matched all 32 frame positions in the retained retail scene-cut
+trace. Studio matched all four retail sound requests. Marcus was
+relaunched. Evidence is in `tmp/c89-iso-cache-plan`.

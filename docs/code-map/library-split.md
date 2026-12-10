@@ -4219,8 +4219,11 @@ The Studio adapter supplies directory iteration and file status.
 the ISO cache. C89 bounds each record to its sector and each extent to
 the image, including offsets above 4 GiB. The decoder also normalizes
 ISO names and skips padding and self/parent records. The cache host
-supplies positional reads and owns duplicate detection, asset selection
-and output publication.
+supplies positional reads and checks each decoded directory for duplicate
+names. `iso_cache_plan.c` selects retail and supplemental output files,
+checks required assets and destination clashes, and owns the ordered
+extraction list and v1 completion manifest for Studio and Marcus. The
+host provides source metadata and publishes the staged output.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue

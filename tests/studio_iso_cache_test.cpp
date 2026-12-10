@@ -75,7 +75,7 @@ static std::vector<unsigned char> Fixture(bool unsafe = false, bool multiExtent 
         }
     };
     directory(18, {root, Record(parent, 18, 2048, true), Record("3DMOVIE", 19, 2048, true),
-                   Record("SAMPLES", 20, 2048, true), Record("SETUP", 21, 2048, true)});
+                   Record("SAMPLES", 20, 2048, true), Record("SETUP", 21, 2048, true), Record("PSS", 22, 2048, true)});
     std::vector<std::vector<unsigned char>> product = {Record(self, 19, 2048, true), Record(parent, 18, 2048, true)};
     unsigned sector = 24;
     for (const auto name :
@@ -90,11 +90,18 @@ static std::vector<unsigned char> Fixture(bool unsafe = false, bool multiExtent 
         product.push_back(record);
         std::copy(content.begin(), content.end(), image.begin() + sector++ * 2048);
     }
+    product.push_back(Record(".EXE;1", 44, 6, false));
+    product.push_back(Record("3DMM.HLP;1", 45, 4, false));
+    std::memcpy(image.data() + 44 * 2048, "hidden", 6);
+    std::memcpy(image.data() + 45 * 2048, "help", 4);
     directory(19, product);
     directory(20, {Record(self, 20, 2048, true), Record(parent, 18, 2048, true), Record("BONGO.3MM;1", 40, 6, false)});
     std::memcpy(image.data() + 40 * 2048, "sample", 6);
     directory(21, {Record(self, 21, 2048, true), Record(parent, 18, 2048, true), Record("COMIC.TTF;1", 41, 4, false)});
     std::memcpy(image.data() + 41 * 2048, "font", 4);
+    directory(22, {Record("3Dmm.TXT;1", 46, 7, false), Record("OTHER.TXT;1", 47, 5, false)});
+    std::memcpy(image.data() + 46 * 2048, "support", 7);
+    std::memcpy(image.data() + 47 * 2048, "other", 5);
     return image;
 }
 template <class Callback> static void Reject(Callback callback, const char *message = nullptr)
@@ -143,7 +150,8 @@ int main(int argc, char **argv)
         auto bytes = Fixture();
         Write(image, bytes.data(), bytes.size());
         const unsigned char bank[] = {2, 4, 6, 8};
-        const std::vector<StudioISO::Supplement> supplements = {{"assets/bank.sf2", bank, sizeof(bank)}};
+        const std::vector<StudioISO::Supplement> supplements = {{"assets/empty.chk", nullptr, 0},
+                                                                 {"assets/bank.sf2", bank, sizeof(bank)}};
         const auto first = StudioISO::Prepare(image, cache, supplements);
         CHECK(!first.reused);
         CHECK(Read(first.root / "3D Movie Maker/BLDGDATA.CHK") == "ISO BLDGDATA.CHK");
@@ -151,7 +159,19 @@ int main(int argc, char **argv)
         CHECK(Read(first.root.parent_path() / "fonts/COMIC.TTF") == "font");
         CHECK(Read(first.root.parent_path() / "assets/bank.sf2") ==
               std::string(reinterpret_cast<const char *>(bank), 4));
+        CHECK(Read(first.root.parent_path() / "assets/empty.chk").empty());
+        CHECK(Read(first.root / "3D Movie Maker/.EXE") == "hidden");
+        CHECK(Read(first.root / "3D Movie Maker/3Dmm.TXT") == "support");
+        CHECK(!fs::exists(first.root / "3D Movie Maker/OTHER.TXT"));
         CHECK(!fs::exists(first.root / "3D Movie Maker/3DMOVIE.EXE"));
+        const auto lowercase = StudioISO::Prepare(image, cache, supplements, StudioISO::ProductNames::Lowercase);
+        CHECK(!lowercase.reused && lowercase.root != first.root);
+        CHECK(Read(lowercase.root / "3D Movie Maker/bldgdata.chk") == "ISO BLDGDATA.CHK");
+        const auto manifest = Read(lowercase.root.parent_path() / ".complete-v1");
+        CHECK(manifest.find("assets/bank.sf2\t4\nassets/empty.chk\t0\n") != std::string::npos);
+        CHECK(manifest.find("Microsoft Kids/3D Movie Maker/3dmm.hlp\t4\nMicrosoft Kids/3D Movie Maker/3Dmm.TXT\t7\n") !=
+              std::string::npos);
+        CHECK(StudioISO::Prepare(image, cache, supplements, StudioISO::ProductNames::Lowercase).reused);
         const auto stamp = fs::last_write_time(first.root / "3D Movie Maker/BLDGDATA.CHK");
         const auto second = StudioISO::Prepare(image, cache, supplements);
         CHECK(second.reused && second.root == first.root);
@@ -165,7 +185,10 @@ int main(int argc, char **argv)
         CHECK(StudioISO::Prepare(image, cache).root !=
               repaired.root); // Changed supplemental resources invalidate cache.
         Reject([&] { StudioISO::Prepare(image, cache, {{"../escape", bank, sizeof(bank)}}); });
-        Reject([&] { StudioISO::Prepare(image, cache, {{"Microsoft Kids/3D Movie Maker/BLDGDATA.CHK", bank, 4}}); });
+        Reject([&] { StudioISO::Prepare(image, cache, {{std::string("assets/a\0b", 10), bank, 4}}); },
+               "Invalid supplemental cache file");
+        Reject([&] { StudioISO::Prepare(image, cache, {{"microsoft kids/3D movie maker/bldgdata.chk", bank, 4}}); },
+               "Supplement would replace an ISO asset");
         const auto original = Read(image);
         for (const auto malformed : {Fixture(true), Fixture(false, true), std::vector<unsigned char>(512)})
         {
@@ -181,6 +204,10 @@ int main(int argc, char **argv)
         bytes.resize(bytes.size() - 2048);
         Write(invalid, bytes.data(), bytes.size());
         Reject([&] { StudioISO::Prepare(invalid, cache); }, "ISO image is truncated");
+        bytes = Fixture();
+        std::memcpy(bytes.data() + 22 * MM_ISO_SECTOR_BYTES + 33, "3Dmm.HLP", 8);
+        Write(invalid, bytes.data(), bytes.size());
+        Reject([&] { StudioISO::Prepare(invalid, cache); }, "Duplicate retail file in ISO");
 
         bytes = Fixture();
         auto descriptor = bytes.data() + 16 * MM_ISO_SECTOR_BYTES;

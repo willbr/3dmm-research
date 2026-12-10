@@ -6140,9 +6140,16 @@ validates names after removing the supported version suffix. Studio
 supplies the file stream and translates decoder results to its existing
 diagnostics.
 
-Next, move the retail cache's asset selection and extraction manifest
-into C89. Preserve the destination paths, cache identity and existing
-staging and publication behavior.
+The retail ISO cache also plans its output in C89. One planner selects
+product assets, sample movies, fonts and support files for Studio and
+Marcus, verifies the required files, and merges supplemental files in
+case-insensitive path order. It preserves the two product filename modes
+and computes the existing v1 cache key and completion manifest. The
+host provides the canonical source path and file metadata.
+
+Next, move cache validation, staging and publication policy into C89.
+Retain incomplete generations and preserve the existing handling of
+concurrent publication and transient rename errors.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
