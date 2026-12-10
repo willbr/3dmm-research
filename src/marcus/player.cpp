@@ -465,11 +465,28 @@ struct MovieSessionHost
     }
 };
 
+int SameMoviePath(const void *left, const void *right) noexcept
+{
+    const auto leftPath = static_cast<const char *>(left), rightPath = static_cast<const char *>(right);
+    if (!std::strcmp(leftPath, rightPath)) return 1;
+    try { return int(std::filesystem::u8path(leftPath) == std::filesystem::u8path(rightPath)); }
+    catch (...) { return 0; }
+}
+
 struct MovieContentHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
     std::exception_ptr failure;
+    MovieSessionHost preview;
+    const MMPreviewSessionServices archiveServices;
+    MarcusPreviewArchiveMount archive;
+
+    MovieContentHost(MarcusPlayer &movie, MM::Error &error)
+        : movie(movie), error(error), preview{error}, archiveServices(preview.Services()),
+          archive{&movie.session.value, &archiveServices, MM_PREVIEW_SESSION_OK}
+    {
+    }
 
     template<class Effect> static int Run(void *p, Effect effect)
     {
@@ -493,49 +510,46 @@ struct MovieContentHost
             return true;
         });
     }
-    bool MountPath(MMI32 source, const char *path, int *added)
-    {
-        MovieSessionHost host{error};
-        const auto services = host.Services();
-        auto &session = movie.Session();
-        const auto before = session.mount_count;
-        const int status = mm_preview_session_add(&session, source, path, std::strlen(path), &services);
-        if (!host.Result(status, true)) return false;
-        *added = before != session.mount_count;
-        return true;
-    }
-    static int Mount(void *p, MMI32 source, const char *path, int *added)
-    {
-        return Run(p, [&](auto &h) { return h.MountPath(source, path, added); });
-    }
     static void RetireTiming(void *p)
     {
         static_cast<MovieContentHost *>(p)->movie.ResetTimingJob();
     }
-    bool Check(MMMovieMountResult result) const
+    bool CheckArchive()
+    {
+        return preview.Result(archive.status, true);
+    }
+    bool Check(MMMovieMountResult result)
     {
         if (failure) std::rethrow_exception(failure);
         if (result == MM_MOVIE_MOUNT_MEMORY) throw std::bad_alloc();
-        return result == MM_MOVIE_MOUNT_OK || result == MM_MOVIE_MOUNT_EMPTY;
+        return CheckArchive() && (result == MM_MOVIE_MOUNT_OK || result == MM_MOVIE_MOUNT_EMPTY);
     }
-    bool MountSource(MMI32 source, const char *name)
+    MarcusMovieSources Sources()
     {
-        return Check(mm_movie_content_mount_source(movie.content->files.Handle(), name, source, Mount, this, nullptr));
+        return {this,
+            [](void *p) -> const MMVfs * { return static_cast<MovieContentHost *>(p)->movie.content->files.Handle(); },
+            [](void *p, const char *name) {
+                return Run(p, [&](auto &h) { h.movie.content->PrepareSource(name); return 1; });
+            },
+            [](const void *left, const void *right) noexcept -> int {
+                const auto a = marcus_file_lease_path(left), b = marcus_file_lease_path(right);
+                return a && b && SameMoviePath(a, b);
+            },
+            RetireTiming, &movie.waveforms, marcus_movie_mount_archive, &archive};
     }
 };
 bool EnsureResources(MarcusPlayer &player, MM::Error &error)
 {
-    MovieContentHost host{player, error, {}};
+    MovieContentHost host(player, error);
     const bool ready = marcus_movie_ensure_resources(&player, MovieContentHost::OpenResources, &host) != 0;
     if (host.failure) std::rethrow_exception(host.failure);
     return ready;
 }
 bool EnsureRetailContent(MarcusPlayer &player, MM::Error &error)
 {
-    MovieContentHost host{player, error, {}};
-    const MarcusRetailServices services{&host, MovieContentHost::OpenResources,
-        [](void *p) -> const MMVfs * { return static_cast<MovieContentHost *>(p)->movie.content->files.Handle(); },
-        MovieContentHost::Mount, MovieContentHost::RetireTiming, &player.waveforms};
+    MovieContentHost host(player, error);
+    auto sources = host.Sources();
+    const MarcusRetailServices services{&sources, MovieContentHost::OpenResources};
     const auto result = marcus_movie_ensure_retail(&player, &services);
     if (result == MM_MOVIE_MOUNT_EMPTY)
         error.message = "The original 3DMM content files are unavailable.";
@@ -543,33 +557,9 @@ bool EnsureRetailContent(MarcusPlayer &player, MM::Error &error)
 }
 bool MountGeneratedSource(MarcusPlayer &player, MMI32 id, void *lease, MM::Error &error)
 {
-    MovieContentHost host{player, error, {}};
-    const MMMovieGeneratedMount services{&host,
-        [](const void *left, const void *right) -> int {
-            const auto a = marcus_file_lease_path(left), b = marcus_file_lease_path(right);
-            return a && b && std::filesystem::u8path(a) == std::filesystem::u8path(b);
-        },
-        MarcusEditFile::Services()->retain,
-        [](void *p, MMI32 source, const void *file, int *added) {
-            return MovieContentHost::Run(p, [&](auto &h) {
-                const auto path = marcus_file_lease_path(file);
-                return path && h.MountPath(source, path, added);
-            });
-        },
-        [](void *p, const char *name, const MMVfs **vfs) {
-            return MovieContentHost::Run(p, [&](auto &h) {
-                h.movie.content->PrepareSource(name);
-                *vfs = h.movie.content->files.Handle();
-                return true;
-            });
-        },
-        MovieContentHost::Mount,
-        [](void *p) {
-            MovieContentHost::RetireTiming(p);
-            marcus_waveform_cache_clear(&static_cast<MovieContentHost *>(p)->movie.waveforms);
-        }};
-    const auto result = mm_movie_content_mount_generated(&player.sourceIds, id, lease,
-        marcus_file_lease_generated(static_cast<MarcusFileLease *>(lease)), &services);
+    MovieContentHost host(player, error);
+    auto sources = host.Sources();
+    const auto result = marcus_movie_mount_generated(&sources, &player.sourceIds, id, lease);
     if (result == MM_MOVIE_MOUNT_COLLISION)
         error.message = "The generated content source ID already belongs to another archive.";
     return host.Check(result);
@@ -1343,12 +1333,9 @@ struct MovieOpening
     {
         marcus_playback_apply_rate(&staged.Session(), &live.rateSettings);
         LiveDocumentHost host{staged, error, {}};
-        const MarcusMovieAdmission services{&host,
-            [](void *p, const MarcusMovieSource *source) {
-                return LiveDocumentHost::Run(p, [&](auto &h) {
-                    return MovieContentHost{h.movie, h.error, {}}.MountSource(source->id, source->name);
-                });
-            },
+        MovieContentHost mounts(staged, error);
+        const auto sources = mounts.Sources();
+        const MarcusMovieAdmission services{&host, &sources,
             [](void *p) {
                 return LiveDocumentHost::Run(p, [](auto &h) {
                     const auto services = h.Services();
@@ -1363,8 +1350,10 @@ struct MovieOpening
             }};
         const int admitted = marcus_movie_open_admit(&metadata, &staged, mode, live.Selected(), staged.BaseFile() != nullptr, &services);
         if (host.failure) std::rethrow_exception(host.failure);
-        if (!admitted && error.message.empty()) error.message = "Cannot admit the selected movie scene.";
-        return admitted != 0;
+        if (admitted == MARCUS_MOVIE_ADMIT_MEMORY) throw std::bad_alloc();
+        const bool ready = mounts.CheckArchive() && admitted == MARCUS_MOVIE_ADMIT_OK;
+        if (!ready && error.message.empty()) error.message = "Cannot admit the selected movie scene.";
+        return ready;
     }
 
     static MarcusMovieDocumentView DocumentView(MarcusPlayer &movie) noexcept
@@ -1588,13 +1577,7 @@ struct SnapshotHost
                 auto &movie = static_cast<SnapshotHost *>(p)->movie;
                 *out = {LiveSnapshotSource(movie), &movie, &movie.Session(), &movie.sceneInfo};
             },
-            [](const void *left, const void *right) noexcept {
-                const auto leftPath = static_cast<const char *>(left), rightPath = static_cast<const char *>(right);
-                if (!std::strcmp(leftPath, rightPath)) return 1;
-                try { return int(std::filesystem::u8path(leftPath) == std::filesystem::u8path(rightPath)); }
-                catch (...) { return 0; }
-            },
-            Apply};
+            SameMoviePath, Apply};
     }
 
     bool Edit(EditHistory &history, const MarcusSnapshotSource &replacement, const MarcusSnapshotSceneEdit *scene = nullptr)

@@ -3477,6 +3477,13 @@ uses its own archive path and mounts dependencies from the original
 VMM. A native archive lease keeps both ZIP and VMM workspaces alive for
 workers after the content object is released.
 
+The C89 admission code mounts declared archives from the VFS before
+selecting a scene or replaying a journal. Initial open, reload, retail
+content and generated drafts share the same C89 Preview archive
+installer. Generated draft dependencies use the shared movie content
+resolver. Marcus's C++ host supplies catalogue lookups and translates
+archive diagnostics for the player.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

@@ -5686,10 +5686,15 @@ original VMM's packages and opens the edited archive. Failed bundle
 admission releases its staging, and a worker can keep the extracted
 movie and packages alive after document replacement.
 
-Next, bind the mounted content VFS directly to the C89 movie admission
-step and use the same native source mounting operation for initial
-open, reload and generated drafts. Then move the remaining movie input
-ownership and selection policy used by the browser and direct open into C89.
+The C89 admission step reads declared source archives directly from the
+mounted VFS in authored source order. Open and reload use the same
+Preview archive installer as retail content and generated drafts. C89
+retains generated source leases and invalidates timing and waveform caches
+after a successful mount adds content.
+
+Next, move the remaining movie input ownership and selection policy
+used by the browser and direct open into C89. Share the prepared movie
+and bundled-font lease through selection, preview and publication.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

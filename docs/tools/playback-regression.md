@@ -47086,3 +47086,27 @@ suite `20261210T092024Z-42620756`. The existing sampled-audio and timing
 differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-marcus-movie-admission`.
+
+## C89 Marcus source mounting (10 December 2026)
+
+The C89 open and reload transaction visits the authored VFS sources
+before scene admission. The headless policy check verified `.3cn`
+filtering, archive order, empty sources, and stopping a rejected mount
+before journal replay or scene selection. Authored sources, retail
+content and generated drafts share the native Preview archive installer.
+
+All 37 selected SDL x64 checks, 32 standalone x86 checks, and seven
+Marcus headless checks passed. The x64 checks included strict Marcus
+C89, and the changed source compiled for x86. Storyboard and sound
+authoring passed in a non-ASCII temporary directory. Six sound saves,
+48 storyboard payloads and their child links, seven seek images, four
+scene ranges, and dependency order matched the preceding build. A
+fresh x86 ASM worker also passed the storyboard renderer and UTF-8
+archive checks. Marcus relaunched after the x64 rebuild.
+
+Suite `20261210T094525Z-63ff596e` completed all 18 runs, including six
+fresh Marcus captures. Its 136 seek hashes and 54 comparison results
+matched suite `20261210T093741Z-75da3202`. Sampled-audio and timing
+differences and the inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-marcus-source-mounts`.

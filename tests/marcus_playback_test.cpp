@@ -80,9 +80,29 @@ void MovieOpenPolicy()
     {
         int boards = 0, edits = 0, scene = -1;
         unsigned flags = 0;
+        char archives[4]{};
+        size_t mounted = 0;
+        bool rejectArchive = false;
         bool reject = false;
     } calls;
-    const MarcusMovieAdmission host{&calls, nullptr,
+    const std::unique_ptr<MMVfs, decltype(&mm_vfs_destroy)> vfs(mm_vfs_create(nullptr), mm_vfs_destroy);
+    const MMVfsMount archives[]{{"b.3cn", "b"}, {"a.3CN", "a"}, {"thumb.3th", "t"}};
+    CHECK(vfs && mm_vfs_mount(vfs.get(), "3D Movie Maker", archives, std::size(archives), 0) == MM_VFS_OK);
+    char missingName[] = "Unknown Pack", retailName[] = "3DMOVIE";
+    MarcusMovieSource declared[]{{11, std::strlen(missingName), missingName}, {7, std::strlen(retailName), retailName}};
+    movie.sources.buffers[0].data = reinterpret_cast<unsigned char *>(declared);
+    movie.source_count = std::size(declared);
+    const MarcusMovieSources mountSources{vfs.get(),
+        [](void *p) -> const MMVfs * { return static_cast<MMVfs *>(p); },
+        nullptr, nullptr, nullptr, nullptr,
+        [](void *p, MMI32 id, const char *path, int *added) -> int {
+            auto &calls = *static_cast<Calls *>(p);
+            CHECK(id == 7 && std::strlen(path) == 1 && calls.mounted < sizeof(calls.archives) - 1);
+            calls.archives[calls.mounted++] = *path;
+            *added = 1;
+            return !calls.rejectArchive || *path == 'a';
+        }, &calls};
+    const MarcusMovieAdmission host{&calls, &mountSources,
         [](void *p) { ++static_cast<Calls *>(p)->boards; return 1; },
         [](void *p) { ++static_cast<Calls *>(p)->edits; return 1; },
         [](void *p, MMI32 scene, unsigned flags) {
@@ -93,23 +113,31 @@ void MovieOpenPolicy()
         }};
     movie.retail_source = 7;
     movie.retail_prepared = 1;
-    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_OPEN_MOVIE, 3, 1, &host));
+    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_OPEN_MOVIE, 3, 1, &host) == MARCUS_MOVIE_ADMIT_OK);
     CHECK(calls.boards == 1 && !calls.edits && calls.scene == 0 && calls.flags == MM_MOVIE_SCENE_INITIAL);
+    CHECK(!std::strcmp(calls.archives, "ab"));
     CHECK(staged.resources_ready && staged.retail_prepared && staged.retail_source == 7);
     calls = {};
     movie.retail_prepared = 0;
-    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_OPEN_MOVIE, 3, 0, &host));
+    movie.source_count = 0;
+    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_OPEN_MOVIE, 3, 0, &host) == MARCUS_MOVIE_ADMIT_OK);
     CHECK(calls.boards == 1 && calls.scene == -1 && !calls.flags);
     CHECK(!staged.retail_prepared);
     calls = {};
-    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_RELOAD_MOVIE, 3, 1, &host));
-    CHECK(!calls.boards && calls.edits == 1 && calls.scene == 3 && calls.flags == MM_MOVIE_SCENE_INITIAL);
+    movie.source_count = std::size(declared);
+    calls.rejectArchive = true;
+    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_RELOAD_MOVIE, 3, 1, &host) == MARCUS_MOVIE_ADMIT_FAILED);
+    CHECK(!calls.boards && !calls.edits && calls.scene == -1 && !std::strcmp(calls.archives, "ab"));
     calls = {};
-    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_RELOAD_MOVIE, -1, 1, &host));
+    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_RELOAD_MOVIE, 3, 1, &host) == MARCUS_MOVIE_ADMIT_OK);
+    CHECK(!calls.boards && calls.edits == 1 && calls.scene == 3 && calls.flags == MM_MOVIE_SCENE_INITIAL);
+    CHECK(!std::strcmp(calls.archives, "ab"));
+    calls = {};
+    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_RELOAD_MOVIE, -1, 1, &host) == MARCUS_MOVIE_ADMIT_OK);
     CHECK(!calls.boards && calls.edits == 1 && calls.scene == -1 && !calls.flags);
     calls = {};
     calls.reject = true;
-    CHECK(!marcus_movie_open_admit(&movie, &staged, MARCUS_RESTORE_BASE, 3, 1, &host));
+    CHECK(marcus_movie_open_admit(&movie, &staged, MARCUS_RESTORE_BASE, 3, 1, &host) == MARCUS_MOVIE_ADMIT_FAILED);
     CHECK(calls.boards == 1 && !calls.edits && calls.scene == 0 &&
           calls.flags == (MM_MOVIE_SCENE_INITIAL | MM_MOVIE_SCENE_KEEP_FRAMING));
 }
@@ -134,14 +162,14 @@ void RetailAdmissionPolicy()
         int opens = 0, retired = 0;
         bool allowOpen = false, allowSecondArchive = false;
     } calls{state, vfs.get()};
-    const MarcusRetailServices host{&calls,
-        [](void *p) -> int {
-            auto &calls = *static_cast<Calls *>(p);
-            CHECK(!calls.state.resources_ready);
-            ++calls.opens;
-            return calls.allowOpen;
-        },
+    MarcusMovieSources sources{&calls,
         [](void *p) -> const MMVfs * { return static_cast<Calls *>(p)->vfs; },
+        nullptr, nullptr,
+        [](void *p) {
+            auto &calls = *static_cast<Calls *>(p);
+            CHECK(!calls.state.retail_prepared);
+            ++calls.retired;
+        }, &waveforms,
         [](void *p, MMI32 source, const char *path, int *added) -> int {
             auto &calls = *static_cast<Calls *>(p);
             CHECK(source == 19 && calls.state.resources_ready && !calls.state.retail_prepared);
@@ -149,12 +177,14 @@ void RetailAdmissionPolicy()
             *added = std::strchr(calls.paths, *path) == nullptr;
             calls.paths[calls.count++] = *path;
             return std::strcmp(path, "b") || calls.allowSecondArchive;
-        },
-        [](void *p) {
+        }, &calls};
+    const MarcusRetailServices host{&sources,
+        [](void *p) -> int {
             auto &calls = *static_cast<Calls *>(p);
-            CHECK(!calls.state.retail_prepared);
-            ++calls.retired;
-        }, &waveforms};
+            CHECK(!calls.state.resources_ready);
+            ++calls.opens;
+            return calls.allowOpen;
+        }};
     CHECK(marcus_movie_ensure_retail(&state, &host) == MM_MOVIE_MOUNT_FAILED && !state.resources_ready);
     calls.allowOpen = true;
     CHECK(marcus_movie_ensure_retail(&state, &host) == MM_MOVIE_MOUNT_EMPTY && state.resources_ready);

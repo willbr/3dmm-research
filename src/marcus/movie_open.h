@@ -62,10 +62,38 @@ typedef struct MarcusMoviePreparation
     int (*attach_boards)(void *);
 } MarcusMoviePreparation;
 
+struct MMPreviewSession;
+struct MMPreviewSessionServices;
+struct MarcusWaveformCacheState;
+
+typedef struct MarcusPreviewArchiveMount
+{
+    struct MMPreviewSession **session;
+    const struct MMPreviewSessionServices *services;
+    int status;
+} MarcusPreviewArchiveMount;
+
+/* Install one UTF-8 archive in the current session and report whether it was new. */
+int marcus_movie_mount_archive(void *, MMI32 source, const char *path, int *added);
+
+typedef struct MarcusMovieSources
+{
+    void *context;
+    const MMVfs *(*content)(void *);
+    int (*prepare_source)(void *, const char *);
+    int (*same_file)(const void *, const void *);
+    void (*retire_timing)(void *);
+    struct MarcusWaveformCacheState *waveforms;
+    MMMovieArchiveMount *archive;
+    void *archive_context;
+} MarcusMovieSources;
+
+MMMovieMountResult marcus_movie_mount_generated(MarcusMovieSources *, MMMovieSourceIds *, MMI32 source, void *lease);
+
 typedef struct MarcusMovieAdmission
 {
     void *context;
-    int (*mount)(void *, const MarcusMovieSource *);
+    const MarcusMovieSources *sources;
     int (*mount_boards)(void *);
     int (*apply_edits)(void *);
     int (*select)(void *, MMI32 scene, unsigned flags);
@@ -94,8 +122,6 @@ typedef struct MarcusMovieDocumentView
     struct MarcusSoundSheet *sound_sheet;
 } MarcusMovieDocumentView;
 
-struct MMPreviewSession;
-struct MarcusWaveformCacheState;
 struct MMPreviewOwnedFrame;
 struct MMMovieSnapshotStack;
 typedef struct MarcusMoviePublication
@@ -119,12 +145,8 @@ int marcus_movie_read_info(const struct MMPreviewSession *, const MarcusSceneRow
 
 typedef struct MarcusRetailServices
 {
-    void *context;
+    MarcusMovieSources *sources;
     int (*open_resources)(void *);
-    const MMVfs *(*content)(void *);
-    MMMovieArchiveMount *mount;
-    void (*retire_timing)(void *);
-    struct MarcusWaveformCacheState *waveforms;
 } MarcusRetailServices;
 
 int marcus_movie_ensure_resources(MarcusMovieState *, int (*open_resources)(void *), void *context);
@@ -150,9 +172,10 @@ int marcus_movie_open_begin(MarcusMovieOpenMode, const MMArchiveMovieIds *live_i
 const char *marcus_movie_open_prepare(MarcusMovieOpen *, MMArchiveReader *, MarcusMovieOpenMode,
                                      const MarcusMovieDocumentView *, const MarcusMoviePreparation *);
 
-/* Install required mounts on a private preview. Reload uses the live scene
- * selection; open and restore select the first scene if there is a movie.
- * The caller can publish only after this returns success. */
+enum { MARCUS_MOVIE_ADMIT_MEMORY = -1, MARCUS_MOVIE_ADMIT_FAILED, MARCUS_MOVIE_ADMIT_OK };
+/* Mount the authored sources from the VFS on the private preview. Reload
+ * uses the live scene selection. Open and restore select the first scene
+ * if there is a movie. Publish only on MARCUS_MOVIE_ADMIT_OK. */
 int marcus_movie_open_admit(const MarcusMovieOpen *, MarcusMovieState *, MarcusMovieOpenMode, MMI32 live_scene, int has_movie,
                             const MarcusMovieAdmission *);
 

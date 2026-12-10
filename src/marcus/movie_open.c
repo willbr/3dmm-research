@@ -134,19 +134,76 @@ int marcus_movie_ensure_resources(MarcusMovieState *state, int (*open_resources)
     return 1;
 }
 
+int marcus_movie_mount_archive(void *context, MMI32 source, const char *path, int *added)
+{
+    MarcusPreviewArchiveMount *mount = context;
+    MMPreviewSession *session = *mount->session;
+    const MMU32 before = session->mount_count;
+    mount->status = mm_preview_session_add(session, source, path, strlen(path), mount->services);
+    if (mount->status != MM_PREVIEW_SESSION_OK)
+        return 0;
+    *added = before != session->mount_count;
+    return 1;
+}
+
+static MMMovieMountResult mount_source(const MarcusMovieSources *sources, const char *name, MMI32 id)
+{
+    return mm_movie_content_mount_source(sources->content(sources->context), name, id,
+                                         sources->archive, sources->archive_context, NULL);
+}
+
+static void sources_changed(void *context)
+{
+    const MarcusMovieSources *sources = context;
+    sources->retire_timing(sources->context);
+    marcus_waveform_cache_clear(sources->waveforms);
+}
+
+static int mount_generated_archive(void *context, MMI32 source, const char *path, int *added)
+{
+    const MarcusMovieSources *sources = context;
+    return sources->archive(sources->archive_context, source, path, added);
+}
+
+static int mount_generated_file(void *context, MMI32 source, const void *file, int *added)
+{
+    const char *path = marcus_file_lease_path(file);
+    return path && mount_generated_archive(context, source, path, added);
+}
+
+static int prepare_generated_source(void *context, const char *name, const MMVfs **content)
+{
+    const MarcusMovieSources *sources = context;
+    if (!sources->prepare_source(sources->context, name))
+        return 0;
+    *content = sources->content(sources->context);
+    return 1;
+}
+
+MMMovieMountResult marcus_movie_mount_generated(MarcusMovieSources *sources, MMMovieSourceIds *ids, MMI32 source, void *file)
+{
+    MMMovieGeneratedMount mount = {0};
+    mount.context = sources;
+    mount.same_file = sources->same_file;
+    mount.retain_file = marcus_file_lease_services()->retain;
+    mount.mount_file = mount_generated_file;
+    mount.prepare_source = prepare_generated_source;
+    mount.mount_archive = mount_generated_archive;
+    mount.sources_changed = sources_changed;
+    return mm_movie_content_mount_generated(ids, source, file, marcus_file_lease_generated(file), &mount);
+}
+
 MMMovieMountResult marcus_movie_ensure_retail(MarcusMovieState *state, const MarcusRetailServices *host)
 {
     MMMovieMountResult result;
-    if (!marcus_movie_ensure_resources(state, host->open_resources, host->context))
+    if (!marcus_movie_ensure_resources(state, host->open_resources, host->sources->context))
         return MM_MOVIE_MOUNT_FAILED;
     if (state->retail_prepared)
         return MM_MOVIE_MOUNT_OK;
-    result = mm_movie_content_mount_source(host->content(host->context), MM_MOVIE_RETAIL_SOURCE_NAME,
-                                           state->retail_source, host->mount, host->context, NULL);
+    result = mount_source(host->sources, MM_MOVIE_RETAIL_SOURCE_NAME, state->retail_source);
     if (result == MM_MOVIE_MOUNT_OK)
     {
-        host->retire_timing(host->context);
-        marcus_waveform_cache_clear(host->waveforms);
+        sources_changed(host->sources);
         state->retail_prepared = 1;
     }
     return result;
@@ -253,18 +310,23 @@ int marcus_movie_open_admit(const MarcusMovieOpen *movie, MarcusMovieState *stag
     staged->retail_prepared = movie->retail_prepared != 0;
     staged->retail_source = movie->retail_source;
     for (i = 0; i < movie->source_count; ++i)
-        if (!host->mount(host->context, sources + i))
-            return 0;
+    {
+        const MMMovieMountResult result = mount_source(host->sources, sources[i].name, sources[i].id);
+        if (result == MM_MOVIE_MOUNT_MEMORY)
+            return MARCUS_MOVIE_ADMIT_MEMORY;
+        if (result != MM_MOVIE_MOUNT_OK && result != MM_MOVIE_MOUNT_EMPTY)
+            return MARCUS_MOVIE_ADMIT_FAILED;
+    }
     if (mode == MARCUS_RELOAD_MOVIE)
     {
         if (!host->apply_edits(host->context))
-            return 0;
+            return MARCUS_MOVIE_ADMIT_FAILED;
     }
     else if (!host->mount_boards(host->context))
-        return 0;
+        return MARCUS_MOVIE_ADMIT_FAILED;
     if (keep_framing(mode))
         flags |= MM_MOVIE_SCENE_KEEP_FRAMING;
-    return scene < 0 || host->select(host->context, scene, flags);
+    return scene < 0 || host->select(host->context, scene, flags) ? MARCUS_MOVIE_ADMIT_OK : MARCUS_MOVIE_ADMIT_FAILED;
 }
 
 void marcus_movie_open_dispose(MarcusMovieOpen *movie)
