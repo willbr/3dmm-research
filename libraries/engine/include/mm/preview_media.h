@@ -171,6 +171,7 @@ extern "C"
                                       const MMMovieSessionGraph *frames, MMU32 group,
                                       const MMPreviewOwnedPresentationOutput *);
     int mm_preview_audio(const MMMovieSessionGraph *, MMU32 type, MMU32 number, const MMPreviewAudioServices *);
+    MMU32 mm_preview_sound_origin(const MMPreviewCue *, MMU32 current_scene);
     int mm_preview_sound(const MMPreviewCue *, int ready, MMU32 current_scene, const MMChunkAccess *movie,
                          MMU32 *resolved_number, const MMPreviewSoundServices *, const MMPreviewAudioServices *);
 #ifdef __cplusplus

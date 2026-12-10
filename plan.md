@@ -6011,9 +6011,16 @@ retail does. Preview's frame-level lookup selects the latest MIDI frame.
 Studio's packet playback and Preview's cue and schedule resume apply an
 offset to the queue head and start queued successors at zero.
 
-Next, share embedded sound identity lookup between Studio's sound packets
-and Preview's playback and timing readers. Verify that carried cues keep
-their originating scene when child slots repeat across a cut.
+Studio's sound packets and Preview's playback and timing readers share
+the C89 embedded sound lookup. Preview keys timing by the cue's originating
+scene, so a carried clip keeps its source even when the destination scene
+uses the same child slot. Preview still checks movie roots when a scene
+link is missing. Studio requires the scene link.
+
+Next, move Marcus's remaining timing job ownership into C89. Capture the
+worker's mounted sources and paths with owned C records, then retire the
+C++ timing job wrapper. Verify startup failure, cancellation, and delivery
+of a schedule after reopening a movie with mounted sources.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

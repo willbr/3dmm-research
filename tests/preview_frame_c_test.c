@@ -1041,18 +1041,22 @@ static int seek_carried_audio(MMPreviewSession *session)
     PlaybackSound sound = {0};
     MMPreviewPlaybackAudio audio = {NULL, record_sound, NULL, pending_sound, cut_sound, stop_sound, measure_fixture_wave, NULL, NULL};
     MMPolledMovieResult update;
-    MMU32 previous_scene;
+    MMMovieAudioTiming timing;
+    MMPreviewCue cue;
+    MMU32 previous_scene, destination_scene;
     int result = 0;
     audio.context = &sound;
     mm_preview_frame_playback_audio(session, &audio);
     CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK);
     previous_scene = session->live.status.asset_number;
     CHECK(mm_preview_frame_playback_select(session, 1) == MM_PREVIEW_ADMIT_OK && sound.count == 0);
+    destination_scene = session->live.status.asset_number;
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1 && sound.count == 3);
     CHECK(sound.requests[0].midi && sound.requests[0].cue.loop &&
           sound.requests[0].cue.scene_number == previous_scene && sound_offset(sound.requests, 240000));
     CHECK(!sound.requests[1].midi && sound.requests[1].number == 1 && sound.requests[1].cue.frame == 30 &&
-          sound.requests[1].cue.scene_number == previous_scene && sound_offset(sound.requests + 1, 8000));
+          sound.requests[1].cue.scene_number == previous_scene && sound.requests[1].cue.child == 1 &&
+          sound_offset(sound.requests + 1, 8000));
     CHECK(!sound.requests[2].midi && sound.requests[2].number == 2 && sound_offset(sound.requests + 2, 0));
     CHECK(mm_preview_frame_seek(session, 2) == MM_PREVIEW_LIVE_OK);
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1 && sound.count == 6);
@@ -1062,6 +1066,16 @@ static int seek_carried_audio(MMPreviewSession *session)
     CHECK(mm_preview_frame_seek(session, 4) == MM_PREVIEW_LIVE_OK);
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1 && sound.count == 7);
     CHECK(sound.requests[6].midi && sound_offset(sound.requests + 6, 264000) && sound.measures == 4);
+    /* The same stored tag and slot identify different WAVE chunks in these scenes. */
+    cue = sound.requests[1].cue;
+    CHECK(mm_preview_session_sound_timing(session, &cue, &sound, measure_fixture_wave, &timing) == 1);
+    CHECK(timing.kind == MM_SOUND_CLIP_SAMPLED && timing.number == 1 && sound.measures == 4);
+    cue.scene_number = destination_scene;
+    CHECK(mm_preview_session_sound_timing(session, &cue, &sound, measure_fixture_wave, &timing) == 1);
+    CHECK(timing.kind == MM_SOUND_CLIP_SAMPLED && timing.number == 3 && sound.measures == 5);
+    cue.scene_number = previous_scene;
+    CHECK(mm_preview_session_sound_timing(session, &cue, &sound, measure_fixture_wave, &timing) == 1);
+    CHECK(timing.kind == MM_SOUND_CLIP_SAMPLED && timing.number == 1 && sound.measures == 5);
     result = 1;
 done:
     mm_preview_frame_playback_audio(session, NULL);

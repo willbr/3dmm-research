@@ -89,6 +89,30 @@ int mm_movie_sound_free_slot(const MMChunkAccess *chunks, MMU32 type, MMU32 pare
     return MM_CHUNK_OK;
 }
 
+int mm_movie_sound_link_number(const MMChunkAccess *chunks, MMU32 scene, MMU32 slot, int search_movie_roots,
+                               MMU32 *number)
+{
+    MMChunkEntry entry;
+    MMChunkChild child;
+    MMU32 ordinal, parent;
+    int status = mm_chunk_link_number(chunks, MM_SOUND_SCENE, scene, slot, MM_SOUND_CHUNK, number);
+    if (status != MM_CHUNK_NOT_FOUND || !search_movie_roots)
+        return status;
+    for (ordinal = 0; ; ++ordinal)
+    {
+        status = mm_chunk_type_at(chunks, MM_SOUND_MOVIE, ordinal, &entry, &parent);
+        if (status != MM_CHUNK_OK)
+            return status;
+        status = mm_chunk_child_exact(chunks, parent, slot, MM_SOUND_CHUNK, &child);
+        if (status != MM_CHUNK_NOT_FOUND)
+        {
+            if (status == MM_CHUNK_OK)
+                *number = child.number;
+            return status;
+        }
+    }
+}
+
 static int current_scene(const MMChunkAccess *chunks, const MMMovieSoundState *state, MMU32 *scene)
 {
     return mm_chunk_link_number(chunks, MM_SOUND_MOVIE, state->movie, state->scene, MM_SOUND_SCENE, scene) ==
@@ -239,7 +263,7 @@ int mm_movie_sound_resolve(MMTag *tag, MMU32 child, MMU32 scene, void *cache, co
     chunks = sound_chunks(cache, s);
     if (scene == MM_SOUND_NO_SCENE && !current_scene(&chunks, &state, &scene))
         return 0;
-    if (mm_chunk_link_number(&chunks, MM_SOUND_SCENE, scene, child, MM_SOUND_CHUNK, &number) != MM_CHUNK_OK)
+    if (mm_movie_sound_link_number(&chunks, scene, child, 0, &number) != MM_CHUNK_OK)
         return 0;
     if (tag->number != number)
     {

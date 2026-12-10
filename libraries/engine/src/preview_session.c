@@ -1925,7 +1925,7 @@ int mm_preview_session_sound_timing(MMPreviewSession *p, const MMPreviewCue *cue
     if (!cue->source && p->assets.reader)
     {
         value.child = cue->child;
-        value.scene = cue->scene_type == MM_SCENE_CHUNK ? cue->scene_number : p->live.status.asset_number;
+        value.scene = mm_preview_sound_origin(cue, p->live.status.asset_number);
     }
     if (cache && cache->capacity && value.type &&
         (p->live.status.ready || (p->running && cue->scene_type == MM_SCENE_CHUNK)))

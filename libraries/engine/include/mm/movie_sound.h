@@ -82,6 +82,11 @@ int mm_movie_sound_import_scoped(void *request, const MMMovieSoundServices *);
 /* Locate the first unused sound slot. Other chunk types can use the same
  * slot. Returns a chunk status and publishes the slot only on success. */
 int mm_movie_sound_free_slot(const MMChunkAccess *, MMU32 parent_type, MMU32 parent, MMU32 *slot);
+/* Resolve an embedded slot in its originating scene. Preview may also search
+ * movie roots in index order after a missing scene link. Returns a chunk
+ * status and publishes the number only on success. */
+int mm_movie_sound_link_number(const MMChunkAccess *, MMU32 scene, MMU32 slot, int search_movie_roots,
+                               MMU32 *number);
 /* All operations borrow live movie/cache/file state. Live state uses data and
  * scenes, and a null edit callback uses the cache's archive writer. Hosts with
  * alternate state use read; copy/import use the working save or the alternate

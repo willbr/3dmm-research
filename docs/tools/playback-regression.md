@@ -48618,3 +48618,33 @@ The native save, edit, and template snapshots, the scene snapshots, and
 Preview's edited and empty scene-order saves matched the prior build.
 All 18 Studio trace fingerprints and all five Marcus VMM seeks matched.
 Marcus rebuilt and relaunched. Evidence is in `tmp/c89-midi-resume`.
+
+### Share embedded sound lookup across a cut (10 December 2026)
+
+Studio and Preview now use one C89 scene-child lookup for an embedded
+sound. Studio requires the scene link. Preview checks movie roots in
+index order after a missing link and uses the stored tag number when
+neither link exists. The Preview playback reader and duration cache use
+the same originating scene for carried cues.
+
+The existing `--seek-audio` fixture binds two different sounds to child
+slot 1 in its two scenes. The C Preview check resumes the first scene's
+WAVE chunk 1 at an 8,000-sample offset after the cut. Holding the stored
+tag number and slot constant, the timing check resolves WAVE chunk 3 in
+the second scene and reuses the cached measurement for chunk 1 when
+queried with the original scene again.
+
+Retail, Studio, and Marcus presented the same 32 authored positions
+starting at scene 1, frame 29. Studio matched all four of retail's sound
+requests, including the 4,666 ms MIDI start and the WAVE requests on both
+sides of the cut. Marcus reproduced the sampled audio bands and peaks
+observed in its previous build at the three WAVE cue positions. The
+fixture and Preview's edited and empty scene-order saves matched their
+retained files byte for byte.
+
+All 40 x86 checks passed. The x64 selection passed 82 of 83, with the
+existing `scene-content` fingerprint mismatch of `BB3465F6` against
+`471C3FEA`. The native movie, edit, and template creation snapshots
+matched the prior build byte for byte. The 18 native trace fingerprints
+also matched. Marcus rebuilt and relaunched. Evidence is in
+`tmp/c89-sound-identity`.

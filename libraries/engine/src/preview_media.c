@@ -1,5 +1,6 @@
 #include "mm/preview_media.h"
 #include "movie_session_internal.h"
+#include "mm/movie_sound.h"
 #include "mm/scene_data.h"
 #include "mm/text_store.h"
 #include <stdlib.h>
@@ -883,28 +884,9 @@ int mm_preview_audio(const MMMovieSessionGraph *graph, MMU32 type, MMU32 number,
     return read_audio(graph, type, number, s);
 }
 
-static int remap_sound(const MMChunkAccess *movie, MMU32 scene, MMU32 slot, MMU32 *resolved)
+MMU32 mm_preview_sound_origin(const MMPreviewCue *cue, MMU32 current_scene)
 {
-    const MMU32 scene_type = 0x5343454eUL, movie_type = 0x4d564945UL;
-    MMChunkEntry entry;
-    MMChunkChild child;
-    MMU32 ordinal, position;
-    int status = mm_chunk_link_number(movie, scene_type, scene, slot, MM_SOUND_TYPE, resolved);
-    if (status != MM_CHUNK_NOT_FOUND)
-        return status == MM_CHUNK_OK;
-    for (ordinal = 0; ; ++ordinal)
-    {
-        status = mm_chunk_type_at(movie, movie_type, ordinal, &entry, &position);
-        if (status != MM_CHUNK_OK)
-            return status == MM_CHUNK_NOT_FOUND;
-        status = mm_chunk_child_exact(movie, position, slot, MM_SOUND_TYPE, &child);
-        if (status != MM_CHUNK_NOT_FOUND)
-        {
-            if (status == MM_CHUNK_OK)
-                *resolved = child.number;
-            return status == MM_CHUNK_OK;
-        }
-    }
+    return cue->scene_type == MM_SCENE_CHUNK ? cue->scene_number : current_scene;
 }
 
 int mm_preview_sound(const MMPreviewCue *cue, int ready, MMU32 scene, const MMChunkAccess *movie,
@@ -923,9 +905,8 @@ int mm_preview_sound(const MMPreviewCue *cue, int ready, MMU32 scene, const MMCh
         return MM_PREVIEW_SOUND_NOT_READY;
     if (!cue->source && movie)
     {
-        if (cue->scene_type == 0x5343454eUL)
-            scene = cue->scene_number;
-        if (!remap_sound(movie, scene, cue->child, resolved))
+        r = mm_movie_sound_link_number(movie, mm_preview_sound_origin(cue, scene), cue->child, 1, resolved);
+        if (r != MM_CHUNK_OK && r != MM_CHUNK_NOT_FOUND)
             return 0;
     }
     r = s->resolve(s->context, cue->source, cue->type, *resolved, &graph);

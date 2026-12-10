@@ -4044,6 +4044,10 @@ separate and uses the resolved source, chunk, kind and duration to build each
 schedule. Library waveforms reuse that metadata for the clip window. Peak
 reads use the same session's sound reader and retain their own bounded cache
 of decoded peaks and display messages.
+Studio packet playback and Preview's audio reader share the embedded sound
+link lookup. Studio requires a scene link. Preview can fall back to a movie
+root or the stored tag number. Preview playback and the timing cache use the
+same cue origin, including when a resumed cue came from an earlier scene.
 The session owns seek schedule creation, media analysis and voice restoration.
 It clears cached timing when the archive graph or audio binding changes. Scene
 order and range edits can reframe the schedule from cached inputs. The archive
