@@ -48885,3 +48885,24 @@ Both rebuilt hosts matched their previous VMM seek images pixel for pixel
 and all 32 frame positions in the retained retail scene-cut trace. Studio
 matched all four retail sound requests. Marcus was relaunched. Evidence
 is in `tmp/c89-vxp-default-apply`.
+
+### Resolve private VMM installed packages in C89 (10 December 2026)
+
+Marcus's private mount path reads the installed catalogue in C89 and owns
+verified member views until the VFS copies their paths. The host opens the
+catalogue on demand and formats errors.
+
+The V3DMM fixture stages an embedded package before rejecting a corrupt
+installed member. It checks that the error identifies the member and
+that the previous mount and staged files survive. After restoring the
+member, a retry mounts both packages, and the VFS still resolves their
+files after the installed catalogue closes.
+
+Thirteen selected x64 tests and seven x86 tests passed. The changed C
+source compiled in strict C89 mode for Windows x86 and Linux x64. All
+nine Studio package workflow checks passed. Its five exports retained
+their dependency names, order, and archive hashes. Both rebuilt hosts
+matched their previous storyboard VMM seek images pixel for pixel and
+all 32 frame positions in the retained retail scene-cut trace. Studio
+matched all four retail sound requests. Marcus was relaunched. Evidence
+is in `tmp/c89-vxp-private-catalog`.

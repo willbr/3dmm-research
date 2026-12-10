@@ -1,5 +1,6 @@
 // Licensed under the MIT License.
 #include "studio_vmm_content.h"
+#include "mm/vmm_private.h"
 #include "mm/vxp_selection.h"
 #include <exception>
 #include <stdexcept>
@@ -45,6 +46,12 @@ struct InstallAccess
                 catch (...) { store.error = std::current_exception(); }
             },
             &hooks};
+    }
+
+    void FileError(const char *location) noexcept
+    {
+        try { throw std::runtime_error(std::string("Cannot read size of VXP member: ") + location); }
+        catch (...) { error = std::current_exception(); }
     }
 };
 
@@ -224,16 +231,42 @@ InstalledCatalog OpenInstalledCatalog(const fs::path &directory)
     return OpenCatalog(fs::canonical(directory), nullptr);
 }
 
-MMVxpInstalledMembers *ResolveInstalledMembers(MMVxpInstalledCatalog &catalog, const char *id)
+void MountPrivateMoviePackages(MM::Content::Vfs &filesystem, const MMVmmDependencyList &dependencies, MMVmmWork &work,
+                               const std::function<MMVxpInstalledCatalog *()> &openCatalog)
 {
-    const auto root = fs::u8path(mm_vxp_installed_catalog_root(&catalog));
+    fs::path root;
     InstallAccess access(root);
-    const auto services = access.Services();
-    MMVxpCatalogResult result;
-    InstalledMembers members(
-        mm_vxp_installed_catalog_resolve(&catalog, id, false, &services, nullptr, &result), mm_vxp_installed_members_close);
-    CheckInstall(result.status, result.install, &result.database, access);
-    return members.release();
+    const auto install = access.Services();
+    struct Host
+    {
+        const std::function<MMVxpInstalledCatalog *()> &openCatalog;
+        fs::path &root;
+        InstallAccess &access;
+    } host{openCatalog, root, access};
+    const MMVmmPrivateCatalog catalog{&host,
+        [](void *context, MMVxpInstalledCatalog **output) noexcept -> int {
+            auto &self = *static_cast<Host *>(context);
+            try
+            {
+                auto *opened = self.openCatalog();
+                if (opened)
+                    self.root = fs::u8path(mm_vxp_installed_catalog_root(opened));
+                *output = opened;
+                return 1;
+            }
+            catch (...) { self.access.error = std::current_exception(); return 0; }
+        },
+        &install,
+        [](void *context, const char *location) noexcept {
+            static_cast<Host *>(context)->access.FileError(location);
+        }};
+    MMVmmPrivateResult result;
+    const auto status = mm_vmm_mount_private_dependencies(&work, filesystem.Handle(), &dependencies, &catalog, &result);
+    CheckInstall(result.package.status, result.package.install, &result.package.database, access);
+    if (result.staged == MM_VXP_MEMORY) throw std::bad_alloc();
+    if (result.staged != MM_VXP_OK) throw std::runtime_error(mm_vxp_error(result.staged));
+    PackageFileAccess{}.CheckMount(result.mount);
+    CheckDependencies(status, dependencies, result.failed, access.checks, result.opened, true);
 }
 
 void MountInstalledDefaults(MM::Content::Vfs &files, MMVxpInstalledCatalog *catalog, MMVmmDependencyList &dependencies)
@@ -242,8 +275,7 @@ void MountInstalledDefaults(MM::Content::Vfs &files, MMVxpInstalledCatalog *cata
     InstallAccess access(root);
     const auto services = access.Services();
     const auto fileError = [](void *context, const char *path) noexcept {
-        try { throw std::runtime_error(std::string("Cannot read size of VXP member: ") + path); }
-        catch (...) { static_cast<InstallAccess *>(context)->error = std::current_exception(); }
+        static_cast<InstallAccess *>(context)->FileError(path);
     };
     MMVxpDefaultMountResult result;
     const auto status = mm_vxp_installed_mount_defaults(catalog, files.Handle(), &dependencies, &services, fileError,

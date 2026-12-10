@@ -18,7 +18,6 @@ using InstalledMembers = std::unique_ptr<MMVxpInstalledMembers, void (*)(void *)
 using MovieSelection = std::unique_ptr<MMMoviePackageSelection, void (*)(MMMoviePackageSelection *)>;
 struct PackageFileAccess;
 InstalledCatalog OpenInstalledCatalog(const std::filesystem::path &root);
-MMVxpInstalledMembers *ResolveInstalledMembers(MMVxpInstalledCatalog &, const char *id);
 
 using PackageFiles = std::shared_ptr<MMVxpFiles>;
 PackageFiles CreatePackageFiles();

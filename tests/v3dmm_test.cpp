@@ -855,7 +855,11 @@ void CatalogTests(const fs::path &root)
     Write(repair / "catalog.json", "[" + absentRow + "," + row + "]");
     auto nativeRepair = StudioV3dmm::OpenInstalledCatalog(repair);
     const auto *nativeSnapshot = mm_vxp_installed_catalog_entries(nativeRepair.get());
-    Reject([&] { StudioV3dmm::ResolveInstalledMembers(*nativeRepair, one.hash.c_str()); });
+    const MMVxpInstallServices nativeServices{};
+    MMVxpCatalogResult nativeResult;
+    StudioV3dmm::InstalledMembers nativeMembers(mm_vxp_installed_catalog_resolve(nativeRepair.get(), one.hash.c_str(),
+        0, &nativeServices, nullptr, &nativeResult), mm_vxp_installed_members_close);
+    Check(!nativeMembers && nativeResult.status != MM_VXP_INSTALL_OK);
     StudioV3dmm::Store incomplete(repair);
     const auto *repairCatalog = incomplete.CatalogSnapshot();
     Check(incomplete.Entries().size() == 2 && incomplete.Entries()[0].name == two.hash &&
@@ -875,10 +879,10 @@ void CatalogTests(const fs::path &root)
     Check(updated.Entries()[1].error == diagnostic && updated.Entries()[1].MemberCount() == 0);
     updated.SetEnabled(one.hash, false);
     Write(repairMember, originalRepairMember);
-    const std::unique_ptr<MMVxpInstalledMembers, decltype(&mm_vxp_installed_members_close)> nativeMembers(
-        StudioV3dmm::ResolveInstalledMembers(*nativeRepair, mm_vmm_package_catalog_at(nativeSnapshot, 1)->id),
-        mm_vxp_installed_members_close);
-    Check(nativeSnapshot == mm_vxp_installed_catalog_entries(nativeRepair.get()) &&
+    nativeMembers.reset(mm_vxp_installed_catalog_resolve(nativeRepair.get(),
+        mm_vmm_package_catalog_at(nativeSnapshot, 1)->id, 0, &nativeServices, nullptr, &nativeResult));
+    Check(nativeMembers && nativeResult.status == MM_VXP_INSTALL_OK && nativeResult.refreshed &&
+          nativeSnapshot == mm_vxp_installed_catalog_entries(nativeRepair.get()) &&
           !mm_vmm_package_catalog_at(nativeSnapshot, 1)->enabled);
     nativeRepair.reset();
     const auto *nativeMember = mm_vxp_files_find(mm_vxp_installed_members_files(nativeMembers.get()), "fixture.3cn");
@@ -1147,10 +1151,39 @@ void Tests(const fs::path &root)
         Reject(mount, "Content mounts have ambiguous filename casing in v3dmm");
         checkPreserved();
 
-        mm_vmm_dependency_list_truncate(dependencies.get(), 2);
-        mount();
+        StudioV3dmm::Store privateStore(root / "private-store");
+        const auto installed = privateStore.Install(V::WholeFile(lower));
+        const auto cached = installed.MemberPath("mixed.3cn");
+        const auto cachedBytes = Read(cached);
+        const auto stamp = fs::last_write_time(cached);
+        auto corrupt = cachedBytes;
+        corrupt.back() ^= 1;
+        Write(cached, corrupt);
+        fs::last_write_time(cached, stamp + std::chrono::seconds(2));
+        auto catalog = StudioV3dmm::OpenInstalledCatalog(privateStore.Root());
+        int catalogOpens = 0;
+        mm_vmm_dependency_list_truncate(dependencies.get(), 1);
+        V::AppendDependency(*dependencies, package.name, V::WholeFile(root / "fixture.vxp"));
+        V::AppendDependency(*dependencies, "Lower", V::WholeFile(lower));
+        const auto mountMixed = [&] {
+            StudioV3dmm::MountPrivateMoviePackages(filesystem, *dependencies, *work, [&] {
+                ++catalogOpens;
+                return catalog.get();
+            });
+        };
+        Reject(mountMixed, "Installed VXP content has changed: " +
+            cached.parent_path().u8string() + "/" + cached.filename().u8string());
+        Check(catalogOpens == 1);
+        checkPreserved();
+
+        Write(cached, cachedBytes);
+        mountMixed();
+        Check(catalogOpens == 2);
+        catalog.reset();
         const auto next = filesystem.Resolve("v3dmm", "fixture.3cn");
         Check(next.parent_path() == workspace / "package-1" && Read(next) == movieBytes && Read(mounted) == movieBytes);
+        Check(!fs::exists(workspace / "package-2") &&
+              filesystem.Resolve("v3dmm", "mixed.3cn") == cached && Read(cached) == cachedBytes);
     }
     Check(fs::is_empty(root / "crc-extract"));
     StudioV3dmm::Store crcStore(root / "crc-store");

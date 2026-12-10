@@ -348,8 +348,7 @@ MMVxpResult mm_vmm_work_stage_package_catalog(MMVmmWork *work, MMU32 slot, MMVmm
 typedef struct PrivatePackage
 {
     MMVmmStagedPackage members;
-    void *owner;
-    void (*release)(void *);
+    MMVxpInstalledMembers *installed;
 } PrivatePackage;
 
 typedef struct PrivateContent
@@ -358,6 +357,7 @@ typedef struct PrivateContent
     MMVfs *vfs;
     const MMVmmDependencyList *dependencies;
     const MMVmmPrivateCatalog *catalog;
+    MMVxpInstalledCatalog *installed;
     MMMoviePackageSelection *selection;
     PrivatePackage *pending;
     const char *name;
@@ -370,8 +370,7 @@ static void close_private_package(void *opaque)
     PrivatePackage *package = opaque;
     if (package)
     {
-        if (package->owner)
-            package->release(package->owner);
+        mm_vxp_installed_members_close(package->installed);
         free(package);
     }
 }
@@ -395,9 +394,11 @@ static int private_library_available(void *opaque, size_t slot)
 
 static int open_private_catalog(void *opaque, const MMVmmPackageCatalog **snapshot)
 {
-    const PrivateContent *content = opaque;
-    *snapshot = NULL;
-    return !content->catalog || content->catalog->open(content->catalog->context, snapshot);
+    PrivateContent *content = opaque;
+    if (content->catalog && !content->catalog->open(content->catalog->context, &content->installed))
+        return 0;
+    *snapshot = mm_vxp_installed_catalog_entries(content->installed);
+    return 1;
 }
 
 static int select_private_package(void *opaque, size_t slot, const char *id, MMVmmPackage *embedded, const char **name)
@@ -414,8 +415,16 @@ static int select_private_package(void *opaque, size_t slot, const char *id, MMV
     *name = content->name;
     if (id)
     {
-        package->release = content->catalog->release;
-        return content->catalog->resolve(content->catalog->context, id, &package->members, &package->owner);
+        package->installed = mm_vxp_installed_catalog_resolve(content->installed, id, 0,
+            content->catalog->install, NULL, &content->result->package);
+        if (!package->installed)
+        {
+            content->memory = content->result->package.status == MM_VXP_INSTALL_MEMORY;
+            return 0;
+        }
+        package->members.directory = mm_vxp_installed_members_directory(package->installed);
+        package->members.files = mm_vxp_installed_members_files(package->installed);
+        return 1;
     }
     content->result->staged = mm_vmm_work_stage_package_catalog(content->work, (MMU32)slot, embedded, &package->members);
     return content->result->staged == MM_VXP_OK;
@@ -455,9 +464,10 @@ static int private_mount_size(void *opaque, const char *location, MMVfsPosition 
 }
 
 MMVmmDependencyResult mm_vmm_mount_private_dependencies(MMVmmWork *work, MMVfs *vfs, const MMVmmDependencyList *list,
-    const MMVmmPrivateCatalog *catalog, MMVmmPackageError report, void *report_context, MMVmmPrivateResult *result)
+    const MMVmmPrivateCatalog *catalog, MMVmmPrivateResult *result)
 {
     const WorkPath *before = work->last;
+    const MMVmmWriteHooks *hooks = catalog && catalog->install ? catalog->install->package_errors : NULL;
     const MMMoviePackageFiles files = {read_private_mounts, private_mount_size, 0};
     MMVmmDependencyServices services = {NULL, private_library_available, open_private_catalog,
                                        select_private_package, NULL, keep_private_package};
@@ -466,6 +476,7 @@ MMVmmDependencyResult mm_vmm_mount_private_dependencies(MMVmmWork *work, MMVfs *
     result->failed = mm_vmm_dependency_list_count(list);
     result->opened = MM_VMM_OK;
     result->staged = MM_VXP_OK;
+    memset(&result->package, 0, sizeof(result->package));
     result->mount = MM_VFS_OK;
     content.selection = mm_movie_package_selection_create(close_private_package);
     if (!content.selection)
@@ -477,7 +488,7 @@ MMVmmDependencyResult mm_vmm_mount_private_dependencies(MMVmmWork *work, MMVfs *
     content.result = result;
     services.context = &content;
     status = mm_vmm_resolve_file_dependencies(list, MM_VMM_PRIVATE_CONTENT, &services, NULL, &result->failed,
-                                              report, report_context, &result->opened);
+        hooks ? hooks->package_error : NULL, hooks ? hooks->context : NULL, &result->opened);
     if (status == MM_VMM_DEPENDENCIES_OK)
     {
         result->mount = mm_movie_package_mount(vfs, content.selection, &files, &content, NULL);

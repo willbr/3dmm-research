@@ -4186,6 +4186,11 @@ uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue
 and host contexts. It invalidates source data, marks the edit for autosave,
 and refreshes the browser in that order after successful activation.
+`vmm_work.c` borrows the installed catalogue lazily for private VMM mounts.
+It reads the native snapshot, verifies each selected installed
+package, and owns its member view through mount publication. The host
+opens the catalogue and formats errors. A failed verification releases
+the pending selection and rolls back any staging from the same request.
 `vxp_install.c` also supplies mount rows to Studio and Marcus. It visits
 portable files in catalogue order and builds absolute paths from the flat
 stored filenames. The native file layer reports the full size to the

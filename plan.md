@@ -6086,9 +6086,15 @@ engine resolves each requested ID before publishing the mounted selection,
 and passes mount validation a separate host context. Studio supplies path
 validation, display rows, and movie notifications.
 
-Next, let Marcus's private VMM resolver read installed entries directly
-from the native catalogue. Keep the lazy catalogue open and diagnostics at
-the host boundary while moving installed selection and release into C89.
+Marcus's private VMM resolver now reads installed identities and verifies
+selected member views directly from the native catalogue. C89 owns those
+views until the VFS has copied their paths. The host supplies the lazy
+catalogue open and formats the diagnostic. A failed installed verification
+releases newly staged packages and preserves the previous mounts.
+
+Next, move Studio's stock-library availability lookup for VMM open and
+save into C89. Use the configured source IDs and published product rows
+while preserving the authored stock names and existing availability rules.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
