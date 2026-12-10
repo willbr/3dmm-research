@@ -1,6 +1,7 @@
 /* Licensed under the MIT License. */
 #include "mm/native_stage.h"
 #include "mm/block_owner.h"
+#include "mm/native_path.h"
 #include "mm/native_text.h"
 #include "mm/string_wire.h"
 #include <stdio.h>
@@ -85,15 +86,19 @@ static MMNativeStage *open_stage(const char *parent, size_t parent_bytes, int ad
 
 MMNativeStage *mm_native_stage_open(const char *parent, const char *prefix, const char *leaf, int *status)
 {
+    char *absolute = parent ? mm_native_absolute_path_utf8(parent) : mm_native_temp_directory_utf8();
+    MMNativeStage *stage;
     size_t length;
-    if (!parent || !*parent)
+    if (!absolute)
     {
         *status = MM_NATIVE_STAGE_FAILED;
         return NULL;
     }
-    length = strlen(parent);
-    return open_stage(parent, length, !mm_native_is_separator((MMNativePathChar)parent[length - 1]),
-                      prefix, leaf, status);
+    length = strlen(absolute);
+    stage = open_stage(absolute, length, !mm_native_is_separator((MMNativePathChar)absolute[length - 1]),
+                       prefix, leaf, status);
+    free(absolute);
+    return stage;
 }
 
 size_t mm_native_stage_parent_bytes(const char *destination)

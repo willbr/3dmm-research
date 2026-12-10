@@ -46,7 +46,7 @@ MMVmmResult marcus_movie_open_input(MarcusMovieOpenInput *out, const MarcusFileL
     admission.context = services ? services->context : NULL;
     admission.prefix = "marcus-content-";
     admission.catalog_mode = MM_VMM_PRIVATE_CONTENT;
-    admission.workspace_parent = services ? services->temporary_directory : NULL;
+    admission.workspace_parent = NULL;
     admission.packages = services ? services->mount_packages : NULL;
     result = mm_vmm_admit_movie(origin ? origin : paths->path, 0, origin ? paths->path : NULL, &admission, &admitted);
     input.selected = marcus_file_lease_pin(selected);

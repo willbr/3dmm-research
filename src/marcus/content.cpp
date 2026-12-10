@@ -129,19 +129,9 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
     {
         Impl &content;
         C::Vfs &files;
-        std::string temporary;
         std::exception_ptr error;
-    } host{*impl, files, {}, {}};
+    } host{*impl, files, {}};
     const MarcusMovieInputServices services{&host,
-        [](void *p) noexcept -> const char * {
-            auto &state = *static_cast<InputHost *>(p);
-            try
-            {
-                state.temporary = fs::temp_directory_path().u8string();
-                return state.temporary.c_str();
-            }
-            catch (...) { state.error = std::current_exception(); return nullptr; }
-        },
         [](void *p, const MMVmmDependencyList *dependencies, MMVmmWork *work) noexcept -> MMVmmResult {
             auto &state = *static_cast<InputHost *>(p);
             try

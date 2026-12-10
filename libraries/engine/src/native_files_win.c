@@ -1,6 +1,7 @@
 /* Native file services converted from Kauai platform_files_win.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/native_files.h"
+#include "mm/native_path.h"
 #include "native_input_platform.h"
 #include <stdio.h>
 #include <string.h>
@@ -132,7 +133,7 @@ static MMNativeFileMatch match_handles(HANDLE a, HANDLE b)
         ? MM_NATIVE_FILE_SAME : MM_NATIVE_FILE_DISTINCT;
 }
 
-static WCHAR *identity_full_path(const WCHAR *path, WCHAR **leaf)
+static WCHAR *full_path_wide(const WCHAR *path, WCHAR **leaf)
 {
     const DWORD capacity = GetFullPathNameW(path, 0, NULL, NULL);
     WCHAR *full;
@@ -149,6 +150,42 @@ static WCHAR *identity_full_path(const WCHAR *path, WCHAR **leaf)
     return NULL;
 }
 
+static char *utf8_path(const WCHAR *wide)
+{
+    const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, NULL, 0, NULL, NULL);
+    char *path = count ? malloc((size_t)count) : NULL;
+    if (path && WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, path, count, NULL, NULL) == count)
+        return path;
+    free(path);
+    return NULL;
+}
+
+char *mm_native_absolute_path_utf8(const char *path)
+{
+    WCHAR *wide = wide_path(path, NULL);
+    WCHAR *full = wide ? full_path_wide(wide, NULL) : NULL;
+    char *result = full ? utf8_path(full) : NULL;
+    free(full);
+    free(wide);
+    return result;
+}
+
+char *mm_native_temp_directory_utf8(void)
+{
+    WCHAR path[MAX_PATH + 1];
+    const DWORD length = GetTempPathW(MAX_PATH + 1, path);
+    WCHAR *absolute = length && length < MAX_PATH + 1 ? full_path_wide(path, NULL) : NULL;
+    char *result = NULL;
+    if (absolute)
+    {
+        const DWORD attributes = GetFileAttributesW(absolute);
+        if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY))
+            result = utf8_path(absolute);
+    }
+    free(absolute);
+    return result;
+}
+
 static int open_parent_identity(WCHAR *path, WCHAR *leaf, HANDLE *output)
 {
     if (leaf <= path)
@@ -163,7 +200,7 @@ static int open_parent_identity(WCHAR *path, WCHAR *leaf, HANDLE *output)
 static MMNativeFileMatch match_missing_names(const WCHAR *a, const WCHAR *b)
 {
     WCHAR *leaf_a, *leaf_b;
-    WCHAR *full_a = identity_full_path(a, &leaf_a), *full_b = identity_full_path(b, &leaf_b);
+    WCHAR *full_a = full_path_wide(a, &leaf_a), *full_b = full_path_wide(b, &leaf_b);
     MMNativeFileMatch result = MM_NATIVE_FILE_MATCH_ERROR;
     if (full_a && full_b)
     {

@@ -152,12 +152,11 @@ void RejectBundleMount(const fs::path &movie)
 {
     struct Host
     {
-        std::string parent, workspace;
+        std::string workspace;
         bool movieStaged = false;
         bool reject = true;
-    } host{movie.parent_path().u8string(), {}, false};
+    } host;
     const MarcusMovieInputServices services{&host,
-        [](void *p) -> const char * { return static_cast<Host *>(p)->parent.c_str(); },
         [](void *p, const MMVmmDependencyList *, MMVmmWork *work) noexcept -> MMVmmResult {
             auto &state = *static_cast<Host *>(p);
             try

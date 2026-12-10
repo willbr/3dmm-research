@@ -50,6 +50,13 @@ it does not expand wildcards or canonicalize case on case-insensitive volumes.
 The lookup never rewrites parent directories. Insufficient output capacity
 fails without returning a truncated filename.
 
+The C89 UTF-8 path API returns owned absolute paths and resolves the native
+temporary directory for private staging. Windows uses its wide path APIs even
+in the ANSI build. POSIX keeps the supplied path components for kernel symlink
+resolution and checks `TMPDIR`, `TMP`, `TEMP`, and `TEMPDIR` before falling
+back to `/tmp`. Scratch workspaces keep the absolute directory path for
+cleanup after a working-directory change.
+
 `MakeDirectories` creates missing parents for an absolute path and accepts an
 existing directory without changing permissions. POSIX creates new parents with
 mode 0700; Windows retains shell/default-ACL behavior and accepts either native

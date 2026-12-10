@@ -6022,10 +6022,14 @@ file leases, journal versions and expected scene ranges through cancellation
 or completion. The player calls the worker directly. The helper and
 standalone timing command write their snapshots through the same C code.
 
-Next, move Marcus's temporary-directory and working-file preparation
-from the C++ filesystem adapter to the native C file services. Reuse the
-same path handling for movie copies, archive input and preview jobs, and
-verify relative paths, Unicode names and failed staging cleanup.
+Marcus uses the native C89 UTF-8 path and staging services for movie copies,
+ZIP and VMM input, and preview jobs. Workspaces retain absolute paths for
+cleanup. Movie input resolves the path, content origin, and font directory
+before publishing a lease. The C++ movie input implementation is removed.
+
+Next, move the shared Studio and Marcus VXP member path and size reads into
+C89. Keep portable file selection, ordering, size limits, and installed
+archive validation consistent across both callers.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

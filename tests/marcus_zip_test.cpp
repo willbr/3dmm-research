@@ -133,7 +133,7 @@ void Rejected(const fs::path &path)
 void Environment(const char *name, const std::string &value)
 {
 #ifdef _WIN32
-    CHECK(_putenv_s(name, value.c_str()) == 0);
+    CHECK(_wputenv_s(fs::u8path(name).c_str(), fs::u8path(value).c_str()) == 0);
 #else
     CHECK(setenv(name, value.c_str(), 1) == 0);
 #endif
@@ -307,7 +307,10 @@ void BundledFontFiles(const fs::path &root, const fs::path &font)
         return MarcusFileRef(marcus_input_bind_context(input.get(), movie.get(), nullptr, directory.c_str()),
                              marcus_file_lease_release);
     };
-    const auto configured = configure(path);
+    const auto previous = fs::current_path();
+    fs::current_path(root);
+    const auto configured = configure(path.filename());
+    fs::current_path(previous);
     CHECK(bool(configured));
     const auto *fonts = marcus_file_lease_fonts(configured.get());
     const auto *vfs = marcus_bundled_fonts_mounts(fonts);
@@ -373,6 +376,19 @@ void Tests(const fs::path &root, const fs::path &font)
         CHECK(MoviePath(copy) != source && Read(MoviePath(copy)) == Read(source));
         Write(MoviePath(copy), "working movie");
         CHECK(Read(MoviePath(copy)) == "working movie" && Read(source) == "original movie");
+        const auto previous = fs::current_path();
+        fs::current_path(root);
+        MarcusFileLease *relativeCopy = nullptr;
+        const auto relativeSource = (staging.filename() / source.filename()).u8string();
+        const auto result = marcus_stage_lease(MARCUS_WORKING_MOVIE, "copy-stage", u8"copy-\u6f22.3mm",
+                                               relativeSource.c_str(), &relativeCopy);
+        fs::current_path(previous);
+        MarcusFileRef relative(relativeCopy, marcus_file_lease_release);
+        CHECK(result == MM_VMM_OK && relative && MoviePath(relative).parent_path().parent_path() == staging &&
+              Read(MoviePath(relative)) == Read(source));
+        const auto relativeWorkspace = MoviePath(relative).parent_path();
+        relative.reset();
+        CHECK(!fs::exists(relativeWorkspace));
         fs::permissions(source, fs::perms::owner_write, fs::perm_options::add);
 
         MarcusDraftStage drafts;
@@ -394,6 +410,14 @@ void Tests(const fs::path &root, const fs::path &font)
     }
     Zip(root / "one.zip",
         {{"readme.txt", "leave this alone"}, {"sub folder/Movie.3MM", "CHN2one"}, {"pack.vxp", "not extracted"}});
+    {
+        MovieInput input;
+        const auto previous = fs::current_path();
+        fs::current_path(root);
+        input.Open("one.zip");
+        fs::current_path(previous);
+        CHECK(Read(MoviePath(input.Materialize(0))) == "CHN2one");
+    }
     BrowserJobs(root / "one.zip");
     BrowserListings(root);
     BrowserPosterStaging(root);
@@ -678,7 +702,7 @@ int main(int argc, char **argv)
         fs::create_directories(root);
         // The browser may be preparing previews concurrently in the system
         // temp folder. Check this test's leases in a private temp namespace.
-        const auto temporary = root / "temp";
+        const auto temporary = root / fs::u8path(u8"temp-\u6f22");
         fs::create_directories(temporary);
 #ifdef _WIN32
         Environment("TMP", temporary.u8string());

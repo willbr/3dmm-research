@@ -1,6 +1,7 @@
 #include "movie_input.h"
 #include "movie_fonts.h"
 #include "movie_zip.h"
+#include "mm/native_path.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,7 +37,7 @@ static void close_catalogue(MarcusInputCatalogue *catalogue)
             marcus_file_lease_unobserve(catalogue->selected[i]);
     free(catalogue->selected);
     marcus_zip_close_file(&catalogue->source);
-    SDL_free(catalogue->path);
+    free(catalogue->path);
     free(catalogue);
 }
 
@@ -85,8 +86,8 @@ int marcus_input_open_cancelled(MarcusMovieInput *input, const char *path, void 
     next = calloc(1, sizeof(*next));
     if (!next)
         return fail(input, "Cannot allocate movie input.", NULL);
-    next->path = marcus_movie_absolute_path(path);
-    error = next->path ? marcus_zip_open_file(&next->source, next->path, cancelled, context) : SDL_GetError();
+    next->path = mm_native_absolute_path_utf8(path);
+    error = next->path ? marcus_zip_open_file(&next->source, next->path, cancelled, context) : "Cannot resolve the movie path.";
     if (!error)
     {
         next->count = next->source.zip ? (int)next->source.catalog.movies.count : 1;
@@ -205,16 +206,13 @@ static MarcusFileLease *extract_movie(MarcusMovieInput *input, int index, void *
     MarcusMoviePaths paths = {0};
     MarcusFileLease *lease = NULL;
     const char *failed_member = NULL, *error;
-    char *temporary;
     if (!movie)
     {
         fail(input, "Cannot allocate movie input.", NULL);
         return NULL;
     }
-    temporary = marcus_movie_temporary_directory();
-    error = temporary ? marcus_zip_stage_movie(&catalogue->source, catalogue->path, (MMU32)index, temporary,
-                                                cancelled, context, &movie->stage, &failed_member) : SDL_GetError();
-    SDL_free(temporary);
+    error = marcus_zip_stage_movie(&catalogue->source, catalogue->path, (MMU32)index,
+                                   cancelled, context, &movie->stage, &failed_member);
     if (error)
         fail(input, error, failed_member);
     else
@@ -283,27 +281,38 @@ MarcusFileLease *marcus_input_bind_context(MarcusMovieInput *input, const Marcus
 {
     MarcusMoviePaths paths = *marcus_file_lease_movie_paths(file);
     MarcusBundledFonts *fonts = NULL;
-    MarcusFileLease *lease;
+    MarcusFileLease *lease = NULL;
+    char *absolute_origin = NULL, *absolute_fonts = NULL;
     if ((!origin || !*origin) && (!font_directory || !*font_directory))
         return marcus_file_lease_pin(file);
     if (origin && *origin)
-        paths.content_origin = origin;
+    {
+        absolute_origin = mm_native_absolute_path_utf8(origin);
+        if (!absolute_origin)
+        {
+            fail(input, "Cannot resolve the movie content origin.", NULL);
+            goto done;
+        }
+        paths.content_origin = absolute_origin;
+    }
     if (font_directory && *font_directory)
     {
-        char *absolute = marcus_movie_absolute_path(font_directory);
-        if (!absolute)
+        absolute_fonts = mm_native_absolute_path_utf8(font_directory);
+        if (!absolute_fonts)
         {
-            fail(input, SDL_GetError(), NULL);
-            return NULL;
+            fail(input, "Cannot resolve the movie font directory.", NULL);
+            goto done;
         }
-        fonts = open_fonts(input, absolute);
-        SDL_free(absolute);
+        fonts = open_fonts(input, absolute_fonts);
         if (!fonts)
-            return NULL;
-        paths.font_directory = font_directory;
+            goto done;
+        paths.font_directory = absolute_fonts;
     }
     lease = marcus_file_lease_take_input(NULL, &paths, fonts, file);
     if (!lease)
         fail(input, "Cannot retain the selected movie.", NULL);
+done:
+    free(absolute_fonts);
+    free(absolute_origin);
     return lease;
 }

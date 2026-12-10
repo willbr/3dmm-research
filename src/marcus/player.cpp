@@ -1771,8 +1771,7 @@ struct CaptionEditHost
 
 MarcusSceneRenderRef CaptureSceneSnapshot(const MarcusPlayer &player, bool geometryOnly)
 {
-    const auto temporary = std::filesystem::temp_directory_path().u8string();
-    const MarcusSceneRenderFiles files{player.BaseFile(), player.ContentFile(), temporary.c_str()};
+    const MarcusSceneRenderFiles files{player.BaseFile(), player.ContentFile(), nullptr};
     const auto &scenes = *player.sceneJournal;
     const MarcusWorkerScene scene{&player.baseSceneOrder, &scenes.order, player.frameRanges.get(), &scenes.definitions,
         player.members.get(), player.tracks.get(), player.sounds.get(), player.captions.get(),

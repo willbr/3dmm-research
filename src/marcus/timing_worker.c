@@ -1,9 +1,9 @@
 #include "timing_worker.h"
-#include "movie_input.h"
 #include "movie_stage.h"
 #include "preview_mounts.h"
 #include "preview_process.h"
 #include "timing_snapshot.h"
+#include "mm/native_path.h"
 #include <stdlib.h>
 
 struct MarcusTimingWorker
@@ -177,15 +177,20 @@ MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, c
         free(job);
         return NULL;
     }
-    job->resources = SDL_strdup(input->resources);
+    job->resources = mm_native_absolute_path_utf8(input->resources);
     if (!job->resources)
+    {
+        *failure = "Cannot resolve the movie timing resources path.";
         goto failed;
-    job->temporary_parent = input->temporary_parent ? SDL_strdup(input->temporary_parent) :
-                                                     marcus_movie_temporary_directory();
-    if (!job->temporary_parent && !input->temporary_parent)
+    }
+    job->temporary_parent = input->temporary_parent ? mm_native_absolute_path_utf8(input->temporary_parent) :
+                                                     mm_native_temp_directory_utf8();
+    if (!job->temporary_parent)
+    {
         *failure = "Cannot resolve the temporary movie directory.";
-    if (!job->temporary_parent ||
-        !marcus_preview_mounts_capture(&job->mounts, session, ids, marcus_file_lease_pin, marcus_file_lease_release))
+        goto failed;
+    }
+    if (!marcus_preview_mounts_capture(&job->mounts, session, ids, marcus_file_lease_pin, marcus_file_lease_release))
         goto failed;
     marcus_timing_request_init(&job->request, &view, &job->mounts);
     if (!mm_movie_scene_order_copy(&job->order, job->request.order))
@@ -252,8 +257,8 @@ void marcus_timing_worker_close(MarcusTimingWorker *job)
     }
     mm_movie_sound_schedule_destroy(job->result);
     SDL_free(job->executable);
-    SDL_free(job->temporary_parent);
-    SDL_free(job->resources);
+    free(job->temporary_parent);
+    free(job->resources);
     marcus_preview_mounts_dispose(&job->mounts);
     free(job->ranges);
     mm_movie_scene_order_dispose(&job->order);

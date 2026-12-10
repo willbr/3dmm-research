@@ -77,18 +77,13 @@ static int stage_movie(const MMVmmReader *reader, MMWide offset, MMWide length, 
     MarcusWorkingFile staged;
     MarcusFileLease *lease;
     MMVmmResult status;
-    char *temporary;
     void *output;
     const char *failure;
     if (length.high != 0 || length.low > POSTER_MAX_MOVIE_BYTES)
         return SDL_SetError("The bundled movie exceeds the preview size limit.");
     if (cancelled(source))
         return SDL_SetError("Movie preparation cancelled.");
-    temporary = marcus_movie_temporary_directory();
-    if (!temporary)
-        return 0;
-    status = marcus_stage_open(MARCUS_WORKING_POSTER, temporary, NULL, NULL, &staged);
-    SDL_free(temporary);
+    status = marcus_stage_open(MARCUS_WORKING_POSTER, NULL, NULL, NULL, &staged);
     if (status != MM_VMM_OK)
         return SDL_SetError("Cannot reserve a bundled movie preview.");
     output = mm_native_file_create_output(staged.path);

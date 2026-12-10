@@ -252,7 +252,6 @@ void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesys
     const auto sourcePath = source.u8string(), destinationPath = destination.u8string();
     const auto templatePath = pending.members->additions ? templates.u8string() : std::string{};
     const bool storyboard = format == MM_MOVIE_COPY_BUNDLE && pending.boards->count;
-    const auto temporary = storyboard ? std::filesystem::temp_directory_path().u8string() : std::string{};
     std::vector<std::string> names;
     names.reserve(portableContent.size());
     for (const auto &path : portableContent)
@@ -270,7 +269,7 @@ void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesys
         std::optional<std::random_device> random;
         std::exception_ptr failure;
     } entropy;
-    const MarcusStoryboardPackaging package{temporary.c_str(), paths.data(), paths.size(), &entropy,
+    const MarcusStoryboardPackaging package{nullptr, paths.data(), paths.size(), &entropy,
         [](void *p, MMU32 *first, MMU32 *second) noexcept -> int {
             auto &host = *static_cast<Entropy *>(p);
             try

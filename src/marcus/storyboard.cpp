@@ -202,10 +202,8 @@ int MarcusBoardAddColour(MarcusStoryboard &board, unsigned rgb)
 }
 MarcusBoardArchive MarcusBoardContent(const MarcusBoardWire &board, const std::string &resources, const std::string &content)
 {
-    namespace fs = std::filesystem;
     MarcusBoardStage stage;
-    const auto temporary = fs::temp_directory_path().u8string();
-    const auto error = marcus_board_stage(&board, resources.c_str(), content.c_str(), temporary.c_str(), &stage);
+    const auto error = marcus_board_stage(&board, resources.c_str(), content.c_str(), nullptr, &stage);
     Require(!error, error);
     MarcusFileRef file(marcus_file_lease_take_work(stage.work, stage.path), marcus_file_lease_release);
     if (!file) throw std::bad_alloc();

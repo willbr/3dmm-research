@@ -84,7 +84,7 @@ typedef struct MarcusZipStage
  * the supplied UTF-8 temporary root. Pass an empty result. On failure the
  * result is untouched and the returned diagnostic may have a borrowed member
  * name to append. The caller's lease owns the staged files on success. */
-const char *marcus_zip_stage_movie(MarcusZipFile *, const char *archive, MMU32 movie, const char *temporary,
+const char *marcus_zip_stage_movie(MarcusZipFile *, const char *archive, MMU32 movie,
     int (*cancelled)(void *), void *context, MarcusZipStage *, const char **failed_member);
 void marcus_zip_stage_close(MarcusZipStage *);
 

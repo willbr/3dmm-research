@@ -280,7 +280,7 @@ static const char *stage_fonts(MarcusZipFile *file, const char *archive, int (*c
     return NULL;
 }
 
-const char *marcus_zip_stage_movie(MarcusZipFile *file, const char *archive, MMU32 index, const char *temporary,
+const char *marcus_zip_stage_movie(MarcusZipFile *file, const char *archive, MMU32 index,
     int (*check)(void *), void *context, MarcusZipStage *result, const char **failed_member)
 {
     const MarcusZipList *movies = &file->catalog.movies;
@@ -299,7 +299,7 @@ const char *marcus_zip_stage_movie(MarcusZipFile *file, const char *archive, MMU
         return error;
     length = SDL_snprintf(leaf, sizeof(leaf), "movie%s", movie->extension);
     if (length < 0 || (size_t)length >= sizeof(leaf) ||
-        marcus_stage_open(MARCUS_WORKING_POSTER, temporary, leaf, NULL, &working) != MM_VMM_OK)
+        marcus_stage_open(MARCUS_WORKING_POSTER, NULL, leaf, NULL, &working) != MM_VMM_OK)
         return "Cannot create a private ZIP movie directory.";
     stage.work = working.work;
     stage.directory = mm_vmm_work_directory(stage.work);

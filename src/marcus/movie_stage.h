@@ -19,11 +19,15 @@ typedef struct MarcusWorkingFile
 } MarcusWorkingFile;
 
 /* Reserve a private file, optionally filled with an exact writable copy.
- * Paths are UTF-8. A null leaf uses the default for the kind. Failure leaves
- * the output unchanged. On success the caller owns work and borrows path. */
+ * Paths are UTF-8. A null parent uses the native temporary directory. A null
+ * leaf uses the default for the kind. Failure leaves the output unchanged.
+ * On success the caller owns work and borrows path. */
 MMVmmResult marcus_stage_open(int kind, const char *parent, const char *leaf, const char *source, MarcusWorkingFile *);
 
 struct MarcusFileLease;
+/* The returned lease owns the staged file and its workspace. */
+MMVmmResult marcus_stage_lease(int kind, const char *parent, const char *leaf, const char *source,
+                               struct MarcusFileLease **);
 struct MMPrivateArchiveProfile;
 typedef struct MarcusEventFiles
 {

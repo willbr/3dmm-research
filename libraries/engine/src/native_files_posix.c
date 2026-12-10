@@ -10,6 +10,7 @@
 #define _FILE_OFFSET_BITS 64
 #endif
 #include "mm/native_files.h"
+#include "mm/native_path.h"
 #include "native_input_platform.h"
 #include <errno.h>
 #include <stdio.h>
@@ -60,32 +61,73 @@ static char *join(const char *a, size_t na, const char *b, size_t nb)
     if (result) { memcpy(result, a, na); memcpy(result + na, b, nb); result[na + nb] = 0; }
     return result;
 }
+char *mm_native_absolute_path_utf8(const char *path)
+{
+    char *cwd, *grown, *prefix, *result;
+    size_t capacity = 256, length;
+    if (!path || !*path)
+        return NULL;
+    if (*path == '/')
+        return join(path, strlen(path), "", 0);
+    cwd = malloc(capacity);
+    if (!cwd)
+        return NULL;
+    while (!getcwd(cwd, capacity))
+    {
+        if (errno != ERANGE || capacity > (size_t)-1 / 2)
+        {
+            free(cwd);
+            return NULL;
+        }
+        capacity *= 2;
+        grown = realloc(cwd, capacity);
+        if (!grown)
+        {
+            free(cwd);
+            return NULL;
+        }
+        cwd = grown;
+    }
+    length = strlen(cwd);
+    if (cwd[length - 1] != '/')
+    {
+        prefix = join(cwd, length, "/", 1);
+        free(cwd);
+        cwd = prefix;
+        if (!cwd)
+            return NULL;
+        ++length;
+    }
+    result = join(cwd, length, path, strlen(path));
+    free(cwd);
+    return result;
+}
+
+char *mm_native_temp_directory_utf8(void)
+{
+    static const char *const variables[] = {"TMPDIR", "TMP", "TEMP", "TEMPDIR"};
+    const char *configured = NULL;
+    struct stat info;
+    char *path;
+    size_t i;
+    for (i = 0; i < sizeof(variables) / sizeof(variables[0]); ++i)
+    {
+        configured = getenv(variables[i]);
+        if (configured && *configured)
+            break;
+    }
+    path = mm_native_absolute_path_utf8(configured && *configured ? configured : "/tmp");
+    if (path && stat(path, &info) == 0 && S_ISDIR(info.st_mode))
+        return path;
+    free(path);
+    return NULL;
+}
+
 static char *normalize(const char *path)
 {
-    char *input, *cwd, *grown, *result;
-    size_t capacity = 256, length, start, end, used, count;
-    if (!path || !*path) return NULL;
-    if (*path == '/') input = join(path, strlen(path), "", 0);
-    else
-    {
-        cwd = (char *)malloc(capacity);
-        if (!cwd) return NULL;
-        while (!getcwd(cwd, capacity))
-        {
-            if (errno != ERANGE || capacity > (size_t)-1 / 2) { free(cwd); return NULL; }
-            capacity *= 2;
-            grown = (char *)realloc(cwd, capacity);
-            if (!grown) { free(cwd); return NULL; }
-            cwd = grown;
-        }
-        length = strlen(cwd);
-        input = join(cwd, length, "/", 1);
-        free(cwd);
-        if (!input) return NULL;
-        cwd = join(input, length + 1, path, strlen(path));
-        free(input);
-        input = cwd;
-    }
+    char *input = mm_native_absolute_path_utf8(path);
+    char *result;
+    size_t length, start, end, used, count;
     if (!input) return NULL;
     length = strlen(input);
     result = (char *)malloc(length + 1);

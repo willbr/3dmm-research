@@ -48670,3 +48670,24 @@ trace and reproduced the previous Marcus spectral peaks at the sampled
 cue positions. All nine selected x64 tests passed. The headless playback
 and strict C89 checks also passed on x86. Marcus rebuilt and relaunched.
 Evidence is in `tmp/c89-timing-worker`.
+
+### Move Marcus path and workspace preparation to C89 (10 December 2026)
+
+Movie input resolves the filename, content origin, and font directory
+through the native UTF-8 path service. Private movie copies, ZIP extraction,
+VMM admission, and preview jobs use the same native staging directory.
+An explicit relative staging parent becomes absolute before the workspace
+is created, so its lease can remove it after a directory change.
+
+The ZIP fixture materializes a relative input after changing back to the
+original directory. It checks writable copies and cleanup under a Unicode
+temporary directory, plus the existing failed-copy and cancelled-extraction
+paths. The VMM tests check workspace cleanup after package admission fails.
+
+The default and alternate rate snapshots produced from relative input paths
+matched the retained files byte for byte. Marcus matched all 32 frame
+positions in the retained retail scene-cut trace and reproduced its prior
+sampled audio peaks. All 17 selected x64 checks and six selected x86
+checks passed, along with standalone x86 headless playback. The Linux
+path and staging sources passed strict C89 compilation. Marcus rebuilt
+and relaunched. Evidence is in `tmp/c89-native-staging`.

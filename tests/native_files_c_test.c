@@ -3,6 +3,7 @@
 #endif
 #include "mm/native_files.h"
 #include "mm/native_input.h"
+#include "mm/native_path.h"
 #include "mm/file_font_host.h"
 #include "mm/file_font_locations.h"
 #include "mm/font_files.h"
@@ -36,13 +37,17 @@ static unsigned process_id(void)
 static void check_utf8_file(void)
 {
     const char path[] = "archive-\xf0\x9f\x8e\xac.3mm";
+    char *absolute = mm_native_absolute_path_utf8(path);
+    char *temporary = mm_native_temp_directory_utf8();
     MMNativeOpenOptions options;
     void *file;
     char bytes[4];
+    CHECK(absolute && strlen(absolute) > strlen(path) && temporary);
+    free(temporary);
     mm_native_open_options_init(&options);
     options.write = options.deny_read = 1;
     options.creation = MM_NATIVE_CREATE_EXCLUSIVE;
-    file = mm_native_file_open_utf8(path, &options);
+    file = mm_native_file_open_utf8(absolute, &options);
     CHECK(file && mm_native_file_write(file, "CHN2", sizeof(bytes)));
     mm_native_open_options_init(&options);
     CHECK(!mm_native_file_open_utf8(path, &options));
@@ -50,6 +55,8 @@ static void check_utf8_file(void)
     file = mm_native_file_open_utf8(path, &options);
     CHECK(file && mm_native_file_read(file, bytes, sizeof(bytes)) && !memcmp(bytes, "CHN2", sizeof(bytes)));
     mm_native_file_close(file);
+    CHECK(mm_native_file_match_utf8(NULL, path, absolute) == MM_NATIVE_FILE_SAME);
+    free(absolute);
 #ifdef _WIN32
     {
         static const wchar_t wide_path[] = L"archive-\xd83c\xdfac.3mm";
@@ -67,6 +74,7 @@ static void check_utf8_file(void)
     options.write = 1;
     options.creation = MM_NATIVE_CREATE_EXCLUSIVE;
     CHECK(!mm_native_file_open_utf8("bad-\xf0\x9f", &options));
+    CHECK(!mm_native_absolute_path_utf8("bad-\xf0\x9f"));
 #else
     CHECK(remove(path) == 0);
 #endif

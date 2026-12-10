@@ -24,18 +24,31 @@ MarcusFileLease *marcus_input_bind_context(MarcusMovieInput *, const MarcusFileL
 
 int marcus_open_movie_file(MarcusPlayer *, const MarcusFileLease *, const char *resources, const char *directory);
 
-/* Platform path services. Free their returned UTF-8 paths with SDL_free. */
-char *marcus_movie_absolute_path(const char *);
-char *marcus_movie_temporary_directory(void);
-
 #ifdef __cplusplus
 }
 #include "movie_stage.h"
 #include "mm/v3dmm.h"
 #include <filesystem>
+#include <stdexcept>
 
-MarcusFileRef MarcusFileFromPath(const std::filesystem::path &);
-MarcusFileRef MarcusCreateWorkingFile(int kind, const std::filesystem::path &source = {}, const char *leaf = nullptr);
+inline MarcusFileRef MarcusFileFromPath(const std::filesystem::path &path)
+{
+    const auto name = path.u8string();
+    MarcusFileRef file(marcus_file_lease_create_path(nullptr, nullptr, name.c_str()), marcus_file_lease_release);
+    if (!file) throw std::bad_alloc();
+    return file;
+}
+
+inline MarcusFileRef MarcusCreateWorkingFile(int kind, const std::filesystem::path &source = {}, const char *leaf = nullptr)
+{
+    const auto input = source.u8string();
+    MarcusFileLease *lease;
+    const auto status = marcus_stage_lease(kind, nullptr, leaf, input.empty() ? nullptr : input.c_str(), &lease);
+    if (status == MM_VMM_NO_MEMORY) throw std::bad_alloc();
+    if (status == MM_VMM_OPEN_FAILED) throw std::runtime_error("Cannot open the source movie for a working copy.");
+    if (status != MM_VMM_OK) throw std::runtime_error("Cannot prepare a new movie working file.");
+    return {lease, marcus_file_lease_release};
+}
 
 #endif
 #endif

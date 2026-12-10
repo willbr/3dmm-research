@@ -42,7 +42,6 @@ typedef struct MarcusMovieOpenInput
 typedef struct MarcusMovieInputServices
 {
     void *context;
-    const char *(*temporary_directory)(void *);
     MMVmmResult (*mount_packages)(void *, const MMVmmDependencyList *, MMVmmWork *);
 } MarcusMovieInputServices;
 

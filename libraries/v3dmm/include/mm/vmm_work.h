@@ -12,8 +12,9 @@ extern "C" {
 typedef struct MMVmmWork MMVmmWork;
 struct MMVmmPackage;
 
-/* Reserve an exclusive working directory inside the supplied UTF-8
- * parent. Paths returned by this owner last until close. */
+/* Reserve an exclusive working directory inside the supplied UTF-8 parent.
+ * A null parent uses the native temporary directory. The returned paths are
+ * absolute and last until close. */
 MMVmmWork *mm_vmm_work_create(const char *parent, const char *prefix, MMVmmResult *);
 const char *mm_vmm_work_directory(const MMVmmWork *);
 void mm_vmm_work_close(MMVmmWork *);
@@ -50,7 +51,7 @@ typedef struct MMVmmAdmissionServices
     void *context;
     const char *prefix;
     MMVmmCatalogMode catalog_mode;
-    const char *(*workspace_parent)(void *);
+    const char *(*workspace_parent)(void *); /* Optional. A callback's null result fails staging. */
     /* A writable catalogue resolves before staging and receives no workspace.
      * A private catalogue receives the workspace after the movie is ready. */
     MMVmmResult (*packages)(void *, const MMVmmDependencyList *, MMVmmWork *);

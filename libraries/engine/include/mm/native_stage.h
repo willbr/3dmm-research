@@ -11,8 +11,9 @@ typedef struct MMNativeStage MMNativeStage;
 struct MMBlockFileServices;
 enum { MM_NATIVE_STAGE_OK, MM_NATIVE_STAGE_MEMORY, MM_NATIVE_STAGE_FAILED };
 
-/* Reserve a private directory under the UTF-8 parent. An optional flat
- * leaf names an unused file there. The caller owns any file it creates.
+/* Reserve a private directory under the UTF-8 parent, or the native temporary
+ * directory if parent is null. The result uses an absolute path. An optional
+ * flat leaf names an unused file there. The caller owns any file it creates.
  * Closing releases the path strings and removes the directory if empty. */
 MMNativeStage *mm_native_stage_open(const char *parent, const char *prefix, const char *leaf, int *status);
 /* Count the parent prefix of a UTF-8 destination, including its last

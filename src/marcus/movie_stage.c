@@ -53,14 +53,25 @@ MMVmmResult marcus_stage_open(int kind, const char *parent, const char *leaf, co
     return result;
 }
 
-const char *marcus_event_file_stage(const MarcusEventFiles *files, const char *source, void **file)
+MMVmmResult marcus_stage_lease(int kind, const char *parent, const char *leaf, const char *source,
+                               MarcusFileLease **out)
 {
     MarcusWorkingFile staged;
     MarcusFileLease *lease;
-    if (marcus_stage_open(MARCUS_WORKING_MOVIE, files->temporary_parent, NULL, source, &staged) != MM_VMM_OK)
-        return NULL;
+    MMVmmResult status = marcus_stage_open(kind, parent, leaf, source, &staged);
+    if (status != MM_VMM_OK)
+        return status;
     lease = marcus_file_lease_take_work(staged.work, staged.path);
     if (!lease)
+        return MM_VMM_NO_MEMORY;
+    *out = lease;
+    return MM_VMM_OK;
+}
+
+const char *marcus_event_file_stage(const MarcusEventFiles *files, const char *source, void **file)
+{
+    MarcusFileLease *lease;
+    if (marcus_stage_lease(MARCUS_WORKING_MOVIE, files->temporary_parent, NULL, source, &lease) != MM_VMM_OK)
         return NULL;
     marcus_file_lease_release(*files->pending);
     *files->pending = lease;

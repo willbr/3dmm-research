@@ -30,10 +30,6 @@ struct MarcusEditFile
 struct MarcusDraftStage
 {
     const MMPrivateArchiveProfile profile = marcus_archive_profile();
-    const std::string temporary = [] {
-        std::error_code error;
-        return std::filesystem::temp_directory_path(error).u8string();
-    }();
     MarcusFileLease *pending = nullptr;
 
     MarcusDraftStage() = default;
@@ -41,7 +37,7 @@ struct MarcusDraftStage
     MarcusDraftStage &operator=(const MarcusDraftStage &) = delete;
     ~MarcusDraftStage() { marcus_file_lease_release(pending); }
 
-    MarcusEventFiles Files() { return {&profile, temporary.c_str(), &pending}; }
+    MarcusEventFiles Files() { return {&profile, nullptr, &pending}; }
     MarcusFileLease *Take() { return std::exchange(pending, nullptr); }
 };
 #endif

@@ -186,11 +186,11 @@ void mm_vmm_admission_close(MMVmmMovieAdmission *admission)
 static MMVmmResult stage_admitted_movie(MMVmmMovieAdmission *admission, const MMVmmFileBundle *bundle,
                                         const char *edited_movie, const MMVmmAdmissionServices *services)
 {
-    const char *parent = services->workspace_parent(services->context);
+    const char *parent = services->workspace_parent ? services->workspace_parent(services->context) : NULL;
     MMVmmWork *work;
     MMVmmSourceRange range;
     MMVmmResult result;
-    if (!parent)
+    if (services->workspace_parent && !parent)
         return MM_VMM_WORK_DIRECTORY;
     work = mm_vmm_work_create(parent, services->prefix, &result);
     if (!work)
@@ -225,7 +225,7 @@ MMVmmResult mm_vmm_admit_movie(const char *source, int required, const char *edi
     if (result != MM_VMM_OK)
         return result;
     admission.dependencies = bundle.ranges.dependencies;
-    if (!services || !services->workspace_parent)
+    if (!services)
         result = MM_VMM_WORK_DIRECTORY;
     else if (writable && services->packages)
         result = services->packages(services->context, admission.dependencies, NULL);
