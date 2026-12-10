@@ -1149,7 +1149,7 @@ extern "C"
      * selected actor captured at entry as its transaction target. */
     int mm_movie_paste_actor_clipboard(const struct MMActorClipboard *, MMMovieSceneScope,
                                        const MMMovieEditServices *);
-    int mm_movie_add_background(const MMTag *, const MMMovieEditServices *, const MMMovieSceneServices *);
+    int mm_movie_add_background(const MMTag *, const MMMovieEditServices *);
 #ifdef __cplusplus
 }
 #endif

@@ -57,7 +57,6 @@ enum
     DELETE_CHILD,
     WRITE_TRANS,
     WRITE_TITLE,
-    SET_TRANS,
     DIRTY,
     NUKED,
     INVALIDATE,
@@ -79,6 +78,7 @@ typedef struct Object
 struct Test
 {
     MMMovieComposeServices s;
+    MMMovieSceneServices scene_services;
     MMMovieState data;
     MMMovieScenes scenes;
     MMCompositeMovie composite;
@@ -89,7 +89,7 @@ struct Test
     int withActors, actorIds[2], adjusted[8], adjustCount;
     int deleted[8], deletedCount, adopted, removedActors, closed;
     int diagnostic[MM_COMPOSE_MISSING_COPY_ROOT + 1], withSounds, copiedName;
-    int memoryCalls, allocFailAt, blocks, openTransition;
+    int memoryCalls, allocFailAt, blocks, sceneScopes, sceneBound;
     int readingSource, fileRefs, actorBlocks, closedTags[2], tagCloses;
     int pack_import_groups, decoded_graph_records;
     ResourceTestBlock block;
@@ -435,9 +435,12 @@ static MMI32 stored_transition(void *file, MMU32 scene)
         fixture_failure(__LINE__);
     return decoded.transition;
 }
-static MMI32 transition(void *p)
+static MMSceneOwner *compose_scene_owner(void *p, void *scene)
 {
-    return ((Object *)p)->test->openTransition;
+    Test *t = p;
+    if (!t->sceneBound || scene != t->scenes.open)
+        fixture_failure(__LINE__);
+    return &t->scene_owner;
 }
 static const unsigned char thumbnail_bytes[] = {1, 3, 7};
 static void seed_thumbnail(void *file, MMU32 first, MMU32 count, int packed)
@@ -703,12 +706,6 @@ static void bad_archive_edit(void *p, int issue)
     fprintf(stderr, "unexpected archive issue %d\n", issue);
     fixture_failure(__LINE__);
 }
-static void set_transition(void *p, MMI32 value)
-{
-    Object *o = p;
-    fails(o->test, SET_TRANS);
-    o->test->openTransition = value;
-}
 static void dirty(void *p)
 {
     fails(p, DIRTY);
@@ -729,12 +726,12 @@ static void diagnostic(void *p, int code)
 {
     ++((Test *)p)->diagnostic[code];
 }
-static void close_scene(void *p)
+static void close_scene(void *p, void *scene)
 {
-    Object *o = p;
-    fails(o->test, CLOSE_SCENE);
-    ++o->test->closed;
-    release(o);
+    Test *t = p;
+    fails(t, CLOSE_SCENE);
+    ++t->closed;
+    release(scene);
 }
 static void *resize(void *p, void *old, MMU32 before, MMU32 bytes, int priority)
 {
@@ -763,9 +760,23 @@ static void object(Object *o, Test *t, int id, int refs)
     o->id = id;
     o->refs = refs;
 }
+static int with_compose_scenes(void *p, MMMovieSceneOperation operation, void *request)
+{
+    Test *t = p;
+    int result;
+    if (t->sceneBound)
+        fixture_failure(__LINE__);
+    ++t->sceneScopes;
+    t->sceneBound = 1;
+    result = operation(request, &t->scene_services);
+    t->sceneBound = 0;
+    return result;
+}
+
 static void init(Test *t)
 {
     MMMovieComposeServices *s = &t->s;
+    MMMovieSceneServices *scenes = &t->scene_services;
     MMStorageAllocator actor_allocator = {NULL, resize_actors, free_actors};
     int i;
     memset(t, 0, sizeof(*t));
@@ -817,19 +828,15 @@ static void init(Test *t)
     seed_thumbnail(&t->resources[1], 200, 1, 1);
     t->scenes.index = 1;
     t->scenes.open = &t->open;
-    t->openTransition = 4;
+    t->scene_owner.data.transition = 4;
     s->context = t;
-    s->data = &t->data;
-    s->scenes = &t->scenes;
+    s->with_scenes = with_compose_scenes;
     s->temporary_before_save = 1;
     s->validate_children = 1;
     s->retain_cache = retain;
     s->release_cache = release;
-    s->retain_scene = retain;
-    s->release_scene = release;
     s->retain_thumbnail = retain;
     s->release_thumbnail = release;
-    s->transition = transition;
     s->decode_thumbnail = decode_thumbnail;
     s->thumbnail = thumbnail;
     s->archive = compose_archive;
@@ -851,21 +858,25 @@ static void init(Test *t)
     s->remove_actors = remove_actors;
     s->actor_tools = actor_tools;
     s->text_tools = text_tools;
-    s->set_transition = set_transition;
-    s->dirty = dirty;
     s->scene_nuked = nuked;
-    s->invalidate = invalidate;
-    s->rollcall_changed = changed;
     s->diagnostic = diagnostic;
-    s->scene_control.context = t;
-    s->scene_control.state = &t->scenes;
-    s->scene_control.use_temporary = temporary;
-    s->scene_control.autosave = save;
-    s->scene_control.close = close_scene;
-    s->scene_control.edit = edit_archive;
-    s->scene_control.read = read_scene;
-    s->scene_control.session.graph = compose_graph;
-    s->scene_control.archive_issue = bad_archive_edit;
+    scenes->context = t;
+    scenes->state = &t->scenes;
+    scenes->movie = &t->data;
+    scenes->use_temporary = temporary;
+    scenes->autosave = save;
+    scenes->retain = retain;
+    scenes->release = release;
+    scenes->edit = edit_archive;
+    scenes->read = read_scene;
+    scenes->session.graph = compose_graph;
+    scenes->archive_issue = bad_archive_edit;
+    scenes->owners.context = t;
+    scenes->owners.state = compose_scene_owner;
+    scenes->owners.release = close_scene;
+    scenes->dirty = dirty;
+    scenes->invalidate = invalidate;
+    scenes->rollcall_changed = changed;
     s->allocator.context = t;
     s->allocator.resize = resize;
     s->allocator.release = free_buffer;
@@ -895,6 +906,8 @@ static int apply_setup(Test *t, int external, MMI32 base_limit)
     t->data.actorIdLimit = base_limit;
     if (!mm_movie_compose_add(&t->composite, &index, &t->s) || (external && !add_external(t, 20, 1)))
         return 0;
+    if (t->sceneScopes != 1 + external || t->sceneBound)
+        fixture_failure(__LINE__);
     for (i = 0; i < t->composite.scene_count; ++i)
         if (!mm_composite_set_transition(&t->composite, i, 1 + (MMI32)i))
             return 0;
@@ -1033,10 +1046,15 @@ static int packed_sorter(void)
 }
 static int merge_fixture(Test *t, MMI32 offset)
 {
+    const int before = t->sceneScopes;
+    int result;
     seed_rollcall(&t->resources[0], t->data.movieNumber);
     if (t->withActors)
         seed_actor_chunks(&t->resources[0], 100, 2);
-    return mm_movie_compose_merge(t->data.movieNumber, offset, &t->s);
+    result = mm_movie_compose_merge(t->data.movieNumber, offset, &t->s);
+    if (t->sceneScopes != before + 1 || t->sceneBound)
+        fixture_failure(__LINE__);
+    return result;
 }
 static int merging(void)
 {
@@ -1133,11 +1151,16 @@ static int rebound_assets(Test *t)
 }
 static int apply_fixture(Test *t)
 {
+    const int before = t->sceneScopes;
     MMComposeMovie movie;
     MMU32 i;
+    int result;
     for (i = 1; mm_composite_movie(&t->composite, i, &movie); ++i)
         seed_import(t, &movie);
-    return mm_movie_compose_apply(&t->composite, &t->s);
+    result = mm_movie_compose_apply(&t->composite, &t->s);
+    if (t->sceneScopes != before + 1 || t->sceneBound)
+        fixture_failure(__LINE__);
+    return result;
 }
 
 static void borrowed_object(void *p, void *object)
@@ -1234,8 +1257,8 @@ static int typed_scene_actors(void)
         CHECK(mm_scene_track_insert(starts, 0, sizeof(first), &first, &actor));
         CHECK(mm_scene_track_insert(starts, 1, sizeof(text), &text, &caption));
         CHECK(mm_scene_track_insert(starts, 2, sizeof(second), &second, &actor));
-        t.s.scene_control.bind_runtime = bind_runtime;
-        t.s.scene_control.bind_content = bind_content;
+        t.scene_services.bind_runtime = bind_runtime;
+        t.scene_services.bind_content = bind_content;
         t.s.start_scene = NULL;
         t.s.add_actors = NULL;
         t.s.remove_actors = NULL;
@@ -1282,7 +1305,8 @@ static int applying(void)
             CHECK(t.deleted[0] == 20);
         if (!i)
         {
-            CHECK(t.data.sceneCount == 3 && t.data.actorIdLimit == 15 && t.scenes.index == 1 && t.openTransition == 2);
+            CHECK(t.data.sceneCount == 3 && t.data.actorIdLimit == 15 && t.scenes.index == 1 &&
+                  t.scene_owner.data.transition == 2);
             CHECK(stored_transition(&t.resources[0], 100) == 1 && stored_transition(&t.resources[0], 200) == 3);
             index = live_chunks(&t.resources[0]);
             CHECK(mm_scene_thumbnail_link(&index, 200, &thumbnail) == MM_CHUNK_OK && thumbnail != 0 &&
@@ -1297,7 +1321,7 @@ static int applying(void)
         else
             CHECK(t.data.sceneCount == 2 && t.data.actorIdLimit == 10 && !t.calls[DIRTY]);
         if (i >= 3 && i <= 5)
-            CHECK(t.openTransition == 2);
+            CHECK(t.scene_owner.data.transition == 2);
         if (i == 5)
             CHECK(t.adopted == 1 && t.calls[SOUNDS] == 1 && !t.calls[READ_SCENE]);
         if (t.fail == WRITE_TRANS)

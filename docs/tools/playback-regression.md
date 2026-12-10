@@ -46603,3 +46603,44 @@ Marcus request and timing comparisons and both ports' continuous image
 comparisons remained inconclusive.
 
 Evidence is in `tmp/c89-scene-edit-scope`.
+
+## C89 background and composition scene scope (10 December 2026)
+
+Studio's background command binds the shared movie scene scope before
+deciding whether to replace an empty scene or insert after the current one.
+Scene Sorter collection, application and imported roll-call remapping use the
+same scope for the working movie, scene lifetime, archive and notifications.
+Composition reads and writes the active transition through the C89 scene
+owner. The fixtures check single-scope entry, insertion rollback, resource
+release and scene order after both successful and failed composition.
+
+All 29 SDL x64 and 27 standalone x86 checks passed, including strict C89 and
+the Marcus C89 check. The 19,044-byte composition trace, movie edit and
+content traces, scene content and 15 actor and caption traces matched on SDL
+x64 and Classic x86. Studio and Marcus rebuilt, and Marcus relaunched. The
+x64 verification build omitted linker debug symbols to limit disk use. The
+original linker settings were restored afterward.
+
+Live Studio repeated background replacement and insertion with undo and redo
+from another scene. Its three-scene save and reopened canvases matched the
+baseline. The sorter imported two scenes, reordered and removed scenes,
+changed a transition and reopened eight scenes with the expected original and
+imported props. Its source and destination movies and scene report matched
+the pre-change build byte for byte.
+
+Suite `20261210T065906Z-593818d6` recorded all 53 sorter seek images with
+identical hashes in Studio, Marcus and retail. Both ports reproduced their
+previous sorter seek hashes. The background case matched four of six retail
+seek images. Both ports rendered the two frames of scene two identically,
+including the 128,376 pixels per frame that differed from retail. The
+pre-change Studio canvas has the same hash for that background.
+
+All three players presented the same 59 authored positions in the two
+movies. Retail and Studio issued no sound requests. The last Marcus
+capture ran out of disk space, so a fresh retry hashed the presentation
+images as they were written. It captured all 53 sorter frame positions,
+430 presentations and silent PCM. Its frame sequence matched the previous
+Marcus run and the fresh Studio and retail runs. Continuous image alignment
+remains unverified for this retry.
+
+Evidence is in `tmp/c89-scene-compose-scope`.

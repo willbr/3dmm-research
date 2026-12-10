@@ -3822,8 +3822,17 @@ void mm_movie_clipboard_click(int tool, int hit_actor, const MMMovieClipboardSer
     }
 }
 
-int mm_movie_add_background(const MMTag *tag, const MMMovieEditServices *s, const MMMovieSceneServices *scenes)
+typedef struct MovieBackgroundEdit
 {
+    const MMMovieEditServices *services;
+    const MMTag *tag;
+} MovieBackgroundEdit;
+
+static int add_background_in_scope(void *context, const MMMovieSceneServices *scenes)
+{
+    const MovieBackgroundEdit *request = context;
+    const MMMovieEditServices *s = request->services;
+    const MMTag *tag = request->tag;
     MMSceneEditServices edit;
     MMI32 index;
     if (!cache(tag, 1, s))
@@ -3850,4 +3859,12 @@ int mm_movie_add_background(const MMTag *tag, const MMMovieEditServices *s, cons
         return 0;
     changed(1, s);
     return 1;
+}
+
+int mm_movie_add_background(const MMTag *tag, const MMMovieEditServices *s)
+{
+    MovieBackgroundEdit request;
+    request.services = s;
+    request.tag = tag;
+    return s->with_scenes(s->context, add_background_in_scope, &request);
 }

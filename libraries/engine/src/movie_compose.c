@@ -151,11 +151,22 @@ static void *read_thumbnail(MMU32 scene, const MMSceneIO *io, const MMMovieCompo
     return thumbnail.bitmap;
 }
 
-int mm_movie_compose_add(MMCompositeMovie *state, MMI32 *insertion,
-                         const MMMovieComposeServices *s)
+typedef struct ComposeAdd
 {
+    const MMMovieComposeServices *services;
+    MMCompositeMovie *state;
+    MMI32 *insertion;
+} ComposeAdd;
+
+static int add_in_scope(void *context, const MMMovieSceneServices *scenes)
+{
+    const ComposeAdd *request = context;
+    const MMMovieComposeServices *s = request->services;
+    const MMMovieState *data = scenes->movie;
+    MMCompositeMovie *state = request->state;
+    MMI32 *insertion = request->insertion;
     MMArray array = scene_array(state);
-    MMI32 inserted = 0, count = s->data->sceneCount;
+    MMI32 inserted = 0, count = data->sceneCount;
     MMU32 position;
     MMComposeScene scene = {0};
     MMComposeMovie movie;
@@ -167,22 +178,21 @@ int mm_movie_compose_add(MMCompositeMovie *state, MMI32 *insertion,
         (MMU32)count > (MM_STORAGE_LIMIT - 1) / sizeof(scene) - state->scene_count ||
         state->movie_count >= (MM_STORAGE_LIMIT - 1) / sizeof(movie))
         return 0;
-    if ((s->temporary_before_save && !mm_movie_scene_temporary(&s->scene_control)) ||
-        !mm_movie_scene_autosave(&s->scene_control))
+    if ((s->temporary_before_save && !mm_movie_scene_temporary(scenes)) || !mm_movie_scene_autosave(scenes))
         return 0;
     if (!state->rows.allocator.resize && mm_storage_init(&state->rows, compose_allocator(s)) != MM_STORAGE_OK)
         return 0;
     if (mm_storage_ensure(&state->rows, (state->scene_count + (MMU32)count) * sizeof(scene),
                           (state->movie_count + 1) * sizeof(movie), 0) != MM_STORAGE_OK)
         goto fail;
-    movie.resources = s->data->resources;
-    movie.number = s->data->movieNumber;
-    movie.actor_limit = s->data->actorIdLimit;
+    movie.resources = data->resources;
+    movie.number = data->movieNumber;
+    movie.actor_limit = data->actorIdLimit;
     if (count)
     {
-        edit = mm_movie_scene_editor(movie.resources, &s->scene_control);
+        edit = mm_movie_scene_editor(movie.resources, scenes);
         archive = compose_writer(movie.resources, s);
-        mm_movie_bound_graph(movie.resources, &graph, &s->scene_control.session);
+        mm_movie_bound_graph(movie.resources, &graph, &scenes->session);
         io = mm_scene_graph_io(compose_reader(movie.resources, s), &archive, &s->titles, &graph);
     }
     position = (MMU32)*insertion;
@@ -195,9 +205,9 @@ int mm_movie_compose_add(MMCompositeMovie *state, MMI32 *insertion,
             goto fail;
         }
         scene.child = (MMU32)inserted;
-        if (inserted != s->scenes->index)
+        if (inserted != scenes->state->index)
         {
-            if (!mm_scene_transition_read(scene.number, s->data->title.unit, &scene.transition, &io))
+            if (!mm_scene_transition_read(scene.number, data->title.unit, &scene.transition, &io))
                 goto fail;
             scene.thumbnail = read_thumbnail(scene.number, &io, s);
             if (!scene.thumbnail)
@@ -205,8 +215,9 @@ int mm_movie_compose_add(MMCompositeMovie *state, MMI32 *insertion,
         }
         else
         {
-            scene.transition = s->transition(s->scenes->open);
-            scene.thumbnail = s->thumbnail(s->scenes->open);
+            void *open = scenes->state->open;
+            scene.transition = scenes->owners.state(scenes->owners.context, open)->data.transition;
+            scene.thumbnail = s->thumbnail(open);
             if (!scene.thumbnail)
                 goto fail;
             s->retain_thumbnail(scene.thumbnail);
@@ -238,6 +249,15 @@ fail:
         mm_composite_empty(state, s->release_cache, s->release_thumbnail);
     return 0;
 }
+
+int mm_movie_compose_add(MMCompositeMovie *state, MMI32 *insertion, const MMMovieComposeServices *s)
+{
+    ComposeAdd request;
+    request.services = s;
+    request.state = state;
+    request.insertion = insertion;
+    return s->with_scenes(s->context, add_in_scope, &request);
+}
 typedef struct ComposeReference
 {
     MMU32 type, number;
@@ -257,21 +277,22 @@ static int copy_reference(void *context, const MMTag *tag, MMU32 *copied, int *c
 
 static int rebind(const MMChunkChild *node, const MMArchiveWriter *archive,
                   const MMMovieEmbeddedArchive *assets, void *destination, const MMMovieSessionGraph *graph,
-                  const MMMovieComposeServices *s)
+                  unsigned text_unit, const MMMovieComposeServices *s)
 {
     MMMovieArchiveFile file;
     MMMovieArchiveEditor editor;
     int ok;
     if (!mm_movie_archive_file_init(&file, destination, archive, &s->titles, graph))
         return 0;
-    editor = mm_movie_archive_file_editor(&file, s->data->title.unit, s->rollcall.reader.convert);
+    editor = mm_movie_archive_file_editor(&file, text_unit, s->rollcall.reader.convert);
     ok = node->type == MM_SCENE_CHUNK ? mm_movie_archive_rebind_backgrounds(&editor, assets, node->number)
                                      : mm_actor_archive_rebind_materials(&editor, node->number, assets);
     mm_movie_archive_file_clear(&file);
     return ok;
 }
 
-static int remap(MMU32 movie, MMI32 offset, ComposeAssets *imports, const MMMovieComposeServices *s)
+static int remap(MMU32 movie, MMI32 offset, ComposeAssets *imports, const MMMovieSceneServices *scenes,
+                 const MMMovieComposeServices *s)
 {
     MMChunkWalk walk;
     MMCollectionStorage visited;
@@ -280,7 +301,7 @@ static int remap(MMU32 movie, MMI32 offset, ComposeAssets *imports, const MMMovi
     ComposeReference reference;
     MMU32 flags, i;
     int actor, background;
-    void *resources = s->data->resources;
+    void *resources = scenes->movie->resources;
     void *destination = compose_reader(resources, s);
     const MMArchiveWriter archive = compose_writer(resources, s);
     const MMChunkGraph graph = mm_chunk_edit_graph(&archive.edit);
@@ -291,7 +312,7 @@ static int remap(MMU32 movie, MMI32 offset, ComposeAssets *imports, const MMMovi
     assets.copy_reference = copy_reference;
     assets.edit = archive.edit;
     if (imports || offset > 0)
-        mm_movie_bound_graph(resources, &reader, &s->scene_control.session);
+        mm_movie_bound_graph(resources, &reader, &scenes->session);
     if (mm_storage_init(&visited, compose_allocator(s)) != MM_STORAGE_OK)
         return 0;
     memset(&ids, 0, sizeof(ids));
@@ -322,7 +343,7 @@ static int remap(MMU32 movie, MMI32 offset, ComposeAssets *imports, const MMMovi
         reference.number = node.number;
         if (mm_array_add(&ids, &reference, 0) != MM_STORAGE_OK ||
             (actor && offset > 0 && !mm_actor_adjust_id(node.number, offset, &reader, &archive)) ||
-            (imports && !rebind(&node, &archive, &assets, destination, &reader, s)))
+            (imports && !rebind(&node, &archive, &assets, destination, &reader, scenes->movie->title.unit, s)))
             goto done;
     }
     ok = 1;
@@ -341,9 +362,10 @@ static void close_source_row(MMRollCallTable *source, MMU32 index, const MMMovie
         mm_tag_close(&tag, s->rollcall.reader.tags);
     }
 }
-static int merge(MMU32 movie, MMI32 offset, ComposeAssets *imports, const MMMovieComposeServices *s)
+static int merge(MMU32 movie, MMI32 offset, ComposeAssets *imports, const MMMovieSceneServices *scenes,
+                 const MMMovieComposeServices *s)
 {
-    MMRollCallTable source, *destination = &s->data->actors;
+    MMRollCallTable source, *destination = &scenes->movie->actors;
     MMRollCallActor row;
     const void *name;
     MMU32 count, appended = 0, i;
@@ -352,7 +374,7 @@ static int merge(MMU32 movie, MMI32 offset, ComposeAssets *imports, const MMMovi
         mm_rollcall_table_init(&source, sizeof(row), destination->unit, destination->encoding,
                                destination->trash_unused, &destination->storage.allocator) != MM_STORAGE_OK)
         return 0;
-    if (!mm_movie_load_bound_rollcall(s->data->resources, movie, &source, NULL, &s->rollcall))
+    if (!mm_movie_load_bound_rollcall(scenes->movie->resources, movie, &source, NULL, &s->rollcall))
         goto done;
     for (; appended < source.count; ++appended)
     {
@@ -364,7 +386,7 @@ static int merge(MMU32 movie, MMI32 offset, ComposeAssets *imports, const MMMovi
         if (!mm_rollcall_table_add(destination, name, count, &row))
             goto fail;
     }
-    if ((offset > 0 || imports) && !remap(movie, offset, imports, s))
+    if ((offset > 0 || imports) && !remap(movie, offset, imports, scenes, s))
         goto fail;
     ok = 1;
     goto done;
@@ -381,22 +403,39 @@ done:
     return ok;
 }
 
+typedef struct ComposeMerge
+{
+    const MMMovieComposeServices *services;
+    MMU32 movie;
+    MMI32 offset;
+} ComposeMerge;
+
+static int merge_in_scope(void *context, const MMMovieSceneServices *scenes)
+{
+    const ComposeMerge *request = context;
+    return merge(request->movie, request->offset, NULL, scenes, request->services);
+}
+
 int mm_movie_compose_merge(MMU32 movie, MMI32 offset, const MMMovieComposeServices *s)
 {
-    return merge(movie, offset, NULL, s);
+    ComposeMerge request;
+    request.services = s;
+    request.movie = movie;
+    request.offset = offset;
+    return s->with_scenes(s->context, merge_in_scope, &request);
 }
 static void delete_root(const MMChunkEdit *edit, MMU32 number, const MMMovieSceneServices *scenes)
 {
     if (mm_chunk_delete(edit, MM_MOVIE_CHUNK, number) != MM_CHUNK_OK && scenes->archive_issue)
         scenes->archive_issue(scenes->context, MM_MOVIE_ARCHIVE_DELETE_FAILED);
 }
-static void validate_scenes(const MMChunkEdit *edit, const MMMovieComposeServices *s)
+static void validate_scenes(const MMChunkEdit *edit, MMU32 movie, const MMMovieComposeServices *s)
 {
     const MMChunkAccess chunks = mm_chunk_edit_access(edit);
     MMChunkEntry root;
     MMChunkChild child;
     MMU32 row, i, previous = 0xffffffffUL;
-    if (mm_chunk_find(&chunks, MM_MOVIE_CHUNK, s->data->movieNumber, &row) != MM_CHUNK_OK ||
+    if (mm_chunk_find(&chunks, MM_MOVIE_CHUNK, movie, &row) != MM_CHUNK_OK ||
         mm_chunk_at(&chunks, row, &root) != MM_CHUNK_OK)
         return;
     for (i = 0; i < root.child_count; ++i)
@@ -415,33 +454,31 @@ static void validate_scenes(const MMChunkEdit *edit, const MMMovieComposeService
     }
 }
 
-static int start_actors(void *scene, const MMMovieComposeServices *s)
+static int start_actors(void *scene, const MMMovieSceneServices *scenes, const MMMovieComposeServices *s)
 {
-    return s->scene_control.bind_runtime ? mm_movie_scene_start_events(scene, 1, &s->scene_control)
-                                         : s->start_scene(scene);
+    return scenes->bind_runtime ? mm_movie_scene_start_events(scene, 1, scenes) : s->start_scene(scene);
 }
 
-static int add_actors(void *scene, const MMMovieComposeServices *s)
+static int add_actors(void *scene, const MMMovieSceneServices *scenes, const MMMovieComposeServices *s)
 {
-    return s->scene_control.bind_content ? mm_movie_scene_roll_add(scene, &s->scene_control) : s->add_actors(scene);
+    return scenes->bind_content ? mm_movie_scene_roll_add(scene, scenes) : s->add_actors(scene);
 }
 
 static void remove_composed_scene(const MMComposeScene *descriptor, MMU32 slot, MMI32 old, const MMChunkEdit *edit,
-                                   const MMMovieComposeServices *s)
+                                   const MMMovieSceneServices *scenes, const MMMovieComposeServices *s)
 {
-    const MMMovieSceneServices *scenes = &s->scene_control;
     MMChunkChild link;
     void *scene;
     if (descriptor->child != (MMU32)old)
     {
-        scene = mm_movie_scene_read(s->data->resources, descriptor->number, NULL, scenes);
-        if (!scene || !start_actors(scene, s))
+        scene = mm_movie_scene_read(scenes->movie->resources, descriptor->number, NULL, scenes);
+        if (!scene || !start_actors(scene, scenes, s))
             s->diagnostic(s->context, MM_COMPOSE_REMOVE_ACTORS);
     }
     else
     {
-        scene = s->scenes->open;
-        s->retain_scene(scene);
+        scene = scenes->state->open;
+        scenes->retain(scene);
     }
     if (scene)
     {
@@ -449,29 +486,38 @@ static void remove_composed_scene(const MMComposeScene *descriptor, MMU32 slot, 
             mm_movie_scene_roll_remove(scene, 1, scenes);
         else
             s->remove_actors(scene);
-        s->release_scene(scene);
+        scenes->release(scene);
     }
     link.type = MM_SCENE_CHUNK;
     link.number = descriptor->number;
     link.slot = slot;
-    if (mm_chunk_unlink(edit, MM_MOVIE_CHUNK, s->data->movieNumber, &link) != MM_CHUNK_OK && scenes->archive_issue)
+    if (mm_chunk_unlink(edit, MM_MOVIE_CHUNK, scenes->movie->movieNumber, &link) != MM_CHUNK_OK && scenes->archive_issue)
         scenes->archive_issue(scenes->context, MM_MOVIE_ARCHIVE_UNLINK_FAILED);
     if (descriptor->child == (MMU32)old)
         mm_movie_scene_close_open(scenes);
 }
 
-int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeServices *s)
+typedef struct ComposeApply
 {
-    const MMMovieSceneServices *scenes = &s->scene_control;
+    const MMMovieComposeServices *services;
+    const MMCompositeMovie *state;
+} ComposeApply;
+
+static int apply_in_scope(void *context, const MMMovieSceneServices *scenes)
+{
+    const ComposeApply *request = context;
+    const MMMovieComposeServices *s = request->services;
+    const MMCompositeMovie *state = request->state;
+    MMMovieState *data = scenes->movie;
     MMChunkEdit edit;
     MMArchiveWriter archive;
     MMMovieSessionGraph graph;
     MMSceneIO io;
     MMCollectionStorage cloned;
-    MMI32 old = s->scenes->index, offset = 0, open_slot = -1;
+    MMI32 old = scenes->state->index, offset = 0, open_slot = -1;
     MMU32 i, copied = 0, retained = 0, deleted = 0, slot = 0, next_deleted, number, *roots = NULL;
     MMChunkChild *order;
-    void *resources = s->data->resources, *file, *scene;
+    void *resources = data->resources, *file, *scene;
     MMComposeMovie movie;
     MMComposeScene descriptor;
     int status, ok = 0;
@@ -505,9 +551,9 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
             MMChunkFileCopy source_binding, destination_binding;
             ComposeAssets imports;
             imports.source = mm_chunk_file_copy_endpoint(&source_binding, source, &source_archive,
-                                                         &s->titles, s->data->title.unit, 1);
+                                                         &s->titles, data->title.unit, 1);
             imports.destination = mm_chunk_file_copy_endpoint(&destination_binding, file, &archive,
-                                                              &s->titles, s->data->title.unit, 1);
+                                                              &s->titles, data->title.unit, 1);
             status = mm_chunk_copy(&imports.source, &imports.destination, MM_MOVIE_CHUNK, movie.number, 1, &movie.number);
             if (status != MM_CHUNK_OK)
             {
@@ -516,7 +562,7 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
                 goto done;
             }
             if (!mm_movie_archive_link_imported_sounds(&graph, movie.number, &edit) ||
-                !merge(movie.number, offset, &imports, s))
+                !merge(movie.number, offset, &imports, scenes, s))
             {
                 delete_root(&edit, movie.number, scenes);
                 goto done;
@@ -524,7 +570,7 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
             s->retain_cache(resources);
             roots[copied++] = movie.number;
         }
-        else if (movie.resources != resources || movie.number != s->data->movieNumber)
+        else if (movie.resources != resources || movie.number != data->movieNumber)
             s->diagnostic(s->context, MM_COMPOSE_BAD_BASE);
         offset = mm_signed_word((MMU32)offset + (MMU32)movie.actor_limit);
     }
@@ -543,7 +589,7 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
             {
                 link.number = number;
                 link.slot = slot;
-                status = mm_chunk_adopt(&edit, MM_MOVIE_CHUNK, s->data->movieNumber, &link, 1);
+                status = mm_chunk_adopt(&edit, MM_MOVIE_CHUNK, data->movieNumber, &link, 1);
                 if (status != MM_CHUNK_OK)
                 {
                     if (status == MM_CHUNK_NOT_FOUND && scenes->archive_issue)
@@ -551,15 +597,15 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
                     goto done;
                 }
                 order[slot++] = link;
-                if (!mm_movie_sound_adopt_scene(&edit, s->data->movieNumber, number, s->context, s->sound_issue))
+                if (!mm_movie_sound_adopt_scene(&edit, data->movieNumber, number, s->context, s->sound_issue))
                     goto done;
                 scene = mm_movie_scene_read(resources, number, NULL, scenes);
-                if (!scene || !start_actors(scene, s) || !add_actors(scene, s))
+                if (!scene || !start_actors(scene, scenes, s) || !add_actors(scene, scenes, s))
                     s->diagnostic(s->context, MM_COMPOSE_IMPORT_ACTORS);
                 s->actor_tools(s->context);
                 s->text_tools(s->context);
                 if (scene)
-                    s->release_scene(scene);
+                    scenes->release(scene);
             }
         }
         else if (descriptor.deleted)
@@ -582,16 +628,17 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
         }
         if (descriptor.child != (MMU32)old || descriptor.movie != 0)
         {
-            if (!descriptor.deleted && !mm_scene_transition_write(number, s->data->title.unit, descriptor.transition, &io))
+            if (!descriptor.deleted && !mm_scene_transition_write(number, data->title.unit, descriptor.transition, &io))
                 goto done;
         }
         else if (!descriptor.deleted)
         {
-            s->set_transition(s->scenes->open, descriptor.transition);
+            MMSceneOwner *owner = scenes->owners.state(scenes->owners.context, scenes->state->open);
+            owner->data.transition = descriptor.transition;
             open_slot = (MMI32)(slot - 1);
         }
     }
-    if (order && mm_movie_archive_order_scenes(&edit, s->data->movieNumber, order, next_deleted) != MM_CHUNK_OK)
+    if (order && mm_movie_archive_order_scenes(&edit, data->movieNumber, order, next_deleted) != MM_CHUNK_OK)
     {
         if (scenes->archive_issue)
             scenes->archive_issue(scenes->context, MM_MOVIE_ARCHIVE_MOVE_FAILED);
@@ -602,19 +649,19 @@ int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeSe
     {
         mm_composite_scene(state, i, &descriptor);
         if (!descriptor.movie && descriptor.deleted)
-            remove_composed_scene(&descriptor, order ? next_deleted++ : descriptor.child, old, &edit, s);
+            remove_composed_scene(&descriptor, order ? next_deleted++ : descriptor.child, old, &edit, scenes, s);
     }
     if (open_slot >= 0)
-        s->scenes->index = open_slot;
-    s->data->sceneCount = mm_signed_word(slot);
-    s->data->actorIdLimit = offset;
-    s->dirty(s->context);
-    if (!s->data->sceneCount)
+        scenes->state->index = open_slot;
+    data->sceneCount = mm_signed_word(slot);
+    data->actorIdLimit = offset;
+    scenes->dirty(scenes->context);
+    if (!data->sceneCount)
         s->scene_nuked(s->context);
-    s->invalidate(s->context);
-    s->rollcall_changed(s->context);
+    scenes->invalidate(scenes->context);
+    scenes->rollcall_changed(scenes->context);
     if (s->validate_children)
-        validate_scenes(&edit, s);
+        validate_scenes(&edit, data->movieNumber, s);
     ok = 1;
 done:
     while (copied)
@@ -624,4 +671,12 @@ done:
     }
     mm_storage_dispose(&cloned);
     return ok;
+}
+
+int mm_movie_compose_apply(const MMCompositeMovie *state, const MMMovieComposeServices *s)
+{
+    ComposeApply request;
+    request.services = s;
+    request.state = state;
+    return s->with_scenes(s->context, apply_in_scope, &request);
 }

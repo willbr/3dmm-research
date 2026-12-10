@@ -597,7 +597,7 @@ class Movie : public Movie_PAR
     MMMovieContentServices _ContentServices();
     MMMovieCaptionServices _CaptionServices();
     int _HideCaption();
-    MMMovieComposeServices _ComposeServices(const MMMovieSceneServices &);
+    MMMovieComposeServices _ComposeServices();
     struct SaveHost
     {
         PMovie movie;

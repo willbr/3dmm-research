@@ -41,9 +41,7 @@ extern "C"
     typedef struct MMMovieComposeServices
     {
         void *context;
-        MMMovieState *data;
-        MMMovieScenes *scenes;
-        MMMovieSceneServices scene_control;
+        MMMovieSceneScope with_scenes;
         MMStorageAllocator allocator;
         MMArchiveWriter (*archive)(void *resources);
         void *(*archive_context)(void *resources); /* NULL uses the live cache reader. */
@@ -51,18 +49,14 @@ extern "C"
         MMRollCallBinding rollcall;
         int temporary_before_save, validate_children;
         void (*retain_cache)(void *), (*release_cache)(void *);
-        void (*retain_scene)(void *), (*release_scene)(void *);
         void (*retain_thumbnail)(void *), (*release_thumbnail)(void *);
-        MMI32 (*transition)(void *scene);
         void *(*decode_thumbnail)(void *, const MMReadStream *);
         void *(*thumbnail)(void *scene);
         void (*sound_issue)(void *, int);
-        /* Fallbacks when scene_control lacks the runtime or content binding. */
+        /* Fallbacks when the scope lacks the runtime or content binding. */
         int (*start_scene)(void *scene), (*add_actors)(void *scene);
         void (*remove_actors)(void *scene), (*actor_tools)(void *), (*text_tools)(void *);
-        void (*set_transition)(void *scene, MMI32);
-        void (*dirty)(void *), (*scene_nuked)(void *), (*invalidate)(void *), (*rollcall_changed)(void *),
-            (*diagnostic)(void *, int);
+        void (*scene_nuked)(void *), (*diagnostic)(void *, int);
     } MMMovieComposeServices;
     /* Start with a zeroed composite. It owns one thumbnail/cache reference per
      * descriptor. Accessors copy the row with borrowed reference fields.
@@ -75,9 +69,10 @@ extern "C"
     int mm_composite_remove_scene(MMCompositeMovie *, MMU32 index);
     int mm_composite_set_transition(MMCompositeMovie *, MMU32 index, MMI32 transition);
     void mm_composite_empty(MMCompositeMovie *, void (*release)(void *), void (*release_thumbnail)(void *));
-    /* Initialized synchronous services and stable owners are required. Callbacks
-     * cannot re-enter editing. Decode_thumbnail/read return one reference,
-     * thumbnail is borrowed.
+    /* Each operation borrows one movie scene scope. The scope provides the
+     * movie state, open scene and its owner, and the working archive. All
+     * callbacks are synchronous and cannot re-enter editing.
+     * Decode_thumbnail/read return one reference, thumbnail is borrowed.
      * Archive context identifies the backing shared by the writer, payload
      * lookup, title I/O and same-archive checks during copies.
      * The roll-call binding reads the cloned root from the working cache.

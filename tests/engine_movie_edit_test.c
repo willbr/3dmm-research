@@ -2112,6 +2112,13 @@ static MMMovieSceneServices background_scenes(Test *t)
     s.release_undo = release_undo;
     return s;
 }
+static int with_background_scenes(void *p, MMMovieSceneOperation operation, void *request)
+{
+    Test *t = p;
+    const MMMovieSceneServices scenes = background_scenes(t);
+    ++t->sceneScopes;
+    return operation(request, &scenes);
+}
 static int seed_background(Test *t)
 {
     MMTag tag = {2, NULL, 4, 11};
@@ -2137,12 +2144,12 @@ static int backgrounds(void)
 {
     Test t;
     MMTag tag = {2, NULL, 4, 5};
-    const MMMovieSceneServices scenes = background_scenes(&t);
     int fault, enabled;
     for (enabled = 0; enabled <= 1; ++enabled)
         for (fault = 0; fault < 6; ++fault)
         {
             init(&t);
+            t.s.with_scenes = with_background_scenes;
             CHECK(seed_background(&t));
             t.scene_owner.data.lastFrame = t.scene_owner.data.firstFrame + 1;
             t.soundEnabled = enabled;
@@ -2152,7 +2159,7 @@ static int backgrounds(void)
                      : fault == 4 ? FAIL_NEW_UNDO
                      : fault == 5 ? FAIL_COMMIT
                                   : 0;
-            CHECK(mm_movie_add_background(&tag, &t.s, &scenes) == !fault);
+            CHECK(mm_movie_add_background(&tag, &t.s) == !fault && t.sceneScopes == 1);
             CHECK(t.begin == 1 && t.end == 1 && t.cacheBackground && t.dirty == !fault && t.invalidates == !fault);
             CHECK(t.newScene == (fault != 1) && t.removeScene == (fault >= 3));
             CHECK(t.data.sceneCount == (fault ? 3 : 4) && t.scenes.index == (fault ? 2 : 3));
@@ -2176,19 +2183,21 @@ static int backgrounds(void)
             mm_movie_session_close(t.data.session);
         }
     init(&t);
+    t.s.with_scenes = with_background_scenes;
     t.scenes.open = 0;
     t.scenes.index = -1;
     t.data.title.count = 0;
     t.fail = FAIL_NEW_SCENE;
-    CHECK(!mm_movie_add_background(&tag, &t.s, &scenes) && t.defaults == 1 && t.data.title.count == 7 &&
+    CHECK(!mm_movie_add_background(&tag, &t.s) && t.defaults == 1 && t.data.title.count == 7 &&
           !t.removeScene);
     for (fault = 0; fault < 4; ++fault)
     {
         init(&t);
+        t.s.with_scenes = with_background_scenes;
         CHECK(seed_background(&t));
         mm_background_owner_camera(t.scene_owner.background)->current = t.camera = 2;
         t.fail = fault == 1 ? FAIL_BACKGROUND : fault == 2 ? FAIL_NEW_UNDO : fault == 3 ? FAIL_COMMIT : 0;
-        CHECK(mm_movie_add_background(&tag, &t.s, &scenes) == !fault);
+        CHECK(mm_movie_add_background(&tag, &t.s) == !fault && t.sceneScopes == 1);
         CHECK(!t.newScene && !t.removeScene && !t.played && t.dirty == !fault && t.undo.refs == !fault);
         CHECK(t.scene_owner.tracks[MM_SCENE_STARTS].rows.count == 1);
         CHECK(t.scene_owner.background_tag.number == (fault ? 11 : tag.number));

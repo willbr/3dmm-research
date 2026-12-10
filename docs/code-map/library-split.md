@@ -5743,6 +5743,12 @@ restores the selected scene, and clears undo. Cancel releases the composition
 and leaves the movie order intact. Studio supplies thumbnail graphics,
 portfolio access, and the native movie and window operations.
 
+Descriptor collection, application and separate roll-call merge borrow the
+same movie scene scope used by background insertion and replacement. The scope
+provides the active scene and working movie, archive services, scene reference
+lifetime and publication callbacks. Composition reads and writes live transition
+metadata on the C89 scene owner.
+
 Descriptor collection retains the BUG1929 temporary-file-before-autosave order
 when enabled. Working resources are a precondition for that legacy branch.
 Collection captures the original scene count and reads unopened transitions

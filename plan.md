@@ -5613,9 +5613,15 @@ the active scene through the same scope. The scene provides the edit services
 and background audio effects. The duplicate movie scene state and edit
 callbacks have been removed.
 
-Next, move Studio scene creation and background replacement into the movie
-edit scope. Reuse it for the remaining scene composition entry points and
-verify insertion, replacement and history across scene changes.
+Studio background insertion and replacement use the shared movie edit scope.
+Scene Sorter composition also borrows a scene scope for descriptor collection,
+application and imported actor remapping. The open scene's C89 owner supplies
+its transition. The scope supplies the working archive, scene lifetime and
+movie notifications.
+
+Next, move standalone blank scene creation, scene switching and removal,
+and rewind onto the same scope. Verify frame and sound effects when scene
+navigation fails, including removal undo and redo.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

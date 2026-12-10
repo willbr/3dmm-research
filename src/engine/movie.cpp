@@ -1703,9 +1703,8 @@ bool Movie::FAddScen(PTAG ptag)
 {
     AssertThis(0); AssertPvCb(ptag, size(TAG));
     const auto services = _EditServices();
-    SceneHost host(this);
     const auto tag = TagToCore(*ptag);
-    return mm_movie_add_background(&tag, &services, &host.scenes) != 0;
+    return mm_movie_add_background(&tag, &services) != 0;
 }
 
 struct Movie::WorldHost : DocumentStorageHost
@@ -2187,19 +2186,15 @@ static void ReleaseComposeThumbnail(void *object)
     mm_masked_owner_release(static_cast<PMaskedBitmapMBMP>(object));
 }
 
-MMMovieComposeServices Movie::_ComposeServices(const MMMovieSceneServices &scenes)
+MMMovieComposeServices Movie::_ComposeServices()
 {
     static_assert(kctgMvie==0x4d564945U && kctgActr==0x41435452U && cnoNil==0xffffffffU, "Movie composition ABI");
     MMMovieComposeServices s = {};
     s.context = this;
-    s.data = &_data;
-    s.scenes = &_scenes;
-    s.scene_control = scenes;
+    s.with_scenes = _WithScenes;
     s.allocator = CollectionAllocator();
     s.titles = KauaiChunkOwnerTitleIO();
     s.rollcall = EngineMovieHost::RollCallBinding();
-    s.retain_scene = [](void *object) { static_cast<PScene>(object)->AddRef(); };
-    s.release_scene = [](void *object) { static_cast<PScene>(object)->Release(); };
     s.retain_cache = [](void *object) { mm_resource_cache_retain(static_cast<MMResourceCache *>(object)); };
     s.release_cache = ReleaseComposeCache;
     s.retain_thumbnail = [](void *object) { mm_masked_owner_retain(static_cast<PMaskedBitmapMBMP>(object)); };
@@ -2207,7 +2202,6 @@ MMMovieComposeServices Movie::_ComposeServices(const MMMovieSceneServices &scene
 #ifdef BUG1929
     s.temporary_before_save=1;
 #endif
-    s.transition=[](void *p)->MMI32 { return static_cast<PScene>(p)->Trans(); };
     s.decode_thumbnail = [](void *, const MMReadStream *stream) -> void * {
         return ReadMaskedBitmap(stream);
     };
@@ -2215,11 +2209,7 @@ MMMovieComposeServices Movie::_ComposeServices(const MMMovieSceneServices &scene
     s.sound_issue = MovieSoundIssue;
     s.actor_tools=[](void *p) { static_cast<PMovie>(p)->Pmcc()->EnableActorTools(); };
     s.text_tools=[](void *p) { static_cast<PMovie>(p)->Pmcc()->EnableTboxTools(); };
-    s.set_transition=[](void *p,MMI32 transition) { static_cast<PScene>(p)->SetTransitionCore(TRANS(transition)); };
-    s.dirty=[](void *p) { static_cast<PMovie>(p)->SetDirty(); };
     s.scene_nuked=[](void *p) { static_cast<PMovie>(p)->Pmcc()->SceneNuked(); };
-    s.invalidate=[](void *p) { static_cast<PMovie>(p)->InvalViewsAndScb(); };
-    s.rollcall_changed=[](void *p) { static_cast<PMovie>(p)->Pmcc()->UpdateRollCall(); };
     s.diagnostic=[](void *,int issue) {
         switch(issue) {
         case MM_COMPOSE_MISSING_SCENE: AssertDo(false,"Not enough scene chunks for movie"); break;
@@ -2280,8 +2270,7 @@ bool Movie::FAddToCmvi(PCompositeMovie pcmvi, long *piscendIns)
 {
     AssertThis(0); AssertVarMem(pcmvi); AssertVarMem(piscendIns);
     MMI32 insertion = *piscendIns;
-    SceneHost host(this);
-    const auto services = _ComposeServices(host.scenes);
+    const auto services = _ComposeServices();
     bool ok = mm_movie_compose_add(pcmvi, &insertion, &services) != 0;
     *piscendIns = insertion;
     return ok;
@@ -2310,8 +2299,7 @@ bool Movie::FSetCmvi(PCompositeMovie pcmvi)
 {
     AssertThis(0);
     AssertVarMem(pcmvi);
-    SceneHost host(this);
-    const auto services = _ComposeServices(host.scenes);
+    const auto services = _ComposeServices();
     return mm_movie_compose_apply(pcmvi, &services) != 0;
 }
 
@@ -2331,8 +2319,7 @@ bool Movie::FSetCmvi(PCompositeMovie pcmvi)
 bool Movie::_FAddMvieToRollCall(ChunkNumber cno, long aridMin)
 {
     AssertThis(0);
-    SceneHost host(this);
-    const auto services = _ComposeServices(host.scenes);
+    const auto services = _ComposeServices();
     return mm_movie_compose_merge(cno,aridMin,&services)!=0;
 }
 
