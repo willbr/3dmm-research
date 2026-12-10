@@ -879,33 +879,53 @@ typedef struct PreviewOrderRecovery
     MMPreviewSession *session;
     const MMMovieSceneJournal *next;
     const MMPreviewSceneOrderServices *services;
-    MMU32 prior_index;
-    MMI32 prior_frame;
+    MMMovieScenePosition prior;
+    MMU32 prior_scene;
 } PreviewOrderRecovery;
 
-static MMMovieOpeningFrameResult admit_order_scene(void *context, MMU32 scene, int restoring)
+static int admit_order_view(const PreviewOrderRecovery *entry, MMU32 scene, const MMMovieSceneJournal *journal)
+{
+    const MMPreviewSceneOrderServices *s = entry->services;
+    const int status = s->admit(s->context, scene, journal);
+    if (status == MM_PREVIEW_ADMIT_OK)
+        return 1;
+    return status == MM_PREVIEW_ADMIT_MEMORY ? -1 : 0;
+}
+
+static int select_prior_order_scene(const void *context, MMI32 index)
+{
+    const PreviewOrderRecovery *entry = context;
+    (void)index;
+    return admit_order_view(entry, entry->prior_scene, &entry->session->scene_edits.journal);
+}
+
+static int seek_prior_order_frame(const void *context, MMI32 frame)
 {
     const PreviewOrderRecovery *entry = context;
     MMPreviewSession *p = entry->session;
     const MMPreviewSceneOrderServices *s = entry->services;
-    const MMMovieSceneJournal *journal = restoring ? &p->scene_edits.journal : entry->next;
-    const int status = s->admit(s->context, scene, journal);
+    return p->live.actor_view == s->actor_view && mm_preview_session_seek_frame(p, frame, s->live) == MM_PREVIEW_LIVE_OK;
+}
+
+static void publish_prior_order_scene(const void *context, MMI32 index)
+{
+    const PreviewOrderRecovery *entry = context;
+    entry->session->playback.selected = index;
+}
+
+static MMMovieOpeningFrameResult admit_order_scene(void *context, MMU32 scene, int restoring)
+{
+    const PreviewOrderRecovery *entry = context;
     MMMovieOpeningFrameResult result = {0, 0};
-    if (status != MM_PREVIEW_ADMIT_OK)
-    {
-        result.status = status == MM_PREVIEW_ADMIT_MEMORY ? -1 : 0;
-        return result;
-    }
     if (restoring)
     {
-        if (p->live.actor_view != s->actor_view)
-            return result;
-        result.seek_attempted = 1;
-        if (mm_preview_session_seek_frame(p, entry->prior_frame, s->live) != MM_PREVIEW_LIVE_OK)
-            return result;
-        p->playback.selected = (MMI32)entry->prior_index;
+        MMMovieScenePositionRestore restore = {NULL, select_prior_order_scene, seek_prior_order_frame,
+                                                publish_prior_order_scene};
+        restore.context = entry;
+        result.status = mm_movie_scene_restore_position(&entry->prior, &restore);
     }
-    result.status = 1;
+    else
+        result.status = admit_order_view(entry, scene, entry->next);
     return result;
 }
 
@@ -934,14 +954,15 @@ int mm_preview_session_apply_scene_order(MMPreviewSession *p, const MMMovieScene
         {
             PreviewOrderRecovery entry;
             MMMovieSceneAdmissionRecovery recovery = {NULL, admit_order_scene, NULL};
-            const MMU32 *previous = old < before->count ? &old_rows[old].scene.number : NULL;
+            const MMU32 *previous = old < before->count ? &entry.prior_scene : NULL;
             int status;
             next = old < after->count ? old : after->count - 1;
             entry.session = p;
             entry.next = journal;
             entry.services = services;
-            entry.prior_index = old;
-            entry.prior_frame = live->frame;
+            entry.prior.index = previous ? (MMI32)old : -1;
+            entry.prior.frame = live->frame;
+            entry.prior_scene = previous ? old_rows[old].scene.number : 0;
             recovery.context = &entry;
             status = mm_movie_scene_admit_with_recovery(rows[next].scene.number, previous, &recovery);
             if (status <= 0)

@@ -211,6 +211,17 @@ int mm_movie_scene_admit_with_recovery(MMU32 scene, const MMU32 *previous, const
     return requested.status;
 }
 
+int mm_movie_scene_restore_position(const MMMovieScenePosition *position, const MMMovieScenePositionRestore *s)
+{
+    int status = s->select(s->context, position->index);
+    if (status <= 0 || position->index < 0)
+        return status;
+    status = s->seek(s->context, position->frame);
+    if (status > 0 && s->publish)
+        s->publish(s->context, position->index);
+    return status;
+}
+
 static MMMovieOpeningFrameResult admit_scene_entry(void *context, MMU32 index, int restoring)
 {
     MovieSceneEntry *entry = context;
@@ -287,31 +298,42 @@ typedef struct NewSceneBackground
     int undoable;
 } NewSceneBackground;
 
-typedef struct SceneSelection
+static MMMovieScenePosition current_selection(const MMMovieSceneServices *s)
 {
-    MMI32 index, frame;
-} SceneSelection;
-
-static SceneSelection current_selection(const MMMovieSceneServices *s)
-{
-    SceneSelection selection;
+    MMMovieScenePosition selection;
     selection.index = s->state->index;
     selection.frame = s->state->open ? scene_frame(s->state->open, s) : 0;
     return selection;
 }
 
-static void restore_selection(SceneSelection selection, const MMMovieSceneServices *s)
+static int select_restore_scene(const void *context, MMI32 index)
 {
-    if (mm_movie_scene_switch(selection.index, s) && s->state->open &&
-        (s->bind_runtime || (s->current_frame && s->seek_frame)) &&
-        scene_frame(s->state->open, s) != selection.frame && mm_movie_scene_seek_frame(s->state->open, selection.frame, s))
-    {
-        update_scene_sound_indicator(s->state->open, s);
-        s->invalidate(s->context);
-    }
+    return mm_movie_scene_switch(index, context);
 }
 
-static int publish_scene(MMI32 index, MMU32 number, SceneSelection old, const NewSceneBackground *background,
+static int seek_restore_scene(const void *context, MMI32 frame)
+{
+    const MMMovieSceneServices *s = context;
+    void *scene = s->state->open;
+    if (!scene || (!s->bind_runtime && (!s->current_frame || !s->seek_frame)))
+        return 0;
+    if (scene_frame(scene, s) == frame)
+        return 1;
+    if (!mm_movie_scene_seek_frame(scene, frame, s))
+        return 0;
+    update_scene_sound_indicator(scene, s);
+    s->invalidate(s->context);
+    return 1;
+}
+
+static void restore_selection(MMMovieScenePosition selection, const MMMovieSceneServices *s)
+{
+    MMMovieScenePositionRestore restore = {NULL, select_restore_scene, seek_restore_scene, NULL};
+    restore.context = s;
+    mm_movie_scene_restore_position(&selection, &restore);
+}
+
+static int publish_scene(MMI32 index, MMU32 number, MMMovieScenePosition old, const NewSceneBackground *background,
                          const MMMovieSceneServices *s)
 {
     MMMovieState *movie = s->movie;
@@ -393,7 +415,7 @@ static int write_inserted_scene(void *scene, MMU32 *number, const MMMovieSceneSe
 static int insert_scene(MMI32 index, void *scene, const NewSceneBackground *background, const MMMovieSceneServices *s)
 {
     MMU32 number;
-    const SceneSelection old = current_selection(s);
+    const MMMovieScenePosition old = current_selection(s);
     if (!prepare_working_archive(s) || !mm_movie_scene_close(s))
         return 0;
     if (!write_inserted_scene(scene, &number, s))
@@ -413,7 +435,7 @@ int mm_movie_scene_insert_snapshot(MMI32 index, const MMSceneSnapshot *snapshot,
 {
     MMChunkEdit edit;
     MMU32 number;
-    const SceneSelection old = current_selection(s);
+    const MMMovieScenePosition old = current_selection(s);
     if (!snapshot->archive || !prepare_working_archive(s) ||
         !copy_scene_snapshot(snapshot, &number, s))
         return 0;
@@ -449,14 +471,14 @@ int mm_movie_scene_remove(MMI32 index, const MMMovieSceneServices *s)
     MMChunkEdit edit;
     MMMovieArchiveSceneSplice splice;
     int status;
-    const MMI32 old = s->state->index;
+    const MMMovieScenePosition old = current_selection(s);
     MMMovieState *movie = s->movie;
     void *scene;
     if (!mm_movie_scene_temporary(s))
         return 0;
-    if (old != index && !mm_movie_scene_switch(index, s))
+    if (old.index != index && !mm_movie_scene_switch(index, s))
     {
-        mm_movie_scene_switch(old, s);
+        restore_selection(old, s);
         return 0;
     }
     edit = mm_movie_scene_editor(movie->resources, s);
@@ -496,8 +518,8 @@ int mm_movie_scene_remove(MMI32 index, const MMMovieSceneServices *s)
     return 1;
 restore_scene:
     mm_storage_dispose(&splice.storage);
-    if (old != index)
-        mm_movie_scene_switch(old, s);
+    if (old.index != index)
+        restore_selection(old, s);
     return 0;
 }
 /* Removal distinguishes allocation failure from a failed history commit. */

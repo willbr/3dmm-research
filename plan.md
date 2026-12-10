@@ -5971,9 +5971,15 @@ reopen and failure notification rules. Preview's session now applies
 order edits, reopens the previous scene from the installed journal on
 failure, and republishes its selection after restoring the saved frame.
 
-Next, share scene and playhead restoration after scene-list edits,
-including Studio's rollback after an archive write fails. Keep the
-active order and undo cursor consistent through the restore.
+Studio and Preview now use the same C89 scene and playhead restoration
+sequence after a failed scene-list edit. Studio restores the prior frame
+when admission or an archive update fails. Preview reopens from the
+installed journal and publishes the saved index after the seek succeeds.
+Both use their existing undo failure handling.
+
+Next, align Studio's scene-position command with the C89 session's seek
+path. Preserve Studio's sound and redraw notifications, including when
+the command is used during undo replay.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -173,6 +173,10 @@ static int seek_position(void *p, MMI32 frame)
     scene->frame = frame;
     return 1;
 }
+static MMI32 position_frame(void *p)
+{
+    return ((Scene *)p)->frame;
+}
 static void retain(void *p)
 {
     ++((Scene *)p)->refs;
@@ -726,6 +730,9 @@ static int insertion(void)
     {
         init(&t, 3, 0);
         input = new_scene(&t, -2);
+        t.s.current_frame = position_frame;
+        t.s.seek_frame = seek_position;
+        ((Scene *)t.state.open)->frame = 5;
         t.fail = fault;
         t.failures = 1;
         CHECK(!mm_movie_scene_insert(1, input, &t.s));
@@ -736,6 +743,7 @@ static int insertion(void)
         CHECK(t.saves == (fault >= READ ? 2 : 0));
         CHECK(fixture_scene_slot(&t.archive, 100) == 0 && fixture_scene_slot(&t.archive, 101) == 1 &&
               fixture_scene_slot(&t.archive, 102) == 2 && fixture_scene_slot(&t.archive, 123) == -1);
+        CHECK(t.state.open && position_frame(t.state.open) == 5 && t.position_seeks == (fault >= WRITE));
         if (fault >= ADOPT)
             CHECK(t.state.index == 0 && !t.missing);
         release(input);
@@ -810,7 +818,11 @@ static int removal(void)
     init(&t, 3, 0);
     t.fail = READ;
     t.failures = 1;
-    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 1, 0) && t.state.index == 0 && t.reads == 2 && !t.deletes && clean(&t));
+    t.s.current_frame = position_frame;
+    t.s.seek_frame = seek_position;
+    ((Scene *)t.state.open)->frame = 7;
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 1, 0) && t.state.index == 0 && t.reads == 2 && !t.deletes);
+    CHECK(t.state.open && position_frame(t.state.open) == 7 && t.position_seeks == 1 && clean(&t));
     init(&t, 3, 0);
     edit = edit_archive(&t);
     t.archive.before_unlink = NULL;
@@ -825,8 +837,12 @@ static int removal(void)
     t.fail = PRESERVE_MATERIALS;
     t.failures = 1;
     t.skip = 1;
+    t.s.current_frame = position_frame;
+    t.s.seek_frame = seek_position;
+    ((Scene *)t.state.open)->frame = -3;
     CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 1, 0) && t.state.index == 0 && t.data.sceneCount == 3 && !t.removes &&
           !t.deletes && !t.saves && !t.save_state.autosaveDirty && !t.failures);
+    CHECK(t.state.open && position_frame(t.state.open) == -3 && t.position_seeks == 1);
     index = chunks(&t);
     CHECK(mm_chunk_at(&index, 0, &asset) == MM_CHUNK_OK && asset.type == BKGD && !asset.flags &&
           asset.parent_count == 1 && fixture_scene_slot(&t.archive, 101) == 1);

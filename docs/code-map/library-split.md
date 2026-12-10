@@ -10845,6 +10845,12 @@ release, and change notification. The Preview session resolves the active
 scene in the proposed order and uses the installed journal for recovery.
 It restores the prior playback index after seeking the saved frame.
 
+Scene-list rollback uses one C89 sequence to reopen the saved scene and
+restore its playhead. Studio uses it after failed insertion and removal
+and refreshes the sound indicator and view when it seeks. Preview opens
+the saved scene from the installed journal and publishes the selection
+only after successfully seeking the saved frame.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

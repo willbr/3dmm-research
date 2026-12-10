@@ -192,6 +192,21 @@ extern "C"
      * retry or return. Scene identities belong to the caller's scene order. */
     int mm_movie_scene_admit_with_recovery(MMU32 scene, const MMU32 *previous, const MMMovieSceneAdmissionRecovery *);
 
+    typedef struct MMMovieScenePosition
+    {
+        MMI32 index, frame;
+    } MMMovieScenePosition;
+    typedef struct MMMovieScenePositionRestore
+    {
+        const void *context;
+        int (*select)(const void *, MMI32 index);
+        int (*seek)(const void *, MMI32 frame);
+        void (*publish)(const void *, MMI32 index);
+    } MMMovieScenePositionRestore;
+    /* Select the saved scene and restore its frame before optional publication.
+     * Return the first failed status. A negative index restores no selection. */
+    int mm_movie_scene_restore_position(const MMMovieScenePosition *, const MMMovieScenePositionRestore *);
+
     typedef struct MMMovieRangeEdit
     {
         MMI32 first, last, frame;

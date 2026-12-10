@@ -48436,3 +48436,36 @@ scene and five in the second matched, along with frame sequence and seek
 fidelity.
 
 Evidence is in `tmp/c89-scene-admission`.
+
+### Restore the saved playhead after a failed scene-list edit (10 December 2026)
+
+Studio and Preview share recovery of the saved scene and frame. The
+Studio fixture checks a failed insertion, rejected scene admission, and
+failed asset preservation during removal. It checks that recovery returns
+to the prior playhead and leaves the scene order intact. Preview's
+session fixture checks rejected admission and seek recovery, including
+selection publication after the saved frame is restored.
+
+The x86 selection passed all 36 tests. The x64 selection passed 78 of 79
+tests, with the existing `scene-content` fingerprint mismatch of
+`BB3465F6` against `471C3FEA`. The 31,048-byte scene-content and
+9,900-byte scene-edit snapshots matched the prior build byte for byte.
+The edited and empty Preview scene-order saves also matched.
+
+Studio's native save fixture matched the 480-byte movie, the 61,552-byte
+edit snapshot, the 306,720-byte template snapshot, and all 18 trace
+fingerprints. The nine Studio VMM checks passed, and the six VMM saves,
+stock movie, and three captures matched the prior build. Marcus rebuilt
+and relaunched. Its source-6 and storyboard VMM probes matched all five
+seeks and released their private workspaces. The Preview media fixture
+preserved the working template archive.
+
+Retail suite `20261210T180151Z-aee9e172` completed all 24 runs and
+matched the 256 seek results and 72 comparison statuses from
+`20261210T174942Z-c1208141`. The retry reused 23 observations and
+captured the final Marcus playback run. It used a 2,816 MiB free-space
+minimum and retained the earlier captures.
+
+Focused suite `20261210T180210Z-cd7b8682` reopened the saved scene-order
+edit in retail and Marcus. All 35 seek images matched, along with frame
+sequence and seek fidelity. Evidence is in `tmp/c89-scene-position`.
