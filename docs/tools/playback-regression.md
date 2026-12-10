@@ -48974,3 +48974,29 @@ previous storyboard VMM seek images pixel for pixel and all 32 frame
 positions in the retained retail scene-cut trace. Studio matched all
 four retail sound requests. Marcus was relaunched. Evidence is in
 `tmp/c89-stock-products`.
+
+### Publish Studio startup source names in C89 (10 December 2026)
+
+Studio startup now parses product IDs and publishes the source catalogue
+through C89 without the intermediate C++ GST. The native fixture checks
+hex and octal IDs, invalid and negative diagnostics, the retail fallback
+for an all-invalid list, and directory probes in the original row order.
+The first name for a duplicate ID stays in the catalogue while a later
+row can still supply the product directory.
+
+An isolated Studio launch requested a directory that contained retail
+startup data and lacked its product chunk. Studio opened the movie using
+the published retail directory and found all seven retail thumbnail
+archives. The Doraemon and VXP run matched the previous build's 12
+thumbnail files and 24 browser entries in order. The configured source 23
+opened and saved, disabling it rejected the VMM, and the source 2 and 6
+startup conflicts kept their diagnostics.
+
+Eighteen selected x64 tests, twelve x86 tests and nine Studio package
+workflow checks passed. Five VMM exports retained their dependency names,
+order and archive hashes. The changed C source and fixture compiled in
+strict C89 mode for Windows x86 and Linux x64. Both hosts matched their
+previous storyboard VMM seek images pixel for pixel and all 32 frame
+positions in the retained retail scene-cut trace. Studio matched all four
+retail sound requests. Marcus was relaunched. Evidence is in
+`tmp/c89-product-sources`.

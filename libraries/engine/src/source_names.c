@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/source_names.h"
 #include "mm/movie_session.h"
+#include "mm/string_value.h"
 #include "mm/wide.h"
 #include <string.h>
 static int reserve(void *context, MMStringTable *view, MMU32 first, MMU32 second)
@@ -78,17 +79,18 @@ int mm_source_names_find_id(MMSourceNames *n, MMI32 sid, MMU32 *position)
     }
     return 0;
 }
-int mm_source_names_add(MMSourceNames *n, MMI32 sid, const void *text, MMU32 count)
+static int append(MMSourceNames *n, MMI32 sid, const void *text, MMU32 count)
 {
-    MMStringTable t;
-    int ok;
-    if (mm_source_names_find_id(n, sid, NULL))
-        return 1;
-    t = view(n);
-    ok = mm_strings_add(&t, text, count, &sid, NULL);
+    MMStringTable t = view(n);
+    const int ok = mm_strings_add(&t, text, count, &sid, NULL);
     n->count = t.count;
     n->bytes = t.bytes;
     return ok;
+}
+
+int mm_source_names_add(MMSourceNames *n, MMI32 sid, const void *text, MMU32 count)
+{
+    return mm_source_names_find_id(n, sid, NULL) || append(n, sid, text, count);
 }
 int mm_source_names_merge(MMSourceNames *n, const MMSourceNameInput *input, int swap)
 {
@@ -153,6 +155,106 @@ static unsigned character(const void *text, MMU32 i, unsigned unit)
     memcpy(&value, (const unsigned char *)text + i * 2, 2);
     return value;
 }
+
+static MMU32 product_length(const void *text, unsigned unit)
+{
+    MMU32 count = 0;
+    while (count < 255 && character(text, count, unit))
+        ++count;
+    return count;
+}
+
+static int read_products(MMSourceNames *products, const MMSourceProductInput *input)
+{
+    static const char fallback[] = "3D Movie Maker/3DMovie";
+    unsigned short buffer[257];
+    MMStringValue number = {NULL, 0, NULL, NULL};
+    const void *id, *title;
+    size_t i;
+    MMI32 sid;
+    number.buffer = buffer;
+    number.unit = products->unit;
+    for (i = 0; i < input->count; ++i)
+    {
+        input->get(input->context, i, &id, &title);
+        mm_string_value_set(&number, id, (MMI32)product_length(id, products->unit));
+        if (mm_string_value_number(&number, 0, &sid))
+        {
+            if (!append(products, sid, title, product_length(title, products->unit)))
+                return 0;
+        }
+        else if (input->bad_id)
+            input->bad_id(input->context);
+    }
+    if (products->count)
+        return 1;
+    title = fallback;
+    if (products->unit == 2)
+    {
+        for (i = 0; i < sizeof(fallback) - 1; ++i)
+            buffer[i] = (unsigned char)fallback[i];
+        title = buffer;
+    }
+    return append(products, 1, title, sizeof(fallback) - 1);
+}
+
+static int merge_products(MMSourceNames *names, MMSourceNames *products, const MMSourceProductInput *input)
+{
+    const void *title;
+    MMU32 i, count;
+    MMI32 sid;
+    for (i = 0; i < products->count; ++i)
+    {
+        if (!mm_source_names_at(products, i, &title, &count, &sid))
+            return 0;
+        if (sid < 0 && input->invalid_sid)
+            input->invalid_sid(input->context, sid);
+        if (!mm_source_names_add(names, sid, title, count))
+            return 0;
+    }
+    return 1;
+}
+
+static int find_product(MMSourceNames *products, const MMSourceProductSearch *search)
+{
+    const void *title;
+    MMU32 i, count;
+    MMI32 sid;
+    int result = search->requested(search->context);
+    if (result)
+        return result;
+    for (i = 0; i < products->count; ++i)
+    {
+        MMSourceNameParts parts;
+        if (!mm_source_names_at(products, i, &title, &count, &sid))
+            return 0;
+        parts = mm_source_name_split(title, count, products->unit);
+        result = search->probe(search->context, title, parts.long_count,
+            (const unsigned char *)title + parts.short_offset * products->unit, parts.short_count);
+        if (result)
+            return result;
+    }
+    return 0;
+}
+
+MMSourceProductsResult mm_source_names_publish_products(MMSourceNames *names, const MMSourceProductInput *input,
+                                                         const MMSourceProductSearch *search)
+{
+    MMSourceNames products;
+    MMSourceProductsResult result;
+    if (mm_source_names_init(&products, names->unit, names->encoding, names->trash_unused,
+        &names->storage.allocator) != MM_STORAGE_OK)
+        return MM_SOURCE_PRODUCTS_READ_FAILED;
+    if (!read_products(&products, input))
+        result = MM_SOURCE_PRODUCTS_READ_FAILED;
+    else if (!merge_products(names, &products, input))
+        result = MM_SOURCE_PRODUCTS_MERGE_FAILED;
+    else
+        result = find_product(&products, search) > 0 ? MM_SOURCE_PRODUCTS_OK : MM_SOURCE_PRODUCTS_DIRECTORY_MISSING;
+    mm_source_names_dispose(&products);
+    return result;
+}
+
 MMSourceNameParts mm_source_name_split(const void *text, MMU32 count, unsigned unit)
 {
     MMSourceNameParts p;

@@ -6108,9 +6108,16 @@ entries and adds base and portable fallbacks when required. C89 checks
 duplicate expansion IDs and reserved source 6 before publishing any rows.
 Retained titles and IDs keep their original native character units.
 
-Next, publish Studio's startup source catalogue from product rows through
-C89. Preserve the legacy source-ID parser, the all-invalid fallback and
-the product directory lookup while retiring the intermediate product GST.
+Studio publishes its startup source catalogue from the product rows through
+C89. The native path parses the legacy source IDs, supplies the all-invalid
+retail fallback and merges the first name for each ID into the live
+catalogue. It checks the requested directory first, then probes all valid
+product rows in order, including duplicate IDs. Studio supplies the native
+product input, filesystem probes and diagnostics.
+
+Next, move the Studio product directory and startup chunk-file probes to
+the shared C89 filename services. Preserve the long and short name search
+order and the missing-directory prompt.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

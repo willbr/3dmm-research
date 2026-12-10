@@ -171,7 +171,6 @@ class Application : public Application_PAR
     bool _FDisplaySwitchSupported(void);
     void _ParseCommandLine(void);
     bool _FEnsureProductNames(void);
-    bool _FFindProductDir(PStringTable_GST pgst);
     bool _FQueryProductExists(String *pstnLong, String *pstnShort, Filename *pfni);
     bool _FFindMsKidsDir(void);
     bool _FFindMsKidsDirAt(Filename *path);
@@ -189,7 +188,7 @@ class Application : public Application_PAR
     bool _FOpenResourceFile(void);
     bool _FInitKidworld(void);
     bool _FInitProductNames(void);
-    bool _FReadProductTitles(PStringTable_GST *ppgst);
+    bool _FPublishProductSources();
     bool _FInitTdt(void);
     PStringTable_GST _PgstRead(ChunkNumber cno);
     bool _FReadStringTables(void);

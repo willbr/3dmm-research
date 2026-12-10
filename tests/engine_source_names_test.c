@@ -662,6 +662,92 @@ static void prompt(unsigned unit)
     CHECK(fixture.queries == 2 && fixture.prompts == 2 && mm_source_names_dispose(&names) == MM_STORAGE_OK);
 }
 
+typedef struct ProductFixture
+{
+    MMSourceNames *names;
+    unsigned unit;
+    int requested_match, fallback, bad, negative, requested, probes;
+    unsigned short id[32], title[32];
+} ProductFixture;
+
+static const void *product_text(const char *ascii, unsigned unit, unsigned short *buffer)
+{
+    size_t i;
+    if (unit == 1)
+        return ascii;
+    for (i = 0; i <= strlen(ascii); ++i)
+        buffer[i] = (unsigned char)ascii[i];
+    return buffer;
+}
+
+static void product_at(void *context, size_t index, const void **id, const void **title)
+{
+    static const char *const ids[] = {"invalid", "  +0x12", "022", "-4"};
+    static const char *const titles[] = {"Skipped", "First/Folder1", "Second/Folder2", "Negative"};
+    ProductFixture *test = context;
+    CHECK(index < sizeof(ids) / sizeof(ids[0]));
+    *id = product_text(ids[index], test->unit, test->id);
+    *title = product_text(titles[index], test->unit, test->title);
+}
+
+static void bad_product_id(void *context)
+{
+    ++((ProductFixture *)context)->bad;
+}
+
+static void negative_product_id(void *context, MMI32 sid)
+{
+    ProductFixture *test = context;
+    CHECK(sid == -4 && test->bad == 1 && !test->requested);
+    ++test->negative;
+}
+
+static int requested_product(void *context)
+{
+    ProductFixture *test = context;
+    CHECK(test->bad == 1 && !test->probes);
+    CHECK(test->names->count == (test->fallback ? 1 : 2) && test->negative == !test->fallback);
+    ++test->requested;
+    return test->requested_match;
+}
+
+static int probe_product(void *context, const void *name, MMU32 count, const void *folder, MMU32 folder_count)
+{
+    ProductFixture *test = context;
+    const char *label = test->fallback ? "3D Movie Maker" : test->probes ? "Second" : "First";
+    const char *leaf = test->fallback ? "3DMovie" : test->probes ? "Folder2" : "Folder1";
+    CHECK(test->requested == 1 && count == strlen(label) && folder_count == strlen(leaf));
+    CHECK(!memcmp(name, product_text(label, test->unit, test->title), count * test->unit));
+    CHECK(!memcmp(folder, product_text(leaf, test->unit, test->title), folder_count * test->unit));
+    return ++test->probes == (test->fallback ? 1 : 2);
+}
+
+static void product_sources(unsigned unit, int fallback, int requested_match)
+{
+    MMSourceNames names;
+    const void *title;
+    MMU32 count;
+    MMI32 sid;
+    ProductFixture test = {0};
+    MMSourceProductInput input = {NULL, 4, product_at, bad_product_id, negative_product_id};
+    MMSourceProductSearch search = {NULL, requested_product, probe_product};
+    const char *label = fallback ? "3D Movie Maker/3DMovie" : "First/Folder1";
+    test.names = &names;
+    test.unit = unit;
+    test.fallback = fallback;
+    test.requested_match = requested_match;
+    input.context = search.context = &test;
+    if (fallback)
+        input.count = 1;
+    CHECK(mm_source_names_init(&names, unit, unit == 1 ? MM_TEXT_WINDOWS : MM_TEXT_UTF16_LE, 0, NULL) ==
+          MM_STORAGE_OK);
+    CHECK(mm_source_names_publish_products(&names, &input, &search) == MM_SOURCE_PRODUCTS_OK);
+    CHECK(test.requested == 1 && test.probes == (requested_match ? 0 : fallback ? 1 : 2));
+    CHECK(mm_source_names_at(&names, 0, &title, &count, &sid) && sid == (fallback ? 1 : 18));
+    CHECK(count == strlen(label) && !memcmp(title, product_text(label, unit, test.title), count * unit));
+    CHECK(mm_source_names_dispose(&names) == MM_STORAGE_OK);
+}
+
 int main(void)
 {
     names();
@@ -670,6 +756,9 @@ int main(void)
     discovery(2);
     prompt(1);
     prompt(2);
+    product_sources(1, 0, 0);
+    product_sources(2, 0, 1);
+    product_sources(2, 1, 0);
     puts("source names/discovery passed");
     return 0;
 }

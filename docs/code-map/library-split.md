@@ -4196,6 +4196,12 @@ units of unchanged rows, adds eligible expansion rows in stock order and
 handles the base and portable fallback products. Validation precedes
 publication, with distinct results for duplicate source IDs and misuse
 of reserved source 6.
+`source_names.c` publishes Studio's startup catalogue from those rows.
+It uses the legacy numeric parser, supplies the retail fallback when no
+IDs parse and keeps the first source name per ID. The native directory
+search uses the full ordered row set, so duplicate IDs remain available
+for directory probing. Studio supplies the requested directory and
+the filesystem probes.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue

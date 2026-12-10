@@ -55,6 +55,7 @@
 #include "mm/studio_text_control.h"
 #include "mm/graphics_transition.h"
 #include "mm/native_text.h"
+#include "mm/source_names.h"
 #include "mm/string_ops.h"
 #include "mm/studio_navigation.h"
 #ifdef KAUAI_SDL3
@@ -1847,8 +1848,6 @@ bool Application::_FInitProductNames(void)
 {
     AssertBaseThis(0);
 
-    PStringTable_GST pgst;
-    DataBlock blck;
 #ifdef KAUAI_SDL3
     try
     {
@@ -1881,48 +1880,24 @@ bool Application::_FInitProductNames(void)
     if (BatchPlaybackTest())
         vptagm->SetMissingTagTestCallback(BatchMissingTag);
 #endif
-    if (!_FReadProductTitles(&pgst))
-    {
-        _FGenericError(PszLit("_FInitProductNames: _FReadProductTitles"));
-        goto LFail;
-    }
-
-    if (!vptagm->FMergeGstSource(pgst, kboCur, koskCur))
-    {
-        _FGenericError(PszLit("_FInitProductNames: FMergeGstSource"));
-        goto LFail;
-    }
-
-    if (!_FFindProductDir(pgst))
-    {
-        _FGenericError(PszLit("_FInitProductNames: _FFindProductDir"));
-        goto LFail;
-    }
+    if (!_FPublishProductSources())
+        return fFalse;
 
     if (!vptagm->FGetSid(&_stnProductLong, &_sidProduct))
     {
         _FGenericError(PszLit("_FInitProductNames: FGetSid"));
-        goto LFail;
+        return fFalse;
     }
 
-    ReleasePpo(&pgst);
     return fTrue;
-
-LFail:
-    ReleasePpo(&pgst);
-    return fFalse;
 }
 
 /***************************************************************************
-    Read the sids and titles of installed 3DMovie products.
+    Publish installed product names and find the directory used at startup.
 ***************************************************************************/
-bool Application::_FReadProductTitles(PStringTable_GST *ppgst)
+bool Application::_FPublishProductSources()
 {
     AssertBaseThis(0);
-    AssertVarMem(ppgst);
-    *ppgst = pvNil;
-    String root;
-    _fniMsKidsDir.GetStnPath(&root);
     StudioContent::Products products;
 #ifdef KAUAI_SDL3
     try
@@ -1935,6 +1910,8 @@ bool Application::_FReadProductTitles(PStringTable_GST *ppgst)
         return fFalse;
     }
 #else
+    String root;
+    _fniMsKidsDir.GetStnPath(&root);
     products = StudioContent::ReadProducts(root.Psz());
 #endif
     if (products.status != StudioContent::Status::Ready)
@@ -1945,35 +1922,66 @@ bool Application::_FReadProductTitles(PStringTable_GST *ppgst)
         _FGenericError(detail);
         return fFalse;
     }
-    PStringTable_GST pgst = StringTable_GST::PgstNew(size(LegacyLong));
-    if (pgst == pvNil)
-        return fFalse;
-    for (const auto &product : products.entries)
+
+    const MMSourceProductInput input = {
+        &products, (products.entries.size)(),
+        [](void *context, std::size_t index, const void **id, const void **title) {
+            const auto &row = static_cast<StudioContent::Products *>(context)->entries[index];
+            *id = row.sourceId.c_str();
+            *title = row.title.c_str();
+        },
+        [](void *) { Warn("Invalid installed product source id"); },
+        [](void *, MMI32) { Bug("Invalid sid"); }};
+    struct DirectorySearch
     {
-        String stnSid, stnTitle;
-        LegacyLong sid;
-        stnSid.SetSz(const_cast<achar *>(product.sourceId.c_str()));
-        if (!stnSid.FGetLw(&sid))
-        {
-            Warn("Invalid installed product source id");
-            continue;
-        }
-        stnTitle.SetSz(const_cast<achar *>(product.title.c_str()));
-        if (!pgst->FAddStn(&stnTitle, &sid))
-            goto LFail;
-    }
-    if (pgst->IvMac() == 0)
+        Application &app;
+        std::exception_ptr error;
+    } host{*this, {}};
+    const MMSourceProductSearch search = {
+        &host,
+        [](void *context) noexcept -> int {
+            auto &host = *static_cast<DirectorySearch *>(context);
+            auto &app = host.app;
+            try { return app._FQueryProductExists(&app._stnProductLong, &app._stnProductShort, &app._fniProductDir); }
+            catch (...) { host.error = std::current_exception(); return -1; }
+        },
+        [](void *context, const void *longName, MMU32 longCount, const void *shortName, MMU32 shortCount) noexcept -> int {
+            auto &host = *static_cast<DirectorySearch *>(context);
+            auto &app = host.app;
+            try
+            {
+                String title, folder;
+                Filename path;
+                title.SetRgch(const_cast<achar *>(static_cast<const achar *>(longName)), longCount);
+                folder.SetRgch(const_cast<achar *>(static_cast<const achar *>(shortName)), shortCount);
+                if (!app._FQueryProductExists(&title, &folder, &path))
+                    return 0;
+                app._stnProductLong = title;
+                app._stnProductShort = folder;
+                app._fniProductDir = path;
+                return 1;
+            }
+            catch (...) { host.error = std::current_exception(); return -1; }
+        }};
+    const auto result = mm_source_names_publish_products(vptagm->CoreSourceNames(), &input, &search);
+    if (host.error)
     {
-        achar fallbackTitle[] = PszLit("3D Movie Maker/3DMovie");
-        String stnTitle(fallbackTitle);
-        LegacyLong sid = 1;
-        if (!pgst->FAddStn(&stnTitle, &sid))
-            goto LFail;
+        try { std::rethrow_exception(host.error); }
+        catch (const std::exception &error) { _FGenericError(const_cast<char *>(error.what())); return fFalse; }
     }
-    *ppgst = pgst;
-    return fTrue;
-LFail:
-    ReleasePpo(&pgst);
+    switch (result)
+    {
+    case MM_SOURCE_PRODUCTS_OK: return fTrue;
+    case MM_SOURCE_PRODUCTS_READ_FAILED:
+        _FGenericError(PszLit("_FInitProductNames: _FReadProductTitles"));
+        break;
+    case MM_SOURCE_PRODUCTS_MERGE_FAILED:
+        _FGenericError(PszLit("_FInitProductNames: FMergeGstSource"));
+        break;
+    case MM_SOURCE_PRODUCTS_DIRECTORY_MISSING:
+        _FGenericError(PszLit("_FInitProductNames: _FFindProductDir"));
+        break;
+    }
     return fFalse;
 }
 
@@ -2764,44 +2772,6 @@ bool Application::_FMsKidsDirIsComplete(Filename *path)
     if (!fni.FSetLeaf(&stn))
         return fFalse;
     return fni.FResolveCase();
-}
-
-/***************************************************************************
-    Find _fniProductDir
-    At this point, _stnProduct* is either the command line parameter or
-    3D Movie Maker (in the absence of a command line parameter)
-    _FFindProductDir() locates the .chk files by checking:
-        first, _stnProduct* directories, or
-        second, the registry of installed products.
-    This routine updates _stnProductLong and _stnProductShort on return.
-***************************************************************************/
-bool Application::_FFindProductDir(PStringTable_GST pgst)
-{
-    AssertBaseThis(0);
-    AssertVarMem(pgst);
-
-    String stnLong;
-    String stnShort;
-    String stn;
-    Filename fni;
-    long istn;
-
-    if (_FQueryProductExists(&_stnProductLong, &_stnProductShort, &_fniProductDir))
-        return fTrue;
-
-    for (istn = 0; istn < pgst->IstnMac(); istn++)
-    {
-        pgst->GetStn(istn, &stn);
-        vptagm->SplitString(&stn, &stnLong, &stnShort);
-        if (_FQueryProductExists(&stnLong, &stnShort, &fni))
-        {
-            _stnProductLong = stnLong;
-            _stnProductShort = stnShort;
-            _fniProductDir = fni;
-            return fTrue;
-        }
-    }
-    return fFalse;
 }
 
 /***************************************************************************
