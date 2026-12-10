@@ -839,7 +839,8 @@ struct RuntimeCase
     unsigned fail;
     int working, bundle, disguised_bundle, busy, discarded, disable_fades, sound_stops, committed;
     int scope_calls, scope_depth, scope_refusal, refused;
-    void *container_name, *title_path;
+    int container_name;
+    void *title_path;
 };
 enum { PREPARE_FAILED = 1, UNDO_FAILED, WORLD_FAILED, SOUNDS_FAILED, BIND_FAILED, CACHE_FAILED };
 
@@ -1020,8 +1021,11 @@ static int read_only(void *context, void *path)
     event(&t->archive, 'y');
     return path == &t->working;
 }
-static void name_container(void *p, void *path) { ((RuntimeCase *)p)->container_name = path; }
-static void *container_path(void *p) { return ((RuntimeCase *)p)->container_name; }
+static void copy_filename(void *p, void *out, const void *path)
+{
+    (void)p;
+    *(int *)out = *(const int *)path;
+}
 static void update_title(void *p, void *path)
 {
     RuntimeCase *t = p;
@@ -1093,8 +1097,8 @@ static void runtime_init(RuntimeCase *t)
     t->saves.read_only = read_only;
     t->saves.is_vmm = is_bundle;
     t->saves.bad_file = bad_file;
-    t->saves.set_container_name = name_container;
-    t->saves.container_name = container_path;
+    t->saves.container_name = &t->container_name;
+    t->saves.copy_filename = copy_filename;
     t->saves.update_title = update_title;
     t->saves.long_op = long_op;
     t->saves.tag_graph = runtime_graph;
@@ -1177,7 +1181,7 @@ static void runtime_lifecycle(void)
 
     runtime_init(&t);
     CHECK(mm_movie_runtime_open(&t.runtime, &t.client, &t.disguised_bundle, 7, 1, &t.services));
-    CHECK(t.saved.containerNamed && t.container_name == &t.disguised_bundle && t.title_path == &t.disguised_bundle);
+    CHECK(t.saved.containerNamed && t.container_name == t.disguised_bundle && t.title_path == &t.container_name);
     CHECK(!strcmp(t.archive.log, "kuwq+[orsvsihnsgGymsKTy]"));
     mm_movie_runtime_dispose(&t.runtime, &t.playback, &t.services);
 
@@ -1186,7 +1190,7 @@ static void runtime_lifecycle(void)
         runtime_init(&t);
         CHECK(mm_movie_runtime_open(&t.runtime, &t.client, &t.bundle, 7, 1, &t.services));
         CHECK(t.movie.movieNumber == 7 && t.saved.containerNamed && t.saved.nameValid && !t.saved.readOnly &&
-              t.container_name == &t.bundle && t.title_path == &t.bundle && !t.busy && !t.discarded);
+              t.container_name == t.bundle && t.title_path == &t.container_name && !t.busy && !t.discarded);
         CHECK(!strcmp(t.archive.log, "kuwq+[orsvsihnsgGymsKTy]"));
         reset(&t.archive);
         mm_movie_runtime_set_ref(&t.runtime.thumbnail_palette, &t.palette, retain_runtime, release_runtime);

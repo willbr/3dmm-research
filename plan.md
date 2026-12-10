@@ -5633,10 +5633,13 @@ Studio save, autosave, flush, filename lookup and Save Copy now use the
 same working-save scope. Sound imports also borrow that provider. Save
 Copy retains the original destination for the next normal Save.
 
-Next, move native save path staging and the container filename binding
-into C. Preserve the temporary working path across a named VMM save and
-its independent retry path. Keep portfolio dialogs and client notifications
-in the Studio host.
+Native save staging and container filename handling now use a C provider.
+Each stage owns its filename and private directory. A VMM's working path
+stays available while autosave stages a retry next to that path.
+
+Next, move Studio and Marcus VMM admission and working-copy preparation
+onto the same native C binding. Preserve recognition by extension and
+signature, the bundle's applied package set, and each host's error reporting.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -882,6 +882,7 @@ static void test_actor_clipboard(void)
         t.dup_fail = outcome == REBUILD_FAILED;
         save.context = &t;
         save.data = &movie;
+        save.stage_context = &t;
         save.stage_path = refuse_clipboard_save;
         t.clipboard_save = &save;
         t.paste_text = outcome == SAVE_FAILED;

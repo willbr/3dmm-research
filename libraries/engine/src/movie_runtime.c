@@ -56,7 +56,7 @@ static int open_in_scope(void *context, const MMMovieSceneServices *scenes)
             goto done;
         }
         working = s->container_working_path;
-        save->set_container_name(save->context, path);
+        save->copy_filename(save->context, save->container_name, path);
         save->state->containerNamed = 1;
     }
     if (!s->init_undo(s->context) || (!working && !mm_movie_init_actors(movie, s->owner)))
@@ -90,7 +90,7 @@ static int open_in_scope(void *context, const MMMovieSceneServices *scenes)
     mm_tag_list_dispose(&tags);
     if (ok)
     {
-        title_path = save->state->containerNamed ? save->container_name(save->context) : working;
+        title_path = save->state->containerNamed ? save->container_name : working;
         save->update_title(save->context, title_path);
         if (save->state->containerNamed)
             save->state->readOnly = save->read_only(save->context, title_path);

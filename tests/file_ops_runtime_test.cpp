@@ -1,6 +1,7 @@
 #include "kauai_core.h"
 #include "handle_services.h"
-#include "mm/native_stage.h"
+#include "mm/movie_save.h"
+#include "mm/native_movie_save.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -191,10 +192,32 @@ static void RegisteredBlockIO()
 static void StageCleanup()
 {
     const auto *files = KauaiBlockFileServices();
+    MMMovieSaveServices save{};
+    MMNativeMovieSavePaths paths;
+    MMNativeFilename container{};
+    mm_native_movie_save_bind_paths(&paths, &container, vftgTemp, &save);
+    MMMovieSavePath stage{}, parallel{}, retry{};
+    Check(save.stage_path(save.stage_context, files, nullptr, &stage));
+    const auto *filename = static_cast<const MMFilenameValue *>(stage.name);
     MMNativePathChar path[kcchMaxStn + 1];
-    int status;
-    auto *stage = mm_native_stage_open_movie(files, nullptr, path, kcchMaxStn + 1, &status);
-    Check(stage && status == MM_NATIVE_STAGE_OK);
+    const auto length = mm_string_value_count(&filename->path);
+    Check(length > 2 && length <= kcchMaxStn && filename->state->type == vftgTemp);
+    const auto bytes = (length + 1) * sizeof(*path);
+    std::memcpy(path, mm_native_filename_path(filename), bytes);
+    Check(save.stage_path(save.stage_context, files, nullptr, &parallel));
+    Check(save.stage_path(save.stage_context, files, stage.name, &retry));
+    const auto *retryName = static_cast<const MMFilenameValue *>(retry.name);
+    Check(parallel.name != stage.name && retry.name != stage.name);
+    Check(!std::memcmp(path, mm_native_filename_path(filename), bytes));
+    auto parent = length;
+    while (parent > 0 && !mm_native_is_separator(path[parent - 1]))
+        --parent;
+    Check(parent > 1);
+    const auto prefixBytes = parent * sizeof(*path);
+    Check(retryName->state->type == filename->state->type &&
+          !std::memcmp(path, mm_native_filename_path(retryName), prefixBytes));
+    retry.release(retry.owner);
+    parallel.release(parallel.owner);
     String text;
     text.SetSz(path);
     Filename first, second;
@@ -207,11 +230,9 @@ static void StageCleanup()
     auto *held = mm_block_file_acquire(files, &second);
     Check(other && other == held);
 
-    const auto length = CchSz(path);
-    Check(length > 2 && path[length - 1] == 'm' && mm_native_is_separator(path[length - 2]));
-    path[length - 2] = 0;
+    path[parent - 1] = 0;
     MMNativePathInfo info;
-    mm_native_stage_release(stage);
+    stage.release(stage.owner);
     Check(mm_native_path_info(path, &info) == MM_NATIVE_FOUND && info.directory);
     files->release(files->context, opened);
     Check(first.TExists() == tNo && second.TExists() == tYes);

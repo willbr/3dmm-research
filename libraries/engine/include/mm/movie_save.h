@@ -81,10 +81,12 @@ extern "C"
         MMStorageAllocator allocator;
         int retry_enabled;
         /* A null destination uses the temporary volume. A retry stages
-         * beside the destination. The name is borrowed during the call's
-         * save transaction and an optional owner is transferred to C89.
-         * The file provider is the one used to open the staged archive. */
+         * beside the destination. Each name must stay valid during its
+         * transaction, including nested staging. An optional owner is
+         * transferred to C89. The provider opens the staged archive. */
+        void *stage_context;
         int (*stage_path)(void *, const MMBlockFileServices *, void *destination, MMMovieSavePath *);
+        void (*stage_path_issue)(void *);
         /* When present, create through the named cache instead of create_resources. */
         const struct MMNamedArchiveCacheServices *working_cache;
         void *(*create_resources)(void *, void *path);
@@ -97,9 +99,8 @@ extern "C"
         void (*archive_options_issue)(void *);
         const MMBlockFileServices *files;
         int (*read_only)(void *, void *path);
-        void *(*container_name)(void *);
-        void (*copy_container_name)(void *, void *output);
-        void (*set_container_name)(void *, void *path);
+        void *container_name;
+        void (*copy_filename)(void *, void *output, const void *input);
         void (*long_op)(void *, int begin), (*document_dirty)(void *, int);
         int (*write_scene)(void *, void *scene, MMU32 *);
         void (*archive_issue)(void *, int issue);
@@ -139,8 +140,8 @@ extern "C"
      * tag and asset collection operations require existing working resources.
      * A zero allocator selects the C heap; otherwise both callbacks are required.
      * Service storage and borrowed paths/files survive each synchronous transaction.
-     * Callbacks cannot re-enter editing. Separate temporary/unique path scratch is
-     * required: a named VMM save autosaves into its temporary path and may retry.
+     * Callbacks cannot re-enter editing. A named VMM save can stage its working
+     * movie and then open a separate stage while retrying that write.
      * The resource factory transfers one working-cache reference.
      * New resources remain published if their initial autosave fails.
      * Registry lookup returns borrowed values. Named saving releases/reacquires a matching saved file even on

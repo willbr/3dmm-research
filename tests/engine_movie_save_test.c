@@ -392,20 +392,15 @@ static MMRegisteredFile *archive_registration(void *file)
 {
     return file ? &((Saved *)file)->file : NULL;
 }
-static void *container_name(void *p)
-{
-    return &((Test *)p)->publicName;
-}
-static void copy_container_name(void *p, void *output)
-{
-    copy_name(p, output, container_name(p));
-}
-static void set_name(void *p, void *path)
+static void copy_movie_name(void *p, void *output, const void *path)
 {
     Test *t = p;
-    t->publicName = *(Path *)path;
-    t->publicName.id = 3;
-    event(t, PUBLICATION);
+    copy_name(p, output, path);
+    if (output == &t->publicName)
+    {
+        t->publicName.id = 3;
+        event(t, PUBLICATION);
+    }
 }
 static void long_op(void *p, int begin)
 {
@@ -1179,6 +1174,7 @@ static void init(Test *t)
     s->data = &t->data;
     s->state = &t->state;
     s->scenes = &t->scenes;
+    s->stage_context = t;
     s->stage_path = stage_path;
     t->tag_services.context = t;
     t->tag_services.cache = asset_cache;
@@ -1193,9 +1189,8 @@ static void init(Test *t)
     s->archive_write_issue = archive_write_issue;
     s->files = &t->archive_files;
     s->read_only = read_only;
-    s->container_name = container_name;
-    s->copy_container_name = copy_container_name;
-    s->set_container_name = set_name;
+    s->container_name = &t->publicName;
+    s->copy_filename = copy_movie_name;
     s->long_op = long_op;
     s->document_dirty = dirty;
     s->write_scene = scene;

@@ -1632,6 +1632,12 @@ same binding for their explicit destination scene.
 working save. Flush and name queries use the saved-file provider retained
 by the movie. Autosave, Save and Save Copy keep their existing stage and
 destination rules. The sound import adapter borrows the same working save.
+`native_movie_save.c` binds archive scratch, path staging, format and
+read-only checks, and the movie's retained container filename. Each stage
+owns its filename and directory reservation until release. A retry gets
+its own stage beside the destination, leaving the outer working path
+valid for packaging. Directory cleanup can wait for open registered
+files after the movie releases the stage.
 `engine-movie-owner-test` covers transactional failure, reference lifetime, cleanup
 order, failed row insertion, both byte orders, invalid rows/extra widths and partial
 save publication. Native persistence checks exercise real files, embedded tags,

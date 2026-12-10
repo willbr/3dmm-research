@@ -573,6 +573,7 @@ static void init(Test *t)
     t->save.context = t;
     t->save.data = &t->data;
     t->save.scenes = &t->scenes;
+    t->save.stage_context = t;
     t->save.stage_path = refuse_stage_path;
     t->save.archive_storage = save_storage;
     t->save_storage.owner = &t->save_archive;

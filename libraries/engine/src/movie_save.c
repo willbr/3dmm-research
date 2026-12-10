@@ -90,8 +90,10 @@ static MMMovieSaveStage *reserve_stage(const MMMovieSaveServices *s, void *desti
         files = archive_storage(s->data->resources, s)->block_files;
     else if (s->working_cache && s->working_cache->archives)
         files = s->working_cache->archives->blocks;
-    if (!s->stage_path(s->context, files, destination, &stage->path))
+    if (!s->stage_path(s->stage_context, files, destination, &stage->path))
     {
+        if (s->stage_path_issue)
+            s->stage_path_issue(s->context);
         discard_stage(stage);
         return NULL;
     }
@@ -161,7 +163,7 @@ void mm_movie_save_flush(const MMMovieSaveServices *s)
 int mm_movie_save_name(void *output, const MMMovieSaveServices *s)
 {
     if (s->state->containerNamed)
-        s->copy_container_name(s->context, output);
+        s->copy_filename(s->context, output, s->container_name);
     else
         mm_block_file_copy_name(s->state->file_provider, s->state->file, output);
     return s->state->nameValid;
@@ -553,14 +555,14 @@ int mm_movie_save_to(void *path, int remember, const MMMovieSaveServices *s)
             return 0;
         if (!container->services->package(container->document, working, path))
         {
-            s->update_title(s->context, s->state->containerNamed ? s->container_name(s->context) : 0);
+            s->update_title(s->context, s->state->containerNamed ? s->container_name : 0);
             return 0;
         }
         s->clear_undo(s->context);
         if (remember)
         {
             mm_movie_save_bind(working, s);
-            s->set_container_name(s->context, path);
+            s->copy_filename(s->context, s->container_name, path);
             s->state->containerNamed = 1;
             s->state->readOnly = s->read_only(s->context, path);
         }

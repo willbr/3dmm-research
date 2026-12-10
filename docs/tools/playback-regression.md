@@ -46753,3 +46753,32 @@ Studio's frame-timing difference in the pre-change suite
 Marcus timing and sound-request observation remained inconclusive.
 
 Evidence is in `tmp/c89-movie-persistence-scope`.
+
+## C89 native movie save paths (10 December 2026)
+
+Studio's C save provider binds the archive scratch and container filename.
+Each stage owns its filename and private directory. The file-operations
+fixture opens overlapping temporary and retry stages, checks that the
+first filename stays valid, and retains registered files across release
+to verify deferred directory cleanup. The engine save fixture continues
+to exercise retry, container path publication and package failures.
+
+All 34 selected SDL x64 and 30 standalone x86 checks passed, including
+strict C89, Marcus C89, V3dmm and native file operations. Native save/load
+passed on SDL x64 and Classic x86. The 29,440-byte save trace, the scene
+and composition traces, and the actor and caption traces matched the
+pre-change build. Studio and Marcus rebuilt, and Marcus relaunched.
+
+Live Save and Save Copy produced byte-identical `.3MM` and `.VMM` files
+on both builds. All four reopened at the correct frame with matching
+canvas hashes and package state. The verified repeat completed after
+the first batch run exited on file I/O diagnostic 300 during VMM reopen.
+
+Suite `20261210T074327Z-99919ca2` completed all 12 runs using the two
+`.3MM` outputs. Studio and Marcus matched all eight retail seek images,
+the eight playback positions in order, and silent PCM. The playback
+verdicts matched the preceding suite, including Studio's timing
+difference on the normal-save movie. Continuous image alignment and
+Marcus timing and sound-request observation remained inconclusive.
+
+Evidence is in `tmp/c89-native-movie-save-paths`.

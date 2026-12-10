@@ -40,7 +40,7 @@ Actors, Text boxes, etc.
 #include "mm/actor_archive.h"
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_sound_archive.h"
-#include "mm/native_stage.h"
+#include "mm/native_movie_save.h"
 #include "mm/private_archive_cache.h"
 #include "mm/pixel_raster.h"
 ASSERTNAME
@@ -128,7 +128,7 @@ static void MovieArchiveIssue(void *, int issue)
     }
 }
 
-MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
+MMMovieSaveServices Movie::_SaveServices()
 {
     static_assert(kctgScen == MM_SAVE_SCENE && kctgGst == MM_SAVE_TABLE &&
         kctgMtrl == MM_SAVE_MATERIAL && kctgTmpl == MM_SAVE_TEMPLATE &&
@@ -136,7 +136,7 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
         kctgSoc == MM_MOVIE_CREATOR && ksidUseCrf == 0 && kchidGstSource == 1 && cnoNil == 0xffffffffU,
         "Movie save ABI");
     MMMovieSaveServices s = {};
-    s.context = host;
+    s.context = this;
     s.data = &_data;
     s.scenes = &_scenes;
     s.state = &_save;
@@ -144,61 +144,28 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
 #ifdef BUG1848
     s.retry_enabled = 1;
 #endif
-    s.stage_path = [](void *p, const MMBlockFileServices *files, void *path, MMMovieSavePath *out) -> int {
-        auto &host = *static_cast<SaveHost *>(p);
-        const auto destination = static_cast<const MMFilenameValue *>(path);
-        auto &name = destination ? host.unique : host.temporary;
-        MMNativePathChar native[kcchMaxStn + 1];
-        int status;
-        auto stage = mm_native_stage_open_movie(files, mm_native_filename_path(destination), native, kcchMaxStn + 1, &status);
-        if (!stage || !mm_native_filename_build(&name, native, destination ? destination->state->type : vftgTemp))
-        {
-            mm_native_stage_close(stage);
-            PushErc(ercFniGeneral);
-            return 0;
-        }
-        *out = {&name, stage, mm_native_stage_release};
-        return 1;
-    };
+    s.stage_path_issue = [](void *) { PushErc(ercFniGeneral); };
     s.working_cache = KauaiWorkingResourceServices();
-    s.archive_scratch = &host->archiveScratch;
     s.archive_system = koskCur;
     s.archive_write_issue = [](void *, int missing_main) { KauaiReportChunkSaveFailure(missing_main); };
     s.archive_options_issue = [](void *) { Assert(false, "failed to set movie archive options"); };
     s.files = s.working_cache->archives->blocks;
-    s.read_only = [](void *, void *p) -> int {
-        MMNativePathInfo info;
-        return mm_native_path_info(mm_native_filename_path(static_cast<const MMFilenameValue *>(p)), &info) ==
-                   MM_NATIVE_FOUND && info.read_only;
-    };
-    s.container_name = [](void *p) -> void * { return &static_cast<SaveHost *>(p)->containerName; };
-    s.copy_container_name = [](void *p, void *output) {
-        mm_filename_owned_copy(static_cast<MMFilenameValue *>(output), &static_cast<SaveHost *>(p)->containerName, 1,
-                               nullptr);
-    };
-    s.set_container_name = [](void *p, void *path) {
-        mm_filename_owned_copy(&static_cast<SaveHost *>(p)->containerName, static_cast<const MMFilenameValue *>(path),
-                               1, nullptr);
-    };
     s.long_op = [](void *, int begin) { if (begin) vpappb->BeginLongOp(); else vpappb->EndLongOp(); };
-    s.document_dirty = [](void *p, int dirty) { static_cast<SaveHost *>(p)->movie->_fDirty = dirty != 0; };
+    s.document_dirty = [](void *p, int dirty) { static_cast<PMovie>(p)->_fDirty = dirty != 0; };
     s.with_scene_store = Scene::_WithStore;
     s.scene_text = KauaiMovieArchiveText();
     s.archive_issue = MovieArchiveIssue;
     s.tags = &TagManager::CoreServices();
-    s.rollcall_changed = [](void *p) { static_cast<SaveHost *>(p)->movie->Pmcc()->UpdateRollCall(); };
+    s.rollcall_changed = [](void *p) { static_cast<PMovie>(p)->Pmcc()->UpdateRollCall(); };
     s.source_names = vptagm ? vptagm->CoreSourceNames() : nullptr;
     s.titles = mm_resource_cache_title_io(KauaiChunkOwnerTitleIO());
     s.clear_errors = [](void *) { vpers->Clear(); };
     s.save_error = [](void *) { PushErc(ercSocSaveFailure); };
     s.bad_file = [](void *) { PushErc(ercSocBadFile); };
     s.update_title = [](void *p, void *path) {
-        static_cast<SaveHost *>(p)->movie->_SetTitle(static_cast<const MMFilenameValue *>(path));
+        static_cast<PMovie>(p)->_SetTitle(static_cast<const MMFilenameValue *>(path));
     };
-    s.clear_undo = [](void *p) { static_cast<SaveHost *>(p)->movie->ClearUndo(); };
-    s.is_vmm = [](void *path) -> int {
-        return path && static_cast<const MMFilenameValue *>(path)->state->type == MM_SAVE_BUNDLE;
-    };
+    s.clear_undo = [](void *p) { static_cast<PMovie>(p)->ClearUndo(); };
     s.source_archive = [](void *, MMI32 source) -> int {
         MMSourcePath storage;
         const auto path = mm_source_path_view(&storage, sizeof(achar));
@@ -221,7 +188,7 @@ MMMovieSaveServices Movie::_SaveServices(SaveHost *host)
     };
     s.material_reader = mm_brender_material_read;
     s.template_reader = mm_brender_template_read;
-    s.purge_sounds = [](void *p) -> int { return static_cast<SaveHost *>(p)->movie->Pmcc()->FQueryPurgeSounds(); };
+    s.purge_sounds = [](void *p) -> int { return static_cast<PMovie>(p)->Pmcc()->FQueryPurgeSounds(); };
     s.bad_child = [](void *) { Bug("ChunkyFile returned bogus Ckid()"); };
     s.bad_sound_index = [](void *) { Bug("Should never fail"); };
     s.missing_scene = [](void *) { AssertDo(false, "Should never fail"); };
@@ -511,8 +478,9 @@ MMMovieUndoServices Movie::_UndoServices()
 int Movie::_WithScenes(void *movie, MMMovieSceneOperation operation, void *request)
 {
     auto native = static_cast<PMovie>(movie);
-    SaveHost host(native);
-    const auto save = native->_SaveServices(&host);
+    auto save = native->_SaveServices();
+    MMNativeMovieSavePaths paths;
+    mm_native_movie_save_bind_paths(&paths, &native->_containerName, vftgTemp, &save);
     const auto scenes = native->_SceneServices(&save);
     return operation(request, &scenes);
 }

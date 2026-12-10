@@ -7,10 +7,9 @@
 class MovieSaveProbe
 {
   public:
-    using SaveHost = Movie::SaveHost;
-    static MMMovieSaveServices SaveServices(SaveHost *host)
+    static int WithScenes(PMovie movie, MMMovieSceneOperation operation, void *request)
     {
-        return host->movie->_SaveServices(host);
+        return Movie::_WithScenes(movie, operation, request);
     }
     static void Container(PMovie movie, MMMovieContainer container)
     {

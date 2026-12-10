@@ -598,18 +598,7 @@ class Movie : public Movie_PAR
     MMMovieCaptionServices _CaptionServices();
     int _HideCaption();
     MMMovieComposeServices _ComposeServices();
-    struct SaveHost
-    {
-        PMovie movie;
-        MMNativeFilename temporaryName{}, uniqueName{}, scratchName{};
-        MMFilenameValue temporary, unique, archiveScratch, containerName;
-        explicit SaveHost(PMovie value)
-            : movie(value), temporary(mm_native_filename_view(&temporaryName)), unique(mm_native_filename_view(&uniqueName)),
-              archiveScratch(mm_native_filename_view(&scratchName)), containerName(mm_native_filename_view(&value->_containerName))
-        {
-        }
-    };
-    MMMovieSaveServices _SaveServices(SaveHost *);
+    MMMovieSaveServices _SaveServices();
     struct RuntimeHost;
     static MMMovieRuntimeServices _RuntimeServices(RuntimeHost *);
     void _SetTitle(const MMFilenameValue *filename = nullptr);
