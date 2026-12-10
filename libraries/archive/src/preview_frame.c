@@ -1115,13 +1115,10 @@ int mm_preview_frame_remove_actor(MMPreviewSession *session, MMU32 index)
 
 int mm_preview_frame_set_camera(MMPreviewSession *session, MMU32 camera)
 {
-    const MMPreviewLiveStatus *live = &session->live.status;
     MMMovieCameraEdit edit;
-    if (!editable_file_scene(session) || camera >= live->camera_count)
+    if (!editable_file_scene(session) ||
+        !mm_preview_session_prepare_camera_edit(session, session->live.status.asset_number, camera, &edit))
         return 0;
-    edit.scene = live->asset_number;
-    edit.frame = mm_scene_camera_key(live->first, live->frame);
-    edit.camera = camera;
     return mm_movie_scene_edits_camera(&session->scene_edits, &edit, session, apply_file_scene_edit);
 }
 

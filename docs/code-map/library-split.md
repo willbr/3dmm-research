@@ -10800,6 +10800,14 @@ view after restoring the previous records when its failure does not permit
 a replay. Studio camera editing reads the prior cue and undo value with
 the same C89 event lookup, bounded by the applied Studio event cursor.
 
+The C89 preview session prepares the camera journal row from the live
+frame and camera count. Marcus and archive Preview supply the scene
+identity for their respective journals. Marcus applies the detached
+camera journal before committing its undo snapshot. The session also
+stages Marcus range changes by copying the authored range journal and
+reframing the sound schedule against the prospective edit. The current
+schedule and the draft outputs survive a failed staging attempt.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

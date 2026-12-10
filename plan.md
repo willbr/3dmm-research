@@ -5930,9 +5930,17 @@ and preserves its original rejection status. Studio camera edits now look
 up the previous cue through the same event reader as Preview, with the
 Studio event cursor selecting the applied prefix and undo values.
 
-Next, share more of the range and camera edit staging with the document
-session. Preserve the authored cue order, Studio undo behavior, and the
-staged sound schedule and camera track used by Marcus.
+Marcus and Preview prepare the camera journal row through the C89 session.
+The session validates the index against the live camera count and maps the
+first authored frame to the opening cue. Each caller supplies the scene
+identity from its own journal. Marcus uses the C89 session to stage a range
+journal and its prospective sound schedule together before applying the
+new bounds and capturing a frame.
+
+Next, share the live camera and range application with the document
+session. Preserve the attached scene's camera track, authored event
+order, and Studio undo behavior while retiring the remaining host
+orchestration.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

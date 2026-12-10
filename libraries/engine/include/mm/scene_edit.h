@@ -85,17 +85,6 @@ extern "C"
     } MMSceneCameraStoreServices;
     /* Runs against a private save copy. Services return 1/0 without unwinding. */
     int mm_scene_camera_store(MMI32 first, MMI32 key, MMU32 camera, const MMSceneCameraStoreServices *);
-    typedef struct MMSceneCameraJournalServices
-    {
-        void *context;
-        void (*position)(void *, MMI32 *first, MMI32 *frame, MMU32 *camera_count);
-        int (*prepare)(void *, MMI32 key, MMU32 camera);
-        int (*apply)(void *);
-        void (*publish)(void *);
-    } MMSceneCameraJournalServices;
-    enum { MM_SCENE_CAMERA_INVALID = -1 };
-    /* Reserve undo in prepare and publish only after applying succeeds. */
-    int mm_scene_camera_journal(MMI32 scene, unsigned long camera, const MMSceneCameraJournalServices *);
     int mm_scene_background_edit(const MMTag *, MMTag *old, const MMSceneEditServices *);
     /* Apply a background to a provisional scene. Until commit, its edit does
      * not mark the document dirty or notify that the background is loaded. */

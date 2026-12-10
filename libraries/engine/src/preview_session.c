@@ -9,6 +9,7 @@
 #include "mm/preview_actor.h"
 #include "mm/preview_admission.h"
 #include "mm/scene_data.h"
+#include "mm/scene_edit.h"
 #include "mm/sound_resource.h"
 #include <float.h>
 #include <stdlib.h>
@@ -271,6 +272,42 @@ int mm_preview_session_stage_seek_schedule(const MMPreviewSession *p, const MMMo
 {
     return mm_preview_sound_schedule_stage(p->playback.schedule, p->playback.presentation.clock.pacer.fps,
                                           order, ranges, out);
+}
+
+int mm_preview_session_stage_range_edit(const MMPreviewSession *p, const MMMovieSceneOrder *order,
+                                        const MMMovieRangeJournal *ranges, const MMMovieSceneRange *edit,
+                                        MMMovieRangeJournal *draft, MMMovieSoundSchedule **out)
+{
+    MMMovieRangeJournal staged;
+    int status = MM_SOUND_REFRAME_MEMORY;
+    if (edit->first > edit->last)
+        return MM_SOUND_REFRAME_MISMATCH;
+    if (!mm_movie_range_journal_init(&staged, &draft->storage.allocator))
+        return status;
+    if (mm_movie_range_journal_copy(&staged, ranges) && mm_movie_range_journal_set(&staged, edit))
+    {
+        status = mm_preview_session_stage_seek_schedule(p, order, &staged, out);
+        if (status == MM_SOUND_REFRAME_OK)
+        {
+            MMMovieRangeJournal old = *draft;
+            *draft = staged;
+            staged = old;
+        }
+    }
+    mm_movie_range_journal_dispose(&staged);
+    return status;
+}
+
+int mm_preview_session_prepare_camera_edit(const MMPreviewSession *p, MMU32 scene, unsigned long camera,
+                                            MMMovieCameraEdit *edit)
+{
+    const MMPreviewLiveStatus *live = &p->live.status;
+    if (camera >= live->camera_count)
+        return 0;
+    edit->scene = scene;
+    edit->frame = mm_scene_camera_key(live->first, live->frame);
+    edit->camera = (MMU32)camera;
+    return 1;
 }
 
 int mm_preview_session_update_seek_schedule(MMPreviewSession *p, const MMMovieSceneOrder *order,

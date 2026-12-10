@@ -280,6 +280,15 @@ extern "C"
                                                 const MMPreviewSeekAnalysis *, int *layout_status);
     int mm_preview_session_stage_seek_schedule(const MMPreviewSession *, const MMMovieSceneOrder *,
                                               const MMMovieRangeJournal *, MMMovieSoundSchedule **);
+    /* Replace an initialized detached draft and return its detached schedule.
+     * Both outputs stay intact on failure. The schedule slot starts empty. */
+    int mm_preview_session_stage_range_edit(const MMPreviewSession *, const MMMovieSceneOrder *,
+                                            const MMMovieRangeJournal *, const MMMovieSceneRange *,
+                                            MMMovieRangeJournal *draft, MMMovieSoundSchedule **);
+    /* Use the caller's scene identity and the live frame's camera key.
+     * Leave the output intact if the camera index is out of range. */
+    int mm_preview_session_prepare_camera_edit(const MMPreviewSession *, MMU32 scene, unsigned long camera,
+                                                MMMovieCameraEdit *);
     int mm_preview_session_update_seek_schedule(MMPreviewSession *, const MMMovieSceneOrder *, const MMMovieRangeJournal *);
     /* Select by playback index through a scene loader that returns an
      * MM_PREVIEW_ADMIT status. The session owns audio and cursor reset. */

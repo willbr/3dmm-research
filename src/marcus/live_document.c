@@ -282,20 +282,23 @@ int marcus_scene_range_stage(const MMPreviewSession *session, const MMMovieScene
     const MarcusScene *live = (const MarcusScene *)scenes->storage.buffers[0].data;
     MMMovieSceneRange range;
     MarcusScene *staged;
+    int status;
     if (selected < 0 || (size_t)selected >= scenes->count || edit->first > edit->last)
         return MM_SOUND_REFRAME_MISMATCH;
 
     range.scene = (MMU32)live[selected].chunk;
     range.first = edit->first;
     range.last = edit->last;
-    if (!mm_movie_range_journal_copy(draft->ranges, ranges) || !mm_movie_range_journal_set(draft->ranges, &range) ||
-        !marcus_scene_rows_copy(draft->scenes, scenes))
+    if (!marcus_scene_rows_copy(draft->scenes, scenes))
         return MM_SOUND_REFRAME_MEMORY;
+    status = mm_preview_session_stage_range_edit(session, order, ranges, &range, draft->ranges, &draft->schedule);
+    if (status != MM_SOUND_REFRAME_OK)
+        return status;
 
     staged = (MarcusScene *)draft->scenes->storage.buffers[0].data;
     staged[selected].first_frame = range.first;
     staged[selected].last_frame = range.last;
-    return mm_preview_session_stage_seek_schedule(session, order, draft->ranges, &draft->schedule);
+    return status;
 }
 
 void marcus_scene_range_publish(const MarcusSceneRangeView *live, const MarcusSceneRangeView *staged,

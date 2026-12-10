@@ -171,21 +171,6 @@ int mm_scene_camera_store(MMI32 first, MMI32 key, MMU32 camera, const MMSceneCam
            s->replace_events(context) && (frame != first || s->drop_thumbnail(context));
 }
 
-int mm_scene_camera_journal(MMI32 scene, unsigned long camera, const MMSceneCameraJournalServices *s)
-{
-    MMI32 first, frame;
-    MMU32 count;
-    if (scene < 0)
-        return MM_SCENE_CAMERA_INVALID;
-    s->position(s->context, &first, &frame, &count);
-    if (camera >= count)
-        return MM_SCENE_CAMERA_INVALID;
-    if (!s->prepare(s->context, mm_scene_camera_key(first, frame), (MMU32)camera) || !s->apply(s->context))
-        return 0;
-    s->publish(s->context);
-    return 1;
-}
-
 static int play_background(const MMTag *tag, const MMSceneEventServices *s)
 {
     MMTag value = *tag;

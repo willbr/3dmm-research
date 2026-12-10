@@ -3016,51 +3016,21 @@ extern "C"
     int marcus_set_scene_camera(MarcusPlayer *player, unsigned long camera)
     {
         return Guard(player, [&](MM::Error &error) {
-            struct Host
+            const auto index = player->Selected();
+            MMMovieCameraEdit edit{};
+            if (index < 0 || static_cast<std::size_t>(index) >= player->sceneInfo.size() ||
+                !mm_preview_session_prepare_camera_edit(&player->Session(), player->sceneInfo.Number(index), camera, &edit))
             {
-                MarcusPlayer &movie;
-                MM::Error &error;
-                MarcusCameraJournalRef cameras;
-                std::optional<EditHistory> history;
-                std::exception_ptr failure;
-            } host{*player, error, {}, {}, {}};
-            const MMSceneCameraJournalServices services{
-                &host,
-                [](void *p, MMI32 *first, MMI32 *frame, MMU32 *count) {
-                    const auto &status = static_cast<Host *>(p)->movie.FrameStatus();
-                    *first = status.first;
-                    *frame = status.frame;
-                    *count = status.camera_count;
-                },
-                [](void *p, MMI32 key, MMU32 camera) -> int {
-                    auto &h = *static_cast<Host *>(p);
-                    try
-                    {
-                        auto &movie = h.movie;
-                        const MMMovieCameraEdit edit{movie.sceneInfo.Number(movie.Selected()), key, camera};
-                        h.cameras = MarcusCameraJournalRef::Take(marcus_camera_owner_stage(movie.cameras.get(), &edit));
-                        h.history.emplace(movie);
-                        return 1;
-                    }
-                    catch (...) { h.failure = std::current_exception(); return 0; }
-                },
-                [](void *p) -> int {
-                    auto &h = *static_cast<Host *>(p);
-                    try { return ApplyCameras(h.movie, h.movie.Selected(), *h.cameras, h.error); }
-                    catch (...) { h.failure = std::current_exception(); return 0; }
-                },
-                [](void *p) {
-                    auto &h = *static_cast<Host *>(p);
-                    auto &movie = h.movie;
-                    movie.cameras = std::move(h.cameras);
-                    marcus_camera_edit_publish(&movie.undo.stack, &movie, &movie.Session(), h.history->record.release());
-                }};
-            const int status = mm_scene_camera_journal(player->Selected(), camera, &services);
-            if (host.failure)
-                std::rethrow_exception(host.failure);
-            if (status == MM_SCENE_CAMERA_INVALID)
                 error.message = "Camera angle is out of range.";
-            return status == 1;
+                return false;
+            }
+            auto staged = MarcusCameraJournalRef::Take(marcus_camera_owner_stage(player->cameras.get(), &edit));
+            EditHistory history(*player);
+            if (!ApplyCameras(*player, index, *staged, error))
+                return false;
+            player->cameras = std::move(staged);
+            marcus_camera_edit_publish(&player->undo.stack, player, &player->Session(), history.record.release());
+            return true;
         });
     }
     int marcus_add_frame(MarcusPlayer *player, int direction)

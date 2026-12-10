@@ -48184,3 +48184,45 @@ retained retail observations and 16 fresh Studio and Marcus captures. All
 inconclusive comparisons.
 
 Evidence is in `tmp/c89-range-recovery`.
+
+## C89 session staging for camera and range changes (10 December 2026)
+
+Marcus and Preview prepare camera edits through the C89 session. The
+headless session fixture checks the opening cue, a later absolute frame,
+the caller's scene identity, and rejection of an out-of-range camera with
+the output intact. Marcus uses the same session to stage a detached range
+journal and sound schedule. The fixture checks that invalid bounds and an
+allocation failure preserve the prior draft and the published schedule.
+
+The changed C files and headless fixtures compiled in strict C89 on Linux
+with BRender's supplied headers as system includes. All 35 selected x86
+checks and 76 of 77 selected x64 checks passed, including the C-only
+Preview frame test and the Marcus player, playback, and storyboard
+fixtures. The legacy x64 `scene-content` fixture reproduced the mismatch
+between fingerprint `BB3465F6` and its historical expectation
+`471C3FEA`. Its 31,048-byte trace matched the previous build.
+
+The Studio camera and scene edit fixture passed with a byte-identical
+9,900-byte trace. The round-trip movie, native edit and template traces,
+and 18 native fingerprints matched between builds. Preview media passed
+and preserved the working template archive. Marcus rebuilt and relaunched.
+Its source-6 and storyboard VMM fixtures matched all five sampled and
+repeated seeks and removed their private workspaces.
+
+All nine Studio VMM workflow checks passed on both builds. Six VMM saves,
+the stock movie, and three captures matched byte for byte. Both builds
+removed their private workspaces.
+
+Retail suite `20261210T165341Z-c18b6b57` completed all 24 runs. It used
+eight retained retail observations and 16 fresh Studio and Marcus
+captures. All 256 seek results and 72 comparison statuses matched suite
+`20261210T164112Z-b9b0eb66`, including 15 existing differences and 21
+inconclusive comparisons.
+
+Focused suite `20261210T165605Z-34730abf` reopened the camera and range
+movies saved by the Marcus player and C-only Preview frame fixtures.
+Retail and Marcus completed all four fresh runs and matched all 128
+seek images, with matching frame sequences and seek fidelity in both
+movies.
+
+Evidence is in `tmp/c89-edit-stage`.

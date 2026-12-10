@@ -4,6 +4,7 @@
 #include "mm/preview_admission.h"
 #include "mm/private_archive_cache.h"
 #include "mm/scene_data.h"
+#include "mm/scene_edit.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -684,6 +685,22 @@ static void record_stop(void *context)
     ++*(int *)context;
 }
 
+static void camera_edit_tests(void)
+{
+    MMPreviewSession p = {0};
+    MMMovieCameraEdit edit;
+    p.live.status.asset_number = 10;
+    p.live.status.first = p.live.status.frame = -5;
+    p.live.status.camera_count = 4;
+    assert(mm_preview_session_prepare_camera_edit(&p, 11, 2, &edit));
+    assert(edit.scene == 11 && edit.frame == MM_SCENE_OPENING_CAMERA_FRAME && edit.camera == 2);
+    p.live.status.frame = -2;
+    assert(!mm_preview_session_prepare_camera_edit(&p, 10, 4, &edit));
+    assert(edit.scene == 11 && edit.frame == MM_SCENE_OPENING_CAMERA_FRAME && edit.camera == 2);
+    assert(mm_preview_session_prepare_camera_edit(&p, 10, 0, &edit));
+    assert(edit.scene == 10 && edit.frame == -2 && edit.camera == 0);
+}
+
 static void seek_schedule_tests(void)
 {
     MMPreviewSession p;
@@ -691,14 +708,16 @@ static void seek_schedule_tests(void)
     MMPreviewPlaybackAudio audio = {NULL, unused_cue, NULL, NULL, NULL, record_stop, unused_wave, NULL, NULL};
     const MMPreviewLiveScene first = {10, 0, 0}, second = {11, 0, 0}, third = {12, 0, 0};
     const MMMovieCameraEdit camera = {11, 1, 2};
-    const MMMovieSceneRange edit = {11, 1, 5};
+    const MMMovieSceneRange edit = {11, 1, 5}, invalid = {11, 5, 1}, prior = {11, 1, 3}, other = {12, -1, 2};
     const MMMovieSceneOrderEdit move = {MM_MOVIE_SCENE_MOVE, 1, 0, NULL};
     const MMCaptionFonts invalid_fonts = {0};
     MMMovieSceneOrderEdit append = {MM_MOVIE_SCENE_INSERT, 0, 2, NULL};
-    MMMovieRangeJournal ranges;
+    Host storage = {0};
+    MMStorageAllocator allocator;
+    MMMovieRangeJournal ranges, draft;
     MMMovieTimingRange range;
     const MMMovieSoundSchedule *schedule;
-    MMMovieSoundSchedule *candidate;
+    MMMovieSoundSchedule *candidate = NULL;
     int stops = 0;
     assert(mm_preview_session_init(&p, NULL));
     audio.context = &stops;
@@ -730,13 +749,29 @@ static void seek_schedule_tests(void)
     assert(mm_movie_scene_edits_order(&p.scene_edits, &p.playback.directory, &append, &p, apply_seek_edit) == 1);
     assert(mm_preview_session_seek_schedule(&p) == schedule && mm_movie_sound_schedule_size(schedule) == 2);
 
-    assert(mm_movie_range_journal_init(&ranges, NULL) && mm_movie_range_journal_set(&ranges, &edit));
-    assert(mm_preview_session_stage_seek_schedule(&p, mm_preview_session_playback_order(&p), &ranges, &candidate) ==
-           MM_SOUND_REFRAME_OK);
+    allocator.context = &storage;
+    allocator.resize = resize;
+    allocator.release = release_storage;
+    assert(mm_movie_range_journal_init(&ranges, NULL) && mm_movie_range_journal_set(&ranges, &other));
+    assert(mm_movie_range_journal_init(&draft, &allocator) && mm_movie_range_journal_set(&draft, &prior));
+    assert(mm_preview_session_stage_range_edit(&p, mm_preview_session_playback_order(&p), &ranges, &invalid,
+                                              &draft, &candidate) == MM_SOUND_REFRAME_MISMATCH);
+    assert(!candidate && draft.count == 1 && mm_movie_range_journal_find(&draft, prior.scene)->last == prior.last);
+    storage.fail_alloc = 1;
+    assert(mm_preview_session_stage_range_edit(&p, mm_preview_session_playback_order(&p), &ranges, &edit,
+                                              &draft, &candidate) == MM_SOUND_REFRAME_MEMORY);
+    assert(!candidate && draft.count == 1 && mm_movie_range_journal_find(&draft, prior.scene)->last == prior.last);
+    storage.fail_alloc = 0;
+    assert(mm_preview_session_stage_range_edit(&p, mm_preview_session_playback_order(&p), &ranges, &edit,
+                                              &draft, &candidate) == MM_SOUND_REFRAME_OK);
+    assert(ranges.count == 1 && !mm_movie_range_journal_find(&ranges, edit.scene));
+    assert(draft.count == 2 && mm_movie_range_journal_find(&draft, other.scene)->first == other.first &&
+           mm_movie_range_journal_find(&draft, edit.scene)->last == edit.last);
     assert(mm_movie_sound_schedule_range(candidate, 1, &range) && range.chunk == 11 && range.last == 5);
     assert(mm_movie_sound_schedule_range(schedule, 1, &range) && range.last == 1);
     mm_movie_sound_schedule_destroy(candidate);
     mm_movie_range_journal_dispose(&ranges);
+    mm_movie_range_journal_dispose(&draft);
 
     assert(mm_movie_scene_edits_range(&p.scene_edits, &edit, &p, apply_seek_edit) == 1);
     schedule = mm_preview_session_seek_schedule(&p);
@@ -1102,6 +1137,7 @@ int main(int argc, char **argv)
     open_tests(argv[1]);
     open_file_tests(argv[1]);
     source_tests(argv[1], argv[2]);
+    camera_edit_tests();
     seek_schedule_tests();
     playback_poll_tests();
     playback_directory_tests(argv[1], argv[3]);
