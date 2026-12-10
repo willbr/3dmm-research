@@ -383,6 +383,10 @@ static void check_frame_sound(void)
     CHECK(host.played_count == 4 && host.played[3].index == 2 && host.pause_reads == 0);
     offset = mm_frame_sound_resume_samples(100000);
     CHECK(offset.high == 1 && offset.low == 505032704);
+    offset = mm_frame_sound_cue_offset(offset, 0);
+    CHECK(offset.high == 1 && offset.low == 505032704);
+    offset = mm_frame_sound_cue_offset(offset, 1);
+    CHECK(!offset.high && !offset.low);
     offset = mm_frame_sound_resume_samples(.75 / 48000);
     CHECK(offset.high == 0 && offset.low == 1);
 }

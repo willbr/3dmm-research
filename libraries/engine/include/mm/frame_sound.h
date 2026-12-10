@@ -58,8 +58,24 @@ int mm_frame_sound_enter(MMI32 frame, int restore_music, double fps,
                          const MMFrameSoundServices *, MMPolledFrameWait *);
 /* Apply the last pause on this frame, leaving wait as supplied if none exists. */
 void mm_frame_sound_wait(MMI32 frame, const MMFrameSoundServices *, MMPolledFrameWait *);
+
+typedef struct MMFrameSoundOrigin
+{
+    size_t row;
+    MMI32 frame;
+} MMFrameSoundOrigin;
+
+typedef int MMFrameSoundReadOrigin(const void *, size_t row, MMI32 *frame);
+/* Find the latest eligible frame before target. The read callback supplies
+ * each eligible row's frame. An ordered track can stop at its last eligible
+ * row. Equal frames favor the last row. A miss leaves the origin untouched. */
+int mm_frame_sound_resume_origin(MMI32 target, size_t count, int ordered, const void *,
+                                 MMFrameSoundReadOrigin *, MMFrameSoundOrigin *);
+
 /* Round a timeline position to the nearest frame of 48 kHz PCM. */
 MMAudioCounter mm_frame_sound_resume_samples(double seconds);
+/* A queue head can resume at an offset. Its queued successors start at zero. */
+MMAudioCounter mm_frame_sound_cue_offset(MMAudioCounter head, int queued);
 
 typedef struct MMFrameSoundRequest
 {

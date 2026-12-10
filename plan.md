@@ -6004,9 +6004,16 @@ cursor only after a row succeeds. Preview uses the same rule for its cue
 and wait tracks. Mid-scene playback can start on an authored cue or seek
 past it without replaying the skipped sound or arming its wait.
 
-Next, share selection of the MIDI cue that survives a seek. Studio
-retains the latest scene packet and Preview reads it from the sound
-schedule. Verify selection and offsets for queued and looping music.
+Studio's rewind path and Preview's frame-level resume use one C89 lookup
+for a prior authored row. Studio uses its ordered scene sound track and
+keeps the cached MIDI packet when the row contains a sampled cue, as
+retail does. Preview's frame-level lookup selects the latest MIDI frame.
+Studio's packet playback and Preview's cue and schedule resume apply an
+offset to the queue head and start queued successors at zero.
+
+Next, share embedded sound identity lookup between Studio's sound packets
+and Preview's playback and timing readers. Verify that carried cues keep
+their originating scene when child slots repeat across a cut.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

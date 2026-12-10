@@ -21,32 +21,56 @@ MMAudioCounter mm_frame_sound_resume_samples(double seconds)
     return pcm_position(floor(seconds * 48000 + .5));
 }
 
+MMAudioCounter mm_frame_sound_cue_offset(MMAudioCounter head, int queued)
+{
+    return queued ? mm_audio_counter(0, 0) : head;
+}
+
+int mm_frame_sound_resume_origin(MMI32 target, size_t count, int ordered, const void *context,
+                                 MMFrameSoundReadOrigin *read, MMFrameSoundOrigin *origin)
+{
+    int found = 0;
+    MMI32 frame;
+    while (count)
+    {
+        --count;
+        if (!read(context, count, &frame) || frame >= target)
+            continue;
+        if (!found || frame > origin->frame)
+        {
+            origin->row = count;
+            origin->frame = frame;
+            found = 1;
+        }
+        if (ordered)
+            break;
+    }
+    return found;
+}
+
+static int read_midi_origin(const void *context, size_t row, MMI32 *frame)
+{
+    const MMFrameSoundServices *s = context;
+    MMFrameSoundCue cue;
+    s->cue(s->context, 0, row, &cue);
+    *frame = cue.frame;
+    return cue.style == MM_SCENE_EVENT_MIDI;
+}
+
 static int restore(MMI32 frame, double fps, const MMFrameSoundServices *s)
 {
     MMFrameSoundCue cue;
-    MMI32 first;
-    MMAudioCounter offset, zero = {0, 0};
+    MMFrameSoundOrigin origin;
+    MMAudioCounter offset;
     size_t i;
-    int found;
-    found = 0;
-    first = 0;
-    for (i = 0; i < s->scene_count; ++i)
-    {
-        s->cue(s->context, 0, i, &cue);
-        if (cue.style == MM_SCENE_EVENT_MIDI && cue.frame < frame && (!found || cue.frame > first))
-        {
-            first = cue.frame;
-            found = 1;
-        }
-    }
-    if (!found)
+    if (!mm_frame_sound_resume_origin(frame, s->scene_count, 0, s, read_midi_origin, &origin))
         return 1;
-    offset = pcm_position(((double)frame - first) * (fps > 0 ? 48000 / fps : 8000));
+    offset = pcm_position(((double)frame - origin.frame) * (fps > 0 ? 48000 / fps : 8000));
     for (i = 0; i < s->scene_count; ++i)
     {
         s->cue(s->context, 0, i, &cue);
-        if (cue.style == MM_SCENE_EVENT_MIDI && cue.frame == first &&
-            !s->play(s->context, 0, i, cue.queued ? zero : offset))
+        if (cue.style == MM_SCENE_EVENT_MIDI && cue.frame == origin.frame &&
+            !s->play(s->context, 0, i, mm_frame_sound_cue_offset(offset, cue.queued)))
             return 0;
     }
     return 1;

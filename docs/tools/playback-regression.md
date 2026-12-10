@@ -48590,3 +48590,31 @@ saves, and Studio's movie, edit and template snapshots matched the
 prior build. Studio's 18 trace fingerprints and both Marcus VMM probes
 also matched. Marcus rebuilt and relaunched. Evidence is in
 `tmp/c89-advance-effects`.
+
+### Share MIDI resume lookup and queued offsets (10 December 2026)
+
+The C89 origin lookup serves Studio's ordered sound track and Preview's
+frame-level MIDI scan. Studio restores the prior sound row and keeps its
+retained MIDI when that row contains a sampled cue. Preview can find the
+latest MIDI frame in an unsorted cue list. Studio playback and both
+Preview resume paths share the queue-head offset rule. The native sound
+tests check nonzero offsets on a looping head, zero offsets on queued
+successors, and preservation of a wide PCM offset.
+
+`preview-scene-fixture --midi-rewind` writes two distinct looping notes
+with a sampled effect between them. The trace probe seeks forward to
+frame 24, rewinds to frame 18, then plays. Retail and Studio observed the
+same looping MIDI request on frame 18, including the signed −500 ms
+offset. Their recordings contained the later note, around 520 Hz. Marcus
+played the earlier note at about 260 Hz before and after this change.
+The three players matched all 43 remaining frame identities. The
+`--seek-audio` fixture matched its retained file byte for byte.
+
+All 39 x86 checks passed. The x64 selection passed 81 of 82, with the
+existing `scene-content` fingerprint mismatch of `BB3465F6` against
+`471C3FEA`.
+
+The native save, edit, and template snapshots, the scene snapshots, and
+Preview's edited and empty scene-order saves matched the prior build.
+All 18 Studio trace fingerprints and all five Marcus VMM seeks matched.
+Marcus rebuilt and relaunched. Evidence is in `tmp/c89-midi-resume`.

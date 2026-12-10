@@ -373,6 +373,7 @@ static void play_packet(MMSceneSound *packet, const MMSceneTrack *track, MMI32 r
     MMSceneSound *p = playback_payload(track, row, packet);
     int tool = p->fLoop != 0;
     void *sound;
+    MMU32 offset;
     MMSceneSoundTag tag;
     for (i = 0; i < p->ctagc; ++i)
     {
@@ -388,16 +389,17 @@ static void play_packet(MMSceneSound *packet, const MMSceneTrack *track, MMI32 r
         sound = bound ? mm_sound_lookup(&tag.tag, &bound->lookup) : s->fetch(s->context, &tag);
         if (!sound)
             return;
+        offset = mm_frame_sound_cue_offset(mm_audio_counter(start, 0), i != 0).low;
         if (bound)
         {
             p = playback_payload(track, row, packet);
-            enqueue_bound(bound->queue, sound, p->fLoop != 0, i != 0, p->vlm, tool, i == 0 ? start : 0);
+            enqueue_bound(bound->queue, sound, p->fLoop != 0, i != 0, p->vlm, tool, offset);
             mm_sound_owner_release(sound);
         }
         else
         {
             priority = s->priority(s->context, sound, tool);
-            s->enqueue(s->context, sound, p->fLoop != 0, i != 0, p->vlm, priority, i == 0 ? start : 0);
+            s->enqueue(s->context, sound, p->fLoop != 0, i != 0, p->vlm, priority, offset);
             s->release(s->context, sound);
         }
         p = playback_payload(track, row, packet);

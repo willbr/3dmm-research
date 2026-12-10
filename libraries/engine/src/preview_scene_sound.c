@@ -454,7 +454,8 @@ int mm_preview_sound_resume(const MMMovieSoundSchedule *schedule, size_t scene, 
             mm_movie_sound_schedule_source(schedule, sound->scene, &source);
             cue = mm_preview_timing_native_cue(source.cues + sound->source_row);
             cue.queue = sound->queue;
-            status = emit(context, &cue, mm_frame_sound_resume_samples(sound->seconds)) > 0;
+            status = emit(context, &cue,
+                          mm_frame_sound_cue_offset(mm_frame_sound_resume_samples(sound->seconds), cue.queue)) > 0;
         }
     }
     free(pending);

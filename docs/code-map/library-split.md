@@ -10877,6 +10877,13 @@ applies skipped rows with sounds and waits disabled. Camera and retained
 MIDI state can still change. Preview's separate buffers select effects
 at the target frame while preserving their stored order.
 
+The C89 frame-sound layer selects an eligible origin before a seek
+target. Studio's ordered sound track uses the prior sound row and keeps
+the retained MIDI packet on a sampled row, matching retail rewind.
+Preview's frame-level reader selects the latest MIDI frame even when its
+cue list is unsorted. Studio packet playback and Preview's flattened
+cues and seek schedule share the queue-head offset rule.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

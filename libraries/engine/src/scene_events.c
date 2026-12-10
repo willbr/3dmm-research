@@ -294,6 +294,35 @@ int mm_scene_advance_frame_events(int *sound, const MMSceneEventServices *s)
     return mm_frame_sound_apply_rows(s->owner->data.currentFrame, (MMU32)s->owner->runtime.next_event, &rows);
 }
 
+static int read_sound_origin(const void *context, size_t row, MMI32 *frame)
+{
+    const MMSceneTrack *track = context;
+    MMSceneTrackEvent event;
+    if (!mm_scene_track_get(track, (MMI32)row, &event))
+        return 0;
+    *frame = event.frame;
+    return event.kind == MM_SCENE_PLAY_SOUND;
+}
+
+static int restore_scene_sound(const MMSceneEventServices *s)
+{
+    const MMSceneTrack *track = &s->owner->tracks[MM_SCENE_FRAMES];
+    const MMI32 count = s->owner->runtime.next_event;
+    MMFrameSoundOrigin origin;
+    if (count > 0 && mm_frame_sound_resume_origin(s->owner->data.currentFrame, (size_t)count, 1, track,
+                                                  read_sound_origin, &origin))
+    {
+        /* Retail keeps the cached music when this row contains a sampled cue. */
+        MMSceneTrackEvent event;
+        event.frame = origin.frame;
+        event.kind = MM_SCENE_PLAY_SOUND;
+        play_row(track, (MMI32)origin.row, &event, s->owner->runtime.disabled | MM_SCENE_EFFECT_SOUNDS, s);
+    }
+    else
+        mm_scene_owner_drop(s->owner, MM_SCENE_BACKGROUND_SOUND, &s->owners);
+    return 1;
+}
+
 int mm_scene_unplay_event(int kind, const MMSceneEventServices *s)
 {
     MMMovieEventView view;
@@ -301,10 +330,11 @@ int mm_scene_unplay_event(int kind, const MMSceneEventServices *s)
     MMI32 i, frame, camera;
     int result;
     void *c = s->context;
-    if (kind != MM_SCENE_PLAY_SOUND && kind != MM_SCENE_CHANGE_CAMERA)
+    if (kind == MM_SCENE_PLAY_SOUND)
+        return restore_scene_sound(s);
+    if (kind != MM_SCENE_CHANGE_CAMERA)
         return 1;
-    if (kind == MM_SCENE_CHANGE_CAMERA)
-        require_background(s);
+    require_background(s);
     view = mm_scene_track_event_view(track);
     view.count = s->owner->runtime.next_event;
     i = mm_movie_view_last_event(&view, kind, s->owner->data.currentFrame, 0, &frame);
@@ -313,23 +343,17 @@ int mm_scene_unplay_event(int kind, const MMSceneEventServices *s)
         MMSceneTrackEvent event;
         event.frame = frame;
         event.kind = kind;
-        result = play_row(track, i, &event,
-                          s->owner->runtime.disabled | (kind == MM_SCENE_PLAY_SOUND ? MM_SCENE_EFFECT_SOUNDS : 0), s);
-        if (kind == MM_SCENE_CHANGE_CAMERA && !result)
+        result = play_row(track, i, &event, s->owner->runtime.disabled, s);
+        if (!result)
             s->diagnostic(c, MM_SCENE_EVENT_RESTORE_FAILED);
         return 1;
     }
-    if (kind == MM_SCENE_PLAY_SOUND)
-        mm_scene_owner_drop(s->owner, MM_SCENE_BACKGROUND_SOUND, &s->owners);
-    else
+    /* Host-order camera payload; frame is unused by camera dispatch. */
+    camera = 0;
+    if (!mm_scene_play_event(0, kind, &camera, s->owner->runtime.disabled, s))
     {
-        /* Host-order camera payload; frame is unused by camera dispatch. */
-        camera = 0;
-        if (!mm_scene_play_event(0, kind, &camera, s->owner->runtime.disabled, s))
-        {
-            s->diagnostic(c, MM_SCENE_EVENT_FIRST_CAMERA_FAILED);
-            return 0;
-        }
+        s->diagnostic(c, MM_SCENE_EVENT_FIRST_CAMERA_FAILED);
+        return 0;
     }
     return 1;
 }
