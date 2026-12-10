@@ -2,6 +2,7 @@
 #include "studio_vmm_content.h"
 #include "mm/movie_package.h"
 #include "mm/vmm_dependencies.h"
+#include "mm/vxp_installed.h"
 #include "studio_pack_runtime.h"
 #include "studio_settings.h"
 #include "sdl_dialog.h"
@@ -58,9 +59,8 @@ int ResolvePackageId(void *context, const char *id, MMMoviePackageEntry *result)
     {
         if (mm_vmm_package_catalog_find(store->CatalogSnapshot(), id) == MM_VMM_NO_CATALOG_ENTRY)
             return 0;
-        auto package = std::make_unique<Installation>(store->Resolve(id));
-        *result = {package->hash.c_str(), package->name.c_str(), package.get()};
-        package.release();
+        auto package = store->ResolveMembers(id);
+        mm_vxp_installed_movie_entry(package.release(), result);
         return 1;
     }
     catch (...)
@@ -134,7 +134,7 @@ int WithPackageSaveFiles(void *working, void *output, MMMoviePackageWrite *write
 }
 
 const MMMoviePackageHost packageHost = {
-    PackageFileAccess::Services(true), ResolvePackageId, ReleaseMovieInstallation, WithPackageSaveFiles,
+    PackageFileAccess::Services(true), ResolvePackageId, mm_vxp_installed_members_close, WithPackageSaveFiles,
     [] {
         if (vptagm)
             vptagm->InvalidateSource(6);

@@ -8,6 +8,7 @@ extern "C" {
 #endif
 
 struct MMVfs;
+struct MMMoviePackageEntry;
 typedef struct MMVxpInstalledCatalog MMVxpInstalledCatalog;
 typedef struct MMVxpInstalledMembers MMVxpInstalledMembers;
 
@@ -46,6 +47,11 @@ const char *mm_vxp_installed_members_directory(const MMVxpInstalledMembers *);
 /* Transfer the verified files and leave the directory owned by members. */
 MMVxpFiles *mm_vxp_installed_members_take_files(MMVxpInstalledMembers *);
 void mm_vxp_installed_members_close(void *);
+
+/* Lend an entry's identity and archive path until the member owner closes.
+ * Appending the entry to a movie selection transfers the owner on success. */
+void mm_vxp_installed_movie_entry(MMVxpInstalledMembers *, struct MMMoviePackageEntry *);
+const char *mm_vxp_installed_movie_archive(void *, const struct MMMoviePackageEntry *);
 
 /* Publish the durable install or enable update before refreshing identities
  * and the optional host view. If refresh fails, callers can retry the write

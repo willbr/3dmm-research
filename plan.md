@@ -6065,9 +6065,17 @@ transaction and publishes it after the C89 refresh succeeds. A failed view
 refresh preserves the preceding snapshot, and retry can publish a write
 that was already committed. Resolved member rows transfer to Studio's view.
 
-Next, use native installed member views for Studio's active movie selection
-and saved VMM dependencies. Keep the legacy filename validation at Studio's
-mount boundary and preserve catalogue order and archive retention on save.
+Studio's active movie selection now owns native installed member views.
+Each view retains the verified file rows, archive path, and package identity
+through catalogue refresh and close. Studio and Marcus read installed
+mounts from the same C89 view. Studio still checks its legacy filename
+representation before measuring a mount. Studio's VMM planner borrows the
+archive paths from the active views and retains only the winning archives
+in authored order for publication.
+
+Next, move the writable VMM selection callbacks into C89 so the resolver
+owns pending installed views through import and selection. Studio supplies
+stock library availability, catalogue display rows, and diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

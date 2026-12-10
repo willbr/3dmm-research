@@ -12,12 +12,6 @@ namespace
 {
 namespace V = MM::V3dmm;
 
-std::string ArchivePath(const MMMoviePackageEntry &entry)
-{
-    const auto &package = *static_cast<const Installation *>(entry.installation);
-    return std::filesystem::absolute(package.archive).u8string();
-}
-
 void CheckArchive(MMVmmResult status)
 {
     if (status == MM_VMM_NO_MEMORY) throw std::bad_alloc();
@@ -49,7 +43,7 @@ struct MoviePackageProvider
     const std::function<bool(const char *)> &libraryAvailable;
     const std::function<Store *()> &openCatalog;
     Store *catalog = nullptr;
-    std::unique_ptr<Installation> pending;
+    InstalledMembers pending{nullptr, mm_vxp_installed_members_close};
     MovieSelection result{nullptr, mm_movie_package_selection_close};
     std::exception_ptr error;
 
@@ -83,11 +77,10 @@ struct MoviePackageProvider
     {
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
-            if (id)
-                self.pending = std::make_unique<Installation>(self.catalog->Resolve(id));
-            else
-                self.pending = std::make_unique<Installation>(self.catalog->Install(V::DependencyArchive(self.Row(i))));
-            *name = self.pending->name.c_str();
+            self.pending = id ? self.catalog->ResolveMembers(id) : self.catalog->InstallMembers(self.Row(i));
+            MMMoviePackageEntry row;
+            mm_vxp_installed_movie_entry(self.pending.get(), &row);
+            *name = row.name;
             return 1;
         });
     }
@@ -100,7 +93,8 @@ struct MoviePackageProvider
     {
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
-            const MMMoviePackageEntry row{self.pending->hash.c_str(), self.pending->name.c_str(), self.pending.get()};
+            MMMoviePackageEntry row;
+            mm_vxp_installed_movie_entry(self.pending.get(), &row);
             if (!mm_movie_package_selection_append(self.result.get(), &row))
                 throw std::bad_alloc();
             self.pending.release();
@@ -148,22 +142,6 @@ struct PrivateCatalogHost
     }
 };
 
-int ReadMembers(void *context, const MMMoviePackageEntry *entry, MMVfsVisit *visit, void *receiver) noexcept
-{
-    auto &files = *static_cast<PackageFileAccess *>(context);
-    try
-    {
-        const auto &package = *static_cast<const Installation *>(entry->installation);
-        const auto directory = package.memberDirectory.u8string();
-        return mm_vxp_read_mounts(package.files.get(), directory.c_str(), visit, receiver);
-    }
-    catch (...)
-    {
-        files.error = std::current_exception();
-        return MM_VFS_IO;
-    }
-}
-
 int FileSize(void *context, const char *location, MMVfsPosition *size) noexcept
 {
     auto &files = *static_cast<PackageFileAccess *>(context);
@@ -184,7 +162,7 @@ int FileSize(void *context, const char *location, MMVfsPosition *size) noexcept
 
 MMMoviePackageFiles PackageFileAccess::Services(bool archivesFirst)
 {
-    return {ReadMembers, FileSize, archivesFirst};
+    return {mm_vxp_installed_movie_mounts, FileSize, archivesFirst};
 }
 
 void PackageFileAccess::CheckMount(int status) const
@@ -199,34 +177,18 @@ void PackageFileAccess::CheckMount(int status) const
         throw std::runtime_error(std::string(mm_vfs_error(status)) + " in v3dmm");
 }
 
-void ReleaseMovieInstallation(void *installation)
-{
-    delete static_cast<Installation *>(installation);
-}
-
 void WriteMoviePackage(const std::filesystem::path &movie, const std::filesystem::path &destination,
                        MMMoviePackageWrite *write, void *writer)
 {
-    struct ArchiveAccess
-    {
-        std::string path;
-        std::exception_ptr error;
-    } archive;
-    const auto path = [](void *context, const MMMoviePackageEntry *entry) noexcept -> const char * {
-        auto &access = *static_cast<ArchiveAccess *>(context);
-        try { access.path = ArchivePath(*entry); return access.path.c_str(); }
-        catch (...) { access.error = std::current_exception(); return nullptr; }
-    };
     const auto source = std::filesystem::absolute(movie).u8string();
     const auto output = std::filesystem::absolute(destination).u8string();
     V::PublicationChecks checks;
     const auto hooks = checks.Hooks();
-    const MMMoviePackageSaveFiles files{source.c_str(), output.c_str(), &hooks, &archive, path,
+    const MMMoviePackageSaveFiles files{source.c_str(), output.c_str(), &hooks, nullptr, mm_vxp_installed_movie_archive,
         mm_vmm_retain_archive_file, mm_vmm_source_close, mm_vmm_publish_movie};
     MMMoviePackageSaveResult result{};
     if (write(writer, &files, &result))
         return;
-    if (archive.error) std::rethrow_exception(archive.error);
     CheckArchive(result.archive);
     if (result.plan != MM_VMM_DEPENDENCIES_OK)
         throw std::runtime_error("Cannot plan active VMM dependencies");
@@ -238,8 +200,8 @@ MovieSelection ResolveMoviePackages(const MMVmmDependencyList &dependencies,
                                     const std::function<Store *()> &openCatalog, MMVmmDependencyList *libraries)
 {
     MoviePackageProvider provider{dependencies, libraryAvailable, openCatalog, nullptr,
-        {}, {nullptr, mm_movie_package_selection_close}, {}};
-    provider.result.reset(mm_movie_package_selection_create(ReleaseMovieInstallation));
+        {nullptr, mm_vxp_installed_members_close}, {nullptr, mm_movie_package_selection_close}, {}};
+    provider.result.reset(mm_movie_package_selection_create(mm_vxp_installed_members_close));
     if (!provider.result) throw std::bad_alloc();
     const MMVmmDependencyServices services = {&provider, MoviePackageProvider::Library,
         MoviePackageProvider::Open, MoviePackageProvider::Select, MoviePackageProvider::KeptName, MoviePackageProvider::Keep};
@@ -266,13 +228,12 @@ MovieSelection DefaultMoviePackages(Store *catalog)
             auto &state = *static_cast<Selection *>(p);
             try
             {
-                auto package = std::make_unique<Installation>(state.catalog->Resolve(id));
-                *entry = {package->hash.c_str(), package->name.c_str(), package.get()};
-                package.release();
+                auto package = state.catalog->ResolveMembers(id);
+                mm_vxp_installed_movie_entry(package.release(), entry);
                 return 1;
             }
             catch (...) { state.error = std::current_exception(); return 0; }
-        }, ReleaseMovieInstallation};
+        }, mm_vxp_installed_members_close};
     MMMoviePackageSelection *prepared = nullptr;
     const auto result = mm_movie_package_select_defaults(&host, &prepared);
     if (selection.error) std::rethrow_exception(selection.error);

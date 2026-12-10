@@ -584,9 +584,29 @@ struct MMVxpInstalledCatalog
 
 struct MMVxpInstalledMembers
 {
-    char *directory;
+    char *directory, *archive, *name;
+    char id[MM_SHA256_TEXT_BYTES];
     MMVxpFiles *files;
 };
+
+static MMVxpInstallStatus set_member_identity(MMVxpInstalledMembers *members, const MMVmmPackageCatalog *catalog,
+                                              const char *id)
+{
+    const MMVmmCatalogEntry *entry = mm_vmm_package_catalog_at(catalog, mm_vmm_package_catalog_find(catalog, id));
+    char *leaf;
+    size_t name_bytes;
+    if (!entry)
+        return MM_VXP_INSTALL_INVALID_ID;
+    name_bytes = strlen(entry->name) + 1;
+    members->archive = path_buffer(members->directory, sizeof(archive_leaf), &leaf);
+    members->name = malloc(name_bytes);
+    if (!members->archive || !members->name)
+        return MM_VXP_INSTALL_MEMORY;
+    strcpy(leaf, archive_leaf);
+    memcpy(members->id, id, sizeof(members->id));
+    memcpy(members->name, entry->name, name_bytes);
+    return MM_VXP_INSTALL_OK;
+}
 
 static int read_catalog_row(void *context, const MMVxpInstallation *row, MMVxpFiles *files)
 {
@@ -599,7 +619,7 @@ static int read_catalog_row(void *context, const MMVxpInstallation *row, MMVxpFi
 }
 
 static void refresh_installed_catalog(MMVxpInstalledCatalog *catalog, const MMVxpCatalogView *view,
-                                      MMVxpCatalogResult *result)
+                                      MMVxpInstalledMembers *members, MMVxpCatalogResult *result)
 {
     MMVmmPackageCatalog *entries = mm_vmm_package_catalog_create();
     CatalogRefresh refresh = {0};
@@ -615,6 +635,15 @@ static void refresh_installed_catalog(MMVxpInstalledCatalog *catalog, const MMVx
         result->database = *mm_vxp_db_error(catalog->db);
         result->status = MM_VXP_INSTALL_DATABASE;
         return;
+    }
+    if (members)
+    {
+        result->status = set_member_identity(members, entries, result->install.hash);
+        if (result->status != MM_VXP_INSTALL_OK)
+        {
+            mm_vmm_package_catalog_close(entries);
+            return;
+        }
     }
     if (catalog->entries)
         mm_vmm_package_catalog_replace(catalog->entries, entries);
@@ -644,7 +673,7 @@ MMVxpInstalledCatalog *mm_vxp_installed_catalog_open(const char *root, const cha
     {
         result->status = mm_vxp_migrate_legacy_catalog(catalog->db, root, services, describe, &result->install);
         if (result->status == MM_VXP_INSTALL_OK)
-            refresh_installed_catalog(catalog, view, result);
+            refresh_installed_catalog(catalog, view, NULL, result);
         if (result->status == MM_VXP_INSTALL_OK)
             return catalog;
         if (result->status == MM_VXP_INSTALL_DATABASE)
@@ -689,8 +718,13 @@ MMVxpInstalledMembers *mm_vxp_installed_catalog_resolve(MMVxpInstalledCatalog *c
         return NULL;
     result->status = resolve_installation(catalog->db, mm_vxp_installed_catalog_root(catalog), id,
         catalog->retryable[slot], force, services, &members->files, &members->directory, &result->install);
-    if (result->status == MM_VXP_INSTALL_OK && catalog->retryable[slot])
-        refresh_installed_catalog(catalog, view, result);
+    if (result->status == MM_VXP_INSTALL_OK)
+    {
+        if (catalog->retryable[slot])
+            refresh_installed_catalog(catalog, view, members, result);
+        else
+            result->status = set_member_identity(members, catalog->entries, result->install.hash);
+    }
     if (result->status == MM_VXP_INSTALL_OK)
         return members;
     if (result->status == MM_VXP_INSTALL_DATABASE)
@@ -722,9 +756,25 @@ void mm_vxp_installed_members_close(void *opaque)
     if (members)
     {
         mm_vxp_files_close(members->files);
+        free(members->name);
+        free(members->archive);
         free(members->directory);
         free(members);
     }
+}
+
+void mm_vxp_installed_movie_entry(MMVxpInstalledMembers *members, MMMoviePackageEntry *entry)
+{
+    entry->id = members->id;
+    entry->name = members->name;
+    entry->installation = members;
+}
+
+const char *mm_vxp_installed_movie_archive(void *context, const MMMoviePackageEntry *entry)
+{
+    const MMVxpInstalledMembers *members = entry->installation;
+    (void)context;
+    return members->archive;
 }
 
 void mm_vxp_installed_catalog_install(MMVxpInstalledCatalog *catalog, const MMVmmRetainedDependency *input,
@@ -738,7 +788,7 @@ void mm_vxp_installed_catalog_install(MMVxpInstalledCatalog *catalog, const MMVm
     if (result->status == MM_VXP_INSTALL_OK ||
         (result->status == MM_VXP_INSTALL_EXISTING &&
          mm_vmm_package_catalog_find(catalog->entries, result->install.hash) == MM_VMM_NO_CATALOG_ENTRY))
-        refresh_installed_catalog(catalog, view, result);
+        refresh_installed_catalog(catalog, view, NULL, result);
 }
 
 void mm_vxp_installed_catalog_set_enabled(MMVxpInstalledCatalog *catalog, const char *id, int enabled,
@@ -751,7 +801,7 @@ void mm_vxp_installed_catalog_set_enabled(MMVxpInstalledCatalog *catalog, const 
         result->database = *mm_vxp_db_error(catalog->db);
         return;
     }
-    refresh_installed_catalog(catalog, view, result);
+    refresh_installed_catalog(catalog, view, NULL, result);
 }
 
 typedef struct DefaultMount
@@ -768,24 +818,13 @@ static int resolve_default(void *context, const char *id, MMMoviePackageEntry *e
     DefaultMount *mount = context;
     MMVxpCatalogResult *result = &mount->result->package;
     MMVxpInstalledMembers *members = mm_vxp_installed_catalog_resolve(mount->catalog, id, 0, mount->services, NULL, result);
-    const MMVmmPackageCatalog *entries = mm_vxp_installed_catalog_entries(mount->catalog);
-    const MMVmmCatalogEntry *identity;
     if (!members)
         return 0;
-    identity = mm_vmm_package_catalog_at(entries, mm_vmm_package_catalog_find(entries, result->install.hash));
-    if (!identity)
-    {
-        mm_vxp_installed_members_close(members);
-        result->status = MM_VXP_INSTALL_INVALID_ID;
-        return 0;
-    }
-    entry->id = identity->id;
-    entry->name = identity->name;
-    entry->installation = members;
+    mm_vxp_installed_movie_entry(members, entry);
     return 1;
 }
 
-static int read_default_members(void *context, const MMMoviePackageEntry *entry, MMVfsVisit *visit, void *reader)
+int mm_vxp_installed_movie_mounts(void *context, const MMMoviePackageEntry *entry, MMVfsVisit *visit, void *reader)
 {
     const MMVxpInstalledMembers *members = entry->installation;
     (void)context;
@@ -805,14 +844,8 @@ static int default_file_size(void *context, const char *location, MMVfsPosition 
 static int retain_default(void *context, const MMMoviePackageEntry *entry, MMVmmDependencyList *dependencies)
 {
     DefaultMount *mount = context;
-    const MMVxpInstalledMembers *members = entry->installation;
-    char *leaf, *path = path_buffer(members->directory, sizeof(archive_leaf), &leaf);
-    mount->result->archive = MM_VMM_NO_MEMORY;
-    if (!path)
-        return 0;
-    strcpy(leaf, archive_leaf);
-    mount->result->archive = mm_vmm_retain_archive_file(dependencies, entry->name, path);
-    free(path);
+    mount->result->archive = mm_vmm_retain_archive_file(dependencies, entry->name,
+                                                       mm_vxp_installed_movie_archive(NULL, entry));
     return mount->result->archive == MM_VMM_OK;
 }
 
@@ -820,7 +853,7 @@ MMVmmDependencyResult mm_vxp_installed_mount_defaults(MMVxpInstalledCatalog *cat
     MMVmmDependencyList *dependencies, const MMVxpInstallServices *services, MMVxpMountFileError *file_error,
     void *context, MMVxpDefaultMountResult *result)
 {
-    const MMMoviePackageFiles files = {read_default_members, default_file_size, 0};
+    const MMMoviePackageFiles files = {mm_vxp_installed_movie_mounts, default_file_size, 0};
     MMMoviePackageCatalog selection = {NULL, NULL, resolve_default, mm_vxp_installed_members_close};
     DefaultMount mount = {0};
     MMMoviePackageSelection *selected;

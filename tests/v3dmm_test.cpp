@@ -317,34 +317,39 @@ void MovieAdmissionTest(const fs::path &root, const std::string &bundleBytes, co
 
 void StudioBundleTest(const fs::path &root, const std::string &name, const V::Range &archive)
 {
-    StudioV3dmm::Installation installed, duplicate;
-    installed.hash = "fixture-package";
-    installed.name = name;
-    installed.archive = archive.file;
-    duplicate.name = V::Fold(name);
-    duplicate.hash = "duplicate-package";
-    duplicate.archive = root / "missing.vxp";
-    StudioV3dmm::MovieSelection selection(mm_movie_package_selection_create([](void *) {}),
-                                         mm_movie_package_selection_close);
-    const MMMoviePackageEntry rows[] = {{installed.hash.c_str(), installed.name.c_str(), &installed},
-                                       {duplicate.hash.c_str(), duplicate.name.c_str(), &duplicate}};
-    Check(bool(selection));
-    for (const auto &row : rows)
-        Check(mm_movie_package_selection_append(selection.get(), &row));
     auto libraries = V::CreateDependencies();
     Check(mm_vmm_dependency_list_add_library(libraries.get(), "Doraemon") &&
           mm_vmm_dependency_list_add_library(libraries.get(), "doraemon") &&
           mm_vmm_dependency_list_add_library(libraries.get(), "3DMM") &&
           mm_vmm_dependency_list_add_library(libraries.get(), "Pack\xe9"));
+    auto authored = V::CreateDependencies();
+    V::AppendDependency(*authored, name, archive);
+    fs::path installedArchive, duplicateArchive;
+    StudioV3dmm::MovieSelection selection(nullptr, mm_movie_package_selection_close);
+    {
+        StudioV3dmm::Store installed(root / "movie-store"), duplicate(root / "duplicate-movie-store");
+        selection = StudioV3dmm::ResolveMoviePackages(*authored, [](const char *) { return true; },
+            [&] { return &installed; }, libraries.get());
+        Check(mm_movie_package_selection_count(selection.get()) == 1);
+        const auto *row = mm_movie_package_selection_at(selection.get(), 0);
+        installedArchive = fs::u8path(mm_vxp_installed_movie_archive(nullptr, row));
+        auto same = duplicate.InstallMembers(*mm_vmm_dependency_list_at(authored.get(), 0));
+        MMMoviePackageEntry repeated;
+        mm_vxp_installed_movie_entry(same.get(), &repeated);
+        duplicateArchive = fs::u8path(mm_vxp_installed_movie_archive(nullptr, &repeated));
+        const auto folded = V::Fold(name);
+        repeated.name = folded.c_str();
+        repeated.id = "duplicate-package";
+        Check(mm_movie_package_selection_append(selection.get(), &repeated));
+        same.release();
+    }
     struct SaveFile
     {
         fs::path movie;
         std::exception_ptr error;
     } files{root / "fixture.3mm", {}};
     const MMMoviePackageHost host{
-        {[](void *, const MMMoviePackageEntry *, MMVfsVisit *, void *) -> int { return MM_VFS_OK; },
-         [](void *, const char *, MMVfsPosition *) -> int { return 0; }, 0},
-        nullptr, [](void *) {},
+        StudioV3dmm::PackageFileAccess::Services(true), nullptr, mm_vxp_installed_members_close,
         [](void *working, void *destination, MMMoviePackageWrite *write, void *context) -> int {
             auto &input = *static_cast<SaveFile *>(working);
             try
@@ -365,8 +370,17 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     Check(bool(vfs) && bool(state));
     MMMovieWorkingArchive working{};
     MMMovieContainer container{};
-    Check(mm_movie_package_open(state.get(), &working, 0, selection.get(), libraries.get(), nullptr,
+    StudioV3dmm::PackageFileAccess invalidPath{[](const char *) { throw std::runtime_error("Path rejected"); }, {}};
+    int mountError = MM_VFS_OK;
+    Check(mm_movie_package_open(state.get(), &working, 0, selection.get(), libraries.get(), &invalidPath,
+                               &container, &mountError) == MM_MOVIE_PACKAGE_MOUNT_FAILED && mountError == MM_VFS_IO);
+    Reject([&] { invalidPath.CheckMount(mountError); }, "Path rejected");
+    Check(!mm_vfs_mounted(vfs.get(), "v3dmm"));
+    StudioV3dmm::PackageFileAccess access;
+    Check(mm_movie_package_open(state.get(), &working, 0, selection.get(), libraries.get(), &access,
                                &container, nullptr) == MM_MOVIE_PACKAGE_CHANGED);
+    const auto *mounted = mm_vfs_resolve(vfs.get(), "v3dmm", "fixture.3cn");
+    Check(mounted && fs::u8path(mounted).parent_path() == installedArchive.parent_path());
     selection.release();
     libraries.release();
     const std::unique_ptr<void, void (*)(void *)> document(container.document, container.services->release);
@@ -378,10 +392,12 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     };
     const auto output = root / "studio-publication.vmm";
     Write(output, "before first save");
-    installed.archive = duplicate.archive;
+    const auto movedInstalled = root / "moved-installed.vxp";
+    fs::rename(installedArchive, movedInstalled);
     Reject([&] { save(output); }, "Cannot open v3dmm input");
     Check(Read(output) == "before first save" && !container.services->bundled(container.document));
-    installed.archive = archive.file;
+    fs::rename(movedInstalled, installedArchive);
+    fs::rename(duplicateArchive, root / "moved-duplicate.vxp");
     save(output);
     Check(container.services->bundled(container.document));
     const auto written = V::ReadBundle(output);
@@ -414,16 +430,16 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     Check(Read(published) == Read(output));
     Reject([&] { save(alias / ".." / movie.file.filename()); },
            "Cannot overwrite working movie");
-    Reject([&] { save(alias / ".." / archive.file.filename()); },
+    Reject([&] { save(alias / ".." / installedArchive.lexically_relative(root)); },
            "Cannot overwrite an expansion archive");
-    Check(Read(movie.file) == movieBytes && Read(archive.file) == archiveBytes);
+    Check(Read(movie.file) == movieBytes && Read(installedArchive) == archiveBytes);
     const auto hardlink = alias / "same-archive.vxp";
     std::error_code linkError;
-    fs::create_hard_link(archive.file, hardlink, linkError);
+    fs::create_hard_link(installedArchive, hardlink, linkError);
     if (!linkError)
     {
         Reject([&] { save(hardlink); }, "Cannot overwrite an expansion archive");
-        Check(fs::equivalent(archive.file, hardlink) && Read(hardlink) == archiveBytes);
+        Check(fs::equivalent(installedArchive, hardlink) && Read(hardlink) == archiveBytes);
     }
     const auto occupied = root / "directory-destination.vmm";
     fs::create_directory(occupied);
@@ -466,9 +482,15 @@ void NativeMountTest(const fs::path &root, const fs::path &wide)
     fs::create_directory(directory);
     Write(directory / leaf, "CHN2");
 
-    StudioV3dmm::Installation installation;
-    installation.memberDirectory = directory / "missing" / "..";
-    installation.files = StudioV3dmm::CreatePackageFiles();
+    struct MountFixture
+    {
+        std::string directory;
+        StudioV3dmm::PackageFiles files;
+    } installation{(directory / "missing" / "..").u8string(), StudioV3dmm::CreatePackageFiles()};
+    const auto read = [](void *, const MMMoviePackageEntry *row, MMVfsVisit *visit, void *receiver) -> int {
+        const auto &fixture = *static_cast<const MountFixture *>(row->installation);
+        return mm_vxp_read_mounts(fixture.files.get(), fixture.directory.c_str(), visit, receiver);
+    };
     const auto utf8 = leaf.u8string();
     const MMVxpFile member{"fixture.3cn", utf8.c_str(), "", "", {0, 0}, 0};
     const MMVxpFile ignored{"readme.txt", "absent.txt", "", "", {0, 0}, 0};
@@ -481,7 +503,8 @@ void NativeMountTest(const fs::path &root, const fs::path &wide)
     MM::Content::Vfs filesystem;
     const auto mount = [&] {
         StudioV3dmm::PackageFileAccess files;
-        const auto services = StudioV3dmm::PackageFileAccess::Services(false);
+        auto services = StudioV3dmm::PackageFileAccess::Services(false);
+        services.read = read;
         files.CheckMount(mm_movie_package_mount(filesystem.Handle(), selection.get(), &services, &files, nullptr));
     };
     mount();
@@ -489,7 +512,8 @@ void NativeMountTest(const fs::path &root, const fs::path &wide)
     Check(published == directory / leaf && Read(published) == "CHN2");
 
     StudioV3dmm::PackageFileAccess validation{[](const char *) { throw std::runtime_error("Path rejected"); }, {}};
-    const auto services = StudioV3dmm::PackageFileAccess::Services(true);
+    auto services = StudioV3dmm::PackageFileAccess::Services(true);
+    services.read = read;
     const auto status = mm_movie_package_mount(filesystem.Handle(), selection.get(), &services, &validation, nullptr);
     Check(status == MM_VFS_IO);
     Reject([&] { validation.CheckMount(status); }, "Path rejected");
@@ -498,7 +522,7 @@ void NativeMountTest(const fs::path &root, const fs::path &wide)
     MMVfsPosition size{18, 42};
     Check(!mm_vxp_mount_file_size(directory.u8string().c_str(), &size) && size.high == 18 && size.low == 42);
     Check(mm_vxp_mount_file_size(wide.u8string().c_str(), &size) && size.high == 1);
-    installation.memberDirectory = wide.parent_path();
+    installation.directory = wide.parent_path().u8string();
     installation.files = StudioV3dmm::CreatePackageFiles();
     const MMVxpFile oversized{"fixture.3cn", filename.c_str(), "", "", {0, 0}, 0};
     Check(mm_vxp_files_append(installation.files.get(), &oversized));

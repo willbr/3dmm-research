@@ -48819,3 +48819,27 @@ the recorded hashes and sizes. Both hosts reproduced their prior VMM seek
 images pixel for pixel and matched all 32 frame positions in the retained
 retail scene-cut trace. Studio matched all four retail sound requests.
 Marcus was relaunched. Evidence is in `tmp/c89-vxp-writable`.
+
+### Use C89 installed member views for Studio movies and VMM saves (10 December 2026)
+
+Studio's movie open, default and apply paths retain native member owners.
+The C89 mount reader uses their file rows while Studio validates the path
+against its legacy filename limits. The VMM save planner uses the retained
+views' package identities and UTF-8 archive paths.
+
+The Studio publication fixture opens native selections after closing their
+catalogues. It checks a rejected mount, a missing archive that leaves the
+previous output intact, and a successful retry. A later duplicate by
+display name has no readable archive. The saved VMM retains the first
+archive and matches the reference bundle byte for byte. Alias, hard-link,
+and atomic-publication checks also exercise the normal save path.
+
+Studio's full package workflow passed all nine checks with the stock-only
+blank VMM. Its `.3mm` payload is identical to the plain movie used by the
+workflow. The five saved VMMs matched the prior workflow's dependency
+names, order, and embedded archive hashes. Twelve selected x64 tests and
+six x86 tests passed. The changed C source passed strict C89 compilation
+for Linux x64. Both rebuilt hosts matched their prior VMM seek images pixel
+for pixel and all 32 frame positions in the retained retail scene-cut trace.
+Studio matched all four retail sound requests. Marcus was relaunched.
+Evidence is in `tmp/c89-vxp-movie-selection`.

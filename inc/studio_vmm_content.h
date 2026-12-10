@@ -11,8 +11,6 @@ namespace StudioV3dmm
 {
 using MovieSelection = std::unique_ptr<MMMoviePackageSelection, decltype(&mm_movie_package_selection_close)>;
 
-void ReleaseMovieInstallation(void *);
-
 // Bind native VMM file operations and translate the save diagnostics.
 void WriteMoviePackage(const std::filesystem::path &movie, const std::filesystem::path &destination,
                        MMMoviePackageWrite *, void *context);

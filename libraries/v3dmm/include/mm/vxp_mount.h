@@ -14,6 +14,10 @@ extern "C" {
 int mm_vxp_read_mounts(const MMVxpFiles *, const char *directory, MMVfsVisit *, void *);
 int mm_vxp_mount_file_size(const char *location, MMVfsPosition *);
 
+struct MMMoviePackageEntry;
+/* Read an entry backed by an installed member owner. */
+int mm_vxp_installed_movie_mounts(void *, const struct MMMoviePackageEntry *, MMVfsVisit *, void *);
+
 #ifdef __cplusplus
 }
 #endif

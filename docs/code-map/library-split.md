@@ -4171,6 +4171,11 @@ The optional listing visitor receives rows from the same database read
 that prepares the native identity snapshot. Studio publishes its display
 rows only after that read succeeds and takes ownership of verified member
 rows when resolving an installation.
+Active movie selections hold the native member owners. The C reader feeds
+their file rows into both hosts' mount transactions, and the VMM writer
+borrows each winning owner's UTF-8 archive path before retaining its source
+range. Display names, IDs and archive paths last for the member owner's
+lifetime, including after catalogue refresh or close.
 `vxp_install.c` also supplies mount rows to Studio and Marcus. It visits
 portable files in catalogue order and builds absolute paths from the flat
 stored filenames. The native file layer reports the full size to the

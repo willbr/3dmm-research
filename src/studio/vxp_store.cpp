@@ -198,7 +198,7 @@ MMVxpInstalledMembers *ResolveInstalledMembers(MMVxpInstalledCatalog &catalog, c
     InstallAccess access(root);
     const auto services = access.Services();
     MMVxpCatalogResult result;
-    std::unique_ptr<MMVxpInstalledMembers, decltype(&mm_vxp_installed_members_close)> members(
+    InstalledMembers members(
         mm_vxp_installed_catalog_resolve(&catalog, id, false, &services, nullptr, &result), mm_vxp_installed_members_close);
     CheckInstall(result.status, result.install, &result.database, access);
     return members.release();
@@ -256,6 +256,11 @@ const MMVmmPackageCatalog *Store::CatalogSnapshot() const
 
 Installation Store::Resolve(std::string hash, bool forceValidation)
 {
+    return DescribeMembers(ResolveMembers(std::move(hash), forceValidation));
+}
+
+InstalledMembers Store::ResolveMembers(std::string hash, bool forceValidation)
+{
     Require(HashIdentity(hash), "VXP is not installed");
     Require(mm_vmm_package_catalog_find(CatalogSnapshot(), hash.c_str()) != MM_VMM_NO_CATALOG_ENTRY,
             "VXP is not installed");
@@ -264,15 +269,22 @@ Installation Store::Resolve(std::string hash, bool forceValidation)
     CatalogView view{root, {}, {}};
     const auto visitor = view.Services();
     MMVxpCatalogResult outcome;
-    std::unique_ptr<MMVxpInstalledMembers, decltype(&mm_vxp_installed_members_close)> members(
+    InstalledMembers members(
         mm_vxp_installed_catalog_resolve(catalog.get(), hash.c_str(), forceValidation, &services, &visitor, &outcome),
         mm_vxp_installed_members_close);
     view.Publish(outcome, access, entries);
-    const auto slot = mm_vmm_package_catalog_find(CatalogSnapshot(), hash.c_str());
+    return members;
+}
+
+Installation Store::DescribeMembers(InstalledMembers members) const
+{
+    MMMoviePackageEntry selected;
+    mm_vxp_installed_movie_entry(members.get(), &selected);
+    const auto slot = mm_vmm_package_catalog_find(CatalogSnapshot(), selected.id);
     Require(slot != MM_VMM_NO_CATALOG_ENTRY, "VXP is not installed");
     auto result = entries[slot];
     result.memberDirectory = fs::u8path(mm_vxp_installed_members_directory(members.get()));
-    result.archive = result.memberDirectory / "package.vxp";
+    result.archive = fs::u8path(mm_vxp_installed_movie_archive(nullptr, &selected));
     result.files = PackageFiles(mm_vxp_installed_members_take_files(members.get()), mm_vxp_files_close);
     return result;
 }
@@ -280,14 +292,19 @@ Installation Store::Install(const MM::V3dmm::Range &source)
 {
     auto input = V::CreateDependencies();
     V::AppendDependency(*input, "VXP", source);
+    return DescribeMembers(InstallMembers(*mm_vmm_dependency_list_at(input.get(), 0)));
+}
+
+InstalledMembers Store::InstallMembers(const MMVmmRetainedDependency &source)
+{
     InstallAccess access(root);
     const auto services = access.Services();
     CatalogView view{root, {}, {}};
     const auto visitor = view.Services();
     MMVxpCatalogResult result;
-    mm_vxp_installed_catalog_install(catalog.get(), mm_vmm_dependency_list_at(input.get(), 0), &services, &visitor, &result);
+    mm_vxp_installed_catalog_install(catalog.get(), &source, &services, &visitor, &result);
     view.Publish(result, access, entries);
-    return Resolve(result.install.hash);
+    return ResolveMembers(result.install.hash);
 }
 void Store::SetEnabled(const std::string &hash, bool enabled)
 {

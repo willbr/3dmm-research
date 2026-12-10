@@ -11,6 +11,7 @@ struct MMVxpInstalledMembers;
 namespace StudioV3dmm
 {
 using InstalledCatalog = std::unique_ptr<MMVxpInstalledCatalog, void (*)(MMVxpInstalledCatalog *)>;
+using InstalledMembers = std::unique_ptr<MMVxpInstalledMembers, void (*)(void *)>;
 InstalledCatalog OpenInstalledCatalog(const std::filesystem::path &root);
 MMVxpInstalledMembers *ResolveInstalledMembers(MMVxpInstalledCatalog &, const char *id);
 
@@ -33,6 +34,7 @@ class Store
     std::filesystem::path root;
     std::vector<Installation> entries;
     InstalledCatalog catalog;
+    Installation DescribeMembers(InstalledMembers) const;
 
   public:
     explicit Store(std::filesystem::path directory);
@@ -49,9 +51,11 @@ class Store
         return root;
     }
     Installation Install(const MM::V3dmm::Range &source);
+    InstalledMembers InstallMembers(const MMVmmRetainedDependency &source);
     // Metadata listing performs no package I/O. Resolve only applied packages;
     // unchanged, previously verified files reuse their persisted fingerprints.
     Installation Resolve(std::string hash, bool forceValidation = false);
+    InstalledMembers ResolveMembers(std::string hash, bool forceValidation = false);
     void SetEnabled(const std::string &hash, bool enabled);
 };
 } // namespace StudioV3dmm
