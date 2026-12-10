@@ -59,7 +59,7 @@ struct Test
     Scene scenes[32];
     int used, fail, failures, skip;
     int autosaves, reads, starts, seeks, stops, memory, changes, sound, invalidates;
-    int position_seeks;
+    int position_seeks, scope_calls, scope_error;
     MMI32 invalidated_frame;
     MMSceneOwner runtime_owner;
     int runtime_starts, runtime_seeks, hidden_actors, scene_loaded;
@@ -422,18 +422,51 @@ static int clean(Test *t)
             return 0;
     return 1;
 }
+static int with_test_scenes(void *p, MMMovieSceneOperation operation, void *request)
+{
+    Test *t = p;
+    ++t->scope_calls;
+    return t->scope_error ? t->scope_error : operation(request, &t->s);
+}
+static int scene_command(Test *t, MMMovieSceneCommand command, MMI32 index, MMI32 frame)
+{
+    const int calls = t->scope_calls;
+    const int result = mm_movie_scene_command(t, with_test_scenes, command, index, frame);
+    if (t->scope_calls != calls + 1)
+        abort();
+    return result;
+}
+static int command_rejection(void)
+{
+    Test t;
+    init(&t, 2, 0);
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_SWITCH, -2, 0));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_SWITCH, 2, 0));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_NEW, 3, 0));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 2, 0));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE_UNDOABLE, -1, 0));
+    t.scope_error = -31;
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_SWITCH, 1, 0) == -31);
+    CHECK(t.state.index == 0 && t.state.open == &t.scenes[0] && t.data.sceneCount == 2);
+    CHECK(!t.autosaves && !t.stops && !t.reads && t.used == 1 && !t.removes && !t.undo_refs);
+    CHECK(clean(&t));
+    init(&t, 2, 0);
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_CLOSE, 0, 0) && !t.state.open && t.state.index == -1);
+    CHECK(t.autosaves == 1 && !t.stops && !t.memory && clean(&t));
+    return 0;
+}
 static int switching(void)
 {
     Test t;
     int fault, attempts;
     init(&t, 3, 0);
-    CHECK(mm_movie_scene_switch(0, &t.s) && t.autosaves == 0 && t.stops == 0);
-    CHECK(mm_movie_scene_switch(-1, &t.s) && !t.state.open && t.state.index == -1);
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_SWITCH, 0, 0) && t.autosaves == 0 && t.stops == 0);
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_SWITCH, -1, 0) && !t.state.open && t.state.index == -1);
     CHECK(t.autosaves == 1 && t.stops == 1 && t.memory == 1 && t.changes == 0 && clean(&t));
     init(&t, 3, 0);
     t.fail = AUTO;
     t.failures = 1;
-    CHECK(!mm_movie_scene_switch(1, &t.s) && t.state.index == 0 && t.stops == 0 && t.reads == 0);
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_SWITCH, 1, 0) && t.state.index == 0 && t.stops == 0 && t.reads == 0);
     CHECK(t.scenes[0].refs == 1 && clean(&t));
     for (fault = READ; fault <= SEEK; ++fault)
         for (attempts = 1; attempts <= 2; ++attempts)
@@ -441,7 +474,7 @@ static int switching(void)
             init(&t, 3, 0);
             t.fail = fault;
             t.failures = attempts;
-            CHECK(!mm_movie_scene_switch(1, &t.s));
+            CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_SWITCH, 1, 0));
             CHECK(t.reads == 2 && t.stops == 1 && t.memory == 1 && t.autosaves == 1);
             CHECK(t.state.index == (attempts == 1 ? 0 : -1));
             CHECK((t.state.open != 0) == (attempts == 1));
@@ -456,7 +489,7 @@ static int switching(void)
     init(&t, 3, -1);
     t.fail = READ;
     t.failures = 1;
-    CHECK(!mm_movie_scene_switch(1, &t.s) && t.reads == 1 && t.changes == 1 && clean(&t));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_SWITCH, 1, 0) && t.reads == 1 && t.changes == 1 && clean(&t));
     return 0;
 }
 static int seek_rewind_frame(void *p)
@@ -473,28 +506,28 @@ static int rewinding(void)
     init(&t, 2, 0);
     t.s.seek_first = seek_rewind_frame;
     ((Scene *)t.state.open)->frame = 45;
-    CHECK(mm_movie_scene_rewind(&t.s) && t.state.index == 0 && t.seeks == 1);
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REWIND, 0, 0) && t.state.index == 0 && t.seeks == 1);
     CHECK(((Scene *)t.state.open)->frame == -3 && !t.reads && !t.invalidates && clean(&t));
 
     init(&t, 2, 1);
     t.s.seek_first = seek_rewind_frame;
-    CHECK(mm_movie_scene_rewind(&t.s) && t.state.index == 0 && t.seeks == 2);
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REWIND, 0, 0) && t.state.index == 0 && t.seeks == 2);
     CHECK(((Scene *)t.state.open)->frame == -3 && t.reads == 1 && t.invalidates == 1 && clean(&t));
 
     init(&t, 2, 1);
     t.fail = READ;
     t.failures = 1;
-    CHECK(!mm_movie_scene_rewind(&t.s) && t.state.index == 1 && t.seeks == 1 && t.reads == 2);
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REWIND, 0, 0) && t.state.index == 1 && t.seeks == 1 && t.reads == 2);
     CHECK(t.invalidates == 1 && clean(&t));
 
     init(&t, 2, 1);
     t.fail = SEEK;
     t.failures = t.skip = 1;
-    CHECK(!mm_movie_scene_rewind(&t.s) && t.state.index == 0 && t.seeks == 2);
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REWIND, 0, 0) && t.state.index == 0 && t.seeks == 2);
     CHECK(t.invalidates == 1 && clean(&t));
 
     init(&t, 0, -1);
-    CHECK(!mm_movie_scene_rewind(&t.s) && !t.reads && !t.seeks && !t.invalidates && clean(&t));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REWIND, 0, 0) && !t.reads && !t.seeks && !t.invalidates && clean(&t));
     return 0;
 }
 static int setting_position(void)
@@ -502,33 +535,33 @@ static int setting_position(void)
     Test t;
     init(&t, 3, 0);
     t.s.seek_frame = seek_position;
-    CHECK(!mm_movie_scene_set_position(-1, 4, &t.s));
-    CHECK(!mm_movie_scene_set_position(3, 4, &t.s));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_POSITION, -1, 4));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_POSITION, 3, 4));
     CHECK(t.state.index == 0 && t.state.open == &t.scenes[0] && !t.autosaves &&
           !t.position_seeks && !t.invalidates);
 
-    CHECK(mm_movie_scene_set_position(0, -3, &t.s));
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_POSITION, 0, -3));
     CHECK(t.position_seeks == 1 && t.invalidates == 1 && t.invalidated_frame == -3 && !t.reads);
-    CHECK(mm_movie_scene_set_position(2, 17, &t.s));
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_POSITION, 2, 17));
     CHECK(t.state.index == 2 && t.state.open != &t.scenes[0] && t.scenes[0].closed);
     CHECK(t.position_seeks == 2 && t.seeks == 1 && t.invalidates == 3 && t.invalidated_frame == 17);
 
     t.fail = SEEK_POSITION;
     t.failures = 1;
-    CHECK(!mm_movie_scene_set_position(1, 4, &t.s));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_POSITION, 1, 4));
     CHECK(t.state.index == 1 && t.position_seeks == 3 && t.invalidates == 4 && t.invalidated_frame == 0);
-    CHECK(mm_movie_scene_set_position(1, 4, &t.s));
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_POSITION, 1, 4));
     CHECK(t.position_seeks == 4 && t.invalidates == 5 && t.invalidated_frame == 4);
 
     t.fail = READ;
     t.failures = 1;
-    CHECK(!mm_movie_scene_set_position(0, 10, &t.s));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_POSITION, 0, 10));
     CHECK(t.state.index == 1 && t.position_seeks == 4 && t.invalidates == 6 && t.invalidated_frame == 0);
     CHECK(clean(&t));
 
     init(&t, 0, -1);
     t.s.seek_frame = seek_position;
-    CHECK(!mm_movie_scene_set_position(0, 1, &t.s) && !t.reads && !t.position_seeks && !t.invalidates);
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_POSITION, 0, 1) && !t.reads && !t.position_seeks && !t.invalidates);
     CHECK(clean(&t));
     return 0;
 }
@@ -595,11 +628,11 @@ static int typed_runtime(void)
     CHECK(mm_scene_track_init(starts, NULL, 0) && mm_scene_track_init(frames, NULL, 0));
     CHECK(mm_scene_track_insert(starts, 0, sizeof(pause), pause, &start_event));
     CHECK(mm_scene_track_insert(frames, 0, sizeof(sound), &sound, &sound_event));
-    CHECK(mm_movie_scene_switch(0, &t.s) && t.runtime_starts == 1 && t.runtime_seeks == 1 && !t.sound);
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_SWITCH, 0, 0) && t.runtime_starts == 1 && t.runtime_seeks == 1 && !t.sound);
     CHECK(t.runtime_marker_count == 2 && t.runtime_markers[0] == 1 && t.runtime_markers[1] == 1);
     CHECK(t.change_index[0] == -1 && t.change_open[0] && t.runtime_owner.data.currentFrame == -3);
-    CHECK(mm_movie_scene_set_position(0, 7, &t.s) && t.runtime_owner.data.currentFrame == 7);
-    CHECK(mm_movie_scene_rewind(&t.s) && t.runtime_owner.data.currentFrame == -3);
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_POSITION, 0, 7) && t.runtime_owner.data.currentFrame == 7);
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REWIND, 0, 0) && t.runtime_owner.data.currentFrame == -3);
     CHECK(t.runtime_marker_count == 4 && !t.runtime_markers[2] && t.runtime_markers[3] == 1);
     CHECK(t.runtime_starts == 1 && t.runtime_seeks == 3 && t.reads == 1 && t.invalidates == 2 && clean(&t));
     mm_scene_track_dispose(starts);
@@ -638,7 +671,7 @@ static int typed_close_retry(void)
     CHECK(mm_scene_member_append(&t.runtime_owner, MM_SCENE_ACTORS, &t));
     t.fail = SEEK;
     t.failures = 1;
-    CHECK(!mm_movie_scene_switch(1, &t.s) && t.used == 3 && t.state.open == &t.scenes[2] && t.state.index == 0);
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_SWITCH, 1, 0) && t.used == 3 && t.state.open == &t.scenes[2] && t.state.index == 0);
     CHECK(t.hidden_actors == 2 && t.scenes[0].closed == 1 && t.scenes[1].closed == 1);
     CHECK(!t.scenes[2].closed && t.sound == 1 && t.invalidates == 1);
     CHECK(clean(&t) && t.hidden_actors == 3 && t.scenes[2].closed == 1);
@@ -674,8 +707,8 @@ static int typed_scene_creation(void)
     t.s.owners.loaded = notify_scene_loaded;
     t.fail = CREATE;
     t.failures = 1;
-    CHECK(!mm_movie_scene_new(0, &t.s) && !t.scene_loaded && !t.used);
-    CHECK(mm_movie_scene_new(0, &t.s) && t.scene_loaded == 1 && t.data.sceneCount == 1 && t.state.index == 0);
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_NEW, 0, 0) && !t.scene_loaded && !t.used);
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_NEW, 0, 0) && t.scene_loaded == 1 && t.data.sceneCount == 1 && t.state.index == 0);
     CHECK(t.scenes[0].closed == 2 && clean(&t));
     return 0;
 }
@@ -722,13 +755,13 @@ static int insertion(void)
     init(&t, 0, -1);
     t.fail = CREATE;
     t.failures = 1;
-    CHECK(!mm_movie_scene_new(0, &t.s) && t.used == 0 && clean(&t));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_NEW, 0, 0) && t.used == 0 && clean(&t));
     init(&t, 0, -1);
-    CHECK(mm_movie_scene_new(0, &t.s) && t.scenes[0].closed == 2 && clean(&t));
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_NEW, 0, 0) && t.scenes[0].closed == 2 && clean(&t));
     init(&t, 3, 2);
     t.fail = ORDER_ALLOC;
     t.failures = 1;
-    CHECK(!mm_movie_scene_new(0, &t.s) && t.data.sceneCount == 3 && t.state.index == 2 && !t.saves && !t.dirty);
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_NEW, 0, 0) && t.data.sceneCount == 3 && t.state.index == 2 && !t.saves && !t.dirty);
     CHECK(t.archive.count == 4 && fixture_scene_slot(&t.archive, 100) == 0 &&
           fixture_scene_slot(&t.archive, 101) == 1 && fixture_scene_slot(&t.archive, 102) == 2 && clean(&t));
     init(&t, 3, 2);
@@ -736,9 +769,9 @@ static int insertion(void)
     edit = edit_archive(&t);
     t.archive.before_insert = NULL;
     CHECK(mm_chunk_adopt(&edit, MM_MOVIE_CHUNK, FIXTURE_MOVIE_ROOT, &other, 1) == MM_CHUNK_OK);
-    CHECK(mm_movie_scene_new(0, &t.s) && fixture_scene_slot(&t.archive, other.number) == 1 &&
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_NEW, 0, 0) && fixture_scene_slot(&t.archive, other.number) == 1 &&
           fixture_scene_slot(&t.archive, 100) == 1 && fixture_scene_slot(&t.archive, 102) == 3);
-    CHECK(mm_movie_scene_remove(0, &t.s) && fixture_scene_slot(&t.archive, other.number) == 1 &&
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 0, 0) && fixture_scene_slot(&t.archive, other.number) == 1 &&
           fixture_scene_slot(&t.archive, 100) == 0 && fixture_scene_slot(&t.archive, 102) == 2 && clean(&t));
     return 0;
 }
@@ -755,7 +788,7 @@ static int removal(void)
     for (i = 0; i < 3; ++i)
     {
         init(&t, 3, i);
-        CHECK(mm_movie_scene_remove(i, &t.s));
+        CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, i, 0));
         CHECK(t.data.sceneCount == 2 && t.state.index == (i < 2 ? i : 1));
         CHECK(t.removes == 1 && t.deletes == 1 && t.saves == 1 && t.dirty == 1);
         CHECK(t.archive.count == 3 && fixture_scene_slot(&t.archive, 100 + i) == -1);
@@ -764,20 +797,20 @@ static int removal(void)
         CHECK(clean(&t));
     }
     init(&t, 1, 0);
-    CHECK(mm_movie_scene_remove(0, &t.s) && t.data.sceneCount == 0 && !t.state.open && !t.dirty && clean(&t));
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 0, 0) && t.data.sceneCount == 0 && !t.state.open && !t.dirty && clean(&t));
     init(&t, 3, 0);
     t.fail = TEMP;
     t.failures = 1;
-    CHECK(!mm_movie_scene_remove(1, &t.s) && t.state.index == 0 && t.reads == 0 && clean(&t));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 1, 0) && t.state.index == 0 && t.reads == 0 && clean(&t));
     init(&t, 3, 0);
     t.fail = READ;
     t.failures = 1;
-    CHECK(!mm_movie_scene_remove(1, &t.s) && t.state.index == 0 && t.reads == 2 && !t.deletes && clean(&t));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 1, 0) && t.state.index == 0 && t.reads == 2 && !t.deletes && clean(&t));
     init(&t, 3, 0);
     edit = edit_archive(&t);
     t.archive.before_unlink = NULL;
     CHECK(mm_chunk_unlink(&edit, MM_MOVIE_CHUNK, FIXTURE_MOVIE_ROOT, &missing) == MM_CHUNK_OK);
-    CHECK(!mm_movie_scene_remove(0, &t.s) && t.state.index == 0 && t.data.sceneCount == 3 &&
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 0, 0) && t.state.index == 0 && t.data.sceneCount == 3 &&
           t.missing == 1 && !t.deletes && !t.removes && clean(&t));
     init(&t, 3, 0);
     fixture_chunk_add(&t.archive, BKGD, background.number);
@@ -787,13 +820,13 @@ static int removal(void)
     t.fail = PRESERVE_MATERIALS;
     t.failures = 1;
     t.skip = 1;
-    CHECK(!mm_movie_scene_remove(1, &t.s) && t.state.index == 0 && t.data.sceneCount == 3 && !t.removes &&
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 1, 0) && t.state.index == 0 && t.data.sceneCount == 3 && !t.removes &&
           !t.deletes && !t.saves && !t.dirty && !t.failures);
     index = chunks(&t);
     CHECK(mm_chunk_at(&index, 0, &asset) == MM_CHUNK_OK && asset.type == BKGD && !asset.flags &&
           asset.parent_count == 1 && fixture_scene_slot(&t.archive, 101) == 1);
     t.fail = 0;
-    CHECK(mm_movie_scene_remove(1, &t.s) && t.data.sceneCount == 2 && t.state.index == 1);
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 1, 0) && t.data.sceneCount == 2 && t.state.index == 1);
     index = chunks(&t);
     CHECK(mm_chunk_find(&index, SCEN, 101, &row) == MM_CHUNK_NOT_FOUND &&
           mm_chunk_at(&index, 0, &asset) == MM_CHUNK_OK && asset.type == BKGD &&
@@ -801,14 +834,14 @@ static int removal(void)
     init(&t, 3, 0);
     t.fail = READ;
     t.failures = 1;
-    CHECK(mm_movie_scene_remove(0, &t.s) && t.data.sceneCount == 2 && !t.state.open && t.errors == 1 && t.dirty == 1 &&
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE, 0, 0) && t.data.sceneCount == 2 && !t.state.open && t.errors == 1 && t.dirty == 1 &&
           clean(&t));
     for (i = 0; i < 2; ++i)
     {
         Scene *captured;
         init(&t, 3, i);
         captured = i ? &t.scenes[1] : t.state.open;
-        CHECK(mm_movie_scene_remove_undoable(0, &t.s));
+        CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE_UNDOABLE, 0, 0));
         CHECK(t.data.sceneCount == 2 && t.undo.operation == MM_MOVIE_REMOVE_SCENE && t.undo.index == 0 &&
               !captured->refs && t.undo_refs == 1 && t.snapshot_file.refs == 1 && t.snapshot_writes == 1 &&
               has_snapshot(t.undo.saved.snapshot.archive, 40));
@@ -817,25 +850,25 @@ static int removal(void)
     init(&t, 3, 0);
     t.fail = UNDO;
     t.failures = 1;
-    CHECK(mm_movie_scene_remove_undoable(0, &t.s) && t.data.sceneCount == 3 && !t.removes && clean(&t));
+    CHECK(scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE_UNDOABLE, 0, 0) && t.data.sceneCount == 3 && !t.removes && clean(&t));
     init(&t, 3, 0);
     t.fail = ADD_UNDO;
     t.failures = 1;
-    CHECK(!mm_movie_scene_remove_undoable(0, &t.s) && t.data.sceneCount == 3 && !t.undo_refs && clean(&t));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE_UNDOABLE, 0, 0) && t.data.sceneCount == 3 && !t.undo_refs && clean(&t));
     init(&t, 3, 0);
     t.fail = TEMP;
     t.failures = 1;
-    CHECK(!mm_movie_scene_remove_undoable(0, &t.s) && t.data.sceneCount == 3 && t.cleared == 1 && clean(&t));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE_UNDOABLE, 0, 0) && t.data.sceneCount == 3 && t.cleared == 1 && clean(&t));
     init(&t, 3, 1);
     t.fail = START;
     t.failures = 1;
-    CHECK(!mm_movie_scene_remove_undoable(0, &t.s) && !t.undo_refs && clean(&t));
+    CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE_UNDOABLE, 0, 0) && !t.undo_refs && clean(&t));
     for (i = SNAPSHOT_OPEN; i <= SNAPSHOT_WRITE; ++i)
     {
         init(&t, 3, 0);
         t.fail = i;
         t.failures = 1;
-        CHECK(!mm_movie_scene_remove_undoable(0, &t.s) && t.state.index == 0 && t.data.sceneCount == 3 &&
+        CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_REMOVE_UNDOABLE, 0, 0) && t.state.index == 0 && t.data.sceneCount == 3 &&
               !t.removes && !t.undo_refs && !t.snapshot_file.refs && clean(&t));
     }
     return 0;
@@ -2091,7 +2124,7 @@ static int remove_materials(void)
 
 int main(void)
 {
-    if (switching() || rewinding() || setting_position() || typed_runtime() || typed_close_retry() ||
+    if (command_rejection() || switching() || rewinding() || setting_position() || typed_runtime() || typed_close_retry() ||
         typed_scene_creation() || insertion() || removal() ||
         remove_materials() || undoing() ||
         undo_insertion_ownership() ||

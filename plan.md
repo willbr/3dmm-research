@@ -5619,9 +5619,14 @@ application and imported actor remapping. The open scene's C89 owner supplies
 its transition. The scope supplies the working archive, scene lifetime and
 movie notifications.
 
-Next, move standalone blank scene creation, scene switching and removal,
-and rewind onto the same scope. Verify frame and sound effects when scene
-navigation fails, including removal undo and redo.
+Standalone blank scene creation, scene switching and removal, positioning,
+closing, and rewind now use the shared movie scene dispatch. Playback startup
+borrows the scope from the render host, and scene changes during playback
+use the same switch command as Studio navigation.
+
+Next, bind movie open and disposal to the same scene scope and its working
+save. Verify failed-open cleanup, release order, sound shutdown and the
+working archive across document close and reopen.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -5486,13 +5486,13 @@ final C-only facade integration remain work.
 ### Movie scene-container control and undo
 
 `movie_scene.c` owns the current scene reference/index and the control flow for
-close, switch, new/insert, remove, undoable remove and scene undo/redo. Native
-Movie methods validate typed inputs and supply Scene, file, reference, sound,
-client, undo-list and memory-pressure services. Scene storage and native undo
-objects remain temporary representations; the callback operations use the C
-Scene and collection modules described above.
-Composition still publishes its reordered index directly into this state through
-the temporary native facade; its broader transaction has not been converted.
+close, switch, new/insert, remove, undoable remove and scene undo/redo. The
+scoped command validates scene indices and dispatches on one borrowed movie
+and working archive. Native Movie methods supply file, reference, sound,
+client, undo-list and memory-pressure services. Playback startup borrows the
+render host's scope for rewind and scene preparation. Render-time switching
+uses the same command as Studio navigation. Composition publishes the reordered
+index into the scoped scene state.
 
 Switching autosaves before closing, stops looping wave sounds, and retries the
 previous scene after read/start/first-frame failure. Scene publication precedes
@@ -5502,10 +5502,10 @@ with the scene. Child IDs move backward for insertion and forward for removal.
 Successful insertion ignores archive-save and roll-call-add failures, updates
 dirty/client state, then plays or flushes preview sound.
 
-Failure prefixes deliberately retain the original behavior: failed adoption
-keeps the incremented scene count; failure opening the inserted child decrements
-it, removes the child, saves and attempts another scene. Removing the final scene
-returns before marking dirty. A failed undo allocation returns success without
+Insertion reserves and applies the archive splice before increasing the scene
+count. Failure opening the inserted child rolls back the splice and restores the
+previous selection when rollback succeeds. Removing the final scene returns
+before marking dirty. A failed undo allocation returns success without
 removing the scene; read/start/hide work for an unopened scene has already occurred.
 Undo-list commit failure releases both owners, and failed core removal clears
 the committed undo. Insertion redo creates a new scene and uses the same bound

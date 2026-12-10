@@ -46644,3 +46644,41 @@ Marcus run and the fresh Studio and retail runs. Continuous image alignment
 remains unverified for this retry.
 
 Evidence is in `tmp/c89-scene-compose-scope`.
+
+## C89 scoped scene navigation and rewind (10 December 2026)
+
+Studio creates blank scenes, switches, seeks, rewinds, closes and removes
+scenes through the shared C89 scene dispatcher. Playback startup and
+render-time scene changes borrow the render host's scene scope. C fixtures
+exercise out-of-range indices and a refused scope, autosave failure before
+closing, restoration after read/start/seek failure, sound refresh, and scene
+removal history.
+
+All 30 selected SDL x64 and 28 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. The V3dmm test also passed. The
+1,064-byte native movie scene trace matched on SDL x64 and Classic x86,
+along with composition, edit, content and 15 actor and caption traces.
+Studio and Marcus rebuilt, and Marcus relaunched.
+
+Live Studio removed the middle scene, undid and redid the removal from
+another scene, and reopened all three restored scenes. It played the same
+15 positions and one sampled cue on the restored scene. The movie bytes
+and live observations matched the baseline. Normal Play from the ending
+frame reproduced the opening hold at frames -2 and 1 and the speech
+request at frame 1.
+
+Suite `20261210T071324Z-d9ec3689` completed 12 runs across the restored
+movie and the two-scene MIDI movie. Both ports matched all 33 retail seek
+images and the order of all 33 playback positions. Studio matched the
+three retail sound requests. Studio's restored-scene audio matched the
+pre-change build across all 10,449 sample frames after trimming silence.
+The MIDI movie repeated the previous seek images and playback verdicts.
+SDL timing and both ports' mixed PCM differed from retail. Marcus timing,
+sound request observation, and both ports' continuous image alignment
+remained inconclusive.
+
+Suite `20261210T071437Z-b0397b69` checked all 12 negative-opening frames.
+Studio and Marcus agreed on every canvas, each one pixel away from retail.
+The pre-change Studio binary reproduced all 12 canvas hashes.
+
+Evidence is in `tmp/c89-scene-command-scope`.

@@ -859,14 +859,12 @@ bool Movie::FSwitchScen(long iscen)
     AssertThis(0);
     Assert(iscen == ivNil || FIn(iscen, 0, Cscen()), "iscen out of range");
     Assert(iscen == ivNil || _data.resources, "Invalid save file");
-    SceneHost host(this);
-    return mm_movie_scene_switch(iscen, &host.scenes) != 0;
+    return mm_movie_scene_command(this, _WithScenes, MM_MOVIE_SCENE_CMD_SWITCH, iscen, 0) > 0;
 }
 
 bool Movie::_FRewind(void)
 {
-    SceneHost host(this);
-    return mm_movie_scene_rewind(&host.scenes) != 0;
+    return mm_movie_scene_command(this, _WithScenes, MM_MOVIE_SCENE_CMD_REWIND, 0, 0) > 0;
 }
 
 /****************************************************
@@ -884,8 +882,7 @@ bool Movie::FNewScenInsCore(long iscen)
 {
     AssertThis(0);
     AssertIn(iscen, 0, Cscen() + 1);
-    SceneHost host(this);
-    return mm_movie_scene_new(iscen, &host.scenes) != 0;
+    return mm_movie_scene_command(this, _WithScenes, MM_MOVIE_SCENE_CMD_NEW, iscen, 0) > 0;
 }
 
 /******************************************************************************
@@ -952,8 +949,7 @@ bool Movie::FRemScenCore(long iscen)
     AssertThis(0);
     AssertIn(iscen, 0, Cscen());
     Assert(_data.resources, "Bad working file.");
-    SceneHost host(this);
-    return mm_movie_scene_remove(iscen, &host.scenes) != 0;
+    return mm_movie_scene_command(this, _WithScenes, MM_MOVIE_SCENE_CMD_REMOVE, iscen, 0) > 0;
 }
 
 /****************************************************
@@ -974,8 +970,7 @@ bool Movie::FRemScen(long iscen)
 {
     AssertThis(0);
     AssertIn(iscen, 0, Cscen());
-    SceneHost host(this);
-    return mm_movie_scene_remove_undoable(iscen, &host.scenes) != 0;
+    return mm_movie_scene_command(this, _WithScenes, MM_MOVIE_SCENE_CMD_REMOVE_UNDOABLE, iscen, 0) > 0;
 }
 
 /****************************************************
@@ -1131,8 +1126,7 @@ bool Movie::FChangeActrTdt(PActor pactr, PString pstn, long tdts, PTAG ptagTdf, 
 bool Movie::_FCloseCurrentScene(void)
 {
     AssertThis(0);
-    SceneHost host(this);
-    return mm_movie_scene_close(&host.scenes) != 0;
+    return mm_movie_scene_command(this, _WithScenes, MM_MOVIE_SCENE_CMD_CLOSE, 0, 0) > 0;
 }
 
 /****************************************************
@@ -1811,10 +1805,9 @@ MMAlarmPlaybackServices Movie::_AlarmServices(AlarmHost *host)
 void Movie::Play()
 {
     AssertThis(0);
-    SceneHost scenes(this);
     RenderHost host(this);
     const MMMoviePlayServices services{
-        this, &scenes.scenes, &host.render,
+        this, &host.render,
         [](void *) { return CurrentStudioPreferences().PlaybackFps(); },
         [](void *scene, MMSceneSelectionServices *selection) {
             *selection = static_cast<PScene>(scene)->_SelectionServices();
@@ -1906,10 +1899,7 @@ Movie::RenderHost::RenderHost(PMovie movie)
         },
         [](void *context, MMMovieSceneOperation run, void *request) {
             auto &h = *static_cast<AlarmHost *>(context);
-            return h.Guard([&] {
-                SceneHost movieScenes(h.movie);
-                return run(request, &movieScenes.scenes);
-            });
+            return h.Guard([&] { return _WithScenes(h.movie, run, request); });
         },
         [](void *context, void *scene, MMSceneRuntimeApply apply, void *request) {
             return static_cast<AlarmHost *>(context)->Guard([&] {
@@ -2726,8 +2716,7 @@ long Movie::LwQueryLocation(long lwType, long lwId)
 long Movie::LwSetMoviePos(long lwScene, long lwFrame)
 {
     AssertThis(0);
-    SceneHost host(this);
-    return mm_movie_scene_set_position(lwScene, lwFrame, &host.scenes) ? 0 : -1;
+    return mm_movie_scene_command(this, _WithScenes, MM_MOVIE_SCENE_CMD_POSITION, lwScene, lwFrame) > 0 ? 0 : -1;
 }
 
 /***************************************************************************

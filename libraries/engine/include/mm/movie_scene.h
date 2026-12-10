@@ -102,6 +102,19 @@ extern "C"
     /* Borrow the movie scene services and save scratch for one guarded operation. */
     typedef int (*MMMovieSceneOperation)(void *, const MMMovieSceneServices *);
     typedef int (*MMMovieSceneScope)(void *, MMMovieSceneOperation, void *request);
+    typedef enum MMMovieSceneCommand
+    {
+        MM_MOVIE_SCENE_CMD_SWITCH,
+        MM_MOVIE_SCENE_CMD_POSITION,
+        MM_MOVIE_SCENE_CMD_REWIND,
+        MM_MOVIE_SCENE_CMD_CLOSE,
+        MM_MOVIE_SCENE_CMD_NEW,
+        MM_MOVIE_SCENE_CMD_REMOVE,
+        MM_MOVIE_SCENE_CMD_REMOVE_UNDOABLE
+    } MMMovieSceneCommand;
+    /* Index is zero-based. Switch accepts -1 to close, and new accepts the
+     * scene count to append. Position also takes an absolute frame. */
+    int mm_movie_scene_command(void *movie, MMMovieSceneScope, MMMovieSceneCommand, MMI32 index, MMI32 frame);
     /* Valid scene indices, an initialized owner, synchronous callbacks and stable
      * service storage are required. Nested scene helpers may use the same state;
      * client notifications must not re-enter editing. close releases one reference

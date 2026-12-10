@@ -286,9 +286,20 @@ static void dispatch_frame_sounds(MMFrameSoundQueue *sounds, int enabled)
         mm_frame_sound_queue_clear(sounds);
 }
 
-int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, const MMMoviePlayServices *s)
+typedef struct MoviePlay
 {
-    const MMMovieScenes *scenes = s->scenes->state;
+    MMMovieRuntime *runtime;
+    MMPlaybackState *playback;
+    const MMMoviePlayServices *services;
+} MoviePlay;
+
+static int play_in_scope(void *context, const MMMovieSceneServices *scene_services)
+{
+    const MoviePlay *request = context;
+    MMMovieRuntime *runtime = request->runtime;
+    MMPlaybackState *playback = request->playback;
+    const MMMoviePlayServices *s = request->services;
+    const MMMovieScenes *scenes = scene_services->state;
     const MMAlarmPlaybackServices *alarm = s->render->alarm;
     MMFrameSoundQueue *sounds = &runtime->sounds;
     MMPlayEvaluator evaluator;
@@ -320,14 +331,14 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
             mm_frame_sound_queue_clear(sounds);
             break;
         case MM_PLAY_QUERY_END:
-            if (scenes->index == s->scenes->movie->sceneCount - 1)
+            if (scenes->index == scene_services->movie->sceneCount - 1)
             {
                 const MMSceneState *scene = &alarm->scene_owner(scenes->open)->data;
                 reply.value = scene->currentFrame == scene->lastFrame;
             }
             break;
         case MM_PLAY_REWIND:
-            reply.success = mm_movie_scene_rewind(s->scenes);
+            reply.success = mm_movie_scene_rewind(scene_services);
             break;
         case MM_PLAY_READ_TIME:
             reply.timestamp = alarm->wall_time(alarm->context);
@@ -342,7 +353,7 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
             MMSceneRuntimeServices frame;
             MMScenePlaybackServices scene_playback;
             s->scene_selection(open, &selection);
-            s->scenes->bind_runtime(open, &frame);
+            scene_services->bind_runtime(open, &frame);
             alarm->scene_playback(open, &scene_playback);
             reply.success = mm_scene_prepare_playback(sounds, &selection, &frame, &scene_playback);
             break;
@@ -374,7 +385,7 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
         case MM_PLAY_BACKGROUND_SOUND:
         {
             MMSceneRuntimeServices frame;
-            s->scenes->bind_runtime(scenes->open, &frame);
+            scene_services->bind_runtime(scenes->open, &frame);
             mm_scene_sound_background_play(&frame.events);
             break;
         }
@@ -388,6 +399,15 @@ int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, co
             return 0;
     }
     return 0;
+}
+
+int mm_movie_runtime_play(MMMovieRuntime *runtime, MMPlaybackState *playback, const MMMoviePlayServices *s)
+{
+    MoviePlay request;
+    request.runtime = runtime;
+    request.playback = playback;
+    request.services = s;
+    return s->render->with_movie_scenes(s->render->context, play_in_scope, &request);
 }
 
 #define FRAME_DISPLAY_TRY(operation) do { \
@@ -446,11 +466,6 @@ static int render_scene_frame(void *context, const MMSceneRuntimeServices *scene
     default:
         return 0;
     }
-}
-
-static int render_switch_scene(void *context, const MMMovieSceneServices *scenes)
-{
-    return mm_movie_scene_switch(*(const MMI32 *)context, scenes);
 }
 
 int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, const MMMovieRenderServices *s)
@@ -529,7 +544,7 @@ int mm_movie_runtime_render(MMMovieRuntime *runtime, MMPlaybackState *playback, 
             if (playback->unpaced)
                 status = s->effect(c, MM_MOVIE_RENDER_BATCH_SCENE, command.value);
             if (status >= 0)
-                status = s->with_movie_scenes(c, render_switch_scene, &command.value);
+                status = mm_movie_scene_command(c, s->with_movie_scenes, MM_MOVIE_SCENE_CMD_SWITCH, command.value, 0);
             reply.success = status > 0;
             break;
         case MM_PLAYBACK_PRESENT_FRAME:

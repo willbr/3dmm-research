@@ -1592,7 +1592,7 @@ typedef struct PlayRuntimeFixture
     MMBodyRuntimeServices body_services;
     MMSceneSound background;
     SoundOutputFixture output;
-    int alarm_ok, replay_ok, mute, display_fail, refresh_error;
+    int alarm_ok, replay_ok, mute, display_fail, refresh_error, scope_calls, scope_error;
 } PlayRuntimeFixture;
 static void play_runtime_init_queue(PlayRuntimeFixture *f)
 {
@@ -1870,6 +1870,18 @@ static void play_runtime_bind_scene(void *p, MMSceneRuntimeServices *runtime)
     s.with_world = play_runtime_world;
     *runtime = s;
 }
+static int play_runtime_scope(void *p, MMMovieSceneOperation operation, void *request)
+{
+    PlayRuntimeFixture *f = p;
+    MMMovieSceneServices scenes = {0};
+    ++f->scope_calls;
+    if (f->scope_error)
+        return f->scope_error;
+    scenes.state = &f->scenes;
+    scenes.movie = &f->movie;
+    scenes.bind_runtime = play_runtime_bind_scene;
+    return operation(request, &scenes);
+}
 static void check_play_runtime(void)
 {
     enum { EMPTY, REWIND, MID_SCENE, CLOCK_FAILURE, REPLAY_FAILURE, UNPLACED_ACTOR, FROZEN, CLICK_WAIT,
@@ -1884,12 +1896,11 @@ static void check_play_runtime(void)
     for (scenario = EMPTY; scenario <= STOP_REFRESH_FAILURE; ++scenario)
     {
         PlayRuntimeFixture f = {0};
-        MMMovieSceneServices scenes = {0};
         MMAlarmPlaybackServices alarm = {0};
         MMDocumentViews views = {0};
         MMMovieViewRefreshServices refresh = {NULL, play_runtime_refresh, NULL, NULL};
         MMMovieRenderServices render = {0};
-        MMMoviePlayServices s = {NULL, NULL, NULL, play_runtime_fps,
+        MMMoviePlayServices s = {NULL, NULL, play_runtime_fps,
             play_runtime_selection, play_runtime_disable, play_runtime_update};
         MMFrameSoundQueue *queue = &f.runtime.sounds;
         void *actor = &f.actor;
@@ -1897,13 +1908,10 @@ static void check_play_runtime(void)
         int prepare_failed = scenario == REPLAY_FAILURE || scenario == UNPLACED_ACTOR;
         int rewind = scenario == REWIND || scenario == OPENING_REFRESH_FAILURE;
         s.context = alarm.context = refresh.context = render.context = &f;
-        s.scenes = &scenes;
         s.render = &render;
         render.alarm = &alarm;
         render.bind_view = play_runtime_stop_view;
-        scenes.state = &f.scenes;
-        scenes.movie = &f.movie;
-        scenes.bind_runtime = play_runtime_bind_scene;
+        render.with_movie_scenes = play_runtime_scope;
         alarm.wall_time = play_runtime_time;
         alarm.start_clock = play_runtime_clock;
         alarm.stop_clock = play_runtime_stop_clock;
@@ -1964,8 +1972,16 @@ static void check_play_runtime(void)
         }
         queue->duration = MM_FRAME_SOUND_SHORT;
         CHECK(play_runtime_queue(&f));
+        if (scenario == EMPTY)
+        {
+            f.scope_error = -38;
+            CHECK(mm_movie_runtime_play(&f.runtime, &f.playback, &s) == -38);
+            CHECK(!f.playback.playing && queue->count == 1 && f.scope_calls == 1);
+            f.scope_error = f.scope_calls = 0;
+        }
 
         CHECK(mm_movie_runtime_play(&f.runtime, &f.playback, &s) == (f.refresh_error ? -25 : 1));
+        CHECK(f.scope_calls == 1);
         output_expect(&f.output, expected[scenario]);
         CHECK(f.playback.playing == (rewind || scenario == MID_SCENE || prepare_failed));
         CHECK(f.playback.stopRequested == prepare_failed);

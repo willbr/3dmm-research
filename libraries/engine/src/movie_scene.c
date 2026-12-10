@@ -631,6 +631,49 @@ int mm_movie_scene_remove_undoable(MMI32 index, const MMMovieSceneServices *s)
     }
     return 1;
 }
+
+typedef struct SceneCommand
+{
+    MMMovieSceneCommand command;
+    MMI32 index, frame;
+} SceneCommand;
+
+static int scene_command_in_scope(void *context, const MMMovieSceneServices *scenes)
+{
+    const SceneCommand *request = context;
+    const MMI32 index = request->index;
+    const MMI32 count = scenes->movie->sceneCount;
+    const int in_range = index >= 0 && index < count;
+    switch (request->command)
+    {
+    case MM_MOVIE_SCENE_CMD_SWITCH:
+        return (in_range || index == -1) && mm_movie_scene_switch(index, scenes);
+    case MM_MOVIE_SCENE_CMD_POSITION:
+        return mm_movie_scene_set_position(index, request->frame, scenes);
+    case MM_MOVIE_SCENE_CMD_REWIND:
+        return mm_movie_scene_rewind(scenes);
+    case MM_MOVIE_SCENE_CMD_CLOSE:
+        return mm_movie_scene_close(scenes);
+    case MM_MOVIE_SCENE_CMD_NEW:
+        return index >= 0 && index <= count && mm_movie_scene_new(index, scenes);
+    case MM_MOVIE_SCENE_CMD_REMOVE:
+        return in_range && mm_movie_scene_remove(index, scenes);
+    case MM_MOVIE_SCENE_CMD_REMOVE_UNDOABLE:
+        return in_range && mm_movie_scene_remove_undoable(index, scenes);
+    }
+    return 0;
+}
+
+int mm_movie_scene_command(void *movie, MMMovieSceneScope with_scenes, MMMovieSceneCommand command,
+                            MMI32 index, MMI32 frame)
+{
+    SceneCommand request;
+    request.command = command;
+    request.index = index;
+    request.frame = frame;
+    return with_scenes(movie, scene_command_in_scope, &request);
+}
+
 typedef struct MovieSceneUndoReplay
 {
     const MMMovieSceneUndoRecord *record;

@@ -65,16 +65,14 @@ extern "C"
     typedef struct MMMoviePlayServices
     {
         void *context;
-        const MMMovieSceneServices *scenes;
         const struct MMMovieRenderServices *render;
         double (*fps)(void *);
         void (*scene_selection)(void *scene, struct MMSceneSelectionServices *);
         void (*disable_accelerators)(void *), (*update_marked)(void *);
     } MMMoviePlayServices;
-    /* Callbacks run synchronously and the runtime and services outlive the
-     * dispatch. Scene commands borrow the current scene's owner and services
-     * when needed. A negative host status aborts the command. Zero denotes
-     * an evaluator protocol error. */
+    /* Playback startup borrows the scene scope from the render host.
+     * All callbacks are synchronous. A negative host status aborts the
+     * command. Zero denotes an evaluator protocol error. */
     int mm_movie_runtime_play(MMMovieRuntime *, MMPlaybackState *, const MMMoviePlayServices *);
     struct MMDocumentViews;
     struct MMMovieViewRefreshServices;
