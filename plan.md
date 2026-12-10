@@ -5782,8 +5782,16 @@ complete directory before committing the catalogue row. A retry can
 verify and adopt an existing directory after an interrupted install.
 Failed staging removes the files it created.
 
-Next, move installed-package metadata inspection and legacy repair into
-the native path used for recovery.
+Native installed-package inspection now serves interrupted installs,
+legacy catalogue import, and repair. It derives member records from the
+installed archive and manifest. Legacy import keeps readable package
+labels when a manifest fails. Repair verifies the full package before
+publishing replacement records and preserves the current enable flag
+and catalogue position.
+
+Next, move normal installed-package resolution and the remaining
+filesystem observations into the native store while preserving access
+to existing catalogues.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

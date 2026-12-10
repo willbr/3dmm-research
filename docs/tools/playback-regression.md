@@ -47484,3 +47484,31 @@ The existing sampled-audio and timing differences and inconclusive
 comparisons persisted.
 
 Evidence is in `tmp/c89-native-vxp-install`.
+
+## C89 installed VXP inspection and repair (10 December 2026)
+
+Interrupted installs, legacy catalogue imports, and repairs use the same
+native installed-package reader. The format test covered a missing
+archive, a readable archive with a missing manifest, and a later
+fingerprint failure. The repair preserved the diagnostic until
+verification succeeded. It then restored the member records and author,
+kept the catalogue order, and used the enable flag written through a
+second catalogue connection. The install and source files cross-compiled
+in strict C89 for Linux.
+
+All 49 selected SDL x64 checks and eight headless Marcus checks passed.
+The x86 engine, strict C89, VXP database, Marcus content and VMM checks
+also passed. Studio's nine workflows reproduced six VMM files and three
+installed VXP manifests byte for byte. The Marcus non-ASCII workspace
+checks reproduced six sound saves, 48 storyboard payloads and child
+links, seven seek images, four scene ranges and dependency order. Marcus
+relaunched after rebuilding.
+
+The first retail attempt stopped at the 220 MiB free-space guard before
+the last Marcus capture. Generated media and reference executables were
+compressed in place. Suite `20261210T121915Z-6b04138a` reused 17 completed
+runs and captured the remaining run. All 136 seek results and 54
+comparison statuses matched suite `20261210T120725Z-9bc0696e`. The existing
+sampled-audio and timing differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-native-vxp-repair`.

@@ -31,18 +31,28 @@ MMVmmSource *mm_vmm_source_named(const char *path)
     return source;
 }
 
-MMVmmResult mm_vmm_source_open(const char *path, MMVmmSource **output)
+static MMVmmResult open_source(const char *path, MMVmmSource **output, int nofollow)
 {
     MMVmmSource *source = mm_vmm_source_named(path);
     if (!source)
         return MM_VMM_NO_MEMORY;
-    if (!mm_native_input_open(&source->input, path))
+    if (!(nofollow ? mm_native_input_open_nofollow(&source->input, path) : mm_native_input_open(&source->input, path)))
     {
         mm_vmm_source_close(source);
         return MM_VMM_OPEN_FAILED;
     }
     *output = source;
     return MM_VMM_OK;
+}
+
+MMVmmResult mm_vmm_source_open(const char *path, MMVmmSource **output)
+{
+    return open_source(path, output, 0);
+}
+
+MMVmmResult mm_vmm_source_open_nofollow(const char *path, MMVmmSource **output)
+{
+    return open_source(path, output, 1);
 }
 
 MMVmmSource *mm_vmm_source_retain(MMVmmSource *source)

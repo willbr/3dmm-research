@@ -47,7 +47,7 @@ class Store
     Installation Install(const MM::V3dmm::Range &source);
     // Metadata listing performs no package I/O. Resolve only applied packages;
     // unchanged, previously verified files reuse their persisted fingerprints.
-    Installation Resolve(const std::string &hash, bool forceValidation = false);
+    Installation Resolve(std::string hash, bool forceValidation = false);
     void SetEnabled(const std::string &hash, bool enabled);
 };
 } // namespace StudioV3dmm

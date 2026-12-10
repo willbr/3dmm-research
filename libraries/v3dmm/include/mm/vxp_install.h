@@ -13,7 +13,8 @@ typedef enum MMVxpInstallStatus
 {
     MM_VXP_INSTALL_OK, MM_VXP_INSTALL_EXISTING, MM_VXP_INSTALL_MEMORY, MM_VXP_INSTALL_STAGE,
     MM_VXP_INSTALL_SOURCE, MM_VXP_INSTALL_HASH, MM_VXP_INSTALL_CHUNKY, MM_VXP_INSTALL_EXTRACT,
-    MM_VXP_INSTALL_MANIFEST, MM_VXP_INSTALL_PUBLISH, MM_VXP_INSTALL_DATABASE, MM_VXP_INSTALL_HOST
+    MM_VXP_INSTALL_MANIFEST, MM_VXP_INSTALL_PUBLISH, MM_VXP_INSTALL_DATABASE, MM_VXP_INSTALL_HOST,
+    MM_VXP_INSTALL_INVALID_ID, MM_VXP_INSTALL_ARCHIVE
 } MMVxpInstallStatus;
 
 typedef struct MMVxpInstallResult
@@ -46,6 +47,18 @@ int mm_vxp_file_digest(const char *path, char digest[MM_SHA256_TEXT_BYTES]);
 MMVxpInstallStatus mm_vxp_install(MMVxpDatabase *, const char *root, const MMVmmPackageCatalog *installed,
                                   const MMVmmRetainedDependency *, const MMVxpInstallServices *,
                                   MMVxpInstallResult *);
+
+typedef const char *MMVxpLegacyDiagnostic(void *, MMVxpInstallStatus, const MMVxpInstallResult *);
+/* Inspect one legacy entry without hashing members. An inspection failure
+ * writes a retryable row with the readable archive's labels when available.
+ * The diagnostic text is borrowed until the writer returns. */
+MMVxpInstallStatus mm_vxp_import_legacy_installation(const char *root, const char *hash, int enabled,
+    const MMVxpInstallServices *, MMVxpLegacyDiagnostic *, MMVxpDbImportRow *, void *writer, MMVxpInstallResult *);
+
+/* Reopen and force verification of a retryable entry before replacing its
+ * records. The database preserves the current enable flag and order. */
+MMVxpInstallStatus mm_vxp_repair_installation(MMVxpDatabase *, const char *root, const char *hash,
+                                             const MMVxpInstallServices *, MMVxpInstallResult *);
 
 #ifdef __cplusplus
 }

@@ -3573,9 +3573,16 @@ and legacy JSON data.
 stage, chunk validation and native SHA-256 reads. It writes the legacy
 `content.json` format from the generated member records and publishes the
 complete hash directory before committing the catalogue row. If a previous
-attempt left a published directory, the same installer reads its manifest
-through the host and verifies it before adoption. It removes its own
-staged outputs on failure and leaves existing paths alone.
+attempt left a published directory, the installer uses the native
+installed-package reader and verifies the records before adoption. It
+removes its own staged outputs on failure.
+
+The same installed-package reader opens `package.vxp`, builds file
+records from its original directory slots, and asks the host for the
+legacy manifest hashes. Migration records an inspection failure with
+the package's available labels and an empty file list. Repair uses
+those same file records for a forced fingerprint check before writing
+the replacement row. The host reads legacy JSON and presents diagnostics.
 
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,

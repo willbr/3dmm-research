@@ -16,6 +16,8 @@ typedef struct MMVmmSource MMVmmSource;
  * replaced. References can be retained and released on different threads. */
 MMVmmSource *mm_vmm_source_named(const char *path);
 MMVmmResult mm_vmm_source_open(const char *path, MMVmmSource **);
+/* Open the regular file itself, rejecting a link at the leaf. */
+MMVmmResult mm_vmm_source_open_nofollow(const char *path, MMVmmSource **);
 MMVmmSource *mm_vmm_source_retain(MMVmmSource *);
 void mm_vmm_source_close(void *);
 const char *mm_vmm_source_path(const MMVmmSource *);

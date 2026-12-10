@@ -641,15 +641,33 @@ void CatalogTests(const fs::path &root)
     for (const auto &file : fs::directory_iterator(one.archive.parent_path()))
         if (file.path().filename() != "content.json")
             fs::copy_file(file.path(), repair / one.hash / file.path().filename());
-    Write(repair / "catalog.json", "[" + row + "]");
+    const auto absentRow = "{\"hash\":\"" + two.hash + "\",\"enabled\":false}";
+    Write(repair / "catalog.json", "[" + absentRow + "," + row + "]");
     StudioV3dmm::Store incomplete(repair);
     const auto *repairCatalog = incomplete.CatalogSnapshot();
-    Check(incomplete.Entries().front().name == "One" && !incomplete.Entries().front().error.empty());
+    Check(incomplete.Entries().size() == 2 && incomplete.Entries()[0].name == two.hash &&
+          !incomplete.Entries()[0].error.empty() && !incomplete.Entries()[0].enabled);
+    const auto diagnostic = incomplete.Entries()[1].error;
+    Check(incomplete.Entries()[1].name == "One" && incomplete.Entries()[1].shortName == one.shortName &&
+          !diagnostic.empty() && incomplete.Entries()[1].enabled);
     Reject([&] { incomplete.Resolve(one.hash); });
     fs::copy_file(one.archive.parent_path() / "content.json", repair / one.hash / "content.json");
-    Check(incomplete.Resolve(one.hash).MemberCount() == 2 && incomplete.Entries().front().error.empty());
+    const auto repairMember = repair / one.hash / one.MemberPath("fixture.3cn").filename();
+    const auto originalRepairMember = Read(repairMember);
+    auto damagedRepairMember = originalRepairMember;
+    damagedRepairMember.back() ^= 1;
+    Write(repairMember, damagedRepairMember);
+    Reject([&] { incomplete.Resolve(one.hash); });
+    StudioV3dmm::Store updated(repair);
+    Check(updated.Entries()[1].error == diagnostic && updated.Entries()[1].MemberCount() == 0);
+    updated.SetEnabled(one.hash, false);
+    Write(repairMember, originalRepairMember);
+    const auto repaired = incomplete.Resolve(incomplete.Entries()[1].hash);
+    Check(repaired.MemberCount() == 2 && repaired.author == one.author && !repaired.enabled &&
+          incomplete.Entries()[0].hash == two.hash && incomplete.Entries()[1].error.empty());
     Check(repairCatalog == incomplete.CatalogSnapshot() &&
-          mm_vmm_package_catalog_at(repairCatalog, 0)->short_name == one.shortName);
+          mm_vmm_package_catalog_at(repairCatalog, 1)->short_name == one.shortName &&
+          !mm_vmm_package_catalog_at(repairCatalog, 1)->enabled);
 
     // Retry after publication stopped between the directory rename and the SQLite write.
     const auto orphan = root / "orphan";
