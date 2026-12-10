@@ -6121,10 +6121,16 @@ keeps the first existing directory and tries the long and short chunk
 names there. The host supplies the missing-directory prompt and opens the
 selected resource file.
 
-Next, move Studio's Microsoft Kids content-root search into C89. Preserve
-explicit ISO and configured roots first, the SDL current-directory and
-executable search before automatic ISO discovery, and the installed-root
-fallback to the first incomplete candidate for diagnostics.
+Studio's Microsoft Kids content-root search now runs in C89. It checks
+explicit ISO and configured roots first, then looks for a loose tree
+from the working directory and executable before trying automatic ISO
+discovery. Installed roots retain their existing priority, including
+the first incomplete candidate as a fallback for diagnostics. The
+Studio host supplies media paths and renders the resulting errors.
+
+Next, move automatic ISO candidate selection into C89. Preserve the
+executable-directory priority, case-insensitive extension matching and
+the ambiguity diagnostic for multiple images in one directory.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

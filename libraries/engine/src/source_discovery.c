@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/source_discovery.h"
 #include "mm/filename_frame.h"
+#include <string.h>
 
 typedef struct SourceDirectories
 {
@@ -153,6 +154,174 @@ MMSourceProductPath mm_source_discover_product(const MMFilenameValue *root, cons
         return MM_SOURCE_PRODUCT_FOUND;
     mm_filename_value_clear(directory, &host->path.value);
     return MM_SOURCE_PRODUCT_NO_CHUNK;
+}
+
+typedef struct SourceRootProbe
+{
+    const MMSourceRootSearch *search;
+    const MMFilenameCaseHost *host;
+    MMStringValue kids, short_kids, marker;
+    unsigned short kids_buffer[257], short_kids_buffer[257], marker_buffer[257];
+} SourceRootProbe;
+
+static MMStringValue root_text(unsigned short *buffer, unsigned unit, const char *ascii)
+{
+    MMStringValue value = {NULL, 0, NULL, NULL};
+    unsigned short wide[257];
+    size_t i, count = strlen(ascii);
+    const void *text = ascii;
+    if (unit == 2)
+    {
+        for (i = 0; i < count; ++i)
+            wide[i] = (unsigned char)ascii[i];
+        text = wide;
+    }
+    value.buffer = buffer;
+    value.unit = unit;
+    mm_string_value_set(&value, text, (MMI32)count);
+    return value;
+}
+
+static int complete_root(const SourceRootProbe *probe, const MMFilenameValue *root)
+{
+    MMSourcePath directory_buffer;
+    MMFilenameValue directory = mm_source_path_view(&directory_buffer, root->path.unit);
+    mm_filename_owned_init(&directory, NULL);
+    return mm_source_discover_product(root, probe->search->product_title, probe->search->product_folder,
+        MM_FILENAME_NIL, &probe->marker, probe->host, &directory) == MM_SOURCE_PRODUCT_FOUND;
+}
+
+static int discover_loose_root(const SourceRootProbe *probe, const MMFilenameValue *output)
+{
+    MMSourcePath candidate_buffer, installed_buffer, scratch_buffer;
+    const MMFilenamePathHost *host = &probe->host->path;
+    MMFilenameValue candidate = mm_source_path_view(&candidate_buffer, output->path.unit);
+    MMFilenameValue installed = mm_source_path_view(&installed_buffer, output->path.unit);
+    MMFilenameValue scratch = mm_source_path_view(&scratch_buffer, output->path.unit);
+    int source, parent;
+    mm_filename_owned_init(&scratch, NULL);
+    for (source = 0; source < 2; ++source)
+    {
+        mm_filename_owned_copy(&candidate, source ? probe->search->executable : probe->search->current, 0, NULL);
+        if (source && !mm_filename_set_leaf(&candidate, &host->value, NULL, 0, MM_FILENAME_DIRECTORY))
+            continue;
+        for (parent = 0; parent < 3; ++parent)
+        {
+            if (complete_root(probe, &candidate))
+            {
+                mm_filename_owned_copy(output, &candidate, 1, NULL);
+                return 1;
+            }
+            mm_filename_owned_copy(&installed, &candidate, 0, NULL);
+            if (mm_filename_down(&installed, host, &probe->kids, MM_FILENAME_MOVE_TO_DIR, &scratch) &&
+                complete_root(probe, &installed))
+            {
+                mm_filename_owned_copy(output, &installed, 1, NULL);
+                return 1;
+            }
+            if (!mm_filename_up(&candidate, host, NULL, MM_FILENAME_MOVE_TO_DIR))
+                break;
+        }
+    }
+    return 0;
+}
+
+static MMSourceRootResult discover_installed_root(const SourceRootProbe *probe, const MMFilenameValue *output)
+{
+    MMSourcePath parents[4], scratch_buffer;
+    MMFilenameValue entries[4];
+    const MMFilenamePathHost *host = &probe->host->path;
+    MMFilenameValue scratch = mm_source_path_view(&scratch_buffer, output->path.unit);
+    const MMFilenameValue *first = NULL;
+    size_t i, count = 0;
+    mm_filename_owned_init(&scratch, NULL);
+    for (i = 0; i < 4; ++i)
+        entries[i] = mm_source_path_view(parents + i, output->path.unit);
+
+    mm_filename_owned_copy(entries + count, probe->search->executable, 0, NULL);
+    if (mm_filename_set_leaf(entries + count, &host->value, NULL, 0, MM_FILENAME_DIRECTORY))
+        ++count;
+    mm_filename_owned_copy(entries + count, probe->search->current, 0, NULL);
+    if (mm_filename_set_leaf(entries + count, &host->value, NULL, 0, MM_FILENAME_DIRECTORY))
+        ++count;
+    for (i = 0; i < 2; ++i)
+        if (probe->search->installed[i])
+        {
+            mm_filename_owned_init(entries + count, NULL);
+            if (mm_filename_build(entries + count, host, probe->search->installed[i], MM_FILENAME_DIRECTORY) &&
+                mm_filename_exists(entries + count, host) == MM_FILENAME_YES)
+                ++count;
+        }
+
+    for (i = 0; i < count; ++i)
+    {
+        const MMFilenameValue *candidate = entries + i;
+        if (!descend_aliases(candidate, &probe->kids, &probe->short_kids, host, &scratch))
+            continue;
+        if (!first)
+            first = candidate;
+        if (complete_root(probe, candidate))
+        {
+            mm_filename_owned_copy(output, candidate, 1, NULL);
+            return MM_SOURCE_ROOT_FOUND;
+        }
+    }
+    if (!first)
+        return MM_SOURCE_ROOT_NOT_FOUND;
+    mm_filename_owned_copy(output, first, 1, NULL);
+    return MM_SOURCE_ROOT_FOUND;
+}
+
+static MMSourceRootResult read_iso_root(const MMSourceRootMedia *media, int automatic,
+                                        const MMFilenamePathHost *host, const MMFilenameValue *output)
+{
+    const MMStringValue *path;
+    const int status = media->read_iso(media->context, automatic, &path);
+    if (status < 0 || (!status && !automatic))
+        return MM_SOURCE_ROOT_ISO_FAILED;
+    if (!status)
+        return MM_SOURCE_ROOT_NOT_FOUND;
+    return mm_filename_build(output, host, path, MM_FILENAME_DIRECTORY) ?
+        MM_SOURCE_ROOT_FOUND : MM_SOURCE_ROOT_ISO_PATH_FAILED;
+}
+
+MMSourceRootResult mm_source_discover_root(const MMSourceRootSearch *search, const MMSourceRootMedia *media,
+                                           const MMFilenameCaseHost *host, const MMFilenameValue *output)
+{
+    SourceRootProbe probe;
+    probe.search = search;
+    probe.host = host;
+    probe.kids = root_text(probe.kids_buffer, output->path.unit, "Microsoft Kids");
+    probe.short_kids = root_text(probe.short_kids_buffer, output->path.unit, "MSKIDS");
+    probe.marker = root_text(probe.marker_buffer, output->path.unit, "BLDGDATA.CHK");
+    if (media)
+    {
+        const MMStringValue *configured;
+        MMSourceRootResult iso;
+        int status;
+        if (media->requested_iso(media->context))
+            return read_iso_root(media, 0, &host->path, output);
+        status = media->configured_root(media->context, &configured);
+        if (status < 0)
+            return MM_SOURCE_ROOT_CONFIG_INVALID;
+        if (status > 0)
+        {
+            MMSourcePath candidate_buffer;
+            MMFilenameValue candidate = mm_source_path_view(&candidate_buffer, output->path.unit);
+            mm_filename_owned_init(&candidate, NULL);
+            if (!mm_filename_build(&candidate, &host->path, configured, MM_FILENAME_DIRECTORY) ||
+                !complete_root(&probe, &candidate))
+                return MM_SOURCE_ROOT_CONFIG_INCOMPLETE;
+            mm_filename_owned_copy(output, &candidate, 1, NULL);
+            return MM_SOURCE_ROOT_FOUND;
+        }
+        if (discover_loose_root(&probe, output))
+            return MM_SOURCE_ROOT_FOUND;
+        iso = read_iso_root(media, 1, &host->path, output);
+        if (iso != MM_SOURCE_ROOT_NOT_FOUND)
+            return iso;
+    }
+    return discover_installed_root(&probe, output);
 }
 
 typedef struct SourcePrompt

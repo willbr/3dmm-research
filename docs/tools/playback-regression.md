@@ -49023,3 +49023,28 @@ Linux x64. Both hosts matched their previous storyboard VMM seek images
 pixel for pixel and all 32 frame positions in the retained retail scene-cut
 trace. Studio matched all four retail sound requests. Marcus was
 relaunched. Evidence is in `tmp/c89-product-paths`.
+
+### Discover Studio's startup content root in C89 (10 December 2026)
+
+Studio's native root search orders explicit media, configured roots,
+loose trees, automatic ISO discovery and installed roots. The narrow
+and wide fixtures cover that priority, configured-root failures,
+searching a parent of the working directory, and retaining the first
+incomplete installed root for diagnostics when no complete one exists.
+
+The old and rebuilt Studio both chose an explicit ISO over an invalid
+configured path, chose a complete loose tree when an automatic ISO was
+available, and loaded the automatic ISO when no loose tree was available.
+The seven retail thumbnail archives matched in each run. The missing
+product diagnostic was identical, and the startup product-directory
+fallback still opened the movie.
+
+Twenty selected x64 tests, fourteen x86 tests and nine Studio package
+workflow checks passed. Five VMM exports retained their dependency
+names, order and archive hashes. The Doraemon and VXP comparison
+retained the order of 12 thumbnail files and 24 browser entries. The
+changed C source and fixture compiled in strict C89 mode for Windows
+x86 and Linux x64. Both hosts matched their previous storyboard VMM
+seek images pixel for pixel and all 32 frame positions in the retained
+retail scene-cut trace. Studio matched all four retail sound requests.
+Marcus was relaunched. Evidence is in `tmp/c89-content-root`.

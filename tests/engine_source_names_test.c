@@ -857,6 +857,172 @@ static void product_paths(unsigned unit)
     CHECK(!strcmp(test.probes, "05"));
 }
 
+typedef struct RootFixture
+{
+    unsigned unit;
+    const char *const *entries;
+    MMStringValue iso, configured;
+    int requested, iso_status, configured_status, iso_calls, configured_calls, info_calls;
+} RootFixture;
+
+static void root_text(char *out, size_t capacity, const void *text, unsigned unit)
+{
+    size_t i;
+    for (i = 0; i < capacity; ++i)
+    {
+        unsigned ch = unit == 1 ? ((const unsigned char *)text)[i] : ((const unsigned short *)text)[i];
+        CHECK(ch <= 127);
+        out[i] = (char)ch;
+        if (!ch)
+            return;
+    }
+    CHECK(0);
+}
+
+static MMI32 root_full_path(void *context, const void *text, void *out, MMI32 capacity)
+{
+    RootFixture *test = context;
+    char path[128];
+    unsigned short wide[128];
+    size_t length;
+    root_text(path, sizeof(path), text, test->unit);
+    length = strlen(path);
+    if (length >= 3 && !strcmp(path + length - 3, "\\.."))
+    {
+        char *separator;
+        path[length - 3] = 0;
+        separator = strrchr(path, '\\');
+        if (separator)
+            *separator = 0;
+        else
+            memcpy(path + 2, "\\", 2);
+    }
+    length = strlen(path);
+    CHECK(length < (size_t)capacity);
+    memcpy(out, product_text(path, test->unit, wide), (length + 1) * test->unit);
+    return (MMI32)length;
+}
+
+static int root_info(void *context, const void *text, MMFilenameInfo *info)
+{
+    RootFixture *test = context;
+    char path[128];
+    size_t i;
+    ++test->info_calls;
+    root_text(path, sizeof(path), text, test->unit);
+    for (i = 0; test->entries && test->entries[i]; ++i)
+        if (!strcmp(path, test->entries[i]))
+        {
+            info->directory = !strstr(path, ".CHK");
+            info->hidden = info->system = 0;
+            return MM_FILENAME_FOUND;
+        }
+    return MM_FILENAME_MISSING;
+}
+
+static int requested_iso(void *context)
+{
+    return ((RootFixture *)context)->requested;
+}
+
+static int read_iso(void *context, int automatic, const MMStringValue **output)
+{
+    RootFixture *test = context;
+    CHECK(automatic == !test->requested);
+    ++test->iso_calls;
+    *output = &test->iso;
+    return test->iso_status;
+}
+
+static int configured_root(void *context, const MMStringValue **output)
+{
+    RootFixture *test = context;
+    ++test->configured_calls;
+    *output = &test->configured;
+    return test->configured_status;
+}
+
+static void content_root_search(unsigned unit)
+{
+    static const char *const configured[] = {"K:\\Prod", "K:\\Prod\\BLDGDATA.CHK", NULL};
+    static const char *const loose[] = {"W:\\Loose\\Microsoft Kids", "W:\\Loose\\Microsoft Kids\\Prod",
+        "W:\\Loose\\Microsoft Kids\\Prod\\BLDGDATA.CHK", NULL};
+    static const char *const installed[] = {"P:", "N:", "E:\\Bin\\Microsoft Kids", "P:\\MSKIDS",
+        "P:\\MSKIDS\\Prod", "P:\\MSKIDS\\Prod\\BLDGDATA.CHK", NULL};
+    static const char *const incomplete[] = {"E:\\Bin\\Microsoft Kids", "W:\\Loose\\Child\\MSKIDS", NULL};
+    MMSourcePath current_buffer, executable_buffer, output_buffer;
+    unsigned short title_buffer[257], folder_buffer[257], iso_buffer[257], configured_buffer[257];
+    unsigned short x86_buffer[257], native_buffer[257];
+    const MMFilenameValue current = mm_source_path_view(&current_buffer, unit);
+    const MMFilenameValue executable = mm_source_path_view(&executable_buffer, unit);
+    const MMFilenameValue output = mm_source_path_view(&output_buffer, unit);
+    const MMStringValue title = product_leaf(title_buffer, unit, "Prod");
+    const MMStringValue folder = product_leaf(folder_buffer, unit, "Alt");
+    const MMStringValue x86 = product_leaf(x86_buffer, unit, "P:\\");
+    const MMStringValue native = product_leaf(native_buffer, unit, "N:\\");
+    MMSourceRootSearch search = {NULL, NULL, NULL, NULL, {NULL, NULL}};
+    MMSourceRootMedia media = {NULL, requested_iso, read_iso, configured_root};
+    MMFilenameCaseHost host = {0};
+    RootFixture test = {0};
+    test.unit = unit;
+    test.iso = product_leaf(iso_buffer, unit, "I:\\");
+    test.configured = product_leaf(configured_buffer, unit, "K:\\");
+    media.context = host.path.context = &test;
+    host.path.full_path = root_full_path;
+    host.path.info = root_info;
+    host.path.separator = separator;
+    host.path.value.separator = is_separator;
+    host.path.value.upper = product_upper;
+    search.current = &current;
+    search.executable = &executable;
+    search.product_title = &title;
+    search.product_folder = &folder;
+    search.installed[0] = &x86;
+    search.installed[1] = &native;
+    directory(&current, "W:\\Loose\\Child\\");
+    directory(&executable, "E:\\Bin\\studio.exe");
+    executable.state->type = 0x455845L;
+    mm_filename_owned_init(&output, NULL);
+
+    test.requested = test.iso_status = 1;
+    test.configured_status = -1;
+    CHECK(mm_source_discover_root(&search, &media, &host, &output) == MM_SOURCE_ROOT_FOUND);
+    check_directory(&output, "I:\\");
+    CHECK(test.iso_calls == 1 && !test.configured_calls && !test.info_calls);
+    test.iso_status = 0;
+    CHECK(mm_source_discover_root(&search, &media, &host, &output) == MM_SOURCE_ROOT_ISO_FAILED);
+
+    test.requested = 0;
+    test.iso_status = 1;
+    CHECK(mm_source_discover_root(&search, &media, &host, &output) == MM_SOURCE_ROOT_CONFIG_INVALID);
+    check_directory(&output, "I:\\");
+    CHECK(test.iso_calls == 2 && test.configured_calls == 1 && !test.info_calls);
+    test.configured_status = 1;
+    CHECK(mm_source_discover_root(&search, &media, &host, &output) == MM_SOURCE_ROOT_CONFIG_INCOMPLETE);
+    test.entries = configured;
+    CHECK(mm_source_discover_root(&search, &media, &host, &output) == MM_SOURCE_ROOT_FOUND);
+    check_directory(&output, "K:\\");
+    CHECK(test.iso_calls == 2);
+
+    test.configured_status = 0;
+    test.entries = loose;
+    CHECK(mm_source_discover_root(&search, &media, &host, &output) == MM_SOURCE_ROOT_FOUND);
+    check_directory(&output, "W:\\Loose\\Microsoft Kids\\");
+    CHECK(test.iso_calls == 2);
+    test.entries = installed;
+    CHECK(mm_source_discover_root(&search, &media, &host, &output) == MM_SOURCE_ROOT_FOUND);
+    check_directory(&output, "I:\\");
+    test.iso_status = 0;
+    CHECK(mm_source_discover_root(&search, &media, &host, &output) == MM_SOURCE_ROOT_FOUND);
+    check_directory(&output, "P:\\MSKIDS\\");
+    test.entries = incomplete;
+    CHECK(mm_source_discover_root(&search, NULL, &host, &output) == MM_SOURCE_ROOT_FOUND);
+    check_directory(&output, "E:\\Bin\\Microsoft Kids\\");
+    test.entries = NULL;
+    CHECK(mm_source_discover_root(&search, NULL, &host, &output) == MM_SOURCE_ROOT_NOT_FOUND);
+    check_directory(&output, "E:\\Bin\\Microsoft Kids\\");
+}
+
 int main(void)
 {
     names();
@@ -870,6 +1036,8 @@ int main(void)
     product_sources(2, 1, 0);
     product_paths(1);
     product_paths(2);
+    content_root_search(1);
+    content_root_search(2);
     puts("source names/discovery passed");
     return 0;
 }

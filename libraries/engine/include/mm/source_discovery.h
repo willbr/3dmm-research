@@ -50,6 +50,35 @@ extern "C"
         const MMStringValue *short_name, MMI32 type, const MMStringValue *marker, const MMFilenameCaseHost *,
         const MMFilenameValue *directory);
 
+    typedef struct MMSourceRootSearch
+    {
+        const MMFilenameValue *current, *executable;
+        const MMStringValue *product_title, *product_folder;
+        /* Optional installed parents, in host order after executable and cwd. */
+        const MMStringValue *installed[2];
+    } MMSourceRootSearch;
+
+    typedef struct MMSourceRootMedia
+    {
+        void *context;
+        int (*requested_iso)(void *);
+        /* Return one with a borrowed path, zero when absent or negative on failure. */
+        int (*read_iso)(void *, int automatic, const MMStringValue **);
+        int (*configured_root)(void *, const MMStringValue **);
+    } MMSourceRootMedia;
+
+    typedef enum MMSourceRootResult
+    {
+        MM_SOURCE_ROOT_FOUND, MM_SOURCE_ROOT_NOT_FOUND, MM_SOURCE_ROOT_ISO_FAILED,
+        MM_SOURCE_ROOT_ISO_PATH_FAILED, MM_SOURCE_ROOT_CONFIG_INVALID, MM_SOURCE_ROOT_CONFIG_INCOMPLETE
+    } MMSourceRootResult;
+
+    /* A media provider enables explicit ISO and configured roots, the loose
+     * tree search, and automatic ISO discovery before installed roots. Installed
+     * discovery keeps the first incomplete root if no complete root is found. */
+    MMSourceRootResult mm_source_discover_root(const MMSourceRootSearch *, const MMSourceRootMedia *,
+                                               const MMFilenameCaseHost *, const MMFilenameValue *output);
+
     struct MMTag;
     typedef struct MMMissingSourceRequest
     {

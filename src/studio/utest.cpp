@@ -2592,184 +2592,77 @@ bool Application::_FFindMsKidsDir(void)
     AssertBaseThis(0);
     Assert(_stnProductLong.Cch() > 0 && _stnProductShort.Cch() > 0, "_stnProductLong and _stnProductShort must exist");
 
-    String stn;
-
-#ifdef KAUAI_SDL3
-    if (StudioContent::HasISORequest())
-    {
-        const auto iso = StudioContent::PrepareISO(false);
-        if (iso.status != StudioContent::Status::Ready || iso.path.empty())
-        {
-            _FGenericError(PszLit("Cannot prepare ISO content; see the startup log for details"));
-            return fFalse;
-        }
-        stn.SetSz(const_cast<achar *>(iso.path.c_str()));
-        return _fniMsKidsDir.FBuildFromPath(&stn, kftgDir);
-    }
-    const auto configured = StudioContent::ConfiguredRoot();
-    if (configured.status != StudioContent::Status::Ready)
-    {
-        _FGenericError(PszLit("Invalid THREEDMM_CONTENT_ROOT: expected an absolute content root of at most 255 characters"));
-        return fFalse;
-    }
-    if (!configured.path.empty())
-    {
-        stn.SetSz(const_cast<achar *>(configured.path.c_str()));
-        Filename candidate;
-        if (!candidate.FBuildFromPath(&stn, kftgDir) || !_FMsKidsDirIsComplete(&candidate))
-        {
-            _FGenericError(PszLit("THREEDMM_CONTENT_ROOT does not contain the selected product's BLDGDATA.CHK"));
-            return fFalse;
-        }
-        _fniMsKidsDir = candidate;
-        return fTrue;
-    }
-    // SDL development launches supply the product directory as cwd, and an
-    // installed executable may live there too. Recognize that tree before
-    // searching unrelated system installs. Filename keeps this filesystem-only.
-    for (int source = 0; source < 2; ++source)
-    {
-        Filename candidate = source == 0 ? _fniCurrentDir : _fniExe;
-        if (source == 1 && !candidate.FSetLeaf(pvNil, kftgDir))
-            continue;
-        for (int parent = 0; parent < 3; ++parent)
-        {
-            if (_FMsKidsDirIsComplete(&candidate))
-            {
-                _fniMsKidsDir = candidate;
-                return fTrue;
-            }
-            // CMake installs the executable beside the Microsoft Kids tree.
-            // This also supports relocatable Mac/Linux installs without an env var.
-            Filename installed = candidate;
-            String kids(PszLit("Microsoft Kids"));
-            if (installed.FDownDir(&kids, ffniMoveToDir) && _FMsKidsDirIsComplete(&installed))
-            {
-                _fniMsKidsDir = installed;
-                return fTrue;
-            }
-            if (!candidate.FUpDir(pvNil, ffniMoveToDir))
-                break;
-        }
-    }
-    const auto iso = StudioContent::PrepareISO(true);
-    if (iso.status != StudioContent::Status::Ready)
-    {
-        _FGenericError(PszLit("Cannot prepare ISO content; see the startup log for details"));
-        return fFalse;
-    }
-    if (!iso.path.empty())
-    {
-        stn.SetSz(const_cast<achar *>(iso.path.c_str()));
-        return _fniMsKidsDir.FBuildFromPath(&stn, kftgDir);
-    }
-#endif
-
-    // Candidate kids-dir roots, in priority order. We descend each through
-    // _FFindMsKidsDirAt (Microsoft Kids/MSKIDS) and prefer the first one whose
-    // 3D Movie Maker subdir contains BLDGDATA.CHK -- that file ships only with
-    // a real install, so it cleanly distinguishes a complete tree from a dev
-    // dist/ that only has chomped artifacts. If no candidate is complete, we
-    // still fall back to the first candidate that at least had a Microsoft Kids
-    // subdir, so the original error-reporting path is preserved.
-    Filename rgfniCand[4];
-    long cfniCand = 0;
-
-    rgfniCand[cfniCand] = _fniExe;
-    if (rgfniCand[cfniCand].FSetLeaf(pvNil, kftgDir))
-        cfniCand++;
-
-    rgfniCand[cfniCand] = _fniCurrentDir;
-    if (rgfniCand[cfniCand].FSetLeaf(pvNil, kftgDir))
-        cfniCand++;
-
+    const auto current = _fniCurrentDir.CoreValue(), executable = _fniExe.CoreValue();
+    const auto output = _fniMsKidsDir.CoreValue();
+    const auto title = ProductPathName(&_stnProductLong), folder = ProductPathName(&_stnProductShort);
+    MMSourceRootSearch search{&current, &executable, &title, &folder, {nullptr, nullptr}};
 #ifdef WIN
-    stn = PszLit("C:\\Program Files (x86)");
-    if (rgfniCand[cfniCand].FBuildFromPath(&stn, kftgDir) && tYes == rgfniCand[cfniCand].TExists())
-        cfniCand++;
-
-    stn = PszLit("C:\\Program Files");
-    if (rgfniCand[cfniCand].FBuildFromPath(&stn, kftgDir) && tYes == rgfniCand[cfniCand].TExists())
-        cfniCand++;
-
+    String programFilesX86(PszLit("C:\\Program Files (x86)")), programFiles(PszLit("C:\\Program Files"));
+    const auto x86 = ProductPathName(&programFilesX86), native = ProductPathName(&programFiles);
+    search.installed[0] = &x86;
+    search.installed[1] = &native;
 #endif
 
-    Filename fniFirstHit;
-    bool fHaveFirstHit = fFalse;
-
-    for (long i = 0; i < cfniCand; i++)
+    const MMSourceRootMedia *media = nullptr;
+#ifdef KAUAI_SDL3
+    struct StartupRoot
     {
-        Filename fni = rgfniCand[i];
-        if (!_FFindMsKidsDirAt(&fni))
-            continue;
-        if (!fHaveFirstHit)
-        {
-            fniFirstHit = fni;
-            fHaveFirstHit = fTrue;
-        }
-        if (_FMsKidsDirIsComplete(&fni))
-        {
-            _fniMsKidsDir = fni;
-            AssertPo(&_fniMsKidsDir, ffniDir);
-            return fTrue;
-        }
-    }
+        String path;
+        MMStringValue view{};
 
-    if (fHaveFirstHit)
+        int Read(const StudioContent::Root &root, const MMStringValue **output)
+        {
+            if (root.status != StudioContent::Status::Ready)
+                return -1;
+            if (root.path.empty())
+                return 0;
+            path.SetSz(const_cast<achar *>(root.path.c_str()));
+            view = ProductPathName(&path);
+            *output = &view;
+            return 1;
+        }
+    } root;
+    const MMSourceRootMedia mediaServices{
+        &root,
+        [](void *) noexcept -> int { return StudioContent::HasISORequest(); },
+        [](void *context, int automatic, const MMStringValue **output) noexcept -> int {
+            auto &root = *static_cast<StartupRoot *>(context);
+            try { return root.Read(StudioContent::PrepareISO(automatic != 0), output); }
+            catch (...) { return -1; }
+        },
+        [](void *context, const MMStringValue **output) noexcept -> int {
+            auto &root = *static_cast<StartupRoot *>(context);
+            try { return root.Read(StudioContent::ConfiguredRoot(), output); }
+            catch (...) { return -1; }
+        }};
+    media = &mediaServices;
+#endif
+    const auto host = KauaiFilenameCaseHost();
+    switch (mm_source_discover_root(&search, media, &host, &output))
     {
-        _fniMsKidsDir = fniFirstHit;
+    case MM_SOURCE_ROOT_FOUND:
         AssertPo(&_fniMsKidsDir, ffniDir);
         return fTrue;
-    }
-
-    Warn("Can't find Microsoft Kids or MSKIDS.");
-    stn = PszLit("Microsoft Kids");
-    _FCantFindFileDialog(&stn); // ignore failure
-    return fFalse;
-}
-
-/***************************************************************************
-    Finds Microsoft Kids directory at a given path. Modifies the path to
-    descend into the directory. Returns true if successful.
-***************************************************************************/
-bool Application::_FFindMsKidsDirAt(Filename *path)
-{
-    String stn;
-
-    /* REVIEW ***** (peted): if you check for the MSKIDS dir first, then
-        you don't have to reset the dir string before presenting the error
-        to the user */
-    stn = PszLit("Microsoft Kids"); // REVIEW *****
-    if (!path->FDownDir(&stn, ffniMoveToDir))
+    case MM_SOURCE_ROOT_ISO_FAILED:
+        _FGenericError(PszLit("Cannot prepare ISO content; see the startup log for details"));
+        break;
+    case MM_SOURCE_ROOT_ISO_PATH_FAILED:
+        break;
+    case MM_SOURCE_ROOT_CONFIG_INVALID:
+        _FGenericError(PszLit("Invalid THREEDMM_CONTENT_ROOT: expected an absolute content root of at most 255 characters"));
+        break;
+    case MM_SOURCE_ROOT_CONFIG_INCOMPLETE:
+        _FGenericError(PszLit("THREEDMM_CONTENT_ROOT does not contain the selected product's BLDGDATA.CHK"));
+        break;
+    case MM_SOURCE_ROOT_NOT_FOUND:
     {
-        stn = PszLit("MSKIDS"); // REVIEW *****
-        if (!path->FDownDir(&stn, ffniMoveToDir))
-        {
-            return fFalse;
-        }
+        Warn("Can't find Microsoft Kids or MSKIDS.");
+        String expected(PszLit("Microsoft Kids"));
+        _FCantFindFileDialog(&expected);
+        break;
     }
-
-    AssertPo(path, ffniDir);
-    return fTrue;
-}
-
-/***************************************************************************
-    Returns true if the given Microsoft Kids dir contains a complete 3DMM
-    install. We probe for "3D Movie Maker/BLDGDATA.CHK" because BLDGDATA.CHK
-    is original-release content that is never produced by our build, so its
-    presence reliably distinguishes a full install from a freshly-installed
-    dist/ tree containing only chomped artifacts.
-***************************************************************************/
-bool Application::_FMsKidsDirIsComplete(Filename *path)
-{
-    Filename directory;
-    String bldgdata(PszLit("BLDGDATA.CHK"));
-    const auto root = path->CoreValue(), output = directory.CoreValue();
-    const auto title = ProductPathName(&_stnProductLong), folder = ProductPathName(&_stnProductShort);
-    const auto marker = ProductPathName(&bldgdata);
-    const auto host = KauaiFilenameCaseHost();
-    return mm_source_discover_product(&root, &title, &folder, kftgChunky, &marker, &host, &output) ==
-           MM_SOURCE_PRODUCT_FOUND;
+    }
+    return fFalse;
 }
 
 /***************************************************************************

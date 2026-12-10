@@ -4206,6 +4206,11 @@ the filesystem probes.
 with the shared filename path and case services. It retains the first
 existing directory, checks either the fixed startup marker or the long
 and short chunk names, and supplies the attempted path for error reporting.
+`source_discovery.c` also orders Studio's content-root candidates. Its
+media callbacks supply explicit ISO, configured or automatically detected
+paths. C89 searches loose trees and installed parents with the shared
+filename services, and retains the first incomplete installed root if
+none contains the selected product's startup marker.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue
