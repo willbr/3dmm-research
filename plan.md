@@ -5915,9 +5915,16 @@ Studio and Preview actor evaluation now read rest angles and the template
 orientation mode through one routine. Both caption presentations use the
 same keep, show, or hide decision for the frame being evaluated.
 
-Next, share more of the live actor and caption frame publication beneath
-scene entry. Preserve Studio's writable scene state and effect order,
-and Preview's staged admission, camera validation, and failure cleanup.
+The shared C89 seek driver now runs Studio's fallible caption preparation
+after actor evaluation and before prerender. Preview observes the committed
+frame through the same driver after camera validation and frame publication.
+A failed camera or range edit can seek back to its previous actor pose
+without advancing the caption stack. The native driver propagates the
+original edit failure to the caller.
+
+Next, bring more of the camera and range edit recovery into the shared
+scene runtime. Preserve Studio's authored cue order and undo behavior,
+and Preview's staged replacement and recovery of the previous view.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

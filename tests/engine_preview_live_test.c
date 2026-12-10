@@ -1,3 +1,4 @@
+#include "mm/caption_render.h"
 #include "mm/preview_live.h"
 #include "mm/preview_objects.h"
 #include <assert.h>
@@ -25,6 +26,7 @@ typedef struct Host
     int camera_result, camera_ready, cameras, published, stats, begins, health, unhealthy;
     MMU32 selected;
     MMI32 published_frame;
+    size_t caption_during_stats;
 } Host;
 static void *resize(void *v, void *old, MMU32 old_bytes, MMU32 bytes, int priority)
 {
@@ -125,6 +127,8 @@ static void stats(void *v)
     Host *h = (Host *)v;
     assert(h->published && h->published_frame == h->live.status.frame);
     assert(h->live.publication.phase == MM_MOVIE_FRAME_COMMITTED && h->live.publication.frame == h->published_frame);
+    if (h->services.captions)
+        h->caption_during_stats = h->services.captions->stack.last;
     ++h->stats;
 }
 static int camera(void *v, MMU32 index)
@@ -395,6 +399,41 @@ static void edit_get(void *v, MMU32 i, MMPreviewLiveCamera *out)
 {
     *out = ((MMPreviewLiveCamera *)v)[i];
 }
+static void read_caption(void *context, size_t index, MMCaptionRowInput *out)
+{
+    assert(!index);
+    *out = *(const MMCaptionRowInput *)context;
+}
+static void caption_seek_tests(void)
+{
+    Host h;
+    MMCaptionPresentation captions;
+    MMCaptionRowInput caption = {0};
+    MMPreviewLiveCamera edit = {17, 0};
+    MMPreviewLiveCameraEdits edits;
+    init(&h);
+    edits.context = &edit;
+    edits.count = 1;
+    edits.get = edit_get;
+    caption.first = 16;
+    caption.end = 17;
+    assert(mm_caption_presentation_init(&captions, NULL));
+    assert(mm_caption_presentation_load(&captions, 1, read_caption, &caption));
+    h.services.captions = &captions;
+    assert(mm_preview_live_seek(&h.live, 16, &h.services) == MM_PREVIEW_LIVE_OK);
+    assert(!h.caption_during_stats && captions.stack.last == 1);
+
+    /* Give the caption view a different frame so the test can detect a
+     * caption update during recovery to the previously committed pose. */
+    mm_caption_presentation_observe(&captions, 15);
+    h.reject_camera_once = h.cameras + 1;
+    assert(mm_preview_live_scene_edits(&h.live, 10, 20, 17, &edits, &h.services, &h.services) == MM_PREVIEW_LIVE_CAMERA);
+    assert(h.live.status.frame == 16 && h.stats == 2 && !captions.stack.last);
+    assert(mm_preview_live_scene_edits(&h.live, 10, 20, 16, &edits, &h.services, &h.services) == MM_PREVIEW_LIVE_OK);
+    assert(h.live.status.frame == 16 && h.stats == 3 && captions.stack.last == 1);
+    dispose(&h);
+    mm_caption_presentation_dispose(&captions);
+}
 static void camera_tests(void)
 {
     Host h;
@@ -549,6 +588,7 @@ int main(void)
     assert(!mm_preview_live_init(&invalid, &bad));
     reconciliation_tests();
     seek_tests();
+    caption_seek_tests();
     camera_tests();
     object_snapshot_tests();
     puts("C89 live Preview: definitions/actor ownership, retained prefixes, cue edits, seek failures and allocation "

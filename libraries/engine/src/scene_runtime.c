@@ -220,13 +220,22 @@ static int seek_actor(void *context, MMU32 ordinal, MMI32 target)
     return seek_live_actor(actor, target, &seek->sound, s) ? MM_MOVIE_OK : MM_MOVIE_BAD_FILE;
 }
 
-static int finish_seek(void *context, MMI32 target)
+static int prepare_captions(void *context, MMI32 target)
 {
     const SceneSeek *seek = (const SceneSeek *)context;
     const MMSceneRuntimeServices *s = seek->services;
     const MMSceneRuntime *r = &s->events.owner->runtime;
     if (!(r->disabled & MM_SCENE_EFFECT_TEXTS) && !mm_scene_force(target, 1, 0, s))
         return MM_MOVIE_BAD_FILE;
+    return MM_MOVIE_OK;
+}
+
+static int finish_seek(void *context, MMI32 target)
+{
+    const SceneSeek *seek = context;
+    const MMSceneRuntimeServices *s = seek->services;
+    const MMSceneRuntime *r = &s->events.owner->runtime;
+    (void)target;
     if (!(r->disabled & MM_SCENE_EFFECT_ACTORS))
         mm_scene_prerender(0, s);
     return MM_MOVIE_OK;
@@ -246,7 +255,7 @@ int mm_scene_goto(MMI32 target, const MMSceneRuntimeServices *s)
 {
     MMSceneOwner *owner = s->events.owner;
     SceneSeek seek;
-    MMMovieFrameServices services;
+    MMMovieFrameServices services = {0};
     seek.services = s;
     services.context = &seek;
     services.begin = begin_seek;
@@ -255,6 +264,7 @@ int mm_scene_goto(MMI32 target, const MMSceneRuntimeServices *s)
     services.finish = finish_seek;
     services.position = &owner->data.currentFrame;
     services.published = published_seek;
+    services.prepare_captions = prepare_captions;
     return mm_movie_session_seek_live(s->movie, &owner->runtime.publication, target, &services) == MM_MOVIE_OK;
 }
 

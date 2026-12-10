@@ -1,6 +1,7 @@
 #include "mm/preview_live.h"
 #include "mm/background_preview.h"
 #include "mm/body_create.h"
+#include "mm/caption_render.h"
 #include "mm/model_resource.h"
 #include "mm/movie_session.h"
 #include "mm/preview_actor.h"
@@ -787,11 +788,13 @@ int mm_preview_live_scene_edits_with_rollback(MMPreviewLive *p, MMI32 first, MMI
             rollback(context);
         if (p->status.ready || result == MM_PREVIEW_LIVE_CAMERA || (first != old_first || last != old_last))
         {
+            MMPreviewLiveServices restore = *recovery;
+            restore.captions = NULL;
             p->status.ready = 1;
             /* A camera read can replace part of the view before failing. */
             if (p->status.background)
                 p->status.current_camera = p->status.camera_count;
-            if (mm_preview_live_seek(p, old_frame, recovery) != MM_PREVIEW_LIVE_OK)
+            if (mm_preview_live_seek(p, old_frame, &restore) != MM_PREVIEW_LIVE_OK)
             {
                 p->status.current_camera = old_camera;
                 p->status.ready = 0;
@@ -902,10 +905,16 @@ static void published_seek(void *context)
         s->stats(s->context);
 }
 
+static void observe_captions(void *context, MMI32 frame)
+{
+    const PreviewSeek *seek = context;
+    mm_caption_presentation_observe(seek->services->captions, frame);
+}
+
 int mm_preview_live_seek(MMPreviewLive *p, MMI32 frame, const MMPreviewLiveServices *s)
 {
     PreviewSeek seek;
-    MMMovieFrameServices services;
+    MMMovieFrameServices services = {0};
     seek.live = p;
     seek.services = s;
     seek.initial_camera = p->initial_camera;
@@ -916,5 +925,7 @@ int mm_preview_live_seek(MMPreviewLive *p, MMI32 frame, const MMPreviewLiveServi
     services.finish = finish_seek;
     services.position = &p->status.frame;
     services.published = published_seek;
+    if (s->captions)
+        services.observe_captions = observe_captions;
     return mm_movie_session_seek_live(s->movie, &p->publication, frame, &services);
 }

@@ -48110,3 +48110,38 @@ retained retail observations and 16 fresh Studio and Marcus captures. All
 inconclusive comparisons.
 
 Evidence is in `tmp/c89-live-members`.
+
+## Caption preparation and committed frame publication (10 December 2026)
+
+The C89 seek driver now prepares Studio's editable captions after the
+actors and before prerender. A caption rejection leaves a partial frame
+and skips publication. Preview observes the caption stack after camera
+validation and the committed frame's geometry and statistics publication.
+Camera and range edits suppress caption observation during recovery to the
+previous actor pose. The native fixtures check these phases, including
+nested seeks, a rejected caption preparation, and camera rollback.
+
+The changed C sources and two headless fixtures compiled for Linux under
+strict C89. The Studio round-trip movie, 61,552-byte movie edit trace,
+306,720-byte template trace, and all 18 fingerprints matched the baseline.
+The Preview media test passed and preserved the working template archive
+byte for byte. Marcus rebuilt and relaunched. Its source-6 and storyboard
+VMM fixtures reproduced all five sampled and repeated seeks, and removed
+their private workspaces on close.
+
+All 35 selected x86 checks passed and 74 of 75 x64 checks passed. The
+legacy x64 `scene-content` fixture reproduced fingerprint `BB3465F6`
+against its historical expectation of `471C3FEA`. The captured 31,048-byte
+trace matched the preceding build byte for byte.
+
+All nine Studio VMM workflow checks passed on both builds. The six VMM
+saves, stock movie, and three captures were byte identical. Both builds
+removed their private workspaces.
+
+Retail suite `20261210T163001Z-9ac4a772` completed all 24 runs, with eight
+retained retail observations and 16 fresh Studio and Marcus captures. All
+256 seek results and 72 comparison statuses matched the preceding suite
+`20261210T162026Z-f08222bd`, including 15 existing differences and 21
+inconclusive comparisons.
+
+Evidence is in `tmp/c89-frame-publish`.

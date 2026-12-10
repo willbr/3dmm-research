@@ -85,6 +85,7 @@ extern "C"
         MMU32 count;
         void (*get)(void *, MMU32, MMPreviewLiveCamera *);
     } MMPreviewLiveCameraEdits;
+    struct MMCaptionPresentation;
     typedef struct MMPreviewLiveServices
     {
         void *context;
@@ -98,6 +99,8 @@ extern "C"
         void (*begin_seek)(void *);
         int (*healthy)(void *);
         void (*publish)(void *, const MMPreviewLive *), (*stats)(void *), (*clear_asset)(void *);
+        /* Borrowed for observing the frame after a successful seek. */
+        struct MMCaptionPresentation *captions;
     } MMPreviewLiveServices;
     /* A camera effect can distinguish an out-of-range camera from a read failure. */
     enum { MM_PREVIEW_CAMERA_EFFECT_INVALID = -3 };
@@ -189,7 +192,8 @@ extern "C"
                                     const MMPreviewLiveCameraEdits *, const MMPreviewLiveServices *,
                                     const MMPreviewLiveServices *recovery);
     /* If evaluation fails, roll back the actor owners before seeking the
-     * previous frame. Preparation failures leave recovery to the caller. */
+     * previous frame. The recovery seek leaves the caption stack in place.
+     * Preparation failures leave recovery to the caller. */
     int mm_preview_live_scene_edits_with_rollback(MMPreviewLive *, MMI32 first, MMI32 last, MMI32 frame,
                                                   const MMPreviewLiveCameraEdits *, const MMPreviewLiveServices *,
                                                   const MMPreviewLiveServices *recovery, void *context,

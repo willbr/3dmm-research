@@ -658,23 +658,22 @@ static int publish_playback_presentation(MMPreviewSession *p)
 
 int mm_preview_session_seek_frame(MMPreviewSession *p, MMI32 frame, const MMPreviewLiveServices *services)
 {
-    const int status = mm_preview_live_seek(&p->live, frame, services);
-    if (status == MM_PREVIEW_LIVE_OK)
-        mm_caption_presentation_observe(&p->captions.presentation, frame);
-    return status;
+    MMPreviewLiveServices seek = *services;
+    seek.captions = &p->captions.presentation;
+    return mm_preview_live_seek(&p->live, frame, &seek);
 }
 
 static int apply_scene_view(MMPreviewSession *p, MMI32 first, MMI32 last, MMI32 frame,
                             const MMPreviewLiveCameraEdits *edits, const MMPreviewLiveServices *services,
                             const MMPreviewLiveServices *recovery, void *context, void (*rollback)(void *))
 {
-    const int status = mm_preview_live_scene_edits_with_rollback(&p->live, first, last, frame, edits, services,
-                                                                 recovery, context, rollback);
+    MMPreviewLiveServices seek = *services;
+    int status;
+    seek.captions = &p->captions.presentation;
+    status = mm_preview_live_scene_edits_with_rollback(&p->live, first, last, frame, edits, &seek, recovery, context,
+                                                       rollback);
     if (status == MM_PREVIEW_LIVE_OK)
-    {
-        mm_caption_presentation_observe(&p->captions.presentation, p->live.publication.frame);
         mm_graphics_movie_frames_invalidate(&p->playback.presentation.frames);
-    }
     return status;
 }
 

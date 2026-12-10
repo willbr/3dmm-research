@@ -157,7 +157,8 @@ typedef struct LiveFrameProbe
     MMMovieLiveFrame live;
     struct LiveFrameProbe *nested, *parent;
     MMI32 cursor;
-    int eager, begin_error, actor_error, finish_error, commits;
+    int eager, begin_error, actor_error, caption_error, finish_error, commits;
+    int captions_prepared, captions_observed, finishes;
 } LiveFrameProbe;
 
 static int probe_live_seek(LiveFrameProbe *probe, MMI32 frame);
@@ -198,10 +199,20 @@ static int probe_actor(void *context, MMU32 ordinal, MMI32 frame)
     return probe->actor_error;
 }
 
+static int probe_prepare_captions(void *context, MMI32 frame)
+{
+    LiveFrameProbe *probe = context;
+    CHECK(probe->live.frame == frame && probe->live.phase == MM_MOVIE_FRAME_PREPARED);
+    ++probe->captions_prepared;
+    return probe->caption_error;
+}
+
 static int probe_finish(void *context, MMI32 frame)
 {
     LiveFrameProbe *probe = (LiveFrameProbe *)context;
     CHECK(probe->live.frame == frame && probe->live.phase == MM_MOVIE_FRAME_PREPARED);
+    CHECK(probe->captions_prepared == probe->finishes + 1);
+    ++probe->finishes;
     CHECK((probe->cursor == frame) == probe->eager);
     probe_draw(probe, &probe->live, MM_MOVIE_FRAME_PREPARED);
     if (probe->parent)
@@ -221,9 +232,17 @@ static void probe_committed(void *context)
     ++probe->commits;
 }
 
+static void probe_observe_captions(void *context, MMI32 frame)
+{
+    LiveFrameProbe *probe = context;
+    CHECK(probe->live.frame == frame && probe->cursor == frame && probe->live.phase == MM_MOVIE_FRAME_COMMITTED);
+    CHECK(probe->commits == probe->captions_observed + 1);
+    ++probe->captions_observed;
+}
+
 static int probe_live_seek(LiveFrameProbe *probe, MMI32 frame)
 {
-    MMMovieFrameServices s;
+    MMMovieFrameServices s = {0};
     s.context = probe;
     s.begin = probe_begin;
     s.actor_count = probe_count;
@@ -231,6 +250,8 @@ static int probe_live_seek(LiveFrameProbe *probe, MMI32 frame)
     s.finish = probe_finish;
     s.position = &probe->cursor;
     s.published = probe_committed;
+    s.prepare_captions = probe_prepare_captions;
+    s.observe_captions = probe_observe_captions;
     return mm_movie_session_seek_live(probe->movie, &probe->live, frame, &s);
 }
 
@@ -244,6 +265,8 @@ static void session_live_publication(MMMovieSession *movie)
     other.parent = &probe;
     CHECK(probe_live_seek(&probe, 4) == MM_MOVIE_OK && probe.cursor == 4 && probe.commits == 1);
     CHECK(other.commits == 1 && other.cursor == 5);
+    CHECK(probe.captions_prepared == 1 && probe.captions_observed == 1);
+    CHECK(other.captions_prepared == 1 && other.captions_observed == 1);
     probe_draw(&probe, &probe.live, MM_MOVIE_FRAME_COMMITTED);
     probe.nested = NULL;
     probe.begin_error = MM_MOVIE_FRAME_OUT_OF_RANGE;
@@ -259,10 +282,15 @@ static void session_live_publication(MMMovieSession *movie)
     probe.actor_error = MM_MOVIE_BAD_FILE;
     CHECK(probe_live_seek(&probe, 7) == MM_MOVIE_BAD_FILE && probe.cursor == 6 && probe.commits == 1);
     CHECK(probe.live.phase == MM_MOVIE_FRAME_PARTIAL && probe.live.frame == 7);
+    CHECK(probe.captions_prepared == 1 && probe.captions_observed == 1);
     probe.actor_error = 0;
     probe.finish_error = MM_MOVIE_MEMORY;
     CHECK(probe_live_seek(&probe, 8) == MM_MOVIE_MEMORY && probe.cursor == 6 && probe.commits == 1);
     CHECK(probe.live.phase == MM_MOVIE_FRAME_PARTIAL && probe.live.frame == 8);
+    probe.caption_error = MM_MOVIE_BAD_FILE;
+    CHECK(probe_live_seek(&probe, 9) == MM_MOVIE_BAD_FILE && probe.cursor == 6 && probe.commits == 1);
+    CHECK(probe.live.phase == MM_MOVIE_FRAME_PARTIAL && probe.live.frame == 9);
+    CHECK(probe.captions_prepared == 3 && probe.finishes == 2 && probe.captions_observed == 1);
 }
 
 static void movie_sessions(void)

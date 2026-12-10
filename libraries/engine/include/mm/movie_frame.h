@@ -52,12 +52,17 @@ typedef struct MMMovieFrameServices
     int (*finish)(void *, MMI32 frame);
     MMI32 *position;
     void (*published)(void *);
+    /* Writable captions can reject preparation. Read-only presentation
+     * observes the committed frame after publication. */
+    int (*prepare_captions)(void *, MMI32 frame);
+    void (*observe_captions)(void *, MMI32 frame);
 } MMMovieFrameServices;
 
-/* Begin once, seek actors in scene order, then finish. Effects return zero
- * or a caller-defined error. The first error stops the transaction and leaves
- * completed effects in place. Actor count is live. After success, commit the
- * optional position before notifying observers. Finish and published are optional.
+/* Begin once, seek actors in scene order, prepare captions, then finish.
+ * Fallible effects return zero or a caller-defined error. The first error
+ * stops the transaction and leaves completed effects in place. Actor count
+ * is live. After success, commit the optional position, publish the frame,
+ * and observe captions. The caption, finish and published callbacks are optional.
  * Callbacks run synchronously and must return through the driver. */
 int mm_movie_seek_frame(MMI32 frame, const MMMovieFrameServices *);
 

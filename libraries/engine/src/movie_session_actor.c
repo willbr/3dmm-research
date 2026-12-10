@@ -664,7 +664,7 @@ static int seek_frame(const MMMovieSession *movie, MMU32 scene_slot, MMI32 frame
                        const MMMovieSource *source, MMMovieEvaluatedFrame **out)
 {
     FrameInput input;
-    MMMovieFrameServices services;
+    MMMovieFrameServices services = {0};
     int status;
     if (!movie || !out)
         return MM_MOVIE_BAD_FILE;
@@ -683,9 +683,7 @@ static int seek_frame(const MMMovieSession *movie, MMU32 scene_slot, MMI32 frame
     services.begin = begin_frame;
     services.actor_count = frame_actor_count;
     services.seek_actor = seek_frame_actor;
-    services.finish = NULL;
     services.position = &input.result->frame;
-    services.published = NULL;
     status = mm_movie_seek_frame(frame, &services);
     free(input.starts.records);
     if (status == MM_MOVIE_OK)

@@ -1557,7 +1557,10 @@ static int seek_frame(MMMovieLiveFrame *live, MMI32 frame, const MMMovieFrameSer
     }
     if (live)
         live->phase = MM_MOVIE_FRAME_PREPARED;
-    status = services->finish ? services->finish(context, frame) : MM_MOVIE_OK;
+    if (services->prepare_captions)
+        status = services->prepare_captions(context, frame);
+    if (!status && services->finish)
+        status = services->finish(context, frame);
     if (live)
         live->phase = status ? MM_MOVIE_FRAME_PARTIAL : MM_MOVIE_FRAME_COMMITTED;
     if (status)
@@ -1566,6 +1569,8 @@ static int seek_frame(MMMovieLiveFrame *live, MMI32 frame, const MMMovieFrameSer
         *services->position = frame;
     if (services->published)
         services->published(context);
+    if (services->observe_captions)
+        services->observe_captions(context, frame);
     return MM_MOVIE_OK;
 }
 

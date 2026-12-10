@@ -10785,6 +10785,13 @@ returning. Native Studio and Preview pose evaluation share template rest
 angles and the text template orientation mode. Studio's caption views and
 Preview's visible caption stack use the same C89 visibility transition.
 
+The C89 frame seek orders actor evaluation, caption preparation, finishing
+effects, and publication. Studio's editable captions can reject preparation
+before prerender or publication. Preview observes its read-only caption
+stack after camera validation, frame commit, and geometry and statistics
+publication. A recovery seek can restore Preview's actor pose and camera
+after a failed edit while keeping its prior caption stack.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,
