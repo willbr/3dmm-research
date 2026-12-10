@@ -534,8 +534,13 @@ class Movie : public Movie_PAR
     friend class MovieView;
     friend class Scene;
     friend class SceneActorUndo;
+    friend class SceneUndoBackground;
     friend class SceneUndoChop;
+    friend class SceneUndoPause;
+    friend class SceneUndoSound;
     friend class SceneUndoText;
+    friend class SceneUndoTitle;
+    friend class SceneUndoTransition;
     friend class TextBoxGobject;
     RTCLASS_DEC
     MARKMEM

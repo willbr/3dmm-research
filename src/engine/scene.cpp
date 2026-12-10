@@ -635,6 +635,9 @@ MMSceneSoundEditServices Scene::_SoundEditServices()
         case MM_SCENE_SOUND_QUEUE_RESTORE:
             Bug("Should never queue when undoing");
             break;
+        case MM_SCENE_SOUND_UNDO_MISSING:
+            Bug("where's the sound event?");
+            break;
         }
     };
     return s;
@@ -642,28 +645,6 @@ MMSceneSoundEditServices Scene::_SoundEditServices()
 MMSceneSoundValueServices SceneUndoSound::_Values()
 {
     return SceneSoundValues();
-}
-MMSceneSoundUndoServices SceneUndoSound::_Services()
-{
-    MMSceneSoundUndoServices s = {};
-    s.context = this;
-    s.values = SceneSoundValues();
-    s.switch_scene = [](void *p) -> int {
-        auto u = static_cast<PSceneUndoSound>(p);
-        return u->Pmvie()->FSwitchScen(u->Iscen());
-    };
-    s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
-        auto u = static_cast<PSceneUndoSound>(p);
-        Scene::BindRuntime(u->Pmvie()->Pscen(), runtime);
-    };
-    s.bind_edit = [](void *p, MMSceneSoundEditServices *out) {
-        *out = static_cast<PSceneUndoSound>(p)->Pmvie()->Pscen()->_SoundEditServices();
-    };
-    s.flush = [](void *p) { mm_frame_sound_queue_clear(static_cast<PSceneUndoSound>(p)->Pmvie()->SoundQueue()); };
-    s.play = [](void *p) { mm_frame_sound_queue_play(static_cast<PSceneUndoSound>(p)->Pmvie()->SoundQueue()); };
-    s.clear = [](void *p) { static_cast<PSceneUndoSound>(p)->Pmvie()->ClearUndo(); };
-    s.diagnostic = [](void *, int) { Bug("where's the sound event?"); };
-    return s;
 }
 
 /****************************************************
@@ -2214,31 +2195,11 @@ SceneUndoTitle::~SceneUndoTitle(void)
  *  fTrue if successful, else fFalse.
  *
  ****************************************************/
-namespace {
-struct ScenePropertyUndoHost { PMovie movie; long index; };
-MMScenePropertyUndoServices ScenePropertyUndoServices(ScenePropertyUndoHost *host)
-{
-    MMScenePropertyUndoServices s = {};
-    s.context = host;
-    s.switch_scene = [](void *p) {
-        auto h = static_cast<ScenePropertyUndoHost *>(p);
-        return int(h->movie->FSwitchScen(h->index));
-    };
-    s.flush = [](void *p) { mm_frame_sound_queue_clear(static_cast<ScenePropertyUndoHost *>(p)->movie->SoundQueue()); };
-    s.clear = [](void *p) { static_cast<ScenePropertyUndoHost *>(p)->movie->ClearUndo(); };
-    return s;
-}
-}
-
 bool SceneUndoTitle::FDo(PDocumentBase pdocb)
 {
     AssertThis(0);
-    ScenePropertyUndoHost host = {Pmvie(), Iscen()};
-    auto s = ScenePropertyUndoServices(&host);
-    s.scene = [](void *p) -> MMSceneState * {
-        return &static_cast<ScenePropertyUndoHost *>(p)->movie->Pscen()->_owner.data;
-    };
-    return mm_scene_title_swap(&_title, &s) != 0;
+    const auto s = Movie::_UndoRuntimeServices();
+    return mm_scene_title_swap(&_title, CoreContext(), &s) != 0;
 }
 
 /****************************************************
@@ -2330,8 +2291,8 @@ bool SceneUndoSound::FDo(PDocumentBase pdocb)
 {
     AssertThis(0);
     AssertPo(pdocb, 0);
-    auto services = _Services();
-    return mm_scene_sound_undo_swap(&_sound, Nfrm(), &services) != 0;
+    const auto s = Movie::_UndoRuntimeServices();
+    return mm_scene_sound_undo_swap(&_sound, CoreContext(), &s) != 0;
 }
 
 /****************************************************
@@ -2604,15 +2565,8 @@ SceneUndoTransition::~SceneUndoTransition(void)
 bool SceneUndoTransition::FDo(PDocumentBase pdocb)
 {
     AssertThis(0);
-    ScenePropertyUndoHost host = {Pmvie(), Iscen()};
-    auto s = ScenePropertyUndoServices(&host);
-    s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
-        Scene::BindRuntime(static_cast<ScenePropertyUndoHost *>(p)->movie->Pscen(), runtime);
-    };
-    s.scene = [](void *p) -> MMSceneState * {
-        return &static_cast<ScenePropertyUndoHost *>(p)->movie->Pscen()->_owner.data;
-    };
-    return mm_scene_transition_swap(&_transition, Nfrm(), &s) != 0;
+    const auto s = Movie::_UndoRuntimeServices();
+    return mm_scene_transition_swap(&_transition, CoreContext(), &s) != 0;
 }
 
 /****************************************************
@@ -2697,39 +2651,11 @@ SceneUndoPause::~SceneUndoPause(void)
  *  fTrue if successful, else fFalse.
  *
  ****************************************************/
-struct SceneEditUndoHost
-{
-    PMovie movie;
-    long scene;
-
-    MMSceneEditUndoServices Services();
-};
-
-MMSceneEditUndoServices SceneEditUndoHost::Services()
-{
-    MMSceneEditUndoServices s = {};
-    s.context = this;
-    s.switch_scene = [](void *p) -> int {
-        auto h = static_cast<SceneEditUndoHost *>(p);
-        return h->movie->FSwitchScen(h->scene);
-    };
-    s.bind_runtime = [](void *p, MMSceneRuntimeServices *runtime) {
-        auto h = static_cast<SceneEditUndoHost *>(p);
-        Scene::BindRuntime(h->movie->Pscen(), runtime);
-    };
-    s.scene_edit = [](void *p) -> MMSceneEditServices {
-        return static_cast<SceneEditUndoHost *>(p)->movie->Pscen()->_EditServices();
-    };
-    s.flush = [](void *p) { mm_frame_sound_queue_clear(static_cast<SceneEditUndoHost *>(p)->movie->SoundQueue()); };
-    s.clear = [](void *p) { static_cast<SceneEditUndoHost *>(p)->movie->ClearUndo(); };
-    return s;
-}
 bool SceneUndoPause::FDo(PDocumentBase pdocb)
 {
     AssertThis(0);
-    SceneEditUndoHost host = {Pmvie(), Iscen()};
-    auto s = host.Services();
-    return mm_scene_pause_undo(&_edit, Nfrm(), &s) != 0;
+    const auto s = Movie::_UndoRuntimeServices();
+    return mm_scene_pause_undo(&_edit, CoreContext(), &s) != 0;
 }
 
 /****************************************************
@@ -2816,9 +2742,8 @@ SceneUndoBackground::~SceneUndoBackground(void)
 bool SceneUndoBackground::FDo(PDocumentBase pdocb)
 {
     AssertThis(0);
-    SceneEditUndoHost host = {Pmvie(), Iscen()};
-    auto s = host.Services();
-    return mm_scene_background_undo(&_edit, Nfrm(), &s) != 0;
+    const auto s = Movie::_UndoRuntimeServices();
+    return mm_scene_background_undo(&_edit, CoreContext(), &s) != 0;
 }
 
 /****************************************************

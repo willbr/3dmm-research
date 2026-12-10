@@ -1,4 +1,6 @@
 #include "mm/scene_edit.h"
+#include "mm/frame_sound.h"
+#include "mm/movie_undo.h"
 #include "mm/scene_runtime.h"
 #include "scene_sound_fixture.h"
 typedef struct Undo
@@ -11,7 +13,11 @@ typedef struct Edit
 {
     Fixture packets;
     MMSceneEditServices s;
-    MMSceneEditUndoServices us;
+    MMMovieUndoRuntimeServices us;
+    MMMovieUndoContext undo_position;
+    MMMovieScenes scenes;
+    MMFrameSoundQueue sounds;
+    MMFrameSoundRequest pending;
     MMSceneOwner owner;
     MMSceneTrack *frames, *starts;
     MMBackgroundOwner *backgrounds[3];
@@ -26,7 +32,7 @@ typedef struct Edit
     int dirty, insert_fail, fetches, fetch_fail, fetch_fail_all;
     int camera_calls, camera_fail, camera_fail_all, changes, loaded, available, diag[2], event_diag, lights, closes;
     int undo_live, new_fail, commit_fail, commits, clears, not_undoable, switched, seeks, switch_fail, seek_fail,
-        flushes, pause_type, edit_binds;
+        flushes, pause_type, edit_binds, history_notices;
     int publications, first, publish_check, temp_refs, temp_closed, child_fail, cache_fail, cache_calls;
     MMI32 published_camera;
     int camera_output_check, expected_camera_output;
@@ -267,11 +273,11 @@ static void issue(void *p, int n)
     CHECK(n >= 0 && n < 2);
     ++e->diag[n];
 }
-static int switch_scene(void *p)
+static int refuse_switch(void *p)
 {
-    Edit *e = (Edit *)p;
-    ++e->switched;
-    return !e->switch_fail;
+    Edit *e = p;
+    CHECK(e->switch_fail);
+    return 0;
 }
 static int caption_view_count(void *p, MMTextBoxOperation operation, MMTextBoxRequest *request)
 {
@@ -314,24 +320,58 @@ static void bind_undo_runtime(void *p, MMSceneRuntimeServices *out)
     runtime.notice = seek_notice;
     *out = runtime;
 }
-static MMSceneEditServices bind_scene_edit(void *p)
+static void bind_scene_edit(void *p, MMSceneEditServices *out)
 {
     Edit *e = (Edit *)p;
     if (e->seeks)
         CHECK(e->owner.runtime.publication.phase == MM_MOVIE_FRAME_COMMITTED &&
               e->caption.current == e->owner.data.currentFrame);
     ++e->edit_binds;
-    return e->s;
+    *out = e->s;
 }
 static void pause_type(void *p, int reason)
 {
     ((Edit *)p)->pause_type = reason;
 }
-static void flush(void *p)
+static void release_cue(void *p)
 {
     Edit *e = (Edit *)p;
+    CHECK(!e->sounds.count);
     ++e->flushes;
     note(e, 42);
+}
+static MMFrameSoundQueue *sound_queue(void *p)
+{
+    return &((Edit *)p)->sounds;
+}
+static void history_notice(void *p, int mode)
+{
+    Edit *e = p;
+    CHECK(mode == MM_MOVIE_UNDO_DISABLED && !e->active && e->clears);
+    ++e->history_notices;
+}
+static void bind_history(void *p, MMMovieUndoServices *out)
+{
+    MMMovieUndoServices history = {0};
+    history.context = p;
+    history.clear = clear;
+    history.notify = history_notice;
+    *out = history;
+}
+static int with_scenes(void *p, MMMovieSceneOperation apply, void *record)
+{
+    Edit *e = p;
+    MMMovieSceneServices s = {0};
+    ++e->switched;
+    CHECK(!e->sounds.count);
+    e->sounds.count = 1;
+    e->scenes.index = e->switch_fail ? 1 : 0;
+    s.context = e;
+    s.state = &e->scenes;
+    s.autosave = refuse_switch;
+    s.bind_runtime = bind_undo_runtime;
+    s.bind_edit = bind_scene_edit;
+    return apply(record, &s);
 }
 static void init_edit(Edit *e)
 {
@@ -398,12 +438,16 @@ static void init_edit(Edit *e)
         name = mm_background_owner_name(e->backgrounds[i]);
         mm_string_value_set(&name, &letter, 1);
     }
-    e->us.context = e;
-    e->us.switch_scene = switch_scene;
-    e->us.bind_runtime = bind_undo_runtime;
-    e->us.scene_edit = bind_scene_edit;
-    e->us.flush = flush;
-    e->us.clear = clear;
+    e->undo_position.movie = e;
+    e->undo_position.frame = 5;
+    e->scenes.open = e;
+    e->pending.sound = e;
+    e->sounds.release = release_cue;
+    e->sounds.storage.buffers[0].data = (unsigned char *)&e->pending;
+    e->sounds.storage.buffers[0].capacity = sizeof(e->pending);
+    e->us.with_scenes = with_scenes;
+    e->us.bind_history = bind_history;
+    e->us.sound_queue = sound_queue;
 }
 static MMTag tag(int n)
 {
@@ -691,10 +735,10 @@ static void test_undo(void)
     CHECK(insert_into(e.frames, 0, 5, MM_SCENE_PAUSE, sizeof(pause), pause));
     u = (Undo *)new_undo(&e, 0);
     e.active = u;
-    CHECK(mm_scene_pause_undo(&u->pause, 5, &e.us) && u->pause.reason == 3 && u->pause.delay == 71 &&
+    CHECK(mm_scene_pause_undo(&u->pause, &e.undo_position, &e.us) && u->pause.reason == 3 && u->pause.delay == 71 &&
           e.pause_type == 0 && e.flushes == 1 && e.owner.data.currentFrame == 5 && !e.frames->rows.count);
     e.owner.data.currentFrame = 8;
-    CHECK(mm_scene_pause_undo(&u->pause, 5, &e.us) && u->pause.reason == 0 && e.pause_type == 3 &&
+    CHECK(mm_scene_pause_undo(&u->pause, &e.undo_position, &e.us) && u->pause.reason == 0 && e.pause_type == 3 &&
           e.owner.data.currentFrame == 5 && e.frames->rows.count == 1 && e.edit_binds == 2);
     clean_edit(&e);
     for (fail = 0; fail < 3; ++fail)
@@ -707,8 +751,8 @@ static void test_undo(void)
         e.switch_fail = fail == 0;
         e.seek_fail = fail == 1;
         e.insert_fail = fail == 2;
-        CHECK(!mm_scene_pause_undo(&u->pause, 5, &e.us) && !e.active && !e.undo_live && e.flushes == 1 &&
-              e.clears == 1 && e.edit_binds == (fail == 2) && e.seeks == (fail != 0));
+        CHECK(!mm_scene_pause_undo(&u->pause, &e.undo_position, &e.us) && !e.active && !e.undo_live && e.flushes == 1 &&
+              e.clears == 1 && e.history_notices == 1 && e.edit_binds == (fail == 2) && e.seeks == (fail != 0));
         CHECK(e.owner.data.currentFrame == (fail == 0 ? 1 : 5) && e.caption.current == (fail == 2 ? 5 : 1));
         if (fail == 1)
             CHECK(e.owner.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL && e.cleared_pause.reason == 3);
@@ -723,7 +767,7 @@ static void test_undo(void)
     u->back.background = 1;
     u->back.tag = tag(1);
     u->back.camera = 3;
-    CHECK(mm_scene_background_undo(&u->back, 5, &e.us) && u->back.tag.number == 0 && u->back.camera == 2 &&
+    CHECK(mm_scene_background_undo(&u->back, &e.undo_position, &e.us) && u->back.tag.number == 0 && u->back.camera == 2 &&
           !e.seeks && e.owner.data.currentFrame == 1 && mm_background_owner_camera(e.backgrounds[1])->current == 3);
     clean_edit(&e);
     init_edit(&e);
@@ -734,7 +778,7 @@ static void test_undo(void)
     u->back.tag = tag(1);
     u->back.camera = 3;
     e.camera_fail = 2;
-    CHECK(!mm_scene_background_undo(&u->back, 5, &e.us) && !e.active && !e.undo_live && !e.seeks &&
+    CHECK(!mm_scene_background_undo(&u->back, &e.undo_position, &e.us) && !e.active && !e.undo_live && !e.seeks &&
           e.cleared_back.tag.number == 1 && e.cleared_back.camera == 3 &&
           e.owner.background == e.backgrounds[1]);
     clean_edit(&e);
@@ -748,7 +792,7 @@ static void test_undo(void)
         e.active = u;
         u->back.camera = 2;
         e.seek_fail = fail;
-        CHECK(mm_scene_background_undo(&u->back, 5, &e.us) == !fail);
+        CHECK(mm_scene_background_undo(&u->back, &e.undo_position, &e.us) == !fail);
         CHECK(e.owner.data.currentFrame == 5 && e.seeks == 1 && e.flushes == 1 && e.edit_binds == !fail);
         if (fail)
         {

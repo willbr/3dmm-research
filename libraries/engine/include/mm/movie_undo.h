@@ -41,6 +41,14 @@ void mm_movie_undo_context_init(MMMovieUndoContext *);
 int mm_movie_undo_add(void *undo, const MMMovieUndoServices *);
 void mm_movie_undo_clear(const MMMovieUndoServices *);
 void mm_movie_undo_clear_history(void *movie, const MMMovieUndoRuntimeServices *);
+/* Switch to the saved scene and optionally seek before replay. The operation
+ * reads the active scene after navigation and can return a distinct failure. */
+int mm_movie_undo_replay_scene(const MMMovieUndoContext *, const MMMovieUndoRuntimeServices *,
+                              int seek, MMMovieSceneOperation, void *record);
+/* For property edits, discard pending frame sounds after replay and clear
+ * history on failure. History clear can destroy the record. */
+int mm_movie_undo_replay_scene_and_flush(const MMMovieUndoContext *, const MMMovieUndoRuntimeServices *,
+                                        int seek, MMMovieSceneOperation, void *record);
 
 enum { MM_MOVIE_SNAPSHOT_LIMIT = 64 };
 typedef struct MMMovieSnapshotStack

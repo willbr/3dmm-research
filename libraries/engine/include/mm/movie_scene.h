@@ -89,6 +89,8 @@ extern "C"
         void (*bind_runtime)(void *scene, struct MMSceneRuntimeServices *);
         /* When present, native roll-call traversal replaces add_actors/remove_actors. */
         void (*bind_content)(void *scene, struct MMSceneContentServices *);
+        /* Bind editing of the current scene after undo navigation. */
+        void (*bind_edit)(void *scene, MMSceneEditServices *);
         /* Owner creation and state services replace create and close when supplied. */
         MMSceneOwnerServices owners;
         /* When present, the native cache loader replaces read. */

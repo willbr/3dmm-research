@@ -2068,16 +2068,14 @@ each actor evaluated at the current scene frame. Scene switching, sound removal
 and actor edit rollback use this query. Rollback refreshes the marker after
 flushing queued sound and before invalidating the views and scrollbars. Studio
 lends the actor owner and publishes the marker.
-It also owns sound-undo packet/style state and swap control. The native
-`SceneUndoSound` facade is declared in `inc/scene_sound_undo.h`; common MovieUndo
-targets/navigation, undo-list/object lifetime, typed groups and resource/queue
-operations remain host services. This completes a policy slice, not a C-only
-Scene or undo system.
-
-Sound undo binds the active scene runtime after switching and seeks to the
-saved frame in C89. A successful seek flushes the sound queue before binding
-the active sound editor for packet lookup, removal and restoration. A failed
-seek clears undo with its partial frame state and skips the packet swap.
+The C sound editor also owns the undo packet, style and swap. The native
+`SceneUndoSound` facade in `inc/scene_sound_undo.h` supplies history object
+lifetime. C uses the shared movie scene binding to switch and seek, then
+clears the C89 frame queue before packet lookup, removal and restoration.
+The restored cues play on success. A failed switch or seek clears history
+before touching the queue or the packet. A failed seek retains its partial
+frame state. An empty record with no current packet emits a diagnostic and
+preserves the undo record.
 
 Insertion marks dirty and advances the event cursor before insertion, rolling
 the cursor back on failure. Searches stop at the current-frame boundary. Queue
@@ -2191,9 +2189,10 @@ Strict C89, sanitizer, host and retail evidence is in
 `scene_edit.c` owns pause swaps, current/future camera coalescing, background
 replacement, the empty-scene predicate, public edit/undo transactions and
 persistent pause/background undo payload/swap control. `inc/scene_edit_undo.h`
-holds the temporary native undo facades; common MovieUndo targets/navigation,
-undo-list/object lifetime, typed groups and background resource operations remain
-host services. Background play and camera effects reuse the C event dispatcher.
+holds the temporary native undo facades. Native bindings supply undo object
+lifetime, typed groups and background resources. C uses the shared movie undo
+binding for navigation, pending cues and history. Background play and camera
+effects reuse the C event dispatcher.
 
 Pause replacement/removal preserves the native dirty behavior. Nil without an
 existing pause still inserts an event. Camera edits publish the old value before
@@ -2429,10 +2428,6 @@ final C-only integration remain conversion work.
 
 ### Scene property editing and playback lifecycle
 
-Transition undo and redo seek through the live C89 scene runtime after the
-scene switch. They resolve the active scene again before publishing the
-transition. Scene name undo performs a switch without a frame seek.
-
 `scene_control.c` owns Scene name/transition undo transactions and persistent C
 title/transition undo payloads. The old value is captured before committing undo;
 the local undo reference releases before publishing new metadata. Both name and
@@ -2442,13 +2437,14 @@ default. Core setters retain their existing absence of extra dirty/menu/client
 effects. Name copies preserve counted native byte/UTF-16 units without rewriting
 text.
 
-Name undo switches Scene without seeking; transition undo switches and seeks the
-saved frame. Both resolve current Scene state after navigation, swap C payloads
-and flush. Failure flushes before clearing undo, which may destroy the payload;
-no state access follows clear. `scene_data.c` now also controls transition-file
+Name undo switches scenes without seeking. Transition undo switches and seeks
+the saved frame. Both use the common C89 movie controller and read the live
+scene owner after navigation. C swaps the property and clears queued sound.
+Failure clears queued sound before history, which may destroy the payload.
+`scene_data.c` also controls transition-file
 read/modify/write, preserving full metadata/name loading and header-before-name
 publication, including partial write failures. Native adapters supply typed
-String/enum/file conversions and common undo/navigation/list effects.
+string, enum and file conversions and the movie's undo object lifetime.
 
 Playback startup refreshes C89 actor lifetimes in list order and stops at the
 first unplaced actor. A placed actor with a partial lifetime can still play.

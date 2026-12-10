@@ -13,7 +13,8 @@ extern "C"
     {
         MM_SCENE_SOUND_STYLE_MISSING,
         MM_SCENE_SOUND_MISSING,
-        MM_SCENE_SOUND_QUEUE_RESTORE
+        MM_SCENE_SOUND_QUEUE_RESTORE,
+        MM_SCENE_SOUND_UNDO_MISSING
     };
     typedef struct MMSceneSoundValueServices
     {
@@ -45,16 +46,8 @@ extern "C"
         void (*release_undo)(void *, void *undo), (*clear_undo)(void *);
         void (*diagnostic)(void *, int issue);
     } MMSceneSoundEditServices;
-    typedef struct MMSceneSoundUndoServices
-    {
-        void *context;
-        MMSceneSoundValueServices values;
-        int (*switch_scene)(void *);
-        void (*bind_runtime)(void *, MMSceneRuntimeServices *);
-        void (*bind_edit)(void *, MMSceneSoundEditServices *);
-        void (*flush)(void *), (*play)(void *), (*clear)(void *);
-        void (*diagnostic)(void *, int issue);
-    } MMSceneSoundUndoServices;
+    struct MMMovieUndoContext;
+    struct MMMovieUndoRuntimeServices;
     /* Valid initialized state/services and stable input arrays required. Callbacks
      * must not reenter editing/undo. Payloads may move when groups are mutated;
      * temporary packets own independent references. Successful put preserves old
@@ -86,7 +79,10 @@ extern "C"
     void mm_scene_sound_undo_dispose(MMSceneSoundUndo *, const MMSceneSoundValueServices *);
     int mm_scene_sound_undo_set(MMSceneSoundUndo *, const MMSceneSound *,
                                       const MMSceneSoundValueServices *);
-    int mm_scene_sound_undo_swap(MMSceneSoundUndo *, MMI32 frame, const MMSceneSoundUndoServices *);
+    /* Clear pending cues only after a successful seek. A missing cue with an
+     * empty undo packet emits a diagnostic and preserves history. */
+    int mm_scene_sound_undo_swap(MMSceneSoundUndo *, const struct MMMovieUndoContext *,
+                                 const struct MMMovieUndoRuntimeServices *);
 #ifdef __cplusplus
 }
 #endif

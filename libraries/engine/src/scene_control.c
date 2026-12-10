@@ -3,6 +3,7 @@
 #include "mm/scene_control.h"
 #include "mm/actor_owner.h"
 #include "mm/frame_sound.h"
+#include "mm/movie_undo.h"
 #include "mm/scene_runtime.h"
 #include "mm/scene_selection.h"
 int mm_scene_name_edit(const MMMovieTitle *name, const MMScenePropertyServices *s)
@@ -35,41 +36,34 @@ int mm_scene_transition_edit(MMI32 transition, const MMScenePropertyServices *s)
     s->data->transition = transition;
     return 1;
 }
-static int failed(const MMScenePropertyUndoServices *s)
+static int swap_title(void *record, const MMMovieSceneServices *scenes)
 {
-    s->flush(s->context);
-    s->clear(s->context);
-    return 0;
-}
-int mm_scene_title_swap(MMSceneTitleUndo *p, const MMScenePropertyUndoServices *s)
-{
-    MMSceneState *data;
-    MMMovieTitle old;
-    if (!s->switch_scene(s->context))
-        return failed(s);
-    data = s->scene(s->context);
-    old = data->name;
+    MMSceneTitleUndo *p = record;
+    MMSceneOwner *owner = scenes->owners.state(scenes->owners.context, scenes->state->open);
+    MMSceneState *data = &owner->data;
+    MMMovieTitle old = data->name;
     data->name = p->name;
     p->name = old;
-    s->flush(s->context);
     return 1;
 }
-int mm_scene_transition_swap(MMSceneTransitionUndo *p, MMI32 frame, const MMScenePropertyUndoServices *s)
+int mm_scene_title_swap(MMSceneTitleUndo *p, const MMMovieUndoContext *base, const MMMovieUndoRuntimeServices *s)
 {
-    MMSceneRuntimeServices runtime;
-    MMSceneState *data;
-    MMI32 old;
-    if (!s->switch_scene(s->context))
-        return failed(s);
-    s->bind_runtime(s->context, &runtime);
-    if (!mm_scene_goto(frame, &runtime))
-        return failed(s);
-    data = s->scene(s->context);
-    old = data->transition;
+    return mm_movie_undo_replay_scene_and_flush(base, s, 0, swap_title, p);
+}
+static int swap_transition(void *record, const MMMovieSceneServices *scenes)
+{
+    MMSceneTransitionUndo *p = record;
+    MMSceneOwner *owner = scenes->owners.state(scenes->owners.context, scenes->state->open);
+    MMSceneState *data = &owner->data;
+    MMI32 old = data->transition;
     data->transition = p->transition;
     p->transition = old;
-    s->flush(s->context);
     return 1;
+}
+int mm_scene_transition_swap(MMSceneTransitionUndo *p, const MMMovieUndoContext *base,
+                             const MMMovieUndoRuntimeServices *s)
+{
+    return mm_movie_undo_replay_scene_and_flush(base, s, 1, swap_transition, p);
 }
 int mm_scene_prepare_playback(MMFrameSoundQueue *sounds, const MMSceneSelectionServices *selection,
                               const MMSceneRuntimeServices *runtime, const MMScenePlaybackServices *playback)

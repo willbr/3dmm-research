@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/movie_undo.h"
+#include "mm/frame_sound.h"
 #include <string.h>
 
 int mm_movie_undo_mode(const MMDocumentUndo *undo)
@@ -37,6 +38,46 @@ void mm_movie_undo_clear_history(void *movie, const MMMovieUndoRuntimeServices *
     MMMovieUndoServices history;
     s->bind_history(movie, &history);
     mm_movie_undo_clear(&history);
+}
+
+typedef struct MovieUndoSceneReplay
+{
+    const MMMovieUndoContext *base;
+    MMMovieSceneOperation apply;
+    void *record;
+    int seek;
+} MovieUndoSceneReplay;
+
+static int replay_scene(void *context, const MMMovieSceneServices *scenes)
+{
+    const MovieUndoSceneReplay *replay = context;
+    const MMMovieUndoContext *base = replay->base;
+    if (!mm_movie_scene_switch(base->scene, scenes) || !scenes->state->open ||
+        (replay->seek && !mm_movie_scene_seek_frame(scenes->state->open, base->frame, scenes)))
+        return 0;
+    return replay->apply(replay->record, scenes);
+}
+
+int mm_movie_undo_replay_scene(const MMMovieUndoContext *base, const MMMovieUndoRuntimeServices *s,
+                              int seek, MMMovieSceneOperation apply, void *record)
+{
+    MovieUndoSceneReplay replay;
+    replay.base = base;
+    replay.apply = apply;
+    replay.record = record;
+    replay.seek = seek;
+    return s->with_scenes(base->movie, replay_scene, &replay);
+}
+
+int mm_movie_undo_replay_scene_and_flush(const MMMovieUndoContext *base, const MMMovieUndoRuntimeServices *s,
+                                        int seek, MMMovieSceneOperation apply, void *record)
+{
+    void *movie = base->movie;
+    const int result = mm_movie_undo_replay_scene(base, s, seek, apply, record);
+    mm_frame_sound_queue_clear(s->sound_queue(movie));
+    if (result <= 0)
+        mm_movie_undo_clear_history(movie, s);
+    return result > 0;
 }
 
 void mm_movie_snapshot_put(MMMovieSnapshotStack *stack, void *record, void (*release)(void *))

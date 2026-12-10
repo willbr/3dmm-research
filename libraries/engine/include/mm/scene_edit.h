@@ -105,23 +105,15 @@ extern "C"
     int mm_scene_pause_undo_edit(MMI32 reason, MMI32 delay, const MMSceneEditServices *);
     int mm_scene_camera_undo_edit(MMI32 camera, const MMSceneEditServices *);
     int mm_scene_background_undo_edit(MMTag *, const MMSceneEditServices *);
-    struct MMSceneRuntimeServices;
-    typedef struct MMSceneEditUndoServices
-    {
-        void *context;
-        int (*switch_scene)(void *);
-        void (*bind_runtime)(void *, struct MMSceneRuntimeServices *);
-        /* Bind the selected scene after any required seek. */
-        MMSceneEditServices (*scene_edit)(void *);
-        void (*flush)(void *), (*clear)(void *);
-    } MMSceneEditUndoServices;
     /* Persistent payloads borrow tags without retaining. Background undo switches
      * scenes without seeking; camera and pause undo seek the saved frame. Later
      * failures retain completed scene mutations and leave saved background/camera
      * state unchanged. Pause fields swap directly through core. Flush precedes clear
      * on failure; clear may destroy the undo object, so no state is accessed afterward. */
-    int mm_scene_pause_undo(MMScenePauseUndo *, MMI32 frame, const MMSceneEditUndoServices *);
-    int mm_scene_background_undo(MMSceneBackgroundUndo *, MMI32 frame, const MMSceneEditUndoServices *);
+    int mm_scene_pause_undo(MMScenePauseUndo *, const struct MMMovieUndoContext *,
+                            const struct MMMovieUndoRuntimeServices *);
+    int mm_scene_background_undo(MMSceneBackgroundUndo *, const struct MMMovieUndoContext *,
+                                 const struct MMMovieUndoRuntimeServices *);
 #ifdef __cplusplus
 }
 #endif

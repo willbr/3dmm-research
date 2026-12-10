@@ -5556,9 +5556,15 @@ and returns to the edit frame after selection. Failed replay clears pending
 sound before clearing undo history. Successful actor replay also refreshes the
 Roll Call.
 
-Next, move scene sound undo and scene property undo onto the shared C89 movie
-services. Preserve queued-sound playback after a sound edit and the individual
-pause, camera and transition history behavior.
+Scene sound, title, transition, pause, camera and background undo now share
+the C89 movie navigation, history and frame-sound services. Title and background
+changes switch scenes without seeking. Transition, pause, camera and sound
+history seek to the edit frame. Sound history clears pending seek cues before
+restoring the packet, plays the resulting queue on success, and preserves
+history if an empty record has no matching cue to swap.
+
+Next, bind the live C89 movie and scene services for caption style, size,
+lifetime and rich-text undo, including caption lookup after a scene switch.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

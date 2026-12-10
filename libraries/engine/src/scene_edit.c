@@ -1,6 +1,7 @@
 /* Scene pause/camera/background editing converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_edit.h"
+#include "mm/movie_undo.h"
 #include "mm/scene_runtime.h"
 #include "mm/wide.h"
 #include <string.h>
@@ -397,55 +398,48 @@ int mm_scene_background_undo_edit(MMTag *tag, const MMSceneEditServices *s)
         not_undoable(s);
     return 0;
 }
-static int undo_failed(const MMSceneEditUndoServices *s)
+static int replay_pause(void *record, const MMMovieSceneServices *scenes)
 {
-    s->flush(s->context);
-    s->clear(s->context);
-    return 0;
-}
-static int seek_saved_frame(MMI32 frame, const MMSceneEditUndoServices *s)
-{
-    MMSceneRuntimeServices runtime;
-    s->bind_runtime(s->context, &runtime);
-    return mm_scene_goto(frame, &runtime);
-}
-int mm_scene_pause_undo(MMScenePauseUndo *p, MMI32 frame, const MMSceneEditUndoServices *s)
-{
-    const MMI32 reason = p->reason;
+    MMScenePauseUndo *p = record;
+    MMI32 reason = p->reason;
     MMSceneEditServices edit;
-    if (!s->switch_scene(s->context) || !seek_saved_frame(frame, s))
-        return undo_failed(s);
-    edit = s->scene_edit(s->context);
+    scenes->bind_edit(scenes->state->open, &edit);
     if (!mm_scene_pause_edit(&p->reason, &p->delay, &edit))
-        return undo_failed(s);
+        return 0;
     edit.sound.events.pause_type(edit.sound.events.context, reason);
-    s->flush(s->context);
     return 1;
 }
-int mm_scene_background_undo(MMSceneBackgroundUndo *p, MMI32 frame, const MMSceneEditUndoServices *s)
+int mm_scene_pause_undo(MMScenePauseUndo *p, const MMMovieUndoContext *base, const MMMovieUndoRuntimeServices *s)
 {
+    return mm_movie_undo_replay_scene_and_flush(base, s, 1, replay_pause, p);
+}
+static int replay_background(void *record, const MMMovieSceneServices *scenes)
+{
+    MMSceneBackgroundUndo *p = record;
     MMSceneEditServices edit;
     MMTag old;
     MMI32 camera, previous;
-    if (!s->switch_scene(s->context) || (!p->background && !seek_saved_frame(frame, s)))
-        return undo_failed(s);
-    edit = s->scene_edit(s->context);
+    scenes->bind_edit(scenes->state->open, &edit);
     if (p->background)
     {
         if (!edit.sound.events.owner->background)
-            return undo_failed(s);
+            return 0;
         camera = mm_background_owner_camera(edit.sound.events.owner->background)->current;
         if (!mm_scene_background_edit(&p->tag, &old, &edit) || !mm_scene_camera_edit(p->camera, &previous, &edit))
-            return undo_failed(s);
+            return 0;
         p->tag = old;
         p->camera = camera;
     }
     else
     {
         if (!mm_scene_camera_edit(p->camera, &previous, &edit))
-            return undo_failed(s);
+            return 0;
         p->camera = previous;
     }
-    s->flush(s->context);
     return 1;
+}
+int mm_scene_background_undo(MMSceneBackgroundUndo *p, const MMMovieUndoContext *base,
+                             const MMMovieUndoRuntimeServices *s)
+{
+    return mm_movie_undo_replay_scene_and_flush(base, s, !p->background, replay_background, p);
 }

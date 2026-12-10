@@ -1,6 +1,8 @@
 /* Scene sound editing/undo converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_sound_edit.h"
+#include "mm/frame_sound.h"
+#include "mm/movie_undo.h"
 #include "mm/sound_resource.h"
 void mm_scene_sound_value_release(MMSceneSound *packet, const MMSceneSoundValueServices *s)
 {
@@ -423,52 +425,48 @@ int mm_scene_sound_remove_undo(MMI32 style, const MMSceneSoundEditServices *s)
     mm_scene_sound_remove(style, s);
     return 1;
 }
-static int undo_seek(MMI32 frame, const MMSceneSoundUndoServices *s)
+typedef struct SceneSoundReplay
 {
-    MMSceneRuntimeServices runtime;
-    s->bind_runtime(s->context, &runtime);
-    return mm_scene_goto(frame, &runtime);
+    MMSceneSoundUndo *state;
+    MMFrameSoundQueue *queue;
+} SceneSoundReplay;
+
+static void undo_remove(MMI32 style, const MMMovieSceneServices *scenes)
+{
+    MMSceneEditServices edit;
+    scenes->bind_edit(scenes->state->open, &edit);
+    mm_scene_sound_remove(style, &edit.sound);
 }
-static void undo_remove(MMI32 style, const MMSceneSoundUndoServices *s)
+
+static int replay_sound(void *context, const MMMovieSceneServices *scenes)
 {
-    MMSceneSoundEditServices edit;
-    s->bind_edit(s->context, &edit);
-    mm_scene_sound_remove(style, &edit);
-}
-int mm_scene_sound_undo_swap(MMSceneSoundUndo *state, MMI32 frame, const MMSceneSoundUndoServices *s)
-{
+    const SceneSoundReplay *replay = context;
+    MMSceneSoundUndo *state = replay->state;
     MMSceneSound *current = NULL;
-    MMSceneSoundEditServices edit;
+    MMSceneEditServices edit;
+    MMSceneSoundValueServices values;
     int found;
-    if (!s->switch_scene(s->context) || !undo_seek(frame, s))
-    {
-        s->clear(s->context);
+    mm_frame_sound_queue_clear(replay->queue);
+    scenes->bind_edit(scenes->state->open, &edit);
+    values = edit.sound.values;
+    if (!mm_scene_sound_get(state->style, &found, &current, &edit.sound))
         return 0;
-    }
-    s->flush(s->context);
-    s->bind_edit(s->context, &edit);
-    if (!mm_scene_sound_get(state->style, &found, &current, &edit))
-    {
-        s->clear(s->context);
-        return 0;
-    }
     if (state->sound)
     {
         const MMSceneSound *saved;
         if (found)
-            undo_remove(current->sty, s);
+            undo_remove(current->sty, scenes);
         saved = state->sound;
-        s->bind_edit(s->context, &edit);
+        scenes->bind_edit(scenes->state->open, &edit);
         /* The separately allocated undo packet stores aligned tag records. */
         if (!mm_scene_sound_restore(saved->fLoop != 0, 0, saved->vlm, saved->sty, saved->ctagc,
-                                    (const MMSceneSoundTag *)(saved + 1), &edit))
+                                    (const MMSceneSoundTag *)(saved + 1), &edit.sound))
         {
             if (current)
-                mm_scene_sound_value_release(current, &s->values);
-            s->clear(s->context);
+                mm_scene_sound_value_release(current, &values);
             return 0;
         }
-        mm_scene_sound_undo_dispose(state, &s->values);
+        mm_scene_sound_undo_dispose(state, &values);
         if (found)
         {
             state->sound = current;
@@ -479,18 +477,31 @@ int mm_scene_sound_undo_swap(MMSceneSoundUndo *state, MMI32 frame, const MMScene
     {
         if (!found)
         {
-            s->diagnostic(s->context, MM_SCENE_SOUND_MISSING);
-            return 0;
+            edit.sound.diagnostic(edit.sound.context, MM_SCENE_SOUND_UNDO_MISSING);
+            return -1;
         }
-        if (!mm_scene_sound_undo_set(state, current, &s->values))
+        if (!mm_scene_sound_undo_set(state, current, &values))
         {
-            mm_scene_sound_value_release(current, &s->values);
-            s->clear(s->context);
+            mm_scene_sound_value_release(current, &values);
             return 0;
         }
-        mm_scene_sound_value_release(current, &s->values);
-        undo_remove(state->style, s);
+        mm_scene_sound_value_release(current, &values);
+        undo_remove(state->style, scenes);
     }
-    s->play(s->context);
+    mm_frame_sound_queue_play(replay->queue);
     return 1;
+}
+
+int mm_scene_sound_undo_swap(MMSceneSoundUndo *state, const MMMovieUndoContext *base,
+                             const MMMovieUndoRuntimeServices *s)
+{
+    void *movie = base->movie;
+    SceneSoundReplay replay;
+    int result;
+    replay.state = state;
+    replay.queue = s->sound_queue(movie);
+    result = mm_movie_undo_replay_scene(base, s, 1, replay_sound, &replay);
+    if (!result)
+        mm_movie_undo_clear_history(movie, s);
+    return result > 0;
 }

@@ -817,6 +817,7 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
         AssertPo(scene, 0);
         *content = scene->_ContentServices();
     };
+    s.bind_edit = [](void *p, MMSceneEditServices *edit) { *edit = static_cast<PScene>(p)->_EditServices(); };
     s.owners = Scene::_OwnerServices();
     s.owners.state = [](void *, void *p) -> MMSceneOwner * {
         auto scene = static_cast<PScene>(p);

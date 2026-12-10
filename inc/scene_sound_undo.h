@@ -16,7 +16,6 @@ class SceneUndoSound : public SceneUndoSound_PAR
   protected:
     MMSceneSoundUndo _sound;
     static MMSceneSoundValueServices _Values();
-    MMSceneSoundUndoServices _Services();
 
     SceneUndoSound(void)
     {

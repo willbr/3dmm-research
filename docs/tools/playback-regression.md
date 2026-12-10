@@ -46271,3 +46271,37 @@ verdict matched. Studio timing still differed in the routed actor and caption
 cases. Marcus timing and continuous image comparison remained inconclusive.
 
 Evidence is in `tmp/c89-scene-membership-undo-runtime`.
+
+## C89 scene sound and property undo movie services (10 December 2026)
+
+Scene sound, title, transition, pause, camera and background undo use the
+shared movie navigation and history bindings. The C fixtures check which
+edits seek to the saved frame, active-scene lookup after that seek, and
+queue and history effects on failure. Sound undo releases seek cues before
+packet lookup. It plays restored cues in the live queue on success and
+leaves history available when an empty undo packet has no current cue.
+
+All 65 selected SDL x64 checks and 40 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. Studio and Marcus rebuilt, and Marcus
+relaunched. The scene-content, scene-edit and scene-sound-edit traces and all
+15 native save/load traces matched on x64 and Classic x86. Live Studio undid
+and redid pause and camera edits and a cross-scene speech import, returning
+to the authored edit frame. Both saves were byte-identical to their prior
+versions. Reopen restored the camera cut and the single speech request.
+
+Both ports reproduced all 83 previous seek images. Each matched eight
+retail pause and camera frames, 15 scene sound frames and 59 of 60 dissolve
+frames. Suite `20261210T004002Z-b5afe093` compared the six complete playback
+runs from the two short movies. All three players reproduced the 23 authored
+positions in order. Studio and retail issued the same speech request. Raw
+frame timestamps measured a pause of 8.505 seconds in Studio and 8.509 in
+Marcus against 8.507 in retail. The general timing verdicts and existing
+mixed PCM differences repeated.
+
+The full dissolve playback image capture ran out of space. A follow-up
+recorded all 60 authored positions per port in retail order. Studio matched
+retail's zero sound requests. The follow-up used the Studio frame trace and
+streamed 369 Marcus transition presentation hashes separately from the raw
+image comparison.
+
+Evidence is in `tmp/c89-scene-property-undo-movie-runtime`.

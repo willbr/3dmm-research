@@ -1,6 +1,7 @@
 #include "mm/scene_control.h"
 #include "mm/actor_owner.h"
 #include "mm/frame_sound.h"
+#include "mm/movie_undo.h"
 #include "mm/scene_runtime.h"
 #include "mm/scene_selection.h"
 #include "scene_member_fixture.h"
@@ -38,7 +39,10 @@ typedef struct Undo
 typedef struct Host
 {
     MMSceneState data;
-    MMSceneOwner owner, other, *open;
+    MMSceneOwner owner, other;
+    MMMovieScenes scenes;
+    MMMovieUndoContext undo_position;
+    MMFrameSoundRequest pending;
     SceneMemberMemory members;
     MMFrameSoundQueue sounds;
     MMPlaybackState playback_state;
@@ -49,7 +53,7 @@ typedef struct Host
     void *undo_caption;
     Object objects[8];
     int trace[128], traces, fail, allocations, releases, dead;
-    int seek_commits, replace_on_seek;
+    int seek_commits, replace_on_seek, history_notices;
     unsigned char header[16];
     MMMemoryStream memory;
     unsigned char name_wire[32];
@@ -78,14 +82,14 @@ static void init(Host *h, unsigned unit)
     int i;
     memset(h, 0, sizeof(*h));
     CHECK(mm_scene_init(&h->data, unit));
-    CHECK(mm_scene_owner_init(&h->other, NULL, unit, NULL));
+    CHECK(mm_scene_owner_init(&h->other, h, unit, NULL));
     text(&h->data.name, "old");
     text(&h->other.data.name, "other");
     h->data.transition = 2;
     h->other.data.transition = 4;
     h->other.data.firstFrame = h->other.data.currentFrame = 1;
     h->other.data.lastFrame = 8;
-    h->open = &h->owner;
+    h->scenes.open = &h->owner;
     h->body_services = prerender_body_services();
     for (i = 0; i < 8; ++i)
     {
@@ -156,15 +160,11 @@ static MMScenePropertyServices properties(Host *h)
     s.release = release;
     return s;
 }
-static int switch_scene(void *p)
+static int refuse_switch(void *p)
 {
     Host *h = (Host *)p;
-    CHECK(!h->dead);
-    event(h, 20);
-    if (h->fail == 1)
-        return 0;
-    h->open = &h->other;
-    return 1;
+    CHECK(!h->dead && h->fail == 1);
+    return 0;
 }
 static int with_caption(void *p, MMTextBoxRuntimeApply apply, void *context);
 static int undo_idle(void *p)
@@ -184,35 +184,37 @@ static void undo_seek_notice(void *p, int kind, int value)
               h->other.runtime.publication.frame == h->other.data.currentFrame);
         ++h->seek_commits;
         if (h->replace_on_seek)
-            h->open = &h->owner;
+            h->scenes.open = &h->owner;
     }
     else
         CHECK(kind == MM_SCENE_RESET_PAUSE || kind == MM_SCENE_SOUND_INDICATOR);
 }
 static void bind_undo_runtime(void *p, MMSceneRuntimeServices *out)
 {
-    Host *h = p;
+    MMSceneOwner *owner = p;
+    Host *h = owner->movie;
     MMSceneRuntimeServices runtime = {0};
-    CHECK(!h->dead && h->open == &h->other);
+    CHECK(!h->dead && owner == &h->other && h->scenes.open == owner);
     event(h, 21);
     runtime.context = h;
-    runtime.events.owner = h->open;
+    runtime.events.owner = owner;
     runtime.events.with_caption = with_caption;
     runtime.recording = runtime.playing = undo_idle;
     runtime.notice = undo_seek_notice;
     *out = runtime;
 }
-static MMSceneState *scene(void *p)
+static MMSceneOwner *scene(void *p, void *owner)
 {
     Host *h = (Host *)p;
     CHECK(!h->dead);
     event(h, 22);
-    return &h->open->data;
+    CHECK(owner == h->scenes.open);
+    return owner;
 }
-static void flush(void *p)
+static void release_cue(void *p)
 {
     Host *h = (Host *)p;
-    CHECK(!h->dead);
+    CHECK(!h->dead && !h->sounds.count);
     event(h, 23);
 }
 static void clear(void *p)
@@ -223,21 +225,60 @@ static void clear(void *p)
     h->undo = NULL;
     h->dead = 1;
 }
-static MMScenePropertyUndoServices navigation(Host *h)
+static void history_notice(void *p, int mode)
 {
-    MMScenePropertyUndoServices s;
+    Host *h = p;
+    CHECK(mode == MM_MOVIE_UNDO_DISABLED && h->dead && !h->undo);
+    ++h->history_notices;
+}
+static void bind_history(void *p, MMMovieUndoServices *out)
+{
+    MMMovieUndoServices s = {0};
+    s.context = p;
+    s.clear = clear;
+    s.notify = history_notice;
+    *out = s;
+}
+static MMFrameSoundQueue *sound_queue(void *p)
+{
+    return &((Host *)p)->sounds;
+}
+static int with_scenes(void *p, MMMovieSceneOperation apply, void *record)
+{
+    Host *h = p;
+    MMMovieSceneServices scenes = {0};
+    event(h, 20);
+    h->scenes.open = h->fail == 1 ? &h->owner : &h->other;
+    h->scenes.index = h->fail == 1 ? 1 : 0;
+    CHECK(!h->sounds.count);
+    h->sounds.count = 1;
+    scenes.context = h;
+    scenes.state = &h->scenes;
+    scenes.autosave = refuse_switch;
+    scenes.bind_runtime = bind_undo_runtime;
+    scenes.owners.context = h;
+    scenes.owners.state = scene;
+    return apply(record, &scenes);
+}
+static MMMovieUndoRuntimeServices navigation(Host *h)
+{
+    MMMovieUndoRuntimeServices s;
     MMSceneMemberList *captions = &h->other.members[MM_SCENE_TEXTS];
     h->owner.data.transition = 9;
     h->undo_caption = &h->objects[0];
     h->objects[0].caption.current = h->other.data.currentFrame;
     captions->count = 1;
     captions->storage.buffers[0].data = (unsigned char *)&h->undo_caption;
-    s.context = h;
-    s.switch_scene = switch_scene;
-    s.bind_runtime = bind_undo_runtime;
-    s.scene = scene;
-    s.flush = flush;
-    s.clear = clear;
+    h->undo_position.movie = h;
+    h->undo_position.scene = 0;
+    h->undo_position.frame = 6;
+    h->pending.sound = h;
+    h->sounds.release = release_cue;
+    h->sounds.storage.buffers[0].data = (unsigned char *)&h->pending;
+    h->sounds.storage.buffers[0].capacity = sizeof(h->pending);
+    s.with_scenes = with_scenes;
+    s.bind_history = bind_history;
+    s.sound_queue = sound_queue;
     return s;
 }
 static void test_properties(void)
@@ -276,17 +317,17 @@ static void test_properties(void)
     /* Full counted native payload, including empty and 255-unit strings. */
     for (unit = 1; unit <= 2; ++unit)
     {
-        MMScenePropertyUndoServices n;
+        MMMovieUndoRuntimeServices n;
         int i;
         init(&h, unit);
         n = navigation(&h);
         h.undo = (Undo *)calloc(1, sizeof(Undo));
         CHECK(h.undo);
         CHECK(mm_movie_title_init(&h.undo->title.name, unit));
-        CHECK(mm_scene_title_swap(&h.undo->title, &n));
+        CHECK(mm_scene_title_swap(&h.undo->title, &h.undo_position, &n));
         CHECK(h.other.data.name.count == 0 && h.undo->title.name.count == 5);
         h.traces = 0;
-        CHECK(mm_scene_title_swap(&h.undo->title, &n));
+        CHECK(mm_scene_title_swap(&h.undo->title, &h.undo_position, &n));
         CHECK(h.other.data.name.count == 5 && h.undo->title.name.count == 0);
         CHECK(mm_movie_title_init(&name, unit));
         for (i = 0; i < 255; ++i)
@@ -297,7 +338,7 @@ static void test_properties(void)
         name.count = 255;
         h.other.data.name = name;
         h.traces = 0;
-        CHECK(mm_scene_title_swap(&h.undo->title, &n));
+        CHECK(mm_scene_title_swap(&h.undo->title, &h.undo_position, &n));
         CHECK(h.undo->title.name.count == 255 && !memcmp(h.undo->title.name.text, name.text, 255 * unit));
         free(h.undo);
     }
@@ -305,7 +346,7 @@ static void test_properties(void)
 static void test_swaps(void)
 {
     Host h;
-    MMScenePropertyUndoServices s;
+    MMMovieUndoRuntimeServices s;
     int kind, fail;
     for (kind = 0; kind < 2; ++kind)
         for (fail = 0; fail < (kind ? 3 : 4); ++fail)
@@ -319,8 +360,8 @@ static void test_swaps(void)
             CHECK(h.undo);
             h.undo->title.name = h.data.name;
             h.undo->transition.transition = 2;
-            ok = kind ? mm_scene_title_swap(&h.undo->title, &s)
-                      : mm_scene_transition_swap(&h.undo->transition, 6, &s);
+            ok = kind ? mm_scene_title_swap(&h.undo->title, &h.undo_position, &s)
+                      : mm_scene_transition_swap(&h.undo->transition, &h.undo_position, &s);
             CHECK(ok == (!h.fail || (kind && h.fail == 2)));
             if (ok)
             {
@@ -335,7 +376,8 @@ static void test_swaps(void)
                 {
                     const int e[] = {20, 21, 22, 23};
                     expect(&h, e, 4);
-                    CHECK(h.open->data.transition == 2 && h.undo->transition.transition == (h.replace_on_seek ? 9 : 4));
+                    CHECK(((MMSceneOwner *)h.scenes.open)->data.transition == 2 &&
+                          h.undo->transition.transition == (h.replace_on_seek ? 9 : 4));
                     CHECK(h.other.data.transition == (h.replace_on_seek ? 4 : 2));
                     CHECK(h.other.data.currentFrame == 6 && h.objects[0].caption.current == 6 && h.seek_commits == 1);
                 }
@@ -343,19 +385,19 @@ static void test_swaps(void)
             }
             else
             {
-                CHECK(!h.undo && h.dead && h.other.data.name.count == 5 && h.other.data.transition == 4 &&
-                      !h.seek_commits);
+                CHECK(!h.undo && h.dead && h.history_notices == 1 && h.other.data.name.count == 5 &&
+                      h.other.data.transition == 4 && !h.seek_commits);
                 if (fail == 1)
                 {
                     const int e[] = {20, 23, 24};
                     expect(&h, e, 3);
-                    CHECK(h.open == &h.owner && !h.other.runtime.publication.phase);
+                    CHECK(h.scenes.open == &h.owner && !h.other.runtime.publication.phase);
                 }
                 else
                 {
                     const int e[] = {20, 21, 23, 24};
                     expect(&h, e, 4);
-                    CHECK(h.open == &h.other && h.other.data.currentFrame == 6 && h.objects[0].caption.current == 1);
+                    CHECK(h.scenes.open == &h.other && h.other.data.currentFrame == 6 && h.objects[0].caption.current == 1);
                     CHECK(h.other.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL);
                 }
             }
