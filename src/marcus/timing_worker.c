@@ -1,13 +1,17 @@
 #include "timing_worker.h"
+#include "movie_input.h"
 #include "movie_stage.h"
+#include "preview_mounts.h"
 #include "preview_process.h"
 #include "timing_snapshot.h"
 #include <stdlib.h>
 
 struct MarcusTimingWorker
 {
-    MarcusTimingInput input;
+    char *resources, *temporary_parent;
+    int rate, modifier;
     MarcusFileLease *movie_file, *content_files;
+    MarcusPreviewMountSnapshot mounts;
     MMMovieSceneOrder order;
     MarcusTimingRequest request;
     MarcusTimingJournals journals;
@@ -78,18 +82,17 @@ static const char *read_output(MarcusTimingWorker *job, const char *path)
 
 static const char *run_helper(MarcusTimingWorker *job, const char *request, const char *output)
 {
-    const MarcusTimingInput *input = &job->input;
     const char *args[10];
     char rate[32], modifier[32];
     SDL_Process *process;
     Uint64 start;
     int status = -1;
     const char *failure = NULL;
-    SDL_snprintf(rate, sizeof(rate), "%d", input->rate);
-    SDL_snprintf(modifier, sizeof(modifier), "%d", input->modifier);
+    SDL_snprintf(rate, sizeof(rate), "%d", job->rate);
+    SDL_snprintf(modifier, sizeof(modifier), "%d", job->modifier);
     args[0] = job->executable;
     args[1] = job->movie_file ? marcus_file_lease_movie_paths(job->content_files)->path : "";
-    args[2] = input->resources;
+    args[2] = job->resources;
     args[3] = "--timing-snapshot";
     args[4] = request;
     args[5] = output;
@@ -124,7 +127,7 @@ static int SDLCALL timing_thread(void *p)
         job->failure = "Movie timing cancelled or timed out.";
     else if (!job->executable)
         job->failure = "Cannot locate the timing helper.";
-    else if (marcus_stage_open(MARCUS_WORKING_TIMING, job->input.temporary_parent, NULL, NULL, &output) != MM_VMM_OK)
+    else if (marcus_stage_open(MARCUS_WORKING_TIMING, job->temporary_parent, NULL, NULL, &output) != MM_VMM_OK)
         job->failure = "Cannot reserve timing output.";
     else
     {
@@ -146,11 +149,10 @@ static int SDLCALL timing_thread(void *p)
 
 MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, const MMMovieSceneOrder *base_order,
                                                const MarcusTimingJournals *journals,
-                                               const struct MarcusPreviewMountSnapshot *mounts,
+                                               const struct MMPreviewSession *session, const MMMovieSourceIds *ids,
                                                const char **failure)
 {
     MarcusTimingWorker *job;
-    MarcusTimingRequest request;
     const MarcusSceneJournal *scenes = marcus_scene_owner_read(journals->scenes);
     MarcusWorkerScene view = {0};
     size_t count;
@@ -164,8 +166,7 @@ MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, c
     view.tracks = marcus_track_owner_read(journals->tracks);
     view.sounds = marcus_scene_archive_owner_read(journals->sounds);
     view.captions = marcus_scene_archive_owner_read(journals->captions);
-    marcus_timing_request_init(&request, &view, mounts);
-    count = request.order->count;
+    count = mm_movie_scene_order_view(view.edited_order, base_order)->count;
     if (!count || count > (size_t)-1 / sizeof(*job->ranges))
         return NULL;
     job = calloc(1, sizeof(*job));
@@ -176,11 +177,19 @@ MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, c
         free(job);
         return NULL;
     }
-    if (!mm_movie_scene_order_copy(&job->order, request.order))
-    {
-        marcus_timing_worker_close(job);
-        return NULL;
-    }
+    job->resources = SDL_strdup(input->resources);
+    if (!job->resources)
+        goto failed;
+    job->temporary_parent = input->temporary_parent ? SDL_strdup(input->temporary_parent) :
+                                                     marcus_movie_temporary_directory();
+    if (!job->temporary_parent && !input->temporary_parent)
+        *failure = "Cannot resolve the temporary movie directory.";
+    if (!job->temporary_parent ||
+        !marcus_preview_mounts_capture(&job->mounts, session, ids, marcus_file_lease_pin, marcus_file_lease_release))
+        goto failed;
+    marcus_timing_request_init(&job->request, &view, &job->mounts);
+    if (!mm_movie_scene_order_copy(&job->order, job->request.order))
+        goto failed;
     job->journals = *journals;
     marcus_scene_owner_retain(journals->scenes);
     marcus_membership_owner_retain(journals->members);
@@ -188,26 +197,22 @@ MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, c
     marcus_range_owner_retain(journals->ranges);
     marcus_scene_archive_owner_retain(journals->sounds);
     marcus_scene_archive_owner_retain(journals->captions);
-    job->request = request;
     job->request.order = &job->order;
-    job->input = *input;
+    job->rate = input->rate;
+    job->modifier = input->modifier;
     job->movie_file = marcus_file_lease_pin(input->movie_file);
     job->content_files = marcus_file_lease_pin(input->content_files);
     job->count = count;
     job->ranges = malloc(count * sizeof(*job->ranges));
     if (!job->ranges)
-    {
-        marcus_timing_worker_close(job);
-        return NULL;
-    }
+        goto failed;
     for (i = 0; i < count; ++i)
     {
         MMMovieSessionScene scene;
         if (!mm_movie_scene_order_at(job->request.order, job->request.ranges, i, &scene))
         {
             *failure = "Invalid scene order for movie timing.";
-            marcus_timing_worker_close(job);
-            return NULL;
+            goto failed;
         }
         job->ranges[i].chunk = scene.number;
         job->ranges[i].first = scene.first_frame;
@@ -218,10 +223,12 @@ MarcusTimingWorker *marcus_timing_worker_start(const MarcusTimingInput *input, c
     if (!job->thread)
     {
         *failure = "Cannot start the movie timing worker.";
-        marcus_timing_worker_close(job);
-        return NULL;
+        goto failed;
     }
     return job;
+failed:
+    marcus_timing_worker_close(job);
+    return NULL;
 }
 
 int marcus_timing_worker_take(MarcusTimingWorker *job, MMMovieSoundSchedule **out, const char **failure)
@@ -245,6 +252,9 @@ void marcus_timing_worker_close(MarcusTimingWorker *job)
     }
     mm_movie_sound_schedule_destroy(job->result);
     SDL_free(job->executable);
+    SDL_free(job->temporary_parent);
+    SDL_free(job->resources);
+    marcus_preview_mounts_dispose(&job->mounts);
     free(job->ranges);
     mm_movie_scene_order_dispose(&job->order);
     marcus_scene_owner_release(job->journals.scenes);

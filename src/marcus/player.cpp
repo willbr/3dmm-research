@@ -43,7 +43,6 @@
 #include "preview_frame_owner.h"
 #include "asm_renderer.h"
 #include "waveform_core.h"
-#include "timing_job.h"
 #include "timing_worker.h"
 #include "timing_result.h"
 #include "frame_previews.h"
@@ -66,7 +65,6 @@
 #include <algorithm>
 #include <cstring>
 #include <cstdio>
-#include <fstream>
 #include <optional>
 #include <stdexcept>
 #include <cctype>
@@ -305,7 +303,8 @@ struct MarcusPlayer : MarcusMovieState
     int timingFailed = 0;
     MarcusBoardPaintCache boardPaint{};
     // Cancel/join before releasing movie/content leases and the live preview.
-    std::unique_ptr<MarcusTimingJob> timingJob;
+    std::unique_ptr<MarcusTimingWorker, decltype(&marcus_timing_worker_close)>
+        timingJob{nullptr, marcus_timing_worker_close};
     void ResetTimingJob()
     {
         timingJob.reset();
@@ -649,24 +648,9 @@ MMMovieSceneJournal SceneJournal(const MarcusPlayer &movie)
 }
 
 }
-bool MarcusWriteTiming(MarcusPlayer *player, std::ostream &output)
+extern "C" int marcus_movie_timing_write(const MarcusPlayer *player, const char *path)
 {
-    if (!player)
-        return false;
-    struct Stream
-    {
-        std::ostream &output;
-        std::exception_ptr failure;
-    } stream{output, {}};
-    const int written = marcus_timing_write_live(&player->Session(), player->sceneInfo.size(), &stream,
-        [](void *p, const void *bytes, std::size_t size) {
-            auto &stream = *static_cast<Stream *>(p);
-            try { return int(bool(stream.output.write(static_cast<const char *>(bytes), size))); }
-            catch (...) { stream.failure = std::current_exception(); return 0; }
-        });
-    if (stream.failure)
-        std::rethrow_exception(stream.failure);
-    return written != 0;
+    return player && marcus_timing_write_file(&player->Session(), player->sceneInfo.size(), path, size_t(-1));
 }
 namespace
 {
@@ -822,26 +806,28 @@ struct TimingResultHost
     {
         return {this,
             [](void *p) -> int {
-                return Run(p, [](auto &movie) {
-                    const MarcusTimingJournals journals{movie.sceneJournal.OwnerHandle(), movie.members.OwnerHandle(),
-                        movie.tracks.OwnerHandle(), movie.frameRanges.OwnerHandle(), movie.sounds.OwnerHandle(),
-                        movie.captions.OwnerHandle()};
-                    movie.timingJob = std::make_unique<MarcusTimingJob>(movie.BaseFile(), movie.ContentFile(),
-                        movie.timingResources, movie.Session(), movie.sourceIds, movie.baseSceneOrder, journals,
-                        movie.rateSettings.rate, movie.rateSettings.modifier);
-                    return MARCUS_TIMING_RESULT_READY;
-                }) > 0;
+                auto &movie = static_cast<TimingResultHost *>(p)->movie;
+                const MarcusTimingJournals journals{movie.sceneJournal.OwnerHandle(), movie.members.OwnerHandle(),
+                    movie.tracks.OwnerHandle(), movie.frameRanges.OwnerHandle(), movie.sounds.OwnerHandle(),
+                    movie.captions.OwnerHandle()};
+                const MarcusTimingInput input{movie.timingResources.c_str(), nullptr,
+                    movie.rateSettings.rate, movie.rateSettings.modifier, movie.BaseFile(), movie.ContentFile()};
+                const char *failure;
+                movie.timingJob.reset(marcus_timing_worker_start(&input, &movie.baseSceneOrder, &journals,
+                    &movie.Session(), &movie.sourceIds, &failure));
+                if (!movie.timingJob)
+                    Copy(movie.error, failure ? failure : std::bad_alloc().what());
+                return movie.timingJob != nullptr;
             },
-            [](void *p, MMMovieSoundSchedule **schedule) {
-                return Run(p, [&](auto &movie) {
-                    std::string failure;
-                    if (!movie.timingJob->Take(*schedule, failure))
-                        return MARCUS_TIMING_RESULT_PENDING;
-                    if (*schedule)
-                        return MARCUS_TIMING_RESULT_READY;
-                    Copy(movie.error, failure.empty() ? "Invalid movie timing output." : failure.c_str());
-                    return MARCUS_TIMING_RESULT_FAILED;
-                });
+            [](void *p, MMMovieSoundSchedule **schedule) -> int {
+                auto &movie = static_cast<TimingResultHost *>(p)->movie;
+                const char *failure;
+                if (!marcus_timing_worker_take(movie.timingJob.get(), schedule, &failure))
+                    return MARCUS_TIMING_RESULT_PENDING;
+                if (*schedule)
+                    return MARCUS_TIMING_RESULT_READY;
+                Copy(movie.error, failure ? failure : "Invalid movie timing output.");
+                return MARCUS_TIMING_RESULT_FAILED;
             },
             [](void *p) { static_cast<TimingResultHost *>(p)->movie.timingJob.reset(); },
             [](void *p, MMI32 scene) -> int {

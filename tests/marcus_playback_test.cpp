@@ -14,7 +14,6 @@
 #include "sound_timeline.h"
 #include "storyboard.h"
 #include "timing_analysis.h"
-#include "timing_job.h"
 #include "timing_worker.h"
 #include "timing_result.h"
 #include "live_edits.h"
@@ -243,17 +242,17 @@ void PreviewMountSnapshot(const char *resources, const char *contentDirectory)
     auto editFile = MarcusEditFile::Retain(file.get());
     CHECK(mm_movie_source_ids_add(&sources, 42, editFile.get()) == MM_MOVIE_SOURCE_ID_ADDED);
     editFile.release();
-    auto snapshot = std::make_unique<MarcusPreviewMounts>();
-    snapshot->Capture(preview.NativeSession(), sources);
+    MarcusPreviewMountSnapshot snapshot{};
+    CHECK(marcus_preview_mounts_capture(&snapshot, &session, &sources, marcus_file_lease_pin, marcus_file_lease_release));
     CHECK(preview.OpenEmpty(resources, error) && !preview.NativeSession().mount_count);
     mm_movie_source_ids_clear(&sources, MarcusEditFile::Services()->release);
     file.reset();
-    CHECK(fs::exists(path) && snapshot->View().count == 3);
-    const auto mounts = snapshot->View().mounts;
+    CHECK(fs::exists(path) && snapshot.count == 3);
+    const auto mounts = snapshot.mounts;
     CHECK(mounts[0].source == 2 && mounts[0].path == background.u8string());
     CHECK(mounts[1].source == 42 && mounts[1].path == path.u8string());
     CHECK(mounts[2].source == 42 && mounts[2].path == background.u8string());
-    std::thread worker([snapshot = std::move(snapshot)]() mutable { snapshot.reset(); });
+    std::thread worker([&snapshot] { marcus_preview_mounts_dispose(&snapshot); });
     worker.join();
     CHECK(!fs::exists(path));
 }
@@ -532,18 +531,17 @@ void BackgroundTiming()
     CHECK(marcus_audio_stats(player, &audioAfter));
     CHECK(audioBefore.wave_sounds == audioAfter.wave_sounds && audioBefore.midi_sounds == audioAfter.midi_sounds);
 }
-std::string TimingFailure(MarcusTimingJob &job)
+void TimingFailure(MarcusTimingWorker *job)
 {
     MMMovieSoundSchedule *result = nullptr;
-    std::string error;
+    const char *error = nullptr;
     const auto deadline = SDL_GetTicks() + 15000;
     bool done = false;
-    while (!(done = job.Take(result, error)) && SDL_GetTicks() < deadline)
+    while (!(done = marcus_timing_worker_take(job, &result, &error)) && SDL_GetTicks() < deadline)
         SDL_Delay(5);
     const std::unique_ptr<MMMovieSoundSchedule, decltype(&mm_movie_sound_schedule_destroy)>
         owner(result, mm_movie_sound_schedule_destroy);
-    CHECK(done && !result && !error.empty());
-    return error;
+    CHECK(done && !result && error && *error);
 }
 void FailedTiming()
 {
@@ -551,7 +549,7 @@ void FailedTiming()
     MMMovieSourceIds sources{};
     MMMovieSceneOrder order;
     const MMMovieSceneSlot scene{{0, 1, 1, 0}, 0};
-    CHECK(mm_movie_scene_order_init(&order, nullptr) && mm_movie_scene_order_append(&order, &scene));
+    CHECK(mm_movie_scene_order_init(&order, nullptr));
     auto ranges = MarcusRangeJournalRef::Copy();
     auto scenes = MarcusSceneJournalRef::Copy();
     auto members = MarcusMembershipJournalRef::Copy();
@@ -560,30 +558,39 @@ void FailedTiming()
     auto captions = MarcusSceneArchiveRef::Copy();
     const MarcusTimingJournals journals{scenes.OwnerHandle(), members.OwnerHandle(), tracks.OwnerHandle(),
         ranges.OwnerHandle(), sounds.OwnerHandle(), captions.OwnerHandle()};
-    MarcusTimingJob job(nullptr, nullptr, "missing-timing-resources.chk", preview.NativeSession(), sources, order,
-                        journals, 0, 0);
+    const MarcusTimingInput input{"missing-timing-resources.chk", nullptr, 0, 0, nullptr, nullptr};
+    const char *failure = "previous diagnostic";
+    CHECK(!marcus_timing_worker_start(&input, &order, &journals, &preview.NativeSession(), &sources, &failure));
+    CHECK(!failure);
+    CHECK(mm_movie_scene_order_append(&order, &scene));
+    const std::unique_ptr<MarcusTimingWorker, decltype(&marcus_timing_worker_close)>
+        job(marcus_timing_worker_start(&input, &order, &journals, &preview.NativeSession(), &sources, &failure),
+            marcus_timing_worker_close);
+    CHECK(job && !failure);
     mm_movie_scene_order_dispose(&order);
-    TimingFailure(job);
+    TimingFailure(job.get());
 }
 void FrozenTimingRange(const char *path, const char *resources, const char *content)
 {
-    MarcusInfo info;
-    CHECK(marcus_info(player, &info) && info.scene_count > 0);
-    MM::Preview preview;
     MMMovieSourceIds sources{};
-    MMMovieSceneOrder order;
-    CHECK(mm_movie_scene_order_init(&order, nullptr));
-    for (int i = 0; i < info.scene_count; ++i)
-    {
-        MarcusScene scene;
-        CHECK(marcus_scene(player, i, &scene));
-        const MMMovieSceneSlot slot{{static_cast<MMU32>(scene.chunk), static_cast<MMI32>(scene.first_frame),
-                                    static_cast<MMI32>(scene.last_frame), static_cast<MMI32>(scene.transition)}, static_cast<MMU32>(i)};
-        CHECK(mm_movie_scene_order_append(&order, &slot));
-    }
-    const auto scene = mm_movie_scene_order_data(&order)[0].scene;
     auto input = MarcusCreateWorkingFile(MARCUS_WORKING_MOVIE, std::filesystem::u8path(path));
-    const auto workingPath = std::filesystem::u8path(marcus_file_lease_path(input.get()));
+    const auto *workingName = marcus_file_lease_path(input.get());
+    const auto workingPath = std::filesystem::u8path(workingName);
+    auto mount = MarcusCreateWorkingFile(MARCUS_WORKING_BOARD, std::filesystem::u8path(content) / "bkgds.3cn",
+                                         u8"timing-\u6f22.3cn");
+    const auto mountedPath = std::filesystem::u8path(marcus_file_lease_path(mount.get()));
+    MMPreviewSession *session = nullptr;
+    CHECK(mm_preview_frame_file_open(workingName, resources, &session) == MM_PREVIEW_SESSION_OK);
+    std::unique_ptr<MMPreviewSession, decltype(&mm_preview_frame_file_close)> preview(session, mm_preview_frame_file_close);
+    CHECK(mm_preview_session_load_playback_order(session) == MM_PREVIEW_ADMIT_OK);
+    const auto *order = mm_preview_session_playback_order(session);
+    const auto count = order->count;
+    CHECK(count > 0);
+    const auto scene = mm_movie_scene_order_data(order)[0].scene;
+    CHECK(mm_preview_frame_file_mount(preview.get(), 42, marcus_file_lease_path(mount.get())) == MM_PREVIEW_SESSION_OK);
+    CHECK(mm_movie_source_ids_init(&sources, nullptr));
+    CHECK(mm_movie_source_ids_add(&sources, 42, mount.get()) == MM_MOVIE_SOURCE_ID_ADDED);
+    marcus_file_lease_pin(mount.get());
     auto contentFiles = std::make_unique<MarcusContent>(input.get(), content);
     auto ranges = MarcusRangeJournalRef::Copy();
     auto scenes = MarcusSceneJournalRef::Copy();
@@ -595,13 +602,22 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     CHECK(mm_movie_range_journal_set(ranges.Edit(), &edit));
     const MarcusTimingJournals journals{scenes.OwnerHandle(), members.OwnerHandle(), tracks.OwnerHandle(),
         ranges.OwnerHandle(), sounds.OwnerHandle(), captions.OwnerHandle()};
-    auto job = std::make_unique<MarcusTimingJob>(contentFiles->Selected(), contentFiles->Archive(), resources, preview.NativeSession(), sources, order,
-                                                 journals, 0, 0);
+    std::unique_ptr<MarcusTimingWorker, decltype(&marcus_timing_worker_close)> job(nullptr, marcus_timing_worker_close);
+    {
+        const std::string resourcesPath(resources), temporary = workingPath.parent_path().u8string();
+        const MarcusTimingInput settings{resourcesPath.c_str(), temporary.c_str(), 0, 0,
+                                         contentFiles->Selected(), contentFiles->Archive()};
+        const char *failure;
+        job.reset(marcus_timing_worker_start(&settings, order, &journals, session, &sources, &failure));
+        CHECK(job && !failure);
+    }
+    preview.reset();
+    mm_movie_source_ids_clear(&sources, marcus_file_lease_release);
+    mount.reset();
     contentFiles.reset();
     input.reset();
-    CHECK(std::filesystem::exists(workingPath));
+    CHECK(std::filesystem::exists(workingPath) && std::filesystem::exists(mountedPath));
     CHECK(!ranges.Edit() && !scenes.Edit() && !members.Edit() && !tracks.Edit() && !sounds.Edit() && !captions.Edit());
-    mm_movie_scene_order_dispose(&order);
     ranges.reset();
     scenes.reset();
     members.reset();
@@ -609,18 +625,18 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     sounds.reset();
     captions.reset();
     MMMovieSoundSchedule *result = nullptr;
-    std::string error;
+    const char *error = nullptr;
     const auto deadline = SDL_GetTicks() + 15000;
     bool done = false;
-    while (!(done = job->Take(result, error)) && SDL_GetTicks() < deadline)
+    while (!(done = marcus_timing_worker_take(job.get(), &result, &error)) && SDL_GetTicks() < deadline)
         SDL_Delay(5);
     const std::unique_ptr<MMMovieSoundSchedule, decltype(&mm_movie_sound_schedule_destroy)>
         owner(result, mm_movie_sound_schedule_destroy);
     MMMovieTimingRange published;
-    CHECK(done && result && mm_movie_sound_schedule_size(result) == static_cast<std::size_t>(info.scene_count) &&
+    CHECK(done && !error && result && mm_movie_sound_schedule_size(result) == count &&
           mm_movie_sound_schedule_range(result, 0, &published));
     job.reset();
-    CHECK(!std::filesystem::exists(workingPath));
+    CHECK(!std::filesystem::exists(workingPath) && !std::filesystem::exists(mountedPath));
     CHECK(published.chunk == edit.scene && published.first == edit.first && published.last == edit.last);
 }
 
@@ -2136,6 +2152,7 @@ int main(int argc, char **argv)
     RangeScheduling();
     PresentationClock();
     Fixture(argv[1]);
+    FrozenTimingRange(argv[1], argv[2], argv[3]);
     unsigned char fixturePalette[1024];
     const double authoredScroll = FixtureScrollSeconds(argv[1], argv[2], fixturePalette);
     const auto movieBefore = Bytes(argv[1]), resourcesBefore = Bytes(argv[2]);
@@ -2151,7 +2168,6 @@ int main(int argc, char **argv)
     MarcusScene unnamed{}, named{};
     CHECK(marcus_scene(player, 0, &unnamed) && !std::strcmp(unnamed.name, "Scene 1"));
     CHECK(marcus_scene(player, 1, &named) && named.name == std::string(sizeof(named.name) - 1, 'N'));
-    FrozenTimingRange(argv[1], argv[2], argv[3]);
     // Reopening cancels and joins a pending job before releasing its leases.
     MarcusMovieTime pending;
     CHECK(marcus_movie_time_async(player, &pending) == 0);

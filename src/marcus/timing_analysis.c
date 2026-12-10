@@ -4,6 +4,7 @@
 #include "mm/preview_session.h"
 #include "sdl_wave.h"
 #include "studio_caption_fonts.h"
+#include <SDL3/SDL_iostream.h>
 
 int marcus_timing_analyze(MMPreviewSession *session, MMMovieSoundSchedule *schedule, size_t scene_count,
                           const MarcusTimingAnalysis *input, int *layout_status)
@@ -37,10 +38,31 @@ int marcus_timing_analyze(MMPreviewSession *session, MMMovieSoundSchedule *sched
     return status;
 }
 
-int marcus_timing_write_live(const MMPreviewSession *session, size_t scenes, void *context,
-                             int (*write)(void *, const void *, size_t))
+typedef struct TimingOutput
+{
+    SDL_IOStream *file;
+    size_t remaining;
+} TimingOutput;
+
+static int write_snapshot_bytes(void *context, const void *data, size_t bytes)
+{
+    TimingOutput *output = context;
+    if (bytes > output->remaining || SDL_WriteIO(output->file, data, bytes) != bytes)
+        return 0;
+    output->remaining -= bytes;
+    return 1;
+}
+
+int marcus_timing_write_file(const MMPreviewSession *session, size_t scenes, const char *path, size_t limit)
 {
     const MMMovieSoundSchedule *schedule = mm_preview_session_seek_schedule(session);
-    return schedule && mm_movie_sound_schedule_size(schedule) == scenes &&
-           mm_movie_sound_schedule_write_snapshot(schedule, context, write);
+    TimingOutput output;
+    int written;
+    output.file = SDL_IOFromFile(path, "wb");
+    if (!output.file)
+        return 0;
+    output.remaining = limit;
+    written = schedule && mm_movie_sound_schedule_size(schedule) == scenes &&
+              mm_movie_sound_schedule_write_snapshot(schedule, &output, write_snapshot_bytes);
+    return SDL_CloseIO(output.file) && written;
 }

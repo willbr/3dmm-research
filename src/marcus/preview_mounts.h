@@ -29,25 +29,6 @@ void marcus_preview_mounts_dispose(MarcusPreviewMountSnapshot *);
 
 #ifdef __cplusplus
 }
-#include "live_edits.h"
-
-class MarcusPreviewMounts
-{
-    MarcusPreviewMountSnapshot snapshot{};
-
-  public:
-    MarcusPreviewMounts() = default;
-    MarcusPreviewMounts(const MarcusPreviewMounts &) = delete;
-    MarcusPreviewMounts &operator=(const MarcusPreviewMounts &) = delete;
-    ~MarcusPreviewMounts() { marcus_preview_mounts_dispose(&snapshot); }
-
-    void Capture(const MMPreviewSession &session, const MMMovieSourceIds &ids)
-    {
-        if (!marcus_preview_mounts_capture(&snapshot, &session, &ids, marcus_file_lease_pin, marcus_file_lease_release))
-            throw std::bad_alloc();
-    }
-    const MarcusPreviewMountSnapshot &View() const { return snapshot; }
-};
 #endif
 
 #endif

@@ -4054,10 +4054,11 @@ order and range edits can reframe the schedule from cached inputs. The archive
 adapter notifies the session after successful edits.
 The isolated Marcus timing helper opens a file-backed Preview session and
 mounts its sources in C89. It applies the request's actor, sound and caption
-journals and writes the C schedule snapshot. The parent worker's native
-workspace owns the request and snapshot paths through helper exit and
-cancellation. A font host supplies the same
-bundled-font catalog and installed-font fallback as the live player.
+journals. The C89 worker copies the resource and temporary paths, captures
+the mounted-source leases, and owns its request and snapshot workspace
+through helper exit and cancellation. The helper and standalone timing
+command use the same C writer. A font host supplies the same bundled-font
+catalog and installed-font fallback as the live player.
 The Marcus frame, camera and x86 assembly helpers also own native Preview
 sessions. Their scene snapshots carry the copied mount table and apply the effective
 scene order, range, camera, actor, caption and background journals. Frame and

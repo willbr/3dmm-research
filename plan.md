@@ -6017,10 +6017,15 @@ scene, so a carried clip keeps its source even when the destination scene
 uses the same child slot. Preview still checks movie roots when a scene
 link is missing. Studio requires the scene link.
 
-Next, move Marcus's remaining timing job ownership into C89. Capture the
-worker's mounted sources and paths with owned C records, then retire the
-C++ timing job wrapper. Verify startup failure, cancellation, and delivery
-of a schedule after reopening a movie with mounted sources.
+Marcus's C89 timing worker now owns its UTF-8 paths, mounted sources,
+file leases, journal versions and expected scene ranges through cancellation
+or completion. The player calls the worker directly. The helper and
+standalone timing command write their snapshots through the same C code.
+
+Next, move Marcus's temporary-directory and working-file preparation
+from the C++ filesystem adapter to the native C file services. Reuse the
+same path handling for movie copies, archive input and preview jobs, and
+verify relative paths, Unicode names and failed staging cleanup.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

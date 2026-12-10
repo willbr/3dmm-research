@@ -4,10 +4,9 @@
 #include "movie_input.h"
 #include "scene_preview.h"
 #include "player.h"
-#include "timing_job.h"
+#include "timing_analysis.h"
 #include "timing_snapshot.h"
 #include <SDL3/SDL_main.h>
-#include <fstream>
 #include <filesystem>
 #include <iostream>
 #include <chrono>
@@ -316,11 +315,9 @@ int main(int argc, char **argv)
                 {
                     if (timeline)
                     {
-                        std::ofstream output(std::filesystem::u8path(argv[5]), std::ios::binary);
-                        const bool written = MarcusWriteTiming(player, output);
-                        output.close();
+                        const int written = marcus_movie_timing_write(player, argv[5]);
                         marcus_destroy(player);
-                        return written && !output.fail() ? 0 : 1;
+                        return written ? 0 : 1;
                     }
                     const auto seconds = static_cast<long long>(std::llround(timing.duration_seconds));
                     char value[192];

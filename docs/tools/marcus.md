@@ -2320,11 +2320,11 @@ chunk type. Studio reads the graph directly to resolve user tags and find
 unused sounds by their parent counts.
 
 The UI polls a whole-movie timing job. `marcus-preview --timing-snapshot` opens
-the same movie and mounts the same archives as the live session. The parent
-retains leases on ZIP/VMM content, fonts, and generated drafts until the job
-joins. A private MTR4 request carries the live scene order, effective ranges,
-virtual scene identities, actor membership, draft sources for actor tracks,
-scene sounds and 2D text, and mount paths.
+the same movie and mounts the same archives as the live session. The C89
+worker copies the paths and retains leases on ZIP/VMM content, fonts, and
+generated drafts until the job joins. A private MTR4 request carries the live
+scene order, effective ranges, virtual scene identities, actor membership,
+draft sources for actor tracks, scene sounds and 2D text, and mount paths.
 The helper uses the C89 timing reader without selecting a scene for rendering.
 
 The owner thread validates the MMT4 result against the requested scene IDs and

@@ -48648,3 +48648,25 @@ existing `scene-content` fingerprint mismatch of `BB3465F6` against
 matched the prior build byte for byte. The 18 native trace fingerprints
 also matched. Marcus rebuilt and relaunched. Evidence is in
 `tmp/c89-sound-identity`.
+
+### Give the C89 timing worker ownership of its inputs (10 December 2026)
+
+Marcus starts the C worker directly. Startup copies its UTF-8 resource
+and temporary paths and retains the mounted archive leases. Closing the
+worker joins its thread before releasing those inputs, including on a
+movie reopen. The helper and standalone `--timing` command now write the
+same snapshot format through one C file writer.
+
+The playback regression closes the originating Preview session and releases
+its paths, movie, mounts and journals before accepting the result for an
+edited range. A mounted archive with a Unicode filename remains available
+until the worker closes. The regression also checks an empty scene order,
+a helper failure, and a pending job replaced by reopening the movie.
+
+The standalone snapshots at the default and alternate playback rates
+matched the previous x64 build byte for byte on both x86 and x64. The
+rebuilt Marcus capture matched the retained retail 32-frame scene-cut
+trace and reproduced the previous Marcus spectral peaks at the sampled
+cue positions. All nine selected x64 tests passed. The headless playback
+and strict C89 checks also passed on x86. Marcus rebuilt and relaunched.
+Evidence is in `tmp/c89-timing-worker`.
