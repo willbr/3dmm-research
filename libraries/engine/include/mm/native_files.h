@@ -85,6 +85,15 @@ int mm_native_path_delete_utf8(const char *);
 int mm_native_path_rename_utf8(const char *, const char *);
 /* Atomically replace a file on the same filesystem. */
 int mm_native_path_replace_utf8(const char *, const char *);
+typedef enum MMNativeFileMatch
+{
+    MM_NATIVE_FILE_DISTINCT, MM_NATIVE_FILE_SAME, MM_NATIVE_FILE_MATCH_ERROR
+} MMNativeFileMatch;
+/* Compare existing path identities, following links. Also protect the
+ * optional open source handle if its pathname has been renamed or replaced.
+ * Missing leaf names can match through their containing directory. This
+ * borrows the handle and does not change its position. */
+MMNativeFileMatch mm_native_file_match_utf8(void *source_file, const char *source, const char *destination);
 enum { MM_NATIVE_DIRECTORY_CREATED, MM_NATIVE_DIRECTORY_EXISTS, MM_NATIVE_DIRECTORY_ERROR };
 int mm_native_directory_create_exclusive_utf8(const char *);
 int mm_native_directory_remove_utf8(const char *);

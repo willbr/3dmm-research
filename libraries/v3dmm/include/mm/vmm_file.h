@@ -52,19 +52,16 @@ MMVmmResult mm_vmm_write_file(const char *path, const MMVmmReader *movie, const 
 typedef struct MMVmmWriteHooks
 {
     void *context;
-    /* Optional filesystem identity check for the movie and each selected
-     * embedded archive against the final destination. A nonzero result
-     * prevents the write. Exact path matches are always rejected. */
-    int (*same_file)(void *, const char *source, const char *destination);
     /* Optional storyboard inspection diagnostic. The ZIP, when present,
      * is borrowed for the callback. A failed slot may have no name. */
     MMVmmPackageError package_error;
 } MMVmmWriteHooks;
 
-/* Borrow the list of native sources and open every selected range before
- * creating a new output. A replacement, if supplied, filters old
- * storyboard packages and appends the new one. Hooks may be NULL. */
-MMVmmResult mm_vmm_write_retained_file(const char *path, const MMVmmReader *movie,
+/* Borrow the native movie range and list of sources. Open every selected
+ * range and check the destination against the inputs before creating output.
+ * A replacement filters old storyboard packages and appends the new one.
+ * Hooks may be NULL. */
+MMVmmResult mm_vmm_write_retained_file(const char *path, MMVmmSourceRange *movie,
                                       const MMVmmDependencyList *, const MMVmmRetainedDependency *replacement,
                                       const MMVmmWriteHooks *);
 

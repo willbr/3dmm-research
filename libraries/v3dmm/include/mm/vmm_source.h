@@ -2,6 +2,7 @@
 #ifndef MM_V3DMM_VMM_SOURCE_H
 #define MM_V3DMM_VMM_SOURCE_H
 #include "mm/native_input.h"
+#include "mm/native_files.h"
 #include "mm/vmm_wire.h"
 
 #ifdef __cplusplus
@@ -18,6 +19,7 @@ MMVmmResult mm_vmm_source_open(const char *path, MMVmmSource **);
 MMVmmSource *mm_vmm_source_retain(MMVmmSource *);
 void mm_vmm_source_close(void *);
 const char *mm_vmm_source_path(const MMVmmSource *);
+MMNativeFileMatch mm_vmm_source_match_path(const MMVmmSource *, const char *path);
 /* Length of an open source. A named source has zero length until opened. */
 MMWide mm_vmm_source_length(const MMVmmSource *);
 

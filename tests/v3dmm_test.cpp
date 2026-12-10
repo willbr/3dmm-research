@@ -338,6 +338,24 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     Check(!fs::exists(rejected));
     Reject([&] { V::PublishBundle(movie.file, *dependencies, published); }, "Invalid v3dmm file range");
     Check(Read(published) == Read(output));
+
+    const auto archivePath = root / "retained-save.vxp", movedArchive = root / "moved-save.vxp";
+    Write(archivePath, archiveBytes);
+    const auto retained = V::CreateDependencies();
+    V::AppendDependency(*retained, name, V::WholeFile(archivePath));
+    fs::rename(archivePath, movedArchive);
+    Write(archivePath, "new file at old archive name");
+    Reject([&] { V::WriteBundle(movie, *retained, movedArchive); }, "Cannot overwrite an expansion archive");
+    Reject([&] { V::PublishBundle(movie.file, *retained, movedArchive); }, "Cannot overwrite an expansion archive");
+    Check(Read(movedArchive) == archiveBytes);
+
+    const auto workingPath = root / "retained-save.3mm", movedMovie = root / "moved-save.3mm";
+    Write(workingPath, movieBytes);
+    const auto retainedMovie = V::WholeFile(workingPath);
+    fs::rename(workingPath, movedMovie);
+    Write(workingPath, "new file at old movie name");
+    Reject([&] { V::WriteBundle(retainedMovie, *retained, movedMovie); }, "Cannot overwrite working movie");
+    Check(Read(movedMovie) == movieBytes);
     for (const auto &entry : fs::directory_iterator(root))
         Check(entry.path().filename().u8string().find(".3dmm-save-") != 0);
 }

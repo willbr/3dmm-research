@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "mm/native_files.h"
+#include "mm/native_input.h"
 #include "mm/file_font_host.h"
 #include "mm/file_font_locations.h"
 #include "mm/font_files.h"
@@ -83,6 +84,48 @@ static void check_temporary_file(void)
     CHECK(mm_native_file_seek(first, 0) && mm_native_file_read(first, data, sizeof(data)) &&
           !memcmp(data, "CHN2", sizeof(data)));
     mm_native_file_close(first);
+}
+static void check_file_identity(void)
+{
+    const char source[] = "identity-\xf0\x9f\x8e\xac.vxp";
+    const char relocated[] = "identity-relocated.vxp";
+    const char alias[] = "identity-hardlink.vxp";
+    MMNativeInput input = {0};
+    void *file = mm_native_file_create_output(source);
+    int linked;
+    CHECK(file);
+    mm_native_file_close(file);
+    CHECK(mm_native_file_match_utf8(NULL, source, "./identity-\xf0\x9f\x8e\xac.vxp") == MM_NATIVE_FILE_SAME);
+    CHECK(mm_native_file_match_utf8(NULL, source, "fresh.vxp") == MM_NATIVE_FILE_DISTINCT);
+    CHECK(mm_native_file_match_utf8(NULL, "fresh.vxp", "./fresh.vxp") == MM_NATIVE_FILE_SAME);
+    CHECK(mm_native_file_match_utf8(NULL, NULL, source) == MM_NATIVE_FILE_MATCH_ERROR);
+#ifdef _WIN32
+    linked = CreateHardLinkW(L"identity-hardlink.vxp", L"identity-\xd83c\xdfac.vxp", NULL) != 0;
+    CHECK(mm_native_file_match_utf8(NULL, source, "IDENTITY-\xf0\x9f\x8e\xac.VXP") == MM_NATIVE_FILE_SAME);
+    CHECK(mm_native_file_match_utf8(NULL, source, "bad-\xf0\x9f") == MM_NATIVE_FILE_MATCH_ERROR);
+#else
+    linked = link(source, alias) == 0;
+    CHECK(linked && symlink(source, "identity-symlink.vxp") == 0);
+    CHECK(mm_native_file_match_utf8(NULL, source, "identity-symlink.vxp") == MM_NATIVE_FILE_SAME);
+    CHECK(mm_native_path_delete_utf8("identity-symlink.vxp"));
+    CHECK(symlink(".", "identity-parent") == 0);
+    CHECK(mm_native_file_match_utf8(NULL, "fresh.vxp", "identity-parent/fresh.vxp") == MM_NATIVE_FILE_SAME);
+    CHECK(mm_native_path_delete_utf8("identity-parent"));
+#endif
+    if (linked)
+        CHECK(mm_native_file_match_utf8(NULL, source, alias) == MM_NATIVE_FILE_SAME);
+    CHECK(mm_native_input_open(&input, source) && mm_native_path_rename_utf8(source, relocated));
+    file = mm_native_file_create_output(source);
+    CHECK(file);
+    mm_native_file_close(file);
+    CHECK(mm_native_file_match_utf8(NULL, source, relocated) == MM_NATIVE_FILE_DISTINCT);
+    CHECK(mm_native_file_match_utf8(input.file, source, relocated) == MM_NATIVE_FILE_SAME);
+    if (linked)
+        CHECK(mm_native_file_match_utf8(input.file, source, alias) == MM_NATIVE_FILE_SAME);
+    mm_native_file_close(input.file);
+    if (linked)
+        CHECK(mm_native_path_delete_utf8(alias));
+    CHECK(mm_native_path_delete_utf8(source) && mm_native_path_delete_utf8(relocated));
 }
 typedef struct FontWalk
 {
@@ -486,6 +529,7 @@ int main(void)
     CHECK(mm_native_current_directory(saved,2048));
     CHECK(mm_native_change_directory(root,&error)&&!error&&mm_native_current_directory(output,2048)&&mm_native_paths_equal(output,root));
     check_utf8_file();
+    check_file_identity();
     check_temporary_file();
     CHECK(mm_native_change_directory(saved,&error)&&!error);
     n=mm_native_executable_path(output,2048);CHECK(n);sentinel='X';CHECK(!mm_native_executable_path(&sentinel,0)&&sentinel=='X');

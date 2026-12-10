@@ -78,6 +78,11 @@ const char *mm_vmm_source_path(const MMVmmSource *source)
     return (const char *)(source + 1);
 }
 
+MMNativeFileMatch mm_vmm_source_match_path(const MMVmmSource *source, const char *path)
+{
+    return mm_native_file_match_utf8(source->input.file, mm_vmm_source_path(source), path);
+}
+
 MMWide mm_vmm_source_length(const MMVmmSource *source)
 {
     return source->input.length;

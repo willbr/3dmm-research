@@ -3536,6 +3536,12 @@ through atomic VMM publication. The C file binding opens each selected
 archive once, and the document releases its save list on every outcome.
 Studio supplies paths and reports the planner, writer or replacement error.
 
+VMM publication compares the destination with each native input identity
+and source pathname. This protects retained movie and archive handles after
+their pathnames are renamed or replaced. The Windows binding reads file IDs
+and the POSIX binding compares device and inode. The C++ publication binding
+supplies diagnostics for embedded package inspection.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

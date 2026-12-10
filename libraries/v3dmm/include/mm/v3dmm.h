@@ -108,7 +108,6 @@ class PublicationChecks
     void CheckPublished(MMMoviePublishResult, MMVmmResult written) const;
 
   private:
-    static int SameFile(void *, const char *source, const char *destination) noexcept;
     static void PackageError(void *, MMVxpResult, MMZip *, MMU32) noexcept;
     std::exception_ptr error;
 };

@@ -47329,3 +47329,27 @@ results matched suite `20261210T105519Z-7ba47dd6`. The existing sampled-audio
 and timing differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-studio-native-vmm-save`.
+
+## C89 VMM file identity checks (10 December 2026)
+
+Studio and Marcus now use native file identities to check VMM destinations
+against their inputs. The tests covered UTF-8 names, pathname aliases, hard
+links, and publication requests targeting a retained movie or archive after
+its old pathname had been reused. The rejected requests preserved the input
+bytes. The native ANSI and wide file tests passed on Windows x64 and x86.
+The POSIX file binding, VMM writer and file test cross-compiled in strict
+C89 for Linux. POSIX runtime verification remains open.
+
+All 46 selected SDL x64 checks, eight headless Marcus checks, and the x86
+engine, file, package and VMM checks passed. Studio's nine workflow checks
+reproduced six VMM outputs byte for byte and left both working directories
+empty. The Marcus non-ASCII workspace check reproduced six sound saves,
+48 storyboard payloads and child links, seven seek images, four scene
+ranges and dependency order. Marcus relaunched after rebuilding.
+
+Retail suite `20261210T111045Z-0cbc1863` completed all 18 runs, including
+12 fresh Studio and Marcus captures. All 136 seek results and 54 comparison
+results matched suite `20261210T110210Z-3c73e724`. The existing sampled-audio
+and timing differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-vmm-native-identity`.

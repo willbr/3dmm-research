@@ -92,6 +92,7 @@ class RangeInput
     {
         return mm_vmm_source_range_reader(&range);
     }
+    MMVmmSourceRange &NativeRange() { return range; }
     MMZipResult OpenZip(MMZip **zip)
     {
         return mm_zip_open_range(&range.bytes, zip);
@@ -174,18 +175,15 @@ void WriteRetained(const Range &movie, const MMVmmDependencyList &dependencies, 
 {
     PublicationChecks checks;
     const auto hooks = checks.Hooks();
-    const auto outputPath = output.u8string();
-    if (hooks.same_file(hooks.context, movie.file.u8string().c_str(), outputPath.c_str()))
-        checks.Check(MM_VMM_MOVIE_DESTINATION);
     RangeInput input(movie);
-    const auto reader = input.VmmReader();
-    checks.Check(mm_vmm_write_retained_file(outputPath.c_str(), &reader, &dependencies, storyboard, &hooks));
+    const auto outputPath = output.u8string();
+    checks.Check(mm_vmm_write_retained_file(outputPath.c_str(), &input.NativeRange(), &dependencies, storyboard, &hooks));
 }
 } // namespace
 
 MMVmmWriteHooks PublicationChecks::Hooks() noexcept
 {
-    return {this, SameFile, PackageError};
+    return {this, PackageError};
 }
 
 void PublicationChecks::Check(MMVmmResult status) const
@@ -193,23 +191,6 @@ void PublicationChecks::Check(MMVmmResult status) const
     if (error)
         std::rethrow_exception(error);
     Require(status == MM_VMM_OK, mm_vmm_error(status));
-}
-
-int PublicationChecks::SameFile(void *context, const char *source, const char *destination) noexcept
-{
-    auto &checks = *static_cast<PublicationChecks *>(context);
-    try
-    {
-        const auto from = fs::weakly_canonical(fs::u8path(source));
-        const auto to = fs::weakly_canonical(fs::u8path(destination));
-        std::error_code ignored;
-        return from == to || fs::equivalent(from, to, ignored);
-    }
-    catch (...)
-    {
-        checks.error = std::current_exception();
-        return 1;
-    }
 }
 
 void PublicationChecks::PackageError(void *context, MMVxpResult status, MMZip *zip, MMU32 failed) noexcept

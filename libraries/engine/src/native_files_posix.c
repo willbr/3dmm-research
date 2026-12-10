@@ -159,6 +159,78 @@ void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
     return mm_native_file_open_utf8_result(path, o, NULL);
 }
 
+static int identity_stat(const char *path, struct stat *info)
+{
+    int result;
+    do { result = stat(path, info); } while (result < 0 && errno == EINTR);
+    return result == 0 ? MM_NATIVE_FOUND :
+           errno == ENOENT || errno == ENOTDIR ? MM_NATIVE_MISSING : MM_NATIVE_ERROR;
+}
+
+static int identical_file(const struct stat *a, const struct stat *b)
+{
+    return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
+
+static int parent_identity(const char *path, const char *leaf, struct stat *info)
+{
+    char *parent;
+    int status;
+    if (path == leaf)
+        return identity_stat(".", info);
+    parent = strdup(path);
+    if (!parent)
+        return MM_NATIVE_ERROR;
+    parent[leaf - path] = 0;
+    status = identity_stat(parent, info);
+    free(parent);
+    return status;
+}
+
+static MMNativeFileMatch match_missing_names(const char *source, const char *destination)
+{
+    const char *a = strrchr(source, '/'), *b = strrchr(destination, '/');
+    struct stat parent_a, parent_b;
+    int status_a, status_b;
+    a = a ? a + 1 : source;
+    b = b ? b + 1 : destination;
+    if (strcmp(a, b))
+        return MM_NATIVE_FILE_DISTINCT;
+    status_a = parent_identity(source, a, &parent_a);
+    status_b = parent_identity(destination, b, &parent_b);
+    if (status_a == MM_NATIVE_ERROR || status_b == MM_NATIVE_ERROR)
+        return MM_NATIVE_FILE_MATCH_ERROR;
+    return status_a == MM_NATIVE_FOUND && status_b == MM_NATIVE_FOUND && identical_file(&parent_a, &parent_b)
+        ? MM_NATIVE_FILE_SAME : MM_NATIVE_FILE_DISTINCT;
+}
+
+MMNativeFileMatch mm_native_file_match_utf8(void *source_file, const char *source, const char *destination)
+{
+    struct stat input, target;
+    int status;
+    if (!source || !*source || !destination || !*destination)
+        return MM_NATIVE_FILE_MATCH_ERROR;
+    if (!strcmp(source, destination))
+        return MM_NATIVE_FILE_SAME;
+    status = identity_stat(destination, &target);
+    if (status == MM_NATIVE_MISSING)
+        return match_missing_names(source, destination);
+    if (status == MM_NATIVE_ERROR)
+        return MM_NATIVE_FILE_MATCH_ERROR;
+    if (source_file)
+    {
+        do { status = fstat(descriptor(source_file), &input); } while (status < 0 && errno == EINTR);
+        if (status < 0)
+            return MM_NATIVE_FILE_MATCH_ERROR;
+        if (identical_file(&input, &target))
+            return MM_NATIVE_FILE_SAME;
+    }
+    status = identity_stat(source, &input);
+    if (status == MM_NATIVE_ERROR)
+        return MM_NATIVE_FILE_MATCH_ERROR;
+    return status == MM_NATIVE_FOUND && identical_file(&input, &target) ? MM_NATIVE_FILE_SAME : MM_NATIVE_FILE_DISTINCT;
+}
+
 static MMNativeInputStatus open_input(MMNativeInput *input, const char *path, int nofollow)
 {
     struct stat status;

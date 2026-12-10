@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <wchar.h>
 #define NOMINMAX
 #include <windows.h>
 #include <shlobj.h>
@@ -96,6 +97,148 @@ void *mm_native_file_open_utf8_result(const char *path, const MMNativeOpenOption
 void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
 {
     return mm_native_file_open_utf8_result(path, o, NULL);
+}
+
+static int open_identity_path(const WCHAR *path, HANDLE *output)
+{
+    DWORD previous, error;
+    const BOOL changed = SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX,
+                                            &previous);
+    const HANDLE file = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    error = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+    if (changed)
+        SetThreadErrorMode(previous, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND || error == ERROR_DIRECTORY
+            ? MM_NATIVE_MISSING : MM_NATIVE_ERROR;
+    *output = file;
+    return MM_NATIVE_FOUND;
+}
+
+static MMNativeFileMatch match_handles(HANDLE a, HANDLE b)
+{
+    FILE_ID_INFO extended_a, extended_b;
+    BY_HANDLE_FILE_INFORMATION basic_a, basic_b;
+    if (GetFileInformationByHandleEx(a, FileIdInfo, &extended_a, sizeof(extended_a)) &&
+        GetFileInformationByHandleEx(b, FileIdInfo, &extended_b, sizeof(extended_b)))
+        return extended_a.VolumeSerialNumber == extended_b.VolumeSerialNumber &&
+               !memcmp(extended_a.FileId.Identifier, extended_b.FileId.Identifier, sizeof(extended_a.FileId.Identifier))
+            ? MM_NATIVE_FILE_SAME : MM_NATIVE_FILE_DISTINCT;
+    if (!GetFileInformationByHandle(a, &basic_a) || !GetFileInformationByHandle(b, &basic_b))
+        return MM_NATIVE_FILE_MATCH_ERROR;
+    return basic_a.dwVolumeSerialNumber == basic_b.dwVolumeSerialNumber &&
+           basic_a.nFileIndexHigh == basic_b.nFileIndexHigh && basic_a.nFileIndexLow == basic_b.nFileIndexLow
+        ? MM_NATIVE_FILE_SAME : MM_NATIVE_FILE_DISTINCT;
+}
+
+static WCHAR *identity_full_path(const WCHAR *path, WCHAR **leaf)
+{
+    const DWORD capacity = GetFullPathNameW(path, 0, NULL, NULL);
+    WCHAR *full;
+    DWORD length;
+    if (!capacity || capacity > 32768)
+        return NULL;
+    full = malloc((size_t)capacity * sizeof(*full));
+    if (!full)
+        return NULL;
+    length = GetFullPathNameW(path, capacity, full, leaf);
+    if (length && length < capacity)
+        return full;
+    free(full);
+    return NULL;
+}
+
+static int open_parent_identity(WCHAR *path, WCHAR *leaf, HANDLE *output)
+{
+    if (leaf <= path)
+        return MM_NATIVE_ERROR;
+    if (leaf - path >= 2 && leaf[-2] == L':')
+        *leaf = 0;
+    else
+        leaf[-1] = 0;
+    return open_identity_path(path, output);
+}
+
+static MMNativeFileMatch match_missing_names(const WCHAR *a, const WCHAR *b)
+{
+    WCHAR *leaf_a, *leaf_b;
+    WCHAR *full_a = identity_full_path(a, &leaf_a), *full_b = identity_full_path(b, &leaf_b);
+    MMNativeFileMatch result = MM_NATIVE_FILE_MATCH_ERROR;
+    if (full_a && full_b)
+    {
+        const int order = CompareStringOrdinal(full_a, -1, full_b, -1, TRUE);
+        if (order)
+            result = order == CSTR_EQUAL ? MM_NATIVE_FILE_SAME : MM_NATIVE_FILE_DISTINCT;
+        if (result == MM_NATIVE_FILE_DISTINCT && leaf_a && leaf_b &&
+            CompareStringOrdinal(leaf_a, -1, leaf_b, -1, TRUE) == CSTR_EQUAL)
+        {
+            HANDLE parent_a, parent_b;
+            int status_a, status_b;
+            status_a = open_parent_identity(full_a, leaf_a, &parent_a);
+            status_b = open_parent_identity(full_b, leaf_b, &parent_b);
+            if (status_a == MM_NATIVE_FOUND && status_b == MM_NATIVE_FOUND)
+                result = match_handles(parent_a, parent_b);
+            else if (status_a == MM_NATIVE_ERROR || status_b == MM_NATIVE_ERROR)
+                result = MM_NATIVE_FILE_MATCH_ERROR;
+            if (status_a == MM_NATIVE_FOUND) CloseHandle(parent_a);
+            if (status_b == MM_NATIVE_FOUND) CloseHandle(parent_b);
+        }
+    }
+    free(full_a);
+    free(full_b);
+    return result;
+}
+
+MMNativeFileMatch mm_native_file_match_utf8(void *source_file, const char *source, const char *destination)
+{
+    WCHAR *from = wide_path(source, NULL), *to = wide_path(destination, NULL);
+    MMNativeFileMatch result = MM_NATIVE_FILE_MATCH_ERROR;
+    HANDLE target, named;
+    int status;
+    if (!from || !to)
+        goto done;
+    if (!wcscmp(from, to))
+    {
+        result = MM_NATIVE_FILE_SAME;
+        goto done;
+    }
+    status = open_identity_path(to, &target);
+    if (status == MM_NATIVE_MISSING)
+    {
+        result = match_missing_names(from, to);
+        if (result == MM_NATIVE_FILE_SAME)
+        {
+            status = open_identity_path(from, &named);
+            if (status == MM_NATIVE_FOUND)
+            {
+                CloseHandle(named);
+                result = MM_NATIVE_FILE_DISTINCT;
+            }
+            else if (status == MM_NATIVE_ERROR)
+                result = MM_NATIVE_FILE_MATCH_ERROR;
+        }
+    }
+    else if (status == MM_NATIVE_FOUND)
+    {
+        result = source_file ? match_handles(source_file, target) : MM_NATIVE_FILE_DISTINCT;
+        if (result == MM_NATIVE_FILE_DISTINCT)
+        {
+            status = open_identity_path(from, &named);
+            if (status == MM_NATIVE_FOUND)
+            {
+                result = match_handles(named, target);
+                CloseHandle(named);
+            }
+            else if (status == MM_NATIVE_ERROR)
+                result = MM_NATIVE_FILE_MATCH_ERROR;
+        }
+        CloseHandle(target);
+    }
+done:
+    free(from);
+    free(to);
+    return result;
 }
 
 static MMNativeInputStatus open_input(MMNativeInput *input, const char *path, int nofollow)

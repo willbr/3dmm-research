@@ -230,14 +230,16 @@ static int inspect_storyboard(void *context, size_t slot, int *storyboard)
     return 1;
 }
 
-static int same_destination(const char *source, const char *destination, const MMVmmWriteHooks *hooks)
+static MMVmmResult check_destination(const MMVmmSource *source, const char *destination, MMVmmResult alias)
 {
-    return !strcmp(source, destination) || (hooks && hooks->same_file &&
-                                            hooks->same_file(hooks->context, source, destination));
+    const MMNativeFileMatch match = mm_vmm_source_match_path(source, destination);
+    if (match == MM_NATIVE_FILE_SAME)
+        return alias;
+    return match == MM_NATIVE_FILE_DISTINCT ? MM_VMM_OK : MM_VMM_DESTINATION_CHECK;
 }
 
 static MMVmmResult prepare_retained(const char *destination, const MMVmmDependencyList *dependencies,
-                                    const MMVmmRetainedDependency *replacement, const MMVmmWriteHooks *hooks,
+                                    const MMVmmRetainedDependency *replacement,
                                     const size_t *slots, size_t count,
                                     MMVmmEntry *entries, MMVmmReader *readers, MMVmmSourceRange *ranges)
 {
@@ -255,9 +257,14 @@ static MMVmmResult prepare_retained(const char *destination, const MMVmmDependen
         entries[i].archive_length = row->archive_length.low;
         if (entries[i].archive_length)
         {
-            if (row->archive && same_destination(mm_vmm_source_path(row->archive), destination, hooks))
-                return MM_VMM_ARCHIVE_DESTINATION;
             result = open_archive(row, ranges + i);
+            if (row->archive)
+            {
+                const MMVmmSource *source = result == MM_VMM_OK ? ranges[i].source : row->archive;
+                const MMVmmResult destination_status = check_destination(source, destination, MM_VMM_ARCHIVE_DESTINATION);
+                if (destination_status != MM_VMM_OK)
+                    return destination_status;
+            }
             if (result != MM_VMM_OK)
                 return result;
             readers[i] = mm_vmm_source_range_reader(ranges + i);
@@ -266,7 +273,7 @@ static MMVmmResult prepare_retained(const char *destination, const MMVmmDependen
     return MM_VMM_OK;
 }
 
-static MMVmmResult write_retained(const char *path, const char *destination, const MMVmmReader *movie,
+static MMVmmResult write_retained(const char *path, const char *destination, MMVmmSourceRange *movie,
                                   const MMVmmDependencyList *dependencies, const MMVmmRetainedDependency *replacement,
                                   const MMVmmWriteHooks *hooks)
 {
@@ -276,7 +283,10 @@ static MMVmmResult write_retained(const char *path, const char *destination, con
     MMVmmReader *readers = NULL;
     MMVmmSourceRange *ranges = NULL;
     MMVmmEntry *entries = NULL;
-    MMVmmResult result = MM_VMM_NO_MEMORY;
+    MMVmmResult result = check_destination(movie->source, destination, MM_VMM_MOVIE_DESTINATION);
+    if (result != MM_VMM_OK)
+        return result;
+    result = MM_VMM_NO_MEMORY;
 
     if (replacement)
     {
@@ -313,9 +323,12 @@ static MMVmmResult write_retained(const char *path, const char *destination, con
     ranges = calloc(count, sizeof(*ranges));
     if (!entries || !readers || !ranges)
         goto done;
-    result = prepare_retained(destination, dependencies, replacement, hooks, slots, count, entries, readers, ranges);
+    result = prepare_retained(destination, dependencies, replacement, slots, count, entries, readers, ranges);
     if (result == MM_VMM_OK)
-        result = mm_vmm_write_file(path, movie, entries, readers, count);
+    {
+        const MMVmmReader reader = mm_vmm_source_range_reader(movie);
+        result = mm_vmm_write_file(path, &reader, entries, readers, count);
+    }
 done:
     if (ranges)
         for (i = count; i > 0; --i)
@@ -327,7 +340,7 @@ done:
     return result;
 }
 
-MMVmmResult mm_vmm_write_retained_file(const char *path, const MMVmmReader *movie,
+MMVmmResult mm_vmm_write_retained_file(const char *path, MMVmmSourceRange *movie,
                                       const MMVmmDependencyList *dependencies, const MMVmmRetainedDependency *replacement,
                                       const MMVmmWriteHooks *hooks)
 {
@@ -342,16 +355,17 @@ MMVmmResult mm_vmm_write_movie_candidate(const char *movie, const char *candidat
     MMVmmSource *source;
     MMVmmSourceRange range;
     MMVmmResult result;
-    if (same_destination(movie, destination, hooks))
-        return MM_VMM_MOVIE_DESTINATION;
     result = mm_vmm_source_open(movie, &source);
     if (result != MM_VMM_OK)
+    {
+        if (mm_native_file_match_utf8(NULL, movie, destination) == MM_NATIVE_FILE_SAME)
+            return MM_VMM_MOVIE_DESTINATION;
         return result == MM_VMM_OPEN_FAILED ? MM_VMM_MOVIE_OPEN : result;
+    }
     result = mm_vmm_source_open_range(source, start, mm_vmm_source_length(source), &range);
     if (result == MM_VMM_OK)
     {
-        const MMVmmReader reader = mm_vmm_source_range_reader(&range);
-        result = write_retained(candidate, destination, &reader, dependencies, replacement, hooks);
+        result = write_retained(candidate, destination, &range, dependencies, replacement, hooks);
         mm_vmm_source_range_close(&range);
     }
     mm_vmm_source_close(source);

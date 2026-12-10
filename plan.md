@@ -5743,8 +5743,14 @@ calls the atomic publisher and releases the plan. It marks the document
 bundled only after publication succeeds. The host binds the legacy movie
 filenames to UTF-8 and presents diagnostics.
 
-Next, move the VMM input and destination identity checks into the native
-file services so both hosts use the same alias protection.
+The native file services now check the VMM destination against the movie
+and selected archives for Studio and Marcus. They compare filesystem file
+identities as well as input pathnames, including a retained file that has
+been renamed while its old pathname was reused. The writer rejects an alias
+before publication.
+
+Next, share the retained VMM admission and working movie setup between
+Studio and Marcus, with each host supplying its package catalogue policy.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
