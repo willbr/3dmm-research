@@ -246,20 +246,15 @@ Movie::Movie(void) : _clok(khidMvieClock)
     SetCundbMax(1);
 }
 
-Movie::SceneHost::SceneHost(PMovie movie)
-    : paths(movie), save(movie->_SaveServices(&paths)), scenes(movie->_SceneServices(&save))
-{
-}
-
 struct Movie::RuntimeHost
 {
-    SceneHost sceneHost;
+    PMovie movie;
     MMMovieOwnerServices owner;
     MMNativeFilename workingName{};
     MMFilenameValue working;
 
     explicit RuntimeHost(PMovie movie)
-        : sceneHost(movie), owner(EngineMovieHost::OwnerServices()), working(mm_native_filename_view(&workingName))
+        : movie(movie), owner(EngineMovieHost::OwnerServices()), working(mm_native_filename_view(&workingName))
     {
     }
 };
@@ -281,23 +276,24 @@ MMMovieRuntimeServices Movie::_RuntimeServices(RuntimeHost *host)
     MMMovieRuntimeServices s = {};
     s.context = host;
     s.owner = &host->owner;
-    s.save = &host->sceneHost.save;
-    s.scenes = &host->sceneHost.scenes;
+    s.with_scenes = [](void *p, MMMovieSceneOperation operation, void *request) {
+        return _WithScenes(static_cast<RuntimeHost *>(p)->movie, operation, request);
+    };
     s.prepare_container = prepareMovieContainer;
     s.container_working_path = &host->working;
-    s.init_undo = [](void *p) -> int { return static_cast<RuntimeHost *>(p)->sceneHost.paths.movie->_FInitUndo(); };
+    s.init_undo = [](void *p) -> int { return static_cast<RuntimeHost *>(p)->movie->_FInitUndo(); };
     s.create_world = [](void *, void *p, int half) -> void * {
         auto client = static_cast<PMovieClientCallbacks>(static_cast<BASE *>(p));
         return static_cast<BASE *>(World::PbwldNew(client->Dxp(), client->Dyp(), half != 0, half != 0));
     };
     s.sound_allocator = KauaiCopyAllocator();
-    s.sound_output = MovieSoundOutput(host->sceneHost.paths.movie);
+    s.sound_output = MovieSoundOutput(host->movie);
 #ifdef DEBUG
     s.sound_trash = 1;
 #endif
     s.retain = RetainRuntimeRef;
     s.release = ReleaseRuntimeRef;
-    s.discard_document = [](void *p) { static_cast<RuntimeHost *>(p)->sceneHost.paths.movie->Release(); };
+    s.discard_document = [](void *p) { static_cast<RuntimeHost *>(p)->movie->Release(); };
     s.missing_saved_file = [](void *) { Bug("Hey, we just opened this file!"); };
     s.merge_sources = [](void *, const MMMovieSession *movie) { vptagm->FMergeMovieSources(movie); };
     s.cache_tags = [](void *, MMTagList *tags) -> int { return vptagm->FCacheTagList(tags); };
@@ -351,7 +347,7 @@ PMovie Movie::PmvieNew(bool fHalfMode, PMovieClientCallbacks pmcc, Filename *pfn
     const auto services = _RuntimeServices(&host);
     auto name = pfni ? pfni->CoreValue() : MMFilenameValue{};
     return mm_movie_runtime_open(&movie->_runtime, static_cast<BASE *>(pmcc), pfni ? &name : nullptr, cno, fHalfMode,
-                                 &services)
+                                 &services) > 0
                ? movie : pvNil;
 }
 
@@ -518,8 +514,11 @@ MMMovieUndoServices Movie::_UndoServices()
 
 int Movie::_WithScenes(void *movie, MMMovieSceneOperation operation, void *request)
 {
-    SceneHost host(static_cast<PMovie>(movie));
-    return operation(request, &host.scenes);
+    auto native = static_cast<PMovie>(movie);
+    SaveHost host(native);
+    const auto save = native->_SaveServices(&host);
+    const auto scenes = native->_SceneServices(&save);
+    return operation(request, &scenes);
 }
 
 MMMovieUndoRuntimeServices Movie::_UndoRuntimeServices()

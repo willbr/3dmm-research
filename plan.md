@@ -5624,9 +5624,14 @@ closing, and rewind now use the shared movie scene dispatch. Playback startup
 borrows the scope from the render host, and scene changes during playback
 use the same switch command as Studio navigation.
 
-Next, bind movie open and disposal to the same scene scope and its working
-save. Verify failed-open cleanup, release order, sound shutdown and the
-working archive across document close and reopen.
+Movie open and disposal now use the same scene scope and working save.
+Failed open enters a fresh scope for cleanup and ends the long operation
+after releasing the partial document. Disposal releases the working
+archive before stopping playback and closing the scene.
+
+Next, route Studio save, autosave, flush, file reassociation and Save Copy
+through the same scope. Preserve the distinction between saving the
+working archive, committing a VMM and writing a copy.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

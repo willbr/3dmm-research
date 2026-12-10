@@ -46682,3 +46682,37 @@ Studio and Marcus agreed on every canvas, each one pixel away from retail.
 The pre-change Studio binary reproduced all 12 canvas hashes.
 
 Evidence is in `tmp/c89-scene-command-scope`.
+
+## C89 scoped movie open and disposal (10 December 2026)
+
+Studio opens and releases movies through the shared C89 scene scope and
+its working-save binding. The owner fixture covers scope refusal, a
+nested scope for failed-open cleanup, long-operation boundaries, release
+order, and destruction while playback is active.
+
+All 32 selected SDL x64 and 30 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. The V3dmm test passed. Native Movie
+save/load passed on SDL x64 and Classic x86. The 29,440-byte save trace
+matched the pre-change trace on each profile, along with scene,
+composition, edit, content, and actor and caption traces. Classic x86
+passed on retry after a file-open assertion. Studio and Marcus rebuilt,
+and Marcus relaunched.
+
+Live Studio created and reopened a movie, reopened an existing legacy
+movie, and opened a VMM by both extension and signature. The VMM saved
+and reopened with its imported content enabled. The new `.3MM`, saved
+`.VMM`, canvas hashes, and observed movie state matched the baseline.
+Normal playback reached and stopped at the authored opening hold with
+the same speech request. The pre-change Studio timed out on a live quit
+after that hold. The C fixture covers release while playback is active.
+
+Suite `20261210T072704Z-3a92d8c5` completed 12 runs using the new movie and
+the restored-scene movie. Both ports matched all 18 retail seek images
+and the order of all 18 playback positions. Studio matched the one
+retail sound request, and both ports matched retail's silence on the new
+movie. On the restored-scene movie, the ports repeated the prior seek
+images and playback verdicts, including Studio frame timing and both
+ports' mixed PCM differences. Marcus timing and sound-request observation
+and both ports' continuous image alignment remained inconclusive.
+
+Evidence is in `tmp/c89-movie-lifecycle-scope`.

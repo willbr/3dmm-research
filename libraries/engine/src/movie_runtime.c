@@ -18,14 +18,28 @@ void mm_movie_runtime_set_ref(void **slot, void *value, void (*retain)(void *), 
         retain(value);
 }
 
-int mm_movie_runtime_open(MMMovieRuntime *runtime, void *client, void *path, MMU32 root, int half,
-                          const MMMovieRuntimeServices *s)
+typedef struct MovieOpen
 {
-    const MMMovieSaveServices *save = s->save;
-    MMMovieState *movie = save->data;
+    const MMMovieRuntimeServices *services;
+    MMMovieRuntime *runtime;
+    void *client, *path;
+    MMU32 root;
+    int half, entered;
+} MovieOpen;
+
+static int open_in_scope(void *context, const MMMovieSceneServices *scenes)
+{
+    MovieOpen *request = context;
+    const MMMovieRuntimeServices *s = request->services;
+    const MMMovieSaveServices *save = scenes->working_save;
+    MMMovieRuntime *runtime = request->runtime;
+    MMMovieState *movie = scenes->movie;
+    void *path = request->path;
     void *working = path, *title_path;
     MMTagList tags;
-    int bundled = save->is_vmm(path), busy = 0, ok = 0;
+    int bundled, busy = 0, ok = 0;
+    request->entered = 1;
+    bundled = save->is_vmm(path);
     if (bundled && (!s->prepare_container || !s->container_working_path))
     {
         save->bad_file(save->context);
@@ -47,7 +61,7 @@ int mm_movie_runtime_open(MMMovieRuntime *runtime, void *client, void *path, MMU
     }
     if (!s->init_undo(s->context) || (!working && !mm_movie_init_actors(movie, s->owner)))
         goto done;
-    runtime->world = s->create_world(s->context, client, half);
+    runtime->world = s->create_world(s->context, request->client, request->half);
     if (!runtime->world)
         goto done;
     mm_frame_sound_queue_prepare(&runtime->sounds);
@@ -56,13 +70,13 @@ int mm_movie_runtime_open(MMMovieRuntime *runtime, void *client, void *path, MMU
         mm_frame_sound_queue_close(&runtime->sounds);
         goto done;
     }
-    mm_movie_runtime_set_ref(&runtime->client, client, s->retain, s->release);
+    mm_movie_runtime_set_ref(&runtime->client, request->client, s->retain, s->release);
     if (!working)
         return 1;
 
     save->long_op(save->context, 1);
     busy = 1;
-    if (!mm_movie_load(movie, working, root, s->owner))
+    if (!mm_movie_load(movie, working, request->root, s->owner))
         goto done;
     if (!mm_movie_save_bind(working, save))
     {
@@ -89,15 +103,46 @@ done:
     return ok;
 }
 
-void mm_movie_runtime_dispose(MMMovieRuntime *runtime, MMPlaybackState *playback, const MMMovieRuntimeServices *s)
+int mm_movie_runtime_open(MMMovieRuntime *runtime, void *client, void *path, MMU32 root, int half,
+                          const MMMovieRuntimeServices *s)
 {
-    MMMovieContainer *container = &s->save->state->container;
+    MovieOpen request;
+    int result;
+    request.services = s;
+    request.runtime = runtime;
+    request.client = client;
+    request.path = path;
+    request.root = root;
+    request.half = half;
+    request.entered = 0;
+    result = s->with_scenes(s->context, open_in_scope, &request);
+    if (request.entered)
+        return result;
+    s->discard_document(s->context);
+    return result < 0 ? result : 0;
+}
+
+typedef struct MovieDispose
+{
+    const MMMovieRuntimeServices *services;
+    MMMovieRuntime *runtime;
+    MMPlaybackState *playback;
+} MovieDispose;
+
+static int dispose_in_scope(void *context, const MMMovieSceneServices *scenes)
+{
+    const MovieDispose *request = context;
+    const MMMovieRuntimeServices *s = request->services;
+    const MMMovieSaveServices *save = scenes->working_save;
+    MMMovieRuntime *runtime = request->runtime;
+    MMPlaybackState *playback = request->playback;
+    MMMovieContainer *container = &save->state->container;
     if (runtime->transport.paused)
         s->resume_audio(s->context);
     runtime->transport.paused = 0;
 
-    mm_movie_release_resources(s->save->data, s->owner);
-    mm_movie_save_release(0, s->save);
+    mm_movie_release_resources(scenes->movie, s->owner);
+    mm_movie_save_release(0, save);
     if (playback->playing)
     {
         s->stop_playback(runtime->client);
@@ -105,9 +150,9 @@ void mm_movie_runtime_dispose(MMMovieRuntime *runtime, MMPlaybackState *playback
     }
     if (runtime->client)
         s->update_roll_call(runtime->client);
-    if (s->scenes->state->open)
-        mm_movie_scene_close_open(s->scenes);
-    mm_movie_clear_actors(s->save->data, s->owner);
+    if (scenes->state->open)
+        mm_movie_scene_close_open(scenes);
+    mm_movie_clear_actors(scenes->movie, s->owner);
 
     mm_movie_runtime_set_ref(&runtime->client, NULL, s->retain, s->release);
     mm_movie_runtime_set_ref(&runtime->world, NULL, s->retain, s->release);
@@ -121,7 +166,17 @@ void mm_movie_runtime_dispose(MMMovieRuntime *runtime, MMPlaybackState *playback
         container->services = NULL;
         services->release(document);
     }
-    mm_movie_save_dispose_paths(s->save->state);
+    mm_movie_save_dispose_paths(save->state);
+    return 1;
+}
+
+void mm_movie_runtime_dispose(MMMovieRuntime *runtime, MMPlaybackState *playback, const MMMovieRuntimeServices *s)
+{
+    MovieDispose request;
+    request.services = s;
+    request.runtime = runtime;
+    request.playback = playback;
+    s->with_scenes(s->context, dispose_in_scope, &request);
 }
 
 static void clear_wait(MMPlaybackState *state)

@@ -610,16 +610,6 @@ class Movie : public Movie_PAR
         }
     };
     MMMovieSaveServices _SaveServices(SaveHost *);
-    struct SceneHost
-    {
-        SaveHost paths;
-        MMMovieSaveServices save;
-        MMMovieSceneServices scenes;
-
-        explicit SceneHost(PMovie);
-        SceneHost(const SceneHost &) = delete;
-        SceneHost &operator=(const SceneHost &) = delete;
-    };
     struct RuntimeHost;
     static MMMovieRuntimeServices _RuntimeServices(RuntimeHost *);
     void _SetTitle(const MMFilenameValue *filename = nullptr);

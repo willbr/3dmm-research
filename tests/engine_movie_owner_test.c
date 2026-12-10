@@ -838,6 +838,7 @@ struct RuntimeCase
     RuntimeRef client, world, clock, palette;
     unsigned fail;
     int working, bundle, disguised_bundle, busy, discarded, disable_fades, sound_stops, committed;
+    int scope_calls, scope_depth, scope_refusal, refused;
     void *container_name, *title_path;
 };
 enum { PREPARE_FAILED = 1, UNDO_FAILED, WORLD_FAILED, SOUNDS_FAILED, BIND_FAILED, CACHE_FAILED };
@@ -930,7 +931,7 @@ static void release_sound_clock(void *context, void *clock)
 static void discard_document(void *context)
 {
     RuntimeCase *t = context;
-    CHECK(!t->discarded);
+    CHECK(!t->discarded && t->scope_depth == !t->refused);
     ++t->discarded;
     event(&t->archive, 'D');
     mm_movie_runtime_dispose(&t->runtime, &t->playback, &t->services);
@@ -1030,9 +1031,29 @@ static void update_title(void *p, void *path)
 static void long_op(void *p, int begin)
 {
     RuntimeCase *t = p;
-    CHECK(t->busy != begin);
+    CHECK(t->busy != begin && t->scope_depth == 1);
     t->busy = begin;
     event(&t->archive, begin ? '[' : ']');
+}
+static int runtime_scene_scope(void *p, MMMovieSceneOperation operation, void *request)
+{
+    RuntimeCase *t = p;
+    const MMMovieSaveServices save = t->saves;
+    MMMovieSceneServices scenes = t->scene_services;
+    int result;
+    ++t->scope_calls;
+    if (t->scope_refusal)
+    {
+        result = t->scope_refusal;
+        t->scope_refusal = 0;
+        t->refused = 1;
+        return result;
+    }
+    scenes.working_save = &save;
+    ++t->scope_depth;
+    result = operation(request, &scenes);
+    --t->scope_depth;
+    return result;
 }
 static void runtime_init(RuntimeCase *t)
 {
@@ -1077,12 +1098,12 @@ static void runtime_init(RuntimeCase *t)
     t->saves.update_title = update_title;
     t->saves.long_op = long_op;
     t->saves.tag_graph = runtime_graph;
+    t->scene_services.movie = &t->movie;
     t->scene_services.state = &t->scenes;
     t->scene_services.close = close_scene;
     t->services.context = t;
     t->services.owner = &t->owners;
-    t->services.save = &t->saves;
-    t->services.scenes = &t->scene_services;
+    t->services.with_scenes = runtime_scene_scope;
     t->services.prepare_container = prepare_runtime;
     t->services.container_working_path = &t->working;
     t->services.init_undo = init_undo;
@@ -1124,7 +1145,13 @@ static void runtime_lifecycle(void)
               !t.runtime.sounds.initialized && !t.runtime.sounds.clock &&
               t.sound_stops == (i < SOUNDS_FAILED ? 0 : 3) &&
               !t.archive.resources && !t.archive.buffers && !t.title_path);
+        CHECK(t.scope_calls == 2 && !t.scope_depth);
     }
+    runtime_init(&t);
+    t.scope_refusal = -31;
+    CHECK(mm_movie_runtime_open(&t.runtime, &t.client, &t.bundle, 7, 1, &t.services) == -31);
+    CHECK(t.discarded == 1 && t.scope_calls == 2 && !t.scope_depth && !t.busy &&
+          !t.runtime.world && !t.runtime.sounds.initialized && !strcmp(t.archive.log, "D"));
     runtime_init(&t);
     t.archive.fail = FAIL_OPEN;
     CHECK(!mm_movie_runtime_open(&t.runtime, &t.client, &t.working, 99, 1, &t.services));
@@ -1176,6 +1203,7 @@ static void runtime_lifecycle(void)
               t.client.refs == 1 && !t.world.refs && !t.clock.refs && t.palette.refs == 1 &&
               !t.runtime.sounds.initialized && !t.runtime.sounds.clock && t.sound_stops == 3 &&
               !t.archive.resources && !t.archive.buffers);
+        CHECK(t.scope_calls == 2 && !t.scope_depth);
     }
 }
 int main(void)

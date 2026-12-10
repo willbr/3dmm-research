@@ -22,8 +22,7 @@ extern "C"
     {
         void *context;
         const MMMovieOwnerServices *owner;
-        const MMMovieSaveServices *save;
-        const MMMovieSceneServices *scenes;
+        MMMovieSceneScope with_scenes;
         MMMovieContainerPrepare prepare_container;
         void *container_working_path;
         int (*init_undo)(void *);
@@ -41,15 +40,17 @@ extern "C"
         void (*set_volume)(void *, MMI32);
         void (*update_roll_call)(void *client);
     } MMMovieRuntimeServices;
-    /* Runtime starts zeroed. Factories transfer a single reference. The optional
-     * container provider transfers a document on success and writes the working
-     * path for bundled movies. Open retains the client. On failure it discards
-     * the partial document before ending
-     * the long operation. Service storage and the long-op provider must
-     * survive document destruction. */
+    /* The scene scope supplies the movie and its working save. Runtime starts
+     * zeroed. Factories transfer a single reference. The optional container
+     * provider transfers a document on success and writes the working path for
+     * bundled movies. Open retains the client. On failure it discards the
+     * partial document before ending the long operation. Scope storage and
+     * the long-op provider must survive document destruction. */
     int mm_movie_runtime_open(MMMovieRuntime *, void *client, void *path, MMU32 root, int half,
                               const MMMovieRuntimeServices *);
-    /* Drop the archive/cache and save reference before stopping playback.
+    /* The provider must enter the scene scope for disposal, including disposal
+     * of a partially opened movie. Drop the archive/cache and save reference
+     * before stopping playback.
      * Scene and roll-call teardown still have access to the host references.
      * Release the container after these working resources and host references.
      * Callbacks may observe state but must not replace its owned references. */

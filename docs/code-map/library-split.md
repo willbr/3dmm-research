@@ -1623,6 +1623,11 @@ services supply file I/O, error reporting, text conversion and tag operations.
 Studio uses the same state and roll-call paths. Its existing early resource release
 during Movie destruction remains explicit, before closing the scene and actor list;
 the general MovieData destructor closes actors before releasing resources.
+`movie_runtime.c` opens and disposes the live Studio document through the
+shared movie scene scope. The scope supplies the movie owner and working save.
+Failed open can enter a nested scope for disposal. The outer scope keeps the
+long-operation callback alive through document release. Caption edits use the
+same binding for their explicit destination scene.
 `engine-movie-owner-test` covers transactional failure, reference lifetime, cleanup
 order, failed row insertion, both byte orders, invalid rows/extra widths and partial
 save publication. Native persistence checks exercise real files, embedded tags,

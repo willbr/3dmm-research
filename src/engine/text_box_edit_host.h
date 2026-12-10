@@ -56,10 +56,19 @@ struct TextBoxEditHost
         try
         {
             auto scene = destination ? destination : caption->Pscen();
-            Movie::SceneHost host(scene->Pmvie());
-            MMSceneContentServices content;
-            host.scenes.bind_content(scene, &content);
-            return apply(caption, &content, data);
+            struct Request
+            {
+                PScene scene;
+                PTBOX caption;
+                MMTextBoxSceneApply apply;
+                void *data;
+            } request{scene, caption, apply, data};
+            return Movie::_WithScenes(scene->Pmvie(), [](void *p, const MMMovieSceneServices *scenes) {
+                auto &request = *static_cast<Request *>(p);
+                MMSceneContentServices content;
+                scenes->bind_content(request.scene, &content);
+                return request.apply(request.caption, &content, request.data);
+            }, &request);
         }
         catch (...)
         {
