@@ -47569,3 +47569,27 @@ seek results and 54 comparison statuses matched suite
 differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-native-vxp-json`.
+
+## C89 Studio document save state (10 December 2026)
+
+Studio now uses one native state for the movie, active scene and both
+dirty flags. The native save checks covered pending edits, autosaved but
+unpublished changes, publication failure, and cancellation of both
+dirty close paths. Six save, scene, compose, undo, scene-store and strict
+C89 checks passed on x64 and x86. The save source cross-compiled in
+strict C89 for Linux.
+
+Studio created, edited and reopened Save Copy and remembered Save
+outputs in both formats. The four reopened movies matched the preceding
+build in movie payload, scene range, actor and package state, and viewport
+capture. Both freshly written `.3MM` files matched the exact bytes of the
+corresponding retail references. The separate VMM workflow passed all
+nine checks and reproduced six VMM files byte for byte.
+
+Retail suite `20261210T125812Z-aeaa3771` completed 18 runs with six fresh
+Studio captures and reused the six retail and six Marcus reference runs.
+All 136 seek results and 54 comparison statuses matched suite
+`20261210T124334Z-b8401c71`. The existing sampled-audio and timing
+differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-live-document-dirty`.

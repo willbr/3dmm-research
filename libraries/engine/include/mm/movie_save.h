@@ -43,8 +43,19 @@ extern "C"
         const MMBlockFileServices *file_provider;
         MMMovieContainer container;
         struct MMMovieSaveStage *staging;
-        int autosaveDirty, nameValid, closing, readOnly, containerNamed;
+        int autosaveDirty, documentDirty, nameValid, closing, readOnly, containerNamed;
     } MMMovieSaveState;
+    typedef struct MMMovieDocumentState
+    {
+        MMMovieState movie;
+        MMMovieScenes scenes;
+        MMMovieSaveState save;
+    } MMMovieDocumentState;
+    void mm_movie_document_init(MMMovieDocumentState *, unsigned title_unit);
+    /* Record edits since autosave. A completed autosave can still leave
+     * changes in the working archive that have not reached a named save. */
+    void mm_movie_save_mark_edit(MMMovieSaveState *, int dirty);
+    int mm_movie_save_dirty(const MMMovieSaveState *);
     typedef struct MMMovieSavePath
     {
         void *name, *owner;
@@ -52,7 +63,7 @@ extern "C"
     } MMMovieSavePath;
     typedef enum MMMovieViewSaveOperation
     {
-        MM_MOVIE_VIEW_SAVE_EMPTY, MM_MOVIE_VIEW_SAVE_DOCUMENT, MM_MOVIE_VIEW_SAVE_DIRTY,
+        MM_MOVIE_VIEW_SAVE_EMPTY, MM_MOVIE_VIEW_SAVE_DOCUMENT,
         MM_MOVIE_VIEW_SAVE_QUERY_CLOSE,
         MM_MOVIE_VIEW_SAVE_BEGIN_LONG_OP, MM_MOVIE_VIEW_SAVE_CLOSE_VIEWS, MM_MOVIE_VIEW_SAVE_END_LONG_OP
     } MMMovieViewSaveOperation;
@@ -68,9 +79,9 @@ extern "C"
         /* Lend the live movie's sound graph while checking a clean movie. */
         MMMovieSoundScope with_sound;
     } MMMovieViewSaveServices;
-    int mm_movie_view_save(const MMMovieState *, MMI32 command, const MMMovieViewSaveServices *);
-    int mm_movie_view_close(const MMMovieState *, MMMovieSaveState *, MMI32 save_command, int assume_yes,
-                            int keep_views, const MMMovieViewSaveServices *);
+    int mm_movie_view_save(const MMMovieDocumentState *, MMI32 command, const MMMovieViewSaveServices *);
+    int mm_movie_view_close(MMMovieDocumentState *, MMI32 save_command, int assume_yes, int keep_views,
+                            const MMMovieViewSaveServices *);
 
     typedef struct MMMovieSaveServices
     {
@@ -101,7 +112,7 @@ extern "C"
         int (*read_only)(void *, void *path);
         void *container_name;
         void (*copy_filename)(void *, void *output, const void *input);
-        void (*long_op)(void *, int begin), (*document_dirty)(void *, int);
+        void (*long_op)(void *, int begin);
         int (*write_scene)(void *, void *scene, MMU32 *);
         void (*archive_issue)(void *, int issue);
         const MMTagServices *tags;

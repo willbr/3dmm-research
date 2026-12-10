@@ -5803,8 +5803,14 @@ Recovery and repair look up decoded manifest keys and verify their
 fingerprints. The application binding supplies the canonical store
 path, projects rows into the package manager and reports errors.
 
-Next, return to the live Studio scene and movie bindings and move
-more edit and save ownership into the shared C89 document.
+Studio's C89 document state now contains its movie data, active scene
+and save state. C89 tracks edits pending autosave separately from changes
+in the working archive that have yet to reach a named save. The native
+close path reads both flags before deciding whether to check for unused
+sounds or ask the host to close a dirty movie.
+
+Next, bind Studio's scene editing services to the same document so
+scene changes and undo can mark the native save state directly.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

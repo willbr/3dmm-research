@@ -7298,12 +7298,15 @@ edits use the existing scene rename and undo services. In text mode the
 actor-selection Command shortcuts go through the native base key handler,
 as do unrecognized keys.
 
-`movie_save.c` routes Studio's movie-view save and close commands. It
-checks for an empty movie, decides when a clean named movie needs an
-unused-sound save, and orders the close query, busy cursor, and view
-teardown. Studio runs the prompts and storage operations. C89 clears the
-closing flag before the host can destroy the view and movie, and the
-surviving application finishes the busy cursor operation.
+`movie_save.c` initializes Studio's native document state, including
+movie data, active-scene state and save state. An edit marks autosave
+pending. A successful autosave clears that flag and marks the working
+archive dirty for the next named save. A successful final save clears
+the archive flag. The same native state drives movie-view save and close.
+C89 checks for an empty movie, decides when a clean named movie needs an
+unused-sound save, and orders the close query, busy cursor and view
+teardown. It clears the closing flag before the host can destroy the
+movie. The surviving application finishes the busy cursor operation.
 
 `movie_edit.c` routes the movie-view Undo and Redo commands. It requests
 the command's sound cue, replays the document operation, and updates the

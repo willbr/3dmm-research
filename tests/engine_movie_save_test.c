@@ -104,7 +104,7 @@ struct Test
     int stageReleases;
     MMU32 rootNumber, savedRootNumber;
     int changeSavedRoot;
-    int begins, ends, dirty, updates, titleCalls, undos, packages, packageNull, bundled;
+    int begins, ends, updates, titleCalls, undos, packages, packageNull, bundled;
     int sourceArchive, sourceCalls, tagCount, sceneTagCalls, failTags, failFrames;
     MMU32 lastSceneTagged;
     MMTag tags[12];
@@ -414,10 +414,6 @@ static void long_op(void *p, int begin)
             ++t->badPayloadLifetime;
         event(t, END_LONG);
     }
-}
-static void dirty(void *p, int value)
-{
-    ((Test *)p)->dirty = value;
 }
 static int scene(void *p, void *open, MMU32 *n)
 {
@@ -1192,7 +1188,6 @@ static void init(Test *t)
     s->container_name = &t->publicName;
     s->copy_filename = copy_movie_name;
     s->long_op = long_op;
-    s->document_dirty = dirty;
     s->write_scene = scene;
     s->archive = save_archive;
     s->rollcall_changed = rollcall;
@@ -1248,7 +1243,7 @@ static int autosaving(void)
                 t.left = 1;
                 t.markError = physical_error;
                 CHECK(!mm_movie_autosave(0, 0, &t.s));
-                CHECK(t.begins == 1 && t.ends == 1 && t.updates == 0 && t.state.autosaveDirty && t.dirty == 0);
+                CHECK(t.begins == 1 && t.ends == 1 && t.updates == 0 && t.state.autosaveDirty && t.state.documentDirty == 0);
                 CHECK(t.sourceReleases == (fault >= WRITE_SOURCE) && !t.payloadActive &&
                       !t.pendingEntry && !t.badPayloadLifetime);
                 CHECK(t.errors == physical_error && !mm_chunk_owner_error(&t.archiveStorage));
@@ -1303,7 +1298,7 @@ static int autosaving(void)
     CHECK(!mm_movie_string_table_row(actors, 1, &actorRow));
     mm_movie_string_table_close(actors);
     CHECK(mm_rollcall_table_extra(&t.data.actors, 0, &actor) && actor.data.actor_id == 2);
-    CHECK(!t.state.autosaveDirty && t.dirty == 1 && t.data.actors.count == 1 && t.tagRefs == 1);
+    CHECK(!t.state.autosaveDirty && t.state.documentDirty == 1 && t.data.actors.count == 1 && t.tagRefs == 1);
     CHECK(t.tagsClosed == 2 && t.rollcalls == 1 && t.childCount == 3 && t.savedCalls == 1);
     CHECK(t.extraCount == 3 && !extra_chunk(&t, MM_SAVE_SCENE, 10, 0) &&
           !extra_chunk(&t, MM_SAVE_TABLE, 20, 0) && !extra_chunk(&t, MM_SAVE_TABLE, 30, 0));
@@ -1577,7 +1572,7 @@ static int packaging(void)
         t.savedRootNumber = 99;
         CHECK(mm_movie_save_to(&t.named, remember, &t.s));
         CHECK(t.packages == 1 && t.undos == 1 && is_temp(t.archiveOwner.files.main_file) &&
-              t.data.movieNumber == 99 && !t.dirty);
+              t.data.movieNumber == 99 && !t.state.documentDirty);
         CHECK(t.state.containerNamed == remember && t.state.readOnly == remember && t.state.nameValid == remember);
         CHECK(t.lastTitle == &t.named && t.begins == t.ends && t.rollcalls == 1);
         CHECK(t.sourceReleases == 1 && !t.payloadActive && !t.badPayloadLifetime);
@@ -1587,7 +1582,7 @@ static int packaging(void)
         t.changeSavedRoot = 1;
         t.savedRootNumber = 99;
         CHECK(mm_movie_save_to(&t.named, remember, &t.s));
-        CHECK(t.archiveOwner.add_to_extra && !is_temp(t.archiveOwner.files.main_file) && t.undos == 1 && !t.dirty &&
+        CHECK(t.archiveOwner.add_to_extra && !is_temp(t.archiveOwner.files.main_file) && t.undos == 1 && !t.state.documentDirty &&
               t.state.nameValid == remember &&
               t.data.movieNumber == 99);
         mm_movie_save_release(1, &t.s);
@@ -1597,7 +1592,7 @@ static int packaging(void)
     t.named.vmm = 1;
     t.fail = PACKAGE;
     t.left = 1;
-    CHECK(!mm_movie_save_to(&t.named, 1, &t.s) && t.dirty && !t.state.autosaveDirty &&
+    CHECK(!mm_movie_save_to(&t.named, 1, &t.s) && t.state.documentDirty && !t.state.autosaveDirty &&
           is_temp(t.archiveOwner.files.main_file) && !t.undos &&
           !t.state.containerNamed);
     CHECK(t.updates == 2 && !t.lastTitle);
@@ -1834,23 +1829,22 @@ static int publishing(void)
 
 typedef struct ViewSaveTest
 {
-    MMMovieSaveState state;
+    MMMovieDocumentState document;
     MMMovieSoundServices sound;
     char calls[9];
     size_t used;
     char fail;
-    int dirty, accept, fail_end, busy;
+    int closing, accept, fail_end, busy;
     MMI32 value;
 } ViewSaveTest;
 
 static int view_save_call(void *context, MMMovieViewSaveOperation operation, MMI32 value)
 {
     ViewSaveTest *test = (ViewSaveTest *)context;
-    const char code = "ESDQBVF"[operation];
-    const int closing = test->calls[0] == 'D' || code == 'D';
+    const char code = "ESQBVF"[operation];
 
     assert(test->used + 1 < sizeof(test->calls));
-    assert(test->state.closing == (closing && code != 'V' && code != 'F'));
+    assert(test->document.save.closing == (test->closing && code != 'V' && code != 'F'));
     test->calls[test->used++] = code;
     if (code == 'B')
         ++test->busy;
@@ -1862,8 +1856,6 @@ static int view_save_call(void *context, MMMovieViewSaveOperation operation, MMI
         return -2;
     if (code == 'F' && test->fail_end)
         return -3;
-    if (code == 'D')
-        return test->dirty;
     if (code == 'S' || code == 'Q')
     {
         test->value = value;
@@ -1880,7 +1872,7 @@ static MMChunkEdit view_sound_edit(void *cache)
 static int view_sound_scope(void *context, MMMovieSoundOperation operation, void *request)
 {
     ViewSaveTest *test = context;
-    assert(test->state.closing && test->used + 1 < sizeof(test->calls));
+    assert(test->document.save.closing && test->used + 1 < sizeof(test->calls));
     test->calls[test->used++] = 'U';
     if (test->fail == 'U')
         return -2;
@@ -1889,24 +1881,26 @@ static int view_sound_scope(void *context, MMMovieSoundOperation operation, void
 
 static int view_saving(void)
 {
-    MMMovieState movie = {0};
     ViewSaveTest test;
     MMMovieViewSaveServices services = {NULL, view_save_call, view_sound_scope};
     MMI32 command;
 
     services.context = &test;
     memset(&test, 0, sizeof(test));
-    CHECK(mm_movie_view_save(&movie, 103, &services) == 1 && !strcmp(test.calls, "E"));
-    movie.sceneCount = 1;
+    mm_movie_document_init(&test.document, 1);
+    CHECK(test.document.scenes.index == -1 && !mm_movie_save_dirty(&test.document.save));
+    CHECK(mm_movie_view_save(&test.document, 103, &services) == 1 && !strcmp(test.calls, "E"));
     for (command = 103; command <= 105; ++command)
     {
         memset(&test, 0, sizeof(test));
-        CHECK(mm_movie_view_save(&movie, command, &services) == 1 && !strcmp(test.calls, "S") &&
+        test.document.movie.sceneCount = 1;
+        CHECK(mm_movie_view_save(&test.document, command, &services) == 1 && !strcmp(test.calls, "S") &&
               test.value == command);
     }
     memset(&test, 0, sizeof(test));
+    test.document.movie.sceneCount = 1;
     test.fail = 'S';
-    CHECK(mm_movie_view_save(&movie, 103, &services) == -2);
+    CHECK(mm_movie_view_save(&test.document, 103, &services) == -2);
     return 0;
 }
 
@@ -1920,25 +1914,24 @@ static int view_closing(void)
         MMI32 value;
         const char *calls;
     } cases[] = {
-        {1, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 103, "DUBSVF"},
-        {1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 103, "DUBSF"},
-        {1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 103, "DUBSF"},
-        {1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, "DUQBVF"},
-        {1, 0, -1, 0, 1, 0, 0, 1, 0, 0, 1, 0, "DUQBVF"},
-        {1, 0, 1, 1, 1, 0, 0, 1, 0, 0, 1, 0, "DUQBVF"},
-        {1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, MM_DOC_ASSUME_YES, "DUQBVF"},
-        {1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, "DQBF"},
-        {0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, "DBVF"},
-        {0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, "DBF"},
-        {1, 0, 1, 0, 1, 0, 0, 1, 'D', 0, -2, 0, "D"},
-        {1, 0, 1, 0, 1, 0, 0, 1, 'U', 0, -2, 0, "DU"},
-        {1, 1, 1, 0, 1, 0, 0, 1, 'Q', 0, -2, 0, "DQ"},
-        {1, 0, 1, 0, 1, 0, 0, 1, 'B', 0, -2, 0, "DUBF"},
-        {1, 0, 1, 0, 1, 0, 0, 1, 'S', 1, -2, 0, "DUBSF"},
-        {0, 1, 0, 0, 0, 0, 0, 0, 'V', 0, -2, 0, "DBVF"},
-        {0, 1, 0, 0, 0, 0, 0, 0, 0, 1, -3, 0, "DBVF"}
+        {1, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 103, "UBSVF"},
+        {1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 103, "UBSF"},
+        {1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 103, "UBSF"},
+        {1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, "UQBVF"},
+        {1, 0, -1, 0, 1, 0, 0, 1, 0, 0, 1, 0, "UQBVF"},
+        {1, 0, 1, 1, 1, 0, 0, 1, 0, 0, 1, 0, "UQBVF"},
+        {1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, MM_DOC_ASSUME_YES, "UQBVF"},
+        {1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, "QBF"},
+        {1, 2, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, "QBF"},
+        {0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, "BVF"},
+        {0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, "BF"},
+        {1, 0, 1, 0, 1, 0, 0, 1, 'U', 0, -2, 0, "U"},
+        {1, 1, 1, 0, 1, 0, 0, 1, 'Q', 0, -2, 0, "Q"},
+        {1, 0, 1, 0, 1, 0, 0, 1, 'B', 0, -2, 0, "UBF"},
+        {1, 0, 1, 0, 1, 0, 0, 1, 'S', 1, -2, 0, "UBSF"},
+        {0, 1, 0, 0, 0, 0, 0, 0, 'V', 0, -2, 0, "BVF"},
+        {0, 1, 0, 0, 0, 0, 0, 0, 0, 1, -3, 0, "BVF"}
     };
-    MMMovieState movie = {0};
     ViewSaveTest test;
     Test archive;
     MMMovieViewSaveServices services = {NULL, view_save_call, view_sound_scope};
@@ -1948,27 +1941,32 @@ static int view_closing(void)
     for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
     {
         const struct CloseCase *row = &cases[i];
+        MMMovieState *movie = &test.document.movie;
+        MMMovieSaveState *save = &test.document.save;
         memset(&test, 0, sizeof(test));
         memset(&archive, 0, sizeof(archive));
-        movie.resources = row->unused < 0 ? NULL : &archive;
-        if (movie.resources)
+        movie->resources = row->unused < 0 ? NULL : &archive;
+        if (movie->resources)
         {
             archive.rootNumber = 9;
             add_sound(&archive, 0, 20, row->unused ? 1 : 2, 1, 0);
         }
         test.sound.context = &archive;
-        test.sound.data = &movie;
+        test.sound.data = movie;
         test.sound.scenes = &archive.scenes;
         test.sound.edit = view_sound_edit;
-        movie.sceneCount = row->scenes;
-        test.state.readOnly = row->read_only;
-        test.state.nameValid = row->named;
-        test.dirty = row->dirty;
+        movie->sceneCount = row->scenes;
+        save->readOnly = row->read_only;
+        save->nameValid = row->named;
+        mm_movie_save_mark_edit(save, row->dirty == 1);
+        save->documentDirty = row->dirty == 2;
+        CHECK(mm_movie_save_dirty(save) == (row->dirty != 0));
+        test.closing = 1;
         test.accept = row->accept;
         test.fail = row->fail;
         test.fail_end = row->fail_end;
-        CHECK(mm_movie_view_close(&movie, &test.state, 103, row->assume_yes, row->keep_views, &services) == row->result);
-        CHECK(!test.state.closing && !test.busy && !strcmp(test.calls, row->calls) && test.value == row->value);
+        CHECK(mm_movie_view_close(&test.document, 103, row->assume_yes, row->keep_views, &services) == row->result);
+        CHECK(!save->closing && !test.busy && !strcmp(test.calls, row->calls) && test.value == row->value);
     }
     return 0;
 }

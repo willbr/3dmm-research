@@ -556,13 +556,10 @@ class Movie : public Movie_PAR
     void _RecordPlaybackTestFrame();
     void _FinishPlaybackTest();
 #endif
-    MMMovieState _data; // Archive state and roll-call ownership, independent of views.
-
-    MMMovieSaveState _save; // Save flags and saved-file reference owned by C.
+    MMMovieDocumentState _document;
     MMNativeFilename _containerName{{MM_FILENAME_NIL}, {}};
     bool _FNeedsContainer();
 
-    MMMovieScenes _scenes; // Current scene reference and index owned by C control.
     bool _fGCSndsOnClose : 1;    // Garbage collection of sounds on close
 
     MMMovieRuntime _runtime{};
@@ -648,7 +645,7 @@ class Movie : public Movie_PAR
     bool FCloseDoc(bool fAssumeYes, bool fKeepViews);
     bool FReadOnly(void)
     {
-        return FPure(_save.readOnly);
+        return FPure(_document.save.readOnly);
     }
 
     ~Movie(void);
@@ -673,11 +670,11 @@ class Movie : public Movie_PAR
     //
     long Cscen(void) // Returns number of scenes in movie
     {
-        return _data.sceneCount;
+        return _document.movie.sceneCount;
     }
     long Iscen(void) // Returns the current scene number
     {
-        return _scenes.index;
+        return _document.scenes.index;
     }
     bool FSwitchScen(long iscen);                                // Loads and returns pointer to scene iscen,
                                                                  //   saving any current scene.
@@ -728,11 +725,11 @@ class Movie : public Movie_PAR
     bool FEnsureAutosave(MMResourceCache **pcrf = pvNil);
     void SetDocClosing(bool fClose)
     {
-        _save.closing = fClose;
+        _document.save.closing = fClose;
     }
     bool FQueryDocClosing(void)
     {
-        return _save.closing != 0;
+        return _document.save.closing != 0;
     }
     bool FQueryGCSndsOnClose(void)
     {
@@ -755,9 +752,9 @@ class Movie : public Movie_PAR
     long CmactrMac(void)
     {
         AssertThis(0);
-        return _data.actors.count;
+        return _document.movie.actors.count;
     }
-    const MMRollCallTable *ActorRollCall() const { return &_data.actors; }
+    const MMRollCallTable *ActorRollCall() const { return &_document.movie.actors; }
     bool FIsIaridTdt(long iarid);      // 3d spletter
 
     //
@@ -768,10 +765,10 @@ class Movie : public Movie_PAR
     bool FSaveToFni(Filename *pfni, bool fSetFni); // For doing a Save As or Save
     // The Studio container host receives native MMFilenameValue views.
     static void SetContainerPrepare(MMMovieContainerPrepare);
-    bool CommitContainer() { return mm_movie_container_commit(&_save.container) != 0; }
+    bool CommitContainer() { return mm_movie_container_commit(&_document.save.container) != 0; }
     void *ContainerDocument(const MMMovieContainerServices *services) const
     {
-        return services == _save.container.services ? _save.container.document : nullptr;
+        return services == _document.save.container.services ? _document.save.container.document : nullptr;
     }
 #if defined(DEBUG) || defined(STUDIO_TEST_TOOLS)
     void ObservePlaybackFrames(void (*observer)(Movie *))
@@ -836,9 +833,9 @@ class Movie : public Movie_PAR
     //
     PScene Pscen(void)
     {
-        return static_cast<PScene>(_scenes.open);
+        return static_cast<PScene>(_document.scenes.open);
     }                                           // The currently open scene.
-    MMMovieSession *MovieSession() const { return _data.session; }
+    MMMovieSession *MovieSession() const { return _document.movie.session; }
     void RenderWorld();
     bool FNewScenInsCore(long iscen);           // Inserts a blank scene before iscen
     bool FRemScenCore(long iscen);              // Removes a scene from the movie
@@ -866,11 +863,11 @@ class Movie : public Movie_PAR
     //
     virtual bool FDirty(void) // Has the movie changed since last saved?
     {
-        return _save.autosaveDirty || _fDirty;
+        return mm_movie_save_dirty(&_document.save) != 0;
     }
     virtual void SetDirty(bool fDirty = fTrue) // Mark the movie as changed.
     {
-        _save.autosaveDirty = fDirty;
+        mm_movie_save_mark_edit(&_document.save, fDirty);
     }
 
     //

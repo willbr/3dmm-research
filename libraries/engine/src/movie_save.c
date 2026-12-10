@@ -62,6 +62,23 @@ void mm_movie_save_init(MMMovieSaveState *state)
     memset(state, 0, sizeof(*state));
 }
 
+void mm_movie_document_init(MMMovieDocumentState *document, unsigned title_unit)
+{
+    mm_movie_state_init(&document->movie, title_unit);
+    mm_movie_scenes_init(&document->scenes);
+    mm_movie_save_init(&document->save);
+}
+
+void mm_movie_save_mark_edit(MMMovieSaveState *state, int dirty)
+{
+    state->autosaveDirty = dirty != 0;
+}
+
+int mm_movie_save_dirty(const MMMovieSaveState *state)
+{
+    return state->autosaveDirty || state->documentDirty;
+}
+
 typedef struct MMMovieSaveStage
 {
     struct MMMovieSaveStage *next;
@@ -176,9 +193,9 @@ MMI32 mm_movie_save_command(MMI32 command, MMI32 save, MMI32 save_as,
 
 #define VIEW_SAVE(operation, value) s->call(s->context, MM_MOVIE_VIEW_SAVE_##operation, value)
 
-int mm_movie_view_save(const MMMovieState *movie, MMI32 command, const MMMovieViewSaveServices *s)
+int mm_movie_view_save(const MMMovieDocumentState *document, MMI32 command, const MMMovieViewSaveServices *s)
 {
-    const int status = movie->sceneCount > 0 ? VIEW_SAVE(DOCUMENT, command) : VIEW_SAVE(EMPTY, 0);
+    const int status = document->movie.sceneCount > 0 ? VIEW_SAVE(DOCUMENT, command) : VIEW_SAVE(EMPTY, 0);
     return status < 0 ? status : 1;
 }
 
@@ -188,16 +205,14 @@ static int view_scan_unused_sounds(void *context, const MMMovieSoundServices *so
     return mm_movie_sound_unused(NULL, sound);
 }
 
-int mm_movie_view_close(const MMMovieState *movie, MMMovieSaveState *state, MMI32 save_command, int assume_yes,
-                        int keep_views, const MMMovieViewSaveServices *s)
+int mm_movie_view_close(MMMovieDocumentState *document, MMI32 save_command, int assume_yes, int keep_views,
+                        const MMMovieViewSaveServices *s)
 {
+    MMMovieSaveState *state = &document->save;
     int status, cleanup, save_sounds = 0, long_op = 0, accepted = 1;
 
     state->closing = 1;
-    status = VIEW_SAVE(DIRTY, 0);
-    if (status < 0)
-        goto finish;
-    if (!status)
+    if (!mm_movie_save_dirty(state))
     {
         status = s->with_sound(s->context, view_scan_unused_sounds, NULL);
         if (status < 0)
@@ -206,7 +221,7 @@ int mm_movie_view_close(const MMMovieState *movie, MMMovieSaveState *state, MMI3
     }
 
     /* A clean named movie can still need a save to purge unused sounds. */
-    if (!save_sounds && movie->sceneCount > 0)
+    if (!save_sounds && document->movie.sceneCount > 0)
     {
         accepted = VIEW_SAVE(QUERY_CLOSE, assume_yes ? MM_DOC_ASSUME_YES : 0);
         if (accepted < 0)
@@ -481,8 +496,8 @@ retry_save:
     }
     else if (!mm_movie_save_archive(file, NULL, s))
         goto fail;
-    s->state->autosaveDirty = 0;
-    s->document_dirty(s->context, 1);
+    mm_movie_save_mark_edit(s->state, 0);
+    s->state->documentDirty = 1;
     s->update_title(s->context, path);
     s->long_op(s->context, 0);
     return 1;
@@ -567,7 +582,7 @@ int mm_movie_save_to(void *path, int remember, const MMMovieSaveServices *s)
             s->state->readOnly = s->read_only(s->context, path);
         }
         s->update_title(s->context, path);
-        s->document_dirty(s->context, 0);
+        s->state->documentDirty = 0;
         return 1;
     }
     if (!mm_movie_autosave(path, 1, s))
@@ -578,7 +593,7 @@ int mm_movie_save_to(void *path, int remember, const MMMovieSaveServices *s)
         mm_movie_save_bind(path, s);
     if (!refresh_root(file, s))
         return 0;
-    s->document_dirty(s->context, 0);
+    s->state->documentDirty = 0;
     return 1;
 }
 int mm_movie_needs_container(const MMMovieSaveServices *s)

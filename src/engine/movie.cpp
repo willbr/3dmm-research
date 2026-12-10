@@ -137,9 +137,9 @@ MMMovieSaveServices Movie::_SaveServices()
         "Movie save ABI");
     MMMovieSaveServices s = {};
     s.context = this;
-    s.data = &_data;
-    s.scenes = &_scenes;
-    s.state = &_save;
+    s.data = &_document.movie;
+    s.scenes = &_document.scenes;
+    s.state = &_document.save;
     s.allocator = CollectionAllocator();
 #ifdef BUG1848
     s.retry_enabled = 1;
@@ -151,7 +151,6 @@ MMMovieSaveServices Movie::_SaveServices()
     s.archive_options_issue = [](void *) { Assert(false, "failed to set movie archive options"); };
     s.files = s.working_cache->archives->blocks;
     s.long_op = [](void *, int begin) { if (begin) vpappb->BeginLongOp(); else vpappb->EndLongOp(); };
-    s.document_dirty = [](void *p, int dirty) { static_cast<PMovie>(p)->_fDirty = dirty != 0; };
     s.with_scene_store = Scene::_WithStore;
     s.scene_text = KauaiMovieArchiveText();
     s.archive_issue = MovieArchiveIssue;
@@ -204,9 +203,7 @@ MMMovieSaveServices Movie::_SaveServices()
  ****************************************************/
 Movie::Movie(void) : _clok(khidMvieClock)
 {
-    mm_movie_state_init(&_data, sizeof(achar));
-    mm_movie_scenes_init(&_scenes);
-    mm_movie_save_init(&_save);
+    mm_movie_document_init(&_document, sizeof(achar));
     mm_playback_state_init(&_playback);
     mm_alarm_playback_init(&_runtime.transport);
 
@@ -364,12 +361,12 @@ void Movie::MarkMem(void)
 
     Movie_PAR::MarkMem();
 
-    mm_resource_cache_mark(static_cast<MMResourceCache *>(_data.resources));
+    mm_resource_cache_mark(static_cast<MMResourceCache *>(_document.movie.resources));
 
-    KauaiMarkBlockFile(_save.file_provider, _save.file);
+    KauaiMarkBlockFile(_document.save.file_provider, _document.save.file);
 
-    MarkPv(_data.actors.storage.buffers[0].data);
-    MarkPv(_data.actors.storage.buffers[1].data);
+    MarkPv(_document.movie.actors.storage.buffers[0].data);
+    MarkPv(_document.movie.actors.storage.buffers[1].data);
 
     MarkMemObj(Pscen());
 
@@ -401,9 +398,9 @@ void Movie::AssertValid(LegacyUlong grf)
 {
     Movie_PAR::AssertValid(fobjAllocated);
 
-    AssertNilOrVarMem(static_cast<MMResourceCache *>(_data.resources));
-    Assert(_data.actors.stride == sizeof(MMRollCallActor) + 4 &&
-               _data.actors.count <= _data.actors.storage.buffers[1].capacity / _data.actors.stride,
+    AssertNilOrVarMem(static_cast<MMResourceCache *>(_document.movie.resources));
+    Assert(_document.movie.actors.stride == sizeof(MMRollCallActor) + 4 &&
+               _document.movie.actors.count <= _document.movie.actors.storage.buffers[1].capacity / _document.movie.actors.stride,
            "bad movie roll call");
     AssertNilOrPo(Pbwld(), 0);
     AssertPo(&_clok, 0);
@@ -437,7 +434,7 @@ MMMovieRollCallServices Movie::_RollCallServices()
     static_assert(fbrwsProp == MM_MOVIE_PROP && fbrwsTdt == MM_MOVIE_TEXT && aridNil == -1, "Roll-call ABI");
     MMMovieRollCallServices s = {};
     s.context = this;
-    s.data = &_data;
+    s.data = &_document.movie;
     s.actor_id = [](void *p) -> MMI32 { return static_cast<PActor>(p)->Arid(); };
     s.set_actor_id = [](void *p, MMI32 id) { static_cast<PActor>(p)->SetArid(id); };
     s.actor_tag = [](void *p, MMTag *out) {
@@ -552,7 +549,7 @@ bool Movie::FGetArid(long iarid, long *parid, PString pstn, long *pcactRef, PTAG
     const void *name;
     MMU32 count;
     MMTag tag;
-    if (!mm_movie_rollcall_get(&_data.actors, iarid, &id, &name, &count, &refs,
+    if (!mm_movie_rollcall_get(&_document.movie.actors, iarid, &id, &name, &count, &refs,
                                         ptagTmpl ? &tag : nullptr))
         return false;
     pstn->SetRgch(const_cast<achar *>(static_cast<const achar *>(name)), count);
@@ -628,7 +625,7 @@ bool Movie::FGetName(long arid, PString pstn)
 bool Movie::FGetName(long arid, const void **name, MMU32 *count)
 {
     AssertThis(0);
-    return mm_movie_rollcall_name(&_data.actors, arid, name, count) != 0;
+    return mm_movie_rollcall_name(&_document.movie.actors, arid, name, count) != 0;
 }
 
 /****************************************************
@@ -669,8 +666,8 @@ bool Movie::FNameActr(long arid, const achar *name, LegacyLong count)
  ****************************************************/
 bool Movie::FIsIaridTdt(long iarid)
 {
-    AssertThis(0); AssertIn(iarid, 0, _data.actors.count);
-    return mm_movie_rollcall_has(&_data.actors, iarid, MM_MOVIE_TEXT) != 0;
+    AssertThis(0); AssertIn(iarid, 0, _document.movie.actors.count);
+    return mm_movie_rollcall_has(&_document.movie.actors, iarid, MM_MOVIE_TEXT) != 0;
 }
 
 /****************************************************
@@ -749,8 +746,8 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
     static_assert(ivNil == -1, "Movie scene ABI");
     MMMovieSceneServices s = {};
     s.context = this;
-    s.state = &_scenes;
-    s.movie = &_data;
+    s.state = &_document.scenes;
+    s.movie = &_document.movie;
     s.working_save = save;
     s.stop_loops = [](void *) { vpsndm->StopAll(sqnNil, sclLoopWav); };
     s.memory_cleanup = [](void *) {
@@ -821,7 +818,7 @@ bool Movie::FSwitchScen(long iscen)
 {
     AssertThis(0);
     Assert(iscen == ivNil || FIn(iscen, 0, Cscen()), "iscen out of range");
-    Assert(iscen == ivNil || _data.resources, "Invalid save file");
+    Assert(iscen == ivNil || _document.movie.resources, "Invalid save file");
     return mm_movie_scene_command(this, _WithScenes, MM_MOVIE_SCENE_CMD_SWITCH, iscen, 0) > 0;
 }
 
@@ -875,8 +872,8 @@ MMMovieSoundServices Movie::SoundServices(const MMMovieSaveServices *save)
         sizeof(ChildChunkID)==sizeof(MMU32),"Movie sound record ABI");
     MMMovieSoundServices s{};
     s.context = this;
-    s.data = &_data;
-    s.scenes = &_scenes;
+    s.data = &_document.movie;
+    s.scenes = &_document.scenes;
     s.working_save = save;
     s.tags = &TagManager::CoreServices();
     s.invalidate_number = [](MMU32 *number) { (void)number; TrashVar(number); };
@@ -918,7 +915,7 @@ bool Movie::FRemScenCore(long iscen)
 {
     AssertThis(0);
     AssertIn(iscen, 0, Cscen());
-    Assert(_data.resources, "Bad working file.");
+    Assert(_document.movie.resources, "Bad working file.");
     return mm_movie_scene_command(this, _WithScenes, MM_MOVIE_SCENE_CMD_REMOVE, iscen, 0) > 0;
 }
 
@@ -1112,7 +1109,7 @@ bool Movie::_FCloseCurrentScene(void)
 bool Movie::FAutoSave(PFilename pfni, bool fCleanRollCall)
 {
     AssertThis(0);
-    AssertNilOrVarMem(static_cast<MMResourceCache *>(_data.resources));
+    AssertNilOrVarMem(static_cast<MMResourceCache *>(_document.movie.resources));
     AssertNilOrPo(pfni, ffniFile);
     auto name = pfni ? pfni->CoreValue() : MMFilenameValue{};
     return mm_movie_save_dispatch(this, _WithScenes, MM_MOVIE_SAVE_AUTOSAVE, pfni ? &name : nullptr, fCleanRollCall) > 0;
@@ -1152,7 +1149,7 @@ bool Movie::FGetFni(Filename *pfni)
 bool Movie::FSave(long cid)
 {
     AssertThis(0);
-    return Movie_PAR::FSave(mm_movie_save_command(cid, cidSave, cidSaveAs, &_save));
+    return Movie_PAR::FSave(mm_movie_save_command(cid, cidSave, cidSaveAs, &_document.save));
 }
 
 /****************************************************
@@ -1197,7 +1194,7 @@ bool Movie::FGetFniSave(Filename *pfni)
     GetName(&title);
     const bool selected = Pmcc()->GetFniSave(pfni, idsPortfMovieFilterLabel, idsPortfMovieFilterExt, idsPortfSaveMovieTitle,
                               (achar *)(_FNeedsContainer() ? PszLit("vmm") : ksz3mm), &title);
-    AssertDo(mm_movie_title_set(&_data.title, title.Prgch(), title.Cch()), "bad movie title");
+    AssertDo(mm_movie_title_set(&_document.movie.title, title.Prgch(), title.Cch()), "bad movie title");
     return selected;
 }
 
@@ -1830,7 +1827,7 @@ bool Movie::FCmdAlarm(PCommand pcmd)
 
 MMMovieWorldServices Movie::_WorldServices(WorldHost *host)
 {
-    return {host, &host->movie->_data, &host->movie->_scenes,
+    return {host, &host->movie->_document.movie, &host->movie->_document.scenes,
             [](void *scene) { return &static_cast<PScene>(scene)->_owner; },
             [](void *context, MMWorldAccess access, MMWorldApply apply, const void *request) {
                 auto &h = *static_cast<WorldHost *>(context);
@@ -2433,7 +2430,7 @@ void Movie::GetName(PString pstnTitle)
     AssertThis(0);
     AssertPo(pstnTitle, 0);
 
-    const auto &title = _data.title;
+    const auto &title = _document.movie.title;
     pstnTitle->SetRgch(const_cast<achar *>(static_cast<const achar *>(mm_movie_title_text(&title))), title.count);
 }
 
@@ -2448,7 +2445,7 @@ void Movie::ResetTitle(void)
 
     Filename fni;
 
-    mm_movie_title_set(&_data.title, nullptr, 0);
+    mm_movie_title_set(&_document.movie.title, nullptr, 0);
     const bool haveName = FGetFni(&fni);
     const auto name = fni.CoreValue();
     _SetTitle(haveName ? &name : nullptr);
@@ -2470,7 +2467,7 @@ void Movie::BuildActionMenu()
     AssertThis(0);
     long arid = aridNil;
 
-    if (pvNil != _scenes.open && pvNil != Pscen()->PactrSelected())
+    if (pvNil != _document.scenes.open && pvNil != Pscen()->PactrSelected())
     {
         arid = Pscen()->PactrSelected()->Arid();
     }
@@ -2710,7 +2707,7 @@ void Movie::_SetTitle(const MMFilenameValue *filename)
             static_cast<Host *>(c)->movie->Pmcc()->UpdateTitle(&value);
             AssertDo(mm_movie_title_set(title, value.Prgch(), value.Cch()), "bad notified title");
         }};
-    mm_movie_title_choose(&_data.title, filename != nullptr, &services);
+    mm_movie_title_choose(&_document.movie.title, filename != nullptr, &services);
 }
 
 //
@@ -4244,8 +4241,6 @@ struct MovieViewSaveHost : DocumentStorageHost
                 break;
             case MM_MOVIE_VIEW_SAVE_DOCUMENT:
                 return int(host.movie->FSave(value));
-            case MM_MOVIE_VIEW_SAVE_DIRTY:
-                return int(host.movie->FDirty());
             case MM_MOVIE_VIEW_SAVE_QUERY_CLOSE:
                 return int(host.movie->FQueryClose(value));
             case MM_MOVIE_VIEW_SAVE_BEGIN_LONG_OP:
@@ -4274,7 +4269,7 @@ bool Movie::FCloseDoc(bool fAssumeYes, bool fKeepViews)
     AssertThis(0);
 
     MovieViewSaveHost host(this);
-    const int result = mm_movie_view_close(&_data, &_save, cidSave, fAssumeYes, fKeepViews, &host.services);
+    const int result = mm_movie_view_close(&_document, cidSave, fAssumeYes, fKeepViews, &host.services);
     host.Rethrow();
     return result > 0;
 }
@@ -4289,7 +4284,7 @@ bool MovieView::FCmdSave(PCommand pcmd)
 {
     const auto movie = Pmvie();
     MovieViewSaveHost host(movie);
-    const int result = mm_movie_view_save(&movie->_data, pcmd->cid, &host.services);
+    const int result = mm_movie_view_save(&movie->_document, pcmd->cid, &host.services);
     host.Rethrow();
     return result > 0;
 }
