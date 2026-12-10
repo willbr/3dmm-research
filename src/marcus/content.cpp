@@ -1,5 +1,4 @@
 #include "content.h"
-#include "live_edits.h"
 #include "movie_input.h"
 #include "movie_open.h"
 #include "studio_packs.h"
@@ -93,11 +92,7 @@ struct MarcusContent::Impl
     }
 };
 MarcusContent::MarcusContent(const std::string &input, const std::string &baseDirectory)
-    : MarcusContent(std::make_shared<MarcusMovieFile>(fs::u8path(input)), baseDirectory)
-{
-}
-MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::string &baseDirectory)
-    : MarcusContent(MarcusEditFile::Hold(input).get(), baseDirectory)
+    : MarcusContent(MarcusFileFromPath(fs::u8path(input)).get(), baseDirectory)
 {
 }
 

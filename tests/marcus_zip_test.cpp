@@ -4,14 +4,15 @@
 #include "movie_browser_host.h"
 #include "content.h"
 #include "live_edits.h"
-#include "scene_edit.h"
 #include "mm/v3dmm.h"
 #include "font_freetype.h"
 #include <SDL3/SDL.h>
 #include <miniz.h>
 #include <chrono>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -24,6 +25,54 @@ void Check(bool value, int line)
         throw std::runtime_error("ZIP check failed at line " + std::to_string(line));
 }
 #define CHECK(value) Check((value), __LINE__)
+
+class MovieInput
+{
+    std::unique_ptr<MarcusMovieInput, decltype(&marcus_input_destroy)> input{marcus_input_create(), marcus_input_destroy};
+
+    struct Cancellation
+    {
+        const std::function<bool()> &check;
+        std::exception_ptr failure;
+        static int Poll(void *p) noexcept
+        {
+            auto &cancellation = *static_cast<Cancellation *>(p);
+            try { return cancellation.check && cancellation.check(); }
+            catch (...) { cancellation.failure = std::current_exception(); return 1; }
+        }
+    };
+
+    void Result(bool ok, const Cancellation &cancellation) const
+    {
+        if (cancellation.failure) std::rethrow_exception(cancellation.failure);
+        if (!ok) throw std::runtime_error(marcus_input_error(input.get()));
+    }
+
+  public:
+    void Open(const std::string &path, const std::function<bool()> &cancelled = {})
+    {
+        Cancellation context{cancelled, {}};
+        Result(marcus_input_open_cancelled(input.get(), path.c_str(), &context, Cancellation::Poll), context);
+    }
+    int Count() const { return marcus_input_count(input.get()); }
+    MarcusMovieEntry Entry(int index) const
+    {
+        MarcusMovieEntry entry{};
+        CHECK(marcus_input_entry(input.get(), index, &entry));
+        return entry;
+    }
+    MarcusFileRef Materialize(int index, const std::function<bool()> &cancelled = {})
+    {
+        Cancellation context{cancelled, {}};
+        MarcusFileRef file(marcus_input_materialize(input.get(), index, &context, Cancellation::Poll), marcus_file_lease_release);
+        Result(bool(file), context);
+        return file;
+    }
+    void KeepPrepared(const MarcusFileRef &file) { marcus_input_keep_prepared(input.get(), file.get()); }
+};
+
+fs::path MoviePath(const MarcusFileRef &file) { return fs::u8path(marcus_file_lease_path(file.get())); }
+
 std::string Read(const fs::path &path)
 {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
@@ -69,7 +118,7 @@ void Rejected(const fs::path &path)
     bool rejected = false;
     try
     {
-        MarcusMovieInput input;
+        MovieInput input;
         input.Open(path.u8string());
         input.Materialize(0);
     }
@@ -139,7 +188,10 @@ void BrowserJobs(const fs::path &archive)
     CHECK(path == media.path && media.row == 7 && media.entry == 0 && media.operation == MARCUS_BROWSER_OPEN && !*media.error);
     std::unique_ptr<MarcusMovieInput, decltype(&marcus_input_destroy)> input(marcus_browser_result_take_input(result),
                                                                            marcus_input_destroy);
-    CHECK(input && input->prepared && Read(input->prepared->path) == "CHN2one");
+    const auto prepared = TemporaryMovies();
+    CHECK(bool(input));
+    MarcusFileRef selected(marcus_input_materialize(input.get(), media.entry, nullptr, nullptr), marcus_file_lease_release);
+    CHECK(bool(selected) && prepared.count(MoviePath(selected).parent_path()) && Read(MoviePath(selected)) == "CHN2one");
     CHECK(!marcus_browser_worker_take_result(worker.get(), &result) && !result);
 
     CHECK(marcus_browser_worker_prepare(worker.get(), &missing, 12, MARCUS_BROWSER_OPEN, "", ""));
@@ -224,15 +276,15 @@ void BrowserPosterStaging(const fs::path &root)
     const auto before = TemporaryMovies();
     const auto neverCancel = [](void *) -> int { return 0; };
     const auto cancel = [](void *) -> int { return 1; };
-    MarcusBrowserMovieFile stage{};
-    CHECK(marcus_browser_stage_preview_bundle(plain.u8string().c_str(), nullptr, neverCancel, &stage) && !stage.lease);
-    CHECK(!marcus_browser_stage_preview_bundle(truncated.u8string().c_str(), nullptr, neverCancel, &stage) && !stage.lease);
+    MarcusFileLease *stage = nullptr;
+    CHECK(marcus_browser_stage_preview_bundle(plain.u8string().c_str(), nullptr, neverCancel, &stage) && !stage);
+    CHECK(!marcus_browser_stage_preview_bundle(truncated.u8string().c_str(), nullptr, neverCancel, &stage) && !stage);
     CHECK(std::string(SDL_GetError()) == "Truncated v3dmm data");
-    CHECK(!marcus_browser_stage_preview_bundle(bundle.u8string().c_str(), nullptr, cancel, &stage) && !stage.lease);
+    CHECK(!marcus_browser_stage_preview_bundle(bundle.u8string().c_str(), nullptr, cancel, &stage) && !stage);
     CHECK(std::string(SDL_GetError()) == "Movie preparation cancelled." && TemporaryMovies() == before);
-    CHECK(marcus_browser_stage_preview_bundle(bundle.u8string().c_str(), nullptr, neverCancel, &stage) && stage.lease);
-    const auto inner = fs::u8path(stage.path);
-    const std::unique_ptr<void, decltype(stage.release)> lease(stage.lease, stage.release);
+    CHECK(marcus_browser_stage_preview_bundle(bundle.u8string().c_str(), nullptr, neverCancel, &stage) && stage);
+    const MarcusFileRef lease(stage, marcus_file_lease_release);
+    const auto inner = MoviePath(lease);
     CHECK(inner.filename() == "movie.3mm" && Read(inner) == movie);
 }
 
@@ -247,14 +299,23 @@ void BundledFontFiles(const fs::path &root, const fs::path &font)
     std::error_code linkError;
     fs::create_symlink(path / "unrelated.txt", path / "linked.ttf", linkError);
 
-    MarcusMovieFile movie(fs::path{});
-    movie.LoadFonts(path);
-    const auto *vfs = marcus_bundled_fonts_mounts(movie.fonts.get());
+    const std::unique_ptr<MarcusMovieInput, decltype(&marcus_input_destroy)> input(marcus_input_create(), marcus_input_destroy);
+    CHECK(bool(input));
+    const auto movie = MarcusFileFromPath({});
+    const auto configure = [&](const fs::path &fonts) {
+        const auto directory = fonts.u8string();
+        return MarcusFileRef(marcus_input_bind_context(input.get(), movie.get(), nullptr, directory.c_str()),
+                             marcus_file_lease_release);
+    };
+    const auto configured = configure(path);
+    CHECK(bool(configured));
+    const auto *fonts = marcus_file_lease_fonts(configured.get());
+    const auto *vfs = marcus_bundled_fonts_mounts(fonts);
     size_t cursor = 0;
     MMVfsMount entry{};
     CHECK(vfs && mm_vfs_next(vfs, "movie-fonts", &cursor, &entry));
     CHECK(name.u8string() == entry.name && !mm_vfs_next(vfs, "movie-fonts", &cursor, &entry));
-    const auto *sources = marcus_bundled_fonts_sources(movie.fonts.get());
+    const auto *sources = marcus_bundled_fonts_sources(fonts);
     CHECK(sources && sources->count);
     const auto &representative = sources->faces[0].info.face;
     const std::string family(representative.family, representative.family_length);
@@ -280,21 +341,16 @@ void BundledFontFiles(const fs::path &root, const fs::path &font)
     fs::create_directory(invalid);
     Write(invalid / "large.ttf", "");
     fs::resize_file(invalid / "large.ttf", 16 * 1024 * 1024 + 1);
-    std::string diagnostic;
-    try { movie.LoadFonts(invalid); }
-    catch (const std::exception &error) { diagnostic = error.what(); }
-    CHECK(diagnostic == "Invalid bundled font size: large.ttf" && movie.fontDirectory == path);
+    CHECK(!configure(invalid) && std::string(marcus_input_error(input.get())) == "Invalid bundled font size: large.ttf");
     CHECK(!marcus_movie_fonts_open(invalid.u8string().c_str(), &services));
 
     const auto corrupt = root / "corrupt-font";
     fs::create_directory(corrupt);
     fs::copy_file(font, corrupt / "a-valid.ttf");
     Write(corrupt / "b-corrupt.ttf", "invalid font");
-    diagnostic.clear();
-    try { movie.LoadFonts(corrupt); }
-    catch (const std::exception &error) { diagnostic = error.what(); }
-    CHECK(diagnostic == "Cannot decode bundled font: b-corrupt.ttf" && movie.fontDirectory == path);
-    CHECK(marcus_bundled_fonts_sources(movie.fonts.get()) == sources);
+    CHECK(!configure(corrupt) && std::string(marcus_input_error(input.get())) == "Cannot decode bundled font: b-corrupt.ttf");
+    CHECK(fs::u8path(marcus_file_lease_movie_paths(configured.get())->font_directory) == path &&
+          marcus_bundled_fonts_sources(marcus_file_lease_fonts(configured.get())) == sources);
 }
 
 void Tests(const fs::path &root, const fs::path &font)
@@ -314,9 +370,9 @@ void Tests(const fs::path &root, const fs::path &font)
         Write(source, "original movie");
         fs::permissions(source, fs::perms::owner_read, fs::perm_options::replace);
         const auto copy = MarcusCreateWorkingFile(MARCUS_WORKING_MOVIE, source);
-        CHECK(copy->path != source && Read(copy->path) == Read(source));
-        Write(copy->path, "working movie");
-        CHECK(Read(copy->path) == "working movie" && Read(source) == "original movie");
+        CHECK(MoviePath(copy) != source && Read(MoviePath(copy)) == Read(source));
+        Write(MoviePath(copy), "working movie");
+        CHECK(Read(MoviePath(copy)) == "working movie" && Read(source) == "original movie");
         fs::permissions(source, fs::perms::owner_write, fs::perm_options::add);
 
         MarcusDraftStage drafts;
@@ -344,9 +400,9 @@ void Tests(const fs::path &root, const fs::path &font)
     CHECK(TemporaryMovies() == originalDirectories);
     const auto original = Read(root / "one.zip");
     fs::path directory;
-    std::shared_ptr<MarcusMovieFile> held;
+    MarcusFileRef held(nullptr, marcus_file_lease_release);
     {
-        MarcusMovieInput input;
+        MovieInput input;
         const auto listed = root / "archive-without-zip-suffix.3mm", moved = root / "renamed-after-listing.zip";
         Write(listed, original);
         input.Open(listed.u8string());
@@ -354,15 +410,15 @@ void Tests(const fs::path &root, const fs::path &font)
         CHECK(TemporaryMovies() == originalDirectories); // Listing extracts nothing.
         fs::rename(listed, moved);
         Zip(listed, {{"replacement.3mm", "CHN2replacement"}});
-        MarcusMovieInput replacement;
+        MovieInput replacement;
         replacement.Open(listed.u8string());
         CHECK(std::string(replacement.Entry(0).name) == "replacement.3mm" && Read(moved) == original);
         held = input.Materialize(0);
-        directory = held->directory;
-        CHECK(Read(held->path) == "CHN2one" && held == input.Materialize(0));
+        directory = MoviePath(held).parent_path();
+        CHECK(Read(MoviePath(held)) == "CHN2one" && held == input.Materialize(0));
         CHECK(std::distance(fs::directory_iterator(directory), fs::directory_iterator()) == 1);
     }
-    CHECK(fs::exists(held->path)); // Input/list lifetime is independent of the selected movie lease.
+    CHECK(fs::exists(MoviePath(held))); // The selected lease survives the catalogue.
     held.reset();
     CHECK(!fs::exists(directory) && Read(root / "one.zip") == original);
     Zip(root / "bad-font.zip", {{"movie.3mm", "CHN2"}, {"fonts/broken.ttf", "not a font"}});
@@ -379,7 +435,7 @@ void Tests(const fs::path &root, const fs::path &font)
     lateFontBytes[lastFontData] ^= 1;
     Write(lateFont, lateFontBytes);
     {
-        MarcusMovieInput input;
+        MovieInput input;
         input.Open(lateFont.u8string());
         std::string diagnostic;
         try { input.Materialize(0); }
@@ -394,45 +450,45 @@ void Tests(const fs::path &root, const fs::path &font)
         Zip(root / "fonts.zip", {{"nested/movie.3mm", "CHN2"}, {"fonts/unrelated-filename.TTF", fontBytes}});
         const auto before = Read(root / "fonts.zip");
         {
-            MarcusMovieInput input;
+            MovieInput input;
             input.Open((root / "fonts.zip").u8string());
             held = input.Materialize(0);
-            directory = held->directory;
-            const auto *sources = marcus_bundled_fonts_sources(held->fonts.get());
+            directory = MoviePath(held).parent_path();
+            const auto *fonts = marcus_file_lease_fonts(held.get());
+            const auto *sources = marcus_bundled_fonts_sources(fonts);
             CHECK(sources && sources->count);
-            CHECK(mm_vfs_mounted(marcus_bundled_fonts_mounts(held->fonts.get()), "movie-fonts"));
+            CHECK(mm_vfs_mounted(marcus_bundled_fonts_mounts(fonts), "movie-fonts"));
             KauaiFonts::FreeTypeOptions options;
             CHECK(bool(KauaiFonts::OpenFreeTypeSource(&sources->faces[0], options)));
-            CHECK(held->fontDirectory == directory / "fonts");
-            CHECK(Read(held->fontDirectory / "font-1.ttf") == fontBytes);
+            const auto fontDirectory = fs::u8path(marcus_file_lease_movie_paths(held.get())->font_directory);
+            CHECK(fontDirectory == directory / "fonts");
+            CHECK(Read(fontDirectory / "font-1.ttf") == fontBytes);
         }
-        CHECK(fs::exists(held->fontDirectory)); // Font cache shares the selected movie lease.
-        auto first = MarcusCopyMovie(held);
-        const auto firstDirectory = first->directory;
-        auto edited = MarcusCopyMovie(first);
-        const auto editedDirectory = edited->directory;
-        CHECK(Read(edited->path) == Read(held->path) && edited->contentOrigin == held->path &&
-              edited->fontDirectory == held->fontDirectory && edited->fonts == held->fonts);
-        auto lease = MarcusEditFile::Hold(edited);
+        const auto selected = marcus_file_lease_movie_paths(held.get());
+        CHECK(fs::exists(fs::u8path(selected->font_directory)));
+        const auto temporary = fs::temp_directory_path().u8string();
+        MarcusWorkingFile edited{};
+        CHECK(marcus_stage_open(MARCUS_WORKING_MOVIE, temporary.c_str(), nullptr, selected->path, &edited) == MM_VMM_OK);
+        const auto editedPath = fs::u8path(edited.path);
+        const MarcusMoviePaths copy{edited.path, selected->path, selected->font_directory};
+        MarcusFileRef lease(marcus_file_lease_take_input(edited.work, &copy, nullptr, held.get()), marcus_file_lease_release);
+        CHECK(bool(lease));
         const auto &paths = *marcus_file_lease_movie_paths(lease.get());
-        CHECK(fs::u8path(paths.path) == edited->path && fs::u8path(paths.content_origin) == held->path &&
-              fs::u8path(paths.font_directory) == held->fontDirectory &&
-              marcus_file_lease_fonts(lease.get()) == held->fonts.get());
-        first.reset();
+        CHECK(fs::u8path(paths.path) == editedPath && fs::u8path(paths.content_origin) == MoviePath(held) &&
+              std::string(paths.font_directory) == selected->font_directory &&
+              marcus_file_lease_fonts(lease.get()) == marcus_file_lease_fonts(held.get()));
         held.reset();
-        CHECK(!fs::exists(firstDirectory) && fs::exists(edited->fontDirectory / "font-1.ttf"));
-        edited.reset();
         CHECK(Read(fs::u8path(paths.path)) == "CHN2" && Read(fs::u8path(paths.content_origin)) == "CHN2" &&
               Read(fs::u8path(paths.font_directory) / "font-1.ttf") == fontBytes &&
               marcus_bundled_fonts_sources(marcus_file_lease_fonts(lease.get()))->count);
         lease.reset();
-        CHECK(!fs::exists(directory) && !fs::exists(editedDirectory) && Read(root / "fonts.zip") == before);
+        CHECK(!fs::exists(directory) && !fs::exists(editedPath.parent_path()) && Read(root / "fonts.zip") == before);
     }
     // Background preparation can be cancelled partway through decompression.
     // Partial files disappear, the source stays intact, and retry still works.
     Zip(root / "cancel.zip", {{"large.3mm", std::string(2 * 1024 * 1024, 'x')}});
     {
-        MarcusMovieInput input;
+        MovieInput input;
         input.Open((root / "cancel.zip").u8string());
         const auto before = TemporaryMovies();
         int polls = 0;
@@ -447,10 +503,12 @@ void Tests(const fs::path &root, const fs::path &font)
         }); }
         catch (const std::exception &error) { cancellation = error.what(); }
         CHECK(cancellation == "Cancellation provider failed." && polls > 2 && TemporaryMovies() == before);
-        input.prepared = input.Materialize(0);
-        const auto extracted = input.prepared->path;
+        auto prepared = input.Materialize(0);
+        const auto extracted = MoviePath(prepared);
         CHECK(Read(extracted).size() == 2 * 1024 * 1024);
-        CHECK(input.Materialize(0, [] { return false; })->path == extracted);
+        input.KeepPrepared(prepared);
+        prepared.reset();
+        CHECK(MoviePath(input.Materialize(0, [] { return false; })) == extracted);
         // Opening a different input releases the pinned preparation.
         input.Open((root / "one.zip").u8string());
         CHECK(!fs::exists(extracted));
@@ -461,14 +519,16 @@ void Tests(const fs::path &root, const fs::path &font)
     }
     Zip(root / "multi.zip", {{"nested/one.3mm", "first"}, {"nested/two.VMM", "second"}, {"nested/one.3mm", "third"}});
     {
-        MarcusMovieInput input;
+        MovieInput input;
         input.Open((root / "multi.zip").u8string());
         CHECK(input.Count() == 3);
+        const auto before = TemporaryMovies();
         for (int i = 0; i < 3; ++i)
         {
             const auto file = input.Materialize(i);
-            CHECK(Read(file->path) == (i == 0 ? "first" : i == 1 ? "second" : "third"));
+            CHECK(Read(MoviePath(file)) == (i == 0 ? "first" : i == 1 ? "second" : "third"));
         }
+        CHECK(TemporaryMovies() == before); // The catalogue holds weak references.
     }
     // Legacy extraction selects by name, so identical names must be rejected
     // before invoking the external decoder. Modern entries still use slots.
@@ -489,7 +549,7 @@ void Tests(const fs::path &root, const fs::path &font)
     }
     Write(legacy, legacyBytes);
     {
-        MarcusMovieInput input;
+        MovieInput input;
         input.Open(legacy.u8string());
         CHECK(input.Count() == 2);
         std::string diagnostic;
@@ -509,11 +569,10 @@ void Tests(const fs::path &root, const fs::path &font)
     marcus_input_destroy(list);
     Write(root / "plain.3mm", "CHN2raw");
     {
-        MarcusMovieInput input;
+        MovieInput input;
         input.Open((root / "plain.3mm").u8string());
         auto file = input.Materialize(0);
-        CHECK(input.Count() == 1 && !input.Entry(0).zipped && file->directory.empty());
-        CHECK(file->path == root / "plain.3mm");
+        CHECK(input.Count() == 1 && !input.Entry(0).zipped && MoviePath(file) == root / "plain.3mm");
     }
     CHECK(Read(root / "plain.3mm") == "CHN2raw");
     // The resolved VMM archive keeps both workspaces alive for a worker.
@@ -529,12 +588,12 @@ void Tests(const fs::path &root, const fs::path &font)
     fs::path inner;
     MarcusFileRef worker(nullptr, marcus_file_lease_release);
     {
-        auto input = std::make_unique<MarcusMovieInput>();
+        auto input = std::make_unique<MovieInput>();
         input->Open((root / "bundle.zip").u8string());
         auto file = input->Materialize(0);
-        directory = file->directory;
-        CHECK(file->path.filename() == "movie.vmm");
-        MarcusContent content(file, {});
+        directory = MoviePath(file).parent_path();
+        CHECK(MoviePath(file).filename() == "movie.vmm");
+        MarcusContent content(file.get(), {});
         file.reset();
         input.reset();
         CHECK(content.IsBundled());
@@ -585,7 +644,7 @@ int main(int argc, char **argv)
                 if (V::Extension(entry.path().filename().u8string()) != ".zip")
                     continue;
                 const auto before = Read(entry.path());
-                MarcusMovieInput input;
+                MovieInput input;
                 try
                 {
                     input.Open(entry.path().u8string());
@@ -602,7 +661,7 @@ int main(int argc, char **argv)
                 for (int index = 0; index < input.Count(); ++index)
                 {
                     auto file = input.Materialize(index);
-                    CHECK(fs::file_size(file->path) == static_cast<std::uint64_t>(input.Entry(index).bytes));
+                    CHECK(fs::file_size(MoviePath(file)) == static_cast<std::uint64_t>(input.Entry(index).bytes));
                     ++movies;
                 }
                 CHECK(Read(entry.path()) == before);

@@ -11,7 +11,7 @@
 struct MarcusSoundRecording
 {
     std::unique_ptr<MMSdlRecorder, decltype(&mm_sdl_recorder_destroy)> recorder{nullptr, mm_sdl_recorder_destroy};
-    std::shared_ptr<MarcusMovieFile> file;
+    MarcusFileRef file{nullptr, marcus_file_lease_release};
     std::string path, error;
 };
 namespace {
@@ -30,8 +30,8 @@ int Finish(MarcusSoundRecording *r)
     try
     {
         auto file = MarcusCreateWorkingFile(MARCUS_WORKING_RECORDING);
-        const auto path = file->path.u8string();
-        if (!SDL_SaveFile(path.c_str(), wave, bytes))
+        const auto path = marcus_file_lease_path(file.get());
+        if (!SDL_SaveFile(path, wave, bytes))
         { r->recorder.reset(); return Fail(r, SDL_GetError()); }
         r->recorder.reset(); r->file = std::move(file); r->path = path; r->error.clear(); return 1;
     }

@@ -1,6 +1,7 @@
 #include "preview_worker.h"
 #include "preview_commands.h"
 #include "asset_preview.h"
+#include "movie_input.h"
 #include "scene_preview.h"
 #include "player.h"
 #include "timing_job.h"
@@ -27,12 +28,14 @@ namespace
 {
 bool OpenPlayer(MarcusPlayer *player, char **argv, const char *fonts, const char *origin = nullptr)
 {
-    MarcusMovieInput input;
-    input.Open(argv[1]);
-    auto file = input.Materialize(0);
-    if (origin && *origin) file->contentOrigin = std::filesystem::u8path(origin);
-    if (fonts && *fonts) file->LoadFonts(std::filesystem::u8path(fonts));
-    return marcus_open_input(player, &input, 0, argv[2], argv[4]) != 0;
+    const std::unique_ptr<MarcusMovieInput, decltype(&marcus_input_destroy)> input(marcus_input_create(), marcus_input_destroy);
+    if (!input) throw std::bad_alloc();
+    if (!marcus_input_open(input.get(), argv[1])) throw std::runtime_error(marcus_input_error(input.get()));
+    const MarcusFileRef file(marcus_input_materialize(input.get(), 0, nullptr, nullptr), marcus_file_lease_release);
+    const MarcusFileRef configured(file ? marcus_input_bind_context(input.get(), file.get(), origin, fonts) : nullptr,
+                                   marcus_file_lease_release);
+    if (!configured) throw std::runtime_error(marcus_input_error(input.get()));
+    return marcus_open_movie_file(player, configured.get(), argv[2], argv[4]) != 0;
 }
 
 int FrameError(const char *message)

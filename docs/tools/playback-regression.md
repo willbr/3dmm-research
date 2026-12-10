@@ -47122,3 +47122,31 @@ sources passed the strict C89 syntax check.
 
 Evidence is in `tmp/c89-marcus-source-mounts/preview-frame-c.log`
 and `tmp/c89-marcus-source-mounts/preview-frame-x86.log`.
+
+## C89 Marcus movie input and selection (10 December 2026)
+
+The browser and direct-open path now use one C89 input owner for ZIP
+catalogues, prepared file leases and bundled fonts. The browser
+handoff reused the worker's verified extraction. The checks covered
+nested and duplicate entries, source replacement after listing,
+cancellation and retry, and releasing an extraction while its catalogue
+stays open. A retained VMM from a ZIP kept both workspaces available
+to the preview worker. The local ZIP corpus extracted 130 movies across
+104 archives and skipped two archives without native movies. The
+source archives were unchanged and the temporary directories were empty.
+
+All 39 selected SDL x64 checks, 32 standalone x86 checks, and eight
+Marcus headless checks passed. The x64 checks included strict C89 and
+the full Preview playback check. The x86 Marcus ZIP test and ASM
+storyboard worker passed. Storyboard and sound authoring also ran from
+a non-ASCII temporary directory. Six native sound saves, 48 storyboard
+payloads and child links, seven seek images, four scene ranges, and
+dependency order matched the preceding build. Marcus relaunched after
+the x64 rebuild.
+
+Suite `20261210T100329Z-b3b81c90` completed all 18 runs, including six
+fresh Marcus captures. The 136 seek hashes and 54 comparison results
+matched suite `20261210T094525Z-63ff596e`. The prior sampled-audio and
+timing differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-marcus-native-input`.

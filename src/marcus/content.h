@@ -4,7 +4,6 @@
 #include "mm/v3dmm.h"
 #include <memory>
 #include <string_view>
-struct MarcusMovieFile;
 struct MarcusFileLease;
 
 class MarcusContent
@@ -15,7 +14,6 @@ class MarcusContent
   public:
     MM::Content::Vfs files;
     MarcusContent(const std::string &input, const std::string &baseDirectory);
-    MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::string &baseDirectory);
     MarcusContent(const MarcusFileLease *input, const std::string &baseDirectory);
     ~MarcusContent();
     MarcusFileLease *Selected() const noexcept;

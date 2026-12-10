@@ -77,6 +77,10 @@ MarcusFileLease *marcus_file_lease_take_work(struct MMVmmWork *, const char *pat
 /* Keep the selected input with the workspace. The path may borrow from
  * either owner. Consume the workspace even on failure. */
 MarcusFileLease *marcus_file_lease_take_movie_work(struct MMVmmWork *, const char *path, const MarcusFileLease *);
+/* Copy the paths, retain the parent and consume the workspace and fonts
+ * even on failure. If fonts is null, borrow the parent's catalogue. */
+MarcusFileLease *marcus_file_lease_take_input(struct MMVmmWork *, const MarcusMoviePaths *,
+                                            struct MarcusBundledFonts *fonts, const MarcusFileLease *parent);
 const char *marcus_file_lease_path(const void *lease);
 const void *marcus_file_lease_payload(const void *lease);
 const MarcusMoviePaths *marcus_file_lease_movie_paths(const MarcusFileLease *);
@@ -85,6 +89,11 @@ const struct MarcusBundledFonts *marcus_file_lease_fonts(const MarcusFileLease *
 struct MMMovieGeneratedSources *marcus_file_lease_generated(MarcusFileLease *);
 void *marcus_file_lease_pin(const void *lease);
 void marcus_file_lease_release(void *lease);
+/* A cache observation preserves the control block only. Promotion returns
+ * an ordinary owned lease while there is still a live owner. */
+void marcus_file_lease_observe(MarcusFileLease *);
+MarcusFileLease *marcus_file_lease_promote(MarcusFileLease *);
+void marcus_file_lease_unobserve(MarcusFileLease *);
 const MMMovieEditFileServices *marcus_file_lease_services(void);
 
 /* A clone keeps the source journal's file services and retains each file. */

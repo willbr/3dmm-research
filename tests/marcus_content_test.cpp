@@ -129,12 +129,16 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
             Check(content.files.Resolve("v3dmm", "pkabj_stage.3cn") == installed);
         // An edited inner movie still resolves its original VMM's embedded
         // packages, without substituting the unedited inner movie on reload.
-        auto edited = std::make_shared<MarcusMovieFile>(movie.parent_path() / "edited.3mm");
-        Write(edited->path, "CHN2edited");
-        edited->contentOrigin = movie;
-        MarcusContent working(edited, {});
+        const auto edited = movie.parent_path() / "edited.3mm";
+        Write(edited, "CHN2edited");
+        const auto editedName = edited.u8string(), originName = movie.u8string();
+        const MarcusMoviePaths editedPaths{editedName.c_str(), originName.c_str(), nullptr};
+        const MarcusFileRef selected(marcus_file_lease_take_input(nullptr, &editedPaths, nullptr, nullptr),
+                                     marcus_file_lease_release);
+        Check(bool(selected));
+        MarcusContent working(selected.get(), {});
         const auto workingPath = fs::u8path(marcus_file_lease_path(working.Archive()));
-        Check(working.IsBundled() && workingPath == edited->path && Read(workingPath) == "CHN2edited");
+        Check(working.IsBundled() && workingPath == edited && Read(workingPath) == "CHN2edited");
         Check(Read(working.files.Resolve("v3dmm", "pkabj_stage.3cn")) == Read(first));
         Check(Read(working.files.Resolve("v3dmm", "Stage.3cn")) == Read(second));
         worker.reset(static_cast<MarcusFileLease *>(marcus_file_lease_pin(content.Archive())));

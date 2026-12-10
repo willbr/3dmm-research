@@ -1,8 +1,10 @@
 #include "journal_owner.h"
+#include "movie_fonts.h"
 #include "storyboard_store.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/vmm_work.h"
 #include <SDL3/SDL_atomic.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -33,10 +35,12 @@ struct MarcusSceneJournalOwner
 struct MarcusFileLease
 {
     SDL_AtomicInt references;
+    SDL_AtomicInt observations;
     void *payload;
     void (*release)(void *);
     MarcusMoviePaths paths;
     const struct MarcusBundledFonts *fonts;
+    struct MarcusBundledFonts *owned_fonts;
     MMVmmWork *work;
     MMMovieGeneratedSources generated;
 };
@@ -282,6 +286,7 @@ static MarcusFileLease *allocate_file_lease(size_t extra)
         return NULL;
     }
     SDL_SetAtomicInt(&lease->references, 1);
+    SDL_SetAtomicInt(&lease->observations, 1);
     lease->paths = empty_movie_paths;
     return lease;
 }
@@ -359,6 +364,24 @@ MarcusFileLease *marcus_file_lease_take_work(MMVmmWork *work, const char *path)
     return marcus_file_lease_take_movie_work(work, path, NULL);
 }
 
+MarcusFileLease *marcus_file_lease_take_input(MMVmmWork *work, const MarcusMoviePaths *paths,
+                                            MarcusBundledFonts *fonts, const MarcusFileLease *parent)
+{
+    MarcusFileLease *lease = marcus_file_lease_create_movie(marcus_file_lease_pin(parent), marcus_file_lease_release,
+                                                          paths, fonts ? fonts : marcus_file_lease_fonts(parent));
+    if (lease)
+    {
+        lease->work = work;
+        lease->owned_fonts = fonts;
+    }
+    else
+    {
+        marcus_bundled_fonts_close(fonts);
+        mm_vmm_work_close(work);
+    }
+    return lease;
+}
+
 const char *marcus_file_lease_path(const void *value)
 {
     const char *path = marcus_file_lease_movie_paths(value)->path;
@@ -400,16 +423,42 @@ void *marcus_file_lease_pin(const void *value)
     return lease;
 }
 
+void marcus_file_lease_observe(MarcusFileLease *lease)
+{
+    SDL_AtomicIncRef(&lease->observations);
+}
+
+MarcusFileLease *marcus_file_lease_promote(MarcusFileLease *lease)
+{
+    int count;
+    if (!lease)
+        return NULL;
+    do
+    {
+        count = SDL_GetAtomicInt(&lease->references);
+        if (!count || count == INT_MAX)
+            return NULL;
+    } while (!SDL_CompareAndSwapAtomicInt(&lease->references, count, count + 1));
+    return lease;
+}
+
+void marcus_file_lease_unobserve(MarcusFileLease *lease)
+{
+    if (lease && SDL_AtomicDecRef(&lease->observations))
+        free(lease);
+}
+
 void marcus_file_lease_release(void *value)
 {
     MarcusFileLease *lease = value;
     if (lease && SDL_AtomicDecRef(&lease->references))
     {
         mm_movie_generated_sources_clear(&lease->generated);
+        marcus_bundled_fonts_close(lease->owned_fonts);
         if (lease->release)
             lease->release(lease->payload);
         mm_vmm_work_close(lease->work);
-        free(lease);
+        marcus_file_lease_unobserve(lease);
     }
 }
 

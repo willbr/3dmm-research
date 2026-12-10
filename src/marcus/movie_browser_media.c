@@ -46,39 +46,6 @@ MarcusMovieInput *marcus_browser_result_take_input(MarcusBrowserResult *result)
     return input;
 }
 
-static void release_file(MarcusBrowserMovieFile *file)
-{
-    if (file->release)
-        file->release(file->lease);
-}
-
-static int select_entry(const MarcusBrowserMediaRequest *request, MarcusMovieInput *input, void *context,
-                         MarcusBrowserCancelled *cancelled, int *entry)
-{
-    const int count = marcus_input_count(input);
-    int i;
-    if (!*request->member)
-    {
-        *entry = request->entry < 0 ? 0 : request->entry;
-        return 1;
-    }
-    /* A refreshed ZIP or recent entry can carry an obsolete ordinal. */
-    for (i = 0; i < count; ++i)
-    {
-        MarcusMovieEntry movie;
-        if (cancelled(context))
-            return SDL_SetError("Movie preparation cancelled.");
-        if (!marcus_input_entry(input, i, &movie))
-            return SDL_SetError("Cannot read the ZIP movie entry.");
-        if (!strcmp(request->member, movie.name))
-        {
-            *entry = i;
-            return 1;
-        }
-    }
-    return SDL_SetError("This movie is no longer in the ZIP.");
-}
-
 static int capture_media(const MarcusBrowserMediaRequest *request, const char *path, const char *fonts,
                            void *context, MarcusBrowserCancelled *cancelled, MarcusPreviewReply *preview)
 {
@@ -113,7 +80,7 @@ static int copy_text(char **text, const MarcusPreviewBytes *span)
 static int prepare_media(MarcusBrowserResult *result, const MarcusBrowserMediaRequest *request,
                           void *context, MarcusBrowserCancelled *cancelled)
 {
-    MarcusBrowserMovieFile movie = {0}, inner = {0};
+    MarcusFileLease *movie = NULL, *inner = NULL;
     MarcusMovieInput *input = marcus_input_create();
     int ok = 0;
     if (!input)
@@ -121,23 +88,27 @@ static int prepare_media(MarcusBrowserResult *result, const MarcusBrowserMediaRe
         SDL_SetError("Cannot allocate movie input.");
         goto finished;
     }
-    if (!marcus_browser_host_open_input(input, request->path, context, cancelled) ||
-        !select_entry(request, input, context, cancelled, &result->entry) ||
-        !marcus_browser_host_materialize(input, result->entry, context, cancelled, &movie))
+    if (!marcus_input_open_cancelled(input, request->path, context, cancelled) ||
+        !marcus_input_select(input, request->entry, request->member, context, cancelled, &result->entry) ||
+        !(movie = marcus_input_materialize(input, result->entry, context, cancelled)))
+    {
+        SDL_SetError("%s", marcus_input_error(input));
         goto finished;
+    }
     if (request->operation == MARCUS_BROWSER_OPEN)
     {
-        marcus_browser_host_keep_prepared(input, &movie);
+        marcus_input_keep_prepared(input, movie);
         result->input = input;
         input = NULL;
         ok = 1;
     }
     else if (!cancelled(context))
     {
+        const MarcusMoviePaths *paths = marcus_file_lease_movie_paths(movie);
         if (request->operation == MARCUS_BROWSER_PREVIEW &&
-            !marcus_browser_stage_preview_bundle(movie.path, context, cancelled, &inner))
+            !marcus_browser_stage_preview_bundle(paths->path, context, cancelled, &inner))
             goto finished;
-        ok = capture_media(request, inner.path ? inner.path : movie.path, movie.fonts,
+        ok = capture_media(request, inner ? marcus_file_lease_path(inner) : paths->path, paths->font_directory,
                            context, cancelled, &result->preview);
     }
     else
@@ -145,8 +116,8 @@ static int prepare_media(MarcusBrowserResult *result, const MarcusBrowserMediaRe
 finished:
     if (!ok)
         result->error = SDL_strdup(SDL_GetError());
-    release_file(&inner);
-    release_file(&movie);
+    marcus_file_lease_release(inner);
+    marcus_file_lease_release(movie);
     marcus_input_destroy(input);
     return ok || result->error != NULL;
 }

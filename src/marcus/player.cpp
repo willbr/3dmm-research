@@ -1443,6 +1443,20 @@ bool OpenEditedBase(MarcusPlayer *player, const MarcusFileLease *file, MM::Error
                             MARCUS_RESTORE_BASE, error);
 }
 
+bool OpenSelectedMovie(MarcusPlayer &player, MarcusMovieInput *input, int index,
+                       const char *resources, const char *directory, MM::Error &error)
+{
+    if (!input || !resources || !directory)
+        return false;
+    const MarcusFileRef file(marcus_input_materialize(input, index, nullptr, nullptr), marcus_file_lease_release);
+    if (!file)
+    {
+        error.message = marcus_input_error(input);
+        return false;
+    }
+    return OpenMovieSession(player, file.get(), resources, directory, MARCUS_OPEN_MOVIE, error);
+}
+
 struct SnapshotEffectHost
 {
     MarcusPlayer &movie;
@@ -2558,19 +2572,14 @@ extern "C"
         return Guard(player, [&](MM::Error &error) {
             if (!movie)
                 return false;
-            MarcusMovieInput input;
-            input.Open(movie);
-            if (input.Count() != 1)
+            const std::unique_ptr<MarcusMovieInput, decltype(&marcus_input_destroy)> input(marcus_input_create(), marcus_input_destroy);
+            if (!input) throw std::bad_alloc();
+            if (!marcus_input_open(input.get(), movie) || !marcus_input_single(input.get()))
             {
-                error.message = "This ZIP contains several movies. Select one from the movie list.";
+                error.message = marcus_input_error(input.get());
                 return false;
             }
-            if (!marcus_open_input(player, &input, 0, resources, directory))
-            {
-                error.message = player->error;
-                return false;
-            }
-            return true;
+            return OpenSelectedMovie(*player, input.get(), 0, resources, directory, error);
         });
     }
     int marcus_reload(MarcusPlayer *player, const char *resources, const char *directory)
@@ -3117,10 +3126,15 @@ extern "C"
                           const char *directory)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (!input || !resources || !directory)
-                return false;
-            const auto file = MarcusEditFile::Hold(input->Materialize(index));
-            return OpenMovieSession(*player, file.get(), resources, directory, MARCUS_OPEN_MOVIE, error);
+            return OpenSelectedMovie(*player, input, index, resources, directory, error);
+        });
+    }
+    int marcus_open_movie_file(MarcusPlayer *player, const MarcusFileLease *file, const char *resources,
+                               const char *directory)
+    {
+        return Guard(player, [&](MM::Error &error) {
+            return file && resources && directory &&
+                OpenMovieSession(*player, file, resources, directory, MARCUS_OPEN_MOVIE, error);
         });
     }
     int marcus_scene(const MarcusPlayer *player, int index, MarcusScene *scene)

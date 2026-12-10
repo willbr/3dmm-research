@@ -3484,6 +3484,13 @@ installer. Generated draft dependencies use the shared movie content
 resolver. Marcus's C++ host supplies catalogue lookups and translates
 archive diagnostics for the player.
 
+`movie_input.c` owns the browser and direct-open catalogue and selected
+files. A live extraction is reused by ZIP entry slot. The browser keeps
+a strong lease through asynchronous handoff, while the catalogue keeps
+weak references so completed previews can remove their workspaces.
+The same lease owns the bundled font catalogue. Preview helpers bind
+an explicit origin or font directory by retaining the selected input.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

@@ -732,24 +732,25 @@ int main(int argc, char **argv)
         {
             const auto saved = MM::V3dmm::ReadBundle(manyPath);
             const auto inner = MarcusCreateWorkingFile(MARCUS_WORKING_MOVIE);
-            MM::V3dmm::Copy(saved.movie, inner->path);
+            const auto innerPath = std::filesystem::u8path(marcus_file_lease_path(inner.get()));
+            MM::V3dmm::Copy(saved.movie, innerPath);
             MM::Archive directory;
-            check(directory.Open(inner->path.u8string(), readError), "Read the staged storyboard directory");
+            check(directory.Open(innerPath.u8string(), readError), "Read the staged storyboard directory");
             const auto &chunks = directory.Chunks();
             const auto boardChunk = std::find_if(chunks.rbegin(), chunks.rend(),
                 [](const auto &chunk) { return chunk.id.type == MM_STORYBOARD_CHUNK; });
             check(boardChunk != chunks.rend(), "Find the last storyboard record");
             const auto number = boardChunk->id.number;
             directory.Close();
-            auto writable = MarcusOpenArchive(inner->path, MM_PRIVATE_ARCHIVE_EDIT);
+            auto writable = MarcusOpenArchive(innerPath, MM_PRIVATE_ARCHIVE_EDIT);
             check(bool(writable), "Open a writable copy of the storyboard movie");
             const auto editor = mm_private_archive_editor(writable.get());
             const unsigned char invalid[20]{};
             check(editor.put(editor.context, MM_STORYBOARD_CHUNK, number, invalid, sizeof(invalid)) &&
                 mm_private_archive_save(writable.get(), 0), "Corrupt the last storyboard payload");
             writable.reset();
-            const auto badPath = inner->path.parent_path() / "bad-board.vmm";
-            MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(inner->path), *saved.dependencies, badPath);
+            const auto badPath = innerPath.parent_path() / "bad-board.vmm";
+            MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(innerPath), *saved.dependencies, badPath);
             const auto revision = marcus_document(player.get());
             const auto currentBoard = MarcusEncodeBoard(loaded);
             check(!marcus_open(player.get(), badPath.u8string().c_str(), argv[1], argv[2]) &&

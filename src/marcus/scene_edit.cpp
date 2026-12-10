@@ -27,18 +27,6 @@ void Require(bool value, const char *message)
     if (!value) throw std::runtime_error(message);
 }
 }
-std::shared_ptr<MarcusMovieFile> MarcusCopyMovie(const std::shared_ptr<MarcusMovieFile> &origin)
-{
-    auto result = MarcusCreateWorkingFile(MARCUS_WORKING_MOVIE, origin->path);
-    // Retain the original dependencies, rather than every superseded copy.
-    auto dependencies = origin;
-    while (dependencies->origin) dependencies = dependencies->origin;
-    result->origin = dependencies;
-    result->contentOrigin = origin->contentOrigin.empty() ? dependencies->path : origin->contentOrigin;
-    result->fonts = origin->fonts;
-    result->fontDirectory = origin->fontDirectory;
-    return result;
-}
 static void CheckMovieSource(int status)
 {
     static const char *const messages[] = {

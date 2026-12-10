@@ -25,7 +25,7 @@ void BrowserMedia(MarcusPlayer *player, const char *movie, const char *resources
     const auto poster = RunPreviewWorker(movie, resources, [] { return false; });
     check(poster.error.empty() && !poster.details.empty(), "Read a reference movie poster");
     const auto staging = MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW, {}, "preview.vmm");
-    const auto &bundle = staging->path;
+    const auto bundle = std::filesystem::u8path(marcus_file_lease_path(staging.get()));
     MM::V3dmm::WriteBundle(MM::V3dmm::WholeFile(std::filesystem::u8path(movie)), {{"Uninstalled preview library", {}}}, bundle);
     std::unique_ptr<MarcusBrowserWorker, decltype(&marcus_browser_worker_destroy)> worker(
         marcus_browser_worker_create(), marcus_browser_worker_destroy);
@@ -423,10 +423,10 @@ int main(int argc, char **argv)
               "Model preview catalogue");
         MarcusProp actor = {}, prop = {};
         check(marcus_actor(player.get(), 0, &actor) && marcus_prop(player.get(), 0, &prop), "Model identities");
-        auto library = std::make_shared<MarcusMovieFile>(std::filesystem::u8path(argv[3]) / "tmpls.3cn");
+        const auto library = std::filesystem::u8path(argv[3]) / "tmpls.3cn";
         const auto cacheDirectory = std::filesystem::u8path(argv[1]).parent_path() / "model-previews";
-        const MarcusPreviewCache cache(cacheDirectory, {library->path, std::filesystem::u8path(argv[2])});
-        auto libraryFile = MarcusEditFile::Hold(library);
+        const MarcusPreviewCache cache(cacheDirectory, {library, std::filesystem::u8path(argv[2])});
+        auto libraryFile = MarcusFileFromPath(library);
         previews.reset(MarcusStartFramePreviews(libraryFile.get(), argv[2], argv[3], 0, false, true, cache));
         libraryFile.reset();
         const MarcusFramePosition modelRequests[] = {{0, long(actor.chunk)}, {1, -1}, {2, long(prop.chunk)}};
@@ -457,10 +457,9 @@ int main(int argc, char **argv)
         BrowserPreview cached;
         check(cache.Load(actor.chunk, cached) && cache.Load(prop.chunk, cached), "Successful model renders are saved");
         previews.reset();
-        const MarcusPreviewCache reopened(cacheDirectory, {library->path, std::filesystem::u8path(argv[2])});
+        const MarcusPreviewCache reopened(cacheDirectory, {library, std::filesystem::u8path(argv[2])});
         // A bad archive path forces a render to fail. The cache lookup still uses the verified source identity.
-        auto missing = std::make_shared<MarcusMovieFile>(cacheDirectory / "missing.3cn");
-        auto missingFile = MarcusEditFile::Hold(missing);
+        auto missingFile = MarcusFileFromPath(cacheDirectory / "missing.3cn");
         previews.reset(MarcusStartFramePreviews(missingFile.get(), argv[2], argv[3], 0, false, true, reopened));
         missingFile.reset();
         const MarcusFramePosition warmRequest = {13, long(prop.chunk)};

@@ -1,4 +1,5 @@
 #include "movie_browser_host.h"
+#include "movie_stage.h"
 #include "mm/native_files.h"
 #include "mm/native_input.h"
 #include "mm/vmm_wire.h"
@@ -70,18 +71,26 @@ static const char *copy_movie(const MMVmmReader *reader, void *output, MMWide of
     }
 }
 
-static int stage_movie(const MMVmmReader *reader, MMWide offset, MMWide length, MarcusBrowserMovieFile *file)
+static int stage_movie(const MMVmmReader *reader, MMWide offset, MMWide length, MarcusFileLease **file)
 {
     PosterSource *source = reader->context;
-    MarcusBrowserMovieFile staged = {0};
+    MarcusWorkingFile staged;
+    MarcusFileLease *lease;
+    MMVmmResult status;
+    char *temporary;
     void *output;
     const char *failure;
     if (length.high != 0 || length.low > POSTER_MAX_MOVIE_BYTES)
         return SDL_SetError("The bundled movie exceeds the preview size limit.");
     if (cancelled(source))
         return SDL_SetError("Movie preparation cancelled.");
-    if (!marcus_browser_host_reserve_poster(&staged))
+    temporary = marcus_movie_temporary_directory();
+    if (!temporary)
         return 0;
+    status = marcus_stage_open(MARCUS_WORKING_POSTER, temporary, NULL, NULL, &staged);
+    SDL_free(temporary);
+    if (status != MM_VMM_OK)
+        return SDL_SetError("Cannot reserve a bundled movie preview.");
     output = mm_native_file_create_output(staged.path);
     if (!output)
         failure = "Cannot open the bundled movie preview for writing.";
@@ -95,15 +104,18 @@ static int stage_movie(const MMVmmReader *reader, MMWide offset, MMWide length, 
         failure = "Movie preparation cancelled.";
     if (failure)
     {
-        staged.release(staged.lease);
+        mm_vmm_work_close(staged.work);
         return SDL_SetError("%s", failure);
     }
-    *file = staged;
+    lease = marcus_file_lease_take_work(staged.work, staged.path);
+    if (!lease)
+        return SDL_SetError("Cannot retain the bundled movie preview.");
+    *file = lease;
     return 1;
 }
 
 int marcus_browser_stage_preview_bundle(const char *path, void *context, MarcusBrowserCancelled *cancellation,
-                                        MarcusBrowserMovieFile *file)
+                                        MarcusFileLease **file)
 {
     PosterSource source;
     MMNativeInput input = {0};

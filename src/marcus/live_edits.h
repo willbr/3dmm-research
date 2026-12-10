@@ -21,26 +21,6 @@ struct MarcusEditFile
     {
         return marcus_file_lease_services();
     }
-    static Lease Hold(const std::shared_ptr<MarcusMovieFile> &movie)
-    {
-        if (!movie)
-            return {nullptr, marcus_file_lease_release};
-        const auto path = movie->path.u8string();
-        const auto origin = movie->contentOrigin.u8string();
-        const auto directory = movie->fontDirectory.u8string();
-        const MarcusMoviePaths paths{path.c_str(), origin.c_str(), directory.c_str()};
-        struct Owner
-        {
-            std::shared_ptr<MarcusMovieFile> movie;
-            std::shared_ptr<MarcusBundledFonts> fonts;
-        };
-        auto *owner = new Owner{movie, movie->fonts};
-        auto *lease = marcus_file_lease_create_movie(owner,
-            [](void *p) noexcept { delete static_cast<Owner *>(p); }, &paths, owner->fonts.get());
-        if (!lease)
-            throw std::bad_alloc();
-        return {lease, marcus_file_lease_release};
-    }
     static Lease Retain(const MarcusFileLease *lease)
     {
         return {static_cast<MarcusFileLease *>(marcus_file_lease_pin(lease)), marcus_file_lease_release};

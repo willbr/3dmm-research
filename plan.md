@@ -5692,9 +5692,17 @@ Preview archive installer as retail content and generated drafts. C89
 retains generated source leases and invalidates timing and waveform caches
 after a successful mount adds content.
 
-Next, move the remaining movie input ownership and selection policy
-used by the browser and direct open into C89. Share the prepared movie
-and bundled-font lease through selection, preview and publication.
+The C89 movie input owns the ZIP catalogue, entry selection, prepared
+movie and bundled fonts. Browser workers, direct open, Preview and
+publication use its native file leases. A catalogue can reuse a live
+extraction by entry slot. Listing, cancellation and an expired selection
+leave no private files behind. A browser open result retains its verified
+selection until the player takes it.
+
+Next, move the remaining content preparation in Marcus's C++ host into
+C89. Start with stock expansion selection and directory mounting, then
+bind portable package defaults and the package catalogue through the
+shared movie content resolver.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

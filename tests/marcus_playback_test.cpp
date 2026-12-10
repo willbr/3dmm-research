@@ -204,7 +204,7 @@ void PreviewMountSnapshot(const char *resources, const char *contentDirectory)
     namespace fs = std::filesystem;
     const auto background = fs::u8path(contentDirectory) / "bkgds.3cn";
     auto file = MarcusCreateWorkingFile(MARCUS_WORKING_BOARD, background, u8"mounted-\u6f22.3cn");
-    const auto path = file->path;
+    const auto path = fs::u8path(marcus_file_lease_path(file.get()));
     MM::Preview preview(true);
     MM::Error error;
     CHECK(preview.OpenEmpty(resources, error));
@@ -240,23 +240,22 @@ void PreviewMountSnapshot(const char *resources, const char *contentDirectory)
 
     MMMovieSourceIds sources{};
     CHECK(mm_movie_source_ids_init(&sources, nullptr));
-    auto editFile = MarcusEditFile::Hold(file);
+    auto editFile = MarcusEditFile::Retain(file.get());
     CHECK(mm_movie_source_ids_add(&sources, 42, editFile.get()) == MM_MOVIE_SOURCE_ID_ADDED);
     editFile.release();
     auto snapshot = std::make_unique<MarcusPreviewMounts>();
     snapshot->Capture(preview.NativeSession(), sources);
     CHECK(preview.OpenEmpty(resources, error) && !preview.NativeSession().mount_count);
     mm_movie_source_ids_clear(&sources, MarcusEditFile::Services()->release);
-    const std::weak_ptr<MarcusMovieFile> lifetime = file;
     file.reset();
-    CHECK(!lifetime.expired() && fs::exists(path) && snapshot->View().count == 3);
+    CHECK(fs::exists(path) && snapshot->View().count == 3);
     const auto mounts = snapshot->View().mounts;
     CHECK(mounts[0].source == 2 && mounts[0].path == background.u8string());
     CHECK(mounts[1].source == 42 && mounts[1].path == path.u8string());
     CHECK(mounts[2].source == 42 && mounts[2].path == background.u8string());
     std::thread worker([snapshot = std::move(snapshot)]() mutable { snapshot.reset(); });
     worker.join();
-    CHECK(lifetime.expired() && !fs::exists(path));
+    CHECK(!fs::exists(path));
 }
 
 void WorkerRequestModes()
@@ -302,7 +301,7 @@ void WorkerRequestModes()
     const MMMovieSceneArchiveEdit caption{9, 16, 42, nullptr};
     CHECK(mm_movie_scene_archive_journal_set(sounds.Edit(), &sound));
     CHECK(mm_movie_scene_archive_journal_set(captions.Edit(), &caption));
-    const auto textFile = MarcusEditFile::Hold(MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW));
+    const auto textFile = MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW);
     MMMovieActorTextEdit text{};
     text.scene = 9;
     text.actor = 1;
@@ -326,7 +325,7 @@ void WorkerRequestModes()
         return source == expected.source && std::strcmp(path, expected.path) == 0;
     };
     const auto file = MarcusCreateWorkingFile(MARCUS_WORKING_PREVIEW);
-    const auto path = file->path.u8string();
+    const std::string path = marcus_file_lease_path(file.get());
     enum Mode { Timing, Render, Assembly };
     for (auto mode : {Timing, Render, Assembly})
     {
@@ -584,10 +583,8 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     }
     const auto scene = mm_movie_scene_order_data(&order)[0].scene;
     auto input = MarcusCreateWorkingFile(MARCUS_WORKING_MOVIE, std::filesystem::u8path(path));
-    const auto workingPath = input->path;
-    std::weak_ptr<MarcusMovieFile> originalFile(input);
-    auto base = MarcusEditFile::Hold(input);
-    auto contentFiles = std::make_unique<MarcusContent>(base.get(), content);
+    const auto workingPath = std::filesystem::u8path(marcus_file_lease_path(input.get()));
+    auto contentFiles = std::make_unique<MarcusContent>(input.get(), content);
     auto ranges = MarcusRangeJournalRef::Copy();
     auto scenes = MarcusSceneJournalRef::Copy();
     auto members = MarcusMembershipJournalRef::Copy();
@@ -602,8 +599,7 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
                                                  journals, 0, 0);
     contentFiles.reset();
     input.reset();
-    base.reset();
-    CHECK(!originalFile.expired() && std::filesystem::exists(workingPath));
+    CHECK(std::filesystem::exists(workingPath));
     CHECK(!ranges.Edit() && !scenes.Edit() && !members.Edit() && !tracks.Edit() && !sounds.Edit() && !captions.Edit());
     mm_movie_scene_order_dispose(&order);
     ranges.reset();
@@ -624,7 +620,7 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     CHECK(done && result && mm_movie_sound_schedule_size(result) == static_cast<std::size_t>(info.scene_count) &&
           mm_movie_sound_schedule_range(result, 0, &published));
     job.reset();
-    CHECK(originalFile.expired() && !std::filesystem::exists(workingPath));
+    CHECK(!std::filesystem::exists(workingPath));
     CHECK(published.chunk == edit.scene && published.first == edit.first && published.last == edit.last);
 }
 

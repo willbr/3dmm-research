@@ -1,30 +1,9 @@
 #include "movie_browser_host.h"
-#include "archive_file.h"
-#include "movie_input.h"
+#include <filesystem>
 #include <SDL3/SDL.h>
 #include <exception>
 
 namespace fs = std::filesystem;
-namespace
-{
-struct BrowserFileLease
-{
-    std::shared_ptr<MarcusMovieFile> file;
-    std::string path, fonts;
-};
-
-void PublishFile(std::shared_ptr<MarcusMovieFile> file, MarcusBrowserMovieFile &view)
-{
-    auto lease = std::make_unique<BrowserFileLease>();
-    lease->path = file->path.u8string();
-    lease->fonts = file->fontDirectory.u8string();
-    lease->file = std::move(file);
-    view = {lease->path.c_str(), lease->fonts.c_str(), lease.get(), [](void *p) { delete static_cast<BrowserFileLease *>(p); }};
-    lease.release();
-}
-
-}
-
 extern "C"
 {
 int marcus_browser_host_directory(const char *path, void *context, MarcusBrowserDirectoryVisit *visit)
@@ -70,40 +49,6 @@ try
     return ec ? 0.0 : static_cast<double>(bytes);
 }
 catch (...) { return 0.0; }
-
-int marcus_browser_host_open_input(MarcusMovieInput *input, const char *path, void *context,
-                                    MarcusBrowserCancelled *cancelled)
-try
-{
-    input->Open(path, [&] { return cancelled(context) != 0; });
-    return 1;
-}
-catch (const std::exception &e) { return SDL_SetError("%s", e.what()); }
-catch (...) { return SDL_SetError("Cannot read the movie input."); }
-
-int marcus_browser_host_materialize(MarcusMovieInput *input, int entry, void *context, MarcusBrowserCancelled *cancelled,
-                                     MarcusBrowserMovieFile *view)
-try
-{
-    PublishFile(input->Materialize(entry, [&] { return cancelled(context) != 0; }), *view);
-    return 1;
-}
-catch (const std::exception &e) { return SDL_SetError("%s", e.what()); }
-catch (...) { return SDL_SetError("Cannot prepare the selected movie file."); }
-
-int marcus_browser_host_reserve_poster(MarcusBrowserMovieFile *view)
-try
-{
-    PublishFile(MarcusCreateWorkingFile(MARCUS_WORKING_POSTER), *view);
-    return 1;
-}
-catch (const std::exception &e) { return SDL_SetError("%s", e.what()); }
-catch (...) { return SDL_SetError("Cannot reserve a bundled movie preview."); }
-
-void marcus_browser_host_keep_prepared(MarcusMovieInput *input, const MarcusBrowserMovieFile *file)
-{
-    input->prepared = static_cast<const BrowserFileLease *>(file->lease)->file;
-}
 
 char *marcus_browser_path_absolute(const char *path, int normalize)
 try
