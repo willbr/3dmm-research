@@ -2,8 +2,10 @@
 #include "studio_iso.h"
 #include "iso_cache.h"
 #include "embedded_midi.h"
+#include "mm/source_discovery.h"
 #include <SDL3/SDL.h>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
@@ -60,29 +62,59 @@ void DefaultPath(const char *name, const fs::path &path)
 }
 fs::path Discover()
 {
-    std::vector<fs::path> directories;
-    if (const auto base = SDL_GetBasePath())
-        directories.push_back(fs::u8path(base));
-    directories.push_back(fs::current_path());
-    for (const auto &directory : directories)
+    struct Search
     {
-        std::error_code error;
-        std::vector<fs::path> images;
-        for (fs::directory_iterator it(directory, error), end; !error && it != end; it.increment(error))
+        fs::path executable, current, selected;
+        std::exception_ptr error;
+    } search;
+    if (const auto base = SDL_GetBasePath())
+        search.executable = fs::u8path(base);
+    search.current = fs::current_path();
+    const auto scan = [](void *context, MMSourceIsoDirectory location, MMSourceIsoVisit *visit,
+                         void *receiver) noexcept -> int {
+        auto &search = *static_cast<Search *>(context);
+        const auto &directory = location == MM_SOURCE_ISO_EXECUTABLE ? search.executable : search.current;
+        if (directory.empty())
+            return 1;
+        try
         {
-            auto extension = it->path().extension().u8string();
-            for (auto &c : extension)
-                if (c >= 'A' && c <= 'Z')
-                    c += 'a' - 'A';
-            if (extension == ".iso" && it->is_regular_file(error))
-                images.push_back(it->path());
+            std::error_code error;
+            for (fs::directory_iterator it(directory, error), end; !error && it != end; it.increment(error))
+            {
+                const auto extension = it->path().extension().u8string();
+                struct Entry
+                {
+                    Search &search;
+                    const fs::directory_entry &file;
+                    std::error_code &error;
+                } entry{search, *it, error};
+                const auto check = [](void *context, int retain) noexcept -> int {
+                    auto &entry = *static_cast<Entry *>(context);
+                    try
+                    {
+                        if (!entry.file.is_regular_file(entry.error))
+                            return 0;
+                        if (retain)
+                            entry.search.selected = entry.file.path();
+                        return 1;
+                    }
+                    catch (...) { entry.search.error = std::current_exception(); return -1; }
+                };
+                if (!visit(receiver, extension.c_str(), check, &entry))
+                    return 0;
+            }
+            return 1;
         }
-        if (images.size() == 1)
-            return images.front();
-        if (images.size() > 1)
-            throw std::runtime_error("More than one ISO was found; select one with --iso PATH");
-    }
-    return {};
+        catch (...) { search.error = std::current_exception(); return 0; }
+    };
+    const auto result = mm_source_discover_iso(scan, &search);
+    if (search.error)
+        std::rethrow_exception(search.error);
+    if (result == MM_SOURCE_ISO_AMBIGUOUS)
+        throw std::runtime_error("More than one ISO was found; select one with --iso PATH");
+    if (result == MM_SOURCE_ISO_ERROR)
+        throw std::runtime_error("Cannot discover an ISO image");
+    return search.selected;
 }
 } // namespace
 void SetISORequest(const Text &path)

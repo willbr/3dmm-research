@@ -79,6 +79,26 @@ extern "C"
     MMSourceRootResult mm_source_discover_root(const MMSourceRootSearch *, const MMSourceRootMedia *,
                                                const MMFilenameCaseHost *, const MMFilenameValue *output);
 
+    typedef enum MMSourceIsoDirectory
+    {
+        MM_SOURCE_ISO_EXECUTABLE, MM_SOURCE_ISO_CURRENT
+    } MMSourceIsoDirectory;
+    typedef enum MMSourceIsoResult
+    {
+        MM_SOURCE_ISO_NONE, MM_SOURCE_ISO_FOUND, MM_SOURCE_ISO_AMBIGUOUS, MM_SOURCE_ISO_ERROR
+    } MMSourceIsoResult;
+    /* Check whether the entry is a regular file. A positive result retains
+     * the path when requested. Return negative on a host failure. */
+    typedef int MMSourceIsoCandidate(void *, int retain);
+    typedef int MMSourceIsoVisit(void *, const char *extension, MMSourceIsoCandidate *, void *);
+    /* Visit a directory's entries with their native extension spelling. Stop
+     * on a rejected visit. An unavailable or interrupted directory supplies
+     * any entries already read. Return zero on a fatal host failure. */
+    typedef int MMSourceIsoScan(void *, MMSourceIsoDirectory, MMSourceIsoVisit *, void *);
+    /* Prefer the executable directory and consult cwd only on a miss.
+     * Use the retained path only on FOUND. */
+    MMSourceIsoResult mm_source_discover_iso(MMSourceIsoScan *, void *);
+
     struct MMTag;
     typedef struct MMMissingSourceRequest
     {

@@ -49048,3 +49048,26 @@ x86 and Linux x64. Both hosts matched their previous storyboard VMM
 seek images pixel for pixel and all 32 frame positions in the retained
 retail scene-cut trace. Studio matched all four retail sound requests.
 Marcus was relaunched. Evidence is in `tmp/c89-content-root`.
+
+### Select Studio's automatic ISO image in C89 (10 December 2026)
+
+The native fixture covers the executable-directory priority, mixed-case
+extensions, skipped non-regular entries, ambiguity, and host failure.
+Studio retains its filesystem iterator and checks regular-file status
+only for entries with a matching extension.
+
+The old and rebuilt Studio produced identical diagnostics when a
+mixed-case ISO beside the executable took priority over two images in
+the working directory, when the working directory was ambiguous, and
+when it contained one matching file plus an ISO-named directory and a dotfile.
+Explicit ISO, loose retail content and automatic ISO startup also matched
+the previous build's retail source rows. The automatic case reused the
+existing cache.
+
+Twenty-one selected x64 tests, fifteen x86 tests and nine Studio package
+workflow checks passed. Five VMM exports retained their dependency names,
+order and archive hashes. Strict C89 compilation passed for Windows x86
+and Linux x64. Both rebuilt hosts matched their previous VMM seek images
+pixel for pixel and all 32 frame positions in the retained retail
+scene-cut trace. Studio matched all four retail sound requests, and
+Marcus was relaunched. Evidence is in `tmp/c89-iso-selection`.

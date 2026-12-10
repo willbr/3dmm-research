@@ -6128,9 +6128,14 @@ discovery. Installed roots retain their existing priority, including
 the first incomplete candidate as a fallback for diagnostics. The
 Studio host supplies media paths and renders the resulting errors.
 
-Next, move automatic ISO candidate selection into C89. Preserve the
-executable-directory priority, case-insensitive extension matching and
-the ambiguity diagnostic for multiple images in one directory.
+Studio's automatic ISO selection now runs in C89. It checks the
+executable directory before the working directory, matches the extension
+case-insensitively, and rejects multiple regular images in the same
+directory. Studio supplies directory entries and native file status.
+
+Next, move ISO 9660 volume descriptor and directory-record decoding into
+C89. Keep file access at the host boundary and verify the same extent
+checks and extracted retail content through the ISO cache.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -1023,6 +1023,88 @@ static void content_root_search(unsigned unit)
     check_directory(&output, "E:\\Bin\\Microsoft Kids\\");
 }
 
+typedef struct IsoCandidate
+{
+    const char *extension;
+    int regular;
+} IsoCandidate;
+
+typedef struct IsoScan
+{
+    const IsoCandidate *entries[2];
+    const IsoCandidate *retained;
+    int scanned[2], checked, failed;
+} IsoScan;
+
+typedef struct IsoEntry
+{
+    IsoScan *scan;
+    const IsoCandidate *file;
+} IsoEntry;
+
+static int iso_candidate(void *context, int retain)
+{
+    IsoEntry *entry = context;
+    ++entry->scan->checked;
+    if (entry->file->regular > 0 && retain)
+    {
+        CHECK(!entry->scan->retained);
+        entry->scan->retained = entry->file;
+    }
+    return entry->file->regular;
+}
+
+static int scan_iso(void *context, MMSourceIsoDirectory directory, MMSourceIsoVisit *visit, void *receiver)
+{
+    IsoScan *test = context;
+    IsoEntry entry;
+    ++test->scanned[directory];
+    if (test->failed)
+        return 0;
+    entry.scan = test;
+    for (entry.file = test->entries[directory]; entry.file && entry.file->extension; ++entry.file)
+        if (!visit(receiver, entry.file->extension, iso_candidate, &entry))
+            return 0;
+    return 1;
+}
+
+static void automatic_iso(void)
+{
+    static const IsoCandidate single[] = {
+        {"", -1}, {".i", -1}, {".isox", -1}, {".iso", 0}, {".IsO", 1}, {NULL, 0}
+    };
+    static const IsoCandidate double_image[] = {{".ISO", 1}, {".iso", 1}, {".bin", -1}, {NULL, 0}};
+    static const IsoCandidate failure[] = {{".iso", 1}, {".ISO", 1}, {".iso", -1}, {NULL, 0}};
+    IsoScan test = {0};
+    test.entries[0] = single;
+    test.entries[1] = double_image;
+    CHECK(mm_source_discover_iso(scan_iso, &test) == MM_SOURCE_ISO_FOUND);
+    CHECK(test.scanned[0] == 1 && !test.scanned[1] && test.checked == 2 && test.retained == single + 4);
+
+    memset(&test, 0, sizeof(test));
+    test.entries[1] = single;
+    CHECK(mm_source_discover_iso(scan_iso, &test) == MM_SOURCE_ISO_FOUND);
+    CHECK(test.scanned[0] == 1 && test.scanned[1] == 1 && test.retained == single + 4);
+
+    memset(&test, 0, sizeof(test));
+    test.entries[0] = double_image;
+    test.entries[1] = single;
+    CHECK(mm_source_discover_iso(scan_iso, &test) == MM_SOURCE_ISO_AMBIGUOUS);
+    CHECK(test.scanned[0] == 1 && !test.scanned[1] && test.checked == 2 && test.retained == double_image);
+
+    memset(&test, 0, sizeof(test));
+    test.entries[0] = failure;
+    CHECK(mm_source_discover_iso(scan_iso, &test) == MM_SOURCE_ISO_ERROR);
+    CHECK(test.scanned[0] == 1 && !test.scanned[1] && test.checked == 3 && test.retained == failure);
+
+    memset(&test, 0, sizeof(test));
+    CHECK(mm_source_discover_iso(scan_iso, &test) == MM_SOURCE_ISO_NONE);
+    CHECK(test.scanned[0] == 1 && test.scanned[1] == 1 && !test.retained);
+    test.failed = 1;
+    CHECK(mm_source_discover_iso(scan_iso, &test) == MM_SOURCE_ISO_ERROR);
+    CHECK(test.scanned[0] == 2 && test.scanned[1] == 1);
+}
+
 int main(void)
 {
     names();
@@ -1038,6 +1120,7 @@ int main(void)
     product_paths(2);
     content_root_search(1);
     content_root_search(2);
+    automatic_iso();
     puts("source names/discovery passed");
     return 0;
 }

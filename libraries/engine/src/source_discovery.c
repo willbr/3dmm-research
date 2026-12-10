@@ -324,6 +324,38 @@ MMSourceRootResult mm_source_discover_root(const MMSourceRootSearch *search, con
     return discover_installed_root(&probe, output);
 }
 
+static int visit_iso(void *context, const char *extension, MMSourceIsoCandidate *check, void *entry)
+{
+    int *matches = context;
+    int regular;
+    if (extension[0] != '.' || (extension[1] != 'i' && extension[1] != 'I') ||
+        (extension[2] != 's' && extension[2] != 'S') || (extension[3] != 'o' && extension[3] != 'O') ||
+        extension[4] != 0)
+        return 1;
+    regular = check(entry, *matches == 0);
+    if (regular < 0)
+        return 0;
+    if (regular && *matches < 2)
+        ++*matches;
+    return 1;
+}
+
+MMSourceIsoResult mm_source_discover_iso(MMSourceIsoScan *scan, void *context)
+{
+    int directory;
+    for (directory = MM_SOURCE_ISO_EXECUTABLE; directory <= MM_SOURCE_ISO_CURRENT; ++directory)
+    {
+        int matches = 0;
+        if (!scan(context, (MMSourceIsoDirectory)directory, visit_iso, &matches))
+            return MM_SOURCE_ISO_ERROR;
+        if (matches == 1)
+            return MM_SOURCE_ISO_FOUND;
+        if (matches == 2)
+            return MM_SOURCE_ISO_AMBIGUOUS;
+    }
+    return MM_SOURCE_ISO_NONE;
+}
+
 typedef struct SourcePrompt
 {
     void *context;

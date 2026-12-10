@@ -4211,6 +4211,10 @@ media callbacks supply explicit ISO, configured or automatically detected
 paths. C89 searches loose trees and installed parents with the shared
 filename services, and retains the first incomplete installed root if
 none contains the selected product's startup marker.
+Automatic ISO discovery also uses `source_discovery.c`. It selects a
+single regular image by case-insensitive extension, preferring the
+executable directory and rejecting a directory with multiple matches.
+The Studio adapter supplies directory iteration and file status.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue
