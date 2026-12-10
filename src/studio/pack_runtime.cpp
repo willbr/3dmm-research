@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <set>
+#include <utility>
 namespace StudioPacks
 {
 namespace
@@ -64,12 +65,17 @@ std::string Narrow(const StudioContent::Text &text)
 {
     return {text.begin(), text.end()};
 }
-int ProductPack(const StudioContent::Product &product)
+MMStockProduct ProductView(const StudioContent::Product &product)
 {
-    auto title = Narrow(product.title);
-    auto slash = title.find('/');
-    auto index = Identify(title.substr(0, slash));
-    return index >= 0 ? index : slash == std::string::npos ? -1 : Identify(title.substr(slash + 1));
+    return {product.sourceId.data(), product.title.data(), product.sourceId.size(), product.title.size(),
+            sizeof(StudioContent::Char)};
+}
+StudioContent::Text ProductText(const void *data, std::size_t count, unsigned unit)
+{
+    if (unit == sizeof(StudioContent::Char))
+        return {static_cast<const StudioContent::Char *>(data), count};
+    const auto *ascii = static_cast<const char *>(data);
+    return {ascii, ascii + count};
 }
 Info External(const fs::path &contentRoot, std::size_t index)
 {
@@ -148,8 +154,9 @@ void Initialize(const StudioContent::Text &contentRoot)
     if (text.empty() && legacy.status == StudioContent::Status::Ready)
         for (const auto &product : legacy.entries)
         {
-            int index = ProductPack(product);
-            if (index < 0)
+            const auto view = ProductView(product);
+            const auto index = mm_stock_product_expansion(&view);
+            if (index == MM_STOCK_UNKNOWN_EXPANSION)
                 continue;
             try
             {
@@ -228,44 +235,47 @@ StudioContent::Products Products()
 {
     if (legacy.status != StudioContent::Status::Ready)
         return legacy;
-    StudioContent::Products result;
-    bool base = false;
-    if (legacy.status == StudioContent::Status::Ready)
-        for (const auto &product : legacy.entries)
-            if (ProductPack(product) < 0)
-            {
-                result.entries.push_back(product);
-                auto title = Narrow(product.title);
-                base |= title.find("3D Movie Maker/") == 0 || title.find("3DMovie/") == 0;
-            }
-    if (!base)
-        result.entries.push_back(
-            {StudioContent::Text{'2'}, StudioContent::Text{'3', 'D', ' ', 'M', 'o', 'v', 'i', 'e', ' ', 'M', 'a',
-                                                           'k', 'e', 'r', '/', '3', 'D', 'M', 'o', 'v', 'i', 'e'}});
-    for (std::size_t i = 0; i < 3; ++i)
-        if ((infos[i].valid || external[i].valid) && active[i].enabled && !active[i].remove)
-        {
-            auto id = std::to_string(active[i].sourceId);
-            for (const auto &product : result.entries)
-                if (Narrow(product.sourceId) == id)
-                    throw std::runtime_error("An expansion source ID is already used by another product");
-            auto title = std::string(Definitions()[i].sourceTitle) + '/' + Definitions()[i].sourceFolder;
-            result.entries.push_back({{id.begin(), id.end()}, {title.begin(), title.end()}});
-        }
-    bool portable = false;
-    for (const auto &product : result.entries)
-        if (Narrow(product.sourceId) == "6")
-        {
-            if (Narrow(product.title) != "Virtual3dmm/v3dmm")
-                throw std::runtime_error("Source ID 6 is already assigned to a different product");
-            portable = true;
-        }
-    if (!portable)
+
+    std::vector<MMStockProduct> products;
+    products.reserve(legacy.entries.size());
+    for (const auto &product : legacy.entries)
+        products.push_back(ProductView(product));
+    std::array<MMStockExpansionProduct, MM_STOCK_EXPANSION_COUNT> packs;
+    static_assert(std::tuple_size<decltype(packs)>::value == std::tuple_size<Preferences>::value);
+    for (std::size_t i = 0; i < packs.size(); ++i)
     {
-        std::string title = "Virtual3dmm/v3dmm";
-        result.entries.push_back({StudioContent::Text{'6'}, {title.begin(), title.end()}});
+        const auto &definition = Definitions()[i];
+        packs[i] = {definition.sourceTitle, definition.sourceFolder, active[i].sourceId,
+                    infos[i].valid, external[i].valid, active[i].enabled, active[i].remove};
     }
-    return result;
+    struct Publication
+    {
+        StudioContent::Products products;
+        std::exception_ptr error;
+    } publication;
+    const auto status = mm_stock_publish_products(products.data(), products.size(), packs.data(),
+        [](void *context, const MMStockProduct *row) noexcept -> int {
+            auto &output = *static_cast<Publication *>(context);
+            try
+            {
+                output.products.entries.push_back({ProductText(row->id, row->id_length, row->unit),
+                                                   ProductText(row->title, row->title_length, row->unit)});
+                return 1;
+            }
+            catch (...) { output.error = std::current_exception(); return 0; }
+        }, &publication);
+    if (publication.error)
+        std::rethrow_exception(publication.error);
+    switch (status)
+    {
+    case MM_STOCK_PRODUCTS_OK: return std::move(publication.products);
+    case MM_STOCK_PRODUCTS_MEMORY: throw std::bad_alloc();
+    case MM_STOCK_PRODUCTS_SOURCE_CONFLICT:
+        throw std::runtime_error("An expansion source ID is already used by another product");
+    case MM_STOCK_PRODUCTS_PORTABLE_CONFLICT:
+        throw std::runtime_error("Source ID 6 is already assigned to a different product");
+    default: throw std::runtime_error("Cannot publish the product list");
+    }
 }
 Access Resolve(const std::string &longName, const std::string &shortName, std::string &path)
 {

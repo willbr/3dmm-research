@@ -356,6 +356,83 @@ static int retail_mounts(void)
     return 0;
 }
 
+typedef struct ProductPublication
+{
+    const MMStockProduct *expected;
+    size_t count, seen;
+} ProductPublication;
+
+static int published_product(void *context, const MMStockProduct *row)
+{
+    ProductPublication *test = context;
+    const MMStockProduct *expected;
+    if (test->seen == test->count)
+        return 0;
+    expected = test->expected + test->seen++;
+    return row->unit == expected->unit && row->id_length == expected->id_length &&
+        row->title_length == expected->title_length &&
+        !memcmp(row->id, expected->id, row->unit * row->id_length) &&
+        !memcmp(row->title, expected->title, row->unit * row->title_length);
+}
+
+static int stock_products(void)
+{
+    static const unsigned short padded[] = {'0', '2', '3'};
+    static const unsigned short custom[] = {'T', 0x03a9, '/', 'K'};
+    MMStockProduct legacy[] = {
+        {padded, custom, 3, 4, 2},
+        {"23", "Localized/DORAEMON", 2, 18, 1},
+        {"6", "Virtual3dmm/v3dmm", 1, 17, 1}
+    };
+    MMStockExpansionProduct packs[MM_STOCK_EXPANSION_COUNT] = {
+        {"N3DMM EXPANSION", "N3DMMExp", 17, 1, 0, 0, 0},
+        {"Doraemon Character Kit", "DORAEMON", 23, 0, 1, 1, 0},
+        {"Expansions", "EXPANSIONS", 29, 1, 0, 1, 1}
+    };
+    static const MMStockProduct expected[] = {
+        {padded, custom, 3, 4, 2},
+        {"6", "Virtual3dmm/v3dmm", 1, 17, 1},
+        {"2", "3D Movie Maker/3D Movie", 1, sizeof("3D Movie Maker/3D Movie") - 1, 1},
+        {"23", "Doraemon Character Kit/DORAEMON", 2, 31, 1}
+    };
+    static const MMStockProduct fallback[] = {
+        {"2", "3D Movie Maker/3D Movie", 1, sizeof("3D Movie Maker/3D Movie") - 1, 1},
+        {"6", "Virtual3dmm/v3dmm", 1, 17, 1}
+    };
+    static const MMStockProduct base = {"7", "3DMovie/Original", 1, 16, 1};
+    ProductPublication test = {expected, sizeof(expected) / sizeof(expected[0]), 0};
+    CHECK(mm_stock_product_expansion(legacy + 1) == MM_STOCK_DORAEMON);
+    CHECK(mm_stock_expansion_identify("Nickelodeon", 11) == MM_STOCK_UNKNOWN_EXPANSION);
+    CHECK(mm_stock_publish_products(legacy, 3, packs, published_product, &test) == MM_STOCK_PRODUCTS_OK);
+    CHECK(test.seen == test.count);
+
+    test.seen = 0;
+    packs[MM_STOCK_FRANKIE].remove = 0;
+    packs[MM_STOCK_FRANKIE].source_id = 23;
+    legacy[2].title = "Other";
+    legacy[2].title_length = 5;
+    CHECK(mm_stock_publish_products(legacy, 3, packs, published_product, &test) == MM_STOCK_PRODUCTS_SOURCE_CONFLICT);
+    CHECK(!test.seen);
+    packs[MM_STOCK_FRANKIE].remove = 1;
+    CHECK(mm_stock_publish_products(legacy, 3, packs, published_product, &test) == MM_STOCK_PRODUCTS_PORTABLE_CONFLICT);
+    CHECK(!test.seen);
+    packs[MM_STOCK_DORAEMON].source_id = 2;
+    CHECK(mm_stock_publish_products(NULL, 0, packs, published_product, &test) == MM_STOCK_PRODUCTS_SOURCE_CONFLICT);
+    CHECK(!test.seen);
+
+    packs[MM_STOCK_DORAEMON].enabled = 0;
+    test.expected = fallback;
+    test.count = 2;
+    CHECK(mm_stock_publish_products(NULL, 0, packs, published_product, &test) == MM_STOCK_PRODUCTS_OK);
+    CHECK(test.seen == 2);
+    test.expected = &base;
+    test.count = 1;
+    test.seen = 0;
+    CHECK(mm_stock_publish_products(&base, 1, packs, published_product, &test) == MM_STOCK_PRODUCTS_VISITOR);
+    CHECK(test.seen == 1);
+    return 0;
+}
+
 int main(void)
 {
     Memory memory;
@@ -429,6 +506,7 @@ int main(void)
     mm_vfs_close(file);
     CHECK(memory.closed == 1);
     CHECK(stock_mounts() == 0);
+    CHECK(stock_products() == 0);
     CHECK(retail_mounts() == 0);
     puts("C89 VFS: aliases, namespaces, precedence, atomic mounts, portable budgets, casing, traversal and 64-bit streams passed.");
     return 0;

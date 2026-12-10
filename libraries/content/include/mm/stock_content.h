@@ -1,6 +1,8 @@
 #ifndef MM_CONTENT_STOCK_CONTENT_H
 #define MM_CONTENT_STOCK_CONTENT_H
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -67,6 +69,43 @@ typedef struct MMStockRetailMount
  * before trying alias-matched children in host order. An empty child can
  * fall through to the next child. Return zero only for a host failure. */
 int mm_stock_mount_retail(MMStockRetailLayout, const MMStockRetailMount *);
+
+typedef enum MMStockExpansion
+{
+    MM_STOCK_NICK = 0, MM_STOCK_DORAEMON, MM_STOCK_FRANKIE, MM_STOCK_EXPANSION_COUNT,
+    MM_STOCK_UNKNOWN_EXPANSION = -1
+} MMStockExpansion;
+
+/* Studio recognizes the legacy long and short names for each expansion. */
+MMStockExpansion mm_stock_expansion_identify(const char *, size_t);
+
+typedef struct MMStockProduct
+{
+    const void *id, *title;
+    size_t id_length, title_length;
+    unsigned unit; /* One byte or one unsigned short per native character. */
+} MMStockProduct;
+MMStockExpansion mm_stock_product_expansion(const MMStockProduct *);
+
+typedef struct MMStockExpansionProduct
+{
+    const char *title, *folder;
+    int source_id, managed_valid, external_valid, enabled, remove;
+} MMStockExpansionProduct;
+
+typedef enum MMStockProductsResult
+{
+    MM_STOCK_PRODUCTS_OK, MM_STOCK_PRODUCTS_MEMORY, MM_STOCK_PRODUCTS_SOURCE_CONFLICT,
+    MM_STOCK_PRODUCTS_PORTABLE_CONFLICT, MM_STOCK_PRODUCTS_VISITOR
+} MMStockProductsResult;
+typedef int MMStockProductVisit(void *, const MMStockProduct *);
+
+/* Validate the merged list, then visit borrowed rows in publication order.
+ * Legacy rows keep their original native units. Generated rows are ASCII.
+ * The expansions array is in MMStockExpansion order. On visitor failure,
+ * discard any rows staged by the visitor. */
+MMStockProductsResult mm_stock_publish_products(const MMStockProduct *, size_t,
+    const MMStockExpansionProduct *, MMStockProductVisit *, void *);
 
 #ifdef __cplusplus
 }

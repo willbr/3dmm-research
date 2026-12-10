@@ -4190,6 +4190,12 @@ Studio's last matching published product for a mounted source. Source 6
 goes straight to the portable mount. The C VFS selects archive and
 thumbnail files in virtual filename order and lends the selected location to
 Studio's filename adapter.
+`stock_content.c` builds Studio's published product list from the legacy
+rows and managed or external pack state. It retains the native character
+units of unchanged rows, adds eligible expansion rows in stock order and
+handles the base and portable fallback products. Validation precedes
+publication, with distinct results for duplicate source IDs and misuse
+of reserved source 6.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue

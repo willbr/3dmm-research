@@ -2,6 +2,7 @@
 #include "studio_packs.h"
 #include "pack_archive.h"
 #include "pack_hash.h"
+#include "mm/stock_content.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <fstream>
@@ -144,14 +145,9 @@ const std::array<Definition, 3> &Definitions()
 }
 int Identify(const std::string &sourceName)
 {
-    auto name = Lower(sourceName);
-    if (name == "n3dmm expansion" || name == "n3dmmexp")
-        return 0;
-    if (name == "doraemon" || name == "doraemon character kit")
-        return 1;
-    if (name == "expansions")
-        return 2;
-    return -1;
+    static_assert(int(Id::Nickelodeon) == MM_STOCK_NICK && int(Id::Doraemon) == MM_STOCK_DORAEMON &&
+                  int(Id::Frankie) == MM_STOCK_FRANKIE);
+    return mm_stock_expansion_identify(sourceName.data(), sourceName.size());
 }
 std::string Serialize(const Preferences &preferences)
 {

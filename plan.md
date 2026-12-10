@@ -6102,9 +6102,15 @@ the portable mount directly. Other IDs use the last published product
 with the exact decimal spelling. The C VFS selects one archive in virtual
 filename order and lends its path to Studio for legacy filename conversion.
 
-Next, move Studio's published product list construction into C89. Preserve
-the merge of legacy rows and enabled expansion rows, duplicate source
-diagnostics, and the base and portable product fallbacks.
+Studio now constructs its published product list in C89. The merge keeps
+unrelated legacy rows in order, replaces stock rows with eligible expansion
+entries and adds base and portable fallbacks when required. C89 checks
+duplicate expansion IDs and reserved source 6 before publishing any rows.
+Retained titles and IDs keep their original native character units.
+
+Next, publish Studio's startup source catalogue from product rows through
+C89. Preserve the legacy source-ID parser, the all-invalid fallback and
+the product directory lookup while retiring the intermediate product GST.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

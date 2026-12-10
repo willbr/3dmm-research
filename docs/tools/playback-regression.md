@@ -48952,3 +48952,25 @@ hosts matched their previous storyboard VMM seek images pixel for pixel
 and all 32 frame positions in the retained retail scene-cut trace.
 Studio matched all four retail sound requests. Marcus was relaunched.
 Evidence is in `tmp/c89-mounted-archive`.
+
+### Publish Studio product rows in C89 (10 December 2026)
+
+The stock product merge validates the complete list before visiting any
+rows. The fixture checks 16-bit legacy text preservation, stock aliases,
+disabled and removed entries, base and portable fallbacks, and diagnostic
+precedence when duplicate expansion IDs and reserved source 6 conflict.
+
+Studio loaded Doraemon at source 23 and matched the previous build's 12
+thumbnail files and 24 Doraemon and VXP browser entries in order. The
+VMM still saved one canonical Doraemon declaration and was rejected with
+the pack disabled. Separate startup runs using Doraemon at source 2 or
+source 6 emitted the expected duplicate-ID and reserved-ID diagnostics.
+
+Fifteen selected x64 tests, nine x86 tests and nine Studio package
+workflow checks passed. Five VMM exports retained their dependency names,
+order and archive hashes. The changed C source and fixture compiled in
+strict C89 mode for Windows x86 and Linux x64. Both hosts matched their
+previous storyboard VMM seek images pixel for pixel and all 32 frame
+positions in the retained retail scene-cut trace. Studio matched all
+four retail sound requests. Marcus was relaunched. Evidence is in
+`tmp/c89-stock-products`.
