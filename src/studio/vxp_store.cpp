@@ -24,19 +24,6 @@ bool HashIdentity(const std::string &hash)
     return mm_sha256_text_valid(hash.data(), hash.size()) != 0;
 }
 
-fs::path Checked(const fs::path &root, const std::string &hash)
-{
-    Require(HashIdentity(hash), "Invalid VXP installation identity");
-    auto path = root / hash;
-    Require(!fs::is_symlink(path), "VXP installation is a symbolic link");
-    Require(fs::weakly_canonical(path).parent_path() == fs::canonical(root), "VXP installation escaped its store");
-    return path;
-}
-MMWide FileBytes(std::uintmax_t bytes)
-{
-    return {static_cast<MMU32>(bytes & 0xffffffffU), static_cast<MMI32>(bytes >> 32)};
-}
-
 [[noreturn]] void ThrowCatalogError(const MMVxpDbError &error)
 {
     if (error.memory)
@@ -66,61 +53,6 @@ std::string ManifestHash(const Json &manifest, const std::string &leaf)
     return hash;
 }
 
-std::string Stamp(const fs::path &path)
-{
-    return std::to_string(fs::last_write_time(path).time_since_epoch().count());
-}
-bool VerifyFiles(const fs::path &root, const std::string &hash, MMVxpFiles *files, bool force)
-{
-    struct FileAccess
-    {
-        fs::path directory, path;
-        std::string stamp;
-        std::exception_ptr error;
-    } access{Checked(root, hash), {}, {}, {}};
-    const MMVxpFileServices services{&access,
-        [](void *context, const MMVxpFile *file, MMVxpFileObservation *observation) noexcept -> int {
-            auto &state = *static_cast<FileAccess *>(context);
-            try
-            {
-                state.path = state.directory / fs::u8path(file->filename);
-                if (fs::is_symlink(state.path) || !fs::is_regular_file(state.path))
-                    return 0;
-                const auto bytes = FileBytes(fs::file_size(state.path));
-                if (mm_wide_compare(file->bytes, bytes))
-                    return 0;
-                state.stamp = Stamp(state.path);
-                *observation = {bytes, state.stamp.c_str()};
-                return 1;
-            }
-            catch (...) { state.error = std::current_exception(); return 0; }
-        },
-        [](void *context, const MMVxpFile *, char *output) noexcept -> int {
-            auto &state = *static_cast<FileAccess *>(context);
-            try
-            {
-                return mm_vxp_file_digest(state.path.u8string().c_str(), output);
-            }
-            catch (...) { state.error = std::current_exception(); return 0; }
-        }};
-    int changed;
-    const auto result = mm_vxp_files_verify(files, force, &services, &changed);
-    if (access.error)
-        std::rethrow_exception(access.error);
-    switch (result)
-    {
-    case MM_VXP_FILES_OK: return changed != 0;
-    case MM_VXP_FILES_EMPTY: throw std::runtime_error("Installed VXP has no cached files");
-    case MM_VXP_FILES_INVALID: throw std::runtime_error("Invalid VXP cached filename or hash");
-    case MM_VXP_FILES_MISSING: throw std::runtime_error("Installed VXP content is missing or changed: " + access.path.u8string());
-    case MM_VXP_FILES_HASH_READ: throw std::runtime_error("Cannot hash file: " + access.path.u8string());
-    case MM_VXP_FILES_HASH_CHANGED: throw std::runtime_error("Installed VXP content has changed: " + access.path.u8string());
-    case MM_VXP_FILES_UNSTABLE: throw std::runtime_error("Installed VXP changed during verification");
-    case MM_VXP_FILES_MEMORY: throw std::bad_alloc();
-    }
-    throw std::runtime_error("Cannot verify VXP files");
-}
-
 struct InstallAccess
 {
     const fs::path &root;
@@ -141,10 +73,6 @@ struct InstallAccess
     MMVxpInstallServices Services()
     {
         return {this,
-            [](void *context, const char *hash) noexcept -> int {
-                auto &store = *static_cast<InstallAccess *>(context);
-                return store.Call(-1, [&] { return fs::exists(Checked(store.root, hash)); });
-            },
             [](void *context, const char *path) noexcept -> int {
                 auto &store = *static_cast<InstallAccess *>(context);
                 return store.Call(0, [&] { store.manifest = ReadManifest(fs::u8path(path)); return 1; });
@@ -157,10 +85,6 @@ struct InstallAccess
                     return 1;
                 });
             },
-            [](void *context, const char *hash, MMVxpFiles *files) noexcept -> int {
-                auto &store = *static_cast<InstallAccess *>(context);
-                return store.Call(0, [&] { VerifyFiles(store.root, hash, files, true); return 1; });
-            },
             [](void *context, const char *name) noexcept {
                 auto &store = *static_cast<InstallAccess *>(context);
                 try { throw std::runtime_error(std::string("A different VXP with this name is already installed: ") + name); }
@@ -169,6 +93,23 @@ struct InstallAccess
             &hooks};
     }
 };
+
+[[noreturn]] void ThrowVerification(const MMVxpInstallResult &result, const fs::path &root)
+{
+    const char *message;
+    switch (result.verification)
+    {
+    case MM_VXP_FILES_EMPTY: throw std::runtime_error("Installed VXP has no cached files");
+    case MM_VXP_FILES_INVALID: throw std::runtime_error("Invalid VXP cached filename or hash");
+    case MM_VXP_FILES_UNSTABLE: throw std::runtime_error("Installed VXP changed during verification");
+    case MM_VXP_FILES_MEMORY: throw std::bad_alloc();
+    case MM_VXP_FILES_MISSING: message = "Installed VXP content is missing or changed: "; break;
+    case MM_VXP_FILES_HASH_READ: message = "Cannot hash file: "; break;
+    case MM_VXP_FILES_HASH_CHANGED: message = "Installed VXP content has changed: "; break;
+    default: throw std::runtime_error("Cannot verify VXP files");
+    }
+    throw std::runtime_error(message + (root / result.hash).u8string() + "/" + result.failed_filename);
+}
 
 void CheckInstall(MMVxpInstallStatus status, const MMVxpInstallResult &result, const MMVxpDatabase *database,
                   const InstallAccess &access)
@@ -205,6 +146,8 @@ void CheckInstall(MMVxpInstallStatus status, const MMVxpInstallResult &result, c
         break;
     case MM_VXP_INSTALL_INVALID_ID: throw std::runtime_error("Invalid VXP installation identity");
     case MM_VXP_INSTALL_ARCHIVE: throw std::runtime_error("Cannot open installed VXP archive");
+    case MM_VXP_INSTALL_LOCATION: throw std::runtime_error("Invalid VXP installation directory");
+    case MM_VXP_INSTALL_VERIFY: ThrowVerification(result, access.root);
     case MM_VXP_INSTALL_HOST: break;
     }
     throw std::runtime_error("Cannot install VXP package");
@@ -341,26 +284,21 @@ Installation Store::Resolve(std::string hash, bool forceValidation)
     Require(HashIdentity(hash), "VXP is not installed");
     auto slot = mm_vmm_package_catalog_find(identities.get(), hash.c_str());
     Require(slot != MM_VMM_NO_CATALOG_ENTRY, "VXP is not installed");
-    if (!entries[slot].error.empty())
+    const bool retryable = !entries[slot].error.empty();
+    InstallAccess access(root);
+    const auto services = access.Services();
+    MMVxpInstallResult outcome;
+    MMVxpFiles *records = nullptr;
+    const auto status = mm_vxp_resolve_installation(catalog.get(), root.u8string().c_str(), hash.c_str(),
+                                                   retryable, forceValidation, &services, &records, &outcome);
+    CheckInstall(status, outcome, catalog.get(), access);
+    PackageFiles files(records, mm_vxp_files_close);
+    if (retryable)
     {
-        // A failed legacy metadata import must not permanently poison a package
-        // that has since been repaired or reinstalled at its original location.
-        InstallAccess access(root);
-        const auto services = access.Services();
-        MMVxpInstallResult result;
-        const auto status = mm_vxp_repair_installation(catalog.get(), root.u8string().c_str(), hash.c_str(),
-                                                       &services, &result);
-        CheckInstall(status, result, catalog.get(), access);
         ReloadCatalog();
         slot = mm_vmm_package_catalog_find(identities.get(), hash.c_str());
         Require(slot != MM_VMM_NO_CATALOG_ENTRY, "VXP is not installed");
-        forceValidation = false;
     }
-    auto *records = mm_vxp_db_files(catalog.get(), hash.c_str());
-    CheckCatalog(*catalog, records != nullptr);
-    PackageFiles files(records, mm_vxp_files_close);
-    if (VerifyFiles(root, hash, files.get(), forceValidation))
-        CheckCatalog(*catalog, mm_vxp_db_verified(catalog.get(), hash.c_str(), files.get()));
     auto result = entries[slot];
     result.files = std::move(files);
     return result;

@@ -241,7 +241,30 @@ done:
     return result;
 }
 
-static MMNativeInputStatus open_input(MMNativeInput *input, const char *path, int nofollow)
+static void file_stamp(FILETIME time, char *stamp)
+{
+    ULARGE_INTEGER ticks;
+    char reversed[20];
+    size_t count = 0;
+    ticks.LowPart = time.dwLowDateTime;
+    ticks.HighPart = time.dwHighDateTime;
+    /* Match the decimal FILETIME stamps from the Windows C++ store. */
+    if (ticks.HighPart & 0x80000000UL)
+    {
+        *stamp++ = '-';
+        ticks.QuadPart = 0 - ticks.QuadPart;
+    }
+    do
+    {
+        reversed[count++] = (char)('0' + ticks.QuadPart % 10);
+        ticks.QuadPart /= 10;
+    } while (ticks.QuadPart);
+    while (count)
+        *stamp++ = reversed[--count];
+    *stamp = 0;
+}
+
+static MMNativeInputStatus open_input(MMNativeInput *input, const char *path, int nofollow, char *stamp)
 {
     WCHAR *wide = wide_path(path, NULL);
     HANDLE file;
@@ -272,17 +295,42 @@ static MMNativeInputStatus open_input(MMNativeInput *input, const char *path, in
         return MM_NATIVE_INPUT_ERROR;
     }
     input->file = file;
+    if (stamp)
+    {
+        length.LowPart = info.nFileSizeLow;
+        length.HighPart = (LONG)info.nFileSizeHigh;
+        file_stamp(info.ftLastWriteTime, stamp);
+    }
     input->length.low = length.LowPart;
     input->length.high = length.HighPart;
     return MM_NATIVE_INPUT_FOUND;
 }
 
 MMNativeInputStatus mm_native_input_open_status(MMNativeInput *input, const char *path)
-{ return open_input(input, path, 0); }
+{ return open_input(input, path, 0, NULL); }
 int mm_native_input_open(MMNativeInput *input, const char *path)
 { return mm_native_input_open_status(input, path) == MM_NATIVE_INPUT_FOUND; }
 int mm_native_input_open_nofollow(MMNativeInput *input, const char *path)
-{ return open_input(input, path, 1) == MM_NATIVE_INPUT_FOUND; }
+{ return open_input(input, path, 1, NULL) == MM_NATIVE_INPUT_FOUND; }
+
+int mm_native_input_open_observed(MMNativeInput *input, const char *path, char stamp[MM_NATIVE_INPUT_STAMP_CAPACITY])
+{ return open_input(input, path, 1, stamp) == MM_NATIVE_INPUT_FOUND; }
+
+MMNativeInputStatus mm_native_directory_status_utf8(const char *path)
+{
+    WCHAR *wide = wide_path(path, NULL);
+    DWORD attributes, error;
+    if (!wide)
+        return MM_NATIVE_INPUT_ERROR;
+    attributes = GetFileAttributesW(wide);
+    error = GetLastError();
+    free(wide);
+    if (attributes != INVALID_FILE_ATTRIBUTES)
+        return (attributes & FILE_ATTRIBUTE_DIRECTORY) && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+            ? MM_NATIVE_INPUT_FOUND : MM_NATIVE_INPUT_ERROR;
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND
+        ? MM_NATIVE_INPUT_MISSING : MM_NATIVE_INPUT_ERROR;
+}
 
 int mm_native_input_read_block(void *file, MMWide position, void *bytes, MMU32 count)
 {

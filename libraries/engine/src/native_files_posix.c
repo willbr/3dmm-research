@@ -237,7 +237,7 @@ MMNativeFileMatch mm_native_file_match_utf8(void *source_file, const char *sourc
     return status == MM_NATIVE_FOUND && identical_file(&input, &target) ? MM_NATIVE_FILE_SAME : MM_NATIVE_FILE_DISTINCT;
 }
 
-static MMNativeInputStatus open_input(MMNativeInput *input, const char *path, int nofollow)
+static MMNativeInputStatus open_input(MMNativeInput *input, const char *path, int nofollow, char *stamp)
 {
     struct stat status;
     int fd, flags = O_RDONLY | O_NONBLOCK | (nofollow ? O_NOFOLLOW : 0);
@@ -257,15 +257,37 @@ static MMNativeInputStatus open_input(MMNativeInput *input, const char *path, in
     input->file = file_handle(fd);
     input->length.low = (MMU32)status.st_size;
     input->length.high = (MMI32)((status.st_size >> 16) >> 16);
+    if (stamp)
+    {
+#ifdef __APPLE__
+        const struct timespec modified = status.st_mtimespec;
+#else
+        const struct timespec modified = status.st_mtim;
+#endif
+        /* Keep a stable OS stamp across C++ filesystem clock epochs. */
+        sprintf(stamp, "P%08lx%08lx.%09lu", (unsigned long)(MMU32)((modified.tv_sec >> 16) >> 16),
+                (unsigned long)(MMU32)modified.tv_sec, (unsigned long)modified.tv_nsec);
+    }
     return MM_NATIVE_INPUT_FOUND;
 }
 
 MMNativeInputStatus mm_native_input_open_status(MMNativeInput *input, const char *path)
-{ return open_input(input, path, 0); }
+{ return open_input(input, path, 0, NULL); }
 int mm_native_input_open(MMNativeInput *input, const char *path)
 { return mm_native_input_open_status(input, path) == MM_NATIVE_INPUT_FOUND; }
 int mm_native_input_open_nofollow(MMNativeInput *input, const char *path)
-{ return open_input(input, path, 1) == MM_NATIVE_INPUT_FOUND; }
+{ return open_input(input, path, 1, NULL) == MM_NATIVE_INPUT_FOUND; }
+
+int mm_native_input_open_observed(MMNativeInput *input, const char *path, char stamp[MM_NATIVE_INPUT_STAMP_CAPACITY])
+{ return open_input(input, path, 1, stamp) == MM_NATIVE_INPUT_FOUND; }
+
+MMNativeInputStatus mm_native_directory_status_utf8(const char *path)
+{
+    struct stat status;
+    if (!lstat(path, &status))
+        return S_ISDIR(status.st_mode) ? MM_NATIVE_INPUT_FOUND : MM_NATIVE_INPUT_ERROR;
+    return errno == ENOENT ? MM_NATIVE_INPUT_MISSING : MM_NATIVE_INPUT_ERROR;
+}
 
 int mm_native_input_read_block(void *file, MMWide position, void *bytes, MMU32 count)
 {

@@ -559,6 +559,12 @@ void CatalogTests(const fs::path &root)
     Check(mm_vmm_package_catalog_count(catalog) == 0);
     const auto one = store.Install(V::WholeFile(root / "one.vxp"));
     const auto two = store.Install(V::WholeFile(root / "two.vxp"));
+#if defined(_WIN32) && defined(_MSVC_STL_VERSION)
+    // Older Windows catalogues stored the MSVC filesystem clock count directly.
+    const auto *fingerprint = mm_vxp_files_find(one.files.get(), "fixture.3cn");
+    const auto legacyStamp = fs::last_write_time(one.MemberPath("fixture.3cn")).time_since_epoch().count();
+    Check(fingerprint && fingerprint->verified && fingerprint->stamp == std::to_string(legacyStamp));
+#endif
     Check(catalog == store.CatalogSnapshot() && mm_vmm_package_catalog_count(catalog) == 2);
     Check(mm_vmm_package_catalog_at(catalog, 0)->id == one.hash &&
           mm_vmm_package_catalog_at(catalog, 1)->id == two.hash);

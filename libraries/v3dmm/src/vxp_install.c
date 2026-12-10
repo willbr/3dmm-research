@@ -33,7 +33,7 @@ static int digest_input(const MMNativeInput *input, char digest[MM_SHA256_TEXT_B
     return 1;
 }
 
-int mm_vxp_file_digest(const char *path, char digest[MM_SHA256_TEXT_BYTES])
+static int digest_file(const char *path, char digest[MM_SHA256_TEXT_BYTES])
 {
     MMNativeInput input = {0};
     int ok;
@@ -59,6 +59,77 @@ static char *path_buffer(const char *directory, size_t leaf_capacity, char **lea
         path[prefix++] = mm_native_separator();
     *leaf = path + prefix;
     return path;
+}
+
+static MMVxpInstallStatus installed_directory(const char *root, const char *hash, char **directory, int *present)
+{
+    char *leaf;
+    MMNativeInputStatus status;
+    if (!mm_sha256_text_valid(hash, strlen(hash)))
+        return MM_VXP_INSTALL_INVALID_ID;
+    *directory = path_buffer(root, MM_SHA256_TEXT_BYTES, &leaf);
+    if (!*directory)
+        return MM_VXP_INSTALL_MEMORY;
+    strcpy(leaf, hash);
+    status = mm_native_directory_status_utf8(*directory);
+    *present = status == MM_NATIVE_INPUT_FOUND;
+    return status == MM_NATIVE_INPUT_ERROR ? MM_VXP_INSTALL_LOCATION : MM_VXP_INSTALL_OK;
+}
+
+typedef struct InstalledFiles
+{
+    MMNativeInput input;
+    char *path, *leaf;
+    char stamp[MM_NATIVE_INPUT_STAMP_CAPACITY];
+} InstalledFiles;
+
+static int observe_file(void *context, const MMVxpFile *file, MMVxpFileObservation *observation)
+{
+    InstalledFiles *access = context;
+    mm_native_input_close(&access->input);
+    strcpy(access->leaf, file->filename);
+    if (!mm_native_input_open_observed(&access->input, access->path, access->stamp))
+        return 0;
+    observation->bytes = access->input.length;
+    observation->stamp = access->stamp;
+    return 1;
+}
+
+static int digest_observed(void *context, const MMVxpFile *file, char *digest)
+{
+    InstalledFiles *access = context;
+    (void)file;
+    return digest_input(&access->input, digest);
+}
+
+static MMVxpInstallStatus verify_directory(const char *directory, MMVxpFiles *files, int force, int *changed,
+                                           MMVxpInstallResult *result)
+{
+    InstalledFiles access = {0};
+    MMVxpFileServices services = {NULL, observe_file, digest_observed};
+    size_t i, capacity = 1;
+    if (mm_native_directory_status_utf8(directory) == MM_NATIVE_INPUT_ERROR)
+        return MM_VXP_INSTALL_LOCATION;
+    for (i = 0; i < mm_vxp_files_count(files); ++i)
+    {
+        const size_t bytes = strlen(mm_vxp_files_at(files, i)->filename) + 1;
+        if (bytes > capacity)
+            capacity = bytes;
+    }
+    access.path = path_buffer(directory, capacity, &access.leaf);
+    if (!access.path)
+        return MM_VXP_INSTALL_MEMORY;
+    *access.leaf = 0;
+    services.context = &access;
+    result->verification = mm_vxp_files_verify(files, force, &services, changed);
+    if (result->verification != MM_VXP_FILES_OK)
+    {
+        strncpy(result->failed_filename, access.leaf, sizeof(result->failed_filename) - 1);
+        result->failed_filename[sizeof(result->failed_filename) - 1] = 0;
+    }
+    mm_native_input_close(&access.input);
+    free(access.path);
+    return result->verification == MM_VXP_FILES_OK ? MM_VXP_INSTALL_OK : MM_VXP_INSTALL_VERIFY;
 }
 
 typedef struct FileRecords
@@ -279,19 +350,16 @@ static MMVxpInstallStatus inspect_installed(const char *directory, const char *h
 static MMVxpInstallStatus inspect_hash(const char *root, const char *hash, const MMVxpInstallServices *services,
     MMVxpInstallResult *result, MMVxpPackage *metadata, MMVxpFiles **files)
 {
-    char *path, *leaf;
+    char *path = NULL;
     MMVxpInstallStatus status;
+    int present;
     memset(result, 0, sizeof(*result));
-    if (!mm_sha256_text_valid(hash, strlen(hash)))
-        return MM_VXP_INSTALL_INVALID_ID;
-    if (services->location(services->context, hash) < 0)
-        return MM_VXP_INSTALL_HOST;
-    memcpy(result->hash, hash, sizeof(result->hash));
-    path = path_buffer(root, sizeof(result->hash), &leaf);
-    if (!path)
-        return MM_VXP_INSTALL_MEMORY;
-    strcpy(leaf, hash);
-    status = inspect_installed(path, hash, services, result, metadata, files);
+    status = installed_directory(root, hash, &path, &present);
+    if (status == MM_VXP_INSTALL_OK)
+    {
+        memcpy(result->hash, hash, sizeof(result->hash));
+        status = inspect_installed(path, hash, services, result, metadata, files);
+    }
     free(path);
     return status;
 }
@@ -330,23 +398,48 @@ MMVxpInstallStatus mm_vxp_import_legacy_installation(const char *root, const cha
     return status;
 }
 
-MMVxpInstallStatus mm_vxp_repair_installation(MMVxpDatabase *db, const char *root, const char *hash,
-                                             const MMVxpInstallServices *services, MMVxpInstallResult *result)
+MMVxpInstallStatus mm_vxp_resolve_installation(MMVxpDatabase *db, const char *root, const char *hash,
+    int retryable, int force, const MMVxpInstallServices *services, MMVxpFiles **output, MMVxpInstallResult *result)
 {
     MMVxpPackage metadata = {0};
     MMVxpFiles *files = NULL;
-    int enabled;
-    MMVxpInstallStatus status = inspect_hash(root, hash, services, result, &metadata, &files);
-    if (status == MM_VXP_INSTALL_OK)
+    MMVxpInstallStatus status;
+    char *directory = NULL;
+    int present, enabled, changed;
+    memset(result, 0, sizeof(*result));
+    status = installed_directory(root, hash, &directory, &present);
+    if (status != MM_VXP_INSTALL_OK)
+        goto done;
+    memcpy(result->hash, hash, sizeof(result->hash));
+    if (retryable)
+        status = inspect_installed(directory, hash, services, result, &metadata, &files);
+    else
     {
-        const MMVxpInstallation entry = catalogue_row(&metadata, hash, 0, "");
-        if (!services->verify(services->context, hash, files))
-            status = MM_VXP_INSTALL_HOST;
-        else if (!mm_vxp_db_repair(db, &entry, files, &enabled))
+        files = mm_vxp_db_files(db, hash);
+        if (!files)
             status = MM_VXP_INSTALL_DATABASE;
     }
-    mm_vxp_files_close(files);
+    if (status != MM_VXP_INSTALL_OK)
+        goto done;
+    status = verify_directory(directory, files, force || retryable, &changed, result);
+    if (status != MM_VXP_INSTALL_OK)
+        goto done;
+    if (retryable)
+    {
+        const MMVxpInstallation entry = catalogue_row(&metadata, hash, 0, "");
+        if (!mm_vxp_db_repair(db, &entry, files, &enabled))
+            status = MM_VXP_INSTALL_DATABASE;
+    }
+    else if (changed && !mm_vxp_db_verified(db, hash, files))
+        status = MM_VXP_INSTALL_DATABASE;
+
+done:
+    if (status == MM_VXP_INSTALL_OK)
+        *output = files;
+    else
+        mm_vxp_files_close(files);
     mm_vxp_dispose(&metadata);
+    free(directory);
     return status;
 }
 
@@ -380,9 +473,9 @@ MMVxpInstallStatus mm_vxp_install(MMVxpDatabase *db, const char *root, const MMV
     MMVxpInstallStatus status;
     MMVxpInstallation entry;
     MMVxpFiles *verified, *recovered = NULL;
-    char *destination = NULL, *destination_leaf;
+    char *destination = NULL;
     MMWide length;
-    int stage_status, archive_written = 0, extracted = 0, manifest_written = 0, published = 0, present, created;
+    int stage_status, archive_written = 0, extracted = 0, manifest_written = 0, published = 0, present, created, changed;
 
     memset(result, 0, sizeof(*result));
     if (!input || !input->archive)
@@ -410,7 +503,7 @@ MMVxpInstallStatus mm_vxp_install(MMVxpDatabase *db, const char *root, const MMV
     loaded = mm_vmm_package_metadata(package);
     length = mm_vmm_source_length(staged);
     status = MM_VXP_INSTALL_HASH;
-    if (!mm_vxp_file_digest(mm_native_stage_path(stage), result->hash))
+    if (!digest_file(mm_native_stage_path(stage), result->hash))
         goto done;
     existing = mm_vmm_package_catalog_match(installed, loaded->name, NULL);
     if (existing)
@@ -424,15 +517,9 @@ MMVxpInstallStatus mm_vxp_install(MMVxpDatabase *db, const char *root, const MMV
         }
         goto done;
     }
-    present = services->location(services->context, result->hash);
-    status = MM_VXP_INSTALL_HOST;
-    if (present < 0)
+    status = installed_directory(root, result->hash, &destination, &present);
+    if (status != MM_VXP_INSTALL_OK)
         goto done;
-    status = MM_VXP_INSTALL_MEMORY;
-    destination = path_buffer(root, sizeof(result->hash), &destination_leaf);
-    if (!destination)
-        goto done;
-    strcpy(destination_leaf, result->hash);
 
     if (!present)
     {
@@ -464,10 +551,11 @@ MMVxpInstallStatus mm_vxp_install(MMVxpDatabase *db, const char *root, const MMV
         published = mm_native_directory_publish_utf8(mm_native_stage_directory(stage), destination);
         if (!published)
         {
-            present = services->location(services->context, result->hash);
-            status = present < 0 ? MM_VXP_INSTALL_HOST : MM_VXP_INSTALL_PUBLISH;
-            if (present <= 0)
+            const MMNativeInputStatus location = mm_native_directory_status_utf8(destination);
+            status = location == MM_NATIVE_INPUT_ERROR ? MM_VXP_INSTALL_LOCATION : MM_VXP_INSTALL_PUBLISH;
+            if (location != MM_NATIVE_INPUT_FOUND)
                 goto done;
+            present = 1;
         }
     }
     verified = files.files;
@@ -481,8 +569,8 @@ MMVxpInstallStatus mm_vxp_install(MMVxpDatabase *db, const char *root, const MMV
     }
     else
         mm_vxp_files_sort(verified);
-    status = MM_VXP_INSTALL_HOST;
-    if (!services->verify(services->context, result->hash, verified))
+    status = verify_directory(destination, verified, 1, &changed, result);
+    if (status != MM_VXP_INSTALL_OK)
         goto done;
     entry = catalogue_row(&metadata, result->hash, 1, "");
     status = MM_VXP_INSTALL_DATABASE;

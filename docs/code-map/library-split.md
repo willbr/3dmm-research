@@ -3566,7 +3566,7 @@ transaction handling for installed VXP packages. A single read snapshot
 supplies the package manager, identity matching and ordered member lists.
 The database publishes legacy imports, new packages, repairs, enable flags
 and fingerprint changes atomically. Repair preserves catalogue position and
-the current enable flag. The host supplies native paths, file timestamps,
+the current enable flag. The host supplies the canonical store path
 and legacy JSON data.
 
 `vxp_install.c` owns the retained input copy, the private installation
@@ -3582,7 +3582,13 @@ records from its original directory slots, and asks the host for the
 legacy manifest hashes. Migration records an inspection failure with
 the package's available labels and an empty file list. Repair uses
 those same file records for a forced fingerprint check before writing
-the replacement row. The host reads legacy JSON and presents diagnostics.
+the replacement row. Ordinary resolution supplies its stored file rows
+to the same verifier. Native file services check the installation
+directory and observe each regular file by handle. After hashing the
+observed file, they reopen the leaf to confirm its size and timestamp.
+Windows retains the previous decimal FILETIME stamp. POSIX writes a
+clock-independent seconds and nanoseconds stamp after verification.
+The host reads legacy JSON and presents diagnostics.
 
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,

@@ -47512,3 +47512,32 @@ comparison statuses matched suite `20261210T120725Z-9bc0696e`. The existing
 sampled-audio and timing differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-native-vxp-repair`.
+
+## C89 VXP resolution and native fingerprints (10 December 2026)
+
+The native store now loads, verifies and publishes persisted fingerprints
+for ordinary resolution and retryable repairs. Native input services
+observe file size and modification time by handle, and hashing reads
+the observed handle. The Windows format test compared that stamp to the
+previous MSVC filesystem clock count. Studio and Marcus mounted assets
+from copies of the preceding build's SQLite catalogue and retained all
+six Windows fingerprint rows. The POSIX file and resolver sources
+cross-compiled in strict C89 for Linux, where older clock encodings
+trigger verification before the new native stamp is saved.
+
+All 49 selected SDL x64 checks and eight headless Marcus checks passed.
+The x86 engine, strict C89, VXP database, Marcus content and VMM checks
+also passed. Studio's nine workflows reproduced six VMM files and three
+installed VXP manifests byte for byte. The Marcus non-ASCII workspace
+checks reproduced six sound saves, 48 storyboard payloads and child
+links, seven seek images, four scene ranges and dependency order.
+Marcus relaunched after rebuilding.
+
+Generated reference executables were compressed in place for disk
+space. Retail suite `20261210T122732Z-6569e44a` completed all 18 runs,
+including 12 fresh Studio and Marcus captures. All 136 seek results
+and 54 comparison statuses matched suite `20261210T121915Z-6b04138a`.
+The existing sampled-audio and timing differences and inconclusive
+comparisons persisted.
+
+Evidence is in `tmp/c89-native-vxp-resolve`.

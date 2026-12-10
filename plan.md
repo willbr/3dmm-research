@@ -5766,8 +5766,7 @@ It reuses verified fingerprints when file size and the saved timestamp
 still match, and checks the timestamp again after hashing. A failed check
 leaves the previous fingerprints intact. Studio and Marcus mount from the
 verified native records, and privately extracted VMM packages use the same
-member representation. Native file reads produce the hashes. The host
-supplies filesystem observations.
+member representation. Native file reads produce the hashes.
 
 The C89 VXP database now owns schema checks, atomic migration, ordered
 catalogue reads, install and repair writes, enable changes, and fingerprint
@@ -5789,9 +5788,16 @@ labels when a manifest fails. Repair verifies the full package before
 publishing replacement records and preserves the current enable flag
 and catalogue position.
 
-Next, move normal installed-package resolution and the remaining
-filesystem observations into the native store while preserving access
-to existing catalogues.
+C89 now resolves ordinary installed packages and repairs through the
+same verification path. Native file services observe file size and
+timestamp, hash the observed handle when required, and check the leaf
+again afterward. The store writes new fingerprints only after the
+whole package verifies. Windows keeps the existing FILETIME text.
+Other POSIX clock encodings trigger verification before the native
+timestamp is saved.
+
+Next, move legacy catalogue and manifest decoding into the native
+store while preserving the existing JSON and SQLite formats.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
