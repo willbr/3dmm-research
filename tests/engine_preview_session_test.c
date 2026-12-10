@@ -702,6 +702,77 @@ static void camera_edit_tests(void)
     assert(edit.scene == 10 && edit.frame == -2 && edit.camera == 0);
 }
 
+typedef struct SceneViewFixture
+{
+    MMU32 camera;
+    int seeks, reject_opening;
+} SceneViewFixture;
+
+static int seek_view_camera(void *context, MMU32 camera)
+{
+    SceneViewFixture *fixture = context;
+    ++fixture->seeks;
+    fixture->camera = camera;
+    return camera != 1 || !fixture->reject_opening;
+}
+
+static void restore_scene_view_tests(void)
+{
+    const MMPreviewSessionServices dispose = {0};
+    const MMMovieCameraEdit opening = {12, MM_SCENE_OPENING_CAMERA_FRAME, 1};
+    const MMMovieCameraEdit later = {12, 3, 2}, other = {13, MM_SCENE_OPENING_CAMERA_FRAME, 99};
+    MMMovieSceneRange range = {12, -1, 6};
+    SceneViewFixture fixture = {0};
+    MMPreviewLiveServices seek = {0};
+    MMMovieCameraJournal cameras;
+    MMPreviewSession p;
+    const MMPreviewLiveCamera *track;
+    int stops = 0;
+    assert(mm_preview_session_init(&p, NULL) && mm_movie_camera_journal_init(&cameras, NULL));
+    seek.context = &fixture;
+    seek.camera = seek_view_camera;
+    p.live.status.ready = p.live.status.scene = p.live.status.timeline = p.live.status.background = 1;
+    p.live.status.asset_number = 12;
+    p.live.status.camera_count = 3;
+    p.live.original_first = p.live.status.first = 1;
+    p.live.original_last = p.live.status.last = 5;
+    assert(mm_preview_live_camera_add(&p.live, 1, 0) == MM_PREVIEW_LIVE_OK &&
+           mm_preview_live_camera_add(&p.live, 4, 2) == MM_PREVIEW_LIVE_OK);
+    assert(mm_preview_live_seal(&p.live) == MM_PREVIEW_LIVE_OK);
+    assert(mm_preview_live_range(&p.live, -2, 8) == MM_PREVIEW_LIVE_OK);
+    p.live.status.frame = p.live.publication.frame = -2;
+    p.playback.presentation.cursor.finished = 1;
+    p.playback.presentation.frames.presented_scene = 0;
+    p.playback.audio.context = &stops;
+    p.playback.audio.stop = record_stop;
+    assert(mm_movie_camera_journal_set(&cameras, &other) && mm_movie_camera_journal_set(&cameras, &later) &&
+           mm_movie_camera_journal_set(&cameras, &opening));
+
+    range.scene = 13;
+    assert(mm_preview_session_restore_scene_view(&p, &range, &cameras, &seek) == MM_PREVIEW_LIVE_SCENE && !fixture.seeks);
+    range.scene = 12;
+    fixture.reject_opening = 1;
+    assert(mm_preview_session_restore_scene_view(&p, &range, &cameras, &seek) == MM_PREVIEW_LIVE_CAMERA);
+    assert(fixture.seeks == 2 && !fixture.camera && p.live.publication.frame == -2);
+    assert(p.live.status.ready && p.live.status.first == -2 && p.live.status.last == 8 && p.live.status.frame == -2);
+    track = (const MMPreviewLiveCamera *)p.live.cameras.storage.buffers[0].data;
+    assert(p.live.cameras.count == 2 && track[0].frame == -2 && track[1].frame == 4);
+    assert(p.playback.presentation.frames.presented_scene == 0);
+
+    fixture.reject_opening = 0;
+    assert(mm_preview_session_restore_scene_view(&p, &range, &cameras, &seek) == MM_PREVIEW_LIVE_OK);
+    assert(fixture.seeks == 3 && fixture.camera == 1 && p.live.status.current_camera == 1);
+    assert(p.live.status.first == -1 && p.live.status.last == 6 && p.live.status.frame == -1);
+    track = (const MMPreviewLiveCamera *)p.live.cameras.storage.buffers[0].data;
+    assert(p.live.cameras.count == 3 && track[0].frame == -1 && track[1].frame == 3 && track[2].frame == 4);
+    assert(!stops && p.playback.presentation.cursor.finished && p.playback.presentation.frames.presented_scene == -1);
+
+    assert(mm_preview_session_restore_scene_view(&p, &range, NULL, &seek) == MM_PREVIEW_LIVE_OK);
+    assert(!fixture.camera && p.live.cameras.count == 2 && !stops);
+    mm_movie_camera_journal_dispose(&cameras);
+    mm_preview_session_dispose(&p, &dispose);
+}
+
 typedef struct RangeExtensionFixture
 {
     MMPreviewSession *session;
@@ -1258,6 +1329,7 @@ int main(int argc, char **argv)
     open_file_tests(argv[1]);
     source_tests(argv[1], argv[2]);
     camera_edit_tests();
+    restore_scene_view_tests();
     range_extension_tests();
     seek_schedule_tests();
     playback_poll_tests();

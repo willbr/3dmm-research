@@ -24,7 +24,9 @@ struct MMPreviewSessionPresentationHost;
 struct MMPreviewSessionServices;
 struct MMPreviewLiveDefinitions;
 struct MMPreviewLiveStatus;
+struct MMMovieCameraJournal;
 struct MMMovieSceneJournal;
+struct MMMovieSceneRange;
 struct MMMovieTextDescription;
 struct MMMovieActorTrackJournal;
 struct MMMovieActorPlacement;
@@ -136,6 +138,10 @@ int mm_preview_frame_camera_projection(const struct MMPreviewSession *, MMU32 ca
 /* Apply a staged camera track, recovering the previous view on failure.
  * Returns an MM_PREVIEW_LIVE status. */
 int mm_preview_frame_apply_camera_edits(struct MMPreviewSession *, const MMPreviewLiveCameraEdits *);
+/* Restore an attached file scene's range and camera track in one operation.
+ * Returns an MM_PREVIEW_LIVE status. */
+int mm_preview_frame_restore_scene_view(struct MMPreviewSession *, const struct MMMovieSceneRange *,
+                                        const struct MMMovieCameraJournal *);
 /* Author a camera at the current frame of the selected saved scene. */
 int mm_preview_frame_set_camera(struct MMPreviewSession *, MMU32 camera);
 /* Set the selected scene's bounds, retaining the original frames and any

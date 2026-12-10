@@ -805,6 +805,25 @@ int mm_preview_session_apply_camera_edits(MMPreviewSession *p, const MMPreviewLi
     return apply_scene_view(p, view->first, view->last, view->frame, edits, services, recovery, NULL, NULL);
 }
 
+static int apply_journal_view(MMPreviewSession *p, const MMMovieSceneRange *range, MMI32 frame,
+                              const MMMovieCameraJournal *journal, const MMPreviewLiveServices *services,
+                              void *context, void (*rollback)(void *))
+{
+    MMPreviewLiveCameraEdits cameras = {0};
+    if (journal)
+        cameras = mm_movie_camera_journal_preview(journal, range->scene);
+    return apply_scene_view(p, range->first, range->last, frame, &cameras, services, services, context, rollback);
+}
+
+int mm_preview_session_restore_scene_view(MMPreviewSession *p, const MMMovieSceneRange *range,
+                                          const MMMovieCameraJournal *cameras, const MMPreviewLiveServices *services)
+{
+    const MMPreviewLiveStatus *live = &p->live.status;
+    if (live->asset_number != range->scene)
+        return MM_PREVIEW_LIVE_SCENE;
+    return apply_journal_view(p, range, live->frame, cameras, services, NULL, NULL);
+}
+
 static int apply_scene_edits(MMPreviewSession *p, MMU32 scene, const MMMovieSceneJournal *journal,
                              int opening, const MMPreviewLiveServices *services, void *context, void (*rollback)(void *))
 {
@@ -813,13 +832,15 @@ static int apply_scene_edits(MMPreviewSession *p, MMU32 scene, const MMMovieScen
     const MMI32 first = range ? range->first : live->original_first;
     const MMI32 last = range ? range->last : live->original_last;
     const int moved_bounds = first != live->status.first || last != live->status.last;
-    MMPreviewLiveCameraEdits cameras;
+    MMMovieSceneRange view;
     int status;
     if (!live->status.ready || !live->status.scene || live->status.asset_number != scene)
         return 1;
-    cameras = mm_movie_camera_journal_preview(&journal->cameras, scene);
-    status = apply_scene_view(p, first, last, opening ? first : live->status.frame, &cameras, services, services,
-                              context, rollback);
+    view.scene = scene;
+    view.first = first;
+    view.last = last;
+    status = apply_journal_view(p, &view, opening ? first : live->status.frame, &journal->cameras,
+                                services, context, rollback);
     if (status != MM_PREVIEW_LIVE_OK)
         return status == MM_PREVIEW_LIVE_MEMORY || status == MM_PREVIEW_LIVE_SEEK_MEMORY ? -1 : 0;
     if (moved_bounds && !opening)

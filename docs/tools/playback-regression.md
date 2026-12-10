@@ -48269,3 +48269,47 @@ saves byte for byte. Retail and Marcus completed four fresh runs and
 matched all five seek images, frame sequences, and seek fidelity.
 
 Evidence is in `tmp/c89-live-range`.
+
+## C89 camera and range replay during undo (10 December 2026)
+
+Same-scene Marcus snapshots apply their saved bounds and camera journal
+as one C89 view operation. The session shares its journal projection with
+Preview archive history. The headless fixture checks scene identity,
+opening and absolute camera cuts, frame clamping, and recovery of the
+prior range, track, and frame after a camera read fails. Replay preserves
+the playback cursor until the snapshot transaction performs its final
+seek. The Marcus fixture checks that the snapshot supplies its saved
+camera journal and leaves actor replay on its existing path.
+
+The changed C sources and headless fixtures compiled in strict C89 on
+Linux. All 35 selected x86 checks and 78 of 79 selected x64 checks passed,
+including engine movie undo, Preview frame, Marcus player, storyboard, and
+playback. The legacy x64 `scene-content` check reproduced fingerprint
+`BB3465F6` against `471C3FEA`, with a byte-identical 31,048-byte trace.
+The Studio camera and scene edit fixture passed with the same 9,900-byte
+trace as the previous build.
+
+The round-trip movie, edit and template traces, and all 18 fingerprints
+matched the previous build. Preview media preserved the working template
+archive. Marcus rebuilt and relaunched. The source-6 and storyboard VMM
+fixtures matched five sampled and repeated seeks and released their
+private workspaces.
+
+All nine Studio VMM workflow checks passed on both builds. Six VMM saves,
+the stock movie, and three captures matched byte for byte. Both builds
+removed their private workspaces.
+
+Retail suite `20261210T171509Z-d845e75a` completed 24 runs with eight
+retained retail observations and 16 fresh Studio and Marcus captures.
+It matched all 256 seek results and 72 comparison statuses from suite
+`20261210T170634Z-baa73916`, including 15 existing differences and 21
+inconclusive comparisons.
+
+The camera and range saves from the Marcus fixtures matched the prior
+build byte for byte. The native reader found camera indices 1, 0, and 1
+at frames 9, 10, and 15, and the range save contained frames 1–2.
+Focused suite `20261210T171651Z-7cf3ca31` reopened both files in retail
+and Marcus. All four fresh runs completed and matched all 62 seek images,
+their frame sequences, and seek fidelity.
+
+Evidence is in `tmp/c89-view-replay`.

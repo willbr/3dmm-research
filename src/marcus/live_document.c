@@ -567,16 +567,21 @@ int marcus_snapshot_replay_actor(const MarcusSceneRows *scenes, MMI32 selected, 
         edit->kind == MARCUS_SNAPSHOT_ACTOR_APPEARANCE);
 }
 
-int marcus_snapshot_apply_view(const MarcusSceneRows *scenes, MMI32 selected, MMI32 scene,
-                                const MarcusSnapshotActorEdit *edit, const MarcusSnapshotViewServices *services)
+static int apply_snapshot_view(const MarcusSnapshotEffectState *live, const MarcusSnapshotRecord *record,
+                               const MarcusSnapshotViewServices *services)
 {
+    const MarcusSceneRows *scenes = live->scenes;
     const MarcusScene *rows = (const MarcusScene *)scenes->storage.buffers[0].data;
-    if (edit)
-        return marcus_snapshot_replay_actor(scenes, selected, edit, services);
+    const MMI32 scene = record->position.scene;
+    MMMovieSceneRange range;
+    if (record->has_actor_edit)
+        return marcus_snapshot_replay_actor(scenes, live->session->playback.selected, &record->actor_edit, services);
     if (scene < 0 || (size_t)scene >= scenes->count)
         return 0;
-    return services->range(services->context, (MMI32)rows[scene].first_frame, (MMI32)rows[scene].last_frame) &&
-           services->cameras(services->context, scene);
+    range.scene = (MMU32)rows[scene].chunk;
+    range.first = (MMI32)rows[scene].first_frame;
+    range.last = (MMI32)rows[scene].last_frame;
+    return services->restore_scene(services->context, &range, marcus_camera_owner_read(record->source.cameras));
 }
 
 int marcus_snapshot_verify(const MMPreviewSession *session, const MarcusSceneRows *scenes,
@@ -628,8 +633,7 @@ MarcusSnapshotEffectResult marcus_snapshot_effect(MMMovieSnapshotEffect effect, 
         return services->select(context, record->position.scene, effect == MM_MOVIE_SNAPSHOT_SELECT) ?
             MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
     case MM_MOVIE_SNAPSHOT_APPLY_VIEW:
-        return marcus_snapshot_apply_view(live->scenes, live->session->playback.selected, record->position.scene,
-                                          record->has_actor_edit ? &record->actor_edit : NULL, &services->view) ?
+        return apply_snapshot_view(live, record, &services->view) ?
             MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;
     case MM_MOVIE_SNAPSHOT_SOUNDS:
         return services->sounds(context, record->position.scene) ? MARCUS_SNAPSHOT_EFFECT_OK : MARCUS_SNAPSHOT_EFFECT_FAILED;

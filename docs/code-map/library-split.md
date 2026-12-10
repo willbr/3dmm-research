@@ -10816,6 +10816,13 @@ the old range and seeks the prior frame when evaluation or capture fails.
 On success the session resets playback after capture and before installing
 the staged range and sound schedule.
 
+Marcus applies a same-scene snapshot through the C89 journal view used
+by Preview archive history. The session stages the restored range and
+camera track together and clamps the current frame into that range.
+Rejected evaluation can recover the previous bounds, camera track, and
+frame. The snapshot transaction still updates sounds before seeking the
+saved playhead.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

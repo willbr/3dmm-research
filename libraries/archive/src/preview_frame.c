@@ -1218,6 +1218,17 @@ int mm_preview_frame_apply_camera_edits(MMPreviewSession *session, const MMPrevi
     return mm_preview_session_apply_camera_edits(session, edits, &services, &services);
 }
 
+int mm_preview_frame_restore_scene_view(MMPreviewSession *session, const MMMovieSceneRange *range,
+                                        const MMMovieCameraJournal *cameras)
+{
+    MMPreviewLiveServices services;
+    if (session->live.actor_view != mm_preview_frame_file_actor_view)
+        return MM_PREVIEW_LIVE_SCENE;
+    mm_preview_actor_diagnostics()->begin(NULL);
+    services = file_seek_services(session);
+    return mm_preview_session_restore_scene_view(session, range, cameras, &services);
+}
+
 static void file_scene_clear(MMPreviewSession *session, int preserve)
 {
     MMPreviewLiveServices services = {0};

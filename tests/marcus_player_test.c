@@ -1077,28 +1077,21 @@ failed:
 
 typedef struct SnapshotViewProbe
 {
-    MMI32 first, last, camera_scene;
+    MMMovieSceneRange range;
+    const MMMovieCameraJournal *cameras;
     MMU32 scene, actor;
-    int ranges, cameras, replays, range_ok, replay_ok, whole_scene, replace;
+    int restores, replays, restore_ok, replay_ok, whole_scene, replace;
     MMI32 admitted_scene, frame;
     int keep_framing, seeks, seek_ok;
 } SnapshotViewProbe;
 
-static int snapshot_range(void *p, MMI32 first, MMI32 last)
+static int snapshot_restore_scene(void *p, const MMMovieSceneRange *range, const MMMovieCameraJournal *cameras)
 {
     SnapshotViewProbe *probe = p;
-    ++probe->ranges;
-    probe->first = first;
-    probe->last = last;
-    return probe->range_ok;
-}
-
-static int snapshot_cameras(void *p, MMI32 scene)
-{
-    SnapshotViewProbe *probe = p;
-    ++probe->cameras;
-    probe->camera_scene = scene;
-    return 1;
+    ++probe->restores;
+    probe->range = *range;
+    probe->cameras = cameras;
+    return probe->restore_ok;
 }
 
 static int snapshot_actor(void *p, MMU32 scene, const MMU32 *actor, int replace)
@@ -1134,7 +1127,7 @@ static int check_snapshot_view(MarcusPlayer *player)
     MMPreviewSession session = {0};
     MarcusSceneRows scenes = {0};
     SnapshotViewProbe probe = {0};
-    MarcusSnapshotViewServices services = {NULL, snapshot_range, snapshot_cameras, snapshot_actor};
+    MarcusSnapshotViewServices services = {NULL, snapshot_restore_scene, snapshot_actor};
     MarcusSnapshotEffectState live = {0};
     MarcusSnapshotEffectServices effects = {0};
     MarcusSnapshotRecord target = {0};
@@ -1150,6 +1143,8 @@ static int check_snapshot_view(MarcusPlayer *player)
     live.scenes = &scenes;
     target.position.scene = 1;
     target.position.frame = -2;
+    target.source.cameras = marcus_camera_owner_create(NULL);
+    CHECK(target.source.cameras);
     CHECK(marcus_scene_rows_init(&scenes, NULL) && marcus_scene_rows_resize(&scenes, 2));
     memcpy(scenes.storage.buffers[0].data, rows, sizeof(rows));
     CHECK(marcus_snapshot_effect(MM_MOVIE_SNAPSHOT_SELECT, &live, &target, &effects) == MARCUS_SNAPSHOT_EFFECT_OK);
@@ -1163,17 +1158,24 @@ static int check_snapshot_view(MarcusPlayer *player)
     CHECK(probe.frame == -2 && probe.seeks == 2);
 
     CHECK(marcus_snapshot_effect(MM_MOVIE_SNAPSHOT_APPLY_VIEW, &live, &target, &effects) == MARCUS_SNAPSHOT_EFFECT_FAILED);
-    CHECK(probe.ranges == 1 && !probe.cameras && !probe.replays && probe.first == -2 && probe.last == 10);
-    probe.range_ok = 1;
+    CHECK(probe.restores == 1 && !probe.replays &&
+          probe.range.scene == 40 && probe.range.first == -2 && probe.range.last == 10);
+    CHECK(probe.cameras == marcus_camera_owner_read(target.source.cameras));
+    probe.restore_ok = 1;
     CHECK(marcus_snapshot_effect(MM_MOVIE_SNAPSHOT_APPLY_VIEW, &live, &target, &effects) == MARCUS_SNAPSHOT_EFFECT_OK);
-    CHECK(probe.ranges == 2 && probe.cameras == 1 && !probe.replays && probe.camera_scene == 1);
+    CHECK(probe.restores == 2 && !probe.replays);
 
-    CHECK(marcus_snapshot_apply_view(&scenes, 0, 0, &edit, &services) && !probe.replays);
-    CHECK(!marcus_snapshot_apply_view(&scenes, 1, 0, &edit, &services));
+    target.has_actor_edit = 1;
+    target.actor_edit = edit;
+    CHECK(marcus_snapshot_effect(MM_MOVIE_SNAPSHOT_APPLY_VIEW, &live, &target, &effects) == MARCUS_SNAPSHOT_EFFECT_OK);
+    CHECK(!probe.replays);
+    session.playback.selected = 1;
+    CHECK(marcus_snapshot_effect(MM_MOVIE_SNAPSHOT_APPLY_VIEW, &live, &target, &effects) == MARCUS_SNAPSHOT_EFFECT_FAILED);
     CHECK(probe.replays == 1 && probe.scene == 40 && probe.actor == 73 && !probe.whole_scene && probe.replace);
     probe.replay_ok = 1;
     edit.kind = MARCUS_SNAPSHOT_ACTOR_MEMBERSHIP;
-    CHECK(marcus_snapshot_apply_view(&scenes, 1, 1, &edit, &services));
+    target.actor_edit = edit;
+    CHECK(marcus_snapshot_effect(MM_MOVIE_SNAPSHOT_APPLY_VIEW, &live, &target, &effects) == MARCUS_SNAPSHOT_EFFECT_OK);
     CHECK(marcus_snapshot_replay_actor(&scenes, 1, &edit, &services) && probe.replays == 1);
     CHECK(marcus_snapshot_replay_actor(&scenes, 1, NULL, &services) && probe.replays == 1);
 
@@ -1182,11 +1184,14 @@ static int check_snapshot_view(MarcusPlayer *player)
     CHECK(marcus_snapshot_replay_actor(&scenes, 0, &edit, &services));
     CHECK(probe.replays == 2 && probe.scene == 17 && probe.actor == 73 && !probe.whole_scene && !probe.replace);
     edit.kind = MARCUS_SNAPSHOT_ACTOR_SCENE_TRACKS;
-    CHECK(marcus_snapshot_apply_view(&scenes, 0, 0, &edit, &services));
+    target.actor_edit = edit;
+    session.playback.selected = 0;
+    CHECK(marcus_snapshot_effect(MM_MOVIE_SNAPSHOT_APPLY_VIEW, &live, &target, &effects) == MARCUS_SNAPSHOT_EFFECT_OK);
     CHECK(probe.replays == 3 && probe.scene == 17 && probe.whole_scene && !probe.replace);
-    CHECK(probe.ranges == 2 && probe.cameras == 1);
+    CHECK(probe.restores == 2);
     ok = 1;
 failed:
+    marcus_camera_owner_release(target.source.cameras);
     marcus_scene_rows_dispose(&scenes);
     return ok;
 }
@@ -1483,7 +1488,7 @@ static int check_snapshot_object_match(MarcusPlayer *player)
     MMPreviewObjectRows objects = {0};
     MarcusSceneRows scenes = {0};
     SnapshotViewProbe probe = {0};
-    MarcusSnapshotEffectServices effects = {NULL, {NULL, snapshot_range, snapshot_cameras, snapshot_actor}};
+    MarcusSnapshotEffectServices effects = {NULL, {NULL, NULL, snapshot_actor}};
     MarcusSnapshotEffectState live = {0};
     const MarcusSnapshotActorEdit edit = {91, MARCUS_SNAPSHOT_ACTOR_POSE, 0, 0};
     MarcusSnapshotObjectMatch match = {73, 5, MM_STORAGE_IO};

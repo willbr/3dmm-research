@@ -5943,9 +5943,16 @@ It restores the previous bounds and frame when capture or evaluation
 fails. After a successful capture it resets playback and publishes the
 staged edit. Marcus supplies its undo, sound sheet, and object capture.
 
-Next, bring camera and range replay from the host's undo path into the
-document session. Preserve authored event order, Studio undo behavior,
-and the camera track at the restored boundary.
+Marcus undo now restores the saved range and camera journal together
+through the C89 session's scene view. Preview's archive history uses
+the same journal projection. The session replays the attached frame
+within the restored bounds and recovers the previous view if evaluation
+fails. The undo transaction still installs the sound state and seeks the
+saved playhead in their existing order.
+
+Next, bind the undo transaction's final playhead seek to the C89 session
+and use that path for ordinary Marcus navigation. Preserve the order
+of preview cancellation, evaluation, playback reset, and object capture.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

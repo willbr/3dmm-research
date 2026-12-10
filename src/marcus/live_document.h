@@ -292,8 +292,7 @@ int marcus_snapshot_undo(MMMovieSnapshotStack *, const MarcusSnapshotServices *)
 typedef struct MarcusSnapshotViewServices
 {
     void *context;
-    int (*range)(void *, MMI32 first, MMI32 last);
-    int (*cameras)(void *, MMI32 scene_index);
+    int (*restore_scene)(void *, const MMMovieSceneRange *, const MMMovieCameraJournal *);
     int (*replay_actor)(void *, MMU32 scene, const MMU32 *actor, int replace);
 } MarcusSnapshotViewServices;
 
@@ -301,10 +300,6 @@ typedef struct MarcusSnapshotViewServices
  * another scene also succeeds without replay. Callbacks run synchronously. */
 int marcus_snapshot_replay_actor(const MarcusSceneRows *, MMI32 selected, const MarcusSnapshotActorEdit *,
                                   const MarcusSnapshotViewServices *);
-/* An actor snapshot uses replay. A scene snapshot applies the saved range
- * before its camera changes, stopping if the range could not be applied. */
-int marcus_snapshot_apply_view(const MarcusSceneRows *, MMI32 selected, MMI32 scene, const MarcusSnapshotActorEdit *,
-                                const MarcusSnapshotViewServices *);
 
 typedef struct MarcusSnapshotObjectMatch
 {

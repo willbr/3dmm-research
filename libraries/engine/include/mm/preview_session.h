@@ -227,6 +227,12 @@ extern "C"
     int mm_preview_session_seek_frame(MMPreviewSession *, MMI32 frame, const MMPreviewLiveServices *);
     int mm_preview_session_apply_camera_edits(MMPreviewSession *, const MMPreviewLiveCameraEdits *,
                                               const MMPreviewLiveServices *, const MMPreviewLiveServices *recovery);
+    /* Restore bounds and camera cuts for the attached scene as one view.
+     * Evaluate the current frame within those bounds. The caller retains
+     * control of playback and any subsequent seek to the saved playhead.
+     * A null camera journal uses the authored camera track. */
+    int mm_preview_session_restore_scene_view(MMPreviewSession *, const MMMovieSceneRange *,
+                                              const MMMovieCameraJournal *, const MMPreviewLiveServices *);
     int mm_preview_session_apply_scene_edits(MMPreviewSession *, MMU32 scene, const MMMovieSceneJournal *,
                                              int opening, const MMPreviewLiveServices *);
     /* Load the original movie order, including validation of the source table.

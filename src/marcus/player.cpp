@@ -635,10 +635,6 @@ bool ApplyCameras(MarcusPlayer &player, int index, const MMMovieCameraJournal &c
     const int status = mm_preview_frame_apply_camera_edits(&session, &view);
     return MM::PreviewDiagnostics::CheckCameraEditResult(session, status, error);
 }
-bool ApplyCameras(MarcusPlayer &player, int index, MM::Error &error)
-{
-    return ApplyCameras(player, index, *player.cameras, error);
-}
 MMMovieSceneJournal SceneJournal(const MarcusPlayer &movie)
 {
     MMMovieSceneJournal journal{};
@@ -1002,12 +998,6 @@ bool EvaluateFrame(MMPreviewSession &session, MMI32 frame, MM::Error &error)
     error = {};
     const int status = marcus_playback_evaluate_frame(&session, frame, mm_preview_actor_diagnostics());
     return MM::PreviewDiagnostics::CheckFrameEvaluation(session, status, error);
-}
-
-bool ApplySceneRange(MMPreviewSession &session, MMI32 first, MMI32 last, MM::Error &error)
-{
-    error = {};
-    return MM::PreviewDiagnostics::CheckSceneRange(mm_preview_frame_stage_range(&session, first, last), error);
 }
 
 struct RangeEditHost
@@ -1467,11 +1457,13 @@ struct SnapshotEffectHost
     MarcusSnapshotViewServices ViewServices()
     {
         return {this,
-            [](void *p, MMI32 first, MMI32 last) {
-                return Run(p, [=](auto &h) { return ApplySceneRange(h.movie.Session(), first, last, h.error); });
-            },
-            [](void *p, MMI32 scene) {
-                return Run(p, [=](auto &h) { return ApplyCameras(h.movie, scene, h.error); });
+            [](void *p, const MMMovieSceneRange *range, const MMMovieCameraJournal *cameras) {
+                return Run(p, [=](auto &h) {
+                    auto &session = h.movie.Session();
+                    h.error = {};
+                    const int status = mm_preview_frame_restore_scene_view(&session, range, cameras);
+                    return MM::PreviewDiagnostics::CheckCameraEditResult(session, status, h.error);
+                });
             },
             [](void *p, MMU32 scene, const MMU32 *actor, int replace) {
                 return Run(p, [=](auto &h) {
