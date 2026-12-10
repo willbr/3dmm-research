@@ -6147,9 +6147,17 @@ case-insensitive path order. It preserves the two product filename modes
 and computes the existing v1 cache key and completion manifest. The
 host provides the canonical source path and file metadata.
 
-Next, move cache validation, staging and publication policy into C89.
-Retain incomplete generations and preserve the existing handling of
-concurrent publication and transient rename errors.
+The retail ISO cache now validates and publishes generations in C89.
+One path checks the completion manifest and asset sizes, reserves a
+private directory, and writes the completion marker after the assets
+before publishing the directory.
+It retries sharing failures, reuses a complete concurrent publication,
+and keeps incomplete destinations when choosing another name. Studio
+and Marcus supply the physical reads, writes, and rename services.
+
+Next, move directory admission and requested-member selection for ISO
+imports into C89. Retain the expansion importers' case-insensitive
+lookup, bounds checks, and diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

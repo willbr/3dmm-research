@@ -1,6 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "iso_cache.h"
-#include "mm/iso9660.h"
+#include "mm/iso_cache_publish.h"
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS)
 #error ISO cache interfaces must not import Windows SDK headers
 #endif
@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <memory>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -138,12 +139,139 @@ static void CheckWideExtents()
     CHECK(mm_iso_read_root({2047, 1}, read, descriptor, &record) == MM_ISO_EXTENT);
     CHECK(mm_iso_read_root({0xffffffffU, 0}, read, descriptor, &record) == MM_ISO_TRUNCATED);
 }
+
+struct CacheRace
+{
+    const MMIsoCachePlan *plan;
+    bool concurrent = false, complete = false, blocked = false, copyFails = false, linkedFile = false;
+    unsigned reservations = 0, copies = 0, renames = 0, waits = 0, discards = 0;
+
+    MMIsoCacheServices Services()
+    {
+        MMIsoCacheServices services = {};
+        services.context = this;
+        services.exists = [](void *context, const char *) -> int {
+            const auto &race = *static_cast<CacheRace *>(context);
+            return race.concurrent && race.renames >= 2;
+        };
+        services.is_link = [](void *, const char *) -> int { return 0; };
+        services.file_info = [](void *context, const char *, const char *name, std::size_t *bytes, int *link) -> int {
+            const auto &race = *static_cast<CacheRace *>(context);
+            if (!race.complete)
+                return 0;
+            if (!std::strcmp(name, ".complete-v1"))
+                *bytes = std::strlen(mm_iso_cache_manifest(race.plan));
+            else
+            {
+                *bytes = 0;
+                *link = race.linkedFile;
+            }
+            return 1;
+        };
+        services.read_file = [](void *context, const char *, const char *, void *buffer, std::size_t count) -> int {
+            const auto &race = *static_cast<CacheRace *>(context);
+            std::memcpy(buffer, mm_iso_cache_manifest(race.plan), count);
+            return 1;
+        };
+        services.nonce = [](void *, char *hex) -> int {
+            std::memcpy(hex, "0123456789abcdef", 17);
+            return 1;
+        };
+        services.reserve = [](void *context, const char *name) -> int {
+            auto &race = *static_cast<CacheRace *>(context);
+            if (std::strncmp(name, ".partial-retail-v1-", 19))
+                return -1;
+            return ++race.reservations > 1;
+        };
+        services.copy_file = [](void *context, const char *, const MMIsoCacheFile *) -> int {
+            auto &race = *static_cast<CacheRace *>(context);
+            ++race.copies;
+            return !race.copyFails;
+        };
+        services.make_directory = [](void *, const char *, const char *name) -> int {
+            return !std::strcmp(name, "Microsoft Kids/Users/Melanie");
+        };
+        services.write_file = [](void *context, const char *, const char *name, const void *bytes,
+                                 std::size_t count) -> int {
+            const auto &race = *static_cast<CacheRace *>(context);
+            const char *manifest = mm_iso_cache_manifest(race.plan);
+            return race.copies == mm_iso_cache_file_count(race.plan) && !std::strcmp(name, ".complete-v1") &&
+                   count == std::strlen(manifest) && !std::memcmp(bytes, manifest, count);
+        };
+        services.rename = [](void *context, const char *, const char *) {
+            auto &race = *static_cast<CacheRace *>(context);
+            ++race.renames;
+            if (race.renames == 1 || race.blocked)
+                return MM_ISO_CACHE_RENAME_TRANSIENT;
+            return race.concurrent && race.renames == 2 ? MM_ISO_CACHE_RENAME_FAILED : MM_ISO_CACHE_RENAMED;
+        };
+        services.wait = [](void *context, unsigned milliseconds) -> int {
+            ++static_cast<CacheRace *>(context)->waits;
+            return milliseconds == 50;
+        };
+        services.discard = [](void *context, const char *name) -> int {
+            ++static_cast<CacheRace *>(context)->discards;
+            return !std::strncmp(name, ".partial-retail-v1-", 19);
+        };
+        return services;
+    }
+};
+
+static void CheckPublication()
+{
+    std::unique_ptr<MMIsoCachePlan, decltype(&mm_iso_cache_plan_destroy)> plan(mm_iso_cache_plan_create(0),
+                                                                             mm_iso_cache_plan_destroy);
+    CHECK(bool(plan));
+    for (const auto name : {"3DMOVIE.CHK", "BLDGDATA.CHK", "BLDGHD.CHK", "BUILDING.CHK", "STUDIO.CHK", "SHARED.CHK",
+                            "SHARECD.CHK", "HELP.CHK", "HELPAUD.CHK", "TMPLS.3CN", "BKGDS.3CN", "MTRLS.3CN",
+                            "TDFS.3CN", "SNDS.3CN"})
+    {
+        MMIsoRecord record = {};
+        std::memcpy(record.name, name, std::strlen(name) + 1);
+        CHECK(mm_iso_cache_add_file(plan.get(), MM_ISO_CACHE_PRODUCT, &record) == MM_ISO_CACHE_OK);
+    }
+    CHECK(!mm_iso_cache_missing_file(plan.get()));
+    CHECK(mm_iso_cache_finish(plan.get(), "fixture.iso", "65536", "1", nullptr, 0) == MM_ISO_CACHE_OK);
+    const auto base = std::string("retail-v1-") + mm_iso_cache_key(plan.get());
+
+    CacheRace winner{plan.get()};
+    winner.concurrent = winner.complete = true;
+    auto services = winner.Services();
+    MMIsoCachePublication result = {};
+    CHECK(mm_iso_cache_publish(plan.get(), &services, &result) == MM_ISO_CACHE_PUBLISHED);
+    CHECK(result.reused && result.directory == base);
+    CHECK(winner.reservations == 2 && winner.renames == 2 && winner.waits == 1 && winner.discards == 1);
+
+    CacheRace existingLink{plan.get()};
+    existingLink.concurrent = existingLink.complete = existingLink.linkedFile = true;
+    services = existingLink.Services();
+    CHECK(mm_iso_cache_publish(plan.get(), &services, &result) == MM_ISO_CACHE_PUBLISHED);
+    CHECK(!result.reused && result.directory == base + "-concurrent-1");
+    CHECK(existingLink.renames == 3 && existingLink.waits == 1 && existingLink.discards == 0);
+
+    const auto published = std::string(result.directory);
+    CacheRace blocked{plan.get()};
+    blocked.blocked = true;
+    services = blocked.Services();
+    CHECK(mm_iso_cache_publish(plan.get(), &services, &result) == MM_ISO_CACHE_RENAME_EXHAUSTED);
+    CHECK(!result.reused && result.directory == published);
+    CHECK(blocked.waits == 20 && blocked.renames == 21 && blocked.discards == 1);
+
+    CacheRace incomplete{plan.get()};
+    incomplete.copyFails = true;
+    services = incomplete.Services();
+    CHECK(mm_iso_cache_publish(plan.get(), &services, &result) == MM_ISO_CACHE_PUBLISH_IO);
+    CHECK(!result.reused && result.directory == published);
+    CHECK(incomplete.copies == 1 && incomplete.renames == 0 && incomplete.discards == 1);
+}
+
 int main(int argc, char **argv)
 {
     try
     {
         CHECK(argc == 2);
         CheckWideExtents();
+        CheckPublication();
         const auto root = fs::absolute(fs::path(argv[1])) / ("run-" + std::to_string(std::random_device()()));
         fs::create_directories(root);
         const auto image = root / "retail image.iso", cache = root / "cache";

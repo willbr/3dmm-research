@@ -1,17 +1,21 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "iso_cache.h"
-#include "mm/iso_cache_plan.h"
+#include "mm/iso_cache_publish.h"
+#ifndef _WIN32
+#include "mm/native_files.h"
+#include <cerrno>
+#endif
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <fstream>
-#include <iomanip>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <thread>
 namespace StudioISO
@@ -153,38 +157,193 @@ class Disc
         return List(root);
     }
 };
-std::string Hex(std::uint64_t hash)
+class CacheFiles
 {
-    std::ostringstream result;
-    result << std::hex << std::setfill('0') << std::setw(16) << hash;
-    return result.str();
-}
-std::string ReadText(const fs::path &path)
-{
-    std::error_code error;
-    const auto bytes = fs::file_size(path, error);
-    if (error || bytes > 1024 * 1024 || !fs::is_regular_file(path, error))
-        return {};
-    std::ifstream file(path, std::ios::binary);
-    if (!file)
-        return {};
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
-bool Complete(const fs::path &root, const MMIsoCachePlan *plan)
-{
-    std::error_code error;
-    if (fs::is_symlink(root, error) || ReadText(root / ".complete-v1") != mm_iso_cache_manifest(plan))
-        return false;
-    for (std::size_t index = 0; index < mm_iso_cache_file_count(plan); ++index)
+    const fs::path &parent;
+    Disc &disc;
+    std::optional<std::random_device> random;
+    std::error_code renameError;
+    std::exception_ptr failure;
+
+    template <class Result, class Callback> static Result Perform(void *context, Result failed, Callback callback)
     {
-        const auto &file = *mm_iso_cache_file_at(plan, index);
-        const auto path = root / fs::u8path(file.path);
-        if (fs::is_symlink(path, error) || !fs::is_regular_file(path, error) || fs::file_size(path, error) != file.bytes ||
-            error)
-            return false;
+        auto &self = *static_cast<CacheFiles *>(context);
+        try
+        {
+            return callback(self);
+        }
+        catch (...)
+        {
+            if (!self.failure)
+                self.failure = std::current_exception();
+            return failed;
+        }
     }
-    return true;
-}
+    static int Exists(void *context, const char *directory)
+    {
+        return Perform(context, -1, [&](CacheFiles &self) { return fs::exists(self.parent / directory); });
+    }
+    static int IsLink(void *context, const char *directory)
+    {
+        return Perform(context, -1, [&](CacheFiles &self) {
+            std::error_code error;
+            return fs::is_symlink(self.parent / directory, error);
+        });
+    }
+    static int FileInfo(void *context, const char *directory, const char *name, std::size_t *bytes, int *link)
+    {
+        return Perform(context, -1, [&](CacheFiles &self) {
+            auto path = self.parent / directory / fs::u8path(name);
+            std::error_code error;
+            if (link && (*link = fs::is_symlink(path, error)))
+                return true;
+            if (!fs::is_regular_file(path, error))
+                return false;
+            const auto size = fs::file_size(path, error);
+            if (error || size > SIZE_MAX)
+                return false;
+            *bytes = static_cast<std::size_t>(size);
+            return true;
+        });
+    }
+    static int ReadFile(void *context, const char *directory, const char *name, void *buffer, std::size_t count)
+    {
+        return Perform(context, -1, [&](CacheFiles &self) {
+            std::ifstream input(self.parent / directory / fs::u8path(name), std::ios::binary);
+            return input.read(static_cast<char *>(buffer), static_cast<std::streamsize>(count)) &&
+                   input.peek() == std::char_traits<char>::eof() && !input.bad();
+        });
+    }
+    static int Nonce(void *context, char *hex)
+    {
+        return Perform(context, 0, [&](CacheFiles &self) {
+            if (!self.random)
+                self.random.emplace();
+            const auto high = (*self.random)();
+            auto nonce = (std::uint64_t(high) << 32) ^ (*self.random)();
+            constexpr char digits[] = "0123456789abcdef";
+            for (std::size_t i = 16; i != 0; --i)
+            {
+                hex[i - 1] = digits[nonce & 15];
+                nonce >>= 4;
+            }
+            hex[16] = '\0';
+            return true;
+        });
+    }
+    static int Reserve(void *context, const char *staging)
+    {
+        return Perform(context, -1, [&](CacheFiles &self) { return fs::create_directory(self.parent / staging); });
+    }
+    static int CopyFile(void *context, const char *staging, const MMIsoCacheFile *file)
+    {
+        return Perform(context, 0, [&](CacheFiles &self) {
+            auto path = self.parent / staging / fs::u8path(file->path);
+            fs::create_directories(path.parent_path());
+            std::ofstream output(path, std::ios::binary | std::ios::trunc);
+            if (!output)
+                Fail("Cannot create ISO cache file");
+            std::array<char, 1024 * 128> buffer;
+            for (std::size_t offset = 0; offset < file->bytes;)
+            {
+                const auto count = (std::min)(file->bytes - offset, buffer.size());
+                if (file->data)
+                    output.write(reinterpret_cast<const char *>(file->data + offset), count);
+                else
+                {
+                    self.disc.Read(SectorOffset(file->sector) + offset, buffer.data(), count);
+                    output.write(buffer.data(), count);
+                }
+                if (!output)
+                    Fail("Cannot write ISO cache file");
+                offset += count;
+            }
+            output.close();
+            if (!output)
+                Fail("Cannot finish ISO cache file");
+            return true;
+        });
+    }
+    static int MakeDirectory(void *context, const char *staging, const char *name)
+    {
+        return Perform(context, 0, [&](CacheFiles &self) {
+            fs::create_directories(self.parent / staging / fs::u8path(name));
+            return true;
+        });
+    }
+    static int WriteFile(void *context, const char *staging, const char *name, const void *buffer, std::size_t count)
+    {
+        return Perform(context, 0, [&](CacheFiles &self) {
+            std::ofstream output(self.parent / staging / fs::u8path(name), std::ios::binary);
+            output.write(static_cast<const char *>(buffer), static_cast<std::streamsize>(count));
+            output.close();
+            if (!output)
+                Fail("Cannot finish ISO cache manifest");
+            return true;
+        });
+    }
+    static MMIsoCacheRename Rename(void *context, const char *staging, const char *destination)
+    {
+        return Perform(context, MM_ISO_CACHE_RENAME_IO, [&](CacheFiles &self) {
+            const auto from = self.parent / staging, to = self.parent / destination;
+#ifdef _WIN32
+            fs::rename(from, to, self.renameError);
+            if (!self.renameError)
+                return MM_ISO_CACHE_RENAMED;
+            // A scanner may briefly prevent a completed directory from being renamed.
+            if (self.renameError == std::errc::permission_denied || self.renameError.value() == 32)
+                return MM_ISO_CACHE_RENAME_TRANSIENT;
+#else
+            if (mm_native_directory_publish_utf8(from.c_str(), to.c_str()))
+                return MM_ISO_CACHE_RENAMED;
+            self.renameError = std::error_code(errno, std::generic_category());
+#endif
+            return MM_ISO_CACHE_RENAME_FAILED;
+        });
+    }
+    static int Wait(void *context, unsigned milliseconds)
+    {
+        return Perform(context, 0, [&](CacheFiles &) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
+            return true;
+        });
+    }
+    static int Discard(void *context, const char *staging)
+    {
+        return Perform(context, 0, [&](CacheFiles &self) {
+            fs::remove_all(self.parent / staging);
+            return true;
+        });
+    }
+
+  public:
+    CacheFiles(const fs::path &directory, Disc &source) : parent(directory), disc(source) {}
+
+    Cache Publish(const MMIsoCachePlan *plan)
+    {
+        const MMIsoCacheServices services = {this, Exists, IsLink, FileInfo, ReadFile, Nonce, Reserve, CopyFile,
+                                             MakeDirectory, WriteFile, Rename, Wait, Discard};
+        MMIsoCachePublication publication;
+        switch (mm_iso_cache_publish(plan, &services, &publication))
+        {
+        case MM_ISO_CACHE_PUBLISHED:
+            return {parent / publication.directory / "Microsoft Kids", publication.reused != 0};
+        case MM_ISO_CACHE_PUBLISH_IO:
+            if (failure)
+                std::rethrow_exception(failure);
+            Fail("Cannot prepare ISO cache");
+        case MM_ISO_CACHE_PUBLISH_MEMORY:
+            throw std::bad_alloc();
+        case MM_ISO_CACHE_GENERATIONS_EXHAUSTED:
+            Fail("Too many incomplete ISO caches; select another cache directory");
+        case MM_ISO_CACHE_STAGES_EXHAUSTED:
+            Fail("Cannot create ISO cache staging directory");
+        case MM_ISO_CACHE_RENAME_EXHAUSTED:
+            Fail("Cannot publish ISO cache: " + renameError.message());
+        }
+        Fail("Cannot prepare ISO cache");
+    }
+};
 } // namespace
 std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &image, const std::string &directory,
                                                             const std::vector<std::string> &names)
@@ -239,101 +398,7 @@ Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::
         inputs.push_back({supplement.name.data(), supplement.name.size(), supplement.data, supplement.bytes});
     CheckPlan(mm_iso_cache_finish(plan.get(), sourcePath.c_str(), sourceSize.c_str(), sourceStamp.c_str(), inputs.data(),
                                  inputs.size()));
-    const auto prefix = std::string("retail-v1-") + mm_iso_cache_key(plan.get());
     fs::create_directories(cache);
-    fs::path destination;
-    for (unsigned generation = 0; generation < 1000; ++generation)
-    {
-        destination = cache / (prefix + (generation ? "-" + std::to_string(generation) : ""));
-        if (!fs::exists(destination))
-            break;
-        if (Complete(destination, plan.get()))
-            return {destination / "Microsoft Kids", true};
-        if (generation == 999)
-            Fail("Too many incomplete ISO caches; select another cache directory");
-    }
-    // A private staging directory lets concurrent launches prepare safely.
-    // No existing cache (which may contain user-edited samples) is deleted.
-    fs::path staging;
-    std::random_device random;
-    for (unsigned attempt = 0; attempt < 100; ++attempt)
-    {
-        staging = cache / (".partial-" + prefix + "-" + Hex((std::uint64_t(random()) << 32) ^ random()));
-        if (fs::create_directory(staging))
-            break;
-        if (attempt == 99)
-            Fail("Cannot create ISO cache staging directory");
-    }
-    try
-    {
-        std::array<char, 1024 * 128> buffer;
-        for (std::size_t index = 0; index < mm_iso_cache_file_count(plan.get()); ++index)
-        {
-            const auto &file = *mm_iso_cache_file_at(plan.get(), index);
-            const auto path = staging / fs::u8path(file.path);
-            fs::create_directories(path.parent_path());
-            std::ofstream output(path, std::ios::binary | std::ios::trunc);
-            if (!output)
-                Fail("Cannot create ISO cache file");
-            for (std::uint64_t offset = 0; offset < file.bytes;)
-            {
-                const auto count =
-                    static_cast<std::size_t>((std::min)(file.bytes - offset, std::uint64_t(buffer.size())));
-                if (file.data)
-                    output.write(reinterpret_cast<const char *>(file.data + offset), count);
-                else
-                {
-                    disc.Read(SectorOffset(file.sector) + offset, buffer.data(), count);
-                    output.write(buffer.data(), count);
-                }
-                if (!output)
-                    Fail("Cannot write ISO cache file");
-                offset += count;
-            }
-            output.close();
-            if (!output)
-                Fail("Cannot finish ISO cache file");
-        }
-        fs::create_directories(staging / "Microsoft Kids/Users/Melanie");
-        std::ofstream marker(staging / ".complete-v1", std::ios::binary);
-        marker << mm_iso_cache_manifest(plan.get());
-        marker.close();
-        if (!marker)
-            Fail("Cannot finish ISO cache manifest");
-#ifdef _WIN32
-        unsigned publicationRetries = 0;
-#endif
-        for (unsigned race = 0;; ++race)
-        {
-            std::error_code error;
-            fs::rename(staging, destination, error);
-            if (!error)
-                return {destination / "Microsoft Kids", false};
-#ifdef _WIN32
-            // A scanner may briefly hold a newly extracted file without delete
-            // sharing, preventing its parent directory from being renamed.
-            if (!fs::exists(destination) && (error == std::errc::permission_denied || error.value() == 32) &&
-                publicationRetries++ < 20)
-            {
-                std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                continue;
-            }
-#endif
-            if (!fs::exists(destination) || race >= 1000)
-                Fail("Cannot publish ISO cache: " + error.message());
-            if (Complete(destination, plan.get()))
-            {
-                fs::remove_all(staging);
-                return {destination / "Microsoft Kids", true};
-            }
-            destination = cache / (prefix + "-concurrent-" + std::to_string(race));
-        }
-    }
-    catch (...)
-    {
-        std::error_code ignored;
-        fs::remove_all(staging, ignored); // Only the private directory created above.
-        throw;
-    }
+    return CacheFiles(cache, disc).Publish(plan.get());
 }
 } // namespace StudioISO

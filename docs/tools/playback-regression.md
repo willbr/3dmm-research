@@ -49120,3 +49120,32 @@ Windows x86 and Linux x64. Both hosts reproduced their previous VMM seek
 images and matched all 32 frame positions in the retained retail scene-cut
 trace. Studio matched all four retail sound requests. Marcus was
 relaunched. Evidence is in `tmp/c89-iso-cache-plan`.
+
+### Validate and publish retail ISO caches in C89 (10 December 2026)
+
+The headless cache fixture ran fresh extraction, reuse, repair and
+concurrent publication through the shared C89 policy. Controlled
+callbacks exercised reservation collisions, reuse after a rename race,
+selection of a concurrent name when an asset was a link, the limit of
+twenty delayed rename retries, and cleanup after an interrupted copy.
+Failures left the result untouched and discarded the reserved stage.
+Fresh extraction from a copy of the old fixture repaired a same-length
+corrupt marker in a new generation and preserved both earlier generations.
+
+Both filename modes reused fixture caches from the older C++ implementation.
+Studio's explicit and automatic ISO startup reused existing caches and
+retained the same source rows. The shared adapter reused Marcus's existing
+retail cache and also extracted a complete new one. SHA-256 matched for all
+69 retail assets (297,234,706 bytes) and the completion marker. A second
+prepare reused the fresh cache, and the temporary copy was removed after
+verification. The POSIX adapter uses the existing native directory
+publisher for exclusive rename where the platform supplies it.
+
+Twenty-one selected x64 tests, fifteen x86 tests and nine Studio package
+workflow checks passed. Five VMM exports kept the same dependency names,
+order and archive hashes. The publisher compiled in strict C89 mode for
+Windows x86 and Linux x64, and the POSIX adapter cross-compiled. Both hosts
+reproduced their previous VMM seek images and matched all 32 frame positions
+in the retained retail scene-cut trace. Studio matched all four retail
+sound requests. Marcus was relaunched. Evidence is in
+`tmp/c89-iso-cache-publish`.
