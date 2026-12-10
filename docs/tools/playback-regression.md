@@ -49000,3 +49000,26 @@ previous storyboard VMM seek images pixel for pixel and all 32 frame
 positions in the retained retail scene-cut trace. Studio matched all four
 retail sound requests. Marcus was relaunched. Evidence is in
 `tmp/c89-product-sources`.
+
+### Probe Studio startup product paths in C89 (10 December 2026)
+
+Studio uses the shared filename services to locate the product directory,
+check the retail `BLDGDATA.CHK` marker and resolve the startup chunk file.
+The narrow and wide fixtures verify directory and filename order, the
+first existing directory rule and the final attempted path on a chunk
+miss.
+
+The old and rebuilt Studio reported the same missing product path and
+exited with code 4 in batch mode. With a requested directory that lacked
+its startup chunk, the rebuilt Studio opened the movie from the retail
+fallback and found all seven retail thumbnail archives.
+
+Twenty selected x64 tests, fourteen x86 tests and nine Studio package
+workflow checks passed. Five VMM exports retained their dependency names,
+order and archive hashes. The Doraemon and VXP comparison also retained
+the order of all 12 thumbnail files and 24 browser entries. The changed
+C source and fixture compiled in strict C89 mode for Windows x86 and
+Linux x64. Both hosts matched their previous storyboard VMM seek images
+pixel for pixel and all 32 frame positions in the retained retail scene-cut
+trace. Studio matched all four retail sound requests. Marcus was
+relaunched. Evidence is in `tmp/c89-product-paths`.

@@ -748,6 +748,115 @@ static void product_sources(unsigned unit, int fallback, int requested_match)
     CHECK(mm_source_names_dispose(&names) == MM_STORAGE_OK);
 }
 
+typedef struct ProductPaths
+{
+    unsigned unit, present;
+    char probes[8];
+    unsigned used;
+} ProductPaths;
+
+static int product_path_info(void *context, const void *path, MMFilenameInfo *info)
+{
+    static const char *const paths[] = {"L:\\Long", "L:\\Short", "L:\\Long\\Long.CHK",
+        "L:\\Long\\Short.CHK", "L:\\Short\\Long.CHK", "L:\\Long\\BLDGDATA.CHK", "L:\\Short\\Short.CHK"};
+    ProductPaths *test = context;
+    char name[32];
+    unsigned i;
+    native_path(name, path, test->unit);
+    for (i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i)
+        if (!strcmp(name, paths[i]))
+        {
+            CHECK(test->used + 1 < sizeof(test->probes));
+            test->probes[test->used++] = (char)('0' + i);
+            test->probes[test->used] = 0;
+            info->directory = i < 2;
+            info->hidden = info->system = 0;
+            return (test->present & (1u << i)) ? MM_FILENAME_FOUND : MM_FILENAME_MISSING;
+        }
+    CHECK(0);
+    return MM_FILENAME_INFO_ERROR;
+}
+
+static unsigned product_upper(void *context, unsigned ch)
+{
+    (void)context;
+    return (unsigned)toupper((int)ch);
+}
+
+static MMStringValue product_leaf(unsigned short *buffer, unsigned unit, const char *ascii)
+{
+    MMStringValue value = {NULL, 0, NULL, NULL};
+    unsigned short wide[32];
+    value.buffer = buffer;
+    value.unit = unit;
+    mm_string_value_set(&value, product_text(ascii, unit, wide), (MMI32)strlen(ascii));
+    return value;
+}
+
+static void product_paths(unsigned unit)
+{
+    MMSourcePath root_buffer, folder_buffer, file_buffer;
+    unsigned short long_buffer[257], short_buffer[257], marker_buffer[257];
+    const MMFilenameValue root = mm_source_path_view(&root_buffer, unit);
+    const MMFilenameValue folder = mm_source_path_view(&folder_buffer, unit);
+    const MMFilenameValue file = mm_source_path_view(&file_buffer, unit);
+    const MMStringValue title = product_leaf(long_buffer, unit, "Long");
+    const MMStringValue short_name = product_leaf(short_buffer, unit, "Short");
+    const MMStringValue marker = product_leaf(marker_buffer, unit, "BLDGDATA.CHK");
+    const MMI32 chunky = 0x43484bL;
+    ProductPaths test = {0};
+    MMFilenameCaseHost host = {0};
+    char filename[32];
+    test.unit = unit;
+    host.path.context = &test;
+    host.path.info = product_path_info;
+    host.path.separator = separator;
+    host.path.value.separator = is_separator;
+    host.path.value.upper = product_upper;
+    directory(&root, "L:\\");
+    mm_filename_owned_init(&folder, NULL);
+    mm_filename_owned_init(&file, NULL);
+
+    test.present = 1u | 2u | (1u << 3);
+    CHECK(mm_source_discover_product(&root, &title, &short_name, chunky, NULL, &host, &folder) ==
+          MM_SOURCE_PRODUCT_FOUND);
+    CHECK(!strcmp(test.probes, "023"));
+    check_directory(&folder, "L:\\Long\\");
+    check_directory(&root, "L:\\");
+    test.used = 0;
+    CHECK(mm_source_product_chunk(&folder, &title, &short_name, chunky, &host, &file));
+    native_path(filename, (const unsigned char *)file.path.buffer + unit, unit);
+    CHECK(!strcmp(test.probes, "23") && !strcmp(filename, "L:\\Long\\Short.CHK"));
+
+    test.present = 1u | 2u | (1u << 6);
+    test.used = 0;
+    CHECK(!mm_source_product_chunk(&folder, &title, &short_name, chunky, &host, &file));
+    native_path(filename, (const unsigned char *)file.path.buffer + unit, unit);
+    CHECK(!strcmp(test.probes, "23") && !strcmp(filename, "L:\\Long\\Short.CHK"));
+    test.used = 0;
+    CHECK(mm_source_discover_product(&root, &title, &short_name, chunky, NULL, &host, &folder) ==
+          MM_SOURCE_PRODUCT_NO_CHUNK);
+    CHECK(!strcmp(test.probes, "023") && folder.state->type == MM_FILENAME_NIL);
+
+    test.present = 2u | (1u << 4);
+    test.used = 0;
+    CHECK(mm_source_discover_product(&root, &title, &short_name, chunky, NULL, &host, &folder) ==
+          MM_SOURCE_PRODUCT_FOUND);
+    CHECK(!strcmp(test.probes, "014"));
+    check_directory(&folder, "L:\\Short\\");
+    test.present = 0;
+    test.used = 0;
+    CHECK(mm_source_discover_product(&root, &title, &short_name, chunky, NULL, &host, &folder) ==
+          MM_SOURCE_PRODUCT_NO_DIRECTORY);
+    CHECK(!strcmp(test.probes, "01"));
+    check_directory(&folder, "L:\\");
+    test.present = 1u | (1u << 5);
+    test.used = 0;
+    CHECK(mm_source_discover_product(&root, &title, &short_name, chunky, &marker, &host, &folder) ==
+          MM_SOURCE_PRODUCT_FOUND);
+    CHECK(!strcmp(test.probes, "05"));
+}
+
 int main(void)
 {
     names();
@@ -759,6 +868,8 @@ int main(void)
     product_sources(1, 0, 0);
     product_sources(2, 0, 1);
     product_sources(2, 1, 0);
+    product_paths(1);
+    product_paths(2);
     puts("source names/discovery passed");
     return 0;
 }

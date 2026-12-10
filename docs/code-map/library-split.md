@@ -4202,6 +4202,10 @@ IDs parse and keeps the first source name per ID. The native directory
 search uses the full ordered row set, so duplicate IDs remain available
 for directory probing. Studio supplies the requested directory and
 the filesystem probes.
+`source_discovery.c` implements Studio's startup directory and chunk probes
+with the shared filename path and case services. It retains the first
+existing directory, checks either the fixed startup marker or the long
+and short chunk names, and supplies the attempted path for error reporting.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue

@@ -6115,9 +6115,16 @@ catalogue. It checks the requested directory first, then probes all valid
 product rows in order, including duplicate IDs. Studio supplies the native
 product input, filesystem probes and diagnostics.
 
-Next, move the Studio product directory and startup chunk-file probes to
-the shared C89 filename services. Preserve the long and short name search
-order and the missing-directory prompt.
+Studio now uses the shared C89 filename services to probe product
+directories, the retail startup marker and the product chunk file. It
+keeps the first existing directory and tries the long and short chunk
+names there. The host supplies the missing-directory prompt and opens the
+selected resource file.
+
+Next, move Studio's Microsoft Kids content-root search into C89. Preserve
+explicit ISO and configured roots first, the SDL current-directory and
+executable search before automatic ISO discovery, and the installed-root
+fallback to the first incomplete candidate for diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

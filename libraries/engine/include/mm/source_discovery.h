@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef MM_ENGINE_SOURCE_DISCOVERY_H
 #define MM_ENGINE_SOURCE_DISCOVERY_H
+#include "filename_case.h"
 #include "source.h"
 #include "source_names.h"
 #ifdef __cplusplus
@@ -29,6 +30,25 @@ extern "C"
                                  const MMFilenameValue *output, const MMSourceDiscovery *, int *exists);
     int mm_source_discover_media(MMSourceNames *, MMI32 sid, const MMFilenameValue *output,
                                  const MMSourceDiscovery *, int *changed);
+
+    typedef enum MMSourceProductPath
+    {
+        MM_SOURCE_PRODUCT_FOUND, MM_SOURCE_PRODUCT_NO_DIRECTORY, MM_SOURCE_PRODUCT_NO_CHUNK
+    } MMSourceProductPath;
+
+    /* Try the long then short leaf in one directory. A null short leaf
+     * requests a single probe. Leave the final attempted filename on a miss
+     * so the host can report it. */
+    int mm_source_product_chunk(const MMFilenameValue *directory, const MMStringValue *long_name,
+                                const MMStringValue *short_name, MMI32 type, const MMFilenameCaseHost *,
+                                const MMFilenameValue *output);
+    /* Keep the first directory that exists, then probe its product chunk.
+     * A marker uses its fixed leaf and inferred type in place of either
+     * product name. On missing directory, output holds the root for the
+     * host's prompt. On missing chunk, output is nil. */
+    MMSourceProductPath mm_source_discover_product(const MMFilenameValue *root, const MMStringValue *long_name,
+        const MMStringValue *short_name, MMI32 type, const MMStringValue *marker, const MMFilenameCaseHost *,
+        const MMFilenameValue *directory);
 
     struct MMTag;
     typedef struct MMMissingSourceRequest

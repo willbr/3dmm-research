@@ -55,6 +55,7 @@
 #include "mm/studio_text_control.h"
 #include "mm/graphics_transition.h"
 #include "mm/native_text.h"
+#include "mm/source_discovery.h"
 #include "mm/source_names.h"
 #include "mm/string_ops.h"
 #include "mm/studio_navigation.h"
@@ -69,6 +70,7 @@
 #include "studio_resources.h"
 #include "private_archive_host.h"
 #include "resource_archive_host.h"
+#include "handle_services.h"
 #include "template_renderer.h"
 #include "texture_renderer.h"
 #include "socres.h"
@@ -81,6 +83,11 @@
 #define STUDIO_NAME_LITERAL(value) PszLit(value)
 
 ASSERTNAME
+
+static MMStringValue ProductPathName(PString name)
+{
+    return {name->Pst(), sizeof(achar), nullptr, nullptr};
+}
 
 static bool BatchPlaybackTest()
 {
@@ -1392,18 +1399,15 @@ bool Application::_FOpenResourceFile(void)
     AssertPo(&_fniProductDir, ffniDir);
 
     Filename fni;
-    String stn;
-
-    fni = _fniProductDir;
-    if (!fni.FSetLeaf(&_stnProductLong, kftgChunky) || !fni.FResolveCase())
+    const auto directory = _fniProductDir.CoreValue(), chunk = fni.CoreValue();
+    const auto title = ProductPathName(&_stnProductLong), folder = ProductPathName(&_stnProductShort);
+    const auto host = KauaiFilenameCaseHost();
+    if (!mm_source_product_chunk(&directory, &title, &folder, kftgChunky, &host, &chunk))
     {
-        fni = _fniProductDir;
-        if (!fni.FSetLeaf(&_stnProductShort, kftgChunky) || !fni.FResolveCase())
-        {
-            fni.GetStnPath(&stn);
-            _FCantFindFileDialog(&stn); // ignore failure
-            return fFalse;
-        }
+        String path;
+        fni.GetStnPath(&path);
+        _FCantFindFileDialog(&path);
+        return fFalse;
     }
     _bootResources = OpenWorkingResourceCache(&fni, false);
     if (!_bootResources)
@@ -2758,20 +2762,14 @@ bool Application::_FFindMsKidsDirAt(Filename *path)
 ***************************************************************************/
 bool Application::_FMsKidsDirIsComplete(Filename *path)
 {
-    Filename fni = *path;
-    String stn;
-
-    stn = _stnProductLong;
-    if (!fni.FDownDir(&stn, ffniMoveToDir))
-    {
-        stn = _stnProductShort;
-        if (!fni.FDownDir(&stn, ffniMoveToDir))
-            return fFalse;
-    }
-    stn = PszLit("BLDGDATA.CHK");
-    if (!fni.FSetLeaf(&stn))
-        return fFalse;
-    return fni.FResolveCase();
+    Filename directory;
+    String bldgdata(PszLit("BLDGDATA.CHK"));
+    const auto root = path->CoreValue(), output = directory.CoreValue();
+    const auto title = ProductPathName(&_stnProductLong), folder = ProductPathName(&_stnProductShort);
+    const auto marker = ProductPathName(&bldgdata);
+    const auto host = KauaiFilenameCaseHost();
+    return mm_source_discover_product(&root, &title, &folder, kftgChunky, &marker, &host, &output) ==
+           MM_SOURCE_PRODUCT_FOUND;
 }
 
 /***************************************************************************
@@ -2785,28 +2783,19 @@ bool Application::_FQueryProductExists(String *pstnLong, String *pstnShort, File
     AssertPo(pstnLong, 0);
     AssertPo(pstnShort, 0);
 
-    Filename fni;
-    String stn;
-
-    *pfni = _fniMsKidsDir;
-    if (!pfni->FDownDir(pstnLong, ffniMoveToDir) && !pfni->FDownDir(pstnShort, ffniMoveToDir))
+    const auto root = _fniMsKidsDir.CoreValue(), output = pfni->CoreValue();
+    const auto title = ProductPathName(pstnLong), folder = ProductPathName(pstnShort);
+    const auto host = KauaiFilenameCaseHost();
+    const auto result = mm_source_discover_product(&root, &title, &folder, kftgChunky, nullptr, &host, &output);
+    if (result == MM_SOURCE_PRODUCT_NO_DIRECTORY)
     {
-        pfni->GetStnPath(&stn);
-        if (!stn.FAppendStn(&_stnProductLong))
-            goto LFail;
-        _FCantFindFileDialog(&stn); // ignore failure
-        goto LFail;
+        String path;
+        pfni->GetStnPath(&path);
+        if (path.FAppendStn(&_stnProductLong))
+            _FCantFindFileDialog(&path);
+        pfni->SetNil();
     }
-
-    fni = *pfni;
-    if (fni.FSetLeaf(pstnLong, kftgChunky) && fni.FResolveCase())
-        return fTrue;
-    fni = *pfni;
-    if (fni.FSetLeaf(pstnShort, kftgChunky) && fni.FResolveCase())
-        return fTrue;
-LFail:
-    pfni->SetNil();
-    return fFalse;
+    return result == MM_SOURCE_PRODUCT_FOUND;
 }
 
 /***************************************************************************

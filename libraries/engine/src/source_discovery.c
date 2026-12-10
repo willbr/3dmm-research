@@ -43,6 +43,14 @@ static int media_probe(const MMSourceDiscovery *s, const MMFilenameValue *path, 
     return found;
 }
 
+static int descend_aliases(const MMFilenameValue *candidate, const MMStringValue *long_name,
+                          const MMStringValue *short_name, const MMFilenamePathHost *host,
+                          const MMFilenameValue *scratch)
+{
+    return mm_filename_down(candidate, host, long_name, MM_FILENAME_MOVE_TO_DIR, scratch) ||
+           mm_filename_down(candidate, host, short_name, MM_FILENAME_MOVE_TO_DIR, scratch);
+}
+
 int mm_source_discover_local(MMSourceNames *names, MMI32 sid, const MMFilenameValue *root,
                              const MMFilenameValue *output, const MMSourceDiscovery *s, int *exists)
 {
@@ -62,8 +70,7 @@ int mm_source_discover_local(MMSourceNames *names, MMI32 sid, const MMFilenameVa
         return 0;
     mm_filename_owned_init(&scratch, NULL);
     mm_filename_owned_copy(&candidate, root, 0, NULL);
-    if (!mm_filename_down(&candidate, host, &directories.long_name, MM_FILENAME_MOVE_TO_DIR, &scratch) &&
-        !mm_filename_down(&candidate, host, &directories.short_name, MM_FILENAME_MOVE_TO_DIR, &scratch))
+    if (!descend_aliases(&candidate, &directories.long_name, &directories.short_name, host, &scratch))
         return 1;
     mm_filename_owned_copy(output, &candidate, 1, NULL);
     *exists = 1;
@@ -112,6 +119,40 @@ int mm_source_discover_media(MMSourceNames *names, MMI32 sid, const MMFilenameVa
     }
     mm_filename_scan_close(&drives, filesystem);
     return *changed;
+}
+
+static int probe_product_chunk(const MMFilenameValue *directory, const MMStringValue *name, MMI32 type,
+                               const MMFilenameCaseHost *host, const MMFilenameValue *output)
+{
+    const void *leaf = (const unsigned char *)name->buffer + name->unit;
+    mm_filename_owned_copy(output, directory, 1, NULL);
+    return mm_filename_set_leaf(output, &host->path.value, leaf, mm_string_value_count(name), type) &&
+           mm_filename_resolve_case(output, host);
+}
+
+int mm_source_product_chunk(const MMFilenameValue *directory, const MMStringValue *long_name,
+                            const MMStringValue *short_name, MMI32 type, const MMFilenameCaseHost *host,
+                            const MMFilenameValue *output)
+{
+    return probe_product_chunk(directory, long_name, type, host, output) ||
+           (short_name && probe_product_chunk(directory, short_name, type, host, output));
+}
+
+MMSourceProductPath mm_source_discover_product(const MMFilenameValue *root, const MMStringValue *long_name,
+    const MMStringValue *short_name, MMI32 type, const MMStringValue *marker, const MMFilenameCaseHost *host,
+    const MMFilenameValue *directory)
+{
+    MMSourcePath scratch_buffer;
+    MMFilenameValue scratch = mm_source_path_view(&scratch_buffer, root->path.unit);
+    mm_filename_owned_init(&scratch, NULL);
+    mm_filename_owned_copy(directory, root, 1, NULL);
+    if (!descend_aliases(directory, long_name, short_name, &host->path, &scratch))
+        return MM_SOURCE_PRODUCT_NO_DIRECTORY;
+    if (mm_source_product_chunk(directory, marker ? marker : long_name, marker ? NULL : short_name,
+        marker ? MM_FILENAME_NIL : type, host, &scratch))
+        return MM_SOURCE_PRODUCT_FOUND;
+    mm_filename_value_clear(directory, &host->path.value);
+    return MM_SOURCE_PRODUCT_NO_CHUNK;
 }
 
 typedef struct SourcePrompt
