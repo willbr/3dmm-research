@@ -1,5 +1,6 @@
 /* Licensed under the MIT License. */
 #include "mm/vmm_dependencies.h"
+#include "mm/vxp_catalog.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -254,6 +255,72 @@ static void test_bundle_open(const MMVmmReader *reader, const MMVmmInputArchives
            f->released[0] == 1 && f->released[1] == 0 && f->released[2] == 0);
 }
 
+static const char file_hash[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+static const char wrong_hash[] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+typedef struct VxpFileFixture
+{
+    const char *stamp;
+    unsigned hashes;
+    int corrupt_member, touch_member;
+} VxpFileFixture;
+
+static int observe_vxp_file(void *context, const MMVxpFile *file, MMVxpFileObservation *observation)
+{
+    VxpFileFixture *f = context;
+    assert(!strcmp(file->filename, *file->name ? "2.3cn" : "package.vxp"));
+    observation->bytes = file->bytes;
+    observation->stamp = f->stamp;
+    return 1;
+}
+
+static int digest_vxp_file(void *context, const MMVxpFile *file, char *output)
+{
+    VxpFileFixture *f = context;
+    ++f->hashes;
+    if (f->touch_member && *file->name)
+        f->stamp = "after hash";
+    memcpy(output, f->corrupt_member && *file->name ? wrong_hash : file_hash, MM_SHA256_TEXT_BYTES);
+    return 1;
+}
+
+static void test_vxp_files(void)
+{
+    VxpFileFixture f = {"10", 0, 0, 0};
+    MMVxpFileServices services = {NULL, observe_vxp_file, digest_vxp_file};
+    MMVxpFile row = {"stage.3cn", "2.3cn", file_hash, "10", {12, 0}, 1};
+    MMVxpFiles *files = mm_vxp_files_create();
+    int changed;
+    services.context = &f;
+    assert(files && mm_vxp_files_append(files, &row));
+    row.name = "";
+    row.filename = "package.vxp";
+    row.bytes.low = 48;
+    assert(mm_vxp_files_append(files, &row));
+    mm_vxp_files_sort(files);
+    assert(mm_vxp_files_count(files) == 2 && mm_vxp_files_member_count(files) == 1);
+    assert(!*mm_vxp_files_at(files, 0)->name);
+    assert(mm_vxp_files_find(files, "stage.3cn") == mm_vxp_files_at(files, 1));
+    assert(mm_vxp_files_verify(files, 0, &services, &changed) == MM_VXP_FILES_OK && !changed && !f.hashes);
+    assert(mm_vxp_files_verify(files, 1, &services, &changed) == MM_VXP_FILES_OK && changed && f.hashes == 2);
+
+    f.stamp = "11";
+    f.corrupt_member = 1;
+    changed = -1;
+    assert(mm_vxp_files_verify(files, 0, &services, &changed) == MM_VXP_FILES_HASH_CHANGED && changed == -1);
+    assert(f.hashes == 4 && !strcmp(mm_vxp_files_at(files, 0)->stamp, "10"));
+    f.corrupt_member = 0;
+    f.touch_member = 1;
+    assert(mm_vxp_files_verify(files, 0, &services, &changed) == MM_VXP_FILES_UNSTABLE && changed == -1);
+    assert(!strcmp(mm_vxp_files_at(files, 0)->stamp, "10") && !strcmp(mm_vxp_files_at(files, 1)->stamp, "10"));
+
+    f.stamp = "12";
+    f.touch_member = 0;
+    assert(mm_vxp_files_verify(files, 0, &services, &changed) == MM_VXP_FILES_OK && changed);
+    assert(!strcmp(mm_vxp_files_at(files, 0)->stamp, "12") && !strcmp(mm_vxp_files_at(files, 1)->stamp, "12"));
+    mm_vxp_files_close(files);
+}
+
 int main(void)
 {
     Fixture f;
@@ -327,6 +394,7 @@ int main(void)
     assert(input.released[0] == 1 && input.released[1] == 1 && input.released[2] == 1);
     test_save();
     test_retained();
+    test_vxp_files();
     puts("VMM dependency resolution, retained ranges, save order and generated storyboard replacement passed.");
     return 0;
 }

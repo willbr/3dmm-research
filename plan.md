@@ -5761,8 +5761,16 @@ native display and short names. Default selection reads the same enable
 flags and asks the host to open only the selected IDs. Imports and repairs
 refresh the rows without changing the snapshot's address during resolution.
 
-Next, move package member records and persisted fingerprint checks into the
-native catalogue path.
+The native VXP file catalogue now owns the archive and member records.
+It reuses verified fingerprints when file size and the saved timestamp
+still match, and checks the timestamp again after hashing. A failed check
+leaves the previous fingerprints intact. Studio and Marcus mount from the
+verified native records, and privately extracted VMM packages use the same
+member representation. The host still supplies filesystem observations,
+hash reads and SQLite persistence.
+
+Next, move the installed VXP SQLite catalogue and its transactions behind
+the C89 interface while preserving the existing schema.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

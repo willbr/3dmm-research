@@ -2,16 +2,24 @@
 #ifndef STUDIO_VXP_STORE_H
 #define STUDIO_VXP_STORE_H
 #include "mm/v3dmm.h"
+#include "mm/vxp_catalog.h"
 #include <memory>
 namespace StudioV3dmm
 {
+using PackageFiles = std::shared_ptr<MMVxpFiles>;
+PackageFiles CreatePackageFiles();
+
 struct Installation
 {
     std::string name, author, hash;
     bool enabled = true;
     std::filesystem::path archive;
-    std::map<std::string, std::filesystem::path> members;
+    PackageFiles files;
     std::string shortName, error;
+    std::filesystem::path memberDirectory;
+
+    std::size_t MemberCount() const { return mm_vxp_files_member_count(files.get()); }
+    std::filesystem::path MemberPath(const std::string &name) const;
 };
 class Store
 {

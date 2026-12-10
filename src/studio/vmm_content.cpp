@@ -45,6 +45,7 @@ Installation PrivateInstallation(MMVmmWork &workspace, MMU32 slot, MMVmmPackage 
     result.name = metadata.name;
     result.author = metadata.author;
     result.archive = std::filesystem::u8path(mm_vmm_source_path(static_cast<MMVmmSource *>(row.archive)));
+    result.files = CreatePackageFiles();
     struct Members
     {
         Installation &package;
@@ -52,13 +53,24 @@ Installation PrivateInstallation(MMVmmWork &workspace, MMU32 slot, MMVmmPackage 
     } members{result, {}};
     const auto report = [](void *context, const MMVxpMember *member, const char *path) noexcept -> int {
         auto &out = *static_cast<Members *>(context);
-        try { out.package.members.emplace(member->name, std::filesystem::u8path(path)); return 1; }
+        try
+        {
+            const auto physical = std::filesystem::u8path(path);
+            const auto filename = physical.filename().u8string();
+            out.package.memberDirectory = physical.parent_path();
+            const MMVxpFile row{member->name, filename.c_str(), "", "",
+                                {member->bytes.low, static_cast<MMI32>(member->bytes.high)}, 0};
+            if (!mm_vxp_files_append(out.package.files.get(), &row))
+                throw std::bad_alloc();
+            return 1;
+        }
         catch (...) { out.error = std::current_exception(); return 0; }
     };
     const auto status = mm_vmm_work_stage_package(&workspace, slot, &package, report, &members);
     if (members.error) std::rethrow_exception(members.error);
     if (status == MM_VXP_MEMORY) throw std::bad_alloc();
     if (status != MM_VXP_OK) throw std::runtime_error(mm_vxp_error(status));
+    mm_vxp_files_sort(result.files.get());
     return result;
 }
 
@@ -149,14 +161,14 @@ int ReadMembers(void *context, const MMMoviePackageEntry *entry, MMVfsVisit *vis
     try
     {
         const auto &package = *static_cast<const Installation *>(entry->installation);
-        for (const auto &member : package.members)
+        for (std::size_t i = 0; i < mm_vxp_files_count(package.files.get()); ++i)
         {
-            if (!mm_vfs_is_portable_member(member.first.c_str()))
+            const auto &member = *mm_vxp_files_at(package.files.get(), i);
+            if (!mm_vfs_is_portable_member(member.name))
                 continue;
-            if (member.first.find('\0') != std::string::npos || member.second.empty())
-                throw std::runtime_error("Invalid mounted content file: " + member.first);
-            const auto path = std::filesystem::absolute(member.second).lexically_normal().u8string();
-            const MMVfsMount row{member.first.c_str(), path.c_str()};
+            const auto path = std::filesystem::absolute(
+                package.memberDirectory / std::filesystem::u8path(member.filename)).lexically_normal().u8string();
+            const MMVfsMount row{member.name, path.c_str()};
             if (!visit(receiver, &row))
                 return MM_VFS_IO;
         }

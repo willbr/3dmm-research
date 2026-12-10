@@ -47404,3 +47404,26 @@ results matched suite `20261210T112010Z-5073487a`. The existing sampled-audio
 and timing differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-native-vxp-catalog`.
+
+## C89 VXP file records and verification (10 December 2026)
+
+Studio and Marcus now mount VXP content from the native member records.
+The native verifier reuses unchanged fingerprints, hashes on demand, and
+publishes new stamps only when the whole installation passes. The focused
+test covered cached reuse, forced hashing, a failed digest, a file changing
+during hashing, and recovery without partial stamp updates. It passed with
+AddressSanitizer, and the verifier cross-compiled in strict C89 for Linux.
+
+All 46 selected SDL x64 checks and eight headless Marcus checks passed.
+The x86 engine, strict C89, Marcus content and VMM checks passed as well.
+Studio passed all nine VMM workflow checks and reproduced six VMM files byte
+for byte. The Marcus non-ASCII workspace checks reproduced six sound saves,
+48 storyboard payloads and child links, seven seek images, four scene ranges
+and dependency order. Marcus relaunched after the rebuild.
+
+Retail suite `20261210T114023Z-0d589190` completed all 18 runs, including
+12 fresh Studio and Marcus captures. All 136 seek results and 54 comparison
+statuses matched suite `20261210T112753Z-cd5cdf21`. The existing sampled-audio
+and timing differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-native-vxp-files`.

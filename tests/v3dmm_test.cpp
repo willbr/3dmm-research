@@ -586,7 +586,7 @@ void CatalogTests(const fs::path &root)
         const auto defaults = StudioV3dmm::DefaultMoviePackages(&migrated);
         Check(mm_movie_package_selection_count(defaults.get()) == 1 &&
               mm_movie_package_selection_at(defaults.get(), 0)->id == one.hash);
-        Check(migrated.Resolve(one.hash).members.size() == 2);
+        Check(migrated.Resolve(one.hash).MemberCount() == 2);
     }
     // SQLite is authoritative after migration, including across connections.
     Write(legacy / "catalog.json", "not JSON");
@@ -603,7 +603,7 @@ void CatalogTests(const fs::path &root)
     Check(unrelated.Entries().size() == 2 && unrelated.Resolve(one.hash).name == "One");
     Reject([&] { unrelated.Resolve(two.hash); });
     // A changed used file invalidates the persisted verification fingerprint.
-    const auto member = unrelated.Resolve(one.hash).members.begin()->second;
+    const auto member = unrelated.Resolve(one.hash).MemberPath("fixture.3cn");
     const auto original = Read(member);
     const auto stamp = fs::last_write_time(member);
     auto changed = original;
@@ -647,7 +647,7 @@ void CatalogTests(const fs::path &root)
     Check(incomplete.Entries().front().name == "One" && !incomplete.Entries().front().error.empty());
     Reject([&] { incomplete.Resolve(one.hash); });
     fs::copy_file(one.archive.parent_path() / "content.json", repair / one.hash / "content.json");
-    Check(incomplete.Resolve(one.hash).members.size() == 2 && incomplete.Entries().front().error.empty());
+    Check(incomplete.Resolve(one.hash).MemberCount() == 2 && incomplete.Entries().front().error.empty());
     Check(repairCatalog == incomplete.CatalogSnapshot() &&
           mm_vmm_package_catalog_at(repairCatalog, 0)->short_name == one.shortName);
 }
@@ -678,7 +678,7 @@ void ArchiveTests(const fs::path &root)
 
     Zip(package, content, {}, {}, "Empty thumbnails", empty);
     const auto installed = store.Install(V::WholeFile(package));
-    Check(Read(installed.members.at("fixture.3th")) == thumbnails);
+    Check(Read(installed.MemberPath("fixture.3th")) == thumbnails);
 }
 void Tests(const fs::path &root)
 {
@@ -788,7 +788,7 @@ void Tests(const fs::path &root)
     StudioV3dmm::Store duplicateStore(root / "duplicate-store");
     duplicateStore.Install(V::WholeFile(root / "identical.vxp"));
     StudioV3dmm::Store duplicateReopened(root / "duplicate-store");
-    Check(duplicateReopened.Entries().size() == 1 && duplicateReopened.Entries().front().members.size() == 2);
+    Check(duplicateReopened.Entries().size() == 1 && duplicateReopened.Entries().front().MemberCount() == 2);
     Zip(root / "override.vxp", root / "fixture.3mm", {}, "RegID=27\r\n");
     Reject([&] { V::ReadPackage(V::WholeFile(root / "override.vxp")); });
     Zip(root / "legacy.vxp", root / "fixture.3mm", "caf\xe9.3cn");
@@ -830,9 +830,10 @@ void Tests(const fs::path &root)
     store.SetEnabled(entry.hash, false);
     StudioV3dmm::Store reopened(root / "store");
     Check(reopened.Entries().size() == 1 && !reopened.Entries().front().enabled);
-    auto changed = Read(entry.members.begin()->second);
+    const auto member = entry.MemberPath("fixture.3cn");
+    auto changed = Read(member);
     changed.back() ^= 1;
-    Write(entry.members.begin()->second, changed);
+    Write(member, changed);
     StudioV3dmm::Store altered(root / "store");
     Check(altered.Entries().size() == 1); // Listing does not read unused package content.
     Reject([&] { altered.Resolve(entry.hash); });

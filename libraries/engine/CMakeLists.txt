@@ -26,7 +26,7 @@ target_sources(mm-engine-c89 PRIVATE src/runtime_math.c)
 target_sources(mm-engine-c89 PRIVATE src/host_text.c)
 target_sources(mm-engine-c89 PRIVATE src/random.c)
 target_sources(mm-engine-c89 PRIVATE src/sha256.c)
-target_sources(mm-engine-c89 PRIVATE src/vmm_wire.c src/vxp_package.c src/vmm_dependencies.c)
+target_sources(mm-engine-c89 PRIVATE src/vmm_wire.c src/vxp_package.c src/vxp_catalog.c src/vmm_dependencies.c)
 if(WIN32)
   set(native_runtime_source src/native_runtime_win.c)
 else()
@@ -1364,7 +1364,8 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/playback.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/vmm_wire.c" "${engine_vmm_wire_test_source}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/vxp_package.c" "${engine_vxp_package_test_source}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/vmm_dependencies.c" "${engine_vmm_dependencies_test_source}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/vmm_dependencies.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/vxp_catalog.c"
+    "${engine_vmm_dependencies_test_source}"
     "${engine_portable_movie_test_source}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/reference.c" "${engine_reference_test_source}"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/handle_memory.c" "${engine_handle_memory_test_source}"

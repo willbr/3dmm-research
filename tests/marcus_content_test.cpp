@@ -439,12 +439,12 @@ void Tests(const fs::path &root)
     const auto catalog = Read(root / "packs/v3dmm/catalog.sqlite3");
     const auto archived = Read(installed.archive);
     Open(root / "movie.vmm", root / "first.3cn", root / "second.3cn", Read(root / "first.3cn"),
-         installed.members.at("pkabj_stage.3cn"));
+         installed.MemberPath("pkabj_stage.3cn"));
     V::WriteBundle(V::WholeFile(root / "movie.3mm"), {{"sTaGe", second}, {"Stage", first}}, root / "reverse.vmm");
     Open(root / "reverse.vmm", root / "first.3cn", root / "second.3cn", Read(root / "second.3cn"));
     RejectBundleMount(root / "movie.vmm");
     Check(Read(root / "packs/v3dmm/catalog.sqlite3") == catalog && Read(installed.archive) == archived);
-    Check(fs::exists(installed.members.at("pkabj_stage.3cn")));
+    Check(fs::exists(installed.MemberPath("pkabj_stage.3cn")));
     Check(Read(root / "first.vxp") == Read(installed.archive));
     // A repeated declaration must still validate its embedded CFG before it
     // can reuse installed content with the same shortname.

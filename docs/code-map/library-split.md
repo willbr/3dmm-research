@@ -3551,8 +3551,16 @@ The returned workspace and dependency list transfer together on success.
 The VXP store publishes a native identity snapshot in SQLite catalogue order.
 The C89 resolver and default selection share those rows for display names,
 short names, exact IDs and enable flags. The store refreshes the snapshot in
-place after imports, repairs and preference changes. Host callbacks open the
-selected installation and supply member paths.
+place after imports, repairs and preference changes.
+
+`vxp_catalog.c` owns the archive and member rows used by the installed
+catalogue and by private VMM extraction. Verification checks size and the
+saved timestamp before reusing a SHA-256 digest. A forced check hashes every
+row. A file observed to change during hashing fails verification, and new
+fingerprints are published together after every row succeeds. The store
+binds those rows to the existing SQLite schema and filesystem timestamps.
+Studio and Marcus resolve mount paths from the same native rows that
+verification checked.
 
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
