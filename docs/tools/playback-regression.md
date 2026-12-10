@@ -47232,3 +47232,26 @@ results matched suite `20261210T102714Z-e4621cfa`. The existing sampled-audio
 and timing differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-embedded-package-workspace`.
+
+## C89 portable VFS mount stream (10 December 2026)
+
+Studio and Marcus now stream the selected package members into the native
+VFS transaction. The VFS tests exercised borrowed row storage reused across
+visits, growth of the staged table, a reader failure after five rows, and
+restoring the prior mount snapshot. The package activation tests exercised
+first-package precedence, file validation failure, and document rollback.
+
+All 44 selected SDL x64 checks and eight headless Marcus checks passed.
+The x86 engine package, strict C89, VFS, Marcus content and VMM checks passed.
+The VFS test passed under AddressSanitizer on x64 and x86. Studio passed
+all nine VMM workflow checks and reproduced its six VMM outputs byte for
+byte. The Marcus non-ASCII workspace check reproduced six sound saves,
+48 storyboard payloads and child links, seven seek images, four scene
+ranges and dependency order. Marcus relaunched after rebuilding.
+
+Retail suite `20261210T104155Z-661db5f8` completed all 18 runs, including
+12 fresh Studio and Marcus captures. All 136 seek results and 54 comparison
+results matched suite `20261210T103527Z-10128e2a`. The existing sampled-audio
+and timing differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-portable-mount-stream`.

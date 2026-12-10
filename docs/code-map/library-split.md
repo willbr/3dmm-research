@@ -3512,6 +3512,12 @@ tracks the extracted members and releases them with the movie's file lease.
 Failed extraction or reporting removes that slot's files and lets the slot
 be retried. Studio's writable catalogue still persists installed packages.
 
+The shared C89 selection visits each installation in order and streams
+borrowed member rows into staged VFS storage. It publishes after filename
+precedence, casing and physical file size checks succeed, and can retain
+the previous table for Studio's document rollback. The C++ bindings
+normalize paths and supply file checks.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

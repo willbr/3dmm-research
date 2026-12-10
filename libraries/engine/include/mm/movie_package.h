@@ -28,10 +28,18 @@ int mm_movie_package_selection_append(MMMoviePackageSelection *, const MMMoviePa
 size_t mm_movie_package_selection_count(const MMMoviePackageSelection *);
 const MMMoviePackageEntry *mm_movie_package_selection_at(const MMMoviePackageSelection *, size_t);
 
+typedef int MMMoviePackageReadMembers(void *, const MMMoviePackageEntry *, MMVfsVisit *, void *);
+/* Read members from each selected installation in selection order. The reader
+ * supplies borrowed UTF-8 name and location pairs, stops on a rejected visit
+ * and returns an MM_VFS status. The VFS copies the effective rows and
+ * publishes them with the optional rollback snapshot after validation. */
+int mm_movie_package_mount(MMVfs *, const MMMoviePackageSelection *, MMMoviePackageReadMembers *, void *,
+                           const MMVfsPortableCheck *, MMVfsPortableMounts **previous);
+
 typedef struct MMMoviePackageHost
 {
     /* Replaces the portable mounts transactionally. When previous is non-null,
-     * save their previous state using mm_vfs_stage_portable. */
+     * save their previous state using mm_movie_package_mount. */
     int (*mount)(void *context, const MMMoviePackageSelection *, MMVfsPortableMounts **previous);
     /* Resolve one exact catalog ID. Return one with an owned installation,
      * zero for a missing ID, or a negative result for a provider failure.

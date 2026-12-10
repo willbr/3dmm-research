@@ -24,6 +24,7 @@ extern "C"
         const char *name, *location;
     } MMVfsMount;
     typedef int MMVfsVisit(void *, const MMVfsMount *);
+    typedef int MMVfsMountRead(void *, MMVfsVisit *, void *);
     typedef int MMVfsDirectoryRead(void *, const char *directory, MMVfsVisit *, void *);
     enum MMVfsError
     {
@@ -71,6 +72,11 @@ extern "C"
      * other sources. Discard consumes it without changing the VFS. */
     int mm_vfs_stage_portable(MMVfs *, const MMVfsMount *, size_t count, const MMVfsPortableCheck *,
                               MMVfsPortableMounts **previous);
+    /* Same transaction, with ordered rows borrowed for each visit. The reader
+     * stops on a rejected visit and reports an MM_VFS status. It must leave
+     * the VFS unchanged. Failure leaves previous untouched. */
+    int mm_vfs_stage_portable_from(MMVfs *, MMVfsMountRead *, void *reader, const MMVfsPortableCheck *,
+                                   MMVfsPortableMounts **previous);
     void mm_vfs_restore_portable(MMVfs *, MMVfsPortableMounts *);
     void mm_vfs_discard_portable(MMVfsPortableMounts *);
     int mm_vfs_is_portable_member(const char *name);

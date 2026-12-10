@@ -104,6 +104,39 @@ void mm_movie_package_selection_close(MMMoviePackageSelection *selection)
     }
 }
 
+typedef struct SelectedMounts
+{
+    const MMMoviePackageSelection *selection;
+    MMMoviePackageReadMembers *read;
+    void *context;
+} SelectedMounts;
+
+static int read_selected_mounts(void *context, MMVfsVisit *visit, void *receiver)
+{
+    const SelectedMounts *mounts = context;
+    size_t slot;
+    for (slot = 0; slot < mounts->selection->count; ++slot)
+    {
+        const MMMoviePackageEntry *entry = mm_movie_package_selection_at(mounts->selection, slot);
+        const int status = mounts->read(mounts->context, entry, visit, receiver);
+        if (status != MM_VFS_OK)
+            return status;
+    }
+    return MM_VFS_OK;
+}
+
+int mm_movie_package_mount(MMVfs *vfs, const MMMoviePackageSelection *selection, MMMoviePackageReadMembers *read,
+                           void *context, const MMVfsPortableCheck *check, MMVfsPortableMounts **previous)
+{
+    SelectedMounts mounts;
+    if (!selection || !read)
+        return MM_VFS_NAME;
+    mounts.selection = selection;
+    mounts.read = read;
+    mounts.context = context;
+    return mm_vfs_stage_portable_from(vfs, read_selected_mounts, &mounts, check, previous);
+}
+
 MMMoviePackageResult mm_movie_package_select_defaults(const MMMoviePackageCatalog *catalog, MMMoviePackageSelection **out)
 {
     MMMoviePackageSelection *selection = mm_movie_package_selection_create(catalog->release_installation);

@@ -5719,8 +5719,14 @@ rolls back a partial package while keeping previously staged content.
 Studio uses the same native reader for dependency matching and persists new
 installations through its pack store.
 
-Next, feed portable mount rows from the C89 selection into the VFS so the
-hosts can drop their temporary file lists and keep only file validation.
+The C89 selection now streams each installation's member rows directly
+into the VFS transaction. The VFS owns the staged entries, mount precedence,
+casing checks, disk budget and rollback snapshot. Studio and Marcus supply
+the host paths and file checks without assembling intermediate mount lists.
+
+Next, have the C89 package state and defaults resolver call that transaction
+directly so their callers can supply the file services at the activation
+boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

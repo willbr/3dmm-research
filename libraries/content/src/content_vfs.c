@@ -242,98 +242,153 @@ static int check_portable(const Entry *entries, size_t count, const char *key, c
         }
     return MM_VFS_OK;
 }
-static int mount(MMVfs *vfs, const char *source, const MMVfsMount *files, size_t count, int replace,
-                 const MMVfsPortableCheck *check, MMVfsPortableMounts **previous)
+typedef struct MountStage
 {
+    const char *source;
+    Entry *entries;
+    size_t count, capacity;
+    int portable, status;
+} MountStage;
+
+static int reserve_mounts(MountStage *stage, size_t capacity)
+{
+    Entry *entries = realloc(stage->entries, capacity * sizeof(*entries));
+    if (!entries)
+        return 0;
+    stage->entries = entries;
+    stage->capacity = capacity;
+    return 1;
+}
+
+static int stage_entry(MountStage *stage, const char *source, const char *name, const char *location)
+{
+    if (stage->count == stage->capacity)
+    {
+        const size_t limit = (size_t)-1 / sizeof(*stage->entries);
+        const size_t grown = stage->capacity > limit / 2 ? limit : stage->capacity * 2;
+        if (stage->capacity == limit || !reserve_mounts(stage, grown ? grown : 8))
+            return 0;
+    }
+    return append(&stage->entries[stage->count++], source, name, location);
+}
+
+static int stage_mount(void *context, const MMVfsMount *file)
+{
+    MountStage *stage = context;
+    size_t i;
+    if (stage->status != MM_VFS_OK)
+        return 0;
+    if (stage->portable && file->name && !mm_vfs_is_portable_member(file->name))
+        return 1;
+    if (!file->name || !file->name[0] || !file->location || !file->location[0] ||
+        !strcmp(file->name, ".") || !strcmp(file->name, "..") || strpbrk(file->name, "/\\:"))
+        stage->status = MM_VFS_NAME;
+    else
+    {
+        for (i = 0; i < stage->count; ++i)
+        {
+            const Entry *entry = stage->entries + i;
+            if (!strcmp(entry->source, stage->source) && equal(entry->name, file->name))
+            {
+                if (strcmp(entry->name, file->name))
+                    stage->status = MM_VFS_CASE;
+                return stage->status == MM_VFS_OK;
+            }
+        }
+        if (!stage_entry(stage, stage->source, file->name, file->location))
+            stage->status = MM_VFS_MEMORY;
+    }
+    return stage->status == MM_VFS_OK;
+}
+
+static int mount(MMVfs *vfs, const char *source, int replace, const MMVfsPortableCheck *check,
+                 MMVfsPortableMounts **previous, MMVfsMountRead *read, void *reader, size_t count_hint)
+{
+    MountStage stage = {0};
     MMVfsPortableMounts *table, *saved = NULL;
-    Entry *next = NULL;
     char *key = NULL;
-    size_t capacity, used, i, j;
+    size_t i, capacity;
     int error;
-    if (!vfs || !source || !source[0] || (count && !files))
+    if (!vfs || !source || !source[0] || !read)
         return MM_VFS_NAME;
     error = source_key(source, &key);
     if (error != MM_VFS_OK)
         return error;
     table = !strcmp(key, "v3dmm") ? &vfs->portable : &vfs->other;
-    if (count > (size_t)-1 / sizeof(Entry) - table->count)
-    {
-        free(key);
-        return MM_VFS_MEMORY;
-    }
-    capacity = table->count + count;
+    stage.source = key;
+    stage.portable = check != NULL;
     error = MM_VFS_MEMORY;
-    used = 0;
+    if (count_hint > (size_t)-1 / sizeof(Entry) - table->count)
+        goto fail;
+    capacity = table->count + count_hint;
+    if (capacity && !reserve_mounts(&stage, capacity))
+        goto fail;
+    for (i = 0; i < table->count; ++i)
+    {
+        const Entry *entry = table->entries + i;
+        if ((!replace || strcmp(entry->source, key)) && !stage_entry(&stage, entry->source, entry->name, entry->location))
+            goto fail;
+    }
+    error = read(reader, stage_mount, &stage);
+    if (stage.status != MM_VFS_OK)
+        error = stage.status;
+    if (error != MM_VFS_OK)
+        goto fail;
+    if (stage.count > 1)
+        qsort(stage.entries, stage.count, sizeof(*stage.entries), compare);
+    if (check)
+    {
+        error = check_portable(stage.entries, stage.count, key, check);
+        if (error != MM_VFS_OK)
+            goto fail;
+    }
     if (previous)
     {
         saved = malloc(sizeof(*saved));
         if (!saved)
-            goto fail;
-    }
-    next = (Entry *)calloc(capacity ? capacity : 1, sizeof(*next));
-    if (!next)
-        goto fail;
-    for (i = 0; i < table->count; ++i)
-        if (!replace || strcmp(table->entries[i].source, key))
         {
-            if (!append(&next[used], table->entries[i].source, table->entries[i].name, table->entries[i].location))
-                goto fail;
-            ++used;
-        }
-    for (i = 0; i < count; ++i)
-    {
-        if (check && files[i].name && !mm_vfs_is_portable_member(files[i].name))
-            continue;
-        if (!files[i].name || !files[i].name[0] || !files[i].location || !files[i].location[0] ||
-            !strcmp(files[i].name, ".") || !strcmp(files[i].name, "..") || strpbrk(files[i].name, "/\\:"))
-        {
-            error = MM_VFS_NAME;
+            error = MM_VFS_MEMORY;
             goto fail;
         }
-        for (j = 0; j < used; ++j)
-            if (!strcmp(next[j].source, key) && equal(next[j].name, files[i].name))
-                break;
-        if (j < used)
-        {
-            if (strcmp(next[j].name, files[i].name))
-            {
-                error = MM_VFS_CASE;
-                goto fail;
-            }
-            continue;
-        }
-        if (!append(&next[used], key, files[i].name, files[i].location))
-            goto fail;
-        ++used;
-    }
-    qsort(next, used, sizeof(*next), compare);
-    if (check)
-    {
-        error = check_portable(next, used, key, check);
-        if (error != MM_VFS_OK)
-            goto fail;
-    }
-    if (saved)
-    {
         *saved = *table;
         *previous = saved;
     }
     else
         release(table->entries, table->count);
-    table->entries = next;
-    table->count = used;
+    table->entries = stage.entries;
+    table->count = stage.count;
     free(key);
     return MM_VFS_OK;
 fail:
-    if (next)
-        release(next, capacity);
-    free(saved);
+    release(stage.entries, stage.count);
     free(key);
     return error;
 }
+
+typedef struct MountArray
+{
+    const MMVfsMount *files;
+    size_t count;
+} MountArray;
+
+static int read_mount_array(void *context, MMVfsVisit *visit, void *receiver)
+{
+    const MountArray *mounts = context;
+    size_t i;
+    for (i = 0; i < mounts->count; ++i)
+        if (!visit(receiver, mounts->files + i))
+            return MM_VFS_IO;
+    return MM_VFS_OK;
+}
+
 int mm_vfs_mount(MMVfs *vfs, const char *source, const MMVfsMount *files, size_t count, int replace)
 {
-    return mount(vfs, source, files, count, replace, NULL, NULL);
+    MountArray reader;
+    if (count && !files)
+        return MM_VFS_NAME;
+    reader.files = files;
+    reader.count = count;
+    return mount(vfs, source, replace, NULL, NULL, read_mount_array, &reader, count);
 }
 
 typedef struct DirectoryMounts
@@ -407,9 +462,20 @@ int mm_vfs_replace_portable(MMVfs *vfs, const MMVfsMount *files, size_t count, c
 int mm_vfs_stage_portable(MMVfs *vfs, const MMVfsMount *files, size_t count, const MMVfsPortableCheck *check,
                           MMVfsPortableMounts **previous)
 {
+    MountArray reader;
+    if ((count && !files) || !check || !check->file_size || !position_valid(check->budget))
+        return MM_VFS_NAME;
+    reader.files = files;
+    reader.count = count;
+    return mount(vfs, "v3dmm", 1, check, previous, read_mount_array, &reader, count);
+}
+
+int mm_vfs_stage_portable_from(MMVfs *vfs, MMVfsMountRead *read, void *reader, const MMVfsPortableCheck *check,
+                               MMVfsPortableMounts **previous)
+{
     if (!check || !check->file_size || !position_valid(check->budget))
         return MM_VFS_NAME;
-    return mount(vfs, "v3dmm", files, count, 1, check, previous);
+    return mount(vfs, "v3dmm", 1, check, previous, read, reader, 0);
 }
 void mm_vfs_restore_portable(MMVfs *vfs, MMVfsPortableMounts *previous)
 {

@@ -143,6 +143,32 @@ struct PortableInspection
     const std::function<void(const std::filesystem::path &)> &validatePath;
     std::exception_ptr error;
 
+    static int ReadMembers(void *context, const MMMoviePackageEntry *entry, MMVfsVisit *visit, void *receiver) noexcept
+    {
+        auto &self = *static_cast<PortableInspection *>(context);
+        try
+        {
+            const auto &package = *static_cast<const Installation *>(entry->installation);
+            for (const auto &member : package.members)
+            {
+                if (!mm_vfs_is_portable_member(member.first.c_str()))
+                    continue;
+                if (member.first.find('\0') != std::string::npos || member.second.empty())
+                    throw std::runtime_error("Invalid mounted content file: " + member.first);
+                const auto path = std::filesystem::absolute(member.second).lexically_normal().u8string();
+                const MMVfsMount row{member.first.c_str(), path.c_str()};
+                if (!visit(receiver, &row))
+                    return MM_VFS_IO;
+            }
+            return MM_VFS_OK;
+        }
+        catch (...)
+        {
+            self.error = std::current_exception();
+            return MM_VFS_IO;
+        }
+    }
+
     static int Size(void *context, const char *location, MMVfsPosition *size) noexcept
     {
         auto &self = *static_cast<PortableInspection *>(context);
@@ -161,29 +187,6 @@ struct PortableInspection
         }
     }
 };
-void AppendPackageMounts(std::vector<MM::Content::File> &files, const Installation &package)
-{
-    for (const auto &member : package.members)
-        files.push_back({member.first, member.second});
-}
-
-void MountPackageFiles(MM::Content::Vfs &filesystem, const std::vector<MM::Content::File> &files,
-                       const std::function<void(const std::filesystem::path &)> &validatePath,
-                       MMVfsPortableMounts **previous)
-{
-    PortableInspection inspection{validatePath, {}};
-    const auto limit = V::Limits{}.expandedBytes;
-    const MMVfsPortableCheck check = {&inspection, PortableInspection::Size,
-        {static_cast<unsigned long>(limit >> 32), static_cast<unsigned long>(limit & 0xffffffffU)},
-        validatePath ? 1 : 0};
-    const int status = filesystem.ReplacePortable(files, check, previous);
-    if (inspection.error) std::rethrow_exception(inspection.error);
-    if (status == MM_VFS_BUDGET)
-        throw std::runtime_error(validatePath ? "Active VXP content exceeds its disk budget"
-                                             : "Applied portable content exceeds its disk budget");
-    if (status != MM_VFS_OK)
-        throw std::runtime_error(std::string(mm_vfs_error(status)) + " in v3dmm");
-}
 } // namespace
 
 void ReleaseMovieInstallation(void *installation)
@@ -303,10 +306,16 @@ void MountMoviePackages(MM::Content::Vfs &filesystem, const MMMoviePackageSelect
                         const std::function<void(const std::filesystem::path &)> &validatePath,
                         MMVfsPortableMounts **previous)
 {
-    std::vector<MM::Content::File> files;
-    const auto count = mm_movie_package_selection_count(&selection);
-    for (std::size_t i = 0; i < count; ++i)
-        AppendPackageMounts(files, *static_cast<const Installation *>(mm_movie_package_selection_at(&selection, i)->installation));
-    MountPackageFiles(filesystem, files, validatePath, previous);
+    PortableInspection inspection{validatePath, {}};
+    const MMVfsPortableCheck check{&inspection, PortableInspection::Size,
+        {MM_VXP_DEFAULT_EXPANDED_HIGH, 0}, validatePath ? 1 : 0};
+    const int status = mm_movie_package_mount(filesystem.Handle(), &selection, PortableInspection::ReadMembers,
+                                               &inspection, &check, previous);
+    if (inspection.error) std::rethrow_exception(inspection.error);
+    if (status == MM_VFS_BUDGET)
+        throw std::runtime_error(validatePath ? "Active VXP content exceeds its disk budget"
+                                             : "Applied portable content exceeds its disk budget");
+    if (status != MM_VFS_OK)
+        throw std::runtime_error(std::string(mm_vfs_error(status)) + " in v3dmm");
 }
 } // namespace StudioV3dmm

@@ -105,6 +105,65 @@ static int portable_mounts(MMVfs *vfs)
     return 0;
 }
 
+typedef struct PortableStream
+{
+    size_t offered, inspected;
+    int fail;
+} PortableStream;
+
+static int read_portable_stream(void *context, MMVfsVisit *visit, void *receiver)
+{
+    PortableStream *stream = context;
+    MMVfsMount file;
+    char name[32], location[32];
+    unsigned i;
+    file.name = name;
+    file.location = location;
+    for (i = 0; i < 12; ++i)
+    {
+        sprintf(name, "archive-%02u.3cn", i);
+        sprintf(location, "location-%02u", i);
+        ++stream->offered;
+        if (!visit(receiver, &file) || (stream->fail && i == 4))
+            return MM_VFS_IO;
+    }
+    memset(name, 0, sizeof(name));
+    memset(location, 0, sizeof(location));
+    return MM_VFS_OK;
+}
+
+static int stream_size(void *context, const char *location, MMVfsPosition *size)
+{
+    PortableStream *stream = context;
+    char expected[32];
+    sprintf(expected, "location-%02u", (unsigned)stream->inspected++);
+    size->high = 0;
+    size->low = 1;
+    return !strcmp(location, expected);
+}
+
+static int streamed_mounts(MMVfs *vfs)
+{
+    PortableStream stream = {0};
+    MMVfsPortableCheck check = {NULL, stream_size, {0, 12}, 1};
+    MMVfsPortableMounts *previous = NULL, *saved;
+    check.context = &stream;
+    CHECK(mm_vfs_stage_portable_from(vfs, read_portable_stream, &stream, &check, &previous) == MM_VFS_OK);
+    CHECK(previous && stream.offered == 12 && stream.inspected == 12);
+    CHECK(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "archive-11.3cn"), "location-11"));
+    CHECK(!mm_vfs_resolve(vfs, "v3dmm", "Z.3cn"));
+    saved = previous;
+    stream.offered = stream.inspected = 0;
+    stream.fail = 1;
+    CHECK(mm_vfs_stage_portable_from(vfs, read_portable_stream, &stream, &check, &previous) == MM_VFS_IO);
+    CHECK(previous == saved && stream.offered == 5 && !stream.inspected);
+    CHECK(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "archive-11.3cn"), "location-11"));
+    mm_vfs_restore_portable(vfs, previous);
+    CHECK(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "Z.3cn"), "archive"));
+    CHECK(!strcmp(mm_vfs_resolve(vfs, "3dmovie", "B.3cn"), "second"));
+    return 0;
+}
+
 static int scan_directory(void *context, const char *directory, MMVfsVisit *visit, void *mounts)
 {
     const MMVfsMount files[] = {{"P.3CN", "pack"}, {"cover.3TH", "cover"}, {".3cn", "hidden"},
@@ -361,6 +420,7 @@ int main(void)
     position = mm_vfs_tell(file);
     CHECK(position.high == 1 && position.low == 2 && memory.last.high == 0);
     CHECK(portable_mounts(vfs) == 0);
+    CHECK(streamed_mounts(vfs) == 0);
     CHECK(directory_mounts(vfs) == 0);
     CHECK(mm_vfs_mount(vfs, "v3dmm", NULL, 0, 1) == MM_VFS_OK);
     CHECK(!mm_vfs_mounted(vfs, "v3dmm") && mm_vfs_mounted(vfs, "3dmovie"));

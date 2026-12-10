@@ -625,21 +625,21 @@ static int package_size(void *context, const char *path, MMVfsPosition *size)
     return strcmp(path, "missing");
 }
 
+static int package_members(void *context, const MMMoviePackageEntry *entry, MMVfsVisit *visit, void *receiver)
+{
+    const PackageChoice *choice = entry->installation;
+    MMVfsMount row;
+    (void)context;
+    row.name = "prop.3cn";
+    row.location = choice->path;
+    return visit(receiver, &row) ? MM_VFS_OK : MM_VFS_IO;
+}
+
 static int package_mount(void *context, const MMMoviePackageSelection *selection, MMVfsPortableMounts **previous)
 {
     const PackageCatalog *catalog = context;
-    const size_t count = mm_movie_package_selection_count(selection);
-    MMVfsPortableCheck check = {NULL, package_size, {0, 1}, 1};
-    MMVfsMount files[2];
-    size_t i;
-    assert(count <= 2);
-    for (i = 0; i < count; ++i)
-    {
-        const PackageChoice *choice = mm_movie_package_selection_at(selection, i)->installation;
-        files[i].name = "prop.3cn";
-        files[i].location = choice->path;
-    }
-    return mm_vfs_stage_portable(catalog->vfs, files, count, &check, previous) == MM_VFS_OK;
+    const MMVfsPortableCheck check = {NULL, package_size, {0, 1}, 1};
+    return mm_movie_package_mount(catalog->vfs, selection, package_members, NULL, &check, previous) == MM_VFS_OK;
 }
 
 static int package_resolve(void *context, const char *id, MMMoviePackageEntry *out)
