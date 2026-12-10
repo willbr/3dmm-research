@@ -6645,10 +6645,13 @@ undo keeps the original rule of storing the captured name after a failed
 rename. The batch rename controller uses the same roll-call operations and
 stops on failure with its completed changes in place.
 
-Single-actor and group track undo share the C89 scene preparation. It binds
-the selected scene runtime, seeks, flushes sound and resolves the active scene
-again. A failed seek clears undo with its partial frame state, then returns
-without touching an owner that clearing can destroy.
+Single-actor and group track undo share the C89 scene preparation. Studio
+supplies the scoped movie scene and save services. C switches through the
+movie scene controller, binds and seeks the active scene, and clears the
+movie's frame sound queue. Subsequent scene access reads the live movie
+scene state. A failed seek clears history through the C89 movie services
+with its partial frame state, then returns because clearing may destroy the
+undo owner.
 The undo controllers resolve saved actor IDs in the C89 scene roster and
 select through the shared C89 scene selection services. Text and membership
 undo and group track history request selection in actor view. Single track
@@ -6679,8 +6682,9 @@ the actor owner services before removal or replacement, reads IDs from
 live actor records, preserves name and ID changes on insertion failure,
 and releases the incoming snapshot before clearing its pointer. After
 extending the scene range, it transfers and resets the outgoing actor
-through the C89 owner. Sound undo plays the queue; other undo
-flushes it. Redo preserves virtual undo dispatch and restores its temporary frame
+through the C89 owner. Sound undo plays the bound C89 frame queue, and other
+undo paths clear it. Redo preserves virtual undo dispatch and restores its
+temporary frame
 even on failure, without overwriting snapshot/ID changes made during the toggle.
 Creation clears failed registration before release; success releases its local
 undo reference before detaching/resetting the snapshot.

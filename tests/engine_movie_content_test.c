@@ -1,5 +1,6 @@
 /* Movie content transaction ownership, failure prefixes and caption selection. */
 #include "mm/movie_content.h"
+#include "mm/frame_sound.h"
 #include "mm/material_resource.h"
 #include "mm/scene_content.h"
 #include "mm/string_wire.h"
@@ -99,7 +100,9 @@ struct Test
     Body body, staged_body, replay_body;
     MMMovieUndoContext undo_base;
     MMActorUndoState undo;
+    MMMovieScenes undo_scenes;
     MMSceneOwner undo_scene;
+    MMFrameSoundQueue undo_sounds;
     int registered, replayed;
     int template_refs, costume_attempts, roll_changes;
     Caption captions[3], *selected;
@@ -887,15 +890,11 @@ static int changing(void)
     CHECK(mm_rollcall_table_dispose(&t.data.actors) == MM_STORAGE_OK);
     return 0;
 }
-static int switch_undo_scene(void *p, void *movie, MMI32 scene)
+static int with_undo_scenes(void *p, MMMovieSceneOperation operation, void *request)
 {
-    return p == movie && scene == 0;
-}
-static void *current_undo_scene(void *p, void *movie)
-{
-    Test *t = p;
-    assert(p == movie);
-    return &t->undo_scene;
+    MMMovieSceneServices services = {0};
+    services.state = &((Test *)p)->undo_scenes;
+    return operation(request, &services);
 }
 static void undo_notice(void *p, int notice, int value)
 {
@@ -935,7 +934,7 @@ static void bind_undo_movie_content(void *p, void *movie, MMMovieContentServices
     assert(p == movie);
     *out = ((Test *)p)->s;
 }
-static void flush_undo(void *p, void *movie) { assert(p == movie); }
+static MMFrameSoundQueue *undo_queue(void *p) { return &((Test *)p)->undo_sounds; }
 static int text_history(void)
 {
     Test t;
@@ -956,14 +955,14 @@ static int text_history(void)
     const int faults[] = {FAIL_BODY, FAIL_REPLAY};
     init(&t);
     undo_services.context = &t;
-    undo_services.switch_scene = switch_undo_scene;
-    undo_services.current_scene = current_undo_scene;
+    undo_services.with_scenes = with_undo_scenes;
     undo_services.bind_runtime = bind_undo_runtime;
     undo_services.bind_content = bind_undo_scene_content;
     undo_services.bind_movie_content = bind_undo_movie_content;
-    undo_services.flush = flush_undo;
+    undo_services.sound_queue = undo_queue;
     undo_services.actors = t.s.edit.actors;
     member = &t.actor;
+    t.undo_scenes.open = &t.undo_scene;
     t.undo_scene.members[MM_SCENE_ACTORS].count = 1;
     t.undo_scene.members[MM_SCENE_ACTORS].storage.buffers[0].data = (unsigned char *)&member;
     t.undo_scene.data.firstFrame = t.undo_scene.data.currentFrame = t.undo_scene.data.lastFrame = frame;

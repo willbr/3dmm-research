@@ -1,5 +1,6 @@
 #include "mm/actor_group_undo.h"
 #include "mm/actor_undo.h"
+#include "mm/frame_sound.h"
 #include "mm/movie_rollcall.h"
 #include "mm/movie_title.h"
 #include "mm/scene_content.h"
@@ -24,7 +25,10 @@ typedef struct Fixture
     int allocations, resize_attempts, fail_resize_from;
     MMActorUndoState history[2];
     MMActorOwner actors[2];
+    MMMovieScenes scenes;
     MMSceneOwner scene;
+    MMFrameSoundQueue sounds;
+    MMFrameSoundRequest pending_sound;
     void *scene_actors[2];
     int view_mode, restored, selected, dirtied, indicators, range_queries, flushed;
     int restore_order[4];
@@ -201,8 +205,13 @@ static MMActorUndoState *child_state(void *p, void *item)
     return &f->history[((Child *)item)->id - 1];
 }
 
-static int switch_track_scene(void *p, void *movie, MMI32 scene) { return p == movie && scene == 7; }
-static void *track_movie(void *p, void *movie) { CHECK(p == movie); return p; }
+static int with_track_scenes(void *p, MMMovieSceneOperation operation, void *request)
+{
+    Fixture *f = p;
+    MMMovieSceneServices services = {0};
+    services.state = &f->scenes;
+    return operation(request, &services);
+}
 static int idle(void *p) { (void)p; return 0; }
 static void notice(void *p, int kind, int value)
 {
@@ -253,11 +262,19 @@ static void bind_track_runtime(void *p, void *scene, MMSceneRuntimeServices *out
     runtime.notice = notice;
     *out = runtime;
 }
-static void flush_track(void *p, void *movie)
+static MMFrameSoundQueue *track_queue(void *p)
 {
     Fixture *f = p;
-    CHECK(p == movie && f->scene.data.currentFrame == 13 &&
+    CHECK(!f->sounds.count && f->scene.data.currentFrame == 13 &&
           f->scene.runtime.publication.phase == MM_MOVIE_FRAME_COMMITTED);
+    f->sounds.count = 1;
+    return &f->sounds;
+}
+
+static void release_cue(void *p)
+{
+    Fixture *f = p;
+    CHECK(!f->sounds.count);
     ++f->flushed;
 }
 
@@ -330,10 +347,9 @@ static void test_track_moves(void)
     MMActorEventTable *live[2], *saved[2];
     int test_case, i;
     s.context = &f;
-    s.switch_scene = switch_track_scene;
-    s.current_scene = track_movie;
+    s.with_scenes = with_track_scenes;
     s.bind_runtime = bind_track_runtime;
-    s.flush = flush_track;
+    s.sound_queue = track_queue;
     s.bind_content = bind_track_content;
     s.bind_track_edit = bind_track_edit;
     for (test_case = 0; test_case < 6; ++test_case)
@@ -341,6 +357,13 @@ static void test_track_moves(void)
         int failure = test_case < 4 ? test_case : 0;
         int selects_actor = test_case == 0;
         init_moves(&f);
+        f.scenes.open = &f;
+        f.scenes.index = f.base.scene;
+        mm_frame_sound_queue_prepare(&f.sounds);
+        f.pending_sound.sound = &f;
+        f.sounds.storage.buffers[0].data = (unsigned char *)&f.pending_sound;
+        f.sounds.storage.buffers[0].capacity = sizeof(f.pending_sound);
+        f.sounds.release = release_cue;
         f.view_mode = test_case == 4 ? 1 : test_case == 5 ? -1 : 0;
         f.scene.data.firstFrame = 13;
         f.scene.data.lastFrame = 20;

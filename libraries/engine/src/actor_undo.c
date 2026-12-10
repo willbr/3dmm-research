@@ -2,6 +2,7 @@
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_undo.h"
 #include "mm/actor_transform_edit.h"
+#include "mm/frame_sound.h"
 #include "mm/movie_content.h"
 #include "mm/scene_content.h"
 #include "mm/scene_runtime.h"
@@ -59,21 +60,38 @@ static int swap_name(MMActorUndoState *state, void *movie, MMI32 id, const MMAct
     state->name=current;
     return 1;
 }
-void *mm_actor_undo_prepare_scene(const MMMovieUndoContext *base, const MMActorUndoServices *s)
+typedef struct UndoSceneSwitch
+{
+    MMI32 index;
+    MMMovieScenes *scenes;
+} UndoSceneSwitch;
+
+static int switch_undo_scene(void *p, const MMMovieSceneServices *services)
+{
+    UndoSceneSwitch *request = p;
+    if (!mm_movie_scene_switch(request->index, services))
+        return 0;
+    request->scenes = services->state;
+    return 1;
+}
+
+MMMovieScenes *mm_actor_undo_prepare_scene(const MMMovieUndoContext *base, const MMActorUndoServices *s)
 {
     MMSceneRuntimeServices runtime;
-    void *scene;
-    if (!s->switch_scene(s->context, base->movie, base->scene))
+    UndoSceneSwitch request = {0};
+    request.index = base->scene;
+    if (!s->with_scenes(base->movie, switch_undo_scene, &request))
         return NULL;
-    scene = s->current_scene(s->context, base->movie);
-    s->bind_runtime(s->context, scene, &runtime);
+    s->bind_runtime(s->context, request.scenes->open, &runtime);
     if (!mm_scene_goto(base->frame, &runtime))
     {
-        s->clear_undo(s->context, base->movie);
+        MMMovieUndoServices history;
+        s->bind_history(base->movie, &history);
+        mm_movie_undo_clear(&history);
         return NULL;
     }
-    s->flush(s->context, base->movie);
-    return s->current_scene(s->context, base->movie);
+    mm_frame_sound_queue_clear(s->sound_queue(base->movie));
+    return request.scenes;
 }
 
 void mm_actor_undo_tracks_changed(void *scene, const MMActorUndoServices *s)
@@ -103,19 +121,27 @@ void mm_actor_undo_select_actor(void *actor, int actor_view_only, const MMSceneC
         mm_scene_select_actor(actor, selection);
 }
 
-static int toggle_membership(MMActorUndoState *state, void *movie, void *old, const MMActorUndoServices *s)
+static void finish_sound(void *movie, int play, const MMActorUndoServices *s)
+{
+    MMFrameSoundQueue *queue = s->sound_queue(movie);
+    if (play)
+        mm_frame_sound_queue_play(queue);
+    else
+        mm_frame_sound_queue_clear(queue);
+}
+
+static int toggle_membership(MMActorUndoState *state, void *movie, const MMMovieScenes *scenes,
+                             void *old, const MMActorUndoServices *s)
 {
     const MMActorOwnerServices *actors = &s->actors;
     MMSceneContentServices content;
-    void *scene;
     MMI32 id;
     if (old)
         actors->retain(actors->context, old);
     if (!state->actor)
     {
-        scene = s->current_scene(s->context, movie);
         id = actors->owner(actors->context, old)->runtime.actor;
-        s->bind_content(s->context, scene, &content);
+        s->bind_content(s->context, scenes->open, &content);
         mm_scene_actor_remove(id, &content);
     }
     else
@@ -124,34 +150,27 @@ static int toggle_membership(MMActorUndoState *state, void *movie, void *old, co
         swap_name(state, movie, id, s, 0);
         if (state->actor_id != id)
         {
-            scene = s->current_scene(s->context, movie);
-            s->bind_content(s->context, scene, &content);
+            s->bind_content(s->context, scenes->open, &content);
             mm_scene_actor_remove(state->actor_id, &content);
             state->actor_id = id;
         }
-        scene = s->current_scene(s->context, movie);
-        s->bind_content(s->context, scene, &content);
+        s->bind_content(s->context, scenes->open, &content);
         if (!mm_scene_actor_add(state->actor, &content))
         {
             if (old)
                 actors->release(actors->context, old);
             return 0;
         }
-        scene = s->current_scene(s->context, movie);
-        s->bind_content(s->context, scene, &content);
+        s->bind_content(s->context, scenes->open, &content);
         mm_actor_undo_select_actor(state->actor, 1, &content);
         actors->release(actors->context, state->actor);
         state->actor = NULL;
     }
-    scene = s->current_scene(s->context, movie);
-    mm_actor_undo_update_range(scene, NULL, s);
+    mm_actor_undo_update_range(scenes->open, NULL, s);
     state->actor = old;
     if (old)
         mm_actor_owner_reset(old, actors);
-    if (state->sound)
-        s->play(s->context, movie);
-    else
-        s->flush(s->context, movie);
+    finish_sound(movie, state->sound, s);
     return 1;
 }
 
@@ -159,9 +178,10 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
 {
     MMMovieUndoContext base = *state->base;
     MMSceneContentServices content;
-    void *scene = mm_actor_undo_prepare_scene(&base, s);
-    void *old;
-    if (!scene) return 0;
+    MMMovieScenes *scenes = mm_actor_undo_prepare_scene(&base, s);
+    void *scene, *old;
+    if (!scenes) return 0;
+    scene = scenes->open;
     s->bind_content(s->context, scene, &content);
     old = mm_scene_actor_find(state->actor_id, &content);
     if (state->text.template_object)
@@ -180,7 +200,7 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
             mm_actor_undo_select_actor(old, 1, &content);
             mm_actor_undo_update_range(scene, NULL, s);
         }
-        s->flush(s->context, base.movie);
+        mm_frame_sound_queue_clear(s->sound_queue(base.movie));
         return applied;
     }
     if (state->track.track.events)
@@ -214,13 +234,10 @@ int mm_actor_undo_toggle(MMActorUndoState *state,const MMActorUndoServices *s)
         }
         else if (named)
             swap_name(state, base.movie, state->actor_id, s, 1);
-        if (applied && state->sound)
-            s->play(s->context, base.movie);
-        else
-            s->flush(s->context, base.movie);
+        finish_sound(base.movie, applied && state->sound, s);
         return applied;
     }
-    return toggle_membership(state, base.movie, old, s);
+    return toggle_membership(state, base.movie, scenes, old, s);
 }
 int mm_actor_undo_redo(MMActorUndoState *state,const MMActorUndoServices *s)
 {

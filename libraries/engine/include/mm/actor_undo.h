@@ -3,6 +3,7 @@
 #ifndef MM_ENGINE_ACTOR_UNDO_H
 #define MM_ENGINE_ACTOR_UNDO_H
 #include "actor_owner.h"
+#include "movie_scene.h"
 #include "movie_undo.h"
 #include "movie_title.h"
 #ifdef __cplusplus
@@ -31,17 +32,17 @@ struct MMSceneRuntimeServices;
 struct MMSceneContentServices;
 struct MMMovieRollCallServices;
 struct MMMovieContentServices;
+struct MMFrameSoundQueue;
 typedef struct MMActorUndoServices
 {
     void *context;
     int (*invoke_undo)(void *);
-    int (*switch_scene)(void *,void *movie,MMI32 scene);
-    void *(*current_scene)(void *,void *movie);
+    /* Bind scene services for a synchronous operation on the saved movie. */
+    MMMovieSceneScope with_scenes;
     void (*bind_runtime)(void *, void *scene, struct MMSceneRuntimeServices *);
     void (*bind_content)(void *, void *scene, struct MMSceneContentServices *);
-    void (*clear_undo)(void *,void *movie);
-    void (*flush)(void *,void *movie);
-    void (*play)(void *,void *movie);
+    void (*bind_history)(void *movie, MMMovieUndoServices *);
+    struct MMFrameSoundQueue *(*sound_queue)(void *movie);
     MMActorOwnerServices actors;
     void (*bind_rollcall)(void *, void *movie, struct MMMovieRollCallServices *);
     void (*bind_track_edit)(void *, void *actor, MMActorSubrouteEditServices *);
@@ -52,9 +53,9 @@ typedef struct MMActorUndoServices
  * Dispose releases the actor; scalar/name values remain. Do not copy owners. */
 int mm_actor_undo_init(MMActorUndoState *, MMMovieUndoContext *, unsigned unit);
 int mm_actor_undo_set_name(MMActorUndoState *, const void *, MMU32 count);
-/* Switch, seek and flush, then return the active scene. A failed seek clears
- * undo. Pass a copy of the saved movie/scene/frame context. */
-void *mm_actor_undo_prepare_scene(const MMMovieUndoContext *, const MMActorUndoServices *);
+/* Switch, seek and flush, then return the live movie scene state. A failed
+ * seek clears undo. Pass a copy of the saved movie/scene/frame context. */
+MMMovieScenes *mm_actor_undo_prepare_scene(const MMMovieUndoContext *, const MMActorUndoServices *);
 /* Publish a committed track edit before extending the scene range. */
 void mm_actor_undo_tracks_changed(void *scene, const MMActorUndoServices *);
 /* Extend the live range before restoring an optional saved closing frame. */
@@ -66,7 +67,7 @@ void mm_actor_undo_select_actor(void *actor, int actor_view_only, const struct M
  * Roll-call names are borrowed until the next mutation. The controller copies
  * them before renaming. Track history checks the rename before
  * exchanging the events. Legacy actor history keeps its original name handling.
- * Failed seek may destroy the owner via clear_undo; toggle returns immediately
+ * Clearing history after a failed seek may destroy the owner. Toggle returns immediately
  * without accessing that owner again. Redo requires a retained owner through
  * invoke_undo. */
 int mm_actor_undo_toggle(MMActorUndoState *,const MMActorUndoServices *);

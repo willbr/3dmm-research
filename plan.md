@@ -5543,8 +5543,14 @@ a successful rename before swapping the track. Membership undo retains
 its original failed-rename behavior, and a batch rename stops at the first
 failed edit after retaining its completed changes.
 
-Next, route actor undo scene switching and frame sound queue handling
-directly through the C89 movie services.
+Single and group actor undo now switch scenes through the C89 movie scene
+controller and read the active scene from the movie's live scene state.
+The C controller clears history after a failed seek and clears the frame
+sound queue after the authoring-frame seek. Successful sound undo plays
+the resulting cues. Other completed undo paths clear them.
+
+Next, bind the C89 movie scene, history and sound services for scene actor
+and caption membership undo.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

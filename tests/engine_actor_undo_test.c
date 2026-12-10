@@ -1,4 +1,5 @@
 #include "mm/actor_undo.h"
+#include "mm/frame_sound.h"
 #include "mm/movie_rollcall.h"
 #include "mm/scene_content.h"
 #include "scene_member_fixture.h"
@@ -25,6 +26,7 @@ struct Fixture
     MMMovieUndoContext base;
     MMActorUndoState state;
     MMActorUndoServices services;
+    MMMovieScenes scenes;
     MMSceneOwner scene;
     void *caption;
     SceneMemberMemory member_memory;
@@ -35,7 +37,10 @@ struct Fixture
     MMMovieState movie;
     RollCallBuffer roll_buffers[2];
     unsigned roll_allocations;
+    MMFrameSoundQueue sounds;
+    MMFrameSoundRequest pending_sound;
     int assigned,selected,range_queries,cleared,flushes,plays,retained;
+    int switch_refused, history_notices, cue_played;
     int create_refs,registered,created,reset;
     int dirtied, indicators, fail_replay;
 };
@@ -46,9 +51,25 @@ static Actor *live_actor(const Fixture *f)
 }
 static int matches(const MMMovieTitle *name,const void *text,MMU32 count)
 { return name->count==count && (!count || !memcmp(mm_movie_title_text(name),text,count*name->unit)); }
-static int switch_scene(void *p,void *movie,MMI32 scene)
-{ Fixture *f=(Fixture *)p; CHECK(movie==f && scene==3); mark(f,'S'); return f->fail!=1; }
-static void *current(void *p,void *movie) { CHECK(p==movie); return p; }
+static int refuse_autosave(void *p)
+{
+    Fixture *f = p;
+    CHECK(f->fail == 1 && f->scenes.index == 2 && f->scenes.open == f);
+    ++f->switch_refused;
+    return 0;
+}
+static int with_scenes(void *p, MMMovieSceneOperation operation, void *request)
+{
+    Fixture *f = p;
+    MMMovieSceneServices scenes = {0};
+    mark(f, 'S');
+    if (f->fail == 1)
+        f->scenes.index = 2;
+    scenes.context = f;
+    scenes.state = &f->scenes;
+    scenes.autosave = refuse_autosave;
+    return operation(request, &scenes);
+}
 static int idle(void *p) { (void)p; return 0; }
 static void notice(void *p, int kind, int value)
 {
@@ -124,24 +145,56 @@ static void bind_runtime(void *p, void *scene, MMSceneRuntimeServices *out)
     runtime.notice = notice;
     *out = runtime;
 }
-static void clear(void *p,void *movie)
+static void clear(void *p)
 {
     Fixture *f = p;
-    CHECK(movie == f && f->scene.data.currentFrame == f->base.frame &&
+    CHECK(f->scene.data.currentFrame == f->base.frame &&
           f->scene.runtime.publication.phase == MM_MOVIE_FRAME_PARTIAL && !f->flushes);
     mark(f, 'C');
     ++f->cleared;
     f->dead = !f->retained;
 }
-static void flush(void *p,void *movie)
+static void history_notice(void *p, int mode)
 {
     Fixture *f = p;
-    CHECK(movie == f && f->scene.data.currentFrame == f->base.frame &&
-          f->scene.runtime.publication.phase == MM_MOVIE_FRAME_COMMITTED);
-    mark(f, 'F');
-    ++f->flushes;
+    CHECK(f->cleared == 1 && mode == MM_MOVIE_UNDO_DISABLED);
+    ++f->history_notices;
 }
-static void play(void *p,void *movie) { Fixture *f=(Fixture *)p; CHECK(movie==f); mark(f,'P'); ++f->plays; }
+static void bind_history(void *p, MMMovieUndoServices *out)
+{
+    MMMovieUndoServices services = {0};
+    services.context = p;
+    services.clear = clear;
+    services.notify = history_notice;
+    *out = services;
+}
+static MMFrameSoundQueue *sound_queue(void *p)
+{
+    Fixture *f = p;
+    CHECK(!f->sounds.count && f->scene.data.currentFrame == f->base.frame &&
+          f->scene.runtime.publication.phase == MM_MOVIE_FRAME_COMMITTED);
+    f->sounds.count = 1;
+    return &f->sounds;
+}
+static void release_cue(void *p)
+{
+    Fixture *f = p;
+    CHECK(!f->sounds.count);
+    if (!f->cue_played)
+    {
+        mark(f, 'F');
+        ++f->flushes;
+    }
+    f->cue_played = 0;
+}
+static void play_cue(void *p, const MMFrameSoundRequest *request)
+{
+    Fixture *f = p;
+    CHECK(request->sound == f && !f->sounds.count);
+    mark(f, 'P');
+    ++f->plays;
+    f->cue_played = 1;
+}
 static void retain(void *p,void *actor)
 { Fixture *f=(Fixture *)p; mark(f,'R'); CHECK(actor && (actor==f->state.actor || actor==live_actor(f))); ++((Actor *)actor)->refs; }
 static void release(void *p,void *actor)
@@ -393,8 +446,8 @@ static void init(Fixture *f)
     const MMSceneTrackEvent start = {0, MM_SCENE_ADD_ACTOR};
     void *actor = &f->old;
     memset(f,0,sizeof(*f)); s=&f->services; s->context=f;
-    s->invoke_undo=invoke; s->switch_scene=switch_scene; s->current_scene=current;
-    s->bind_runtime=bind_runtime; s->clear_undo=clear; s->flush=flush; s->play=play;
+    s->invoke_undo=invoke; s->with_scenes=with_scenes;
+    s->bind_runtime=bind_runtime; s->bind_history=bind_history; s->sound_queue=sound_queue;
     s->bind_content = bind_content;
     s->actors.context = f;
     s->actors.owner = owner;
@@ -419,6 +472,17 @@ static void init(Fixture *f)
     f->old.owner.runtime.body = &f->scene;
     f->base.movie=f; f->state.actor=&f->incoming; f->state.actor_id=7; f->base.scene=3;
     f->base.frame=11; f->state.last_frame=22;
+    f->scenes.open = f;
+    f->scenes.index = f->base.scene;
+    mm_frame_sound_queue_prepare(&f->sounds);
+    f->sounds.duration = MM_FRAME_SOUND_LONG;
+    f->pending_sound.sound = f;
+    f->sounds.storage.buffers[0].data = (unsigned char *)&f->pending_sound;
+    f->sounds.storage.buffers[0].capacity = sizeof(f->pending_sound);
+    f->sounds.release = release_cue;
+    f->sounds.output.context = f;
+    f->sounds.output.begin = f->sounds.output.end = ignore_effect;
+    f->sounds.output.play = play_cue;
     init_scene_members(&f->scene, &f->member_memory);
     starts = &f->scene.tracks[MM_SCENE_STARTS];
     starts->storage.min_grow[0] = starts->storage.min_grow[1] = 0;
@@ -636,8 +700,8 @@ int main(void)
             CHECK(mm_rollcall_table_delete(&f.movie.actors, 0));
         CHECK(mm_actor_undo_set_name(&f.state,before,sizeof(before)));
         result=mm_actor_undo_toggle(&f.state,&f.services); CHECK(result==(fail==4));
-        if (fail==1) CHECK(!strcmp(f.trace,"S") && !f.cleared);
-        if (fail==2) CHECK(!strcmp(f.trace,"SGC") && f.dead && f.cleared==1);
+        if (fail==1) CHECK(!strcmp(f.trace,"S") && !f.cleared && f.switch_refused == 1 && f.scenes.index == 2);
+        if (fail==2) CHECK(!strcmp(f.trace,"SGC") && f.dead && f.cleared==1 && f.history_notices == 1);
         if (fail==3)
         {
             CHECK(f.state.actor == &f.incoming && f.state.actor_id == 9 && f.incoming.refs == 1 && !f.old.refs);

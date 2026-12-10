@@ -3,6 +3,7 @@
 #include "mm/actor_group_undo.h"
 #include "mm/actor_owner.h"
 #include "mm/actor_undo.h"
+#include "mm/frame_sound.h"
 #include "mm/movie_rollcall.h"
 #include "mm/movie_title.h"
 #include "mm/scene_content.h"
@@ -99,6 +100,7 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
 {
     const MMMovieUndoContext base = *group->base;
     const MMU32 count = group->count;
+    MMMovieScenes *scenes;
     MMSceneContentServices content;
     MMCollectionStorage storage;
     MoveRevision *moves;
@@ -107,9 +109,10 @@ int mm_actor_move_group_toggle_tracks(const MMActorMoveGroup *group, const MMAct
     int applied = 0;
     if (!count)
         return 1;
-    scene = mm_actor_undo_prepare_scene(&base, s);
-    if (!scene)
+    scenes = mm_actor_undo_prepare_scene(&base, s);
+    if (!scenes)
         return 0;
+    scene = scenes->open;
     if (count > MM_STORAGE_LIMIT / sizeof(*moves) ||
         mm_storage_init(&storage, &group->storage.allocator) != MM_STORAGE_OK)
         return 0;
@@ -162,7 +165,7 @@ done:
     while (prepared)
         mm_actor_track_revision_dispose(&moves[--prepared].revision);
     mm_storage_dispose(&storage);
-    s->flush(s->context, base.movie);
+    mm_frame_sound_queue_clear(s->sound_queue(base.movie));
     return applied;
 }
 

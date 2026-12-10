@@ -46213,3 +46213,33 @@ build pixel for pixel in `20261210T000621Z-9733dd12`. Continuous image
 comparison and Marcus timing were inconclusive.
 
 Evidence is in `tmp/c89-actor-undo-movie`.
+
+## C89 actor undo scene switching and sound (10 December 2026)
+
+Single and group actor undo switch through the C89 movie scene controller.
+Undo reads the active scene from the live movie after switching and seeking.
+The C fixtures exercise scene-switch refusal, history clear and notification
+on a failed seek, and actual play and release effects on the frame sound
+queue. Group tests check queue release on completion and rollback.
+
+All 65 selected SDL x64 checks and 40 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. Studio and Marcus rebuilt, and Marcus
+relaunched. Native x64 and Classic x86 save/load fixtures reproduced all 15
+traces per build. The Classic retry ran after removing duplicate raw seek
+screenshots to recover disk space. The cropped comparison images and database
+observations were retained.
+
+Live Studio undid and redid a transform from another scene and restored the
+authoring frame. It reproduced the motion and queued-cue history, including
+the marker and sound playback. Both workflows reproduced the previous poses,
+screenshots and saved movie bytes and verified them after reopening.
+
+Streaming seek checks reproduced all 24 earlier port images and matched
+18 retail images per port. Playback suite `20261210T001621Z-e40b0911`
+completed all six runs. All three players presented the 24 authored
+positions in order. Studio matched the three retail sound requests, and
+the playback comparisons repeated their prior results. The actor sound
+movie's mixed audio still differed from retail, Studio timing differed,
+and Marcus timing remained inconclusive.
+
+Evidence is in `tmp/c89-actor-undo-movie-runtime`.
