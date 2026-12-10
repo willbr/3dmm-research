@@ -4,6 +4,7 @@
 #define MM_ENGINE_MOVIE_SCENE_H
 #include "chunk_edit.h"
 #include "movie_archive_edit.h"
+#include "movie_frame.h"
 #include "movie_owner.h"
 #include "playback.h"
 #include "scene_control.h"
@@ -179,6 +180,18 @@ extern "C"
         MM_MOVIE_SCENE_KEEP_FRAMING = 2,
         MM_MOVIE_SCENE_KEEP_AUDIO = 4
     };
+    typedef struct MMMovieSceneAdmissionRecovery
+    {
+        void *context;
+        MMMovieOpeningFrameResult (*admit)(void *, MMU32 scene, int restoring);
+        void (*discard)(void *, int seek_attempted, int retrying);
+    } MMMovieSceneAdmissionRecovery;
+    /* Enter the requested scene and, after rejection, attempt the previous
+     * scene once if supplied. Return the requested scene's original status.
+     * The optional discard callback receives each failed attempt before a
+     * retry or return. Scene identities belong to the caller's scene order. */
+    int mm_movie_scene_admit_with_recovery(MMU32 scene, const MMU32 *previous, const MMMovieSceneAdmissionRecovery *);
+
     typedef struct MMMovieRangeEdit
     {
         MMI32 first, last, frame;

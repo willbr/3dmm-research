@@ -5964,9 +5964,16 @@ framing and cut one-shot audio before clearing the outgoing view.
 Preview and Marcus publish the selection and playback cursor through
 the same session routine.
 
-Next, share scene-admission failure handling and prior-scene recovery
-between Studio and Preview. Preserve Studio's previous-scene reopen
-and the playback state each host publishes after a failed switch.
+Studio and Preview now use the same C89 scene-admission recovery
+sequence. It attempts the prior scene once after a rejected admission
+and returns the original failure. Studio retains its opening-frame
+reopen and failure notification rules. Preview's session now applies
+order edits, reopens the previous scene from the installed journal on
+failure, and republishes its selection after restoring the saved frame.
+
+Next, share scene and playhead restoration after scene-list edits,
+including Studio's rollback after an archive write fails. Keep the
+active order and undo cursor consistent through the restore.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

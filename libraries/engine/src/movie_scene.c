@@ -193,15 +193,63 @@ static int seek_scene_entry(void *context, MMI32 frame)
     return s->bind_runtime ? mm_scene_goto(frame, &entry->runtime) : s->seek_first(entry->scene) != 0;
 }
 
+int mm_movie_scene_admit_with_recovery(MMU32 scene, const MMU32 *previous, const MMMovieSceneAdmissionRecovery *s)
+{
+    const int retry = previous != NULL;
+    const MMU32 prior = retry ? *previous : 0;
+    const MMMovieOpeningFrameResult requested = s->admit(s->context, scene, 0);
+    if (requested.status > 0)
+        return requested.status;
+    if (s->discard)
+        s->discard(s->context, requested.seek_attempted, retry);
+    if (retry)
+    {
+        const MMMovieOpeningFrameResult recovery = s->admit(s->context, prior, 1);
+        if (recovery.status <= 0 && s->discard)
+            s->discard(s->context, recovery.seek_attempted, 0);
+    }
+    return requested.status;
+}
+
+static MMMovieOpeningFrameResult admit_scene_entry(void *context, MMU32 index, int restoring)
+{
+    MovieSceneEntry *entry = context;
+    const MMMovieSceneServices *s = entry->services;
+    MMMovieOpeningFrameServices opening = {NULL, prepare_scene_entry, publish_scene_entry, seek_scene_entry};
+    MMMovieOpeningFrameResult result;
+    (void)restoring;
+    entry->index = (MMI32)index;
+    entry->scene = read_scene(entry->index, s);
+    opening.context = entry;
+    result = mm_movie_opening_frame(0, &opening);
+    if (result.status > 0)
+    {
+        update_scene_sound_indicator(entry->scene, s);
+        s->invalidate(s->context);
+    }
+    return result;
+}
+
+static void discard_scene_entry(void *context, int seek_attempted, int retrying)
+{
+    const MovieSceneEntry *entry = context;
+    const MMMovieSceneServices *s = entry->services;
+    s->state->open = 0;
+    s->state->index = -1;
+    if (entry->scene)
+        mm_movie_scene_close_instance(entry->scene, s);
+    if (!retrying && !seek_attempted)
+        s->scene_change(s->context);
+}
+
 int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
 {
+    const MMI32 old = s->state->index;
+    const MMU32 previous = (MMU32)old;
     MovieSceneEntry entry;
-    MMMovieOpeningFrameServices opening = {0};
-    MMI32 old;
-    int result = 1;
-    if (index == s->state->index)
+    MMMovieSceneAdmissionRecovery recovery = {NULL, admit_scene_entry, discard_scene_entry};
+    if (index == old)
         return 1;
-    old = s->state->index;
     if (!mm_movie_scene_close(s))
         return 0;
     s->stop_loops(s->context);
@@ -209,36 +257,8 @@ int mm_movie_scene_switch(MMI32 index, const MMMovieSceneServices *s)
     if (index == -1)
         return 1;
     entry.services = s;
-    entry.index = index;
-    opening.context = &entry;
-    opening.prepare = prepare_scene_entry;
-    opening.publish = publish_scene_entry;
-    opening.seek = seek_scene_entry;
-    for (;;)
-    {
-        MMMovieOpeningFrameResult attempt;
-        entry.scene = read_scene(entry.index, s);
-        attempt = mm_movie_opening_frame(0, &opening);
-        if (attempt.status > 0)
-        {
-            update_scene_sound_indicator(entry.scene, s);
-            s->invalidate(s->context);
-            return result;
-        }
-        s->state->open = 0;
-        s->state->index = -1;
-        if (entry.scene)
-            mm_movie_scene_close_instance(entry.scene, s);
-        if (old == -1)
-        {
-            if (!attempt.seek_attempted)
-                s->scene_change(s->context);
-            return 0;
-        }
-        entry.index = old;
-        old = -1;
-        result = 0;
-    }
+    recovery.context = &entry;
+    return mm_movie_scene_admit_with_recovery((MMU32)index, old == -1 ? NULL : &previous, &recovery) > 0;
 }
 int mm_movie_scene_rewind(const MMMovieSceneServices *s)
 {

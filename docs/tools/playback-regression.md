@@ -48394,3 +48394,45 @@ retail comparison statuses were identical across builds, including the
 two existing seek differences and four inconclusive playback measures.
 
 Evidence is in `tmp/c89-scene-select`.
+
+## C89 scene admission recovery (10 December 2026)
+
+Studio and Preview now use one C89 admission recovery sequence. It
+attempts the prior scene once and returns the original failure. The
+Studio movie-scene fixture verifies release, change notification, and
+opening-frame recovery after failed scene reads, preparation, and seeks.
+The Preview session fixture rejects a replacement scene during an order
+edit, reopens the prior scene from the installed journal, and checks
+selection publication after restoring the old frame. It also checks a
+failed recovery seek and a successful retry.
+
+The changed C files and headless fixture compiled in strict C89 for
+Linux. All 36 selected x86 checks and 78 of 79 selected x64 checks passed.
+The legacy x64 `scene-content` check reproduced fingerprint `BB3465F6`
+against `471C3FEA`. Its 31,048-byte trace and the successful 9,900-byte
+Studio camera and scene edit trace matched the previous build.
+
+Preview's edited and empty scene-order saves matched the previous build
+byte for byte. The Studio round-trip movie, edit and template traces, and
+all 18 fingerprints matched as well. Preview media preserved the working
+template archive. Marcus rebuilt and relaunched. Its source-6 and
+storyboard VMM checks matched five sampled and repeated seeks and
+released their private workspaces.
+
+All nine Studio VMM workflow checks passed on both builds. Six VMM
+saves, the stock movie, and three captures matched byte for byte. Both
+builds removed their private workspaces.
+
+Retail suite `20261210T174942Z-c1208141` completed all 24 runs and
+matched the 256 seek results and 72 comparison statuses from suite
+`20261210T173638Z-434cbaf5`. It reused eight retail observations and
+11 candidate observations from the interrupted run, then captured the
+remaining five. The capture retry used the runner's 3.5 GiB free-space
+minimum and retained the earlier evidence.
+
+Focused suite `20261210T175041Z-42153b17` reopened Preview's saved
+scene-order edit in retail and Marcus. All 30 seek images in the first
+scene and five in the second matched, along with frame sequence and seek
+fidelity.
+
+Evidence is in `tmp/c89-scene-admission`.

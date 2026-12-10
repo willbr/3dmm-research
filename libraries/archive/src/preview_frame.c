@@ -459,51 +459,21 @@ int mm_preview_frame_extend_range(MMPreviewSession *session, int direction, cons
         session->live.actor_view == mm_preview_frame_file_actor_view ? &services : NULL, edit);
 }
 
-static void file_scene_clear(MMPreviewSession *session, int preserve);
+static int admit_file_order_scene(void *context, MMU32 scene, const MMMovieSceneJournal *journal)
+{
+    return mm_preview_frame_admit_scene(context, scene, 0, journal, NULL, NULL, NULL);
+}
 
 static int apply_file_order(MMPreviewSession *session, const MMMovieSceneJournal *journal)
 {
-    const MMMovieSceneJournal *current = &session->scene_edits.journal;
-    const MMMovieSceneOrder *before = mm_preview_session_playback_order(session);
-    const MMMovieSceneOrder *after = mm_movie_scene_order_view(&journal->order, &session->playback.directory);
-    const MMMovieSceneSlot *old_rows = mm_movie_scene_order_data(before), *rows = mm_movie_scene_order_data(after);
-    const MMPreviewLiveStatus *view = &session->live.status;
-    MMPreviewSessionPlayback *playback = &session->playback;
-    MMU32 old = before->count, next = after->count;
-    if (view->ready && view->scene && session->live.actor_view == mm_preview_frame_file_actor_view)
-    {
-        const MMI32 index = playback->selected;
-        if (index >= 0 && (MMU32)index < before->count && old_rows[index].scene.number == view->asset_number)
-            old = (MMU32)index;
-        else
-            for (old = 0; old < before->count && old_rows[old].scene.number != view->asset_number; ++old)
-                ;
-    }
-    if (old < before->count)
-        next = mm_movie_scene_order_index(after, old_rows + old);
-    if (next == after->count && (old < before->count || !before->count))
-    {
-        if (after->count)
-        {
-            const MMI32 frame = view->frame;
-            int status;
-            next = old < after->count ? old : after->count - 1;
-            status = mm_preview_frame_admit_scene(session, rows[next].scene.number, 0, journal, NULL, NULL, NULL);
-            if (status != MM_PREVIEW_ADMIT_OK)
-            {
-                if (old < before->count &&
-                    mm_preview_frame_admit_scene(session, old_rows[old].scene.number, 0, current, NULL, NULL, NULL) == MM_PREVIEW_ADMIT_OK &&
-                    mm_preview_frame_evaluate(session, frame) == MM_PREVIEW_LIVE_OK)
-                    playback->selected = (MMI32)old;
-                return status == MM_PREVIEW_ADMIT_MEMORY ? -1 : 0;
-            }
-        }
-        else if (old < before->count)
-            file_scene_clear(session, 0);
-    }
-    playback->selected = next < after->count ? (MMI32)next : -1;
-    mm_preview_session_reset_playback(session);
-    return 1;
+    MMPreviewLiveServices live = file_seek_services(session);
+    MMPreviewSceneOrderServices services;
+    live.actor_release = mm_brender_preview_actor_release;
+    services.context = session;
+    services.actor_view = mm_preview_frame_file_actor_view;
+    services.live = &live;
+    services.admit = admit_file_order_scene;
+    return mm_preview_session_apply_scene_order(session, journal, &services);
 }
 
 static int apply_file_scene(MMPreviewSession *session, MMU32 scene, const MMMovieSceneJournal *journal)
@@ -1235,13 +1205,6 @@ int mm_preview_frame_restore_scene_view(MMPreviewSession *session, const MMMovie
     mm_preview_actor_diagnostics()->begin(NULL);
     services = file_seek_services(session);
     return mm_preview_session_restore_scene_view(session, range, cameras, &services);
-}
-
-static void file_scene_clear(MMPreviewSession *session, int preserve)
-{
-    MMPreviewLiveServices services = {0};
-    services.actor_release = mm_brender_preview_actor_release;
-    mm_preview_session_clear_scene(session, preserve, &services);
 }
 
 static int fetch_file_template(void *context, MMU32 type, MMU32 number, MMTemplateOwner **out)

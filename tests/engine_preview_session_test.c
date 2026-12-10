@@ -878,6 +878,106 @@ static void restore_scene_view_tests(void)
     mm_preview_session_dispose(&p, &dispose);
 }
 
+typedef struct SceneOrderRecoveryFixture
+{
+    MMPreviewSession *session;
+    MMPreviewSceneOrderServices services;
+    int target_status, seek_camera, attempts, restores, seeks;
+} SceneOrderRecoveryFixture;
+
+static int admit_recovery_fixture(void *context, MMU32 scene, const MMMovieSceneJournal *journal)
+{
+    SceneOrderRecoveryFixture *fixture = context;
+    MMPreviewSession *session = fixture->session;
+    MMPreviewLiveStatus *live = &session->live.status;
+    const int restoring = journal == &session->scene_edits.journal;
+    const int result = restoring ? MM_PREVIEW_ADMIT_OK : fixture->target_status;
+    assert(scene == (restoring ? 10U : 12U));
+    ++fixture->attempts;
+    fixture->restores += restoring;
+    session->playback.selected = -1;
+    live->ready = result == MM_PREVIEW_ADMIT_OK;
+    if (live->ready)
+    {
+        live->asset_number = scene;
+        live->first = live->frame = session->live.publication.frame = 1;
+        session->live.publication.phase = MM_MOVIE_FRAME_COMMITTED;
+    }
+    return result;
+}
+
+static int seek_recovery_camera(void *context, MMU32 index)
+{
+    SceneOrderRecoveryFixture *fixture = context;
+    assert(index == 0 && fixture->session->live.status.asset_number == 10);
+    ++fixture->seeks;
+    return fixture->seek_camera;
+}
+
+static int apply_recovery_order(void *context, MMU32 scene, const MMU32 *actor, int scene_list,
+                               const MMMovieSceneJournal *journal)
+{
+    SceneOrderRecoveryFixture *fixture = context;
+    (void)scene;
+    assert(scene_list && !actor);
+    return mm_preview_session_apply_scene_order(fixture->session, journal, &fixture->services);
+}
+
+static void scene_order_recovery_tests(void)
+{
+    const MMPreviewSessionServices dispose = {0};
+    const MMMovieSceneOrderEdit remove = {MM_MOVIE_SCENE_REMOVE, 0, 0, NULL};
+    const MMMovieSceneSlot first = {{10, 1, 10, 0}, 0}, second = {{12, 1, 10, 0}, 1};
+    MMPreviewSession p;
+    MMPreviewLiveServices seek = {0};
+    SceneOrderRecoveryFixture fixture = {0};
+    int stops = 0;
+    assert(mm_preview_session_init(&p, NULL));
+    seek.context = fixture.services.context = &fixture;
+    seek.camera = seek_recovery_camera;
+    fixture.session = &p;
+    fixture.services.actor_view = p.live.actor_view = cursor_actor_view;
+    fixture.services.live = &seek;
+    fixture.services.admit = admit_recovery_fixture;
+    p.live.status.ready = p.live.status.scene = p.live.status.timeline = p.live.status.background = 1;
+    p.live.status.asset_number = 10;
+    p.live.status.camera_count = 1;
+    p.live.status.first = 1;
+    p.live.status.last = 10;
+    p.live.status.frame = p.live.publication.frame = 7;
+    p.live.publication.phase = MM_MOVIE_FRAME_COMMITTED;
+    p.playback.selected = 0;
+    p.playback.audio.context = &stops;
+    p.playback.audio.stop = record_stop;
+    p.playback.directory.ready = 1;
+    assert(mm_movie_scene_order_append(&p.playback.directory, &first) &&
+           mm_movie_scene_order_append(&p.playback.directory, &second));
+
+    fixture.target_status = MM_PREVIEW_ADMIT_MEMORY;
+    fixture.seek_camera = 1;
+    assert(mm_movie_scene_edits_order(&p.scene_edits, &p.playback.directory, &remove,
+                                      &fixture, apply_recovery_order) == -1);
+    assert(fixture.attempts == 2 && fixture.restores == 1 && fixture.seeks == 1 && !stops);
+    assert(p.live.status.asset_number == 10 && p.live.status.frame == 7 && p.playback.selected == 0);
+    assert(mm_preview_session_playback_order(&p)->count == 2);
+
+    fixture.target_status = MM_PREVIEW_ADMIT_DEPENDENCIES;
+    fixture.seek_camera = 0;
+    assert(!mm_movie_scene_edits_order(&p.scene_edits, &p.playback.directory, &remove,
+                                       &fixture, apply_recovery_order));
+    assert(fixture.attempts == 4 && fixture.restores == 2 && fixture.seeks == 2 && !stops);
+    assert(p.live.status.asset_number == 10 && p.live.status.frame == 1 && p.playback.selected == -1);
+    assert(mm_preview_session_playback_order(&p)->count == 2);
+
+    fixture.target_status = MM_PREVIEW_ADMIT_OK;
+    assert(mm_movie_scene_edits_order(&p.scene_edits, &p.playback.directory, &remove,
+                                      &fixture, apply_recovery_order) == 1);
+    assert(fixture.attempts == 5 && fixture.restores == 2 && fixture.seeks == 2 && stops == 1);
+    assert(p.live.status.asset_number == 12 && p.live.status.frame == 1 && p.playback.selected == 0);
+    assert(mm_preview_session_playback_order(&p)->count == 1);
+    mm_preview_session_dispose(&p, &dispose);
+}
+
 typedef struct RangeExtensionFixture
 {
     MMPreviewSession *session;
@@ -1572,6 +1672,7 @@ int main(int argc, char **argv)
     cursor_seek_tests();
     camera_edit_tests();
     restore_scene_view_tests();
+    scene_order_recovery_tests();
     range_extension_tests();
     seek_schedule_tests();
     document_selection_tests();

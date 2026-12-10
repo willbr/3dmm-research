@@ -266,6 +266,19 @@ extern "C"
                                               const MMMovieCameraJournal *, const MMPreviewLiveServices *);
     int mm_preview_session_apply_scene_edits(MMPreviewSession *, MMU32 scene, const MMMovieSceneJournal *,
                                              int opening, const MMPreviewLiveServices *);
+    typedef struct MMPreviewSceneOrderServices
+    {
+        void *context;
+        MMPreviewActorView *actor_view;
+        const MMPreviewLiveServices *live;
+        int (*admit)(void *, MMU32 scene, const MMMovieSceneJournal *);
+    } MMPreviewSceneOrderServices;
+    /* Apply an edited order before it enters history. If replacing the
+     * active scene fails, reopen it from the installed journal and seek
+     * its prior frame. Return 1 on success, 0 on rejection or -1 on an
+     * admission allocation failure. Admission returns MM_PREVIEW_ADMIT_*. */
+    int mm_preview_session_apply_scene_order(MMPreviewSession *, const MMMovieSceneJournal *,
+                                            const MMPreviewSceneOrderServices *);
     /* Load the original movie order, including validation of the source table.
      * Failure leaves the order unpublished. Return an MM_PREVIEW_ADMIT status. */
     int mm_preview_session_load_playback_order(MMPreviewSession *);

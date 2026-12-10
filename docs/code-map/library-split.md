@@ -10838,6 +10838,13 @@ playback the session cuts one-shot audio before switching scenes and
 publishes the new cursor with continuing audio. Preview archive playback
 uses the same selection publication routine.
 
+Studio scene switching and Preview order edits use one C89 admission
+recovery driver. The driver retains the first failure and attempts the
+previous scene once. Studio supplies its opening-frame entry, candidate
+release, and change notification. The Preview session resolves the active
+scene in the proposed order and uses the installed journal for recovery.
+It restores the prior playback index after seeking the saved frame.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,
