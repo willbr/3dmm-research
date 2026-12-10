@@ -27,7 +27,6 @@ MMVmmResult mm_vmm_open_retained_file(const char *path, MMU32 max_entries, int r
  * sources through mm_vmm_source_close. Failure leaves it unchanged. */
 MMVmmResult mm_vmm_retain_archive_file(MMVmmDependencyList *, const char *name, const char *path);
 
-typedef struct MMVmmPackage MMVmmPackage;
 /* The ZIP and its failed slot are borrowed for the diagnostic call. */
 typedef void (*MMVmmPackageError)(void *, MMVxpResult, MMZip *, MMU32 failed_slot);
 
@@ -42,6 +41,13 @@ void mm_vmm_package_take_metadata(MMVmmPackage *, MMVxpPackage *);
 MMVxpResult mm_vmm_package_materialize(MMVmmPackage *, const char *directory,
                                       MMVxpMaterializeMember, void *context);
 void mm_vmm_package_close(MMVmmPackage *);
+
+/* Resolve native retained dependencies. The resolver opens and closes the
+ * parsed packages. package_result receives the last package open result,
+ * or MM_VMM_OK if none were opened. */
+MMVmmDependencyResult mm_vmm_resolve_file_dependencies(const MMVmmDependencyList *, MMVmmCatalogMode,
+    const MMVmmDependencyServices *, MMVmmDependencyList *external, size_t *failed,
+    MMVmmPackageError report, void *report_context, MMVmmResult *package_result);
 
 /* Copy a validated input range or write a complete VMM to an unused UTF-8
  * staging path. A failed write removes its partial file. Bundle readers

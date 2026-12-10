@@ -48731,3 +48731,24 @@ trace. Studio matched all four retail sound requests. All eight selected x64
 tests and both selected x86 tests passed. The changed workspace source passed
 strict C89 compilation for Linux. Marcus rebuilt and relaunched. Evidence is
 in `tmp/c89-vxp-catalog`.
+
+### Own embedded VXP handles during C89 dependency resolution (10 December 2026)
+
+The native resolver owns each parsed package while it compares the authored
+identity, selects the package, and stages its content. It closes the package
+before moving to the next dependency. The staged catalogue remains available
+through the workspace. Installed matches still bypass archive inspection when
+their declared name is sufficient.
+
+The C resolver test counts releases after selection and on name, selection,
+and retention failures. The native package test opens real VXP fixtures. It
+checks the mismatch and unsafe-member diagnostics, confirms a failed thumbnail
+extraction leaves the workspace empty, then resolves and mounts a valid
+package from the same slot.
+
+All eight selected x64 checks and three x86 checks passed. The changed C
+sources also compiled in strict C89 mode for Linux x64. Both rebuilt hosts
+reproduced their prior storyboard VMM seek images pixel for pixel and
+matched all 32 frame positions in the retained retail scene-cut trace.
+Studio matched all four retail sound requests. Marcus was relaunched.
+Evidence is in `tmp/c89-vxp-resolve`.

@@ -221,6 +221,42 @@ void mm_vmm_package_close(MMVmmPackage *package)
     }
 }
 
+typedef struct ResolvePackages
+{
+    MMVmmPackageError report;
+    void *context;
+    MMVmmResult opened;
+} ResolvePackages;
+
+static int open_resolver_package(void *context, const MMVmmRetainedDependency *row,
+                                 MMVmmPackage **package, MMVmmPackageIdentity *identity)
+{
+    ResolvePackages *resolve = context;
+    const MMVxpPackage *metadata;
+    resolve->opened = mm_vmm_package_open(row, package, resolve->report, resolve->context);
+    if (resolve->opened != MM_VMM_OK)
+        return 0;
+    metadata = mm_vmm_package_metadata(*package);
+    identity->name = metadata->name;
+    identity->short_name = metadata->short_name;
+    return 1;
+}
+
+MMVmmDependencyResult mm_vmm_resolve_file_dependencies(const MMVmmDependencyList *list, MMVmmCatalogMode mode,
+    const MMVmmDependencyServices *services, MMVmmDependencyList *external, size_t *failed,
+    MMVmmPackageError report, void *report_context, MMVmmResult *package_result)
+{
+    ResolvePackages resolve = {NULL, NULL, MM_VMM_OK};
+    MMVmmDependencyPackages packages = {NULL, open_resolver_package, mm_vmm_package_close};
+    MMVmmDependencyResult result;
+    resolve.report = report;
+    resolve.context = report_context;
+    packages.context = &resolve;
+    result = mm_vmm_resolve_dependencies(list, mode, services, &packages, external, failed);
+    *package_result = resolve.opened;
+    return result;
+}
+
 static int inspect_storyboard(void *context, size_t slot, int *storyboard)
 {
     RetainedInspection *inspection = context;

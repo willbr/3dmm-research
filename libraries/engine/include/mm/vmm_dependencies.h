@@ -9,6 +9,14 @@ extern "C" {
 
 typedef struct MMVmmDependencyList MMVmmDependencyList;
 
+typedef struct MMVmmRetainedDependency
+{
+    const char *name;
+    size_t name_length;
+    MMWide archive_offset, archive_length;
+    void *archive;
+} MMVmmRetainedDependency;
+
 typedef enum MMVmmCatalogMode
 {
     /* Verify external libraries before imports. Keep the first active display name. */
@@ -30,6 +38,17 @@ typedef struct MMVmmPackageIdentity
 {
     const char *name, *short_name;
 } MMVmmPackageIdentity;
+
+typedef struct MMVmmPackage MMVmmPackage;
+
+typedef struct MMVmmDependencyPackages
+{
+    void *context;
+    /* Transfer a parsed package on success. Identity strings are borrowed
+     * from that package. On failure release any partial handle. */
+    int (*open)(void *, const MMVmmRetainedDependency *, MMVmmPackage **, MMVmmPackageIdentity *);
+    void (*close)(MMVmmPackage *);
+} MMVmmDependencyPackages;
 
 typedef struct MMVmmPackageCatalog MMVmmPackageCatalog;
 typedef struct MMVmmCatalogEntry
@@ -64,24 +83,24 @@ typedef struct MMVmmDependencyServices
     /* The catalog address remains valid through resolution. A private open
      * may return a null catalog. Imports can replace its rows in place. */
     int (*open_catalog)(void *, const MMVmmPackageCatalog **);
-    int (*embedded)(void *, size_t dependency, MMVmmPackageIdentity *);
-    /* An installed ID is borrowed from the catalog. If it is null, embedded
-     * has already supplied and validated this row's metadata.
+    /* An installed ID is borrowed from the catalog. If it is null, the
+     * package was opened and its identity validated. If a package was opened,
+     * it is borrowed through the keep call. Keep must own any data it retains.
      * The returned name is borrowed through the subsequent keep call. */
-    int (*select)(void *, size_t dependency, const char *installed_id, const char **resolved_name);
+    int (*select)(void *, size_t dependency, const char *installed_id, MMVmmPackage *, const char **resolved_name);
     /* Previously kept names, from index zero. A new resolution starts empty. */
     const char *(*kept_name)(void *, size_t index);
     int (*keep)(void *);
 } MMVmmDependencyServices;
 
 /* Borrows the dependency list and builds an ordered selection using host-owned catalog and staging services.
- * Embedded identities are borrowed until the next embedded call. Keep the selection private
- * until success. Imports performed by a writable catalog remain installed.
+ * Owns each parsed embedded package through selection and releases it before moving to the next row.
+ * Keep the selection private until success. Imports performed by a writable catalog remain installed.
  * Optionally append the external declarations in authored order to a separate
  * list. Failure preserves the rows that were already in that list.
  * On a row failure failed receives its original index, otherwise count. */
 MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmDependencyList *, MMVmmCatalogMode,
-    const MMVmmDependencyServices *, MMVmmDependencyList *external, size_t *failed);
+    const MMVmmDependencyServices *, const MMVmmDependencyPackages *, MMVmmDependencyList *external, size_t *failed);
 
 typedef enum MMVmmLibrary
 {
@@ -100,14 +119,6 @@ MMVmmLibrary mm_vmm_library_id(const char *);
  * The base library is emitted separately by the save planner. */
 typedef int MMVmmStockAvailable(void *, MMVmmLibrary);
 MMVmmDependencyResult mm_vmm_append_available_stock(MMVmmDependencyList *, MMVmmStockAvailable *, void *);
-
-typedef struct MMVmmRetainedDependency
-{
-    const char *name;
-    size_t name_length;
-    MMWide archive_offset, archive_length;
-    void *archive;
-} MMVmmRetainedDependency;
 
 /* Keep authored order and repetitions. Append copies the counted name and
  * takes the archive handle on success. Embedded ranges require a handle.

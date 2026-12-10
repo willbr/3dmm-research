@@ -59,7 +59,6 @@ struct MoviePackageProvider
     const std::function<Store *()> &openCatalog;
     MMVmmWork *privateWorkspace;
     Store *catalog = nullptr;
-    V::RetainedPackage embedded;
     std::unique_ptr<Installation> pending;
     MovieSelection result{nullptr, mm_movie_package_selection_close};
     std::exception_ptr error;
@@ -90,17 +89,7 @@ struct MoviePackageProvider
             return 1;
         });
     }
-    static int Embedded(void *context, std::size_t i, MMVmmPackageIdentity *identity)
-    {
-        auto &self = *static_cast<MoviePackageProvider *>(context);
-        return self.Call([&] {
-            self.embedded = V::ReadRetainedPackage(self.Row(i));
-            const auto &metadata = *mm_vmm_package_metadata(self.embedded.get());
-            *identity = {metadata.name, metadata.short_name};
-            return 1;
-        });
-    }
-    static int Select(void *context, std::size_t i, const char *id, const char **name)
+    static int Select(void *context, std::size_t i, const char *id, MMVmmPackage *embedded, const char **name)
     {
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
@@ -108,7 +97,7 @@ struct MoviePackageProvider
                 self.pending = std::make_unique<Installation>(self.catalog->Resolve(id));
             else if (self.privateWorkspace)
                 self.pending = std::make_unique<Installation>(PrivateInstallation(*self.privateWorkspace,
-                    static_cast<MMU32>(i), *self.embedded, self.Row(i)));
+                    static_cast<MMU32>(i), *embedded, self.Row(i)));
             else
                 self.pending = std::make_unique<Installation>(self.catalog->Install(V::DependencyArchive(self.Row(i))));
             *name = self.pending->name.c_str();
@@ -226,16 +215,21 @@ MovieSelection ResolveMoviePackages(const MMVmmDependencyList &dependencies,
                                     MMVmmWork *privateWorkspace)
 {
     MoviePackageProvider provider{dependencies, libraryAvailable, openCatalog, privateWorkspace, nullptr,
-        {nullptr, mm_vmm_package_close}, {}, {nullptr, mm_movie_package_selection_close}, {}};
+        {}, {nullptr, mm_movie_package_selection_close}, {}};
     provider.result.reset(mm_movie_package_selection_create(ReleaseMovieInstallation));
     if (!provider.result) throw std::bad_alloc();
     const MMVmmDependencyServices services = {&provider, MoviePackageProvider::Library,
-        MoviePackageProvider::Open, MoviePackageProvider::Embedded,
-        MoviePackageProvider::Select, MoviePackageProvider::KeptName, MoviePackageProvider::Keep};
+        MoviePackageProvider::Open, MoviePackageProvider::Select, MoviePackageProvider::KeptName, MoviePackageProvider::Keep};
     const auto mode = privateWorkspace ? MM_VMM_PRIVATE_CONTENT : MM_VMM_WRITABLE_CATALOG;
+    V::PublicationChecks checks;
+    const auto hooks = checks.Hooks();
+    MMVmmResult opened;
     std::size_t failed;
-    const auto status = mm_vmm_resolve_dependencies(&dependencies, mode, &services, libraries, &failed);
+    const auto status = mm_vmm_resolve_file_dependencies(&dependencies, mode, &services, libraries, &failed,
+        hooks.package_error, hooks.context, &opened);
     if (provider.error) std::rethrow_exception(provider.error);
+    if (opened == MM_VMM_NO_MEMORY) throw std::bad_alloc();
+    checks.Check(opened);
     if (status == MM_VMM_LIBRARY_MISSING)
     {
         const auto &row = provider.Row(failed);

@@ -310,36 +310,6 @@ static unsigned char *repeated_names(const MMVmmRetainedDependency *entries, siz
     return repeated;
 }
 
-static MMVmmDependencyResult inspect(const MMVmmDependencyServices *services, size_t index,
-                                     const char *declared, MMVmmPackageIdentity *identity)
-{
-    if (!services->embedded(services->context, index, identity)) return MM_VMM_DEPENDENCY_IO;
-    if (mm_vxp_compare_names(declared, identity->name)) return MM_VMM_PACKAGE_NAME_MISMATCH;
-    return MM_VMM_DEPENDENCIES_OK;
-}
-
-static MMVmmDependencyResult resolve_package(const MMVmmDependencyServices *services, const MMVmmPackageCatalog *catalog,
-                                             size_t index, const char *name, int repeated, const char **resolved_name)
-{
-    void *context = services->context;
-    MMVmmPackageIdentity embedded;
-    const MMVmmCatalogEntry *installed;
-    MMVmmDependencyResult status;
-    if (repeated)
-    {
-        status = inspect(services, index, name, &embedded);
-        if (status != MM_VMM_DEPENDENCIES_OK) return status;
-    }
-    installed = mm_vmm_package_catalog_match(catalog, name, repeated ? embedded.short_name : NULL);
-    if (!installed && !repeated)
-    {
-        status = inspect(services, index, name, &embedded);
-        if (status != MM_VMM_DEPENDENCIES_OK) return status;
-    }
-    return services->select(context, index, installed ? installed->id : NULL, resolved_name)
-        ? MM_VMM_DEPENDENCIES_OK : MM_VMM_DEPENDENCY_IO;
-}
-
 static int seen_name(const MMVmmDependencyServices *services, const char *name, size_t kept)
 {
     size_t i;
@@ -348,8 +318,46 @@ static int seen_name(const MMVmmDependencyServices *services, const char *name, 
     return 0;
 }
 
+static MMVmmDependencyResult resolve_package(const MMVmmDependencyServices *services,
+    const MMVmmDependencyPackages *packages, const MMVmmPackageCatalog *catalog,
+    const MMVmmRetainedDependency *row, size_t index, int repeated, int writable, size_t *kept)
+{
+    void *context = services->context;
+    MMVmmPackage *package = NULL;
+    MMVmmPackageIdentity identity;
+    const MMVmmCatalogEntry *installed = repeated ? NULL : mm_vmm_package_catalog_match(catalog, row->name, NULL);
+    const char *resolved_name;
+    MMVmmDependencyResult status = MM_VMM_DEPENDENCIES_OK;
+    if (!installed)
+    {
+        if (!packages->open(packages->context, row, &package, &identity))
+            return MM_VMM_DEPENDENCY_IO;
+        if (mm_vxp_compare_names(row->name, identity.name))
+        {
+            status = MM_VMM_PACKAGE_NAME_MISMATCH;
+            goto finish;
+        }
+        if (repeated)
+            installed = mm_vmm_package_catalog_match(catalog, row->name, identity.short_name);
+    }
+    if (!services->select(context, index, installed ? installed->id : NULL, package, &resolved_name))
+        status = MM_VMM_DEPENDENCY_IO;
+    else if (!writable || !seen_name(services, resolved_name, *kept))
+    {
+        if (services->keep(context))
+            ++*kept;
+        else
+            status = MM_VMM_DEPENDENCY_IO;
+    }
+finish:
+    if (package)
+        packages->close(package);
+    return status;
+}
+
 MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmDependencyList *list, MMVmmCatalogMode mode,
-    const MMVmmDependencyServices *services, MMVmmDependencyList *external, size_t *failed)
+    const MMVmmDependencyServices *services, const MMVmmDependencyPackages *packages,
+    MMVmmDependencyList *external, size_t *failed)
 {
     const MMVmmRetainedDependency *entries = (const MMVmmRetainedDependency *)list->storage.buffers[0].data;
     const size_t count = list->count;
@@ -359,7 +367,6 @@ MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmDependencyList *lis
     unsigned char *repeated = NULL;
     size_t i, kept = 0;
     int catalog_open = 0, writable = mode == MM_VMM_WRITABLE_CATALOG;
-    const char *resolved_name;
     MMVmmDependencyResult status = MM_VMM_DEPENDENCIES_OK;
     *failed = count;
     if (external == list)
@@ -396,11 +403,8 @@ MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmDependencyList *lis
             if (!services->open_catalog(context, &catalog)) { status = MM_VMM_DEPENDENCY_IO; break; }
             catalog_open = 1;
         }
-        status = resolve_package(services, catalog, i, entries[i].name, repeated && repeated[i], &resolved_name);
+        status = resolve_package(services, packages, catalog, entries + i, i, repeated && repeated[i], writable, &kept);
         if (status != MM_VMM_DEPENDENCIES_OK) break;
-        if (writable && seen_name(services, resolved_name, kept)) continue;
-        if (!services->keep(context)) { status = MM_VMM_DEPENDENCY_IO; break; }
-        ++kept;
     }
     free(repeated);
     if (external && status != MM_VMM_DEPENDENCIES_OK)

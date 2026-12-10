@@ -962,6 +962,30 @@ void Tests(const fs::path &root)
               fs::u8path(output.directory) == workspace / "package-0" && mm_vxp_files_count(output.files) == 2);
     }
     Check(fs::is_empty(root / "crc-extract"));
+    {
+        auto work = V::CreateWorkingFiles(root / "crc-extract", "resolve-test-");
+        const auto workspace = fs::u8path(mm_vmm_work_directory(work.get()));
+        const auto resolve = [&](const char *name, const V::Range &source) {
+            auto dependencies = V::CreateDependencies();
+            V::AppendDependency(*dependencies, name, source);
+            return StudioV3dmm::ResolveMoviePackages(*dependencies, [](const char *) { return true; },
+                []() -> StudioV3dmm::Store * { return nullptr; }, nullptr, work.get());
+        };
+        Reject([&] { resolve("Wrong package", V::WholeFile(root / "fixture.vxp")); },
+               "Embedded VXP name does not match its VMM dependency");
+        Check(fs::is_empty(workspace));
+        Reject([&] { resolve(package.name.c_str(), unsafe); }, badMember);
+        Check(fs::is_empty(workspace));
+        Reject([&] { resolve(package.name.c_str(), V::WholeFile(root / "crc.vxp")); },
+               mm_vxp_error(MM_VXP_OUTPUT_EXTRACT));
+        Check(fs::is_empty(workspace));
+        const auto selection = resolve(package.name.c_str(), V::WholeFile(root / "fixture.vxp"));
+        Check(mm_movie_package_selection_count(selection.get()) == 1);
+        MM::Content::Vfs filesystem;
+        StudioV3dmm::MountMoviePackages(filesystem, *selection);
+        Check(Read(filesystem.Resolve("v3dmm", "fixture.3cn")) == movieBytes);
+    }
+    Check(fs::is_empty(root / "crc-extract"));
     StudioV3dmm::Store crcStore(root / "crc-store");
     Reject([&] { crcStore.Install(V::WholeFile(root / "crc.vxp")); });
     Check(crcStore.Entries().empty());

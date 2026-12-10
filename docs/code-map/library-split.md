@@ -4151,6 +4151,10 @@ members and removes the files from a failed extraction. The workspace's
 C89 package stage owns the private member catalogue and publishes a
 borrowed directory and catalogue after extraction. Studio's installed
 package store publishes its completed directory after archive validation.
+The dependency resolver opens each retained VXP through the native C reader
+when it needs to inspect the package. It lends the parsed package to the
+selection callback and closes it after selection and staging. The private
+member catalogue and the retained dependency range have independent owners.
 `vxp_install.c` also supplies mount rows to Studio and Marcus. It visits
 portable files in catalogue order and builds absolute paths from the flat
 stored filenames. The native file layer reports the full size to the

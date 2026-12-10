@@ -6037,9 +6037,16 @@ It publishes the sorted catalogue after all member files close successfully.
 If extraction fails, it releases the partial catalogue and the failed slot's
 files while preserving previously staged packages.
 
-Next, move the embedded VXP handle's lifetime during dependency resolution
-into C89. Keep the parsed package available through selection and staging,
-then verify release on name mismatch, selection failure, and success.
+The C89 dependency resolver now owns each parsed embedded VXP through
+identity matching, selection, and staging. It closes the package before
+moving to the next declaration, including when the name differs, staging
+fails, or the host rejects the selection. Both applications use the same
+native reader, and the private workspace owns the staged files after the
+parsed package closes.
+
+Next, move private workspace staging and its selection rows into the C89
+resolver. Feed the staged catalogue directly to the shared mount policy and
+keep installed catalogue access and diagnostics at the host boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
