@@ -112,7 +112,6 @@ class Scene : public Scene_PAR
     friend class MovieView;
     friend class SceneUndoText;
     friend struct TextBoxEditHost;
-    friend struct TextBoxUndoHost;
     RTCLASS_DEC
     MARKMEM
     ASSERT

@@ -2112,9 +2112,7 @@ TextBoxUndoType::~TextBoxUndoType(void)
 bool TextBoxUndoType::FDo(PDocumentBase pdocb)
 {
     AssertThis(0); AssertPo(pdocb, 0);
-    TextBoxUndoHost host; host.owner = this;
-    auto services = host.Services();
-    return host.Check(mm_text_box_undo_replay(&_undo, 0, &services)) > 0;
+    return TextBoxEditHost::ReplayUndo(this, &_undo, 0);
 }
 
 /****************************************************
@@ -2131,9 +2129,7 @@ bool TextBoxUndoType::FDo(PDocumentBase pdocb)
 bool TextBoxUndoType::FUndo(PDocumentBase pdocb)
 {
     AssertThis(0); AssertPo(pdocb, 0);
-    TextBoxUndoHost host; host.owner = this;
-    auto services = host.Services();
-    return host.Check(mm_text_box_undo_replay(&_undo, 1, &services)) > 0;
+    return TextBoxEditHost::ReplayUndo(this, &_undo, 1);
 }
 
 #ifdef DEBUG
@@ -2203,9 +2199,7 @@ TextBoxUndoSize::~TextBoxUndoSize(void)
 bool TextBoxUndoSize::FDo(PDocumentBase pdocb)
 {
     AssertThis(0); AssertPo(pdocb, 0);
-    TextBoxUndoHost host; host.owner = this;
-    auto services = host.Services();
-    return host.Check(mm_text_box_undo_replay(&_undo, 0, &services)) > 0;
+    return TextBoxEditHost::ReplayUndo(this, &_undo, 0);
 }
 
 /****************************************************
@@ -2222,9 +2216,7 @@ bool TextBoxUndoSize::FDo(PDocumentBase pdocb)
 bool TextBoxUndoSize::FUndo(PDocumentBase pdocb)
 {
     AssertThis(0); AssertPo(pdocb, 0);
-    TextBoxUndoHost host; host.owner = this;
-    auto services = host.Services();
-    return host.Check(mm_text_box_undo_replay(&_undo, 1, &services)) > 0;
+    return TextBoxEditHost::ReplayUndo(this, &_undo, 1);
 }
 
 #ifdef DEBUG
@@ -2295,9 +2287,7 @@ TextBoxUndoHide::~TextBoxUndoHide(void)
 bool TextBoxUndoHide::FDo(PDocumentBase pdocb)
 {
     AssertThis(0); AssertPo(pdocb, 0);
-    TextBoxUndoHost host; host.owner = this;
-    auto services = host.Services();
-    return host.Check(mm_text_box_undo_replay(&_undo, 0, &services)) > 0;
+    return TextBoxEditHost::ReplayUndo(this, &_undo, 0);
 }
 
 /****************************************************
@@ -2314,9 +2304,7 @@ bool TextBoxUndoHide::FDo(PDocumentBase pdocb)
 bool TextBoxUndoHide::FUndo(PDocumentBase pdocb)
 {
     AssertThis(0); AssertPo(pdocb, 0);
-    TextBoxUndoHost host; host.owner = this;
-    auto services = host.Services();
-    return host.Check(mm_text_box_undo_replay(&_undo, 1, &services)) > 0;
+    return TextBoxEditHost::ReplayUndo(this, &_undo, 1);
 }
 
 #ifdef DEBUG
@@ -2375,9 +2363,7 @@ PTextBoxUndoEdit TextBoxUndoEdit::PtundNew(PUndoBase pundb)
 TextBoxUndoEdit::~TextBoxUndoEdit(void)
 {
     AssertBaseThis(0);
-    TextBoxUndoHost host; host.owner = this;
-    auto services = host.Services();
-    host.Check(mm_text_box_undo_dispose(&_undo, &services));
+    TextBoxEditHost::DisposeUndo(this, &_undo);
 }
 
 /****************************************************
@@ -2394,9 +2380,7 @@ TextBoxUndoEdit::~TextBoxUndoEdit(void)
 bool TextBoxUndoEdit::FDo(PDocumentBase pdocb)
 {
     AssertThis(0); AssertPo(pdocb, 0);
-    TextBoxUndoHost host; host.owner = this;
-    auto services = host.Services();
-    return host.Check(mm_text_box_undo_replay(&_undo, 0, &services)) > 0;
+    return TextBoxEditHost::ReplayUndo(this, &_undo, 0);
 }
 
 /****************************************************
@@ -2413,9 +2397,7 @@ bool TextBoxUndoEdit::FDo(PDocumentBase pdocb)
 bool TextBoxUndoEdit::FUndo(PDocumentBase pdocb)
 {
     AssertThis(0); AssertPo(pdocb, 0);
-    TextBoxUndoHost host; host.owner = this;
-    auto services = host.Services();
-    return host.Check(mm_text_box_undo_replay(&_undo, 1, &services)) > 0;
+    return TextBoxEditHost::ReplayUndo(this, &_undo, 1);
 }
 
 #ifdef DEBUG
@@ -2489,9 +2471,7 @@ TextBoxUndoColor::~TextBoxUndoColor(void)
 bool TextBoxUndoColor::FDo(PDocumentBase pdocb)
 {
     AssertThis(0); AssertPo(pdocb, 0);
-    TextBoxUndoHost host; host.owner = this;
-    auto services = host.Services();
-    return host.Check(mm_text_box_undo_replay(&_undo, 0, &services)) > 0;
+    return TextBoxEditHost::ReplayUndo(this, &_undo, 0);
 }
 
 /****************************************************
@@ -2508,9 +2488,7 @@ bool TextBoxUndoColor::FDo(PDocumentBase pdocb)
 bool TextBoxUndoColor::FUndo(PDocumentBase pdocb)
 {
     AssertThis(0); AssertPo(pdocb, 0);
-    TextBoxUndoHost host; host.owner = this;
-    auto services = host.Services();
-    return host.Check(mm_text_box_undo_replay(&_undo, 1, &services)) > 0;
+    return TextBoxEditHost::ReplayUndo(this, &_undo, 1);
 }
 
 #ifdef DEBUG

@@ -1,7 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef MM_ENGINE_TEXT_BOX_EDIT_H
 #define MM_ENGINE_TEXT_BOX_EDIT_H
-#include "scene_runtime.h"
 #include "text_box_runtime.h"
 #include "text_copy.h"
 #include "text_document.h"
@@ -53,9 +52,7 @@ typedef enum MMTextBoxEditOperation
     MM_BOX_ACTIVE_VIEW, MM_BOX_SELECTION, MM_BOX_FETCH_CHARACTER, MM_BOX_PUBLISH_CHARACTER,
     MM_BOX_PUBLISH_MASK, MM_BOX_WORKSPACE,
     MM_BOX_SET_BOUNDS, MM_BOX_ADD, MM_BOX_SELECT, MM_BOX_ATTACH_MOUSE,
-    MM_BOX_UNDO_SCENE, MM_BOX_UNDO_FRAME, MM_BOX_CURRENT_SCENE, MM_BOX_SWITCH_SCENE,
-    MM_BOX_STORY, MM_BOX_GET_BOUNDS, MM_BOX_POSITION_VIEW,
-    MM_BOX_GOTO, MM_BOX_FLUSH, MM_BOX_REPLAY_EDIT
+    MM_BOX_POSITION_VIEW, MM_BOX_REPLAY_EDIT
 } MMTextBoxEditOperation;
 typedef struct MMTextBoxEditRequest
 {
@@ -96,9 +93,8 @@ typedef struct MMTextBoxEditServices
      *   and returns character/end in character/second; APPLY_CHARACTER receives
      *   character/difference; publication uses character or word (mask);
      * - WORKSPACE returns width/height in value/second; ALLOCATE_UNDO receives
-     *   kind in value; UNDO_FRAME/UNDO_SCENE/CURRENT_SCENE return value;
-     *   SWITCH_SCENE/GOTO receive value; REPLAY_EDIT receives record,
-     *   document and undo boolean in object/other/value. */
+     *   kind in value; REPLAY_EDIT receives record, document and undo boolean
+     *   in object/other/value. */
     int (*call)(void *, MMTextBoxEditOperation, MMTextBoxEditRequest *);
     MMTextBoxState *(*state)(void *, void *);
     MMTextBoxRuntime *(*runtime)(void *, void *);
@@ -120,7 +116,7 @@ typedef struct MMTextBoxEditServices
     int (*read_background)(void *, void *text, MMU32 *);
     int (*with_background)(void *, void *text, MMU32 color, MMU32 flags, MMTextDocumentBackgroundApply);
     MMU32 black, clear, update;
-    /* Borrow the scene of a caption, or the current scene for undo when text is null. */
+    /* Borrow the scene of a caption. */
     const struct MMSceneOwner *(*scene_owner)(void *, void *text);
     /* Guarded runtime scope supplies type, bounds, visibility, seeking and mouse placement. */
     int (*with_runtime)(void *, void *text, MMTextBoxRuntimeApply, void *);
@@ -128,9 +124,6 @@ typedef struct MMTextBoxEditServices
     int (*with_selection)(void *, void *text, MMTextBoxSelectionApply);
     /* Lend the caption's scene or its destination while the caption is detached. */
     int (*with_scene)(void *, void *text, MMTextBoxSceneApply, void *);
-    /* Lend the active scene runtime after switching during undo. Keep the
-     * guard installed throughout the operation and return a negative host error. */
-    int (*with_scene_runtime)(void *, MMSceneRuntimeApply, void *);
 } MMTextBoxEditServices;
 typedef int (*MMTextBoxEditApply)(void *caption, const MMTextBoxEditServices *, void *);
 typedef int (*MMTextBoxEditScope)(void *caption, MMTextBoxEditApply, void *);

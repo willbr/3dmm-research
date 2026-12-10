@@ -46305,3 +46305,34 @@ streamed 369 Marcus transition presentation hashes separately from the raw
 image comparison.
 
 Evidence is in `tmp/c89-scene-property-undo-movie-runtime`.
+
+## C89 caption edit undo movie services (10 December 2026)
+
+Caption type, size, background color, lifetime and rich-text undo use the
+shared C89 movie scene, history and frame-sound bindings. Replay reads the
+caption roster after the seek. The standalone fixture covers scene replacement
+during frame publication, failure ordering, destruction on history clear, a
+wrapped edit returning false, and release of a wrapped record without a movie.
+
+All 65 selected SDL x64 checks and 40 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. Studio and Marcus rebuilt, and Marcus
+relaunched. The native scene-content trace and 15 native save/load traces
+matched on x64 and Classic x86. Live Studio reproduced the cross-scene cut,
+rich-text edit and caption type workflows. Six saved movies and the recorded
+caption state matched byte for byte. The older live resize probe requires a
+drag command that the current headless Studio test interface lacks. The C
+fixture checks size undo and redo, and the retail capture uses the previously
+saved size redo fixture.
+
+Each port reproduced all 49 earlier seek images. Both matched all 13 retail
+cross-scene cut images. Studio matched eight rich-text images and Marcus
+matched four. Marcus matched all 24 credits images. Studio retained the
+credits differences and both ports retained the four resize differences.
+
+Suite `20261210T005156Z-419f451c` completed all 12 playback runs. All three
+players presented the 49 authored positions in the same order. The four
+movies were silent. Studio timing differed, and the Marcus timing and
+continuous image comparisons were inconclusive. The rich-text movie repeated
+every playback verdict from `20261209T224653Z-a3c1ea97`.
+
+Evidence is in `tmp/c89-caption-edits-movie-runtime`.

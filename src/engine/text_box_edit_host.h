@@ -25,6 +25,28 @@ struct TextBoxEditHost
         const auto services = Services();
         return Check(operation(box, &services, data));
     }
+    static bool ReplayUndo(PMovieUndo owner, MMTextBoxUndo *undo, int direction)
+    {
+        TextBoxEditHost host;
+        auto services = host.Services();
+        const auto position = *owner->CoreContext();
+        const auto movie = Movie::_UndoRuntimeServices();
+        services.with_selection = [](void *context, void *caption, MMTextBoxSelectionApply apply) {
+            auto &host = *static_cast<TextBoxEditHost *>(context);
+            return host.WithSelection(static_cast<PTBOX>(caption)->Pscen(), caption, apply);
+        };
+        return host.Check(host.Guard([&] {
+            return mm_text_box_undo_replay(undo, direction, &position, &movie, &services);
+        })) > 0;
+    }
+    static void DisposeUndo(PMovieUndo owner, MMTextBoxUndo *undo)
+    {
+        TextBoxEditHost host;
+        const auto services = host.Services();
+        const auto position = *owner->CoreContext();
+        const auto movie = Movie::_UndoRuntimeServices();
+        host.Check(host.Guard([&] { return mm_text_box_undo_dispose(undo, &position, &movie, &services); }));
+    }
     static RC Bounds(const MMTextBoxBounds &b) { return RC(b.left, b.top, b.right, b.bottom); }
     static MMTextBoxBounds Bounds(const RC &b) { return {b.xpLeft, b.ypTop, b.xpRight, b.ypBottom}; }
     static const MMSceneOwner *SceneOwner(PScene scene) { return scene ? &scene->_owner : nullptr; }
@@ -246,64 +268,21 @@ struct TextBoxEditHost
             case MM_BOX_PUBLISH_MASK: *h.maskOutput = q->word; break;
             case MM_BOX_WORKSPACE:
                 q->value = h.scene->Pmvie()->Pmcc()->Dxp(); q->second = h.scene->Pmvie()->Pmcc()->Dyp(); break;
-            default: return -2;
-            }
-            return 1;
-        });
-    }
-};
-struct TextBoxUndoHost : TextBoxEditHost
-{
-    PMovieUndo owner = nullptr;
-    MMTextBoxEditServices Services()
-    {
-        auto services = TextBoxEditHost::Services(); services.context = this; services.call = Call;
-        services.scene_owner = [](void *context, void *) {
-            auto movie = static_cast<TextBoxUndoHost *>(context)->owner->Pmvie();
-            return SceneOwner(movie ? movie->Pscen() : nullptr);
-        };
-        services.with_selection = [](void *context, void *caption, MMTextBoxSelectionApply apply) {
-            auto &host = *static_cast<TextBoxUndoHost *>(context);
-            return host.WithSelection(host.owner->Pmvie()->Pscen(), caption, apply);
-        };
-        services.with_scene_runtime = [](void *context, MMSceneRuntimeApply apply, void *request) {
-            auto &host = *static_cast<TextBoxUndoHost *>(context);
-            return host.Guard([&] {
-                MMSceneRuntimeServices runtime;
-                Scene::BindRuntime(host.owner->Pmvie()->Pscen(), &runtime);
-                return apply(request, &runtime);
-            });
-        };
-        return services;
-    }
-    static int Call(void *context, MMTextBoxEditOperation op, MMTextBoxEditRequest *q)
-    {
-        auto &h = *static_cast<TextBoxUndoHost *>(context);
-        try
-        {
-            switch (op)
-            {
-            case MM_BOX_UNDO_SCENE: q->value = h.owner->Iscen(); break;
-            case MM_BOX_UNDO_FRAME: q->value = h.owner->Nfrm(); break;
-            case MM_BOX_CURRENT_SCENE: q->value = h.owner->Pmvie()->Iscen(); break;
-            case MM_BOX_SWITCH_SCENE: return h.owner->Pmvie()->FSwitchScen(q->value);
-            case MM_BOX_FLUSH: mm_frame_sound_queue_clear(h.owner->Pmvie()->SoundQueue()); break;
-            case MM_BOX_CLEAR_UNDO: h.owner->Pmvie()->ClearUndo(); break;
             case MM_BOX_POSITION_VIEW:
             {
                 RC bounds = Bounds(q->bounds);
                 auto view = static_cast<PTextBoxGobject>(static_cast<PTBOX>(q->object)->PddgGet(0));
-                AssertPo(view, 0); view->Ptbxb()->SetPos(&bounds); break;
+                AssertPo(view, 0);
+                view->Ptbxb()->SetPos(&bounds);
+                break;
             }
             case MM_BOX_REPLAY_EDIT:
                 return q->value ? static_cast<PUndoBase>(q->object)->FUndo(static_cast<PTBOX>(q->other))
                                 : static_cast<PUndoBase>(q->object)->FDo(static_cast<PTBOX>(q->other));
-            default: return TextBoxEditHost::Call(&h, op, q);
+            default: return -2;
             }
             return 1;
-        }
-        catch (const std::bad_alloc &) { h.exception = std::current_exception(); return -1; }
-        catch (...) { h.exception = std::current_exception(); return -2; }
+        });
     }
 };
 static_assert(kdzpBorderTbox == 5 && kxpDefaultTbox == MM_BOX_DEFAULT_LEFT && kypDefaultTbox == MM_BOX_DEFAULT_TOP &&

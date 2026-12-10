@@ -5563,8 +5563,16 @@ history seek to the edit frame. Sound history clears pending seek cues before
 restoring the packet, plays the resulting queue on success, and preserves
 history if an empty record has no matching cue to swap.
 
-Next, bind the live C89 movie and scene services for caption style, size,
-lifetime and rich-text undo, including caption lookup after a scene switch.
+Caption type, size, lifetime, background color and rich-text undo now use
+the shared C89 movie services. Replay seeks to the saved edit frame, then
+looks up the caption in the active scene's roster. A wrapped rich-text edit
+uses the restored caption as its document and preserves movie history when
+it returns ordinary failure. Rich-text history disposal clears the caption's
+local history while the saved scene is open and releases the wrapped record.
+
+Next, share the C89 movie binding for scene insertion, removal and chop undo.
+Verify that snapshot replacement and failure recovery restore the right scene
+and frame before retiring the separate native bindings.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

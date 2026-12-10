@@ -5367,10 +5367,15 @@ succeeds and restores its layout metadata before returning the detached
 caption. The native host supplies the rich-text fields.
 `text_box_undo.c` owns replay and wrapped-record disposal. The five native
 undo classes store their saved type, rectangle, lifetime, background or
-wrapped document record in `MMTextBoxUndo`. Replay switches scenes and borrows
-the active C89 scene runtime to seek to the saved frame before looking up the
-caption by roster index. The native guard spans the seek. An ordinary failure
-flushes sound before clearing undo and leaves the partial frame published.
+wrapped document record in `MMTextBoxUndo`. The shared C89 movie controller
+switches scenes and seeks to the saved frame before looking up the caption in
+the active scene's roster. The native guard preserves exceptions through the
+replay. Ordinary navigation, lookup and lifetime restoration failures clear the
+frame sound queue before clearing movie history. A failed seek retains its
+partial frame. Rich-text replay selects the caption and clears the queue before
+calling the wrapped edit. A false result from that edit keeps movie history.
+Disposal clears the caption's local history only when its saved scene is open,
+then releases the wrapped edit, including for a record with no attached movie.
 
 The text-box clipboard view controller in `text_box_edit.c` chooses inline
 versus whole-box operations, determines paste availability, and forwards full

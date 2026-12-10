@@ -1,6 +1,8 @@
 #ifndef TEXT_BOX_EDIT_TEST_HOST_H
 #define TEXT_BOX_EDIT_TEST_HOST_H
 #include "mm/text_box_undo.h"
+#include "mm/frame_sound.h"
+#include "mm/movie_undo.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,8 +37,13 @@ typedef struct BoxTestHost
     MMU32 snapshotFlags;
     const MMTextCollection *snapshotProperties, *snapshotArguments;
     MMTextBoxUndo *activeUndo;
-    MMSceneOwner undo_scene;
-    void *seek_failure_member;
+    MMSceneOwner undo_scene, other_scene;
+    MMMovieScenes scenes;
+    MMMovieUndoContext position;
+    MMFrameSoundQueue sounds;
+    MMFrameSoundRequest pending;
+    void *undo_member, *other_member;
+    int navigation_error, redirect_seek;
     MMTextBoxBounds input, positioned;
     void *published;
     MMU32 mask, flags;
@@ -235,18 +242,10 @@ static int box_call(void *context, MMTextBoxEditOperation op, MMTextBoxEditReque
     case MM_BOX_PUBLISH_CHARACTER: h->character = q->character; break;
     case MM_BOX_PUBLISH_MASK: h->mask = q->word; break;
     case MM_BOX_WORKSPACE: q->value = h->workspaceWidth; q->second = h->workspaceHeight; break;
-    case MM_BOX_GET_BOUNDS:
-        b = (TestBox *)q->object; q->bounds.left = b->state.left; q->bounds.top = b->state.top;
-        q->bounds.right = b->state.right; q->bounds.bottom = b->state.bottom; break;
     case MM_BOX_SET_BOUNDS:
         b = (TestBox *)q->object; b->state.left = q->bounds.left; b->state.top = q->bounds.top;
         b->state.right = q->bounds.right; b->state.bottom = q->bounds.bottom; break;
-    case MM_BOX_UNDO_SCENE: q->value = 2; break;
-    case MM_BOX_UNDO_FRAME: q->value = 7; break;
-    case MM_BOX_CURRENT_SCENE: q->value = h->currentScene; break;
-    case MM_BOX_STORY: q->value = ((TestBox *)q->object)->state.story; break;
     case MM_BOX_POSITION_VIEW: h->positioned = q->bounds; break;
-    case MM_BOX_GOTO: ((TestBox *)q->object)->state.current = q->value; break;
     case MM_BOX_REPLAY_EDIT: h->mask = q->value; break;
     default: break;
     }

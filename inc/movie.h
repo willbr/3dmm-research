@@ -542,6 +542,7 @@ class Movie : public Movie_PAR
     friend class SceneUndoTitle;
     friend class SceneUndoTransition;
     friend class TextBoxGobject;
+    friend struct TextBoxEditHost;
     RTCLASS_DEC
     MARKMEM
     ASSERT
