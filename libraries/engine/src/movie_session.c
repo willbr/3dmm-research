@@ -1608,6 +1608,32 @@ int mm_movie_session_seek_live(MMMovieSession *movie, MMMovieLiveFrame *live, MM
     return status;
 }
 
+MMMoviePositionResult mm_movie_seek_position(const MMMoviePosition *position, int seek,
+                                              const MMMoviePositionServices *s)
+{
+    MMMoviePositionResult result = {MM_MOVIE_POSITION_SELECT_FAILED, MM_MOVIE_OK};
+    if (s->select)
+        result.detail = s->select(s->context, position->index);
+    if (result.detail != MM_MOVIE_OK)
+        return result;
+    if (seek)
+    {
+        result.stage = MM_MOVIE_POSITION_SEEK_FAILED;
+        result.detail = s->seek(s->context, position->frame);
+        if (result.detail != MM_MOVIE_OK)
+            return result;
+        if (s->publish)
+        {
+            result.stage = MM_MOVIE_POSITION_PUBLISH_FAILED;
+            result.detail = s->publish(s->context, position->index);
+            if (result.detail != MM_MOVIE_OK)
+                return result;
+        }
+    }
+    result.stage = MM_MOVIE_POSITION_READY;
+    return result;
+}
+
 static void read_scene_event(void *context, void *group, MMI32 index, MMI32 *frame, int *kind)
 {
     MMMovieSceneEvent event;

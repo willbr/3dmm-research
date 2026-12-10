@@ -29,6 +29,38 @@ typedef struct MMMovieOpeningFrameResult
  * preparation failure, and owns any scene cleanup. */
 MMMovieOpeningFrameResult mm_movie_opening_frame(MMI32 first_frame, const MMMovieOpeningFrameServices *);
 
+typedef struct MMMoviePosition
+{
+    MMI32 index, frame;
+} MMMoviePosition;
+
+typedef struct MMMoviePositionServices
+{
+    const void *context;
+    int (*select)(const void *, MMI32 index);
+    int (*seek)(const void *, MMI32 frame);
+    int (*publish)(const void *, MMI32 index);
+} MMMoviePositionServices;
+
+typedef enum MMMoviePositionStage
+{
+    MM_MOVIE_POSITION_READY,
+    MM_MOVIE_POSITION_SELECT_FAILED,
+    MM_MOVIE_POSITION_SEEK_FAILED,
+    MM_MOVIE_POSITION_PUBLISH_FAILED
+} MMMoviePositionStage;
+
+typedef struct MMMoviePositionResult
+{
+    MMMoviePositionStage stage;
+    int detail;
+} MMMoviePositionResult;
+
+/* Select, evaluate and publish in order. Each effect returns zero or its
+ * error code. Select and publish are optional. A selection-only request
+ * skips evaluation and publication. Completed effects survive a failure. */
+MMMoviePositionResult mm_movie_seek_position(const MMMoviePosition *, int seek, const MMMoviePositionServices *);
+
 enum
 {
     MM_MOVIE_FRAME_UNPUBLISHED,

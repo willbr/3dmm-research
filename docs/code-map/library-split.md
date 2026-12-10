@@ -10851,6 +10851,13 @@ and refreshes the sound indicator and view when it seeks. Preview opens
 the saved scene from the installed journal and publishes the selection
 only after successfully seeking the saved frame.
 
+Studio commands and undo navigation use the same C89 position sequence as
+Marcus cursor seeks and scene-list recovery. A selection-only undo stops
+after admission. A failed seek leaves a completed scene switch in place.
+Studio requests its command redraw after a successful seek, and Marcus
+resets playback before capturing the visible object rows. A capture
+failure leaves the evaluated frame available.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

@@ -5977,9 +5977,16 @@ when admission or an archive update fails. Preview reopens from the
 installed journal and publishes the saved index after the seek succeeds.
 Both use their existing undo failure handling.
 
-Next, align Studio's scene-position command with the C89 session's seek
-path. Preserve Studio's sound and redraw notifications, including when
-the command is used during undo replay.
+Studio's position command, Studio undo navigation, and Marcus cursor
+seeks now use one C89 sequence to select, evaluate and publish a frame.
+Studio keeps its final command redraw and can select without seeking
+during undo. Marcus resets playback and captures the object rows after
+evaluation. Scene-list rollback uses the same sequence. Studio's batch
+seek now calls the application position command.
+
+Next, share scene admission and cursor publication when playback crosses
+a scene boundary. Use Studio's alarm-driven and Marcus's polled playback
+hosts to verify the transition and sound ordering against retail.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

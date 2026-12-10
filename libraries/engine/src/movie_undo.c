@@ -43,11 +43,10 @@ void mm_movie_undo_clear_history(void *movie, const MMMovieUndoRuntimeServices *
 MMMovieUndoScenePosition mm_movie_undo_navigate(const MMMovieUndoContext *base, int seek,
                                                 const MMMovieSceneServices *scenes)
 {
-    if (!mm_movie_scene_switch(base->scene, scenes) || !scenes->state->open)
+    const MMMoviePositionStage stage = mm_movie_scene_navigate(base->scene, seek ? base->frame : 0, seek, scenes);
+    if (stage == MM_MOVIE_POSITION_SELECT_FAILED)
         return MM_MOVIE_UNDO_SWITCH_FAILED;
-    if (seek && !mm_movie_scene_seek_frame(scenes->state->open, base->frame, scenes))
-        return MM_MOVIE_UNDO_SEEK_FAILED;
-    return MM_MOVIE_UNDO_SCENE_READY;
+    return stage == MM_MOVIE_POSITION_READY ? MM_MOVIE_UNDO_SCENE_READY : MM_MOVIE_UNDO_SEEK_FAILED;
 }
 
 typedef struct MovieUndoSceneReplay

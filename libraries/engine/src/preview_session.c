@@ -708,18 +708,49 @@ int mm_preview_session_seek_frame(MMPreviewSession *p, MMI32 frame, const MMPrev
     return mm_preview_live_seek(&p->live, frame, &seek);
 }
 
+typedef struct PreviewCursorSeek
+{
+    MMPreviewSession *session;
+    const MMPreviewLiveServices *services;
+    MMPreviewObjectRows *objects;
+} PreviewCursorSeek;
+
+static int seek_cursor_frame(const void *context, MMI32 frame)
+{
+    const PreviewCursorSeek *cursor = context;
+    return cursor->services ? mm_preview_session_seek_frame(cursor->session, frame, cursor->services) :
+                              MM_PREVIEW_LIVE_FRAME;
+}
+
+static int capture_cursor_frame(const void *context, MMI32 index)
+{
+    const PreviewCursorSeek *cursor = context;
+    (void)index;
+    reset_playback_after_seek(cursor->session);
+    return mm_preview_object_rows_capture(cursor->objects, &cursor->session->live);
+}
+
 MMPreviewCursorSeekResult mm_preview_session_seek_cursor(MMPreviewSession *p, long frame,
     const MMPreviewLiveServices *services, const MMPreviewCursorSeek *cursor, int *detail)
 {
+    PreviewCursorSeek request;
+    MMMoviePosition position;
+    MMMoviePositionResult result;
+    MMMoviePositionServices seek = {NULL, NULL, seek_cursor_frame, capture_cursor_frame};
     if (cursor->cancel_previews(cursor->context) <= 0 ||
         p->playback.selected < 0 || frame < (-2147483647L - 1) || frame > 2147483647L)
         return MM_PREVIEW_CURSOR_SEEK_REJECTED;
-    *detail = services ? mm_preview_session_seek_frame(p, (MMI32)frame, services) : MM_PREVIEW_LIVE_FRAME;
-    if (*detail != MM_PREVIEW_LIVE_OK)
+    position.index = p->playback.selected;
+    position.frame = (MMI32)frame;
+    request.session = p;
+    request.services = services;
+    request.objects = cursor->objects;
+    seek.context = &request;
+    result = mm_movie_seek_position(&position, 1, &seek);
+    *detail = result.detail;
+    if (result.stage == MM_MOVIE_POSITION_SEEK_FAILED)
         return MM_PREVIEW_CURSOR_SEEK_EVALUATION;
-    reset_playback_after_seek(p);
-    *detail = mm_preview_object_rows_capture(cursor->objects, &p->live);
-    return *detail == MM_STORAGE_OK ? MM_PREVIEW_CURSOR_SEEK_OK : MM_PREVIEW_CURSOR_SEEK_CAPTURE;
+    return result.stage == MM_MOVIE_POSITION_READY ? MM_PREVIEW_CURSOR_SEEK_OK : MM_PREVIEW_CURSOR_SEEK_CAPTURE;
 }
 
 typedef struct RangeExtension
@@ -879,14 +910,12 @@ typedef struct PreviewOrderRecovery
     MMPreviewSession *session;
     const MMMovieSceneJournal *next;
     const MMPreviewSceneOrderServices *services;
-    MMMovieScenePosition prior;
+    MMMoviePosition prior;
     MMU32 prior_scene;
 } PreviewOrderRecovery;
 
-static int admit_order_view(const PreviewOrderRecovery *entry, MMU32 scene, const MMMovieSceneJournal *journal)
+static int order_admission_status(int status)
 {
-    const MMPreviewSceneOrderServices *s = entry->services;
-    const int status = s->admit(s->context, scene, journal);
     if (status == MM_PREVIEW_ADMIT_OK)
         return 1;
     return status == MM_PREVIEW_ADMIT_MEMORY ? -1 : 0;
@@ -895,8 +924,9 @@ static int admit_order_view(const PreviewOrderRecovery *entry, MMU32 scene, cons
 static int select_prior_order_scene(const void *context, MMI32 index)
 {
     const PreviewOrderRecovery *entry = context;
+    const MMPreviewSceneOrderServices *s = entry->services;
     (void)index;
-    return admit_order_view(entry, entry->prior_scene, &entry->session->scene_edits.journal);
+    return s->admit(s->context, entry->prior_scene, &entry->session->scene_edits.journal);
 }
 
 static int seek_prior_order_frame(const void *context, MMI32 frame)
@@ -904,28 +934,37 @@ static int seek_prior_order_frame(const void *context, MMI32 frame)
     const PreviewOrderRecovery *entry = context;
     MMPreviewSession *p = entry->session;
     const MMPreviewSceneOrderServices *s = entry->services;
-    return p->live.actor_view == s->actor_view && mm_preview_session_seek_frame(p, frame, s->live) == MM_PREVIEW_LIVE_OK;
+    if (p->live.actor_view != s->actor_view)
+        return MM_PREVIEW_LIVE_FRAME;
+    return mm_preview_session_seek_frame(p, frame, s->live);
 }
 
-static void publish_prior_order_scene(const void *context, MMI32 index)
+static int publish_prior_order_scene(const void *context, MMI32 index)
 {
     const PreviewOrderRecovery *entry = context;
     entry->session->playback.selected = index;
+    return MM_MOVIE_OK;
 }
 
 static MMMovieOpeningFrameResult admit_order_scene(void *context, MMU32 scene, int restoring)
 {
     const PreviewOrderRecovery *entry = context;
+    const MMPreviewSceneOrderServices *s = entry->services;
     MMMovieOpeningFrameResult result = {0, 0};
     if (restoring)
     {
-        MMMovieScenePositionRestore restore = {NULL, select_prior_order_scene, seek_prior_order_frame,
-                                                publish_prior_order_scene};
+        MMMoviePositionServices restore = {NULL, select_prior_order_scene, seek_prior_order_frame,
+                                           publish_prior_order_scene};
+        MMMoviePositionResult restored;
         restore.context = entry;
-        result.status = mm_movie_scene_restore_position(&entry->prior, &restore);
+        restored = mm_movie_seek_position(&entry->prior, 1, &restore);
+        if (restored.stage == MM_MOVIE_POSITION_SELECT_FAILED)
+            result.status = order_admission_status(restored.detail);
+        else
+            result.status = restored.stage == MM_MOVIE_POSITION_READY;
     }
     else
-        result.status = admit_order_view(entry, scene, entry->next);
+        result.status = order_admission_status(s->admit(s->context, scene, entry->next));
     return result;
 }
 

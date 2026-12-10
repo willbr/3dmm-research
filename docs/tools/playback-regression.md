@@ -48469,3 +48469,35 @@ minimum and retained the earlier captures.
 Focused suite `20261210T180210Z-cd7b8682` reopened the saved scene-order
 edit in retail and Marcus. All 35 seek images matched, along with frame
 sequence and seek fidelity. Evidence is in `tmp/c89-scene-position`.
+
+### Share command and undo position seeks (10 December 2026)
+
+Studio's position command and undo navigation now use the C89 cursor
+sequence used by Marcus and scene-list recovery. The native scene fixture
+checks selection-only undo, a saved negative frame, failed scene admission,
+and failed seek. The Preview session fixture checks evaluation and capture
+failures and the committed cursor after capture fails.
+
+The x86 selection passed all 37 tests. The x64 selection passed 79 of 80,
+with the existing `scene-content` fingerprint mismatch of `BB3465F6`
+against `471C3FEA`. Its 31,048-byte snapshot and the 9,900-byte scene-edit
+snapshot matched the prior build. The Studio save, edit and template
+snapshots matched, along with all 18 trace fingerprints. Preview's edited
+and empty scene-order saves also matched. Marcus rebuilt and relaunched.
+Its two VMM files matched all five seeks and released their workspaces.
+
+Studio's batch seek called the application position command in capture
+suite `20261210T181005Z-7f4ac310`. All 12 seek runs completed. The 256
+seek image records and all 24 seek comparison statuses matched suite
+`20261210T180151Z-aee9e172`, including the eight existing differences.
+The run reused four retail captures and used a 2.5 GiB free-space floor.
+
+Focused suite `20261210T181129Z-73b655dd` reopened the saved scene-order
+edit in Marcus. It matched all 35 retained retail seek images, frame
+sequence, and seek fidelity.
+
+The Studio movie workflow hit its repeated-frame pixel assertion on both
+the candidate and the reference from before the cursor change. The frame
+6 images matched between builds, as did the repeated frame 6 images. Each
+build showed the same 8,949 changed pixels between the two captures.
+Evidence is in `tmp/c89-cursor-position`.

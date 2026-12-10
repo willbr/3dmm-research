@@ -159,6 +159,8 @@ extern "C"
     int mm_movie_scene_rewind(const MMMovieSceneServices *);
     /* Seek a borrowed scene without changing the movie selection. */
     int mm_movie_scene_seek_frame(void *scene, MMI32 frame, const MMMovieSceneServices *);
+    /* Select an open scene and optionally evaluate an absolute frame. */
+    MMMoviePositionStage mm_movie_scene_navigate(MMI32 index, MMI32 frame, int seek, const MMMovieSceneServices *);
     /* The scene index is zero-based and frame is an absolute timeline
      * coordinate. A failed seek leaves any completed scene switch in place.
      * Request the final view refresh only after the frame seek succeeds. */
@@ -191,21 +193,6 @@ extern "C"
      * The optional discard callback receives each failed attempt before a
      * retry or return. Scene identities belong to the caller's scene order. */
     int mm_movie_scene_admit_with_recovery(MMU32 scene, const MMU32 *previous, const MMMovieSceneAdmissionRecovery *);
-
-    typedef struct MMMovieScenePosition
-    {
-        MMI32 index, frame;
-    } MMMovieScenePosition;
-    typedef struct MMMovieScenePositionRestore
-    {
-        const void *context;
-        int (*select)(const void *, MMI32 index);
-        int (*seek)(const void *, MMI32 frame);
-        void (*publish)(const void *, MMI32 index);
-    } MMMovieScenePositionRestore;
-    /* Select the saved scene and restore its frame before optional publication.
-     * Return the first failed status. A negative index restores no selection. */
-    int mm_movie_scene_restore_position(const MMMovieScenePosition *, const MMMovieScenePositionRestore *);
 
     typedef struct MMMovieRangeEdit
     {

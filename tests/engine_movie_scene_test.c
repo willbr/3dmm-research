@@ -540,6 +540,7 @@ static int rewinding(void)
 static int setting_position(void)
 {
     Test t;
+    MMMovieUndoContext undo;
     init(&t, 3, 0);
     t.s.seek_frame = seek_position;
     CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_POSITION, -1, 4));
@@ -565,6 +566,26 @@ static int setting_position(void)
     CHECK(!scene_command(&t, MM_MOVIE_SCENE_CMD_POSITION, 0, 10));
     CHECK(t.state.index == 1 && t.position_seeks == 4 && t.invalidates == 6 && t.invalidated_frame == 0);
     CHECK(clean(&t));
+
+    init(&t, 3, 0);
+    t.s.seek_frame = seek_position;
+    mm_movie_undo_context_init(&undo);
+    undo.scene = 1;
+    undo.frame = -3;
+    CHECK(mm_movie_undo_navigate(&undo, 0, &t.s) == MM_MOVIE_UNDO_SCENE_READY);
+    CHECK(t.state.index == 1 && t.state.open && position_frame(t.state.open) == 0 && !t.position_seeks &&
+          t.invalidates == 1);
+    t.fail = SEEK_POSITION;
+    t.failures = 1;
+    CHECK(mm_movie_undo_navigate(&undo, 1, &t.s) == MM_MOVIE_UNDO_SEEK_FAILED);
+    CHECK(t.state.open && position_frame(t.state.open) == 0 && t.position_seeks == 1 && t.invalidates == 1);
+    CHECK(mm_movie_undo_navigate(&undo, 1, &t.s) == MM_MOVIE_UNDO_SCENE_READY);
+    CHECK(t.state.open && position_frame(t.state.open) == -3 && t.position_seeks == 2 && t.invalidates == 1);
+    undo.scene = 0;
+    t.fail = READ;
+    t.failures = 1;
+    CHECK(mm_movie_undo_navigate(&undo, 1, &t.s) == MM_MOVIE_UNDO_SWITCH_FAILED);
+    CHECK(t.state.index == 1 && t.position_seeks == 2 && t.invalidates == 2 && clean(&t));
 
     init(&t, 0, -1);
     t.s.seek_frame = seek_position;
