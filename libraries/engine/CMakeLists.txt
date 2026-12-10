@@ -188,6 +188,7 @@ foreach(profile IN LISTS native_settings_profiles)
 endforeach()
 
 target_sources(mm-engine-c89 PRIVATE src/reference.c)
+target_sources(mm-engine-c89 PRIVATE src/iso9660.c)
 if(NOT WIN32)
   add_executable(engine-native-settings-posix-provider-test EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/native_settings_posix_test.c")
@@ -1752,6 +1753,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/source.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/source_names.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_source_ids.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/source_discovery.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/iso9660.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/wide.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/resource_cache.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/resource_manager.c"

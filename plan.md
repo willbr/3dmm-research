@@ -6133,9 +6133,16 @@ executable directory before the working directory, matches the extension
 case-insensitively, and rejects multiple regular images in the same
 directory. Studio supplies directory entries and native file status.
 
-Next, move ISO 9660 volume descriptor and directory-record decoding into
-C89. Keep file access at the host boundary and verify the same extent
-checks and extracted retail content through the ISO cache.
+Studio's ISO cache now decodes ISO 9660 volume descriptors and directory
+records in C89. It checks both byte orders, bounds file extents with
+two-word offsets, skips sector padding and directory aliases, and
+validates names after removing the supported version suffix. Studio
+supplies the file stream and translates decoder results to its existing
+diagnostics.
+
+Next, move the retail cache's asset selection and extraction manifest
+into C89. Preserve the destination paths, cache identity and existing
+staging and publication behavior.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

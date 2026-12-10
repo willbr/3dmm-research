@@ -4215,6 +4215,12 @@ Automatic ISO discovery also uses `source_discovery.c`. It selects a
 single regular image by case-insensitive extension, preferring the
 executable directory and rejecting a directory with multiple matches.
 The Studio adapter supplies directory iteration and file status.
+`iso9660.c` decodes the primary volume and its directory records for
+the ISO cache. C89 bounds each record to its sector and each extent to
+the image, including offsets above 4 GiB. The decoder also normalizes
+ISO names and skips padding and self/parent records. The cache host
+supplies positional reads and owns duplicate detection, asset selection
+and output publication.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue

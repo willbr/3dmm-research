@@ -1,10 +1,10 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "iso_cache.h"
+#include "mm/iso9660.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
-#include <cstring>
 #include <fstream>
 #include <iomanip>
 #include <map>
@@ -18,7 +18,6 @@ namespace StudioISO
 namespace
 {
 namespace fs = std::filesystem;
-constexpr std::uint64_t Sector = 2048;
 [[noreturn]] void Fail(const std::string &message)
 {
     throw std::runtime_error(message);
@@ -32,13 +31,7 @@ std::string Lower(std::string value)
 }
 bool Leaf(const std::string &name)
 {
-    return !name.empty() && name != "." && name != ".." && name.size() <= 128 &&
-           std::all_of(name.begin(), name.end(),
-                       [](unsigned char c) {
-                           return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-                                  c == '.' || c == '_' || c == '-' || c == ' ';
-                       }) &&
-           name.back() != '.' && name.back() != ' ';
+    return mm_iso_leaf(name.data(), name.size()) != 0;
 }
 bool Relative(const std::string &path)
 {
@@ -54,14 +47,37 @@ bool Relative(const std::string &path)
         first = end + 1;
     }
 }
-std::uint32_t Both32(const unsigned char *p)
+[[noreturn]] void FailDecode(MMIsoResult result)
 {
-    const auto little =
-        std::uint32_t(p[0]) | (std::uint32_t(p[1]) << 8) | (std::uint32_t(p[2]) << 16) | (std::uint32_t(p[3]) << 24);
-    const auto big = (std::uint32_t(p[4]) << 24) | (std::uint32_t(p[5]) << 16) | (std::uint32_t(p[6]) << 8) | p[7];
-    if (little != big)
+    switch (result)
+    {
+    case MM_ISO_SHORT_IMAGE:
+        Fail("Cannot read ISO image");
+    case MM_ISO_READ_FAILED:
+        Fail("Cannot read ISO contents");
+    case MM_ISO_SIGNATURE:
+        Fail("Expected an ISO 9660 image");
+    case MM_ISO_SECTOR_SIZE:
+        Fail("Unsupported ISO sector size");
+    case MM_ISO_TRUNCATED:
+        Fail("ISO image is truncated");
+    case MM_ISO_NO_PRIMARY:
+        Fail("ISO primary volume descriptor is missing");
+    case MM_ISO_RECORD:
+        Fail("Unsupported or corrupt ISO directory record");
+    case MM_ISO_ENDIAN:
         Fail("Inconsistent ISO directory record");
-    return little;
+    case MM_ISO_EXTENT:
+        Fail("ISO file extends beyond the image");
+    case MM_ISO_VERSION:
+        Fail("Unsupported ISO file version");
+    case MM_ISO_FILENAME:
+        Fail("Unsafe ISO filename");
+    case MM_ISO_OK:
+    case MM_ISO_END:
+        break;
+    }
+    Fail("Cannot decode ISO contents");
 }
 struct Entry
 {
@@ -74,92 +90,65 @@ class Disc
 {
     std::ifstream file;
     std::uint64_t bytes;
+    MMWide imageBytes;
     Entry root;
-    Entry Record(const unsigned char *p, std::size_t available)
+
+    static Entry ToEntry(const MMIsoRecord &record)
     {
-        if (available < 34 || p[0] < 34 || p[0] > available || p[32] > p[0] - 33 || p[1] || p[26] || p[27] ||
-            (p[25] & 0x80))
-            Fail("Unsupported or corrupt ISO directory record");
-        Entry result;
-        result.offset = std::uint64_t(Both32(p + 2)) * Sector;
-        result.bytes = Both32(p + 10);
-        result.directory = (p[25] & 2) != 0;
-        if (result.offset > bytes || result.bytes > bytes - result.offset)
-            Fail("ISO file extends beyond the image");
-        if (p[32] == 1 && p[33] < 2)
-            return result; // Self/parent directory records are never paths.
-        result.name.assign(reinterpret_cast<const char *>(p + 33), p[32]);
-        const auto version = result.name.find(';');
-        if (version != std::string::npos)
-        {
-            if (result.name.substr(version) != ";1")
-                Fail("Unsupported ISO file version");
-            result.name.resize(version);
-        }
-        if (!result.name.empty() && result.name.back() == '.')
-            result.name.pop_back();
-        if (!Leaf(result.name))
-            Fail("Unsafe ISO filename");
-        return result;
+        return {record.name, std::uint64_t(record.sector) * MM_ISO_SECTOR_BYTES, record.bytes, record.directory != 0};
+    }
+    bool ReadAt(std::uint64_t offset, void *destination, std::size_t count)
+    {
+        file.clear();
+        file.seekg(static_cast<std::streamoff>(offset));
+        return bool(file.read(static_cast<char *>(destination), static_cast<std::streamsize>(count)));
+    }
+    static int ReadSector(void *context, MMU32 sector, unsigned char *destination)
+    {
+        return static_cast<Disc *>(context)->ReadAt(std::uint64_t(sector) * MM_ISO_SECTOR_BYTES, destination,
+                                                   MM_ISO_SECTOR_BYTES);
     }
 
   public:
     explicit Disc(const fs::path &path) : file(path, std::ios::binary), bytes(fs::file_size(path))
     {
-        if (!file || bytes < 17 * Sector)
+        if (!file)
             Fail("Cannot read ISO image");
-        std::array<unsigned char, Sector> descriptor;
-        bool found = false;
-        for (unsigned sector = 16; sector < 80 && (sector + 1) * Sector <= bytes; ++sector)
-        {
-            Read(sector * Sector, descriptor.data(), descriptor.size());
-            if (std::memcmp(descriptor.data() + 1, "CD001", 5) || descriptor[6] != 1)
-                Fail("Expected an ISO 9660 image");
-            if (descriptor[0] == 255)
-                break;
-            if (descriptor[0] != 1)
-                continue;
-            if (descriptor[128] != 0 || descriptor[129] != 8 || descriptor[130] != 8 || descriptor[131] != 0)
-                Fail("Unsupported ISO sector size");
-            if (std::uint64_t(Both32(descriptor.data() + 80)) * Sector > bytes)
-                Fail("ISO image is truncated");
-            root = Record(descriptor.data() + 156, descriptor.size() - 156);
-            found = root.directory;
-            break;
-        }
-        if (!found)
-            Fail("ISO primary volume descriptor is missing");
+        // A 32-bit ISO sector plus a 32-bit byte count always fits below INT64_MAX.
+        const auto limit = (std::min)(bytes, std::uint64_t(INT64_MAX));
+        imageBytes = {MMU32(limit), MMI32(limit >> 32)};
+        MMIsoRecord record;
+        const auto result = mm_iso_read_root(imageBytes, ReadSector, this, &record);
+        if (result != MM_ISO_OK)
+            FailDecode(result);
+        root = ToEntry(record);
     }
     void Read(std::uint64_t offset, void *destination, std::size_t count)
     {
         if (offset > bytes || count > bytes - offset)
             Fail("ISO read extends beyond the image");
-        file.clear();
-        file.seekg(static_cast<std::streamoff>(offset));
-        if (!file.read(static_cast<char *>(destination), static_cast<std::streamsize>(count)))
+        if (!ReadAt(offset, destination, count))
             Fail("Cannot read ISO contents");
     }
     std::vector<Entry> List(const Entry &directory)
     {
-        if (!directory.directory || directory.bytes > 16 * 1024 * 1024)
+        if (!directory.directory || directory.bytes > MM_ISO_DIRECTORY_MAX_BYTES)
             Fail("Invalid ISO directory");
         std::vector<unsigned char> data(static_cast<std::size_t>(directory.bytes));
         if (!data.empty())
             Read(directory.offset, data.data(), data.size());
         std::vector<Entry> entries;
         std::set<std::string> names;
-        for (std::size_t offset = 0; offset < data.size();)
+        std::size_t offset = 0;
+        for (;;)
         {
-            if (!data[offset])
-            {
-                offset = (offset / Sector + 1) * Sector;
-                continue;
-            }
-            const auto available = (std::min)(data.size() - offset, static_cast<std::size_t>(Sector - offset % Sector));
-            auto entry = Record(data.data() + offset, available);
-            offset += data[offset];
-            if (entry.name.empty())
-                continue;
+            MMIsoRecord record;
+            const auto result = mm_iso_next_record(imageBytes, data.data(), data.size(), &offset, &record);
+            if (result == MM_ISO_END)
+                break;
+            if (result != MM_ISO_OK)
+                FailDecode(result);
+            auto entry = ToEntry(record);
             if (!names.insert(Lower(entry.name)).second || entries.size() >= 4096)
                 Fail("Ambiguous or excessive ISO directory entries");
             entries.push_back(std::move(entry));

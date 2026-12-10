@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "iso_cache.h"
+#include "mm/iso9660.h"
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS)
 #error ISO cache interfaces must not import Windows SDK headers
 #endif
@@ -96,24 +97,46 @@ static std::vector<unsigned char> Fixture(bool unsafe = false, bool multiExtent 
     std::memcpy(image.data() + 41 * 2048, "font", 4);
     return image;
 }
-template <class Callback> static void Reject(Callback callback)
+template <class Callback> static void Reject(Callback callback, const char *message = nullptr)
 {
     bool failed = false;
     try
     {
         callback();
     }
-    catch (const std::exception &)
+    catch (const std::exception &error)
     {
+        CHECK(!message || std::strcmp(error.what(), message) == 0);
         failed = true;
     }
     CHECK(failed);
+}
+static void CheckWideExtents()
+{
+    constexpr MMU32 sector = 0x200000; // A 4 GiB byte offset with 2048-byte sectors.
+    auto image = Fixture();
+    auto descriptor = image.data() + 16 * MM_ISO_SECTOR_BYTES;
+    Both32(descriptor + 80, sector);
+    const auto root = Record(std::string(1, '\0'), sector, 2048, true);
+    std::copy(root.begin(), root.end(), descriptor + 156);
+    const auto read = [](void *context, MMU32 index, unsigned char *output) -> int {
+        if (index != 16)
+            return 0;
+        std::memcpy(output, context, MM_ISO_SECTOR_BYTES);
+        return 1;
+    };
+    MMIsoRecord record = {};
+    CHECK(mm_iso_read_root({2048, 1}, read, descriptor, &record) == MM_ISO_OK);
+    CHECK(record.sector == sector && record.bytes == 2048 && record.directory);
+    CHECK(mm_iso_read_root({2047, 1}, read, descriptor, &record) == MM_ISO_EXTENT);
+    CHECK(mm_iso_read_root({0xffffffffU, 0}, read, descriptor, &record) == MM_ISO_TRUNCATED);
 }
 int main(int argc, char **argv)
 {
     try
     {
         CHECK(argc == 2);
+        CheckWideExtents();
         const auto root = fs::absolute(fs::path(argv[1])) / ("run-" + std::to_string(std::random_device()()));
         fs::create_directories(root);
         const auto image = root / "retail image.iso", cache = root / "cache";
@@ -157,7 +180,46 @@ int main(int argc, char **argv)
         bytes = Fixture();
         bytes.resize(bytes.size() - 2048);
         Write(invalid, bytes.data(), bytes.size());
-        Reject([&] { StudioISO::Prepare(invalid, cache); });
+        Reject([&] { StudioISO::Prepare(invalid, cache); }, "ISO image is truncated");
+
+        bytes = Fixture();
+        auto descriptor = bytes.data() + 16 * MM_ISO_SECTOR_BYTES;
+        std::copy_n(descriptor, MM_ISO_SECTOR_BYTES, descriptor + MM_ISO_SECTOR_BYTES);
+        descriptor[0] = 0; // A boot descriptor before the primary one.
+        auto primary = descriptor + MM_ISO_SECTOR_BYTES;
+        Both32(primary + 158, 60);
+        Both32(primary + 166, 2 * MM_ISO_SECTOR_BYTES);
+        auto directory = bytes.data() + 18 * MM_ISO_SECTOR_BYTES;
+        auto padded = bytes.data() + 60 * MM_ISO_SECTOR_BYTES;
+        std::copy_n(directory, 68, padded); // Self and parent, then sector padding.
+        std::copy_n(directory + 68, MM_ISO_SECTOR_BYTES - 68, padded + MM_ISO_SECTOR_BYTES);
+        const auto split = root / "split-directory.iso";
+        Write(split, bytes.data(), bytes.size());
+        const auto extracted = StudioISO::Prepare(split, cache);
+        CHECK(Read(extracted.root / "3D Movie Maker/BLDGDATA.CHK") == "ISO BLDGDATA.CHK");
+        const auto rejectImage = [&](const char *message) {
+            Write(invalid, bytes.data(), bytes.size());
+            Reject([&] { StudioISO::Prepare(invalid, cache); }, message);
+        };
+        descriptor[0] = 255;
+        rejectImage("ISO primary volume descriptor is missing");
+        descriptor[0] = 0;
+        auto folder = padded + MM_ISO_SECTOR_BYTES;
+        folder[9] ^= 1;
+        rejectImage("Inconsistent ISO directory record");
+        folder[9] ^= 1;
+        Both32(folder + 10, 46 * MM_ISO_SECTOR_BYTES);
+        rejectImage("ISO file extends beyond the image");
+        Both32(folder + 10, MM_ISO_SECTOR_BYTES);
+        for (int i = 0; i < 8; ++i)
+        {
+            std::copy_n(directory, 34, padded + i * 250);
+            padded[i * 250] = 250;
+        }
+        std::copy_n(directory, 34, padded + 2000);
+        padded[2000] = 47;
+        padded[2047] = 34;
+        rejectImage("Unsupported or corrupt ISO directory record");
         const auto concurrent = root / "concurrent-cache";
         auto task = [&] { return StudioISO::Prepare(image, concurrent); };
         auto left = std::async(std::launch::async, task), right = std::async(std::launch::async, task);

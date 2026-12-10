@@ -49071,3 +49071,29 @@ and Linux x64. Both rebuilt hosts matched their previous VMM seek images
 pixel for pixel and all 32 frame positions in the retained retail
 scene-cut trace. Studio matched all four retail sound requests, and
 Marcus was relaunched. Evidence is in `tmp/c89-iso-selection`.
+
+### Decode ISO 9660 volumes and directories in C89 (10 December 2026)
+
+The ISO cache fixture extracted assets from a directory split across
+two sectors with padding after the self and parent entries. It accepted
+a boot descriptor before the primary volume and rejected an early
+terminator, mismatched byte orders, an extent past the end of the image,
+and a record crossing the sector boundary. A mock image checked a
+directory extent at 4 GiB, including rejection when the image was one
+byte short. Fresh extraction, cache repair and concurrent publication
+also passed on the fixture.
+
+Studio opened the stock content through explicit ISO, loose and
+automatic ISO startup and published the same source rows. The retail
+ISO cases reused their existing caches. Reads from the rebuilt ISO
+reader matched SHA-256 for all 67 nonempty retail files previously
+extracted to the cache (297,234,706 bytes). The cache also contained the
+two expected empty retail files.
+
+Twenty-one selected x64 tests, fifteen x86 tests and nine Studio package
+workflow checks passed. Five VMM exports kept the same dependency names,
+order and archive hashes. The decoder compiled in strict C89 mode for
+Windows x86 and Linux x64. Both hosts reproduced their previous VMM seek
+images and all 32 frame positions from the retained retail scene-cut
+trace. Studio matched all four retail sound requests. Marcus was
+relaunched. Evidence is in `tmp/c89-iso-decode`.
