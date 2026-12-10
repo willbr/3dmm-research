@@ -35,6 +35,7 @@ int mm_native_input_open(MMNativeInput *, const char *path);
 MMNativeInputStatus mm_native_input_open_status(MMNativeInput *, const char *path);
 /* As above, but reject a link at the leaf when opening an enumerated file. */
 int mm_native_input_open_nofollow(MMNativeInput *, const char *path);
+MMNativeInputStatus mm_native_input_open_nofollow_status(MMNativeInput *, const char *path);
 enum { MM_NATIVE_INPUT_STAMP_CAPACITY = 32 };
 /* Open a regular file without following its leaf and record the modification
  * stamp of the same file. The stamp is opaque text for fingerprint caches. */

@@ -5796,8 +5796,15 @@ whole package verifies. Windows keeps the existing FILETIME text.
 Other POSIX clock encodings trigger verification before the native
 timestamp is saved.
 
-Next, move legacy catalogue and manifest decoding into the native
-store while preserving the existing JSON and SQLite formats.
+C89 now reads the legacy catalogue and content manifests using the
+JSON support in the bundled SQLite build. Migration keeps the legacy
+catalogue order and participates in the initial store transaction.
+Recovery and repair look up decoded manifest keys and verify their
+fingerprints. The application binding supplies the canonical store
+path, projects rows into the package manager and reports errors.
+
+Next, return to the live Studio scene and movie bindings and move
+more edit and save ownership into the shared C89 document.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

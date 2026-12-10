@@ -1,6 +1,7 @@
 /* Licensed under the MIT License. */
 #include "mm/vxp_install.h"
 #include "mm/native_stage.h"
+#include "vxp_json.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,12 +135,11 @@ static MMVxpInstallStatus verify_directory(const char *directory, MMVxpFiles *fi
 
 typedef struct FileRecords
 {
-    const MMVxpInstallServices *services;
     MMVxpInstallResult *result;
     MMVxpFiles *files;
+    MMVxpManifest *manifest;
     char *path, *leaf;
     MMVxpInstallStatus failure;
-    int recovering;
 } FileRecords;
 
 static int read_chunky_at(void *context, MMU32 offset, void *bytes, size_t count)
@@ -183,11 +183,10 @@ static int record_member(void *context, const MMVxpMember *member, const char *f
     FileRecords *records = context;
     char digest[MM_SHA256_TEXT_BYTES];
     MMVxpFile row;
-    if (records->recovering)
+    if (records->manifest)
     {
-        if (!records->services->expected_hash(records->services->context, filename, digest) ||
-            !mm_sha256_text_valid(digest, MM_SHA256_TEXT_BYTES - 1) || digest[MM_SHA256_TEXT_BYTES - 1])
-            records->failure = MM_VXP_INSTALL_MANIFEST;
+        if (!mm_vxp_manifest_hash(records->manifest, filename, digest))
+            records->failure = MM_VXP_INSTALL_MANIFEST_HASH;
     }
     else
     {
@@ -296,16 +295,17 @@ static MMVmmResult open_archive(const char *archive, MMVmmSource **source, MMVmm
 static MMVxpInstallStatus recover_records(const char *destination, const MMVxpPackage *package, FileRecords *records)
 {
     char *leaf, *path = path_buffer(destination, sizeof(manifest_leaf), &leaf);
+    MMVxpJsonStatus opened;
     int ok;
     if (!path)
         return MM_VXP_INSTALL_MEMORY;
     strcpy(leaf, manifest_leaf);
-    ok = records->services->read_manifest(records->services->context, path);
+    opened = mm_vxp_manifest_open(path, &records->manifest);
     free(path);
-    if (!ok)
-        return MM_VXP_INSTALL_HOST;
-    records->recovering = 1;
+    if (opened != MM_VXP_JSON_OK)
+        return opened == MM_VXP_JSON_MEMORY ? MM_VXP_INSTALL_MEMORY : MM_VXP_INSTALL_MANIFEST;
     ok = mm_vxp_materialize(package, record_member, records);
+    mm_vxp_manifest_close(records->manifest);
     return ok ? MM_VXP_INSTALL_OK : records->failure;
 }
 
@@ -335,7 +335,6 @@ static MMVxpInstallStatus inspect_installed(const char *directory, const char *h
     if (!records.files)
         return MM_VXP_INSTALL_MEMORY;
 
-    records.services = services;
     status = recover_records(directory, metadata, &records);
     if (status == MM_VXP_INSTALL_OK)
     {
@@ -377,25 +376,77 @@ static MMVxpInstallation catalogue_row(const MMVxpPackage *metadata, const char 
     return entry;
 }
 
-MMVxpInstallStatus mm_vxp_import_legacy_installation(const char *root, const char *hash, int enabled,
-    const MMVxpInstallServices *services, MMVxpLegacyDiagnostic *describe, MMVxpDbImportRow *append, void *writer,
-    MMVxpInstallResult *result)
+typedef struct LegacyCatalog
 {
+    const char *root;
+    const MMVxpInstallServices *services;
+    MMVxpLegacyDiagnostic *describe;
+    MMVxpInstallResult *result;
+    MMVxpDbImportRow *append;
+    void *writer;
+    MMVxpInstallStatus status;
+} LegacyCatalog;
+
+static int import_legacy_installation(void *context, const char *hash, int enabled)
+{
+    LegacyCatalog *catalog = context;
     MMVxpPackage metadata = {0};
     MMVxpFiles *files = NULL;
-    MMVxpInstallStatus status = inspect_hash(root, hash, services, result, &metadata, &files);
-    if (status != MM_VXP_INSTALL_INVALID_ID)
+    MMVxpInstallStatus status = inspect_hash(catalog->root, hash, catalog->services, catalog->result, &metadata, &files);
+    const char *reason = status == MM_VXP_INSTALL_OK ? "" :
+        catalog->describe(catalog->services->context, status, catalog->result);
+    if (reason)
     {
-        const char *reason = status == MM_VXP_INSTALL_OK ? "" : describe(services->context, status, result);
-        if (reason)
-        {
-            const MMVxpInstallation entry = catalogue_row(&metadata, hash, enabled, reason);
-            status = append(writer, &entry, files) ? MM_VXP_INSTALL_OK : MM_VXP_INSTALL_DATABASE;
-        }
+        const MMVxpInstallation entry = catalogue_row(&metadata, hash, enabled, reason);
+        status = catalog->append(catalog->writer, &entry, files) ? MM_VXP_INSTALL_OK : MM_VXP_INSTALL_DATABASE;
     }
     mm_vxp_files_close(files);
     mm_vxp_dispose(&metadata);
-    return status;
+    catalog->status = status;
+    return status == MM_VXP_INSTALL_OK;
+}
+
+static int read_legacy_catalog(void *context, MMVxpDbImportRow *append, void *writer)
+{
+    static const char legacy_leaf[] = "catalog.json";
+    LegacyCatalog *catalog = context;
+    char *leaf, *path = path_buffer(catalog->root, sizeof(legacy_leaf), &leaf);
+    MMVxpJsonStatus status;
+    if (!path)
+    {
+        catalog->status = MM_VXP_INSTALL_MEMORY;
+        return 0;
+    }
+    strcpy(leaf, legacy_leaf);
+    catalog->append = append;
+    catalog->writer = writer;
+    status = mm_vxp_read_legacy_json(path, import_legacy_installation, catalog);
+    free(path);
+    switch (status)
+    {
+    case MM_VXP_JSON_OK:
+    case MM_VXP_JSON_MISSING: return 1;
+    case MM_VXP_JSON_MEMORY: catalog->status = MM_VXP_INSTALL_MEMORY; break;
+    case MM_VXP_JSON_ID: catalog->status = MM_VXP_INSTALL_INVALID_ID; break;
+    case MM_VXP_JSON_DUPLICATE: catalog->status = MM_VXP_INSTALL_DUPLICATE_ID; break;
+    case MM_VXP_JSON_INVALID: catalog->status = MM_VXP_INSTALL_LEGACY_CATALOG; break;
+    case MM_VXP_JSON_VISITOR: break;
+    }
+    return 0;
+}
+
+MMVxpInstallStatus mm_vxp_migrate_legacy_catalog(MMVxpDatabase *db, const char *root,
+    const MMVxpInstallServices *services, MMVxpLegacyDiagnostic *describe, MMVxpInstallResult *result)
+{
+    LegacyCatalog catalog = {0};
+    catalog.root = root;
+    catalog.services = services;
+    catalog.describe = describe;
+    catalog.result = result;
+    memset(result, 0, sizeof(*result));
+    if (mm_vxp_db_migrate(db, read_legacy_catalog, &catalog))
+        return MM_VXP_INSTALL_OK;
+    return catalog.status == MM_VXP_INSTALL_OK ? MM_VXP_INSTALL_DATABASE : catalog.status;
 }
 
 MMVxpInstallStatus mm_vxp_resolve_installation(MMVxpDatabase *db, const char *root, const char *hash,
@@ -523,7 +574,6 @@ MMVxpInstallStatus mm_vxp_install(MMVxpDatabase *db, const char *root, const MMV
 
     if (!present)
     {
-        files.services = services;
         files.result = result;
         files.files = archive_records(result->hash, length);
         files.path = path_buffer(mm_native_stage_directory(stage), MM_VXP_CONTENT_FILENAME_CAPACITY, &files.leaf);

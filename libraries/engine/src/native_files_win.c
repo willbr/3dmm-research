@@ -311,7 +311,9 @@ MMNativeInputStatus mm_native_input_open_status(MMNativeInput *input, const char
 int mm_native_input_open(MMNativeInput *input, const char *path)
 { return mm_native_input_open_status(input, path) == MM_NATIVE_INPUT_FOUND; }
 int mm_native_input_open_nofollow(MMNativeInput *input, const char *path)
-{ return open_input(input, path, 1, NULL) == MM_NATIVE_INPUT_FOUND; }
+{ return mm_native_input_open_nofollow_status(input, path) == MM_NATIVE_INPUT_FOUND; }
+MMNativeInputStatus mm_native_input_open_nofollow_status(MMNativeInput *input, const char *path)
+{ return open_input(input, path, 1, NULL); }
 
 int mm_native_input_open_observed(MMNativeInput *input, const char *path, char stamp[MM_NATIVE_INPUT_STAMP_CAPACITY])
 { return open_input(input, path, 1, stamp) == MM_NATIVE_INPUT_FOUND; }

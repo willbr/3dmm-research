@@ -1,19 +1,14 @@
 // Licensed under the MIT License.
 #include "studio_vxp_store.h"
 #include "mm/vxp_install.h"
-#include <nlohmann/json.hpp>
-#include <algorithm>
 #include <exception>
-#include <fstream>
 #include <stdexcept>
-#include <set>
 namespace StudioV3dmm
 {
 namespace
 {
 namespace fs = std::filesystem;
 namespace V = MM::V3dmm;
-using Json = nlohmann::json;
 void Require(bool value, const std::string &message)
 {
     if (!value)
@@ -37,26 +32,9 @@ void CheckCatalog(const MMVxpDatabase &catalog, bool ok)
         ThrowCatalogError(*mm_vxp_db_error(&catalog));
 }
 
-Json ReadManifest(const fs::path &path)
-{
-    Require(!fs::is_symlink(path) && fs::file_size(path) <= 4 * 1024 * 1024, "Invalid VXP content manifest");
-    std::ifstream stream(path);
-    auto content = Json::parse(stream);
-    Require(content.is_object(), "Invalid VXP content hashes");
-    return content;
-}
-
-std::string ManifestHash(const Json &manifest, const std::string &leaf)
-{
-    const auto hash = manifest.at(leaf).get<std::string>();
-    Require(HashIdentity(hash), "Invalid installed VXP content hash");
-    return hash;
-}
-
 struct InstallAccess
 {
     const fs::path &root;
-    Json manifest;
     std::exception_ptr error;
     V::PublicationChecks checks;
     MMVmmWriteHooks hooks;
@@ -64,27 +42,9 @@ struct InstallAccess
 
     explicit InstallAccess(const fs::path &root) : root(root), hooks(checks.Hooks()) {}
 
-    template<class Operation> int Call(int failure, Operation operation) noexcept
-    {
-        try { return operation(); }
-        catch (...) { error = std::current_exception(); return failure; }
-    }
-
     MMVxpInstallServices Services()
     {
         return {this,
-            [](void *context, const char *path) noexcept -> int {
-                auto &store = *static_cast<InstallAccess *>(context);
-                return store.Call(0, [&] { store.manifest = ReadManifest(fs::u8path(path)); return 1; });
-            },
-            [](void *context, const char *leaf, char *output) noexcept -> int {
-                auto &store = *static_cast<InstallAccess *>(context);
-                return store.Call(0, [&] {
-                    const auto digest = ManifestHash(store.manifest, leaf);
-                    std::copy_n(digest.c_str(), MM_SHA256_TEXT_BYTES, output);
-                    return 1;
-                });
-            },
             [](void *context, const char *name) noexcept {
                 auto &store = *static_cast<InstallAccess *>(context);
                 try { throw std::runtime_error(std::string("A different VXP with this name is already installed: ") + name); }
@@ -139,6 +99,9 @@ void CheckInstall(MMVxpInstallStatus status, const MMVxpInstallResult &result, c
             throw std::bad_alloc();
         throw std::runtime_error(mm_vxp_error(result.extract));
     case MM_VXP_INSTALL_MANIFEST: throw std::runtime_error("Cannot save or read VXP content hashes");
+    case MM_VXP_INSTALL_MANIFEST_HASH: throw std::runtime_error("Invalid installed VXP content hash");
+    case MM_VXP_INSTALL_LEGACY_CATALOG: throw std::runtime_error("Invalid legacy VXP catalog entries");
+    case MM_VXP_INSTALL_DUPLICATE_ID: throw std::runtime_error("Duplicate VXP catalog identity");
     case MM_VXP_INSTALL_PUBLISH: throw std::runtime_error("Cannot publish VXP installation");
     case MM_VXP_INSTALL_DATABASE:
         if (database)
@@ -163,6 +126,7 @@ const char *DescribeLegacyFailure(void *context, MMVxpInstallStatus status, cons
         {
             access.diagnostic = error.what();
             access.error = nullptr;
+            access.checks = {};
             return access.diagnostic.c_str();
         }
     }
@@ -170,34 +134,6 @@ const char *DescribeLegacyFailure(void *context, MMVxpInstallStatus status, cons
     return nullptr;
 }
 
-int ReadLegacyCatalog(const fs::path &root, MMVxpDbImportRow *append, void *writer)
-{
-    const auto legacy = root / "catalog.json";
-    if (!fs::exists(legacy))
-        return 1;
-    Require(!fs::is_symlink(legacy) && fs::file_size(legacy) <= 4 * 1024 * 1024, "Invalid VXP catalog");
-    std::ifstream stream(legacy);
-    const auto rows = Json::parse(stream);
-    Require(rows.is_array() && rows.size() <= 10000, "Invalid VXP catalog entries");
-    const auto directory = root.u8string();
-    std::set<std::string> hashes;
-    for (const auto &row : rows)
-    {
-        const auto hash = row.at("hash").get<std::string>();
-        Require(HashIdentity(hash), "Invalid VXP installation identity");
-        Require(hashes.insert(hash).second, "Duplicate VXP catalog identity");
-        const auto enabled = row.at("enabled").get<bool>();
-        InstallAccess access(root);
-        const auto services = access.Services();
-        MMVxpInstallResult result;
-        const auto status = mm_vxp_import_legacy_installation(directory.c_str(), hash.c_str(), enabled, &services,
-                                                             DescribeLegacyFailure, append, writer, &result);
-        if (status == MM_VXP_INSTALL_DATABASE)
-            return 0;
-        CheckInstall(status, result, nullptr, access);
-    }
-    return 1;
-}
 } // namespace
 
 PackageFiles CreatePackageFiles()
@@ -227,20 +163,12 @@ Store::Store(std::filesystem::path directory) : root(fs::absolute(std::move(dire
     if (!catalog)
         ThrowCatalogError(error);
 
-    struct LegacyInput
-    {
-        const fs::path &root;
-        std::exception_ptr error;
-    } input{root, {}};
-    const auto read = [](void *context, MMVxpDbImportRow *append, void *writer) noexcept -> int {
-        auto &legacy = *static_cast<LegacyInput *>(context);
-        try { return ReadLegacyCatalog(legacy.root, append, writer); }
-        catch (...) { legacy.error = std::current_exception(); return 0; }
-    };
-    const int ready = mm_vxp_db_migrate(catalog.get(), read, &input);
-    if (input.error)
-        std::rethrow_exception(input.error);
-    CheckCatalog(*catalog, ready);
+    InstallAccess access(root);
+    const auto services = access.Services();
+    MMVxpInstallResult result;
+    const auto status = mm_vxp_migrate_legacy_catalog(catalog.get(), root.u8string().c_str(), &services,
+                                                     DescribeLegacyFailure, &result);
+    CheckInstall(status, result, catalog.get(), access);
     ReloadCatalog();
 }
 Store::~Store() = default;

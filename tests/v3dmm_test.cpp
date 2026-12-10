@@ -639,8 +639,12 @@ void CatalogTests(const fs::path &root)
     const auto row = "{\"hash\":\"" + one.hash + "\",\"enabled\":true}";
     Write(retry / "catalog.json", "[" + row + "," + row + "]");
     Reject([&] { StudioV3dmm::Store bad(retry); });
-    Write(retry / "catalog.json", "[" + row + "]");
-    Check(StudioV3dmm::Store(retry).Resolve(one.hash).name == "One");
+    Write(retry / "catalog.json", "[" + row.substr(0, row.size() - 1) + ",\"unused\":\"\\ud800\"}]");
+    Reject([&] { StudioV3dmm::Store bad(retry); });
+    Write(retry / "catalog.json", "\xef\xbb\xbf[{\"hash\":0,\"ha\\u0073h\":\"" + one.hash +
+          "\",\"enabled\":false,\"en\\u0061bled\":true,\"unused\":\"\\ud83d\\ude00\\u0000\"}]");
+    const auto retried = StudioV3dmm::Store(retry).Resolve(one.hash);
+    Check(retried.name == "One" && retried.enabled);
     const auto repair = root / "repair";
     fs::create_directory(repair);
     fs::create_directory(repair / one.hash);
@@ -689,6 +693,16 @@ void CatalogTests(const fs::path &root)
     Reject([&] { interrupted.Install(V::WholeFile(root / "one.vxp")); });
     Check(interrupted.Entries().empty() && Read(cachedMember) == invalidMember);
     Write(cachedMember, goodMember);
+    const auto manifestPath = published / "content.json";
+    const auto manifest = Read(manifestPath);
+    const auto leaf = cachedMember.filename().u8string();
+    const auto fileRow = mm_vxp_files_find(one.files.get(), "fixture.3cn");
+    Check(fileRow && leaf.front() >= '0' && leaf.front() <= '9');
+    const auto duplicate = manifest.substr(0, manifest.rfind('}')) + ",\"" + leaf + "\":false";
+    Write(manifestPath, duplicate + "}");
+    Reject([&] { interrupted.Install(V::WholeFile(root / "one.vxp")); });
+    Check(interrupted.Entries().empty());
+    Write(manifestPath, duplicate + ",\"\\u003" + leaf + "\":\"" + fileRow->hash + "\"}");
     const auto adopted = interrupted.Install(V::WholeFile(root / "one.vxp"));
     Check(adopted.hash == one.hash && adopted.archive == published / "package.vxp" &&
           Read(adopted.MemberPath("fixture.3cn")) == goodMember && Read(published / "keep.txt") == "unrelated");

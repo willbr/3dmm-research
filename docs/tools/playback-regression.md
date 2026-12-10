@@ -47541,3 +47541,31 @@ The existing sampled-audio and timing differences and inconclusive
 comparisons persisted.
 
 Evidence is in `tmp/c89-native-vxp-resolve`.
+
+## C89 legacy VXP JSON decoding (10 December 2026)
+
+The installed-package store now reads `catalog.json` and `content.json`
+through the bundled SQLite JSON support. The format tests covered a UTF-8
+BOM, escaped keys, last-value handling for repeated keys, duplicate
+package IDs, a malformed Unicode escape, and retry after a rejected
+migration or manifest. The decoder and installer cross-compiled in
+strict C89 for Linux.
+
+All 49 selected SDL x64 checks and eight headless Marcus checks passed.
+The x86 engine, strict C89, VXP database, Marcus content and VMM checks
+also passed. Studio's nine workflows reproduced six VMM files and three
+installed VXP manifests byte for byte. The Marcus non-ASCII workspace
+checks reproduced six sound saves, 48 storyboard payloads and child
+links, seven seek images, four scene ranges and dependency order.
+Marcus relaunched after rebuilding.
+
+The first x64 link and x86 format run reached the disk limit. Generated
+media, reference executables, and debug symbols were compressed. Three
+regenerable Marcus test and capture PDBs were removed for further space,
+and both commands passed on retry. Retail suite `20261210T124334Z-b8401c71`
+completed all 18 runs with 12 fresh Studio and Marcus captures. All 136
+seek results and 54 comparison statuses matched suite
+`20261210T122732Z-6569e44a`. The existing sampled-audio and timing
+differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-native-vxp-json`.
