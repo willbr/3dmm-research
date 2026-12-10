@@ -545,10 +545,11 @@ target_link_libraries(inspect-chunks PRIVATE kauai-core)
 
 add_library(mm-expansion STATIC EXCLUDE_FROM_ALL libraries/expansion/src/nick_expansion.cpp
   libraries/expansion/src/nick_images.c libraries/expansion/src/nick_metadata.c
-  libraries/expansion/src/nick_reconstruct.c libraries/expansion/src/nick_sources.c)
+  libraries/expansion/src/nick_reconstruct.c libraries/expansion/src/nick_sources.c
+  libraries/expansion/src/nick_fixup_manifest.c)
 target_include_directories(mm-expansion PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
 target_compile_definitions(mm-expansion PRIVATE $<$<CONFIG:Debug>:DEBUG>)
-target_link_libraries(mm-expansion PRIVATE mm-native-archive-file mm-engine-c89)
+target_link_libraries(mm-expansion PUBLIC mm-engine-c89 PRIVATE mm-native-archive-file)
 target_compile_features(mm-expansion PUBLIC cxx_std_17)
 set_target_properties(mm-expansion PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 if(BUILD_TESTING AND ENGINE_C89_COMPILER)
@@ -559,7 +560,8 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
       -fsyntax-only "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_images.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_metadata.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_reconstruct.c"
-        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_sources.c")
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_sources.c"
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_fixup_manifest.c")
 endif()
 add_executable(nick-expansion EXCLUDE_FROM_ALL src/tools/nick_expansion.cpp)
 target_link_libraries(nick-expansion PRIVATE mm-expansion)

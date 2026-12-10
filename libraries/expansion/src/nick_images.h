@@ -1,7 +1,12 @@
 #ifndef MM_NICK_IMAGES_H
 #define MM_NICK_IMAGES_H
 
+#include "mm/types.h"
 #include <stddef.h>
+
+#define MM_NICK_PALETTE_CHUNK 0x474c4352UL
+#define MM_NICK_TEXTURE_CHUNK 0x544d4150UL
+#define MM_NICK_BITMAP_CHUNK 0x4d424d50UL
 
 #ifdef __cplusplus
 extern "C" {
@@ -35,6 +40,7 @@ typedef enum MMNickImageResult
 } MMNickImageResult;
 
 const char *mm_nick_image_error(MMNickImageResult);
+int mm_nick_is_image_type(MMU32 type);
 MMNickImageResult mm_nick_windows_header(const unsigned char *, size_t);
 MMNickImageResult mm_nick_base_palette(const unsigned char *, size_t, MMNickPalette *);
 void mm_nick_image_maps(const MMNickPalette *source, const MMNickPalette *target, MMNickImageMaps *);

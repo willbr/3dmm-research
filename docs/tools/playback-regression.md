@@ -49204,3 +49204,25 @@ reproduced the prior VMM seek images and matched all 32 frame positions
 in the retained retail scene-cut trace. Studio matched all four retail
 sound requests. Marcus was relaunched. Evidence is in
 `tmp/c89-nick-sources`.
+
+### Admit Nickelodeon image fixup manifests in C89 (10 December 2026)
+
+Synthetic imports through the Studio pack store reconstructed identical
+decoded images and metadata. The fixture rejected unknown chunk types,
+duplicate image names, oversized image lengths, invalid digests and
+residual modes, and a substituted ZIP member with the original entry
+count. The same diagnostics were checked before publication.
+
+A C-only executable admitted the retail manifest's 1,015 image rows and
+815 ZIP members. The residual budget check accepted exactly 512 MiB and
+rejected one byte more. The Studio adapter retained the retail source
+digest and malformed-image diagnostics.
+
+Twenty-three selected x64 tests, eighteen x86 tests and nine Studio
+package workflow checks passed. Five VMM exports kept the same dependency
+names, order and archive hashes. The eight imported Doraemon archives
+matched the disc bytes. The fixup planner compiled in strict C89 mode
+for Windows x86 and Linux x64. Both hosts reproduced the prior VMM seek
+images and matched all 32 frame positions in the retained retail scene-cut
+trace. Studio matched all four retail sound requests. Marcus was
+relaunched. Evidence is in `tmp/c89-nick-fixup-manifest`.

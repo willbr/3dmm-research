@@ -3,16 +3,17 @@
 #include "pack_hash.h"
 #include "iso_cache.h"
 #include "mm/nick_expansion.h"
+#include "mm/nick_fixup_manifest.h"
 #include "mm/nick_sources.h"
 #include "mm/sha256.h"
 #include <array>
+#include <exception>
 #include <nlohmann/json.hpp>
 #include <miniz.h>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <random>
-#include <regex>
-#include <set>
 #include <stdexcept>
 namespace StudioPacks
 {
@@ -62,7 +63,7 @@ struct Zip
 {
     Bytes bytes;
     mz_zip_archive archive{};
-    std::map<std::string, mz_uint> entries;
+    std::map<std::string, mz_uint, std::less<>> entries;
     explicit Zip(const fs::path &path) : bytes(Read(path))
     {
         if (!mz_zip_reader_init_mem(&archive, bytes.data(), bytes.size(), 0))
@@ -70,7 +71,7 @@ struct Zip
         try
         {
             auto count = mz_zip_reader_get_num_files(&archive);
-            if (count > 20001)
+            if (count > MM_NICK_FIXUP_MAX_IMAGES + 1)
                 throw std::runtime_error("Too many image fixup entries");
             for (mz_uint i = 0; i < count; ++i)
             {
@@ -89,6 +90,11 @@ struct Zip
     ~Zip()
     {
         mz_zip_reader_end(&archive);
+    }
+    static int Contains(void *context, const char *name)
+    {
+        const auto &entries = static_cast<const Zip *>(context)->entries;
+        return entries.find(name) != entries.end();
     }
     Bytes Get(const std::string &name, std::uint64_t limit)
     {
@@ -109,15 +115,19 @@ void Require(bool result, const std::string &error)
     if (!result)
         throw std::runtime_error(error);
 }
-std::set<std::string> Export(const fs::path &source, const fs::path &destination)
+bool ExportMatches(const fs::path &source, const fs::path &destination, const MMNickFixupPlan *plan)
 {
     fs::create_directory(destination);
     std::string error;
     Require(MM::ExportNickImages(source.string(), destination.string(), error), error);
-    std::set<std::string> names;
+    std::size_t count = 0;
     for (const auto &entry : fs::directory_iterator(destination))
-        names.insert(entry.path().filename().string());
-    return names;
+    {
+        if (!mm_nick_fixup_has_image(plan, entry.path().filename().string().c_str()))
+            return false;
+        ++count;
+    }
+    return count == mm_nick_fixup_image_count(plan);
 }
 std::string State(const fs::path &source, const fs::path &destination)
 {
@@ -127,17 +137,97 @@ std::string State(const fs::path &source, const fs::path &destination)
     fs::remove(destination);
     return hash;
 }
-bool Digest(const Json &value)
+bool MatchesDigest(const Bytes &bytes, const char *digest)
 {
-    if (!value.is_string())
-        return false;
-    const auto &text = value.get_ref<const std::string &>();
-    return mm_sha256_text_valid(text.data(), text.size());
+    return mm_sha256_matches(bytes.data(), bytes.size(), digest);
 }
-bool MatchesDigest(const Bytes &bytes, const Json &value)
+
+struct ManifestReader
 {
-    return mm_sha256_matches(bytes.data(), bytes.size(), value.get_ref<const std::string &>().c_str());
-}
+    const Json &manifest;
+    std::exception_ptr failure;
+
+    template <class Callback> static int Read(void *context, Callback callback)
+    {
+        auto &reader = *static_cast<ManifestReader *>(context);
+        try
+        {
+            return callback(reader.manifest);
+        }
+        catch (...)
+        {
+            reader.failure = std::current_exception();
+            return -1;
+        }
+    }
+
+    static int Text(void *context, std::size_t index, MMNickFixupField field, MMNickFixupText *out)
+    {
+        return Read(context, [&](const Json &manifest) {
+            static constexpr const char *keys[] = {"schema", "rules", "non_image_state_sha256", "name", "sha256",
+                                                   "mode", "source_sha256", "delta_sha256"};
+            const auto &parent = field <= MM_NICK_FIXUP_STATE_DIGEST ? manifest : manifest.at("images").at(index);
+            if (field == MM_NICK_FIXUP_MODE && !parent.contains(keys[field]))
+                return 0;
+            const auto &value = parent.at(keys[field]);
+            if (!value.is_string())
+            {
+                if (field == MM_NICK_FIXUP_NAME)
+                    (void)value.get<std::string>(); // Retain the required JSON string diagnostic.
+                *out = {};
+                return field == MM_NICK_FIXUP_MODE ? 1 : 0;
+            }
+            const auto &text = value.get_ref<const std::string &>();
+            *out = {text.data(), text.size()};
+            return 1;
+        });
+    }
+
+    static int Count(void *context, std::size_t *out)
+    {
+        return Read(context, [&](const Json &manifest) {
+            const auto &images = manifest.at("images");
+            if (!images.is_array())
+                return false;
+            *out = images.size();
+            return true;
+        });
+    }
+
+    static int Size(void *context, std::size_t index, MMU32 *out)
+    {
+        return Read(context, [&](const Json &manifest) {
+            const auto &size = manifest.at("images").at(index).at("size");
+            if (!size.is_number_unsigned())
+                return false;
+            const auto bytes = size.get<std::uint64_t>();
+            *out = bytes > UINT32_MAX ? UINT32_MAX : static_cast<MMU32>(bytes);
+            return true;
+        });
+    }
+
+    void Check(MMNickFixupResult result) const
+    {
+        switch (result)
+        {
+        case MM_NICK_FIXUP_OK:
+            return;
+        case MM_NICK_FIXUP_HOST_ERROR:
+            std::rethrow_exception(failure);
+        case MM_NICK_FIXUP_MEMORY:
+            throw std::bad_alloc();
+        case MM_NICK_FIXUP_HEADER_ERROR:
+            throw std::runtime_error("Unsupported image fixup package");
+        case MM_NICK_FIXUP_IMAGE_ERROR:
+            throw std::runtime_error("Invalid image chunk identity, size or digest");
+        case MM_NICK_FIXUP_RESIDUAL_ERROR:
+            throw std::runtime_error("Invalid image residual");
+        case MM_NICK_FIXUP_MEMBERS_ERROR:
+            throw std::runtime_error("Unexpected or oversized image fixup members");
+        }
+    }
+};
+
 bool MatchesInputs(const Json &inputs, const std::map<std::string, Bytes> &disc, const Bytes &base)
 {
     std::array<MMNickSourceDigest, MM_NICK_INPUT_COUNT> manifest;
@@ -187,37 +277,14 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
     Zip zip(fixups);
     auto rawManifest = zip.Get("manifest.json", 8 * 1024 * 1024);
     auto manifest = Json::parse(rawManifest.begin(), rawManifest.end());
-    if (manifest.at("schema") != "3dmm-nick-image-fixups-1" ||
-        manifest.at("rules") != "nick-chunk-rules-1-pencil-palette" || !manifest.at("images").is_array() ||
-        manifest.at("images").empty() || manifest.at("images").size() > 20000 ||
-        !Digest(manifest.at("non_image_state_sha256")))
-        throw std::runtime_error("Unsupported image fixup package");
+    ManifestReader reader{manifest, {}};
+    const MMNickFixupFields fields{&reader, ManifestReader::Text, ManifestReader::Count, ManifestReader::Size};
+    MMNickFixupPlan *decoded = nullptr;
+    reader.Check(mm_nick_fixup_plan_open(&fields, &decoded));
+    const std::unique_ptr<MMNickFixupPlan, decltype(&mm_nick_fixup_plan_destroy)> plan(decoded, mm_nick_fixup_plan_destroy);
     if (!MatchesInputs(manifest.at("inputs"), source, base))
         throw std::runtime_error("The selected discs do not match these image fixups");
-    std::regex identity("[0-9]-(474c4352|4d424d50|544d4150)-[0-9a-f]{8}\\.bin");
-    std::set<std::string> expectedImages, expectedMembers{"manifest.json"};
-    std::uint64_t total = 0;
-    for (const auto &row : manifest.at("images"))
-    {
-        auto name = row.at("name").get<std::string>();
-        if (!std::regex_match(name, identity) || !expectedImages.insert(name).second ||
-            !row.at("size").is_number_unsigned() || !row.at("size").get<std::uint64_t>() ||
-            row.at("size").get<std::uint64_t>() > 128 * 1024 * 1024 || !Digest(row.at("sha256")))
-            throw std::runtime_error("Invalid image chunk identity, size or digest");
-        if (row.contains("mode"))
-        {
-            if ((row.at("mode") != "xor" && row.at("mode") != "add") || !Digest(row.at("source_sha256")) ||
-                !Digest(row.at("delta_sha256")))
-                throw std::runtime_error("Invalid image residual");
-            expectedMembers.insert("images/" + name);
-            total += row.at("size").get<std::uint64_t>();
-        }
-    }
-    std::set<std::string> members;
-    for (const auto &entry : zip.entries)
-        members.insert(entry.first);
-    if (members != expectedMembers || total > 512 * 1024 * 1024)
-        throw std::runtime_error("Unexpected or oversized image fixup members");
+    reader.Check(mm_nick_fixup_plan_read(plan.get(), &fields, zip.entries.size(), Zip::Contains, &zip));
     Workspace workspace(output);
     auto root = workspace.path;
     fs::create_directory(root / "source");
@@ -232,40 +299,43 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
     Require(MM::ConvertNickExpansion((root / "source").string(), (root / "base.chk").string(),
                                           (root / "baseline").string(), stats, error),
             error);
-    if (State(root / "baseline", root / "baseline.state") != manifest.at("non_image_state_sha256"))
+    const auto stateDigest = mm_nick_fixup_state_digest(plan.get());
+    if (State(root / "baseline", root / "baseline.state") != stateDigest)
         throw std::runtime_error("Chunk conversion changed non-image data or metadata");
-    if (Export(root / "baseline", root / "images") != expectedImages)
+    if (!ExportMatches(root / "baseline", root / "images", plan.get()))
         throw std::runtime_error("Image identities differ from the fixup package");
-    for (const auto &row : manifest.at("images"))
+    for (std::size_t index = 0; index < mm_nick_fixup_image_count(plan.get()); ++index)
     {
-        auto name = row.at("name").get<std::string>();
-        auto image = Read(root / "images" / name);
-        auto size = row.at("size").get<std::size_t>();
-        if (row.contains("mode"))
+        const auto &row = *mm_nick_fixup_image_at(plan.get(), index);
+        auto image = Read(root / "images" / row.name);
+        if (row.mode != MM_NICK_FIXUP_NO_RESIDUAL)
         {
-            if (!MatchesDigest(image, row.at("source_sha256")))
+            if (!MatchesDigest(image, row.source_digest))
                 throw std::runtime_error("Image predictor does not match the fixups");
-            auto delta = zip.Get("images/" + name, size);
-            if (delta.size() != size || !MatchesDigest(delta, row.at("delta_sha256")))
+            char member[MM_NICK_ZIP_NAME_BYTES];
+            mm_nick_fixup_member_name(&row, member);
+            auto delta = zip.Get(member, row.size);
+            if (delta.size() != row.size || !MatchesDigest(delta, row.delta_digest))
                 throw std::runtime_error("Damaged image residual");
-            image.resize(size, 0);
-            const bool xorMode = row.at("mode") == "xor";
-            for (std::size_t i = 0; i < size; ++i)
-                image[i] = xorMode ? image[i] ^ delta[i] : image[i] + delta[i];
-            Write(root / "corrections" / name, image);
+            image.resize(row.size, 0);
+            for (std::size_t i = 0; i < row.size; ++i)
+                image[i] = row.mode == MM_NICK_FIXUP_XOR ? image[i] ^ delta[i] : image[i] + delta[i];
+            Write(root / "corrections" / row.name, image);
         }
-        if (image.size() != size || !MatchesDigest(image, row.at("sha256")))
+        if (image.size() != row.size || !MatchesDigest(image, row.digest))
             throw std::runtime_error("Historical image verification failed");
     }
     Require(MM::ReplaceNickImages((root / "baseline").string(), (root / "corrections").string(),
                                        (root / "final").string(), error),
             error);
-    if (State(root / "final", root / "final.state") != manifest.at("non_image_state_sha256") ||
-        Export(root / "final", root / "saved") != expectedImages)
+    if (State(root / "final", root / "final.state") != stateDigest || !ExportMatches(root / "final", root / "saved", plan.get()))
         throw std::runtime_error("Saving changed pack data or identities");
-    for (const auto &row : manifest.at("images"))
-        if (HashFile(root / "saved" / row.at("name").get<std::string>()) != row.at("sha256"))
+    for (std::size_t index = 0; index < mm_nick_fixup_image_count(plan.get()); ++index)
+    {
+        const auto &row = *mm_nick_fixup_image_at(plan.get(), index);
+        if (HashFile(root / "saved" / row.name) != row.digest)
             throw std::runtime_error("Saved image verification failed");
+    }
     for (const auto &name : Definitions()[0].files)
         fs::rename(root / "final" / name, output / name);
 }

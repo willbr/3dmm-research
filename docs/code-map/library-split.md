@@ -539,6 +539,10 @@ runtime link independently of Kauai core and its assertion adapter.
 converter and the shared Studio and Marcus importer. It checks the
 manifest key set and hashes the borrowed ISO bytes with the C89 SHA-256
 service before the importer stages any conversion files.
+`nick_fixup_manifest.c` admits the parsed image manifest and checks its
+residual budget and ZIP membership. It retains typed rows in manifest
+order and indexes their image names so the importer can check the
+exported and reopened archive contents against the same plan.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

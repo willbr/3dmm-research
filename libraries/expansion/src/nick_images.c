@@ -1,6 +1,5 @@
 /* Licensed under the MIT License. */
 #include "nick_images.h"
-#include "mm/types.h"
 #include <string.h>
 
 enum
@@ -24,6 +23,11 @@ static unsigned read16(const unsigned char *bytes)
 static MMU32 read32(const unsigned char *bytes)
 {
     return read16(bytes) | ((MMU32)read16(bytes + 2) << 16);
+}
+
+int mm_nick_is_image_type(MMU32 type)
+{
+    return type == MM_NICK_PALETTE_CHUNK || type == MM_NICK_TEXTURE_CHUNK || type == MM_NICK_BITMAP_CHUNK;
 }
 
 const char *mm_nick_image_error(MMNickImageResult result)

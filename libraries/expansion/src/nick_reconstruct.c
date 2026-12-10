@@ -5,13 +5,11 @@
 #include "mm/archive_reader.h"
 #include "mm/movie_data.h"
 #include "mm/native_archive_file.h"
+#include "mm/nick_fixup_manifest.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define PALETTE 0x474c4352UL /* GLCR */
-#define TEXTURE 0x544d4150UL /* TMAP */
-#define MASKED_BITMAP 0x4d424d50UL /* MBMP */
 #define MM_NICK_MAX_PAYLOAD (128UL * 1024 * 1024)
 
 typedef struct NickChunk
@@ -122,7 +120,7 @@ static int read_palette(const MMNickReconstructionHost *host, const MMPrivateArc
     ok = read_archive(&archive, host, profile, path, name, error);
     if (ok)
     {
-        if (mm_chunk_find(&archive.access, PALETTE, 0, &position) != MM_CHUNK_OK)
+        if (mm_chunk_find(&archive.access, MM_NICK_PALETTE_CHUNK, 0, &position) != MM_CHUNK_OK)
             ok = describe_error(error, "Missing base palette");
         else
         {
@@ -209,15 +207,15 @@ static const char *convert_chunks(NickArchive *archive, MMNickArchiveRole role, 
         MMNickImageResult result;
         switch (chunk->type)
         {
-        case PALETTE: result = mm_nick_background_palette(chunk->bytes, chunk->length, palette); break;
-        case TEXTURE: result = mm_nick_texture(chunk->bytes, chunk->length, maps); break;
-        case MASKED_BITMAP: result = mm_nick_bitmap(chunk->bytes, chunk->length, maps, background); break;
+        case MM_NICK_PALETTE_CHUNK: result = mm_nick_background_palette(chunk->bytes, chunk->length, palette); break;
+        case MM_NICK_TEXTURE_CHUNK: result = mm_nick_texture(chunk->bytes, chunk->length, maps); break;
+        case MM_NICK_BITMAP_CHUNK: result = mm_nick_bitmap(chunk->bytes, chunk->length, maps, background); break;
         default: continue;
         }
         error = mm_nick_image_error(result);
         if (error)
             return error;
-        if (chunk->type == PALETTE)
+        if (chunk->type == MM_NICK_PALETTE_CHUNK)
             ++stats->palettes;
         else
             ++stats->images;
@@ -352,15 +350,8 @@ int mm_nick_reconstruct(const MMNickReconstructionHost *host, const MMPrivateArc
     return 1;
 }
 
-static int image_type(MMU32 type)
-{
-    return type == PALETTE || type == TEXTURE || type == MASKED_BITMAP;
-}
-
 /* One decimal archive digit, two eight-digit hex keys, separators and .bin. */
-enum { IMAGE_NAME_BYTES = 24 };
-
-static void image_name(char name[IMAGE_NAME_BYTES], unsigned archive, const NickChunk *chunk)
+static void image_name(char name[MM_NICK_IMAGE_NAME_BYTES], unsigned archive, const NickChunk *chunk)
 {
     sprintf(name, "%u-%08lx-%08lx.bin", archive, (unsigned long)chunk->type, (unsigned long)chunk->number);
 }
@@ -375,11 +366,11 @@ static int export_images(const NickArchive *archive, unsigned index, MMNickWrite
                          MMNickReconstructionError *error)
 {
     MMU32 i;
-    char name[IMAGE_NAME_BYTES];
+    char name[MM_NICK_IMAGE_NAME_BYTES];
     for (i = 0; i < archive->count; ++i)
     {
         const NickChunk *chunk = &archive->chunks[i];
-        if (!image_type(chunk->type))
+        if (!mm_nick_is_image_type(chunk->type))
             continue;
         image_name(name, index, chunk);
         if (!write(context, name, chunk->bytes, chunk->length))
@@ -408,14 +399,14 @@ static int replace_images(NickArchive *archive, unsigned index, const MMNickFixu
                           MMNickReconstructionError *error)
 {
     MMU32 i, length;
-    char name[IMAGE_NAME_BYTES];
+    char name[MM_NICK_IMAGE_NAME_BYTES];
     for (i = 0; i < archive->count; ++i)
     {
         NickChunk *chunk = &archive->chunks[i];
         unsigned char *bytes = NULL;
         unsigned char empty;
         int found;
-        if (!image_type(chunk->type))
+        if (!mm_nick_is_image_type(chunk->type))
             continue;
         image_name(name, index, chunk);
         found = fixups->size(fixups->context, name, &length);
@@ -501,7 +492,7 @@ static void compare_pack(const NickArchive *a, const NickArchive *b, const MMPri
             if (left->length != right->length ||
                 (left->length && memcmp(left->bytes, right->bytes, left->length) != 0))
             {
-                image = image_type(left->type);
+                image = mm_nick_is_image_type(left->type);
                 other |= !image;
             }
         }
@@ -568,7 +559,7 @@ static int write_pack_state(const NickArchive *archive, const MMPrivateArchivePr
         const NickChunk *chunk = &archive->chunks[i];
         MMMovieTitle label;
         MMU32 flags = (chunk->flags & MM_CHUNK_LONER ? 1U : 0U) | (chunk->flags & MM_CHUNK_FOREST ? 2U : 0U);
-        MMU32 length = image_type(chunk->type) ? 0 : chunk->length;
+        MMU32 length = mm_nick_is_image_type(chunk->type) ? 0 : chunk->length;
         read_title(archive, chunk, &codec, profile->unit, &label);
         if (!write_word(write, context, chunk->type) || !write_word(write, context, chunk->number) ||
             !write_word(write, context, flags) || !write_word(write, context, label.count) ||

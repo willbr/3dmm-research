@@ -111,6 +111,13 @@ class ReconstructionTests(unittest.TestCase):
                                str(self.fixups), str(self.reference), str(self.root / "studio")],
                               capture_output=True, text=True)
 
+    def studio_rejects(self, message):
+        studio = self.import_studio_pack()
+        self.assertNotEqual(studio.returncode, 0)
+        self.assertIn(message, studio.stderr)
+        self.assertFalse(list((self.root / "studio").glob("run-*/store/.imports/*")))
+        self.assertFalse(list((self.root / "studio").glob("run-*/store/.pending/*")))
+
     def rewrite_fixups(self, modify):
         with zipfile.ZipFile(self.fixups) as archive:
             members = {name: archive.read(name) for name in archive.namelist()}
@@ -179,11 +186,7 @@ class ReconstructionTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
         self.assertFalse(list(self.root.glob(".nick-import-*")))
         if STUDIO_PACKS:
-            studio = self.import_studio_pack()
-            self.assertNotEqual(studio.returncode, 0)
-            self.assertIn("The selected discs do not match these image fixups", studio.stderr)
-            self.assertFalse(list((self.root / "studio").glob("run-*/store/.imports/*")))
-            self.assertFalse(list((self.root / "studio").glob("run-*/store/.pending/*")))
+            self.studio_rejects("The selected discs do not match these image fixups")
 
     def test_damaged_residual_is_rejected(self):
         self.build()
@@ -216,6 +219,45 @@ class ReconstructionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "image chunk identity"):
             self.convert()
         self.assertFalse(self.output.exists())
+        if STUDIO_PACKS:
+            self.studio_rejects("Invalid image chunk identity, size or digest")
+
+    def test_studio_manifest_admission(self):
+        if not STUDIO_PACKS:
+            self.skipTest("Studio pack importer unavailable")
+        self.build()
+        original = self.fixups.read_bytes()
+        image_error = "Invalid image chunk identity, size or digest"
+        for edit, diagnostic in (
+            (lambda m: m["images"].append({"name": m["images"][0]["name"]}), image_error),
+            (lambda m: m["images"][0].update(size=1 << 32), image_error),
+            (lambda m: m["images"][0].update(sha256="A" * 64), image_error),
+            (lambda m: m["images"][0].update(mode="multiply"), "Invalid image residual"),
+        ):
+            self.fixups.write_bytes(original)
+            self.modify_manifest(edit)
+            self.studio_rejects(diagnostic)
+
+        def replace_member(members):
+            name = next(name for name in members if name.startswith("images/"))
+            members["images/replacement.bin"] = members.pop(name)
+        self.fixups.write_bytes(original)
+        self.rewrite_fixups(replace_member)
+        self.studio_rejects("Unexpected or oversized image fixup members")
+
+        def oversized(members):
+            manifest = json.loads(members.pop("manifest.json"))
+            members.clear()
+            manifest["images"] = []
+            for index, size in enumerate([128 * 1024 * 1024] * 4 + [1]):
+                name = f"{index}-474c4352-00000000.bin"
+                manifest["images"].append(dict(name=name, size=size, sha256="0" * 64, mode="xor",
+                                               source_sha256="0" * 64, delta_sha256="0" * 64))
+                members["images/" + name] = b"\0"
+            members["manifest.json"] = json.dumps(manifest).encode()
+        self.fixups.write_bytes(original)
+        self.rewrite_fixups(oversized)
+        self.studio_rejects("Unexpected or oversized image fixup members")
 
     def test_existing_files_are_preserved(self):
         self.build()

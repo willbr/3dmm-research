@@ -6170,9 +6170,15 @@ SHA-256 digests before conversion starts. Studio and Marcus supply
 the ISO bytes and decoded JSON strings and keep the existing mismatch
 diagnostic.
 
-Next, move image fixup manifest admission into C89. Use the same
-image identity, residual mode, byte budget, and ZIP member checks
-before starting reconstruction.
+The Nickelodeon importer now admits image fixup manifests in C89. It
+checks the header, image identities, digests, residual modes and byte
+budgets, and verifies the expected ZIP member set before reconstruction.
+The plan retains the admitted image rows for both conversion passes.
+The host supplies parsed JSON fields and ZIP member access.
+
+Next, move predictor verification, residual application and corrected
+image digest checks into C89. Preserve the predictor padding and the
+byte arithmetic for XOR and modular-add residuals.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
