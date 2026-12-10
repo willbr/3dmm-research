@@ -78,8 +78,11 @@ int mm_movie_actor_tags(const MMMovieSessionGraph *, MMU32 number, void *context
 typedef struct MMMovieSceneSource
 {
     const MMMovieSession *movie;
-    MMMovieSessionGraph graph; /* Used for individual scenes in archives without a retained movie. */
+    MMMovieSessionGraph graph; /* Used when there is no retained movie. */
 } MMMovieSceneSource;
+
+/* Borrow the admitted graph, or the standalone scene graph when there is no session. */
+const MMMovieSessionGraph *mm_movie_scene_source_graph(const MMMovieSceneSource *);
 
 typedef struct MMMovieSceneGroup
 {
@@ -338,6 +341,24 @@ typedef int (*MMMovieSourceVisitor)(void *, const MMMovieSourceName *);
  * source table. It does not synthesize a default source. */
 int mm_movie_source_table_visit(const MMMovieSourceTable *, void *, MMMovieSourceVisitor);
 int mm_movie_session_visit_sources(const MMMovieSession *, MMU32 max_bytes, void *, MMMovieSourceVisitor);
+enum
+{
+    MM_MOVIE_SOURCES_LINK, MM_MOVIE_SOURCES_PAYLOAD, MM_MOVIE_SOURCES_LIMIT,
+    MM_MOVIE_SOURCES_TABLE, MM_MOVIE_SOURCES_ROWS
+};
+typedef struct MMMovieSourceVisit
+{
+    void *context;
+    MMMovieSourceVisitor visit;
+    int (*read)(void *, MMU32 position, const MMChunkEntry *, MMMovieReceiveBytes, void *out);
+    MMU32 max_bytes;
+    int stage;
+} MMMovieSourceVisit;
+/* Visit the source table through the retained graph or a synchronous reader
+ * with archive diagnostics. A reader supplies the decoded stream to the
+ * receiver with the supplied out context and returns its result. On failure,
+ * stage identifies the operation that returned the status. */
+int mm_movie_session_visit_source_rows(const MMMovieSession *, MMMovieSourceVisit *);
 int mm_movie_source_name_utf8(const MMMovieSourceName *, char name[MM_MOVIE_SOURCE_NAME_BYTES]);
 /* Return the number of native counted units written. Same-width translation
  * uses the legacy character maps; convert supplies cross-width conversion. */

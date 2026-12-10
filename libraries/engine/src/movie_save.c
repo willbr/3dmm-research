@@ -645,20 +645,24 @@ int mm_movie_needs_container(const MMMovieSaveServices *s)
 }
 int mm_movie_save_tags(MMTagList *tags, const MMMovieSaveServices *s)
 {
-    MMMovieSceneSource source;
+    MMMovieSceneSource source = {0};
     MMSceneCollectServices collect;
     MMChunkAccess chunks;
     MMChunkChild child;
     MMU32 root, scene = 0;
     if (mm_tag_list_init(tags, s->allocator.resize || s->allocator.release ? &s->allocator : 0) != MM_STORAGE_OK)
         return 0;
-    source.movie = NULL;
-    source.graph = s->tag_graph ? s->tag_graph(s->data->resources) : mm_movie_cache_graph(s->data->resources);
-    source.graph.access(source.graph.context, &chunks);
+    if (s->tag_graph)
+        source.graph = s->tag_graph(s->data->resources);
+    else if (s->data->session)
+        source.movie = s->data->session;
+    else
+        source.graph = mm_movie_cache_graph(s->data->resources);
+    collect.graph = *mm_movie_scene_source_graph(&source);
+    collect.graph.access(collect.graph.context, &chunks);
     if (mm_chunk_find(&chunks, MM_SOUND_MOVIE, s->data->movieNumber, &root) != MM_CHUNK_OK)
         return 1;
     collect.context = s->context;
-    collect.graph = source.graph;
     collect.read = mm_movie_scene_tag_reader(&source);
     collect.actor_diagnostic = s->actor_tag_issue;
     collect.diagnostic = s->scene_tag_issue;

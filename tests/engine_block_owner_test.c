@@ -736,7 +736,7 @@ typedef struct DirectoryFixture
     MMChunkChild children[3];
     MMU32 count;
     unsigned roots, scenes, sources, names;
-    int cancel, missing_scene, fallback, rootless;
+    int cancel, missing_scene, missing_source, fallback, rootless;
     unsigned catalog_names, bad_names;
     int reject_catalog;
 } DirectoryFixture;
@@ -833,7 +833,7 @@ static int directory_locate(void *context, MMU32 type, MMU32 number, MMBlockFile
         entry = &fixture->rows[i];
         if (entry->type != type || entry->number != number)
             continue;
-        if (i == SCENE_ROW && fixture->missing_scene)
+        if ((i == SCENE_ROW && fixture->missing_scene) || (i == SOURCE_ROW && fixture->missing_source))
             return 0;
         out->file = fixture->file;
         out->offset = entry->offset;
@@ -882,6 +882,7 @@ static int directory_source(void *context, const MMMovieSourceName *source, cons
 
 static void archive_directory(void)
 {
+    const unsigned char invalid_order = 0;
     const unsigned char source[] = {
         1, 0, 3, 3,  8, 0, 0, 0,  2, 0, 0, 0,  5, 0, 0, 0,  255, 255, 255, 255,
         1, 'X', 0, 0, 0,  0, 0, 0, 0, 9, 0, 0, 0,  3, 0, 0, 0, 9, 0, 0, 0
@@ -995,6 +996,27 @@ static void archive_directory(void)
     CHECK(mm_archive_reader_open(&chunks, &fixture, &payload, &options, &reader) == MM_ARCHIVE_READ_OK);
     CHECK(mm_archive_reader_directory(reader, &sink, &error) == MM_ARCHIVE_DIRECTORY_SOURCE_LIMIT &&
           error.position == SOURCE_ROW && !mm_archive_reader_movie(reader));
+    mm_archive_reader_close(reader);
+
+    options.max_string_bytes = 1024;
+    fixture.children[0].number = 6;
+    CHECK(mm_archive_reader_open(&chunks, &fixture, &payload, &options, &reader) == MM_ARCHIVE_READ_OK);
+    CHECK(mm_archive_reader_directory(reader, &sink, &error) == MM_ARCHIVE_DIRECTORY_SOURCE_LINK &&
+          error.root == 7 && error.payload_status == MM_ARCHIVE_READ_OK && !mm_archive_reader_movie(reader));
+    mm_archive_reader_close(reader);
+    fixture.children[0] = children[0];
+    fixture.missing_source = 1;
+    CHECK(mm_archive_reader_open(&chunks, &fixture, &payload, &options, &reader) == MM_ARCHIVE_READ_OK);
+    CHECK(mm_archive_reader_directory(reader, &sink, &error) == MM_ARCHIVE_DIRECTORY_PAYLOAD &&
+          error.root == 7 && error.position == SOURCE_ROW && error.payload_status == MM_ARCHIVE_MISSING_PAYLOAD &&
+          !mm_archive_reader_movie(reader));
+    mm_archive_reader_close(reader);
+    fixture.missing_source = 0;
+    CHECK(write_file(&host, fixture.file, rows[SOURCE_ROW].offset, &invalid_order, sizeof(invalid_order)));
+    CHECK(mm_archive_reader_open(&chunks, &fixture, &payload, &options, &reader) == MM_ARCHIVE_READ_OK);
+    CHECK(mm_archive_reader_directory(reader, &sink, &error) == MM_ARCHIVE_DIRECTORY_SOURCE_TABLE &&
+          error.root == 7 && error.position == SOURCE_ROW && error.payload_status == MM_ARCHIVE_READ_OK &&
+          !mm_archive_reader_movie(reader));
     mm_archive_reader_close(reader);
 
     fixture.fallback = 1;

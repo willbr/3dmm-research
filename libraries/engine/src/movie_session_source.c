@@ -106,39 +106,52 @@ int mm_movie_source_table_visit(const MMMovieSourceTable *table, void *context, 
     return status;
 }
 
-typedef struct VisitSources
-{
-    MMU32 max_bytes;
-    void *context;
-    MMMovieSourceVisitor visit;
-} VisitSources;
-
 static int visit_source_payload(void *context, const MMReadStream *stream)
 {
-    const VisitSources *sources = context;
+    MMMovieSourceVisit *sources = context;
     MMMovieSourceTable table;
-    int status = mm_movie_source_table_open(stream, sources->max_bytes, &table);
-    return status == MM_MOVIE_OK ? mm_movie_source_table_visit(&table, sources->context, sources->visit) : status;
+    int status;
+    if (stream && stream->length > sources->max_bytes)
+    {
+        sources->stage = MM_MOVIE_SOURCES_LIMIT;
+        return MM_MOVIE_BAD_FILE;
+    }
+    sources->stage = MM_MOVIE_SOURCES_TABLE;
+    status = mm_movie_source_table_open(stream, sources->max_bytes, &table);
+    if (status != MM_MOVIE_OK)
+        return status;
+    sources->stage = MM_MOVIE_SOURCES_ROWS;
+    return mm_movie_source_table_visit(&table, sources->context, sources->visit);
+}
+
+int mm_movie_session_visit_source_rows(const MMMovieSession *movie, MMMovieSourceVisit *sources)
+{
+    MMChunkEntry entry;
+    MMU32 position;
+    int status;
+    if (!sources)
+        return MM_MOVIE_BAD_FILE;
+    sources->stage = MM_MOVIE_SOURCES_LINK;
+    if (!movie || !sources->visit)
+        return MM_MOVIE_BAD_FILE;
+    status = mm_movie_session_source_table(movie, &entry, &position);
+    if (status != MM_MOVIE_OK)
+        return status;
+    sources->stage = MM_MOVIE_SOURCES_PAYLOAD;
+    if (sources->read)
+        return sources->read(sources->context, position, &entry, visit_source_payload, sources);
+    return movie->graph.payload ? movie->graph.payload(movie->graph.context, &entry, visit_source_payload, sources) :
+                                 MM_MOVIE_BAD_FILE;
 }
 
 int mm_movie_session_visit_sources(const MMMovieSession *movie, MMU32 max_bytes, void *context,
                                    MMMovieSourceVisitor visit)
 {
-    VisitSources sources;
-    MMChunkEntry entry;
-    MMU32 position;
-    int status;
-    if (!movie || !visit)
-        return MM_MOVIE_BAD_FILE;
-    status = mm_movie_session_source_table(movie, &entry, &position);
-    if (status != MM_MOVIE_OK)
-        return status;
-    if (!movie->graph.payload)
-        return MM_MOVIE_BAD_FILE;
-    sources.max_bytes = max_bytes;
+    MMMovieSourceVisit sources = {0};
     sources.context = context;
     sources.visit = visit;
-    return movie->graph.payload(movie->graph.context, &entry, visit_source_payload, &sources);
+    sources.max_bytes = max_bytes;
+    return mm_movie_session_visit_source_rows(movie, &sources);
 }
 
 int mm_movie_source_name_utf8(const MMMovieSourceName *row, char out[MM_MOVIE_SOURCE_NAME_BYTES])

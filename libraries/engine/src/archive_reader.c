@@ -675,8 +675,20 @@ typedef struct DirectorySources
 {
     MMArchiveReader *reader;
     const MMArchiveDirectorySink *sink;
+    MMArchiveDirectoryError *error;
     int status;
 } DirectorySources;
+
+static int read_directory_sources(void *context, MMU32 position, const MMChunkEntry *entry,
+                                  MMMovieReceiveBytes receive, void *out)
+{
+    DirectorySources *sources = context;
+    MMReadStream stream;
+    if (directory_payload(sources->reader, position, entry, &stream, sources->error) != MM_ARCHIVE_DIRECTORY_OK)
+        return MM_MOVIE_IO;
+    sources->error->position = position;
+    return receive(out, &stream);
+}
 
 static int visit_directory_source(void *context, const MMMovieSourceName *row)
 {
@@ -689,33 +701,30 @@ static int directory_sources(MMArchiveReader *reader, const MMMovieSession *movi
                               MMArchiveDirectoryError *error)
 {
     DirectorySources sources;
-    MMMovieSourceTable table;
-    MMChunkEntry entry;
-    MMReadStream stream;
-    MMU32 position;
-    int status = mm_movie_session_source_table(movie, &entry, &position);
-    if (status == MM_MOVIE_ASSET_NOT_FOUND)
-        return default_source(reader, sink, MM_MOVIE_RETAIL_SOURCE_ID);
-    if (status != MM_MOVIE_OK)
-        return MM_ARCHIVE_DIRECTORY_SOURCE_LINK;
-    status = directory_payload(reader, position, &entry, &stream, error);
-    if (status != MM_ARCHIVE_DIRECTORY_OK)
-        return status;
-    error->position = position;
-    if (stream.length > reader->options.max_string_bytes)
-        return MM_ARCHIVE_DIRECTORY_SOURCE_LIMIT;
-    status = mm_movie_source_table_open(&stream, reader->options.max_string_bytes, &table);
-    if (status == MM_MOVIE_MEMORY)
-        return MM_ARCHIVE_DIRECTORY_MEMORY;
-    if (status != MM_MOVIE_OK)
-        return MM_ARCHIVE_DIRECTORY_SOURCE_TABLE;
+    MMMovieSourceVisit visit = {0};
+    int status;
     sources.reader = reader;
     sources.sink = sink;
+    sources.error = error;
     sources.status = MM_ARCHIVE_DIRECTORY_OK;
-    status = mm_movie_source_table_visit(&table, &sources, visit_directory_source);
-    if (status != MM_MOVIE_OK && sources.status == MM_ARCHIVE_DIRECTORY_OK)
-        return MM_ARCHIVE_DIRECTORY_SOURCE_ROW;
-    return sources.status;
+    visit.context = &sources;
+    visit.visit = visit_directory_source;
+    visit.read = read_directory_sources;
+    visit.max_bytes = reader->options.max_string_bytes;
+    status = mm_movie_session_visit_source_rows(movie, &visit);
+    if (status == MM_MOVIE_OK || sources.status != MM_ARCHIVE_DIRECTORY_OK)
+        return sources.status;
+    switch (visit.stage)
+    {
+    case MM_MOVIE_SOURCES_LINK:
+        return status == MM_MOVIE_ASSET_NOT_FOUND ? default_source(reader, sink, MM_MOVIE_RETAIL_SOURCE_ID) :
+                                                   MM_ARCHIVE_DIRECTORY_SOURCE_LINK;
+    case MM_MOVIE_SOURCES_PAYLOAD: return MM_ARCHIVE_DIRECTORY_PAYLOAD;
+    case MM_MOVIE_SOURCES_LIMIT: return MM_ARCHIVE_DIRECTORY_SOURCE_LIMIT;
+    case MM_MOVIE_SOURCES_TABLE:
+        return status == MM_MOVIE_MEMORY ? MM_ARCHIVE_DIRECTORY_MEMORY : MM_ARCHIVE_DIRECTORY_SOURCE_TABLE;
+    default: return MM_ARCHIVE_DIRECTORY_SOURCE_ROW;
+    }
 }
 
 static int directory_scene(MMArchiveReader *reader, const MMArchiveDirectorySink *sink, MMMovieSceneOrder *order,

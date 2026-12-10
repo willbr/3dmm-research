@@ -5863,9 +5863,16 @@ destination. Stored Archive readers and Studio's save state use the same
 file backing contract. A live Preview reader now gets its owner from the
 selected cache, with the same index and payload checks.
 
-Next, consolidate preparation of the opened archive and its movie graph
-before each host sets up content and scenes. Keep the admitted file, root,
-and resource binding together through the first seek and writable save.
+Studio's source-name merge and Marcus's directory use one C89 visit over
+the admitted movie's source table. It locates the authored link, checks the
+byte budget, and visits the stored rows. Archive retains its source fallback
+and diagnostics. Studio's open and save tag scan borrows the admitted graph
+and resolves the current movie root. New documents can scan their working
+cache before a session is attached.
+
+Next, move Studio source-name installation into the C89 document open and
+consolidate how both hosts select scene links for their first seek. Preserve
+Studio's contiguous slot rules and Archive's authored scene order.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

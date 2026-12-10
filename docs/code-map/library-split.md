@@ -10732,6 +10732,14 @@ that differs from the working archive. Studio's saved file reference and
 the stored Archive reader use the same C89 file backing contract. A live
 input derives its chunk reader from the selected resource cache.
 
+Studio and Archive visit the admitted session's authored source rows through
+the same C89 routine. Archive binds its diagnosed payload read and reports
+the source-table position. The shared visitor handles the byte budget,
+table validation, and wire row order. The Archive directory supplies its
+retail source when the link is absent. The Studio tag scan used by open,
+autosave, and package preparation borrows the admitted graph once a
+session is attached and queries the current graph for tags.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

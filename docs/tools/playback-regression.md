@@ -47888,3 +47888,31 @@ seek comparisons and 72 comparison statuses matched suite
 comparisons repeated.
 
 Evidence is in `tmp/c89-opened-archive`.
+
+## Shared source-table admission and save tag graph (10 December 2026)
+
+Studio's source-name merge and the directory used by Marcus now visit the
+same authored source table through the retained session. Archive still
+reports the position and payload error when a read fails. The C fixture
+distinguishes an absent linked target, a missing payload, a byte-budget
+rejection, and a malformed table. It also covers the default source,
+duplicate IDs, callback cancellation, and retry. Studio's tag collection
+uses the admitted movie graph when present and queries its live contents.
+
+All 50 selected x64 checks and 11 selected x86 checks passed. The changed C
+sources compiled under strict C89 for Linux. The Studio round-trip movie,
+61,552-byte edit trace, 306,720-byte template trace, and 18 fingerprints
+matched the baseline. The Preview media fixture passed with the working
+template archive unchanged. Marcus rebuilt and relaunched. Source-6 and
+storyboard VMMs matched scene and seek results at five positions, including
+repeat seeks, and released their private workspaces on close.
+
+All nine Studio VMM workflow checks passed. Six VMM saves, the stock
+movie, and three captures reproduced the previous build byte for byte.
+Retail suite `20261210T150838Z-7a98f9f4` completed all 24 runs, with
+eight cached retail observations and 16 fresh Studio and Marcus runs.
+All 256 seek comparisons and 72 comparison statuses matched
+`20261210T145747Z-75fcdd24`. The existing 15 differences and 21
+inconclusive comparisons repeated.
+
+Evidence is in `tmp/c89-movie-source-admission`.

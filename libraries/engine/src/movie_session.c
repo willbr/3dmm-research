@@ -1309,10 +1309,14 @@ int mm_session_scene_group(const MMMovieArchive *archive, MMU32 scene, int start
     return status == MM_MOVIE_ASSET_NOT_FOUND ? MM_MOVIE_BAD_FILE : status;
 }
 
+const MMMovieSessionGraph *mm_movie_scene_source_graph(const MMMovieSceneSource *source)
+{
+    return source->movie ? &source->movie->graph : &source->graph;
+}
+
 static int scene_reader_header(void *context, MMU32 number, MMMovieSessionScene *out)
 {
-    const MMMovieSceneSource *source = (const MMMovieSceneSource *)context;
-    const MMMovieSessionGraph *graph = source->movie ? &source->movie->graph : &source->graph;
+    const MMMovieSessionGraph *graph = mm_movie_scene_source_graph(context);
     MMMovieChunkView view;
     GraphRead read;
     MMChunkEntry entry;
@@ -1332,8 +1336,7 @@ static int scene_reader_header(void *context, MMU32 number, MMMovieSessionScene 
 
 static int scene_reader_child(void *context, MMU32 scene, MMU32 slot, MMU32 type, MMU32 *number)
 {
-    const MMMovieSceneSource *source = (const MMMovieSceneSource *)context;
-    const MMMovieSessionGraph *graph = source->movie ? &source->movie->graph : &source->graph;
+    const MMMovieSessionGraph *graph = mm_movie_scene_source_graph(context);
     MMChunkAccess chunks;
     if (!graph->access)
         return 0;
