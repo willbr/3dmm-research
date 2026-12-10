@@ -577,7 +577,7 @@ set_target_properties(mm-v3dmm-native PROPERTIES C_STANDARD 90 C_STANDARD_REQUIR
 target_include_directories(mm-v3dmm-native PUBLIC "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include")
 include(SQLiteDependency)
 target_link_libraries(mm-v3dmm-native PUBLIC mm-engine-c89
-  PRIVATE miniz mm-native-movie-publish mm-native-input mm-native-runtime mm-vfs package-sqlite)
+  PRIVATE miniz mm-native-movie-publish mm-native-input mm-native-runtime mm-movie-content package-sqlite)
 add_library(mm-v3dmm STATIC libraries/v3dmm/src/v3dmm.cpp libraries/v3dmm/src/publish.cpp)
 target_compile_features(mm-v3dmm PUBLIC cxx_std_17)
 target_link_libraries(mm-v3dmm PUBLIC mm-v3dmm-native PRIVATE mm-native-movie-publish)
@@ -2239,6 +2239,7 @@ if(BUILD_TESTING)
     add_test(NAME vxp-zip-c89-syntax COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors
       -Werror=declaration-after-statement -Wall -Wextra -Werror -fsyntax-only
       "-I${PROJECT_SOURCE_DIR}/libraries/engine/include" "-I${PROJECT_SOURCE_DIR}/libraries/v3dmm/include"
+      "-I${PROJECT_SOURCE_DIR}/libraries/content/include"
       -isystem "${vxp_miniz_source}" -isystem "${vxp_miniz_binary}"
       "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src/zip.c"
       "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src/vxp_zip.c"

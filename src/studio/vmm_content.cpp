@@ -1,6 +1,6 @@
 // Licensed under the MIT License.
 #include "studio_vmm_content.h"
-#include "mm/vmm_file.h"
+#include "mm/vmm_private.h"
 #include "mm/vxp_mount.h"
 #include <exception>
 #include <stdexcept>
@@ -38,18 +38,23 @@ int RetainPackageArchive(void *context, const MMMoviePackageEntry *entry, MMVmmD
     }
 }
 
-Installation PrivateInstallation(MMVmmWork &workspace, MMU32 slot, MMVmmPackage &package,
-                                 const MMVmmRetainedDependency &row)
+void CheckDependencies(MMVmmDependencyResult status, const MMVmmDependencyList &dependencies, std::size_t failed,
+                       const V::PublicationChecks &checks, MMVmmResult opened, bool privateContent)
 {
-    const auto &metadata = *mm_vmm_package_metadata(&package);
-    Installation result;
-    result.name = metadata.name;
-    result.author = metadata.author;
-    result.archive = std::filesystem::u8path(mm_vmm_source_path(static_cast<MMVmmSource *>(row.archive)));
-    const auto status = mm_vmm_work_stage_package_catalog(&workspace, slot, &package, &result.staged);
-    if (status == MM_VXP_MEMORY) throw std::bad_alloc();
-    if (status != MM_VXP_OK) throw std::runtime_error(mm_vxp_error(status));
-    return result;
+    if (opened == MM_VMM_NO_MEMORY) throw std::bad_alloc();
+    checks.Check(opened);
+    if (status == MM_VMM_LIBRARY_MISSING)
+    {
+        const auto *row = mm_vmm_dependency_list_at(&dependencies, failed);
+        const std::string name(row->name, row->name_length);
+        if (privateContent) throw std::runtime_error("This VMM requires an unavailable or disabled library: " + name);
+        throw std::runtime_error("This VMM needs an external expansion that is not installed or enabled: " +
+                                 name + ". Use Options > Expansions.");
+    }
+    if (status == MM_VMM_PACKAGE_NAME_MISMATCH)
+        throw std::runtime_error("Embedded VXP name does not match its VMM dependency");
+    if (status == MM_VMM_DEPENDENCIES_MEMORY) throw std::bad_alloc();
+    if (status != MM_VMM_DEPENDENCIES_OK) throw std::runtime_error("Cannot resolve VMM dependencies");
 }
 
 struct MoviePackageProvider
@@ -57,7 +62,6 @@ struct MoviePackageProvider
     const MMVmmDependencyList &dependencies;
     const std::function<bool(const char *)> &libraryAvailable;
     const std::function<Store *()> &openCatalog;
-    MMVmmWork *privateWorkspace;
     Store *catalog = nullptr;
     std::unique_ptr<Installation> pending;
     MovieSelection result{nullptr, mm_movie_package_selection_close};
@@ -84,20 +88,17 @@ struct MoviePackageProvider
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
             self.catalog = self.openCatalog();
-            if (!self.catalog && !self.privateWorkspace) throw std::runtime_error("Cannot open the VXP catalog");
-            *snapshot = self.catalog ? self.catalog->CatalogSnapshot() : nullptr;
+            if (!self.catalog) throw std::runtime_error("Cannot open the VXP catalog");
+            *snapshot = self.catalog->CatalogSnapshot();
             return 1;
         });
     }
-    static int Select(void *context, std::size_t i, const char *id, MMVmmPackage *embedded, const char **name)
+    static int Select(void *context, std::size_t i, const char *id, MMVmmPackage *, const char **name)
     {
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
             if (id)
                 self.pending = std::make_unique<Installation>(self.catalog->Resolve(id));
-            else if (self.privateWorkspace)
-                self.pending = std::make_unique<Installation>(PrivateInstallation(*self.privateWorkspace,
-                    static_cast<MMU32>(i), *embedded, self.Row(i)));
             else
                 self.pending = std::make_unique<Installation>(self.catalog->Install(V::DependencyArchive(self.Row(i))));
             *name = self.pending->name.c_str();
@@ -122,14 +123,59 @@ struct MoviePackageProvider
     }
 };
 
+struct InstalledMembers
+{
+    PackageFiles files;
+    std::string directory;
+};
+
+struct PrivateCatalogHost
+{
+    const std::function<Store *()> &openCatalog;
+    Store *catalog = nullptr;
+    std::exception_ptr error;
+
+    static int Open(void *context, const MMVmmPackageCatalog **snapshot) noexcept
+    {
+        auto &host = *static_cast<PrivateCatalogHost *>(context);
+        try
+        {
+            host.catalog = host.openCatalog();
+            *snapshot = host.catalog ? host.catalog->CatalogSnapshot() : nullptr;
+            return 1;
+        }
+        catch (...) { host.error = std::current_exception(); return 0; }
+    }
+
+    static int Resolve(void *context, const char *id, MMVmmStagedPackage *view, void **owner) noexcept
+    {
+        auto &host = *static_cast<PrivateCatalogHost *>(context);
+        try
+        {
+            auto installed = host.catalog->Resolve(id);
+            auto members = std::make_unique<InstalledMembers>(
+                InstalledMembers{std::move(installed.files), installed.memberDirectory.u8string()});
+            *view = {members->directory.c_str(), members->files.get()};
+            *owner = members.release();
+            return 1;
+        }
+        catch (...) { host.error = std::current_exception(); return 0; }
+    }
+
+    static void FileError(void *context, const char *location) noexcept
+    {
+        auto &host = *static_cast<PrivateCatalogHost *>(context);
+        try { throw std::runtime_error(std::string("Cannot read size of VXP member: ") + location); }
+        catch (...) { host.error = std::current_exception(); }
+    }
+};
+
 int ReadMembers(void *context, const MMMoviePackageEntry *entry, MMVfsVisit *visit, void *receiver) noexcept
 {
     auto &files = *static_cast<PackageFileAccess *>(context);
     try
     {
         const auto &package = *static_cast<const Installation *>(entry->installation);
-        if (package.staged.files)
-            return mm_vxp_read_mounts(package.staged.files, package.staged.directory, visit, receiver);
         const auto directory = package.memberDirectory.u8string();
         return mm_vxp_read_mounts(package.files.get(), directory.c_str(), visit, receiver);
     }
@@ -211,37 +257,22 @@ void WriteMoviePackage(const std::filesystem::path &movie, const std::filesystem
 
 MovieSelection ResolveMoviePackages(const MMVmmDependencyList &dependencies,
                                     const std::function<bool(const char *)> &libraryAvailable,
-                                    const std::function<Store *()> &openCatalog, MMVmmDependencyList *libraries,
-                                    MMVmmWork *privateWorkspace)
+                                    const std::function<Store *()> &openCatalog, MMVmmDependencyList *libraries)
 {
-    MoviePackageProvider provider{dependencies, libraryAvailable, openCatalog, privateWorkspace, nullptr,
+    MoviePackageProvider provider{dependencies, libraryAvailable, openCatalog, nullptr,
         {}, {nullptr, mm_movie_package_selection_close}, {}};
     provider.result.reset(mm_movie_package_selection_create(ReleaseMovieInstallation));
     if (!provider.result) throw std::bad_alloc();
     const MMVmmDependencyServices services = {&provider, MoviePackageProvider::Library,
         MoviePackageProvider::Open, MoviePackageProvider::Select, MoviePackageProvider::KeptName, MoviePackageProvider::Keep};
-    const auto mode = privateWorkspace ? MM_VMM_PRIVATE_CONTENT : MM_VMM_WRITABLE_CATALOG;
     V::PublicationChecks checks;
     const auto hooks = checks.Hooks();
     MMVmmResult opened;
     std::size_t failed;
-    const auto status = mm_vmm_resolve_file_dependencies(&dependencies, mode, &services, libraries, &failed,
-        hooks.package_error, hooks.context, &opened);
+    const auto status = mm_vmm_resolve_file_dependencies(&dependencies, MM_VMM_WRITABLE_CATALOG, &services, libraries,
+        &failed, hooks.package_error, hooks.context, &opened);
     if (provider.error) std::rethrow_exception(provider.error);
-    if (opened == MM_VMM_NO_MEMORY) throw std::bad_alloc();
-    checks.Check(opened);
-    if (status == MM_VMM_LIBRARY_MISSING)
-    {
-        const auto &row = provider.Row(failed);
-        const std::string name(row.name, row.name_length);
-        if (privateWorkspace) throw std::runtime_error("This VMM requires an unavailable or disabled library: " + name);
-        throw std::runtime_error("This VMM needs an external expansion that is not installed or enabled: " +
-                                 name + ". Use Options > Expansions.");
-    }
-    if (status == MM_VMM_PACKAGE_NAME_MISMATCH)
-        throw std::runtime_error("Embedded VXP name does not match its VMM dependency");
-    if (status == MM_VMM_DEPENDENCIES_MEMORY) throw std::bad_alloc();
-    if (status != MM_VMM_DEPENDENCIES_OK) throw std::runtime_error("Cannot resolve VMM dependencies");
+    CheckDependencies(status, dependencies, failed, checks, opened, false);
     return std::move(provider.result);
 }
 
@@ -284,11 +315,21 @@ void MountMovieDefaults(MM::Content::Vfs &filesystem, const MMMoviePackageSelect
     if (result != MM_VMM_DEPENDENCIES_OK) throw std::runtime_error("Cannot mount the default VXP packages");
 }
 
-void MountMoviePackages(MM::Content::Vfs &filesystem, const MMMoviePackageSelection &selection)
+void MountPrivateMoviePackages(MM::Content::Vfs &filesystem, const MMVmmDependencyList &dependencies, MMVmmWork &work,
+                               const std::function<Store *()> &openCatalog)
 {
-    PackageFileAccess files;
-    const auto services = PackageFileAccess::Services(false);
-    const int status = mm_movie_package_mount(filesystem.Handle(), &selection, &services, &files, nullptr);
-    files.CheckMount(status);
+    PrivateCatalogHost host{openCatalog, nullptr, {}};
+    const MMVmmPrivateCatalog catalog{&host, PrivateCatalogHost::Open, PrivateCatalogHost::Resolve,
+        [](void *owner) { delete static_cast<InstalledMembers *>(owner); }, PrivateCatalogHost::FileError};
+    V::PublicationChecks checks;
+    const auto hooks = checks.Hooks();
+    MMVmmPrivateResult result;
+    const auto status = mm_vmm_mount_private_dependencies(&work, filesystem.Handle(), &dependencies, &catalog,
+        hooks.package_error, hooks.context, &result);
+    if (host.error) std::rethrow_exception(host.error);
+    if (result.staged == MM_VXP_MEMORY) throw std::bad_alloc();
+    if (result.staged != MM_VXP_OK) throw std::runtime_error(mm_vxp_error(result.staged));
+    PackageFileAccess{}.CheckMount(result.mount);
+    CheckDependencies(status, dependencies, result.failed, checks, result.opened, true);
 }
 } // namespace StudioV3dmm

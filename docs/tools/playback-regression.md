@@ -48752,3 +48752,24 @@ reproduced their prior storyboard VMM seek images pixel for pixel and
 matched all 32 frame positions in the retained retail scene-cut trace.
 Studio matched all four retail sound requests. Marcus was relaunched.
 Evidence is in `tmp/c89-vxp-resolve`.
+
+### Stage and mount private VXP selections in C89 (10 December 2026)
+
+Marcus's private VMM open now checks stock library declarations, stages
+embedded packages, and builds the ordered mount selection in C89. Installed
+entries lend their member catalogue and UTF-8 directory through the mount
+check. Both sources use the same mount reader and file-size check.
+
+The package fixture retains a prior mount in a reused workspace. It checks
+rollback when a later dependency has a corrupt thumbnail and when two valid
+packages have filenames that collide by case. Both failures leave the prior
+mount readable and remove the new workspace slots. A valid retry publishes
+the new mount. The Marcus content suite covers mixed installed and embedded
+precedence and verifies that opening a VMM preserves the installed catalogue.
+
+Nine selected x64 checks and three selected x86 checks passed. The changed
+C source also compiled in strict C89 mode for Linux x64. The rebuilt hosts
+reproduced their prior storyboard VMM seek images pixel for pixel and matched
+all 32 frame positions in the retained retail scene-cut trace. Studio matched
+all four retail sound requests. Marcus was relaunched. Evidence is in
+`tmp/c89-vxp-private`.

@@ -4155,6 +4155,12 @@ The dependency resolver opens each retained VXP through the native C reader
 when it needs to inspect the package. It lends the parsed package to the
 selection callback and closes it after selection and staging. The private
 member catalogue and the retained dependency range have independent owners.
+Marcus uses the C89 private resolver to verify external libraries and stage
+the selected packages in authored order. A native selection feeds the
+workspace's member catalogues and borrowed installed views into the same
+VFS mount transaction. Failed selection or mount drops newly staged files
+and preserves any previous mount. The host supplies installed views and
+formats diagnostics.
 `vxp_install.c` also supplies mount rows to Studio and Marcus. It visits
 portable files in catalogue order and builds absolute paths from the flat
 stored filenames. The native file layer reports the full size to the

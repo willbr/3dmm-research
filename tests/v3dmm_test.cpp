@@ -478,7 +478,12 @@ void NativeMountTest(const fs::path &root, const fs::path &wide)
     const MMMoviePackageEntry entry{"mount", "Mount fixture", &installation};
     Check(selection && mm_movie_package_selection_append(selection.get(), &entry));
     MM::Content::Vfs filesystem;
-    StudioV3dmm::MountMoviePackages(filesystem, *selection);
+    const auto mount = [&] {
+        StudioV3dmm::PackageFileAccess files;
+        const auto services = StudioV3dmm::PackageFileAccess::Services(false);
+        files.CheckMount(mm_movie_package_mount(filesystem.Handle(), selection.get(), &services, &files, nullptr));
+    };
+    mount();
     const auto published = filesystem.Resolve("v3dmm", "fixture.3cn");
     Check(published == directory / leaf && Read(published) == "CHN2");
 
@@ -496,8 +501,7 @@ void NativeMountTest(const fs::path &root, const fs::path &wide)
     installation.files = StudioV3dmm::CreatePackageFiles();
     const MMVxpFile oversized{"fixture.3cn", filename.c_str(), "", "", {0, 0}, 0};
     Check(mm_vxp_files_append(installation.files.get(), &oversized));
-    Reject([&] { StudioV3dmm::MountMoviePackages(filesystem, *selection); },
-           "Applied portable content exceeds its disk budget");
+    Reject(mount, "Applied portable content exceeds its disk budget");
     Check(filesystem.Resolve("v3dmm", "fixture.3cn") == published);
 }
 
@@ -965,11 +969,12 @@ void Tests(const fs::path &root)
     {
         auto work = V::CreateWorkingFiles(root / "crc-extract", "resolve-test-");
         const auto workspace = fs::u8path(mm_vmm_work_directory(work.get()));
+        MM::Content::Vfs filesystem;
+        const auto noCatalog = []() -> StudioV3dmm::Store * { return nullptr; };
         const auto resolve = [&](const char *name, const V::Range &source) {
             auto dependencies = V::CreateDependencies();
             V::AppendDependency(*dependencies, name, source);
-            return StudioV3dmm::ResolveMoviePackages(*dependencies, [](const char *) { return true; },
-                []() -> StudioV3dmm::Store * { return nullptr; }, nullptr, work.get());
+            StudioV3dmm::MountPrivateMoviePackages(filesystem, *dependencies, *work, noCatalog);
         };
         Reject([&] { resolve("Wrong package", V::WholeFile(root / "fixture.vxp")); },
                "Embedded VXP name does not match its VMM dependency");
@@ -979,11 +984,37 @@ void Tests(const fs::path &root)
         Reject([&] { resolve(package.name.c_str(), V::WholeFile(root / "crc.vxp")); },
                mm_vxp_error(MM_VXP_OUTPUT_EXTRACT));
         Check(fs::is_empty(workspace));
-        const auto selection = resolve(package.name.c_str(), V::WholeFile(root / "fixture.vxp"));
-        Check(mm_movie_package_selection_count(selection.get()) == 1);
-        MM::Content::Vfs filesystem;
-        StudioV3dmm::MountMoviePackages(filesystem, *selection);
-        Check(Read(filesystem.Resolve("v3dmm", "fixture.3cn")) == movieBytes);
+        resolve(package.name.c_str(), V::WholeFile(root / "fixture.vxp"));
+        const auto mounted = filesystem.Resolve("v3dmm", "fixture.3cn");
+        Check(mounted.parent_path() == workspace / "package-0" && Read(mounted) == movieBytes);
+
+        auto dependencies = V::CreateDependencies();
+        Check(mm_vmm_dependency_list_add_library(dependencies.get(), "Localized/Nickelodeon"));
+        V::AppendDependency(*dependencies, package.name, V::WholeFile(root / "fixture.vxp"));
+        V::AppendDependency(*dependencies, package.name, V::WholeFile(root / "crc.vxp"));
+        const auto mount = [&] { StudioV3dmm::MountPrivateMoviePackages(filesystem, *dependencies, *work, noCatalog); };
+        Reject(mount, "This VMM requires an unavailable or disabled library: Localized/Nickelodeon");
+        filesystem.Mount("n3dmmexp", {{"stock.3cn", root / "fixture.3mm"}});
+        const auto checkPreserved = [&] {
+            Check(!fs::exists(workspace / "package-1") && !fs::exists(workspace / "package-2") &&
+                  filesystem.Resolve("v3dmm", "fixture.3cn") == mounted && Read(mounted) == movieBytes);
+        };
+        Reject(mount, mm_vxp_error(MM_VXP_OUTPUT_EXTRACT));
+        checkPreserved();
+
+        const auto lower = root / "lower.vxp", upper = root / "upper.vxp";
+        Zip(lower, root / "fixture.3mm", "mixed.3cn", {}, "Lower");
+        Zip(upper, root / "fixture.3mm", "Mixed.3cn", {}, "Upper");
+        mm_vmm_dependency_list_truncate(dependencies.get(), 1);
+        V::AppendDependency(*dependencies, "Lower", V::WholeFile(lower));
+        V::AppendDependency(*dependencies, "Upper", V::WholeFile(upper));
+        Reject(mount, "Content mounts have ambiguous filename casing in v3dmm");
+        checkPreserved();
+
+        mm_vmm_dependency_list_truncate(dependencies.get(), 2);
+        mount();
+        const auto next = filesystem.Resolve("v3dmm", "fixture.3cn");
+        Check(next.parent_path() == workspace / "package-1" && Read(next) == movieBytes && Read(mounted) == movieBytes);
     }
     Check(fs::is_empty(root / "crc-extract"));
     StudioV3dmm::Store crcStore(root / "crc-store");

@@ -17,17 +17,17 @@ void ReleaseMovieInstallation(void *);
 void WriteMoviePackage(const std::filesystem::path &movie, const std::filesystem::path &destination,
                        MMMoviePackageWrite *, void *context);
 
-// A private workspace leaves the installed catalog unchanged. The catalog
-// provider is called lazily when the movie has an embedded dependency. An
-// optional output list receives the movie's external declarations.
+// The catalogue provider is called lazily when the movie has an embedded
+// dependency. An optional output list receives its external declarations.
 MovieSelection ResolveMoviePackages(const MMVmmDependencyList &,
                                     const std::function<bool(const char *)> &libraryAvailable,
                                     const std::function<Store *()> &openCatalog,
-                                    MMVmmDependencyList *libraries, MMVmmWork *privateWorkspace = nullptr);
+                                    MMVmmDependencyList *libraries);
 
 MovieSelection DefaultMoviePackages(Store *);
 void MountMovieDefaults(MM::Content::Vfs &, const MMMoviePackageSelection &, MMVmmDependencyList &);
-void MountMoviePackages(MM::Content::Vfs &, const MMMoviePackageSelection &);
+void MountPrivateMoviePackages(MM::Content::Vfs &, const MMVmmDependencyList &, MMVmmWork &,
+                               const std::function<Store *()> &openCatalog);
 
 struct PackageFileAccess
 {

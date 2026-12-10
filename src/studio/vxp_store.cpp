@@ -146,11 +146,10 @@ PackageFiles CreatePackageFiles()
 
 fs::path Installation::MemberPath(const std::string &name) const
 {
-    const auto *file = mm_vxp_files_find(MemberFiles(), name.c_str());
+    const auto *file = mm_vxp_files_find(files.get(), name.c_str());
     if (!file || !*file->name || name.find('\0') != std::string::npos)
         throw std::out_of_range("VXP member is missing");
-    const auto directory = staged.files ? fs::u8path(staged.directory) : memberDirectory;
-    return directory / fs::u8path(file->filename);
+    return memberDirectory / fs::u8path(file->filename);
 }
 
 Store::Store(std::filesystem::path directory) : root(fs::absolute(std::move(directory)))

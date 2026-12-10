@@ -6044,9 +6044,17 @@ fails, or the host rejects the selection. Both applications use the same
 native reader, and the private workspace owns the staged files after the
 parsed package closes.
 
-Next, move private workspace staging and its selection rows into the C89
-resolver. Feed the staged catalogue directly to the shared mount policy and
-keep installed catalogue access and diagnostics at the host boundary.
+The C89 private resolver checks stock libraries, stages embedded packages,
+and sends selected member catalogues directly to the shared mount policy.
+It keeps authored precedence when installed and embedded packages mix. A
+failed dependency or mount restores the workspace to its earlier set of
+files and preserves the previous VFS mounts. Marcus supplies its installed
+catalogue and user-facing diagnostics through the boundary.
+
+Next, give the C89 installed-package services ownership of the catalogue
+snapshot and resolved member views for Marcus. Use those views for VMM
+dependencies and default content while preserving lazy validation and
+the existing catalogue database.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

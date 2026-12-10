@@ -136,10 +136,8 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
             auto &state = *static_cast<InputHost *>(p);
             try
             {
-                const auto selection = StudioV3dmm::ResolveMoviePackages(*dependencies,
-                    [&](const char *name) { return state.files.Mounted(C::SourceKey(name)); },
-                    [&] { state.content.Catalog(); return state.content.packages.get(); }, nullptr, work);
-                StudioV3dmm::MountMoviePackages(state.files, *selection);
+                StudioV3dmm::MountPrivateMoviePackages(state.files, *dependencies, *work,
+                    [&] { state.content.Catalog(); return state.content.packages.get(); });
                 return MM_VMM_OK;
             }
             catch (...) { state.error = std::current_exception(); return MM_VMM_READ_FAILED; }
