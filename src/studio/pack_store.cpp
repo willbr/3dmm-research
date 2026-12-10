@@ -2,15 +2,18 @@
 #include "studio_packs.h"
 #include "pack_archive.h"
 #include "pack_hash.h"
+#include "mm/managed_pack.h"
 #include "mm/nick_sources.h"
 #include "mm/stock_content.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <cstdint>
+#include <exception>
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <memory>
 #include <random>
-#include <set>
 #include <sstream>
 #include <stdexcept>
 namespace StudioPacks
@@ -60,26 +63,136 @@ fs::path Checked(const fs::path &root, const std::string &folder, const std::str
         throw std::runtime_error("Managed pack path escaped its content folder");
     return path;
 }
-Json Manifest(const fs::path &directory, Id id)
+struct ManagedFiles
 {
-    auto path = directory / "pack.json";
-    if (fs::is_symlink(path) || !fs::is_regular_file(path) || fs::file_size(path) > 1024 * 1024)
-        throw std::runtime_error("The pack installation manifest is missing or invalid");
-    std::ifstream stream(path);
-    auto manifest = Json::parse(stream);
-    if (manifest.at("schema") != "3dmm-managed-pack-1" || manifest.at("pack") != Def(id).key ||
-        !manifest.at("files").is_array() || manifest.at("files").size() != Def(id).files.size())
-        throw std::runtime_error("The pack installation manifest does not match this pack");
-    std::set<std::string> expected(Def(id).files.begin(), Def(id).files.end());
-    for (const auto &file : manifest.at("files"))
+    const fs::path &directory;
+    std::exception_ptr failure;
+
+    template <class Operation> static int Call(void *context, Operation operation, int onError = 0)
     {
-        auto name = file.at("name").get<std::string>();
-        auto hash = file.at("sha256").get<std::string>();
-        if (!expected.erase(name) || hash.size() != 64 || !file.at("size").is_number_unsigned())
-            throw std::runtime_error("Invalid owned-file record");
+        auto &files = *static_cast<ManagedFiles *>(context);
+        try
+        {
+            return operation(files.directory);
+        }
+        catch (...)
+        {
+            files.failure = std::current_exception();
+            return onError;
+        }
     }
-    return manifest;
-}
+
+    static int Stat(void *context, const char *name, int withSize, MMManagedFileInfo *out)
+    {
+        return Call(context, [&](const fs::path &directory) {
+            const auto path = directory / name;
+            const auto status = fs::symlink_status(path);
+            if (!fs::exists(status))
+                out->type = MM_MANAGED_MISSING;
+            else if (fs::is_regular_file(status))
+            {
+                out->type = MM_MANAGED_REGULAR;
+                if (withSize)
+                {
+                    const auto size = fs::file_size(path);
+                    out->size = {static_cast<MMU32>(size), mm_signed_word(static_cast<MMU32>(size >> 32))};
+                }
+            }
+            else
+                out->type = MM_MANAGED_OTHER;
+            return 1;
+        });
+    }
+
+    static int HashOwned(void *context, const char *name, char *out)
+    {
+        return Call(context, [&](const fs::path &directory) {
+            const auto digest = HashFile(directory / name);
+            std::copy_n(digest.c_str(), MM_SHA256_TEXT_BYTES, out);
+            return 1;
+        });
+    }
+
+    static int RemoveOwned(void *context, const char *name)
+    {
+        return Call(context, [&](const fs::path &directory) { return fs::remove(directory / name); }, -1);
+    }
+
+    static int FinishRemoval(void *context)
+    {
+        return Call(context, [](const fs::path &directory) {
+            fs::remove(directory / "pack.json");
+            if (fs::is_empty(directory))
+                fs::remove(directory);
+            return 1;
+        });
+    }
+
+    MMManagedServices Services()
+    {
+        return {this, Stat, HashOwned, RemoveOwned, FinishRemoval};
+    }
+
+    void Check(MMManagedResult result, const char *detail = nullptr, const char *changedMessage = nullptr) const
+    {
+        switch (result)
+        {
+        case MM_MANAGED_OK:
+            return;
+        case MM_MANAGED_MEMORY:
+            throw std::bad_alloc();
+        case MM_MANAGED_INVALID_JSON:
+            throw std::runtime_error("The pack installation manifest is missing or invalid");
+        case MM_MANAGED_MISSING_KEY:
+            throw std::runtime_error(std::string("[json.exception.out_of_range.403] key '") + detail + "' not found");
+        case MM_MANAGED_EXPECTED_OBJECT:
+            throw std::runtime_error(std::string("[json.exception.type_error.304] cannot use at() with ") + detail);
+        case MM_MANAGED_EXPECTED_STRING:
+            throw std::runtime_error(std::string("[json.exception.type_error.302] type must be string, but is ") +
+                                     detail);
+        case MM_MANAGED_WRONG_PACK:
+            throw std::runtime_error("The pack installation manifest does not match this pack");
+        case MM_MANAGED_BAD_RECORD:
+            throw std::runtime_error("Invalid owned-file record");
+        case MM_MANAGED_FILE_CHANGED:
+            throw std::runtime_error(changedMessage);
+        case MM_MANAGED_REMOVE_FAILED:
+            throw std::runtime_error("Cannot remove a managed pack file");
+        case MM_MANAGED_HOST_ERROR:
+            std::rethrow_exception(failure);
+        }
+    }
+
+    auto Manifest(Id id) const
+    {
+        const auto path = directory / "pack.json";
+        constexpr auto invalid = "The pack installation manifest is missing or invalid";
+        if (fs::is_symlink(path) || !fs::is_regular_file(path))
+            throw std::runtime_error(invalid);
+        const auto size = fs::file_size(path);
+        if (size > MM_MANAGED_MANIFEST_LIMIT)
+            throw std::runtime_error(invalid);
+        // Retain text-mode stream behavior and detect a length change during the read.
+        std::ifstream stream(path);
+        std::string text(static_cast<std::size_t>(size) + 1, '\0');
+        stream.read(text.data(), text.size());
+        if (stream.bad() || !stream.eof())
+            throw std::runtime_error(invalid);
+        text.resize(static_cast<std::size_t>(stream.gcount()));
+        const auto &definition = Def(id);
+        std::vector<const char *> names;
+        names.reserve(definition.files.size());
+        for (const auto &name : definition.files)
+            names.push_back(name.c_str());
+        MMManagedManifest *decoded = nullptr;
+        const char *detail = nullptr;
+        const auto result = mm_managed_manifest_read(text.data(), text.size(), definition.key, names.data(),
+                                                     names.size(), &decoded, &detail);
+        Check(result, detail);
+        return std::unique_ptr<MMManagedManifest, decltype(&mm_managed_manifest_destroy)>(decoded,
+                                                                                       mm_managed_manifest_destroy);
+    }
+};
 void ValidateArchive(const fs::path &path)
 {
     const auto result = CheckArchive(path, 128u * 1024 * 1024, false);
@@ -92,25 +205,12 @@ void ValidateArchive(const fs::path &path)
 }
 unsigned Cleanup(const fs::path &directory, Id id)
 {
-    auto manifest = Manifest(directory, id);
-    unsigned kept = 0;
-    for (const auto &record : manifest.at("files"))
-    {
-        auto path = directory / record.at("name").get<std::string>();
-        if (!fs::exists(path) && !fs::is_symlink(path))
-            continue;
-        if (fs::is_symlink(path) || !fs::is_regular_file(path) || HashFile(path) != record.at("sha256"))
-        {
-            ++kept;
-            continue;
-        }
-        if (!fs::remove(path))
-            throw std::runtime_error("Cannot remove a managed pack file");
-    }
-    fs::remove(directory / "pack.json");
-    if (fs::is_empty(directory))
-        fs::remove(directory);
-    return kept;
+    ManagedFiles files{directory, {}};
+    auto manifest = files.Manifest(id);
+    const auto services = files.Services();
+    std::size_t kept;
+    files.Check(mm_managed_cleanup(manifest.get(), &services, &kept));
+    return static_cast<unsigned>(kept);
 }
 std::vector<std::string> NickOutputFiles()
 {
@@ -205,15 +305,12 @@ Info Store::Inspect(Id id, const Preference &preference, bool hashes) const
     {
         auto directory = Checked(root, Def(id).key, preference.generation);
         info.path = directory.u8string();
-        auto manifest = Manifest(directory, id);
-        for (const auto &record : manifest.at("files"))
-        {
-            auto path = directory / record.at("name").get<std::string>();
-            if (fs::is_symlink(path) || !fs::is_regular_file(path) ||
-                fs::file_size(path) != record.at("size").get<std::uintmax_t>() ||
-                (hashes && HashFile(path) != record.at("sha256")))
-                throw std::runtime_error("A managed pack file is missing or changed");
-        }
+        ManagedFiles files{directory, {}};
+        auto manifest = files.Manifest(id);
+        const auto services = files.Services();
+        files.Check(mm_managed_verify(manifest.get(), &services,
+                                      hashes ? MM_MANAGED_INSPECT_CONTENT : MM_MANAGED_INSPECT_SIZE),
+                    nullptr, "A managed pack file is missing or changed");
         info.valid = true;
     }
     catch (const std::exception &error)
@@ -311,10 +408,11 @@ void Store::Publish(Staged &stage)
         return;
     if (stage.path != Checked(root, ".pending", stage.generation))
         throw std::runtime_error("Invalid staged pack path");
-    auto manifest = Manifest(stage.path, stage.id);
-    for (const auto &record : manifest.at("files"))
-        if (HashFile(stage.path / record.at("name").get<std::string>()) != record.at("sha256"))
-            throw std::runtime_error("Staged content changed before installation");
+    ManagedFiles files{stage.path, {}};
+    auto manifest = files.Manifest(stage.id);
+    const auto services = files.Services();
+    files.Check(mm_managed_verify(manifest.get(), &services, MM_MANAGED_PUBLISH), nullptr,
+                "Staged content changed before installation");
     auto destination = Checked(root, Def(stage.id).key, stage.generation);
     fs::create_directories(destination.parent_path());
     if (fs::exists(destination))

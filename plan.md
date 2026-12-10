@@ -6201,10 +6201,18 @@ values, applies the last value for repeated keys, and distinguishes
 integer image sizes from real and Boolean values. The host supplies the
 ZIP member and source bytes and reports the typed admission errors.
 
-Next, move managed expansion ownership manifest admission into C89.
-Preserve the `pack.json` schema, the owned-file checks and the cleanup
-rules used by both Studio and Marcus. The host supplies path and file
-services.
+Managed expansion `pack.json` admission and owned-file checks now run in
+C89. The reader admits the exact pack filename set, keeps manifest order,
+and decodes unsigned sizes without rounding. Inspection checks size and
+optionally the digest. Publication requires the staged digest. Removal
+skips missing files, retains changed and non-regular files, and retires
+the manifest after processing the owned records. Studio and Marcus bind
+the same file services.
+
+Next, move managed expansion staging and ownership manifest writing into
+C89. Preserve the existing manifest layout, archive checks, failure
+cleanup and generation publication order. Keep filesystem operations in
+the host binding.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

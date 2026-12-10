@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <stdexcept>
 #include "soc_core.h"
 #undef size
@@ -58,6 +59,45 @@ void Fixture(const fs::path &path)
     Check(file && file->FPutPv(bytes, 4, 'TEST', 1) && file->FSave(kctgSoc));
     ReleasePpo(&file);
 }
+void ManifestValidation(Store &store, const Definition &def, const Preference &pref, const fs::path &installed)
+{
+    const auto path = installed / "pack.json";
+    std::string original;
+    {
+        std::ifstream stream(path, std::ios::binary);
+        original.assign(std::istreambuf_iterator<char>(stream), {});
+    }
+    const auto sizeStart = original.find("\"size\": ") + sizeof("\"size\": ") - 1;
+    const auto sizeEnd = original.find_first_not_of("0123456789", sizeStart);
+    Check(sizeStart < sizeEnd && sizeEnd != std::string::npos);
+    const auto firstSize = original.substr(sizeStart, sizeEnd - sizeStart);
+    const auto verifySize = [&](const char *value, const char *error) {
+        auto manifest = original;
+        manifest.replace(sizeStart, sizeEnd - sizeStart, value);
+        Write(path, manifest);
+        const auto info = store.Inspect(def.id, pref, true);
+        Check(!info.valid && info.error == error);
+    };
+    for (auto invalid : {"-0", "1.0", "true", "18446744073709551616"})
+        verifySize(invalid, "Invalid owned-file record");
+    for (auto admitted : {"9223372036854775808", "18446744073709551615"})
+        verifySize(admitted, "A managed pack file is missing or changed");
+
+    auto repeated = original;
+    repeated.replace(sizeStart, sizeEnd - sizeStart, "-0, \"s\\u0069ze\": " + firstSize);
+    repeated.insert(1, "\"schema\": false, \"ignored\": {\"nested\": [\"escaped \\\" quote\"]},");
+    Write(path, "\xef\xbb\xbf" + repeated + std::string("\0trailing", 9));
+    Check(store.Inspect(def.id, pref, true).valid);
+
+    auto foreign = original;
+    const auto name = foreign.find(def.files.back());
+    Check(name != std::string::npos);
+    foreign.insert(name + def.files.back().size(), "\\u0000");
+    Write(path, foreign);
+    Reject([&] { store.Remove(def.id, pref); });
+    Check(fs::exists(installed / def.files.front()) && fs::exists(installed / def.files.back()));
+    Write(path, original);
+}
 void Lifecycle(const fs::path &root)
 {
     Check(Hash(nullptr, 0) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
@@ -96,12 +136,17 @@ void Lifecycle(const fs::path &root)
         Check(info.valid);
         auto installed = fs::u8path(info.path);
         Check(HashFile(installed / def.files.front()) == HashFile(source / def.files.front()));
+        if (def.id == Id::Nickelodeon)
+            ManifestValidation(store, def, pref, installed);
         Write(installed / "my-file.txt", "preserve unknown files");
         {
-            std::ofstream changed(installed / def.files.front(), std::ios::binary | std::ios::app);
-            changed << "changed";
+            const auto changed = installed / def.files.front();
+            Write(changed, std::string(fs::file_size(changed), 'x'));
         }
+        Check(store.Inspect(def.id, pref).valid);
         Check(!store.Inspect(def.id, pref, true).valid);
+        Check(fs::remove(installed / def.files[1]));
+        Check(!store.Inspect(def.id, pref).valid);
         Check(store.Remove(def.id, pref) == 1);
         Check(fs::exists(installed / "my-file.txt") && fs::exists(installed / def.files.front()));
         Check(!fs::exists(installed / def.files.back()) && fs::exists(source / "installer.exe"));
@@ -119,10 +164,10 @@ void Lifecycle(const fs::path &root)
         store.Publish(lockedStage);
         auto lockedPath = fs::u8path(store.Inspect(def.id, pref).path);
         {
-            std::ifstream locked(lockedPath / def.files.front(), std::ios::binary);
+            std::ifstream locked(lockedPath / def.files[1], std::ios::binary);
             Check(bool(locked));
             Reject([&] { store.Remove(def.id, pref); });
-            Check(fs::exists(lockedPath / "pack.json"));
+            Check(!fs::exists(lockedPath / def.files.front()) && fs::exists(lockedPath / "pack.json"));
         }
         Check(store.Remove(def.id, pref) == 0 && !fs::exists(lockedPath));
 #endif

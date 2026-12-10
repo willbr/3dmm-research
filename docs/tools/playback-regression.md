@@ -49317,3 +49317,27 @@ Both hosts reproduced the prior storyboard VMM seek image and matched all
 32 frame positions in the retained retail scene-cut trace. Studio matched
 all four retail sound requests. Marcus was relaunched. Evidence is in
 `tmp/c89-nick-fixup-json`.
+
+### Admit and check managed expansion ownership in C89 (10 December 2026)
+
+The stock pack store uses the C89 ownership manifest in inspection,
+publication and removal. The headless lifecycle checks accepted escaped
+and repeated keys and preserved the UTF-8 BOM and raw NUL handling. They
+rejected a filename with an embedded NUL before removing any files and
+rejected negative zero, reals, Booleans and integers above the unsigned
+64-bit range. Malformed JSON uses the installation manifest diagnostic.
+The reader uses SQLite's JSON nesting limit.
+
+Size-only inspection accepted a same-size edit, and digest inspection
+detected it. Removal retained the changed and unlisted files, skipped
+missing files, and retried after a locked file stopped cleanup partway.
+A standalone C consumer checked exact sizes at `2^63` and `2^64 - 1`,
+staged digest verification, retained links and a retry after partial removal.
+
+Twenty-five selected x64 tests, nineteen x86 tests and nine Studio package
+workflow checks passed. Five VMM exports kept the same dependency names,
+order and archive hashes. The C module compiled in strict C89 mode for
+Windows x86 and Linux x64. Both hosts reproduced the prior storyboard VMM
+seek image and matched the 32 retained retail scene-cut frame positions.
+Studio matched all four retail sound requests. Marcus was relaunched.
+Evidence is in `tmp/c89-managed-manifest`.

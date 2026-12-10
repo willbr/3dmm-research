@@ -559,6 +559,11 @@ bounded manifest member. VXP's install and legacy index readers use the
 same UTF-8, surrogate and number validation. C89 publishes a fixup plan
 only after checking the header, the twelve source digests and the image
 rows and their ZIP members.
+`managed_pack.c` uses the same validator for stock expansion ownership
+manifests. It requires the canonical filenames, keeps records in authored
+order, and reads full unsigned 64-bit sizes. It also drives installed-file
+inspection, staged digest verification, and owned-file cleanup. The shared
+Studio and Marcus store supplies file metadata, digests and removals.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded
