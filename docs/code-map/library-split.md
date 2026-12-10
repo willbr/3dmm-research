@@ -4147,8 +4147,10 @@ workspace holding extracted packages or reserve a directory and publish
 its owner after staging succeeds. Marcus
 poster staging uses the same native output functions with its cancellation
 callback and lease. `vxp_zip.c` materializes only the selected chunky
-members and removes the files from a failed extraction. Studio's package
-store publishes its completed directory after archive validation.
+members and removes the files from a failed extraction. The workspace's
+C89 package stage owns the private member catalogue and publishes a
+borrowed directory and catalogue after extraction. Studio's installed
+package store publishes its completed directory after archive validation.
 `vxp_install.c` also supplies mount rows to Studio and Marcus. It visits
 portable files in catalogue order and builds absolute paths from the flat
 stored filenames. The native file layer reports the full size to the

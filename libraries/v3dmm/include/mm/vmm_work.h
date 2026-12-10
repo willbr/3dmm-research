@@ -11,6 +11,7 @@ extern "C" {
 
 typedef struct MMVmmWork MMVmmWork;
 struct MMVmmPackage;
+struct MMVxpFiles;
 
 /* Reserve an exclusive working directory inside the supplied UTF-8 parent.
  * A null parent uses the native temporary directory. The returned paths are
@@ -39,6 +40,17 @@ MMVmmResult mm_vmm_work_prepare_movie(MMVmmWork **, const char *parent, const ch
  * which removes the new files and directory and leaves other slots intact. */
 typedef int (*MMVmmWorkMember)(void *, const MMVxpMember *, const char *path);
 MMVxpResult mm_vmm_work_stage_package(MMVmmWork *, MMU32 slot, struct MMVmmPackage *, MMVmmWorkMember, void *context);
+
+typedef struct MMVmmStagedPackage
+{
+    const char *directory;
+    const struct MMVxpFiles *files;
+} MMVmmStagedPackage;
+
+/* Publish the sorted member catalogue and UTF-8 directory after extraction.
+ * Both are borrowed from the workspace until close. Failure leaves the
+ * output and prior slots untouched. */
+MMVxpResult mm_vmm_work_stage_package_catalog(MMVmmWork *, MMU32 slot, struct MMVmmPackage *, MMVmmStagedPackage *);
 
 typedef struct MMVmmMovieAdmission
 {

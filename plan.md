@@ -6032,9 +6032,14 @@ paths, and wide file-size reads. The shared mount policy keeps catalogue
 order and checks the portable-content budget before publishing a mount.
 Studio still validates that a path fits the legacy engine's filename format.
 
-Next, move the private VXP extraction's member catalogue and path ownership
-into C89. Have the workspace publish the completed catalogue to the content
-resolver and verify that failed extraction releases both together.
+The C89 VMM workspace owns the private VXP member catalogue and its directory.
+It publishes the sorted catalogue after all member files close successfully.
+If extraction fails, it releases the partial catalogue and the failed slot's
+files while preserving previously staged packages.
+
+Next, move the embedded VXP handle's lifetime during dependency resolution
+into C89. Keep the parsed package available through selection and staging,
+then verify release on name mismatch, selection failure, and success.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

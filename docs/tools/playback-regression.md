@@ -48711,3 +48711,23 @@ scene-cut trace. Studio matched all four retail sound requests. All 14
 selected x64 tests and six selected x86 tests passed. The Linux sources
 passed strict C89 compilation. Marcus rebuilt and relaunched. Evidence
 is in `tmp/c89-vxp-mount`.
+
+### Own private VXP member catalogues in the C89 workspace (10 December 2026)
+
+The private package stage records each closed member's authored name,
+stored filename, and size as it extracts the VXP. The workspace owns the
+directory and publishes the sorted catalogue after extraction succeeds.
+The content resolver reads those borrowed records directly.
+
+The package fixture verifies a complete catalogue, duplicate-slot rejection,
+and rollback on a bad thumbnail CRC after one member has closed. The failed
+call leaves the previously published output and its files available. A retry
+can stage a valid package in the same slot. Closing the workspace releases
+both catalogues and their directories.
+
+Both rebuilt hosts reproduced their prior storyboard VMM seek image pixel
+for pixel and matched all 32 frame positions in the retained retail scene-cut
+trace. Studio matched all four retail sound requests. All eight selected x64
+tests and both selected x86 tests passed. The changed workspace source passed
+strict C89 compilation for Linux. Marcus rebuilt and relaunched. Evidence is
+in `tmp/c89-vxp-catalog`.

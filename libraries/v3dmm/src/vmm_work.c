@@ -3,6 +3,7 @@
 #include "mm/vmm_file.h"
 #include "mm/native_files.h"
 #include "mm/native_stage.h"
+#include "mm/vxp_catalog.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +11,7 @@
 typedef struct WorkPath
 {
     struct WorkPath *previous;
+    MMVxpFiles *package_files;
     int directory;
 } WorkPath;
 
@@ -32,6 +34,7 @@ static WorkPath *new_path(const char *parent, const char *leaf, int directory)
     entry = malloc(overhead + parent_bytes + leaf_bytes);
     if (!entry)
         return NULL;
+    entry->package_files = NULL;
     entry->directory = directory;
     path = (char *)(entry + 1);
     memcpy(path, parent, parent_bytes);
@@ -78,7 +81,10 @@ static void release_paths(MMVmmWork *work, const WorkPath *stop, int delete_file
         const char *path = (const char *)(entry + 1);
         work->last = entry->previous;
         if (entry->directory)
+        {
+            mm_vxp_files_close(entry->package_files);
             mm_native_directory_remove_utf8(path);
+        }
         else if (delete_files)
             mm_native_path_delete_utf8(path);
         free(entry);
@@ -249,6 +255,7 @@ typedef struct WorkPackage
 {
     MMVmmWork *work;
     const char *directory;
+    MMVxpFiles *files;
     MMVmmWorkMember report;
     void *context;
     int allocation_failed;
@@ -264,11 +271,24 @@ static int record_member(void *context, const MMVxpMember *member, const char *l
         return 0;
     }
     remember(output->work, entry);
+    if (output->files)
+    {
+        MMVxpFile row = {NULL, NULL, "", "", {0, 0}, 0};
+        row.name = member->name;
+        row.filename = leaf;
+        row.bytes.high = (MMI32)member->bytes.high;
+        row.bytes.low = member->bytes.low;
+        if (!mm_vxp_files_append(output->files, &row))
+        {
+            output->allocation_failed = 1;
+            return 0;
+        }
+    }
     return !output->report || output->report(output->context, member, (const char *)(entry + 1));
 }
 
-MMVxpResult mm_vmm_work_stage_package(MMVmmWork *work, MMU32 slot, MMVmmPackage *package,
-                                      MMVmmWorkMember report, void *context)
+static MMVxpResult stage_package(MMVmmWork *work, MMU32 slot, MMVmmPackage *package,
+                                 MMVmmWorkMember report, void *context, MMVmmStagedPackage *catalogue)
 {
     const WorkPath *before = work->last;
     WorkPackage output = {0};
@@ -288,8 +308,38 @@ MMVxpResult mm_vmm_work_stage_package(MMVmmWork *work, MMU32 slot, MMVmmPackage 
     output.directory = remember(work, directory);
     output.report = report;
     output.context = context;
+    if (catalogue)
+    {
+        output.files = directory->package_files = mm_vxp_files_create();
+        if (!output.files)
+        {
+            release_paths(work, before, 0);
+            return MM_VXP_MEMORY;
+        }
+    }
     result = mm_vmm_package_materialize(package, output.directory, record_member, &output);
     if (result != MM_VXP_OK)
+    {
         release_paths(work, before, 0); /* The extractor already removed its outputs. */
-    return output.allocation_failed ? MM_VXP_MEMORY : result;
+        return output.allocation_failed ? MM_VXP_MEMORY : result;
+    }
+    if (catalogue)
+    {
+        mm_vxp_files_sort(output.files);
+        catalogue->directory = output.directory;
+        catalogue->files = output.files;
+    }
+    return MM_VXP_OK;
+}
+
+MMVxpResult mm_vmm_work_stage_package(MMVmmWork *work, MMU32 slot, MMVmmPackage *package,
+                                      MMVmmWorkMember report, void *context)
+{
+    return stage_package(work, slot, package, report, context, NULL);
+}
+
+MMVxpResult mm_vmm_work_stage_package_catalog(MMVmmWork *work, MMU32 slot, MMVmmPackage *package,
+                                              MMVmmStagedPackage *catalogue)
+{
+    return stage_package(work, slot, package, NULL, NULL, catalogue);
 }

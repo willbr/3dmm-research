@@ -207,7 +207,16 @@ void PrivateWorkspaceTest(const fs::path &root, MMVmmPackage &package, const std
         return !out.rejectSecond || out.paths.size() != 2;
     };
     const auto earlier = directory / "package-3";
-    Check(mm_vmm_work_stage_package(work.get(), 3, &package, nullptr, nullptr) == MM_VXP_OK);
+    MMVmmStagedPackage catalogue{};
+    Check(mm_vmm_work_stage_package_catalog(work.get(), 3, &package, &catalogue) == MM_VXP_OK);
+    Check(fs::u8path(catalogue.directory) == earlier && mm_vxp_files_count(catalogue.files) == 2);
+    const auto *contentRow = mm_vxp_files_at(catalogue.files, 0);
+    const auto *thumbRow = mm_vxp_files_at(catalogue.files, 1);
+    Check(std::string(contentRow->name) == "fixture.3cn" && std::string(thumbRow->name) == "fixture.3th");
+    Check(mm_vxp_stored_name_valid(contentRow->filename) && mm_vxp_stored_name_valid(thumbRow->filename) &&
+          !contentRow->bytes.high && contentRow->bytes.low == movieBytes.size());
+    const auto firstContent = earlier / fs::u8path(contentRow->filename);
+    Check(Read(firstContent) == movieBytes && fs::exists(earlier / fs::u8path(thumbRow->filename)));
     Check(mm_vmm_work_stage_package(work.get(), 29, &package, collect, &reported) == MM_VXP_OUTPUT_RECORD &&
           reported.paths.size() == 2 && !fs::exists(staged) && fs::exists(earlier));
     reported.paths.clear();
@@ -216,8 +225,10 @@ void PrivateWorkspaceTest(const fs::path &root, MMVmmPackage &package, const std
           reported.paths.size() == 2);
     const auto content = reported.paths.at("fixture.3cn"), thumbnails = reported.paths.at("fixture.3th");
     Check(content.parent_path() == staged && Read(content) == movieBytes && fs::exists(thumbnails));
-    Check(mm_vmm_work_stage_package(work.get(), 29, &package, nullptr, nullptr) == MM_VXP_OUTPUT_DIRECTORY &&
-          Read(content) == movieBytes && fs::exists(thumbnails));
+    MMVmmStagedPackage duplicate = catalogue;
+    Check(mm_vmm_work_stage_package_catalog(work.get(), 29, &package, &duplicate) == MM_VXP_OUTPUT_DIRECTORY &&
+          duplicate.directory == catalogue.directory && duplicate.files == catalogue.files &&
+          Read(content) == movieBytes && fs::exists(thumbnails) && Read(firstContent) == movieBytes);
     work.reset();
     Check(fs::is_empty(parent));
 }
@@ -913,9 +924,10 @@ void Tests(const fs::path &root)
     Zip(root / "legacy.vxp", root / "fixture.3mm", "caf\xe9.3cn");
     auto legacy = V::ReadPackage(V::WholeFile(root / "legacy.vxp"));
     Check(legacy.members.back().name == "caf\xe9.3cn");
-    // Corrupt the content CRC in the central directory, leaving CFG readable.
+    // Corrupt the thumbnail CRC, leaving the CFG and first extracted member readable.
     auto damaged = Read(root / "fixture.vxp");
     auto central = damaged.find(std::string("PK\1\2", 4));
+    central = damaged.find(std::string("PK\1\2", 4), central + 4);
     central = damaged.find(std::string("PK\1\2", 4), central + 4);
     Check(central != std::string::npos && central + 16 < damaged.size());
     damaged[central + 16] ^= 1;
@@ -928,8 +940,26 @@ void Tests(const fs::path &root)
         V::AppendDependency(*damagedDependencies, package.name, V::WholeFile(root / "crc.vxp"));
         auto damagedPackage = V::ReadRetainedPackage(*mm_vmm_dependency_list_at(damagedDependencies.get(), 0));
         auto work = V::CreateWorkingFiles(root / "crc-extract", "package-test-");
-        Check(mm_vmm_work_stage_package(work.get(), 0, damagedPackage.get(), nullptr, nullptr) == MM_VXP_OUTPUT_EXTRACT &&
-              fs::is_empty(fs::u8path(mm_vmm_work_directory(work.get()))));
+        const auto workspace = fs::u8path(mm_vmm_work_directory(work.get()));
+        int reported = 0;
+        const auto countClosed = [](void *context, const MMVxpMember *, const char *) -> int {
+            ++*static_cast<int *>(context);
+            return 1;
+        };
+        Check(mm_vmm_work_stage_package(work.get(), 0, damagedPackage.get(), countClosed, &reported) ==
+              MM_VXP_OUTPUT_EXTRACT && reported == 1 && fs::is_empty(workspace));
+
+        MMVmmStagedPackage previous{};
+        Check(mm_vmm_work_stage_package_catalog(work.get(), 1, retainedPackage.get(), &previous) == MM_VXP_OK);
+        const auto *previousContent = mm_vxp_files_find(previous.files, "fixture.3cn");
+        Check(previousContent != nullptr);
+        const auto previousPath = fs::u8path(previous.directory) / fs::u8path(previousContent->filename);
+        MMVmmStagedPackage output = previous;
+        Check(mm_vmm_work_stage_package_catalog(work.get(), 0, damagedPackage.get(), &output) ==
+              MM_VXP_OUTPUT_EXTRACT && output.directory == previous.directory && output.files == previous.files &&
+              !fs::exists(workspace / "package-0") && Read(previousPath) == movieBytes);
+        Check(mm_vmm_work_stage_package_catalog(work.get(), 0, retainedPackage.get(), &output) == MM_VXP_OK &&
+              fs::u8path(output.directory) == workspace / "package-0" && mm_vxp_files_count(output.files) == 2);
     }
     Check(fs::is_empty(root / "crc-extract"));
     StudioV3dmm::Store crcStore(root / "crc-store");

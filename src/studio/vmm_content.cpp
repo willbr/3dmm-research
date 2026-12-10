@@ -46,32 +46,9 @@ Installation PrivateInstallation(MMVmmWork &workspace, MMU32 slot, MMVmmPackage 
     result.name = metadata.name;
     result.author = metadata.author;
     result.archive = std::filesystem::u8path(mm_vmm_source_path(static_cast<MMVmmSource *>(row.archive)));
-    result.files = CreatePackageFiles();
-    struct Members
-    {
-        Installation &package;
-        std::exception_ptr error;
-    } members{result, {}};
-    const auto report = [](void *context, const MMVxpMember *member, const char *path) noexcept -> int {
-        auto &out = *static_cast<Members *>(context);
-        try
-        {
-            const auto physical = std::filesystem::u8path(path);
-            const auto filename = physical.filename().u8string();
-            out.package.memberDirectory = physical.parent_path();
-            const MMVxpFile row{member->name, filename.c_str(), "", "",
-                                {member->bytes.low, static_cast<MMI32>(member->bytes.high)}, 0};
-            if (!mm_vxp_files_append(out.package.files.get(), &row))
-                throw std::bad_alloc();
-            return 1;
-        }
-        catch (...) { out.error = std::current_exception(); return 0; }
-    };
-    const auto status = mm_vmm_work_stage_package(&workspace, slot, &package, report, &members);
-    if (members.error) std::rethrow_exception(members.error);
+    const auto status = mm_vmm_work_stage_package_catalog(&workspace, slot, &package, &result.staged);
     if (status == MM_VXP_MEMORY) throw std::bad_alloc();
     if (status != MM_VXP_OK) throw std::runtime_error(mm_vxp_error(status));
-    mm_vxp_files_sort(result.files.get());
     return result;
 }
 
@@ -162,6 +139,8 @@ int ReadMembers(void *context, const MMMoviePackageEntry *entry, MMVfsVisit *vis
     try
     {
         const auto &package = *static_cast<const Installation *>(entry->installation);
+        if (package.staged.files)
+            return mm_vxp_read_mounts(package.staged.files, package.staged.directory, visit, receiver);
         const auto directory = package.memberDirectory.u8string();
         return mm_vxp_read_mounts(package.files.get(), directory.c_str(), visit, receiver);
     }

@@ -17,8 +17,10 @@ struct Installation
     PackageFiles files;
     std::string shortName, error;
     std::filesystem::path memberDirectory;
+    MMVmmStagedPackage staged{}; // Borrowed from the movie's private workspace.
 
-    std::size_t MemberCount() const { return mm_vxp_files_member_count(files.get()); }
+    const MMVxpFiles *MemberFiles() const { return staged.files ? staged.files : files.get(); }
+    std::size_t MemberCount() const { return mm_vxp_files_member_count(MemberFiles()); }
     std::filesystem::path MemberPath(const std::string &name) const;
 };
 class Store
