@@ -6209,10 +6209,17 @@ skips missing files, retains changed and non-regular files, and retires
 the manifest after processing the owned records. Studio and Marcus bind
 the same file services.
 
-Next, move managed expansion staging and ownership manifest writing into
-C89. Preserve the existing manifest layout, archive checks, failure
-cleanup and generation publication order. Keep filesystem operations in
-the host binding.
+Managed expansion staging now runs in C89. It folds source names for
+lookup, rejects ambiguity, and checks each source before reserving a
+generation. It copies and validates archives in catalogue order and emits
+the ownership manifest only after collecting the staged sizes and digests.
+Failure cleanup removes the attempted files and the private directory.
+Studio and Marcus supply the native file services and use the existing
+verification before generation publication.
+
+Next, move managed expansion preference parsing, generation validation
+and settings JSON writing into C89. Preserve the stock defaults, exact
+stored fields and existing settings size limit.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

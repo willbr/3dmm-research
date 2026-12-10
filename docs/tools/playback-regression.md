@@ -49341,3 +49341,24 @@ Windows x86 and Linux x64. Both hosts reproduced the prior storyboard VMM
 seek image and matched the 32 retained retail scene-cut frame positions.
 Studio matched all four retail sound requests. Marcus was relaunched.
 Evidence is in `tmp/c89-managed-manifest`.
+
+### Stage managed expansions and write ownership manifests in C89 (10 December 2026)
+
+The pack lifecycle test staged all three managed pack definitions from
+synthetic archives, resolved a lowercased source filename, and matched
+each `pack.json` byte for byte against the established JSON layout. It
+rejected a bad final archive and removed the files already copied into
+the private staging directory.
+
+A standalone C consumer checked duplicate names and source limits before
+reservation, archive admission in catalogue order, and cleanup after
+archive and manifest write failures. The emitted JSON matched the former
+C++ serializer with escaped text and sizes at `2^63` and `2^64 - 1`.
+
+Twenty-five selected x64 tests, nineteen x86 tests and nine Studio package
+workflow checks passed. Five VMM exports kept the same dependency names,
+order and archive hashes. The staging module compiled in strict C89 mode
+for Windows x86 and Linux x64. Both hosts reproduced the prior storyboard
+VMM seek image and matched the 32 retained retail scene-cut frame
+positions. Studio matched all four retail sound requests. Marcus was
+relaunched. Evidence is in `tmp/c89-managed-staging`.

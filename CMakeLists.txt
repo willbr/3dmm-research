@@ -549,7 +549,7 @@ set_target_properties(mm-package-json PROPERTIES C_STANDARD 90 C_STANDARD_REQUIR
 target_include_directories(mm-package-json PUBLIC "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src")
 target_link_libraries(mm-package-json PUBLIC package-sqlite PRIVATE mm-engine-c89)
 
-add_library(mm-managed-pack STATIC libraries/expansion/src/managed_pack.c)
+add_library(mm-managed-pack STATIC libraries/expansion/src/managed_pack.c libraries/expansion/src/managed_stage.c)
 set_target_properties(mm-managed-pack PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-managed-pack PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
 target_link_libraries(mm-managed-pack PUBLIC mm-engine-c89 PRIVATE mm-package-json)
@@ -570,7 +570,8 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
       -I "${PROJECT_SOURCE_DIR}/libraries/expansion/include"
       -I "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src" -isystem "${package_sqlite_SOURCE_DIR}"
-      -fsyntax-only "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_pack.c")
+      -fsyntax-only "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_pack.c"
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_stage.c")
   add_test(NAME nick-expansion-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"

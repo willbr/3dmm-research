@@ -25,6 +25,8 @@ extern "C"
         MM_MANAGED_BAD_RECORD,
         MM_MANAGED_FILE_CHANGED,
         MM_MANAGED_REMOVE_FAILED,
+        MM_MANAGED_AMBIGUOUS_SOURCE,
+        MM_MANAGED_INVALID_SOURCE,
         MM_MANAGED_HOST_ERROR
     } MMManagedResult;
 
@@ -71,6 +73,29 @@ extern "C"
     /* Process records in manifest order and retain changed files and links.
      * An owned-file failure leaves the manifest available for retry. */
     MMManagedResult mm_managed_cleanup(const MMManagedManifest *, const MMManagedServices *, size_t *kept);
+
+    typedef struct MMManagedStageServices
+    {
+        void *context;
+        int (*source_info)(void *, size_t source_index, MMManagedFileInfo *);
+        /* Reserve a private directory. Failure grants no ownership. */
+        int (*reserve)(void *);
+        int (*copy_file)(void *, size_t source_index, const char *name);
+        int (*validate_archive)(void *, const char *name, MMU32 max_packed_bytes);
+        int (*file_size)(void *, const char *name, MMWide *);
+        int (*hash_file)(void *, const char *name, char digest[MM_SHA256_TEXT_BYTES]);
+        int (*write_manifest)(void *, const char *text, size_t bytes);
+        /* Best-effort cleanup of this operation's attempted writes. */
+        void (*discard_file)(void *, const char *name);
+        void (*discard_directory)(void *);
+    } MMManagedStageServices;
+
+    /* Input names follow the host enumeration order and borrow the caller's
+     * storage. Validate every required source before reserving a directory.
+     * On an invalid source, detail is the borrowed canonical filename. */
+    MMManagedResult mm_managed_stage(const char *pack, const char *const *names, size_t count,
+                                     const char *const *inputs, size_t input_count, const MMManagedStageServices *,
+                                     const char **detail);
 
 #ifdef __cplusplus
 }

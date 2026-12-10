@@ -564,6 +564,10 @@ manifests. It requires the canonical filenames, keeps records in authored
 order, and reads full unsigned 64-bit sizes. It also drives installed-file
 inspection, staged digest verification, and owned-file cleanup. The shared
 Studio and Marcus store supplies file metadata, digests and removals.
+`managed_stage.c` selects the source archives, sequences staging and
+failure cleanup, and writes the ownership manifest in the existing JSON
+layout. The shared store enumerates native paths, reserves the generation,
+copies and opens the archives, and writes the completed manifest bytes.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

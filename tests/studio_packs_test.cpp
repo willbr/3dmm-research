@@ -47,6 +47,12 @@ void Write(const fs::path &path, const std::string &text)
     out << text;
     Check(bool(out));
 }
+std::string Read(const fs::path &path)
+{
+    std::ifstream stream(path, std::ios::binary);
+    Check(bool(stream));
+    return {std::istreambuf_iterator<char>(stream), {}};
+}
 void Fixture(const fs::path &path)
 {
     auto absolute = fs::absolute(path).string();
@@ -62,11 +68,7 @@ void Fixture(const fs::path &path)
 void ManifestValidation(Store &store, const Definition &def, const Preference &pref, const fs::path &installed)
 {
     const auto path = installed / "pack.json";
-    std::string original;
-    {
-        std::ifstream stream(path, std::ios::binary);
-        original.assign(std::istreambuf_iterator<char>(stream), {});
-    }
+    const auto original = Read(path);
     const auto sizeStart = original.find("\"size\": ") + sizeof("\"size\": ") - 1;
     const auto sizeEnd = original.find_first_not_of("0123456789", sizeStart);
     Check(sizeStart < sizeEnd && sizeEnd != std::string::npos);
@@ -98,6 +100,22 @@ void ManifestValidation(Store &store, const Definition &def, const Preference &p
     Check(fs::exists(installed / def.files.front()) && fs::exists(installed / def.files.back()));
     Write(path, original);
 }
+void ManifestBytes(const Definition &def, const fs::path &pending)
+{
+    std::string expected = "{\n  \"files\": [";
+    bool first = true;
+    for (const auto &name : def.files)
+    {
+        if (!first)
+            expected += ',';
+        first = false;
+        const auto path = pending / name;
+        expected += "\n    {\n      \"name\": \"" + name + "\",\n      \"sha256\": \"" + HashFile(path) +
+                    "\",\n      \"size\": " + std::to_string(fs::file_size(path)) + "\n    }";
+    }
+    expected += "\n  ],\n  \"pack\": \"" + std::string(def.key) + "\",\n  \"schema\": \"3dmm-managed-pack-1\"\n}\n";
+    Check(Read(pending / "pack.json") == expected);
+}
 void Lifecycle(const fs::path &root)
 {
     Check(Hash(nullptr, 0) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
@@ -119,12 +137,17 @@ void Lifecycle(const fs::path &root)
     {
         auto source = root / def.key;
         fs::create_directory(source);
+        auto firstSourceName = def.files.front();
+        for (auto &character : firstSourceName)
+            if (character >= 'A' && character <= 'Z')
+                character += 'a' - 'A';
         for (const auto &name : def.files)
-            fs::copy_file(root / "fixture.3cn", source / name);
+            fs::copy_file(root / "fixture.3cn", source / (name == def.files.front() ? firstSourceName : name));
         Write(source / "installer.exe", "unrelated source sentinel");
         auto stage = store.StageFolder(def.id, source);
         auto pending = stage.path;
         Check(fs::exists(pending / "pack.json") && !fs::exists(pending / "installer.exe"));
+        ManifestBytes(def, pending);
         store.Discard(stage);
         Check(!fs::exists(pending));
         stage = store.StageFolder(def.id, source);
@@ -135,7 +158,7 @@ void Lifecycle(const fs::path &root)
         auto info = store.Inspect(def.id, pref, true);
         Check(info.valid);
         auto installed = fs::u8path(info.path);
-        Check(HashFile(installed / def.files.front()) == HashFile(source / def.files.front()));
+        Check(HashFile(installed / def.files.front()) == HashFile(source / firstSourceName));
         if (def.id == Id::Nickelodeon)
             ManifestValidation(store, def, pref, installed);
         Write(installed / "my-file.txt", "preserve unknown files");
@@ -171,7 +194,7 @@ void Lifecycle(const fs::path &root)
         }
         Check(store.Remove(def.id, pref) == 0 && !fs::exists(lockedPath));
 #endif
-        Write(source / def.files.front(), "bad archive");
+        Write(source / def.files.back(), "bad archive");
         Reject([&] { store.StageFolder(def.id, source); });
         Check(fs::is_empty(root / "store/.pending"));
     }
