@@ -26,6 +26,7 @@ struct MMMoviePackageDocument
     MMMoviePackageState *state;
     void *native;
     MMMoviePackageSelection *selection, *previous;
+    MMVmmDependencyList *libraries;
     MMVfsPortableMounts *previous_mounts;
     MMWide activated;
     int bundled, changed, explicit_selection;
@@ -226,6 +227,7 @@ static void release_document(void *opaque)
     }
     discard_previous(document);
     mm_movie_package_selection_close(document->selection);
+    mm_vmm_dependency_list_close(document->libraries);
     state->host.release_document(document->native);
     free(document);
     mm_movie_package_state_close(state);
@@ -240,7 +242,7 @@ static int bundled(void *opaque)
 static int package(void *opaque, void *working, void *destination)
 {
     MMMoviePackageDocument *document = opaque;
-    if (!document->state->host.save(document->native, document->selection, working, destination))
+    if (!document->state->host.save(document->native, document->libraries, document->selection, working, destination))
         return 0;
     document->bundled = 1;
     return 1;
@@ -297,13 +299,14 @@ size_t mm_movie_package_active_count(const MMMoviePackageState *state)
 }
 
 MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *state, void *native, int is_bundled,
-                                           MMMoviePackageSelection *selection, void *context, MMMovieContainer *out,
-                                           int *mount_error)
+    MMMoviePackageSelection *selection, MMVmmDependencyList *libraries, void *context, MMMovieContainer *out,
+    int *mount_error)
 {
     MMMoviePackageDocument *document = calloc(1, sizeof(*document));
     if (!document)
         return MM_MOVIE_PACKAGE_MEMORY;
     document->selection = selection;
+    document->libraries = libraries;
     document->state = state;
     document->native = native;
     document->bundled = is_bundled;
@@ -404,13 +407,16 @@ MMVmmDependencyResult mm_movie_package_mount_defaults(MMVfs *vfs, const MMMovieP
 }
 
 MMVmmDependencyResult mm_movie_package_save_dependencies(const MMMoviePackageSelection *selection,
-    const char *const *libraries, size_t library_count, MMMoviePackageRetainArchive *retain, void *context,
+    const MMVmmDependencyList *libraries, MMMoviePackageRetainArchive *retain, void *context,
     MMVmmDependencyList *dependencies)
 {
     MMVmmEntry *entries;
     size_t *slots, count, i, selected;
     const size_t before = mm_vmm_dependency_list_count(dependencies);
+    const size_t library_count = libraries ? mm_vmm_dependency_list_count(libraries) : 0;
     MMVmmDependencyResult result;
+    if (libraries == dependencies)
+        return MM_VMM_DEPENDENCY_IO;
     if (library_count > (size_t)-1 - selection->count)
         return MM_VMM_DEPENDENCIES_MEMORY;
     count = library_count + selection->count;
@@ -423,19 +429,34 @@ MMVmmDependencyResult mm_movie_package_save_dependencies(const MMMoviePackageSel
         result = MM_VMM_DEPENDENCIES_MEMORY;
         goto done;
     }
-    for (i = 0; i < count; ++i)
+    for (i = 0; i < library_count; ++i)
     {
-        entries[i].name = i < library_count ? libraries[i] : mm_movie_package_selection_at(selection, i - library_count)->name;
+        const MMVmmRetainedDependency *library = mm_vmm_dependency_list_at(libraries, i);
+        if (library->archive || library->archive_length.low || library->archive_length.high)
+        {
+            result = MM_VMM_DEPENDENCY_IO;
+            goto done;
+        }
+        entries[i].name = library->name;
+        entries[i].name_length = library->name_length;
+    }
+    for (; i < count; ++i)
+    {
+        entries[i].name = mm_movie_package_selection_at(selection, i - library_count)->name;
         entries[i].name_length = strlen(entries[i].name);
     }
     result = mm_vmm_save_active_dependencies(entries, count, slots, &selected);
     for (i = 0; result == MM_VMM_DEPENDENCIES_OK && i < selected; ++i)
     {
         const size_t slot = slots[i];
-        if (slot == MM_VMM_SAVE_BASE || slot < library_count)
+        if (slot == MM_VMM_SAVE_BASE)
         {
-            const char *name = slot == MM_VMM_SAVE_BASE ? mm_vmm_library_name(MM_VMM_BASE_LIBRARY) : libraries[slot];
-            if (!mm_vmm_dependency_list_add_library(dependencies, name))
+            if (!mm_vmm_dependency_list_add_library(dependencies, mm_vmm_library_name(MM_VMM_BASE_LIBRARY)))
+                result = MM_VMM_DEPENDENCIES_MEMORY;
+        }
+        else if (slot < library_count)
+        {
+            if (!mm_vmm_dependency_list_add_library_counted(dependencies, entries[slot].name, entries[slot].name_length))
                 result = MM_VMM_DEPENDENCIES_MEMORY;
         }
         else if (!retain(context, mm_movie_package_selection_at(selection, slot - library_count), dependencies))

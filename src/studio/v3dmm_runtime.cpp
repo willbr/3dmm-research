@@ -84,9 +84,8 @@ void CheckActivation(MMMoviePackageResult status, const PackageFileAccess &files
     if (status == MM_MOVIE_PACKAGE_MOUNT_FAILED)
         throw std::runtime_error("Cannot activate the movie's portable packages");
 }
-bool LibraryAvailable(const char *name)
+bool LibraryAvailable(MMVmmLibrary library)
 {
-    const auto library = mm_vmm_library_id(name);
     if (library == MM_VMM_BASE_LIBRARY)
         return true;
     if (library == MM_VMM_UNKNOWN_LIBRARY)
@@ -98,36 +97,48 @@ bool LibraryAvailable(const char *name)
         return std::string(product.sourceId.begin(), product.sourceId.end()) == source;
     });
 }
-struct NativeDocument
+
+V::DependencyList StockLibraries()
 {
-    std::vector<std::string> libraries;
-    V::WorkingFiles workingFiles{nullptr, mm_vmm_work_close};
-    bool Save(const MMMoviePackageSelection &selection, const MMFilenameValue *movie,
-              const MMFilenameValue *destination) const
+    auto libraries = V::CreateDependencies();
+    std::exception_ptr error;
+    const auto available = [](void *context, MMVmmLibrary library) noexcept -> int {
+        try { return LibraryAvailable(library); }
+        catch (...)
+        {
+            *static_cast<std::exception_ptr *>(context) = std::current_exception();
+            return -1;
+        }
+    };
+    const auto status = mm_vmm_append_available_stock(libraries.get(), available, &error);
+    if (error) std::rethrow_exception(error);
+    if (status != MM_VMM_DEPENDENCIES_OK) throw std::bad_alloc();
+    return libraries;
+}
+
+int SavePackage(void *, const MMVmmDependencyList *libraries, const MMMoviePackageSelection *selection,
+                void *working, void *output)
+{
+    try
     {
-        try
-        {
-            if (!movie || !destination || destination->state->type != MM_SAVE_BUNDLE)
-                throw std::runtime_error("This movie uses V3DMM content. Save it with a .vmm filename.");
-            const auto dependencies = ActiveMovieDependencies(libraries, selection);
-            V::PublishBundle(Path(movie), *dependencies, Path(destination));
-            return true;
-        }
-        catch (const std::exception &error)
-        {
-            Report(error);
-            return false;
-        }
+        const auto *movie = static_cast<const MMFilenameValue *>(working);
+        const auto *destination = static_cast<const MMFilenameValue *>(output);
+        if (!movie || !destination || destination->state->type != MM_SAVE_BUNDLE)
+            throw std::runtime_error("This movie uses V3DMM content. Save it with a .vmm filename.");
+        const auto dependencies = ActiveMovieDependencies(libraries, *selection);
+        V::PublishBundle(Path(movie), *dependencies, Path(destination));
+        return 1;
     }
-};
+    catch (const std::exception &error)
+    {
+        Report(error);
+        return 0;
+    }
+}
 
 const MMMoviePackageHost packageHost = {
     PackageFileAccess::Services(true), ResolvePackageId, ReleaseMovieInstallation,
-    [](void *document) { delete static_cast<NativeDocument *>(document); },
-    [](void *document, const MMMoviePackageSelection *selection, void *working, void *destination) -> int {
-        return static_cast<NativeDocument *>(document)->Save(*selection,
-            static_cast<const MMFilenameValue *>(working), static_cast<const MMFilenameValue *>(destination));
-    },
+    [](void *work) { mm_vmm_work_close(static_cast<MMVmmWork *>(work)); }, SavePackage,
     [] {
         if (vptagm)
             vptagm->InvalidateSource(6);
@@ -146,30 +157,25 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
         std::optional<V::Bundle> bundle;
         if (original)
             bundle = V::OpenBundle(Path(static_cast<const MMFilenameValue *>(original)), *bundled != 0);
-        auto document = std::make_unique<NativeDocument>();
+        V::WorkingFiles workingFiles(nullptr, mm_vmm_work_close);
         MovieSelection selection(nullptr, mm_movie_package_selection_close);
         if (!bundle)
             selection = DefaultMoviePackages(store.get());
         // Preserve legacy library dependencies, even when a movie does not use
         // every enabled pack. Portable exports must never embed these packs.
-        for (int id = MM_VMM_NICKELODEON; id < MM_VMM_LIBRARY_COUNT; ++id)
-        {
-            const auto name = mm_vmm_library_name(static_cast<MMVmmLibrary>(id));
-            if (LibraryAvailable(name))
-                document->libraries.push_back(name);
-        }
+        auto libraries = StockLibraries();
         if (bundle)
         {
             if (!working)
                 throw std::runtime_error("VMM working path is unavailable");
             // A VMM records its own applied set. Installed/default packages
             // from another movie must not silently reappear in this document.
-            auto resolved = ResolveMoviePackages(*bundle->dependencies, LibraryAvailable, [] { return store.get(); });
-            selection = std::move(resolved.portable);
-            document->libraries.insert(document->libraries.end(), resolved.libraries.begin(), resolved.libraries.end());
+            selection = ResolveMoviePackages(*bundle->dependencies,
+                [](const char *name) { return LibraryAvailable(mm_vmm_library_id(name)); },
+                [] { return store.get(); }, libraries.get());
             const auto work = store->Root() / "work";
             fs::create_directories(work);
-            const auto staged = V::PrepareWorkingMovie(document->workingFiles, work, "", bundle->movie);
+            const auto staged = V::PrepareWorkingMovie(workingFiles, work, "", bundle->movie);
             String path;
             if (!StudioPacks::SetText(&path, staged.u8string()) ||
                 !mm_native_filename_build(static_cast<MMFilenameValue *>(working), path.Psz(), MM_FILENAME_NIL))
@@ -177,10 +183,11 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
         }
         PackageFileAccess files{ValidatePackagePath, {}};
         int mountError = MM_VFS_OK;
-        const auto status = mm_movie_package_open(packageState.get(), document.get(), bundle.has_value(),
-                                                  selection.get(), &files, result, &mountError);
+        const auto status = mm_movie_package_open(packageState.get(), workingFiles.get(), bundle.has_value(),
+            selection.get(), libraries.get(), &files, result, &mountError);
         CheckActivation(status, files, mountError);
-        document.release();
+        workingFiles.release();
+        libraries.release();
         selection.release();
         *bundled = bundle.has_value();
         return true;

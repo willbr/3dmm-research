@@ -52,7 +52,8 @@ typedef struct MMMoviePackageHost
     int (*resolve)(void *context, const char *id, MMMoviePackageEntry *);
     void (*release_installation)(void *);
     void (*release_document)(void *);
-    int (*save)(void *document, const MMMoviePackageSelection *, void *working, void *destination);
+    int (*save)(void *document, const MMVmmDependencyList *libraries, const MMMoviePackageSelection *,
+                void *working, void *destination);
     void (*invalidate)(void);
 } MMMoviePackageHost;
 
@@ -79,7 +80,8 @@ MMMoviePackageResult mm_movie_package_select_defaults(const MMMoviePackageCatalo
 /* The VFS is borrowed. The state owns the active selection and is retained by
  * its documents. Defaults consumes a selection on CHANGED. Open consumes
  * a selection on CHANGED or UNCHANGED. Only a successful
- * open consumes the native document and publishes the movie container.
+ * open consumes the native document and its optional external library list
+ * and publishes the movie container.
  * Optional mount_error receives the MM_VFS status only on MOUNT_FAILED. */
 MMMoviePackageState *mm_movie_package_state_create(MMVfs *, const MMMoviePackageHost *);
 void mm_movie_package_state_close(MMMoviePackageState *);
@@ -87,7 +89,7 @@ MMMoviePackageResult mm_movie_package_defaults(MMMoviePackageState *, MMMoviePac
                                                int *mount_error);
 size_t mm_movie_package_active_count(const MMMoviePackageState *);
 MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *, void *document, int bundled,
-                                           MMMoviePackageSelection *, void *context, MMMovieContainer *, int *mount_error);
+    MMMoviePackageSelection *, MMVmmDependencyList *libraries, void *context, MMMovieContainer *, int *mount_error);
 /* Resolve and mount the requested IDs in order. Reject missing or duplicate IDs
  * and leave the document and mounts intact on error. */
 MMMoviePackageResult mm_movie_package_apply(MMMoviePackageDocument *, const char *const *ids, size_t count,
@@ -104,10 +106,11 @@ typedef int MMMoviePackageRetainArchive(void *, const MMMoviePackageEntry *, MMV
 MMVmmDependencyResult mm_movie_package_mount_defaults(MMVfs *, const MMMoviePackageSelection *, MMVmmDependencyList *,
     const MMMoviePackageFiles *, MMMoviePackageRetainArchive *, void *context, int *mount_error);
 
-/* Select base, libraries and packages by display name in VMM order. A failed
- * write plan rolls back its appended entries. */
+/* Select base, libraries and packages by display name in VMM order. The
+ * optional library list contains external declarations. A failed plan rolls
+ * back its appended entries. The output and input lists must be distinct. */
 MMVmmDependencyResult mm_movie_package_save_dependencies(const MMMoviePackageSelection *,
-    const char *const *libraries, size_t library_count, MMMoviePackageRetainArchive *, void *, MMVmmDependencyList *);
+    const MMVmmDependencyList *libraries, MMMoviePackageRetainArchive *, void *, MMVmmDependencyList *);
 
 #ifdef __cplusplus
 }

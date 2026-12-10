@@ -3525,6 +3525,12 @@ The file bindings supply member paths and sizes. The native owners publish
 selections and dependency additions only after a successful mount, and
 return the VFS failure to the caller for diagnostics.
 
+Studio's native movie document owns its working movie workspace and external
+library declarations. The dependency resolver appends authored declarations
+to the native stock list and rolls back those additions on failure. The
+VMM save planner uses the retained names directly and preserves the first
+occurrence of each case-insensitive name after the base declaration.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

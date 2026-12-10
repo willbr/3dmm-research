@@ -10,7 +10,7 @@ typedef struct Fixture
     size_t catalog_count, kept_count;
     const char *kept[4], *pending;
     size_t selections[4];
-    int available, writable, opened, selected, checked, externals, inspected;
+    int available, writable, opened, selected, checked, inspected;
 } Fixture;
 
 static int library_available(void *context, size_t index)
@@ -21,12 +21,13 @@ static int library_available(void *context, size_t index)
     return f->available;
 }
 
-static int external(void *context, size_t index)
+static int stock_available(void *context, MMVmmLibrary library)
 {
-    Fixture *f = (Fixture *)context;
-    assert(index == 1 && f->checked == 1);
-    ++f->externals;
-    return 1;
+    const MMVmmLibrary unavailable = *(const MMVmmLibrary *)context;
+    assert(library != MM_VMM_BASE_LIBRARY);
+    if (library == unavailable)
+        return -1;
+    return library != MM_VMM_DORAEMON;
 }
 
 static int open_catalog(void *context)
@@ -83,7 +84,7 @@ static int keep(void *context)
 static const Fixture initial = {
     {{"Stage", "First"}, {"Other", "Old"}},
     {{"stage", "FIRST"}, {NULL, NULL}, {"STAGE", "Second"}, {NULL, NULL}},
-    2, 0, {NULL}, NULL, {0}, 1, 0, 0, 0, 0, 0, 0
+    2, 0, {NULL}, NULL, {0}, 1, 0, 0, 0, 0, 0
 };
 
 typedef struct SaveFixture
@@ -231,9 +232,19 @@ int main(void)
     MMVmmReader reader = {NULL, {sizeof(bundle_bytes) - 1, 0}, read_bundle};
     MMVmmInputArchives archives = {NULL, retain_bundle_range, release_range};
     MMVmmRetainedBundle bundle = {0};
+    MMVmmDependencyList *libraries = mm_vmm_dependency_list_create(NULL);
+    MMVmmLibrary unavailable = MM_VMM_EXPANSION_PACK;
     size_t failed;
-    MMVmmDependencyServices io = {NULL, library_available, external, open_catalog, installed,
+    MMVmmDependencyServices io = {NULL, library_available, open_catalog, installed,
         embedded, select_package, kept_name, keep};
+    assert(libraries);
+    assert(mm_vmm_append_available_stock(libraries, stock_available, &unavailable) == MM_VMM_DEPENDENCY_IO);
+    assert(!mm_vmm_dependency_list_count(libraries));
+    unavailable = MM_VMM_UNKNOWN_LIBRARY;
+    assert(mm_vmm_append_available_stock(libraries, stock_available, &unavailable) == MM_VMM_DEPENDENCIES_OK);
+    assert(mm_vmm_dependency_list_count(libraries) == 2 &&
+           !strcmp(mm_vmm_dependency_list_at(libraries, 0)->name, "Nickelodeon") &&
+           !strcmp(mm_vmm_dependency_list_at(libraries, 1)->name, "3DMM Expansion Pack"));
     reader.context = archives.context = &input;
     test_bundle_open(&reader, &archives);
     memset(&input, 0, sizeof(input));
@@ -246,30 +257,37 @@ int main(void)
            !mm_vmm_dependency_list_at(bundle.dependencies, 1)->archive);
     io.context = &f;
     f = initial;
-    assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_PRIVATE_CONTENT, &io, &failed) == MM_VMM_DEPENDENCIES_OK);
-    assert(failed == 4 && f.checked == 1 && f.externals == 1 && f.inspected == 2);
+    assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_PRIVATE_CONTENT, &io, NULL, &failed) ==
+           MM_VMM_DEPENDENCIES_OK);
+    assert(failed == 4 && f.checked == 1 && f.inspected == 2 && mm_vmm_dependency_list_count(libraries) == 2);
     assert(f.kept_count == 3 && f.selections[0] == 0 && f.selections[1] == MM_VMM_NO_CATALOG_ENTRY && f.selections[2] == 1);
     assert(!strcmp(f.kept[0], "Stage") && !strcmp(f.kept[1], "STAGE") && !strcmp(f.kept[2], "Other"));
 
     f = initial;
     f.writable = 1;
     f.available = 0;
-    assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_WRITABLE_CATALOG, &io, &failed) == MM_VMM_LIBRARY_MISSING);
-    assert(failed == 1 && !f.opened && !f.selected && !f.inspected && !f.externals);
+    assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_WRITABLE_CATALOG, &io, libraries, &failed) ==
+           MM_VMM_LIBRARY_MISSING);
+    assert(failed == 1 && !f.opened && !f.selected && !f.inspected && mm_vmm_dependency_list_count(libraries) == 2);
 
     f = initial;
     f.writable = 1;
     f.catalog[0] = f.catalog[1];
     f.catalog_count = 1;
-    assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_WRITABLE_CATALOG, &io, &failed) == MM_VMM_DEPENDENCIES_OK);
-    assert(f.inspected == 1 && f.checked == 1 && f.externals == 1 && f.selected == 3);
+    assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_WRITABLE_CATALOG, &io, libraries, &failed) ==
+           MM_VMM_DEPENDENCIES_OK);
+    assert(f.inspected == 1 && f.checked == 1 && f.selected == 3 && mm_vmm_dependency_list_count(libraries) == 3);
+    assert(!strcmp(mm_vmm_dependency_list_at(libraries, 2)->name, "Stock") &&
+           !mm_vmm_dependency_list_at(libraries, 2)->archive_length.low);
     assert(f.kept_count == 2 && f.selections[0] == MM_VMM_NO_CATALOG_ENTRY && f.selections[1] == 1 && f.selections[2] == 0);
     assert(!strcmp(f.kept[0], "stage") && !strcmp(f.kept[1], "Other"));
 
     f = initial;
     f.embedded[2].name = "Wrong package";
-    assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_PRIVATE_CONTENT, &io, &failed) == MM_VMM_PACKAGE_NAME_MISMATCH);
-    assert(failed == 2 && f.selected == 1 && f.inspected == 2);
+    assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_PRIVATE_CONTENT, &io, libraries, &failed) ==
+           MM_VMM_PACKAGE_NAME_MISMATCH);
+    assert(failed == 2 && f.selected == 1 && f.inspected == 2 && mm_vmm_dependency_list_count(libraries) == 3);
+    mm_vmm_dependency_list_close(libraries);
     mm_vmm_dependency_list_close(bundle.dependencies);
     assert(input.released[0] == 1 && input.released[1] == 1 && input.released[2] == 1);
     test_save();

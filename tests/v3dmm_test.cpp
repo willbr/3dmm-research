@@ -237,14 +237,19 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     Check(bool(selection));
     for (const auto &row : rows)
         Check(mm_movie_package_selection_append(selection.get(), &row));
-    auto dependencies = StudioV3dmm::ActiveMovieDependencies({"Doraemon", "doraemon", "3DMM"}, *selection);
+    const auto libraries = V::CreateDependencies();
+    Check(mm_vmm_dependency_list_add_library(libraries.get(), "Doraemon") &&
+          mm_vmm_dependency_list_add_library(libraries.get(), "doraemon") &&
+          mm_vmm_dependency_list_add_library(libraries.get(), "3DMM") &&
+          mm_vmm_dependency_list_add_library(libraries.get(), "Pack\xe9"));
+    auto dependencies = StudioV3dmm::ActiveMovieDependencies(libraries.get(), *selection);
     const auto movie = V::WholeFile(root / "fixture.3mm");
     const auto output = root / "studio-publication.vmm";
     V::WriteBundle(movie, *dependencies, output);
     const auto written = V::ReadBundle(output);
-    Check(written.DependencyCount() == 3 && written.DependencyAt(0).name == "3dmm" &&
-          written.DependencyAt(1).name == "Doraemon" && written.DependencyAt(2).name == name &&
-          V::ReadPackage(written.DependencyAt(2).archive).name == name);
+    Check(written.DependencyCount() == 4 && written.DependencyAt(0).name == "3dmm" &&
+          written.DependencyAt(1).name == "Doraemon" && written.DependencyAt(2).name == "Pack\xe9" &&
+          written.DependencyAt(3).name == name && V::ReadPackage(written.DependencyAt(3).archive).name == name);
 
     const auto alias = root / "alias";
     fs::create_directory(alias);

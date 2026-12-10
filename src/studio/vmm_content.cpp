@@ -59,7 +59,7 @@ struct MoviePackageProvider
     Store *catalog = nullptr;
     V::RetainedPackage embedded;
     std::unique_ptr<Installation> pending;
-    MoviePackages result;
+    MovieSelection result{nullptr, mm_movie_package_selection_close};
     std::exception_ptr error;
 
     const MMVmmRetainedDependency &Row(std::size_t slot) const
@@ -77,15 +77,6 @@ struct MoviePackageProvider
     {
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] { return self.libraryAvailable(self.Row(i).name); });
-    }
-    static int External(void *context, std::size_t i)
-    {
-        auto &self = *static_cast<MoviePackageProvider *>(context);
-        return self.Call([&] {
-            const auto &row = self.Row(i);
-            self.result.libraries.emplace_back(row.name, row.name_length);
-            return 1;
-        });
     }
     static int Open(void *context)
     {
@@ -131,7 +122,7 @@ struct MoviePackageProvider
     }
     static const char *KeptName(void *context, std::size_t index)
     {
-        const auto &selection = static_cast<MoviePackageProvider *>(context)->result.portable;
+        const auto &selection = static_cast<MoviePackageProvider *>(context)->result;
         return mm_movie_package_selection_at(selection.get(), index)->name;
     }
     static int Keep(void *context)
@@ -139,7 +130,7 @@ struct MoviePackageProvider
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
             const MMMoviePackageEntry row{self.pending->hash.c_str(), self.pending->name.c_str(), self.pending.get()};
-            if (!mm_movie_package_selection_append(self.result.portable.get(), &row))
+            if (!mm_movie_package_selection_append(self.result.get(), &row))
                 throw std::bad_alloc();
             self.pending.release();
             return 1;
@@ -212,15 +203,12 @@ void ReleaseMovieInstallation(void *installation)
     delete static_cast<Installation *>(installation);
 }
 
-V::DependencyList ActiveMovieDependencies(const std::vector<std::string> &libraries,
+V::DependencyList ActiveMovieDependencies(const MMVmmDependencyList *libraries,
                                            const MMMoviePackageSelection &portable)
 {
-    std::vector<const char *> names;
-    names.reserve(libraries.size());
-    for (const auto &name : libraries) names.push_back(name.c_str());
     auto output = V::CreateDependencies();
     PackageFileAccess files;
-    const auto status = mm_movie_package_save_dependencies(&portable, names.data(), names.size(),
+    const auto status = mm_movie_package_save_dependencies(&portable, libraries,
         RetainPackageArchive, &files, output.get());
     if (files.error) std::rethrow_exception(files.error);
     if (status != MM_VMM_DEPENDENCIES_OK)
@@ -228,20 +216,21 @@ V::DependencyList ActiveMovieDependencies(const std::vector<std::string> &librar
     return output;
 }
 
-MoviePackages ResolveMoviePackages(const MMVmmDependencyList &dependencies,
-                                  const std::function<bool(const char *)> &libraryAvailable,
-                                  const std::function<Store *()> &openCatalog, MMVmmWork *privateWorkspace)
+MovieSelection ResolveMoviePackages(const MMVmmDependencyList &dependencies,
+                                    const std::function<bool(const char *)> &libraryAvailable,
+                                    const std::function<Store *()> &openCatalog, MMVmmDependencyList *libraries,
+                                    MMVmmWork *privateWorkspace)
 {
-    MoviePackageProvider provider{dependencies, libraryAvailable, openCatalog, privateWorkspace,
-                                  nullptr, {nullptr, mm_vmm_package_close}, {}, {}, {}};
-    provider.result.portable.reset(mm_movie_package_selection_create(ReleaseMovieInstallation));
-    if (!provider.result.portable) throw std::bad_alloc();
-    const MMVmmDependencyServices services = {&provider, MoviePackageProvider::Library, MoviePackageProvider::External,
+    MoviePackageProvider provider{dependencies, libraryAvailable, openCatalog, privateWorkspace, nullptr,
+        {nullptr, mm_vmm_package_close}, {}, {nullptr, mm_movie_package_selection_close}, {}};
+    provider.result.reset(mm_movie_package_selection_create(ReleaseMovieInstallation));
+    if (!provider.result) throw std::bad_alloc();
+    const MMVmmDependencyServices services = {&provider, MoviePackageProvider::Library,
         MoviePackageProvider::Open, MoviePackageProvider::Installed, MoviePackageProvider::Embedded,
         MoviePackageProvider::Select, MoviePackageProvider::KeptName, MoviePackageProvider::Keep};
     const auto mode = privateWorkspace ? MM_VMM_PRIVATE_CONTENT : MM_VMM_WRITABLE_CATALOG;
     std::size_t failed;
-    const auto status = mm_vmm_resolve_dependencies(&dependencies, mode, &services, &failed);
+    const auto status = mm_vmm_resolve_dependencies(&dependencies, mode, &services, libraries, &failed);
     if (provider.error) std::rethrow_exception(provider.error);
     if (status == MM_VMM_LIBRARY_MISSING)
     {
@@ -253,6 +242,7 @@ MoviePackages ResolveMoviePackages(const MMVmmDependencyList &dependencies,
     }
     if (status == MM_VMM_PACKAGE_NAME_MISMATCH)
         throw std::runtime_error("Embedded VXP name does not match its VMM dependency");
+    if (status == MM_VMM_DEPENDENCIES_MEMORY) throw std::bad_alloc();
     if (status != MM_VMM_DEPENDENCIES_OK) throw std::runtime_error("Cannot resolve VMM dependencies");
     return std::move(provider.result);
 }

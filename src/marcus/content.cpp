@@ -146,10 +146,10 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
             auto &state = *static_cast<InputHost *>(p);
             try
             {
-                const auto resolved = StudioV3dmm::ResolveMoviePackages(*dependencies,
+                const auto selection = StudioV3dmm::ResolveMoviePackages(*dependencies,
                     [&](const char *name) { return state.files.Mounted(C::SourceKey(name)); },
-                    [&] { state.content.Catalog(); return state.content.packages.get(); }, work);
-                StudioV3dmm::MountMoviePackages(state.files, *resolved.portable);
+                    [&] { state.content.Catalog(); return state.content.packages.get(); }, nullptr, work);
+                StudioV3dmm::MountMoviePackages(state.files, *selection);
                 return 1;
             }
             catch (...) { state.error = std::current_exception(); return 0; }

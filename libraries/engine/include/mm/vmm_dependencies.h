@@ -39,7 +39,6 @@ typedef struct MMVmmDependencyServices
     /* Callbacks use dependency indices in the original VMM order. Return
      * nonzero on success except installed, where zero ends enumeration. */
     int (*library_available)(void *, size_t dependency);
-    int (*external)(void *, size_t dependency);
     int (*open_catalog)(void *);
     int (*installed)(void *, size_t slot, MMVmmPackageIdentity *);
     int (*embedded)(void *, size_t dependency, MMVmmPackageIdentity *);
@@ -56,9 +55,11 @@ typedef struct MMVmmDependencyServices
  * Installed and embedded identities are borrowed until the next operation
  * that can change their respective providers. Keep the selection private
  * until success. Imports performed by a writable catalog remain installed.
+ * Optionally append the external declarations in authored order to a separate
+ * list. Failure preserves the rows that were already in that list.
  * On a row failure failed receives its original index, otherwise count. */
 MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmDependencyList *, MMVmmCatalogMode,
-                                                   const MMVmmDependencyServices *, size_t *failed);
+    const MMVmmDependencyServices *, MMVmmDependencyList *external, size_t *failed);
 
 typedef enum MMVmmLibrary
 {
@@ -72,6 +73,11 @@ typedef enum MMVmmLibrary
 
 const char *mm_vmm_library_name(MMVmmLibrary);
 MMVmmLibrary mm_vmm_library_id(const char *);
+/* Append available stock expansion declarations in library order. The
+ * availability callback returns one, zero or a negative status on failure.
+ * The base library is emitted separately by the save planner. */
+typedef int MMVmmStockAvailable(void *, MMVmmLibrary);
+MMVmmDependencyResult mm_vmm_append_available_stock(MMVmmDependencyList *, MMVmmStockAvailable *, void *);
 
 typedef struct MMVmmRetainedDependency
 {
@@ -89,6 +95,7 @@ MMVmmDependencyList *mm_vmm_dependency_list_create(void (*release_archive)(void 
 void mm_vmm_dependency_list_close(MMVmmDependencyList *);
 int mm_vmm_dependency_list_append(MMVmmDependencyList *, const MMVmmRetainedDependency *);
 int mm_vmm_dependency_list_add_library(MMVmmDependencyList *, const char *name);
+int mm_vmm_dependency_list_add_library_counted(MMVmmDependencyList *, const char *name, size_t length);
 void mm_vmm_dependency_list_truncate(MMVmmDependencyList *, size_t count);
 size_t mm_vmm_dependency_list_count(const MMVmmDependencyList *);
 /* The view is borrowed until the next mutation. NULL ends enumeration. */

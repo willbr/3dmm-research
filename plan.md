@@ -5730,8 +5730,15 @@ transaction after retaining all selected archives. Failed activation keeps
 the existing mounts and reports the native VFS error. The host supplies
 package paths, sizes and Studio's filename validation.
 
-Next, store Studio's external library declarations in the native document
-and build its VMM save plan directly from the retained dependency rows.
+Studio's native movie document now owns the external library declarations.
+C89 collects available stock libraries in canonical order, then appends
+the authored external declarations. VMM save planning reads the counted
+native rows directly, preserving base-first order and the first spelling
+of repeated names. Studio also hands the working movie workspace directly to
+the native document.
+
+Next, move Studio's active-package VMM save transaction into the native
+document and let its file binding supply archive paths and diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

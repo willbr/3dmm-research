@@ -47280,3 +47280,28 @@ results matched suite `20261210T104155Z-661db5f8`. The existing sampled-audio
 and timing differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-package-activation`.
+
+## C89 Studio external library declarations (10 December 2026)
+
+Studio's native movie document now owns its external libraries and working
+movie workspace. The C89 resolver appends authored external names to the
+available stock libraries and rolls back additions on failure. The save
+planner reads the retained rows and keeps the first case-insensitive match
+in file order, after the base declaration. The tests covered stock order,
+authored rollback, a failed document open, counted names, and a legacy
+non-ASCII library name written to a VMM.
+
+All 44 selected SDL x64 checks and eight headless Marcus checks passed.
+The x86 package, dependency, strict C89, Marcus content and VMM checks also
+passed. Studio's nine workflow checks passed, all six VMM outputs matched
+the preceding build byte for byte, and both Studio working directories
+were empty after use. The Marcus non-ASCII workspace check reproduced six
+sound saves, 48 storyboard payloads and child links, seven seek images,
+four scene ranges and dependency order. Marcus relaunched after rebuilding.
+
+Retail suite `20261210T105519Z-7ba47dd6` completed all 18 runs, including
+12 fresh Studio and Marcus captures. All 136 seek results and 54 comparison
+results matched suite `20261210T104808Z-8f0c499c`. The existing sampled-audio
+and timing differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-studio-native-libraries`.

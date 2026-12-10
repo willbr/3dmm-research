@@ -85,9 +85,14 @@ int mm_vmm_dependency_list_append(MMVmmDependencyList *list, const MMVmmRetained
 
 int mm_vmm_dependency_list_add_library(MMVmmDependencyList *list, const char *name)
 {
+    return mm_vmm_dependency_list_add_library_counted(list, name, strlen(name));
+}
+
+int mm_vmm_dependency_list_add_library_counted(MMVmmDependencyList *list, const char *name, size_t length)
+{
     MMVmmRetainedDependency row = {0};
     row.name = name;
-    row.name_length = strlen(name);
+    row.name_length = length;
     return mm_vmm_dependency_list_append(list, &row);
 }
 
@@ -252,10 +257,11 @@ static int seen_name(const MMVmmDependencyServices *services, const char *name, 
 }
 
 MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmDependencyList *list, MMVmmCatalogMode mode,
-                                                   const MMVmmDependencyServices *services, size_t *failed)
+    const MMVmmDependencyServices *services, MMVmmDependencyList *external, size_t *failed)
 {
     const MMVmmRetainedDependency *entries = (const MMVmmRetainedDependency *)list->storage.buffers[0].data;
     const size_t count = list->count;
+    const size_t before = external ? external->count : 0;
     void *context = services->context;
     unsigned char *repeated = NULL;
     size_t i, kept = 0;
@@ -263,6 +269,8 @@ MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmDependencyList *lis
     const char *resolved_name;
     MMVmmDependencyResult status = MM_VMM_DEPENDENCIES_OK;
     *failed = count;
+    if (external == list)
+        return MM_VMM_DEPENDENCY_IO;
     if (writable)
     {
         for (i = 0; i < count; ++i)
@@ -283,7 +291,11 @@ MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmDependencyList *lis
         if (!has_archive(entries + i))
         {
             if (!writable && !services->library_available(context, i)) { status = MM_VMM_LIBRARY_MISSING; break; }
-            if (!services->external(context, i)) { status = MM_VMM_DEPENDENCY_IO; break; }
+            if (external && !mm_vmm_dependency_list_add_library_counted(external, entries[i].name, entries[i].name_length))
+            {
+                status = MM_VMM_DEPENDENCIES_MEMORY;
+                break;
+            }
             continue;
         }
         if (!catalog_open)
@@ -298,6 +310,8 @@ MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmDependencyList *lis
         ++kept;
     }
     free(repeated);
+    if (external && status != MM_VMM_DEPENDENCIES_OK)
+        mm_vmm_dependency_list_truncate(external, before);
     *failed = i;
     return status;
 }
@@ -315,6 +329,27 @@ MMVmmLibrary mm_vmm_library_id(const char *name)
     for (i = 0; i < MM_VMM_LIBRARY_COUNT; ++i)
         if (!mm_vxp_compare_names(name, library_names[i])) return (MMVmmLibrary)i;
     return MM_VMM_UNKNOWN_LIBRARY;
+}
+
+MMVmmDependencyResult mm_vmm_append_available_stock(MMVmmDependencyList *list, MMVmmStockAvailable *available, void *context)
+{
+    const size_t before = list->count;
+    MMVmmDependencyResult result = MM_VMM_DEPENDENCIES_OK;
+    int library;
+    for (library = MM_VMM_NICKELODEON; library < MM_VMM_LIBRARY_COUNT; ++library)
+    {
+        const int ready = available(context, (MMVmmLibrary)library);
+        if (ready < 0)
+            result = MM_VMM_DEPENDENCY_IO;
+        else if (ready && !mm_vmm_dependency_list_add_library(list, library_names[library]))
+            result = MM_VMM_DEPENDENCIES_MEMORY;
+        if (result != MM_VMM_DEPENDENCIES_OK)
+        {
+            mm_vmm_dependency_list_truncate(list, before);
+            break;
+        }
+    }
+    return result;
 }
 
 static int order_slots(const void *a, const void *b)
