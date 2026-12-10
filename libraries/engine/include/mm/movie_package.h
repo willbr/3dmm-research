@@ -3,6 +3,7 @@
 #define MM_ENGINE_MOVIE_PACKAGE_H
 #include "movie_publish.h"
 #include "movie_save.h"
+#include "movie_working_archive.h"
 #include "vmm_dependencies.h"
 #include "mm/content_vfs.h"
 
@@ -77,10 +78,9 @@ typedef struct MMMoviePackageHost
      * The returned ID and display name stay valid until release. */
     int (*resolve)(void *context, const char *id, MMMoviePackageEntry *);
     void (*release_installation)(void *);
-    void (*release_document)(void *);
     /* Validate the host names and lend UTF-8 paths and file services to one
      * synchronous write. Report the returned diagnostics before returning. */
-    int (*with_save_files)(void *document, void *working, void *destination, MMMoviePackageWrite *, void *);
+    int (*with_save_files)(void *working, void *destination, MMMoviePackageWrite *, void *);
     void (*invalidate)(void);
     /* Optional browser refresh after applying a new selection and marking the movie. */
     void (*refresh_browser)(void);
@@ -108,7 +108,7 @@ MMMoviePackageResult mm_movie_package_select_defaults(const MMMoviePackageCatalo
 /* The VFS is borrowed. The state owns the active selection and is retained by
  * its documents. Defaults consumes a selection on CHANGED. Open consumes
  * a selection on CHANGED or UNCHANGED. Only a successful
- * open consumes the native document and its optional external library list
+ * open consumes the working archive and its optional external library list
  * and publishes the movie container.
  * Optional mount_error receives the MM_VFS status only on MOUNT_FAILED. */
 MMMoviePackageState *mm_movie_package_state_create(MMVfs *, const MMMoviePackageHost *);
@@ -116,7 +116,7 @@ void mm_movie_package_state_close(MMMoviePackageState *);
 MMMoviePackageResult mm_movie_package_defaults(MMMoviePackageState *, MMMoviePackageSelection *, void *context,
                                                int *mount_error);
 size_t mm_movie_package_active_count(const MMMoviePackageState *);
-MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *, void *document, int bundled,
+MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *, MMMovieWorkingArchive *, int bundled,
     MMMoviePackageSelection *, MMVmmDependencyList *libraries, void *context, MMMovieContainer *, int *mount_error);
 /* Resolve and mount the requested IDs in order for the attached movie. A
  * change invalidates source data, marks the movie for autosave and refreshes

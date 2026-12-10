@@ -40,7 +40,7 @@ MMVmmResult marcus_movie_open_input(MarcusMovieOpenInput *out, const MarcusFileL
     const MarcusMoviePaths *paths = marcus_file_lease_movie_paths(selected);
     const char *origin = *paths->content_origin ? paths->content_origin : NULL;
     MarcusMovieOpenInput input = {0};
-    MMVmmMovieAdmission admitted;
+    MMVmmMovieAdmission admitted = {0};
     MMVmmAdmissionServices admission;
     MMVmmResult result;
     admission.context = services ? services->context : NULL;
@@ -54,7 +54,8 @@ MMVmmResult marcus_movie_open_input(MarcusMovieOpenInput *out, const MarcusFileL
     {
         input.bundled = 1;
         input.dependencies = admitted.dependencies;
-        input.archive = marcus_file_lease_take_movie_work(admitted.work, admitted.movie, input.selected);
+        admitted.dependencies = NULL;
+        input.archive = marcus_file_lease_take_archive(&admitted.archive, input.selected);
         if (!input.archive)
             result = MM_VMM_NO_MEMORY;
     }
@@ -66,8 +67,13 @@ MMVmmResult marcus_movie_open_input(MarcusMovieOpenInput *out, const MarcusFileL
                  mm_vmm_dependency_list_add_library(input.dependencies, mm_vmm_library_name(MM_VMM_BASE_LIBRARY))
                      ? MM_VMM_OK : MM_VMM_NO_MEMORY;
     }
+    mm_vmm_admission_close(&admitted);
     if (result == MM_VMM_OK)
+    {
+        MarcusMovieOpenInput previous = *out;
         *out = input;
+        marcus_movie_open_input_close(&previous);
+    }
     else
         marcus_movie_open_input_close(&input);
     return result;

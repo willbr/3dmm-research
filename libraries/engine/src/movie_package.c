@@ -24,7 +24,7 @@ struct MMMoviePackageState
 typedef struct MMMoviePackageDocument
 {
     MMMoviePackageState *state;
-    void *native;
+    MMMovieWorkingArchive archive;
     MMMoviePackageSelection *selection, *previous;
     MMVmmDependencyList *libraries;
     MMVfsPortableMounts *previous_mounts;
@@ -235,7 +235,7 @@ static void release_document(void *opaque)
     discard_previous(document);
     mm_movie_package_selection_close(document->selection);
     mm_vmm_dependency_list_close(document->libraries);
-    state->host.release_document(document->native);
+    mm_movie_working_archive_close(&document->archive);
     free(document);
     mm_movie_package_state_close(state);
 }
@@ -287,7 +287,7 @@ static int write_package(void *context, const MMMoviePackageSaveFiles *files, MM
 static int package(void *opaque, void *working, void *destination)
 {
     MMMoviePackageDocument *document = opaque;
-    if (!document->state->host.with_save_files(document->native, working, destination, write_package, document))
+    if (!document->state->host.with_save_files(working, destination, write_package, document))
         return 0;
     document->bundled = 1;
     return 1;
@@ -343,7 +343,7 @@ size_t mm_movie_package_active_count(const MMMoviePackageState *state)
     return state ? mm_movie_package_selection_count(state->active) : 0;
 }
 
-MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *state, void *native, int is_bundled,
+MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *state, MMMovieWorkingArchive *archive, int is_bundled,
     MMMoviePackageSelection *selection, MMVmmDependencyList *libraries, void *context, MMMovieContainer *out,
     int *mount_error)
 {
@@ -353,7 +353,6 @@ MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *state, void *nat
     document->selection = selection;
     document->libraries = libraries;
     document->state = state;
-    document->native = native;
     document->bundled = is_bundled;
     if (!same_selection(state->active, selection))
     {
@@ -368,6 +367,7 @@ MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *state, void *nat
         document->changed = 1;
         state->host.invalidate();
     }
+    mm_movie_working_archive_take(&document->archive, archive);
     ++state->references;
     out->document = document;
     out->services = &services;

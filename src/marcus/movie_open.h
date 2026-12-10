@@ -48,7 +48,8 @@ typedef struct MarcusMovieInputServices
 
 /* Resolve a plain input or a retained VMM and mount its authored packages
  * in staging. An edited movie can borrow the original VMM's dependencies.
- * Publish an owned input only on success. A null selected lease opens resources. */
+ * Zero-initialize the output before first use. Replace its owned leases only
+ * on success. A null selected lease opens resources. */
 MMVmmResult marcus_movie_open_input(MarcusMovieOpenInput *, const MarcusFileLease *, const MarcusMovieInputServices *);
 void marcus_movie_open_input_close(MarcusMovieOpenInput *);
 

@@ -3558,6 +3558,11 @@ the bundle while resolving its declarations and stages the working movie
 from that same open file. Studio imports before staging. Marcus stages
 before mounting private packages and can keep an edited inner archive.
 The returned workspace and dependency list transfer together on success.
+The workspace and its movie path move through `MMMovieWorkingArchive`.
+Studio's package document takes it after mounting succeeds. Marcus's file
+lease can also retain an edited input whose path sits outside the workspace.
+Replacement keeps an older workspace available to workers that have pinned
+its lease. The last owner removes the staged files and private directory.
 
 The VXP store publishes a native identity snapshot in SQLite catalogue order.
 The C89 resolver and default selection share those rows for display names,

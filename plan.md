@@ -5845,9 +5845,16 @@ prior session stays live until the candidate passes admission. Studio's actor
 roll call and Marcus's scene directory and actor limits are checked before
 publication. Both callers clear the retained session before its backing graph.
 
-Next, consolidate ownership of the working archives that back these sessions.
-Bring Studio's package workspace and Marcus's movie file lease through one
-native path while retaining their writable and private content setup policies.
+VMM admission now hands the working archive to Studio's package document
+and Marcus's file lease through the same C89 owner. Failed admission keeps
+the previous workspace and dependencies. A successful replacement releases
+them after publication, with Marcus retaining the workspace while a worker
+still holds its archive lease. Both hosts keep their content setup policies.
+
+Next, bring the opened working file into the shared session binding. Studio
+opens its named working cache and Marcus uses the retained archive reader.
+Unify their native file ownership while preserving writable and read-only
+access and each host's archive admission rules.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -154,6 +154,7 @@ void RejectBundleMount(const fs::path &movie)
     {
         std::string parent, workspace;
         bool movieStaged = false;
+        bool reject = true;
     } host{movie.parent_path().u8string(), {}, false};
     const MarcusMovieInputServices services{&host,
         [](void *p) -> const char * { return static_cast<Host *>(p)->parent.c_str(); },
@@ -165,7 +166,7 @@ void RejectBundleMount(const fs::path &movie)
                 state.movieStaged = fs::is_regular_file(fs::u8path(state.workspace) / "movie.3mm");
             }
             catch (...) {}
-            return MM_VMM_READ_FAILED;
+            return state.reject ? MM_VMM_READ_FAILED : MM_VMM_OK;
         }};
     struct Input : MarcusMovieOpenInput
     {
@@ -180,6 +181,17 @@ void RejectBundleMount(const fs::path &movie)
     Check(marcus_movie_open_input(&previous, selected.get(), &services) == MM_VMM_READ_FAILED);
     Check(!previous.selected && !previous.archive && previous.dependencies == dependencies);
     Check(host.movieStaged && !host.workspace.empty() && !fs::exists(fs::u8path(host.workspace)));
+
+    host.reject = false;
+    Check(marcus_movie_open_input(&previous, selected.get(), &services) == MM_VMM_OK && previous.bundled);
+    const auto extracted = fs::u8path(marcus_file_lease_path(previous.archive));
+    MarcusFileRef worker(static_cast<MarcusFileLease *>(marcus_file_lease_pin(previous.archive)),
+                         marcus_file_lease_release);
+    Check(fs::exists(extracted) && marcus_movie_open_input(&previous, nullptr, nullptr) == MM_VMM_OK);
+    Check(!previous.bundled && !previous.selected && !previous.archive &&
+          mm_vmm_dependency_list_count(previous.dependencies) == 1 && fs::exists(extracted));
+    worker.reset();
+    Check(!fs::exists(extracted.parent_path()) && fs::exists(movie));
 }
 
 void DeferredDependencies()

@@ -47801,3 +47801,32 @@ two-scene round trip. The same retail pixel, timing and audio differences
 were observed on both builds.
 
 Evidence is in `tmp/c89-session-binding`.
+
+## Shared C89 ownership for VMM working archives (10 December 2026)
+
+Studio's package document and Marcus's file lease now take the working
+archive from the same C89 admission record. Native tests cover failed
+mounts, replacement after a failed admission, retained edited movie paths,
+and removal after the last worker releases an older workspace.
+
+All 42 selected x64 checks passed, including V3DMM, portable-movie, Marcus
+content, player and playback tests. All five selected x86 checks passed.
+The five changed C sources compiled in strict C89 for Linux. Marcus
+rebuilt and relaunched. The isolated native save/load runs produced the
+same `.3MM`, the same 306,720-byte template trace and the same 18 trace
+fingerprints.
+
+Studio passed all nine VMM workflow checks. Its six VMM outputs, stock
+`.3MM` and three viewport captures matched the previous build byte for
+byte. The output stores had no private working files after close. Marcus
+matched scene metadata, state and pixels at five sampled and repeated
+seeks on the source-6 and storyboard VMMs. Both builds removed each
+private workspace on close and preserved the input files.
+
+Retail suite `20261210T143120Z-94f6f39a` completed all 24 runs with fresh
+Studio and Marcus captures. All 256 seek results and 72 comparison
+statuses matched the pre-change suite `20261210T143322Z-3f7a2d99`.
+Previously recorded retail differences and inconclusive comparisons
+repeated in both suites.
+
+Evidence is in `tmp/c89-working-archive-owner`.

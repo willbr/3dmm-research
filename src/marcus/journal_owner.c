@@ -41,7 +41,7 @@ struct MarcusFileLease
     MarcusMoviePaths paths;
     const struct MarcusBundledFonts *fonts;
     struct MarcusBundledFonts *owned_fonts;
-    MMVmmWork *work;
+    MMMovieWorkingArchive archive;
     MMMovieGeneratedSources generated;
 };
 
@@ -344,16 +344,17 @@ MarcusFileLease *marcus_file_lease_create(void *payload, void (*release)(void *)
     return marcus_file_lease_create_path(payload, release, NULL);
 }
 
-MarcusFileLease *marcus_file_lease_take_movie_work(MMVmmWork *work, const char *path, const MarcusFileLease *selected)
+MarcusFileLease *marcus_file_lease_take_archive(MMMovieWorkingArchive *archive, const MarcusFileLease *selected)
 {
     MarcusFileLease *lease = allocate_file_lease(0);
     if (!lease)
     {
-        mm_vmm_work_close(work);
+        mm_movie_working_archive_close(archive);
         return NULL;
     }
-    lease->work = work;
-    lease->paths.path = path;
+    mm_movie_working_archive_take(&lease->archive, archive);
+    if (lease->archive.path)
+        lease->paths.path = lease->archive.path;
     lease->payload = marcus_file_lease_pin(selected);
     lease->release = marcus_file_lease_release;
     return lease;
@@ -361,23 +362,25 @@ MarcusFileLease *marcus_file_lease_take_movie_work(MMVmmWork *work, const char *
 
 MarcusFileLease *marcus_file_lease_take_work(MMVmmWork *work, const char *path)
 {
-    return marcus_file_lease_take_movie_work(work, path, NULL);
+    MMMovieWorkingArchive archive = mm_vmm_work_archive(work, path);
+    return marcus_file_lease_take_archive(&archive, NULL);
 }
 
 MarcusFileLease *marcus_file_lease_take_input(MMVmmWork *work, const MarcusMoviePaths *paths,
                                             MarcusBundledFonts *fonts, const MarcusFileLease *parent)
 {
+    MMMovieWorkingArchive archive = mm_vmm_work_archive(work, NULL);
     MarcusFileLease *lease = marcus_file_lease_create_movie(marcus_file_lease_pin(parent), marcus_file_lease_release,
                                                           paths, fonts ? fonts : marcus_file_lease_fonts(parent));
     if (lease)
     {
-        lease->work = work;
+        mm_movie_working_archive_take(&lease->archive, &archive);
         lease->owned_fonts = fonts;
     }
     else
     {
         marcus_bundled_fonts_close(fonts);
-        mm_vmm_work_close(work);
+        mm_movie_working_archive_close(&archive);
     }
     return lease;
 }
@@ -457,7 +460,7 @@ void marcus_file_lease_release(void *value)
         marcus_bundled_fonts_close(lease->owned_fonts);
         if (lease->release)
             lease->release(lease->payload);
-        mm_vmm_work_close(lease->work);
+        mm_movie_working_archive_close(&lease->archive);
         marcus_file_lease_unobserve(lease);
     }
 }

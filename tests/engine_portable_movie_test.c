@@ -650,6 +650,13 @@ static int package_resolve(void *context, const char *id, MMMoviePackageEntry *o
 
 static void package_release_choice(void *selection) { ++((PackageChoice *)selection)->released; }
 static void package_release_document(void *document) { ++((PackageDocument *)document)->released; }
+static MMMovieWorkingArchive package_archive(PackageDocument *document)
+{
+    MMMovieWorkingArchive archive = {"working.3mm", NULL, package_release_document};
+    archive.owner = document;
+    return archive;
+}
+
 static void package_invalidate(void)
 {
     if (package_save_observer)
@@ -677,9 +684,9 @@ static MMMoviePublishResult package_publish(const char *working, const char *des
     return !strcmp(destination, "allowed.vmm") ? MM_MOVIE_PUBLISH_OK : MM_MOVIE_PUBLISH_REPLACE_FAILED;
 }
 
-static int package_save(void *native, void *working, void *destination, MMMoviePackageWrite *write, void *context)
+static int package_save(void *working, void *destination, MMMoviePackageWrite *write, void *context)
 {
-    PackageDocument *document = native;
+    PackageDocument *document = working;
     MMMoviePackageSaveFiles files = {"working.3mm", "rejected.vmm", NULL, NULL, NULL, NULL, NULL, package_publish};
     MMMoviePackageSaveResult result;
     int ok;
@@ -704,7 +711,7 @@ static MMMoviePackageSelection *package_selection(PackageChoice *choice)
 static void package_activation(void)
 {
     static const MMMoviePackageHost host = {
-        {package_members, package_size, 1}, package_resolve, package_release_choice, package_release_document,
+        {package_members, package_size, 1}, package_resolve, package_release_choice,
         package_save, package_invalidate, package_refresh_browser};
     MMVfs *vfs = mm_vfs_create(NULL);
     MMMoviePackageState *state = mm_movie_package_state_create(vfs, &host);
@@ -724,6 +731,7 @@ static void package_activation(void)
     const MMMoviePackageSelection *saved;
     const char *ids[2];
     PackageDocument failed = {0}, rejected = {0}, edited = {0}, old = {0}, latest = {0};
+    MMMovieWorkingArchive archive = package_archive(&failed);
     MMVfsMount other = {"stock.3cn", "stock"};
     int mount_error = MM_VFS_OK;
     assert(vfs && state && libraries);
@@ -741,15 +749,20 @@ static void package_activation(void)
     assert(mm_movie_package_defaults(state, failed_selection, &catalog, &mount_error) == MM_MOVIE_PACKAGE_MOUNT_FAILED);
     assert(mount_error == MM_VFS_IO && mm_movie_package_active_count(state) == 1 && !missing.released);
     mount_error = MM_VFS_OK;
-    assert(mm_movie_package_open(state, &failed, 1, failed_selection, libraries, &catalog, &candidate, &mount_error) ==
+    assert(mm_movie_package_open(state, &archive, 1, failed_selection, libraries, &catalog, &candidate, &mount_error) ==
            MM_MOVIE_PACKAGE_MOUNT_FAILED);
     assert(mount_error == MM_VFS_IO && !candidate.document && !candidate.services && !missing.released && !failed.released);
+    assert(archive.owner == &failed && archive.path && archive.release == package_release_document);
+    mm_movie_working_archive_close(&archive);
+    assert(failed.released == 1 && !archive.owner && !archive.path && !archive.release);
     mm_movie_package_selection_close(failed_selection);
     assert(missing.released == 1);
     assert(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "prop.3cn"), "default") && package_invalidations == 1);
 
-    assert(mm_movie_package_open(state, &rejected, 1, package_selection(&first), NULL, &catalog, &candidate, NULL) ==
+    archive = package_archive(&rejected);
+    assert(mm_movie_package_open(state, &archive, 1, package_selection(&first), NULL, &catalog, &candidate, NULL) ==
            MM_MOVIE_PACKAGE_CHANGED);
+    assert(!archive.owner && !archive.path && !archive.release && !rejected.released);
     assert(candidate.services->bundled(candidate.document) &&
            !strcmp(mm_vfs_resolve(vfs, "Virtual3DMM", "prop.3cn"), "first"));
     assert(mm_vfs_mount(vfs, "retail", &other, 1, 1) == MM_VFS_OK);
@@ -758,8 +771,10 @@ static void package_activation(void)
     assert(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "prop.3cn"), "default"));
     assert(!strcmp(mm_vfs_resolve(vfs, "retail", "stock.3cn"), "stock"));
 
-    assert(mm_movie_package_open(state, &edited, 0, package_selection(&same), libraries, &catalog, current, NULL) ==
+    archive = package_archive(&edited);
+    assert(mm_movie_package_open(state, &archive, 0, package_selection(&same), libraries, &catalog, current, NULL) ==
            MM_MOVIE_PACKAGE_UNCHANGED);
+    assert(!archive.owner && !archive.path && !archive.release && !edited.released);
     assert(!current->services->bundled(current->document) && !current->services->commit(current->document));
     saved = mm_movie_package_selection(&save);
     package_save_observer = &save;
@@ -808,9 +823,11 @@ static void package_activation(void)
     current->services->release(current->document);
     assert(edited.released == 1 && !mm_vfs_mounted(vfs, "v3dmm"));
 
-    assert(mm_movie_package_open(state, &old, 1, package_selection(&obsolete), NULL, &catalog, &stale, NULL) ==
+    archive = package_archive(&old);
+    assert(mm_movie_package_open(state, &archive, 1, package_selection(&obsolete), NULL, &catalog, &stale, NULL) ==
            MM_MOVIE_PACKAGE_CHANGED);
-    assert(mm_movie_package_open(state, &latest, 1, package_selection(&last), NULL, &catalog, &newer, NULL) ==
+    archive = package_archive(&latest);
+    assert(mm_movie_package_open(state, &archive, 1, package_selection(&last), NULL, &catalog, &newer, NULL) ==
            MM_MOVIE_PACKAGE_CHANGED);
     assert(newer.services->commit(newer.document));
     newer.services->release(newer.document);

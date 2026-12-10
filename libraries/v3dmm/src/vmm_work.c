@@ -95,6 +95,20 @@ void mm_vmm_work_close(MMVmmWork *work)
     }
 }
 
+static void release_archive_work(void *work)
+{
+    mm_vmm_work_close(work);
+}
+
+MMMovieWorkingArchive mm_vmm_work_archive(MMVmmWork *work, const char *path)
+{
+    MMMovieWorkingArchive archive = {0};
+    archive.path = path;
+    archive.owner = work;
+    archive.release = work ? release_archive_work : NULL;
+    return archive;
+}
+
 static int flat_leaf(const char *leaf)
 {
     return leaf && *leaf && !strpbrk(leaf, "/\\:") && strcmp(leaf, ".") && strcmp(leaf, "..");
@@ -164,7 +178,7 @@ MMVmmResult mm_vmm_work_prepare_movie(MMVmmWork **output, const char *parent, co
 
 void mm_vmm_admission_close(MMVmmMovieAdmission *admission)
 {
-    mm_vmm_work_close(admission->work);
+    mm_movie_working_archive_close(&admission->archive);
     mm_vmm_dependency_list_close(admission->dependencies);
     memset(admission, 0, sizeof(*admission));
 }
@@ -173,24 +187,26 @@ static MMVmmResult stage_admitted_movie(MMVmmMovieAdmission *admission, const MM
                                         const char *edited_movie, const MMVmmAdmissionServices *services)
 {
     const char *parent = services->workspace_parent(services->context);
+    MMVmmWork *work;
     MMVmmSourceRange range;
     MMVmmResult result;
     if (!parent)
         return MM_VMM_WORK_DIRECTORY;
-    admission->work = mm_vmm_work_create(parent, services->prefix, &result);
-    if (!admission->work)
+    work = mm_vmm_work_create(parent, services->prefix, &result);
+    if (!work)
         return services->catalog_mode == MM_VMM_WRITABLE_CATALOG && result != MM_VMM_NO_MEMORY
             ? MM_VMM_WORK_DIRECTORY : result;
+    admission->archive = mm_vmm_work_archive(work, NULL);
     if (edited_movie && *edited_movie)
     {
-        admission->movie = edited_movie;
+        admission->archive.path = edited_movie;
         return MM_VMM_OK;
     }
     result = mm_vmm_source_open_range(bundle->source, bundle->ranges.movie_offset, bundle->ranges.movie_length, &range);
     if (result == MM_VMM_OK)
     {
         const MMVmmReader reader = mm_vmm_source_range_reader(&range);
-        result = mm_vmm_work_stage_movie(admission->work, &reader, &admission->movie);
+        result = mm_vmm_work_stage_movie(work, &reader, &admission->archive.path);
         mm_vmm_source_range_close(&range);
     }
     return result;
@@ -216,10 +232,14 @@ MMVmmResult mm_vmm_admit_movie(const char *source, int required, const char *edi
     if (result == MM_VMM_OK)
         result = stage_admitted_movie(&admission, &bundle, edited_movie, services);
     if (result == MM_VMM_OK && !writable && services->packages)
-        result = services->packages(services->context, admission.dependencies, admission.work);
+        result = services->packages(services->context, admission.dependencies, admission.archive.owner);
     mm_vmm_source_close(bundle.source);
     if (result == MM_VMM_OK)
+    {
+        MMVmmMovieAdmission previous = *out;
         *out = admission;
+        mm_vmm_admission_close(&previous);
+    }
     else
         mm_vmm_admission_close(&admission);
     return result;

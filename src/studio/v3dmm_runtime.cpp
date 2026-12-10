@@ -115,7 +115,7 @@ V::DependencyList StockLibraries()
     return libraries;
 }
 
-int WithPackageSaveFiles(void *, void *working, void *output, MMMoviePackageWrite *write, void *context)
+int WithPackageSaveFiles(void *working, void *output, MMMoviePackageWrite *write, void *context)
 {
     try
     {
@@ -134,8 +134,7 @@ int WithPackageSaveFiles(void *, void *working, void *output, MMMoviePackageWrit
 }
 
 const MMMoviePackageHost packageHost = {
-    PackageFileAccess::Services(true), ResolvePackageId, ReleaseMovieInstallation,
-    [](void *work) { mm_vmm_work_close(static_cast<MMVmmWork *>(work)); }, WithPackageSaveFiles,
+    PackageFileAccess::Services(true), ResolvePackageId, ReleaseMovieInstallation, WithPackageSaveFiles,
     [] {
         if (vptagm)
             vptagm->InvalidateSource(6);
@@ -147,11 +146,14 @@ const MMMoviePackageHost packageHost = {
 
 struct StudioMovieAdmission
 {
-    void *working;
+    void *working = nullptr;
     MovieSelection selection{nullptr, mm_movie_package_selection_close};
     V::DependencyList libraries{nullptr, mm_vmm_dependency_list_close};
+    MMVmmMovieAdmission admitted{};
     std::string directory;
     std::exception_ptr error;
+
+    ~StudioMovieAdmission() { mm_vmm_admission_close(&admitted); }
 
     static const char *WorkspaceParent(void *context) noexcept
     {
@@ -190,14 +192,11 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
     {
         const auto source = original ? fs::absolute(Path(static_cast<const MMFilenameValue *>(original))).u8string()
                                      : std::string{};
-        StudioMovieAdmission host{working, {nullptr, mm_movie_package_selection_close},
-            {nullptr, mm_vmm_dependency_list_close}, {}, {}};
+        StudioMovieAdmission host;
+        host.working = working;
         const MMVmmAdmissionServices services{&host, "", MM_VMM_WRITABLE_CATALOG,
             StudioMovieAdmission::WorkspaceParent, StudioMovieAdmission::Packages};
-        MMVmmMovieAdmission admitted{};
-        const auto admission = mm_vmm_admit_movie(source.c_str(), original && *bundled, nullptr, &services, &admitted);
-        V::WorkingFiles workingFiles(admitted.work, mm_vmm_work_close);
-        const V::DependencyList authored(admitted.dependencies, mm_vmm_dependency_list_close);
+        const auto admission = mm_vmm_admit_movie(source.c_str(), original && *bundled, nullptr, &services, &host.admitted);
         if (host.error) std::rethrow_exception(host.error);
         if (admission == MM_VMM_NO_MEMORY) throw std::bad_alloc();
         if (admission != MM_VMM_OK && admission != MM_VMM_NOT_BUNDLE)
@@ -206,7 +205,7 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
         if (isBundled)
         {
             String path;
-            if (!StudioPacks::SetText(&path, admitted.movie) ||
+            if (!StudioPacks::SetText(&path, host.admitted.archive.path) ||
                 !mm_native_filename_build(static_cast<MMFilenameValue *>(working), path.Psz(), MM_FILENAME_NIL))
                 throw std::runtime_error("VMM working path cannot be represented by the movie engine");
         }
@@ -217,10 +216,9 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
         }
         PackageFileAccess files{ValidatePackagePath, {}};
         int mountError = MM_VFS_OK;
-        const auto status = mm_movie_package_open(packageState.get(), workingFiles.get(), isBundled,
+        const auto status = mm_movie_package_open(packageState.get(), &host.admitted.archive, isBundled,
             host.selection.get(), host.libraries.get(), &files, result, &mountError);
         CheckActivation(status, files, mountError);
-        workingFiles.release();
         host.libraries.release();
         host.selection.release();
         *bundled = isBundled;

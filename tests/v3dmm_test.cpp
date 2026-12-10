@@ -262,13 +262,14 @@ void MovieAdmissionTest(const fs::path &root, const std::string &bundleBytes, co
             catch (...) { return MM_VMM_INVALID_RANGE; }
         }};
     const char untouched[] = "unchanged";
-    MMVmmMovieAdmission input{nullptr, nullptr, untouched};
+    MMVmmMovieAdmission input{};
+    input.archive.path = untouched;
     Check(mm_vmm_admit_movie(edited.c_str(), 0, nullptr, &services, &input) == MM_VMM_NOT_BUNDLE);
-    Check(!host.calls && !input.work && !input.dependencies && input.movie == untouched);
+    Check(!host.calls && !input.archive.owner && !input.dependencies && input.archive.path == untouched);
     host.reject = true;
     Check(mm_vmm_admit_movie(origin.c_str(), 1, nullptr, &services, &input) == MM_VMM_READ_FAILED);
     Check(host.calls == 2 && std::string(host.order) == "WP" && host.staged && fs::is_empty(parent));
-    Check(!input.work && !input.dependencies && input.movie == untouched);
+    Check(!input.archive.owner && !input.dependencies && input.archive.path == untouched);
 
     host.calls = 0;
     host.reject = false;
@@ -276,18 +277,28 @@ void MovieAdmissionTest(const fs::path &root, const std::string &bundleBytes, co
     services.catalog_mode = MM_VMM_WRITABLE_CATALOG;
     Check(mm_vmm_admit_movie(origin.c_str(), 1, nullptr, &services, &input) == MM_VMM_OK);
     Check(host.calls == 2 && std::string(host.order) == "PW" && !host.staged);
-    Check(Read(fs::u8path(input.movie)) == movieBytes && Read(host.origin) == "replaced input");
+    const auto stagedMovie = fs::u8path(input.archive.path);
+    Check(Read(stagedMovie) == movieBytes && Read(host.origin) == "replaced input");
     const auto &embedded = *mm_vmm_dependency_list_at(input.dependencies, 1);
     Check(V::ReadPackage(V::DependencyArchive(embedded)).name == "Synthetic VXP");
-    mm_vmm_admission_close(&input);
-    Check(fs::is_empty(parent));
-
     host.calls = 0;
     host.replace = false;
     services.catalog_mode = MM_VMM_PRIVATE_CONTENT;
+    host.reject = true;
+    const auto *originalDependencies = input.dependencies;
+    Check(mm_vmm_admit_movie(renamed.c_str(), 0, edited.c_str(), &services, &input) == MM_VMM_READ_FAILED);
+    Check(host.calls == 2 && input.dependencies == originalDependencies && Read(stagedMovie) == movieBytes);
+    host.calls = 0;
+    host.reject = false;
     Check(mm_vmm_admit_movie(renamed.c_str(), 0, edited.c_str(), &services, &input) == MM_VMM_OK);
-    Check(host.calls == 2 && std::string(host.order) == "WP" && !host.staged && input.movie == edited.c_str());
+    Check(host.calls == 2 && std::string(host.order) == "WP" && !host.staged && input.archive.path == edited.c_str());
+    Check(!fs::exists(stagedMovie.parent_path()));
+    MMMovieWorkingArchive working{};
+    mm_movie_working_archive_take(&working, &input.archive);
     mm_vmm_admission_close(&input);
+    Check(!input.archive.owner && !input.archive.path && Read(fs::u8path(working.path)) == movieBytes &&
+          !fs::is_empty(parent));
+    mm_movie_working_archive_close(&working);
     Check(Read(editedPath) == movieBytes && fs::is_empty(parent));
 }
 
@@ -312,20 +323,26 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
           mm_vmm_dependency_list_add_library(libraries.get(), "doraemon") &&
           mm_vmm_dependency_list_add_library(libraries.get(), "3DMM") &&
           mm_vmm_dependency_list_add_library(libraries.get(), "Pack\xe9"));
+    struct SaveFile
+    {
+        fs::path movie;
+        std::exception_ptr error;
+    } files{root / "fixture.3mm", {}};
     const MMMoviePackageHost host{
         {[](void *, const MMMoviePackageEntry *, MMVfsVisit *, void *) -> int { return MM_VFS_OK; },
          [](void *, const char *, MMVfsPosition *) -> int { return 0; }, 0},
-        nullptr, [](void *) {}, [](void *) {},
-        [](void *native, void *working, void *destination, MMMoviePackageWrite *write, void *context) -> int {
+        nullptr, [](void *) {},
+        [](void *working, void *destination, MMMoviePackageWrite *write, void *context) -> int {
+            auto &input = *static_cast<SaveFile *>(working);
             try
             {
-                StudioV3dmm::WriteMoviePackage(*static_cast<fs::path *>(working),
+                StudioV3dmm::WriteMoviePackage(input.movie,
                     *static_cast<fs::path *>(destination), write, context);
                 return 1;
             }
             catch (...)
             {
-                *static_cast<std::exception_ptr *>(native) = std::current_exception();
+                input.error = std::current_exception();
                 return 0;
             }
         }, [] {}, nullptr};
@@ -333,18 +350,17 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     const std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> state(
         mm_movie_package_state_create(vfs.get(), &host), mm_movie_package_state_close);
     Check(bool(vfs) && bool(state));
-    std::exception_ptr saveError;
+    MMMovieWorkingArchive working{};
     MMMovieContainer container{};
-    Check(mm_movie_package_open(state.get(), &saveError, 0, selection.get(), libraries.get(), nullptr,
+    Check(mm_movie_package_open(state.get(), &working, 0, selection.get(), libraries.get(), nullptr,
                                &container, nullptr) == MM_MOVIE_PACKAGE_CHANGED);
     selection.release();
     libraries.release();
     const std::unique_ptr<void, void (*)(void *)> document(container.document, container.services->release);
-    auto moviePath = root / "fixture.3mm";
     const auto save = [&](fs::path output) {
-        saveError = {};
-        const bool ok = container.services->package(container.document, &moviePath, &output);
-        if (saveError) std::rethrow_exception(saveError);
+        files.error = {};
+        const bool ok = container.services->package(container.document, &files, &output);
+        if (files.error) std::rethrow_exception(files.error);
         Check(ok);
     };
     const auto output = root / "studio-publication.vmm";
@@ -365,7 +381,7 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
           mm_vmm_dependency_list_add_library(dependencies.get(), "Doraemon") &&
           mm_vmm_dependency_list_add_library(dependencies.get(), "Pack\xe9"));
     V::AppendDependency(*dependencies, name, archive);
-    const auto movie = V::WholeFile(moviePath);
+    const auto movie = V::WholeFile(files.movie);
     const auto reference = root / "studio-reference.vmm";
     V::WriteBundle(movie, *dependencies, reference);
     Check(Read(reference) == Read(output));

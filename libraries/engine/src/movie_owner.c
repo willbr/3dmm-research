@@ -4,8 +4,29 @@
 #include "mm/movie_rollcall.h"
 #include "mm/movie_root.h"
 #include "mm/movie_session.h"
+#include "mm/movie_working_archive.h"
 #include "mm/private_archive_cache.h"
 #include <string.h>
+
+void mm_movie_working_archive_close(MMMovieWorkingArchive *archive)
+{
+    const MMMovieWorkingArchive previous = *archive;
+    memset(archive, 0, sizeof(*archive));
+    if (previous.release)
+        previous.release(previous.owner);
+}
+
+void mm_movie_working_archive_take(MMMovieWorkingArchive *destination, MMMovieWorkingArchive *source)
+{
+    MMMovieWorkingArchive previous;
+    if (destination == source)
+        return;
+    previous = *destination;
+    *destination = *source;
+    memset(source, 0, sizeof(*source));
+    mm_movie_working_archive_close(&previous);
+}
+
 void mm_movie_state_init(MMMovieState *m, unsigned title_unit)
 {
     memset(m, 0, sizeof(*m));

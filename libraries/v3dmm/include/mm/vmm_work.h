@@ -1,6 +1,7 @@
 /* Licensed under the MIT License. */
 #ifndef MM_VMM_WORK_H
 #define MM_VMM_WORK_H
+#include "mm/movie_working_archive.h"
 #include "mm/vmm_dependencies.h"
 #include "mm/vxp_package.h"
 
@@ -16,6 +17,9 @@ struct MMVmmPackage;
 MMVmmWork *mm_vmm_work_create(const char *parent, const char *prefix, MMVmmResult *);
 const char *mm_vmm_work_directory(const MMVmmWork *);
 void mm_vmm_work_close(MMVmmWork *);
+/* Transfer a workspace into a working archive. A path outside the workspace
+ * remains borrowed, and a workspace for auxiliary files can omit it. */
+MMMovieWorkingArchive mm_vmm_work_archive(MMVmmWork *, const char *path);
 /* Reserve a unique, flat filename in the exclusive workspace root.
  * The owner removes the file on close, including a partial write. */
 const char *mm_vmm_work_reserve_file(MMVmmWork *, const char *leaf, MMVmmResult *);
@@ -37,9 +41,8 @@ MMVxpResult mm_vmm_work_stage_package(MMVmmWork *, MMU32 slot, struct MMVmmPacka
 
 typedef struct MMVmmMovieAdmission
 {
-    MMVmmWork *work;
+    MMMovieWorkingArchive archive;
     MMVmmDependencyList *dependencies;
-    const char *movie;
 } MMVmmMovieAdmission;
 
 typedef struct MMVmmAdmissionServices
@@ -55,10 +58,12 @@ typedef struct MMVmmAdmissionServices
 
 /* Open a retained bundle, resolve packages through the supplied policy, and
  * stage its working movie. An edited movie reuses the original bundle's
- * declarations and borrows edited_movie as the result path. Other paths live
- * in the returned workspace. Plain probes return MM_VMM_NOT_BUNDLE. Failure
- * releases native staging and leaves the output untouched. A successful
- * admission transfers the workspace and dependencies to the caller. */
+ * declarations and borrows edited_movie as the result path. Its owner must
+ * outlive the admission being opened. Other paths live in the returned
+ * workspace. Plain probes return MM_VMM_NOT_BUNDLE. Failure
+ * releases native staging and leaves the output untouched. Initialize the
+ * output to zero before first use. A successful admission replaces the
+ * previous workspace and dependencies together. */
 MMVmmResult mm_vmm_admit_movie(const char *source, int required, const char *edited_movie,
                                const MMVmmAdmissionServices *, MMVmmMovieAdmission *);
 void mm_vmm_admission_close(MMVmmMovieAdmission *);
