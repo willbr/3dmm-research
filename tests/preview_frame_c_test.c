@@ -415,6 +415,8 @@ static int authored_waits(MMPreviewSession *session)
 {
     MMPolledMovieResult update = {0};
     const MMPreviewLiveStatus *status = &session->live.status;
+    /* BatchPauses writes 6000 authored ticks at 60 ticks per second. */
+    const double wait_ms = 100000;
     CHECK(mm_preview_frame_playback_select(session, 0) == MM_PREVIEW_ADMIT_OK && status->frame == -2);
     CHECK(mm_preview_frame_seek(session, 1) == MM_PREVIEW_LIVE_OK);
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 0, 0, &update) == 1);
@@ -426,7 +428,7 @@ static int authored_waits(MMPreviewSession *session)
     CHECK(status->frame == 2 && update.wait == MM_PLAYBACK_WAIT_NONE);
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 167, 0, &update) == 1);
     CHECK(status->frame == 3 && update.wait == MM_PLAYBACK_WAIT_TIME);
-    CHECK(mm_preview_frame_playback_update(session, 1, 0, 5999, 0, &update) == 1);
+    CHECK(mm_preview_frame_playback_update(session, 1, 0, wait_ms - 1, 0, &update) == 1);
     CHECK(status->frame == 3 && update.wait == MM_PLAYBACK_WAIT_TIME);
     CHECK(mm_preview_frame_playback_update(session, 1, 0, 1, 0, &update) == 1);
     CHECK(status->frame == 3 && update.wait == MM_PLAYBACK_WAIT_NONE);

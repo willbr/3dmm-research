@@ -47110,3 +47110,15 @@ matched suite `20261210T093741Z-75da3202`. Sampled-audio and timing
 differences and the inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-marcus-source-mounts`.
+
+## Preview authored-wait check (10 December 2026)
+
+The saved Preview fixture authors a delay of 6,000 ticks. At the
+retail clock's 60 ticks per second that is 100,000 ms. The headless
+test now checks the held frame at 99,999 ms and wait release one
+millisecond later. It then checks that the next frame can advance.
+The full C Preview playback test passed on SDL x64 and x86, and its
+sources passed the strict C89 syntax check.
+
+Evidence is in `tmp/c89-marcus-source-mounts/preview-frame-c.log`
+and `tmp/c89-marcus-source-mounts/preview-frame-x86.log`.
