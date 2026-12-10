@@ -5592,9 +5592,13 @@ movie's scoped scene services. A cut at the caption's first frame uses the
 bound scene's membership undo. A later cut records the previous lifetime.
 The caption tools and clipboard bind the scene that owns the edit.
 
-Next, use the movie's scoped save and scene services for material import and
-3D text insertion and replacement. Verify template and Roll Call changes
-through undo, redo, and save and reopen.
+Material import and 3D text insertion and replacement now use the working-save
+provider from the movie's scoped scene services. The controller writes through
+the captured archive and opens the result against the active resources. 3D text
+undo reorders the actor through the same scene binding used for replay.
+
+Next, move generic actor insertion, staging and removal onto the movie's
+scoped scene services. Verify selection, roster order and membership undo.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

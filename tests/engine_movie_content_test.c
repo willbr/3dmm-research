@@ -1,7 +1,9 @@
 /* Movie material and 3D text transaction ownership and failure prefixes. */
 #include "mm/movie_content.h"
+#include "mm/file_owner.h"
 #include "mm/frame_sound.h"
 #include "mm/material_resource.h"
+#include "mm/movie_save.h"
 #include "mm/scene_content.h"
 #include "mm/string_wire.h"
 #include "template_writer_fixture.h"
@@ -19,9 +21,8 @@
     } while (0)
 enum
 {
-    ENSURE = 1,
-    NEW_TEXT,
-    VALID,
+    NEW_TEXT = 1,
+    STAGE_PATH,
     TEMP,
     WRITE,
     TEXT_RELEASE,
@@ -36,9 +37,8 @@ enum
 };
 enum
 {
-    FAIL_ENSURE = 1,
-    FAIL_TEXT,
-    FAIL_VALID,
+    FAIL_TEXT = 1,
+    FAIL_RESOURCE_PATH,
     FAIL_TEMP,
     FAIL_WRITE,
     FAIL_CACHE,
@@ -75,6 +75,10 @@ struct Test
     MMTagServices tags;
     MMMovieState data;
     MMMovieScenes scenes;
+    MMMovieSaveServices save;
+    MMChunkOwnerStorage save_storage;
+    MMChunkOwner save_archive;
+    MMBlockFileServices save_files;
     Resource before, after;
     MMStringValue name;
     unsigned char name_buffer[MM_STRING_MAX + 2];
@@ -82,6 +86,7 @@ struct Test
     MMTemplateOwnerHost text_host;
     MMStorageAllocator text_allocator;
     Actor actor, inserted;
+    Actor *selected;
     Body body, staged_body, replay_body;
     MMMovieUndoContext undo_base;
     MMActorUndoState undo;
@@ -92,31 +97,53 @@ struct Test
     int template_refs, costume_attempts, roll_changes;
     int fail, events[128], n, refs, opened, closed, textRefs, writes;
     int dirty, invalidates, bars, releases, installed, removeActor, nuked, cacheBegin, cacheEnd;
+    int scope_calls, in_scope, switch_cache;
     void *writtenResources, *openedResources;
 };
 static void note(Test *t, int e)
 {
     t->events[t->n++] = e;
 }
-static int ensure(void *p, MMResourceCache **out)
+static MMChunkOwnerStorage *save_storage(void *resources)
 {
-    Test *t = p;
-    note(t, ENSURE);
-    *out = &t->before.cache;
-    return t->fail != FAIL_ENSURE;
+    Test *t = ((Resource *)resources)->test;
+    assert(t->in_scope);
+    return &t->save_storage;
 }
-static int valid(void *p)
+static int refuse_stage_path(void *p, const MMBlockFileServices *files, void *destination, MMMovieSavePath *out)
 {
     Test *t = p;
-    note(t, VALID);
-    return t->fail != FAIL_VALID;
+    (void)out;
+    assert(t->in_scope && !destination);
+    assert((t->fail == FAIL_RESOURCE_PATH && !files && !t->data.resources) ||
+           (t->fail == FAIL_TEMP && files == &t->save_files && t->data.resources));
+    note(t, STAGE_PATH);
+    return 0;
 }
-static int temp(void *p)
+static int working_file_flags(void *p, void *file, MMU32 *flags)
 {
     Test *t = p;
+    assert(t->in_scope && file == &t->before);
     note(t, TEMP);
-    t->data.resources = &t->after;
-    return t->fail != FAIL_TEMP;
+    *flags = t->fail == FAIL_TEMP ? 0 : MM_FILE_TEMP;
+    if (t->switch_cache)
+        t->data.resources = &t->after;
+    return 1;
+}
+static int with_edit_scenes(void *p, MMMovieSceneOperation operation, void *request)
+{
+    Test *t = p;
+    MMMovieSceneServices scenes = {0};
+    int result;
+    assert(!t->in_scope);
+    t->in_scope = 1;
+    ++t->scope_calls;
+    scenes.state = &t->scenes;
+    scenes.movie = &t->data;
+    scenes.working_save = &t->save;
+    result = operation(request, &scenes);
+    t->in_scope = 0;
+    return result;
 }
 static int material_extent(void *p, MMU32 bytes, MMChunkLocation *location)
 {
@@ -342,10 +369,9 @@ static void publish_text_body(void *p, void *previous, void *body)
     assert(((Body *)body)->refs == 1 && ((Body *)previous)->refs == 1);
 }
 
-static void text_replayed(void *p, void *actor)
+static void text_replayed(void *p)
 {
     Test *t = p;
-    assert(actor == &t->actor);
     ++t->replayed;
 }
 
@@ -520,7 +546,9 @@ static int add_actor(void *p, void *actor)
 }
 static void *selected_actor(void *p)
 {
-    return &((Test *)p)->actor;
+    Test *t = p;
+    assert(t->in_scope);
+    return t->selected;
 }
 static int remove_actor(void *p, MMI32 id)
 {
@@ -545,6 +573,7 @@ static void init(Test *t)
     t->name.unit = 1;
     mm_string_value_set(&t->name, " A", 2);
     t->actor.test = t;
+    t->selected = &t->actor;
     mm_actor_owner_init(&t->actor.owner);
     t->actor.owner.runtime.actor = 7;
     t->actor.owner.runtime.state.cel = 11;
@@ -559,9 +588,18 @@ static void init(Test *t)
     t->data.resources = &t->before;
     t->data.actorIdLimit = 10;
     t->scenes.open = t;
+    t->save.context = t;
+    t->save.data = &t->data;
+    t->save.scenes = &t->scenes;
+    t->save.stage_path = refuse_stage_path;
+    t->save.archive_storage = save_storage;
+    t->save_storage.owner = &t->save_archive;
+    t->save_storage.block_files = &t->save_files;
+    t->save_archive.files.main_file = &t->before;
+    t->save_files.context = t;
+    t->save_files.get_flags = working_file_flags;
     e->context = t;
     e->data = &t->data;
-    e->scenes = &t->scenes;
     e->rollcall.context = t;
     e->rollcall.data = &t->data;
     e->rollcall.actor_id = actor_id;
@@ -592,9 +630,7 @@ static void init(Test *t)
     e->selected_actor = selected_actor;
     e->remove_actor = remove_actor;
     e->actor_nuked = nuked;
-    s->ensure = ensure;
-    s->make_valid = valid;
-    s->use_temp = temp;
+    s->with_scenes = with_edit_scenes;
     t->text_allocator.context = t;
     t->text_allocator.resize = allocate_text;
     t->text_allocator.release = release_text;
@@ -613,7 +649,6 @@ static void init(Test *t)
     s->install_text_body = install_body;
     s->new_text_body = new_text_body;
     s->publish_text_body = publish_text_body;
-    s->text_replayed = text_replayed;
 }
 static int material(void)
 {
@@ -634,10 +669,14 @@ static int material(void)
     {
         init(&t);
         t.before.cache.services.live_writer = material_writer;
-        t.fail = fault == 1 ? FAIL_ENSURE : fault == 2 ? FAIL_WRITE : 0;
+        t.fail = fault == 1 ? FAIL_RESOURCE_PATH : fault == 2 ? FAIL_WRITE : 0;
+        if (t.fail == FAIL_RESOURCE_PATH)
+            t.data.resources = NULL;
+        t.scenes.open = NULL;
         memset(&output, 0, sizeof(output));
         output.number = 999;
-        CHECK(mm_movie_insert_material(owner, &output, &written, &t.s) == !fault);
+        CHECK(mm_movie_insert_material(owner, &output, &written, &t, with_edit_scenes, &t.tags) == !fault);
+        CHECK(t.scope_calls == 1 && !t.in_scope);
         CHECK(written == !fault);
         CHECK(t.writes == (fault != 1) && t.archive.archive.index.count == (unsigned)!fault && !t.dirty && !t.invalidates);
         if (written)
@@ -663,23 +702,27 @@ static int inserting(void)
     Test t;
     MMTag font;
     int fault;
-    const int faults[] = {0, FAIL_TEXT, FAIL_VALID, FAIL_TEMP, FAIL_WRITE, FAIL_CACHE, FAIL_ACTOR, FAIL_ADD};
+    const int faults[] = {0, FAIL_TEXT, FAIL_RESOURCE_PATH, FAIL_TEMP, FAIL_WRITE, FAIL_CACHE, FAIL_ACTOR, FAIL_ADD};
     memset(&font, 0, sizeof(font));
     font.sid = 123;
     for (fault = 0; fault < (int)(sizeof(faults) / sizeof(*faults)); ++fault)
     {
         init(&t);
         t.fail = faults[fault];
+        t.switch_cache = t.fail != FAIL_TEMP;
+        if (t.fail == FAIL_RESOURCE_PATH)
+            t.data.resources = NULL;
         CHECK(mm_movie_insert_text(&t.name, 4, &font, &t.s) == !fault);
+        CHECK(t.scope_calls == 1 && !t.in_scope);
         CHECK(!t.textRefs && !t.refs && t.opened == t.closed && t.dirty == !fault && t.invalidates == !fault);
         CHECK(t.inserted.refs == !fault && t.cacheBegin == t.cacheEnd);
-        if (t.fail != FAIL_TEXT && t.fail != FAIL_VALID && t.fail != FAIL_TEMP)
+        if (t.fail != FAIL_TEXT && t.fail != FAIL_RESOURCE_PATH && t.fail != FAIL_TEMP)
             CHECK(t.writtenResources == &t.before);
         if (!fault || t.fail == FAIL_CACHE || t.fail == FAIL_ACTOR || t.fail == FAIL_ADD)
             CHECK(t.openedResources == &t.after);
         if (!fault)
         {
-            const int prefix[] = {NEW_TEXT, VALID, TEMP, WRITE, TEXT_RELEASE, OPEN, ACTOR_RELEASE, DIRTY, CLOSE};
+            const int prefix[] = {NEW_TEXT, TEMP, WRITE, TEXT_RELEASE, OPEN, ACTOR_RELEASE, DIRTY, CLOSE};
             MMTextDescriptor saved;
             CHECK(t.n == sizeof(prefix) / sizeof(prefix[0]) && !memcmp(t.events, prefix, sizeof(prefix)) && t.bars);
             CHECK(t.archive.archive.index.count == 3 && !t.archive.archive.file_refs &&
@@ -688,6 +731,9 @@ static int inserting(void)
             release_actor(&t, &t.inserted);
         }
     }
+    init(&t);
+    t.scenes.open = NULL;
+    CHECK(!mm_movie_insert_text(&t.name, 4, &font, &t.s) && t.scope_calls == 1 && !t.n);
     return 0;
 }
 static int changing(void)
@@ -701,7 +747,7 @@ static int changing(void)
     int fault;
     const MMActorCostumeBatch empty = {0};
     const MMActorCostumeBatch preview = {NULL, 2, read_costume};
-    const int faults[] = {0, FAIL_TEXT, FAIL_VALID, FAIL_TEMP, FAIL_WRITE, FAIL_BODY, FAIL_TEMPLATE,
+    const int faults[] = {0, FAIL_TEXT, FAIL_RESOURCE_PATH, FAIL_TEMP, FAIL_WRITE, FAIL_BODY, FAIL_TEMPLATE,
                           FAIL_COSTUME, FAIL_APPEND, FAIL_HISTORY, FAIL_REGISTER};
     memset(&font, 0, sizeof(font));
     memset(long_name, 'X', sizeof(long_name) - 1);
@@ -716,6 +762,8 @@ static int changing(void)
         CHECK(mm_actor_track_create(&t.actor.owner.track, NULL, 0, NULL));
         original = t.actor.owner.track;
         t.fail = faults[fault];
+        if (t.fail == FAIL_RESOURCE_PATH)
+            t.data.resources = NULL;
         if (t.fail == FAIL_APPEND)
             mm_string_value_set(&t.name, long_name, sizeof(long_name) - 1);
         if (t.fail == FAIL_HISTORY || t.fail == FAIL_REGISTER)
@@ -758,6 +806,9 @@ static int changing(void)
     }
     init(&t);
     mm_string_value_set(&t.name, "   ", 3);
+    t.selected = &t.inserted;
+    CHECK(!mm_movie_change_text(&t.actor, &t.name, 4, NULL, NULL, &t.s) && !t.removeActor && !t.n);
+    t.selected = &t.actor;
     CHECK(mm_movie_change_text(&t.actor, &t.name, 4, NULL, NULL, &t.s) && t.removeActor == 1 && t.nuked == 1);
     CHECK(!t.writes && t.dirty == 1 && t.bars);
     init(&t);
@@ -820,6 +871,7 @@ static void bind_undo_runtime(void *scene, MMSceneRuntimeServices *out)
 }
 static MMI32 undo_actor_id(void *p, void *actor) { (void)p; return actor_id(actor); }
 static int undo_view_mode(void *p) { (void)p; return -1; }
+static void undo_scene_effect(void *p) { assert(p); }
 static void bind_undo_scene_content(void *scene, MMSceneContentServices *out)
 {
     MMSceneOwner *owner = scene;
@@ -830,6 +882,10 @@ static void bind_undo_scene_content(void *scene, MMSceneContentServices *out)
     content.events.owner = owner;
     content.actor_id = undo_actor_id;
     content.selection.view_mode = undo_view_mode;
+    content.invalidate = undo_scene_effect;
+    content.dirty = undo_scene_effect;
+    content.end_placement = undo_scene_effect;
+    content.indicator = text_replayed;
     *out = content;
 }
 static void bind_undo_movie_content(void *p, void *movie, MMMovieContentServices *out)
@@ -848,7 +904,9 @@ static int text_history(void)
     MMActorTrack original;
     MMActorRuntime live;
     MMActorEventTable *events;
-    void *member;
+    void *members[2], *first_event;
+    MMSceneTrack *starts;
+    const MMSceneTrackEvent entrance = {0, MM_SCENE_ADD_ACTOR};
     MMRollCallActor row;
     MMTag prune;
     const void *name;
@@ -862,11 +920,19 @@ static int text_history(void)
     undo_services.bind_movie_content = bind_undo_movie_content;
     undo_services.runtime.sound_queue = undo_queue;
     undo_services.actors = t.s.edit.actors;
-    member = &t.actor;
+    members[0] = &t.actor;
+    members[1] = &t.inserted;
+    t.inserted.owner.runtime.actor = 99;
     t.undo_scenes.open = &t.seek_scene;
     t.undo_scene.movie = t.seek_scene.movie = &t;
-    t.undo_scene.members[MM_SCENE_ACTORS].count = 1;
-    t.undo_scene.members[MM_SCENE_ACTORS].storage.buffers[0].data = (unsigned char *)&member;
+    t.undo_scene.members[MM_SCENE_ACTORS].count = 2;
+    t.undo_scene.members[MM_SCENE_ACTORS].storage.buffers[0].data = (unsigned char *)members;
+    t.undo_scene.members[MM_SCENE_ACTORS].storage.buffers[0].capacity = sizeof(members);
+    starts = &t.undo_scene.tracks[MM_SCENE_STARTS];
+    CHECK(mm_scene_track_init(starts, NULL, 0));
+    CHECK(mm_scene_track_insert(starts, 0, sizeof(members[1]), &members[1], &entrance));
+    CHECK(mm_scene_track_insert(starts, 1, sizeof(members[0]), &members[0], &entrance));
+    t.undo_scene.selected_actor = &t.actor;
     t.undo_scene.data.firstFrame = t.undo_scene.data.currentFrame = t.undo_scene.data.lastFrame = frame;
     t.undo_scene.runtime.disabled = MM_SCENE_EFFECT_ACTORS;
     t.seek_scene.data.firstFrame = t.seek_scene.data.currentFrame = 1;
@@ -903,6 +969,8 @@ static int text_history(void)
     CHECK(t.replayed == 1 && actor->runtime.actor == 7 && t.undo.text.actor == 10 &&
           actor->runtime.state.frame == frame && actor->track.route == original.route &&
           mm_actor_events_count(actor->track.events) == 0 && t.undo.text.events.track.events == events);
+    CHECK(mm_scene_track_get_object(starts, 0, &first_event) && first_event == &t.actor &&
+          members[0] == &t.inserted && members[1] == &t.actor && !t.undo_scene.selected_actor);
     CHECK(mm_movie_rollcall_find(&t.data.actors, 7, &row) == 0 && row.data.reference_count == 2);
     CHECK(mm_movie_rollcall_find(&t.data.actors, 10, &row) == 1 && row.data.reference_count == 0);
     prune = mm_movie_rollcall_tag(&row);
@@ -922,6 +990,7 @@ static int text_history(void)
     mm_tag_close(&actor->runtime.template_tag, &t.tags);
     mm_actor_track_dispose(&actor->track, &t.tags);
     mm_actor_sounds_dispose(&actor->sounds);
+    mm_scene_track_dispose(starts);
     CHECK(!t.refs && mm_rollcall_table_dispose(&t.data.actors) == MM_STORAGE_OK);
     return 0;
 }

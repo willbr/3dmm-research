@@ -205,7 +205,7 @@ static int toggle_actor(void *p, const MMMovieSceneServices *scenes)
         {
             MMMovieContentServices movie;
             s->bind_movie_content(s->context, base->movie, &movie);
-            applied = mm_movie_exchange_text(old, &state->text, &state->name, base->frame, &movie);
+            applied = mm_movie_exchange_text(old, &state->text, &state->name, base->frame, &content, &movie);
         }
         if (applied)
         {

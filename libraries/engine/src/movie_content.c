@@ -4,28 +4,48 @@
 #include "mm/movie_save.h"
 #include "mm/scene_content.h"
 
-int mm_movie_insert_material(MMMaterialOwner *material, MMTag *output, int *written,
-                                   const MMMovieContentServices *s)
+typedef struct MovieMaterialEdit
 {
+    MMMaterialOwner *material;
+    MMTag *output;
+    int *written;
+    const MMTagServices *tags;
+} MovieMaterialEdit;
+
+static int insert_material(void *context, const MMMovieSceneServices *scenes)
+{
+    const MovieMaterialEdit *edit = context;
+    MMTag *output = edit->output;
     MMResourceCache *resources;
     MMArchiveWriter archive;
     MMU32 number;
-    *written = 0;
-    if (!(s->working_save ? mm_movie_save_ensure(&resources, s->working_save)
-                          : s->ensure(s->edit.context, &resources)))
+    if (!mm_movie_save_ensure(&resources, scenes->working_save))
         return 0;
     archive = mm_resource_cache_writer(resources);
-    if (!mm_material_owner_write(material, &archive, MM_MATERIAL_CHUNK, &number))
+    if (!mm_material_owner_write(edit->material, &archive, MM_MATERIAL_CHUNK, &number))
         return 0;
     output->sid = 0;
     output->cache = 0;
     output->type = MM_MATERIAL_CHUNK;
     output->number = number;
-    *written = 1;
-    return mm_tag_open(output, s->edit.data->resources, NULL, s->tags);
+    *edit->written = 1;
+    return mm_tag_open(output, scenes->movie->resources, NULL, edit->tags);
 }
+
+int mm_movie_insert_material(MMMaterialOwner *material, MMTag *output, int *written,
+                             void *movie, MMMovieSceneScope with_scenes, const MMTagServices *tags)
+{
+    MovieMaterialEdit edit;
+    edit.material = material;
+    edit.output = output;
+    edit.written = written;
+    edit.tags = tags;
+    *written = 0;
+    return with_scenes(movie, insert_material, &edit);
+}
+
 static int author(const MMStringValue *name, MMI32 shape, const MMTag *font, MMTag *tag,
-                  const MMMovieContentServices *s)
+                  const MMMovieSceneServices *scenes, const MMMovieContentServices *s)
 {
     MMTemplateOwner *text;
     MMResourceCache *resources;
@@ -37,14 +57,10 @@ static int author(const MMStringValue *name, MMI32 shape, const MMTag *font, MMT
     text = mm_text_create(s->text_host, name, shape, font, NULL, &s->text_generation);
     if (!text)
         return 0;
-    if (s->working_save ? mm_movie_save_resources(s->working_save) : s->make_valid(s->edit.context))
+    if (mm_movie_save_ensure(&resources, scenes->working_save))
     {
-        resources = s->edit.data->resources;
-        if (s->working_save ? mm_movie_save_temporary(s->working_save) : s->use_temp(s->edit.context))
-        {
-            writer = mm_resource_cache_writer(resources);
-            ok = mm_text_write_owner(text, MM_TMPL, &number, &writer);
-        }
+        writer = mm_resource_cache_writer(resources);
+        ok = mm_text_write_owner(text, MM_TMPL, &number, &writer);
     }
     mm_template_owner_release(text);
     if (!ok)
@@ -53,16 +69,19 @@ static int author(const MMStringValue *name, MMI32 shape, const MMTag *font, MMT
     tag->cache = 0;
     tag->type = MM_TMPL;
     tag->number = number;
-    return mm_tag_open(tag, s->edit.data->resources, NULL, s->tags);
+    return mm_tag_open(tag, scenes->movie->resources, NULL, s->tags);
 }
-int mm_movie_insert_text(const MMStringValue *name, MMI32 shape, const MMTag *font,
-                               const MMMovieContentServices *s)
+
+static int insert_text(const MMStringValue *name, MMI32 shape, const MMTag *font,
+                       const MMMovieSceneServices *scenes, const MMMovieContentServices *s)
 {
+    MMMovieEditServices edit = s->edit;
     MMTag tag;
     int ok;
-    if (!author(name, shape, font, &tag, s))
+    if (!author(name, shape, font, &tag, scenes, s))
         return 0;
-    ok = mm_movie_insert_actor(&tag, &s->edit);
+    edit.scenes = scenes->state;
+    ok = mm_movie_insert_actor(&tag, &edit);
     mm_tag_close(&tag, s->tags);
     return ok;
 }
@@ -171,12 +190,12 @@ static int stage_text_costumes(void *actor, MMActorOwner *owner, const MMActorCo
     return 1;
 }
 
-int mm_movie_change_text(void *actor, const MMStringValue *name, MMI32 shape, const MMTag *font,
-                         const MMActorCostumeBatch *costumes, const MMMovieContentServices *s)
+static int change_text(void *actor, const MMStringValue *name, MMI32 shape, const MMTag *font,
+                       const MMActorCostumeBatch *costumes, const MMMovieSceneServices *scenes,
+                       const MMMovieContentServices *s)
 {
     MMU32 i, character, count;
     MMTag tag;
-    MMMovieEditRequest request = {0};
     const MMActorOwnerServices *actors = &s->edit.actors;
     MMMovieRollCallServices rollcall = s->edit.rollcall;
     MMActorOwner *owner;
@@ -192,8 +211,13 @@ int mm_movie_change_text(void *actor, const MMStringValue *name, MMI32 shape, co
             break;
     }
     if (i == count)
-        return mm_movie_edit_actor(MM_MOVIE_EDIT_REMOVE, &request, &s->edit);
-    if (!author(name, shape, font, &tag, s))
+    {
+        MMMovieEditRequest request = {0};
+        MMMovieEditServices edit = s->edit;
+        edit.scenes = scenes->state;
+        return mm_movie_edit_actor(MM_MOVIE_EDIT_REMOVE, &request, &edit);
+    }
+    if (!author(name, shape, font, &tag, scenes, s))
         return 0;
     owner = actors->owner(actors->context, actor);
     previous = owner->runtime;
@@ -231,8 +255,59 @@ done:
     return ok;
 }
 
+typedef struct MovieTextEdit
+{
+    const MMMovieContentServices *services;
+    const MMStringValue *name;
+    const MMTag *font;
+    const MMActorCostumeBatch *costumes;
+    void *actor;
+    MMI32 shape;
+} MovieTextEdit;
+
+static int edit_text_in_scene(void *context, const MMMovieSceneServices *scenes)
+{
+    const MovieTextEdit *edit = context;
+    const MMMovieContentServices *s = edit->services;
+    void *scene = scenes->state->open;
+    if (!scene)
+        return 0;
+    if (!edit->actor)
+        return insert_text(edit->name, edit->shape, edit->font, scenes, s);
+    if (s->edit.selected_actor(scene) != edit->actor)
+        return 0;
+    return change_text(edit->actor, edit->name, edit->shape, edit->font, edit->costumes, scenes, s);
+}
+
+static int edit_text(void *actor, const MMStringValue *name, MMI32 shape, const MMTag *font,
+                     const MMActorCostumeBatch *costumes, const MMMovieContentServices *s)
+{
+    MovieTextEdit edit;
+    edit.services = s;
+    edit.name = name;
+    edit.font = font;
+    edit.costumes = costumes;
+    edit.actor = actor;
+    edit.shape = shape;
+    return s->with_scenes(s->edit.context, edit_text_in_scene, &edit);
+}
+
+int mm_movie_insert_text(const MMStringValue *name, MMI32 shape, const MMTag *font,
+                         const MMMovieContentServices *s)
+{
+    return edit_text(NULL, name, shape, font, NULL, s);
+}
+
+int mm_movie_change_text(void *actor, const MMStringValue *name, MMI32 shape, const MMTag *font,
+                         const MMActorCostumeBatch *costumes, const MMMovieContentServices *s)
+{
+    if (!actor)
+        return 0;
+    return edit_text(actor, name, shape, font, costumes, s);
+}
+
 int mm_movie_exchange_text(void *actor, MMActorTextRevision *revision, MMMovieTitle *name, MMI32 frame,
-                           const MMMovieContentServices *s)
+                           const MMSceneContentServices *scene, const MMMovieContentServices *s)
 {
     const MMActorOwnerServices *actors = &s->edit.actors;
     MMMovieRollCallServices rollcall = s->edit.rollcall;
@@ -280,7 +355,7 @@ int mm_movie_exchange_text(void *actor, MMActorTextRevision *revision, MMMovieTi
         actors->release_body(actors->context, previous.body);
         mm_movie_rollcall_remove_id(previous.actor, 0, &s->edit.rollcall);
         s->edit.rollcall.changed(rollcall.context);
-        s->text_replayed(previous.scene, actor);
+        mm_scene_actor_replayed(actor, scene);
     }
     else
     {

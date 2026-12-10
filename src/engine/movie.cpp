@@ -996,11 +996,11 @@ bool Movie::FRemScen(long iscen)
  *  fTrue if success, fFalse if couldn't add the material
  *
  ****************************************************/
-MMMovieContentServices Movie::_ContentServices(const MMMovieSaveServices *save)
+MMMovieContentServices Movie::_ContentServices()
 {
     MMMovieContentServices s = {};
     s.edit = _EditServices();
-    s.working_save = save;
+    s.with_scenes = _WithScenes;
     s.text_host = mm_kauai_template_host();
     mm_brender_text_generation_services(&s.text_generation);
     s.tags = &TagManager::CoreServices();
@@ -1028,10 +1028,6 @@ MMMovieContentServices Movie::_ContentServices(const MMMovieSaveServices *save)
         if (visible)
             mm_body_show(staged, &renderer);
     };
-    s.text_replayed = [](void *scene, void *actor) {
-        const auto content = static_cast<PScene>(scene)->_ContentServices();
-        mm_scene_actor_replayed(actor, &content);
-    };
     return s;
 }
 
@@ -1055,11 +1051,8 @@ MMMovieCaptionServices Movie::_CaptionServices()
 bool Movie::FInsertMtrl(PMaterial_MTRL pmtrl, PTAG ptag)
 {
     AssertThis(0); AssertPo(pmtrl, 0); AssertVarMem(ptag);
-    SaveHost host(this);
-    const auto save = _SaveServices(&host);
-    const auto services = _ContentServices(&save);
     MMTag tag = {}; int written;
-    bool ok = mm_movie_insert_material(pmtrl, &tag, &written, &services) != 0;
+    bool ok = mm_movie_insert_material(pmtrl, &tag, &written, this, _WithScenes, &TagManager::CoreServices()) != 0;
     if (written) TagFromCore(ptag, tag); else TrashVar(ptag);
     return ok;
 }
@@ -1100,9 +1093,7 @@ bool Movie::FInsTdt(PString pstn, long tdts, PTAG ptagTdf)
 {
     AssertThis(0); AssertPo(pstn, 0); Assert(pstn->Cch() > 0, "can't insert 0-length ThreeDText");
     AssertIn(tdts, 0, tdtsLim); AssertVarMem(ptagTdf);
-    SaveHost host(this);
-    const auto save = _SaveServices(&host);
-    const auto services = _ContentServices(&save);
+    const auto services = _ContentServices();
     const MMStringValue name = {pstn->Pst(), sizeof(achar)};
     const auto font = TagToCore(*ptagTdf);
     return mm_movie_insert_text(&name, tdts, &font, &services) != 0;
@@ -1127,9 +1118,7 @@ bool Movie::FChangeActrTdt(PActor pactr, PString pstn, long tdts, PTAG ptagTdf, 
     AssertThis(0); AssertPo(pactr, 0); Assert(mm_template_owner_has_flag(pactr->Ptmpl(), MM_TEMPLATE_TEXT), "actor must be a ThreeDText");
     AssertPo(pstn, 0); AssertIn(tdts, 0, tdtsLim); AssertVarMem(ptagTdf);
     Assert(pactr == Pscen()->PactrSelected(), 0);
-    SaveHost host(this);
-    const auto save = _SaveServices(&host);
-    const auto services = _ContentServices(&save);
+    const auto services = _ContentServices();
     const MMStringValue name = {pstn->Pst(), sizeof(achar)};
     const auto font = ptagTdf ? TagToCore(*ptagTdf) : MMTag{};
     return mm_movie_change_text(pactr, &name, tdts, ptagTdf ? &font : nullptr, costumes, &services) != 0;

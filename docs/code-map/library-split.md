@@ -5669,9 +5669,12 @@ Actor/Scene primitives, the client default font and interactive mouse attachment
 
 Material insertion publishes its tag only after writing succeeds, including the
 failed-open prefix. Earlier failure leaves the C output unchanged; native wrappers
-retain their debug poisoning. 3-D text creates its template before preparing the
-working file, captures that file before switching to temporary storage, releases
-the template after writing and opens the authored tag against current resources.
+retain their debug poisoning. Material and 3-D text share the working-save
+provider from the movie scene binding. 3-D text creates its template before
+preparing the working file and requires the active scene for placement. Both
+writers capture the working cache before switching to temporary storage and
+open their new tags against the current resources. The text controller releases
+the temporary template after writing.
 Failed edits retain already-written chunks. Temporary templates now release after
 resource/temporary-file/write failure, and failed actor insertion closes its opened
 template tag; the original native paths leaked those references.
@@ -5690,7 +5693,8 @@ The easel's undo entry owns the alternate template, tag, event table and
 Roll Call ID. Undo and redo evaluate a fresh renderer body and the stored
 events on the live route at the authoring frame. The Roll Call swaps one
 scene reference between the two IDs, keeping any references from other
-scenes. The start event keeps the legacy order and frame value. A failed
+scenes. The start event keeps the legacy order and frame value. C updates that
+event and the roster through the scene already bound for replay. A failed
 replay leaves the original body, event table, motion sounds and history
 entry available for retry.
 

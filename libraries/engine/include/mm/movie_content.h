@@ -13,9 +13,7 @@ extern "C"
     typedef struct MMMovieContentServices
     {
         MMMovieEditServices edit;
-        const struct MMMovieSaveServices *working_save;
-        int (*ensure)(void *, MMResourceCache **resources);
-        int (*make_valid)(void *), (*use_temp)(void *);
+        MMMovieSceneScope with_scenes;
         const MMTemplateOwnerHost *text_host;
         MMTextGenerationServices text_generation;
         const MMTagServices *tags;
@@ -24,15 +22,14 @@ extern "C"
         void (*install_text_body)(void *body, void *candidate);
         void *(*new_text_body)(void *template_object);
         void (*publish_text_body)(void *scene, void *previous, void *body);
-        void (*text_replayed)(void *scene, void *actor);
     } MMMovieContentServices;
     /* Initialized synchronous services and stable Movie/Scene owners are required.
      * Counted names and font tags are borrowed.
      * Authored local tags retain the active document cache. Material output is
      * defined once writing succeeds. Before that it is untouched and written=0
      * (native hosts may poison output).
-     * Material and text use the working save or the alternate preparation
-     * callbacks. Both capture the working cache before making it temporary.
+     * Material and text borrow the movie scene and working save services.
+     * Both capture the working cache before making it temporary.
      * Failed writes/edits keep their authored chunk prefixes, but
      * release staged templates, tags, bodies and events on every exit.
      * Text change requires actor to be selected. Only ASCII spaces count as blank;
@@ -42,7 +39,7 @@ extern "C"
      * An easel supplies its costume batch to commit preview materials and
      * register one undo entry with the template change. */
     int mm_movie_insert_material(MMMaterialOwner *material, MMTag *output, int *written,
-                                       const MMMovieContentServices *);
+                                 void *movie, MMMovieSceneScope, const MMTagServices *);
     int mm_movie_insert_text(const MMStringValue *name, MMI32 shape, const MMTag *font,
                                    const MMMovieContentServices *);
     int mm_movie_change_text(void *actor, const MMStringValue *name, MMI32 shape, const MMTag *font,
@@ -50,7 +47,7 @@ extern "C"
     /* Exchange a 3D Text revision in place. On failure the live actor and
      * revision retain their original ownership and Roll Call counts. */
     int mm_movie_exchange_text(void *actor, MMActorTextRevision *, MMMovieTitle *, MMI32 frame,
-                                const MMMovieContentServices *);
+                               const struct MMSceneContentServices *, const MMMovieContentServices *);
     typedef enum MMMovieCaptionOperation
     {
         MM_MOVIE_CAPTION_INSERT, MM_MOVIE_CAPTION_REMOVE, MM_MOVIE_CAPTION_HIDE, MM_MOVIE_CAPTION_SELECT

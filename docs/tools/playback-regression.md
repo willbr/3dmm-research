@@ -46472,3 +46472,34 @@ differed, and Marcus timing and continuous image comparison remained
 inconclusive.
 
 Evidence is in `tmp/c89-movie-caption-scene-scope`.
+
+## C89 material and 3D text working-save binding (10 December 2026)
+
+Studio's material import and 3D text creation and replacement borrow the
+working save from the movie's scene scope. The C fixtures verify that writes
+use the cache captured before temporary conversion and that opening the new
+tag uses the current cache. Failed staging leaves the output tag untouched.
+3D text undo uses the scene published by the seek for actor lookup, start-event
+and roster order, and selection cleanup.
+
+All 25 selected SDL x64 and 23 standalone x86 checks passed, including strict
+C89 and the Marcus C89 check. The 91,484-byte material and text trace, the
+scene-content trace and all 15 actor and caption save and load traces matched
+on both x64 and Classic x86. Studio and Marcus rebuilt, and Marcus relaunched.
+The x64 verification executables were linked without debug symbols to limit
+disk use. The original linker settings were restored afterward.
+
+Live Studio reproduced two template changes interleaved with route history,
+including the edited frame, Roll Call IDs and actor poses through undo and
+redo. The easel workflow inserted text, changed its material and descriptor,
+undid and redid the edit, and reopened the result. Both movies, the actor
+state trace and seven easel images matched the baseline byte for byte.
+
+Both ports reproduced all 231 saved undo-chain seek images and matched the
+retained retail captures. Suite `20261210T014624Z-9f3e4a72` completed six easel
+runs. Both ports matched all eight retail seek images and all three players
+presented the same eight authored playback positions. Studio and retail
+issued zero sound requests. Studio timing differed. Marcus timing and
+continuous image comparison remained inconclusive.
+
+Evidence is in `tmp/c89-movie-text-save-scope`.
