@@ -342,11 +342,6 @@ static int preview_read_failure(int status)
     return status == MM_MOVIE_MEMORY ? -1 : 0;
 }
 
-static int read_box(void *context, const MMReadStream *stream)
-{
-    return mm_text_box_decode(stream, (MMTextBoxState *)context) ? MM_MOVIE_OK : MM_MOVIE_BAD_FILE;
-}
-
 static int read_root(void *context, const MMReadStream *stream)
 {
     StoredCaption *caption = (StoredCaption *)context;
@@ -487,8 +482,9 @@ static int read_caption_graph(const MMMovieSessionGraph *graph, MMU32 number,
                               int (*load_font)(void *, const MMReadStream *, MMU32), const MMPreviewCaptionServices *s)
 {
     StoredCaption caption = {0};
+    MMTextChunk root;
     MMChunkEntry entry;
-    MMU32 box, position;
+    MMU32 position;
     int status;
     if (!graph->stored)
         return 0;
@@ -500,15 +496,12 @@ static int read_caption_graph(const MMMovieSessionGraph *graph, MMU32 number,
     caption.services.argument_info = stored_argument_info;
     caption.services.argument = stored_argument;
     caption.graph = graph;
+    status = mm_text_box_read_graph(&caption.box, number, &root, graph);
+    if (status <= 0)
+        return status;
     graph->access(graph->context, &caption.chunks);
-    if (mm_chunk_find(&caption.chunks, MM_TEXT_BOX, number, &box) != MM_CHUNK_OK ||
-        mm_chunk_at(&caption.chunks, box, &entry) != MM_CHUNK_OK)
-        return 0;
-    status = graph->payload(graph->context, &entry, read_box, &caption.box);
-    if (status != MM_MOVIE_OK)
-        return preview_read_failure(status);
-    if (mm_session_child(&caption.chunks, box, caption.box.child, MM_TEXT_ROOT, &entry, &caption.root) !=
-        MM_CHUNK_OK)
+    if (mm_chunk_find(&caption.chunks, root.type, root.number, &caption.root) != MM_CHUNK_OK ||
+        mm_chunk_at(&caption.chunks, caption.root, &entry) != MM_CHUNK_OK)
         return 0;
     status = graph->payload(graph->context, &entry, read_root, &caption);
     if (status != MM_MOVIE_OK)

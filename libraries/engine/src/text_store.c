@@ -71,24 +71,50 @@ static int receive_box_header(void *context, const MMReadStream *stream)
     return mm_text_box_decode(stream, context);
 }
 
+static int publish_box(MMTextBoxState *state, const MMTextBoxState *loaded, MMU32 number,
+                       MMTextChunk *child, const MMChunkAccess *chunks)
+{
+    MMTextChunk found;
+    if (child)
+    {
+        found.type = MM_TEXT_ROOT;
+        if (mm_chunk_link_number(chunks, MM_TEXT_BOX, number, loaded->child, found.type, &found.number) != MM_CHUNK_OK)
+            return 0;
+        *child = found;
+    }
+    *state = *loaded;
+    return 1;
+}
+
+int mm_text_box_read_graph(MMTextBoxState *state, MMU32 number, MMTextChunk *child,
+                           const MMMovieSessionGraph *graph)
+{
+    MMTextBoxState loaded;
+    MMChunkAccess chunks;
+    int decoded;
+    const int status = mm_movie_graph_chunk_payload(graph, MM_TEXT_BOX, number, receive_box_header, &loaded, &decoded);
+    if (status != MM_CHUNK_OK)
+        return status == MM_CHUNK_MEMORY ? -1 : 0;
+    if (!decoded)
+        return 0;
+    if (child)
+        graph->access(graph->context, &chunks);
+    return publish_box(state, &loaded, number, child, &chunks);
+}
+
 int mm_text_box_read(MMTextBoxState *state, MMU32 number, MMTextChunk *child, const MMMovieArchiveEditor *s)
 {
     MMTextBoxState loaded;
-    MMTextChunk found;
-    int r = mm_movie_archive_visit_payload(s, MM_TEXT_BOX, number, receive_box_header, &loaded);
-    if (r <= 0)
-        return r;
+    MMChunkAccess chunks;
+    int result;
+    if (s->graph)
+        return mm_text_box_read_graph(state, number, child, s->graph) > 0;
+    result = mm_movie_archive_visit_payload(s, MM_TEXT_BOX, number, receive_box_header, &loaded);
+    if (result <= 0)
+        return result;
     if (child)
-    {
-        const MMChunkAccess chunks = mm_movie_archive_chunks(s);
-        found.type = MM_TEXT_ROOT;
-        if (mm_chunk_link_number(&chunks, MM_TEXT_BOX, number, loaded.child, found.type, &found.number) != MM_CHUNK_OK)
-            return 0;
-    }
-    *state = loaded;
-    if (child)
-        *child = found;
-    return 1;
+        chunks = mm_movie_archive_chunks(s);
+    return publish_box(state, &loaded, number, child, &chunks);
 }
 int mm_text_box_write(const MMTextBoxState *state, MMU32 number, const MMMovieArchiveEditor *s)
 {

@@ -10769,6 +10769,14 @@ background graph through the same tag access rules for the movie cache and
 registered sources. Its graph path reports missing resources before
 publishing the staged background.
 
+Saved actors in Studio and rendered Preview load their owned PATH and GGAE
+tables through `mm_actor_movie_tracks`. A failed GGAE read leaves the adopted
+route available to the actor's cleanup. Preview replaced its BRender header,
+path and events callbacks with a graph binding. The native caption readers
+likewise share header decoding and the exact authored rich-text child link.
+Studio passes the link to its writable text document. Preview resolves the
+linked target before decoding its presentation and borrowing stored text bytes.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

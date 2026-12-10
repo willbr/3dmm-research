@@ -370,30 +370,21 @@ static int load_template(MMPreviewActor *p, const MMPreviewActorServices *s)
         return r;
     return s->bind(s->context, p->tmpl);
 }
-int mm_preview_actor_load(MMPreviewActor *p, MMU32 number, const MMChunkAccess *chunks, int require_template_target,
-                          const MMPreviewActorServices *s)
+static int finish_load(MMPreviewActor *p, const MMChunkAccess *chunks, int require_template_target,
+                       const MMPreviewActorServices *s)
 {
     const MMActorMotionServices *m = &s->timeline.motion;
     MMActorEvent e;
     MMI32 i, n, last;
     int r;
-    p->number = number;
-    r = s->header(s->context, number, &p->header);
-    if (r <= 0)
-        return r;
-    r = s->route(s->context, number, &p->route);
-    if (r <= 0)
-        return r;
-    r = s->events(s->context, number, &p->events);
-    if (r <= 0)
-        return r;
     remember_origin(p);
     if (p->header.first_frame == 2147483647)
     {
         p->inactive = 1;
         return 1;
     }
-    mm_actor_template_link(chunks, number, p->header.source_id, require_template_target, &p->header.template_number);
+    mm_actor_template_link(chunks, p->number, p->header.source_id, require_template_target,
+                           &p->header.template_number);
     r = load_template(p, s);
     if (r <= 0)
         return r;
@@ -423,6 +414,37 @@ int mm_preview_actor_load(MMPreviewActor *p, MMU32 number, const MMChunkAccess *
     mm_actor_state_rewind(&p->state, p->route, m);
     return 1;
 }
+
+int mm_preview_actor_load(MMPreviewActor *p, MMU32 number, const MMChunkAccess *chunks, int require_template_target,
+                          const MMPreviewActorServices *s)
+{
+    int result;
+    p->number = number;
+    result = s->header(s->context, number, &p->header);
+    if (result > 0)
+        result = s->route(s->context, number, &p->route);
+    if (result > 0)
+        result = s->events(s->context, number, &p->events);
+    return result > 0 ? finish_load(p, chunks, require_template_target, s) : result;
+}
+
+int mm_preview_actor_load_graph(MMPreviewActor *p, MMU32 number, const MMMovieSessionGraph *graph,
+                               const MMPreviewActorServices *s)
+{
+    MMActorTrack track = mm_preview_actor_track(p);
+    MMChunkAccess chunks;
+    int status;
+    p->number = number;
+    if (mm_movie_actor_header(graph, number, &p->header) != MM_MOVIE_OK)
+        return 0;
+    status = mm_actor_movie_tracks(graph, number, &track, s->track_allocator, s->trash_unused, s->tags);
+    install_track(p, &track);
+    if (status != MM_MOVIE_OK)
+        return 0;
+    graph->access(graph->context, &chunks);
+    return finish_load(p, &chunks, 0, s);
+}
+
 int mm_preview_actor_create(MMPreviewActor *p, const MMPreviewActorDefinition *d, const MMPreviewActorServices *s)
 {
     MMActorStationaryTrack track;

@@ -3,7 +3,6 @@
 #include "brender.h"
 #include "template_binding.h"
 #include "mm/text_resource.h"
-#include "mm/actor_persistence.h"
 #include "mm/movie_session.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/preview_live.h"
@@ -71,38 +70,6 @@ static int fault(void *p)
 {
     const MMBRenderPreviewActor *binding = p;
     return binding->fault ? binding->fault(binding->context) : 0;
-}
-
-static int actor_header(void *p, MMU32 number, MMActorHeader *header)
-{
-    const MMBRenderPreviewActor *binding = p;
-    return mm_movie_actor_header(binding->graph, number, header) == MM_MOVIE_OK;
-}
-
-static int actor_route(void *p, MMU32 number, void **out)
-{
-    const MMBRenderPreviewActor *binding = p;
-    MMActorPathFactory factory;
-    MMActorPath *route = NULL;
-    int status;
-    factory.allocator = binding->track_allocator;
-    factory.trash_unused = binding->trash_unused;
-    status = mm_actor_movie_path(binding->graph, number, &factory, &route);
-    *out = route;
-    return status == MM_MOVIE_OK;
-}
-
-static int actor_events(void *p, MMU32 number, void **out)
-{
-    const MMBRenderPreviewActor *binding = p;
-    MMActorEventFactory factory;
-    MMActorEventTable *events = NULL;
-    int status;
-    factory.allocator = binding->track_allocator;
-    factory.trash_unused = binding->trash_unused;
-    status = mm_actor_movie_events(binding->graph, number, &factory, &events);
-    *out = events;
-    return status == MM_MOVIE_OK;
 }
 
 /* Only draft template/appearance reads use the private editing archive.
@@ -268,9 +235,6 @@ void mm_brender_preview_actor_services(MMBRenderPreviewActor *binding, MMPreview
     services->context = binding;
     services->timeline = timeline(binding);
     services->fault = fault;
-    services->header = actor_header;
-    services->route = actor_route;
-    services->events = actor_events;
     services->fetch = fetch_template;
     services->bind = bind_template;
     services->body_create = body_create;
@@ -321,7 +285,6 @@ static int open_bound_actor(MMPreviewActor **out, MMU32 number, MMI32 local_sour
                             const MMBRenderPreviewActor *binding)
 {
     MMPreviewActorServices services;
-    MMChunkAccess chunks;
     MMBRenderPreviewActor attached = *binding;
     MMPreviewActor *actor = mm_brender_preview_actor_new();
     int result;
@@ -331,8 +294,7 @@ static int open_bound_actor(MMPreviewActor **out, MMU32 number, MMI32 local_sour
     actor->local_source = local_source;
     attached.actor = actor;
     mm_brender_preview_actor_services(&attached, &services);
-    attached.graph->access(attached.graph->context, &chunks);
-    result = mm_preview_actor_load(actor, number, &chunks, 0, &services);
+    result = mm_preview_actor_load_graph(actor, number, attached.graph, &services);
     if (result < 0)
         mm_brender_preview_actor_release(NULL, actor);
     else

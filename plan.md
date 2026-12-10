@@ -5899,9 +5899,17 @@ movie cache or an ordered registered source for the background graph.
 Studio supplies its source manager and BRender bindings. Preview supplies
 its mounted sources and keeps its graph diagnostics and staged publication.
 
-Next, move more of the opening scene's actor and caption attachment into
-the C89 runtime. Preserve the authored start order, writable Studio scene
-state, and Preview's staged admission and failure cleanup.
+Studio and rendered Preview now open an actor's PATH and GGAE through one
+C89 track loader. It adopts the route before the events and leaves the
+completed prefix with the actor on failure. Preview reads the graph directly
+through the C89 loader. Its renderer supplies template, body and pose services.
+Studio and Preview also share the stored caption header and authored rich-text
+link reader. Studio materializes a writable text document and Preview reads its
+presentation source from the linked chunk.
+
+Next, share more of the live actor and caption binding and first evaluation
+beneath scene entry. Preserve Studio's writable scene state, authored start
+order, and Preview's staged admission and failure cleanup.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -48044,3 +48044,33 @@ suite `20261210T154521Z-d6dd3a99`, including 15 existing differences and
 21 inconclusive comparisons.
 
 Evidence is in `tmp/c89-scene-live-resources`.
+
+## Shared opening-scene actor and caption reads (10 December 2026)
+
+Studio and rendered Preview now open actor path and event tables in the
+same C89 routine. A missing GGAE after a valid PATH keeps the owned route
+available to cleanup. The headless graph fixture checks the partial track
+and its release before template or body creation. Studio and Preview
+also share the caption header and authored rich-text chunk lookup. Each
+host continues to materialize its own presentation or editable document.
+
+All 64 selected x64 checks and 25 x86 checks passed. The changed production
+C sources and the actor graph test compiled for Linux under strict C89.
+The Studio round-trip movie, 61,552-byte movie edit trace, 306,720-byte
+template trace, and all 18 fingerprints matched the baseline. The Preview
+media test passed and preserved the working template archive byte for byte.
+Marcus rebuilt and relaunched, and its source-6 and storyboard VMM fixtures
+matched all five sampled and repeated seeks and removed their private
+workspaces on close.
+
+All nine Studio VMM workflow checks passed on both builds. Six VMM saves,
+the stock movie, and three captures were byte identical. Both builds
+removed their private workspaces.
+
+Retail suite `20261210T160852Z-ecb96b95` completed all 24 runs, with eight
+retained retail observations and 16 fresh Studio and Marcus captures. All
+256 seek results and 72 comparison statuses matched the preceding suite
+`20261210T155824Z-25fa3fc6`, including 15 existing differences and 21
+inconclusive comparisons.
+
+Evidence is in `tmp/c89-scene-members`.

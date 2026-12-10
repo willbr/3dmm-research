@@ -30,9 +30,14 @@ extern "C"
         int story;
     } MMTextBoxState;
     struct MMMovieArchiveEditor;
+    struct MMMovieSessionGraph;
     int mm_text_box_decode(const MMReadStream *, MMTextBoxState *);
     int mm_text_box_encode(const MMTextBoxState *, int system, int big, unsigned char bytes[MM_TEXT_BOX_HEADER_BYTES]);
     int mm_text_box_read(MMTextBoxState *, MMU32, MMTextChunk *optional_child, const struct MMMovieArchiveEditor *);
+    /* Read the box and its optional authored rich-text link. Returns 1 on
+     * success, 0 for missing or invalid data, and -1 on allocation failure. */
+    int mm_text_box_read_graph(MMTextBoxState *, MMU32, MMTextChunk *optional_child,
+                               const struct MMMovieSessionGraph *);
     int mm_text_box_write(const MMTextBoxState *, MMU32, const struct MMMovieArchiveEditor *);
     typedef struct MMRichTextDefaults
     {

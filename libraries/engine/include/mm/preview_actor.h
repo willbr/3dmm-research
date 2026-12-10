@@ -95,6 +95,11 @@ extern "C"
     void mm_preview_actor_shown(MMPreviewActor *);
     int mm_preview_actor_load(MMPreviewActor *, MMU32 number, const MMChunkAccess *, int require_template_target,
                               const MMPreviewActorServices *);
+    struct MMMovieSessionGraph;
+    /* Load the archive header and owned PATH/GGAE tables directly. Supply the
+     * native tag services for disposal of complete or partial tracks. */
+    int mm_preview_actor_load_graph(MMPreviewActor *, MMU32 number, const struct MMMovieSessionGraph *,
+                                   const MMPreviewActorServices *);
     /* Create a new actor with owned C tables. Supply the native tag services. */
     int mm_preview_actor_create(MMPreviewActor *, const MMPreviewActorDefinition *, const MMPreviewActorServices *);
     /* Borrow typed handles from an actor with owned tracks. */

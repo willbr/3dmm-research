@@ -43,6 +43,26 @@ int mm_actor_movie_events(const MMMovieSessionGraph *graph, MMU32 number, MMActo
     return status;
 }
 
+int mm_actor_movie_tracks(const MMMovieSessionGraph *graph, MMU32 number, MMActorTrack *track,
+                          const MMStorageAllocator *allocator, int trash_unused, const MMTagServices *tags)
+{
+    MMActorPathFactory paths;
+    MMActorEventFactory events;
+    MMActorPath *path;
+    MMActorEventTable *table;
+    int status;
+    paths.allocator = events.allocator = allocator;
+    paths.trash_unused = events.trash_unused = trash_unused;
+    status = mm_actor_movie_path(graph, number, &paths, &path);
+    if (status != MM_MOVIE_OK)
+        return status;
+    mm_actor_track_adopt_route(track, path);
+    status = mm_actor_movie_events(graph, number, &events, &table);
+    if (status == MM_MOVIE_OK)
+        mm_actor_track_adopt_events(track, table, tags);
+    return status;
+}
+
 static int read_runtime(const MMMovieSessionGraph *graph, MMU32 number, MMActorRuntime *runtime,
                         const MMActorLoadServices *s)
 {
@@ -72,13 +92,9 @@ static int read_runtime(const MMMovieSessionGraph *graph, MMU32 number, MMActorR
 
 void *mm_actor_load(const MMMovieSessionGraph *graph, MMU32 number, void *cache, const MMActorLoadServices *s)
 {
-    MMActorPathFactory paths = {NULL, 0};
-    MMActorEventFactory events = {NULL, 0};
     MMActorOwner *owner;
     MMActorRuntime *runtime;
     MMActorTrack *track;
-    MMActorPath *path;
-    MMActorEventTable *table;
     void *actor = s->create(s->context, &owner);
     if (!actor)
         goto fail;
@@ -86,14 +102,8 @@ void *mm_actor_load(const MMMovieSessionGraph *graph, MMU32 number, void *cache,
     track = &owner->track;
     if (!read_runtime(graph, number, runtime, s))
         goto fail;
-    paths.allocator = events.allocator = s->allocator;
-    paths.trash_unused = events.trash_unused = s->trash_unused;
-    if (mm_actor_movie_path(graph, number, &paths, &path) != MM_MOVIE_OK)
+    if (mm_actor_movie_tracks(graph, number, track, s->allocator, s->trash_unused, s->tags) != MM_MOVIE_OK)
         goto fail;
-    mm_actor_track_adopt_route(track, path);
-    if (mm_actor_movie_events(graph, number, &events, &table) != MM_MOVIE_OK)
-        goto fail;
-    mm_actor_track_adopt_events(track, table, s->tags);
     if (runtime->template_tag.sid < 0)
         s->diagnostic(s->context, MM_ACTOR_LOAD_TEMPLATE_SOURCE);
     if (!mm_tag_open(&runtime->template_tag, cache, NULL, s->tags) ||

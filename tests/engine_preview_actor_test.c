@@ -5,6 +5,7 @@
 #include "mm/actor_persistence.h"
 #include "mm/template_create.h"
 #include "mm/text_resource.h"
+#include "chunk_seed_fixture.h"
 #include "engine_resource_block_fixture.h"
 #include <assert.h>
 #include <stdio.h>
@@ -394,6 +395,55 @@ static void dispose(Host *h)
         assert(h->releases[0] == 1 && h->releases[1] == 2);
     mm_preview_actor_dispose(&h->actor, &h->services);
 }
+
+typedef struct ActorLoadGraph
+{
+    ChunkIndexFixture index;
+    MMActorHeader header;
+    unsigned char route[12 + MM_ACTOR_ROUTE_BYTES];
+} ActorLoadGraph;
+
+static void actor_graph_access(void *context, MMChunkAccess *out)
+{
+    ActorLoadGraph *fixture = context;
+    *out = fixture_chunk_access(&fixture->index);
+}
+
+static int actor_graph_payload(void *context, const MMChunkEntry *entry, MMReadReceiver receive, void *out)
+{
+    const ActorLoadGraph *fixture = context;
+    MMMemoryStream stream;
+    if (entry->type == MM_ACTOR_CHUNK)
+        assert(mm_memory_stream_init(&stream, &fixture->header, sizeof(fixture->header)));
+    else
+    {
+        assert(entry->type == MM_ACTOR_ROUTE_CHUNK);
+        assert(mm_memory_stream_init(&stream, fixture->route, sizeof(fixture->route)));
+    }
+    return receive(out, &stream.stream);
+}
+
+static void graph_load_prefix(void)
+{
+    Host h;
+    ActorLoadGraph fixture;
+    MMMovieSessionGraph graph = {NULL, actor_graph_access, NULL, actor_graph_payload, NULL, NULL};
+    MMCollectionHeader route;
+    memset(&fixture, 0, sizeof(fixture));
+    setup_owned(&h);
+    fixture.header = h.header;
+    fixture.header.order = 1;
+    fixture_chunk_seed_link(&fixture.index, MM_ACTOR_CHUNK, 8, MM_ACTOR_ROUTE_CHUNK, 4, 0);
+    assert(mm_actor_path_layout(1, MM_TEXT_WINDOWS, &route));
+    assert(mm_collection_header_write(&route, fixture.route, sizeof(fixture.route)) == MM_STORAGE_OK);
+    graph.context = &fixture;
+    assert(!mm_preview_actor_load_graph(&h.actor, 8, &graph, &h.services));
+    assert(h.actor.number == 8 && h.actor.header.first_frame == 1);
+    assert(h.actor.route && mm_actor_path_count(h.actor.route) == 1 && !h.actor.events);
+    assert(!h.fetches && h.alloc_live > 0);
+    dispose(&h);
+}
+
 static MMPreviewActorDefinition definition(void)
 {
     MMPreviewActorDefinition d;
@@ -1286,6 +1336,7 @@ int main(void)
 {
     catalogue_views();
     loading();
+    graph_load_prefix();
     playback();
     replace_events();
     replace_template();

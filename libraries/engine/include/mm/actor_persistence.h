@@ -34,6 +34,10 @@ typedef struct MMActorLoadServices
 /* Return a movie status and transfer an owned table on success only. */
 int mm_actor_movie_path(const MMMovieSessionGraph *, MMU32 number, const MMActorPathFactory *, MMActorPath **);
 int mm_actor_movie_events(const MMMovieSessionGraph *, MMU32 number, MMActorEventFactory *, MMActorEventTable **);
+/* Replace the owned route and events in archive order. If GGAE fails, the new
+ * route remains installed for the caller's normal actor cleanup. */
+int mm_actor_movie_tracks(const MMMovieSessionGraph *, MMU32 number, MMActorTrack *,
+                          const MMStorageAllocator *, int trash_unused, const MMTagServices *);
 /* Borrow the block and decode it in place before reading the native header or
  * transferring an owned path. A failed header read may modify its output. */
 int mm_actor_block_header(MMOwnedBlock *, void *decode_context, MMBlockTransform, MMActorHeader *);
