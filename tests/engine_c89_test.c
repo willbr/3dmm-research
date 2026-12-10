@@ -2128,6 +2128,7 @@ typedef struct RenderRuntimeFixture
     ChunkIndexFixture archive;
     SoundOutputFixture output;
     enum RenderScenario scenario;
+    int stopped_loops;
 } RenderRuntimeFixture;
 
 static MMSceneOwner *render_scene_owner(void *scene) { return scene; }
@@ -2200,12 +2201,19 @@ static void render_switch_noop(void *context)
     (void)context;
 }
 
+static void render_stop_loops(void *context)
+{
+    RenderRuntimeFixture *f = context;
+    CHECK(!f->scenes.open && f->scenes.index == -1);
+    ++f->stopped_loops;
+}
+
 static void *render_scene_read(void *context, void *archive, MMU32 number, const MMMovieSession *session)
 {
     RenderRuntimeFixture *f = context;
     MMI32 index = fixture_scene_slot(&f->archive, number);
     CHECK(archive == &f->archive && session && session == f->movie.session);
-    CHECK(!f->scenes.open && f->scenes.index == -1);
+    CHECK(!f->scenes.open && f->scenes.index == -1 && f->stopped_loops == 1);
     if (index == 1)
     {
         output_record(&f->output, 'I');
@@ -2352,7 +2360,8 @@ static int render_movie_scene_scope(void *context, MMMovieSceneOperation run, vo
     scenes.state = &f->scenes;
     scenes.movie = &f->movie;
     scenes.autosave = render_autosave;
-    scenes.stop_loops = scenes.memory_cleanup = render_switch_noop;
+    scenes.stop_loops = render_stop_loops;
+    scenes.memory_cleanup = render_switch_noop;
     scenes.session.graph = render_archive_graph;
     scenes.read = render_scene_read;
     scenes.edit = fixture_chunk_edit;
@@ -2567,6 +2576,7 @@ static void check_render_runtime(void)
             CHECK(f.scenes.index == 0 && f.scenes.open == &f.restored && f.restored.data.currentFrame == -3);
         if (i == R_SWITCH_SCOPE_FAIL)
             CHECK(f.scenes.index == 0 && f.scenes.open == &f.outgoing && !f.movie.session);
+        CHECK(f.stopped_loops == (switches && i != R_SWITCH_SCOPE_FAIL));
         CHECK(f.outgoing.runtime.disabled ==
               (i == R_DISPLAY_SCOPE_FAIL || i == R_DEFERRED || i == R_BIND_VIEW_FAIL ? 0U : MM_SCENE_EFFECT_TEXTS));
         CHECK(f.runtime.transport.resume_render == (i == R_DEFERRED));

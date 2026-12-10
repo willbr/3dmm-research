@@ -5984,9 +5984,17 @@ during undo. Marcus resets playback and captures the object rows after
 evaluation. Scene-list rollback uses the same sequence. Studio's batch
 seek now calls the application position command.
 
-Next, share scene admission and cursor publication when playback crosses
-a scene boundary. Use Studio's alarm-driven and Marcus's polled playback
-hosts to verify the transition and sound ordering against retail.
+Studio's alarm-driven scene change and Marcus's polled playback now use
+one C89 admission sequence. It prepares the outgoing scene once, admits
+the new scene, and commits successful entry. Studio can reopen the prior
+scene after a failed admission and retains the original error. Marcus
+publishes the selection after preparing the objects and sounds. Preview's
+archive playback also uses the shared sequence.
+
+Next, share the incoming scene's opening-frame playback work. Studio
+replays its opening effects after admission, and Marcus enters the frame
+through its polling loop. Verify the first-frame sounds and pause events
+at cut and dissolve boundaries.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

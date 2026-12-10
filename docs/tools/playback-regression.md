@@ -48501,3 +48501,35 @@ the candidate and the reference from before the cursor change. The frame
 6 images matched between builds, as did the repeated frame 6 images. Each
 build showed the same 8,949 changed pixels between the two captures.
 Evidence is in `tmp/c89-cursor-position`.
+
+### Share scene admission across playback boundaries (10 December 2026)
+
+Studio and Preview use one C89 sequence to prepare the outgoing scene,
+admit the next scene and commit successful entry. The native render check
+verifies Studio stops outgoing loops after closing the scene and before
+reading the next one. It checks that the stop happens once when admission
+fails and Studio reopens the prior scene. The Preview session fixture
+checks that an automatic scene change cuts outgoing one-shots before
+clearing the view. If sound preparation rejects the next scene, the
+selection stays unpublished and playback stops.
+
+The x86 selection passed all 37 tests. The x64 selection passed 79 of 80,
+with the existing `scene-content` fingerprint mismatch of `BB3465F6`
+against `471C3FEA`. The Studio scene-edit and scene-content snapshots and
+Preview's edited and empty scene-order saves matched the prior build.
+The native save fixture matched its movie, edit and template snapshots
+and all 18 fingerprints. Marcus rebuilt and relaunched. It matched all
+five VMM seeks in the source-6 and storyboard files and released their
+workspaces.
+
+Suite `20261210T181901Z-156d8855` completed six playback runs across
+`dissolve` and `sampled-audio`. Each port matched the 60 retail frame
+identities and 59 of 60 settled images in each movie. Both the last
+outgoing frame and the settled opening frame matched retail. All 240
+settled port images matched their prior runs. Intermediate dissolve
+image sets differed at the incoming frame.
+Studio's four sampled-audio requests matched retail and its previous
+run. All 24 comparison statuses matched the retained port baselines,
+including the prior timing and mixed-audio differences. The suite reused
+two retail observations and used a 2,240 MiB free-space minimum. Evidence
+is in `tmp/c89-playback-admission`.

@@ -182,17 +182,21 @@ extern "C"
         MM_MOVIE_SCENE_KEEP_FRAMING = 2,
         MM_MOVIE_SCENE_KEEP_AUDIO = 4
     };
-    typedef struct MMMovieSceneAdmissionRecovery
+    typedef struct MMMovieSceneAdmission
     {
         void *context;
+        int (*prepare)(void *);
         MMMovieOpeningFrameResult (*admit)(void *, MMU32 scene, int restoring);
         void (*discard)(void *, int seek_attempted, int retrying);
-    } MMMovieSceneAdmissionRecovery;
-    /* Enter the requested scene and, after rejection, attempt the previous
-     * scene once if supplied. Return the requested scene's original status.
-     * The optional discard callback receives each failed attempt before a
-     * retry or return. Scene identities belong to the caller's scene order. */
-    int mm_movie_scene_admit_with_recovery(MMU32 scene, const MMU32 *previous, const MMMovieSceneAdmissionRecovery *);
+        void (*commit)(void *);
+    } MMMovieSceneAdmission;
+    /* Prepare the outgoing view once, then enter the requested scene. Commit
+     * each successful admission or discard it on failure. After a rejection,
+     * attempt the previous scene once if supplied. Return the preparation
+     * failure or original admission status, including after recovery.
+     * Prepare, discard and commit are optional. Scene identities belong to
+     * the caller's scene order. */
+    int mm_movie_scene_admit(MMU32 scene, const MMU32 *previous, const MMMovieSceneAdmission *);
 
     typedef struct MMMovieRangeEdit
     {

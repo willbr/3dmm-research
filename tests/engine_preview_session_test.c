@@ -1312,6 +1312,15 @@ static void document_selection_tests(void)
     assert(update.scene_changed && p.live.status.frame == -5 && !p.playback.presentation.cursor.restore_audio);
 
     fixture.used = 0;
+    assert(mm_preview_session_select_document_scene(&p, order, 0, 0, &selection) == 1);
+    fixture.used = 0;
+    fixture.read_status = 0;
+    assert(mm_preview_session_playback_update(&p, 1, 0, 0, 0, &host, &update) == 1);
+    assert(!mm_preview_session_playback_update(&p, 1, 0, 167, 0, &host, &update));
+    assert(!strcmp(fixture.trace, "TCLWSS") && p.playback.selected == -1);
+    assert(!update.scene_changed && !update.playing && p.playback.presentation.cursor.restore_audio);
+
+    fixture.used = 0;
     fixture.read_status = 0;
     p.playback.presentation.cursor.finished = 1;
     assert(!mm_preview_session_select_document_scene(&p, order, 0, keep, &selection));

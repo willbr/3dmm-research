@@ -992,7 +992,7 @@ int mm_preview_session_apply_scene_order(MMPreviewSession *p, const MMMovieScene
         if (after->count)
         {
             PreviewOrderRecovery entry;
-            MMMovieSceneAdmissionRecovery recovery = {NULL, admit_order_scene, NULL};
+            MMMovieSceneAdmission recovery = {NULL, NULL, admit_order_scene, NULL, NULL};
             const MMU32 *previous = old < before->count ? &entry.prior_scene : NULL;
             int status;
             next = old < after->count ? old : after->count - 1;
@@ -1003,7 +1003,7 @@ int mm_preview_session_apply_scene_order(MMPreviewSession *p, const MMMovieScene
             entry.prior.frame = live->frame;
             entry.prior_scene = previous ? old_rows[old].scene.number : 0;
             recovery.context = &entry;
-            status = mm_movie_scene_admit_with_recovery(rows[next].scene.number, previous, &recovery);
+            status = mm_movie_scene_admit(rows[next].scene.number, previous, &recovery);
             if (status <= 0)
                 return status;
         }
@@ -2116,51 +2116,85 @@ static void publish_scene_selection(MMPreviewSession *p, MMI32 index, int keep_a
     mm_polled_movie_reset(&playback->presentation.cursor, keep_audio);
 }
 
-static int select_document_scene(MMPreviewSession *p, const MMMovieSceneOrder *order, MMI32 index,
-                                  unsigned flags, int automatic, const MMPreviewDocumentSelection *selection)
+typedef struct PreviewDocumentEntry
 {
-    const int initial = (flags & MM_MOVIE_SCENE_INITIAL) != 0;
-    const int keep_framing = (flags & MM_MOVIE_SCENE_KEEP_FRAMING) != 0;
-    const int keep_audio = !initial && (flags & MM_MOVIE_SCENE_KEEP_AUDIO);
-    MMU32 scene;
-    int status;
-    if (index < 0 || (MMU32)index >= order->count)
-        return 0;
-    scene = mm_movie_scene_order_data(order)[index].scene.number;
-    if (automatic)
-        select_audio(p, keep_audio);
-    if (!initial)
+    MMPreviewSession *session;
+    const MMPreviewDocumentSelection *selection;
+    MMI32 index;
+    int initial, keep_framing, keep_audio, automatic;
+} PreviewDocumentEntry;
+
+static int leave_document_scene(void *context)
+{
+    const PreviewDocumentEntry *entry = context;
+    MMPreviewSession *p = entry->session;
+    const MMPreviewDocumentSelection *selection = entry->selection;
+    if (entry->automatic)
+        select_audio(p, entry->keep_audio);
+    if (!entry->initial)
     {
         p->playback.selected = -1;
         selection->objects->count = 0;
         selection->clear_view(selection->context);
-        if (!keep_audio)
+        if (!entry->keep_audio)
             mm_preview_session_stop_playback(p);
     }
-    status = selection->admit(selection->context, scene, keep_framing);
-    if (status <= 0)
-        goto failed_load;
-    if (!initial && !keep_framing)
+    return 1;
+}
+
+static MMMovieOpeningFrameResult admit_document_scene(void *context, MMU32 scene, int restoring)
+{
+    const PreviewDocumentEntry *entry = context;
+    MMPreviewSession *p = entry->session;
+    const MMPreviewDocumentSelection *selection = entry->selection;
+    MMMovieOpeningFrameResult result = {0, 0};
+    int status;
+    (void)restoring;
+    result.status = selection->admit(selection->context, scene, entry->keep_framing);
+    if (result.status <= 0)
+        return result;
+    if (!entry->initial && !entry->keep_framing)
         selection->reset_framing(selection->context);
-    if (!automatic)
-        mm_preview_session_select_playback_view(p, keep_audio);
+    if (!entry->automatic)
+        mm_preview_session_select_playback_view(p, entry->keep_audio);
     status = mm_preview_object_rows_capture(selection->objects, &p->live);
     if (status != MM_STORAGE_OK)
     {
         if (selection->capture_failed)
             selection->capture_failed(selection->context, status);
-        return -1;
+        result.status = -1;
+        return result;
     }
-    status = selection->read_sounds(selection->context, index);
-    if (status <= 0)
-        goto failed_load;
-    publish_scene_selection(p, index, keep_audio, automatic);
-    return 1;
+    result.status = selection->read_sounds(selection->context, entry->index);
+    return result;
+}
 
-failed_load:
-    if (!initial && !status)
+static void commit_document_scene(void *context)
+{
+    const PreviewDocumentEntry *entry = context;
+    publish_scene_selection(entry->session, entry->index, entry->keep_audio, entry->automatic);
+}
+
+static int select_document_scene(MMPreviewSession *p, const MMMovieSceneOrder *order, MMI32 index,
+                                  unsigned flags, int automatic, const MMPreviewDocumentSelection *selection)
+{
+    PreviewDocumentEntry entry;
+    MMMovieSceneAdmission admission = {NULL, leave_document_scene, admit_document_scene, NULL, commit_document_scene};
+    int status;
+    if (index < 0 || (MMU32)index >= order->count)
+        return 0;
+    entry.session = p;
+    entry.selection = selection;
+    entry.index = index;
+    entry.initial = (flags & MM_MOVIE_SCENE_INITIAL) != 0;
+    entry.keep_framing = (flags & MM_MOVIE_SCENE_KEEP_FRAMING) != 0;
+    entry.keep_audio = !entry.initial && (flags & MM_MOVIE_SCENE_KEEP_AUDIO);
+    entry.automatic = automatic;
+    admission.context = &entry;
+    status = mm_movie_scene_admit(mm_movie_scene_order_data(order)[index].scene.number, NULL, &admission);
+    if (!entry.initial && !status)
         mm_preview_session_stop_playback(p);
-    return status;
+    return status > 0 ? 1 : status;
 }
 
 int mm_preview_session_select_document_scene(MMPreviewSession *p, const MMMovieSceneOrder *order, MMI32 index,
@@ -2169,17 +2203,54 @@ int mm_preview_session_select_document_scene(MMPreviewSession *p, const MMMovieS
     return select_document_scene(p, order, index, flags, 0, selection);
 }
 
+typedef struct PreviewArchiveEntry
+{
+    MMPreviewSession *session;
+    void *context;
+    MMPreviewPlaybackSelect *select;
+    MMI32 index;
+    int continuing, status;
+} PreviewArchiveEntry;
+
+static int leave_archive_scene(void *context)
+{
+    const PreviewArchiveEntry *entry = context;
+    select_audio(entry->session, entry->continuing);
+    return 1;
+}
+
+static MMMovieOpeningFrameResult admit_archive_scene(void *context, MMU32 scene, int restoring)
+{
+    PreviewArchiveEntry *entry = context;
+    MMMovieOpeningFrameResult result = {0, 0};
+    (void)restoring;
+    entry->status = entry->select(entry->context, entry->index, scene, entry->continuing);
+    result.status = entry->status == MM_PREVIEW_ADMIT_OK;
+    return result;
+}
+
+static void commit_archive_scene(void *context)
+{
+    const PreviewArchiveEntry *entry = context;
+    publish_scene_selection(entry->session, entry->index, entry->continuing, 1);
+}
+
 static int select_playback_scene(MMPreviewSession *p, MMI32 index, int continuing,
                                  const MMMovieSceneOrder *order, void *context, MMPreviewPlaybackSelect *select)
 {
-    int status;
+    PreviewArchiveEntry entry;
+    MMMovieSceneAdmission admission = {NULL, leave_archive_scene, admit_archive_scene, NULL, commit_archive_scene};
     if (index < 0 || (MMU32)index >= order->count || !select)
         return MM_PREVIEW_ADMIT_SCENE_HEADER;
-    select_audio(p, continuing);
-    status = select(context, index, mm_movie_scene_order_data(order)[index].scene.number, continuing);
-    if (status == MM_PREVIEW_ADMIT_OK)
-        publish_scene_selection(p, index, continuing, 1);
-    return status;
+    entry.session = p;
+    entry.context = context;
+    entry.select = select;
+    entry.index = index;
+    entry.continuing = continuing;
+    entry.status = MM_PREVIEW_ADMIT_SCENE_HEADER;
+    admission.context = &entry;
+    mm_movie_scene_admit(mm_movie_scene_order_data(order)[index].scene.number, NULL, &admission);
+    return entry.status;
 }
 
 int mm_preview_session_playback_select(MMPreviewSession *p, MMI32 index, void *context, MMPreviewPlaybackSelect *select)

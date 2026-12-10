@@ -10858,6 +10858,12 @@ Studio requests its command redraw after a successful seek, and Marcus
 resets playback before capturing the visible object rows. A capture
 failure leaves the evaluated frame available.
 
+Studio, Marcus, and Preview archive playback use one C89 scene admission
+sequence. Outgoing preparation runs once, including when Studio has to
+reopen the prior scene. Studio supplies its provisional scene binding for
+opening-frame effects and refreshes the view after admission. Preview
+prepares its object and sound state before publishing the selected index.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,
