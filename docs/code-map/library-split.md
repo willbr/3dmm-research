@@ -4218,11 +4218,14 @@ The Studio adapter supplies directory iteration and file status.
 `iso9660.c` decodes the primary volume and its directory records for
 the ISO cache. C89 bounds each record to its sector and each extent to
 the image, including offsets above 4 GiB. The decoder also normalizes
-ISO names and skips padding and self/parent records. The cache host
-supplies positional reads and checks each decoded directory for duplicate
-names. `iso_cache_plan.c` selects retail and supplemental output files,
-checks required assets and destination clashes, and owns the ordered
-extraction list and v1 completion manifest for Studio and Marcus.
+ISO names and skips padding and self/parent records. It admits directories
+in disc order and rejects case-insensitive duplicate names before returning
+the index. Expansion imports resolve the requested member from that index
+with the same filename and byte limits. The host supplies positional reads
+and stores the returned bytes. `iso_cache_plan.c` selects retail and
+supplemental output files, checks required assets and destination clashes,
+and owns the ordered extraction list and v1 completion manifest for
+Studio and Marcus.
 `iso_cache_publish.c` validates existing generations and sequences
 reservation, extraction, marker writes, rename retries and cleanup.
 The host supplies source metadata and performs the filesystem operations.

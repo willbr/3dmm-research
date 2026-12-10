@@ -1,6 +1,21 @@
 /* Licensed under the MIT License. */
 #include "mm/iso9660.h"
+#include <stdlib.h>
 #include <string.h>
+
+enum
+{
+    MM_ISO_DIRECTORY_MAX_ENTRIES = 4096
+};
+#define MM_ISO_DIRECTORY_MAX_BYTES 16777216UL
+#define MM_ISO_REQUEST_MAX_BYTES 268435456UL
+
+struct MMIsoDirectory
+{
+    MMIsoRecord *entries;
+    size_t count, capacity;
+    unsigned short ordered[MM_ISO_DIRECTORY_MAX_ENTRIES];
+};
 
 static MMWide sector_offset(MMU32 sector)
 {
@@ -8,6 +23,14 @@ static MMWide sector_offset(MMU32 sector)
     offset.low = sector << 11;
     offset.high = (MMI32)(sector >> 21);
     return offset;
+}
+
+static int extent_fits(MMWide image_bytes, MMU32 sector, MMU32 bytes)
+{
+    MMWide size;
+    size.low = bytes;
+    size.high = 0;
+    return mm_wide_compare(mm_wide_add(sector_offset(sector), size), image_bytes) <= 0;
 }
 
 static int both32(const unsigned char *p, MMU32 *value)
@@ -35,20 +58,31 @@ int mm_iso_leaf(const char *name, size_t length)
     return 1;
 }
 
+static unsigned char lowercase(unsigned char c)
+{
+    return c >= 'A' && c <= 'Z' ? (unsigned char)(c + ('a' - 'A')) : c;
+}
+
+int mm_iso_compare_names(const char *left, const char *right)
+{
+    while (*left && lowercase((unsigned char)*left) == lowercase((unsigned char)*right))
+    {
+        ++left;
+        ++right;
+    }
+    return lowercase((unsigned char)*left) - lowercase((unsigned char)*right);
+}
+
 static MMIsoResult decode_record(MMWide image_bytes, const unsigned char *p, size_t available, MMIsoRecord *record)
 {
     size_t length;
     const unsigned char *name, *version;
-    MMWide size, end;
     if (available < 34 || p[0] < 34 || p[0] > available || p[32] > p[0] - 33 || p[1] || p[26] || p[27] ||
         (p[25] & 0x80))
         return MM_ISO_RECORD;
     if (!both32(p + 2, &record->sector) || !both32(p + 10, &record->bytes))
         return MM_ISO_ENDIAN;
-    size.low = record->bytes;
-    size.high = 0;
-    end = mm_wide_add(sector_offset(record->sector), size);
-    if (mm_wide_compare(end, image_bytes) > 0)
+    if (!extent_fits(image_bytes, record->sector, record->bytes))
         return MM_ISO_EXTENT;
     record->directory = (p[25] & 2) != 0;
     name = p + 33;
@@ -138,4 +172,138 @@ MMIsoResult mm_iso_next_record(MMWide image_bytes, const unsigned char *data, si
     }
     *position = length;
     return MM_ISO_END;
+}
+
+static size_t directory_position(const MMIsoDirectory *directory, const char *name, int *found)
+{
+    size_t first = 0, last = directory->count;
+    while (first < last)
+    {
+        size_t middle = first + (last - first) / 2;
+        if (mm_iso_compare_names(directory->entries[directory->ordered[middle]].name, name) < 0)
+            first = middle + 1;
+        else
+            last = middle;
+    }
+    *found =
+        first < directory->count && !mm_iso_compare_names(directory->entries[directory->ordered[first]].name, name);
+    return first;
+}
+
+static MMIsoResult admit_record(MMIsoDirectory *directory, const MMIsoRecord *record)
+{
+    int found;
+    size_t position;
+    if (directory->count == MM_ISO_DIRECTORY_MAX_ENTRIES)
+        return MM_ISO_DIRECTORY_ENTRIES;
+    position = directory_position(directory, record->name, &found);
+    if (found)
+        return MM_ISO_DIRECTORY_ENTRIES;
+    if (directory->count == directory->capacity)
+    {
+        size_t capacity = directory->capacity ? directory->capacity * 2 : 32;
+        MMIsoRecord *entries = (MMIsoRecord *)realloc(directory->entries, capacity * sizeof(*entries));
+        if (!entries)
+            return MM_ISO_MEMORY;
+        directory->entries = entries;
+        directory->capacity = capacity;
+    }
+    memmove(directory->ordered + position + 1, directory->ordered + position,
+            (directory->count - position) * sizeof(*directory->ordered));
+    directory->ordered[position] = (unsigned short)directory->count;
+    directory->entries[directory->count++] = *record;
+    return MM_ISO_OK;
+}
+
+MMIsoResult mm_iso_read_directory(MMWide image_bytes, MMIsoReadAt read_at, void *context, const MMIsoRecord *record,
+                                  MMIsoDirectory **directory)
+{
+    MMIsoDirectory *loaded;
+    unsigned char *data = NULL;
+    size_t position = 0;
+    MMIsoResult result = MM_ISO_OK;
+    if (!record->directory || record->bytes > MM_ISO_DIRECTORY_MAX_BYTES)
+        return MM_ISO_DIRECTORY_SIZE;
+    if (!extent_fits(image_bytes, record->sector, record->bytes))
+        return MM_ISO_EXTENT;
+    loaded = (MMIsoDirectory *)calloc(1, sizeof(*loaded));
+    if (!loaded)
+        return MM_ISO_MEMORY;
+    if (record->bytes)
+    {
+        data = (unsigned char *)malloc(record->bytes);
+        if (!data)
+            result = MM_ISO_MEMORY;
+        else if (!read_at(context, sector_offset(record->sector), data, record->bytes))
+            result = MM_ISO_READ_FAILED;
+    }
+    while (result == MM_ISO_OK)
+    {
+        MMIsoRecord entry;
+        result = mm_iso_next_record(image_bytes, data, record->bytes, &position, &entry);
+        if (result == MM_ISO_OK)
+            result = admit_record(loaded, &entry);
+    }
+    free(data);
+    if (result != MM_ISO_END)
+    {
+        mm_iso_directory_destroy(loaded);
+        return result;
+    }
+    *directory = loaded;
+    return MM_ISO_OK;
+}
+
+void mm_iso_directory_destroy(MMIsoDirectory *directory)
+{
+    if (directory)
+    {
+        free(directory->entries);
+        free(directory);
+    }
+}
+
+size_t mm_iso_directory_count(const MMIsoDirectory *directory)
+{
+    return directory->count;
+}
+
+const MMIsoRecord *mm_iso_directory_at(const MMIsoDirectory *directory, size_t index)
+{
+    return &directory->entries[index];
+}
+
+static const MMIsoRecord *find_record(const MMIsoDirectory *directory, const char *name, size_t length)
+{
+    char key[MM_ISO_NAME_MAX + 1];
+    int found;
+    size_t position;
+    if (!directory)
+        return NULL;
+    memcpy(key, name, length);
+    key[length] = '\0';
+    position = directory_position(directory, key, &found);
+    return found ? &directory->entries[directory->ordered[position]] : NULL;
+}
+
+const MMIsoRecord *mm_iso_find_folder(const MMIsoDirectory *directory, const char *name, size_t length)
+{
+    const MMIsoRecord *record;
+    if (!mm_iso_leaf(name, length))
+        return NULL;
+    record = find_record(directory, name, length);
+    return record && record->directory ? record : NULL;
+}
+
+MMIsoResult mm_iso_select_file(const MMIsoDirectory *directory, const char *name, size_t length,
+                               const MMIsoRecord **record)
+{
+    const MMIsoRecord *selected;
+    if (!mm_iso_leaf(name, length))
+        return MM_ISO_REQUEST_NAME;
+    selected = find_record(directory, name, length);
+    if (!selected || selected->directory || !selected->bytes || selected->bytes > MM_ISO_REQUEST_MAX_BYTES)
+        return MM_ISO_REQUEST_FILE;
+    *record = selected;
+    return MM_ISO_OK;
 }

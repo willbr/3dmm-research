@@ -14,7 +14,6 @@ extern "C"
         MM_ISO_SECTOR_BYTES = 2048,
         MM_ISO_NAME_MAX = 128
     };
-#define MM_ISO_DIRECTORY_MAX_BYTES 16777216UL
 
     typedef enum MMIsoResult
     {
@@ -30,7 +29,12 @@ extern "C"
         MM_ISO_ENDIAN,
         MM_ISO_EXTENT,
         MM_ISO_VERSION,
-        MM_ISO_FILENAME
+        MM_ISO_FILENAME,
+        MM_ISO_MEMORY,
+        MM_ISO_DIRECTORY_SIZE,
+        MM_ISO_DIRECTORY_ENTRIES,
+        MM_ISO_REQUEST_NAME,
+        MM_ISO_REQUEST_FILE
     } MMIsoResult;
 
     typedef struct MMIsoRecord
@@ -42,8 +46,11 @@ extern "C"
 
     /* Read exactly one logical sector. The caller retains the image. */
     typedef int (*MMIsoReadSector)(void *context, MMU32 sector, unsigned char *destination);
+    /* Read exactly count bytes at a bounded image offset. */
+    typedef int (*MMIsoReadAt)(void *context, MMWide offset, void *destination, size_t count);
 
     int mm_iso_leaf(const char *name, size_t length);
+    int mm_iso_compare_names(const char *left, const char *right);
     MMIsoResult mm_iso_read_root(MMWide image_bytes, MMIsoReadSector read_sector, void *context, MMIsoRecord *root);
 
     /* Start position at zero in the complete directory extent. Advances past a
@@ -51,6 +58,22 @@ extern "C"
      * Errors leave the position and result untouched. */
     MMIsoResult mm_iso_next_record(MMWide image_bytes, const unsigned char *data, size_t length, size_t *position,
                                    MMIsoRecord *record);
+
+    typedef struct MMIsoDirectory MMIsoDirectory;
+
+    /* The extent comes from a decoded directory record. Reads and admission must
+     * finish before publication, and a failure leaves the output untouched. */
+    MMIsoResult mm_iso_read_directory(MMWide image_bytes, MMIsoReadAt read_at, void *context, const MMIsoRecord *record,
+                                      MMIsoDirectory **directory);
+    void mm_iso_directory_destroy(MMIsoDirectory *directory);
+    size_t mm_iso_directory_count(const MMIsoDirectory *directory);
+    /* Borrowed until the directory is destroyed. Order matches the disc. */
+    const MMIsoRecord *mm_iso_directory_at(const MMIsoDirectory *directory, size_t index);
+    const MMIsoRecord *mm_iso_find_folder(const MMIsoDirectory *directory, const char *name, size_t length);
+    /* A null directory denotes a missing folder. Validate the requested leaf
+     * first, then require a nonempty regular member within the importer budget. */
+    MMIsoResult mm_iso_select_file(const MMIsoDirectory *directory, const char *name, size_t length,
+                                   const MMIsoRecord **record);
 
 #ifdef __cplusplus
 }

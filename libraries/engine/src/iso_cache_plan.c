@@ -21,28 +21,18 @@ static char lowercase(char ch)
     return ch >= 'A' && ch <= 'Z' ? (char)(ch + ('a' - 'A')) : ch;
 }
 
-static int compare_paths(const char *left, const char *right)
-{
-    while (*left && lowercase(*left) == lowercase(*right))
-    {
-        ++left;
-        ++right;
-    }
-    return (unsigned char)lowercase(*left) - (unsigned char)lowercase(*right);
-}
-
 static size_t file_position(const MMIsoCachePlan *plan, const char *path, int *found)
 {
     size_t first = 0, last = plan->count;
     while (first < last)
     {
         size_t middle = first + (last - first) / 2;
-        if (compare_paths(plan->files[middle]->path, path) < 0)
+        if (mm_iso_compare_names(plan->files[middle]->path, path) < 0)
             first = middle + 1;
         else
             last = middle;
     }
-    *found = first < plan->count && !compare_paths(plan->files[first]->path, path);
+    *found = first < plan->count && !mm_iso_compare_names(plan->files[first]->path, path);
     return first;
 }
 
@@ -99,13 +89,13 @@ MMIsoCacheFolder mm_iso_cache_folder(const MMIsoRecord *folder)
 {
     if (folder->directory)
     {
-        if (!compare_paths(folder->name, "3dmovie"))
+        if (!mm_iso_compare_names(folder->name, "3dmovie"))
             return MM_ISO_CACHE_PRODUCT;
-        if (!compare_paths(folder->name, "samples"))
+        if (!mm_iso_compare_names(folder->name, "samples"))
             return MM_ISO_CACHE_SAMPLES;
-        if (!compare_paths(folder->name, "setup"))
+        if (!mm_iso_compare_names(folder->name, "setup"))
             return MM_ISO_CACHE_SETUP;
-        if (!compare_paths(folder->name, "pss"))
+        if (!mm_iso_compare_names(folder->name, "pss"))
             return MM_ISO_CACHE_SUPPORT;
     }
     return MM_ISO_CACHE_SKIP;

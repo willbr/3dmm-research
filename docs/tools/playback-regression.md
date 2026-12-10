@@ -49149,3 +49149,32 @@ reproduced their previous VMM seek images and matched all 32 frame positions
 in the retained retail scene-cut trace. Studio matched all four retail
 sound requests. Marcus was relaunched. Evidence is in
 `tmp/c89-iso-cache-publish`.
+
+### Admit ISO directories and select expansion members in C89 (10 December 2026)
+
+The headless ISO fixture admitted 4,096 records and rejected a 4,097th.
+It rejected a case-folded duplicate before a later malformed record,
+kept the input order, and read a directory above 4 GiB through a mock
+provider. Requested members covered the 256 MiB limit and rejection of
+empty files, directories, unsafe names and missing folders. The output
+map retained the caller's spelling for case-insensitive matches.
+
+The Doraemon import staged eight archives that matched the disc bytes.
+All eight also matched the previous reader using mixed-case lookup.
+The eleven Nickelodeon disc members and the base-game archive matched
+the SHA-256 values in the existing fixup manifest. A C-only executable
+located the expected `NICK3D.CHK` extent on the retail disc.
+
+Studio reused its existing retail ISO cache and published the same
+startup source rows. The shared adapter reused Marcus's existing cache
+and verified a fresh extraction of all 69 retail assets against the
+previous checksums and completion marker. The temporary cache was
+removed after verification.
+
+Twenty-one selected x64 tests, fifteen x86 tests and nine Studio package
+workflow checks passed. Five VMM exports kept the same dependency names,
+order and archive hashes. The ISO code compiled in strict C89 mode for
+Windows x86 and Linux x64. Both hosts reproduced the prior VMM seek images
+and matched all 32 frame positions in the retained retail scene-cut trace.
+Studio matched all four retail sound requests. Marcus was relaunched.
+Evidence is in `tmp/c89-iso-directory`.

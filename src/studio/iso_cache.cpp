@@ -15,7 +15,6 @@
 #include <memory>
 #include <optional>
 #include <random>
-#include <set>
 #include <stdexcept>
 #include <thread>
 namespace StudioISO
@@ -26,17 +25,6 @@ namespace fs = std::filesystem;
 [[noreturn]] void Fail(const std::string &message)
 {
     throw std::runtime_error(message);
-}
-std::string Lower(std::string value)
-{
-    for (auto &c : value)
-        if (c >= 'A' && c <= 'Z')
-            c += 'a' - 'A';
-    return value;
-}
-bool Leaf(const std::string &name)
-{
-    return mm_iso_leaf(name.data(), name.size()) != 0;
 }
 [[noreturn]] void FailDecode(MMIsoResult result)
 {
@@ -64,6 +52,15 @@ bool Leaf(const std::string &name)
         Fail("Unsupported ISO file version");
     case MM_ISO_FILENAME:
         Fail("Unsafe ISO filename");
+    case MM_ISO_MEMORY:
+        throw std::bad_alloc();
+    case MM_ISO_DIRECTORY_SIZE:
+        Fail("Invalid ISO directory");
+    case MM_ISO_DIRECTORY_ENTRIES:
+        Fail("Ambiguous or excessive ISO directory entries");
+    case MM_ISO_REQUEST_NAME:
+        Fail("Invalid requested ISO filename");
+    case MM_ISO_REQUEST_FILE:
     case MM_ISO_OK:
     case MM_ISO_END:
         break;
@@ -92,6 +89,8 @@ std::uint64_t SectorOffset(MMU32 sector)
     return std::uint64_t(sector) * MM_ISO_SECTOR_BYTES;
 }
 
+using IsoDirectory = std::unique_ptr<MMIsoDirectory, decltype(&mm_iso_directory_destroy)>;
+
 class Disc
 {
     std::ifstream file;
@@ -107,6 +106,11 @@ class Disc
     static int ReadSector(void *context, MMU32 sector, unsigned char *destination)
     {
         return static_cast<Disc *>(context)->ReadAt(SectorOffset(sector), destination, MM_ISO_SECTOR_BYTES);
+    }
+    static int ReadExtent(void *context, MMWide offset, void *destination, std::size_t count)
+    {
+        const auto position = (std::uint64_t(offset.high) << 32) | offset.low;
+        return static_cast<Disc *>(context)->ReadAt(position, destination, count);
     }
 
   public:
@@ -128,31 +132,15 @@ class Disc
         if (!ReadAt(offset, destination, count))
             Fail("Cannot read ISO contents");
     }
-    std::vector<MMIsoRecord> List(const MMIsoRecord &directory)
+    IsoDirectory List(const MMIsoRecord &directory)
     {
-        if (!directory.directory || directory.bytes > MM_ISO_DIRECTORY_MAX_BYTES)
-            Fail("Invalid ISO directory");
-        std::vector<unsigned char> data(static_cast<std::size_t>(directory.bytes));
-        if (!data.empty())
-            Read(SectorOffset(directory.sector), data.data(), data.size());
-        std::vector<MMIsoRecord> entries;
-        std::set<std::string> names;
-        std::size_t offset = 0;
-        for (;;)
-        {
-            MMIsoRecord record;
-            const auto result = mm_iso_next_record(imageBytes, data.data(), data.size(), &offset, &record);
-            if (result == MM_ISO_END)
-                break;
-            if (result != MM_ISO_OK)
-                FailDecode(result);
-            if (!names.insert(Lower(record.name)).second || entries.size() >= 4096)
-                Fail("Ambiguous or excessive ISO directory entries");
-            entries.push_back(record);
-        }
-        return entries;
+        MMIsoDirectory *records;
+        const auto result = mm_iso_read_directory(imageBytes, ReadExtent, this, &directory, &records);
+        if (result != MM_ISO_OK)
+            FailDecode(result);
+        return IsoDirectory(records, mm_iso_directory_destroy);
     }
-    std::vector<MMIsoRecord> Root()
+    IsoDirectory Root()
     {
         return List(root);
     }
@@ -349,23 +337,23 @@ std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &imag
                                                             const std::vector<std::string> &names)
 {
     Disc disc(image);
-    std::map<std::string, MMIsoRecord> entries;
-    for (const auto &folder : disc.Root())
-        if (folder.directory && Lower(folder.name) == Lower(directory))
-            for (const auto &entry : disc.List(folder))
-                entries.emplace(Lower(entry.name), entry);
+    auto root = disc.Root();
+    const auto folder = mm_iso_find_folder(root.get(), directory.data(), directory.size());
+    IsoDirectory entries(nullptr, mm_iso_directory_destroy);
+    if (folder)
+        entries = disc.List(*folder);
     std::map<std::string, std::vector<unsigned char>> result;
     for (const auto &name : names)
     {
-        if (!Leaf(name))
-            Fail("Invalid requested ISO filename");
-        auto found = entries.find(Lower(name));
-        if (found == entries.end() || found->second.directory || !found->second.bytes ||
-            found->second.bytes > 256 * 1024 * 1024)
+        const MMIsoRecord *file;
+        const auto status = mm_iso_select_file(entries.get(), name.data(), name.size(), &file);
+        if (status == MM_ISO_REQUEST_FILE)
             Fail("Missing or invalid ISO file: " + name);
+        if (status != MM_ISO_OK)
+            FailDecode(status);
         auto &data = result[name];
-        data.resize(std::size_t(found->second.bytes));
-        disc.Read(SectorOffset(found->second.sector), data.data(), data.size());
+        data.resize(std::size_t(file->bytes));
+        disc.Read(SectorOffset(file->sector), data.data(), data.size());
     }
     return result;
 }
@@ -379,12 +367,17 @@ Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::
         mm_iso_cache_plan_create(names == ProductNames::Lowercase), mm_iso_cache_plan_destroy);
     if (!plan)
         throw std::bad_alloc();
-    for (const auto &folder : disc.Root())
+    auto root = disc.Root();
+    for (std::size_t slot = 0; slot < mm_iso_directory_count(root.get()); ++slot)
     {
-        const auto kind = mm_iso_cache_folder(&folder);
+        const auto folder = mm_iso_directory_at(root.get(), slot);
+        const auto kind = mm_iso_cache_folder(folder);
         if (kind != MM_ISO_CACHE_SKIP)
-            for (const auto &file : disc.List(folder))
-                CheckPlan(mm_iso_cache_add_file(plan.get(), kind, &file));
+        {
+            auto records = disc.List(*folder);
+            for (std::size_t i = 0; i < mm_iso_directory_count(records.get()); ++i)
+                CheckPlan(mm_iso_cache_add_file(plan.get(), kind, mm_iso_directory_at(records.get(), i)));
+        }
     }
     if (const auto missing = mm_iso_cache_missing_file(plan.get()))
         Fail(std::string("ISO does not contain the retail 3D Movie Maker file ") + missing);

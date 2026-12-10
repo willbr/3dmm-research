@@ -6155,9 +6155,17 @@ It retries sharing failures, reuses a complete concurrent publication,
 and keeps incomplete destinations when choosing another name. Studio
 and Marcus supply the physical reads, writes, and rename services.
 
-Next, move directory admission and requested-member selection for ISO
-imports into C89. Retain the expansion importers' case-insensitive
-lookup, bounds checks, and diagnostics.
+C89 now admits ISO directory records and resolves requested expansion
+members. It keeps disc order for cache planning and indexes names for
+case-insensitive lookup. It rejects duplicate names and oversized
+directories before publishing them. Expansion reads use the same index
+to validate the requested leaf name and enforce the member size limit.
+The host supplies positional reads and returns bytes under the caller's
+original filename spelling.
+
+Next, move expansion ISO source verification into C89. Share the
+Nickelodeon input catalogue and digest checks while retaining the
+existing fixup format and mismatch diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

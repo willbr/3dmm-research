@@ -140,6 +140,64 @@ static void CheckWideExtents()
     CHECK(mm_iso_read_root({0xffffffffU, 0}, read, descriptor, &record) == MM_ISO_TRUNCATED);
 }
 
+static void CheckDirectoryAdmission()
+{
+    constexpr MMU32 highSector = 0x200000;
+    constexpr MMWide imageSize = {0x20000000, 1};
+    std::vector<unsigned char> contents(100 * MM_ISO_SECTOR_BYTES);
+    std::size_t position = 0;
+    const auto append = [&](const std::vector<unsigned char> &record) {
+        const auto remaining = MM_ISO_SECTOR_BYTES - position % MM_ISO_SECTOR_BYTES;
+        if (record.size() > remaining)
+            position += remaining;
+        CHECK(position + record.size() <= contents.size());
+        std::copy(record.begin(), record.end(), contents.begin() + position);
+        position += record.size();
+    };
+    const auto read = [](void *context, MMWide at, void *output, std::size_t count) -> int {
+        const auto &bytes = *static_cast<const std::vector<unsigned char> *>(context);
+        if (at.low || at.high != 1 || count > bytes.size())
+            return 0;
+        std::memcpy(output, bytes.data(), count);
+        return 1;
+    };
+    append(Record("Z-LARGE", 24, 256 * 1024 * 1024 + 1, false));
+    append(Record("A-LIMIT", 25, 256 * 1024 * 1024, false));
+    append(Record("EMPTY", 26, 0, false));
+    append(Record("NESTED", 30, 2048, true));
+    const MMIsoRecord root = {highSector, MMU32(contents.size()), true, {}};
+    MMIsoDirectory *raw = nullptr;
+    CHECK(mm_iso_read_directory(imageSize, read, &contents, &root, &raw) == MM_ISO_OK);
+    std::unique_ptr<MMIsoDirectory, decltype(&mm_iso_directory_destroy)> directory(raw, mm_iso_directory_destroy);
+    CHECK(mm_iso_directory_count(raw) == 4);
+    CHECK(std::strcmp(mm_iso_directory_at(raw, 0)->name, "Z-LARGE") == 0);
+    const MMIsoRecord *selected = nullptr;
+    CHECK(mm_iso_select_file(raw, "a-LiMiT", 7, &selected) == MM_ISO_OK && selected->sector == 25);
+    CHECK(mm_iso_select_file(raw, "z-large", 7, &selected) == MM_ISO_REQUEST_FILE && selected->sector == 25);
+    CHECK(mm_iso_select_file(raw, "empty", 5, &selected) == MM_ISO_REQUEST_FILE);
+    CHECK(mm_iso_select_file(raw, "NeStEd", 6, &selected) == MM_ISO_REQUEST_FILE);
+    const auto nested = mm_iso_find_folder(raw, "nested", 6);
+    CHECK(nested && nested->sector == 30);
+    CHECK(!mm_iso_find_folder(raw, "nested\0x", 8));
+
+    append(Record("a-limit", 27, 1, false));
+    contents[position] = 1; // A duplicate must be rejected before the later malformed record.
+    CHECK(mm_iso_read_directory(imageSize, read, &contents, &root, &raw) == MM_ISO_DIRECTORY_ENTRIES);
+    CHECK(raw == directory.get());
+
+    std::fill(contents.begin(), contents.end(), 0);
+    position = 0;
+    for (unsigned index = 0; index < 4096; ++index)
+        append(Record("F" + std::to_string(index), 24, 1, false));
+    MMIsoDirectory *full = nullptr;
+    CHECK(mm_iso_read_directory(imageSize, read, &contents, &root, &full) == MM_ISO_OK);
+    CHECK(mm_iso_directory_count(full) == 4096);
+    mm_iso_directory_destroy(full);
+    append(Record("EXCESS", 24, 1, false));
+    CHECK(mm_iso_read_directory(imageSize, read, &contents, &root, &raw) == MM_ISO_DIRECTORY_ENTRIES);
+    CHECK(raw == directory.get());
+}
+
 struct CacheRace
 {
     const MMIsoCachePlan *plan;
@@ -271,12 +329,20 @@ int main(int argc, char **argv)
     {
         CHECK(argc == 2);
         CheckWideExtents();
+        CheckDirectoryAdmission();
         CheckPublication();
         const auto root = fs::absolute(fs::path(argv[1])) / ("run-" + std::to_string(std::random_device()()));
         fs::create_directories(root);
         const auto image = root / "retail image.iso", cache = root / "cache";
         auto bytes = Fixture();
         Write(image, bytes.data(), bytes.size());
+        const auto requested = StudioISO::ReadFiles(image, "3dMoViE", {"bldgdata.chk", "BLDGDATA.CHK"});
+        CHECK(requested.size() == 2 && requested.at("bldgdata.chk") == requested.at("BLDGDATA.CHK"));
+        const auto &member = requested.at("bldgdata.chk");
+        CHECK(std::string(member.begin(), member.end()) == "ISO BLDGDATA.CHK");
+        Reject([&] { StudioISO::ReadFiles(image, std::string("3DMOVIE\0x", 9), {"BLDGDATA.CHK"}); },
+               "Missing or invalid ISO file: BLDGDATA.CHK");
+        Reject([&] { StudioISO::ReadFiles(image, "missing", {"../BLDGDATA.CHK"}); }, "Invalid requested ISO filename");
         const unsigned char bank[] = {2, 4, 6, 8};
         const std::vector<StudioISO::Supplement> supplements = {{"assets/empty.chk", nullptr, 0},
                                                                  {"assets/bank.sf2", bank, sizeof(bank)}};
