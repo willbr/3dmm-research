@@ -255,7 +255,7 @@ struct Store::Catalog
             insert.Done();
         }
     }
-    std::vector<Installation> Load(const fs::path &root)
+    std::vector<Installation> Load(const fs::path &root, MMVmmPackageCatalog *identities)
     {
         Transaction snapshot(db.get(), false);
         std::vector<Installation> entries;
@@ -270,6 +270,9 @@ struct Store::Catalog
                 packages.Text(1), packages.Text(2), hash, packages.Number(4) != 0, root / hash / "package.vxp", {}};
             entry.shortName = packages.Text(3);
             entry.error = packages.Text(5);
+            const MMVmmCatalogEntry identity{entry.hash.c_str(), entry.name.c_str(), entry.shortName.c_str(), entry.enabled};
+            if (!mm_vmm_package_catalog_append(identities, &identity))
+                throw std::bad_alloc();
             indices[hash] = entries.size();
             entries.push_back(std::move(entry));
         }
@@ -369,19 +372,34 @@ Store::Store(std::filesystem::path directory) : root(fs::absolute(std::move(dire
         }
         migration.Commit();
     }
-    entries = catalog->Load(root);
+    ReloadCatalog();
 }
 Store::~Store() = default;
+
+void Store::ReloadCatalog()
+{
+    decltype(identities) snapshot(mm_vmm_package_catalog_create(), mm_vmm_package_catalog_close);
+    if (!snapshot)
+        throw std::bad_alloc();
+    auto loaded = catalog->Load(root, snapshot.get());
+    if (identities)
+        mm_vmm_package_catalog_replace(identities.get(), snapshot.release());
+    else
+        identities = std::move(snapshot);
+    entries.swap(loaded);
+}
+
 Installation Store::Resolve(const std::string &hash, bool forceValidation)
 {
-    const auto found =
-        std::find_if(entries.begin(), entries.end(), [&](const Installation &entry) { return entry.hash == hash; });
-    Require(found != entries.end(), "VXP is not installed");
-    if (!found->error.empty())
+    Require(HashIdentity(hash), "VXP is not installed");
+    const auto slot = mm_vmm_package_catalog_find(identities.get(), hash.c_str());
+    Require(slot != MM_VMM_NO_CATALOG_ENTRY, "VXP is not installed");
+    const auto &found = entries[slot];
+    if (!found.error.empty())
     {
         // A failed legacy metadata import must not permanently poison a package
         // that has since been repaired or reinstalled at its original location.
-        auto metadata = ReadMetadata(root, hash, found->enabled);
+        auto metadata = ReadMetadata(root, hash, found.enabled);
         VerifyFiles(root, hash, metadata.files, true);
         Transaction transaction(catalog->db.get());
         Statement position(catalog->db.get(), "SELECT position,enabled FROM packages WHERE hash=?");
@@ -390,13 +408,13 @@ Installation Store::Resolve(const std::string &hash, bool forceValidation)
         metadata.entry.enabled = position.Number(1) != 0;
         catalog->Put(metadata, position.Number(0));
         transaction.Commit();
-        *found = metadata.entry;
+        ReloadCatalog();
         return metadata.entry;
     }
     auto files = catalog->Files(hash);
     if (VerifyFiles(root, hash, files, forceValidation))
         catalog->Verified(hash, files);
-    return *found;
+    return found;
 }
 Installation Store::Install(const MM::V3dmm::Range &source)
 {
@@ -457,7 +475,7 @@ Installation Store::Install(const MM::V3dmm::Range &source)
         const auto position = next.Number(0);
         catalog->Put(metadata, position);
         transaction.Commit();
-        entries = catalog->Load(root);
+        ReloadCatalog();
         return metadata.entry;
     }
     catch (...)
@@ -483,6 +501,6 @@ void Store::SetEnabled(const std::string &hash, bool enabled)
     update.Done();
     Require(sqlite3_changes(catalog->db.get()) == 1, "VXP is not installed");
     transaction.Commit();
-    entries = catalog->Load(root);
+    ReloadCatalog();
 }
 } // namespace StudioV3dmm

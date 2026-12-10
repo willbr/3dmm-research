@@ -90,22 +90,15 @@ struct MoviePackageProvider
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] { return self.libraryAvailable(self.Row(i).name); });
     }
-    static int Open(void *context)
+    static int Open(void *context, const MMVmmPackageCatalog **snapshot)
     {
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
             self.catalog = self.openCatalog();
             if (!self.catalog && !self.privateWorkspace) throw std::runtime_error("Cannot open the VXP catalog");
+            *snapshot = self.catalog ? self.catalog->CatalogSnapshot() : nullptr;
             return 1;
         });
-    }
-    static int Installed(void *context, std::size_t slot, MMVmmPackageIdentity *identity)
-    {
-        const auto &self = *static_cast<MoviePackageProvider *>(context);
-        if (!self.catalog || slot >= self.catalog->Entries().size()) return 0;
-        const auto &entry = self.catalog->Entries()[slot];
-        *identity = {entry.name.c_str(), entry.shortName.c_str()};
-        return 1;
     }
     static int Embedded(void *context, std::size_t i, MMVmmPackageIdentity *identity)
     {
@@ -117,12 +110,12 @@ struct MoviePackageProvider
             return 1;
         });
     }
-    static int Select(void *context, std::size_t i, std::size_t slot, const char **name)
+    static int Select(void *context, std::size_t i, const char *id, const char **name)
     {
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
-            if (slot != MM_VMM_NO_CATALOG_ENTRY)
-                self.pending = std::make_unique<Installation>(self.catalog->Resolve(self.catalog->Entries()[slot].hash));
+            if (id)
+                self.pending = std::make_unique<Installation>(self.catalog->Resolve(id));
             else if (self.privateWorkspace)
                 self.pending = std::make_unique<Installation>(PrivateInstallation(*self.privateWorkspace,
                     static_cast<MMU32>(i), *self.embedded, self.Row(i)));
@@ -254,7 +247,7 @@ MovieSelection ResolveMoviePackages(const MMVmmDependencyList &dependencies,
     provider.result.reset(mm_movie_package_selection_create(ReleaseMovieInstallation));
     if (!provider.result) throw std::bad_alloc();
     const MMVmmDependencyServices services = {&provider, MoviePackageProvider::Library,
-        MoviePackageProvider::Open, MoviePackageProvider::Installed, MoviePackageProvider::Embedded,
+        MoviePackageProvider::Open, MoviePackageProvider::Embedded,
         MoviePackageProvider::Select, MoviePackageProvider::KeptName, MoviePackageProvider::Keep};
     const auto mode = privateWorkspace ? MM_VMM_PRIVATE_CONTENT : MM_VMM_WRITABLE_CATALOG;
     std::size_t failed;
@@ -282,15 +275,12 @@ MovieSelection DefaultMoviePackages(Store *catalog)
         Store *catalog;
         std::exception_ptr error;
     } selection{catalog, {}};
-    const MMMoviePackageCatalog host{&selection, catalog ? catalog->Entries().size() : 0,
-        [](void *p, std::size_t slot) -> int {
-            return static_cast<Selection *>(p)->catalog->Entries()[slot].enabled;
-        },
-        [](void *p, std::size_t slot, MMMoviePackageEntry *entry) noexcept -> int {
+    const MMMoviePackageCatalog host{&selection, catalog ? catalog->CatalogSnapshot() : nullptr,
+        [](void *p, const char *id, MMMoviePackageEntry *entry) noexcept -> int {
             auto &state = *static_cast<Selection *>(p);
             try
             {
-                auto package = std::make_unique<Installation>(state.catalog->Resolve(state.catalog->Entries()[slot].hash));
+                auto package = std::make_unique<Installation>(state.catalog->Resolve(id));
                 *entry = {package->hash.c_str(), package->name.c_str(), package.get()};
                 package.release();
                 return 1;

@@ -158,15 +158,22 @@ MMMoviePackageResult mm_movie_package_select_defaults(const MMMoviePackageCatalo
 {
     MMMoviePackageSelection *selection = mm_movie_package_selection_create(catalog->release_installation);
     MMMoviePackageResult result = MM_MOVIE_PACKAGE_CHANGED;
+    const size_t count = mm_vmm_package_catalog_count(catalog->entries);
     size_t slot;
     if (!selection)
         return MM_MOVIE_PACKAGE_MEMORY;
-    for (slot = 0; slot < catalog->count; ++slot)
+    for (slot = 0; slot < count; ++slot)
     {
         MMMoviePackageEntry row = {0};
-        if (!catalog->enabled(catalog->context, slot))
+        const MMVmmCatalogEntry *entry = mm_vmm_package_catalog_at(catalog->entries, slot);
+        if (!entry)
+        {
+            result = MM_MOVIE_PACKAGE_RESOLVE_FAILED;
+            break;
+        }
+        if (!entry->enabled)
             continue;
-        if (catalog->resolve(catalog->context, slot, &row) <= 0)
+        if (catalog->resolve(catalog->context, entry->id, &row) <= 0)
         {
             result = MM_MOVIE_PACKAGE_RESOLVE_FAILED;
             break;

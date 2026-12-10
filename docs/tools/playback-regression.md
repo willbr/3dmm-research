@@ -47379,3 +47379,28 @@ All 136 seek results and 54 comparison results matched suite
 differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-shared-vmm-admission`.
+
+## C89 VXP catalogue snapshot (10 December 2026)
+
+Studio and Marcus now share an ordered native identity snapshot for VMM
+matching and default package selection. The checks covered case-insensitive
+display and short names, exact IDs, disabled defaults, legacy migration,
+enable changes and catalogue refresh after an import or repair. The
+dependency test passed under AddressSanitizer and the native resolver
+cross-compiled in strict C89 for Linux.
+
+All 46 selected SDL x64 checks and eight headless Marcus checks passed.
+The x86 engine, strict C89, Marcus content and VMM checks also passed.
+Studio's nine workflow checks reproduced six VMM files byte for byte and
+left both working directories empty. The Marcus non-ASCII workspace check
+reproduced six sound saves, 48 storyboard payloads and child links, seven
+seek images, four scene ranges and dependency order. Marcus relaunched
+after rebuilding.
+
+Prior capture media was compressed in place to make room for the new run.
+Retail suite `20261210T112753Z-cd5cdf21` completed all 18 runs, including
+12 fresh Studio and Marcus captures. All 136 seek results and 54 comparison
+results matched suite `20261210T112010Z-5073487a`. The existing sampled-audio
+and timing differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-native-vxp-catalog`.

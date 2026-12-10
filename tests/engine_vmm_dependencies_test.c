@@ -6,8 +6,9 @@
 
 typedef struct Fixture
 {
-    MMVmmPackageIdentity catalog[3], embedded[4];
-    size_t catalog_count, kept_count;
+    MMVmmPackageCatalog *catalog;
+    MMVmmPackageIdentity embedded[4];
+    size_t kept_count;
     const char *kept[4], *pending;
     size_t selections[4];
     int available, writable, opened, selected, checked, inspected;
@@ -30,19 +31,12 @@ static int stock_available(void *context, MMVmmLibrary library)
     return library != MM_VMM_DORAEMON;
 }
 
-static int open_catalog(void *context)
+static int open_catalog(void *context, const MMVmmPackageCatalog **catalog)
 {
     Fixture *f = (Fixture *)context;
     assert(!f->opened && (!f->writable || f->checked));
     f->opened = 1;
-    return 1;
-}
-
-static int installed(void *context, size_t slot, MMVmmPackageIdentity *identity)
-{
-    Fixture *f = (Fixture *)context;
-    if (slot >= f->catalog_count) return 0;
-    *identity = f->catalog[slot];
+    *catalog = f->catalog;
     return 1;
 }
 
@@ -55,16 +49,31 @@ static int embedded(void *context, size_t index, MMVmmPackageIdentity *identity)
     return 1;
 }
 
-static int select_package(void *context, size_t index, size_t slot, const char **name)
+static int select_package(void *context, size_t index, const char *id, const char **name)
 {
     Fixture *f = (Fixture *)context;
+    const size_t slot = id ? mm_vmm_package_catalog_find(f->catalog, id) : MM_VMM_NO_CATALOG_ENTRY;
     f->selections[f->selected++] = slot;
     if (slot == MM_VMM_NO_CATALOG_ENTRY)
     {
         f->pending = f->embedded[index].name;
-        if (f->writable) f->catalog[f->catalog_count++] = f->embedded[index];
+        if (f->writable)
+        {
+            MMVmmPackageCatalog *fresh = mm_vmm_package_catalog_create();
+            MMVmmCatalogEntry row = {0};
+            size_t i;
+            assert(fresh);
+            for (i = 0; i < mm_vmm_package_catalog_count(f->catalog); ++i)
+                assert(mm_vmm_package_catalog_append(fresh, mm_vmm_package_catalog_at(f->catalog, i)));
+            row.id = "imported";
+            row.name = f->embedded[index].name;
+            row.short_name = f->embedded[index].short_name;
+            row.enabled = 1;
+            assert(mm_vmm_package_catalog_append(fresh, &row));
+            mm_vmm_package_catalog_replace(f->catalog, fresh);
+        }
     }
-    else f->pending = f->catalog[slot].name;
+    else f->pending = mm_vmm_package_catalog_at(f->catalog, slot)->name;
     *name = f->pending;
     return 1;
 }
@@ -82,10 +91,30 @@ static int keep(void *context)
 }
 
 static const Fixture initial = {
-    {{"Stage", "First"}, {"Other", "Old"}},
+    NULL,
     {{"stage", "FIRST"}, {NULL, NULL}, {"STAGE", "Second"}, {NULL, NULL}},
-    2, 0, {NULL}, NULL, {0}, 1, 0, 0, 0, 0, 0
+    0, {NULL}, NULL, {0}, 1, 0, 0, 0, 0, 0
 };
+
+static MMVmmPackageCatalog *installed_catalog(int stage)
+{
+    MMVmmPackageCatalog *catalog = mm_vmm_package_catalog_create();
+    char display[] = "Stage";
+    MMVmmCatalogEntry saved = {NULL, NULL, "First", 0};
+    const MMVmmCatalogEntry other = {"other-id", "Other", "Old", 1};
+    assert(catalog);
+    if (stage)
+    {
+        saved.id = "stage-id";
+        saved.name = display;
+        assert(mm_vmm_package_catalog_append(catalog, &saved));
+        display[0] = 'x';
+        assert(mm_vmm_package_catalog_match(catalog, "STAGE", "first") == mm_vmm_package_catalog_at(catalog, 0));
+        assert(mm_vmm_package_catalog_find(catalog, "STAGE-ID") == MM_VMM_NO_CATALOG_ENTRY);
+    }
+    assert(mm_vmm_package_catalog_append(catalog, &other));
+    return catalog;
+}
 
 typedef struct SaveFixture
 {
@@ -233,9 +262,10 @@ int main(void)
     MMVmmInputArchives archives = {NULL, retain_bundle_range, release_range};
     MMVmmRetainedBundle bundle = {0};
     MMVmmDependencyList *libraries = mm_vmm_dependency_list_create(NULL);
+    MMVmmPackageCatalog *catalog = installed_catalog(1);
     MMVmmLibrary unavailable = MM_VMM_EXPANSION_PACK;
     size_t failed;
-    MMVmmDependencyServices io = {NULL, library_available, open_catalog, installed,
+    MMVmmDependencyServices io = {NULL, library_available, open_catalog,
         embedded, select_package, kept_name, keep};
     assert(libraries);
     assert(mm_vmm_append_available_stock(libraries, stock_available, &unavailable) == MM_VMM_DEPENDENCY_IO);
@@ -257,6 +287,7 @@ int main(void)
            !mm_vmm_dependency_list_at(bundle.dependencies, 1)->archive);
     io.context = &f;
     f = initial;
+    f.catalog = catalog;
     assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_PRIVATE_CONTENT, &io, NULL, &failed) ==
            MM_VMM_DEPENDENCIES_OK);
     assert(failed == 4 && f.checked == 1 && f.inspected == 2 && mm_vmm_dependency_list_count(libraries) == 2);
@@ -264,6 +295,7 @@ int main(void)
     assert(!strcmp(f.kept[0], "Stage") && !strcmp(f.kept[1], "STAGE") && !strcmp(f.kept[2], "Other"));
 
     f = initial;
+    f.catalog = catalog;
     f.writable = 1;
     f.available = 0;
     assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_WRITABLE_CATALOG, &io, libraries, &failed) ==
@@ -271,9 +303,9 @@ int main(void)
     assert(failed == 1 && !f.opened && !f.selected && !f.inspected && mm_vmm_dependency_list_count(libraries) == 2);
 
     f = initial;
+    f.catalog = catalog;
     f.writable = 1;
-    f.catalog[0] = f.catalog[1];
-    f.catalog_count = 1;
+    mm_vmm_package_catalog_replace(catalog, installed_catalog(0));
     assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_WRITABLE_CATALOG, &io, libraries, &failed) ==
            MM_VMM_DEPENDENCIES_OK);
     assert(f.inspected == 1 && f.checked == 1 && f.selected == 3 && mm_vmm_dependency_list_count(libraries) == 3);
@@ -283,10 +315,13 @@ int main(void)
     assert(!strcmp(f.kept[0], "stage") && !strcmp(f.kept[1], "Other"));
 
     f = initial;
+    f.catalog = catalog;
+    mm_vmm_package_catalog_replace(catalog, installed_catalog(1));
     f.embedded[2].name = "Wrong package";
     assert(mm_vmm_resolve_dependencies(bundle.dependencies, MM_VMM_PRIVATE_CONTENT, &io, libraries, &failed) ==
            MM_VMM_PACKAGE_NAME_MISMATCH);
     assert(failed == 2 && f.selected == 1 && f.inspected == 2 && mm_vmm_dependency_list_count(libraries) == 3);
+    mm_vmm_package_catalog_close(catalog);
     mm_vmm_dependency_list_close(libraries);
     mm_vmm_dependency_list_close(bundle.dependencies);
     assert(input.released[0] == 1 && input.released[1] == 1 && input.released[2] == 1);

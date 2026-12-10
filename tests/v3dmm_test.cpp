@@ -555,8 +555,13 @@ void CatalogTests(const fs::path &root)
     Zip(root / "one.vxp", root / "content.3cn", {}, {}, "One");
     Zip(root / "two.vxp", root / "content.3cn", {}, {}, "Two");
     StudioV3dmm::Store store(root / "store");
+    const auto *catalog = store.CatalogSnapshot();
+    Check(mm_vmm_package_catalog_count(catalog) == 0);
     const auto one = store.Install(V::WholeFile(root / "one.vxp"));
     const auto two = store.Install(V::WholeFile(root / "two.vxp"));
+    Check(catalog == store.CatalogSnapshot() && mm_vmm_package_catalog_count(catalog) == 2);
+    Check(mm_vmm_package_catalog_at(catalog, 0)->id == one.hash &&
+          mm_vmm_package_catalog_at(catalog, 1)->id == two.hash);
     Check(fs::exists(store.Root() / "catalog.sqlite3") && !fs::exists(store.Root() / "catalog.json"));
     // Migrate an old catalog without changing its order, enable flags or files.
     const auto legacy = root / "legacy";
@@ -576,12 +581,19 @@ void CatalogTests(const fs::path &root)
         Check(migrated.Entries().size() == 2 && migrated.Entries()[0].hash == two.hash &&
               !migrated.Entries()[0].enabled);
         Check(migrated.Entries()[1].hash == one.hash && migrated.Entries()[1].shortName == "fixture");
+        const auto *first = mm_vmm_package_catalog_at(migrated.CatalogSnapshot(), 0);
+        Check(first && first->id == two.hash && !first->enabled);
+        const auto defaults = StudioV3dmm::DefaultMoviePackages(&migrated);
+        Check(mm_movie_package_selection_count(defaults.get()) == 1 &&
+              mm_movie_package_selection_at(defaults.get(), 0)->id == one.hash);
         Check(migrated.Resolve(one.hash).members.size() == 2);
     }
     // SQLite is authoritative after migration, including across connections.
     Write(legacy / "catalog.json", "not JSON");
     StudioV3dmm::Store a(legacy), b(legacy);
+    const auto *aCatalog = a.CatalogSnapshot();
     a.SetEnabled(one.hash, false);
+    Check(aCatalog == a.CatalogSnapshot() && !mm_vmm_package_catalog_at(aCatalog, 1)->enabled);
     b.SetEnabled(two.hash, true);
     StudioV3dmm::Store current(legacy);
     Check(current.Entries()[0].enabled && !current.Entries()[1].enabled);
@@ -631,10 +643,13 @@ void CatalogTests(const fs::path &root)
             fs::copy_file(file.path(), repair / one.hash / file.path().filename());
     Write(repair / "catalog.json", "[" + row + "]");
     StudioV3dmm::Store incomplete(repair);
+    const auto *repairCatalog = incomplete.CatalogSnapshot();
     Check(incomplete.Entries().front().name == "One" && !incomplete.Entries().front().error.empty());
     Reject([&] { incomplete.Resolve(one.hash); });
     fs::copy_file(one.archive.parent_path() / "content.json", repair / one.hash / "content.json");
     Check(incomplete.Resolve(one.hash).members.size() == 2 && incomplete.Entries().front().error.empty());
+    Check(repairCatalog == incomplete.CatalogSnapshot() &&
+          mm_vmm_package_catalog_at(repairCatalog, 0)->short_name == one.shortName);
 }
 void ArchiveTests(const fs::path &root)
 {

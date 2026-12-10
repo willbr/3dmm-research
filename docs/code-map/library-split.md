@@ -3548,6 +3548,12 @@ from that same open file. Studio imports before staging. Marcus stages
 before mounting private packages and can keep an edited inner archive.
 The returned workspace and dependency list transfer together on success.
 
+The VXP store publishes a native identity snapshot in SQLite catalogue order.
+The C89 resolver and default selection share those rows for display names,
+short names, exact IDs and enable flags. The store refreshes the snapshot in
+place after imports, repairs and preference changes. Host callbacks open the
+selected installation and supply member paths.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

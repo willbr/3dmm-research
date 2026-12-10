@@ -94,10 +94,9 @@ typedef enum MMMoviePackageResult
 typedef struct MMMoviePackageCatalog
 {
     void *context;
-    size_t count;
-    int (*enabled)(void *, size_t slot);
+    const MMVmmPackageCatalog *entries;
     /* On success transfer an installation, including its borrowed ID and name. */
-    int (*resolve)(void *, size_t slot, MMMoviePackageEntry *);
+    int (*resolve)(void *, const char *id, MMMoviePackageEntry *);
     void (*release_installation)(void *);
 } MMMoviePackageCatalog;
 

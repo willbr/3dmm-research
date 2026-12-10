@@ -31,29 +31,51 @@ typedef struct MMVmmPackageIdentity
     const char *name, *short_name;
 } MMVmmPackageIdentity;
 
+typedef struct MMVmmPackageCatalog MMVmmPackageCatalog;
+typedef struct MMVmmCatalogEntry
+{
+    const char *id, *name, *short_name;
+    int enabled;
+} MMVmmCatalogEntry;
+
 #define MM_VMM_NO_CATALOG_ENTRY ((size_t)-1)
+
+MMVmmPackageCatalog *mm_vmm_package_catalog_create(void);
+void mm_vmm_package_catalog_close(MMVmmPackageCatalog *);
+/* Copy one row in insertion order. Borrowed rows last until append,
+ * replacement or close. Replace consumes a distinct prepared catalog and
+ * preserves the destination object's address. */
+int mm_vmm_package_catalog_append(MMVmmPackageCatalog *, const MMVmmCatalogEntry *);
+void mm_vmm_package_catalog_replace(MMVmmPackageCatalog *, MMVmmPackageCatalog *prepared);
+size_t mm_vmm_package_catalog_count(const MMVmmPackageCatalog *);
+const MMVmmCatalogEntry *mm_vmm_package_catalog_at(const MMVmmPackageCatalog *, size_t);
+size_t mm_vmm_package_catalog_find(const MMVmmPackageCatalog *, const char *id);
+/* Match the first display name and optional short name. Matching folds ASCII
+ * case and includes installed entries that are disabled as defaults. */
+const MMVmmCatalogEntry *mm_vmm_package_catalog_match(const MMVmmPackageCatalog *, const char *name,
+                                                     const char *short_name);
 
 typedef struct MMVmmDependencyServices
 {
     void *context;
     /* Callbacks use dependency indices in the original VMM order. Return
-     * nonzero on success except installed, where zero ends enumeration. */
+     * nonzero on success. */
     int (*library_available)(void *, size_t dependency);
-    int (*open_catalog)(void *);
-    int (*installed)(void *, size_t slot, MMVmmPackageIdentity *);
+    /* The catalog address remains valid through resolution. A private open
+     * may return a null catalog. Imports can replace its rows in place. */
+    int (*open_catalog)(void *, const MMVmmPackageCatalog **);
     int (*embedded)(void *, size_t dependency, MMVmmPackageIdentity *);
-    /* On an installed match the slot is valid until select returns. With no
-     * match, embedded has already supplied and validated this row's metadata.
+    /* An installed ID is borrowed from the catalog. If it is null, embedded
+     * has already supplied and validated this row's metadata.
      * The returned name is borrowed through the subsequent keep call. */
-    int (*select)(void *, size_t dependency, size_t slot, const char **resolved_name);
+    int (*select)(void *, size_t dependency, const char *installed_id, const char **resolved_name);
     /* Previously kept names, from index zero. A new resolution starts empty. */
     const char *(*kept_name)(void *, size_t index);
     int (*keep)(void *);
 } MMVmmDependencyServices;
 
 /* Borrows the dependency list and builds an ordered selection using host-owned catalog and staging services.
- * Installed and embedded identities are borrowed until the next operation
- * that can change their respective providers. Keep the selection private
+ * Embedded identities are borrowed until the next embedded call. Keep the selection private
  * until success. Imports performed by a writable catalog remain installed.
  * Optionally append the external declarations in authored order to a separate
  * list. Failure preserves the rows that were already in that list.

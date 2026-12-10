@@ -56,12 +56,9 @@ int ResolvePackageId(void *context, const char *id, MMMoviePackageEntry *result)
 {
     try
     {
-        const auto &entries = store->Entries();
-        const auto installed = std::find_if(entries.begin(), entries.end(),
-            [&](const Installation &entry) { return entry.hash == id; });
-        if (installed == entries.end())
+        if (mm_vmm_package_catalog_find(store->CatalogSnapshot(), id) == MM_VMM_NO_CATALOG_ENTRY)
             return 0;
-        auto package = std::make_unique<Installation>(store->Resolve(installed->hash));
+        auto package = std::make_unique<Installation>(store->Resolve(id));
         *result = {package->hash.c_str(), package->name.c_str(), package.get()};
         package.release();
         return 1;

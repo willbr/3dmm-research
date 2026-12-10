@@ -862,16 +862,11 @@ typedef struct DefaultPackages
     int fail_resolve, fail_mount, reads, inspections;
 } DefaultPackages;
 
-static int default_enabled(void *context, size_t slot)
-{
-    (void)context;
-    return slot != 1;
-}
-
-static int default_resolve(void *context, size_t slot, MMMoviePackageEntry *entry)
+static int default_resolve(void *context, const char *id, MMMoviePackageEntry *entry)
 {
     DefaultPackages *defaults = context;
-    assert(slot == 0 || slot == 2);
+    const size_t slot = !strcmp(id, "a") ? 0 : 2;
+    assert(!strcmp(id, defaults->choices[slot].id));
     if (slot == 2 && defaults->fail_resolve)
         return 0;
     *entry = package_row(defaults->choices + slot);
@@ -908,20 +903,28 @@ static void package_defaults(void)
 {
     PackageChoice available[] = {{"a", "First", "first", 0}, {"b", "Disabled", "off", 0}, {"d", "Last", "last", 0}};
     DefaultPackages defaults = {0};
-    MMMoviePackageCatalog catalog = {NULL, 3, default_enabled, default_resolve, package_release_choice};
+    MMMoviePackageCatalog catalog = {NULL, NULL, default_resolve, package_release_choice};
+    const MMVmmCatalogEntry rows[] = {{"a", "First", "first", 1}, {"b", "Disabled", "off", 0}, {"d", "Last", "last", 1}};
+    MMVmmPackageCatalog *installed = mm_vmm_package_catalog_create();
     const MMMoviePackageFiles files = {default_members, default_size, 0};
     MMMoviePackageSelection *selection = NULL;
     MMVmmDependencyList *dependencies = mm_vmm_dependency_list_create(release_package_archive);
     MMVfs *vfs = mm_vfs_create(NULL);
     const MMVfsMount old = {"stock.3cn", "old"};
+    size_t slot;
     int mount_error = MM_VFS_OK;
     defaults.choices = available;
+    assert(installed);
+    for (slot = 0; slot < sizeof(rows) / sizeof(rows[0]); ++slot)
+        assert(mm_vmm_package_catalog_append(installed, rows + slot));
     catalog.context = &defaults;
+    catalog.entries = installed;
     defaults.fail_resolve = 1;
     assert(mm_movie_package_select_defaults(&catalog, &selection) == MM_MOVIE_PACKAGE_RESOLVE_FAILED);
     assert(!selection && available[0].released == 1 && !available[1].released && !available[2].released);
     defaults.fail_resolve = 0;
     assert(mm_movie_package_select_defaults(&catalog, &selection) == MM_MOVIE_PACKAGE_CHANGED);
+    mm_vmm_package_catalog_close(installed);
     assert(mm_movie_package_selection_count(selection) == 2 && dependencies && vfs);
     assert(mm_vmm_dependency_list_add_library(dependencies, "3dmm"));
     assert(mm_vfs_mount(vfs, "v3dmm", &old, 1, 0) == MM_VFS_OK);

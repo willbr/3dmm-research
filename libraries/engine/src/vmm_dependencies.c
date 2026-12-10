@@ -12,6 +12,102 @@ struct MMVmmDependencyList
     void (*release_archive)(void *);
 };
 
+struct MMVmmPackageCatalog
+{
+    MMVmmCatalogEntry *rows;
+    size_t count, capacity;
+};
+
+MMVmmPackageCatalog *mm_vmm_package_catalog_create(void)
+{
+    return calloc(1, sizeof(MMVmmPackageCatalog));
+}
+
+void mm_vmm_package_catalog_close(MMVmmPackageCatalog *catalog)
+{
+    if (catalog)
+    {
+        size_t i;
+        for (i = 0; i < catalog->count; ++i)
+            free((void *)catalog->rows[i].id);
+        free(catalog->rows);
+        free(catalog);
+    }
+}
+
+int mm_vmm_package_catalog_append(MMVmmPackageCatalog *catalog, const MMVmmCatalogEntry *entry)
+{
+    const MMVmmCatalogEntry source = *entry;
+    const size_t id = strlen(source.id) + 1, name = strlen(source.name) + 1, short_name = strlen(source.short_name) + 1;
+    MMVmmCatalogEntry *row;
+    char *text;
+    if (name > (size_t)-1 - id || short_name > (size_t)-1 - id - name)
+        return 0;
+    if (catalog->count == catalog->capacity)
+    {
+        const size_t limit = (size_t)-1 / sizeof(*row);
+        const size_t capacity = catalog->capacity ? catalog->capacity * 2 : 8;
+        if (catalog->capacity > limit / 2 || !(row = realloc(catalog->rows, capacity * sizeof(*row))))
+            return 0;
+        catalog->rows = row;
+        catalog->capacity = capacity;
+    }
+    text = malloc(id + name + short_name);
+    if (!text)
+        return 0;
+    row = catalog->rows + catalog->count++;
+    row->id = text;
+    row->name = text + id;
+    row->short_name = text + id + name;
+    row->enabled = source.enabled;
+    memcpy(text, source.id, id);
+    memcpy(text + id, source.name, name);
+    memcpy(text + id + name, source.short_name, short_name);
+    return 1;
+}
+
+void mm_vmm_package_catalog_replace(MMVmmPackageCatalog *catalog, MMVmmPackageCatalog *prepared)
+{
+    const MMVmmPackageCatalog previous = *catalog;
+    *catalog = *prepared;
+    *prepared = previous;
+    mm_vmm_package_catalog_close(prepared);
+}
+
+size_t mm_vmm_package_catalog_count(const MMVmmPackageCatalog *catalog)
+{
+    return catalog ? catalog->count : 0;
+}
+
+const MMVmmCatalogEntry *mm_vmm_package_catalog_at(const MMVmmPackageCatalog *catalog, size_t slot)
+{
+    return slot < mm_vmm_package_catalog_count(catalog) ? catalog->rows + slot : NULL;
+}
+
+size_t mm_vmm_package_catalog_find(const MMVmmPackageCatalog *catalog, const char *id)
+{
+    size_t slot;
+    const size_t count = mm_vmm_package_catalog_count(catalog);
+    for (slot = 0; slot < count; ++slot)
+        if (!strcmp(id, catalog->rows[slot].id))
+            return slot;
+    return MM_VMM_NO_CATALOG_ENTRY;
+}
+
+const MMVmmCatalogEntry *mm_vmm_package_catalog_match(const MMVmmPackageCatalog *catalog, const char *name,
+                                                     const char *short_name)
+{
+    size_t slot;
+    const size_t count = mm_vmm_package_catalog_count(catalog);
+    for (slot = 0; slot < count; ++slot)
+    {
+        const MMVmmCatalogEntry *row = catalog->rows + slot;
+        if (!mm_vxp_compare_names(name, row->name) && (!short_name || !mm_vxp_compare_names(short_name, row->short_name)))
+            return row;
+    }
+    return NULL;
+}
+
 MMVmmDependencyList *mm_vmm_dependency_list_create(void (*release_archive)(void *))
 {
     MMVmmDependencyList *list = calloc(1, sizeof(*list));
@@ -222,29 +318,25 @@ static MMVmmDependencyResult inspect(const MMVmmDependencyServices *services, si
     return MM_VMM_DEPENDENCIES_OK;
 }
 
-static MMVmmDependencyResult resolve_package(const MMVmmDependencyServices *services, size_t index,
-                                            const char *name, int repeated, const char **resolved_name)
+static MMVmmDependencyResult resolve_package(const MMVmmDependencyServices *services, const MMVmmPackageCatalog *catalog,
+                                             size_t index, const char *name, int repeated, const char **resolved_name)
 {
     void *context = services->context;
-    MMVmmPackageIdentity embedded, installed;
+    MMVmmPackageIdentity embedded;
+    const MMVmmCatalogEntry *installed;
     MMVmmDependencyResult status;
-    size_t slot;
     if (repeated)
     {
         status = inspect(services, index, name, &embedded);
         if (status != MM_VMM_DEPENDENCIES_OK) return status;
     }
-    for (slot = 0; services->installed(context, slot, &installed); ++slot)
-        if (!mm_vxp_compare_names(name, installed.name) &&
-            (!repeated || !mm_vxp_compare_names(embedded.short_name, installed.short_name)))
-            return services->select(context, index, slot, resolved_name)
-                ? MM_VMM_DEPENDENCIES_OK : MM_VMM_DEPENDENCY_IO;
-    if (!repeated)
+    installed = mm_vmm_package_catalog_match(catalog, name, repeated ? embedded.short_name : NULL);
+    if (!installed && !repeated)
     {
         status = inspect(services, index, name, &embedded);
         if (status != MM_VMM_DEPENDENCIES_OK) return status;
     }
-    return services->select(context, index, MM_VMM_NO_CATALOG_ENTRY, resolved_name)
+    return services->select(context, index, installed ? installed->id : NULL, resolved_name)
         ? MM_VMM_DEPENDENCIES_OK : MM_VMM_DEPENDENCY_IO;
 }
 
@@ -262,6 +354,7 @@ MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmDependencyList *lis
     const MMVmmRetainedDependency *entries = (const MMVmmRetainedDependency *)list->storage.buffers[0].data;
     const size_t count = list->count;
     const size_t before = external ? external->count : 0;
+    const MMVmmPackageCatalog *catalog = NULL;
     void *context = services->context;
     unsigned char *repeated = NULL;
     size_t i, kept = 0;
@@ -300,10 +393,10 @@ MMVmmDependencyResult mm_vmm_resolve_dependencies(const MMVmmDependencyList *lis
         }
         if (!catalog_open)
         {
-            if (!services->open_catalog(context)) { status = MM_VMM_DEPENDENCY_IO; break; }
+            if (!services->open_catalog(context, &catalog)) { status = MM_VMM_DEPENDENCY_IO; break; }
             catalog_open = 1;
         }
-        status = resolve_package(services, i, entries[i].name, repeated && repeated[i], &resolved_name);
+        status = resolve_package(services, catalog, i, entries[i].name, repeated && repeated[i], &resolved_name);
         if (status != MM_VMM_DEPENDENCIES_OK) break;
         if (writable && seen_name(services, resolved_name, kept)) continue;
         if (!services->keep(context)) { status = MM_VMM_DEPENDENCY_IO; break; }

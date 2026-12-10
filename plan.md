@@ -5755,8 +5755,14 @@ Marcus prepares the movie before mounting private packages and can reuse an
 edited archive with its original VMM's declarations. Admission publishes the
 workspace and dependency list together and releases both on failure.
 
-Next, bind the installed VXP catalogue to native identity records so the
-dependency resolver and default selection can read the same catalogue snapshot.
+The installed VXP store now publishes an ordered C89 identity snapshot from
+the same SQLite read as its UI catalogue. Dependency matching walks the
+native display and short names. Default selection reads the same enable
+flags and asks the host to open only the selected IDs. Imports and repairs
+refresh the rows without changing the snapshot's address during resolution.
+
+Next, move package member records and persisted fingerprint checks into the
+native catalogue path.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

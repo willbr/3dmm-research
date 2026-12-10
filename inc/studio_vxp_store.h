@@ -17,8 +17,11 @@ class Store
 {
     std::filesystem::path root;
     std::vector<Installation> entries;
+    std::unique_ptr<MMVmmPackageCatalog, decltype(&mm_vmm_package_catalog_close)> identities{
+        nullptr, mm_vmm_package_catalog_close};
     struct Catalog;
     std::unique_ptr<Catalog> catalog;
+    void ReloadCatalog();
 
   public:
     explicit Store(std::filesystem::path directory);
@@ -29,6 +32,7 @@ class Store
     {
         return entries;
     }
+    const MMVmmPackageCatalog *CatalogSnapshot() const { return identities.get(); }
     const std::filesystem::path &Root() const
     {
         return root;
