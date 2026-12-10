@@ -3,9 +3,12 @@
 #include "object_clipboard.h"
 #include "caption_edit.h"
 #include "sound_edit_core.h"
+#include "storyboard_export.h"
 #include <algorithm>
 #include <exception>
 #include <cstring>
+#include <optional>
+#include <random>
 #include <stdexcept>
 #include "mm/movie_data.h"
 #include "archive_file.h"
@@ -291,31 +294,49 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActor
 void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesystem::path &destination,
     MMMovieCopyFormat format, const MarcusArchiveMovieEdits &pending,
     const std::filesystem::path &templates, const MMVmmDependencyList *dependencies,
-    const std::function<void(const std::filesystem::path &, const std::filesystem::path &)> &storyboard)
+    const std::vector<std::filesystem::path> &portableContent)
 {
     const auto profile = marcus_archive_profile();
     const auto sourcePath = source.u8string(), destinationPath = destination.u8string();
     const auto templatePath = pending.members->additions ? templates.u8string() : std::string{};
+    const bool storyboard = format == MM_MOVIE_COPY_BUNDLE && pending.boards->count;
+    const auto temporary = storyboard ? std::filesystem::temp_directory_path().u8string() : std::string{};
+    std::vector<std::string> names;
+    names.reserve(portableContent.size());
+    for (const auto &path : portableContent)
+        names.push_back(path.u8string());
+    std::vector<const char *> paths;
+    paths.reserve(names.size());
+    for (const auto &name : names)
+        paths.push_back(name.c_str());
+
     ArchiveDraftHost host;
     const auto drafts = host.Services();
     MM::V3dmm::PublicationChecks checks;
     const auto hooks = checks.Hooks();
-    struct Storyboard
+    struct Entropy
     {
-        const std::function<void(const std::filesystem::path &, const std::filesystem::path &)> &write;
+        std::optional<std::random_device> random;
         std::exception_ptr failure;
-    } packaging{storyboard, {}};
-    const MarcusArchiveMovieSave save{sourcePath.c_str(), destinationPath.c_str(), templatePath.c_str(), &pending,
-        &drafts, &profile, MM_MOVIE_CREATOR, format, dependencies, &hooks, &packaging,
-        storyboard ? +[](void *p, const char *movie, const char *candidate) noexcept -> int {
-            auto &host = *static_cast<Storyboard *>(p);
-            try { host.write(std::filesystem::u8path(movie), std::filesystem::u8path(candidate)); return 1; }
+    } entropy;
+    const MarcusStoryboardPackaging package{temporary.c_str(), paths.data(), paths.size(), &entropy,
+        [](void *p, MMU32 *first, MMU32 *second) noexcept -> int {
+            auto &host = *static_cast<Entropy *>(p);
+            try
+            {
+                if (!host.random) host.random.emplace();
+                *first = (*host.random)();
+                *second = (*host.random)();
+                return 1;
+            }
             catch (...) { host.failure = std::current_exception(); return 0; }
-        } : nullptr};
+        }};
+    const MarcusArchiveMovieSave save{sourcePath.c_str(), destinationPath.c_str(), templatePath.c_str(), &pending,
+        &drafts, &profile, MM_MOVIE_CREATOR, format, dependencies, &hooks, storyboard ? &package : nullptr};
     MarcusArchiveMovieResult edit;
     const auto status = marcus_archive_save_movie(&save, &edit);
     host.Check();
-    if (packaging.failure) std::rethrow_exception(packaging.failure);
+    if (entropy.failure) std::rethrow_exception(entropy.failure);
     checks.Check(edit.vmm_status);
     switch (edit.edit_result)
     {

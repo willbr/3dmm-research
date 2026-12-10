@@ -55,7 +55,8 @@ static int write_rekey(void *file, MMU32 offset, const unsigned char *bytes, MMU
 static const char *rekey_backgrounds(const MarcusStoryboardExport *export, const char *path, BackgroundLink *links)
 {
     const char *error = "Cannot allocate storyboard background indexes.";
-    const size_t count = export->portable_count;
+    const MarcusStoryboardPackaging *package = export->package;
+    const size_t count = package->portable_count;
     MMChunkIndex **indexes = NULL, *content = NULL;
     MMChunkAccess *occupied = NULL, access;
     MMNativeOpenOptions open;
@@ -74,7 +75,7 @@ static const char *rekey_backgrounds(const MarcusStoryboardExport *export, const
     error = "Cannot inspect existing portable content.";
     for (; loaded < count; ++loaded)
     {
-        indexes[loaded] = read_index(export->portable_content[loaded]);
+        indexes[loaded] = read_index(package->portable_content[loaded]);
         if (!indexes[loaded])
             goto done;
         occupied[loaded] = mm_chunk_index_access(indexes[loaded]);
@@ -91,7 +92,7 @@ static const char *rekey_backgrounds(const MarcusStoryboardExport *export, const
     if (access.count && !numbers)
         goto done;
     error = "Cannot assign storyboard package chunk numbers.";
-    if (!export->random_words(export->context, &seed, &step))
+    if (!package->random_words(package->context, &seed, &step))
         goto done;
     mm_native_open_options_init(&open);
     open.write = 1;
@@ -123,19 +124,20 @@ static const char *collect_backgrounds(const MarcusStoryboardExport *export, MMP
                                         BackgroundLink *links)
 {
     const MarcusStoredBoard *rows = marcus_board_store_data(export->boards);
+    const MarcusArchiveDrafts *drafts = export->drafts;
     MMU32 i;
     for (i = 0; i < export->boards->count; ++i)
     {
-        MMU32 background;
-        MMPrivateArchive *source = export->open_board(export->context, marcus_stored_board_view(rows + i), &background);
+        const MarcusStoredBoard *board = rows + i;
+        MMPrivateArchive *source = drafts->open(drafts->context, marcus_stored_board_file(board));
         int copied;
         if (!source)
             return "Cannot open storyboard export staging file.";
-        copied = mm_private_archive_copy(source, contents, MM_BACKGROUND, background, 0, &links[i].background);
+        copied = mm_private_archive_copy(source, contents, MM_BACKGROUND, board->background, 0, &links[i].background);
         mm_private_archive_close(source);
         if (!copied)
             return "Cannot package storyboard background.";
-        links[i].scene = rows[i].scene;
+        links[i].scene = board->scene;
     }
     return mm_private_archive_save(contents, MM_MOVIE_CREATOR) ? NULL : "Cannot finish portable storyboard content.";
 }
@@ -162,9 +164,10 @@ static const char *retarget_movie(MMPrivateArchive *inner, const BackgroundLink 
 const char *marcus_storyboard_export(const MarcusStoryboardExport *export, MMVmmResult *written)
 {
     const MMPrivateArchiveProfile profile = marcus_archive_profile();
+    const MarcusStoryboardPackaging *package = export->package;
     const char *error = "Cannot reserve storyboard export staging.";
     MMVmmResult status;
-    MMVmmWork *work = mm_vmm_work_create(export->temporary_parent, "marcus-export-", &status);
+    MMVmmWork *work = mm_vmm_work_create(package->temporary_parent, "marcus-export-", &status);
     MMPrivateArchive *inner = NULL, *temporary = NULL;
     BackgroundLink *links = NULL;
     MMVmmRetainedDependency replacement = {0};
@@ -216,7 +219,7 @@ const char *marcus_storyboard_export(const MarcusStoryboardExport *export, MMVmm
     mm_private_archive_close(temporary);
     temporary = NULL;
     error = "Cannot create a storyboard package identifier.";
-    if (!export->random_words(export->context, &nonce, &sequence))
+    if (!package->random_words(package->context, &nonce, &sequence))
         goto done;
     zip = mm_vxp_zip_write_storyboard(archive, content, thumbnails, nonce, sequence, name);
     if (zip != MM_VXP_OK)

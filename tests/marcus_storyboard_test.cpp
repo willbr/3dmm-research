@@ -2,11 +2,13 @@
 #include "archive_file.h"
 #include "storyboard.h"
 #include "storyboard_draft.h"
+#include "storyboard_resource.h"
 #include "storyboard_tools.h"
 #include "colour_picker.h"
 #include "asm_renderer.h"
 #include "preview_frame_owner.h"
 #include "mm/archive.h"
+#include "mm/native_stage.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>
@@ -27,6 +29,28 @@ int main(int argc, char **argv)
     };
     try
     {
+        {
+            MarcusStoryboard original;
+            MarcusBoardWire source{};
+            const auto temporary = std::filesystem::temp_directory_path().u8string();
+            int status;
+            const std::unique_ptr<MMNativeStage, decltype(&mm_native_stage_close)> directory(
+                mm_native_stage_open(temporary.c_str(), "marcus-board-test-", nullptr, &status), mm_native_stage_close);
+            check(bool(directory) && MarcusBoardView(original, source), "Set up storyboard archive staging");
+            const auto parent = mm_native_stage_directory(directory.get());
+            const auto root = std::filesystem::u8path(parent);
+            const auto missing = (root / "missing.3cn").u8string();
+            MarcusBoardStage archive{nullptr, nullptr, 123};
+            check(marcus_board_stage(&source, missing.c_str(), argv[2], parent, &archive) &&
+                  !archive.work && !archive.path && archive.background == 123 && std::filesystem::is_empty(root),
+                  "Failed palette open preserves the output and removes the working archive");
+            const auto error = marcus_board_stage(&source, argv[1], argv[2], parent, &archive);
+            MM::V3dmm::WorkingFiles work(archive.work, mm_vmm_work_close);
+            check(!error && work && std::filesystem::is_regular_file(std::filesystem::u8path(archive.path)),
+                  "Successful storyboard staging publishes an owned archive");
+            work.reset();
+            check(std::filesystem::is_empty(root), "Storyboard stage release removes the archive and its directory");
+        }
         {
             MarcusStoryboard original;
             MarcusBoardWire source{}, staged{};

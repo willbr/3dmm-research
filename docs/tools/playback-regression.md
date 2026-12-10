@@ -46940,3 +46940,32 @@ alignment for both ports and Marcus timing and sound-request
 observation remained inconclusive.
 
 Evidence is in `tmp/c89-storyboard-export`.
+
+## C89 storyboard render archive ownership (10 December 2026)
+
+Marcus now saves generated render archives in C89 and retains their
+native workspaces through preview and the edit journal. The VMM save
+transaction packages the same archives. The headless storyboard test
+verified that a failed palette open preserves the output and releases
+the partial archive. It also verified cleanup after a successful stage.
+
+Three regenerated storyboard bundles preserved 48 background payloads
+and their child links, seven seek images, four scene ranges, and
+dependency order. The comparison normalizes generated package and
+chunk identities. The headless test covered authoring, camera preview,
+undo, save and reopen. The 32-bit ASM worker was unavailable.
+
+All 38 selected SDL x64 and 32 standalone x86 checks passed, including
+strict Marcus C89. Classic x86 passed the V3dmm format checks and all
+three modified Marcus C sources compiled for x86. Native save/load
+and scene-content traces matched on SDL x64 and Classic x86. Marcus
+relaunched after the rebuild.
+
+Suite `20261210T083822Z-6420621a` refreshed eight port runs and reused
+four retail runs for two ordinary saved movies. Studio and Marcus
+matched all eight retail seek images, the playback frame sequence,
+and silent PCM. Studio repeated the known timing difference on the
+normal-save movie. Continuous image alignment for both ports and
+Marcus timing and sound request checks remained inconclusive.
+
+Evidence is in `tmp/c89-board-render-archive`.

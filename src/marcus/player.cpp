@@ -2615,16 +2615,10 @@ extern "C"
                 MM::V3dmm::AppendDependency(*fallback, mm_vmm_library_name(MM_VMM_BASE_LIBRARY), {});
                 dependencies = fallback.get();
             }
-            std::function<void(const std::filesystem::path &, const std::filesystem::path &)> storyboard;
-            if (player->boards.get()->count)
-                storyboard = [&](const std::filesystem::path &movie, const std::filesystem::path &candidate) {
-                    MarcusWriteStoryboardBundle(movie, *player->boards, player->timingResources, player->timingContent,
-                        *dependencies, player->content ? player->content->files.Files("v3dmm", ".3cn")
-                                                        : std::vector<std::filesystem::path>{},
-                        candidate, destination);
-                };
+            const auto portable = format == MM_MOVIE_COPY_BUNDLE && player->boards.get()->count && player->content
+                ? player->content->files.Files("v3dmm", ".3cn") : std::vector<std::filesystem::path>{};
             MarcusSaveMovieCopy(source, destination, format, pending,
-                std::filesystem::u8path(player->timingContent) / "tmpls.3cn", dependencies, storyboard);
+                std::filesystem::u8path(player->timingContent) / "tmpls.3cn", dependencies, portable);
             return true;
         });
     }

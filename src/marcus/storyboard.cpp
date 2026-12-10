@@ -3,8 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-#include "archive_file.h"
-#include "mm/movie_data.h"
 #include "storyboard_resource.h"
 
 namespace
@@ -204,19 +202,11 @@ int MarcusBoardAddColour(MarcusStoryboard &board, unsigned rgb)
 }
 MarcusBoardArchive MarcusBoardContent(const MarcusBoardWire &board, const std::string &resources, const std::string &content)
 {
-    auto file = MarcusCreateWorkingFile(MARCUS_WORKING_BOARD);
-    auto chunks = MarcusOpenArchive(file->path, MM_PRIVATE_ARCHIVE_CREATE);
-    Require(bool(chunks), "Cannot create storyboard working file.");
-    auto resourceFile = MarcusOpenArchive(std::filesystem::u8path(resources), MM_PRIVATE_ARCHIVE_READ);
-    Require(bool(resourceFile), "Cannot read the movie palette.");
-    auto backgrounds = MarcusOpenArchive(std::filesystem::u8path(content) / "bkgds.3cn", MM_PRIVATE_ARCHIVE_READ);
-    Require(bool(backgrounds), "Cannot read the retail black scene.");
-    const auto resourceEditor = mm_private_archive_editor(resourceFile.get());
-    const auto retailEditor = mm_private_archive_editor(backgrounds.get());
-    const auto outputEditor = mm_private_archive_editor(chunks.get());
-    MMU32 background;
-    const auto error = marcus_board_write_resources(&board, &resourceEditor, &retailEditor, &outputEditor, &background);
+    namespace fs = std::filesystem;
+    MarcusBoardStage stage;
+    const auto temporary = fs::temp_directory_path().u8string();
+    const auto error = marcus_board_stage(&board, resources.c_str(), content.c_str(), temporary.c_str(), &stage);
     Require(!error, error);
-    Require(mm_private_archive_save(chunks.get(), MM_MOVIE_CREATOR), "Cannot save storyboard working file.");
-    return {file, background};
+    MM::V3dmm::WorkingFiles work(stage.work, mm_vmm_work_close);
+    return {std::make_shared<MarcusMovieFile>(fs::u8path(stage.path), std::move(work)), stage.background};
 }

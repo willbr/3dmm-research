@@ -1,9 +1,11 @@
 #include "storyboard_resource.h"
+#include "archive_file.h"
 #include "scene_renderer.h"
 #include "mm/background_resource.h"
 #include "mm/collections.h"
 #include "mm/depth_bitmap.h"
 #include "mm/masked_bitmap.h"
+#include "mm/movie_data.h"
 #include <SDL3/SDL_stdinc.h>
 #include <stdlib.h>
 #include <string.h>
@@ -393,9 +395,9 @@ static int receive_reference_sound(void *out, const MMReadStream *stream)
     return mm_read_exact(stream, 0, out, SOUND_BYTES);
 }
 
-const char *marcus_board_write_resources(const MarcusBoardWire *board, const MMMovieArchiveEditor *resources,
-                                         const MMMovieArchiveEditor *retail, const MMMovieArchiveEditor *target,
-                                         MMU32 *background)
+static const char *write_resources(const MarcusBoardWire *board, const MMMovieArchiveEditor *resources,
+                                   const MMMovieArchiveEditor *retail, const MMMovieArchiveEditor *target,
+                                   MMU32 *background)
 {
     static const unsigned short wide_name[] = {'S', 't', 'o', 'r', 'y', 'b', 'o', 'a', 'r', 'd'};
     MMMovieTitle title;
@@ -437,4 +439,54 @@ const char *marcus_board_write_resources(const MarcusBoardWire *board, const MMM
         return "Cannot write storyboard default sound.";
     *background = number;
     return NULL;
+}
+
+const char *marcus_board_stage(const MarcusBoardWire *board, const char *resources, const char *content,
+                               const char *temporary_parent, MarcusBoardStage *out)
+{
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
+    const char *error = "Cannot create storyboard working directory.";
+    MMVmmResult status;
+    MarcusBoardStage stage;
+    MMMovieArchiveEditor palette_editor, retail_editor, output_editor;
+    MMPrivateArchive *target = NULL, *palette = NULL, *retail = NULL;
+    char *backgrounds = NULL;
+
+    stage.work = mm_vmm_work_create(temporary_parent, "marcus-board-", &status);
+    if (!stage.work)
+        return error;
+    error = "Cannot create storyboard working file.";
+    stage.path = mm_vmm_work_reserve_file(stage.work, "background.3cn", &status);
+    if (!stage.path)
+        goto done;
+    target = mm_native_private_archive_open_utf8(stage.path, MM_PRIVATE_ARCHIVE_CREATE, &profile);
+    if (!target)
+        goto done;
+    error = "Cannot read the movie palette.";
+    palette = mm_native_private_archive_open_utf8(resources, MM_PRIVATE_ARCHIVE_READ, &profile);
+    if (!palette)
+        goto done;
+    error = "Cannot read the retail black scene.";
+    backgrounds = marcus_archive_child_path(content, "bkgds.3cn");
+    if (!backgrounds)
+        goto done;
+    retail = mm_native_private_archive_open_utf8(backgrounds, MM_PRIVATE_ARCHIVE_READ, &profile);
+    if (!retail)
+        goto done;
+    palette_editor = mm_private_archive_editor(palette);
+    retail_editor = mm_private_archive_editor(retail);
+    output_editor = mm_private_archive_editor(target);
+    error = write_resources(board, &palette_editor, &retail_editor, &output_editor, &stage.background);
+    if (!error && !mm_private_archive_save(target, MM_MOVIE_CREATOR))
+        error = "Cannot save storyboard working file.";
+done:
+    mm_private_archive_close(retail);
+    SDL_free(backgrounds);
+    mm_private_archive_close(palette);
+    mm_private_archive_close(target);
+    if (error)
+        mm_vmm_work_close(stage.work);
+    else
+        *out = stage;
+    return error;
 }

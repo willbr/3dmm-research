@@ -1,5 +1,6 @@
 #include "archive_file.h"
 #include "player.h"
+#include "storyboard_export.h"
 #include "storyboard_store.h"
 #include "mm/actor_archive.h"
 #include "mm/caption_edit.h"
@@ -975,11 +976,26 @@ static int write_movie_copy(void *context, const char *candidate, const char *in
     }
     if (!bundle)
         return 1;
-    if (save->storyboard)
-        return save->storyboard(save->context, bundle_movie, candidate);
-    movie->out->vmm_status = mm_vmm_write_movie_candidate(bundle_movie, candidate, save->destination,
-                                                         save->dependencies, NULL, save->bundle_checks);
-    return movie->out->vmm_status == MM_VMM_OK;
+    if (save->edits->boards->count)
+    {
+        MarcusStoryboardExport request;
+        request.inner_movie = bundle_movie;
+        request.candidate = candidate;
+        request.destination = save->destination;
+        request.boards = save->edits->boards;
+        request.drafts = save->drafts;
+        request.dependencies = save->dependencies;
+        request.write_checks = save->bundle_checks;
+        request.package = save->storyboard;
+        movie->out->board_error = save->storyboard ? marcus_storyboard_export(&request, &movie->out->vmm_status)
+                                                  : "Cannot prepare storyboard export.";
+        if (movie->out->board_error)
+            movie->out->edit_result = MARCUS_MATERIALIZE_BOARD;
+    }
+    else
+        movie->out->vmm_status = mm_vmm_write_movie_candidate(bundle_movie, candidate, save->destination,
+                                                             save->dependencies, NULL, save->bundle_checks);
+    return movie->out->edit_result == MARCUS_MATERIALIZE_OK && movie->out->vmm_status == MM_VMM_OK;
 }
 
 MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *save, MarcusArchiveMovieResult *out)

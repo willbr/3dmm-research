@@ -3438,12 +3438,14 @@ beside the destination. C89 owns the adjacent staging directory, archive
 copy or creation, write and atomic replacement. Studio's VMM publisher uses
 the same native transaction. Marcus's VMM writer receives the staged inner
 archive for authored scenes and the original inner archive for pristine
-copies. The storyboard packager retargets its staged inner archive before
-the complete bundle is published. C89 reserves and releases the package
-workspace, copies rendered board backgrounds, rekeys chunks against
-portable indexes, updates the inner movie links, and writes the VXP.
-The host lends each generated board archive and supplies random words
-for chunk and package identities.
+copies. C89 creates the storyboard render archive from the movie palette
+and retail black scene, then saves the background and returns its chunk
+number with the native workspace. Marcus retains that workspace through
+its preview and journal file leases. During save, the native transaction
+borrows the same generated backgrounds from the journal, rekeys their
+chunks against portable indexes, updates the inner movie links, and
+writes the replacement VXP. The host opens retained draft leases and
+supplies random words for chunk and package identities.
 
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,

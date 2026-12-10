@@ -74,6 +74,7 @@ struct MMMovieRangeJournal;
 struct MMMovieActorMembershipJournal;
 struct MMMovieCameraJournal;
 struct MarcusBoardStore;
+struct MarcusStoryboardPackaging;
 enum { MARCUS_ARCHIVE_TEXT_OPEN = -1 };
 
 typedef struct MarcusArchiveDrafts
@@ -155,14 +156,13 @@ typedef struct MarcusArchiveMovieSave
     MMMovieCopyFormat format;
     const MMVmmDependencyList *dependencies;
     const MMVmmWriteHooks *bundle_checks;
-    void *context;
-    int (*storyboard)(void *, const char *inner_movie, const char *candidate);
+    const struct MarcusStoryboardPackaging *storyboard;
 } MarcusArchiveMovieSave;
 
 /* The source is the native archive inside any input container, or an empty
- * string for an untitled movie. The optional storyboard writer receives a
- * private editable inner movie when edits were applied. A pristine inner
- * movie is read-only. Other bundles use the native VMM writer directly. */
+ * string for an untitled movie. A storyboard bundle packages the retained
+ * board archives and retargets a private editable inner movie. A pristine
+ * inner movie is read-only. */
 MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *, MarcusArchiveMovieResult *);
 
 #ifdef __cplusplus

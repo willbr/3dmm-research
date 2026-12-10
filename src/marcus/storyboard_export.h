@@ -8,19 +8,24 @@
 extern "C" {
 #endif
 
-typedef struct MarcusStoryboardExport
+typedef struct MarcusStoryboardPackaging
 {
-    const char *inner_movie, *candidate, *destination, *temporary_parent;
-    const MarcusBoardStore *boards;
-    const MMVmmDependencyList *dependencies;
+    const char *temporary_parent;
     const char *const *portable_content;
     size_t portable_count;
-    const MMVmmWriteHooks *write_checks;
     void *context;
-    /* Transfer a rendered board archive. The backing file must remain
-     * available until the export closes the archive before the next call. */
-    MMPrivateArchive *(*open_board)(void *, const MarcusBoardWire *, MMU32 *background);
     int (*random_words)(void *, MMU32 *, MMU32 *);
+} MarcusStoryboardPackaging;
+
+struct MarcusArchiveDrafts;
+typedef struct MarcusStoryboardExport
+{
+    const char *inner_movie, *candidate, *destination;
+    const MarcusBoardStore *boards;
+    const struct MarcusArchiveDrafts *drafts;
+    const MMVmmDependencyList *dependencies;
+    const MMVmmWriteHooks *write_checks;
+    const MarcusStoryboardPackaging *package;
 } MarcusStoryboardExport;
 
 /* Edit only the private inner movie. The outer transaction publishes the

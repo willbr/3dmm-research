@@ -5653,19 +5653,20 @@ authored dependency order, and opens every selected input before creating
 the output. The host supplies canonical path checks and presents errors.
 
 Studio and Marcus now write ordinary VMMs inside the native atomic save
-transaction. Marcus prepares storyboard content in its existing editor
-callback and uses the same writer for the completed bundle. Path checks
-compare inputs with the final destination before any replacement.
+transaction. Path checks compare inputs with the final destination
+before any replacement.
 
-Marcus storyboard export now stages and writes its package in C89. C
-copies the rendered backgrounds, rekeys their chunks against the
-existing portable archives, and retargets the private movie before
-writing the replacement VXP. The host supplies rendered board archives
-and random words.
+Marcus now creates and saves storyboard render archives in C89. The
+native workspaces stay alive through the preview and journal file
+leases. The native save transaction borrows those archives, rekeys their
+chunks against the existing portable archives, and retargets the private
+movie before writing the replacement VXP and publishing the bundle.
+The host opens retained draft leases and supplies random words.
 
-Next, move the storyboard rendering archive preparation into C89.
-Reuse native working-file ownership and the existing board resource
-writer so preview and export can borrow the generated archives directly.
+Next, move Marcus movie and edit working-file reservations and writable
+copies to the native workspace owner. Preserve the original content and
+font leases for edited copies and keep their files alive through undo,
+asynchronous preview, and save.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

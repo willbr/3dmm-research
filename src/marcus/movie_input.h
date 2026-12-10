@@ -3,6 +3,7 @@
 #include "player.h"
 #include "movie_zip.h"
 #include "mm/movie_content_resolver.h"
+#include "mm/v3dmm.h"
 #include <filesystem>
 #include <cstdint>
 #include <memory>
@@ -12,8 +13,8 @@
 #include <functional>
 struct MarcusBundledFonts;
 
-// A selected ZIP member has a private, flat staging path. A shared lease keeps
-// it alive through renderer/content teardown and resource reloads.
+// A shared lease keeps an input or generated file alive through
+// renderer/content teardown and resource reloads.
 struct MarcusMovieFile
 {
     std::filesystem::path path, directory;
@@ -24,7 +25,9 @@ struct MarcusMovieFile
     std::shared_ptr<MarcusBundledFonts> fonts;
     // Helpers borrow the same private font cache; they never install fonts.
     void LoadFonts(const std::filesystem::path &directory);
-    explicit MarcusMovieFile(std::filesystem::path path) : path(std::move(path))
+    explicit MarcusMovieFile(std::filesystem::path path,
+        MM::V3dmm::WorkingFiles ownedWork = {nullptr, mm_vmm_work_close})
+        : path(std::move(path)), work(std::move(ownedWork))
     {
         if (!mm_movie_generated_sources_init(&actorSources, nullptr)) throw std::bad_alloc();
     }
@@ -34,6 +37,7 @@ struct MarcusMovieFile
 
   private:
     MarcusZipStage zipStage{};
+    MM::V3dmm::WorkingFiles work;
     friend struct MarcusMovieInput;
 };
 std::shared_ptr<MarcusMovieFile> MarcusCreateWorkingFile(int kind, const std::filesystem::path &source = {});
